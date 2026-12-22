@@ -280,9 +280,19 @@ void Simulation::stepBikesAfter()
             continue;
         // Off over the bars or down the road: the body carries the bike's speed from before the hit.
         const glm::quat rot = m_playerBike->current.rotation;
+        bikes::Bike* thrownFrom = m_playerBike;
         m_playerBike = nullptr;
         m_player->ejectFromCar(e.position, rot, e.velocity);
         redline::log::info("Thrown off the bike");
+        // Often a foot doesn't come off with him: caught on the down pedal or a peg a moment.
+        const uint32_t roll = uint32_t((m_bikeEventCount * 2654435761ull) >> 13) % 100u;
+        if (roll < 55u || forceFootSnag) {
+            const glm::vec3 fl = m_player->lastRideFoot(0), fr = m_player->lastRideFoot(1);
+            const int side = fl.y < fr.y ? 0 : 1;
+            m_snagBike = thrownFrom->id;
+            m_snagLocal = glm::inverse(thrownFrom->current.rotation) * ((side == 0 ? fl : fr) - thrownFrom->current.position);
+            m_player->snagFoot(side, 0.35f + 0.25f * float(roll % 7u) / 6.0f);
+        }
     }
     if (m_playerBike) {
         // Ridden into deep water: off, and swimming.
@@ -294,6 +304,17 @@ void Simulation::stepBikesAfter()
             m_playerBike = nullptr;
             redline::log::info("Rode into the water");
         }
+    }
+    // A foot caught on a bike he came off: it stays on the pedal as the bike goes.
+    if (m_player->footSnagged()) {
+        bool found = false;
+        for (const auto& b : m_bikes->bikes())
+            if (b->id == m_snagBike) {
+                m_player->snagAt = b->current.position + b->current.rotation * m_snagLocal;
+                found = true;
+            }
+        if (!found)
+            m_player->releaseFoot();
     }
     if (m_playerBike)
         stepBikeRider(false);

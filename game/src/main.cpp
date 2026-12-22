@@ -137,6 +137,7 @@
 #include "LiveStats.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
+#include "motion/Matching.h"
 #include "ui/Controls.h"
 #include "ui/EmoteWheel.h"
 #include "ui/FrontEnd.h"
@@ -393,6 +394,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
 //   --walk S                   on foot: keep moving forward (S: 1 walk, 2 jog, 3 sprint)
+//   --walk-turn-at N DEG       with --walk: from frame N head DEG degrees right of where Teo faced then
+//   --walk-stop-at N           with --walk: let go of the stick at frame N
 //   --ragdoll-at N             on foot: go limp at frame N
 //   --shove-at N S             shove the person --ped-cam frames, sideways at S m/s worth (active ragdoll)
 //   --shoot-ped-at N SEV       shoot the person --ped-cam frames in the chest (SEV 0..1; over 0.55 the legs give out)
@@ -405,7 +408,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
-//   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
+//   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out, shape-A..shape-H lip-sync mouth shapes; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
@@ -473,6 +476,9 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
+//   --chill-after S            Teo settles into an idle pose (wall lean, railing, sitting, arms folded) after S s alone
+//   --lineup-walk PHASE [raw]  the lineup in a frame of the everyday walk (PHASE 0..1), each body fitted to its
+//                              own build (runtime retargeting); "raw": the clip as captured, no fit
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
@@ -605,6 +611,8 @@ struct Options {
     bool hasView = false;
     float view[3] = {};
     int walk = 0;
+    long walkTurnAt = -1, walkStopAt = -1;
+    float walkTurnDeg = 0.0f;
     long ragdollAt = -1;
     long blastAt = -1;
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
@@ -691,6 +699,10 @@ struct Options {
     bool bikeDocks = true;             // --no-bike-docks
     float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
     int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
+    int carryDeerAt = -1;              // --carry-deer FRAME: a whitetail buck dropped at Teo's feet, then shouldered
+    float chillAfter = -1.0f;          // --chill-after S: Teo settles into an idle pose after S s left alone (default 10)
+    long clamberAt = -1;               // --clamber FRAME [low]: stand Teo by the nearest parked car, climb over it 30 frames later
+    bool clamberLow = false;
     long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
     float bikeCamDistance = 3.0f, bikeCamAngle = 90.0f, bikeCamHeight = 1.2f;
     bool boatTraffic = true;           // --no-boat-traffic
@@ -739,6 +751,8 @@ struct Options {
     glm::vec3 windVector{0.0f};
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
     int lineupGrips = -1;
+    float lineupWalk = -1.0f;
+    bool lineupRaw = false;
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
@@ -981,6 +995,11 @@ Options parseOptions(int argc, char** argv)
             o.hasView = true;
         } else if (!std::strcmp(argv[i], "--walk") && i + 1 < argc) {
             o.walk = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--walk-turn-at") && i + 2 < argc) {
+            o.walkTurnAt = std::strtol(argv[++i], nullptr, 10);
+            o.walkTurnDeg = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--walk-stop-at") && i + 1 < argc) {
+            o.walkStopAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
@@ -1131,6 +1150,12 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--lineup-grips") && i + 1 < argc) {
             o.lineupGrips = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--lineup-walk") && i + 1 < argc) {
+            o.lineupWalk = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "raw")) {
+                o.lineupRaw = true;
+                ++i;
+            }
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--meltdown") && i + 1 < argc) {
@@ -1419,6 +1444,16 @@ Options parseOptions(int argc, char** argv)
             o.bikeCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bike-hop-at") && i + 1 < argc) {
             o.bikeHopAt = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--carry-deer") && i + 1 < argc) {
+            o.carryDeerAt = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--chill-after") && i + 1 < argc) {
+            o.chillAfter = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--clamber") && i + 1 < argc) {
+            o.clamberAt = std::strtol(argv[++i], nullptr, 10);
+            if (i + 1 < argc && !std::strcmp(argv[i + 1], "low")) {
+                o.clamberLow = true;
+                ++i;
+            }
         } else if (!std::strcmp(argv[i], "--boat")) {
             o.boat = true;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -4085,6 +4120,8 @@ int run(int argc, char** argv)
                               else if (!v)
                                   liveStats.close();
                           });
+            dev.addToggle("PLAYER", "Motion matching", "Teo and people nearby move by motion matching (real capture picked frame by frame: starts, stops, turns). Off: the older speed-blended walk cycles, to compare.",
+                          [&] { return sandbox::motion::matchingEnabled(); }, [&](bool v) { sandbox::motion::setMatchingEnabled(v); });
             dev.addToggle("STRESS TESTS", "Animation LOD", "Far-away people update their pose less often (every 2nd step past 55 m, every 4th past 110 m).",
                           [&] { return sim.pedestrians().animationLod; }, [&](bool v) { sim.pedestrians().animationLod = v; });
             // Undoing what the tests (or anything else) left: wrecks, fires, bodies, blood, props, the police.
@@ -5828,7 +5865,7 @@ int run(int argc, char** argv)
             in.crouch = window.wasKeyPressed(redline::Key::LeftControl); // sneak (toggles)
             if (opt.crouch && frame == 2 && !sim.player().crouched())
                 in.crouch = true;
-            in.jump = window.wasKeyPressed(redline::Key::Space);
+            in.jump = window.wasKeyPressed(redline::Key::Space) || (opt.clamberAt >= 0 && frame == opt.clamberAt + 30);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
             in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
@@ -5947,6 +5984,7 @@ int run(int argc, char** argv)
                 redline::log::info("[phone] 911: " + a.banner);
             }
             pl.phoneRaise = phone.raise();
+            pl.chillAfter = opt.chillAfter >= 0.0f ? opt.chillAfter : sandbox::motion::kChillAfter;
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
             sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();
@@ -5963,6 +6001,10 @@ int run(int argc, char** argv)
             } else {
                 pl.phoneCamera = 0;
             }
+            // A bag carried by its handles: the loot duffel, or a bag that isn't his (a stranger's,
+            // --carry). The worn gear duffel rides on his back instead (GearView).
+            pl.handBag = loot.hasBag() || sim.carrying().find("bag") != std::string::npos;
+            pl.handBagGunOut = sim.combat().current() != sandbox::combat::WeaponId::Fists;
             if (phone.takesInput()) {
                 // Phone in hand: no sprinting, jumping or ducking (the pad's A and B work the phone).
                 in.jump = false;
@@ -6250,6 +6292,20 @@ int run(int argc, char** argv)
             gearView.update(gearSys, float(dt), ear, earRight, pausedG || warming);
         }
         in.cameraYaw = follow.yawRadians();
+        if (opt.walk > 0) {
+            // Scripted turns and stops (movement test runs): a heading in the world, whatever the camera does.
+            static float heading = 0.0f;
+            static bool haveHeading = false;
+            if (!haveHeading || frame == opt.walkTurnAt) {
+                heading = sim.player().yaw() + (frame == opt.walkTurnAt ? glm::radians(opt.walkTurnDeg) : 0.0f);
+                haveHeading = true;
+            }
+            const glm::vec2 d(std::sin(heading), std::cos(heading));
+            const glm::vec2 camF(std::sin(in.cameraYaw), -std::cos(in.cameraYaw)), camR(std::cos(in.cameraYaw), std::sin(in.cameraYaw));
+            in.move = glm::vec2(glm::dot(d, camR), glm::dot(d, camF));
+            if (opt.walkStopAt >= 0 && frame >= opt.walkStopAt)
+                in.move = glm::vec2(0.0f);
+        }
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
@@ -6461,6 +6517,36 @@ int run(int argc, char** argv)
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        static uint32_t carryDeer = 0;
+        if (opt.carryDeerAt >= 0 && frame == opt.carryDeerAt) {
+            // A buck lying at his feet (screenshots of the fireman's carry).
+            const float yaw = sim.player().yaw();
+            const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 1.3f;
+            carryDeer = sim.wildlife().spawn(sim.world(), sandbox::wildlife::SpeciesId::Whitetail, {at.x, at.z}, yaw + 1.57f, true);
+            sim.wildlife().killNow(carryDeer, sim.player().feet());
+        }
+        if (opt.carryDeerAt >= 0 && frame == opt.carryDeerAt + 90 && carryDeer)
+            sim.shoulderCarcass(carryDeer);
+        if (frame == opt.clamberAt) {
+            // Beside the nearest parked car, facing across it (by its middle, or its bonnet with "low").
+            const sandbox::Car* best = nullptr;
+            float bestD = 1e9f;
+            for (const auto& c : sim.cars().cars())
+                if (c->vehicle && !c->aiDriving && glm::length(c->vehicle->state().velocity) < 0.3f) {
+                    const float d = glm::length(c->current.position - sim.player().feet());
+                    if (d < bestD)
+                        bestD = d, best = c.get();
+                }
+            if (best) {
+                const sandbox::CarModelData& md = sim.carModels()[size_t(best->model)];
+                const glm::vec3 side = best->current.rotation * glm::vec3(1, 0, 0), fwd = best->current.rotation * glm::vec3(0, 0, 1);
+                const glm::vec3 c = best->current.position + best->current.rotation * md.center +
+                                    (opt.clamberLow ? fwd * (md.halfExtents.z - 0.55f) : glm::vec3(0.0f));
+                const glm::vec3 at = c + side * (md.halfExtents.x + 0.45f);
+                sim.dropPlayerAt(at.x, at.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+                follow.yaw = -glm::degrees(std::atan2(-side.x, -side.z)) + 180.0f + 55.0f; // from behind and off to one side
+            }
+        }
         if (frame == 0)
             sim.construction().speed = opt.buildSpeed;
         if (frame == opt.heroAt) {
@@ -7058,8 +7144,8 @@ int run(int argc, char** argv)
                     g = sandbox::dice::gripsFor(pl.diceStance);
                 if (pl.emote.emote >= 0 && pl.emote.blend > 0.2f)
                     g = sandbox::motion::emoteGrips(sandbox::motion::Emote(pl.emote.emote), pl.emote.time);
-                if (pl.phoneRaise > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
-                    g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
+                if (std::max(pl.phoneRaise, pl.chillPhone()) > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
+                    g.right = pl.phoneAtEar && pl.phoneRaise > 0.25f ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
                 if (pl.phoneCamera != 0)
                     g = sandbox::motion::phoneCameraGrips(pl.phoneCamera, pl.selfiePose);
                 // Equipment: a hand round its handle (both for the two-handed holds).
@@ -7075,18 +7161,27 @@ int run(int argc, char** argv)
                     default: g.right = AG::Handle; break;
                     }
                 }
+                // A bag's handles in the carrying hand (unless that hand is busy with something else).
+                if (pl.bagBlend() > 0.3f && pl.phoneCamera == 0) {
+                    if (pl.bagSide() > 0 && g.right == redline::anim::Grip::Relaxed)
+                        g.right = redline::anim::Grip::Handle;
+                    else if (pl.bagSide() < 0)
+                        g.left = redline::anim::Grip::Handle;
+                }
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
-            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
+            // (Or sitting about with it out, chilling.)
+            const float phoneOut = std::max(sim.player().phoneRaise, sim.player().chillPhone());
+            if (phoneOut > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
                 for (int b = 0; b < redline::physics::BoneCount; ++b)
                     core[size_t(b)] = bones[size_t(b)].at(blend);
                 phoneProp.draw(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
-                               sim.player().phoneRaise, sim.player().phoneAtEar, phone.settings.wallpaper, instances);
+                               phoneOut, sim.player().phoneAtEar && sim.player().phoneRaise > 0.05f, phone.settings.wallpaper, instances);
             }
             // His equipment: the tool in his hand (moved with the drawn forearm, so it never lags the
             // hand between physics steps), the mask, headphones, the duffel; the flashlight's beam.
@@ -7107,6 +7202,9 @@ int run(int argc, char** argv)
                 }
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
+                if (pl.bagBlend() > 0.5f && pl.state() == sandbox::Player::State::OnFoot)
+                    gearView.drawHandBag(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
+                                         pl.bagSide(), pl.bagSwing(), instances);
             }
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
@@ -7136,6 +7234,8 @@ int run(int argc, char** argv)
                     face.fear = 0.0f;
                 }
                 face.out = pl.stayDown;
+                // His lines on missions: the mouth makes the shapes of the words (voice/LipSync.h).
+                face.lipSync = missionVoice.lips("teo", face.visemes);
                 if (!opt.faceMood.empty()) {
                     const std::string& m = opt.faceMood;
                     face.pain = m == "pain" ? 1.0f : face.pain;
@@ -7143,6 +7243,12 @@ int run(int argc, char** argv)
                     face.fear = m == "fear" ? 1.0f : 0.0f;
                     face.effort = m == "effort" ? 1.0f : face.effort;
                     face.talk = m == "talk" ? 1.0f : 0.0f;
+                    if (m.size() == 6 && m.rfind("shape-", 0) == 0) {
+                        // One mouth shape held (shape-A .. shape-H): to check the lip-sync shapes.
+                        face.lipSync = true;
+                        face.visemes = {};
+                        face.visemes[size_t(sandbox::voice::visemeFromLetter(m[5]))] = 1.0f;
+                    }
                     face.out = m == "out" || face.out;
                     face.noBlink = true;
                 }
@@ -7653,6 +7759,8 @@ int run(int argc, char** argv)
             ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty()) {
             crowd.lineupGrips = opt.lineupGrips;
+            crowd.lineupWalk = opt.lineupWalk;
+            crowd.lineupFit = !opt.lineupRaw;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         }
         // Traffic lights.

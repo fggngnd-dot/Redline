@@ -93,6 +93,20 @@ public:
     void setHitsKeepDown(bool keep) { m_hitsKeepDown = keep; }
     // Where a hand is clutching (a wound): bone and point local to it. -1 = none.
     int woundBone() const { return m_woundBone; }
+    // Grabbing for support while staggering or going over: a hand on a rail,
+    // a wall, a post or a car's side within reach the way they're being
+    // carried. Holding it slows the stumble and buys back balance (a near
+    // fall caught); going down, it eases the fall. -1: no hand on anything.
+    int grabHand() const { return m_grabTime >= 0.0f ? m_grabSide : -1; }
+    glm::vec3 grabPoint() const { return m_grab; }
+    int grabs() const { return m_grabs; } // how many times since start (tests)
+    // Off for people trading blows (a fight is about the other person, not the
+    // wall behind them: fight/FightSystem reads their balance as it is).
+    bool allowGrabs = true;
+    // A gun in hand: the right arm stays held out at `aimAt` (world) through a
+    // stagger, a fall and on the ground, so he can shoot back on the way down.
+    bool aiming = false;
+    glm::vec3 aimAt{0.0f};
 
 private:
     struct Leg {
@@ -105,7 +119,7 @@ private:
 
     void readBody(redline::physics::PhysicsWorld& world);
     void balanceStep(redline::physics::PhysicsWorld& world, float dt);
-    void fallStep(float dt);
+    void fallStep(redline::physics::PhysicsWorld& world, float dt);
     void downStep(float dt);
     void planStep(const glm::vec3& capture);
     // Local rotations for a leg (thigh, shin, foot) that put its ankle at `ankle` (world).
@@ -144,6 +158,12 @@ private:
     int m_woundBone = -1;
     glm::vec3 m_woundLocal{0.0f};
     int m_woundHand = 1;
+    glm::vec3 m_grab{0.0f}, m_grabNormal{0.0f};
+    float m_grabTime = -1.0f, m_grabLook = 0.0f;
+    int m_grabSide = 0, m_grabs = 0;
+    void lookForGrab(redline::physics::PhysicsWorld& world, const glm::vec3& heading);
+    void holdGrab(redline::physics::HumanoidPose& pose, float dt, float strength);
+    void holdAim(redline::physics::HumanoidPose& pose) const;
     float m_woundTime = 0.0f;
 
     // The body as of this step.

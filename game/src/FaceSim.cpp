@@ -77,7 +77,17 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     add("mouth-depression", f * 0.25f);
 
     // Talking: syllables about 5 a second, jaw and lips.
-    if (in.talk > 0.0f) {
+    if (in.lipSync) {
+        // The words being said: each mouth shape's units, blended as the track blends them.
+        for (size_t v = 1; v < voice::kVisemeCount; ++v) {
+            const float vw = in.visemes[v];
+            if (vw <= 0.0f)
+                continue;
+            for (const voice::VisemeUnit& u : voice::visemeUnits(voice::Viseme(v)))
+                if (u.unit[0])
+                    add(u.unit, vw * u.weight);
+        }
+    } else if (in.talk > 0.0f) {
         const float syl = 0.5f + 0.5f * std::sin(s.time * 31.0f + 2.0f * std::sin(s.time * 7.3f));
         add("mouth-open", in.talk * syl * 0.45f);
         add("mouth-pursing", in.talk * (1.0f - syl) * 0.3f * drift(s.seed, 9, s.time * 3.0f));
@@ -138,7 +148,9 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     for (size_t u = 0; u < target.size(); ++u) {
         const float goal = std::clamp(target[u], 0.0f, 1.0f);
         const bool lid = rig.units[u].name.rfind("eye-", 0) == 0 && rig.units[u].name.find("closure") != std::string::npos;
-        const float rate = lid ? 60.0f : 6.0f; // blinks are instant, moods ease
+        const bool mouth = in.lipSync && rig.units[u].name.rfind("mouth-", 0) == 0;
+        // Blinks are instant, speech quick (shapes ~10 a second), moods ease.
+        const float rate = lid ? 60.0f : mouth ? 28.0f : 6.0f;
         s.weight[u] += (goal - s.weight[u]) * std::min(1.0f, dt * rate);
     }
 }

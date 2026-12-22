@@ -18,6 +18,7 @@
 #include <array>
 #include <string>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 namespace sandbox::wildlife {
@@ -101,6 +102,14 @@ void deathPose(const AnimalSkeleton& skeleton, float side, AnimalPose& out);
 // its heading and tilt to the ground's slope.
 void poseToWorld(const AnimalSkeleton& skeleton, const AnimalPose& pose, const glm::vec3& feet, const glm::quat& facing,
                  AnimalBones& out);
+
+// A carcass over someone's shoulders (the fireman's carry, motion/Carry.h): its
+// belly across `shoulders`, head to the carrier's left (`carrier`: model +Z his
+// forward, +X his left), front legs gathered at `gripFront` and hind legs at
+// `gripHind` (his hands), head, neck and tail hanging loose and swinging with
+// `sway` (rad: x fore/aft, y side to side).
+void carriedPose(const AnimalSkeleton& skeleton, const glm::vec3& shoulders, const glm::quat& carrier,
+                 const glm::vec3& gripFront, const glm::vec3& gripHind, const glm::vec2& sway, AnimalBones& out);
 
 // The skinned body. `detailed`: the near version (about 6-9k triangles), else a light one for distance.
 redline::SkinnedMeshData buildAnimalMesh(const AnimalSkeleton& skeleton, bool detailed);

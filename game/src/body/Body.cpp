@@ -80,6 +80,7 @@ const char* injuryName(InjuryKind k)
     case InjuryKind::BrokenLeg: return "Broken leg";
     case InjuryKind::BrokenRibs: return "Cracked ribs";
     case InjuryKind::Concussion: return "Concussion";
+    case InjuryKind::LegWound: return "Wounded leg";
     default: return "?";
     }
 }
@@ -467,6 +468,8 @@ void Body::gameHours(const Activity& a, float h, bool asleep)
             case InjuryKind::BrokenLeg:
             case InjuryKind::BrokenRibs: perHour = i.treated ? 1.0f / 36.0f : 1.0f / 120.0f; break;
             case InjuryKind::Concussion: perHour = 1.0f / 12.0f; break;
+            // A flesh wound in the leg: ~2 days dressed, ~4 left alone.
+            case InjuryKind::LegWound: perHour = i.treated ? 1.0f / 48.0f : 1.0f / 96.0f; break;
             default: break;
             }
             i.healed += perHour * h * rate;
@@ -559,8 +562,10 @@ Effects Body::effects() const
     if (haze > 0.5f) e.moveSpeed *= 0.95f;
     if (fortified) e.moveSpeed *= 1.1f;
     for (const Injury& i : m_injuries)
-        if (i.kind == InjuryKind::BrokenLeg) {
-            const float l = i.severity * (1.0f - i.healed) * (i.treated ? 0.7f : 1.0f) * (pills > 0.4f ? 0.5f : 1.0f);
+        if (i.kind == InjuryKind::BrokenLeg || i.kind == InjuryKind::LegWound) {
+            // A wound limps less than a break, and eases off as it heals (stiff right to the end).
+            const float base = i.kind == InjuryKind::LegWound ? 0.7f * std::sqrt(std::max(0.0f, 1.0f - i.healed)) : 1.0f - i.healed;
+            const float l = i.severity * base * (i.treated ? 0.7f : 1.0f) * (pills > 0.4f ? 0.5f : 1.0f);
             if (l > e.limp) {
                 e.limp = l;
                 e.limpLeft = i.left;
@@ -940,6 +945,7 @@ void Body::addInjury(InjuryKind k, float severity, bool left)
     case InjuryKind::BrokenLeg: say(std::string("Your ") + (left ? "left" : "right") + " leg buckles. It's broken."); break;
     case InjuryKind::BrokenRibs: say("Every breath stabs. Cracked ribs."); break;
     case InjuryKind::Concussion: say("Your ears ring. Concussion."); break;
+    case InjuryKind::LegWound: say(std::string("A round tears through your ") + (left ? "left" : "right") + " leg. You can still walk on it, just."); break;
     case InjuryKind::Bleeding:
         if (severity > 0.5f)
             say("You're bleeding badly. Bandage it (U) or get to a doctor.");
@@ -1020,6 +1026,8 @@ void Body::hurt(Cause cause, float amount, HitZone zone)
         case HitZone::Leg:
             if (amount > 12.0f && odds(0.4f))
                 addInjury(InjuryKind::BrokenLeg, 0.7f, left);
+            else
+                addInjury(InjuryKind::LegWound, std::clamp(0.45f + amount / 50.0f, 0.45f, 0.9f), left); // he limps on it for days
             spot = left ? BodySpot::LeftLeg : BodySpot::RightLeg;
             break;
         default:
@@ -1082,6 +1090,7 @@ int Body::treatmentCost(bool hospital) const
         case InjuryKind::BrokenRibs: cost += hospital ? 600 : 150; break;
         case InjuryKind::Bleeding: cost += hospital ? 200 : 80; break;
         case InjuryKind::Concussion: cost += hospital ? 300 : 0; break;
+        case InjuryKind::LegWound: cost += hospital ? 250 : 90; break;
         default: break;
         }
     }
@@ -1105,6 +1114,8 @@ std::string Body::treat(bool hospital)
                                                            : (i.left ? BodySpot::LeftLeg : BodySpot::RightLeg),
                         ScarKind::Surgery);
             }
+            if (i.kind == InjuryKind::LegWound)
+                i.healed = std::max(i.healed, 0.4f); // cleaned and stitched: still sore to walk on
         }
         m_injuries.erase(std::remove_if(m_injuries.begin(), m_injuries.end(),
                                         [](const Injury& i) {

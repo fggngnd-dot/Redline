@@ -191,6 +191,29 @@ int main()
         check(!h.grooming().scars.empty(), "surgery leaves a scar");
     }
 
+    // A round through the leg (no break): he limps on it for days, easing as it heals.
+    {
+        Body b;
+        b.resilience = anyone();
+        b.hurt(Body::Cause::Gunshot, 10.0f, HitZone::Leg);
+        const Effects e = b.effects();
+        check(b.has(InjuryKind::LegWound) && e.limp > 0.3f && e.limp < 0.65f, "shot in the leg: a limp, lighter than a break",
+              fmt("limp %.2f", e.limp));
+        float day1 = 0.0f;
+        int days = 0;
+        while (b.has(InjuryKind::LegWound) && days < 20) {
+            for (int i = 0; i < 3; ++i)
+                b.use(ItemId::BeefCombo);
+            b.passTime(16.0f, false);
+            b.sleep(8.0f);
+            ++days;
+            if (days == 1)
+                day1 = b.effects().limp;
+        }
+        check(day1 > 0.15f && day1 < e.limp, "a day on, still limping, a little less", fmt("limp %.2f", day1));
+        check(days >= 2 && days <= 6, "the wound heals in a few days", fmt("%.0f days", float(days)));
+    }
+
     // Bleeding drains health until bandaged.
     {
         Body b;

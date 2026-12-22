@@ -141,6 +141,9 @@ public:
 
     // --- State, for the HUD and the camera ---
     bool aiming() const { return m_aimHeld; }         // the aim button (camera zooms in)
+    bool triggerHeld() const { return m_fireHeld; }
+    // Where the crosshair is on (world), traced from the camera this step.
+    glm::vec3 aimPoint() const { return m_aimPoint; }
     bool raised() const { return m_hold.aiming; }      // weapon up (aiming or just fired)
     bool reloading() const { return m_reload >= 0.0f; }
     float reloadProgress() const;
@@ -234,6 +237,7 @@ private:
 
     bool m_aimHeld = false;
     bool m_fireHeld = false;
+    float m_fallSpread = 0.0f; // degrees: shooting while knocked about (off his feet) is wild
     bool m_firePressed = false;
     float m_cooldown = 0.0f;   // until the next shot may go
     float m_reload = -1.0f;    // seconds into a reload (-1 = not reloading)

@@ -4,6 +4,7 @@
 phone-home | Teo's phone, the Plumm Ego, out in his hand: the home screen | --phone 4 --phone-app ma --hour 12.5 | hidden
 phone-camera | The phone's back camera with the Golden filter | --phone 4 --phone-app camera --phone-filter 1 --hour 12.5 | hidden
 phone-selfie | A selfie with the front camera | --phone 4 --phone-app selfie --hour 12.5 | hidden
+phone-selfie-peace | A peace sign in a selfie, the hand inside the shot | --player-at -64 0.2 -50 --phone 5 --phone-app selfie --phone-pose 1 --hour 12.5 | hidden
 water-boat | A boat out on Lake Kaskaw | --boat --sea 10 --hour 12.5 | hidden,at=40
 dice-day | A dice game against a shuttered shop in the afternoon | --dice 3 0 --hour 12.5 | hidden,at=40
 dice-play | In the game: the point's on, money's down | --dice 3 1 --hour 12.5 | hidden,at=80

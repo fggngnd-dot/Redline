@@ -430,8 +430,8 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
         const float d = glm::distance(flat(a.position), flat(in.player));
         if (d < despawnRadius * 0.6f)
             a.lastSeen = m_time;
-        bool remove = d > despawnRadius && (a.legendary < 0 || d > despawnRadius * 2.0f);
-        if (a.state == AnimalState::Dead && ((d > 320.0f && a.deadTime > 30.0f) || a.deadTime > 900.0f ||
+        bool remove = !a.carried && d > despawnRadius && (a.legendary < 0 || d > despawnRadius * 2.0f);
+        if (a.state == AnimalState::Dead && !a.carried && ((d > 320.0f && a.deadTime > 30.0f) || a.deadTime > 900.0f ||
                                              (carcasses > 14 && a.deadTime > 120.0f))) {
             remove = true;
             --carcasses;
@@ -1200,6 +1200,55 @@ void WildlifeSystem::kill(Animal& a, const glm::vec3& impulse, int bone, const g
     m_deaths.push_back(d);
 }
 
+void WildlifeSystem::killNow(uint32_t id, const glm::vec3& player)
+{
+    if (Animal* a = find(id))
+        kill(*a, glm::vec3(0.0f), Chest, a->bones[Chest].position, player);
+}
+
+bool WildlifeSystem::hoist(uint32_t id, float maxKg)
+{
+    Animal* a = find(id);
+    if (!a || a->state != AnimalState::Dead || a->skinned || a->carried || build(a->build).skeleton.mass() > maxKg)
+        return false;
+    a->ragdoll.reset();
+    a->carried = true;
+    return true;
+}
+
+void WildlifeSystem::carry(uint32_t id, const glm::vec3& shoulders, const glm::quat& carrier, const glm::vec3& gripFront,
+                           const glm::vec3& gripHind, const glm::vec2& sway, float lift, const AnimalBones& from)
+{
+    Animal* a = find(id);
+    if (!a || !a->carried)
+        return;
+    carriedPose(build(a->build).skeleton, shoulders, carrier, gripFront, gripHind, sway, a->bones);
+    if (lift < 1.0f) {
+        // Hauled up off the ground: it rises in an arc (up first, then over onto his neck).
+        const float t = std::clamp(lift, 0.0f, 1.0f), e = t * t * (3.0f - 2.0f * t);
+        for (int b = 0; b < AnimalBoneCount; ++b) {
+            BoneTransform& to = a->bones[size_t(b)];
+            const BoneTransform& was = from[size_t(b)];
+            to.position = glm::mix(was.position, to.position, e) + glm::vec3(0.0f, 0.25f * std::sin(3.14159265f * t), 0.0f);
+            to.rotation = glm::slerp(was.rotation, to.rotation, e);
+        }
+    }
+    a->position = a->bones[Chest].position;
+    a->deadTime = std::min(a->deadTime, 600.0f); // (it isn't left to rot while he has it)
+}
+
+void WildlifeSystem::putDown(uint32_t id, const glm::vec3& velocity)
+{
+    Animal* a = find(id);
+    if (!a || !a->carried)
+        return;
+    a->carried = false;
+    a->deadTime = std::min(a->deadTime, 600.0f);
+    a->ragdoll = std::make_unique<AnimalRagdoll>(m_physics, *build(a->build).ragdoll);
+    a->ragdoll->activate(a->bones, velocity);
+    a->droppedAt = a->deadTime; // settles and freezes again (afterPhysics)
+}
+
 void WildlifeSystem::afterPhysics()
 {
     for (auto& ap : m_animals) {
@@ -1208,7 +1257,8 @@ void WildlifeSystem::afterPhysics()
             continue;
         a.ragdoll->read(a.bones);
         // Once it has settled, freeze the carcass and free the bodies.
-        if ((a.deadTime > 2.0f && a.ragdoll->speed() < 0.05f) || a.deadTime > 12.0f) {
+        const float limp = a.deadTime - a.droppedAt;
+        if ((limp > 2.0f && a.ragdoll->speed() < 0.05f) || limp > 12.0f) {
             a.ragdoll.reset();
             a.position = a.bones[Chest].position;
             a.previous = a.bones;

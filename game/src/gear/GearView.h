@@ -15,6 +15,7 @@
 #include <redline/Renderer.h>
 #include <redline/SoundBank.h>
 #include <redline/Skinning.h>
+#include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
 
 #include <glm/mat4x4.hpp>
@@ -56,6 +57,13 @@ public:
     void draw(const GearSystem& gear, const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones,
               const GearHold& hold, const glm::vec3& feet, const glm::quat& facing, float scale, bool inCar, float time,
               std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights);
+
+    // A duffel carried by its handles from the closed hand on `side` (+1 right,
+    // -1 left): its long side along his stride, hanging under the hand and
+    // swung `swing` rad fore and aft. `hands`/`rig`: his fingers, for the grip.
+    void drawHandBag(const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones,
+                     const redline::anim::DetailPose& hands, const redline::anim::DetailRig& rig, int side, float swing,
+                     std::vector<redline::MeshInstance>& out) const;
 
     // The HUD: the wheel, the optics' views, tags, notices. `viewProj` places tags.
     void drawHud(const GearSystem& gear, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj,

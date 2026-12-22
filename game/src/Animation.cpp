@@ -1,3 +1,4 @@
+#include <iterator>
 #include "Animation.h"
 
 #include <algorithm>
@@ -61,7 +62,7 @@ HumanoidPose locomotionPose(const LocomotionState& s)
 {
     HumanoidPose p;
     // Motion capture first.
-    if (motion::locomotion(s.gait, s.speed, s.phase / (2.0f * kPi), s.time, s.seed, p)) {
+    if (motion::locomotion(s.gait, s.speed / (s.legs > 0.3f ? s.legs : 1.0f), s.phase / (2.0f * kPi), s.time, s.seed, p)) {
         // Lean into turns, more the faster they go.
         const float lean = s.lean * 0.10f * std::min(1.0f, 0.3f + s.speed / 4.0f);
         p.local[Pelvis] = rotZ(lean) * p.local[Pelvis];
@@ -270,6 +271,95 @@ void pistolLowReady(HumanoidPose& p)
     p.local[ForeArmR] = rotX(-0.35f) * rotZ(0.1f);
     p.local[UpperArmL] = rotZ(-0.35f) * rotX(-0.5f);
     p.local[ForeArmL] = rotX(-0.6f) * rotZ(-0.4f);
+}
+
+void coverHide(HumanoidPose& p, bool low, float time)
+{
+    const float breathe = 0.025f * std::sin(time * 2.2f);
+    // Compressed ready: elbows tucked to the ribs, the pistol up at the chin
+    // with its muzzle to the sky, so it can come up on target in one move.
+    p.local[UpperArmR] = rotZ(0.38f) * rotX(-0.45f);
+    p.local[ForeArmR] = rotX(-1.85f) * rotZ(0.25f);
+    p.local[UpperArmL] = rotZ(-0.5f) * rotX(-0.42f);
+    p.local[ForeArmL] = rotX(-1.9f) * rotZ(-0.42f);
+    // Hunched in behind it, breathing hard; head down under the top edge.
+    p.local[Spine] = p.local[Spine] * rotX(low ? 0.16f : 0.04f);
+    p.local[Chest] = p.local[Chest] * rotX((low ? 0.2f : 0.05f) + breathe);
+    p.local[Head] = p.local[Head] * rotX(low ? 0.32f : 0.12f);
+}
+
+void coverLean(HumanoidPose& p, float side, float amount, float pitch)
+{
+    aimTwoHands(p, pitch);
+    const float a = std::clamp(amount, 0.0f, 1.0f);
+    // Lean out from the hips up, a bit more at the chest; the head stays
+    // nearer level (a shooter keeps the eyes level over the sights).
+    p.local[Spine] = p.local[Spine] * rotZ(side * 0.17f * a);
+    p.local[Chest] = p.local[Chest] * rotZ(side * 0.2f * a);
+    p.local[Head] = p.local[Head] * rotZ(-side * 0.22f * a);
+}
+
+void coverReload(HumanoidPose& p, float t)
+{
+    coverHide(p, true, 0.0f);
+    t = std::clamp(t, 0.0f, 1.0f);
+    // Keys: off-hand upper arm (raise, out), forearm bend; gun tilt.
+    struct Key {
+        float t, upX, upZ, fore, tilt;
+    };
+    static const Key keys[] = {
+        {0.00f, -0.42f, -0.50f, -1.90f, 0.0f},  // both hands on the gun
+        {0.15f, -0.30f, -0.30f, -1.55f, 0.65f}, // gun tipped in, magazine dropped
+        {0.38f, 0.12f, -0.08f, -0.55f, 0.55f},  // off hand down at the belt pouch
+        {0.62f, -0.30f, -0.35f, -1.50f, 0.6f},  // new magazine up into the grip
+        {0.74f, -0.42f, -0.50f, -1.90f, 0.45f}, // seated with the heel of the hand
+        {0.86f, -0.55f, -0.45f, -1.35f, 0.1f},  // slide pulled back...
+        {1.00f, -0.42f, -0.50f, -1.90f, 0.0f},  // ...let go, on the gun again
+    };
+    size_t i = 0;
+    while (i + 2 < std::size(keys) && t > keys[i + 1].t)
+        ++i;
+    const Key& a = keys[i];
+    const Key& b = keys[i + 1];
+    float u = std::clamp((t - a.t) / (b.t - a.t), 0.0f, 1.0f);
+    u = u * u * (3.0f - 2.0f * u);
+    auto mix = [&](float x, float y) { return x + (y - x) * u; };
+    p.local[UpperArmL] = rotZ(mix(a.upZ, b.upZ)) * rotX(mix(a.upX, b.upX));
+    p.local[ForeArmL] = rotX(mix(a.fore, b.fore)) * rotZ(-0.42f);
+    p.local[ForeArmR] = p.local[ForeArmR] * rotY(mix(a.tilt, b.tilt));
+    // Eyes on the gun while it's open, back up as it closes.
+    p.local[Head] = p.local[Head] * rotX(0.18f * std::sin(t * 3.14159265f));
+}
+
+void coverBlindFire(HumanoidPose& p, bool low, float side, float time)
+{
+    const float shake = 0.05f * std::sin(time * 31.0f);
+    if (low) {
+        // Gun arm straight up and forward over the top, the body staying down.
+        p.local[UpperArmR] = rotZ(0.15f) * rotX(-2.35f + shake);
+        p.local[ForeArmR] = rotX(-0.25f);
+    } else {
+        // Round the corner at arm's length, the shoulder kept behind the edge.
+        p.local[UpperArmR] = rotY(side > 0.0f ? -0.45f : 0.95f) * rotX(-1.45f + shake);
+        p.local[ForeArmR] = rotX(-0.1f);
+    }
+    // Off hand braced on the cover in front; head and chest tucked away.
+    p.local[UpperArmL] = rotZ(-0.35f) * rotX(-1.05f);
+    p.local[ForeArmL] = rotX(-0.9f) * rotZ(-0.3f);
+    p.local[Chest] = p.local[Chest] * rotX(0.28f) * rotZ(side * 0.12f);
+    p.local[Head] = p.local[Head] * rotX(0.4f) * rotY(-side * 0.35f);
+}
+
+void gunKick(HumanoidPose& p, float since)
+{
+    if (since < 0.0f || since > 0.16f)
+        return;
+    // Up fast in the first 40 ms, settling back over the rest.
+    const float k = since < 0.04f ? since / 0.04f : 1.0f - (since - 0.04f) / 0.12f;
+    p.local[UpperArmR] = p.local[UpperArmR] * rotX(-0.1f * k);
+    p.local[ForeArmR] = p.local[ForeArmR] * rotX(-0.14f * k);
+    p.local[ForeArmL] = p.local[ForeArmL] * rotX(-0.08f * k);
+    p.local[Head] = p.local[Head] * rotX(-0.03f * k);
 }
 
 void holdHose(HumanoidPose& p, float time)

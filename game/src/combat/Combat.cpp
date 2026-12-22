@@ -179,7 +179,7 @@ float Combat::spreadDegrees() const
     const WeaponInfo& w = weaponInfo(m_current);
     if (!usesAmmo(m_current) || isThrown(m_current))
         return 0.0f;
-    float s = (m_aimHeld ? w.spreadAimed : w.spreadHip) + m_bloom + bodySpread;
+    float s = (m_aimHeld ? w.spreadAimed : w.spreadHip) + m_bloom + bodySpread + m_fallSpread;
     s += std::min(m_moving * 0.45f, 2.5f);
     if (m_inCar)
         s += 1.2f;
@@ -670,7 +670,11 @@ void Combat::afterPlayer(Player& player, const Car* playerCar)
     m_firePressed = false;
 
     const Player::State state = player.state();
-    const bool able = (state == Player::State::OnFoot && m_hold.posed) || (state == Player::State::InCar && playerCar);
+    // Knocked off his feet with a gun in hand (staggering, going over, on his back),
+    // he can still shoot from the arm he's holding it out on (Player::aimWhileDown).
+    const bool fromTheGround = state == Player::State::Ragdoll && m_hold.posed && isFirearm(m_current);
+    const bool able = (state == Player::State::OnFoot && m_hold.posed) || (state == Player::State::InCar && playerCar) || fromTheGround;
+    m_fallSpread = fromTheGround ? 4.5f : 0.0f;
     if (!able || m_switch > 0.0f)
         return;
     const WeaponInfo& w = weaponInfo(m_current);

@@ -6,11 +6,20 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cstdio>
 #include <cmath>
 
 namespace sandbox::story {
 
 namespace {
+
+// A made line's key is "<voice>|<text>" (or "<voice>p|<text>" on a phone): the words.
+std::string textOf(const std::string& key)
+{
+    const size_t bar = key.find('|');
+    return bar == std::string::npos ? key : key.substr(bar + 1);
+}
 
 // The cast's voices (MissionScript's "voice N") as the speech engine's.
 RadioLine asRadioLine(const SpokenLine& l)
@@ -111,7 +120,9 @@ public:
             out[f * 2 + 1] += s;
             m_pos += step;
         }
+        m_seconds = float(m_pos / double(m_rate));
     }
+    float seconds() const { return m_seconds; } // how far into the line the listener is
     bool finished() const override { return m_done; }
 
 private:
@@ -120,6 +131,7 @@ private:
     float m_volume;
     double m_pos = 0.0;
     std::atomic<bool> m_done{false};
+    std::atomic<float> m_seconds{0.0f};
 };
 
 MissionVoice::MissionVoice(redline::audio::AudioDevice* device) : m_device(device) {}
@@ -161,6 +173,7 @@ void MissionVoice::say(const SpokenLine& line)
         std::lock_guard<std::mutex> lock(m_mutex);
         const std::string k = key(line);
         m_queue.push_back(k);
+        m_queueCast.push_back(line.cast);
         const bool known = m_made.count(k) || m_making == k ||
                            std::any_of(m_todo.begin(), m_todo.end(), [&](const SpokenLine& t) { return key(t) == k; });
         if (!known)
@@ -193,6 +206,8 @@ void MissionVoice::stop()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_queue.clear();
+    m_queueCast.clear();
+    m_playingCast.clear();
     if (m_device && m_playing) {
         m_device->remove(m_playing.get());
         m_playing.reset();
@@ -207,6 +222,7 @@ void MissionVoice::update(float)
     if (m_playing && m_playing->finished()) {
         m_device->remove(m_playing.get());
         m_playing.reset();
+        m_playingCast.clear();
     }
     if (m_playing || m_queue.empty())
         return;
@@ -214,8 +230,51 @@ void MissionVoice::update(float)
     if (it == m_made.end())
         return; // still being made
     m_queue.pop_front();
+    m_playingCast = m_queueCast.empty() ? std::string() : m_queueCast.front();
+    if (!m_queueCast.empty())
+        m_queueCast.pop_front();
+    m_playingLips = it->second.lips;
+    if (!m_playingCast.empty()) {
+        // A recorded take run through Rhubarb beats the sound-based guess.
+        const std::string path = "assets/voice/" + m_playingCast + "/" + lipName(textOf(it->first)) + ".lip";
+        voice::LipTrack fromFile = voice::loadLipFile(path);
+        if (!fromFile.empty())
+            m_playingLips = std::move(fromFile);
+    }
     m_playing = std::make_shared<ClipVoice>(it->second.samples, it->second.rate, volume);
     m_device->add(m_playing);
+}
+
+bool MissionVoice::lips(const std::string& cast, voice::VisemeWeights& out) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_playing || m_playing->finished() || m_playingCast.empty() || m_playingCast != cast)
+        return false;
+    out = voice::sampleLips(m_playingLips, m_playing->seconds());
+    return true;
+}
+
+std::string MissionVoice::speakingCast() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_playing && !m_playing->finished() ? m_playingCast : std::string();
+}
+
+std::string MissionVoice::lipName(const std::string& text)
+{
+    // FNV-1a over the words, lower-cased, spaces and punctuation dropped
+    // (so a changed comma doesn't need a new take).
+    uint64_t h = 1469598103934665603ull;
+    for (const char c : text) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (!std::isalnum(u))
+            continue;
+        h ^= uint64_t(std::tolower(u));
+        h *= 1099511628211ull;
+    }
+    char buf[17];
+    std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+    return buf;
 }
 
 void MissionVoice::worker()
@@ -240,6 +299,8 @@ void MissionVoice::worker()
         Clip clip;
         clip.rate = rate * voicePitch(line.voice); // played at another rate: the pitch moves with it
         clip.samples = line.phone ? phoneLine(speech, rate) : std::move(speech);
+        // The mouth shapes, timed as it will play (at clip.rate).
+        clip.lips = voice::analyseSpeech(clip.samples.data(), clip.samples.size(), clip.rate);
         std::lock_guard<std::mutex> lock(m_mutex);
         m_made[key(line)] = std::move(clip);
         m_making.clear();

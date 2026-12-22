@@ -117,6 +117,9 @@ public:
     // Sets every sheltered fresh-water cell to `metres` of ice (screenshots,
     // --ice), tapering out across the open lake; 0 clears all the ice.
     void force(float metres);
+    // Lays `metres` of snow on every iced cell (tests, screenshots of drifts
+    // on the lake). 0 sweeps it bare.
+    void setSnow(float metres);
 
     // Reading it.
     IceHere at(glm::vec2 p) const; // smooth between cells; thickness as thicknessAt

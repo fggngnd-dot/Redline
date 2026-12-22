@@ -1,6 +1,9 @@
 #include "Pedestrians.h"
+#include "HumanBody.h"
+#include "motion/BodyFit.h"
 
 #include "life/Life.h"
+#include "motion/Matching.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
 #include "Random.h"
@@ -390,8 +393,20 @@ std::vector<PedLook> dressedLooks(DressTier tier)
 
 PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
 {
-    for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
-        m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
+    // Runtime retargeting: every look its own skeleton, measured off its own
+    // skin (legs, arms, hips, belly), so clips, foot IK and the ragdoll fit
+    // each body instead of five shared sizes. Looks share it when the files
+    // are missing (a stripped build): then the five sizes as before.
+    const auto& looks = pedLooks();
+    for (size_t i = 0; i < looks.size(); ++i) {
+        const int r = std::clamp(looks[i].rig, 0, int(sizeof(kRigHeights) / sizeof(kRigHeights[0])) - 1);
+        BodyProportions body;
+        const bool measured = measureHumanBody(looks[i].look, kRigHeights[r], body);
+        // Heavier builds weigh more: mass goes with the torso's cross-section.
+        const float build = measured ? (body.girth[Pelvis] + body.girth[Spine] * 2.0f + body.girth[Chest]) * 0.25f : 1.0f;
+        const float mass = kRigMasses[r] * std::clamp(build * build, 0.75f, 1.6f);
+        m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[r], mass, measured ? &body : nullptr));
+    }
 }
 
 PedestrianSystem::~PedestrianSystem() { clear(); }
@@ -613,6 +628,18 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
             }
         if (!clear)
             continue;
+        // Not on a spot a post, bin, tree or wall already stands in (they'd
+        // start out walking through it in view of the camera).
+        if (avoidScenery && dist < kSceneryBlockRange) {
+            const float y = groundY(w, at);
+            for (const float h : {kSceneryLow, kSceneryHigh}) {
+                const glm::vec3 c(at.x, y + h, at.y);
+                if (m_physics.sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), kSceneryRadius - 0.04f) <= 1e-4f)
+                    clear = false;
+            }
+            if (!clear)
+                continue;
+        }
         // Who's about here at this hour. The living city: a resident whose own day puts them out on
         // this street now (life/Life.h), going where their day takes them; else by the population table.
         life::Walker walker;
@@ -764,6 +791,7 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
         // Onto the sidewalk along the side of the block the door is on, turning the way they're going.
         int side = 0;
         float bestD = 1e30f;
+        glm::vec2 kerbward(0.0f);
         for (int k = 0; k < 4; ++k) {
             const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, k, p.inset), b = streets::sidewalkCorner(w, bx, bz, (k + 1) % 4, p.inset);
             const glm::vec2 ab = b - a;
@@ -772,8 +800,23 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
             if (d < bestD) {
                 bestD = d;
                 side = k;
+                kerbward = d > 1e-3f ? (a + ab * t - door) / d : glm::vec2(0.0f);
             }
         }
+        // They come out through the doorway: start on the step just outside it,
+        // not in the wall the door sits in (clear of the frame, a stoop rail, a planter).
+        glm::vec2 outside = door + kerbward * std::min(0.4f, bestD);
+        if (avoidScenery)
+            for (float out = 0.4f; out <= std::min(1.2f, bestD); out += 0.2f) {
+                outside = door + kerbward * out;
+                bool inWay = false;
+                for (const float h : {kSceneryLow, kSceneryHigh}) {
+                    const glm::vec3 c(outside.x, groundY(w, outside) + h, outside.y);
+                    inWay = inWay || m_physics.sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), kSceneryRadius - 0.04f) <= 1e-4f;
+                }
+                if (!inWay)
+                    break;
+            }
         p.fromCorner = side;
         p.corner = (side + 1) % 4;
         if (walker.hasDest) {
@@ -791,8 +834,8 @@ void PedestrianSystem::spawnDepartures(const World& w, const glm::vec3& centre)
         p.destBz = walker.destBz;
         p.doing = uint8_t(walker.where.doing);
         p.walkSpeed = looks[size_t(p.look)].walkSpeed;
-        p.position = {door.x, groundY(w, door), door.y};
-        p.yaw = yawToward(streets::sidewalkCorner(w, bx, bz, p.corner, p.inset) - door);
+        p.position = {outside.x, groundY(w, outside), outside.y};
+        p.yaw = yawToward(streets::sidewalkCorner(w, bx, bz, p.corner, p.inset) - outside);
         p.loco.phase = rng.range(0.0f, 6.28f);
         dressWalker(w, p, rng.next());
         // (Their day says walk: no jogging, no dog unless that's what they came out for.)
@@ -1030,7 +1073,7 @@ bool PedestrianSystem::makeRagdoll(Pedestrian& p, const glm::vec3& velocity)
         oldest->active.reset();
         oldest->ragdoll.reset();
     }
-    p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
+    p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, rigOfLook(p.look));
     p.ragdoll->activate(p.bones, velocity);
     p.crawling = false;
     for (int b = 1; b < BoneCount; ++b)
@@ -1058,6 +1101,7 @@ void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float
     }
     if (!p.active)
         p.active = std::make_unique<motion::ActiveRagdoll>(*p.ragdoll);
+    p.active->allowGrabs = !p.inFight;
     p.active->startFalling(p.yaw, uint32_t(p.seed));
     p.active->setStayDown(1.2f + 4.0f * p.injury);
 }
@@ -1074,6 +1118,7 @@ bool PedestrianSystem::stagger(Pedestrian& p, const motion::Hit& hit)
             return false;
         LocomotionState still = p.loco;
         still.speed = 0.0f;
+        p.active->allowGrabs = !p.inFight;
         p.active->start(p.yaw, locomotionPose(still), uint32_t(p.seed));
         p.active->setStayDown(1.0f + 4.0f * p.injury);
         p.state = S::Ragdoll;
@@ -1115,7 +1160,12 @@ Pedestrian* PedestrianSystem::find(uint32_t id)
 
 const HumanoidRig& PedestrianSystem::rigOf(const Pedestrian& p) const
 {
-    return *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    return rigOfLook(p.look);
+}
+
+const HumanoidRig& PedestrianSystem::rigOfLook(int look) const
+{
+    return *m_rigs[size_t(std::clamp(look, 0, int(m_rigs.size()) - 1))];
 }
 
 bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point,
@@ -1464,6 +1514,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     if (!m_hasViewPoint)
         m_viewPoint = centre;
     ++m_poseTick;
+    m_matchedThisStep = 0;
 
     // Tidy away people far from the player.
     for (size_t i = 0; i < m_people.size();) {
@@ -1737,6 +1788,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 // Over to a scenario point (ScenarioPoints.h), then stop and use it.
                 const glm::vec2 to = p.pointAt - pos;
                 const float dist = glm::length(to);
+                if (p.blockedFor > 1.5f && dist > 0.3f) {
+                    // The point's behind something they can't get round: forget it.
+                    p.toPoint = false;
+                    p.blockedFor = 0.0f;
+                    break;
+                }
                 if (dist < 0.3f) {
                     p.toPoint = false;
                     p.state = S::Idle;
@@ -1775,7 +1832,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     break;
                 }
             }
-            if (len < (fleeing ? 1.2f : 0.45f)) {
+            // A corner they can't reach (a signal pole or hydrant stands on it):
+            // close enough counts once the scenery has held them up a moment.
+            if (len < (fleeing ? 1.2f : 0.45f) || (p.blockedFor > 0.5f && len < 2.2f)) {
+                p.blockedFor = 0.0f;
                 if (p.state == S::Crossing)
                     p.state = S::Walking;
                 chooseNext(w, p, fleeing ? &p.threat : nullptr);
@@ -2048,7 +2108,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (p.mocapGetUp) {
                 LocomotionState still = p.loco;
                 still.speed = 0.0f;
-                const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+                const HumanoidRig& rig = rigOfLook(p.look);
                 const bool up = motion::stepGetUp(p.getUp, rig, locomotionPose(still), dt, p.bones);
                 p.position = p.getUp.feet;
                 p.yaw = p.getUp.yaw;
@@ -2071,7 +2131,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const float t = std::clamp(p.stateTime / 1.4f, 0.0f, 1.0f);
             const HumanoidPose stand = locomotionPose(p.loco);
             const HumanoidPose blended = blendPoses(p.getUpFrom, stand, t * t * (3.0f - 2.0f * t));
-            const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+            const HumanoidRig& rig = rigOfLook(p.look);
             const glm::vec3 feet{p.getUpPelvisFrom.x,
                                  p.stationed ? p.post.y : groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}),
                                  p.getUpPelvisFrom.z};
@@ -2144,12 +2204,30 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
              p.state == S::Investigating) && avoidScenery && glm::length(want) > 0.3f && p.seatHeight < 0.0f) {
             const float wantLen = glm::length(want);
             const glm::vec2 dir = want / wantLen;
-            if ((m_poseTick + p.id) % 6u == 0u && p.avoidFor <= 0.0f) {
+            if (((m_poseTick + p.id) % 6u == 0u || p.sceneryBlocked) && p.avoidFor <= 0.0f) {
+                p.sceneryBlocked = false;
                 const float look = std::clamp(0.9f + wantLen * 0.6f, 1.2f, 3.0f);
+                // A body-wide sweep, not a thin line: a ray at chest height missed
+                // hydrants, bins and planters below it and posts a hand's width to
+                // the side, so shoulders and knees went straight through them. Two
+                // spheres (knee-to-hip, then chest-to-head) cover the whole person
+                // and clear a kerb or a step underfoot.
+                // (People under orders, officers and crews, keep the old chest-high
+                // ray: their routes are the AI thread's to tune, and wider sweeps
+                // changed where a K9 handler walked, and so what he saw.)
+                const bool ownWay = p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing;
                 auto clear = [&](const glm::vec2& d) {
-                    const glm::vec3 from(pos.x, p.position.y + 0.8f, pos.y);
-                    const redline::physics::RayHit h = m_physics.castRay(from, from + glm::vec3(d.x, 0.0f, d.y) * look);
-                    return h.hit ? h.fraction : 1.0f;
+                    if (!ownWay) {
+                        const glm::vec3 from(pos.x, p.position.y + 0.8f, pos.y);
+                        const redline::physics::RayHit h = m_physics.castRay(from, from + glm::vec3(d.x, 0.0f, d.y) * look);
+                        return h.hit ? h.fraction : 1.0f;
+                    }
+                    float f = 1.0f;
+                    for (const float h : {kSceneryLow, kSceneryHigh}) {
+                        const glm::vec3 from(pos.x, p.position.y + h, pos.y);
+                        f = std::min(f, m_physics.sphereCast(from, from + glm::vec3(d.x, 0.0f, d.y) * look, kSceneryRadius));
+                    }
+                    return f;
                 };
                 if (clear(dir) < 0.999f) {
                     const float c = std::cos(0.6f), sn = std::sin(0.6f);
@@ -2229,6 +2307,65 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         const glm::vec2 dv = want - p.velocity;
         const float dvl = glm::length(dv);
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
+        // Walking people can't pass through the scenery any more: near the
+        // camera, the step is swept against the world and, when it touches a
+        // post, wall or bin, slides along it on one axis or stops, and the
+        // look-ahead picks a way round straight away (the sidestep alone
+        // only saw things dead ahead a few times a second).
+        p.slipThrough = std::max(0.0f, p.slipThrough - dt);
+        // (Not people under orders or kept by a crew between jobs: crews, officers and medics are walked to
+        // exact work spots — behind a mower along a fence, beside a truck — that
+        // a hard stop would keep them from; they keep the look-ahead sidestep.)
+        if (avoidScenery && p.seatHeight < 0.0f && !p.stationed && !p.keep && !p.riding && !p.goingIn && p.stagger <= 0.0f && p.slipThrough <= 0.0f &&
+            (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing) &&
+            glm::dot(p.velocity, p.velocity) > 0.01f &&
+            glm::length(glm::vec2(p.position.x - centre.x, p.position.z - centre.z)) < kSceneryBlockRange) {
+            auto blocked = [&](const glm::vec2& step) {
+                for (const float h : {kSceneryLow, kSceneryHigh}) {
+                    const glm::vec3 from(p.position.x, p.position.y + h, p.position.z);
+                    const glm::vec3 to = from + glm::vec3(step.x, 0.0f, step.y) + glm::vec3(step.x, 0.0f, step.y) /
+                                                    std::max(glm::length(step), 1e-4f) * 0.05f;
+                    // A hit right at the start means they already overlap it
+                    // (spawned or shoved against a wall): let them walk out.
+                    const float f = m_physics.sphereCast(from, to, kSceneryRadius - 0.04f);
+                    if (f > 1e-4f && f < 1.0f)
+                        return true;
+                }
+                return false;
+            };
+            const glm::vec2 step = p.velocity * dt;
+            if (blocked(step)) {
+                const glm::vec2 sx(step.x, 0.0f), sz(0.0f, step.y);
+                const bool xFirst = std::abs(step.x) >= std::abs(step.y);
+                const glm::vec2 a = xFirst ? sx : sz, b = xFirst ? sz : sx;
+                if (!blocked(a))
+                    p.velocity = a / dt;
+                else if (!blocked(b))
+                    p.velocity = b / dt;
+                else
+                    p.velocity = glm::vec2(0.0f);
+                p.avoidFor = 0.0f; // look for a way round on the next pass
+                p.sceneryBlocked = true;
+                p.blockedFor += dt;
+                ++m_sceneryBlocks;
+                if (p.blockedFor > 4.0f) {
+                    // Boxed in for good. Already overlapping it (spawned in a nook,
+                    // shoved into a hedge): squeeze out rather than stand there
+                    // forever. Only cornered: look again for a way round instead of
+                    // walking through the wall.
+                    bool inside = false;
+                    for (const float h : {kSceneryLow, kSceneryHigh}) {
+                        const glm::vec3 c(p.position.x, p.position.y + h, p.position.z);
+                        inside = inside || m_physics.sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), kSceneryRadius - 0.04f) <= 1e-4f;
+                    }
+                    if (inside)
+                        p.slipThrough = 1.5f;
+                    p.blockedFor = 0.0f;
+                }
+            } else {
+                p.blockedFor = std::max(0.0f, p.blockedFor - dt * 0.5f);
+            }
+        }
         p.position.x += p.velocity.x * dt;
         p.position.z += p.velocity.y * dt;
         const float ground = (p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z})) + p.raised;
@@ -2236,10 +2373,16 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         const float speed = glm::length(p.velocity);
         if (!faceSet && speed > 0.15f)
             faceYaw = yawToward(p.velocity);
-        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing || p.state == S::Responding ? 9.0f : p.state == S::Fighting ? 12.0f : 4.5f));
+        const float turnRate = p.state == S::Fleeing || p.state == S::Responding ? 9.0f : p.state == S::Fighting ? 12.0f : 4.5f;
+        p.yaw = turnToward(p.yaw, faceYaw, dt * turnRate);
+        p.matchWant = want;
+        p.matchAccel = accel;
+        p.matchFace = faceYaw;
+        p.matchTurn = turnRate;
         p.loco.speed = speed;
         p.loco.seed = uint32_t(p.seed ^ (p.seed >> 32));
         p.loco.gait = pedGait(p);
+        p.loco.legs = rigOf(p).legLength() / HumanoidRig::kReferenceLeg;
         p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;
         p.loco.grounded = true;
@@ -2247,6 +2390,63 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         pose(p, dt);
         m_poseWorld = nullptr;
     }
+}
+
+bool PedestrianSystem::matchDrawn(Pedestrian& p, const HumanoidPose& base, const HumanoidRig& rig, const glm::quat& facing,
+                                  HumanoidPose& drawn, float dt)
+{
+    // Motion matching for people near the camera, in what's drawn only (the
+    // simulation keeps the cycles, so it never depends on it). Their steering
+    // says where they want to be over the next second; the matcher picks the
+    // capture that gets them there (a proper start, a plant-and-turn, a stop
+    // with a settling step). Whatever the state laid on top of the walk
+    // (a phone in hand, a look, a prop) stays: only the bones it left alone
+    // take the matched pose.
+    using S = Pedestrian::State;
+    const redline::anim::MotionDatabase* db = motion::matchingEnabled() ? motion::matchingDatabase() : nullptr;
+    bool want = db && m_hasViewPoint && m_matchedThisStep < matchMaxPeople;
+    if (want) {
+        const glm::vec3 d = p.position - m_viewPoint;
+        want = glm::dot(d, d) < matchRange * matchRange;
+    }
+    const motion::Gait gait = p.loco.gait;
+    want = want && (gait == motion::Gait::Normal || gait == motion::Gait::Brisk) && !p.stationed && p.seatHeight < 0.0f &&
+           p.raised == 0.0f && p.recoverBlend >= 1.0f && p.stagger <= 0.0f && p.activity == motion::Activity::None;
+    switch (p.state) {
+    case S::Walking: case S::Crossing: case S::WaitingToCross: case S::Idle: case S::Fleeing: case S::Startled:
+    case S::Investigating:
+        break;
+    case S::Responding:
+        want = want && p.orders.action == Pedestrian::Action::None;
+        break;
+    default:
+        want = false;
+    }
+    p.matchBlend += ((want ? 1.0f : 0.0f) - p.matchBlend) * std::min(1.0f, dt * 6.0f);
+    if (p.matchBlend < 0.01f) {
+        p.matcher.reset();
+        return false;
+    }
+    ++m_matchedThisStep;
+    if (!p.matcher) {
+        p.matcher = std::make_unique<redline::anim::MotionMatcher>();
+        p.matcher->searchInterval = 0.12f + 0.02f * float(p.id % 4u); // spread the searches out
+    }
+    const glm::vec3 v(p.velocity.x, 0.0f, p.velocity.y);
+    const redline::anim::DesiredTrajectory traj = redline::anim::predictTrajectory(
+        v, glm::vec3(p.matchWant.x, 0.0f, p.matchWant.y), p.matchAccel, p.yaw, p.matchFace, p.matchTurn, true);
+    HumanoidPose matched;
+    p.matcher->update(*db, traj, glm::inverse(facing) * v, dt, matched, false, rig.legLength() / HumanoidRig::kReferenceLeg);
+    // Bones the state's layers left as the walk had them take the matched pose.
+    HumanoidPose mixed = drawn;
+    for (size_t b = 0; b < mixed.local.size(); ++b)
+        if (std::abs(glm::dot(drawn.local[b], base.local[b])) > 0.99999f)
+            mixed.local[b] = matched.local[b];
+    if (glm::length(drawn.pelvisOffset - base.pelvisOffset) < 1e-5f)
+        mixed.pelvisOffset = matched.pelvisOffset;
+    p.matcher->lockFeet(*db, rig, mixed, p.position, facing, dt);
+    drawn = p.matchBlend >= 0.99f ? mixed : blendPoses(drawn, mixed, p.matchBlend);
+    return true;
 }
 
 bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose) const
@@ -2298,6 +2498,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     p.posed = true;
     p.posedAt = p.position;
     HumanoidPose pose = locomotionPose(p.loco);
+    const HumanoidPose base = pose; // before the arms, head and props go on (motion matching swaps it when drawn)
     switch (p.state) {
     case S::Idle:
         if (ambient && (p.activity != motion::Activity::None || p.seatHeight >= 0.0f || p.rising > 0.0f))
@@ -2342,7 +2543,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         case A::Notepad: if (!moving) writeNotes(pose); break;
         case A::Cuff: reachToCuff(pose, p.loco.time); break;
         case A::Radio: shoulderRadio(pose); break;
-        case A::Dice: dice::applyDiceStance(pose, p.dice, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]); break;
+        case A::Dice: dice::applyDiceStance(pose, p.dice, rigOfLook(p.look)); break;
         case A::Work:
             // A job done with motion capture (sweeping, hammering, waving traffic on): the
             // whole body standing still, just the arms on the move.
@@ -2359,6 +2560,28 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             break;
         case A::None: break;
         }
+        // Fighting from cover: tuck in, lean out, reload, blind-fire.
+        Pedestrian::Cover& cv = p.cover;
+        if (cv.active && !p.disarmed) {
+            const float yaw = p.yaw;
+            const glm::vec2 right = rightOf(glm::vec2(std::sin(yaw), std::cos(yaw)));
+            const float side = glm::dot(cv.peek, right) >= 0.0f ? 1.0f : -1.0f;
+            const bool stepOut = glm::dot(cv.peek, cv.peek) > 0.25f;
+            const float leanWant = cv.peeking && stepOut && !moving ? 1.0f : 0.0f;
+            cv.lean += std::clamp(leanWant - cv.lean, -dt * 5.0f, dt * 5.0f);
+            if (cv.reload > 0.0f)
+                coverReload(pose, 1.0f - cv.reload / std::max(cv.reloadLength, 0.1f));
+            else if (cv.blindFire)
+                coverBlindFire(pose, cv.low, side, p.loco.time);
+            else if (cv.peeking)
+                coverLean(pose, side, cv.lean, std::clamp(pitch, -0.8f, 0.8f));
+            else if (!moving)
+                coverHide(pose, cv.low, p.loco.time + float(p.id));
+        } else {
+            cv.lean = 0.0f;
+        }
+        if (p.orders.action == A::AimPistol || (cv.active && (cv.peeking || cv.blindFire)))
+            gunKick(pose, m_time - p.orders.lastShot);
         break;
     }
     default:
@@ -2385,7 +2608,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     if ((p.state == S::Fighting || p.state == S::Watching) && p.stance.mode != fight::Stance::Mode::Off) {
         fight::Stance st = p.stance;
         st.moving = p.loco.speed > 0.5f;
-        fight::applyStance(pose, st, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
+        fight::applyStance(pose, st, rigOfLook(p.look));
     }
     if (p.lookWeight > 0.02f && (p.state == S::Idle || p.state == S::Walking || p.state == S::WaitingToCross ||
                                  p.state == S::Crossing || p.state == S::Startled)) {
@@ -2404,7 +2627,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
     motion::limitNeck(pose);
     // The simulation's bones: the pose as it is.
-    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const HumanoidRig& rig = rigOfLook(p.look);
     const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
     rig.poseToWorld(pose, p.position, facing, p.bones);
 
@@ -2421,7 +2644,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         const int source = int(p.state) * 4096 + int(p.orders.action) * 256 + int(p.stance.mode) * 16 +
                            (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0);
         HumanoidPose drawn = pose;
-        bool changed = false;
+        bool changed = matchDrawn(p, base, rig, facing, drawn, dt);
         if (!near || p.recoverBlend < 1.0f) {
             p.inertia.reset();
         } else {
@@ -2431,6 +2654,10 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             changed = p.inertia.active();
         }
         p.poseSource = source;
+        // Runtime retargeting: the clip's arms kept out of this body's own
+        // belly and hips, heavy thighs stood apart (looks only, near the camera).
+        if (near && bodyFit && p.recoverBlend >= 1.0f)
+            changed |= motion::fitPoseToBody(drawn, rig);
         if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f)
             changed |= plantFeet(*m_poseWorld, p, rig, drawn);
         if (changed) {
@@ -2480,7 +2707,7 @@ void PedestrianSystem::stepWounds(const World& w, Pedestrian& p, float dt)
         p.crawling = false;
         return;
     }
-    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const HumanoidRig& rig = rigOfLook(p.look);
     if (!p.crawling) {
         p.crawling = true;
         p.crawlFrom = p.bones;
@@ -2551,14 +2778,15 @@ void PedestrianSystem::afterPhysics()
             p.ragdoll.reset();
             continue;
         }
-        const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+        const HumanoidRig& rig = rigOfLook(p.look);
         p.state = S::GettingUp;
         p.stateTime = 0.0f;
         p.loco = {};
         const float ground = p.position.y;
         p.mocapGetUp = motion::planGetUp(p.bones, rig, ground, uint32_t(p.seed), p.getUp);
         if (p.mocapGetUp) {
-            p.getUp.rate = 1.25f + 0.25f * float(p.seed % 3u);
+            // Hurt (hit by a car, a bad fall): slower, heavier, the way a winded body gets up.
+            p.getUp.rate = (1.25f + 0.25f * float(p.seed % 3u)) * (1.0f - 0.7f * std::clamp(p.injury, 0.0f, 0.55f));
         } else {
             rig.worldToPose(p.bones, p.getUpFrom);
             p.getUpPelvisFrom = p.bones[Pelvis].position;
@@ -2608,7 +2836,7 @@ void PedestrianSystem::poseLying(Pedestrian& p, const glm::vec3& pelvis, float y
 {
     // Lying on the back: the standing skeleton tipped back by 90 degrees,
     // placed so the pelvis lands where asked.
-    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const HumanoidRig& rig = rigOfLook(p.look);
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(-kPi * 0.5f, glm::vec3(1, 0, 0));
     const glm::vec3 restPelvis = rig.restJoint(Pelvis);
     const glm::vec3 feet = pelvis - rot * restPelvis;

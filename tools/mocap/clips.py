@@ -2,6 +2,8 @@
 
 (name, cmu file, start s, end s (0 = to the end), mode[, options])
 mode: cycle = a seamless walk/run loop cut at two left-foot strikes;
+      mm    = like move, with a root that follows the hips more closely
+              (0.4 s smoothing: stops and turns stay sharp for motion matching);
       loop  = an idle that loops in place; move = keeps its root motion;
       fixed = root and heading from the last frame (getting up);
       first = root and heading from the first frame (standing up from a seat);
@@ -115,3 +117,35 @@ CLIPS = [
     ('walk_suitcase', '70_01', 2.8, 6.0, 'cycle'),
 ]
 
+
+# --- Motion matching database (motion/Matching.cpp) ---
+# Whole unstructured takes with their root motion: starts, stops, veers,
+# 90-degree and in-place turns, turning round, backwards and sideways steps,
+# jogs and runs. Each is also used mirrored (left <-> right), so turns come
+# both ways. The matcher searches every frame of these for the one that best
+# continues the current pose toward where the player or person wants to go.
+MATCHING = [
+    ('walk_veer_l', '16_11'), ('walk_veer_r', '16_13'), ('walk_turn90_l', '16_17'), ('walk_turn90_r', '16_19'),
+    ('walk_turn90_lb', '16_27'), ('walk_turn90_rb', '16_29'), ('walk_stop', '16_33'), ('walk_stop_b', '16_34'),
+    ('walk_long', '16_15'), ('walk_plain', '35_01'), ('walk_brisk', '08_05'),
+    ('jog_a', '16_35'), ('jog_b', '16_36'), ('jog_veer_l', '16_37'), ('jog_veer_r', '16_39'),
+    ('jog_turn90_l', '16_41'), ('jog_turn90_r', '16_43'), ('jog_stop', '16_08'), ('jog_stop_b', '16_57'),
+    ('jog_c', '35_17'), ('run_a', '16_46'), ('run_veer_l', '16_48'), ('run_veer_r', '16_49'),
+    ('run_turn90_l', '16_51'), ('run_turn90_r', '16_53'), ('run_circle', '38_03'),
+    ('walk_turns', '69_06'), ('walk_turns_both', '69_12'), ('walk_turn_in_place', '69_13'),
+    ('turn_in_place', '69_16'), ('turn_in_place_b', '69_18'), ('walk_right90', '69_20'), ('walk_left90', '69_24'),
+    ('walk_smooth_r', '69_28'), ('walk_smooth_l', '69_31'), ('walk_back_turn', '69_34'), ('walk_side_turn', '69_42'),
+    ('walk_side_turn_b', '69_48'), ('walk_side_back', '69_50'), ('walk_turn_round', '36_02'),
+    ('walk_frequent_turns', '38_04'), ('walk_obstacles', '35_27'),
+    ('stand', '82_08'),
+    # Starts and stops at every pace, figure eights, right-angle turns, side steps.
+    ('jog_start', '104_06'), ('jog_start_b', '104_08'), ('jog_halt', '104_09'), ('jog_halt_b', '104_10'),
+    ('walk_start', '104_14'), ('walk_casual', '104_19'), ('walk_eights', '104_22'), ('walk_right_angles', '104_27'),
+    ('walk_slow_b', '104_35'), ('walk_slow_right_angles', '104_39'), ('run_start', '104_53'), ('run_start_b', '104_54'),
+    ('run_halt', '104_56'), ('run_halt_b', '104_57'), ('walk_to_run', '127_04'), ('run_quick_stop', '127_05'),
+    ('run_side_step_l', '127_13'), ('run_side_step_r', '127_14'), ('run_turn_l', '127_15'), ('run_turn_r', '127_16'),
+    ('run_stop_run', '127_17'), ('run_quick_stop_run', '127_19'),
+]
+for _name, _file in MATCHING:
+    CLIPS.append(('mm_' + _name, _file, 0, 0, 'mm'))
+    CLIPS.append(('mm_' + _name + '_m', _file, 0, 0, 'mm', {'mirror': True}))

@@ -11,6 +11,9 @@
 // Run RedlinePlaytestChecks; non-zero exit if any check failed.
 
 #include "Simulation.h"
+#include "bikes/Bikes.h"
+#include "combat/Combat.h"
+#include <redline/physics/Humanoid.h>
 #include "World.h"
 
 #include <cmath>
@@ -114,6 +117,174 @@ int main()
             }
             check(closest < 1.6f, "Teo walked right up to the car (m from its middle)", closest);
             check(!flung, "and running into it didn't fling him", flung);
+        }
+    }
+
+    // --- Climbing over a parked car: over the roof from its side, a slide across its bonnet ---
+    {
+        const Car* car = nearestParked(sim);
+        if (car) {
+            const CarModelData& md = sim.carModels()[size_t(car->model)];
+            const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 fwd = car->current.rotation * glm::vec3(0, 0, 1);
+            const glm::vec3 c = car->current.position + car->current.rotation * md.center;
+            auto over = [&](const glm::vec3& along, const char* what, float minS, float maxS) {
+                const glm::vec3 start = along + side * (md.halfExtents.x + 0.45f);
+                sim.dropPlayerAt(start.x, start.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+                run(sim, idle, 1.0f);
+                SimInput jump;
+                jump.jump = true;
+                sim.update(jump, Simulation::kStep);
+                const bool went = sim.player().clambering();
+                float took = 0.0f, high = -1e9f;
+                for (int i = 0; i < 60 * 4 && sim.player().clambering(); ++i) {
+                    sim.update(idle, Simulation::kStep);
+                    took += Simulation::kStep;
+                    high = std::max(high, sim.player().bones()[redline::physics::Pelvis].position.y);
+                }
+                run(sim, idle, 0.5f);
+                const float across = glm::dot(sim.player().feet() - along, side);
+                check(went, (std::string(what) + ": jump at it and he goes").c_str(), went ? 1 : 0);
+                check(across < -(md.halfExtents.x + 0.1f), (std::string(what) + ": lands on the far side (m past the middle)").c_str(), -across);
+                check(took > minS && took < maxS, (std::string(what) + ": in real time (s)").c_str(), took);
+                check(sim.player().state() == Player::State::OnFoot, (std::string(what) + ": and on his feet").c_str(), 0.0);
+                return high;
+            };
+            const float roofHips = over(c, "over the roof", 1.8f, 2.6f);
+            const float bonnetHips = over(c + fwd * (md.halfExtents.z - 0.55f), "across the bonnet", 0.9f, 1.5f);
+            check(roofHips > bonnetHips + 0.15f, "the roof takes him higher than the bonnet (m)", roofHips - bonnetHips);
+        }
+    }
+
+    // --- Hit hard (a truck): he lies a moment, gets up slowly, then weaves ---
+    {
+        run(sim, idle, 1.0f);
+        const glm::vec3 was = sim.player().feet();
+        const float yaw = sim.player().yaw();
+        const glm::vec3 ahead(std::sin(yaw), 0.0f, std::cos(yaw));
+        sim.player().knockDown(-ahead * 9.0f + glm::vec3(0.0f, 1.5f, 0.0f)); // a box truck's side at ~30 km/h
+        const bool hard = sim.player().hardHit();
+        float downFor = 0.0f, upFor = 0.0f;
+        int i = 0;
+        for (; i < 60 * 15 && sim.player().state() != Player::State::OnFoot; ++i) {
+            sim.update(idle, Simulation::kStep);
+            (sim.player().state() == Player::State::GettingUp ? upFor : downFor) += Simulation::kStep;
+        }
+        const float dazed = sim.player().dazed();
+        check(hard, "a truck-speed knock counts as a hard hit", hard ? 1 : 0);
+        check(upFor > 1.6f && upFor < 4.5f, "hurt get-up: slow, hands and knees to standing (s)", upFor);
+        check(dazed > 1.0f, "up, but dazed for a few seconds (s)", dazed);
+        // He tries to sprint straight ahead: no sprint yet, and the line wanders.
+        SimInput go;
+        go.move = {0.0f, 1.0f};
+        go.sprint = true;
+        go.cameraYaw = std::atan2(ahead.x, -ahead.z);
+        const glm::vec3 from = sim.player().feet();
+        float fastest = 0.0f, wander = 0.0f;
+        for (int k = 0; k < 60; ++k) {
+            sim.update(go, Simulation::kStep);
+            const glm::vec3 v = sim.player().velocity();
+            fastest = std::max(fastest, glm::length(glm::vec2(v.x, v.z)));
+            const glm::vec3 d = sim.player().feet() - from;
+            wander = std::max(wander, std::abs(d.x * ahead.z - d.z * ahead.x));
+        }
+        check(fastest < 4.5f, "dazed: no sprinting off (m/s)", fastest);
+        check(wander > 0.05f, "dazed: his line wanders off to the side (m)", wander);
+        run(sim, idle, 4.0f);
+        check(sim.player().dazed() == 0.0f, "his head clears", sim.player().dazed());
+        sim.player().knockDown(-ahead * 3.0f + glm::vec3(0.0f, 1.0f, 0.0f));
+        check(!sim.player().hardHit(), "a shove isn't a hard hit", sim.player().hardHit() ? 1 : 0);
+        run(sim, idle, 6.0f);
+        sim.dropPlayerAt(was.x, was.z, yaw, was.y + 0.2f); // back where the next scene expects him
+        run(sim, idle, 1.0f);
+    }
+
+    // --- Knocked off his feet with a pistol out: he shoots back on the way down ---
+    {
+        run(sim, idle, 1.0f);
+        SimInput arm;
+        arm.combat.select = int(combat::WeaponId::Pistol);
+        arm.combat.refillAmmo = true;
+        sim.update(arm, Simulation::kStep);
+        run(sim, idle, 1.5f);
+        const glm::vec3 f = sim.player().feet();
+        const float yaw = sim.player().yaw();
+        const glm::vec3 ahead(std::sin(yaw), 0.0f, std::cos(yaw));
+        SimInput hold;
+        hold.combat.aim = true;
+        hold.combat.cameraPos = f + glm::vec3(0.0f, 1.6f, 0.0f) - ahead * 3.0f;
+        hold.combat.cameraDir = ahead;
+        for (int i = 0; i < 30; ++i)
+            sim.update(hold, Simulation::kStep);
+        const int before = sim.combat().magazine(combat::WeaponId::Pistol);
+        sim.player().knockDown(-ahead * 4.0f + glm::vec3(0.0f, 1.0f, 0.0f)); // shoved over backwards
+        int firedDown = 0, upFrames = 0;
+        for (int i = 0; i < 60 * 3; ++i) {
+            SimInput in = hold;
+            in.combat.fire = true;
+            in.combat.firePressed = i % 12 == 0;
+            sim.update(in, Simulation::kStep);
+            if (sim.player().state() == Player::State::Ragdoll) {
+                const int now = sim.combat().magazine(combat::WeaponId::Pistol);
+                firedDown = before - now;
+                using namespace redline::physics;
+                const auto& b = sim.player().bones();
+                const glm::vec3 arm = b[ForeArmR].rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+                const glm::vec3 to = glm::normalize(sim.combat().aimPoint() - b[UpperArmR].position);
+                upFrames += glm::dot(arm, to) > 0.7f ? 1 : 0;
+            }
+        }
+        check(firedDown >= 2, "knocked down with a pistol out, he shoots back (rounds)", firedDown);
+        check(upFrames > 40, "his gun arm stays on them through the fall (frames)", upFrames);
+        run(sim, idle, 6.0f);
+        SimInput fists;
+        fists.combat.select = int(combat::WeaponId::Fists);
+        sim.update(fists, Simulation::kStep);
+        run(sim, idle, 1.0f);
+    }
+
+    // --- Thrown off a bike: a foot catches on the pedal a moment ---
+    {
+        const Car* car = nearestParked(sim);
+        const glm::vec3 was = sim.player().feet();
+        const float wasYaw = sim.player().yaw();
+        if (car) {
+            const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 c = car->current.position;
+            const glm::vec3 start = c + side * 14.0f;
+            sim.dropPlayerAt(start.x, start.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+            run(sim, idle, 1.0f);
+            const float yaw = std::atan2(-side.x, -side.z);
+            bikes::Bike* b = sim.bikes().spawn(int(bikes::BikeModel::VelocitronAero), sim.player().feet() + glm::vec3(0.0f, 0.4f, 0.0f), yaw);
+            sim.putPlayerOnBike(*b);
+            sim.forceFootSnag = true;
+            SimInput ride;
+            ride.drive.throttle = 1.0f;
+            ride.sprint = true;
+            ride.cameraYaw = std::atan2(-side.x, side.z);
+            bool thrown = false, caught = false, nanFree = true;
+            float heldFor = 0.0f;
+            for (int i = 0; i < 60 * 14 && !(thrown && !sim.player().footSnagged() && heldFor > 0.0f); ++i) {
+                if (i == 150 && sim.playerBike())
+                    sim.bikes().throwRider(*sim.playerBike(), 1.0f); // over the bars at ~5 m/s (as on hitting a kerb)
+                sim.update(sim.playerBike() ? ride : idle, Simulation::kStep);
+                thrown = thrown || (sim.playerBike() == nullptr && sim.player().state() == Player::State::Ragdoll);
+                if (sim.player().footSnagged()) {
+                    caught = true;
+                    heldFor += Simulation::kStep;
+                }
+                nanFree = nanFree && !std::isnan(sim.player().feet().x);
+                if (std::getenv("BIKE_DEBUG") && i % 30 == 0)
+                    std::printf("    t %.1f bike %d speed %.1f at %.1f %.1f (car %.1f %.1f) state %d\n", i / 60.0f, sim.playerBike() != nullptr,
+                                b ? sim.bikes().speed(*b) : 0.0f, sim.player().feet().x, sim.player().feet().z, c.x, c.z, int(sim.player().state()));
+            }
+            sim.forceFootSnag = false;
+            check(thrown, "thrown off the bike at speed", thrown ? 1 : 0);
+            check(caught && heldFor > 0.05f && heldFor < 0.8f, "a foot catches on the pedal a moment, then tears free (s)", heldFor);
+            check(nanFree, "and the body stays whole", nanFree ? 1 : 0);
+            run(sim, idle, 6.0f);
+            sim.dropPlayerAt(was.x, was.z, wasYaw, was.y + 0.2f); // back where the next scene expects him
+            run(sim, idle, 1.5f);
         }
     }
 

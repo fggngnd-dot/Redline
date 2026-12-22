@@ -22,6 +22,8 @@ add_library(RedlineGame STATIC
     src/story/MissionView.h
     src/story/MissionVoice.cpp
     src/story/MissionVoice.h
+    src/voice/LipSync.cpp
+    src/voice/LipSync.h
     src/story/SaveGame.cpp
     src/story/SaveGame.h
     src/story/StoryState.cpp
@@ -43,11 +45,17 @@ add_library(RedlineGame STATIC
     src/motion/Activities.cpp
     src/motion/Hands.cpp
     src/motion/Emotes.cpp
+    src/motion/Matching.cpp
     src/motion/Activities.h
     src/motion/Hands.h
     src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
+    src/motion/BodyFit.cpp
+    src/motion/BodyFit.h
+    src/motion/Carry.cpp
+    src/motion/Chill.cpp
+    src/motion/Chill.h
     src/motion/ClimbAboard.cpp
     src/motion/ClimbAboard.h
     src/motion/GetUp.cpp

@@ -47,7 +47,9 @@ enum class SicknessKind : int { Cold, FoodPoisoning, Hangover, Infection, Count 
 constexpr int kSicknessCount = int(SicknessKind::Count);
 const char* sicknessName(SicknessKind k);
 
-enum class InjuryKind : int { Bruising, Bleeding, BrokenArm, BrokenLeg, BrokenRibs, Concussion, Count };
+// LegWound: a round or a blade through the thigh or calf (not broken): he limps on it
+// for days, less once it's dressed. (Appended: saves keep the earlier numbers.)
+enum class InjuryKind : int { Bruising, Bleeding, BrokenArm, BrokenLeg, BrokenRibs, Concussion, LegWound, Count };
 const char* injuryName(InjuryKind k);
 
 // Where something is on the body (scars, tattoos).

@@ -317,6 +317,11 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
 {
     if (!ctx.wildlife || !ctx.onFoot)
         return;
+    if (!ctx.carrying.empty()) {
+        m_prompt = "Press E to put down the " + lower(ctx.carrying);
+        m_heldFor = 0.0f;
+        return;
+    }
     // The nearest carcass at your feet.
     Animal* best = nullptr;
     float bestD = 2.6f;
@@ -335,16 +340,24 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
         const SpeciesInfo& s = wildlife::species(best->species);
         const std::string what = best->legendary >= 0 ? wildlife::legendary(best->legendary).name
                                                       : "the " + lower(s.name);
+        // A tap shoulders it (fireman's carry), if one person can lift it.
+        const bool liftable = ctx.wildlife->build(best->build).skeleton.mass() <= ctx.carryMaxKg;
+        constexpr float kTap = 0.3f;
         if (int(m_pelts.size()) >= kMaxPelts) {
-            m_prompt = "You can't carry another pelt: sell at Ironback Outdoor";
+            m_prompt = liftable ? "No room for another pelt: tap E to shoulder " + what + " whole"
+                                : "You can't carry another pelt: sell at Ironback Outdoor";
+            if (liftable && in.interact)
+                m_hoist = best->id;
             return;
         }
         const float duration = s.gameClass == 2 ? 3.5f : s.gameClass == 1 ? 2.5f : 1.5f;
         if (m_skinning != best->id) {
             m_skinning = best->id;
             m_skinTime = 0.0f;
+            m_heldFor = 0.0f;
         }
         if (in.interactHeld) {
+            m_heldFor += dt;
             m_skinTime += dt;
             m_prompt = "Skinning " + what + "...";
             m_progress = std::min(1.0f, m_skinTime / duration);
@@ -365,13 +378,17 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
                 m_skinTime = 0.0f;
             }
         } else {
+            if (m_heldFor > 0.0f && m_heldFor < kTap && liftable)
+                m_hoist = best->id;
+            m_heldFor = 0.0f;
             m_skinTime = 0.0f;
-            m_prompt = "Hold E to skin " + what;
+            m_prompt = liftable ? "Hold E to skin " + what + ", tap E to shoulder it" : "Hold E to skin " + what;
         }
         return;
     }
     m_skinning = 0;
     m_skinTime = 0.0f;
+    m_heldFor = 0.0f;
     // A bird on the ground.
     for (const wildlife::Bird& b : ctx.wildlife->birds()) {
         if (!b.dead || glm::distance(b.position, ctx.player) > 2.2f || b.position.y > ctx.player.y + 1.0f)

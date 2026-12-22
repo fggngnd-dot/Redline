@@ -120,6 +120,8 @@ struct Animal {
     bool cleanKill = false;   // one well-placed shot (head or heart)
     combat::WeaponClass killedWith = combat::WeaponClass::None;
     bool skinned = false;
+    bool carried = false;     // over someone's shoulders (the bones are posed by carry())
+    float droppedAt = 0.0f;   // deadTime when it last went limp (killed, or put down)
 
     float strideTravel = 0.0f;
     bool printLeft = false;
@@ -213,6 +215,15 @@ public:
 
     const std::vector<std::unique_ptr<Animal>>& animals() const { return m_animals; }
     Animal* find(uint32_t id);
+    // The fireman's carry (motion/Carry.h): hoist() takes a whole carcass up
+    // off the ground (false if it's skinned, alive or too heavy for one person);
+    // carry() poses it on the carrier each step (see carriedPose); putDown()
+    // lets it go as a ragdoll, sliding off with `velocity`.
+    bool hoist(uint32_t id, float maxKg);
+    // `lift` 0..1: on the way up from where it lay (`from`) to his shoulders.
+    void carry(uint32_t id, const glm::vec3& shoulders, const glm::quat& carrier, const glm::vec3& gripFront,
+               const glm::vec3& gripHind, const glm::vec2& sway, float lift, const AnimalBones& from);
+    void putDown(uint32_t id, const glm::vec3& velocity);
     const Animal* find(uint32_t id) const;
     const AnimalBuild& build(int index) const { return *m_builds[size_t(index)]; }
     int buildCount() const { return int(m_builds.size()); }
@@ -245,6 +256,8 @@ public:
     uint32_t spawn(const World& world, SpeciesId species, const glm::vec2& at, float yaw, bool male, int group = -1,
                    int legendary = -1);
     void spawnGroup(const World& world, SpeciesId species, const glm::vec2& at, int count);
+    // Drops it where it stands (tests and screenshots: a carcass to work with).
+    void killNow(uint32_t id, const glm::vec3& player);
     uint32_t spawnLegendary(const World& world, int which, const glm::vec2& at);
     // Species standing in a row (for screenshots): `centre`, facing `yaw`. `page` 0-4 shows one group
     // (0 small, 1 medium natives, 2 big natives, 3 exotic hunters, 4 exotic giants), -1 all of them in rows,

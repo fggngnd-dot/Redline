@@ -23,6 +23,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "water/WaterSystem.h"
+#include <redline/physics/Humanoid.h>
 #include "weather/IceMesh.h"
 #include "weather/LakeIce.h"
 #include "weather/RoadGrip.h"
@@ -32,6 +33,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -437,6 +439,29 @@ int main()
               "Teo stands and walks on 35 cm of ice (feet y)", sim.player().feet().y);
         check(sim.player().footGrip < 0.5f, "his boots slip about on it (grip)", sim.player().footGrip);
 
+        // Deep snow on the ice: he wades through it, slower, knees high.
+        {
+            auto pace = [&](float seconds) {
+                sim.spawnPlayer({spot.x, sim.lakeIce().topAt(spot) + 0.1f, spot.y}, 0.0f);
+                run(idle, 1.0f);
+                SimInput go;
+                go.cameraYaw = 1.5708f;
+                go.move = {0.0f, 1.0f};
+                run(go, 1.0f); // up to speed
+                const glm::vec3 a = sim.player().feet();
+                run(go, seconds);
+                const glm::vec3 b = sim.player().feet();
+                return glm::length(glm::vec2(b.x - a.x, b.z - a.z)) / seconds;
+            };
+            sim.lakeIce().setSnow(0.0f);
+            const float bare = pace(2.0f);
+            sim.lakeIce().setSnow(0.45f);
+            const float deep = pace(2.0f);
+            check(sim.player().footSink > 0.4f, "he knows he's knee-deep in snow (m)", sim.player().footSink);
+            check(deep < bare * 0.85f && deep > bare * 0.3f, "and wades through it slower (deep/bare pace)", bare > 0.0f ? deep / bare : 0.0f);
+            sim.lakeIce().force(0.35f);
+        }
+
         // Thin ice: it cracks and gives way.
         sim.lakeIce().force(0.022f);
         float thinSpot = 0.0f;
@@ -490,6 +515,82 @@ int main()
         car = sim.playerCar();
         check(saidAny(through, "broke under the car") || (car && car->current.position.y < -1.6f), "on 6 cm the car goes through",
               car ? car->current.position.y : 0.0);
+
+        // Wading off the lakefront in open water: waist-deep he slogs along at
+        // about a metre a second with his arms up out of it.
+        sim.lakeIce().force(0.0f);
+        run(idle, 0.5f);
+        glm::vec2 wade(0.0f);
+        float bestWade = 9.0f;
+        const float still = -1.0f; // Island kWaterLevel
+        for (float z = -3600.0f; z <= -1500.0f; z += 25.0f)
+            for (float x = 900.0f; x < 1700.0f; x += 2.0f) {
+                const float d = still - sim.world().groundHeight({x, z});
+                if (std::abs(d - 1.0f) > 0.08f)
+                    continue;
+                // Gentle all round, so a few metres' walk stays waist-deep.
+                float worst = 0.0f;
+                for (int k = 0; k < 8; ++k) {
+                    const glm::vec2 q = glm::vec2(x, z) + 4.0f * glm::vec2(std::cos(k * 0.785f), std::sin(k * 0.785f));
+                    worst = std::max(worst, std::abs(still - sim.world().groundHeight(q) - 1.0f));
+                }
+                if (worst < bestWade) {
+                    bestWade = worst;
+                    wade = {x, z};
+                }
+            }
+        check(bestWade < 0.3f, "there's a gentle waist-deep shelf off the shore (worst m off)", bestWade);
+        if (std::getenv("WADE_DEBUG"))
+            std::printf("    wade spot %.1f %.1f\n", wade.x, wade.y);
+        sim.spawnPlayer({wade.x, sim.world().groundHeight(wade) + 0.1f, wade.y}, 0.0f);
+        run(idle, 1.5f);
+        const float standing = sim.player().wadeDepth;
+        SimInput slog;
+        slog.cameraYaw = 0.0f;
+        slog.move = {0.0f, 1.0f};
+        run(slog, 0.8f);
+        const glm::vec3 w0 = sim.player().feet();
+        run(slog, 1.5f);
+        const glm::vec3 w1 = sim.player().feet();
+        const float wadePace = glm::length(glm::vec2(w1.x - w0.x, w1.z - w0.z)) / 1.5f;
+        check(standing > 0.8f && standing < 1.3f && !sim.player().swimming(), "Teo stands waist-deep (m of water)", standing);
+        check(wadePace > 0.6f && wadePace < 1.6f, "and wades at about a metre a second (m/s)", wadePace);
+        {
+            using namespace redline::physics;
+            const auto& b = sim.player().bones();
+            const float surface = sim.water().heightAt({w1.x, w1.z});
+            const glm::vec3 hl = b[ForeArmL].position + b[ForeArmL].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+            const glm::vec3 hr = b[ForeArmR].position + b[ForeArmR].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+            check(sim.player().wadeDepth < 0.75f || std::min(hl.y, hr.y) > surface + 0.03f, "his hands are held up out of the water (m over)",
+                  std::min(hl.y, hr.y) - surface);
+        }
+
+        // A bag carried by its handles (standing on the shore ice): the arm
+        // hangs out from his hip with the weight; a gun out moves it left.
+        sim.lakeIce().force(0.35f);
+        sim.spawnPlayer({spot.x, sim.lakeIce().topAt(spot) + 0.1f, spot.y}, 0.0f);
+        run(idle, 1.5f);
+        auto handOut = [&](bool right) {
+            using namespace redline::physics;
+            const auto& b = sim.player().bones();
+            const size_t fore = right ? ForeArmR : ForeArmL;
+            const glm::vec3 hand = b[fore].position + b[fore].rotation * glm::vec3(0.0f, -0.26f, 0.0f);
+            const glm::vec3 side = glm::normalize(b[right ? UpperArmR : UpperArmL].position - b[Chest].position);
+            return glm::dot(hand - b[Pelvis].position, glm::normalize(glm::vec3(side.x, 0.0f, side.z)));
+        };
+        const float plain = handOut(true);
+        sim.player().handBag = true;
+        run(idle, 1.0f);
+        const float carrying = handOut(true);
+        check(sim.player().bagSide() > 0 && sim.player().bagBlend() > 0.9f, "a bag in his right hand (blend)", sim.player().bagBlend());
+        check(carrying > plain + 0.02f, "the arm hangs out from the hip with its weight (m further out)", carrying - plain);
+        sim.player().handBagGunOut = true;
+        run(idle, 1.0f);
+        check(sim.player().bagSide() < 0 && sim.player().bagBlend() > 0.9f, "a gun out moves it to his left hand", sim.player().bagSide());
+        sim.player().handBag = false;
+        sim.player().handBagGunOut = false;
+        run(idle, 1.0f);
+        check(sim.player().bagBlend() < 0.05f, "put down, the arm comes back", sim.player().bagBlend());
     }
 
     std::printf(g_failures == 0 ? "All ice checks passed.\n" : "%d ice check(s) FAILED.\n", g_failures);

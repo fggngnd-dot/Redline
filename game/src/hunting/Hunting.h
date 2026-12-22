@@ -42,6 +42,10 @@ struct HuntingContext {
     float playerYaw = 0.0f;
     bool onFoot = true;
     float time = 0.0f;
+    // Carrying a carcass over his shoulders (the game handles the carry):
+    // what it is, for the prompt (empty: hands free).
+    std::string carrying;
+    float carryMaxKg = 115.0f; // heavier than this, he can only skin it where it lies
 };
 
 enum class PeltQuality { Poor = 1, Good = 2, Perfect = 3 };
@@ -106,6 +110,8 @@ public:
     // HUD: a line of what you can do here ("Hold E to skin the elk"), how far
     // through skinning you are, and messages that come and go.
     const std::string& prompt() const { return m_prompt; }
+    // A carcass he tapped E on to shoulder (0: none). Taken once.
+    uint32_t takeHoist() { const uint32_t h = m_hoist; m_hoist = 0; return h; }
     float progress() const { return m_progress; }
     struct Message {
         std::string text;
@@ -158,6 +164,8 @@ private:
     std::array<int, wildlife::kSpeciesCount> m_kills{};
     float m_trackTimer = 0.0f;
     float m_skinTime = 0.0f;
+    float m_heldFor = 0.0f;    // E held this long on a carcass (a tap shoulders it)
+    uint32_t m_hoist = 0;
     std::vector<uint32_t> m_poached; // animals killed illegally
     int m_taleIndex = 0;
     std::array<float, wildlife::kLegendaryCount> m_legendaryCooldown{};

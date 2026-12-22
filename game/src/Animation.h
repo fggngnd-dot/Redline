@@ -21,6 +21,11 @@ struct LocomotionState {
     float lean = 0.0f;           // sideways lean into turns (-1..1)
     motion::Gait gait = motion::Gait::Normal; // how they walk (an older person, a limp, drunk...)
     uint32_t seed = 0;           // picks between variants (which idle, which everyday walk)
+    // This body's legs against the clips' (hip to ankle, 1 = the 1.78 m reference):
+    // runtime retargeting. Shorter legs take shorter, quicker steps for the same
+    // speed (the gait is picked at speed / legs, the stride scaled by legs), so
+    // feet don't slide on short or long-legged people.
+    float legs = 1.0f;
 };
 
 // Standing and moving on foot.
@@ -30,7 +35,8 @@ redline::physics::HumanoidPose locomotionPose(const LocomotionState& s);
 float strideAdvance(float metres, float speed, motion::Gait gait = motion::Gait::Normal, uint32_t seed = 0);
 inline float strideAdvance(float metres, float speed, const LocomotionState& s)
 {
-    return strideAdvance(metres, speed, s.gait, s.seed);
+    const float legs = s.legs > 0.3f ? s.legs : 1.0f;
+    return strideAdvance(metres / legs, speed / legs, s.gait, s.seed);
 }
 
 // What a falling person's body does by reflex: arms out to break the fall,
@@ -70,6 +76,26 @@ void holdUmbrella(redline::physics::HumanoidPose& p, float time);
 // the left .. the right), and hands in the coat pockets (`pockets`) or arms
 // clamped to the sides, their swing nearly gone.
 void bundleUp(redline::physics::HumanoidPose& p, float amount, float windSide, bool pockets);
+
+// Fighting from cover (police and soldiers, ai/CombatBrain). Arm and torso
+// overrides on top of the crouched or standing body:
+//  coverHide   between peeks: pistol in tight at the chin ("compressed
+//              ready"), elbows in, head down below the top (low cover) or
+//              tucked against the wall (high cover);
+//  coverLean   stepped out past a corner: both hands up on the target, the
+//              torso leaning out (side +1 = out to their right, -1 = left;
+//              amount 0..1) so the head and gun clear the edge first;
+//  coverReload a pistol reload in four beats over t = 0..1: tilt and drop
+//              the empty, off hand to the belt, new magazine up into the
+//              grip, a rack of the slide;
+//  coverBlindFire  the gun held up over the top (low) or out round the
+//              corner (high) at arm's length, head kept down;
+//  gunKick     muzzle climb after a shot (since: seconds since it fired).
+void coverHide(redline::physics::HumanoidPose& p, bool low, float time);
+void coverLean(redline::physics::HumanoidPose& p, float side, float amount, float pitch);
+void coverReload(redline::physics::HumanoidPose& p, float t);
+void coverBlindFire(redline::physics::HumanoidPose& p, bool low, float side, float time);
+void gunKick(redline::physics::HumanoidPose& p, float since);
 
 // Blends two poses (t = 0 gives a, t = 1 gives b).
 redline::physics::HumanoidPose blendPoses(const redline::physics::HumanoidPose& a,

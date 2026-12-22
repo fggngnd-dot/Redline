@@ -1,6 +1,9 @@
 #include "Player.h"
+#include "motion/BodyFit.h"
+#include "motion/Chill.h"
 
 #include "motion/ClimbAboard.h"
+#include "motion/Matching.h"
 #include "Cars.h"
 #include "motion/Activities.h"
 #include "stealth/StealthPoses.h"
@@ -17,6 +20,18 @@ namespace sandbox {
 
 using namespace redline::physics;
 
+float sinkSpeedScale(float sink, float mud)
+{
+    const float d = std::clamp(sink, 0.0f, 1.2f);
+    return (1.0f / (1.0f + 1.8f * d)) * (1.0f - 0.35f * std::clamp(mud, 0.0f, 1.0f));
+}
+
+float wadeSpeedScale(float depth)
+{
+    const float d = std::clamp(depth - 0.12f, 0.0f, 1.4f);
+    return 1.0f / (1.0f + 1.9f * d + 1.6f * d * d);
+}
+
 namespace {
 
 constexpr float kPi = 3.14159265f;
@@ -27,6 +42,8 @@ constexpr float kJogSpeed = 3.6f;      // default pace
 constexpr float kSprintSpeed = 6.8f;   // flat out
 constexpr float kGroundAccel = 13.0f;  // m/s² speeding up
 constexpr float kGroundBrake = 18.0f;  // m/s² slowing down
+constexpr float kMatchedBrake = 9.0f;  // m/s² slowing down with motion matching on, at most (a jog stops in 0.4-1.4 s,
+constexpr float kMatchedSoftBrake = 2.5f; // ...at least; in between it follows the captured stop)
 constexpr float kAirControl = 2.5f;    // m/s² of steering in the air
 constexpr float kJumpSpeed = 4.3f;     // m/s up: about a 0.9 m jump
 constexpr float kTurnRate = 11.0f;     // how quickly the body turns to face where it goes
@@ -192,6 +209,7 @@ void Player::startStagger()
     LocomotionState still = m_loco;
     still.speed = 0.0f;
     still.grounded = true;
+    m_active.allowGrabs = fightStance.mode == fight::Stance::Mode::Off;
     m_active.start(m_yaw, locomotionPose(still), 0x5EEDu);
     m_state = State::Ragdoll;
     m_stateTime = 0.0f;
@@ -217,6 +235,7 @@ void Player::recoverFromStagger()
     m_horizontalVelocity = glm::vec3(0.0f);
     m_state = State::OnFoot;
     m_stateTime = 0.0f;
+    m_hitSpeed = 0.0f;
     redline::log::info("Caught their balance");
 }
 
@@ -263,7 +282,28 @@ void Player::step(const PlayerInput& input, float dt)
     if (m_state == State::OnFoot)
         m_staggerGuard = std::max(0.0f, m_staggerGuard - dt); // (counts once he's back on his feet)
     switch (m_state) {
-    case State::OnFoot: stepOnFoot(input, dt); break;
+    case State::OnFoot: {
+        // Dazed after a hard hit (a car, a long fall): he weaves, can't sprint and
+        // goes slower for a few seconds, easing off as his head clears.
+        const BodyMods own = body;
+        if (m_dazed > 0.0f) {
+            m_dazed = std::max(0.0f, m_dazed - dt);
+            const float d = std::clamp(m_dazed / 2.0f, 0.0f, 1.0f);
+            body.stagger = std::max(body.stagger, 0.85f * d);
+            body.canSprint = body.canSprint && d < 0.25f;
+            body.speed *= 1.0f - 0.4f * d;
+        }
+        if (shoulderCarry) {
+            // A carcass on his shoulders: a slow, heavy walk.
+            const float h = std::clamp(shoulderCarryKg / 80.0f, 0.3f, 1.4f);
+            body.canSprint = false;
+            body.canJump = false;
+            body.speed *= 0.62f - 0.08f * h; // a big buck: under 2 m/s, a walk not a jog
+        }
+        stepOnFoot(input, dt);
+        body = own;
+        break;
+    }
     case State::Ragdoll: stepRagdoll(input, dt); break;
     case State::GettingUp: stepGettingUp(dt); break;
     case State::InCar: break; // sitIn() places the body
@@ -357,11 +397,23 @@ glm::quat aim(const glm::quat& facing, const glm::vec3& restDir, const glm::vec3
 
 } // namespace
 
+void Player::snagFoot(int side, float seconds)
+{
+    if (m_state != State::Ragdoll)
+        return;
+    m_snagSide = side == 0 ? 0 : 1;
+    m_snagTime = seconds;
+    snagAt = m_snagSide == 0 ? m_rideFootL : m_rideFootR;
+    redline::log::info(std::string("Foot caught on the bike (") + (m_snagSide == 0 ? "left" : "right") + ")");
+}
+
 void Player::rideBike(const BikeRide& r)
 {
     using namespace redline::physics;
     if (m_state != State::InCar)
         return;
+    m_rideFootL = r.footL;
+    m_rideFootR = r.footR;
     // The upper body: seated, tipped forward from the hips toward the bars, head up to see the road.
     HumanoidPose p;
     const glm::vec3 X{1, 0, 0}, Y{0, 1, 0};
@@ -435,8 +487,6 @@ void Player::ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, c
     startRagdoll(velocity);
 }
 
-namespace {
-
 // Swimming (water milestone 5): treading water upright (pace 0) to a flat-out
 // front crawl (pace 1). `stroke` turns the arms over. The body's lie (how
 // far it tips forward) is given separately to poseToWorld.
@@ -473,7 +523,13 @@ redline::physics::HumanoidPose swimPose(float stroke, float pace, float time)
     const float roll = 0.45f * std::sin(a);
     c.local[Spine] = ry(roll * 0.5f);
     c.local[Chest] = ry(roll * 0.5f);
-    c.local[Head] = rx(-0.55f) * ry(-roll * 0.6f + 0.6f * std::max(std::sin(stroke * 0.5f), 0.0f) * std::sin(a));
+    // Breathing: every other cycle, as the right arm comes out of the water,
+    // the face turns with the body's roll toward that side until the mouth
+    // clears the surface, then back down as the arm comes over.
+    const bool breathCycle = (int(std::floor(stroke / 6.2831853f)) & 1) == 0;
+    const float bw = (a - 0.8f * 3.1415927f) / 3.1415927f; // 0..1 over the window
+    const float breathe = breathCycle && bw > 0.0f && bw < 1.0f ? std::sin(bw * 3.1415927f) : 0.0f;
+    c.local[Head] = rx(-0.55f + 0.2f * breathe) * ry(-roll * 0.6f - 1.15f * breathe);
     const float kick = std::sin(stroke * 3.0f);
     c.local[ThighL] = rx(0.22f * kick);
     c.local[ThighR] = rx(-0.22f * kick);
@@ -485,6 +541,8 @@ redline::physics::HumanoidPose swimPose(float stroke, float pace, float time)
         p.local[size_t(b)] = glm::slerp(c.local[size_t(b)], t.local[size_t(b)], tread);
     return p;
 }
+
+namespace {
 
 } // namespace
 
@@ -579,8 +637,120 @@ void Player::stepSwimming(const PlayerInput& input, float dt)
     m_rig.poseToWorld(swimPose(m_swim.stroke, m_swim.pace, m_time), feet, rot, m_bones);
 }
 
+void Player::clamberOver(const std::array<glm::vec3, 4>& path, float seconds, bool low)
+{
+    if (m_state != State::OnFoot)
+        return;
+    m_clamberPath = path;
+    m_clamberSeconds = std::max(seconds, 0.3f);
+    m_clamberLow = low;
+    m_clamberT = 0.0f;
+    m_horizontalVelocity = glm::vec3(0.0f);
+    const glm::vec3 d = path[3] - path[0];
+    if (glm::length(glm::vec2(d.x, d.z)) > 0.1f)
+        m_yaw = std::atan2(d.x, d.z);
+    m_blendFrom = m_bones; // ease from the step he was in
+    m_recoverBlend = 0.0f;
+    m_matcher.reset();
+    redline::log::info(low ? "Sliding over a car" : "Climbing over a car");
+}
+
+// Over a car: the feet follow the path in three legs (up, across, down), the
+// body goes through the moves of a real clamber or a bonnet slide.
+void Player::stepClamber(float dt)
+{
+    using namespace redline::physics;
+    m_clamberT += dt / m_clamberSeconds;
+    const float t = std::min(m_clamberT, 1.0f);
+    const auto& P = m_clamberPath;
+    const float a = m_clamberLow ? 0.3f : 0.45f, b = m_clamberLow ? 0.75f : 0.7f;
+    glm::vec3 feet;
+    if (t < a) {
+        // Up: hands on, weight on them, a knee (or a hip) up onto it; the rise leads the step in.
+        const float u = t / a;
+        feet = glm::mix(P[0], P[1], glm::vec3(smooth01(u * 0.8f), smooth01(u), smooth01(u * 0.8f)));
+        feet.y = glm::mix(P[0].y, P[1].y, smooth01(std::min(u * 1.25f, 1.0f)));
+    } else if (t < b) {
+        feet = glm::mix(P[1], P[2], smooth01((t - a) / (b - a)));
+    } else {
+        // Off the far side: out first, then down (a short drop, knees taking it).
+        const float u = (t - b) / (1.0f - b);
+        feet = glm::mix(P[2], P[3], glm::vec3(smooth01(std::min(u * 1.6f, 1.0f)), u * u, smooth01(std::min(u * 1.6f, 1.0f))));
+    }
+    m_controller.teleport(feet);
+    auto rx = [](float v) { return glm::angleAxis(v, glm::vec3(1, 0, 0)); };
+    auto rz = [](float v) { return glm::angleAxis(v, glm::vec3(0, 0, 1)); };
+    auto ry = [](float v) { return glm::angleAxis(v, glm::vec3(0, 1, 0)); };
+    auto bump = [](float x, float lo, float hi) { // 0 outside [lo,hi], 1 in the middle
+        if (x <= lo || x >= hi)
+            return 0.0f;
+        return std::sin((x - lo) / (hi - lo) * 3.1415927f);
+    };
+    HumanoidPose pose;
+    float turn = 0.0f; // the body turned off the way he's going (a slide goes over on one hip)
+    if (m_clamberLow) {
+        // Bonnet slide: two steps in, the left hip goes onto the panel, the left hand plants,
+        // the legs swing across together, off on the far side and away.
+        const float on = bump(t, 0.12f, 0.92f), sit = std::clamp(on * 1.4f, 0.0f, 1.0f);
+        turn = 1.25f * sit;
+        pose.local[Spine] = rx(0.25f * sit) * rz(0.18f * sit);
+        pose.local[Chest] = rx(0.1f * sit);
+        pose.local[ThighL] = rx(-1.35f * sit) * rz(-0.12f * sit);
+        pose.local[ThighR] = rx(-1.2f * sit) * rz(0.05f * sit);
+        pose.local[ShinL] = rx(0.9f * sit);
+        pose.local[ShinR] = rx(0.75f * sit);
+        // The left hand flat on the bonnet behind the hip, the right out for balance.
+        pose.local[UpperArmL] = rz(0.35f * sit) * rx(0.45f * sit);
+        pose.local[ForeArmL] = rx(-0.2f * sit);
+        pose.local[UpperArmR] = rz(-0.9f * sit) * rx(-0.4f * sit);
+        pose.local[ForeArmR] = rx(-0.6f * sit);
+        pose.local[Head] = ry(-0.9f * sit); // eyes on where he's going
+    } else {
+        // Roof clamber: reach and plant both hands, the right knee comes up onto the roof,
+        // then crouched across on hands and feet, then a sit and push off the far edge.
+        const float reach = bump(t, 0.0f, 0.55f), knee = bump(t, 0.15f, 0.55f), cross = bump(t, 0.4f, 0.8f),
+                    off = bump(t, 0.68f, 1.0f);
+        pose.local[Spine] = rx(0.55f * reach + 0.45f * cross + 0.1f * off);
+        pose.local[Chest] = rx(0.25f * reach + 0.2f * cross);
+        pose.local[Head] = rx(-0.35f * (reach + cross));
+        const glm::quat armDown = rx(-0.95f * reach - 0.6f * cross + 0.35f * off);
+        pose.local[UpperArmL] = armDown * rz(0.12f);
+        pose.local[UpperArmR] = armDown * rz(-0.12f);
+        pose.local[ForeArmL] = rx(-0.35f * reach);
+        pose.local[ForeArmR] = rx(-0.35f * reach);
+        pose.local[ThighR] = rx(-1.55f * knee - 1.2f * cross - 1.0f * off);
+        pose.local[ShinR] = rx(1.9f * knee + 1.7f * cross + 0.6f * off);
+        pose.local[ThighL] = rx(-0.35f * knee - 1.2f * cross - 0.7f * off);
+        pose.local[ShinL] = rx(0.6f * knee + 1.7f * cross + 0.5f * off);
+    }
+    // Crouched on the roof the hips sit low over the knees: the drawn body drops with the crouch.
+    glm::vec3 drawn = feet;
+    if (!m_clamberLow)
+        drawn.y -= 0.48f * bump(t, 0.4f, 0.8f) + 0.22f * bump(t, 0.15f, 0.55f) + 0.25f * bump(t, 0.68f, 1.0f);
+    m_rig.poseToWorld(pose, drawn, yawRotation(m_yaw + turn), m_bones);
+    if (m_recoverBlend < 1.0f) {
+        m_recoverBlend = std::min(1.0f, m_recoverBlend + dt / 0.2f);
+        const float w = smooth01(m_recoverBlend);
+        for (int i = 0; i < BoneCount; ++i) {
+            m_bones[size_t(i)].position = glm::mix(m_blendFrom[size_t(i)].position, m_bones[size_t(i)].position, w);
+            m_bones[size_t(i)].rotation = glm::slerp(m_blendFrom[size_t(i)].rotation, m_bones[size_t(i)].rotation, w);
+        }
+    }
+    if (m_clamberT >= 1.0f) {
+        // Down: ease back into his step, carrying a little pace on the way he went.
+        m_clamberT = -1.0f;
+        m_blendFrom = m_bones;
+        m_recoverBlend = 0.0f;
+        m_horizontalVelocity = glm::vec3(std::sin(m_yaw), 0.0f, std::cos(m_yaw)) * 1.2f;
+    }
+}
+
 void Player::stepOnFoot(const PlayerInput& input, float dt)
 {
+    if (m_clamberT >= 0.0f) {
+        stepClamber(dt);
+        return;
+    }
     // Where the player wants to go, relative to the camera.
     const glm::vec3 camForward(std::sin(input.cameraYaw), 0.0f, -std::cos(input.cameraYaw));
     const glm::vec3 camRight(std::cos(input.cameraYaw), 0.0f, std::sin(input.cameraYaw));
@@ -614,6 +784,14 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
     maxSpeed *= body.speed;
+    // Deep snow and mud: every step has to be pulled out (knee-deep snow
+    // about halves his pace, waist-deep leaves a third; thick mud ~two thirds).
+    maxSpeed *= sinkSpeedScale(footSink, mud);
+    // Wading: the water pushes back on every stride.
+    maxSpeed *= wadeSpeedScale(wadeDepth);
+    // A heavy bag in one hand: a shorter, heavier stride (30 kg about 0.9x).
+    if (handBag)
+        maxSpeed *= 1.0f - 0.1f * std::clamp(handBagKg / 30.0f, 0.0f, 1.5f);
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
     if (aiming)
@@ -625,21 +803,74 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         target = fightDrive; // stepping in with a strike, thrown about in a clinch
 
     const bool grounded = m_controller.onGround();
-    float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    // Left alone ("chilling", reference footage): after a while he finds
+    // something to lean on, sits down with his phone or stands easy, arms
+    // folded. Anything at all brings him straight back.
+    {
+        const bool quiet = amount <= 0.05f && !aiming && phoneRaise <= 0.0f && emote.emote < 0 &&
+                           gearHold.pose == gear::HoldPose::None && fightStance.mode == fight::Stance::Mode::Off &&
+                           grounded && !m_crouched && m_takedown <= 0.0f && !handBag && !shoulderCarry && wadeDepth < 0.15f &&
+                           footSink < 0.1f && body.stagger <= 0.0f && !body.frozen && glm::length(fightDrive) < 0.01f &&
+                           glm::length(glm::vec2(m_horizontalVelocity.x, m_horizontalVelocity.z)) < 0.8f;
+        m_stillFor = quiet ? m_stillFor + dt : 0.0f;
+        if (!quiet) {
+            m_chillSpot.pose = motion::Chill::None;
+            m_chillBlend = std::max(0.0f, m_chillBlend - dt / 0.25f);
+        } else if (chillAfter >= 0.0f && m_stillFor >= chillAfter && m_chillSpot.pose == motion::Chill::None && m_chillBlend <= 0.0f) {
+            const bool canSit = chillCanSit && mud < 0.2f && footSink < 0.02f;
+            m_chillSpot = motion::findChillSpot(m_world, m_controller.position(), m_yaw, m_rig, canSit,
+                                                uint32_t(m_time * 7.0f) ^ 0x51CEu);
+            m_chillTime = 0.0f;
+            redline::log::info(std::string("Chilling: ") + motion::chillName(m_chillSpot.pose));
+        }
+        if (m_chillSpot.pose != motion::Chill::None) {
+            // A step or two over to the spot, turning to face the right way, as it eases in.
+            glm::vec3 to = m_chillSpot.feet - m_controller.position();
+            to.y = 0.0f;
+            const float d = glm::length(to);
+            if (d > 0.04f && m_chillBlend < 1.0f)
+                target = to / d * std::min(0.9f, d * 3.0f);
+            const float diff = wrapAngle(m_chillSpot.yaw - m_yaw);
+            m_yaw = wrapAngle(m_yaw + diff * std::min(1.0f, 3.0f * dt));
+            if (d < 0.12f || m_chillBlend > 0.0f)
+                m_chillBlend = std::min(1.0f, m_chillBlend + dt / 1.2f);
+            m_chillTime += dt;
+        }
+    }
+    // Stopping on foot carries a step or two of momentum when the body moves by
+    // motion matching (a real stop: plant, settle), not a dead halt.
+    const float brake = m_matchBlend > 0.5f && !aiming && !m_crouched ? kMatchedBrake : kGroundBrake;
+    float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : brake;
     if (grounded && footGrip < 1.0f)
         accel = std::min(accel, std::max(footGrip, 0.05f) * 9.81f * 1.1f); // on ice: you shuffle off, and slide to a stop
+    const glm::vec3 before = m_horizontalVelocity;
     m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
+    if (grounded && footGrip >= 1.0f && amount <= 0.05f && m_matchBlend > 0.5f && !aiming && !m_crouched && m_matcher.started() &&
+        glm::length(fightDrive) < 0.01f && glm::length(before) > 0.05f) {
+        // Letting go of the stick: the stop follows the captured one (a step or
+        // two to plant and settle), slowing at 2.5-9 m/s² whatever the capture does.
+        if (const auto* db = motion::matchingDatabase()) {
+            const glm::vec3 own = m_matcher.rootVelocity(*db);
+            const float was = glm::length(before);
+            const float speed = std::clamp(glm::length(glm::vec2(own.x, own.z)), std::max(0.0f, was - kMatchedBrake * dt),
+                                           std::max(0.0f, was - kMatchedSoftBrake * dt));
+            m_horizontalVelocity = before * (speed / was);
+        }
+    }
 
     // Turn the body to face the way it's going.
     float turn = 0.0f;
+    float wantYaw = m_yaw; // where the body is turning to (motion matching looks ahead to it)
     if (aiming) {
         // Face the aim and strafe.
         const float diff = wrapAngle(faceYaw - m_yaw);
+        wantYaw = faceYaw;
         turn = diff * std::min(1.0f, kAimTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
         turn *= 0.2f; // no leaning into a strafe
     } else if (amount > 0.05f && grounded) {
         const float desired = std::atan2(wish.x, wish.z);
+        wantYaw = desired;
         const float diff = wrapAngle(desired - m_yaw);
         turn = diff * std::min(1.0f, kTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
@@ -740,6 +971,128 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = locomotionPose(low);
         else
             pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+
+        // Everyday movement on foot: motion matching (motion/Matching.h). It
+        // picks, a few times a second, the frame of real capture that best
+        // continues the pose toward where Teo is headed over the next second
+        // (starts, stops, plant-and-turns, veers, backing off, side steps),
+        // eased in by inertialization. Limps, drunk weaving and the crouch keep
+        // the cycles above, and the two hand over smoothly.
+        const redline::anim::MotionDatabase* db = motion::matchingEnabled() ? motion::matchingDatabase() : nullptr;
+        const bool matchable = db && upright == motion::Gait::Normal && m_crouchBlend < 0.5f && nowGrounded &&
+                               glm::length(fightDrive) < 0.01f && m_takedown <= 0.0f;
+        m_matchBlend += ((matchable ? 1.0f : 0.0f) - m_matchBlend) * std::min(1.0f, dt * 6.0f);
+        if (db && m_matchBlend > 0.01f) {
+            const float turnRate = aiming ? kAimTurnRate : kTurnRate;
+            const redline::anim::DesiredTrajectory want = redline::anim::predictTrajectory(
+                m_horizontalVelocity, target, amount > 0.05f ? accel : 5.0f, m_yaw, wantYaw, turnRate);
+            const glm::vec3 local = glm::inverse(yawRotation(m_yaw)) * glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z);
+            // A sudden change of plan (stick flicked round, let go) looks again at once.
+            const glm::vec2 goal(target.x, target.z);
+            const bool flick = glm::length(goal - m_lastGoal) > 1.5f;
+            m_lastGoal = goal;
+            redline::physics::HumanoidPose matched;
+            if (!matchable && !m_matcher.started())
+                matched = pose;
+            else
+                m_matcher.update(*db, want, local, dt, matched, flick, m_rig.scale());
+            pose = m_matchBlend >= 0.99f ? matched : blendPoses(pose, matched, m_matchBlend);
+            // Footsteps (WorldAudio counts half-cycles of the phase): a step
+            // lands when a foot plants in the capture.
+            if (m_matcher.started() && m_matchBlend > 0.5f) {
+                const auto& e = db->entry(m_matcher.current());
+                for (int f = 0; f < 2; ++f) {
+                    if (e.contact[f] && !m_footDown[f])
+                        m_loco.phase = std::fmod((std::floor(m_loco.phase / kPi) + 1.0f) * kPi + 0.01f, 2.0f * kPi);
+                    m_footDown[f] = e.contact[f];
+                }
+            }
+        } else {
+            m_matcher.reset();
+        }
+    }
+    // Through deep snow or mud: each leg is lifted high out of it as it swings
+    // through (thigh up, knee bent), and he leans into the effort.
+    {
+        const float sink = std::clamp(footSink / 0.5f, 0.0f, 1.0f), soft = std::clamp(mud, 0.0f, 1.0f) * 0.45f;
+        // Shin- to thigh-deep water too: he lifts each foot clear rather than
+        // dragging it (past the thigh the legs push through instead).
+        const float wet = std::clamp((wadeDepth - 0.2f) / 0.4f, 0.0f, 1.0f) * (1.0f - 0.5f * std::clamp((wadeDepth - 0.8f) / 0.4f, 0.0f, 1.0f));
+        const float deep = std::max(std::max(sink, soft), wet * 0.8f);
+        const bool stepping = nowGrounded && speed > 0.2f && deep > 0.01f;
+        for (int f = 0; f < 2; ++f) {
+            // Swinging: the capture says the foot is up (matching), else the cycle's half.
+            const bool swing = m_matchBlend > 0.5f && m_matcher.started() ? !m_footDown[f]
+                                                                           : std::sin(m_loco.phase + (f == 0 ? 0.0f : kPi)) > 0.0f;
+            const float want = stepping && swing ? deep : 0.0f;
+            m_highStep[f] += (want - m_highStep[f]) * std::min(1.0f, dt * 9.0f);
+            if (m_highStep[f] > 0.002f) {
+                using namespace redline::physics;
+                const size_t thigh = f == 0 ? ThighL : ThighR, shin = f == 0 ? ShinL : ShinR;
+                pose.local[thigh] = pose.local[thigh] * glm::angleAxis(-0.55f * m_highStep[f], glm::vec3(1.0f, 0.0f, 0.0f));
+                pose.local[shin] = pose.local[shin] * glm::angleAxis(0.85f * m_highStep[f], glm::vec3(1.0f, 0.0f, 0.0f));
+            }
+        }
+        if (stepping)
+            pose.local[redline::physics::Spine] =
+                pose.local[redline::physics::Spine] * glm::angleAxis(0.14f * deep, glm::vec3(1.0f, 0.0f, 0.0f));
+    }
+    // A bag by its handles: that arm hangs nearly straight and a little out
+    // from the hip with the weight (it barely swings), the shoulder drops,
+    // he leans away to balance it; the bag itself swings like a pendulum
+    // with each step. A gun out moves it to the left hand.
+    {
+        const int side = handBagGunOut ? -1 : 1;
+        if (side != m_bagSide && m_bagBlend < 0.05f)
+            m_bagSide = side;
+        const float want = handBag && side == m_bagSide && m_state == State::OnFoot ? 1.0f : 0.0f;
+        m_bagBlend += (want - m_bagBlend) * std::min(1.0f, dt * 7.0f);
+        // Pendulum (about a 0.8 m hang): kicked forward and back by the stride.
+        const float kick = speed > 0.2f ? std::sin(m_loco.phase * 2.0f) * 2.2f * std::min(speed, 4.0f) : 0.0f;
+        m_bagSwingVel += (-12.0f * m_bagSwing - 2.2f * m_bagSwingVel + kick) * dt;
+        m_bagSwing = std::clamp(m_bagSwing + m_bagSwingVel * dt, -0.6f, 0.6f);
+        if (m_bagBlend > 0.002f) {
+            using namespace redline::physics;
+            const float b = m_bagBlend, heavy = std::clamp(handBagKg / 30.0f, 0.3f, 1.3f);
+            const float s = float(m_bagSide);
+            const size_t upper = m_bagSide > 0 ? UpperArmR : UpperArmL, fore = m_bagSide > 0 ? ForeArmR : ForeArmL;
+            const glm::quat hang = glm::angleAxis(-s * (0.14f + 0.06f * heavy), glm::vec3(0, 0, 1)) *
+                                   glm::angleAxis(0.12f * m_bagSwing, glm::vec3(1, 0, 0));
+            pose.local[upper] = glm::slerp(pose.local[upper], hang, 0.85f * b);
+            pose.local[fore] = glm::slerp(pose.local[fore], glm::angleAxis(-0.06f, glm::vec3(1, 0, 0)), 0.85f * b);
+            pose.local[Spine] = pose.local[Spine] * glm::angleAxis(-s * 0.05f * heavy * b, glm::vec3(0, 0, 1));
+            pose.local[Chest] = pose.local[Chest] * glm::angleAxis(-s * 0.035f * heavy * b, glm::vec3(0, 0, 1));
+        }
+    }
+    // A carcass over his shoulders: the springs that rock it, pushed by his
+    // steps, his turns and his speeding up or slowing down.
+    {
+        const float want = shoulderCarry && m_state == State::OnFoot ? 1.0f : 0.0f;
+        m_carry.blend += (want - m_carry.blend) * std::min(1.0f, dt * 5.0f);
+        const float turn = dt > 0.0f ? wrapAngle(m_yaw - m_carryLastYaw) / dt : 0.0f;
+        const float accel = dt > 0.0f ? (speed - m_carryLastSpeed) / dt : 0.0f;
+        m_carryLastYaw = m_yaw;
+        m_carryLastSpeed = speed;
+        m_carry.lift = shoulderCarry ? shoulderCarryLift : 1.0f;
+        if (m_carry.blend > 0.002f)
+            m_carry.step(dt, speed, m_loco.phase, std::clamp(turn, -4.0f, 4.0f), std::clamp(accel, -8.0f, 8.0f), shoulderCarryKg);
+    }
+    // Waist-deep water: the arms come up out of it, elbows bent, hands just
+    // over the surface, swaying to keep his balance; he leans into the push.
+    {
+        const float want = m_state == State::OnFoot && nowGrounded ? std::clamp((wadeDepth - 0.75f) / 0.35f, 0.0f, 1.0f) : 0.0f;
+        m_wadeArms += (want - m_wadeArms) * std::min(1.0f, dt * 4.0f);
+        if (m_wadeArms > 0.002f) {
+            using namespace redline::physics;
+            const float a = m_wadeArms, rock = std::sin(m_loco.phase) * 0.12f * std::min(speed, 1.5f);
+            auto toward = [&](size_t b, const glm::quat& q) { pose.local[b] = glm::slerp(pose.local[b], q, a); };
+            toward(UpperArmL, glm::angleAxis(0.8f + rock, glm::vec3(0, 0, 1)) * glm::angleAxis(-0.65f, glm::vec3(1, 0, 0)));
+            toward(UpperArmR, glm::angleAxis(-0.8f + rock, glm::vec3(0, 0, 1)) * glm::angleAxis(-0.65f, glm::vec3(1, 0, 0)));
+            toward(ForeArmL, glm::angleAxis(-1.45f, glm::vec3(1, 0, 0)) * glm::angleAxis(0.25f, glm::vec3(0, 0, 1)));
+            toward(ForeArmR, glm::angleAxis(-1.45f, glm::vec3(1, 0, 0)) * glm::angleAxis(-0.25f, glm::vec3(0, 0, 1)));
+            if (speed > 0.2f)
+                pose.local[Spine] = pose.local[Spine] * glm::angleAxis(0.12f * a, glm::vec3(1, 0, 0));
+        }
     }
     if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
@@ -782,6 +1135,19 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = blendPoses(pose, held, w);
         }
     }
+    // Chilling: the settled pose eases in over whatever the stand was doing.
+    if (m_chillBlend > 0.0f && m_chillSpot.pose != motion::Chill::None) {
+        const float w = smooth01(m_chillBlend);
+        pose = blendPoses(pose, motion::chillPose(m_chillSpot, m_chillTime, 0x51CEu, m_rig, m_controller.position(),
+                                                  yawRotation(m_yaw)),
+                          w);
+    }
+    // Runtime retargeting: the clips' arms kept out of his own torso (motion/BodyFit.h).
+    motion::fitPoseToBody(pose, m_rig);
+    // The fireman's carry: bent into the load, both hands on its legs.
+    if (m_carry.blend > 0.002f)
+        motion::shoulderCarryPose(pose, m_rig, m_controller.position(), yawRotation(m_yaw), m_carry, shoulderCarryKg,
+                                  smooth01(m_carry.blend));
     // Equipment in his hands: arm IK over whatever the legs are doing.
     gearHold.posed = false;
     if (gearHold.pose != gear::HoldPose::None && m_takedown <= 0.0f)
@@ -797,6 +1163,11 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         motion::applyPhoneCamera(m_cameraMode, selfiePose, m_time, phoneCameraAt, m_rig, pose, m_controller.position(),
                                  yawRotation(m_yaw), m_cameraBlend);
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
+    if (m_matchBlend > 0.5f && m_matcher.started()) {
+        // Planted feet stay planted (leg IK), whatever the arms are doing on top.
+        if (const auto* db = motion::matchingDatabase())
+            m_matcher.lockFeet(*db, m_rig, pose, m_controller.position(), yawRotation(m_yaw), dt);
+    }
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.
@@ -811,12 +1182,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
 
 void Player::startRagdoll(const glm::vec3& velocity)
 {
+    m_clamberT = -1.0f; // knocked off a car he was climbing over
     char msg[128];
     std::snprintf(msg, sizeof msg, "Ragdoll (moving at %.1f m/s)", double(glm::length(velocity)));
     redline::log::info(msg);
     m_ragdoll.activate(m_bones, velocity);
+    m_hitSpeed = glm::length(velocity);
+    m_active.allowGrabs = fightStance.mode == fight::Stance::Mode::Off;
     m_active.startFalling(m_yaw, 0x5EEDu);
-    m_active.setStayDown(1.0f);
+    // Hit hard (a truck, a car at speed): he lies there a moment longer before he moves.
+    m_active.setStayDown(hardHit() ? 1.6f : 1.0f);
     m_controller.park(m_controller.position());
     m_state = State::Ragdoll;
     m_stateTime = 0.0f;
@@ -831,8 +1206,44 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
     using Mode = motion::ActiveRagdoll::Mode;
 
     // Muscles: staggering to keep their balance, bracing as they fall, then
-    // lying there (see motion/ActiveRagdoll.h).
+    // lying there (see motion/ActiveRagdoll.h). A gun out: the arm stays on target.
+    m_active.aiming = aimWhileDown && !m_active.dead() && !pinned;
+    m_active.aimAt = downAimAt;
     m_active.step(m_world, dt);
+    if (m_snagTime > 0.0f) {
+        // The caught foot is held to the pedal (a stiff spring, damped): the body swings
+        // round it; stretched too far, or the moment's past, it tears free.
+        m_snagTime -= dt;
+        const int foot = m_snagSide == 0 ? FootL : FootR;
+        const glm::vec3 at = m_ragdoll.boneTransform(foot).position;
+        const glm::vec3 stretch = snagAt - at;
+        if (glm::length(stretch) > 0.55f * m_rig.scale()) {
+            m_snagTime = 0.0f;
+            redline::log::info("Foot tore free of the bike");
+        } else {
+            glm::vec3 f = stretch * 4200.0f - m_ragdoll.velocity(foot) * 140.0f;
+            const float most = 1400.0f; // about two body weights through the ankle
+            if (glm::length(f) > most)
+                f *= most / glm::length(f);
+            m_ragdoll.addForce(foot, f);
+        }
+    }
+    if (m_active.aiming) {
+        // The weapon's hold, read off the arm as it is (Combat fires from it).
+        const BoneTransform& fore = m_bones[ForeArmR];
+        const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -combat::kPalmAlongForearm * m_rig.scale(), 0.0f);
+        const glm::quat inv = glm::inverse(yawRotation(m_yaw));
+        glm::vec3 dir = downAimAt - palm;
+        dir = glm::length(dir) > 1e-3f ? glm::normalize(dir) : fore.rotation * glm::vec3(0, -1, 0);
+        // Where the arm actually points, pulled toward the target only as far as the wrist turns.
+        const glm::vec3 arm = fore.rotation * glm::vec3(0.0f, -1.0f, 0.0f);
+        const glm::vec3 aim = glm::dot(arm, dir) > 0.8f ? dir : glm::normalize(arm + dir);
+        weaponHold.forwardModel = inv * aim;
+        weaponHold.upModel = inv * glm::normalize(fore.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+        weaponHold.gripModel = inv * (palm - feet());
+        weaponHold.aiming = true;
+        weaponHold.posed = true;
+    }
     if (m_active.mode() == Mode::Balancing && m_active.recovered()) {
         recoverFromStagger();
         return;
@@ -882,7 +1293,9 @@ void Player::startGettingUp()
     m_active.stop();
     m_mocapGetUp = motion::planGetUp(m_bones, m_rig, feet.y - 0.02f, uint32_t(m_time * 7.0f), m_getUp);
     if (m_mocapGetUp) {
-        m_getUp.rate = 1.6f; // the player gets up briskly
+        // The player gets up briskly; after a hard hit, slowly (hands and knees,
+        // head down, a knee up: down to standing in about three seconds).
+        m_getUp.rate = hardHit() ? 1.2f : 1.6f;
         m_yaw = m_getUp.yaw;
         // Stand where the clip ends, if there's ground there.
         const glm::vec3 at = m_getUp.feet;
@@ -901,6 +1314,15 @@ void Player::startGettingUp()
     m_state = State::GettingUp;
     m_stateTime = 0.0f;
     m_staggerGuard = std::max(m_staggerGuard, 1.5f); // a moment on his feet before the next one can floor him
+    if (hardHit()) {
+        // Up, but his head's still ringing: the first steps wander.
+        m_dazed = std::clamp(1.5f + (m_hitSpeed - kHardHit) * 0.25f, 1.5f, 4.0f);
+        m_staggerGuard = std::max(m_staggerGuard, 3.0f);
+        char hurt[96];
+        std::snprintf(hurt, sizeof hurt, "Getting up hurt (thrown at %.1f m/s)", double(m_hitSpeed));
+        redline::log::info(hurt);
+    }
+    m_hitSpeed = 0.0f;
 }
 
 void Player::stepGettingUp(float dt)

@@ -1934,7 +1934,73 @@ void Simulation::stepWildlife(const SimInput& input)
     ctx.playerYaw = m_player->yaw();
     ctx.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
     ctx.time = m_time;
-    m_hunting->step(input.hunting, ctx, m_wildlife->takeDeaths(), kStep);
+    ctx.carryMaxKg = motion::kMaxShoulderKg;
+
+    // The fireman's carry: E puts it down; anything that takes him off his feet
+    // (a car, a fall, the water, a ladder) drops it.
+    hunting::HuntingInput hin = input.hunting;
+    if (m_carryKeyHeld && !(hin.interact || hin.interactHeld))
+        m_carryKeyHeld = false;
+    if (m_carriedAnimal) {
+        const wildlife::Animal* a = m_wildlife->find(m_carriedAnimal);
+        const bool keep = a && a->carried && ctx.onFoot && wildlifeEnabled;
+        const bool drop = keep && m_carryLift >= 1.0f && hin.interact;
+        if (!keep || drop) {
+            const float yaw = m_player->yaw();
+            const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
+            // Rolled off forward and to the side, the way you shrug a load off.
+            m_wildlife->putDown(m_carriedAnimal, m_player->velocity() + fwd * (drop ? 1.4f : 0.5f) + glm::vec3(0.0f, 0.6f, 0.0f));
+            redline::log::info(drop ? "Put the carcass down" : "Dropped the carcass");
+            m_carriedAnimal = 0;
+            m_carryKeyHeld = drop;
+        } else if (a) {
+            ctx.carrying = a->legendary >= 0 ? wildlife::legendary(a->legendary).name : wildlife::species(a->species).name;
+        }
+    }
+    if (m_carryKeyHeld) {
+        hin.interact = false;
+        hin.interactHeld = false;
+    }
+    m_hunting->step(hin, ctx, m_wildlife->takeDeaths(), kStep);
+    if (const uint32_t h = m_hunting->takeHoist(); h && ctx.onFoot)
+        shoulderCarcass(h);
+    m_player->shoulderCarry = m_carriedAnimal != 0;
+    if (const wildlife::Animal* a = m_carriedAnimal ? m_wildlife->find(m_carriedAnimal) : nullptr) {
+        m_player->shoulderCarryKg = m_wildlife->build(a->build).skeleton.mass();
+        m_player->shoulderCarryLift = m_carryLift;
+    }
+}
+
+bool Simulation::shoulderCarcass(uint32_t id)
+{
+    if (m_carriedAnimal)
+        return false;
+    const wildlife::Animal* a = m_wildlife->find(id);
+    if (!a)
+        return false;
+    m_carryFrom = a->bones;
+    if (!m_wildlife->hoist(id, motion::kMaxShoulderKg))
+        return false;
+    m_carriedAnimal = id;
+    m_carryLift = 0.0f;
+    m_player->shoulderCarry = true;
+    m_player->shoulderCarryKg = m_wildlife->build(a->build).skeleton.mass();
+    m_player->shoulderCarryLift = 0.0f;
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Shouldered the %s (%.0f kg)", wildlife::species(a->species).name,
+                  double(m_player->shoulderCarryKg));
+    redline::log::info(msg);
+    return true;
+}
+
+void Simulation::stepShoulderCarry()
+{
+    if (!m_carriedAnimal)
+        return;
+    // Posed on him after he's moved this step (wildlife::carriedPose).
+    m_carryLift = std::min(1.0f, m_carryLift + kStep / 1.1f);
+    const motion::CarryFrame f = m_player->carryFrame();
+    m_wildlife->carry(m_carriedAnimal, f.shoulders, f.facing, f.gripFront, f.gripHind, f.sway, m_carryLift, m_carryFrom);
 }
 
 void Simulation::step(const SimInput& rawInput)
@@ -2048,7 +2114,7 @@ void Simulation::step(const SimInput& rawInput)
         mods.limp = fx.limp;
         mods.limpLeft = fx.limpLeft;
         mods.stagger = fx.stagger;
-        mods.frozen = fx.frozen;
+        mods.frozen = fx.frozen || (m_carriedAnimal && m_carryLift < 1.0f); // (heaving a carcass up)
         m_combat->bodySpread = fx.extraSpread;
     }
     stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top
@@ -2061,6 +2127,11 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
+    if (input.jump && tryClamber())
+        input.jump = false;
+    // A gun out when he's knocked off his feet: he keeps it on them and can shoot back.
+    m_player->aimWhileDown = combat::isFirearm(m_combat->current()) && (m_combat->aiming() || m_combat->triggerHeld());
+    m_player->downAimAt = m_combat->aimPoint();
     if (water::Boat* c = m_boats->byId(m_climbBoatId); c && m_player->climbing())
     {
         m_player->climbFrame = glm::translate(glm::mat4(1.0f), c->current.position) * glm::mat4_cast(c->current.rotation);
@@ -2111,6 +2182,7 @@ void Simulation::step(const SimInput& rawInput)
         beforePhysicsStep(kStep);
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     m_player->afterPhysics();
+    stepShoulderCarry();
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
     m_combat->afterPhysics(*m_player);
@@ -2136,6 +2208,7 @@ void Simulation::step(const SimInput& rawInput)
     if (m_player->swimming())
         if (const water::Boat* b = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f))
             m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
+    m_player->wadeDepth = 0.0f;
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
     if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
@@ -2532,8 +2605,11 @@ bool Simulation::injureNearestPerson(const glm::vec3& near, float reach)
     float bestD = reach;
     for (auto& p : m_peds->people()) {
         const float d = glm::length(p->position - near);
+        // A passer-by on their own (not someone mid-fight, who'd be hauled back up
+        // to swing again, nor a vendor, a crew hand or someone sat down).
         if (p->role == Pedestrian::Role::Civilian && p->state != Pedestrian::State::Down &&
-            p->state != Pedestrian::State::Ragdoll && !p->hidden && d < bestD && d > 2.0f) {
+            p->state != Pedestrian::State::Ragdoll && p->state != Pedestrian::State::Fighting && !p->hidden &&
+            !p->keep && !p->stationed && p->seatHeight < 0.0f && d < bestD && d > 2.0f) {
             bestD = d;
             best = p.get();
         }
@@ -3629,6 +3705,96 @@ void Simulation::stepStealth(const SimInput& /*input*/)
     }
 }
 
+bool Simulation::tryClamber()
+{
+    if (m_playerCar || m_playerBoat || m_playerBike || m_player->state() != Player::State::OnFoot || m_player->clambering() ||
+        !m_player->body.canJump || m_player->body.frozen)
+        return false;
+    const glm::vec3 feet = m_player->feet();
+    const float yaw = m_player->yaw();
+    const glm::vec2 dir(std::sin(yaw), std::cos(yaw));
+    Car* best = nullptr;
+    float bestIn = 0.0f, bestOut = 0.0f;
+    for (const auto& car : m_cars->cars()) {
+        if (!car->vehicle || car.get() == m_playerCar)
+            continue;
+        const glm::vec3 p = car->current.position;
+        if (glm::length(glm::vec2(p.x - feet.x, p.z - feet.z)) > 7.0f)
+            continue;
+        if (glm::length(car->vehicle->state().velocity) > 1.0f)
+            continue; // only a car that's standing still
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        // Where his line straight ahead goes into and out of its body box, on the flat (car frame).
+        const glm::quat inv = glm::inverse(car->current.rotation);
+        const glm::vec3 o = inv * (feet - p) - md.center;
+        const glm::vec3 d = inv * glm::vec3(dir.x, 0.0f, dir.y);
+        float t0 = -1e9f, t1 = 1e9f;
+        bool hit = true;
+        for (int k : {0, 2}) {
+            const float h = md.halfExtents[k] + 0.05f;
+            if (std::abs(d[k]) < 1e-4f) {
+                if (std::abs(o[k]) > h)
+                    hit = false;
+                continue;
+            }
+            float a = (-h - o[k]) / d[k], b = (h - o[k]) / d[k];
+            if (a > b)
+                std::swap(a, b);
+            t0 = std::max(t0, a);
+            t1 = std::min(t1, b);
+        }
+        if (!hit || t1 <= t0 || t0 < 0.0f || t0 > 0.9f || t1 - t0 > 3.4f)
+            continue; // not right in front of him, or the long way down its length
+        if (!best || t0 < bestIn) {
+            best = car.get();
+            bestIn = t0;
+            bestOut = t1;
+        }
+    }
+    static const bool debug = std::getenv("CLAMBER_DEBUG") != nullptr;
+    if (debug)
+        redline::log::info(std::string("clamber: car ") + (best ? "found" : "none") + " in " + std::to_string(bestIn) + " out " + std::to_string(bestOut));
+    if (!best)
+        return false;
+    // The top along his line: the highest point the rays find over its body.
+    float top = -1e9f, nearTop = -1e9f, farTop = -1e9f;
+    for (int i = 0; i <= 8; ++i) {
+        const float s = glm::mix(bestIn + 0.08f, bestOut - 0.08f, float(i) / 8.0f);
+        const glm::vec3 at(feet.x + dir.x * s, feet.y, feet.z + dir.y * s);
+        const RayHit h = m_physics->castRay(at + glm::vec3(0.0f, 3.0f, 0.0f), at - glm::vec3(0.0f, 0.2f, 0.0f), false);
+        if (!h.hit)
+            continue;
+        top = std::max(top, h.point.y);
+        if (i <= 1)
+            nearTop = std::max(nearTop, h.point.y);
+        if (i >= 7)
+            farTop = std::max(farTop, h.point.y);
+    }
+    const float rise = top - feet.y;
+    if (debug)
+        redline::log::info("clamber: rise " + std::to_string(rise));
+    if (rise < 0.45f || rise > 2.0f)
+        return false; // nothing to climb (a flattened wreck), or a van or truck too tall to get over
+    // Land a stride past the far side, on whatever's there.
+    const glm::vec3 land(feet.x + dir.x * (bestOut + 0.45f), feet.y, feet.z + dir.y * (bestOut + 0.45f));
+    const RayHit g = m_physics->castRay(land + glm::vec3(0.0f, 1.5f, 0.0f), land - glm::vec3(0.0f, 2.5f, 0.0f));
+    if (!g.hit || g.point.y > top - 0.3f || g.point.y < feet.y - 1.2f)
+        return false; // a wall or a drop on the other side
+    // A bonnet or boot (low and the same height across) gets slid over on a hip; a roof clambered over.
+    const bool low = rise < 1.25f;
+    const float sitH = low ? top - 0.9f : top; // sliding: the hip on the panel (the feet hang below it)
+    std::array<glm::vec3, 4> path;
+    path[0] = feet;
+    path[1] = glm::vec3(feet.x + dir.x * (bestIn + 0.15f), std::max(std::max(sitH, feet.y), nearTop > -1e8f ? nearTop - (low ? 0.9f : 0.0f) : sitH),
+                        feet.z + dir.y * (bestIn + 0.15f));
+    path[2] = glm::vec3(feet.x + dir.x * (bestOut - 0.15f), std::max(std::max(sitH, feet.y), farTop > -1e8f ? farTop - (low ? 0.9f : 0.0f) : sitH),
+                        feet.z + dir.y * (bestOut - 0.15f));
+    path[3] = g.point + glm::vec3(0.0f, 0.02f, 0.0f);
+    // Real timing: a bonnet slide ~1.2 s, a clamber over a roof ~2.2 s (up 1.2 s, across and off).
+    m_player->clamberOver(path, low ? 1.2f : 2.2f, low);
+    return true;
+}
+
 void Simulation::stepSwimming(const SimInput& input)
 {
     if (!m_water)
@@ -3641,6 +3807,8 @@ void Simulation::stepSwimming(const SimInput& input)
     const bool wet = ground < surface - 0.05f && !m_world->roads().dryBelowSea(xz);
     const float deep = surface - ground;
     using S = Player::State;
+    // How deep he's standing in it (wading slows him and brings his arms up).
+    m_player->wadeDepth = m_player->state() == S::OnFoot && wet ? std::max(0.0f, surface - f.y) : 0.0f;
     switch (m_player->state()) {
     case S::OnFoot:
         // Waded out past chest depth, or came down into it (off the pier, off a sinking boat).
@@ -5225,6 +5393,34 @@ void Simulation::stepIce(const SimInput& input)
         }
     } else {
         m_player->footGrip = 1.0f;
+    }
+    // What his feet sink into: snow on open ground (sidewalks and streets get
+    // shoveled and plowed), snow lying on the lake ice, and mud where the
+    // ground is soaked and not frozen.
+    m_player->footSink = 0.0f;
+    m_player->mud = 0.0f;
+    {
+        // Somewhere to sit down if he's left alone: not out in the road.
+        const World& w = *m_world;
+        const glm::vec2 rel = glm::vec2(m_player->feet().x, m_player->feet().z) - w.origin();
+        const float pitch = w.pitch(), rw = w.roadWidth();
+        const int bx = int(std::floor(rel.x / pitch)), bz = int(std::floor(rel.y / pitch));
+        const float fx = rel.x - float(bx) * pitch, fz = rel.y - float(bz) * pitch;
+        const bool road = (fx < rw && fz < rw) ? w.intersectionKind(bx, bz) != RoadKind::None
+                          : fz < rw            ? w.roadX(bx, bz) != RoadKind::None
+                          : fx < rw            ? w.roadZ(bx, bz) != RoadKind::None
+                                               : false;
+        m_player->chillCanSit = !road;
+    }
+    if (m_weather && !m_playerCar && !m_playerBoat && m_player->state() == S::OnFoot) {
+        const glm::vec3 f = m_player->feet();
+        if (onLakeIce(f)) {
+            m_player->footSink = m_ice->at({f.x, f.z}).snow;
+        } else if (!pavedAt({f.x, f.z})) {
+            m_player->footSink = m_weather->snowAt(f).depth;
+            if (m_weather->temperatureAt(f) > 0.5f)
+                m_player->mud = std::clamp((m_weather->groundWaterAt(f) - 0.25f) / 0.6f, 0.0f, 1.0f);
+        }
     }
     for (const auto& c : m_cars->cars()) {
         if (!c->vehicle)

@@ -74,6 +74,13 @@ bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
                    ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
 
+// Runtime retargeting: this look's own skeleton (every bone's rest offset and
+// length), how thick each part is and the torso's slices, measured off its
+// shaped skin at `heightMetres`. A rig built from it (HumanoidRig(h, kg, &out))
+// puts every joint where this body's skin has it, so clips, IK and the ragdoll
+// fit each body. False (and `out` invalid) if the body files are missing.
+bool measureHumanBody(const CharacterLook& look, float heightMetres, redline::physics::BodyProportions& out);
+
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);
 

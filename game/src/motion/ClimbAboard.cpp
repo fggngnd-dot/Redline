@@ -1,5 +1,7 @@
 #include "motion/ClimbAboard.h"
 
+#include <redline/anim/PoseBlend.h>
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -127,36 +129,80 @@ void climbAboardPose(float t, const water::BoatGrip& g, const glm::mat4& deckToW
     // Facing the hull (into the boat).
     facing = glm::angleAxis(std::atan2(-out.x, -out.z), glm::vec3(0, 1, 0));
     const float s = rig.scale();
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 along = glm::normalize(glm::cross(up, out)); // along the gunwale
 
-    // Where the feet are at each beat.
-    const glm::vec3 inWater = grip + out * 0.45f - glm::vec3(0.0f, 2.05f * s, 0.0f);     // hands at the rail, arms straight up
-    const glm::vec3 pulled = grip + out * 0.32f - glm::vec3(0.0f, 1.25f * s, 0.0f);      // chest at the rail
-    const glm::vec3 astride = grip + out * 0.05f - glm::vec3(0.0f, 0.75f * s, 0.0f);     // leg over, hips at the rail
+    // Where the feet are at each beat. A low gunwale is half a pull; a high
+    // one is a full hang from straight arms (the hang never goes deeper than
+    // the water lets him float: head up, chin at the waterline).
+    const float hang = std::min(1.65f * s, g.freeboard + 1.2f * s);
+    const glm::vec3 inWater = grip + out * 0.45f - up * hang;                  // hands on the rail, arms straight up
+    const glm::vec3 pulled = grip + out * 0.32f - up * (1.25f * s);           // chest at the rail
+    const glm::vec3 astride = grip + out * 0.05f - up * (0.88f * s);          // leg over, hips at the rail
     const glm::vec3 onDeck = stand;
 
+    // The beats (vvslov's reference): reach 0-0.2, hang to 1.0, pull 1.0-1.4,
+    // chest over and a breath to 1.6, leg over 1.6-2.0, astride to 2.2, roll
+    // in to a crouch 2.2-3.0, up by 3.2.
     if (t < 0.2f) {
         pose = mix(treading(), hanging(), smooth01(0.0f, 0.2f, t));
-        feet = inWater + glm::vec3(0.0f, 0.25f * (1.0f - smooth01(0.0f, 0.2f, t)), 0.0f);
-    } else if (t < 0.9f) {
+        feet = inWater + up * (0.25f * (1.0f - smooth01(0.0f, 0.2f, t)));
+    } else if (t < 1.0f) {
+        // Hanging: the legs kick lazily, the body sways with the hull.
         pose = hanging();
-        feet = inWater + glm::vec3(0.0f, 0.03f * std::sin(t * 9.0f), 0.0f);
+        const float kick = std::sin(t * 7.0f);
+        pose.local[ThighL] = pose.local[ThighL] * rx(-0.15f * kick);
+        pose.local[ThighR] = pose.local[ThighR] * rx(0.15f * kick);
+        feet = inWater + up * (0.03f * std::sin(t * 9.0f));
     } else if (t < 1.4f) {
-        const float u = smooth01(0.9f, 1.4f, t);
+        const float u = smooth01(1.0f, 1.4f, t);
         pose = mix(hanging(), chestOver(), u);
         feet = glm::mix(inWater, pulled, u);
+    } else if (t < 1.6f) {
+        pose = chestOver();
+        feet = pulled;
     } else if (t < 2.0f) {
-        const float u = smooth01(1.4f, 2.0f, t);
+        const float u = smooth01(1.6f, 2.0f, t);
         pose = mix(chestOver(), legOver(), u);
         feet = glm::mix(pulled, astride, u);
-    } else if (t < 2.9f) {
-        const float u = smooth01(2.0f, 2.9f, t);
+    } else if (t < 2.2f) {
+        pose = legOver();
+        feet = astride;
+    } else if (t < 3.0f) {
+        const float u = smooth01(2.2f, 3.0f, t);
         pose = mix(legOver(), crouch(), u);
         // Over the rail in an arc, then down onto the sole.
-        feet = glm::mix(astride, onDeck, u) + glm::vec3(0.0f, 0.35f * std::sin(u * 3.14159f), 0.0f);
+        feet = glm::mix(astride, onDeck, u) + up * (0.35f * std::sin(u * 3.14159f));
     } else {
-        const float u = smooth01(2.9f, kClimbAboardTime, t);
+        const float u = smooth01(3.0f, kClimbAboardTime, t);
         pose = mix(crouch(), HumanoidPose(), u);
         feet = onDeck;
+    }
+
+    // Hands stay on the gunwale (shoulder width apart) from the reach until
+    // he's rolled in: the pose only says how the arms are bent, IK puts the
+    // wrists on the rail as the hull moves under them. Pressing up, the
+    // elbows point back out over the water; hanging, out to the sides.
+    const float hands = smooth01(0.05f, 0.2f, t) * (1.0f - smooth01(2.3f, 2.7f, t));
+    if (hands > 0.001f) {
+        const float press = smooth01(1.0f, 1.4f, t);
+        for (int side = 0; side < 2; ++side) {
+            const float sgn = side == 0 ? 1.0f : -1.0f; // left hand at +along (he faces -out)
+            const glm::vec3 wrist = grip + along * (sgn * 0.27f * s) + up * (0.05f * s) + out * (0.04f * s);
+            const glm::vec3 hint = grip + along * (sgn * 0.6f * s) + out * (0.3f + 0.3f * press) - up * (0.2f * s + 0.4f * press);
+            redline::anim::solveArmIK(rig, pose, feet, facing, side == 0 ? redline::anim::Side::Left : redline::anim::Side::Right,
+                                      wrist, hint, hands);
+        }
+    }
+    // Rolled in: the soles find the deck as it rolls (crouch and stand).
+    const float soles = smooth01(2.7f, 3.0f, t);
+    if (soles > 0.001f) {
+        for (int side = 0; side < 2; ++side) {
+            const float sgn = side == 0 ? 1.0f : -1.0f;
+            const glm::vec3 ankle = onDeck + along * (sgn * 0.13f * s) + up * rig.restJoint(FootL).y;
+            redline::anim::solveLegIK(rig, pose, feet, facing, side == 0 ? redline::anim::Side::Left : redline::anim::Side::Right,
+                                      ankle, ankle + glm::vec3(facing * glm::vec3(0, 0.5f, 1.0f)), soles);
+        }
     }
 }
 

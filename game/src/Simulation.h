@@ -529,6 +529,7 @@ public:
     // bike lying about, and the player's while riding one.
     bikes::BikeSystem& bikes() { return *m_bikes; }
     const bikes::BikeSystem& bikes() const { return *m_bikes; }
+    bool forceFootSnag = false; // tests: every throw off a bike catches a foot
     const bikes::Bike* playerBike() const { return m_playerBike; }
     bikes::Bike* playerBike() { return m_playerBike; }
     void putPlayerOnBike(bikes::Bike& bike);
@@ -734,6 +735,8 @@ private:
     bool m_toldCold = false;
     std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
     // Into and out of the water (water milestone 5): after the physics step.
+    // Jump beside a parked car: climb over it (Player::clamberOver). True if he went.
+    bool tryClamber();
     void stepSwimming(const SimInput& input);
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
@@ -773,6 +776,8 @@ private:
     std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
+    uint32_t m_snagBike = 0;       // the bike a foot of his is caught on
+    glm::vec3 m_snagLocal{0.0f};   // where on it (bike frame)
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
     ExcavatorRide m_ride;
     std::string m_excavatorPrompt;
@@ -900,6 +905,19 @@ private:
     std::unique_ptr<combat::ShotTargets> m_animalTargets; // the animals and birds
     std::unique_ptr<combat::ShotTargets> m_allTargets;    // both: what m_combat shoots at
     std::unique_ptr<wildlife::WildlifeSystem> m_wildlife;
+    // The fireman's carry: the carcass on Teo's shoulders (0: none), how far
+    // he's heaved it up (0..1) and how it lay before; E held since he put one
+    // down (so the same press doesn't pick it straight back up).
+    uint32_t m_carriedAnimal = 0;
+public:
+    // Heaves carcass `id` onto Teo's shoulders (what a tap of E on one does).
+    bool shoulderCarcass(uint32_t id);
+    uint32_t carriedAnimal() const { return m_carriedAnimal; }
+private:
+    float m_carryLift = 1.0f;
+    wildlife::AnimalBones m_carryFrom{};
+    bool m_carryKeyHeld = false;
+    void stepShoulderCarry();
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress

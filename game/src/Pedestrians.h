@@ -33,6 +33,7 @@
 #include "dice/DicePose.h"
 #include "fight/FightPose.h"
 
+#include <redline/anim/MotionMatching.h>
 #include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
@@ -180,6 +181,19 @@ struct Pedestrian {
         Dice,       // round a dice game: crouched, betting, shooting (`dice`)
         Work,       // doing `activity` (motion capture: sweeping, hammering, directing traffic...), its prop in hand
     };
+    // Fighting from cover (set each step by whoever runs the fight: the
+    // police/army combat brain, ai/CombatBrain). Only how they look: where
+    // they go, crouched or not, is still Orders + the crouch gait.
+    struct Cover {
+        bool active = false;      // in a fight, at (or settling into) a cover point
+        bool low = true;          // waist-high (crouch behind, rise over) or a wall/corner (stand, lean out)
+        bool peeking = false;     // up over it or stepped out past the edge, on target
+        glm::vec2 peek{0.0f};     // world, unit: the step out past the corner (zero = rise over the top)
+        float reload = 0.0f;      // seconds of reload left (0 = not reloading)
+        float reloadLength = 2.2f;
+        bool blindFire = false;   // gun held out over/round it, head down
+        float lean = 0.0f;        // eased 0..1 (drawn lean)
+    };
     struct Orders {
         glm::vec2 goal{0.0f};   // where to go (if hasGoal)
         float speed = 1.4f;     // how fast (m/s): 1.4 walk, 3 jog, 5.5+ run
@@ -202,6 +216,9 @@ struct Pedestrian {
     glm::vec2 velocity{0.0f};
     glm::vec2 avoid{0.0f};       // a sidestep round a lamp post, bin, tree or wall corner seen just ahead
     float avoidFor = 0.0f;       // seconds the sidestep holds
+    bool sceneryBlocked = false; // their last step touched the scenery: look for a way round now
+    float blockedFor = 0.0f;     // seconds the scenery has held them up lately (decays while they move freely)
+    float slipThrough = 0.0f;    // seconds left squeezing past after being boxed in for long (never trapped for good)
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;
@@ -256,6 +273,7 @@ struct Pedestrian {
     // The emergency services.
     Role role = Role::Civilian;
     Orders orders;
+    Cover cover;
     uint32_t unit = 0;    // the unit (car and crew) they belong to
     bool keep = false;    // not tidied away when far from the player (on a job, or a patient)
     bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic
@@ -302,6 +320,12 @@ struct Pedestrian {
     // Switching what drives the pose (a new state or order): the old pose
     // fades out of the new one instead of snapping (anim::PoseInertializer; drawn only, via `shown`).
     redline::anim::PoseInertializer inertia;
+    // Motion matching for the drawn legs and body of people near the camera
+    // (motion/Matching.h): made when they come close, dropped when they leave.
+    std::unique_ptr<redline::anim::MotionMatcher> matcher;
+    float matchBlend = 0.0f;
+    glm::vec2 matchWant{0.0f}; // where their steering wanted to go this step (m/s)
+    float matchAccel = 3.0f, matchFace = 0.0f, matchTurn = 4.5f;
     int poseSource = -1;
     // What's drawn, when it differs from `bones` (feet planted on a kerb by
     // foot IK: looks only, the simulation keeps using `bones`).
@@ -386,11 +410,21 @@ public:
 
     void clear();
     // Animation LOD: people far from the camera have their pose worked out
-    bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead
+    bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead (and never through them near the camera)
+    static constexpr float kSceneryRadius = 0.28f;      // a person's half-width at the shoulders
+    static constexpr float kSceneryLow = 0.62f;         // sphere centres above their feet: knee to hip...
+    static constexpr float kSceneryHigh = 1.3f;         // ...and chest to head
+    static constexpr float kSceneryBlockRange = 70.0f;  // m from the camera that steps are swept
+    uint64_t sceneryBlocks() const { return m_sceneryBlocks; } // steps that touched the scenery (tests)
     // less often (every 2nd step beyond animationLodNear metres, every 4th
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
     float animationLodNear = 55.0f, animationLodFar = 110.0f;
+    // Motion matching (motion/Matching.h) for the drawn movement of people
+    // within matchRange, at most matchMaxPeople a step (the rest keep the cycles).
+    float matchRange = 22.0f;
+    int matchMaxPeople = 16;
+    bool bodyFit = true; // arms kept out of each body's own torso, heavy thighs apart (motion/BodyFit.h): drawn only
     bool footIK = true; // feet planted on kerbs and slopes (within animationLodNear): drawn only (Pedestrian::shown)
     // Where the camera is (set every frame); the player's position if never set.
     void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
@@ -434,8 +468,8 @@ public:
     std::vector<Disturbance> takeNewDisturbances();
     std::vector<PoliceCall> takeCalls();
     PedestrianStats stats() const;
-    const redline::physics::HumanoidRig& rig(int i) const { return *m_rigs[size_t(i)]; }
-    int rigCount() const { return int(m_rigs.size()); }
+    // Each look's own skeleton (runtime retargeting: measured off that body).
+    const redline::physics::HumanoidRig& rigOfLook(int look) const;
 
     int maxPeople = 120;
     // The living city (life/Life.h): when set, the people who spawn are residents whose day puts
@@ -561,6 +595,10 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
+    bool matchDrawn(Pedestrian& p, const redline::physics::HumanoidPose& base, const redline::physics::HumanoidRig& rig,
+                    const glm::quat& facing, redline::physics::HumanoidPose& drawn, float dt);
+    int m_matchedThisStep = 0;
+    uint64_t m_sceneryBlocks = 0;
     bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
                    redline::physics::HumanoidPose& pose) const;
     const World* m_poseWorld = nullptr; // set while pose() runs inside step()

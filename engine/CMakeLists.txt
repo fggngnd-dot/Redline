@@ -11,6 +11,7 @@ add_library(RedlineEngine STATIC
     include/redline/Log.h
     include/redline/anim/MotionClip.h
     include/redline/anim/PoseBlend.h
+    include/redline/anim/MotionMatching.h
     include/redline/anim/Skeleton.h
     include/redline/Mesh.h
     include/redline/MeshBuilder.h
@@ -58,6 +59,7 @@ add_library(RedlineEngine STATIC
     src/physics/Humanoid.cpp
     src/anim/MotionClip.cpp
     src/anim/PoseBlend.cpp
+    src/anim/MotionMatching.cpp
     src/anim/Skeleton.cpp
     src/physics/PhysicsWorld.cpp
     include/redline/physics/Vehicle.h

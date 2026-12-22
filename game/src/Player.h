@@ -6,6 +6,8 @@
 // bones() to know where to draw each body part.
 
 #include "motion/Emotes.h"
+#include "motion/Carry.h"
+#include "motion/Chill.h"
 #include "Animation.h"
 #include "combat/WeaponPose.h"
 #include "dice/DicePose.h"
@@ -16,6 +18,7 @@
 #include "water/BoatDeck.h"
 #include "water/Swimmer.h"
 
+#include <redline/anim/MotionMatching.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
 
@@ -39,6 +42,17 @@ struct PlayerInput {
     bool toggleRagdoll = false;
     bool crouch = false;      // pressed this step: crouch (sneak) or stand back up
 };
+
+// How much of his pace is left wading through `sink` m of snow and `mud` (0..1) soft ground.
+float sinkSpeedScale(float sink, float mud);
+// How much of his pace is left wading with `depth` m of water over his feet:
+// ankle-deep barely slows him, knee-deep is a slog, waist-deep about a
+// third of a jog (~1 m/s), chest-deep he's nearly swimming.
+float wadeSpeedScale(float depth);
+// The swimming body: treading water upright (pace 0) to a flat-out front
+// crawl (pace 1); `stroke` turns the arms over (2 pi a full cycle). The lie
+// (how far he tips forward) goes to poseToWorld separately.
+redline::physics::HumanoidPose swimPose(float stroke, float pace, float time);
 
 class Player {
 public:
@@ -80,6 +94,12 @@ public:
     std::vector<HitMark> hitMarks;
     // Seconds before another bullet can stagger him.
     float staggerGuard() const { return m_staggerGuard; }
+    // Thrown at this speed or more (m/s) counts as a hard hit: a slow, hurt get-up
+    // and a few dazed, weaving steps after.
+    static constexpr float kHardHit = 6.5f;
+    bool hardHit() const { return m_hitSpeed >= kHardHit; }
+    // Seconds of dazed walking left after a hard hit (0: clear-headed).
+    float dazed() const { return m_dazed; }
     // The active ragdoll (staggering, falling, down) while state() is Ragdoll.
     const motion::ActiveRagdoll& activeRagdoll() const { return m_active; }
 
@@ -110,6 +130,15 @@ public:
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
+    // Thrown off a bike, a foot caught on its pedal or peg (side 0 left, 1 right):
+    // for up to `seconds` the foot is held to `snagAt` (the game keeps it on the
+    // bike as it goes), so the body whips round it or the bike drags him, until
+    // it tears free. The last ride's feet say where they were.
+    void snagFoot(int side, float seconds);
+    bool footSnagged() const { return m_snagTime > 0.0f; }
+    void releaseFoot() { m_snagTime = 0.0f; }
+    glm::vec3 snagAt{0.0f};
+    const glm::vec3& lastRideFoot(int side) const { return side == 0 ? m_rideFootL : m_rideFootR; }
 
     // On a bike (fleet F1): in the InCar state (enterCar first), placed every step with the hips on
     // the saddle, hands on the grips and feet on the pedals as they turn (world positions). `crouch`
@@ -133,12 +162,50 @@ public:
     water::WaterSampler* water = nullptr;
     float swimBottom = -1000.0f;
     void startSwimming();
+    // Climbing over a parked car (jump at its side, its bonnet or its boot):
+    // `path` = his feet at the start, up on its top at the near edge, at the
+    // far edge, and landed on the other side. `low`: a slide across a bonnet
+    // or boot on one hip; otherwise a clamber over the roof (hands down, a
+    // knee up, across, off). Takes `seconds`; nothing else moves him meanwhile.
+    void clamberOver(const std::array<glm::vec3, 4>& path, float seconds, bool low);
+    bool clambering() const { return m_clamberT >= 0.0f; }
     void stopSwimming(const glm::vec3& feet);
     const water::Swimmer& swimmer() const { return m_swim; }
     water::Swimmer& swimmer() { return m_swim; } // the sim keeps a swimmer in an ice hole (winter S5)
     // How well the feet grip what they stand on (1 = dry ground; bare lake ice
     // ~0.1): starting, stopping and turning can't push harder than this x g. Set each step.
     float footGrip = 1.0f;
+    // What the feet sink into, set each step: snow depth (m) off the paved
+    // ground, and soft wet ground (0 firm .. 1 mud after days of rain). Deep
+    // snow and mud slow him down and he high-steps through them.
+    float footSink = 0.0f;
+    float mud = 0.0f;
+    // Water over his feet (m) when he's standing in the lake, a river or a
+    // flooded street (0 dry). Set each step: he wades, arms up out of it.
+    float wadeDepth = 0.0f;
+    // A bag carried by its handles (a loot duffel, a bag someone gave him),
+    // set by the game each frame. It hangs from his right hand, or his left
+    // while a gun is out (`handBagGunOut`); the arm hangs straight with the
+    // weight and he leans away from it.
+    // Knocked off his feet with a gun out and the aim or trigger held (set by the
+    // game each step): the gun arm stays out at `downAimAt` and he can fire.
+    bool aimWhileDown = false;
+    glm::vec3 downAimAt{0.0f};
+    bool handBag = false;
+    bool handBagGunOut = false;
+    float handBagKg = 18.0f;
+    // A carcass over his shoulders (the fireman's carry, motion/Carry.h), set by
+    // the game each step: he walks heavy (no sprint, no jump), both hands on
+    // its legs. carryFrame() says where to pose the carcass (after step()).
+    bool shoulderCarry = false;
+    float shoulderCarryKg = 60.0f;
+    float shoulderCarryLift = 1.0f; // 0..1 heaving it up off the ground (he dips and rises)
+    float carryBlend() const { return m_carry.blend; }
+    motion::CarryFrame carryFrame() const { return motion::shoulderCarryFrame(m_bones, m_rig, m_carry); }
+    // Which hand has it (+1 right, -1 left) and how far the carry is posed (0..1).
+    int bagSide() const { return m_bagSide; }
+    float bagBlend() const { return m_bagBlend; }
+    float bagSwing() const { return m_bagSwing; } // the bag's swing fore and aft (rad)
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
@@ -193,6 +260,17 @@ public:
     // writes back where the tool's grip is. gearAim: binoculars / camera up or the
     // flashlight pointed: he faces aimYaw and steps carefully, like aiming.
     gear::GearHold gearHold;
+    // Chilling (motion/Chill.h): left alone chillAfter seconds (the game uses kChillAfter) he settles into
+    // a pose that fits the spot. For the camera and HUD: how long he's been
+    // left alone, and how far into the settled pose he is (0..1).
+    float stillFor() const { return m_stillFor; }
+    // Off (< 0) unless the game turns it on: scripted scenes and tests keep him where he's put.
+    float chillAfter = -1.0f;
+    bool chillCanSit = true; // the game says where he may sit down (not out in the road)
+    float chillBlend() const { return m_chillSpot.pose != motion::Chill::None ? m_chillBlend : 0.0f; }
+    const motion::ChillSpot& chillSpot() const { return m_chillSpot; }
+    // Sitting with his phone out (the phone is drawn in his hand).
+    float chillPhone() const { return m_chillSpot.pose == motion::Chill::SitGround ? chillBlend() : 0.0f; }
     bool gearAim = false;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
@@ -230,6 +308,8 @@ private:
     void placeSeated(const glm::vec3& hips, const glm::quat& rotation);
 
     redline::physics::PhysicsWorld& m_world;
+    float m_stillFor = 0.0f, m_chillBlend = 0.0f, m_chillTime = 0.0f;
+    motion::ChillSpot m_chillSpot;
     const redline::physics::HumanoidRig& m_rig;
     redline::physics::CharacterController m_controller;
     redline::physics::HumanoidRagdoll m_ragdoll;
@@ -241,6 +321,20 @@ private:
     int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
+    redline::anim::MotionMatcher m_matcher; // everyday movement (motion/Matching.h)
+    float m_matchBlend = 0.0f;              // 0 cycles .. 1 motion matching
+    glm::vec2 m_lastGoal{0.0f};
+    bool m_footDown[2] = {false, false};
+    float m_highStep[2] = {0.0f, 0.0f}; // each leg's lift out of deep snow or mud (eased)
+    float m_snagTime = 0.0f;
+    int m_snagSide = 1;
+    glm::vec3 m_rideFootL{0.0f}, m_rideFootR{0.0f};
+    int m_bagSide = 1;
+    float m_bagBlend = 0.0f;
+    float m_bagSwing = 0.0f, m_bagSwingVel = 0.0f; // the bag's pendulum (rad), pushed by his steps
+    motion::ShoulderCarry m_carry;
+    float m_carryLastYaw = 0.0f, m_carryLastSpeed = 0.0f;
+    float m_wadeArms = 0.0f;            // 0 arms down .. 1 held up out of waist-deep water (eased)
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
     glm::vec3 m_carried{0.0f};        // the ground's speed when he last stood on it (kept in the air)
@@ -254,6 +348,8 @@ private:
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out
+    float m_hitSpeed = 0.0f;     // how fast the last knock-down threw him (m/s)
+    float m_dazed = 0.0f;        // dazed walking left (s)
 
     // Getting up: blend from where the ragdoll ended to standing (motion
     // capture when the clips are there).
@@ -264,6 +360,10 @@ private:
     // Caught their balance: blend from the ragdoll's last pose back into animation.
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_blendFrom{};
     float m_recoverBlend = 1.0f;
+    std::array<glm::vec3, 4> m_clamberPath{};
+    float m_clamberT = -1.0f, m_clamberSeconds = 1.0f; // -1: not climbing over anything
+    bool m_clamberLow = false;
+    void stepClamber(float dt);
 
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_bones{};
 
