@@ -1,0 +1,481 @@
+diff --git a/loaded_deck/CMakeLists.txt b/loaded_deck/CMakeLists.txt
+index 842fa8cf..b3d38726 100644
+--- a/loaded_deck/CMakeLists.txt
++++ b/loaded_deck/CMakeLists.txt
+@@ -68,6 +68,11 @@ add_executable(StreetProbe EXCLUDE_FROM_ALL tools/street/StreetProbe.cpp src/tok
+ target_link_libraries(StreetProbe PRIVATE LoadedDeckCore RedlineGame)
+ target_compile_definitions(StreetProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
+ 
++# Close-up pictures of hands holding umbrellas, trays and steering wheels, with no window (docs/ROOM.md).
++add_executable(HoldProbe EXCLUDE_FROM_ALL tools/people/HoldProbe.cpp src/People.cpp src/ship/Gestures.cpp src/ship/Handwork.cpp src/tokyo/Garage.cpp)
++target_link_libraries(HoldProbe PRIVATE LoadedDeckCore RedlineGame)
++target_compile_definitions(HoldProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
++
+ # The game's own files, copied beside it as assets/deck/...
+ file(GLOB_RECURSE _deck_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
+ foreach(_file IN LISTS _deck_files)
+diff --git a/loaded_deck/src/People.cpp b/loaded_deck/src/People.cpp
+index d9e4fc4a..842b904b 100644
+--- a/loaded_deck/src/People.cpp
++++ b/loaded_deck/src/People.cpp
+@@ -1,5 +1,8 @@
+ #include "People.h"
+ 
++#define GLM_ENABLE_EXPERIMENTAL
++#include <glm/gtx/quaternion.hpp>
++
+ #include "Geo.h"
+ #include "Look.h"
+ 
+@@ -98,6 +101,35 @@ CharacterLook lookOf(Dress d, float& height)
+     return c;
+ }
+ 
++// An arm put to a bar: the hand closes round `at`, the elbow hangs, and the
++// forearm turns over with the hand. Gives back the wrist's own bend.
++glm::quat takeHold(std::array<BoneTransform, BoneCount>& w, const redline::anim::DetailRig& rig, bool left, const glm::vec3& at, const glm::vec3& palm, const glm::vec3& fingers)
++{
++    using namespace redline::anim;
++    const size_t up = left ? UpperArmL : UpperArmR, fore = left ? ForeArmL : ForeArmR;
++    const glm::vec3 mirror(left ? 1.0f : -1.0f, 1, 1), across = glm::normalize(rig.spreadAxis * mirror);
++    auto frame = [](const glm::vec3& p, const glm::vec3& f) {
++        const glm::vec3 u = glm::normalize(p), v = glm::normalize(f - u * glm::dot(f, u));
++        return glm::mat3(u, v, glm::cross(u, v));
++    };
++    const glm::quat hand = glm::normalize(glm::quat_cast(frame(palm, fingers) * glm::transpose(frame(across, {0, -1, 0}))));
++    const glm::vec3 shoulder = w[up].position, toElbow = glm::conjugate(w[up].rotation) * (w[fore].position - shoulder), toWrist = rig.offset[HandL] * mirror;
++    const float a = glm::length(toElbow), b = glm::length(toWrist);
++    glm::vec3 go = at - hand * (rig.offset[MiddleL1] * mirror * 0.85f + across * 0.022f) - shoulder;
++    const float d = std::clamp(glm::length(go), std::abs(a - b) + 0.01f, (a + b) * 0.995f), along = (a * a - b * b + d * d) / (2.0f * d);
++    go = glm::normalize(go);
++    glm::vec3 pole{mirror.x * 0.45f, -1.0f, -0.25f};
++    pole = glm::normalize(pole - go * glm::dot(pole, go));
++    const glm::vec3 elbow = go * along + pole * std::sqrt(std::max(a * a - along * along, 0.0f));
++    auto swing = [](const glm::vec3& from, const glm::vec3& to) { return glm::rotation(glm::normalize(from), glm::normalize(to)); };
++    w[up].rotation = glm::normalize(swing(w[up].rotation * toElbow, elbow) * w[up].rotation);
++    glm::quat lower = swing(w[up].rotation * toWrist, go * d - elbow) * w[up].rotation;
++    const glm::vec3 bone = glm::normalize(toWrist);
++    const glm::quat rel = glm::conjugate(lower) * hand;
++    lower = lower * about(0.7f * std::remainder(2.0f * std::atan2(glm::dot(glm::vec3(rel.x, rel.y, rel.z), bone), rel.w), 6.2831853f), bone);
++    w[fore] = {shoulder + elbow, glm::normalize(lower)};
++    return glm::normalize(glm::conjugate(w[fore].rotation) * hand);
++}
+ HumanoidPose sitting(const HumanoidRig& rig, float seat, float t, uint32_t seed)
+ {
+     HumanoidPose p;
+@@ -248,7 +280,7 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+             pose.local[ForeArmL] = about(-0.85f, X) * about(-0.30f, Z);
+             pose.local[ForeArmR] = about(-0.85f - 0.25f * busy, X) * about(0.30f, Z);
+         }
+-        if (p.umbrella)
++        if (p.umbrella && p.stance == Stance::Move)
+             sandbox::holdUmbrella(pose, t);
+     }
+     if (p.act)
+@@ -260,6 +292,21 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+     const glm::quat upright = glm::normalize(glm::quat(1.0f + up.y, glm::cross(Y, up)));
+     std::array<BoneTransform, BoneCount> world;
+     b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
++    glm::quat held[2];
++    const bool holds = p.hold.on && b.full.detailRig;
++    auto shortBy = [&] { // of the further hand
++        float most = 0.0f;
++        for (int i = 0; i < 2; ++i)
++            most = std::max(most, glm::distance(world[i ? UpperArmR : UpperArmL].position, p.hold.at[i]));
++        return most - 0.58f * b.rig->scale();
++    };
++    for (int n = 0; holds && n < 14 && shortBy() > 0.0f; ++n) { // lean to it
++        pose.local[Spine] = about(0.04f, X) * pose.local[Spine];
++        pose.local[Head] = about(-0.03f, X) * pose.local[Head];
++        b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
++    }
++    for (int i = 0; holds && i < 2; ++i)
++        held[i] = takeHold(world, *b.full.detailRig, i == 0, p.hold.at[i], p.hold.palm[i], p.hold.fingers[i]);
+     p.hand = world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0);
+     const glm::vec3 anchor = world[Pelvis].position;
+     const glm::mat4 turn(s.turn);
+@@ -268,7 +315,25 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+         m_bones[k] = turn * glm::translate(glm::mat4(1.0f), world[k].position - anchor) * glm::mat4_cast(world[k].rotation);
+     const bool near = glm::distance(s.world(anchor), eye) < 12.0f;
+     const redline::SkinnedMeshData& skin = near ? b.full : b.light;
+-    sandbox::restHair(skin, m_bones);
++    // The hands: closed round what they hold, or hanging the way hands do.
++    redline::anim::DetailPose fingers;
++    if (skin.detailRig) {
++        redline::anim::HandGrips hands = p.hands;
++        if (p.umbrella && p.stance == Stance::Move)
++            hands.right.from = hands.right.to = redline::anim::Grip::Handle; // (its shaft goes through the hollow of the hand, below)
++        if (holds)
++            hands.left.from = hands.left.to = hands.right.from = hands.right.to = redline::anim::Grip::Handle;
++        fingers = hands.pose(*skin.detailRig);
++        if (holds) {
++            fingers.left.hand = held[0];
++            fingers.right.hand = held[1];
++        }
++        if (p.wrist) {
++            fingers.left.hand = p.wrist[0];
++            fingers.right.hand = p.wrist[1];
++        }
++    }
++    sandbox::restHair(skin, m_bones, &fingers);
+     redline::MeshInstance i;
+     i.mesh = near ? b.fullMesh.get() : b.lightMesh.get();
+     i.position = s.world(anchor);
+@@ -283,7 +348,9 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+     const int kind = p.dress == Dress::OldMan || p.dress == Dress::Labourer || p.seed % 5 == 0 ? int(p.seed % 2) : lady && p.seed % 3 ? 3 : 2;
+     const glm::vec3 ahead{std::sin(p.yaw), 0, std::cos(p.yaw)};
+     const glm::vec3 top = glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
+-    s.put(m_umbrella[kind].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
++    const redline::anim::DetailRig& own = b.full.detailRig ? *b.full.detailRig : redline::anim::defaultDetailRig();
++    const glm::vec3 hollow = (own.offset[redline::anim::HandL] + own.offset[redline::anim::MiddleL1] * 0.85f + glm::normalize(own.spreadAxis) * 0.022f) * glm::vec3(-1, 1, 1);
++    s.put(m_umbrella[kind].get(), world[ForeArmR].position + world[ForeArmR].rotation * hollow, glm::mat3(across, top, glm::cross(across, top)));
+ }
+ 
+ } // namespace deck
+diff --git a/loaded_deck/src/People.h b/loaded_deck/src/People.h
+index f1e39efd..e8c512a5 100644
+--- a/loaded_deck/src/People.h
++++ b/loaded_deck/src/People.h
+@@ -8,6 +8,7 @@
+ #include "HumanBody.h"
+ 
+ #include <redline/Skinning.h>
++#include <redline/anim/Skeleton.h>
+ 
+ #include <memory>
+ #include <vector>
+@@ -23,6 +24,13 @@ enum class Dress {
+ };
+ enum class Stance { Move, Deal, Sit, Talk, Serve };
+ 
++// Something to take hold of, in the stage's space: where each hand (left, right)
++// closes, and which way its palm and its fingers point.
++struct Hold {
++    bool on = false;
++    glm::vec3 at[2]{}, palm[2]{}, fingers[2]{};
++};
++
+ struct Person {
+     Dress dress = Dress::SuitGrey;
+     Stance stance = Stance::Move;
+@@ -36,6 +44,9 @@ struct Person {
+     // What the arms are up to, over the stance: how is 0..1 of it.
+     void (*act)(redline::physics::HumanoidPose&, float seconds, float how) = nullptr;
+     float how = 0.0f;
++    redline::anim::HandGrips hands;   // what each hand is closed round; whoever sets it steps it
++    Hold hold;                        // a wheel or handlebars
++    const glm::quat* wrist = nullptr; // left and right, in place of the grip's own; for the one drawing
+     mutable glm::vec3 hand{0.0f}; // where the right hand was last drawn, to put something in it
+     void walk(float metres, float mps); // along; keeps the feet in step
+ };
+diff --git a/loaded_deck/src/bay/Trip.cpp b/loaded_deck/src/bay/Trip.cpp
+index 3fafe68a..78d18fc4 100644
+--- a/loaded_deck/src/bay/Trip.cpp
++++ b/loaded_deck/src/bay/Trip.cpp
+@@ -1,4 +1,5 @@
+ #include "Trip.h"
++#include "tokyo/Drivers.h"
+ 
+ #include "../Geo.h"
+ #include "../Look.h"
+@@ -261,8 +262,9 @@ void Trip::draw(const Garage& garage, const People& people, const glm::vec3& eye
+         return;
+     const Stage boat{m_turn, m_at, &out, &lights, &bones};
+     boat.lamp({0, 2.1f, -0.8f}, glm::vec3(1.0f, 0.72f, 0.40f) * 1.6f, 4.5f);
+-    auto sit = [&](glm::vec3 hip, Dress d, uint32_t seed) {
++    auto sit = [&](glm::vec3 hip, Dress d, uint32_t seed, const Hold& hold = {}) {
+         Person p;
++        p.hold = hold;
+         p.dress = d;
+         p.stance = Stance::Sit;
+         p.at = {hip.x, hip.y - 0.55f, hip.z};
+@@ -270,7 +272,7 @@ void Trip::draw(const Garage& garage, const People& people, const glm::vec3& eye
+         p.seed = seed;
+         people.draw(boat, p, eye, seconds);
+     };
+-    sit({-0.38f, 1.12f, 1.95f}, Dress::Labourer, 5); // the skipper
++    sit({-0.38f, 1.12f, 2.02f}, Dress::Labourer, 5, atTheWheel(Model::Launch, 0.0f)); // the skipper
+     if (m_going == Going::No)
+         return;
+     sit({0.64f, 0.46f, 0.7f}, Dress::SuitNavy, 21);
+diff --git a/loaded_deck/src/ship/Company.cpp b/loaded_deck/src/ship/Company.cpp
+index 947c6089..fb086c00 100644
+--- a/loaded_deck/src/ship/Company.cpp
++++ b/loaded_deck/src/ship/Company.cpp
+@@ -344,6 +344,17 @@ void Company::act(Body& b, float dt)
+         w.how = 0.0f;
+         w.act = want;
+     }
++    using redline::anim::Grip;
++    if (w.act == gesture::work)
++        w.hands = b.work.grips();
++    else if (w.act == gesture::clap)
++        w.hands.set(Grip::Open, Grip::Open);
++    else if (w.act == gesture::cheer)
++        w.hands.set(Grip::Fist, Grip::Fist);
++    else // flat under the tray, or loose
++        w.hands.set(Grip::Relaxed, w.act == gesture::carry || w.act == gesture::offer ? Grip::Open : Grip::Relaxed);
++    if (w.act != gesture::work)
++        w.hands.step(dt);
+     // Heads turn when you go by, if you're worth it.
+     float look = 0.0f, bow = b.job == Job::Boss && b.watching ? 0.18f : 0.0f;
+     const glm::vec2 to = stage() - flat(w.at);
+@@ -733,6 +744,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
+             const glm::quat table = glm::angleAxis(b.homeYaw, glm::vec3(0, 1, 0)); // dealers face straight across theirs
+             gesture::Work work{&b.work, people.height(b.who.dress) / 1.78f, glm::inverse(upright * face) * table};
+             Person p = b.who;
++            p.wrist = work.wrist;
+             gesture::working = &work;
+             people.draw(s, p, eye, seconds, down);
+             gesture::working = nullptr;
+@@ -758,7 +770,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
+                 g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, metal({0.90f, 0.89f, 0.86f}, 0.42f), 40);
+                 m_tray = std::make_unique<redline::Mesh>(g.data());
+             }
+-            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.083f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
++            const glm::vec3 tray = b.who.hand + yawed(b.who.yaw) * glm::vec3(0.015f, 0.030f, 0.085f);
+             s.put(m_tray.get(), tray);
+             putKit(s, kit, "whisky_glass", tray + glm::vec3(0, 0.005f, 0));
+         }
+diff --git a/loaded_deck/src/tokyo/Drivers.h b/loaded_deck/src/tokyo/Drivers.h
+new file mode 100644
+index 00000000..90ebf140
+--- /dev/null
++++ b/loaded_deck/src/tokyo/Drivers.h
+@@ -0,0 +1,42 @@
++#pragma once
++// Where a driver's hands go: on the rim at ten to two, or on the handlebars.
++#include "People.h"
++#include "tokyo/Garage.h"
++
++#include <algorithm>
++
++namespace deck {
++
++// steer: the front wheels' angle, as Motion has it.
++inline Hold atTheWheel(Model m, float steer)
++{
++    const Garage::Spec& s = Garage::spec(m);
++    Hold h;
++    if (s.axis == glm::vec3(0.0f)) // the tram has a controller
++        return h;
++    h.on = true;
++    const glm::vec3 n = glm::normalize(s.axis);
++    for (int i = 0; i < 2; ++i) {
++        const float side = i ? -1.0f : 1.0f;
++        if (const bool scooter = m == Model::Scooter; scooter || m == Model::Launch) {
++            const glm::mat3 turn = scooter ? glm::mat3_cast(glm::angleAxis(steer, n)) : glm::mat3(1.0f);
++            h.at[i] = s.steering + turn * (scooter ? glm::vec3(side * 0.295f, 0.070f, -0.090f) : glm::vec3(side * 0.365f, 0, 0)); // (the launch: by two of its spokes)
++            h.palm[i] = turn * glm::vec3(0, -1.0f, 0.25f);
++            h.fingers[i] = turn * glm::vec3(-side * 0.10f, -0.2f, 1.0f);
++            continue;
++        }
++        // The rim's middle line, measured from tokyo_vehicles.gltf.
++        const float rim = m == Model::KeiVan ? 0.189f : m == Model::Taxi ? 0.204f : m == Model::Sedan ? 0.214f : m == Model::ThreeWheeler ? 0.209f
++                        : m == Model::Lorry ? 0.234f : 0.254f;
++        // The wheel goes round nine times as far as the road wheels; hands go with it a little, then shuffle.
++        const float angle = 0.40f - side * std::clamp(steer * 9.0f, -0.55f, 0.55f);
++        const glm::vec3 up = glm::normalize(glm::cross(n, glm::vec3(1, 0, 0))) * (glm::cross(n, glm::vec3(1, 0, 0)).y < 0.0f ? -1.0f : 1.0f);
++        const glm::vec3 r = glm::vec3(side * std::cos(angle), 0, 0) + up * std::sin(angle);
++        h.at[i] = s.steering + r * rim;
++        h.palm[i] = -r * 0.95f - n * 0.30f;
++        h.fingers[i] = -n * 0.95f + r * 0.30f;
++    }
++    return h;
++}
++
++} // namespace deck
+diff --git a/loaded_deck/src/tokyo/Garage.cpp b/loaded_deck/src/tokyo/Garage.cpp
+index 668de92f..4a9a7ece 100644
+--- a/loaded_deck/src/tokyo/Garage.cpp
++++ b/loaded_deck/src/tokyo/Garage.cpp
+@@ -72,9 +72,10 @@ redline::MeshData fromAfar(const redline::MeshData& in, float cell)
+ }
+ void about(redline::MeshData& d, const glm::vec3& pivot)
+ {
+-    for (redline::Vertex& v : d.vertices)
+-        v.position += d.origin - pivot;
++    d.rebase(pivot);
+     d.origin = glm::vec3(0.0f);
++    d.bounds.min -= pivot; // these too, or it's taken for out of sight when it isn't
++    d.bounds.max -= pivot;
+ }
+ } // namespace
+ 
+diff --git a/loaded_deck/src/tokyo/Traffic.cpp b/loaded_deck/src/tokyo/Traffic.cpp
+index a144ea24..5ce21152 100644
+--- a/loaded_deck/src/tokyo/Traffic.cpp
++++ b/loaded_deck/src/tokyo/Traffic.cpp
+@@ -1,4 +1,5 @@
+ #include "Traffic.h"
++#include "tokyo/Drivers.h"
+ 
+ #include <cstdio>
+ #include <Jolt/Jolt.h>
+@@ -448,6 +449,7 @@ void Traffic::draw(const Garage& garage, const People& people, const glm::vec3&
+             p.seat = c.tram() ? 0.0f : hip.y - 0.09f;
+             p.at = {hip.x, c.tram() ? 0.85f : 0.0f, hip.z};
+             p.seed = c.id;
++            p.hold = atTheWheel(c.model, m.steer);
+             people.draw(inside, p, eye, seconds);
+         }
+     }
+diff --git a/loaded_deck/src/tokyo/Wheel.cpp b/loaded_deck/src/tokyo/Wheel.cpp
+index ae28c3cc..8cf954d8 100644
+--- a/loaded_deck/src/tokyo/Wheel.cpp
++++ b/loaded_deck/src/tokyo/Wheel.cpp
+@@ -1,4 +1,5 @@
+ #include "Wheel.h"
++#include "tokyo/Drivers.h"
+ 
+ #include <algorithm>
+ 
+@@ -133,6 +134,7 @@ void Wheel::draw(const People& people, const glm::vec3& eye, float seconds, floa
+     p.seat = hip.y - 0.09f;
+     p.at = {hip.x, 0.0f, hip.z};
+     p.seed = 11;
++    p.hold = atTheWheel(m_car.model, m.steer);
+     people.draw(Stage{m.turn, m.at, &out, &lights, &bones}, p, eye, seconds);
+ }
+ 
+diff --git a/loaded_deck/tools/people/HoldProbe.cpp b/loaded_deck/tools/people/HoldProbe.cpp
+new file mode 100644
+index 00000000..1cc3fca7
+--- /dev/null
++++ b/loaded_deck/tools/people/HoldProbe.cpp
+@@ -0,0 +1,135 @@
++// Close-up pictures of the hands of people holding things: umbrellas, the
++// whisky tray, and the wheel of every vehicle. No window, no sound.
++//
++//   HoldProbe <dir> [picture ...]    all of them, or the ones whose name starts so
++
++#include "Core.h"
++#include "Geo.h"
++#include "Look.h"
++#include "People.h"
++#include "ship/Gestures.h"
++#include "tokyo/City.h"
++#include "tokyo/Drivers.h"
++
++#include "HumanDetail.h"
++
++#include <redline/Graphics.h>
++#include <redline/MeshBuilder.h>
++#include <redline/Window.h>
++
++#include <cstdio>
++#include <functional>
++#include <string>
++#include <vector>
++
++using namespace deck;
++using namespace deck::tokyo;
++
++int main(int argc, char** argv)
++{
++    if (argc < 2) {
++        std::printf("HoldProbe <dir> [picture ...]\n");
++        return 2;
++    }
++    redline::Graphics graphics = redline::createGraphics({.title = "HoldProbe", .width = 1200, .height = 900, .vsync = false, .visible = false});
++    redline::Renderer& renderer = *graphics.renderer;
++    renderer.shadowDistance = 30.0f;
++    renderer.lensEffects = false;
++    redline::TextureLibrary textures;
++    registerLook(textures);
++    registerFinishes(textures);
++    People::registerTextures(textures);
++    Garage garage;
++    People people;
++    if (!garage.load(textures) || !people.load())
++        return 1;
++    renderer.setTextures(textures.build(2048));
++    garage.upload();
++    people.upload();
++    redline::MeshBuilder ground;
++    ground.texture = finishes().paving;
++    ground.quadXZ(-40, -40, 40, 40, 0.0f, glm::vec3(1.0f), redline::Material::Concrete);
++    const redline::Mesh floor(ground.data());
++
++    struct Picture { std::string name; glm::vec3 from, to; float fov; std::function<void(const Stage&, const glm::vec3&, float)> scene; };
++    std::vector<Picture> all;
++    const std::pair<const char*, Dress> walkers[] = {{"suit", Dress::SuitGrey}, {"oldman", Dress::OldMan}, {"office", Dress::OfficeLady}, {"labourer", Dress::Labourer}};
++    for (const auto& [name, dress] : walkers) {
++        auto scene = [&people, d = dress](const Stage& s, const glm::vec3& eye, float t) {
++            Person p;
++            p.dress = d, p.umbrella = true, p.seed = 3, p.speed = 1.2f, p.phase = 1.0f;
++            people.draw(s, p, eye, t);
++        };
++        all.push_back({std::string("umbrella-") + name + "-front", {-0.45f, 1.45f, 1.5f}, {-0.12f, 1.25f, 0.25f}, 30.0f, scene});
++        all.push_back({std::string("umbrella-") + name + "-side", {-1.5f, 1.45f, 0.75f}, {-0.12f, 1.25f, 0.25f}, 30.0f, scene});
++    }
++    Geo salver;
++    salver.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, metal({0.90f, 0.89f, 0.86f}, 0.42f), 40);
++    const redline::Mesh tray(salver.data());
++    for (const auto& [name, act] : {std::pair{"carry", &gesture::carry}, std::pair{"offer", &gesture::offer}})
++        for (const auto& [view, from] : {std::pair{"-front", glm::vec3(-0.35f, 1.15f, 1.25f)}, std::pair{"-side", glm::vec3(-1.25f, 1.05f, 0.35f)}})
++            all.push_back({std::string("tray-") + name + view, from, {-0.2f, 1.05f, 0.30f}, 28.0f, [&people, &tray, a = act](const Stage& s, const glm::vec3& eye, float t) {
++                               Person p;
++                               p.dress = Dress::CroupierLady, p.act = a, p.how = 1.0f;
++                               p.hands.right.from = p.hands.right.to = redline::anim::Grip::Open;
++                               people.draw(s, p, eye, t);
++                               s.put(&tray, p.hand + glm::vec3(0.015f, 0.030f, 0.085f)); // as Company::draw has it
++                           }});
++    for (int m = 0; m < 9; ++m) { // as Traffic and Wheel seat them, without the bodywork
++        const Garage::Spec& sp = Garage::spec(Model(m));
++        if (sp.steering == glm::vec3(0.0f))
++            continue;
++        for (float turn : {0.0f, 0.12f})
++            for (float side : {1.0f, -1.0f}) {
++                const glm::vec3 to = glm::mix(sp.steering, sp.driver, 0.25f) + glm::vec3(0, 0.05f, 0);
++                all.push_back({std::string(sp.name) + (turn > 0.0f ? "-turn" : "-ahead") + (side > 0.0f ? "-left" : "-right"), to + glm::vec3(side * 1.15f, 0.65f, 0.35f), to, 42.0f,
++                               [&, sp, m, turn](const Stage& s, const glm::vec3& eye, float t) {
++                                   Motion motion;
++                                   motion.steer = turn;
++                                   std::vector<redline::MeshInstance> car;
++                                   garage.draw(Model(m), motion, eye, t, 0.0f, car, *s.lights);
++                                   for (const auto& i : car) // the wheel turns about its own middle: nothing else sits there
++                                       if (glm::distance(glm::vec3(i.position), sp.steering) < 0.01f || Model(m) == Model::Scooter || Model(m) == Model::Launch)
++                                           s.out->push_back(i);
++                                   Person p;
++                                   p.dress = Dress::SuitOld, p.stance = Stance::Sit, p.seat = sp.driver.y - 0.09f, p.at = {sp.driver.x, 0.0f, sp.driver.z + (Model(m) == Model::Launch ? 0.07f : 0.0f)}, p.seed = 11;
++                                   p.hold = atTheWheel(Model(m), turn);
++                                   people.draw(s, p, eye, t);
++                               }});
++            }
++    }
++
++    redline::Environment env = redline::Environment::forSun(glm::normalize(glm::vec3(0.3f, 0.75f, 0.6f)), glm::normalize(glm::vec3(0.3f, 0.6f, 0.5f)));
++    const std::vector<const redline::Mesh*> meshes{&floor};
++    std::vector<redline::MeshInstance> out;
++    int taken = 0;
++    for (const Picture& p : all) {
++        bool wanted = argc == 2;
++        for (int i = 2; i < argc; ++i)
++            wanted = wanted || p.name.rfind(argv[i], 0) == 0;
++        if (!wanted)
++            continue;
++        renderer.resetExposure = true;
++        for (int f = 0; f < 26; ++f) {
++            renderer.beginFrame();
++            out.clear();
++            renderer.localLights.clear();
++            Stage s;
++            s.out = &out, s.lights = &renderer.localLights, s.bones = &renderer.bonePalette;
++            p.scene(s, p.from, 1.0f);
++            redline::CameraView camera;
++            const glm::ivec2 size = graphics.window->framebufferSize();
++            camera.view = glm::lookAt(p.from, p.to, glm::vec3(0, 1, 0));
++            camera.projection = glm::perspective(radians(p.fov), float(size.x) / float(size.y), 0.03f, 500.0f);
++            camera.position = p.from;
++            env.time = float(f) / 60.0f;
++            if (f == 23)
++                renderer.screenshotPath = std::string(argv[1]) + "/" + p.name + ".bmp";
++            renderer.render(meshes, out, camera, env, size);
++            graphics.window->endFrame();
++        }
++        ++taken;
++    }
++    std::printf("%d pictures\n", taken);
++    return taken ? 0 : 1;
++}

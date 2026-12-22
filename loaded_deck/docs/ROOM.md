@@ -55,6 +55,20 @@ adding beats in `Handwork.cpp`; places are in the table's own frame.
 | Craps | The stick in both hands, up out of the way while the dice are out. The man on base rests his hands on the rail |
 | Leaving a table | Both hands out, palms, then backs |
 
+Their feet are planted. The captured ways of standing (`motion::idle`) wander, two of the seven by 0.7 m,
+so nobody in the hall is given those two (`calm` in `Company.cpp`).
+
+Two things live in files other threads own, so they come as `docs/hands-wiring.patch` (`git apply --3way` from
+the top of the repository; the game builds without it, with flat hands):
+
+- `People` draws the fingers (`Person::hands`), and puts both hands to a bar (`Person::hold`), leaning if it's far.
+- Drivers hold the wheel at ten to two (`src/tokyo/Drivers.h`), umbrellas go through the closed hand, and the
+  tray sits on the waitress's fingertips.
+- `Garage::load` moved a part to its pivot without its bounds, so steering wheels vanished in plain view. Fixed there.
+
+`HoldProbe <dir> [name ...]` (built only when asked for, and it needs the patch) takes close-ups of umbrellas,
+the tray and every steering wheel, with no window.
+
 `LoadedDeckRoomChecks` works the hands out as they're drawn and fails if a finger goes through the felt,
 a hand misses its resting place, or anything moves faster than an arm.
 
