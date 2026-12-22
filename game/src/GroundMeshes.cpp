@@ -278,8 +278,8 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
         if (!far)
             riverWalls(mb, w, lo, hi, deck - 1.7f, false);
     }
-    // Deck: asphalt on a concrete slab, steel girders underneath.
-    mb.texture = sf.asphalt;
+    // Deck: asphalt on a concrete slab, steel girders underneath (planks on a wooden bridge in 1871).
+    mb.texture = w.settings().year != 0 && w.settings().year < 1880 ? sf.planks : sf.asphalt;
     mb.quadXZ(lo.x, lo.y, hi.x, hi.y, deck, glm::vec3(1.0f), Material::Asphalt);
     mb.texture = sf.concrete;
     mb.box({lo.x, deck - 0.8f, lo.y}, {hi.x, deck - 0.02f, hi.y}, glm::vec3(0.85f), Material::Concrete, false);
@@ -810,7 +810,7 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             continue;
         switch (p.kind) {
         case RoadKind::Street: {
-            mb.texture = sf.asphalt;
+            mb.texture = roadSurface(w.settings().year);
             mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), Material::Asphalt);
             mb.texture = -1;
             // Over water (where a street crosses a river bend) or over an

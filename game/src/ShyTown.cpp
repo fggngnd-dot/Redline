@@ -108,6 +108,17 @@ bool tollwaysIn(int year) { return year == 0 || year >= 1958; }
 bool parkwayIn(int year) { return year == 0 || year >= 1880; }
 bool highwaysIn(int year) { return year == 0 || year >= 1918; }
 bool setbacksIn(int year) { return year >= 1923 && year < 1957; }
+// In 1871 "more than two-thirds of the structures" were entirely wood (balloon-frame
+// cottages, shops and sheds under tar or shingle roofs), with brick and stone blocks
+// downtown; "all of the city's sidewalks and many roads" were wood too. The rebuilt city
+// was held to brick and stone (Wikipedia, "Great Chicago Fire"; National Geographic
+// Education, "Chicago Fire of 1871 and the Great Rebuilding").
+bool woodenCity(int year) { return year != 0 && year < 1872; }
+
+bool woodenLot(int year, uint64_t lotSeed, float density)
+{
+    return woodenCity(year) && Random(hashOf(lotSeed, 1871)).chance(density > 0.6f ? 0.45f : 0.85f);
+}
 
 int heightLimitFloors(int year, uint64_t seed)
 {

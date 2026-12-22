@@ -420,6 +420,18 @@ void oldShyTown()
     check(streetLampFixture(*fire, lamp).fixture == Fixture::GasFlatFlame, "1871's street lamps burn gas");
     check(streetLampFixture(*twenties, lamp).fixture == Fixture::IncandescentPostTop, "1926's are electric globes");
     redline::MeshData lantern;
+    long wooden = 0, lots71 = 0, woodenNow = 0;
+    for (int z = 0; z < fire->blocksPerSide(); z += 3)
+        for (int x = 0; x < fire->blocksPerSide(); x += 3) {
+            for (const Lot& l : fire->planBlock(x, z).lots) {
+                ++lots71;
+                wooden += shytown::woodenLot(l.year, l.seed, fire->density(glm::vec2((l.x0 + l.x1) * 0.5f, (l.z0 + l.z1) * 0.5f)));
+            }
+            for (const Lot& l : now->planBlock(x, z).lots)
+                woodenNow += shytown::woodenLot(l.year, l.seed, 0.5f);
+        }
+    check(wooden * 2 > lots71 && wooden < lots71, "1871: most of the city is wood, not all of it", double(wooden) / double(std::max(1L, lots71)));
+    check(woodenNow == 0 && !shytown::woodenCity(1926), "and none after the fire limits");
     check(streetPropMeshFor(*fire, StreetPropKind::Lamp, true, lantern) && !lantern.indices.empty(), "a lantern on its post", double(lantern.indices.size() / 3));
 }
 

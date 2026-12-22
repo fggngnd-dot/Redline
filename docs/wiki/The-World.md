@@ -81,6 +81,9 @@ with sources in `game/src/ShyTown.cpp`:
 | Heights | about 4-7 storeys before 1885; 10-15 from the 1893 limit; from 1923 a 22-storey cornice line with the odd occupied tower of 30-40; 45 from 1930; no limit from 1969 |
 | Setbacks | from the 1923 zoning to 1956, every building of 14 storeys or more steps back above its cornice |
 | Glass | no glass curtain walls before 1957 |
+| Wood | before 1872 most buildings are clapboard (wood frame, three storeys at most), the sidewalks are planks and the streets dirt |
+| Street lamps | gas lanterns before 1885, then incandescent globes, mercury from 1960, sodium from 1980 |
+| The street | paint, signals, meters, payphones, mailboxes and the rest by year, the same rules as Springfield's past (`springfield/StreetDressing.cpp`) |
 | The L | from 1892 |
 | Roads | the lakefront drive from 1880, state highways from 1918, expressways from 1951, tollways from 1958 |
 

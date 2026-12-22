@@ -89,6 +89,10 @@ bool highwaysIn(int year);     // paved state roads between towns: 1910s on
 int heightLimitFloors(int year, uint64_t seed);
 // The 1923 zoning: tall buildings step back above the cornice line.
 bool setbacksIn(int year);
+// Before the fire limits of 1872 most of the city was built of wood (WorldMeshes: clapboard walls).
+bool woodenCity(int year);
+// Whether this lot is one of the wooden ones in such a year (`density`: the block's, 0..1).
+bool woodenLot(int year, uint64_t lotSeed, float density);
 const std::vector<ElLine>& elLines();
 // City parks (ellipses: centre and radii, map units).
 struct Park { glm::vec2 centre, radii; };

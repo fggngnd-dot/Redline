@@ -501,7 +501,7 @@ void shopInterior(MeshBuilder& mb, const Lot& lot, float baseY)
 constexpr float kFloorH = 3.4f;   // floor to floor, upper floors
 constexpr float kGroundH = 4.2f;  // the taller ground floor (shops, lobbies)
 
-enum class Style { RedBrick, DarkBrick, FactoryBrick, YellowBrick, Limestone, Plaster, Concrete, Count };
+enum class Style { RedBrick, DarkBrick, FactoryBrick, YellowBrick, Limestone, Plaster, Concrete, Clapboard, Count };
 
 struct FacadeLook {
     Style style;
@@ -557,6 +557,12 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     case Facade::Plaster: f.style = Style::Plaster; break;
     default: f.style = Style::Concrete; break;
     }
+    // The wooden city (before the 1872 fire limits, ShyTown.h): two buildings in three were
+    // balloon frame under clapboard; brick and stone mostly downtown. Own dice.
+    if (shytown::woodenLot(lot.year, lot.seed, density))
+        f.style = Style::Clapboard;
+    else if (shytown::woodenCity(lot.year) && (f.style == Style::Concrete || f.style == Style::Plaster))
+        f.style = Random(hashOf(lot.seed, 1872)).chance(0.6f) ? Style::RedBrick : Style::Limestone;
     f.room = info.room;
     f.year = lot.year;
     switch (f.style) {
@@ -566,6 +572,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     case Style::YellowBrick: f.wall = s.brickYellow; break;
     case Style::Limestone: f.wall = s.limestone; break;
     case Style::Plaster: f.wall = s.plaster; break;
+    case Style::Clapboard: f.wall = s.clapboard; break;
     default: f.wall = s.concreteWall; break;
     }
     // Trim (sills, lintels, cornices) is pale cast stone; the sandstone
@@ -575,6 +582,10 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     if (f.style == Style::Plaster) {
         const glm::vec3 pastel[] = {{0.95f, 0.9f, 0.8f}, {0.85f, 0.88f, 0.9f}, {0.95f, 0.85f, 0.75f}, {0.82f, 0.9f, 0.82f}};
         f.tint = pastel[rng.next() % 4];
+    } else if (f.style == Style::Clapboard) {
+        // White lead, cream, stone grey, buff, a red oxide, or the bare boards gone grey.
+        const glm::vec3 paint[] = {{1.5f, 1.48f, 1.4f}, {1.45f, 1.35f, 1.1f}, {1.15f, 1.15f, 1.12f}, {1.4f, 1.22f, 0.9f}, {0.95f, 0.5f, 0.4f}, {0.85f, 0.85f, 0.82f}};
+        f.tint = paint[rng.next() % 6];
     } else {
         f.tint = glm::vec3(rng.range(0.9f, 1.08f));
     }
@@ -586,7 +597,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     f.bay = rng.range(2.7f, 3.5f);
     f.windowW = std::min(f.bay - 0.9f, rng.range(1.0f, 1.6f));
     f.windowH = rng.range(1.7f, 2.1f);
-    f.lintels = f.style != Style::Concrete && f.style != Style::Plaster;
+    f.lintels = f.style != Style::Concrete && f.style != Style::Plaster && f.style != Style::Clapboard;
     f.cornice = f.style != Style::Concrete || rng.chance(0.3f);
     const bool brickish = f.style == Style::RedBrick || f.style == Style::DarkBrick || f.style == Style::FactoryBrick ||
                           f.style == Style::YellowBrick;
@@ -634,6 +645,12 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
         if (Random(hashOf(lot.seed, 1955)).chance(stock ? 0.75f : 0.92f))
             f.storefront = 1;
     }
+
+    // Painted steel roll-down shutters are a later look: a past year's shops show their windows.
+    if (lot.year != 0 && lot.year < 1960 && f.storefront == 2)
+        f.storefront = 1;
+    if (f.style == Style::Clapboard)
+        f.fireEscape = false;
     if (lot.front != Front::None) { // one of the square's own buildings, as it was
         const springfield::FrontLook own = springfield::frontLook(lot);
         f.tint = own.tint;
@@ -669,6 +686,7 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     if (lot.shop != ShopKind::None) floors = std::max(floors, 2);
     if (lot.lowRise) floors = std::min(floors, 3);
     if (lot.maxFloors > 0) floors = std::min(floors, lot.maxFloors);
+    if (shytown::woodenLot(lot.year, lot.seed, density)) floors = std::min(floors, 3); // a balloon frame: two or three storeys
     glass = floors >= 14 && rng.chance(0.55f);
     if (lot.masonry) glass = false;
     if (lot.shop != ShopKind::None) glass = false;
@@ -1615,7 +1633,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     // Kerb stones round the edge, paving slabs on top.
     mb.texture = sf.concrete;
     mb.box({b.x0, 0.0f, b.z0}, {b.x1, k - 0.01f, b.z1}, glm::vec3(0.9f), Material::Concrete);
-    mb.texture = sf.sidewalk;
+    mb.texture = sidewalkSurface(s.year);
     mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
     mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
@@ -2116,14 +2134,14 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
             const BlockPlan b = world.planBlock(bx, bz);
             // The streets on the block's low sides (city streets are flat at y = 0).
             const glm::vec2 c = world.origin() + glm::vec2(float(bx), float(bz)) * pitch;
-            mb.texture = sf.asphalt;
+            mb.texture = roadSurface(s.year);
             if (world.roadX(bx, bz) == RoadKind::Street)
                 mb.quadXZ(c.x + rw, c.y, c.x + pitch, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
             if (world.roadZ(bx, bz) == RoadKind::Street)
                 mb.quadXZ(c.x, c.y + rw, c.x + rw, c.y + pitch, 0.0f, glm::vec3(1.0f), Material::Asphalt);
             if (world.intersectionKind(bx, bz) == RoadKind::Street)
                 mb.quadXZ(c.x, c.y, c.x + rw, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
-            mb.texture = sf.sidewalk;
+            mb.texture = sidewalkSurface(s.year);
             mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
             mb.texture = -1;
             if (kind == BlockKind::Park) {
@@ -2692,7 +2710,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
     spec.topY = baseY + m.height;
     WallLook w;
     // Greystones and other stone-fronted walk-ups are load-bearing brick behind a limestone face.
-    w.mat = f.style == Style::Concrete ? StructMat::Concrete : StructMat::Brick;
+    w.mat = f.style == Style::Concrete ? StructMat::Concrete : f.style == Style::Clapboard ? StructMat::WoodFrame : StructMat::Brick;
     w.outside = {f.wall, f.tint, redline::Material::Plain};
     w.inside = {s.plaster, glm::vec3(0.85f, 0.84f, 0.8f), redline::Material::Plain};
     w.edge = w.outside;

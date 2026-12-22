@@ -64,6 +64,8 @@ TEXTURES = [
     ("concrete_floor_painted", "1k"), ("poly_wool_herringbone", "1k"),
     # Visual pass: tree bark.
     ("bark_brown_02", "1k"), ("pine_bark", "1k"),
+    # Shy Town in 1871 (the time car): clapboard walls, plank sidewalks, dirt streets.
+    ("weathered_plank_siding", "1k"), ("weathered_planks", "1k"), ("brown_mud_dry", "1k"),
 ]
 # The one font every sign is lettered in (game/src/SignFont.h). Google Fonts only
 # has Oswald as a variable font, which the game would draw at its thin default
