@@ -91,7 +91,16 @@ with sources in `game/src/ShyTown.cpp`:
 | The L | from 1892 |
 | Roads | the lakefront drive from 1880, state highways from 1918, expressways from 1951, tollways from 1958 |
 
-The checks are in `tests/TimeTravelChecks.cpp` ("Shy Town in 1926 and 1871").
+| Traffic | no modern cars or parked cars; streetcars, 1920s motor cars and trucks, horse wagons and buggies run on a timetable instead (`PeriodTraffic.cpp`) |
+| The harbour | before 1885: timber piers at the river's mouth with a light on the north one, wharves on the lake shore, schooners moored along the river and at anchor, lumber yards on the open river banks, and planked dock faces on piles instead of river walls (`PeriodHarbour.cpp`) |
+
+**The hidden time car.** In the crime game AEON stands parked at a kerb by the river, under the L
+(`timetravel/TimeCarEgg.cpp`). Sitting at its wheel wakes its keypad: from then on it jumps like the
+time travel game's car, between today and Shy Town in 1860-1871 (the wooden city before the fire) or
+1872-1959 (the 1926 city). Missions and story saves stay in today's city.
+
+The checks are in `tests/TimeTravelChecks.cpp` ("Shy Town in 1926 and 1871", "Streetcars, motor cars
+and horses", "The lakefront before the fire", "The hidden time car").
 
 ## Names
 

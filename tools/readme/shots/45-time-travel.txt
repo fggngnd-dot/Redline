@@ -13,3 +13,8 @@ springfield-1950s-cars | The cars of 1955 in Springfield: chrome, whitewalls and
 springfield-1950s-clothes | Dressed for 1955: suits and fedoras, shirtwaist dresses, saddle shoes and overalls | --start-date 061519551000 --hour 10.5 --nopeople --notraffic --player-at 0.9 27.5 220 --lineup 4,3,12,5,10,29,2 3.6 1.35 | time
 springfield-1950s-neon | Dusk on a downtown street in 1955: real Springfield shops, and bent glass neon over the pavement | --start-date 061519552030 --hour 20.6 --nopeople --no-lens --fly-at 0 --camera 60 1.8 9 90 7 | time
 springfield-1950s-police | A 1955 patrol car answering a call: black and white, a chrome siren and one red beacon that turns | --start-date 061519552100 --hour 21 --time 1 --no-lens --no-hud --wanted 2 --service-cam 4 0 4.6 38 1.6 | time, at=30
+@section Old Shy Town (the crime game's hidden time car)
+shy-town-1926 | Shy Town in 1926: streetcars under the trolley wire, a delivery truck at the kerb, the men in hats | --year 1926 --hour 17.5 --clock 100 --player-at -306.8 173.6 -22 --camera -309 2.0 168 -22 -3 | at=38
+shy-town-1871 | The same corner in 1871, before the fire: clapboard fronts, plank walks and a dirt street of wagons and buggies | --year 1871 --hour 16 --clock 120 --player-at -306.8 173.6 -22 --camera -309 2.0 168 -22 -3 | at=38
+shy-town-1871-river | 1871: lake schooners moored along both banks of the river at its timber docks | --year 1871 --hour 15 --clock 100 --camera 1520 7 -806 268 -5
+shy-town-1871-harbour | 1871: the harbour piers and their light at the river's mouth, seen from the lake | --year 1871 --hour 16.5 --clock 100 --camera 1880 12 -700 290 -5
