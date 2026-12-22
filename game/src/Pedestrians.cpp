@@ -681,7 +681,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     auto onStreet = [&] { return int(m_people.size()) - seated; };
     if (onStreet() >= target)
         return;
-    const int reach = int(range / w.pitch());
+    const int reach = std::max(1, int(range / w.pitch())); // (at least the blocks round the one Teo is on)
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
     for (int attempt = 0; attempt < (initial ? 600 : 6) && onStreet() < target; ++attempt) {

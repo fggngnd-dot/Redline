@@ -1617,8 +1617,9 @@ void Simulation::lookAround(const SimInput& input)
         // Before the motor age took the streets, a downtown corner was packed on foot: 1920s photos of the
         // Loop show sidewalks full kerb to wall at the busy hours (PeriodTraffic.h has the rest of the street).
         const bool walkingCity = periodStreetLife(*m_world);
-        m_peds->maxPeople = walkingCity ? 230 : 120;
-        m_peds->crowdBoost = !walkingCity ? 1.0f : m_world->settings().year < 1900 ? 1.5f : 1.9f;
+        m_peds->maxPeople = walkingCity ? 300 : 120;
+        m_peds->range = walkingCity ? 75.0f : 130.0f; // the same crowd kept closer in: a full sidewalk round Teo, not a thin one far off
+        m_peds->crowdBoost = !walkingCity ? 1.0f : m_world->settings().year < 1900 ? 2.8f : 3.6f;
         if (lifeEnabled) {
             // The residents' clock: today (from the body clock) at the hour the street is set to.
             const double today = std::floor(m_body->clock() / 24.0) * 24.0;
