@@ -32,7 +32,7 @@ constexpr float kInHouse = 75.0f;               // and the crowd inside the thea
 float flat(const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
 float yawTo(const glm::vec3& from, const glm::vec3& to) { return std::atan2(to.x - from.x, to.z - from.z); }
 
-// Somebody ordinary: a man or a woman, not in shorts.
+// Somebody ordinary: a man or a woman, not in shorts. (Seeds in a row are different people.)
 int somebody(uint64_t seed, bool female)
 {
     std::vector<int> all;
@@ -40,7 +40,7 @@ int somebody(uint64_t seed, bool female)
     for (int i = 0; i < kCivilianLooks && i < int(looks.size()); ++i)
         if (looks[size_t(i)].female == female && !looks[size_t(i)].look.shorts)
             all.push_back(i);
-    return all.empty() ? 0 : all[size_t(hashOf(seed, 0x50B) % all.size())];
+    return all.empty() ? 0 : all[size_t(seed % all.size())];
 }
 
 int carModel(const char* slug)
@@ -485,7 +485,8 @@ void DatedEvents::musicCar(Simulation& sim)
     const glm::vec2 from = w.blockMin(kSquareLine + 17, kSquareLine - 1), to = w.blockMin(kSquareLine + 21, kSquareLine - 1);
     if (!m_musicCar) {
         const float lane = from.y - w.roadWidth() * 0.5f + w.settings().laneWidth * 0.5f; // eastbound, the inside lane
-        const glm::vec3 at{from.x + 95.0f, 0.1f, lane};
+        // Not far up the street, coming his way.
+        const glm::vec3 at{std::clamp(sim.player().feet().x - 70.0f, from.x + 10.0f, to.x - 80.0f), 0.1f, lane};
         const int model = carModel("garland-fleetway");
         if (model < 0 || flat(at, sim.player().feet()) > kNear)
             return;
