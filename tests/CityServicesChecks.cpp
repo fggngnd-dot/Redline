@@ -635,7 +635,7 @@ int main()
             check(onPole, "the officer led it on the catch pole", onPole);
             if (city.dogsTaken() <= taken)
                 if (const Crew* c = crewOf(city, CrewKind::AnimalControl)) {
-                    std::printf("    crew: %zu people, stage %d phase %d lost %.1f\n", c->people.size(), c->jobs.empty() ? -1 : c->jobs[0].stage, int(c->phase), c->lostCrew);
+                    std::printf("    crew: %zu people, stage %d phase %d lost %.1f, %.1f s in this phase\n", c->people.size(), c->jobs.empty() ? -1 : c->jobs[0].stage, int(c->phase), c->lostCrew, c->phaseTime);
                     if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
                         std::printf("    van at %.1f %.1f %.1f\n", a->position.x, a->position.y, a->position.z);
                     const glm::vec3 pf = sim.player().feet();
