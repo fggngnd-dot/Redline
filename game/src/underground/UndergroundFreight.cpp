@@ -183,13 +183,19 @@ void bore(MeshBuilder& mb, const Frame& f, float s0, float s1, uint64_t seed, bo
     }
     mb.texture = -1;
     if (track) {
-        // Sleepers set in the concrete, the rails on them, a drain channel along the left wall.
-        for (float s = s0 + 0.3f; s < s1 - 0.1f; s += 0.6f) {
-            const glm::vec3 a = f.at(s - 0.08f, -0.5f, 0.0f), b = f.at(s + 0.08f, 0.5f, 0.035f);
-            solid(mb, glm::min(a, b), glm::max(a, b), glm::vec3(0.22f, 0.19f, 0.16f), Material::Plain, sf.wood);
+        // The track set in the floor, as the real ones were: concrete poured up to the railhead, a
+        // flangeway left inside each rail, and a drain channel along the left wall below it.
+        mb.texture = sf.concrete;
+        const float g = kGauge * 0.5f;
+        for (const glm::vec2& span : {glm::vec2(-kHalfW + 0.22f, -g - 0.02f), glm::vec2(-g + 0.065f, g - 0.065f), glm::vec2(g + 0.02f, kHalfW)}) {
+            if (!lined)
+                break; // in a junction the rails lie on the chamber's floor, as the curves' do
+            const glm::vec3 a = f.at(s0, span.x, 0.0f), b = f.at(s1, span.y, 0.088f);
+            solid(mb, glm::min(a, b), glm::max(a, b), kRawConcrete * 0.38f, Material::Plain, sf.concrete);
         }
+        mb.texture = -1;
         for (float u : {-kGauge * 0.5f, kGauge * 0.5f}) {
-            const glm::vec3 a = f.at(s0, u - 0.02f, 0.035f), b = f.at(s1, u + 0.02f, 0.1f);
+            const glm::vec3 a = f.at(s0, u - 0.02f, 0.0f), b = f.at(s1, u + 0.02f, 0.1f);
             solid(mb, glm::min(a, b), glm::max(a, b), kSteel * 0.75f, Material::Plain, -1);
             const glm::vec3 ta = f.at(s0, u - 0.022f, 0.098f), tb = f.at(s1, u + 0.022f, 0.104f);
             solid(mb, glm::min(ta, tb), glm::max(ta, tb), {0.30f, 0.29f, 0.28f}, Material::Plain, -1); // the worn running face
@@ -317,7 +323,7 @@ void curve(MeshBuilder& mb, glm::vec3 c, int a, int b)
             } else {
                 const glm::vec3 dir = glm::normalize(q - p), side = glm::cross(dir, glm::vec3(0, 1, 0)) * 0.02f;
                 faceQuad(mb, p - side + glm::vec3(0, 0.1f, 0), q - side + glm::vec3(0, 0.1f, 0), q + side + glm::vec3(0, 0.1f, 0),
-                         p + side + glm::vec3(0, 0.1f, 0), {0, 1, 0}, {0.42f, 0.42f, 0.42f}, Material::Plain);
+                         p + side + glm::vec3(0, 0.1f, 0), {0, 1, 0}, {0.30f, 0.29f, 0.28f}, Material::Plain);
                 faceQuad(mb, p - side, q - side, q - side + glm::vec3(0, 0.1f, 0), p - side + glm::vec3(0, 0.1f, 0), -side, kSteel * 0.75f,
                          Material::Plain);
                 faceQuad(mb, p + side, q + side, q + side + glm::vec3(0, 0.1f, 0), p + side + glm::vec3(0, 0.1f, 0), side, kSteel * 0.75f,
