@@ -106,15 +106,22 @@ Appearance appraise(const AppearanceInput& in)
     // Hair: hidden under a hood or a mask.
     if (!w.mask && !w.hood) {
         const std::string words = hairWords(g.hair, g.hairStyle); // "short (a high fade)", "braids", "a shaved head"
+        // A dye job shows until it has grown most of the way out; roots show from a centimetre in.
+        std::string colour = hairColourWords(in.hairColour), roots;
+        if (g.dye > 0 && g.dye < int(hairDyeTable().size()) && dyeLeft(g.topCm(), g.dyeGrownCm) > 0.3f) {
+            colour = hairDyeTable()[size_t(g.dye)].word;
+            if (g.dyeGrownCm > 1.0f)
+                roots = " with " + hairColourWords(in.hairColour) + " roots";
+        }
         const size_t paren = words.find(" (");
         const std::string length = words.substr(0, paren);
         const bool plainLength = length == "buzzed" || length == "short" || length == "medium-length" || length == "long" || length == "very long";
         if (!plainLength)
             a.hair = words; // "braids", "locs", "a shaved head"
         else if (paren != std::string::npos)
-            a.hair = length + " " + hairColourWords(in.hairColour) + " hair, " + words.substr(paren + 2, words.size() - paren - 3);
+            a.hair = length + " " + colour + " hair" + roots + ", " + words.substr(paren + 2, words.size() - paren - 3);
         else
-            a.hair = length + " " + hairColourWords(in.hairColour) + " hair";
+            a.hair = length + " " + colour + " hair" + roots;
     }
     if (!w.mask && !in.female) {
         const std::string beard = beardWords(g.beard, g.beardStyle);

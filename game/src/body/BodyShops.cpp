@@ -82,6 +82,8 @@ const VendorDef kDefs[] = {
     {VendorId::SkinDeep, VendorLook::Storefront, "Skin Deep Tattoo Co.", "SKIN DEEP TATTOO CO.", 17},
     {VendorId::LuckyNeedle, VendorLook::Storefront, "Lucky Needle Tattoo", "Lucky Needle Tattoo", 11},
     {VendorId::JewelersThrow, VendorLook::Storefront, "Jewelers Throw (gold bought & sold)", "JEWELERS THROW", 8},
+    {VendorId::HairForceOne, VendorLook::Storefront, "Hair Force One (barbershop)", "HAIR FORCE ONE", 2},
+    {VendorId::FadeRunner, VendorLook::Storefront, "Fade Runner Barbers", "FADE RUNNER", 17},
 };
 
 } // namespace
@@ -311,7 +313,73 @@ void BodyShops::say(const std::string& s)
 
 namespace {
 bool isParlour(VendorId id) { return id == VendorId::InkClippers || id == VendorId::SkinDeep || id == VendorId::LuckyNeedle; }
+bool isBarber(VendorId id) { return id == VendorId::InkClippers || id == VendorId::HairForceOne || id == VendorId::FadeRunner; }
+bool barberPage(int page) { return page >= BodyShops::kPageCuts && page <= BodyShops::kPageColour; }
 } // namespace
+
+void BodyShops::barberMenu(const Simulation& sim, bool withInk)
+{
+    const Grooming& g = sim.body().grooming();
+    auto page = [&](int p, const char* label) { m_menu.push_back({ItemId::Haircut, p, std::string(label) + "  >", 0, MenuAction::Page}); };
+    if (m_page == 0) {
+        page(kPageCuts, "Cuts: fades, crops and buzzes");
+        page(kPageStyled, "Cuts: slicked, parted and long");
+        page(kPageTextured, "Curls, waves, twists, braids and locs");
+        page(kPageBeard, "Beard trim and shape");
+        m_menu.push_back({ItemId::Shave, 0, itemInfo(ItemId::Shave).name, itemInfo(ItemId::Shave).price});
+        page(kPageColour, "Hair colour");
+        if (withInk) {
+            m_menu.push_back({ItemId::Tattoo, kPageSpots, "Tattoos  >", 0, MenuAction::Page});
+            m_menu.push_back({ItemId::Tattoo, kPageSets, "Tattoo flash sets  >", 0, MenuAction::Page});
+            m_menu.push_back({ItemId::Piercing, kPagePierce, "Piercings  >", 0, MenuAction::Page});
+            if (!g.tattoos.empty())
+                m_menu.push_back({ItemId::TattooRemoval, kPageRemove, "Laser removal  >", 0, MenuAction::Page});
+        }
+        return;
+    }
+    m_menu.push_back({ItemId::Haircut, 0, "<  Back", 0, MenuAction::Page});
+    char buf[160];
+    if (m_page == kPageCuts || m_page == kPageStyled || m_page == kPageTextured) {
+        const auto& t = hairStyleTable();
+        for (size_t i = 0; i < t.size(); ++i) {
+            const HairFamily f = t[i].family;
+            const int p = f == HairFamily::Shaved || f == HairFamily::Crop ? kPageCuts
+                          : f == HairFamily::SweptBack || f == HairFamily::SidePart || f == HairFamily::Long ? kPageStyled
+                                                                                                             : kPageTextured;
+            if (p != m_page)
+                continue;
+            std::array<float, kHairRegions> after = g.hair;
+            const float need = cutTo(after, t[i]);
+            if (int(i) == g.hairStyle && grownOut(g.hair, t[i]) < 0.15f)
+                std::snprintf(buf, sizeof buf, "%s  (what you have)", t[i].name);
+            else if (need > 0.3f)
+                std::snprintf(buf, sizeof buf, "%s  (grow out %.0f cm more)", t[i].name, double(std::ceil(need)));
+            else
+                std::snprintf(buf, sizeof buf, "%s", t[i].name);
+            m_menu.push_back({ItemId::Haircut, int(i), buf, t[i].price});
+        }
+    } else if (m_page == kPageBeard) {
+        const auto& t = beardStyleTable();
+        for (size_t i = 1; i < t.size(); ++i) {
+            std::array<float, kBeardRegions> after = g.beard;
+            const float need = trimTo(after, t[i]);
+            if (need > 1.0f)
+                std::snprintf(buf, sizeof buf, "%s  (about %.0f more days)", t[i].name, double(std::ceil(need / 2.5f)));
+            else
+                std::snprintf(buf, sizeof buf, "%s", t[i].name);
+            m_menu.push_back({ItemId::BeardTrim, int(i), buf, t[i].price});
+        }
+        m_menu.push_back({ItemId::Shave, 0, itemInfo(ItemId::Shave).name, itemInfo(ItemId::Shave).price});
+    } else if (m_page == kPageColour) {
+        const auto& t = hairDyeTable();
+        for (size_t i = 0; i < t.size(); ++i) {
+            if (i == 0 && g.dye == 0)
+                continue; // already his own colour
+            std::snprintf(buf, sizeof buf, "%s%s", t[i].name, int(i) == g.dye ? "  (touch up the roots)" : "");
+            m_menu.push_back({ItemId::HairDye, int(i), buf, t[i].price});
+        }
+    }
+}
 
 void BodyShops::parlourMenu(const Simulation& sim)
 {
@@ -453,6 +521,10 @@ bool BodyShops::act(const MenuEntry& e)
 void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
 {
     m_menu.clear();
+    if (isBarber(v.id) && (m_page == 0 || barberPage(m_page))) {
+        barberMenu(sim, v.id == VendorId::InkClippers);
+        return;
+    }
     if (isParlour(v.id) && (m_page != 0 || v.id != VendorId::InkClippers)) {
         parlourMenu(sim);
         return;
@@ -485,21 +557,9 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
         for (ItemId id : {ItemId::Workout, ItemId::Shower, ItemId::ProteinShake, ItemId::Salad, ItemId::Banana})
             add(id);
         break;
-    case VendorId::InkClippers: {
-        const auto& hair = hairStyleTable();
-        for (size_t i = 0; i < hair.size(); ++i)
-            add(ItemId::Haircut, int(i), std::string("Haircut: ") + hair[i].name, hair[i].price);
-        const auto& beard = beardStyleTable();
-        for (size_t i = 1; i < beard.size(); ++i)
-            add(ItemId::BeardTrim, int(i), std::string("Beard: ") + beard[i].name, beard[i].price);
-        add(ItemId::Shave);
-        m_menu.push_back({ItemId::Tattoo, kPageSpots, "Tattoos  >", 0, MenuAction::Page});
-        m_menu.push_back({ItemId::Tattoo, kPageSets, "Tattoo flash sets  >", 0, MenuAction::Page});
-        m_menu.push_back({ItemId::Piercing, kPagePierce, "Piercings  >", 0, MenuAction::Page});
-        if (!sim.body().grooming().tattoos.empty())
-            m_menu.push_back({ItemId::TattooRemoval, kPageRemove, "Laser removal  >", 0, MenuAction::Page});
-        break;
-    }
+    case VendorId::InkClippers:
+    case VendorId::HairForceOne:
+    case VendorId::FadeRunner: break; // barberMenu() above
     case VendorId::SkinDeep:
     case VendorId::LuckyNeedle: break; // parlourMenu() below
     case VendorId::JewelersThrow: jewelryRows(sim, false); break;

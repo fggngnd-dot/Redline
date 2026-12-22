@@ -5,6 +5,24 @@
 
 namespace sandbox::body {
 
+const char* groomFamilyFor(int hairStyle)
+{
+    const auto& t = hairStyleTable();
+    if (hairStyle < 0 || hairStyle >= int(t.size()))
+        return "";
+    const HairStyleDef& s = t[size_t(hairStyle)];
+    switch (s.family) {
+    case HairFamily::SweptBack: return "sweptback";
+    case HairFamily::SidePart: return "sidepart";
+    case HairFamily::Curls: return "curls";
+    case HairFamily::Coils: return "coils";
+    case HairFamily::Braids: return std::string(s.name) == "Cornrows" ? "cornrows" : "braids";
+    case HairFamily::Locs: return "locs";
+    case HairFamily::Long: return "long";
+    default: return "";
+    }
+}
+
 const char* hairFamilyName(HairFamily f)
 {
     switch (f) {
@@ -132,6 +150,31 @@ float grownOut(const std::array<float, kHairRegions>& hair, const HairStyleDef& 
         worst = std::max(worst, (hair[size_t(r)] - want) / slack);
     }
     return std::clamp(worst, 0.0f, 1.0f);
+}
+
+const std::vector<HairDyeDef>& hairDyeTable()
+{
+    // Linear colours, as CharacterLook::hair (Teo's own is about 0.13, 0.09, 0.06).
+    static const std::vector<HairDyeDef> v{
+        {"His own colour", "", {0.0f, 0.0f, 0.0f}, 45},
+        {"Jet black", "jet black", {0.025f, 0.022f, 0.022f}, 55},
+        {"Bleached blond", "bleached blond", {0.62f, 0.5f, 0.3f}, 90},
+        {"Platinum", "platinum blond", {0.78f, 0.76f, 0.7f}, 120},
+        {"Silver fox", "silver", {0.55f, 0.56f, 0.58f}, 110},
+        {"Copper red", "copper red", {0.42f, 0.12f, 0.04f}, 70},
+        {"Cherry red", "bright red", {0.45f, 0.02f, 0.03f}, 75},
+        {"Electric blue", "electric blue", {0.02f, 0.12f, 0.55f}, 85},
+        {"Bubblegum pink", "pink", {0.7f, 0.2f, 0.38f}, 85},
+        {"Toxic green", "neon green", {0.12f, 0.55f, 0.05f}, 85},
+    };
+    return v;
+}
+
+float dyeLeft(float topCm, float grownCm)
+{
+    if (topCm <= 0.05f)
+        return 0.0f;
+    return std::clamp(1.0f - grownCm / topCm, 0.0f, 1.0f);
 }
 
 std::string hairWords(const std::array<float, kHairRegions>& hair, int style)

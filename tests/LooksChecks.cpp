@@ -101,6 +101,18 @@ int main()
               "a forearm piece shows in a tee, not under a jacket", look(f, tee).marksWords());
     }
 
+    // LB2: a dye job in a witness's words, with its roots, until it grows out.
+    {
+        Body b;
+        b.grooming().hair.fill(6.0f);
+        b.use(ItemId::HairDye, 7); // electric blue
+        check(look(b, jacket).hair.find("electric blue hair") != std::string::npos, "dyed hair is named by its dye", look(b, jacket).hair);
+        b.grooming().dyeGrownCm = 1.5f;
+        check(look(b, jacket).hair.find("roots") != std::string::npos, "...and the roots once they show", look(b, jacket).hair);
+        b.grooming().dyeGrownCm = 5.5f;
+        check(look(b, jacket).hair.find("blue") == std::string::npos, "grown out, it's his own colour again", look(b, jacket).hair);
+    }
+
     // LB4: piercings and jewelry in a witness's words, and what covers them.
     {
         Body b;

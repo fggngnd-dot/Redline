@@ -136,6 +136,7 @@
 #include "CharacterGrime.h"
 #include "Tattoos.h"
 #include "looks/JewelryRig.h"
+#include "looks/GroomCut.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -853,6 +854,7 @@ struct Options {
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
     std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
+    std::string haircut, beard, dye; // --haircut NAME / --beard NAME / --dye NAME: a barber's work (body/Style.h), for shots
     std::vector<std::pair<int, int>> jewels;  // --jewel PIECE METAL (repeatable): jewelry on him (body::JewelPiece, body::JewelMetal)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
@@ -1552,6 +1554,12 @@ Options parseOptions(int argc, char** argv)
             o.outfit = argv[++i];
         } else if (!std::strcmp(argv[i], "--grime-look") && i + 1 < argc) {
             o.grimeLook = argv[++i];
+        } else if (!std::strcmp(argv[i], "--haircut") && i + 1 < argc) {
+            o.haircut = argv[++i];
+        } else if (!std::strcmp(argv[i], "--dye") && i + 1 < argc) {
+            o.dye = argv[++i];
+        } else if (!std::strcmp(argv[i], "--beard") && i + 1 < argc) {
+            o.beard = argv[++i];
         } else if (!std::strcmp(argv[i], "--jewel") && i + 2 < argc) {
             const int piece = int(std::strtol(argv[++i], nullptr, 10));
             o.jewels.push_back({piece, int(std::strtol(argv[++i], nullptr, 10))});
@@ -2323,6 +2331,8 @@ int run(int argc, char** argv)
     sandbox::ClothRig playerClothRig; // the loose parts of his garments (ClothSim.h)
     sandbox::ClothState playerCloth;
     sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
+    sandbox::GroomCut playerGroomCut; // his groom's cards and scalp, for the barber (looks/GroomCut.h)
+    sandbox::GroomCutState playerGroomCutState;
     sandbox::FaceState playerFace;
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
@@ -2426,6 +2436,33 @@ int run(int argc, char** argv)
         }
         return j;
     };
+    // --haircut / --beard / --dye: as if he'd just come out of the barber's chair (grown long enough
+    // first). Again after a save loads or a new game starts (they reset his body).
+    auto applyGroomFlags = [&]() {
+        if (opt.haircut.empty() && opt.beard.empty() && opt.dye.empty())
+            return;
+        auto& g = sim.body().grooming();
+        // Names as on the menu; underscores for spaces (shot lists split on spaces): --haircut High_fade.
+        auto spaced = [](std::string n) {
+            std::replace(n.begin(), n.end(), '_', ' ');
+            return n;
+        };
+        if (const int h = sandbox::body::findHairStyle(spaced(opt.haircut)); h >= 0) {
+            g.hair.fill(40.0f);
+            sandbox::body::cutTo(g.hair, sandbox::body::hairStyleTable()[size_t(h)]);
+            g.hairStyle = h;
+        }
+        if (!opt.dye.empty())
+            for (size_t d = 0; d < sandbox::body::hairDyeTable().size(); ++d)
+                if (spaced(opt.dye) == sandbox::body::hairDyeTable()[d].name)
+                    g.dye = int(d);
+        if (const int b = sandbox::body::findBeardStyle(spaced(opt.beard)); b >= 0) {
+            g.beard.fill(200.0f);
+            sandbox::body::trimTo(g.beard, sandbox::body::beardStyleTable()[size_t(b)]);
+            g.beardStyle = b;
+        }
+    };
+    applyGroomFlags();
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
         look.pack.clear();
@@ -2447,10 +2484,22 @@ int run(int argc, char** argv)
         }
         sim.setPlayerLook(look);
     }
+    // Which of his pack's base grooms his hair style is drawn with, and whether
+    // there's enough beard for beard cards (looks LB2). A new family means a new body.
+    auto groomLook = [&](sandbox::CharacterLook look) {
+        const auto& g = sim.body().grooming();
+        look.hairGroom = sandbox::body::groomFamilyFor(g.hairStyle);
+        float beardMm = 0.0f;
+        for (float b : g.beard)
+            beardMm = std::max(beardMm, b);
+        look.beardGroom = beardMm >= 3.0f ? "beard" : "";
+        return look;
+    };
+    sim.setPlayerLook(groomLook(sim.playerLook()));
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
-                                   &playerClothRig, &playerFaceRig)) {
+                                   &playerClothRig, &playerFaceRig, &playerGroomCut)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             playerGrime.bind(humanSkin);
             char msg[128];
@@ -2818,6 +2867,7 @@ int run(int argc, char** argv)
             places->load(places->savePath);
             sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
+        applyGroomFlags();
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
         sim.beforePhysicsStep = nullptr;
@@ -7422,6 +7472,75 @@ int run(int argc, char** argv)
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
+            // A new hair family from the barber (curls, locs, a slick back...) or a beard
+            // grown past stubble: his body is built again with that groom (a short hitch,
+            // only on a change). Cloth, hair, face and grime start afresh on the new mesh.
+            if (const sandbox::CharacterLook want = groomLook(sim.playerLook());
+                want.hairGroom != sim.playerLook().hairGroom || want.beardGroom != sim.playerLook().beardGroom) {
+                sim.setPlayerLook(want);
+                redline::SkinnedMeshData fresh;
+                sandbox::HairRig hairRig;
+                sandbox::ClothRig clothRig;
+                sandbox::FaceRig faceRig;
+                sandbox::GroomCut groomCut;
+                std::string error;
+                const auto t0 = std::chrono::steady_clock::now();
+                if (sandbox::loadHumanBody(sim.rig(), want, fresh, &error, nullptr, &hairRig, &clothRig, &faceRig, &groomCut)) {
+                    humanSkin = std::move(fresh);
+                    playerHairRig = hairRig;
+                    playerClothRig = std::move(clothRig);
+                    playerFaceRig = std::move(faceRig);
+                    playerGroomCut = std::move(groomCut);
+                    playerHair = {};
+                    playerCloth = {};
+                    playerFace = {};
+                    playerGroomCutState = {};
+                    playerTattoos = {}; // re-inked on the new skin below
+                    tattooMesh.reset();
+                    humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+                    playerGrime.bind(humanSkin);
+                    redline::log::info("Teo's groom: " + (want.hairGroom.empty() ? std::string("his own") : want.hairGroom) +
+                                       (want.beardGroom.empty() ? "" : " + " + want.beardGroom) + ", body rebuilt in " +
+                                       std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                          std::chrono::steady_clock::now() - t0).count()) + " ms");
+                } else {
+                    redline::log::warn("Teo's new groom didn't load: " + error);
+                }
+            }
+            // The barber's work (looks LB2): his groom cut to the hair he has now, region by region.
+            if (playerGroomCut.valid()) {
+                const auto& g = sim.body().grooming();
+                const auto& as = sandbox::body::hairStyleTable()[size_t(sandbox::body::defaultHairStyle())];
+                sandbox::GroomRegions built{}, now{};
+                bool declared = false;
+                for (float d : playerGroomCut.declared)
+                    declared = declared || d > 0.0f;
+                for (int r = 0; r < sandbox::kGroomRegions; ++r) {
+                    // His own groom was built as his own cut; a family groom says what it was built as.
+                    built[size_t(r)] = declared ? playerGroomCut.declared[size_t(r)] : as.cm[size_t(r)] * 0.01f;
+                    now[size_t(r)] = g.hair[size_t(r)] * 0.01f;
+                }
+                sandbox::BeardLengths beard{};
+                for (int r = 0; r < 4; ++r)
+                    beard[size_t(r)] = g.beard[size_t(r)] * 0.001f;
+                sandbox::GroomColour colour;
+                colour.natural = sim.playerLook().hair;
+                colour.dye = colour.natural;
+                if (g.dye > 0 && g.dye < int(sandbox::body::hairDyeTable().size())) {
+                    const auto& d = sandbox::body::hairDyeTable()[size_t(g.dye)].colour;
+                    colour.dye = {d[0], d[1], d[2]};
+                    colour.grown = g.dyeGrownCm * 0.01f;
+                }
+                if (sandbox::cutGroom(humanSkin, playerGroomCut, built, now, playerGroomCutState, colour, beard)) {
+                    char msg[160];
+                    std::snprintf(msg, sizeof msg, "Teo's haircut: top %.1f cm, sides %.1f cm, nape %.1f cm; beard chin %.0f mm",
+                                  g.hair[0], g.hair[4], g.hair[5], g.beard[1]);
+                    static std::string last;
+                    if (last != msg)
+                        redline::log::info(msg);
+                    last = msg;
+                }
+            }
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
             // His clothes swing, settle and blow about (jacket fronts, hems).

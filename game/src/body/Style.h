@@ -28,6 +28,9 @@ constexpr int kBeardRegions = int(BeardRegion::Count);
 // How the hair lies: one base groom each (LB2 draws them).
 enum class HairFamily : int { Shaved, Crop, SweptBack, SidePart, Curls, Coils, Braids, Locs, Long, Count };
 const char* hairFamilyName(HairFamily f);
+// The character pack groom a style is drawn with (CharacterLook::hairGroom):
+// "" for the pack's own (Teo's textured crop, cut down for crops, fades and shaves).
+const char* groomFamilyFor(int hairStyle);
 
 struct HairStyleDef {
     const char* name;      // the barber's menu
@@ -49,6 +52,19 @@ int findHairStyle(const std::string& name);  // -1 if none
 int findBeardStyle(const std::string& name);
 // Teo's own cut at the start: the textured crop with a taper his groom was built with.
 int defaultHairStyle();
+
+// Hair colour from a bottle (LB2). It grows out from the roots: Grooming::dyeGrownCm
+// says how much natural hair has come in under it since.
+struct HairDyeDef {
+    const char* name;            // the barber's menu ("Bleached blond")
+    const char* word;            // a witness ("bleached blond"; "" for his own)
+    std::array<float, 3> colour; // linear, like CharacterLook::hair
+    int price;
+};
+const std::vector<HairDyeDef>& hairDyeTable(); // 0: his own colour
+// How much of the dye is still on him (0..1): the share of the hair's length
+// that hasn't grown in since (top of the head).
+float dyeLeft(float topCm, float grownCm);
 
 // What a barber can do with what's there: for each region, the style's length
 // if there's enough hair, or what's there (it can't be made longer).

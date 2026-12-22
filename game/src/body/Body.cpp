@@ -619,6 +619,8 @@ void Body::gameHours(const Activity& a, float h, bool asleep)
     // --- Grooming ---
     for (float& r : m_groom.hair)
         r += 0.6f / 24.0f * h;
+    if (m_groom.dye > 0)
+        m_groom.dyeGrownCm += 0.6f / 24.0f * h; // his own colour coming in at the roots
     for (float& r : m_groom.beard)
         r += 2.5f / 24.0f * h;
     if (m_groom.beardStyle == 0 && m_groom.beardMm() > 2.0f)
@@ -1006,6 +1008,11 @@ std::string Body::use(ItemId id, int option)
         }
         m_groom.hair = after;
         m_groom.hairStyle = int(&style - t.data());
+        // Cut short enough and the dyed ends are on the floor.
+        if (m_groom.dye > 0 && dyeLeft(m_groom.topCm(), m_groom.dyeGrownCm) <= 0.02f) {
+            m_groom.dye = 0;
+            m_groom.dyeGrownCm = 0.0f;
+        }
         if (style.family == HairFamily::SweptBack)
             m_groom.product = 10.0f; // it doesn't stay back on its own
         extra = std::string(" (") + style.name + ")";
@@ -1023,6 +1030,18 @@ std::string Body::use(ItemId id, int option)
         m_groom.beard = after;
         m_groom.beardStyle = int(&style - t.data());
         extra = std::string(" (") + style.name + ")";
+        break;
+    }
+    case ItemId::HairDye: {
+        const auto& t = hairDyeTable();
+        const int d = std::clamp(option, 0, int(t.size()) - 1);
+        if (m_groom.topCm() < 0.3f)
+            return "\"Nothing up there to colour, boss.\" Grow it out a little first.";
+        if (d == 0 && m_groom.dye == 0)
+            return "\"That's already your colour.\"";
+        m_groom.dye = d;
+        m_groom.dyeGrownCm = 0.0f;
+        extra = d == 0 ? std::string(" (back to your own colour)") : std::string(" (") + t[size_t(d)].name + ")";
         break;
     }
     case ItemId::Shave:
@@ -1606,6 +1625,8 @@ void Body::save(std::ostream& f) const
     for (float v : m_groom.beard)
         f << " " << v;
     f << "\n";
+    if (m_groom.dye > 0)
+        f << "body dye " << m_groom.dye << " " << m_groom.dyeGrownCm << "\n";
     f << "body hygiene " << m_groom.sweat << " " << m_groom.grime << " " << m_groom.hoursSinceWash << " " << m_groom.product << "\n";
     for (const Tattoo& t : m_groom.tattoos)
         f << "body tattoo " << int(t.spot) << " " << t.design << " " << t.size << " " << t.tilt << " " << std::min(t.ageHours, 1e5f) << "\n";
@@ -1681,6 +1702,13 @@ bool Body::loadLine(const std::string& line)
             for (float& v : m_groom.beard)
                 s >> v;
         }
+    } else if (what == "dye") {
+        int d = 0;
+        float grown = 0.0f;
+        if (s >> d >> grown) {
+            m_groom.dye = std::clamp(d, 0, int(hairDyeTable().size()) - 1);
+            m_groom.dyeGrownCm = std::max(0.0f, grown);
+        }
     } else if (what == "hygiene") {
         s >> m_groom.sweat >> m_groom.grime >> m_groom.hoursSinceWash >> m_groom.product;
     } else if (what == "groom") {
@@ -1749,7 +1777,7 @@ const std::vector<const char*>& Body::devCommandList()
         "withdrawal nicotine", "withdrawal alcohol", "withdrawal rush", "break leg", "break arm",
         "break ribs",    "bleed",           "concussion",        "sick cold",          "sick food",
         "sick hangover", "sick infection",  "stress 90",         "stress 10",          "weight 120",
-        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "tattoo",            "tattoo 39 16",       "healink",           "bling",              "bling silver",       "unbling",
+        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "dye 2",            "tattoo",            "tattoo 39 16",       "healink",           "bling",              "bling silver",       "unbling",
         "vial heal",     "vial boost",      "vial worse",        "time 12",            "pocket",
         "muscle 0.9",    "unwashed 96",     "shower",            "oldbreak leg",       "oldbreak arm",
         "nosleep 30",    "blackeye"};
@@ -1843,6 +1871,9 @@ bool Body::devCommand(const std::string& command)
         m_groom.beard.fill(num(30.0f));
     } else if (what == "hair") {
         m_groom.hair.fill(num(20.0f));
+    } else if (what == "dye") {
+        m_groom.dye = std::clamp(int(num(2.0f)), 0, int(hairDyeTable().size()) - 1);
+        m_groom.dyeGrownCm = 0.0f;
     } else if (what == "unwashed") {
         m_groom.hoursSinceWash = num(96.0f);
         m_groom.sweat = 0.8f;

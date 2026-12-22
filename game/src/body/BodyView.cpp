@@ -6,6 +6,7 @@
 #include "body/Body.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -60,6 +61,8 @@ FrontStyle styleFor(VendorId id)
     case VendorId::SkinDeep: return {rgb(0x161616), rgb(0x161616), rgb(0xB3121B)};
     case VendorId::LuckyNeedle: return {rgb(0x0E3B3A), rgb(0x0E3B3A), rgb(0xE9C46A)};
     case VendorId::JewelersThrow: return {rgb(0x0B0B0B), rgb(0x0B0B0B), rgb(0xD4AF37)};
+    case VendorId::HairForceOne: return {rgb(0x0D1B3E), rgb(0xC1121F), rgb(0xF5F5F5)};
+    case VendorId::FadeRunner: return {rgb(0x0A0A12), rgb(0x1B1B2F), rgb(0xFF2BD6)};
     default: return {rgb(0x333333), rgb(0x555555), rgb(0xAAAAAA)};
     }
 }
@@ -107,11 +110,42 @@ void buildStorefront(MeshBuilder& mb, const Vendor& v)
     }
     for (float x : {-hw + 0.05f, hw - 0.05f})
         twoSided(mb, {x, 2.92f, 0.18f}, {x, 2.5f, 1.35f}, {x, 2.3f, 1.37f}, {x, 2.3f, 0.18f}, st.awning * 0.8f, Material::Plain);
+    // A barbershop's pole brackets (the pole itself turns: drawn on its own).
+    if (v.id == VendorId::InkClippers || v.id == VendorId::HairForceOne || v.id == VendorId::FadeRunner)
+        for (float y : {1.44f, 2.3f})
+            mb.box({-hw + 1.6f, y, 0.16f}, {-hw + 1.64f, y + 0.03f, 0.3f}, glm::vec3(0.85f), Material::Metal);
     // Details: a menu board / A-frame by the door, a planter.
     mb.box({hw - 1.2f, 0.0f, 0.75f}, {hw - 0.6f, 0.95f, 0.85f}, glm::vec3(0.12f), Material::Plain);
     mb.box({hw - 1.15f, 0.25f, 0.851f}, {hw - 0.65f, 0.9f, 0.86f}, glm::vec3(0.85f, 0.83f, 0.78f), Material::Plain);
     mb.box({-hw + 1.65f, 0.0f, 0.3f}, {-hw + 2.25f, 0.5f, 0.8f}, glm::vec3(0.32f, 0.2f, 0.12f), Material::Plain);
     mb.ellipsoid({-hw + 1.95f, 0.75f, 0.55f}, {0.38f, 0.38f, 0.32f}, glm::vec3(0.14f, 0.32f, 0.1f), Material::Foliage, 10, 8);
+}
+
+// A barber's pole: red, white and blue stripes spiralling round a glass
+// cylinder that turns (drawn on its own and spun about its axis), chrome caps,
+// a lit globe on top, on a bracket off the wall. Local: axis up y from the
+// bottom cap; the bracket reaches back toward -z.
+void buildBarberPole(MeshBuilder& mb)
+{
+    const glm::vec3 red = rgb(0xC1121F) * 1.6f, white(1.6f), blue = rgb(0x1D3FA3) * 1.6f, chrome(0.9f);
+    const int around = 20, rows = 30;
+    const float r = 0.07f, h = 0.62f, turns = 2.5f;
+    for (int j = 0; j < rows; ++j)
+        for (int i = 0; i < around; ++i) {
+            const float a0 = 2.0f * kPi * float(i) / float(around), a1 = 2.0f * kPi * float(i + 1) / float(around);
+            const float y0 = h * float(j) / float(rows), y1 = h * float(j + 1) / float(rows);
+            // Which stripe this cell is in: the spiral's phase at its middle (three stripes a turn).
+            const float phase = (0.5f * (a0 + a1)) / (2.0f * kPi) + turns * (0.5f * (y0 + y1)) / h;
+            const int stripe = int(std::floor(phase * 4.0f)) & 3;
+            const glm::vec3 c = stripe == 0 ? red : stripe == 2 ? blue : white;
+            const glm::vec3 p00(std::cos(a0) * r, y0, std::sin(a0) * r), p10(std::cos(a1) * r, y0, std::sin(a1) * r);
+            const glm::vec3 p01(std::cos(a0) * r, y1, std::sin(a0) * r), p11(std::cos(a1) * r, y1, std::sin(a1) * r);
+            twoSided(mb, p00, p10, p11, p01, c, Material::Emissive);
+        }
+    mb.cylinder({0.0f, -0.06f, 0.0f}, r + 0.012f, 0.06f, chrome, Material::Metal, 20);
+    mb.cylinder({0.0f, h, 0.0f}, r + 0.012f, 0.05f, chrome, Material::Metal, 20);
+    mb.ellipsoid({0.0f, h + 0.11f, 0.0f}, {0.075f, 0.075f, 0.075f}, glm::vec3(1.4f, 1.35f, 1.25f), Material::Emissive, 14, 10);
+    mb.ellipsoid({0.0f, -0.1f, 0.0f}, {0.03f, 0.04f, 0.03f}, chrome, Material::Metal, 10, 8);
 }
 
 // A steel side door with a bare red bulb and a hand-painted sign.
@@ -310,6 +344,13 @@ glm::vec2 BodyView::aimSway(const Simulation& sim, bool aiming, float dt)
 
 void BodyView::draw(const BodyShops& shops, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
 {
+    {
+        // The poles turn at about one stripe a second, by the wall clock.
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (m_poleClock >= 0.0)
+            m_poleSpin = std::fmod(m_poleSpin + float(now - m_poleClock) * 1.6f, 2.0f * kPi);
+        m_poleClock = now;
+    }
     const auto& vendors = shops.vendors();
     if (m_vendorMeshes.size() < vendors.size())
         m_vendorMeshes.resize(vendors.size());
@@ -329,7 +370,21 @@ void BodyView::draw(const BodyShops& shops, const glm::vec3& viewPos, std::vecto
                 buildDoorway(mb, v);
             m_vendorMeshes[i] = std::make_unique<redline::Mesh>(mb.data());
         }
-        out.push_back({m_vendorMeshes[i].get(), yawMatrix(std::atan2(v.out.x, v.out.z)), v.front});
+        const glm::mat3 turn = yawMatrix(std::atan2(v.out.x, v.out.z));
+        out.push_back({m_vendorMeshes[i].get(), turn, v.front});
+        if (v.look == VendorLook::Storefront &&
+            (v.id == VendorId::InkClippers || v.id == VendorId::HairForceOne || v.id == VendorId::FadeRunner)) {
+            // The barber's pole, turning by the door (on the door's side of the window).
+            if (!m_barberPole) {
+                MeshBuilder mb;
+                buildBarberPole(mb);
+                m_barberPole = std::make_unique<redline::Mesh>(mb.data());
+            }
+            if (!m_vendorMeshes[i])
+                continue;
+            const glm::vec3 at = v.front + turn * glm::vec3(-v.width * 0.5f + 1.62f, 1.55f, 0.36f);
+            out.push_back({m_barberPole.get(), turn * yawMatrix(m_poleSpin), at});
+        }
     }
 }
 

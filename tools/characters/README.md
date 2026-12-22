@@ -139,6 +139,23 @@ side_low, nape; lift, messy; cards, brow_cards, flyaways). Teo's default is a
 textured crop: 6-7 cm on top pushed forward, a taper fade down the sides and
 back.
 
+### Family grooms (the barber's hair families and the beard)
+
+    python3 tools/characters/build_groom.py ... --out assets/characters/teo \
+        --family curls [--preview-png /tmp/curls.png]
+
+One base groom per hair family: `sweptback`, `sidepart`, `curls`, `coils`,
+`long`, `cornrows`, `braids` (box braids), `locs`, and `beard` (cards on the
+jaw, chin, upper lip and under the jaw, anchored to face vertices). Each is
+built at the longest length its styles need and written as
+`<name>_<family>.groom` (binary "RLG1": cards as rows of vertices, flat cards
+2 across, braids and locs as 6-sided tubes; see `write_groom`), with a
+`groom <family> <file>` line added to the `.char`. The game swaps a family in
+when the barber gives Teo one of its styles (`body::groomFamilyFor`) and cuts it
+down region by region at run time (`looks/GroomCut`). `--preview-png` draws a
+quick four-view check with Pillow. About 5-20 s each; the lines survive a
+character rebake.
+
 It grows clumps from the scalp (inside a real hairline: temples, sideburns,
 tapered nape, the ears left clear), strand cards that follow their clump with
 tips drawn together, in layers (a dense dark base that hides the scalp, a mid

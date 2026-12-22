@@ -700,6 +700,31 @@ int main()
         check(prices, "gold costs more than silver, silver more than black steel");
     }
 
+    // LB2 barbers: hair colour from a bottle grows out from the roots and gets cut off; saves.
+    {
+        Body b;
+        b.grooming().hair.fill(8.0f);
+        std::string said = b.use(ItemId::HairDye, 2); // bleached blond
+        check(b.grooming().dye == 2 && b.grooming().dyeGrownCm == 0.0f, "bleached blond at the barber", said);
+        live(b, 3);
+        check(b.grooming().dyeGrownCm > 1.5f && b.grooming().dyeGrownCm < 2.2f, "his own colour grows in at the roots, about 0.6 cm a day",
+              fmt("%.2f", b.grooming().dyeGrownCm));
+        std::ostringstream out;
+        b.save(out);
+        Body c;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            c.loadLine(line);
+        check(c.grooming().dye == 2 && std::fabs(c.grooming().dyeGrownCm - b.grooming().dyeGrownCm) < 0.01f, "the dye and its roots come back from a save");
+        said = b.use(ItemId::Haircut, findHairStyle("Buzz cut"));
+        check(b.grooming().dye == 0, "a buzz cut takes the dyed ends off", said);
+        Body d;
+        d.grooming().hair.fill(0.1f);
+        said = d.use(ItemId::HairDye, 7);
+        check(d.grooming().dye == 0 && said.find("Nothing up there") != std::string::npos, "no colouring a shaved head", said);
+        check(hairDyeTable().size() >= 8 && hairDyeTable()[0].word[0] == 0, "eight or more colours, and his own");
+    }
+
     // Every dev command is understood.
     {
         bool all = true;

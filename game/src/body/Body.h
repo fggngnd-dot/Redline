@@ -141,6 +141,8 @@ struct Grooming {
     std::array<float, kBeardRegions> beard{};
     int hairStyle = 0;  // hairStyleTable(): what it was last cut as
     int beardStyle = 0; // beardStyleTable()
+    int dye = 0;             // hairDyeTable(): 0 his own colour
+    float dyeGrownCm = 0.0f; // his own colour grown in at the roots since it was dyed
     float topCm() const { return std::max(hair[size_t(HairRegion::Top)], hair[size_t(HairRegion::Crown)]); }
     float beardMm() const;  // the longest region
     std::vector<Tattoo> tattoos;

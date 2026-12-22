@@ -179,8 +179,11 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 } // namespace
 
 bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
-                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig)
+                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig,
+                   GroomCut* groomCut)
 {
+    if (groomCut)
+        *groomCut = {};
     if (clothRig)
         *clothRig = {};
     if (faceRig)
@@ -195,6 +198,12 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         return fail("assets/human/ files missing (re-run CMake configure to download them)");
     // A character built offline (tools/characters): its own shape and skin maps.
     const CharacterPack* pack = look.pack.empty() ? nullptr : characterPack(look.pack);
+    // Which of the pack's base grooms the head wears (the barber's hair families), and its beard.
+    const PackGroom* family = pack && look.groom && !look.hairGroom.empty() ? pack->groomFamily(look.hairGroom) : nullptr;
+    const PackGroom* beardGroom = pack && look.groom && !look.beardGroom.empty() ? pack->groomFamily(look.beardGroom) : nullptr;
+    const std::vector<HairCardVertex>* groomHair = pack ? (family ? &family->hair : &pack->hair) : nullptr;
+    const std::vector<std::array<uint32_t, 3>>* groomTris = pack ? (family ? &family->triangles : &pack->hairTriangles) : nullptr;
+    const std::vector<HairCard>* groomCards = pack ? (family ? &family->cards : &pack->hairCards) : nullptr;
     std::vector<std::pair<std::string, float>> targets;
     if (pack) {
         std::string text;
@@ -535,9 +544,13 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     // its hairs grow (within ~1 cm of a root), so no painted cap shows past it.
     std::vector<glm::vec3> groomRoots;
     if (pack && look.groom && !pack->hair.empty())
-        for (size_t i = 0; i + 1 < pack->hair.size(); i += 2)
-            if (pack->hair[i].kind <= 3 && pack->hair[i].uv.y <= 0.0f)
-                groomRoots.push_back((0.5f * (pack->hair[i].position + pack->hair[i + 1].position) - glm::vec3(0.0f, minY, 0.0f)) * scale);
+        for (const HairCard& c : *groomCards)
+            if (c.kind <= 3) {
+                glm::vec3 root(0.0f);
+                for (uint32_t k = 0; k < c.across; ++k)
+                    root += (*groomHair)[c.first + k].position;
+                groomRoots.push_back((root / float(c.across) - glm::vec3(0.0f, minY, 0.0f)) * scale);
+            }
     auto groomNear = [&](const glm::vec3& m) {
         float best = 1e9f;
         for (const glm::vec3& r : groomRoots) {
@@ -560,6 +573,26 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         return f;
     };
     auto isHair = [&](const glm::vec3& m) { return hairField(m) > 0.5f; };
+    // Which of the barber's six regions a point of the scalp is in (body/Style.h; the
+    // same split build_groom.py cuts by), soft at the borders so a fade blends.
+    auto groomRegionsAt = [&](const glm::vec3& m) {
+        const float h = crown - m.y;
+        const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
+        const float topness = band(0.095f, 0.03f, h);
+        const float front = band(0.68f, 0.84f, depth), back = band(0.46f, 0.3f, depth);
+        const float nape = band(0.4f, 0.3f, depth), upper = band(0.12f, 0.07f, h);
+        GroomRegions r{};
+        r[1] = topness * front;                                   // Front (the fringe)
+        r[2] = topness * back;                                    // Crown
+        r[0] = topness * std::max(0.0f, 1.0f - front - back);     // Top
+        r[5] = (1.0f - topness) * nape;                           // Nape
+        r[3] = (1.0f - topness) * (1.0f - nape) * upper;          // SideTop
+        r[4] = (1.0f - topness) * (1.0f - nape) * (1.0f - upper); // SideLow
+        float sum = 0.0f;
+        for (float w : r) sum += w;
+        for (float& w : r) w /= std::max(sum, 1e-6f);
+        return r;
+    };
     // Short sleeves and shorts end at a set distance down the limb (measured
     // along it, so the hem follows the mesh's rings instead of a staircase).
     struct Axis { glm::vec3 from, to; };
@@ -578,7 +611,9 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         return glm::dot(m - ax.from, d) / std::max(glm::dot(d, d), 1e-6f); // 0 at the joint .. 1 at the next
     };
 
+    bool scalpUnderGroom = false; // the last face clothOf() saw is scalp kept as skin for the barber
     auto clothOf = [&](const Face& f) {
+        scalpUnderGroom = false;
         if (f.group == Hair) return Cloth::Hair;
         glm::vec3 m(0.0f);
         std::array<float, BoneCount> w{};
@@ -604,8 +639,14 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             if (look.scarf && m.y < restHead.y + 0.03f && depth < 0.6f)
                 return Cloth::Scarf; // round the back and sides of the neck
         }
-        if (b == Head && isHair(m))
-            return Cloth::Hair;
+        // For the barber (GroomCut): the scalp under a pack's groom stays textured skin, darkened
+        // by the hair over it, so clippers can show it (looks/GroomCut.h).
+        if (b == Head && isHair(m)) {
+            if (!(groomCut && pack && look.groom && !pack->hair.empty()))
+                return Cloth::Hair;
+            scalpUnderGroom = true;
+            return Cloth::Skin;
+        }
         const float shoeTop = look.boots ? 0.17f : 0.085f;
         if (b == FootL || b == FootR || m.y < shoeTop)
             return m.y < (look.boots ? 0.03f : 0.025f) ? Cloth::Soles : Cloth::Shoes;
@@ -738,6 +779,18 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const auto id = uint32_t(out.bindPose.vertices.size());
         if (faceRig)
             outputsOf[size_t(c.v)].push_back(id); // for the face's blendshapes
+        if (groomCut && cloth == Cloth::Skin && mainBone(c.v) == Head) {
+            // The scalp under the groom: a barber's clippers show it (looks/GroomCut.h).
+            const float field = hairField(metres(c.v));
+            if (field > 0.0f) {
+                GroomCut::Scalp sc;
+                sc.vertex = id;
+                sc.field = field;
+                sc.region = groomRegionsAt(metres(c.v));
+                sc.bare = packSkin ? glm::vec3(1.0f) : cl.color;
+                groomCut->scalp.push_back(sc);
+            }
+        }
         out.bindPose.vertices.push_back(v);
         out.bindPose.bounds.include(v.position);
         // Up to four strongest bones.
@@ -797,8 +850,11 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         return cloth;
     };
     std::vector<Cloth> faceCloth(faces.size());
-    for (size_t i = 0; i < faces.size(); ++i)
+    std::vector<char> faceScalp(faces.size(), 0); // scalp kept as skin under the groom (for the barber)
+    for (size_t i = 0; i < faces.size(); ++i) {
         faceCloth[i] = finalCloth(faces[i]);
+        faceScalp[i] = scalpUnderGroom && faceCloth[i] == Cloth::Skin;
+    }
 
     // Clean hems: the faces split along the mesh's own edges, in steps. Move
     // each vertex on a boundary between two cloths onto the line where the
@@ -875,7 +931,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 const uint64_t key = (uint64_t(uint32_t(std::min(ca.v, cb.v))) << 32) | uint32_t(std::max(ca.v, cb.v));
                 edges[key].push_back({ca, cb, cloth});
             }
-        if (cloth == Cloth::Hair && f.group == Body)
+        if ((cloth == Cloth::Hair || faceScalp[fi]) && f.group == Body)
             for (int k = 1; k + 1 < f.count; ++k)
                 for (int i : {0, k, k + 1})
                     scalp.corners.push_back(metres(f.c[size_t(i)].v));
@@ -997,6 +1053,74 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             if (browId[t[0]] != UINT32_MAX && browId[t[1]] != UINT32_MAX && browId[t[2]] != UINT32_MAX)
                 out.bindPose.indices.insert(out.bindPose.indices.end(), {browId[t[0]], browId[t[1]], browId[t[2]]});
     }
+    // The beard's cards (looks LB2): like the brows, each rides on the face vertex
+    // it grows from, so it moves with the jaw, the lips and the cheeks; the barber
+    // trims them per beard region (GroomCut beard cards).
+    if (beardGroom) {
+        const std::vector<HairCardVertex>& bh = beardGroom->hair;
+        std::vector<uint32_t> beardId(bh.size(), UINT32_MAX);
+        const float shade[4] = {0.7f, 0.85f, 1.0f, 1.0f};
+        for (const HairCard& c : beardGroom->cards) {
+            const uint32_t n = uint32_t(c.rows) * c.across;
+            const int anchor = bh[c.first].anchor;
+            if (anchor < 0 || size_t(anchor) >= pos.size())
+                continue;
+            std::array<std::pair<float, int>, kSkinBones> order;
+            for (int b = 0; b < kSkinBones; ++b) order[size_t(b)] = {vs[size_t(anchor)][size_t(b)], b};
+            std::partial_sort(order.begin(), order.begin() + 4, order.end(), std::greater<>());
+            redline::SkinWeights sw;
+            float total = 0.0f;
+            for (int k = 0; k < 4; ++k) total += order[size_t(k)].first;
+            for (int k = 0; k < 4; ++k) {
+                sw.bone[size_t(k)] = uint8_t(order[size_t(k)].second);
+                sw.weight[size_t(k)] = total > 0.0f ? order[size_t(k)].first / total : (k == 0 ? 1.0f : 0.0f);
+            }
+            if (total <= 0.0f) sw.bone[0] = uint8_t(Head);
+            GroomCut::Card gcCard;
+            gcCard.first = uint32_t(out.bindPose.vertices.size());
+            gcCard.count = n;
+            gcCard.across = int(c.across);
+            gcCard.beard = std::clamp(int(c.region), 0, 3);
+            std::vector<float> arc(c.across, 0.0f);
+            for (uint32_t k = 0; k < n; ++k) {
+                const HairCardVertex& h = bh[c.first + k];
+                redline::Vertex v;
+                v.position = h.position;
+                v.normal = h.normal;
+                v.color = glm::min(look.hair * shade[std::clamp(int(c.kind) - 5, 0, 3)] * 1.5f, glm::vec3(1.0f));
+                v.material = float(redline::Material::Strands);
+                v.uv = h.uv;
+                v.layer = float(pack->hairLayer);
+                beardId[c.first + k] = uint32_t(out.bindPose.vertices.size());
+                if (faceRig)
+                    outputsOf[size_t(anchor)].push_back(beardId[c.first + k]);
+                out.bindPose.vertices.push_back(v);
+                out.bindPose.bounds.include(v.position);
+                out.weights.push_back(sw);
+                if (groomCut) {
+                    const uint32_t side = k % c.across;
+                    if (k >= c.across)
+                        arc[side] += glm::length(h.position - bh[c.first + k - c.across].position) * scale;
+                    groomCut->full.push_back(v.position);
+                    groomCut->fullColour.push_back(v.color);
+                    groomCut->fullArc.push_back(arc[side]);
+                }
+            }
+            if (groomCut) {
+                gcCard.full = uint32_t(groomCut->full.size() - n);
+                gcCard.length = *std::max_element(arc.begin(), arc.end());
+                groomCut->cards.push_back(gcCard);
+            }
+        }
+        for (const auto& t : beardGroom->triangles)
+            if (beardId[t[0]] != UINT32_MAX && beardId[t[1]] != UINT32_MAX && beardId[t[2]] != UINT32_MAX)
+                out.bindPose.indices.insert(out.bindPose.indices.end(), {beardId[t[0]], beardId[t[1]], beardId[t[2]]});
+        if (groomCut) {
+            groomCut->beardFamily = beardGroom->family;
+            for (int r = 0; r < 4; ++r)
+                groomCut->beardBuilt[size_t(r)] = beardGroom->built[size_t(r)];
+        }
+    }
 
     if (faceRig && pack)
         for (const ExpressionUnit& e : pack->expressions) {
@@ -1093,47 +1217,50 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         // tinted by the hair colour and shaded by how deep in the hair it is.
         // keep < 1: only that share of the cards, wider (the distant copy).
         const bool groomed = pack && look.groom && !pack->hair.empty();
-        auto packHair = [&](float keep) {
+        // cardsOut: each kept card's first vertex in the mesh, its vertex count and row width.
+        struct KeptCard { uint32_t first, count, across; };
+        auto packHair = [&](float keep, std::vector<KeptCard>* cardsOut) {
             redline::MeshData m;
             const float shadeOf[4] = {0.62f, 0.8f, 1.0f, 1.0f};
             const float widen = 1.0f / std::sqrt(std::max(keep, 0.05f));
-            std::vector<uint32_t> remap(pack->hair.size(), UINT32_MAX);
+            const std::vector<HairCardVertex>& hv = *groomHair;
+            std::vector<uint32_t> remap(hv.size(), UINT32_MAX);
             uint32_t card = 0;
-            bool kept = false;
-            for (size_t i = 0; i < pack->hair.size(); ++i) {
-                const HairCardVertex& h = pack->hair[i];
-                if (h.kind > 3)
-                    continue; // brows go on the face (below)
-                if (i % 2 == 0 && h.uv.y <= 0.0f) { // a card starts at a root pair
-                    ++card;
-                    kept = keep >= 1.0f || float((card * 2654435761u) >> 8 & 0xFFFF) / 65535.0f < keep;
-                }
-                if (!kept)
+            for (const HairCard& c : *groomCards) {
+                if (c.kind > 3)
+                    continue; // brows and beards go on the face (above)
+                ++card;
+                if (keep < 1.0f && float((card * 2654435761u) >> 8 & 0xFFFF) / 65535.0f >= keep)
                     continue;
-                redline::Vertex v;
-                v.position = (h.position - glm::vec3(0.0f, minY, 0.0f)) * scale;
-                if (widen != 1.0f && i % 2 == 0 && i + 1 < pack->hair.size()) {
-                    const glm::vec3 other = (pack->hair[i + 1].position - glm::vec3(0.0f, minY, 0.0f)) * scale;
-                    v.position = glm::mix(other, v.position, 0.5f + 0.5f * widen);
-                } else if (widen != 1.0f && i % 2 == 1) {
-                    const glm::vec3 other = (pack->hair[i - 1].position - glm::vec3(0.0f, minY, 0.0f)) * scale;
-                    v.position = glm::mix(other, v.position, 0.5f + 0.5f * widen);
+                const uint32_t n = uint32_t(c.rows) * c.across;
+                if (cardsOut)
+                    cardsOut->push_back({uint32_t(m.vertices.size()), n, c.across});
+                for (uint32_t k = 0; k < n; ++k) {
+                    const size_t i = c.first + k;
+                    const HairCardVertex& h = hv[i];
+                    redline::Vertex v;
+                    v.position = (h.position - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                    if (widen != 1.0f && c.across == 2) { // the distant copy: fewer, wider flat cards
+                        const glm::vec3 other = (hv[(k & 1u) ? i - 1 : i + 1].position - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                        v.position = glm::mix(other, v.position, 0.5f + 0.5f * widen);
+                    }
+                    v.normal = h.normal;
+                    v.color = glm::min(look.hair * shadeOf[std::clamp(h.kind, 0, 3)] * 1.6f, glm::vec3(1.0f));
+                    v.material = float(redline::Material::Strands);
+                    v.uv = h.uv;
+                    v.layer = float(pack->hairLayer);
+                    remap[i] = uint32_t(m.vertices.size());
+                    m.vertices.push_back(v);
+                    m.bounds.include(v.position);
                 }
-                v.normal = h.normal;
-                v.color = glm::min(look.hair * shadeOf[std::clamp(h.kind, 0, 3)] * 1.6f, glm::vec3(1.0f));
-                v.material = float(redline::Material::Strands);
-                v.uv = h.uv;
-                v.layer = float(pack->hairLayer);
-                remap[i] = uint32_t(m.vertices.size());
-                m.vertices.push_back(v);
-                m.bounds.include(v.position);
             }
-            for (const auto& t : pack->hairTriangles)
+            for (const auto& t : *groomTris)
                 if (remap[t[0]] != UINT32_MAX && remap[t[1]] != UINT32_MAX && remap[t[2]] != UINT32_MAX)
                     m.indices.insert(m.indices.end(), {remap[t[0]], remap[t[1]], remap[t[2]]});
             return m;
         };
-        const redline::MeshData hairFull = groomed ? packHair(1.0f) : growHair(scalp, look, 1.0f, seed);
+        std::vector<KeptCard> hairCards;
+        const redline::MeshData hairFull = groomed ? packHair(1.0f, &hairCards) : growHair(scalp, look, 1.0f, seed);
         // How long the strands are, and where each sector's tips hang.
         std::array<glm::vec3, kHairGuides> tipSum{};
         std::array<float, kHairGuides> tipW{};
@@ -1197,14 +1324,53 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (uint32_t i : hair.indices)
                 dst.bindPose.indices.push_back(base + i);
         };
+        const auto hairBase = uint32_t(out.bindPose.vertices.size());
         addHair(hairFull, out);
+        if (groomCut && groomed) {
+            // Each card (vertex pairs, root to tip) for the barber: its built shape, its length
+            // along each side, and the regions its root is in.
+            GroomCut& gc = *groomCut;
+            gc.unit = 1.0f / scale;
+            gc.scalpHair = cloths[int(Cloth::Hair)].color;
+            const auto& hv = hairFull.vertices;
+            gc.family = family ? family->family : std::string();
+            if (family)
+                for (int r = 0; r < kGroomRegions; ++r)
+                    gc.declared[size_t(r)] = family->built[size_t(r)];
+            for (const KeptCard& kc : hairCards) {
+                GroomCut::Card c;
+                c.first = hairBase + kc.first;
+                c.count = kc.count;
+                c.across = int(kc.across);
+                c.full = uint32_t(gc.full.size());
+                glm::vec3 root(0.0f);
+                for (uint32_t k = 0; k < kc.across; ++k)
+                    root += hv[kc.first + k].position;
+                c.region = groomRegionsAt(root / float(kc.across));
+                std::vector<float> arc(kc.across, 0.0f);
+                for (uint32_t k = 0; k < kc.count; ++k) {
+                    const uint32_t side = k % kc.across;
+                    const size_t at = kc.first + k;
+                    if (k >= kc.across)
+                        arc[side] += glm::length(hv[at].position - hv[at - kc.across].position);
+                    gc.full.push_back(toModel(hv[at].position));
+                    gc.fullColour.push_back(hv[at].color);
+                    gc.fullArc.push_back(arc[side]);
+                }
+                c.length = *std::max_element(arc.begin(), arc.end());
+                gc.cards.push_back(c);
+            }
+            for (const GroomCut::Card& c : gc.cards)
+                for (int r = 0; r < kGroomRegions && c.beard < 0; ++r)
+                    gc.built[size_t(r)] = std::max(gc.built[size_t(r)], c.length * (c.region[size_t(r)] > 0.5f ? 1.0f : 0.0f));
+        }
         if (lightHair) {
             lightHair->inverseBind = out.inverseBind;
             lightHair->firstDetailBone = out.firstDetailBone;
             lightHair->detailRig = out.detailRig;
             lightHair->bindPose = {};
             lightHair->weights.clear();
-            addHair(groomed ? packHair(0.16f) : growHair(scalp, look, 0.16f, seed), *lightHair);
+            addHair(groomed ? packHair(0.16f, nullptr) : growHair(scalp, look, 0.16f, seed), *lightHair);
         }
         if (hairRig && moving) {
             hairRig->guides = kHairGuides;

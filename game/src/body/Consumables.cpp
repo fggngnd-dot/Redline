@@ -131,6 +131,8 @@ const std::array<ItemInfo, kItemCount> kItems{{
     {ItemId::Jewel, "Jewelry", 300, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, -2, 0,
      "Boxed, then straight on."},
     {ItemId::TakeOff, "Take it off", 0, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, 0, 0, ""},
+    {ItemId::HairDye, "Hair colour", 60, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, -2, 0,
+     "Foils, forty minutes under the dryer, a rinse. Take a look."},
 }};
 
 } // namespace

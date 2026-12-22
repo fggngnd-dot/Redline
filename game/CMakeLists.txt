@@ -527,6 +527,7 @@ add_library(RedlineGame STATIC
     src/body/Jewels.cpp
     src/body/Style.h
     src/looks/Appearance.cpp
+    src/looks/GroomCut.cpp
     src/looks/JewelryRig.cpp
     src/looks/JewelryRig.h
     src/looks/Appearance.h

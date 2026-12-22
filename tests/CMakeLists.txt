@@ -194,6 +194,11 @@ target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
 add_executable(RedlineJewelryChecks JewelryChecks.cpp)
 target_link_libraries(RedlineJewelryChecks PRIVATE RedlineGame)
 
+# Barbers (LB2): Teo's groom cut region by region at run time (a fade takes the
+# sides off, clippers show the scalp), and grown back to exactly as built.
+add_executable(RedlineBarberChecks BarberChecks.cpp)
+target_link_libraries(RedlineBarberChecks PRIVATE RedlineGame)
+
 # Street dice: the rules and the money, the odds of thrown dice over thousands of
 # real throws (fair and loaded), finding a spot, a whole game joined, shot and
 # left, and games going bad: sore losers, robbers, the police, caught cheats.

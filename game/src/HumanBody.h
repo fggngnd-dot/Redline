@@ -70,9 +70,45 @@ struct FaceRig {
     bool valid() const { return !units.empty(); }
 };
 
+// The haircut at run time (looks LB2, looks/GroomCut.h): which of the body's
+// vertices are hair cards and scalp, so a barber can shorten the groom region
+// by region (the six of body/Style.h) without rebuilding the body.
+constexpr int kGroomRegions = 6; // Top, Front, Crown, SideTop, SideLow, Nape (body::HairRegion)
+using GroomRegions = std::array<float, kGroomRegions>;
+struct GroomCut {
+    struct Card {
+        uint32_t first = 0;  // its first vertex in the body's bind pose (root pair first)
+        uint32_t count = 0;  // vertices: rows of `across`, root to tip
+        uint32_t full = 0;   // where its built positions start in `full`
+        float length = 0.0f; // metres, root to tip, as built
+        GroomRegions region{}; // how much it belongs to each region (sums to 1)
+        int across = 2;      // vertices per row (2 a flat card, more round a braid or loc)
+        int beard = -1;      // a beard card: its beard region (chops, chin, mustache, neck); -1 hair
+    };
+    std::vector<Card> cards;
+    std::vector<glm::vec3> full;       // the cards' bind positions as built (model units)
+    std::vector<float> fullArc;        // metres from the root along its side of the card, per entry of `full`
+    std::vector<glm::vec3> fullColour; // the cards' colours as built (his own hair colour)
+    struct Scalp {
+        uint32_t vertex = 0;   // a skin vertex under the hair
+        float field = 0.0f;    // how far inside the hairline (0..1)
+        GroomRegions region{};
+        glm::vec3 bare{1.0f};  // its colour with no hair over it
+    };
+    std::vector<Scalp> scalp;
+    glm::vec3 scalpHair{0.0f}; // the scalp's colour under a full head of hair
+    GroomRegions built{};      // the groom's lengths as built (metres per region): its longest cards
+    GroomRegions declared{};   // what a family groom says it was built as (0: use the style's)
+    std::array<float, 4> beardBuilt{}; // the beard groom's lengths as built (metres: chops, chin, mustache, neck)
+    std::string family;        // which base groom (empty: the pack's own)
+    std::string beardFamily;
+    float unit = 1.0f;         // model units per metre
+    bool valid() const { return !cards.empty(); }
+};
+
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
-                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr, GroomCut* groomCut = nullptr);
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);

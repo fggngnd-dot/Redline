@@ -88,6 +88,27 @@ struct HairCardVertex {
     int anchor = -1;          // brows: the base.obj vertex the hair rides on (moves with expressions)
 };
 
+// One card of a groom: `rows` rows of `across` vertices, root row first
+// (across 2: a flat card; more: a tube round a braid or loc when `closed`).
+struct HairCard {
+    uint32_t first = 0;
+    uint16_t rows = 0;
+    uint8_t across = 2;
+    uint8_t kind = 0;
+    uint8_t region = 0; // build_groom.py's barber region (hair 0..5, beard 0..3)
+    bool closed = false;
+};
+
+// A whole base groom for one hair family ("groom" lines: <name>_<family>.groom,
+// tools/characters/build_groom.py --family): what the barber cuts down from.
+struct PackGroom {
+    std::string family;                  // "sweptback", "curls", "locs", "beard"...
+    std::vector<HairCardVertex> hair;    // base-mesh units
+    std::vector<std::array<uint32_t, 3>> triangles;
+    std::vector<HairCard> cards;
+    std::array<float, 6> built{};        // metres per region as built (beard: the first four)
+};
+
 struct CharacterPack {
     std::string name;
     std::string target;           // path under assets/, for the body's shape
@@ -104,7 +125,16 @@ struct CharacterPack {
     std::vector<ExpressionUnit> expressions; // the face's blendshapes, if built
     std::vector<HairCardVertex> hair;        // the groom (scalp and brows), if built
     std::vector<std::array<uint32_t, 3>> hairTriangles;
+    std::vector<HairCard> hairCards;         // `hair` card by card (pairs, root to tip)
     int hairLayer = -1;                      // its strand atlas
+    std::vector<PackGroom> grooms;           // the other hair families and the beard, if built
+    const PackGroom* groomFamily(const std::string& f) const
+    {
+        for (const PackGroom& g : grooms)
+            if (g.family == f)
+                return &g;
+        return nullptr;
+    }
     const Garment* garment(const std::string& n) const
     {
         for (const Garment& g : garments)

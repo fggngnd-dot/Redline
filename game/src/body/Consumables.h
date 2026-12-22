@@ -41,6 +41,8 @@ enum class ItemId : int {
     Shower, Surgery,
     // Piercings and jewelry (LB4): option = body::jewelOption(piece, metal) (body/Jewels.h)
     Piercing, Jewel, TakeOff,
+    // Barbers (LB2): hair colour, option = index into body::hairDyeTable() (0 = back to his own)
+    HairDye,
     Count
 };
 constexpr int kItemCount = int(ItemId::Count);

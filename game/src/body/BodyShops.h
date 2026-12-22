@@ -32,6 +32,7 @@ enum class VendorId : int {
     Portlys, SevenElevated, ShadyDog, DryHeave, IronLung, InkClippers, SecondWind, CatCafe, AlleyDoc, Dealer, Hospital,
     SkinDeep, LuckyNeedle, // tattoo parlours (LB3)
     JewelersThrow,         // the jewelry counter (LB4)
+    HairForceOne, FadeRunner, // barbershops (LB2)
     Count
 };
 
@@ -116,12 +117,15 @@ public:
     int page() const { return m_page; }
 
     static constexpr int kPageSpots = 1, kPageSets = 2, kPageRemove = 3, kPagePierce = 4, kPageSpot = 100;
+    // Barber pages (LB2): cuts (fades and crops), styled and long, curls/coils/braids/locs, beards, colour.
+    static constexpr int kPageCuts = 5, kPageStyled = 6, kPageTextured = 7, kPageBeard = 8, kPageColour = 9;
 
 private:
     void place(Simulation& sim, Vendor& v);
     void buildMenu(const Simulation& sim, const Vendor& v);
     void buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const MenuEntry& e);
     void parlourMenu(const Simulation& sim);
+    void barberMenu(const Simulation& sim, bool withInk); // the chair: pages of cuts, beards, colour
     void jewelryRows(const Simulation& sim, bool piercings); // the metal switch, what's for sale, what he can take off
     bool act(const MenuEntry& e); // free rows (pages, size, angle): true if handled
     void say(const std::string& s);

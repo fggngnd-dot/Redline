@@ -15,6 +15,28 @@ stress; and injuries (bleeding, bruises, broken bones, concussion) that heal slo
 hospital cast or at a back-alley doc. Drunk, high or hurt shows on screen. Press **I** for the body
 panel, **U** to use what's in his pocket.
 
+## His looks
+
+`game/src/body/` (Style, Ink, Jewels) and `game/src/looks/`. What he looks like is part of the game:
+witnesses describe it, the police match it, and changing it cools his heat.
+
+- **Barbers** (Hair Force One, Fade Runner Barbers, and the chair at Ink & Clippers; look for the
+  spinning pole): 25 cuts, 11 beards, a shave and 10 hair colours. Hair grows on every part of his
+  head on its own; a barber can only cut what has grown. Cuts happen on his real hair cards region
+  by region (top, front, crown, upper and lower sides, nape), so a fade really fades and clippers
+  show the scalp. Styles in another family (curls, coils, swept back, side part, long, cornrows,
+  box braids, locs) swap in that family's base groom first; beards are their own cards on his face,
+  trimmed per region (cheeks, chin, mustache, neck). Dye covers the ends and grows out from the roots.
+- **Tattoo parlours** (Skin Deep, Lucky Needle, Ink & Clippers): 51 designs drawn in code, on 20
+  places of his body, in three sizes and tilts. Fresh ink is sore and red for three days; laser
+  removal takes a piece off. Scars from fights stay.
+- **Piercings and jewelry** (Jewelers Throw and the parlours): 17 pieces in gold, silver or black.
+  Chains, pendants and hoops are simulated: they swing, settle and rest on top of his shirt.
+- **Hygiene**: sweat, grime and how long since he washed show and can be smelled by people nearby.
+
+Test flags: `--haircut High_fade`, `--beard Full_beard`, `--dye Bleached_blond` (underscores for
+spaces), `--tattoo DESIGN SPOT`, `--jewel PIECE METAL`.
+
 ## His phone
 
 `game/src/phone/`. The **Plumm Ego** comes out of his pocket with the **Up arrow** and he really holds
