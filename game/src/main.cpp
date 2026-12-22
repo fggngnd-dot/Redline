@@ -8770,7 +8770,7 @@ int run(int argc, char** argv)
                     if (opt.cloudCover >= 0.0f)
                         sim.clouds().clear(renderer);
                     else
-                        sim.clouds().update(wx, here, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                        sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }

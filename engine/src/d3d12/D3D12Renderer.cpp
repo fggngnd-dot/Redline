@@ -60,6 +60,7 @@ enum RtvSlot : uint32_t {
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
     RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA,
     RTV_CLOUD_LIGHT, RTV_CLOUD_DEPTH, // volumetric clouds (half size)
+    RTV_CLOUD_SHADOW,                 // the cloud shadow map (clouds C2)
     RTV_COUNT
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
@@ -148,6 +149,8 @@ struct FrameConstants {
     glm::vec4 cloudMarch;   // lowest base, highest top, steps, history usable
     glm::vec4 cloudPass;    // x cloud pass ran, y weather map bound
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
+    glm::vec4 cloudGlow;       // the city's light on the cloud base at night
+    glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -477,7 +480,7 @@ struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
         *exposurePS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
-        *cloudPS;
+        *cloudPS, *cloudShadowPS;
 };
 
 SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
@@ -510,6 +513,7 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.dlssMotionPS = &b.add(src.post, "DlssMotionPS", "ps_5_0");
     s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     s.cloudPS = &b.add(src.post, "CloudPS", "ps_5_0");
+    s.cloudShadowPS = &b.add(src.post, "CloudShadowPS", "ps_5_0");
     return s;
 }
 
@@ -1199,6 +1203,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& dlssMotionPS = *sh.dlssMotionPS;
     const auto& stretchPS = *sh.stretchPS;
     const auto& cloudPS = *sh.cloudPS;
+    const auto& cloudShadowPS = *sh.cloudShadowPS;
     const std::string& post = sources.post;
 
     const auto pipelineStart = std::chrono::steady_clock::now();
@@ -1326,6 +1331,14 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         if (!cloudPS || FAILED(createPipeline(d, m_cloudPso, "Cloud pipeline"))) {
             m_cloudPso.Reset(); // the sky keeps its old flat cloud layer
             log::warn("Clouds: no volumetric cloud pipeline on this card (the flat cloud layer instead)");
+        }
+        d.PS = bytecode(cloudShadowPS);
+        d.NumRenderTargets = 1;
+        d.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
+        m_cloudShadowPso.Reset();
+        if (!cloudShadowPS || FAILED(createPipeline(d, m_cloudShadowPso, "Cloud shadow pipeline"))) {
+            m_cloudShadowPso.Reset(); // no cloud shadows: the sun lights everything
+            log::warn("Clouds: no cloud shadow pipeline");
         }
     }
     {
@@ -1826,6 +1839,11 @@ void D3D12Renderer::createCloudTextures()
         upload(m_cloudPlace, clouds::placementNoise());
         upload(m_cloudShape, clouds::shapeNoise());
         upload(m_cloudDetail, clouds::detailNoise());
+        const float clear[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+        createTexture(m_cloudShadow, kHdrFormat, kCloudShadowSize, kCloudShadowSize, 1, false, clear);
+        m_cloudShadow.width = m_cloudShadow.height = kCloudShadowSize;
+        m_cloudShadow.rtv = rtvHandle(RTV_CLOUD_SHADOW);
+        m_device->CreateRenderTargetView(m_cloudShadow.resource.Get(), nullptr, m_cloudShadow.rtv);
     } catch (const std::exception& e) {
         log::warn(std::string("Clouds: the noise textures failed, flat cloud layer instead: ") + e.what());
         m_cloudPlace.Reset();
@@ -1868,6 +1886,9 @@ void D3D12Renderer::writeCloudViews()
         writeSrv3d(T_CLOUDS, 13, m_cloudDetail.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
     if (m_cloudHistory.resource)
         writeSrv(T_CLOUDS, 14, m_cloudHistory.resource.Get(), kHdrFormat);
+    if (m_cloudShadow.resource) // every pass may read the cloud shadows (slot 15)
+        for (uint32_t t = 0; t < T_COUNT; ++t)
+            writeSrv(t, 15, m_cloudShadow.resource.Get(), kHdrFormat);
     if (m_cloudLight.resource) {
         writeSrv(T_COMPOSITE, 10, m_cloudLight.resource.Get(), kHdrFormat);
         writeSrv(T_COMPOSITE, 11, m_cloudDepth.resource.Get(), DXGI_FORMAT_R16G16_FLOAT);
@@ -1877,7 +1898,7 @@ void D3D12Renderer::writeCloudViews()
 void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& cameraPos, glm::vec4* constants)
 {
     m_cloudsDrawn = volumetricClouds && m_cloudPso && m_cloudShape && m_cloudLight.resource;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 7; ++i)
         constants[i] = glm::vec4(0.0f);
     if (!m_cloudsDrawn)
         return;
@@ -1939,12 +1960,35 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     constants[3] = glm::vec4(1.0f, (gameMap && m_cloudWeather) ? 1.0f : 0.0f, 0.0f, 0.0f);
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
+    // The cloud shadow map round the camera, snapped to whole texels (no crawling).
+    constants[5] = glm::vec4(env.cloudCityGlow, 0.0f);
+    m_cloudShadowDrawn = m_cloudShadowPso && m_cloudShadow.resource;
+    if (m_cloudShadowDrawn) {
+        const float texel = kCloudShadowArea / float(kCloudShadowSize);
+        const glm::vec2 corner = glm::floor((glm::vec2(cameraPos.x, cameraPos.z) - kCloudShadowArea * 0.5f) / texel) * texel;
+        constants[6] = glm::vec4(corner, kCloudShadowArea, range.x);
+    }
 }
 
-void D3D12Renderer::drawClouds(ID3D12GraphicsCommandList* cl)
+void D3D12Renderer::drawCloudShadow(ID3D12GraphicsCommandList* cl)
 {
-    if (!m_cloudsDrawn)
+    if (!m_cloudsDrawn || !m_cloudShadowDrawn)
         return;
+    uploadCloudWeather(cl);
+    transition(cl, m_cloudShadow, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    cl->OMSetRenderTargets(1, &m_cloudShadow.rtv, FALSE, nullptr);
+    const D3D12_VIEWPORT vp{0.0f, 0.0f, float(kCloudShadowSize), float(kCloudShadowSize), 0.0f, 1.0f};
+    const D3D12_RECT sc{0, 0, LONG(kCloudShadowSize), LONG(kCloudShadowSize)};
+    cl->RSSetViewports(1, &vp);
+    cl->RSSetScissorRects(1, &sc);
+    cl->SetPipelineState(m_cloudShadowPso.Get());
+    cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_CLOUDS));
+    cl->DrawInstanced(3, 1, 0, 0);
+    transition(cl, m_cloudShadow, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+}
+
+void D3D12Renderer::uploadCloudWeather(ID3D12GraphicsCommandList* cl)
+{
     auto barrier = [cl](ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
         D3D12_RESOURCE_BARRIER b{};
         b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -1977,6 +2021,13 @@ void D3D12Renderer::drawClouds(ID3D12GraphicsCommandList* cl)
         barrier(m_cloudWeather.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         m_cloudWeatherPending = false;
     }
+}
+
+void D3D12Renderer::drawClouds(ID3D12GraphicsCommandList* cl)
+{
+    if (!m_cloudsDrawn)
+        return;
+    uploadCloudWeather(cl);
     transition(cl, m_cloudLight, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_cloudDepth, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_cloudHistory, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2909,6 +2960,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_dirtyMeshes.clear();
     }
 
+    // 0) Cloud shadows (clouds C2): every sunlit pass below reads them (slot 15).
+    drawCloudShadow(cl);
+    if (m_cloudShadowDrawn && m_cloudsDrawn)
+        stamp("cloud shadows");
     // 1) Shadows.
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {

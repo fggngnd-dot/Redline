@@ -61,6 +61,11 @@ private:
     void createCloudTargets(glm::ivec2 fullSize);
     void releaseCloudTargets();
     void drawClouds(const Environment& env, const CameraView& camera, const glm::mat4& viewProj, glm::ivec2 viewportSize);
+    // The cloud shadow map (clouds C2): before the shadow pass, every frame.
+    void drawCloudShadow(const Environment& env, const CameraView& camera);
+    void uploadFrameCloudMap(const Environment& env, clouds::CloudMap const*& map, glm::vec2& range);
+    std::unique_ptr<Shader> m_cloudShadowShader;
+    GLuint m_cloudShadowTex = 0, m_cloudShadowFbo = 0;
     std::unique_ptr<Shader> m_cloudShader;
     GLuint m_cloudPlace = 0, m_cloudShape = 0, m_cloudDetail = 0, m_cloudWeather = 0;
     uint32_t m_cloudWeatherVersion = ~0u;

@@ -84,6 +84,8 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
     float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
+    float4 gCloudGlow;       // rgb the city's light on the cloud base at night
+    float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -113,10 +115,44 @@ Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
 Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
+// The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
+// transmittance through the cloud layer, g coarse coverage, b base (m), a top (m).
+// One cloud density for the ground, fog, reflections and sky light (Bauer 2019).
+Texture2D tCloudShadow : register(t15);
+
 SamplerState sLinear : register(s0);
 SamplerState sPoint : register(s1);
 SamplerComparisonState sShadow : register(s2);
 SamplerState sAniso : register(s3);
+
+float3 cloudShadowSun()
+{
+    float3 s = normalize(gSunDir);
+    return normalize(float3(s.x, max(s.y, 0.08), s.z)); // a low sun: the map can't follow its shadows across the island
+}
+// How much sunlight reaches world position p past the clouds (1 = clear sky).
+float cloudShadow(float3 p)
+{
+    if (gCloudShadowInfo.z <= 0.0) return 1.0;
+    float3 sd = cloudShadowSun();
+    float3 q = p + sd * ((gCloudShadowInfo.w - p.y) / sd.y);
+    float2 uv = (q.xz - gCloudShadowInfo.xy) / gCloudShadowInfo.z;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float T = tCloudShadow.SampleLevel(sLinear, uv, 0).r;
+    float edge = smoothstep(0.5, 0.45, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+    return lerp(1.0, T, edge);
+}
+// Coarse cloud density at world position p (0 clear .. ~1 in a solid deck): fog that agrees with the clouds.
+float cloudDensity(float3 p)
+{
+    if (gCloudShadowInfo.z <= 0.0) return 0.0;
+    float2 uv = (p.xz - gCloudShadowInfo.xy) / gCloudShadowInfo.z;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 0.0;
+    float4 c = tCloudShadow.SampleLevel(sLinear, uv, 0);
+    float h = (p.y - c.b) / max(c.a - c.b, 1.0);
+    return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+}
+
 
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
@@ -2698,7 +2734,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.0;
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
@@ -3078,7 +3114,7 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
         prev = t;
         float3 rel = dir * t;
         float dens = gFogDensity * exp(-gFogFalloff * max(rel.y + gCameraPos.y, 0.0));
-        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd);
+        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd) * cloudShadow(rel + gCameraPos);
         if (gLightGrid.w > 0.5 && gVolume.y > 0.0) {
             uint2 cl = lightCluster(t * fwd, pixel);
             float3 halo = 0.0;
