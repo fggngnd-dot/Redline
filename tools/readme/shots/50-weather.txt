@@ -33,3 +33,5 @@ clouds-cirrus | Cirrus streaks at 9 km above the fair-weather cumulus: three clo
 clouds-stratocumulus-dusk | A winter stratocumulus deck over Shy Town at dusk, rolls and cells lit from below by the setting sun | --weather overcast --date 01-15 --hour 16.8 --fly-at 0 --camera 700 420 1500 20 0
 clouds-flythrough | Breaking out of a cumulus at 2 km: torn walls behind, heaps ahead, cloud water beading on the lens | --camera 1200 1800 100 20 0 --time 0 --cloud-flight 2 --lens-water 0.8 0.5
 clouds-sunset-banks | Heavy low cloud banks round the island at sunset, towers of every height catching the last light | --fly-at 0 --camera 700 120 1500 20 4 --date 12-22 --hour 16.2 --weather fair --cloud-banks 1
+clouds-thunderhead | A thunderstorm over the lake: a bulging tower under an anvil spreading downwind, rain shafts hanging below | --weather fair --storm-here --player-at 700 -9000 0 --fly-at 0 --camera 4000 1500 6000 -15 10 --hour 15
+clouds-low-deck | A sea of low cloud over Shy Town, Sentinel Tower and the tallest towers standing out of it | --fly-at 0 --camera 700 520 1500 20 -4 --date 01-15 --hour 12 --weather fair --low-deck 1

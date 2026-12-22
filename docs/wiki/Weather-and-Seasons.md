@@ -24,7 +24,10 @@
   rooms between dark and bright walls, and its heart is a white-out. Water beads on the lens (or
   windscreen) and streaks back at speed, the air buffets you, and the world below goes dull under
   the rush of air. Night clouds take the moon's light by its phase and height.
-- Cloud screenshot flags: `--clouds C`, `--cirrus A`, `--cloud-banks A` (evening banks),
+- Thunderstorms are thunderheads: a bulging tower under an anvil that spreads out downwind at
+  ~10-12 km, scud under the base and grey rain shafts down to the ground. A low deck can wrap the
+  city with only the tallest towers standing out of it (snow brings one; `--low-deck A` forces it).
+- Cloud screenshot flags: `--clouds C`, `--cirrus A`, `--cloud-banks A` (evening banks), `--low-deck A` (a low deck round the towers),
   `--into-cloud` (camera into the nearest cloud's edge), `--cloud-flight 0|1|2` (on a straight flight
   through a big cloud: entering, deep inside, breaking out), `--lens-water A [S]` (water on the lens).
 
