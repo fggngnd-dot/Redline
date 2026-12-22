@@ -537,10 +537,12 @@ bool keepClear(const World& w, glm::vec2 p, float pad)
     thread_local std::pair<uint64_t, int> lastKey;
     thread_local int lastX = 1 << 30, lastZ = 1 << 30;
     thread_local std::vector<glm::vec4> rects;
+    thread_local std::vector<float> clearings;
     const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
     if (lastWorld != &w || lastKey != w.settings().key() || lastX != bx || lastZ != bz) {
         lastWorld = &w, lastKey = w.settings().key(), lastX = bx, lastZ = bz;
         rects.clear();
+        clearings.clear();
         const int maxBlock = w.settings().chunksPerSide * w.settings().blocksPerChunk - 1;
         for (int dz = -1; dz <= 1; ++dz)
             for (int dx = -1; dx <= 1; ++dx) {
@@ -550,14 +552,21 @@ bool keepClear(const World& w, glm::vec2 p, float pad)
                 for (const Site& s : sitesInBlock(w, x, z))
                     for (const Box& c : s.cuts) {
                         const redline::Bounds b = s.worldBox(c);
+                        // The bunker's ground was grubbed out round its headhouse and hatch: no tree's
+                        // crown leans over them (trees ask with a pad of 5 m or more; grass and bushes don't).
+                        const float clearing = s.kind == SiteKind::Bunker ? 8.0f : 0.0f;
                         rects.push_back({b.min.x, b.min.z, b.max.x, b.max.z});
+                        clearings.push_back(clearing);
                     }
             }
     }
     const float m = pad + 0.6f;
-    for (const glm::vec4& r : rects)
-        if (p.x > r.x - m && p.x < r.z + m && p.y > r.y - m && p.y < r.w + m)
+    for (size_t i = 0; i < rects.size(); ++i) {
+        const glm::vec4& r = rects[i];
+        const float mm = m + (pad >= 5.0f ? clearings[i] : 0.0f);
+        if (p.x > r.x - mm && p.x < r.z + mm && p.y > r.y - mm && p.y < r.w + mm)
             return true;
+    }
     return false;
 }
 

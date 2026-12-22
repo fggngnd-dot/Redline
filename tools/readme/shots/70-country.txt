@@ -4,6 +4,9 @@ kaskaw-point | Kaskaw Point Nuclear Generating Station | --player-at 5800 1250 4
 country-road | A country road at golden hour | --time 1 --player-at 946 4600 0 --camera 946 18 4700 0 -4
 skyline-from-afar | Shy Town from the west at golden hour: the Loop, the neighbourhoods, the farmland | --time 1 --nopeople --camera -3000 700 -2000 111 -9
 storm-cellar | A farm storm cellar under its grassed mound, doors thrown open | --time 0 --ug-at cellar --ug-open --camera -2688.0 15.0 -8643.0 215 -30
-bunker-hall-dark | The Halloway Hill fallout bunker with the generator off: only the red battery lamps | --time 0 --ug-at bunker --camera -2998.2 1.75 283.2 255 -10
-bunker-hall-lit | The same hall once the diesel's running: bunks, the mess table, the doors to the generator room | --time 0 --ug-at bunker --ug-lit --camera -2998.2 1.75 283.2 255 -10
-bunker-generator | The bunker's diesel generator room | --time 0 --ug-at bunker --ug-lit --camera -3001.2 1.75 285.0 250 -22
+bunker-hall-dark | The Halloway Hill fallout bunker with the generator off: only the red battery lamps | --time 0 --ug-at bunker --camera -2997.3 1.8 280.0 270 -8
+bunker-hall-lit | The same hall once the diesel's running: bunks, the mess table, the doors to the generator room | --time 0 --ug-at bunker --ug-lit --camera -2997.3 1.8 280.0 270 -8
+bunker-generator | The bunker's standby diesel set, its gauges, the exhaust riser and the switchboard | --time 0 --ug-at bunker --ug-lit --camera -3002.4 1.75 284.7 218 -15
+bunker-stores | The bunker's stores: tinned food, survival crackers, medical cartons, the locked cage | --time 0 --ug-at bunker --ug-lit --camera -2999.4 1.8 276.2 0 -18
+bunker-water | Shelter water drums and ration crates by the stores door | --time 0 --ug-at bunker --ug-lit --camera -3001.8 1.8 279.0 45 -20
+storm-cellar-inside | Inside a storm cellar by lantern light: a farm's canning on the shelves | --time 0 --ug-at cellar --ug-lit --camera -2692.0 11.3 -8634.0 180 -12

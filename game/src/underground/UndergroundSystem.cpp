@@ -472,10 +472,10 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
             if (cellar) {
                 // Daylight down the steps while the doors are open; the lantern's glow when lit.
                 const float day = outerOpen ? daylight * (r == 0 ? 0.45f : 0.1f) : 0.0f;
-                light = glm::vec3(0.85f, 0.88f, 0.95f) * day + (l.lantern ? glm::vec3(1.0f, 0.66f, 0.36f) * 0.42f * flick : glm::vec3(0.0f));
+                light = glm::vec3(0.85f, 0.88f, 0.95f) * day + (l.lantern ? glm::vec3(1.0f, 0.66f, 0.36f) * 0.75f * flick : glm::vec3(0.0f));
             } else {
                 // The tubes, or the red battery lamps' faint glow; daylight only at the top.
-                light = glm::vec3(0.82f, 0.88f, 0.92f) * 0.55f * l.power + glm::vec3(0.02f, 0.002f, 0.002f);
+                light = glm::vec3(0.82f, 0.88f, 0.92f) * 0.85f * l.power + glm::vec3(0.02f, 0.002f, 0.002f);
                 if (r == 0 && outerOpen)
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.35f;
             }
@@ -493,7 +493,7 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
             case LightKind::Lantern:
                 if (!l.lantern)
                     continue;
-                L.color = glm::vec3(1.0f, 0.62f, 0.3f) * 7.0f * flick;
+                L.color = glm::vec3(1.0f, 0.62f, 0.3f) * 10.0f * flick;
                 break;
             case LightKind::Tube: {
                 if (l.power <= 0.01f)

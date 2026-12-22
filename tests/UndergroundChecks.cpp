@@ -149,6 +149,14 @@ int main()
     std::printf("The holes in the ground:\n");
     check(groundLeftInCut(w, *cellar, cellar->cuts.front()) == 0, "no ground over the cellar's steps (triangles)",
           groundLeftInCut(w, *cellar, cellar->cuts.front()));
+    {
+        // The props come from the Blender kit, and every lamp has something to glow.
+        const redline::MeshData tubes = glowMesh(*bunkerSite, LightKind::Tube), lantern = glowMesh(*cellar, LightKind::Lantern);
+        check(tubes.indices.size() > 1000, "the bunker's tubes glow (triangles)", double(tubes.indices.size() / 3));
+        check(lantern.indices.size() > 100, "the lantern's globe and flame glow (triangles)", double(lantern.indices.size() / 3));
+        const redline::MeshData door = doorMesh(bunkerSite->doors.front());
+        check(door.indices.size() > 3000, "the headhouse door is the kit's steel leaf (triangles)", double(door.indices.size() / 3));
+    }
     check(groundLeftInCut(w, *bunkerSite, bunkerSite->cuts.front()) == 0, "no ground inside the headhouse (triangles)",
           groundLeftInCut(w, *bunkerSite, bunkerSite->cuts.front()));
 

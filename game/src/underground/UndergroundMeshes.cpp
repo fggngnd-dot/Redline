@@ -15,12 +15,17 @@
 #include "Random.h"
 #include "Surfaces.h"
 #include "World.h"
+#include "gear/GearProps.h"
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <redline/MeshBuilder.h>
+#include <redline/Textures.h>
 
 namespace sandbox::underground {
 
@@ -32,6 +37,7 @@ using redline::Vertex;
 namespace {
 
 constexpr float kPi = 3.14159265f;
+constexpr float kLanternFlame = 0.112f; // the kit lantern's flame, above its foot
 
 // Civil-defence paint: institutional green up to the dado, cream above.
 const glm::vec3 kDado{0.36f, 0.46f, 0.39f};
@@ -84,6 +90,17 @@ void shell(MeshBuilder& mb, const Box& room, const std::vector<Box>& openings, c
                     vs.push_back(std::clamp(o.hi[j], room.lo[j], room.hi[j]));
                 }
             const bool wall = axis != 1;
+            // Inside, the walls run 3 cm past the floor and ceiling, so the corner seams never open
+            // onto what's behind them (a hair-thin line of fog or sea showed there).
+            if (wall && !outward && !(skipFaces & (3u << 2))) { // (closed rooms: not the cellar's arch or stair well)
+                std::vector<float>& ys = i == 1 ? us : vs;
+                for (float& y : ys) {
+                    if (std::abs(y - room.lo.y) < 1e-4f)
+                        y = room.lo.y - 0.03f;
+                    else if (std::abs(y - room.hi.y) < 1e-4f)
+                        y = room.hi.y + 0.03f;
+                }
+            }
             // The paint line on the walls (y is axis 1: i or j).
             if (wall && paint.dado > 0.0f) {
                 const float y = room.lo.y + paint.dado;
@@ -185,45 +202,112 @@ void ladder(MeshBuilder& mb, glm::vec3 base, glm::vec3 across, float height, con
         cylinderAlong(mb, a + glm::vec3(0, y, 0), b + glm::vec3(0, y, 0), 0.016f, colour, Material::Plain, 6);
 }
 
-// Shelves of jars and cans along a wall (x0..x1 at depth z0..z1): `levels` boards.
-void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t seed, bool jars)
+// ---- The prop kit -----------------------------------------------------------------------------
+// Water drums, cracker tins, crates, cartons, cans, jars, the lantern, the diesel set, the shelter
+// sign and the steel door, modelled in Blender (tools/blender/make_underground_kit.py ->
+// assets/models/underground/underground_kit.gltf). Each item's front looks +z, its origin on the
+// floor at the middle of its footprint. Metal parts become Plain: underground everything is lit by
+// the room's light, and the shader's metal has no diffuse to take it.
+const MeshData* kitMesh(const std::string& name)
+{
+    static std::once_flag once;
+    static std::unordered_map<std::string, MeshData> kit;
+    std::call_once(once, [] {
+        if (!gear::GearProps::loadKit(redline::assetPath("models/underground/underground_kit.gltf"), kit))
+            kit.clear();
+        for (auto& [n, md] : kit)
+            for (Vertex& v : md.vertices)
+                if (v.material == float(Material::Metal)) {
+                    v.material = float(Material::Plain);
+                    v.uv = glm::vec2(0.0f);
+                    v.color *= 0.8f;
+                }
+    });
+    auto it = kit.find(name);
+    return it == kit.end() || it->second.empty() ? nullptr : &it->second;
+}
+
+// Turns a kit item's front (+z) to look along `facing` (level).
+glm::mat3 facingTurn(glm::vec3 facing)
+{
+    facing.y = 0.0f;
+    facing = glm::length(facing) > 1e-4f ? glm::normalize(facing) : glm::vec3(0, 0, 1);
+    return glm::mat3(glm::cross(glm::vec3(0, 1, 0), facing), glm::vec3(0, 1, 0), facing);
+}
+
+// Puts one kit item down at `at` (its foot), front toward `facing`. False if the kit isn't there.
+bool prop(MeshBuilder& mb, const std::string& name, glm::vec3 at, glm::vec3 facing = {0, 0, 1})
+{
+    const MeshData* md = kitMesh(name);
+    if (!md)
+        return false;
+    mb.append(*md, facingTurn(facing), at);
+    return true;
+}
+
+// Shelves of jars and cans along a wall (lo..hi): `levels` boards, the goods' fronts toward
+// `facing` (into the room). Home canning in a cellar, shelter stores in a bunker.
+void shelves(MeshBuilder& mb, glm::vec3 lo, glm::vec3 hi, int levels, uint64_t seed, bool jars, glm::vec3 facing)
 {
     Random r(seed);
     const int tex = surfaces().wood;
-    for (float x : {lo.x, hi.x - 0.04f})
-        solid(mb, {x, lo.y, lo.z}, {x + 0.04f, hi.y, hi.z}, kWood, Material::Plain, tex);
+    const bool alongX = (hi.x - lo.x) >= (hi.z - lo.z);
+    const glm::vec3 run = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+    const float len = alongX ? hi.x - lo.x : hi.z - lo.z, depth = alongX ? hi.z - lo.z : hi.x - lo.x;
+    // The uprights at both ends.
+    for (float t : {0.0f, len - 0.04f}) {
+        const glm::vec3 a = lo + run * t, b = glm::vec3(alongX ? a.x + 0.04f : hi.x, hi.y, alongX ? hi.z : a.z + 0.04f);
+        solid(mb, a, b, kWood, Material::Plain, tex);
+    }
+    static const char* kJars[] = {"jar_tomato", "jar_peach", "jar_bean", "jar_pickle", "jar_jam", "jar_corn", "jar_beet", "jar_pear"};
+    static const char* kCans[] = {"can_tomato", "can_beans", "can_milk", "can_meat"};
     for (int k = 0; k < levels; ++k) {
         const float y = lo.y + 0.12f + (hi.y - lo.y - 0.2f) * float(k) / float(std::max(levels - 1, 1));
         solid(mb, {lo.x, y - 0.025f, lo.z}, {hi.x, y, hi.z}, kWood, Material::Plain, tex);
         if (k == levels - 1 && levels > 1)
             continue; // the top board stays clear
-        // What stands on it.
-        float x = lo.x + 0.08f;
-        while (x < hi.x - 0.14f) {
-            const float w = jars ? r.range(0.08f, 0.11f) : r.range(0.07f, 0.12f);
-            const float h = jars ? r.range(0.14f, 0.24f) : r.range(0.10f, 0.16f);
-            const float d = (hi.z - lo.z);
-            const float z = lo.z + d * r.range(0.2f, 0.5f);
-            if (!r.chance(0.12f)) {
-                glm::vec3 c;
-                if (jars) {
-                    // Home canning: peaches, beans, beets, tomatoes, pickles.
-                    static const glm::vec3 kJar[] = {{0.62f, 0.42f, 0.20f}, {0.30f, 0.38f, 0.20f}, {0.32f, 0.10f, 0.13f},
-                                                     {0.55f, 0.20f, 0.12f}, {0.42f, 0.45f, 0.24f}};
-                    c = kJar[r.range(0, 4)];
-                    mb.cylinder({x + w * 0.5f, y, z}, w * 0.5f, h, c, Material::Plain, 8);
-                    mb.cylinder({x + w * 0.5f, y + h, z}, w * 0.42f, 0.02f, {0.7f, 0.66f, 0.5f}, Material::Plain, 8); // the lid
-                } else {
-                    static const glm::vec3 kCan[] = {{0.58f, 0.57f, 0.54f}, {0.52f, 0.20f, 0.16f}, {0.25f, 0.32f, 0.45f},
-                                                     {0.62f, 0.56f, 0.34f}, {0.28f, 0.36f, 0.25f}};
-                    c = kCan[r.range(0, 4)];
-                    if (r.chance(0.5f))
-                        mb.cylinder({x + w * 0.5f, y, z}, w * 0.5f, h, c, Material::Plain, 8);
-                    else
-                        solid(mb, {x, y, z - w * 0.6f}, {x + w * 1.3f, y + h * 1.2f, z + w * 0.6f}, c * 0.9f);
-                }
+        // What stands on it: runs of one kind, as people shelve them.
+        const glm::vec3 mid = glm::vec3(alongX ? 0.0f : (lo.x + hi.x) * 0.5f, y, alongX ? (lo.z + hi.z) * 0.5f : 0.0f);
+        float t = 0.07f;
+        while (t < len - 0.1f) {
+            std::string name;
+            float w = 0.0f, deep = 0.0f;
+            int count = 1;
+            if (jars) {
+                name = kJars[r.range(0, 7)];
+                w = 0.095f, deep = 0.1f, count = r.range(2, 6);
+            } else {
+                const float pick = r.range(0.0f, 1.0f);
+                if (pick < 0.55f)
+                    name = kCans[r.range(0, 3)], w = 0.165f, deep = 0.17f, count = r.range(2, 5);
+                else if (pick < 0.8f)
+                    name = "cracker_tin", w = 0.31f, deep = 0.31f, count = r.range(1, 2);
+                else
+                    name = "med_carton", w = 0.47f, deep = 0.32f, count = 1;
             }
-            x += w + r.range(0.01f, 0.04f);
+            if (deep > depth - 0.02f)
+                break;
+            for (int c = 0; c < count && t + w < len - 0.04f; ++c) {
+                if (!r.chance(0.08f)) {
+                    // Set back from the board's front edge a little, each one turned a touch.
+                    const float back = (depth - deep) * r.range(0.25f, 0.6f) + deep * 0.5f;
+                    glm::vec3 at = (alongX ? glm::vec3(lo.x + t + w * 0.5f, y, 0.0f) : glm::vec3(0.0f, y, lo.z + t + w * 0.5f));
+                    const glm::vec3 front = alongX ? glm::vec3(0, 0, facing.z) : glm::vec3(facing.x, 0, 0);
+                    if (alongX)
+                        at.z = mid.z + (depth * 0.5f - back) * (front.z > 0 ? 1.0f : -1.0f);
+                    else
+                        at.x = mid.x + (depth * 0.5f - back) * (front.x > 0 ? 1.0f : -1.0f);
+                    const float twist = r.range(-0.25f, 0.25f);
+                    const glm::vec3 f = glm::normalize(front + run * twist);
+                    if (!prop(mb, name, at, f))
+                        mb.cylinder(at, w * 0.45f, 0.15f, {0.55f, 0.5f, 0.4f}, Material::Plain, 8); // (no kit: a stand-in)
+                    // A second can on top, now and then.
+                    if (name.rfind("can_", 0) == 0 && r.chance(0.35f))
+                        prop(mb, kCans[r.range(0, 3)], at + glm::vec3(0, 0.18f, 0), f);
+                }
+                t += w + r.range(0.004f, 0.02f);
+            }
+            t += r.range(0.02f, 0.08f);
         }
     }
 }
@@ -253,7 +337,17 @@ void tubeFitting(MeshBuilder& mb, const Lamp& l)
 {
     const glm::vec3 h = l.lineHalf;
     const glm::vec3 across = std::abs(h.x) > std::abs(h.z) ? glm::vec3(0, 0, 0.09f) : glm::vec3(0.09f, 0, 0);
-    solid(mb, l.at - h - across + glm::vec3(0, 0.03f, 0), l.at + h + across + glm::vec3(0, 0.1f, 0), {0.86f, 0.86f, 0.82f});
+    // The housing (a white steel channel) above the tubes, the end caps that hold them, the hanger rods.
+    // (Grey enamel, not white: against it the lit tubes read as light, not as more white paint.)
+    solid(mb, l.at - h - across + glm::vec3(0, 0.03f, 0), l.at + h + across + glm::vec3(0, 0.09f, 0), {0.42f, 0.43f, 0.41f});
+    const glm::vec3 dir = glm::normalize(h);
+    for (float e : {-1.0f, 1.0f}) {
+        const glm::vec3 c = l.at + h * e;
+        solid(mb, c - across * 0.8f - dir * 0.02f + glm::vec3(0, -0.03f, 0), c + across * 0.8f + dir * 0.02f + glm::vec3(0, 0.03f, 0),
+              {0.36f, 0.37f, 0.35f});
+        cylinderAlong(mb, l.at + h * e * 0.7f + glm::vec3(0, 0.09f, 0), l.at + h * e * 0.7f + glm::vec3(0, 0.4f, 0), 0.006f, kSteel,
+                      Material::Plain, 4);
+    }
 }
 
 // ---- The storm cellar --------------------------------------------------------------------
@@ -395,18 +489,23 @@ void buildCellar(MeshBuilder& mb, const World& w, const Site& s, bool far)
                 solid(mb, {std::min(xa, xb) + 0.05f, F, z}, {std::max(xa, xb) - 0.05f, F + 0.42f, z + 0.08f}, kWood * 0.8f, Material::Plain,
                       sf.wood);
         }
-        shelves(mb, {-hw + 0.05f, F, z1 - 0.38f}, {hw - 0.05f, F + 1.9f, z1 - 0.02f}, 5, hashOf(s.id, 3), true);
+        shelves(mb, {-hw + 0.05f, F, z1 - 0.38f}, {hw - 0.05f, F + 1.9f, z1 - 0.02f}, 5, hashOf(s.id, 3), true, {0, 0, -1});
         // Water jugs, a crate of supplies, the battery radio, a broom.
         for (int k = 0; k < 3; ++k)
             mb.cylinder({-hw + 0.25f + 0.24f * float(k), F, z0 + 0.25f}, 0.1f, 0.32f, {0.85f, 0.88f, 0.9f}, Material::Plain, 10);
-        solid(mb, {hw - 0.7f, F, z0 + 0.1f}, {hw - 0.1f, F + 0.4f, z0 + 0.5f}, kWood * 0.9f, Material::Plain, sf.wood);
+        if (!prop(mb, "ration_crate", {hw - 0.42f, F, z0 + 0.32f}, {0, 0, 1}))
+            solid(mb, {hw - 0.7f, F, z0 + 0.1f}, {hw - 0.1f, F + 0.4f, z0 + 0.5f}, kWood * 0.9f, Material::Plain, sf.wood);
         solid(mb, {hw - 0.4f, F + 0.47f, z0 + 1.3f}, {hw - 0.12f, F + 0.65f, z0 + 1.42f}, {0.18f, 0.17f, 0.16f});
         // The lantern on its hook (the flame is glowMesh's).
         const Lamp& l = s.lamps.front();
-        cylinderAlong(mb, l.at + glm::vec3(0, 0.35f, 0), {l.at.x, apex - 0.02f, l.at.z}, 0.008f, kSteel, Material::Plain, 4);
-        mb.cylinder(l.at - glm::vec3(0, 0.12f, 0), 0.075f, 0.06f, {0.35f, 0.10f, 0.08f}, Material::Plain, 10); // the fount
-        mb.cylinder(l.at - glm::vec3(0, 0.06f, 0), 0.055f, 0.16f, {0.72f, 0.70f, 0.60f}, Material::Plain, 10); // the globe
-        mb.cylinder(l.at + glm::vec3(0, 0.1f, 0), 0.06f, 0.05f, {0.35f, 0.10f, 0.08f}, Material::Plain, 10);
+        cylinderAlong(mb, l.at + glm::vec3(0, 0.25f, 0), {l.at.x, apex - 0.02f, l.at.z}, 0.008f, kSteel, Material::Plain, 4);
+        if (prop(mb, "lantern", l.at - glm::vec3(0, kLanternFlame, 0), {0, 0, -1})) {
+            prop(mb, "lantern.globe", l.at - glm::vec3(0, kLanternFlame, 0), {0, 0, -1});
+        } else {
+            mb.cylinder(l.at - glm::vec3(0, 0.12f, 0), 0.075f, 0.06f, {0.35f, 0.10f, 0.08f}, Material::Plain, 10); // the fount
+            mb.cylinder(l.at - glm::vec3(0, 0.06f, 0), 0.055f, 0.16f, {0.72f, 0.70f, 0.60f}, Material::Plain, 10); // the globe
+            mb.cylinder(l.at + glm::vec3(0, 0.1f, 0), 0.06f, 0.05f, {0.35f, 0.10f, 0.08f}, Material::Plain, 10);
+        }
         // The vent's inside end.
         mb.cylinder({0.6f, -0.2f, z1 - 0.6f}, 0.07f, 0.2f, {0.3f, 0.31f, 0.3f}, Material::Plain, 8);
     }
@@ -440,23 +539,10 @@ void buildBunker(MeshBuilder& mb, const World& w, const Site& s, bool far)
         solid(mb, {2.1f, -0.2f, 2.7f}, {2.7f, 0.15f, 3.3f}, {0.55f, 0.54f, 0.50f}, Material::Concrete, sf.concrete);
         cylinderAlong(mb, {-1.2f, 2.95f, 4.6f}, {-1.2f, 8.5f, 4.6f}, 0.035f, {0.5f, 0.5f, 0.48f}, Material::Plain, 6);
         cylinderAlong(mb, {-1.2f, 8.5f, 4.6f}, {-1.2f, 11.0f, 4.6f}, 0.008f, {0.6f, 0.6f, 0.58f}, Material::Plain, 4);
-        // The fallout shelter sign over the door: a black disc, three yellow triangles.
-        {
+        // The fallout shelter sign over the door (Blender kit: yellow enamel, the disc and three triangles).
+        if (!prop(mb, "shelter_sign", {0.0f, 2.43f - 0.0f, -0.002f}, {0, 0, -1})) {
             const glm::vec3 c{0.0f, 2.42f, -0.012f};
-            const int n = 20;
-            const float r = 0.24f;
-            for (int k = 0; k < n; ++k) {
-                const float a0 = 2.0f * kPi * float(k) / float(n), a1 = 2.0f * kPi * float(k + 1) / float(n);
-                mb.triangle(c, c + glm::vec3(std::cos(a1) * r, std::sin(a1) * r, 0), c + glm::vec3(std::cos(a0) * r, std::sin(a0) * r, 0),
-                            {0.05f, 0.05f, 0.05f}, Material::Plain);
-            }
-            for (int k = 0; k < 3; ++k) {
-                const float a = kPi * 0.5f + 2.0f * kPi * float(k) / 3.0f;
-                const glm::vec3 d{std::cos(a), std::sin(a), 0.0f}, t{-d.y, d.x, 0.0f};
-                const glm::vec3 tip = c + glm::vec3(0, 0, -0.003f) + d * 0.03f;
-                const glm::vec3 b0 = tip + d * 0.19f + t * 0.11f, b1 = tip + d * 0.19f - t * 0.11f;
-                mb.triangle(tip, b1, b0, {0.95f, 0.78f, 0.10f}, Material::Plain);
-            }
+            solid(mb, c - glm::vec3(0.25f, 0.18f, 0.0f), c + glm::vec3(0.25f, 0.18f, 0.01f), {0.95f, 0.74f, 0.08f});
         }
         // The escape hatch's collar in the woods (the lid is a door).
         const glm::vec3 col{0.45f, 0.45f, 0.42f};
@@ -484,12 +570,15 @@ void buildBunker(MeshBuilder& mb, const World& w, const Site& s, bool far)
         {{-33.05f, F, -0.6f}, {-32.95f, F + 2.0f, 0.6f}},  // ... into the ladder shaft
         {{-34.1f, -0.1f, -0.6f}, {-33.0f, 0.2f, 0.6f}},    // the ladder shaft's top
     };
-    // Steel sills across every doorway at floor level (and over the floors' seams there).
+    // Every doorway's floor is one poured strip with the rooms' floors either side (same grey, same
+    // texture, 2 mm proud so it never flickers against them): it covers the seams where the rooms'
+    // floors meet, so nothing below ever shows through, and reads as plain floor.
     for (const Box& o : openings)
         if (o.lo.y <= F + 0.01f) {
             const bool alongX = (o.hi.x - o.lo.x) < (o.hi.z - o.lo.z); // the wall it passes runs along z
             const glm::vec3 grow = alongX ? glm::vec3(0.12f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.12f);
-            solid(mb, {o.lo.x - grow.x, F, o.lo.z - grow.z}, {o.hi.x + grow.x, F + 0.012f, o.hi.z + grow.z}, kSteel * 0.7f);
+            solid(mb, {o.lo.x - grow.x, F - 0.1f, o.lo.z - grow.z}, {o.hi.x + grow.x, F + 0.002f, o.hi.z + grow.z}, kFloorGrey,
+                  Material::Plain, sf.concrete);
         }
     // The side rooms' doorways through the hall's 0.3 m walls; floors across the tunnel's ends.
     reveal(mb, {{-23.1f, F, 4.0f}, {-22.1f, F + 2.1f, 4.3f}}, kRawConcrete, concrete);
@@ -619,11 +708,29 @@ void buildBunker(MeshBuilder& mb, const World& w, const Site& s, bool far)
         solid(mb, {-27.6f, F + 1.5f, -3.8f}, {-27.25f, F + 2.2f, -1.0f}, {0.72f, 0.70f, 0.62f});
         mb.cylinder({-27.3f, F + 1.0f, -2.6f}, 0.1f, 0.2f, {0.55f, 0.56f, 0.56f}, Material::Plain, 10); // a coffee pot
         // Water drums and a ration crate stack in the south-east corner.
-        for (int k = 0; k < 4; ++k)
-            mb.cylinder({-18.2f - 0.62f * float(k % 2), F, -3.4f + 0.62f * float(k / 2)}, 0.29f, 0.88f, {0.16f, 0.24f, 0.36f},
-                        Material::Plain, 14);
-        for (int k = 0; k < 3; ++k)
-            solid(mb, {-20.4f, F + 0.36f * float(k), -3.95f}, {-19.6f, F + 0.36f * float(k + 1) - 0.01f, -3.4f}, kOlive);
+        // (17.5-gallon drums, two high; the crates three high.)
+        {
+            Random r(hashOf(s.id, 14));
+            bool kit = true;
+            for (int k = 0; k < 6 && kit; ++k) {
+                const int col = k % 3, row = (k % 6) / 3;
+                const glm::vec3 at{-18.05f - 0.41f * float(row), F, -3.75f + 0.41f * float(col)}; // clear of the stores' door
+                kit = prop(mb, "water_drum", at, glm::normalize(glm::vec3(-1.0f, 0, 0.5f + r.range(-0.4f, 0.4f))));
+                if (kit && k < 3)
+                    prop(mb, "water_drum", at + glm::vec3(0, 0.59f, 0), glm::normalize(glm::vec3(-1.0f, 0, 0.5f + r.range(-0.4f, 0.4f))));
+            }
+            for (int k = 0; k < 3 && kit; ++k)
+                prop(mb, "ration_crate", {-21.05f + r.range(-0.03f, 0.03f), F + 0.352f * float(k), -3.72f}, {0, 0, 1});
+            if (kit)
+                prop(mb, "cracker_tin", {-20.4f, F, -3.7f}, glm::normalize(glm::vec3(-0.3f, 0, 1)));
+            if (!kit) {
+                for (int k = 0; k < 4; ++k)
+                    mb.cylinder({-18.2f - 0.62f * float(k % 2), F, -3.4f + 0.62f * float(k / 2)}, 0.29f, 0.88f, {0.16f, 0.24f, 0.36f},
+                                Material::Plain, 14);
+                for (int k = 0; k < 3; ++k)
+                    solid(mb, {-20.4f, F + 0.36f * float(k), -3.95f}, {-19.6f, F + 0.36f * float(k + 1) - 0.01f, -3.4f}, kOlive);
+            }
+        }
         // The map of Kaskaw County on the east wall, the clock above the door.
         solid(mb, {-17.62f, F + 1.1f, 1.6f}, {-17.6f, F + 2.4f, 3.6f}, {0.86f, 0.84f, 0.74f});
         solid(mb, {-17.64f, F + 1.25f, 1.8f}, {-17.62f, F + 2.25f, 3.4f}, {0.55f, 0.68f, 0.52f});
@@ -640,62 +747,85 @@ void buildBunker(MeshBuilder& mb, const World& w, const Site& s, bool far)
     {
         shell(mb, {{-25.6f, F, 4.3f}, {-19.6f, F + 2.8f, 8.6f}}, openings, p);
         const glm::vec3 g = s.generator;
-        const glm::vec3 olive{0.20f, 0.25f, 0.18f}, oliveDark{0.15f, 0.19f, 0.14f}, black{0.07f, 0.07f, 0.07f};
-        // The skid on four rubber mounts, the battery strapped to it.
-        solid(mb, {g.x - 1.25f, F + 0.06f, g.z - 0.5f}, {g.x + 1.25f, F + 0.2f, g.z - 0.4f}, black);
-        solid(mb, {g.x - 1.25f, F + 0.06f, g.z + 0.4f}, {g.x + 1.25f, F + 0.2f, g.z + 0.5f}, black);
-        for (float x : {g.x - 1.0f, g.x + 1.0f})
-            for (float z : {g.z - 0.45f, g.z + 0.45f})
-                mb.cylinder({x, F, z}, 0.07f, 0.06f, {0.05f, 0.05f, 0.05f}, Material::Plain, 8);
-        solid(mb, {g.x - 1.25f, F + 0.06f, g.z - 0.4f}, {g.x + 1.25f, F + 0.1f, g.z + 0.4f}, black * 1.4f);
-        solid(mb, {g.x + 0.6f, F + 0.1f, g.z + 0.18f}, {g.x + 0.95f, F + 0.32f, g.z + 0.38f}, {0.1f, 0.1f, 0.11f}); // battery
-        // The engine: crankcase and sump, the block, two cylinder heads under rocker covers.
-        solid(mb, {g.x - 0.85f, F + 0.2f, g.z - 0.28f}, {g.x + 0.35f, F + 0.42f, g.z + 0.28f}, oliveDark);
-        solid(mb, {g.x - 0.85f, F + 0.42f, g.z - 0.34f}, {g.x + 0.35f, F + 0.92f, g.z + 0.34f}, olive);
-        for (int k = 0; k < 2; ++k) {
-            const float x0 = g.x - 0.8f + 0.58f * float(k);
-            solid(mb, {x0, F + 0.92f, g.z - 0.26f}, {x0 + 0.52f, F + 1.04f, g.z + 0.26f}, oliveDark);
-            solid(mb, {x0 + 0.03f, F + 1.04f, g.z - 0.2f}, {x0 + 0.49f, F + 1.12f, g.z + 0.2f}, {0.30f, 0.31f, 0.29f});
+        // The set (Blender kit): its panel toward the door (-z), the radiator toward the room's east end.
+        // Its exhaust leaves the manifold at kit (0.05, 1.18, 0.3): turned, (-0.05, 1.18, -0.3).
+        if (prop(mb, "genset", {g.x, F, g.z}, {0, 0, -1})) {
+            const glm::vec3 ex{g.x - 0.05f, F + 1.18f, g.z - 0.3f};
+            cylinderAlong(mb, ex, ex + glm::vec3(0, 0.12f, 0), 0.062f, {0.25f, 0.24f, 0.22f}, Material::Plain, 12); // the flex section
+            cylinderAlong(mb, ex + glm::vec3(0, 0.12f, 0), {ex.x, F + 2.8f, ex.z}, 0.085f, {0.55f, 0.54f, 0.50f}, Material::Plain, 12);
+            for (float y : {F + 1.6f, F + 2.2f}) // lagging bands
+                cylinderAlong(mb, {ex.x, y, ex.z}, {ex.x, y + 0.03f, ex.z}, 0.09f, kSteel, Material::Plain, 12);
+            // Power: the set's cable comes off its skid at the west end into a conduit, up the wall to
+            // the switchboard, and from there along the ceiling to the hall.
+            const float wx = -25.58f;
+            solid(mb, {wx, F, g.z + 0.4f}, {wx + 0.06f, F + 0.08f, g.z + 0.55f}, kSteel * 0.8f);
+            cylinderAlong(mb, {wx + 0.05f, F + 0.04f, g.z + 0.47f}, {wx + 0.05f, F + 1.3f, g.z + 0.47f}, 0.03f, kSteel, Material::Plain, 8);
+            solid(mb, {wx, F + 1.3f, g.z + 0.1f}, {wx + 0.18f, F + 2.0f, g.z + 0.85f}, {0.30f, 0.33f, 0.29f}); // the switchboard
+            solid(mb, {wx + 0.18f, F + 1.75f, g.z + 0.35f}, {wx + 0.2f, F + 1.9f, g.z + 0.6f}, {0.85f, 0.84f, 0.78f});
+            cylinderAlong(mb, {wx + 0.2f, F + 1.55f, g.z + 0.3f}, {wx + 0.26f, F + 1.55f, g.z + 0.3f}, 0.03f, {0.08f, 0.08f, 0.08f},
+                          Material::Plain, 8); // the changeover handle's boss
+            solid(mb, {wx + 0.25f, F + 1.45f, g.z + 0.28f}, {wx + 0.28f, F + 1.6f, g.z + 0.32f}, {0.6f, 0.08f, 0.06f});
+            cylinderAlong(mb, {wx + 0.09f, F + 2.0f, g.z + 0.47f}, {wx + 0.09f, F + 2.7f, g.z + 0.47f}, 0.03f, kSteel, Material::Plain, 8);
+            cylinderAlong(mb, {wx + 0.09f, F + 2.7f, g.z + 0.47f}, {-23.4f, F + 2.7f, g.z + 0.47f}, 0.03f, kSteel, Material::Plain, 8);
+            cylinderAlong(mb, {-23.4f, F + 2.7f, g.z + 0.47f}, {-23.4f, F + 2.7f, 4.0f}, 0.03f, kSteel, Material::Plain, 8);
+        } else {
+            const glm::vec3 olive{0.20f, 0.25f, 0.18f}, oliveDark{0.15f, 0.19f, 0.14f}, black{0.07f, 0.07f, 0.07f};
+            // The skid on four rubber mounts, the battery strapped to it.
+            solid(mb, {g.x - 1.25f, F + 0.06f, g.z - 0.5f}, {g.x + 1.25f, F + 0.2f, g.z - 0.4f}, black);
+            solid(mb, {g.x - 1.25f, F + 0.06f, g.z + 0.4f}, {g.x + 1.25f, F + 0.2f, g.z + 0.5f}, black);
+            for (float x : {g.x - 1.0f, g.x + 1.0f})
+                for (float z : {g.z - 0.45f, g.z + 0.45f})
+                    mb.cylinder({x, F, z}, 0.07f, 0.06f, {0.05f, 0.05f, 0.05f}, Material::Plain, 8);
+            solid(mb, {g.x - 1.25f, F + 0.06f, g.z - 0.4f}, {g.x + 1.25f, F + 0.1f, g.z + 0.4f}, black * 1.4f);
+            solid(mb, {g.x + 0.6f, F + 0.1f, g.z + 0.18f}, {g.x + 0.95f, F + 0.32f, g.z + 0.38f}, {0.1f, 0.1f, 0.11f}); // battery
+            // The engine: crankcase and sump, the block, two cylinder heads under rocker covers.
+            solid(mb, {g.x - 0.85f, F + 0.2f, g.z - 0.28f}, {g.x + 0.35f, F + 0.42f, g.z + 0.28f}, oliveDark);
+            solid(mb, {g.x - 0.85f, F + 0.42f, g.z - 0.34f}, {g.x + 0.35f, F + 0.92f, g.z + 0.34f}, olive);
+            for (int k = 0; k < 2; ++k) {
+                const float x0 = g.x - 0.8f + 0.58f * float(k);
+                solid(mb, {x0, F + 0.92f, g.z - 0.26f}, {x0 + 0.52f, F + 1.04f, g.z + 0.26f}, oliveDark);
+                solid(mb, {x0 + 0.03f, F + 1.04f, g.z - 0.2f}, {x0 + 0.49f, F + 1.12f, g.z + 0.2f}, {0.30f, 0.31f, 0.29f});
+            }
+            // Exhaust manifold down one side, injector lines and the fuel filter on the other.
+            solid(mb, {g.x - 0.8f, F + 0.78f, g.z + 0.34f}, {g.x + 0.3f, F + 0.88f, g.z + 0.42f}, {0.30f, 0.22f, 0.17f});
+            for (int k = 0; k < 4; ++k)
+                cylinderAlong(mb, {g.x - 0.65f + 0.28f * float(k), F + 1.0f, g.z - 0.22f}, {g.x - 0.65f + 0.28f * float(k), F + 0.7f, g.z - 0.38f},
+                              0.008f, kSteel, Material::Plain, 5);
+            mb.cylinder({g.x - 0.2f, F + 0.45f, g.z - 0.42f}, 0.055f, 0.2f, {0.62f, 0.55f, 0.20f}, Material::Plain, 10); // fuel filter
+            mb.cylinder({g.x + 0.1f, F + 0.25f, g.z - 0.4f}, 0.05f, 0.16f, {0.45f, 0.12f, 0.08f}, Material::Plain, 10);  // oil filter
+            // The air cleaner, a drum on top.
+            mb.cylinder({g.x - 0.1f, F + 1.12f, g.z - 0.05f}, 0.14f, 0.2f, olive * 1.1f, Material::Plain, 14);
+            // The radiator: core, fan shroud, a guard of bars in front of the fan.
+            solid(mb, {g.x - 1.2f, F + 0.2f, g.z - 0.45f}, {g.x - 1.12f, F + 1.18f, g.z + 0.45f}, oliveDark);
+            solid(mb, {g.x - 1.12f, F + 0.28f, g.z - 0.4f}, {g.x - 0.98f, F + 1.1f, g.z + 0.4f}, {0.13f, 0.13f, 0.12f});
+            for (int k = 0; k < 9; ++k)
+                solid(mb, {g.x - 1.235f, F + 0.3f + 0.09f * float(k), g.z - 0.4f}, {g.x - 1.2f, F + 0.315f + 0.09f * float(k), g.z + 0.4f},
+                      kSteel * 0.8f);
+            cylinderAlong(mb, {g.x - 0.98f, F + 0.95f, g.z}, {g.x - 0.85f, F + 0.95f, g.z}, 0.06f, black, Material::Plain, 10); // water pump
+            // Flywheel housing and the alternator, with its louvred end.
+            cylinderAlong(mb, {g.x + 0.35f, F + 0.6f, g.z}, {g.x + 0.5f, F + 0.6f, g.z}, 0.36f, oliveDark, Material::Plain, 18);
+            cylinderAlong(mb, {g.x + 0.5f, F + 0.6f, g.z}, {g.x + 1.1f, F + 0.6f, g.z}, 0.31f, olive, Material::Plain, 18);
+            for (int k = 0; k < 5; ++k)
+                solid(mb, {g.x + 1.1f, F + 0.42f + 0.08f * float(k), g.z - 0.2f}, {g.x + 1.13f, F + 0.45f + 0.08f * float(k), g.z + 0.2f}, black);
+            // Exhaust: up from the manifold through the ceiling to the stack, lagged with asbestos-grey wrap.
+            cylinderAlong(mb, {g.x + 0.1f, F + 0.88f, g.z + 0.42f}, {g.x + 0.1f, F + 1.2f, g.z + 0.42f}, 0.06f, {0.30f, 0.22f, 0.17f},
+                          Material::Plain, 10);
+            cylinderAlong(mb, {g.x + 0.1f, F + 1.2f, g.z + 0.42f}, {g.x + 0.1f, F + 2.8f, g.z + 0.42f}, 0.085f, {0.55f, 0.54f, 0.50f},
+                          Material::Plain, 12);
+            // The control panel on its post: two gauges, the start button, the run/stop switch.
+            solid(mb, {g.x + 1.3f, F, g.z - 0.04f}, {g.x + 1.36f, F + 1.1f, g.z + 0.04f}, black);
+            solid(mb, {g.x + 1.36f, F + 1.0f, g.z - 0.25f}, {g.x + 1.5f, F + 1.45f, g.z + 0.25f}, {0.30f, 0.32f, 0.29f});
+            for (float z : {g.z - 0.12f, g.z + 0.12f}) {
+                cylinderAlong(mb, {g.x + 1.5f, F + 1.32f, z}, {g.x + 1.52f, F + 1.32f, z}, 0.055f, {0.85f, 0.84f, 0.78f}, Material::Plain, 12);
+                solid(mb, {g.x + 1.52f, F + 1.31f, z - 0.035f}, {g.x + 1.525f, F + 1.33f, z + 0.005f}, black);
+            }
+            cylinderAlong(mb, {g.x + 1.5f, F + 1.12f, g.z - 0.1f}, {g.x + 1.54f, F + 1.12f, g.z - 0.1f}, 0.025f, {0.6f, 0.08f, 0.06f},
+                          Material::Plain, 10);
+            solid(mb, {g.x + 1.5f, F + 1.09f, g.z + 0.08f}, {g.x + 1.55f, F + 1.15f, g.z + 0.14f}, black);
         }
-        // Exhaust manifold down one side, injector lines and the fuel filter on the other.
-        solid(mb, {g.x - 0.8f, F + 0.78f, g.z + 0.34f}, {g.x + 0.3f, F + 0.88f, g.z + 0.42f}, {0.30f, 0.22f, 0.17f});
-        for (int k = 0; k < 4; ++k)
-            cylinderAlong(mb, {g.x - 0.65f + 0.28f * float(k), F + 1.0f, g.z - 0.22f}, {g.x - 0.65f + 0.28f * float(k), F + 0.7f, g.z - 0.38f},
-                          0.008f, kSteel, Material::Plain, 5);
-        mb.cylinder({g.x - 0.2f, F + 0.45f, g.z - 0.42f}, 0.055f, 0.2f, {0.62f, 0.55f, 0.20f}, Material::Plain, 10); // fuel filter
-        mb.cylinder({g.x + 0.1f, F + 0.25f, g.z - 0.4f}, 0.05f, 0.16f, {0.45f, 0.12f, 0.08f}, Material::Plain, 10);  // oil filter
-        // The air cleaner, a drum on top.
-        mb.cylinder({g.x - 0.1f, F + 1.12f, g.z - 0.05f}, 0.14f, 0.2f, olive * 1.1f, Material::Plain, 14);
-        // The radiator: core, fan shroud, a guard of bars in front of the fan.
-        solid(mb, {g.x - 1.2f, F + 0.2f, g.z - 0.45f}, {g.x - 1.12f, F + 1.18f, g.z + 0.45f}, oliveDark);
-        solid(mb, {g.x - 1.12f, F + 0.28f, g.z - 0.4f}, {g.x - 0.98f, F + 1.1f, g.z + 0.4f}, {0.13f, 0.13f, 0.12f});
-        for (int k = 0; k < 9; ++k)
-            solid(mb, {g.x - 1.235f, F + 0.3f + 0.09f * float(k), g.z - 0.4f}, {g.x - 1.2f, F + 0.315f + 0.09f * float(k), g.z + 0.4f},
-                  kSteel * 0.8f);
-        cylinderAlong(mb, {g.x - 0.98f, F + 0.95f, g.z}, {g.x - 0.85f, F + 0.95f, g.z}, 0.06f, black, Material::Plain, 10); // water pump
-        // Flywheel housing and the alternator, with its louvred end.
-        cylinderAlong(mb, {g.x + 0.35f, F + 0.6f, g.z}, {g.x + 0.5f, F + 0.6f, g.z}, 0.36f, oliveDark, Material::Plain, 18);
-        cylinderAlong(mb, {g.x + 0.5f, F + 0.6f, g.z}, {g.x + 1.1f, F + 0.6f, g.z}, 0.31f, olive, Material::Plain, 18);
-        for (int k = 0; k < 5; ++k)
-            solid(mb, {g.x + 1.1f, F + 0.42f + 0.08f * float(k), g.z - 0.2f}, {g.x + 1.13f, F + 0.45f + 0.08f * float(k), g.z + 0.2f}, black);
-        // Exhaust: up from the manifold through the ceiling to the stack, lagged with asbestos-grey wrap.
-        cylinderAlong(mb, {g.x + 0.1f, F + 0.88f, g.z + 0.42f}, {g.x + 0.1f, F + 1.2f, g.z + 0.42f}, 0.06f, {0.30f, 0.22f, 0.17f},
-                      Material::Plain, 10);
-        cylinderAlong(mb, {g.x + 0.1f, F + 1.2f, g.z + 0.42f}, {g.x + 0.1f, F + 2.8f, g.z + 0.42f}, 0.085f, {0.55f, 0.54f, 0.50f},
-                      Material::Plain, 12);
-        // The control panel on its post: two gauges, the start button, the run/stop switch.
-        solid(mb, {g.x + 1.3f, F, g.z - 0.04f}, {g.x + 1.36f, F + 1.1f, g.z + 0.04f}, black);
-        solid(mb, {g.x + 1.36f, F + 1.0f, g.z - 0.25f}, {g.x + 1.5f, F + 1.45f, g.z + 0.25f}, {0.30f, 0.32f, 0.29f});
-        for (float z : {g.z - 0.12f, g.z + 0.12f}) {
-            cylinderAlong(mb, {g.x + 1.5f, F + 1.32f, z}, {g.x + 1.52f, F + 1.32f, z}, 0.055f, {0.85f, 0.84f, 0.78f}, Material::Plain, 12);
-            solid(mb, {g.x + 1.52f, F + 1.31f, z - 0.035f}, {g.x + 1.525f, F + 1.33f, z + 0.005f}, black);
-        }
-        cylinderAlong(mb, {g.x + 1.5f, F + 1.12f, g.z - 0.1f}, {g.x + 1.54f, F + 1.12f, g.z - 0.1f}, 0.025f, {0.6f, 0.08f, 0.06f},
-                      Material::Plain, 10);
-        solid(mb, {g.x + 1.5f, F + 1.09f, g.z + 0.08f}, {g.x + 1.55f, F + 1.15f, g.z + 0.14f}, black);
         // Fuel line from the day tank along the floor.
         cylinderAlong(mb, {-20.9f, F + 0.03f, 7.6f}, {g.x + 0.2f, F + 0.03f, 7.6f}, 0.012f, kSteel, Material::Plain, 5);
-        cylinderAlong(mb, {g.x + 0.2f, F + 0.03f, 7.6f}, {g.x + 0.2f, F + 0.2f, g.z + 0.5f}, 0.012f, kSteel, Material::Plain, 5);
+        cylinderAlong(mb, {g.x + 0.2f, F + 0.03f, 7.6f}, {g.x + 0.2f, F + 0.2f, g.z + 0.42f}, 0.012f, kSteel, Material::Plain, 5);
         solid(mb, {-20.9f, F, 7.4f}, {-19.7f, F + 1.3f, 8.5f}, {0.35f, 0.38f, 0.30f});                                     // day tank
         // The blower and filter (hand crank for when the power's out), ducts along the ceiling.
         solid(mb, {-21.4f, F, 4.45f}, {-19.8f, F + 1.0f, 5.2f}, {0.45f, 0.48f, 0.42f});
@@ -731,9 +861,9 @@ void buildBunker(MeshBuilder& mb, const World& w, const Site& s, bool far)
     // The stores: shelving down both sides, the locked cage and its safe in the corner.
     {
         shell(mb, {{-21.1f, F, -8.6f}, {-17.6f, F + 2.6f, -4.3f}}, openings, p);
-        shelves(mb, {-21.05f, F, -8.55f}, {-19.2f, F + 2.2f, -8.05f}, 5, hashOf(s.id, 21), false);
-        shelves(mb, {-21.05f, F, -6.3f}, {-20.55f, F + 2.2f, -4.4f}, 5, hashOf(s.id, 22), false);
-        shelves(mb, {-18.15f, F, -6.6f}, {-17.65f, F + 2.2f, -4.4f}, 5, hashOf(s.id, 23), false);
+        shelves(mb, {-21.05f, F, -8.55f}, {-19.2f, F + 2.2f, -8.05f}, 5, hashOf(s.id, 21), false, {0, 0, 1});
+        shelves(mb, {-21.05f, F, -6.3f}, {-20.55f, F + 2.2f, -4.4f}, 5, hashOf(s.id, 22), false, {1, 0, 0});
+        shelves(mb, {-18.15f, F, -6.6f}, {-17.65f, F + 2.2f, -4.4f}, 5, hashOf(s.id, 23), false, {-1, 0, 0});
         // The cage: steel mesh (bars), a door with a padlock, the floor safe inside.
         const glm::vec3 bar{0.30f, 0.31f, 0.30f};
         for (float z = -8.55f; z <= -7.0f; z += 0.1f)
@@ -962,6 +1092,29 @@ MeshData doorMesh(const Door& d)
     }
     case DoorKind::Hinged:
     default: {
+        // The Blender kit's steel leaf (1.0 x 2.1 m, hinge at x = 0, its outside face toward kit +z
+        // and its slab behind, at z -0.06..0): mirrored through its back so the outside looks away
+        // from `inward` here, with the triangles' winding turned to match.
+        if (const MeshData* kit = kitMesh("steel_door"); kit && std::abs(W - 1.0f) < 0.05f && std::abs(H - 2.1f) < 0.05f) {
+            const float sgn = t > 0.0f ? -1.0f : 1.0f;
+            const auto base = uint32_t(mb.data().vertices.size());
+            MeshData md = *kit;
+            for (Vertex& v : md.vertices) {
+                v.position = (v.position + md.origin) * glm::vec3(1, 1, sgn);
+                v.normal.z *= sgn;
+            }
+            md.origin = glm::vec3(0.0f);
+            if (sgn < 0.0f)
+                for (size_t i = 0; i + 2 < md.indices.size(); i += 3)
+                    std::swap(md.indices[i + 1], md.indices[i + 2]);
+            mb.append(md, glm::mat3(1.0f), glm::vec3(0.0f));
+            (void)base;
+            // The inside: a lever and a push plate.
+            const float in = t > 0.0f ? z1 : z0, out = t > 0.0f ? 0.06f : -0.06f;
+            mb.box({W - 0.26f, 1.0f, std::min(in, in + out)}, {W - 0.06f, 1.04f, std::max(in, in + out)}, {0.6f, 0.6f, 0.58f}, Material::Plain,
+                   false);
+            break;
+        }
         mb.box({0.0f, 0.0f, z0}, {W, H, z1}, d.colour, Material::Plain, false);
         // Panels pressed into the steel, a lever handle both sides.
         for (float y : {0.25f, 1.15f})
@@ -984,19 +1137,29 @@ MeshData glowMesh(const Site& s, LightKind kind)
             continue;
         if (kind == LightKind::Tube) {
             const glm::vec3 h = l.lineHalf;
-            const glm::vec3 across = std::abs(h.x) > std::abs(h.z) ? glm::vec3(0, 0, 0.025f) : glm::vec3(0.025f, 0, 0);
-            for (float off : {-1.6f, 1.6f})
-                mb.box(l.at - h - across + across * off - glm::vec3(0, 0.0f, 0), l.at + h + across + across * off + glm::vec3(0, 0.03f, 0),
-                       {0.92f, 0.97f, 1.0f}, Material::Emissive, false);
+            // Two 38 mm tubes under the fitting's open diffuser, bright enough to read as lit
+            // (emissive is scaled by the renderer; >1 keeps them white against the lit ceiling).
+            const glm::vec3 across = std::abs(h.x) > std::abs(h.z) ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
+            for (float off : {-0.045f, 0.045f})
+                cylinderAlong(mb, l.at - h * 0.97f + across * off, l.at + h * 0.97f + across * off, 0.019f, {2.2f, 2.35f, 2.5f},
+                              Material::Emissive, 10);
         } else if (kind == LightKind::Lantern) {
-            mb.ellipsoid(l.at - glm::vec3(0, 0.02f, 0), {0.018f, 0.035f, 0.018f}, {1.0f, 0.62f, 0.25f}, Material::Emissive, 8, 6);
+            // The kit's lit globe and flame where they're found, else a bare flame.
+            const glm::vec3 foot = l.at - glm::vec3(0, kLanternFlame, 0);
+            const bool kit = prop(mb, "lantern.globe_lit", foot, {0, 0, -1});
+            if (kit)
+                prop(mb, "lantern.flame", foot, {0, 0, -1});
+            else
+                mb.ellipsoid(l.at - glm::vec3(0, 0.02f, 0), {0.018f, 0.035f, 0.018f}, {1.0f, 0.62f, 0.25f}, Material::Emissive, 8, 6);
         }
     }
     MeshData out = std::move(mb.data());
     const glm::mat3 R = s.rotation();
+    out.bounds = redline::Bounds{};
     for (Vertex& v : out.vertices) {
         v.position = s.origin + R * v.position;
         v.normal = R * v.normal;
+        out.bounds.include(v.position); // (in the world now: the renderer culls by these)
     }
     return out;
 }

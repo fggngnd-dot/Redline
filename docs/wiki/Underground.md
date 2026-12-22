@@ -59,8 +59,18 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 - `UndergroundSystem.cpp`: doors (with a solid physics box while shut), prompts, lights,
   the generator, loot, sounds and saving. `UndergroundView.cpp` draws the door leaves, the glow and
   the prompt.
-- Grass, trees, bushes and rocks keep off the cuts (`keepClear`). The fell-through rescue allows
-  for a site's depth.
+- Grass, trees, bushes and rocks keep off the cuts (`keepClear`); trees also keep 8 m back from the
+  bunker's headhouse and hatch, a cleared yard. The fell-through rescue allows for a site's depth.
+- The props are a Blender kit, `tools/blender/make_underground_kit.py` (output committed in
+  `assets/models/underground/`, so building needs no Blender): 17.5-gallon shelter water drums,
+  sealed cracker tins, a nailed ration crate, a medical carton, four kinds of #10 can, eight kinds of
+  quart canning jar, a cold-blast kerosene lantern (its lit globe and flame are separate nodes for
+  the glow), the standby diesel set with readable gauges, the fallout shelter sign and the
+  headhouse's steel door. All our own designs at real sizes from photos of the real things; the
+  markings (Kaskaw Civil Defense) are invented. `prop()` in `UndergroundMeshes.cpp` places one; if
+  the kit is missing the older plain shapes are drawn instead. Rebuild it with the `bpy` wheel or
+  Blender: `python tools/blender/make_underground_kit.py -- assets/models/underground`
+  (`--preview sheet.png` renders a studio shot of each item).
 
 ## Checks and flags
 
