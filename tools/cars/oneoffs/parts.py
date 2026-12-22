@@ -79,7 +79,8 @@ def radiator(p, x, y0, y1, z, fine=True):
         for yy in np.arange(y0 + .01, y1 - .005, .011): box(p, (0, yy, z - .004), (x - .012, .0022, .006), metal((.36, .36, .37), .5))
         for xx in np.arange(-x + .02, x - .01, .018): box(p, (xx, c[1], z - .006), (.0008, h - .01, .005), metal((.28, .28, .29), .55))
     for s in (-1, 1): box(p, (0, c[1] + s * (h + .016), z - .025), (x, .022, .034), IRON, None, .010)
-    cyl(p, (0, y1 + .03, z - .025), (0, y1 + .058, z - .025), .028, BRASS, 20, bevel=.004)
+    n = len(p.ch); cyl(p, (0, y1 + .03, z - .025), (0, y1 + .058, z - .025), .028, BRASS, 20, bevel=.004)
+    p.under_lid = getattr(p, "under_lid", []) + [id(ch[0]) for ch in p.ch[n:]]   # the filler cap: kept under the hood
 
 
 def sweep(p, path, nrm, prof, lk, closed=False, crease=40, up=Yu, caps=True):

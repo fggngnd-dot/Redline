@@ -164,6 +164,20 @@ def points(c, M):
 # --- the engine bay: what you see with the hood up ---
 
 def bay(c, M):
+    """The bay kit (below), then every piece of it is dropped clear of the closed hood: the hood's own inner skin,
+    found cell by cell over the bay, less 12 mm, is the ceiling nothing may reach."""
+    B = M["body"]; n0 = len(B.ch); _bay(c, M); caps = set(getattr(B, "under_lid", ()))
+    new = B.ch[n0:] + [ch for ch in B.ch[:n0] if id(ch[0]) in caps]; c._bay_ids = {id(ch[0]) for ch in new}
+    if not new or "hood" not in M or not M["hood"].ch: return
+    HP = np.concatenate([ch[0] for ch in M["hood"].ch]); HP = np.r_[HP, HP * (-1, 1, 1)]; g = lambda P: [tuple(t) for t in np.floor(P[:, [0, 2]] / .02).astype(int)]
+    low = {}
+    for k, y in zip(g(HP), HP[:, 1]): low[k] = min(low.get(k, 9.), y)
+    for ch in new:
+        Q = ch[0]; lim = np.array([low.get(k, 9.) for k in g(Q)]) - .012; ex = float((Q[:, 1] - lim).max())
+        if ex > 0: Q[:, 1] -= ex
+
+
+def _bay(c, M):
     """Fills the engine bay the way a real one is filled: battery on its tray with a hold-down, coolant and washer
     bottles, brake booster and master cylinder on the firewall, a fuse box, radiator and heater hoses, the wiring
     loom along the firewall, shock-tower caps, the hood latch and its striker, and an air box and intake duct on the

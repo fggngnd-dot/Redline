@@ -90,6 +90,29 @@ def people(parts, F):
     return out
 
 
+def lids(parts, F):
+    """[(lid, mm)] for each shut hood or trunk that something else pokes up into or through: over the lid's footprint
+    (its edge band of 6 cm left out, the rolled hem, where the body's own shut faces meet it), no other part may rise above the lid's
+    inner skin. The swing test moves the lid; this one looks at what is under it while it is shut."""
+    out = []
+    for k, h in F["hinges"].items():
+        if k not in ("hood", "trunk") or k not in parts or abs(h["axis"][0]) < .5: continue
+        L = parts[k][0]; g = lambda P: np.floor(P[:, [0, 2]] / .02).astype(int)
+        lo, hi = {}, {}
+        for c_, y in zip(map(tuple, g(L)), L[:, 1]): hi[c_] = max(hi.get(c_, -9.), y)
+        for c_, y in zip(map(tuple, g(L)), L[:, 1]):      # the lid's own skin and frame, not a striker hung below it
+            if y > hi[c_] - .05: lo[c_] = min(lo.get(c_, 9.), y)
+        inner = {c_ for c_ in lo if all((c_[0] + a, c_[1] + b) in lo for a in (-3, 0, 3) for b in (-3, 0, 3))}
+        worst = 0.
+        for n, v in parts.items():
+            if n == k or n.startswith(("wheel", "brake", "steering", "glass_door")): continue
+            P = v[0]
+            for c_, y in zip(map(tuple, g(P)), P[:, 1]):
+                if c_ in inner and lo[c_] + .002 < y < hi[c_] + .10: worst = max(worst, (y - lo[c_]) * 1000)
+        if worst > 0: out.append((k + " poked", worst))
+    return out
+
+
 def mirror(parts):
     """[(part, mm)] for each left moving piece whose right twin is not its mirror image (bounding boxes more than 15 mm apart):
     a fit that reshaped one side only, or squashed a window down into its door."""
@@ -98,7 +121,7 @@ def mirror(parts):
         r = k[:-5] + "_right"
         if k.endswith("_left") and r in parts:
             L, R = parts[k][0], parts[r][0] * (-1, 1, 1); d = max(np.abs(L.min(0) - R.min(0)).max(), np.abs(L.max(0) - R.max(0)).max()) * 1000
-            if d > 15: out.append((k[:-5], d))
+            if d > 15: out.append((k[:-5] + " left/right differ", d))
     return out
 
 
@@ -111,9 +134,9 @@ def main(ids):
     for i in ids or sorted(built):
         F, base = built[i]; parts = pack.read(base + ".near.carpack")
         sw = swing(parts, F); pp = people(parts, F)
-        mi = mirror(parts); fail = [s for s in sw if s[1] > CLIP_MM] + [p for p in pp if p[1] < 20 or p[2] > 0] + mi
+        mi = mirror(parts) + lids(parts, F); fail = [s for s in sw if s[1] > CLIP_MM] + [p for p in pp if p[1] < 20 or p[2] > 0] + mi
         bad += bool(fail)
-        print("%-40s %s  " % (F["slug"], "FAIL" if fail else "ok  ") + ", ".join("%s %.0f mm@%.0f" % s for s in sw) + "; " + ", ".join("%s head %.0f mm, wheel %.0f mm" % p for p in pp) + "".join("; %s left/right differ %.0f mm" % m for m in mi), flush=True)
+        print("%-40s %s  " % (F["slug"], "FAIL" if fail else "ok  ") + ", ".join("%s %.0f mm@%.0f" % s for s in sw) + "; " + ", ".join("%s head %.0f mm, wheel %.0f mm" % p for p in pp) + "".join("; %s %.0f mm" % m for m in mi), flush=True)
     return 1 if bad else 0
 
 

@@ -278,9 +278,10 @@ def fit_hinges(c, M):
             keep = []
             for ch in src.ch:
                 Q = ch[0]
+                if id(Q) in getattr(c, "_bay_ids", ()): keep.append(ch); continue   # the bay kit stays in the bay
                 if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .6:
                     d, i = T.query(Q)
-                    if (d < .06).all() and Q[:, 2].min() > L[:, 2].min() - .035 and Q[:, 2].max() < L[:, 2].max() + .035 and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.004).all(): M[k].ch.append(ch); continue
+                    if (d < .06).all() and Q[:, 2].min() > L[:, 2].min() - .035 and Q[:, 2].max() < L[:, 2].max() + .035 and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.02).all(): M[k].ch.append(ch); continue
                 keep.append(ch)
             src.ch = keep
     for nm, h in c.hinge.items():
@@ -309,11 +310,14 @@ def fit_hinges(c, M):
             h["pivot"] = [float(a_ + b_ * y_ + off + .003), y_, ez + sg * .002]
             v = np.array([b_, 1., 0.]); v /= np.linalg.norm(v); h["axis"] = [float(t) for t in v * np.sign(h["axis"][1])]
             xs = lambda y: a_ + b_ * y + off   # the skin line at any height
+            env = {}   # the door's outer envelope: its outermost point in each 2 cm cell of height and length
+            for y_, z_, x_ in zip(np.floor(P[:, 1] / .02).astype(int), np.floor(P[:, 2] / .02).astype(int), P[:, 0]): env[(y_, z_)] = max(env.get((y_, z_), -9.), x_)
             for p in ps:
                 for ch in p.ch:
                     Q = ch[0]; b = np.clip(np.searchsorted(yb, Q[:, 1]) - 1, 0, len(yb) - 1); far = far_[b]; R = np.maximum(np.abs(ez - far), .3)
                     d = np.clip(xs(Q[:, 1]) - Q[:, 0], 0, None); lim = far + sg * (d * d / (2 * R) + np.where(d > .008, .006, 0))
-                    m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9)
+                    gy_, gz_ = np.floor(Q[:, 1] / .02).astype(int), np.floor(Q[:, 2] / .02).astype(int); outer = np.array([Q[k_, 0] > env.get((gy_[k_], gz_[k_]), 9.) - .006 for k_ in range(len(Q))], bool) if len(Q) else np.zeros(0, bool)
+                    m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9) & ~outer   # the paint skin keeps its shape; only what lies behind it is cut back
                     Q[m, 2] = lim[m]
             # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
             # overhangs the door, the shell and card tuck under it, they don't run up behind it)
@@ -325,6 +329,7 @@ def fit_hinges(c, M):
                     if p.name.startswith("glass"): continue   # the window rises above the skin by design
                     for ch in p.ch:
                         Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9) & (Q[:, 1] < np.asarray(c.belt(Q[:, 2])) + .02)   # the frame above the belt is not lining
+                        gy_, gz_ = np.floor(Q[:, 1] / .02).astype(int), np.floor(Q[:, 2] / .02).astype(int); inner &= ~np.array([Q[k_, 0] > env.get((gy_[k_], gz_[k_]), 9.) - .006 for k_ in range(len(Q))], bool)   # the paint skin, however far its shoulder curls in, is not lining
                         y2 = np.minimum(Q[:, 1], top[b] - .004); arch = np.zeros(len(Q), bool)
                         for zw, Rw, xw, tw_ in ((c.S['zf'], c.S['R'], c.S['trf'] / 2, c.S['tw']), (c.S['zr'], c.S.get('Rr', c.S['R']), c.S['trr'] / 2, c.S.get('twr', c.S['tw']))): arch |= (np.hypot(Q[:, 2] - zw, y2 - Rw) < Rw + .13) & (np.abs(Q[:, 0] - xw) < tw_ / 2 + .05)   # never pulled down into a tyre's path
                         Q[:, 1] = np.where(inner & ~arch & (np.abs(y2 - Q[:, 1]) < .06), y2, Q[:, 1])
