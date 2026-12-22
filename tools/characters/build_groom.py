@@ -539,7 +539,7 @@ def build_beard(L, F, rng, strip_card, cards, tree, S, SN):
     area = 0.5 * np.linalg.norm(np.cross(hp[:, 1] - hp[:, 0], hp[:, 2] - hp[:, 0]), axis=1)
     f, _r, _x, _y = field(hp.mean(axis=1))
     w = area * f
-    n = 3600
+    n = int(F.get("samples", 6400))
     ti = rng.choice(len(headTris), size=n, p=w / w.sum())
     b = rng.dirichlet((1, 1, 1), size=n)
     p = np.einsum("nc,ncd->nd", b, hp[ti])
@@ -555,12 +555,12 @@ def build_beard(L, F, rng, strip_card, cards, tree, S, SN):
     vtree = cKDTree(Pm[headIdx])
     for i in range(len(p)):
         # Beard hair grows down (and out from the chin), the mustache down over the lip.
-        dirn = np.array([0.0, -1.0, 0.0]) + nn[i] * (0.55 if reg[i] == 1 else 0.3)
-        dirn -= nn[i] * np.dot(dirn, nn[i]) * 0.6
+        dirn = np.array([0.0, -1.0, 0.0]) + nn[i] * (0.6 if reg[i] == 1 else 0.4)
+        dirn -= nn[i] * np.dot(dirn, nn[i]) * 0.35
         dirn /= np.linalg.norm(dirn)
         Lb = lengthOf[reg[i]] * rng.uniform(0.75, 1.1)
         segs = 5
-        curve = [p[i] + nn[i] * 0.0005]
+        curve = [p[i] + nn[i] * 0.0012]
         d = dirn.copy()
         for s in range(1, segs + 1):
             d = d + np.array([0.0, -0.25, 0.0]) * s / segs + rng.normal(0, 0.25, 3)
@@ -568,11 +568,13 @@ def build_beard(L, F, rng, strip_card, cards, tree, S, SN):
             q = curve[-1] + d * Lb / segs
             dd, k = tree.query(q)
             off = np.dot(q - S[k], SN[k])
-            if off < 0.0008 + 0.002 * s / segs:
-                q = q + SN[k] * (0.0008 + 0.002 * s / segs - off)
+            # A beard stands off the skin (more toward the tips: it has body), so it reads from any side.
+            lift = 0.0015 + (0.006 if reg[i] != 2 else 0.003) * s / segs * min(1.0, Lb / 0.02)
+            if off < lift:
+                q = q + SN[k] * (lift - off)
             curve.append(q)
         anchor = int(headIdx[vtree.query(p[i])[1]])
-        strip_card(np.array(curve), 0.0035 * rng.uniform(0.8, 1.2), CELL["mid_b" if rng.random() < 0.5 else "piece_b"], nn[i], 5,
+        strip_card(np.array(curve), 0.0045 * rng.uniform(0.8, 1.2), CELL["mid_b" if rng.random() < 0.5 else "piece_b"], nn[i], 5,
                    True, reg[i], anchor)
     log("beard: %d cards" % len(cards))
 

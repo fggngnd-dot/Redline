@@ -45,6 +45,7 @@ constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
 constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
 constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
+constexpr DXGI_FORMAT kLocalLumFormat = DXGI_FORMAT_R16G16_FLOAT;   // local exposure: log2 brightness (edge-aware, plain blur)
 constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;     // screen motion since last frame (uv)
 constexpr size_t kConstantBufferBytes = 128 * 1024;
 // A second copy of the frame constants for the passes after DLSS (sizes of
@@ -59,6 +60,7 @@ enum RtvSlot : uint32_t {
     RTV_MOTION, RTV_CAMERA_FX,
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
     RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA,
+    RTV_LOCAL0, RTV_LOCAL1, // local exposure: 1/16 size brightness, blurred across then down
     RTV_CLOUD_LIGHT, RTV_CLOUD_DEPTH, // volumetric clouds (half size)
     RTV_CLOUD_SHADOW,                 // the cloud shadow map (clouds C2)
     RTV_COUNT
@@ -83,6 +85,9 @@ enum Table : uint32_t {
     T_PROBE_DOWN = 25, // + face * (kProbeMips - 1) + mip - 1: slot 9 = that face's level above (scene probe mips)
     T_DLSS_MOTION = 25 + 6 * (Renderer::kProbeMips - 1), // DLSS motion vectors: slot 1 depth, slot 2 motion
     T_DLSS_STRETCH,    // DLSS's stand-in: slot 0 the render-size composite
+    T_LOCAL_LUM,       // local exposure, 1: slot 0 composite
+    T_LOCAL_BLUR0,     // local exposure, 2 and 3: slot 0 = local brightness image 0 (+1: image 1)
+    T_LOCAL_BLUR1,
     T_CLOUDS,          // volumetric clouds: slot 1 depth, 10 weather map, 11 placement, 12 shape, 13 detail, 14 last frame
     T_COUNT,
 };
@@ -143,7 +148,7 @@ struct FrameConstants {
     glm::vec4 waveLook;
     glm::vec4 wakes[120];      // water milestone 3: boats' wakes
     glm::vec4 wakeInfo;
-    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), yzw spare
+    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w spare
     glm::vec4 cloudMapInfo; // volumetric clouds: weather map corner, size, 1 / cloud pass width
     glm::vec4 cloudSky;     // drift, sun above the clouds, frame number
     glm::vec4 cloudMarch;   // lowest base, highest top, steps, history usable
@@ -151,6 +156,7 @@ struct FrameConstants {
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
     glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
+    glm::vec4 screenFx;        // ScreenEffects fringe, flash, backdrop (TonemapPS), w spare
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -479,7 +485,7 @@ struct ShaderSources {
 struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
-        *exposurePS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
+        *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
 };
 
@@ -503,6 +509,8 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.tonemapPS = &b.add(src.post, "TonemapPS", "ps_5_0");
     s.luminancePS = &b.add(src.post, "LuminancePS", "ps_5_0");
     s.exposurePS = &b.add(src.post, "ExposurePS", "ps_5_0");
+    s.localLumPS = &b.add(src.post, "LocalLumPS", "ps_5_0");
+    s.localBlurPS = &b.add(src.post, "LocalBlurPS", "ps_5_0");
     s.dofPS = &b.add(src.post, "DofPS", "ps_5_0");
     s.motionBlurPS = &b.add(src.post, "MotionBlurPS", "ps_5_0");
     s.fxaaPS = &b.add(src.post, "FxaaPS", "ps_5_0");
@@ -1193,6 +1201,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& tonemapPS = *sh.tonemapPS;
     const auto& luminancePS = *sh.luminancePS;
     const auto& exposurePS = *sh.exposurePS;
+    const auto& localLumPS = *sh.localLumPS;
+    const auto& localBlurPS = *sh.localBlurPS;
     const auto& dofPS = *sh.dofPS;
     const auto& motionBlurPS = *sh.motionBlurPS;
     const auto& fxaaPS = *sh.fxaaPS;
@@ -1313,6 +1323,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
     fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
     fullscreen(luminancePS, kLuminanceFormat, false, m_luminancePso, "Auto exposure pipeline");
+    fullscreen(localLumPS, kLocalLumFormat, false, m_localLumPso, "Local exposure pipeline");
+    fullscreen(localBlurPS, kLocalLumFormat, false, m_localBlurPso, "Local exposure pipeline");
     fullscreen(probeSkyPS, kHdrFormat, false, m_probeSkyPso, "Scene probe sky pipeline");
     fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
     fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
@@ -2124,6 +2136,8 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
     colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
     colorTarget(m_luminance, kLuminanceFormat, 32, 16, RTV_LUMINANCE);
+    for (uint32_t i = 0; i < 2; ++i)
+        colorTarget(m_localLum[i], kLocalLumFormat, std::max((m_width + 15) / 16, 1u), std::max((m_height + 15) / 16, 1u), RTV_LOCAL0 + i);
     colorTarget(m_motion, kMotionFormat, m_width, m_height, RTV_MOTION);
     colorTarget(m_cameraFx, kHdrFormat, m_postW, m_postH, RTV_CAMERA_FX);
     {
@@ -2174,6 +2188,10 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_TONEMAP, 2, m_exposure.resource.Get(), kExposureFormat);
     writeSrv(T_LUMINANCE, 0, m_composite.resource.Get(), kHdrFormat);
     writeSrv(T_EXPOSURE, 0, m_luminance.resource.Get(), kLuminanceFormat);
+    writeSrv(T_TONEMAP, 7, m_localLum[0].resource.Get(), kLocalLumFormat); // tSrc3
+    writeSrv(T_LOCAL_LUM, 0, m_composite.resource.Get(), kHdrFormat);
+    writeSrv(T_LOCAL_BLUR0, 0, m_localLum[0].resource.Get(), kLocalLumFormat);
+    writeSrv(T_LOCAL_BLUR1, 0, m_localLum[1].resource.Get(), kLocalLumFormat);
     writeSrv(T_DOF, 0, m_composite.resource.Get(), kHdrFormat);
     writeSrv(T_DOF, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_MOTION_BLUR, 0, m_composite.resource.Get(), kHdrFormat);
@@ -2220,6 +2238,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_taaImages[0] = {};
     m_taaImages[1] = {};
     m_luminance = {};
+    m_localLum[0] = {};
+    m_localLum[1] = {};
     m_exposure = {};
     m_motion = {};
     m_cameraFx = {};
@@ -2416,7 +2436,8 @@ void D3D12Renderer::transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_
 }
 
 void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target,
-                                   uint32_t table, uint32_t drawIndex, const float* params, const float* rows)
+                                   uint32_t table, uint32_t drawIndex, const float* params, const float* rows,
+                                   const glm::vec3* origin)
 {
     transition(cl, target, D3D12_RESOURCE_STATE_RENDER_TARGET);
     cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
@@ -2428,6 +2449,8 @@ void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12Pipeline
     cl->SetGraphicsRootDescriptorTable(2, tableGpu(table));
     DrawConstants dc{};
     dc.index = drawIndex;
+    if (origin)
+        dc.origin = *origin;
     if (params)
         dc.params = {params[0], params[1], params[2], params[3]};
     if (rows) {
@@ -2447,6 +2470,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    const DebugViewPause debugPause(*this);
     if (!m_pictureTexture) // the overlay's picture slot is never empty (a 1x1 white until a game sets pictures)
         setOverlayPictures(1, 1, {255, 255, 255, 255});
     // Reflex / Frame Generation pacing: the CPU starts building this frame.
@@ -2642,7 +2666,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
-        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), 0.0f, 0.0f, 0.0f};
+        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), 0.0f};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
@@ -2676,6 +2700,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];
     }
+    fc.screenFx = {screenEffects.fringe, screenEffects.flash, screenEffects.backdrop, 0.0f};
     std::memcpy(frame.constantsPtr, &fc, sizeof fc);
     if (dlss) {
         // The passes after DLSS see the window's size and an unjittered camera
@@ -3360,24 +3385,44 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     } else {
         resetExposure = true;
     }
+    // Local exposure: the scene's brightness at 1/16 size, blurred across then
+    // down (edge-aware in r, plain in g); TonemapPS reads it (tSrc3).
+    const bool local = localExposure || showLocalExposure;
+    if (local) {
+        drawFullscreen(cl, m_localLumPso.Get(), m_localLum[0], T_LOCAL_LUM);
+        transition(cl, m_localLum[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float across[4] = {1.0f / float(m_localLum[0].width), 0.0f, 0.0f, 0.0f};
+        drawFullscreen(cl, m_localBlurPso.Get(), m_localLum[1], T_LOCAL_BLUR0, 0, across);
+        transition(cl, m_localLum[1], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float down[4] = {0.0f, 1.0f / float(m_localLum[0].height), 0.0f, 0.0f};
+        drawFullscreen(cl, m_localBlurPso.Get(), m_localLum[0], T_LOCAL_BLUR1, 0, down);
+        stamp("local exposure");
+    }
+    transition(cl, m_localLum[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
-    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time, fringe, flash, backdrop.
+    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time
+    // (fringe, flash and backdrop ride in the frame constants, screenFx).
     const ScreenEffects& fx = screenEffects;
     const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
     const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
-                              fx.tintAmount, fx.time, fx.fringe, fx.flash, fx.backdrop};
+                              fx.tintAmount, fx.time,
+                              // Local exposure: highlight contrast (0 = off), shadow contrast, middle grey (log2)
+                              // when auto exposure is off. gMeshOrigin: blurred blend, detail strength, dev heat map.
+                              local ? std::max(localHighlightContrast, 0.01f) : 0.0f, localShadowContrast,
+                              std::log2(std::max(env.exposureKey, 1e-4f) / std::max(env.exposure * display.brightness, 1e-4f))};
+    const glm::vec3 localMore(localBlurredBlend, localDetailStrength, showLocalExposure ? 1.0f : 0.0f);
     if (upscale) { // tone map at the render size, then upscale + sharpen into the window
-        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows, &localMore);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         const float up[4] = {upscaleSharpness, 0.0f, 0.0f, 0.0f};
         drawFullscreen(cl, m_upscalePso.Get(), back, T_FXAA, 0, up);
     } else if (antiAliasing && !m_taa.active) { // temporal AA replaces FXAA
-        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows, &localMore);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_fxaaPso.Get(), back, T_FXAA);
     } else {
-        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
+        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows, &localMore); // same format as the LDR target
     }
     stamp("tonemap+AA");
     // A photo asked for: copy the finished world (no HUD yet) into a buffer the CPU can read.

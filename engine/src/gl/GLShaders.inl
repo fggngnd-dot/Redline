@@ -12,6 +12,7 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform int uDebugView; // Renderer::debugView: 1 PBR range check (lit shader only)
 uniform vec4 uGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
 uniform vec4 uGradeBalance;    // rgb white balance, w saturation
 uniform vec4 uGradeShadows;    // rgb tint at black, w S-curve amount
@@ -176,6 +177,26 @@ vec3 skyScatter(float c)
     float pR = 0.0596831 * (1.0 + c * c);
     float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
     return tauR * pR + tauM * pM;
+}
+
+// PBR range check (Renderer::debugView 1, like Unity's albedo validator and
+// Unreal's "PBR material check"): paints each surface by whether its base
+// colour is something a real material can have. Linear albedo luminance:
+//   < 0.012 (sRGB 30)        red: darker than charcoal, no real surface
+//   0.012 .. 0.032 (30..50)  yellow: only fresh tyres, coal, black paint
+//   > 0.90 (sRGB 243)        blue: brighter than fresh snow
+//   metal darker than 0.49   magenta: no real metal reflects that little
+// anything else shows as its own luminance in grey, so painted, dirty and
+// weathered surfaces read at a glance (concrete ~0.25, asphalt ~0.05).
+vec3 pbrRangeColor(vec3 albedo, float metal)
+{
+    float y = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    if (metal > 0.5)
+        return max(max(albedo.r, albedo.g), albedo.b) < 0.491 ? vec3(1.0, 0.0, 1.0) : vec3(0.75, 0.75, 0.8) * y;
+    if (y < 0.0122) return vec3(1.0, 0.0, 0.0);
+    if (y < 0.0319) return vec3(1.0, 0.85, 0.0);
+    if (y > 0.896) return vec3(0.0, 0.35, 1.0);
+    return vec3(y, y, y);
 }
 
 vec3 skyColor(vec3 dir)
@@ -488,19 +509,44 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     return mix(skyColor(dir), c, haze);
 }
 
-// Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
-vec3 toneMapAndGrade(vec3 c)
+// Film-style tone curve (Lottes' curve, see ColorGrade, inside the AgX-style
+// inset / outset: see the Direct3D 12 filmCurve for the why). uFilm 0 = the
+// plain per-channel curve, 1 = full.
+uniform float uFilm;
+vec3 filmCurve(vec3 c, vec4 curve, float film)
+{
+    // GLSL fills matrices by column: these are the same numbers as the HLSL rows.
+    const mat3 inset = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                            0.0784335999999992, 0.878468636469772, 0.0784336,
+                            0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 outset = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                             -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                             -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = max(c, vec3(0.0));
+    c = mix(c, inset * c, film);
+    float a = curve.x, ad = curve.x * curve.y;
+    c = pow(c, vec3(a)) / (pow(c, vec3(ad)) * curve.z + curve.w);
+    c = mix(c, outset * c, film);
+    return clamp(c, 0.0, 1.0);
+}
+
+// The whole look, linear in, linear display-referred out (see the D3D12 grade()).
+vec3 grade(vec3 c, vec4 curve)
 {
     c = max(c * uGradeBalance.rgb, vec3(0.0)); // white balance, before the curve like a camera
-    float a = uGradeCurve.x, ad = uGradeCurve.x * uGradeCurve.y;
-    c = clamp(pow(c, vec3(a)) / (pow(c, vec3(ad)) * uGradeCurve.z + uGradeCurve.w), 0.0, 1.0);
+    c = filmCurve(c, curve, uFilm);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(l), c, uGradeBalance.w);
     c *= 1.0 + (uGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
     c *= 1.0 + (uGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = clamp(c, 0.0, 1.0);
     c = c * c * (3.0 - 2.0 * c) * uGradeShadows.w + c * (1.0 - uGradeShadows.w); // gentle S-curve
-    return pow(c, vec3(1.0 / 2.2));
+    return c;
+}
+
+vec3 toneMapAndGrade(vec3 c)
+{
+    return pow(grade(c, uGradeCurve), vec3(1.0 / 2.2));
 }
 
 // Weather (look step 12). uWind: xy the wind over the ground (m/s, x east,
@@ -2837,6 +2883,11 @@ void main()
     float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, skyColor(-V) * 0.95, fog3);
 
+    // PBR range check: opaque surfaces become flat colours (no light or fog).
+    // Glass, water, lamps, signs, neon and the like keep their lit look; car
+    // paint (a clear coat over coloured paint) is checked as paint.
+    if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
+        color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
@@ -3301,6 +3352,46 @@ uniform sampler2D uBloom;
 uniform float uBloomStrength;
 uniform sampler2D uExposureTex; // 1x1, r = this frame's auto exposure
 uniform int uAutoExposure;
+// Local exposure (Renderer::localExposure): the 1/16 size log2 brightness
+// (r edge-aware base, g plain blur); uLocal = highlight contrast, shadow
+// contrast, blurred blend, detail strength; uLocalInfo = x on, y middle grey
+// (log2) when auto exposure is off, z dev heat map.
+uniform sampler2D uLocalLum;
+uniform vec4 uLocal;
+uniform vec4 uLocalInfo;
+// The base brightness here: the four nearest low-res texels, weighted by how
+// close their brightness is to this pixel's (a joint bilateral upsample), so
+// the base doesn't smear across a roofline into the sky.
+float localBase(vec2 uv, float here)
+{
+    vec2 size = vec2(textureSize(uLocalLum, 0));
+    vec2 p = uv * size - 0.5;
+    vec2 f = fract(p);
+    ivec2 i0 = ivec2(floor(p));
+    float sum = 0.0, wsum = 0.0;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) {
+            ivec2 q = clamp(i0 + ivec2(x, y), ivec2(0), ivec2(size) - 1);
+            vec2 t = texelFetch(uLocalLum, q, 0).rg;
+            float b = mix(t.r, t.g, uLocal.z);
+            float wb = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+            float d = b - here;
+            float w = wb * (exp(-d * d / (2.0 * 1.2 * 1.2)) + 0.02);
+            sum += b * w;
+            wsum += w;
+        }
+    return sum / max(wsum, 1e-5);
+}
+// How many stops to move this pixel: its base's distance from middle grey,
+// squeezed by the highlight or shadow contrast; the detail on top scaled.
+float localExposureStops(vec3 c, float mid)
+{
+    float here = log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+    float base = localBase(vUv, here);
+    float e = base - mid;
+    float k = e > 0.0 ? uLocal.x : uLocal.y;
+    return clamp(e * (k - 1.0), -3.0, 3.0) + (here - base) * (uLocal.w - 1.0);
+}
 uniform int uLens;              // lens dirt, colour fringing, ghosts (Renderer::lensEffects)
 uniform vec2 uAspect;           // width / height, 1
 // Lens dirt and ghosts: see lensDirtAndGhosts (Direct3D 12).
@@ -3413,7 +3504,15 @@ void main()
                 c += lensDirtAndGhosts(uv, texture(uBloom, uv).rgb / 6.0);
         }
     }
+    float localStops = 0.0;
+    if (uLocalInfo.x > 0.0) {
+        float mid = uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).g : uLocalInfo.y;
+        localStops = localExposureStops(c, mid);
+        c *= exp2(localStops);
+    }
     c *= uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).r : uExposure;
+    if (uLocalInfo.z > 0.0) // dev view: blue = lifted, red = pulled down, grey = left alone
+        c = mix(vec3(0.18), localStops > 0.0 ? vec3(0.1, 0.35, 1.0) : vec3(1.0, 0.25, 0.1), min(abs(localStops), 1.0));
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
@@ -3560,6 +3659,57 @@ void main()
             sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
         }
     fragColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+
+// Local exposure, 1: log2 brightness of 16 x 16 pixel blocks (16 bilinear
+// taps each: a geometric mean, so one lamp doesn't light the whole block).
+// Writes it to r and g: r becomes the edge-aware base, g the plain blur.
+// See LocalLumPS (Direct3D 12).
+constexpr const char* kLocalLumFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform vec2 uTexel; // one scene pixel in uv
+out vec4 fragColor;
+void main()
+{
+    float sum = 0.0;
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            vec3 c = texture(uScene, vUv + (vec2(x, y) * 4.0 - 6.0) * uTexel).rgb;
+            sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+        }
+    fragColor = vec4(vec2(sum / 16.0), 0.0, 1.0);
+}
+)GLSL";
+
+// Local exposure, 2 and 3: a separable blur along uStep, run across then
+// down. r: edge-aware (bilateral: a neighbour more than about a stop away
+// counts for little, so a bright sky doesn't bleed into the buildings in
+// front of it). g: a plain Gaussian, which keeps the base smooth where the
+// bilateral blur would ring. See LocalBlurPS (Direct3D 12).
+constexpr const char* kLocalBlurFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uStep; // one texel of the source along the blur, in uv
+out vec4 fragColor;
+void main()
+{
+    vec2 c = texture(uSource, vUv).rg;
+    float sumR = c.r, wR = 1.0, sumG = c.g, wG = 1.0;
+    for (int k = 1; k <= 7; ++k) {
+        float g = exp(-float(k * k) / (2.0 * 3.2 * 3.2));
+        for (int s = -1; s <= 1; s += 2) {
+            vec2 n = texture(uSource, vUv + uStep * float(k * s)).rg;
+            float d = n.r - c.r;
+            float wb = g * exp(-d * d / (2.0 * 0.9 * 0.9));
+            sumR += n.r * wb;
+            wR += wb;
+            sumG += n.g * g;
+            wG += g;
+        }
+    }
+    fragColor = vec4(sumR / wR, sumG / wG, 0.0, 1.0);
 }
 )GLSL";
 
