@@ -665,14 +665,17 @@ void wallZ(const Ctx& c, float x, float z0, float z1, float y0, float y1, float 
 
 void coreAt(const Ctx& c, const std::vector<BankSpec>& banks, int floor, float y, float ceil)
 {
-    const glm::vec3 panel{0.72f, 0.7f, 0.66f};
+    // The Skydeck floors (103 and the museum's lift lobby, LL2) are dark, as the 2021 refit: no
+    // stone on the core there.
+    const bool dark = floor == 103 || floor == kFloorLL2;
+    const glm::vec3 panel = dark ? glm::vec3(0.06f, 0.06f, 0.07f) : glm::vec3(0.72f, 0.7f, 0.66f);
     const Surfaces& sf = surfaces();
     for (const ShaftPlace& s : kShafts) {
         const int st = shaftAt(banks, s, floor);
         if (st == 0)
             continue;
         const float h = kShaft * 0.5f, t = kShaftWall;
-        c.mb.texture = sf.marble;
+        c.mb.texture = dark ? -1 : sf.marble;
         // Back and side walls.
         const float back = s.z - s.side * h;
         wallX(c, s.side > 0 ? back : back - t, s.x - h, s.x + h, y, y + ceil, t, {}, 0.0f, panel, Material::Interior);
@@ -827,6 +830,16 @@ void skydeckDressing(const Ctx& c)
         const float z = z0 + float(i) * kTube / 5.0f;
         pierAt(x0, z, {1.0f, 0.0f});
         pierAt(x1, z, {-1.0f, 0.0f});
+    }
+    // Blue cove light along the window heads (the evening look of the deck in vvslov's reference):
+    // a thin glowing strip just under the ceiling, 0.7 m in from the glass.
+    {
+        const glm::vec3 blue{0.05f, 0.16f, 0.5f};
+        const float cy0 = ceil - 0.12f, cy1 = ceil - 0.06f, in = 0.7f;
+        boxL(c, {x0 + in, cy0, z0 + in}, {x1 - in, cy1, z0 + in + 0.08f}, blue, Material::Emissive);
+        boxL(c, {x0 + in, cy0, z1 - in - 0.08f}, {x1 - in, cy1, z1 - in}, blue, Material::Emissive);
+        boxL(c, {x0 + in, cy0, z0 + in}, {x0 + in + 0.08f, cy1, z1 - in}, blue, Material::Emissive);
+        boxL(c, {x1 - in - 0.08f, cy0, z0 + in}, {x1 - in, cy1, z1 - in}, blue, Material::Emissive);
     }
     // Ducts and track lights in the open black ceiling.
     for (float z : {-6.5f, 6.5f}) {

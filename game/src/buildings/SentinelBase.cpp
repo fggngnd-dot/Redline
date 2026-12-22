@@ -5,11 +5,16 @@
 #include "Random.h"
 #include "Surfaces.h"
 #include "buildings/TowerDraw.h"
+#include "gear/GearProps.h"
 
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include <redline/Textures.h>
+
+#include <mutex>
+#include <unordered_map>
 
 namespace sandbox::buildings {
 
@@ -27,7 +32,7 @@ constexpr float kBay = kTube / 5.0f; // 15 ft column bays, as the tower's
 const glm::vec3 kBlack{0.035f, 0.035f, 0.04f};      // black steel and anodised aluminium
 const glm::vec3 kTerracottaDark{0.22f, 0.11f, 0.08f}; // storefront canopy frames
 const glm::vec3 kTerracottaWhite{0.9f, 0.89f, 0.85f}; // the Wacker portal's glaze
-const glm::vec3 kOak{0.55f, 0.62f, 0.76f}; // a cool tint on the (orange) wood texture: pale white oak
+const glm::vec3 kOak{0.33f, 0.27f, 0.21f}; // honey white oak, drawn untextured (the wood texture reads orange-red)
 const glm::vec3 kTerrazzo{0.33f, 0.335f, 0.34f}; // pale grey terrazzo, drawn untextured (smooth)
 const glm::vec3 kTravertine{0.86f, 0.8f, 0.68f};
 const glm::vec3 kClear{0.80f, 0.88f, 0.90f};
@@ -53,7 +58,7 @@ Plan planFor(glm::vec2 lo, glm::vec2 hi)
     p.west = {x0, 12.0f, -kT, kT};
     p.atrium = {-22.0f, kT, 4.0f, kT + 22.86f};
     p.atriumUpper = {-22.0f, kT + 3.2f, 4.0f, kT + 22.86f};
-    p.opening = {-17.0f, kT + 3.2f, 1.5f, kT + 19.7f};
+    p.opening = {-14.0f, kT + 3.2f, 0.0f, kT + 13.5f}; // the well down to LL1: the hall's front third, as the real one
     p.ll1 = p.south;
     p.ll2 = {-kT, -kTube * 0.5f, kTube * 0.5f, z1 - 1.0f};
     p.ticketHall = {x0, kT + 1.5f, -24.0f, z1};
@@ -127,13 +132,13 @@ void beam(const Ctx& c, glm::vec3 a, glm::vec3 b, float w, const glm::vec3& colo
 // A floor slab over a rectangle minus holes: top surface, an underside 0.3 m down, and the
 // slab's edge round each hole.
 void slab(const Ctx& c, const Rect& r, float y, const std::vector<Rect>& holes, int tex, const glm::vec3& top, int ceilTex,
-          const glm::vec3& under, bool drawUnder = true)
+          const glm::vec3& under, bool drawUnder = true, Material topMaterial = Material::Interior)
 {
     std::vector<Rect> cells;
     subtractRects(r, holes, cells);
     for (const Rect& k : cells) {
         c.mb.texture = tex;
-        floorQuad(c, k.x0, k.z0, k.x1, k.z1, y, top, Material::Interior);
+        floorQuad(c, k.x0, k.z0, k.x1, k.z1, y, top, topMaterial);
         if (drawUnder) {
             c.mb.texture = ceilTex;
             floorQuad(c, k.x0, k.z0, k.x1, k.z1, y - 0.3f, under, Material::Interior, true);
@@ -206,7 +211,7 @@ void stairRun(const Ctx& c, const Run& r)
         tex = -1;
     } else if (r.kind == Run::Timber) {
         step = kOak;
-        tex = sf.wood;
+        tex = -1;
     }
     const float soffit = r.yFoot - 0.25f;
     for (int i = 0; i < n; ++i) {
@@ -218,7 +223,7 @@ void stairRun(const Ctx& c, const Run& r)
         c.mb.texture = -1;
         if (r.kind == Run::Lit)
             box(std::min(far, near) - 0.01f, std::max(far, near) + 0.01f, yTop - rise + 0.01f, yTop - 0.03f,
-                r.a0 + 0.05f, r.a1 - 0.05f, glm::vec3(1.0f, 0.95f, 0.86f), Material::Emissive);
+                r.a0 + 0.05f, r.a1 - 0.05f, glm::vec3(0.55f, 0.53f, 0.5f), Material::Emissive);
         if (r.kind == Run::Escalator) // the comb lines on each step
             for (float a = r.a0 + 0.1f; a < r.a1 - 0.05f; a += 0.08f)
                 box(std::min(far, near), std::max(far, near), yTop, yTop + 0.005f, a, a + 0.02f, step * 0.6f, Material::Metal);
@@ -235,7 +240,7 @@ void stairRun(const Ctx& c, const Run& r)
             const float b0 = r.top + r.dir * len * t0, b1 = r.top + r.dir * len * t1;
             const float y0 = r.yTop + (r.yFoot - r.yTop) * t0, y1 = r.yTop + (r.yFoot - r.yTop) * t1;
             if (r.kind == Run::Timber) {
-                c.mb.texture = sf.wood;
+                c.mb.texture = -1;
                 box(std::min(b0, b1), std::max(b0, b1), std::min(y0, y1) - 0.4f, std::max(y0, y1) + 1.0f, a0, a1, kOak, Material::Interior);
                 c.mb.texture = -1;
             } else {
@@ -402,8 +407,9 @@ void annexFacade(const Ctx& c, glm::vec2 a, glm::vec2 b, glm::vec3 n, bool store
 }
 
 // The skylight over the atrium: a barrel of glass curving from the tower's face to the annex's
-// south side, on a diagrid of black steel (12 x 20 cells, 240 panes).
+// south side, on a pale grey steel diagrid (12 x 20 cells, 240 panes).
 constexpr int kVaultX = 12, kVaultArc = 20;
+const glm::vec3 kVaultSteel{0.62f, 0.63f, 0.64f}; // pale grey, as the new skylight's frame (the old steel below stays black)
 glm::vec3 vaultPoint(const Plan& p, float u, float v)
 {
     // u along x (0..1), v across the arc (0..1, the tower's face to the south side).
@@ -421,14 +427,14 @@ void vaultFrame(const Ctx& c, const Plan& p, bool far)
     for (int i = 0; i < kVaultX; ++i)
         for (int j = 0; j < kVaultArc; ++j) {
             const float u0 = float(i) / kVaultX, u1 = float(i + 1) / kVaultX, v0 = float(j) / kVaultArc, v1 = float(j + 1) / kVaultArc;
-            beam(c, vaultPoint(p, u0, v0), vaultPoint(p, u1, v1), 0.12f, kBlack, Material::Metal);
-            beam(c, vaultPoint(p, u1, v0), vaultPoint(p, u0, v1), 0.12f, kBlack, Material::Metal);
+            beam(c, vaultPoint(p, u0, v0), vaultPoint(p, u1, v1), 0.07f, kVaultSteel, Material::Metal);
+            beam(c, vaultPoint(p, u1, v0), vaultPoint(p, u0, v1), 0.07f, kVaultSteel, Material::Metal);
         }
     for (int j = 0; j < kVaultArc; ++j)
         for (float u : {0.0f, 1.0f})
-            beam(c, vaultPoint(p, u, float(j) / kVaultArc), vaultPoint(p, u, float(j + 1) / kVaultArc), 0.3f, kBlack, Material::Metal);
+            beam(c, vaultPoint(p, u, float(j) / kVaultArc), vaultPoint(p, u, float(j + 1) / kVaultArc), 0.3f, kVaultSteel, Material::Metal);
     for (float v : {0.0f, 1.0f})
-        beam(c, vaultPoint(p, 0.0f, v), vaultPoint(p, 1.0f, v), 0.35f, kBlack, Material::Metal);
+        beam(c, vaultPoint(p, 0.0f, v), vaultPoint(p, 1.0f, v), 0.35f, kVaultSteel, Material::Metal);
 }
 
 void vaultGlass(const Ctx& c, const Plan& p)
@@ -518,7 +524,7 @@ void roofGarden(const Ctx& c, const Plan& p, bool far)
         broadleafTree(c.mb, c.P(x, y + 0.46f, z), 0xB0A4ull + uint64_t(n) * 104729ull, 0.75f, false);
         // A bench beside the path.
         const float bz = pathAt(x + 3.0f) + ((n % 2) ? 1.6f : -1.6f);
-        c.mb.texture = surfaces().wood;
+        c.mb.texture = -1;
         boxL(c, {x + 2.0f, y + 0.48f, bz - 0.25f}, {x + 4.0f, y + 0.95f, bz + 0.25f}, kOak, Material::Plain);
         c.mb.texture = -1;
     }
@@ -612,16 +618,21 @@ void annexInside(const Ctx& c, const Plan& p)
     const std::vector<Run> runs = runsFor(p);
     // Street level: terrazzo, holes for the opening and the runs down.
     std::vector<Rect> gHoles{p.opening, runs[0].rect(), runs[2].rect()};
-    for (const Rect& wing : {p.south, p.west})
-        slab(c, wing, 0.0f, wing.x1 <= -kT + 0.01f ? std::vector<Rect>{} : gHoles, -1, kTerrazzo, -1, glm::vec3(0.12f));
+    // Under the vault the floor is a shade paler (polished, in the skylight's light). It stays an
+    // indoor surface: sunlit, the diagrid's shadow aliased into stripes.
+    std::vector<Rect> gOuter = gHoles;
+    gOuter.push_back(p.atrium);
+    slab(c, p.south, 0.0f, gOuter, -1, kTerrazzo, -1, glm::vec3(0.12f));
+    slab(c, p.west, 0.0f, {}, -1, kTerrazzo, -1, glm::vec3(0.12f));
+    slab(c, p.atrium, 0.0f, gHoles, -1, kTerrazzo * 1.15f, -1, glm::vec3(0.12f));
     railRound(c, p.opening, 0.0f);
     railRound(c, runs[0].rect(), 0.0f, 2);
     railRound(c, runs[2].rect(), 0.0f, 1);
     // Galleries 2 and 3: round the atrium's void; black ceilings with the services showing.
     std::vector<Rect> l2Holes{p.atriumUpper, runs[3].rect()}, l3Holes{p.atriumUpper, runs[4].rect()};
     for (const Rect& wing : {p.south, p.west}) {
-        slab(c, wing, kL2, wing.x1 <= -kT + 0.01f ? std::vector<Rect>{} : l2Holes, sf.wood, kOak, -1, glm::vec3(0.1f));
-        slab(c, wing, kL3, wing.x1 <= -kT + 0.01f ? std::vector<Rect>{} : l3Holes, sf.wood, kOak, -1, glm::vec3(0.1f));
+        slab(c, wing, kL2, wing.x1 <= -kT + 0.01f ? std::vector<Rect>{} : l2Holes, -1, kTerrazzo, -1, kOak * 0.85f); // warm timber soffits under the galleries, as the real hall's
+        slab(c, wing, kL3, wing.x1 <= -kT + 0.01f ? std::vector<Rect>{} : l3Holes, -1, kTerrazzo * 0.9f, -1, kOak * 0.85f);
     }
     // The roof's underside.
     std::vector<Rect> cells;
@@ -643,10 +654,28 @@ void annexInside(const Ctx& c, const Plan& p)
     for (float x : {p.atrium.x0, p.atrium.x1})
         for (float z = p.atrium.z0 + kBay; z < p.atrium.z1 + 0.1f; z += kBay)
             boxL(c, {x - 0.3f, 0.0f, z - 0.3f}, {x + 0.3f, kAnnexRoof, z + 0.3f}, kBlack, Material::Metal);
-    // A wall of shopfronts on the far side of the void at levels 2 and 3: black frames, lit inside.
-    for (float y : {kL2, kL3})
-        for (float x = p.atrium.x0 + 1.0f; x < p.atrium.x1 - 3.0f; x += 4.2f)
-            boxL(c, {x, y + 2.6f, p.south.z1 - 0.4f}, {x + 3.6f, y + 3.4f, p.south.z1 - 0.3f}, kBlack, Material::Plain);
+    // A wall of shopfronts on the far side of the void at levels 2 and 3: black frames, glass,
+    // the lit shop behind (a warm or cool room, shelves in silhouette), a fascia with a light strip.
+    {
+        Random rng(0x5409F7ull);
+        const float wz = p.south.z1 - 0.3f;
+        for (float y : {kL2, kL3})
+            for (float x = p.atrium.x0 + 0.6f; x < p.atrium.x1 - 3.6f; x += 4.2f) {
+                const bool warm = rng.chance(0.6f);
+                const glm::vec3 room = warm ? glm::vec3(0.42f, 0.34f, 0.24f) : glm::vec3(0.3f, 0.34f, 0.38f);
+                boxL(c, {x, y, wz - 0.02f}, {x + 4.0f, y + 3.0f, wz}, room * rng.range(0.7f, 1.0f), Material::Emissive);
+                for (float sy : {0.9f, 1.5f, 2.1f}) { // wall shelving with goods on it
+                    boxL(c, {x + 0.3f, y + sy, wz - 0.35f}, {x + 3.7f, y + sy + 0.04f, wz - 0.03f}, glm::vec3(0.08f), Material::Interior);
+                    for (float gx = x + 0.4f; gx < x + 3.5f; gx += rng.range(0.18f, 0.35f))
+                        boxL(c, {gx, y + sy + 0.04f, wz - 0.25f}, {gx + 0.12f, y + sy + rng.range(0.15f, 0.4f), wz - 0.08f},
+                             glm::vec3(rng.range(0.15f, 0.7f), rng.range(0.15f, 0.6f), rng.range(0.15f, 0.55f)), Material::Interior);
+                }
+                for (float mx : {x, x + 1.95f, x + 3.9f}) // mullions
+                    boxL(c, {mx, y, wz - 0.3f}, {mx + 0.1f, y + 3.4f, wz - 0.2f}, kBlack, Material::Metal);
+                boxL(c, {x, y + 3.0f, wz - 0.3f}, {x + 4.0f, y + 3.4f, wz - 0.2f}, kBlack, Material::Metal); // fascia
+                boxL(c, {x + 0.4f, y + 3.1f, wz - 0.32f}, {x + 3.6f, y + 3.16f, wz - 0.3f}, glm::vec3(0.95f, 0.88f, 0.7f), Material::Emissive);
+            }
+    }
 }
 
 // A timber food kiosk (5 x 3.5 m): counter round three sides, a canopy, a menu board.
@@ -659,7 +688,7 @@ void kiosk(const Ctx& c, glm::vec2 at, float yaw, float y, const char* sign, uin
         const glm::vec2 a = P2(r0, f0), b = P2(r1, f1);
         boxL(c, {std::min(a.x, b.x), y0, std::min(a.y, b.y)}, {std::max(a.x, b.x), y1, std::max(a.y, b.y)}, col, m);
     };
-    c.mb.texture = sf.wood;
+    c.mb.texture = -1;
     obox(-2.5f, 1.2f, 2.5f, 1.75f, y, y + 1.05f, kOak, Material::Interior);   // front counter
     obox(-2.5f, -1.75f, -1.95f, 1.2f, y, y + 1.05f, kOak, Material::Interior); // sides
     obox(1.95f, -1.75f, 2.5f, 1.2f, y, y + 1.05f, kOak, Material::Interior);
@@ -683,7 +712,7 @@ void kiosk(const Ctx& c, glm::vec2 at, float yaw, float y, const char* sign, uin
 void longTable(const Ctx& c, float x, float z, float y, float len)
 {
     const Surfaces& sf = surfaces();
-    c.mb.texture = sf.wood;
+    c.mb.texture = -1;
     boxL(c, {x - len * 0.5f, y + 0.72f, z - 0.5f}, {x + len * 0.5f, y + 0.78f, z + 0.5f}, kOak, Material::Interior);
     for (float s : {-1.0f, 1.0f})
         boxL(c, {x - len * 0.5f + 0.2f, y + 0.42f, z + s * 0.95f - 0.17f}, {x + len * 0.5f - 0.2f, y + 0.47f, z + s * 0.95f + 0.17f}, kOak,
@@ -721,25 +750,87 @@ void globes(const Ctx& c, const Plan& p)
     }
 }
 
+// The lower level's timber pavilion (as the real hall's centrepiece): an open-sided oak frame of
+// slats, 7 x 6 m, a counter round three sides with a quartz top, a back bar with menus and shelves,
+// pendant lights under a slatted canopy.
+void pavilion(const Ctx& c, glm::vec2 at, float y)
+{
+    const float hx = 3.5f, hz = 3.0f, h = 3.6f;
+    const float x0 = at.x - hx, x1 = at.x + hx, z0 = at.y - hz, z1 = at.y + hz;
+    c.mb.texture = -1;
+    for (float x : {x0, x1}) // corner posts
+        for (float z : {z0, z1})
+            boxL(c, {x - 0.12f, y, z - 0.12f}, {x + 0.12f, y + h, z + 0.12f}, kOak, Material::Interior);
+    for (float x = x0; x <= x1 + 0.01f; x += 0.16f) // the slatted canopy
+        boxL(c, {x - 0.035f, y + h - 0.35f, z0 - 0.2f}, {x + 0.035f, y + h, z1 + 0.2f}, kOak * 1.05f, Material::Interior);
+    boxL(c, {x0 - 0.2f, y + h - 0.45f, z0 - 0.2f}, {x1 + 0.2f, y + h - 0.35f, z1 + 0.2f}, kOak * 0.8f, Material::Interior);
+    // Slatted screens on the back (z0) side, open between them.
+    for (float x = x0 + 0.2f; x < x1 - 0.1f; x += 0.14f)
+        boxL(c, {x, y, z0 - 0.04f}, {x + 0.06f, y + h - 0.45f, z0 + 0.04f}, kOak, Material::Interior);
+    // Counters: front (z1) and both ends, quartz tops, oak fronts in vertical boards.
+    auto counter = [&](float ax0, float az0, float ax1, float az1) {
+        boxL(c, {ax0, y, az0}, {ax1, y + 1.05f, az1}, kOak * 0.95f, Material::Interior);
+        boxL(c, {ax0 - 0.03f, y + 1.05f, az0 - 0.03f}, {ax1 + 0.03f, y + 1.1f, az1 + 0.03f}, glm::vec3(0.86f, 0.86f, 0.84f), Material::Interior);
+    };
+    counter(x0 + 0.4f, z1 - 0.9f, x1 - 0.4f, z1 - 0.3f);
+    counter(x0 + 0.3f, z0 + 1.6f, x0 + 0.9f, z1 - 0.9f);
+    counter(x1 - 0.9f, z0 + 1.6f, x1 - 0.3f, z1 - 0.9f);
+    // The back bar: shelves, an espresso machine and taps, three lit menus over it.
+    boxL(c, {x0 + 0.5f, y, z0 + 0.2f}, {x1 - 0.5f, y + 0.95f, z0 + 0.8f}, glm::vec3(0.12f), Material::Interior);
+    Random rng(0xFA71110Full);
+    for (float x = x0 + 0.7f; x < x1 - 0.8f; x += 0.55f)
+        boxL(c, {x, y + 0.95f, z0 + 0.35f}, {x + 0.35f, y + 0.95f + rng.range(0.25f, 0.55f), z0 + 0.7f},
+             glm::vec3(rng.range(0.2f, 0.8f), rng.range(0.2f, 0.6f), rng.range(0.2f, 0.5f)), Material::Interior);
+    for (int k = 0; k < 3; ++k) {
+        const float mx = x0 + 1.0f + float(k) * 1.8f;
+        boxL(c, {mx, y + 1.8f, z0 + 0.06f}, {mx + 1.5f, y + 2.7f, z0 + 0.1f}, glm::vec3(0.1f), Material::Interior);
+        boxL(c, {mx + 0.06f, y + 1.86f, z0 + 0.1f}, {mx + 1.44f, y + 2.64f, z0 + 0.11f}, glm::vec3(0.75f, 0.72f, 0.62f), Material::Emissive);
+        for (int line = 0; line < 6; ++line) // the menu's lines of text
+            boxL(c, {mx + 0.15f, y + 2.5f - float(line) * 0.11f, z0 + 0.111f}, {mx + 0.15f + rng.range(0.5f, 1.15f), y + 2.53f - float(line) * 0.11f, z0 + 0.115f},
+                 glm::vec3(0.08f), Material::Interior);
+    }
+    // Pendants under the canopy.
+    for (float x = x0 + 1.0f; x < x1 - 0.5f; x += 1.25f) {
+        beam(c, {x, y + h - 0.45f, z1 - 0.6f}, {x, y + 2.45f, z1 - 0.6f}, 0.01f, kBlack, Material::Plain);
+        c.mb.ellipsoid(c.P(x, y + 2.35f, z1 - 0.6f), glm::vec3(0.13f), glm::vec3(1.0f, 0.85f, 0.6f), Material::Emissive, 10, 7);
+    }
+    signAt(c, "PRAIRIE BAKERY", {at.x, y + h - 0.4f, z1 + 0.22f}, {0, 0, 1}, 0.32f, 5.0f);
+}
+
 void foodHall(const Ctx& c, const Plan& p)
 {
     // Street level: kiosks east of the atrium, a terrazzo floor of long tables.
     kiosk(c, {22.0f, kT + 6.0f}, kPi, 0.0f, "SUSHI-SHY", 11);
-    kiosk(c, {30.0f, kT + 15.0f}, -kPi * 0.5f, 0.0f, "THE BEEF STAND", 12);
+    kiosk(c, {1.0f, kT + 18.0f}, -kPi * 0.5f, 0.0f, "THE BEEF STAND", 12); // in the hall itself, facing the tables
     kiosk(c, {20.0f, p.south.z1 - 4.0f}, 0.0f, 0.0f, "LAKE EFFECT COFFEE", 13);
     for (int i = 0; i < 3; ++i)
         longTable(c, 22.0f, kT + 12.0f + float(i) * 3.2f, 0.0f, 5.0f);
+    for (float z : {kT + 16.5f, kT + 19.5f, kT + 24.8f}) // more communal tables beside the opening, as the real hall's rows
+        longTable(c, 9.0f, z, 0.0f, 6.0f);
+    for (float z : {kT + 15.6f, kT + 18.4f, kT + 21.2f}) // the hall's own rows, south of the well
+        for (float x : {-14.0f, -7.0f})
+            longTable(c, x, z, 0.0f, 5.0f);
     // The lower level, open to the skylight: long tables under the void, kiosks round it.
-    for (int row = 0; row < 3; ++row)
-        for (int k = 0; k < 2; ++k)
-            longTable(c, -12.0f + float(k) * 8.5f, kT + 7.0f + float(row) * 4.0f, kLL1, 6.0f);
+    for (int row = 0; row < 4; ++row)
+        for (float x : {-14.5f, -0.5f})
+            longTable(c, x, kT + 5.0f + float(row) * 4.0f, kLL1, 5.0f);
+    pavilion(c, {-8.0f, kT + 10.0f}, kLL1);
+    // Round planters of greenery (oak rings) about the lower level and the street floor.
+    for (const glm::vec3& q : {glm::vec3(-8.0f, kLL1, kT + 16.5f), glm::vec3(-8.0f, kLL1, kT + 3.5f), glm::vec3(6.5f, kLL1, kT + 14.0f),
+                               glm::vec3(6.5f, 0.0f, kT + 22.0f), glm::vec3(-20.0f, 0.0f, kT + 22.0f)}) {
+        c.mb.cylinder(c.P(q.x, q.y, q.z), 0.9f, 0.55f, kOak, Material::Interior, 20);
+        c.mb.cylinder(c.P(q.x, q.y + 0.55f, q.z), 0.82f, 0.02f, glm::vec3(0.12f, 0.09f, 0.06f), Material::Interior, 20);
+        for (int k = 0; k < 4; ++k)
+            bush(c.mb, c.P(q.x + 0.35f * std::cos(float(k) * 1.6f), q.y + 0.6f, q.z + 0.35f * std::sin(float(k) * 1.6f)), 0.5f,
+                 uint64_t(q.x * 13.0f + q.z * 7.0f + float(k)));
+    }
     kiosk(c, {-8.0f, p.ll1.z1 - 3.5f}, 0.0f, kLL1, "DEEP DISH DYNASTY", 21);
     kiosk(c, {2.0f, p.ll1.z1 - 3.5f}, 0.0f, kLL1, "TACO TERMINAL", 22);
     kiosk(c, {22.0f, kT + 5.5f}, kPi, kLL1, "NOODLE DISTRICT", 23);
     // A long planter of greenery down the middle (as the real hall's), and one at street level.
     for (float y : {kLL1, 0.0f}) {
         const float x0 = y < -1.0f ? -18.0f : 14.0f, x1 = y < -1.0f ? -14.5f : 30.0f, z0 = y < -1.0f ? kT + 18.5f : kT + 21.5f;
-        c.mb.texture = surfaces().wood;
+        c.mb.texture = -1;
         boxL(c, {x0, y, z0}, {x1, y + 0.8f, z0 + 1.2f}, kOak * 0.8f, Material::Interior);
         c.mb.texture = -1;
         for (float x = x0 + 0.6f; x < x1 - 0.3f; x += 0.9f)
@@ -809,6 +900,63 @@ void wackerLobby(const Ctx& c)
 
 // ---- The Skydeck experience (LL2) ---------------------------------------------------------------
 
+// The SHY TOWN letters: smooth, bold, rounded, 2.4 m tall and 0.5 m deep, modelled in Blender
+// (tools/blender/make_sentinel_letters.py -> assets/models/sentinel/shy_town_letters.gltf). Their
+// fronts are lit, each letter a photograph of the city painted per vertex: sky at the top, the
+// skyline of towers, the street at the foot, every letter its own hour of the day. `at` is where
+// the word's first letter starts (local), its fronts looking north (-z) to the arriving visitor.
+const redline::MeshData* lettersMesh()
+{
+    static std::once_flag once;
+    static redline::MeshData mesh;
+    std::call_once(once, [] {
+        std::unordered_map<std::string, redline::MeshData> kit;
+        if (gear::GearProps::loadKit(redline::assetPath("models/sentinel/shy_town_letters.gltf"), kit) && kit.count("shy_town"))
+            mesh = std::move(kit["shy_town"]);
+    });
+    return mesh.empty() ? nullptr : &mesh;
+}
+
+void letters(const Ctx& c, glm::vec3 at)
+{
+    const redline::MeshData* src = lettersMesh();
+    if (!src)
+        return;
+    redline::MeshData md = *src;
+    // Each letter's photo: a time of day (sky colours) and its own skyline.
+    const glm::vec3 skies[7][2] = {{{0.30f, 0.52f, 0.85f}, {0.75f, 0.85f, 0.95f}}, {{0.95f, 0.55f, 0.28f}, {0.45f, 0.45f, 0.7f}},
+                                   {{0.2f, 0.45f, 0.75f}, {0.6f, 0.78f, 0.92f}},  {{0.9f, 0.65f, 0.4f}, {0.5f, 0.6f, 0.85f}},
+                                   {{0.12f, 0.15f, 0.35f}, {0.35f, 0.3f, 0.6f}},  {{0.35f, 0.6f, 0.9f}, {0.85f, 0.9f, 0.95f}},
+                                   {{0.85f, 0.45f, 0.3f}, {0.95f, 0.75f, 0.45f}}};
+    for (redline::Vertex& v : md.vertices) {
+        if (v.material != float(redline::Material::Emissive))
+            continue;
+        const float u = v.position.x, h = v.position.y / 2.4f;
+        const int li = std::clamp(int(u / 2.42f), 0, 6);
+        const glm::vec3 top = skies[li][1], low = skies[li][0];
+        glm::vec3 col = glm::mix(low, top, std::clamp(h, 0.0f, 1.0f));
+        // The skyline: towers 12-30 cm wide, their heights from a hash of the column.
+        const int colIx = int(u / 0.16f);
+        const uint32_t hsh = uint32_t(colIx) * 2654435761u ^ uint32_t(li) * 40503u;
+        const float tower = 0.18f + 0.42f * float((hsh >> 8) & 255u) / 255.0f + (colIx % 9 == 4 ? 0.25f : 0.0f);
+        if (h < tower) {
+            const bool night = li == 4;
+            col = night ? glm::vec3(0.08f, 0.08f, 0.14f) + glm::vec3(0.5f, 0.42f, 0.2f) * float(((hsh >> 3) & 3u) == 0u)
+                        : glm::mix(glm::vec3(0.22f, 0.24f, 0.3f), low * 0.6f, 0.3f) * (0.75f + 0.25f * float((hsh >> 16) & 3u) / 3.0f);
+        }
+        if (h < 0.1f) // the street, warm with traffic
+            col = glm::vec3(0.35f, 0.28f, 0.2f);
+        v.color = col * 0.6f;
+    }
+    // Turned half round (the file's fronts look +z; ours look -z), so the word runs toward -x.
+    const glm::mat3 R(glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, -1));
+    const glm::vec3 world = c.P(at.x, at.y, at.z);
+    // c.P maps local to the mesh's frame; the frame may be turned too: carry its turn.
+    const glm::vec3 ex = c.P(at.x + 1.0f, at.y, at.z) - world, ez = c.P(at.x, at.y, at.z + 1.0f) - world;
+    const glm::mat3 F(ex, glm::vec3(0, 1, 0), ez);
+    c.mb.append(md, F * R, world);
+}
+
 void museum(const Ctx& c, const Plan& p)
 {
     const Surfaces& sf = surfaces();
@@ -818,7 +966,7 @@ void museum(const Ctx& c, const Plan& p)
     //    a sky screen.
     {
         const char* word = "SHY TOWN";
-        const float cell = 0.36f, lz = p.ll2.z1 - 7.0f;
+        const float cell = 0.4f, lz = p.ll2.z1 - 7.0f;
         // Visitors come off the escalators to the north and look south (+z), so their right
         // is -x: the word runs from +x to -x, each glyph mirrored to match.
         float x = 4.0f;
@@ -826,25 +974,29 @@ void museum(const Ctx& c, const Plan& p)
         const glm::vec3 tiles[6] = {{0.25f, 0.55f, 0.85f}, {0.85f, 0.5f, 0.25f}, {0.2f, 0.6f, 0.55f},
                                     {0.75f, 0.25f, 0.2f}, {0.9f, 0.8f, 0.45f}, {0.45f, 0.35f, 0.6f}};
         boxL(c, {-17.0f, y, lz - 0.6f}, {5.0f, y + 0.5f, lz + 0.6f}, glm::vec3(0.06f), Material::Interior);
-        for (const char* ch = word; *ch; ++ch) {
-            const char* g = glyph(*ch);
-            if (g) {
-                for (int row = 0; row < 7; ++row)
-                    for (int col = 0; col < 5; ++col)
-                        if (g[row * 5 + col] == '#') {
-                            const float x0 = x - float(col + 1) * cell, y0 = y + 0.5f + float(6 - row) * cell;
-                            boxL(c, {x0, y0, lz - 0.25f}, {x0 + cell, y0 + cell, lz + 0.25f}, glm::vec3(0.18f, 0.08f, 0.05f), Material::Interior);
-                            const glm::vec3 t = tiles[rng.next() % 6] * rng.range(0.6f, 1.0f);
-                            boxL(c, {x0 + 0.03f, y0 + 0.03f, lz - 0.27f}, {x0 + cell - 0.03f, y0 + cell - 0.03f, lz - 0.25f}, t, Material::Emissive);
-                        }
-            }
-            x -= cell * 5.0f + 0.5f;
-        }
+        // Each letter is solid, black-edged, its face one backlit photograph of the city: sky at the
+        // top, a skyline of towers below it, the street at the foot (the real letters each hold a
+        // photo). Drawn as 4 x 4 sub-cells per glyph cell so the "picture" runs across the letter.
+        (void)word;
+        (void)cell;
+        (void)x;
+        (void)tiles;
+        letters(c, {4.0f, y + 0.5f, lz});
         // The sky screen behind (a wall of LED, clouds drifting).
-        boxL(c, {-18.0f, y + 0.4f, p.ll2.z1 - 2.2f}, {6.0f, y + 4.2f, p.ll2.z1 - 2.0f}, glm::vec3(0.2f, 0.33f, 0.52f), Material::Emissive);
-        for (int i = 0; i < 14; ++i) // brighter cloud banks
-            boxL(c, {-17.0f + float(i) * 1.7f, y + 2.0f + rng.range(0.0f, 1.6f), p.ll2.z1 - 2.25f},
-                 {-15.6f + float(i) * 1.7f, y + 2.4f + rng.range(0.0f, 1.6f), p.ll2.z1 - 2.2f}, glm::vec3(0.85f, 0.9f, 0.95f), Material::Emissive);
+        boxL(c, {-18.0f, y + 2.4f, p.ll2.z1 - 2.2f}, {6.0f, y + 4.3f, p.ll2.z1 - 2.0f}, glm::vec3(0.14f, 0.24f, 0.4f), Material::Emissive); // raised, as the real screen: the letters stand out against the dark below it
+        // Cloud banks: soft heaps of overlapping puffs, a shade brighter than the sky, built up in
+        // layers so their edges fade (lower, dimmer puffs round each bright core).
+        for (int i = 0; i < 9; ++i) {
+            const float cx = -16.0f + float(i) * 2.6f + rng.range(-0.5f, 0.5f), cy = y + 3.2f + rng.range(0.0f, 0.7f);
+            for (int k = 0; k < 7; ++k) {
+                const float w = rng.range(0.4f, 0.9f), hgt = w * rng.range(0.35f, 0.6f);
+                const float px = cx + rng.range(-1.0f, 1.0f), py = cy + rng.range(-0.15f, 0.25f);
+                const float glow = k < 3 ? 0.36f : 0.28f;
+                const float zz = p.ll2.z1 - 2.21f - float(k) * 0.002f;
+                boxL(c, {px - w, std::max(py - hgt, y + 2.45f), zz - 0.002f}, {px + w, std::min(py + hgt, y + 4.25f), zz},
+                     glm::vec3(glow, glow * 1.05f, glow * 1.15f), Material::Emissive);
+            }
+        }
         // The Mirror, the city's own sculpture, small, on a plinth.
         boxL(c, {-25.0f, y, lz - 1.5f}, {-22.0f, y + 0.8f, lz + 1.5f}, glm::vec3(0.9f), Material::Interior);
         c.mb.ellipsoid(c.P(-23.5f, y + 1.45f, lz), glm::vec3(1.3f, 0.65f, 0.85f), glm::vec3(0.9f), Material::Metal, 24, 14);
@@ -852,7 +1004,7 @@ void museum(const Ctx& c, const Plan& p)
     // 2. Architecture: a teal counter of glass cases with scale models, a backlit skyline wall.
     {
         const float wx = p.ll2.x1;
-        boxL(c, {wx - 0.25f, y + 0.9f, kT - 12.0f}, {wx - 0.05f, top - 0.2f, kT + 10.0f}, glm::vec3(0.5f, 0.7f, 0.9f), Material::Emissive);
+        boxL(c, {wx - 0.25f, y + 0.9f, kT - 12.0f}, {wx - 0.05f, top - 0.2f, kT + 10.0f}, glm::vec3(0.16f, 0.24f, 0.34f), Material::Emissive);
         Random rng(0xA4C1ull);
         for (float z = kT - 11.5f; z < kT + 9.5f; z += 0.9f) { // the skyline's silhouette
             const float h = rng.range(0.6f, 3.0f);
@@ -903,17 +1055,18 @@ void museum(const Ctx& c, const Plan& p)
     {
         const float cx = -26.0f, cz = kT - 6.0f;
         boxL(c, {cx - 3.5f, y, cz - 3.0f}, {cx + 3.5f, y + 0.03f, cz + 3.0f}, glm::vec3(0.12f, 0.13f, 0.15f), Material::Interior);
-        for (float dx : {-1.4f, 1.4f}) {
-            c.mb.cylinder(c.P(cx + dx, y + 0.03f, cz), 0.32f, 0.1f, glm::vec3(0.95f), Material::Interior, 16);
+        for (float dz : {-1.4f, 1.4f}) { // side by side as seen from the stage front (east)
+            const float dx = 0.0f;
+            c.mb.cylinder(c.P(cx + dx, y + 0.03f, cz + dz), 0.32f, 0.1f, glm::vec3(0.95f), Material::Interior, 16);
             float yy = y + 0.13f, r = 0.16f;
             for (int k = 0; k < 4; ++k) {
                 const float h = 0.85f - float(k) * 0.1f;
-                c.mb.cylinder(c.P(cx + dx, yy, cz), r, h, glm::vec3(0.95f), Material::Interior, 14);
-                c.mb.cylinder(c.P(cx + dx, yy + h - 0.05f, cz), r + 0.05f, 0.05f, glm::vec3(0.95f), Material::Interior, 14);
+                c.mb.cylinder(c.P(cx + dx, yy, cz + dz), r, h, glm::vec3(0.95f), Material::Interior, 14);
+                c.mb.cylinder(c.P(cx + dx, yy + h - 0.05f, cz + dz), r + 0.05f, 0.05f, glm::vec3(0.95f), Material::Interior, 14);
                 yy += h;
                 r *= 0.72f;
             }
-            c.mb.cylinder(c.P(cx + dx, yy, cz), 0.015f, 0.45f, glm::vec3(0.85f), Material::Metal, 6);
+            c.mb.cylinder(c.P(cx + dx, yy, cz + dz), 0.015f, 0.45f, glm::vec3(0.85f), Material::Metal, 6);
         }
         // The panorama: an arc of LED panels round the west side.
         for (int k = 0; k < 10; ++k) {
@@ -921,9 +1074,9 @@ void museum(const Ctx& c, const Plan& p)
             const glm::vec3 p0{cx - 6.5f * std::cos(a0), 0.0f, cz + 6.5f * std::sin(a0)}, p1{cx - 6.5f * std::cos(a1), 0.0f, cz + 6.5f * std::sin(a1)};
             const glm::vec3 nrm = glm::normalize(glm::vec3(cx, 0, cz) - (p0 + p1) * 0.5f);
             quadFacing(c.mb, c.P(p0.x, y + 1.6f, p0.z), c.P(p1.x, y + 1.6f, p1.z), c.P(p1.x, top - 0.3f, p1.z), c.P(p0.x, top - 0.3f, p0.z), nrm,
-                       glm::vec3(0.4f, 0.65f, 0.95f), Material::Emissive);
+                       glm::vec3(0.16f, 0.28f, 0.44f), Material::Emissive);
             quadFacing(c.mb, c.P(p0.x, y, p0.z), c.P(p1.x, y, p1.z), c.P(p1.x, y + 1.6f, p1.z), c.P(p0.x, y + 1.6f, p0.z), nrm,
-                       glm::vec3(0.55f, 0.5f, 0.45f), Material::Emissive); // the city far below
+                       glm::vec3(0.2f, 0.18f, 0.16f), Material::Emissive); // the city far below
         }
     }
     // 4. A Shy Town Transit car, full size (14.6 x 2.85 m), walk-through: seats, poles, lit windows
@@ -1162,6 +1315,21 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
             (void)x;
             (void)z;
         }
+    // The lower level's mixed seating: stools at the pavilion's counter, cafe tables for two and
+    // four, lounge chairs by the planters, ferns at the pavilion's corners.
+    for (int i = 0; i < 6; ++i)
+        addFit(L, FurnitureId::BarStool, -10.6f + float(i) * 1.05f, kLL1, kT + 13.8f, kPi);
+    for (const glm::vec2 t : {glm::vec2(5.0f, kT + 5.0f), glm::vec2(5.0f, kT + 9.0f), glm::vec2(9.0f, kT + 18.0f), glm::vec2(-21.5f, kT + 12.0f)}) {
+        addFit(L, FurnitureId::RoundTable, t.x, kLL1, t.y, 0.0f);
+        for (int s2 = 0; s2 < 3; ++s2) {
+            const float a = float(s2) * 2.094f + 0.3f;
+            addFit(L, FurnitureId::WoodenChair, t.x + std::sin(a) * 0.95f, kLL1, t.y + std::cos(a) * 0.95f, a + kPi);
+        }
+    }
+    for (float z : {kT + 21.0f, kT + 23.0f})
+        addFit(L, FurnitureId::LoungeChair, 4.5f, kLL1, z, -kPi * 0.5f);
+    for (float x : {-11.8f, -4.2f})
+        addFit(L, FurnitureId::PlantFern, x, kLL1, kT + 6.6f, 0.0f);
     for (int i = 0; i < 4; ++i) {
         addFit(L, FurnitureId::RoundTable, 24.0f + float(i % 2) * 6.0f, kL2, kT + 8.0f + float(i / 2) * 6.0f, 0.0f);
         for (int s = 0; s < 4; ++s) {
