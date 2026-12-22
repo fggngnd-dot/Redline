@@ -353,6 +353,10 @@ bool writeRadioDemo(const std::string& path)
 //   --frames N                 quit after N frames
 //   --seed N                   world seed
 //   --autopilot S              fly straight ahead at S metres per second
+//   --state NAME               start in another island state: misery (west) or mittengan (east)
+//   --state-at X Z             ...at that spot in it (its own metres): Teo there, the fly camera above
+//   --no-states                don't build the other states (no far views, no crossing)
+//   --states-ready             build the states in reach before the first frame (screenshots of the far views)
 //   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
 //   --require-d3d12            quit with an error if Direct3D 12 can't start (instead of falling back to OpenGL)
 //   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
@@ -598,6 +602,11 @@ bool writeRadioDemo(const std::string& path)
 struct Options {
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
+    // --state NAME: start in another island state (misery, mittengan; states/StateAtlas.h)
+    sandbox::states::State state = sandbox::states::State::Kaskaw;
+    // --state-at X Z: and there (its local metres), on the water if it's water: the player, or the camera when flying
+    bool stateAtGiven = false;
+    float stateAt[2] = {0.0f, 0.0f};
     long hoverAt = -1;     // --hover-at F: X pressed on that frame (up on the thrusters)
     float hovering = -1.0f; // --hovering M: in the time car from the start, already hovering that high (metres)
     long climbAt = -1;     // --climb-at F: and climbing from that one
@@ -804,6 +813,8 @@ struct Options {
     long poolShootAt = -1;  // --pool-shoot F: Teo lets the break go at frame F (full power)
     float poolAim = 0.0f;   // --pool-aim A: turn Teo's aim by A radians first
     bool freshGame = false; // --fresh: don't load the saved game
+    bool noStates = false;  // --no-states
+    bool statesReady = false; // --states-ready
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
     std::vector<std::pair<std::string, int>> storyFlags; // --story-set KEY VALUE (screenshots, tests)
@@ -998,6 +1009,10 @@ Options parseOptions(int argc, char** argv)
             o.windVector.z = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--novsync")) {
             o.vsync = false;
+        } else if (!std::strcmp(argv[i], "--no-states")) {
+            o.noStates = true;
+        } else if (!std::strcmp(argv[i], "--states-ready")) {
+            o.statesReady = true;
         } else if (!std::strcmp(argv[i], "--fly")) {
             o.fly = true;
         } else if (!std::strcmp(argv[i], "--view") && i + 3 < argc) {
@@ -1417,6 +1432,16 @@ Options parseOptions(int argc, char** argv)
             o.shovePlayerStrength = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--noambient")) {
             o.ambient = false;
+        } else if (!std::strcmp(argv[i], "--state") && i + 1 < argc) {
+            const char* name = argv[++i];
+            if (const auto st = sandbox::states::fromKey(name))
+                o.state = *st;
+            else
+                redline::log::warn(std::string("--state: no state called '") + name + "' (kaskaw, misery, mittengan)");
+        } else if (!std::strcmp(argv[i], "--state-at") && i + 2 < argc) {
+            o.stateAtGiven = true;
+            o.stateAt[0] = std::strtof(argv[++i], nullptr);
+            o.stateAt[1] = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--hour") && i + 1 < argc) {
             o.hour = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--scene") && i + 2 < argc) {
@@ -1786,7 +1811,8 @@ struct WorldData {
 
 // `year`: WorldSettings::year. `known`: that world, if it was made before (only
 // its meshes are built again). `threads`: 0 = every core.
-WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
+WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads,
+                         sandbox::states::State state = sandbox::states::State::Kaskaw)
 {
     WorldData w;
     const unsigned n = threads ? threads : std::max(1u, std::thread::hardware_concurrency());
@@ -1797,6 +1823,8 @@ WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::share
         settings.year = year;
         if (town == sandbox::Town::Springfield)
             settings = sandbox::WorldSettings::springfield(seed, year);
+        else
+            settings.state = state;
         w.world = known ? std::move(known) : std::make_shared<const sandbox::World>(settings);
         w.horizon = sandbox::buildHorizonTerrain(*w.world);
         w.water = sandbox::buildWaterPlane(*w.world);
@@ -1850,9 +1878,9 @@ LoadedWorld uploadWorld(const WorldData& data)
     return w;
 }
 
-LoadedWorld makeWorld(sandbox::Town town, uint64_t seed, int year = 0)
+LoadedWorld makeWorld(sandbox::Town town, uint64_t seed, int year = 0, sandbox::states::State state = sandbox::states::State::Kaskaw)
 {
-    LoadedWorld w = uploadWorld(buildWorldData(town, seed, year, nullptr, 0));
+    LoadedWorld w = uploadWorld(buildWorldData(town, seed, year, nullptr, 0, state));
     const auto& wd = *w.world;
     std::string summary = "World seed " + std::to_string(seed) + ": " + std::to_string(int(wd.sizeMetres())) +
                           " m across (" + std::to_string(int(wd.sizeMetres() * wd.sizeMetres() / 1e6f)) + " km²), " +
@@ -2212,7 +2240,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
     const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
-    LoadedWorld world = makeWorld(town, seed, worldYear);
+    LoadedWorld world = makeWorld(town, seed, worldYear, tt ? sandbox::states::State::Kaskaw : opt.state);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -2826,6 +2854,11 @@ int run(int argc, char** argv, bool timeTravel)
     const auto hudClock = std::chrono::steady_clock::now();
     sim.bodyEnabled = !opt.nobody;
     bool travelling = false; // a time jump: Teo keeps what he has on him and how he feels
+    // The island state Teo is in (states/StateAtlas.h), and the places' save lines (homes, their
+    // furniture and cars) of the states he isn't in, kept while he's away and written in every save.
+    sandbox::states::State inState = world.world->state();
+    std::map<sandbox::states::State, std::vector<std::string>> stateStash;
+    bool crossing = false; // swapping states: the places come from the stash, not the save file
     auto makePlaces = [&] {
         if (places)
             places->shutdown(sim);
@@ -2887,7 +2920,7 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
-        } else if (!opt.freshGame) {
+        } else if (!opt.freshGame && !crossing && inState == sandbox::states::State::Kaskaw) {
             places->load(places->savePath);
             sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
@@ -2945,6 +2978,10 @@ int run(int argc, char** argv, bool timeTravel)
         e.playSeconds = playSeconds;
         e.place = placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
         e.progress = storyProgress();
+        e.state = std::string(sandbox::states::info(inState).key);
+        for (const auto& [st, lines] : stateStash)
+            for (const std::string& l : lines)
+                e.elsewhere.push_back(std::string(sandbox::states::info(st).key) + " " + l);
         return e;
     };
     auto saveToSlot = [&](int slot) {
@@ -2955,7 +2992,8 @@ int run(int argc, char** argv, bool timeTravel)
     auto autosave = [&] {
         if (opt.ownHomes || (missions && !missions->canSave()))
             return false;
-        places->save(places->savePath); // (the free-roam file that's read at start-up)
+        if (inState == sandbox::states::State::Kaskaw)
+            places->save(places->savePath); // (the free-roam file that's read at start-up: Kaskaw's)
         const bool ok = saveToSlot(sandbox::story::kAutosaveSlot);
         if (ok)
             frontEnd.toast("AUTOSAVED");
@@ -3381,6 +3419,232 @@ int run(int argc, char** argv, bool timeTravel)
         beginTimeTravel(false);
     }
 
+    // ---- The other island states (states/StateAtlas.h) -------------------------------------
+    // Each is its own World, built in the background at start; its horizon mesh is drawn out
+    // across the strait, and crossing the strait's midline swaps it in (like the time car's
+    // years), carrying Teo's boat, car or swim over with its speed. Not in the time travel game.
+    std::map<sandbox::states::State, LoadedWorld> stateWorlds;            // built, not the one Teo is in
+    std::map<sandbox::states::State, std::future<WorldData>> stateBuilds; // being built
+    const unsigned stateThreads = std::max(1u, std::thread::hardware_concurrency() / 4);
+    // A neighbour is built once Teo (or the camera) is within this of the strait's midline: from
+    // the west side of the Ironbacks for Misery, from Shy Town for Mittengan. Kept once built.
+    constexpr double kStateBuildReach = 9000.0;
+    auto buildStates = [&](glm::vec3 at) {
+        if (tt || opt.noStates)
+            return;
+        const glm::dvec2 a = sandbox::states::toAtlas(inState, {at.x, at.z});
+        for (const sandbox::states::Border& b : sandbox::states::borders()) {
+            const std::optional<sandbox::states::State> other =
+                b.west == inState ? std::optional(b.east) : b.east == inState ? std::optional(b.west) : std::nullopt;
+            if (!other || std::abs(a.x - b.x) > kStateBuildReach || stateWorlds.count(*other) || stateBuilds.count(*other))
+                continue;
+            stateBuilds[*other] = std::async(std::launch::async, buildWorldData, town, seed, 0, nullptr, stateThreads, *other);
+        }
+    };
+    // The state's World, ready to swap in (waits for its build if it isn't done).
+    auto takeStateWorld = [&](sandbox::states::State st) {
+        if (auto it = stateWorlds.find(st); it != stateWorlds.end()) {
+            LoadedWorld w = std::move(it->second);
+            stateWorlds.erase(it);
+            return w;
+        }
+        WorldData data;
+        if (auto it = stateBuilds.find(st); it != stateBuilds.end()) {
+            data = it->second.get();
+            stateBuilds.erase(it);
+        } else {
+            data = buildWorldData(town, seed, 0, nullptr, 0, st);
+        }
+        return uploadWorld(data);
+    };
+    // What a state keeps while Teo is away: its places' lines (homes, furniture, stored cars; not
+    // the cash he carries) and what happened to it (ruins, rebuilds, the grid, who remembers him).
+    auto stashState = [&] {
+        std::ostringstream f;
+        places->writeLines(f);
+        sim.grid().save(f);
+        sim.destruction().save(f);
+        sim.fuel().save(f);
+        sim.reactor().save(f);
+        sim.construction().save(f);
+        sim.heroes().save(f);
+        sim.spans().save(f);
+        sim.skyscrapers().save(f);
+        sim.memory().save(f);
+        sim.cases().save(f);
+        sim.memorials().save(f);
+        sim.encounters().save(f);
+        sim.life().changes().save(f);
+        std::vector<std::string>& lines = stateStash[inState];
+        lines.clear();
+        std::istringstream in(f.str());
+        for (std::string l; std::getline(in, l);)
+            if (!l.empty() && l.rfind("cash ", 0) != 0)
+                lines.push_back(l);
+    };
+    auto unstashState = [&] {
+        const auto it = stateStash.find(inState);
+        if (it == stateStash.end())
+            return;
+        for (const std::string& l : it->second)
+            if (!places->readLine(l) && places->loadExtra)
+                places->loadExtra(l);
+        stateStash.erase(it);
+        sim.applyConstructionLots();
+    };
+    // Puts the game in state `next`: everything Teo has on him carries over; `d` moves a point from
+    // the old state's local metres to the new one's.
+    auto swapState = [&](sandbox::states::State next) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const sandbox::states::State from = inState;
+        const int cash = places->cash();
+        const float health = sim.health();
+        if (missions->active()) {
+            missions->abandon(sim, story);
+            missionVoice.stop();
+            frontEnd.toast("MISSION FAILED: YOU LEFT " + std::string(sandbox::states::info(from).name));
+        }
+        stashState();
+        LoadedWorld nextWorld = takeStateWorld(next);
+        const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        stateWorlds[from] = std::move(world);
+        world = std::move(nextWorld);
+        inState = next;
+        travelling = true;
+        crossing = true;
+        sim.enterState(world.world, sandbox::states::info(next).centre);
+        frontEnd.setWorld(*world.world);
+        benchPath = sandbox::ui::TitleScene(*world.world);
+        grass.clear();
+        trees.clear();
+        undergrowth.clear();
+        rocks.clear();
+        clutter.clear();
+        streetPropCache.clear();
+        dressStreets(*world.world);
+        hangSignals(*world.world);
+        streamer.reset(chunkGenerator(world.world));
+        goreView.clear();
+        destructionView.clear();
+        fuelView.clear();
+        explosionFx.clear();
+        nuclearView.clear();
+        constructionView.clear();
+        heroView.clear();
+        spansView.clear();
+        makePlaces();
+        hookMissions();
+        unstashState();
+        travelling = false;
+        crossing = false;
+        places->addCash(cash - places->cash());
+        sim.changeHealth(health - sim.health());
+        renderer.resetExposure = true;
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Crossed from %s into %s, swapped in %.2f s (%.2f s of it waiting for its build)",
+                      sandbox::states::info(from).name.data(), sandbox::states::info(next).name.data(),
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), waited);
+        redline::log::info(msg);
+    };
+    // Crossing: whatever Teo is in goes with him, at the same speed, shifted into the new frame.
+    auto crossInto = [&](sandbox::states::State next) {
+        const glm::vec2 o = sandbox::states::offset(inState, next);
+        const glm::vec3 d(o.x, 0.0f, o.y);
+        struct BoatCarry {
+            sandbox::water::Boat b;
+            glm::vec3 at;
+            float yaw;
+        };
+        std::optional<BoatCarry> boat;
+        if (const sandbox::water::Boat* b = sim.playerBoat()) {
+            const glm::vec3 f = b->current.rotation * glm::vec3(0, 0, 1);
+            boat = BoatCarry{*b, b->current.position + d, std::atan2(f.x, f.z)};
+        }
+        struct CarCarry {
+            int model, age;
+            uint32_t paint;
+            float dirt, damage, speed;
+            glm::vec3 at, velocity;
+            glm::quat rotation;
+            bool lights;
+        };
+        std::optional<CarCarry> car;
+        if (const sandbox::Car* c = sim.playerCar())
+            car = CarCarry{c->model, c->age, c->paintPick, c->dirt, c->damage, c->vehicle->state().forwardSpeed,
+                           c->current.position + d, c->vehicle->state().velocity, c->current.rotation, c->headlights};
+        const glm::vec3 feet = sim.player().feet() + d;
+        const float yaw = sim.player().yaw();
+        const glm::vec3 cam = camera.position + d;
+        swapState(next);
+        camera.position = cam;
+        follow.shift(d);
+        chase.shift(d);
+        lastFollowed += d;
+        streamer.preload(flying ? cam : feet, 500.0f);
+        if (boat) {
+            if (sandbox::water::Boat* nb = sim.boats().spawn(boat->b.model, boat->at, boat->yaw)) {
+                nb->throttle = boat->b.throttle;
+                nb->engine = boat->b.engine;
+                nb->steer = boat->b.steer;
+                nb->rpm = boat->b.rpm;
+                nb->controls = boat->b.controls;
+                nb->holes = boat->b.holes;
+                nb->flood = boat->b.flood;
+                nb->collarLeft = boat->b.collarLeft;
+                nb->collarChambers = boat->b.collarChambers;
+                nb->engineDrowned = boat->b.engineDrowned;
+                sim.physics().bodies().SetLinearAndAngularVelocity(nb->body, redline::physics::toJolt(boat->b.velocity),
+                                                                   redline::physics::toJolt(boat->b.angularVelocity));
+                nb->velocity = boat->b.velocity;
+                sim.putPlayerInBoat(*nb);
+                chaseCar = 0x80000000u | nb->id; // the same boat: the camera doesn't snap round
+            }
+        } else if (car) {
+            if (sandbox::Car* there = sim.spawnCar(car->model, car->paint, car->at, 0.0f)) {
+                there->keep = true;
+                there->age = car->age;
+                there->dirt = car->dirt;
+                there->damage = car->damage;
+                there->headlights = car->lights;
+                there->vehicle->teleport(car->at, car->rotation);
+                there->vehicle->afterPhysics();
+                sim.physics().bodies().SetLinearAndAngularVelocity(there->vehicle->body(), redline::physics::toJolt(car->velocity),
+                                                                   redline::physics::toJolt(glm::vec3(0.0f)));
+                there->vehicle->rollWheelsAt(car->speed);
+                there->vehicle->gearFor(car->speed);
+                there->vehicle->afterPhysics();
+                sim.putPlayerInCar(*there);
+                chaseCar = there->id;
+            }
+        } else if (!flying) {
+            sim.spawnPlayer(feet, yaw);
+        }
+        frontEnd.toast("WELCOME TO " + [&] {
+            std::string n(sandbox::states::info(next).name);
+            for (char& ch : n)
+                ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            return n;
+        }());
+    };
+    if (!tt) {
+        sim.water().setFrame(sandbox::states::info(inState).centre);
+        if (opt.stateAtGiven) {
+            const float x = opt.stateAt[0], z = opt.stateAt[1];
+            const float ground = std::max(world.world->island().heightAt({x, z}), sandbox::kWaterLevel);
+            opt.hasGo = !opt.boat; // on frame 2, like --go (after the start-up's own placing)
+            opt.goX = x;
+            opt.goZ = z;
+            if (!opt.hasCamera)
+                camera.position = {x, ground + 60.0f, z};
+        }
+        if (opt.statesReady) {
+            buildStates(flying ? camera.position : sim.player().feet());
+            for (auto& [st, build] : stateBuilds)
+                stateWorlds[st] = uploadWorld(build.get());
+            stateBuilds.clear();
+        }
+    }
+
     auto loadSlot = [&](int slot) {
         if (tt) { // its year first: a save only says where in it Teo was
             sandbox::story::StoryState saved;
@@ -3391,9 +3655,27 @@ int run(int argc, char** argv, bool timeTravel)
         }
         missions->abandon(sim, story);
         missionVoice.stop();
+        if (!tt) { // the state it was saved in first, then where in it
+            const std::string key = sandbox::story::readStateKey(sandbox::story::slotPath(slot));
+            if (key.empty())
+                return false;
+            const sandbox::states::State st = sandbox::states::fromKey(key).value_or(sandbox::states::State::Kaskaw);
+            if (st != inState)
+                swapState(st);
+        }
         sandbox::story::SaveExtras e;
         if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
             return false;
+        if (!tt) {
+            stateStash.clear();
+            for (const std::string& l : e.elsewhere) {
+                const size_t sp = l.find(' ');
+                if (sp == std::string::npos)
+                    continue;
+                if (const auto st = sandbox::states::fromKey(l.substr(0, sp)); st && *st != inState)
+                    stateStash[*st].push_back(l.substr(sp + 1));
+            }
+        }
         sim.applyConstructionLots();
         if (tt)
             tt->placeCar(sim, sim.player().feet());
@@ -3408,6 +3690,8 @@ int run(int argc, char** argv, bool timeTravel)
     auto newStory = [&] {
         missions->abandon(sim, story);
         missionVoice.stop();
+        if (!tt && inState != sandbox::states::State::Kaskaw)
+            swapState(sandbox::states::State::Kaskaw); // the story starts at home
         story.clear();
         playSeconds = 0.0f;
         flying = false;
@@ -4715,7 +4999,12 @@ int run(int argc, char** argv, bool timeTravel)
                     }
             }
         }
-        if (sandbox::water::Boat* b = sim.boatOffPier(model)) {
+        // With --state-at on the water: there, heading out to the nearer strait.
+        const bool atSea = opt.stateAtGiven &&
+                           world.world->island().heightAt({opt.stateAt[0], opt.stateAt[1]}) < sandbox::kWaterLevel - 2.0f;
+        if (sandbox::water::Boat* b = atSea ? sim.boats().spawn(model, {opt.stateAt[0], sandbox::kWaterLevel, opt.stateAt[1]},
+                                                                 opt.stateAt[0] < 0.0f ? -1.5707963f : 1.5707963f)
+                                            : sim.boatOffPier(model)) {
             sim.putPlayerInBoat(*b);
             flying = false;
             // Rounds straight down through the cockpit, spread along it.
@@ -5188,6 +5477,29 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
+        if (!tt) {
+            // The other states: upload each as its build finishes (its far view starts drawing).
+            for (auto it = stateBuilds.begin(); it != stateBuilds.end();) {
+                if (it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                    stateWorlds[it->first] = uploadWorld(it->second.get());
+                    it = stateBuilds.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            // Past a strait's midline (and its give): the state on the other side takes over.
+            glm::vec3 at = sim.player().feet();
+            if (flying)
+                at = camera.position;
+            else if (const sandbox::water::Boat* b = sim.playerBoat())
+                at = b->current.position;
+            else if (const sandbox::Car* c = sim.playerCar())
+                at = c->current.position;
+            buildStates(at);
+            const sandbox::states::State owner = sandbox::states::owner(sandbox::states::toAtlas(inState, {at.x, at.z}), inState);
+            if (owner != inState && !opt.noStates && !mapOpen)
+                crossInto(owner);
+        }
         if (tt) {
             // The city of the year that's set, ready before you get up to speed (on half the cores).
             const auto& c = tt->circuits;
@@ -7540,6 +7852,14 @@ int run(int argc, char** argv, bool timeTravel)
         instances.clear();
         instances.push_back({world.horizon.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kFarDetailRange - 150.0f, 0.0f, 0.0f, 16.0f)});
         instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
+        // The states across the straits, where they lie from this one (their own sea is this one's).
+        for (const auto& [st, other] : stateWorlds) {
+            const glm::vec2 o = sandbox::states::offset(st, inState);
+            const glm::vec3 at(o.x, 0.0f, o.y);
+            instances.push_back({other.horizon.get(), glm::mat3(1.0f), at, glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
+            for (const auto& tile : other.skyline)
+                instances.push_back({tile.get(), glm::mat3(1.0f), at, glm::vec4(0.0f, 0.0f, 0.0f, 16.0f + 64.0f)});
+        }
         // The moving lake round the camera (look step 13), snapped to a 4 m grid so it doesn't swim.
         // (Not near a city trench: it's dug below the lake's level, and the patch has no holes.)
         if (viewPos.y < sandbox::kWaterLevel + 400.0f && !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f))

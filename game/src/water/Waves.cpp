@@ -249,7 +249,7 @@ void WaveSlots::settle(const SeaTarget& target)
     }
 }
 
-Surface WaveSlots::surface(glm::vec2 origin) const
+Surface WaveSlots::surface(glm::vec2 origin, glm::dvec2 frame) const
 {
     Surface out;
     out.origin = origin;
@@ -261,7 +261,8 @@ Surface WaveSlots::surface(glm::vec2 origin) const
         // The phase at `origin` now, worked out in double so the GPU and the
         // CPU only ever see small angles.
         const double om = std::sqrt(double(kGravity) * double(s.k));
-        const double ph = s.phase0 + double(s.k) * (std::cos(double(s.angle)) * double(origin.x) + std::sin(double(s.angle)) * double(origin.y)) -
+        const double ox = double(origin.x) + frame.x, oy = double(origin.y) + frame.y;
+        const double ph = s.phase0 + double(s.k) * (std::cos(double(s.angle)) * ox + std::sin(double(s.angle)) * oy) -
                           om * m_clock;
         double wrapped = std::fmod(ph, kTwoPi);
         if (wrapped < 0.0)

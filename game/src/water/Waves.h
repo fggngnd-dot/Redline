@@ -17,6 +17,7 @@
 // (tests/WaterChecks.cpp compares this file against a copy of the formula).
 
 #include <glm/vec2.hpp>
+#include <glm/ext/vector_double2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -96,8 +97,10 @@ public:
     void step(float dt, const SeaTarget& target);
     // Jump straight to the target (screenshots, tests, a loaded game).
     void settle(const SeaTarget& target);
-    // The surface now, phases measured from `origin`.
-    Surface surface(glm::vec2 origin) const;
+    // The surface now, phases measured from `origin`. `frame`: where this
+    // map's own origin sits in a larger frame (the atlas of island states),
+    // so the same sea has the same waves whichever state is loaded.
+    Surface surface(glm::vec2 origin, glm::dvec2 frame = glm::dvec2(0.0)) const;
     double clock() const { return m_clock; }
     void setClock(double t) { m_clock = t; }
     float steepness() const { return m_steepness; }

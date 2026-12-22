@@ -400,13 +400,12 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         // The weather knows the island's shape: the lake (lake effect, lake
         // breeze, lake fog), the coast and the Ironbacks.
         weather::Geography geo;
-        const World* w = m_world.get();
-        geo.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
-        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
-        geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
-        geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
-        geo.halfSize = w->sizeMetres() * 0.5f;
-        geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
+        geo.inLake = [this](glm::vec2 p) { return m_world->island().inLake(p); };
+        geo.shoreDistance = [this](glm::vec2 p) { return m_world->island().shoreDistance(p); };
+        geo.mountains = [this](glm::vec2 p) { return m_world->island().mountainAmount(p); };
+        geo.groundHeight = [this](glm::vec2 p) { return std::max(m_world->island().heightAt(p), 0.0f); };
+        geo.halfSize = m_world->sizeMetres() * 0.5f;
+        geo.urban = [this](glm::vec2 p) { return m_world->density(p); }; // winter S1: salt and plows, the heat island
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
         // Traffic drivers ease off on wet, snowy and icy roads (winter S2).
         const weather::WeatherSystem* wx = m_weather.get();
@@ -415,26 +414,16 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     {
         // The water knows where the lake, the sea and the rivers are.
         water::WaterGeography geo;
-        const World* w = m_world.get();
-        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
-        geo.inRiver = [w](glm::vec2 p) {
-            const RiverInfo r = w->island().river(p);
+        geo.shoreDistance = [this](glm::vec2 p) { return m_world->island().shoreDistance(p); };
+        geo.inRiver = [this](glm::vec2 p) {
+            const RiverInfo r = m_world->island().river(p);
             return r.distance < r.halfWidth;
         };
-        geo.halfSize = w->sizeMetres() * 0.5f;
+        geo.halfSize = m_world->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;
         // Winter S5: the ice. Its geography first, so the waves can die under it.
-        weather::IceGeography ig;
-        ig.shoreDistance = geo.shoreDistance;
-        ig.inRiver = geo.inRiver;
-        ig.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
-        ig.floor = [w](glm::vec2 p) { return w->island().heightAt(p); };
-        ig.origin = w->origin();
-        ig.size = w->sizeMetres();
-        ig.stillLevel = kWaterLevel;
-        m_ice = std::make_unique<weather::LakeIce>(std::move(ig), mixHash(m_world->settings().seed, 0x1CE5ULL));
-        const weather::LakeIce* ice = m_ice.get();
-        geo.iceCover = [ice](glm::vec2 p) { return ice->coverAt(p); };
+        m_ice = std::make_unique<weather::LakeIce>(iceGeography(), mixHash(m_world->settings().seed, 0x1CE5ULL));
+        geo.iceCover = [this](glm::vec2 p) { return m_ice->coverAt(p); };
         m_water = std::make_unique<water::WaterSystem>(mixHash(m_world->settings().seed, 0x3A7E5ULL), std::move(geo));
         m_sea = std::make_unique<water::SeaSampler>(*m_water);
     }
@@ -507,6 +496,61 @@ Simulation::~Simulation()
     m_collision.reset();
     m_physics->removeAndDestroy(m_safetyFloor);
     m_physics.reset();
+}
+
+weather::IceGeography Simulation::iceGeography() const
+{
+    weather::IceGeography ig;
+    ig.shoreDistance = [this](glm::vec2 p) { return m_world->island().shoreDistance(p); };
+    ig.inRiver = [this](glm::vec2 p) {
+        const RiverInfo r = m_world->island().river(p);
+        return r.distance < r.halfWidth;
+    };
+    ig.inLake = [this](glm::vec2 p) { return m_world->island().inLake(p); };
+    ig.floor = [this](glm::vec2 p) { return m_world->island().heightAt(p); };
+    ig.origin = m_world->origin();
+    ig.size = m_world->sizeMetres();
+    ig.stillLevel = kWaterLevel;
+    return ig;
+}
+
+void Simulation::enterState(std::shared_ptr<const World> world, glm::dvec2 frame)
+{
+    const glm::vec2 shift = glm::vec2(states::info(m_world->state()).centre - states::info(world->state()).centre);
+    setWorld(std::move(world));
+    // The ice belongs to the water it formed on: the new state's freezes from what the weather has been
+    // doing, worked out on a worker (~3 s on the cloud's cores: a whole season over 160k cells) while
+    // the old sheet is cleared away. The worker's geography holds the world itself, not this simulation.
+    m_ice->force(0.0f);
+    m_iceSigns.clear();
+    {
+        std::shared_ptr<const World> w = m_world;
+        weather::IceGeography ig;
+        ig.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
+        ig.inRiver = [w](glm::vec2 p) {
+            const RiverInfo r = w->island().river(p);
+            return r.distance < r.halfWidth;
+        };
+        ig.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
+        ig.floor = [w](glm::vec2 p) { return w->island().heightAt(p); };
+        ig.origin = w->origin();
+        ig.size = w->sizeMetres();
+        ig.stillLevel = kWaterLevel;
+        const uint64_t seed = mixHash(w->settings().seed, 0x1CE5ULL);
+        const float day = m_weather->dayOfYear(), anomaly = m_weather->anomaly();
+        if (m_iceComing.valid())
+            m_iceComing.wait(); // (a crossing straight back: that one's thrown away)
+        m_iceComing = std::async(std::launch::async, [ig = std::move(ig), seed, day, anomaly]() mutable {
+            auto ice = std::make_unique<weather::LakeIce>(std::move(ig), seed);
+            ice->settleSeason(day, anomaly);
+            return ice;
+        });
+    }
+    // The same sea and sky, measured from the new state's origin.
+    m_weather->shiftFrame(shift);
+    m_water->setFrame(frame);
+    const weather::WeatherHere here = m_weather->at(m_player->feet());
+    m_water->settle({here.wind.x, here.wind.z}, here.severity, m_player->feet());
 }
 
 void Simulation::setWorld(std::shared_ptr<const World> world)
@@ -1952,6 +1996,12 @@ void Simulation::step(const SimInput& rawInput)
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
     { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
+    if (m_iceComing.valid() && m_iceComing.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const uint32_t was = m_ice->version();
+        m_ice = m_iceComing.get(); // a crossing's ice, settled: on with it from here
+        m_ice->settleFinish(*m_weather);
+        m_ice->versionsPast(was); // the view redraws every tile
+    }
     { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {
         RL_SIM_SCOPE("sim: water");

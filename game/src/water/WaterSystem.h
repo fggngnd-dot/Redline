@@ -51,6 +51,9 @@ public:
     void step(float dt, glm::vec2 wind, float severity, glm::vec3 focus);
     // Jump the waves to what this wind would have built (screenshots, tests).
     void settle(glm::vec2 wind, float severity, glm::vec3 focus);
+    // Where this map's origin sits in the atlas of island states (states/StateAtlas.h):
+    // the waves' phases are measured from there, so a strait's sea is the same seen from either side.
+    void setFrame(glm::dvec2 frame) { m_frame = frame; }
 
     // --- Reading the water (anywhere on the map) ---
     // 0 dry land .. 1 the full open-water sea.
@@ -105,6 +108,7 @@ private:
     SeaTarget m_target;
     Surface m_surface;
     glm::vec2 m_origin{0.0f};     // exposure grid's low corner (multiple of the cell)
+    glm::dvec2 m_frame{0.0};      // the map's origin in the atlas
     float m_referenceFetch = 50000.0f;
     int m_windSector = 0;         // fetch cache key: wind direction in 10-degree steps
     int m_refetchBudget = 0;

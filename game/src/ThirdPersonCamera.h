@@ -34,6 +34,8 @@ public:
                 const redline::physics::PhysicsWorld& physics);
     // Jumps straight to the focus (after a teleport).
     void snapTo(const glm::vec3& focus) { m_target = focus; m_hasTarget = true; }
+    // Everything moved by `d` at once (crossing into another island state's frame): the view carries on.
+    void shift(const glm::vec3& d) { m_position += d; m_target += d; }
 
     glm::vec3 position() const { return m_position; }
     glm::vec3 forward() const;

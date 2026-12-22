@@ -16,6 +16,7 @@
 #include "dice/DiceSystem.h"
 #include "encounters/Encounters.h"
 #include "World.h"
+#include <future>
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
 #include "fuel/FuelSystem.h"
@@ -150,6 +151,10 @@ public:
     // A new world (e.g. a new seed): everything is dropped and the player
     // starts again at the world's spawn.
     void setWorld(std::shared_ptr<const World> world);
+    // Crossing a strait into another island state (states/StateAtlas.h): its world swapped in,
+    // the sea, sky and ice carried on measured from its origin (`frame`: its centre in the atlas).
+    // The caller puts the player (and their boat) back where they were, shifted into its frame.
+    void enterState(std::shared_ptr<const World> world, glm::dvec2 frame);
     void spawnPlayer(const glm::vec3& feet, float yaw);
     // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
     // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
@@ -723,6 +728,8 @@ private:
     weather::CloudSky m_clouds;
     std::unique_ptr<water::WaterSystem> m_water;
     std::unique_ptr<weather::LakeIce> m_ice;
+    // The new state's ice, settling on a worker after a crossing (enterState); none till it's done.
+    std::future<std::unique_ptr<weather::LakeIce>> m_iceComing;
     struct IceBody {
         JPH::BodyID body;
         uint64_t signature = 0;
@@ -839,6 +846,7 @@ private:
     std::vector<std::pair<glm::vec3, float>> m_powerSparks;
 
     std::shared_ptr<const World> m_world;
+    weather::IceGeography iceGeography() const;
     redline::physics::HumanoidRig m_rig;
     std::unique_ptr<redline::physics::PhysicsWorld> m_physics;
     std::unique_ptr<redline::physics::CollisionStreamer> m_collision;

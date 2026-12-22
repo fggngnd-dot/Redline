@@ -28,6 +28,37 @@ a lane, a door, a mountain.
   interchanges, routed by a search that keeps every road within its grade (`game/src/roads/`).
   **Shift+F5** jumps to the next one.
 
+## The states across the water
+
+![Misery on the horizon from Kaskaw's west coast](../screenshots/latest/misery-across-strait.jpg)
+
+Kaskaw has a neighbour island state on each side, about **8 km of open water** away, so boats and
+aircraft have somewhere to go:
+
+- **Misery** to the west: limestone plateau and bluffs, the wide **Big Muddy** river with its delta
+  farms (the Heel) in the south-east, and the site of the city of **St. Lose**.
+- **Mittengan** to the east: a mitten-shaped main island with a thumb and a bay, glacial ridges and
+  kettle lakes, the tall sand **Dune Wall** on its west shore, and a rugged northern island,
+  **the Upper**. Its big city will be **Debtroit**.
+
+How it works (`game/src/states/`):
+
+- Each state is **its own World**, 20 km square, in its own local metres; `StateAtlas` places them
+  side by side in double precision, so nothing is ever far from its origin.
+- Once you're within 9 km of a strait, the state across it is built in the background and its
+  horizon mesh is drawn out across the water.
+- Crossing the strait's midline (plus 300 m, so turning round doesn't flicker) swaps that state in:
+  your boat, car or swim carries over with its speed, the sea, waves and clouds carry on, and
+  "WELCOME TO ..." shows. Wanted level and any mission in progress stay behind.
+- Saves record which state you're in (`state` line) and keep each other state's homes, furniture
+  and stored cars (`elsewhere` lines).
+- Their towns, roads, St. Lose, Debtroit and ferries/airports come in later milestones; for now they
+  are open country.
+
+Try it: `RedlineSandbox --state misery` (or `mittengan`), `--state-at X Z` to start at a spot in it
+(with `--boat` on the water to start at the helm), `--no-states` to leave them out.
+`RedlineStateChecks` checks the atlas, borders, straits and both islands' ground.
+
 ## Shy Town
 
 ![A Shy Town street at noon](../screenshots/latest/street-noon.jpg)

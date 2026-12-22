@@ -310,6 +310,9 @@ public:
     void setRegime(Regime r, bool instant);
     // A storm right here (dev menu "Storm on me", --storm-here): a mature cell over `p`.
     void spawnStorm(glm::vec2 p, CellKind kind = CellKind::Thunderstorm, float severity = 0.8f);
+    // Measure everything from another origin (crossing into another island
+    // state, states/StateAtlas.h): every storm and flash moves by `shift`.
+    void shiftFrame(glm::vec2 shift);
     // Set the ground's water to what the current rain would leave after a
     // while (screenshots, a storm placed by hand, a loaded mission start).
     void settleGround();

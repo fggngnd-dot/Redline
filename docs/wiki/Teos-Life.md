@@ -45,7 +45,8 @@ like a real VLF detector. The kit is modelled in Blender (`tools/blender/make_ge
   easy-to-read font, reduced motion, hold-or-toggle for every button, optional menu narration).
 - **Saving** (`game/src/story/SaveGame.h`): one autosave and five manual slots in
   `%APPDATA%\Redline\saves`; sleeping in a bed saves too. Saving is refused during a mission or while
-  wanted.
+  wanted. A save remembers which island state Teo is in and loads him back there; homes and stored
+  cars in the other states are kept too (see [[The world|The-World]]).
 
 Checks: `RedlineBodyChecks`, `RedlinePhoneChecks`, `RedlineGearChecks`, `RedlineHudChecks`,
 `RedlineMapChecks`, `RedlineLookChecks`, `RedlineHairChecks`.

@@ -68,7 +68,9 @@ public:
     bool inland() const { return m_inland; }
     // One of the states beside Kaskaw (states/StateGround.h): its own coast,
     // rivers and terrain, in its own local metres.
-    Island(uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground);
+    // (The tag keeps `Island(seed, origin, size, {})` meaning no flat areas.)
+    struct OfState {};
+    Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground);
     const states::StateGround* ground() const { return m_ground.get(); }
 
     // Ground height (metres; street level is 0, water is at kWaterLevel).

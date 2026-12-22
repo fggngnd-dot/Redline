@@ -28,6 +28,7 @@
 // sound clear ice, about half for white ice, much less once rotten. A person
 // (80 kg) goes through under ~3 cm of good ice; a car under ~14 cm.
 
+#include <algorithm>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -114,6 +115,12 @@ public:
     // then the weather's own anomaly for the last few days. `cold` shifts every
     // day's air (C, negative = a harder winter).
     void settle(const WeatherSystem& weather, float cold = 0.0f);
+    // The same in two halves: the season (reads nothing but these numbers and the
+    // geography, so it can run on another thread while the game goes on: crossing
+    // into another island state), then the snow lying on it from the weather's own
+    // cover, on the game's thread.
+    void settleSeason(float dayOfYear, float todayAnomaly, float cold = 0.0f);
+    void settleFinish(const WeatherSystem& weather);
     // Sets every sheltered fresh-water cell to `metres` of ice (screenshots,
     // --ice), tapering out across the open lake; 0 clears all the ice.
     void force(float metres);
@@ -206,6 +213,12 @@ public:
     // Bumped whenever the ice changes enough to rebuild what's drawn and the
     // collision (chunks compare it against what they were built with).
     uint32_t version() const { return m_version; }
+    // Takes over from another sheet (a crossing's): every tile newer than anything it drew.
+    void versionsPast(uint32_t v)
+    {
+        m_version = std::max(m_version, v);
+        touchAll();
+    }
     // The version at which the ice in (or right next to) this rectangle last
     // changed enough to look or hold differently: what's drawn and the
     // collision rebuild a square only when this moves past what they built.

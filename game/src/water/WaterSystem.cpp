@@ -208,7 +208,7 @@ void WaterSystem::step(float dt, glm::vec2 wind, float severity, glm::vec3 focus
     m_slots.step(dt, m_target);
     m_wakes.expire(clock());
     m_origin = (glm::floor(f / kExposureCell) - float(kExposureGrid / 2)) * kExposureCell;
-    m_surface = m_slots.surface(m_origin);
+    m_surface = m_slots.surface(m_origin, m_frame);
     m_refetchBudget = 12;
     renderAhead = 0.0f;
 }
@@ -227,7 +227,7 @@ void WaterSystem::settle(glm::vec2 wind, float severity, glm::vec3 focus)
     m_target = seaTarget(wind, m_referenceFetch, severity);
     m_slots.settle(m_target);
     m_origin = (glm::floor(f / kExposureCell) - float(kExposureGrid / 2)) * kExposureCell;
-    m_surface = m_slots.surface(m_origin);
+    m_surface = m_slots.surface(m_origin, m_frame);
     m_cells.clear();
     renderAhead = 0.0f;
 }

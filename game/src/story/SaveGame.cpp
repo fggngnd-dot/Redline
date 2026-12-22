@@ -110,6 +110,25 @@ int newestSlot()
     return best;
 }
 
+std::string readStateKey(const std::string& path)
+{
+    std::ifstream f(path);
+    std::string line;
+    if (!f || !std::getline(f, line) || line.rfind(kMagic, 0) != 0)
+        return {};
+    while (std::getline(f, line)) {
+        if (line.rfind("state ", 0) == 0) {
+            std::string key = line.substr(6);
+            while (!key.empty() && (key.back() == '\r' || key.back() == ' '))
+                key.pop_back();
+            return key;
+        }
+        if (line.rfind("player ", 0) == 0)
+            break; // written after the state line: an older save
+    }
+    return "kaskaw";
+}
+
 bool readFlags(const std::string& path, StoryState& story)
 {
     std::ifstream f(path);
@@ -152,6 +171,8 @@ bool writeSave(std::ostream& f, const Simulation& sim, const PlaceSystem& places
     f << "meta stamp " << (long long)t << "\n";
     f << "meta playtime " << extras.playSeconds << "\n";
     f << "meta progress " << oneLine(extras.progress) << "\n";
+    if (!extras.state.empty())
+        f << "state " << oneLine(extras.state) << "\n";
 
     // Where Teo stands (in a car: beside it, the way a load always starts on foot).
     const Car* car = sim.playerCar();
@@ -173,6 +194,8 @@ bool writeSave(std::ostream& f, const Simulation& sim, const PlaceSystem& places
     if (sim.hunting().licence())
         f << "licence 1\n";
     places.writeLines(f);
+    for (const std::string& e : extras.elsewhere)
+        f << "elsewhere " << oneLine(e) << "\n";
     sim.body().save(f);
     sim.grid().save(f);
     sim.encounters().save(f);
@@ -227,6 +250,8 @@ bool readSave(std::istream& f, Simulation& sim, PlaceSystem& places, StoryState&
     glm::vec3 at{0.0f};
     float yaw = 0.0f, health = 100.0f;
     int holding = 0;
+    extras.state.clear();
+    extras.elsewhere.clear();
     for (const std::string& l : lines) {
         std::istringstream s(l);
         std::string what;
@@ -254,6 +279,15 @@ bool readSave(std::istream& f, Simulation& sim, PlaceSystem& places, StoryState&
             s >> holding;
         } else if (what == "licence") {
             sim.hunting().giveLicence();
+        } else if (what == "state") {
+            s >> extras.state;
+        } else if (what == "elsewhere") {
+            std::string rest;
+            std::getline(s, rest);
+            if (!rest.empty() && rest[0] == ' ')
+                rest.erase(0, 1);
+            if (!rest.empty())
+                extras.elsewhere.push_back(rest);
         } else if (places.readLine(l)) {
         } else if (sim.grid().loadLine(l)) {
         } else if (sim.encounters().loadLine(l)) {

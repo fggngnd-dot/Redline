@@ -1780,3 +1780,18 @@ bool WeatherSystem::loadLine(const std::string& line)
 }
 
 } // namespace sandbox::weather
+
+namespace sandbox::weather {
+
+void WeatherSystem::shiftFrame(glm::vec2 shift)
+{
+    for (Cell& c : m_cells)
+        c.pos += shift;
+    for (std::vector<Flash>* list : {&m_flashes, &m_newFlashes})
+        for (Flash& f : *list) {
+            f.pos.x += shift.x;
+            f.pos.z += shift.y;
+        }
+}
+
+} // namespace sandbox::weather

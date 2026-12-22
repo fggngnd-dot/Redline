@@ -35,6 +35,8 @@ public:
                 const glm::vec3& velocity, glm::vec2 carSize, const redline::physics::PhysicsWorld& physics);
     // Jumps straight behind the car (on getting in).
     void snapBehind(const glm::vec3& carPosition, const glm::quat& carRotation, glm::vec2 carSize);
+    // Everything moved by `d` at once (crossing into another island state's frame): the view carries on.
+    void shift(const glm::vec3& d) { m_position += d; m_focus += d; }
 
     glm::vec3 position() const { return m_position; }
     glm::vec3 forward() const;

@@ -284,7 +284,8 @@ public:
                 const float band = smooth(0.0f, 140.0f, coast) * smooth(1500.0f, 700.0f, coast);
                 const float bluff = 32.0f * smooth(0.0f, 120.0f, coast);
                 const float big = 0.75f + 0.7f * fbm(p / 2400.0f, s + 7, 2);
-                h = std::max(h, glm::mix(h, bluff + 120.0f * big * std::max(crest, 0.35f) * band, west));
+                // (Crests and hollows all the way down: a floor under the crests left flat, mesa-like tops.)
+                h = std::max(h, glm::mix(h, bluff + 120.0f * big * (0.15f + 0.85f * crest) * band, west));
             }
         }
         // Shelving beaches.

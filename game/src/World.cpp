@@ -116,7 +116,7 @@ void World::foundState()
             }
         m_counties.push_back({ground->counties()[k], seat});
     }
-    m_island = std::make_unique<Island>(m_s.seed, m_origin, sizeMetres(), std::move(ground));
+    m_island = std::make_unique<Island>(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), std::move(ground));
 }
 
 void World::foundKaskaw()

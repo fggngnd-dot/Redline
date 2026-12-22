@@ -888,10 +888,15 @@ void LakeIce::finishStep(float dtw)
 
 void LakeIce::settle(const WeatherSystem& wx, float cold)
 {
+    settleSeason(wx.dayOfYear(), wx.anomaly(), cold);
+    settleFinish(wx);
+}
+
+void LakeIce::settleSeason(float today, float todayAnom, float cold)
+{
     // A season from 1 September, a day at a time, on the normals with the
     // usual run of cold snaps and thaws (a slow random wander, ~4.5 C).
     m_slice = -1; // (a pass under way is overtaken by the whole season)
-    const float today = wx.dayOfYear();
     const float start = 243.0f;
     float end = today;
     if (end < start)
@@ -916,7 +921,6 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
         anomaly = anomaly * 0.75f + (unit() - 0.5f) * 2.0f * 4.5f * 0.66f;
         windAnom = windAnom * 0.5f + (unit() - 0.5f) * 6.0f;
         const float last = end - day; // the last few days lean toward today's own weather
-        const float todayAnom = wx.anomaly();
         const float a = last < 4.0f ? glm::mix(todayAnom, anomaly, last / 4.0f) : anomaly;
         const float air = WeatherSystem::normalTemperature(d) + a + cold;
         const float wind = std::clamp(5.0f + windAnom, 1.0f, 14.0f);
@@ -924,7 +928,16 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
         // Two half-days: the night's frost and the day's sun.
         for (int half = 0; half < 2; ++half) {
             const float swing = half == 0 ? -3.0f : 3.0f;
-            stepCells(kDay * 0.5f, wx, d, air + swing, false, wind, snow);
+            CellPass pass; // (stepCells without the weather: settleSeason runs off the game's thread)
+            pass.dtw = kDay * 0.5f;
+            pass.day = d;
+            pass.cold = air + swing;
+            pass.useWeather = false;
+            pass.wind = wind;
+            pass.snow = snow;
+            beginCells();
+            cellRange(pass, 0, m_waterCells.size());
+            finishCells();
             if ((int(day) & 3) == 0 && half == 1) {
                 // Now and then a windy spell pushes the pancakes about.
                 const float ang = unit() * 6.2831853f;
@@ -932,6 +945,10 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
             }
         }
     }
+}
+
+void LakeIce::settleFinish(const WeatherSystem& wx)
+{
     // The snow on the ice matches the snow lying on land nearby (the weather's
     // own settled cover): less on open ice, where the wind takes it.
     for (const int idx : m_waterCells) {

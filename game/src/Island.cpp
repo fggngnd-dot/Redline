@@ -226,7 +226,7 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land)
     bakeHeights(land.height);
 }
 
-Island::Island(uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground)
+Island::Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground)
     : m_ground(std::move(ground)), m_seed(seed), m_origin(origin), m_size(size)
 {
     m_rivers = m_ground->rivers();

@@ -14,11 +14,14 @@
 //   body ...            cores, injuries, habits, looks (body/Body.h)
 //   grid ...            the Blackout Sequence (power/PowerGrid.h)
 //   story ...           every story flag and choice (story/StoryState.h)
+//   state <key>         the island state he's in (Kaskaw when missing)
+//   elsewhere <key> ... a place line (home, furniture, car) of a state he isn't in
 // Lines a game doesn't know are skipped, so older saves still load.
 
 #include <functional>
 #include <iosfwd>
 #include <string>
+#include <vector>
 
 namespace sandbox {
 class Simulation;
@@ -50,6 +53,9 @@ SlotSummary readSummary(int slot);
 int newestSlot();
 // Only the story's flags out of a save, nothing changed in the game (false: no such save).
 bool readFlags(const std::string& path, StoryState& story);
+// The island state key a save was made in, read without loading it ("kaskaw" when it has none,
+// empty when there's no such save).
+std::string readStateKey(const std::string& path);
 // "1 h 12 min".
 std::string playTimeText(float seconds);
 
@@ -59,6 +65,11 @@ struct SaveExtras {
     float playSeconds = 0.0f;
     std::string place;        // for the load screen
     std::string progress;     // for the load screen
+    // The island state Teo is in (states/StateAtlas.h key: "kaskaw", "misery", "mittengan").
+    // Empty in saves from before there were other states: Kaskaw.
+    std::string state;
+    // The homes, furniture and stored cars of the states he isn't in, each "<state key> <place line>".
+    std::vector<std::string> elsewhere;
 };
 
 // Writes the whole game. False if the file couldn't be written.
