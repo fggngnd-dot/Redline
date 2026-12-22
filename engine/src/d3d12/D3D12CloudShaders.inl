@@ -92,6 +92,14 @@ float cloudDetailOn(float d, float3 p, float h, float4 w, float lod)
     float tear = (0.3 + 0.4 * (1.0 - smoothstep(0.0, 0.15, h))) * (1.0 - smoothstep(0.35, 0.8, d));
     return saturate(remapC(d, m * lerp(0.65, tear, smoothstep(0.25, 0.5, w.g)), 1.0, 0.0, 1.0));
 }
+// Up close inside a cloud (C4): 0 in a clear pocket, 1 deep in a wall (see GLCloudShaders.inl).
+float cloudPocketAt(float3 p)
+{
+    float3 q = float3(p.x - gCloudSky.x, p.y - gTime * 1.5, p.z - gCloudSky.y);
+    float n = tCloudShape.SampleLevel(sWrap, q / 900.0, 0).r * 0.8 + tCloudDetail.SampleLevel(sWrap, q / 110.0, 0).r * 0.2;
+    return smoothstep(0.57, 0.70, n);
+}
+
 float cloudScale(float4 w) { return lerp(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
 
 float cloudDensityAt(float3 p, float lod, bool detail)
@@ -263,11 +271,14 @@ CloudOut CloudPS(FullscreenOut i)
             budget -= 1.0;
             d = cloudDetailOn(d, p, h, w, max(log2(max(t * pixelAngle, 1.0) / 9.0), 0.0)) * cloudScale(w);
             // Flying through (clouds C4): denser walls and clear pockets up close (see GLCloudShaders.inl).
-            float closeBy = 1.0 - smoothstep(120.0, 600.0, t);
+            float closeBy = 1.0 - smoothstep(400.0, 1400.0, t);
+            float nearSun = 1.0, nearSky = 1.0; // walls shade themselves (see GLCloudShaders.inl)
             if (closeBy > 0.0 && d > 0.0) {
-                float4 wn = tCloudDetail.SampleLevel(sWrap, float3(p.x - gCloudSky.x, p.y - gTime * 1.5, p.z - gCloudSky.y) / 95.0, 0);
-                float pocket = smoothstep(0.32, 0.68, wn.r * 0.6 + wn.g * 0.4);
-                d *= lerp(1.0, pocket * 1.7, closeBy);
+                float pocket = cloudPocketAt(p);
+                d *= lerp(1.0, pocket * 2.0, closeBy);
+                float shade = cloudPocketAt(p + sunDir * 60.0);
+                nearSun = lerp(1.0, 1.0 - 0.75 * shade, closeBy);
+                nearSky = lerp(1.0, 1.0 - 0.5 * smoothstep(0.5, 1.0, pocket), closeBy);
             }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
@@ -299,7 +310,7 @@ CloudOut CloudPS(FullscreenOut i)
                              + float3(1.0, 0.95, 0.9) * exp(-pow((anti - 0.70) / 0.035, 2.0)) * 0.35;
                 glory *= exp(-od * 1.5) * (1.0 - w.a);
                 float3 glow = gCloudGlow.rgb * (1.0 - h) * (1.0 - h);
-                float3 S = albedo * (sun * (lum + glory) * powder * 0.9 + amb + glow);
+                float3 S = albedo * (sun * (lum + glory) * powder * 0.9 * nearSun + amb * nearSky + glow);
                 S += float3(0.75, 0.8, 1.0) * gStorm.w * 5.0 * w.a;
                 float stepT = exp(-sigma * dt);
                 L += T * S * (1.0 - stepT);

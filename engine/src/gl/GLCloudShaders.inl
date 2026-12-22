@@ -109,6 +109,15 @@ float cloudDetailOn(float d, vec3 p, float h, vec4 w, float lod)
     float tear = (0.3 + 0.4 * (1.0 - smoothstep(0.0, 0.15, h))) * (1.0 - smoothstep(0.35, 0.8, d));
     return clamp(remapC(d, m * mix(0.65, tear, smoothstep(0.25, 0.5, w.g)), 1.0, 0.0, 1.0), 0.0, 1.0);
 }
+// Up close inside a cloud (C4): 0 in a clear pocket, 1 deep in a wall. Rooms ~300 m across
+// (the billow noise at 900 m) with torn edges (detail at 110 m), drifting up slowly.
+float cloudPocketAt(vec3 p)
+{
+    vec3 q = vec3(p.x - uCloudSky.x, p.y - uTime * 1.5, p.z - uCloudSky.y);
+    float n = textureLod(uCloudShape, q / 900.0, 0.0).r * 0.8 + textureLod(uCloudDetail, q / 110.0, 0.0).r * 0.2;
+    return smoothstep(0.57, 0.70, n); // the noise sits mostly in 0.5-0.8: about a third is clear
+}
+
 float cloudScale(vec4 w) { return mix(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
 
 // How much of the column over xz the clouds cover (before the height profile): the shadow map's g.
@@ -287,12 +296,17 @@ void main()
             d = cloudDetailOn(d, p, h, w, max(log2(max(t * pixelAngle, 1.0) / 9.0), 0.0)) * cloudScale(w);
             // Flying through (clouds C4): up close a cloud isn't an even fog but torn into
             // denser walls and clear pockets tens of metres across, so the light comes and goes
-            // (bright openings, dark walls) as you pass through. Fades out past ~600 m.
-            float closeBy = 1.0 - smoothstep(120.0, 600.0, t);
+            // (bright openings, dark walls) as you pass through. Fades out past ~1.4 km.
+            // A wall shades itself: a sample with more wall between it and the sun gets less sunlight
+            // (one look 60 m sunward), and its heart less sky, so walls have dark sides and bright faces.
+            float closeBy = 1.0 - smoothstep(400.0, 1400.0, t);
+            float nearSun = 1.0, nearSky = 1.0;
             if (closeBy > 0.0 && d > 0.0) {
-                vec4 wn = textureLod(uCloudDetail, vec3(p.x - uCloudSky.x, p.y - uTime * 1.5, p.z - uCloudSky.y) / 95.0, 0.0);
-                float pocket = smoothstep(0.32, 0.68, wn.r * 0.6 + wn.g * 0.4);
-                d *= mix(1.0, pocket * 1.7, closeBy);
+                float pocket = cloudPocketAt(p);
+                d *= mix(1.0, pocket * 2.0, closeBy);
+                float shade = cloudPocketAt(p + sunDir * 60.0);
+                nearSun = mix(1.0, 1.0 - 0.75 * shade, closeBy);
+                nearSky = mix(1.0, 1.0 - 0.5 * smoothstep(0.5, 1.0, pocket), closeBy);
             }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
@@ -334,7 +348,7 @@ void main()
                 glory *= exp(-od * 1.5) * (1.0 - w.a);
                 // At night the city's lights glow on the cloud's underside (orange sodium and white LED).
                 vec3 glow = uCloudGlow.rgb * (1.0 - h) * (1.0 - h);
-                vec3 S = albedo * (sun * (lum + glory) * powder * 0.9 + amb + glow);
+                vec3 S = albedo * (sun * (lum + glory) * powder * 0.9 * nearSun + amb * nearSky + glow);
                 // Lightning flickering inside a storm.
                 S += vec3(0.75, 0.8, 1.0) * uStorm.w * 5.0 * w.a;
                 float stepT = exp(-sigma * dt);
