@@ -729,6 +729,8 @@ def main():
         f.write("target %s.target\n" % name)
         f.write("headisland %.3f %.6f %.6f %.6f %.6f %d %.4f\n" % (HEAD_ISLAND_MIN_Y, u0, v0, u1, v1, TILES, MARGIN))
         f.write("faceuv %s.faceuv\n" % name)
+        if "age" in spec:  # years, for the face's age-scaled expression folds (the game defaults to 25)
+            f.write("age %d\n" % int(spec["age"]))
         for t in tiles:
             f.write("layer %s %s %s %s\n" % (t, files[t]["albedo"], files[t]["normal"], files[t]["arm"]))
     with open(os.path.join(args.out, name + ".faceuv"), "w") as f:
