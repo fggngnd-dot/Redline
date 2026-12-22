@@ -971,7 +971,7 @@ int main()
         std::printf("    (shots that went off in the struggles: %d)\n", stats.struggleShots);
         calmFights(sim);
         sim.combat().take(combat::WeaponId::Pistol);
-        sim.dropPlayerAt(was.x, was.z, wasYaw, was.y + 2.0f);
+        // (he stays down on the street: people put next to him on that roof drop off it)
         run(sim, idle, 1.0f);
         sim.servicesEnabled = true;
         sim.godMode = false;
@@ -983,7 +983,14 @@ int main()
         sim.combat().select(combat::WeaponId::Pistol);
         run(sim, idle, 1.0f);
         bool lost = false, struggled = false;
-        for (int attempt = 0; attempt < 6 && !lost; ++attempt) {
+        for (int attempt = 0; attempt < 6 && !(lost && struggled); ++attempt) {
+            // (only a gun lost to a grab counts: the live street can knock it out of his hand too)
+            if (!sim.combat().owned(combat::WeaponId::Pistol)) {
+                sim.combat().give(combat::WeaponId::Pistol, 30);
+                sim.combat().select(combat::WeaponId::Pistol);
+                run(sim, idle, 0.5f);
+            }
+            lost = struggled = false;
             Pedestrian* p = standInFront(sim, 1.0f, 0, true);
             if (!p)
                 break;
