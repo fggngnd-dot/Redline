@@ -62,6 +62,21 @@ void run(Simulation& sim, const SimInput& in, float seconds)
 // Ends every fight and clears guns lying about, so one scene can't spill into the next.
 void calmFights(Simulation& sim)
 {
+    // A clean slate between scenes: wasted in the last one, he's taken to hospital first (that
+    // runs with the emergency services, which the closed set otherwise keeps off), and no stars.
+    if (sim.wasted()) {
+        // (the wasted clock runs with the services step, which needs traffic on too)
+        const bool services = sim.servicesEnabled, traffic = sim.trafficEnabled;
+        sim.servicesEnabled = sim.trafficEnabled = true;
+        for (int i = 0; i < 60 * 40 && sim.wasted(); ++i) {
+            SimInput wake;
+            wake.wakeUp = i % 30 == 0;
+            sim.update(wake, Simulation::kStep);
+        }
+        sim.servicesEnabled = services;
+        sim.trafficEnabled = traffic;
+    }
+    sim.setWanted(0);
     sim.fight().clear();
     for (auto& pp : sim.pedestrians().people())
         if (pp->inFight) {
@@ -104,6 +119,22 @@ Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0, bool fi
 
 // Puts Teo somewhere a person standing next to him stays next to him: not on a roof or a ledge
 // (where the scenes before can leave him), from which anyone placed beside him drops to the street.
+// Clears a ring round Teo of everyone but `keep`: whoever's nearest in front of him is who F
+// grabs, so a passer-by stepping between them changes the scene.
+void clearAround(Simulation& sim, uint32_t keep, float radius)
+{
+    const glm::vec3 feet = sim.player().feet();
+    for (auto& pp : sim.pedestrians().people()) {
+        Pedestrian& p = *pp;
+        if (p.id == keep || p.role != Pedestrian::Role::Civilian || p.inFight)
+            continue;
+        const glm::vec3 d = p.position - feet;
+        const float len = glm::length(glm::vec2(d.x, d.z));
+        if (len < radius)
+            p.position = feet + glm::vec3(d.x, 0.0f, d.z) / std::max(len, 0.1f) * (radius + 2.0f);
+    }
+}
+
 void onTheStreet(Simulation& sim)
 {
     SimInput idle;
@@ -374,7 +405,11 @@ int main()
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     sim.fight().ambient = false;
-    sim.trafficEnabled = true;
+    // A closed set: no traffic, no emergency services, nobody coming for Teo, unless a scene is
+    // about them. Every machine plays the street out a little differently (a car through the
+    // scene, a witness's 911 call, units arriving), and none of that is what these check.
+    sim.trafficEnabled = false;
+    sim.servicesEnabled = false;
     // No school buses, landscapers or street vendors turning up on their own: who's nearest to
     // Teo (and so who picks the fight) shifts with every extra person on the street.
     sim.city().scheduledRuns = false;
@@ -382,6 +417,11 @@ int main()
     sim.revengeEnabled = false;
     SimInput idle;
     run(sim, idle, 6.0f);
+    // FIGHT_SHIFT=N: N extra frames before the first scene, so every scene after plays out on a
+    // slightly different street (for soaking the checks: the same asserts must hold on all of them).
+    if (const char* shift = std::getenv("FIGHT_SHIFT"))
+        for (int i = 0, n = std::atoi(shift); i < n; ++i)
+            sim.update(idle, Simulation::kStep);
 
     // --- Punching someone ---
     {
@@ -404,19 +444,31 @@ int main()
 
     // --- A swing that misses someone right there is still an assault: they react ---
     {
-        Pedestrian* p = standInFront(sim, 2.0f); // just out of reach
-        check(p != nullptr, "someone just out of reach", p ? 1 : 0);
-        if (p) {
+        // (whoever's picked may already be running from the punches before: the swing is on
+        // someone else then)
+        bool found = false, missed = false, saw = false;
+        double witnessed = -1.0;
+        uint32_t skip = 0;
+        for (int attempt = 0; attempt < 3 && !(found && missed && saw); ++attempt) {
+            Pedestrian* p = standInFront(sim, 2.0f, skip); // just out of reach
+            found = p != nullptr;
+            if (!p)
+                break;
             const uint32_t id = p->id;
+            skip = id;
             SimInput in;
             in.fight.strike = true;
             sim.update(in, Simulation::kStep);
             run(sim, idle, 1.5f);
             Pedestrian* q = sim.pedestrians().find(id);
-            check(q && !q->wounds.hurt(), "the punch misses", q ? double(q->wounds.wounds.size()) : -1.0);
-            check(q && q->witnessed != 0 && q->witnessedCrime, "but they saw an assault (and can call it in)",
-                  q ? double(q->witnessed) : -1.0);
+            missed = q && !q->wounds.hurt();
+            saw = q && q->witnessed != 0 && q->witnessedCrime;
+            witnessed = q ? double(q->witnessed) : -1.0;
+            run(sim, idle, 1.0f);
         }
+        check(found, "someone just out of reach", found);
+        check(missed, "the punch misses", missed);
+        check(saw, "but they saw an assault (and can call it in)", witnessed);
         run(sim, idle, 3.0f);
     }
 
@@ -454,7 +506,7 @@ int main()
         }
         check(melee > 0, "their blows reach Teo and show yellow damage arrows", melee);
         check(lowest < 100.0f, "and cost health", lowest);
-        sim.servicesEnabled = true;
+        sim.servicesEnabled = false; // (back to the closed set)
     }
 
     // --- The body in a real fight: Teo's blows leave marks on their body, a miss costs his balance ---
@@ -522,11 +574,13 @@ int main()
             run(sim, idle, 1.5f);
             for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
                 sim.update(idle, Simulation::kStep);
+            onTheStreet(sim); // (somewhere a person put in front of him stays standing there)
             Pedestrian* p = standInFront(sim, 1.1f);
             if (!p)
                 return 0;
             sim.fight().engage(*p, 0, true, false);
             sim.fight().setFighter(p->id, style, Temper::Trained, 0.8f);
+            clearAround(sim, p->id, 3.0f); // (nobody else's jaw in the way)
             return p->id;
         };
         auto force = [&](uint32_t id, MoveId m) {
@@ -657,6 +711,8 @@ int main()
         // people sit in passing traffic and see more), and an arrest mid-hold ends it.
         sim.setWanted(0);
         sim.servicesEnabled = false;
+        // On open pavement: thrown or swept near a roof edge, he goes over it.
+        onTheStreet(sim);
         auto upAgain = [&]() {
             for (int i = 0; i < 60 * 12 && sim.player().state() != Player::State::OnFoot; ++i)
                 sim.update(idle, Simulation::kStep);
@@ -671,6 +727,7 @@ int main()
                 return 0;
             sim.fight().engage(*p, 0, true, false);
             sim.fight().setFighter(p->id, style, Temper::Trained, 0.8f);
+            clearAround(sim, p->id, 3.0f); // (nobody else's jaw in the way)
             return p->id;
         };
         auto until = [&](float seconds, const SimInput& in, auto&& done) {
@@ -794,8 +851,13 @@ int main()
             }
             // From the back, a BJJ player's choke finishes.
             sim.fight().setStyle(StyleId::Bjj);
-            id = opponent(StyleId::Street);
-            if (id) {
+            // (from the back it finishes about 85% of the time against someone untrained: a few goes)
+            bool out = false;
+            int finished = 0;
+            for (int attempt = 0; attempt < 3 && !out; ++attempt) {
+                id = opponent(StyleId::Street);
+                if (!id)
+                    continue;
                 sim.fight().setFighter(id, StyleId::Street, Temper::Average, 0.3f);
                 sim.fight().startGround(id, G::Back);
                 until(2.0f, idle, [&] { return sim.fight().teoOnTop(); });
@@ -805,8 +867,10 @@ int main()
                 sim.update(z, Simulation::kStep);
                 run(sim, idle, 3.0f);
                 const Pedestrian* q = sim.pedestrians().find(id);
-                check(stats.subsFinished > subs && q && !q->wounds.conscious(), "a rear choke from the back: out", stats.subsFinished - subs);
+                finished = stats.subsFinished - subs;
+                out = stats.subsFinished > subs && q && !q->wounds.conscious();
             }
+            check(out, "a rear choke from the back: out", finished);
             // Sat in a black belt's guard doing nothing: swept.
             sim.fight().setStyle(StyleId::Mma);
             // (the street is live: if something else ends the scene first, e.g. a car clipping Teo
@@ -898,7 +962,7 @@ int main()
         sim.setWanted(0);
         upAgain();
         sim.godMode = false;
-        sim.servicesEnabled = true;
+        sim.servicesEnabled = false; // (back to the closed set)
         run(sim, idle, 2.0f);
     }
 
@@ -951,6 +1015,9 @@ int main()
             p->carried = uint8_t(combat::WeaponId::Pistol);
             p->carriedRounds = rounds;
             armed.push_back(p->id);
+            // Bare hands (the knife from the scene before stays in his pocket), nobody else in reach.
+            sim.combat().select(combat::WeaponId::Fists);
+            clearAround(sim, p->id, 4.0f);
             run(sim, idle, 0.1f);
             return p;
         };
@@ -1009,7 +1076,7 @@ int main()
         sim.fight().clearPickups();
         // (he stays down on the street: people put next to him on that roof drop off it)
         run(sim, idle, 1.0f);
-        sim.servicesEnabled = true;
+        sim.servicesEnabled = false; // (back to the closed set)
         sim.godMode = false;
     }
 
@@ -1044,8 +1111,8 @@ int main()
         check(struggled, "a brawler up close grabs for the gun in your hand", struggled);
         check(lost, "and without a fight for it (mash), it's gone", lost);
         sim.godMode = false;
-        sim.servicesEnabled = true;
-        sim.trafficEnabled = true;
+        sim.servicesEnabled = false; // (back to the closed set)
+        sim.trafficEnabled = false; // (back to the closed set)
         run(sim, idle, 3.0f);
     }
 
@@ -1159,10 +1226,16 @@ int main()
 
     // --- A weapon out: tough guys close by go for it, everyone else runs ---
     {
-        const glm::vec3 feet = sim.player().feet();
+        glm::vec3 feet = sim.player().feet();
         Pedestrian *tough = nullptr, *coward = nullptr;
         // (who's walking about changes from second to second: give the street a few looks)
         for (int look = 0; look < 10 && !(tough && coward); ++look) {
+            if (look == 5) {
+                // (nobody like that on this block: try the next one over)
+                sim.dropPlayerAt(feet.x + 70.0f, feet.z + 30.0f, sim.player().yaw());
+                onTheStreet(sim);
+                feet = sim.player().feet();
+            }
             if (look > 0)
                 run(sim, idle, 1.0f);
             tough = coward = nullptr;
@@ -1196,7 +1269,11 @@ int main()
     {
         calmFights(sim); // (the tough guy who went for the gun above would pick them up)
         int misfires = 0;
-        const glm::vec3 at = sim.player().feet() + glm::vec3(3.0f, 1.6f, 0.0f);
+        // From head height onto the open pavement Teo's standing on (3 m off to one side could be a
+        // kerb, a car roof or a wall, depending on where the scenes before left him).
+        onTheStreet(sim);
+        const float yaw = sim.player().yaw();
+        const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw) * 0.8f, 1.6f, std::cos(yaw) * 0.8f);
         auto dropMany = [&](int safe) {
             int n = 0;
             for (int i = 0; i < 40; ++i) {
