@@ -73,6 +73,20 @@ void registerSurfaces(redline::TextureLibrary& lib)
         d.flatColor = glm::vec3(0.5f);
         s.grime = lib.add(d);
     }
+    auto picture = [&](const char* name, const char* file) {
+        redline::TextureLayerDesc d;
+        d.name = name;
+        d.albedo = redline::assetPath(std::string("textures/sentinel/") + file);
+        d.tileMetres = 1.0f; // model-style UVs: 0..1 over the sheet
+        d.flatColor = glm::vec3(0.45f, 0.55f, 0.7f);
+        d.flatRoughness = 0.35f;
+        return lib.add(d);
+    };
+    s.sentinelPrints = picture("sentinel_prints", "prints.jpg");
+    s.sentinelPanorama = picture("sentinel_panorama", "panorama.jpg");
+    s.sentinelLetters = picture("sentinel_letters", "letters.jpg");
+    s.sentinelSky = picture("sentinel_sky", "sky.jpg");
+    s.sentinelDown = picture("sentinel_down", "down.jpg");
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

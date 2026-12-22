@@ -2674,7 +2674,12 @@ void main()
     }
     vec3 color;
     vec3 ambientPart = vec3(0.0);
-    vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) : indoorLight(P);
+    // Interior surfaces take the room's own light where the game has given the room one (a
+    // dim museum, a bright food hall), else the standard warm ceiling light.
+    vec3 volumeLight = indoorLight(P);
+    vec3 roomLight = vMaterial == MAT_INTERIOR ? (any(greaterThan(volumeLight, vec3(0.0))) ? volumeLight * 1.05
+                                                  : vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid))
+                                               : volumeLight;
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     if (indoors) {
@@ -2686,6 +2691,9 @@ void main()
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        // The room's own lamps (spots, light panels, lightboxes: Renderer::localLights) pool on
+        // the floor and walls over that even light.
+        color += localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         if (vMaterial == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
             color *= v;

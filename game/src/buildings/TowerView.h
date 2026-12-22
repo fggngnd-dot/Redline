@@ -21,7 +21,9 @@ public:
     ~TowerView();
 
     void loadHud();
-    void draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // `lights`: where the rooms' own lamps go (those within reach of the eye), if given.
+    void draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
+              std::vector<redline::LocalLight>* lights = nullptr);
     void drawHud(const TowerSystem& tower, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 
 private:
