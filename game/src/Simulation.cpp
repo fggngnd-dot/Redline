@@ -542,7 +542,7 @@ void Simulation::enterState(std::shared_ptr<const World> world, glm::dvec2 frame
             m_iceComing.wait(); // (a crossing straight back: that one's thrown away)
         m_iceComing = std::async(std::launch::async, [ig = std::move(ig), seed, day, anomaly]() mutable {
             auto ice = std::make_unique<weather::LakeIce>(std::move(ig), seed);
-            ice->settleSeason(day, anomaly);
+            ice->settleSeason(day, anomaly, 0.0f, 2); // two cores: the game is still running beside it
             return ice;
         });
     }

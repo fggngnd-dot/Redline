@@ -119,7 +119,8 @@ public:
     // geography, so it can run on another thread while the game goes on: crossing
     // into another island state), then the snow lying on it from the weather's own
     // cover, on the game's thread.
-    void settleSeason(float dayOfYear, float todayAnomaly, float cold = 0.0f);
+    // `threads`: at most this many share each pass (0: as many as the machine has, up to 8).
+    void settleSeason(float dayOfYear, float todayAnomaly, float cold = 0.0f, unsigned threads = 0);
     void settleFinish(const WeatherSystem& weather);
     // Sets every sheltered fresh-water cell to `metres` of ice (screenshots,
     // --ice), tapering out across the open lake; 0 clears all the ice.
@@ -284,6 +285,8 @@ private:
     // stepCells in pieces: snapshot the sheet, run a range of m_waterCells, then stamp the tiles.
     struct CellPass { float dtw = 0.0f, day = 0.0f, cold = 0.0f, wind = 0.0f, snow = 0.0f; bool useWeather = true; };
     void beginCells();
+    // A whole pass: beginCells, the cells split over up to `maxThreads` (0: the machine's, up to 8), finishCells.
+    void runPass(const CellPass& pass, unsigned maxThreads);
     // tileChange/changed: where the tiles' change adds up (null: the ice's own m_tileChange and m_changed).
     void cellRange(const CellPass& pass, size_t begin, size_t end, float* tileChange = nullptr, float* changed = nullptr);
     void finishCells();

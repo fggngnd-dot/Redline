@@ -638,12 +638,17 @@ void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float col
     pass.useWeather = useWeather;
     pass.wind = windIn;
     pass.snow = snowIn;
+    runPass(pass, 0);
+}
+
+void LakeIce::runPass(const CellPass& pass, unsigned maxThreads)
+{
     beginCells();
     // Each cell reads only last step's neighbours (m_prevH) and writes only itself, so the
     // cells split across threads freely. settle() runs this ~220 times over the whole sheet
     // at start-up in winter: 5.5 s on one core here, much more on vvslov's PC.
     const size_t n = m_waterCells.size();
-    const size_t threads = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8);
+    const size_t threads = std::clamp<size_t>(maxThreads ? maxThreads : std::thread::hardware_concurrency(), 1, 8);
     if (threads < 2 || n < 4096) {
         cellRange(pass, 0, n);
     } else {
@@ -919,7 +924,7 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
     settleFinish(wx);
 }
 
-void LakeIce::settleSeason(float today, float todayAnom, float cold)
+void LakeIce::settleSeason(float today, float todayAnom, float cold, unsigned threads)
 {
     // A season from 1 September, a day at a time, on the normals with the
     // usual run of cold snaps and thaws (a slow random wander, ~4.5 C).
@@ -962,9 +967,7 @@ void LakeIce::settleSeason(float today, float todayAnom, float cold)
             pass.useWeather = false;
             pass.wind = wind;
             pass.snow = snow;
-            beginCells();
-            cellRange(pass, 0, m_waterCells.size());
-            finishCells();
+            runPass(pass, threads);
             if ((int(day) & 3) == 0 && half == 1) {
                 // Now and then a windy spell pushes the pancakes about.
                 const float ang = unit() * 6.2831853f;
