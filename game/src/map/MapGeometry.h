@@ -57,6 +57,10 @@ struct ElPath {
 class MapGeometry {
 public:
     explicit MapGeometry(const World& world);
+    // A light picture of another state's island, straight from its ground (no World): coast and
+    // hills on a coarse grid and its towns' names, for the pause map before that state is built.
+    MapGeometry(std::shared_ptr<const states::StateGround> ground, uint64_t seed, glm::vec2 origin, float size);
+    bool light() const { return m_light; }
 
     const ContourLayer& land() const { return m_land; }
     const ContourLayer& forest() const { return m_forest; }
@@ -79,6 +83,7 @@ public:
 
 private:
     glm::vec2 m_min{0.0f}, m_max{0.0f};
+    bool m_light = false;
     ContourLayer m_land, m_forest;
     std::vector<ContourLayer> m_heights;
     std::vector<MapRoad> m_roads;

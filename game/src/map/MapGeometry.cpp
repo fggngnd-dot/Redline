@@ -1,6 +1,7 @@
 #include "map/MapGeometry.h"
 
 #include "../roads/RoadNetwork.h"
+#include "../states/StateGround.h"
 #include "../Streets.h"
 #include "../wild/WildCountry.h"
 
@@ -302,6 +303,39 @@ MapGeometry::MapGeometry(const World& world)
     for (const Island::Tarn& t : island.tarns())
         if (!t.name.empty())
             m_labels.push_back({t.name, t.centre, 4});
+}
+
+MapGeometry::MapGeometry(std::shared_ptr<const states::StateGround> ground, uint64_t seed, glm::vec2 origin, float size)
+    : m_min(origin), m_max(origin + glm::vec2(size)), m_light(true)
+{
+    // The coast's shape only (no height grid): the ground is sampled straight, once, on one coarse grid.
+    const Island shape(Island::OfState{}, seed, origin, size, ground, false);
+    constexpr float kCell = 144.0f;
+    const int n = int(std::ceil(size / kCell));
+    const std::vector<float> h = sample(origin, kCell, n, [&](glm::vec2 p) {
+        return ground->height(p, shape.mainlandDistance(p));
+    });
+    auto above = [&](float level) {
+        std::vector<float> v(h.size());
+        for (size_t i = 0; i < h.size(); ++i)
+            v[i] = h[i] - level;
+        ContourLayer out;
+        out.levels.push_back(contour(v, origin, kCell, n));
+        return out;
+    };
+    m_land = above(kWaterLevel + 0.1f);
+    // Woods: the built state's cover isn't known yet; most lowland and hill country is wooded.
+    {
+        std::vector<float> v(h.size());
+        for (size_t i = 0; i < h.size(); ++i)
+            v[i] = std::min(h[i] - 4.0f, 300.0f - h[i]);
+        m_forest.levels.push_back(contour(v, origin, kCell, n));
+    }
+    const float bands[kHeightBands] = {70.0f, 190.0f, 330.0f, 520.0f};
+    for (float b : bands)
+        m_heights.push_back(above(b));
+    for (const states::StatePlace& p : ground->places())
+        m_labels.push_back({p.name, p.centre, 1});
 }
 
 } // namespace sandbox::map

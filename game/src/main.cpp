@@ -116,6 +116,7 @@
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
+#include "states/StateGround.h"
 #include "states/StateStash.h"
 #include "roads/RoadNetwork.h"
 #include "WorldMeshes.h"
@@ -3432,12 +3433,26 @@ int run(int argc, char** argv, bool timeTravel)
     std::map<sandbox::states::State, LoadedWorld> stateWorlds;            // built, not the one Teo is in
     std::map<sandbox::states::State, std::future<WorldData>> stateBuilds; // being built
     const unsigned stateThreads = std::max(1u, std::thread::hardware_concurrency() / 4);
-    // The neighbours are built in the background from the start (the pause map shows them, and their
-    // far views are ready wherever Teo looks out to sea), one core each, ~140 MB each, kept once built.
-    // A run that quits after a set number of frames (screenshots, checks) builds one only within
-    // this of its strait's midline, so it doesn't spend its cores on an island it never sees.
+    // A neighbour is built (one core, ~140 MB, kept once built) only when Teo comes within this of
+    // its strait's midline, so start-up and the city's streaming have the cores to themselves.
+    // Until then the pause map draws a light outline of it (stateOutlines: a few MB, ~0.1 s).
+    // --states-ready builds them all before the first frame (README shots).
     constexpr double kStateBuildReach = 9000.0;
-    const bool buildEveryState = opt.frames <= 0 || opt.statesReady;
+    const bool buildEveryState = opt.statesReady;
+    std::map<sandbox::states::State, std::shared_ptr<const sandbox::map::MapGeometry>> stateOutlines;
+    std::future<decltype(stateOutlines)> stateOutlinesComing;
+    if (!tt && !opt.noStates) {
+        const glm::vec2 o = world.world->origin();
+        const float size = world.world->sizeMetres();
+        stateOutlinesComing = std::async(std::launch::async, [o, size, &seed] {
+            decltype(stateOutlines) out;
+            for (const sandbox::states::StateInfo& si : sandbox::states::all())
+                if (si.id != sandbox::states::State::Kaskaw)
+                    out[si.id] = std::make_shared<const sandbox::map::MapGeometry>(sandbox::states::makeGround(si.id, seed),
+                                                                                   seed, o, size);
+            return out;
+        });
+    }
     auto buildStates = [&](glm::vec3 at) {
         if (tt || opt.noStates)
             return;
@@ -3507,9 +3522,21 @@ int run(int argc, char** argv, bool timeTravel)
     // The pause map's neighbours: every state built so far, where it lies from this one.
     auto mapNeighbours = [&] {
         std::vector<sandbox::map::MapUi::Neighbour> n;
-        for (const auto& [st, other] : stateWorlds)
-            if (other.map)
-                n.push_back({other.map, sandbox::states::offset(st, inState), std::string(sandbox::states::info(st).name)});
+        if (stateOutlinesComing.valid() &&
+            stateOutlinesComing.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            stateOutlines = stateOutlinesComing.get();
+        for (const sandbox::states::StateInfo& si : sandbox::states::all()) {
+            if (si.id == inState)
+                continue;
+            std::shared_ptr<const sandbox::map::MapGeometry> g;
+            if (auto it = stateWorlds.find(si.id); it != stateWorlds.end())
+                g = it->second.map;
+            if (!g)
+                if (auto it = stateOutlines.find(si.id); it != stateOutlines.end())
+                    g = it->second;
+            if (g)
+                n.push_back({g, sandbox::states::offset(si.id, inState), std::string(si.name)});
+        }
         if (mapUi)
             mapUi->setNeighbours(std::move(n));
     };
@@ -5519,6 +5546,10 @@ int run(int argc, char** argv, bool timeTravel)
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
         if (!tt) {
+            // The pause map's light outlines of the other states, once they're worked out.
+            if (stateOutlinesComing.valid() &&
+                stateOutlinesComing.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                mapNeighbours();
             // The other states: upload each as its build finishes (its far view starts drawing).
             for (auto it = stateBuilds.begin(); it != stateBuilds.end();) {
                 if (it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {

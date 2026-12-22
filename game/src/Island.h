@@ -70,7 +70,9 @@ public:
     // rivers and terrain, in its own local metres.
     // (The tag keeps `Island(seed, origin, size, {})` meaning no flat areas.)
     struct OfState {};
-    Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground);
+    // `bakeGround` false: only the coast's shape (mainlandDistance), for the map's light outline.
+    Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground,
+           bool bakeGround = true);
     const states::StateGround* ground() const { return m_ground.get(); }
 
     // Ground height (metres; street level is 0, water is at kWaterLevel).

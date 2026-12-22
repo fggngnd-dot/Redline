@@ -226,12 +226,14 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land)
     bakeHeights(land.height);
 }
 
-Island::Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground)
+Island::Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground,
+               bool bakeGround)
     : m_ground(std::move(ground)), m_seed(seed), m_origin(origin), m_size(size)
 {
     m_rivers = m_ground->rivers();
     bakeShape();
-    bakeHeights([this](glm::vec2 p) { return m_ground->height(p, mainlandDistance(p)); });
+    if (bakeGround)
+        bakeHeights([this](glm::vec2 p) { return m_ground->height(p, mainlandDistance(p)); });
 }
 
 const std::vector<IsleSpec>& Island::isles() const

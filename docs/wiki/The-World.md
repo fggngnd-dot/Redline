@@ -45,9 +45,10 @@ How it works (`game/src/states/`):
 
 - Each state is **its own World**, 20 km square, in its own local metres; `StateAtlas` places them
   side by side in double precision, so nothing is ever far from its origin.
-- The other states are built in the background from the start (one core each, about 140 MB of
-  memory each); their horizon meshes are then drawn out across the water, and the **pause map**
-  zooms out to show all three islands with their names and towns.
+- The **pause map** zooms out to show all three islands with their names and towns: a light
+  outline of each other state is worked out at start-up (a fraction of a second, a few MB).
+- Once you're within 9 km of a strait, the state across it is built in the background (one core,
+  about 140 MB) and its horizon mesh is drawn out across the water.
 - Crossing the strait's midline (plus 300 m, so turning round doesn't flicker) swaps that state in:
   your boat, car or swim carries over with its speed, the sea, waves and clouds carry on, and
   "WELCOME TO ..." shows. Wanted level and any mission in progress stay behind. The swap itself
