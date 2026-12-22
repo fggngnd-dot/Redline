@@ -151,7 +151,11 @@ public:
     const furniture::Piece* cataloguePiece(const std::string& id) const;
     // For pictures: empties a home and stands these pieces ("id" or "id:variant") round its biggest room.
     void showPieces(int place, const std::vector<std::string>& ids);
+    void showSeated(Simulation& sim, int place, int piece); // Teo on the first seat of its piece-th piece
     void shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const; // the room they stand in
+
+    // Teo on a seat of the catalogue's furniture.
+    bool seated() const { return m_seatPlace >= 0; }
 
     // Furniture mode.
     // The catalogue piece about to be bought (null: decorItem(), one of the older models).
@@ -197,7 +201,9 @@ private:
     void updateFurnitureBodies(Simulation& sim, PlaceState& p, float distance);
     void interact(Simulation& sim, PlaceState& p, int index, const PlaceInput& in, const glm::vec3& player, float dt,
                   bool& prompted);
-    void updatePieces(PlaceState& p, const PlaceInput& in, const glm::vec3& player, bool canUse, float dt,
+    void updateSeat(Simulation& sim, const PlaceInput& in, float dt);
+    void leaveSeat(Simulation& sim, bool standUp);
+    void updatePieces(Simulation& sim, int place, PlaceState& p, const PlaceInput& in, const glm::vec3& player, bool canUse, float dt,
                       bool& prompted);
     void decorate(Simulation& sim, PlaceState& p, const PlaceInput& in, const glm::vec3& player);
     void say(const std::string& text);
@@ -216,6 +222,11 @@ private:
     float m_decorYaw = 0.0f;
     Fitting m_ghost;
     const std::vector<furniture::Piece>* m_catalogue = nullptr;
+    // Sitting: which home, piece and seat; how far through sitting down (or getting up) he is.
+    int m_seatPlace = -1, m_seatPiece = -1, m_seatNumber = 0;
+    glm::vec3 m_seatAt{0.0f}, m_seatFrom{0.0f}; // the seat; where he stood
+    float m_seatYaw = 0.0f, m_seatFromYaw = 0.0f, m_seatT = 0.0f, m_seatTime = 0.0f;
+    bool m_seatLeaving = false;
     int m_decorPiece = -1;  // index into the catalogue; -1: m_decorItem
     int m_decorColour = -1; // its variant; -1: as modelled
     HomePiece m_ghostPiece;

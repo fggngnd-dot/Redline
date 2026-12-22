@@ -51,6 +51,9 @@ seat  0 0.45 0.6    180
 slide drawer  0 0 1  0.35
 hinge flap    0.8 0.75 0   0 0 2   0 -90
 soft  cushion 0.05
+# parent glass_flap flap
+parent latch glass_flap
+parent flap latch
 variant dark  top=walnut  legs=0.1,0.2,0.3
 variant sneaky top=../../secrets
 box   1 2
@@ -69,10 +72,10 @@ int main()
     readParts(kTable, table, problems);
     fillShopLines(table);
     check(table.name == "Test table" && table.price == 450, "name and price", table.price);
-    check(table.boxes.size() == 3 && table.seats.size() == 1 && table.moving.size() == 2 && table.soft.size() == 1, "boxes, seat, moving parts, cushion");
+    check(table.boxes.size() == 3 && table.seats.size() == 1 && table.moving.size() == 5 && table.soft.size() == 1, "boxes, seat, moving parts, cushion");
     check(std::abs(table.seats[0].yaw - 3.14159f) < 1e-3f, "a seat's angle is in degrees", table.seats[0].yaw);
     check(table.variants.size() == 1 && table.variantIndex("dark") == 0 && table.variantIndex("no") == -1, "one variant", double(table.variants.size()));
-    check(problems.size() == 3, "three bad lines named (a path out of _shared, a short box, an unknown word)", double(problems.size()));
+    check(problems.size() == 4, "four bad lines named (a path out of _shared, a short box, an unknown word, a circle of parents)", double(problems.size()));
     glm::vec3 lo, hi;
     table.extent(lo, hi);
     check(close(lo, {-0.8f, 0, -0.4f}) && close(hi, {0.8f, 0.77f, 0.4f}), "its size comes from its boxes", hi.y);
@@ -95,6 +98,21 @@ int main()
     check(close(r * glm::vec3(0.8f, 0.75f, 0) + o, {0.8f, 0.75f, 0}), "a flap's hinge stays put");
     check(close(r * glm::vec3(1.1f, 0.75f, 0) + o, {0.8f, 0.45f, 0}), "and its edge hangs down");
 
+    check(table.moving[2].node == "cushion" && table.moving[2].seat == 0, "the cushion belongs to the seat before it");
+    check(table.moving[3].node == "latch" || table.moving[3].node == "glass_flap", "parts that only ride along are known");
+    int chain = 0;
+    for (const MovingPart& m : table.moving)
+        if (m.node == "latch")
+            for (int k = m.parent; k >= 0 && chain < 9; k = table.moving[size_t(k)].parent)
+                ++chain;
+    check(chain == 2, "a latch on the glass on the flap", chain);
+    Piece sofa;
+    sofa.id = "test_sofa";
+    sofa.group = "seating";
+    readParts("box 0 0.2 0  0.9 0.2 0.4\nbox 0 0.6 -0.33  0.9 0.2 0.07\nseat -0.4 0.42 0.05 0\nsoft left 0.05\nseat 0.4 0.42 0.05 0\nsoft right 0.05\n", sofa, problems);
+    fillShopLines(sofa);
+    check(table.opens() && !sofa.opens(), "a table with a drawer opens, a sofa with cushions doesn't");
+
     std::printf("Detail levels\n");
     float fade = 0.0f;
     check(lodFor(1.0f, 3, fade) == 0 && fade == 0.0f, "close: the finest");
@@ -105,7 +123,7 @@ int main()
     std::printf("In a home\n");
     {
         auto world = std::make_shared<const World>(WorldSettings{});
-        std::vector<Piece> catalogue{table, plain};
+        std::vector<Piece> catalogue{table, plain, sofa};
         Simulation sim(world);
         PlaceSystem places(*world);
         places.setCatalogue(&catalogue);
@@ -154,10 +172,40 @@ int main()
             for (int i = 0; i < 180; ++i)
                 places.update(sim, look, Simulation::kStep);
             const HomePiece& h = places.places()[size_t(home)].pieces[0];
-            check(h.open.size() == 2 && h.open[0] > 0.98f && h.open[1] > 0.98f, "drawer and flap are open three seconds later", h.open.empty() ? -1 : h.open[1]);
+            check(h.open.size() == 5 && h.open[0] > 0.98f && h.open[1] > 0.98f, "drawer and flap are open three seconds later", h.open.empty() ? -1 : h.open[1]);
         } else {
             check(false, "Teo stands in the room (m off)", dy);
         }
+
+        // On the sofa: he sits on the seat nearest to him, its cushion gives, and he gets back up where he stood.
+        places.beginLoad();
+        places.readLine("home " + std::to_string(home) + " owned");
+        places.readLine(line(at, 0.0f, "test_sofa", "-"));
+        sim.spawnPlayer(at + glm::vec3(0.35f, 0.05f, 0.85f), 3.14159f);
+        look.viewDir = {0, 0, -1};
+        const auto frames = [&](int n) {
+            for (int i = 0; i < n; ++i) {
+                sim.update(SimInput{}, Simulation::kStep);
+                places.update(sim, look, Simulation::kStep);
+                look.interact = false;
+            }
+        };
+        frames(2);
+        const glm::vec3 stood = sim.player().feet();
+        check(places.prompt() == "E: sit on the test sofa", "it offers a seat: " + places.prompt());
+        look.interact = true;
+        frames(400);
+        check(places.seated() && places.prompt() == "E: get up", "sitting: " + places.prompt());
+        const glm::vec3 hips = sim.player().bones()[redline::physics::Pelvis].position;
+        check(close({hips.x, 0, hips.z}, {at.x + 0.4f, 0, at.z + 0.05f}, 0.03f), "his hips are over the right-hand seat (m off)",
+              glm::length(glm::vec2(hips.x - at.x - 0.4f, hips.z - at.z - 0.05f)));
+        check(std::abs(hips.y - at.y - 0.51f) < 0.03f, "and on it, not in it or over it", hips.y - at.y);
+        const std::vector<float>& soft = places.places()[size_t(home)].pieces[0].open;
+        check(soft.size() == 2 && soft[1] > 0.95f && soft[0] < 0.01f, "only his cushion is pressed down", soft.empty() ? -1 : soft[1]);
+        look.interact = true;
+        frames(400);
+        check(!places.seated() && sim.player().state() == Player::State::OnFoot, "up again");
+        check(glm::length(sim.player().feet() - stood) < 0.15f, "where he stood (m off)", glm::length(sim.player().feet() - stood));
 
         // The pictures' layout keeps everything inside the room.
         places.showPieces(home, {"test_table", "round_oak_stool", "test_table:dark"});

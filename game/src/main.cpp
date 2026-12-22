@@ -457,6 +457,7 @@ bool writeRadioDemo(const std::string& path)
 //   --place-room N             stand the camera in a corner of place N's largest room
 //   --indoor-key K             how bright rooms settle (default 0.24; the street at noon is 0.4)
 //   --furnish A,B:VARIANT      with --place-room: that home holds these catalogue pieces instead of its own
+//   --sit-on N                 with --furnish: Teo sits on the Nth piece (0 = the first)
 //   --furniture-bench          show and hide the furniture by turns, log what it costs the GPU, then quit
 //   --furniture-shoot FOLDER   photograph each piece of --furniture-room from all round, log its GPU time, then quit
 //   --hidden                   no window on the screen (for pictures and tests)
@@ -776,6 +777,7 @@ struct Options {
     int placeRoom = -1;         // --place-room N
     float indoorKey = 0.24f;    // --indoor-key K
     std::vector<std::string> furnish; // --furnish A,B:VARIANT
+    int sitOn = -1;                   // --sit-on N
     bool furnitureBench = false; // --furniture-bench
     std::string furnitureShoot; // --furniture-shoot FOLDER: photograph each piece there, then quit
     bool hiddenWindow = false;   // --hidden: no window on the screen (pictures, tests)
@@ -1471,6 +1473,8 @@ Options parseOptions(int argc, char** argv)
             std::istringstream ids(argv[++i]);
             for (std::string id; std::getline(ids, id, ',');)
                 o.furnish.push_back(id);
+        } else if (!std::strcmp(argv[i], "--sit-on") && i + 1 < argc) {
+            o.sitOn = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--furniture-bench")) {
             o.furnitureBench = true;
             o.frames = 1000000;
@@ -4837,6 +4841,8 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.placeRoom >= 0 && opt.placeRoom < sandbox::kPlaceCount) {
         if (!opt.furnish.empty())
             places->showPieces(opt.placeRoom, opt.furnish);
+        if (opt.sitOn >= 0)
+            places->showSeated(sim, opt.placeRoom, opt.sitOn);
         const redline::Bounds* best = nullptr;
         for (const redline::Bounds& r : places->places()[size_t(opt.placeRoom)].design.rooms) {
             const auto floor = [](const redline::Bounds& b) { return (b.max.x - b.min.x) * (b.max.z - b.min.z); };

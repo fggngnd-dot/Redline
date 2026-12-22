@@ -222,7 +222,7 @@ FurnitureShoot::FurnitureShoot(const FurnitureStream& stream, const std::string&
         if (what != "all" && p.group != what && p.id != what)
             continue;
         for (const View& v : kViews)
-            if ((v.open <= 0.0f || !p.moving.empty()) && (!v.variants || !p.variants.empty()))
+            if ((v.open <= 0.0f || p.opens()) && (!v.variants || !p.variants.empty()))
                 m_shots.push_back({int(i), v});
     }
 }

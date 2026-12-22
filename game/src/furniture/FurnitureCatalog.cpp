@@ -71,8 +71,11 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
     std::istringstream lines(contents);
     std::string line;
     int number = 0;
+    std::vector<std::pair<std::string, std::string>> rides;
     while (std::getline(lines, line)) {
         ++number;
+        if (line.starts_with("# parent ")) // (how the first pieces wrote it)
+            line.erase(0, 2);
         if (const size_t hash = line.find('#'); hash != std::string::npos)
             line.resize(hash);
         std::istringstream in(line);
@@ -114,8 +117,21 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         } else if (word == "soft") {
             SoftPart s;
             ok = bool(in >> s.node >> s.press) && s.press > 0.0f;
-            if (ok)
+            if (ok) {
                 out.soft.push_back(s);
+                MovingPart p; // it gives under whoever sits on the seat named before it
+                p.node = s.node;
+                p.kind = MovingPart::Kind::Slide;
+                p.axis = {0.0f, -1.0f, 0.0f};
+                p.open = s.press;
+                p.seat = std::max(int(out.seats.size()) - 1, 0);
+                out.moving.push_back(p);
+            }
+        } else if (word == "parent") {
+            std::string child, on;
+            ok = bool(in >> child >> on) && child != on;
+            if (ok)
+                rides.emplace_back(child, on);
         } else if (word == "name") {
             std::getline(in >> std::ws, out.name);
             while (!out.name.empty() && (out.name.back() == '\r' || out.name.back() == ' '))
@@ -140,6 +156,32 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         if (!ok)
             problems.push_back("line " + std::to_string(number) + ": " + line);
     }
+    // Parts that ride on others: a part that doesn't move by itself gets an entry that stays still.
+    auto part = [&](const std::string& node) {
+        for (size_t i = 0; i < out.moving.size(); ++i)
+            if (out.moving[i].node == node)
+                return int(i);
+        MovingPart still;
+        still.node = node;
+        still.kind = MovingPart::Kind::Slide;
+        out.moving.push_back(still);
+        return int(out.moving.size()) - 1;
+    };
+    for (const auto& [child, on] : rides) {
+        const int c = part(child), p = part(on);
+        bool loops = false;
+        for (int k = p; k >= 0 && !loops; k = out.moving[size_t(k)].parent)
+            loops = k == c;
+        if (loops)
+            problems.push_back("parent " + child + " " + on + ": they would ride on each other");
+        else
+            out.moving[size_t(c)].parent = p;
+    }
+}
+
+bool Piece::opens() const
+{
+    return std::any_of(moving.begin(), moving.end(), [](const MovingPart& p) { return p.seat < 0 && p.open != p.closed; });
 }
 
 void Piece::extent(glm::vec3& lo, glm::vec3& hi) const

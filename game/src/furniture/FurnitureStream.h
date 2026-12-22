@@ -31,6 +31,7 @@ struct Placed {
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
     const std::vector<float>* open = nullptr; // per moving part, 0..1 (null = all shut)
+    bool satOn = false;                       // do `open`'s cushions count (someone may be sitting)?
 };
 
 struct StreamStats {
@@ -89,6 +90,7 @@ private:
         size_t triangles = 0;
         int lod = -1;
         int moving = -1; // index into Piece::moving
+        redline::Bounds box;
         bool glass = false;
     };
     // A piece in one variant.

@@ -21,6 +21,8 @@ struct MovingPart {
     glm::vec3 pivot{0.0f};            // hinge: a point on the axis (metres, the piece's own space)
     glm::vec3 axis{0.0f, 1.0f, 0.0f}; // hinge: the axis; slide: the way it travels (unit)
     float closed = 0.0f, open = 0.0f; // hinge: radians; slide: metres (closed = 0)
+    int parent = -1;                  // the moving part it rides on (glass in a door), -1: none
+    int seat = -1;                    // a soft cushion: the seat that presses it down (`open` = how far); -1: not one
 
     // Where the part goes when it is `t` open (0 shut .. 1 wide open): p -> rotation * p + offset.
     void pose(float t, glm::mat3& rotation, glm::vec3& offset) const;
@@ -66,6 +68,7 @@ struct Piece {
     std::string name; // as the shop lists it (a `name` line; else made from the id)
     int price = 0;    // dollars (a `price` line; else worked out from its kind and size)
 
+    bool opens() const; // has it a door, a drawer or a lid (not just cushions)?
     // Its box, from the solid boxes (the piece's own space; a small cube if it has none).
     void extent(glm::vec3& lo, glm::vec3& hi) const;
     int variantIndex(const std::string& variant) const; // -1: as modelled (or no such variant)

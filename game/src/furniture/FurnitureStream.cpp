@@ -249,6 +249,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     for (PartMesh& p : e->parts) {
         p.triangles = p.data.indices.size() / 3;
         e->bytes += p.data.vertices.size() * sizeof(redline::GpuVertex) + p.data.indices.size() * sizeof(uint32_t);
+        p.box = p.data.bounds;
         redline::buildClusters(p.data);
     }
     e->state = Entry::State::NeedsTextures;
@@ -456,10 +457,27 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
         mi.rotation = turn;
         mi.position = at.position;
         if (p.moving >= 0) {
-            const float t = at.open && size_t(p.moving) < at.open->size() ? (*at.open)[size_t(p.moving)] : 0.0f;
-            glm::mat3 r;
-            glm::vec3 o;
-            m_pieces[size_t(at.piece)].moving[size_t(p.moving)].pose(t, r, o);
+            // Its own movement, then that of whatever it rides on.
+            const std::vector<MovingPart>& moving = m_pieces[size_t(at.piece)].moving;
+            glm::mat3 r(1.0f);
+            glm::vec3 o(0.0f);
+            for (int k = p.moving; k >= 0; k = moving[size_t(k)].parent) {
+                const MovingPart& part = moving[size_t(k)];
+                const float t = at.open && size_t(k) < at.open->size() && (part.seat < 0 || at.satOn) ? (*at.open)[size_t(k)] : 0.0f;
+                glm::mat3 r1;
+                glm::vec3 o1;
+                if (part.seat >= 0) { // a cushion squashes: its underside stays put and its sides swell
+                    const float high = std::max(p.box.max.y - p.box.min.y, 0.02f);
+                    const float down = std::min(part.open * t / high, 0.6f), wide = 1.0f + 0.06f * down;
+                    const glm::vec3 middle = (p.box.min + p.box.max) * 0.5f;
+                    r1 = glm::mat3(glm::vec3(wide, 0, 0), glm::vec3(0, 1.0f - down, 0), glm::vec3(0, 0, wide));
+                    o1 = {middle.x * (1.0f - wide), p.box.min.y * down, middle.z * (1.0f - wide)};
+                } else {
+                    part.pose(t, r1, o1);
+                }
+                o = r1 * o + o1;
+                r = r1 * r;
+            }
             mi.rotation = turn * r;
             mi.position = at.position + turn * o;
         }
