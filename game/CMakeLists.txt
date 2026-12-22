@@ -255,6 +255,11 @@ add_library(RedlineGame STATIC
     src/WorldMeshes.cpp
     src/WorldMeshes.h
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
+    # Every make's badges and lettering (tools/badges, assets/cars/badges) and the showroom wall.
+    src/vehicles/Badges.cpp
+    src/vehicles/Badges.h
+    src/vehicles/BadgeWall.cpp
+    src/vehicles/BadgeWall.h
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp

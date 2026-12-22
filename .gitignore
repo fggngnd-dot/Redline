@@ -6,3 +6,4 @@ CMakeSettings.json
 CMakeUserPresets.json
 *.user
 __pycache__/
+tools/badges/.fonts

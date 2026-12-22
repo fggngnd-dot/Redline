@@ -12,6 +12,8 @@
 #                               (tools/characters/build_character.py)
 #   assets/cars/<model>/        car packs: Blender-built bodies, glass and LODs
 #                               (tools/cars/build_car.py)
+#   assets/cars/badges/         every make's badges, caps and model lettering, drawn in code
+#                               (tools/badges/build.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"
@@ -33,7 +35,8 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/characters/*.hair"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.txt"
-     "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack")
+     "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack"
+     "${CMAKE_SOURCE_DIR}/assets/cars/badges/*.badges")
 foreach(_file ${REDLINE_REPO_ASSETS})
     file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}/assets" "${_file}")
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/${_rel}" COPYONLY)

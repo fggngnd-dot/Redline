@@ -302,3 +302,8 @@ target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
 # The island's night sky glow grid (for the clouds): lamps by fixture + windows.
 add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
+
+# Every make's badges (vehicles/Badges.h, tools/badges): the packs, sound meshes, era and
+# lettering lookups, placing one on a car, the showroom wall.
+add_executable(RedlineBadgeChecks BadgeChecks.cpp)
+target_link_libraries(RedlineBadgeChecks PRIVATE RedlineGame)

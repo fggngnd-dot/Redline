@@ -229,6 +229,7 @@
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 #include "NeonDemo.h"
+#include "vehicles/BadgeWall.h"
 
 #include <algorithm>
 #include <atomic>
@@ -413,6 +414,8 @@ bool writeRadioDemo(const std::string& path)
 //   --doors-open F             ... with its doors held open F (0..1)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
+//   --badge-wall               every make's badges on a board 7 m ahead of the player (vehicles/BadgeWall.h)
+//   --badge-wall-at X Z YAW    ... standing at X Z instead, facing YAW (camera yaw: 0 north, 90 east)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
@@ -682,6 +685,9 @@ struct Options {
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
+    bool badgeWall = false;            // --badge-wall: every make's badges on a board ahead of the player (vehicles/Badges.h)
+    bool badgeWallFixed = false;       // --badge-wall-at X Z YAW: ... standing there, facing that way
+    glm::vec3 badgeWallSpot{0.0f};     // x, z, yaw (degrees, camera convention)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float filmLook = -1.0f;            // --film-look F (0 old per-channel curve .. 1; below 0: the setting)
@@ -1076,6 +1082,12 @@ Options parseOptions(int argc, char** argv)
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
             o.neonDemo = true;
+        } else if (!std::strcmp(argv[i], "--badge-wall")) {
+            o.badgeWall = true;
+        } else if (!std::strcmp(argv[i], "--badge-wall-at") && i + 3 < argc) {
+            o.badgeWall = o.badgeWallFixed = true;
+            o.badgeWallSpot = {float(std::atof(argv[i + 1])), float(std::atof(argv[i + 2])), float(std::atof(argv[i + 3]))};
+            i += 3;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -2116,6 +2128,24 @@ int run(int argc, char** argv)
 
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
+    // --badge-wall / dev menu WORLD > "Badge wall here": every make's badges on a board.
+    std::unique_ptr<redline::Mesh> badgeWall;
+    glm::vec3 badgeWallAt{0.0f};
+    float badgeWallYaw = 0.0f;
+    bool badgeWallPlaced = false;
+    // Stands the wall with its foot at (x, z) on the ground, its badges facing along `facing`.
+    auto placeBadgeWall = [&](float x, float z, glm::vec3 facing) {
+        if (!badgeWall) {
+            const redline::MeshData d = sandbox::buildBadgeWall();
+            if (d.indices.empty()) {
+                redline::log::warn("No badge packs in assets/cars/badges: no badge wall");
+                return;
+            }
+            badgeWall = std::make_unique<redline::Mesh>(d);
+        }
+        badgeWallYaw = std::atan2(facing.x, facing.z);
+        badgeWallAt = glm::vec3(x, world.world->groundHeight({x, z}), z);
+    };
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
     sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
     if (opt.props)
@@ -3475,6 +3505,13 @@ int run(int argc, char** argv)
                 frontEnd.dev().notify("Neon wall put up ahead");
             });
             dev.addButton("WORLD", "Take the neon wall down", "", [&] { neonSigns.removeChunk(sandbox::kNeonDemoKey); });
+            dev.addButton("WORLD", "Badge wall here", "Every make's badges 7 m ahead: each era, its wheel cap and a model's lettering.", [&] {
+                const glm::vec3 f(std::sin(sim.player().yaw()), 0.0f, std::cos(sim.player().yaw()));
+                const glm::vec3 at = sim.player().feet() + f * 7.0f;
+                placeBadgeWall(at.x, at.z, -f);
+                frontEnd.dev().notify(badgeWall ? "Badge wall put up ahead" : "No badge packs found");
+            });
+            dev.addButton("WORLD", "Take the badge wall down", "", [&] { badgeWall.reset(); });
             {
                 static const std::vector<std::string> regimes = [] {
                     std::vector<std::string> v;
@@ -7418,6 +7455,9 @@ int run(int argc, char** argv)
                 put(m.pedal, glm::quat(1, 0, 0, 0), p.bottomBracket + glm::vec3(-p.pedalOffset, -L * std::cos(c), -L * std::sin(c)));
                 put(m.pedal, glm::quat(1, 0, 0, 0), p.bottomBracket + glm::vec3(p.pedalOffset, L * std::cos(c), L * std::sin(c)));
             }
+            if (badgeWall && glm::dot(badgeWallAt - viewPos, badgeWallAt - viewPos) < 400.0f * 400.0f)
+                instances.push_back({badgeWall.get(), glm::mat3_cast(glm::angleAxis(badgeWallYaw, glm::vec3(0, 1, 0))), badgeWallAt,
+                                     glm::vec4(0.45f, 0.02f, 0.02f, 0.0f)}); // Paint parts: a deep red
             for (const sandbox::Simulation::BikeDock& dock : sim.bikeDocks()) {
                 if (glm::dot(dock.position - viewPos, dock.position - viewPos) > 200.0f * 200.0f)
                     continue;
@@ -8171,6 +8211,17 @@ int run(int argc, char** argv)
                 streamer.preload(sim.player().focus(), 300.0f);
                 sandbox::buildNeonDemo(neonSigns, sim.player().feet(), sim.player().yaw(), 40.0f);
                 neonDemoPlaced = true;
+            }
+            if (opt.badgeWall && !badgeWallPlaced) {
+                badgeWallPlaced = true;
+                if (opt.badgeWallFixed) {
+                    const float a = glm::radians(opt.badgeWallSpot.z);
+                    placeBadgeWall(opt.badgeWallSpot.x, opt.badgeWallSpot.y, {std::sin(a), 0.0f, -std::cos(a)});
+                } else {
+                    const glm::vec3 f(std::sin(sim.player().yaw()), 0.0f, std::cos(sim.player().yaw()));
+                    const glm::vec3 at = sim.player().feet() + f * 7.0f;
+                    placeBadgeWall(at.x, at.z, -f);
+                }
             }
             redline::neon::DrawContext nc;
             nc.viewPos = viewPos;

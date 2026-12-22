@@ -27,6 +27,35 @@
 - **Traffic** (`Traffic.cpp`): cars keep their lanes, stop at red lights, give way to sirens, and are
   only full physics near you; further out they are cheap "ghosts".
 
+## Badges and logos
+
+Every make has its own badge, drawn in code by `tools/badges/` (no image files, no generated art):
+one mark per make that it keeps through the decades, restyled for each era it was on sale, the way
+real badges went:
+
+| Era | Years | How it's made |
+|---|---|---|
+| Pre-war | to 1945 | Enamel in a pressed metal rim with a row of beads, a scroll with the make's name |
+| Jet age | 1946-69 | Heavy chrome with spears out of both sides |
+| Plastic | 1970-89 | The mark in the make's colour on black plastic, a chrome pinstripe |
+| Jewel | 1990-2014 | Deep-bevelled chrome over enamel |
+| Today | 2015 on | Flat: each make keeps its colour, goes gloss black, becomes a bare chrome line, or lights up (EVs) |
+
+Each make also has a round wheel centre cap (also the horn button) and lettering for its models in
+its own face (chrome scripts in the 1950s-60s). The faces are SIL Open Font License fonts, turned
+into outlines when the badges are built, so the game never ships the fonts.
+
+- **In the game**: `vehicles/Badges.h` loads `assets/cars/badges/<make>.badges` and
+  `badges::append(mesh, make, year, kind, centre, normal, up, width)` puts a badge, cap or lettering on
+  a car. `--badge-wall` (or dev menu WORLD > "Badge wall here") puts every make's badges on a board.
+- **In the Blender builders**: `tools/badges/badges.py` (numpy only) does the same for
+  `tools/cars/build_car.py` and the collection's one-offs: `badges.place(part, make, year, kind, ...)`.
+- **Rebuilding**: `pip install shapely fonttools mapbox_earcut`, `python3 tools/badges/get_fonts.py`,
+  `python3 tools/badges/build.py`. `tools/badges/sheet.py OUT --png` draws a contact sheet of every
+  make; `preview3d.py` renders the built packs in 3D.
+- **A new make** goes in `tools/badges/makes.py` with `@make(...)`: its mark in code, its colour, its
+  lettering face and its look today. Keep it clearly unlike any real maker's badge or another game's.
+
 ## Bikes and scooters
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
@@ -44,8 +73,11 @@ Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their
 2. Add its handling section to `assets/handling/handling.txt`.
 3. `RedlineDrivingChecks` drives every model on a test track (0-100, top speed, brakes, grip) and
    `RedlineCrashChecks` crashes every model into a wall: both must pass.
-4. Give it a plain, made-up make and model name (no real brands, no puns). See [[Contributing]].
-5. Add a README shot.
+4. Give it a plain, made-up make and model name (no real brands, no puns), from the make's family in
+   the family tree. See [[Contributing]].
+5. Put its make's badge on the nose and tail and its lettering on the tail (`badges::append` or
+   `badges.place`); add the model to `tools/badges/models.py` and rebuild the badges.
+6. Add a README shot.
 
 The standard for cars is as close to real life as possible: real depth and style, see-through grilles
 showing what's behind them, real tread, a full modelled interior.
