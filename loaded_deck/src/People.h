@@ -31,6 +31,11 @@ struct Person {
     float speed = 0.0f, phase = 0.0f;
     uint32_t seed = 0;
     bool umbrella = false;
+    float glance = 0.0f, nod = 0.0f; // the head turned from the body, and bowed (radians)
+    // What the arms are up to, over the stance: how is 0..1 of it.
+    void (*act)(redline::physics::HumanoidPose&, float seconds, float how) = nullptr;
+    float how = 0.0f;
+    mutable glm::vec3 hand{0.0f}; // where the right hand was last drawn, to put something in it
     void walk(float metres, float mps); // along; keeps the feet in step
 };
 

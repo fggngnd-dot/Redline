@@ -179,12 +179,23 @@ void StreetMap::draw(Hud& h, glm::vec2 you, float yaw, float zoom, const std::ve
         if (inside(m.at, 60.0f))
             h.ink(m.name, on(m.at), 26.0f, kInk.withAlpha(0.8f), TextAlign::Center);
     // What matters to you is always on the sheet, at its edge if need be.
+    std::vector<glm::vec2> named; // next-door places: one name under the other
     for (const Mark& m : marks) {
         const glm::vec2 at = on(glm::clamp(m.at, lo + 16.0f / scale, hi - 16.0f / scale));
         h.disc(at, 9.0f, {0.95f, 0.92f, 0.84f, 1.0f});
         h.disc(at, 6.5f, kMark);
         const bool left = at.x > corner.x + paper.x - 330.0f;
-        h.ink(m.name, at + glm::vec2(left ? -15.0f : 15.0f, 8.0f), 25.0f, kMark, left ? TextAlign::Right : TextAlign::Left);
+        glm::vec2 name = at + glm::vec2(left ? -15.0f : 15.0f, 8.0f);
+        for (bool moved = true; moved;) {
+            moved = false;
+            for (const glm::vec2& n : named)
+                if (std::abs(n.x - name.x) < 130.0f && std::abs(n.y - name.y) < 23.0f) {
+                    name.y = n.y + 24.0f;
+                    moved = true;
+                }
+        }
+        named.push_back(name);
+        h.ink(m.name, name, 25.0f, kMark, left ? TextAlign::Right : TextAlign::Left);
     }
     // You, and the way you're facing.
     const glm::vec2 at = on(glm::clamp(you, lo + 16.0f / scale, hi - 16.0f / scale)), f{std::sin(yaw), -std::cos(yaw)}, r{-f.y, f.x};

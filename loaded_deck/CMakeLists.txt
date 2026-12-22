@@ -47,6 +47,8 @@ add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Scrip
     src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
+    src/Attire.h src/tokyo/Outfitters.cpp src/tokyo/Outfitters.h src/ship/Floor.cpp src/ship/Floor.h src/ship/Regard.cpp src/ship/Regard.h
+    src/ship/WaveBook.cpp src/ship/WaveBook.h src/ship/Gestures.cpp src/ship/Gestures.h
     src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
     src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
@@ -73,6 +75,12 @@ foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks 
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# Headless: does the club's crowd keep its feet and its distance, and is the barman's book fair?
+add_executable(LoadedDeckRoomChecks EXCLUDE_FROM_ALL tests/RoomChecks.cpp src/Hud.cpp src/People.cpp src/ship/Company.cpp src/ship/Floor.cpp src/ship/Regard.cpp
+    src/ship/WaveBook.cpp src/ship/Gestures.cpp src/ship/Hall.cpp src/ship/HallShell.cpp src/ship/Props.cpp)
+target_link_libraries(LoadedDeckRoomChecks PRIVATE LoadedDeckCore RedlineGame)
+target_compile_definitions(LoadedDeckRoomChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 # Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
 add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
