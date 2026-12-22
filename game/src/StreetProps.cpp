@@ -5,7 +5,9 @@
 #include <mutex>
 #include <shared_mutex>
 #include "Random.h"
+#include "springfield/StreetDressing.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -40,6 +42,8 @@ ModelFile modelFile(StreetPropKind kind)
                 {"legs_single", "legs_double", "crossbar", "back_support_r", "back_support_l", "arm_rest_01",
                  "arm_rest_02", "seat", "seat_back"}};
     case StreetPropKind::UtilityBox: return {"models/utility_box_01/utility_box_01_1k.gltf", {}};
+    case StreetPropKind::StopSign:
+    case StreetPropKind::StopSignYellow:
     case StreetPropKind::Payphone: return {"", {}}; // built in code (streetPropSimpleMesh)
     case StreetPropKind::Dumpster: return {"models/redline_props/dumpster/dumpster.gltf", {}};
     case StreetPropKind::Newsboxes: return {"models/redline_props/newsboxes/newsboxes.gltf", {}};
@@ -133,9 +137,20 @@ redline::MeshData streetPropSimpleMesh(StreetPropKind kind)
         mb.box({-0.6f, 0.0f, -0.5f}, {0.6f, 0.3f, 0.5f}, {0.36f, 0.26f, 0.16f}, redline::Material::Plain);
         mb.box({-0.55f, 0.3f, -0.45f}, {0.55f, 1.1f, 0.5f}, {0.42f, 0.3f, 0.17f}, redline::Material::Plain);
         break;
+    case StreetPropKind::StopSign:
+    case StreetPropKind::StopSignYellow: {
+        redline::MeshData sign;
+        springfield::periodStreetProp(kind, 0, false, sign);
+        return sign;
+    }
     default: mb.cylinder({0, 0, 0}, 0.35f, 0.02f, iron, redline::Material::Plain, 16); break;
     }
     return std::move(mb.data());
+}
+
+bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out)
+{
+    return world.springfield() && springfield::periodStreetProp(kind, world.settings().year, detail, out);
 }
 
 float streetPropDetailDistance(StreetPropKind kind)
@@ -265,6 +280,7 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
     if (b.kind != BlockKind::Urban && b.kind != BlockKind::Park)
         return; // sidewalk furniture only round city blocks
     const float k = s.kerbHeight;
+    const size_t firstOnSidewalk = out.size();
     // Each sidewalk edge: start corner, direction along it, direction out to the road.
     struct Edge { glm::vec3 start, dir, out; float length; };
     const Edge edges[] = {
@@ -345,6 +361,14 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
             out.push_back({StreetPropKind::Pallets, e.start + e.dir * t - e.out * (wallIn - 0.7f), faceRoad + dress.range(-0.2f, 0.2f)});
         }
     }
+    // Springfield: stop signs, and only what that year had. (Dropped at the
+    // end, so what stays stands where it always has.)
+    if (world.springfield()) {
+        springfield::stopSignsForBlock(world, b, bx, bz, out);
+        out.erase(std::remove_if(out.begin() + ptrdiff_t(firstOnSidewalk), out.end(),
+                                 [&](const StreetProp& p) { return !springfield::streetPropInYear(p.kind, s.year); }),
+                  out.end());
+    }
 }
 
 } // namespace sandbox
@@ -363,6 +387,11 @@ StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition)
     const float u = float(h & 0xffffu) / 65535.0f;
     const float v = float((h >> 16) & 0xffffu) / 65535.0f;
     const District* d = world.districtAt({lampPosition.x, lampPosition.z});
+    // The time travel game's past: incandescent globes, then mercury, then sodium.
+    if (world.springfield() && world.settings().year != 0) {
+        const int year = world.settings().year;
+        return {year < 1960 ? Fixture::IncandescentPostTop : year < 1980 ? Fixture::MercuryVapour175W : Fixture::HpsPostTop70W, false, h};
+    }
     Fixture f;
     if (!d)
         f = u < 0.7f ? Fixture::HpsPostTop70W : Fixture::LedPostTop4000K;

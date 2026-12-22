@@ -1,0 +1,789 @@
+// Headless checks for the time travel game (no window):
+//
+//   * dates: leap years, month ends, what the keypad takes and refuses;
+//   * fuel: trash before 1960, cores from then on, and what runs out when;
+//   * the coils: they need priming and 100 mph held, a date and fuel, and go once;
+//   * the city of a year only has what was built by then, no tower is over its
+//     era's height, and today's city is the crime game's own;
+//   * a car always comes out on open ground, on the street when a building
+//     stands where it left from;
+//   * hover: it rises, folds clear of the road, flies, turns, stops and lands;
+//   * the simulation moves to 1955 and back with the car driving on.
+//
+// Run RedlineTimeTravelChecks; it returns non-zero if any check failed.
+
+#include "ShyTown.h"
+#include "Simulation.h"
+#include "StreetProps.h"
+#include "Streets.h"
+#include "World.h"
+#include "roads/RoadNetwork.h"
+#include "springfield/Square.h"
+#include "springfield/StreetDressing.h"
+#include "springfield/Springfield.h"
+#include "story/StoryState.h"
+#include "timetravel/TimeTravelGame.h"
+
+#include <vector>
+#include <array>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <string>
+#include <thread>
+
+using namespace sandbox;
+using namespace sandbox::timetravel;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value = 0.0)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+Entry type(TimeCircuits& c, const char* digits)
+{
+    for (const char* d = digits; *d; ++d)
+        c.digit(*d - '0');
+    return c.enter();
+}
+
+std::shared_ptr<const World> city(int year)
+{
+    return std::make_shared<const World>(WorldSettings::springfield(1987, year));
+}
+
+std::shared_ptr<const World> shyTown(int year)
+{
+    WorldSettings s;
+    s.year = year;
+    return std::make_shared<const World>(s);
+}
+
+bool has(const World& w, LandmarkId id)
+{
+    return std::any_of(w.landmarks().begin(), w.landmarks().end(), [&](const LandmarkPlacement& l) { return l.id == id; });
+}
+
+void dates()
+{
+    std::printf("Dates\n");
+    check(daysInMonth(2000, 2) == 29 && daysInMonth(1900, 2) == 28 && daysInMonth(1956, 2) == 29, "leap years");
+    Date d{1955, 12, 31, 23, 0};
+    d.addDays(1);
+    check(d.year == 1956 && d.month == 1 && d.day == 1, "New Year's Eve runs into the next year", d.year);
+    TimeCircuits c;
+    c.present = {2026, 12, 21, 10, 30};
+    check(type(c, "11051955") == Entry::Set && c.destination == Date{1955, 11, 5, 10, 30}, "a date alone keeps the time of day");
+    check(type(c, "110519550615") == Entry::Set && c.destination == Date{1955, 11, 5, 6, 15}, "a date and a time");
+    check(type(c, "02291955") == Entry::Bad, "no 29 February 1955");
+    check(type(c, "13011955") == Entry::Bad && type(c, "1105195") == Entry::Bad && type(c, "110519552560") == Entry::Bad, "bad entries refused");
+    check(c.destination.year == 1955, "a bad entry leaves the last date set", c.destination.year);
+    check(type(c, "") == Entry::Set && !c.primed && type(c, "") == Entry::Set && c.primed, "Enter with nothing typed takes the priming off and on");
+    check(TimeCircuits().enter() == Entry::None, "and does nothing with no date set");
+    c.followClock(23.9);
+    c.followClock(24.1);
+    check(c.present.day == 22 && c.present.hour == 0, "midnight turns the date", c.present.day);
+}
+
+void panel()
+{
+    std::printf("The dash panel\n");
+    TimeCircuits c;
+    c.present = {1985, 10, 26, 1, 21};
+    auto digits = [&](const char* text) {
+        for (; *text; ++text)
+            c.digit(*text - '0');
+    };
+    digits("1");
+    check(destinationRow(c).month == "1  ", "one figure of the month waits for the other");
+    digits("105195506");
+    check(destinationRow(c).month == "NOV" && destinationRow(c).year == "1955" && destinationRow(c).hour == "06" && destinationRow(c).minute == "  ",
+          "it spells the month as it is typed, the rest dark");
+    digits("15");
+    c.toggleHalf();
+    check(destinationRow(c).half == 1 && c.enter() == Entry::Set && c.destination == Date{1955, 11, 5, 18, 15}, "06:15 and PM is a quarter past six at night");
+    digits("110519551200");
+    c.toggleHalf();
+    c.toggleHalf();
+    check(c.enter() == Entry::Set && c.destination.hour == 0, "12:00 AM is midnight", c.destination.hour);
+    check(type(c, "110519551200") == Entry::Set && c.destination.hour == 12, "12:00 left alone is noon", c.destination.hour);
+    check(dateText({1955, 11, 5, 0, 5}) == "NOV 05 1955 12:05 AM" && dateText({2015, 10, 21, 16, 29}) == "OCT 21 2015 04:29 PM", "twelve-hour clock");
+
+    // Where it has been.
+    c.scrollLog(1);
+    check(c.pickedRow() == -1 && !c.been(0), "an empty log has nothing to pick");
+    const int years[] = {1955, 2015, 1885 + 30, 1972};
+    for (int y : years) {
+        c.fuel.set(FuelBay::kHopperKg, FuelBay::kMaxCoreJumps);
+        c.setDestination({y, 7, 4, 9, 30});
+        check(c.arrive(), "away to", y);
+    }
+    check(c.history.size() == 4 && c.been(0)->year == 1915 && c.been(3)->year == 1985 && *c.been(0) == c.departed, "every departure is in the log, the newest on top");
+    for (int i = 0; i < 9; ++i)
+        c.scrollLog(1);
+    check(c.pickedRow() == 3 && c.logTop(3) == 1 && destinationRow(c).year == "1985", "it scrolls to the first trip and stops", c.pickedRow());
+    check(c.enter() == Entry::Set && c.destination == Date{1985, 10, 26, 1, 21} && c.primed && c.pickedRow() == -1, "Enter goes back to the moment it left");
+    c.scrollLog(1);
+    c.digit(1);
+    check(c.pickedRow() == -1 && c.typed() == "1", "typing lets go of the log");
+    TimeTravelGame game(nullptr), back(nullptr);
+    game.circuits = c;
+    story::StoryState flags;
+    game.save(flags);
+    back.restore(flags);
+    check(back.circuits.history == c.history, "a saved game keeps the log", float(back.circuits.history.size()));
+    for (int i = 0; i < 100; ++i) {
+        c.fuel.set(FuelBay::kHopperKg, FuelBay::kMaxCoreJumps);
+        c.setDestination({1950 + i % 2 * 50, 1 + i % 12, 3, 9, 30});
+        c.arrive();
+    }
+    check(c.history.size() == TimeCircuits::kLogKept, "it keeps the newest and lets the oldest go", float(c.history.size()));
+
+    // Every window of the row laid out over a plain display stays on it.
+    const TimePanelSpec::Row row = TimePanelSpec::laidOut({0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 0.192f, 0.024f);
+    float end = -0.096f - 1e-5f;
+    bool fits = true;
+    for (const TimePanelSpec::Field* f : {&row.month, &row.day, &row.year, &row.hour, &row.minute}) {
+        fits = fits && f->centre.x - f->width * 0.5f >= end && f->height <= 0.024f;
+        end = f->centre.x + f->width * 0.5f;
+    }
+    check(fits && end <= 0.0961f, "the fields sit side by side inside the display", end);
+
+    // Keys under the mouse.
+    TimePanelSpec spec;
+    spec.keys = {{"key_1", {0, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.01f, 0.01f, 0.002f}, {"key_2", {0.015f, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.01f, 0.01f, 0.002f}};
+    TimePanel p;
+    p.lay(spec);
+    const TimePanelSpec::Key* hit = p.keyAt({0, 0, -0.3f}, glm::normalize(glm::vec3(0.015f, 0, 0.3f)));
+    check(hit && hit->name == "key_2" && !p.keyAt({0, 0, -0.3f}, {0, 1, 0}) && !p.keyAt({0, 0, 0.3f}, {0, 0, -1}), "a click finds the key it is over, from the front only");
+    p.press("key_2");
+    p.update(0.05f);
+    const float down = p.pressed("key_2");
+    p.update(0.5f);
+    check(down > 0.9f && p.pressed("key_2") < 0.01f && p.pressed("key_1") < 0.01f, "it goes down and comes back up", down);
+}
+
+void coils()
+{
+    std::printf("Speed and fuel\n");
+    const float fast = 101.0f * kMetresPerSecondPerMph, slow = 99.0f * kMetresPerSecondPerMph, dt = 1.0f / 60.0f;
+    TimeCircuits c;
+    c.present = {2026, 12, 21, 10, 30};
+    auto run = [&](float mps, float seconds) {
+        for (float t = 0.0f; t < seconds; t += dt)
+            if (c.update(dt, mps, true))
+                return t;
+        return -1.0f;
+    };
+    check(run(fast, 5.0f) < 0.0f, "no date: it doesn't go");
+    c.setDestination({1955, 11, 5, 6, 0});
+    check(run(slow, 5.0f) < 0.0f, "99 mph: it doesn't go");
+    check(run(-fast, 5.0f) < 0.0f, "backwards: it doesn't go");
+    const float t = run(fast, 5.0f);
+    check(std::abs(t - kChargeSeconds) < 0.1f, "100 mph held: it goes", t);
+    check(c.arrive() && c.present.year == 1955 && c.departed.year == 2026 && c.destination.year == 2026, "the dates swap round");
+    check(c.fuel.coreJumps() == FuelBay::kJumpsPerCore - 1, "a third of the core is gone", c.fuel.coreJumps());
+    check(!c.primed && run(fast, 5.0f) < 0.0f && c.phase() == Phase::Safe, "the way back is set, but it never goes until it is primed");
+    check(c.enter() == Entry::Set && c.primed, "Enter with nothing typed primes it");
+    check(run(fast, 5.0f) < 0.0f && c.phase() == Phase::NoFuel, "1955 with an empty hopper: stranded, core or no core");
+    c.fuel.loadTrash(FuelBay::kJumpKg);
+    check(run(fast, 5.0f) < 0.0f, "still at speed from the last jump: it waits for you to slow down");
+    run(slow * 0.5f, 0.5f);
+    check(run(fast, 5.0f) > 0.0f && c.arrive() && c.present.year == 2026, "a load of trash gets you home");
+    check(c.fuel.trashKg() < 0.01f && c.fuel.coreJumps() == 2, "and burnt the trash, not the core", c.fuel.trashKg());
+    check(fuelFor(1959) == Fuel::Trash && fuelFor(1960) == Fuel::Core && fuelFor(2050) == Fuel::Core, "trash to 1959, cores from 1960");
+    FuelBay f;
+    check(f.loadCore() && !f.loadCore() && std::abs(f.loadTrash(500.0f) - FuelBay::kHopperKg) < 0.01f, "it only holds so much");
+
+    TimeTravelGame game(nullptr), back(nullptr);
+    game.home = back.home = {2026, 12, 21, 8, 0};
+    game.circuits = c;
+    story::StoryState flags;
+    game.save(flags);
+    back.restore(flags);
+    check(back.circuits.present == c.present && back.circuits.destination == c.destination && back.circuits.departed == c.departed &&
+              back.circuits.fuel.coreJumps() == c.fuel.coreJumps(),
+          "a saved game brings the dash back");
+    back.restore({});
+    check(back.circuits.present == back.home && !back.circuits.hasDestination, "a save with no dates in it starts at home");
+}
+
+struct Tallest {
+    int floors = 0;
+    long lots = 0;
+    uint64_t sum = 0;
+};
+Tallest survey(const World& w)
+{
+    Tallest t;
+    for (int z = 0; z < w.blocksPerSide(); ++z)
+        for (int x = 0; x < w.blocksPerSide(); ++x)
+            for (const Lot& l : w.planBlock(x, z).lots) {
+                ++t.lots;
+                t.floors = std::max(t.floors, l.maxFloors);
+                t.sum = t.sum * 1099511628211ull ^ l.seed ^ uint64_t(l.x0 * 100.0f);
+            }
+    return t;
+}
+
+void cities()
+{
+    std::printf("The city of a year\n");
+    check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
+    check(worldEpoch(1955) == 1955 && worldEpoch(1954) == 1953 && worldEpoch(1945) == 1941 && worldEpoch(1957) == worldEpoch(1955), "1955's town has its own new cars, 1957 shares it", worldEpoch(1955));
+    const auto now = shyTown(0), then = shyTown(1955);
+    using L = LandmarkId;
+    check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
+    check(!has(*then, L::WheeliesTower) && !has(*then, L::HandcuffTower) && !has(*then, L::KaskawPoint) && !has(*then, L::TheLegume) &&
+              !has(*then, L::MarinaPity) && !has(*then, L::WashingtomeLibrary),
+          "1955 has none of what came later");
+    check(has(*then, L::WrigglyBuilding) && has(*then, L::NavelPier) && has(*then, L::WrigglyField) && has(*then, L::FieldMuseum),
+          "and all of what was there", double(then->landmarks().size()));
+    const Tallest a = survey(*now), b = survey(*then);
+    check(a.floors == 0, "today's buildings have no era's limit on them (the crime game's city)", a.floors);
+    check(b.floors > 0 && b.floors <= 45, "nothing in 1955 is over 45 floors", b.floors);
+    check(b.lots >= a.lots, "where a landmark isn't up yet there are ordinary lots", double(b.lots - a.lots));
+
+    // From every landmark's middle, and a spread of the city: open ground every time.
+    int bad = 0, moved = 0, tried = 0;
+    float furthest = 0.0f;
+    auto arrive = [&](const World& w, const glm::vec3& from) {
+        float yaw = 1.0f;
+        const glm::vec3 at = arrivalSpot(w, from, yaw);
+        ++tried;
+        moved += at != from;
+        furthest = std::max(furthest, glm::distance(at, from));
+        const BlockPlan p = w.planBlock(w.blockX(at.x), w.blockZ(at.z));
+        for (const Lot& l : p.lots)
+            if (at.x > l.x0 && at.x < l.x1 && at.z > l.z0 && at.z < l.z1)
+                ++bad;
+    };
+    for (const LandmarkPlacement& l : now->landmarks()) {
+        const glm::vec2 c = (l.min + l.max) * 0.5f;
+        arrive(*then, {c.x, 0.2f, c.y});
+    }
+    glm::vec3 eye, look;
+    now->findSpawn(eye, look);
+    for (int i = 0; i < 1500; ++i)
+        arrive(*then, eye + glm::vec3(float(i % 40) * 23.0f - 450.0f, 0.0f, float(i / 40) * 27.0f - 500.0f));
+    check(bad == 0, "every arrival is outside the buildings (" + std::to_string(tried) + " tried, " + std::to_string(moved) + " moved)", bad);
+    check(furthest < 450.0f, "and never far from where it left (the stadium and the plant take whole blocks), m", furthest);
+
+    // Fuel is there to find: bins on the streets round the start.
+    float kg = 0.0f;
+    std::vector<StreetProp> props;
+    for (int z = -2; z <= 2; ++z)
+        for (int x = -2; x <= 2; ++x)
+            streetPropsForBlock(*then, then->blockX(eye.x) + x, then->blockZ(eye.z) + z, props);
+    for (const StreetProp& p : props)
+        kg += trashIn(p.kind);
+    check(kg > FuelBay::kJumpKg, "enough trash within two blocks for the way home, kg", kg);
+}
+
+void there()
+{
+    std::printf("There and back\n");
+    const auto now = city(0), then = city(worldEpoch(1955));
+    Simulation sim(now);
+    sim.trafficEnabled = sim.pedestriansEnabled = false;
+    TimeTravelGame game(nullptr);
+    game.circuits.present = {2026, 12, 21, 10, 0};
+    game.placeCar(sim, sim.player().feet());
+    const Car* car = sim.cars().byId(game.carId);
+    check(car != nullptr, "the time car is at the kerb");
+    if (!car)
+        return;
+    const float away = glm::distance(car->current.position, sim.player().feet());
+    check(away < 40.0f, "near the player, m", away);
+    for (const auto& w : {then, now}) {
+        car = sim.cars().byId(game.carId);
+        const glm::vec3 from = car->current.position;
+        const glm::vec3 nose = car->current.rotation * glm::vec3(0, 0, 1);
+        float yaw = std::atan2(nose.x, nose.z);
+        const int model = car->model;
+        sim.setWorld(w);
+        const glm::vec3 at = arrivalSpot(*w, from, yaw);
+        Car* out = sim.spawnCar(model, 0, at, yaw);
+        check(out != nullptr, "it comes out in the other year");
+        if (!out)
+            return;
+        game.carId = out->id;
+        const float v = 104.0f * kMetresPerSecondPerMph;
+        sim.physics().bodies().SetLinearVelocity(out->vehicle->body(), redline::physics::toJolt(glm::vec3(std::sin(yaw), 0, std::cos(yaw)) * v));
+        out->vehicle->rollWheelsAt(v);
+        out->vehicle->gearFor(v);
+        out->vehicle->afterPhysics(); // moving already as he gets in: not a crash
+        sim.putPlayerInCar(*out);
+        SimInput in;
+        in.drive.throttle = 1.0f;
+        for (int i = 0; i < 30; ++i)
+            sim.update(in, Simulation::kStep);
+        const Car* c = sim.playerCar();
+        check(c && c->vehicle->state().forwardSpeed > 0.97f * v, "still going at speed half a second on, m/s", c ? c->vehicle->state().forwardSpeed : 0.0);
+        check(c && c->damage < 0.05f, "without hitting anything", c ? c->damage : 1.0);
+        const float drop = c ? std::abs(c->current.position.y - at.y) : 99.0f;
+        check(drop < 1.0f, "on the road, m up or down", drop);
+    }
+}
+
+// Only the game holds the world it leaves, so the old one is freed at the jump: nothing (weather, water,
+// lake ice, the census) may still read it afterwards.
+void letGo()
+{
+    std::printf("The old world is let go\n");
+    Simulation sim(shyTown(0));
+    sim.setWorld(city(1955)); // the only pointer to today's Shy Town goes here
+    const glm::vec3 feet = sim.player().feet();
+    SimInput in;
+    for (int i = 0; i < 240; ++i)
+        sim.update(in, Simulation::kStep);
+    const weather::WeatherHere here = sim.weather().at(feet);
+    check(std::isfinite(here.rainRate) && std::isfinite(here.wind.x), "the weather reads the new town", here.rainRate);
+    sim.setWorld(shyTown(0));
+    for (int i = 0; i < 240; ++i)
+        sim.update(in, Simulation::kStep);
+    check(std::isfinite(sim.weather().at(sim.player().feet()).rainRate), "and again on the way home");
+}
+
+// Up on the thrusters, out over the city and back down on its wheels.
+void flight()
+{
+    std::printf("Hover and flight\n");
+    const auto w = city(0);
+    Simulation sim(w);
+    sim.trafficEnabled = sim.pedestriansEnabled = false;
+    TimeTravelGame game(nullptr);
+    game.placeCar(sim, sim.player().feet());
+    Car* car = sim.cars().byId(game.carId);
+    if (!car)
+        return check(false, "a car to fly");
+    sim.putPlayerInCar(*car);
+    sim.beforePhysicsStep = [&](float s) { game.step(sim, s); };
+    const HoverDrive& h = game.hover;
+    float lowestAtSwing = 1e9f, tilt = 0.0f;
+    auto run = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += Simulation::kStep) {
+            sim.update({}, Simulation::kStep);
+            if (foldPose(h.fold()).swing > 0.0f)
+                lowestAtSwing = std::min(lowestAtSwing, h.height());
+            tilt = std::max(tilt, std::acos(std::clamp((car->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
+        }
+    };
+    run(1.0f);
+    check(h.mode() == HoverDrive::Mode::Wheels && car->vehicle->state().wheelsOnGround == 4, "on its wheels to start with");
+    game.toggleHover();
+    run(4.0f);
+    check(h.mode() == HoverDrive::Mode::Hover, "four seconds later it hovers");
+    check(std::abs(h.height() - HoverDrive::kHoverHeight) < 0.12f, "steady, m up", h.height());
+    check(lowestAtSwing > 0.35f, "the wheels only swing once they clear the road, m", lowestAtSwing);
+    check(tilt < glm::radians(4.0f), "level all the way up, degrees", glm::degrees(tilt));
+    const auto flat = h.foldWheels(car->wheels, car->current.rotation);
+    float worst = 1.0f;
+    for (size_t i = 0; i < 4; ++i)
+        worst = std::min(worst, (flat[i].steering * glm::vec3(i % 2 ? 1.0f : -1.0f, 0, 0)).y);
+    check(worst > 0.98f, "wheels flat, outer faces down", worst);
+
+    game.hoverInput.climb = 1.0f;
+    run(8.0f);
+    game.hoverInput.climb = 0.0f;
+    run(3.0f);
+    const float high = car->current.position.y;
+    check(high > 80.0f, "eight seconds of climb, m", high);
+    run(5.0f);
+    check(std::abs(car->current.position.y - high) < 1.0f, "hands off, it keeps its altitude, m", car->current.position.y - high);
+    game.hoverInput.throttle = 1.0f;
+    float to100 = -1.0f;
+    for (int i = 0; i < 20 && to100 < 0.0f; ++i) {
+        run(0.5f);
+        if (car->vehicle->state().forwardSpeed > 100.0f * kMetresPerSecondPerMph)
+            to100 = 0.5f * float(i + 1);
+    }
+    check(to100 > 2.0f && to100 < 6.0f, "0 to 100 mph, s", to100);
+    run(25.0f);
+    const float top = car->vehicle->state().forwardSpeed;
+    check(top > 70.0f && top < HoverDrive::kTopSpeed, "flat out, m/s", top);
+    check(std::abs(car->current.position.y - high) < 3.0f, "still level, m", car->current.position.y - high);
+    const glm::vec3 before = car->current.rotation * glm::vec3(0, 0, 1);
+    tilt = 0.0f;
+    game.hoverInput.steer = 1.0f;
+    run(1.5f);
+    const glm::vec3 after = car->current.rotation * glm::vec3(0, 0, 1);
+    check(glm::cross(before, after).y < -0.3f, "steering right turns it right", glm::cross(before, after).y);
+    check(tilt > glm::radians(12.0f) && tilt < glm::radians(50.0f), "leaning into it, degrees", glm::degrees(tilt));
+    game.hoverInput = {};
+    game.hoverInput.brake = 1.0f;
+    run(9.0f);
+    check(std::abs(car->vehicle->state().forwardSpeed) < 9.0f, "the brakes stop it, m/s", car->vehicle->state().forwardSpeed);
+    game.hoverInput = {};
+    run(6.0f);
+
+    // Back over the start's street, then down.
+    glm::vec3 eye, look;
+    w->findSpawn(eye, look);
+    float yaw = 1.57f;
+    const glm::vec3 street = arrivalSpot(*w, eye + glm::vec3(0, 0, -8.0f), yaw);
+    car->vehicle->teleport(street + glm::vec3(0, 30.0f, 0), glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+    car->vehicle->afterPhysics();
+    game.hover.setFlying(street.y + 30.0f);
+    run(1.0f);
+    const float damage = car->damage;
+    game.toggleHover();
+    for (int i = 0; i < 60 && h.flying(); ++i) { // (the street streams in on its own thread)
+        run(0.5f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    run(1.0f);
+    check(h.mode() == HoverDrive::Mode::Wheels && h.fold() == 0.0f, "X from 30 m up lands it");
+    check(car->vehicle->state().wheelsOnGround == 4, "on all four", car->vehicle->state().wheelsOnGround);
+    check(car->damage <= damage + 0.001f, "without a scratch", car->damage);
+}
+
+// The car's own model: its measurements agree with its place in the catalogue, every part is in the
+// pack, and folding the wheels never puts one through the road.
+void model()
+{
+    std::printf("The time car's model\n");
+    const TimeCarSpec& s = timeCarSpec();
+    check(s.length > 4.0f, "its measurements are in assets", s.length);
+    const CarDesign& d = carCatalogue().back();
+    check(d.slug == "aeon", "it's last in the catalogue");
+    check(std::abs(d.length - s.length) < 0.01f && std::abs(d.width - s.width) < 0.01f && std::abs(d.roofHeight - s.height) < 0.01f, "the same size there");
+    check(std::abs(d.wheelbase - (s.frontAxleZ - s.rearAxleZ)) < 0.01f, "the same wheelbase", d.wheelbase);
+    const CarModelData m = buildCarModel(d);
+    check(m.body.indices.size() > 300000, "its own body", double(m.body.indices.size() / 3));
+    float lowest = 1e9f, flattest = 1.0f, out = 0.0f;
+    const float height = HoverDrive::kHoverHeight;
+    for (int i = 0; i <= 100; ++i) {
+        const FoldPose pose = foldPose(float(i) / 100.0f);
+        for (const bool front : {true, false}) {
+            const PartPose hub = foldedHub(s, front, pose);
+            const float r = front ? s.frontRadius : s.rearRadius, track = front ? s.frontTrack : s.rearTrack;
+            const glm::vec3 centre = hub.rotation * glm::vec3(0.5f * track, r, front ? s.frontAxleZ : s.rearAxleZ) + hub.offset;
+            const float tilt = std::abs((hub.rotation * glm::vec3(1, 0, 0)).y); // 1: lying flat
+            const float under = r * std::sqrt(std::max(1.0f - tilt * tilt, 0.0f)) + 0.5f * (front ? s.frontTyre : s.rearTyre) * tilt;
+            lowest = std::min(lowest, centre.y - under + height);
+            if (i == 100) {
+                flattest = std::min(flattest, tilt);
+                out = std::max(out, centre.x);
+            }
+        }
+    }
+    check(lowest > 0.05f, "the folding wheels clear the road from hover height", lowest);
+    check(flattest > 0.99f, "and end up lying flat", flattest);
+    check(out < 0.5f * s.width + 0.45f, "still beside the car", out);
+}
+
+// Springfield, Missouri: its streets where they really are, dry land everywhere, the town level and
+// smaller in 1955 than today, and every arrival there in the open too.
+void springfieldMap()
+{
+    std::printf("Springfield\n");
+    const auto now = city(0), then = city(worldEpoch(1955));
+    const int c = springfield::kSquareLine;
+    check(now->springfield() && now->springfield()->ok(), "its map is in assets");
+    check(now->streetNameX(c, c).find("Park Central") != std::string::npos, "the square: " + now->streetNameX(c, c));
+    check(now->streetNameZ(c, c - 3).find("Boonville") != std::string::npos, "north of it: " + now->streetNameZ(c, c - 3));
+    check(now->streetNameZ(c, c + 3).find("South") != std::string::npos, "south of it: " + now->streetNameZ(c, c + 3));
+    check(now->streetNameZ(c + 26, c + 20).find("Glenstone") != std::string::npos, "26 blocks east: " + now->streetNameZ(c + 26, c + 20));
+    check(now->streetNameX(c - 35, c - 5).find("Kearney") != std::string::npos, "35 north: " + now->streetNameX(c - 35, c - 5));
+    int blocks[2] = {}, streets[2] = {}, uneven = 0, wet = 0;
+    float highest = 0.0f;
+    for (int e = 0; e < 2; ++e) {
+        const World& w = e == 0 ? *now : *then;
+        for (int z = 0; z < w.blocksPerSide(); ++z)
+            for (int x = 0; x < w.blocksPerSide(); ++x) {
+                const glm::vec2 m = w.blockMin(x, z) + glm::vec2(w.settings().blockSize * 0.5f);
+                const float h = w.groundHeight(m);
+                highest = std::max(highest, h);
+                wet += h < kWaterLevel + 0.5f && w.blockKind(x, z) != BlockKind::Corridor;
+                blocks[e] += w.isUrban(x, z);
+                if (w.isUrban(x, z))
+                    uneven += std::abs(h) > 0.3f;
+                streets[e] += w.roadX(x, z) == RoadKind::Street;
+                streets[e] += w.roadZ(x, z) == RoadKind::Street;
+            }
+    }
+    check(blocks[0] > 4000 && blocks[0] < 22000, "town blocks today", blocks[0]);
+    check(blocks[1] > 1200 && blocks[1] < blocks[0] / 2, "and in 1955", blocks[1]);
+    check(streets[0] > streets[1], "streets, more than then", double(streets[0] - streets[1]));
+    check(uneven == 0, "the town is level", uneven);
+    check(wet == 0, "no land under the water table", wet);
+    check(highest > 25.0f && highest < 90.0f, "hills round it, m", highest);
+    std::printf("  freeways:");
+    for (const roads::Route& r : now->roads().routes())
+        if (r.parent < 0)
+            std::printf(" %s %.1f km;", r.spec.shortName.c_str(), double(r.length) * 0.001);
+    std::printf("\n");
+    glm::vec3 eye, look;
+    now->findSpawn(eye, look);
+    check(glm::length(glm::vec2(eye.x, eye.z)) < 400.0f, "you start downtown, m from the square", glm::length(glm::vec2(eye.x, eye.z)));
+    int places = 0, yards = 0;
+    for (const PlaceSite& p : now->placeSites())
+        places += p.valid();
+    for (const UtilitySite& u : now->utilitySites())
+        yards += u.urban;
+    check(places == kPlaceCount, "every place found a plot, of " + std::to_string(kPlaceCount), places);
+    check(yards > 6, "substations (cores) in town", yards);
+    // 1955's houses: the stone cottages, the plain ones from round the war and the first ranches among them, none from later.
+    int kinds[8] = {}, late = 0;
+    for (int z = c - 60; z < c + 60; ++z)
+        for (int x = c - 60; x < c + 60; ++x)
+            if (then->isUrban(x, z))
+                for (const Lot& l : then->planBlock(x, z).lots)
+                    if (l.house && l.home != Home::None) {
+                        ++kinds[size_t(l.home)];
+                        late += l.built > 1955;
+                    }
+    check(kinds[size_t(Home::SlabRock)] > 300, "sandstone cottages in 1955", kinds[size_t(Home::SlabRock)]);
+    check(kinds[size_t(Home::Minimal)] > 300, "the plain cottages of the 1940s", kinds[size_t(Home::Minimal)]);
+    check(kinds[size_t(Home::Ranch)] > 30, "the first ranch houses", kinds[size_t(Home::Ranch)]);
+    check(late == 0 && kinds[size_t(Home::Suburban)] == 0, "and none built later", late);
+    // The square: in every version of the town its buildings stand apart, inside their blocks and off the square itself.
+    int crossed = 0, outside = 0, onIt = 0, cities_ = 0;
+    std::vector<int> years = springfield::changeYears();
+    years.insert(years.begin(), 1900);
+    std::vector<std::array<int, 32>> named;
+    for (int year : years) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(year)));
+        const glm::vec2 mid = w.blockMin(c, c) - glm::vec2(w.roadWidth() * 0.5f);
+        std::array<int, 32> has{};
+        ++cities_;
+        for (int z = c - 1; z <= c; ++z)
+            for (int x = c - 1; x <= c; ++x) {
+                const BlockPlan b = w.planBlock(x, z);
+                has[31] += b.plaza.z > b.plaza.x;
+                for (size_t i = 0; i < b.lots.size(); ++i) {
+                    const Lot& l = b.lots[i];
+                    ++has[size_t(l.front)];
+                    outside += l.x0 < b.x0 + 3.9f || l.z0 < b.z0 + 3.9f || l.x1 > b.x1 - 3.9f || l.z1 > b.z1 - 3.9f || l.x1 - l.x0 < 4.0f || l.z1 - l.z0 < 4.0f;
+                    onIt += l.x0 < mid.x + springfield::kSquareHalfX - 0.1f && l.x1 > mid.x - springfield::kSquareHalfX + 0.1f &&
+                            l.z0 < mid.y + springfield::kSquareHalfZ - 0.1f && l.z1 > mid.y - springfield::kSquareHalfZ + 0.1f;
+                    for (size_t j = 0; j < i; ++j)
+                        crossed += l.x0 < b.lots[j].x1 && l.x1 > b.lots[j].x0 && l.z0 < b.lots[j].z1 && l.z1 > b.lots[j].z0;
+                }
+            }
+        named.push_back(has);
+    }
+    check(crossed == 0 && outside == 0 && onIt == 0, "the square's buildings stand clear of each other and of it, in every version of the town", cities_);
+    auto stood = [&](int year, Front f) {
+        int n = 0;
+        for (size_t i = 0; i < years.size(); ++i)
+            if (years[i] <= year)
+                n = named[i][size_t(f)];
+        return n;
+    };
+    check(stood(1905, Front::Heers) == 0 && stood(1905, Front::BakerBlock) == 1, "before the fire of 1913, the Baker Block and no Heer's");
+    check(stood(1945, Front::Heers) == 1 && stood(1945, Front::BakerBlock) == 1 && stood(1945, Front::Woolworth) == 0, "1945: both, and no Woolworth's yet");
+    check(stood(1955, Front::HeersAnnex) == 1 && stood(1955, Front::BakerBlock) == 0 && stood(1955, Front::Woolworth) == 1 && stood(1955, Front::Electric) == 1,
+          "1955: the store's addition, Woolworth's and the Electric");
+    check(named[size_t(std::find(years.begin(), years.end(), 1953) - years.begin())][31] == 0 && named.back()[31] == 4, "cars on its corners in 1955, the plaza since 1970");
+}
+
+// The street furniture, the stop signs, the signals of each version of the town.
+void streetChecks()
+{
+    using K = StreetPropKind;
+    const int c = 100;
+    auto count = [&](int year) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(year)));
+        std::array<int, size_t(K::Count)> n{};
+        for (int z = c - 8; z < c + 8; ++z)
+            for (int x = c - 8; x < c + 8; ++x) {
+                std::vector<StreetProp> props;
+                streetPropsForBlock(w, x, z, props);
+                for (const StreetProp& p : props)
+                    ++n[size_t(p.kind)];
+            }
+        return n;
+    };
+    const auto fifties = count(1955), teens = count(1915), thirties = count(1935), now = count(2026);
+    auto of = [](const auto& n, K k) { return n[size_t(k)]; };
+    check(of(fifties, K::ParkingMeter) > 20 && of(fifties, K::Payphone) > 5 && of(fifties, K::Mailbox) > 5, "1955 has meters, phone booths and mailboxes",
+          of(fifties, K::ParkingMeter));
+    check(of(fifties, K::BikeRack) + of(fifties, K::Newsboxes) + of(fifties, K::Dumpster) + of(fifties, K::UtilityBox) == 0,
+          "and nothing from later on its sidewalks");
+    check(of(teens, K::ParkingMeter) + of(teens, K::Payphone) + of(teens, K::StopSign) + of(teens, K::StopSignYellow) == 0,
+          "1915 has none of them, nor stop signs");
+    check(of(now, K::StopSignYellow) == 0 && of(now, K::BikeRack) > 0 && of(now, K::Newsboxes) > 0, "today has today's street furniture");
+    check(of(now, K::Lamp) == of(fifties, K::Lamp), "the lamps stand where they always have", of(now, K::Lamp));
+
+    // Every stop sign stands on the right of a driver coming up to a junction without signals.
+    int red[2] = {}, yellow[2] = {}, wrong = 0;
+    for (int k = 0; k < 2; ++k) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(k == 0 ? 1935 : 1955)));
+        for (int z = c - 20; z < c + 20; ++z)
+            for (int x = c - 20; x < c + 20; ++x) {
+                std::vector<StreetProp> props;
+                streetPropsForBlock(w, x, z, props);
+                for (const StreetProp& p : props) {
+                    if (p.kind != K::StopSign && p.kind != K::StopSignYellow)
+                        continue;
+                    ++(p.kind == K::StopSign ? red : yellow)[k];
+                    const glm::vec2 at(p.position.x, p.position.z), travel(-std::sin(p.yaw), -std::cos(p.yaw)), onRight(-travel.y, travel.x);
+                    int lx = x, lz = z;
+                    float best = 1e9f;
+                    for (int j = 0; j < 4; ++j) {
+                        const float d = glm::length(streets::junctionCentre(w, x + j % 2, z + j / 2) - at);
+                        if (d < best) {
+                            best = d;
+                            lx = x + j % 2;
+                            lz = z + j / 2;
+                        }
+                    }
+                    const glm::vec2 to = streets::junctionCentre(w, lx, lz) - at;
+                    wrong += streets::hasSignals(w, lx, lz) || glm::dot(to, travel) < 5.0f || glm::dot(to, onRight) > -5.0f || best > 20.0f;
+                }
+            }
+    }
+    check(red[0] == 0 && yellow[0] > 100, "1935's stop signs are yellow", yellow[0]);
+    check(yellow[1] > 0 && red[1] > yellow[1], "1955's are mostly red, with some yellow ones left", red[1]);
+    check(wrong == 0, "each stop sign is on the driver's right, before a junction without signals", wrong);
+    int signals[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(k == 0 ? 1915 : 1955)));
+        for (int z = c - 8; z <= c + 8; ++z)
+            for (int x = c - 8; x <= c + 8; ++x)
+                signals[k] += streets::hasSignals(w, x, z);
+    }
+    check(signals[0] == 0 && signals[1] > 5, "traffic signals in 1955, none in 1915", signals[1]);
+
+    // Every period model builds, stands on the ground and is a sensible size; the crime game asks for none.
+    int models = 0, bad = 0, borrowed = 0;
+    for (int year : springfield::changeYears())
+        for (int k = 0; k < int(K::Count); ++k)
+            for (bool detail : {true, false}) {
+                redline::MeshData mesh;
+                if (!springfield::periodStreetProp(K(k), worldEpoch(year), detail, mesh))
+                    continue;
+                ++models;
+                const glm::vec3 lo = mesh.bounds.min, hi = mesh.bounds.max;
+                bad += mesh.indices.empty() || std::abs(lo.y) > 0.05f || hi.y < 0.4f || hi.y > 4.0f || hi.x - lo.x > 2.5f || hi.z - lo.z > 1.2f;
+                for (const redline::Vertex& v : mesh.vertices)
+                    bad += !(std::abs(glm::length(v.normal) - 1.0f) < 0.01f);
+            }
+    const World island{WorldSettings{}};
+    for (int k = 0; k < int(K::Count); ++k) {
+        redline::MeshData mesh;
+        borrowed += streetPropMeshFor(island, K(k), true, mesh);
+    }
+    check(models > 60 && bad == 0, "the period models are whole", models);
+    check(borrowed == 0, "the crime game keeps its own");
+}
+
+// Its cars: the right ones for the year, each a whole model that fits its own collision shape, and
+// nothing modern at the kerb in 1955.
+void carChecks()
+{
+    std::printf("The cars of a year\n");
+    const auto& list = carCatalogue();
+    int period = 0, whole = 0, seated = 0;
+    float worst = 0.0f;
+    for (const CarDesign& d : list) {
+        if (d.madeFrom == 0)
+            continue;
+        ++period;
+        const CarModelData m = buildCarModel(d);
+        whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 150000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
+        // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
+        const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
+        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - (m.beacon ? m.lightBar.y + 0.184f : d.roofHeight))});
+        std::printf("    %d %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", int(&d - list.data()), d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
+        const bool truck = d.bed;
+        bool inside = m.seats.size() == (truck ? 2u : 4u);
+        for (const glm::vec3& s : m.seats)
+            inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
+        seated += inside;
+    }
+    check(period == 10, "ten period cars", period);
+
+    // The police and the ambulance drive the year's cars too.
+    auto fleet = [&](Livery service, int year) { return list[size_t(serviceCarModel(service, year))].slug; };
+    check(fleet(Livery::Police, 1949) == "garland-fleetway-patrol" && fleet(Livery::Police, 1955) == "garland-crestway-patrol" &&
+              fleet(Livery::Ambulance, 1955) == "garland-crestway-ambulance",
+          "a black and white patrol car of the year, and an ambulance");
+    check(serviceCarModel(Livery::Police, 0) == carModelWithLivery(Livery::Police) && serviceCarModel(Livery::Police, 1995) == carModelWithLivery(Livery::Police) &&
+              serviceCarModel(Livery::FireEngine, 1955) == carModelWithLivery(Livery::FireEngine),
+          "today's in today's town, and today's where there is no old one yet");
+    int beacons = 0, onDuty = 0, sirens = 0;
+    for (const CarDesign& d : list) {
+        if (d.duty == Livery::None)
+            continue;
+        ++onDuty;
+        const CarModelData m = buildCarModel(d);
+        beacons += m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
+        sirens += carControls(d).has(vehicles::kSiren);
+    }
+    check(onDuty == 3 && beacons == 3 && sirens == 3, "each with a red beacon on its roof and a siren", beacons);
+    check(whole == period, "each with its own Blender-built body, glass and light copies", whole);
+    check(worst < 0.12f, "as long, wide and tall as the drawing says", worst);
+    check(seated == period, "with room for heads on every seat", seated);
+
+    auto mix = [&](int year) {
+        std::vector<int> n(list.size() + 1, 0);
+        for (int k = 0; k < 1000; ++k)
+            ++n[size_t(periodCarModel(year, (float(k) + 0.5f) / 1000.0f) + 1)];
+        return n;
+    };
+    auto from = [&](const std::vector<int>& n, int lo, int hi) {
+        int sum = 0;
+        for (size_t i = 0; i < list.size(); ++i)
+            if (list[i].madeFrom >= lo && list[i].madeFrom <= hi)
+                sum += n[i + 1];
+        return sum;
+    };
+    int stray = 0;
+    for (int year : {0, 1949, 1955, 1958}) {
+        const auto n = mix(year);
+        for (size_t i = 0; i < list.size(); ++i)
+            stray += list[i].duty != Livery::None ? n[i + 1] : 0;
+    }
+    check(stray == 0, "nobody else drives a police car", stray);
+    check(mix(1930)[0] == 1000, "none before 1941 yet");
+    check(from(mix(1945), 1941, 1941) == 1000, "in 1945 only what was built before the war stopped it");
+    check(from(mix(1953), 1954, 2100) == 0 && from(mix(1953), 1949, 1951) > 200, "1953 has nothing from 1955");
+    const auto then = mix(1955);
+    check(from(then, 1954, 1955) > 150 && from(then, 1941, 1951) > 500 && from(then, 0, 0) == 0, "1955: some new, most older, none modern", from(then, 1954, 1955));
+    check(from(mix(1959), 1954, 1955) > from(then, 1954, 1955), "more of the new ones by 1959", from(mix(1959), 1954, 1955));
+    const int kept = from(mix(0), 1, 2100);
+    check(kept > 0 && kept < 25, "and now and then one still going today, of a thousand", kept);
+
+    const World town(WorldSettings::springfield(1987, worldEpoch(1955)));
+    std::vector<ParkedSlot> slots;
+    for (int z = 92; z < 108; ++z)
+        for (int x = 92; x < 108; ++x)
+            parkedCarsForBlock(town, x, z, slots);
+    int wrong = 0;
+    for (const ParkedSlot& s : slots)
+        wrong += list[size_t(s.model)].madeFrom == 0 || list[size_t(s.model)].madeFrom > 1955;
+    check(slots.size() > 100 && wrong == 0, "every car at the kerb downtown in 1955 is one of them", double(slots.size()));
+}
+
+} // namespace
+
+int main()
+{
+    addTimeCarToCatalogue();
+    dates();
+    model();
+    panel();
+    coils();
+    cities();
+    springfieldMap();
+    streetChecks();
+    carChecks();
+    there();
+    letGo();
+    flight();
+    std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

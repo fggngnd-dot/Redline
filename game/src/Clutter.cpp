@@ -3,6 +3,7 @@
 #include "ShyTown.h"
 #include "Streets.h"
 #include "Weather.h"
+#include "timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,11 +109,13 @@ void paperBall(MeshBuilder& mb, Random& r)
     mb.ellipsoid({0.0f, s * 0.8f, 0.0f}, glm::vec3(s, s * 0.8f, s * r.range(0.8f, 1.1f)), c, Material::Plain, 6, 4);
 }
 
-void cup(MeshBuilder& mb, Random& r, bool crushed)
+void cup(MeshBuilder& mb, Random& r, bool crushed, int year = 0)
 {
     // Lying on its side: a tapered tube along X, the open end a little wider.
     static const glm::vec3 kColours[] = {{0.92f, 0.9f, 0.86f}, {0.75f, 0.12f, 0.1f}, {0.15f, 0.35f, 0.2f}, {0.85f, 0.75f, 0.55f}};
-    const glm::vec3 c = kColours[r.range(0, 3)];
+    glm::vec3 c = kColours[r.range(0, 3)];
+    if (!era::since(year, era::kThrowaway))
+        c = kColours[0]; // plain waxed paper
     const float len = r.range(0.09f, 0.13f), r0 = 0.028f, r1 = 0.042f;
     const float squash = crushed ? 0.35f : 1.0f;
     std::vector<redline::LoftRing> rings = {{{-len * 0.5f, r0 * squash, 0.0f}, r0, r0 * squash, c},
@@ -200,8 +203,9 @@ void butts(MeshBuilder& mb, Random& r)
     }
 }
 
-// One piece of litter at `pos`, lined up loosely with the kerb.
-void piece(MeshBuilder& mb, Random& r, Spot spot, const glm::vec3& pos, glm::vec2 kerb)
+// One piece of litter at `pos`, lined up loosely with the kerb. `year` (0 = today): before the throwaway
+// age, newspaper and bottles where there would be plastic bags and takeaway boxes.
+void piece(MeshBuilder& mb, Random& r, Spot spot, const glm::vec3& pos, glm::vec2 kerb, int year)
 {
     const size_t first = mb.vertexCount();
     const float roll = r.unit();
@@ -216,17 +220,17 @@ void piece(MeshBuilder& mb, Random& r, Spot spot, const glm::vec3& pos, glm::vec
                 mb.transformFrom(f0, rot, {r.range(-0.35f, 0.35f), float(i) * 0.0008f, r.range(-0.12f, 0.12f)});
             }
         } else if (roll < 0.46f) paperBall(mb, r);
-        else if (roll < 0.56f) cup(mb, r, r.chance(0.5f));
+        else if (roll < 0.56f) cup(mb, r, r.chance(0.5f), year);
         else if (roll < 0.64f) can(mb, r);
         else if (roll < 0.69f) bottle(mb, r);
-        else if (roll < 0.78f) sheet(mb, r, r.range(0.2f, 0.32f), r.range(0.25f, 0.4f), glm::vec3(r.range(0.7f, 0.85f)));
+        else if (roll < 0.78f || (roll < 0.93f && !era::since(year, era::kThrowaway))) sheet(mb, r, r.range(0.2f, 0.32f), r.range(0.25f, 0.4f), glm::vec3(r.range(0.7f, 0.85f)));
         else if (roll < 0.86f) bag(mb, r);
         else if (roll < 0.93f) takeaway(mb, r);
         else butts(mb, r);
     } else {
         if (roll < 0.3f) butts(mb, r);
         else if (roll < 0.5f) paperBall(mb, r);
-        else if (roll < 0.65f) cup(mb, r, true);
+        else if (roll < 0.65f) cup(mb, r, true, year);
         else if (roll < 0.8f) {
             for (int i = 0, n = r.range(1, 4); i < n; ++i) {
                 const size_t f0 = mb.vertexCount();
@@ -282,7 +286,7 @@ redline::MeshData clutterCell(const World& w, int cx, int cz, int* pieces)
         const float keep = at.spot == Spot::Gutter ? litter * (1.0f - 0.8f * at.kerbDistance / 0.9f) * 2.2f : litter * 0.2f;
         if (!r.chance(keep))
             continue;
-        piece(mb, r, at.spot, glm::vec3(p.x, at.ground, p.y), at.alongKerb);
+        piece(mb, r, at.spot, glm::vec3(p.x, at.ground, p.y), at.alongKerb, w.settings().year);
         ++placed;
     }
     if (pieces)

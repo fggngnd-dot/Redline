@@ -74,6 +74,9 @@ constexpr float kMapWidth = 1000.0f, kMapHeight = 1400.0f;
 
 const std::vector<District>& districts();
 const std::vector<LandmarkSite>& landmarks();
+// The year each one opened (its real model's: sources in ShyTown.cpp). World
+// leaves out what isn't there yet when WorldSettings::year is in the past.
+int landmarkYear(LandmarkId id);
 const std::vector<ElLine>& elLines();
 // City parks (ellipses: centre and radii, map units).
 struct Park { glm::vec2 centre, radii; };

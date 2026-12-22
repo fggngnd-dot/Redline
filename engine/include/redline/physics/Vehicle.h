@@ -221,6 +221,9 @@ public:
     // A car put into the world already moving (traffic spawned at speed, a test launch): its wheels roll
     // at the road speed too, or they'd scrub the car down while they spin up (a truck's heavy wheels a lot).
     void rollWheelsAt(float forwardSpeed);
+    // And in the gear a driver would be in at that speed, clutch home, engine turning to match: without it
+    // the automatic starts in a low gear and the engine drags the car down until it has shifted up.
+    void gearFor(float forwardSpeed);
 
     // A bullet through a tyre: it leaks down over a couple of seconds, or
     // bursts outright when the car is going fast (the hot, loaded tyre lets go).

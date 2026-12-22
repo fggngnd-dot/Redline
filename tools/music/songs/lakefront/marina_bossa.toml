@@ -1,0 +1,41 @@
+# Marina Pity Bossa: written by tools/music/songs/lakefront/marina_bossa.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Marina Pity Bossa"
+artist = "Brisa del Lago Quartet"
+station = "lakefront"
+energy = 2
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -17.0
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/02-kit-brushes.sfz"
+cc = { 4 = 0 }
+gain = -6.0
+room = 0.2
+
+[track."Bass"]
+program = "@vsco_contrabass_pizz"
+gain = -2.0
+room = 0.1
+
+[track."Guitar"]
+program = "karoryfer.shinyguitar/Programs/main.sfz"
+cc = { 100 = 127 }
+gain = -4.0
+pan = -0.3
+room = 0.25
+
+[track."Flute"]
+program = "@vsco_flute"
+gain = -3.0
+pan = 0.15
+room = 0.4
+
+[track."Vibes"]
+program = "@vcsl_vibes"
+gain = -4.0
+pan = 0.3
+room = 0.35
