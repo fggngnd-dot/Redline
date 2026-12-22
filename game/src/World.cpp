@@ -104,9 +104,27 @@ void World::foundState()
 {
     auto ground = states::makeGround(m_s.state, m_s.seed);
     // Its city first (World::settlements().front() is always the big city), then its towns.
-    // (Names only for now: their streets and buildings come in later milestones.)
-    for (const states::StatePlace& p : ground->places())
-        m_settlements.push_back({p.name, p.centre, p.radius, 0.0f, p.isCity, p.county});
+    // (The cities are names only for now: their streets and buildings come in S5/S6.)
+    // Each town settles on the nearest low, open ground to where the plan puts it (a valley
+    // floor, a river's bottoms or a coastal plain), so its streets only ease the hills back.
+    const Island shape(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), ground, {}, false);
+    std::vector<Island::FlatArea> flats;
+    std::vector<std::pair<glm::vec2, float>> taken;
+    for (const states::StatePlace& p : ground->places()) {
+        glm::vec2 at = p.centre;
+        if (p.radius > 0.0f) {
+            at = settleTown(*ground, shape, p.centre, p.radius, taken);
+            taken.push_back({at, p.radius});
+            Island::FlatArea f;
+            f.centre = at;
+            f.radius = p.radius * 0.8f;
+            f.margin = 650.0f;
+            flats.push_back(f);
+        }
+        if (p.isCity)
+            taken.push_back({at, kCityRoom}); // kept clear for the city to come (S5/S6)
+        m_settlements.push_back({p.name, at, p.radius, p.peak, p.isCity, p.county});
+    }
     for (size_t k = 0; k < ground->counties().size(); ++k) {
         glm::vec2 seat = m_settlements.front().centre;
         for (const Settlement& t : m_settlements)
@@ -116,7 +134,7 @@ void World::foundState()
             }
         m_counties.push_back({ground->counties()[k], seat});
     }
-    m_island = std::make_unique<Island>(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), std::move(ground));
+    m_island = std::make_unique<Island>(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), std::move(ground), std::move(flats));
 }
 
 void World::foundKaskaw()
@@ -308,6 +326,51 @@ World::World(const WorldSettings& s) : m_s(s)
 
 World::~World() = default;
 
+glm::vec2 World::settleTown(const states::StateGround& ground, const Island& shape, glm::vec2 want, float radius,
+                            const std::vector<std::pair<glm::vec2, float>>& taken)
+{
+    auto height = [&](glm::vec2 p) { return ground.height(p, shape.mainlandDistance(p)); };
+    glm::vec2 best = want;
+    float bestScore = 1e30f;
+    constexpr float kStep = 150.0f, kReach = 2700.0f;
+    for (float dz = -kReach; dz <= kReach; dz += kStep)
+        for (float dx = -kReach; dx <= kReach; dx += kStep) {
+            const float moved = std::sqrt(dx * dx + dz * dz);
+            if (moved > kReach)
+                continue;
+            const glm::vec2 c = want + glm::vec2(dx, dz);
+            if (shape.mainlandDistance(c) < radius * 0.6f + 120.0f)
+                continue; // on dry land, back from the shore
+            bool crowded = false;
+            for (const auto& [o, or_] : taken)
+                crowded = crowded || glm::distance(c, o) < radius + or_ + 900.0f;
+            if (crowded)
+                continue; // its own country round it, not another town's edge
+            const states::StateGround::RiverNear r = ground.nearestRiver(c);
+            if (r.distance < r.halfWidth + 70.0f)
+                continue; // beside the river, not in it
+            const float h = height(c);
+            if (h < 0.4f)
+                continue; // dry
+            // The ground round it: how far it would have to ease down (a rough, hilly ring
+            // is a poor site), and a little for every metre it moves from the plan.
+            float rise = 0.0f, wet = 0.0f;
+            for (int k = 0; k < 8; ++k) {
+                const float a = float(k) * 0.785398f;
+                const glm::vec2 q = c + radius * 0.8f * glm::vec2(std::cos(a), std::sin(a));
+                const float hq = height(q);
+                rise = std::max(rise, hq);
+                wet += hq < 0.2f ? 1.0f : 0.0f;
+            }
+            const float score = rise + std::max(0.0f, h - 14.0f) * 4.0f + wet * 6.0f + moved * 0.01f; // low ground first
+            if (score < bestScore) {
+                bestScore = score;
+                best = c;
+            }
+        }
+    return best;
+}
+
 CoastTown World::coastTownAt(glm::vec2 p) const
 {
     const Settlement* t = settlementAt(p);
@@ -458,6 +521,8 @@ void World::findPlaceSites()
     // fits it: whole lots along one side of a block, facing a street, one
     // place per block.
     m_sites.assign(size_t(kPlaceCount), PlaceSite{});
+    if (neighbourState())
+        return; // the named places, substations and yards are Kaskaw's (each state gets its own later)
     std::vector<std::pair<int, int>> used;
     for (int k = 0; k < kPlaceCount; ++k) {
         const PlaceInfo& pi = placeCatalog()[k];
@@ -638,7 +703,7 @@ void World::classifyBlocks()
         return;
     }
     if (neighbourState()) {
-        // Sea, rivers and open country (its towns and cities come later).
+        // Sea, rivers, open country and its towns (its two big cities come later).
         for (int bz = 0; bz < n; ++bz)
             for (int bx = 0; bx < n; ++bx) {
                 BlockInfo& b = m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
@@ -647,6 +712,13 @@ void World::classifyBlocks()
                 b.kind = m_island->shoreDistance(c) < 0.0f ? BlockKind::Water
                          : r.distance < r.halfWidth + 3.0f ? BlockKind::River
                                                            : BlockKind::Rural;
+                if (b.kind != BlockKind::Rural)
+                    continue;
+                b.density = townDensity(c);
+                if (b.density >= kUrbanThreshold && std::abs(m_island->heightAt(c)) < 0.3f) {
+                    Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
+                    b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
+                }
             }
         return;
     }
@@ -742,8 +814,6 @@ void World::layRoads()
         m_spanX[k].store(0, std::memory_order_relaxed);
         m_spanZ[k].store(0, std::memory_order_relaxed);
     }
-    if (neighbourState())
-        return; // no roads yet: each state's network is its own milestone
     if (m_springfield) {
         // As the Census has them: town streets where they pass a town block, country roads elsewhere.
         for (int line = 1; line < n; ++line)

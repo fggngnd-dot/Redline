@@ -249,6 +249,39 @@ int main()
                 }
     }
 
+    std::printf("Each state's towns\n");
+    for (const auto& w : {misery, mitt}) {
+        int towns = 0, built = 0, low = 0, streets = 0, country = 0, worstBlocks = 1 << 30;
+        std::string worst;
+        for (const Settlement& t : w->settlements()) {
+            if (t.radius <= 0.0f)
+                continue;
+            ++towns;
+            int blocks = 0;
+            for (int bz = w->blockZ(t.centre.y - t.radius); bz <= w->blockZ(t.centre.y + t.radius); ++bz)
+                for (int bx = w->blockX(t.centre.x - t.radius); bx <= w->blockX(t.centre.x + t.radius); ++bx)
+                    blocks += w->blockKind(bx, bz) == BlockKind::Urban;
+            built += blocks >= 8;
+            if (blocks < worstBlocks) {
+                worstBlocks = blocks;
+                worst = t.name;
+            }
+            low += std::abs(w->island().heightAt(t.centre)) < 0.5f;
+        }
+        const int n = w->blocksPerSide();
+        for (int line = 1; line < n; ++line)
+            for (int k = 0; k < n; ++k) {
+                for (RoadKind r : {w->roadX(k, line), w->roadZ(line, k)}) {
+                    streets += r == RoadKind::Street;
+                    country += r == RoadKind::Country;
+                }
+            }
+        const std::string name(states::info(w->state()).name);
+        check(towns >= 7 && built == towns, name + ": every town has streets of buildings (fewest: " + worst + ")", double(worstBlocks));
+        check(low == towns, name + ": every town sits at street level, on low ground it settled on", double(low));
+        check(streets > 300 && country > 100, name + ": town streets and country roads", double(streets + country));
+    }
+
     std::printf("Each state's own ground cover and woods\n");
     {
         // Mittengan's Dune Wall: open sand with marram on the crests and the face, pine behind.

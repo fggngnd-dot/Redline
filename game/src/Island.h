@@ -71,8 +71,9 @@ public:
     // (The tag keeps `Island(seed, origin, size, {})` meaning no flat areas.)
     struct OfState {};
     // `bakeGround` false: only the coast's shape (mainlandDistance), for the map's light outline.
+    // `flat`: its towns (round FlatAreas): the hills above street level ease down round them.
     Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground,
-           bool bakeGround = true);
+           std::vector<FlatArea> flat, bool bakeGround = true);
     const states::StateGround* ground() const { return m_ground.get(); }
 
     // Ground height (metres; street level is 0, water is at kWaterLevel).

@@ -1402,7 +1402,7 @@ void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
     m_canvas.rect({0.0f, l.top - 2.0f * u}, {l.W, 2.0f * u}, kAccent.withAlpha(0.8f));
     {
         float x = 28.0f * u;
-        x += m_canvas.text("KASKAW", {x, 50.0f * u}, 46.0f * u, Rgba::white());
+        x += m_canvas.text(upper(std::string(states::info(m_world.state()).name)), {x, 50.0f * u}, 46.0f * u, Rgba::white());
         std::string where;
         const glm::vec2 c = m_full.centre;
         if (const District* d = m_world.districtAt(c))

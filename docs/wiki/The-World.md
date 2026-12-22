@@ -41,6 +41,12 @@ aircraft have somewhere to go:
   kettle lakes, the tall sand **Dune Wall** on its west shore, and a rugged northern island,
   **the Upper**. Its big city will be **Debtroit**.
 
+Each has its own **towns** (seven in Misery, eight in Mittengan; the big cities St. Lose and Debtroit
+come later and have land kept clear for them). A town settles on the nearest low, open, dry ground
+to where the plan puts it (a valley floor, a river's bottoms, a coastal plain: `World::settleTown`),
+so the hills only ease down round its streets, never get cut. Town streets and country roads are laid
+the same way as Kaskaw's.
+
 Each has its own woods and ground cover (`trees/Species.cpp` `chooseSpecies` / `coniferShare`):
 Misery is oak and hickory with red cedar on its glades and cottonwood in the bottoms; Mittengan has
 northern woods (sugar maple, birch, white pine) with **jack pine** on its sand, and spruce on the

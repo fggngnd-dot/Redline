@@ -227,13 +227,18 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land)
 }
 
 Island::Island(OfState, uint64_t seed, glm::vec2 origin, float size, std::shared_ptr<const states::StateGround> ground,
-               bool bakeGround)
-    : m_ground(std::move(ground)), m_seed(seed), m_origin(origin), m_size(size)
+               std::vector<FlatArea> flat, bool bakeGround)
+    : m_ground(std::move(ground)), m_seed(seed), m_origin(origin), m_size(size), m_flat(std::move(flat))
 {
     m_rivers = m_ground->rivers();
     bakeShape();
     if (bakeGround)
-        bakeHeights([this](glm::vec2 p) { return m_ground->height(p, mainlandDistance(p)); });
+        bakeHeights([this](glm::vec2 p) {
+            const float h = m_ground->height(p, mainlandDistance(p));
+            // A town's streets lie at street level: the ground above it eases down round it (the
+            // towns sit on low ground already, World::foundState), the river beds stay.
+            return h > 0.0f && !m_flat.empty() ? h * (1.0f - flatness(p)) : h;
+        });
 }
 
 const std::vector<IsleSpec>& Island::isles() const

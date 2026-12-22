@@ -324,6 +324,11 @@ public:
     // Which island state this is (Kaskaw for the time travel game's town too).
     states::State state() const { return m_s.state; }
     // Kaskaw itself: Shy Town, its towns, roads, coast and everything placed on them.
+    // Where a state's town settles (foundState): the nearest low, open, dry ground to `want`.
+    static constexpr float kCityRoom = 2200.0f; // the land kept round a state's big city for it to grow on
+    // `taken`: towns already settled (centre, radius), kept well apart from.
+    static glm::vec2 settleTown(const states::StateGround& ground, const Island& shape, glm::vec2 want, float radius,
+                                const std::vector<std::pair<glm::vec2, float>>& taken);
     bool kaskaw() const { return !m_springfield && m_s.state == states::State::Kaskaw; }
     // A state beside Kaskaw (Misery, Mittengan): its own ground, nothing of Kaskaw's on it.
     bool neighbourState() const { return !m_springfield && m_s.state != states::State::Kaskaw; }

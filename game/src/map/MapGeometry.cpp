@@ -309,7 +309,7 @@ MapGeometry::MapGeometry(std::shared_ptr<const states::StateGround> ground, uint
     : m_min(origin), m_max(origin + glm::vec2(size)), m_light(true)
 {
     // The coast's shape only (no height grid): the ground is sampled straight, once, on one coarse grid.
-    const Island shape(Island::OfState{}, seed, origin, size, ground, false);
+    const Island shape(Island::OfState{}, seed, origin, size, ground, {}, false);
     constexpr float kCell = 144.0f;
     const int n = int(std::ceil(size / kCell));
     const std::vector<float> h = sample(origin, kCell, n, [&](glm::vec2 p) {
@@ -334,8 +334,17 @@ MapGeometry::MapGeometry(std::shared_ptr<const states::StateGround> ground, uint
     const float bands[kHeightBands] = {70.0f, 190.0f, 330.0f, 520.0f};
     for (float b : bands)
         m_heights.push_back(above(b));
-    for (const states::StatePlace& p : ground->places())
-        m_labels.push_back({p.name, p.centre, 1});
+    std::vector<std::pair<glm::vec2, float>> taken; // (settled the same way as World::foundState)
+    for (const states::StatePlace& p : ground->places()) {
+        glm::vec2 at = p.centre;
+        if (p.radius > 0.0f) {
+            at = World::settleTown(*ground, shape, p.centre, p.radius, taken);
+            taken.push_back({at, p.radius});
+        }
+        if (p.isCity)
+            taken.push_back({at, World::kCityRoom});
+        m_labels.push_back({p.name, at, 1});
+    }
 }
 
 } // namespace sandbox::map

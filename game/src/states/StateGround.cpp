@@ -129,13 +129,13 @@ public:
         m_counties = {"Riverfront County", "Capitol County", "Tanager County", "Heel County", "Prairie County"};
         m_places = {
             {"St. Lose", {7300, -500}, 0.0f, true, 0},
-            {"Jefferson Sitty", {-1400, -3300}, 0.0f, false, 1},
-            {"Cannibal", {7000, -4700}, 0.0f, false, 0},
-            {"Columbore", {-200, -1200}, 0.0f, false, 1},
-            {"Branscam", {-3000, 5200}, 0.0f, false, 2},
-            {"Jopless", {-6300, 4600}, 0.0f, false, 2},
-            {"Kansas Pity", {-7500, 500}, 0.0f, false, 4},
-            {"Heelsboro", {6400, 7600}, 0.0f, false, 3},
+            {"Jefferson Sitty", {-1400, -3300}, 560.0f, false, 1, 0.60f},
+            {"Cannibal", {7000, -4700}, 340.0f, false, 0, 0.45f},
+            {"Columbore", {-200, -1200}, 600.0f, false, 1, 0.62f},
+            {"Branscam", {-3000, 5200}, 380.0f, false, 2, 0.48f},
+            {"Jopless", {-6300, 4600}, 400.0f, false, 2, 0.50f},
+            {"Kansas Pity", {-7500, 500}, 520.0f, false, 4, 0.58f},
+            {"Heelsboro", {6400, 7600}, 300.0f, false, 3, 0.42f},
         };
     }
 
@@ -246,14 +246,14 @@ public:
         m_counties = {"Harbor County", "Midland County", "Lakeshore County", "Thumb County", "Pine County", "Upper County"};
         m_places = {
             {"Debtroit", {4600, 7000}, 0.0f, true, 0},
-            {"Lancing", {-200, 2600}, 0.0f, false, 1},
-            {"Grand Rabid", {-3500, 1400}, 0.0f, false, 2},
-            {"Flinch", {2500, 3600}, 0.0f, false, 3},
-            {"Ann Arbore", {2200, 6900}, 0.0f, false, 0},
-            {"Saggy-naw", {4100, 1300}, 0.0f, false, 3},
-            {"Travesty City", {-4500, -4200}, 0.0f, false, 4},
-            {"Marquiet", {-3000, -8400}, 0.0f, false, 5},
-            {"Salt Ste. Sorry", {6200, -8300}, 0.0f, false, 5},
+            {"Lancing", {-200, 2600}, 560.0f, false, 1, 0.60f},
+            {"Grand Rabid", {-3500, 1400}, 600.0f, false, 2, 0.62f},
+            {"Flinch", {2500, 3600}, 480.0f, false, 3, 0.55f},
+            {"Ann Arbore", {2200, 6900}, 460.0f, false, 0, 0.55f},
+            {"Saggy-naw", {4100, 1300}, 380.0f, false, 3, 0.50f},
+            {"Travesty City", {-4500, -4200}, 360.0f, false, 4, 0.48f},
+            {"Marquiet", {-3000, -8400}, 340.0f, false, 5, 0.45f},
+            {"Salt Ste. Sorry", {6200, -8300}, 330.0f, false, 5, 0.40f},
         };
     }
 

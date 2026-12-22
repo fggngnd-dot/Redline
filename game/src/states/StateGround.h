@@ -25,9 +25,10 @@ namespace sandbox::states {
 struct StatePlace {
     std::string name;
     glm::vec2 centre{0.0f};
-    float radius = 0.0f; // metres (towns arrive in S4; 0 = a name only for now)
+    float radius = 0.0f; // metres (0 = a name only for now: the two big cities come in S5/S6)
     bool isCity = false;
     int county = 0;
+    float peak = 0.0f;   // its main street's density (World::Settlement::peak)
 };
 
 class StateGround {
