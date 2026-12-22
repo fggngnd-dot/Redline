@@ -275,9 +275,19 @@ Palette paletteFor(const PlacedPlan& pp, int unit)
     p.metal = {s.metal, {0.55f, 0.56f, 0.58f}, Material::Interior};
     // I11b: the finishes follow the upkeep. Luxury: parquet, stained wood trim, stone in the
     // kitchen. Run down: tired floors, grubby carpet. Burnt: everything charred dark.
+    if (cond.upkeep >= Upkeep::Smart && !cond.burnt) {
+        // Fresh, smooth paint: a skim coat with no patches (the plaster texture is mottled,
+        // which reads as old). beige_wall's mean albedo differs from white_plaster's, so
+        // the tint is rescaled to keep the same colours.
+        if (e.beigeWall >= 0) {
+            const glm::vec3 rescale{0.9f, 0.967f, 1.02f};
+            p.wall = {e.beigeWall, paint * rescale, Material::Interior};
+            p.ceiling = {e.beigeWall, glm::vec3(1.36f, 1.34f, 1.3f) * rescale * glm::vec3(1.0f, 1.03f, 1.08f), Material::Interior};
+        }
+    }
     if (cond.upkeep == Upkeep::Luxury) {
         if (e.parquet >= 0)
-            p.wood = {e.parquet, {1.0f, 0.96f, 0.92f}, Material::Interior};
+            p.wood = {e.parquet, {0.58f, 0.5f, 0.44f}, Material::Interior}; // oiled, darker oak
         p.trim = {s.wood, {0.62f, 0.48f, 0.36f}, Material::Interior};
         p.kitchen = p.marble;
     } else if (cond.upkeep <= Upkeep::Rundown) {
@@ -1009,7 +1019,7 @@ public:
             if (oldFlat && h.y0 - y0 > 0.7f && r.kind != RoomKind::Bath && r.kind != RoomKind::Kitchen && r.kind != RoomKind::StairHall &&
                 h.t1 - h.t0 > 0.8f) {
                 // A cast-iron radiator under the window.
-                const Finish iron{-1, plan.condition.burnt ? glm::vec3(0.16f, 0.14f, 0.12f) : glm::vec3(0.82f, 0.8f, 0.74f), Material::Interior};
+                const Finish iron{-1, plan.condition.burnt ? glm::vec3(0.16f, 0.14f, 0.12f) : glm::vec3(0.62f, 0.61f, 0.57f), Material::Interior};
                 const float rw = std::min(1.0f, h.t1 - h.t0 - 0.1f), c = (h.t0 + h.t1) * 0.5f;
                 const float r0 = line + inward * 0.04f, r1 = line + inward * 0.2f;
                 const int fins = int(rw / 0.07f);

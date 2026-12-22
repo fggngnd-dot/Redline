@@ -624,11 +624,27 @@ private:
     }
 
     Prop pick(std::initializer_list<Prop> ps) { return *(ps.begin() + rng.range(0, int(ps.size()) - 1)); }
+    // A picture for this room's walls: never one already hanging in it. Posters are for
+    // the young and broke; money buys paintings and wide canvases.
     Prop art()
     {
-        if (hh->wealth < 0.3f && rng.chance(0.5f))
-            return Prop::ArtPoster;
-        return pick({Prop::ArtBlocks, Prop::ArtLake, Prop::ArtPrairie, Prop::ArtGrid, Prop::ArtPoster, Prop::ArtLake});
+        auto hung = [&](Prop pr) {
+            for (const PropPart& pp : out)
+                if (pp.room == ri && pp.prop == pr)
+                    return true;
+            return false;
+        };
+        std::vector<Prop> choice;
+        if (hh->wealth < 0.3f)
+            choice = {Prop::ArtPoster, Prop::ArtPoster, Prop::ArtGrid, Prop::ArtBlocks, Prop::ArtLake};
+        else if (hh->wealth < 0.6f)
+            choice = {Prop::ArtBlocks, Prop::ArtLake, Prop::ArtPrairie, Prop::ArtGrid, Prop::ArtPoster};
+        else
+            choice = {Prop::ArtLake, Prop::ArtPrairie, Prop::ArtBlocks, Prop::ArtWide, Prop::ArtGrid};
+        std::erase_if(choice, hung);
+        if (choice.empty())
+            return Prop::PhotoFrames;
+        return choice[size_t(rng.range(0, int(choice.size()) - 1))];
     }
     float mess() const { return 1.0f - hh->tidy; }
 
@@ -766,7 +782,7 @@ private:
         if (const Piece* sofa = findPiece({FurnitureId::Sofa, FurnitureId::SofaChesterfield, FurnitureId::SofaSectional})) {
             const int side = sideOf(*sofa);
             if (side >= 0)
-                hang(rng.chance(0.4f) ? Prop::ArtWide : art(), side, along(side, sofa->at), 1.15f);
+                hang(rng.chance(h.wealth > 0.6f ? 0.6f : 0.4f) ? Prop::ArtWide : art(), side, along(side, sofa->at), 1.15f);
         }
         hangAny(art(), 1.25f, rng.range(0.2f, 0.8f));
         if (h.tidy > 0.5f || h.wealth > 0.5f)

@@ -488,6 +488,10 @@ public:
     {
         const FurnitureId sofas[] = {FurnitureId::Sofa, FurnitureId::SofaChesterfield, FurnitureId::SofaSectional};
         FurnitureId sofaId = oldBuilding() ? sofas[rng.next() % 2] : sofas[rng.next() % 3];
+        // Done-up flats buy a matched set: one modern table and chairs, no painted junk-shop finds.
+        const bool smart = room.unit >= 0 && unitCondition(p, room.unit).upkeep >= Upkeep::Smart;
+        if (smart && sofaId == FurnitureId::Sofa)
+            sofaId = oldBuilding() ? FurnitureId::SofaChesterfield : FurnitureId::SofaSectional;
         Piece sofa = make(sofaId);
         if (sofa.size.x > std::max(width(), depth()) - 1.2f)
             sofa = make(FurnitureId::Sofa);
@@ -519,7 +523,8 @@ public:
         wall(tv, opposite(sofaSide), (t - a0 - 0.7f) / std::max(0.01f, a1 - a0 - 1.4f));
         // Coffee table 45 cm off the sofa, a rug under them.
         const FurnitureId tables[] = {FurnitureId::CoffeeTable, FurnitureId::ModernCoffeeTable, FurnitureId::IndustrialTable};
-        Piece ct = make(tables[rng.next() % 3]);
+        const uint32_t tableRoll = uint32_t(rng.next());
+        Piece ct = make(smart ? FurnitureId::ModernCoffeeTable : tables[tableRoll % 3]);
         const glm::vec2 ctAt = sf.at + f * (sf.size.y * 0.5f + 0.45f + ct.size.y * 0.5f);
         const bool table = at(ct, ctAt, sf.facing);
         Piece rug = make(Fixture::Rug, std::min(sf.size.x + 0.6f, 3.0f), std::min(sf.size.y + 1.6f, 2.4f), 0.012f);
@@ -528,7 +533,8 @@ public:
         if (table) {
             const Piece c = out[out.size() - (out.back().fixture == Fixture::Rug ? 2 : 1)];
             const FurnitureId chairs[] = {FurnitureId::ArmChair, FurnitureId::ModernArmChair, FurnitureId::LoungeChair};
-            const FurnitureId chairId = chairs[rng.next() % 3];
+            const uint32_t chairRoll = uint32_t(rng.next());
+            const FurnitureId chairId = smart ? (chairRoll % 2 ? FurnitureId::ModernArmChair : FurnitureId::LoungeChair) : chairs[chairRoll % 3];
             for (float sgn : {1.0f, -1.0f}) {
                 Piece ch = make(chairId);
                 const glm::vec2 pos = c.at + along * sgn * (c.size.x * 0.5f + 0.45f + ch.size.y * 0.5f);
@@ -542,7 +548,7 @@ public:
         wall(st, sofaSide, (t + (sf.size.x * 0.5f + 0.35f) * (sofaSide <= 1 ? 1.0f : 1.0f) - a0) / std::max(0.01f, a1 - a0));
         // A bookcase on another wall, plants in the corners.
         for (int s : wallsFor(1.0f, true, sofaSide))
-            if (s != opposite(sofaSide) && wall(make(rng.chance(0.5f) ? FurnitureId::Bookshelf : FurnitureId::VintageCabinet), s, rng.range(0.2f, 0.8f)))
+            if (s != opposite(sofaSide) && wall(make(rng.chance(0.5f) && !smart ? FurnitureId::Bookshelf : FurnitureId::VintageCabinet), s, rng.range(0.2f, 0.8f)))
                 break;
         corner(make(rng.chance(0.5f) ? FurnitureId::PlantCalathea : FurnitureId::PlantFern));
         if (width() * depth() > 22.0f)
