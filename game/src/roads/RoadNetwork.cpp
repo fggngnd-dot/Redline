@@ -256,8 +256,10 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
         for (Route& r : job.get())
             m_routes.push_back(std::move(r));
     findInterchanges();
+    buildSystemInterchanges();
     buildRamps();
     buildIndex();
+    liftOverTrenches();
     for (const Route& r : m_routes)
         for (size_t i = 0; i < r.samples.size(); i += 3)
             if (r.samples[i].sunk || (i + 1 < r.samples.size() && r.samples[i + 1].sunk))
@@ -450,7 +452,7 @@ float RoadNetwork::carve(glm::vec2 p, float h) const
         if (d < it->second.d)
             it->second = {d, t, sr.k};
     }
-    const float core = 10.0f; // past the pavement's edge by more than a height-grid cell
+    const float core = 12.0f; // past the pavement's edge by more than a height-grid cell's diagonal (8 m grid)
     float result = h, bestD = 1e9f, lowestCore = 1e9f;
     for (const auto& [ir, n] : nearOf) {
         if (n.d >= kCorridorPad)
@@ -501,6 +503,46 @@ float RoadNetwork::carve(glm::vec2 p, float h) const
     }
     // Where two roads meet, the ground goes down to the lower one.
     return std::min(result, lowestCore);
+}
+
+void RoadNetwork::liftOverTrenches()
+{
+    // The ground as the roads will leave it (carve, applied to the island's 8 m
+    // height grid): beside a city trench it's dug out kTrenchCore past the walls,
+    // and where two roads meet it goes down to the lower one. A connector that
+    // runs out over ground like that (before it drops in to join, or over the
+    // road it crosses) is carried on a slab with barriers, not left on the air.
+    // (The grid's points round the pavement, a few metres either way.)
+    auto settled = [&](glm::vec2 q) {
+        float g = carve(q, groundAt(m_world, q));
+        for (const glm::vec2 d : {glm::vec2(4, 0), glm::vec2(-4, 0), glm::vec2(0, 4), glm::vec2(0, -4)})
+            g = std::min(g, carve(q + d, groundAt(m_world, q + d)));
+        return g;
+    };
+    int lifted = 0;
+    for (size_t ir = 0; ir < m_routes.size(); ++ir) {
+        Route& r = m_routes[ir];
+        if (r.joins < 0)
+            continue;
+        for (RouteSample& s : r.samples) {
+            if (s.sunk || s.raised)
+                continue;
+            const glm::vec2 side(-s.dir.y, s.dir.x);
+            float lowest = 1e9f;
+            for (float o : {-0.5f, 0.0f, 0.5f})
+                lowest = std::min(lowest, settled(s.p + side * (o * r.halfWidth)));
+            if (s.deck - lowest > 2.5f) {
+                s.raised = true;
+                s.carved = false;
+                if (s.form == RouteForm::AtGrade || s.form == RouteForm::Cut)
+                    s.form = RouteForm::Elevated;
+                s.groundLo = std::min(s.groundLo, lowest);
+                ++lifted;
+            }
+        }
+    }
+    if (lifted > 0)
+        std::printf("[roads] %d connector samples carried on slabs over low ground\n", lifted);
 }
 
 void RoadNetwork::buildIndex()
@@ -1503,6 +1545,488 @@ RoadNetwork::Hit RoadNetwork::nearest(glm::vec2 p, float maxDistance) const
     if (best.route < 0)
         best.distance = 1e9f;
     return best;
+}
+
+// ---- R3: system interchanges --------------------------------------------
+
+namespace {
+
+glm::vec2 rightOf(glm::vec2 t) { return {-t.y, t.x}; } // (x east, z south: a right turn)
+
+// How far a travel direction turns to the right to become another (0..2 pi).
+float rightTurn(glm::vec2 from, glm::vec2 to)
+{
+    float a = std::atan2(from.x * to.y - from.y * to.x, glm::dot(from, to));
+    if (a < 0.0f)
+        a += glm::two_pi<float>();
+    return a;
+}
+
+constexpr float kConnectorGrade = 0.06f;  // a connector's steepest climb
+constexpr float kStackClearance = 7.0f;   // deck to deck where one passes over another
+constexpr float kLoopRadius = 55.0f;      // a cloverleaf's loop (40 km/h)
+
+// "northbound" etc. for a travel direction (x east, z south).
+const char* boundFor(glm::vec2 t)
+{
+    if (std::abs(t.x) > std::abs(t.y))
+        return t.x > 0.0f ? "eastbound" : "westbound";
+    return t.y > 0.0f ? "southbound" : "northbound";
+}
+
+} // namespace
+
+void RoadNetwork::trimRoute(int index, bool atStart, float length)
+{
+    Route& r = m_routes[size_t(index)];
+    if (length <= 0.0f || length >= r.length - 50.0f)
+        return;
+    std::vector<RouteSample> kept;
+    for (const RouteSample& q : r.samples)
+        if (atStart ? q.s >= length : q.s <= r.length - length)
+            kept.push_back(q);
+    if (kept.size() < 2)
+        return;
+    const float removedFront = atStart ? kept.front().s : 0.0f;
+    for (RouteSample& q : kept)
+        q.s -= removedFront;
+    r.samples = std::move(kept);
+    r.length = r.samples.back().s;
+    r.min = glm::vec2(1e9f);
+    r.max = glm::vec2(-1e9f);
+    for (const RouteSample& q : r.samples) {
+        r.min = glm::min(r.min, q.p - glm::vec2(r.halfWidth));
+        r.max = glm::max(r.max, q.p + glm::vec2(r.halfWidth));
+    }
+    // Everything else measured along it moves with it.
+    for (Interchange& ic : m_interchanges) {
+        if (ic.routeA == index)
+            ic.sA = std::clamp(ic.sA - removedFront, 0.0f, r.length);
+        if (ic.routeB == index)
+            ic.sB = std::clamp(ic.sB - removedFront, 0.0f, r.length);
+    }
+}
+
+bool RoadNetwork::addConnector(const std::string& name, LanePoint from, LanePoint to, float leadIn, float leadOut,
+                               const std::vector<glm::vec2>& curve, float handle, bool flyover)
+{
+    const Route& A = m_routes[size_t(from.route)];
+    const Route& B = m_routes[size_t(to.route)];
+    auto lane = [&](const Route& r, float s, float sign, float off, glm::vec2* dir) {
+        const RouteSample m = r.at(s);
+        const glm::vec2 t = m.dir * sign;
+        if (dir)
+            *dir = t;
+        return m.p + rightOf(t) * off;
+    };
+    // The centre line: alongside the first route, across, alongside the second.
+    struct Pt { glm::vec2 p; float deck; int part; }; // part 0 alongside A, 1 across, 2 alongside B
+    std::vector<Pt> pts;
+    const int nIn = std::max(1, int(leadIn / kStep));
+    for (int k = nIn; k >= 1 && leadIn > 0.0f; --k) {
+        const float s = from.s - from.sign * leadIn * float(k) / float(nIn);
+        if (s < 0.0f || s > A.length)
+            return false;
+        pts.push_back({lane(A, s, from.sign, from.offset, nullptr), A.at(s).deck, 0});
+    }
+    glm::vec2 t0, t1;
+    const glm::vec2 p0 = lane(A, from.s, from.sign, from.offset, &t0);
+    const glm::vec2 p1 = lane(B, to.s, to.sign, to.offset, &t1);
+    pts.push_back({p0, A.at(from.s).deck, 0});
+    if (curve.empty()) {
+        const float k = std::max(20.0f, handle * glm::distance(p0, p1));
+        const glm::vec2 c0 = p0 + t0 * k, c1 = p1 - t1 * k;
+        // Even steps along the curve, not along its parameter.
+        std::vector<glm::vec2> dense;
+        for (int i = 0; i <= 400; ++i) {
+            const float u = float(i) / 400.0f, v = 1.0f - u;
+            dense.push_back(v * v * v * p0 + 3.0f * v * v * u * c0 + 3.0f * v * u * u * c1 + u * u * u * p1);
+        }
+        float total = 0.0f;
+        for (size_t i = 1; i < dense.size(); ++i)
+            total += glm::distance(dense[i - 1], dense[i]);
+        const int n = std::max(4, int(std::round(total / kStep)));
+        float walked = 0.0f, next = total / float(n);
+        for (size_t i = 1; i < dense.size() && int(pts.size()) < 100000; ++i) {
+            const float d = glm::distance(dense[i - 1], dense[i]);
+            while (walked + d >= next && next < total - 0.5f * kStep) {
+                pts.push_back({glm::mix(dense[i - 1], dense[i], (next - walked) / std::max(d, 1e-4f)), 0.0f, 1});
+                next += total / float(n);
+            }
+            walked += d;
+        }
+    } else {
+        for (const glm::vec2& q : curve)
+            pts.push_back({q, 0.0f, 1});
+    }
+    pts.push_back({p1, B.at(to.s).deck, 2});
+    const int nOut = std::max(1, int(leadOut / kStep));
+    for (int k = 1; k <= nOut && leadOut > 0.0f; ++k) {
+        const float s = to.s + to.sign * leadOut * float(k) / float(nOut);
+        if (s < 0.0f || s > B.length)
+            return false;
+        pts.push_back({lane(B, s, to.sign, to.offset, nullptr), B.at(s).deck, 2});
+    }
+
+    Route ramp;
+    ramp.spec.kind = RouteKind::Ramp;
+    // "Ironside Expressway westbound to Tri-Stake Tollway northbound (loop)"
+    ramp.spec.name = A.spec.name + " " + boundFor(t0) + " to " + B.spec.name + " " + boundFor(t1) + (name.empty() ? "" : " (" + name + ")");
+    ramp.spec.shortName = A.spec.shortName + " to " + B.spec.shortName;
+    ramp.spec.lanesEachWay = 1;
+    ramp.spec.designSpeedKmh = curve.empty() ? 70.0f : 40.0f;
+    ramp.spec.cityForm = RouteForm::AtGrade;
+    ramp.halfWidth = kRampHalf;
+    ramp.maxGrade = kConnectorGrade;
+    ramp.minRadius = minRadiusFor(ramp.spec.designSpeedKmh);
+    ramp.parent = from.route;
+    ramp.joins = to.route;
+    std::vector<RouteSample>& out = ramp.samples;
+    std::vector<int> part;
+    std::vector<float> fixedDeck;
+    for (size_t i = 0; i < pts.size(); ++i) {
+        RouteSample q;
+        q.p = pts[i].p;
+        q.s = out.empty() ? 0.0f : out.back().s + glm::distance(q.p, out.back().p);
+        if (!out.empty() && q.s - out.back().s < 0.5f)
+            continue;
+        out.push_back(q);
+        part.push_back(pts[i].part);
+        fixedDeck.push_back(pts[i].deck);
+    }
+    const size_t n = out.size();
+    if (n < 4)
+        return false;
+    for (size_t i = 0; i < n; ++i) {
+        const glm::vec2 a = out[i > 0 ? i - 1 : 0].p, b = out[std::min(i + 1, n - 1)].p;
+        out[i].dir = glm::length(b - a) > 1e-4f ? glm::normalize(b - a) : glm::vec2(1, 0);
+    }
+    for (size_t i = 1; i + 1 < n; ++i) {
+        const float turn = std::acos(std::clamp(glm::dot(out[i - 1].dir, out[i + 1].dir), -1.0f, 1.0f));
+        const float len = out[i + 1].s - out[i - 1].s;
+        out[i].curvature = len > 0.1f ? turn / len : 0.0f;
+    }
+    ramp.length = out.back().s;
+    // Heights. The target is level with each route alongside it and an even
+    // climb from one to the other across; the two ends stay exactly level.
+    // Wherever it is over or under another carriageway it keeps clear of
+    // it, over if it's about as high, under if it's well below. All within
+    // the connector's grade.
+    size_t firstAcross = 0, lastAcross = n - 1;
+    while (firstAcross < n && part[firstAcross] == 0)
+        ++firstAcross;
+    while (lastAcross > 0 && part[lastAcross] == 2)
+        --lastAcross;
+    if (firstAcross == 0 || lastAcross + 1 >= n || firstAcross > lastAcross)
+        return false;
+    const float d0 = fixedDeck[firstAcross - 1], d1 = fixedDeck[lastAcross + 1];
+    const float s0 = out[firstAcross - 1].s, s1 = out[lastAcross + 1].s;
+    std::vector<float> deck(n), floor(n, -1e9f), ceiling(n, 1e9f);
+    std::vector<int> whoFloor(n, -1);
+    for (size_t i = 0; i < n; ++i) {
+        if (part[i] != 1) {
+            deck[i] = fixedDeck[i];
+        } else {
+            const float u = std::clamp((out[i].s - s0) / std::max(s1 - s0, 1.0f), 0.0f, 1.0f);
+            deck[i] = glm::mix(d0, d1, u * u * (3.0f - 2.0f * u));
+        }
+    }
+    floor.front() = ceiling.front() = deck.front();
+    floor.back() = ceiling.back() = deck.back();
+    const glm::vec2 pStart = out.front().p, pEnd = out.back().p;
+    for (size_t i = 1; i + 1 < n; ++i) {
+        // Any carriageway it is above or below (not beside), and any
+        // connector, except the ones it forks from or merges with at its ends.
+        const glm::vec2 p = out[i].p;
+        for (size_t r = 0; r < m_routes.size(); ++r) {
+            const Route& o = m_routes[r];
+            if (p.x < o.min.x - 10.0f || p.x > o.max.x + 10.0f || p.y < o.min.y - 10.0f || p.y > o.max.y + 10.0f)
+                continue;
+            const bool isRamp = o.spec.kind == RouteKind::Ramp;
+            if (isRamp && (glm::distance(o.samples.front().p, pStart) < 80.0f || glm::distance(o.samples.back().p, pStart) < 80.0f ||
+                           glm::distance(o.samples.front().p, pEnd) < 80.0f || glm::distance(o.samples.back().p, pEnd) < 80.0f))
+                continue;
+            const float reach = isRamp ? o.halfWidth + kRampHalf + 1.0f : o.halfWidth + kRampHalf * 0.5f;
+            const bool own = int(r) == from.route || int(r) == to.route;
+            for (size_t k = 0; k + 1 < o.samples.size(); ++k) {
+                float t;
+                if (segmentDistance(p, o.samples[k].p, o.samples[k + 1].p, &t) < reach) {
+                    if (own && ((k == 0 && t <= 0.0f) || (k + 2 == o.samples.size() && t >= 1.0f)))
+                        break; // past the end of the road it splits from: nothing there
+                    if (own) {
+                        // On (or beside) the carriageway it leaves or joins is
+                        // its own lane; only the far carriageway is in the way.
+                        const LanePoint& lp = int(r) == from.route ? from : to;
+                        const glm::vec2 dir = glm::normalize(o.samples[k + 1].p - o.samples[k].p) * lp.sign;
+                        const glm::vec2 at = glm::mix(o.samples[k].p, o.samples[k + 1].p, t);
+                        const float lateral = glm::dot(p - at, rightOf(dir));
+                        // A lane beside the road only keeps beside it; one on the
+                        // pavement may wander over its own carriageway.
+                        if (lateral > (lp.offset > o.halfWidth ? o.halfWidth + 0.5f : -0.5f))
+                            break;
+                    }
+                    const float od = glm::mix(o.samples[k].deck, o.samples[k + 1].deck, t);
+                    whoFloor[i] = int(r);
+                    if (flyover || deck[i] > od - 3.0f)
+                        floor[i] = std::max(floor[i], od + kStackClearance);
+                    else
+                        ceiling[i] = std::min(ceiling[i], od - kStackClearance);
+                    break;
+                }
+            }
+        }
+    }
+    // Over water it bridges: boats under the city's walled river (6 m, as
+    // the routes do), a few metres over a creek or a channel.
+    std::vector<char> wet(n, 0);
+    for (size_t i = 1; i + 1 < n; ++i) {
+        const RiverInfo rv = m_world.island().river(out[i].p);
+        const bool river = rv.distance < rv.halfWidth + kRampHalf;
+        wet[i] = river || groundAt(m_world, out[i].p) < kWaterLevel - 0.5f;
+        if (wet[i])
+            floor[i] = std::max(floor[i], kWaterLevel + (river && rv.walled ? 6.0f : 3.0f));
+    }
+    for (size_t i = 1; i < n; ++i) {
+        const float ds = out[i].s - out[i - 1].s;
+        floor[i] = std::max(floor[i], floor[i - 1] - kConnectorGrade * ds);
+        ceiling[i] = std::min(ceiling[i], ceiling[i - 1] + kConnectorGrade * ds);
+    }
+    for (size_t i = n - 1; i-- > 0;) {
+        const float ds = out[i + 1].s - out[i].s;
+        floor[i] = std::max(floor[i], floor[i + 1] - kConnectorGrade * ds);
+        ceiling[i] = std::min(ceiling[i], ceiling[i + 1] + kConnectorGrade * ds);
+    }
+    for (size_t i = 0; i < n; ++i) {
+        if (floor[i] > ceiling[i] + 0.05f) {
+            if (std::getenv("REDLINE_ROADS_STEPS"))
+                {
+                std::printf("    connector %s: no room at s %.0f (over %.1f, under %.1f)\n", ramp.spec.name.c_str(), out[i].s, floor[i], ceiling[i]);
+                for (size_t j = 0; j < n; ++j)
+                    if (whoFloor[j] >= 0)
+                        std::printf("      s %.0f (%.0f,%.0f) target %.1f over/under %s\n", out[j].s, out[j].p.x, out[j].p.y, deck[j], m_routes[size_t(whoFloor[j])].spec.name.c_str());
+            }
+            return false;
+        }
+        deck[i] = std::clamp(deck[i], floor[i], ceiling[i]);
+    }
+    // Ease the corners the clamping left, and keep every step within the
+    // grade. Alongside a route and free to, it stays level with it.
+    std::vector<char> pinned(n);
+    for (size_t i = 0; i < n; ++i)
+        pinned[i] = i == 0 || i + 1 == n || (part[i] != 1 && fixedDeck[i] >= floor[i] && fixedDeck[i] <= ceiling[i]);
+    for (int pass = 0; pass < 12; ++pass) {
+        for (size_t i = 1; i + 1 < n; ++i)
+            if (!pinned[i])
+                deck[i] = std::clamp(0.5f * deck[i] + 0.25f * (deck[i - 1] + deck[i + 1]), floor[i], ceiling[i]);
+        for (size_t i = 1; i + 1 < n; ++i) {
+            const float g = kConnectorGrade * (out[i].s - out[i - 1].s);
+            if (!pinned[i])
+                deck[i] = std::clamp(std::clamp(deck[i], deck[i - 1] - g, deck[i - 1] + g), floor[i], ceiling[i]);
+        }
+        for (size_t i = n - 1; i-- > 1;) {
+            const float g = kConnectorGrade * (out[i + 1].s - out[i].s);
+            if (!pinned[i])
+                deck[i] = std::clamp(std::clamp(deck[i], deck[i + 1] - g, deck[i + 1] + g), floor[i], ceiling[i]);
+        }
+    }
+    for (size_t i = 1; i < n; ++i)
+        if (!(pinned[i] && pinned[i - 1]) && std::abs(deck[i] - deck[i - 1]) > (kConnectorGrade + 0.01f) * std::max(out[i].s - out[i - 1].s, 0.5f) + 0.02f) {
+            if (std::getenv("REDLINE_ROADS_STEPS"))
+                std::printf("    connector %s: too steep at s %.0f (%.1f -> %.1f)\n", ramp.spec.name.c_str(), out[i].s, deck[i - 1], deck[i]);
+            return false;
+        }
+    const bool city = m_world.districtAt(out[n / 2].p) != nullptr;
+    for (size_t i = 0; i < n; ++i) {
+        RouteSample& q = out[i];
+        q.deck = q.height = deck[i];
+        q.ground = groundAt(m_world, q.p);
+        const glm::vec2 side = rightOf(q.dir);
+        float hi = -1e9f, lo = 1e9f;
+        for (int k = -2; k <= 2; ++k) {
+            const float g = groundAt(m_world, q.p + side * (kRampHalf * float(k) / 2.0f));
+            hi = std::max(hi, g);
+            lo = std::min(lo, g);
+        }
+        q.groundLo = lo;
+        q.street = city ? std::max(hi, 0.0f) : hi;
+        q.raised = q.deck - std::max(lo, kWaterLevel) > 3.0f;
+        q.sunk = city && !q.raised && q.deck < q.street - 0.3f;
+        q.carved = !q.raised && !q.sunk;
+        q.form = wet[i] ? RouteForm::Bridge : q.raised ? RouteForm::Elevated : q.sunk ? RouteForm::Trench : RouteForm::AtGrade;
+        if (q.curvature > 1e-4f && 1.0f / q.curvature < std::max(ramp.minRadius, 150.0f)) {
+            const float mph = speedForRadius(1.0f / q.curvature) / 1.609344f;
+            q.advisoryKmh = std::max(10.0f, std::floor(mph / 5.0f) * 5.0f) * 1.609344f;
+        }
+    }
+    ramp.min = glm::vec2(1e9f);
+    ramp.max = glm::vec2(-1e9f);
+    for (const RouteSample& q : out) {
+        ramp.min = glm::min(ramp.min, q.p - glm::vec2(ramp.halfWidth));
+        ramp.max = glm::max(ramp.max, q.p + glm::vec2(ramp.halfWidth));
+    }
+    m_routes.push_back(std::move(ramp));
+    return true;
+}
+
+void RoadNetwork::buildSystemInterchanges()
+{
+    const size_t mainCount = m_routes.size();
+    const std::vector<Interchange> list = m_interchanges;
+    for (size_t index = 0; index < list.size(); ++index) {
+        const Interchange& ic0 = list[index];
+        if (!ic0.system || ic0.routeA < 0 || ic0.routeB < 0)
+            continue;
+        if (ic0.name == "The Tangle")
+            continue; // three spokes starting together: a fork already
+        const int ia = ic0.routeA, ib = ic0.routeB;
+        Route& A = m_routes[size_t(ia)];
+        Route& B = m_routes[size_t(ib)];
+        auto atEnd = [](const Route& r, float s) { return s < 60.0f || s > r.length - 60.0f; };
+        const bool aEnd = atEnd(A, ic0.sA), bEnd = atEnd(B, ic0.sB);
+        if (aEnd && bEnd)
+            continue; // one route carrying on as another: nothing to build
+
+        if (!aEnd && !bEnd) {
+            // ---- Two routes crossing: a cloverleaf. One over the other first.
+            const bool aOver = A.at(ic0.sA).deck >= B.at(ic0.sB).deck;
+            Route& over = aOver ? A : B;
+            const Route& under = aOver ? B : A;
+            const float sOver = aOver ? ic0.sA : ic0.sB, sUnder = aOver ? ic0.sB : ic0.sA;
+            const float sinA = std::max(0.3f, std::abs(over.at(sOver).dir.x * under.at(sUnder).dir.y -
+                                                       over.at(sOver).dir.y * under.at(sUnder).dir.x));
+            const float span = under.halfWidth / sinA + 18.0f;
+            const float need = under.at(sUnder).deck + kStackClearance + 0.5f;
+            for (RouteSample& q : over.samples) {
+                const float d = std::max(0.0f, std::abs(q.s - sOver) - span);
+                const float lift = need - d * over.maxGrade * 0.9f;
+                if (lift > q.deck) {
+                    q.deck = q.height = lift;
+                    q.sunk = false;
+                    q.raised = q.deck - std::max(q.groundLo, kWaterLevel) > 3.0f;
+                    q.carved = !q.raised; // on a built-up bank until it's high enough for piers
+                    q.form = q.raised ? RouteForm::Elevated : RouteForm::AtGrade;
+                }
+            }
+            const int routes[2] = {ia, ib};
+            const float at[2] = {ic0.sA, ic0.sB};
+            // Loops first, then the outer connectors round them.
+            for (int pass = 0; pass < 2; ++pass)
+                for (int which = 0; which < 2; ++which)
+                    for (float sign : {1.0f, -1.0f}) {
+                        const Route& R = m_routes[size_t(routes[which])];
+                        const Route& O = m_routes[size_t(routes[1 - which])];
+                        const float sR = at[which], sO = at[1 - which];
+                        const glm::vec2 t = R.at(sR).dir * sign;
+                        const glm::vec2 od = O.at(sO).dir;
+                        const float signRight = glm::dot(od, rightOf(t)) > 0.0f ? 1.0f : -1.0f;
+                        const float oR = R.halfWidth + kRampHalf, oO = O.halfWidth + kRampHalf;
+                        if (pass == 0) {
+                            // Left turn: a loop in the quadrant ahead and to the right,
+                            // turning right three quarters of the way round.
+                            // Centre Q: kLoopRadius right of both lane lines, taken
+                            // as straight at the touch points (found again from there,
+                            // so a curving route still meets the loop on its lane).
+                            float sT1 = sR, sT2 = sO;
+                            glm::vec2 Q{0.0f}, t1 = t, t2 = od * -signRight, n1{0.0f}, n2{0.0f};
+                            bool ok = true;
+                            for (int it = 0; it < 4 && ok; ++it) {
+                                const RouteSample m1 = R.at(sT1), m2 = O.at(sT2);
+                                t1 = m1.dir * sign;
+                                t2 = m2.dir * -signRight;
+                                n1 = rightOf(t1);
+                                n2 = rightOf(t2);
+                                const glm::vec2 a0 = m1.p + n1 * oR, b0 = m2.p + n2 * oO;
+                                const float c1 = glm::dot(a0, n1) + kLoopRadius, c2 = glm::dot(b0, n2) + kLoopRadius;
+                                const float det = n1.x * n2.y - n1.y * n2.x;
+                                if (std::abs(det) < 0.2f) {
+                                    ok = false;
+                                    break;
+                                }
+                                Q = {(c1 * n2.y - c2 * n1.y) / det, (n1.x * c2 - n2.x * c1) / det};
+                                sT1 += sign * glm::dot(Q - n1 * kLoopRadius - m1.p, t1);
+                                sT2 += -signRight * glm::dot(Q - n2 * kLoopRadius - m2.p, t2);
+                            }
+                            if (!ok)
+                                continue;
+                            const glm::vec2 t = t1;
+                            const float sweep = rightTurn(t, t2);
+                            std::vector<glm::vec2> arc;
+                            const int steps = std::max(12, int(sweep * kLoopRadius / kStep));
+                            for (int k = 1; k < steps; ++k) {
+                                const float th = sweep * float(k) / float(steps);
+                                arc.push_back(Q + kLoopRadius * (-n1 * std::cos(th) + t * std::sin(th)));
+                            }
+                            addConnector("loop", {routes[which], sT1, sign, oR},
+                                         {routes[1 - which], sT2, -signRight, oO}, 50.0f, 50.0f, arc);
+                        } else {
+                            // Right turn: round the outside of the loop in this
+                            // quadrant, a curve filleting the corner where the two
+                            // lane lines meet (a cubic close to the arc), as wide as
+                            // it takes to clear the loop by a lane and a verge.
+                            const glm::vec2 tOut = od * signRight;
+                            const float halfCorner = 0.5f * std::acos(std::clamp(glm::dot(-t, tOut), -1.0f, 1.0f));
+                            const float sh = std::max(std::sin(halfCorner), 0.3f);
+                            if (sh > 0.95f)
+                                continue;
+                            const float kOuterRadius = (kLoopRadius / sh + kLoopRadius + 2.0f * kRampHalf + 15.0f) / (1.0f / sh - 1.0f);
+                            const glm::vec2 a0 = R.at(sR).p + rightOf(t) * oR, b0 = O.at(sO).p + rightOf(tOut) * oO;
+                            const float den = t.x * tOut.y - t.y * tOut.x;
+                            if (std::abs(den) < 0.2f)
+                                continue;
+                            const glm::vec2 ab = b0 - a0;
+                            const glm::vec2 C = a0 + t * ((ab.x * tOut.y - ab.y * tOut.x) / den);
+                            const float theta = rightTurn(t, tOut);
+                            const float d = kOuterRadius * std::tan(theta * 0.5f);
+                            const float sStart = sR + sign * (glm::dot(C - R.at(sR).p, t) - d);
+                            const float sEnd = sO + signRight * (glm::dot(C - O.at(sO).p, tOut) + d);
+                            const float chord = 2.0f * kOuterRadius * std::sin(theta * 0.5f);
+                            const float handle = (4.0f / 3.0f) * std::tan(theta * 0.25f) * kOuterRadius / std::max(chord, 1.0f);
+                            addConnector("", {routes[which], sStart, sign, oR}, {routes[1 - which], sEnd, signRight, oO}, 90.0f, 110.0f, {},
+                                         handle);
+                        }
+                    }
+            continue;
+        }
+
+        // ---- One route ending on another: a directional T. The ending
+        // route stops short and splits; the left turns fly over.
+        const int ie = aEnd ? ia : ib, im = aEnd ? ib : ia;
+        const float sEndOld = aEnd ? ic0.sA : ic0.sB, sMid = aEnd ? ic0.sB : ic0.sA;
+        const bool atStart = sEndOld < 60.0f;
+        // Far enough back that the connectors have room to split and climb
+        // (further where the two meet at a sharp angle).
+        const glm::vec2 dE = m_routes[size_t(ie)].at(sEndOld).dir, dM = m_routes[size_t(im)].at(sMid).dir;
+        const float sinMeet = std::abs(dE.x * dM.y - dE.y * dM.x);
+        const float back = (m_routes[size_t(im)].halfWidth + 170.0f) / std::max(sinMeet, 0.55f);
+        trimRoute(ie, atStart, back);
+        const Route& E = m_routes[size_t(ie)];
+        const Route& M = m_routes[size_t(im)];
+        const float sE = atStart ? 0.0f : E.length;
+        const float signIn = atStart ? -1.0f : 1.0f; // travelling toward M
+        const glm::vec2 tIn = E.at(sE).dir * signIn;
+        const float signR = glm::dot(M.at(sMid).dir, rightOf(tIn)) > 0.0f ? 1.0f : -1.0f; // the near carriageway
+        const float oM = M.halfWidth + kRampHalf;
+        // Where the end of the trimmed route lies along the other one.
+        const float e = glm::dot(E.at(sE).p - M.at(sMid).p, M.at(sMid).dir);
+                // Hairpins are left out (a sharp fork only has its two easy movements).
+        auto easy = [](glm::vec2 a, glm::vec2 b) { return glm::dot(a, b) > -0.55f; };
+        const glm::vec2 dNear = M.at(sMid).dir * signR;
+        // Near side: off the right lanes, onto the shoulder side.
+        if (easy(tIn, dNear))
+            addConnector("", {ie, sE, signIn, E.halfWidth * 0.6f}, {im, sMid + e + signR * 230.0f, signR, oM}, 0.0f,
+                         110.0f);
+        if (easy(dNear, -tIn))
+            addConnector("", {im, sMid + e - signR * 230.0f, signR, oM}, {ie, sE, -signIn, E.halfWidth * 0.6f}, 90.0f,
+                         0.0f);
+        // Far side: off and onto the far shoulder, flying over the whole road.
+        if (easy(tIn, -dNear))
+            addConnector("flyover", {ie, sE, signIn, E.halfWidth * 0.2f},
+                         {im, sMid + e - signR * 330.0f, -signR, oM}, 0.0f, 150.0f, {}, 0.42f, true);
+        if (easy(-dNear, -tIn))
+            addConnector("flyover", {im, sMid + e + signR * 330.0f, -signR, oM},
+                         {ie, sE, -signIn, E.halfWidth * 0.2f}, 150.0f, 0.0f, {}, 0.42f, true);
+    }
+    std::printf("[roads] system interchanges: %zu connector ramps\n", m_routes.size() - mainCount);
 }
 
 } // namespace sandbox::roads

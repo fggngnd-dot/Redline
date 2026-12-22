@@ -444,6 +444,7 @@ int main()
     }
 
     std::printf("Potholes and a Dept. of Transportation crew:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Where they are and when they get fixed.
         const glm::vec3 me = sim.player().feet();
@@ -583,7 +584,7 @@ int main()
         // Someone walking a dog collapses near the player.
         const glm::vec3 me = sim.player().feet();
         Pedestrian* owner = nullptr;
-        float best = 120.0f;
+        float best = 180.0f;
         // Not someone hemmed in by parked cars: the officer can't squeeze
         // through a one-metre gap between bumpers (a crowd-steering gap, not
         // what this checks), and whether that happens depends on where the
@@ -594,10 +595,18 @@ int main()
                     return true;
             return false;
         };
+        // And out on the street, not crossing a back yard or a lot inside the
+        // block, where fences and houses stand between them and the kerb.
+        auto inBlock = [&](glm::vec3 at) {
+            const int bx = w.blockX(at.x), bz = w.blockZ(at.z);
+            const glm::vec2 local = glm::vec2(at.x, at.z) - w.blockMin(bx, bz);
+            const float size = w.settings().blockSize;
+            return local.x > 4.0f && local.y > 4.0f && local.x < size - 4.0f && local.y < size - 4.0f;
+        };
         for (const auto& p : sim.pedestrians().people())
             if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) &&
                 p->role == Pedestrian::Role::Civilian && !p->keep && !p->stationed &&
-                glm::length(p->position - me) < best && !besideParkedCars(p->position)) {
+                glm::length(p->position - me) < best && !besideParkedCars(p->position) && !inBlock(p->position)) {
                 best = glm::length(p->position - me);
                 owner = p.get();
             }
@@ -1049,6 +1058,10 @@ int main()
     {
         g_events.clear();
         sim.godMode = true; // (the player only watches)
+        // No strangers squaring up round the scene: a fight that spills into the road starts
+        // crashes and fires that carry the work (or Teo) off out of earshot.
+        const bool fightsWere = sim.fight().ambient;
+        sim.fight().ambient = false;
         // Someone shot dead on the sidewalk near the player. (Not out in the road crossing it: on
         // Windows a body left in a traffic lane was never reached, and no van came.)
         const glm::vec3 me = sim.player().feet();
@@ -1110,17 +1123,31 @@ int main()
                     // Teo stays in earshot of the work (35 m for the zip): something in the long
                     // wait (a fight, a panic, a car) can carry him off, and the van can stop well
                     // short of where he stood.
+                    // (Kept near the examiner nearest the body, not the body alone: a blast or a
+                    // crash nearby can throw either about.)
                     if (!c->bagged && !c->people.empty())
-                        if (const Pedestrian* b = sim.pedestrians().find(id)) {
+                        if (const Pedestrian* body = sim.pedestrians().find(id)) {
+                            const Pedestrian* b = body;
+                            float nearest = 1e9f;
+                            for (uint32_t pid : c->people)
+                                if (const Pedestrian* p = sim.pedestrians().find(pid); p && !p->hidden) {
+                                    const float d = glm::length(p->position - body->position);
+                                    if (d < nearest && d < 25.0f) {
+                                        nearest = d;
+                                        b = p;
+                                    }
+                                }
                             const glm::vec3 feet = sim.player().feet();
                             const glm::vec2 off(feet.x - b->position.x, feet.z - b->position.z);
                             if (glm::length(off) > 18.0f) {
                                 const glm::vec2 to = glm::normalize(off);
                                 sim.dropPlayerAt(b->position.x + to.x * 12.0f, b->position.z + to.y * 12.0f, 0.0f, b->position.y + 2.5f);
-                                std::printf("    (Teo was %.0f m from the body: moved back to 12 m)\n", double(glm::length(off)));
+                                std::printf("    (Teo was %.0f m from the work: moved back to 12 m)\n", double(glm::length(off)));
                             }
                         }
                     if (city.bagsZipped() > zips && zipFrom < 0.0f) {
+                        if (const Pedestrian* body = sim.pedestrians().find(id))
+                            std::printf("    (bag zipped: Teo %.1f m from the body)\n", double(glm::length(body->position - sim.player().feet())));
                         zipFrom = 1e9f;
                         for (uint32_t pid : c->people)
                             if (const Pedestrian* p = sim.pedestrians().find(pid); p && !p->hidden)
@@ -1160,6 +1187,7 @@ int main()
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
         }
         sim.godMode = false;
+        sim.fight().ambient = fightsWere;
     }
 
     std::printf("A mail carrier walks a block of houses:\n");
@@ -1180,6 +1208,9 @@ int main()
             const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
             sim.dropPlayerAt(corner.x, corner.y, 0.0f);
             run(sim, 2.0f);
+            // Strangers squaring up on the round would scare the carrier off it: not what this checks.
+            const bool fightsWere = sim.fight().ambient;
+            sim.fight().ambient = false;
             const int delivered = city.mailDelivered(), lids = g_audio->mailboxLids();
             const bool sent = city.sendMailCarrier(w, sim.traffic(), sim.pedestrians(), mid);
             check(sent, "a carrier sent", sent);
@@ -1218,6 +1249,7 @@ int main()
                   city.mailDelivered() - delivered);
             check(g_audio->mailboxLids() > lids, "mailbox lids heard (recorded)", g_audio->mailboxLids() - lids);
             check(leftOff, "back in the truck and on to the next block", took);
+            sim.fight().ambient = fightsWere;
         }
     }
 

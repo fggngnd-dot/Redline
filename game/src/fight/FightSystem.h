@@ -270,6 +270,7 @@ private:
         // AI
         float think = 0.0f, cooldown = 0.0f, circle = 1.0f, aggression = 0.6f, skill = 0.4f, courage = 0.5f;
         float argueFor = 0.0f;
+        float argueNearest = 1e9f; // closest they have come while squaring up (to tell the player walking off)
         float shootIn = 1.0f;
         int brawl = 0;                // which fight they're in
         int side = 0;                 // brawls: who's on whose side

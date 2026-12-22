@@ -668,7 +668,19 @@ void World::layRoads()
                     ++j;
                 }
                 const bool ends = i > 0 && j < n && segs[size_t(i - 1)].state == Good && segs[size_t(j)].state == Good;
-                const bool bridge = anyWet && ends && j - i <= 5;
+                // A bridge crosses the river; it never runs along it (a street
+                // down the middle of the channel on a low deck would block
+                // every boat and the bascules could never open).
+                bool along = false;
+                for (int k = i; k < j && !along; ++k) {
+                    const float across = m_origin[1 - axis] + float(line) * p + rw * 0.5f;
+                    const float mid = m_origin[axis] + float(k) * p + rw + m_s.blockSize * 0.5f;
+                    const glm::vec2 q = axis == 0 ? glm::vec2(mid, across) : glm::vec2(across, mid);
+                    const RiverInfo r = m_island->river(q);
+                    const glm::vec2 dir = axis == 0 ? glm::vec2(1, 0) : glm::vec2(0, 1);
+                    along = r.distance < r.halfWidth && std::abs(glm::dot(r.direction, dir)) > 0.7f;
+                }
+                const bool bridge = anyWet && ends && j - i <= 5 && !along;
                 float deck = 0.0f;
                 if (bridge) {
                     const Seg& before = segs[size_t(i - 1)];

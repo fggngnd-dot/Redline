@@ -488,6 +488,7 @@ Simulation::~Simulation()
     m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
+    m_propKnocks.reset(); // (its knocked props are physics bodies: before the physics world goes)
     m_destruction.reset();
     m_construction.reset();
     m_fuel.reset();

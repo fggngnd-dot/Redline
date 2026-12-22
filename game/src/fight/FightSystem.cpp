@@ -2370,8 +2370,10 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
         p.orders.speed = 1.4f;
         p.orders.arriveWithin = 1.0f;
         f.argueFor -= dt;
-        // The player walking off calms them down.
-        if (f.targetIsPlayer && dist > 6.0f && f.t > 1.0f) {
+        // The player walking off calms them down (walking away from them, not just
+        // standing a few steps off while they march over).
+        f.argueNearest = std::min(f.argueNearest, dist);
+        if (f.targetIsPlayer && dist > 6.0f && dist > f.argueNearest + 2.5f && f.t > 1.0f) {
             bark(p.id, "Yeah, keep walking!", m_time);
             endFight(p, f, ctx, false);
             return;
