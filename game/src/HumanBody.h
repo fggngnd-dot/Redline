@@ -76,7 +76,8 @@ struct FaceRig {
 
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
-                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr,
+                   redline::SkinnedMeshData* strands = nullptr); // strand hair (look.strands), GPU skinned
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);

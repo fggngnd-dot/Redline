@@ -1,6 +1,7 @@
 #include "HumanBody.h"
 #include "SkinDetail.h"
 #include "HumanDetail.h"
+#include "HairStrands.h"
 #include "Random.h"
 #include "Surfaces.h"
 
@@ -21,6 +22,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <redline/Log.h>
 #include <redline/Textures.h>
 #include <redline/anim/Skeleton.h>
 
@@ -180,8 +182,11 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 } // namespace
 
 bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
-                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig)
+                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig,
+                   redline::SkinnedMeshData* strands)
 {
+    if (strands)
+        *strands = {};
     if (clothRig)
         *clothRig = {};
     if (faceRig)
@@ -1144,7 +1149,39 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                     m.indices.insert(m.indices.end(), {remap[t[0]], remap[t[1]], remap[t[2]]});
             return m;
         };
-        const redline::MeshData hairFull = groomed ? packHair(1.0f) : growHair(scalp, look, 1.0f, seed);
+        redline::MeshData hairFull = groomed ? packHair(1.0f) : growHair(scalp, look, 1.0f, seed);
+        // Strand hair (HairStrands.h): real hairs grown through the groom; the
+        // groom itself stays under them, a little in and darker, as the hair's
+        // dense inside (no scalp shows through where strands thin out).
+        redline::MeshData strandHair;
+        if (strands && look.strands > 0 && !hairFull.indices.empty()) {
+            StrandOptions so;
+            so.strands = look.strands;
+            so.colour = glm::min(look.hair * 1.6f, glm::vec3(1.0f));
+            so.seed = uint32_t(seed ^ (seed >> 32)) | 1u;
+            StrandStats st;
+            strandHair = growStrands(hairFull, scalp, so, &st);
+            char msg[160];
+            std::snprintf(msg, sizeof msg, "Strand hair: %d strands from %d guides, %.0f mm long on average, %zu triangles",
+                          st.strands, st.guides, st.meanLength * 1000.0f, strandHair.indices.size() / 3);
+            redline::log::info(msg);
+            if (const char* dump = std::getenv("REDLINE_STRANDS_DUMP")) { // debug: the strands as an OBJ of lines
+                std::ofstream f(dump);
+                for (size_t i = 0; i < strandHair.vertices.size(); i += 2)
+                    f << "v " << strandHair.vertices[i].position.x << ' ' << strandHair.vertices[i].position.y << ' '
+                      << strandHair.vertices[i].position.z << '\n';
+            }
+            if (!strandHair.indices.empty())
+                for (redline::Vertex& v : hairFull.vertices) {
+                    const glm::vec3 in = v.position - hc;
+                    const float len = glm::length(in);
+                    // In 3 mm, and its ends tucked up inside the strands (no cut edge).
+                    const float t = std::clamp(v.uv.y, 0.0f, 1.0f);
+                    if (len > 1e-4f)
+                        v.position -= in / len * (0.003f + 0.012f * t * t);
+                    v.color *= 0.6f;
+                }
+        }
         // How long the strands are, and where each sector's tips hang.
         std::array<glm::vec3, kHairGuides> tipSum{};
         std::array<float, kHairGuides> tipW{};
@@ -1208,7 +1245,14 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (uint32_t i : hair.indices)
                 dst.bindPose.indices.push_back(base + i);
         };
-        addHair(hairFull, out);
+        if (!(std::getenv("REDLINE_STRANDS_ONLY") && !strandHair.indices.empty())) // debug: the strands alone
+            addHair(hairFull, out);
+        if (strands && !strandHair.indices.empty()) {
+            addHair(strandHair, *strands);
+            strands->inverseBind = out.inverseBind;
+            strands->firstDetailBone = out.firstDetailBone;
+            strands->detailRig = out.detailRig;
+        }
         if (lightHair) {
             lightHair->inverseBind = out.inverseBind;
             lightHair->firstDetailBone = out.firstDetailBone;

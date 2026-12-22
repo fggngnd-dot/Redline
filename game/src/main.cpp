@@ -824,6 +824,7 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
+    int hairStrands = 40000;    // --hair-strands N: Teo's real hairs grown through his groom (0 = the groom alone)
     bool skinDetail = true;     // --no-skin-detail: no expression wrinkles, blood flow or light through skin (before/after shots)
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
     std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
@@ -1501,6 +1502,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--hair-strands") && i + 1 < argc) {
+            o.hairStrands = std::max(0, int(std::strtol(argv[++i], nullptr, 10)));
         } else if (!std::strcmp(argv[i], "--no-skin-detail")) {
             o.skinDetail = false;
         } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
@@ -2408,11 +2411,33 @@ int run(int argc, char** argv)
         }
         sim.setPlayerLook(look);
     }
+    // Strand hair (HairStrands.h): too many vertices to bend on the CPU, so GPU skinning only.
+    redline::SkinnedMeshData playerStrandSkin;
+    std::unique_ptr<redline::Mesh> playerStrandMesh, playerStrandNoShadow;
+    {
+        sandbox::CharacterLook look = sim.playerLook();
+        look.strands = opt.gpuSkinning ? opt.hairStrands : 0;
+        sim.setPlayerLook(look);
+    }
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
-                                   &playerClothRig, &playerFaceRig)) {
+                                   &playerClothRig, &playerFaceRig, &playerStrandSkin)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            if (!playerStrandSkin.bindPose.indices.empty()) {
+                playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
+                // The strands are camera-facing ribbons: in a shadow map they'd be lines
+                // of no width. A one-point stand-in keeps them out of the shadow passes.
+                redline::SkinnedMeshData none;
+                none.inverseBind = playerStrandSkin.inverseBind;
+                for (int k = 0; k < 3; ++k) {
+                    none.bindPose.vertices.push_back(playerStrandSkin.bindPose.vertices.front());
+                    none.weights.push_back(playerStrandSkin.weights.front());
+                    none.bindPose.indices.push_back(uint32_t(k));
+                }
+                none.bindPose.bounds.include(none.bindPose.vertices.front().position);
+                playerStrandNoShadow = std::make_unique<redline::Mesh>(redline::skinnedMeshData(none));
+            }
             playerGrime.bind(humanSkin);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
@@ -7187,6 +7212,15 @@ int run(int argc, char** argv)
                 sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            if (playerStrandMesh) {
+                // His strand hair: bent on the GPU by the same head and hair-guide bones.
+                redline::MeshInstance strandsInst{playerStrandMesh.get(), glm::mat3(1.0f), anchor};
+                strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
+                strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
+                strandsInst.shadowMesh = playerStrandNoShadow.get();
+                strandsInst.shadowMeshEverywhere = true;
+                instances.push_back(strandsInst);
+            }
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {

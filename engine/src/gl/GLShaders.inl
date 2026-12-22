@@ -755,6 +755,7 @@ flat out float vFade;
 flat out float vNoSnow;
 out float vOwnWet; // > 0: a character's own wetness (rain, sweat, fresh blood), 0.002 = dry
 out vec2 vSkinDetail; // skin detail (HF1): x strain -1..1, y flush 0..1; x < -5: none
+out float vStrand; // a strand of hair (HairStrands.h): how much of the drawn ribbon is hair; -1: not one
 uniform vec3 uSpriteCamera; // the camera, for light sprites // MeshInstance::fade (dithered detail-level cross-fade)
 out vec4 vCurClip;  // unjittered, this frame (motion vectors)
 out vec4 vPrevClip; // where this point was on last frame's screen
@@ -865,6 +866,29 @@ void main()
         float d = length(toCam);
         worldPos += toCam / max(d, 1e-3) * (aNormal.w > 0.0 ? 0.0006 + d * 0.00025 : 0.01 + d * 0.0012);
     }
+    vStrand = -1.0;
+    if (int(aMaterial + 0.5) == 19 && aLayer < -1.5) {
+        // A strand of hair (HairStrands.h): a ribbon along the hair (normal = its
+        // direction), turned to face the camera, as wide as a few real hairs (0.22 mm: each drawn strand stands for ~3,
+        // thinning to the tip) but never under ~0.7 pixel across. A hair drawn
+        // wider than it is keeps only its share of the pixels (vStrand), so far
+        // off the hair thins out instead of going solid.
+        vec3 T = normalize(normal);
+        vec3 toCam = uSpriteCamera - worldPos;
+        vec3 W = cross(T, toCam);
+        W = dot(W, W) > 1e-12 ? normalize(W) : vec3(0.0, 1.0, 0.0);
+        vec4 c0 = uViewProj * vec4(worldPos, 1.0), c1 = uViewProj * vec4(worldPos + W * 0.001, 1.0);
+        float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * uScreenSize) * 1000.0;
+        float halfW = 0.00011 * (1.0 - 0.55 * aUV.y);
+        float drawn = max(halfW, 0.5 / max(pxPerM, 1e-3));
+        // Thinner than a pixel: whole strands drop out (each by its own number, the
+        // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
+        float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, aUV.y));
+        float pick = fract(sin(dot(aColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        if (pick > cover * 1.6) drawn = 0.0;
+        worldPos += W * aUV.x * drawn;
+        vStrand = 1.0;
+    }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
     vLocalPos = position;
@@ -940,6 +964,7 @@ flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
 in float vOwnWet;         // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
+in float vStrand;         // a strand of hair (HairStrands.h): its share of the ribbon; -1: not one
 in vec2 vSkinDetail;      // skin detail (HF1): x strain -1 stretched .. +1 bunched, y flush; x < -5: none
 const float PI = 3.14159265;
 
@@ -1128,6 +1153,48 @@ vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
 // Realistic Skin Translucency", 2010): skin's diffusion profile as a sum of six
 // Gaussians, evaluated at s (distance through the skin, scaled). Red goes
 // furthest, so the glow through an ear is deep red-orange.
+// Hair (HF6): light off and through a strand, after Marschner et al. 2003
+// ("Light Scattering from Human Hair Fibers") in the cheap fitted form
+// Karis (Epic, SIGGRAPH 2016) gives: R = the white glint off the cuticle,
+// shifted toward the root by the tilted scales; TT = light passing through
+// (strong when the hair is backlit); TRT = the coloured second highlight,
+// bounced off the far wall of the fibre. Plus a soft multiple-scattering
+// diffuse that tints toward the hair colour where light has gone deep.
+// T = along the strand (root to tip), absorb = the hair's colour (linear).
+float hairGauss(float b, float x) { return exp(-0.5 * x * x / (b * b)) / (2.5066283 * b); }
+float hairFresnel(float c) { float f0 = 0.046; float m = 1.0 - c; return f0 + (1.0 - f0) * m * m * m * m * m; }
+vec3 hairLobes(vec3 T, vec3 V, vec3 L, vec3 absorb, float rough, out vec3 scatter)
+{
+    float sinI = clamp(dot(L, T), -1.0, 1.0), sinO = clamp(dot(V, T), -1.0, 1.0);
+    vec3 Lp = L - sinI * T, Vp = V - sinO * T;
+    float cosPhi = dot(Lp, Vp) * inversesqrt(dot(Lp, Lp) * dot(Vp, Vp) + 1e-4);
+    float cosHalfPhi = sqrt(clamp(0.5 + 0.5 * cosPhi, 0.0, 1.0));
+    float cosThetaD = cos(0.5 * abs(asin(sinI) - asin(sinO)));
+    cosThetaD = max(cosThetaD, 0.05);
+    float shift = 0.035, b = rough * rough;
+    float th = sinI + sinO;
+    vec3 S = vec3(0.0);
+    // R
+    S += vec3(hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * hairFresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))));
+    // TT
+    float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
+    float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
+    float f = hairFresnel(cosThetaD * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
+    vec3 Tp = pow(max(absorb, vec3(1e-4)), vec3(0.5 * sqrt(clamp(1.0 - h * h * a * a, 0.0, 1.0)) / cosThetaD));
+    S += hairGauss(0.5 * b, th - shift) * exp(-3.65 * cosPhi - 3.98) * (1.0 - f) * (1.0 - f) * Tp;
+    // TRT
+    f = hairFresnel(cosThetaD * 0.5);
+    Tp = pow(max(absorb, vec3(1e-4)), vec3(0.8 / cosThetaD));
+    S += hairGauss(2.0 * b, th - 4.0 * shift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * Tp;
+    // Multiple scattering: soft, wrapped, coloured (in proportion to the hair's
+    // colour: Karis's sqrt(colour) lifted dark hair to mid brown in sun).
+    vec3 Nf = normalize(V - T * sinO + vec3(0.0, 1e-5, 0.0));
+    float wrapL = clamp((dot(Nf, L) + 1.0) * 0.25, 0.0, 1.0);
+    float kajiya = 1.0 - abs(sinI);
+    scatter = absorb * (mix(wrapL, kajiya, 0.33) * 1.3 / PI);
+    return S;
+}
+
 vec3 skinTransmittance(float s)
 {
     float dd = -s * s;
@@ -1520,6 +1587,17 @@ void main()
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
         if (vMaterial == 27) // fur: the hair lies along u, not v
             strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
+    }
+    // A strand of hair (HairStrands.h): its direction came as the normal; the
+    // surface is the round fibre seen side on (uv.x runs across it, -1..1).
+    bool strandRibbon = vStrand > -0.5;
+    if (strandRibbon) {
+        strandT = N;
+        vec3 B = cross(strandT, V);
+        B = dot(B, B) > 1e-10 ? normalize(B) : vec3(0.0, 1.0, 0.0);
+        vec3 front = cross(B, strandT);
+        float s = clamp(vUV.x, -1.0, 1.0);
+        N = normalize(front * sqrt(1.0 - s * s) + B * s);
     }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
@@ -2758,6 +2836,11 @@ void main()
             vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
             spec = (vec3(0.085) * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0); // silky
+        }
+        if (strandRibbon) {
+            vec3 scatter;
+            spec = hairLobes(normalize(strandT), V, L, albedo, mix(0.36, 0.26, wet), scatter) * (1.0 + 0.8 * wet);
+            diffuse = scatter;
         }
         if (fur) {
             // Fur: light wraps round and scatters through the coat (soft terminator,

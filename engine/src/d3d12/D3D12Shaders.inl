@@ -923,6 +923,7 @@ struct LitVSOut
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
     float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
     float2 skinDetail : SKINDETAIL; // skin detail (HF1): x strain -1 stretched .. +1 bunched, y flush; x < -5: none
+    float strand : STRAND;      // a strand of hair (HairStrands.h): its share of the drawn ribbon; -1: not one
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -1020,6 +1021,27 @@ LitVSOut LitVS(VSIn i)
         // A tattoo (on a character: own wetness set) only a hair, so it stays under the clothes.
         float d = length(o.rel);
         o.rel -= o.rel / max(d, 1e-3) * (i.nrm.w > 0.0 ? 0.0006 + d * 0.00025 : 0.01 + d * 0.0012);
+    }
+    o.strand = -1.0;
+    if ((uint)(i.mat + 0.5) == 19u && i.layer < -1.5) {
+        // A strand of hair (HairStrands.h): a ribbon along the hair (normal = its
+        // direction), turned to face the camera, as wide as a few real hairs (0.22 mm: each drawn strand stands for ~3,
+        // thinning to the tip) but never under ~0.7 pixel across; a hair drawn
+        // wider than it is keeps only its share of the pixels (see the GL shader).
+        float3 T = normalize(o.nrm);
+        float3 W = cross(T, -o.rel);
+        W = dot(W, W) > 1e-12 ? normalize(W) : float3(0.0, 1.0, 0.0);
+        float4 c0 = mul(gViewProj, float4(o.rel, 1.0)), c1 = mul(gViewProj, float4(o.rel + W * 0.001, 1.0));
+        float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
+        float halfW = 0.00011 * (1.0 - 0.55 * i.uv.y);
+        float drawn = max(halfW, 0.5 / max(pxPerM, 1e-3));
+        // Thinner than a pixel: whole strands drop out (each by its own number, the
+        // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
+        float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, i.uv.y));
+        float pick = frac(sin(dot(i.col.rgb, float3(127.1, 311.7, 74.7))) * 43758.5453);
+        if (pick > cover * 1.6) drawn = 0.0;
+        o.rel += W * (i.uv.x * drawn);
+        o.strand = 1.0;
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
@@ -1225,6 +1247,34 @@ float3 skinScatter(float3 Ngeo, float3 N, float3 L)
 // Realistic Skin Translucency", 2010): skin's diffusion profile as a sum of six
 // Gaussians, evaluated at s (distance through the skin, scaled). Red goes
 // furthest, so the glow through an ear is deep red-orange.
+// Hair (HF6): Marschner's R / TT / TRT lobes in Karis's fitted form (see the GL shader).
+float hairGauss(float b, float x) { return exp(-0.5 * x * x / (b * b)) / (2.5066283 * b); }
+float hairFresnel(float c) { float f0 = 0.046; float m = 1.0 - c; return f0 + (1.0 - f0) * m * m * m * m * m; }
+float3 hairLobes(float3 T, float3 V, float3 L, float3 absorb, float rough, out float3 scatter)
+{
+    float sinI = clamp(dot(L, T), -1.0, 1.0), sinO = clamp(dot(V, T), -1.0, 1.0);
+    float3 Lp = L - sinI * T, Vp = V - sinO * T;
+    float cosPhi = dot(Lp, Vp) * rsqrt(dot(Lp, Lp) * dot(Vp, Vp) + 1e-4);
+    float cosHalfPhi = sqrt(saturate(0.5 + 0.5 * cosPhi));
+    float cosThetaD = max(cos(0.5 * abs(asin(sinI) - asin(sinO))), 0.05);
+    float shift = 0.035, b = rough * rough;
+    float th = sinI + sinO;
+    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V))));
+    float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
+    float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
+    float f = hairFresnel(cosThetaD * sqrt(saturate(1.0 - h * h)));
+    float3 Tp = pow(max(absorb, 1e-4), 0.5 * sqrt(saturate(1.0 - h * h * a * a)) / cosThetaD);
+    S += hairGauss(0.5 * b, th - shift) * exp(-3.65 * cosPhi - 3.98) * (1.0 - f) * (1.0 - f) * Tp;
+    f = hairFresnel(cosThetaD * 0.5);
+    Tp = pow(max(absorb, 1e-4), 0.8 / cosThetaD);
+    S += hairGauss(2.0 * b, th - 4.0 * shift) * exp(17.0 * cosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * Tp;
+    float3 Nf = normalize(V - T * sinO + float3(0.0, 1e-5, 0.0));
+    float wrapL = saturate((dot(Nf, L) + 1.0) * 0.25);
+    float kajiya = 1.0 - abs(sinI);
+    scatter = absorb * (lerp(wrapL, kajiya, 0.33) * 1.3 / PI);
+    return S;
+}
+
 float3 skinTransmittance(float s)
 {
     float dd = -s * s;
@@ -1704,6 +1754,17 @@ LitOut LitPS(LitVSOut i)
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
         if (i.mat == 27u) // fur: the hair lies along u, not v
             strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
+    }
+    // A strand of hair (HairStrands.h): its direction came as the normal; the
+    // surface is the round fibre seen side on (uv.x runs across it, -1..1).
+    bool strandRibbon = i.strand > -0.5;
+    if (strandRibbon) {
+        strandT = N;
+        float3 B = cross(strandT, V);
+        B = dot(B, B) > 1e-10 ? normalize(B) : float3(0.0, 1.0, 0.0);
+        float3 front = cross(B, strandT);
+        float s = clamp(i.uv.x, -1.0, 1.0);
+        N = normalize(front * sqrt(1.0 - s * s) + B * s);
     }
     // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
     // wrinkle normals that show only where the face bunches up (Jimenez et al.,
@@ -2862,6 +2923,11 @@ LitOut LitPS(LitVSOut i)
             diffuse = diffuseColor / PI * wrap;
             NdotL = 1.0;
             spec = (0.085 * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * saturate(NdotLraw * 0.8 + 0.25); // silky
+        }
+        if (strandRibbon) {
+            float3 scatter;
+            spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.36, 0.26, wet), scatter) * (1.0 + 0.8 * wet);
+            diffuse = scatter;
         }
         if (fur) {
             // Fur: light wraps round and scatters through the coat (soft terminator,
