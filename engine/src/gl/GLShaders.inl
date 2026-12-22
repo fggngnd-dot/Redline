@@ -3447,7 +3447,14 @@ vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
     for (int k = 0; k < 3; ++k) {
         vec2 g = fract(mirrored + toCentre * (0.45 + 0.35 * float(k)));
         float w = pow(1.0 - clamp(length(0.5 - g) / 0.7071, 0.0, 1.0), 6.0);
-        vec3 s = texture(uBloom, g).rgb / 6.0;
+        // A ghost is an out-of-focus image of the bright lights: a wide blur, so a city's
+        // thousands of street lamps make a soft glow, not a mirrored map of orange dots.
+        vec3 s = texture(uBloom, g).rgb;
+        for (int j = 0; j < 8; ++j) {
+            float a = float(j) * 0.7854 + float(k);
+            s += texture(uBloom, g + vec2(cos(a), sin(a) * 1.78) * 0.045).rgb;
+        }
+        s /= 9.0 * 6.0;
         ghosts += max(s - 1.5, vec3(0.0)) * w * (k == 1 ? vec3(0.5, 0.7, 1.0) : vec3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;

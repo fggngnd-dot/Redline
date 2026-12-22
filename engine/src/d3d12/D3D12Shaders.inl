@@ -3343,7 +3343,13 @@ float3 lensDirtAndGhosts(float2 uv, float3 bloom)
     [unroll] for (int k = 0; k < 3; ++k) {
         float2 g = frac(mirrored + toCentre * (0.45 + 0.35 * k));
         float w = pow(1.0 - saturate(length(0.5 - g) / 0.7071), 6.0);
-        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb / 6.0;
+        // A ghost is an out-of-focus image of the bright lights: a wide blur (see GLShaders.inl).
+        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb;
+        [unroll] for (int j = 0; j < 8; ++j) {
+            float a = j * 0.7854 + k;
+            s += tSrc1.SampleLevel(sLinear, g + float2(cos(a), sin(a) * 1.78) * 0.045, 0).rgb;
+        }
+        s /= 9.0 * 6.0;
         ghosts += max(s - 1.5, 0.0) * w * (k == 1 ? float3(0.5, 0.7, 1.0) : float3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;
