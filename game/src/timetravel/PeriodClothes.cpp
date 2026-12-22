@@ -171,7 +171,12 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         if (cool)
             o.wear("overcoat", l.older ? pick(kCoats, rng) : pick(kLadiesCoats, rng));
     } else if (twenties() && (!l.older || rng.chance(0.75f))) {
-        // 1926: the low-waisted dress, straight from the shoulders, its skirt just below the knee.
+        // 1926: the low-waisted dress, straight from the shoulders, its skirt just below the knee, over
+        // stockings: rayon or silk in "nude" beiges and tans, grey or black for the older (own dice).
+        static const Dye kStockings[] = {{0.86f, 0.7f, 0.58f}, {0.8f, 0.62f, 0.5f}, {0.74f, 0.58f, 0.48f}, {0.9f, 0.76f, 0.64f}};
+        Random hose(hashOf(uint64_t(Random(rng).next()), 0x5704)); // (a copy: the outfit's own dice are untouched)
+        o.wear("stockings", l.older && hose.chance(0.5f) ? (hose.chance(0.5f) ? Dye{0.14f, 0.13f, 0.13f} : Dye{0.32f, 0.31f, 0.3f})
+                                                         : kStockings[hose.next() % 4]);
         o.wear("flats", shoes);
         o.wear("twenties_dress", l.older ? pick(kQuiet, rng) : pick(kDresses, rng));
         if (cold)

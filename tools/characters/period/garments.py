@@ -1118,9 +1118,15 @@ def flats(f):
     return shoe(f, "flat", upper)
 
 
-def socks(f, top, turn=False, colour=GREY):
-    """Socks: knitted, up to `top`; bobby socks have theirs turned down."""
+def socks(f, top, turn=False, colour=GREY, sheer=False):
+    """Socks: knitted, up to `top`; bobby socks have theirs turned down. `sheer`: a woman's stocking, the fine
+    knit of rayon or silk drawn up over the knee (the 1920s' short skirts put them on show)."""
     def rib(p):
+        if sheer:
+            p.cloth("cotton_jersey", colour, 0.04, 0.45, 0.98, 0.35)
+            r = 0.5 + 0.5 * np.sin(TAU * p.x / 0.0012)
+            p.dark *= (0.95 + 0.05 * r).astype(np.float32)
+            return
         p.cloth("cotton_jersey", colour, 0.12, 0.8, 0.95, 0.8)
         r = 0.5 + 0.5 * np.sin(TAU * p.x / 0.0045)
         p.h += (0.0005 * r).astype(np.float32)
@@ -1134,13 +1140,14 @@ def socks(f, top, turn=False, colour=GREY):
         p = p[p[:, 0] > 0]
         # The ankle only, not the foot in front of it.
         back = p[:, 1].min()
-        p = p[p[:, 1] < back + 0.105 + 0.10 * smooth(0.10, 0.05, y)]
+        if not sheer or y < 0.14:
+            p = p[p[:, 1] < back + 0.105 + 0.10 * smooth(0.10, 0.05, y)]
         c = 0.5 * (p.min(axis=0) + p.max(axis=0))
         r = hull_radius(p, c, a[:-1]) + off
         r = np.append(r, r[0])
         return np.column_stack([c[0] + np.sin(a) * r, np.full(len(a), y), c[1] + np.cos(a) * r])
-    ys = np.linspace(0.052, top, 12)
-    out = [Piece(np.array([ring(y, 0.0022) for y in ys]), rib, part="foot_l", wrap=True, lining={"v1": 1})]
+    ys = np.linspace(0.052, top, 30 if sheer else 12)
+    out = [Piece(np.array([ring(y, 0.0012 if sheer else 0.0022) for y in ys]), rib, part="foot_l", wrap=True, lining={"v1": 1})]
     if turn:
         k = [(top, 0.0022), (top + 0.003, 0.005), (top, 0.0075), (top - 0.020, 0.0085), (top - 0.040, 0.008), (top - 0.045, 0.0055)]
         out.append(Piece(np.array([ring(y, o) for y, o in k])[::-1], rib, part="foot_l", wrap=True, hide=False))
@@ -1153,6 +1160,11 @@ def bobby_socks(f):
 
 def dress_socks(f):
     return socks(f, 0.24)
+
+
+def stockings(f):
+    """1926: rayon or silk stockings, rolled or gartered just above the knee, under the knee-length dress."""
+    return socks(f, 0.60, False, (0.62, 0.5, 0.42), sheer=True)
 
 
 class Skin:
@@ -1612,7 +1624,7 @@ MEN = [("socks", dress_socks, "small"), ("oxfords", oxfords, "small"), ("shirt",
        ("straw_hat", straw_hat, "small"), ("cap", flat_cap, "small"),
        ("tunic", tunic, "past"), ("frock", frock, "past"), ("tunic_brass", tunic_brass, "past"), ("frock_brass", frock_brass, "past"),
        ("service_cap", service_cap, "past"), ("helmet", helmet, "past")]
-WOMEN = [("bobby_socks", bobby_socks, "small"), ("flats", flats, "small"), ("saddle_shoes", saddle_shoes, "small"),
+WOMEN = [("stockings", stockings, "past"), ("bobby_socks", bobby_socks, "small"), ("flats", flats, "small"), ("saddle_shoes", saddle_shoes, "small"),
          ("blouse", blouse, "top"), ("full_skirt", full_skirt, "bottom"), ("straight_skirt", straight_skirt, "bottom"),
          ("dress", dress, "bottom"), ("dress_dots", dress_dots, "bottom"), ("dress_gingham", dress_gingham, "bottom"), ("cardigan", cardigan, "top"),
          ("overcoat", overcoat, "top"), ("gloves", gloves, "small"), ("hat", small_hat, "small"),

@@ -81,7 +81,7 @@ int main()
     redline::TextureLibrary lib;
     registerHumanTextures(lib);
     wardrobe("fifties_men", 20);
-    wardrobe("fifties_women", 17);
+    wardrobe("fifties_women", 18);
 
     check(periodClothes(1955) && periodClothes(1905) && !periodClothes(0) && !periodClothes(1966) && !periodClothes(2055), "worn before 1966 only");
     const std::vector<PedLook> today = dressedLooks(DressTier::Hot);
@@ -128,7 +128,7 @@ int main()
     for (int year : {1926, 1871}) {
         setDressYear(year);
         int men = 0, hats = 0, modernish = 0, suits = 0, coatedSuits = 0, women = 0, womenHats = 0, longHair = 0;
-        int officers = 0, uniformed = 0, floor = 0, lowWaist = 0, cloches = 0, wrongYear = 0;
+        int officers = 0, uniformed = 0, floor = 0, lowWaist = 0, cloches = 0, wrongYear = 0, bareShins = 0;
         const std::vector<PedLook> looks = dressedLooks(DressTier::Mild);
         for (size_t i = 0; i < looks.size(); ++i) {
             const PedLook& l = looks[i];
@@ -141,10 +141,11 @@ int main()
                 uniformed += year == 1871 ? wears(c, {"frock"}) && wears(c, {"helmet"}) && wears(c, {"frock_brass"})
                                           : wears(c, {"tunic"}) && wears(c, {"service_cap"}) && wears(c, {"tunic_brass"});
             }
-            wrongYear += year == 1871 ? wears(c, {"tunic", "service_cap", "twenties_dress", "cloche"}) : wears(c, {"frock", "helmet", "long_skirt"});
+            wrongYear += year == 1871 ? wears(c, {"tunic", "service_cap", "twenties_dress", "cloche", "stockings"}) : wears(c, {"frock", "helmet", "long_skirt"});
             if (c.wardrobe == "fifties_women") {
                 floor += wears(c, {"long_skirt"});
                 lowWaist += wears(c, {"twenties_dress"});
+                bareShins += wears(c, {"twenties_dress"}) && !wears(c, {"stockings"});
                 cloches += wears(c, {"cloche"});
             }
             modernish += wears(c, {"jeans", "plaid_shirt", "sport_shirt", "bobby_socks", "saddle_shoes", "full_skirt"}) && !wears(c, {"overalls"});
@@ -170,6 +171,7 @@ int main()
         if (year == 1926) {
             check(lowWaist * 3 >= women, "1926: the low-waisted dress on many women (the rest in uniform, or blouse and skirt)", lowWaist);
             check(cloches * 10 >= women * 3, "1926: cloches", cloches);
+            check(bareShins == 0, "1926: stockings under every knee-length dress", bareShins);
         }
         if (year == 1871) {
             check(floor == women, "1871: every skirt to the instep", floor);
