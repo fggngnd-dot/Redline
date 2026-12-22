@@ -10,3 +10,4 @@ misery-map | Misery on the pause map: its towns, state highways and country road
 lancing-river-bridge | Lancing's main street crossing the Grand River on its bridge, the riverside street beyond | --state mittengan --nopeople --notraffic --hour 12 --month 7 --camera -770 6 500 0 -8 | at=30
 st-lose-arch | St. Lose from its bluffs at dusk: the brick downtown, The River Arch on the levee and the Big Muddy beyond | --state misery --nopeople --hour 18 --month 9 --camera 7050 160 250 0 -12 | at=30
 st-lose-street | A downtown St. Lose street of brick and terracotta | --state misery --nopeople --hour 18 --month 9 --camera 7183 2 -140 0 14 | at=30
+st-lose-across-the-river | St. Lose from across the Big Muddy: The River Arch framing the Old Courthouse's dome, riverboats at the wharf | --state misery --nopeople --hour 18 --month 9 --camera 7040 30 -900 182 2 | at=30

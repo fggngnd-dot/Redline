@@ -58,11 +58,18 @@ the network is worked out again without it, so every town is still joined.
 **St. Lose** (`World::cityBlock`) is laid out the way river cities on the Mississippi grew, St. Louis
 above all: a downtown of brick and terracotta, ten to twenty floors with the odd tower past thirty,
 on the right bank back from a park on the levee, where **The River Arch** stands (a 192 m stainless
-catenary on the real arch's published curve, our own model); Midtown round it; warehouses at The
+catenary on the real arch's published curve, our own model) with a walk on its axis, broad
+stairs down the levee to the water and two sternwheel riverboats moored at the wharf. Up the hill on
+the same axis stands **The Old Courthouse** (a Greek Revival cross under an iron dome), so from
+across the river the arch frames its dome. Wharf Street and Ferry Street run along both banks. Then
+Midtown round it; warehouses at The
 Landing up the bank and the North Bank Yards across the water; then the red-brick flats and corner
 shops of Old Brick, a great park upstream (Mound Park) and bungalow streets on the edge. Only the
 low ground at the mouth is brought to street level (`Island::FlatArea::lowOnly`); the bluffs round
-it keep their shape and their woods. Every eighth street bridges the Big Muddy. The place name shows
+it keep their shape and their woods. The city doesn't end in a hard line of full blocks: a block on
+its own (a strip of low ground along the shore) is left as country, and the edge blocks thin into
+houses on yards with their sheds and trees (`World::cityEdges`). Every eighth street bridges the Big
+Muddy. The place name shows
 the quarter ("St. Lose - Downtown").
 
 Each has its own woods and ground cover (`trees/Species.cpp` `chooseSpecies` / `coniferShare`):
