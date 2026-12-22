@@ -94,7 +94,8 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         const GameDate d = h.date();
         char date[64];
         std::snprintf(date, sizeof date, "%s %d%s", d.monthName(), d.dayOfMonth(), h.licence() ? "  -  licensed" : "");
-        m_hud.shadowedText(date, {screen.x - 42.0f * s, top * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
+        if (showDate)
+            m_hud.shadowedText(date, {screen.x - 42.0f * s, top * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
         if (huntingGun || h.senseOn())
             m_hud.shadowedText(h.seasonsToday(), {screen.x - 42.0f * s, (top + 24.0f) * s}, 18.0f * s, Rgba::white(0.7f),
                                TextAlign::Right);

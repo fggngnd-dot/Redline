@@ -44,6 +44,8 @@ LooseSpec looseSpec(StreetPropKind k)
     case StreetPropKind::BikeRack: return {{0.55f, 0.0f, 0.06f}, 0.85f, 20.0f};
     case StreetPropKind::Mailbox: return {{0.3f, 0.0f, 0.27f}, 1.25f, 60.0f};
     case StreetPropKind::TrashBags: return {{0.4f, 0.0f, 0.35f}, 0.6f, 12.0f};
+    case StreetPropKind::StopSign:
+    case StreetPropKind::StopSignYellow: return {{0.25f, 0.0f, 0.04f}, 2.2f, 15.0f};
     default: return {{0.3f, 0.0f, 0.3f}, 1.0f, 50.0f};
     }
 }
@@ -79,6 +81,8 @@ float PropKnocks::breakSpeed(StreetPropKind kind)
     case StreetPropKind::Pallets: return 2.0f;
     case StreetPropKind::Newsboxes: return 2.0f;   // chained together, not bolted
     case StreetPropKind::ParkingMeter: return 3.0f; // the post bends at the base
+    case StreetPropKind::StopSign:
+    case StreetPropKind::StopSignYellow: return 3.0f; // a pipe in the ground
     case StreetPropKind::BikeRack: return 3.5f;
     case StreetPropKind::Bench: return 3.5f;
     case StreetPropKind::Mailbox: return 4.0f;     // four anchor bolts shear

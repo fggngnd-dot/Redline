@@ -3,6 +3,7 @@
 #include "IndustrialYards.h"
 #include "Random.h"
 #include "WorldMeshes.h"
+#include "springfield/Square.h"
 
 #include <algorithm>
 
@@ -36,8 +37,8 @@ BuildingInfo catalogEntry(const BlockPlan& block, const Lot& lot)
         return info;
     }
 
-    const bool street[4] = {lot.z0 < block.z0 + kSidewalk + 0.5f, lot.z1 > block.z1 - kSidewalk - 0.5f,
-                            lot.x0 < block.x0 + kSidewalk + 0.5f, lot.x1 > block.x1 - kSidewalk - 0.5f};
+    const bool street[4] = {lot.z0 < block.z0 + kSidewalk + 0.5f || (lot.open & 1), lot.z1 > block.z1 - kSidewalk - 0.5f || (lot.open & 2),
+                            lot.x0 < block.x0 + kSidewalk + 0.5f || (lot.open & 4), lot.x1 > block.x1 - kSidewalk - 0.5f || (lot.open & 8)};
     int sides = 0, first = -1;
     for (int i = 0; i < 4; ++i)
         if (street[i]) {
@@ -64,6 +65,13 @@ BuildingInfo catalogEntry(const BlockPlan& block, const Lot& lot)
     info.floors = shape.floors;
     info.glass = shape.glass;
     const DistrictKind d = block.style;
+
+    if (lot.front != Front::None) { // the square's own buildings
+        info.use = info.floors >= 5 ? Use::Office : Use::MixedUse;
+        info.room = Room::Office;
+        info.facade = springfield::frontLook(lot).facade;
+        return info;
+    }
 
     if (lot.shop != ShopKind::None) {
         info.use = Use::CornerShop;

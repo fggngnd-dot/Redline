@@ -2,8 +2,12 @@
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
 #include <chrono>
+#include <optional>
 // A profiler section for one part of the step (shows in hitch logs and live stats).
 #define RL_SIM_SCOPE(name) redline::profile::Scope simSection_(name)
+// A section that isn't one block: started and ended by hand (std::optional holds the Scope).
+#define RL_SIM_SECTION_BEGIN(var, name) std::optional<redline::profile::Scope> var; var.emplace(name)
+#define RL_SIM_SECTION_END(var) var.reset()
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
@@ -1983,13 +1987,9 @@ void Simulation::step(const SimInput& rawInput)
     else if (fightEnabled && input.enterExit && !m_playerCar && !inExcavator() && m_fight->takesGrabKey())
         m_fightGrab = true;  // grab, shove, slam (fight/)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
-        { RL_SIM_SCOPE("sim: get in or out"); getInOrOut(); }
-    {
-        RL_SIM_SCOPE("sim: excavator");
-        stepExcavatorRide(input);
-        stepExcavatorBodies();
-    }
-    lookAround(input);
+        getInOrOut();
+    { RL_SIM_SCOPE("sim: excavator"); stepExcavatorRide(input); stepExcavatorBodies(); }
+    { RL_SIM_SCOPE("sim: look around"); lookAround(input); }
     { RL_SIM_SCOPE("sim: power"); stepPower(input); }
     { RL_SIM_SCOPE("sim: boat damage"); stepBoatDamage(); }
     { RL_SIM_SCOPE("sim: wildlife"); stepWildlife(input); }
@@ -2073,7 +2073,7 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 f = m_player->feet();
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
-    { RL_SIM_SCOPE("sim: combat before"); m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time)); }
+    { RL_SIM_SCOPE("sim: combat"); m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time)); }
     { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
@@ -2084,7 +2084,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
     {
-        RL_SIM_SCOPE("sim: combat after player");
+        RL_SIM_SCOPE("sim: combat");
         m_combat->afterPlayer(*m_player, m_playerCar);
         m_combat->dummies().beforePhysics(kStep);
     }
@@ -2113,8 +2113,7 @@ void Simulation::step(const SimInput& rawInput)
         { RL_SIM_SCOPE("sim: speaking"); playerSpeaks(input.antagonize); }
 
     // Keep solid ground under the player, and ahead of a fast car.
-    {
-    RL_SIM_SCOPE("sim: collision loading");
+    RL_SIM_SECTION_BEGIN(collisionSection, "sim: collision");
     if (m_playerCar) {
         const glm::vec3 p = m_playerCar->current.position, v = m_playerCar->vehicle->state().velocity;
         m_collision->update({p, p + v * 1.5f});
@@ -2127,15 +2126,17 @@ void Simulation::step(const SimInput& rawInput)
     } else {
         m_collision->update({m_player->feet()});
     }
-    }
+    RL_SIM_SECTION_END(collisionSection);
 
-    if (beforePhysicsStep)
-        { RL_SIM_SCOPE("sim: lift towers"); beforePhysicsStep(kStep); }
+    if (beforePhysicsStep) {
+        RL_SIM_SCOPE("sim: lifts"); // (main.cpp's hook: the towers' lifts)
+        beforePhysicsStep(kStep);
+    }
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
     { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
-    { RL_SIM_SCOPE("sim: combat after"); m_combat->afterPhysics(*m_player); }
+    { RL_SIM_SCOPE("sim: combat"); m_combat->afterPhysics(*m_player); }
     // Grenades, charges and rockets that went off: a blast sized by the charge
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
@@ -2146,7 +2147,8 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: bikes after"); stepBikesAfter(); }
     if (m_playerBoat)
         m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
-    { RL_SIM_SCOPE("sim: deck"); stepDeck(); }
+    RL_SIM_SECTION_BEGIN(deckSection, "sim: deck + swim");
+    stepDeck();
     m_boatPrompt.clear();
     if (water::Boat* deck = m_boats->byId(m_deckBoatId)) {
         const glm::vec3 helm = m_boats->standPosition(*deck);
@@ -2159,7 +2161,7 @@ void Simulation::step(const SimInput& rawInput)
         if (const water::Boat* b = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f))
             m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
-        { RL_SIM_SCOPE("sim: swimming"); stepSwimming(input); }
+        stepSwimming(input);
     if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
         // Fell through the world before its collision loaded: back to the nearest dry land.
         const glm::vec3 f = m_player->feet();
@@ -2171,6 +2173,7 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
+    RL_SIM_SECTION_END(deckSection);
     { RL_SIM_SCOPE("sim: cars after"); m_cars->afterPhysics(kStep); }
     // The people in the traffic: in their seats where the cars went.
     {
@@ -2183,6 +2186,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     { RL_SIM_SCOPE("sim: snow tracks"); stepSnowTracks(); }
     { RL_SIM_SCOPE("sim: car snow"); stepCarSnow(); }
+    RL_SIM_SECTION_BEGIN(fireSection, "sim: car fires + player car");
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -2228,11 +2232,13 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCarVelocity = v;
         }
     }
+    RL_SIM_SECTION_END(fireSection);
     { RL_SIM_SCOPE("sim: parked cars"); m_cars->updateParked(*m_world, m_player->feet()); }
     { RL_SIM_SCOPE("sim: destruction"); stepDestruction(); }
     { RL_SIM_SCOPE("sim: construction"); stepConstruction(); }
     { RL_SIM_SCOPE("sim: reactor"); stepReactor(input); }
 
+    RL_SIM_SECTION_BEGIN(tailSection, "sim: law, calls, props");
     // Traffic law: how the player is driving (TrafficLaw.h). The police only
     // care if one of them sees it (services/TrafficStops.cpp).
     if (m_playerCar) {
@@ -2338,6 +2344,7 @@ void Simulation::step(const SimInput& rawInput)
         ++i;
     }
     ++m_propCounter;
+    RL_SIM_SECTION_END(tailSection);
 }
 
 // ---- Hand-to-hand fighting -------------------------------------------------------------

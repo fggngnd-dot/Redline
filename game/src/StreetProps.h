@@ -22,6 +22,8 @@ enum class StreetPropKind {
     // Shy Town set dressing (look step 11): modelled and baked in Blender by
     // tools/blender/make_street_props.py, kept in assets/models/redline_props.
     Dumpster, Newsboxes, ParkingMeter, BikeRack, TrashBags, Mailbox, Pallets,
+    // Springfield only (springfield/StreetDressing): yellow until 1954, red since.
+    StopSign, StopSignYellow,
     Count
 };
 
@@ -58,6 +60,10 @@ std::array<redline::MeshData, size_t(StreetPropKind::Count)> loadStreetPropModel
 // than streetPropDetailDistance (and used if a model's files are missing).
 redline::MeshData streetPropSimpleMesh(StreetPropKind kind);
 float streetPropDetailDistance(StreetPropKind kind);
+
+// The model to draw for a kind in this world: the year's own in Springfield's
+// past, or false to use the ones above.
+bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out);
 
 // Height of a street lamp's light above the ground (for the glowing bulb).
 constexpr float kStreetLampLightHeight = 3.35f;
