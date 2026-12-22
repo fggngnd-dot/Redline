@@ -1,13 +1,13 @@
 #include "places/PlaceArt.h"
 
 #include "Random.h"
+#include "SignFont.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
-#include <redline/Font.h>
 #include <redline/Log.h>
 #include <string>
 #include <vector>
@@ -19,11 +19,9 @@ namespace {
 constexpr int kSheet = 2048;
 std::array<ArtRef, size_t(ArtId::Count)> g_art{};
 
-enum Face { Bold, Wide, Script, Serif, Tall };
-
 struct Canvas {
     std::vector<uint8_t>& img;
-    const std::array<redline::Font, 5>& fonts;
+    const FaceFonts& fonts;
     int x0, y0, w, h; // the cell
 
     void fill(int ax, int ay, int bx, int by, uint32_t rgb) const
@@ -373,16 +371,21 @@ std::vector<Item> items()
     return v;
 }
 
+// Packets, tins and money are printed goods, not signs: they keep their own type.
+bool printedGoods(ArtId id)
+{
+    const int label = int(id) - int(ArtId::LabelLazys);
+    return (label >= 0 && label < kProductLabelCount) || id == ArtId::CigaretteRack || id == ArtId::CashBand ||
+           id == ArtId::CashTop;
+}
+
 } // namespace
 
 void registerPlaceArt(redline::TextureLibrary& library)
 {
-    const char* files[5] = {"fonts/anton/Anton-Regular.ttf", "fonts/archivoblack/ArchivoBlack-Regular.ttf",
-                            "fonts/lobster/Lobster-Regular.ttf", "fonts/abrilfatface/AbrilFatface-Regular.ttf",
-                            "fonts/bebasneue/BebasNeue-Regular.ttf"};
-    std::array<redline::Font, 5> fonts;
-    for (int i = 0; i < 5; ++i)
-        fonts[size_t(i)].load(redline::assetPath(files[i]));
+    FaceFonts signFonts, printFonts;
+    loadFaces(signFonts);
+    loadFaces(printFonts, false);
     auto pixels = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(255));
     // Shelf packing: tallest first.
     std::vector<Item> list = items();
@@ -420,7 +423,7 @@ void registerPlaceArt(redline::TextureLibrary& library)
         }
         const int x = shelf->x, y = shelf->y;
         shelf->x += it.w + pad;
-        Canvas c{*pixels, fonts, x, y, it.w, it.h};
+        Canvas c{*pixels, printedGoods(it.id) ? printFonts : signFonts, x, y, it.w, it.h};
         it.paint(c);
         ArtRef& r = g_art[size_t(int(it.id))];
         r.layer = layer;

@@ -73,6 +73,8 @@ add_library(RedlineEngine STATIC
     src/audio/Reverb.cpp
     include/redline/Music.h
     src/audio/Music.cpp
+    include/redline/AudioStream.h
+    src/audio/AudioStream.cpp
     src/audio/miniaudio.c
     # OpenGL renderer (all platforms; the fallback on Windows)
     src/gl/GL.cpp

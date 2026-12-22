@@ -19,7 +19,7 @@ engine work may use AI as normal.
 | Sounds | Real recordings, CC0 or commercial-OK (Freesound and others), our own | Cut by `tools/sounds/` into `assets/sounds/**/*.flac`, credited in `assets/sounds/CREDITS.md` |
 | Music | Real instrument samples and recordings of real hardware (drum machines and synths count) | `tools/music/` |
 | Voices | Real voice takes only (lines have voice slots and recording scripts in `assets/voice/` and `docs/voice/`); subtitles until a take exists | |
-| Fonts | Google Fonts (OFL), including Atkinson Hyperlegible for accessibility | Downloaded at configure time |
+| Fonts | Oswald for every sign (picked in one place, `game/src/SignFont.h`); other Google Fonts (OFL) for packets, banknotes and menus, including Atkinson Hyperlegible for accessibility | Downloaded at configure time |
 | Screenshots in `docs/` and this wiki | Only frames the game draws | The README shots job; `tools/readme/check_images.py` checks every picture |
 
 ## Rules
