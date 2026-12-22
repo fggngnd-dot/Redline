@@ -76,12 +76,29 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     both("eye-left-opened-up", "eye-right-opened-up", f * 0.45f);
     add("mouth-depression", f * 0.25f);
 
-    // Talking: syllables about 5 a second, jaw and lips.
+    // Talking: about eight sounds a second, each with its own mouth, in phrases with a breath between them.
     if (in.talk > 0.0f) {
-        const float syl = 0.5f + 0.5f * std::sin(s.time * 31.0f + 2.0f * std::sin(s.time * 7.3f));
-        add("mouth-open", in.talk * syl * 0.45f);
-        add("mouth-pursing", in.talk * (1.0f - syl) * 0.3f * drift(s.seed, 9, s.time * 3.0f));
-        add("mouth-part-later", in.talk * 0.15f);
+        const float beat = s.time * 8.0f + 0.7f * std::sin(s.time * 3.1f); // never quite regular
+        const uint32_t sound = uint32_t(beat);
+        const uint32_t word = sound / 14u; // a phrase, then two or three beats of quiet
+        const uint32_t quiet = 2u + uint32_t(hash01(s.seed + 21u, word) * 2.0f);
+        if (sound % 14u < 14u - quiet) {
+            const float r = hash01(s.seed + 31u, sound), loud = in.talk * (0.90f + 0.50f * hash01(s.seed + 41u, sound));
+            if (r < 0.24f) { // m, b, p: the lips meet
+                add("mouth-compression", loud * 0.25f);
+            } else if (r < 0.50f) { // ah
+                add("mouth-open", loud * 0.42f);
+            } else if (r < 0.68f) { // ee, s: narrow and wide
+                add("mouth-open", loud * 0.10f);
+                add("mouth-retraction", loud * 0.28f);
+            } else if (r < 0.86f) { // oh, oo: round
+                add("mouth-open", loud * 0.22f);
+                add("mouth-pursing", loud * 0.55f);
+            } else { // f, v, t: barely parted
+                add("mouth-part-later", loud * 0.18f);
+            }
+        }
+        both("eyebrows-left-up", "eyebrows-right-up", in.talk * 0.45f * std::max(0.0f, drift(s.seed, 12, s.time * 1.6f) - 0.55f) * 2.0f); // stress on a word
     }
 
     // A smile on purpose (for the camera): mouth corners up and the cheeks lift into the eyes.
@@ -148,7 +165,8 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     for (size_t u = 0; u < target.size(); ++u) {
         const float goal = std::clamp(target[u], 0.0f, 1.0f);
         const bool lid = rig.units[u].name.rfind("eye-", 0) == 0 && rig.units[u].name.find("closure") != std::string::npos;
-        const float rate = lid ? 60.0f : 6.0f; // blinks are instant, moods ease
+        const bool speech = in.talk > 0.0f && rig.units[u].name.rfind("mouth-", 0) == 0;
+        const float rate = lid ? 60.0f : speech ? 20.0f : 6.0f; // blinks are instant, speech is quick, moods ease
         s.weight[u] += (goal - s.weight[u]) * std::min(1.0f, dt * rate);
     }
 }

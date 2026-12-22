@@ -792,6 +792,35 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     m_cameraBlend = std::clamp(m_cameraBlend + (phoneCamera != 0 ? dt : -dt) / 0.25f, 0.0f, 1.0f);
     if (m_cameraBlend <= 0.0f)
         m_cameraMode = 0;
+    // At ease: the captured idles were people of other proportions, and on him their knees and elbows stay bent.
+    // Legs (and empty arms) hang straighter, then the hips move so the feet stay where they were, flat on the ground.
+    {
+        using namespace redline::physics;
+        const float still = 1.0f - std::clamp(speed / 0.6f, 0.0f, 1.0f);
+        const bool busy = fightStance.mode != fight::Stance::Mode::Off || diceStance.mode != dice::DiceStance::Mode::Off || m_takedown > 0.0f;
+        const float goal = nowGrounded && !busy && !body.frozen && motion::available() ? still * (1.0f - m_crouchBlend) : 0.0f;
+        m_atEase += (goal - m_atEase) * std::min(1.0f, dt * 6.0f);
+        if (m_atEase > 0.01f) {
+            const glm::quat rest(1.0f, 0.0f, 0.0f, 0.0f), level(1.0f, 0.0f, 0.0f, 0.0f);
+            std::array<BoneTransform, BoneCount> was, now;
+            m_rig.poseToWorld(pose, glm::vec3(0.0f), level, was);
+            // Hips level (they keep their heading, and the spine keeps its own line), so the legs come down under him.
+            const glm::quat hips = pose.local[Pelvis];
+            const glm::vec3 ahead = hips * glm::vec3(0.0f, 0.0f, 1.0f);
+            const glm::quat heading = glm::angleAxis(std::atan2(ahead.x, ahead.z), glm::vec3(0.0f, 1.0f, 0.0f));
+            pose.local[Pelvis] = glm::slerp(hips, heading, 0.75f * m_atEase);
+            pose.local[Spine] = glm::normalize(glm::inverse(pose.local[Pelvis]) * hips * pose.local[Spine]);
+            for (const int b : {ThighL, ShinL, FootL, ThighR, ShinR, FootR})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.70f * m_atEase);
+            if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
+                for (const int b : {ForeArmL, ForeArmR})
+                    pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.45f * m_atEase);
+            m_rig.poseToWorld(pose, glm::vec3(0.0f), level, now);
+            glm::vec3 shift = 0.5f * (was[FootL].position + was[FootR].position - now[FootL].position - now[FootR].position);
+            shift.y = m_rig.restJoint(FootL).y - std::min(now[FootL].position.y, now[FootR].position.y);
+            pose.pelvisOffset += glm::vec3(shift.x, shift.y, shift.z) * m_atEase;
+        }
+    }
     motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)
     if (m_cameraMode != 0)
         motion::applyPhoneCamera(m_cameraMode, selfiePose, m_time, phoneCameraAt, m_rig, pose, m_controller.position(),
