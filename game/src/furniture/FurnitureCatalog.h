@@ -30,6 +30,9 @@ struct MovingPart {
     glm::vec3 lo{0.0f}, hi{0.0f};     // its box, shut (from the model file; lo == hi: not known)
     static constexpr int kAnySeat = 1000; // `seat` of a cushion (or a bed's duvet) under every seat
 
+    int tips = -1;                    // a tip-up seat (cinema): it stands up (open) unless someone sits on this seat
+    float lumens = 0.0f, kelvin = 2700.0f; // over 0: a lamp or a screen (glow_...), lit when `open`; its light sits at `pivot`
+
     // What E does to it ("open the door", "turn the tap"), from its name; null: nothing by hand (a cushion, a
     // chair that swivels under you, a part that only rides on another).
     const char* action(bool opened) const;
@@ -74,6 +77,8 @@ struct Piece {
     std::string gltf;   // full path
     std::string shared; // full path of the _shared folder
     std::vector<MovingPart> moving;
+    std::vector<float> resting() const; // how far open each moving part is left alone: shut, but its lamps lit and its tip-up seats up
+    std::vector<float> rest;            // (the same, worked out once: scanCatalogue)
     std::vector<SolidBox> boxes;
     std::vector<Seat> seats;
     std::vector<SoftPart> soft;

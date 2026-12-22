@@ -31,6 +31,9 @@ public:
     // The homes' pieces from the hand-built catalogue (after stream.update), and the soft shade under them.
     void drawPieces(const PlaceSystem& places, furniture::FurnitureStream& stream, const glm::vec3& viewPos,
                     std::vector<redline::MeshInstance>& out) const;
+    // Their lit lamps and screens.
+    void lightPieces(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos,
+                     std::vector<redline::LocalLight>& out) const;
     void shadePieces(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos,
                      std::vector<redline::GroundOccluder>& out) const;
     // Adds the HUD to renderer.overlay (after the other HUDs have filled it).

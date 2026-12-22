@@ -70,6 +70,10 @@ target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
 add_executable(RedlineFurnitureChecks FurnitureChecks.cpp)
 target_link_libraries(RedlineFurnitureChecks PRIVATE RedlineGame)
 
+# Tries every door, lamp and seat of a furniture folder as a player would.
+add_executable(RedlineFurnitureTryout FurnitureTryout.cpp)
+target_link_libraries(RedlineFurnitureTryout PRIVATE RedlineGame)
+
 # Hand-to-hand fighting: styles and combos, fight poses, punches landing,
 # brawlers hitting back (yellow HUD arrows), disarms, dropped guns going off.
 add_executable(RedlineFightChecks FightChecks.cpp)

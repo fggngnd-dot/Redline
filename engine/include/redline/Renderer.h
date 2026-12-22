@@ -237,6 +237,9 @@ struct LocalLight {
     glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
     float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
     float cosInner = -2.0f;        // ... where it reaches full brightness
+    // cosOuter = kRoomLamp: a lamp inside a room (Renderer::indoorVolumes). It lights that room and what stands
+    // in it, and nothing outside; the other lights do the reverse.
+    static constexpr float kRoomLamp = -2.2f;
     // Line lights (neon tubes): non-zero = the light runs from position -
     // lineHalf to position + lineHalf, lit from the nearest point along it
     // (highlights from the point nearest the reflection: streaks on wet

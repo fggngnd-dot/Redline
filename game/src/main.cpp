@@ -8504,6 +8504,7 @@ int run(int argc, char** argv, bool timeTravel)
             redline::profile::Scope furnitureScope("draw list: furniture");
             furnitureStream.update(renderer, furnitureRoom && frame < 3);
             placesView->drawPieces(*places, furnitureStream, viewPos, instances);
+            placesView->lightPieces(*places, furnitureStream, viewPos, renderer.localLights);
             bool furnished = true;
             if (opt.furnitureBench && furnitureRoom && frame >= kShootStart) {
                 furnished = furnitureBench.shown(frame - kShootStart, renderer.stats().gpuFrameMs, renderer.stats().triangles);
@@ -9495,6 +9496,7 @@ int run(int argc, char** argv, bool timeTravel)
                     frameEnv.exposure = 1.0f;
                     frameEnv.exposureKey = opt.indoorKey;
                 }
+                renderer.autoExposureStrength = cameraIndoors ? 0.3f : 0.65f; // ...and a dark floor doesn't wash the furniture out
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     if (!cameraIndoors) // no drops in the living room
@@ -9511,9 +9513,12 @@ int run(int argc, char** argv, bool timeTravel)
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
-            for (const auto& [at, file] : opt.screenshots)
+            for (const auto& [at, file] : opt.screenshots) {
                 if (at == frame)
                     renderer.screenshotPath = file;
+                if (!opt.furnish.empty() && at >= frame && at < frame + 10)
+                    renderer.resetExposure = true; // a picture of the furniture: at its settled exposure
+            }
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling)

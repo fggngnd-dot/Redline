@@ -1621,6 +1621,18 @@ static const bool kNoLocalLights = false;
 // energy but lowers the peak, which is what made glass and wet streets glare.
 static const float kLampRadius = 0.2;
 
+// A lamp in a room (LocalLight::kRoomLamp) lights that room only; the rest light the world outside.
+static bool gInRoom = false;
+static float3 gRoomLo = 0.0, gRoomHi = 0.0; // the room's box, from the point
+bool lightReaches(uint li, float3 rel)
+{
+    float mark = asfloat(gLights[li * 3u + 1u]).w;
+    bool lamp = mark < -2.1 && mark > -2.4;
+    if (lamp != gInRoom) return false;
+    float3 to = asfloat(gLights[li * 3u]).xyz - rel;
+    return !lamp || (all(to > gRoomLo - 0.05) && all(to < gRoomHi + 0.05));
+}
+
 float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
@@ -1630,6 +1642,7 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     for (uint k = 0; k < cl.y; ++k) {
         float3 L;
         uint li = gridUint(cl.x + k, (uint)gLightGrid.y);
+        if (!lightReaches(li, rel)) continue;
         float3 radiance = lightAt(li, rel, L);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
@@ -2353,6 +2366,8 @@ LitOut LitPS(LitVSOut i)
         if (!textured) roughness = 0.7;
     } else if (i.mat == MAT_EMISSIVE) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
+        if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 4194304u) != 0u) // a lamp or a screen that switches on and off
+            emissive = albedo * drawParams.x;
     } else if (i.mat == MAT_LIGHTSPRITE) {
         float r = length(i.uv);
         if (r > 1.0 || gNightLights < 0.02) discard;
@@ -2852,7 +2867,7 @@ LitOut LitPS(LitVSOut i)
     float3 roomLight = indoorLight(i.rel); // a known room: its own light, whatever stands in it
     if (i.mat == MAT_INTERIOR && !any(roomLight > 0.0)) roomLight = float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid);
     bool indoors = any(roomLight > 0.0);
-    bool roomMirror = false;
+    float roomMirror = 0.0;
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
@@ -2869,10 +2884,16 @@ LitOut LitPS(LitVSOut i)
         shine *= saturate(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao); // creases don't gleam (Lagarde 2014)
 #ifndef PROBE
         // A mirror (or polished chrome): the composite pass adds what it reflects, as it can see what stands about.
-        roomMirror = metal > 0.9 && roughness < 0.12 && gReflections > 0.0;
-        if (roomMirror) shine = 0.0;
+        // (Bit by bit as it gets smoother: chrome's own smears cross any hard limit and showed as blotches.)
+        roomMirror = metal > 0.9 && gReflections > 0.0 ? 1.0 - smoothstep(0.08, 0.26, roughness) : 0.0;
+        float mirrored = saturate(luminance(f0 * roomBrdf.x + roomBrdf.y) * gReflections);
+        shine *= (1.0 - roomMirror) / max(1.0 - mirrored * roomMirror, 0.05); // (what it mirrors is mixed in over this)
 #endif
-        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive;
+        gInRoom = true;
+        gRoomLo = roomLo;
+        gRoomHi = roomHi;
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive +
+                localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (i.mat == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
@@ -2993,7 +3014,7 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    if (indoors && !roomMirror) reflectWeight = 0.0;
+    if (indoors) reflectWeight *= roomMirror;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
@@ -3061,6 +3082,13 @@ LitOut LitPS(LitVSOut i)
             // Tinted car glass: the cabin shows through, darkened.
             color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
             paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+        }
+        if (indoors && i.mat != MAT_CARGLASS) {
+            // Clear glass in a room: what is behind it, and the room on top of that. Darker glass lets less through.
+            float through = lerp(0.70, 0.95, saturate(luminance(albedo) * 1.15));
+            float shine = min(Fp * 1.8, 1.0) * lerp(0.5, 1.0, ao); // (its two faces; less of the room reaches under a table top)
+            paneAlpha = 1.0 - through * (1.0 - shine);
+            color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.3) * roomLight / max(paneAlpha, 0.02);
         }
         reflectWeight = 0.0;
     }

@@ -105,6 +105,13 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
                 p.axis = glm::normalize(p.axis);
                 out.moving.push_back(p);
             }
+        } else if (word == "lamp") {
+            MovingPart p;
+            p.kind = MovingPart::Kind::Slide;
+            ok = bool(in >> p.node) && readVec(in, p.pivot) && bool(in >> p.lumens >> p.kelvin) && p.lumens > 0.0f && p.kelvin >= 1000.0f &&
+                 p.kelvin <= 20000.0f;
+            if (ok)
+                out.moving.push_back(p);
         } else if (word == "box") {
             SolidBox b;
             ok = readVec(in, b.centre) && readVec(in, b.half) && b.half.x > 0.0f && b.half.y > 0.0f && b.half.z > 0.0f;
@@ -205,6 +212,11 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         if (n >= 1 && size_t(n) <= out.seats.size())
             p.seat = n - 1;
     }
+    // seat_2: a cinema seat that tips up when nobody is on the second seat.
+    for (MovingPart& p : out.moving)
+        if (p.kind == MovingPart::Kind::Hinge && p.node.size() == 6 && p.node.starts_with("seat_") && p.node[5] >= '1' && p.node[5] <= '9' &&
+            size_t(p.node[5] - '1') < out.seats.size())
+            p.tips = p.node[5] - '1';
     // Parts that ride on others: a part that doesn't move by itself gets an entry that stays still.
     auto part = [&](const std::string& node) {
         for (size_t i = 0; i < out.moving.size(); ++i)
@@ -279,9 +291,13 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
 
 const char* MovingPart::action(bool opened) const
 {
-    if (seat >= 0 || open == closed)
-        return nullptr;
     const auto is = [&](const char* word) { return node.find(word) != std::string::npos; };
+    if (lumens > 0.0f && !openWords.empty())
+        return (opened ? shutWords : openWords).c_str();
+    if (lumens > 0.0f)
+        return is("screen") ? (opened ? "switch it off" : "switch it on") : (opened ? "switch the lamp off" : "switch the lamp on");
+    if (seat >= 0 || tips >= 0 || open == closed)
+        return nullptr;
     if (!openWords.empty() && !swivels())
         return (opened ? shutWords : openWords).c_str();
     if (is("swivel") || is("wheel") || is("castor") || is("seat"))
@@ -302,6 +318,14 @@ const char* MovingPart::action(bool opened) const
         return opened ? "fold the flap back" : "fold out the flap";
     if (is("footrest") || is("recline"))
         return opened ? "sit it upright" : "recline it";
+    if (is("dial") || is("knob"))
+        return opened ? "turn the dial back" : "turn the dial";
+    if (is("handle"))
+        return opened ? "turn the handle back" : "turn the handle";
+    if (is("antenna"))
+        return opened ? "fold the antenna back" : "swing the antenna out";
+    if (is("tray"))
+        return opened ? "put the tray back" : "lift out the tray";
     return opened ? "move it back" : "move it";
 }
 
@@ -343,15 +367,29 @@ int Piece::partAt(const glm::vec3& from, const glm::vec3& dir, const std::vector
         // The ray in the part's own, shut place; its box a little fat (a knob is a small thing to aim at).
         const glm::vec3 f = glm::transpose(r) * (from - o), d = glm::transpose(r) * dir;
         const bool known = p.lo != p.hi;
-        const glm::vec3 lo = (known ? p.lo : p.pivot - 0.1f) - 0.02f, hi = (known ? p.hi : p.pivot + 0.1f) + 0.02f;
-        float enter = 0.0f, leave = 1e9f;
-        for (int i = 0; i < 3; ++i) {
-            const float v = std::abs(d[i]) < 1e-6f ? 1e-6f : d[i];
-            const float a = (lo[i] - f[i]) / v, b = (hi[i] - f[i]) / v;
-            enter = std::max(enter, std::min(a, b));
-            leave = std::min(leave, std::max(a, b));
-        }
-        if (enter <= leave && enter < first) {
+        const glm::vec3 lo = known ? p.lo : p.pivot - 0.1f, hi = known ? p.hi : p.pivot + 0.1f;
+        const auto meets = [&](float fat, float& enter) {
+            float leave = 1e9f;
+            enter = 0.0f;
+            for (int i = 0; i < 3; ++i) {
+                const float v = std::abs(d[i]) < 1e-6f ? 1e-6f : d[i];
+                const float a = (lo[i] - fat - f[i]) / v, b = (hi[i] + fat - f[i]) / v;
+                enter = std::max(enter, std::min(a, b));
+                leave = std::min(leave, std::max(a, b));
+            }
+            return enter <= leave;
+        };
+        // Straight at a part beats just past the edge of its neighbour (drawers sit millimetres apart), and a
+        // bulb beats the shade or lamp head around it.
+        float enter = 0.0f;
+        const bool lamp = p.lumens > 0.0f;
+        if (meets(lamp ? 0.02f : 0.0f, enter))
+            enter -= lamp ? 0.2f : 0.0f;
+        else if (meets(0.02f, enter))
+            enter += 100.0f;
+        else
+            enter = 1e9f;
+        if (enter < first) {
             first = enter;
             hit = int(k);
         }
@@ -483,9 +521,39 @@ std::vector<Piece> scanCatalogue(const std::string& root)
                 for (const std::string& bad : problems)
                     redline::log::warn("Furniture " + p.id + ".parts.txt, " + bad);
             }
-            if (std::vector<std::string> names; !p.moving.empty()) {
+            {
+                std::vector<std::string> names;
                 std::vector<redline::Bounds> boxes;
                 redline::gltfNodeBounds(p.gltf, names, boxes);
+                // Every shade, bulb and screen can be switched, whether the file has a `lamp` line for it or not.
+                for (size_t i = 0; i < boxes.size(); ++i)
+                    if (const NodeRole role = nodeRole(names[i], p.id); role.surface == NodeRole::Surface::Glow && role.lod <= 0) {
+                        auto m = std::find_if(p.moving.begin(), p.moving.end(), [&](const MovingPart& k) { return k.node == role.base; });
+                        if (m == p.moving.end()) {
+                            MovingPart lamp;
+                            lamp.node = role.base;
+                            lamp.kind = MovingPart::Kind::Slide;
+                            m = p.moving.insert(p.moving.end(), lamp);
+                        }
+                        if (m->lumens <= 0.0f) {
+                            const bool screen = role.base.find("screen") != std::string::npos;
+                            m->pivot = (boxes[i].min + boxes[i].max) * 0.5f + glm::vec3(0.0f, 0.0f, screen ? 0.15f : 0.0f);
+                            m->lumens = screen ? 250.0f : 600.0f;
+                            m->kelvin = screen ? 7500.0f : 2700.0f;
+                        }
+                    }
+                // One switch works a lamp's shade and bulbs; under a shade, the light is the shade's.
+                int lead = -1;
+                for (size_t k = 0; k < p.moving.size(); ++k)
+                    if (p.moving[k].lumens > 0.0f && p.moving[k].node.find("screen") == std::string::npos &&
+                        (lead < 0 || (p.moving[k].node.find("shade") != std::string::npos && p.moving[size_t(lead)].node.find("shade") == std::string::npos)))
+                        lead = int(k);
+                for (size_t k = 0; lead >= 0 && k < p.moving.size(); ++k)
+                    if (MovingPart& m = p.moving[k]; int(k) != lead && m.lumens > 0.0f && m.node.find("screen") == std::string::npos) {
+                        m.with = lead;
+                        if (m.node.find("bulb") != std::string::npos && p.moving[size_t(lead)].node.find("shade") != std::string::npos)
+                            m.lumens = 1.0f;
+                    }
                 for (size_t i = 0; i < boxes.size(); ++i)
                     for (MovingPart& m : p.moving)
                         if (const NodeRole role = nodeRole(names[i]); role.lod <= 0 && role.base == m.node) {
@@ -509,9 +577,18 @@ std::vector<Piece> scanCatalogue(const std::string& root)
             std::sort(finishes.begin(), finishes.end(), [](const Variant& a, const Variant& b) { return a.name < b.name; });
             p.variants.insert(p.variants.end(), finishes.begin(), finishes.end());
             fillShopLines(p);
+            p.rest = p.resting();
             out.push_back(std::move(p));
         }
     return out;
+}
+
+std::vector<float> Piece::resting() const
+{
+    std::vector<float> r(moving.size(), 0.0f);
+    for (size_t k = 0; k < r.size(); ++k)
+        r[k] = moving[k].lumens > 0.0f || moving[k].tips >= 0 ? 1.0f : 0.0f;
+    return r;
 }
 
 NodeRole nodeRole(const std::string& node, const std::string& piece)

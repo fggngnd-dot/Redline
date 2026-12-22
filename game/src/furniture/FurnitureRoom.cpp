@@ -158,8 +158,11 @@ void FurnitureRoom::light(const FurnitureStream& stream, redline::Renderer& rend
     room.include(m_origin + m_inside.min - 0.05f);
     room.include(m_origin + m_inside.max + 0.05f);
     renderer.indoorVolumes.insert(renderer.indoorVolumes.begin(), {room, glm::vec3(1.0f, 0.97f, 0.92f)});
-    for (const Placed& p : m_placed)
+    for (const Placed& p : m_placed) {
         addContactShade(stream.pieces()[size_t(p.piece)], p, renderer.groundOccluders);
+        if (p.open)
+            addLamps(stream.pieces()[size_t(p.piece)], p, renderer.localLights);
+    }
 }
 
 void FurnitureRoom::frame(float angle, float height, float zoom, glm::vec3& position, float& yaw, float& pitch,
@@ -256,6 +259,7 @@ bool FurnitureShoot::step(long frame, float gpuMs, FurnitureStream& stream, redl
     room->turn(glm::radians(s.view.turn));
     room->frame(s.view.angle, s.view.height, s.view.zoom, position, yaw, pitch, fovY);
     open = s.view.open;
+    renderer.resetExposure = true; // the settled exposure at once: a photo taken while it eases in from the last view shows false colours
     if (into >= 10) { // the timer runs a few frames late
         m_ms += double(gpuMs);
         ++m_timed;

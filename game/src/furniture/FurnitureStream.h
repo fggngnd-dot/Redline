@@ -50,6 +50,7 @@ int lodFor(float distance, int lods, float& fade);
 
 // The soft shade a piece throws on the floor round it: one patch per solid box that
 // reaches down to it (or nearly: a table's top shades a little too).
+void addLamps(const Piece& piece, const Placed& at, std::vector<redline::LocalLight>& out); // what its lit lamps throw into the room
 void addContactShade(const Piece& piece, const Placed& at, std::vector<redline::GroundOccluder>& out);
 
 class FurnitureStream {

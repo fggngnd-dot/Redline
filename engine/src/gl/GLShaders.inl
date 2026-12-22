@@ -1085,6 +1085,18 @@ vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.
 // energy but lowers the peak, which is what made glass and wet streets glare.
 const float kLampRadius = 0.2;
 
+// A lamp in a room lights that room only (see the D3D12 twin).
+bool gInRoom = false;
+vec3 gRoomLo = vec3(0.0), gRoomHi = vec3(0.0);
+bool lightReaches(int li, vec3 P)
+{
+    float mark = gridRow(li * 3 + 1).w;
+    bool lamp = mark < -2.1 && mark > -2.4;
+    if (lamp != gInRoom) return false;
+    vec3 to = gridRow(li * 3).xyz - P;
+    return !lamp || (all(greaterThan(to, gRoomLo - 0.05)) && all(lessThan(to, gRoomHi + 0.05)));
+}
+
 vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
 {
     vec3 sum = vec3(0.0);
@@ -1095,6 +1107,7 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         int li = int(gridUint(cl.x + k, int(uLightGridInfo.y)));
         vec3 L;
         float d2;
+        if (!lightReaches(li, P)) continue;
         vec3 radiance = lightAt(li, P, L, d2);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
@@ -2208,6 +2221,8 @@ void main()
         if (!textured) roughness = 0.7;
     } else if (vMaterial == MAT_EMISSIVE) {
         emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
+        if ((int(max(vDrawParams.w, 0.0) + 0.5) & 4194304) != 0) // a lamp or a screen that switches on and off
+            emissive = albedo * vDrawParams.x;
     } else if (vMaterial == MAT_LIGHTSPRITE) {
         float r = length(vUV);
         if (r > 1.0 || uNightLights < 0.02) discard;
@@ -2747,7 +2762,11 @@ void main()
         vec2 roomBrdf = envBRDF(NdotV, roughness);
         vec3 shine = roomReflection(reflect(-V, N), roughness, roomLo, roomHi) * (f0 * roomBrdf.x + roomBrdf.y);
         shine *= clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
-        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive;
+        gInRoom = true;
+        gRoomLo = roomLo;
+        gRoomHi = roomHi;
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive +
+                localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (vMaterial == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
@@ -2927,6 +2946,12 @@ void main()
             // Tinted car glass: the cabin shows through, darkened.
             color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
             paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+        } else if (indoors) {
+            // Clear glass in a room (see the D3D12 twin).
+            float through = mix(0.70, 0.95, clamp(luminance(albedo) * 1.15, 0.0, 1.0));
+            float shine = min(Fp * 1.8, 1.0);
+            paneAlpha = 1.0 - through * (1.0 - shine);
+            color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.3) * roomLight / max(paneAlpha, 0.02);
         }
     }
 

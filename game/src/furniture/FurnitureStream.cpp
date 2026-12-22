@@ -1,5 +1,6 @@
 #include "furniture/FurnitureStream.h"
 
+#include <redline/Photometry.h>
 #include <redline/Clusters.h>
 #include <redline/Log.h>
 #include <redline/Model.h>
@@ -440,6 +441,26 @@ void FurnitureStream::update(redline::Renderer& renderer, bool wait)
     }
 }
 
+void addLamps(const Piece& piece, const Placed& at, std::vector<redline::LocalLight>& out)
+{
+    for (size_t k = 0; k < piece.moving.size(); ++k) {
+        const MovingPart& p = piece.moving[k];
+        const float on = p.lumens > 0.0f && at.open && k < at.open->size() ? (*at.open)[k] : 0.0f;
+        if (on < 0.01f)
+            continue;
+        glm::mat3 r;
+        glm::vec3 o;
+        piece.partPose(k, *at.open, r, o);
+        redline::LocalLight l;
+        l.position = at.position + yawMatrix(at.yaw) * (r * p.pivot + o);
+        l.radius = std::clamp(2.0f + std::sqrt(p.lumens) * 0.12f, 2.5f, 7.0f);
+        l.color = redline::photometry::kelvinToRgb(p.kelvin) *
+                  (p.lumens / (4.0f * 3.14159265f) * redline::photometry::kEngineUnitsPerCandela * on);
+        l.cosOuter = l.cosInner = redline::LocalLight::kRoomLamp;
+        out.push_back(l);
+    }
+}
+
 bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
 {
     if (at.piece < 0 || size_t(at.piece) >= m_pieces.size())
@@ -499,6 +520,11 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
             }
             mi.rotation = turn * r;
             mi.position = stands + turn * o;
+        }
+        if (p.moving >= 0 && m_pieces[size_t(at.piece)].moving[size_t(p.moving)].lumens > 0.0f) {
+            // A shade or a screen: as bright as it is switched on (flag 4194304: params.x times its own colour).
+            const float on = at.open && size_t(p.moving) < at.open->size() ? (*at.open)[size_t(p.moving)] : 0.0f;
+            mi.params = {2.4f * on, 0.0f, 0.0f, 4194304.0f};
         }
         if (p.glass) {
             mi.params.w = 32.0f; // see-through

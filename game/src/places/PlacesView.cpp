@@ -273,7 +273,7 @@ void eachPiece(const PlaceSystem& places, const furniture::FurnitureStream& stre
         at.variant = piece.variantIndex(h.variant);
         at.position = h.position;
         at.yaw = h.yaw;
-        at.open = h.open.size() == piece.moving.size() && !h.open.empty() ? &h.open : nullptr;
+        at.open = h.open.size() == piece.moving.size() && !h.open.empty() ? &h.open : &piece.rest;
         at.satOn = true;
         at.rock = h.rock;
         use(piece, at);
@@ -292,6 +292,13 @@ void PlacesView::drawPieces(const PlaceSystem& places, furniture::FurnitureStrea
 {
     eachPiece(places, stream, viewPos, 60.0f,
               [&](const furniture::Piece&, const furniture::Placed& at) { stream.draw(at, viewPos, out); });
+}
+
+void PlacesView::lightPieces(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos,
+                             std::vector<redline::LocalLight>& out) const
+{
+    eachPiece(places, stream, viewPos, 25.0f,
+              [&](const furniture::Piece& piece, const furniture::Placed& at) { furniture::addLamps(piece, at, out); });
 }
 
 void PlacesView::shadePieces(const PlaceSystem& places, const furniture::FurnitureStream& stream, const glm::vec3& viewPos,

@@ -728,8 +728,12 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
         if (!piece || (piece->moving.empty() && piece->seats.empty()))
             continue;
         const bool satOn = m_seatPlace == place && size_t(m_seatPiece) < p.pieces.size() && &p.pieces[size_t(m_seatPiece)] == &h;
-        h.open.resize(piece->moving.size(), 0.0f);
-        h.opened.resize(piece->moving.size(), false);
+        if (h.open.size() != piece->moving.size()) { // new here: shut, its lamps lit, its tip-up seats up
+            h.open = piece->resting();
+            h.opened.assign(h.open.size(), false);
+            for (size_t k = 0; k < h.open.size(); ++k)
+                h.opened[k] = h.open[k] > 0.5f;
+        }
         if (!satOn && (h.turned != 0.0f || h.spin != 0.0f || h.rock != 0.0f || h.rocking != 0.0f || glm::distance(me, h.position) < 1.5f)) {
             // Brushed past: the top gets pushed round by the way he goes by it.
             glm::vec3 lo, hi;
@@ -745,6 +749,15 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
             const furniture::MovingPart& part = piece->moving[k];
             if (part.swivels()) {
                 h.open[k] = h.turned * (part.axis.y > 0.0f ? 1.0f : -1.0f) / (std::abs(part.open - part.closed) > 1e-3f ? part.open - part.closed : 1.0f);
+                continue;
+            }
+            if (part.tips >= 0) { // down under him, up again by its spring
+                const bool down = satOn && part.tips == m_seatNumber && !(m_seatLeaving && m_seatT > 0.55f);
+                h.open[k] += ((down ? 0.0f : 1.0f) - h.open[k]) * (1.0f - std::exp((down ? -9.0f : -4.0f) * dt));
+                continue;
+            }
+            if (part.lumens > 0.0f) {
+                h.open[k] += ((h.opened[k] ? 1.0f : 0.0f) - h.open[k]) * (1.0f - std::exp(-25.0f * dt));
                 continue;
             }
             if (part.seat >= 0) { // a cushion: down with his weight, back up slower than it went
@@ -779,7 +792,17 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
     // The door, drawer or tap he looks at; a piece to sit on needs a straight look at one.
     const glm::quat back = glm::angleAxis(-best->yaw, glm::vec3(0, 1, 0));
     const glm::vec3 eye = glm::distance(in.viewPos, me) < 8.0f ? in.viewPos : me + glm::vec3(0.0f, 1.6f, 0.0f);
-    const int part = bestPiece->partAt(back * (eye - best->position), back * in.viewDir, best->open, bestPiece->seats.empty());
+    int part = bestPiece->partAt(back * (eye - best->position), back * in.viewDir, best->open, bestPiece->seats.empty());
+    // A chest or ottoman to sit on: its shut lid lifts by its front edge; looking at the middle of it, he sits.
+    if (part >= 0 && !bestPiece->seats.empty() && bestPiece->moving[size_t(part)].node.find("lid") != std::string::npos && !best->opened[size_t(part)]) {
+        const furniture::MovingPart& lid = bestPiece->moving[size_t(part)];
+        const glm::vec3 from = back * (eye - best->position), dir = back * in.viewDir;
+        if (dir.y < -0.05f) {
+            const glm::vec3 on = from + dir * ((lid.hi.y - from.y) / dir.y);
+            if (on.z < lid.hi.z - 0.13f && on.z > lid.lo.z && on.x > lid.lo.x && on.x < lid.hi.x)
+                part = -1;
+        }
+    }
     if (part < 0 && bestPiece->seats.empty())
         return;
     if (part < 0) {

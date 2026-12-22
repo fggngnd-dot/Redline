@@ -195,6 +195,23 @@ int main()
         }
         check(worst < 0.001f, "a rocking chair rolls along the floor (m off)", worst);
     }
+    {
+        Piece l;
+        problems.clear();
+        readParts("seat 0 0.4 0 0\nseat 0.6 0.4 0 0\nhinge seat_2 0 0.4 -0.1 1 0 0 0 -72\nlamp glow_shade 0 0.5 0 800 2700\n", l, problems);
+        check(problems.empty() && l.moving.size() == 2 && l.moving[0].tips == 1 && !l.moving[0].action(false), "seat_2 tips up by itself");
+        check(l.moving[1].lumens == 800.0f && std::string(l.moving[1].action(true)) == "switch the lamp off", "a lamp switches");
+        Placed lit;
+        const std::vector<float> on{1.0f, 1.0f}, off{1.0f, 0.0f};
+        lit.position = {3.0f, 0.0f, 0.0f};
+        lit.open = &off;
+        std::vector<redline::LocalLight> lights;
+        addLamps(l, lit, lights);
+        check(lights.empty(), "switched off, it lights nothing");
+        lit.open = &on;
+        addLamps(l, lit, lights);
+        check(lights.size() == 1 && close(lights[0].position, {3.0f, 0.5f, 0.0f}, 0.001f) && lights[0].color.r > lights[0].color.b, "switched on: one warm light at its bulb");
+    }
     check(chain == 2, "a latch on the glass on the flap", chain);
     Piece sofa;
     sofa.id = "test_sofa";
