@@ -166,6 +166,8 @@ Liner::Liner()
         g.face(a, b, c, d, teak);
         for (float k : {1.0f, -1.0f}) {
             const glm::vec3 p = skin(t0, 1, k), q = skin(t1, 1, k);
+            if (std::abs(p.z) < 21.5f || std::abs(q.z) < 21.5f)
+                continue; // the hall's promenade stands out over the side here, with its own rail
             for (float h : {0.4f, 0.75f, 1.1f})
                 g.bar({p + glm::vec3(0, h, 0), q + glm::vec3(0, h, 0)}, h > 1 ? 0.04f : 0.02f, stripe, 5);
             g.bar({p, p + glm::vec3(0, 1.1f, 0)}, 0.03f, stripe, 5);

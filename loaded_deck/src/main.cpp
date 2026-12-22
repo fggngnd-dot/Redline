@@ -61,6 +61,7 @@ struct Options {
     float ballast = 0.0f, drunk = 0.0f;
     bool lender = false;     // --lender: at his door
     bool ending = false;     // --ending: the last page
+    glm::vec3 pool{-1.0f, 0.0f, 0.0f}; // --pool seconds,lean,bow: that far into a game on the promenade
     bool title = false;      // --title: the first one
     bool street = false;    // --street: move --at to the nearest street, yaw counted from its direction
 };
@@ -89,6 +90,7 @@ Options parse(int argc, char** argv)
         else if (is("--pumps")) { o.pumps = float(std::atof(v)); o.aboard = true; }
         else if (is("--ballast")) o.ballast = float(std::atof(v));
         else if (is("--drunk")) o.drunk = float(std::atof(v));
+        else if (is("--pool")) { std::sscanf(v, "%f,%f,%f", &o.pool.x, &o.pool.y, &o.pool.z); o.aboard = true; }
         else if (a == "--lender") o.lender = true;
         else if (a == "--ending") o.ending = true;
         else if (a == "--title") o.title = true;
@@ -229,6 +231,8 @@ int main(int argc, char** argv)
         lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
     } else
         redline::log::error(table.error());
+    if (opt.pool.x >= 0.0f)
+        ship.showPool(opt.pool.x, deck::radians(opt.pool.y), deck::radians(opt.pool.z));
     if (opt.sit >= 0)
         ship.sit(opt.sit);
     redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
