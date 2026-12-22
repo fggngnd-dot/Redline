@@ -356,8 +356,8 @@ TowerLayout makeLayout(const World& world)
     {
         const float y = slabY(103);
         addFitting(L, FurnitureId::PlantCalathea, 10.0f, y, 10.0f, 0.0f);
-        addFitting(L, FurnitureId::DisplayShelves, 9.5f, y, 4.0f, -h);  // gift shop
-        addFitting(L, FurnitureId::DisplayShelves, 9.5f, y, 6.5f, -h);
+        for (int i = 0; i < 3; ++i) // at the lounge's bar (skydeckDressing)
+            addFitting(L, FurnitureId::BarStool, 7.75f, y, 4.2f + float(i) * 0.9f, h);
     }
 
     // Glass you can't walk through: window bands, the lobby's walls, the Ledge.
@@ -932,13 +932,60 @@ void skydeckDressing(const Ctx& c)
                 addLamp(c, {x, y + 2.2f, zz}, glm::vec3(0.15f, 0.35f, 1.0f) * 8.0f, 5.5f, {}, 0.0f, {0.0f, 1.6f, 0.0f}, LampWhen::Night);
         }
     }
+    // Teal-blue uplights at the head of every pier after dark, washing up onto the ceiling (the
+    // evening deck's look).
+    for (int i = 0; i <= 10; ++i)
+        for (float zz : {z0 + 0.75f, z1 - 0.75f})
+            addLamp(c, {x0 + float(i) * kTube / 5.0f, ceil - 0.75f, zz}, glm::vec3(0.1f, 0.75f, 1.0f) * 14.0f, 3.2f, {0.0f, 1.0f, 0.0f}, 120.0f, {},
+                    LampWhen::Night);
+    for (int i = 1; i < 5; ++i)
+        for (float xx : {x0 + 0.75f, x1 - 0.75f})
+            addLamp(c, {xx, ceil - 0.75f, z0 + float(i) * kTube / 5.0f}, glm::vec3(0.1f, 0.75f, 1.0f) * 14.0f, 3.2f, {0.0f, 1.0f, 0.0f}, 120.0f, {},
+                    LampWhen::Night);
+    // The lounge in the east bay, past the exhibit wall, facing the lake and the towers north of
+    // it: a dropped ceiling of white tiles, a white bar, cocktail tables in floor-length cloths.
+    {
+        const float lx0 = 4.05f, lx1 = x1 - 0.2f, ly = ceil - 0.35f;
+        floorQuad(c, lx0, z0 + 0.2f, lx1, z1 - 0.2f, ly, glm::vec3(0.86f, 0.86f, 0.85f), Material::Interior, true);
+        for (float zz = z0 + 0.2f + 0.61f; zz < z1 - 0.3f; zz += 0.61f) // the tile grid
+            boxL(c, {lx0, ly - 0.015f, zz - 0.012f}, {lx1, ly - 0.001f, zz + 0.012f}, glm::vec3(0.72f), Material::Interior, false);
+        for (float xx = lx0 + 0.61f; xx < lx1 - 0.1f; xx += 1.22f)
+            boxL(c, {xx - 0.012f, ly - 0.015f, z0 + 0.2f}, {xx + 0.012f, ly - 0.001f, z1 - 0.2f}, glm::vec3(0.72f), Material::Interior, false);
+        for (float zz = z0 + 2.0f; zz < z1 - 1.0f; zz += 3.6f) // a few downlights, and air grilles
+            for (float xx : {6.0f, 9.0f}) {
+                c.mb.cylinder(c.P(xx, ly - 0.02f, zz), 0.09f, 0.02f, glm::vec3(1.0f, 0.95f, 0.85f) * 1.2f, Material::Emissive, 12, true, true);
+                addLamp(c, {xx, ly - 0.1f, zz}, glm::vec3(1.0f, 0.88f, 0.7f) * 2.5f, 5.0f, {0.0f, -1.0f, 0.0f}, 70.0f);
+            }
+        for (float zz : {-8.0f, 0.5f, 7.5f})
+            boxL(c, {7.0f, ly - 0.012f, zz}, {7.6f, ly - 0.002f, zz + 0.6f}, glm::vec3(0.45f), Material::Interior, false);
+        // The bar: a white counter with rounded ends, a steel top, a lit shelf behind.
+        const float bx0 = 6.6f, bx1 = 7.2f, bz0 = 3.8f, bz1 = 6.6f;
+        boxL(c, {bx0, y, bz0}, {bx1, y + 1.05f, bz1}, glm::vec3(0.82f, 0.83f, 0.85f), Material::Interior);
+        for (float zz : {bz0, bz1})
+            c.mb.cylinder(c.P((bx0 + bx1) * 0.5f, y, zz), (bx1 - bx0) * 0.5f, 1.05f, glm::vec3(0.82f, 0.83f, 0.85f), Material::Interior, 18, false, true);
+        boxL(c, {bx0 - 0.05f, y + 1.05f, bz0 - 0.3f}, {bx1 + 0.05f, y + 1.09f, bz1 + 0.3f}, glm::vec3(0.6f, 0.62f, 0.65f), Material::Interior);
+        boxL(c, {4.1f, y + 1.1f, 3.9f}, {4.45f, y + 1.13f, 6.5f}, glm::vec3(0.85f), Material::Emissive);
+        for (float zz = 4.0f; zz < 6.4f; zz += 0.22f) // bottles on the shelf
+            boxL(c, {4.2f, y + 1.13f, zz}, {4.3f, y + 1.45f, zz + 0.08f}, glm::vec3(0.2f, 0.35f, 0.3f) + glm::vec3(0.15f * std::sin(zz * 7.0f)),
+                 Material::Interior);
+        // Cocktail tables in floor-length cloths, pinched at the waist (the dressed event tables).
+        const glm::vec3 cloth{0.78f, 0.8f, 0.9f};
+        for (glm::vec2 t : {glm::vec2(9.0f, -2.5f), glm::vec2(9.6f, 1.6f), glm::vec2(6.4f, -6.2f), glm::vec2(9.2f, -8.6f), glm::vec2(8.4f, 8.6f)}) {
+            std::vector<redline::LoftRing> rings;
+            const float prof[][2] = {{0.0f, 0.5f}, {0.15f, 0.42f}, {0.45f, 0.24f}, {0.62f, 0.15f}, {0.8f, 0.2f}, {0.98f, 0.33f}, {1.08f, 0.37f}};
+            for (const auto& q : prof)
+                rings.push_back({c.P(t.x, y + q[0], t.y), q[1], q[1], cloth});
+            c.mb.loft(rings, {1, 0, 0}, {0, 0, 1}, 20, Material::Interior);
+            c.mb.cylinder(c.P(t.x, y + 1.08f, t.y), 0.37f, 0.012f, cloth * 1.05f, Material::Interior, 20, false, true);
+        }
+    }
     // Ducts and track lights in the open black ceiling.
     for (float z : {-6.5f, 6.5f}) {
-        c.mb.loft({{c.P(x0 + 2.0f, ceil - 0.45f, z), 0.3f, 0.3f, glm::vec3(0.06f)}, {c.P(x1 - 2.0f, ceil - 0.45f, z), 0.3f, 0.3f, glm::vec3(0.06f)}},
+        c.mb.loft({{c.P(x0 + 2.0f, ceil - 0.45f, z), 0.3f, 0.3f, glm::vec3(0.06f)}, {c.P(4.0f, ceil - 0.45f, z), 0.3f, 0.3f, glm::vec3(0.06f)}},
                   {0, 1, 0}, {0, 0, 1}, 10, Material::Interior);
-        boxL(c, {x0 + 1.0f, ceil - 0.08f, z + 2.5f}, {x1 - 1.0f, ceil - 0.02f, z + 2.56f}, glm::vec3(0.03f), Material::Metal);
+        boxL(c, {x0 + 1.0f, ceil - 0.08f, z + 2.5f}, {3.9f, ceil - 0.02f, z + 2.56f}, glm::vec3(0.03f), Material::Metal);
         int n = 0;
-        for (float x = x0 + 2.0f; x < x1 - 1.0f; x += 2.3f, ++n) {
+        for (float x = x0 + 2.0f; x < 3.5f; x += 2.3f, ++n) {
             c.mb.cylinder(c.P(x, ceil - 0.32f, z + 2.53f), 0.07f, 0.24f, glm::vec3(0.03f), Material::Metal, 8, true, false);
             if (n % 2 == 0) // a warm pool on the floor below: together the deck's warm wash
                 addLamp(c, {x, ceil - 0.35f, z + 2.53f}, glm::vec3(1.0f, 0.82f, 0.6f) * 5.5f, 7.5f, {0.0f, -1.0f, 0.0f}, 75.0f);

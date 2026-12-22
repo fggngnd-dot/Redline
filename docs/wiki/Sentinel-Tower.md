@@ -83,7 +83,10 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
 - Sky lobbies at 33/34 and 66/67 for the office banks.
 - **Floor 103** as it looks since its 2021 refit: open black ceiling, dark piers with touchscreens,
   a worn, mottled grey concrete-look floor, brushed-steel coin telescopes (rounded heads on curved arms), a lit
-  transit map and a backlit jump-for-the-camera photo of the city, visitors. On this floor only, the
+  transit map and a backlit jump-for-the-camera photo of the city, visitors. The east bay, past the
+  exhibit wall and looking out over the lake and the downtown towers, is a lounge for events: a
+  dropped ceiling of white tiles, a white bar, cocktail tables in floor-length cloths. After dark
+  teal uplights glow at every pier's head. On this floor only, the
   facade's light fins stop at slim mullions and the column covers go shallow, so the glass reads
   wide and clear from inside. Real lamps: warm pools under the track spots; by day sunlight pooling along the glass
   (`TowerLayout::dayLamps`), after dark blue lamps along the window heads and low at every pier, running down
