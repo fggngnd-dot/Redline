@@ -20,7 +20,7 @@ some cats, a great many rats, and one calico.
 |---|---|---|---|
 | Guitarist | `guitar_round` | $1 a song; a second song comes with news | Stops playing, hunches over the guitar and hurries |
 | Flower seller | `flowers` | $1 a bunch, and news | Umbrella up |
-| Fire watch, two | `fire_watch` | News for nothing. Clappers twice every nine seconds | An umbrella for the lantern |
+| Fire watch, two | `fire_watch` | News for nothing. Two claps and the call every nine seconds | An umbrella for the lantern |
 | Noodle rider | `noodle_rider` | Bell and a shout. Get in his way and seventeen suppers go down | Rides faster |
 | Tourists | 6 pm to 11 | Show them the way: $5 | Umbrellas instead of the map |
 | Office workers | 8 pm to 2 am | Point them to the station and one gives you the sushi meant for his wife | Don't notice |
@@ -40,9 +40,23 @@ some cats, a great many rats, and one calico.
 
 ## Sound
 
-Nothing here plays a sound. `cues` has what happened since the last update
-(clappers, bell, trays, meow, rats, a voice with its Japanese line) and `music()`
-says where the guitarist is playing.
+`sound(Sound&)`, called between `begin()` and `end()`, plays what happened since the
+last frame and empties `cues`:
+
+| Moment | Recording |
+|---|---|
+| The clappers meet, twice, 0.9 s apart as in the recording | `street/clappers` |
+| The call, a second later | `street/watch_call`, a real fire watch in Nagasaki |
+| The rider wants you out of the way | `street/bicycle_bell` |
+| The trays go down | `street/crockery`, pottery breaking |
+| The calico is fed | `street/meow` |
+| The guitarist plays | `street/guitar`, Agustin Barrios on a disc of 1912, with the top taken off to hide the needle |
+
+Silent still: the rats, and everyone's lines. The Japanese of each line is in its
+`Voice` cue for whoever records them. No free recording of a Japanese bar song was found,
+so the guitarist plays a South American piece.
+
+To check without a speaker: `--hear file.wav` beside `--shot`.
 
 ## What is known, and what is made up
 

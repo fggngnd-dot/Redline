@@ -873,11 +873,15 @@ void Cast::draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seco
     case Role::WatchClappers: {
         // Held out before the chest and struck twice: kan, kan.
         const float since = a.strike;
-        auto blow = [](float x) { return x < 0.0f ? ease((x + 0.26f) / 0.22f) : std::exp(-x * 7.0f) * 0.25f; }; // apart, together, the rebound
         const float perform = share(Act::Perform);
         float open = 0.35f;
-        if (since < 1.6f)
-            open = since < 0.26f ? glm::mix(0.35f, 1.0f, ease(since / 0.18f)) * (1.0f - ease((since - 0.18f) / 0.08f)) : since < 0.62f ? std::sin((since - 0.26f) / 0.36f * kPi) * 0.8f : std::min(0.35f, blow(1.0f) + (since - 0.62f) * 0.5f);
+        const float one = kStrikes[0], two = kStrikes[1]; // apart, together; apart, together
+        if (since < one)
+            open = glm::mix(0.35f, 1.0f, ease(since / (one - 0.08f))) * (1.0f - ease((since - one + 0.08f) / 0.08f));
+        else if (since < two)
+            open = 0.8f * ease((since - one) / (two - one - 0.1f)) * (1.0f - ease((since - two + 0.08f) / 0.08f));
+        else
+            open = std::min(0.35f, (since - two) * 0.5f);
         const float gap = 0.0205f + 0.085f * open;
         const float high = glm::mix(1.06f, 1.24f, perform);
         for (float m : {1.0f, -1.0f}) {

@@ -15,11 +15,15 @@
 namespace deck {
 struct Night;
 }
+namespace deck {
+class Sound;
+}
+
 namespace deck::tokyo {
 
 // Something to hear, for the sound to play (nothing here makes any).
 struct StreetCue {
-    enum class Kind : uint8_t { Clappers, Bell, Trays, Meow, Rats, Voice } kind = Kind::Voice;
+    enum class Kind : uint8_t { Clappers, Call, Bell, Trays, Meow, Rats, Voice } kind = Kind::Voice;
     glm::vec3 at{0.0f};
     std::string line; // Voice: the Japanese, or the English where that's what is spoken
 };
@@ -42,6 +46,8 @@ public:
     const std::string& offer() const { return m_offer; }
     void act(Tonight& tonight, Night& night);
     void again(); // another night, from the top
+    // Plays what happened, and the guitar. Between Sound's begin() and end(); it empties the cues.
+    void sound(Sound& s);
 
     void draw(const glm::vec3& eye, const glm::vec3& ahead, float seconds, float nightLights, std::vector<redline::MeshInstance>& out,
               std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones) const;
@@ -142,6 +148,7 @@ private:
     std::string m_offer;
     int m_with = -1; // the party the offer is about; -2 the calico
     float m_hush = 0.0f, m_look = 0.0f;
+    glm::vec2 m_here{0.0f}; // you
     bool m_playing = false, m_flowers = false, m_sushi = false, m_tourists = false, m_drunks = false;
     glm::vec3 m_music{0.0f};
     // Animals.

@@ -1,5 +1,7 @@
 #include "StreetLife.h"
 
+#include "../Sound.h"
+
 #include "../ship/Games.h"
 
 #include <redline/Log.h>
@@ -108,6 +110,34 @@ std::string StreetLife::gossip(const Tonight& tonight, const std::string& teller
             return what.title + (e.stage == Tonight::Stage::On ? ", right now. " : ", about " + clockText(std::round(e.start * 6.0f) / 6.0f) + ". ") + at + ".";
         }
     return "";
+}
+
+void StreetLife::sound(Sound& s)
+{
+    // A recording is read from disk the first time it's asked for, and that first time is missed:
+    // so ask for each, unheard, once whoever makes it is near.
+    auto ready = [&](const char* name) { s.once(name, glm::vec3(0.0f), 0.0f, 1.0f); };
+    for (const Party& p : m_parties) {
+        const bool near = glm::distance(flat(p.who[0].a.at), m_here) < 90.0f;
+        if (near && p.kind == Kind::Watch)
+            ready("street/clappers"), ready("street/watch_call");
+        else if (near && p.kind == Kind::Rider)
+            ready("street/bicycle_bell"), ready("street/crockery");
+    }
+    if (glm::distance(flat(m_calico.at), m_here) < 25.0f)
+        ready("street/meow");
+    for (const StreetCue& c : cues)
+        switch (c.kind) {
+        case StreetCue::Kind::Clappers: s.once("street/clappers", c.at, 0.75f, 9.0f); break;
+        case StreetCue::Kind::Call: s.once("street/watch_call", c.at, 0.70f, 8.0f); break;
+        case StreetCue::Kind::Bell: s.once("street/bicycle_bell", c.at + glm::vec3(0, 1.0f, 0), 0.65f, 7.0f); break;
+        case StreetCue::Kind::Trays: s.once("street/crockery", c.at, 0.85f, 8.0f); break;
+        case StreetCue::Kind::Meow: s.once("street/meow", c.at + glm::vec3(0, 0.25f, 0), 0.35f, 2.5f, 1.0f, 5000.0f); break;
+        default: break; // the rats and the voices: no recordings yet
+        }
+    cues.clear();
+    if (m_playing) // an old disc: kept low and dull, so it is the guitar you hear and not the needle
+        s.from("street/guitar_1", 0, m_music, 0.55f, 4.0f, 1.0f, glm::vec3(0.0f), 4500.0f);
 }
 
 void StreetLife::again()
@@ -620,12 +650,21 @@ void StreetLife::strollers(Party& p, float dt, const You& you, float seconds, fl
         m_playing = true;
         m_music = lead.at + glm::vec3(0, 1.1f, 0);
     }
-    if (p.kind == Kind::Watch && (p.beat += dt) > 9.0f) { // twice, and the call
-        p.beat = 0.0f;
-        lead.strike = 0.0f;
-        cues.push_back({StreetCue::Kind::Clappers, lead.at + glm::vec3(0, 1.2f, 0), ""});
-        if (far < 26.0f && p.quiet <= 0.0f && speak(night, "watch_call", lead.at))
-            p.quiet = 24.0f;
+    if (p.kind == Kind::Watch) { // struck twice, and the call
+        const float was = p.beat;
+        p.beat += dt;
+        auto past = [&](float t) { return was < t && p.beat >= t; };
+        if (past(kStrikes[0]) || past(kStrikes[1]))
+            cues.push_back({StreetCue::Kind::Clappers, lead.at + glm::vec3(0, 1.2f, 0), ""});
+        if (past(2.3f)) {
+            cues.push_back({StreetCue::Kind::Call, lead.at + glm::vec3(0, 1.5f, 0), ""});
+            if (far < 26.0f && p.quiet <= 0.0f && speak(night, "watch_call", lead.at))
+                p.quiet = 24.0f;
+        }
+        if (p.beat > 9.0f) {
+            p.beat = 0.0f;
+            lead.strike = 0.0f;
+        }
     }
     // What they say as you come by.
     if (far < 7.0f && p.quiet <= 0.0f && p.song <= 0.0f) {
@@ -821,7 +860,7 @@ void StreetLife::update(float dt, const You& you, float hour, float seconds, flo
     m_with = -1;
     m_playing = false;
     m_hush = std::max(0.0f, m_hush - dt);
-    const glm::vec2 here = flat(you.feet);
+    const glm::vec2 here = m_here = flat(you.feet);
     m_look -= dt;
     if (m_look <= 0.0f) { // who's out now?
         static const std::pair<const char*, Kind> mine[] = {{"guitar_round", Kind::Guitar}, {"flowers", Kind::Flowers}, {"fire_watch", Kind::Watch}, {"noodle_rider", Kind::Rider}, {"ivy_kids", Kind::Kids}};

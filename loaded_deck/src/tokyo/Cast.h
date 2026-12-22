@@ -57,6 +57,9 @@ struct Actor {
     void become(Act a);
 };
 
+// When the clappers meet, seconds after strike is set to 0: spaced as the real fire watch does it.
+inline constexpr float kStrikes[2] = {0.26f, 1.16f};
+
 class Cast {
 public:
     static void registerTextures(redline::TextureLibrary& lib); // before TextureLibrary::build
