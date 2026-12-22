@@ -118,6 +118,8 @@ target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp s
 # The races: the unopened expressway at Shiba, and round Ginza once the trams have stopped.
 target_sources(LoadedDeck PRIVATE src/tokyo/Expressway.cpp src/tokyo/Expressway.h src/tokyo/Race.cpp src/tokyo/Race.h src/tokyo/Motorbike.cpp src/tokyo/Motorbike.h
     src/tokyo/Twins.cpp src/tokyo/Twins.h src/tokyo/Races.cpp src/tokyo/RacesView.cpp src/tokyo/Races.h)
+# The building sites at Shiba and on Gaslight Street.
+target_sources(LoadedDeck PRIVATE src/tokyo/Sites.cpp src/tokyo/Sites.h src/tokyo/Works.cpp src/tokyo/Works.h src/tokyo/WorksPlan.cpp src/tokyo/WorksPlan.h src/tokyo/WorksShapes.cpp src/tokyo/WorksView.cpp)
 # Headless: can the courses be driven, and what are each driver's chances?
 add_executable(LoadedDeckRaceChecks tests/RaceChecks.cpp src/tokyo/Race.cpp src/tokyo/Expressway.cpp src/tokyo/Motorbike.cpp src/tokyo/Garage.cpp)
 target_link_libraries(LoadedDeckRaceChecks PRIVATE LoadedDeckCore)
@@ -125,4 +127,13 @@ if(MSVC)
     target_compile_options(LoadedDeckRaceChecks PRIVATE /W4 /permissive- /utf-8)
 else()
     target_compile_options(LoadedDeckRaceChecks PRIVATE -Wall -Wextra)
+endif()
+
+# Headless: the building sites' ground, the pile's chances and the rivets' flight.
+add_executable(LoadedDeckWorksChecks tests/WorksChecks.cpp src/tokyo/Sites.cpp)
+target_link_libraries(LoadedDeckWorksChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckWorksChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckWorksChecks PRIVATE -Wall -Wextra)
 endif()
