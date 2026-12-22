@@ -190,7 +190,7 @@ def raincoat(shop, name="raincoat", who="m", under=("trousers", "jacket"), hem=0
     pinch = lambda y: np.exp(-((y - belt) / 0.045) ** 2)
     skirt = lambda y: 1 - sm(hem, belt, y)             # 0 at the belt .. 1 at the hem
     r = C.top(f, dict(hem=hem, step=0.0175, ease=lambda y: wide - 0.010 * pinch(y) + flare * skirt(y), ease_top=0.0235 if man else 0.017, hang=0.85,
-                      arm_drop=0.150, shoulder=0.010 if man else 0.002, pad=0.002, neck_front=0.056, neck_back=0.006, neck_w=0.084 if man else 0.070, neck_pow=0.9,
+                      arm_drop=0.150 if man else 0.134, shoulder=0.010 if man else 0.002, pad=0.002, neck_front=0.056, neck_back=0.006, neck_w=0.084 if man else 0.070, neck_pow=0.9,
                       sleeve=dict(end=0.012, ease_top=0.025 if man else 0.018, ease_end=0.034 if man else 0.026, taper=1.0, min=0.021 if man else 0.012)))
     for n, p in r["P"].items():
         p.lining, p.thick = {"body": 4, "sleeve": 4}.get(n, 0), 0.0024
@@ -208,7 +208,7 @@ def raincoat(shop, name="raincoat", who="m", under=("trousers", "jacket"), hem=0
         k = 1 + 0.025 * skirt(sw.P[tor, 1])
         q[tor] = q[tor] * np.stack([k, np.ones_like(k), k], -1)
         return q
-    shop.hang(who, pcs, list(under), pin, rest, over_only=over, body_gap=0.010, final_gap=0.0042, mass=0.3, stiff=30, bend=1.6, frames=60,
+    shop.hang(who, pcs, list(under), pin, rest, over_only=over, body_gap=0.010, final_gap=0.0055, mass=0.3, stiff=30, bend=1.6, frames=60,
               keep=lambda s: np.where(of(s, "sleeve"), 0.2, 0.5), relax=lambda s: 0.85 * np.maximum(sm(f.sh[1] - 0.14, f.sh[1] - 0.03, s.P[:, 1]) * ~of(s, "sleeve"), by_armhole(s, 0.075)))
     P = {p.name: p for p in pcs}
     left = trunk_of(pcs)
@@ -218,9 +218,9 @@ def raincoat(shop, name="raincoat", who="m", under=("trousers", "jacket"), hem=0
     # Worn open at the throat: the stand stops where the leaves do, and never crosses the front.
     front = b.P[..., 2] > 0.04
     xf = np.abs(b.P[..., 0][front]).min()
-    keep = ~((a.P[..., 2] > 0.04) & (np.abs(a.P[..., 0]) < xf + 0.004)).any(0)
+    keep = ~((a.P[..., 2] > 0.04) & (np.abs(a.P[..., 0]) < xf + (0.012 if man else 0.022))).any(0)      # its end is out of sight behind the leaf
     a.P, a.s, a.ok = a.P[:, keep], a.s[keep] - a.s[keep][0], a.ok[:, keep[:-1] & keep[1:]]
-    clear(shop, [a, b], [u for u in list(under) + list(over) if u not in ("trousers", "skirt")])
+    clear(shop, [a, b], [u for u in list(under) + list(over) if u not in ("trousers", "skirt")], gap=0.0045 if man else 0.0022)
     sg = -1 if man else 1                              # men button left over right, women right over left
     foot = P["body"].P[-1]                             # the front hem hangs where the drape left it
     foot = max(foot[(np.abs(foot[:, 0]) < 0.05) & (foot[:, 2] > 0), 1].max(), P["bodyR"].P[-1][np.abs(P["bodyR"].P[-1][:, 0]) < 0.05][:, 1].max()) + 0.002

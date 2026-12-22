@@ -1,0 +1,55 @@
+diff --git a/loaded_deck/src/People.cpp b/loaded_deck/src/People.cpp
+index d9e4fc4a..9eb693bd 100644
+--- a/loaded_deck/src/People.cpp
++++ b/loaded_deck/src/People.cpp
+@@ -146,6 +146,11 @@ bool People::load()
+             good = false;
+             return;
+         }
++        CharacterLook lighter = look; // the same clothes with fewer triangles, for a few metres away
++        for (std::string& garment : lighter.outfit)
++            garment += "_far";
++        if (!sandbox::loadHumanBody(*b.rig, lighter, b.middle, &error))
++            b.middle = b.full;
+         b.light = sandbox::simplifyBody(b.full, height, 0.045f);
+         sandbox::appendSkinned(b.light, lightHair);
+     };
+@@ -218,6 +223,7 @@ void People::upload()
+     m_umbrella[3] = std::make_unique<redline::Mesh>(umbrella({0.42f, 0.10f, 0.16f}, false));
+     for (Body& b : m_bodies) {
+         b.fullMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.full));
++        b.middleMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.middle));
+         b.lightMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.light));
+     }
+ }
+@@ -266,11 +272,12 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+     m_bones.assign(BoneCount, glm::mat4(1.0f));
+     for (size_t k = 0; k < size_t(BoneCount); ++k)
+         m_bones[k] = turn * glm::translate(glm::mat4(1.0f), world[k].position - anchor) * glm::mat4_cast(world[k].rotation);
+-    const bool near = glm::distance(s.world(anchor), eye) < 12.0f;
+-    const redline::SkinnedMeshData& skin = near ? b.full : b.light;
++    const float away = glm::distance(s.world(anchor), eye);
++    const bool near = away < 12.0f, close = away < 4.0f;
++    const redline::SkinnedMeshData& skin = close ? b.full : near ? b.middle : b.light;
+     sandbox::restHair(skin, m_bones);
+     redline::MeshInstance i;
+-    i.mesh = near ? b.fullMesh.get() : b.lightMesh.get();
++    i.mesh = close ? b.fullMesh.get() : near ? b.middleMesh.get() : b.lightMesh.get();
+     i.position = s.world(anchor);
+     i.bones = redline::appendBonePalette(skin, m_bones, *s.bones);
+     i.bounds = redline::poseBounds(m_bones, i.position, 0.45f);
+diff --git a/loaded_deck/src/People.h b/loaded_deck/src/People.h
+index f1e39efd..aeb57ccc 100644
+--- a/loaded_deck/src/People.h
++++ b/loaded_deck/src/People.h
+@@ -53,8 +53,8 @@ public:
+ private:
+     struct Body {
+         std::unique_ptr<redline::physics::HumanoidRig> rig;
+-        redline::SkinnedMeshData full, light;
+-        std::unique_ptr<redline::Mesh> fullMesh, lightMesh;
++        redline::SkinnedMeshData full, middle, light;
++        std::unique_ptr<redline::Mesh> fullMesh, middleMesh, lightMesh;
+     };
+     std::vector<Body> m_bodies;
+     std::unique_ptr<redline::Mesh> m_umbrella[4]; // oiled paper, two; black cloth; a lady's

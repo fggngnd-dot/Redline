@@ -86,13 +86,32 @@ the neck above the neckline, which the check cannot tell from clipping.
 In Loaded Deck itself the hall and Ginza at 2560x1440 cost the graphics card no more than the old
 clothes did (9.1 and 8.5 ms): 66,000 triangles a person within 12 m, 7,000 beyond.
 
-Still rough: the women's raincoat folds coarsely under the arm; both raincoats have a
-slightly ragged inner collar edge; shoulders look a little full when the arms hang
-straight down; and in a run, up to about 0.2% of a man's picture shows trousers or skin
-through his jacket. Each garment is 400 to 19,000 triangles, so a suited man is about
-50,000 in clothes before covered parts are dropped: use `simplifyBody` at a distance, as
-now. The cloth has looseness values for swinging hems, but People.cpp passes no cloth
-rig, so hems do not swing yet.
+Still rough: a small pleat stays at the front of the women's raincoat underarm;
+shoulders look a little full when the arms hang straight down; and in a run, up to about
+0.2% of a man's picture shows trousers or skin through his jacket. The cloth has
+looseness values for swinging hems, but People.cpp passes no cloth rig, so hems do not
+swing yet.
+
+## Lighter versions
+
+Every garment has a second version named `<garment>_far` (`jacket_far`), with the same
+bit, dye and textures and 12% to 26% of the triangles (`dk_lod.py`). Linings, cuff
+buttons and shoelaces are left out; lapels, collars, pockets and buttons stay. They are
+for people about 4 m to 12 m away, between the full body and the `simplifyBody` one.
+
+| Whole person, triangles | full | `_far` |
+|---|---|---|
+| Suit | 68,091 | 36,738 |
+| Suit and raincoat | 71,370 | 37,232 |
+| Labourer | 60,813 | 35,438 |
+| Sheath dress | 72,496 | 53,890 |
+| Office lady | 87,754 | 54,908 |
+
+Most of what is left in the `_far` column is skin and hair, which these do not touch.
+Up close, a man's white shirt cuff shows below the raincoat sleeve where the full version
+shows the lining. They passed the same clipping check as the full versions.
+`tools/characters/people-middle.patch` adds the step to People.cpp and People.h. It compiles, but has
+not been run in the game yet.
 
 ## Where it comes from
 
