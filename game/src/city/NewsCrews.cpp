@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 
 namespace sandbox::city {
@@ -430,6 +431,12 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
         else
             photog = p;
     }
+    static const bool debug = std::getenv("NEWS_DEBUG") != nullptr; // (each of them every 5 s)
+    if (debug && std::fmod(c.phaseTime, 5.0f) < dt)
+        for (size_t i = 0; i < c.people.size(); ++i)
+            if (const Pedestrian* p = people.find(c.people[i]))
+                std::printf("NDBG t %.0f person %zu stage %d state %d keep %d hidden %d off %.1f slot %d next %.0f live %.0f\n", double(c.phaseTime), i, c.jobs[i].stage,
+                            int(p->state), int(p->keep), int(p->hidden), double(glm::length(flat(p->position) - c.reporterSpot)), c.slot, double(c.nextLive), double(c.liveTime));
     // One left: they do both (a one-person crew, "MMJ").
     const bool linked = c.overhead || c.mast >= 1.0f;
     const bool cameraUp = c.tripod && photog && c.jobs.size() > 0;
@@ -524,6 +531,14 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
         if (c.phaseTime > 720.0f || (c.storyOver >= 0.0f && c.phaseTime - c.storyOver > 150.0f)) {
             c.slot = PackUp; // (an hour on scene, or the story's long gone: the desk calls them back)
             c.liveTime = -1.0f;
+            std::printf("[city] %s %u: called back after %.0f s (%s), %d live shots; camera %s, link %s, reporter %s\n", crewName(c.kind), c.id,
+                        double(c.phaseTime), c.phaseTime > 720.0f ? "time's up" : "story over", c.liveShots, cameraUp ? "up" : "not up",
+                        linked ? "up" : "down",
+                        reporter ? (std::to_string(glm::length(flat(reporter->position) - c.reporterSpot)).substr(0, 4) + " m off the mark").c_str() : "not working");
+            for (size_t i = 0; i < c.people.size(); ++i)
+                if (const Pedestrian* p = people.find(c.people[i]))
+                    std::printf("    crew %zu: stage %d, state %d, injury %.2f, %.1f m off the mark\n", i, c.jobs[i].stage, int(p->state), double(p->injury),
+                                double(glm::length(flat(p->position) - c.reporterSpot)));
         }
     }
     const bool live = c.liveTime >= 0.0f;
@@ -669,6 +684,7 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             doing(*p, Pedestrian::Action::Work, j.stage == Desk ? motion::Activity::PhoneCall : motion::Activity::PhoneText);
             if (live || (cameraUp && linked && c.nextLive <= 0.0f)) {
                 next(OnAir);
+                j.count = live ? c.liveShots - 1 : c.liveShots; // (to tell a shot done from one that never started)
             } else if (j.time > 30.0f) {
                 next(j.stage == Desk ? Writing : Desk);
             }
@@ -679,8 +695,9 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             faceTo(*p, c.cameraSpot);
             doing(*p, Pedestrian::Action::Work, motion::Activity::ReportLive);
             if (!live && j.time > 8.0f) {
-                std::printf("[city] %s %u: the reporter couldn't get on the mark (%.1f m off)\n", crewName(c.kind), c.id,
-                            double(glm::length(flat(p->position) - c.reporterSpot)));
+                if (c.liveShots == j.count)
+                    std::printf("[city] %s %u: no live shot: the reporter %.1f m off the mark, camera %s, link %s\n", crewName(c.kind), c.id,
+                                double(glm::length(flat(p->position) - c.reporterSpot)), cameraUp ? "up" : "not up", linked ? "up" : "down");
                 next(Writing);
             }
             break;
