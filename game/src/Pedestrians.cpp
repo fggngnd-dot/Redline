@@ -74,7 +74,7 @@ void addResponderLooks(std::vector<PedLook>& out)
         // Firefighters: tan turnout coat and trousers over a dark shirt, black boots.
         {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, fireShirt, turnout, turnout, black, true, false},
         {"african-male-young", false, srgb(0.52f, 0.36f, 0.25f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, fireShirt, turnout, turnout, black, true, false},
-        // Streets & Sanitization: lime hi-vis jackets over grey tees, navy work pants, black boots.
+        // Streets & Sanitation: lime hi-vis jackets over grey tees, navy work pants, black boots.
         {"african-male-young", false, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
         {"african-female-young", true, srgb(0.50f, 0.34f, 0.24f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, workGrey, lime, workNavy, black, true, false},
         {"caucasian-male-old", false, srgb(0.82f, 0.64f, 0.53f), srgb(0.55f, 0.53f, 0.50f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
@@ -132,6 +132,18 @@ void addResponderLooks(std::vector<PedLook>& out)
         // fleece over a tee, jeans, trainers.
         {"caucasian-male-old", false, srgb(0.80f, 0.61f, 0.49f), srgb(0.40f, 0.37f, 0.33f), 0.0f, 4, srgb(0.06f, 0.06f, 0.07f), srgb(0.06f, 0.06f, 0.07f), srgb(0.32f, 0.33f, 0.31f), boots, false, true},
         {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.06f, 0.05f, 0.04f), 0.35f, 1, srgb(0.55f, 0.55f, 0.57f), srgb(0.12f, 0.13f, 0.16f), jeans, srgb(0.85f, 0.85f, 0.85f), true, false},
+        // Funeral clothes: an older man's black suit over a white shirt; an older woman's black
+        // coat and dress; a young man's black suit; a young woman's charcoal jacket over a black
+        // blouse; a navy-black suit; a dark plum top under a black coat; an all-black suit with
+        // a black shirt; a black dress and cardigan. Black dress shoes for all.
+        {"caucasian-male-old", false, srgb(0.82f, 0.63f, 0.52f), srgb(0.62f, 0.60f, 0.58f), 0.0f, 3, srgb(0.92f, 0.92f, 0.90f), srgb(0.035f, 0.035f, 0.04f), srgb(0.07f, 0.07f, 0.08f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.40f, 0.27f, 0.19f), srgb(0.30f, 0.29f, 0.28f), 0.3f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.03f, 0.03f, 0.035f), black, black, true, false},
+        {"african-male-young", false, srgb(0.36f, 0.24f, 0.17f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.93f, 0.93f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"caucasian-female-young", true, srgb(0.85f, 0.66f, 0.54f), srgb(0.30f, 0.19f, 0.10f), 0.5f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.13f, 0.13f, 0.14f), black, black, true, false},
+        {"asian-male-young", false, srgb(0.83f, 0.66f, 0.50f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 2, srgb(0.92f, 0.92f, 0.90f), srgb(0.05f, 0.06f, 0.10f), srgb(0.05f, 0.06f, 0.10f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
+        {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -1603,6 +1615,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
+        // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
+        // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
+        // stayed "just scared" for good and never went back to the job.
+        if (p.keep && (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
+                       p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing))
+            p.sinceScare += dt;
         {
             const motion::GripPair g = motion::gripsFor(p);
             p.hands.set(g.left, g.right);
@@ -2187,7 +2205,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // Police officers on foot too (a cruiser or a queue of traffic between them and the
+        // driver they've stopped). Not city crews: they work right up against their own trucks.
+        if ((p.state == S::Walking || p.state == S::Crossing ||
+             (p.state == S::Responding && p.role == Pedestrian::Role::Officer && p.orders.hasGoal &&
+              glm::length(p.orders.goal - pos) > 2.5f)) &&
+            glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;

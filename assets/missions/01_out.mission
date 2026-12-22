@@ -1,10 +1,10 @@
 # Redline, Act 1, mission 1: "Out"
 #
-# Sets up: Unit 9's grey Exploiter across from the bank (Roz says Hagan's men watch her).
+# Sets up: Unit 9's grey Trailmaster across from the bank (Roz says Hagan's men watch her).
 # Teo Marisol walks out of Crook County Jail after four years, takes the
 # first ride he can find, gets his own car back from the Mill Ave garages,
-# and drives his first job for Ozzie Kowalczyk with Roz Kincaid: the Bank of
-# Americant branch in Kowal Park. Teo stays at the wheel; when the teller
+# and drives his first job for Ozzie Kowalczyk with Roz Kincaid: the Lakefront
+# National Bank branch in Kowal Park. Teo stays at the wheel; when the teller
 # hits the alarm, Roz asks him over the earpiece what to do, and the
 # answer follows him through the story:
 #   choice.out.teller   1 shoot  2 hostage  3 run (left the money)
@@ -34,7 +34,7 @@ marker hideout near garage 0 0
 marker market place "Kowalski's Market" kerb
 marker shopfront near market 0 5  # the crew waits on the pavement
 marker shopfront2 near market 1.5 5
-marker bank place "Bank of Americant, Kowal Park" kerb
+marker bank place "Lakefront National Bank, Kowal Park" kerb
 marker bankdoor near bank 0 5    # the pavement at the bank's door
 marker bankdoor2 near bank 1.5 5
 marker bankdoor3 near bank -1.5 5
@@ -89,7 +89,7 @@ say ozzie "Teo, Roz. Roz, Teo. Play nice."
 say roz "Four years, and Ozzie says you still drive like you're late for church."
 say teo "Depends who's chasing me."
 say roz "The tellers change shifts at quarter to. We're in and out in two minutes. You keep the engine warm."
-say ozzie "Bank of Americant on Mill. Easy money."
+say ozzie "Lakefront National Bank on Mill. Easy money."
 objective "Drive to the bank. Park out front."
 reach bank in getaway 10 stop
 checkpoint bank
@@ -101,7 +101,7 @@ drop roz getaway at bankdoor
 wait_talk
 # Unit 9 shows its face (it comes back for Roz in Act 2).
 car unit9 3 at across 180 paint 0
-say teo "Grey Exploiter across the street. Engine running, two guys, nobody getting out."
+say teo "Grey Trailmaster across the street. Engine running, two guys, nobody getting out."
 say roz phone "Don't look at it. That's Unit 9. Lieutenant Hagan's boys. They don't work bank calls."
 say teo "Then what are they doing here?"
 say roz phone "Watching me. They've been watching me since they framed me. Just drive when I say."

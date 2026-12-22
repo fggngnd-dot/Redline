@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider in labour (the ambulance was going to take forty minutes, and
 # cost four thousand dollars). A countdown to the hospital, and the bumps
@@ -12,14 +12,14 @@
 mission lyft_labour
 title ""My water just broke""
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider in labour and a hospital across town."
 requires done.out
 repeatable
 weight 0.3
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice 6
 
@@ -71,7 +71,7 @@ wait 4
 say fare "...Hi, baby. Hi."
 set gig.fee 150
 set gig.mood 1
-log "Lyfted: a baby was born in the back seat outside the hospital."
+log "RideLine: a baby was born in the back seat outside the hospital."
 drop fare any at dest_door
 wait_talk
 pass

@@ -36,11 +36,11 @@ namespace sandbox::phone {
 
 enum class Screen : uint8_t {
     Home, Contacts, Call, Emergency, Messages, Thread, Settings, Camera, Gallery, Photo,
-    DoorDosh, Amazoom, Lyfted, // the gig apps: drawn and run by gigs/GigApps.h through the hooks below
+    DoorDosh, ParcelRun, RideLine, // the gig apps: drawn and run by gigs/GigApps.h through the hooks below
     Count
 };
 // A screen another part of the game draws and runs (Phone::appInput, PhoneView::drawApp).
-inline bool hostedApp(Screen s) { return s == Screen::DoorDosh || s == Screen::Amazoom || s == Screen::Lyfted; }
+inline bool hostedApp(Screen s) { return s == Screen::DoorDosh || s == Screen::ParcelRun || s == Screen::RideLine; }
 
 // One app on the home screen.
 struct AppInfo {

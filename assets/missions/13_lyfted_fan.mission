@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # A rider who's sure they saw Teo on WGUN Channel 9. Deny it, or lean into
 # it: a fan with a phone is a fan with a camera, and a post is a sighting
@@ -11,14 +11,14 @@
 mission lyft_fan
 title ""Hey, aren't you...?""
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "A rider who swears they saw Teo on the news."
 requires done.out
 repeatable
 weight 0.4
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -51,7 +51,7 @@ else
   say fare "OH MY GOD. Can I get a selfie? I'm posting this. Nobody's gonna believe me."
   set gig.mood 2
   set gig.cash_tip 25
-  log "Lyfted: a rider recognised Teo from the news and posted a selfie with him."
+  log "RideLine: a rider recognised Teo from the news and posted a selfie with him."
 end
 objective "Take {fare} to {dest}"
 wait_talk

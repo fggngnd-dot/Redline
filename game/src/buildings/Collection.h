@@ -7,7 +7,7 @@
 //   * A car you haven't found yet sits in its bay as a shape under a dust
 //     cover: you can see something belongs there, not what.
 //   * Each one waits somewhere in Shy Town, parked at a kerb. Drive it into
-//     Marina Pity and it's yours: it joins The Collection (a story flag,
+//     Marina Towers and it's yours: it joins The Collection (a story flag,
 //     "collection.<id>", so it's kept in the save), and from then on it's
 //     parked in its bay whenever you come by. Take it out for a drive: it's
 //     back in its bay the next time you visit.
@@ -50,7 +50,7 @@ struct OneOff {
 // Every one-off, in plaque order.
 const std::vector<OneOff>& collection();
 
-// "Toyoyo" + "Calmly" -> "toyoyo-calmly" (the cars thread's carSlug rule).
+// "Hoshida" + "Serene" -> "toyoyo-calmly" (the cars thread's carSlug rule).
 std::string slugOf(const std::string& make, const std::string& model);
 std::string slugOf(const CarDesign& design);
 // The catalogue index for a slug, or -1.
@@ -67,7 +67,7 @@ glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* fac
 // Where it waits to be found: a kerb spot on a street near its hideout (road
 // level), and its yaw. False if there's no street near (shouldn't happen).
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw);
-// Inside Marina Pity's site (where a delivered car counts).
+// Inside Marina Towers' site (where a delivered car counts).
 bool inMarinaPity(const World& world, const glm::vec3& p);
 
 std::string collectionKey(const OneOff& car);
