@@ -4273,11 +4273,23 @@ int run(int argc, char** argv)
                 out.push_back(v);
             }
             // Where the main thread's time goes (CPU), averaged over half a second.
+            // Costliest first, only the ones that cost anything, at most 14: with
+            // every idle section listed the line ran right across the screen and
+            // over the wanted panel (Monday night playtest).
             std::string cpu = "CPU ms:";
-            for (const redline::profile::Section& sec : redline::profile::averages()) {
-                char v[48];
-                std::snprintf(v, sizeof v, " %s %.1f", sec.name, double(sec.ms));
-                cpu += v;
+            {
+                std::vector<redline::profile::Section> secs = redline::profile::averages();
+                std::stable_sort(secs.begin(), secs.end(), [](const redline::profile::Section& a,
+                                                              const redline::profile::Section& b) { return a.ms > b.ms; });
+                int shown = 0;
+                for (const redline::profile::Section& sec : secs) {
+                    if (sec.ms < 0.05f || shown >= 14)
+                        break;
+                    char v[48];
+                    std::snprintf(v, sizeof v, " %s %.1f", sec.name, double(sec.ms));
+                    cpu += v;
+                    ++shown;
+                }
             }
             out.push_back(cpu);
             // Where the graphics card's time goes (Direct3D 12 timestamps, a couple of frames late).
@@ -4286,6 +4298,8 @@ int run(int argc, char** argv)
                 std::snprintf(v, sizeof v, "GPU ms: %.1f =", double(rs.gpuFrameMs));
                 std::string gpu = v;
                 for (const redline::RenderStats::GpuPass& p : rs.gpuPasses) {
+                    if (p.ms < 0.05f)
+                        continue; // idle passes only made the line run off the screen
                     std::snprintf(v, sizeof v, " %s %.1f", p.name, double(p.ms));
                     gpu += v;
                 }

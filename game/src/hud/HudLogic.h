@@ -59,6 +59,9 @@ struct EdgeSample {
 // it is on screen (you can see it), fading up just past the view's edge, full
 // off to the side and behind.
 float hiddenWeight(float angle);
+// Surrounded on every side, only the directions that stand out above the
+// rest glow, and each channel's average over the rim stays under this.
+inline constexpr float kMaxEdgeCover = 0.15f;
 void edgeGlow(const std::vector<Threat>& threats, glm::vec2 me, glm::vec2 forward, int samples,
               std::vector<EdgeSample>& out);
 

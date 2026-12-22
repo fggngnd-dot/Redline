@@ -121,6 +121,28 @@ int main()
         edgeGlow({{me + glm::vec2(0.0f, 20.0f), ThreatKind::Police, 1.0f}, {me + glm::vec2(1.0f, 21.0f), ThreatKind::Police, 1.0f}}, me,
                  fwd, n, out);
         check(out[size_t(sampleAt(kPi, n))].police <= 1.0f, "two together never pass full", out[size_t(sampleAt(kPi, n))].police);
+
+        // Surrounded (the Monday night playtest: six stars, the Guard on every
+        // side): the rim must not fill up red and blue; only what stands out shows.
+        std::vector<Threat> ring;
+        for (int k = 0; k < 24; ++k) {
+            const float a = 2.0f * kPi * float(k) / 24.0f;
+            ring.push_back({me + 40.0f * glm::vec2(std::sin(a), std::cos(a)), ThreatKind::Police, 1.0f});
+        }
+        edgeGlow(ring, me, fwd, n, out);
+        float cover = 0.0f;
+        for (const EdgeSample& e : out)
+            cover += e.police / float(n);
+        check(cover <= kMaxEdgeCover + 1e-4f, "surrounded by police, the glow covers little of the rim", cover);
+        ring.push_back({me + glm::vec2(0.0f, 8.0f), ThreatKind::Police, 1.0f});
+        ring.push_back({me + glm::vec2(-12.0f, 30.0f), ThreatKind::Shooter, 1.0f});
+        edgeGlow(ring, me, fwd, n, out);
+        check(out[size_t(sampleAt(shotFrom, n))].shooter > 0.9f, "...but a shooter among them still lights his edge",
+              out[size_t(sampleAt(shotFrom, n))].shooter);
+        cover = 0.0f;
+        for (const EdgeSample& e : out)
+            cover += e.police / float(n);
+        check(cover <= kMaxEdgeCover + 1e-4f, "...and the police glow stays thin", cover);
         check(falloff(10.0f, 80.0f) == 1.0f && falloff(79.0f, 80.0f) < 0.05f && falloff(50.0f, 80.0f) > 0.0f, "falloff: full close, fading out",
               falloff(50.0f, 80.0f));
     }

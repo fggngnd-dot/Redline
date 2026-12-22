@@ -33,7 +33,8 @@
 - **No icons over heads.** Awareness shows as a glow round the edge of the screen toward whoever it
   is, strongest for those behind you: police nearby flash red and blue, anyone suspicious of you or on
   the phone to 911 glows yellow, and an arrow points to whoever just hurt you (red for gunfire, yellow
-  for fists, bats and bites). See `game/src/hud/Hud.h`.
+  for fists, bats and bites). When you're surrounded, only the directions that stand out (the nearest
+  cop, a shooter) glow, so the rim never fills up red and blue. See `game/src/hud/Hud.h`.
 
 ## Combat
 
