@@ -179,6 +179,7 @@ def bay(c, M):
         E = np.concatenate([ch[0] for ch in M["engine"].ch]); ex = float((E[:, 1] - (np.array([low.get(k, 9.) for k in g(E)]) - .012)).max())
         if 0 < ex < .06:
             for ch in M["engine"].ch: ch[0][:, 1] -= ex
+            if "engine" in getattr(c, "pivots", {}): c.pivots["engine"][1] -= ex
 
 
 def _bay(c, M):
@@ -226,6 +227,7 @@ def _bay(c, M):
             box(B, (0, y1 + .004, zm), (xi + .02, .006, hz_ + .02), RUB, None, .004)   # the seal round its lip
         return
     # the battery: tray, case, red and black posts, the hold-down bar
+    bat = None
     h = np.array([.09, .085, .13]); o = spot(h, [xw - .02 - .09 * k for k in range(6)], zs_f)
     if o is not None:
         box(B, o - (0, h[1] + .006, 0), (h[0] + .015, .006, h[2] + .015), PLS, None, .003)
@@ -234,7 +236,7 @@ def _bay(c, M):
             q = o + (h[0] * .45, h[1] + .002, dz); cyl(B, q, q + (0, .022, 0), .010, metal((.62, .60, .55), .4), 14); box(B, q + (0, .024, 0), (.018, .007, .022), tone(col), None, .004)
         box(B, o + (0, h[1] + .006, 0), (h[0] + .01, .005, .012), STEEL, None, .002)
         for s in (-1, 1): cyl(B, o + (s * (h[0] + .010), h[1] + .006, 0), o + (s * (h[0] + .010), -h[1] - .01, 0), .003, STEEL, 6)
-        tube(B, catmull([o + (h[0] * .45, h[1] + .03, h[2] * .62), o + (h[0] * .2, h[1] + .07, h[2] * .9), o + (-.05, h[1] + .05, h[2] + .10)], 5), .008, tone((.6, .05, .04)), 8)
+        bat = (o, h)   # its cables are run once the engine's place is known (below)
     # coolant overflow and washer bottles on the other side
     for h, cap, nm in ((np.array([.055, .085, .065]), (.95, .75, .05), "coolant"), (np.array([.07, .10, .075]), (.10, .30, .85), "washer")):
         o = spot(h, [-(xw - .02 - .07 * k) for k in range(6)], zs_f)
@@ -293,3 +295,49 @@ def _bay(c, M):
         if q[1] < roof(q[2]) - .03:
             box(B, q, (.04, .025, .02), STEEL, None, .004); box(B, q + (0, .02, -.005), (.012, .012, .025), tone((.85, .75, .1)), None, .003)
             torus(M["hood"], q + (0, .055, 0), Zf, .016, .004, STEEL, 16, 6)
+    bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat)
+
+
+def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
+    """What closes a real bay round the parts in it: the firewall and the upper inner-wing aprons in body colour,
+    the frame rails and the front crossmember of the subframe, the lower core support under the radiator and a
+    plastic splash shield under the engine, so the road isn't seen through the bay. Then the battery's cables: the
+    red one down to the starter on the engine's flank, the black ground strap to the inner wing."""
+    S = c.S; R = S["R"]; zf = S["zf"]; clr = S["clr"]; SAT = tone((.30, .30, .31)); FR = tone((.035, .035, .037)); PLS = tone((.05, .05, .055))   # SAT: satin dark grey, light enough to show the seams and brackets
+    zm = (zr + zfw) / 2; hz = (zr - zfw) / 2
+    if hz < .12: return
+    yf = clr + .05   # the lowest a part may hang (the splash shield)
+    eb = E0[1] if E0 is not None else 2 * R
+    # firewall: a body-colour panel across the back of the bay, from the shield up to the cowl
+    yt = roof(zfw) - .04; xf = min(W(zfw) - .03, .78)
+    if yt - yf > .2: box(B, (0, (yt + yf) / 2, zfw - .006), (xf, (yt - yf) / 2, .006), SAT, None, .004)
+    # upper aprons: body-colour strips along each side above the tyre's travel, from firewall to core support
+    ya = 2 * R + .14
+    for sg in (-1, 1):
+        zs = np.linspace(zfw + .02, zr - .02, 8); xa = [W(z) - .035 for z in zs]; ytop = [roof(z) - .035 for z in zs]
+        if min(ytop) - ya > .05:
+            for z0, z1, x0, x1, t0, t1 in zip(zs[:-1], zs[1:], xa[:-1], xa[1:], ytop[:-1], ytop[1:]):
+                box(B, (sg * (x0 + x1) / 2, (ya + min(t0, t1)) / 2, (z0 + z1) / 2), (.005, (min(t0, t1) - ya) / 2, (z1 - z0) / 2 + .002), SAT, None, .002)
+            box(B, (sg * (min(xa) - .02), ya + .01, zm), (.025, .008, hz - .03), SAT, None, .003)   # the apron's inturned flange over the wheel tub
+    # frame rails, front crossmember (just behind the axle line, under the engine) and the lower core support
+    yr_ = max(yf + .05, min(eb - .05, 2 * R * .55))
+    for sg in (-1, 1): box(B, (sg * (xw - .03), yr_, zm), (.035, .045, hz), FR, None, .006)
+    if eb - .03 > yr_: box(B, (0, yr_, min(zf - .10, zr - .08)), (xw - .06, .035, .045), FR, None, .006)
+    rad = S.get("radiator")
+    if rad: box(B, (0, max(yf + .04, rad[1] - .03), zr + .015), (xw - .02, .035, .03), FR, None, .006)
+    if rad and zr + .02 - .02 > zf + R + .12:   # the core support's sides: sheet panels from the radiator out to the wings, round the lamp buckets
+        for sg in (-1, 1):
+            x0, x1 = rad[0] + .01, W(zr + .02) + .05; y0_, y1_ = yf + .03, roof(zr + .02) - .02
+            if x1 - x0 > .03 and y1_ - y0_ > .1: box(B, (sg * (x0 + x1) / 2, (y0_ + y1_) / 2, zr + .03), ((x1 - x0) / 2, (y1_ - y0_) / 2, .006), FR, None, .003)
+    ys = max(yf, min(eb - .04, yr_ - .045))
+    box(B, (0, ys, zm), (xw - .07, .004, hz - .02), PLS, None, .004)   # the splash shield
+    for k in np.linspace(-xw + .15, xw - .15, 5): box(B, (k, ys + .006, zm), (.004, .003, hz - .06), tone((.07, .07, .075)), None, .001)   # its ribs
+    # battery cables
+    if bat is not None and E0 is not None:
+        o, h = bat; sx = np.sign(o[0]) or 1.; ex = E1[0] if sx > 0 else E0[0]
+        top = lambda P: np.c_[P[:, 0], np.minimum(P[:, 1], [roof(z_) - .04 for z_ in P[:, 2]]), P[:, 2]]
+        st = np.array([ex + sx * .01, E0[1] + .10, E0[2] + .08])   # the starter, low on the block's flank at the bellhousing
+        P = catmull([o + (h[0] * .45, h[1] + .03, h[2] * .62), o + (h[0] * .45, h[1] + .05, h[2] * .62 - .06), o + (-sx * (h[0] + .03), h[1] - .02, -h[2] * .3), st + (sx * .05, .10, .04), st], 6)
+        tube(B, top(P), .008, tone((.6, .05, .04)), 8); lathe(B, [(.014, 0), (.014, .02), (0, .02)], st, unit(st - P[-2]), tone((.6, .05, .04)), 10)
+        g0 = o + (h[0] * .45, h[1] + .03, -h[2] * .62); g1 = np.array([sx * (W(o[2]) - .03), max(o[1] - .02, ya + .03), o[2] - h[2] - .03])
+        P = catmull([g0, g0 + (0, .02, -.05), g1 + (-sx * .06, .02, 0), g1], 5); tube(B, top(P), .007, tone((.03, .03, .03)), 8); cyl(B, g1, g1 + (sx * .01, 0, 0), .012, STEEL, 8)
