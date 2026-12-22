@@ -64,6 +64,11 @@ class Car:
 
     def side(c, fn): return lambda P, A: np.minimum(fn(P[:, 2], P[:, 1]), np.abs(P[:, 0]) - .5 * c.W(P[:, 2]))
 
+    def lid_top(c, z, xi, xo):
+        """The lowest point of the skin over a wheel well, between its inner and outer walls (the hood can dip between raised wings)."""
+        hs = [c.tprobe.down(x, z)[0] for x in np.linspace(xi, xo, 7 if xo > xi else 1)]; hs = [float(h[1]) for h in hs if h is not None]
+        return min(hs) if hs else float(min(c.ys(z), c.yc(z)))
+
     def arch_cut(c):
         for a in c.arches:
             if not a["cut"]: continue
@@ -71,7 +76,8 @@ class Car:
             fl = lambda P, A, a=a: np.maximum(f(P, A), np.where(P[:, 1] < a["y"], np.abs(P[:, 2] - a["z"]) - a["r"], -1)); c.b = c.b.cut(fl)
             w = lambda P, A, a=a: (np.hypot(P[:, 2] - a["z"], P[:, 1] - a["y"]) < max(a["r"], a["h"]) * 1.25) & (P[:, 1] > c.yb(P[:, 2]) + .012) & (P[:, 0] > .4)
             a["loops"] = c.b.loops(w); n = 40 if c.fine else 12
-            t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; fr_ = a["z"] > 0; xi = min(xo - .40, (c.S["trf"] / 2 - c.S["tw"] / 2 - c.S["R"] * .56 - .05) if fr_ else (c.S["trr"] / 2 - c.S.get("twr", c.S["tw"]) / 2 - .05)); Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035) + (.04 if fr_ else 0), max(a["y"] + a["h"] - Rk, Rk + .035) + (.03 if fr_ else 0); lh = min(lh, float(min(c.ys(a["z"]), c.yc(a["z"]))) - .035 - Rk); pts = lambda x, k: np.c_[np.full(n, x), Rk + k * lh * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
+            t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; fr_ = a["z"] > 0; xi = min(xo - .40, (c.S["trf"] / 2 - c.S["tw"] / 2 - c.S["R"] * .56 - .05) if fr_ else (c.S["trr"] / 2 - c.S.get("twr", c.S["tw"]) / 2 - .05)); Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035) + (.04 if fr_ else 0), max(a["y"] + a["h"] - Rk, Rk + .035) + (.03 if fr_ else 0); xt = (c.S["trf"] if fr_ else c.S["trr"]) / 2 - (c.S["tw"] if fr_ else c.S.get("twr", c.S["tw"])) / 2; tz = c.lid_top(a["z"], xt, xo - .05); cap = lambda x: (tz if x >= xt - .02 else min(tz, c.lid_top(a["z"], x, x))) - .035 - Rk   # each row of the liner stays under the skin above it
+            pts = lambda x, k: np.c_[np.full(n, x), Rk + min(k * lh, cap(x)) * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
             # front wells are roomier than their openings: the tyre steers inside them
             G = np.stack([pts(xo, 1.02), pts((xo + xi) / 2, 1.05), pts(xi, 1.0)]); s = Surf.grid(G); s.put(c.half, DARK); s.back(c.half, BLK); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, BLK)
 
@@ -308,14 +314,14 @@ def fit_hinges(c, M):
                     Q[m, 2] = lim[m]
             # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
             # overhangs the door, the shell and card tuck under it, they don't run up behind it)
-            S_ = P[P[:, 0] > xs(P[:, 1]) - .015]
+            xm = np.full(len(yb), -9.); np.maximum.at(xm, bi, P[:, 0]); S_ = P[P[:, 0] > xm[bi] - .015]   # the outer skin: the outermost layer at each height
             if len(S_):
                 zb = np.arange(P[:, 2].min(), P[:, 2].max() + .02, .02); sb = np.clip(np.searchsorted(zb, S_[:, 2]) - 1, 0, len(zb) - 1)
                 top = np.full(len(zb), -9.); bot = np.full(len(zb), 9.); np.maximum.at(top, sb, S_[:, 1]); np.minimum.at(bot, sb, S_[:, 1])
                 for p in ps:
                     for ch in p.ch:
                         Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9)
-                        Q[:, 1] = np.where(inner, np.clip(Q[:, 1], bot[b] + .004, top[b] - .004), Q[:, 1])
+                        y2 = np.clip(Q[:, 1], bot[b] + .004, top[b] - .004); Q[:, 1] = np.where(inner & (np.abs(y2 - Q[:, 1]) < .03), y2, Q[:, 1])   # a tuck, never a reshaping
         else:   # hood or trunk about a cross axis
             pz = h["pivot"][2]; s_ = 1. if P[:, 2].mean() > pz else -1.
             ez = P[:, 2].min() if s_ > 0 else P[:, 2].max(); edge = P[np.abs(P[:, 2] - ez) < .06]
