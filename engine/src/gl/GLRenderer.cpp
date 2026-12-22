@@ -401,7 +401,7 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
     m_cloudShader->set("uFullSize", glm::vec2(viewportSize));
-    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f)); // z: gap scraps (high quality)
     drawFullscreen();
     glActiveTexture(GL_TEXTURE0);
     glViewport(0, 0, viewportSize.x, viewportSize.y);

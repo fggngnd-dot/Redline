@@ -82,7 +82,7 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
-    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
+    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound, z 1 = high cloud quality (gap scraps)
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
     float4 gCloudGlow;       // rgb the city's light on the cloud base at night, a cirrus amount
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)

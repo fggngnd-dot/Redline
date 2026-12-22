@@ -74,7 +74,8 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
     float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
     // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
-    depth = max(depth, (textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0).r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
+    // (High cloud quality only: one more lookup per sample.)
+    if (uCloudPass.z > 0.5) depth = max(depth, (textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0).r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
     // Uneven bases, and a soft lower layer merging crowded heaps into banks (see Clouds.cpp).
     float lift = pl.g * 0.1 * heaped * (1.0 - cb);
     float dome = clamp((depth - (1.0 - 0.75 * cb) * h * h) * 0.8, 0.0, 1.0) * smoothstep(rag + lift, rag + lift + 0.06, h);
@@ -261,7 +262,7 @@ void main()
         float pixelAngle = 2.0 * uCloudMapInfo.w;
         float budget = steps * 2.0;
         for (int i = 0; i < 480; ++i) {
-            if (budget <= 0.0 || t > t1 || T < 0.01) break;
+            if (budget <= 0.0 || t > t1 || T < 0.02) break; // 2% left shows as nothing
             farShare = min(t / 6000.0, 1.0);
             dtAir = clamp(max(baseDt * farShare, 10.0 + 0.012 * t), 10.0, 450.0);
             float dt = clamp(max(baseDt * 0.35 * farShare, 3.0 + 0.006 * t), 3.0, 200.0);
@@ -287,8 +288,10 @@ void main()
             if (d > 0.002) {
                 float sigma = d * kExtinction;
                 // Light from the sun: how much cloud lies between here and it (6 steps, each twice the last).
-                float od = 0.0, s = 0.0, len = 22.0;
-                for (int j = 0; j < 6; ++j) {
+                // Once the pixel is mostly hidden already (deep in a storm deck), 3 longer light steps do.
+                int lightSteps = T < 0.3 ? 3 : 6;
+                float od = 0.0, s = 0.0, len = T < 0.3 ? 66.0 : 22.0;
+                for (int j = 0; j < lightSteps; ++j) {
                     float at = s + len * (0.5 + 0.35 * (jitter - 0.5));
                     od += cloudDensityAt(p + sunDir * at, lod + 1.5 + float(j) * 0.7, false) * len; // smoothed: shade falls over whole lobes, no speckles
                     s += len;
