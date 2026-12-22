@@ -59,6 +59,7 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "ui/VehicleMenu.h"
+#include "timetravel/PeriodClothes.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
@@ -1974,6 +1975,7 @@ int run(int argc, char** argv, bool timeTravel)
     if (timeTravel) {
         opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
         sandbox::addTimeCarToCatalogue();
+        sandbox::addPeriodWardrobes();
     }
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
@@ -2389,6 +2391,8 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // (After the date and weather are set, so they dress for them.)
     if (opt.people || !opt.lineup.empty()) {
+        if (tt)
+            sandbox::setDressYear(world.world->settings().year);
         crowd.load(sim.pedestrians(), dressTierNow());
         dressedDay = int(sim.weather().dayOfYear());
     }
@@ -7821,10 +7825,12 @@ int run(int argc, char** argv, bool timeTravel)
         const auto drawListStart = redline::profile::Clock::now();
 
         // A new day: the crowd dresses for it (winter S6).
-        if (crowd.loaded() && int(sim.weather().dayOfYear()) != dressedDay) {
+        if (tt)
+            sandbox::setDressYear(world.world->settings().year); // and for its year
+        if (crowd.loaded() && (int(sim.weather().dayOfYear()) != dressedDay || sandbox::dressYear() != crowd.year())) {
             dressedDay = int(sim.weather().dayOfYear());
             const sandbox::DressTier t = dressTierNow();
-            if (t != crowd.tier()) {
+            if (t != crowd.tier() || sandbox::dressYear() != crowd.year()) {
                 redline::log::info("People dress for the weather: tier " + std::to_string(int(t)));
                 crowd.load(sim.pedestrians(), t);
             }
@@ -8254,7 +8260,8 @@ int run(int argc, char** argv, bool timeTravel)
             const bool wheelNear = dist < kCarMidDistance;
             // The wheels wear the car's mud and age (draw bits 13-15, 22-23): caked tyres, pitted rims.
             const int carBits = int(params.w + 0.5f);
-            const glm::vec4 wheelParams(0.0f, 0.0f, 0.0f, float(carBits & ((7 << 13) | (3 << 22))));
+            // (Steel wheels are sprayed the car's own colour.)
+            const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {

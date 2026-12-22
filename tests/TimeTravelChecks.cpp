@@ -240,7 +240,7 @@ void cities()
 {
     std::printf("The city of a year\n");
     check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
-    check(worldEpoch(1955) == worldEpoch(1953) && worldEpoch(1955) != worldEpoch(1945) && worldEpoch(1955) != worldEpoch(1965), "1953 and 1955 share a city, 1945 and 1965 have their own", worldEpoch(1955));
+    check(worldEpoch(1955) == 1955 && worldEpoch(1954) == 1953 && worldEpoch(1945) == 1941 && worldEpoch(1957) == worldEpoch(1955), "1955's town has its own new cars, 1957 shares it", worldEpoch(1955));
     const auto now = shyTown(0), then = shyTown(1955);
     using L = LandmarkId;
     check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
@@ -661,6 +661,68 @@ void streetChecks()
     check(borrowed == 0, "the crime game keeps its own");
 }
 
+// Its cars: the right ones for the year, each a whole model that fits its own collision shape, and
+// nothing modern at the kerb in 1955.
+void carChecks()
+{
+    std::printf("The cars of a year\n");
+    const auto& list = carCatalogue();
+    int period = 0, whole = 0, seated = 0;
+    float worst = 0.0f;
+    for (const CarDesign& d : list) {
+        if (d.madeFrom == 0)
+            continue;
+        ++period;
+        const CarModelData m = buildCarModel(d);
+        whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 150000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
+        // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
+        const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
+        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - d.roofHeight)});
+        std::printf("    %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
+        const bool truck = d.bed;
+        bool inside = m.seats.size() == (truck ? 2u : 4u);
+        for (const glm::vec3& s : m.seats)
+            inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
+        seated += inside;
+    }
+    check(period == 7, "seven period cars", period);
+    check(whole == period, "each with its own Blender-built body, glass and light copies", whole);
+    check(worst < 0.12f, "as long, wide and tall as the drawing says", worst);
+    check(seated == period, "with room for heads on every seat", seated);
+
+    auto mix = [&](int year) {
+        std::vector<int> n(list.size() + 1, 0);
+        for (int k = 0; k < 1000; ++k)
+            ++n[size_t(periodCarModel(year, (float(k) + 0.5f) / 1000.0f) + 1)];
+        return n;
+    };
+    auto from = [&](const std::vector<int>& n, int lo, int hi) {
+        int sum = 0;
+        for (size_t i = 0; i < list.size(); ++i)
+            if (list[i].madeFrom >= lo && list[i].madeFrom <= hi)
+                sum += n[i + 1];
+        return sum;
+    };
+    check(mix(1930)[0] == 1000, "none before 1941 yet");
+    check(from(mix(1945), 1941, 1941) == 1000, "in 1945 only what was built before the war stopped it");
+    check(from(mix(1953), 1954, 2100) == 0 && from(mix(1953), 1949, 1951) > 200, "1953 has nothing from 1955");
+    const auto then = mix(1955);
+    check(from(then, 1954, 1955) > 150 && from(then, 1941, 1951) > 500 && from(then, 0, 0) == 0, "1955: some new, most older, none modern", from(then, 1954, 1955));
+    check(from(mix(1959), 1954, 1955) > from(then, 1954, 1955), "more of the new ones by 1959", from(mix(1959), 1954, 1955));
+    const int kept = from(mix(0), 1, 2100);
+    check(kept > 0 && kept < 25, "and now and then one still going today, of a thousand", kept);
+
+    const World town(WorldSettings::springfield(1987, worldEpoch(1955)));
+    std::vector<ParkedSlot> slots;
+    for (int z = 92; z < 108; ++z)
+        for (int x = 92; x < 108; ++x)
+            parkedCarsForBlock(town, x, z, slots);
+    int wrong = 0;
+    for (const ParkedSlot& s : slots)
+        wrong += list[size_t(s.model)].madeFrom == 0 || list[size_t(s.model)].madeFrom > 1955;
+    check(slots.size() > 100 && wrong == 0, "every car at the kerb downtown in 1955 is one of them", double(slots.size()));
+}
+
 } // namespace
 
 int main()
@@ -673,6 +735,7 @@ int main()
     cities();
     springfieldMap();
     streetChecks();
+    carChecks();
     there();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);

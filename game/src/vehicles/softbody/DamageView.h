@@ -71,6 +71,7 @@ private:
         std::vector<std::array<Bent, 3>> parts;
         std::vector<bool> shattered;           // per part: its window has gone
         bool seen = false;
+        float bentAt = -1e9f;                  // when it was last bent (drawBody's time)
     };
     struct DebrisMesh {
         std::unique_ptr<redline::Mesh> mesh;
@@ -102,6 +103,13 @@ private:
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
     std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
     float m_lastBendMs = 0.0f;
+    // Re-bending a car is ~1-3 ms. A wreck that keeps getting knocked (lying on rubble,
+    // in a pile of other wrecks, burning) changed its shape every frame and was bent every
+    // frame: "car damage: bend" 12-26 ms in the Tuesday playtest. Each car is bent at most
+    // every kBendEvery seconds, and a frame spends at most kBendBudgetMs on re-bends.
+    static constexpr float kBendEvery = 0.12f;
+    static constexpr float kBendBudgetMs = 3.0f;
+    float m_bendSpentMs = 0.0f;
 };
 
 } // namespace sandbox::softbody
