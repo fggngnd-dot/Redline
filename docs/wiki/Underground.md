@@ -41,6 +41,20 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   The till and the piano player's tips hold some cash; a cash box in the storeroom holds old coins.
   The interiors code dresses the bar upstairs (`--interior 9`); its stairs down will meet the
   storeroom once its `basementStair(plan)` hook lands.
+- **The freight tunnels under The Ring** (downtown Shy Town, 12 m down): a loop of small
+  egg-shaped concrete bores (2 m wide, 2.4 m high, poured in 1.5 m rings) under Lake Shore Thrive,
+  Fairbanks Account Court, Rush-Hour Street, Garfield Cat Boulevard, Pershing-It Road and
+  Thirty-Fifth-ish Street, with a narrow-gauge track on sleepers, a trolley wire overhead, caged
+  bulbs on the mains every 13 m and a damp tide line low on the walls. Eight junction chambers
+  sit under the street crossings, each with the streets hand-painted over its mouths and the
+  crossing's name on a blank wall or the roof beam; dead-end stubs are bricked up behind buffer
+  stops ("- CLOSED"). Off the loop: a car spur with a little electric locomotive, a coal car and a
+  crate car parked at its end; three steel bulkhead doors (handwheel and dogs) into the dry-goods
+  store's subbasement (racks of stock, crates off the last train), the newspaper's paper store
+  (rolls of newsprint) and the hotel's coal cellar (a coal bunker under its hopper), each with the
+  way up into the building bricked over; and an adit to a ladder and a manhole lid in Pershing-It
+  Road's eastbound lane, east of Rush-Hour Street. Our own take on the old Chicago freight tunnels;
+  the names and layout are Shy Town's. They don't reach Kelly's Tap (Pilsner is about 750 m away).
 
 ## Using them
 
@@ -120,6 +134,9 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 - Kelly's Tap: placed, below the lake's level with a hole in the sea plane over it, no pavement
   left over its stair; walking down the sidewalk stair and through the cellars, the shelf stopping
   him until it's pulled, hidden from police behind it, dry, and out through the coal tunnel;
+- the freight tunnels: eight junctions placed, below the lake's level with the sea plane cut over
+  them, a manhole and ladder up to the street; walking a bore from one junction to the next, and
+  a bulkhead door stopping him until it's opened onto the dry-goods store's subbasement;
 - shut doors and the blast door stopping him;
 - shelter and hiding;
 - the generator;
@@ -127,8 +144,8 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 
 Sandbox flags:
 
-- `--ug-at cellar|bunker|speakeasy`: start in front of the nearest cellar, the bunker, or beside Kelly's Tap's sidewalk doors.
+- `--ug-at cellar|bunker|speakeasy|freight`: start in front of the nearest cellar, the bunker, beside Kelly's Tap's sidewalk doors, or on the freight tunnels' manhole.
 - `--ug-open`: every door open.
 - `--ug-lit`: lantern lit and generator running.
 
-**Not yet**: map markers, flooding, NPCs who use the cellars in a storm, basements under houses, people drinking in the speakeasy, the freight tunnels under The Ring.
+**Not yet**: map markers, flooding, NPCs who use the cellars in a storm, basements under houses, people drinking in the speakeasy, trains running in the freight tunnels.

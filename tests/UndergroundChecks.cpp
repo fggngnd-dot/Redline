@@ -340,6 +340,72 @@ int main()
         ug.shutdown(sim);
     }
 
+    // --- The freight tunnels under The Ring ---
+    std::printf("The freight tunnels:\n");
+    {
+        std::vector<const Site*> found;
+        sitesInRect(w, {450.0f, -800.0f}, {800.0f, -450.0f}, found);
+        std::vector<const Site*> nodes;
+        for (const Site* s : found)
+            if (s->kind == SiteKind::FreightTunnel)
+                nodes.push_back(s);
+        check(nodes.size() == 8, "eight junctions in the loop under The Ring", double(nodes.size()));
+        auto nodeAt = [&](float x, float z) -> const Site* {
+            for (const Site* s : nodes)
+                if (std::abs(s->origin.x - 0.5f - x) < 2.0f && std::abs(s->origin.z - 0.5f - z) < 2.0f)
+                    return s;
+            return nullptr;
+        };
+        const Site* west = nodeAt(553.0f, -695.0f);
+        const Site* east = nodeAt(631.0f, -695.0f);
+        check(west && east, "junctions under Lake Shore Thrive and Fairbanks Account Court", west && east ? 1 : 0);
+        if (west && east) {
+            const glm::vec3 a = west->toWorld({-0.5f, west->floor, -0.5f});
+            const glm::vec3 b = east->toWorld({-0.5f, east->floor, -0.5f});
+            check(a.y < kWaterLevel - 5.0f, "well below the lake's level (m)", a.y);
+            check(w.dugBelowSea({a.x, a.z}) && w.dugBelowSea({(a.x + b.x) * 0.5f, a.z}), "the sea plane is cut over them", 1);
+            bool ladder = false, hatch = false;
+            for (const Site* s : nodes) {
+                for (const Ladder& l : s->ladders) {
+                    ladder = true;
+                    hatch = hatch || (l.hatch >= 0 && std::abs(s->toWorld(l.top).y - s->origin.y) < 0.5f);
+                }
+            }
+            check(ladder && hatch, "a manhole and ladder come up to the street", hatch ? 1 : 0);
+
+            Simulation sim(world);
+            UndergroundSystem ug(w);
+            sim.spawnPlayer(a + glm::vec3(0, 0.05f, 0), 0.0f);
+            run(sim, ug, 0.5f);
+            check(ug.playerSite() == west, "standing in the west junction", ug.playerSite() == west ? 1 : 0);
+            check(std::abs(sim.player().feet().y - a.y) < 0.3f, "on its floor (m off)", sim.player().feet().y - a.y);
+            const float along = walkTo(sim, ug, b, 70.0f);
+            check(along < 1.0f, "he walks the bore all the way to the next junction (m short)", along);
+            check(ug.playerSite() == east, "and the next junction is the one he's in", ug.playerSite() == east ? 1 : 0);
+            // The bulkhead door into the dry-goods store's subbasement, north of the east junction.
+            int bulk = -1;
+            for (size_t i = 0; i < east->doors.size(); ++i)
+                if (east->doors[i].look == 3)
+                    bulk = int(i);
+            check(bulk >= 0, "a bulkhead door at the junction", bulk);
+            if (bulk >= 0) {
+                const glm::vec3 inside = east->toWorld({-0.5f, east->floor, -0.5f + 13.0f});
+                const float shut = walkTo(sim, ug, inside, 6.0f);
+                check(shut > 2.0f, "shut, it stops him (m short)", shut);
+                ug.setDoor(*east, bulk, true);
+                ug.settle(*east);
+                run(sim, ug, 0.3f);
+                walkTo(sim, ug, b, 4.0f);
+                const float open = walkTo(sim, ug, inside, 14.0f);
+                check(open < 0.8f, "opened, he walks into the subbasement (m short)", open);
+                const bool sub = ug.playerSite() == east && ug.playerRoom() >= 0 &&
+                                 east->rooms[size_t(ug.playerRoom())].name == "the dry-goods store's subbasement";
+                check(sub, "the dry-goods store's subbasement", sub ? 1 : 0);
+            }
+            ug.shutdown(sim);
+        }
+    }
+
     // --- Saving ---
     std::printf("Saving:\n");
     {

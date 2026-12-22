@@ -58,6 +58,7 @@ enum class SiteKind : uint8_t {
     StormCellar,
     Bunker,
     Speakeasy, // a tavern's cellars, with the Prohibition bar hidden behind them
+    FreightTunnel, // a junction of the old freight tunnels under The Ring, and its share of the bores
 };
 
 // A box in the site's own frame.

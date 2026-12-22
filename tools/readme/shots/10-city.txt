@@ -22,3 +22,7 @@ kellys-beer-cellar | Kelly's Tap's beer cellar: keg racks, a sack truck, the slo
 kellys-speakeasy | The Prohibition speakeasy hidden behind the storeroom shelves: bar, back bar, table lamps, pressed-tin ceiling | --time 0 --ug-at speakeasy --camera -185.6 -1.0 -24.8 300 -4
 kellys-booths | The speakeasy's high-backed booths and café tables, each under its own little lamp | --time 0 --ug-at speakeasy --camera -187.1 -1.15 -28.6 118 -10
 kellys-boiler-room | Kelly's Tap's boiler room: the sectional boiler, lagged steam mains, the coal heap under its chute | --time 0 --ug-at speakeasy --camera -189.6 -1.0 -16.7 268 -10
+freight-bore | The freight tunnels 12 m under The Ring: an egg-shaped concrete bore, narrow-gauge track, trolley wire, caged bulbs | --time 0 --player-at 572 -695 270 --camera 570.0 -10.4 -694.9 270 -6
+freight-junction | A freight tunnel junction under Fairbanks Account Court and Garfield Cat Boulevard: hand-painted street names, a steel bulkhead door | --time 0 --player-at 632 -697 180 --camera 632.6 -10.4 -697.6 165 -6
+freight-car-spur | The car spur, with the little electric locomotive and its cars parked at the end | --time 0 --player-at 553 -617 90 --camera 553.2 -10.3 -617.3 90 -6
+freight-subbasement | Through the bulkhead: the dry-goods store's subbasement, its way up bricked over | --time 0 --ug-open --player-at 631 -684 180 --camera 632.5 -10.4 -686.2 160 -8

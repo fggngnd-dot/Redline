@@ -496,6 +496,22 @@ bool UndergroundSystem::underRoof(const glm::vec3& p) const
 void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylight, size_t maxVolumes,
                                  std::vector<redline::IndoorVolume>& volumes, std::vector<redline::LocalLight>& lights) const
 {
+    // Across all the sites near, only the rooms nearest the eye get a volume (the freight tunnels'
+    // junctions each have a few, and a bore left out down the line would be lit by the sky).
+    float cutoff = 1e9f;
+    {
+        std::vector<float> all;
+        for (const Live& l : m_live)
+            for (const Room& rm : l.site->rooms) {
+                const redline::Bounds b = l.site->worldBox(rm.box);
+                all.push_back(glm::length(glm::clamp(view, b.min, b.max) - view));
+            }
+        const size_t room = maxVolumes > volumes.size() ? maxVolumes - volumes.size() : 0;
+        if (all.size() > room && room > 0) {
+            std::nth_element(all.begin(), all.begin() + long(room - 1), all.end());
+            cutoff = all[room - 1];
+        }
+    }
     for (const Live& l : m_live) {
         const Site& s = *l.site;
         const redline::Bounds e = s.worldExtent();
@@ -517,6 +533,8 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
         }
         std::sort(order.begin(), order.end());
         for (const auto& [distance, r] : order) {
+            if (distance > cutoff)
+                break;
             if (volumes.size() >= maxVolumes)
                 break;
             redline::IndoorVolume v;
@@ -533,6 +551,11 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                     light *= 0.45f;
                 if (r == 0 || r == 1)
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * ((outerOpen ? 0.3f : 0.0f) + (r == 1 ? 0.08f : 0.0f));
+            } else if (s.kind == SiteKind::FreightTunnel) {
+                // Bulbs on the mains every 13 m: dim and warm between them; the day down the shaft.
+                light = glm::vec3(1.0f, 0.82f, 0.60f) * 0.3f;
+                if (s.rooms[r].name == "the shaft" && outerOpen)
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.25f;
             } else if (cellar) {
                 // Daylight down the steps while the doors are open; the lantern's glow when lit.
                 const float day = outerOpen ? daylight * (r == 0 ? 0.45f : 0.1f) : 0.0f;

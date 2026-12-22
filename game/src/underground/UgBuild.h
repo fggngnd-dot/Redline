@@ -62,6 +62,9 @@ void finishSite(Site& s);
 std::vector<Site> makeCitySites(const World& w);
 // Their rooms and fittings (UndergroundCity.cpp), in the site's frame.
 void buildSpeakeasy(MeshBuilder& mb, const World& w, const Site& s, bool far);
+// The freight tunnels under The Ring (UndergroundFreight.cpp): one site per junction.
+std::vector<Site> makeFreightTunnels(const World& w);
+void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far);
 // The kit's other parts for the city's cellars.
 inline const glm::vec3 kBrick{0.62f, 0.50f, 0.44f};
 inline const glm::vec3 kBrass{0.46f, 0.35f, 0.17f};

@@ -439,7 +439,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
-//   --ug-at bunker|cellar|speakeasy  start in front of the Halloway Hill bunker, the nearest farm storm cellar or Kelly's Tap's sidewalk doors
+//   --ug-at bunker|cellar|speakeasy|freight  start in front of the Halloway Hill bunker, the nearest farm storm cellar, Kelly's Tap's sidewalk doors or the freight tunnels' manhole
 //   --ug-open / --ug-lit       every underground door near open / lanterns lit and generators running
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -600,7 +600,7 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
-    std::string ugAt;          // --ug-at bunker|cellar|speakeasy
+    std::string ugAt;          // --ug-at bunker|cellar|speakeasy|freight
     bool ugOpen = false, ugLit = false;
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
@@ -4663,6 +4663,16 @@ int run(int argc, char** argv, bool timeTravel)
             site = sandbox::underground::bunker(w);
         } else if (opt.ugAt == "speakeasy") {
             site = sandbox::underground::citySite(w, sandbox::underground::SiteKind::Speakeasy);
+        } else if (opt.ugAt == "freight") {
+            // The freight tunnels' junction with the manhole and ladder up to the sidewalk.
+            if (const sandbox::underground::Site* any = sandbox::underground::citySite(w, sandbox::underground::SiteKind::FreightTunnel)) {
+                std::vector<const sandbox::underground::Site*> near;
+                sandbox::underground::sitesInRect(w, glm::vec2(any->origin.x, any->origin.z) - glm::vec2(300.0f),
+                                                  glm::vec2(any->origin.x, any->origin.z) + glm::vec2(300.0f), near);
+                for (const sandbox::underground::Site* t : near)
+                    if (t->kind == sandbox::underground::SiteKind::FreightTunnel && !t->ladders.empty())
+                        site = t;
+            }
         } else {
             const int n = w.settings().chunksPerSide * w.settings().blocksPerChunk;
             for (int bz = 0; bz < n && !site; ++bz)
@@ -4675,8 +4685,13 @@ int run(int argc, char** argv, bool timeTravel)
         if (site) {
             // (Kelly's Tap: on the sidewalk beside its doors, looking along them.)
             const bool city = site->kind == sandbox::underground::SiteKind::Speakeasy;
-            const glm::vec3 at = site->toWorld(city ? glm::vec3(1.4f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, -3.0f));
-            const glm::vec3 f = site->dirToWorld(city ? glm::vec3(-1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f));
+            const bool freight = site->kind == sandbox::underground::SiteKind::FreightTunnel && !site->ladders.empty();
+            glm::vec3 at = site->toWorld(city ? glm::vec3(1.4f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, -3.0f));
+            glm::vec3 f = site->dirToWorld(city ? glm::vec3(-1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f));
+            if (freight) { // on the sidewalk by the manhole, facing it
+                at = site->toWorld(site->ladders.front().top + glm::vec3(0.6f, 0.0f, 0.0f));
+                f = site->dirToWorld(glm::vec3(-1.0f, 0.0f, 0.0f));
+            }
             opt.hasPlayerAt = true;
             opt.playerAt[0] = at.x;
             opt.playerAt[1] = at.z;

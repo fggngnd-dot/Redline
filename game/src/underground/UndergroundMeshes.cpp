@@ -605,6 +605,8 @@ void buildSitesForBlock(MeshBuilder& mb, const World& w, int bx, int bz, bool fa
             buildCellar(mb, w, s, far);
         else if (s.kind == SiteKind::Speakeasy)
             buildSpeakeasy(mb, w, s, far);
+        else if (s.kind == SiteKind::FreightTunnel)
+            buildFreightTunnel(mb, w, s, far);
         else
             buildBunker(mb, w, s, far);
         mb.texture = tex;
@@ -876,6 +878,46 @@ MeshData doorMesh(const Door& d)
         // The Blender kit's steel leaf (1.0 x 2.1 m, hinge at x = 0, its outside face toward kit +z
         // and its slab behind, at z -0.06..0): mirrored through its back so the outside looks away
         // from `inward` here, with the triangles' winding turned to match.
+        if (d.look == 3) {
+            // A steel bulkhead door: a riveted plate on an angle-iron frame, a handwheel in the middle
+            // working six dogs round its edge, painted a dull green gone dark.
+            const float outF = t > 0.0f ? z0 : z1, inF = t > 0.0f ? z1 : z0, dir = t > 0.0f ? -1.0f : 1.0f;
+            mb.box({0.0f, 0.0f, z0}, {W, H, z1}, d.colour * 0.55f, Material::Plain, false);
+            for (float face : {outF, inF}) {
+                const float f = face == outF ? dir : -dir;
+                auto slab = [&](float x0, float y0, float x1, float y1, float depth, glm::vec3 c) {
+                    mb.box({x0, y0, std::min(face, face + f * depth)}, {x1, y1, std::max(face, face + f * depth)}, c, Material::Plain, false);
+                };
+                const glm::vec3 frame = d.colour * 0.42f;
+                slab(0.0f, 0.0f, 0.06f, H, 0.025f, frame);
+                slab(W - 0.06f, 0.0f, W, H, 0.025f, frame);
+                slab(0.0f, 0.0f, W, 0.06f, 0.025f, frame);
+                slab(0.0f, H - 0.06f, W, H, 0.025f, frame);
+                slab(0.06f, H * 0.5f - 0.03f, W - 0.06f, H * 0.5f + 0.03f, 0.02f, frame); // a stiffener across
+                for (float x = 0.1f; x < W - 0.05f; x += 0.12f)
+                    for (float y : {0.03f, H - 0.03f})
+                        mb.ellipsoid({x, y, face + f * 0.028f}, {0.011f, 0.011f, 0.006f}, d.colour * 0.5f, Material::Plain, 6, 3);
+                // The handwheel and its hub.
+                const glm::vec3 hc{W * 0.5f, H * 0.5f + 0.15f, face + f * 0.11f};
+                const int n = 14;
+                for (int k = 0; k < n; ++k) {
+                    const float a0 = 2.0f * kPi * float(k) / float(n), a1 = 2.0f * kPi * float(k + 1) / float(n);
+                    cylinderAlong(mb, hc + glm::vec3(std::cos(a0), std::sin(a0), 0.0f) * 0.17f, hc + glm::vec3(std::cos(a1), std::sin(a1), 0.0f) * 0.17f,
+                                  0.014f, {0.10f, 0.10f, 0.10f}, Material::Plain, 5);
+                }
+                for (int k = 0; k < 3; ++k) {
+                    const float a = kPi * float(k) / 3.0f;
+                    cylinderAlong(mb, hc - glm::vec3(std::cos(a), std::sin(a), 0.0f) * 0.17f, hc + glm::vec3(std::cos(a), std::sin(a), 0.0f) * 0.17f,
+                                  0.01f, {0.10f, 0.10f, 0.10f}, Material::Plain, 4);
+                }
+                cylinderAlong(mb, {hc.x, hc.y, face}, hc, 0.035f, {0.12f, 0.12f, 0.12f}, Material::Plain, 8);
+                // The dogs: wedge levers over the frame, three each side.
+                for (float y : {0.35f, H * 0.5f, H - 0.35f})
+                    for (float x : {0.0f, W - 0.14f})
+                        slab(x, y - 0.03f, x + 0.14f, y + 0.03f, 0.05f, {0.14f, 0.14f, 0.13f});
+            }
+            break;
+        }
         if (d.look == 1 || d.look == 2) {
             // 1: oak planks over a steel sheet (12-gauge, bolted through), strap hinges, a sliding peephole at
             // eye height. 2: a low door panelled like the wainscot round it, a little brass knob.
