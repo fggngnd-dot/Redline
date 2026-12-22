@@ -97,6 +97,7 @@ private:
     You m_you;
     int m_wasAt = -1, m_lastTable = -1, m_won = 0, m_lost = 0;
     float m_think = 0.0f, m_since = 1e3f, m_seated = 0.0f; // since the last bet settled; at this table
+    int m_swapSide = 0; // where the relief last waited and was in the way
     float m_bossFor = 0.0f, m_swapWait = 90.0f, m_drinkWait = 45.0f, m_offer = -1.0f;
     int m_swap = 0; // the relief: 0 waiting, 1 walking over, 2 the old one leaves, 3 stepping in
     int m_swapping = -1;

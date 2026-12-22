@@ -531,13 +531,18 @@ void Company::swapDealer(Night& night)
     if (m_swap == 0) {
         Body* fresh = find(Job::Relief);
         const int at = m_you.at;
-        if (!fresh || at < 0 || m_swapWait > 0.0f || m_regard.streak() < 4 || m_regard.buzz() < 0.55f || !carded(hall::spots()[size_t(at)].thing) || fresh->walking())
+        if (!fresh || at < 0 || m_swapWait > 0.0f || m_regard.streak() < 4 || m_regard.buzz() < 0.55f || !carded(hall::spots()[size_t(at)].thing) || fresh->walking()) {
+            if (fresh && !fresh->walking() && glm::distance(fresh->goal, fresh->home) > 0.05f) // called off
+                send(*fresh, fresh->home, fresh->homeYaw);
             return;
+        }
         const auto old = std::find_if(m_bodies.begin(), m_bodies.end(), [&](const Body& b) { return b.job == Job::Dealer && b.table == at; });
         if (old == m_bodies.end())
             return;
         const hall::Spot& s = hall::spots()[size_t(at)];
-        for (glm::vec2 by : {glm::vec2(0.0f, -0.75f), glm::vec2(0.6f, -0.45f), glm::vec2(-0.6f, -0.45f), glm::vec2(0.75f, 0.0f), glm::vec2(-0.75f, 0.0f)}) {
+        constexpr glm::vec2 sides[] = {{0.0f, -0.75f}, {0.6f, -0.45f}, {-0.6f, -0.45f}, {0.75f, 0.0f}, {-0.75f, 0.0f}};
+        for (; m_swapSide < int(std::size(sides)); ++m_swapSide) {
+            const glm::vec2 by = sides[m_swapSide];
             const glm::vec2 p = old->home + flat(yawed(s.yaw) * glm::vec3(by.x, 0, by.y));
             if (m_floor.clear(p) && !taken(p, fresh) && send(*fresh, p, toYaw(old->home - p))) {
                 m_swapping = int(old - m_bodies.begin());
@@ -545,6 +550,7 @@ void Company::swapDealer(Night& night)
                 return;
             }
         }
+        m_swapSide = 0;
         m_swapWait = 20.0f;
         return;
     }
@@ -555,6 +561,9 @@ void Company::swapDealer(Night& night)
             m_swap = 2;
             if (m_you.at == old.table && night.noteFor <= 0.0f)
                 night.say("The dealer shows both hands empty and walks. The pit would like your luck to change.", 6.0f);
+        } else { // the relief's in the way: wait on another side
+            ++m_swapSide;
+            m_swap = 0;
         }
     } else if (m_swap == 2 && !fresh.walking() && glm::distance(flat(old.who.at), old.home) > 0.9f) {
         if (send(fresh, old.home, old.homeYaw))
@@ -565,7 +574,7 @@ void Company::swapDealer(Night& night)
         std::swap(fresh.table, old.table);
         std::swap(fresh.job, old.job);
         std::swap(fresh.manner, old.manner);
-        m_swap = 0;
+        m_swap = m_swapSide = 0;
         m_swapWait = 240.0f;
     }
 }
