@@ -935,6 +935,9 @@ int main()
         const auto& stats = sim.fight().stats();
         // (the scenes above can leave Teo up on a roof: people put next to him there drop to the street)
         onTheStreet(sim);
+        // Down there he may be standing in the road: no traffic through this and the next scene
+        // (a car knocking him flat ends the struggle, or knocks the gun out of his hand).
+        sim.trafficEnabled = false;
         std::vector<uint32_t> armed; // (everyone handed a pistol here gives it up after)
         auto gunman = [&](int rounds) -> Pedestrian* {
             calmFights(sim);
@@ -1012,6 +1015,10 @@ int main()
 
     // --- Your gun wrestled away ---
     {
+        // (about the hands, like the scene before: no units turning up, no knock-downs ending it)
+        sim.setWanted(0);
+        sim.servicesEnabled = false;
+        sim.godMode = true;
         sim.combat().give(combat::WeaponId::Pistol, 30);
         sim.combat().select(combat::WeaponId::Pistol);
         run(sim, idle, 1.0f);
@@ -1036,6 +1043,10 @@ int main()
         }
         check(struggled, "a brawler up close grabs for the gun in your hand", struggled);
         check(lost, "and without a fight for it (mash), it's gone", lost);
+        sim.godMode = false;
+        sim.servicesEnabled = true;
+        sim.trafficEnabled = true;
+        run(sim, idle, 3.0f);
     }
 
     // --- A held person slammed into a car ---
@@ -1150,15 +1161,21 @@ int main()
     {
         const glm::vec3 feet = sim.player().feet();
         Pedestrian *tough = nullptr, *coward = nullptr;
-        for (auto& pp : sim.pedestrians().people()) {
-            Pedestrian& p = *pp;
-            if (p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight || p.state != Pedestrian::State::Walking)
-                continue;
-            const Temper t = sim.fight().temper(p);
-            if (!tough && t == Temper::Trained)
-                tough = &p;
-            if (!coward && t == Temper::Coward)
-                coward = &p;
+        // (who's walking about changes from second to second: give the street a few looks)
+        for (int look = 0; look < 10 && !(tough && coward); ++look) {
+            if (look > 0)
+                run(sim, idle, 1.0f);
+            tough = coward = nullptr;
+            for (auto& pp : sim.pedestrians().people()) {
+                Pedestrian& p = *pp;
+                if (p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight || p.state != Pedestrian::State::Walking)
+                    continue;
+                const Temper t = sim.fight().temper(p);
+                if (!tough && t == Temper::Trained)
+                    tough = &p;
+                if (!coward && t == Temper::Coward)
+                    coward = &p;
+            }
         }
         check(tough && coward, "a trained fighter and a coward about", tough && coward);
         if (tough && coward) {
