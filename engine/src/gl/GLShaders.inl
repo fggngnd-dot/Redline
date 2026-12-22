@@ -1508,9 +1508,26 @@ vec3 roomReflection(vec3 R, float rough, vec3 lo, vec3 hi)
     float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
     // Walls, floor, ceiling, running into each other as the blur grows.
     vec3 wall = mix(vec3(0.33, 0.32, 0.31), vec3(0.62, 0.605, 0.585), high);
+    // What stands along the walls, or polished chrome (whose upright parts see nothing else) turns flat grey: each wall
+    // has its own light (the window's is the darkest), corners are dim, there is a dark doorway opposite the window and
+    // tall dark things and low furniture along the others.
+    {
+        bool side = t3.x < t3.z;
+        float along = side ? q.z - (lo.z + hi.z) * 0.5 : q.x - (lo.x + hi.x) * 0.5;
+        float halfWide = (side ? hi.z - lo.z : hi.x - lo.x) * 0.5;
+        float up = q.y - lo.y;
+        float turn = clamp(0.5 + (t3.z - t3.x) / ((t3.x + t3.z) * (0.02 + rough * 1.5)), 0.0, 1.0); // (a dull surface sees both walls at a corner)
+        wall *= mix(R.z > 0.0 ? 0.98 : 0.84, R.x > 0.0 ? 0.72 : 1.12, turn);
+        wall *= mix(0.62, 1.0, smoothstep(0.0, 0.5 + soft, halfWide - abs(along)));
+        float tall = 1.0 - smoothstep(-soft, soft, max(abs(along - halfWide * (side ? -0.35 : 0.4)) - 0.45, up - 2.05));
+        float stands = side && R.x > 0.0 ? 0.0 : tall / (1.0 + soft * soft * 4.0);
+        wall = mix(wall, vec3(0.055, 0.05, 0.045), stands * 0.9);
+        float low = (1.0 - smoothstep(-soft, soft, up - 0.78)) * smoothstep(-soft, soft, 0.34 - abs(fract(along / 1.9 + 0.2) - 0.5));
+        wall *= 1.0 - 0.6 * low / (1.0 + soft * soft * 4.0);
+    }
     vec3 c = wall;
     float edge = 0.02 + rough * 0.35;
-    c = mix(c, vec3(0.19, 0.168, 0.15), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = mix(c, vec3(0.11, 0.096, 0.085), 1.0 - smoothstep(0.0, 2.0 * edge, high));
     c = mix(c, vec3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
     // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
     if (R.y > 0.0) {

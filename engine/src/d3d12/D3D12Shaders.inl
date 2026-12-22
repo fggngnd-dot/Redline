@@ -147,9 +147,26 @@ float3 roomReflection(float3 R, float rough, float3 lo, float3 hi)
     float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
     // Walls, floor, ceiling, running into each other as the blur grows.
     float3 wall = lerp(float3(0.33, 0.32, 0.31), float3(0.62, 0.605, 0.585), high);
+    // What stands along the walls, or polished chrome (whose upright parts see nothing else) turns flat grey: each wall
+    // has its own light (the window's is the darkest), corners are dim, there is a dark doorway opposite the window and
+    // tall dark things and low furniture along the others.
+    {
+        bool side = t3.x < t3.z;
+        float along = side ? q.z - (lo.z + hi.z) * 0.5 : q.x - (lo.x + hi.x) * 0.5;
+        float halfWide = (side ? hi.z - lo.z : hi.x - lo.x) * 0.5;
+        float up = q.y - lo.y;
+        float turn = saturate(0.5 + (t3.z - t3.x) / ((t3.x + t3.z) * (0.02 + rough * 1.5))); // (a dull surface sees both walls at a corner)
+        wall *= lerp(R.z > 0.0 ? 0.98 : 0.84, R.x > 0.0 ? 0.72 : 1.12, turn);
+        wall *= lerp(0.62, 1.0, smoothstep(0.0, 0.5 + soft, halfWide - abs(along)));
+        float tall = 1.0 - smoothstep(-soft, soft, max(abs(along - halfWide * (side ? -0.35 : 0.4)) - 0.45, up - 2.05));
+        float stands = side && R.x > 0.0 ? 0.0 : tall / (1.0 + soft * soft * 4.0);
+        wall = lerp(wall, float3(0.055, 0.05, 0.045), stands * 0.9);
+        float low = (1.0 - smoothstep(-soft, soft, up - 0.78)) * smoothstep(-soft, soft, 0.34 - abs(frac(along / 1.9 + 0.2) - 0.5));
+        wall *= 1.0 - 0.6 * low / (1.0 + soft * soft * 4.0);
+    }
     float3 c = wall;
     float edge = 0.02 + rough * 0.35;
-    c = lerp(c, float3(0.19, 0.168, 0.15), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = lerp(c, float3(0.11, 0.096, 0.085), 1.0 - smoothstep(0.0, 2.0 * edge, high));
     c = lerp(c, float3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
     // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
     if (R.y > 0.0) {
@@ -3216,6 +3233,23 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     return color - max(color - ambient, 0.0) * shade;
 }
 
+// The room's real floor colour, for the upright parts of chrome: they look down at the floor in front of them, mostly just
+// below the picture, where the walk along the ray finds nothing and a painted-in floor is the wrong colour. The same for
+// the whole picture (the mean of the floor seen at fixed spots), so it leaves no seams. a = how sure (0: no floor in sight).
+float4 roomFloorSeen(float floorY)
+{
+    float4 sum = 0.0;
+    [loop] for (int k = 0; k < 28; ++k) {
+        float2 uv = float2((k % 7 + 0.5) / 7.0, 0.34 + (k / 7) * 0.2 + (k % 2) * 0.05);
+        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        if (d <= 0.0) continue;
+        float w = (1.0 - smoothstep(0.03, 0.08, abs(relFromDepth(uv, d).y - floorY))) *
+                  smoothstep(0.7, 0.9, tSrc2.SampleLevel(sPoint, uv, 0).y);
+        sum += float4(tSrc0.SampleLevel(sLinear, uv, 0).rgb, 1.0) * w;
+    }
+    return float4(sum.rgb / max(sum.a, 0.001), saturate(sum.a / 3.0));
+}
+
 float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
@@ -3254,6 +3288,15 @@ float4 CompositeScene(FullscreenOut i)
             float3 lo, hi;
             roomAround(rel, lo, hi);
             refl = roomReflection(R, 0.05, lo, hi) * room; // a mirror indoors: the room, not the sky
+            if (R.y < 0.0) {
+                float3 inv = 1.0 / (abs(R) + 1e-4);
+                float walls = min((R.x > 0.0 ? hi.x : -lo.x) * inv.x, (R.z > 0.0 ? hi.z : -lo.z) * inv.z);
+                float down = 1.0 - smoothstep(0.92, 1.04, -lo.y * inv.y / max(walls, 0.01)); // it meets the floor before a wall
+                if (down > 0.0) {
+                    float4 ground = roomFloorSeen(rel.y + lo.y);
+                    refl = lerp(refl, ground.rgb, ground.a * down);
+                }
+            }
         } else
             refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R);
 
