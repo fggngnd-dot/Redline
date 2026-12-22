@@ -919,7 +919,8 @@ void main()
         toCam /= d;
         vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
         vec3 up = cross(toCam, right);
-        worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025);
+        // Stood a little in front of the lamp's glass, so the lamp head looks lit.
+        worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025) + toCam * min(0.35, d * 0.5);
         normal = toCam;
     } else if (int(aMaterial + 0.5) == 29) {
         // Neon glass: never thinner than ~1.5 pixels across (see the Direct3D 12 shader);
@@ -1617,8 +1618,21 @@ void main()
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
         vec3 tc = vec3(tuv, float(vLayer));
-        albedo *= texture(uAlbedoMaps, tc).rgb; // sRGB texture: already linear
+        vec3 a = texture(uAlbedoMaps, tc).rgb; // sRGB texture: already linear
         vec2 nxy = (texture(uNormalMaps, tc).xy * 2.0 - 1.0) * lp.y;
+        // Detail map (U5): see the Direct3D 12 shader.
+        if ((vMaterial == MAT_PLAIN || vMaterial == MAT_CONCRETE) && wall) {
+            float dFade = 1.0 - smoothstep(5.0, 14.0, length(P - uCameraPos));
+            if (dFade > 0.0) {
+                vec2 duv = vec2(tuv.x * 0.809 - tuv.y * 0.588, tuv.x * 0.588 + tuv.y * 0.809) * 4.7 + 0.37;
+                vec3 dtc = vec3(duv, float(vLayer));
+                vec3 mean = textureLod(uAlbedoMaps, tc, 9.0).rgb;
+                float k = clamp(luminance(texture(uAlbedoMaps, dtc).rgb) / max(luminance(mean), 0.02), 0.65, 1.35);
+                a *= mix(1.0, k, 0.45 * dFade);
+                nxy += (texture(uNormalMaps, dtc).xy * 2.0 - 1.0) * lp.y * 0.5 * dFade;
+            }
+        }
+        albedo *= a;
         vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
         N = perturbNormal(N, P, tuv, tn);
         vec3 arm = texture(uArmMaps, tc).rgb;
@@ -2152,9 +2166,13 @@ void main()
     } else if (vMaterial == MAT_EMISSIVE) {
         emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
     } else if (vMaterial == MAT_LIGHTSPRITE) {
+        // A hot core and a soft glow that fades to nothing at the rim, dithered (see the
+        // Direct3D 12 shader); faint at dusk, gone by day.
         float r = length(vUV);
-        if (r > 1.0 || uNightLights < 0.02) discard;
-        emissive = vAlbedo * (1.0 - r) * (1.0 - r) * 40.0 * uNightLights;
+        float on = clamp((uNightLights - 0.12) / 0.6, 0.0, 1.0);
+        float show = smoothstep(0.62, 0.22, r) * on * on; // solid over the glass, a soft rim, bloom beyond
+        if (r > 1.0 || show <= hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
+        emissive = vAlbedo * (0.8 + 22.0 * exp(-r * r * 45.0)) * (1.0 - r) * on;
         albedo = vec3(0.0);
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;
@@ -2416,6 +2434,22 @@ void main()
         if (wall && (vMaterial == MAT_PLAIN || vMaterial == MAT_CONCRETE)) {
             float amount = mix(0.25, 0.8, hash12(floor(vRawColor.rg * 255.0 + 0.5) + floor(P.xz / 40.0)));
             applyGrime(albedo, roughness, wallGrime(P, across, amount));
+            // Weathering by rule (U5): rising damp at the foot of the wall, a
+            // white tide line of salt (efflorescence) where it dries, gone while
+            // the wall is wet; green algae in it on north faces that never get
+            // the sun to dry them. The front climbs higher in wet weather.
+            float dampH = 0.55 + 0.5 * valueNoise(vec2(across * 0.35, 1.7)) + 0.35 * uWetness;
+            float front = P.y - dampH + (valueNoise(vec2(across * 2.3, P.y * 3.0)) - 0.5) * 0.12;
+            if (P.y > -0.5 && front < 0.08) {
+                float damp = 1.0 - smoothstep(-0.12, 0.0, front);
+                float salt = smoothstep(-0.05, 0.0, front) * (1.0 - smoothstep(0.0, 0.07, front)) *
+                             (0.4 + 0.6 * valueNoise(vec2(across * 6.0, P.y * 9.0)));
+                albedo *= 1.0 - 0.22 * damp;
+                roughness *= 1.0 - 0.15 * damp;
+                albedo = mix(albedo, vec3(0.62, 0.61, 0.57), salt * 0.45 * (1.0 - uWetness));
+                float algae = smoothstep(0.2, 0.85, -N.z) * damp * smoothstep(0.35, 0.7, valueNoise(vec2(across, P.y) * 1.3));
+                albedo = mix(albedo, albedo * vec3(0.55, 0.72, 0.38), algae * 0.6);
+            }
         } else if (!wall && (vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE)) {
             applyGrime(albedo, roughness, groundGrime(P));
         }

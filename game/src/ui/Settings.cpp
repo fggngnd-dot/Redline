@@ -114,6 +114,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.anti_aliasing", &s.antiAliasing);
     add("graphics.temporal_aa", &s.temporalAA);
     add("graphics.film_grain", &s.filmGrain);
+    add("graphics.physical_sky", &s.physicalSky);
     add("graphics.film_highlights", &s.filmHighlights);
     add("graphics.motion_blur", &s.motionBlur);
     add("graphics.depth_of_field", &s.depthOfField);

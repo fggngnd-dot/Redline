@@ -302,3 +302,7 @@ target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
 # The island's night sky glow grid (for the clouds): lamps by fixture + windows.
 add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
+# The physical sky (Unreal 5.9 study U2): transmittance, sky colour by sun
+# height, haze, aerial perspective and the GPU tables behave like Earth's air.
+add_executable(RedlineAtmosphereChecks AtmosphereChecks.cpp)
+target_link_libraries(RedlineAtmosphereChecks PRIVATE RedlineEngine)

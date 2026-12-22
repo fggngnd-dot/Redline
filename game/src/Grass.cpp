@@ -494,6 +494,72 @@ void grassTuft(MeshBuilder& mb, glm::vec3 base, uint64_t seed, int pic, float he
     }
 }
 
+// Scatter rules (Unreal 5.9 study U5, after vvslov's environment references):
+// weeds come up where real ones do in a city, in the joint between kerb and
+// gutter and in the cracks just inside the kerb, thickest where nobody tends
+// the streets (industrial yards, old neighbourhoods; downtown hardly at all)
+// and on the shaded north-facing side of each block, clumped by a slow noise
+// along the kerb. Small: 6-30 cm tufts, mostly green, some weeds, some dry.
+void kerbWeeds(MeshBuilder& mb, const World& w, glm::vec2 lo, float cell, int cx, int cz)
+{
+    const float pitch = w.pitch(), rw = w.roadWidth(), block = w.settings().blockSize;
+    const float kerb = w.settings().kerbHeight;
+    const glm::vec2 mid = lo + cell * 0.5f;
+    const int bx = w.blockX(mid.x), bz = w.blockZ(mid.y);
+    const int n = w.blocksPerSide();
+    if (bx < 1 || bz < 1 || bx >= n - 1 || bz >= n - 1 || w.blockKind(bx, bz) != BlockKind::Urban)
+        return;
+    float neglect = 0.2f;
+    if (const District* d = w.districtAt(mid))
+        switch (d->kind) {
+        case DistrictKind::Downtown: neglect = 0.03f; break;
+        case DistrictKind::Midrise: neglect = 0.1f; break;
+        case DistrictKind::Neighbour: neglect = 0.22f; break;
+        case DistrictKind::Bungalow: neglect = 0.18f; break;
+        case DistrictKind::Industrial: neglect = 0.42f; break;
+        }
+    const glm::vec2 b0 = w.origin() + glm::vec2(float(bx), float(bz)) * pitch + rw; // the block's corner inside its roads
+    const glm::vec2 b1 = b0 + block;
+    struct Edge { glm::vec2 a, dir, out; bool street; float shade; };
+    // out: toward the road. The block's low-Z edge faces north (-Z): its sidewalk sits in the block's shadow.
+    const Edge edges[4] = {
+        {{b0.x, b0.y}, {1, 0}, {0, -1}, w.roadX(bx, bz) == RoadKind::Street, 1.6f},
+        {{b0.x, b1.y}, {1, 0}, {0, 1}, w.roadX(bx, bz + 1) == RoadKind::Street, 0.7f},
+        {{b0.x, b0.y}, {0, 1}, {-1, 0}, w.roadZ(bx, bz) == RoadKind::Street, 1.0f},
+        {{b1.x, b0.y}, {0, 1}, {1, 0}, w.roadZ(bx + 1, bz) == RoadKind::Street, 1.0f},
+    };
+    for (int e = 0; e < 4; ++e) {
+        const Edge& E = edges[e];
+        if (!E.street)
+            continue;
+        // The stretch of this edge inside the cell.
+        const glm::vec2 hi = lo + cell;
+        const float along0 = E.dir.x > 0.5f ? std::max(lo.x, b0.x) - b0.x : std::max(lo.y, b0.y) - b0.y;
+        const float along1 = E.dir.x > 0.5f ? std::min(hi.x, b1.x) - b0.x : std::min(hi.y, b1.y) - b0.y;
+        const glm::vec2 line = E.a;
+        const float across = E.dir.x > 0.5f ? line.y : line.x;
+        if (along1 <= along0 || across < (E.dir.x > 0.5f ? lo.y : lo.x) - 0.5f || across >= (E.dir.x > 0.5f ? hi.y : hi.x) + 0.5f)
+            continue;
+        const int steps = int((along1 - along0) / 0.35f);
+        for (int k = 0; k < steps; ++k) {
+            Random rng(hashOf(0x7eedULL, cx, cz, e, k));
+            const float t = along0 + (float(k) + rng.unit()) * 0.35f;
+            const glm::vec2 onLine = E.a + E.dir * t;
+            const float clump = smooth(0.45f, 0.75f, fbm(onLine / 6.0f, 7101));
+            if (!rng.chance(neglect * E.shade * (0.45f + 1.6f * clump)))
+                continue;
+            // Gutter side (road level) or the crack just inside the kerb (sidewalk level).
+            const bool gutter = rng.chance(0.55f);
+            const glm::vec2 p = onLine + E.out * (gutter ? rng.range(0.02f, 0.09f) : -rng.range(0.05f, 0.25f));
+            const float ground = w.groundHeight(p) + (gutter ? 0.0f : kerb);
+            const float roll = rng.unit();
+            const int pic = roll < 0.25f ? 3 : roll < 0.4f ? 1 : 0;
+            const float height = rng.range(0.06f, 0.18f) * (pic == 3 ? 1.7f : 1.0f) * (0.7f + 0.6f * clump);
+            grassTuft(mb, {p.x, ground - 0.01f, p.y}, rng.next(), pic, height, 2);
+        }
+    }
+}
+
 redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
 {
     // Cells are seeded by their number in the 15 km world (Random.h legacyBlock).
@@ -544,6 +610,8 @@ redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
             const float height = tall * (sparse ? 0.75f : 0.62f);
             grassTuft(mb, {p.x, h - 0.04f, p.y}, rng.next(), pic, height, sparse ? 2 : 3);
         }
+    if (!sparse) // city weeds are small: only near the camera
+        kerbWeeds(mb, w, lo, cell, cx, cz);
     return std::move(mb.data());
 }
 

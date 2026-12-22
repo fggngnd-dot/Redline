@@ -1095,7 +1095,9 @@ LitVSOut LitVS(VSIn i)
         float3 toCam = -o.rel / d;
         float3 right = normalize(cross(float3(0.0, 1.0, 0.0), toCam));
         float3 up = cross(toCam, right);
-        o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025);
+        // Stood a little in front of the lamp's glass, so the lamp head looks lit instead of
+        // showing dark against its own glow.
+        o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025) + toCam * min(0.35, d * 0.5);
         o.nrm = toCam;
     } else if ((uint)(i.mat + 0.5) == 29u) {
         // Neon glass: never thinner than ~1.5 pixels across, so a sign down the street
@@ -1765,9 +1767,25 @@ LitOut LitPS(LitVSOut i)
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
         float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
-        albedo *= a;
         float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
+        // Detail map (Unreal 5.9 study U5): close to a plain or concrete wall the same
+        // texture again, 4.7x finer and turned 36 degrees (so the two never line
+        // up), adds grain the base texture is too coarse to hold: pores in
+        // brick, sand in render. Its brightness is taken relative to the
+        // texture's own average (a deep mip), so it adds detail, not tint.
+        if ((i.mat == MAT_PLAIN || i.mat == MAT_CONCRETE) && wall) {
+            float dFade = 1.0 - smoothstep(5.0, 14.0, length(i.rel));
+            if (dFade > 0.0) {
+                float2 duv = float2(tuv.x * 0.809 - tuv.y * 0.588, tuv.x * 0.588 + tuv.y * 0.809) * 4.7 + 0.37;
+                float3 dtc = float3(duv, i.layer);
+                float3 mean = tAlbedo.SampleLevel(sLinear, tc, 9.0).rgb;
+                float k = clamp(luminance(tAlbedo.SampleBias(sAniso, dtc, gUpscale.x).rgb) / max(luminance(mean), 0.02), 0.65, 1.35);
+                a *= lerp(1.0, k, 0.45 * dFade);
+                nxy += (tNormalMap.SampleBias(sAniso, dtc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength * 0.5 * dFade;
+            }
+        }
+        albedo *= a;
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
         float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
@@ -2295,9 +2313,15 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_EMISSIVE) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
     } else if (i.mat == MAT_LIGHTSPRITE) {
+        // A lamp seen as light: a small hot core where the bulb sits and a soft glow that
+        // reaches exactly nothing at the rim. Coverage is dithered (temporal AA smooths
+        // it), so the glow adds to what is behind it instead of standing in front as a flat
+        // disc. Faint at dusk, gone by day: the sky outshines a lamp.
         float r = length(i.uv);
-        if (r > 1.0 || gNightLights < 0.02) discard;
-        emissive = i.albedo * (1.0 - r) * (1.0 - r) * 40.0 * gNightLights;
+        float on = saturate((gNightLights - 0.12) / 0.6);
+        float show = smoothstep(0.62, 0.22, r) * on * on; // solid over the glass, a soft rim, bloom beyond
+        if (r > 1.0 || show <= hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
+        emissive = i.albedo * (0.8 + 22.0 * exp(-r * r * 45.0)) * (1.0 - r) * on;
         albedo = 0.0;
     } else if (i.mat == MAT_SKIN) {
         // Fine pores and blotchiness that a flat colour lacks.
@@ -2544,6 +2568,22 @@ LitOut LitPS(LitVSOut i)
         if (wall && (i.mat == MAT_PLAIN || i.mat == MAT_CONCRETE)) {
             float amount = lerp(0.25, 0.8, hash12(floor(i.rawColor.rg * 255.0 + 0.5) + floor(P.xz / 40.0)));
             applyGrime(albedo, roughness, wallGrime(P, across, amount));
+            // Weathering by rule (U5): rising damp at the foot of the wall, a
+            // white tide line of salt (efflorescence) where it dries, gone while
+            // the wall is wet; green algae in it on north faces that never get
+            // the sun to dry them. The front climbs higher in wet weather.
+            float dampH = 0.55 + 0.5 * valueNoise(float2(across * 0.35, 1.7)) + 0.35 * gWetness;
+            float front = P.y - dampH + (valueNoise(float2(across * 2.3, P.y * 3.0)) - 0.5) * 0.12;
+            if (P.y > -0.5 && front < 0.08) {
+                float damp = 1.0 - smoothstep(-0.12, 0.0, front);
+                float salt = smoothstep(-0.05, 0.0, front) * (1.0 - smoothstep(0.0, 0.07, front)) *
+                             (0.4 + 0.6 * valueNoise(float2(across * 6.0, P.y * 9.0)));
+                albedo *= 1.0 - 0.22 * damp;
+                roughness *= 1.0 - 0.15 * damp;
+                albedo = lerp(albedo, float3(0.62, 0.61, 0.57), salt * 0.45 * (1.0 - gWetness));
+                float algae = smoothstep(0.2, 0.85, -N.z) * damp * smoothstep(0.35, 0.7, valueNoise(float2(across, P.y) * 1.3));
+                albedo = lerp(albedo, albedo * float3(0.55, 0.72, 0.38), algae * 0.6);
+            }
         } else if (!wall && (i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE)) {
             applyGrime(albedo, roughness, groundGrime(P));
         }
