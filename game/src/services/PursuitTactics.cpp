@@ -765,11 +765,14 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     const float fromDoor = glm::length(xz(p->position) - xz(door));
     // Held up close to the car for a while (the door's against something, or the car's
     // in the way of the walk round): reaching in from a little further off will do.
-    const float reach = 1.3f + std::clamp((cs.doorFor - 20.0f) * 0.1f, 0.0f, 1.2f);
+    // (It grows from 8 s into each try, so an officer pressed a step short of the door gets
+    // there a few seconds later instead of giving up on that side.)
+    const float tried = std::fmod(cs.doorFor, 16.0f);
+    const float reach = 1.3f + std::clamp((tried - 8.0f) * 0.15f, 0.0f, 1.2f);
     const bool atDoor = fromDoor < reach;
     if (atDoor) {
         cs.doorFor = 0.0f;
-    } else if ((cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
+    } else if ((cs.doorFor += dt) > 0.0f && std::fmod(cs.doorFor, 16.0f) < std::fmod(cs.doorFor - dt, 16.0f)) {
         cs.slot = cs.slot == 1 ? 0 : 1; // try the other side
         redline::log::info(std::string("Police: can't get to the ") + (cs.slot == 1 ? "driver's" : "passenger's") + " door (" +
                            std::to_string(int(fromDoor * 10.0f) / 10.0f).substr(0, 4) + " m off), trying the other side");

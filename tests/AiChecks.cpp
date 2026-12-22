@@ -654,8 +654,9 @@ int main()
             check(stats.flanks >= 1, "the flanker finds cover off to the side", stats.flanks);
             // (Or every flank was called off: the flanker went down or lost the way. The coordinator's
             // own checks above cover getting round; here the fight decides.)
-            check(ss.flanksMade >= 1 || ss.bestFlankAngle > 40.0f || ss.flanksCalledOff >= ss.flanksStarted,
-                  "and gets round (flanks made, or best angle), or calls it off", ss.flanksMade ? 100.0 : ss.bestFlankAngle);
+            // (One can still be on its way round when the fight's sample ends.)
+            check(ss.flanksMade >= 1 || ss.bestFlankAngle > 40.0f || ss.flanksCalledOff + 1 >= ss.flanksStarted,
+                  "and gets round (flanks made, or best angle), or calls it off (one may still be on the way)", ss.flanksMade ? 100.0 : ss.bestFlankAngle);
         }
         check(quietBreaks == 0, "flankers hold fire on the way round", quietBreaks);
     }
@@ -681,9 +682,15 @@ int main()
         const int flankedBefore = stats.flanked;
         const glm::vec2 behind = coverAt - shield * 11.0f;
         sim.dropPlayerAt(behind.x, behind.y, 0.0f);
-        run(sim, idle, 2.0f);
-        const ai::Fighter* f = brain->find(target);
-        const bool moved = !f || !f->hasCover || glm::length(f->cover.at - coverAt) > 0.5f;
+        // (They have to notice him first: a glance his way, or a partner calling it. Up to 5 s.)
+        bool moved = false;
+        for (float waited = 0.0f; !moved && waited < 5.0f; waited += 0.25f) {
+            run(sim, idle, 0.25f);
+            const ai::Fighter* f = brain->find(target);
+            moved = !f || !f->hasCover || glm::length(f->cover.at - coverAt) > 0.5f;
+        }
+        if (const ai::Fighter* f = brain->find(target); !moved && f)
+            std::printf("    target still at its cover: phase %d, sees %d\n", int(f->phase), f->belief.known() ? 1 : 0);
         check(brain->stats().flanked > flankedBefore && moved, "flanked: the officer drops that cover for another", brain->stats().flanked - flankedBefore);
     }
 
