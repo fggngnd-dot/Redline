@@ -103,6 +103,26 @@ void drawContour(MapPainter& p, const ContourLevel& lv, glm::vec2 origin, Rgba c
         }
 }
 
+// The same for another state's land, moved by `offset` into this world's metres.
+void drawContourAt(MapPainter& p, const ContourLevel& lv, glm::vec2 offset, Rgba col)
+{
+    glm::vec2 mn, mx;
+    p.view().worldBounds(mn, mx);
+    mn -= offset;
+    mx -= offset;
+    if (lv.verts.empty())
+        return;
+    std::vector<glm::vec2> moved;
+    for (const ContourLevel::Poly& poly : lv.polys) {
+        if (poly.maxX < mn.x || poly.minX > mx.x)
+            continue;
+        moved.assign(lv.verts.begin() + poly.first, lv.verts.begin() + poly.first + poly.count);
+        for (glm::vec2& v : moved)
+            v += offset;
+        p.convexWorld(moved.data(), poly.count, col);
+    }
+}
+
 // The full map's panels (worked out the same way by update and draw).
 constexpr int kLegendRows = kCategoryCount + 3; // title, categories, all/none, tiers
 
@@ -162,6 +182,17 @@ MapUi::MapUi(const World& world, std::shared_ptr<const MapGeometry> geometry) : 
 }
 
 MapUi::~MapUi() = default;
+
+void MapUi::mapBounds(glm::vec2& mn, glm::vec2& mx) const
+{
+    mn = m_geometry->worldMin();
+    mx = m_geometry->worldMax();
+    for (const Neighbour& n : m_neighbours)
+        if (n.geometry) {
+            mn = glm::min(mn, n.geometry->worldMin() + n.offset);
+            mx = glm::max(mx, n.geometry->worldMax() + n.offset);
+        }
+}
 
 bool MapUi::loadFont()
 {
@@ -292,7 +323,10 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
 
     // --- The full map's controls ---
     const Layout l(screen);
-    const float minScale = std::min(l.W, l.H - l.top - l.bottom) / (world.sizeMetres() * 0.82f);
+    glm::vec2 boundsMin, boundsMax;
+    mapBounds(boundsMin, boundsMax);
+    const glm::vec2 span = boundsMax - boundsMin;
+    const float minScale = std::min(l.W / (span.x * 0.92f), (l.H - l.top - l.bottom) / (span.y * 0.82f));
     const float maxScale = 4.0f * l.u;
     m_full.screenCentre = {l.W * 0.5f, l.H * 0.5f};
     m_full.clipMin = {0.0f, 0.0f};
@@ -367,7 +401,7 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
     }
     // Keys pan at a steady speed on screen.
     m_full.centre += in.pan * (720.0f * l.u / m_full.scale) * dt;
-    m_full.centre = glm::clamp(m_full.centre, m_geometry->worldMin(), m_geometry->worldMax());
+    m_full.centre = glm::clamp(m_full.centre, boundsMin, boundsMax);
 
     // Waypoints.
     if (in.rightPressed || in.waypointKey) {
@@ -415,6 +449,16 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
     {
         const glm::vec2 q[4] = {v.clipMin, {v.clipMax.x, v.clipMin.y}, v.clipMax, {v.clipMin.x, v.clipMax.y}};
         p.convexScreen(q, 4, kWater);
+    }
+    // The states across the water, under this one's own (their squares never overlap it).
+    for (const Neighbour& n : m_neighbours) {
+        if (!n.geometry)
+            continue;
+        drawContourAt(p, pickLevel(n.geometry->land(), s, 2.0f), n.offset, kLand);
+        drawContourAt(p, pickLevel(n.geometry->forest(), s, 3.0f), n.offset, kForest);
+        const float alpha[MapGeometry::kHeightBands] = {0.035f, 0.05f, 0.07f, 0.16f};
+        for (int b = 0; b < MapGeometry::kHeightBands; ++b)
+            drawContourAt(p, pickLevel(n.geometry->heights()[size_t(b)], s, 3.0f), n.offset, Rgba::white(alpha[b]));
     }
     drawContour(p, pickLevel(g.land(), s, 2.0f), origin, kLand);
     drawContour(p, pickLevel(g.forest(), s, 3.0f), origin, kForest);
@@ -889,6 +933,21 @@ void MapUi::drawLabels(MapPainter& p)
             x += m_canvas.textWidth(one, size) + tracking;
         }
     };
+    // The states across the water, by name, zoomed out; their towns a little closer.
+    for (const Neighbour& n : m_neighbours) {
+        if (!n.geometry)
+            continue;
+        const glm::vec2 centre = (n.geometry->worldMin() + n.geometry->worldMax()) * 0.5f + n.offset;
+        const glm::vec2 at = p.view().toScreen(centre);
+        if (s < 0.11f * u && p.view().inside(at, -20.0f))
+            place(upper(n.name), at, 30.0f * u, Rgba::white(0.42f), 4.0f * u);
+        for (const MapLabel& l : n.geometry->labels())
+            if (l.rank == 1 && s > 0.045f * u && s < 0.9f * u) {
+                const glm::vec2 t = p.view().toScreen(l.position + n.offset);
+                if (p.view().inside(t, -20.0f))
+                    place(upper(l.text), t, 22.0f * u, Rgba::white(0.95f), 0.0f);
+            }
+    }
     // Most important first (they win the space).
     for (int rank = 0; rank <= 4; ++rank)
         for (const MapLabel& l : m_geometry->labels()) {

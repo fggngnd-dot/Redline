@@ -3,3 +3,4 @@
 misery-across-strait | Misery on the horizon, eight kilometres across the strait from Kaskaw's west coast | --nopeople --notraffic --states-ready --camera -9200 350 1500 270 -4
 misery-big-muddy | The Big Muddy's mouth on Misery's east shore, below the bluffs where St. Lose will stand | --state misery --nopeople --notraffic --camera 9800 260 -600 270 -7
 mittengan-dune-wall | The Grand River cutting through Mittengan's Dune Wall to the sea | --state mittengan --nopeople --notraffic --camera -8600 140 2000 60 -4
+three-states-map | The pause map zoomed out: Misery, Kaskaw and Mittengan across their straits | --nopeople --notraffic --states-ready --map-at 4 --map-view 0 0 0.018 | at=8

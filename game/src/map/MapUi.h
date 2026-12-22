@@ -123,6 +123,15 @@ public:
     const MapPlaces& places() const { return *m_places; }
     const MapGeometry& geometry() const { return *m_geometry; }
     std::shared_ptr<const MapGeometry> sharedGeometry() const { return m_geometry; }
+    // The island states across the water (states/StateAtlas.h): their land drawn where they lie
+    // from this one (`offset`: add to their metres to get this world's), named, and the full map
+    // zooms out far enough to take them in.
+    struct Neighbour {
+        std::shared_ptr<const MapGeometry> geometry;
+        glm::vec2 offset{0.0f};
+        std::string name;
+    };
+    void setNeighbours(std::vector<Neighbour> n) { m_neighbours = std::move(n); }
 
 private:
     struct Layout; // where the full map's panels are this frame
@@ -150,6 +159,9 @@ private:
 
     const World& m_world;
     std::shared_ptr<const MapGeometry> m_geometry;
+    std::vector<Neighbour> m_neighbours;
+    // What the full map may show: this world, and the neighbours' squares.
+    void mapBounds(glm::vec2& mn, glm::vec2& mx) const;
     std::unique_ptr<MapPlaces> m_places;
     std::vector<int> m_drawOrder; // places by priority (highest first)
     redline::OverlayCanvas m_canvas;

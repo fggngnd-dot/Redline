@@ -130,7 +130,10 @@ MapPlaces::MapPlaces(const World& world) : m_owned(size_t(kPlaceCount), false)
         game.push_back(p);
     }
 
-    for (const DraftPlace& d : draftPlaces()) {
+    // The draft's places, stations and the wild country's sights are Kaskaw's (Shy Town's map and
+    // its lore): the states across the water show their own towns until theirs are built (S4+).
+    const bool home = world.kaskaw();
+    for (const DraftPlace& d : home ? draftPlaces() : std::vector<DraftPlace>{}) {
         // The game has its own stations (with the real doors): skip the draft's.
         if (d.category == PlaceCategory::Landmark && (!std::strcmp(d.type, "Police") || !std::strcmp(d.type, "Hospital")))
             continue;
@@ -166,7 +169,7 @@ MapPlaces::MapPlaces(const World& world) : m_owned(size_t(kPlaceCount), false)
     }
 
     // Police, hospitals and firehouses.
-    for (const Station& s : services::stations(world)) {
+    for (const Station& s : home ? services::stations(world) : std::vector<Station>{}) {
         MapPlace p;
         p.category = PlaceCategory::Services;
         p.name = s.name;
@@ -186,7 +189,7 @@ MapPlaces::MapPlaces(const World& world) : m_owned(size_t(kPlaceCount), false)
     }
 
     // The wild country.
-    for (const wild::Poi& w : wild::wildCountry(world).pois()) {
+    for (const wild::Poi& w : home ? wild::wildCountry(world).pois() : std::vector<wild::Poi>{}) {
         MapPlace p;
         p.category = PlaceCategory::Wild;
         p.name = w.name;

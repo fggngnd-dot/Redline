@@ -358,7 +358,7 @@ bool writeRadioDemo(const std::string& path)
 //   --state NAME               start in another island state: misery (west) or mittengan (east)
 //   --state-at X Z             ...at that spot in it (its own metres): Teo there, the fly camera above
 //   --no-states                don't build the other states (no far views, no crossing)
-//   --states-ready             build the states in reach before the first frame (screenshots of the far views)
+//   --states-ready             build every other state before the first frame (screenshots of far views, the map)
 //   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
 //   --require-d3d12            quit with an error if Direct3D 12 can't start (instead of falling back to OpenGL)
 //   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
@@ -3432,24 +3432,33 @@ int run(int argc, char** argv, bool timeTravel)
     std::map<sandbox::states::State, LoadedWorld> stateWorlds;            // built, not the one Teo is in
     std::map<sandbox::states::State, std::future<WorldData>> stateBuilds; // being built
     const unsigned stateThreads = std::max(1u, std::thread::hardware_concurrency() / 4);
-    // A neighbour is built once Teo (or the camera) is within this of the strait's midline: from
-    // the west side of the Ironbacks for Misery, from Shy Town for Mittengan. Kept once built.
+    // The neighbours are built in the background from the start (the pause map shows them, and their
+    // far views are ready wherever Teo looks out to sea), one core each, ~140 MB each, kept once built.
+    // A run that quits after a set number of frames (screenshots, checks) builds one only within
+    // this of its strait's midline, so it doesn't spend its cores on an island it never sees.
     constexpr double kStateBuildReach = 9000.0;
+    const bool buildEveryState = opt.frames <= 0 || opt.statesReady;
     auto buildStates = [&](glm::vec3 at) {
         if (tt || opt.noStates)
             return;
         const glm::dvec2 a = sandbox::states::toAtlas(inState, {at.x, at.z});
-        for (const sandbox::states::Border& b : sandbox::states::borders()) {
-            const std::optional<sandbox::states::State> other =
-                b.west == inState ? std::optional(b.east) : b.east == inState ? std::optional(b.west) : std::nullopt;
-            if (!other || std::abs(a.x - b.x) > kStateBuildReach || stateWorlds.count(*other) || stateBuilds.count(*other))
-                continue;
-            stateBuilds[*other] = std::async(std::launch::async, [&town, &seed, stateThreads, st = *other] {
+        auto build = [&](sandbox::states::State st) {
+            if (st == inState || stateWorlds.count(st) || stateBuilds.count(st))
+                return;
+            stateBuilds[st] = std::async(std::launch::async, [&town, &seed, stateThreads, st] {
                 WorldData d = buildWorldData(town, seed, 0, nullptr, stateThreads, st);
                 d.map = std::make_shared<const sandbox::map::MapGeometry>(*d.world); // ~0.17 s: off the crossing
                 return d;
             });
+        };
+        if (buildEveryState) {
+            for (const sandbox::states::StateInfo& si : sandbox::states::all())
+                build(si.id);
+            return;
         }
+        for (const sandbox::states::Border& b : sandbox::states::borders())
+            if ((b.west == inState || b.east == inState) && std::abs(a.x - b.x) <= kStateBuildReach)
+                build(b.west == inState ? b.east : b.west);
     };
     // The state's World, ready to swap in (waits for its build if it isn't done).
     auto takeStateWorld = [&](sandbox::states::State st) {
@@ -3494,6 +3503,15 @@ int run(int argc, char** argv, bool timeTravel)
             if (!places->readLine(l) && places->loadExtra)
                 places->loadExtra(l);
         sim.applyConstructionLots();
+    };
+    // The pause map's neighbours: every state built so far, where it lies from this one.
+    auto mapNeighbours = [&] {
+        std::vector<sandbox::map::MapUi::Neighbour> n;
+        for (const auto& [st, other] : stateWorlds)
+            if (other.map)
+                n.push_back({other.map, sandbox::states::offset(st, inState), std::string(sandbox::states::info(st).name)});
+        if (mapUi)
+            mapUi->setNeighbours(std::move(n));
     };
     // Puts the game in state `next`: everything Teo has on him carries over; `d` moves a point from
     // the old state's local metres to the new one's.
@@ -3554,6 +3572,7 @@ int run(int argc, char** argv, bool timeTravel)
         heroView.clear();
         spansView.clear();
         makePlaces();
+        mapNeighbours();
         lap("places");
         hookMissions();
         unstashState();
@@ -3671,6 +3690,7 @@ int run(int argc, char** argv, bool timeTravel)
             for (auto& [st, build] : stateBuilds)
                 stateWorlds[st] = uploadWorld(build.get());
             stateBuilds.clear();
+            mapNeighbours();
         }
     }
 
@@ -5513,6 +5533,7 @@ int run(int argc, char** argv, bool timeTravel)
                                   sandbox::states::info(it->first).name.data(),
                                   std::chrono::duration<double>(std::chrono::steady_clock::now() - upT0).count(), bytes / (1024.0 * 1024.0));
                     redline::log::info(up);
+                    mapNeighbours();
                     it = stateBuilds.erase(it);
                 } else {
                     ++it;
