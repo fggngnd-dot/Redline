@@ -266,6 +266,7 @@ struct Crew {
     VendorKind vendor = VendorKind::Paletero;
     glm::vec2 cartAt{0.0f};
     float cartYaw = 0.0f;
+    bool cartInHand = false; // walkers: hands on the handle, pushing it (not walking back to it)
     std::vector<glm::vec2> route;
     size_t routeAt = 0;
     float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;
