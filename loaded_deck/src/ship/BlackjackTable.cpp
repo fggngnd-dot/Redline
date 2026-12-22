@@ -170,7 +170,7 @@ public:
             if (m_game.canSplit()) k.push_back({"4", "Split"});
             h.keys(k);
         } else
-            h.keys({{"Click", "Bet"}, {"Right click", "Take back"}, {"Wheel", "Chip"}, {"Space", m_shown ? "Next hand" : "Deal"}, {"E", "Leave"}});
+            h.keys({{"Click", "Bet"}, {"Right click", "Take back"}, {"Wheel", "Chip"}, {"Space", m_shown ? "Next hand" : "Deal"}, {"Q", "Look round"}, {"E", "Leave"}});
     }
 
 private:

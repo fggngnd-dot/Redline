@@ -1,6 +1,8 @@
 #include "Aboard.h"
 #include "Pool.h"
 
+#include "../Attire.h"
+
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
 #include <algorithm>
@@ -244,7 +246,8 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
     m_ship.step(dt);
     const glm::vec3 g = m_ship.gravity();
     m_hall.step(dt, g);
-    m_company.step(dt, m_feet->position());
+    const glm::vec3 feet = m_feet->position();
+    m_company.update(dt, {feet, m_at >= 0 ? m_tables[size_t(m_at)]->toShip(m_tables[size_t(m_at)]->seat().eye) : feet, m_yaw, m_at, m_below}, m_ship, &w, night);
     watch(dt, night);
     if (m_going != Going::No && m_at < 0)
         ; // on the ladder
@@ -268,7 +271,7 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
         Hands h;
         h.eye = t.toShip(seat.eye);
         const glm::vec3 f = glm::normalize(t.toShip(seat.look) - h.eye), r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0))), u = glm::cross(r, f);
-        h.pointer = w.cursorPosition() / glm::max(m_window, glm::vec2(1.0f)) * 2.0f - 1.0f;
+        h.pointer = w.cursorPosition() / glm::max(m_window, glm::vec2(1.0f)) * 2.0f - 1.0f + unsteady(night.drunk, float(w.time()));
         const float tall = std::tan(radians(seat.fov) * 0.5f);
         h.ray = glm::normalize(f + r * (h.pointer.x * tall * m_window.x / std::max(m_window.y, 1.0f)) - u * (h.pointer.y * tall));
         h.click = w.wasMousePressed(redline::MouseButton::Left);
@@ -285,6 +288,12 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
         for (int i = 0; i < 4; ++i)
             h.key[i] = w.wasKeyPressed(num[i]);
         h.scroll = w.scrollDelta();
+        const bool round = m_glancing || w.isKeyDown(Key::Q);
+        if (round) { // eyes off the felt: nothing you click counts
+            m_glance = m_glancing ? m_glance : h.pointer;
+            h.click = h.rightClick = false;
+        }
+        m_round = std::clamp(m_round + (round ? dt : -dt) * 3.0f, 0.0f, 1.0f);
         t.play(h, night);
         if (w.wasKeyPressed(Key::E)) {
             if (t.mayLeave())
@@ -325,12 +334,20 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
         const float k = glm::smoothstep(0.0f, 1.0f, m_lean);
         const glm::vec3 eye = t.toShip(seat.eye);
         at = glm::mix(at, eye, k);
-        f = glm::normalize(glm::mix(f, glm::normalize(t.toShip(seat.look) - eye), k));
+        const glm::vec3 felt = glm::normalize(t.toShip(seat.look) - eye);
+        f = glm::normalize(glm::mix(f, felt, k));
         e.fov = glm::mix(e.fov, seat.fov, k);
+        if (m_round > 0.0f) { // the faces round the table
+            const float r = glm::smoothstep(0.0f, 1.0f, m_round), yaw = std::atan2(felt.x, -felt.z) + 2.4f * m_glance.x, pitch = -0.10f - 0.5f * m_glance.y;
+            const float from = std::atan2(f.x, -f.z), down = std::asin(std::clamp(f.y, -1.0f, 1.0f));
+            f = facing(from + r * std::remainder(yaw - from, kTau), glm::mix(down, pitch, r));
+            at.y = glm::mix(at.y, std::max(at.y, 1.45f), r);
+            e.fov = glm::mix(e.fov, 62.0f, r);
+        }
     }
     e.at = s.world(at);
     if (!m_below)
-        m_company.draw(s, m_people, e.at, seconds, m_ship.gravity());
+        m_company.draw(s, m_people, m_kit, m_props, e.at, seconds, m_ship.gravity());
     e.forward = s.turn * f;
     e.up = s.turn * glm::vec3(0, 1, 0);
     return e;
@@ -342,6 +359,7 @@ void Aboard::hud(Hud& h, const Night& night) const
         m_pumps.hud(h, m_ship);
         return;
     }
+    m_company.hud(h, night);
     if (m_at >= 0) {
         m_tables[size_t(m_at)]->hud(h, night);
         return;

@@ -17,6 +17,7 @@
 #include "tokyo/Landmarks.h"
 #include "tokyo/Lender.h"
 #include "tokyo/StreetMap.h"
+#include "tokyo/Outfitters.h"
 #include "tokyo/Traffic.h"
 #include "tokyo/Wheel.h"
 
@@ -33,6 +34,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <string>
 
 namespace {
@@ -48,6 +50,7 @@ struct Options {
     std::string play;       // --play "steps": the run plays the game by itself (Script.h); with --shot
     bool vsync = true;
     bool begin = false;     // --begin: where a played night begins, in a picture run
+    float thin = 0.35f;     // --thin: how faint a far lamp may be before it goes out (0 keeps all)
     bool ahead = false;     // --ahead: a picture run at the priority the game has when played
     bool aboard = false;    // --aboard x,z,yaw,pitch: start in the casino, standing there (ship's frame)
     glm::vec4 deckAt{0.0f, 18.6f, 0.0f, 0.0f};
@@ -59,6 +62,11 @@ struct Options {
     int cash = 200, debt = 25000;
     float pumps = -1.0f;     // --pumps N: in the pump room, the engineer N seconds into his round (0: alone)
     float ballast = 0.0f, drunk = 0.0f;
+    float buzz = 0.0f, wet = 0.0f; // --buzz -1..1: how the room has taken to you; --wet 0..1
+    glm::vec2 look{0.0f};    // --look x,y: seated, glancing round the room (-1..1, as the pointer)
+    bool book = false;       // --book: the barman's book open
+    int win = 0;             // --win N: that much won, a second before the picture
+    int shop = -1;           // --shop 0 or 1: outside the bathhouse or the pawnshop
     bool lender = false;     // --lender: at his door
     bool ending = false;     // --ending: the last page
     glm::vec3 pool{-1.0f, 0.0f, 0.0f}; // --pool seconds,lean,bow: that far into a game on the promenade
@@ -85,12 +93,19 @@ Options parse(int argc, char** argv)
         else if (is("--gas")) o.gas = float(std::atof(v));
         else if (is("--sit")) { o.sit = std::atoi(v); o.aboard = true; }
         else if (is("--cash")) o.cash = std::atoi(v);
+        else if (is("--thin")) o.thin = float(std::atof(v));
         else if (is("--heat")) o.heat = float(std::atof(v));
         else if (is("--debt")) o.debt = std::atoi(v);
         else if (is("--pumps")) { o.pumps = float(std::atof(v)); o.aboard = true; }
         else if (is("--ballast")) o.ballast = float(std::atof(v));
         else if (is("--drunk")) o.drunk = float(std::atof(v));
         else if (is("--pool")) { std::sscanf(v, "%f,%f,%f", &o.pool.x, &o.pool.y, &o.pool.z); o.aboard = true; }
+        else if (is("--buzz")) o.buzz = float(std::atof(v));
+        else if (is("--look")) std::sscanf(v, "%f,%f", &o.look.x, &o.look.y);
+        else if (is("--wet")) o.wet = float(std::atof(v));
+        else if (is("--win")) o.win = std::atoi(v);
+        else if (is("--shop")) o.shop = std::atoi(v);
+        else if (a == "--book") o.book = true;
         else if (a == "--lender") o.lender = true;
         else if (a == "--ending") o.ending = true;
         else if (a == "--title") o.title = true;
@@ -156,9 +171,11 @@ int main(int argc, char** argv)
         return 2;
     deck::tokyo::Landmarks::clearGround(city);
     deck::tokyo::Lender lender(city);
+    deck::tokyo::Outfitters outfitters(city, lender.door());
     const deck::tokyo::Network network(city);
     deck::tokyo::furnish(city, network);
     lender.clearFront(city);
+    outfitters.clearFront(city);
     const deck::tokyo::StreetThings things(city, network, streetKit);
     if (opt.street) {
         const auto r = city.nearestRoad({opt.at.x, opt.at.z}, 4);
@@ -170,6 +187,12 @@ int main(int argc, char** argv)
     deck::Trip trip(city, physics);
     trip.build();
     lender.build();
+    outfitters.build();
+    if (opt.shop >= 0) {
+        const glm::vec3 n = outfitters.door(opt.shop) + outfitters.out(opt.shop) * 6.0f;
+        opt.at = {n.x, 0.3f, n.z};
+        opt.yaw = deck::degrees(std::atan2(-outfitters.out(opt.shop).x, outfitters.out(opt.shop).z));
+    }
     if (opt.lender) {
         const glm::vec3 n = lender.door() + lender.out() * 5.0f;
         opt.at = {n.x, 0.3f, n.z};
@@ -218,6 +241,10 @@ int main(int argc, char** argv)
             ship.pumps().showRound(opt.pumps);
     }
     ship.setBallast(opt.ballast);
+    deck::Attire wear{opt.wet};
+    if (opt.buzz != 0.0f)
+        ship.company().hearOf(opt.buzz, opt.buzz > 0.0f ? 5 : -5);
+    ship.company().openBook(opt.book);
     if (opt.trip >= 0.0f) {
         trip.start(opt.trip > 1.0f ? deck::Trip::Going::Back : deck::Trip::Going::Out);
         trip.jump(opt.trip > 1.0f ? opt.trip - 1.0f : opt.trip);
@@ -229,12 +256,16 @@ int main(int argc, char** argv)
         const deck::Tonight tonight(table, opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
         const int last = tonight.last("launch_out");
         lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
+        if (const int m = int(lastBoat * 60.0f) % 720; last >= 0)
+            ship.company().rumour("\"Last launch out of Harumi tonight is " + std::to_string(m < 60 ? 12 : m / 60) + (m % 60 < 10 ? ":0" : ":") + std::to_string(m % 60) + ". After that nobody else comes.\"");
     } else
         redline::log::error(table.error());
     if (opt.pool.x >= 0.0f)
         ship.showPool(opt.pool.x, deck::radians(opt.pool.y), deck::radians(opt.pool.z));
     if (opt.sit >= 0)
         ship.sit(opt.sit);
+    if (opt.look != glm::vec2(0.0f))
+        ship.glance(opt.look);
     redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
     float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
 
@@ -250,6 +281,7 @@ int main(int argc, char** argv)
     std::vector<redline::MeshInstance> instances;
     double last = window.time(), slowest = 0.0, gpu = 0.0, cpu = 0.0;
     int counted = 0;
+    std::map<std::string, double> passes; // the graphics card's work, by kind
     // Where a slow frame's time went (picture runs): named laps since the frame began.
     std::vector<std::pair<const char*, double>> laps;
     auto lap = [&](const char* name) { laps.emplace_back(name, window.time()); };
@@ -263,8 +295,10 @@ int main(int argc, char** argv)
     std::string state;
     if (!opt.play.empty() && !opt.shot.empty()) {
         script = std::make_unique<deck::Script>(opt.play);
-        if (!script->problem().empty())
+        if (!script->problem().empty()) { // a test that plays nothing must not look like a pass
             redline::log::error("Script: can't read \"" + script->problem() + "\"");
+            return 1;
+        }
         window.pretend({});
         opt.frames = 1 << 30;
     }
@@ -298,12 +332,17 @@ int main(int argc, char** argv)
             times.push_back(float(now - last) * 1000.0f);
             gpu += double(renderer.stats().gpuFrameMs);
             ++counted;
+            if (!opt.shot.empty())
+                for (const auto& p : renderer.stats().gpuPasses)
+                    passes[p.name] += double(p.ms);
         }
         last = now;
         const float seconds = float(frame ? now : 0.0);
         if ((opt.shot.empty() || script) && !paused && !title && !over)
             hour = std::min(deck::kNightTo, hour + dt / 300.0f); // five minutes to the hour
 
+        if (opt.win && frame == opt.frames - 60)
+            night.collect(opt.win, 0);
         night.hour = hour;
         night.noteFor -= dt;
         if (window.wasKeyPressed(Key::Escape)) {
@@ -316,6 +355,7 @@ int main(int argc, char** argv)
         if (window.wasMousePressed(redline::MouseButton::Left)) {
             if (over && !paused) { // the same night, from the top
                 night = deck::Night(uint64_t(std::time(nullptr)));
+                wear = {};
                 hour = opt.hour;
                 aboard = over = false;
                 ship.setBallast(0.0f);
@@ -348,6 +388,10 @@ int main(int argc, char** argv)
         if (!stopped && !trip.under())
             trip.rest(bay, dt);
         float dark = 0.0f;
+        if (!stopped) {
+            outfitters.step(dt);
+            wear.step(dt, aboard || trip.under() || wheel.driving() ? 0.0f : weather.rain);
+        }
         if (trip.under()) {
             deck::Trip::Arrived done = deck::Trip::Arrived::No;
             if (!stopped)
@@ -418,12 +462,14 @@ int main(int argc, char** argv)
                 eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
                 if (trip.atLanding(feet)) {
                     const bool barred = hour < night.barredUntil;
-                    const bool sails = hour <= lastBoat && !barred;
-                    hint = sails ? "Take the launch to the Bellwether" : barred ? "\"Not you. Come back in a while.\"" : "No more launches tonight";
+                    const bool sails = hour <= lastBoat && !barred && wear.welcome();
+                    hint = !barred && hour <= lastBoat && !sails ? "\"Not dripping like that, sir.\" Try the bathhouse in Tsukiji, or the pawnshop in Shimbashi" : sails ? "Take the launch to the Bellwether" : barred ? "\"Not you. Come back in a while.\"" : "No more launches tonight";
                     if (sails && !stopped && window.wasKeyPressed(Key::E)) {
                         trip.start(deck::Trip::Going::Out);
                         hint.clear();
                     }
+                } else if (outfitters.use(feet, !stopped && window.wasKeyPressed(Key::E), hour, night, wear, hint)) {
+                    dark = outfitters.dark();
                 } else if (lender.atDoor(feet)) {
                     const int all = std::min(night.debt, night.cash / 100 * 100);
                     hint = night.debt <= 0 ? "Nothing more to say to him" : all <= 0 ? "Come back with money" : "Pay " + deck::dollars(all) + (all == night.debt ? ", all of it" : " toward it");
@@ -448,6 +494,7 @@ int main(int argc, char** argv)
         lap("stream");
         meshes.clear();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        outfitters.draw(people, eye.at, hour, seconds, instances, renderer.localLights, renderer.bonePalette);
         lender.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
         landmarks.draw(eye.at, hour, seconds, env.nightLights, instances, renderer.localLights);
         bay.draw(eye.at, env, instances);
@@ -470,6 +517,15 @@ int main(int argc, char** argv)
             r.params = {0.10f + 0.14f * env.rain, 0.0f, 0.0f, 32.0f + 256.0f};
             instances.push_back(r);
         }
+        // Far lamps too faint to notice go out, gently: in the avenues there are hundreds.
+        std::erase_if(renderer.localLights, [&](redline::LocalLight& l) {
+            const float d = std::max(glm::distance(l.position, eye.at) - l.radius - glm::length(l.lineHalf), 0.0f);
+            const float seen = std::max({l.color.r, l.color.g, l.color.b}) * l.radius * l.radius / std::max(d * d, 1.0f);
+            const float keep = opt.thin > 0.0f ? glm::smoothstep(opt.thin, opt.thin * 2.0f, seen) : 1.0f;
+            l.color *= keep;
+            return keep <= 0.0f;
+        });
+        renderer.shadowsEnabled = env.sunIntensity > 0.002f;
         lap("lists");
         if (sound) {
             const float far = aboard ? ship.walked() : bob;
@@ -519,6 +575,8 @@ int main(int argc, char** argv)
                 if (!stopped)
                     ship.hud(hud, night);
             }
+            if (!aboard && !stopped && wear.line()[0])
+                hud.text(wear.line(), {60.0f, 158.0f}, 22.0f, wear.welcome() ? deck::Hud::kCream : redline::Rgba{1.0f, 0.47f, 0.36f, 1.0f});
             if (trip.under() && !stopped)
                 hud.keys({{"E", "Skip"}});
             else if (!aboard && !stopped && !mapOpen) {
@@ -536,6 +594,8 @@ int main(int argc, char** argv)
                 const glm::vec2 you{feet.x, feet.z};
                 const float way = std::atan2(eye.forward.x, -eye.forward.z);
                 std::vector<deck::tokyo::StreetMap::Mark> marks{{"The launch", deck::Trip::pier()}, {"The lender", {lender.door().x, lender.door().z}}};
+                marks.push_back({"Bathhouse", {outfitters.door(0).x, outfitters.door(0).z}});
+                marks.push_back({"Pawnshop", {outfitters.door(1).x, outfitters.door(1).z}});
                 if (const deck::tokyo::Parked* p = traffic.van())
                     marks.push_back({"Your van", {p->at.x, p->at.z}});
                 if (window.wasKeyPressed(Key::M))
@@ -617,6 +677,18 @@ int main(int argc, char** argv)
         redline::log::info(line);
     }
     if (counted > 0) {
+        std::vector<std::pair<double, std::string>> dear;
+        for (const auto& [name, ms] : passes)
+            dear.push_back({ms / counted, name});
+        std::sort(dear.rbegin(), dear.rend());
+        std::string list;
+        for (const auto& [ms, name] : dear)
+            if (ms > 0.05)
+                list += (list.empty() ? "" : ", ") + name + " " + std::to_string(ms).substr(0, 4);
+        const auto& st = renderer.stats();
+        redline::log::info("On the card, ms: " + list);
+        redline::log::info("Drew " + std::to_string(st.renderWidth) + "x" + std::to_string(st.renderHeight) + " for " + std::to_string(st.outputWidth) + "x" + std::to_string(st.outputHeight) + ", " + st.upscaler + "; " +
+                           std::to_string(renderer.localLights.size()) + " lamps, " + std::to_string(st.triangles / 1000) + "k triangles");
         char line[200];
         if (wheel.driving()) {
             const auto& s = wheel.state();
