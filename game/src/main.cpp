@@ -105,6 +105,7 @@
 #include "memory/Memory.h"
 #include "memory/Social.h"
 #include "investigation/Cases.h"
+#include "memory/Revenge.h"
 #include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
@@ -232,6 +233,7 @@
 #include <algorithm>
 #include <atomic>
 #include <thread>
+#include <tuple>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -497,6 +499,8 @@ bool writeRadioDemo(const std::string& path)
 //   --notraffic / --nopeople   empty streets
 //   --no-life                  street people are random strangers, not the city's residents
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
+//   --memorial F               at frame F a street memorial 2.5 m ahead of Teo (candles, flowers, balloons) and a vigil
+//   --funeral F                at frame F a funeral outside the church nearest Teo's block; Teo moved to watch it
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
 //                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
@@ -616,6 +620,9 @@ struct Options {
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
     long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
     bool spanBridge = true;
+    long skyscraperAt = -1;    // --skyscraper FRAME HOW: bring down the nearest tower of 10+ storeys (whole|corner|side|slot)
+    std::string skyscraperHow = "whole";
+    int skyscraperStorey = -1; // --skyscraper-storey K: the storey whose columns go (default: see bringDownNearest)
     long craterAt = -1;        // --crater FRAME X Z KG: a high-explosive charge on the ground there (for crater shots)
     glm::vec2 craterSpot{0.0f};
     float craterKg = 20.0f;
@@ -825,6 +832,8 @@ struct Options {
     bool people = true;
     bool life = true;
     int crimeScene = -1;
+    int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
+    int funeral = -1;  // frame: a funeral at the church nearest Teo's block, Teo across the street
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -1196,6 +1205,10 @@ Options parseOptions(int argc, char** argv)
             o.life = false;
         } else if (!std::strcmp(argv[i], "--crime-scene") && i + 1 < argc) {
             o.crimeScene = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--memorial") && i + 1 < argc) {
+            o.memorial = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--funeral") && i + 1 < argc) {
+            o.funeral = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -1223,6 +1236,11 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
             o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
             o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--skyscraper") && i + 2 < argc) {
+            o.skyscraperAt = std::strtol(argv[++i], nullptr, 10);
+            o.skyscraperHow = argv[++i];
+        } else if (!std::strcmp(argv[i], "--skyscraper-storey") && i + 1 < argc) {
+            o.skyscraperStorey = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
             o.spanAt = std::strtol(argv[++i], nullptr, 10);
             o.spanBridge = !std::strcmp(argv[++i], "bridge");
@@ -2138,6 +2156,7 @@ int run(int argc, char** argv)
     sandbox::construction::ConstructionView constructionView;
     sandbox::destruction::HeroView heroView;
     sandbox::destruction::SpansView spansView;
+    sandbox::destruction::SkyscraperView skyscraperView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -2722,17 +2741,22 @@ int run(int argc, char** argv)
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.spans().save(f);             // bridge decks and El spans brought down
+            sim.skyscrapers().save(f);       // towers brought down, whole or in part
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
+            sim.memorials().save(f);         // candles and flowers where people died
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
+            sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
         };
         places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
-                sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line))
+                sim.skyscrapers().loadLine(line) ||
+                sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
+                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2740,6 +2764,8 @@ int run(int argc, char** argv)
         sim.body() = sandbox::body::Body();
         sim.memory().clear();
         sim.cases().clear();
+        sim.memorials().clear();
+        sim.life().changes().clear();
         giveStarterGear();
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -3590,6 +3616,59 @@ int run(int argc, char** argv)
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 8.0f);
             });
+            dev.addButton("WORLD", "Who wants revenge", "The residents who most want to settle it with Teo: what he did, how far they'd go, who'd come with them.", [&] {
+                const double now = sim.body().clock();
+                const auto& census = sim.life().census();
+                std::vector<std::pair<float, uint32_t>> top;
+                for (const auto& [id, m] : sim.memory().all()) {
+                    const float r = sandbox::memory::revengeResolve(m, sandbox::memory::nerveOf(census, id), now);
+                    if (r > 0.05f)
+                        top.push_back({r, id});
+                }
+                std::sort(top.begin(), top.end(), [](auto& a, auto& b) { return a.first > b.first; });
+                std::string s = std::to_string(top.size()) + " hold it against you. ";
+                for (size_t k = 0; k < top.size() && k < 5; ++k) {
+                    const auto* m = sim.memory().find(top[k].second);
+                    char line[200];
+                    std::snprintf(line, sizeof line, "%s: %s (%.0f%%, %d tries)%s. ", census.resident(top[k].second).name().c_str(),
+                                  sandbox::memory::revengeStageName(sandbox::memory::revengeStage(top[k].first)), double(top[k].first * 100.0f),
+                                  int(m->revengeTries), m->lost ? (std::string(", for ") + census.resident(m->lost).name()).c_str() : "");
+                    s += line;
+                }
+                frontEnd.dev().notify(s);
+            });
+            dev.addButton("WORLD", "Send someone for revenge", "Whoever most wants revenge on Teo comes at him now, with friends if they'd bring them.", [&] {
+                if (!sim.sendAvenger())
+                    frontEnd.dev().notify("Nobody hates you enough to come for you (yet)");
+            });
+            dev.addButton("WORLD", "Stage a memorial", "A street memorial 3 m ahead (candles, flowers, a photo, balloons), and the family's vigil round it.", [&] {
+                const float yaw = sim.player().yaw();
+                if (sim.stageMemorial(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 3.0f, yaw + 3.14159f, true) < 0)
+                    frontEnd.dev().notify("Nobody lives near enough here to be mourned");
+            });
+            dev.addButton("WORLD", "Neighbourhood news", "How lives round here have moved on in the last month: who moved, new jobs, babies, the dead, funerals, who left town.", [&] {
+                const auto& census = sim.life().census();
+                const glm::vec3 me = sim.player().feet();
+                const double now = sim.body().clock();
+                const auto news = sim.life().changes().news(census, now - 24.0 * 30.0, now, world.world->blockX(me.x), world.world->blockZ(me.z), 3);
+                std::string s = std::to_string(news.size()) + " things in the last month round here. ";
+                for (size_t k = 0; k < news.size() && k < 8; ++k) {
+                    char line[160];
+                    std::snprintf(line, sizeof line, "%s %s (%.0f days ago). ", census.baseResident(news[k].who).name().c_str(),
+                                  sandbox::life::lifeEventName(news[k].kind), (now - news[k].when) / 24.0);
+                    s += line;
+                }
+                char tot[120];
+                std::snprintf(tot, sizeof tot, "City-wide: %d dead, %d left town.", sim.life().changes().deaths(), sim.life().changes().leavers(now));
+                frontEnd.dev().notify(s + tot);
+            });
+            dev.addButton("WORLD", "Hold a funeral", "Someone from this block is buried this morning: family and friends gather outside the nearest church.", [&] {
+                const glm::vec3 me = sim.player().feet();
+                const auto& census = sim.life().census();
+                const uint32_t id = census.residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
+                if (!id || sim.holdFuneral(id) < 0)
+                    frontEnd.dev().notify("Nobody from here to bury (no homes on this block)");
+            });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
@@ -3689,6 +3768,23 @@ int run(int argc, char** argv)
                               const std::string what = sim.bringDownNearestSpan(300.0f, false);
                               frontEnd.dev().notify(what.empty() ? "No El within 300 m" : "Coming down: " + what);
                           });
+            for (const auto& [how, label, what] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{
+                     {"whole", "Bring down the nearest skyscraper",
+                      "Every column of one storey a third of the way up the nearest tower of 10+ storeys (within 400 m) "
+                      "gives way: the floors over it drop and crush their way down to a pile a fifth of its height. "
+                      "Get well back."},
+                     {"corner", "Take a corner off the nearest skyscraper",
+                      "The corner bay columns at the foot of the nearest tower go: that corner comes down storey by "
+                      "storey, the rest stands."},
+                     {"side", "Bring the nearest skyscraper down sideways",
+                      "One whole face's columns go: the tower leans that way as it comes down."},
+                     {"slot", "Cut one bay out of the nearest skyscraper",
+                      "One column line at the foot of the nearest tower goes (like a truck bomb): its bay falls, the "
+                      "neighbours carry twice the load and may follow."}})
+                dev.addButton("WORLD", label, what, [&sim, &frontEnd, how = std::string(how)] {
+                    const std::string name = sim.bringDownNearestSkyscraper(400.0f, how);
+                    frontEnd.dev().notify(name.empty() ? "No tower of 10+ storeys within 400 m" : name);
+                });
             dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
                           "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
                           "foundation, frame, enclosed, finishing, open. Wrecked buildings and gas stations go through all of it.", [&] {
@@ -4088,6 +4184,7 @@ int run(int argc, char** argv)
                 constructionView.clear();
                 heroView.clear();
                 spansView.clear();
+                skyscraperView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians(), dressTierNow());
                 liveStats.mark(window.time(), what);
@@ -6276,6 +6373,24 @@ int run(int argc, char** argv)
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
             }
+            if (frame == opt.funeral) {
+                const glm::vec3 me = sim.player().feet();
+                const uint32_t id = sim.life().census().residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
+                if (id && sim.holdFuneral(id) > 0)
+                    if (const auto* f = sim.life().changes().funeralFor(id)) {
+                        glm::vec2 d{0.0f};
+                        for (uint32_t g : sim.funeralGoers())
+                            if (const auto* p = sim.pedestrians().find(g))
+                                d += glm::vec2(p->position.x, p->position.z) - f->door;
+                        d = glm::length(d) > 0.1f ? glm::normalize(d) : glm::vec2(0.0f, 1.0f);
+                        const glm::vec2 at = f->door + d * 7.0f;
+                        sim.spawnPlayer(glm::vec3(at.x, me.y + 0.3f, at.y), std::atan2(f->door.x - at.x, f->door.y - at.y));
+                    }
+            }
+            if (frame == opt.memorial) {
+                const float yaw = sim.player().yaw();
+                sim.stageMemorial(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.5f, yaw + 3.14159f, true);
+            }
             if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
@@ -6485,6 +6600,31 @@ int run(int argc, char** argv)
                 const glm::vec3 look = glm::normalize(at - out * 5.0f + glm::vec3(0.0f, 5.0f, 0.0f) - eye);
                 std::printf("Facade blast camera: --camera %.1f %.1f %.1f %.1f %.1f\n", eye.x, eye.y, eye.z,
                             glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::asin(look.y)));
+            }
+        }
+        if (frame == opt.skyscraperAt) {
+            sim.skyscrapers().synchronous = true; // the cut mesh now, so the frames that follow are the same every run
+            const std::string what = sim.bringDownNearestSkyscraper(600.0f, opt.skyscraperHow, opt.skyscraperStorey);
+            std::printf("Skyscraper: %s\n", what.empty() ? "no tower of 10+ storeys within 600 m" : what.c_str());
+            if (!what.empty()) {
+                // A view from down the street, the whole tower in frame (pass it to --camera).
+                const sandbox::destruction::Skyscraper* best = nullptr;
+                for (const auto& t : sim.skyscrapers().towers())
+                    if (t->phase != sandbox::destruction::Skyscraper::Phase::Damaged && (!best || t->t < best->t))
+                        best = t.get();
+                if (best) {
+                    const float h = best->height();
+                    // From above the roofs round it, so nothing nearer hides it.
+                    const glm::vec3 eye = best->origin + glm::vec3(-0.9f * h, h, 1.0f * h);
+                    const glm::vec3 look = glm::normalize(best->origin + glm::vec3(0.0f, 0.4f * h, 0.0f) - eye);
+                    std::printf("Skyscraper camera: --camera %.1f %.1f %.1f %.1f %.1f\n", eye.x, eye.y, eye.z,
+                                glm::degrees(std::atan2(look.x, -look.z)), glm::degrees(std::asin(look.y)));
+                }
+            }
+            if (!what.empty() && opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
             }
         }
         if (frame == opt.spanAt) {
@@ -7785,6 +7925,7 @@ int run(int argc, char** argv)
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
             spansView.draw(sim.spans(), viewPos, instances);
+            skyscraperView.draw(sim.skyscrapers(), viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -7805,6 +7946,7 @@ int run(int argc, char** argv)
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
         sceneView.draw(sim, viewPos, float(sim.time()), instances);
+        sceneView.drawMemorials(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Dice on the kerb, the money down, the stoops.
         diceView.draw(sim, blend, viewPos, instances);
         poolView.draw(barPool, paused ? 0.0f : dt, instances);
@@ -8703,7 +8845,7 @@ int run(int argc, char** argv)
                     if (opt.cloudCover >= 0.0f)
                         sim.clouds().clear(renderer);
                     else
-                        sim.clouds().update(wx, here, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                        sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }

@@ -1,4 +1,5 @@
 #include "Pedestrians.h"
+#include <redline/Textures.h>
 
 #include "life/Life.h"
 #include "motion/Hands.h"
@@ -11,6 +12,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -132,6 +135,18 @@ void addResponderLooks(std::vector<PedLook>& out)
         // fleece over a tee, jeans, trainers.
         {"caucasian-male-old", false, srgb(0.80f, 0.61f, 0.49f), srgb(0.40f, 0.37f, 0.33f), 0.0f, 4, srgb(0.06f, 0.06f, 0.07f), srgb(0.06f, 0.06f, 0.07f), srgb(0.32f, 0.33f, 0.31f), boots, false, true},
         {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.06f, 0.05f, 0.04f), 0.35f, 1, srgb(0.55f, 0.55f, 0.57f), srgb(0.12f, 0.13f, 0.16f), jeans, srgb(0.85f, 0.85f, 0.85f), true, false},
+        // Funeral clothes: an older man's black suit over a white shirt; an older woman's black
+        // coat and dress; a young man's black suit; a young woman's charcoal jacket over a black
+        // blouse; a navy-black suit; a dark plum top under a black coat; an all-black suit with
+        // a black shirt; a black dress and cardigan. Black dress shoes for all.
+        {"caucasian-male-old", false, srgb(0.82f, 0.63f, 0.52f), srgb(0.62f, 0.60f, 0.58f), 0.0f, 3, srgb(0.92f, 0.92f, 0.90f), srgb(0.035f, 0.035f, 0.04f), srgb(0.07f, 0.07f, 0.08f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.40f, 0.27f, 0.19f), srgb(0.30f, 0.29f, 0.28f), 0.3f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.03f, 0.03f, 0.035f), black, black, true, false},
+        {"african-male-young", false, srgb(0.36f, 0.24f, 0.17f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.93f, 0.93f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"caucasian-female-young", true, srgb(0.85f, 0.66f, 0.54f), srgb(0.30f, 0.19f, 0.10f), 0.5f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.13f, 0.13f, 0.14f), black, black, true, false},
+        {"asian-male-young", false, srgb(0.83f, 0.66f, 0.50f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 2, srgb(0.92f, 0.92f, 0.90f), srgb(0.05f, 0.06f, 0.10f), srgb(0.05f, 0.06f, 0.10f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
+        {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -187,6 +202,34 @@ motion::Gait pedGait(const Pedestrian& p)
 }
 } // namespace
 
+// Trousers that aren't blue jeans: the jeans cut over-dyed toward their colour.
+// Dye over indigo only darkens, so a tan cotton would come out the colour of
+// skin; keep it a deep grey-black wash with a trace of the hue instead.
+glm::vec3 darkWash(const glm::vec3& pants)
+{
+    const float lum = glm::dot(pants, glm::vec3(0.3f, 0.59f, 0.11f));
+    return glm::mix(glm::vec3(0.18f + 0.35f * lum), pants * 0.9f, 0.3f);
+}
+
+// Real garments from the wardrobe pack (CharacterLook::wardrobe), chosen from
+// the look's painted-clothes fields: tee, jeans (or the jeans cut over-dyed),
+// trainers, and the bomber when they wear a jacket. Shorts and winter dress
+// (coats, hats, scarves, gloves) have no garments yet (C8): those looks keep
+// the painted clothes, which real garments would otherwise hide.
+void dressInWardrobe(CharacterLook& c)
+{
+    c.outfit.clear();
+    c.outfitTint.clear();
+    if (c.wardrobe.empty() || c.shorts || c.coatLength > 0.0f || c.hat != 0 || c.scarf || c.gloves)
+        return;
+    c.outfit = {"tee", "jeans", "trainers"};
+    c.outfitTint = {glm::min(c.shirt * 1.12f, glm::vec3(1.0f)), c.denim ? c.denimTint : darkWash(c.pants), c.shoes};
+    if (c.wearsJacket) {
+        c.outfit.push_back("bomber");
+        c.outfitTint.push_back(glm::min(c.jacket * 3.0f + glm::vec3(0.12f), glm::vec3(1.4f)));
+    }
+}
+
 const std::vector<PedLook>& pedLooks()
 {
     static const std::vector<PedLook> looks = [] {
@@ -224,9 +267,41 @@ const std::vector<PedLook>& pedLooks()
                                       srgb(0.20f, 0.24f, 0.32f), srgb(0.55f, 0.50f, 0.42f)};
         const glm::vec3 shoes[] = {srgb(0.92f, 0.92f, 0.90f), srgb(0.10f, 0.08f, 0.07f), srgb(0.35f, 0.22f, 0.12f),
                                    srgb(0.20f, 0.20f, 0.22f), srgb(0.70f, 0.15f, 0.12f)};
+        // Shy Town's people (tools/characters/build_people.py): each its own body and
+        // face (ancestry, age, build, a dozen face shapes), height and colouring.
+        struct Person {
+            std::string id;
+            bool female = false, older = false;
+            glm::vec3 skin{0.8f}, hair{0.1f};
+            int rig = 2, build = 1;
+        };
+        std::vector<Person> folk;
+        {
+            std::ifstream f(redline::assetPath("characters/people/people.txt"));
+            std::string line;
+            while (std::getline(f, line)) {
+                if (line.empty() || line[0] == '#')
+                    continue;
+                std::istringstream ls(line);
+                Person q;
+                int fe = 0, ol = 0;
+                if (ls >> q.id >> fe >> ol >> q.skin.r >> q.skin.g >> q.skin.b >> q.rig >> q.hair.r >> q.hair.g >> q.hair.b >>
+                    q.build) {
+                    q.female = fe != 0;
+                    q.older = ol != 0;
+                    q.rig = std::clamp(q.rig, 0, 4);
+                    folk.push_back(q);
+                }
+            }
+        }
         std::vector<PedLook> out;
-        for (int i = 0; i < 24; ++i) {
-            const Body& b = bodies[size_t(i) % (sizeof(bodies) / sizeof(bodies[0]))];
+        for (int i = 0; i < kCivilianLooks; ++i) {
+            Body b = bodies[size_t(i) % (sizeof(bodies) / sizeof(bodies[0]))];
+            const Person* person = size_t(i) < folk.size() ? &folk[size_t(i)] : nullptr;
+            if (person) {
+                b.female = person->female;
+                b.older = person->older;
+            }
             Random rng(hashOf(808, i));
             PedLook l;
             l.female = b.female;
@@ -257,6 +332,17 @@ const std::vector<PedLook>& pedLooks()
             c.pants = trousers[rng.range(0, 4)];
             c.shoes = shoes[rng.range(0, 4)];
             c.soles = shoes[0] * 0.25f;
+            if (person) {
+                c.body = {{"characters/people/" + person->id, 1.0f}};
+                c.skin = person->skin;
+                c.hair = person->hair;
+                l.rig = person->rig;
+                // Heavier people walk a little slower, built ones a little quicker.
+                l.walkSpeed += person->build == 2 ? -0.08f : person->build == 3 ? 0.05f : 0.0f;
+                // Real garments: Teo's wardrobe, refitted to their own body and dyed.
+                c.wardrobe = "teo";
+                dressInWardrobe(c);
+            }
             out.push_back(l);
         }
         addResponderLooks(out);
@@ -286,7 +372,7 @@ DressTier dressTierFor(float feelsLikeC)
     return DressTier::Bitter;
 }
 
-void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+static void dressForWeatherFields(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
 {
     CharacterLook& c = l.look;
     Random rng(hashOf(0x5eed, int(seed & 0x7fffffff), int(seed >> 31)));
@@ -376,6 +462,12 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
         c.shoes = bootCols[rng.range(0, 2)];
         c.soles = c.shoes * 0.35f;
     }
+}
+
+void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+{
+    dressForWeatherFields(l, tier, seed, uniform);
+    dressInWardrobe(l.look); // the real garments follow what they now wear
 }
 
 std::vector<PedLook> dressedLooks(DressTier tier)
@@ -1603,6 +1695,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
+        // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
+        // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
+        // stayed "just scared" for good and never went back to the job.
+        if (p.keep && (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
+                       p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing))
+            p.sinceScare += dt;
         {
             const motion::GripPair g = motion::gripsFor(p);
             p.hands.set(g.left, g.right);
@@ -2187,7 +2285,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // Police officers on foot too (a cruiser or a queue of traffic between them and the
+        // driver they've stopped). Not city crews: they work right up against their own trucks.
+        if ((p.state == S::Walking || p.state == S::Crossing ||
+             (p.state == S::Responding && p.role == Pedestrian::Role::Officer && p.orders.hasGoal &&
+              glm::length(p.orders.goal - pos) > 2.5f)) &&
+            glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;

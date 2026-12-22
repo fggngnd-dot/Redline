@@ -10,11 +10,13 @@ built one milestone at a time, and every milestone is something you can run
 and look at.
 
 Older pictures, kept as a record of how far it has come: [docs/HISTORY.md](docs/HISTORY.md).
+How the engine and the game work, how to build them, every control, flag and check: the
+[Redline wiki](https://github.com/fggngnd-dot/redline/wiki).
 
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
@@ -37,6 +39,7 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/memorial-vigil.jpg" alt="A vigil at a street memorial: candles, flowers, a photo and balloons where someone died"><br><sub>A vigil at a street memorial: candles, flowers, a photo and balloons where someone died</sub></td></tr>
 </table>
 
 ### Cars
@@ -53,7 +56,8 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/snow-street.jpg" alt="Winter: snow on a downtown street"><br><sub>Winter: snow on a downtown street</sub></td><td width="50%"><img src="docs/screenshots/latest/snow-country.jpg" alt="Winter in the country"><br><sub>Winter in the country</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-street-snow.jpg" alt="A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees"><br><sub>A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/clouds-city.jpg" alt="Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops"><br><sub>Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/clouds-flyover.jpg" alt="Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into"><br><sub>Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-street-snow.jpg" alt="A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees"><br><sub>A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-frost-morning.jpg" alt="A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees"><br><sub>A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-blizzard.jpg" alt="A blizzard downtown"><br><sub>A blizzard downtown</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-snowing-street.jpg" alt="Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs"><br><sub>Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-snowed-in-cars.jpg" alt="A side street in a snowstorm: parked cars buried under their own caps of snow"><br><sub>A side street in a snowstorm: parked cars buried under their own caps of snow</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-night-snow.jpg" alt="Snow falling at night: the street lamps glowing through it"><br><sub>Snow falling at night: the street lamps glowing through it</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-frozen-lake.jpg" alt="The lake frozen and snowed over, the skyline lost in the snow"><br><sub>The lake frozen and snowed over, the skyline lost in the snow</sub></td></tr>

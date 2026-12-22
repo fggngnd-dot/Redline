@@ -84,6 +84,8 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
     float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
+    float4 gCloudGlow;       // rgb the city's light on the cloud base at night
+    float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -113,10 +115,44 @@ Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
 Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
+// The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
+// transmittance through the cloud layer, g coarse coverage, b base (m), a top (m).
+// One cloud density for the ground, fog, reflections and sky light (Bauer 2019).
+Texture2D tCloudShadow : register(t15);
+
 SamplerState sLinear : register(s0);
 SamplerState sPoint : register(s1);
 SamplerComparisonState sShadow : register(s2);
 SamplerState sAniso : register(s3);
+
+float3 cloudShadowSun()
+{
+    float3 s = normalize(gSunDir);
+    return normalize(float3(s.x, max(s.y, 0.08), s.z)); // a low sun: the map can't follow its shadows across the island
+}
+// How much sunlight reaches world position p past the clouds (1 = clear sky).
+float cloudShadow(float3 p)
+{
+    if (gCloudShadowInfo.z <= 0.0) return 1.0;
+    float3 sd = cloudShadowSun();
+    float3 q = p + sd * ((gCloudShadowInfo.w - p.y) / sd.y);
+    float2 uv = (q.xz - gCloudShadowInfo.xy) / gCloudShadowInfo.z;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float T = tCloudShadow.SampleLevel(sLinear, uv, 0).r;
+    float edge = smoothstep(0.5, 0.45, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+    return lerp(1.0, T, edge);
+}
+// Coarse cloud density at world position p (0 clear .. ~1 in a solid deck): fog that agrees with the clouds.
+float cloudDensity(float3 p)
+{
+    if (gCloudShadowInfo.z <= 0.0) return 0.0;
+    float2 uv = (p.xz - gCloudShadowInfo.xy) / gCloudShadowInfo.z;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 0.0;
+    float4 c = tCloudShadow.SampleLevel(sLinear, uv, 0);
+    float h = (p.y - c.b) / max(c.a - c.b, 1.0);
+    return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+}
+
 
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
@@ -1168,6 +1204,17 @@ float D_GGX(float NdotH, float a)
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
     return a2 / (PI * d * d + 1e-7);
 }
+
+// Cloth sheen (Estevez & Kulla 2017, "Charlie" distribution, with Neubelt's
+// visibility): fibres standing off the weave catch light at grazing angles,
+// a soft rim instead of a plastic highlight.
+float D_Charlie(float NdotH, float r)
+{
+    float inv = 1.0 / max(r, 0.05);
+    float sin2 = max(1.0 - NdotH * NdotH, 0.0078125);
+    return (2.0 + inv) * pow(sin2, inv * 0.5) / (2.0 * PI);
+}
+float V_Neubelt(float NdotV, float NdotL) { return clamp(1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV)), 0.0, 1.0); }
 
 float V_SmithGGX(float NdotV, float NdotL, float a)
 {
@@ -2256,7 +2303,10 @@ LitOut LitPS(LitVSOut i)
         // Fine pores and blotchiness that a flat colour lacks.
         float pores = valueNoise(i.uv * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
-        roughness = textured ? roughness : 0.48 + pores * 0.1;
+        // A baked gloss map read straight makes skin look oiled (Teo's averages
+        // 0.28): real skin is a soft sheen, 0.4 at the shiny T-zone and lips to
+        // ~0.65 on the cheeks and body (the second, sharper lobe is in skinScatter).
+        roughness = textured ? 0.4 + 0.25 * roughness + pores * 0.04 : 0.5 + pores * 0.1;
         f0s = 0.028;
         // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
         // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
@@ -2683,18 +2733,26 @@ LitOut LitPS(LitVSOut i)
     // Wet surfaces are darker (water fills the pores) and much smoother.
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = i.mat == MAT_FOLIAGE || leaves || i.mat == MAT_TERRAIN;
-    if (ownWet) {
+    // People: their own wetness (Teo, CharacterGrime) or, for the crowd, a
+    // share of the street's (umbrellas, awnings, coats shed it): never the
+    // ground's puddle mirror, which made clothes and skin look oiled.
+    bool person = ownWet || i.noSnow > 0.5;
+    if (person && !ownWet) wet *= 0.4;
+    // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
+    // baked map says (no plastic sheen on a tee or a trainer).
+    if (person && i.mat == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
         // (water fills the weave); hair is handled above; blood keeps its own.
         if (skinLit) {
             albedo *= lerp(1.0, 0.86, wet);
-            roughness = lerp(roughness, min(roughness, 0.17), wet);
+            roughness = lerp(roughness, min(roughness, 0.3), wet); // a thin film, not a glaze
         } else if (!strands && i.mat != MAT_EYE && i.mat != MAT_BLOOD) {
             // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
             float bright = dot(albedo, float3(0.333, 0.333, 0.333));
             albedo *= lerp(1.0, lerp(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
-            roughness = lerp(roughness, min(roughness, 0.36), wet);
+            roughness = lerp(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
         albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
@@ -2750,7 +2808,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.0;
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
@@ -2792,8 +2850,13 @@ LitOut LitPS(LitVSOut i)
         if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
-            spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.55 +
-                    D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.45) * F * saturate(NdotLraw);
+            spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.35 +
+                    D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.65) * F * saturate(NdotLraw);
+        }
+        if (person && i.mat == MAT_PLAIN && !strands && metal < 0.5) {
+            // Fabric: a little of the broad highlight, the rest as sheen.
+            float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.25) * 0.35;
+            spec = spec * 0.4 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
@@ -3138,7 +3201,7 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
         prev = t;
         float3 rel = dir * t;
         float dens = gFogDensity * exp(-gFogFalloff * max(rel.y + gCameraPos.y, 0.0));
-        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd);
+        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd) * cloudShadow(rel + gCameraPos);
         if (gLightGrid.w > 0.5 && gVolume.y > 0.0) {
             uint2 cl = lightCluster(t * fwd, pixel);
             float3 halo = 0.0;
