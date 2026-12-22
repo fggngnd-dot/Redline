@@ -137,6 +137,11 @@ add_executable(LoadedDeckGaleChecks EXCLUDE_FROM_ALL tests/GaleChecks.cpp src/to
 target_link_libraries(LoadedDeckGaleChecks PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeckGaleChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
+# People standing still stay where they're put, whichever captured stance they draw.
+add_executable(LoadedDeckStanceChecks tests/StanceChecks.cpp)
+target_include_directories(LoadedDeckStanceChecks PRIVATE src)
+target_link_libraries(LoadedDeckStanceChecks PRIVATE LoadedDeckCore RedlineGame)
+
 # The rivals and the Captain's table: their money and habits headless, the rest in the game.
 add_executable(LoadedDeckRivalChecks tests/RivalChecks.cpp)
 target_link_libraries(LoadedDeckRivalChecks PRIVATE LoadedDeckCore)

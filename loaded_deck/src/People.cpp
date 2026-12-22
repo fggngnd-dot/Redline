@@ -123,7 +123,7 @@ HumanoidPose sitting(const HumanoidRig& rig, float seat, float t, uint32_t seed)
 void Person::walk(float metres, float mps)
 {
     speed = mps;
-    phase += sandbox::strideAdvance(metres, mps, sandbox::motion::Gait::Normal, seed);
+    phase += sandbox::strideAdvance(metres, mps, sandbox::motion::Gait::Normal, steady(seed));
 }
 
 void People::registerTextures(redline::TextureLibrary& lib)
@@ -251,7 +251,7 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
         l.speed = p.speed;
         l.phase = p.phase;
         l.time = t;
-        l.seed = p.seed;
+        l.seed = steady(p.seed);
         pose = sandbox::locomotionPose(l);
         if (p.stance == Stance::Talk)
             sandbox::talkGesture(pose, t);

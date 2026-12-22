@@ -249,6 +249,21 @@ void Habits::rack()
     ++m_refills;
 }
 
+int furthestAhead(int yourNet, int yourHands, const std::vector<int>& theirNets)
+{
+    int best = -1, most = 0;
+    if (yourHands >= 8 && yourNet > 0) {
+        best = 0;
+        most = yourNet;
+    }
+    for (size_t i = 0; i < theirNets.size(); ++i)
+        if (theirNets[i] > most) {
+            most = theirNets[i];
+            best = int(i) + 1;
+        }
+    return best;
+}
+
 bool Habits::broke(Rival r)
 {
     Gambler& g = of(r);

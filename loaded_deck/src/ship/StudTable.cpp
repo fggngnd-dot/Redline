@@ -324,15 +324,9 @@ private:
     // At four: his chronometer, or what it's worth, to whoever's furthest ahead.
     void prize(Night& night)
     {
-        size_t best = 0;
-        int most = m_played[0] >= 8 ? m_ahead + m_stud.seats()[0].chips - m_bought : 0;
-        for (size_t i = 1; i < kSeats; ++i)
-            if (m_net[i] > most) {
-                most = m_net[i];
-                best = i;
-            }
+        const int best = furthestAhead(m_ahead + m_stud.seats()[0].chips - m_bought, m_played[0], std::vector<int>(m_net.begin() + 1, m_net.end()));
         m_hands = 0;
-        if (most <= 0)
+        if (best < 0)
             return;
         if (best == 0) {
             night.cash += kPrize;
