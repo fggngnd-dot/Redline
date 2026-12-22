@@ -64,6 +64,7 @@
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
+#include "radio/GameRadio.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/CarSnow.h"
 #include "weather/SunPath.h"
@@ -556,6 +557,7 @@ bool writeRadioDemo(const std::string& path)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
+//   --stations-demo FILE.wav   write a minute of the car radio (across the dial, then out past a shop radio), then quit
 //   --nowildlife               no animals or birds
 //   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Ironback Outdoor
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
@@ -773,6 +775,7 @@ struct Options {
     std::string soundGapsDemo;
     std::string musicDemo;
     std::string radioDemo;
+    std::string stationsDemo;
     bool radio = true;
     bool subtitles = false;
     bool carry = false;
@@ -1652,6 +1655,8 @@ Options parseOptions(int argc, char** argv)
             o.carry = true;
         } else if (!std::strcmp(argv[i], "--radio-demo") && i + 1 < argc) {
             o.radioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--stations-demo") && i + 1 < argc) {
+            o.stationsDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
             o.clock = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--nowildlife")) {
@@ -2013,6 +2018,11 @@ int run(int argc, char** argv, bool timeTravel)
     if (!opt.radioDemo.empty()) {
         const bool ok = writeRadioDemo(opt.radioDemo);
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.stationsDemo.empty()) {
+        const bool ok = sandbox::radio::renderRadioDemo(opt.stationsDemo);
+        redline::log::info(ok ? "Wrote " + opt.stationsDemo : "Could not write " + opt.stationsDemo);
         return ok ? 0 : 1;
     }
     if (!opt.musicDemo.empty()) {
@@ -2669,6 +2679,12 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::WorldAudio worldAudio(*audio);
     // The adaptive score: chases, fights, wanted level (music/GameMusic.h, audio A4).
     sandbox::GameMusic gameMusic(*audio);
+    // The radio stations: your car's radio, shop and kiosk radios, the parked car still playing (radio/GameRadio.h).
+    sandbox::radio::GameRadio gameRadio(*audio);
+    glm::vec3 gameRadioLastCar{0.0f}; // where the player's car was last (its radio plays on there)
+    std::vector<sandbox::radio::NewsItem> gameRadioNews; // the newsroom's copy of the police log (radio R5)
+    size_t gameRadioNewsSeen = 0;
+    int gameRadioYear = 0; // the year on the dial (time travel; 0: not tuned yet)
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
     // Freewheel, chain, tyres, bells, kickstands and crashes (bikes/BikeAudio.h).
@@ -2727,6 +2743,7 @@ int run(int argc, char** argv, bool timeTravel)
     bodyView.loadHud();
     emoteWheel.loadHud();
     vehicleMenu.loadHud();
+    gameRadio.loadHud();
     // Substations and the power grid; being seen (detection meters, dumpsters, cameras).
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
@@ -5738,10 +5755,13 @@ int run(int argc, char** argv, bool timeTravel)
                 vmFrame.now.reversing = vc->vehicle->state().reversing;
                 vmFrame.now.driverIn = true;
                 vmFrame.now.engineHealth = 1.0f - vc->damage;
+                vmFrame.radio = &gameRadio;
             }
             sandbox::ui::VehicleMenuOutput vmOut;
             vehicleMenu.readInput(window, vmFrame, frontEnd.playing() && !mapOpen && !combatView.wheelOpen(),
                                   window.isKeyDown(redline::Key::U), dt, vmOut);
+            if (vc && vehicleMenu.tapped())
+                gameRadio.stepCarStation(+1);
             if (vc && opt.vehicleMenuAt >= 0 && frame == opt.vehicleMenuAt)
                 vehicleMenu.forceOpen(sandbox::ui::VehicleMenu::Page(std::clamp(opt.vehicleMenuPage, 0, 2)), opt.vehicleMenuTile);
             for (const auto& [at, name] : opt.vehicleCommands)
@@ -9050,6 +9070,8 @@ int run(int argc, char** argv, bool timeTravel)
             }
             vehicleMenu.drawHud(renderer, size, vmFrame);
         }
+        if (!flying && !warming && !hideHud && !vehicleMenu.open()) // (the menu shows the song itself)
+            gameRadio.drawHud(renderer, size);
         if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
             phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
@@ -9472,7 +9494,56 @@ int run(int argc, char** argv, bool timeTravel)
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
-            gameMusic.enabled = settings.scoreInPlay;
+            {
+                // The radio stations: every station's broadcast moves on; your car, the shops and kiosks play it.
+                if (tt && tt->circuits.present.year != gameRadioYear) {
+                    gameRadioYear = tt->circuits.present.year;
+                    gameRadio.setDial(sandbox::radio::RadioLibrary::shared().dial("springfield", gameRadioYear));
+                }
+                sandbox::radio::RadioInput rin;
+                const sandbox::Car* rc = sim.playerCar();
+                rin.inCar = rc != nullptr;
+                rin.carId = rc ? rc->id : 0;
+                rin.carPosition = rc ? rc->current.position : gameRadioLastCar;
+                if (rc)
+                    gameRadioLastCar = rc->current.position;
+                rin.listener = viewPos;
+                rin.right = right;
+                rin.paused = paused;
+                rin.context.hour = peopleHour();
+                const sandbox::weather::WeatherHere wx = sim.weather().at(viewPos);
+                rin.context.rain = wx.rainRate > 0.5f;
+                rin.context.snow = wx.snowRate > 0.3f;
+                rin.context.storm = wx.severity > 0.45f;
+                rin.context.fog = wx.fog > 0.5f;
+                {
+                    // The news: the last few police calls, with where they were (worked out once each).
+                    const auto& log = sim.policeLog();
+                    if (log.size() != gameRadioNewsSeen) {
+                        gameRadioNewsSeen = log.size();
+                        gameRadioNews.clear();
+                        for (size_t k = log.size(); k-- > 0 && gameRadioNews.size() < 8;) {
+                            sandbox::radio::NewsItem n;
+                            n.id = log[k].incident ? log[k].incident : uint32_t(k + 1);
+                            n.what = log[k].what;
+                            n.place = sandbox::services::radioPlace(*world.world, log[k].position);
+                            n.callers = log[k].callers;
+                            n.minutesAgo = float(log[k].time); // turned into an age below
+                            gameRadioNews.push_back(std::move(n));
+                        }
+                    }
+                    rin.context.news = gameRadioNews;
+                    for (auto& n : rin.context.news)
+                        n.minutesAgo = std::max(0.0f, (float(sim.time()) - n.minutesAgo) / 60.0f);
+                }
+                auto radios = sandbox::radio::GameRadio::worldRadios(*world.world, viewPos, gameRadio.stationCount());
+                for (const auto& r : sandbox::radio::GameRadio::trafficRadios(sim.traffic(), rc, viewPos, gameRadio.library(),
+                                                                               peopleHour()))
+                    radios.push_back(r);
+                gameRadio.update(rin, radios, paused ? 0.0f : dt);
+            }
+            // The score steps aside while your car radio plays (unless the settings say both).
+            gameMusic.enabled = settings.scoreInPlay && (settings.scoreOverRadio || !gameRadio.carRadioOn());
             gameMusic.explorePieces = settings.exploreMusic;
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);

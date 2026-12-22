@@ -176,3 +176,17 @@ Guessed:
   "Quick Lunch" is an ordinary name of the time, not a shop we found.
 - Signs go on at 5 PM and off at 10:30, cafes and taverns at 1 AM.
 - Before 1970 nearly every downtown building has shops at the pavement, one every 8 m.
+
+## The radio
+
+| What | From |
+| --- | --- |
+| 560 AM on the air from Christmas Day 1933, with live country and string bands through the 1950s, records from 1959 | [KWTO](https://en.wikipedia.org/wiki/KWTO_(AM)) |
+| 1230 AM until 1941 and 1260 after, an NBC station | [KGBX, now KSGF](https://en.wikipedia.org/wiki/KSGF_(AM)) |
+| Why there is no real 1955 recording: US records first published from 1947 to 1956 are protected for 110 years | US Music Modernization Act, 2018 |
+| The recordings, band by band | [SPRINGFIELD-CREDITS.md](../../assets/sounds/stations/SPRINGFIELD-CREDITS.md) |
+
+Guessed or changed: the station names and what each one plays are made up. 1260 AM's start is set to 1932. The
+start years of 1340 (1947) and 1400 (1942) are from memory, not from a source we read. The bands are later ones
+playing in the style, not recordings from 1955. The switch from AM to FM happens in one year, 1975, and really took
+longer. Every car has a radio from 1932, though few did at first.

@@ -262,6 +262,13 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
 add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
 target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
+# The radio stations (radio R1): the format clock (IDs, ad breaks, no repeats,
+# DJ links before the post), streaming from disk, the car radio, the parked
+# car still playing, shop radios in 3D, the DJ ducking the record, and every
+# shipped station file present and licensed.
+add_executable(RedlineRadioChecks RadioChecks.cpp)
+target_link_libraries(RedlineRadioChecks PRIVATE RedlineGame)
+
 # Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
 # surge, tips), offers that ping and run out, stars and tips from how a run
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
