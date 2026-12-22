@@ -21,9 +21,10 @@ public:
     ~TowerView();
 
     void loadHud();
-    // `lights`: where the rooms' own lamps go (those within reach of the eye), if given.
+    // `lights`: where the rooms' own lamps go (those within reach of the eye), if given; `night`
+    // (0 day .. 1 night) fades the day-only lamps out and the night-only ones in.
     void draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
-              std::vector<redline::LocalLight>* lights = nullptr);
+              std::vector<redline::LocalLight>* lights = nullptr, float night = 0.0f);
     void drawHud(const TowerSystem& tower, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 
 private:

@@ -7,6 +7,10 @@
 
 namespace sandbox {
 
+namespace springfield {
+struct ShopFront;
+}
+
 // Streaming layers for each chunk of the world.
 enum ChunkLayer : int {
     LayerDetailed = 0,  // close up: everything (road markings, lamps, shop fronts)
@@ -29,6 +33,10 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
 redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1, int bz1);
 
 redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ);
+
+// The block's shop fronts that are open for business, as its buildings draw them, for the neon that
+// hangs on them (springfield/ShopSigns.h). baseY = kerb height.
+void shopFronts(const BlockPlan& block, float baseY, std::vector<springfield::ShopFront>& out);
 
 // The simple shape of one lot's building, the same boxes the city draws
 // (the main block, then any stepped-back upper parts): heights in metres

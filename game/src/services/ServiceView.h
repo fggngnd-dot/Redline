@@ -33,6 +33,8 @@ struct AirUnit;
 // flash in it), so walls pulse instead of strobing frame to frame, and in
 // daylight the sun drowns most of it, as it does in real life.
 glm::vec2 lightBarWash(float time, int unit, float darkness);
+// How far round a period car's beacon has turned (radians), each unit's its own.
+float beaconTurn(float time, int unit);
 
 // Peak brightness of one side's wash at night (LocalLight colour scale) and its reach (m).
 constexpr float kLightBarWashPower = 22.0f;
@@ -70,7 +72,7 @@ public:
 
 private:
     struct LightBar {
-        std::unique_ptr<redline::Mesh> leftOn, leftOff, rightOn, rightOff;
+        std::unique_ptr<redline::Mesh> leftOn, leftOff, rightOn, rightOff; // a beacon has only leftOn, its glowing glass, and rightOn, its turning beams
     };
     const LightBar& lightBar(const Simulation& sim, int model);
 

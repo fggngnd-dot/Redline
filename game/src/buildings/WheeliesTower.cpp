@@ -3,6 +3,7 @@
 #include "buildings/TowerDraw.h"
 
 #include "Foliage.h"
+#include "motion/Activities.h"
 #include "GroundMeshes.h"
 #include "Signs.h"
 #include "Surfaces.h"
@@ -221,6 +222,8 @@ void addFitting(TowerLayout& L, FurnitureId id, float x, float y, float z, float
     L.fittings.push_back(f);
 }
 
+void skydeckDressing(const Ctx& c);
+
 TowerLayout makeLayout(const World& world)
 {
     TowerLayout L;
@@ -250,7 +253,7 @@ TowerLayout makeLayout(const World& world)
             room.daylit = p.windows;
             room.name = towerFloorName(p.floor);
             if (p.floor == 103)
-                room.light = {0.95f, 0.95f, 1.0f};
+                room.light = {0.34f, 0.34f, 0.37f}; // dim: its windows, spots, screens and cove light light it
             L.rooms.push_back(room);
         }
     // The Ledge.
@@ -271,6 +274,29 @@ TowerLayout makeLayout(const World& world)
     const float h = kPi * 0.5f;
     // The base: the Ledger, the basement, the Wacker gallery (SentinelBase.cpp).
     addBaseLayout(L, site->min - F.centre, site->max - F.centre);
+    { // The Skydeck's lamps: draw its dressing once more into a scratch mesh, keeping the lights.
+        MeshBuilder scratch;
+        setLampSinks(&L.lamps, &L.dayLamps, &L.nightLamps);
+        skydeckDressing(Ctx{scratch, F});
+        setLampSinks(nullptr);
+    }
+    { // Skydeck visitors: a jump for the camera before the backdrop, people at the glass.
+        const float y = slabY(103), q = kPi * 0.5f;
+        auto visitor = [&](float x, float z, float yaw, int look, motion::Activity a) {
+            TowerLayout::Visitor v;
+            v.post.feet = F.local(x, y, z);
+            v.post.yaw = yaw;
+            v.post.look = look;
+            v.activity = int(a);
+            L.visitors.push_back(v);
+        };
+        visitor(4.9f, -2.3f, q, 6, motion::Activity::Wave);
+        visitor(8.6f, -2.0f, -q, 19, motion::Activity::PhoneText);
+        visitor(-3.0f, -10.0f, kPi, 27, motion::Activity::Wait);
+        visitor(-16.0f, 10.0f, 0.0f, 12, motion::Activity::Talk);
+        visitor(-15.2f, 10.2f, -0.5f, 35, motion::Activity::Listen);
+        visitor(-30.0f, -4.0f, -q, 22, motion::Activity::PhoneText);
+    }
     // Lobby plants.
     for (float x : {-8.0f, 18.0f})
         for (float z : {-28.0f, 28.0f})
@@ -326,13 +352,9 @@ TowerLayout makeLayout(const World& world)
         for (int i = 0; i < 5; ++i)
             addFitting(L, FurnitureId::BarStool, 6.0f, y, -9.0f + float(i) * 1.0f, -h);
     }
-    // 103: the Skydeck: benches facing the glass, plants.
+    // 103: the Skydeck: nothing low by the glass (as the 2021 refit); a plant, the gift shop.
     {
         const float y = slabY(103);
-        for (float z : {-9.0f, 9.0f})
-            addFitting(L, FurnitureId::LoungeChair, -14.0f, y, z, z < 0.0f ? kPi : 0.0f);
-        addFitting(L, FurnitureId::Ottoman, -20.0f, y, -9.8f, 0.0f);
-        addFitting(L, FurnitureId::Ottoman, -24.0f, y, 9.8f, 0.0f);
         addFitting(L, FurnitureId::PlantCalathea, 10.0f, y, 10.0f, 0.0f);
         addFitting(L, FurnitureId::DisplayShelves, 9.5f, y, 4.0f, -h);  // gift shop
         addFitting(L, FurnitureId::DisplayShelves, 9.5f, y, 6.5f, -h);
@@ -581,7 +603,24 @@ void tubeSide(const Ctx& c, int r, int q, int side)
         const glm::vec2 p = a + along * (float(i) * kTube / 15.0f);
         glm::vec2 lo2 = p - along * (w * 0.5f), hi2 = p + along * (w * 0.5f) + n2 * d;
         const glm::vec2 mn = glm::min(lo2, hi2), mx = glm::max(lo2, hi2);
-        boxL(c, {mn.x, runFrom, mn.y}, {mx.x, top - 0.3f, mx.y}, kAlu, Material::Plain, true);
+        // At the Skydeck (floor 103) the light fins stop short: just a slim mullion between its
+        // panes, so the glass reads wide and clear from inside (the real deck's big lights of glass).
+        const float d0 = slabY(103) + 0.18f, d1 = slabY(104) - 0.42f;
+        // In the Wacker portal the light fins start over its head: nothing stands in front of the
+        // grand stair but the big columns (as the real entrance).
+        const float at = float(i) * kTube / 15.0f;
+        const bool portal = r == 1 && q == 0 && side == 2 && !column && at > 4.0f && at < 19.0f;
+        const float finFrom = portal ? 9.6f : runFrom;
+        if (runFrom < d0 && top - 0.3f > d1) {
+            boxL(c, {mn.x, finFrom, mn.y}, {mx.x, d0, mx.y}, kAlu, Material::Plain, true);
+            boxL(c, {mn.x, d1, mn.y}, {mx.x, top - 0.3f, mx.y}, kAlu, Material::Plain, false);
+            // (A column's cover goes on through, but shallow here, so it doesn't fill the view sideways.)
+            const float half = column ? w * 0.5f : 0.025f, deep = column ? 0.1f : 0.06f;
+            const glm::vec2 s0 = p - along * half, s1 = p + along * half + n2 * deep;
+            boxL(c, {std::min(s0.x, s1.x), d0, std::min(s0.y, s1.y)}, {std::max(s0.x, s1.x), d1, std::max(s0.y, s1.y)}, kAlu * 0.6f, Material::Plain, true);
+            continue;
+        }
+        boxL(c, {mn.x, finFrom, mn.y}, {mx.x, top - 0.3f, mx.y}, kAlu, Material::Plain, true);
     }
 }
 
@@ -621,7 +660,7 @@ Finish floorFinish(int which)
     case 0: return {sf.marble, glm::vec3(0.62f, 0.6f, 0.58f)};    // grey stone
     case 1: return {sf.wood, glm::vec3(0.75f, 0.62f, 0.5f)};      // oak boards
     case 2: return {sf.linoleum, glm::vec3(0.36f, 0.38f, 0.42f)}; // carpet tile grey-blue
-    default: return {-1, glm::vec3(0.16f, 0.16f, 0.17f)}; // the Skydeck: charcoal carpet (plain: the texture reads brown)
+    default: return {surfaces().concrete, glm::vec3(0.33f, 0.345f, 0.37f)}; // the Skydeck: worn grey concrete-look floor
     }
 }
 
@@ -719,8 +758,29 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
         std::vector<Rect> cells;
         subtractRects(r, slabHoles, cells);
         c.mb.texture = fin.tex;
-        for (const Rect& cell : cells)
-            floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y, fin.color, Material::Interior);
+        if (p.floor == 103) {
+            // The Skydeck's worn floor: mottled, its grey drifting lighter and darker in soft clouds
+            // across the plate (per-vertex tint on a 1 m grid over the concrete's own grain).
+            auto mottle = [&](float x, float z) {
+                const float a = std::sin(x * 0.53f + std::sin(z * 0.41f) * 1.7f) * std::sin(z * 0.37f - x * 0.11f + 0.6f);
+                const float b = std::sin(x * 1.9f + z * 1.3f + std::sin(x * 0.8f) * 2.0f) * std::sin(z * 2.3f - x * 0.7f);
+                return 1.08f + 0.3f * a + 0.12f * b;
+            };
+            for (const Rect& cell : cells)
+                for (float x = cell.x0; x < cell.x1 - 1e-3f; x += 1.0f)
+                    for (float z = cell.z0; z < cell.z1 - 1e-3f; z += 1.0f) {
+                        const float xa = std::min(x + 1.0f, cell.x1), za = std::min(z + 1.0f, cell.z1);
+                        const size_t first = c.mb.vertexCount();
+                        floorQuad(c, x, z, xa, za, y, fin.color, Material::Interior);
+                        auto& verts = c.mb.data().vertices;
+                        for (size_t k = first; k < verts.size(); ++k) {
+                            const glm::vec3 lp = verts[k].position - c.P(0.0f, 0.0f, 0.0f);
+                            verts[k].color = fin.color * mottle(lp.x, lp.z);
+                        }
+                    }
+        } else
+            for (const Rect& cell : cells)
+                floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y, fin.color, Material::Interior);
         // The slab's underside (a ceiling seen from the floor below, if anyone looks): plain, not
         // the floor's own finish.
         c.mb.texture = -1;
@@ -813,7 +873,7 @@ void skydeckDressing(const Ctx& c)
     auto pierAt = [&](float x, float z, glm::vec2 in) {
         const glm::vec2 lo = glm::vec2(x, z) - glm::vec2(std::abs(in.y), std::abs(in.x)) * 0.28f;
         const glm::vec2 hi = glm::vec2(x, z) + glm::vec2(std::abs(in.y), std::abs(in.x)) * 0.28f + in * 0.55f;
-        boxL(c, {std::min(lo.x, hi.x), y, std::min(lo.y, hi.y)}, {std::max(lo.x, hi.x), ceil, std::max(lo.y, hi.y)}, pier, Material::Metal);
+        boxL(c, {std::min(lo.x, hi.x), y, std::min(lo.y, hi.y)}, {std::max(lo.x, hi.x), ceil, std::max(lo.y, hi.y)}, pier * 2.6f, Material::Interior); // matte: lamps show on it
         if (++k % 2 == 0) { // a touch screen in its inner face
             const glm::vec2 f = glm::vec2(x, z) + in * 0.56f;
             const glm::vec2 a = f - glm::vec2(std::abs(in.y), std::abs(in.x)) * 0.2f, b = f + glm::vec2(std::abs(in.y), std::abs(in.x)) * 0.2f + in * 0.01f;
@@ -840,32 +900,83 @@ void skydeckDressing(const Ctx& c)
         boxL(c, {x0 + in, cy0, z1 - in - 0.08f}, {x1 - in, cy1, z1 - in}, blue, Material::Emissive);
         boxL(c, {x0 + in, cy0, z0 + in}, {x0 + in + 0.08f, cy1, z1 - in}, blue, Material::Emissive);
         boxL(c, {x1 - in - 0.08f, cy0, z0 + in}, {x1 - in, cy1, z1 - in}, blue, Material::Emissive);
+        // After dark it washes the piers and the ceiling blue; by day the sun pools warm on the
+        // floor along the glass instead.
+        const glm::vec3 cove = glm::vec3(0.12f, 0.32f, 1.0f) * 5.0f, sun = glm::vec3(1.0f, 0.8f, 0.58f) * 6.5f;
+        const float xm = (x0 + x1) * 0.5f, zm = (z0 + z1) * 0.5f;
+        for (float zz : {z0 + in, z1 - in}) {
+            for (int k = 0; k < 2; ++k) {
+                const float xa = x0 + (x1 - x0) * (0.25f + 0.5f * float(k));
+                addLamp(c, {xa, cy0 - 0.2f, zz}, cove, 5.5f, {}, 0.0f, {(x1 - x0) * 0.24f, 0.0f, 0.0f}, LampWhen::Night);
+                addLamp(c, {xa, y + 1.1f, zz}, sun, 6.5f, {}, 0.0f, {(x1 - x0) * 0.24f, 0.0f, 0.0f}, LampWhen::Day);
+            }
+        }
+        for (float xx : {x0 + in, x1 - in}) {
+            addLamp(c, {xx, cy0 - 0.2f, zm}, cove, 5.5f, {}, 0.0f, {0.0f, 0.0f, (z1 - z0) * 0.45f}, LampWhen::Night);
+            addLamp(c, {xx, y + 1.1f, zm}, sun, 6.5f, {}, 0.0f, {0.0f, 0.0f, (z1 - z0) * 0.45f}, LampWhen::Day);
+        }
+        (void)xm;
+        // And down low at every pier, after dark: blue light running down the column covers and out
+        // across the floor (the evening deck's look, not only a line along the ceiling).
+        for (int i = 1; i < 5; ++i) {
+            const float z = z0 + float(i) * kTube / 5.0f;
+            for (float xx : {x0 + 0.9f, x1 - 0.9f})
+                addLamp(c, {xx, y + 2.2f, z}, glm::vec3(0.15f, 0.35f, 1.0f) * 12.0f, 5.5f, {}, 0.0f, {0.0f, 1.6f, 0.0f}, LampWhen::Night);
+        }
+        for (int i = 1; i < 7; ++i) {
+            const float x = x0 + (x1 - x0) * float(i) / 7.0f;
+            for (float zz : {z0 + 0.9f, z1 - 0.9f})
+                addLamp(c, {x, y + 2.2f, zz}, glm::vec3(0.15f, 0.35f, 1.0f) * 8.0f, 5.5f, {}, 0.0f, {0.0f, 1.6f, 0.0f}, LampWhen::Night);
+        }
     }
     // Ducts and track lights in the open black ceiling.
     for (float z : {-6.5f, 6.5f}) {
         c.mb.loft({{c.P(x0 + 2.0f, ceil - 0.45f, z), 0.3f, 0.3f, glm::vec3(0.06f)}, {c.P(x1 - 2.0f, ceil - 0.45f, z), 0.3f, 0.3f, glm::vec3(0.06f)}},
                   {0, 1, 0}, {0, 0, 1}, 10, Material::Interior);
         boxL(c, {x0 + 1.0f, ceil - 0.08f, z + 2.5f}, {x1 - 1.0f, ceil - 0.02f, z + 2.56f}, glm::vec3(0.03f), Material::Metal);
-        for (float x = x0 + 2.0f; x < x1 - 1.0f; x += 2.3f)
+        int n = 0;
+        for (float x = x0 + 2.0f; x < x1 - 1.0f; x += 2.3f, ++n) {
             c.mb.cylinder(c.P(x, ceil - 0.32f, z + 2.53f), 0.07f, 0.24f, glm::vec3(0.03f), Material::Metal, 8, true, false);
+            if (n % 2 == 0) // a warm pool on the floor below: together the deck's warm wash
+                addLamp(c, {x, ceil - 0.35f, z + 2.53f}, glm::vec3(1.0f, 0.82f, 0.6f) * 5.5f, 7.5f, {0.0f, -1.0f, 0.0f}, 75.0f);
+        }
     }
-    // Viewers on pedestals at the north and south glass.
+    // Viewers at the north and south glass: coin telescopes, as the deck's own: a pale grey
+    // pedestal on a round foot, an arm curving up and out toward the glass, a rounded head with
+    // its twin eyepieces toward you and the lens hood toward the view.
     for (glm::vec2 v : {glm::vec2(-27.0f, z0 + 1.6f), glm::vec2(-9.0f, z0 + 1.6f), glm::vec2(6.0f, z0 + 1.6f), glm::vec2(-20.0f, z1 - 1.6f),
                         glm::vec2(-2.0f, z1 - 1.6f), glm::vec2(8.0f, z1 - 1.6f)}) {
         const float out = v.y < 0.0f ? -1.0f : 1.0f;
-        c.mb.cylinder(c.P(v.x, y, v.y), 0.22f, 0.06f, glm::vec3(0.55f), Material::Metal, 12);
-        c.mb.cylinder(c.P(v.x, y, v.y), 0.07f, 1.15f, glm::vec3(0.6f), Material::Metal, 10);
-        boxL(c, {v.x - 0.28f, y + 1.15f, v.y - 0.16f}, {v.x + 0.28f, y + 1.42f, v.y + 0.16f}, glm::vec3(0.65f), Material::Metal);
-        for (float dx : {-0.08f, 0.08f})
-            c.mb.ellipsoid(c.P(v.x + dx, y + 1.3f, v.y - out * 0.2f), glm::vec3(0.05f, 0.05f, 0.06f), glm::vec3(0.05f), Material::Plain, 8, 5);
+        const glm::vec3 metal{0.22f, 0.23f, 0.24f}; // brushed steel, lit as paint so it doesn't mirror the dark
+        const Material paint = Material::Interior;
+        c.mb.cylinder(c.P(v.x, y, v.y), 0.24f, 0.05f, metal * 0.8f, paint, 20);
+        c.mb.cylinder(c.P(v.x, y + 0.05f, v.y), 0.09f, 0.85f, metal, paint, 16);
+        c.mb.ellipsoid(c.P(v.x, y + 0.9f, v.y), glm::vec3(0.11f, 0.08f, 0.11f), metal, paint, 14, 8);
+        // The arm: a round tube bending from the post's top up and out.
+        std::vector<redline::LoftRing> arm;
+        for (int k = 0; k <= 6; ++k) {
+            const float t = float(k) / 6.0f;
+            const float ay = y + 0.92f + 0.38f * std::sin(t * 1.5708f), az = v.y + out * 0.32f * (1.0f - std::cos(t * 1.5708f));
+            arm.push_back({c.P(v.x, ay, az), 0.042f, 0.042f, metal});
+        }
+        c.mb.loft(arm, {1, 0, 0}, glm::normalize(glm::vec3(0.0f, 1.0f, out)), 12, paint);
+        const float hy = y + 1.36f, hz = v.y + out * 0.36f;
+        c.mb.ellipsoid(c.P(v.x, hy, hz), glm::vec3(0.17f, 0.14f, 0.3f), metal * 1.05f, paint, 18, 12);
+        c.mb.ellipsoid(c.P(v.x, hy + 0.01f, hz + out * 0.27f), glm::vec3(0.12f, 0.1f, 0.06f), glm::vec3(0.03f), Material::Metal, 14, 8); // lens hood
+        for (float dx : {-0.065f, 0.065f}) // the eyepieces, black rubber cups
+            c.mb.ellipsoid(c.P(v.x + dx, hy + 0.03f, hz - out * 0.3f), glm::vec3(0.04f, 0.04f, 0.05f), glm::vec3(0.02f), Material::Plain, 10, 6);
     }
-    // An exhibit wall by the lifts: the city's map lit up, and the jump-for-the-camera backdrop.
+    // An exhibit wall by the lifts: the city's transit map lit up (deep blue, the El's lines and
+    // stations), and the jump-for-the-camera backdrop: the sky over the city from up here.
     boxL(c, {3.6f, y, -4.6f}, {4.0f, ceil, 4.6f}, glm::vec3(0.05f), Material::Interior);
-    boxL(c, {4.0f, y + 0.9f, -4.0f}, {4.03f, y + 2.8f, -0.4f}, glm::vec3(0.12f, 0.2f, 0.55f), Material::Emissive);
-    for (int i = 0; i < 8; ++i) // the lines of the El across it
-        boxL(c, {4.03f, y + 1.0f + float(i) * 0.22f, -3.8f + float(i % 3) * 0.4f}, {4.04f, y + 1.03f + float(i) * 0.22f, -0.6f},
-             glm::vec3(0.4f, 0.8f, 1.0f), Material::Emissive);
-    boxL(c, {4.0f, y + 0.2f, 0.4f}, {4.03f, y + 3.2f, 4.0f}, glm::vec3(0.5f, 0.68f, 0.9f), Material::Emissive);
+    boxL(c, {4.0f, y + 0.9f, 0.6f}, {4.03f, y + 2.8f, 4.2f}, glm::vec3(0.05f, 0.09f, 0.32f), Material::Emissive);
+    for (int i = 0; i < 9; ++i) { // the lines of the El across it, a station dot at each end
+        const float h = y + 1.05f + float(i) * 0.19f, za = 0.9f + float(i % 3) * 0.35f, zb = 3.9f - float(i % 4) * 0.3f;
+        boxL(c, {4.03f, h, za}, {4.035f, h + 0.015f, zb}, glm::vec3(0.3f, 0.65f, 1.0f), Material::Emissive);
+        boxL(c, {4.03f, h - 0.02f, za - 0.03f}, {4.04f, h + 0.035f, za + 0.03f}, glm::vec3(0.9f), Material::Emissive);
+    }
+    boxL(c, {4.0f, y + 2.85f, 0.9f}, {4.035f, y + 2.95f, 2.2f}, glm::vec3(0.8f), Material::Emissive); // its title
+    printPicture(c, "panorama.jpg", {4.02f, y + 0.2f, -0.5f}, {0.0f, 0.0f, -3.6f}, {0.0f, 3.1f, 0.0f}, {0.3f, 0.0f}, {0.62f, 0.95f}, 0.26f);
 }
 
 void upperDressing(const Ctx& c)
@@ -898,23 +1009,28 @@ void ledgeFrames(const Ctx& c)
     for (float zc : kLedgeZ) {
         const float x0 = -kHalfBase - kLedgeOut, x1 = -kHalfBase, z0 = zc - kLedgeWidth * 0.5f, z1 = zc + kLedgeWidth * 0.5f;
         const float e = 0.06f;
-        // The steel frame: the box's edges, its floor's beams.
-        boxL(c, {x0 - e, y - 0.18f, z0 - e}, {x1, y, z0}, kAlu, Material::Metal, false);
-        boxL(c, {x0 - e, y - 0.18f, z1}, {x1, y, z1 + e}, kAlu, Material::Metal, false);
-        boxL(c, {x0 - e, y - 0.18f, z0}, {x0, y, z1}, kAlu, Material::Metal, false);
-        boxL(c, {x0 - e, y + kLedgeHeight, z0 - e}, {x1, y + kLedgeHeight + 0.22f, z1 + e}, steel, Material::Metal, false);
-        for (float z : {z0 - e, z1})
-            boxL(c, {x0 - e, y, z}, {x0, y + kLedgeHeight, z + e}, kAlu, Material::Metal, false);
-        // The bolt heads along the roof frame (stainless angles through-bolted to the glass).
+        // The steel fittings: slim brushed-steel angles along the box's edges, through-bolted to
+        // the glass (rows of bolt heads), a channel at the foot of each wall; above the glass roof
+        // only the two slim beams it hangs from, running back in over the window head.
+        const glm::vec3 fit{0.6f, 0.62f, 0.64f};
+        boxL(c, {x0 - e, y - 0.1f, z0 - e}, {x1, y + 0.03f, z0}, fit, Material::Metal, false); // the foot channels
+        boxL(c, {x0 - e, y - 0.1f, z1}, {x1, y + 0.03f, z1 + e}, fit, Material::Metal, false);
+        boxL(c, {x0 - e, y - 0.1f, z0}, {x0, y + 0.03f, z1}, fit, Material::Metal, false);
+        for (float z : {z0 - e, z1}) // the upright edges
+            boxL(c, {x0 - e, y, z}, {x0 - e + 0.05f, y + kLedgeHeight, z + 0.05f}, fit, Material::Metal, false);
+        boxL(c, {x0 - e, y + kLedgeHeight, z0 - e}, {x1, y + kLedgeHeight + 0.07f, z0 + 0.03f}, fit, Material::Metal, false); // roof angles
+        boxL(c, {x0 - e, y + kLedgeHeight, z1 - 0.03f}, {x1, y + kLedgeHeight + 0.07f, z1 + e}, fit, Material::Metal, false);
+        boxL(c, {x0 - e, y + kLedgeHeight, z0}, {x0 + 0.03f, y + kLedgeHeight + 0.07f, z1}, fit, Material::Metal, false);
         for (float z = z0 + 0.2f; z < z1 - 0.1f; z += 0.4f)
-            c.mb.ellipsoid(c.P(x0 - e - 0.01f, y + kLedgeHeight + 0.11f, z), glm::vec3(0.035f), glm::vec3(0.75f), Material::Metal, 6, 4);
+            c.mb.ellipsoid(c.P(x0 - e - 0.01f, y + kLedgeHeight + 0.035f, z), glm::vec3(0.025f), glm::vec3(0.8f), Material::Metal, 6, 4);
         for (float x = x0 + 0.2f; x < x1; x += 0.4f)
             for (float z : {z0 - e - 0.01f, z1 + e + 0.01f})
-                c.mb.ellipsoid(c.P(x, y + kLedgeHeight + 0.11f, z), glm::vec3(0.035f), glm::vec3(0.75f), Material::Metal, 6, 4);
-        // The two 5.5 m beams it hangs from, run back into the ceiling, and the rails it slides
-        // in on (the linear actuators pull it 1.2 m inside for cleaning).
+                c.mb.ellipsoid(c.P(x, y + kLedgeHeight + 0.035f, z), glm::vec3(0.025f), glm::vec3(0.8f), Material::Metal, 6, 4);
+        for (float yy = y + 0.3f; yy < y + kLedgeHeight - 0.1f; yy += 0.45f) // bolts up the uprights
+            for (float z : {z0 - e - 0.01f, z1 + e + 0.01f})
+                c.mb.ellipsoid(c.P(x0 - e + 0.025f, yy, z), glm::vec3(0.02f), glm::vec3(0.8f), Material::Metal, 6, 4);
         for (float z : {z0 + 0.25f, z1 - 0.25f}) {
-            boxL(c, {x0, y + kLedgeHeight + 0.22f, z - 0.12f}, {x0 + 5.5f, y + kLedgeHeight + 0.55f, z + 0.12f}, steel, Material::Metal, false);
+            boxL(c, {x0, y + kLedgeHeight + 0.07f, z - 0.05f}, {x0 + 5.5f, y + kLedgeHeight + 0.2f, z + 0.05f}, fit * 0.7f, Material::Metal, false);
             boxL(c, {x1, y, z - 0.08f}, {x1 + 1.3f, y + 0.02f, z + 0.08f}, steel, Material::Metal);
         }
         // Inflatable seal round the opening, black.
@@ -1020,7 +1136,7 @@ MeshData wheeliesGlass(const World& world)
     const float y = slabY(103);
     for (float zc : kLedgeZ) {
         const float x0 = -kHalfBase - kLedgeOut, x1 = -kHalfBase, z0 = zc - kLedgeWidth * 0.5f, z1 = zc + kLedgeWidth * 0.5f;
-        const glm::vec3 t = kClearPane;
+        const glm::vec3 t{0.36f, 0.62f, 0.6f}; // laminated low-iron glass, three layers: blue-green on its edges and in the light
         for (float s : {1.0f, -1.0f}) {
             floorQuad(c, x0, z0, x1, z1, y, t, Material::Glass, s < 0.0f);
             floorQuad(c, x0, z0, x1, z1, y + kLedgeHeight, t, Material::Glass, s > 0.0f);

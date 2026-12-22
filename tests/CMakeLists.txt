@@ -267,6 +267,13 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
 add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
 target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
+# The radio stations (radio R1): the format clock (IDs, ad breaks, no repeats,
+# DJ links before the post), streaming from disk, the car radio, the parked
+# car still playing, shop radios in 3D, the DJ ducking the record, and every
+# shipped station file present and licensed.
+add_executable(RedlineRadioChecks RadioChecks.cpp)
+target_link_libraries(RedlineRadioChecks PRIVATE RedlineGame)
+
 # Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
 # surge, tips), offers that ping and run out, stars and tips from how a run
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
@@ -303,6 +310,16 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # that comes out on the road at speed in 1955 and back again.
 add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
 target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+
+# The clothes of the past: both wardrobes load sound, and everyone in 1955 is
+# dressed from them for the weather, while today's crowd stays as it was.
+add_executable(RedlinePeriodClothesChecks PeriodClothesChecks.cpp)
+target_link_libraries(RedlinePeriodClothesChecks PRIVATE RedlineGame)
+
+# Springfield's shops of the past and their neon: who is open in which year,
+# and where the signs hang.
+add_executable(RedlineShopSignsChecks ShopSignsChecks.cpp)
+target_link_libraries(RedlineShopSignsChecks PRIVATE RedlineGame)
 
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.

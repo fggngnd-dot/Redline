@@ -48,6 +48,20 @@ void buildBaseInteriors(redline::MeshBuilder& mb, const TowerFrame& F, glm::vec2
 void buildBaseGlass(redline::MeshBuilder& mb, const TowerFrame& F, glm::vec2 siteLo, glm::vec2 siteHi);
 // Rooms (lit), furniture, solid glass.
 void addBaseLayout(TowerLayout& L, glm::vec2 siteLo, glm::vec2 siteHi);
+// Real lamps for the rooms (spots, light panels, glowing prints, sunlight, cove light). While sinks
+// are set, addLamp() adds a light there (world space): `day`/`night` take the ones only lit by
+// day / after dark (the renderer fades them with the time of day); without sinks it does nothing.
+namespace draw { struct Ctx; }
+void setLampSinks(std::vector<redline::LocalLight>* always, std::vector<redline::LocalLight>* day = nullptr,
+                  std::vector<redline::LocalLight>* night = nullptr);
+enum class LampWhen { Always, Day, Night };
+void addLamp(const draw::Ctx& c, glm::vec3 at, glm::vec3 colour, float radius, glm::vec3 dir = glm::vec3(0.0f), float coneDeg = 0.0f,
+             glm::vec3 half = glm::vec3(0.0f), LampWhen when = LampWhen::Always);
+// A backlit picture (one of the museum's sheets in assets/textures/sentinel: "prints.jpg",
+// "panorama.jpg", "sky.jpg", "down.jpg", "letters.jpg"): corner o (local; v0 is the top
+// edge), across du, up dv; the part uv0..uv1 of the sheet; brightness gain.
+void printPicture(const draw::Ctx& c, const char* sheet, glm::vec3 o, glm::vec3 du, glm::vec3 dv, glm::vec2 uv0, glm::vec2 uv1, float gain);
+
 // Which level (kFloorLL2, kFloorLL1, 1 (street), 2, 3) a point is on, if it is in the annex or the
 // basement; 0 if not.
 int baseLevelAt(const TowerFrame& F, glm::vec2 siteLo, glm::vec2 siteHi, const glm::vec3& p);

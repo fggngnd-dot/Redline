@@ -110,6 +110,8 @@ struct TowerLayout {
     std::vector<LedgeBox> ledge;
     std::vector<Fitting> fittings;               // furniture (drawn by the game with the places' models)
     std::vector<redline::LocalLight> lamps;      // the rooms' own lights (world): spots, panels, lightboxes
+    std::vector<redline::LocalLight> dayLamps;   // ... only by day (sunlight pooling in from the windows)
+    std::vector<redline::LocalLight> nightLamps; // ... only after dark (the Skydeck's blue cove light)
     // Visitors who stand about the public rooms (the museum, the Skydeck) while you're near:
     // where, facing, look, and what they're doing (a motion::Activity value; 0 none).
     struct Visitor {

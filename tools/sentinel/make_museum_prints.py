@@ -24,7 +24,7 @@ import os
 import subprocess
 import sys
 
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageEnhance, ImageFilter
 
 SHOTS = {  # name: RedlineSandbox arguments (cameras: x y z yaw pitch)
     'pano': '--no-lens --fly-at 2 --hour 12.5 --camera 380 430 -600 70 -14',
@@ -84,23 +84,31 @@ def main():
     pano = Image.new('RGB', (W, H))
     sky = crop(im['sky'], 0.33, 0.4, 0.66, 2048 / 520).resize((W, 520), Image.LANCZOS)
     city = crop(im['pano2'], 0.5, 0.55, 1.0, 2048 / 860).resize((W, 860), Image.LANCZOS)
+    # Crisper and with more contrast than the hazy frame, so the printed city reads close up.
+    city = ImageEnhance.Contrast(city.filter(ImageFilter.UnsharpMask(2, 80, 2))).enhance(1.18)
+    city = ImageEnhance.Brightness(city).enhance(0.9)
     pano.paste(city, (0, H - 860))
     # The sky fades out over the city's hazy horizon (rows 200 to 470).
     mask = Image.linear_gradient('L').resize((W, 520)).point(lambda v: 255 if v < 98 else max(0, 255 - (v - 98) * 255 // 132))
     pano.paste(sky, (0, 0), mask)
+    # A deep summer blue overhead, paling toward the lake's horizon (as a real panorama print).
+    deep = Image.new('RGB', (W, 520), (34, 92, 190))
+    pano.paste(deep, (0, 0), Image.linear_gradient('L').resize((W, 520)).point(lambda v: max(0, 150 - v * 150 // 255)))
     film(pano).resize((SHEET, SHEET), Image.LANCZOS).save(os.path.join(dest, 'panorama.jpg'), quality=90)
 
     # The photo stage's floor: the city straight down from over the tower (square).
     film(crop(im['down'], 0.5, 0.5, 0.5625, 1.0)).resize((SHEET, SHEET), Image.LANCZOS).save(os.path.join(dest, 'down.jpg'), quality=90)
 
     # One portrait photo per letter, S H Y T O W N (3 : 4), side by side.
-    picks = {'s': (0.36, 0.5), 'h': (0.42, 0.5), 'y': (0.75, 0.55), 't': (0.62, 0.5),
+    # (The T gets the city straight down: a bright frame, so its thin crossbar still reads.)
+    shotFor = {'t': 'down'}
+    picks = {'s': (0.36, 0.5), 'h': (0.42, 0.5), 'y': (0.75, 0.55), 't': (0.5, 0.5),
              'o': (0.6, 0.6), 'w': (0.45, 0.6), 'n': (0.6, 0.55)}
     cw = SHEET // 7
     sheet = Image.new('RGB', (SHEET, SHEET))
     for i, k in enumerate('shytown'):
         cx, cy = picks[k]
-        sheet.paste(film(crop(im[k], cx, cy, 0.34, 0.75)).resize((cw, SHEET), Image.LANCZOS), (i * cw, 0))
+        sheet.paste(film(crop(im[shotFor.get(k, k)], cx, cy, 0.34, 0.75)).resize((cw, SHEET), Image.LANCZOS), (i * cw, 0))
     sheet.save(os.path.join(dest, 'letters.jpg'), quality=90)
 
     # Eight landscape prints for the gallery walls (3 : 2), four across, two down.

@@ -1,11 +1,11 @@
 #include "Signs.h"
+#include "SignFont.h"
 #include "buildings/Collection.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
-#include <redline/Font.h>
 #include <redline/Log.h>
 #include <vector>
 
@@ -13,13 +13,11 @@ namespace sandbox {
 
 namespace {
 
-enum class Face { Bold, Wide, Script, Serif, Tall };
-
 struct Brand {
     const char* name;
     SignKind kind;
     uint32_t bg, fg; // 0xRRGGBB, sRGB
-    Face face;
+    Face face; // used only when SignFont.h picks no single sign font
     uint32_t stripe = 0; // optional coloured band along the bottom
 };
 
@@ -108,6 +106,11 @@ const Brand kBrands[] = {
     {"BLUES ON THE SOUTH SIDE", SignKind::Landmark, 0x0F2240, 0xE8E3D3, Face::Script},
     {"THE TALLEST IN THE WORLD", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Tall},
     {"BUILT HIGHER", SignKind::Landmark, 0x0B3B40, 0xF2F2F2, Face::Wide},
+    // The Skydeck museum's case captions (buildings/SentinelBase.cpp): white on the green panels.
+    {"NINE TUBES, ONE TOWER", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
+    {"TWIN COBS ON THE RIVER", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
+    {"BRACED AGAINST THE WIND", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
+    {"WHITE TERRA COTTA", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
     {"THE LEDGER", SignKind::Landmark, 0x1B1714, 0xF4EFE6, Face::Serif}, // the tower's base: food hall, shops, offices
     // The Ledger's food hall kiosks (buildings/SentinelBase.cpp).
     {"SUSHI-SHY", SignKind::Food, 0x111111, 0xF2F2F2, Face::Wide, 0xD7263D},
@@ -117,6 +120,13 @@ const Brand kBrands[] = {
     {"TACO TERMINAL", SignKind::Food, 0x0F5E4E, 0xF7D046, Face::Bold},
     {"NOODLE DISTRICT", SignKind::Food, 0x141414, 0xE94F37, Face::Tall},
     {"PRAIRIE BAKERY", SignKind::Food, 0x2B2118, 0xF3E3C3, Face::Serif},
+    {"RIVERSIDE RAMEN", SignKind::Food, 0x111111, 0xF2F2F2, Face::Tall, 0xD7263D},
+    {"SOUTH SIDE SMOKEHOUSE", SignKind::Food, 0x2A1A12, 0xF0B43C, Face::Wide},
+    {"LOOP DE LOOP DONUTS", SignKind::Food, 0xF4B6C2, 0x3A1F14, Face::Script},
+    {"GREEN LINE GREENS", SignKind::Food, 0x0F5E3A, 0xEFF5E6, Face::Wide},
+    {"SHY TOWN SLICE", SignKind::Food, 0x111111, 0xF2F2F2, Face::Bold, 0xD7263D},
+    {"LAKESHORE POKE", SignKind::Food, 0x16324F, 0xF2F2F2, Face::Wide},
+    {"FOOD HALL", SignKind::Food, 0x111111, 0xD7263D, Face::Tall}, // painted on the hall's mural wall
     // Marina Towers (buildings/MarinaPity.cpp).
     {"MARINA TOWERS", SignKind::Landmark, 0xF3EFE6, 0x2B2B2B, Face::Wide, 0xD9A400},
     {"THE COLLECTION", SignKind::Landmark, 0x111111, 0xE2B13C, Face::Serif},
@@ -157,24 +167,28 @@ const Brand kBrands[] = {
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 
-// The fixed brands, then a plaque for every car in The Collection (buildings/Collection).
+std::vector<ShopBrand> g_shops; // a period's own (addShopBrands)
+
+// The fixed brands, then the period's shops, then a plaque for every car in The Collection (buildings/Collection).
 const std::vector<Brand>& allBrands()
 {
     static const std::vector<Brand> all = [] {
         std::vector<Brand> v(kBrands, kBrands + kFixedBrands);
+        for (const ShopBrand& b : g_shops)
+            v.push_back({b.name, SignKind::Landmark, b.bg, b.fg, Face(b.face)});
         for (const buildings::OneOff& c : buildings::collection())
             v.push_back({c.plaque, SignKind::Landmark, 0x2A2118, 0xE2B13C, Face::Serif});
         return v;
     }();
     return all;
 }
-const int kBrandCount = int(allBrands().size());
+int brandCount() { return int(allBrands().size()); }
 
 constexpr int kSheet = 2048;            // pixels per side of a sheet
 constexpr int kCellW = 1024, kCellH = 128; // one sign: 8:1
 constexpr int kPerSheet = (kSheet / kCellW) * (kSheet / kCellH); // 32
 
-std::vector<SignRef> g_signs(allBrands().size());
+std::vector<SignRef> g_signs; // as allBrands(), once lettered
 std::array<std::vector<int>, 5> g_byKind;
 
 void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rgb)
@@ -191,18 +205,15 @@ void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rg
 
 } // namespace
 
+void addShopBrands(const std::vector<ShopBrand>& shops) { g_shops = shops; }
+
 void registerSigns(redline::TextureLibrary& library)
 {
-    const char* files[5] = {"fonts/anton/Anton-Regular.ttf", "fonts/archivoblack/ArchivoBlack-Regular.ttf",
-                            "fonts/lobster/Lobster-Regular.ttf", "fonts/abrilfatface/AbrilFatface-Regular.ttf",
-                            "fonts/bebasneue/BebasNeue-Regular.ttf"};
-    std::array<redline::Font, 5> fonts;
-    int loaded = 0;
-    for (int i = 0; i < 5; ++i)
-        loaded += fonts[size_t(i)].load(redline::assetPath(files[i])) ? 1 : 0;
-    if (loaded < 5)
-        redline::log::warn("Sign fonts missing (" + std::to_string(5 - loaded) +
-                           " of 5): signs will be blank panels. Re-run CMake configure to download them.");
+    const int kBrandCount = brandCount();
+    g_signs.assign(size_t(kBrandCount), SignRef{});
+    FaceFonts fonts;
+    if (loadFaces(fonts) > 0)
+        redline::log::warn("Sign font missing: signs will be blank panels. Re-run CMake configure to download it.");
 
     const int sheets = (kBrandCount + kPerSheet - 1) / kPerSheet;
     for (int sheet = 0; sheet < sheets; ++sheet) {
@@ -228,7 +239,7 @@ void registerSigns(redline::TextureLibrary& library)
             const redline::Font& font = fonts[size_t(b.face)];
             if (font.loaded()) {
                 // As big as fits: 80% of the panel's height, 92% of its width.
-                float px = kCellH * (b.face == Face::Script ? 1.0f : 0.92f);
+                float px = kCellH * (!kOneSignFont && b.face == Face::Script ? 1.0f : 0.92f);
                 const float maxW = kCellW * 0.9f;
                 const float w = font.measure(b.name, px);
                 if (w > maxW)
@@ -280,9 +291,9 @@ const SignRef& signFor(SignKind kind, uint64_t seed)
 
 const SignRef* signNamed(const std::string& name)
 {
-    for (int i = 0; i < kBrandCount; ++i)
+    for (size_t i = 0; i < g_signs.size(); ++i)
         if (name == allBrands()[i].name)
-            return g_signs[size_t(i)].layer >= 0 ? &g_signs[size_t(i)] : nullptr;
+            return g_signs[i].layer >= 0 ? &g_signs[i] : nullptr;
     return nullptr;
 }
 
