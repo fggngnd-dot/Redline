@@ -284,7 +284,7 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
   - **Filter rail** on the left: You (recentre), Everything, Money, Activities, Sights and wilds, Cars, Services, Shops, Food and drink, Homes.
   - **Buildings**: zoomed in, every building's real footprint (taller ones lighter); landmarks drawn from their own models.
   - **3D** (**V**, from district zoom in): the map tilts back and every building rises up off it at its real height, block by block outward from the middle; right-drag turns the view, scroll zooms. Zoom right out and it lies flat again.
-  - **Fog of war**: land Teo hasn't been near stays under a dark navy fog (cleared 220 m round you on foot, 320 m driving), with the county outlines and names on top so the state's shape always reads. Saved with the game. Settings > Gameplay: Map fog, Map colours (Day, Pale, Night), Open map in 3D. Dev menu WORLD: Reveal the whole map.
+  - **Fog of war**: land Teo hasn't been near stays under a dark navy fog (cleared 220 m round you on foot, 320 m driving), with the county outlines and names on top so the state's shape always reads. Saved with the game. Settings > Gameplay: Map fog, Map colours (Day, Pale, or Night, where the towers light their windows), Open map in 3D. Dev menu WORLD: Reveal the whole map.
   - **Markers**: X drops a marker at the cursor (X again on one lifts it).
   - **BRIEF** (Tab, or click it in the top bar): a log of what's been said to Teo, help and objectives, newest first, with filters (All, Dialogue, Help text, Objective text).
   - In 3D the icons float on thin stalks above the buildings.

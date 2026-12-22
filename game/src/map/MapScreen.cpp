@@ -705,6 +705,33 @@ void MapUi::drawMapBuildings(MapPainter& p, const MapPalette& pal, bool standing
 
     // Standing up: walls facing the eye, then the roof, building by building, far to near.
     const glm::vec2 eye2(eye.x, eye.z);
+    // Night: lit windows, floor by floor, once a wall is big enough on screen to hold them.
+    const bool night = m_theme == MapTheme::Night;
+    int windowBudget = 30000;
+    auto windows = [&](MapPainter& pp, const BuildingBox& b, int side, glm::vec2 l0, glm::vec2 l1, glm::vec2 h0, glm::vec2 h1,
+                       float height, float width) {
+        const float tallPx = glm::length(h0 - l0), widePx = glm::length(l1 - l0);
+        const int floors = std::min(int(height / 3.6f), int(tallPx / 8.0f));
+        const int cols = std::min(int(width / 4.0f), int(widePx / 9.0f));
+        if (floors < 2 || cols < 1 || windowBudget <= 0)
+            return;
+        const uint32_t seed = uint32_t(int(b.min.x * 7.0f)) * 73856093u ^ uint32_t(int(b.min.y * 7.0f)) * 19349663u ^ uint32_t(side) * 83492791u;
+        auto at = [&](float sx, float ty) { return glm::mix(glm::mix(l0, l1, sx), glm::mix(h0, h1, sx), ty); };
+        for (int f = 0; f < floors && windowBudget > 0; ++f)
+            for (int c = 0; c < cols; ++c) {
+                uint32_t h = seed ^ (uint32_t(f) * 2654435761u) ^ (uint32_t(c) * 40503u);
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                const float r = float(h & 0xffff) / 65535.0f;
+                if (r > 0.38f)
+                    continue;
+                const float s0 = (float(c) + 0.22f) / float(cols), s1 = (float(c) + 0.78f) / float(cols);
+                const float t0 = (float(f) + 0.3f) / float(floors), t1 = (float(f) + 0.72f) / float(floors);
+                const glm::vec2 q[4] = {at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)};
+                const Rgba glow = r < 0.06f ? hex(0x9fe6ff, 0.8f) : hex(0xffcf7a, 0.55f + r);
+                pp.convexScreen(q, 4, glow);
+                --windowBudget;
+            }
+    };
     for (const Item& it : items) {
         if (it.box) {
             const BuildingBox& b = *it.box;
@@ -737,6 +764,8 @@ void MapUi::drawMapBuildings(MapPainter& p, const MapPalette& pal, bool standing
                     col = mix(col, pal.roof, 0.12f * tall);
                     const glm::vec2 q[4] = {lo[i], lo[j], hi[j], hi[i]};
                     p.convexScreen(q, 4, col);
+                    if (night)
+                        windows(p, b, i, lo[i], lo[j], hi[i], hi[j], y1 - y0, glm::length(w[j] - w[i]));
                 }
             }
             p.convexScreen(hi, 4, mix(pal.roof, Rgba::white(), 0.12f * tall));
@@ -1217,6 +1246,13 @@ void MapUi::drawFrame(const Layout& l, const MapLive& live)
         const char* names[HintCount] = {"RECENTER", m_want3d ? "2D VIEW" : "3D VIEW", m_hoverMarker >= 0 ? "REMOVE MARKER" : "ADD MARKER",
                                          "SET DESTINATION", "EXIT"};
         const char* keys[HintCount] = {"C", "V", "X", "ENTER", "M"};
+        // A soft shade from the corner, so the white hints read over pale maps and lit towers.
+        {
+            const float W = l.hints.x + 34.0f * u, H = l.hints.y + l.hintGap * float(HintCount - 1) + 36.0f * u;
+            const glm::vec2 a(l.hints.x - 420.0f * u, l.hints.y - 90.0f * u), b(W, a.y), c(W, H), d(a.x, H);
+            const Rgba shade = hex(0x141826);
+            m_canvas.quad(a, b, c, d, shade.withAlpha(0.0f), shade.withAlpha(0.22f), shade.withAlpha(0.6f), shade.withAlpha(0.18f));
+        }
         for (int i = 0; i < HintCount; ++i) {
             const bool usable = i != HintView || can3d || m_want3d;
             const float y = l.hints.y + l.hintGap * float(i);
