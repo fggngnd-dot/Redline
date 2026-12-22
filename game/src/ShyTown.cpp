@@ -117,8 +117,14 @@ bool woodenCity(int year) { return year != 0 && year < 1872; }
 
 bool woodenLot(int year, uint64_t lotSeed, float density)
 {
-    return woodenCity(year) && Random(hashOf(lotSeed, 1871)).chance(density > 0.6f ? 0.6f : 0.9f);
+    // By district: the business core south of the river was brick, stone and cast iron, four and five
+    // storeys (Lake Street's wholesale blocks, the "marble fronts" of State Street); frame shops and cottages
+    // crowded in around it and filled the outer wards.
+    const float wood = density >= 0.85f ? 0.04f : density >= 0.7f ? 0.15f : density >= 0.55f ? 0.5f : 0.9f;
+    return woodenCity(year) && Random(hashOf(lotSeed, 1871)).chance(wood);
 }
+
+bool businessCore(int year, float density) { return woodenCity(year) && density >= 0.7f; }
 
 int heightLimitFloors(int year, uint64_t seed)
 {

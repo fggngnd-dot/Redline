@@ -93,6 +93,9 @@ bool setbacksIn(int year);
 bool woodenCity(int year);
 // Whether this lot is one of the wooden ones in such a year (`density`: the block's, 0..1).
 bool woodenLot(int year, uint64_t lotSeed, float density);
+// The wooden city's business core (density 0.7 and up): masonry blocks of four and five storeys, cast-iron
+// shopfronts and painted signs on the roofs.
+bool businessCore(int year, float density);
 const std::vector<ElLine>& elLines();
 // City parks (ellipses: centre and radii, map units).
 struct Park { glm::vec2 centre, radii; };

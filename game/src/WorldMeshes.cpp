@@ -690,6 +690,8 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     if (lot.lowRise) floors = std::min(floors, 3);
     if (lot.maxFloors > 0) floors = std::min(floors, lot.maxFloors);
     if (shytown::woodenLot(lot.year, lot.seed, density)) floors = std::min(floors, 3); // a balloon frame: two or three storeys
+    else if (shytown::businessCore(lot.year, density) && lot.front == Front::None)
+        floors = std::max(floors, 4 + int(hashOf(lot.seed, 1870) % 2u)); // the core's business blocks: four and five storeys
     glass = floors >= 14 && rng.chance(0.55f);
     if (lot.masonry) glass = false;
     if (lot.shop != ShopKind::None) glass = false;
@@ -830,6 +832,18 @@ void periodShopfront(MeshBuilder& mb, const Side& s, float u0, float u1, float v
     mb.texture = -1;
     const glm::vec3 up(0, 1, 0);
     const glm::vec3 iron{0.05f, 0.06f, 0.055f};
+    if (f.year != 0 && f.year < 1890 && f.style != Style::Clapboard) {
+        // A cast-iron front (the 1850s-80s business blocks'): slim fluted columns between the plate glass,
+        // painted to pass for stone, with moulded capitals under the sign band.
+        const glm::vec3 paint = rng.chance(0.5f) ? glm::vec3(0.62f, 0.6f, 0.55f) : glm::vec3(0.16f, 0.18f, 0.16f);
+        const int bays = std::max(2, int(std::round((u1 - u0) / 2.1f)));
+        for (int b = 0; b <= bays; ++b) {
+            const float u = u0 + (u1 - u0) * float(b) / float(bays);
+            s.box(mb, u - 0.11f, u + 0.11f, v0, v0 + 0.35f, 0.0f, 0.2f, paint * 0.9f, Material::Metal);          // the plinth
+            s.box(mb, u - 0.08f, u + 0.08f, v0 + 0.35f, v0 + 2.75f, 0.0f, 0.16f, paint, Material::Metal);       // the shaft
+            s.box(mb, u - 0.13f, u + 0.13f, v0 + 2.75f, v0 + 3.0f, 0.0f, 0.22f, paint * 1.05f, Material::Metal); // the capital
+        }
+    }
     if (rng.chance(0.9f)) {
         // Canvas: two colours in stripes, or one plain colour, faded by the sun.
         static const glm::vec3 kCanvas[][2] = {
@@ -1040,6 +1054,27 @@ Side shopPart(const Side& s, int part, int of)
     return p;
 }
 uint64_t shopSeed(uint64_t wall, int part) { return part == 0 ? wall : hashOf(wall, 0x5409, part); }
+
+// A painted sign board standing on the parapet of a business block before the 1890s (Lake Street, late
+// 1860s): the firm's name in big letters on a board as long as the front, braced from behind.
+void roofSign(MeshBuilder& mb, const Side& s, float y0, const FacadeLook& f, uint64_t seed)
+{
+    Random rng(seed);
+    const float u0 = rng.range(0.2f, 0.6f), u1 = s.length - rng.range(0.2f, 0.6f);
+    const float h = rng.range(1.0f, 1.6f);
+    const bool light = rng.chance(0.6f); // white lead with black letters, or dark with gilt
+    const glm::vec3 board = light ? glm::vec3(0.78f, 0.76f, 0.7f) : glm::vec3(0.07f, 0.07f, 0.08f);
+    const glm::vec3 wood{0.22f, 0.17f, 0.12f};
+    mb.texture = -1;
+    s.box(mb, u0, u1, y0, y0 + h, -0.06f, 0.0f, board, Material::Plain);
+    s.box(mb, u0 - 0.04f, u1 + 0.04f, y0 + h, y0 + h + 0.07f, -0.08f, 0.02f, board * 0.8f, Material::Plain); // the cap moulding
+    for (float u = u0 + 0.3f; u < u1; u += 2.4f) { // posts and raking braces behind
+        s.box(mb, u - 0.05f, u + 0.05f, y0 - 1.0f, y0 + h, -0.18f, -0.06f, wood, Material::Plain);
+        s.box(mb, u - 0.04f, u + 0.04f, y0 - 1.0f, y0 + h * 0.7f, -1.1f, -0.18f, wood, Material::Plain);
+    }
+    const SignRef& sign = signFor(f.room == buildings::Room::Shop ? SignKind::Store : SignKind::Street, seed, f.year);
+    wallSign(mb, s.at((u0 + u1) * 0.5f, y0 + h * 0.5f, 0.01f), s.n, h * 0.62f, sign, u1 - u0 - 0.3f);
+}
 
 // Bracketed cornice and parapet along the top of a wall.
 void cornice(MeshBuilder& mb, const Side& s, float roofY, const FacadeLook& f)
@@ -1737,6 +1772,8 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     const bool roofAccess = info.access == buildings::Access::RoofOnly;
     if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
         f.fireEscape = true;
+    if (lot.year != 0 && lot.year < 1880)
+        f.fireEscape = false; // iron fire escapes came with the building codes after the fire
 
     for (size_t ti = 0; ti < m.tiers.size(); ++ti) {
         const Massing::Tier& t = m.tiers[ti];
@@ -1808,6 +1845,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             // Top of this tier: cornice and parapet (on the roof edge), or a plain ledge.
             if (top || !base) {
                 cornice(mb, s, wallTop, f);
+                if (top && street[i] && detailed && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 && s.length > 6.0f &&
+                    Random(hashOf(lot.seed, 1866, i)).chance(0.55f))
+                    roofSign(mb, s, wallTop + 1.0f, f, hashOf(lot.seed, 1867, i));
             } else {
                 mb.texture = f.trim;
                 s.box(mb, -0.05f, s.length + 0.05f, wallTop, wallTop + 0.9f, -0.3f, 0.05f, f.trimTint, Material::Plain);

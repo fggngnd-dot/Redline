@@ -774,7 +774,7 @@ void PeriodHarbour::setWorld(const World& world, redline::physics::PhysicsWorld&
                     if (ground < -0.3f || world.island().shoreDistance(mid) < 18.0f) // the water, the beach
                         continue;
                     const float wave = 0.5f + 0.25f * std::sin(mid.x * 0.043f + phase) + 0.25f * std::sin(mid.y * 0.037f - phase);
-                    const glm::vec3 c = glm::vec3(0.5f, 0.47f, 0.45f) * glm::mix(0.75f, 1.05f, wave);
+                    const glm::vec3 c = glm::vec3(0.4f, 0.38f, 0.36f) * glm::mix(0.75f, 1.05f, wave);
                     const float y = std::max(ground, 0.0f) + 0.05f;
                     mb.quadXZ(x, z, x1, z1, y, c, Material::Plain);
                 }

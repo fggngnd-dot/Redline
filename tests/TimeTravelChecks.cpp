@@ -368,6 +368,17 @@ void letGo()
 void oldShyTown()
 {
     std::printf("Shy Town in 1926 and 1871\n");
+    {
+        // 1871: the business core in brick and stone, the outer wards in wood.
+        int coreWood = 0, edgeWood = 0;
+        for (uint64_t seed = 1; seed <= 2000; ++seed) {
+            coreWood += shytown::woodenLot(1871, seed, 0.9f);
+            edgeWood += shytown::woodenLot(1871, seed, 0.3f);
+        }
+        check(coreWood < 200 && edgeWood > 1600, "1871: wood in the core under 10%, on the edges over 80% (core x10000 + edge)",
+              coreWood * 10000.0 + edgeWood);
+        check(shytown::businessCore(1871, 0.9f) && !shytown::businessCore(1926, 0.9f), "the business core is 1871's alone");
+    }
     using roads::RouteKind;
     auto count = [](const World& w, RouteKind k) {
         return std::count_if(w.roads().routes().begin(), w.roads().routes().end(), [&](const roads::Route& r) { return r.spec.kind == k; });
