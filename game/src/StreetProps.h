@@ -11,6 +11,7 @@
 #include <array>
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
+#include <redline/Photometry.h>
 #include <redline/Textures.h>
 #include <vector>
 
@@ -21,6 +22,8 @@ enum class StreetPropKind {
     // Shy Town set dressing (look step 11): modelled and baked in Blender by
     // tools/blender/make_street_props.py, kept in assets/models/redline_props.
     Dumpster, Newsboxes, ParkingMeter, BikeRack, TrashBags, Mailbox, Pallets,
+    // Springfield only (springfield/StreetDressing): yellow until 1954, red since.
+    StopSign, StopSignYellow,
     Count
 };
 
@@ -58,7 +61,25 @@ std::array<redline::MeshData, size_t(StreetPropKind::Count)> loadStreetPropModel
 redline::MeshData streetPropSimpleMesh(StreetPropKind kind);
 float streetPropDetailDistance(StreetPropKind kind);
 
+// The model to draw for a kind in this world: the year's own in Springfield's
+// past, or false to use the ones above.
+bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out);
+
 // Height of a street lamp's light above the ground (for the glowing bulb).
 constexpr float kStreetLampLightHeight = 3.35f;
+
+// What fixture a street lamp at this spot holds (Unreal 5.9 study U6: real
+// fixtures). Shy Town is part way through swapping sodium for LED, like most
+// real cities: downtown is crisp 4,000 K LED and ceramic metal halide, the
+// mid-rise streets a mix of LED and sodium, the neighbourhoods still mostly
+// amber sodium with a few warm LEDs and the odd old mercury lamp, the
+// industrial side sodium, mercury and the deep yellow of low-pressure sodium.
+// Outside the city: sodium, with LED on newer roads. Stable per lamp.
+struct StreetLampFixture {
+    redline::photometry::Fixture fixture;
+    bool cycling; // an old sodium lamp at the end of its life (redline::photometry::sodiumCycling)
+    unsigned seed;
+};
+StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition);
 
 } // namespace sandbox

@@ -1,0 +1,16 @@
+@section The time travel game
+# Its own program on the same engine (RedlineTimeTravel): the "time" option draws with it.
+time-car-hover | The time car hovering: wheels folded flat into thrusters, over a wet street at night | --hovering 1.2 --start-date 122120261000 --time 3 --wet --no-lens --notraffic --nopeople --fly-at 4 --orbit 145 6 1.0 | time, at=14
+time-car-booster | Pulling away on the booster, out from behind the folded-away number plate | --hovering 1.4 --start-date 122120261000 --time 2 --notraffic --nopeople --throttle 1 | time, at=45
+time-jump | A hundred miles an hour, coils charged, 5 November 1955 on the clock | --jump-to 11051955 --start-date 122120261000 --time 3 --no-lens | time, at=20
+time-panel | The time panel: destination, present and last departure, a keypad, and every trip so far | --nopeople --notraffic --start-date 102619850121 --panel 1105195506A15EJ102120150429AEJ070419560800AE --no-lens | time, at=58
+springfield-1955 | Springfield, Missouri in 1955: a cottage in the local sandstone, known as giraffe rock | --start-date 061519551000 --nopeople --fly-at 0 --camera 255.6 2.2 -2815.5 0 2 | time
+springfield-square | Springfield's square today: Heer's, the Landers Building and the plaza of 1970 | --start-date 061520241000 --nopeople --fly-at 0 --camera 9 7 9 -45 14 | time
+springfield-electric | The Electric Theater's neon on a night in 1955 | --start-date 061519551000 --nopeople --fly-at 0 --time 3 --no-lens --camera 27 2.4 -8 28 -3 | time
+springfield-phone-booth | A phone booth, an olive green mailbox and the four-way signal, Springfield in 1955 | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera 85.6 1.6 -4.0 149 3 | time
+springfield-stop-signs | A stop sign of 1955: red since the year before, and yellow until then | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera -1.4 1.9 599.2 153 0 | time
+springfield-1950s-cars | The cars of 1955 in Springfield: chrome, whitewalls and two-tone paint, one to fourteen years old | --start-date 061519551000 --nopeople --fly-at 0 --camera -21 1.5 6 -68 4 | time
+springfield-1955-saucer | A car in the air over the square in 1955: the crowd takes it for a flying saucer | --start-date 061519551430 --hovering 4 --settle 8 --no-lens --player-at 14 14 270 --fly-at 0 --camera -5.6 1.5 -12.2 128 5 | time, at=8
+springfield-1950s-clothes | Dressed for 1955: suits and fedoras, shirtwaist dresses, saddle shoes and overalls | --start-date 061519551000 --hour 10.5 --nopeople --notraffic --player-at 0.9 27.5 220 --lineup 4,3,12,5,10,29,2 3.6 1.35 | time
+springfield-1950s-neon | Dusk on a downtown street in 1955: real Springfield shops, and bent glass neon over the pavement | --start-date 061519552030 --hour 20.6 --nopeople --no-lens --fly-at 0 --camera 60 1.8 9 90 7 | time
+springfield-1950s-police | A 1955 patrol car answering a call: black and white, a chrome siren and one red beacon that turns | --start-date 061519552100 --hour 21 --time 1 --no-lens --no-hud --wanted 2 --service-cam 4 0 4.6 38 1.6 | time, at=30

@@ -1,8 +1,12 @@
 #include "Pedestrians.h"
+#include <redline/Textures.h>
 
+#include "timetravel/PeriodClothes.h"
 #include "life/Life.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
+#include "springfield/Springfield.h"
+#include "timetravel/Era.h"
 #include "Random.h"
 #include "damage/WoundPoses.h"
 #include "gore/GoreSettings.h"
@@ -11,6 +15,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -132,6 +138,18 @@ void addResponderLooks(std::vector<PedLook>& out)
         // fleece over a tee, jeans, trainers.
         {"caucasian-male-old", false, srgb(0.80f, 0.61f, 0.49f), srgb(0.40f, 0.37f, 0.33f), 0.0f, 4, srgb(0.06f, 0.06f, 0.07f), srgb(0.06f, 0.06f, 0.07f), srgb(0.32f, 0.33f, 0.31f), boots, false, true},
         {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.06f, 0.05f, 0.04f), 0.35f, 1, srgb(0.55f, 0.55f, 0.57f), srgb(0.12f, 0.13f, 0.16f), jeans, srgb(0.85f, 0.85f, 0.85f), true, false},
+        // Funeral clothes: an older man's black suit over a white shirt; an older woman's black
+        // coat and dress; a young man's black suit; a young woman's charcoal jacket over a black
+        // blouse; a navy-black suit; a dark plum top under a black coat; an all-black suit with
+        // a black shirt; a black dress and cardigan. Black dress shoes for all.
+        {"caucasian-male-old", false, srgb(0.82f, 0.63f, 0.52f), srgb(0.62f, 0.60f, 0.58f), 0.0f, 3, srgb(0.92f, 0.92f, 0.90f), srgb(0.035f, 0.035f, 0.04f), srgb(0.07f, 0.07f, 0.08f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.40f, 0.27f, 0.19f), srgb(0.30f, 0.29f, 0.28f), 0.3f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.03f, 0.03f, 0.035f), black, black, true, false},
+        {"african-male-young", false, srgb(0.36f, 0.24f, 0.17f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.93f, 0.93f, 0.92f), srgb(0.035f, 0.035f, 0.04f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"caucasian-female-young", true, srgb(0.85f, 0.66f, 0.54f), srgb(0.30f, 0.19f, 0.10f), 0.5f, 1, srgb(0.04f, 0.04f, 0.045f), srgb(0.13f, 0.13f, 0.14f), black, black, true, false},
+        {"asian-male-young", false, srgb(0.83f, 0.66f, 0.50f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 2, srgb(0.92f, 0.92f, 0.90f), srgb(0.05f, 0.06f, 0.10f), srgb(0.05f, 0.06f, 0.10f), black, true, false},
+        {"caucasian-female-old", true, srgb(0.64f, 0.45f, 0.31f), srgb(0.22f, 0.20f, 0.19f), 0.45f, 1, srgb(0.20f, 0.08f, 0.16f), srgb(0.04f, 0.04f, 0.045f), black, black, true, false},
+        {"caucasian-male-young", false, srgb(0.62f, 0.43f, 0.29f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), srgb(0.04f, 0.04f, 0.045f), black, true, false},
+        {"african-female-young", true, srgb(0.47f, 0.31f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.45f, 1, srgb(0.035f, 0.035f, 0.04f), srgb(0.06f, 0.06f, 0.07f), black, black, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -187,6 +205,34 @@ motion::Gait pedGait(const Pedestrian& p)
 }
 } // namespace
 
+// Trousers that aren't blue jeans: the jeans cut over-dyed toward their colour.
+// Dye over indigo only darkens, so a tan cotton would come out the colour of
+// skin; keep it a deep grey-black wash with a trace of the hue instead.
+glm::vec3 darkWash(const glm::vec3& pants)
+{
+    const float lum = glm::dot(pants, glm::vec3(0.3f, 0.59f, 0.11f));
+    return glm::mix(glm::vec3(0.18f + 0.35f * lum), pants * 0.9f, 0.3f);
+}
+
+// Real garments from the wardrobe pack (CharacterLook::wardrobe), chosen from
+// the look's painted-clothes fields: tee, jeans (or the jeans cut over-dyed),
+// trainers, and the bomber when they wear a jacket. Shorts and winter dress
+// (coats, hats, scarves, gloves) have no garments yet (C8): those looks keep
+// the painted clothes, which real garments would otherwise hide.
+void dressInWardrobe(CharacterLook& c)
+{
+    c.outfit.clear();
+    c.outfitTint.clear();
+    if (c.wardrobe.empty() || c.shorts || c.coatLength > 0.0f || c.hat != 0 || c.scarf || c.gloves)
+        return;
+    c.outfit = {"tee", "jeans", "trainers"};
+    c.outfitTint = {glm::min(c.shirt * 1.12f, glm::vec3(1.0f)), c.denim ? c.denimTint : darkWash(c.pants), c.shoes};
+    if (c.wearsJacket) {
+        c.outfit.push_back("bomber");
+        c.outfitTint.push_back(glm::min(c.jacket * 3.0f + glm::vec3(0.12f), glm::vec3(1.4f)));
+    }
+}
+
 const std::vector<PedLook>& pedLooks()
 {
     static const std::vector<PedLook> looks = [] {
@@ -224,9 +270,41 @@ const std::vector<PedLook>& pedLooks()
                                       srgb(0.20f, 0.24f, 0.32f), srgb(0.55f, 0.50f, 0.42f)};
         const glm::vec3 shoes[] = {srgb(0.92f, 0.92f, 0.90f), srgb(0.10f, 0.08f, 0.07f), srgb(0.35f, 0.22f, 0.12f),
                                    srgb(0.20f, 0.20f, 0.22f), srgb(0.70f, 0.15f, 0.12f)};
+        // Shy Town's people (tools/characters/build_people.py): each its own body and
+        // face (ancestry, age, build, a dozen face shapes), height and colouring.
+        struct Person {
+            std::string id;
+            bool female = false, older = false;
+            glm::vec3 skin{0.8f}, hair{0.1f};
+            int rig = 2, build = 1;
+        };
+        std::vector<Person> folk;
+        {
+            std::ifstream f(redline::assetPath("characters/people/people.txt"));
+            std::string line;
+            while (std::getline(f, line)) {
+                if (line.empty() || line[0] == '#')
+                    continue;
+                std::istringstream ls(line);
+                Person q;
+                int fe = 0, ol = 0;
+                if (ls >> q.id >> fe >> ol >> q.skin.r >> q.skin.g >> q.skin.b >> q.rig >> q.hair.r >> q.hair.g >> q.hair.b >>
+                    q.build) {
+                    q.female = fe != 0;
+                    q.older = ol != 0;
+                    q.rig = std::clamp(q.rig, 0, 4);
+                    folk.push_back(q);
+                }
+            }
+        }
         std::vector<PedLook> out;
-        for (int i = 0; i < 24; ++i) {
-            const Body& b = bodies[size_t(i) % (sizeof(bodies) / sizeof(bodies[0]))];
+        for (int i = 0; i < kCivilianLooks; ++i) {
+            Body b = bodies[size_t(i) % (sizeof(bodies) / sizeof(bodies[0]))];
+            const Person* person = size_t(i) < folk.size() ? &folk[size_t(i)] : nullptr;
+            if (person) {
+                b.female = person->female;
+                b.older = person->older;
+            }
             Random rng(hashOf(808, i));
             PedLook l;
             l.female = b.female;
@@ -257,6 +335,17 @@ const std::vector<PedLook>& pedLooks()
             c.pants = trousers[rng.range(0, 4)];
             c.shoes = shoes[rng.range(0, 4)];
             c.soles = shoes[0] * 0.25f;
+            if (person) {
+                c.body = {{"characters/people/" + person->id, 1.0f}};
+                c.skin = person->skin;
+                c.hair = person->hair;
+                l.rig = person->rig;
+                // Heavier people walk a little slower, built ones a little quicker.
+                l.walkSpeed += person->build == 2 ? -0.08f : person->build == 3 ? 0.05f : 0.0f;
+                // Real garments: Teo's wardrobe, refitted to their own body and dyed.
+                c.wardrobe = "teo";
+                dressInWardrobe(c);
+            }
             out.push_back(l);
         }
         addResponderLooks(out);
@@ -286,7 +375,7 @@ DressTier dressTierFor(float feelsLikeC)
     return DressTier::Bitter;
 }
 
-void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+static void dressForWeatherFields(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
 {
     CharacterLook& c = l.look;
     Random rng(hashOf(0x5eed, int(seed & 0x7fffffff), int(seed >> 31)));
@@ -378,9 +467,20 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
     }
 }
 
+void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+{
+    dressForWeatherFields(l, tier, seed, uniform);
+    dressInWardrobe(l.look); // the real garments follow what they now wear
+}
+
 std::vector<PedLook> dressedLooks(DressTier tier)
 {
     std::vector<PedLook> out = pedLooks();
+    if (periodClothes(dressYear())) { // the time travel game, in the past
+        for (size_t i = 0; i < out.size(); ++i)
+            dressForPeriod(out[i], int(i), tier);
+        return out;
+    }
     for (size_t i = 0; i < out.size(); ++i)
         dressForWeather(out[i], tier, hashOf(4242, int(i)), int(i) >= kCivilianLooks);
     return out;
@@ -569,6 +669,12 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     float people = populationAt(w, c).people;
     if (life)
         people = glm::mix(people, life->crowdAt(c) * 1.15f, lifeBlend);
+    // The square was where Springfield shopped until the malls came (the first in 1970): full sidewalks by day.
+    if (w.springfield() && w.settings().year != 0 && w.settings().year < 1970 && hour > 8.0f && hour < 21.0f) {
+        const glm::vec2 blocks = glm::abs(glm::vec2(float(w.blockX(c.x)), float(w.blockZ(c.y))) - (float(springfield::kSquareLine) - 0.5f));
+        if (std::max(blocks.x, blocks.y) < 3.0f)
+            people = std::max(people * 1.6f, 0.9f);
+    }
     std::vector<uint32_t> activeResidents;
     if (life)
         for (const auto& o : m_people)
@@ -658,7 +764,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 p.carry = motion::Prop::None;
                 friendAlong = false;
             }
-            p.jogger = doing == Doing::Jog;
+            p.jogger = doing == Doing::Jog && era::since(year(), era::kJogging);
             // Commuters to work, school or home mostly walk alone; people heading out to lunch, a
             // drink, dinner, church or the game often go with someone.
             const Doing to = walker.where.next;
@@ -1454,6 +1560,64 @@ void PedestrianSystem::recover(Pedestrian& p)
     }
 }
 
+void PedestrianSystem::startCall(const World& w, Pedestrian& p)
+{
+    p.toBooth = false;
+    if (era::mobileCalls(year()) || p.stationed)
+        return; // a phone in their pocket, or one on the counter
+    // The nearest booth, if there's one in sight; else a phone in the nearest house or shop.
+    const glm::vec2 here{p.position.x, p.position.z};
+    const int bx = w.blockX(here.x), bz = w.blockZ(here.y);
+    float best = 70.0f;
+    const auto taken = [&](glm::vec2 booth) { // (one receiver to a booth)
+        return std::any_of(m_people.begin(), m_people.end(), [&](const auto& o) {
+            return o.get() != &p && ((o->state == Pedestrian::State::CallingPolice && glm::length(o->boothAt - booth) < 1.0f) ||
+                                     (o->onBoothPhone && glm::length(glm::vec2(o->position.x, o->position.z) - booth) < 1.5f));
+        });
+    };
+    for (int k = -1; k <= 1; ++k)
+        for (int j = -1; j <= 1; ++j)
+            for (const ScenarioPoint& at : blockPoints(w, bx + k, bz + j))
+                if (at.kind == PointKind::Payphone && glm::length(at.at - here) < best && !taken(at.at)) {
+                    best = glm::length(at.at - here);
+                    p.boothAt = at.at;
+                    p.toBooth = true;
+                }
+    if (p.toBooth)
+        return;
+    p.called = true; // (it goes in from step(), a while from now)
+    p.callAt = m_time + 25.0f + float(p.seed % 20u);
+    p.state = Pedestrian::State::Walking;
+    p.stateTime = 0.0f;
+}
+
+void PedestrianSystem::placeCall(Pedestrian& p)
+{
+    p.called = true;
+    p.callAt = 0.0f;
+    if (p.witnessed) {
+        bool found = false;
+        for (PoliceCall& call : m_calls)
+            if (call.incident == p.witnessed) {
+                ++call.callers;
+                call.distance = std::min(call.distance, p.witnessedSaw ? p.witnessedFrom : 60.0f);
+                call.saw = call.saw || p.witnessedSaw;
+                found = true;
+            }
+        const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
+                            m_reportedIncidents.end();
+        if (!found) {
+            PoliceCall call{p.witnessed, m_time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind,
+                            p.witnessedSaw ? p.witnessedFrom : 60.0f, p.witnessedSaw};
+            if (before)
+                call.callers = 2; // another caller about a reported incident
+            m_calls.push_back(call);
+            if (!before)
+                m_reportedIncidents.push_back(p.witnessed);
+        }
+    }
+}
+
 void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::vector<TrafficObstacle>& cars,
                             const std::vector<Disturbance>& disturbances, float time, float dt)
 {
@@ -1603,6 +1767,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
+        if (p.callAt > 0.0f && time > p.callAt)
+            placeCall(p);
         // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
         // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
         // stayed "just scared" for good and never went back to the job.
@@ -1925,31 +2091,24 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             }
             break;
         case S::CallingPolice:
+            if (p.stateTime <= dt * 1.5f)
+                startCall(w, p);
+            if (p.state != S::CallingPolice)
+                break; // off to find a phone indoors
+            if (p.toBooth) {
+                const glm::vec2 to = p.boothAt - pos;
+                const float dist = glm::length(to);
+                if (dist > 0.7f && p.stateTime < 40.0f) {
+                    want = to / dist * p.walkSpeed * 2.3f;
+                    break;
+                }
+                p.toBooth = false; // receiver up
+                p.stateTime = dt * 2.0f;
+            }
             faceYaw = yawToward(glm::vec2(p.witnessedWhere.x, p.witnessedWhere.z) - pos);
             faceSet = true;
             if (p.stateTime > 6.0f + float(p.seed % 5)) {
-                p.called = true;
-                if (p.witnessed) {
-                    bool found = false;
-                    for (PoliceCall& call : m_calls)
-                        if (call.incident == p.witnessed) {
-                            ++call.callers;
-                            call.distance = std::min(call.distance, p.witnessedSaw ? p.witnessedFrom : 60.0f);
-                            call.saw = call.saw || p.witnessedSaw;
-                            found = true;
-                        }
-                    const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
-                                        m_reportedIncidents.end();
-                    if (!found) {
-                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind,
-                                        p.witnessedSaw ? p.witnessedFrom : 60.0f, p.witnessedSaw};
-                        if (before)
-                            call.callers = 2; // another caller about a reported incident
-                        m_calls.push_back(call);
-                        if (!before)
-                            m_reportedIncidents.push_back(p.witnessed);
-                    }
-                }
+                placeCall(p);
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
             }
@@ -2281,6 +2440,7 @@ bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const Huma
 void PedestrianSystem::pose(Pedestrian& p, float dt)
 {
     using S = Pedestrian::State;
+    rightThingForTheYear(p);
     // Animation LOD: far away, work the pose out only every few steps and
     // slide the last one along with them in between (nobody can tell at that distance).
     if (animationLod && m_hasViewPoint && p.posed && p.recoverBlend >= 1.0f) {
@@ -2302,7 +2462,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     case S::Idle:
         if (ambient && (p.activity != motion::Activity::None || p.seatHeight >= 0.0f || p.rising > 0.0f))
             ambientPose(p, pose, dt);
-        else if (p.seed % 3 != 0 && !p.stationed)
+        else if (p.seed % 3 != 0 && !p.stationed && era::texting(year()))
             phoneInHands(pose);
         break;
     case S::Walking:
@@ -2311,7 +2471,8 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         ambientPose(p, pose, dt);
         break;
     case S::CallingPolice:
-        phoneToEar(pose);
+        if (!p.toBooth)
+            phoneToEar(pose);
         break;
     case S::Cowering:
         pose = blendPoses(pose, cowerPose(p.loco.time), std::clamp(p.stateTime / 0.45f, 0.0f, 1.0f));
@@ -2396,9 +2557,25 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         float rel = yaw - p.yaw;
         while (rel > kPi) rel -= 2.0f * kPi;
         while (rel < -kPi) rel += 2.0f * kPi;
-        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), -0.35f, 0.45f);
+        const float up = m_time < p.shockUntil ? -0.8f : -0.35f; // (heads right back for something in the sky)
+        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), up, 0.45f);
         if (std::abs(rel) < 2.0f)
             motion::lookAt(pose, rel, pitch, p.lookWeight * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
+    }
+    {
+        // Pointing: the arm goes out, comes down after a few seconds, and goes out again.
+        const bool out = p.shockReaction == ShockReaction::Point && p.state == S::Idle && p.facePoint && m_time < p.shockUntil &&
+                         std::fmod(p.stateTime, 6.5f) < 4.6f;
+        p.pointing = std::clamp(p.pointing + (out ? dt : -dt) / 0.35f, 0.0f, 1.0f);
+        if (p.pointing > 0.0f) {
+            const glm::vec3 to = p.lookPoint - (p.position + glm::vec3(0.0f, 1.4f, 0.0f));
+            HumanoidPose arm = pose;
+            aimRightArm(arm, std::clamp(std::atan2(to.y, std::max(0.5f, glm::length(glm::vec2(to.x, to.z)))), -0.4f, 1.2f));
+            for (int b : {int(UpperArmR), int(ForeArmR)}) {
+                const float k = p.pointing * p.pointing * (3.0f - 2.0f * p.pointing);
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], arm.local[size_t(b)], k);
+            }
+        }
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
@@ -2534,6 +2711,8 @@ void PedestrianSystem::afterPhysics()
         }
         if (p.active && p.active->mode() == Mode::Balancing)
             continue; // still fighting for their balance
+        if (m_time < p.outColdUntil && !p.wounds.hurt())
+            continue; // fainted
         const bool dead = p.active && p.active->dead();
         const bool settled = p.active ? (p.active->readyToGetUp() || (dead && p.stillTime > 1.0f) ||
                                          (p.stillTime > 1.0f && p.stateTime > 6.0f) || p.stateTime > 12.0f)

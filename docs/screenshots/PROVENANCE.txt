@@ -244,3 +244,4 @@ interiors/i11-rundown.jpg | 9ef3557530f3661f4890ec772551f690a3bdde1a2d2ce495256e
 interiors/i11-burnt.jpg | 62f16440ec944f9388c59ad5e9a58d64607f39778af3b14ba1dae4b3fa74d4e7 | Redline engine screenshot (interiors thread), branch claude/project-thread-7qt9ol (2026-12-21)
 interiors/i11-burnt-bedroom.jpg | 67a5f372913d6d4cc059f74eca10a8e4d9f4a923048eb3b3dde2f03e04f81023 | Redline engine screenshot (interiors thread), branch claude/project-thread-7qt9ol (2026-12-21)
 memorial-vigil.jpg | 9a9d1d34afd1a65aa56649acc3134ac8090a43fb50a814fd1b27fef98fe19314 | Redline engine screenshot (L7 street memorial and vigil), added 2026-12-20
+funeral.jpg | 821c4239c09f90777248cd9fc5101f3172193ad540a58b83c4ec5d2bd6f74f13 | Redline engine screenshot (L12 funeral outside a church), added 2026-12-21

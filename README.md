@@ -10,19 +10,21 @@ built one milestone at a time, and every milestone is something you can run
 and look at.
 
 Older pictures, kept as a record of how far it has come: [docs/HISTORY.md](docs/HISTORY.md).
+How the engine and the game work, how to build them, every control, flag and check: the
+[Redline wiki](https://github.com/fggngnd-dot/redline/wiki).
 
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
 <table>
-<tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/loop-golden-hour.jpg" alt="The Loop at golden hour from over the lakefront"><br><sub>The Loop at golden hour from over the lakefront</sub></td><td width="50%"><img src="docs/screenshots/latest/wheelies-tower.jpg" alt="Sentinel Tower over the Loop"><br><sub>Sentinel Tower over the Loop</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/river-golden-hour.jpg" alt="The Kessick River at golden hour: Marina Towers' corncobs, the bridges"><br><sub>The Kessick River at golden hour: Marina Towers' corncobs, the bridges</sub></td><td width="50%"><img src="docs/screenshots/latest/navel-pier.jpg" alt="Navel Pier and the Pier Wheel from the lake"><br><sub>Navel Pier and the Pier Wheel from the lake</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/museum-campus.jpg" alt="The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium"><br><sub>The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/storefront-signs.jpg" alt="Portly's Italian Beef from the street: every sign in Kaskaw is lettered in one font"><br><sub>Portly's Italian Beef from the street: every sign in Kaskaw is lettered in one font</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td><td width="50%"><img src="docs/screenshots/latest/loop-golden-hour.jpg" alt="The Loop at golden hour from over the lakefront"><br><sub>The Loop at golden hour from over the lakefront</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/wheelies-tower.jpg" alt="Sentinel Tower over the Loop"><br><sub>Sentinel Tower over the Loop</sub></td><td width="50%"><img src="docs/screenshots/latest/river-golden-hour.jpg" alt="The Kessick River at golden hour: Marina Towers' corncobs, the bridges"><br><sub>The Kessick River at golden hour: Marina Towers' corncobs, the bridges</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/navel-pier.jpg" alt="Navel Pier and the Pier Wheel from the lake"><br><sub>Navel Pier and the Pier Wheel from the lake</sub></td><td width="50%"><img src="docs/screenshots/latest/museum-campus.jpg" alt="The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium"><br><sub>The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium</sub></td></tr>
 </table>
 
 ### Shy Town at night
@@ -31,12 +33,14 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <tr><td width="50%"><img src="docs/screenshots/latest/night-skyline.jpg" alt="The skyline at night across Lake Kaskaw, Navel Pier reaching out"><br><sub>The skyline at night across Lake Kaskaw, Navel Pier reaching out</sub></td><td width="50%"><img src="docs/screenshots/latest/night-aerial.jpg" alt="Downtown at night from the air"><br><sub>Downtown at night from the air</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/night-street.jpg" alt="A downtown street at night: lamps, lit windows, parked cars"><br><sub>A downtown street at night: lamps, lit windows, parked cars</sub></td><td width="50%"><img src="docs/screenshots/latest/night-rain.jpg" alt="Downtown at night in the rain"><br><sub>Downtown at night in the rain</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/aurora.jpg" alt="Northern lights over the lakefront"><br><sub>Northern lights over the lakefront</sub></td><td width="50%"><img src="docs/screenshots/latest/neon-wall.jpg" alt="A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road"><br><sub>A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/neon-local-exposure.jpg" alt="Local exposure (Unreal-style, strong): the neon signs keep their colour and the dark street lifts in the same frame"><br><sub>Local exposure (Unreal-style, strong): the neon signs keep their colour and the dark street lifts in the same frame</sub></td><td width="50%"><img src="docs/screenshots/latest/night-sodium-street.jpg" alt="A Pilsner side street at night under amber sodium lanterns (each lamp a real fixture: sodium, LED, metal halide or mercury by district)"><br><sub>A Pilsner side street at night under amber sodium lanterns (each lamp a real fixture: sodium, LED, metal halide or mercury by district)</sub></td></tr>
 </table>
 
 ### Teo and the people of Shy Town
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/memorial-vigil.jpg" alt="A vigil at a street memorial: candles, flowers, a photo and balloons where someone died"><br><sub>A vigil at a street memorial: candles, flowers, a photo and balloons where someone died</sub></td><td width="50%"><img src="docs/screenshots/latest/funeral.jpg" alt="A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died"><br><sub>A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died</sub></td></tr>
 </table>
 
 ### Cars
@@ -48,12 +52,21 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <tr><td width="50%"><img src="docs/screenshots/latest/scooter-ride.jpg" alt="On a Verde Gen 4 rental e-scooter, stood on the deck"><br><sub>On a Verde Gen 4 rental e-scooter, stood on the deck</sub></td><td width="50%"><img src="docs/screenshots/latest/scooter-corral.jpg" alt="A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail"><br><sub>A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail</sub></td></tr>
 </table>
 
+### The time travel game
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/time-car-booster.jpg" alt="Pulling away on the booster, out from behind the folded-away number plate"><br><sub>Pulling away on the booster, out from behind the folded-away number plate</sub></td><td width="50%"><img src="docs/screenshots/latest/time-panel.jpg" alt="The time panel: destination, present and last departure, a keypad, and every trip so far"><br><sub>The time panel: destination, present and last departure, a keypad, and every trip so far</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/springfield-square.jpg" alt="Springfield's square today: Heer's, the Landers Building and the plaza of 1970"><br><sub>Springfield's square today: Heer's, the Landers Building and the plaza of 1970</sub></td><td width="50%"><img src="docs/screenshots/latest/springfield-phone-booth.jpg" alt="A phone booth, an olive green mailbox and the four-way signal, Springfield in 1955"><br><sub>A phone booth, an olive green mailbox and the four-way signal, Springfield in 1955</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/springfield-1950s-cars.jpg" alt="The cars of 1955 in Springfield: chrome, whitewalls and two-tone paint, one to fourteen years old"><br><sub>The cars of 1955 in Springfield: chrome, whitewalls and two-tone paint, one to fourteen years old</sub></td></tr>
+</table>
+
 ### Weather and seasons
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/snow-street.jpg" alt="Winter: snow on a downtown street"><br><sub>Winter: snow on a downtown street</sub></td><td width="50%"><img src="docs/screenshots/latest/snow-country.jpg" alt="Winter in the country"><br><sub>Winter in the country</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-street-snow.jpg" alt="A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees"><br><sub>A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/clouds-city.jpg" alt="Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops"><br><sub>Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/clouds-flyover.jpg" alt="Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into"><br><sub>Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-street-snow.jpg" alt="A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees"><br><sub>A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-frost-morning.jpg" alt="A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees"><br><sub>A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-blizzard.jpg" alt="A blizzard downtown"><br><sub>A blizzard downtown</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-snowing-street.jpg" alt="Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs"><br><sub>Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-snowed-in-cars.jpg" alt="A side street in a snowstorm: parked cars buried under their own caps of snow"><br><sub>A side street in a snowstorm: parked cars buried under their own caps of snow</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-night-snow.jpg" alt="Snow falling at night: the street lamps glowing through it"><br><sub>Snow falling at night: the street lamps glowing through it</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-frozen-lake.jpg" alt="The lake frozen and snowed over, the skyline lost in the snow"><br><sub>The lake frozen and snowed over, the skyline lost in the snow</sub></td></tr>
@@ -61,7 +74,8 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <tr><td width="50%"><img src="docs/screenshots/latest/spring-blossom.jpg" alt="April in Shy Town: fresh leaves and the first flowering street trees"><br><sub>April in Shy Town: fresh leaves and the first flowering street trees</sub></td><td width="50%"><img src="docs/screenshots/latest/summer-hydrant.jpg" alt="A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road"><br><sub>A July heat wave on a two-flat street: an opened fire hydrant throwing water across the road</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/summer-road-heat.jpg" alt="A hot July afternoon on a country road: the tarmac shimmering with mirage pools"><br><sub>A hot July afternoon on a country road: the tarmac shimmering with mirage pools</sub></td><td width="50%"><img src="docs/screenshots/latest/autumn-early-dark.jpg" alt="Mid-November, a quarter to five: the sun already down, the street lamps and windows on"><br><sub>Mid-November, a quarter to five: the sun already down, the street lamps and windows on</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/christmas-lights.jpg" alt="Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman"><br><sub>Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman</sub></td><td width="50%"><img src="docs/screenshots/latest/green-river.jpg" alt="The St. Patrick's parade Saturday: the river through the Loop dyed green"><br><sub>The St. Patrick's parade Saturday: the river through the Loop dyed green</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/fireworks.jpg" alt="The Fourth of July show over the lake, seen from the pier"><br><sub>The Fourth of July show over the lake, seen from the pier</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/fireworks.jpg" alt="The Fourth of July show over the lake, seen from the pier"><br><sub>The Fourth of July show over the lake, seen from the pier</sub></td><td width="50%"><img src="docs/screenshots/latest/clouds-shadows.jpg" alt="Cloud shadows sweeping over the city: one shared cloud shadow map darkens the ground, the fog and the sky light"><br><sub>Cloud shadows sweeping over the city: one shared cloud shadow map darkens the ground, the fog and the sky light</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/clouds-night-glow.jpg" alt="Night over Shy Town: the city's sodium and LED light glows on the cloud bases"><br><sub>Night over Shy Town: the city's sodium and LED light glows on the cloud bases</sub></td></tr>
 </table>
 
 ### Fire and destruction
@@ -72,6 +86,7 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <tr><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td><td width="50%"><img src="docs/screenshots/latest/cooling-tower-collapse.jpg" alt="A Kaskaw Point cooling tower coming down, three seconds in"><br><sub>A Kaskaw Point cooling tower coming down, three seconds in</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/street-crater.jpg" alt="A 50 kg charge's crater in a Shy Town street: torn asphalt, soot and thrown chunks, coned off"><br><sub>A 50 kg charge's crater in a Shy Town street: torn asphalt, soot and thrown chunks, coned off</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/facade-blast.jpg" alt="A 200 kg car bomb at the kerb: the bays blown out of a framed block, the frame still standing, rubble in the street"><br><sub>A 200 kg car bomb at the kerb: the bays blown out of a framed block, the frame still standing, rubble in the street</sub></td><td width="50%"><img src="docs/screenshots/latest/tower-fire.jpg" alt="Night: a fire climbing a brick loft block floor by floor, flames out of the windows, the 3-11 alarm going out"><br><sub>Night: a fire climbing a brick loft block floor by floor, flames out of the windows, the 3-11 alarm going out</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/skyscraper-collapse.jpg" alt="A 35-storey glass tower five seconds after its columns gave way a third of the way up: the floors above crushing down through it, dust at its foot"><br><sub>A 35-storey glass tower five seconds after its columns gave way a third of the way up: the floors above crushing down through it, dust at its foot</sub></td></tr>
 </table>
 
 ### The island of Kaskaw
@@ -992,6 +1007,13 @@ That makes a `Redline` folder in your current folder (usually
    window opens with you standing in the city. Plain F5 (the green ▶) attaches
    the debugger, which freezes the game window whenever it stops (and Windows
    turns the F12 key into such a stop): use it only to chase a crash.
+
+**The time travel game** is a second program in the same project: pick
+**RedlineTimeTravel.exe** in that dropdown instead. Its car stands at the kerb
+outside where you start. **T** at the wheel opens the keypad (type a date, Enter
+primes it), and at 100 mph it goes. **X** lifts it off its wheels to hover and
+fly (Space up, Ctrl down). Out of the car, hold **T** by a bin or dumpster to
+take trash and by the car's fuel lid to load it.
 
 To get updates later: in Command Prompt, `cd Redline` then `git pull`, and
 press Ctrl+F5 again in Visual Studio.

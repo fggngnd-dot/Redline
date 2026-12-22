@@ -8,3 +8,4 @@ upkeep-luxury | The same two-flat parlour, done up: fresh paint, oiled herringbo
 upkeep-rundown | And let go: nicotine-yellow walls, stains in the boards, rings on the ceiling | --interior 3 --interior-floor 1 --interior-upkeep rundown --hour 15 --fly-at 0 --camera 200.4 6.0 -56.6 270 -16
 fire-gutted | After the fire: black down to the smoke line, and clean outlines where the furniture stood | --interior 3 --interior-floor 3 --interior-upkeep burnt --hour 15 --fly-at 0 --camera 200.4 12.8 -56.6 270 -16
 memorial-vigil | A vigil at a street memorial: candles, flowers, a photo and balloons where someone died | --hour 21 --memorial 3 --fly-at 2 --orbit 200 4.5 1.4
+funeral | A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died | --hour 11 --funeral 3

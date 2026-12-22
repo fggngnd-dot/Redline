@@ -23,6 +23,7 @@
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
 #include "destruction/Spans.h"
+#include "destruction/Skyscrapers.h"
 #include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
@@ -51,6 +52,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include "life/Changes.h"
 #include <utility>
 #include <optional>
 #include <vector>
@@ -137,7 +139,7 @@ public:
     // are dropped (the game slows down a little instead of the frame rate falling
     // into a spiral: slow steps -> long frames -> more steps per frame -> ...).
     // 0 = no limit. The 12-20 playtest sat at 8 FPS for minutes because of that spiral.
-    float stepBudgetMs = 16.0f;
+    float stepBudgetMs = 25.0f;
     // Steps dropped to keep within the budget, since the start (live stats, logs).
     uint64_t stepsDropped() const { return m_stepsDropped; }
     // How long the last step took (ms, wall clock).
@@ -251,6 +253,11 @@ public:
     // Returns how many came (-1: nobody lives near enough to be mourned).
     int stageMemorial(const glm::vec3& at, float yaw, bool vigil);
     const std::vector<uint32_t>& mourners() const { return m_mourners; }
+    // Living city L12 (life/Changes.h): tests and the dev menu: `resident`'s funeral now (killed
+    // a week ago if they weren't dead), family and friends outside the church. Returns how
+    // many came (-1: no church to hold it at).
+    int holdFuneral(uint32_t resident);
+    const std::vector<uint32_t>& funeralGoers() const { return m_funeralGoers; }
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -276,6 +283,10 @@ public:
     bool wildlifeEnabled = true;
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
+    // The date in the time travel game, YYYYMMDD (0: today). What people carry, say and are used to.
+    int today = 0;
+    // The time car doing something nobody has seen a car do: people react and drivers stop.
+    void showOff(Shock kind, const glm::vec3& at, uint32_t source);
     // Since the last call: horns, and calls to the police.
     // Horns honked since the last call (each one is also a shocking event for the people near it).
     std::vector<HornEvent> takeHorns();
@@ -458,6 +469,11 @@ public:
     const destruction::SpanSystem& spans() const { return *m_spans; }
     // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
     std::string bringDownNearestSpan(float reach, bool bridge);
+    // Whole towers coming down (destruction/Skyscrapers.h).
+    destruction::SkyscraperSystem& skyscrapers() { return *m_skyscrapers; }
+    const destruction::SkyscraperSystem& skyscrapers() const { return *m_skyscrapers; }
+    // The tower nearest the player: "whole", "corner", "side" or "slot" (see bringDownNearest).
+    std::string bringDownNearestSkyscraper(float reach, const std::string& how, int storey = -1);
     // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
     // then the city's response to the crater at `stage` (0 open .. 3 patched).
     std::string blowCraterAt(glm::vec2 p, float kg, int stage);
@@ -696,6 +712,8 @@ private:
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::unique_ptr<destruction::SpanSystem> m_spans;
+    std::unique_ptr<destruction::SkyscraperSystem> m_skyscrapers;
+    float m_towerFireFeed = 0.0f; // seconds till tower fires next weaken the frames
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();
@@ -850,6 +868,12 @@ private:
     int m_revengeTries = 0;
     void stepRevenge();
     int startVigil(memory::Memorial& m);
+    void stepLives(double now, const glm::vec3& feet);
+    int startFuneral(const life::LifeChanges::Funeral& f);
+    std::vector<uint32_t> m_funeralGoers;
+    uint32_t m_funeralFor = 0;
+    bool m_funeralForced = false;
+    float m_livesTick = 0.0f;
     bool m_vigilForced = false; // (staged: stays till the dev/test moves on)
     bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
