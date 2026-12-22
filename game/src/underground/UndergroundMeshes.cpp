@@ -683,7 +683,8 @@ void carveGround(MeshData& data, const World& w, glm::vec2 lo, glm::vec2 hi)
                 }
                 // In town: the sidewalk's slab too (flat, at the way in's level; never a wall or the street).
                 if (!ground && s->paved)
-                    ground = (int(v[0]->material + 0.5f) == int(Material::Concrete) || int(v[0]->material + 0.5f) == int(Material::Plain)) &&
+                    ground = (int(v[0]->material + 0.5f) == int(Material::Concrete) || int(v[0]->material + 0.5f) == int(Material::Plain) ||
+                              int(v[0]->material + 0.5f) == int(Material::Asphalt)) && // or the road, for a manhole
                              maxY - minY < 0.02f && std::abs(maxY - s->origin.y) < 0.25f;
                 const bool touches = ground && maxX > x0 && minX < x1 && maxZ > z0 && minZ < z1 && maxY > yLo && minY < yHi;
                 if (!touches) {
@@ -868,6 +869,33 @@ MeshData doorMesh(const Door& d)
         break;
     }
     case DoorKind::Hatch: {
+        if (d.look == 1) {
+            // A round cast-iron manhole lid: raised rings and a cross-hatched grip pattern, a pick hole.
+            const glm::vec3 c0{W * 0.5f, H * 0.5f, z0}, c1{W * 0.5f, H * 0.5f, z1};
+            const float R = std::min(W, H) * 0.48f;
+            cylinderAlong(mb, c0, c1, R, d.colour, Material::Plain, 28);
+            const float face = t > 0.0f ? z0 : z1, out = t > 0.0f ? -1.0f : 1.0f;
+            auto ring = [&](float r0, float r1, float hgt, glm::vec3 col) {
+                const int seg = 28;
+                for (int i = 0; i < seg; ++i) {
+                    const float a0 = 2.0f * kPi * float(i) / float(seg), a1 = 2.0f * kPi * float(i + 1) / float(seg);
+                    const glm::vec3 e0{std::cos(a0), std::sin(a0), 0.0f}, e1{std::cos(a1), std::sin(a1), 0.0f};
+                    const glm::vec3 m{W * 0.5f, H * 0.5f, face + out * hgt};
+                    faceQuad(mb, m + e0 * r0, m + e1 * r0, m + e1 * r1, m + e0 * r1, {0, 0, out}, col, Material::Plain);
+                }
+            };
+            ring(R * 0.86f, R * 0.95f, 0.006f, d.colour * 1.6f);
+            ring(R * 0.45f, R * 0.52f, 0.006f, d.colour * 1.6f);
+            for (int k = -3; k <= 3; ++k) // the grip: raised bars across the middle
+                for (int dir = 0; dir < 2; ++dir) {
+                    const float o = float(k) * R * 0.2f, l = std::sqrt(std::max(0.0f, R * R * 0.7f - o * o));
+                    const glm::vec3 m{W * 0.5f, H * 0.5f, face + out * 0.004f};
+                    const glm::vec3 a = dir ? glm::vec3(o, -l, 0.0f) : glm::vec3(-l, o, 0.0f), b = dir ? glm::vec3(o, l, 0.0f) : glm::vec3(l, o, 0.0f);
+                    const glm::vec3 sd = dir ? glm::vec3(0.008f, 0, 0) : glm::vec3(0, 0.008f, 0);
+                    faceQuad(mb, m + a - sd, m + b - sd, m + b + sd, m + a + sd, {0, 0, out}, d.colour * 1.35f, Material::Plain);
+                }
+            break;
+        }
         mb.box({0.0f, 0.0f, z0}, {W, H, z1}, d.colour, Material::Plain, false);
         const float face = t > 0.0f ? z0 : z1, out = t > 0.0f ? -0.03f : 0.03f;
         mb.box({W * 0.7f, H * 0.45f, std::min(face, face + out)}, {W * 0.9f, H * 0.55f, std::max(face, face + out)}, kSteel, Material::Plain, false);

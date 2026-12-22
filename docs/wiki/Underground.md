@@ -42,19 +42,23 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   The interiors code dresses the bar upstairs (`--interior 9`); its stairs down will meet the
   storeroom once its `basementStair(plan)` hook lands.
 - **The freight tunnels under The Ring** (downtown Shy Town, 12 m down): a loop of small
-  egg-shaped concrete bores (2 m wide, 2.4 m high, poured in 1.5 m rings) under Lake Shore Thrive,
-  Fairbanks Account Court, Rush-Hour Street, Garfield Cat Boulevard, Pershing-It Road and
-  Thirty-Fifth-ish Street, with a narrow-gauge track on sleepers, a trolley wire overhead, caged
-  bulbs on the mains every 13 m and a damp tide line low on the walls. Eight junction chambers
-  sit under the street crossings, each with the streets hand-painted over its mouths and the
-  crossing's name on a blank wall or the roof beam; dead-end stubs are bricked up behind buffer
-  stops ("- CLOSED"). Off the loop: a car spur with a little electric locomotive, a coal car and a
-  crate car parked at its end; three steel bulkhead doors (handwheel and dogs) into the dry-goods
-  store's subbasement (racks of stock, crates off the last train), the newspaper's paper store
-  (rolls of newsprint) and the hotel's coal cellar (a coal bunker under its hopper), each with the
-  way up into the building bricked over; and an adit to a ladder and a manhole lid in Pershing-It
-  Road's eastbound lane, east of Rush-Hour Street. Our own take on the old Chicago freight tunnels;
-  the names and layout are Shy Town's. They don't reach Kelly's Tap (Pilsner is about 750 m away).
+  egg-shaped concrete bores (2 m wide, 2.4 m high, poured in 1.5 m rings, lime-washed pale with
+  soot over the wire) under Lake Shore Thrive, Fairbanks Account Court, Rush-Hour Street, Garfield
+  Cat Boulevard, Pershing-It Road and Thirty-Fifth-ish Street. The track is set in the concrete
+  floor with a trolley wire overhead and a caged bulb every 8 m. Eight junctions sit under the
+  street crossings, each a groin vault where the bores' barrels cross, with the streets
+  hand-painted (unevenly, worn, a drip or two) in the lunettes over the mouths and the crossing's
+  name on a blank wall or over a door; dead-end stubs are bricked up behind buffer stops
+  ("- CLOSED"). Off the loop: a car spur leaving the main line both ways through hand-thrown
+  switches; a train waiting under Thirty-Fifth-ish Street (electric locomotive, a coal car, a crate
+  car and a car of sacks); three steel bulkhead doors (handwheel and dogs) into the dry-goods
+  store's subbasement (racks of cloth on the bolt, hat boxes, trunks, crates, a roll of carpet),
+  the newspaper's paper store (rolls of newsprint) and the hotel's coal cellar (a coal bunker
+  under its hopper), each with the way up into the building bricked over; and an adit to a
+  ladder under a round cast-iron manhole lid in Pershing-It Road's eastbound lane, east of
+  Rush-Hour Street. While the lid is off, traffic steers round the hole. Our own take on the old
+  Chicago freight tunnels; the names and layout are Shy Town's. They don't reach Kelly's Tap
+  (Pilsner is about 750 m away).
 
 ## Using them
 

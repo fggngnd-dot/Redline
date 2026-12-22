@@ -138,6 +138,7 @@ private:
     const World& m_world;
     valuables::LootSystem* m_loot = nullptr;
     std::vector<Live> m_live;
+    bool m_hadHazards = false; // last frame put an open manhole in the traffic's way
     std::unordered_map<uint64_t, Saved> m_saved;
     const Site* m_inside = nullptr;
     int m_room = -1;

@@ -176,6 +176,9 @@ public:
     // Out of sight where nobody can follow (underground/: a shut bunker or cellar): the
     // police can't spot you, so a search runs its course. Set each frame by the game.
     void setPlayerConcealed(bool concealed) { m_playerConcealed = concealed; }
+    // Things in the road that other systems own (an open manhole): drivers steer round them.
+    // Replaced whole each time; kept until replaced.
+    void setRoadHazards(std::vector<TrafficObstacle> hazards) { m_roadHazards = std::move(hazards); }
     bool playerConcealed() const { return m_playerConcealed; }
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
@@ -876,6 +879,7 @@ private:
     bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
+    std::vector<TrafficObstacle> m_roadHazards;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident

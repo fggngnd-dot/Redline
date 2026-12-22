@@ -1593,6 +1593,7 @@ void Simulation::lookAround(const SimInput& input)
             o.stalled = true;
             m_scratchObstacles.push_back(o);
         }
+    m_scratchObstacles.insert(m_scratchObstacles.end(), m_roadHazards.begin(), m_roadHazards.end());
     // Lanes a city crew has coned off: drivers go round, as round a stalled car.
     for (const city::WorkZone& z : m_city->workZones()) {
         TrafficObstacle o;

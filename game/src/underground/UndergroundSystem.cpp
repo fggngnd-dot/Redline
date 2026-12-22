@@ -462,6 +462,26 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
             m_concealed = m_sealed || hidden || (m_inside->kind == SiteKind::Bunker && m_room >= 3);
         }
     }
+    // A manhole lid off in the road: drivers steer round the hole (and whoever's climbing out of it).
+    std::vector<TrafficObstacle> hazards;
+    for (const Live& l : m_live)
+        if (l.site->kind == SiteKind::FreightTunnel)
+            for (size_t i = 0; i < l.site->doors.size(); ++i) {
+                const Door& d = l.site->doors[i];
+                if (d.kind != DoorKind::Hatch || l.open[i] < 0.02f)
+                    continue;
+                const glm::vec3 c = l.site->toWorld(d.handle);
+                TrafficObstacle o;
+                o.position = {c.x, c.z};
+                o.halfLength = 1.6f;
+                o.halfWidth = 1.1f;
+                o.stalled = true;
+                hazards.push_back(o);
+            }
+    const bool any = !hazards.empty();
+    if (any || m_hadHazards)
+        sim.setRoadHazards(std::move(hazards));
+    m_hadHazards = any;
 }
 
 void UndergroundSystem::shutdown(Simulation& sim)
@@ -553,7 +573,7 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * ((outerOpen ? 0.3f : 0.0f) + (r == 1 ? 0.08f : 0.0f));
             } else if (s.kind == SiteKind::FreightTunnel) {
                 // Bulbs on the mains every 13 m: dim and warm between them; the day down the shaft.
-                light = glm::vec3(1.0f, 0.82f, 0.60f) * 0.3f;
+                light = glm::vec3(1.0f, 0.84f, 0.64f) * 0.45f;
                 if (s.rooms[r].name == "the shaft" && outerOpen)
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.25f;
             } else if (cellar) {

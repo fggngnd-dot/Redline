@@ -32,10 +32,22 @@ constexpr float kHalfW = 1.0f;     // a bore: 2.0 m across the walls
 constexpr float kWall = 1.3f;      // straight walls this high, then the egg's crown
 constexpr float kCrown = 1.1f;     // ... rising this much more (2.4 m clear in all)
 constexpr float kCham = 3.0f;      // a junction chamber: 6 m square
-constexpr float kChamH = 3.4f;
+constexpr float kChamH = 3.4f;     // a junction's vault at its crown
+constexpr float kSpring = 1.9f;    // ... springing from its walls this high
+inline const glm::vec3 kWhitewash{0.93f, 0.91f, 0.84f}; // lime-washed concrete, as the real tunnels were
+
+// The junction's groin vault: two barrel vaults crossing, so its height over a point (x, z) from
+// the centre is the higher barrel's there; each wall is a lunette arching over a bore's mouth.
+float vaultAt(float x, float z)
+{
+    const float r = std::min(std::min(std::abs(x), std::abs(z)), kCham) / kCham;
+    return kSpring + (kChamH - kSpring) * std::sqrt(std::max(0.0f, 1.0f - r * r));
+}
 constexpr float kGauge = 0.61f;    // two-foot track
 constexpr float kWireY = 2.15f;    // the trolley wire over the track's centre
 constexpr float kAdit = 11.6f;     // the manhole's passage: out past the crosswalk to the lane
+constexpr float kHatchU = 2.0f;    // the manhole: off the centre line, in the inner lane
+constexpr float kShaftU1 = 2.75f;  // the shaft widens sideways under it
 constexpr float kHalfLink = 39.0f; // from a junction to where its bore meets the next one's
 
 enum class Arm : uint8_t { None, Loop, Stub, Spur, Basement, Entrance };
@@ -141,7 +153,7 @@ void bore(MeshBuilder& mb, const Frame& f, float s0, float s1, uint64_t seed, bo
     const Surfaces& sf = surfaces();
     Random r(seed);
     const std::vector<glm::vec2> sec = section();
-    const glm::vec3 lining = kRawConcrete * 0.82f;
+    const glm::vec3 lining = kWhitewash;
     // Rings 1.5 m long, each a shade of its own (each pour cured its own colour).
     for (float a = s0; lined && a < s1 - 1e-3f; a += 1.5f) {
         const float b = std::min(a + 1.5f, s1);
@@ -151,8 +163,10 @@ void bore(MeshBuilder& mb, const Frame& f, float s0, float s1, uint64_t seed, bo
             const glm::vec2 p = sec[i], q = sec[i + 1];
             const glm::vec3 inward = -glm::normalize(f.side * ((p.x + q.x) * 0.5f) + glm::vec3(0, (p.y + q.y) * 0.5f - kWall * 0.8f, 0));
             // Damp low on the walls: a darker band up to the tide line.
-            const float damp = (p.y + q.y) * 0.5f < 0.35f ? 0.78f : 1.0f;
-            faceQuad(mb, f.at(a, p.x, p.y), f.at(b, p.x, p.y), f.at(b, q.x, q.y), f.at(a, q.x, q.y), inward, lining * shade * damp,
+            const float damp = (p.y + q.y) * 0.5f < 0.35f ? 0.62f : 1.0f;
+            // Soot over the wire, where the trolley poles sparked for forty years.
+            const float soot = std::abs(p.x + q.x) * 0.5f < 0.3f ? 0.5f : std::abs(p.x + q.x) * 0.5f < 0.55f ? 0.72f : 1.0f;
+            faceQuad(mb, f.at(a, p.x, p.y), f.at(b, p.x, p.y), f.at(b, q.x, q.y), f.at(a, q.x, q.y), inward, lining * shade * damp * soot,
                      Material::Plain);
         }
         // The invert: the floor the track is set in, damp and dark with a century of coal dust.
@@ -206,7 +220,8 @@ void bore(MeshBuilder& mb, const Frame& f, float s0, float s1, uint64_t seed, bo
     if (wire) {
         cylinderAlong(mb, f.at(s0, 0.0f, kWireY), f.at(s1, 0.0f, kWireY), 0.0055f, {0.30f, 0.20f, 0.12f}, Material::Plain, 4);
         for (float s = s0 + 1.5f; s < s1; s += 3.0f) {
-            cylinderAlong(mb, f.at(s, 0.0f, kWireY + 0.01f), f.at(s, 0.0f, kWall + kCrown - 0.01f), 0.008f, kSteel * 0.6f, Material::Plain, 4);
+            const float roof = lined ? kWall + kCrown - 0.01f : vaultAt(f.d.x * s, f.d.z * s) - 0.01f;
+            cylinderAlong(mb, f.at(s, 0.0f, kWireY + 0.01f), f.at(s, 0.0f, roof), 0.008f, kSteel * 0.6f, Material::Plain, 4);
             const glm::vec3 a = f.at(s - 0.04f, -0.03f, kWireY + 0.01f), b = f.at(s + 0.04f, 0.03f, kWireY + 0.06f);
             solid(mb, glm::min(a, b), glm::max(a, b), {0.12f, 0.12f, 0.11f}, Material::Plain, -1); // the insulator
         }
@@ -219,7 +234,7 @@ void bulkheadWall(MeshBuilder& mb, const Frame& f, float s)
     const Surfaces& sf = surfaces();
     const std::vector<glm::vec2> sec = section();
     mb.texture = sf.brickDark;
-    for (size_t i = 1; i + 1 < sec.size(); ++i) // a fan from the floor's middle
+    for (size_t i = 0; i + 1 < sec.size(); ++i) // a fan from the floor's middle
         faceQuad(mb, f.at(s, 0.0f, 0.0f), f.at(s, sec[i].x, sec[i].y), f.at(s, sec[i + 1].x, sec[i + 1].y), f.at(s, 0.0f, 0.0f), -f.d,
                  kBrick * 0.6f, Material::Plain);
     mb.texture = -1;
@@ -240,22 +255,45 @@ void paint(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::strin
     const glm::vec3 up{0, 1, 0};
     const glm::vec3 along = glm::normalize(glm::cross(up, normal));
     const glm::vec3 start = centre - along * (width * 0.5f);
-    const float w = height * 0.11f;
+    const float w = height * 0.12f;
     const glm::vec3 lift = normal * 0.006f;
-    for (const auto& line : lines)
-        for (size_t i = 0; i + 1 < line.size(); ++i) {
-            const glm::vec2 a(line[i].x, line[i].y), b(line[i + 1].x, line[i + 1].y);
+    // By hand, with a brush and a can: every point a little off, strokes fatter and thinner, the
+    // paint thinner here and there, a few strokes worn short and a drip or two run down the wall.
+    uint64_t h = 1469598103934665603ull;
+    for (char ch : text)
+        h = (h ^ uint64_t(uint8_t(ch))) * 1099511628211ull;
+    Random r(h);
+    const float wobble = height * 0.035f;
+    for (size_t li = 0; li < lines.size(); ++li) {
+        const auto& line = lines[li];
+        std::vector<glm::vec2> pts(line.size());
+        for (size_t i = 0; i < line.size(); ++i)
+            pts[i] = glm::vec2(line[i].x, line[i].y) + glm::vec2(r.range(-wobble, wobble), r.range(-wobble, wobble));
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            glm::vec2 a = pts[i], b = pts[i + 1];
+            if (r.chance(0.07f))
+                b = a + (b - a) * r.range(0.45f, 0.8f); // worn away
+            const float sw = w * r.range(0.8f, 1.25f);
+            const glm::vec3 col = colour * r.range(0.72f, 1.0f);
             glm::vec2 d = b - a;
             const float len = glm::length(d);
             if (len < 1e-4f)
                 continue;
             d /= len;
             const glm::vec2 n(-d.y, d.x);
-            const glm::vec2 e = d * (w * 0.5f);
+            const glm::vec2 e = d * (sw * 0.5f);
             auto to = [&](glm::vec2 p) { return start + along * p.x + up * p.y + lift; };
-            faceQuad(mb, to(a - e - n * w * 0.5f), to(b + e - n * w * 0.5f), to(b + e + n * w * 0.5f), to(a - e + n * w * 0.5f), normal,
-                     colour, Material::Plain);
+            faceQuad(mb, to(a - e - n * sw * 0.5f), to(b + e - n * sw * 0.5f), to(b + e + n * sw * 0.5f), to(a - e + n * sw * 0.5f), normal,
+                     col, Material::Plain);
+            // A run where the brush was loaded too full: down from the stroke's lower end.
+            if (r.chance(0.06f)) {
+                const glm::vec2 base = a.y < b.y ? a : b;
+                const float len = height * r.range(0.15f, 0.5f), dw = sw * 0.35f;
+                faceQuad(mb, to(base + glm::vec2(-dw, 0.0f)), to(base + glm::vec2(dw, 0.0f)), to(base + glm::vec2(dw * 0.5f, -len)),
+                         to(base + glm::vec2(-dw * 0.5f, -len)), normal, col * 0.9f, Material::Plain);
+            }
         }
+    }
 }
 
 float paintWidth(const std::string& text, float height)
@@ -271,11 +309,21 @@ void chamberWall(MeshBuilder& mb, glm::vec3 centre, int k, int hole, float doorW
 {
     const Surfaces& sf = surfaces();
     const Frame f = armFrame(centre, k);
-    const glm::vec3 n = -f.d, col = kRawConcrete * 0.78f;
+    const glm::vec3 n = -f.d, col = kWhitewash * 0.95f;
     const float s = kCham, side = kCham;
     mb.texture = sf.concreteWall;
+    // A wall's top follows the vault: the lunette's arch.
+    auto top = [&](float u) { return vaultAt(s, u); };
     auto rect = [&](float u0, float v0, float u1, float v1) {
-        faceQuad(mb, f.at(s, u0, v0), f.at(s, u1, v0), f.at(s, u1, v1), f.at(s, u0, v1), n, col, Material::Plain);
+        if (v1 < kChamH - 1e-3f) {
+            faceQuad(mb, f.at(s, u0, v0), f.at(s, u1, v0), f.at(s, u1, v1), f.at(s, u0, v1), n, col, Material::Plain);
+            return;
+        }
+        const int steps = std::max(1, int(std::ceil((u1 - u0) / 0.2f)));
+        for (int i = 0; i < steps; ++i) {
+            const float a = u0 + (u1 - u0) * float(i) / float(steps), b = u0 + (u1 - u0) * float(i + 1) / float(steps);
+            faceQuad(mb, f.at(s, a, v0), f.at(s, b, v0), f.at(s, b, top(b)), f.at(s, a, top(a)), n, col, Material::Plain);
+        }
     };
     if (hole == 0) {
         rect(-side, 0.0f, side, kChamH);
@@ -285,7 +333,7 @@ void chamberWall(MeshBuilder& mb, glm::vec3 centre, int k, int hole, float doorW
         const std::vector<glm::vec2> sec = section();
         for (size_t i = 1; i + 2 < sec.size(); ++i) {
             const glm::vec2 p = sec[i], q = sec[i + 1];
-            faceQuad(mb, f.at(s, p.x, p.y), f.at(s, q.x, q.y), f.at(s, q.x, kChamH), f.at(s, p.x, kChamH), n, col, Material::Plain);
+            faceQuad(mb, f.at(s, p.x, p.y), f.at(s, q.x, q.y), f.at(s, q.x, top(q.x)), f.at(s, p.x, top(p.x)), n, col, Material::Plain);
         }
     } else { // a doorway
         rect(-side, 0.0f, -doorW * 0.5f, kChamH);
@@ -382,6 +430,20 @@ void train(MeshBuilder& mb, const Frame& f, float s, uint64_t seed)
         box(a, -0.4f, 0.4f, a + 0.48f, 0.4f, 0.4f + h, kWood * r.range(0.85f, 1.05f), sf.wood);
     }
     wheels(t, t + 2.2f);
+    // A flat car of sacks (flour, sugar, coffee for the stores), roped down in two layers.
+    t += 2.35f;
+    box(t, -0.45f, 0.22f, t + 2.2f, 0.45f, 0.4f, {0.20f, 0.17f, 0.14f}, sf.wood);
+    for (int layer = 0; layer < 2; ++layer)
+        for (int i = 0; i < 4 - layer; ++i)
+            for (float u : {-0.2f, 0.2f}) {
+                const float a = t + 0.35f + 0.5f * float(i) + 0.25f * float(layer);
+                const glm::vec3 sack = glm::vec3(0.15f, 0.12f, 0.08f) * r.range(0.8f, 1.0f); // hessian
+                mb.ellipsoid(f.at(a, u + r.range(-0.03f, 0.03f), 0.5f + 0.2f * float(layer)), {0.25f, 0.1f, 0.17f}, sack, Material::Plain, 10, 6);
+            }
+    for (float a : {t + 0.7f, t + 1.5f})
+        cylinderAlong(mb, f.at(a, -0.46f, 0.4f), f.at(a, 0.0f, 0.86f), 0.008f, {0.30f, 0.26f, 0.18f}, Material::Plain, 3),
+            cylinderAlong(mb, f.at(a, 0.0f, 0.86f), f.at(a, 0.46f, 0.4f), 0.008f, {0.30f, 0.26f, 0.18f}, Material::Plain, 3);
+    wheels(t, t + 2.2f);
 }
 
 // A caged bulb on a bracket off the wall (the bulb itself glows: UndergroundMeshes' glow).
@@ -453,10 +515,12 @@ std::vector<Site> makeFreightTunnels(const World& w)
             case Arm::Entrance: {
                 room(kCham, kCham + kAdit, 0.75f, 2.2f, "the adit");
                 // The shaft up to the street: an iron ladder to a manhole lid in the road.
-                const glm::vec3 a = f.at(kCham + kAdit, -0.75f, 0.0f), b = f.at(kCham + kAdit + 1.5f, 0.75f, -F + 0.05f);
+                const glm::vec3 a = f.at(kCham + kAdit, -0.75f, 0.0f), b = f.at(kCham + kAdit + 1.5f, kShaftU1, -F - 0.12f); // stops under the road: its light mustn't tint the street
                 s.rooms.push_back({{glm::min(a, b), glm::max(a, b)}, "the shaft"});
-                const float walk = 0.0f; // a manhole in the street: its lid lies flush with the road
-                const glm::vec3 h0 = f.at(kCham + kAdit + 0.4f, -0.4f, 0.0f), h1 = f.at(kCham + kAdit + 1.2f, 0.4f, 0.0f);
+                // A manhole in the street: its lid lies flush with the road (crowned: lower off the centre line).
+                const glm::vec3 hw = s.origin + f.at(kCham + kAdit + 0.71f, kHatchU, 0.0f);
+                const float walk = streets::roadHeight(w, {hw.x, hw.z}) - s.origin.y + 0.004f;
+                const glm::vec3 h0 = f.at(kCham + kAdit + 0.4f, kHatchU - 0.31f, 0.0f), h1 = f.at(kCham + kAdit + 1.02f, kHatchU + 0.31f, 0.0f);
                 Box cut{glm::min(h0, h1), glm::max(h0, h1)};
                 cut.lo.y = cut.hi.y = 0.0f;
                 s.cuts.push_back(cut);
@@ -471,10 +535,11 @@ std::vector<Site> makeFreightTunnels(const World& w)
                 h.speed = 1.0f;
                 h.handle = {(cut.lo.x + cut.hi.x) * 0.5f, walk, (cut.lo.z + cut.hi.z) * 0.5f};
                 h.colour = {0.10f, 0.10f, 0.095f}; // cast iron, worn bright only where tyres run
+                h.look = 1;                         // round
                 s.doors.push_back(h);
                 Ladder lad;
-                lad.bottom = f.at(kCham + kAdit + 0.6f, 0.0f, 0.0f);
-                lad.top = f.at(kCham + kAdit + 0.8f, 0.0f, 0.0f);
+                lad.bottom = f.at(kCham + kAdit + 0.6f, kHatchU, 0.0f);
+                lad.top = f.at(kCham + kAdit + 0.8f, kHatchU, 0.0f);
                 lad.top.y = walk;
                 lad.top = lad.top + f.d * 1.2f; // stepped off onto the road beyond the hatch
                 lad.hatch = int(s.doors.size()) - 1;
@@ -487,11 +552,11 @@ std::vector<Site> makeFreightTunnels(const World& w)
             }
             // Lamps down the bores.
             const float len = n.arm[k] == Arm::Loop ? kHalfLink : n.arm[k] == Arm::Stub ? kCham + 9.0f : n.arm[k] == Arm::Spur ? kCham + 22.0f : 0.0f;
-            for (float t = kCham + 6.5f; t < len - 1.0f; t += 13.0f)
+            for (float t = kCham + 4.0f; t < len - 1.0f; t += 8.0f)
                 s.lamps.push_back({LightKind::Bulb, f.at(t, -0.72f, 1.78f), {}, 8.5f, -1});
         }
-        s.lamps.push_back({LightKind::Bulb, c + glm::vec3(-1.6f, kChamH - 0.45f, 1.6f), {}, 7.0f, 0});
-        s.lamps.push_back({LightKind::Bulb, c + glm::vec3(1.6f, kChamH - 0.45f, -1.6f), {}, 7.0f, 0});
+        for (const glm::vec2& g : {glm::vec2(-1.9f, -1.9f), glm::vec2(1.9f, -1.9f), glm::vec2(-1.9f, 1.9f), glm::vec2(1.9f, 1.9f)})
+            s.lamps.push_back({LightKind::Bulb, c + glm::vec3(g.x, vaultAt(g.x, g.y) - 0.3f, g.y), {}, 6.5f, 0});
         for (Lamp& l : s.lamps)
             if (l.room < 0)
                 l.room = s.roomAt(s.toWorld(l.at), 0.1f);
@@ -520,12 +585,43 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
     mb.texture = sf.concrete;
     faceQuad(mb, c + glm::vec3(-kCham, 0, -kCham), c + glm::vec3(kCham, 0, -kCham), c + glm::vec3(kCham, 0, kCham), c + glm::vec3(-kCham, 0, kCham),
              {0, 1, 0}, kRawConcrete * 0.7f, Material::Plain);
+    // The groin vault: the bores' barrels crossing, sooty where the wires ran.
     mb.texture = sf.concreteWall;
-    faceQuad(mb, c + glm::vec3(-kCham, kChamH, -kCham), c + glm::vec3(kCham, kChamH, -kCham), c + glm::vec3(kCham, kChamH, kCham),
-             c + glm::vec3(-kCham, kChamH, kCham), {0, -1, 0}, kRawConcrete * 0.6f, Material::Plain);
+    {
+        // Smooth normals from the vault's slope, so the barrels shade as curves, not facets.
+        const int N = 30;
+        auto pos = [&](int i, int j) {
+            const float x = -kCham + 2.0f * kCham * float(i) / float(N), z = -kCham + 2.0f * kCham * float(j) / float(N);
+            return glm::vec3(x, vaultAt(x, z), z);
+        };
+        auto nrm = [&](glm::vec3 p) {
+            const float e = 0.01f;
+            const float dx = (vaultAt(p.x + e, p.z) - vaultAt(p.x - e, p.z)) / (2.0f * e), dz = (vaultAt(p.x, p.z + e) - vaultAt(p.x, p.z - e)) / (2.0f * e);
+            return glm::normalize(glm::vec3(dx, -1.0f, dz));
+        };
+        const uint32_t base = uint32_t(mb.vertexCount());
+        for (int j = 0; j <= N; ++j)
+            for (int i = 0; i <= N; ++i) {
+                const glm::vec3 p = pos(i, j);
+                const float soot = std::min(std::abs(p.x), std::abs(p.z)) < 0.3f ? 0.6f : std::min(std::abs(p.x), std::abs(p.z)) < 0.55f ? 0.8f : 1.0f;
+                redline::Vertex v;
+                v.position = c + p;
+                v.normal = nrm(p);
+                v.color = kWhitewash * 0.9f * soot;
+                v.material = float(Material::Plain);
+                v.uv = glm::vec2(p.x, p.z) + glm::vec2(0.0f, p.y * 0.5f);
+                v.layer = float(sf.concreteWall);
+                mb.vertex(v);
+            }
+        for (int j = 0; j < N; ++j)
+            for (int i = 0; i < N; ++i) {
+                const uint32_t a = base + uint32_t(j * (N + 1) + i), b = a + 1, d = a + uint32_t(N + 1), e = d + 1;
+                // Wound to face down (seen from below).
+                mb.addTriangle(a, b, d);
+                mb.addTriangle(b, e, d);
+            }
+    }
     mb.texture = -1;
-    for (float z : {-1.8f, 0.0f, 1.8f})
-        solid(mb, c + glm::vec3(-kCham, kChamH - 0.3f, z - 0.1f), c + glm::vec3(kCham, kChamH, z + 0.1f), kSteel * 0.55f);
     int straightPair = -1;
     for (int k = 0; k < 4; ++k) {
         const Arm a = n.arm[k];
@@ -534,7 +630,11 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
         const Frame f = armFrame(c, k);
         const uint64_t seed = hashOf(s.id, uint64_t(k));
         switch (a) {
-        case Arm::Loop: bore(mb, f, kCham, kHalfLink, seed); break;
+        case Arm::Loop:
+            bore(mb, f, kCham, kHalfLink, seed);
+            if (n.lx == 136 && n.lz == kZ1 && k == 0)
+                train(mb, f, kCham + 2.2f, seed); // a train stood waiting under Thirty-Fifth-ish, just out of the junction
+            break;
         case Arm::Stub:
             bore(mb, f, kCham, kCham + 9.0f, seed);
             bulkheadWall(mb, f, kCham + 9.0f);
@@ -609,22 +709,93 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
                         cylinderAlong(mb, f.at(kCham + len + 3.0f + 1.0f * float(i), -0.6f, 0.42f), f.at(kCham + len + 3.0f + 1.0f * float(i), 0.7f, 0.42f),
                                       0.42f, {0.60f, 0.56f, 0.47f}, Material::Plain, 16);
                 } else if (std::string(n.basement).find("dry-goods") != std::string::npos) {
-                    // The store's overflow: racks of cases, sacks and tins down both walls, crates off
-                    // the last train still stacked by the door, a sack truck left where it stopped.
-                    for (float u : {-4.95f, 4.25f}) {
-                        const glm::vec3 a0 = f.at(kCham + len + 0.6f, u, 0.0f), a1 = f.at(kCham + len + 9.8f, u + 0.7f, 2.4f);
-                        shelves(mb, glm::min(a0, a1), glm::max(a0, a1), 4, hashOf(seed, uint64_t(u < 0.0f ? 1 : 2)), kMixed,
-                                u < 0.0f ? f.side : -f.side);
+                    // The dry-goods store's overflow: timber racks of cloth on the bolt down both walls, hat
+                    // boxes stacked on top, and the floor full: trunks, crates off the last train, a roll of
+                    // carpet, a dressmaker's form under a dust sheet.
+                    const glm::vec3 cloth[] = {{0.30f, 0.12f, 0.10f}, {0.16f, 0.20f, 0.30f}, {0.48f, 0.44f, 0.36f}, {0.20f, 0.26f, 0.18f},
+                                               {0.36f, 0.30f, 0.22f}, {0.12f, 0.12f, 0.14f}, {0.52f, 0.40f, 0.30f}, {0.40f, 0.18f, 0.24f}};
+                    for (float u : {-4.95f, 4.3f}) {
+                        const float u0 = u, u1 = u + 0.65f;
+                        const float t0 = kCham + len + 0.5f, t1 = kCham + len + 10.0f;
+                        auto bx = [&](float s0, float a0, float v0, float s1, float a1, float v1, glm::vec3 col, int tex) {
+                            const glm::vec3 p0 = f.at(s0, a0, v0), p1 = f.at(s1, a1, v1);
+                            solid(mb, glm::min(p0, p1), glm::max(p0, p1), col, Material::Plain, tex);
+                        };
+                        for (float t = t0; t <= t1 + 0.01f; t += (t1 - t0) / 5.0f) // uprights
+                            for (float a : {u0, u1 - 0.05f})
+                                bx(t - 0.03f, a, 0.0f, t + 0.03f, a + 0.05f, 2.35f, kWood * 0.5f, sf.wood);
+                        for (int lv = 0; lv < 4; ++lv) {
+                            const float y = 0.12f + 0.55f * float(lv);
+                            bx(t0, u0, y, t1, u1, y + 0.03f, kWood * 0.55f, sf.wood);
+                            // Bolts of cloth lying end-out, two or three deep.
+                            for (float t = t0 + 0.12f; t < t1 - 0.1f; t += r.range(0.13f, 0.2f)) {
+                                if (r.chance(0.12f))
+                                    continue; // a gap where some were sold
+                                const float rad = r.range(0.055f, 0.075f);
+                                const glm::vec3 col = cloth[r.next() % 8] * r.range(0.8f, 1.05f);
+                                cylinderAlong(mb, f.at(t, u0 + 0.03f, y + 0.03f + rad), f.at(t, u1 - 0.04f, y + 0.03f + rad), rad, col, Material::Plain, 10);
+                                // The board in its middle, pale at the end.
+                                const glm::vec3 e = f.at(t, (u0 < 0.0f ? u1 - 0.035f : u0 + 0.025f), y + 0.03f + rad);
+                                mb.ellipsoid(e, {0.018f, rad * 0.9f, 0.018f}, {0.62f, 0.58f, 0.50f}, Material::Plain, 6, 3);
+                            }
+                        }
+                        // Hat boxes on top of the racks, round and striped, stacked two and three high.
+                        for (float t = t0 + 0.3f; t < t1 - 0.2f; t += r.range(0.45f, 0.6f)) {
+                            float y = 2.38f;
+                            const int high = 1 + int(r.next() % 3);
+                            for (int k = 0; k < high; ++k) {
+                                const float rad = r.range(0.17f, 0.21f), hh = r.range(0.16f, 0.22f);
+                                const glm::vec3 base = f.at(t + r.range(-0.03f, 0.03f), (u0 + u1) * 0.5f, y);
+                                const glm::vec3 col = (r.chance(0.5f) ? glm::vec3(0.55f, 0.47f, 0.36f) : glm::vec3(0.30f, 0.34f, 0.36f)) * r.range(0.85f, 1.0f);
+                                mb.cylinder(base, rad, hh, col, Material::Plain, 18);
+                                mb.cylinder(base + glm::vec3(0, hh - 0.035f, 0), rad + 0.008f, 0.04f, col * 0.7f, Material::Plain, 18); // the lid
+                                y += hh + 0.005f;
+                            }
+                        }
                     }
-                    for (int i = 0; i < 7; ++i) {
-                        const float t = kCham + len + 0.9f + 0.62f * float(i % 4), u = -1.2f + 0.65f * float(i / 4);
+                    // Trunks: canvas-covered, wooden ribs, brass corners and a leather handle.
+                    for (int i = 0; i < 5; ++i) {
+                        const float t = kCham + len + 2.2f + 1.5f * float(i) + r.range(-0.2f, 0.2f), u = (i % 2 ? 2.5f : -3.4f) + r.range(-0.2f, 0.2f);
+                        const glm::vec3 b = f.at(t, u, 0.0f);
+                        const glm::vec3 col = (i % 3 == 0 ? glm::vec3(0.22f, 0.16f, 0.10f) : i % 3 == 1 ? glm::vec3(0.16f, 0.20f, 0.14f) : glm::vec3(0.32f, 0.26f, 0.18f));
+                        const glm::vec3 half = glm::abs(f.d) * 0.45f + glm::abs(f.side) * 0.3f;
+                        const float hgt = r.range(0.5f, 0.62f);
+                        solid(mb, b - glm::vec3(half.x, 0, half.z), b + glm::vec3(half.x, hgt, half.z), col);
+                        for (float o : {-0.28f, 0.0f, 0.28f}) { // the ribs
+                            const glm::vec3 rc = b + f.d * o;
+                            solid(mb, rc - glm::vec3(std::abs(f.side.x) * 0.31f + std::abs(f.d.x) * 0.025f, -0.0f, std::abs(f.side.z) * 0.31f + std::abs(f.d.z) * 0.025f),
+                                  rc + glm::vec3(std::abs(f.side.x) * 0.31f + std::abs(f.d.x) * 0.025f, hgt + 0.01f, std::abs(f.side.z) * 0.31f + std::abs(f.d.z) * 0.025f),
+                                  kWood * 0.55f, Material::Plain, sf.wood);
+                        }
+                        for (float sx : {-1.0f, 1.0f})
+                            for (float sz : {-1.0f, 1.0f})
+                                solid(mb, b + glm::vec3(sx * half.x, hgt, sz * half.z) - glm::vec3(0.04f, 0.04f, 0.04f),
+                                      b + glm::vec3(sx * half.x, hgt, sz * half.z) + glm::vec3(0.04f, 0.01f, 0.04f), kBrass * 0.7f);
+                        if (i == 1) // one stacked on another
+                            solid(mb, b - glm::vec3(half.x * 0.85f, -hgt, half.z * 0.85f), b + glm::vec3(half.x * 0.85f, hgt + 0.42f, half.z * 0.85f),
+                                  glm::vec3(0.36f, 0.28f, 0.20f));
+                    }
+                    // Crates off the last train, stencilled lids, some stacked; one prised open, straw spilling.
+                    for (int i = 0; i < 9; ++i) {
+                        const float t = kCham + len + 0.9f + 0.62f * float(i % 5), u = -1.3f + 0.66f * float(i / 5);
                         const float hgt = r.range(0.45f, 0.6f);
                         const glm::vec3 b = f.at(t, u, 0.0f);
-                        solid(mb, b - glm::vec3(0.28f, 0.0f, 0.28f), b + glm::vec3(0.28f, hgt, 0.28f), kWood * r.range(0.55f, 0.75f),
-                              Material::Plain, sf.wood);
-                        if (r.chance(0.5f))
+                        solid(mb, b - glm::vec3(0.28f, 0.0f, 0.28f), b + glm::vec3(0.28f, hgt, 0.28f), kWood * r.range(0.55f, 0.75f), Material::Plain, sf.wood);
+                        if (i % 3 == 0)
                             solid(mb, b + glm::vec3(-0.24f, hgt, -0.22f), b + glm::vec3(0.22f, hgt + 0.4f, 0.24f), kWood * r.range(0.5f, 0.7f),
                                   Material::Plain, sf.wood);
+                        if (i == 7)
+                            for (int k = 0; k < 14; ++k)
+                                mb.ellipsoid(b + glm::vec3(r.range(-0.4f, 0.4f), 0.02f, r.range(-0.4f, 0.4f)), {0.08f, 0.015f, 0.05f},
+                                             glm::vec3(0.55f, 0.47f, 0.28f) * r.range(0.8f, 1.0f), Material::Plain, 6, 3);
+                    }
+                    // A roll of carpet along the floor, and a dressmaker's form under a dust sheet.
+                    cylinderAlong(mb, f.at(kCham + len + 6.0f, 1.0f, 0.16f), f.at(kCham + len + 9.4f, 1.15f, 0.16f), 0.16f, {0.20f, 0.075f, 0.065f}, Material::Plain, 14);
+                    {
+                        const glm::vec3 b = f.at(kCham + len + 9.2f, -1.4f, 0.0f);
+                        cylinderAlong(mb, b, b + glm::vec3(0, 0.9f, 0), 0.015f, {0.1f, 0.08f, 0.06f}, Material::Plain, 5);
+                        mb.ellipsoid(b + glm::vec3(0, 1.28f, 0), {0.2f, 0.42f, 0.16f}, {0.62f, 0.60f, 0.55f}, Material::Plain, 12, 8);
+                        mb.cylinder(b + glm::vec3(0, 0.6f, 0), 0.28f, 0.62f, {0.60f, 0.58f, 0.53f}, Material::Plain, 14, false, false); // the sheet hanging down
                     }
                 } else {
                     // Coal: a bunker against the side wall under the hopper the cars tipped into.
@@ -654,23 +825,38 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
                 paint(mb, f.at(kCham + len + 0.01f, 0.0f, 2.7f), f.d, who, hh, paintC * 0.9f);
             } else {
                 // The shaft: concrete, the ladder's rungs set in the wall.
-                const glm::vec3 a0 = f.at(kCham + len, -0.75f, 0.0f), a1 = f.at(kCham + len + 1.5f, 0.75f, -F);
+                const glm::vec3 a0 = f.at(kCham + len, -0.75f, 0.0f), a1 = f.at(kCham + len + 1.5f, kShaftU1, -F);
                 const Box shaft{glm::min(a0, a1), glm::max(a0, a1)};
                 std::vector<Box> o2{open[1]};
                 Box top;
-                const glm::vec3 t0 = f.at(kCham + kAdit + 0.4f, -0.4f, -F - 0.5f), t1 = f.at(kCham + kAdit + 1.2f, 0.4f, -F + 1.0f);
+                const glm::vec3 t0 = f.at(kCham + kAdit + 0.4f, kHatchU - 0.31f, -F - 0.5f), t1 = f.at(kCham + kAdit + 1.02f, kHatchU + 0.31f, -F + 1.0f);
                 top = {glm::min(t0, t1), glm::max(t0, t1)};
                 o2.push_back(top);
                 Paint sp = p;
                 shell(mb, shaft, o2, sp, false, 1u << 3);
                 // The roof of the shaft round the hatch (the road's slab).
-                const float y0 = -F - 0.25f, y1 = -F - 0.004f; // up to the road's surface
-                for (const glm::vec4& q : {glm::vec4(kCham + len, -0.75f, kCham + kAdit + 0.4f, 0.75f), glm::vec4(kCham + kAdit + 1.2f, -0.75f, kCham + len + 1.5f, 0.75f),
-                                           glm::vec4(kCham + kAdit + 0.4f, -0.75f, kCham + kAdit + 1.2f, -0.4f), glm::vec4(kCham + kAdit + 0.4f, 0.4f, kCham + kAdit + 1.2f, 0.75f)}) {
+                const glm::vec3 hw = s.origin + f.at(kCham + kAdit + 0.71f, kHatchU, 0.0f);
+                const float road = streets::roadHeight(w, {hw.x, hw.z}) - s.origin.y;
+                const float y0 = -F - 0.25f, y1 = -F + road - 0.03f; // just under the road's surface
+                // A patch of newer asphalt over the shaft, the lid's iron frame set in it.
+                const float L0 = kCham + len, L1 = kCham + len + 1.5f, H0 = kCham + kAdit + 0.4f, H1 = kCham + kAdit + 1.02f;
+                const float U0 = kHatchU - 0.31f, U1 = kHatchU + 0.31f;
+                for (const glm::vec4& q : {glm::vec4(L0, -0.75f, H0, kShaftU1), glm::vec4(H1, -0.75f, L1, kShaftU1), glm::vec4(H0, -0.75f, H1, U0),
+                                           glm::vec4(H0, U1, H1, kShaftU1)}) {
                     const glm::vec3 q0 = f.at(q.x, q.y, y0), q1 = f.at(q.z, q.w, y1);
-                    solid(mb, glm::min(q0, q1), glm::max(q0, q1), kRawConcrete * 0.3f, Material::Plain, sf.concrete); // the road's grey, not the sidewalk's
+                    solid(mb, glm::min(q0, q1), glm::max(q0, q1), glm::vec3(0.42f, 0.42f, 0.43f), Material::Plain, sf.asphalt);
                 }
-                ladder(mb, f.at(kCham + len + 1.45f, -0.22f, 0.0f), f.side * 0.45f, -F + 0.15f, {0.22f, 0.21f, 0.2f});
+                {
+                    const glm::vec3 mid = f.at((H0 + H1) * 0.5f, kHatchU, -F + road + 0.003f);
+                    const int seg = 28;
+                    for (int i = 0; i < seg; ++i) {
+                        const float t0 = 2.0f * kPi * float(i) / float(seg), t1 = 2.0f * kPi * float(i + 1) / float(seg);
+                        const glm::vec3 e0{std::cos(t0), 0.0f, std::sin(t0)}, e1{std::cos(t1), 0.0f, std::sin(t1)};
+                        faceQuad(mb, mid + e0 * 0.295f, mid + e1 * 0.295f, mid + e1 * 0.46f, mid + e0 * 0.46f, {0, 1, 0}, {0.09f, 0.09f, 0.085f},
+                                 Material::Plain);
+                    }
+                }
+                ladder(mb, f.at(kCham + len + 1.45f, kHatchU - 0.22f, 0.0f), f.side * 0.45f, -F + road - 0.06f, {0.22f, 0.21f, 0.2f}); // stops under the lid
                 paint(mb, f.at(kCham + 2.8f, -0.745f, 1.5f), f.side, "UP TO " + upper(w.streetNameZ(n.lx, n.lz)), 0.12f, paintC * 0.9f);
             }
             break;
@@ -684,8 +870,8 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
                 name += " - CLOSED";
             if (a == Arm::Spur)
                 name = "CAR SPUR";
-            const float wdt = paintWidth(name, 0.22f), hh = 0.22f * std::min(1.0f, (2.0f * kCham - 0.4f) / std::max(wdt, 0.01f));
-            paint(mb, f.at(kCham - 0.01f, 0.0f, kWall + kCrown + 0.25f), -f.d, name, hh, paintC);
+            const float h0 = a == Arm::Spur ? 0.17f : 0.2f, wdt = paintWidth(name, h0), hh = h0 * std::min(1.0f, 4.2f / std::max(wdt, 0.01f));
+            paint(mb, f.at(kCham - 0.01f, 0.0f, kWall + kCrown + (a == Arm::Spur ? 0.12f : 0.2f)), -f.d, name, hh, paintC);
             // An arrow under it, and the next junction's crossing street.
             straightPair = straightPair < 0 && a == Arm::Loop ? k : straightPair;
         }
@@ -697,17 +883,24 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
             if (n.arm[j] == Arm::None)
                 k = j;
         const std::string here = upper(w.streetNameZ(n.lx, n.lz)) + " & " + upper(w.streetNameX(n.lz, n.lx));
-        if (k >= 0) {
-            const Frame f = armFrame(c, k);
-            const float hh = 0.24f, wdt = paintWidth(here, hh);
-            const float scale = std::min(1.0f, (2.0f * kCham - 0.4f) / std::max(wdt, 0.01f));
-            paint(mb, f.at(kCham - 0.01f, 0.0f, 1.75f), -f.d, here, hh * scale, paintC);
-        } else {
-            // No blank wall: on the chamber's roof beam over the track.
-            const float hh = 0.14f, wdt = paintWidth(here, hh);
-            const float scale = std::min(1.0f, (2.0f * kCham - 0.4f) / std::max(wdt, 0.01f));
-            paint(mb, c + glm::vec3(0.0f, kChamH - 0.27f, 1.69f), {0, 0, -1}, here, hh * scale, paintC);
+        int door = -1, spur = -1;
+        for (int j = 0; j < 4; ++j) {
+            if (n.arm[j] == Arm::Basement || n.arm[j] == Arm::Entrance)
+                door = door < 0 ? j : door;
+            if (n.arm[j] == Arm::Spur)
+                spur = j;
         }
+        auto put = [&](int j, float y, float hh, float room) {
+            const Frame f = armFrame(c, j);
+            const float scale = std::min(1.0f, room / std::max(paintWidth(here, hh), 0.01f));
+            paint(mb, f.at(kCham - 0.01f, 0.0f, y), -f.d, here, hh * scale, paintC);
+        };
+        if (k >= 0)
+            put(k, 1.75f, 0.24f, 5.4f); // large on a blank wall
+        else if (door >= 0)
+            put(door, 2.32f, 0.17f, 4.4f); // over the doorway
+        else if (spur >= 0)
+            put(spur, 2.93f, 0.11f, 3.2f); // high in the lunette over the spur's name
     }
     // Track and wire through the chamber: straight on between opposite bores, round the curve between two.
     auto track = [&](int k) { return n.arm[k] == Arm::Loop || n.arm[k] == Arm::Stub || n.arm[k] == Arm::Spur; };
@@ -726,9 +919,35 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
             // A curve only where the train has no straight way on (a corner), or into the spur.
             const bool corner = !alongX && !alongZ;
             const bool spur = n.arm[a] == Arm::Spur || n.arm[b] == Arm::Spur;
-            if (corner || (spur && (b == 3 || a == 3)))
+            if (corner || spur)
                 curve(mb, c, a, b);
         }
+    // Where the spur's curves leave the straight: the switch blades and a hand-thrown stand.
+    for (int sp = 0; sp < 4; ++sp) {
+        if (n.arm[sp] != Arm::Spur)
+            continue;
+        for (int j = 0; j < 4; ++j) {
+            if (j / 2 == sp / 2 || !track(j))
+                continue;
+            const Frame f = armFrame(c, j);
+            const float sg = glm::dot(f.side, kDirs[sp]) > 0.0f ? 1.0f : -1.0f, g = kGauge * 0.5f;
+            for (float u : {-g, g}) {
+                const glm::vec3 a = f.at(kCham + 0.2f, u, 0.0f), b = f.at(kCham - 1.3f, u + sg * 0.08f, 0.0f);
+                const glm::vec3 sd = glm::normalize(glm::cross(b - a, glm::vec3(0, 1, 0))) * 0.018f;
+                faceQuad(mb, a - sd + glm::vec3(0, 0.095f, 0), b - sd + glm::vec3(0, 0.095f, 0), b + sd + glm::vec3(0, 0.095f, 0),
+                         a + sd + glm::vec3(0, 0.095f, 0), {0, 1, 0}, {0.32f, 0.31f, 0.30f}, Material::Plain);
+                faceQuad(mb, a - sd, b - sd, b - sd + glm::vec3(0, 0.095f, 0), a - sd + glm::vec3(0, 0.095f, 0), -sd, kSteel * 0.7f, Material::Plain);
+            }
+            cylinderAlong(mb, f.at(kCham + 0.15f, -g - 0.1f, 0.05f), f.at(kCham + 0.15f, g + 0.1f, 0.05f), 0.015f, kSteel * 0.6f, Material::Plain, 5); // the throw rod
+            const glm::vec3 st = f.at(kCham - 0.35f, -sg * 0.82f, 0.0f);
+            solid(mb, st - glm::vec3(0.12f, 0, 0.12f), st + glm::vec3(0.12f, 0.25f, 0.12f), {0.10f, 0.10f, 0.10f});
+            cylinderAlong(mb, st + glm::vec3(0, 0.25f, 0), st + glm::vec3(0, 1.05f, 0), 0.02f, {0.10f, 0.10f, 0.10f}, Material::Plain, 6);
+            cylinderAlong(mb, st + glm::vec3(0, 0.25f, 0), st + glm::vec3(0, 0.75f, 0) + f.d * 0.25f, 0.015f, {0.12f, 0.12f, 0.12f}, Material::Plain, 5); // the lever
+            // The target: a disc painted red on one face, white on the other, showing which way it's set.
+            cylinderAlong(mb, st + glm::vec3(0, 1.0f, 0) - f.d * 0.008f, st + glm::vec3(0, 1.0f, 0), 0.11f, {0.45f, 0.08f, 0.06f}, Material::Plain, 16);
+            cylinderAlong(mb, st + glm::vec3(0, 1.0f, 0), st + glm::vec3(0, 1.0f, 0) + f.d * 0.008f, 0.11f, {0.70f, 0.68f, 0.62f}, Material::Plain, 16);
+        }
+    }
     // Lamps.
     for (const Lamp& l : s.lamps) {
         if (l.room >= 0 && s.rooms[size_t(l.room)].name != "the freight tunnel" && s.rooms[size_t(l.room)].name != "the junction" &&
