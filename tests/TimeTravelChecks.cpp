@@ -14,6 +14,9 @@
 
 #include "ShyTown.h"
 #include "Simulation.h"
+#include "Pedestrians.h"
+#include "services/Services.h"
+#include "city/CityServices.h"
 #include "PeriodHarbour.h"
 #include "PeriodStreets.h"
 #include "PeriodTraffic.h"
@@ -471,6 +474,46 @@ void oldShyTown()
 }
 
 // Old Shy Town's own traffic: streetcars on the rails, period cars and horses, nothing overlapping, all on the road.
+// The gaslight city's police: patrolmen running in on foot, no cars, no dogs, no helicopter; in 1926 the
+// squad car, with no helicopter or spike strips yet.
+void beatPolice()
+{
+    std::printf("Old Shy Town's police\n");
+    Simulation::deterministic = true;
+    for (const int year : {1871, 1926}) {
+        Simulation sim(shyTown(year));
+        sim.city().newsCrews = false;
+        for (float t = 0.0f; t < 8.0f; t += Simulation::kStep)
+            sim.update({}, Simulation::kStep);
+        const glm::vec3 feet = sim.player().feet();
+        sim.reportPlayer(2);
+        int onFoot = 0, withCars = 0;
+        float closest = 1e9f;
+        for (float t = 0.0f; t < 90.0f; t += Simulation::kStep) {
+            sim.update({}, Simulation::kStep);
+            for (const auto& u : sim.services().units()) {
+                if (u->kind != UnitKind::Police)
+                    continue;
+                onFoot = std::max(onFoot, u->onFoot ? int(u->crew.size()) : 0);
+                withCars += u->agent != 0 ? 1 : 0;
+                if (u->onFoot)
+                    for (uint32_t id : u->crew)
+                        if (const Pedestrian* p = sim.pedestrians().find(id))
+                            closest = std::min(closest, glm::length(glm::vec2(p->position.x - feet.x, p->position.z - feet.z)));
+            }
+        }
+        if (year == 1871) {
+            check(onFoot > 0 && withCars == 0, "1871: patrolmen on foot, no police cars (on foot x1000 + car-steps)", onFoot * 1000.0 + withCars);
+            check(closest < 12.0f, "1871: they run all the way in to the scene, m", closest);
+            check(!sim.services().hasAirInYear() && sim.services().policeOnFoot(), "1871: no helicopter, police on foot");
+        } else {
+            check(onFoot == 0 && withCars > 0, "1926: squad cars, nobody on foot (on foot x1000 + car-steps)", onFoot * 1000.0 + withCars);
+            check(!sim.services().hasAirInYear() && !sim.services().hasSpikesInYear(), "1926: no helicopter or spike strips yet");
+        }
+    }
+    Simulation::deterministic = false;
+}
+
 void harbour()
 {
     std::printf("The lakefront before the fire\n");
@@ -1171,6 +1214,7 @@ int main()
     oldShyTown();
     streetLife();
     harbour();
+    beatPolice();
     egg();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);

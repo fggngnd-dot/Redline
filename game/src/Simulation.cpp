@@ -390,6 +390,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, serviceCarModel(Livery::Police, m_world->settings().year),
                                                      serviceCarModel(Livery::Ambulance, m_world->settings().year), carModelWithLivery(Livery::FireEngine));
+    m_services->setYear(m_world->settings().year);
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
@@ -558,6 +559,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_bikes->clear();
     m_world = std::move(world);
     m_services->setCars(serviceCarModel(Livery::Police, m_world->settings().year), serviceCarModel(Livery::Ambulance, m_world->settings().year));
+    m_services->setYear(m_world->settings().year);
     // The census is of this world's blocks (a new seed, or another year).
     if (m_peds)
         m_peds->life = nullptr;
@@ -1662,7 +1664,9 @@ void Simulation::lookAround(const SimInput& input)
 
 void Simulation::stepCity(const SimInput& input)
 {
-    m_city->enabled = cityEnabled;
+    // Today's city crews (garbage and tow trucks, sweepers, street-paper sellers, school buses...) have no place
+    // in old Shy Town, whose street life is its own (PeriodTraffic, Pedestrians).
+    m_city->enabled = cityEnabled && !periodStreetLife(*m_world);
     city::CityInput in;
     in.clock = m_body->clock();
     in.player = m_playerCar ? m_playerCar->current.position : m_player->feet();

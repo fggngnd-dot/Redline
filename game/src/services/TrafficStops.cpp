@@ -85,6 +85,8 @@ std::string EmergencyServices::stopCarText(const PlayerStatus& player, float tim
 ServiceUnit* EmergencyServices::spawnPatrol(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time)
 {
     // A car from the nearest station with one to spare (patrols come out of the same finite rosters).
+    if (policeOnFoot())
+        return nullptr; // the gaslight city's patrolmen walk their beats
     const auto& all = services::stations(w);
     int best = -1;
     float bestD = 1e30f;
@@ -260,7 +262,7 @@ void EmergencyServices::stageSpeedTrap(const World& w, TrafficSystem& traffic, c
 {
     const glm::vec3 f = player.car ? player.car->current.rotation * glm::vec3(0, 0, 1) : player.aimDirection;
     const pursuit::BlockPoint p = pursuit::blockPoint(w, xz(player.feet), glm::vec2(f.x, f.z) * 10.0f, blocks);
-    if (!p.found)
+    if (!p.found || !hasRadarInYear())
         return;
     auto u = std::make_unique<ServiceUnit>();
     u->id = m_nextUnit++;
