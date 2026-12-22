@@ -340,6 +340,8 @@ add_library(RedlineGame STATIC
     src/underground/Underground.cpp
     src/underground/Underground.h
     src/underground/UndergroundMeshes.cpp
+    src/underground/UgBuild.cpp
+    src/underground/UndergroundCity.cpp
     src/underground/UndergroundSystem.cpp
     src/underground/UndergroundSystem.h
     src/underground/UndergroundView.cpp

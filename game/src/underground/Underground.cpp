@@ -1,4 +1,5 @@
 #include "underground/Underground.h"
+#include "underground/UgBuild.h"
 
 #include "GroundMeshes.h"
 #include "Random.h"
@@ -69,19 +70,7 @@ namespace {
 
 Box box(glm::vec3 lo, glm::vec3 hi) { return {glm::min(lo, hi), glm::max(lo, hi)}; }
 
-void finish(Site& s)
-{
-    Box e{glm::vec3(1e9f), glm::vec3(-1e9f)};
-    auto grow = [&](const Box& b) {
-        e.lo = glm::min(e.lo, b.lo);
-        e.hi = glm::max(e.hi, b.hi);
-    };
-    for (const Room& r : s.rooms)
-        grow(r.box);
-    for (const Box& c : s.cuts)
-        grow(box({c.lo.x, -0.5f, c.lo.z}, {c.hi.x, 3.0f, c.hi.z}));
-    s.extent = e;
-}
+void finish(Site& s) { build::finishSite(s); }
 
 } // namespace
 
@@ -394,6 +383,9 @@ struct WorldSites {
     std::once_flag bunkerOnce;
     BunkerSpot bunker;
     std::unique_ptr<Site> bunkerSite;
+    std::once_flag cityOnce;
+    std::vector<Site> city;              // the city's hand-placed sites (UndergroundCity.cpp)
+    std::vector<glm::vec4> deep;         // world x/z rectangles of their rooms below the lake's level
 };
 
 WorldSites& sitesFor(const World& w)
@@ -415,6 +407,20 @@ const BunkerSpot& bunkerSpot(const World& w, WorldSites& ws)
             ws.bunkerSite = std::make_unique<Site>(makeBunker(w, ws.bunker.origin, ws.bunker.turn));
     });
     return ws.bunker;
+}
+
+const std::vector<Site>& citySites(const World& w, WorldSites& ws)
+{
+    std::call_once(ws.cityOnce, [&] {
+        ws.city = build::makeCitySites(w);
+        for (const Site& s : ws.city)
+            for (const Room& r : s.rooms) {
+                const redline::Bounds b = s.worldBox(r.box);
+                if (b.min.y < kWaterLevel + 0.3f)
+                    ws.deep.push_back({b.min.x - 0.6f, b.min.z - 0.6f, b.max.x + 0.6f, b.max.z + 0.6f});
+            }
+    });
+    return ws.city;
 }
 
 std::vector<Site> makeSites(const World& w, int bx, int bz)
@@ -454,12 +460,48 @@ const std::vector<Site>& sitesInBlock(const World& w, int bx, int bz)
     auto made = std::make_unique<std::vector<Site>>(makeSites(w, bx, bz));
     if (bs.found && bs.bx == bx && bs.bz == bz)
         made->push_back(*ws.bunkerSite);
+    for (const Site& c : citySites(w, ws))
+        if (w.blockX(c.origin.x) == bx && w.blockZ(c.origin.z) == bz)
+            made->push_back(c);
     std::lock_guard<std::mutex> g(ws.lock);
     auto& slot = ws.blocks[key];
     if (!slot)
         slot = std::move(made);
     lastWorld = &w, lastKey = w.settings().key(), lastBlock = key, last = slot.get();
     return *last;
+}
+
+const Site* citySite(const World& w, SiteKind kind)
+{
+    WorldSites& ws = sitesFor(w);
+    for (const Site& c : citySites(w, ws))
+        if (c.kind == kind)
+            for (const Site& s : sitesInBlock(w, w.blockX(c.origin.x), w.blockZ(c.origin.z)))
+                if (s.id == c.id)
+                    return &s;
+    return nullptr;
+}
+
+bool deepBelowSea(const World& w, glm::vec2 p)
+{
+    WorldSites& ws = sitesFor(w);
+    citySites(w, ws);
+    for (const glm::vec4& r : ws.deep)
+        if (p.x >= r.x && p.x <= r.z && p.y >= r.y && p.y <= r.w)
+            return true;
+    return false;
+}
+
+bool deepNear(const World& w, glm::vec2 p, float radius)
+{
+    WorldSites& ws = sitesFor(w);
+    citySites(w, ws);
+    for (const glm::vec4& r : ws.deep) {
+        const glm::vec2 q = glm::clamp(p, glm::vec2(r.x, r.y), glm::vec2(r.z, r.w));
+        if (glm::length(q - p) < radius)
+            return true;
+    }
+    return false;
 }
 
 const Site* bunker(const World& w)
@@ -476,8 +518,8 @@ const Site* bunker(const World& w)
 
 void sitesNear(const World& w, glm::vec2 p, float radius, std::vector<const Site*>& out)
 {
-    // A site's way in is in its block; its rooms reach at most ~40 m from there.
-    const float reach = radius + 40.0f;
+    // A site's way in is in its block; its rooms reach at most ~70 m from there (the speakeasy's coal tunnel).
+    const float reach = radius + 70.0f;
     const int bx0 = w.blockX(p.x - reach), bx1 = w.blockX(p.x + reach);
     const int bz0 = w.blockZ(p.y - reach), bz1 = w.blockZ(p.y + reach);
     const int maxBlock = w.settings().chunksPerSide * w.settings().blocksPerChunk - 1;
@@ -547,7 +589,7 @@ bool keepClear(const World& w, glm::vec2 p, float pad)
         for (int dz = -1; dz <= 1; ++dz)
             for (int dx = -1; dx <= 1; ++dx) {
                 const int x = bx + dx, z = bz + dz;
-                if (x < 0 || z < 0 || x > maxBlock || z > maxBlock || w.blockKind(x, z) != BlockKind::Rural)
+                if (x < 0 || z < 0 || x > maxBlock || z > maxBlock)
                     continue;
                 for (const Site& s : sitesInBlock(w, x, z))
                     for (const Box& c : s.cuts) {

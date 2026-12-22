@@ -14,7 +14,8 @@ game/src/gear/GearProps.cpp: "metal" = Metal, "led" = glowing) and Cycles bakes 
 occlusion into a vertex colour. Glass is drawn opaque: a jar's colour is what's inside it.
 
 Committed output: assets/models/underground/underground_kit.gltf + .bin, so fresh clones
-build without Blender.
+build without Blender. With --kit city, the city cellars' kit instead (city_kit.gltf: kegs, a
+sectional boiler, a cash register, an upright piano, bottles), for Kelly's Tap and its speakeasy.
 """
 import math
 import os
@@ -27,7 +28,8 @@ from mathutils import Matrix, Vector
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 OUT = argv[0] if argv else "underground_out"
 PREVIEW = argv[argv.index("--preview") + 1] if "--preview" in argv else None
-ONLY = set(a for a in argv[1:] if not a.startswith("--") and not a.endswith(".png"))
+KIT = argv[argv.index("--kit") + 1] if "--kit" in argv else "underground"
+ONLY = set(a for a in argv[1:] if not a.startswith("--") and not a.endswith(".png") and a != KIT)
 BAKE = "--nobake" not in argv
 
 TAU = math.tau
@@ -351,9 +353,9 @@ def join(objs, name):
 ITEMS = []
 
 
-def item(name):
+def item(name, kit="underground"):
     def wrap(fn):
-        ITEMS.append((name, fn))
+        ITEMS.append((name, fn, kit))
         return fn
     return wrap
 
@@ -481,6 +483,28 @@ def palette():
     P["copper"] = mat("metal_copper", (0.72, 0.42, 0.25), 0.4, 1.0)
     P["doorgrey"] = mat("paint_door_grey", (0.17, 0.20, 0.17), 0.55)
     P["batt"] = mat("plastic_battery", (0.08, 0.08, 0.09), 0.5)
+    # The city cellars' kit.
+    P["oak"] = mat("wood_keg_oak", (0.40, 0.27, 0.16), 0.75)
+    P["oakend"] = mat("wood_keg_end", (0.36, 0.24, 0.14), 0.8)
+    P["stavegap"] = mat("wood_stave_gap", (0.16, 0.10, 0.06), 0.9)
+    P["hoop"] = mat("metal_hoop_iron", (0.20, 0.19, 0.18), 0.6, 1.0)
+    P["castiron"] = mat("metal_cast_iron", (0.16, 0.16, 0.16), 0.7, 1.0)
+    P["castdark"] = mat("paint_stove_black", (0.07, 0.07, 0.07), 0.55)
+    P["brass"] = mat("metal_brass", (0.78, 0.60, 0.30), 0.3, 1.0)
+    P["nickel"] = mat("metal_nickel", (0.78, 0.77, 0.74), 0.25, 1.0)
+    P["ivory"] = mat("key_ivory", (0.88, 0.85, 0.76), 0.35)
+    P["ebony"] = mat("key_ebony", (0.04, 0.035, 0.03), 0.3)
+    P["mahogany"] = mat("wood_mahogany", (0.26, 0.11, 0.07), 0.35)
+    P["felt"] = mat("cloth_felt_red", (0.45, 0.06, 0.06), 0.95)
+    P["amber"] = mat("glass_amber", (0.42, 0.20, 0.06), 0.08)
+    P["darkamber"] = mat("glass_dark_amber", (0.20, 0.08, 0.03), 0.08)
+    P["flint"] = mat("glass_flint", (0.62, 0.66, 0.62), 0.05)
+    P["bgreen"] = mat("glass_bottle_green", (0.10, 0.24, 0.12), 0.08)
+    P["aqua"] = mat("glass_aqua", (0.42, 0.58, 0.54), 0.06)
+    P["cork"] = mat("cork", (0.55, 0.42, 0.28), 0.9)
+    P["foilred"] = mat("foil_red", (0.55, 0.08, 0.06), 0.35, 1.0)
+    P["foilgold"] = mat("foil_gold", (0.72, 0.58, 0.28), 0.3, 1.0)
+    P["glasscase"] = mat("glass_case_window", (0.30, 0.33, 0.33), 0.05)
     return P
 
 
@@ -699,7 +723,7 @@ for _n, _f, _lv in (("tomato", "tomato", 0.11), ("peach", "peach", 0.115), ("bea
                     ("beet", "beet", 0.11), ("pear", "pear", 0.114)):
     def _mk(n=_n, f=_f, lv=_lv):
         return jar("jar_" + n, f, lv)
-    ITEMS.append(("jar_" + _n, _mk))
+    ITEMS.append(("jar_" + _n, _mk, "underground"))
 
 
 @item("lantern")
@@ -986,13 +1010,328 @@ def steel_door():
     return [join(parts, "steel_door")]
 
 
+# --- The city cellars' kit (--kit city): Kelly's Tap and its speakeasy ----------------------
+
+
+def keg_body(axis):
+    """A wooden quarter-barrel of beer (0.58 m long, 0.48 m across the bilge): oak staves with dark
+    joints, six iron hoops, chimes at each end, the bung on the belly, the tap hole in one head."""
+    L, rb, re = 0.58, 0.245, 0.215
+    prof = []
+    n = 14
+    for i in range(n + 1):
+        t = i / n
+        r = re + (rb - re) * math.sin(math.pi * t)
+        prof.append((r, L * t))
+    parts = []
+    if axis == "z":
+        body = lathe(P["oak"], [(0.0, 0.0), (re - 0.012, 0.0)] + prof + [(re - 0.012, L), (0.0, L)], axis="z", sign=1, verts=28)
+        parts.append(body)
+        def ring_at(t, w, dr, m):
+            r = re + (rb - re) * math.sin(math.pi * t) + dr
+            return lathe(P[m], [(r - 0.003, L * t - w / 2), (r, L * t - w / 2), (r, L * t + w / 2), (r - 0.003, L * t + w / 2)],
+                         axis="z", sign=1, verts=28, cap=False)
+        for t in (0.03, 0.14, 0.33, 0.67, 0.86, 0.97):
+            parts.append(ring_at(t, 0.028 if t in (0.03, 0.97) else 0.022, 0.004, "hoop"))
+        # Stave joints: thin dark lines down the belly.
+        for k in range(16):
+            a = TAU * k / 16
+            pts = []
+            for i in range(n + 1):
+                t = i / n
+                r = re + (rb - re) * math.sin(math.pi * t) + 0.0008
+                pts.append((math.cos(a) * r, math.sin(a) * r, L * t))
+            parts.append(ribbon(P["stavegap"], pts, 0.004, 0.0006, up=(math.cos(a), math.sin(a), 0)))
+        # The heads: set in below the chimes, the tap hole bush in the top one.
+        parts.append(cyl(P["oakend"], (0, 0, 0.012), re - 0.012, 0.004, verts=28))
+        parts.append(cyl(P["oakend"], (0, 0, L - 0.012), re - 0.012, 0.004, verts=28))
+        parts.append(cyl(P["brass"], (0.06, 0.0, L - 0.008), 0.022, 0.01, verts=14))
+        parts.append(cyl(P["cork"], (0.06, 0.0, L - 0.003), 0.014, 0.004, verts=12))
+        # The bung, on the belly.
+        parts.append(cyl(P["cork"], (0, -rb - 0.002, L / 2), 0.022, 0.012, verts=14, rot=along("y")))
+        return parts
+    return parts
+
+
+@item("keg_upright", kit="city")
+def keg_upright():
+    """A quarter-barrel stood on end, as delivered."""
+    return [join(keg_body("z"), "keg_upright")]
+
+
+@item("keg", kit="city")
+def keg():
+    """A quarter-barrel on its side in the rack: its head toward the front (-Y), the bung on top."""
+    parts = keg_body("z")
+    o = join(parts, "keg")
+    # Lay it down: its axis from Blender z to -y (the tap head facing front), bung up, foot on the floor.
+    o.rotation_euler = (math.pi / 2, 0, 0)
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.transform_apply(rotation=True)
+    me = o.data
+    lo_z = min(v.co.z for v in me.vertices)
+    mid_y = (min(v.co.y for v in me.vertices) + max(v.co.y for v in me.vertices)) / 2
+    for v in me.vertices:
+        v.co.z -= lo_z
+        v.co.y -= mid_y
+    return [o]
+
+
+@item("boiler", kit="city")
+def boiler():
+    """A 1910s round-top sectional cast-iron boiler (our own design on the pattern of the era's
+    house and saloon boilers): seven sections on a brick-lined ash pit base, the front section with
+    an arched firing door and a draught door below, a water gauge glass, a steam gauge, try cocks,
+    the smoke hood at the back, and the steam header across the top. 1.05 x 1.75 x 1.45 m, front -Y."""
+    W, D, H = 1.05, 1.75, 1.45
+    parts = []
+    # The base: a plinth with its ash-pit front.
+    parts.append(box(P["castiron"], (0, 0, 0.11), (W + 0.06, D + 0.04, 0.22), bevel=0.01))
+    # The sections: round-topped slabs with gaps between, each with a rib round its edge.
+    def outline(w, h, z0):
+        pts = [(-w / 2, z0), (w / 2, z0), (w / 2, z0 + h - w / 2)]
+        pts += arc(0, z0 + h - w / 2, w / 2, 0, math.pi, 16)[1:-1]
+        pts += [(-w / 2, z0 + h - w / 2)]
+        return pts
+    nsec = 7
+    pitch = (D - 0.06) / nsec
+    for k in range(nsec):
+        y = -D / 2 + 0.03 + pitch * (k + 0.5)
+        parts.append(profile_extrude(P["castiron"], outline(W, H - 0.22, 0.22), pitch - 0.018, center=(0, y, 0), plane="xz",
+                                     bevel=0.008))
+        parts.append(profile_extrude(P["castiron"], outline(W + 0.03, H - 0.21, 0.215), 0.03, center=(0, y + pitch / 2 - 0.02, 0),
+                                     plane="xz", bevel=0.006))
+    # The front section: a heavier plate, the doors.
+    fy = -D / 2 - 0.01
+    parts.append(profile_extrude(P["castdark"], outline(W + 0.05, H - 0.2, 0.2), 0.05, center=(0, fy, 0), plane="xz", bevel=0.01))
+    door = [(-0.2, 0.62), (0.2, 0.62), (0.2, 0.86)] + arc(0, 0.86, 0.2, 0, math.pi, 12)[1:-1] + [(-0.2, 0.86)]
+    parts.append(profile_extrude(P["castiron"], door, 0.04, center=(0, fy - 0.04, 0), plane="xz", bevel=0.006))
+    parts.append(profile_extrude(P["castdark"], [(x * 0.82, 0.62 + (z - 0.62) * 0.82) for (x, z) in door], 0.01,
+                                 center=(0, fy - 0.062, 0.02), plane="xz", bevel=0.002))
+    # Its latch and hinge knuckles, the spin damper (a disc with slots).
+    parts.append(box(P["nickel"], (0.17, fy - 0.075, 0.82), (0.12, 0.02, 0.025), bevel=0.004))
+    for z in (0.68, 0.94):
+        parts.append(cyl(P["castiron"], (-0.215, fy - 0.05, z), 0.018, 0.07, verts=10))
+    parts.append(cyl(P["castiron"], (0, fy - 0.06, 0.82), 0.07, 0.02, verts=20, rot=along("y")))
+    for k in range(6):
+        a = TAU * k / 6
+        parts.append(box(P["castdark"], (math.cos(a) * 0.04, fy - 0.072, 0.82 + math.sin(a) * 0.04), (0.015, 0.004, 0.03),
+                         rot=(0, -a, 0), bevel=0.0))
+    # The ash-pit (draught) door, with its chain-worked flap.
+    parts.append(box(P["castiron"], (0, fy - 0.04, 0.33), (0.42, 0.04, 0.2), bevel=0.006))
+    parts.append(box(P["castdark"], (0, fy - 0.065, 0.33), (0.3, 0.01, 0.1), bevel=0.002))
+    parts.append(box(P["nickel"], (0.16, fy - 0.07, 0.33), (0.06, 0.02, 0.02), bevel=0.003))
+    # The water column: gauge glass between brass cocks, three try cocks, on the right of the front.
+    gx = W / 2 - 0.08
+    parts.append(cyl(P["castiron"], (gx, fy - 0.07, 1.05), 0.025, 0.42, verts=12))
+    parts.append(cyl(P["aqua"], (gx + 0.06, fy - 0.07, 1.08), 0.009, 0.22, verts=10))
+    for z in (0.96, 1.2):
+        parts.append(box(P["brass"], (gx + 0.035, fy - 0.07, z), (0.06, 0.02, 0.02), bevel=0.003))
+        parts.append(cyl(P["brass"], (gx + 0.06, fy - 0.07, z), 0.014, 0.03, verts=10))
+    for z in (0.95, 1.05, 1.15):
+        parts.append(cyl(P["brass"], (gx - 0.04, fy - 0.08, z), 0.008, 0.05, verts=8, rot=along("y")))
+    # The steam gauge on its pigtail, at the top of the front.
+    parts.append(tube(P["brass"], [(0.0, fy + 0.02, H - 0.02), (0.0, fy - 0.03, H + 0.04), (0.0, fy - 0.06, H + 0.1)], 0.006,
+                      smooth_curve=True))
+    parts.append(cyl(P["brass"], (0.0, fy - 0.08, H + 0.16), 0.07, 0.03, verts=24, rot=along("y")))
+    parts.append(cyl(P["dial"], (0.0, fy - 0.096, H + 0.16), 0.06, 0.004, verts=24, rot=along("y")))
+    parts.append(box(P["black"], (0.02, fy - 0.1, H + 0.17), (0.045, 0.002, 0.003), rot=(0, 0.5, 0), bevel=0.0))
+    # The steam header along the top, two risers to the mains; the safety valve.
+    parts.append(cyl(P["castiron"], (0, 0, H + 0.08), 0.06, D - 0.2, verts=16, rot=along("y")))
+    for y in (-0.45, 0.45):
+        parts.append(cyl(P["castiron"], (0, y, H + 0.03), 0.045, 0.1, verts=14))
+    parts.append(cyl(P["brass"], (0.18, -0.2, H + 0.08), 0.025, 0.16, verts=12))
+    parts.append(cyl(P["brass"], (0.18, -0.2, H + 0.18), 0.04, 0.04, verts=14))
+    # The smoke hood at the back and its collar for the flue.
+    parts.append(box(P["castiron"], (0, D / 2 + 0.06, H - 0.25), (0.6, 0.14, 0.4), bevel=0.02))
+    parts.append(cyl(P["castiron"], (0, D / 2 + 0.06, H - 0.02), 0.17, 0.12, verts=24))
+    # Clean-out plugs down the side.
+    for k in range(nsec):
+        y = -D / 2 + 0.03 + pitch * (k + 0.5)
+        for sx in (-1, 1):
+            parts.append(cyl(P["castdark"], (sx * (W / 2 + 0.012), y, 0.45), 0.035, 0.02, verts=8, rot=along("x")))
+    o = join(parts, "boiler")
+    return [o]
+
+
+@item("cash_register", kit="city")
+def cash_register():
+    """A 1910s brass cash register (our own design on the era's pattern): an embossed brass case on a
+    mahogany cash drawer, four rows of keys with white tops, the crank on the right, and the glass
+    window on top where the sale's tabs pop up for the customer. 0.42 x 0.44 x 0.55 m. Its keys face
+    the bartender (-Y)."""
+    parts = []
+    # The drawer and its base.
+    parts.append(box(P["mahogany"], (0, 0, 0.07), (0.42, 0.44, 0.14), bevel=0.006))
+    parts.append(box(P["brass"], (0, -0.222, 0.07), (0.1, 0.008, 0.03), bevel=0.003))
+    # The case: a sloped keyboard front, the body, a curved top with the window.
+    body = [(-0.2, 0.0), (0.2, 0.0), (0.2, 0.3), (0.12, 0.36), (-0.06, 0.36), (-0.2, 0.18)]
+    parts.append(profile_extrude(P["brass"], body, 0.4, center=(0, 0, 0.14), plane="yz", bevel=0.008))
+    # Scrollwork panels (raised) on the sides.
+    for sx in (-1, 1):
+        parts.append(profile_extrude(P["brass"], [(y * 0.8, 0.02 + z * 0.75) for (y, z) in body], 0.006, center=(sx * 0.203, 0.01, 0.16),
+                                     plane="yz", bevel=0.002))
+        for k in range(5):
+            parts.append(torus(P["brass"], (sx * 0.207, -0.06 + 0.05 * k, 0.28), 0.018, 0.0025, rot=along("x"), major=16, minor=4))
+    # The keys: four rows up the slope.
+    for row in range(4):
+        y = -0.18 + row * 0.035
+        z = 0.14 + 0.18 * (1 - (y + 0.2) / 0.14) * 0.0 + 0.19 + row * 0.03
+        for k in range(7):
+            x = -0.15 + k * 0.05
+            parts.append(cyl(P["nickel"], (x, y, z), 0.004, 0.04, verts=8))
+            parts.append(cyl(P["ivory"], (x, y, z + 0.022), 0.014, 0.006, verts=14))
+    # The window on top and its tabs.
+    parts.append(box(P["glasscase"], (0, 0.03, 0.56), (0.28, 0.12, 0.09), bevel=0.004))
+    parts.append(box(P["brass"], (0, 0.03, 0.61), (0.32, 0.14, 0.02), bevel=0.006))
+    for k, x in enumerate((-0.08, 0.0, 0.08)):
+        parts.append(box(P["dial"], (x, 0.03, 0.56 if k != 1 else 0.58), (0.05, 0.004, 0.035), bevel=0.0))
+    # The crank on the right side.
+    parts.append(cyl(P["nickel"], (0.215, 0.05, 0.3), 0.02, 0.03, verts=12, rot=along("x")))
+    parts.append(tube(P["nickel"], [(0.23, 0.05, 0.3), (0.24, 0.05, 0.22), (0.24, -0.04, 0.18)], 0.007, smooth_curve=True))
+    parts.append(cyl(P["mahogany"], (0.265, -0.04, 0.18), 0.012, 0.05, verts=10, rot=along("x")))
+    return [join(parts, "cash_register")]
+
+
+@item("piano", kit="city")
+def piano():
+    """An upright piano of about 1905 (our own design on the pattern of the era's uprights): a
+    mahogany case with a fallboard, the keys (52 ivory, 36 ebony), the music desk, fluted pilasters on
+    the key bed's ends, carved legs on toe blocks, two brass pedals, candle brackets. 1.5 x 0.62 x
+    1.32 m, keyboard toward the front (-Y), origin at its foot in the middle."""
+    W, D, H = 1.5, 0.62, 1.32
+    parts = []
+    back = D / 2
+    parts.append(box(P["mahogany"], (0, back - 0.17, H / 2), (W, 0.34, H), bevel=0.008))                     # the case
+    parts.append(box(P["mahogany"], (0, back - 0.17, H + 0.02), (W + 0.04, 0.38, 0.04), bevel=0.01))          # the lid
+    parts.append(box(P["mahogany"], (0, back - 0.17, 0.05), (W, 0.36, 0.1), bevel=0.004))                    # the bottom board's plinth
+    # The upper front panel: two raised panels and a carved centre.
+    for x in (-0.38, 0.38):
+        parts.append(box(P["mahogany"], (x, back - 0.345, 1.05), (0.6, 0.02, 0.36), bevel=0.01))
+    parts.append(box(P["felt"], (0, back - 0.345, 1.05), (0.12, 0.01, 0.3), bevel=0.003))
+    # The key bed, the keys, the fallboard (open, standing back against the case).
+    kz = 0.72
+    parts.append(box(P["mahogany"], (0, -D / 2 + 0.16, kz - 0.04), (W, 0.3, 0.08), bevel=0.005))
+    white_w = (W - 0.2) / 52
+    for k in range(52):
+        x = -(W - 0.2) / 2 + white_w * (k + 0.5)
+        parts.append(box(P["ivory"], (x, -D / 2 + 0.1, kz + 0.012), (white_w - 0.0015, 0.15, 0.022), bevel=0.0008, segs=1))
+    pattern = [1, 1, 0, 1, 1, 1, 0]  # black keys after each white in an octave (A0 starts: A, B, C...)
+    start = 5  # A sits at index 5 in C-based pattern [C D E F G A B]
+    cpat = [1, 1, 0, 1, 1, 1, 0]
+    for k in range(51):
+        note = (start + k) % 7
+        if cpat[note]:
+            x = -(W - 0.2) / 2 + white_w * (k + 1)
+            parts.append(box(P["ebony"], (x, -D / 2 + 0.13, kz + 0.032), (white_w * 0.55, 0.095, 0.02), bevel=0.001, segs=1))
+    parts.append(box(P["mahogany"], (0, -D / 2 + 0.235, kz + 0.07), (W - 0.18, 0.025, 0.12), bevel=0.006))   # the fallboard, open
+    parts.append(box(P["felt"], (0, -D / 2 + 0.17, kz + 0.03), (W - 0.2, 0.012, 0.012), bevel=0.0))
+    # The cheeks either side of the keys.
+    for sx in (-1, 1):
+        parts.append(box(P["mahogany"], (sx * (W / 2 - 0.05), -D / 2 + 0.16, kz + 0.04), (0.1, 0.3, 0.12), bevel=0.012))
+    # The music desk: a ledge and a fretwork board.
+    parts.append(box(P["mahogany"], (0, back - 0.37, 0.86), (0.7, 0.06, 0.02), bevel=0.004))
+    parts.append(box(P["mahogany"], (0, back - 0.355, 0.95), (0.7, 0.012, 0.2), bevel=0.003))
+    # The legs: turned columns from the key bed down to toe blocks, the lower panel and the pedals.
+    for sx in (-1, 1):
+        x = sx * (W / 2 - 0.07)
+        parts.append(lathe(P["mahogany"], [(0.0, 0.08), (0.04, 0.08), (0.035, 0.2), (0.045, 0.32), (0.03, 0.5), (0.04, 0.62),
+                                            (0.04, kz - 0.08), (0.0, kz - 0.08)], center=(x, -D / 2 + 0.1, 0), axis="z", sign=1, verts=14))
+        parts.append(box(P["mahogany"], (x, -D / 2 + 0.16, 0.04), (0.09, 0.32, 0.08), bevel=0.01))
+    parts.append(box(P["mahogany"], (0, back - 0.34, 0.36), (W - 0.24, 0.02, 0.48), bevel=0.008))
+    for x in (-0.07, 0.07):
+        parts.append(tube(P["brass"], [(x, back - 0.34, 0.1), (x, back - 0.43, 0.1), (x * 1.3, back - 0.52, 0.11)], 0.009, verts=8))
+    # Candle brackets on the upper panel (unlit: brass cups).
+    for sx in (-1, 1):
+        parts.append(tube(P["brass"], [(sx * 0.62, back - 0.35, 1.05), (sx * 0.66, back - 0.45, 1.06), (sx * 0.68, back - 0.5, 1.1)],
+                          0.005, verts=6, smooth_curve=True))
+        parts.append(cyl(P["brass"], (sx * 0.68, back - 0.5, 1.12), 0.02, 0.03, verts=12))
+    o = join(parts, "piano")
+    return [o]
+
+
+def bottle(name, profile, glass, label=None, cap="cork", square=False, label_h=(0.05, 0.12)):
+    """A bottle from its outline [(radius, height)], plain paper labels (no names, no marks)."""
+    parts = []
+    if square:
+        w = profile[1][0] * 2
+        h = profile[-3][1]
+        parts.append(box(P[glass], (0, 0, h / 2), (w, w, h), bevel=0.008, segs=2))
+        parts.append(lathe(P[glass], [(0.0, h), (w * 0.4, h), (0.012, h + 0.04), (0.012, profile[-1][1])], axis="z", sign=1, verts=14))
+    else:
+        parts.append(lathe(P[glass], [(0.0, 0.0)] + profile + [(0.0, profile[-1][1])], axis="z", sign=1, verts=20))
+    top = profile[-1][1]
+    if cap == "cork":
+        parts.append(cyl(P["cork"], (0, 0, top + 0.008), 0.0115, 0.018, verts=12))
+    elif cap == "foil":
+        parts.append(cyl(P["foilred"], (0, 0, top - 0.015), 0.0135, 0.04, verts=12))
+    else:
+        parts.append(cyl(P["foilgold"], (0, 0, top - 0.012), 0.0135, 0.034, verts=12))
+    if label:
+        z0, z1 = label_h
+        if square:
+            w = profile[1][0] * 2
+            parts.append(box(P[label], (0, -w / 2 - 0.0008, (z0 + z1) / 2), (w * 0.8, 0.0012, z1 - z0), bevel=0.0))
+        else:
+            r = max(rr for (rr, zz) in profile if zz <= z1 + 0.06) + 0.0008
+            seg = []
+            for i in range(9):
+                a = -math.pi / 2 - 0.9 + 1.8 * i / 8
+                seg.append((math.cos(a) * r, math.sin(a) * r))
+            me_pts = [(x, y) for (x, y) in seg]
+            # A curved strip: a ribbon round the front at mid-height.
+            pts = [(x, y, (z0 + z1) / 2) for (x, y) in me_pts]
+            parts.append(ribbon(P[label], pts, z1 - z0, 0.0008, up=(0, 0, 1)))
+    return [join(parts, name)]
+
+
+@item("bottle_rye", kit="city")
+def bottle_rye():
+    prof = [(0.036, 0.0), (0.038, 0.004), (0.038, 0.19), (0.034, 0.215), (0.016, 0.245), (0.0125, 0.255), (0.0125, 0.3),
+            (0.0145, 0.305), (0.0145, 0.315)]
+    return bottle("bottle_rye", prof, "amber", "labelcream", "cork", label_h=(0.07, 0.15))
+
+
+@item("bottle_gin", kit="city")
+def bottle_gin():
+    prof = [(0.0, 0.0), (0.033, 0.0), (0.033, 0.21), (0.013, 0.26), (0.013, 0.285)]
+    return bottle("bottle_gin", prof, "flint", "labelgreen", "gold", square=True, label_h=(0.08, 0.15))
+
+
+@item("bottle_brandy", kit="city")
+def bottle_brandy():
+    prof = [(0.04, 0.0), (0.043, 0.006), (0.045, 0.09), (0.04, 0.135), (0.017, 0.17), (0.0125, 0.18), (0.0125, 0.225),
+            (0.0145, 0.23)]
+    return bottle("bottle_brandy", prof, "darkamber", "labelred", "foil", label_h=(0.04, 0.1))
+
+
+@item("bottle_square", kit="city")
+def bottle_square():
+    prof = [(0.0, 0.0), (0.028, 0.0), (0.028, 0.18), (0.012, 0.21), (0.012, 0.235)]
+    return bottle("bottle_square", prof, "aqua", "labelcream", "cork", square=True, label_h=(0.06, 0.13))
+
+
+@item("bottle_green", kit="city")
+def bottle_green():
+    prof = [(0.036, 0.0), (0.037, 0.005), (0.037, 0.2), (0.03, 0.23), (0.014, 0.26), (0.012, 0.3), (0.013, 0.305)]
+    return bottle("bottle_green", prof, "bgreen", "labelcream", "foil", label_h=(0.06, 0.13))
+
+
+@item("bottle_clear", kit="city")
+def bottle_clear():
+    prof = [(0.03, 0.0), (0.031, 0.004), (0.031, 0.15), (0.024, 0.18), (0.011, 0.21), (0.011, 0.24), (0.0125, 0.245)]
+    return bottle("bottle_clear", prof, "flint", "labelblue", "cork", label_h=(0.04, 0.1))
+
+
 def main():
     global P
     reset()
     P = palette()
     built = []
-    for name, fn in ITEMS:
-        if ONLY and name not in ONLY:
+    for name, fn, kit in ITEMS:
+        if kit != KIT or (ONLY and name not in ONLY):
             continue
         objs = fn()
         built += objs
@@ -1006,7 +1345,7 @@ def main():
         for o in built:
             o.hide_render = False
     os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, "underground_kit.gltf")
+    path = os.path.join(OUT, KIT + "_kit.gltf")
     for s in bpy.context.selected_objects:
         s.select_set(False)
     for o in built:

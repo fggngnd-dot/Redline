@@ -21,6 +21,15 @@
 //     room, stores with a locked cage, and an escape ladder to a hatch in the
 //     woods. Dark until you start the generator. A hideout: with the blast door
 //     shut the police can't see or follow you.
+//   * Kelly's Tap (Pilsner, Shy Town): a corner tavern's cellars, dug in 1911
+//     and used ever since. Steel sidewalk doors over a steep stair into the
+//     vault under the pavement, the beer cellar (kegs, the cooler, copper beer
+//     lines up to the taps), the boiler room and the storeroom. Behind a shelf
+//     unit that swings out on hidden hinges, a passage to a steel door with a
+//     peephole, and the speakeasy that ran through Prohibition: bar, back bar,
+//     booths, a piano, and a low door to a coal tunnel that comes up through a
+//     coal hole on the next street. With the shelf swung back nobody upstairs
+//     knows you're there.
 //
 // Everything here is cheap and safe to call from several threads (the chunk
 // builders run on background threads); sites are made on demand per block and
@@ -48,6 +57,7 @@ namespace sandbox::underground {
 enum class SiteKind : uint8_t {
     StormCellar,
     Bunker,
+    Speakeasy, // a tavern's cellars, with the Prohibition bar hidden behind them
 };
 
 // A box in the site's own frame.
@@ -63,7 +73,9 @@ enum class LightKind : uint8_t {
     None,
     Lantern,  // a kerosene lantern: warm, flickers; lit by hand
     Tube,     // a fluorescent fitting: cold white, needs the generator
-    Emergency // a battery lamp: dim red, always on
+    Emergency, // a battery lamp: dim red, always on
+    Bulb,      // a bare bulb on the mains: warm, always on
+    Sconce,    // a shaded wall light (the speakeasy's): amber, always on
 };
 
 struct Room {
@@ -76,6 +88,8 @@ enum class DoorKind : uint8_t {
     Hinged,     // an ordinary steel door
     Blast,      // a bunker's blast door: 300 mm of steel and concrete, slow
     Hatch,      // a lid in the ground over a ladder
+    Pavement,   // one of a pair of steel leaves flush in the sidewalk, over a stair
+    Shelf,      // a shelf unit on hidden hinges: a door nobody knows is there
 };
 
 // A door leaf, closed: a slab from `hinge` along `across` (its width) and `up`
@@ -91,6 +105,7 @@ struct Door {
     bool startsOpen = false;
     glm::vec3 handle{0.0f};      // where you stand to work it (either side within reach)
     glm::vec3 colour{0.5f};
+    uint8_t look = 0;            // Hinged: 0 steel, 1 oak planks on steel with a peephole, 2 panelled to match a wainscot
 };
 
 struct Lamp {
@@ -130,6 +145,9 @@ struct Site {
     std::vector<LootSpot> loot;
     glm::vec3 generator{0.0f}; // where its generator's starter is (bunker), else 0
     glm::vec3 lantern{0.0f};   // the lantern you light by hand (cellar), else 0
+    bool paved = false;        // its holes go through the sidewalk, not just the earth
+    int secretDoor = -1;       // the hidden door: shut, the rooms from `hiddenFrom` on are nobody's business
+    int hiddenFrom = -1;
     Box extent;                // everything, built and dug (local)
 
     // Local <-> world.
@@ -154,6 +172,12 @@ void sitesNear(const World& world, glm::vec2 p, float radius, std::vector<const 
 const Site* siteAround(const World& world, const glm::vec3& p, int* room = nullptr);
 // The one bunker (nullptr in a world without one, e.g. Springfield).
 const Site* bunker(const World& world);
+// The city's sites are few and placed by hand (UndergroundCity.cpp): the first of a kind, or nullptr.
+const Site* citySite(const World& world, SiteKind kind);
+// Rooms dug below the lake's level (the city's cellars are): the sea plane gets a hole over them, and
+// nobody swims there. World::dugBelowSea / dugNear ask these.
+bool deepBelowSea(const World& world, glm::vec2 p);
+bool deepNear(const World& world, glm::vec2 p, float radius);
 // How far below the ground anything is dug at p (0: nothing). For the
 // fell-through-the-world rescue and the water.
 float dugDepth(const World& world, glm::vec2 p);

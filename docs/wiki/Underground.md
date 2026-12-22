@@ -2,8 +2,9 @@
 
 ![The Halloway Hill bunker's hall with the generator running](../screenshots/latest/bunker-hall-lit.jpg)
 
-Kaskaw has places under the ground: a storm cellar on many farms and one Cold War fallout bunker
-out in the country. You can walk down into them, shut yourself in and hide there. Code:
+Kaskaw has places under the ground: a storm cellar on many farms, one Cold War fallout bunker
+out in the country, and in Shy Town the cellars of Kelly's Tap with a Prohibition speakeasy
+hidden behind them. You can walk down into them, shut yourself in and hide there. Code:
 [`game/src/underground/`](../../game/src/underground/). Sentinel Tower's basement and Skydeck
 museum are part of the tower (see [[Sentinel Tower|Sentinel-Tower]]). Basements under houses will
 hook into the interiors code once its `basementStair(plan)` hook lands.
@@ -21,6 +22,20 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   bunks, mess table, kitchen, water drums). Off the hall are the generator room, the radio room,
   the stores (shelves, a cage and a safe with gold and silver) and an escape crawlway to a ladder
   that comes up through a hatch in the woods. The hatch only opens from below.
+- **Kelly's Tap** (Pilsner, Shy Town; there from 1911 on): a corner tavern's cellars, 2.7 m under
+  the street and below the lake's level. A pair of diamond-plate steel doors in the sidewalk opens
+  over a steep stair into the vault under the pavement (brick jack arches on steel beams, glass
+  prism lights set in the sidewalk letting the day in). Through the foundation wall: the beer
+  cellar (two tiers of kegs, cast-iron columns, the walk-in cooler, copper beer lines up to the
+  taps), the boiler room (a sectional cast-iron boiler, the coal bin, ash cans) and the storeroom.
+  One of the storeroom's shelf units swings out on hidden hinges: behind it a brick passage, a
+  plank-and-steel door with a peephole, and the speakeasy (bar with a zinc top and brass foot rail,
+  back bar with a mirror and bottles, booths, café tables, an upright piano, a pressed-tin
+  ceiling). A low panelled door at the back opens on a coal tunnel that runs 30 m under the next
+  lot to a ladder and a coal hole in the sidewalk of the next street, which only opens from below.
+  The till and the piano player's tips hold some cash; a cash box in the storeroom holds old coins.
+  The interiors code dresses the bar upstairs (`--interior 9`); its stairs down will meet the
+  storeroom once its `basementStair(plan)` hook lands.
 
 ## Using them
 
@@ -31,12 +46,17 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 | **E** at the lantern | Lights it or puts it out. |
 | **E** at the generator | Starts or stops the diesel. The tubes flicker on room by room. |
 | **E** at a ladder | Climbs up or down it. |
+| **E** at the sidewalk doors | Lifts or shuts both leaves. From the stair you can pull them shut overhead. |
+| **E** at Kelly's Tap's shelf unit | Pulls it out on its hidden hinges, or swings it back. |
 
 - **Dark**: the places are dark unless their own lights are on: daylight down the steps while
   the doors are open, the lantern, or the bunker's tubes once the generator runs. With the
   generator off, only small red battery lamps glow.
-- **Hiding**: police can't spot you while you're shut in, or anywhere past the bunker's
-  tunnel (`Simulation::setPlayerConcealed`).
+- **Hiding**: police can't spot you while you're shut in, anywhere past the bunker's
+  tunnel, or in the speakeasy and its passage while the shelf is swung back
+  (`Simulation::setPlayerConcealed`; a site's `secretDoor` and `hiddenFrom`).
+- **Lights in town**: Kelly's Tap is on the mains: bare bulbs in the cellars, amber sconces and
+  green-shaded pendants in the speakeasy, always on.
 - **Shelter**: `UndergroundSystem::sheltered()` is true while you're inside with every way in
   shut. It's there for the storm code (tornadoes, hail, flying debris) to ask.
 - **Sound**: doors, the blast door's swing and its locking bars, the hatch, the lighter, the
@@ -59,6 +79,13 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 - `UndergroundSystem.cpp`: doors (with a solid physics box while shut), prompts, lights,
   the generator, loot, sounds and saving. `UndergroundView.cpp` draws the door leaves, the glow and
   the prompt.
+- The city's sites are few and placed by hand (`UndergroundCity.cpp`, `citySite(world, kind)`):
+  Kelly's Tap is found by its lot and checked (an ordinary town lot, as big as the plan, front on
+  the street). Their cuts go through the sidewalk too (`Site::paved`). Their rooms lie below the
+  lake's level, so `World::dugBelowSea` and `dugNear` ask `underground::deepBelowSea/deepNear`:
+  the sea plane gets a hole over them and nobody swims there. Chunk collision keeps flat floors
+  and stair treads inside these rooms (other flat plain triangles below street level are taken
+  for road paint and left out).
 - Grass, trees, bushes and rocks keep off the cuts (`keepClear`); trees also keep 8 m back from the
   bunker's headhouse and hatch, a cleared yard. The fell-through rescue allows for a site's depth.
 - The props are a Blender kit, `tools/blender/make_underground_kit.py` (output committed in
@@ -70,7 +97,10 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   markings (Kaskaw Civil Defense) are invented. `prop()` in `UndergroundMeshes.cpp` places one; if
   the kit is missing the older plain shapes are drawn instead. Rebuild it with the `bpy` wheel or
   Blender: `python tools/blender/make_underground_kit.py -- assets/models/underground`
-  (`--preview sheet.png` renders a studio shot of each item).
+  (`--preview sheet.png` renders a studio shot of each item). With `--kit city` it builds the city
+  cellars' kit instead (`city_kit.gltf`): wooden quarter-barrel kegs (on their side and upright), a
+  1910s round-top sectional boiler, a brass cash register, an upright piano and six kinds of liquor
+  bottle with plain labels (no names or marks).
 
 ## Checks and flags
 
@@ -78,6 +108,9 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 
 - the sites, and that no ground is left over the holes;
 - Teo walking down the cellar steps and back out;
+- Kelly's Tap: placed, below the lake's level with a hole in the sea plane over it, no pavement
+  left over its stair; walking down the sidewalk stair and through the cellars, the shelf stopping
+  him until it's pulled, hidden from police behind it, dry, and out through the coal tunnel;
 - shut doors and the blast door stopping him;
 - shelter and hiding;
 - the generator;
@@ -85,8 +118,8 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
 
 Sandbox flags:
 
-- `--ug-at cellar|bunker`: start in front of the nearest one.
+- `--ug-at cellar|bunker|speakeasy`: start in front of the nearest cellar, the bunker, or beside Kelly's Tap's sidewalk doors.
 - `--ug-open`: every door open.
 - `--ug-lit`: lantern lit and generator running.
 
-**Not yet**: map markers, flooding, NPCs who use the cellars in a storm, basements under houses.
+**Not yet**: map markers, flooding, NPCs who use the cellars in a storm, basements under houses, people drinking in the speakeasy, the freight tunnels under The Ring.

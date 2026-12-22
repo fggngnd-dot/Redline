@@ -34,7 +34,14 @@ float hash01(uint64_t v)
 }
 
 // Doors that keep the weather and the world out (as opposed to the blast door inside).
-bool outerDoor(const Door& d) { return d.kind != DoorKind::Blast; }
+// (Not the hidden shelf, nor a speakeasy's own doors inside.)
+bool outerDoor(const Door& d)
+{
+    return d.kind != DoorKind::Blast && d.kind != DoorKind::Shelf && !(d.kind == DoorKind::Hinged && d.look != 0);
+}
+
+// A pair of leaves worked together (the second follows the first).
+bool paired(DoorKind k) { return k == DoorKind::CellarLeaf || k == DoorKind::Pavement; }
 
 } // namespace
 
@@ -247,7 +254,7 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
                 const Door& d = s.doors[i];
                 if (d.kind == DoorKind::Hatch)
                     continue; // worked from the ladder
-                if (d.kind == DoorKind::CellarLeaf && i > 0 && s.doors[i - 1].kind == DoorKind::CellarLeaf)
+                if (paired(d.kind) && i > 0 && s.doors[i - 1].kind == d.kind)
                     continue; // the pair goes together
                 const glm::vec3 h = d.handle;
                 const float dist = glm::length(glm::vec2(local.x - h.x, local.z - h.z));
@@ -258,21 +265,33 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
                     reach = 5.5f;
                 if (d.kind == DoorKind::Blast)
                     reach = 1.9f;
-                if (dist > reach || std::abs(dy) > (d.kind == DoorKind::CellarLeaf ? 3.0f : 1.6f))
+                if (d.kind == DoorKind::Pavement)
+                    reach = insideThis ? 4.2f : 2.0f; // from the stair, the rope on the leaves
+                const float dyMax = d.kind == DoorKind::CellarLeaf || d.kind == DoorKind::Pavement ? 3.2f : 1.6f;
+                if (dist > reach || std::abs(dy) > dyMax)
                     continue;
                 // Never shut a leaf onto yourself: not while standing under the cellar doors or in a doorway.
                 const bool open = doorWanted(l, int(i));
                 if (open && d.kind == DoorKind::CellarLeaf && local.z > -0.3f && local.z < 2.4f && std::abs(local.x) < 0.95f && local.y > -2.5f &&
                     local.y < 0.5f && insideThis && local.z < 2.45f)
                     continue;
-                if (open && (d.kind == DoorKind::Blast || d.kind == DoorKind::Hinged)) {
+                if (open && d.kind == DoorKind::Pavement) {
+                    // Standing on the stair under the leaves, or on them.
+                    const Door& o = s.doors[i + 1];
+                    const glm::vec3 a = glm::min(glm::min(d.hinge, d.hinge + d.up + d.across), glm::min(o.hinge, o.hinge + o.up + o.across));
+                    const glm::vec3 b = glm::max(glm::max(d.hinge, d.hinge + d.up + d.across), glm::max(o.hinge, o.hinge + o.up + o.across));
+                    if (local.x > a.x - 0.35f && local.x < b.x + 0.35f && local.z > a.z - 0.35f && local.z < b.z + 0.35f && local.y > -3.5f &&
+                        local.y < 0.6f)
+                        continue;
+                }
+                if (open && (d.kind == DoorKind::Blast || d.kind == DoorKind::Hinged || d.kind == DoorKind::Shelf)) {
                     const glm::vec3 c = d.hinge + d.across * 0.5f;
                     if (glm::length(glm::vec2(local.x - c.x, local.z - c.z)) < 0.75f)
                         continue;
                 }
                 if (dist < best) {
                     best = dist;
-                    act = d.kind == DoorKind::CellarLeaf ? Act::Doors : Act::Door;
+                    act = paired(d.kind) ? Act::Doors : Act::Door;
                     target = &l;
                     door = int(i);
                 }
@@ -314,9 +333,16 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
     if (target) {
         const Site& s = *target->site;
         switch (act) {
-        case Act::Doors: m_prompt = doorWanted(*target, door) ? "E: Pull the cellar doors shut" : "E: Open the cellar doors"; break;
+        case Act::Doors:
+            if (s.doors[size_t(door)].kind == DoorKind::Pavement)
+                m_prompt = doorWanted(*target, door) ? "E: Shut the sidewalk doors" : "E: Lift the sidewalk doors";
+            else
+                m_prompt = doorWanted(*target, door) ? "E: Pull the cellar doors shut" : "E: Open the cellar doors";
+            break;
         case Act::Door:
-            if (s.doors[size_t(door)].kind == DoorKind::Blast)
+            if (s.doors[size_t(door)].kind == DoorKind::Shelf)
+                m_prompt = doorWanted(*target, door) ? "E: Swing the shelf back" : "E: Pull on the shelf unit";
+            else if (s.doors[size_t(door)].kind == DoorKind::Blast)
                 m_prompt = doorWanted(*target, door) ? "E: Swing the blast door shut" : "E: Spin the wheel and open the blast door";
             else
                 m_prompt = doorWanted(*target, door) ? "E: Shut the door" : "E: Open the door";
@@ -326,7 +352,9 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
         case Act::ClimbUp: m_prompt = "E: Climb the ladder"; break;
         case Act::ClimbDown: {
             const Ladder& lad = s.ladders[size_t(door)];
-            m_prompt = lad.hatch >= 0 && !saved(s).unlocked[size_t(lad.hatch)] ? "E: Try the hatch" : "E: Climb down the ladder";
+            m_prompt = lad.hatch >= 0 && !saved(s).unlocked[size_t(lad.hatch)]
+                           ? (s.kind == SiteKind::Speakeasy ? "E: Try the coal hole's lid" : "E: Try the hatch")
+                           : "E: Climb down the ladder";
             break;
         }
         default: break;
@@ -343,6 +371,7 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
         case Act::Doors:
         case Act::Door: {
             const bool open = !doorWanted(*target, door);
+            const bool firstTime = !sv.unlocked[size_t(door)];
             const int last = act == Act::Doors ? door + 1 : door;
             for (int i = door; i <= last; ++i)
                 setDoor(s, i, open);
@@ -350,9 +379,14 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
             if (d.kind != DoorKind::Blast && open)
                 m_sounds.push_back({UgSound::DoorOpen, s.toWorld(d.hinge)});
             if (act == Act::Doors && !open && m_inside == &s)
-                say("Shut in. Nothing the storm throws can reach you down here.");
+                say(d.kind == DoorKind::Pavement ? "The sidewalk doors drop shut over your head."
+                                                 : "Shut in. Nothing the storm throws can reach you down here.");
             if (d.kind == DoorKind::Blast && !open && m_inside == &s && m_room >= 2)
                 say("The blast door's dogged shut. Nobody's following you down here.");
+            if (d.kind == DoorKind::Shelf && open && firstTime)
+                say("The whole shelf swings out on hidden hinges. There's a passage behind it.");
+            if (d.kind == DoorKind::Shelf && !open && m_inside == &s && m_room >= s.hiddenFrom)
+                say("The shelf's back in place. Upstairs, nobody knows this room is here.");
             break;
         }
         case Act::Lantern:
@@ -376,12 +410,15 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
             m_sounds.push_back({UgSound::Climb, s.toWorld(lad.top)});
             if (s.kind == SiteKind::Bunker)
                 say("Out through the escape hatch, into the woods.");
+            if (s.kind == SiteKind::Speakeasy)
+                say("Up through a coal hole, a street away from the bar.");
             break;
         }
         case Act::ClimbDown: {
             const Ladder& lad = s.ladders[size_t(door)];
             if (lad.hatch >= 0 && !sv.unlocked[size_t(lad.hatch)]) {
-                say("Rusted shut from this side. It only opens from below.");
+                say(s.kind == SiteKind::Speakeasy ? "Bolted from below. It only opens from underneath."
+                                                  : "Rusted shut from this side. It only opens from below.");
                 break;
             }
             if (lad.hatch >= 0 && !doorWanted(*target, lad.hatch)) {
@@ -418,7 +455,11 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
             }
             m_sealed = outerShut || beyondBlast;
             // Hidden: shut in anywhere, or deep in the bunker with nobody watching the stairs.
-            m_concealed = m_sealed || (m_inside->kind == SiteKind::Bunker && m_room >= 3);
+            // Or behind a hidden door that's shut (the speakeasy's shelf).
+            bool hidden = false;
+            if (m_inside->secretDoor >= 0 && m_inside->hiddenFrom >= 0 && m_room >= m_inside->hiddenFrom)
+                hidden = l->open[size_t(m_inside->secretDoor)] < 0.02f;
+            m_concealed = m_sealed || hidden || (m_inside->kind == SiteKind::Bunker && m_room >= 3);
         }
     }
 }
@@ -469,7 +510,16 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
             v.box.min -= glm::vec3(0.08f); // the shell's own faces lie on the box
             v.box.max += glm::vec3(0.08f);
             glm::vec3 light(0.0f);
-            if (cellar) {
+            if (s.kind == SiteKind::Speakeasy) {
+                // On the mains: warm bulbs in the cellars, amber in the speakeasy; the day down the
+                // sidewalk stair and through the prism lights into the vault.
+                const bool bar = s.hiddenFrom >= 0 && int(r) >= s.hiddenFrom && s.rooms[r].name == "the speakeasy";
+                light = bar ? glm::vec3(1.0f, 0.62f, 0.34f) * 0.34f : glm::vec3(1.0f, 0.80f, 0.56f) * 0.5f;
+                if (s.rooms[r].name == "the coal tunnel" || s.rooms[r].name == "the coal hole")
+                    light *= 0.45f;
+                if (r == 0 || r == 1)
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * ((outerOpen ? 0.3f : 0.0f) + (r == 1 ? 0.08f : 0.0f));
+            } else if (cellar) {
                 // Daylight down the steps while the doors are open; the lantern's glow when lit.
                 const float day = outerOpen ? daylight * (r == 0 ? 0.45f : 0.1f) : 0.0f;
                 light = glm::vec3(0.85f, 0.88f, 0.95f) * day + (l.lantern ? glm::vec3(1.0f, 0.66f, 0.36f) * 0.75f * flick : glm::vec3(0.0f));
@@ -512,6 +562,8 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 break;
             }
             case LightKind::Emergency: L.color = glm::vec3(1.0f, 0.08f, 0.05f) * 0.55f; break;
+            case LightKind::Bulb: L.color = glm::vec3(1.0f, 0.74f, 0.44f) * 8.0f; break;
+            case LightKind::Sconce: L.color = glm::vec3(1.0f, 0.60f, 0.30f) * 5.0f; break;
             default: continue;
             }
             lights.push_back(L);

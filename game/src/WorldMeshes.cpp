@@ -1862,7 +1862,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
     struct ResetMid {
         ~ResetMid() { g_midDetail = false; }
     } resetMid;
-    std::vector<glm::ivec2> siteBlocks; // rural blocks that may hold a cellar or bunker (underground/)
+    std::vector<glm::ivec2> siteBlocks; // blocks that may hold a cellar, bunker or the city's cellars (underground/)
     for (int dz = 0; dz < per; ++dz)
         for (int dx = 0; dx < per; ++dx) {
             const int bx = chunkX * per + dx, bz = chunkZ * per + dz;
@@ -1881,7 +1881,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
-            if (plan.kind == BlockKind::Rural)
+            if (plan.kind == BlockKind::Rural || plan.kind == BlockKind::Urban)
                 siteBlocks.push_back({bx, bz}); // built after the ground is carved, so their mounds keep
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             world.coast().buildForBlock(mb, world, bx, bz, far);
@@ -1949,6 +1949,27 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     redline::MeshData out;
     out.origin = {world.origin().x + float(chunkX) * world.chunkSize(), 0.0f,
                   world.origin().y + float(chunkZ) * world.chunkSize()};
+    // The city's cellars (underground/) have flat floors and stair treads below the street, like road paint.
+    std::vector<redline::Bounds> cellars;
+    {
+        std::vector<const underground::Site*> near;
+        const glm::vec2 mid = glm::vec2(out.origin.x, out.origin.z) + glm::vec2(world.chunkSize() * 0.5f);
+        underground::sitesNear(world, mid, world.chunkSize() * 0.75f, near);
+        for (const underground::Site* site : near)
+            if (site->paved)
+                for (const underground::Room& r : site->rooms) {
+                    redline::Bounds b = site->worldBox(r.box);
+                    b.min -= glm::vec3(0.5f);
+                    b.max += glm::vec3(0.5f);
+                    cellars.push_back(b);
+                }
+    }
+    auto inCellar = [&](const glm::vec3& p) {
+        for (const redline::Bounds& b : cellars)
+            if (p.x > b.min.x && p.x < b.max.x && p.y > b.min.y && p.y < b.max.y && p.z > b.min.z && p.z < b.max.z)
+                return true;
+        return false;
+    };
     for (int layer : {int(LayerDetailed), int(LayerInteriors)}) {
         g_buildingCollision = true;
         redline::MeshData d = buildChunk(world, chunkX, chunkZ, layer);
@@ -1961,8 +1982,8 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             if (mat == redline::Material::Foliage && std::min({v[0]->position.y, v[1]->position.y, v[2]->position.y}) > 1.0f)
                 continue; // leaves overhead
             if (mat == redline::Material::Plain && std::max({v[0]->position.y, v[1]->position.y, v[2]->position.y}) < 0.1f &&
-                std::abs(v[0]->normal.y) > 0.9f)
-                continue; // paint on the road (lane lines, crosswalks): flat, and its edges would jolt tyres
+                std::abs(v[0]->normal.y) > 0.9f && !inCellar(v[0]->position + d.origin))
+                continue; // paint on the road (lane lines, crosswalks): flat, and its edges would jolt tyres (not a cellar's floor)
             const auto base = uint32_t(out.vertices.size());
             for (const redline::Vertex* p : v) {
                 redline::Vertex c = *p;

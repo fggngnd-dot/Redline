@@ -13,7 +13,7 @@ const redline::Mesh* UndergroundView::doorFor(const Door& d)
 {
     const uint64_t key = hashOf(uint64_t(d.kind), uint64_t(glm::length(d.across) * 1000.0f), uint64_t(glm::length(d.up) * 1000.0f),
                                 uint64_t(d.thickness * 1000.0f), uint64_t(d.colour.r * 255.0f), uint64_t(d.colour.g * 255.0f),
-                                uint64_t(glm::dot(glm::cross(glm::normalize(d.across), glm::normalize(d.up)), d.inward) > 0.0f));
+                                uint64_t(glm::dot(glm::cross(glm::normalize(d.across), glm::normalize(d.up)), d.inward) > 0.0f) + 2ull * d.look);
     auto& slot = m_doors[key];
     if (!slot)
         slot = std::make_unique<redline::Mesh>(doorMesh(d));
@@ -50,6 +50,10 @@ void UndergroundView::draw(const UndergroundSystem& system, const glm::vec3& vie
                 out.push_back({m, glm::mat3(1.0f), glm::vec3(0.0f)});
         if (l.lantern)
             if (const redline::Mesh* m = glowFor(s, LightKind::Lantern))
+                out.push_back({m, glm::mat3(1.0f), glm::vec3(0.0f)});
+        // Bulbs and sconces on the mains: always on.
+        for (LightKind k : {LightKind::Bulb, LightKind::Sconce})
+            if (const redline::Mesh* m = glowFor(s, k))
                 out.push_back({m, glm::mat3(1.0f), glm::vec3(0.0f)});
     }
 }

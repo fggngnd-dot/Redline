@@ -16,3 +16,7 @@ sentinel-ledge | The Ledge: five glass boxes hanging 412 m over the city | --tim
 river-golden-hour | The Kessick River at golden hour: Marina Towers' corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
 navel-pier | Navel Pier and the Pier Wheel from the lake | --time 0 --camera 2050 45 -620 -68 -6
 museum-campus | The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium | --time 0 --camera 1550 130 300 -16 -19
+kellys-sidewalk-doors | Kelly's Tap's steel sidewalk doors thrown open over the stair to its cellars | --time 0 --ug-at speakeasy --ug-open --camera -179.0 2.0 -1.0 290 -30
+kellys-vault | The vault under the sidewalk: brick jack arches on steel beams, prism lights letting the day in | --time 0 --ug-at speakeasy --ug-open --camera -187.4 -1.05 -2.0 75 8
+kellys-beer-cellar | Kelly's Tap's beer cellar: keg racks, cast-iron columns, the walk-in cooler, timber joists overhead | --time 0 --ug-at speakeasy --camera -182.3 -1.0 -5.3 290 -8
+kellys-speakeasy | The Prohibition speakeasy hidden behind the storeroom shelves: bar, back bar, pressed-tin ceiling | --time 0 --ug-at speakeasy --camera -185.6 -1.0 -24.8 300 -4

@@ -1,4 +1,5 @@
 #include "World.h"
+#include "underground/Underground.h"
 
 #include <string_view>
 
@@ -1318,7 +1319,8 @@ bool World::dugBelowSea(glm::vec2 p) const
     for (const LandmarkPlacement& l : m_landmarks)
         if (l.id == LandmarkId::WheeliesTower && p.x >= l.min.x && p.x <= l.max.x && p.y >= l.min.y && p.y <= l.max.y)
             return true;
-    return false;
+    // The city's cellars below the lake's level (underground/).
+    return underground::deepBelowSea(*this, p);
 }
 
 bool World::dugNear(glm::vec2 p, float radius) const
@@ -1331,7 +1333,7 @@ bool World::dugNear(glm::vec2 p, float radius) const
             if (glm::length(q - p) < radius)
                 return true;
         }
-    return false;
+    return underground::deepNear(*this, p, radius);
 }
 
 } // namespace sandbox

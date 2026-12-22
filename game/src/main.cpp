@@ -439,7 +439,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
-//   --ug-at bunker|cellar      start in front of the Halloway Hill bunker or the nearest farm storm cellar
+//   --ug-at bunker|cellar|speakeasy  start in front of the Halloway Hill bunker, the nearest farm storm cellar or Kelly's Tap's sidewalk doors
 //   --ug-open / --ug-lit       every underground door near open / lanterns lit and generators running
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -600,7 +600,7 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
-    std::string ugAt;          // --ug-at bunker|cellar
+    std::string ugAt;          // --ug-at bunker|cellar|speakeasy
     bool ugOpen = false, ugLit = false;
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
@@ -1773,7 +1773,7 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         // Chain 6: cellars and bunkers (underground/).
-        if (!std::strcmp(argv[i], "--ug-at") && i + 1 < argc) { // the player at "bunker" or "cellar" (the nearest farm's)
+        if (!std::strcmp(argv[i], "--ug-at") && i + 1 < argc) { // the player at "bunker", "cellar" (the nearest farm's) or "speakeasy"
             o.ugAt = argv[++i];
         } else if (!std::strcmp(argv[i], "--ug-open")) { // every door near open
             o.ugOpen = true;
@@ -4661,6 +4661,8 @@ int run(int argc, char** argv, bool timeTravel)
         const sandbox::underground::Site* site = nullptr;
         if (opt.ugAt == "bunker") {
             site = sandbox::underground::bunker(w);
+        } else if (opt.ugAt == "speakeasy") {
+            site = sandbox::underground::citySite(w, sandbox::underground::SiteKind::Speakeasy);
         } else {
             const int n = w.settings().chunksPerSide * w.settings().blocksPerChunk;
             for (int bz = 0; bz < n && !site; ++bz)
@@ -4671,7 +4673,10 @@ int run(int argc, char** argv, bool timeTravel)
                                 site = &c;
         }
         if (site) {
-            const glm::vec3 at = site->toWorld({0.0f, 0.0f, -3.0f}), f = site->dirToWorld({0.0f, 0.0f, 1.0f});
+            // (Kelly's Tap: on the sidewalk beside its doors, looking along them.)
+            const bool city = site->kind == sandbox::underground::SiteKind::Speakeasy;
+            const glm::vec3 at = site->toWorld(city ? glm::vec3(1.4f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, -3.0f));
+            const glm::vec3 f = site->dirToWorld(city ? glm::vec3(-1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f));
             opt.hasPlayerAt = true;
             opt.playerAt[0] = at.x;
             opt.playerAt[1] = at.z;

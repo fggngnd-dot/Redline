@@ -242,6 +242,104 @@ int main()
         ug.shutdown(sim);
     }
 
+
+    // --- Kelly's Tap: the sidewalk doors, the cellars, the speakeasy behind the shelf ---
+    std::printf("Kelly's Tap:\n");
+    {
+        const Site* kt = citySite(w, SiteKind::Speakeasy);
+        check(kt != nullptr, "Kelly's Tap's cellars are placed", kt ? 1 : 0);
+        if (!kt) {
+            std::printf("%d check(s) failed\n", g_failures);
+            return 1;
+        }
+        // Local from the plan (a across the lot, d back from the front, y up from the sidewalk).
+        auto at = [&](float a, float y, float d) { return kt->toWorld({a - 16.0f, y, -d - 0.9f}); };
+        const float F = kt->floor;
+        const glm::vec3 bar = at(8.0f, F, 22.0f);
+        check(at(8.0f, F, 22.0f).y < kWaterLevel - 1.0f, "dug below the lake's level (m)", at(8.0f, F, 22.0f).y);
+        check(w.dugBelowSea({bar.x, bar.z}), "the sea plane has a hole over the speakeasy", w.dugBelowSea({bar.x, bar.z}) ? 1 : 0);
+        check(w.dugNear({bar.x, bar.z}, 2.0f), "and the water's grid is split round it", 1);
+        check(!w.dugBelowSea({bar.x + 400.0f, bar.z}), "but nowhere else", 1);
+        check(siteAround(w, at(8.0f, F + 1.0f, 22.0f)) == kt, "the speakeasy is found as underground", 1);
+        // No pavement left over the stair.
+        {
+            const redline::Bounds b = kt->worldBox(kt->cuts.front());
+            const glm::vec2 mid{(b.min.x + b.max.x) * 0.5f, (b.min.z + b.max.z) * 0.5f};
+            const int cx = int(std::floor((mid.x - w.origin().x) / w.chunkSize()));
+            const int cz = int(std::floor((mid.y - w.origin().y) / w.chunkSize()));
+            const redline::MeshData data = buildChunk(w, cx, cz, LayerDetailed);
+            int left = 0;
+            for (size_t t = 0; t + 2 < data.indices.size(); t += 3) {
+                const glm::vec3 m = (data.vertices[data.indices[t]].position + data.vertices[data.indices[t + 1]].position +
+                                     data.vertices[data.indices[t + 2]].position) / 3.0f + data.origin;
+                const int mat = int(data.vertices[data.indices[t]].material + 0.5f);
+                if ((mat == int(redline::Material::Concrete) || mat == int(redline::Material::Terrain)) && m.x > b.min.x + 0.05f &&
+                    m.x < b.max.x - 0.05f && m.z > b.min.z + 0.05f && m.z < b.max.z - 0.05f && std::abs(m.y - kt->origin.y) < 0.25f)
+                    ++left;
+            }
+            check(left == 0, "no pavement left over the sidewalk stair (triangles)", left);
+        }
+        Simulation sim(world);
+        UndergroundSystem ug(w);
+        // Down the sidewalk stair into the vault.
+        const glm::vec3 side = kt->toWorld({1.4f, 0.0f, 0.0f});
+        sim.dropPlayerAt(side.x, side.z, 0.0f);
+        run(sim, ug, 0.5f);
+        ug.setDoor(*kt, 0, true);
+        ug.setDoor(*kt, 1, true);
+        ug.settle(*kt);
+        run(sim, ug, 0.2f);
+        walkTo(sim, ug, kt->toWorld({0.1f, 0.0f, 0.0f}), 3.0f);
+        const glm::vec3 vault = at(11.4f, F, -0.9f);
+        const float got = walkTo(sim, ug, vault, 8.0f);
+        check(got < 0.6f, "he walks down the sidewalk stair into the vault (m short)", got);
+        check(std::abs(sim.player().feet().y - vault.y) < 0.25f, "standing on the vault's floor (m off)", sim.player().feet().y - vault.y);
+        check(!sim.player().swimming(), "below the lake's level and dry", sim.player().swimming() ? 1 : 0);
+        run(sim, ug, 4.0f);
+        check(std::abs(sim.player().feet().y - vault.y) < 0.25f, "the fell-through rescue leaves him there (m off)",
+              sim.player().feet().y - vault.y);
+        // Through the beer cellar to the storeroom.
+        walkTo(sim, ug, at(11.6f, F, 2.0f), 4.0f);
+        walkTo(sim, ug, at(14.4f, F, 8.0f), 5.0f);
+        const float store = walkTo(sim, ug, at(14.6f, F, 13.0f), 5.0f);
+        check(store < 0.6f, "on through the beer cellar into the storeroom (m short)", store);
+        check(ug.playerRoom() == 4, "in the storeroom", ug.playerRoom());
+        // The shelf: shut, it's a wall of jars; pulled, the passage is behind it.
+        const glm::vec3 passage = at(14.6f, F, 18.4f);
+        const float blocked = walkTo(sim, ug, passage, 4.0f);
+        check(blocked > 1.5f, "the shelf unit stops him (m short of the passage)", blocked);
+        ug.setDoor(*kt, kt->secretDoor, true);
+        ug.settle(*kt);
+        run(sim, ug, 0.3f);
+        walkTo(sim, ug, at(14.95f, F, 15.4f), 3.0f);
+        const float through = walkTo(sim, ug, passage, 6.0f);
+        check(through < 0.6f, "pulled out, he walks into the passage behind it (m short)", through);
+        // The speakeasy: hidden while the shelf is back in place.
+        ug.setDoor(*kt, 3, true);
+        ug.settle(*kt);
+        sim.spawnPlayer(at(8.0f, F + 0.05f, 22.0f), 0.0f);
+        run(sim, ug, 1.0f);
+        check(ug.playerSite() == kt && kt->rooms[size_t(ug.playerRoom())].name == "the speakeasy", "in the speakeasy",
+              ug.playerRoom());
+        check(!ug.concealed(), "the shelf's open: the police could follow", ug.concealed() ? 1 : 0);
+        ug.setDoor(*kt, kt->secretDoor, false);
+        ug.settle(*kt);
+        run(sim, ug, 0.3f);
+        check(ug.concealed() && sim.playerConcealed(), "the shelf swung back: hidden from police", ug.concealed() ? 1 : 0);
+        check(!ug.sheltered(), "but not shut in (the sidewalk doors are open)", ug.sheltered() ? 1 : 0);
+        // Out the back: the coal tunnel and up through the coal hole on the next street.
+        if (kt->ladders.size() == 1) {
+            const glm::vec3 low = at(1.42f, F, 24.6f);
+            ug.setDoor(*kt, 4, true);
+            ug.settle(*kt);
+            sim.spawnPlayer(low + glm::vec3(0, 0.05f, 0), 0.0f);
+            run(sim, ug, 0.3f);
+            const float tunnel = walkTo(sim, ug, kt->toWorld(kt->ladders[0].bottom), 30.0f);
+            check(tunnel < 1.0f, "through the low door and down the coal tunnel (m short)", tunnel);
+        }
+        ug.shutdown(sim);
+    }
+
     // --- Saving ---
     std::printf("Saving:\n");
     {
