@@ -17,14 +17,14 @@ HINGE = np.array([0.0, -20.0, 4.0])                                     # the ja
 
 def lip_line(x):
     """Height of the line between the lips."""
-    return between(np.abs(x), [(0, -64.9), (6, -64.2), (13, -64.0), (20, -63.9), (27, -63.6)])
+    return between(np.abs(x), [(0, -65.1), (6, -64.4), (12, -64.2), (18.5, -64.0), (25, -63.7)])
 
 
 def inside(P):
     """1 in the mouth, 0 on the skin outside it."""
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
-    front = between(x, [(0, 97.5), (8, 97), (15, 93), (21, 87.5), (26, 82)])                 # where the wet part of the lip begins
-    slit = smooth(front - z, -1.0, 1.0) * (x < 27) * smooth(3.4 - np.abs(y - lip_line(x)), 0, 1.6)
+    front = between(x, [(0, 96.2), (8, 95.4), (14, 91.4), (19, 86), (24.5, 79)])                 # where the wet part of the lip begins
+    slit = smooth(front - z, -1.0, 1.0) * (x < 25.5) * smooth(3.4 - np.abs(y - lip_line(x)), 0, 1.6)
     room = smooth(1.13 - np.sqrt((x / 23.5) ** 2 + ((y + 65) / 14.5) ** 2 + ((z - 70) / 21.5) ** 2), 0, 0.06)      # the hollow head.mouth_cut makes
     return np.maximum(slit * (z > 74), room)
 

@@ -90,12 +90,12 @@ def skin():
     c = n.mix(n.math("MULTIPLY", blood, n.span(mid, 0.2, 0.8, 0.45, 0.9)), c, (0.42, 0.120, 0.072))
     c = n.mix(n.math("MULTIPLY", under, 0.45), c, (0.22, 0.095, 0.075))
     c = n.mix(n.math("MULTIPLY", eye, 0.22), c, (0.24, 0.10, 0.070))
-    c = n.mix(n.math("MULTIPLY", beard, 0.30), c, (0.155, 0.092, 0.070))
+    c = n.mix(n.math("MULTIPLY", beard, 0.42), c, (0.155, 0.092, 0.070))
     c = n.mix(n.math("MULTIPLY", scalp, 0.45), c, (0.16, 0.095, 0.068))
     c = n.mix(n.math("MULTIPLY", brow, 0.35), c, (0.14, 0.075, 0.050))
     spots = n.span(n.noise(17.0, 2), 0.70, 0.76)                                        # freckles and sun marks
     c = n.mix(n.math("MULTIPLY", spots, 0.35), c, (0.17, 0.070, 0.036))
-    lipc = n.mix(n.span(mid, 0.3, 0.7), (0.285, 0.092, 0.072), (0.350, 0.128, 0.098))
+    lipc = n.mix(n.span(mid, 0.3, 0.7), (0.255, 0.098, 0.074), (0.315, 0.128, 0.094))
     c = n.mix(lips, c, lipc)
     c = n.mix(n.span(fine, 0.3, 0.7, 0, 0.16), c, (0.46, 0.27, 0.17))
     n.put(n.b.inputs["Base Color"], c)
@@ -146,7 +146,7 @@ def iris_image(n=1024, seed=5):
     c = np.array([0.060, 0.024, 0.0095])[None, None] * (0.45 + 1.5 * fib[..., None]) * (1 + 1.1 * np.exp(-((r - 0.52) / 0.10) ** 2))[..., None]
     c *= (1 - 0.82 * np.clip((r - 0.80) / 0.20, 0, 1) ** 1.6)[..., None]
     c *= (1 / (1 + np.exp(-(r - 0.37) / 0.012)))[..., None]                            # pupil
-    white = np.array([0.66, 0.60, 0.55]) * (1 - 0.10 * np.clip(r - 1, 0, 1))[..., None]
+    white = np.array([0.47, 0.425, 0.385]) * (1 - 0.10 * np.clip(r - 1, 0, 1))[..., None]
     red = np.clip((r - 1.35) / 0.65, 0, 1) ** 1.5
     vein = np.zeros_like(r)
     for _ in range(46):

@@ -135,12 +135,12 @@ def denim(k, X, info, uvmm, L):
     for d, s, rows in ((-pocket, v + u, (3, 9)), (np.where(L.s < 30, L.s, FAR), L.sa, (3, 9)), (yoke, u, (3, 9)), (hip, v + u, (3, 9)), (fly, v, (0, 6))):
         for at in rows: st = np.maximum(st, stitch(d, s, at, 3.0, 1.0, 0.42))
     deep = row(n, (0.0155, 0.0260, 0.0580)); pale = np.float32((0.205, 0.270, 0.360))
-    t = np.clip(np.clip(wear + 0.55 * edge, 0, 1) * 0.80 + 0.20 * (warp - 0.5) + 0.10 * (slub - 0.5) + 0.07 * twill + 0.16 * (fuzz - 0.5), 0, 1)
+    t = np.clip(np.clip(wear + 0.55 * edge, 0, 1) * 0.80 + 0.07 * (warp - 0.5) + 0.05 * (slub - 0.5) + 0.07 * twill + 0.16 * (fuzz - 0.5), 0, 1)
     c = deep + (pale - deep) * t[:, None]; c = mix(c, (0.290, 0.135, 0.040), 0.88 * st)
     c *= (1 - 0.35 * groove(pocket - 0.8, 0.9) - 0.30 * groove(L.s, 0.7) - 0.25 * groove(hip, 0.8) - 0.25 * groove(yoke, 0.8))[:, None]
     c = mix(c, (0.09, 0.075, 0.055), 0.22 * smooth(150 - y, 0, 110) * big)                 # street dirt at the hem
     hem = y < 300
-    h = 0.05 * twill + 0.09 * warp + 0.08 * fuzz + 0.16 * st + 0.55 * (1 - smooth(pocket, -0.6, 0.6)) + 0.35 * (1 - smooth(L.s, 10.5, 11.5)) - 0.7 * groove(L.s, 0.9)
+    h = 0.05 * twill + 0.04 * warp + 0.08 * fuzz + 0.16 * st + 0.55 * (1 - smooth(pocket, -0.6, 0.6)) + 0.35 * (1 - smooth(L.s, 10.5, 11.5)) - 0.7 * groove(L.s, 0.9)
     h += hem * (0.55 * (1 - smooth(L.r, 14.5, 15.5)) + 0.25 * np.sin(L.ra * 0.55) * groove(L.r - 8, 5)) - 0.5 * groove(hip, 1.0) - 0.4 * groove(yoke, 1.0)
     return c, h, 0.80 + 0.06 * fuzz, 0.0
 

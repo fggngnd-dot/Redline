@@ -93,14 +93,14 @@ def paint(P, R, N, pit, chart):
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, (0.385, 0.150, 0.092), blood * (0.30 + 0.30 * smooth(mid, 0.2, 0.8)))
     c = mix(c, (0.22, 0.095, 0.075), 0.45 * under); c = mix(c, (0.24, 0.10, 0.070), 0.22 * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.24 * beard); c = mix(c, (0.105, 0.060, 0.042), 0.72 * scalp); c = mix(c, (0.14, 0.075, 0.050), 0.40 * brow)
+    c = mix(c, (0.180, 0.104, 0.078), 0.36 * beard); c = mix(c, (0.105, 0.060, 0.042), 0.72 * scalp); c = mix(c, (0.14, 0.075, 0.050), 0.40 * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
         spots = np.maximum(spots, (1 - smooth(a, 0.05, 0.13)) * smooth(own, 0.42, 0.80))
     c = mix(c, (0.20, 0.085, 0.045), 0.42 * spots * (1 - palm) * (1 - lips))
     a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), 0.85 * mole)
-    lipc = mix(np.tile(np.float32([0.290, 0.112, 0.082]), (n, 1)), (0.345, 0.146, 0.104), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
+    lipc = mix(np.tile(np.float32([0.262, 0.112, 0.084]), (n, 1)), (0.312, 0.140, 0.104), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
     c = mix(c, (0.46, 0.27, 0.17), 0.16 * smooth(fine, 0.3, 0.7))
     c = mix(c, (0.52, 0.30, 0.225), 0.8 * nail)
     c = mix(c, c * [0.60, 0.42, 0.38], np.clip(pit / 1.1, 0, 1) * 0.55)                                 # blood shows where skin folds

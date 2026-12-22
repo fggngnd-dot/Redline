@@ -479,6 +479,7 @@ bool writeRadioDemo(const std::string& path)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
+//   --hidden                   no window on the screen: for automatic pictures and timing
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
@@ -753,6 +754,7 @@ struct Options {
     glm::vec3 windVector{0.0f};
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
     int lineupGrips = -1;
+    bool hidden = false;               // --hidden: no window on the screen (automatic pictures and timing)
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
@@ -1184,6 +1186,8 @@ Options parseOptions(int argc, char** argv)
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--hidden")) {
+            o.hidden = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
@@ -2016,7 +2020,7 @@ int run(int argc, char** argv)
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
-    redline::Graphics graphics = redline::createGraphics({.title = "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
+    redline::Graphics graphics = redline::createGraphics({.title = "Redline", .vsync = opt.vsync && settings.vsync, .visible = !opt.hidden}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     const char* apiName = redline::graphicsApiName(renderer.api());
