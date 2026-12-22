@@ -1017,6 +1017,115 @@ void oldCourthouse(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
 // Harbor Center: a ring of glass towers on the waterfront, after the Renaissance Center (1977):
 // a 73-floor cylinder 57 m across and 222 m to the roof, four 39-floor towers of 159 m round it,
 // all on a five-floor podium (31 m) with a glass winter garden opening onto the water.
+// Circus Park (Debtroit): the half-round park at the head of downtown, cut in two by Main Line
+// Avenue like the real Grand Circus Park by Woodward. Each half is its own landmark: lawns inside
+// the arc, a ring walk and walks out along the avenues' lines, a ring of shade trees at the rim,
+// and a fountain in each half (a classical bowl on a column to the west, a low granite basin with
+// a tall jet to the east, after the real park's two memorial fountains), benches and lamps.
+void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 o = w.circusPark();
+    const float R = World::kCircusRadius - 6.0f;
+    const bool west = (l.min.x + l.max.x) * 0.5f < o.x;
+    const glm::vec2 mid = (l.min + l.max) * 0.5f;
+    const glm::vec2 fountain = glm::mix(mid, glm::vec2(o.x, l.max.y), 0.3f);
+    // Walks: a ring, two lines out along the avenues' bearings, and one from the fountain to the
+    // avenue corner.
+    const float bearings[2] = {glm::radians(west ? -42.0f : 42.0f), glm::radians(west ? -78.0f : 78.0f)};
+    auto onWalk = [&](glm::vec2 p) {
+        const float r = glm::distance(p, o);
+        if (std::abs(r - 100.0f) < 2.5f || glm::distance(p, fountain) < 16.0f)
+            return true;
+        for (float b : bearings) {
+            const glm::vec2 d(std::sin(b), -std::cos(b));
+            const float t = glm::dot(p - o, d);
+            if (t > 0.0f && std::abs(d.x * (p.y - o.y) - d.y * (p.x - o.x)) < 2.0f)
+                return true;
+        }
+        const glm::vec2 corner(o.x, l.max.y);
+        const glm::vec2 e = glm::normalize(fountain - corner);
+        const float t = glm::dot(p - corner, e);
+        return t > 0.0f && t < glm::distance(fountain, corner) && std::abs(e.x * (p.y - corner.y) - e.y * (p.x - corner.x)) < 1.6f;
+    };
+    const float cell = far ? 8.0f : 3.0f;
+    mb.texture = surfaces().grass;
+    const glm::vec3 green(kLawnTint[0], kLawnTint[1], kLawnTint[2]);
+    for (float z = l.min.y + 3.0f; z < l.max.y - 3.0f; z += cell)
+        for (float x = l.min.x + 3.0f; x < l.max.x - 3.0f; x += cell) {
+            const float x1 = std::min(x + cell, l.max.x - 3.0f), z1 = std::min(z + cell, l.max.y - 3.0f);
+            const glm::vec2 c((x + x1) * 0.5f, (z + z1) * 0.5f);
+            if (glm::distance(c, o) > R || (!far && onWalk(c)))
+                continue;
+            mb.quadXZ(x, z, x1, z1, k + 0.03f, green, Material::Foliage);
+        }
+    mb.texture = -1;
+    // Shade trees round the rim and along the ring walk.
+    int i = 0;
+    for (const float r : {R - 8.0f, 112.0f, 86.0f})
+        for (float a = 0.0f; a < 6.2831853f; a += (r > 120.0f ? 13.0f : 17.0f) / r) {
+            const glm::vec2 p = o + glm::vec2(std::cos(a), std::sin(a)) * r;
+            ++i;
+            if (p.x < l.min.x + 5.0f || p.x > l.max.x - 5.0f || p.y < l.min.y + 5.0f || p.y > l.max.y - 5.0f ||
+                glm::distance(p, fountain) < 22.0f || (r < 120.0f && (hashOf(77, i) & 3) == 0))
+                continue;
+            parkTree(mb, {p.x, k, p.y}, hashOf(1806, i), far);
+        }
+    // The fountain.
+    const glm::vec3 base{fountain.x, k, fountain.y};
+    const glm::vec3 granite{0.62f, 0.58f, 0.56f}, stone{1.3f, 1.25f, 1.12f}, bronze{0.32f, 0.36f, 0.3f};
+    mb.texture = west ? surfaces().limestone : surfaces().concreteWall;
+    if (west) {
+        mb.cylinder(base, 9.0f, 0.7f, stone, Material::Plain, 32, false, true);
+        mb.texture = -1;
+        mb.cylinder(base + glm::vec3(0, 0.5f, 0), 8.6f, 0.01f, glm::vec3(1.0f), Material::Water, 32, false, true);
+        mb.texture = surfaces().limestone;
+        mb.cylinder(base, 0.9f, 3.2f, stone, Material::Plain, 16, false, false);
+        mb.cylinder(base + glm::vec3(0, 3.2f, 0), 3.2f, 0.45f, stone, Material::Plain, 24, true, true);
+        mb.texture = -1;
+        if (!far)
+            mb.cylinder(base + glm::vec3(0, 3.65f, 0), 2.9f, 0.01f, glm::vec3(1.0f), Material::Water, 24, false, true);
+        // A bronze figure on a plinth behind the bowl, facing the avenue.
+        const glm::vec3 back = base + glm::vec3(0, 0, -11.5f);
+        mb.texture = surfaces().concreteWall;
+        mb.box(back + glm::vec3(-2.2f, 0, -1.2f), back + glm::vec3(2.2f, 2.6f, 1.2f), granite, Material::Plain);
+        mb.texture = -1;
+        mb.ellipsoid(back + glm::vec3(0, 3.6f, 0), {0.5f, 1.1f, 0.4f}, bronze, Material::Metal, 10, 8);
+        mb.ellipsoid(back + glm::vec3(0, 4.9f, 0), {0.22f, 0.26f, 0.22f}, bronze, Material::Metal, 8, 6);
+    } else {
+        mb.cylinder(base, 11.0f, 0.55f, granite, Material::Plain, 36, false, true);
+        mb.texture = -1;
+        mb.cylinder(base + glm::vec3(0, 0.42f, 0), 10.6f, 0.01f, glm::vec3(1.0f), Material::Water, 36, false, true);
+        mb.texture = surfaces().concreteWall;
+        mb.box(base + glm::vec3(-1.0f, 0, -1.0f), base + glm::vec3(1.0f, 1.2f, 1.0f), granite, Material::Plain);
+        mb.texture = -1;
+        if (!far) // the jet
+            mb.cylinder(base + glm::vec3(0, 1.2f, 0), 0.18f, 7.5f, glm::vec3(1.0f), Material::Water, 8, false, true);
+    }
+    mb.texture = -1;
+    if (far)
+        return;
+    // Benches facing the fountain and lamps round the ring walk.
+    const glm::vec3 wood{0.45f, 0.3f, 0.18f}, iron{0.08f, 0.09f, 0.09f};
+    for (int b = 0; b < 8; ++b) {
+        const float a = 6.2831853f * (float(b) + 0.5f) / 8.0f;
+        const glm::vec2 d(std::cos(a), std::sin(a)), at = fountain + d * 19.0f, side(-d.y, d.x);
+        if (glm::distance(at, o) > R - 4.0f)
+            continue;
+        const glm::vec2 p0 = at - side * 0.9f, p1 = at + side * 0.9f;
+        mb.box({std::min(p0.x, p1.x) - 0.25f, k + 0.42f, std::min(p0.y, p1.y) - 0.25f},
+               {std::max(p0.x, p1.x) + 0.25f, k + 0.48f, std::max(p0.y, p1.y) + 0.25f}, wood, Material::Plain);
+        mb.box({at.x - 0.08f, k, at.y - 0.08f}, {at.x + 0.08f, k + 0.42f, at.y + 0.08f}, iron, Material::Metal);
+    }
+    for (float a = 0.0f; a < 6.2831853f; a += 24.0f / 100.0f) {
+        const glm::vec2 p = o + glm::vec2(std::cos(a), std::sin(a)) * 103.5f;
+        if (p.x < l.min.x + 3.0f || p.x > l.max.x - 3.0f || p.y < l.min.y + 3.0f || p.y > l.max.y - 3.0f)
+            continue;
+        mb.cylinder({p.x, k, p.y}, 0.07f, 3.8f, iron, Material::Metal, 6, false, true);
+        mb.ellipsoid({p.x, k + 4.0f, p.y}, {0.22f, 0.28f, 0.22f}, glm::vec3(1.6f, 1.5f, 1.2f), Material::Emissive, 8, 6);
+    }
+}
+
 void harborCenter(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
 {
     plaza(mb, l.min, l.max, k);
@@ -1185,6 +1294,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     case LandmarkId::BankersHall: bankersHall(mb, l, k, far); break;
     case LandmarkId::SpireCenter: spireCenter(mb, l, k, far); break;
     case LandmarkId::GildedBuilding: gildedBuilding(mb, l, k, far); break;
+    case LandmarkId::CircusPark: circusPark(mb, w, l, k, far); break;
     default: break;
     }
     mb.texture = -1;

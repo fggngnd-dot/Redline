@@ -56,6 +56,7 @@ enum class LandmarkId {
     BankersHall,         // Mittengan: Debtroit's orange-brick bank tower with two spires
     SpireCenter,         // Mittengan: Debtroit's granite tower with twin spires
     GildedBuilding,      // Mittengan: Debtroit's uptown tower under a green-tile roof lit gold
+    CircusPark,          // Mittengan: Debtroit's half-round park, one half each side of Main Line Avenue
     Count
 };
 

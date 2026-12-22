@@ -225,6 +225,15 @@ void World::placeDebtroitLandmarks()
         {LandmarkId::SpireCenter, "Spire Center", blockCentre(core + glm::vec2(1.0f * p, -2.0f * p)), {60.0f, 60.0f}},
         {LandmarkId::GildedBuilding, "Gilded Building", blockCentre(upper + glm::vec2(1.0f * p, 0.0f)), {60.0f, 60.0f}},
     };
+    // Circus Park: a half each side of Main Line Avenue, the blocks inside the arc north of the
+    // cross street (World::debtroitBlock keeps them park; the streets inside each half close).
+    for (const float side : {-1.0f, 1.0f}) {
+        LandmarkPlacement l;
+        l.id = LandmarkId::CircusPark;
+        l.name = "Circus Park";
+        l.centre = circusPark() + glm::vec2(side * 78.0f, -78.0f);
+        claimLandmark(l, {80.0f, 140.0f});
+    }
     for (const Place& q : places) {
         if (m_island->shoreDistance(q.at) < 60.0f || std::abs(m_island->heightAt(q.at)) > 1.0f)
             continue; // (never out on the beach or the water)
@@ -960,7 +969,7 @@ bool World::debtroitBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) con
     const float offAvenue = std::abs(c.x - core.x);
     b.kind = BlockKind::Urban;
     const glm::vec2 circus = circusPark(), founders = foundersSquare();
-    if (glm::distance(c, circus) < kCircusRadius && c.y < circus.y + 45.0f) {
+    if (glm::distance(c, circus) < kCircusRadius && c.y < circus.y) {
         b.kind = BlockKind::Park; // Circus Park: a half-round of lawn and trees, the avenues meet at its rim
         b.density = 0.4f;
         b.style = int8_t(DistrictKind::Downtown);
