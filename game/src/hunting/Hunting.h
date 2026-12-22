@@ -94,6 +94,10 @@ public:
 
     // The calendar.
     GameDate date() const;
+    // The calendar the rest of the game keeps (the season clock, which a
+    // past year can fix to its own date): the HUD, the phone and the hunting
+    // seasons follow it. 0..365 (0 = January 1st); -1 = the hunting clock's own.
+    void setCalendarDay(float dayOfYear) { m_calendarDay = dayOfYear; }
     // Is it legal to hunt this right now (with a licence)? `why` gets a reason if not.
     bool inSeason(wildlife::SpeciesId species, std::string* why = nullptr) const;
     std::string seasonsToday() const; // "Deer, elk, bear open"
@@ -129,6 +133,7 @@ public:
     void say(const std::string& text, bool important = false);
 
 private:
+    float m_calendarDay = -1.0f; // setCalendarDay
     void skinning(const HuntingInput& in, const HuntingContext& ctx, float dt);
     void store(const HuntingInput& in, const HuntingContext& ctx);
     void buy(int index, const HuntingContext& ctx);
