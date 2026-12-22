@@ -200,19 +200,37 @@ int main()
         // Left to itself: a feuding pair who run into each other.
         for (int i = 0; i < 60 * 150 && sim.feudScene().a; ++i)
             sim.update(idle, Simulation::kStep);
+        // (No clash comes straight after another: wait that out first, or the pair have long
+        // walked their separate ways by the time anyone looks.)
+        for (int i = 0; i < 60 * 50; ++i)
+            sim.update(idle, Simulation::kStep);
         const int before = sim.feudClashes();
         const ResidentId p1 = hot, p2 = hotFoe;
         book.start(p1, p2, FeudCause::Noise, 0.35f, sim.body().clock() - 48.0);
         const glm::vec3 me = sim.player().feet();
-        sim.pedestrians().spawnResident(*world, p1, census.resident(p1).look, {me.x + 6.0f, me.z + 3.0f}, 0.0f, false);
-        sim.pedestrians().spawnResident(*world, p2, census.resident(p2).look, {me.x + 6.0f, me.z + 12.0f}, 3.1f, false);
+        int already = 0;
+        for (const auto& pp : sim.pedestrians().people())
+            already += pp->resident == p1 || pp->resident == p2;
+        const uint32_t id1 = sim.pedestrians().spawnResident(*world, p1, census.resident(p1).look, {me.x + 6.0f, me.z + 3.0f}, 0.0f, false).id;
+        const uint32_t id2 = sim.pedestrians().spawnResident(*world, p2, census.resident(p2).look, {me.x + 6.0f, me.z + 12.0f}, 3.1f, false).id;
+        std::printf("    already out %d, spawned %u %u\n", already, id1, id2);
         bool found = false;
         for (int i = 0; i < 60 * 90 && !found; ++i) {
             sim.update(idle, Simulation::kStep);
             const Simulation::FeudScene& s = sim.feudScene();
             found = s.a && ((s.ra == p1 && s.rb == p2) || (s.ra == p2 && s.rb == p1));
         }
-        std::printf("    clashes so far %d\n", sim.feudClashes());
+        std::printf("    still here: %d %d\n", sim.pedestrians().find(id1) != nullptr, sim.pedestrians().find(id2) != nullptr);
+        std::printf("    clashes so far %d, stars %d, scene %u\n", sim.feudClashes(), sim.services().wanted().stars(), sim.feudScene().a);
+        for (const auto& pp : sim.pedestrians().people())
+            if (pp->resident == p1 || pp->resident == p2)
+                std::printf("    resident %u: state %d keep %d stationed %d hidden %d inFight %d hurt %d at %.1f %.1f (Teo %.1f m)\n", pp->resident,
+                            int(pp->state), int(pp->keep), int(pp->stationed), int(pp->hidden), int(pp->inFight), int(pp->wounds.hurt()),
+                            double(pp->position.x), double(pp->position.z), double(glm::length(pp->position - sim.player().feet())));
+        {
+            const memory::Feud f = book.feud(p1, p2, sim.body().clock());
+            std::printf("    their feud: heat %.2f clashes %d settled %d, kind now %d\n", double(f.heat), f.clashes, int(f.settled), int(book.clashKind(f, sim.body().clock())));
+        }
         check(found && sim.feudClashes() > before, "two at odds run into each other: it comes out by itself", sim.feudClashes() - before);
     }
 
