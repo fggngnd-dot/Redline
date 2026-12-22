@@ -538,6 +538,12 @@ public:
         std::string line;
         float time = 0.0f;
     };
+    // Someone says this out loud now (a subtitle when Teo is near), whatever else is being said.
+    void remark(uint32_t id, const std::string& line)
+    {
+        if (Pedestrian* p = find(id))
+            say(*p, line, true);
+    }
     std::vector<Bark> takeBarks()
     {
         std::vector<Bark> b;

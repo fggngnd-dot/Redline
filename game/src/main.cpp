@@ -106,6 +106,7 @@
 #include "memory/Social.h"
 #include "investigation/Cases.h"
 #include "memory/Revenge.h"
+#include "memory/Feuds.h"
 #include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
@@ -499,6 +500,7 @@ bool writeRadioDemo(const std::string& path)
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --memorial F               at frame F a street memorial 2.5 m ahead of Teo (candles, flowers, balloons) and a vigil
 //   --funeral F                at frame F a funeral outside the church nearest Teo's block; Teo moved to watch it
+//   --feud F                   at frame F the two residents nearest Teo fall out over a parking spot (words); --feud-blows F: it comes to fists
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
 //                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
@@ -828,6 +830,8 @@ struct Options {
     int crimeScene = -1;
     int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
     int funeral = -1;  // frame: a funeral at the church nearest Teo's block, Teo across the street
+    int feud = -1;     // frame: two residents near Teo fall out (memory/Feuds.h)
+    bool feudBlows = false;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -1195,6 +1199,9 @@ Options parseOptions(int argc, char** argv)
             o.memorial = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--funeral") && i + 1 < argc) {
             o.funeral = std::atoi(argv[++i]);
+        } else if ((!std::strcmp(argv[i], "--feud") || !std::strcmp(argv[i], "--feud-blows")) && i + 1 < argc) {
+            o.feudBlows = !std::strcmp(argv[i], "--feud-blows");
+            o.feud = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -2733,6 +2740,7 @@ int run(int argc, char** argv)
             sim.memorials().save(f);         // candles and flowers where people died
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
+            sim.feuds().save(f);             // residents' own feuds: how each has gone (memory/Feuds.h)
         };
         places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
@@ -2741,7 +2749,7 @@ int run(int argc, char** argv)
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
                 sim.skyscrapers().loadLine(line) ||
                 sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
-                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line))
+                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line) || sim.feuds().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2751,6 +2759,7 @@ int run(int argc, char** argv)
         sim.cases().clear();
         sim.memorials().clear();
         sim.life().changes().clear();
+        sim.feuds().clear();
         giveStarterGear();
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -3651,6 +3660,27 @@ int run(int argc, char** argv)
                 if (!id || sim.holdFuneral(id) < 0)
                     frontEnd.dev().notify("Nobody from here to bury (no homes on this block)");
             });
+            dev.addButton("WORLD", "Feuds round here", "Who out on the street near you is at odds with whom, over what, and how hot it is.", [&] {
+                const double now = sim.body().clock();
+                const auto& census = sim.life().census();
+                std::string s;
+                int n = 0;
+                for (const auto& pp : sim.pedestrians().people())
+                    if (pp->resident && glm::length(pp->position - sim.player().feet()) < 120.0f)
+                        for (const auto& fd : sim.feuds().feudsOf(pp->resident, now)) {
+                            if (n++ >= 8)
+                                break;
+                            char buf[200];
+                            std::snprintf(buf, sizeof buf, "%s vs %s: %s, heat %.2f%s\n", census.resident(fd.a).name().c_str(), census.resident(fd.b).name().c_str(),
+                                          sandbox::memory::feudCauseName(fd.cause), double(fd.heat), fd.settled ? " (made up)" : "");
+                            s += buf;
+                        }
+                frontEnd.dev().notify(n ? s : std::string("Nobody out here is feuding with anyone else out here"));
+            });
+            dev.addButton("WORLD", "Start an argument here", "The two residents nearest you fall out over a parking spot: words across the sidewalk.",
+                          [&] { if (!sim.stageFeud(false)) frontEnd.dev().notify("Not two residents out near you"); });
+            dev.addButton("WORLD", "Start a feud fight here", "The two residents nearest you have it out over money they owe: it comes to fists.",
+                          [&] { if (!sim.stageFeud(true)) frontEnd.dev().notify("Not two residents out near you"); });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
@@ -6349,6 +6379,8 @@ int run(int argc, char** argv)
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
             }
+            if (frame == opt.feud && !sim.stageFeud(opt.feudBlows))
+                std::printf("--feud: not two residents near Teo\n");
             if (frame == opt.funeral) {
                 const glm::vec3 me = sim.player().feet();
                 const uint32_t id = sim.life().census().residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
