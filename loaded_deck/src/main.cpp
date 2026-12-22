@@ -220,6 +220,7 @@ int main(int argc, char** argv)
     std::vector<redline::MeshInstance> instances;
     double last = window.time(), slowest = 0.0, gpu = 0.0, cpu = 0.0;
     int counted = 0;
+    std::vector<float> times; // every frame, ms
     bool paused = false, title = opt.shot.empty() || opt.title, over = opt.ending;
     char clock[32];
     std::string hint;
@@ -230,6 +231,7 @@ int main(int argc, char** argv)
         if (frame > 60) {
             slowest = std::max(slowest, now - last);
             cpu += now - last;
+            times.push_back(float(now - last) * 1000.0f);
             gpu += double(renderer.stats().gpuFrameMs);
             ++counted;
         }
@@ -522,6 +524,10 @@ int main(int argc, char** argv)
             redline::log::info(line);
         }
         std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
+        redline::log::info(line);
+        std::sort(times.begin(), times.end());
+        std::snprintf(line, sizeof line, "99%% of frames within %.1f ms; %d of %d over 16.7 ms, %d over 33.3 ms", double(times[times.size() * 99 / 100]),
+                      int(std::count_if(times.begin(), times.end(), [](float t) { return t > 16.7f; })), counted, int(std::count_if(times.begin(), times.end(), [](float t) { return t > 33.3f; })));
         redline::log::info(line);
         const auto s = view.stats();
         std::snprintf(line, sizeof line, "%.1f ms a frame (graphics card %.1f ms), slowest %.1f ms; %zu chunks, %.0f MB of buildings", cpu / counted * 1000.0,
