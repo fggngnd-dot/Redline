@@ -1920,6 +1920,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     m_cloudsDrawn = volumetricClouds && m_cloudPso && m_cloudShape && m_cloudLight.resource;
     for (int i = 0; i < 7; ++i)
         constants[i] = glm::vec4(0.0f);
+    m_cloudShadowDrawn = false; // (turning clouds off at runtime must stop the shadow pass too)
     if (!m_cloudsDrawn)
         return;
     glm::vec2 range{0.0f};
@@ -1981,7 +1982,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
     // The cloud shadow map round the camera, snapped to whole texels (no crawling).
-    constants[5] = glm::vec4(env.cloudCityGlow, 0.0f);
+    constants[5] = glm::vec4(env.cloudCityGlow, env.cloudCirrus);
     m_cloudShadowDrawn = m_cloudShadowPso && m_cloudShadow.resource;
     if (m_cloudShadowDrawn) {
         const float texel = kCloudShadowArea / float(kCloudShadowSize);
