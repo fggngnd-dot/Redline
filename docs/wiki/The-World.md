@@ -91,6 +91,8 @@ with sources in `game/src/ShyTown.cpp`:
 | The L | from 1892 |
 | Roads | the lakefront drive from 1880, state highways from 1918, expressways from 1951, tollways from 1958 |
 
+| People | busier sidewalks than today's city (up to 300 people near Teo); 1926: men in hats, drop-waist dresses and cloche hats, police in tunics with a peaked cap and star; 1871: floor-length skirts and bodices, police in double-breasted frock coats and tall helmets (`timetravel/PeriodClothes.cpp`) |
+| The river in 1871 | lumber yards with board-end stacks, warehouses, grain elevators, sidings with freight cars and mud along the banks (`PeriodHarbour.cpp`) |
 | Traffic | no modern cars or parked cars; streetcars, 1920s motor cars and trucks, horse wagons and buggies run on a timetable instead (`PeriodTraffic.cpp`) |
 | The harbour | before 1885: timber piers at the river's mouth with a light on the north one, wharves on the lake shore, schooners moored along the river and at anchor, lumber yards on the open river banks, and planked dock faces on piles instead of river walls (`PeriodHarbour.cpp`) |
 
