@@ -445,9 +445,9 @@ def main():
             p2 = np.stack([hx, hy], 1)
             for s in (-1, 1):
                 dnl, tnl = seg_dist(p2, np.array([s * 0.27, my0 + 0.34]), np.array([s * 0.47, my0 - 0.06]))
-                disp -= (0.00006 + 0.00022 * age) * gauss(dnl, 0.022) * np.sin(np.pi * np.clip(tnl, 0, 1)) ** 0.5 * front
+                disp -= (0.00014 + 0.0003 * age) * gauss(dnl, 0.026) * np.sin(np.pi * np.clip(tnl, 0, 1)) ** 0.5 * front
                 ex = hx - s * 0.5
-                disp -= (0.00003 + 0.00012 * age) * gauss(hy - (-0.4 + 0.22 * ex * ex), 0.025) * gauss(ex, 0.25) * front
+                disp -= (0.00008 + 0.0002 * age) * gauss(hy - (-0.4 + 0.22 * ex * ex), 0.025) * gauss(ex, 0.25) * front
                 dmc, tmc = seg_dist(p2, np.array([s * 0.4, my0 - 0.02]), np.array([s * 0.47, my0 - 0.16]))
                 disp -= (0.00002 + 0.00012 * age) * gauss(dmc, 0.015) * front
             attrs["under"] = np.clip(under, 0, 1)
@@ -465,7 +465,7 @@ def main():
             # fanning a little toward the corners), as on real lips up close.
             fan = hx * (1.0 + 0.6 * np.abs(hy - my0 + 0.03) / 0.1)
             crease = np.clip(np.sin(2 * np.pi * fan / 0.024 + 0.8 * np.sin(hx * 41.0)), 0, 1) ** 6
-            disp -= 0.00009 * lipm * crease * np.clip((0.33 - ax) * 8, 0, 1)
+            disp -= 0.00014 * lipm * crease * np.clip((0.33 - ax) * 8, 0, 1)
             tz = gauss(hx, 0.3) * np.clip((hy + 0.9) * 1.5, 0, 1) * np.clip((1.8 - hy), 0, 1) + gauss(np.hypot(hx, hy + 0.55), 0.25)
             attrs["tzone"] = np.clip(tz * front, 0, 1)
             mole = np.zeros(n)
@@ -805,7 +805,10 @@ def main():
         ao = pixels(images[(t, "ao")])[..., 0]
         rough = pixels(images[(t, "rough")])[..., 0]
         micro = pixels(images[(t, "micro")])[..., 0]
-        arm = np.stack([0.35 + 0.65 * ao, rough, micro], axis=-1)
+        # The face and head carry less baked occlusion: a deep socket shadow went warm-orange under
+        # the skin's coloured AO and drew an edge along the lid fold.
+        aok = 0.65 if t == "body" else 0.45
+        arm = np.stack([1.0 - aok + aok * ao, rough, micro], axis=-1)
         f = {}
         for kind, arr in (("albedo", alb), ("normal", nrm), ("arm", arm)):
             fn = "%s_%s.jpg" % (t, kind)
