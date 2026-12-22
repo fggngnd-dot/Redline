@@ -55,7 +55,11 @@ public:
     Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea> flat);
 
     // Inland country: no sea, lakes or mountains of its own, just `height` at every point.
-    Island(uint64_t seed, glm::vec2 origin, float size, const std::function<float(glm::vec2)>& height);
+    struct Inland {
+        explicit Inland(std::function<float(glm::vec2)> h) : height(std::move(h)) {}
+        std::function<float(glm::vec2)> height;
+    };
+    Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land);
     bool inland() const { return m_inland; }
 
     // Ground height (metres; street level is 0, water is at kWaterLevel).

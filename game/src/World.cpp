@@ -8,6 +8,7 @@
 #include "power/Substations.h"
 #include "roads/RoadNetwork.h"
 #include "services/Places.h"
+#include "springfield/Houses.h"
 #include "springfield/Springfield.h"
 
 #include <algorithm>
@@ -93,7 +94,8 @@ void World::foundSpringfield()
     const glm::vec2 square = m_origin + glm::vec2(float(springfield::kSquareLine) * pitch() + roadWidth() * 0.5f);
     m_settlements.push_back({"Springfield", square, 6000.0f, 1.0f, true, 0});
     m_counties.push_back({"Greene County", square});
-    m_island = std::make_unique<Island>(m_s.seed, m_origin, sizeMetres(), [&](glm::vec2 p) { return m_springfield->height(p - square); });
+    m_island = std::make_unique<Island>(m_s.seed, m_origin, sizeMetres(),
+                                        Island::Inland([&](glm::vec2 p) { return m_springfield->height(p - square); }));
 }
 
 void World::foundKaskaw()
@@ -1107,8 +1109,15 @@ void World::townLots(BlockPlan& b) const
         const float mid = alongX ? (b.z0 + b.z1) * 0.5f : (b.x0 + b.x1) * 0.5f;
         const bool low = (alongX ? (lot.z0 + lot.z1) : (lot.x0 + lot.x1)) * 0.5f < mid;
         const float width = alongX ? w : d, deep = alongX ? d : w;
-        const float houseW = std::min(rng.range(11.5f, 16.5f), width - 3.4f), houseD = std::min(rng.range(12.0f, 18.0f), deep - 14.0f);
-        const float back = rng.range(4.5f, 8.0f); // from the pavement
+        // The kind of house that street was built with (springfield/Houses.h): its walls stand 1 m inside the lot.
+        const glm::vec2 fromSquare(float(b.bx - springfield::kSquareLine) + 0.5f, float(b.bz - springfield::kSquareLine) + 0.5f);
+        const springfield::Plot plot = springfield::plotFor(lot.seed, glm::length(fromSquare), width, m_s.year);
+        const float houseW = std::min(plot.width + 2.0f, width - 0.4f), houseD = std::min(plot.depth + 2.0f, deep - 9.0f);
+        lot.home = plot.kind;
+        lot.built = int16_t(plot.built);
+        lot.year = int16_t(m_s.year);
+        lot.garageInside = plot.garageInside;
+        const float back = rng.range(6.0f, 9.0f); // from the pavement: 25 to 35 ft to the walls
         const bool driveLow = rng.chance(0.5f);
         // u across the lot, v in from its street.
         auto rect = [&](float u0, float u1, float v0, float v1) {
@@ -1118,8 +1127,40 @@ void World::townLots(BlockPlan& b) const
             return alongX ? glm::vec4(a0, c0, a1, c1) : glm::vec4(c0, a0, c1, a1);
         };
         const glm::vec4 h = driveLow ? rect(width - houseW, width, back, back + houseD) : rect(0.0f, houseW, back, back + houseD);
-        if (width - houseW > 2.6f)
-            b.drives.push_back(driveLow ? rect(0.3f, 3.0f, -0.5f, back + houseD * 0.7f) : rect(width - 3.0f, width - 0.3f, -0.5f, back + houseD * 0.7f));
+        // u runs one way along the street whatever side the house is on; the house's own left and right (seen from
+        // the street) flip with it.
+        b.yards.push_back(rect(-0.25f, width + 0.25f, -0.25f, deep + 0.25f));
+        const bool flipped = alongX ? low : !low;
+        const float hu0 = driveLow ? width - houseW : 0.0f;
+        lot.driveRight = driveLow == flipped;
+        if (plot.garageInside) {
+            // Straight up to the garage door in the front of the house.
+            const float du0 = driveLow ? hu0 + 1.3f : hu0 + houseW - 1.3f - plot.garageWidth;
+            b.drives.push_back(rect(du0, du0 + plot.garageWidth, -0.5f, back + 1.02f));
+        } else if (width - houseW > 2.4f) {
+            const float end = plot.garageBehind ? back + houseD + 2.0f : back + houseD * 0.7f;
+            const float du = driveLow ? 0.3f : width - 3.0f;
+            if (plot.built < 1945) { // two strips of concrete, grass between, for the car's wheels
+                b.drives.push_back(rect(du + 0.2f, du + 0.95f, -0.5f, end));
+                b.drives.push_back(rect(du + 1.75f, du + 2.5f, -0.5f, end));
+            } else {
+                b.drives.push_back(rect(du, du + 2.7f, -0.5f, end));
+            }
+            if (plot.garageBehind && end + 6.2f < deep) {
+                const glm::vec4 g = driveLow ? rect(0.0f, 3.7f, end, end + 6.0f) : rect(width - 3.7f, width, end, end + 6.0f);
+                b.sheds.push_back({g.x, g.y, g.z, g.w, alongX ? (low ? 0 : 1) : (low ? 2 : 3), hashOf(lot.seed, 0x6A7A), plot.kind});
+            }
+        }
+        // The front walk, from the pavement to the foot of the steps.
+        {
+            Lot sited = lot;
+            const glm::vec4 h2 = driveLow ? rect(width - houseW, width, back, back + houseD) : rect(0.0f, houseW, back, back + houseD);
+            sited.x0 = h2.x, sited.z0 = h2.y, sited.x1 = h2.z, sited.z1 = h2.w;
+            sited.facing = alongX ? (low ? 0 : 1) : (low ? 2 : 3);
+            const float door = springfield::houseLook(sited).door;
+            const float u = hu0 + 1.0f + (houseW - 2.0f) * (flipped ? 1.0f - door : door);
+            b.drives.push_back(rect(u - 0.55f, u + 0.55f, -0.5f, back + 1.0f));
+        }
         auto point = [&](float u, float v) {
             const float a = (alongX ? lot.x0 : lot.z0) + u;
             const float c = alongX ? (low ? lot.z0 + v : lot.z1 - v) : (low ? lot.x0 + v : lot.x1 - v);

@@ -162,6 +162,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "springfield/HouseSurfaces.h"
 #include "services/Places.h"
 #include "services/ServiceView.h"
 #include "city/CityAudio.h"
@@ -2072,6 +2073,8 @@ int run(int argc, char** argv, bool timeTravel)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    if (timeTravel)
+        sandbox::springfield::registerHouseSurfaces(textureLibrary); // clapboard, slab rock, roof tabs: Springfield's houses
     sandbox::trees::registerImpostors(textureLibrary); // far trees: their pictures, one atlas a season
     // Weathering masks (look step 10): only if the file is there, since a
     // missing file's stand-in would read as dirt everywhere.

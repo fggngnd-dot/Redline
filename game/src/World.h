@@ -93,6 +93,9 @@ enum class RoadKind : uint8_t {
 enum class ShopKind { None, CornerStore, Diner, Clothing };
 
 // One building plot inside a city block.
+// The kinds of house Springfield built (springfield/Houses.h); None: the engine's own houses.
+enum class Home : uint8_t { None, TPlan, Foursquare, Bungalow, SlabRock, Minimal, Ranch, Suburban };
+
 struct Lot {
     float x0, z0, x1, z1;  // footprint (world metres)
     uint64_t seed;         // its own random stream
@@ -105,6 +108,18 @@ struct Lot {
     bool lowRise = false;  // an island town's main-street shop: two or three storeys at most
     int maxFloors = 0;     // the year's limit on its height (0 = none)
     bool masonry = false;  // before glass curtain walls
+    Home home = Home::None; // Springfield's houses
+    int16_t built = 0, year = 0; // the year it was built, and the year it is now (0 = today)
+    bool garageInside = false; // in the front of the house
+    bool driveRight = false;   // its drive is on the right, seen from the street
+};
+
+// A detached garage in a back yard, at the end of its drive.
+struct Shed {
+    float x0, z0, x1, z1;
+    int facing = 0; // its door: as Lot::facing
+    uint64_t seed = 0;
+    Home home = Home::None; // its house's kind
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along
@@ -155,9 +170,10 @@ struct BlockPlan {
     std::vector<Lot> lots;
     LandmarkId landmark = LandmarkId::None;
     CoastTown coastTown = CoastTown::None; // an island town: its own houses
-    // Springfield's blocks: car parks (x0, z0, x1, z1), house drives, and yard trees (x, z).
-    std::vector<glm::vec4> parking, drives;
+    // Springfield's blocks: car parks (x0, z0, x1, z1), house drives and yards, and yard trees (x, z).
+    std::vector<glm::vec4> parking, drives, yards;
     std::vector<glm::vec2> yardTrees;
+    std::vector<Shed> sheds;
 };
 
 // Where a landmark stands: the blocks it covers (inclusive) and the ground they make up.

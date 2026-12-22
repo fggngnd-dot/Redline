@@ -219,10 +219,10 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
     bakeHeights([this](glm::vec2 p) { return computeHeight(p); });
 }
 
-Island::Island(uint64_t seed, glm::vec2 origin, float size, const std::function<float(glm::vec2)>& height)
+Island::Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land)
     : m_inland(true), m_seed(seed), m_origin(origin), m_size(size)
 {
-    bakeHeights(height);
+    bakeHeights(land.height);
 }
 
 void Island::bakeHeights(const std::function<float(glm::vec2)>& height)
