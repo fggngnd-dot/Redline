@@ -36,8 +36,8 @@ def blend(a, b, t):
 
 
 def on_sleeve(X, seam=12):
-    l, _, _ = arm(X)
-    return (l > seam) & (np.abs(X[..., 0]) > 172)
+    l, f, o = arm(X)
+    return (l > seam) & (np.abs(X[..., 0]) > 172) & ((l < 120) | (np.hypot(f, o) < 125))         # not the hips, which lie "along the arm" too, but far below it
 
 
 # ---- pattern pieces ----------------------------------------------------------------
@@ -131,7 +131,7 @@ def denim(k, X, info, uvmm, L):
     pocket = np.maximum(np.abs(a) - 70, np.abs(b) - 76) + FAR * (z > -20); yoke = np.abs(y - 1000 + 0.16 * (158 - ax)) + FAR * (z > -20)
     hip = np.abs(np.hypot(ax - 158, (y - 1012) / 1.25) - 62) + FAR * ((z < -8) | (y > 1004))
     fly = np.abs(np.abs(P[:, 0] - 8) - 30) + FAR * ((z < 0) | (P[:, 0] < 4) | (y < 868))
-    st = stitch(L.r, L.ra, 13, 3.0, 1.0) * (y < 300)
+    band = y > 900; st = np.maximum(stitch(L.r, L.ra, 13, 3.0, 1.0) * (y < 300), np.maximum(stitch(L.r, L.ra, 3, 3.0, 1.0), stitch(L.r, L.ra, 38, 3.0, 1.0)) * band)
     for d, s, rows in ((-pocket, v + u, (3, 9)), (np.where(L.s < 30, L.s, FAR), L.sa, (3, 9)), (yoke, u, (3, 9)), (hip, v + u, (3, 9)), (fly, v, (0, 6))):
         for at in rows: st = np.maximum(st, stitch(d, s, at, 3.0, 1.0, 0.42))
     deep = row(n, (0.0155, 0.0260, 0.0580)); pale = np.float32((0.205, 0.270, 0.360))
@@ -139,8 +139,8 @@ def denim(k, X, info, uvmm, L):
     c = deep + (pale - deep) * t[:, None]; c = mix(c, (0.290, 0.135, 0.040), 0.88 * st)
     c *= (1 - 0.35 * groove(pocket - 0.8, 0.9) - 0.30 * groove(L.s, 0.7) - 0.25 * groove(hip, 0.8) - 0.25 * groove(yoke, 0.8))[:, None]
     c = mix(c, (0.09, 0.075, 0.055), 0.22 * smooth(150 - y, 0, 110) * big)                 # street dirt at the hem
-    hem = y < 300
-    h = 0.05 * twill + 0.04 * warp + 0.08 * fuzz + 0.16 * st + 0.55 * (1 - smooth(pocket, -0.6, 0.6)) + 0.35 * (1 - smooth(L.s, 10.5, 11.5)) - 0.7 * groove(L.s, 0.9)
+    hem = y < 300; c *= (1 - 0.40 * band * groove(L.r - 41, 0.9))[:, None]
+    h = band * (0.9 * (1 - smooth(L.r, 40, 41)) - 0.5 * groove(L.r - 41, 0.9)) + 0.05 * twill + 0.04 * warp + 0.08 * fuzz + 0.16 * st + 0.55 * (1 - smooth(pocket, -0.6, 0.6)) + 0.35 * (1 - smooth(L.s, 10.5, 11.5)) - 0.7 * groove(L.s, 0.9)
     h += hem * (0.55 * (1 - smooth(L.r, 14.5, 15.5)) + 0.25 * np.sin(L.ra * 0.55) * groove(L.r - 8, 5)) - 0.5 * groove(hip, 1.0) - 0.4 * groove(yoke, 1.0)
     return c, h, 0.80 + 0.06 * fuzz, 0.0
 
@@ -248,18 +248,73 @@ def settle(C, BV, BN):
     V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
     for _ in range(10): soft = soft + 0.5 * (avg @ soft - soft)
     V = V + (soft - V) * (0.75 * (1 - edge))[:, None]; d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
-    C["jeans_v"] = V + BN[i] * ((3.0 - out).clip(0, 12) * (d < 25))[:, None]                       # never into the leg
+    V = V + BN[i] * ((3.0 - out).clip(0, 12) * (d < 25))[:, None]                                  # never into the leg
+    # the waist is sewn to a band, so it runs level and smooth: its edge follows a few slow waves, and the cloth just below goes with it
+    r = np.unique(rims(F)); r = r[C["jeans_cut"][r][:, 1] > 850]; mid = V[r].mean(0); t = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2])
+    waves = np.column_stack([np.ones(len(t))] + [f(k * t) for k in range(1, 5) for f in (np.sin, np.cos)]); fit = waves @ np.linalg.lstsq(waves, V[r], rcond=None)[0]
+    d, i = cKDTree(V[r]).query(V); C["jeans_v"] = V + (fit - V[r])[i] * np.exp(-(d / 14) ** 2)[:, None]
     # the tee is tucked in: from the waistband down it lies between his skin and the denim, and moves with the denim
     V, X = C["tee_v"].astype(float), C["tee_cut"]; J = C["jeans_v"]; JN = normals(J, F); d, i = cKDTree(J).query(V); top = J[:, 1].max()
     tuck = (1 - smooth(V[:, 1], top - 8, top + 45)) * ~on_sleeve(X); inn = ((J[i] - V) * JN[i]).sum(1)
     V = V - JN[i] * ((5.0 - inn).clip(0, 45) * tuck)[:, None]; W = C["tee_w"] * (1 - tuck[:, None]) + C["jeans_w"][i] * tuck[:, None]
     C["tee_v"], C["tee_w"], C["tee_tuck"], C["waist"] = V, W / W.sum(1, keepdims=True), tuck, top; print("tee tucked in: %d vertices" % (tuck > 0.5).sum())
+    # what goes round the waist follows the hips, never one leg: jeans at the top, and the jacket all the way down
+    legs = [i for i, q in enumerate(BONES) if q.startswith(("Thigh", "Shin", "Foot", "Toe"))]; hip = BONES.index("Pelvis")
+
+    def follow(W, k):
+        W = W.astype(float).copy(); s = (W[:, legs] * k[:, None]).sum(1); W[:, legs] *= 1 - k[:, None]; W[:, hip] += s; return W
+    C["jeans_w"] = follow(C["jeans_w"], smooth(C["jeans_v"][:, 1], 925, 985)); C["tee_w"] = follow(C["tee_w"], tuck)
+    V, X = C["bomber_v"].astype(float), C["bomber_cut"]; slv = on_sleeve(X); W = follow(C["bomber_w"], np.where(slv, 0.0, 1.0)); d, i = cKDTree(J).query(V, k=6)
+    near = (1 - smooth(V[:, 1], top + 5, top + 90)) * ~slv; W = W * (1 - near[:, None]) + follow(C["jeans_w"], np.ones(len(J)))[i].mean(1) * near[:, None]
+    # and its band hangs clear of the belt
+    _, avg = ridge(V, C["bomber_f"], normals(V, C["bomber_f"]), 1); out = ((V - J[i[:, 0]]) * JN[i[:, 0]]).sum(1); push = (17.0 - out).clip(0, 18) * near * (d[:, 0] < 60)
+    for _ in range(12): push = np.maximum(push, 0.96 * (avg @ push)) * ~slv
+    C["bomber_v"], C["bomber_w"] = V + JN[i].mean(1) * [1, 0, 1] * push[:, None], W; print("jacket moved out %.1f mm at most" % push.max())
 
 
 def swing(X, slv):
     """How freely the jacket hangs, 0..1."""
     ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]
     return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.30 * smooth(1120 - y, 0, 140)))
+
+
+def belt(V, F, N, W, cut):
+    """A leather belt on the waistband: strap, its tongue through the buckle, five denim loops. Gives (name, V, F, W, colour, layer)."""
+    r = np.unique(rims(F)); r = r[cut[r][:, 1] > 850]; mid = V[r].mean(0); M = 240; T = np.linspace(-np.pi, np.pi, M, endpoint=False)
+    ang = lambda P: np.arctan2(P[:, 0] - mid[0], P[:, 2] - mid[2]); far = lambda P: np.hypot(P[:, 0] - mid[0], P[:, 2] - mid[2])               # noqa: E731
+    turn = lambda a, b: np.abs((a - b + np.pi) % (2 * np.pi) - np.pi)                                                                        # noqa: E731
+    even = lambda q, s: np.array([np.average(q, weights=np.exp(-(turn(T, t) / s) ** 2)) for t in T])                                          # noqa: E731
+    top = even(np.array([V[r[np.argmin(turn(ang(V[r]), t))], 1] for t in T]), 0.10); near = V[V[:, 1] > top.min() - 70]; na, nr = ang(near), far(near)
+
+    def reach(drop):                                                                     # how far out the denim stands, `drop` mm below the edge
+        y = np.interp(na, T, top) - near[:, 1]; q = np.array([nr[(turn(na, t) < 0.06) & (np.abs(y - drop) < 9)].max(initial=0) for t in T])
+        q = np.where(q > 0, q, np.median(q[q > 0])); return np.maximum(even(q, 0.05), even(q, 0.10))
+    hi, lo = reach(6), reach(34)
+
+    def at(t, drop, out):
+        t = np.asarray(t, float); w = (t + np.pi) % (2 * np.pi) - np.pi; f = lambda q: np.interp(w, np.r_[T, np.pi], np.r_[q, q[0]])             # noqa: E731
+        R = f(hi) + (f(lo) - f(hi)) * (np.asarray(drop) - 6) / 28 + out
+        return np.stack([mid[0] + np.sin(t) * R, f(top) - drop, mid[2] + np.cos(t) * R], -1)
+
+    def strap(t, half, thick, lift, drop=20.0, closed=False):
+        prof = [(-half, 0.4), (-half, thick * 0.7), (-half + 1.2, thick), (0, thick + 0.3), (half - 1.2, thick), (half, thick * 0.7), (half, 0.4), (0, 0.0)]; n, m = len(t), len(prof)
+        P = np.stack([at(t, drop + a, lift + o) for a, o in prof], 1).reshape(-1, 3); q = np.arange(n * m).reshape(n, m); nx = np.roll(q, -1, 0) if closed else q[1:]; q = q if closed else q[:-1]
+        f = np.stack([q, nx, np.roll(nx, -1, 1), np.roll(q, -1, 1)], -1).reshape(-1, 4); f = np.vstack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]])
+        if not closed: e = (n - 1) * m; f = np.vstack([f] + [[[0, j + 1, j], [e, e + j, e + j + 1]] for j in range(1, m - 1)])
+        c = P.reshape(n, m, 3).mean(1).repeat(m, 0); fn = np.cross(P[f[:, 1]] - P[f[:, 0]], P[f[:, 2]] - P[f[:, 0]]); return P, np.where((fn * (P[f].mean(1) - c[f[:, 0]])).sum(1)[:, None] > 0, f, f[:, ::-1])
+
+    def rod(path, rad, closed):
+        path = np.asarray(path, float); d = unit((np.roll(path, -1, 0) - np.roll(path, 1, 0)) if closed else np.gradient(path, axis=0)); o = np.array([0, 0, 1.0]); s = unit(np.cross(d, o)); u = np.cross(s, d); k = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+        P = (path[:, None] + rad * (s[:, None] * np.cos(k)[None, :, None] + u[:, None] * np.sin(k)[None, :, None])).reshape(-1, 3); n = len(path); q = np.arange(n * 8).reshape(n, 8); nx = np.roll(q, -1, 0) if closed else q[1:]; q = q if closed else q[:-1]
+        f = np.stack([q, nx, np.roll(nx, -1, 1), np.roll(q, -1, 1)], -1).reshape(-1, 4); f = np.vstack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]]); c = path.repeat(8, 0)
+        fn = np.cross(P[f[:, 1]] - P[f[:, 0]], P[f[:, 2]] - P[f[:, 0]]); return P, np.where((fn * (P[f].mean(1) - c[f[:, 0]])).sum(1)[:, None] > 0, f, f[:, ::-1])
+    leather_, denim_, steel = (0.21, 0.135, 0.09), (0.27, 0.34, 0.46), (0.62, 0.60, 0.56); R0 = hi[M // 2] + 0.0; a = lambda mm: mm / R0                    # noqa: E731
+    got = [("belt", *strap(T, 16.5, 3.2, 1.6, closed=True), leather_, ""), ("tongue", *strap(np.linspace(a(-6), a(92), 40), 16.0, 2.8, 4.8), (0.225, 0.145, 0.095), ""), ("keeper", *strap(np.linspace(a(44), a(53), 5), 18.5, 2.0, 7.4), leather_, "")]
+    k = np.linspace(0, 2 * np.pi, 48, endpoint=False); sq = lambda q: np.sign(q) * np.abs(q) ** 0.42                                                                       # noqa: E731
+    got.append(("buckle", *rod(at(a(20.5 * sq(np.cos(k))), 20 + 21.5 * sq(np.sin(k)), 8.6), 2.1, True), steel, "metal")); got.append(("prong", *rod(at(a(np.linspace(-20, 21, 12)), 20.0, 9.0 + 1.6 * np.sin(np.linspace(0, np.pi, 12))), 1.6, False), steel, "metal"))
+    for j, t in enumerate((-0.62, 0.72, -1.75, 1.75, np.pi)): got.append(("loop%d" % j, *strap(t + np.linspace(a(-5.5), a(5.5), 5), 23.5, 1.8, 4.6), denim_, ""))
+    tree = cKDTree(V); w0 = lambda P: W[tree.query(np.array(P))[1]]                                                                                                          # noqa: E731
+    return [(n, P, f, w0(P), c, l) for n, P, f, c, l in got]
 
 
 def main():
@@ -299,6 +354,8 @@ def main():
         N2 = normals(V2, F2); _, even = ridge(V2, F2, N2, 1)
         for _ in range(dict(jeans=6, bomber=2).get(name, 0)): N2 = unit(0.5 * (N2 + even @ N2))               # shading eased, so small ripples don't flash
         out[name] = put(V2, N2, UV2, W[src], F2, cc, loose[src], name); out["names"].append(name); cover[name] = (cKDTree(V), cKDTree(V[np.unique(rims(F))]), V)
+        if name == "jeans":
+            for nm, bv, bf, bw, bc, bl in belt(V, F, N, W, X): out[nm] = put(bv, normals(bv, bf), np.zeros((len(bf), 3, 2)), bw, bf, bc, np.zeros(len(bv)), bl); out["names"].append(nm)
         print("%-7s %.0f s, %d triangles, %.2f px/mm" % (name, time.time() - t0, len(F2), size / ratio), flush=True)
 
     # ---- what nothing can see: skin under cloth, cloth under cloth
@@ -311,7 +368,7 @@ def main():
     out["hidden"] = hid[BT].all(1)
     for q, over, margin in (("tee", "bomber", 34),):
         g = out[q]; h = under(g["v"], g["n"], cover[over], margin)
-        if q == "tee": h &= (np.abs(g["v"][:, 0]) > 95) | (g["v"][:, 2] < 0)                 # the open front shows it
+        if q == "tee": h &= (np.abs(g["v"][:, 0]) > 135) | (g["v"][:, 2] < 0)                 # the open front shows it
         if q == "tee": h |= g["v"][:, 1] < C["waist"] - 45                                    # tucked away in the jeans
         m = ~h[g["t"]].all(1); g["t"] = g["t"][m]; print(q, "triangles hidden under the", over, (~m).sum())
     print("skin left out: %d of %d triangles, %.0f s" % (out["hidden"].sum(), len(BT), time.time() - t0)); np.savez(a[3], **out)

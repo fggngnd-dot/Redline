@@ -257,7 +257,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         const auto it = pack.ownLayers.find(layerName);
         const int layer = it != pack.ownLayers.end() ? it->second : -1;
         const uint32_t base = uint32_t(out.bindPose.vertices.size());
-        const float stiffness = part.name.find("bomber") != std::string::npos ? 0.65f : part.name.find("jeans") != std::string::npos ? 0.75f : 0.3f;
+        // The zip is sewn to the jacket: it swings on the jacket's own guides, so its teeth never leave the edge.
+        const bool zip = part.name == "metal/zip";
+        const std::string garment = zip ? "cloth:bomber/bomber" : part.name;
+        const float stiffness = garment.find("bomber") != std::string::npos ? 0.65f : garment.find("jeans") != std::string::npos ? 0.75f : 0.3f;
         for (uint32_t i = 0; i < part.vertices; ++i) {
             const FileVertex& s = file->vertices[part.firstVertex + i];
             redline::Vertex v;
@@ -282,22 +285,24 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 w.weight[k] = s.weight[k];
             }
             out.weights.push_back(w);
-            if (clothRig && cloth && s.loose > 0.02f) {
+            if (clothRig && (cloth || zip) && s.loose > 0.02f) {
                 const int core = redline::anim::coreBoneOf(w.bone[0]);
                 const bool torso = core == Pelvis || core == Spine || core == Chest;
                 const int sector = torso ? (v.position.z < 0.0f ? 2 : v.position.x > 0.0f ? 0 : 1) : 0;
                 const int bone = torso ? int(Spine) : core;
                 auto g = std::find_if(guides.begin(), guides.end(),
-                                      [&](const Guide& a) { return a.part == part.name && a.bone == bone && a.sector == sector; });
+                                      [&](const Guide& a) { return a.part == garment && a.bone == bone && a.sector == sector; });
                 if (g == guides.end()) {
-                    guides.push_back({part.name, bone, sector});
+                    guides.push_back({garment, bone, sector});
                     g = guides.end() - 1;
                 }
                 const float l = std::min(s.loose, 1.0f), held = std::pow(1.0f - l, 4.0f);
-                g->tip += v.position * (l * l);
-                g->tipW += l * l;
-                g->pivot += v.position * held;
-                g->pivotW += held;
+                if (!zip) {
+                    g->tip += v.position * (l * l);
+                    g->tipW += l * l;
+                    g->pivot += v.position * held;
+                    g->pivotW += held;
+                }
                 g->stiff = stiffness;
                 g->verts.emplace_back(base + i, l);
             }

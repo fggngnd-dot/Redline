@@ -816,6 +816,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 for (const int b : {ForeArmL, ForeArmR})
                     pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.45f * m_atEase);
             m_rig.poseToWorld(pose, glm::vec3(0.0f), level, now);
+            // Loose hands turn their palms to the thighs, thumbs forward and a little in: the captured idles leave the backs of the hands ahead.
+            if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
+                for (const int b : {ForeArmL, ForeArmR}) {
+                    const glm::vec3 in(b == ForeArmL ? -0.35f : 0.35f, 0.0f, 1.0f);
+                    const glm::vec3 want = glm::inverse(now[size_t(b)].rotation) * (heading * glm::normalize(in)); // where forward is, seen from the forearm (it runs down its own -Y, thumb to +Z)
+                    if (want.x * want.x + want.z * want.z > 0.09f) {
+                        const float turn = std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f);
+                        pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.85f * m_atEase * turn, glm::vec3(0.0f, 1.0f, 0.0f)));
+                    }
+                }
             glm::vec3 shift = 0.5f * (was[FootL].position + was[FootR].position - now[FootL].position - now[FootR].position);
             shift.y = m_rig.restJoint(FootL).y - std::min(now[FootL].position.y, now[FootR].position.y);
             pose.pelvisOffset += glm::vec3(shift.x, shift.y, shift.z) * m_atEase;
