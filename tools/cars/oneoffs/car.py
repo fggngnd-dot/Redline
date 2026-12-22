@@ -318,7 +318,9 @@ def fit_hinges(c, M):
                     d = np.clip(xs(Q[:, 1]) - Q[:, 0], 0, None); lim = far + sg * (d * d / (2 * R) + np.where(d > .008, .006, 0))
                     gy_, gz_ = np.floor(Q[:, 1] / .02).astype(int), np.floor(Q[:, 2] / .02).astype(int); outer = np.array([Q[k_, 0] > env.get((gy_[k_], gz_[k_]), 9.) - .006 for k_ in range(len(Q))], bool) if len(Q) else np.zeros(0, bool)
                     m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9) & ~outer   # the paint skin keeps its shape; only what lies behind it is cut back
-                    Q[m, 2] = lim[m]
+                    if True:
+                        w_ = np.clip((np.asarray(c.belt(Q[:, 2])) - .02 - Q[:, 1]) / .08, 0, 1)   # full trim below the belt, fading out at the top where the shoulder curls in
+                        Q[m, 2] = (Q[:, 2] + (lim - Q[:, 2]) * w_)[m]
             # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
             # overhangs the door, the shell and card tuck under it, they don't run up behind it)
             S_ = P[P[:, 0] > xs(P[:, 1]) - .015]
