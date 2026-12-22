@@ -72,9 +72,10 @@ redline::MeshData fromAfar(const redline::MeshData& in, float cell)
 }
 void about(redline::MeshData& d, const glm::vec3& pivot)
 {
-    for (redline::Vertex& v : d.vertices)
-        v.position += d.origin - pivot;
+    d.rebase(pivot);
     d.origin = glm::vec3(0.0f);
+    d.bounds.min -= pivot; // these too, or it's taken for out of sight when it isn't
+    d.bounds.max -= pivot;
 }
 } // namespace
 

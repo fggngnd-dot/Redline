@@ -69,6 +69,11 @@ add_executable(StreetProbe EXCLUDE_FROM_ALL tools/street/StreetProbe.cpp src/tok
 target_link_libraries(StreetProbe PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(StreetProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
 
+# Close-up pictures of hands holding umbrellas, trays and steering wheels, with no window (docs/ROOM.md).
+add_executable(HoldProbe EXCLUDE_FROM_ALL tools/people/HoldProbe.cpp src/People.cpp src/ship/Gestures.cpp src/ship/Handwork.cpp src/tokyo/Garage.cpp)
+target_link_libraries(HoldProbe PRIVATE LoadedDeckCore RedlineGame)
+target_compile_definitions(HoldProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
+
 # The game's own files, copied beside it as assets/deck/...
 file(GLOB_RECURSE _deck_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
 foreach(_file IN LISTS _deck_files)

@@ -1,6 +1,8 @@
 #include "People.h"
 
 #include "tokyo/Brolly.h"
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/quaternion.hpp>
 
 #include "Geo.h"
 #include "Look.h"
@@ -100,6 +102,35 @@ CharacterLook lookOf(Dress d, float& height)
     return c;
 }
 
+// An arm put to a bar: the hand closes round `at`, the elbow hangs, and the
+// forearm turns over with the hand. Gives back the wrist's own bend.
+glm::quat takeHold(std::array<BoneTransform, BoneCount>& w, const redline::anim::DetailRig& rig, bool left, const glm::vec3& at, const glm::vec3& palm, const glm::vec3& fingers)
+{
+    using namespace redline::anim;
+    const size_t up = left ? UpperArmL : UpperArmR, fore = left ? ForeArmL : ForeArmR;
+    const glm::vec3 mirror(left ? 1.0f : -1.0f, 1, 1), across = glm::normalize(rig.spreadAxis * mirror);
+    auto frame = [](const glm::vec3& p, const glm::vec3& f) {
+        const glm::vec3 u = glm::normalize(p), v = glm::normalize(f - u * glm::dot(f, u));
+        return glm::mat3(u, v, glm::cross(u, v));
+    };
+    const glm::quat hand = glm::normalize(glm::quat_cast(frame(palm, fingers) * glm::transpose(frame(across, {0, -1, 0}))));
+    const glm::vec3 shoulder = w[up].position, toElbow = glm::conjugate(w[up].rotation) * (w[fore].position - shoulder), toWrist = rig.offset[HandL] * mirror;
+    const float a = glm::length(toElbow), b = glm::length(toWrist);
+    glm::vec3 go = at - hand * (rig.offset[MiddleL1] * mirror * 0.85f + across * 0.022f) - shoulder;
+    const float d = std::clamp(glm::length(go), std::abs(a - b) + 0.01f, (a + b) * 0.995f), along = (a * a - b * b + d * d) / (2.0f * d);
+    go = glm::normalize(go);
+    glm::vec3 pole{mirror.x * 0.45f, -1.0f, -0.25f};
+    pole = glm::normalize(pole - go * glm::dot(pole, go));
+    const glm::vec3 elbow = go * along + pole * std::sqrt(std::max(a * a - along * along, 0.0f));
+    auto swing = [](const glm::vec3& from, const glm::vec3& to) { return glm::rotation(glm::normalize(from), glm::normalize(to)); };
+    w[up].rotation = glm::normalize(swing(w[up].rotation * toElbow, elbow) * w[up].rotation);
+    glm::quat lower = swing(w[up].rotation * toWrist, go * d - elbow) * w[up].rotation;
+    const glm::vec3 bone = glm::normalize(toWrist);
+    const glm::quat rel = glm::conjugate(lower) * hand;
+    lower = lower * about(0.7f * std::remainder(2.0f * std::atan2(glm::dot(glm::vec3(rel.x, rel.y, rel.z), bone), rel.w), 6.2831853f), bone);
+    w[fore] = {shoulder + elbow, glm::normalize(lower)};
+    return glm::normalize(glm::conjugate(w[fore].rotation) * hand);
+}
 HumanoidPose sitting(const HumanoidRig& rig, float seat, float t, uint32_t seed)
 {
     HumanoidPose p;
@@ -265,7 +296,7 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
             pose.local[ForeArmL] = about(-0.85f, X) * about(-0.30f, Z);
             pose.local[ForeArmR] = about(-0.85f - 0.25f * busy, X) * about(0.30f, Z);
         }
-        if (p.umbrella)
+        if (p.umbrella && p.stance == Stance::Move)
             sandbox::holdUmbrella(pose, t);
         if (p.hunch > 0.0f)
             sandbox::bundleUp(pose, p.umbrella ? 0.0f : p.hunch, p.seed % 2 ? 0.6f : -0.6f, p.seed % 3 == 0);
@@ -279,6 +310,21 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
     const glm::quat upright = glm::normalize(glm::quat(1.0f + up.y, glm::cross(Y, up)));
     std::array<BoneTransform, BoneCount> world;
     b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
+    glm::quat held[2];
+    const bool holds = p.hold.on && b.full.detailRig;
+    auto shortBy = [&] { // of the further hand
+        float most = 0.0f;
+        for (int i = 0; i < 2; ++i)
+            most = std::max(most, glm::distance(world[i ? UpperArmR : UpperArmL].position, p.hold.at[i]));
+        return most - 0.58f * b.rig->scale();
+    };
+    for (int n = 0; holds && n < 14 && shortBy() > 0.0f; ++n) { // lean to it
+        pose.local[Spine] = about(0.04f, X) * pose.local[Spine];
+        pose.local[Head] = about(-0.03f, X) * pose.local[Head];
+        b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
+    }
+    for (int i = 0; holds && i < 2; ++i)
+        held[i] = takeHold(world, *b.full.detailRig, i == 0, p.hold.at[i], p.hold.palm[i], p.hold.fingers[i]);
     p.hand = world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0);
     const glm::vec3 anchor = world[Pelvis].position;
     const glm::mat4 turn(s.turn);
@@ -288,7 +334,25 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
     const float away = glm::distance(s.world(anchor), eye);
     const bool near = away < 12.0f, close = away < lighterFrom;
     const redline::SkinnedMeshData& skin = close ? b.full : near ? b.middle : b.light;
-    sandbox::restHair(skin, m_bones);
+    // The hands: closed round what they hold, or hanging the way hands do.
+    redline::anim::DetailPose fingers;
+    if (skin.detailRig) {
+        redline::anim::HandGrips hands = p.hands;
+        if (p.umbrella && p.stance == Stance::Move)
+            hands.right.from = hands.right.to = redline::anim::Grip::Handle; // (its shaft goes through the hollow of the hand, below)
+        if (holds)
+            hands.left.from = hands.left.to = hands.right.from = hands.right.to = redline::anim::Grip::Handle;
+        fingers = hands.pose(*skin.detailRig);
+        if (holds) {
+            fingers.left.hand = held[0];
+            fingers.right.hand = held[1];
+        }
+        if (p.wrist) {
+            fingers.left.hand = p.wrist[0];
+            fingers.right.hand = p.wrist[1];
+        }
+    }
+    sandbox::restHair(skin, m_bones, &fingers);
     redline::MeshInstance i;
     i.mesh = close ? b.fullMesh.get() : near ? b.middleMesh.get() : b.lightMesh.get();
     i.position = s.world(anchor);
@@ -301,7 +365,9 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
         return;
     const glm::vec3 ahead{std::sin(p.yaw), 0, std::cos(p.yaw)};
     const glm::vec3 top = p.shaft != glm::vec3(0.0f) ? p.shaft : glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
-    s.put(m_umbrella[std::min<int>(p.brolly, 2)][p.umbrellaKind()].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
+    const redline::anim::DetailRig& own = b.full.detailRig ? *b.full.detailRig : redline::anim::defaultDetailRig();
+    const glm::vec3 hollow = (own.offset[redline::anim::HandL] + own.offset[redline::anim::MiddleL1] * 0.85f + glm::normalize(own.spreadAxis) * 0.022f) * glm::vec3(-1, 1, 1);
+    s.put(m_umbrella[std::min<int>(p.brolly, 2)][p.umbrellaKind()].get(), world[ForeArmR].position + world[ForeArmR].rotation * hollow, glm::mat3(across, top, glm::cross(across, top)));
 }
 
 } // namespace deck

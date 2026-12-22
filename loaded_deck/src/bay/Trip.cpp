@@ -1,4 +1,5 @@
 #include "Trip.h"
+#include "tokyo/Drivers.h"
 
 #include "../Geo.h"
 #include "../Look.h"
@@ -261,8 +262,9 @@ void Trip::draw(const Garage& garage, const People& people, const glm::vec3& eye
         return;
     const Stage boat{m_turn, m_at, &out, &lights, &bones};
     boat.lamp({0, 2.1f, -0.8f}, glm::vec3(1.0f, 0.72f, 0.40f) * 1.6f, 4.5f);
-    auto sit = [&](glm::vec3 hip, Dress d, uint32_t seed) {
+    auto sit = [&](glm::vec3 hip, Dress d, uint32_t seed, const Hold& hold = {}) {
         Person p;
+        p.hold = hold;
         p.dress = d;
         p.stance = Stance::Sit;
         p.at = {hip.x, hip.y - 0.55f, hip.z};
@@ -270,7 +272,7 @@ void Trip::draw(const Garage& garage, const People& people, const glm::vec3& eye
         p.seed = seed;
         people.draw(boat, p, eye, seconds);
     };
-    sit({-0.38f, 1.12f, 1.95f}, Dress::Labourer, 5); // the skipper
+    sit({-0.38f, 1.12f, 2.02f}, Dress::Labourer, 5, atTheWheel(Model::Launch, 0.0f)); // the skipper
     if (m_going == Going::No)
         return;
     sit({0.64f, 0.46f, 0.7f}, Dress::SuitNavy, 21);

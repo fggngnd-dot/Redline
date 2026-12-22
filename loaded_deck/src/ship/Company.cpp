@@ -368,6 +368,17 @@ void Company::act(Body& b, float dt)
         w.how = 0.0f;
         w.act = want;
     }
+    using redline::anim::Grip;
+    if (w.act == gesture::work)
+        w.hands = b.work.grips();
+    else if (w.act == gesture::clap)
+        w.hands.set(Grip::Open, Grip::Open);
+    else if (w.act == gesture::cheer)
+        w.hands.set(Grip::Fist, Grip::Fist);
+    else // flat under the tray, or loose
+        w.hands.set(Grip::Relaxed, w.act == gesture::carry || w.act == gesture::offer ? Grip::Open : Grip::Relaxed);
+    if (w.act != gesture::work)
+        w.hands.step(dt);
     // Heads turn when you go by, if you're worth it.
     float look = 0.0f, bow = b.job == Job::Boss && b.watching ? 0.18f : 0.0f;
     const glm::vec2 to = stage() - flat(w.at);
@@ -774,6 +785,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
             const glm::quat table = glm::angleAxis(b.homeYaw, glm::vec3(0, 1, 0)); // dealers face straight across theirs
             gesture::Work work{&b.work, people.height(b.who.dress) / 1.78f, glm::inverse(upright * face) * table};
             Person p = b.who;
+            p.wrist = work.wrist;
             gesture::working = &work;
             people.draw(s, p, eye, seconds, down);
             gesture::working = nullptr;

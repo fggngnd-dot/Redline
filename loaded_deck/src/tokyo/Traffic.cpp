@@ -1,4 +1,5 @@
 #include "Traffic.h"
+#include "tokyo/Drivers.h"
 
 #include <cstdio>
 #include <Jolt/Jolt.h>
@@ -453,6 +454,7 @@ void Traffic::draw(const Garage& garage, const People& people, const glm::vec3& 
             p.seat = c.tram() ? 0.0f : hip.y - 0.09f;
             p.at = {hip.x, c.tram() ? 0.85f : 0.0f, hip.z};
             p.seed = c.id;
+            p.hold = atTheWheel(c.model, m.steer);
             people.draw(inside, p, eye, seconds);
         }
     }

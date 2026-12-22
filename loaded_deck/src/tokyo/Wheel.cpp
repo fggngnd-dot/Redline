@@ -1,4 +1,5 @@
 #include "Wheel.h"
+#include "tokyo/Drivers.h"
 
 #include <algorithm>
 
@@ -133,6 +134,7 @@ void Wheel::draw(const People& people, const glm::vec3& eye, float seconds, floa
     p.seat = hip.y - 0.09f;
     p.at = {hip.x, 0.0f, hip.z};
     p.seed = 11;
+    p.hold = atTheWheel(m_car.model, m.steer);
     people.draw(Stage{m.turn, m.at, &out, &lights, &bones}, p, eye, seconds);
 }
 

@@ -8,6 +8,7 @@
 #include "HumanBody.h"
 
 #include <redline/Skinning.h>
+#include <redline/anim/Skeleton.h>
 
 #include <memory>
 #include <vector>
@@ -31,6 +32,13 @@ enum class Dress {
 };
 enum class Stance { Move, Deal, Sit, Talk, Serve };
 
+// Something to take hold of, in the stage's space: where each hand (left, right)
+// closes, and which way its palm and its fingers point.
+struct Hold {
+    bool on = false;
+    glm::vec3 at[2]{}, palm[2]{}, fingers[2]{};
+};
+
 struct Person {
     Dress dress = Dress::SuitGrey;
     Stance stance = Stance::Move;
@@ -50,6 +58,9 @@ struct Person {
     // What the arms are up to, over the stance: how is 0..1 of it.
     void (*act)(redline::physics::HumanoidPose&, float seconds, float how) = nullptr;
     float how = 0.0f;
+    redline::anim::HandGrips hands;   // what each hand is closed round; whoever sets it steps it
+    Hold hold;                        // a wheel or handlebars
+    const glm::quat* wrist = nullptr; // left and right, in place of the grip's own; for the one drawing
     mutable glm::vec3 hand{0.0f}; // where the right hand was last drawn, to put something in it
     void walk(float metres, float mps); // along; keeps the feet in step
     int umbrellaKind() const; // 0 and 1 oiled paper, 2 black cloth, 3 a lady's
