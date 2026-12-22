@@ -745,6 +745,34 @@ def lantern():
     return out
 
 
+@item("weather_radio")
+def weather_radio():
+    """A battery portable radio of the early 1960s (our own design): leatherette case, a chrome
+    grille, the tuning dial with its stations, two knobs, a fold-down handle and a whip aerial.
+    0.28 x 0.10 x 0.18 m, front toward -Y."""
+    W, D, H = 0.28, 0.10, 0.18
+    parts = [box(P["batt"], (0, 0, H / 2), (W, D, H), bevel=0.012, segs=3)]
+    parts.append(box(P["labelcream"], (0, -D / 2 - 0.001, H / 2), (W - 0.02, 0.003, H - 0.02), bevel=0.004))
+    # The grille: horizontal chrome bars over the speaker, left side.
+    for k in range(9):
+        parts.append(box(P["chrome"], (-0.045, -D / 2 - 0.004, 0.035 + k * 0.012), (0.15, 0.003, 0.004), bevel=0.0))
+    # The dial: a window with numbers and a red needle, right side.
+    parts.append(box(P["dial"], (0.075, -D / 2 - 0.004, 0.12), (0.09, 0.003, 0.05), bevel=0.002))
+    for k in range(7):
+        parts.append(box(P["stencil"], (0.038 + k * 0.012, -D / 2 - 0.0058, 0.128), (0.001, 0.001, 0.012), bevel=0.0))
+    parts.append(text(P["stencil"], "55  70  90  110  140  160", 0.0065, (0.075, -D / 2 - 0.006, 0.108), bold=0.0))
+    parts.append(box(P["red"], (0.07, -D / 2 - 0.0062, 0.12), (0.0015, 0.001, 0.04), bevel=0.0))
+    for x in (0.05, 0.1):
+        parts.append(cyl(P["chrome"], (x, -D / 2 - 0.008, 0.05), 0.014, 0.012, verts=20, rot=along("y")))
+        parts.append(cyl(P["batt"], (x, -D / 2 - 0.0145, 0.05), 0.01, 0.002, verts=16, rot=along("y")))
+    parts.append(text(P["stencil"], "STORMCALL", 0.012, (-0.045, -D / 2 - 0.006, 0.152), bold=0.0))
+    # The handle, folded up, and the aerial.
+    parts.append(tube(P["chrome"], [(-0.1, 0, H), (-0.1, 0, H + 0.04), (0.1, 0, H + 0.04), (0.1, 0, H)], 0.004, verts=6))
+    parts.append(tube(P["chrome"], [(0.125, 0.03, H), (0.13, 0.04, H + 0.35)], 0.0025, verts=6))
+    parts.append(sphere(P["chrome"], (0.13, 0.04, H + 0.352), 0.004, segs=8, rings=4))
+    return [join(parts, "weather_radio")]
+
+
 @item("genset")
 def genset():
     """A 1960s standby diesel set on its skid (our own design on the model of the era's 4-cylinder

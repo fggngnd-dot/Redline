@@ -495,7 +495,8 @@ void buildCellar(MeshBuilder& mb, const World& w, const Site& s, bool far)
             mb.cylinder({-hw + 0.25f + 0.24f * float(k), F, z0 + 0.25f}, 0.1f, 0.32f, {0.85f, 0.88f, 0.9f}, Material::Plain, 10);
         if (!prop(mb, "ration_crate", {hw - 0.42f, F, z0 + 0.32f}, {0, 0, 1}))
             solid(mb, {hw - 0.7f, F, z0 + 0.1f}, {hw - 0.1f, F + 0.4f, z0 + 0.5f}, kWood * 0.9f, Material::Plain, sf.wood);
-        solid(mb, {hw - 0.4f, F + 0.47f, z0 + 1.3f}, {hw - 0.12f, F + 0.65f, z0 + 1.42f}, {0.18f, 0.17f, 0.16f});
+        if (!prop(mb, "weather_radio", {hw - 0.26f, F + 0.47f, z0 + 1.36f}, {-1, 0, 0}))
+            solid(mb, {hw - 0.4f, F + 0.47f, z0 + 1.3f}, {hw - 0.12f, F + 0.65f, z0 + 1.42f}, {0.18f, 0.17f, 0.16f});
         // The lantern on its hook (the flame is glowMesh's).
         const Lamp& l = s.lamps.front();
         cylinderAlong(mb, l.at + glm::vec3(0, 0.25f, 0), {l.at.x, apex - 0.02f, l.at.z}, 0.008f, kSteel, Material::Plain, 4);
