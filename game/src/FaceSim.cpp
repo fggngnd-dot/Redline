@@ -105,9 +105,9 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     if (in.smile > 0.0f) {
         const float sm = std::clamp(in.smile, 0.0f, 1.0f) * (1.0f - p);
         add("mouth-corner-puller", sm * 0.75f);
-        add("mouth-elevation", sm * 0.75f); // the upper lip lifts off the teeth, so the opening narrows to nothing at the corners
+        add("mouth-elevation", sm); // the upper lip lifts off the teeth, so the opening narrows to nothing at the corners
         both("eye-left-slit", "eye-right-slit", sm * 0.35f);
-        add("mouth-open", sm * 0.05f);
+        add("mouth-open", sm * 0.02f);
         both("eyebrows-left-up", "eyebrows-right-up", sm * 0.15f);
     }
 

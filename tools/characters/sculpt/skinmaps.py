@@ -137,8 +137,8 @@ def paint(P, R, N, pit, chart):
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
     edge = (1 - smooth(off, 13.0, 14.6)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
     c = mix(c, (0.034, 0.021, 0.015), 0.94 * scalp ** 1.7)                                        # last, so no skin tone shows through the hair
-    hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.2, -40.6, 103.0]), np.array([6.4, -34, 101.2]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
-    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 2.0, 3.6)) * head
+    hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
+    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 1.9, 3.1)) * head
     c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
     seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (np.abs(H[:, 0]) < 26.5) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
     wet = face.inside(H) * head; c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet

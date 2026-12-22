@@ -154,7 +154,7 @@ def blob(n=14, m=9):
 def teeth():
     """Head-space vertices, normals, triangles, colours (sRGB), and which hang from the jaw."""
     d, T = blob(); out = []; lean = []
-    for row, wide, y0, tall, z0, rx, rz in ((0, (8.8, 7.0, 7.8, 7.4, 7.2, 10.0), -60.6, (10.4, 9.7, 10.2, 9.3, 8.8, 8.0), 60, 25.0, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 60, 23.2, 23.8)):
+    for row, wide, y0, tall, z0, rx, rz in ((0, (8.8, 7.0, 7.8, 7.4, 7.2, 10.0), -60.6, (10.4, 9.7, 10.2, 9.3, 8.8, 8.0), 63.5, 27.2, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 63.5, 25.2, 23.8)):
         t = np.linspace(0, np.pi / 2, 400); C = np.column_stack([rx * np.sin(t), z0 + rz * np.cos(t)]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; at = 0.0
         for w, h in zip(wide, tall):
             mid = at + w / 2; at += w; a = np.interp(mid, s, t); x, z = rx * np.sin(a), z0 + rz * np.cos(a); f = np.arctan2(rz * np.sin(a), rx * np.cos(a)); n = np.array([np.sin(f), 0, np.cos(f)]); g = np.array([np.cos(f), 0, -np.sin(f)])
