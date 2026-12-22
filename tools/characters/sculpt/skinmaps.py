@@ -121,6 +121,14 @@ def paint(P, R, N, pit, chart):
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
     hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail)
     lines = np.abs(np.sin(along * 0.9)); hgt -= 1.3 * knuck * (1 - smooth(lines, 0.0, 0.35))        # the knuckles' folds
+    # the forehead's own lines: shallow, broken, never quite level
+    wave = H[:, 1] + 2.2 * np.sin(H[:, 0] / 19.0) + 5.0 * (noise(Q, 3.0, 2, 111) - 0.5) - 0.0022 * H[:, 0] ** 2
+    fold = np.zeros(n)
+    for at, deep in ((33.0, 0.7), (41.5, 1.0), (50.0, 0.8), (58.0, 0.5)): fold = np.maximum(fold, deep * np.exp(-((wave - at) / 0.55) ** 2))
+    fold *= onface * (H[:, 2] > 55) * (1 - smooth(np.abs(H[:, 0]), 30, 46)) * smooth(noise(Q, 6.0, 2, 112), 0.25, 0.6)
+    hgt -= 1.5 * fold; c = c * (1 - 0.16 * fold)[:, None]
+    # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
+    dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
     hgt = hgt * (0.115 + 0.085 * onface) + 0.18 * nail
     rough = 0.52 + 0.22 * smooth(mid, 0.2, 0.8) + 0.25 * (noise(Q, 34.0, 3, 103) - 0.5) - 0.10 * lips + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
