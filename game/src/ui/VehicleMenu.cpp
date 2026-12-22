@@ -365,6 +365,12 @@ void VehicleMenu::drawIcon(const std::string& icon, glm::vec2 c, float r, Rgba c
         L(-0.7f, -0.4f, -0.4f, -0.4f);
         L(-0.4f, -0.4f, -0.4f, 0.4f);
         L(-0.25f, -0.2f, 0.95f, 0.5f);
+    } else if (icon == "equipment") { // a lifting arm on its base
+        L(-0.8f, 0.75f, 0.2f, 0.75f);
+        L(-0.3f, 0.75f, -0.3f, 0.35f);
+        L(-0.3f, 0.35f, 0.35f, -0.55f);
+        L(0.35f, -0.55f, 0.85f, -0.25f);
+        L(0.85f, -0.25f, 0.85f, 0.1f);
     } else if (icon == "dome") { // a dome light
         m_hud.arc(c + glm::vec2(0.0f, -0.2f) * r, 0.5f * r, 0.5f * r + w, 0.0f, kPi, col);
         L(-0.7f, -0.2f, 0.7f, -0.2f);

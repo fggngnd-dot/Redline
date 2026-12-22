@@ -18,7 +18,7 @@
  "noseHeight": 1.3015,
  "cowlHeight": 1.7742,
  "deckHeight": 2.6089,
- "tailHeight": 1.033,
+ "tailHeight": 1.3044,
  "windshieldBase": 1.7046,
  "roofFront": 3.0162,
  "roofBack": 3.3162,
@@ -161,6 +161,6 @@
   "LOD0": 886574,
   "LOD1": 149172,
   "LOD2": 37696,
-  "LOD3": 4565
+  "LOD3": 4588
  }
 }

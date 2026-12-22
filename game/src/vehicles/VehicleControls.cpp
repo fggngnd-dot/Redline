@@ -151,7 +151,7 @@ bool VehicleControls::allowed(Command c, const ControlStepInput& now, std::strin
             return no("Engine off");
         return true;
     case Command::TrunkToggle:
-        if (!has(kTrunk) && !has(kTailgate))
+        if (!has(kTrunk) && !has(kTailgate) && !has(kRearDoors))
             return no(has(kTowFlatbed) ? "No trunk" : "No trunk");
         if (speed > kLidMaxSpeed)
             return no("Stop first");
@@ -165,6 +165,14 @@ bool VehicleControls::allowed(Command c, const ControlStepInput& now, std::strin
             return no("Stop first");
         if (m_engine != EngineState::Running)
             return no("Start the engine first"); // its pump runs off the gearbox
+        return true;
+    case Command::EquipmentToggle:
+        if (!has(kEquipment))
+            return no("No equipment");
+        if (speed > kLidMaxSpeed && !m_workings.moving)
+            return no("Stop first");
+        if (m_workings.powered && m_engine != EngineState::Running)
+            return no("Start the engine first");
         return true;
     case Command::HoodToggle:
         if (!has(kHood))
@@ -410,6 +418,10 @@ bool VehicleControls::command(Command c)
         m_bedOut = !m_bedOut;
         emit(EventKind::SwitchClick);
         return true;
+    case Command::EquipmentToggle:
+        m_equipmentOut = !m_equipmentOut;
+        emit(EventKind::SwitchClick);
+        return true;
     case Command::HoodToggle:
         m_hoodOpen = !m_hoodOpen;
         emit(m_hoodOpen ? EventKind::LatchOpen : EventKind::LatchClose, 1);
@@ -652,11 +664,15 @@ void VehicleControls::step(const ControlStepInput& in)
         if (v == t && !open)
             emit(EventKind::LatchClose, which + 10); // the slam at the end
     };
-    swing(m_trunk, m_trunkOpen, kTrunkSeconds, 0);
+    swing(m_trunk, m_trunkOpen, has(kRearDoors) ? m_workings.rearSeconds : kTrunkSeconds, 0);
     swing(m_hood, m_hoodOpen, kHoodSeconds, 1);
     if (m_engine == EngineState::Running) { // (hydraulic: with the engine off it stays where it is)
         const float step = dt / kBedSeconds;
         m_bed = m_bedOut ? std::min(m_bed + step, 1.0f) : std::max(m_bed - step, 0.0f);
+    }
+    if (m_engine == EngineState::Running || !m_workings.powered) {
+        const float step = dt / m_workings.gearSeconds;
+        m_equipment = m_equipmentOut ? std::min(m_equipment + step, 1.0f) : std::max(m_equipment - step, 0.0f);
     }
     m_roofRunning = false;
     if (has(kConvertible) && m_roofMoving) {
@@ -786,6 +802,11 @@ std::vector<TileState> VehicleControls::tiles(int page, const ControlStepInput& 
         add(tile(Command::TrunkToggle, has(kTailgate) ? "tailgate" : "trunk", has(kTailgate) ? "Tailgate" : "Trunk",
                  m_trunkOpen ? (has(kTailgate) ? "Down" : "Open") : (has(kTailgate) ? "Up" : "Closed"),
                  m_trunkOpen ? "CLOSE" : "OPEN", m_trunkOpen));
+    if (has(kRearDoors))
+        add(tile(Command::TrunkToggle, "tailgate", m_workings.rear, m_trunkOpen ? "Open" : "Closed", m_trunkOpen ? "CLOSE" : "OPEN", m_trunkOpen));
+    if (has(kEquipment))
+        add(tile(Command::EquipmentToggle, "equipment", m_workings.gear, m_equipmentOut ? m_workings.out : m_workings.in,
+                 m_equipmentOut ? m_workings.putIn : m_workings.putOut, m_equipmentOut));
     if (has(kTowFlatbed))
         add(tile(Command::BedToggle, "bed", "Bed", m_bedOut ? "Down" : "Stowed", m_bedOut ? "STOW" : "LOWER", m_bedOut));
     if (has(kHood))
@@ -911,7 +932,8 @@ const char* commandName(Command c)
         "hood",          "roof",          "interior",      "locks",        "siren",        "siren_lights", "siren_tone",
         "cruise",        "nitrous",       "leave_running", "anchor",       "nav_lights",   "underglow",    "bilge",
         "trim_up",       "trim_down",     "gear",          "flaps_down",   "flaps_up",     "autopilot",    "strobes",
-        "landing_lights", "searchlight",  "ramp",          "rotor_brake",  "ballast",      "parking_brake", "bed"};
+        "landing_lights", "searchlight",  "ramp",          "rotor_brake",  "ballast",      "parking_brake", "bed",
+        "equipment"};
     static_assert(sizeof(names) / sizeof(names[0]) == size_t(Command::Count), "a name for every command");
     return int(c) >= 0 && c < Command::Count ? names[int(c)] : "?";
 }

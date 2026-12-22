@@ -1,0 +1,103 @@
+{
+ "key": "schoolbus",
+ "length": 11.726,
+ "width": 2.4281,
+ "roofHeight": 3.1044,
+ "frontOverhang": 1.1228,
+ "wheelbase": 6.1,
+ "wheelRadius": 0.4897,
+ "rearWheelRadius": 0.4897,
+ "tyreWidth": 0.2504,
+ "frontTrack": 2.035,
+ "rearTrack": 2.06,
+ "clearance": 0.1952,
+ "bumperFront": 0.5197,
+ "bumperRear": 0.4028,
+ "beltFront": 0.6486,
+ "beltRear": 0.6686,
+ "noseHeight": 1.1513,
+ "cowlHeight": 1.6721,
+ "deckHeight": 2.8864,
+ "tailHeight": 2.7156,
+ "windshieldBase": 1.4545,
+ "roofFront": 11.5626,
+ "roofBack": 11.8626,
+ "backlightBase": 11.5676,
+ "tumblehome": 0.926,
+ "twoDoors": true,
+ "driverHips": [
+  0.5,
+  1.5897469484806062,
+  3.5402003372209396
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    -0.0,
+    1.1876,
+    5.6175
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 55.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.4895,
+    -1.3598
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "part_axle_solid_front": {
+   "pivot": [
+    -0.0,
+    0.4895,
+    4.7402
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "steering": {
+   "pivot": [
+    0.499999759497652,
+    1.759746938943863,
+    3.980188128158804
+   ],
+   "axis": [
+    0.0,
+    0.4067366430758003,
+    -0.9135454576426011
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.12,
+ "maxSteerDegrees": 45,
+ "mass": 9500,
+ "engineZ": 5.0202,
+ "tailpipes": [],
+ "paint": [
+  0.961,
+  0.639,
+  0.0
+ ],
+ "triangles": {
+  "LOD0": 883132,
+  "LOD1": 149141,
+  "LOD2": 42015,
+  "LOD3": 4949
+ }
+}

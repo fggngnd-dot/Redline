@@ -29,6 +29,8 @@ def hinge(name, part, pivot, axis, degrees):
     opens = moved[0] if name.startswith("door") else moved[1]
     if name == "trunk" and P[:, 1].mean() > pivot[1] + 0.1:
         opens = -moved[2]  # a tailgate, hinged along its foot: it drops back
+    elif name == "trunk" and abs(axis[1]) > 0.5:
+        opens = -moved[2]  # a back door on a side hinge: it swings out behind
     return dict(pivot=[round(float(v), 4) for v in pivot], axis=[float(v) for v in (axis if opens >= 0 else -axis)], openDegrees=float(degrees))
 
 
@@ -41,14 +43,33 @@ def measure(key, info, pieces, near, shift):
     GN = np.concatenate([p.arrays()[1] for k, p in near.items() if k.startswith("glass")])
     L = float(P[:, 2].max() - P[:, 2].min()); H = float(P[M == PAINT][:, 1].max())
     fz, rz = float(at["wheel_FL"][2]), float(at["wheel_RL"][2])
+    spread = abs(rz - float(at["wheel_R2L"][2])) if "wheel_R2L" in at else 0.0
+    rz -= spread / 2  # (a tractor's two drive axles are one to the physics, in the middle of them)
     front = lambda z: L / 2 - z  # distance back from the nose
-    top = lambda z: float(P[(np.abs(P[:, 2] - z) < .06) & (np.abs(P[:, 0]) < .30)][:, 1].max())
+    def top(z):
+        for reach in (.06, .12, .25, .5, 1.0):  # (a long flat panel has few points along its middle)
+            Q = P[(np.abs(P[:, 2] - z) < reach) & (np.abs(P[:, 0]) < .30)]
+            if len(Q):
+                return float(Q[:, 1].max())
+        return H
     low = lambda z0, z1: float(P[(P[:, 2] > z0) & (P[:, 2] < z1)][:, 1].min())
     W = r["size"][1] if "size" in r else 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .7 * H)][:, 0]), 99.9))  # (without the mirrors)
+    if "size" in r and W < abs(float(at["wheel_FL"][0])) * 2 + float(r["tyre"]["width"]):  # (its sheet gives the width of the cabin, not of the fenders)
+        W = 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .55 * H)][:, 0]), 99.9))
+    if "size_mm" in info:  # (the custom cars' own size counts their mirrors)
+        W = min(W, 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .55 * H)][:, 0]), 99.9)))
+    if any(k.startswith("gear_") for k in near):  # (a plow's blade is wider than its truck)
+        Q = np.concatenate([p.arrays()[0] for k, p in near.items() if not k.startswith(("wheel_", "brake_", "glass", "boom_", "gear_"))])
+        QM = np.concatenate([p.arrays()[3] for k, p in near.items() if not k.startswith(("wheel_", "brake_", "glass", "boom_", "gear_"))])
+        W = min(W, 2 * float(np.percentile(np.abs(Q[QM == PAINT][:, 0]), 99.9)))
     # The windscreen and back window on the centre line, by which way they face; side glass for the belt line.
     mid = (np.abs(G[:, 0]) < .25) & (G[:, 1] > .5 * H)
     screen, back = G[mid & (GN[:, 2] > .25)], G[mid & (GN[:, 2] < -.12) & (G[:, 2] < 0)]
-    side = np.concatenate([p.arrays()[0] for k, p in near.items() if k.startswith("glass_door_front")])
+    side = [p.arrays()[0] for k, p in near.items() if k.startswith(("glass_door_front", "glass_gear_door_front"))]
+    side = np.concatenate(side) if side else G[(np.abs(G[:, 0]) > .4 * W) & (G[:, 2] > at["steering_wheel"][2] - 1) & (G[:, 2] < at["steering_wheel"][2])]  # (a bus driver has no door)
+    if not len(side):  # an open car without side windows: the top of its door
+        door = near["door_front_left"].arrays()[0]
+        side = door[door[:, 1] > door[:, 1].max() - .03]
     ws, rf = float(screen[:, 2].max()), float(screen[:, 2].min())
     if len(back) > 20:
         rb, bb = float(back[:, 2].max()), float(back[:, 2].min())
@@ -59,7 +80,7 @@ def measure(key, info, pieces, near, shift):
     hinges = {}
     for n, to, axis, deg in (("door_front_L", "door_front", (0, 1, 0), 62), ("door_L", "door_front", (0, 1, 0), 62), ("door_rear_L", "door_rear", (0, 1, 0), 62),
                              ("hood", "hood", (1, 0, 0), 55), ("trunk", "trunk", (1, 0, 0), 65), ("engine_lid", "trunk", (1, 0, 0), 62)):
-        if n in at:
+        if n in at and (to + "_left" if to.startswith("door") else to) in near:  # (a door that slides: gear.py)
             j = info.get("pieces", {}).get(n, {}).get("limits")
             deg = max(abs(v) for v in j) if isinstance(j, list) else deg
             m = r.get("moving", {}).get(n)
@@ -84,11 +105,18 @@ def measure(key, info, pieces, near, shift):
              tyreWidth=float(np.ptp(wheel[np.hypot(wheel[:, 1], wheel[:, 2]) > .9 * radius(wheel)][:, 0])),
              frontTrack=2 * abs(float(at["wheel_FL"][0])), rearTrack=2 * abs(float(at["wheel_RL"][0])),
              clearance=max(.08, low(rz + .5, fz - .5)), bumperFront=low(L / 2 - .12, L / 2), bumperRear=low(-L / 2, -L / 2 + .12),
-             beltFront=belt, beltRear=belt + .02, noseHeight=top(L / 2 - .12), cowlHeight=top(ws), deckHeight=top(max(bb - .08, -L / 2 + .15)), tailHeight=top(-L / 2 + .12),
+             beltFront=belt, beltRear=belt + .02, noseHeight=top(L / 2 - .12), cowlHeight=top(ws), deckHeight=top(max(bb - .08, -L / 2 + .15)), tailHeight=max(top(-L / 2 + .12), .5 * top(max(bb - .08, -L / 2 + .15))),
              windshieldBase=front(ws), roofFront=front(rf), roofBack=front(min(rb, rf - .3)), backlightBase=front(min(bb, rb - .05)),
              tumblehome=float(min(.95, 2 * np.percentile(np.abs(roof[:, 0]), 99) / W)), twoDoors="door_rear" not in hinges,
              driverHips=[float(v) for v in (r["seats"]["seat_driver"] + shift if "seats" in r else sw - (0, .36, .45))], hinges=hinges)
     f.update({k: r[j] for k, j in (("suspensionTravel", "suspension_travel"), ("maxSteerDegrees", "steer_lock"), ("mass", "mass_kg")) if j in r})
+    if spread:
+        f.update(tandemSpread=spread, noseHeight=top(L / 2 - .5), cowlHeight=min(f["cowlHeight"], f["beltFront"] + .1))  # (a heavy truck: past the bumper, under the sun visor)
+    if "fifth_wheel_kingpin" in r.get("points", {}):  # a tractor
+        king = np.asarray(r["points"]["fifth_wheel_kingpin"], float) + shift
+        cab = float(P[(M == PAINT) & (P[:, 1] > .85 * H)][:, 2].min())  # (the sleeper's back wall; the frame behind it is bare)
+        f.update(fifthWheelZ=float(king[2]), couplingHeight=float(king[1]), roofBack=front(cab + .06), backlightBase=front(cab),
+                 beltRear=f["beltFront"], deckHeight=float(king[1]) - .15, tailHeight=float(king[1]) - .15)
     if "part_bed_slide" in hinges:  # a rollback: flat from the headboard to the tail
         f["deckHeight"] = f["tailHeight"] = hinges["part_bed_slide"]["pivot"][1]
     if "seat_rear_L" in r.get("seats", {}):
@@ -164,6 +192,10 @@ def write_catalogue():
         out.append("    d.driverHips = %s; d.hasRearSeat = %s; d.rearSeatZ = %s;\n" % (v3(f["driverHips"]), str("rearSeatZ" in f).lower(), fl(f.get("rearSeatZ", 0))))
         out.append("    d.tailpipes = {%s};\n" % ", ".join("glm::vec3" + v3(p).replace("{", "(").replace("}", ")") for p in f["tailpipes"]))
         out.append(hinges)
+        if "tandemSpread" in f:
+            out.append("    d.tandemSpread = %s;\n" % fl(f["tandemSpread"]))
+        if "fifthWheelZ" in f:
+            out.append("    d.duals = false; d.fifthWheelZ = %s; d.couplingHeight = %s; // (each drive wheel is modelled with both its tyres)\n" % tuple(fl(f[k]) for k in ("fifthWheelZ", "couplingHeight")))
         if "boom" in f:
             b = f["boom"]
             out.append("    d.boom = {true, %s, %s, %s};\n" % (", ".join(v3(b[k]) for k in ("turret", "lower", "upper", "bucket", "floor", "barrel", "rod")), fl(b["foldRams"]) + ", " + v3(b["legAxis"]), fl(b["legSlide"])))

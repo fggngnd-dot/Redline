@@ -770,6 +770,7 @@ struct Options {
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
     bool oneOffRow = false; // --one-offs: a car show, only The Collection's cars
+    bool customRow = false; // --custom-cars: the same, only the custom cars
     bool oneOffOpen = false; // --open-up: with every door, hood and trunk open
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
@@ -1213,6 +1214,8 @@ Options parseOptions(int argc, char** argv)
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--one-offs")) {
             o.showroom = o.oneOffRow = true;
+        } else if (!std::strcmp(argv[i], "--custom-cars")) {
+            o.showroom = o.oneOffRow = o.customRow = true;
         } else if (!std::strcmp(argv[i], "--open-up")) {
             o.oneOffOpen = true;
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
@@ -2644,46 +2647,56 @@ int run(int argc, char** argv, bool timeTravel)
         std::unique_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past CarModelData::bodyDistance
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
         std::unique_ptr<redline::Mesh> wheelRear, wheelRearFar, caliperRear; // one-off cars: back wheels of their own
+        std::vector<std::unique_ptr<redline::Mesh>> gear, lit;               // reworked service vehicles: CarModelData::gearPieces, litLamps
         std::unique_ptr<redline::Mesh> legs;                                 // reworked trailers: the landing legs
         std::unique_ptr<redline::Mesh> wheelMid, wheelRearMid;               // reworked cars: between the full wheel and the far one
     };
     std::vector<CarMeshes> carMeshes;
+    auto uploadCar = [](const sandbox::CarModelData& m) {
+        CarMeshes cm;
+        cm.body = std::make_unique<redline::Mesh>(m.body);
+        cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
+        if (!m.bodyMid.empty())
+            cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
+        cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
+        cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
+        if (!m.caliper.empty())
+            cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+        for (const auto& g : m.gearPieces)
+            cm.gear.push_back(std::make_unique<redline::Mesh>(g.mesh));
+        for (const auto& l : m.litLamps)
+            cm.lit.push_back(std::make_unique<redline::Mesh>(l.mesh));
+        if (!m.legs.empty())
+            cm.legs = std::make_unique<redline::Mesh>(m.legs);
+        if (!m.wheelRear.empty()) {
+            cm.wheelRear = std::make_unique<redline::Mesh>(m.wheelRear);
+            cm.wheelRearFar = std::make_unique<redline::Mesh>(m.wheelRearFar);
+            cm.caliperRear = std::make_unique<redline::Mesh>(m.caliperRear);
+        }
+        if (!m.wheelMid.empty())
+            cm.wheelMid = std::make_unique<redline::Mesh>(m.wheelMid);
+        if (!m.wheelRearMid.empty())
+            cm.wheelRearMid = std::make_unique<redline::Mesh>(m.wheelRearMid);
+        if (!m.wheelRim.indices.empty()) {
+            cm.wheelRim = std::make_unique<redline::Mesh>(m.wheelRim);
+            cm.wheelRimFar = std::make_unique<redline::Mesh>(m.wheelRimFar);
+        }
+        if (!m.tyreFlat.indices.empty()) {
+            cm.tyreFlat = std::make_unique<redline::Mesh>(m.tyreFlat);
+            cm.tyreFlatFar = std::make_unique<redline::Mesh>(m.tyreFlatFar);
+        }
+        if (!m.glass.indices.empty())
+            cm.glass = std::make_unique<redline::Mesh>(m.glass);
+        return cm;
+    };
     {
         const auto t0 = std::chrono::steady_clock::now();
         size_t triangles = 0;
-        for (const sandbox::CarModelData& m : sim.carModels()) {
-            CarMeshes cm;
-            cm.body = std::make_unique<redline::Mesh>(m.body);
-            cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
-            if (!m.bodyMid.empty())
-                cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
-            cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
-            cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
-            if (!m.caliper.empty())
-                cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
-            if (!m.legs.empty())
-                cm.legs = std::make_unique<redline::Mesh>(m.legs);
-            if (!m.wheelRear.empty()) {
-                cm.wheelRear = std::make_unique<redline::Mesh>(m.wheelRear);
-                cm.wheelRearFar = std::make_unique<redline::Mesh>(m.wheelRearFar);
-                cm.caliperRear = std::make_unique<redline::Mesh>(m.caliperRear);
-            }
-            if (!m.wheelMid.empty())
-                cm.wheelMid = std::make_unique<redline::Mesh>(m.wheelMid);
-            if (!m.wheelRearMid.empty())
-                cm.wheelRearMid = std::make_unique<redline::Mesh>(m.wheelRearMid);
-            if (!m.wheelRim.indices.empty()) {
-                cm.wheelRim = std::make_unique<redline::Mesh>(m.wheelRim);
-                cm.wheelRimFar = std::make_unique<redline::Mesh>(m.wheelRimFar);
-            }
-            if (!m.tyreFlat.indices.empty()) {
-                cm.tyreFlat = std::make_unique<redline::Mesh>(m.tyreFlat);
-                cm.tyreFlatFar = std::make_unique<redline::Mesh>(m.tyreFlatFar);
-            }
-            if (!m.glass.indices.empty())
-                cm.glass = std::make_unique<redline::Mesh>(m.glass);
+        for (size_t i = 0; i < sim.carModels().size(); ++i) {
+            const sandbox::CarModelData& m = sim.carModels()[i];
+            // (A one-off or custom car takes its video memory when the first of it is drawn: there are dozens, and most stay away.)
+            carMeshes.push_back(sandbox::carCatalogue()[i].oneOff ? CarMeshes{} : uploadCar(m));
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
-            carMeshes.push_back(std::move(cm));
         }
         char msg[160];
         std::snprintf(msg, sizeof msg, "Cars: %zu models, about %zuk triangles each up close, ready in %.2f s",
@@ -2694,6 +2707,8 @@ int run(int argc, char** argv, bool timeTravel)
     // The Collection's cars in full detail, read in as you come near one (OneOffCars.h).
     sandbox::OneOffDetail oneOffDetail;
     oneOffDetail.waitForLoads = !opt.screenshots.empty();
+    // What each crew's truck had out last frame, by traffic agent (forgotten with the city's crews).
+    std::unordered_map<uint32_t, std::array<float, size_t(sandbox::GearControl::Count)>> crewGearWas;
     // Winter look: snow on the cars and the banks the plows throw against parked ones.
     sandbox::weather::CarSnowMeshes carSnow(&sim.carModels());
     struct DentedMesh {
@@ -3106,6 +3121,14 @@ int run(int argc, char** argv, bool timeTravel)
     std::vector<const redline::Mesh*> debrisWheels;
     for (const CarMeshes& cm : carMeshes)
         debrisWheels.push_back(cm.wheel.get());
+    auto carMeshesOf = [&](int model) -> const CarMeshes& {
+        CarMeshes& cm = carMeshes[size_t(model)];
+        if (!cm.body) {
+            cm = uploadCar(sim.carModels()[size_t(model)]);
+            debrisWheels[size_t(model)] = cm.wheel.get();
+        }
+        return cm;
+    };
     // The police radio: her calls as subtitles over real radio key-up, static and squelch (no synthetic voices).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
@@ -4862,7 +4885,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         for (size_t m = 0; m < sim.carModels().size(); ++m) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
-            if (d.oneOff != opt.oneOffRow)
+            if (d.oneOff != opt.oneOffRow || d.custom != opt.customRow)
                 continue;
             if (opt.oneOffRow) {
                 // A car show: backed up to the kerb at an angle, noses to the street.
@@ -8053,6 +8076,34 @@ int run(int argc, char** argv, bool timeTravel)
             if (const redline::Mesh* bank = carSnow.bank(model))
                 instances.push_back({bank, m, glm::vec3(at.x, pos.y - 0.02f, at.z)});
         };
+        // What service vehicles have out: the crews', eased (a crew starts work between two frames), and the player's own.
+        // carGear, carCrew: the next car drawn's. gearDrawn: its full model has drawn it.
+        sandbox::GearPose carGear;
+        const sandbox::city::Crew* carCrew = nullptr;
+        bool gearDrawn = false;
+        std::unordered_map<uint32_t, const sandbox::city::Crew*> crewOf; // by traffic agent
+        std::unordered_map<uint32_t, uint32_t> agentOf;                  // by car
+        for (const auto& c : sim.city().crews())
+            if (c->agent)
+                crewOf[c->agent] = c.get();
+        for (const auto& a : sim.traffic().agents())
+            if (a->car && crewOf.count(a->id))
+                agentOf[a->car->id] = a->id;
+        auto setGear = [&](int model, uint32_t agent) {
+            carGear = {};
+            carCrew = nullptr;
+            gearDrawn = false;
+            const auto it = crewOf.find(agent);
+            if (sim.carModels()[size_t(model)].gear.empty() || it == crewOf.end())
+                return;
+            carCrew = it->second;
+            carGear = sandbox::city::CityView::crewGear(*carCrew, float(sim.time()));
+            const auto [was, first] = crewGearWas.try_emplace(agent, carGear.open);
+            for (size_t k = 0; !first && k < carGear.open.size() && carCrew->kind != sandbox::city::CrewKind::Garbage; ++k) {
+                const float step = dt / 3.0f;
+                carGear.open[k] = was->second[k] = std::clamp(carGear.open[k], was->second[k] - step, was->second[k] + step);
+            }
+        };
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
@@ -8066,7 +8117,7 @@ int run(int argc, char** argv, bool timeTravel)
             const int carBits = int(params.w + 0.5f);
             // (Steel wheels are sprayed the car's own colour.)
             const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
-            const CarMeshes& cm = carMeshes[size_t(model)];
+            const CarMeshes& cm = carMeshesOf(model);
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
                 const redline::Mesh* bodyMesh = (near ? cm.body : cm.bodyFar).get();
@@ -8083,6 +8134,31 @@ int run(int argc, char** argv, bool timeTravel)
                     instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             }
             bodyDrawn = false;
+            if (dist < 300.0f && !shown.gear.empty()) {
+                const float clock = float(sim.time());
+                for (int pass = 0; pass < 2 && !gearDrawn; ++pass)
+                    for (size_t k = 0; k < cm.gear.size(); ++k)
+                        if (shown.gearPieces[k].glass == (pass == 1) && sandbox::gearShown(shown.gear[size_t(shown.gearPieces[k].gear)], carGear)) {
+                            const sandbox::BedMove m = sandbox::gearMove(shown.gear, size_t(shown.gearPieces[k].gear), carGear);
+                            instances.push_back({cm.gear[k].get(), r * m.turn, pos + r * m.shift, pass ? glm::vec4(0.0f, 0.0f, 0.0f, 32.0f) : params});
+                        }
+                // The lamps a crew switches: a bus's reds and ambers and its stop arm's take turns 75 times a minute, an arrow board flashes.
+                const float out = carGear.open[size_t(sandbox::GearControl::Equipment)];
+                const bool reds = carCrew ? carCrew->reds : out > 0.0f, ambers = carCrew && carCrew->ambers && !reds;
+                const bool leftOn = std::fmod(clock * 1.25f, 1.0f) < 0.5f;
+                for (size_t k = 0; k < cm.lit.size(); ++k) {
+                    const auto& lamp = shown.litLamps[k];
+                    const bool on = lamp.kind == "arrow" ? out > 0.9f && std::fmod(clock, 1.0f) < 0.6f
+                                                         : (lamp.kind == "bus_amber" ? ambers : lamp.kind == "arm" ? reds && out > 0.5f : reds) && lamp.right != leftOn;
+                    if (!on)
+                        continue;
+                    const sandbox::BedMove m = lamp.gear >= 0 ? sandbox::gearMove(shown.gear, size_t(lamp.gear), carGear) : sandbox::BedMove{};
+                    instances.push_back({cm.lit[k].get(), r * m.turn, pos + r * m.shift});
+                }
+            }
+            carGear = {};
+            carCrew = nullptr;
+            gearDrawn = false;
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
@@ -8248,7 +8324,7 @@ int run(int argc, char** argv, bool timeTravel)
         };
         // A trailer's landing legs, wherever its full model isn't drawn: wound down when nothing's pulling it.
         auto drawLegs = [&](const sandbox::Car& c, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params) {
-            const redline::Mesh* legs = carMeshes[size_t(c.model)].legs.get();
+            const redline::Mesh* legs = carMeshesOf(c.model).legs.get();
             if (!legs || glm::length(pos - viewPos) > 300.0f)
                 return;
             glm::vec3 down(0.0f);
@@ -8295,6 +8371,17 @@ int run(int argc, char** argv, bool timeTravel)
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
                                    burnt > 0.5f ? float(lights) : params.w);
             }
+            if (!sim.carModels()[size_t(c->model)].gear.empty()) {
+                const auto agent = agentOf.find(c->id);
+                setGear(c->model, agent != agentOf.end() ? agent->second : 0);
+                carGear.time = float(sim.time());
+                using Control = sandbox::GearControl;
+                auto atLeast = [&](Control k, float v) { carGear.open[size_t(k)] = opt.oneOffOpen ? 1.0f : std::max(carGear.open[size_t(k)], v); };
+                atLeast(Control::Back, c->controls.trunk());
+                atLeast(Control::FrontLeft, c->door[0]);
+                atLeast(Control::FrontRight, c->door[1]);
+                atLeast(Control::Equipment, c->controls.equipment());
+            }
             if (!c->crash && c->dents.empty() && sim.carModels()[size_t(c->model)].oneOff) {
                 // A one-off up close: the full car, its doors, hood and trunk on their own hinges.
                 sandbox::OneOffPose pose;
@@ -8320,12 +8407,14 @@ int run(int argc, char** argv, bool timeTravel)
                 pose.work[size_t(sandbox::WorkPart::SolidAxle)] = pose.work[size_t(sandbox::WorkPart::AxleRear)];
                 pose.work[size_t(sandbox::WorkPart::SolidAxleFront)] = pose.work[size_t(sandbox::WorkPart::AxleFront)];
                 pose.bed = c->controls.bed();
+                pose.gear = carGear;
                 if (opt.oneOffOpen) {
                     pose.doors = {1.0f, 1.0f, 1.0f, 1.0f};
                     pose.hood = pose.trunk = pose.bed = 1.0f;
                 }
                 bodyDrawn = oneOffDetail.draw(c->model, sim.carModels()[size_t(c->model)], glm::length(pos - viewPos), pos, glm::mat3_cast(rot), params, pose,
-                                              (carMeshes[size_t(c->model)].bodyMid ? carMeshes[size_t(c->model)].bodyMid : carMeshes[size_t(c->model)].body).get(), instances);
+                                              (carMeshesOf(c->model).bodyMid ? carMeshesOf(c->model).bodyMid : carMeshesOf(c->model).body).get(), instances);
+                gearDrawn = bodyDrawn;
                 if (bodyDrawn) {
                     drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
                     drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);
@@ -8398,6 +8487,7 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::quat rot = glm::angleAxis(a->previousYaw + dy * blend, glm::vec3(0, 1, 0));
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(a->model)], a->paint);
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
+            setGear(a->model, a->id);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
         // People.

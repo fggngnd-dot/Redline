@@ -1,0 +1,109 @@
+{
+ "key": "ardent_troop_carrier",
+ "length": 4.971,
+ "width": 2.2238,
+ "roofHeight": 1.919,
+ "frontOverhang": 0.8618,
+ "wheelbase": 3.3,
+ "wheelRadius": 0.4699,
+ "rearWheelRadius": 0.4699,
+ "tyreWidth": 0.3227,
+ "frontTrack": 1.82,
+ "rearTrack": 1.82,
+ "clearance": 0.4324,
+ "bumperFront": 0.5109,
+ "bumperRear": 0.5119,
+ "beltFront": 1.3921,
+ "beltRear": 1.4121,
+ "noseHeight": 0.9934,
+ "cowlHeight": 1.6114,
+ "deckHeight": 1.9395,
+ "tailHeight": 1.8389,
+ "windshieldBase": 1.8264,
+ "roofFront": 2.0034,
+ "roofBack": 2.5609,
+ "backlightBase": 2.9109,
+ "tumblehome": 0.9,
+ "twoDoors": false,
+ "driverHips": [
+  0.765,
+  0.8618977427482605,
+  0.0238
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    1.101,
+    1.2094,
+    0.6087
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 70.0
+  },
+  "door_rear": {
+   "pivot": [
+    1.101,
+    1.2094,
+    -0.1912
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 70.0
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.7719,
+    2.3238
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "openDegrees": 62.0
+  },
+  "steering": {
+   "pivot": [
+    0.7649999856948853,
+    1.2268977761268616,
+    0.45875000953674316
+   ],
+   "axis": [
+    0.0,
+    0.6,
+    -0.8
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.18,
+ "maxSteerDegrees": 28,
+ "mass": 2850,
+ "rearSeatZ": -0.6762,
+ "tailpipes": [
+  [
+   -0.6263,
+   0.6065,
+   -2.3957
+  ]
+ ],
+ "paint": [
+  0.294,
+  0.318,
+  0.216
+ ],
+ "triangles": {
+  "LOD0": 895428,
+  "LOD1": 149838,
+  "LOD2": 36597,
+  "LOD3": 3128
+ }
+}

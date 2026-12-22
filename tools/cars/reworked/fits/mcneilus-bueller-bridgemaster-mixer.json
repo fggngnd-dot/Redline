@@ -1,0 +1,96 @@
+{
+ "key": "stonebridge_mixer_10",
+ "length": 10.3918,
+ "width": 2.4647,
+ "roofHeight": 2.907,
+ "frontOverhang": 1.2858,
+ "wheelbase": 6.05,
+ "wheelRadius": 0.5251,
+ "rearWheelRadius": 0.5252,
+ "tyreWidth": 0.2867,
+ "frontTrack": 2.06,
+ "rearTrack": 1.81,
+ "clearance": 0.08,
+ "bumperFront": 0.3411,
+ "bumperRear": 1.4207,
+ "beltFront": 1.9552,
+ "beltRear": 1.9752,
+ "noseHeight": 1.8242,
+ "cowlHeight": 2.0552,
+ "deckHeight": 3.5271,
+ "tailHeight": 1.9355,
+ "windshieldBase": 2.0988,
+ "roofFront": 8.8313,
+ "roofBack": 9.1313,
+ "backlightBase": 8.8903,
+ "tumblehome": 0.7997,
+ "twoDoors": true,
+ "driverHips": [
+  0.5,
+  1.7570651721954347,
+  2.2601001760199666
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    1.0321,
+    1.9071,
+    2.8287
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 66.0
+  },
+  "hood": {
+   "pivot": [
+    0.0,
+    0.6671,
+    5.0001
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "openDegrees": 38.0
+  },
+  "steering": {
+   "pivot": [
+    0.5,
+    1.9370651245117188,
+    2.5849701734259725
+   ],
+   "axis": [
+    0.0,
+    0.9203408180204389,
+    -0.3911173464389804
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.17,
+ "maxSteerDegrees": 31,
+ "mass": 13600,
+ "tandemSpread": 1.32,
+ "tailpipes": [
+  [
+   -1.105,
+   3.1521,
+   1.5101
+  ]
+ ],
+ "paint": [
+  0.059,
+  0.227,
+  0.42
+ ],
+ "triangles": {
+  "LOD0": 804830,
+  "LOD1": 141855,
+  "LOD2": 33863,
+  "LOD3": 4998
+ }
+}

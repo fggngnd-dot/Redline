@@ -1,0 +1,136 @@
+{
+ "key": "fleetway",
+ "length": 5.0825,
+ "width": 1.8489,
+ "roofHeight": 1.6863,
+ "frontOverhang": 0.8698,
+ "wheelbase": 2.946,
+ "wheelRadius": 0.358,
+ "rearWheelRadius": 0.358,
+ "tyreWidth": 0.1534,
+ "frontTrack": 1.484,
+ "rearTrack": 1.524,
+ "clearance": 0.1954,
+ "bumperFront": 0.415,
+ "bumperRear": 0.415,
+ "beltFront": 1.1164,
+ "beltRear": 1.1364,
+ "noseHeight": 0.5598,
+ "cowlHeight": 1.3282,
+ "deckHeight": 1.1511,
+ "tailHeight": 0.7137,
+ "windshieldBase": 1.7985,
+ "roofFront": 3.0702,
+ "roofBack": 3.3702,
+ "backlightBase": 4.0289,
+ "tumblehome": 0.4384,
+ "twoDoors": false,
+ "driverHips": [
+  0.33,
+  0.7100073909759521,
+  -0.22159999932820648
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.8475,
+    0.5,
+    0.5802
+   ],
+   "axis": [
+    -0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 68.0
+  },
+  "door_rear": {
+   "pivot": [
+    0.8263,
+    0.5,
+    -0.3022
+   ],
+   "axis": [
+    -0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 66.0
+  },
+  "hood": {
+   "pivot": [
+    -0.0,
+    1.3376,
+    0.8095
+   ],
+   "axis": [
+    -1.0,
+    -0.0,
+    -0.0
+   ],
+   "openDegrees": 55.0
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    1.2282,
+    -1.5288
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 65.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.358,
+    -1.2746
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "steering": {
+   "pivot": [
+    0.3300000160106735,
+    1.0300073623657227,
+    0.308433589363512
+   ],
+   "axis": [
+    -0.0,
+    0.4226062440533842,
+    -0.9063133908792762
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.155,
+ "maxSteerDegrees": 33,
+ "mass": 1460,
+ "rearSeatZ": -1.0216,
+ "engineZ": 1.2584,
+ "tailpipes": [
+  [
+   0.42,
+   0.3,
+   -2.4016
+  ]
+ ],
+ "paint": [
+  0.2,
+  0.275,
+  0.247
+ ],
+ "triangles": {
+  "LOD0": 909027,
+  "LOD1": 177287,
+  "LOD2": 58293,
+  "LOD3": 5382
+ }
+}

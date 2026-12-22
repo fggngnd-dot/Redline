@@ -158,7 +158,9 @@ void CityView::drawNews(const Simulation& sim, float blend, const glm::vec3& vie
                 const glm::mat3 r = glm::mat3_cast(rot);
                 const float truckYaw = a->yaw;
                 const float up = smooth(c->mast);
-                if (c->satellite) {
+                if (d.reworked) {
+                    // (its model's own mast or dish: CityView::crewGear)
+                } else if (c->satellite) {
                     // Folded flat face-down over the roof, swung round and tipped up to the arc.
                     const float el = glm::mix(-0.5f * kPi, 0.66f, up);
                     const float az = truckYaw + std::remainder(c->dishYaw - truckYaw, 2.0f * kPi) * smooth(c->mast * 1.5f);

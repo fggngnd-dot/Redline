@@ -29,7 +29,8 @@ HEAD, TAIL, REVERSE, SIGNAL, DISPLAY, MARKER = 0, 1, 2, 3, 4, 5  # Lamp kinds (r
 LAMPS = {"lamp_head": HEAD, "led_white": HEAD, "lamp_tail": TAIL, "lamp_brake": TAIL, "lens_red": TAIL, "led_red": TAIL,
          "lamp_reverse": REVERSE, "lamp_signal": SIGNAL, "led_amber": SIGNAL}
 # The builders' piece names -> the game's (OneOffDetail::upload). What's on a door rides with it; the rest is fixed.
-MOVING = {"door_front_L": "door_front_left", "door_front_R": "door_front_right", "door_rear_L": "door_rear_left", "door_rear_R": "door_rear_right",
+MOVING = {"brush_guard": "hood",  # (it drops forward ahead of the hood, on nearly the same hinge)
+          "door_front_L": "door_front_left", "door_front_R": "door_front_right", "door_rear_L": "door_rear_left", "door_rear_R": "door_rear_right",
           "door_L": "door_front_left", "door_R": "door_front_right", "hood": "hood", "trunk": "trunk", "engine_lid": "trunk", "steering_wheel": "steering",
           "window_L": "door_front_left", "window_R": "door_front_right", "window_FL": "door_front_left", "window_FR": "door_front_right",
           "window_front_L": "door_front_left", "window_front_R": "door_front_right", "window_RL": "door_rear_left", "window_RR": "door_rear_right",
@@ -50,7 +51,7 @@ def look_of(m, cabin):
         return GLASS, (0.02, 0.02, 0.022), 0.0
     if n in LAMPS and not cabin:
         return LAMP, (1, 1, 1), float(LAMPS[n])
-    if n.startswith(("lamp_beacon", "lens_beacon")) or n == "lamp_work":  # dark until something lights it (beacons(), below)
+    if n.startswith(("lamp_beacon", "lens_beacon", "lamp_bus")) or n == "lamp_work":  # dark until something lights it (beacons(), below)
         return METAL, tuple(srgb(m["colour"] * (0.12 if n != "lamp_work" else 0.6))), 0.15
     if n in ("lamp_marker", "lamp_plate") or n.startswith("badge_glow"):
         return LAMP, tuple(srgb(m["colour"])), float(MARKER)
@@ -109,9 +110,80 @@ def beacons(pieces, shift):
     return out
 
 
+def signs(pieces, rides, shift):
+    """Lamps a crew switches: {"lit_<kind>_<left|right>": part}. A school bus's eight-way lights and the two on its stop
+    arm (left: the upper one), a road crew's arrow board. The arm's and the board's ride on them."""
+    from kit import Part
+    out = {}
+    for n, (_, prims) in pieces.items():
+        on = rides(n)
+        for P, N, T, m in prims:
+            kind, c, axis = m["name"], P[T].mean(1), 0
+            if on == "stop_arm" and kind == "lens_red":
+                kind, axis = "arm", 1
+            elif on == "arrow_board" and kind.startswith(("lamp_beacon", "lamp_signal")):
+                kind = "arrow"
+            elif kind in ("lamp_bus_red", "lamp_bus_amber"):
+                kind = kind[5:]
+            else:
+                continue
+            for side, lit in (("left", c[:, axis] >= (np.median(c[:, 1]) if axis else 0)), ("right", c[:, axis] < (np.median(c[:, 1]) if axis else 0))):
+                if lit.any():
+                    name = "lit_%s_%s" % (kind, side)
+                    out.setdefault(name, Part(name)).raw(P + 0.002 * N + shift, N, T[lit], (EMIT, tuple(srgb(m["colour"])), 0.0, 0.0))
+    return out
+
+
+def lift_axle(level, r):
+    """Raises a truck's lift axle: the game has no third axle to roll its wheels on the road with."""
+    rule = r.get("lift_axle")
+    if not rule:
+        return
+    import gear
+    turn = gear.turn(r["moving"][rule["part"]]["axis"], np.radians(abs(rule["deg"])))
+    at = np.asarray(r["moving"][rule["part"]]["pivot"], float)
+    if (turn @ (np.array([0.0, at[1], level[rule["wheels"][0]][0][2]]) - at) + at)[1] < at[1]:
+        turn = turn.T
+    for n, (o, prims) in level.items():
+        if n == rule["part"]:
+            level[n] = (o, [((P - at) @ turn.T + at, N @ turn.T, T, m) for P, N, T, m in prims])
+        elif n in rule["wheels"]:
+            level[n] = (o, [(P + (0, rule["wheels_rise_m"], 0), N, T, m) for P, N, T, m in prims])
+        elif n == "axle_bags":
+            level[n] = (o, [((P - o) * (1, .6, 1) + o, N, T, m) for P, N, T, m in prims])
+
+
+def ropes(level, r):
+    """A crane's rope is one length, winch to head. The boom's end takes a second one out with it, so there is rope all the way."""
+    if "crane" in r and "boom_cable" in level:
+        o, prims = level["boom_cable"]
+        level["boom_cable_out"] = (o, list(prims))
+
+
+def notch(level, wheels):
+    """Cuts away trim that was bent round under a tyre: some splitters and skirts were pushed clear of the wheels straight down
+    to the road. What is left has a notch there, as a real one has. Returns {material: triangles cut}."""
+    fixed = [(n, prims) for n, (_, prims) in level.items() if not n.startswith(("wheel_F", "wheel_R", "knuckle_"))]
+    P = np.concatenate([p[0] for _, prims in fixed for p in prims])
+    beside = lambda Q: np.any([np.abs(Q[:, 2] - z) < r + .05 for z, r in wheels], 0)
+    floor, cut = P[~beside(P)][:, 1].min() - .01, {}
+    for n, prims in fixed:
+        for k, (Q, N, T, m) in enumerate(prims):
+            low = (Q[:, 1] < floor) & beside(Q)
+            if m["name"] == "paint" or not (Q[low, 1] < floor - .03).any():  # (bodywork, or a lip that only hangs a little lower there: meant)
+                continue
+            gone = low[T].any(1)
+            if gone.any():
+                prims[k] = (Q, N, T[~gone], m)
+                cut[m["name"]] = cut.get(m["name"], 0) + int(gone.sum())
+    return cut
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder"); ap.add_argument("key"); ap.add_argument("--slug", required=True)
+    ap.add_argument("--variant", help="one of the json's variants (a news station's own van)")
+    ap.add_argument("--measure", action="store_true", help="only its measurements again (fit.py, gear.py); the packs stay")
     ap.add_argument("--samples", type=int, default=32)
     a = ap.parse_args()
     import pack
@@ -121,6 +193,7 @@ def main():
     info = json.load(open(base + ".json"))
     full, lods = Glb(base + ".glb"), Glb(base + "_lods.glb")
     import facing
+    import gear
     import plates
     levels = [pick(full, "")] + [pick(lods, "_LOD%d" % k) for k in (1, 2, 3)]
     for k, lv in enumerate(levels):
@@ -133,6 +206,14 @@ def main():
             n = full.parent.get(n)
         return n
 
+    hidden = set()
+    if a.variant:  # its own lettering and equipment, not the others'
+        all_of = info["redline"]["variants"]
+        others = tuple(v["livery"] for k, v in all_of.items() if k != a.variant)
+        hidden = {n for n in full.nodes if n.startswith(others) or rides_on(n, lambda q: q in all_of[a.variant]["hide"])}
+        for lv in levels:
+            for n in hidden & set(lv):
+                lv.pop(n)
     towed = bool(info.get("redline", {}).get("towed"))  # a trailer: every wheel is the left rear one
 
     def hub(n): return rides_on(n, lambda k: k.startswith(("wheel_F", "wheel_R", "knuckle_")))  # what it turns or steers with
@@ -157,7 +238,38 @@ def main():
 
     for lv in levels:
         beacon_lenses(lv)
+        lift_axle(lv, info.get("redline", {}))
+        ropes(lv, info.get("redline", {}))
     moves = dict(MOVING, **(WORK if towed else dict(WORK_CAR, **BOOM) if "boom_1" in levels[0] else WORK_CAR))
+    moving = gear.with_tables(info.get("redline", {}))
+    stands = {n: o for n, (o, _) in full.nodes.items() if n not in hidden}
+    stands.update({n: levels[0][n][0] for n in ("boom_cable_out",) if n in levels[0]})
+    works = gear.pieces(a.key, moving, stands)  # a service vehicle's back doors and equipment
+    moves.update({n: "gear_" + n for n in works})
+    seen_far = {"gear_" + n for n, control in works.items() if (a.key, control) in gear.FAR}
+    if "size_mm" in info:  # (the custom cars)
+        for k in (0, 1, 2):
+            at = [(float(levels[0]["wheel_" + w][0][2]), info["redline"][t]["radius"]) for w, t in (("FL", "tyre_front"), ("RL", "tyre_rear"))]
+            cut = notch(levels[k], at)
+            if cut:
+                print("LOD%d: cut from under the tyres" % k, cut, flush=True)
+    # A light copy reaches no further than the full one: a vertex thrown off by the thinning is a spike down the street.
+    # A few such triangles are dropped; more than that and it goes back. (Not downward: a far model's skin can go round the tyres too.)
+    fixed_points = lambda lv: np.concatenate([p[0] for n, (_, pr) in lv.items() if not is_wheel(n) for p in pr])
+    lo, hi = fixed_points(levels[0]).min(0) - 0.08, fixed_points(levels[0]).max(0) + 0.08
+    lo[1] = -np.inf
+    for k in (1, 2, 3):
+        spikes = 0
+        for n, (_, prims) in levels[k].items():
+            for i, (P, N, T, m) in enumerate(prims):
+                out = ((P < lo) | (P > hi)).any(1)[T].any(1)
+                if out.any() and not is_wheel(n):
+                    prims[i] = (P, N, T[~out], m)
+                    spikes += int(out.sum())
+        if spikes > 40:
+            sys.exit("%s: LOD%d has %d triangles sticking out past the full model" % (a.key, k, spikes))
+        if spikes:
+            print("LOD%d: dropped %d stray triangles" % (k, spikes), flush=True)
     # Centred front to back on the overall length, wheels on the ground.
     pts = np.concatenate([p[0] for n, (_, pr) in levels[0].items() if not is_wheel(n) for p in pr])
     shift = np.array([0.0, 0.0, -(pts[:, 2].min() + pts[:, 2].max()) / 2])
@@ -198,8 +310,11 @@ def main():
 
     # Contact shadows, baked per level with everything shut.
     def shaded(parts, dist):
-        fresh()
+        if not a.measure:
+            fresh()
         solid = {k: v for k, v in parts.items() if not k.startswith("glass")}
+        if a.measure:
+            return parts
         ao = pack.bake(solid, a.samples, dist)
         return {k: pack.clean(pack.shade(v, ao[k]) if k in ao else v) for k, v in parts.items()}
 
@@ -211,10 +326,14 @@ def main():
     if legs:
         for k in (2, 3):
             built[k].pop("part_landing_legs", None)
-    lamps = beacons(levels[1], shift) or beacons(levels[0], shift)
-    booms = {k: light.pop(k) for k in list(light) if k.startswith("boom_")}  # the light model has the boom apart, too
+    ride = lambda n: rides_on(n, lambda k: k in works)
+    fixed = lambda lv: {n: v for n, v in lv.items() if ride(n) is None}
+    lamps = beacons(fixed(levels[1]), shift) or beacons(fixed(levels[0]), shift)
+    lamps.update(next((s for s in (signs(levels[k], ride, shift) for k in (1, 2, 0)) if s), {}))
+    # The light model has the boom apart, too, and what else is seen working from down the street.
+    booms = {k: light.pop(k) for k in list(light) if k.startswith("boom_") or k in seen_far or k[6:] in seen_far}
     for k in (2, 3):
-        for n in [n for n in built[k] if n.startswith("boom_")]:
+        for n in [n for n in built[k] if n.startswith("boom_") or n in seen_far or n[6:] in seen_far]:
             built[k].pop(n)
     lod = {"body": pack.merge("body", [v for k, v in light.items() if not k.startswith("glass")]),
            "glass": pack.merge("glass", [v for k, v in light.items() if k.startswith("glass")]),
@@ -230,8 +349,11 @@ def main():
         lod[n] = pack.clean(wheels[1][n])
     folder = os.path.join(REPO, "assets/cars", a.slug)
     os.makedirs(folder, exist_ok=True)
-    pack.write(os.path.join(folder, a.slug + ".carpack"), {k: v for k, v in lod.items() if v.tris()})  # (a flatbed has no glass)
-    pack.write(os.path.join(folder, a.slug + ".near.carpack"), near)
+    if not a.measure:
+        pack.write(os.path.join(folder, a.slug + ".carpack"), {k: v for k, v in lod.items() if v.tris()})  # (a flatbed has no glass)
+        pack.write(os.path.join(folder, a.slug + ".near.carpack"), near)
+    if works:
+        gear.write(os.path.join(folder, a.slug + ".gear"), gear.poses(a.key, moving, {n: o + shift for n, o in stands.items()}))
 
     import fit
     f = (fit.measure_trailer if towed else fit.measure)(a.key, info, levels[0], near, shift)

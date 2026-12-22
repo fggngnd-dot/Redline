@@ -1,0 +1,101 @@
+{
+ "key": "voltra",
+ "length": 4.6338,
+ "width": 2.0257,
+ "roofHeight": 1.2089,
+ "frontOverhang": 0.9463,
+ "wheelbase": 2.745,
+ "wheelRadius": 0.3503,
+ "rearWheelRadius": 0.3643,
+ "tyreWidth": 0.2778,
+ "frontTrack": 1.5227,
+ "rearTrack": 1.625,
+ "clearance": 0.0914,
+ "bumperFront": 0.1079,
+ "bumperRear": 0.3419,
+ "beltFront": 0.9104,
+ "beltRear": 0.9304,
+ "noseHeight": 0.5519,
+ "cowlHeight": 0.9066,
+ "deckHeight": 0.9852,
+ "tailHeight": 0.9913,
+ "windshieldBase": 1.2597,
+ "roofFront": 2.0419,
+ "roofBack": 4.5808,
+ "backlightBase": 4.6308,
+ "tumblehome": 0.6433,
+ "twoDoors": true,
+ "driverHips": [
+  0.376,
+  0.3799305009841919,
+  0.01809992457420195
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9794,
+    0.4999,
+    0.8655
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "openDegrees": 68.0
+  },
+  "hood": {
+   "pivot": [
+    -0.0,
+    0.8286,
+    1.1675
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 55.0
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    1.0049,
+    -1.4934
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 65.0
+  },
+  "steering": {
+   "pivot": [
+    0.37599995568542866,
+    0.7199305295944214,
+    0.6080827348717927
+   ],
+   "axis": [
+    -0.0,
+    -0.4067229520237924,
+    -0.913551553168759
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "maxSteerDegrees": 30,
+ "engineZ": 1.4181,
+ "tailpipes": [],
+ "paint": [
+  0.039,
+  0.561,
+  0.541
+ ],
+ "triangles": {
+  "LOD0": 952300,
+  "LOD1": 170517,
+  "LOD2": 44301,
+  "LOD3": 5626
+ }
+}

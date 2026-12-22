@@ -30,6 +30,8 @@ class Simulation;
 
 namespace sandbox::city {
 
+struct Crew;
+
 class CityView {
 public:
     CityView();
@@ -38,6 +40,9 @@ public:
     // (detail: the full vehicle models held just now.)
     void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
               const OneOffDetail* detail = nullptr);
+
+    // What a crew has out on its truck, for a truck whose model has its own (CarModelData::gear). time: a clock for what spins.
+    static GearPose crewGear(const Crew& crew, float time);
 
     // Cars riding on tow trucks (model, paint pick, where), for the game's own car drawing.
     struct Towed {

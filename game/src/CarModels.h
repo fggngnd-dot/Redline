@@ -90,6 +90,21 @@ struct PieceHinge {
     float slide = 0.0f; // metres along the axis instead of a turn (a trailer's landing legs)
 };
 
+// What works on a service vehicle's model, as poses written down by its importer (tools/cars/reworked/gear.py, the
+// .gear file beside its packs): back and sliding doors, masts, hoppers, blades, awnings, and the cylinders that move them.
+enum class GearControl { Back, FrontLeft, FrontRight, Equipment, Count }; // the back doors, the two front ones, the equipment tile
+struct GearPiece {
+    std::string piece;
+    int on = -1;                    // the piece of another control's it rides on (a packer's blades on its tailgate)
+    GearControl control = GearControl::Equipment;
+    bool far = false;               // seen working from down the street: the light model has it apart, too
+    glm::vec3 pivot{0.0f};          // where it stands shut (car frame)
+    glm::vec3 spinAxis{0.0f, 1.0f, 0.0f};
+    float spin = 0.0f;              // turns a second while its control is out (a broom, a salt spinner)
+    std::vector<glm::vec3> at;      // where the pivot goes, shut to open in equal steps
+    std::vector<glm::quat> turn;
+};
+
 // A modelled line truck's boom, stowed (car frame): the hinges it moves on (city/Boom.h).
 struct BoomFit {
     bool fitted = false;
@@ -157,6 +172,7 @@ struct CarDesign {
     bool duals = false;         // twin tyres on the driven/trailer axles
     // The Collection's one-off cars (OneOffCars.h): never in traffic, on the kerb or on a repo list.
     bool oneOff = false;
+    bool custom = false; // one of the custom cars (tools/cars/custom), which are one-offs like The Collection's
     // An everyday or service vehicle with a full-detail model of its own (tools/cars/reworked): streamed in up
     // close like a one-off, but still in traffic, at the kerb and on every list its livery puts it on.
     bool reworked = false;
@@ -245,6 +261,20 @@ struct CarModelData {
     std::vector<PieceHinge> hinges;
     std::array<redline::MeshData, size_t(BoomPiece::Count)> boomPieces; // a reworked line truck: its boom, drawn by city/CityView.cpp
     BoomFit boom;
+    std::vector<GearPiece> gear;                                 // reworked service vehicles: what works on them
+    struct LightGear {
+        int gear = 0; // which of `gear`
+        bool glass = false;
+        redline::MeshData mesh;
+    };
+    struct LitLamp { // lamps a crew switches, lit: "bus_red", "bus_amber", "arm" (on the stop arm), "arrow" (an arrow board)
+        std::string kind;
+        bool right = false; // (which of the two that take turns)
+        int gear = -1;      // rides on
+        redline::MeshData mesh;
+    };
+    std::vector<LitLamp> litLamps;
+    std::vector<LightGear> gearPieces; // the light model's: what is seen working from down the street
     redline::MeshData legs; // reworked trailers: the landing legs, wound up (they slide down to stand the trailer on)
     redline::MeshData wheelRear, wheelRearFar, caliperRear; // back wheels of their own (empty: same as the front)
     float rearWheelRadius = 0.0f;

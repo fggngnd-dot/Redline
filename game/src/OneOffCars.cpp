@@ -29,6 +29,12 @@ void addOneOffCars(std::vector<CarDesign>& list)
 #include "OneOffCars.inc"
 }
 
+void addCustomCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+#include "CustomCars.inc"
+}
+
 void applyReworkedCars(std::vector<CarDesign>& list)
 {
     for (CarDesign& d : list) {
@@ -131,7 +137,7 @@ std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& 
         return out;
     char magic[8];
     uint32_t count = 0;
-    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 40) {
+    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 200) {
         redline::log::warn("Car pack " + path + " is not an RLCARPK3 pack");
         return out;
     }
@@ -182,8 +188,80 @@ void shelterCabin(MeshData& m, const CarShape& sh)
     }
 }
 
+namespace {
+
+// The importer's .gear file: a line for each piece, then its poses.
+std::vector<GearPiece> readGear(const std::string& path)
+{
+    static const char* const kControls[size_t(GearControl::Count)] = {"back", "left", "right", "gear"};
+    std::vector<GearPiece> out;
+    std::vector<std::string> ons;
+    std::ifstream in(path);
+    GearPiece g;
+    std::string control, on;
+    size_t poses = 0;
+    while (in >> g.piece >> on >> control >> g.far >> g.pivot.x >> g.pivot.y >> g.pivot.z >> g.spinAxis.x >> g.spinAxis.y >> g.spinAxis.z >> g.spin >> poses) {
+        for (size_t k = 0; k < size_t(GearControl::Count); ++k)
+            if (control == kControls[k])
+                g.control = GearControl(k);
+        g.at.resize(poses);
+        g.turn.resize(poses);
+        for (size_t k = 0; k < poses; ++k) {
+            in >> g.at[k].x >> g.at[k].y >> g.at[k].z >> g.turn[k].x >> g.turn[k].y >> g.turn[k].z >> g.turn[k].w;
+            g.turn[k] = glm::normalize(g.turn[k]);
+        }
+        if (!in || poses == 0)
+            break;
+        ons.push_back(on);
+        out.push_back(g);
+    }
+    for (size_t k = 0; k < out.size(); ++k)
+        for (size_t n = 0; n < out.size(); ++n)
+            if (n != k && out[n].piece == ons[k])
+                out[k].on = int(n);
+    return out;
+}
+
+int gearNamed(const std::vector<GearPiece>& gear, const std::string& name)
+{
+    const std::string piece = name.rfind("glass_", 0) == 0 ? name.substr(6) : name;
+    for (size_t k = 0; k < gear.size(); ++k)
+        if (gear[k].piece == piece)
+            return int(k);
+    return -1;
+}
+
+} // namespace
+
+bool gearShown(const GearPiece& g, const GearPose& pose)
+{
+    return g.piece != "gear_load" || (pose.load > 0.0f && pose.open[size_t(g.control)] < 0.8f);
+}
+
+BedMove gearMove(const std::vector<GearPiece>& gear, size_t piece, const GearPose& pose)
+{
+    const GearPiece& g = gear[piece];
+    const float open = std::clamp(pose.open[size_t(g.control)], 0.0f, 1.0f), s = open * float(g.at.size() - 1);
+    const size_t k = std::min(size_t(s), g.at.size() - 1), n = std::min(k + 1, g.at.size() - 1);
+    glm::mat3 turn = glm::mat3_cast(glm::slerp(g.turn[k], g.turn[n], s - float(k)));
+    const glm::vec3 at = glm::mix(g.at[k], g.at[n], s - float(k));
+    // A loaded mixer's drum never stands still: slowly to keep the mix alive, fast the other way to pour it.
+    const bool mixing = pose.load > 0.0f && (g.piece == "gear_drum" || g.piece.rfind("gear_roller", 0) == 0);
+    const float spin = open > 0.0f ? g.spin : mixing ? g.spin * -0.25f : 0.0f;
+    if (spin != 0.0f)
+        turn = turn * glm::mat3_cast(glm::angleAxis(std::fmod(pose.time * spin, 1.0f) * glm::two_pi<float>(), glm::normalize(g.spinAxis)));
+    BedMove m{turn, at - turn * g.pivot};
+    if (g.on >= 0) {
+        const BedMove under = gearMove(gear, size_t(g.on), pose);
+        m = {under.turn * m.turn, under.turn * m.shift + under.shift};
+    }
+    return m;
+}
+
 bool loadOneOffModel(const CarDesign& d, CarModelData& out)
 {
+    const std::string light = oneOffPackPath(d.slug, false);
+    out.gear = readGear(light.substr(0, light.size() - std::string(".carpack").size()) + ".gear");
     MeshData body, glass, mid, far, legs, wheel, wheelRear, wheelMid, wheelRearMid, wheelFar, wheelRearFar, brake, brakeRear;
     for (auto& [name, m] : readOneOffPack(oneOffPackPath(d.slug, false))) {
         MeshData* to = name == "body" ? &body : name == "glass" ? &glass : name == "mid" ? &mid : name == "far" ? &far : name == "legs" ? &legs : name == "wheel_front" ? &wheel
@@ -193,7 +271,17 @@ bool loadOneOffModel(const CarDesign& d, CarModelData& out)
             *to = std::move(m);
         else if (const int k = boomPieceNamed(name); k >= 0)
             out.boomPieces[size_t(k)] = std::move(m);
-        else if (name == "beacon_left" || name == "beacon_right")
+        else if (const int g = gearNamed(out.gear, name); g >= 0)
+            out.gearPieces.push_back({g, startsWith(name, "glass"), std::move(m)});
+        else if (startsWith(name, "lit_")) {
+            CarModelData::LitLamp lamp;
+            const size_t end = name.rfind('_');
+            lamp.kind = name.substr(4, end - 4);
+            lamp.right = name.substr(end) == "_right";
+            lamp.gear = lamp.kind == "arm" ? gearNamed(out.gear, "gear_stop_arm") : lamp.kind == "arrow" ? gearNamed(out.gear, "gear_arrow_board") : -1;
+            lamp.mesh = std::move(m);
+            out.litLamps.push_back(std::move(lamp));
+        } else if (name == "beacon_left" || name == "beacon_right")
             out.beacons[name == "beacon_right" ? 1 : 0] = std::move(m);
     }
     // (No rear wheel of its own: every wheel is the front's, as on a trailer.)
@@ -285,6 +373,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         for (size_t k = 0; k < size_t(WorkPart::Count); ++k)
             if (part == kWork[k])
                 p.work = WorkPart(k);
+        p.gear = gearNamed(data.gear, name);
         std::string hinge = part;
         if (p.door >= 0 && p.door < 4)
             hinge = part.substr(0, part.rfind('_'));
@@ -423,13 +512,13 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
         return false;
     Entry& e = it->second;
     e.used = m_now;
-    if (!e.ready || dist > (pose.bed > 0.0f ? kLoad : data.fullDistance)) // (the light model's bed doesn't move)
+    if (!e.ready || dist > (pose.bed > 0.0f || pose.gear.any() ? kLoad : data.fullDistance)) // (the light model's bed and back doors don't move)
         return false;
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
     bool shadowed = false;
     for (int pass = 0; pass < 2; ++pass) // the solid pieces, then the glass
         for (const Piece& p : e.pieces) {
-            if (p.glass != (pass == 1))
+            if (p.glass != (pass == 1) || (p.gear >= 0 && !gearShown(data.gear[size_t(p.gear)], pose.gear)))
                 continue;
             glm::mat3 r = rot;
             glm::vec3 at = pos;
@@ -458,6 +547,11 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
             }
             if (p.work >= WorkPart::BedTilt && pose.bed > 0.0f) {
                 const BedMove m = bedPieceMove(data, p.work, pose.bed);
+                r = rot * m.turn;
+                at = pos + rot * m.shift;
+            }
+            if (p.gear >= 0) {
+                const BedMove m = gearMove(data.gear, size_t(p.gear), pose.gear);
                 r = rot * m.turn;
                 at = pos + rot * m.shift;
             }

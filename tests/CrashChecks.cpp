@@ -64,7 +64,7 @@ struct Site {
     {
         JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(500, 1, 500));
         world.addStatic(floor.GetPtr(), {0, -1, 0});
-        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(1, 2, 24));
+        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(1, 2, 28));
         world.addStatic(wall.GetPtr(), {1, 2, 0});
         JPH::RefConst<JPH::Shape> post = new JPH::BoxShape(JPH::Vec3(0.09f, 4, 0.09f));
         world.addStatic(post.GetPtr(), {-100, 4, 0});
@@ -605,9 +605,16 @@ int main()
     {
         Site site;
         std::vector<Car*> cars;
+        // Side by side with a hand's width between them (a truck is wider than a car), all inside the wall (z -28..28).
+        float across = 0.0f;
+        for (int i = 0; i < 20; ++i)
+            across += cat[size_t(i % int(cat.size()))].width + 0.25f;
+        float z = -0.5f * across;
         for (int i = 0; i < 20; ++i) {
-            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - cat[size_t(i % int(cat.size()))].length,
-                                                                         0.05f, -18.5f + float(i) * 1.95f}, 1.5707963f); // all well inside the wall (z -24..24)
+            const CarDesign& d = cat[size_t(i % int(cat.size()))];
+            z += 0.5f * (d.width + 0.25f);
+            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - d.length, 0.05f, z}, 1.5707963f);
+            z += 0.5f * (d.width + 0.25f);
             c->aiDriving = true; // coasting, no handbrake
             cars.push_back(c);
         }

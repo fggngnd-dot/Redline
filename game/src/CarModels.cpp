@@ -942,10 +942,18 @@ std::vector<CarDesign> makeCatalogue()
         d.spokes = 6;
         d.rimColor = {0.16f, 0.18f, 0.12f};
         d.rimRoughness = 0.8f;
-        d.physics.mass = 10400.0f;
-        d.physics.engineTorque = 1900.0f;
+        // A light 4x4 (its model is 4.97 m long): a 6.5 litre diesel, 190 hp, a four-speed automatic and low hubs.
+        d.duals = false;
+        d.physics.mass = 2850.0f;
+        d.physics.engineTorque = 620.0f;
+        d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 3600.0f; d.physics.shiftUpRpm = 3200.0f; d.physics.shiftDownRpm = 1500.0f;
+        d.physics.gearRatios = {2.48f, 1.48f, 1.0f, 0.75f}; d.physics.finalDrive = 5.24f;
+        d.physics.centerOfMassHeight = 0.72f; d.physics.centerOfMassForward = 0.1f;
+        d.physics.antiRollStiffness = 16000.0f; d.physics.rearAntiRollShare = 0.5f;
+        d.physics.brakeTorque = 4600.0f; d.physics.handbrakeTorque = 5200.0f;
+        d.physics.frontalArea = 3.9f; d.physics.dragCoefficient = 0.7f;
         d.physics.drive = DriveLayout::AllWheel;
-        d.sound = EngineSound::V8;
+        d.sound = EngineSound::Diesel; d.cylinders = 8;
         d.slug = "am-general-ly-hum-drum-troop-carrier"; // its id for good (asset folder, saves), whatever it is called
         list.push_back(d);
     }
@@ -1228,7 +1236,16 @@ std::vector<CarDesign> makeCatalogue()
     }
     addOneOffCars(list); // The Collection (OneOffCars.h): after the rest, so every other model keeps its number
     if (g_timeCar) {
-        addPeriodCars(list);
+        std::vector<CarDesign> period;
+        addPeriodCars(period);
+        applyReworkedCars(period);
+        list.insert(list.end(), period.begin(), period.end());
+    }
+    std::vector<CarDesign> custom; // after the period cars, which keep their numbers, too
+    addCustomCars(custom);
+    applyReworkedCars(custom);
+    list.insert(list.end(), custom.begin(), custom.end());
+    if (g_timeCar) {
         // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
         // (4.67 x 2.18 x 1.03 m, 22 and 23 inch wheels), with a time machine and a reactor behind the
         // seats. The sizes are its model's (assets/cars/aeon/aeon.json); the lines here only shape its
@@ -5043,8 +5060,9 @@ CarModelData buildCarModel(const CarDesign& d)
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
     // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.
+    // So does a light car from before the war: thin sheet over a ladder frame and nothing ahead of its grille.
     out.cabinStrength = d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup ? 1.2f : 1.0f;
-    out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : 1.0f;
+    out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : d.year > 0 && d.year < 1942 ? 0.75f : 1.0f;
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 
@@ -5166,9 +5184,9 @@ CarModelData buildCarModel(const CarDesign& d)
         out.tyre = "semi";
         out.tractor = true;
         out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
-        out.tandemSpread = d.tandemSpread;
         out.duals = d.duals;
     }
+    out.tandemSpread = d.tandemSpread;
     out.halfExtents = {d.width * 0.5f, d.roofHeight * 0.5f, d.length * 0.5f};
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;
@@ -5218,6 +5236,9 @@ CarModelData buildCarModel(const CarDesign& d)
             shelterCabin(*m, out.shape);
         markLampSides(*m);
     }
+    for (CarModelData::LightGear& g : out.gearPieces)
+        if (!g.glass)
+            addGrime(g.mesh, out.shape, d.wheelRadius);
     return out;
 }
 

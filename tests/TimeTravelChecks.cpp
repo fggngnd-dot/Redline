@@ -696,8 +696,11 @@ void carChecks()
         whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 150000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
         // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
         const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
-        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - (m.beacon ? m.lightBar.y + 0.184f : d.roofHeight))});
-        std::printf("    %d %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", int(&d - list.data()), d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
+        float side = 0.0f; // Its widest below the windows, since the door mirrors stand out further.
+        for (const redline::Vertex& v : m.bodyFar.vertices)
+            side = v.position.y < 0.9f ? std::max(side, v.position.x) : side;
+        worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(side - 0.5f * d.width), std::abs(hi.y - (m.beacon ? m.lightBar.y + 0.184f : d.roofHeight))});
+        std::printf("    %d %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", int(&d - list.data()), d.model.c_str(), lo.z, hi.z, d.length, side, 0.5f * d.width, hi.y, d.roofHeight);
         const bool truck = d.bed;
         bool inside = m.seats.size() == (truck ? 2u : 4u);
         for (const glm::vec3& s : m.seats)

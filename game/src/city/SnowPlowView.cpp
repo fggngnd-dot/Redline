@@ -286,7 +286,8 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
         // The spinner under the chute at the back (car frame: +Z forward, +X the truck's left).
         const glm::vec3 hub = pos + rot * glm::vec3(0.0f, 0.42f, -half - 0.32f);
         const float spinAngle = time * 14.0f * c->spread;
-        out.push_back({m_spinner.get(), r * yawOnly(spinAngle), hub});
+        if (!d.reworked) // (its model has its own: CityView::crewGear)
+            out.push_back({m_spinner.get(), r * yawOnly(spinAngle), hub});
         // Salt fanning out behind: grains on arcs, ~70 degrees either side, landing 2-6 m back.
         if (c->spread > 0.05f) {
             for (int i = 0; i < 40; ++i) {

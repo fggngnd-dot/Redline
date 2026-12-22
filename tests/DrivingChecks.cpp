@@ -195,7 +195,7 @@ int main()
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
         }
         check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
-        // The Collection's one-offs (tools/cars/oneoffs): a light pack that's always loaded, and the full car.
+        // The Collection's one-offs (tools/cars/oneoffs) and the custom cars (tools/cars/custom): a light pack that's always loaded, and the full car.
         int oneOffs = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
@@ -223,8 +223,8 @@ int main()
             hinged = m.hinges.size();
             std::printf("  %-44s %4zuk tris in %zu pieces, light body %zuk, far %zu; %.2f m long\n", name.c_str(), full / 1000, pieces,
                         m.body.indices.size() / 3000, m.bodyFar.indices.size() / 3, double(b.max.z - b.min.z));
-            check(full > 450000 && full < 950000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
-            check(m.body.indices.size() / 3 < 66000 && m.bodyFar.indices.size() / 3 < 13000, (name + ": a light body and a far one").c_str(),
+            check(full > 450000 && full < 1050000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
+            check(m.body.indices.size() / 3 < (d.custom ? 140000u : 66000u) && m.bodyFar.indices.size() / 3 < 13000, (name + ": a light body and a far one").c_str(),
                   double(m.body.indices.size() / 3));
             // At least the design's length; a plow, a pair of propellers or a wheelie bar may stick out past it.
             check(b.max.z - b.min.z > d.length - 0.12f && b.max.z - b.min.z < d.length + 1.9f && b.max.x > d.width * 0.5f - 0.06f,
@@ -235,7 +235,7 @@ int main()
                 seated = seated && seat.x > b.min.x && seat.x < b.max.x && seat.y < b.max.y && seat.z > b.min.z && seat.z < b.max.z;
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
         }
-        check(oneOffs == 24, "all 24 one-off cars have their own models", oneOffs);
+        check(oneOffs == 48, "all 24 one-off and 24 custom cars have their own models", oneOffs);
         sandbox::CarModelData none;
         check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
     }

@@ -248,12 +248,48 @@ vehicles::Capabilities carCapabilities(const CarDesign& d)
         d.livery == Livery::Mixer || d.livery == Livery::SchoolBus || armyLivery(d.livery) || d.livery == Livery::Coroner ||
         d.livery == Livery::Mail || d.livery == Livery::AnimalControl || d.livery == Livery::SnowPlow || d.livery == Livery::Sweeper)
         c &= ~(kTrunk | kTailgate);
+    // A service vehicle whose own model has them (tools/cars/reworked/gear.py): the back doors, and what it works.
+    if (d.reworked)
+        switch (d.livery) {
+        case Livery::AnimalControl: case Livery::NewsVan: case Livery::IceCream: case Livery::RoadCrew: case Livery::SnowPlow: case Livery::SchoolBus: case Livery::Sweeper: case Livery::FireEngine: case Livery::Garbage: case Livery::Army:
+            c |= kEquipment;
+            [[fallthrough]];
+        case Livery::Ambulance: case Livery::Mail: case Livery::Coroner:
+            c = (c & ~kTrunk & ~kTailgate) | kRearDoors;
+            break;
+        case Livery::DumpTruck: case Livery::Mixer: case Livery::BoomTruck:
+            c = (c & ~kTrunk & ~kTailgate) | kEquipment;
+            break;
+        default: break;
+        }
     return c;
 }
 
 vehicles::VehicleControls carControls(const CarDesign& d)
 {
-    return vehicles::VehicleControls(vehicles::VehicleClass::Car, carCapabilities(d), d.twoDoors ? 2 : 4, d.roofSeconds);
+    vehicles::VehicleControls c(vehicles::VehicleClass::Car, carCapabilities(d), d.twoDoors ? 2 : 4, d.roofSeconds);
+    vehicles::Workings w;
+    switch (d.livery) {
+    case Livery::AnimalControl: w.gear = "Kennels"; w.in = "Closed"; w.out = "Open"; w.putOut = "OPEN"; w.putIn = "CLOSE"; w.powered = false; break;
+    case Livery::NewsVan:
+        w.gear = d.liveryVariant == 3 ? "Satellite dish" : "Mast"; // (KTV 32's truck has the dish)
+        w.in = "Down"; w.out = "Up"; w.putOut = "RAISE"; w.putIn = "LOWER"; w.gearSeconds = 18.0f;
+        break;
+    case Livery::IceCream: w.gear = "Serving window"; w.in = "Closed"; w.out = "Open"; w.putOut = "OPEN"; w.putIn = "CLOSE"; w.powered = false; break;
+    case Livery::RoadCrew: w.rear = "Box lids"; w.rearSeconds = 5.0f; w.gear = "Arrow board"; w.in = "Folded"; w.out = "Up"; w.putOut = "RAISE"; w.putIn = "FOLD"; break;
+    case Livery::SnowPlow: w.rear = "Load covers"; w.rearSeconds = 5.0f; w.gear = "Plow and wing"; w.in = "Up"; w.out = "Down"; w.putOut = "LOWER"; w.putIn = "RAISE"; w.moving = true; break;
+    case Livery::SchoolBus: w.rear = "Emergency door"; w.gear = "Stop arm"; w.in = "Folded"; w.putOut = "SWING OUT"; w.putIn = "FOLD"; w.gearSeconds = 1.5f; break;
+    case Livery::FireEngine: w.rear = "Lockers"; w.rearSeconds = 3.0f; w.gear = "Ladder rack"; w.in = "Up"; w.out = "Down"; w.putOut = "LOWER"; w.putIn = "RAISE"; w.gearSeconds = 7.0f; break;
+    case Livery::DumpTruck: w.gear = "Dump body"; w.in = "Down"; w.out = "Tipped"; w.putOut = "TIP"; w.putIn = "LOWER"; w.gearSeconds = 16.0f; break;
+    case Livery::Mixer: w.gear = "Chute"; w.in = "Folded"; w.out = "Out"; w.putOut = "SWING OUT"; w.putIn = "FOLD"; w.gearSeconds = 9.0f; break;
+    case Livery::Army: w.rear = "Tailgate"; w.gear = "Roof hatch"; w.in = "Closed"; w.out = "Open"; w.putOut = "OPEN"; w.putIn = "CLOSE"; w.gearSeconds = 3.0f; w.powered = false; break;
+    case Livery::BoomTruck: w.gear = "Crane"; w.in = "Stowed"; w.out = "Up"; w.putOut = "SET UP"; w.putIn = "STOW"; w.gearSeconds = 40.0f; break;
+    case Livery::Garbage: w.rear = "Tailgate"; w.rearSeconds = 14.0f; w.gear = "Packer"; w.in = "Ready"; w.out = "Packed"; w.putOut = "PACK"; w.putIn = "BACK"; w.gearSeconds = 12.0f; break;
+    case Livery::Sweeper: w.rear = "Hopper"; w.rearSeconds = 12.0f; w.gear = "Brooms"; w.in = "Up"; w.out = "Sweeping"; w.putOut = "LOWER"; w.putIn = "RAISE"; w.gearSeconds = 2.0f; w.moving = true; break;
+    default: break;
+    }
+    c.setWorkings(w);
+    return c;
 }
 
 Car::~Car()

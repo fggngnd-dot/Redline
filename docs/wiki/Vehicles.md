@@ -16,11 +16,23 @@
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **The custom cars** (`tools/cars/custom/`): 24 more, from the Redfield Coyle 32 hot rod to the electric Voltra E-One, modelled
+  outside the game in Blender from Python scripts at about 860,000 triangles, brought in by the reworked vehicles' importer and
+  loaded the same way. `tools/cars/custom/catalogue.py` holds their names and driving numbers (estimates, near the class of car
+  each is sized on). They are in the game's list but nobody drives them in the city yet: `--custom-cars` holds a car show of
+  them and `--drive 60` to `83` puts you in one.
 - **Reworked vehicles** (`tools/cars/reworked/`): everyday cars and trailers getting full Blender models in place
   of the ones built in code, at the same detail as The Collection and loaded the same way. In so far: the Hoshida
   Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, Rhenwald R5, Voltaic Arc, Albrecht 920 Kestrel, the Halden
   Brawler Pursuit police car (its roof bar's own lamps flash), the Varenna Fulmine (its doors swing up), the Garland G-650 rollback,
-  the ComEdy bucket truck, and the semi's box trailer, tanker and flatbed.
+  the ComEdy bucket truck, the Overland 590 sleeper tractor and its box trailer, tanker and flatbed, and the city's
+  working trucks and vans: school bus, street sweeper, snow plow, pothole patcher, refuse packer, fire pumper, ambulance,
+  kennel van, removal van, mail truck, Mister Melty's ice cream van, the four stations' news trucks and the contractors' dump truck, concrete mixer and boom truck, and the National Guard's Ardent troop carrier.
+  Their equipment works on its own joints from two tiles in the vehicle menu, back doors and equipment: the plow and its
+  wing drop, the brooms swing out and spin, the packer packs and lifts its tailgate, the mast or dish goes up, the bus
+  swings out its stop arm (its red lamps flash), the arrow board, ladder rack, kennels and serving window open, the dump body tips on its ram, the mixer's drum turns and its chute unfolds, the
+  boom truck stands on its outriggers and raises its crane. Which
+  piece moves how is in `<model>.gear`, written by `tools/cars/reworked/gear.py`.
   A trailer's landing legs wind down when it's dropped and each axle rides its own bumps; the pickup's solid rear
   axle lifts and tilts with its wheels, and its tailgate drops. `--drive N` puts you in one, `--open-up` opens it all,
   the bucket truck's booms, rams and outriggers do the line crews' work (`city/Boom.h`; `--drive 15 --boom-up 1` shows it),

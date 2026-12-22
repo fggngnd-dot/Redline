@@ -384,6 +384,18 @@ void tiles()
             step(vc, driving(), VehicleControls::kBedSeconds * 1.1f);
             check(vc.bed() == 0.0f, "and stowed again", vc.bed());
         }
+        if (vc.has(kEquipment)) {
+            const TileState* gear = tile(page, Command::EquipmentToggle);
+            check(gear && (tile(page, Command::TrunkToggle) != nullptr) == vc.has(kRearDoors), "service vehicle: tiles for its back doors and its equipment (" + d.model + ")", 0); // (a dump truck or a mixer has no back doors)
+            vc.setRunning(true);
+            vc.step(driving());
+            check(vc.command(Command::EquipmentToggle), "its equipment goes out stopped (" + d.model + ")", 0);
+            step(vc, driving(), 45.0f); // (a boom truck sets its legs and raises its crane in 40 s)
+            check(vc.equipment() == 1.0f, "all the way (" + d.model + ")", vc.equipment());
+            vc.command(Command::EquipmentToggle);
+            step(vc, driving(), 45.0f);
+            check(vc.equipment() == 0.0f, "and away again (" + d.model + ")", vc.equipment());
+        }
         if (d.bed && !sawPickup) {
             sawPickup = true;
             const TileState* t = tile(page, Command::TrunkToggle);

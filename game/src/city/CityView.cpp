@@ -1087,6 +1087,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                 }
                 // On the back of the board behind the cab (CarModels: RoadCrew kit), facing back down the road.
                 const CarDesign& d = carCatalogue()[size_t(ag->model)];
+                if (d.reworked)
+                    continue; // (its model's own board: crewGear)
                 const float z = d.length * 0.5f - d.backlightBase - 0.2f - 0.13f;
                 out.push_back({m_arrow.get(), glm::mat3_cast(rot) * yawMat(kPi), pos + rot * glm::vec3(0.0f, 2.75f, z)});
             }
@@ -1274,6 +1276,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
         const glm::mat3 r = glm::mat3_cast(rot);
         const bool brushing = c->phase == Crew::Phase::Working;
         for (float sx : {-1.0f, 1.0f}) {
+            if (d.reworked)
+                break; // (its model's own brooms: crewGear)
             const glm::vec3 hub = pos + rot * glm::vec3(sx * (d.width * 0.5f + 0.05f), 0.05f, d.length * 0.5f + 0.05f);
             const float spin = brushing ? time * 9.0f * sx : 0.0f;
             out.push_back({m_broom.get(), r * yawMat(spin), hub + glm::vec3(0.0f, brushing ? 0.0f : 0.25f, 0.0f)});
@@ -1289,6 +1293,29 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             }
         }
     }
+}
+
+GearPose CityView::crewGear(const Crew& c, float time)
+{
+    GearPose g;
+    g.time = time;
+    float& back = g.open[size_t(GearControl::Back)];
+    float& door = g.open[size_t(GearControl::FrontRight)];
+    float& gear = g.open[size_t(GearControl::Equipment)];
+    const bool working = c.phase == Crew::Phase::Working;
+    switch (c.kind) {
+    case CrewKind::Garbage: gear = working ? std::min(1.0f, std::fmod(time, 36.0f) / 12.0f) : 0.0f; break; // (a load packed in every so often; its cycle ends where it began)
+    case CrewKind::Sweeper: case CrewKind::Pothole: gear = working ? 1.0f : 0.0f; break;
+    case CrewKind::AnimalControl: case CrewKind::Mail: back = working ? 1.0f : 0.0f; break;
+    case CrewKind::Coroner: back = working || c.cotOut ? 1.0f : 0.0f; break;
+    case CrewKind::SchoolBus: gear = c.stopArm; door = c.stopArm; break;
+    case CrewKind::SnowPlow: gear = c.blade; break;
+    case CrewKind::Vendor: gear = c.selling ? 1.0f : 0.0f; break;
+    case CrewKind::News: gear = c.mast; break;
+    case CrewKind::Construction: gear = std::max({c.tip, c.chute, 0.3f * c.outriggers + 0.7f * c.rise}); g.load = c.bring == construction::Pour ? 1.0f : std::min(1.0f, float(c.loads) / float(CityServices::kTruckLoads)); break;
+    default: break;
+    }
+    return g;
 }
 
 void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
@@ -1314,6 +1341,8 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
             if (glm::length(pos - viewPos) > 250.0f)
                 continue;
             const CarDesign& d = carCatalogue()[size_t(a->model)];
+            if (d.reworked)
+                continue; // its model has its own (main.cpp draws them: crewGear)
             const glm::mat3 r = glm::mat3_cast(rot);
             const float half = d.length * 0.5f, hw = d.width * 0.5f;
             const float zF = half - d.roofFront + 0.1f, zB = -half + 0.08f;
@@ -1624,6 +1653,8 @@ void CityView::drawSites(const Simulation& sim, float blend, const glm::vec3& vi
         const float half = d.length * 0.5f, zFront = half - d.backlightBase - 0.2f, zBack = -half + 0.05f;
         const glm::mat3 r = glm::mat3_cast(rot);
         auto at = [&](const glm::vec3& local) { return pos + rot * local; };
+        if (d.reworked)
+            continue; // (its model has its own: crewGear)
         if (livery == Livery::DumpTruck) {
             const float tip = crew ? crew->tip : 0.0f;
             const glm::mat3 body = r * pitchMat(-tip * 0.85f);

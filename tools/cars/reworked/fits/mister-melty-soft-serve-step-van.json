@@ -1,0 +1,90 @@
+{
+ "key": "melty",
+ "length": 6.1312,
+ "width": 2.2717,
+ "roofHeight": 2.5112,
+ "frontOverhang": 0.77,
+ "wheelbase": 3.8,
+ "wheelRadius": 0.3719,
+ "rearWheelRadius": 0.3719,
+ "tyreWidth": 0.2189,
+ "frontTrack": 1.915,
+ "rearTrack": 1.915,
+ "clearance": 0.3297,
+ "bumperFront": 0.3992,
+ "bumperRear": 0.3194,
+ "beltFront": 1.3834,
+ "beltRear": 1.4034,
+ "noseHeight": 1.1847,
+ "cowlHeight": 1.3912,
+ "deckHeight": 3.0213,
+ "tailHeight": 2.3579,
+ "windshieldBase": 0.4415,
+ "roofFront": 0.7143,
+ "roofBack": 2.0452,
+ "backlightBase": 2.3952,
+ "tumblehome": 0.9185,
+ "twoDoors": true,
+ "driverHips": [
+  0.44,
+  1.2091679191589355,
+  1.2955039129330173
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    -0.0,
+    1.2109,
+    2.7472
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 55.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.3711,
+    -1.5044
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "steering": {
+   "pivot": [
+    0.439999874005664,
+    1.4791679382324219,
+    1.7555519363417658
+   ],
+   "axis": [
+    0.0,
+    0.4067366430758003,
+    -0.9135454576426011
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.15,
+ "maxSteerDegrees": 42,
+ "mass": 4900,
+ "engineZ": 2.5955,
+ "tailpipes": [],
+ "paint": [
+  0.969,
+  0.941,
+  0.875
+ ],
+ "triangles": {
+  "LOD0": 891709,
+  "LOD1": 151676,
+  "LOD2": 43155,
+  "LOD3": 4719
+ }
+}

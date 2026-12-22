@@ -15,6 +15,7 @@
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
 
+#include <algorithm>
 #include <array>
 #include <future>
 #include <memory>
@@ -27,6 +28,9 @@ namespace sandbox {
 
 // Their catalogue entries, after everything else in the catalogue (OneOffCars.inc, written by catalogue.py).
 void addOneOffCars(std::vector<CarDesign>& list);
+// The custom cars (CustomCars.inc, written by tools/cars/custom/catalogue.py): names and driving only. Their sizes
+// come from their models, so call applyReworkedCars on them after.
+void addCustomCars(std::vector<CarDesign>& list);
 
 // An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged.
 std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path);
@@ -45,6 +49,14 @@ bool loadOneOffModel(const CarDesign& design, CarModelData& model);
 // The working parts the game moves, besides doors and lids: a piece "part_<name>" in the near pack.
 enum class WorkPart { None = -1, LandingLegs, LandingCrank, AxleFront, AxleRear, SolidAxle, SolidAxleFront, BedTilt, BedSlide, BedRam, BedRod, Count };
 
+// How far a service vehicle's back doors, front doors and equipment are out (0 shut .. 1), and a clock for what spins.
+struct GearPose {
+    std::array<float, size_t(GearControl::Count)> open{};
+    float time = 0.0f;
+    float load = 0.0f; // how full a dump truck or a mixer is, 0 .. 1
+    bool any() const { return std::any_of(open.begin(), open.end(), [](float v) { return v > 0.0f; }); }
+};
+
 // How far each hinged piece stands open (0 shut .. 1 wide).
 struct OneOffPose {
     std::array<float, 4> doors{}; // front left, front right, rear left, rear right
@@ -53,6 +65,7 @@ struct OneOffPose {
     std::array<float, size_t(WorkPart::Count)> work{}; // 0 .. 1; an axle: how far its wheels have risen (m)
     float axleTilt = 0.0f, frontAxleTilt = 0.0f; // a solid axle, seen from behind: radians, + left wheel up
     float bed = 0.0f; // a rollback's bed: 0 stowed .. 1 slid back, its tail on the road
+    GearPose gear;
 };
 
 // Where a rollback's bed carries things (a car on its deck): the move from stowed, in the truck's frame.
@@ -61,6 +74,10 @@ struct BedMove {
     glm::vec3 shift{0.0f}; // a point p goes to turn * p + shift
 };
 BedMove bedMove(const CarModelData& data, float bed);
+// Where a piece of its equipment stands, from where it is shut.
+BedMove gearMove(const std::vector<GearPiece>& gear, size_t piece, const GearPose& pose);
+// Whether it is there at all: a dump truck's load, until it has slid out.
+bool gearShown(const GearPiece& piece, const GearPose& pose);
 
 // The full-detail cars that are near enough to matter, as meshes.
 class OneOffDetail {
@@ -97,6 +114,7 @@ private:
         glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
         float degrees = 0.0f, slide = 0.0f;
         WorkPart work = WorkPart::None;
+        int gear = -1; // which of the model's `gear`
     };
     struct Entry {
         std::future<Pack> loading;

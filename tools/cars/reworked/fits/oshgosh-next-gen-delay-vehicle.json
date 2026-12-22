@@ -1,0 +1,90 @@
+{
+ "key": "mailtruck",
+ "length": 5.7916,
+ "width": 2.2285,
+ "roofHeight": 2.8706,
+ "frontOverhang": 0.7959,
+ "wheelbase": 3.5,
+ "wheelRadius": 0.3719,
+ "rearWheelRadius": 0.3719,
+ "tyreWidth": 0.2189,
+ "frontTrack": 1.915,
+ "rearTrack": 1.915,
+ "clearance": 0.2924,
+ "bumperFront": 0.3489,
+ "bumperRear": 0.2991,
+ "beltFront": 1.2229,
+ "beltRear": 1.2429,
+ "noseHeight": 0.9706,
+ "cowlHeight": 1.2392,
+ "deckHeight": 2.7913,
+ "tailHeight": 2.785,
+ "windshieldBase": 0.8278,
+ "roofFront": 5.6167,
+ "roofBack": 5.9167,
+ "backlightBase": 5.6709,
+ "tumblehome": 0.8838,
+ "twoDoors": true,
+ "driverHips": [
+  -0.44,
+  1.1391679191589354,
+  1.059817557013081
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    -0.0,
+    1.0309,
+    2.355
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 55.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.3711,
+    -1.4001
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "steering": {
+   "pivot": [
+    -0.44000021124640853,
+    1.3591679334640503,
+    1.4998551799690698
+   ],
+   "axis": [
+    0.0,
+    0.4067366430758003,
+    -0.9135454576426011
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.15,
+ "maxSteerDegrees": 42,
+ "mass": 2750,
+ "engineZ": 2.4298,
+ "tailpipes": [],
+ "paint": [
+  0.957,
+  0.961,
+  0.961
+ ],
+ "triangles": {
+  "LOD0": 895748,
+  "LOD1": 155084,
+  "LOD2": 45657,
+  "LOD3": 3983
+ }
+}

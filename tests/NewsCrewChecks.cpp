@@ -369,6 +369,10 @@ int main()
     {
         const glm::vec3 me = sim.player().feet();
         const int footage = events(CityEvent::Kind::Footage);
+        // (He stands still for over two minutes, and the last part needs the police to have lost him: a cruiser that got there would
+        // keep him in sight, or in cuffs.)
+        sim.services().maxPolice = 0;
+        sim.services().k9Enabled = false;
         sim.services().wanted().crime(3, me, sim.time(), {}, true);
         city.scheduledRuns = true;
         const float took = run(sim, 120.0f, [&] { return city.newsChopper().phase == NewsChopper::Phase::Orbit; });

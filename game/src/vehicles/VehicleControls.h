@@ -61,8 +61,24 @@ enum Capability : uint64_t {
     kHoist = 1ull << 34,         // a rescue hoist (helicopters)
     kParkingBrake = 1ull << 35,
     kAirHorn = 1ull << 36,       // trucks and fire engines
+    kRearDoors = 1ull << 37,     // a van's back doors, a hopper, a load's covers (in place of the trunk; Workings)
+    kEquipment = 1ull << 38,     // what a service vehicle works: a mast, a plow, an awning (Workings)
 };
 using Capabilities = uint64_t;
+
+// What a service vehicle's back doors and equipment are called, and how long they take (kRearDoors, kEquipment).
+struct Workings {
+    const char* rear = "Rear doors";
+    float rearSeconds = 2.0f;
+    const char* gear = "Equipment";
+    const char* in = "Stowed";     // its state in ...
+    const char* out = "Out";       // ... and out
+    const char* putOut = "PUT OUT"; // what the tile does then
+    const char* putIn = "STOW";
+    float gearSeconds = 4.0f;
+    bool powered = true;           // runs off the engine
+    bool moving = false;           // may be worked on the move (a plow, a sweeper's brooms)
+};
 
 // The kinds of vehicle the menu knows how to lay out.
 enum class VehicleClass { Car, Bike, Boat, Plane, Helicopter, Airship };
@@ -118,6 +134,7 @@ enum class Command {
     BallastDrop,
     ParkingBrakeToggle,
     BedToggle,         // a rollback's bed: slides back and tips its tail to the road, or stows
+    EquipmentToggle,   // a service vehicle's equipment out, or stowed
     Count
 };
 
@@ -191,6 +208,8 @@ public:
     VehicleControls() = default;
     VehicleControls(VehicleClass cls, Capabilities caps, int windows = 4, float roofSeconds = 14.0f);
 
+    void setWorkings(const Workings& w) { m_workings = w; }
+
     VehicleClass vehicleClass() const { return m_class; }
     Capabilities capabilities() const { return m_caps; }
     bool has(Capability c) const { return (m_caps & c) != 0; }
@@ -239,6 +258,7 @@ public:
     float trunk() const { return m_trunk; } // 0 shut .. 1 open (or the tailgate down)
     float hood() const { return m_hood; }
     float bed() const { return m_bed; } // a rollback's: 0 stowed .. 1 slid back, its tail on the road
+    float equipment() const { return m_equipment; } // 0 stowed .. 1 out
     float roof() const { return m_roof; }   // 0 up .. 1 folded away
     // Electric motors running right now: windows on their way, the roof moving (for the sound).
     int windowMotorsRunning() const;
@@ -317,8 +337,9 @@ private:
 
     std::vector<float> m_windows;
     std::vector<int> m_windowTarget; // 0 up, 1 down
-    float m_trunk = 0.0f, m_hood = 0.0f, m_roof = 0.0f, m_bed = 0.0f;
-    bool m_trunkOpen = false, m_hoodOpen = false, m_roofDown = false, m_bedOut = false;
+    float m_trunk = 0.0f, m_hood = 0.0f, m_roof = 0.0f, m_bed = 0.0f, m_equipment = 0.0f;
+    bool m_trunkOpen = false, m_hoodOpen = false, m_roofDown = false, m_bedOut = false, m_equipmentOut = false;
+    Workings m_workings;
     float m_roofSeconds = 14.0f;
     bool m_roofMoving = false;
     bool m_locked = false;
