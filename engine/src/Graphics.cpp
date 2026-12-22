@@ -86,6 +86,18 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     coarseReplaced.clear();
 }
 
+void Renderer::setLocalExposureLevel(int level)
+{
+    // Unreal suggests 0.6-1 for the contrasts and 0.4-0.6 for the blurred blend.
+    struct Level { float highlight, shadow, blend; };
+    static const Level kLevels[4] = {{1.0f, 1.0f, 0.4f}, {0.88f, 0.94f, 0.45f}, {0.8f, 0.88f, 0.4f}, {0.66f, 0.78f, 0.5f}};
+    const Level& l = kLevels[std::clamp(level, 0, 3)];
+    localExposure = level > 0;
+    localHighlightContrast = l.highlight;
+    localShadowContrast = l.shadow;
+    localBlurredBlend = l.blend;
+}
+
 void Renderer::matchMotion(size_t firstInstance)
 {
     constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)
@@ -269,6 +281,31 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     out.projection[2][1] += m_taa.jitter.y * 2.0f / float(size.y);
     m_taa.prevSize = size;
     return out;
+}
+
+void Renderer::setCloudMap(clouds::CloudMap map)
+{
+    if (!map.valid()) { // no map: the camera's weather everywhere again
+        if (m_cloudMap.valid()) {
+            m_cloudMap = {};
+            ++m_cloudMapVersion;
+        }
+        return;
+    }
+    m_cloudMap = std::move(map);
+    m_cloudRange = m_cloudMap.heightRange();
+    ++m_cloudMapVersion;
+}
+
+const clouds::CloudMap& Renderer::frameCloudMap(const Environment& env, glm::vec2& range)
+{
+    if (m_cloudMap.valid()) {
+        range = m_cloudRange;
+        return m_cloudMap;
+    }
+    m_envCloudMap = clouds::uniformMap(env.cloudCover, env.storm.x, env.storm.y, env.storm.z, env.rainFx.y);
+    range = m_envCloudMap.heightRange();
+    return m_envCloudMap;
 }
 
 void Renderer::finishTaaFrame()

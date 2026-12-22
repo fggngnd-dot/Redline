@@ -10,19 +10,21 @@ built one milestone at a time, and every milestone is something you can run
 and look at.
 
 Older pictures, kept as a record of how far it has come: [docs/HISTORY.md](docs/HISTORY.md).
+How the engine and the game work, how to build them, every control, flag and check: the
+[Redline wiki](https://github.com/fggngnd-dot/redline/wiki).
 
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/loop-golden-hour.jpg" alt="The Loop at golden hour from over the lakefront"><br><sub>The Loop at golden hour from over the lakefront</sub></td><td width="50%"><img src="docs/screenshots/latest/wheelies-tower.jpg" alt="Wheelie's Tower over the Loop"><br><sub>Wheelie's Tower over the Loop</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/river-golden-hour.jpg" alt="The Kessick River at golden hour: Marina Pity's corncobs, the bridges"><br><sub>The Kessick River at golden hour: Marina Pity's corncobs, the bridges</sub></td><td width="50%"><img src="docs/screenshots/latest/navel-pier.jpg" alt="Navel Pier and the Navel Gazer from the lake"><br><sub>Navel Pier and the Navel Gazer from the lake</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/museum-campus.jpg" alt="The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium"><br><sub>The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/loop-golden-hour.jpg" alt="The Loop at golden hour from over the lakefront"><br><sub>The Loop at golden hour from over the lakefront</sub></td><td width="50%"><img src="docs/screenshots/latest/wheelies-tower.jpg" alt="Sentinel Tower over the Loop"><br><sub>Sentinel Tower over the Loop</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/river-golden-hour.jpg" alt="The Kessick River at golden hour: Marina Towers' corncobs, the bridges"><br><sub>The Kessick River at golden hour: Marina Towers' corncobs, the bridges</sub></td><td width="50%"><img src="docs/screenshots/latest/navel-pier.jpg" alt="Navel Pier and the Pier Wheel from the lake"><br><sub>Navel Pier and the Pier Wheel from the lake</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/museum-campus.jpg" alt="The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium"><br><sub>The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium</sub></td></tr>
 </table>
 
 ### Shy Town at night
@@ -37,6 +39,7 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/memorial-vigil.jpg" alt="A vigil at a street memorial: candles, flowers, a photo and balloons where someone died"><br><sub>A vigil at a street memorial: candles, flowers, a photo and balloons where someone died</sub></td></tr>
 </table>
 
 ### Cars
@@ -44,8 +47,8 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/showroom.jpg" alt="The car models lined up along a Shy Town kerb"><br><sub>The car models lined up along a Shy Town kerb</sub></td><td width="50%"><img src="docs/screenshots/latest/chase-cam.jpg" alt="Driving, chase camera"><br><sub>Driving, chase camera</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/crash-demo.jpg" alt="Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street"><br><sub>Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street</sub></td><td width="50%"><img src="docs/screenshots/latest/weathered-car.jpg" alt="An old, mud-washed car: faded roof, rust blooming at the arches, drip streaks and caked tyres"><br><sub>An old, mud-washed car: faded roof, rust blooming at the arches, drip streaks and caked tyres</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/boat-center-console.jpg" alt="The Big Shoulders 25 centre console (modelled in Blender) at the helm off Navel Pier"><br><sub>The Big Shoulders 25 centre console (modelled in Blender) at the helm off Navel Pier</sub></td><td width="50%"><img src="docs/screenshots/latest/bike-ride.jpg" alt="Riding a Divvy-Up share bike through Shy Town"><br><sub>Riding a Divvy-Up share bike through Shy Town</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/scooter-ride.jpg" alt="On a Lame Gen 4 rental e-scooter, stood on the deck"><br><sub>On a Lame Gen 4 rental e-scooter, stood on the deck</sub></td><td width="50%"><img src="docs/screenshots/latest/scooter-corral.jpg" alt="A sidewalk scooter corral: Burd and Lame rentals parked along the kerb by their lock-to rail"><br><sub>A sidewalk scooter corral: Burd and Lame rentals parked along the kerb by their lock-to rail</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/boat-center-console.jpg" alt="The Big Shoulders 25 centre console (modelled in Blender) at the helm off Navel Pier"><br><sub>The Big Shoulders 25 centre console (modelled in Blender) at the helm off Navel Pier</sub></td><td width="50%"><img src="docs/screenshots/latest/bike-ride.jpg" alt="Riding a Lake Cycle share bike through Shy Town"><br><sub>Riding a Lake Cycle share bike through Shy Town</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/scooter-ride.jpg" alt="On a Verde Gen 4 rental e-scooter, stood on the deck"><br><sub>On a Verde Gen 4 rental e-scooter, stood on the deck</sub></td><td width="50%"><img src="docs/screenshots/latest/scooter-corral.jpg" alt="A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail"><br><sub>A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail</sub></td></tr>
 </table>
 
 ### Weather and seasons
@@ -53,7 +56,8 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/snow-street.jpg" alt="Winter: snow on a downtown street"><br><sub>Winter: snow on a downtown street</sub></td><td width="50%"><img src="docs/screenshots/latest/snow-country.jpg" alt="Winter in the country"><br><sub>Winter in the country</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-street-snow.jpg" alt="A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees"><br><sub>A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td><td width="50%"><img src="docs/screenshots/latest/clouds-city.jpg" alt="Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops"><br><sub>Fair-weather cumulus over Shy Town: real 3D clouds with flat bases and billowing tops</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/clouds-flyover.jpg" alt="Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into"><br><sub>Flying over the clouds at 3 km at golden hour: every cloud is a volume you can fly into</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-street-snow.jpg" alt="A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees"><br><sub>A Shy Town street in January after a snowfall: plowed and salted road, snow on the cars and kerbs, bare street trees</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-frost-morning.jpg" alt="A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees"><br><sub>A clear January morning with no snow down: hoar frost, frozen puddles, bare street trees</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-blizzard.jpg" alt="A blizzard downtown"><br><sub>A blizzard downtown</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-snowing-street.jpg" alt="Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs"><br><sub>Snowing on a downtown street: a flat grey sky, tyre ruts packed along the lanes, plow banks at the kerbs</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-snowed-in-cars.jpg" alt="A side street in a snowstorm: parked cars buried under their own caps of snow"><br><sub>A side street in a snowstorm: parked cars buried under their own caps of snow</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/winter-night-snow.jpg" alt="Snow falling at night: the street lamps glowing through it"><br><sub>Snow falling at night: the street lamps glowing through it</sub></td><td width="50%"><img src="docs/screenshots/latest/winter-frozen-lake.jpg" alt="The lake frozen and snowed over, the skyline lost in the snow"><br><sub>The lake frozen and snowed over, the skyline lost in the snow</sub></td></tr>
@@ -258,7 +262,7 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 
 - **Minimap** (bottom left): turns with the camera and pulls back as you drive faster. Roads, water, parks and blocks, icons for the places around you, the **GPS route** to your waypoint (with the distance), police cars and their **search area** while you're wanted (the frame flashes red and blue while they can see you), your **health**, and the street and district you're in.
 - **Full map** (press **M**, pauses the game): from the whole island of Kaskaw (coast, Lake Kaskaw, woods, hills and the snowy Ironbacks, every county and town) down to Shy Town's streets (blocks, parks, the river, the El lines in their colours, district names).
-  - **895 places**: all 829 from the Shy Town map draft (robbery targets with their **tier** as pips, stores, food and nightlife, gas, garages, homes, sports and activities, landmarks, car storage, impounds, parking, dives and water sports), plus the game's own enterable places, every police station, hospital and firehouse, and the wild country's spots (Bass Ackwards, trailheads, hunting stands, cabins, legendary animals...).
+  - **895 places**: all 829 from the Shy Town map draft (robbery targets with their **tier** as pips, stores, food and nightlife, gas, garages, homes, sports and activities, landmarks, car storage, impounds, parking, dives and water sports), plus the game's own enterable places, every police station, hospital and firehouse, and the wild country's spots (Ironback Outdoor, trailheads, hunting stands, cabins, legendary animals...).
   - **Hover** an icon for its card: name, type, district, what it is, rob tier, cars kept, price or "owned", distance. Click to keep the card up.
   - **Map key** on the left: click a category to show or hide it, and pick which **rob tiers** to show (all, 2+, 3+, heists only).
   - Zoomed out, only the places that matter most are shown (heists and big scores, your homes, stadiums...); icons never pile on top of each other or on the names.
@@ -338,7 +342,7 @@ Lamps now light the world around them instead of only glowing.
 ![The dev menu (~ key)](docs/screenshots/latest/menu-dev.jpg)
 
 - **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
-- **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, the Handcuff), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
+- **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, Streeter Tower), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
 - **Pause menu** (Esc or Start): resume, settings, controls, accessibility, quit to title, quit to desktop.
 - **Settings** (saved to `%APPDATA%\Redline\settings.ini`, `~/.config/redline/settings.ini` elsewhere; applied live):
   - Display: window mode (windowed, borderless, full screen), resolution, v-sync, frame rate limit, field of view, brightness, gamma.
@@ -435,7 +439,7 @@ outside look. Press **P** to go to the next one's front door.
 
 - **Portly's Italian Beef** (Rivermark): a brick storefront with a striped awning, a red counter with a sneeze guard, menu boards, a kitchen line and team pennants. Order a beef at the counter (E, $9).
 - **7-Elevated #3** (Rivermark): a corner store with glass doors, aisles of 20 parody products (Lazy's, Doritnos, Coca-Colada, Mountain Dooom...), coolers, Slurrpee machines, an ATM, and a back office with a safe.
-- **Chased Bank HQ** (The Ring): limestone columns, a coffered marble hall with chandeliers, four teller windows behind glass, and a round vault door with cash carts behind it.
+- **Union Lake Bank HQ** (The Ring): limestone columns, a coffered marble hall with chandeliers, four teller windows behind glass, and a round vault door with cash carts behind it.
 - **Mill Ave Two-Flat, 2nd floor** (Kowal Park, $68,000): limestone front, stoop and stair hall, parquet floors, kitchen, bath, bedroom, and one parking spot out back.
 - **Lorrance Ave Bungalow** (Kowal Park, $245,000): brick with a hip roof, oak floors, a furnished living and dining room, and a detached two-car garage.
 
@@ -667,17 +671,17 @@ draft at real scale (a city block is 64 m, like Chicago's).
   bridge at every street, the lakefront is beaches and parkland, and the
   museum campus sits on its own peninsula. 29 districts set what gets built
   (The Ring's towers, mid-rises, three-flats, bungalows, industry).
-- **The El** (run by the **Constantly Tardy Authority**): steel trestles
+- **The El** (run by the **Shy Town Transit Authority**): steel trestles
   over the streets along the draft's lines, the Ring around the Loop, with
   stations (platforms, canopies, stairs, CTA signs).
-- **Landmarks, first pass** (simplified shapes at real size): Wheelie's
-  Tower, John Handcuff Tower, the Wriggly Building, Tribulation Tower, the
-  Harold Washingtome Library (with its copper owls), The Legume (a mirror
-  steel blob), Courtland Fountain, Navel Pier with **The Navel Gazer**
-  Ferris wheel, the Field Museum of Natural Hysteria, Shedding Aquarium,
-  Addled Planetarium, Wriggly Field and Shoulder Field.
+- **Landmarks, first pass** (simplified shapes at real size): Sentinel
+  Tower, Streeter Tower, the Clocktower Building, Herald Tower, the
+  Shy Town Central Library (with its copper owls), The Mirror (a mirror
+  steel blob), Courtland Fountain, Navel Pier with **The Pier Wheel**
+  Ferris wheel, the Shy Town Museum of Natural History, Lakefront Aquarium,
+  Shy Town Planetarium, Lakeview Field and Lakefront Stadium.
 - **Parody signs on every shop**: the brand names (Traitor Joe's,
-  Wallgreed, Drunkin' Donuts, Chased Bank, Portly's Italian Beef...) are
+  Wallgreed, Drunkin' Donuts, Union Lake Bank, Portly's Italian Beef...) are
   lettered at startup with free fonts (SIL Open Font License, downloaded
   with the other assets) and shown on shop signs, storefront bands, El
   stations and landmarks.
@@ -696,11 +700,11 @@ nearest shore (no swimming yet).
 Shy Town's kerbs fill up with real cars, and you can get in and drive any of them.
 
 - **Eight original car models** (parody brands, nothing real): the
-  **Toyoyo Calmly** (family saloon), **Hondon't Civic Duty** (hatchback),
-  **Dodgy Chargeback** (V8 muscle car), **Fraud Exploiter** (big SUV),
-  **Fraud F-1500** (pickup), **Porch 912 Carrion** (rear-engined sports car),
-  **BMV 5-Serious** (executive saloon) and **Tezla Model Ex** (electric).
-  Each is built in code at its real size (a Calmly is 4.88 m long) from
+  **Hoshida Serene** (family saloon), **Sorano Pace** (hatchback),
+  **Halden Brawler** (V8 muscle car), **Garland Trailmaster** (big SUV),
+  **Garland G-1500** (pickup), **Albrecht 920 Kestrel** (rear-engined sports car),
+  **Rhenwald R5** (executive saloon) and **Voltaic Arc** (electric).
+  Each is built in code at its real size (a Serene is 4.88 m long) from
   smooth cross-sections: wheel arches, a raked windscreen, glass, head and
   tail lights, grilles, number plates, door seams, handles, mirrors, tyres,
   alloy wheels with spokes and brake calipers. About 66,000 triangles a car
@@ -716,8 +720,8 @@ Shy Town's kerbs fill up with real cars, and you can get in and drive any of the
   drive, an engine torque curve, an automatic gearbox (one gear for the EV),
   air drag and anti-lock brakes. Weight shifts under braking and cornering,
   the handbrake locks the rear for slides and handbrake turns.
-  Measured in the headless checks: 0-100 km/h from 5.3 s (Porch) to
-  11.4 s (Civic Duty), top speeds 177 to 276 km/h, 100-0 km/h braking in
+  Measured in the headless checks: 0-100 km/h from 5.3 s (Albrecht) to
+  11.4 s (Pace), top speeds 177 to 276 km/h, 100-0 km/h braking in
   38 to 44 m, about 0.9 g of cornering grip.
 - **Get in and out**: walk up to a car and press F. The chase camera
   follows behind (look around with the mouse; it swings back when you

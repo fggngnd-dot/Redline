@@ -1,5 +1,6 @@
 #pragma once
 #include "redline/Clusters.h"
+#include "redline/Clouds.h"
 #include "redline/Mesh.h"
 #include "redline/Occlusion.h"
 #include "redline/Textures.h"
@@ -85,6 +86,16 @@ struct Environment {
     float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
     float cloudDensity = 1.0f;       // how thick they are
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
+    // Volumetric clouds (clouds C1): how far the clouds have drifted with the
+    // wind aloft (m, x east, y south; the game adds wind x dt every frame) and
+    // the sun's strength ABOVE the clouds (weather dims sunIntensity under a
+    // storm, but the storm's own tops still shine). Negative = sunIntensity.
+    glm::vec2 cloudDrift{0.0f};
+    float cloudSun = -1.0f;
+    // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
+    // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    float cloudSkyDim = 1.0f;
+    glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     // Storms and rain where the camera is (the game's weather system sets these):
@@ -425,6 +436,24 @@ public:
     // A sudden change (teleport, new time of day, a cut): set true and the
     // next frame takes its exposure straight away instead of adapting.
     bool resetExposure = true;
+    // Local exposure (Unreal's bilateral local exposure): on top of the one
+    // exposure for the whole picture, each part of the screen gets its own.
+    // The scene's brightness is split into a smooth base (an edge-aware blur
+    // at 1/16 size, mixed with a plain wide blur by localBlurredBlend) and
+    // the detail on top; only the base's contrast is squeezed, around the
+    // global exposure's middle grey. Bright sky and lit signs come down, a
+    // dark alley or room comes up, but texture and highlights keep their
+    // punch. Contrast 1 = no change; lower = flatter (0.6-1 is sensible).
+    // Settings graphics.local_exposure picks a level (0 off .. 3 strong).
+    bool localExposure = true;
+    float localHighlightContrast = 0.8f;  // squeeze on parts brighter than middle grey
+    float localShadowContrast = 0.88f;    // ... and on parts darker than it
+    float localBlurredBlend = 0.4f;       // 0 = edge-aware base only, 1 = plain blur (fewer halos, more ringing)
+    float localDetailStrength = 1.0f;     // texture on top of the base (1 = as shot)
+    // The preset levels for Settings graphics.local_exposure (0 off, 1 subtle, 2 normal, 3 strong).
+    void setLocalExposureLevel(int level);
+    // Dev view: shows the base layer's local exposure as a heat map (blue = lifted, red = pulled down).
+    bool showLocalExposure = false;
     // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
@@ -443,9 +472,33 @@ public:
     bool motionBlur = true;
     float motionBlurStrength = 0.5f;
     DepthOfField depthOfField;
+    // Volumetric clouds you can fly through (clouds C1): ray-marched through
+    // the scene at half the picture's size (then smoothed over frames), so
+    // they stand in front of mountains and swallow a plane that flies in.
+    // Off = the older sky-only clouds. quality: 0 low (48 steps) .. 3 ultra (160).
+    bool volumetricClouds = true;
+    int cloudQuality = 2;
+    // The weather map (redline/Clouds.h): what kind of cloud is where over the
+    // whole island. Until a game sends one, the camera's own cloud cover and
+    // storm (Environment) stand for the weather everywhere.
+    void setCloudMap(clouds::CloudMap map);
+    const clouds::CloudMap& cloudMap() const { return m_cloudMap; }
+
     // Lens dirt lit up by bright lights, slight colour fringing at the edges
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
+    // Film-style tone curve (0..1): bright saturated light runs to white like
+    // film (AgX-style inset/outset around the ColorGrade curve) instead of
+    // clipping per channel. 0 = the plain per-channel curve. Greys unchanged.
+    float filmLook = 1.0f;
+
+    // Debug views (dev menu DEBUG, --pbr-range). 1 = PBR range check: every
+    // surface painted by whether its base colour is physically plausible (red
+    // too dark, yellow only for man-made blacks, blue brighter than snow,
+    // magenta a metal too dark; the rest its own albedo in grey). While a view
+    // is on, auto exposure, bloom and lens effects pause so the colours read
+    // true; the settings come back when it is switched off.
+    int debugView = 0;
 
     // The scene probe (reflections, both renderers, while reflectionsEnabled):
     // a small cube of the world around the camera, six faces of kProbeSize
@@ -646,6 +699,30 @@ public:
     const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
+    // While a debug view is on, pauses the post effects that would tint its
+    // flat colours (see debugView); the destructor puts them back.
+    struct DebugViewPause {
+        Renderer& r;
+        bool on, autoExposure, bloom, lens;
+        explicit DebugViewPause(Renderer& renderer)
+            : r(renderer), on(renderer.debugView != 0), autoExposure(renderer.autoExposure),
+              bloom(renderer.bloomEnabled), lens(renderer.lensEffects)
+        {
+            if (on) r.autoExposure = r.bloomEnabled = r.lensEffects = false;
+        }
+        ~DebugViewPause()
+        {
+            if (on) { r.autoExposure = autoExposure; r.bloomEnabled = bloom; r.lensEffects = lens; }
+        }
+        DebugViewPause(const DebugViewPause&) = delete;
+        DebugViewPause& operator=(const DebugViewPause&) = delete;
+    };
+    clouds::CloudMap m_cloudMap;
+    glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
+    uint32_t m_cloudMapVersion = 0;
+    // The map the shaders use this frame: the game's, or one made from env.
+    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec2& range);
+    clouds::CloudMap m_envCloudMap;
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
     void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);
