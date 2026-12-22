@@ -114,3 +114,14 @@ endif()
 
 # The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
 target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
+
+# The races: the unopened expressway at Shiba, and round Ginza once the trams have stopped.
+target_sources(LoadedDeck PRIVATE src/tokyo/Expressway.cpp src/tokyo/Expressway.h src/tokyo/Race.cpp src/tokyo/Race.h src/tokyo/Motorbike.cpp src/tokyo/Motorbike.h)
+# Headless: can the courses be driven, and what are each driver's chances?
+add_executable(LoadedDeckRaceChecks tests/RaceChecks.cpp src/tokyo/Race.cpp src/tokyo/Expressway.cpp src/tokyo/Motorbike.cpp src/tokyo/Garage.cpp)
+target_link_libraries(LoadedDeckRaceChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckRaceChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckRaceChecks PRIVATE -Wall -Wextra)
+endif()
