@@ -267,8 +267,10 @@ int main(int argc, char** argv)
     std::string state;
     if (!opt.play.empty() && !opt.shot.empty()) {
         script = std::make_unique<deck::Script>(opt.play);
-        if (!script->problem().empty())
+        if (!script->problem().empty()) { // a test that plays nothing must not look like a pass
             redline::log::error("Script: can't read \"" + script->problem() + "\"");
+            return 1;
+        }
         window.pretend({});
         opt.frames = 1 << 30;
     }

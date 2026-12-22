@@ -27,11 +27,17 @@ Script::Script(const std::string& text)
 {
     std::istringstream all(text);
     for (std::string part; std::getline(all, part, ';');) {
+        part.erase(0, part.find_first_not_of(' '));
+        part.erase(part.find_last_not_of(' ') + 1);
         if (part.empty())
             continue;
         const size_t eq = part.find('=');
         const std::string what = part.substr(0, eq), value = eq == std::string::npos ? "" : part.substr(eq + 1);
-        const float number = float(std::atof(value.c_str()));
+        char* end = nullptr;
+        const float number = std::strtof(value.c_str(), &end);
+        const bool words = what == "snap" || what == "click" || what == "rclick" || what == "point";
+        if (eq != std::string::npos && !words && (value.empty() || *end))
+            m_problem = part;
         Step s;
         s.text = part;
         if (what == "wait")
