@@ -605,7 +605,7 @@ void tubeSide(const Ctx& c, int r, int q, int side)
         const glm::vec2 mn = glm::min(lo2, hi2), mx = glm::max(lo2, hi2);
         // At the Skydeck (floor 103) the light fins stop short: just a slim mullion between its
         // panes, so the glass reads wide and clear from inside (the real deck's big lights of glass).
-        const float d0 = slabY(103) + 0.18f, d1 = slabY(104) - 0.42f;
+        const float d0 = slabY(103) - 0.3f, d1 = slabY(104) - 0.42f; // (the fins below stop under the deck's floor: no stubs at the glass foot)
         // In the Wacker portal the light fins start over its head: nothing stands in front of the
         // grand stair but the big columns (as the real entrance).
         const float at = float(i) * kTube / 15.0f;
@@ -896,10 +896,7 @@ void skydeckDressing(const Ctx& c)
     {
         const glm::vec3 blue{0.05f, 0.16f, 0.5f};
         const float cy0 = ceil - 0.12f, cy1 = ceil - 0.06f, in = 0.7f;
-        boxL(c, {x0 + in, cy0, z0 + in}, {x1 - in, cy1, z0 + in + 0.08f}, blue, Material::Emissive);
-        boxL(c, {x0 + in, cy0, z1 - in - 0.08f}, {x1 - in, cy1, z1 - in}, blue, Material::Emissive);
-        boxL(c, {x0 + in, cy0, z0 + in}, {x0 + in + 0.08f, cy1, z1 - in}, blue, Material::Emissive);
-        boxL(c, {x1 - in - 0.08f, cy0, z0 + in}, {x1 - in, cy1, z1 - in}, blue, Material::Emissive);
+        (void)blue; (void)cy1; // no lit strip of its own (it showed by day too): the lamps below do the glow
         // After dark it washes the piers and the ceiling blue; by day the sun pools warm on the
         // floor along the glass instead.
         const glm::vec3 cove = glm::vec3(0.12f, 0.32f, 1.0f) * 5.0f, sun = glm::vec3(1.0f, 0.8f, 0.58f) * 6.5f;

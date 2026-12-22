@@ -234,7 +234,7 @@ void stairRun(const Ctx& c, const Run& r)
         step = kOak;
         tex = -1;
     } else if (r.kind == Run::Lit) { // smooth pale stone, honed
-        step = glm::vec3(0.5f, 0.495f, 0.48f);
+        step = glm::vec3(0.34f, 0.335f, 0.33f);
         tex = -1;
     }
     const float soffit = r.yFoot - 0.25f;
@@ -257,7 +257,7 @@ void stairRun(const Ctx& c, const Run& r)
         c.mb.texture = -1;
         if (r.kind == Run::Lit)
             box(std::min(far, far + r.dir * 0.006f), std::max(far, far + r.dir * 0.006f), yTop - rise + 0.015f, yTop - 0.035f,
-                r.a0 + 0.04f, r.a1 - 0.04f, glm::vec3(0.22f, 0.215f, 0.2f), Material::Emissive); // each riser a soft, even panel of light
+                r.a0 + 0.04f, r.a1 - 0.04f, glm::vec3(0.17f, 0.165f, 0.155f), Material::Emissive); // each riser a soft, even panel of light
         if (r.kind == Run::Escalator) // the comb lines on each step
             for (float a = r.a0 + 0.1f; a < r.a1 - 0.05f; a += 0.08f)
                 box(std::min(far, near), std::max(far, near), yTop, yTop + 0.005f, a, a + 0.02f, step * 0.6f, Material::Metal);
@@ -544,6 +544,9 @@ void wackerPortal(const Ctx& c)
     // The soffit over the doors.
     floorQuad(c, x - 1.6f, z0 + 1.1f, x, z1 - 1.1f, top - 1.6f, kTerracottaWhite * 0.85f, Material::Plain, true);
     signAt(c, "SENTINEL TOWER", {x - 1.7f, top - 0.8f, 0.0f}, {-1, 0, 0}, 0.75f, kBay * 3.0f);
+    // Dark grey granite paving before the doors, and a low step up to them (the real entrance's).
+    floorQuad(c, x - 5.0f, z0, x - 1.6f, z1, 0.012f, glm::vec3(0.2f, 0.2f, 0.21f), Material::Plain);
+    boxL(c, {x - 1.6f, 0.0f, z0 + 1.1f}, {x, 0.03f, z1 - 1.1f}, glm::vec3(0.16f, 0.16f, 0.17f), Material::Plain);
 }
 
 // "The gust wall": the Jackson facade's tilted steel tiles, each turned by the lake wind as it
@@ -1260,11 +1263,11 @@ void wackerLobby(const Ctx& c)
     // over the middle flight and rolls up toward the sides (the real lobby's own sculpture, done
     // our own way). Each disc a flat octagon on its wire, at its own turn.
     Random rng(0x57A41196ull);
-    const float x0 = kGalleryX0 - 1.2f, x1 = kGalleryX0 + 6.5f, top = 7.15f;
+    const float x0 = kGalleryX0 - 0.8f, x1 = kGalleryX0 + 4.2f, top = 7.15f, zr = 5.2f;
     int made = 0;
-    for (int tries = 0; tries < 20000 && made < 4000; ++tries) {
-        const float x = rng.range(x0, x1), z = rng.range(-7.6f, 7.6f);
-        const float u = (x - x0) / (x1 - x0), w = z / 7.6f;
+    for (int tries = 0; tries < 20000 && made < 3200; ++tries) {
+        const float x = rng.range(x0, x1), z = rng.range(-zr, zr);
+        const float u = (x - x0) / (x1 - x0), w = z / zr;
         // The underside: a long belly sagging 1.6 m in the middle, a ripple along it, tucked up at
         // the ends and the edges; the mass is 0.5-0.9 m thick above it.
         const float belly = 1.6f * (1.0f - w * w) * std::sin(kPi * std::clamp(u * 1.1f, 0.0f, 1.0f)) * (0.8f + 0.2f * std::sin(z * 0.9f + u * 3.0f));
@@ -1273,8 +1276,10 @@ void wackerLobby(const Ctx& c)
         ++made;
         const float r = rng.range(0.11f, 0.17f), yaw = rng.range(0.0f, kPi);
         const glm::vec3 f{std::cos(yaw), 0.0f, std::sin(yaw)}, up{0.0f, 1.0f, 0.0f}, side = glm::cross(f, up);
-        const bool steel = rng.unit() < 0.35f;
-        const glm::vec3 col = steel ? glm::vec3(0.7f, 0.72f, 0.75f) : glm::vec3(0.035f, 0.035f, 0.04f);
+        // Graphite on the north side fading through steel to white on the south (the real cloud's
+        // gradient), each disc a little off its neighbours.
+        const float g = std::clamp(0.5f + 0.5f * w + rng.range(-0.18f, 0.18f), 0.0f, 1.0f);
+        const glm::vec3 col = glm::mix(glm::vec3(0.03f, 0.03f, 0.035f), glm::vec3(0.9f, 0.9f, 0.92f), g * g);
         glm::vec3 ring[8];
         for (int k = 0; k < 8; ++k) {
             const float a = float(k) * kPi / 4.0f;
@@ -1283,8 +1288,8 @@ void wackerLobby(const Ctx& c)
         const glm::vec3 M = c.P(m.x, m.y, m.z);
         for (int k = 0; k < 8; ++k) {
             const glm::vec3 A = c.P(ring[k].x, ring[k].y, ring[k].z), B = c.P(ring[(k + 1) % 8].x, ring[(k + 1) % 8].y, ring[(k + 1) % 8].z);
-            c.mb.triangle(M, A, B, col, Material::Metal);
-            c.mb.triangle(M, B, A, col, Material::Metal);
+            c.mb.triangle(M, A, B, col, Material::Interior); // lit as paint: in the dark lobby mirror steel reads black
+            c.mb.triangle(M, B, A, col, Material::Interior);
         }
         if (made % 3 == 0) // the wires (one in three drawn: they are a hair across)
             boxL(c, {m.x - 0.002f, m.y + r, m.z - 0.002f}, {m.x + 0.002f, 7.25f, m.z + 0.002f}, glm::vec3(0.5f), Material::Plain);

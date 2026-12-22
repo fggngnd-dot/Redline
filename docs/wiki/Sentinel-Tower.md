@@ -25,13 +25,13 @@ Sentinel.
 ## The base: The Ledger
 
 The three-storey annex wrapped round the tower's south and west sides (on the model of the 2017-22
-renovation): a curved glass vault over a 23 x 26 m atrium, laid out as the real hall. Under the
-tower's gallery, counters run along both sides of the atrium; in the middle stands the bakery's
-two-storey oak pavilion (counters round three sides, a slatted oak room on top) with the oak stair
-down from the gallery beside it; rows of long oak tables fill the west side; the well down to the
-lower level is at the south end, under the gallery you look from; a mural wall on the west gallery
-carries the hall's name and a print of the city's skyline (drawn in code, no copied artwork). The
-floor is polished concrete (`Surfaces::polished`, made in code: soft clouds of grey and a low,
+renovation): a curved glass vault over a 23 x 26 m atrium, laid out as the real hall and seen best
+from the gallery on the tower's face, looking south. The well down to the lower level is at the
+near end, with dark cafe tables below it; the bakery's two-storey oak pavilion faces you up the
+hall, the oak stair coming down beside it from the south gallery; rows of long oak tables fill the
+other side; counters run under the tower's gallery; the long view ends at a two-storey glass wall on
+Jackson in a black steel grid with three revolving doors; a mural wall on the east gallery carries
+the hall's name and a print of the city's skyline (drawn in code, no copied artwork). The floor is polished concrete (`Surfaces::polished`, made in code: soft clouds of grey and a low,
 uneven roughness for a soft sheen). Warm oak soffits under the galleries are set with downlights
 (real lamps, as in the museum); glazed offices round the void at levels 2 and 3 (the window
 shader's rooms) sit behind grey coated glass with roller blinds part down. Each counter has a
@@ -81,7 +81,7 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   transit map and a backlit jump-for-the-camera photo of the city, visitors. On this floor only, the
   facade's light fins stop at slim mullions and the column covers go shallow, so the glass reads
   wide and clear from inside. Real lamps: warm pools under the track spots; by day sunlight pooling along the glass
-  (`TowerLayout::dayLamps`), after dark the blue cove light washing the ceiling and blue lamps low at every pier, running down
+  (`TowerLayout::dayLamps`), after dark blue lamps along the window heads and low at every pier, running down
   the column covers and out across the floor
   (`TowerLayout::nightLamps`); `TowerView::draw` fades them with the time of day (the day cycle's own
   light when it runs, so `--hour 21` without `--time` shows dusk with the cove light on).
