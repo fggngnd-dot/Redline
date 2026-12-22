@@ -269,6 +269,7 @@ def fit_hinges(c, M):
     the far edge's inner layers are cut back on the arc they sweep (depth^2 / 2R), like a real door's angled shut face.
     Hood and trunk: the pivot sits just over and beyond the hinge edge, so the hinge lip lifts clear of the cowl."""
     from scipy.spatial import cKDTree
+    snap = {k: [ch[0].copy() for ch in M[k].ch] for k in M if k.endswith("_left") and k[:-5] + "_right" in M}
     B = M["body"]
     for k in ("hood", "trunk"):   # anything mounted on a lid's outside (a plate, a mascot, a lamp) goes up with it
         if k not in M or not M[k].ch or abs(c.hinge.get(k, {}).get("axis", [1, 0, 0])[2]) > .5: continue
@@ -321,15 +322,21 @@ def fit_hinges(c, M):
                 zb = np.arange(P[:, 2].min(), P[:, 2].max() + .02, .02); sb = np.clip(np.searchsorted(zb, S_[:, 2]) - 1, 0, len(zb) - 1)
                 top = np.full(len(zb), -9.); bot = np.full(len(zb), 9.); np.maximum.at(top, sb, S_[:, 1]); np.minimum.at(bot, sb, S_[:, 1])
                 for p in ps:
+                    if p.name.startswith("glass"): continue   # the window rises above the skin by design
                     for ch in p.ch:
-                        Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9)
+                        Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9) & (Q[:, 1] < np.asarray(c.belt(Q[:, 2])) + .02)   # the frame above the belt is not lining
                         y2 = np.clip(Q[:, 1], bot[b] + .004, top[b] - .004); arch = np.zeros(len(Q), bool)
                         for zw, Rw, xw, tw_ in ((c.S['zf'], c.S['R'], c.S['trf'] / 2, c.S['tw']), (c.S['zr'], c.S.get('Rr', c.S['R']), c.S['trr'] / 2, c.S.get('twr', c.S['tw']))): arch |= (np.hypot(Q[:, 2] - zw, y2 - Rw) < Rw + .13) & (np.abs(Q[:, 0] - xw) < tw_ / 2 + .05)   # never pulled down into a tyre's path
-                        Q[:, 1] = np.where(inner & ~arch, y2, Q[:, 1])
+                        Q[:, 1] = np.where(inner & ~arch & (np.abs(y2 - Q[:, 1]) < .06), y2, Q[:, 1])
         else:   # hood or trunk about a cross axis
             pz = h["pivot"][2]; s_ = 1. if P[:, 2].mean() > pz else -1.
             ez = P[:, 2].min() if s_ > 0 else P[:, 2].max(); edge = P[np.abs(P[:, 2] - ez) < .06]
             h["pivot"] = [0., float(edge[:, 1].max()) + .004, float(ez - s_ * .010)]   # just over and behind the hinge edge: the lip lifts clear instead of dipping into the cowl
+    for k, old in snap.items():   # the right side gets every change the left one got, mirrored
+        R_ = M[k[:-5] + "_right"]
+        for i_, ch in enumerate(M[k].ch[:len(old)]):
+            if i_ < len(R_.ch) and R_.ch[i_][0].shape == ch[0].shape and not np.array_equal(ch[0], old[i_]) and np.allclose(R_.ch[i_][0], old[i_] * (-1, 1, 1), atol=1e-5):
+                R_.ch[i_][0][:] = ch[0] * (-1, 1, 1)
     tune_hinges(c, M)
 
 

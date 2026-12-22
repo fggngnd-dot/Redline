@@ -90,6 +90,18 @@ def people(parts, F):
     return out
 
 
+def mirror(parts):
+    """[(part, mm)] for each left moving piece whose right twin is not its mirror image (bounding boxes more than 15 mm apart):
+    a fit that reshaped one side only, or squashed a window down into its door."""
+    out = []
+    for k in parts:
+        r = k[:-5] + "_right"
+        if k.endswith("_left") and r in parts:
+            L, R = parts[k][0], parts[r][0] * (-1, 1, 1); d = max(np.abs(L.min(0) - R.min(0)).max(), np.abs(L.max(0) - R.max(0)).max()) * 1000
+            if d > 15: out.append((k[:-5], d))
+    return out
+
+
 def main(ids):
     built = {}
     for j in glob.glob(os.path.join(ROOT, "assets/cars/*/*.json")):
@@ -99,9 +111,9 @@ def main(ids):
     for i in ids or sorted(built):
         F, base = built[i]; parts = pack.read(base + ".near.carpack")
         sw = swing(parts, F); pp = people(parts, F)
-        fail = [s for s in sw if s[1] > CLIP_MM] + [p for p in pp if p[1] < 20 or p[2] > 0]
+        mi = mirror(parts); fail = [s for s in sw if s[1] > CLIP_MM] + [p for p in pp if p[1] < 20 or p[2] > 0] + mi
         bad += bool(fail)
-        print("%-40s %s  " % (F["slug"], "FAIL" if fail else "ok  ") + ", ".join("%s %.0f mm@%.0f" % s for s in sw) + "; " + ", ".join("%s head %.0f mm, wheel %.0f mm" % p for p in pp), flush=True)
+        print("%-40s %s  " % (F["slug"], "FAIL" if fail else "ok  ") + ", ".join("%s %.0f mm@%.0f" % s for s in sw) + "; " + ", ".join("%s head %.0f mm, wheel %.0f mm" % p for p in pp) + "".join("; %s left/right differ %.0f mm" % m for m in mi), flush=True)
     return 1 if bad else 0
 
 
