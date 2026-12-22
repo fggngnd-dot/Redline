@@ -130,7 +130,8 @@ def handle(p, pr, z, y, era, lk=CHR, s=1):
         tube(p, catmull([q + F * .06 + n * .012, q + F * .03 + n * .032, q - F * .03 + n * .032, q - F * .062 + n * .014], 6), .0085, lk, 12, flat=.7); lathe(p, [(.013, 0), (.013, .008), (.009, .011), (0, .011)], q - F * .085, n, lk, 20)
     elif era == "tee": lathe(p, [(.022, 0), (.020, .006), (.010, .012), (.009, .040), (0, .040)], q, n, lk, 24); tube(p, [q + n * .042 + F * .015, q + n * .044 - F * .05, q + n * .040 - F * .115], .0075, lk, 12)
     elif era == "flap": box(p, q + n * .001, (.075, .024, .003), BLK, B, .003); box(p, q + n * .006 + Yu * .004, (.066, .014, .004), lk, B, .003); lathe(p, [(.010, 0), (.010, .003), (0, .003)], q - F * .10, n, CHR, 16)
-    elif era == "flush": box(p, q + n * .0006, (.070, .012, .0012), lk, B, .001)
+    elif era == "flush":   # a flap set flush in a dark recess: its shadow line is what you see
+        box(p, q + n * .0002, (.076, .017, .0008), BLK, B, .0015); box(p, q + n * .0012, (.068, .011, .0012), lk, B, .001); box(p, q + n * .0018 - Yu * .007 + F * .03, (.018, .0016, .0006), BLK, B, 0)
 
 
 def mirror(p, pr, z, y, era, lk=CHR, right=True):

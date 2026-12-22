@@ -733,7 +733,7 @@ def kaze08():
         for s_ in (-1, 1): tube(p, [(s_ * .50, 1.18, -.46), (s_ * .56, .55, -1.40)], .018, GLOSS((.90, .90, .88)), 10); tube(p, [(s_ * w, 1.0, -.48), (s_ * .66, .95, .30), (s_ * .66, .50, .70)], .018, GLOSS((.90, .90, .88)), 10)
         cyl(p, (.12, .38, .10), (.12, .62, -.04), .012, GD, 10); ball(p, (.12, .64, -.05), .02, BLK, 12, 8)   # hydraulic handbrake
         P, n = c.tprobe.back(0, .48); plate(p, P + n * .02, n, num="KAZE RS", w=.14, h=.07)
-        for t, sz, d, y, lk in (("KAZE RS", .14, 2.10, .52, GLOSS((.95, .95, .92))), ("SIDEWAYS SUNDAYS", .040, 3.40, .58, GLOSS((.95, .95, .92)))): c.sign(None if d > 3 else "door", t, sz, d, y, lk)
+        for t, sz, d, y, lk in (("KAZE RS", .075, 2.10, .539, GLOSS((.95, .95, .92))), ("SIDEWAYS SUNDAYS", .040, 3.40, .605, GLOSS((.95, .95, .92)))): c.sign(None if d > 3 else "door", t, sz, d, y, lk)
     stripe = lambda P, c: np.minimum.reduce([.05 - np.abs(P[:, 1] - (.42 + .25 * np.clip((c.L2 - P[:, 2]) / 4.4, 0, 1))), np.abs(P[:, 0]) - .78])
     return dict(slug="sorano-kaze", name="Kaze RS", maker="Sorano", year=2008, L=L, W=1.90, H=1.30, wb=2.60, foh=.86, R=.310, rim=.229, tw=.240, Rr=.312, rimr=.229, twr=.265, trf=1.60, trr=1.60, clr=.09, tint=[(stripe, GLOSS((.10, .40, .80)))],
         body=dict(ends=(.02, 4.44), plan=[(.02, .92), (.4, .985), (.9, 1), (1.6, .95), (3.0, .95), (3.6, 1), (4.44, .96)], rakef=[(0, .10), (.4, .01), (.7, 0), (1, .02)], raker=[(0, .04), (.4, 0), (.7, 0), (1, .02)], yb=[(.02, .20), (.5, .16), (1.2, .14), (3.6, .14), (4.1, .18), (4.44, .24)], ys=[(.02, .62), (.5, .72), (1.5, .74), (3.2, .76), (4.44, .78)], yc=[(.02, .60), (.5, .72), (1.5, .76), (3.6, .80), (4.44, .78)], tuck=[(0, .90), (.25, .97), (.55, 1), (.85, .99), (1, .94)], pt=4.2, soft=.016, corner=(.20, .22), sq=(4.0, 4.0)),
@@ -799,7 +799,7 @@ def current94():
         p = c.lone; P, n = c.tprobe.front(0, .56); (torus(p, P + n * .002, n, .030, .0035, CHR, 32, 8) if P is not None else None)
         P, n = c.tprobe.back(0, .56); (plate(p, P + n * .02, n, num="VC 1994", w=.14, h=.07) if P is not None else None)
         c.sign(None, "VOLTAIC CURRENT", .036, 3.70, .48, GLOSS((.20, .22, .25)), .0012); c.sign("door_front", "ELECTRIC", .040, 1.60, .48, tone((.15, .40, .62)), .0012)
-        mirror(c.parts["door_front"], c.tprobe, float(c.z(1.38)), 1.02, "modern", PNT)
+        mirror(c.parts["door_front"], c.tprobe, float(c.z(1.16)), .99, "modern", PNT)
         for i in range(4):   # the floor batteries, seen from the side
             box(p, (0, .18, .60 - .52 * i), (.52, .04, .24), GLOSS((.10, .14, .20)), None, .010)
     return dict(slug="voltaic-current", name="Current", maker="Voltaic", year=1994, L=L, W=1.84, H=1.70, wb=2.86, foh=.86, R=.320, rim=.191, tw=.195, trf=1.56, trr=1.44, clr=.14, fwd=True,

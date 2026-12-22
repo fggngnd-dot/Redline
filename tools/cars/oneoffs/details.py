@@ -327,7 +327,7 @@ def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
     if rad: box(B, (0, max(yf + .04, rad[1] - .03), zr + .015), (xw - .02, .035, .03), FR, None, .006)
     if rad and zr + .02 - .02 > zf + R + .12:   # the core support's sides: sheet panels from the radiator out to the wings, round the lamp buckets
         for sg in (-1, 1):
-            x0, x1 = rad[0] + .01, W(zr + .02) + .05; y0_, y1_ = yf + .03, roof(zr + .02) - .02
+            x0, x1 = rad[0] + .01, W(zr + .02) - .04; y0_, y1_ = max(yf + .03, rad[1] - .02), roof(zr + .02) - .02
             if x1 - x0 > .03 and y1_ - y0_ > .1: box(B, (sg * (x0 + x1) / 2, (y0_ + y1_) / 2, zr + .03), ((x1 - x0) / 2, (y1_ - y0_) / 2, .006), FR, None, .003)
     ys = max(yf, min(eb - .04, yr_ - .045))
     box(B, (0, ys, zm), (xw - .07, .004, hz - .02), PLS, None, .004)   # the splash shield

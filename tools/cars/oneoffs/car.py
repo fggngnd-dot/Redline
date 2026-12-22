@@ -79,7 +79,11 @@ class Car:
             t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; fr_ = a["z"] > 0; xi = min(xo - .40, (c.S["trf"] / 2 - c.S["tw"] / 2 - c.S["R"] * .56 - .05) if fr_ else (c.S["trr"] / 2 - c.S.get("twr", c.S["tw"]) / 2 - .05)); Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035) + (.04 if fr_ else 0), max(a["y"] + a["h"] - Rk, Rk + .035) + (.03 if fr_ else 0); xt = (c.S["trf"] if fr_ else c.S["trr"]) / 2 - (c.S["tw"] if fr_ else c.S.get("twr", c.S["tw"])) / 2; tz = c.lid_top(a["z"], xt, xo - .05); cap = lambda x: (tz if x >= xt - .02 else min(tz, c.lid_top(a["z"], x, x))) - .035 - Rk   # each row of the liner stays under the skin above it
             pts = lambda x, k: np.c_[np.full(n, x), Rk + min(k * lh, cap(x)) * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
             # front wells are roomier than their openings: the tyre steers inside them
-            G = np.stack([pts(xo, 1.02), pts((xo + xi) / 2, 1.05), pts(xi, 1.0)]); s = Surf.grid(G); s.put(c.half, DARK); s.back(c.half, BLK); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, BLK)
+            G = np.stack([pts(xo, 1.02), pts((xo + xi) / 2, 1.05), pts(xi, 1.0)])
+            for j_ in range(G.shape[1]):   # where the nose or tail tucks in under the arch, the liner's outer edge stays 12 mm inside the skin
+                q_, _ = c.tprobe.side(float(G[0, j_, 2]), float(G[0, j_, 1]))
+                if q_ is not None: G[:, j_, 0] = np.minimum(G[:, j_, 0], q_[0] - .012 - np.array([0., .01, .02]))
+            s = Surf.grid(G); s.put(c.half, DARK); s.back(c.half, BLK); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, BLK)
 
     def door_field(c, D, gh=False):
         zF = lambda y: c.z(np.interp(y, D["y"], D["f"])); zR = lambda y: c.z(np.interp(y, D["y"], D["r"])); r = D.get("rad", .05); fr = D.get("framed", True)
@@ -323,7 +327,7 @@ def fit_hinges(c, M):
             h["pivot"] = [float(a_ + b_ * y_ + off + .003), y_, ez + sg * .002]
             v = np.array([b_, 1., 0.]); v /= np.linalg.norm(v); h["axis"] = [float(t) for t in v * np.sign(h["axis"][1])]
             xs = lambda y: a_ + b_ * y + off   # the skin line at any height
-            fram = next((D.get("framed", True) for D in c.S["doors"] if D["name"] == nm), True)
+            fram = next((D.get("trim_top", False) for D in c.S["doors"] if D["name"] == nm), False)   # trim the frame above the belt only where a door needs it to swing clear
             env = {}   # the door's outer envelope: its outermost point in each 2 cm cell of height and length
             for y_, z_, x_ in zip(np.floor(P[:, 1] / .02).astype(int), np.floor(P[:, 2] / .02).astype(int), P[:, 0]): env[(y_, z_)] = max(env.get((y_, z_), -9.), x_)
             for p in ps:
