@@ -14,6 +14,7 @@ add_library(LoadedDeckCore STATIC
     src/Tables.cpp src/Tables.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
     src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp
+    src/tokyo/Signs.cpp src/tokyo/Signs.h
 )
 target_include_directories(LoadedDeckCore PUBLIC src)
 target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
@@ -21,6 +22,16 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 # Headless: is every game fair when she's level, and does it lean when she does?
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
+
+# Headless: every sign reads its data and fits its size.
+add_executable(LoadedDeckSignChecks tests/SignChecks.cpp)
+target_link_libraries(LoadedDeckSignChecks PRIVATE LoadedDeckCore)
+
+# Pictures of the signs, to look one over after a change.
+add_executable(LoadedDeckSigns tools/signs/SignSheet.cpp)
+target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
+target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h
     src/Hud.cpp src/Hud.h
@@ -37,7 +48,7 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()
