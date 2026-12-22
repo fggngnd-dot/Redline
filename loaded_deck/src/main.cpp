@@ -20,6 +20,7 @@
 #include "tokyo/StreetMap.h"
 #include "tokyo/Happenings.h"
 #include "tokyo/Outfitters.h"
+#include "tokyo/StreetLife.h"
 #include "tokyo/Traffic.h"
 #include "tokyo/Wheel.h"
 
@@ -175,6 +176,7 @@ int main(int argc, char** argv)
     deck::tokyo::Landmarks landmarks;
     if (!landmarks.load(textures))
         return 2;
+    deck::tokyo::StreetLife::registerTextures(textures);
     renderer.setTextures(textures.build(uint32_t(opt.textures)));
     kit.upload();
     streetKit.upload();
@@ -278,6 +280,10 @@ int main(int argc, char** argv)
     // When the last launch goes: the wind decides, so it differs from night to night.
     float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
     deck::tokyo::Happenings events(city, network, physics);
+    deck::tokyo::StreetLife street(city, network, 64);
+    if (!street.load())
+        return 2;
+    street.upload();
     float lastBoat = 26.0f;
     auto plan = [&](uint64_t seed) {
         events.begin(seed, hour);
@@ -285,8 +291,9 @@ int main(int argc, char** argv)
         if (const int m = int(lastBoat * 60.0f) % 720; lastBoat > 0.0f)
             ship.company().rumour("\"Last launch out of Harumi tonight is " + std::to_string(m < 60 ? 12 : m / 60) + (m % 60 < 10 ? ":0" : ":") + std::to_string(m % 60) + ". After that nobody else comes.\"");
     };
-    if (events.load(redline::assetPath("deck/data/timetable.txt")))
-        plan(opt.shot.empty() ? uint64_t(std::time(nullptr)) : uint64_t(opt.night));
+    if (!events.load(redline::assetPath("deck/data/timetable.txt")))
+        return 2;
+    plan(opt.shot.empty() ? uint64_t(std::time(nullptr)) : uint64_t(opt.night));
     if (!opt.event.empty()) {
         if (!events.view(opt.event, opt.at, yaw, hour)) {
             redline::log::error("--event: " + opt.event + " isn't on that night");
@@ -403,6 +410,7 @@ int main(int argc, char** argv)
                 plan(uint64_t(std::time(nullptr)));
                 aboard = over = false;
                 rooms.restart(uint64_t(std::time(nullptr)));
+                street.again();
                 ship.setBallast(0.0f);
                 if (wheel.driving())
                     traffic.leave(wheel.leave());
@@ -494,9 +502,12 @@ int main(int argc, char** argv)
                     inTheWay.push_back({p});
                 for (const glm::vec2& p : events.inTheRoad())
                     inTheWay.push_back({p});
+                for (const glm::vec2& p : street.inTheRoad())
+                    inTheWay.push_back({p});
                 traffic.update(dt, feet, hour, seconds, inTheWay);
                 crowd.update(dt, feet, hour, seconds, env.rain);
                 events.update(dt, feet, hour, seconds, env.rain);
+                street.update(dt, {feet, {v.x, v.z}, !atWheel}, hour, seconds, env.rain, events.tonight(), night);
                 if (night.noteFor <= 0.0f)
                     if (const std::string news = events.news(); !news.empty())
                         night.say(news, 6.0f);
@@ -555,6 +566,10 @@ int main(int argc, char** argv)
                         walker.park(feet);
                         hint.clear();
                     }
+                } else if (!street.offer().empty()) {
+                    hint = street.offer();
+                    if (!stopped && window.wasKeyPressed(Key::E))
+                        street.act(events.tonight(), night);
                 }
             }
         }
@@ -588,6 +603,7 @@ int main(int argc, char** argv)
             liner.draw(afloat, eye.at, seconds, aboard);
             trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
             if (!aboard) {
+                street.draw(eye.at, eye.forward, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
                 events.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
                 crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
                 if (wheel.driving())
@@ -622,7 +638,9 @@ int main(int argc, char** argv)
             wasInside = rooms.inside();
             wasAboard = aboard;
             wasUnder = trip.under();
-            scape.hear(*sound, {eye.at, feet, hour, dt, step, aboard && !trip.under(), window.isKeyDown(Key::LeftShift), rooms.inside() ? int(rooms.which()) : -1, weather, ship, trip, city, traffic, crowd, wheel}, night.cues);
+            scape.hear(*sound, {eye.at, feet, hour, dt, step, aboard && !trip.under(), window.isKeyDown(Key::LeftShift), rooms.inside() ? int(rooms.which()) : -1, events.tonight().on("fire_watch"), weather, ship, trip, city, traffic, crowd, wheel}, night.cues);
+            if (!aboard && !rooms.inside())
+                street.sound(*sound);
             sound->end();
             if (!opt.hear.empty()) {
                 const double rms = double(sound->hear(dt));
@@ -793,6 +811,7 @@ int main(int argc, char** argv)
         }
         std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
         redline::log::info(line);
+        redline::log::info(street.roll());
         std::sort(times.begin(), times.end());
         std::snprintf(line, sizeof line, "99%% of frames within %.1f ms; %d of %d over 16.7 ms, %d over 33.3 ms", double(times[times.size() * 99 / 100]),
                       int(std::count_if(times.begin(), times.end(), [](float t) { return t > 16.7f; })), counted, int(std::count_if(times.begin(), times.end(), [](float t) { return t > 33.3f; })));

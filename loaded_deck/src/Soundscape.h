@@ -15,6 +15,7 @@ struct Scene {
     float hour = 18.0f, dt = 0.0f, walked = 0.0f; // metres walked so far
     bool aboard = false, running = false;
     int room = -1; // rooms::Rooms::Which, when you're in one
+    bool watch = false; // the fire watch is on its round, and makes its own noise
     const Weather& weather;
     const Aboard& ship;
     const Trip& trip;

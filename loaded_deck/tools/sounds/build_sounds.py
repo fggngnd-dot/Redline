@@ -165,6 +165,10 @@ SOUNDS = {
     "street/noodle_flute": [("cut", CHARUMERA, 0.20, 13.72), ("cut", CHARUMERA, 14.25, 23.95), ("cut", CHARUMERA, 24.42, 30.25)],
     "street/fire_watch": [("cut", FIREWATCH, a, b) for a, b in ((657.6, 666.2), (672.6, 680.8), (699.2, 707.6), (713.8, 722.2), (726.2, 735.2))],
     "street/clappers": [("hits", FIREWATCH, 655.0, 736.0, 8, 0.60)],
+    "street/watch_call": [("cut", FIREWATCH, a, b) for a, b in ((660.4, 663.6), (675.0, 678.3), (702.1, 704.9), (716.7, 719.5), (729.0, 732.2))],
+    "street/crockery": [("cut", "usc/CERMCrsh_Pottery_fall_and_breaks", a, b) for a, b in ((3.85, 5.8), (7.05, 9.0), (12.45, 14.7))],
+    "street/meow": [("cut", "usc/G12_36_Cat_Meows", a, b) for a, b in ((6.3, 7.35), (10.3, 11.45), (13.2, 14.05))],
+    "street/guitar": [("loop", "wm/Barrios_Divagacion_1912", 12.0, 82.0, 1.5)],
     "street/vendor_call": [("cut", "ap/17366_20212", 0.10, 10.0), ("cut", "ap/17366_20212", 10.0, 22.9)],
     "street/bicycle_bell": [("cut", "usc/R04_61_Bicycle_Bell", a, b) for a, b in ((0.25, 2.3), (4.25, 6.6), (12.35, 14.8), (20.6, 23.0), (24.75, 27.2))],
     "street/traffic_jam": [("loop", "usc/G37_01_Traffic_Jam", 8.0, 59.5, 2.0)],
@@ -281,6 +285,7 @@ SOUNDS = {
 # in print or in performance before 1926 and its composer died before 1956. An old composer is not proof by itself:
 # the Donizetti Allegro in C was left out because an edition of it first appeared in 1971.
 TUNES = {
+    "wm/Barrios_Divagacion_1912": "Divagacion chopiniana, Carlos Garcia Tolsa (1858-1905), on a disc of 1912",
     "mu/modoribashi_1902": "Modoribashi, Kishizawa Shikisa (1833-1898), first staged 1890",
     "mu/tsubozakadera_1906": "Tsubosaka, Toyozawa Danpei II, a puppet play already in performance when this was recorded in 1906",
     "mu/el_choclo_1916": "El choclo, Angel Villoldo (1861-1919)",

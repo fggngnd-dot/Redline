@@ -61,7 +61,7 @@ void Soundscape::streets(Sound& s, const Scene& n)
     s.from("market/fish_market_1", 3, {520.0f, 3.0f, 900.0f}, 0.4f * between(n.hour, 25.5f, 26.5f), 60.0f, 1.0f, {}, 2400.0f);
     if (s.chance(45.0f) && w.wind < 16.0f)
         s.once(n.hour < 23.0f ? "street/bicycle_bell" : "street/noodle_flute", near(g_where, n.eye, 25.0f, 70.0f), 0.55f, 14.0f, 1.0f, cut);
-    if (s.chance(80.0f) && n.hour > 23.0f && w.wind < 20.0f)
+    if (!n.watch && s.chance(80.0f) && n.hour > 23.0f && w.wind < 20.0f)
         s.once("street/fire_watch", near(g_where, n.eye, 50.0f, 110.0f), 0.6f, 20.0f, 1.0f, cut);
 
     // Trains over the arches.
