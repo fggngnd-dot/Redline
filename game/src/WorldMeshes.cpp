@@ -1926,6 +1926,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     for (const Shed& shed : b.sheds)
         springfield::drawGarage(mb, shed, k, far ? 2 : g_midDetail ? 1 : 0, g_buildingCollision);
     for (const Lot& lot : b.lots) {
+        if (lot.utility && !far && s.town == Town::Springfield && springfield::onSquare(b.bx, b.bz))
+            springfield::drawParkingBooth(mb, lot, k);
         if (lot.place != PlaceId::None || lot.utility)
             continue; // hand-built (places/, power/), added elsewhere
         if (lotRemoved(lot.seed))

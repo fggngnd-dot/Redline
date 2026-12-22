@@ -100,6 +100,10 @@ public:
     // Blocks until everything within `radius` of `pos` is loaded at the right
     // detail (or until timeoutSeconds). Use it at startup / after teleporting.
     void preload(const glm::vec3& pos, float radius, float timeoutSeconds = 20.0f);
+    // Called over and over while preload() waits, with how much of the area
+    // is ready (0..1): the game draws its loading screen from it, so the
+    // window keeps answering while the area loads.
+    std::function<void(float)> whilePreloading;
 
     // Appends the meshes to draw this frame for a camera at cameraPos.
     // Chunks in a cross-fade (StreamerSettings::lodFadeBand) go to `fading`

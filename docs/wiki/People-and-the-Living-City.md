@@ -14,6 +14,9 @@ acted out by real people, trucks and cars.
 - **They react** (`ShockingEvents.cpp`): a crash, a fight, a siren, a car on the sidewalk, a body. Each
   person picks a reaction by the kind of person they are: a glance, stopping to watch, filming it,
   calling 911, backing away, running. Greet someone with **H**; antagonize them with **Shift+H**.
+- **How many** (`PedestrianSystem::maxPeople`, 120 at the busiest): walkers and street scenes share
+  one ceiling set by how busy the block is, so a fight that scatters a scene doesn't refill the street
+  past it. Of the people lying hurt, the nearest 20 stay (`maxBodies`); the furthest are cleared away.
 - **The right things for the year** (the time travel game, `timetravel/Era.cpp`): in the past nobody
   phones, texts, films or jogs in the street. A witness runs to a phone booth, or calls from indoors a
   little later. Prices, fines and hospital bills follow the consumer price index, and shops, vendors

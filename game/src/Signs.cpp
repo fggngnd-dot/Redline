@@ -136,6 +136,8 @@ const Brand kBrands[] = {
     {"J. C. PENNILESS", SignKind::Landmark, 0x15151A, 0xF4C84A, Face::Bold},
     {"DIXIE FROCK SHOP", SignKind::Landmark, 0x661A33, 0xF7E7EA, Face::Script},
     {"WEAVER SHOE CO.", SignKind::Landmark, 0x1A294D, 0xF4F1E8, Face::Bold},
+    {"PARKING BY THE HOUR", SignKind::Landmark, 0xF2C230, 0x141414, Face::Wide}, // where a landmark was (springfield/Square.cpp)
+    {"FREE RED OAK SEEDLINGS", SignKind::Landmark, 0xE8DFC4, 0x1E3A22, Face::Serif}, // on the state nursery's crate (timetravel/TownDeeds.cpp)
     {"TREAD-OVER BOOT SHOP", SignKind::Landmark, 0x14291A, 0xE9D9A6, Face::Serif},
     {"LEVI-WOLFE CLOTHING", SignKind::Landmark, 0x1F1A14, 0xEADFC4, Face::Serif},
     {"J. J. NEWBURIED CO.", SignKind::Landmark, 0x9C1512, 0xF8D25A, Face::Bold},

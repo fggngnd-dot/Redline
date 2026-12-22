@@ -464,6 +464,8 @@ public:
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed
+    int maxBodies = 20;   // people lying hurt (Down) kept around the player; the furthest beyond this are cleared away
+    int bodiesCleared() const { return m_bodiesCleared; }
 
     // Pushes people out of the way of someone walking through them (the player).
     void makeWay(const glm::vec3& who, float radius);
@@ -650,6 +652,7 @@ private:
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
     int m_wentInside = 0;
+    int m_bodiesCleared = 0;
     int m_cameOut = 0;
     float m_nextDepartures = 0.0f;
     uint64_t m_rng = 99;

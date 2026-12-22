@@ -317,6 +317,10 @@ target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
 add_executable(RedlineEraChecks EraChecks.cpp)
 target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
 
+# What he changes in the past: the record of it, the town of every later year, and the newspaper that reports it.
+add_executable(RedlinePastChecks PastChecks.cpp)
+target_link_libraries(RedlinePastChecks PRIVATE RedlineGame)
+
 # The clothes of the past: both wardrobes load sound, and everyone in 1955 is
 # dressed from them for the weather, while today's crowd stays as it was.
 add_executable(RedlinePeriodClothesChecks PeriodClothesChecks.cpp)
