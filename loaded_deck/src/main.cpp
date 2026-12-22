@@ -17,6 +17,7 @@
 #include "tokyo/Crowd.h"
 #include "tokyo/Landmarks.h"
 #include "tokyo/Lender.h"
+#include "tokyo/Lost.h"
 #include "tokyo/StreetMap.h"
 #include "tokyo/Happenings.h"
 #include "tokyo/Outfitters.h"
@@ -75,6 +76,9 @@ struct Options {
     int win = 0;             // --win N: that much won, a second before the picture
     int night = 1964;        // --night N: which night's timetable a picture run gets
     std::string event;       // --event ID: standing by that event, once it has begun
+    bool police = false;     // --police: near a police box
+    std::vector<int> carry;  // --carry 2,9: start with these of Lost::kinds() in hand
+    int lost = -1;           // --lost 0 to 13: standing over something dropped in the street
     int shop = -1;           // --shop 0 or 1: outside the bathhouse or the pawnshop
     bool lender = false;     // --lender: at his door
     bool ending = false;     // --ending: the last page
@@ -125,8 +129,11 @@ Options parse(int argc, char** argv)
         else if (is("--win")) o.win = std::atoi(v);
         else if (is("--night")) o.night = std::atoi(v);
         else if (is("--event")) o.event = v;
+        else if (is("--carry")) { for (const char* c = v; *c; ++c) if (*c >= '0' && *c <= '9') o.carry.push_back(*c - '0'); }
+        else if (is("--lost")) o.lost = std::atoi(v);
         else if (is("--shop")) o.shop = std::atoi(v);
         else if (a == "--book") o.book = true;
+        else if (a == "--police") o.police = true;
         else if (a == "--lender") o.lender = true;
         else if (a == "--den") o.den = true;
         else if (is("--room")) { o.room = v[0] == 'c' ? 1 : v[0] == 'p' ? 2 : 0; std::sscanf(v, "%*[a-z],%f", &o.roomFor); }
@@ -211,6 +218,7 @@ int main(int argc, char** argv)
     deck::tokyo::furnish(city, network);
     lender.clearFront(city);
     outfitters.clearFront(city);
+    deck::tokyo::Lost lost(city, opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
     deck::tokyo::StreetThings things(city, network, streetKit);
     if (opt.street) {
         const auto r = city.nearestRoad({opt.at.x, opt.at.z}, 4);
@@ -223,6 +231,18 @@ int main(int argc, char** argv)
     trip.build();
     lender.build();
     outfitters.build();
+    lost.build();
+    for (int k : opt.carry)
+        lost.carry(k);
+    if (opt.police && !lost.boxes().empty())
+        opt.at = {lost.boxes()[0].x, 0.3f, lost.boxes()[0].y + 9.0f};
+    if (opt.lost >= 0 && size_t(opt.lost) < lost.things().size()) {
+        lost.allNow();
+        const auto& t = lost.things()[size_t(opt.lost)];
+        opt.at = {t.at.x, 0.3f, t.at.y + 1.3f};
+        opt.yaw = 0.0f;
+        opt.pitch = -48.0f;
+    }
     if (opt.shop >= 0) {
         const glm::vec3 n = outfitters.door(opt.shop) + outfitters.out(opt.shop) * 6.0f;
         opt.at = {n.x, 0.3f, n.z};
@@ -253,6 +273,7 @@ int main(int argc, char** argv)
     gale.upload();
     deck::tokyo::Tear tear(city, physics, view.signs(), gale);
     deck::tokyo::Awnings awnings(gale.wind());
+    awnings.built = {outfitters.door(0), outfitters.door(1), outfitters.door(2), lender.door(), rooms.door(rooms.Den), rooms.door(rooms.Cards)};
     deck::tokyo::Knock knock; // you, met by any of it
     if (!opt.calm)
         crowd.wind = [&](deck::Person& p, float dt) { return gale.carry(p, dt); };
@@ -652,6 +673,7 @@ int main(int argc, char** argv)
                         pitch = fall = drowned = 0.0f;
                         wear.wet = 1.0f;
                         wear.jacket = false;
+                        lost.drop();
                         hour += 0.25f; // he had to find the hook first
                         night.say(atWheel ? "A tug crew fishes you out, and winches out what you were driving. You're soaked to the skin." : "A boatman gets a hook in your collar and heaves. You're out, and soaked to the skin.", 7.0f);
                     }
@@ -692,6 +714,7 @@ int main(int argc, char** argv)
                         trip.start(deck::Trip::Going::Out);
                         hint.clear();
                     }
+                } else if (outfitters.at(outfitters.Pawn, feet) && lost.pawn(!stopped && window.wasKeyPressed(Key::E), night, hint)) {
                 } else if (outfitters.use(feet, !stopped && window.wasKeyPressed(Key::E), hour, night, wear, hint)) {
                     dark = outfitters.dark();
                 } else if (lender.atDoor(feet)) {
@@ -702,6 +725,7 @@ int main(int argc, char** argv)
                         night.debt -= all;
                         night.say(night.debt > 0 ? "He counts it twice. \"First light,\" he says." : "He tears your note in half and gives you both pieces.", 7.0f);
                     }
+                } else if (lost.use(feet, hour, !stopped && window.wasKeyPressed(Key::E), night, hint)) {
                 } else if (const int near = traffic.parkedNear(feet, 1.4f); near >= 0) {
                     const deck::tokyo::Parked& p = traffic.parked(near);
                     hint = p.yours ? "Your van" : std::string("Take the ") + deck::Garage::spec(p.model).title;
@@ -728,6 +752,7 @@ int main(int argc, char** argv)
             const size_t signs = instances.size();
             outfitters.draw(people, eye.at, hour, seconds, instances, renderer.localLights, renderer.bonePalette);
             lender.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
+            lost.draw(eye.at, hour, instances);
             landmarks.draw(eye.at, hour, seconds, env.nightLights, instances, renderer.localLights);
             things.draw(eye.at, seconds, env.nightLights, instances, renderer.localLights);
             renderer.blackouts = events.dark();
@@ -836,6 +861,8 @@ int main(int argc, char** argv)
                 if (!stopped)
                     ship.hud(hud, night);
             }
+            if (!aboard && !rooms.inside() && !stopped && !lost.carried().empty())
+                hud.text(lost.line(), {60.0f, wear.line()[0] ? 188.0f : 158.0f}, 22.0f, deck::Hud::kCream);
             if (!aboard && !rooms.inside() && !stopped && wear.line()[0])
                 hud.text(wear.line(), {60.0f, 158.0f}, 22.0f, wear.welcome() ? deck::Hud::kCream : redline::Rgba{1.0f, 0.47f, 0.36f, 1.0f});
             if (rooms.inside() && !stopped)
@@ -863,6 +890,10 @@ int main(int argc, char** argv)
                 marks.push_back({"Bathhouse", {outfitters.door(0).x, outfitters.door(0).z}});
                 marks.push_back({"Pachinko", {outfitters.door(2).x, outfitters.door(2).z}});
                 marks.push_back({"Pawnshop", {outfitters.door(1).x, outfitters.door(1).z}});
+                if (const auto* t = lost.nearest(feet, hour, deck::tokyo::Lost::kSpotted); t && !wheel.driving())
+                    marks.push_back({"Something lying there", t->at});
+                if (lost.named())
+                    marks.push_back({"Police box", lost.box(feet)});
                 for (const auto& m : events.marks(hour))
                     marks.push_back({m.name, m.at});
                 marks.push_back({"The arches", {rooms.door(rooms.Den).x, rooms.door(rooms.Den).z}});
@@ -970,6 +1001,10 @@ int main(int argc, char** argv)
                     all = {{"pier", {deck::Trip::pier().x, 0, deck::Trip::pier().y}}, {"lender", lender.door()}, {"cards", rooms.door(rooms.Cards)}, {"den", rooms.door(rooms.Den)}, {"bathhouse", outfitters.door(0)}, {"pawnshop", outfitters.door(1)}, {"pachinko", outfitters.door(2)}};
                     if (const deck::tokyo::Parked* p = traffic.van())
                         all.push_back({"van", p->at});
+                    if (const auto* t = lost.nearest(feet, hour, 1e6f))
+                        all.push_back({"lost", {t->at.x, 0, t->at.y}});
+                    const glm::vec2 box = lost.box(feet);
+                    all.push_back({"police", {box.x, 0, box.y}});
                 }
                 for (const auto& [n, p] : all)
                     if (n == name) {

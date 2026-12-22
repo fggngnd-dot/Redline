@@ -14,6 +14,7 @@ bell. Ashore, a soaked suit keeps you off the launch.
 | `src/ship/WaveBook.h` | The barman's book |
 | `src/Attire.h` | How wet you are, the hired jacket, and what drink does to your aim |
 | `src/tokyo/Outfitters.h` | The bathhouse in Tsukiji and the pawnshop in Shimbashi |
+| `src/tokyo/Lost.h` | What people dropped in the storm: find it, pawn it, or hand it in |
 | `tests/RoomChecks.cpp` | `LoadedDeckRoomChecks`: no window, no graphics card |
 
 ## Keys
@@ -52,6 +53,16 @@ account for it he smells it. He has $2,500 to lose in a night.
 - About 75 s in the open in a full downpour soaks you, and past half wet the launch refuses you.
 - The bathhouse: $2, twenty minutes of the night, shuts at midnight. You come out dry.
 - The pawnshop: a dinner jacket for $15. It travels in oiled paper, so rain no longer matters.
+- The pawnshop also lends on what you find. Fourteen things lie beside the avenue lamps of
+  Ginza, Shimbashi and Tsukiji, in new places every night, more as it blows harder. The
+  compass shows one from 90 m. You can carry three. All fourteen come to $166: a way
+  back when the tables have cleaned you out, not a living.
+- The camera, the watch and the briefcase have a name in them. The pawnbroker won't take
+  those; a police box will, and there's a reward. Under the
+  [Pawnbroker Business Law of 1950](https://jahis.law.nagoya-u.ac.jp/lawdb/l/325a0158en) he
+  had to take your name and report anything suspicious. The sums are ours.
+- Pictures and tests: `--lost 0` to `13` stands you over one, `--carry 2,9` starts you with
+  some in hand, `--police` starts you near a police box. `LoadedDeckLostChecks` checks the rules.
 
 ## Pictures
 

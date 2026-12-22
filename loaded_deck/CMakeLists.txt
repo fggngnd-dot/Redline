@@ -50,7 +50,7 @@ add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Scrip
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
     src/tokyo/Beasts.cpp src/tokyo/Beasts.h src/tokyo/Cast.cpp src/tokyo/Cast.h src/tokyo/StreetProps.cpp src/tokyo/StreetProps.h src/tokyo/StreetLife.cpp src/tokyo/StreetLife.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
-    src/Attire.h src/tokyo/Outfitters.cpp src/tokyo/Outfitters.h src/tokyo/Happenings.cpp src/tokyo/Happenings.h src/ship/Floor.cpp src/ship/Floor.h src/ship/Regard.cpp src/ship/Regard.h
+    src/Attire.h src/tokyo/Outfitters.cpp src/tokyo/Outfitters.h src/tokyo/Lost.cpp src/tokyo/Lost.h src/tokyo/Happenings.cpp src/tokyo/Happenings.h src/ship/Floor.cpp src/ship/Floor.h src/ship/Regard.cpp src/ship/Regard.h
     src/ship/WaveBook.cpp src/ship/WaveBook.h src/ship/Gestures.cpp src/ship/Gestures.h
     src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
@@ -136,6 +136,10 @@ add_executable(LoadedDeckGaleChecks EXCLUDE_FROM_ALL tests/GaleChecks.cpp src/to
     src/People.cpp src/Sound.cpp)
 target_link_libraries(LoadedDeckGaleChecks PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeckGaleChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+# What's lying about the streets tonight, and what the pawnbroker says to it.
+add_executable(LoadedDeckLostChecks tests/LostChecks.cpp src/tokyo/Lost.cpp src/Hud.cpp)
+target_link_libraries(LoadedDeckLostChecks PRIVATE LoadedDeckCore)
 
 # People standing still stay where they're put, whichever captured stance they draw.
 add_executable(LoadedDeckStanceChecks tests/StanceChecks.cpp)

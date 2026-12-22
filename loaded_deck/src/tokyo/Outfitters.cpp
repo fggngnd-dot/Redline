@@ -403,7 +403,7 @@ bool Outfitters::use(const glm::vec3& feet, bool go, float& hour, Night& night, 
         if (!go || wear.jacket)
             return true;
         if (!night.pay(kHire))
-            night.say("\"Fifteen dollars, or leave me your watch.\" You haven't got a watch.");
+            night.say("\"Fifteen dollars, or leave me something.\" You've nothing he wants.");
         else {
             wear.jacket = true;
             m_dark = 1.2f;

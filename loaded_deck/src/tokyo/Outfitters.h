@@ -31,6 +31,7 @@ public:
 
     enum Which { Bath, Pawn, Parlour };
     static constexpr float kParlourShuts = 23.0f;
+    bool at(Which which, const glm::vec3& feet) const { return m_shops[which].at(feet); }
     glm::vec3 door(int which) const { return m_shops[which].door; }
     glm::vec3 out(int which) const { return m_shops[which].out; }
     void draw(const People& people, const glm::vec3& eye, float hour, float seconds, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights,

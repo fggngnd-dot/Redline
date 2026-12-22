@@ -257,6 +257,18 @@ void tramway(Placer& p, const Network& net)
 }
 } // namespace
 
+std::vector<glm::vec2> policeBoxes(const City& city)
+{
+    std::vector<glm::vec2> all;
+    for (int z = city.minCell.y; z <= city.maxCell.y; ++z)
+        for (int x = city.minCell.x; x <= city.maxCell.x; ++x)
+            if (const City::Cell* c = city.cell({x, z}))
+                for (const City::Set& s : c->sets)
+                    if (s.kind == PoliceBox)
+                        all.push_back({s.at.x, s.at.z});
+    return all;
+}
+
 void furnish(City& city, const Network& net)
 {
     Placer p{city};

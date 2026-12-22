@@ -168,6 +168,8 @@ void Awnings::update(float dt, const glm::vec3& eye, const glm::vec3& ahead, flo
             std::map<std::pair<int, int>, Patch> by;
             for (const Awning& a : *listed) {
                 const glm::vec3 m = a.wall.at((a.u0 + a.u1) * 0.5f, a.top, 0.5f);
+                if (std::any_of(built.begin(), built.end(), [&](const glm::vec3& d) { return glm::distance(glm::vec2(d.x, d.z), glm::vec2(m.x, m.z)) < 2.8f; }))
+                    continue;
                 One o;
                 o.a = a;
                 o.seed = uint32_t(int(m.x * 16.0f)) * 2654435761u ^ uint32_t(int(m.z * 16.0f)) * 40503u;

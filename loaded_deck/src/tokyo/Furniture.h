@@ -13,6 +13,7 @@ namespace deck::tokyo {
 
 // Fills the cells' sets, wires and blocks. Before the city is built.
 void furnish(City& city, const Network& net);
+std::vector<glm::vec2> policeBoxes(const City& city); // once furnished
 
 class StreetThings {
 public:

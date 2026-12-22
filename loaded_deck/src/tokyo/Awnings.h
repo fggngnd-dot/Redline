@@ -32,6 +32,7 @@ const std::vector<Awning>* awningsListed(redline::ChunkCoord c); // null until t
 class Awnings {
 public:
     explicit Awnings(const WindField& wind) : m_wind(wind) {}
+    std::vector<glm::vec3> built; // doors with a front of our own over the street's: no other shop's cloth there
     void again(); // a new night: all mended
     // Each frame, outdoors.
     void update(float dt, const glm::vec3& eye, const glm::vec3& ahead, float hour);
