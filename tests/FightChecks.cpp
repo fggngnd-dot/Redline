@@ -935,6 +935,7 @@ int main()
         const auto& stats = sim.fight().stats();
         // (the scenes above can leave Teo up on a roof: people put next to him there drop to the street)
         onTheStreet(sim);
+        std::vector<uint32_t> armed; // (everyone handed a pistol here gives it up after)
         auto gunman = [&](int rounds) -> Pedestrian* {
             calmFights(sim);
             sim.combat().take(combat::WeaponId::Pistol);
@@ -946,6 +947,7 @@ int main()
             sim.fight().setFighter(p->id, StyleId::Street, Temper::Hothead, 0.5f);
             p->carried = uint8_t(combat::WeaponId::Pistol);
             p->carriedRounds = rounds;
+            armed.push_back(p->id);
             run(sim, idle, 0.1f);
             return p;
         };
@@ -960,7 +962,9 @@ int main()
         int struggles = stats.gunStruggles;
         bool took = false;
         for (int attempt = 0; attempt < 3 && !took; ++attempt) {
-            Pedestrian* g = gunman(12);
+            // (an empty gun: a round going off here is reported to 911 a little later, and the stars
+            // and units that brings tear through the scenes after this one)
+            Pedestrian* g = gunman(0);
             if (!g)
                 break;
             grab();
@@ -992,9 +996,14 @@ int main()
             kept = !sim.combat().owned(combat::WeaponId::Pistol) && q && q->carried == uint8_t(combat::WeaponId::Pistol);
         }
         check(kept, "grab it and then do nothing: they tear it back", kept);
-        std::printf("    (shots that went off in the struggles: %d)\n", stats.struggleShots);
         calmFights(sim);
         sim.combat().take(combat::WeaponId::Pistol);
+        // The gunmen who tore theirs back would otherwise be the next scenes' brawlers, with a gun
+        // already in hand (and anyone grabbed in them a gun to struggle for, not a body to slam).
+        for (uint32_t id : armed)
+            if (Pedestrian* q = sim.pedestrians().find(id))
+                q->carried = 0;
+        sim.fight().clearPickups();
         // (he stays down on the street: people put next to him on that roof drop off it)
         run(sim, idle, 1.0f);
         sim.servicesEnabled = true;
