@@ -32,6 +32,7 @@ public:
     // A clear place to step out to, driver's side first.
     glm::vec3 door() const;
     float yaw() const;
+    JPH::BodyID body() const { return m_vehicle->body(); } // for the wind (Gale.h)
 
 private:
     const Garage& m_garage;

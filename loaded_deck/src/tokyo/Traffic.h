@@ -8,6 +8,8 @@
 
 #include <redline/physics/PhysicsWorld.h>
 
+#include <functional>
+
 namespace deck::tokyo {
 
 struct Parked {
@@ -39,6 +41,8 @@ public:
     const Parked* van() const; // where you left it; null while you drive it
 
     size_t moving() const { return m_cars.size(); }
+    // The wind on each: how far it has rolled (radians) and drifted (metres to its left). Gale.h.
+    std::function<glm::vec2(uint32_t id, Model, const glm::vec3& at, const glm::mat3& turn, float speed)> wind;
     // Who has stood still longer than that, and why; for the log.
     std::string stuck(float seconds, const glm::vec3& near = glm::vec3(0.0f), float within = 1e9f) const;
     // For sound: what is passing and how hard it's working.
