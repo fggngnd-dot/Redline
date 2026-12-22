@@ -89,6 +89,9 @@ private:
     int m_nextRow = 0;
     float m_banks = 0.0f;
     float m_lowDeck = 0.0f;
+    glm::vec2 m_aloft{4.0f, 0.6f}; // the wind aloft (m/s): anvils stream out downwind
+    // Storm towers in the map (cumulonimbus texels clumped, up to four) -> m_sky.storms, the anvils.
+    void findStorms();
 };
 
 // Water on the lens or windscreen while flying through cloud (clouds C4). Cloud droplets

@@ -162,6 +162,7 @@ struct FrameConstants {
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
     glm::vec4 twilight;        // Environment::twilight: set-sun horizon direction, warm band strength
     glm::vec4 screenFx;        // ScreenEffects fringe, flash, backdrop (TonemapPS; the draw constants are full)
+    glm::vec4 cloudStorms[4];  // Environment::cloudStorms: storm anvils (centre, radius, strength)
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -3215,6 +3216,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.skyZenith = env.skyZenith;
     fc.twilight = env.twilight;
     fc.screenFx = glm::vec4(screenEffects.fringe, screenEffects.flash, screenEffects.backdrop, 0.0f);
+    for (int i = 0; i < 4; ++i)
+        fc.cloudStorms[i] = env.cloudStorms[i];
     fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;

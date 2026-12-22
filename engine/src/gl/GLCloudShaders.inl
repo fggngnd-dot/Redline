@@ -30,6 +30,7 @@ uniform vec4 uCloudMapInfo; // xy: the map's corner (world X/Z), z: its size (m)
 uniform vec4 uCloudSky;     // xy: drift (m), z: the sun above the clouds, w: frame number
 uniform vec4 uCloudMarch;   // x: lowest base, y: highest top, z: steps, w: 1 = last frame's result can be used
 uniform vec2 uFullSize;     // the full-size picture (pixels)
+uniform vec4 uCloudStorms[4]; // storm anvils: centre x/z, radius, strength (Environment::cloudStorms)
 uniform vec4 uCloudGlow;    // rgb: the city's light on the cloud base at night (Environment::cloudCityGlow), a: cirrus amount
 layout(location = 0) out vec4 outLight; // rgb: light toward the camera, a: how much shows through
 layout(location = 1) out vec4 outDepth; // x: where the cloud starts (m), y: where it is mostly opaque
@@ -47,44 +48,78 @@ float cloudThickOf(vec4 w)
 
 // The cloud's big shape at p, before the detail noise frays it: density, and
 // h = height through the cloud (0 base .. 1 top), w = the weather there.
+// A storm's anvil (clouds C3): above ~9 km the storm towers' tops spread out flat against the
+// tropopause in one sheet, thick over the storm and thinning toward its edge, carried downwind
+// (uCloudStorms: centre, radius, strength; see Clouds.cpp). 0 outside the band.
+float cloudAnvilAt(vec3 p)
+{
+    if (p.y < 9000.0 || uCloudMarch.y < 9000.0) return 0.0;
+    float spread = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        vec4 s = uCloudStorms[k];
+        if (s.w > 0.0) spread = max(spread, s.w * (1.0 - smoothstep(s.z * 0.3, s.z, length(p.xz - s.xy))));
+    }
+    if (spread <= 0.0) return 0.0;
+    // Ragged lobes round its edge and a lumpy underside, not a disc.
+    vec4 pn = textureLod(uCloudPlace, p.xz / 30000.0 + 0.71, 0.0);
+    spread *= mix(0.55, 1.35, pn.r);
+    float bot = mix(10400.0, 9300.0, spread) + (pn.g - 0.5) * 900.0, top = mix(11400.0, 12300.0, spread);
+    return smoothstep(bot, bot + 350.0, p.y) * (1.0 - smoothstep(top - 300.0, top, p.y)) * smoothstep(0.05, 0.4, spread) * 0.8;
+}
+
 float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
 {
     w = cloudWeather(p.xz);
     h = 0.0;
+    float anv = cloudAnvilAt(p);
     float cover = w.r;
-    if (cover < 0.01) return 0.0;
     float type = w.g;
     float base = cloudBaseOf(w), thick = cloudThickOf(w);
     h = (p.y - base) / thick;
-    if (h <= 0.0 || h >= 1.0) return 0.0;
+    bool inLayer = cover >= 0.01 && h > 0.0 && h < 1.0; // inside this spot's own cloud layer
+    if (!inLayer) {
+        if (anv <= 0.0) return 0.0;
+        h = 0.92; // an anvil spreading out over the sky here: lit like a cloud's top
+    }
     vec2 q = p.xz - uCloudSky.xy;
-    vec4 pl = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale), 0.0);
-    float heaped = smoothstep(0.25, 0.5, type);
-    float cb = smoothstep(0.7, 1.0, type);
-    float pattern = mix(pl.g, pl.r, heaped);
-    float coverHere = clamp(cover + (pl.b - 0.5) * 1.2 * (1.0 - cover), 0.0, 1.0);
-    float cov = clamp((pattern - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
-    cov = max(cov, smoothstep(0.85, 1.0, cover));
-    cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
-    float hTop = mix(1.0, mix(0.2, 1.0, pow(cov, 1.3) * (0.55 + 0.45 * pl.b)), heaped * (1.0 - cb));
-    float rag = smoothstep(0.3, 0.75, pl.b) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
-    float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
-    float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
-    // Heaps are domes: higher up it takes more cover to still be cloud (see Clouds.cpp).
-    float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
-    float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
-    // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
-    // (High cloud quality only: one more lookup per sample.)
-    vec4 pl2 = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0);
-    if (uCloudPass.z > 0.5) depth = max(depth, (pl2.r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
-    // Each heap its own height and base, rounded shoulders, and a soft lower layer merging crowded heaps into banks (see Clouds.cpp).
-    float own = heaped * (1.0 - cb);
-    float topH = mix(1.0, mix(0.5, 1.0, smoothstep(0.1, 0.8, pl2.b)), own);
-    float hh = h / topH;
-    float lift = (pl.g * 0.1 + pl2.r * 0.1 + 0.07 * (1.0 - smoothstep(0.0, 1.5, depth))) * own;
-    float dome = clamp((min(depth, mix(depth, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh) * 0.8, 0.0, 1.0) * smoothstep(rag + lift, rag + lift + 0.06, h);
-    float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.0, 0.04, h) * heaped * (1.0 - cb) * 0.7;
-    float field = max(mix(cov * profile, max(dome, bank), heaped), anvil);
+    float heaped = 1.0, field = anv;
+    if (inLayer) {
+        vec4 pl = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale), 0.0);
+        heaped = smoothstep(0.25, 0.5, type);
+        float cb = smoothstep(0.7, 1.0, type);
+        float pattern = mix(pl.g, pl.r, heaped);
+        float coverHere = clamp(cover + (pl.b - 0.5) * 1.2 * (1.0 - cover), 0.0, 1.0);
+        float cov = clamp((pattern - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
+        cov = max(cov, smoothstep(0.85, 1.0, cover));
+        cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
+        float hTop = mix(1.0, mix(0.2, 1.0, pow(cov, 1.3) * (0.55 + 0.45 * pl.b)), heaped * (1.0 - cb));
+        float rag = smoothstep(0.3, 0.75, pl.b) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
+        float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
+        // Heaps are domes: higher up it takes more cover to still be cloud (see Clouds.cpp).
+        float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
+        float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
+        // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
+        // (High cloud quality only: one more lookup per sample.)
+        vec4 pl2 = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0);
+        if (uCloudPass.z > 0.5) depth = max(depth, (pl2.r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
+        // Each heap its own height and base, rounded shoulders, and a soft lower layer merging crowded heaps into banks (see Clouds.cpp).
+        float own = heaped * (1.0 - cb);
+        float topH = mix(1.0, mix(0.5, 1.0, smoothstep(0.1, 0.8, pl2.b)), own);
+        float hh = h / topH;
+        float lift = (pl.g * 0.1 + pl2.r * 0.1 + 0.07 * (1.0 - smoothstep(0.0, 1.5, depth))) * own;
+        float dome = clamp((min(depth, mix(depth, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh) * 0.8, 0.0, 1.0) * smoothstep(rag + lift, rag + lift + 0.06, h);
+        float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.0, 0.04, h) * heaped * (1.0 - cb) * 0.7;
+        // Storm towers (C3): a column narrowing a little with height out of a broad low base, its sides
+        // carved by the billows below (not one smooth tube); the anvil above is cloudAnvilAt.
+        float cbr = smoothstep(0.6, 1.0, type);
+        // Big bulges on its sides from a coarse look at the billows (only in storms: one more lookup).
+        vec4 ln = cb > 0.0 ? textureLod(uCloudShape, vec3(q.x, p.y * 0.8, q.y) / 2600.0, 0.0) : vec4(0.6);
+        float lumps = ln.r * 0.6 + ln.g * 0.4; // ~1 km swellings with ~600 m bulges on them
+        float towerF = clamp((cbr + (lumps - 0.6) * 1.6 - 0.1 - 0.25 * h) * 2.5, 0.0, 1.0);
+        float baseF = clamp(depth * 0.6 - h * 6.0, 0.0, 1.0);
+        dome = mix(dome, max(towerF, baseF) * smoothstep(rag, rag + 0.06, h), cb);
+        field = max(mix(cov * profile, max(dome, bank), heaped), anv);
+    }
     if (field <= 0.0) return 0.0;
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
     // Heaps take their outline from the big lobes; decks keep the even mix.

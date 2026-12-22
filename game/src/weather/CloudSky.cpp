@@ -104,10 +104,13 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
     glm::vec2 aloft = glm::vec2(here.wind.x, here.wind.z) * 2.0f;
     if (glm::length(aloft) < 3.0f)
         aloft = glm::vec2(4.0f, 0.6f);
+    m_aloft = aloft;
     m_sky.drift += aloft * std::clamp(dt, 0.0f, 0.25f);
     m_sky.drift = glm::mod(m_sky.drift + 1.0e6f, redline::clouds::kPlacementTile * 64.0f) - 1.0e6f; // stays precise
     m_sky.time = time;
     env.cloudDrift = m_sky.drift;
+    for (int i = 0; i < 4; ++i)
+        env.cloudStorms[i] = m_sky.storms[i];
     env.cloudSun = cloudSunFor(sunAbove, env);
     // Night: the city's street and window light (warm sodium mixed with white LED) bounces off
     // the cloud base. Snow on the ground bounces far more of it back up: measured overcast
@@ -164,6 +167,7 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
         m_map = m_building;
         m_range = m_map.heightRange();
         m_nextRow = 0;
+        findStorms();
         renderer.setCloudMap(m_map);
     }
 }
@@ -185,6 +189,7 @@ void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
     m_map = m_building;
     m_range = m_map.heightRange();
     m_nextRow = 0;
+    findStorms();
 }
 
 void CloudSky::clear(redline::Renderer& renderer)
@@ -246,6 +251,51 @@ float cloudBuffet(float density, float speed)
     const float inCloud = std::clamp(density / 0.4f, 0.0f, 1.0f);
     const float fast = std::clamp((speed - 8.0f) / 60.0f, 0.0f, 1.0f);
     return (0.06f + 0.3f * inCloud) * (0.4f + 0.6f * fast);
+}
+
+void CloudSky::findStorms()
+{
+    // Storm towers are the cumulonimbus texels (type near 1). Clump them greedily: the strongest
+    // texel left, everything storm-like within 4 km of it is that storm; up to four storms.
+    for (glm::vec4& s : m_sky.storms)
+        s = glm::vec4(0.0f);
+    if (!m_map.valid())
+        return;
+    const int n = m_map.size;
+    const float cell = m_map.extent / float(n);
+    std::vector<float> cb(size_t(n) * n, 0.0f);
+    for (int i = 0; i < n * n; ++i) {
+        const uint8_t* t = &m_map.rgba[size_t(i) * 4];
+        const float type = float(t[1]) / 255.0f;
+        cb[size_t(i)] = t[0] > 2 ? std::clamp((type - 0.7f) / 0.3f, 0.0f, 1.0f) : 0.0f;
+    }
+    const glm::vec2 down = glm::length(m_aloft) > 0.1f ? glm::normalize(m_aloft) : glm::vec2(1.0f, 0.0f);
+    const int reach = int(std::ceil(4000.0f / cell));
+    for (int k = 0; k < 4; ++k) {
+        int best = -1;
+        for (int i = 0; i < n * n; ++i)
+            if (cb[size_t(i)] > 0.5f && (best < 0 || cb[size_t(i)] > cb[size_t(best)]))
+                best = i;
+        if (best < 0)
+            break;
+        const int bx = best % n, bz = best / n;
+        glm::vec2 sum(0.0f);
+        float weight = 0.0f, strength = 0.0f;
+        for (int z = std::max(bz - reach, 0); z <= std::min(bz + reach, n - 1); ++z)
+            for (int x = std::max(bx - reach, 0); x <= std::min(bx + reach, n - 1); ++x) {
+                float& c = cb[size_t(z) * n + x];
+                if (c <= 0.2f)
+                    continue;
+                sum += glm::vec2(float(x), float(z)) * c;
+                weight += c;
+                strength = std::max(strength, c);
+                c = 0.0f;
+            }
+        const glm::vec2 centre = m_map.origin + (sum / weight + 0.5f) * cell;
+        const float tower = std::sqrt(weight * cell * cell / 3.14159f); // the tower's radius
+        // The anvil: carried downwind, several times wider than the tower.
+        m_sky.storms[k] = glm::vec4(centre + down * (1.2f * tower + 2500.0f), tower + 7000.0f, strength);
+    }
 }
 
 } // namespace sandbox::weather

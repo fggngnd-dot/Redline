@@ -99,6 +99,9 @@ struct Environment {
     glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
     float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
+    // Storm anvils (clouds C3): up to four, xy the anvil's centre (world x/z, downwind of its
+    // tower), z its radius (m), w strength (0 = none). Set by the game (weather/CloudSky).
+    glm::vec4 cloudStorms[4]{};
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain

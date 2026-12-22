@@ -94,6 +94,7 @@ float thickness(const glm::vec4& texel);   // m from base to top
 struct Sky {
     glm::vec2 drift{0.0f}; // m the clouds have moved with the wind (x east, y = world z)
     float time = 0.0f;     // s, for the slow boil of the shape
+    glm::vec4 storms[4]{}; // storm anvils: centre x/z, radius, strength (Environment::cloudStorms)
 };
 
 // Cloud density at p (world metres): 0 clear air .. ~1.5 the heart of a storm.

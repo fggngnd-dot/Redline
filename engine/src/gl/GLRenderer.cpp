@@ -347,6 +347,8 @@ void GLRenderer::drawCloudShadow(const Environment& env, const CameraView& camer
     sh.set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, 0.0f));
     sh.set("uCloudMarch", glm::vec4(range.x, range.y, 0.0f, 0.0f));
     sh.set("uShadowArea", glm::vec4(corner, kCloudShadowArea, 0.0f));
+    for (int i = 0; i < 4; ++i)
+        sh.set(("uCloudStorms[" + std::to_string(i) + "]").c_str(), env.cloudStorms[i]); // anvils shade the ground too
     drawFullscreen();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
@@ -400,6 +402,8 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
     m_cloudShader->set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u)));
     m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, env.cloudCirrus));
+    for (int i = 0; i < 4; ++i)
+        m_cloudShader->set(("uCloudStorms[" + std::to_string(i) + "]").c_str(), env.cloudStorms[i]);
     static const float kSteps[4] = {48.0f, 72.0f, 110.0f, 160.0f};
     m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
