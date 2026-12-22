@@ -12,6 +12,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "timetravel/PeriodClothes.h"
+
 namespace sandbox {
 
 using namespace redline::physics;
@@ -21,6 +23,7 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
     const auto t0 = std::chrono::steady_clock::now();
     m_looks.clear();
     m_tier = tier;
+    m_year = dressYear();
     size_t full = 0, light = 0;
     int clothed = 0;
     for (const PedLook& l : dressedLooks(tier)) {
