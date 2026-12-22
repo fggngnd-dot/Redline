@@ -54,7 +54,9 @@ aircraft have somewhere to go:
   of stepped limestone, its red beacon and globe glowing at night), **Bankers' Hall** (orange brick,
   two uneven spires), **Spire Center** (185 m of granite under twin spires) and, up the avenue at the
   uptown centre, the **Gilded Building** under its green-tile roof (`World::placeDebtroitLandmarks`,
-  `Landmarks.cpp`).
+  `Landmarks.cpp`). Its waterfront is a concrete seawall with a rail, not a beach: the walk
+  stands about a metre over the water and the lake is deep right at the wall (`World::seawall`,
+  `seawall()` in `GroundMeshes.cpp`).
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

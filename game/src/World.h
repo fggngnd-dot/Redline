@@ -338,6 +338,16 @@ public:
     // A state beside Kaskaw (Misery, Mittengan): its own ground, nothing of Kaskaw's on it.
     // Debtroit's waterfront at the foot of Main Line Avenue, its two squares up the avenue.
     glm::vec2 cityFront() const { return m_cityFront; }
+    // Where a city's shore is a seawall (Debtroit's waterfront), 0..1: no beach there, deep
+    // water at the wall (StateGround, GroundMeshes seawall()).
+    float seawall(glm::vec2 p) const
+    {
+        if (m_s.state != states::State::Mittengan)
+            return 0.0f;
+        const float dx = p.x - 4600.0f, dz = p.y - 7950.0f, d = std::sqrt(dx * dx + dz * dz);
+        const float t = d >= 2000.0f ? 0.0f : d <= 1700.0f ? 1.0f : (2000.0f - d) / 300.0f;
+        return t * t * (3.0f - 2.0f * t);
+    }
     glm::vec2 foundersSquare() const { return m_cityFront + glm::vec2(0.0f, -420.0f); }
     glm::vec2 circusPark() const { return m_cityFront + glm::vec2(0.0f, -1250.0f); }
     bool neighbourState() const { return !m_springfield && m_s.state != states::State::Kaskaw; }

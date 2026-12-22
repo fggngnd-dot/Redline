@@ -260,8 +260,11 @@ public:
     float height(glm::vec2 p, float coast) const override
     {
         const uint32_t s = m_seed + 5100u;
+        // Debtroit's waterfront is a seawall, not a beach: deep water right at the wall, the land
+        // level to the edge (World::seawall draws the wall).
+        const float wall = smooth(2000.0f, 1700.0f, glm::distance(p, glm::vec2(4600.0f, 7950.0f)));
         if (coast < 0.0f)
-            return seaFloor(coast, 0.012f); // wide sandy shelves
+            return glm::mix(seaFloor(coast, 0.012f), std::min(seaFloor(coast, 0.012f), -6.0f + coast * 0.01f), wall); // wide sandy shelves
         const bool upper = p.y < -6700.0f;
         const float rise = smooth(0.0f, 380.0f + 700.0f * fbm(p / 2800.0f, s, 3), coast);
         float h;
@@ -291,8 +294,9 @@ public:
                 h = std::max(h, glm::mix(h, bluff + 120.0f * big * (0.15f + 0.85f * crest) * band, west));
             }
         }
-        // Shelving beaches.
+        // Shelving beaches (none along Debtroit's seawall: level ground right to the edge).
         h = std::min(h, 0.25f + coast * 0.05f + std::max(0.0f, coast - 90.0f) * 0.5f);
+        h = glm::mix(h, std::max(h, 1.3f), wall); // (a walk ~1.3 m over the water)
         // Shallow side valleys off the rivers (not through the dunes).
         h = carveCreeks(p, h, 1.0f, 0.7f);
         // Shallow river valleys and their beds.

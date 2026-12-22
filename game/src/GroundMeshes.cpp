@@ -98,7 +98,7 @@ float sandAt(const World& w, glm::vec2 p, float h)
     // Inland dunes (Island::dune): bare where they blow, sandy under the pines.
     if (const float d = isl.dune(p); d > 0.0f)
         sand = std::max(sand, d < 0.55f ? 0.3f * d / 0.55f : 0.3f + 0.7f * smooth(0.55f, 0.8f, d));
-    return sand;
+    return sand * (1.0f - w.seawall(p)); // (no beach along a city's seawall)
 }
 
 // Fields: the open, gentle, low country is farmed in a patchwork of fields a
@@ -834,6 +834,78 @@ bool elStationAt(const World& w, int bx, int bz, int axis)
     return straight && kind == RoadKind::Street && hashOf(w.settings().seed, 909, legacyBlock(bx), legacyBlock(bz), axis) % 5 == 0;
 }
 
+// Debtroit's seawall (World::seawall): a concrete wall along the shore's line, its face from
+// below the water to a coping at the walk's edge, with a rail along the top close up. Traced in
+// this block's cell from the shore's zero line (marching squares, every 3 m).
+void seawall(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
+{
+    const float pitch = w.pitch();
+    const glm::vec2 lo = w.origin() + glm::vec2(float(bx), float(bz)) * pitch;
+    const glm::vec2 mid = lo + glm::vec2(pitch * 0.5f);
+    const Island& isl = w.island();
+    if (w.seawall(mid) < 0.5f || std::abs(isl.shoreDistance(mid)) > pitch)
+        return;
+    const float step = far ? 6.0f : 3.0f;
+    const int n = int(std::ceil(pitch / step));
+    std::vector<float> d(size_t(n + 1) * size_t(n + 1));
+    for (int j = 0; j <= n; ++j)
+        for (int i = 0; i <= n; ++i)
+            d[size_t(j) * size_t(n + 1) + size_t(i)] = isl.shoreDistance(lo + glm::vec2(float(i), float(j)) * step);
+    const float foot = -6.0f, coping = 0.7f;
+    const glm::vec3 concrete{0.7f, 0.69f, 0.66f}, rail{0.12f, 0.13f, 0.14f};
+    mb.texture = surfaces().concreteWall;
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            const float v[4] = {d[size_t(j) * size_t(n + 1) + size_t(i)], d[size_t(j) * size_t(n + 1) + size_t(i + 1)],
+                                d[size_t(j + 1) * size_t(n + 1) + size_t(i + 1)], d[size_t(j + 1) * size_t(n + 1) + size_t(i)]};
+            const glm::vec2 q[4] = {lo + glm::vec2(float(i), float(j)) * step, lo + glm::vec2(float(i + 1), float(j)) * step,
+                                    lo + glm::vec2(float(i + 1), float(j + 1)) * step, lo + glm::vec2(float(i), float(j + 1)) * step};
+            glm::vec2 cut[2];
+            int nc = 0;
+            for (int e = 0; e < 4 && nc < 2; ++e) {
+                const float a = v[e], b = v[(e + 1) % 4];
+                if ((a >= 0.0f) != (b >= 0.0f))
+                    cut[nc++] = glm::mix(q[e], q[(e + 1) % 4], a / (a - b));
+            }
+            if (nc < 2 || glm::distance(cut[0], cut[1]) < 0.05f)
+                continue;
+            // Face out to the water: the side the shore distance falls toward.
+            const glm::vec2 along = glm::normalize(cut[1] - cut[0]);
+            glm::vec2 out(-along.y, along.x);
+            if (isl.shoreDistance((cut[0] + cut[1]) * 0.5f + out) > isl.shoreDistance((cut[0] + cut[1]) * 0.5f - out))
+                out = -out;
+            const glm::vec2 a0 = cut[0], a1 = cut[1], b0 = a0 - out * coping, b1 = a1 - out * coping;
+            // The coping sits a little over the walk behind it, at each end.
+            const float t0 = std::max(groundAt(w, b0 - out * 0.5f), 0.4f) + 0.2f, t1 = std::max(groundAt(w, b1 - out * 0.5f), 0.4f) + 0.2f;
+            auto P = [](glm::vec2 p, float y) { return glm::vec3(p.x, y, p.y); };
+            const glm::vec3 n3(out.x, 0.0f, out.y);
+            // The face, then the coping's top.
+            glm::vec3 f[4] = {P(a0, foot), P(a1, foot), P(a1, t1), P(a0, t0)};
+            const bool flip = glm::dot(glm::cross(f[1] - f[0], f[2] - f[0]), n3) < 0.0f;
+            if (flip)
+                std::swap(f[1], f[3]);
+            mb.quad(f[0], f[1], f[2], f[3], concrete, Material::Concrete);
+            glm::vec3 t[4] = {P(a0, t0), P(a1, t1), P(b1, t1), P(b0, t0)};
+            if (glm::cross(t[1] - t[0], t[2] - t[0]).y < 0.0f)
+                std::swap(t[1], t[3]);
+            mb.quad(t[0], t[1], t[2], t[3], concrete * 1.05f, Material::Concrete);
+            // The back of the coping down into the walk (hides any gap to the ground).
+            glm::vec3 k[4] = {P(b0, t0 - 0.6f), P(b1, t1 - 0.6f), P(b1, t1), P(b0, t0)};
+            if (glm::dot(glm::cross(k[1] - k[0], k[2] - k[0]), -n3) < 0.0f)
+                std::swap(k[1], k[3]);
+            mb.quad(k[0], k[1], k[2], k[3], concrete * 0.95f, Material::Concrete);
+            if (!far) {
+                // The rail: a post at each cut and a top rail between.
+                const glm::vec2 r0 = a0 - out * 0.3f, r1 = a1 - out * 0.3f;
+                mb.box(P(r0, t0) - glm::vec3(0.04f, 0.0f, 0.04f), P(r0, t0 + 1.05f) + glm::vec3(0.04f, 0.0f, 0.04f), rail, Material::Metal);
+                const glm::vec3 up{0.0f, 0.05f, 0.0f};
+                glm::vec3 r[4] = {P(r0, t0 + 1.0f), P(r1, t1 + 1.0f), P(r1, t1 + 1.0f) + up, P(r0, t0 + 1.0f) + up};
+                mb.quad(r[0], r[1], r[2], r[3], rail, Material::Metal);
+                mb.quad(r[1], r[0], r[3], r[2], rail, Material::Metal);
+            }
+        }
+}
+
 void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
 {
     const WorldSettings& s = w.settings();
@@ -915,6 +987,7 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             }
         }
     }
+    seawall(mb, w, bx, bz, far);
     mb.texture = -1;
 }
 
