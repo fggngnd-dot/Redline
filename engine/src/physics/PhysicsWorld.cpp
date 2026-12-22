@@ -347,7 +347,7 @@ RayHit PhysicsWorld::castBullet(const glm::vec3& from, const glm::vec3& to, cons
     return out;
 }
 
-float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly) const
+float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly, glm::vec3* normal) const
 {
     JPH::SphereShape sphere(radius);
     sphere.SetEmbedded();
@@ -359,7 +359,13 @@ float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float
     const QueryBroadFilter broad(staticOnly);
     const QueryLayerFilter layers(staticOnly);
     m_system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector, broad, layers);
-    return collector.HadHit() ? std::clamp(collector.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
+    if (!collector.HadHit())
+        return 1.0f;
+    if (normal) {
+        const JPH::Vec3 axis = collector.mHit.mPenetrationAxis;
+        *normal = axis.LengthSq() > 1e-12f ? -toGlm(axis.Normalized()) : glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+    return std::clamp(collector.mHit.mFraction, 0.0f, 1.0f);
 }
 
 size_t PhysicsWorld::bodyCount() const

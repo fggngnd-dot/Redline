@@ -115,7 +115,8 @@ public:
     // Sweeps a sphere from `from` to `to` against the static world. Returns
     // how far it got (0..1) before touching something. Used to keep the
     // camera out of walls. `staticOnly` false: cars, wrecks and props count too.
-    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly = true) const;
+    // `normal`: if given and something was hit, the contact normal (pointing back at the sphere).
+    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly = true, glm::vec3* normal = nullptr) const;
 
     // Collisions since the last call where something heavier than
     // `impactMinMass` (a car) hit anything at more than impactMinSpeed.

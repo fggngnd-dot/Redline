@@ -339,6 +339,67 @@ int main(int argc, char** argv)
         check(heard("roadblock"), "it went out on the radio", 0);
     }
 
+    if (scene("Cut off ahead (chase roles)")) {
+        startAt(14.0f);
+        sim.reportPlayer(3);
+        sim.godMode = true;
+        services.arrests = false;
+        const auto before = services.chaseStats();
+        int maxIntercepting = 0, maxParallel = 0, maxChasing = 0, lastPlans = services.chaseStats().plans;
+        glm::vec2 way = dir;
+        glm::vec2 from = lane;
+        const glm::vec2 start = streets::junctionCentre(*world, road.lx, road.lz);
+        const float length = float(road.blocks) * world->pitch() - 30.0f;
+        for (int leg = 0; leg < 10; ++leg) {
+            run(sim, 45.0f, Driver{sim, from, way, 16.0f}, [&] {
+                if (sim.playerCar())
+                    services.wanted().sighting(sim.playerCar()->current.position, sim.time(), {});
+                int ic = 0, pa = 0, ch = 0;
+                for (const auto& u : services.units()) {
+                    ic += u->chaseRole == ServiceUnit::ChaseRole::Intercept;
+                    pa += u->chaseRole == ServiceUnit::ChaseRole::Parallel;
+                    ch += u->phase == ServiceUnit::Phase::Pursuit &&
+                          (u->chaseRole == ServiceUnit::ChaseRole::Lead || u->chaseRole == ServiceUnit::ChaseRole::Follow);
+                }
+                maxIntercepting = std::max(maxIntercepting, ic);
+                maxParallel = std::max(maxParallel, pa);
+                // (Counted just after each re-plan: a car that has only just caught up chases
+                // until the next one, a second at most.)
+                if (services.chaseStats().plans != lastPlans) {
+                    lastPlans = services.chaseStats().plans;
+                    maxChasing = std::max(maxChasing, ch);
+                }
+                const glm::vec3 p = sim.playerCar() ? sim.playerCar()->current.position : home;
+                const float along = glm::dot(glm::vec2(p.x, p.z) - start, dir);
+                return way == dir ? along > length : along < 30.0f;
+            });
+            const auto& st = services.chaseStats();
+            if (st.inPlace > before.inPlace && st.parallels > before.parallels && (st.joined > before.joined || leg >= 5))
+                break;
+            way = -way;
+            from = start + rightOf(way) * streets::laneOffset(*world);
+            const glm::vec3 p = sim.playerCar() ? sim.playerCar()->current.position : home;
+            const float along = std::clamp(glm::dot(glm::vec2(p.x, p.z) - start, dir), 20.0f, length);
+            const glm::vec2 q = from + dir * along;
+            sim.spawnPlayerInCar(0, {q.x, world->groundHeight(q) + 0.6f, q.y}, std::atan2(way.x, way.y));
+        }
+        services.arrests = true;
+        sim.godMode = false;
+        const auto& st = services.chaseStats();
+        std::printf("    intercepts %d (in place %d, pulled out after him %d, late %d, called off %d), parallels %d, most at once: %d cutting off, %d parallel, %d chasing; "
+                    "%d plans, slowest %.2f ms\n",
+                    st.intercepts - before.intercepts, st.inPlace - before.inPlace, st.joined - before.joined, st.late - before.late, st.called - before.called,
+                    st.parallels - before.parallels, maxIntercepting, maxParallel, maxChasing, st.plans - before.plans, double(st.worstPlanMs));
+        check(st.intercepts > before.intercepts, "cars on their way went to cut him off at a junction ahead", st.intercepts - before.intercepts);
+        check(st.inPlace > before.inPlace, "and got there first, waiting in the side street", st.inPlace - before.inPlace);
+        // (Whether he then comes through that junction is up to the driving: it's reported, not required.)
+        std::printf("    pulled out after him as he came through: %d\n", st.joined - before.joined);
+        check(st.parallels > before.parallels, "someone kept level a street over", st.parallels - before.parallels);
+        check(maxChasing <= 3, "no conga line: at most three right behind him", maxChasing);
+        check(heard("Cutting him off") || heard("beat him to") || heard("heading him off"), "it went out on the radio", 0);
+        check(st.worstPlanMs < 25.0f, "planning stays cheap (slowest plan, ms, route fields included)", st.worstPlanMs);
+    }
+
     if (scene("Boxed in")) {
         startAt(45.0f);
         sim.godMode = true; // (a hard knock on the way mustn't send him to hospital before the arrest)

@@ -16,7 +16,9 @@
 // Run RedlineTrafficStopChecks; it prints what happened and returns non-zero
 // if any check failed.
 
+#include "Pedestrians.h"
 #include "Simulation.h"
+#include "fight/FightSystem.h"
 #include "Streets.h"
 #include "World.h"
 #include "services/TrafficLaw.h"
@@ -215,6 +217,9 @@ int main()
 
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
+    // Strangers squaring up on the street would pull the officers off the
+    // stop to break it up: not what these scenes check.
+    sim.fight().ambient = false;
     run(sim, 6.0f, idleInput);
     const glm::vec3 home = sim.player().feet();
 
@@ -373,6 +378,30 @@ int main()
               "the stop became a chase", int(services.trafficStop().phase));
     }
 
+    // When an arrest doesn't happen: who was there and what they were doing
+    // (the stop's phase, every officer near Teo), so a CI log says why.
+    auto explainNoCuffs = [&]() {
+        const auto& st = services.trafficStop();
+        const glm::vec3 me = sim.player().feet();
+        std::printf("    no cuffs: phase %d for %.1f s, cuffing %.1f, Teo at %.1f %.1f %s\n", int(st.phase), double(st.phaseTime),
+                    double(st.cuffing), double(me.x), double(me.z), sim.playerCar() ? "in a car" : "on foot");
+        for (const auto& c : sim.cars().cars()) {
+            const glm::vec3 cp = c->current.position;
+            const glm::vec3 f = c->current.rotation * glm::vec3(0, 0, 1);
+            if (glm::length(glm::vec2(cp.x - me.x, cp.z - me.z)) < 20.0f)
+                std::printf("      car %u model %d at %.1f %.1f fwd %.2f %.2f driven %d\n", c->id, c->model, double(cp.x), double(cp.z), double(f.x), double(f.z), c->driven ? 1 : 0);
+        }
+        for (const auto& p : sim.pedestrians().people()) {
+            const float d = glm::length(glm::vec2(p->position.x - me.x, p->position.z - me.z));
+            if (d > 40.0f || (p->role != Pedestrian::Role::Officer && d > 6.0f))
+                continue;
+            std::printf("      %s %.1f m: state %d at %.1f %.1f goal %d %.1f %.1f action %d\n",
+                        p->role == Pedestrian::Role::Officer ? "officer" : "person", double(d), int(p->state),
+                        double(p->position.x), double(p->position.z), p->orders.hasGoal ? 1 : 0, double(p->orders.goal.x),
+                        double(p->orders.goal.y), int(p->orders.action));
+        }
+    };
+
     std::printf(" A felony stop in a stolen car:\n");
     {
         g_heard.clear();
@@ -395,6 +424,8 @@ int main()
         sim.update(out, Simulation::kStep);
         const float took = run(sim, 120.0f, idleInput, [&] { return sim.busted(); });
         check(sim.busted(), "cuffed and taken in", took);
+        if (!sim.busted())
+            explainNoCuffs();
         run(sim, 2.0f, idleInput);
         const int bail = sim.takeBail();
         check(bail >= 500, "booked with bail to pay", bail);
@@ -422,9 +453,47 @@ int main()
         sim.update(out, Simulation::kStep);
         const float took = run(sim, 60.0f, idleInput, [&] { return sim.busted(); });
         check(sim.busted(), "out of the car: cuffed and taken in", took);
+        if (!sim.busted())
+            explainNoCuffs();
         check(services.lastVerdictAt() > asked && services.lastVerdict().kind == law::Verdict::Kind::Arrest, "arrested for driving under the influence",
               int(services.lastVerdict().kind));
         std::printf("    charge: %s\n", services.lastVerdict().reason.c_str());
+    }
+
+    std::printf(" Drunk again, and the officer at the window gets knocked down (his partner takes over):\n");
+    {
+        g_heard.clear();
+        run(sim, 12.0f, idleInput, [&] { return !sim.busted(); });
+        services.standDown();
+        services.wanted().clear();
+        services.record().clear();
+        sim.dropPlayerAt(home.x, home.z, 0.0f);
+        run(sim, 2.0f, idleInput);
+        sim.body().devCommand("drunk 6");
+        startAt(10.0f);
+        const float asked = sim.time();
+        services.requestTrafficStop(false);
+        run(sim, 90.0f, brakeInput, [&] { return services.trafficStop().phase == TrafficStop::Phase::StepOut; });
+        check(services.trafficStop().phase == TrafficStop::Phase::StepOut, "step out of the car", int(services.trafficStop().phase));
+        SimInput out;
+        out.enterExit = true;
+        sim.update(out, Simulation::kStep);
+        run(sim, 1.0f, idleInput);
+        // Something knocks the contact officer flat (in CI: a car rolling into him).
+        bool knocked = false;
+        for (const auto& u : services.units())
+            if (u->id == services.trafficStop().unit && !u->crew.empty())
+                if (Pedestrian* o = const_cast<PedestrianSystem&>(sim.pedestrians()).find(u->crew[0])) {
+                    const_cast<PedestrianSystem&>(sim.pedestrians()).injure(*o, glm::vec3(0.0f, 0.0f, 3.0f), 1.0f);
+                    knocked = true;
+                }
+        check(knocked, "the officer at the window is knocked down", knocked);
+        const float took = run(sim, 60.0f, idleInput, [&] { return sim.busted(); });
+        check(sim.busted(), "his partner (or he, back on his feet) still cuffs him", took);
+        if (!sim.busted())
+            explainNoCuffs();
+        check(services.lastVerdictAt() > asked && services.lastVerdict().kind == law::Verdict::Kind::Arrest, "arrested for driving under the influence",
+              int(services.lastVerdict().kind));
     }
 
     std::printf("\n%s (%d failed)\n", g_failures ? "SOME CHECKS FAILED" : "all traffic stop checks passed", g_failures);

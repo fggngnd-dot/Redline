@@ -414,6 +414,26 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             out.push_back({gun, r, grip});
             if (sim.time() - p.orders.lastShot < 0.06f)
                 out.push_back({m_flash.get(), r, grip + r * (soldier ? m_rifleMuzzle : m_pistolMuzzle)});
+            // Searching in the dark: the weapon light on, sweeping where they look
+            // (the same cone that clears the search map and shows on the minimap).
+            if (lights) {
+                if (const EmergencyServices::SearchEye* se = sim.services().searchEyeOf(p.id); se && se->torch) {
+                    const glm::vec3 lens = grip + r * (soldier ? m_rifleMuzzle : m_pistolMuzzle);
+                    redline::LocalLight beam;
+                    beam.position = lens;
+                    beam.direction = glm::normalize(glm::vec3(se->fan.dir.x, -0.16f, se->fan.dir.y));
+                    beam.radius = se->fan.range;
+                    beam.color = glm::vec3(1.0f, 0.97f, 0.9f) * 55.0f;
+                    beam.cosOuter = std::cos(se->fan.halfAngle * 0.75f);
+                    beam.cosInner = std::cos(se->fan.halfAngle * 0.35f);
+                    lights->push_back(beam);
+                    redline::LocalLight glow; // the lens itself, and a little spill on the officer
+                    glow.position = lens;
+                    glow.radius = 1.6f;
+                    glow.color = glm::vec3(1.0f, 0.97f, 0.9f) * 3.0f;
+                    lights->push_back(glow);
+                }
+            }
         }
         if (p.role == Pedestrian::Role::Firefighter && p.orders.action == A::Hose && p.orders.hasFace) {
             // A stream of water from the nozzle at the hip, arcing onto the fire.

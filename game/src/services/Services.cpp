@@ -97,6 +97,12 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_structureFires.clear();
     m_incidents.clear();
     m_crew.clear();
+    if (m_brain)
+        m_brain->clear();
+    m_sideKnows = {};
+    m_search.stop();
+    m_searchers.clear();
+    m_searchEyes.clear();
     m_downSince.clear();
     m_patients.clear();
     m_wanted.clear();
@@ -129,6 +135,12 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
 void EmergencyServices::standDown()
 {
     m_wanted.clear();
+    if (m_brain)
+        m_brain->clear();
+    m_sideKnows = {};
+    m_search.stop();
+    m_searchers.clear();
+    m_searchEyes.clear();
     m_fledActive = false;
     if (m_stop.active())
         endStop(nullptr, m_time);
@@ -982,14 +994,24 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
             continue;
         }
         const glm::vec2 to = glm::normalize(xz(player.chest - e.at) + glm::vec2(1e-4f));
-        const bool inView = dist < 4.0f || glm::dot(to, e.facing) > (e.onFoot ? -0.1f : -0.6f);
+        // On foot: a real field of view. Straight ahead (60 degrees either side) they
+        // pick you out at full speed; out of the corner of the eye (to 100 degrees)
+        // only movement catches it, at a third of the rate. Cars: the whole crew's windows.
+        const float facing = glm::dot(to, e.facing);
+        const bool central = dist < 4.0f || facing > (e.onFoot ? 0.5f : -0.6f);
+        const bool inView = central || (e.onFoot && facing > -0.17f);
         if (!inView || player.hidden || !canSee(physics, e.at, player.chest)) {
             cs.spotted = std::max(0.0f, cs.spotted - dt);
             continue;
         }
+        float seenAs = vis;
+        // A flashlight beam on you at night: lit up, whatever the shadows.
+        if (const SearchEye* se = e.onFoot ? searchEyeOf(e.id) : nullptr; se && se->torch && dist < se->fan.range && facing > 0.9f)
+            seenAs = std::max(seenAs, 1.0f);
+        const float edge = central ? 1.0f : 0.33f * std::clamp(glm::length(xz(player.velocity)) / 2.0f, 0.2f, 1.0f);
         // Already on to you: they keep you in sight. Otherwise it takes a moment to be sure.
         const bool following = time - cs.lastSaw < 2.0f || m_wanted.hot(time);
-        cs.spotted += dt * (following ? 4.0f * std::max(vis, 0.35f) : match * (1.6f - dist / range) * std::max(vis, 0.1f));
+        cs.spotted += dt * edge * (following ? 4.0f * std::max(seenAs, 0.35f) : match * (1.6f - dist / range) * std::max(seenAs, 0.1f));
         if (cs.spotted > 0.8f) {
             cs.spotted = 1.0f;
             cs.lastSaw = time;
@@ -1037,6 +1059,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     const bool wasActive = m_wanted.active();
     const int starsBefore = m_wanted.stars();
     watch(physics, traffic, people, player, disturbances, time, dt);
+    stepSearch(w, people, physics, player, time, out);
     enforceTraffic(w, traffic, people, physics, player, time, dt, out);
     stepAir(m_air, m_airRequest, w, physics, player, time, dt, out);
     stepAir(m_armyAir, m_armyAirRequest, w, physics, player, time, dt, out);
@@ -1236,8 +1259,11 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     if (m_carStillFor <= 0.0f)
         m_doorTimer = 0.0f;
     stepPit(w, traffic, people, player, time, dt, out);
+    stepChaseRoles(w, traffic, player, time);
     stepRoadblock(w, traffic, player, time, out);
     stepSpikes(cars, player, time, out);
+    stepFighters(w, cars, player, time);
+    squadChatter(out, time);
 
     // Each unit.
     for (auto& up : m_units) {
@@ -1368,10 +1394,11 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     Incident* inc = manhunt ? nullptr : incident(u.incident);
     const bool hot = m_wanted.hot(time);
     const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
+    const glm::vec2 carForward = a->car ? xz(a->car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f)) : glm::vec2(std::sin(a->yaw), std::cos(a->yaw));
     const float toPlayer = flatDistance(carPos, player.feet);
 
     // Officer down: a partner pulls them to cover first (and nobody leaves until that's done).
-    const uint32_t rescuer = u.phase == P::OnScene && u.crewOut ? rescueOfficers(w, people, player, u, carPos, time, dt) : 0;
+    const uint32_t rescuer = u.phase == P::OnScene && u.crewOut ? rescueOfficers(w, people, player, u, carPos, carForward, time, dt) : 0;
 
     // The manhunt is over (or this was a report that's done): back to the car and away.
     const bool finished = rescuer == 0 &&
@@ -1409,6 +1436,9 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         blockingUnit(w, traffic, people, physics, player, u, *a, time, dt, out);
         return;
     case P::Driving: {
+        // Racing ahead to cut the suspect off, or keeping level a street over (PursuitRoles.cpp).
+        if (manhunt && chaseRoleDrives(w, traffic, player, u, *a, time))
+            break;
         // Where to: the suspect if they're in sight, otherwise where they were last placed.
         const glm::vec2 goal = manhunt ? (hot ? xz(player.feet) : xz(m_wanted.lastKnown())) : xz(inc->position);
         if (glm::length(goal - a->orders.destination) > 25.0f || time - a->lastReplan > 3.0f) {
@@ -1470,10 +1500,15 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         break;
     }
     case P::Pursuit: {
+        if (chaseRoleDrives(w, traffic, player, u, *a, time))
+            break;
         a->hold = false;
+        a->orders.parkAcross = false;
         a->orders.chase = true;
         a->orders.destination = xz(player.feet);
         a->orders.targetVelocity = xz(player.velocity);
+        if (u.chaseRole == ServiceUnit::ChaseRole::Trail && glm::length(xz(player.velocity)) > 4.0f)
+            a->orders.destination -= glm::normalize(xz(player.velocity)) * 30.0f; // hanging back
         if (hot && time - u.radioAt > 18.0f) {
             // Calling the pursuit as it goes.
             u.radioAt = time;
@@ -1548,6 +1583,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         const bool seesSuspect = manhunt && time - cs.lastSaw < 2.5f;
         const bool dangerous = m_wanted.stars() >= 3;
         o.hasFace = false;
+        p->crouch = false;
 
         if (manhunt && seesSuspect && player.car && glm::length(xz(player.velocity)) < 3.0f && dist < 30.0f) {
             if (boxedIn(people, player, u, i, time, dt, out) && out.busted)
@@ -1577,9 +1613,22 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 o.goal = xz(player.feet);
                 o.speed = u.army ? 3.6f : 3.2f;
                 o.arriveWithin = u.army ? 28.0f : 18.0f;
+                // Cover (ai/CombatBrain.h): where to fight from, and when they're up and may fire.
+                bool mayFire = true, onTheMove = false;
+                if (coverAi) {
+                    const ai::FightOrders fo = fightFromCover(w, physics, player, u, *p, true, time, dt);
+                    o.hasGoal = fo.move;
+                    o.goal = fo.goal;
+                    o.speed = fo.speed;
+                    o.arriveWithin = fo.arriveWithin;
+                    o.action = fo.gunUp ? A::AimPistol : A::PistolLow;
+                    p->crouch = fo.crouch;
+                    mayFire = fo.mayFire;
+                    onTheMove = fo.move && fo.speed > 2.5f;
+                }
                 cs.shootIn -= dt;
                 const float reach = u.army ? 85.0f : 45.0f;
-                if (cs.shootIn <= 0.0f && dist < reach && !p->disarmed && canSee(physics, eye, player.chest)) {
+                if (mayFire && cs.shootIn <= 0.0f && dist < reach && !p->disarmed && canSee(physics, eye, player.chest)) {
                     Random rng(hashOf(p->id, uint64_t(time * 100.0f)));
                     // A rifle burst: three rounds close together, then a pause to re-aim.
                     if (u.army)
@@ -1615,8 +1664,12 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     g.position = muzzle;
                     g.radius = 80.0f;
                     out.disturbances.push_back(g);
+                    if (m_brain)
+                        m_brain->fired(p->id);
                     const float speed = glm::length(xz(player.velocity));
                     float hit = (u.army ? 0.5f : 0.62f) - dist * (u.army ? 0.005f : 0.011f) - speed * 0.045f;
+                    if (onTheMove)
+                        hit *= 0.45f; // a snap shot on the run
                     if (player.car)
                         hit *= 0.35f;
                     if (player.down)
@@ -1631,6 +1684,8 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 }
             } else if (armed) {
                 // Gun out but not pointed at anyone: hold them at gunpoint and tell them to drop it.
+                if (m_brain && cs.task == Task::Shoot)
+                    m_brain->release(p->id);
                 cs.task = Task::Comply;
                 o.action = A::AimPistol;
                 o.hasGoal = dist > 9.0f;
@@ -1653,6 +1708,8 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 }
             } else {
                 // Unarmed: run them down and cuff them.
+                if (m_brain && cs.task == Task::Shoot)
+                    m_brain->release(p->id);
                 m_complyTimer = 0.0f;
                 o.hasGoal = true;
                 o.goal = xz(player.feet) + xz(player.velocity) * 0.25f;
@@ -1687,7 +1744,57 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
             continue;
         }
 
+        // Lost sight of them in a gunfight: hold cover and cover where they were for a
+        // while (they may only have ducked behind something), before it turns into a search.
+        if (manhunt && coverAi && !player.car && cs.task == Task::Shoot && time - cs.lastSaw < 9.0f) {
+            const ai::FightOrders fo = fightFromCover(w, physics, player, u, *p, false, time, dt);
+            o.hasGoal = fo.move;
+            o.goal = fo.goal;
+            o.speed = fo.speed;
+            o.arriveWithin = fo.arriveWithin;
+            o.action = fo.gunUp ? A::AimPistol : A::PistolLow;
+            o.hasFace = true;
+            o.face = fo.face;
+            p->crouch = fo.crouch;
+            // Suppressing fire: rounds into where they went to ground, to keep them
+            // there while a partner goes round. Loud and scary; it hits only if they
+            // stick their head up into it.
+            cs.shootIn -= dt;
+            if (fo.blindFire && fo.mayFire && cs.shootIn <= 0.0f && !p->disarmed) {
+                Random rng(hashOf(p->id, uint64_t(time * 100.0f), 31));
+                if (u.army)
+                    cs.shootIn = (++cs.burst % 3 != 0) ? rng.range(0.1f, 0.15f) : rng.range(0.9f, 1.6f);
+                else
+                    cs.shootIn = rng.range(0.8f, 1.6f);
+                const glm::vec3 muzzle = p->bones[ForeArmR].position + p->bones[ForeArmR].rotation * glm::vec3(0.0f, -0.42f, 0.0f);
+                const glm::vec3 at = fo.face + glm::vec3(rng.range(-1.2f, 1.2f), rng.range(-0.6f, 0.4f), rng.range(-1.2f, 1.2f));
+                if (u.army)
+                    out.rifleShots.push_back({muzzle, at});
+                else
+                    out.shots.push_back(muzzle);
+                o.lastShot = time;
+                Disturbance g;
+                g.kind = Disturbance::Kind::Gunshot;
+                g.position = muzzle;
+                g.radius = 80.0f;
+                out.disturbances.push_back(g);
+                m_brain->fired(p->id);
+                ++m_suppressingShots;
+                // Head up into the fire: a small chance, if they really are there and in view.
+                if (glm::length(xz(player.feet) - xz(fo.face)) < 2.5f && canSee(physics, eye, player.chest) && rng.chance(0.12f)) {
+                    const float dmg = u.army ? rng.range(12.0f, 20.0f) : rng.range(8.0f, 14.0f);
+                    out.playerDamage += dmg;
+                    out.playerHits.push_back({dmg, 1, muzzle, p->id});
+                }
+            }
+            continue;
+        }
+        if (m_brain && cs.task == Task::Shoot)
+            m_brain->release(p->id);
+
         // No suspect in sight.
+        if (manhunt && searchOrders(*p, cs, player, time, o))
+            continue; // the search map sends them somewhere worth looking
         if (manhunt) {
             // Search around where the suspect was last placed.
             if (cs.task != Task::Search || cs.timer <= 0.0f || p->atGoal()) {
@@ -1801,7 +1908,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
 // ---- Officer down ---------------------------------------------------------------------
 
 uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
-                                           const glm::vec3& carPos, float time, float dt)
+                                           const glm::vec3& carPos, glm::vec2 carForward, float time, float dt)
 {
     using A = Pedestrian::Action;
     using T = CrewState::Task;
@@ -1853,6 +1960,10 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         cs.task = T::Rescue;
         cs.other = hurt->id;
         cs.timer = 0.0f;
+        cs.bestGap = 1e9f;
+        cs.stuckFor = 0.0f;
+        cs.sidestepUntil = 0.0f;
+        cs.sidesteps = 0;
         unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", officer down! Officer down! I'm going to get my partner!",
                                                                       ", my partner's hit! Officer down, I'm pulling them out!"}),
                  true);
@@ -1868,9 +1979,75 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
     const glm::vec3 head = hurt->bones[Head].position;
     switch (cs.task) {
     case T::Rescue: {
-        // Run to their head and grab them by the collar.
+        // Run to their head and grab them by the collar, round the patrol car if
+        // it's in the way (a partner searching beside them may be on its far side).
         o.hasGoal = true;
         o.goal = xz(head) + glm::normalize(xz(head - pelvis) + glm::vec2(1e-3f, 0.0f)) * 0.55f;
+        {
+            // The car as a box: along its length and across.
+            const glm::vec2 fw = glm::length(carForward) > 1e-3f ? glm::normalize(carForward) : glm::vec2(0.0f, 1.0f);
+            const glm::vec2 across{fw.y, -fw.x};
+            const glm::vec2 carHalf{1.0f, 2.45f};
+            auto inCar = [&](glm::vec2 q, float grow) {
+                const glm::vec2 r = q - xz(carPos);
+                return std::abs(glm::dot(r, across)) < carHalf.x + grow && std::abs(glm::dot(r, fw)) < carHalf.y + grow;
+            };
+            // Fallen against the car: the spot past their head is under the bodywork.
+            // Take them from the open side instead.
+            if (inCar(o.goal, 0.25f)) {
+                const glm::vec2 r = xz(head) - xz(carPos);
+                const float sx = glm::dot(r, across), sz = glm::dot(r, fw);
+                // Out of the box the short way: the nearer face.
+                const glm::vec2 outDir = (carHalf.x - std::abs(sx) < carHalf.y - std::abs(sz)) ? across * (sx < 0.0f ? -1.0f : 1.0f)
+                                                                                                    : fw * (sz < 0.0f ? -1.0f : 1.0f);
+                o.goal = xz(head) + outDir * 0.6f;
+                if (inCar(o.goal, 0.2f)) {
+                    const float push = (outDir == across || outDir == -across) ? carHalf.x - std::abs(sx) : carHalf.y - std::abs(sz);
+                    o.goal = xz(head) + outDir * (push + 0.55f);
+                }
+            } else {
+                // Coming up from their feet: step round the body to the shoulder, not over it.
+                const glm::vec2 a0 = xz(helper->position), b0 = o.goal, mid = (xz(head) + xz(pelvis)) * 0.5f;
+                const glm::vec2 ab = b0 - a0;
+                const float l2 = glm::dot(ab, ab);
+                const float t = l2 > 1e-4f ? std::clamp(glm::dot(mid - a0, ab) / l2, 0.0f, 1.0f) : 0.0f;
+                if (glm::length(ab) > 1.2f && t > 0.05f && t < 0.95f && glm::length(a0 + ab * t - mid) < 0.9f) {
+                    const glm::vec2 axis = glm::normalize(xz(head - pelvis) + glm::vec2(1e-3f, 0.0f));
+                    glm::vec2 side{-axis.y, axis.x};
+                    if (glm::dot(a0 - mid, side) < 0.0f)
+                        side = -side;
+                    if (!inCar(xz(head) + side * 0.9f, 0.2f))
+                        o.goal = xz(head) + side * 0.9f;
+                }
+            }
+            // Round the car to get there.
+            glm::vec2 via;
+            if (ai::detour(xz(helper->position), o.goal, xz(carPos), across, carHalf, 0.45f, via))
+                o.goal = via;
+            // Stuck on something (an open door, the body)? Step off to one side for a moment.
+            const float gap = flatDistance(helper->position, head);
+            if (gap < cs.bestGap - 0.3f) {
+                cs.bestGap = gap;
+                cs.stuckFor = 0.0f;
+            } else {
+                cs.stuckFor += dt;
+            }
+            if (cs.stuckFor > 1.5f && time >= cs.sidestepUntil) {
+                const glm::vec2 to = o.goal - xz(helper->position);
+                const glm::vec2 dir = glm::length(to) > 0.05f ? glm::normalize(to) : glm::vec2(0.0f, 1.0f);
+                // Each try further out, alternating sides: past the end of whatever's boxing them in.
+                const float far = std::min(2.2f + 1.6f * float(cs.sidesteps), 8.0f);
+                cs.sidestepTo = xz(helper->position) + glm::vec2(-dir.y, dir.x) * float(cs.sidestepSide) * far - dir * 0.5f;
+                if (cs.sidesteps % 2 == 1)
+                    cs.sidestepSide = -cs.sidestepSide;
+                ++cs.sidesteps;
+                cs.sidestepUntil = time + 0.6f + far / 4.0f;
+                cs.stuckFor = 0.0f;
+                cs.bestGap = 1e9f;
+            }
+            if (time < cs.sidestepUntil)
+                o.goal = cs.sidestepTo;
+        }
         o.speed = 5.0f;
         o.arriveWithin = 0.4f;
         o.action = A::None;

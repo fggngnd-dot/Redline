@@ -1,4 +1,5 @@
 #include "Traffic.h"
+#include "roads/RoadNetwork.h"
 #include "weather/RoadGrip.h"
 
 #include <queue>
@@ -309,6 +310,19 @@ std::shared_ptr<const RouteField> TrafficSystem::routeTo(const World& w, glm::ve
     return field;
 }
 
+bool TrafficSystem::routeKnown(const World& w, glm::vec2 destination) const
+{
+    int tx = 0, tz = 0;
+    if (junctionNear(w, destination, tx, tz) < 0)
+        return true; // (nothing to work out)
+    const int side = w.blocksPerSide() + 1;
+    const int target = tx + tz * side;
+    for (const auto& r : m_routes)
+        if (r->target == target && r->side == side)
+            return true;
+    return false;
+}
+
 float TrafficSystem::driveTime(const World& w, glm::vec2 from, glm::vec2 to)
 {
     const auto field = routeTo(w, to);
@@ -588,12 +602,20 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
     const glm::vec2 c{centre.x, centre.z};
     const float busy = streets::trafficDensity(w, c);
     const int target = std::min(maxCars, int(8.0f + 100.0f * busy));
-    if (int(m_agents.size()) >= target)
+    // (Cars on the freeways are counted on their own: FreewayTraffic.cpp.)
+    auto gridCars = [&] {
+        int n = 0;
+        for (const auto& o : m_agents)
+            n += o->fwRoute < 0 ? 1 : 0;
+        return n;
+    };
+    int onGrid = gridCars();
+    if (onGrid >= target)
         return;
     const float pitch = w.pitch();
     const int reach = int(ghostRange / pitch);
     const int cx = w.blockX(c.x), cz = w.blockZ(c.y);
-    for (int attempt = 0; attempt < (initial ? 400 : 4) && int(m_agents.size()) < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? 400 : 4) && onGrid < target; ++attempt) {
         Random rng(hashOf(++m_rng, 1717));
         const int lx = cx + rng.range(-reach, reach), lz = cz + rng.range(-reach, reach);
         const Heading h = Heading(rng.range(0, 3));
@@ -637,6 +659,7 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
         a.yaw = a.previousYaw = yawOf(tan);
         a.speed = streets::speedLimit(a.road) * a.speedFactor * rng.range(0.4f, 0.9f);
         m_agents.push_back(std::move(agent));
+        ++onGrid;
     }
 }
 
@@ -681,6 +704,7 @@ void TrafficSystem::makeGhost(TrafficAgent& a)
     if (!a.car)
         return;
     a.speed = std::max(0.0f, a.car->vehicle->state().forwardSpeed);
+    a.formerCarId = a.car->id; // (still in this step's obstacle list: not a car ahead of itself)
     m_cars.remove(a.car);
     a.car = nullptr;
 }
@@ -714,6 +738,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
     }
 
     spawnAround(w, centre, !m_started);
+    spawnFreeway(w, centre, !m_started);
     m_started = true;
 
     // Everything drivers must not hit: every car, every person.
@@ -724,6 +749,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         const glm::vec3 f = car->current.rotation * glm::vec3(0, 0, 1);
         const CarModelData& md = m_models[size_t(car->model)];
         o.position = {p.x, p.z};
+        o.y = p.y;
         o.forward = glm::length(glm::vec2(f.x, f.z)) > 0.1f ? glm::normalize(glm::vec2(f.x, f.z)) : glm::vec2(0, 1);
         const glm::vec3 v = car->vehicle->state().velocity;
         o.velocity = {v.x, v.z};
@@ -740,6 +766,11 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
                 if (o.carId == a->car->id)
                     o.stalled = glm::length(o.velocity) < 0.5f; // crashed or abandoned in the road
     for (const auto& a : m_agents)
+        if (a->car && a->fwRoute >= 0)
+            for (TrafficObstacle& o : m_obstacles)
+                if (o.carId == a->car->id)
+                    o.freeway = true;
+    for (const auto& a : m_agents)
         if (a->car && a->unit)
             for (TrafficObstacle& o : m_obstacles)
                 if (o.carId == a->car->id) {
@@ -751,6 +782,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         if (!a->car) {
             TrafficObstacle o;
             o.position = {a->position.x, a->position.z};
+            o.y = a->position.y;
             o.forward = {std::sin(a->yaw), std::cos(a->yaw)};
             o.velocity = o.forward * a->speed;
             o.halfLength = a->halfLength;
@@ -759,10 +791,16 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             o.siren = a->unit && a->orders.siren && !a->hold;
             o.parkedService = a->unit && (a->hold || a->arrived) && !a->stopArm;
             o.stalled = a->mode != TrafficAgent::Mode::Driving && !a->stopArm;
+            o.freeway = a->fwRoute >= 0;
             m_obstacles.push_back(o);
         }
 
     m_stats.physics = m_stats.ghosts = m_stats.stoppedAtLights = 0;
+    {
+        const int changes = m_fwStats.laneChanges;
+        m_fwStats = {};
+        m_fwStats.laneChanges = changes;
+    }
     int conversions = 0;
     for (size_t i = 0; i < m_agents.size();) {
         TrafficAgent& a = *m_agents[i];
@@ -807,16 +845,28 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
             continue;
         }
+        // Off the end of its freeway (no ramps yet): gone, out of sight.
+        if (a.fwRoute >= 0 && !a.car && (a.fwS < 2.0f || a.fwS > w.roads().routes()[size_t(a.fwRoute)].length - 2.0f)) {
+            m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
+            continue;
+        }
         // Ghosts out of sight that have been stuck for ages (gridlock in a junction) go too.
         if (!a.car && !a.unit && (dist > ghostRange || a.mode != TrafficAgent::Mode::Driving ||
                                   (a.blockedTime > 30.0f && dist > physicsRange + 40.0f))) {
             m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
             continue;
         }
-        drive(w, a, m_obstacles, time, dt);
+        if (a.fwRoute >= 0) {
+            driveFreeway(w, a, dt);
+            ++m_fwStats.cars;
+            m_fwStats.meanSpeed += a.speed;
+        } else
+            drive(w, a, m_obstacles, time, dt);
         if (a.car) ++m_stats.physics; else ++m_stats.ghosts;
         ++i;
     }
+    if (m_fwStats.cars > 0)
+        m_fwStats.meanSpeed /= float(m_fwStats.cars);
 }
 
 namespace {
@@ -1063,6 +1113,52 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                     break;
                 }
             }
+        }
+    }
+    // A street that crosses an expressway at street level: give way to its
+    // traffic (it comes at 25-30 m/s and can't stop for you).
+    if (!a.path.empty() && a.pathS.size() >= 2) {
+        const float key = a.pathS.back() * 7.0f + a.path.front().x * 0.013f + a.path.front().y * 0.029f;
+        if (key != a.levelKey) {
+            a.levelKey = key;
+            a.levelS0 = a.levelS1 = -1.0f;
+            for (float s = a.pathS.front(); s <= a.pathS.back(); s += 2.0f) {
+                const glm::vec2 q = pointAt(a, s);
+                if (!w.roads().onCorridor(q, 1.5f))
+                    continue;
+                const roads::RoadNetwork::Edge e = w.roads().nearestEdge(q);
+                if (e.route < 0 || e.distance > 1.5f || e.sunk || e.deck - streets::roadHeight(w, q) > 1.5f)
+                    continue; // a trench under a slab, or a viaduct overhead: no crossing
+                if (a.levelS0 < 0.0f)
+                    a.levelS0 = s;
+                a.levelS1 = s;
+            }
+        }
+        if (a.levelS0 >= 0.0f && front < a.levelS0 - 0.5f) {
+            const glm::vec2 x = pointAt(a, (a.levelS0 + a.levelS1) * 0.5f);
+            const float across = a.levelS1 - a.levelS0 + 2.0f * a.halfLength + 2.0f;
+            const float toIt = a.levelS0 - front;
+            // How long until we're out the far side: rolling, or pulling away from a stop (~2 m/s2).
+            const float mine = std::min((toIt + across) / std::max(speed, 0.5f), std::sqrt(2.0f * (toIt + across) / 2.0f)) + 1.5f;
+            bool busy = false;
+            for (const TrafficObstacle& o : obstacles) {
+                if (!o.freeway)
+                    continue;
+                const glm::vec2 rel = x - o.position;
+                const float dist = glm::length(rel);
+                if (dist < (a.levelS1 - a.levelS0) * 0.5f + 4.0f) {
+                    busy = true; // one in the crossing now
+                    break;
+                }
+                const float v = glm::length(o.velocity);
+                if (v > 1.0f && glm::dot(rel, o.velocity) > 0.7f * dist * v && dist / v < mine) {
+                    busy = true;
+                    break;
+                }
+            }
+            const float canStop = speed * speed / (2.0f * 6.0f);
+            if (busy && toIt - 1.0f > canStop * 0.8f)
+                stopAt = std::min(stopAt, a.levelS0 - 1.0f);
         }
     }
     // Sent somewhere: pull over and stop there.

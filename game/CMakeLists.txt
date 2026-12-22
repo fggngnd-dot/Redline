@@ -243,6 +243,7 @@ add_library(RedlineGame STATIC
     src/TrafficLights.cpp
     src/TrafficLights.h
     src/Traffic.cpp
+    src/FreewayTraffic.cpp
     src/Traffic.h
     src/ThirdPersonCamera.cpp
     src/ThirdPersonCamera.h
@@ -282,10 +283,30 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
+    src/ai/AiScheduler.cpp
+    src/ai/AiScheduler.h
+    src/ai/CombatBrain.cpp
+    src/ai/CombatBrain.h
+    src/ai/CoverPoints.cpp
+    src/ai/CoverPoints.h
+    src/ai/Driving.cpp
+    src/ai/Orca.cpp
+    src/ai/Orca.h
+    src/ai/Driving.h
+    src/ai/SearchMap.cpp
+    src/ai/SearchMap.h
+    src/ai/Squad.cpp
+    src/ai/Squad.h
+    src/ai/TacticalQuery.cpp
+    src/ai/TacticalQuery.h
+    src/ai/ThreatMemory.h
+    src/services/PoliceCombat.cpp
+    src/services/PoliceSearch.cpp
     src/services/AirSupport.cpp
     src/services/AirSupport.h
     src/services/HelicopterModel.cpp
     src/services/HelicopterModel.h
+    src/services/PursuitRoles.cpp
     src/services/PursuitTactics.cpp
     src/services/PursuitTactics.h
     src/services/K9.h

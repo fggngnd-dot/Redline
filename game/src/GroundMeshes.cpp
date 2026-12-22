@@ -269,10 +269,24 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
         // Parapets with a railing along both edges.
         mb.texture = sf.concrete;
         for (float s : {-1.0f, 1.0f}) {
-            f.box(mb, a0, a1, s * half - (s > 0 ? 0.4f : 0.0f), s * half + (s < 0 ? 0.4f : 0.0f), deck, deck + 0.55f,
-                  glm::vec3(0.88f), Material::Concrete);
-            if (!far)
-                railing(mb, f.at(a0, s * (half - 0.2f)), f.at(a1, s * (half - 0.2f)), deck + 0.55f, 0.55f, kBridgeSteel);
+            // In runs, broken where an expressway crosses the bridge at its level (its pavement carries on).
+            const auto open = [&](float a) { return w.roads().onCorridor(f.at(a, s * (half - 0.2f)), 0.3f); };
+            const int steps = std::max(1, int(std::ceil(a1 - a0)));
+            int start = -1;
+            for (int k = 0; k <= steps; ++k) {
+                const float a = a0 + (a1 - a0) * float(k) / float(steps);
+                const bool keep = k < steps && !open(a + (a1 - a0) * 0.5f / float(steps));
+                if (keep && start < 0)
+                    start = k;
+                if (!keep && start >= 0) {
+                    const float r0 = a0 + (a1 - a0) * float(start) / float(steps);
+                    f.box(mb, r0, a, s * half - (s > 0 ? 0.4f : 0.0f), s * half + (s < 0 ? 0.4f : 0.0f), deck, deck + 0.55f,
+                          glm::vec3(0.88f), Material::Concrete);
+                    if (!far)
+                        railing(mb, f.at(r0, s * (half - 0.2f)), f.at(a, s * (half - 0.2f)), deck + 0.55f, 0.55f, kBridgeSteel);
+                    start = -1;
+                }
+            }
         }
         if (!far)
             roadMarkings(mb, f, a0, a1, false, w.settings(), deck + 0.03f);
@@ -284,7 +298,7 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
         const glm::vec4 sides[4] = {{c0.x, c0.y, c1.x, c0.y + t}, {c0.x, c1.y - t, c1.x, c1.y}, {c0.x, c0.y, c0.x + t, c1.y},
                                     {c1.x - t, c0.y, c1.x, c1.y}};
         for (int i = 0; i < 4; ++i)
-            if (!openSides[i])
+            if (!openSides[i] && !w.roads().onCorridor({(sides[i].x + sides[i].z) * 0.5f, (sides[i].y + sides[i].w) * 0.5f}, 0.3f))
                 mb.box({sides[i].x, deck, sides[i].y}, {sides[i].z, deck + 0.55f, sides[i].w}, glm::vec3(0.88f), Material::Concrete);
     }
     mb.texture = -1;
@@ -352,6 +366,9 @@ void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int ax
         const float a = elBentAt(a0, k);
         for (float s : {-1.0f, 1.0f}) {
             const float c = s * kElColumnInset;
+            // Where an expressway crosses at street level the El spans it: no column in its lanes.
+            if (w.roads().onCorridor(axis == 0 ? glm::vec2(a, f.centre + c) : glm::vec2(f.centre + c, a), 0.8f))
+                continue;
             f.box(mb, a - 0.25f, a + 0.25f, c - 0.25f, c + 0.25f, 0.0f, 6.2f, kElSteel, Material::Plain);
             if (!far) {
                 f.box(mb, a - 0.4f, a + 0.4f, c - 0.4f, c + 0.4f, 0.0f, 0.5f, glm::vec3(0.6f), Material::Concrete); // footing
@@ -440,6 +457,8 @@ void elJunction(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
     for (float sx : {-1.0f, 1.0f})
         for (float sz : {-1.0f, 1.0f}) {
             const glm::vec2 p = c + glm::vec2(sx, sz) * kElColumnInset;
+            if (w.roads().onCorridor(p, 0.8f))
+                continue; // (spans an expressway crossing at street level)
             mb.box({p.x - 0.28f, 0.0f, p.y - 0.28f}, {p.x + 0.28f, 6.4f, p.y + 0.28f}, kElSteel, Material::Plain);
         }
     // A steel deck over the whole crossing.
@@ -640,6 +659,9 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
                             }
                         }
                         if (keep && isl.shoreDistance(m) < 0.0f)
+                            keep = false;
+                        // No wall (or railing) across an expressway's pavement where it runs over the bank.
+                        if (keep && w.roads().onCorridor(m, 0.3f))
                             keep = false;
                     }
                     if (keep && runStart < 0)

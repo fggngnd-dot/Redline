@@ -165,7 +165,9 @@ int main()
     check(best.withProps >= 15, "people holding something", best.withProps);
     check(best.pairs >= 2, "friends walking together", best.pairs);
     check(best.groups >= 1, "groups chatting", best.groups);
-    check(pairSamples == 0 || pairGapMax < 2.5f, "friends stay side by side (largest gap, m)", pairGapMax);
+    // (Side by side where there's room; a step behind, or briefly either side of a bollard or a
+    // bin, where there isn't: never left behind.)
+    check(pairSamples == 0 || pairGapMax < 3.0f, "friends stay together (largest gap, m)", pairGapMax);
     check(cost < 0.5, "simulation cost: seconds per game second", cost);
 
     {

@@ -210,6 +210,12 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 
+# Shared AI (ai1: game/src/ai/): the scheduler's tiers, prime periods and
+# budgets, detours round cars and buildings, and a downtown gunfight where
+# officers fight from cover that really hides them and give it up when flanked.
+add_executable(RedlineAiChecks AiChecks.cpp)
+target_link_libraries(RedlineAiChecks PRIVATE RedlineGame)
+
 # The living city (life/): the census of residents and jobs, day plans that
 # follow the hour-by-hour working day, weekends, nights out to closing time,
 # game days, beaches by season, crowds by block and hour, and the people on

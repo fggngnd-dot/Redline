@@ -77,6 +77,16 @@ struct MapLive {
     glm::vec2 searchCentre{0.0f};
     float searchRadius = 0.0f;
     std::vector<glm::vec2> police; // police cars (shown while you're wanted)
+    // Searching officers' vision cones (GTA-style: what they can see right now,
+    // cut short by walls). Each ray reaches `reach[i]` metres.
+    struct VisionCone {
+        glm::vec2 eye{0.0f};
+        glm::vec2 dir{0.0f, 1.0f};
+        float halfAngle = 0.9f;
+        std::vector<float> reach;
+        bool torch = false;
+    };
+    std::vector<VisionCone> cones;
     // The minimap's 3D buildings: every building stands up off the map, in
     // perspective from above and behind you (the HUD's toggle, comma by default).
     bool buildings3d = false;

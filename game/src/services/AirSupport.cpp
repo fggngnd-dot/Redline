@@ -172,13 +172,24 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     if (a.phase == P::OnStation) {
         const glm::vec3 eye = a.position - glm::vec3(0.0f, 1.2f, 0.0f);
         const glm::vec3 to = player.chest + glm::vec3(0.0f, player.car ? 0.6f : 0.4f, 0.0f);
-        bool clear = false;
+        bool clear = false, underCover = false;
         if (glm::length(to - eye) < 480.0f && !player.hidden && m_wanted.active()) {
             clear = sees(physics, eye, to);
-            // A whole car is a lot to hide behind a branch or a sign: either end will do.
-            if (player.car) {
+            // A whole car is a lot to hide behind a branch or a sign: any part of it will do
+            // (its ends, its sides: down through the ties of the El, a glimpse is a glimpse).
+            if (player.car && !clear) {
                 const glm::vec3 along = player.car->current.rotation * glm::vec3(0.0f, 0.0f, 1.9f);
-                clear = clear || sees(physics, eye, to + along) || sees(physics, eye, to - along);
+                const glm::vec3 side = player.car->current.rotation * glm::vec3(0.8f, 0.0f, 0.0f);
+                for (const float f : {1.0f, -1.0f, 0.0f})
+                    for (const float g : {0.0f, 1.0f, -1.0f})
+                        if (!clear && (f != 0.0f || g != 0.0f))
+                            clear = sees(physics, eye, to + along * f + side * g);
+            }
+            // Out of sight right under something (El tracks, a bridge, an overpass) rather than
+            // behind a tower: the crew knows where it went in and watches the gaps for it.
+            if (!clear) {
+                const RayHit hit = physics.castRay(eye, to);
+                underCover = hit.hit && (1.0f - hit.fraction) * glm::length(to - eye) < 14.0f;
             }
         }
         // Already following them, or working out whether that's them.
@@ -191,7 +202,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
         if (clear)
             a.spotted += dt * (following ? 4.0f : m_wanted.match(player.description, time) * 0.5f * vis * light);
         else
-            a.spotted = std::max(0.0f, a.spotted - dt * 0.8f);
+            a.spotted = std::max(0.0f, a.spotted - dt * (underCover ? 0.2f : 0.8f));
         if (clear && a.spotted > 0.9f) {
             a.spotted = 1.0f;
             seen = true;

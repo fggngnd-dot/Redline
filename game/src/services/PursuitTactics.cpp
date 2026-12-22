@@ -202,6 +202,7 @@ void EmergencyServices::stepPit(const World& w, TrafficSystem& traffic, const Pe
         for (const auto& u : m_units) {
             const TrafficAgent* a = traffic.findAgent(u->agent);
             if (u->kind != UnitKind::Police || u->k9 || u->phase != ServiceUnit::Phase::Pursuit || u->incident != 0 || u->patrol || !a || !a->car ||
+                u->chaseRole == ServiceUnit::ChaseRole::Intercept || u->chaseRole == ServiceUnit::ChaseRole::Parallel ||
                 a->mode != TrafficAgent::Mode::Driving)
                 continue;
             const glm::vec2 rel = xz(a->car->current.position) - target.position;
@@ -356,8 +357,11 @@ void EmergencyServices::assignToBlock(const World& w, TrafficSystem& traffic, Se
     u.phaseTime = 0.0f;
     u.blockSlot = int(m_block.units.size());
     m_block.units.push_back(u.id);
+    u.chaseRole = ServiceUnit::ChaseRole::Lead; // (a roadblock beats cutting them off)
+    u.roleInPlace = false;
     if (TrafficAgent* a = traffic.findAgent(u.agent)) {
         a->hold = false;
+        a->orders.parkAcross = false;
         a->orders.chase = false;
         traffic.setDestination(w, *a, m_block.at.centre, true);
     }
@@ -454,6 +458,7 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             m_block.spikes = !army;
             m_block.army = army;
             m_block.orderedAt = time;
+            m_block.recheckAt = time + 1.0f;
             m_block.awaySince = -1.0f;
             m_block.strip = 0;
             m_block.set = false;
@@ -491,6 +496,36 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
     }
     if (m_block.staged)
         return; // laid out by a check or the dev menu: it stays until it's cleared
+
+    // Still on their way: can they still get there first? (Held up at a junction, or the
+    // suspect sped up.) If not, the dispatcher calls it off: better no block than a car
+    // swinging across the road just as he arrives.
+    if (!m_block.set && time >= m_block.recheckAt && player.car) {
+        m_block.recheckAt = time + 1.0f;
+        const float comingIn = -glm::dot(at - m_block.at.centre, m_block.at.travel);
+        if (comingIn > 0.0f && glm::dot(v, m_block.at.travel) > 2.0f) {
+            const float suspect = comingIn / std::max(speed + 3.0f, 17.0f);
+            const ServiceUnit* slowest = nullptr;
+            for (uint32_t id : m_block.units)
+                for (const auto& u : m_units)
+                    if (u->id == id && u->phase == P::Blocking && !u->leavingBlock)
+                        if (const TrafficAgent* a = traffic.findAgent(u->agent); a && !a->hold) {
+                            // (Parking across already: a few seconds to finish. Otherwise the drive
+                            // and the whole swing across, with some to spare.)
+                            const float need = a->orders.parkAcross ? 4.0f : (traffic.driveTime(w, *a, m_block.at.centre) + 6.0f) * 1.25f;
+                            if (need > suspect)
+                                slowest = u.get();
+                        }
+            if (slowest) {
+                unitSays(time, *slowest, callsign(*slowest) + radio::pick(m_radioSeed++, {", I'm not going to make that roadblock. Staying on him.",
+                                                                                         ", he'll be past before I'm set up. Cancel the block."}));
+                ++m_block.calledOff;
+                endRoadblock(time);
+                m_block.nextAt = time + 10.0f; // (then look again, further on)
+                return;
+            }
+        }
+    }
 
     const glm::vec2 rel = at - m_block.at.centre;
     const float ahead = -glm::dot(rel, m_block.at.travel); // metres the suspect still has to come
@@ -730,11 +765,14 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     const float fromDoor = glm::length(xz(p->position) - xz(door));
     // Held up close to the car for a while (the door's against something, or the car's
     // in the way of the walk round): reaching in from a little further off will do.
-    const float reach = 1.3f + std::clamp((cs.doorFor - 20.0f) * 0.1f, 0.0f, 1.2f);
+    // (It grows from 8 s into each try, so an officer pressed a step short of the door gets
+    // there a few seconds later instead of giving up on that side.)
+    const float tried = std::fmod(cs.doorFor, 16.0f);
+    const float reach = 1.3f + std::clamp((tried - 8.0f) * 0.15f, 0.0f, 1.2f);
     const bool atDoor = fromDoor < reach;
     if (atDoor) {
         cs.doorFor = 0.0f;
-    } else if ((cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
+    } else if ((cs.doorFor += dt) > 0.0f && std::fmod(cs.doorFor, 16.0f) < std::fmod(cs.doorFor - dt, 16.0f)) {
         cs.slot = cs.slot == 1 ? 0 : 1; // try the other side
         redline::log::info(std::string("Police: can't get to the ") + (cs.slot == 1 ? "driver's" : "passenger's") + " door (" +
                            std::to_string(int(fromDoor * 10.0f) / 10.0f).substr(0, 4) + " m off), trying the other side");

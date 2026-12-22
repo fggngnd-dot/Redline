@@ -33,6 +33,8 @@
 #include "../Traffic.h"
 #include "PursuitTactics.h"
 #include "AirSupport.h"
+#include "../ai/CombatBrain.h"
+#include "../ai/SearchMap.h"
 
 #include <memory>
 #include <string>
@@ -163,6 +165,21 @@ struct ServiceUnit {
     float boardingSince = -1.0f; // when the crew were called back aboard (-1: not yet)
     int blockSlot = -1;          // Blocking: which place in the roadblock
     bool leavingBlock = false;   // Blocking: the block is over, crew getting back in
+    // In a car chase (PursuitRoles.cpp): what this car is doing in it. Lead and
+    // Follow chase the suspect's car; Intercept races (by its own route) to a
+    // junction ahead of the suspect and waits in the side street; Parallel keeps
+    // level one street over, ready for a turn.
+    // Trail: behind them too, but hanging back 30 m or so (no conga line).
+    enum class ChaseRole : uint8_t { Lead, Follow, Intercept, Parallel, Trail };
+    ChaseRole chaseRole = ChaseRole::Lead;
+    float roleSince = 0.0f;
+    glm::vec2 roleAt{0.0f};      // Intercept: the junction
+    glm::vec2 roleWait{0.0f};    // Intercept: where it waits, nose to the junction
+    float roleWaitYaw = 0.0f;
+    float roleEta = 0.0f;        // Intercept: its drive time there when picked (s)
+    int roleSide = 0;            // Parallel: +1 the suspect's right, -1 its left
+    bool roleInPlace = false;    // Intercept: waiting there
+    float roleReplan = -1e9f;    // when its route was last set
     // Detectives (living city L6, investigation/): plain clothes, an unmarked car, no lights,
     // after the scene's gone quiet: they canvass whoever's about, one after another.
     bool detective = false;
@@ -410,6 +427,8 @@ public:
         pursuit::BlockPoint at;
         std::vector<uint32_t> units;
         float orderedAt = 0.0f, awaySince = -1.0f, nextAt = 0.0f, thrownAt = 0.0f;
+        float recheckAt = 0.0f; // next look at whether its cars can still make it first
+        int calledOff = 0;      // blocks called off because the suspect would beat their cars there
         uint32_t strip = 0;   // the strip thrown from it (0: not yet)
         int setUp = 0;        // how many so far
         int armySetUp = 0;    // ... of them the Guard's
@@ -430,9 +449,44 @@ public:
         m_blockRequestCars = cars;
         m_blockRequestArmy = army;
     }
+    // Car chases with roles (PursuitRoles.cpp, AI5): a lead and a follow car behind
+    // the suspect, cars racing ahead by their own routes to cut them off at a
+    // junction, cars keeping level a street over. Off: everyone just follows.
+    bool chaseRoles = true;
+    struct ChaseStats {
+        int intercepts = 0;   // cars sent to cut the suspect off
+        int inPlace = 0;      // ... that got there and waited
+        int joined = 0;       // ... and pulled out after the suspect as they came through
+        int called = 0;       // ... called off (the suspect turned away, or it took too long)
+        int late = 0;         // ... still on the way when the suspect came through
+        int parallels = 0;    // cars sent to keep level a street over
+        int plans = 0;
+        float worstPlanMs = 0.0f; // the slowest plan (route fields included)
+    };
+    const ChaseStats& chaseStats() const { return m_chaseStats; }
     // The police helicopter (AirSupport.h), from 3 stars.
     bool airSupport = true;
+    // Officers and soldiers in a gunfight on foot fight from cover (ai/CombatBrain.h);
+    // off: the old way, walking up to range and standing to shoot (--no-cover-ai).
+    bool coverAi = true;
     const AirUnit& air() const { return m_air; }
+    // The police gunfight brain (cover, peeks): null until the first gunfight.
+    // The search for a lost suspect (ai/SearchMap.h): where they could be, and
+    // what each searching officer is looking at (the minimap's vision cones,
+    // the flashlight beams at night).
+    struct SearchEye {
+        uint32_t id = 0;
+        glm::vec3 eye{0.0f};
+        ai::VisionFan fan;
+        bool torch = false;     // flashlight on (dark out)
+        bool sweeping = false;  // stopped, looking round
+    };
+    const ai::SearchMap& searchMap() const { return m_search; }
+    const std::vector<SearchEye>& searchEyes() const { return m_searchEyes; }
+    const SearchEye* searchEyeOf(uint32_t id) const; // null: not out searching
+    bool searchAi = true;       // false: the old way (random points round the last sighting)
+    int suppressingShots() const { return m_suppressingShots; } // blind rounds fired at where the suspect went to ground
+    const ai::CombatBrain* combatBrain() const { return m_brain.get(); }
     void requestAir() { m_airRequest = true; } // dev menu, flags and checks: overhead right now
     // The National Guard's gunship (AirSupport.h), at six stars.
     const AirUnit& armyAir() const { return m_armyAir; }
@@ -469,6 +523,12 @@ public:
         int slot = 0;             // which side of the patient / which door
         bool inCover = false;     // (a wounded officer) already pulled behind the car
         float doorFor = 0.0f;     // (boxed in) seconds spent getting to this door without reaching it
+        // Getting somewhere and not getting closer (an open car door, a body, a bin):
+        // side-step out of it for a moment, alternating sides.
+        float bestGap = 1e9f, stuckFor = 0.0f, sidestepUntil = 0.0f;
+        glm::vec2 sidestepTo{0.0f};
+        int sidestepSide = 1;
+        int sidesteps = 0;        // in a row: each goes further (out past the end of a row of cars)
     };
 
 private:
@@ -476,6 +536,13 @@ private:
     void stepPit(const World& w, TrafficSystem& traffic, const PedestrianSystem& people, const PlayerStatus& player, float time, float dt,
                  ServiceEvents& out);
     void stepSpikes(CarSystem& cars, const PlayerStatus& player, float time, ServiceEvents& out);
+    // Car chase roles (PursuitRoles.cpp): who leads, who cuts off, who runs parallel.
+    void stepChaseRoles(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time);
+    // A unit with an Intercept or Parallel role drives it (false: it has none, or just gave it up).
+    bool chaseRoleDrives(const World& w, TrafficSystem& traffic, const PlayerStatus& player, ServiceUnit& u, TrafficAgent& a, float time);
+    void dropChaseRole(ServiceUnit& u, TrafficAgent* a, float time);
+    float m_chaseRolesAt = 0.0f;
+    ChaseStats m_chaseStats;
     void stepRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time, ServiceEvents& out);
     void assignToBlock(const World& w, TrafficSystem& traffic, ServiceUnit& u);
     void endRoadblock(float time);
@@ -546,7 +613,7 @@ private:
     // car (away from the shooter) and keeps pressure on the wound until the
     // ambulance comes. Returns the officer who's busy with it (0: none).
     uint32_t rescueOfficers(const World& world, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
-                            const glm::vec3& carPos, float time, float dt);
+                            const glm::vec3& carPos, glm::vec2 carForward, float time, float dt);
     void fireEngine(const World& world, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars, ServiceUnit& u,
                     float time, float dt, ServiceEvents& out);
     void updateFires(const World& world, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player, float time,
@@ -583,6 +650,39 @@ private:
     std::vector<StructureFire> m_structureFires;
     std::vector<Incident> m_incidents;
     std::unordered_map<uint32_t, CrewState> m_crew;
+
+    // Gunfights on foot (ai/CombatBrain.h): cover, peeking, moving up, falling back.
+    // `m_sideKnows` = what the police side knows of the suspect (the radio).
+    void stepFighters(const World& w, CarSystem& cars, const PlayerStatus& player, float time);
+    void squadChatter(ServiceEvents& out, float time);
+    // The search (PoliceSearch.cpp): run the probability map, look, and pick where to go next.
+    void stepSearch(const World& w, const PedestrianSystem& people, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
+                    float time, ServiceEvents& out);
+    // An officer in a manhunt with nobody in sight: where to go and look (false: no search map running).
+    bool searchOrders(const Pedestrian& p, CrewState& cs, const PlayerStatus& player, float time, Pedestrian::Orders& o);
+    ai::FightOrders fightFromCover(const World& w, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
+                                   const ServiceUnit& u, const Pedestrian& p, bool seesSuspect, float time, float dt);
+    std::unique_ptr<ai::CombatBrain> m_brain;
+    const World* m_brainWorld = nullptr;
+    const PedestrianSystem* m_brainPeople = nullptr;
+    ai::Belief m_sideKnows;
+    float m_lastSquadShout = -1e9f;
+    int m_suppressingShots = 0;
+    ai::SearchMap m_search;
+    std::vector<SearchEye> m_searchEyes;
+    struct Searcher {
+        glm::vec2 target{0.0f};
+        bool hasTarget = false;
+        float arrivedAt = -1.0f;  // started looking round (game time; -1 on the way)
+        glm::vec2 lookDir{0.0f, 1.0f};
+        float lastLook = -1e9f;   // last vision fan cast
+        float pickedAt = 0.0f;
+    };
+    std::unordered_map<uint32_t, Searcher> m_searchers;
+    float m_lastClear = -1e9f;
+    const PedestrianSystem* m_searchPeople = nullptr; // set each step by stepSearch
+    std::string m_pendingShout; // a searcher's call ("Clear!"), shown with the squad's shouts
+    uint64_t m_brainStep = 0;
     std::unordered_map<uint32_t, float> m_downSince; // casualties: when they went down
     std::vector<uint32_t> m_patients;                // already someone's patient
     uint32_t m_nextUnit = 1, m_nextIncident = 1;

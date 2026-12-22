@@ -614,12 +614,20 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
         if (half.y < 0.35f) // a post: tall and thin, whichever way round
             half = {half.y, 2.5f};
         if (std::max(ext.x, std::max(ext.y, ext.z)) < 30.0f) { // not a whole block of the city
+            // Its own box, turned the way it's turned (not the world-aligned bounds: for
+            // another car at an angle those reach metres into this one, and a gentle
+            // side-swipe pushed half the body in, tearing off doors and wheels).
+            JPH::BodyInterface& bi = m_physics.bodies();
+            const JPH::AABox local = bi.GetShape(other)->GetLocalBounds();
+            const glm::quat rot = toGlm(bi.GetRotation(other));
+            // (A shape's local bounds are about its centre of mass.)
+            const glm::vec3 centre = toGlm(JPH::Vec3(bi.GetCenterOfMassTransform(other) * local.GetCenter()));
             hit.boxed = true;
-            hit.boxCenter = inv * (toGlm(box.GetCenter()) - car.current.position);
-            hit.boxHalf = ext;
-            hit.boxAxis[0] = inv * glm::vec3(1, 0, 0);
-            hit.boxAxis[1] = inv * glm::vec3(0, 1, 0);
-            hit.boxAxis[2] = inv * glm::vec3(0, 0, 1);
+            hit.boxCenter = inv * (centre - car.current.position);
+            hit.boxHalf = toGlm(local.GetExtent());
+            hit.boxAxis[0] = inv * (rot * glm::vec3(1, 0, 0));
+            hit.boxAxis[1] = inv * (rot * glm::vec3(0, 1, 0));
+            hit.boxAxis[2] = inv * (rot * glm::vec3(0, 0, 1));
         }
     }
     // Never narrower than the gap between two rings of nodes (the skin between them spreads the load).

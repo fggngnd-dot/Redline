@@ -541,6 +541,9 @@ bool writeRadioDemo(const std::string& path)
 //   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
 //   --no-dash-cam              stay on the normal camera when pulled over
 //   --noservices               no police, ambulances or fire engines
+//   --no-cover-ai              police on foot stand and shoot instead of using cover
+//   --no-search-ai             police search random spots round the last sighting (no search map)
+//   --no-chase-roles           every police car in a car chase just follows (nobody cuts you off or runs parallel)
 //   --noradio                  no police radio sound (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
@@ -898,6 +901,9 @@ struct Options {
     bool dashCam = true;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
     bool services = true;
+    bool coverAi = true; // police on foot fight from cover (ai::CombatBrain)
+    bool searchAi = true; // police search a lost suspect with the search map (ai::SearchMap)
+    bool chaseRoles = true; // police cars in a chase take roles: cut off ahead, parallel (services/PursuitRoles.cpp)
     bool wildlife = true;
     int poi = -1;
     float poiDistance = 20.0f;
@@ -1601,6 +1607,12 @@ Options parseOptions(int argc, char** argv)
             o.dashCam = false;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
+        } else if (!std::strcmp(argv[i], "--no-cover-ai")) {
+            o.coverAi = false;
+        } else if (!std::strcmp(argv[i], "--no-search-ai")) {
+            o.searchAi = false;
+        } else if (!std::strcmp(argv[i], "--no-chase-roles")) {
+            o.chaseRoles = false;
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -2890,6 +2902,9 @@ int run(int argc, char** argv)
     if (opt.carry)
         sim.setCarrying("black duffel bag");
     sim.servicesEnabled = opt.services;
+    sim.services().coverAi = opt.coverAi;
+    sim.services().searchAi = opt.searchAi;
+    sim.services().chaseRoles = opt.chaseRoles;
     if (opt.weapon >= 0) {
         const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
         if (!sim.combat().owned(id))
@@ -3621,6 +3636,12 @@ int run(int argc, char** argv)
                           [&] { return sim.services().tactics; }, [&](bool v) { sim.services().tactics = v; });
             dev.addToggle("WORLD", "Police helicopter", "Air One comes out from 3 stars. Lose it under a roof; at night, stay out of its beam.",
                           [&] { return sim.services().airSupport; }, [&](bool v) { sim.services().airSupport = v; });
+            dev.addToggle("WORLD", "Police take cover", "Officers on foot fight from cover: behind cars and corners, peek, shoot, reload down, flank and fall back. Off: the old stand-and-shoot.",
+                          [&] { return sim.services().coverAi; }, [&](bool v) { sim.services().coverAi = v; });
+            dev.addToggle("WORLD", "Police search map", "Lose them and officers fan out to where you could be by now, sweep with flashlights at night, and call areas clear. Off: random spots round the last sighting.",
+                          [&] { return sim.services().searchAi; }, [&](bool v) { sim.services().searchAi = v; });
+            dev.addToggle("WORLD", "Police chase roles", "In a car chase two or three cars stay on your tail, others race ahead by their own routes to cut you off at a junction and pull out after you, and one keeps level a street over. Off: they all just follow.",
+                          [&] { return sim.services().chaseRoles; }, [&](bool v) { sim.services().chaseRoles = v; });
             dev.addButton("WORLD", "Helicopter overhead", "Air One over you right now (it goes home unless you're wanted).",
                           [&] { sim.services().requestAir(); });
             dev.addButton("WORLD", "Speed trap ahead", "A patrol car with its radar on, two junctions ahead.",
@@ -8589,6 +8610,16 @@ int run(int argc, char** argv)
                 for (const sandbox::AirUnit* air : {&sim.services().air(), &sim.services().armyAir()})
                     if (air->phase != sandbox::AirUnit::Phase::Parked)
                         live.police.push_back({air->position.x, air->position.z});
+                for (const auto& se : sim.services().searchEyes()) {
+                    sandbox::map::MapLive::VisionCone vc;
+                    vc.eye = se.fan.eye;
+                    vc.dir = se.fan.dir;
+                    vc.halfAngle = se.fan.halfAngle;
+                    vc.reach = se.fan.reach;
+                    vc.torch = se.torch;
+                    live.cones.push_back(std::move(vc));
+                    live.police.push_back(se.fan.eye);
+                }
                 for (const auto& u : sim.services().units()) {
                     if (u->kind != sandbox::UnitKind::Police || u->agent == 0)
                         continue;
