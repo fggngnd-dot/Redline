@@ -34,8 +34,9 @@ public:
     const Parked& parked(int i) const { return m_parked[size_t(i)]; }
     Parked take(int i);
     void leave(const Parked& p);
-    // Swaps the parked vehicle nearest a place for the van you came in.
+    // Parks the van you came in at the kerb nearest a place.
     glm::vec3 yourVan(const glm::vec3& near);
+    const Parked* van() const; // where you left it; null while you drive it
 
     size_t moving() const { return m_cars.size(); }
     // For sound: what is passing and how hard it's working.

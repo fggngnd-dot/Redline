@@ -27,6 +27,9 @@ const std::vector<Spot>& spots()
         s.push_back({Thing::Cashier, {-6.6f, 0, 19.5f}, kPi, {2.0f, 1, 0.5f}});
         s.push_back({Thing::CrewDoor, {8.0f, 0, 19.9f}, kPi, {0.6f, 1, 0.1f}});
         s.push_back({Thing::Gangway, {0.0f, 0, 19.9f}, kPi, {1.2f, 1, 0.1f}});
+        s.push_back({Thing::DeckDoor, {11.0f, 0, 0.0f}, -kPi * 0.5f, {0.45f, 1, 0.1f}}); // from the hall
+        s.push_back({Thing::DeckDoor, {11.55f, 0, 0.0f}, kPi * 0.5f, {0.45f, 1, 0.1f}}); // and from the deck
+        s.push_back({Thing::Pool, {12.72f, -0.05f, 3.0f}, 0.0f, {0.66f, 1, 1.16f}});
         return s;
     }();
     return all;
@@ -118,16 +121,20 @@ redline::MeshData Hall::solid()
     redline::MeshBuilder b;
     auto box = [&](const glm::vec3& lo, const glm::vec3& hi) { b.box(lo, hi, glm::vec3(1.0f), Material::Plain); };
     constexpr float X = kHalfX, Z = kHalfZ;
-    box({-X - 1, -1, -Z - 1}, {X + 1, 0, Z + 1});
+    box({-X - 1, -1, -Z - 1}, {X + 0.1f, 0, Z + 1});
     box({-X - 1, 0, -Z - 1}, {-X, 5, Z + 1});
-    box({X, 0, -Z - 1}, {X + 1, 5, Z + 1});
+    box({X, 0, -Z - 2}, {X + 0.55f, 5, Z + 2});
+    box({X, -1, -Z - 2}, {X + 2.95f, -0.05f, Z + 2}); // the promenade, its rail and its ends
+    box({X + 2.86f, -0.05f, -Z - 2}, {X + 3.2f, 5, Z + 2});
+    for (float s : {-1.0f, 1.0f})
+        box({X, -0.05f, s * (Z + 1.0f) - 0.2f}, {X + 3, 5, s * (Z + 1.0f) + 0.2f});
     box({-X, 0, -Z - 1}, {X, 5, -Z});
     box({-X, 0, Z}, {X, 5, Z + 1});
     box({-5.2f, 0, -Z}, {5.2f, 1.5f, -Z + 0.6f});
     for (const glm::vec3& c : kHallColumns)
         box(c + glm::vec3(-0.34f, 0, -0.34f), c + glm::vec3(0.34f, 4, 0.34f));
     for (const Spot& s : spots()) {
-        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway)
+        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway || s.thing == Thing::DeckDoor)
             continue;
         const glm::vec3 h = std::abs(std::sin(s.yaw)) > 0.7f ? glm::vec3(s.half.z, 1.2f, s.half.x) : glm::vec3(s.half.x, 1.2f, s.half.z);
         box(s.at - glm::vec3(h.x, 0, h.z), s.at + h);
