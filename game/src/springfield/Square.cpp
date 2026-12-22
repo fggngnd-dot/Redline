@@ -4,6 +4,7 @@
 #include "../Random.h"
 #include "../Signs.h"
 #include "../Surfaces.h"
+#include "HouseSurfaces.h"
 #include "Springfield.h"
 
 #include <algorithm>
@@ -20,7 +21,7 @@ namespace {
 
 using buildings::Facade;
 
-const glm::vec3 kCream{0.95f, 0.90f, 0.79f};     // glazed terra cotta
+const glm::vec3 kCream{0.86f, 0.80f, 0.68f};     // glazed terra cotta
 const glm::vec3 kPaleStone{1.55f, 1.52f, 1.42f}; // limestone (its texture is dark)
 const glm::vec3 kWhiteTrim{0.93f, 0.90f, 0.83f};
 const glm::vec3 kDarkFrame{0.12f, 0.15f, 0.13f};
@@ -107,8 +108,8 @@ void heersTower(MeshBuilder& mb, const Lot& lot, float roofY, bool far)
     const glm::vec2 c{lot.x1 - 9.5f, (lot.z0 + lot.z1) * 0.5f};
     const glm::vec4 r{c.x - half, c.y - half, c.x + half, c.y + half};
     const Surfaces& s = surfaces();
-    mb.texture = s.brickYellow;
-    mb.box({r.x, roofY, r.y}, {r.z, roofY + h, r.w}, glm::vec3(1.35f, 1.36f, 1.4f), Material::Plain);
+    mb.texture = houseSurfaces().paint; // brick, painted white
+    mb.box({r.x, roofY, r.y}, {r.z, roofY + h, r.w}, glm::vec3(0.93f, 0.92f, 0.88f), Material::Plain);
     mb.texture = s.plaster;
     mb.box({r.x - 0.15f, roofY + h - 3.2f, r.y - 0.15f}, {r.z + 0.15f, roofY + h - 2.95f, r.w + 0.15f}, kCream, Material::Plain, false);
     mb.texture = s.metal;
@@ -173,7 +174,7 @@ void electric(MeshBuilder& mb, const Lot& lot, float baseY, float roofY, bool fa
         nameOn(mb, "ELECTRIC THEATER", f, mid, 5.6f, 0.02f, 0.9f, 8.0f);
         return;
     }
-    mb.texture = s.plaster;
+    mb.texture = houseSurfaces().paint;
     f.box(mb, 0.0f, f.len, 4.0f, top + 1.6f, 0.0f, 0.3f, glm::vec3(0.93f, 0.89f, 0.78f));
     mb.texture = s.metal;
     for (float v = 6.6f; v < top + 1.2f; v += 0.75f)
@@ -252,7 +253,7 @@ FrontLook frontLook(const Lot& lot)
         f = {2, Facade::RedBrick, glm::vec3(0.95f), kWhiteTrim, kDarkFrame, {0.16f, 0.05f, 0.05f}, 3.0f, 1.5f, 2.0f, year < 1930, true, "ELECTRIC THEATER"};
         break;
     case Front::Reps: // three floors of big windows in pale terra cotta; a chain store after 1939
-        f = {3, Facade::Plaster, {0.97f, 0.94f, 0.86f}, kCream, kDarkFrame, {0.1f, 0.1f, 0.12f}, 3.4f, 2.7f, 2.3f, true, false,
+        f = {3, Facade::Plaster, {0.87f, 0.83f, 0.75f}, kCream, kDarkFrame, {0.1f, 0.1f, 0.12f}, 3.4f, 2.7f, 2.3f, true, false,
              year < 1939 ? "REPS DRY GOODS CO." : classic ? "J. C. PENNILESS" : nullptr};
         break;
     case Front::Holland: // 1914, five floors of brick and terra cotta, wide banks of sashes
@@ -284,6 +285,8 @@ FrontLook frontLook(const Lot& lot)
         break;
     default: break;
     }
+    f.stucco = lot.front == Front::Dixie || lot.front == Front::Weaver || lot.front == Front::ShirtShop;
+    f.glazed = f.facade == Facade::Plaster && !f.stucco;
     return f;
 }
 

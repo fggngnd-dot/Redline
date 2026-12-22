@@ -291,6 +291,34 @@ Texel rockBlock(glm::vec2 p)
     return t;
 }
 
+// Architectural terra cotta: hollow blocks 20 by 10 in., pressed by hand and glazed, so no two are quite flat or
+// quite the same cream, with tight pale joints and a shine that rain keeps clean.
+Texel terraCotta(glm::vec2 p)
+{
+    const int rows = 4, cols = 2;
+    const float v = p.y * float(rows);
+    const int row = int(v);
+    const float u = p.x * float(cols) + (row % 2 ? 0.5f : 0.0f);
+    const float fu = u - std::floor(u), fv = v - float(row);
+    const int col = wrap(int(std::floor(u)), cols);
+    const float e = std::min(std::min(fu, 1.0f - fu) * 0.5f, std::min(fv, 1.0f - fv) * 0.25f); // metres to the joint
+    Texel t;
+    if (e < 0.0025f) {
+        t.colour = glm::vec3(0.62f, 0.59f, 0.52f);
+        t.shade = 0.75f;
+        t.rough = 0.9f;
+        return t;
+    }
+    const float edge = std::clamp((e - 0.0025f) / 0.006f, 0.0f, 1.0f);
+    const float wave = fbm(p, 6, 91), fleck = fbm(p, 96, 92);
+    t.height = 0.003f * std::sqrt(edge) + 0.0016f * wave;
+    t.colour = glm::vec3(0.93f, 0.92f, 0.90f) * (0.93f + 0.08f * hash01(row, col, 93) + 0.05f * (wave - 0.5f));
+    t.colour *= 1.0f - 0.10f * std::clamp(fleck * 3.0f - 2.0f, 0.0f, 1.0f); // iron specks in the glaze
+    t.shade = 0.88f + 0.12f * edge;
+    t.rough = 0.30f + 0.12f * wave;
+    return t;
+}
+
 } // namespace
 
 void registerHouseSurfaces(redline::TextureLibrary& lib)
@@ -303,6 +331,7 @@ void registerHouseSurfaces(redline::TextureLibrary& lib)
     s.slabRockDark = lib.add(bake("springfield_slab_rock_dark", kSlabTile, [](glm::vec2 p) { return slabRock(p, {0.10f, 0.075f, 0.055f}); }));
     s.slabRockWhite = lib.add(bake("springfield_slab_rock_white", kSlabTile, [](glm::vec2 p) { return slabRock(p, {0.74f, 0.71f, 0.65f}); }));
     s.rockBlock = lib.add(bake("springfield_rock_block", kBlockTile, rockBlock));
+    s.terraCotta = lib.add(bake("springfield_terra_cotta", 1.0f, terraCotta));
 }
 
 const HouseSurfaces& houseSurfaces() { return g_surfaces; }

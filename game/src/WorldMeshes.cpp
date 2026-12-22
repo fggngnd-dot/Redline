@@ -1,4 +1,5 @@
 #include "WorldMeshes.h"
+#include "springfield/HouseSurfaces.h"
 #include "springfield/Square.h"
 #include "springfield/Houses.h"
 #include "destruction/Craters.h"
@@ -614,6 +615,13 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     if (lot.front != Front::None) { // one of the square's own buildings, as it was
         const springfield::FrontLook own = springfield::frontLook(lot);
         f.tint = own.tint;
+        if (own.glazed && springfield::houseSurfaces().terraCotta >= 0) {
+            f.wall = f.trim = springfield::houseSurfaces().terraCotta;
+        } else if (springfield::houseSurfaces().paint >= 0) {
+            f.trim = springfield::houseSurfaces().paint;
+            if (own.stucco)
+                f.wall = f.trim;
+        }
         f.trimTint = own.trim;
         f.frame = own.frame;
         f.band = own.band;

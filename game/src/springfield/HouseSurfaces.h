@@ -19,6 +19,7 @@ struct HouseSurfaces {
     int clapboard = -1, sidingShingle = -1, roofTabs = -1, paint = -1;
     int slabRockDark = -1, slabRockWhite = -1; // by the colour of the joints
     int rockBlock = -1;
+    int terraCotta = -1; // the glazed fronts round the square
 };
 
 // Adds them to the library (after registerSurfaces, only for this town's game).

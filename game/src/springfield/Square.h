@@ -33,6 +33,7 @@ struct FrontLook {
     float bay = 3.0f, windowW = 1.5f, windowH = 2.0f;
     bool cornice = true, blind = false; // blind: no windows over the ground floor
     const char* sign = nullptr;         // over its shop windows (nullptr: whoever rents it now)
+    bool glazed = false, stucco = false; // terra cotta or painted stucco instead of the facade's own surface
 };
 FrontLook frontLook(const Lot& lot);
 
