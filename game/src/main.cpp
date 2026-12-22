@@ -1800,7 +1800,18 @@ struct LoadedWorld {
     std::unique_ptr<redline::Mesh> water;   // the sea, Lake Kaskaw and the rivers
     std::vector<std::unique_ptr<redline::Mesh>> skyline; // every town's buildings, simple, in tiles
     std::shared_ptr<const sandbox::map::MapGeometry> map; // its map's shapes (built beside it), or null
+    // Made on another thread while it waits to be swapped in (a state across a strait), so the
+    // crossing doesn't: its places, fresh (no save read), and its census and calendar.
+    std::future<std::unique_ptr<sandbox::PlaceSystem>> places;
+    std::future<std::unique_ptr<sandbox::life::LifeSystem>> life;
 };
+
+void makeAside(LoadedWorld& w)
+{
+    std::shared_ptr<const sandbox::World> world = w.world;
+    w.places = std::async(std::launch::async, [world] { return std::make_unique<sandbox::PlaceSystem>(*world); });
+    w.life = std::async(std::launch::async, [world] { return std::make_unique<sandbox::life::LifeSystem>(*world); });
+}
 
 // Blocks per side of one skyline tile (16 x 78 m = 1.25 km).
 constexpr int kSkylineTileBlocks = 16;
@@ -2156,6 +2167,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
+    std::shared_ptr<const sandbox::PlacesView::Furniture> furnitureMeshes; // uploaded once, on the first world
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -2874,7 +2886,7 @@ int run(int argc, char** argv, bool timeTravel)
         if (bodyShops)
             bodyShops->shutdown(sim);
         placesView.reset();
-        places = std::make_unique<sandbox::PlaceSystem>(*world.world);
+        places = world.places.valid() ? world.places.get() : std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
         if (!travelling)
@@ -2933,7 +2945,9 @@ int run(int argc, char** argv, bool timeTravel)
             places->load(places->savePath);
             sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
-        placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
+        if (!furnitureMeshes)
+            furnitureMeshes = sandbox::PlacesView::uploadFurniture(furnitureData);
+        placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureMeshes);
         placesView->loadHud();
         sim.beforePhysicsStep = nullptr;
         towerViews.clear();
@@ -3569,11 +3583,14 @@ int run(int argc, char** argv, bool timeTravel)
         const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         lap("build wait");
         world.map = mapUi->sharedGeometry(); // kept for coming back
+        makeAside(world);
         stateWorlds[from] = std::move(world);
         world = std::move(nextWorld);
         inState = next;
         travelling = true;
         crossing = true;
+        if (world.life.valid())
+            sim.lifeAside(world.life.get(), world.world.get());
         sim.enterState(world.world, sandbox::states::info(next).centre, !carried);
         lap("simulation");
         frontEnd.setWorld(*world.world);
@@ -3714,8 +3731,12 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.statesReady) {
             buildStates(opt.stateAtGiven ? glm::vec3(opt.stateAt[0], 0.0f, opt.stateAt[1])
                         : flying ? camera.position : sim.player().feet());
-            for (auto& [st, build] : stateBuilds)
+            for (auto& [st, build] : stateBuilds) {
                 stateWorlds[st] = uploadWorld(build.get());
+                makeAside(stateWorlds[st]);
+                stateWorlds[st].places.wait(); // ready means ready: a crossing on frame 1 waits for nothing
+                stateWorlds[st].life.wait();
+            }
             stateBuilds.clear();
             mapNeighbours();
         }
@@ -5559,6 +5580,7 @@ int run(int argc, char** argv, bool timeTravel)
                     for (const redline::MeshData& d : data.skyline)
                         bytes += double(d.vertices.size() * sizeof(redline::Vertex) + d.indices.size() * 4);
                     stateWorlds[it->first] = uploadWorld(data);
+                    makeAside(stateWorlds[it->first]);
                     char up[160];
                     std::snprintf(up, sizeof up, "%s's far view uploaded in %.3f s, %.1f MB of video memory (its build ran beside the game)",
                                   sandbox::states::info(it->first).name.data(),

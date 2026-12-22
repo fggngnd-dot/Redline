@@ -17,14 +17,18 @@ namespace sandbox {
 class PlacesView {
 public:
     // `furniture`: loadFurnitureModels()'s meshes (taken over).
-    PlacesView(const PlaceSystem& places, std::vector<redline::MeshData> furniture);
+    // The furniture models, uploaded once and shared by every world's view (a new world, a
+    // state crossing or a year's jump keeps them).
+    using Furniture = std::vector<std::unique_ptr<redline::Mesh>>;
+    static std::shared_ptr<const Furniture> uploadFurniture(const std::vector<redline::MeshData>& models);
+    PlacesView(const PlaceSystem& places, std::shared_ptr<const Furniture> furniture);
     ~PlacesView();
 
     void loadHud();
     // A furniture model's mesh (by FurnitureId), for other systems' furniture.
     const redline::Mesh* furnitureMesh(int id) const
     {
-        return id >= 0 && size_t(id) < m_furniture.size() ? m_furniture[size_t(id)].get() : nullptr;
+        return id >= 0 && size_t(id) < m_furniture->size() ? (*m_furniture)[size_t(id)].get() : nullptr;
     }
     void draw(const PlaceSystem& places, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
     // Adds the HUD to renderer.overlay (after the other HUDs have filled it).
@@ -34,7 +38,7 @@ private:
     struct DoorMeshes {
         std::unique_ptr<redline::Mesh> panel, pane;
     };
-    std::vector<std::unique_ptr<redline::Mesh>> m_furniture;
+    std::shared_ptr<const Furniture> m_furniture;
     std::vector<std::unique_ptr<redline::Mesh>> m_glass; // per place
     std::vector<glm::vec3> m_glassAt;
     std::vector<std::vector<DoorMeshes>> m_doors;        // per place, per door

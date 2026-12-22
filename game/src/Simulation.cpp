@@ -607,7 +607,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world, bool spawn)
     // The census is of this world's blocks (a new seed, or another year).
     if (m_peds)
         m_peds->life = nullptr;
-    m_life = std::make_unique<life::LifeSystem>(*m_world);
+    if (m_lifeAside && m_lifeAsideFor == m_world.get())
+        m_life = std::move(m_lifeAside);
+    else
+        m_life = std::make_unique<life::LifeSystem>(*m_world);
+    m_lifeAside.reset();
+    m_lifeAsideFor = nullptr;
     placeMarina();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
@@ -627,6 +632,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world, bool spawn)
     m_world->findSpawn(eye, look);
     const glm::vec3 d = look - eye;
     spawnPlayer(glm::vec3(eye.x, m_world->settings().kerbHeight + 0.05f, eye.z), std::atan2(d.x, d.z));
+}
+
+void Simulation::lifeAside(std::unique_ptr<life::LifeSystem> life, const World* world)
+{
+    m_lifeAside = std::move(life);
+    m_lifeAsideFor = world;
 }
 
 void Simulation::resetAfterStressTest()

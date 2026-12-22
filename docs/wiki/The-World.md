@@ -52,7 +52,8 @@ How it works (`game/src/states/`):
 - Crossing the strait's midline (plus 300 m, so turning round doesn't flicker) swaps that state in:
   your boat, car or swim carries over with its speed, the sea, waves and clouds carry on, and
   "WELCOME TO ..." shows. Wanted level and any mission in progress stay behind. The swap itself
-  takes about 0.08 s (the new state's lake ice settles on a worker afterwards).
+  takes about 0.01 s: the new state's places, census and map are made on other threads while it
+  waits across the strait, and its lake ice settles on a worker afterwards.
 - Saves record which state you're in (`state` line) and keep each other state's homes, furniture
   and stored cars (`elsewhere` lines).
 - Their towns, roads, St. Lose, Debtroit and ferries/airports come in later milestones; for now they

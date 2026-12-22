@@ -156,6 +156,9 @@ public:
     // the sea, sky and ice carried on measured from its origin (`frame`: its centre in the atlas).
     // The caller puts the player (and their boat) back where they were, shifted into its frame.
     void enterState(std::shared_ptr<const World> world, glm::dvec2 frame, bool spawn = true);
+    // The next setWorld(world) takes this census and calendar (made for `world` on another thread
+    // while it waited, ~17 ms) instead of making its own.
+    void lifeAside(std::unique_ptr<life::LifeSystem> life, const World* world);
     void spawnPlayer(const glm::vec3& feet, float yaw);
     // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
     // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
@@ -859,6 +862,8 @@ private:
     std::unique_ptr<PedestrianSystem> m_peds;
     Occupants m_occupants;
     std::unique_ptr<life::LifeSystem> m_life;
+    std::unique_ptr<life::LifeSystem> m_lifeAside; // for m_lifeAsideFor (lifeAside)
+    const World* m_lifeAsideFor = nullptr;
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
     std::unique_ptr<investigation::Cases> m_cases;

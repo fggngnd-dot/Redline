@@ -179,10 +179,17 @@ void doorTransform(const DoorSpec& d, float open, glm::mat3& rot, glm::vec3& pos
 
 } // namespace
 
-PlacesView::PlacesView(const PlaceSystem& places, std::vector<MeshData> furniture)
+std::shared_ptr<const PlacesView::Furniture> PlacesView::uploadFurniture(const std::vector<MeshData>& models)
 {
-    for (const MeshData& m : furniture)
-        m_furniture.push_back(std::make_unique<redline::Mesh>(m));
+    auto out = std::make_shared<Furniture>();
+    for (const MeshData& m : models)
+        out->push_back(std::make_unique<redline::Mesh>(m));
+    return out;
+}
+
+PlacesView::PlacesView(const PlaceSystem& places, std::shared_ptr<const Furniture> furniture)
+    : m_furniture(std::move(furniture))
+{
     const auto& all = places.places();
     m_glass.resize(all.size());
     m_doors.resize(all.size());
@@ -222,8 +229,8 @@ void PlacesView::draw(const PlaceSystem& places, const glm::vec3& viewPos, std::
     const auto& all = places.places();
     auto furniture = [&](const Fitting& f) {
         const size_t k = size_t(int(f.model));
-        if (k < m_furniture.size())
-            out.push_back({m_furniture[k].get(), yawMatrix(f.yaw), f.position});
+        if (k < m_furniture->size())
+            out.push_back({(*m_furniture)[k].get(), yawMatrix(f.yaw), f.position});
     };
     for (size_t i = 0; i < all.size(); ++i) {
         const PlaceState& p = all[i];
