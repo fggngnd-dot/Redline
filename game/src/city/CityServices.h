@@ -308,6 +308,8 @@ struct Crew {
     glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
     float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
     int liveShots = 0, brollAt = 0;
+    float markBlocked = 0.0f; // seconds the reporter's been kept off the mark with everything else ready
+    int markMoves = 0;        // how often they've picked a new spot since the last live shot
     bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
     bool playerOnAir = false; // the player's walked into this live shot
 };

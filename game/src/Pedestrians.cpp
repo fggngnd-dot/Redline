@@ -1,6 +1,7 @@
 #include "Pedestrians.h"
 #include <redline/Textures.h>
 
+#include "timetravel/PeriodClothes.h"
 #include "life/Life.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
@@ -475,6 +476,11 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
 std::vector<PedLook> dressedLooks(DressTier tier)
 {
     std::vector<PedLook> out = pedLooks();
+    if (periodClothes(dressYear())) { // the time travel game, in the past
+        for (size_t i = 0; i < out.size(); ++i)
+            dressForPeriod(out[i], int(i), tier);
+        return out;
+    }
     for (size_t i = 0; i < out.size(); ++i)
         dressForWeather(out[i], tier, hashOf(4242, int(i)), int(i) >= kCivilianLooks);
     return out;

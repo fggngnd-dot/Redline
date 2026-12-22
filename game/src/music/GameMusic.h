@@ -45,6 +45,8 @@ public:
 
     // Once per frame. dt: game seconds (0 while paused: the score sinks back, quieter and darker).
     void update(const Simulation& sim, bool paused, float dt);
+    // Back to no mood at all (the title screen): nothing carries over into play.
+    void reset() { m_director = music::MusicDirector{}; m_storyStingers.clear(); }
     // The settings' "Score during play" switch.
     bool enabled = true;
     // Pieces while just exploring (settings "audio.explore_music", off by default).

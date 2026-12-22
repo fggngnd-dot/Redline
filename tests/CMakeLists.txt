@@ -307,6 +307,11 @@ target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
 add_executable(RedlinePastChecks PastChecks.cpp)
 target_link_libraries(RedlinePastChecks PRIVATE RedlineGame)
 
+# The clothes of the past: both wardrobes load sound, and everyone in 1955 is
+# dressed from them for the weather, while today's crowd stays as it was.
+add_executable(RedlinePeriodClothesChecks PeriodClothesChecks.cpp)
+target_link_libraries(RedlinePeriodClothesChecks PRIVATE RedlineGame)
+
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.
 add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)
