@@ -655,6 +655,10 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
     // The two officers once they're out: contact (to the window) and cover (by the cruiser).
     Pedestrian* contact = u.crewOut && !u.crew.empty() ? people.find(u.crew[0]) : nullptr;
     Pedestrian* cover = u.crewOut && u.crew.size() > 1 ? people.find(u.crew[1]) : nullptr;
+    // The contact officer knocked down (or hurt and on the ground): the partner takes over the
+    // stop, window, cuffs and all, until they're back up.
+    if (contact && cover && contact->state != Pedestrian::State::Responding && cover->state == Pedestrian::State::Responding)
+        std::swap(contact, cover);
     const CarModelData& pm = m_models[size_t(m_policeModel)];
     const CarModelData& cm = m_models[size_t(std::clamp(st.carModel, 0, int(m_models.size()) - 1))];
     {
