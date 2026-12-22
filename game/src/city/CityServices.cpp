@@ -76,17 +76,17 @@ glm::vec2 roundTheBlock(const World& w, const TrafficAgent& a, const Face& to, f
 const char* crewName(CrewKind k)
 {
     switch (k) {
-    case CrewKind::Garbage: return "Streets & Sanitization garbage truck";
+    case CrewKind::Garbage: return "Streets & Sanitation garbage truck";
     case CrewKind::Sweeper: return "street sweeper";
     case CrewKind::ParkingAide: return "parking aide";
-    case CrewKind::Tow: return "Untied Road Towing";
+    case CrewKind::Tow: return "Calder Road Towing";
     case CrewKind::Pothole: return "Dept. of Transportation pothole crew";
-    case CrewKind::AnimalControl: return "Animal Scare & Control";
-    case CrewKind::LineCrew: return "ComEdy Electric line crew";
-    case CrewKind::Rodent: return "Bureau of Rodent Relations";
+    case CrewKind::AnimalControl: return "Animal Care & Control";
+    case CrewKind::LineCrew: return "Lakeshore Electric line crew";
+    case CrewKind::Rodent: return "Bureau of Rodent Control";
     case CrewKind::Construction: return "building site crew";
     case CrewKind::Coroner: return "Crook County Medical Examiner";
-    case CrewKind::Mail: return "U.S. Postal Disservice carrier";
+    case CrewKind::Mail: return "U.S. Mail carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
@@ -156,7 +156,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
             m_newsModels[carCatalogue()[i].liveryVariant] = int(i);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
-        if (list[i].model == "F-1500" && list[i].livery == Livery::None)
+        if (list[i].model == "G-1500" && list[i].livery == Livery::None)
             m_pickupModel = int(i);
 }
 
@@ -1453,6 +1453,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     m_clock = in.clock;
     m_hour = hourOf(in.clock);
     m_player = in.player;
+    playerPlow(w, in, dt);
     const int day = dayIndex(in.clock);
     if (day != m_day) {
         m_day = day;
@@ -1463,6 +1464,9 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         m_forcedPickup.clear();
         m_mailDone.clear();
         m_yardsToday.clear();
+        // The yard-waste trucks take the lawn bags the morning after they go out.
+        m_leafBags.erase(std::remove_if(m_leafBags.begin(), m_leafBags.end(), [&](const LeafBags& b) { return b.day < m_day - 1; }),
+                         m_leafBags.end());
         for (auto it = m_tickets.begin(); it != m_tickets.end();)
             it = it->second < m_day ? m_tickets.erase(it) : std::next(it);
     }
@@ -1478,6 +1482,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         m_scanTimer = 1.0f;
         watchBlocks(w, in);
         watchPotholes(w, in);
+        watchLeaves(in);
         checkPlayerCar(w, in, traffic, people, cars);
         // CITY_DEBUG=1: every crew once a second.
         static const bool debug = std::getenv("CITY_DEBUG") != nullptr;
@@ -1540,6 +1545,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     }
     const glm::vec2 me = flat(in.player);
     m_workZones.clear();
+    playerIceCreamStep(w, in, people, dt);
     stepNewsChopper(w, in, dt);
     stepRats(w, in, people, traffic, dt);
     stepExcavators(w, *traffic, dt);

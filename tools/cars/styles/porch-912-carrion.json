@@ -1,5 +1,5 @@
 {
-  "_about": "Porch 912 Carrion: the rear-engined sports coupe. Upright oval lamps on a smooth nose with no grille, a light bar across the tail, a ducktail.",
+  "_about": "Albrecht 920 Kestrel: the rear-engined sports coupe. Upright oval lamps on a smooth nose with no grille, a light bar across the tail, a ducktail.",
   "head": {"x": 0.68, "y": 0.06, "rx": 0.16, "ry": 0.06, "p": 2.0, "sweep": 0.03, "taper": 0.2, "projectors": 1, "drl": "ring"},
   "grille": {"rx": 0.5, "top": 0.2, "bottom": 0.27, "p": 6.0, "pattern": "closed", "chromeSurround": false},
   "intake": {"rx": 0.75, "y": 0.08, "ry": 0.045, "p": 6.0},

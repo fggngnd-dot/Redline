@@ -5,6 +5,7 @@
 #include "Pedestrians.h"
 #include "Player.h"
 #include "Simulation.h"
+#include "Weather.h"
 #include "World.h"
 #include "weather/WeatherSystem.h"
 #include "places/PlaceSystem.h"
@@ -192,14 +193,48 @@ const char* stepSurfaceName(StepSurface s)
     case StepSurface::Gravel: return "gravel";
     case StepSurface::Grass: return "grass";
     case StepSurface::Sand: return "sand";
+    case StepSurface::Snow: return "snow";
+    case StepSurface::Mud: return "mud";
+    case StepSurface::Leaves: return "leaves";
     default: return "concrete";
     }
 }
+
+namespace {
+StepSurface groundSurfaceAt(const World& world, const glm::vec3& feet);
+} // namespace
 
 StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoors)
 {
     if (indoors)
         return StepSurface::Wood;
+    const StepSurface ground = groundSurfaceAt(world, feet);
+    // Snow lying (winter S8): a centimetre and a half crunches underfoot on
+    // open ground; pavements and roads get shovelled, plowed and trodden, so
+    // they only crunch once it has built up or packed down on them.
+    if (const weather::WeatherSystem* w = activeWeather()) {
+        const weather::GroundWater& g = w->groundAt(feet);
+        const bool paved = ground == StepSurface::Concrete;
+        if ((!paved && g.snowDepth > 0.015f) || (paved && (g.roadSnow > 2.0f || g.snowDepth > 0.08f)))
+            return StepSurface::Snow;
+        // Mud season (spring S9): lawns, verges, fields and trails go soft and
+        // sucking (not sand, not the mountains' scree; hard-frozen ruts don't squelch).
+        if ((ground == StepSurface::Grass || (ground == StepSurface::Gravel && world.island().mountainAmount({feet.x, feet.z}) < 0.4f)) &&
+            g.mud > 0.35f && w->at(feet).temperature > -1.5f)
+            return StepSurface::Mud;
+        // Autumn S11: a carpet of dry fallen leaves crunches and rustles (on
+        // lawns and in the woods from a light cover, on pavements once thick);
+        // wet, they just go soft and quiet.
+        if (g.wet < 0.4f && w->at(feet).rainRate < 0.2f &&
+            ((ground == StepSurface::Grass || ground == StepSurface::Gravel) ? g.leaves > 0.3f : (paved && g.leaves > 0.7f)))
+            return StepSurface::Leaves;
+    }
+    return ground;
+}
+
+namespace {
+StepSurface groundSurfaceAt(const World& world, const glm::vec3& feet)
+{
     const glm::vec2 p(feet.x, feet.z);
     const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
     const glm::vec2 lo = world.blockMin(bx, bz);
@@ -228,6 +263,7 @@ StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoor
     default: return island.mountainAmount(p) > 0.4f ? StepSurface::Gravel : StepSurface::Grass;
     }
 }
+} // namespace
 
 const char* ambienceName(AmbienceBed b)
 {
@@ -235,12 +271,18 @@ const char* ambienceName(AmbienceBed b)
     case AmbienceBed::CityDay: return "amb/city_day";
     case AmbienceBed::CityNight: return "amb/city_night";
     case AmbienceBed::Park: return "amb/park";
+    case AmbienceBed::IceRun: return "amb/ice_run";
+    case AmbienceBed::MeltDrip: return "amb/melt_drip";
     case AmbienceBed::Woods: return "amb/woods";
     case AmbienceBed::Night: return "amb/night";
     case AmbienceBed::Wind: return "amb/wind";
     case AmbienceBed::Lake: return "amb/lake";
     case AmbienceBed::Stream: return "amb/stream";
     case AmbienceBed::River: return "amb/river";
+    case AmbienceBed::LakeIce: return "amb/lake_ice";
+    case AmbienceBed::Cicadas: return "amb/cicadas";
+    case AmbienceBed::AcUnits: return "amb/ac_units";
+    case AmbienceBed::SummerNight: return "amb/summer_night";
     default: return "";
     }
 }
@@ -282,7 +324,26 @@ float streamDistance(const Island& island, const glm::vec2& p)
     return std::max(best, 0.0f);
 }
 
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar)
+SeasonSounds seasonSoundsFor(float day, float airC, float hour, float rainMmh)
+{
+    SeasonSounds s;
+    const float night = nightAmount(hour);
+    const float dry = 1.0f - smooth(0.2f, 2.0f, rainMmh);
+    // Field crickets sing from late May until the first hard frost (late
+    // October), and fall silent below ~12 C (they chirp slower as it cools).
+    s.insects = smooth(140.0f, 165.0f, day) * (1.0f - smooth(285.0f, 310.0f, day)) * smooth(10.0f, 16.0f, airC) * dry;
+    // True katydids: late July into September, warm nights.
+    s.katydids = smooth(195.0f, 212.0f, day) * (1.0f - smooth(255.0f, 280.0f, day)) * smooth(15.0f, 20.0f, airC) * dry * night;
+    // Dog-day cicadas: early July to mid September, loudest in the hottest,
+    // sunniest part of the day (they need ~25 C to sing in earnest).
+    s.cicadas = smooth(178.0f, 195.0f, day) * (1.0f - smooth(248.0f, 268.0f, day)) * smooth(22.0f, 29.0f, airC) * dry * (1.0f - night);
+    // Window units: on from the mid-20s, flat out past ~32 C, day and night.
+    s.ac = smooth(25.0f, 32.0f, airC);
+    return s;
+}
+
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce, ThawSounds thaw,
+                       SeasonSounds season)
 {
     AmbienceMix m;
     const glm::vec2 p(listener.x, listener.z);
@@ -304,15 +365,34 @@ AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour
     g[size_t(AmbienceBed::CityNight)] = city * night;
     g[size_t(AmbienceBed::Park)] = day * std::max(park * 0.9f, rural * (1.0f - mountain) * 0.25f);
     g[size_t(AmbienceBed::Woods)] = day * rural * (1.0f - 0.5f * mountain) * (1.0f - 0.5f * shore);
-    g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
+    g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain) *
+                                    std::clamp(season.insects, 0.0f, 1.0f);
+    // Summer S10: where there are trees and yards, not in the towers' canyons.
+    const float leafy = std::clamp(rural * (1.0f - 0.5f * mountain) + park + urban * (1.0f - smooth(0.55f, 0.85f, world.density(p))) * 0.8f, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::Cicadas)] = season.cicadas * leafy * (1.0f - 0.7f * high);
+    g[size_t(AmbienceBed::SummerNight)] = season.katydids * std::clamp(rural + park * 0.7f + urban * 0.2f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
+    // Window and wall units hang off the two-flats and mid-rises; downtown's
+    // big plant is on the roofs (heard as the city's own hum already).
+    const float homes = urban * (1.0f - smooth(0.6f, 0.9f, world.density(p))) * (1.0f - park);
+    g[size_t(AmbienceBed::AcUnits)] = season.ac * homes * 0.8f * (1.0f - 0.8f * high);
     g[size_t(AmbienceBed::Wind)] = std::clamp(mountain * rural + high * 0.7f + shore * 0.15f, 0.0f, 1.0f);
-    g[size_t(AmbienceBed::Lake)] = shore;
+    const float ice = std::clamp(lakeIce, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::Lake)] = shore * (1.0f - 0.9f * ice);
+    g[size_t(AmbienceBed::LakeIce)] = shore * smooth(0.1f, 0.6f, ice);
     // Running water: a mountain stream heard from 40 m; the river over its
     // natural banks from 70 m (between the city's concrete walls it runs quiet).
     g[size_t(AmbienceBed::Stream)] = smooth(40.0f, 4.0f, streamDistance(island, p));
     const RiverInfo river = island.river(p);
     if (river.distance < 1e8f && !river.walled)
         g[size_t(AmbienceBed::River)] = smooth(70.0f, 8.0f, river.distance - river.halfWidth) * (1.0f - 0.7f * high);
+    // Spring S9: an ice run grinds and hisses past (it drowns the river's own
+    // babble); the thaw drips off every eave, gutter and branch, most in the
+    // city's roofs and downspouts and under trees, nothing up high.
+    const float run = std::clamp(thaw.iceRun, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::IceRun)] = run;
+    g[size_t(AmbienceBed::River)] *= 1.0f - 0.6f * run;
+    g[size_t(AmbienceBed::MeltDrip)] = std::clamp(thaw.melt, 0.0f, 1.0f) * (0.45f + 0.55f * std::max(urban, rural * (1.0f - mountain))) *
+                                       (1.0f - 0.8f * high);
     for (float& x : g)
         x = std::clamp(x, 0.0f, 1.0f);
     if (indoors)
@@ -382,6 +462,12 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_hum->gain = 0.0f;
         m_device.add(m_hum);
     }
+    for (size_t i = 0; i < m_neonBuzz.size(); ++i)
+        if (ClipPtr hum = bank.get("power/hum")) {
+            m_neonBuzz[i] = std::make_shared<LoopVoice>(hum, redline::audio::Bus::Effects, 1.7f * float(i));
+            m_neonBuzz[i]->gain = 0.0f;
+            m_device.add(m_neonBuzz[i]);
+        }
     for (FireVoice& f : m_fires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
         f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 7.0f);
@@ -402,6 +488,12 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     }
     m_windowOut = bank.takes("fire/window_out");
     m_glassBreak = bank.takes("city/glass_break");
+    m_iceBoom = bank.takes("ice/boom");
+    m_fwShell = bank.takes("fireworks/shell");
+    m_fwBurst = bank.takes("fireworks/burst");
+    m_fwRocket = bank.takes("fireworks/rocket");
+    m_fwCrackle = bank.takes("fireworks/crackle");
+    m_fwCracker = bank.takes("fireworks/firecracker");
     m_glassShards = bank.takes("city/glass_shards");
     m_propKnock = bank.takes("city/prop_knock");
     m_propClatter = bank.takes("city/prop_clatter");
@@ -462,6 +554,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_rainLeaves = loop("weather/rain_leaves", 5.0f);
         m_rainRoof = loop("weather/rain_roof", 1.0f);
         m_rainWindow = loop("weather/rain_window", 3.0f);
+        m_fwFar = loop("amb/fireworks_far", 0.0f);
         m_stormWind = loop("weather/wind_storm", 9.0f);
     }
     m_thunderNear = bank.takes("weather/thunder_near");
@@ -485,6 +578,9 @@ WorldAudio::~WorldAudio()
             m_device.remove(b.get());
     if (m_hum)
         m_device.remove(m_hum.get());
+    for (auto& b : m_neonBuzz)
+        if (b)
+            m_device.remove(b.get());
     for (auto& r : m_rollerRun)
         m_device.remove(r.get());
     m_device.remove(m_drill.get());
@@ -508,7 +604,7 @@ WorldAudio::~WorldAudio()
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
     for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_hydrantGush, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
-                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind})
+                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind, &m_fwFar})
         if (*v)
             m_device.remove(v->get());
 }
@@ -629,6 +725,45 @@ void WorldAudio::fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec
         default: break; // blasts: explosions(); fires and valves: the loops in update()
         }
     }
+}
+
+void WorldAudio::fireworks(const weather::Fireworks& fw, float busy, float muffle, const glm::vec3& listener, const glm::vec3& right,
+                           bool paused)
+{
+    using K = weather::Fireworks::BangKind;
+    if (fw.bangSerial() < m_fwHeard)
+        m_fwHeard = 0; // (cleared and started again)
+    for (const weather::Fireworks::Bang& b : fw.bangs()) {
+        if (b.serial <= m_fwHeard)
+            continue;
+        if (paused)
+            continue;
+        const float g = b.loudness * (0.35f + 0.65f * muffle);
+        const float var = 0.94f + 0.12f * unit(m_seed);
+        switch (b.kind) {
+        case K::Lift: // the mortar's thump: a deep, short cough
+            oneShot(m_fwBurst, b.position, 0.5f * g, 0.55f * var, listener, right, 2500.0f);
+            break;
+        case K::Shell: // a display shell's boom, rolling off the towers and the water
+            oneShot(m_fwShell.empty() ? m_fwBurst : m_fwShell, b.position, 2.2f * g, var, listener, right, 6000.0f);
+            break;
+        case K::Report:
+            oneShot(m_fwBurst, b.position, 1.6f * g, var, listener, right, 4000.0f);
+            break;
+        case K::Crackle:
+            oneShot(m_fwCrackle, b.position, 1.2f * g, var, listener, right, 2500.0f);
+            break;
+        case K::Rocket:
+            oneShot(m_fwRocket, b.position, 1.0f * g, var, listener, right, 900.0f);
+            break;
+        case K::Firecracker:
+            oneShot(m_fwCracker, b.position, 0.9f * g, var, listener, right, 700.0f);
+            break;
+        }
+    }
+    m_fwHeard = fw.bangSerial();
+    if (m_fwFar)
+        m_fwFar->gain = paused ? 0.0f : std::clamp(busy, 0.0f, 1.0f) * 0.55f * (0.3f + 0.7f * muffle);
 }
 
 void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right, float dt)
@@ -856,7 +991,50 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     const bool indoors = insidePlace(world, listener);
 
     // Ambience.
-    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar);
+    // The ice on the water near you (winter S8): the most of it within ~80 m.
+    const weather::LakeIce& lakeIce = sim.lakeIce();
+    float iceNear = 0.0f;
+    for (const glm::vec2 o : {glm::vec2(0.0f), glm::vec2(80.0f, 0.0f), glm::vec2(-80.0f, 0.0f), glm::vec2(0.0f, 80.0f), glm::vec2(0.0f, -80.0f)})
+        iceNear = std::max(iceNear, lakeIce.coverAt(glm::vec2(listener.x, listener.z) + o));
+    // Spring S9: floes running down a river nearby, and the thaw dripping.
+    ThawSounds thaw;
+    {
+        lakeIce.riverIceNear(glm::vec2(listener.x, listener.z), 140.0f, m_runNear);
+        for (const auto& r : m_runNear) {
+            if (r.speed <= 0.0f)
+                continue;
+            const float d = glm::length(r.centre - glm::vec2(listener.x, listener.z));
+            thaw.iceRun = std::max(thaw.iceRun, smooth(0.03f, 0.3f, r.floes) * smooth(140.0f, 15.0f, d) * smooth(0.3f, 1.2f, r.speed));
+        }
+        const weather::GroundWater& g = sim.weather().groundAt(listener);
+        const float t = sim.weather().at(listener).temperature;
+        const float sun = 1.0f - nightAmount(hour);
+        const float lying = smooth(0.005f, 0.05f, g.snowDepth) + 0.5f * smooth(5.0f, 40.0f, g.berm);
+        thaw.melt = std::clamp(lying, 0.0f, 1.0f) * std::clamp(smooth(0.0f, 4.0f, t) + 0.6f * sun * smooth(-4.0f, 0.5f, t), 0.0f, 1.0f);
+    }
+    const weather::WeatherHere wxHere = sim.weather().at(listener);
+    const SeasonSounds season = seasonSoundsFor(sim.weather().dayOfYear(), wxHere.temperature, hour, wxHere.rainRate);
+    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar, iceNear, thaw, season);
+    // A frozen lake talks: the sheet cracks as it contracts in the cold and
+    // the crack runs off across it with a deep, ringing boom (sound travels
+    // fast and far through the ice). Most as the air chills in the evening
+    // and on cold nights; far apart in a mild afternoon.
+    if (!m_iceBoom.empty() && iceNear > 0.4f) {
+        m_iceBoomIn -= dt;
+        if (m_iceBoomIn <= 0.0f) {
+            const float t = sim.weather().at(listener).temperature;
+            const float chill = smooth(0.0f, -15.0f, t) * (0.5f + 0.5f * nightAmount(hour));
+            m_iceBoomIn = (6.0f + 30.0f * unit(m_seed)) / (0.25f + 1.5f * chill);
+            // Somewhere out on the ice, 60-500 m off.
+            const float a = unit(m_seed) * 6.2832f, r = 60.0f + 440.0f * unit(m_seed);
+            const glm::vec2 q = glm::vec2(listener.x, listener.z) + glm::vec2(std::cos(a), std::sin(a)) * r;
+            if (lakeIce.solidAt(q) && lakeIce.thicknessAt(q) > 0.05f) {
+                oneShot(m_iceBoom, glm::vec3(q.x, 0.0f, q.y), (0.35f + 0.4f * unit(m_seed)) * (0.35f + 0.65f * mix.muffle),
+                        0.85f + 0.3f * unit(m_seed), listener, listenerRight, 900.0f);
+                ++m_iceBooms;
+            }
+        }
+    }
     for (int i = 0; i < kAmbienceBeds; ++i) {
         if (!m_beds[size_t(i)])
             continue;
@@ -1024,6 +1202,13 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             if (const float d = glm::length(g - listener); d < gushD) {
                 gushD = d;
                 gushAt = g;
+            }
+        // Summer S10: an opened hydrant (a spray cap's fan hisses; it's far
+        // quieter than a wide-open outlet, so it counts as further off).
+        for (const city::OpenHydrant& h : sim.openHydrants().open())
+            if (const float d = glm::length(h.at - listener) * (h.sprayCap ? 2.2f : 1.0f); d < gushD) {
+                gushD = d;
+                gushAt = h.at;
             }
         loop(m_hydrantGush, gushD, gushAt, 16.0f, paused ? 0.0f : 1.0f);
     }
@@ -1330,6 +1515,34 @@ void WorldAudio::powerGear(const Simulation& sim, const glm::vec3& listener, con
         hum = std::max(hum, smooth(55.0f, 8.0f, d));
     }
     m_hum->gain = hum * 0.55f;
+}
+
+void WorldAudio::neon(const std::vector<redline::neon::NoisyTube>& tubes, const glm::vec3& listener, const glm::vec3& right,
+                      bool paused)
+{
+    using redline::neon::State;
+    size_t voice = 0;
+    for (size_t i = 0; i < tubes.size(); ++i) {
+        const redline::neon::NoisyTube& t = tubes[i];
+        const float d = glm::length(t.position - listener);
+        // The buzz follows the tube: a failing one buzzes only while it's struggling on.
+        if (voice < m_neonBuzz.size() && m_neonBuzz[voice] && t.level > 0.02f && d < 25.0f) {
+            const float loud = t.state == State::Buzz ? 0.5f : 0.3f;
+            const float g = paused ? 0.0f : loud * std::sqrt(std::max(t.length, 0.3f)) * t.level / (1.0f + (d / 2.5f) * (d / 2.5f));
+            placeLoop(*m_neonBuzz[voice], 0x4e30400000ull + voice, t.position, listener, right, g, 1.9f, 20000.0f,
+                      14000.0f / (1.0f + d / 40.0f));
+            ++voice;
+        }
+        // A failing tube striking on: a short electric fizz.
+        if (i < m_neonLast.size()) {
+            if (!paused && t.state == State::Failing && t.level > 0.5f && m_neonLast[i] < 0.2f && d < 30.0f)
+                oneShot(m_spark, t.position, 0.22f, 1.5f + 0.3f * unit(m_seed), listener, right, 30.0f);
+            m_neonLast[i] = t.level;
+        }
+    }
+    for (; voice < m_neonBuzz.size(); ++voice)
+        if (m_neonBuzz[voice])
+            m_neonBuzz[voice]->gain = 0.0f;
 }
 
 void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& right, float dt)

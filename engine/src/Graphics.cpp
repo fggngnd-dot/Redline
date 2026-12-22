@@ -270,6 +270,31 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     return out;
 }
 
+void Renderer::setCloudMap(clouds::CloudMap map)
+{
+    if (!map.valid()) { // no map: the camera's weather everywhere again
+        if (m_cloudMap.valid()) {
+            m_cloudMap = {};
+            ++m_cloudMapVersion;
+        }
+        return;
+    }
+    m_cloudMap = std::move(map);
+    m_cloudRange = m_cloudMap.heightRange();
+    ++m_cloudMapVersion;
+}
+
+const clouds::CloudMap& Renderer::frameCloudMap(const Environment& env, glm::vec2& range)
+{
+    if (m_cloudMap.valid()) {
+        range = m_cloudRange;
+        return m_cloudMap;
+    }
+    m_envCloudMap = clouds::uniformMap(env.cloudCover, env.storm.x, env.storm.y, env.storm.z, env.rainFx.y);
+    range = m_envCloudMap.heightRange();
+    return m_envCloudMap;
+}
+
 void Renderer::finishTaaFrame()
 {
     m_taa.prevActive = m_taa.active;
@@ -593,6 +618,50 @@ Environment Environment::preset(TimeOfDay time)
     default:
         break;
     }
+    return e;
+}
+
+Environment Environment::blendLight(const Environment& a, const Environment& b, float t)
+{
+    Environment e = a;
+    auto m = [t](auto x, auto y) { return x + (y - x) * t; };
+    e.sunDirection = glm::normalize(m(a.sunDirection, b.sunDirection));
+    e.sunColor = m(a.sunColor, b.sunColor);
+    e.sunIntensity = m(a.sunIntensity, b.sunIntensity);
+    e.skyZenith = m(a.skyZenith, b.skyZenith);
+    e.skyHorizon = m(a.skyHorizon, b.skyHorizon);
+    e.groundBounce = m(a.groundBounce, b.groundBounce);
+    e.ambientIntensity = m(a.ambientIntensity, b.ambientIntensity);
+    e.exposure = m(a.exposure, b.exposure);
+    e.exposureKey = m(a.exposureKey, b.exposureKey);
+    e.nightLights = m(a.nightLights, b.nightLights);
+    e.grade = a.grade.mixedWith(b.grade, t);
+    return e;
+}
+
+Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDir)
+{
+    const float h = sunDir.y; // sine of the sun's height
+    auto smooth = [](float a, float b, float x) {
+        const float k = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return k * k * (3.0f - 2.0f * k);
+    };
+    static const Environment noon = preset(TimeOfDay::Noon), golden = preset(TimeOfDay::GoldenHour),
+                             dusk = preset(TimeOfDay::Dusk), night = preset(TimeOfDay::Night);
+    Environment e;
+    if (h >= 0.21f)
+        e = blendLight(golden, noon, smooth(0.21f, 0.5f, h)); // ~12 to 30 degrees
+    else if (h >= 0.035f)
+        e = blendLight(dusk, golden, smooth(0.035f, 0.21f, h));
+    else
+        e = blendLight(night, dusk, smooth(-0.2f, 0.035f, h)); // twilight to nautical dusk (-12 degrees)
+    // The light comes from the sun while it's up or just under the horizon
+    // (twilight is the sky's light: soft, from where it set); then the moon.
+    const glm::vec3 low = glm::normalize(glm::vec3(sunDir.x, std::max(sunDir.y, 0.03f), sunDir.z));
+    const float byMoon = smooth(-0.02f, -0.12f, h);
+    e.sunDirection = glm::normalize(glm::mix(low, glm::normalize(moonDir), byMoon));
+    // Through the swap the direct light is at its dimmest, so shadows don't jump.
+    e.sunIntensity *= 1.0f - 0.85f * smooth(-0.01f, -0.06f, h) * (1.0f - smooth(-0.08f, -0.13f, h));
     return e;
 }
 

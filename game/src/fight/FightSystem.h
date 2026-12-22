@@ -201,6 +201,14 @@ public:
     Temper temper(const Pedestrian& p) const;
     StyleId styleOf(const Pedestrian& p) const;
     int brawlers() const { return int(m_npcs.size()); }
+    // Everyone squaring up to, arguing with or swinging at Teo (pedestrian ids),
+    // for the HUD's yellow edge hue.
+    void playerFoes(std::vector<uint32_t>& out) const
+    {
+        for (const Fighter& f : m_npcs)
+            if (f.targetIsPlayer || f.holdingPlayer || f.heldByPlayer)
+                out.push_back(f.id);
+    }
 
     // --- Starting fights (the street does this by itself; the dev menu and tests call these) ---
     // Two strangers near `near` start arguing, then trade blows. True if found.

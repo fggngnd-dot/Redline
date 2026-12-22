@@ -54,6 +54,9 @@ void CharacterController::OnContactAdded(const JPH::CharacterVirtual*, const JPH
     io.mCanReceiveImpulses = true;
     if (contact.mMotionTypeB != JPH::EMotionType::Dynamic)
         return;
+    // The deck we're standing on (a boat's console, its rail) moves with us: it can't come at us like a car.
+    if (contact.mBodyB == m_character->GetGroundBodyID())
+        return;
     // How hard is this thing coming at us? (Its speed toward us, times its mass.)
     // Only the thing's own speed toward us counts (less however fast we're getting out of its way): walking
     // into a parked car must not read as the car hitting us at walking pace with all its 1.5 tonnes.
@@ -85,6 +88,10 @@ void CharacterController::update(float dt, const glm::vec3& velocity)
 glm::vec3 CharacterController::position() const { return toGlm(m_character->GetPosition()); }
 glm::vec3 CharacterController::velocity() const { return toGlm(m_character->GetLinearVelocity()); }
 glm::vec3 CharacterController::groundVelocity() const { return toGlm(m_character->GetGroundVelocity()); }
+JPH::BodyID CharacterController::groundBody() const
+{
+    return onGround() || onSteepGround() ? m_character->GetGroundBodyID() : JPH::BodyID();
+}
 
 bool CharacterController::onGround() const
 {
@@ -104,6 +111,8 @@ void CharacterController::teleport(const glm::vec3& feet)
     m_character->RefreshContacts(sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
                                  sys.GetDefaultLayerFilter(Layers::Character), {}, {}, m_world.tempAllocator());
 }
+
+void CharacterController::setVelocity(const glm::vec3& v) { m_character->SetLinearVelocity(toJolt(v)); }
 
 void CharacterController::park(const glm::vec3& near)
 {

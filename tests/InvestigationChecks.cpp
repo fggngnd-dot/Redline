@@ -325,6 +325,11 @@ int main()
             }
         }
         std::printf("    detectives %s, canvassed %d people\n", det ? (det->crewOut ? "out on the scene" : "on the way") : "gone", asked);
+        if (det && !det->crewOut)
+            if (const TrafficAgent* a = sim.traffic().findAgent(det->agent))
+                std::printf("    (their car: %.0f m from the scene, %.1f m/s, still for %.0f s, phase %d)\n",
+                            double(glm::length(glm::vec2(a->position.x - at.x, a->position.z - at.z))), double(a->speed),
+                            double(det->stoppedFor), int(det->phase));
         check(det && det->crewOut, "two detectives get out at the scene", det ? int(det->crew.size()) : 0);
         check(plain, "in plain clothes", plain);
         check(unmarked, "from an unmarked car", unmarked);

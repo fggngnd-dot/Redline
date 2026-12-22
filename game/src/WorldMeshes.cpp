@@ -1717,6 +1717,22 @@ void distantLampSprites(MeshBuilder& mb, const World& world, int bx, int bz)
     }
 }
 
+HouseShape houseShape(const Lot& lot)
+{
+    // Same random draws as house().
+    Random rng(lot.seed);
+    (void)vary(rng, pick(rng, kHouseColors), 0.06f);
+    (void)pick(rng, kRoofColors);
+    HouseShape s;
+    s.floors = rng.range(1, 2);
+    const float inset = rng.range(1.0f, 3.0f);
+    s.x0 = lot.x0 + inset, s.x1 = lot.x1 - inset, s.z0 = lot.z0 + inset, s.z1 = lot.z1 - inset;
+    s.eaves = float(s.floors) * 3.0f + 0.4f;
+    s.rise = std::min(s.x1 - s.x0, s.z1 - s.z0) * 0.35f;
+    s.ridgeAlongX = s.x1 - s.x0 >= s.z1 - s.z0;
+    return s;
+}
+
 LotShape lotShape(const Lot& lot, float density)
 {
     Random rng(lot.seed);
@@ -1867,7 +1883,7 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         for (int dx = 0; dx < per; ++dx)
             for (const Lot& lot : world.planBlock(chunkX * per + dx, chunkZ * per + dz).lots)
                 placeColliders(world, lot, placeBoxes);
-    // Wheelie's Tower, Marina Pity: their glass and furniture, in the anchor block's chunk.
+    // Sentinel Tower, Marina Towers: their glass and furniture, in the anchor block's chunk.
     buildings::buildingColliders(world, chunkX, chunkZ, placeBoxes);
     for (const redline::Bounds& b : placeBoxes)
         boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
@@ -2015,9 +2031,9 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
     }
 }
 
-void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out, bool evenRemoved)
 {
-    if (lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed))
+    if (lot.utility || lot.place != PlaceId::None || (lotRemoved(lot.seed) && !evenRemoved))
         return;
     if (lot.house) {
         const float inset = 1.5f;
@@ -2321,6 +2337,24 @@ void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector
         b.halfWidth = width * 0.5f + (gap < 1e8f ? std::clamp(gap * 0.32f, 0.0f, 0.5f) : 0.35f);
         out.push_back(b);
     }
+}
+
+bool framedBuilding(const BlockPlan& block, const Lot& lot)
+{
+    return block.kind == BlockKind::Urban && !lot.house && lot.place == PlaceId::None && !lot.utility && !isYardLot(block, lot);
+}
+
+void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::MeshData& out)
+{
+    out = {};
+    if (lot.place != PlaceId::None || lot.utility || lot.house || isYardLot(block, lot))
+        return;
+    const bool mid = g_midDetail;
+    g_midDetail = false;
+    MeshBuilder mb;
+    building(mb, lot, block, baseY, block.density, false);
+    g_midDetail = mid;
+    out = std::move(mb.data());
 }
 
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)

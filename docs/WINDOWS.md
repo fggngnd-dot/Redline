@@ -79,7 +79,7 @@ File Explorer and double-click one of these:
 | `14-act-one-finale.bat` | Act 1 finale (as if "Loose Ends" were done): "Pop's Truck" starts at Pop's taco truck, then "The Two-Flat" (fire and collapse) starts from its blip |
 | `13-act-two.bat` | Act 2 "The Climb" (as if Act 1 were done): "The Regulars" starts at Gus Varrano's club; then "Paper Trail", "Lantern Night", "Fallout" and "Tank Farm" follow from their blips |
 | `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
-| `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
+| `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and RideLine gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section, a stutter line and the worst 10 hitches with their causes; `benchmark.txt.json` for scripts; every run also adds a line to `bin\logs\bench-history.csv`, so you can see how each update changed the speed on your PC): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
@@ -142,6 +142,7 @@ and copy the console text into the chat.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Virtual geometry G1 (clusters): ~ → DEBUG → *Performance stats* shows a **Clusters** line (how many pieces of the city were drawn, skipped off screen, facing away or hidden, and the triangles saved). ~ → STRESS TESTS → turn *Cluster culling* off and on downtown: nothing may pop, flicker or show holes, only the triangle count and FPS change. Note the FPS both ways (`--no-clusters` turns it off from the start).
 - [ ] Virtual geometry G2 (GPU cluster culling, on by default): *Performance stats* shows a **GPU clusters** line (pieces drawn in the first and second pass, skipped off screen, facing away or hidden). Spin the camera fast round a street corner and run out from behind a building: nothing may be missing for a frame (no holes or late pop-in of walls or road). ~ → STRESS TESTS → *GPU cluster culling* off = the CPU culls instead: same picture; note the FPS and the GPU **scene** time both ways (`--no-gpu-culling` starts with it off).
+- [ ] Neon signs (`tools/windows/17-neon-wall.bat`, or ~ → WORLD → *Neon wall here*): at night on a wet street the wall at the end of the block shows glowing glass tubes in their colours (not washed white), a gold marquee with two rows of chasing bulbs, a red "NO" that mostly stays dark and struggles on in fits (with a faint electric fizz), a flickering Q in LIQUORS, a dead W in PAWN (pale glass, unlit), a buzzing EAT (walk up close: a thin transformer buzz). The wet road in front carries long coloured streaks of each sign. Walk 100 m away: the letters stay readable lines of light, they don't break up into dots. Note the FPS with the wall in view.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
 
@@ -149,7 +150,7 @@ and copy the console text into the chat.
 - [ ] Crash demo (`2-crash-demo.bat`): cars crumple, panels hang off, smoke rises.
 - [ ] Blackout (`3-blackout-night.bat`): the district's windows and street lights go out, then come back.
 - [ ] Police dog (`4-police-k9.bat`): hide, wait; the K9 unit arrives and the handler talks on the radio.
-- [ ] Police radio voice sounds natural (Piper voices); subtitles with **O**.
+- [ ] Police radio calls show as subtitles over real radio key-up, static and squelch (no synthetic voices); call log with **O**.
 - [ ] HUD (`5-hud-test.bat`): bars top left, stars and money top right, compass, minimap, edge glows, damage arrows.
 - [ ] Reflections: parked cars, shop windows and wet streets mirror the buildings and street around them (not just the sky). The dev menu (~) DEBUG > *Scene probe* turns it off to compare; the stats show "Reflection probe: N faces" and the GPU line a "reflection probe" time.
 - [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.
@@ -186,23 +187,23 @@ and copy the console text into the chat.
 - [ ] "The Two-Flat": Pop's building is on fire when you get there. Get Mrs. Ruiz and the kid out the door before the timer runs out, get clear, and the building comes down. Catch the arsonist, then choose who deals with him.
 
 **Act 2, "The Climb"** (`13-act-two.bat`)
-- [ ] "The Regulars": Gus Varrano at the 11th Ward Regulars Club sends you to Ace in the Hole Hardware; the building next door comes down (a real collapse) before you go in. Lean on the owner, pay him off yourself, or tip him off. Roz calls after.
+- [ ] "The Regulars": Gus Varrano at the 11th Ward Regulars Club sends you to Bridgehill Hardware; the building next door comes down (a real collapse) before you go in. Lean on the owner, pay him off yourself, or tip him off. Roz calls after.
 - [ ] "Paper Trail": Roz goes into the Rivermark Grand Hotel while a countdown runs; sometimes hotel security comes to the car. She comes out with the Redline Plan and the cops on you. Keep it or sell it to Gus.
 - [ ] "Lantern Night" (at night): drive Nicky to the Merchants' Association Hall. Burn it (a building nearby should catch fire and the fire dept come) or warn Auntie Mei Lun and fight Nicky.
-- [ ] "Paper Trail": a grey Exploiter (Unit 9) follows you after the cops; look back to spot it.
-- [ ] "Fallout": if you burned the hall, a grey Exploiter tails you to the Bronze Hill Rec Center. Spot it and ram it and Roz lives (then leaves for the FBI); miss it and she is shot. If you warned Mei, the scrap yard blows up, Chuy is shot and you fight two Combine men.
-- [ ] "Tank Farm": fight the two guards at the Speedweigh on 79th, set the pumps on fire, then blow it now or clear the street first; get clear before the propane tank goes up.
+- [ ] "Paper Trail": a grey Trailmaster (Unit 9) follows you after the cops; look back to spot it.
+- [ ] "Fallout": if you burned the hall, a grey Trailmaster tails you to the Bronze Hill Rec Center. Spot it and ram it and Roz lives (then leaves for the FBI); miss it and she is shot. If you warned Mei, the scrap yard blows up, Chuy is shot and you fight two Combine men.
+- [ ] "Tank Farm": fight the two guards at the Rapid Fuel on 79th, set the pumps on fire, then blow it now or clear the street first; get clear before the propane tank goes up.
 
 **Side jobs** (`11-side-jobs.bat`)
-- [ ] Esc → **JOBS**: DoorDosh "Hot food run" and Lyfted "Pick up a fare". Each run picks new places and a new stranger.
+- [ ] Esc → **JOBS**: DoorDosh "Hot food run" and RideLine "Pick up a fare". Each run picks new places and a new stranger.
 - [ ] DoorDosh: a countdown under the compass once the food's picked up; late = failed, early = a bigger tip.
-- [ ] Lyfted: the fare walks to your car and talks; one kind is in a hurry (timer + tip), one has a "package".
+- [ ] RideLine: the fare walks to your car and talks; one kind is in a hurry (timer + tip), one has a "package".
 - [ ] Brandt Bail Bonds ("A" blip, for Augie, down the block from Crook County Jail): the skip gives up, runs (chase them on foot and grab them) or fights (put them down). Bring them to the jail in any car for $2,400, or dead for $600.
 - [ ] "Two-Wheel Mabel" (the "M" blip at the Printers Row Diner): take or refuse her bet, drive her old car through her route against her times without wrecking it.
 
 ### Tuning cars (handling file)
 
-Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\handling\handling.txt` in your clone. Open it in any text editor while the game runs, change a number (say `engine_torque` under `[car Dodgy Chargeback]`), and save: within a second every car of that model drives with it, yours included. Mistakes (a typo'd key, a word where a number goes) are listed in the log and the line is skipped. Mass, centre of mass, suspension travel and `drive` apply to cars spawned after the change. Tyres are the `[tyre ...]` sections: grip against slip, so a car's tyre can be swapped with one line (`tyre = performance`). Dev menu > WORLD > Reload handling reads it again by hand. Changes are kept by git like any other file.
+Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\handling\handling.txt` in your clone. Open it in any text editor while the game runs, change a number (say `engine_torque` under `[car Halden Brawler]`), and save: within a second every car of that model drives with it, yours included. Mistakes (a typo'd key, a word where a number goes) are listed in the log and the line is skipped. Mass, centre of mass, suspension travel and `drive` apply to cars spawned after the change. Tyres are the `[tyre ...]` sections: grip against slip, so a car's tyre can be swapped with one line (`tyre = performance`). Dev menu > WORLD > Reload handling reads it again by hand. Changes are kept by git like any other file.
 
 - [ ] Edit `engine_torque` for the car you're driving, save: it pulls harder at once (a toast says HANDLING RELOADED).
 

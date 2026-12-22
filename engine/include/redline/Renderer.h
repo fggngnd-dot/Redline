@@ -1,5 +1,6 @@
 #pragma once
 #include "redline/Clusters.h"
+#include "redline/Clouds.h"
 #include "redline/Mesh.h"
 #include "redline/Occlusion.h"
 #include "redline/Textures.h"
@@ -85,6 +86,16 @@ struct Environment {
     float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
     float cloudDensity = 1.0f;       // how thick they are
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
+    // Volumetric clouds (clouds C1): how far the clouds have drifted with the
+    // wind aloft (m, x east, y south; the game adds wind x dt every frame) and
+    // the sun's strength ABOVE the clouds (weather dims sunIntensity under a
+    // storm, but the storm's own tops still shine). Negative = sunIntensity.
+    glm::vec2 cloudDrift{0.0f};
+    float cloudSun = -1.0f;
+    // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
+    // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    float cloudSkyDim = 1.0f;
+    glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     // Storms and rain where the camera is (the game's weather system sets these):
@@ -93,6 +104,22 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // Summer S10: x road heat 0..1 (mirage pools on sun-baked tarmac), y shimmer
+    // 0..1 (the hot air boiling: less in wind), z sweat 0..1 (skin sheen), w humid haze.
+    glm::vec4 summer{0.0f};
+    // Seasons S11: x fallen leaves on the ground 0..1, y how fresh their colour
+    // (1 just fallen .. 0 brown), z wet 0..1, w how fast they are falling now.
+    glm::vec4 autumn{0.0f};
+    // Seasons S12: the green river on St. Patrick's: x amount 0..1, y the channel's half
+    // width; greenSeg the dyed stretch (x,z from xy to zw).
+    glm::vec4 greenRiver{0.0f};
+    glm::vec4 greenSeg{0.0f};
+    // The city street grid (winter look): xy the grid origin (world x,z), z the
+    // pitch (block + street), w the street width. Streets run along x where
+    // (z - origin) mod pitch < width, along z likewise. Lets the shaders lay
+    // tyre ruts along the lanes. w = 0: no grid.
+    glm::vec4 cityGrid{0.0f};
+    glm::vec4 season{1.0f, 0.0f, 0.0f, 0.0f}; // winter S7: x grass green 0..1 (0 dormant straw), y hoar frost 0..1, z frozen puddles 0..1, w mud (spring S9)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches
@@ -114,6 +141,15 @@ struct Environment {
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
     static Environment preset(TimeOfDay time);
     static const char* timeOfDayName(TimeOfDay time);
+    // The day's light for the sun where it really is (seasons S11: a day-night
+    // cycle). `sunDir` points toward the sun (unit; below the horizon at
+    // night); `moonDir` lights the night. The presets are blended by the sun's
+    // height: noon light above ~30 degrees, golden hour ~12 degrees, dusk at
+    // the horizon, civil twilight to -6, full night by nautical dusk (-12).
+    // Only the light, sky and grade change; everything else is the noon default.
+    static Environment forSun(const glm::vec3& sunDir, const glm::vec3& moonDir);
+    // a's light and grade blended toward b's by t (0..1).
+    static Environment blendLight(const Environment& a, const Environment& b, float t);
 };
 
 struct CameraView {
@@ -201,6 +237,11 @@ struct LocalLight {
     glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
     float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
     float cosInner = -2.0f;        // ... where it reaches full brightness
+    // Line lights (neon tubes): non-zero = the light runs from position -
+    // lineHalf to position + lineHalf, lit from the nearest point along it
+    // (highlights from the point nearest the reflection: streaks on wet
+    // ground). No cone. radius counts from the line.
+    glm::vec3 lineHalf{0.0f};
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how
@@ -282,7 +323,7 @@ struct RenderStats {
 // Full-screen effects for how the person you play feels: drunk, high, hurt,
 // sick, in withdrawal. Applied at tone mapping. All zero = a clear head.
 struct ScreenEffects {
-    float blur = 0.0f;         // 0..1: soft focus (up to a few pixels)
+    float blur = 0.0f;         // soft focus: 6 px per unit at 1080p (0..1 a groggy head; ~3.3 behind the vehicle menu)
     float doubleVision = 0.0f; // 0..1: a drifting ghost of the picture
     float wobble = 0.0f;       // 0..1: the picture sways and warps
     float vignette = 0.0f;     // 0..1: dark edges closing in
@@ -411,6 +452,18 @@ public:
     bool motionBlur = true;
     float motionBlurStrength = 0.5f;
     DepthOfField depthOfField;
+    // Volumetric clouds you can fly through (clouds C1): ray-marched through
+    // the scene at half the picture's size (then smoothed over frames), so
+    // they stand in front of mountains and swallow a plane that flies in.
+    // Off = the older sky-only clouds. quality: 0 low (48 steps) .. 3 ultra (160).
+    bool volumetricClouds = true;
+    int cloudQuality = 2;
+    // The weather map (redline/Clouds.h): what kind of cloud is where over the
+    // whole island. Until a game sends one, the camera's own cloud cover and
+    // storm (Environment) stand for the weather everywhere.
+    void setCloudMap(clouds::CloudMap map);
+    const clouds::CloudMap& cloudMap() const { return m_cloudMap; }
+
     // Lens dirt lit up by bright lights, slight colour fringing at the edges
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
@@ -607,6 +660,12 @@ public:
     const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
+    clouds::CloudMap m_cloudMap;
+    glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
+    uint32_t m_cloudMapVersion = 0;
+    // The map the shaders use this frame: the game's, or one made from env.
+    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec2& range);
+    clouds::CloudMap m_envCloudMap;
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
     void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);

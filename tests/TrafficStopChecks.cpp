@@ -343,13 +343,25 @@ int main()
         check(services.trafficStop().active(), "lit up again", int(services.trafficStop().phase));
         // Pull out round the car parked ahead (wheel hard over, then straighten), off down the
         // street, then hard left/right at whatever is ahead: just keep going.
-        int steerTick = 0;
+        // (Nosed into something ahead anyway, a parked car or the queue the stop held up: back off
+        // and steer round it, as anyone would.)
+        int steerTick = 0, stuckTicks = 0, reverseTicks = 0;
         const float took = run(
             sim, 40.0f,
             [&] {
                 SimInput in;
-                in.drive.throttle = 1.0f;
                 ++steerTick;
+                const float speed = sim.playerCar() && sim.playerCar()->vehicle ? std::abs(sim.playerCar()->vehicle->state().forwardSpeed) : 0.0f;
+                stuckTicks = speed < 1.0f ? stuckTicks + 1 : 0;
+                if (reverseTicks == 0 && stuckTicks > 120)
+                    reverseTicks = 90, stuckTicks = 0;
+                if (reverseTicks > 0) {
+                    --reverseTicks;
+                    in.drive.brake = 1.0f; // (brake held when stopped: reverse)
+                    in.drive.steer = (steerTick / 240) % 2 ? -0.6f : 0.6f;
+                    return in;
+                }
+                in.drive.throttle = 1.0f;
                 in.drive.steer = steerTick < 100 ? -0.6f : steerTick < 140 ? 0.3f : steerTick < 240 ? 0.0f : (steerTick / 240) % 2 ? 0.25f : -0.25f;
                 return in;
             },
@@ -396,6 +408,8 @@ int main()
         services.standDown();
         services.wanted().clear();
         services.record().clear();
+        // (A fresh street: the last scene's chase, wrecks and crowd would bleed into this one.)
+        sim.resetAfterStressTest();
         run(sim, 2.0f, idleInput);
         sim.dropPlayerAt(home.x, home.z, 0.0f);
         run(sim, 2.0f, idleInput);
@@ -425,6 +439,7 @@ int main()
         services.standDown();
         services.wanted().clear();
         services.record().clear();
+        sim.resetAfterStressTest(); // (a fresh street, as above)
         sim.dropPlayerAt(home.x, home.z, 0.0f);
         run(sim, 2.0f, idleInput);
         sim.body().devCommand("drunk 6");

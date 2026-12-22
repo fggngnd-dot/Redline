@@ -1,3 +1,4 @@
 @section Teo and the people of Shy Town
-teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62
-people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7
+teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62 --hour 12.5
+people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7 --hour 12.5
+memorial-vigil | A vigil at a street memorial: candles, flowers, a photo and balloons where someone died | --hour 21 --memorial 3 --fly-at 2 --orbit 200 4.5 1.4

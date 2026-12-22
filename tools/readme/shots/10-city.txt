@@ -1,10 +1,10 @@
 # Shy Town by day. --time: 0 noon, 1 golden hour, 2 dusk, 3 night.
 # --camera X Y Z YAW PITCH (yaw 0 looks north, -Z; 90 looks east, +X).
 @section Shy Town by day
-street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12
-downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8
+street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12 --hour 12.5
+downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8 --hour 12.5
 loop-golden-hour | The Loop at golden hour from over the lakefront | --time 1 --camera 1500 260 100 -54 -7
-wheelies-tower | Wheelie's Tower over the Loop | --time 0 --camera 700 80 -300 -52 13
-river-golden-hour | The Kessick River at golden hour: Marina Pity's corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
-navel-pier | Navel Pier and the Navel Gazer from the lake | --time 0 --camera 2050 45 -620 -68 -6
-museum-campus | The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium | --time 0 --camera 1550 130 300 -16 -19
+wheelies-tower | Sentinel Tower over the Loop | --time 0 --camera 700 80 -300 -52 13
+river-golden-hour | The Kessick River at golden hour: Marina Towers' corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
+navel-pier | Navel Pier and the Pier Wheel from the lake | --time 0 --camera 2050 45 -620 -68 -6
+museum-campus | The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium | --time 0 --camera 1550 130 300 -16 -19

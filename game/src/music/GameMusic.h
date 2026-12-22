@@ -47,6 +47,8 @@ public:
     void update(const Simulation& sim, bool paused, float dt);
     // The settings' "Score during play" switch.
     bool enabled = true;
+    // Pieces while just exploring (settings "audio.explore_music", off by default).
+    bool explorePieces = false;
     // The car radio is playing (it carries calm driving; the score takes over from three stars).
     bool radioOn = false;
     // A mission's music: a cue at an intensity ("" none: the director decides), and its stingers.

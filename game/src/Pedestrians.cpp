@@ -74,7 +74,7 @@ void addResponderLooks(std::vector<PedLook>& out)
         // Firefighters: tan turnout coat and trousers over a dark shirt, black boots.
         {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, fireShirt, turnout, turnout, black, true, false},
         {"african-male-young", false, srgb(0.52f, 0.36f, 0.25f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, fireShirt, turnout, turnout, black, true, false},
-        // Streets & Sanitization: lime hi-vis jackets over grey tees, navy work pants, black boots.
+        // Streets & Sanitation: lime hi-vis jackets over grey tees, navy work pants, black boots.
         {"african-male-young", false, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
         {"african-female-young", true, srgb(0.50f, 0.34f, 0.24f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, workGrey, lime, workNavy, black, true, false},
         {"caucasian-male-old", false, srgb(0.82f, 0.64f, 0.53f), srgb(0.55f, 0.53f, 0.50f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
@@ -278,6 +278,7 @@ float windChill(float tempC, float windMs)
 
 DressTier dressTierFor(float feelsLikeC)
 {
+    if (feelsLikeC >= 29.0f) return DressTier::Hot;
     if (feelsLikeC >= 18.0f) return DressTier::Warm;
     if (feelsLikeC >= 10.0f) return DressTier::Mild;
     if (feelsLikeC >= 2.0f) return DressTier::Cool;
@@ -303,16 +304,29 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
     if (t <= int(DressTier::Mild)) {
         if (t == int(DressTier::Mild))
             c.shorts = false;
+        if (t == int(DressTier::Hot) && !uniform) {
+            // Summer S10: a muggy Shy Town afternoon. Jackets come off and get
+            // carried or left at home, tees and shorts everywhere (a few stay in
+            // jeans: office workers, the cautious, the vain), long hair goes up.
+            if (c.wearsJacket && rng.chance(0.85f))
+                c.wearsJacket = false;
+            if (!c.wearsJacket)
+                c.shortSleeves = c.shortSleeves || rng.chance(0.8f);
+            c.shorts = c.shorts || rng.chance(0.55f);
+            c.boots = false;
+            if (c.hairLength > 0.6f && rng.chance(0.5f))
+                c.hairLength = 0.45f;
+        }
         return;
     }
     c.shorts = false;
     c.shortSleeves = false;
     // How many layers by tier: chance of a proper coat, hat, scarf, gloves, boots.
-    const float pCoat[] = {0, 0, 0.35f, 0.9f, 1.0f};
-    const float pHat[] = {0, 0, 0.12f, 0.55f, 0.88f};
-    const float pScarf[] = {0, 0, 0.15f, 0.45f, 0.8f};
-    const float pGloves[] = {0, 0, 0.05f, 0.55f, 0.95f};
-    const float pBoots[] = {0, 0, 0.1f, 0.55f, 0.85f};
+    const float pCoat[] = {0, 0, 0, 0.35f, 0.9f, 1.0f}; // by tier: hot, warm, mild, cool, cold, bitter
+    const float pHat[] = {0, 0, 0, 0.12f, 0.55f, 0.88f};
+    const float pScarf[] = {0, 0, 0, 0.15f, 0.45f, 0.8f};
+    const float pGloves[] = {0, 0, 0, 0.05f, 0.55f, 0.95f};
+    const float pBoots[] = {0, 0, 0, 0.1f, 0.55f, 0.85f};
     const float older = l.older ? 0.15f : 0.0f; // older people wrap up more
     if (uniform) {
         // Winter issue: a closed duty coat in the uniform's own colour, gloves,
@@ -823,7 +837,7 @@ void PedestrianSystem::acknowledge(Pedestrian& p, const glm::vec3& player, bool 
     }
 }
 
-uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
+uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look, float seat)
 {
     auto pp = std::make_unique<Pedestrian>();
     Pedestrian& p = *pp;
@@ -839,6 +853,12 @@ uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look
     p.postYaw = yaw;
     p.state = Pedestrian::State::Idle;
     p.loco.phase = 0.0f;
+    if (seat >= 0.0f) {
+        p.seatHeight = seat;
+        p.sitBlend = 1.0f;
+        p.activity = motion::Activity::Sit;
+        p.activityBlend = 1.0f;
+    }
     pose(p, 0.0f);
     p.previousBones = p.bones;
     m_people.push_back(std::move(pp));
@@ -1583,6 +1603,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
+        // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
+        // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
+        // stayed "just scared" for good and never went back to the job.
+        if (p.keep && (p.state == Pedestrian::State::Walking || p.state == Pedestrian::State::Idle ||
+                       p.state == Pedestrian::State::WaitingToCross || p.state == Pedestrian::State::Crossing))
+            p.sinceScare += dt;
         {
             const motion::GripPair g = motion::gripsFor(p);
             p.hands.set(g.left, g.right);
@@ -2240,7 +2266,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
         // walk round its nearer end instead of standing against its side (each waiting on the other).
-        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+        // Police officers on foot too (a cruiser or a queue of traffic between them and the
+        // driver they've stopped). Not city crews: they work right up against their own trucks.
+        if ((p.state == S::Walking || p.state == S::Crossing ||
+             (p.state == S::Responding && p.role == Pedestrian::Role::Officer && p.orders.hasGoal &&
+              glm::length(p.orders.goal - pos) > 2.5f)) &&
+            glm::length(want) > 0.3f)
             for (const TrafficObstacle& car : cars) {
                 if (car.person || glm::length(car.velocity) > 1.0f)
                     continue;
@@ -2405,6 +2436,22 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     default:
         break;
+    }
+    if (hunch > 0.01f && (p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross ||
+                          (p.state == S::Idle && p.activity == motion::Activity::None && p.seatHeight < 0.0f))) {
+        // Winter look: hunched against the cold. Not someone busy with their hands
+        // (a phone, a prop, a job): just the arms then.
+        const bool handsBusy = heldProp(p) != motion::Prop::None || (p.state == S::Idle && p.seed % 3 != 0 && !p.stationed);
+        const glm::vec2 left{std::cos(p.yaw), -std::sin(p.yaw)};
+        const float windSide = glm::dot(left, windDir); // blowing toward their left = coming from the right: +
+        // Not everyone feels it alike: some tough it out upright.
+        const float own = 0.55f + 0.45f * float((p.seed >> 3) % 7u) / 6.0f;
+        HumanoidPose cold = pose;
+        bundleUp(cold, hunch * own, windSide, (p.seed >> 5) % 3u != 0u);
+        if (handsBusy)
+            for (int b : {int(UpperArmL), int(ForeArmL), int(UpperArmR), int(ForeArmR)})
+                cold.local[size_t(b)] = pose.local[size_t(b)];
+        pose = cold;
     }
     if (heldProp(p) == motion::Prop::Umbrella)
         holdUmbrella(pose, p.loco.time);
