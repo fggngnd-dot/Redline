@@ -17,6 +17,16 @@
   data (`Craters.h`).
 - **Fire** room by room (`BuildingFire.h`, a zone model tuned to full-scale fire tests) and up framed
   towers floor by floor (`TowerFire.h`), with the fire department coming.
+- **Skyscrapers** (`Skyscrapers.h`): any framed tower of 5+ storeys can come down, whole or in part.
+  The tower is a coarse structure graph (storeys by bay columns) whose columns carry the weight above
+  with real reserves; bombs (calibrated to the Oklahoma City bombing), crashes and fire weaken them, and
+  a failed column throws its load on its neighbours. The city draws its own mesh until the first
+  failure; then the floors over it fall as one block and crush through the rest (a crush front, not
+  thousands of bodies), leaning toward the side that went, sometimes leaving the core standing for a
+  while. Corners, single bays and one face are the common partial collapses. Chunks are thrown off the
+  faces (420 moving at most, frozen when still), every crushed storey jets dust and a surge rolls a few
+  hundred metres down the streets; the pile and the ruin are saved. `--skyscraper FRAME
+  whole|corner|side|slot`, `--skyscraper-storey K`, dev WORLD buttons.
 - **Bridges and the El** (`Spans.h`): deck spans and El bents that come down and lie across the street.
 - **Hero collapses** (`HeroSystem.h`, baked offline by `tools/bake/`): Kaskaw Point's 150 m cooling
   towers and vent stack, old smokestacks and water towers, falling the way real ones fail.
@@ -30,7 +40,8 @@
 
 ![A wrecked walk-up going back up](../screenshots/latest/walk-up-rebuild.jpg)
 
-Goal: whole skyscrapers coming down dynamically, everything breakable, at 60 fps.
+Goal: everything breakable at 60 fps. Next for skyscrapers: micro-shards and GPU rubble, towers
+falling onto their neighbours, several at once across the city, and rebuilding tower ruins.
 
 Checks: `RedlineDestructionChecks`, `RedlineTowerChecks`. Flags: `--blast-at`, `--charge`,
 `--blast-spot`, `--crash-demo` and more on [[Command-Line Flags|Command-Line-Flags]]; dev menu
