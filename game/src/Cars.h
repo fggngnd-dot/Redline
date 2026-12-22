@@ -46,6 +46,8 @@ struct ParkedSlot {
 
 // Parked cars along the roads on the low-X and low-Z sides of a block.
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
+// Every spot along those kerbs, whatever the year, the filter or the settings say (old Shy Town's own parked cars).
+void kerbSlotsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
 
 // Who decides a slot stays empty today (city/CityServices.h: on street
 // cleaning day people move their cars, apart from the odd one who forgot).

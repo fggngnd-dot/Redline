@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "PeriodTraffic.h"
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
 #include <chrono>
@@ -1608,7 +1609,7 @@ void Simulation::lookAround(const SimInput& input)
         m_scratchObstacles.push_back(o);
     }
 
-    if (trafficEnabled)
+    if (trafficEnabled && !periodStreetLife(*m_world)) // old Shy Town's traffic is its own (PeriodTraffic.h)
         { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
     else
         m_traffic->clear();

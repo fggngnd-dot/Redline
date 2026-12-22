@@ -61,6 +61,7 @@
 #include "ui/VehicleMenu.h"
 #include "timetravel/PeriodClothes.h"
 #include "timetravel/TimeCarEgg.h"
+#include "PeriodTraffic.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
@@ -2240,7 +2241,9 @@ int run(int argc, char** argv, bool timeTravel)
     // The city a date gets in this town (Shy Town's own past in the crime game: timetravel/TimeCarEgg.h).
     auto epochOf = [town](int year) { return sandbox::timetravel::epochFor(town, year); };
     sandbox::timetravel::TimeCarEgg timeCarEgg; // the crime game's hidden time car, until it wakes
+    sandbox::PeriodTraffic periodTraffic;       // old Shy Town's streetcars, motor cars and horses
     LoadedWorld world = makeWorld(town, seed, worldYear);
+    periodTraffic.load();
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -2943,9 +2946,10 @@ int run(int argc, char** argv, bool timeTravel)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers, &tt, &sim](float s) {
+        sim.beforePhysicsStep = [&towers, &tt, &sim, &periodTraffic](float s) {
             if (tt)
                 tt->step(sim, s);
+            periodTraffic.step(sim.world(), sim.physics(), sim.player().focus(), double(sim.time()), s);
             for (auto& t : towers)
                 t->step(s);
         };
@@ -8472,6 +8476,8 @@ int run(int argc, char** argv, bool timeTravel)
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
+        periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
+                           environment.nightLights > 0.5f, instances);
         if (tt)
             tt->draw(sim, instances, renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.

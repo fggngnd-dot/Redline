@@ -1,4 +1,5 @@
 #include "Cars.h"
+#include "PeriodTraffic.h"
 #include "Random.h"
 #include "vehicles/softbody/CrashSystem.h"
 
@@ -79,12 +80,29 @@ void setParkingFilter(ParkingFilter filter, const void* context)
     g_parkingContext = context;
 }
 
+namespace {
+void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out, bool any);
+} // namespace
+
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
 {
     const WorldSettings& s = world.settings();
-    // Nobody in town owned a motor car before about 1900: the kerbs stay clear.
-    if (!g_parkedShown || (s.year > 0 && s.year < 1900))
+    // Nobody in town owned a motor car before about 1900: the kerbs stay clear. Old Shy Town's kerbs
+    // have their own period cars (PeriodTraffic.h).
+    if (!g_parkedShown || (s.year > 0 && s.year < 1900) || periodStreetLife(world))
         return;
+    kerbSlots(world, bx, bz, out, false);
+}
+
+void kerbSlotsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
+{
+    kerbSlots(world, bx, bz, out, true);
+}
+
+namespace {
+void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out, bool any)
+{
+    const WorldSettings& s = world.settings();
     const float rw = world.roadWidth(), pitch = world.pitch();
     const float cx = world.origin().x + float(bx) * pitch, cz = world.origin().y + float(bz) * pitch;
     const float kerbSide = rw * 0.5f - 1.25f; // car centre: a hand's width off the kerb
@@ -141,9 +159,9 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                     slot.faceBz = bz;
                     slot.faceSide = c > 0.0f ? 2 : 3;
                 }
-                if (const float r = g_clearRadius; r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
+                if (const float r = g_clearRadius; !any && r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
                     continue;
-                if (g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
+                if (!any && g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);
             }
@@ -153,6 +171,7 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
     if (world.roadAlongZ(bx, bz))
         road(false, 1);
 }
+} // namespace
 
 redline::physics::HumanoidPose seatedPose()
 {

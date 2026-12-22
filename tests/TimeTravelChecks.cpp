@@ -15,6 +15,7 @@
 #include "ShyTown.h"
 #include "Simulation.h"
 #include "PeriodStreets.h"
+#include "PeriodTraffic.h"
 #include "Signs.h"
 #include "StreetProps.h"
 #include "Streets.h"
@@ -465,6 +466,96 @@ void oldShyTown()
     // Period shop names: none of today's chains on a 1926 or 1871 shop.
     const char *old = periodShopName(SignKind::Store, 7, 1926), *older = periodShopName(SignKind::Store, 7, 1871);
     check(old && older && std::string(old) != older && !periodShopName(SignKind::Store, 7, 0), "each year letters its own shops", 0);
+}
+
+// Old Shy Town's own traffic: streetcars on the rails, period cars and horses, nothing overlapping, all on the road.
+void streetLife()
+{
+    std::printf("Streetcars, motor cars and horses\n");
+    const auto now = shyTown(0), twenties = shyTown(1926), fire = shyTown(1871);
+    check(!periodStreetLife(*now) && periodStreetLife(*twenties) && periodStreetLife(*fire) && !periodStreetLife(*city(worldEpoch(1955))),
+          "only old Shy Town has it");
+    glm::vec3 spawn, look;
+    twenties->findSpawn(spawn, look);
+    const glm::vec2 c(spawn.x, spawn.z);
+    std::vector<PeriodMover> m;
+    periodMovers(*now, c, 400.0f, 100.0, m);
+    check(m.empty(), "none today", double(m.size()));
+    for (const auto& w : {twenties, fire}) {
+        const int year = w->settings().year;
+        std::array<int, size_t(PeriodKind::Count)> kinds{};
+        int moving = 0, parked = 0, clash = 0, offRoad = 0, offRail = 0;
+        double worst = 1e9;
+        for (double t : {3.0, 11.0, 19.5, 26.0, 40.0, 77.7}) {
+            periodMovers(*w, c, 400.0f, t, m);
+            for (size_t i = 0; i < m.size(); ++i) {
+                const PeriodMover& a = m[i];
+                ++kinds[size_t(a.kind)];
+                (a.parked ? parked : moving)++;
+                // On a road: not inside any lot of the block it's over.
+                const int bx = w->blockX(a.position.x), bz = w->blockZ(a.position.z);
+                for (const Lot& l : w->planBlock(bx, bz).lots)
+                    offRoad += a.position.x > l.x0 && a.position.x < l.x1 && a.position.z > l.z0 && a.position.z < l.z1;
+                const bool rail = a.kind == PeriodKind::Streetcar || a.kind == PeriodKind::HorseCar;
+                if (rail) {
+                    const bool alongX = std::abs(std::sin(a.yaw)) > 0.7f;
+                    offRail += !streetcarLine(*w, alongX, alongX ? w->blockZ(a.position.z + 1.7f) : w->blockX(a.position.x + 1.7f));
+                }
+                // Nothing in another's box (horse included).
+                float fa = 0.0f, fb = 0.0f;
+                const glm::vec3 ha = periodHalfExtents(a.kind, &fa);
+                const glm::vec3 pa = a.position + glm::vec3(std::sin(a.yaw), 0, std::cos(a.yaw)) * fa;
+                for (size_t j = i + 1; j < m.size(); ++j) {
+                    const PeriodMover& b = m[j];
+                    const glm::vec3 hb = periodHalfExtents(b.kind, &fb);
+                    const glm::vec3 pb = b.position + glm::vec3(std::sin(b.yaw), 0, std::cos(b.yaw)) * fb;
+                    const float d = glm::length(glm::vec2(pa.x - pb.x, pa.z - pb.z));
+                    worst = std::min(worst, double(d));
+                    // Their footprints overlap (separating axes of two turned rectangles)?
+                    const glm::vec2 axes[4] = {{std::sin(a.yaw), std::cos(a.yaw)}, {std::cos(a.yaw), -std::sin(a.yaw)},
+                                               {std::sin(b.yaw), std::cos(b.yaw)}, {std::cos(b.yaw), -std::sin(b.yaw)}};
+                    auto reach = [&](const glm::vec3& h, float yaw, glm::vec2 n) {
+                        return h.z * std::abs(glm::dot(n, glm::vec2(std::sin(yaw), std::cos(yaw)))) +
+                               h.x * std::abs(glm::dot(n, glm::vec2(std::cos(yaw), -std::sin(yaw))));
+                    };
+                    bool apart = false;
+                    for (const glm::vec2& n : axes)
+                        apart = apart || std::abs(glm::dot(n, glm::vec2(pa.x - pb.x, pa.z - pb.z))) > reach(ha, a.yaw, n) + reach(hb, b.yaw, n);
+                    clash += !apart;
+                }
+            }
+        }
+        const std::string y = std::to_string(year) + ": ";
+        check(moving > 60, y + "traffic on the streets", moving);
+        check(clash == 0, y + "nobody in anybody else's place (closest, m)", worst);
+        check(offRoad == 0, y + "all on the road, none in a building", offRoad);
+        check(offRail == 0, y + "the cars on the rails only on car lines", offRail);
+        if (year == 1926) {
+            check(kinds[size_t(PeriodKind::Streetcar)] > 5 && kinds[size_t(PeriodKind::HorseCar)] == 0, "1926: electric streetcars", kinds[size_t(PeriodKind::Streetcar)]);
+            check(kinds[size_t(PeriodKind::Tourer)] + kinds[size_t(PeriodKind::Sedan)] > kinds[size_t(PeriodKind::Wagon)] * 2 && kinds[size_t(PeriodKind::Wagon)] > 0,
+                  "motor cars, and still a few wagons", kinds[size_t(PeriodKind::Wagon)]);
+            check(parked > 40, "1926: period cars parked at the kerbs", parked);
+            std::vector<ParkedSlot> today;
+            for (int z = w->blockZ(c.y) - 3; z <= w->blockZ(c.y) + 3; ++z)
+                for (int x = w->blockX(c.x) - 3; x <= w->blockX(c.x) + 3; ++x)
+                    parkedCarsForBlock(*w, x, z, today);
+            check(today.empty(), "and none of today's", double(today.size()));
+        } else {
+            check(kinds[size_t(PeriodKind::HorseCar)] > 2 && kinds[size_t(PeriodKind::Streetcar)] == 0, "1871: horse cars on the rails", kinds[size_t(PeriodKind::HorseCar)]);
+            const int motors = kinds[size_t(PeriodKind::Tourer)] + kinds[size_t(PeriodKind::Sedan)] + kinds[size_t(PeriodKind::Truck)];
+            check(motors == 0 && parked == 0, "no motor car anywhere", motors + parked);
+            check(kinds[size_t(PeriodKind::Wagon)] > 10 && kinds[size_t(PeriodKind::Carriage)] > 5, "wagons and buggies", kinds[size_t(PeriodKind::Carriage)]);
+        }
+    }
+    // They move: the same street a few seconds on is somewhere else, and back at rest by the cycle's end.
+    periodMovers(*twenties, c, 300.0f, 5.0, m);
+    std::vector<PeriodMover> later;
+    periodMovers(*twenties, c, 300.0f, 9.0, later);
+    int moved = 0;
+    for (const PeriodMover& a : m)
+        for (const PeriodMover& b : later)
+            moved += a.id == b.id && !a.parked && glm::distance(a.position, b.position) > 5.0f;
+    check(moved > 10, "they go along their streets", moved);
 }
 
 // The crime game's easter egg: the time car asleep in a river alley, and the old Shy Towns it goes to.
@@ -961,6 +1052,7 @@ int main()
     there();
     letGo();
     oldShyTown();
+    streetLife();
     egg();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
