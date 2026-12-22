@@ -281,7 +281,7 @@ void Company::walk(Body& b, float dt)
             b.restake = 2.0f;
             if (b.job == Job::Waitress) {
                 m_offer = -1.0f;
-                m_drinkWait = 40.0f;
+                m_drinkWait = 15.0f;
             }
         }
         return;
@@ -484,9 +484,10 @@ void Company::house(float dt, Night& night, const redline::Window* window)
     }
     // Drinks on the house: a guest with money down is worth a whisky.
     if (Body* girl = find(Job::Waitress)) {
-        if (at >= 0 && m_since < 30.0f)
+        if (at >= 0 && (m_since < 30.0f || m_owed))
             m_drinkWait -= dt * (1.0f + 1.5f * std::max(0.0f, m_regard.buzz()));
         if (!girl->watching && !girl->walking() && at >= 0 && m_drinkWait <= 0.0f && night.drunk < 0.55f) {
+            m_owed = true;
             if (takeSlot(*girl, at, 0.90f, 2.1f)) {
                 girl->watching = true;
                 girl->goalYaw = toYaw(stage() - girl->goal);
@@ -516,6 +517,7 @@ void Company::house(float dt, Night& night, const redline::Window* window)
                 if (send(*girl, girl->home, girl->homeYaw)) {
                     m_offer = -1.0f;
                     m_drinkWait = m_rng.range(110.0f, 170.0f);
+                    m_owed = false;
                     girl->watching = false;
                 }
             }
