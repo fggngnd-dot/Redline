@@ -93,8 +93,8 @@ def paint(P, R, N, pit, chart):
     # the face
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, (0.385, 0.150, 0.092), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
-    c = mix(c, (0.22, 0.095, 0.075), 0.45 * under); c = mix(c, (0.24, 0.10, 0.070), 0.22 * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.60 * beard * (0.75 + 0.5 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.105, 0.057, 0.039), 0.54 * brow)
+    c = mix(c, (0.22, 0.095, 0.075), 0.28 * under); c = mix(c, (0.24, 0.10, 0.070), 0.14 * eye)
+    c = mix(c, (0.180, 0.104, 0.078), 0.50 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.105, 0.057, 0.039), 0.54 * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
@@ -102,7 +102,7 @@ def paint(P, R, N, pit, chart):
     c = mix(c, (0.20, 0.085, 0.045), (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
     a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), 0.85 * mole)
     lipc = mix(np.tile(np.float32([0.262, 0.112, 0.084]), (n, 1)), (0.312, 0.140, 0.104), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
-    c = mix(c, (0.46, 0.155, 0.125), m["pink"])
+    c = mix(c, (0.400, 0.175, 0.135), 0.8 * m["pink"])
     c = mix(c, (0.46, 0.27, 0.17), 0.16 * smooth(fine, 0.3, 0.7))
     c = mix(c, (0.52, 0.30, 0.225), 0.8 * nail)
     c = mix(c, c * [0.60, 0.42, 0.38], np.clip(pit / 1.1, 0, 1) * 0.55)                                 # blood shows where skin folds
@@ -114,7 +114,7 @@ def paint(P, R, N, pit, chart):
     # pores seen as colour too: from a step away the light no longer finds them, the eye still does
     grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
     c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
-    c = c * (1 + keep * 0.28 * (grain - 0.5))[:, None] * (1 + (keep * 0.24 * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = c * (1 + keep * 0.28 * (grain - 0.5))[:, None] * (1 + (keep * 0.13 * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     hgt = onface * (pore * (0.55 + 0.6 * blood) + 0.30 * tiny + 0.30 * net) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)
@@ -126,7 +126,7 @@ def paint(P, R, N, pit, chart):
     fold = np.zeros(n)
     for at, deep in ((33.0, 0.7), (41.5, 1.0), (50.0, 0.8), (58.0, 0.5)): fold = np.maximum(fold, deep * np.exp(-((wave - at) / 0.55) ** 2))
     fold *= onface * (H[:, 2] > 55) * (1 - smooth(np.abs(H[:, 0]), 30, 46)) * smooth(noise(Q, 6.0, 2, 112), 0.25, 0.6)
-    hgt -= 1.5 * fold; c = c * (1 - 0.16 * fold)[:, None]
+    hgt -= 0.9 * fold; c = c * (1 - 0.09 * fold)[:, None]
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
     hgt = hgt * (0.115 + 0.085 * onface) + 0.18 * nail
@@ -139,7 +139,7 @@ def paint(P, R, N, pit, chart):
     c = mix(c, (0.024, 0.015, 0.011), 0.97 * scalp)                                        # last, so no skin tone shows through the hair
     seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (np.abs(H[:, 0]) < 26.5) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
     wet = face.inside(H) * head; c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
-    c = mix(c, (0.050, 0.018, 0.015), 0.80 * seam); rough = rough * (1 - seam) + 0.90 * seam
+    c = mix(c, (0.050, 0.018, 0.015), 0.62 * seam); rough = rough * (1 - seam) + 0.90 * seam
     return np.clip(c, 0.004, 0.95), hgt, rough
 
 

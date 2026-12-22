@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 import head
 from field import normals, spline
 
-BROW = [(8, 10.2), (18, 12.4), (30, 14.6), (40, 15.0), (54, 10.4)]          # x, height of its middle
+BROW = [(8, 13.0), (18, 14.3), (30, 15.6), (40, 15.5), (54, 11.4)]          # x, height of its middle
 CROWN = np.array([-10.0, 106.0, -52.0])
 
 
@@ -36,15 +36,15 @@ def masks(P):
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
     lips = smooth(np.minimum(up - y, y - lo), -0.9, 1.0) * (1 - 0.85 * smooth(x, 20.5, 25)) * (x < 26) * (z > 78)
     line = between(x, [(0, -46), (12, -47), (20, -50), (30, -58), (44, -50), (56, -36), (64, -20), (70, -10)])
-    beard = smooth(line - y, -2, 9) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
+    beard = smooth(line - y, -4, 26) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
     beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
     beard *= np.where((y > -47) & (x < 22), 0, 1)
     eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
     under = np.exp(-(((x - 27) / 11) ** 2 + ((y + 13) / 5) ** 2)) * (z > 50)
-    blood = (0.5 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.65 * np.exp(-(((x - 42) / 17) ** 2 + ((y + 28) / 15) ** 2)) * (z > 40)
+    blood = (0.32 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.20 * np.exp(-(((x - 38) / 24) ** 2 + ((y + 34) / 22) ** 2)) * (z > 40)
              + 0.8 * (1 - on_head) * (1 - smooth(z, 4, 16)) * smooth(y, -46, -34) + 0.35 * np.exp(-((x / 14) ** 2 + ((y + 98) / 11) ** 2)) * (z > 70))
     brow_y = between(x, BROW)
-    wide = between(x, [(8, 4.4), (18, 5.0), (30, 4.6), (42, 3.4), (54, 1.4)])
+    wide = between(x, [(8, 3.2), (18, 3.9), (30, 3.6), (42, 2.7), (54, 1.2)])
     brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * smooth(x, 7, 13) * (1 - smooth(x, 48, 55)) * (z > 55)
     pink = np.zeros(len(P))                                                   # the wet corner of the eye
     for at, r in head.CARUNCLE: pink = np.maximum(pink, 1 - smooth(np.linalg.norm(np.column_stack([x, y, z]) - at, axis=1), r + 0.1, r + 1.0))
@@ -123,7 +123,7 @@ def brow_hair(g, n, rng, points=7):
     d = np.column_stack([s * (0.25 + 0.85 * out), 1.0 - 0.95 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
     d = unit(d + rng.normal(size=(n, 3)) * 0.14)
     d = unit(d - N * (d * N).sum(1, keepdims=True))
-    ln = (8.5 * rng.normal(1, 0.16, n) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
+    ln = (7.4 * rng.normal(1, 0.16, n) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
     pts = np.zeros((n, points, 3))
     for i in range(points):
         t = i / (points - 1)
@@ -153,12 +153,14 @@ def lash_hair(rng, points=8):
 
 def stubble(g, n, rng, points=2):
     R, N, P = g.scatter("beard", n, rng)
+    lip = (P[:, 1] > -68) & (np.abs(P[:, 0]) < 28) & (P[:, 2] > 70); keep = ~lip | (rng.random(n) < 0.22)          # over the lip the painted shadow does the work: seen face on, whole hairs there are only dots
+    R, N, P = R[keep], N[keep], P[keep]; n = len(P)
     d = unit(N * 0.75 + np.column_stack([0.1 * np.sign(P[:, 0]), np.full(n, -0.8), np.full(n, 0.2)]) + rng.normal(size=(n, 3)) * 0.28)
-    ln = rng.uniform(0.8, 2.3, n)[:, None, None]
+    ln = rng.uniform(0.4, 1.15, n)[:, None, None]
     return (R - N * 0.2)[:, None, :] + d[:, None, :] * ln * np.linspace(0, 1, points)[None, :, None], 0.034
 
 
 def grow(P, V, F, seed=1983, scalp=66000):
     rng = np.random.default_rng(seed)
     g = Ground(P, V, F, masks(P))
-    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 2050, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g
+    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g

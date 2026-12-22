@@ -25,7 +25,7 @@ import groom
 from field import Sculpt, normals
 from gamemesh import make
 from groom import smooth
-from head import EYE, warp
+from head import EYE, eye_room, warp
 
 EYES = B.EYES
 K = 1.78 / 1.80 / 1000                                          # mm of sculpt -> metres of the 1.78 m rig
@@ -142,10 +142,10 @@ def eyeball(side):
 
 
 def neck(P):
-    """A stronger neck, 106 mm to 120 mm across: skin, hair and collar all move by the same smooth field; the jaw and chin stay."""
+    """A stronger neck, 106 mm to 112 mm across: skin, hair and collar all move by the same smooth field; the jaw and chin stay."""
     y = P[..., 1] - EYES; z = P[..., 2]; s = groom.smooth
     w = s(-y, 60, 100) * (1 - s(-y, 128, 185)) * (1 - s(z, 38, 64) * (1 - s(-y, 112, 130))) * (1 - s(np.abs(P[..., 0]), 85, 130))
-    Q = np.array(P, float); Q[..., 0] = P[..., 0] * (1 + 0.135 * w); Q[..., 2] = -14 + (z + 14) * (1 + 0.06 * w)
+    Q = np.array(P, float); Q[..., 0] = P[..., 0] * (1 + 0.06 * w); Q[..., 2] = -14 + (z + 14) * (1 + 0.03 * w)
     return Q
 
 
@@ -203,13 +203,13 @@ def main():
         for u in face.NAMES:
             f.write(u.encode().ljust(32, b"\0")); rec = []
             for n, v0, P, k in spots:
-                D_ = (face.turn(P, 13.0) * tj[:, None] if u == "mouth-open" else np.zeros_like(P)) if n == "mouth" else face.move(u, P) * k[:, None]
+                D_ = (face.turn(P, 13.0) * tj[:, None] if u == "mouth-open" else np.zeros_like(P)) if n == "mouth" else face.move(u, P) * k[:, None] * (1 + eye_room(P, 1) + eye_room(P, -1))[:, None]      # bigger lids travel further
                 i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]; rec.append((i + v0, D_[i]))
             i, d = np.concatenate([r[0] for r in rec]), np.concatenate([r[1] for r in rec]); moved += len(i)
             f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + d.astype("<f4").tobytes())
             for q, (nm, P, *_r) in enumerate(sets):
                 if nm == "scalp": continue
-                D_ = face.move_hair(u, nm, flat((P - [0, EYES, 0]).reshape(-1, 3)).reshape(P.shape)).reshape(-1, 3); i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]
+                h = flat((P - [0, EYES, 0]).reshape(-1, 3)); D_ = face.move_hair(u, nm, h.reshape(P.shape)).reshape(-1, 3) * (1 + eye_room(h, 1) + eye_room(h, -1))[:, None]; i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
     lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.150 0.104 0.076"]

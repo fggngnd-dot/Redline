@@ -104,10 +104,10 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     // A smile on purpose (for the camera): mouth corners up and the cheeks lift into the eyes.
     if (in.smile > 0.0f) {
         const float sm = std::clamp(in.smile, 0.0f, 1.0f) * (1.0f - p);
-        add("mouth-corner-puller", sm * 0.9f);
-        add("mouth-elevation", sm * 0.25f);
+        add("mouth-corner-puller", sm * 0.75f);
+        add("mouth-elevation", sm * 0.75f); // the upper lip lifts off the teeth, so the opening narrows to nothing at the corners
         both("eye-left-slit", "eye-right-slit", sm * 0.35f);
-        add("mouth-open", sm * 0.14f); // a wide smile shows the teeth
+        add("mouth-open", sm * 0.05f);
         both("eyebrows-left-up", "eyebrows-right-up", sm * 0.15f);
     }
 

@@ -3142,7 +3142,7 @@ LitOut LitPS(LitVSOut i)
             // The sun shadow only says whether a building or a tree is in the way.
             // The far side must be in the sun too (see the GL shader: no glow through a lid under the brow).
             float through = saturate(0.3 - NdotLraw);
-            float3 tr = skinTransmittance(lerp(2.6, 0.55, skinThin)) * skinThin * 0.55; // (an ear glows, it is not a lamp)
+            float3 tr = skinTransmittance(lerp(2.6, 0.55, skinThin)) * skinThin * 0.26; // (an ear glows, it is not a lamp)
             float farSide = sunShadowAt(i.rel - normalize(i.nrm) * 0.012, viewDepth);
             direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * saturate(1.4 * ao);
         }
