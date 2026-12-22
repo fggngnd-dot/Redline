@@ -29,7 +29,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 
 CAP = 2.4      # metres, the H's height
 DEPTH = 0.6    # front to back: thick, as the real letters
-RIM = 0.045    # the lit band round each letter's face
+RIM = 0.07     # the lit band round each letter's face
 FRAME_PAD = 0.38, 0.32  # the box frame round the word: sides, top and bottom
 FRAME_R = 0.32  # its rounded corners
 CONDENSE = 0.66  # tall, narrow letters packed close, as the real sign's

@@ -108,6 +108,11 @@ const Brand kBrands[] = {
     {"BLUES ON THE SOUTH SIDE", SignKind::Landmark, 0x0F2240, 0xE8E3D3, Face::Script},
     {"THE TALLEST IN THE WORLD", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Tall},
     {"BUILT HIGHER", SignKind::Landmark, 0x0B3B40, 0xF2F2F2, Face::Wide},
+    // The Skydeck museum's case captions (buildings/SentinelBase.cpp): white on the green panels.
+    {"NINE TUBES, ONE TOWER", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
+    {"TWIN COBS ON THE RIVER", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
+    {"BRACED AGAINST THE WIND", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
+    {"WHITE TERRA COTTA", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
     {"THE LEDGER", SignKind::Landmark, 0x1B1714, 0xF4EFE6, Face::Serif}, // the tower's base: food hall, shops, offices
     // The Ledger's food hall kiosks (buildings/SentinelBase.cpp).
     {"SUSHI-SHY", SignKind::Food, 0x111111, 0xF2F2F2, Face::Wide, 0xD7263D},

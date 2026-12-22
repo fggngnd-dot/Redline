@@ -1015,8 +1015,14 @@ void letters(const Ctx& c, glm::vec3 at)
     const Picture& pic = picture("letters.jpg");
     const float cells = 7.0f; // photos across the sheet
     for (redline::Vertex& v : md.vertices) {
-        if (v.material != float(Material::Emissive))
+        if (v.material != float(Material::Emissive)) {
+            // The letters' returns (their sides, not the back) glow warm red-orange, lit from inside.
+            if (std::abs(v.normal.z) < 0.5f) {
+                v.color = glm::vec3(0.16f, 0.045f, 0.014f);
+                v.material = float(Material::Emissive);
+            }
             continue;
+        }
         if (rim(v)) {
             v.color = glm::vec3(0.85f, 0.88f, 0.9f);
             continue;
@@ -1153,12 +1159,21 @@ void museum(const Ctx& c, const Plan& p)
         glowLine({x1, lz - 0.7f}, {x0, lz - 0.7f}, glm::vec3(0.06f, 0.05f, 0.05f), 2.5f);
         // The ceiling: panels 2 x 1.15 m, glowing, in a dark grid, over the whole room.
         const float cx0 = x1 - 5.0f, cx1 = x0 + 5.0f;
-        for (float z = lz - 11.0f; z < p.ll2.z1 - 1.0f; z += 1.3f) {
-            boxL(c, {cx0, top - 0.09f, z - 0.08f}, {cx1, top - 0.02f, z + 1.23f}, glm::vec3(0.02f), Material::Interior);
-            for (float x = cx0 + 0.05f; x + 2.0f < cx1; x += 2.12f)
-                boxL(c, {x, top - 0.11f, z}, {x + 2.0f, top - 0.09f, z + 1.15f}, glm::vec3(0.3f, 0.32f, 0.34f), Material::Emissive, false);
-            lamp(c, {(cx0 + cx1) * 0.5f, top - 0.4f, z + 0.6f}, glm::vec3(0.92f, 0.95f, 1.0f) * 1.1f, 5.0f, {}, 0.0f,
-                 {(cx1 - cx0) * 0.5f, 0.0f, 0.0f});
+        // In clusters of three by two, dark ceiling between them, so the sky screen stays the
+        // brightest thing in the room.
+        int iz = 0;
+        for (float z = lz - 11.0f; z < p.ll2.z1 - 1.0f; z += 1.3f, ++iz) {
+            if (iz % 3 == 2)
+                continue;
+            int ix = 0;
+            for (float x = cx0 + 0.05f; x + 2.0f < cx1; x += 2.12f, ++ix) {
+                if (ix % 4 == 3)
+                    continue;
+                boxL(c, {x - 0.04f, top - 0.09f, z - 0.04f}, {x + 2.04f, top - 0.02f, z + 1.19f}, glm::vec3(0.02f), Material::Interior);
+                boxL(c, {x, top - 0.11f, z}, {x + 2.0f, top - 0.09f, z + 1.15f}, glm::vec3(0.22f, 0.24f, 0.26f), Material::Emissive, false);
+                if (ix % 4 == 1 && iz % 3 == 0)
+                    lamp(c, {x + 1.0f, top - 0.4f, z + 1.25f}, glm::vec3(0.92f, 0.95f, 1.0f) * 2.2f, 5.5f);
+            }
         }
         // The Mirror, the city's own sculpture, small, on a plinth.
         boxL(c, {-25.0f, y, lz - 1.5f}, {-22.0f, y + 0.8f, lz + 1.5f}, glm::vec3(0.9f), Material::Interior);
@@ -1189,19 +1204,21 @@ void museum(const Ctx& c, const Plan& p)
         // The counter: teal, a black top, a blue line of light along its kick.
         boxL(c, {wx - 1.3f, y + 0.12f, z0 + 1.0f}, {wx - 0.4f, y + 0.85f, zb}, teal, Material::Interior);
         boxL(c, {wx - 1.22f, y, z0 + 1.0f}, {wx - 0.4f, y + 0.12f, zb}, glm::vec3(0.02f), Material::Interior);
-        boxL(c, {wx - 1.27f, y + 0.1f, z0 + 1.0f}, {wx - 1.24f, y + 0.13f, zb}, glm::vec3(0.1f, 0.5f, 0.7f), Material::Emissive);
+        boxL(c, {wx - 1.25f, y + 0.02f, z0 + 1.0f}, {wx - 1.22f, y + 0.11f, zb}, glm::vec3(0.08f, 0.55f, 0.85f), Material::Emissive, false);
         boxL(c, {wx - 1.38f, y + 0.85f, z0 + 1.0f}, {wx - 0.35f, y + 0.9f, zb}, glm::vec3(0.03f), Material::Interior);
-        lamp(c, {wx - 1.5f, y + 0.15f, (z0 + zb) * 0.5f}, glm::vec3(0.2f, 0.75f, 1.0f) * 0.7f, 2.0f, {}, 0.0f, {0.0f, 0.0f, (zb - z0) * 0.45f});
-        glowLine({wx - 1.5f, z0 + 1.0f}, {wx - 1.5f, zb}, glm::vec3(0.02f, 0.06f, 0.08f), 1.4f);
+        lamp(c, {wx - 1.45f, y + 0.1f, (z0 + zb) * 0.5f}, glm::vec3(0.2f, 0.7f, 1.0f) * 2.4f, 2.2f, {}, 0.0f, {0.0f, 0.0f, (zb - z0) * 0.48f});
+        glowLine({wx - 1.5f, z0 + 1.0f}, {wx - 1.5f, zb}, glm::vec3(0.03f, 0.12f, 0.18f), 1.3f);
         for (int i = 0; i < kCases; ++i) {
             const float z = kCaseZ(i);
-            boxL(c, {wx - 1.2f, y + 0.9f, z - 0.45f}, {wx - 0.5f, y + 0.92f, z + 0.45f}, glm::vec3(0.55f, 0.42f, 0.3f), Material::Interior);
+            boxL(c, {wx - 1.2f, y + 0.9f, z - 0.45f}, {wx - 0.5f, y + 0.92f, z + 0.45f}, glm::vec3(0.78f, 0.77f, 0.74f), Material::Interior);
             towerModel(c, i, {wx - 0.85f, y + 0.92f, z});
-            // The glass case's frame (its glass is in the see-through pass), the lit story panel,
-            // and a spot from the track on the model.
-            boxL(c, {wx - 1.22f, y + 1.82f, z - 0.47f}, {wx - 0.48f, y + 1.86f, z + 0.47f}, glm::vec3(0.55f, 0.42f, 0.3f), Material::Interior);
+            // The glass case (all glass, lid too: in the see-through pass), the lit story panel
+            // with its caption, and a spot from the track on the model.
             boxL(c, {wx - 1.36f, y + 0.9f, z + 0.6f}, {wx - 1.3f, y + 1.25f, z + 1.2f}, glm::vec3(0.02f, 0.08f, 0.07f), Material::Emissive);
-            lamp(c, {wx - 1.6f, top - 0.4f, z}, glm::vec3(1.0f, 0.95f, 0.85f) * 9.0f, 4.5f, {0.4f, -1.0f, 0.0f}, 34.0f);
+            static const char* const kCaptions[kCases] = {"NINE TUBES, ONE TOWER", "TWIN COBS ON THE RIVER", "BRACED AGAINST THE WIND",
+                                                          "WHITE TERRA COTTA"};
+            signAt(c, kCaptions[i], {wx - 1.375f, y + 1.075f, z + 0.9f}, {-1, 0, 0}, 0.07f, 0.52f);
+            lamp(c, {wx - 1.6f, top - 0.4f, z}, glm::vec3(1.0f, 0.95f, 0.85f) * 4.5f, 4.5f, {0.4f, -1.0f, 0.0f}, 34.0f);
         }
         // The west wall: backlit prints.
         boxL(c, {cw - 0.25f, y, z0 + 1.0f}, {cw, top, z1 - 2.6f}, glm::vec3(0.03f), Material::Interior);
@@ -1239,7 +1256,7 @@ void museum(const Ctx& c, const Plan& p)
     //    printed floor of the city straight down, before a panorama that wraps round you floor to
     //    ceiling: the blue summer sky over our own city from 430 m (frames the game drew).
     {
-        const float cx = -26.0f, cz = kT - 6.0f, R = 6.4f;
+        const float cx = -26.0f, cz = kT - 9.5f, R = 6.4f;
         const int segs = 24;
         const float a0 = -1.45f, a1 = 1.45f; // the arc: 166 degrees round the west
         auto rim = [&](float a) { return glm::vec3(cx - R * std::cos(a), y, cz + R * std::sin(a)); };
@@ -1271,7 +1288,7 @@ void museum(const Ctx& c, const Plan& p)
             const glm::vec3 p0 = rim(aa), p1 = rim(ab);
             // From p1 back to p0, so it faces the stage (east) and reads left to right from there.
             print(c, pano, p1, p0 - p1, {0.0f, top - 0.02f - y, 0.0f}, {1.0f - float(k + 1) / float(segs), 0.0f}, {1.0f - float(k) / float(segs), 1.0f}, 1,
-                  1, 0.55f);
+                  1, 0.3f);
             { // its black back, facing out into the hall
                 const glm::vec3 out = glm::normalize(glm::vec3((p0.x + p1.x) * 0.5f - cx, 0.0f, (p0.z + p1.z) * 0.5f - cz));
                 wallQuad(c, {p0.x, p0.z}, {p1.x, p1.z}, y, top, out, glm::vec3(0.03f), Material::Interior, 0.06f);
@@ -1305,7 +1322,7 @@ void museum(const Ctx& c, const Plan& p)
                 c.mb.cylinder(c.P(mx, y + hs[k + 1] - 0.04f, mz), rs[k] * 0.86f + 0.025f, 0.05f, white, Material::Interior, 20);
             }
             c.mb.cylinder(c.P(mx, y + hs[3], mz), 0.018f, top - 0.25f - y - hs[3], glm::vec3(0.85f), Material::Metal, 8);
-            lamp(c, {cx + 2.4f, top - 0.45f, mz}, glm::vec3(1.0f, 0.96f, 0.9f) * 10.0f, 7.0f, {-1.0f, -0.9f, 0.0f}, 30.0f);
+            lamp(c, {cx + 2.4f, top - 0.45f, mz}, glm::vec3(1.0f, 0.96f, 0.9f) * 4.0f, 7.0f, {-1.0f, -0.9f, 0.0f}, 30.0f);
         }
         for (int k = 0; k < 7; ++k) // the spots on their bar
             c.mb.cylinder(c.P(cx + 2.4f, top - 0.45f, cz - 2.4f + float(k) * 0.8f), 0.08f, 0.22f, glm::vec3(0.02f), Material::Metal, 10);
@@ -1416,7 +1433,7 @@ void museum(const Ctx& c, const Plan& p)
         for (float x = p.ll2.x0 + 3.0f; x < p.ll2.x1 - 2.0f; x += 2.5f) {
             c.mb.cylinder(c.P(x, top - 0.32f, z), 0.07f, 0.24f, glm::vec3(0.03f), Material::Metal, 8, true, false);
             if (int(std::round((x - p.ll2.x0) / 2.5f)) % 2 == 0) // a pool of warm light on the floor below
-                lamp(c, {x, top - 0.35f, z}, glm::vec3(1.0f, 0.9f, 0.75f) * 16.0f, 7.0f, {0.15f, -1.0f, 0.1f}, 40.0f);
+                lamp(c, {x, top - 0.35f, z}, glm::vec3(1.0f, 0.9f, 0.75f) * 3.0f, 7.0f, {0.15f, -1.0f, 0.1f}, 40.0f);
         }
     }
     for (float x = -22.0f; x < 8.0f; x += 4.0f)
@@ -1426,7 +1443,7 @@ void museum(const Ctx& c, const Plan& p)
     for (float z = p.ll2.z0 + 3.0f; z < p.ll2.z1 - 2.0f; z += 6.0f)
         for (float x = p.ll2.x0 + 3.0f; x < p.ll2.x1 - 2.0f; x += 5.0f)
             glows.push_back({{x, z}, glm::vec3(0.035f, 0.03f, 0.024f), 1.4f});
-    const glm::vec3 resin{0.075f, 0.08f, 0.09f};
+    const glm::vec3 resin{0.34f, 0.36f, 0.39f}; // pale grey, as the real museum's: the lamps' light shows on it
     const float cell = 0.5f;
     const int nx = std::max(1, int(std::ceil((p.ll2.x1 - p.ll2.x0) / cell))), nz = std::max(1, int(std::ceil((p.ll2.z1 - p.ll2.z0) / cell)));
     const uint32_t base = uint32_t(c.mb.data().vertices.size());
@@ -1565,7 +1582,7 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
     }
     { // A few visitors, there while you are: taking pictures, posing, reading the cases.
         using motion::Activity;
-        const float lz = p.ll2.z1 - 7.0f, xm = -5.5f, cx = -26.0f, cz = kT - 6.0f, kPi = 3.14159265f;
+        const float lz = p.ll2.z1 - 7.0f, xm = -5.5f, cx = -26.0f, cz = kT - 9.5f, kPi = 3.14159265f;
         auto visitor = [&](float x, float z, float yaw, int look, Activity a) {
             TowerLayout::Visitor v;
             v.post.feet = F.local(x, kLL2, z);
@@ -1574,9 +1591,9 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
             v.activity = int(a);
             L.visitors.push_back(v);
         };
-        visitor(xm + 0.8f, lz - 6.0f, 0.0f, 3, Activity::PhoneText);   // a picture of the letters
+        visitor(xm - 4.2f, lz - 6.5f, -0.35f, 3, Activity::PhoneText);  // a picture of the letters
         visitor(xm - 3.2f, lz - 7.2f, 0.3f, 11, Activity::Wait);
-        visitor(xm - 0.6f, lz - 1.6f, kPi, 17, Activity::Wave);       // posing before them
+        visitor(xm + 5.9f, lz - 1.5f, kPi, 17, Activity::Wave);       // posing at the end of the word
         visitor(xm + 4.5f, lz - 9.0f, -0.4f, 24, Activity::Talk);
         visitor(xm + 5.2f, lz - 8.4f, kPi - 0.6f, 29, Activity::Listen);
         visitor(cx - 0.4f, cz, kPi * 0.5f, 8, Activity::Wave);         // on the stage, between the masts
