@@ -307,7 +307,6 @@ struct Crew {
     bool overhead = false, satellite = false;
     glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
     float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
-    int missedShots = 0; // TV news: times the reporter couldn't get on the mark (the shot's moved along the kerb)
     int liveShots = 0, brollAt = 0;
     float markBlocked = 0.0f; // seconds the reporter's been kept off the mark with everything else ready
     int markMoves = 0;        // how often they've picked a new spot since the last live shot
