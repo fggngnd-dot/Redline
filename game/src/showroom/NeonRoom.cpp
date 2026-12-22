@@ -231,7 +231,7 @@ void NeonRoom::build()
             tube.radius = 0.026f * std::sqrt(s);
             tube.gas = mint ? neon::Gas::Turquoise : neon::Gas::Pink;
             tube.colorOverride = mint ? mintColor() : pinkColor();
-            tube.brightness = 0.85f;
+            tube.brightness = 0.4f;
             tube.group = uint32_t(r);
             tube.seed = hash(uint32_t(i * 3 + r));
             sign.tubes.push_back(std::move(tube));
@@ -284,7 +284,7 @@ void NeonRoom::build()
         auto floorShade = [&](float u, float v) {
             const glm::vec2 at(-X + 2.0f * X * u, Zf + (Zb - Zf) * v);
             const float r = glm::length(at * glm::vec2(1.0f, 1.15f)) / s;
-            return glm::mix(glm::vec3(0.30f, 0.305f, 0.32f), glm::vec3(0.012f, 0.014f, 0.026f), glm::smoothstep(6.0f, 34.0f, r));
+            return glm::mix(glm::vec3(0.25f, 0.28f, 0.36f), glm::vec3(0.012f, 0.014f, 0.030f), glm::smoothstep(6.0f, 34.0f, r));
         };
         gridQuad(b, o + glm::vec3(-X, 0.0f, Zf), {2.0f * X, 0, 0}, {0, 0, Zb - Zf}, {0, 1, 0}, 48, Material::Paint, floorShade, 2.0f);
         m_floor = std::make_unique<Mesh>(b.data());
@@ -332,6 +332,17 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
         // The studio lights do the vehicle's roof.
         const bool top = std::abs(lights[k].lineHalf.y) < std::abs(lights[k].lineHalf.x);
         lights[k].color *= top ? 0.0f : 0.55f;
+        // A leg's light starts a little up the tube: right by its foot the floor sees the tube's
+        // bottom edge-on (lit at a grazing angle: nothing), which left a dark gap between each
+        // tube and its streak; lit from a touch higher, the streak runs right up to the tube.
+        if (!top) {
+            const glm::vec3 a = lights[k].position - lights[k].lineHalf, b = lights[k].position + lights[k].lineHalf;
+            glm::vec3 lo = a.y < b.y ? a : b;
+            const glm::vec3 hi = a.y < b.y ? b : a;
+            lo.y = std::max(lo.y, spot().y + 0.35f * std::sqrt(m_scale));
+            lights[k].position = 0.5f * (lo + hi);
+            lights[k].lineHalf = 0.5f * (hi - lo);
+        }
     }
     // A photo stage's soft boxes, sized to the vehicle: one high in front of the nose, one off
     // the side the camera sees, one overhead, all white, so the paint shows its true colour,
@@ -355,9 +366,34 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
         l.color = glm::vec3(1.0f, 0.98f, 0.96f) * strength * d * d;
         lights.push_back(l);
     };
-    softBox(o + nose * (len + 3.2f * s) + glm::vec3(0.0f, tall + 1.2f * s, 0.0f) - side * (0.8f * s), 3.2f);
-    softBox(o + side * (wide + 3.6f * s) + nose * (0.4f * len) + glm::vec3(0.0f, tall * 0.8f + 0.6f * s, 0.0f), 1.1f);
+    softBox(o + nose * (len + 3.2f * s) + glm::vec3(0.0f, tall + 1.2f * s, 0.0f) - side * (0.8f * s), 3.6f);
+    softBox(o + side * (wide + 3.6f * s) + nose * (0.4f * len) + glm::vec3(0.0f, tall * 0.8f + 0.6f * s, 0.0f), 1.5f);
     softBox(o + glm::vec3(0.0f, tall + 3.5f * s, 0.0f) + nose * 0.6f, 1.2f);
+    // A strip light (a long, narrow soft box) high behind the vehicle as the camera sees it, across
+    // the view: the bonnet, roof and boot mirror it as one long soft highlight from end to end,
+    // which is what gives dark paint its shape. Its reach stops short of the floor in front of the
+    // vehicle (where the floor would mirror it), so it leaves no bar of light there.
+    {
+        const glm::vec3 bonnet = o + nose * (0.7f * len) + glm::vec3(0.0f, 0.6f * tall, 0.0f);
+        for (int k = 0; k < 2; ++k) {
+            LocalLight l;
+            l.position = o + glm::vec3(0.0f, (k == 0 ? 2.0f : 3.2f) * s + 0.4f * tall, -(len + 4.5f * s));
+            l.lineHalf = glm::vec3(len + 3.0f * s, 0.0f, 0.0f);
+            // Just reaches the bonnet: not the floor in front of the vehicle, which would mirror it.
+            l.radius = glm::length(bonnet - l.position) + 0.4f * s;
+            l.color = glm::vec3(1.0f, 0.99f, 0.98f) * 55.0f * s;
+            lights.push_back(l);
+        }
+    }
+    // The tubes' colours pooled low under the vehicle: mint at the nose, pink along the side.
+    LocalLight under;
+    under.position = o + nose * (len + 0.6f) + glm::vec3(0.0f, 0.3f, 0.0f);
+    under.radius = 3.2f * s;
+    under.color = mintColor() * 2.2f * s;
+    lights.push_back(under);
+    under.position = o + side * (wide + 0.7f) - nose * (0.3f * len) + glm::vec3(0.0f, 0.3f, 0.0f);
+    under.color = pinkColor() * 2.2f * s;
+    lights.push_back(under);
     LocalLight cool;
     cool.position = o + glm::vec3(-4.5f, 1.0f, 2.5f) * s;
     cool.radius = 8.0f * s;
@@ -392,7 +428,7 @@ Environment NeonRoom::environment(const Environment& base) const
     e.ambientIntensity = 0.5f;
     e.fogDensity = 0.0f;
     e.fogEnd = 0.0f;
-    e.exposure = 1.35f;
+    e.exposure = 1.5f;
     e.exposureKey = 0.16f;
     e.nightLights = 1.0f;
     e.cloudCover = 0.0f;
