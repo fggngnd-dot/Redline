@@ -126,6 +126,9 @@ const Brand kBrands[] = {
     {"SOUTH SIDE SMOKEHOUSE", SignKind::Food, 0x2A1A12, 0xF0B43C, Face::Wide},
     {"LOOP DE LOOP DONUTS", SignKind::Food, 0xF4B6C2, 0x3A1F14, Face::Script},
     {"GREEN LINE GREENS", SignKind::Food, 0x0F5E3A, 0xEFF5E6, Face::Wide},
+    {"SHY TOWN SLICE", SignKind::Food, 0x111111, 0xF2F2F2, Face::Bold, 0xD7263D},
+    {"LAKESHORE POKE", SignKind::Food, 0x16324F, 0xF2F2F2, Face::Wide},
+    {"FOOD HALL", SignKind::Food, 0x111111, 0xD7263D, Face::Tall}, // painted on the hall's mural wall
     // Marina Towers (buildings/MarinaPity.cpp).
     {"MARINA TOWERS", SignKind::Landmark, 0xF3EFE6, 0x2B2B2B, Face::Wide, 0xD9A400},
     {"THE COLLECTION", SignKind::Landmark, 0x111111, 0xE2B13C, Face::Serif},

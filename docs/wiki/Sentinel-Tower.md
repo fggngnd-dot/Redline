@@ -25,17 +25,22 @@ Sentinel.
 ## The base: The Ledger
 
 The three-storey annex wrapped round the tower's south and west sides (on the model of the 2017-22
-renovation): a curved glass vault over a 23 x 26 m atrium; a polished grey concrete floor; warm oak
-soffits under the galleries set with downlights (real lamps, as in the museum); glazed offices round
-the void at levels 2 and 3 (the window shader's rooms behind floor-to-ceiling glass); a food hall of
-counters in the wall under the gallery and oak kiosks out on the floor, each with a quartz-topped
-counter, a lit glass case, lit menu boards and its kitchen line; a two-storey oak pavilion on the lower
-level with a stair to its upper counter; long oak tables, high tables with stools, cafe tables and
-planters; an oak stair with real treads, a solid side panel and a steel handrail; and a crowd on
-every level while you are near (`TowerLayout::visitors`: diners on the benches, queues at the
-counters, people at the rails). The oak is `Surfaces::oak` (the CC0 `wood_floor` set, shared with the
+renovation): a curved glass vault over a 23 x 26 m atrium, laid out as the real hall. Under the
+tower's gallery, counters run along both sides of the atrium; in the middle stands the bakery's
+two-storey oak pavilion (counters round three sides, a slatted oak room on top) with the oak stair
+down from the gallery beside it; rows of long oak tables fill the west side; the well down to the
+lower level is at the south end, under the gallery you look from; a mural wall on the west gallery
+carries the hall's name and a print of the city's skyline (drawn in code, no copied artwork). The
+floor is polished concrete (`Surfaces::polished`, made in code: soft clouds of grey and a low,
+uneven roughness for a soft sheen). Warm oak soffits under the galleries are set with downlights
+(real lamps, as in the museum); glazed offices round the void at levels 2 and 3 (the window
+shader's rooms) sit behind grey coated glass with roller blinds part down. Each counter has a
+quartz top, a lit glass case, lit menu boards and its kitchen line; there are high tables with
+stools, cafe tables and planters; and a crowd on every level while you are near
+(`TowerLayout::visitors`: about ninety, the near rows full at lunch, queues at the counters, people
+walking through with trays and coffee, people at the rails). The oak is `Surfaces::oak` (the CC0 `wood_floor` set, shared with the
 places). Upstairs: offices and co-working, and a 2,800 m2 prairie roof garden with oaks, gravel paths
-and benches. The Wacker Drive entrance is a white ribbed terracotta portal; inside, three lit flights
+and benches. The Wacker Drive entrance is a white ribbed terracotta portal; inside, three flights whose risers glow as even panels
 climb through a two-storey frame of dark steel (square columns, a deep cross-beam) between glass
 balustrades with brass-capped rails, the outer flights split by a centre rail, to a travertine wall
 under Shy Town's own sculpture: a cloud of some 2,400 hanging discs, graphite and mirror steel, with
@@ -72,11 +77,12 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   each way, with real acceleration and jerk limits.
 - Sky lobbies at 33/34 and 66/67 for the office banks.
 - **Floor 103** as it looks since its 2021 refit: open black ceiling, dark piers with touchscreens,
-  a worn, mottled grey concrete-look floor, coin telescopes (rounded heads on curved arms), a lit
+  a worn, mottled grey concrete-look floor, brushed-steel coin telescopes (rounded heads on curved arms), a lit
   transit map and a backlit jump-for-the-camera photo of the city, visitors. On this floor only, the
   facade's light fins stop at slim mullions and the column covers go shallow, so the glass reads
-  wide and clear from inside. Real lamps: warm track spots; by day sunlight pooling along the glass
-  (`TowerLayout::dayLamps`), after dark the blue cove light washing the piers and ceiling
+  wide and clear from inside. Real lamps: warm pools under the track spots; by day sunlight pooling along the glass
+  (`TowerLayout::dayLamps`), after dark the blue cove light washing the ceiling and blue lamps low at every pier, running down
+  the column covers and out across the floor
   (`TowerLayout::nightLamps`); `TowerView::draw` fades them with the time of day (the day cycle's own
   light when it runs, so `--hour 21` without `--time` shows dusk with the cove light on).
 - **The Ledge**: five boxes of blue-green laminated glass (3.2 x 1.31 m, 3.05 m high) off the west
