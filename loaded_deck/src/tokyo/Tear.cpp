@@ -320,6 +320,7 @@ void Tear::smash(One& o, float hard)
     m_gale.cue(o.mass > 60.0f && hard > 4.0f ? "metal/crash" : "metal/crunch", at, loud, 8.0f + 10.0f * loud, o.mass > 200.0f ? 0.85f : 1.05f);
     if (o.smashed)
         return;
+    redline::log::info("Sign hit something " + std::to_string(at.y) + " m up, " + std::to_string(o.since) + " s after it broke loose");
     o.smashed = true;
     o.lit = 0.0f;
     // Thin glass with the air out of it: the tubes go off like bulbs, one after another.
@@ -468,6 +469,7 @@ void Tear::live(One& o, float dt)
         const bool street = at.y - reach < kPave + 0.4f;
         if (o.smashed && !o.told && (street || glm::length(speed) < 0.8f)) {
             o.told = true;
+            redline::log::info("Sign down: " + std::to_string(at.y - reach) + " m up at its lowest, " + std::to_string(o.since) + " s after it broke loose, " + std::to_string(int(glm::distance(at, m_feet))) + " m from you");
             if (glm::distance(at, m_feet) < 60.0f)
                 m_news = signCatalogue()[size_t(o.hung->sign)].shape != SignShape::Rooftop ? "A sign has torn off the wall."
                          : street                                                          ? "A whole rooftop sign has come down in the street."

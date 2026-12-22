@@ -14,6 +14,14 @@
 
 namespace deck {
 
+// The seed picks how someone stands, of seven captured ways (motion::idle). Two
+// of those walk about by 0.7 m on the spot: whoever draws one gets its neighbour.
+inline uint32_t steady(uint32_t seed)
+{
+    const uint32_t way = seed / 2u % 7u;
+    return way == 3 || way == 6 ? seed - 2u : seed;
+}
+
 enum class Dress {
     Croupier, CroupierLady, Barman, Guard,            // the house
     SuitGrey, SuitNavy, SuitBrown, SuitOld, DinnerJacket, LadyWine, LadyTeal, LadyIvory, // its guests

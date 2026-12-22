@@ -104,6 +104,12 @@ int main(int argc, char** argv)
         CHECK(even, "what they win and lose is what their money changes by");
         CHECK(solvent, "nobody stakes money they haven't got");
     }
+    { // The chronometer
+        CHECK(furthestAhead(900, 12, {-200, 500, -1000, 0, 880}) == 0, "furthest ahead after a night's play, the chronometer is yours");
+        CHECK(furthestAhead(900, 7, {-200, 500, -1000, 0, 880}) == 5, "but not if you've played fewer than eight hands");
+        CHECK(furthestAhead(400, 12, {-200, 500, -1000, 0, 300}) == 2, "somebody further ahead gets it");
+        CHECK(furthestAhead(-50, 12, {-200, 0, -1000, 0, -1}) == -1, "with nobody ahead he keeps it");
+    }
     { // Whole nights
         const int nights = 400 * scale;
         double money[kGamblers]{};

@@ -38,6 +38,9 @@ private:
 // Basic strategy for this house's blackjack: six decks, stands on soft 17, double after a split.
 enum class Play { Hit, Stand, Double, Split };
 Play basicPlay(const std::vector<Card>& hand, Card dealer, bool canDouble, bool canSplit);
+// Who gets the Captain's chronometer: the seat furthest ahead, you being seat 0 and only after
+// eight hands. -1 if nobody is ahead. Level with a rival, it's yours.
+int furthestAhead(int yourNet, int yourHands, const std::vector<int>& theirNets);
 int hiLo(Card c); // the count: +1 for twos to sixes, -1 for tens and aces
 
 class Habits {

@@ -2,6 +2,7 @@
 
 #include "../Geo.h"
 #include "../Look.h"
+#include "../People.h"
 #include "Brolly.h"
 #include "StreetProps.h"
 
@@ -325,7 +326,7 @@ HumanoidPose poseOf(const Actor& a, float t)
     l.phase = a.phase;
     l.time = t;
     l.gait = gait;
-    l.seed = a.seed;
+    l.seed = steady(a.seed);
     HumanoidPose p = sandbox::locomotionPose(l);
     using sandbox::motion::Activity;
     const float standing = 1.0f - ease(a.speed / 0.5f);
@@ -384,7 +385,7 @@ std::vector<glm::vec2> hullOf(std::vector<glm::vec2> p)
 void Actor::step(float dt, float metres, float mps)
 {
     speed += (mps - speed) * std::min(1.0f, dt * 6.0f);
-    phase += role == Role::NoodleRider ? metres / 1.9f * 1.0f : sandbox::strideAdvance(metres, speed, gaitOf(role), seed);
+    phase += role == Role::NoodleRider ? metres / 1.9f * 1.0f : sandbox::strideAdvance(metres, speed, gaitOf(role), steady(seed));
     blend = std::min(1.0f, blend + dt * 2.4f);
     strike += dt;
 }
