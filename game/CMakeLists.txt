@@ -650,8 +650,12 @@ add_library(RedlineGame STATIC
     src/stealth/StealthView.cpp
     src/stealth/StealthView.h
     # The time travel game: dates, speed and fuel; the dash, the coils, looking for fuel
+    src/timetravel/Era.cpp
+    src/timetravel/Era.h
     src/timetravel/HoverDrive.cpp
     src/timetravel/HoverDrive.h
+    src/timetravel/Purse.cpp
+    src/timetravel/Purse.h
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
     src/timetravel/TimeCircuits.cpp
