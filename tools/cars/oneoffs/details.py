@@ -168,7 +168,7 @@ def bay(c, M):
     found cell by cell over the bay, less 12 mm, is the ceiling nothing may reach."""
     B = M["body"]; n0 = len(B.ch); _bay(c, M); caps = set(getattr(B, "under_lid", ()))
     new = B.ch[n0:] + [ch for ch in B.ch[:n0] if id(ch[0]) in caps]; c._bay_ids = {id(ch[0]) for ch in new}
-    if not new or "hood" not in M or not M["hood"].ch: return
+    if "hood" not in M or not M["hood"].ch: return
     HP = np.concatenate([ch[0] for ch in M["hood"].ch]); HP = np.r_[HP, HP * (-1, 1, 1)]; g = lambda P: [tuple(t) for t in np.floor(P[:, [0, 2]] / .02).astype(int)]
     low = {}
     for k, y in zip(g(HP), HP[:, 1]): low[k] = min(low.get(k, 9.), y)
