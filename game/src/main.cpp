@@ -955,6 +955,25 @@ Options parseOptions(int argc, char** argv)
 {
     Options o;
     for (int i = 1; i < argc; ++i) {
+        // The interiors' flags, ahead of the main chain: MSVC refuses an else-if chain
+        // nested past 128 blocks (C1061), so new groups of flags go in their own block.
+        {
+            bool interiorFlag = true;
+            if (!std::strcmp(argv[i], "--interior") && i + 1 < argc)
+                o.interior = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--lean-at") && i + 1 < argc)
+                o.leanAt = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc)
+                o.liftCall = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc)
+                o.interiorFloor = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--interior-upkeep") && i + 1 < argc)
+                o.interiorUpkeep = argv[++i];
+            else
+                interiorFlag = false;
+            if (interiorFlag)
+                continue;
+        }
         bool matched = true;
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
@@ -1613,16 +1632,6 @@ Options parseOptions(int argc, char** argv)
             o.dashCam = false;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
-        } else if (!std::strcmp(argv[i], "--interior") && i + 1 < argc) {
-            o.interior = std::atoi(argv[++i]);
-        } else if (!std::strcmp(argv[i], "--lean-at") && i + 1 < argc) {
-            o.leanAt = std::atoi(argv[++i]);
-        } else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc) {
-            o.liftCall = std::atoi(argv[++i]);
-        } else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc) {
-            o.interiorFloor = std::atoi(argv[++i]);
-        } else if (!std::strcmp(argv[i], "--interior-upkeep") && i + 1 < argc) {
-            o.interiorUpkeep = argv[++i];
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
