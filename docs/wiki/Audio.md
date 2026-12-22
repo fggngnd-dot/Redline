@@ -1,0 +1,48 @@
+# Audio
+
+**Every sound in Redline is a real recording.** No synthesiser, no generated tones, no AI or
+text-to-speech voices (the one exception is the optional, off-by-default accessibility narration that
+reads menus aloud with the voice built into Windows). Engines, guns, sirens, rain, thunder, animals,
+footsteps, phone buzzes and menu clicks all come from CC0 or commercial-OK recordings, credited in
+[assets/sounds/CREDITS.md](../../assets/sounds/CREDITS.md). Recordings of real instruments and real
+hardware drum machines count as real.
+
+## Engine side
+
+| Header | What it does |
+| --- | --- |
+| `Audio.h` | Output through miniaudio and the mixer. Every playing sound is a *voice*; voices can follow a moving thing, loop, and crossfade |
+| `SoundBank.h` | The recordings (`assets/sounds/**/*.flac`): one-shots, loops, and grain sets |
+| `Acoustics.h` | How a sound reaches your ears: distance, air absorption (ISO 9613-1), Doppler, direction in the head (a Brown-Duda head model), walls that block and corners that obstruct, the city far off |
+| `Reverb.h` | The space you stand in: convolution reverb from impulse responses recorded on location (a balloon pop or a clap in a real tunnel), crossfaded as you walk from a street into an alley into a garage |
+| `Music.h` | The adaptive score: cues are loops of bars split into stems that play in lock-step; the game sets an intensity (calm to heat) and each stem glides to its level |
+| `Speech.h` | The accessibility narration (Windows SAPI only, off by default) |
+
+## Game side
+
+- **Engines** are played from short grains of real engines recorded at known revs and load,
+  crossfaded and retuned to the exact rpm, with each car's own idle underneath. The nearest cars in
+  traffic each play their own model's sound.
+- **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
+  bullet impacts by surface.
+- **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone
+  near you, animals that call as far as they carry outdoors, weather (rain by surface, on the car roof,
+  at the window, thunder late by distance).
+- **The score** (`game/src/music/`): a music director picks the cue and intensity from what is
+  happening (sneaking, a fight, a chase, heat). There is **no ambient background music** in normal
+  free roam on purpose.
+- **The police radio** keys up, hisses and squelches with real walkie-talkie recordings. Dispatcher and
+  officer lines show as subtitles until real voice takes are recorded; the radio effect chain is ready
+  for them.
+- **Voices**: lines are written with a voice slot and a recording script (`assets/voice/`, `docs/voice/`)
+  for real actors to record. Missing takes show as subtitles.
+
+## Adding a sound
+
+1. Find a real recording with a licence that allows commercial use (CC0 preferred: Freesound,
+   BBC-style libraries that allow it, your own recordings).
+2. Cut and level it with a script in `tools/sounds/` (so it can be rebuilt), save FLAC under
+   `assets/sounds/`, and add its credit line to `assets/sounds/CREDITS.md`.
+3. Never commit an API key (the Freesound key stays on the PC it was made for).
+
+See [[Assets and Sourcing|Assets-and-Sourcing]] for the full sourcing rules.

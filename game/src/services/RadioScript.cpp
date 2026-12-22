@@ -288,7 +288,7 @@ CallCode callCode(const std::string& what)
 
 std::string crimeCall(const std::string& what, const std::string& place, const SuspectDescription& d, float time, uint32_t seed)
 {
-    // How it came in ("silent alarm: ...", "caught on a security camera: ...") and where it is ("... at Chased Bank").
+    // How it came in ("silent alarm: ...", "caught on a security camera: ...") and where it is ("... at Union Lake Bank").
     std::string source, body = what;
     if (const size_t colon = body.find(':'); colon != std::string::npos) {
         source = body.substr(0, colon);

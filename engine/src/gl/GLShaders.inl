@@ -21,6 +21,44 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
+
+// The cloud shadow map (clouds C2), shared by everything the sun lights: the
+// ground and buildings, the fog's light shafts, reflections. Drawn each frame
+// around the camera from the same clouds the cloud pass marches (Bauer,
+// SIGGRAPH 2019: one cloud density for everything). Texel: r the sun's
+// transmittance through the cloud layer (at the lowest base, along the sun),
+// g coarse cloud coverage, b cloud base (m), a cloud top (m).
+uniform sampler2D uCloudShadow;
+uniform vec4 uCloudShadowInfo; // xy the map's corner (world X/Z), z its size (m; 0 = no map), w the plane it is drawn at (m)
+vec3 cloudShadowSun()
+{
+    vec3 s = normalize(uSunDir);
+    return normalize(vec3(s.x, max(s.y, 0.08), s.z)); // a low sun: the map can't follow its shadows across the whole island
+}
+// How much sunlight reaches p past the clouds (1 = clear sky).
+float cloudShadow(vec3 p)
+{
+    if (uCloudShadowInfo.z <= 0.0) return 1.0;
+    vec3 sd = cloudShadowSun();
+    vec3 q = p + sd * ((uCloudShadowInfo.w - p.y) / sd.y);
+    vec2 uv = (q.xz - uCloudShadowInfo.xy) / uCloudShadowInfo.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    float T = textureLod(uCloudShadow, uv, 0.0).r;
+    float edge = smoothstep(0.5, 0.45, max(abs(uv.x - 0.5), abs(uv.y - 0.5))); // fade out at the map's edge
+    return mix(1.0, T, edge);
+}
+// Coarse cloud density at p (0 clear .. ~1 inside a solid deck), for fog that
+// must agree with the clouds: low bases, fog inside cloud.
+float cloudDensity(vec3 p)
+{
+    if (uCloudShadowInfo.z <= 0.0) return 0.0;
+    vec2 uv = (p.xz - uCloudShadowInfo.xy) / uCloudShadowInfo.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+    vec4 c = textureLod(uCloudShadow, uv, 0.0);
+    float h = (p.y - c.b) / max(c.a - c.b, 1.0);
+    return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+}
 
 // Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
 // the mist and spray a downpour throws up (a 50 mm/h storm hides things past
@@ -408,7 +446,7 @@ vec3 starsAndAurora(vec3 dir, float time)
 vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
 {
     vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
-    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
+    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0 || uCloudPass.x > 0.5) return sky;
     float bottom = cloudBottom(), top = cloudTop();
     float t0 = max((bottom - cam.y) / dir.y, 0.0);
     float t1 = (top - cam.y) / dir.y;
@@ -740,6 +778,7 @@ uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos; // the vertex in its mesh's own frame (a car's dirt and rust stay put as it drives)
 out vec3 vNormal;
 out vec3 vAlbedo;
 out vec3 vRawColor;
@@ -856,6 +895,7 @@ void main()
     }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
+    vLocalPos = position;
     vNormal = normal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vRawColor = aColor;
@@ -876,6 +916,7 @@ void main()
 constexpr const char* kLitFragment = R"GLSL(
 in float vClipW;
 in vec3 vWorldPos;
+in vec3 vLocalPos;
 in vec3 vNormal;
 in vec3 vAlbedo;
 in vec3 vRawColor;
@@ -964,6 +1005,17 @@ float D_GGX(float NdotH, float a)
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
     return a2 / (PI * d * d + 1e-7);
 }
+
+// Cloth sheen (Estevez & Kulla 2017, "Charlie" distribution, with Neubelt's
+// visibility): fibres standing off the weave catch light at grazing angles,
+// a soft rim instead of a plastic highlight.
+float D_Charlie(float NdotH, float r)
+{
+    float inv = 1.0 / max(r, 0.05);
+    float sin2 = max(1.0 - NdotH * NdotH, 0.0078125);
+    return (2.0 + inv) * pow(sin2, inv * 0.5) / (2.0 * PI);
+}
+float V_Neubelt(float NdotV, float NdotL) { return clamp(1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV)), 0.0, 1.0); }
 
 float V_SmithGGX(float NdotV, float NdotL, float a)
 {
@@ -2061,7 +2113,10 @@ void main()
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
-        if (!textured) roughness = 0.48 + pores * 0.1;
+        // A baked gloss map read straight makes skin look oiled (Teo's averages
+        // 0.28): real skin is a soft sheen, 0.4 at the shiny T-zone and lips to
+        // ~0.65 on the cheeks and body (the second, sharper lobe is in skinScatter).
+        roughness = textured ? 0.4 + 0.25 * roughness + pores * 0.04 : 0.5 + pores * 0.1;
         f0s = 0.028;
         // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
         // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
@@ -2160,16 +2215,66 @@ void main()
         mirror = 0.45; // a deep clear coat
         // Road grime: where it collects on this body (vUV.y, CarModels addGrime: low down, behind
         // the wheels, in the creases) times how dirty the car is (draw flags bits 13-15), broken
-        // up like splashes dried on; it dulls the clear coat and hides the flake.
-        float dirtLevel = float((int(max(vDrawParams.w, 0.0) + 0.5) >> 13) & 7) / 7.0;
+        // up like splashes dried on; it dulls the clear coat and hides the flake. Past ~4 of 7 a
+        // mud wash: a dust film over everything and drips running down the doors from the sills.
+        // Wear (bits 22-23): the sun fades the tops, stone chips, the clear coat peels, rust
+        // blooms at the arches and sills. All in the car's own frame, so it rides with the car.
+        int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
+        float dirtLevel = float((carBits >> 13) & 7) / 7.0;
+        float wear = float((carBits >> 22) & 3) / 3.0;
+        vec3 Lp = vLocalPos;
+        float mask = clamp(vUV.y, 0.0, 1.0);
+        float n = valueNoise3(Lp * 5.0) * 0.6 + valueNoise3(Lp * 29.0) * 0.4; // dried splashes, blotchy
+        if (wear > 0.0) {
+            float up = smoothstep(0.35, 0.95, N.y);
+            float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
+            float sunFade = up * wear * (0.75 + 0.25 * n);
+            albedo = mix(albedo, vec3(lum) * 1.1 + 0.035, sunFade * 0.5); // chalky, washed out
+            roughness = mix(roughness, 0.42, sunFade * 0.7);
+            mirror *= 1.0 - sunFade * 0.6;
+            // Clear coat failing in patches on the roof and bonnet (the oldest cars).
+            float peel = smoothstep(0.6, 0.66, valueNoise3(Lp * 2.7) * 0.7 + valueNoise3(Lp * 19.0) * 0.3) * up * smoothstep(0.5, 1.0, wear);
+            albedo = mix(albedo, albedo * 0.72 + 0.02, peel);
+            roughness = mix(roughness, 0.78, peel);
+            mirror *= 1.0 - peel;
+            flake *= 1.0 - peel;
+            // Stone chips: specks of grey primer where the road throws grit.
+            float chip = step(1.0 - 0.02 * wear * (0.3 + mask), hash13(floor(Lp * 260.0)));
+            albedo = mix(albedo, vec3(0.32, 0.32, 0.3), chip);
+            roughness = mix(roughness, 0.6, chip);
+            // Rust: where water sits (low, the arches, the creases), blooming out from the seams,
+            // a dark ring of bubbled paint round it and rust-brown runs below.
+            float rn = valueNoise3(Lp * 7.0) * 0.6 + valueNoise3(Lp * 33.0) * 0.4;
+            float r = mask * 0.85 + rn * 0.45 + (valueNoise3(Lp * 95.0) - 0.5) * 0.12 - (1.0 - wear) * 0.9 - 0.1; // ragged edges
+            float rust = smoothstep(0.66, 0.72, r);
+            float bubble = smoothstep(0.58, 0.66, r) - rust;
+            float run = smoothstep(0.62, 0.85, valueNoise(vec2((Lp.x + Lp.z) * 60.0, Lp.y * 2.0))) * smoothstep(0.45, 0.6, r) * (1.0 - rust);
+            albedo *= 1.0 - bubble * 0.25;
+            albedo = mix(albedo, vec3(0.3, 0.13, 0.055), run * 0.5);
+            albedo = mix(albedo, mix(vec3(0.2, 0.085, 0.035), vec3(0.075, 0.035, 0.02), smoothstep(0.3, 0.8, rn + hash13(floor(Lp * 180.0)) * 0.25)), rust);
+            roughness = mix(roughness, 0.92, max(rust, run * 0.5));
+            metal *= 1.0 - rust;
+            mirror *= 1.0 - max(rust, bubble * 0.5);
+            flake *= 1.0 - rust;
+        }
         if (dirtLevel > 0.0 && vUV.y > 0.0) {
-            float n = valueNoise3(P * 5.0) * 0.6 + valueNoise3(P * 29.0) * 0.4; // dried splashes, blotchy
-            float dirt = smoothstep(0.25, 0.85, clamp(vUV.y, 0.0, 1.0) * dirtLevel * (0.55 + 0.9 * n));
-            albedo = mix(albedo, vec3(0.2, 0.175, 0.14) * (0.8 + 0.4 * n), dirt * 0.9);
-            roughness = mix(roughness, 0.82, dirt);
-            metal *= 1.0 - dirt;
-            mirror *= 1.0 - dirt;
-            flake *= 1.0 - dirt;
+            float mud = clamp((dirtLevel - 0.5) / 0.5, 0.0, 1.0);
+            float dirt = smoothstep(0.25, 0.85, mask * dirtLevel * (0.55 + 0.9 * n));
+            // Drips: the wash running down from the belt line, thin and broken.
+            float streak = valueNoise(vec2((Lp.x + Lp.z) * 42.0, Lp.y * 1.4)) * 0.75 + valueNoise(vec2((Lp.x + Lp.z) * 150.0, Lp.y * 4.0)) * 0.25;
+            float col = valueNoise(vec2((Lp.x + Lp.z) * 9.0, 3.7));
+            // clustered where the spray hit, each run stopping at its own length
+            float drip = smoothstep(0.62, 0.82, streak) * smoothstep(0.4, 0.65, valueNoise(vec2((Lp.x + Lp.z) * 3.0, 1.3)))
+                       * smoothstep(0.45 + 0.6 * col, 0.25 + 0.3 * col, Lp.y) * mud;
+            float film = mud * (0.1 + 0.16 * n) * (0.45 + 0.55 * smoothstep(1.3, 0.35, Lp.y)); // dust, heavier low down
+            dirt = max(dirt, drip * 0.85);
+            vec3 dirtCol = mix(vec3(0.42, 0.36, 0.27), vec3(0.2, 0.175, 0.14), smoothstep(0.75, 0.2, Lp.y) * (0.5 + 0.5 * dirtLevel));
+            float cover = max(dirt * 0.9, film);
+            albedo = mix(albedo, dirtCol * (0.8 + 0.4 * n), cover);
+            roughness = mix(roughness, 0.82, max(dirt, film * 1.5));
+            metal *= 1.0 - cover;
+            mirror *= 1.0 - max(dirt, film * 1.6);
+            flake *= 1.0 - cover;
         }
         paintFlake = flake;
         textured = false;
@@ -2185,6 +2290,23 @@ void main()
         metal = 1.0;
         roughness = vUV.x > 0.0 ? vUV.x : 0.25;
         textured = false;
+        // A worn car's chrome and alloys (draw bits 22-23): pitted, hazed, spotted with rust; its
+        // wheels the brake dust and mud of the car (bits 13-15).
+        int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
+        float wear = float((carBits >> 22) & 3) / 3.0;
+        float grime = float((carBits >> 13) & 7) / 7.0;
+        if (wear > 0.0 || grime > 0.0) {
+            float n = valueNoise3(vLocalPos * 9.0);
+            float pit = step(1.0 - 0.05 * wear, hash13(floor(vLocalPos * 420.0)));
+            roughness = mix(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
+            albedo *= 1.0 - pit * 0.6;
+            float spot = smoothstep(0.7, 0.8, n * 0.8 + wear * 0.35) * wear;
+            albedo = mix(albedo, vec3(0.3, 0.14, 0.06), spot);
+            metal *= 1.0 - spot;
+            float dust = grime * 0.55 * (0.6 + 0.4 * n);
+            albedo = mix(albedo, vec3(0.16, 0.13, 0.1), dust);
+            metal *= 1.0 - dust * 0.6;
+        }
     } else if (vMaterial == MAT_CARGLASS) {
         albedo = vec3(0.012, 0.014, 0.016);
         roughness = 0.03;
@@ -2227,6 +2349,20 @@ void main()
             emissive = vAlbedo * ((bits & 4096) != 0 ? 2.2 : 0.0);
         }
         textured = false;
+    }
+    // A car's tyres and black plastic trim (draw bits 13-15 = how dirty): dried mud caked on the
+    // sidewalls and the lower edges, lighter and duller than the rubber under it.
+    {
+        int cb = int(max(vDrawParams.w, 0.0) + 0.5);
+        float cg = float((cb >> 13) & 7) / 7.0;
+        if (vMaterial == MAT_PLAIN && cg > 0.0 && dot(albedo, vec3(0.333)) < 0.06) {
+            float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
+            float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
+            albedo = mix(albedo, vec3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
+            albedo = mix(albedo, vec3(0.1, 0.09, 0.075), cg * 0.35); // a grey dust film
+            roughness = mix(roughness, 0.95, max(caked, cg * 0.5));
+            mirror *= 1.0 - cg;
+        }
     }
     // Weathering on the rest of the outside world: walls of plain and
     // concrete buildings (world-mapped textures only: not models), and pavement.
@@ -2434,18 +2570,26 @@ void main()
     }
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = vMaterial == MAT_FOLIAGE || leaves || vMaterial == MAT_TERRAIN;
-    if (ownWet) {
+    // People: their own wetness (Teo, CharacterGrime) or, for the crowd, a
+    // share of the street's (umbrellas, awnings, coats shed it): never the
+    // ground's puddle mirror, which made clothes and skin look oiled.
+    bool person = ownWet || vNoSnow > 0.5;
+    if (person && !ownWet) wet *= 0.4;
+    // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
+    // baked map says (no plastic sheen on a tee or a trainer).
+    if (person && vMaterial == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
         // (water fills the weave); hair is handled above; blood keeps its own.
         if (skinLit) {
             albedo *= mix(1.0, 0.86, wet);
-            roughness = mix(roughness, min(roughness, 0.17), wet);
+            roughness = mix(roughness, min(roughness, 0.3), wet); // a thin film, not a glaze
         } else if (!strands && vMaterial != MAT_EYE && vMaterial != MAT_BLOOD) {
             // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
             float bright = dot(albedo, vec3(0.333));
             albedo *= mix(1.0, mix(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
-            roughness = mix(roughness, min(roughness, 0.36), wet);
+            roughness = mix(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
         albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
@@ -2500,7 +2644,7 @@ void main()
         }
         mirror = 0.0;
     } else {
-        shadow = sunShadow() * contact;
+        shadow = sunShadow() * contact * cloudShadow(P);
         float NdotLraw = dot(N, L);
         float NdotL = clamp(NdotLraw, 0.0, 1.0);
         vec3 H = normalize(L + V);
@@ -2539,7 +2683,12 @@ void main()
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
             spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
-                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.45) * F * NdotL;
+                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.65) * F * NdotL;
+        }
+        if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) {
+            // Fabric: a little of the broad highlight, the rest as sheen.
+            vec3 sheenCol = mix(albedo, vec3(1.0), 0.25) * 0.35;
+            spec = spec * 0.4 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
@@ -2939,6 +3088,9 @@ uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m
 uniform mat4 uViewProj;
 uniform float uAmbientIntensity;
 uniform float uBounce; // screen-space bounce light strength (0 = off)
+// The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
+uniform sampler2D uCloudLight;
+uniform sampler2D uCloudDepth;
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -2972,9 +3124,9 @@ vec3 volumetricLight(vec3 dir, float reach)
             vec3 q = ls.xyz / ls.w * 0.5 + 0.5;
             float lit = (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) ? 1.0
                       : texture(uShadowMap, vec3(q.xy, q.z - 0.0004));
-            light += sun * lit;
+            light += sun * lit * cloudShadow(p);
         } else {
-            light += sun;
+            light += sun * cloudShadow(p);
         }
         sum += T * dens * dt * light;
         if (uLightGridInfo.w > 0.5 && uVolume.y > 0.0) {
@@ -3089,6 +3241,16 @@ void main()
         vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
         float dist = texture(uSurface, vUv).w;
         c += volumetricLight(dir, dist > 0.0 ? min(dist, uVolume.z) : uVolume.z);
+    }
+    if (uCloudPass.x > 0.5) {
+        // Clouds over everything, except what stands in front of them: a
+        // surface between where the cloud starts and where it turns opaque
+        // gets that share of it (a peak in fog, a wingtip inside a cloud).
+        vec4 cl = texture(uCloudLight, vUv);
+        vec2 fb = texture(uCloudDepth, vUv).xy;
+        float dist = texture(uSurface, vUv).w;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
+        c = c * mix(1.0, cl.a, f) + cl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

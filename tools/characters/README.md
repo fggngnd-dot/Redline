@@ -51,6 +51,12 @@ python3 tools/characters/build_wardrobe.py --spec tools/characters/teo.json \
     --weights out/build/<preset>/bin/assets/human/default_weights.mhw --out assets/characters/teo
 ```
 
+The game ships cotton_jersey, denim_fabric and brown_leather; the bomber's
+nylon twill is Poly Haven's `bi_stretch` (CC0), not in the game's textures:
+download `bi_stretch_diff_2k.jpg` from https://polyhaven.com/a/bi_stretch into
+a folder that also links the game's textures, and pass that folder as
+`--textures`.
+
 Quick look: `--size 1024 --ao-samples 4 --no-sim`; `--render "eye;target..."`
 renders the textured outfit, `--preview` the untextured shapes.
 
@@ -194,3 +200,18 @@ flash sets live in `game/src/body/Ink.cpp`; ids 0-8 are the C6 sheet and never m
 Game flags for screenshots: `--grime-look wet|rain|sweat|dirt|mud|blood|beaten|all`,
 `--tattoo DESIGN SPOT` (repeatable; `body::tattooDesigns()`, `body::BodySpot`),
 `--outfit jeans,trainers` (what he wears from his pack).
+
+## C7: Shy Town's people (`build_people.py`)
+
+`python tools/characters/build_people.py --mpfb <mpfb2>/src/mpfb/data` writes
+`assets/characters/people/p00..p39.target` (binary "RLT1": vertex count, then
+int16 xyz offsets in 1/1000 dm for all 19158 base vertices) and `people.txt`
+(one line per person: id, female, older, skin sRGB, rig, hair sRGB, build).
+Each person blends MakeHuman's CC0 macro targets (sex, age, African/Asian/
+Caucasian ancestry, weight, muscle, height proportions) with 10-15 face
+targets mirrored with slight asymmetry; seed 7, so the same 40 every run.
+
+In game, `pedLooks()` makes the 40 civilian looks from `people.txt` and dresses
+each in Teo's garments (`CharacterLook::wardrobe = "teo"`), refitted to their
+own body (each garment vertex follows the body triangle it is anchored to)
+and dyed (`CharacterLook::outfitTint`). Shorts wait for the C8 wardrobes.
