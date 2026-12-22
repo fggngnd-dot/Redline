@@ -145,6 +145,10 @@ Hunting::Hunting()
 GameDate Hunting::date() const
 {
     GameDate d;
+    if (m_calendarDay >= 0.0f) {
+        d.dayOfYear = std::clamp(int(m_calendarDay) + 1, 1, 365);
+        return d;
+    }
     const int day = int(m_startDay + m_time / kDaySeconds);
     d.dayOfYear = (day - 1) % 365 + 1;
     return d;
