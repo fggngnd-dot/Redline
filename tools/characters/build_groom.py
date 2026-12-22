@@ -452,20 +452,41 @@ def main():
                 cur = q[1]
             elif cur and cur.startswith("eyebrows-"):
                 browVerts["left" if "-left-" in cur else "right"].add(int(q[0]))
-    for eye, sgn in ((eyeL, lsign), (eyeR, -lsign)):
+    # The brows lie where build_character.py paints them: in the head frame (origin between
+    # the eyes, units of the eye-to-eye distance E) each brow runs from bx 0.14 over the inner
+    # corner to a tail at 1.02, about 0.4 E (2.5 cm) above the eyes, arching past the pupil.
+    # Each point is dropped onto the FRONT of the face along the view axis: the nearest skin
+    # point to a spot above the eyeball's centre is the upper lid, which put the cards there.
+    E = float(np.linalg.norm(eyeL - eyeR))
+    mid = 0.5 * (eyeL + eyeR)
+    xax = (eyeL - eyeR) / E
+    front = SN[:, 2] > 0.25
+    fIdx = np.where(front)[0]
+    ftree = cKDTree(S[fIdx][:, :2])
+
+    def on_face(x, y):
+        _, ks = ftree.query([x, y], k=12)
+        cand = fIdx[np.atleast_1d(ks)]
+        return int(cand[np.argmax(S[cand, 2])])
+
+    def brow_y(bx):
+        return 0.40 + 0.08 * math.exp(-((bx - 0.68) / 0.3) ** 2) - 0.14 * max(bx - 0.88, 0.0)
+
+    for eye, sgn in ((eyeL, 1.0), (eyeR, -1.0)):
         side = "left" if eye is eyeL else "right"
         bv = np.array(sorted(browVerts[side])) if browVerts[side] else surfIdx
         btree = cKDTree(Pm[bv])
-        inner = eye + np.array([-sgn * 0.0125, 0.0115, 0.006])
-        outer = eye + np.array([sgn * 0.03, 0.0105, -0.012])
         for _ in range(int(cut["brow_cards"])):
             a = rng.random() ** 0.85  # 0 inner .. 1 outer
-            arch = 0.004 * math.sin(min(a / 0.7, 1.0) * math.pi * 0.5) - 0.006 * max(0.0, a - 0.7) / 0.3
-            thick = 0.0062 * (1 - 0.6 * a)  # wider at the head of the brow
-            p = inner + (outer - inner) * a + np.array([0, arch + rng.normal(0, thick * 0.32), 0])
-            _, k = tree.query(p)
-            q, nq = S[k], SN[k]
+            bx = 0.14 + 0.88 * a
+            thick = 0.075 - 0.04 * min(max((bx - 0.25) / 0.75, 0.0), 1.0)
+            hy = brow_y(bx) + rng.normal(0, thick * 0.45)
+            tgt = mid + xax * (sgn * bx * E) + np.array([0, hy * E, 0])
+            k = on_face(tgt[0], tgt[1])
+            q, nq = S[k], SN[k] / np.linalg.norm(SN[k])
             p = q + nq * 0.0006
+            inner = mid + xax * (sgn * 0.14 * E) + np.array([0, brow_y(0.14) * E, 0])
+            outer = mid + xax * (sgn * 1.02 * E) + np.array([0, brow_y(1.02) * E, 0])
             # Inner hairs point up (and a little out); the rest point out along the brow, then down at the tail.
             along = outer - inner
             along -= nq * np.dot(along, nq)
@@ -479,9 +500,14 @@ def main():
             d /= np.linalg.norm(d)
             ln = (0.0075 if a < 0.2 else 0.0095) * rng.uniform(0.75, 1.2)
             pts = np.array([p + d * ln * s / 3 + nq * (0.0004 + 0.0008 * (s / 3) ** 2) for s in range(4)])
-            anchor = int(bv[btree.query(p)[1]])
+            dist, kb = btree.query(p)
+            # (A brow unit's vertex set reaches down onto the lid: past ~8 mm, ride the nearest skin.)
+            anchor = int(bv[kb]) if dist < 0.008 else int(surfIdx[vtree.query(p)[1]])
             brow.append((pts, 0.0017 * rng.uniform(0.8, 1.2), CELL["brow"], nq, 4, anchor))
     cards += brow
+    if brow:
+        bp = np.array([c[0][0] for c in brow])
+        log("brow roots: y %.3f..%.3f m (eyes at %.3f), z %.3f..%.3f" % (bp[:, 1].min(), bp[:, 1].max(), eyeY, bp[:, 2].min(), bp[:, 2].max()))
     log("%d cards (%d brow)" % (len(cards), len(brow)))
 
     # ------------------------------------------------------ card meshes

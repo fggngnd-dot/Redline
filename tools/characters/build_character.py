@@ -461,7 +461,13 @@ def main():
                 mole = np.maximum(mole, gauss(np.hypot(hx - mx, hy - myy), 0.022) * front)
             attrs["mole"] = mole
             attrs["pore"] = np.clip(0.45 + 0.55 * facem + 0.6 * gauss(np.hypot(hx, hy + 0.5), 0.35) * front, 0, 1.3) * (1 - lipm)
-            attrs["lid"] = lidm
+            # The lids' faint warmth, as a soft band over each upper lid (MakeHuman's lid faces as
+            # a mask gave it the mesh's polygon edges).
+            lid = np.zeros(n)
+            for s in (-1, 1):
+                ex = hx - s * 0.5
+                lid += gauss(hy - 0.1 - 0.25 * ex * ex, 0.07) * gauss(ex, 0.28) * front
+            attrs["lid"] = np.clip(lid, 0, 1)
         else:
             # Knuckle creases: rings around the fingers at their joints.
             kn = np.zeros(n)
@@ -646,7 +652,9 @@ def main():
 
         # Roughness: skin .52, oily T-zone .38, lips .33, stubble .6.
         rough = math("ADD", 0.52, math("MULTIPLY", noise(60, 2), 0.08))
-        rough = math("SUBTRACT", rough, math("MULTIPLY", attr("tzone"), 0.14))
+        # (Only a little glossier down the T-zone: a sharp highlight there showed the low mesh's
+        # facets on the bridge of the nose.)
+        rough = math("SUBTRACT", rough, math("MULTIPLY", attr("tzone"), 0.06))
         rough = math("SUBTRACT", rough, math("MULTIPLY", attr("lips"), 0.18))
         rough = math("ADD", rough, math("MULTIPLY", beard, 0.08))
         L.new(rough, bsdf.inputs["Roughness"])
