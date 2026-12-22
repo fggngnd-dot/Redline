@@ -147,7 +147,7 @@ def parlor():
     L = 5.10; F = .86
     def build(c):
         h, f = c.half, c.fine; S = c.S; R = S["R"]; zf, zr = c.L2 - S["zf"], c.L2 - S["zr"]
-        rad_shell(c, .80, .285, .50, 1.13, NICK, mark="P", slats=False, crown=4., peak=.012); bonnet(c, .82, 1.82, .62, .64, .275, .40, 1.115, 1.165, PNT, 24, 3.0)
+        rad_shell(c, .80, .285, .50, 1.13, NICK, mark="P", slats=False, crown=4., peak=.012); bonnet(c, .94, 1.78, .62, .64, .275, .40, 1.115, 1.165, PNT, 24, 3.0)
         fender(h, [(c.z(.10), .62), (c.z(.22), .80), (c.z(.50), .945), (c.z(zf), .965), (c.z(1.32), .86), (c.z(1.62), .60), (c.z(1.92), .42)], [.50, .47, .45, .44, .46, .58, .58], .855, .035, [.03, .05, .06, .06, .06, .03, .015], BLKG, f, BLKG)
         fender(h, [(c.z(zr - .78), .42), (c.z(zr - .55), .62), (c.z(zr - .30), .88), (c.z(zr), .975), (c.z(zr + .32), .88), (c.z(zr + .54), .62)], [.62, .60, .59, .58, .58, .58], .875, .035, [.015, .04, .06, .06, .06, .04], BLKG, f, BLKG)
         runningboard(c, 1.90, zr - .76, .41, .58, .86); [drum_lamp(h, (.385, .93, float(c.z(.62))), .118, Zf, NICK, .19, f)]; drum_lamp(h, (.44, 1.18, float(c.z(1.98))), .050, Zf, NICK, .09, f); tube(c.lone, [(-.42, .80, float(c.z(.66))), (.42, .80, float(c.z(.66)))], .014, NICK, 14); [cyl(h, (.385, .80, float(c.z(.66))), (.385, .86, float(c.z(.66))), .013, NICK, 14)]
@@ -175,7 +175,7 @@ def parlor():
         af=dict(cut=False), ar=dict(r=.45, h=.45), gh=dict(open=True, front=(2.12, 2.13), rear=(4.52, 4.52), hw=(.665, .665), roof=[(2., 1.14), (4.6, 1.14)], belt=[(2.0, 1.09), (4.6, 1.09)], crown=.0, corner=(.10, .26), sq=(4., 3.), soft=0, ws=.02, frame=.001, inset=.0, coam=.020, coamlk=tone((.30, .13, .07)), tw=0),
         doors=[dict(name="door_front", y=(.5, 1.0, 1.2), f=(2.20, 2.20, 2.20), r=(2.82, 2.82, 2.82), handle=(2.72, 1.02, "tee", NICK), sill=.05, framed=False, rad=.05), dict(name="door_rear", y=(.5, 1.0, 1.2), f=(3.12, 3.12, 3.12), r=(3.78, 3.78, 3.78), handle=(3.24, 1.02, "tee", NICK), sill=.05, framed=False, rad=.05, hang="rear")],
         cab=dict(lea=(.27, .12, .07), hip=(-.17, .84), rear=-1.72, floor=.56, dash=.42, dashy=1.135, back=-2.05, w=.65, bench=True, sback=.42, seat="tuck", gauges="center", dstyle="flat", dface=WOOD, dtop=(.27, .12, .07), wheel=(.35, 1.09, .10), collk=NICK, shift="floor", hx=.35, radio=False, tunnel=.0, carpet=(.24, .07, .06), knob=BLK), steer=dict(style="wood3", r=.215, tilt=38, mark="P"),
-        engine=dict(kind="i6", d=1.34, y=.80, cov=metal((.62, .61, .58), .35), under=1.06), radiator=(.22, .56, 1.04, .88), exhaust=dict(x=.40, y=.40, r=.022, tips=1), wheel=dict(style="wood", tread="bar", rimlk=NICK, wall=WW(.10, .80)), brake=("drum", BLK, RED), build=build, after=after)
+        engine=dict(kind="i6", d=1.34, y=.80, cov=metal((.62, .61, .58), .35), under=1.06), radiator=(.20, .56, .98, .99), exhaust=dict(x=.40, y=.40, r=.022, tips=1), wheel=dict(style="wood", tread="bar", rimlk=NICK, wall=WW(.10, .80)), brake=("drum", BLK, RED), build=build, after=after)
 
 
 def runner():
@@ -183,7 +183,7 @@ def runner():
     L = 5.05
     def build(c):
         h, f = c.half, c.fine; S = c.S; zf, zr = c.L2 - S["zf"], c.L2 - S["zr"]; BG = GLOSS((.028, .028, .032))
-        rad_shell(c, .72, .30, .48, 1.13, CHR, mark="P", slats=True, crown=3.4, peak=.030); bonnet(c, .74, 1.80, .62, .64, .29, .47, 1.125, 1.175, PNT, 30, 2.7)
+        rad_shell(c, .72, .30, .48, 1.13, CHR, mark="P", slats=True, crown=3.4, peak=.030); bonnet(c, .86, 1.76, .62, .64, .29, .47, 1.125, 1.175, PNT, 30, 2.7)
         fender(h, [(c.z(.06), .50), (c.z(.14), .70), (c.z(.40), .895), (c.z(zf), .935), (c.z(1.22), .87), (c.z(1.62), .60), (c.z(1.96), .40)], [.50, .46, .44, .43, .45, .60, .60], .905, .060, [.04, .07, .08, .08, .07, .03, .015], BG, f, BG, .55)
         fender(h, [(c.z(zr - .74), .40), (c.z(zr - .54), .60), (c.z(zr - .28), .85), (c.z(zr), .935), (c.z(zr + .32), .85), (c.z(zr + .56), .58), (c.z(zr + .62), .46)], [.64, .63, .62, .62, .62, .60, .60], .915, .055, [.015, .04, .07, .08, .08, .06, .04], BG, f, BG, .55)
         runningboard(c, 1.94, zr - .72, .39, .60, .90); drum_lamp(h, (.44, .93, float(c.z(.50))), .125, Zf, CHR, .20, f); tube(c.lone, catmull([(-.62, .86, float(c.z(.62))), (-.44, .80, float(c.z(.54))), (0, .765, float(c.z(.52))), (.44, .80, float(c.z(.54))), (.62, .86, float(c.z(.62)))], 8), .015, CHR, 14); drum_lamp(h, (.70, 1.02, float(c.z(.80))), .040, Zf, CHR, .08, f)
@@ -216,7 +216,7 @@ def runner():
         af=dict(cut=False), ar=dict(r=.42, h=.42), gh=dict(front=(2.08, 2.20), rear=(4.60, 4.48), hw=(.735, .665), plan=[(2.0, .97), (2.6, 1), (3.8, 1), (4.6, .95)], belt=[(2.0, 1.125), (4.7, 1.125)], roof=[(2.0, 1.775), (3.0, 1.80), (4.6, 1.765)], crown=.055, corner=(.12, .34), sq=(5., 3.2), soft=.045, bulge=.004, ws=(.90, .90, .10, .90), win=[dict(to="door_front", f=(2.32, 2.34), r=(2.80, 2.80), rad=.03, v0=.09, v1=.86), dict(to="door_rear", f=(2.96, 2.96), r=(3.50, 3.50), rad=.03, v0=.09, v1=.86), dict(f=(3.66, 3.66), r=(4.06, 4.06), rad=.05, v0=.10, v1=.85)], back=(2.55, 2.55, .28, .74), pillar=.05, trim=PNT, tw=.006, beltr=.010, beltlk=PNT, liner=(.42, .36, .28)),
         doors=[dict(name="door_front", y=(.5, 1.13, 1.8), f=(2.22, 2.22, 2.27), r=(2.88, 2.88, 2.88), handle=(2.32, 1.045, "tee"), sill=.04, rad=.03, hang="rear"), dict(name="door_rear", y=(.5, 1.13, 1.8), f=(2.88, 2.88, 2.88), r=(3.58, 3.58, 3.58), handle=(3.48, 1.045, "tee"), sill=.04, rad=.03)],
         cab=dict(lea=(.22, .20, .17), hip=(-.10, .86), rear=-1.20, floor=.56, dash=.40, dashy=1.145, back=-1.95, w=.68, bench=True, sback=.50, seat="pleat", gauges="center", dstyle="flat", dface=GLOSS((.10, .13, .22)), dtop=(.10, .13, .22), wheel=(.35, 1.12, .10), miry=1.66, mirz=.24, shift="floor", hx=.35, radio=False, tunnel=.0, carpet=(.12, .11, .10)), steer=dict(style="banjo", r=.215, tilt=36, mark="P"),
-        engine=dict(kind="i8", d=1.28, y=.80, cov=GLOSS((.10, .22, .14)), under=1.07), radiator=(.22, .56, 1.04, .82), exhaust=dict(x=.42, y=.38, r=.024, tips=1), wheel=dict(style="wire", tread="rib", face=GLOSS((.72, .60, .30)), rimlk=CHR, spokes=60, hub=.060, wall=WW(.08, .80)), brake=("drum", BLK, RED), wipe=((.44, 100),), wl=.24, wy=.30, build=build, after=after)
+        engine=dict(kind="i8", d=1.28, y=.80, cov=GLOSS((.10, .22, .14)), under=1.07), radiator=(.20, .56, .98, .91), exhaust=dict(x=.42, y=.38, r=.024, tips=1), wheel=dict(style="wire", tread="rib", face=GLOSS((.72, .60, .30)), rimlk=CHR, spokes=60, hub=.060, wall=WW(.08, .80)), brake=("drum", BLK, RED), wipe=((.44, 100),), wl=.24, wy=.30, build=build, after=after)
 
 
 def courier():

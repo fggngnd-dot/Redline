@@ -265,13 +265,13 @@ def fit_hinges(c, M):
     from scipy.spatial import cKDTree
     B = M["body"]
     for k in ("hood", "trunk"):   # anything mounted on a lid's outside (a plate, a mascot, a lamp) goes up with it
-        if k not in M or not M[k].ch: continue
+        if k not in M or not M[k].ch or abs(c.hinge.get(k, {}).get("axis", [1, 0, 0])[2]) > .5: continue
         L = np.concatenate([ch[0] for ch in M[k].ch]); LN = np.concatenate([ch[1] for ch in M[k].ch]); T = cKDTree(L); keep = []
         for ch in B.ch:
             Q = ch[0]
             if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .6:
                 d, i = T.query(Q)
-                if (d < .06).all() and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.004).all(): M[k].ch.append(ch); continue
+                if (d < .06).all() and Q[:, 2].min() > L[:, 2].min() - .01 and Q[:, 2].max() < L[:, 2].max() + .01 and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.004).all(): M[k].ch.append(ch); continue
             keep.append(ch)
         B.ch = keep
     for nm, h in c.hinge.items():
@@ -320,14 +320,16 @@ def tune_hinges(c, M):
     from scipy.spatial import cKDTree
     for nm, h in c.hinge.items():
         ax0 = np.array(h["axis"], float)
-        if nm == "steering" or abs(ax0[2]) > .5 or "slide" in h: continue
+        if nm == "steering" or "slide" in h: continue
+        bon = abs(ax0[2]) > .5   # a centre-hinged bonnet side: only how far it lifts is ours to choose
         own = [k for k in (nm + "_left", nm, "glass_" + nm + "_left") if k in M]; ps = [M[k] for k in own]
         if not ps: continue
         rest = [M[k] for k in M if k not in own and not k.startswith(("wheel", "brake", "steering")) and not k.endswith("_right")]   # as check_swing sees it
         Q = np.concatenate([ch[0] for p in rest for ch in p.ch]); NQ = np.concatenate([ch[1] for p in rest for ch in p.ch])
         P = np.concatenate([ch[0] for p in ps for ch in p.ch])[::3]
         door = abs(ax0[1]) > .5; pv0 = np.array(h["pivot"], float); deg = h["openDegrees"]
-        if door:
+        if bon: cands = [(pv0, ax0)]
+        elif door:
             cands = [(pv0 + (dx, 0, dz), ax0) for dx in (0., -.008, .010, .020) for dz in (0., -.008 * np.sign(ax0[1]) * -1, .008)]
             cands += [(pv0 + (dx, 0, 0), np.array([0., np.sign(ax0[1]), 0.])) for dx in (0., .010)]
             cands += [(pv0, unit(np.array([b, 1., cz])) * np.sign(ax0[1])) for b in (-.15, -.30, -.45) for cz in (0., -.20, -.40, .20, .40)]   # leaning in at the top, and back with the pillar, for doors cut into the roof
@@ -344,15 +346,17 @@ def tune_hinges(c, M):
             return out
         best = None
         for pv, ax in cands:
-            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((45 if door else 40) / deg * len(w)))
+            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((30 if bon else 45 if door else 40) / deg * len(w)))
             while k > kmin and w[k - 1] > cs.CLIP_MM: k -= 1
             sc = max(w[:k]) + .8 * (len(w) - k)   # what clips within the swing it keeps, and a little for every step it gives up
             if best is None or sc < best[0] - .5: best = (sc, pv, ax, w)
             if sc <= 2: break
         if __import__('os').environ.get('HDBG'): print('HDBG', nm, [round(x) for x in best[3]], best[0])
         sc, pv, ax, w = best; h["pivot"] = [float(t) for t in pv]; h["axis"] = [float(t) for t in ax]
+        if bon and max(w) > cs.CLIP_MM:   # a bonnet side props up only as far as it clears the wings and lamps
+            k = next((i for i, v in enumerate(w) if v > cs.CLIP_MM), len(w)); h["openDegrees"] = round(max(20., deg * k / cs.STEPS), 1); continue
         if max(w) > cs.CLIP_MM:
-            lo = 45 if door else 40; k = len(w)
+            lo = 30 if bon else 45 if door else 40; k = len(w)
             while k > 0 and w[k - 1] > cs.CLIP_MM: k -= 1   # the run of clipping steps at the end of the swing
             a_ = deg * k / cs.STEPS
             if a_ >= lo: h["openDegrees"] = round(a_, 1)

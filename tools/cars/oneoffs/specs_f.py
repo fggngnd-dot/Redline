@@ -268,7 +268,7 @@ def formal38():
         rad_shell(c, .52, .26, .44, 1.10, CHR, mark="C", slats=False, crown=2.2, peak=.07)
         zg = float(c.z(.52)) + .016
         for x in np.arange(-.20, .2001, .05): box(c.lone, (x, .76 + .03 * (1 - abs(x) / .26), zg), (.011, .29 - .05 * abs(x) / .26, .012), CHR, None, .004)   # the wide teeth
-        bonnet(c, .56, 1.98, .62, .64, .25, .46, 1.10, 1.17, PNT, 0, 2.4)
+        bonnet(c, .70, 1.94, .62, .64, .25, .46, 1.10, 1.17, PNT, 0, 2.4)
         fender(h, [(c.z(.02), .48), (c.z(.10), .70), (c.z(.36), .90), (c.z(zf), .955), (c.z(1.30), .90), (c.z(1.72), .64), (c.z(2.06), .42)], [.40, .38, .37, .38, .42, .58, .62], .93, .062, [.05, .09, .11, .11, .10, .05, .02], BK, f, BK, .6)
         fender(h, [(c.z(zr - .70), .42), (c.z(zr - .50), .62), (c.z(zr - .24), .86), (c.z(zr + .05), .92), (c.z(zr + .36), .84), (c.z(zr + .64), .56), (c.z(zr + .74), .42)], [.66, .65, .64, .64, .64, .63, .62], .95, .050, [.02, .05, .09, .14, .16, .14, .10], BK, f, BK, .6)
         runningboard(c, 2.06, zr - .70, .40, .62, .93)
@@ -293,7 +293,7 @@ def formal38():
         af=dict(cut=False), ar=dict(r=.43, h=.43), gh=dict(front=(2.24, 2.40), rear=(4.70, 4.44), hw=(.76, .66), plan=[(2.2, .96), (2.8, 1), (4.2, 1), (4.7, .94)], belt=[(2.2, 1.12), (4.7, 1.12)], roof=[(2.2, 1.66), (3.2, 1.72), (4.5, 1.66)], crown=.06, corner=(.14, .40), sq=(5., 3.0), soft=.05, bulge=.004, ws=(.92, .90, .10, .90), win=[dict(to="door_front", f=(2.48, 2.50), r=(3.06, 3.06), rad=.04, v0=.09, v1=.86), dict(to="door_rear", f=(3.14, 3.14), r=(3.70, 3.70), rad=.04, v0=.09, v1=.86)], back=(2.38, 2.38, .30, .70), pillar=.05, trim=CHR, tw=.006, beltr=.008, beltlk=CHR, liner=(.30, .27, .22)),
         doors=[dict(name="door_front", y=(.5, 1.12, 1.70), f=(2.38, 2.38, 2.42), r=(3.10, 3.10, 3.10), handle=(2.50, 1.04, "tee"), sill=.04, rad=.03, hang="rear"), dict(name="door_rear", y=(.5, 1.12, 1.70), f=(3.10, 3.10, 3.10), r=(3.82, 3.82, 3.82), handle=(3.70, 1.04, "tee"), sill=.04, rad=.03)],
         cab=dict(lea=(.30, .28, .26), two=(.40, .36, .30), hip=(-.30, .86), rear=-1.40, floor=.56, dash=.22, dashy=1.14, back=-2.10, w=.70, bench=True, sback=.52, seat="tuck", gauges="center", dstyle="flat", dface=GLOSS((.30, .18, .10)), dtop=(.30, .18, .10), wheel=(.36, 1.10, -.08), miry=1.58, mirz=.08, shift="floor", hx=.36, radio=False, tunnel=.0, carpet=(.16, .12, .10)), steer=dict(style="banjo", r=.220, tilt=36, mark="C"),
-        engine=dict(kind="i8", d=1.36, y=.80, cov=GLOSS((.12, .12, .12)), under=1.07), radiator=(.22, .52, 1.02, .66), exhaust=dict(x=.42, y=.38, r=.024, tips=1), wheel=dict(style="disc", tread="rib", wall=WW(.07, .70), mark="C", marklk=GOLD), brake=("drum", BLK, RED), wipe=((.44, 100),), wl=.24, wy=.30, build=build, after=after)
+        engine=dict(kind="i8", d=1.36, y=.80, cov=GLOSS((.12, .12, .12)), under=1.07), radiator=(.20, .52, .96, .75), exhaust=dict(x=.42, y=.38, r=.024, tips=1), wheel=dict(style="disc", tread="rib", wall=WW(.07, .70), mark="C", marklk=GOLD), brake=("drum", BLK, RED), wipe=((.44, 100),), wl=.24, wy=.30, build=build, after=after)
 
 
 def limo():
@@ -853,7 +853,7 @@ def carlisle40():
     def build(c):
         h, f = c.half, c.fine; S = c.S; zf, zr = c.L2 - S["zf"], c.L2 - S["zr"]; LO = GLOSS((.10, .12, .16))
         rad_shell(c, .50, .22, .42, 1.10, CHR, mark="P", slats=True, crown=3.0, peak=.06)
-        bonnet(c, .52, 1.86, .60, .62, .23, .44, 1.10, 1.16, PNT, 0, 2.6)
+        bonnet(c, .66, 1.82, .60, .62, .23, .44, 1.10, 1.16, PNT, 0, 2.6)
         fender(h, [(c.z(.04), .46), (c.z(.10), .68), (c.z(.30), .88), (c.z(zf), .93), (c.z(1.26), .88), (c.z(1.66), .62), (c.z(1.98), .42)], [.36, .34, .34, .36, .42, .58, .62], .92, .070, [.06, .10, .11, .11, .10, .05, .02], LO, f, LO, .6)
         fender(h, [(c.z(zr - .66), .42), (c.z(zr - .46), .62), (c.z(zr - .22), .84), (c.z(zr + .05), .90), (c.z(zr + .34), .82), (c.z(zr + .60), .56), (c.z(zr + .70), .42)], [.64, .63, .63, .63, .63, .62, .62], .94, .052, [.02, .05, .09, .12, .13, .12, .10], LO, f, LO, .6)
         runningboard(c, 1.98, zr - .66, .40, .62, .92)
@@ -875,7 +875,7 @@ def carlisle40():
         af=dict(cut=False), ar=dict(r=.42, h=.42), gh=dict(front=(2.16, 2.34), rear=(4.62, 4.34), hw=(.76, .66), plan=[(2.1, .96), (2.7, 1), (4.1, 1), (4.6, .94)], belt=[(2.1, 1.12), (4.6, 1.12)], roof=[(2.1, 1.60), (3.1, 1.66), (4.4, 1.60)], crown=.06, corner=(.16, .42), sq=(4.5, 3.0), soft=.05, bulge=.004, ws=(.92, .90, .10, .90), win=[dict(to="door_front", f=(2.40, 2.44), r=(3.00, 3.00), rad=.04, v0=.09, v1=.86), dict(to="door_rear", f=(3.08, 3.08), r=(3.66, 3.66), rad=.04, v0=.09, v1=.86), dict(f=(3.76, 3.76), r=(4.12, 4.20), rad=.06, v0=.10, v1=.84)], back=(2.38, 2.38, .30, .72), pillar=.05, trim=CHR, tw=.006, beltr=.008, beltlk=CHR, liner=(.42, .38, .30)),
         doors=[dict(name="door_front", y=(.5, 1.12, 1.64), f=(2.30, 2.30, 2.36), r=(3.04, 3.04, 3.04), handle=(2.92, 1.04, "tee"), sill=.04, rad=.03), dict(name="door_rear", y=(.5, 1.12, 1.64), f=(3.04, 3.04, 3.04), r=(3.74, 3.74, 3.74), handle=(3.62, 1.04, "tee"), sill=.04, rad=.03, hang="rear")],
         cab=dict(lea=(.46, .40, .32), two=(.36, .30, .24), hip=(-.30, .80), rear=-1.36, floor=.56, dash=.26, dashy=1.14, back=-2.0, w=.70, bench=True, sback=.52, seat="pleat", gauges="two", dstyle="flat", dface=GLOSS((.40, .26, .14)), dtop=(.40, .26, .14), wheel=(.36, 1.10, -.06), miry=1.54, mirz=.10, shift="column", hx=.36, radio=True, tunnel=.0, carpet=(.18, .16, .14)), steer=dict(style="banjo", r=.215, tilt=36, mark="P"),
-        engine=dict(kind="i8", d=1.30, y=.80, cov=GLOSS((.10, .12, .16)), under=1.07), radiator=(.20, .52, 1.00, .62), exhaust=dict(x=.42, y=.38, r=.024, tips=1), wheel=dict(style="disc", tread="rib", wall=WW(.06, .70), mark="P", marklk=GOLD), brake=("drum", BLK, BLK), wipe=((.44, 100),), wl=.24, wy=.30, build=build, after=after)
+        engine=dict(kind="i8", d=1.30, y=.80, cov=GLOSS((.10, .12, .16)), under=1.07), radiator=(.18, .52, .94, .71), exhaust=dict(x=.42, y=.38, r=.024, tips=1), wheel=dict(style="disc", tread="rib", wall=WW(.06, .70), mark="P", marklk=GOLD), brake=("drum", BLK, BLK), wipe=((.44, 100),), wl=.24, wy=.30, build=build, after=after)
 
 
 def clermont62():
