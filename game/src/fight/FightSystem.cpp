@@ -454,6 +454,27 @@ bool FightSystem::startStreetFight(PedestrianSystem& peds, const glm::vec3& near
     return false;
 }
 
+bool FightSystem::startFeudFight(Pedestrian& a, Pedestrian& b)
+{
+    if (!enabled || &a == &b || a.inFight || b.inFight || a.role != Pedestrian::Role::Civilian || b.role != Pedestrian::Role::Civilian ||
+        !upright(a) || !upright(b))
+        return false;
+    engage(a, b.id, false, true);
+    engage(b, a.id, false, true);
+    Fighter* fa = npc(a.id);
+    Fighter* fb = npc(b.id);
+    if (!fa || !fb)
+        return false;
+    fb->brawl = fa->brawl;
+    fa->side = 1;
+    fb->side = 2;
+    for (Brawl& br : m_brawls)
+        if (br.id == fa->brawl)
+            br.ambient = true; // (a street fight like any other for whoever's watching)
+    redline::log::info("Street fight: a feud comes to blows");
+    return true;
+}
+
 int FightSystem::startBrawl(PedestrianSystem& peds, const glm::vec3& near, int count, float radius)
 {
     std::vector<Pedestrian*> pool;
