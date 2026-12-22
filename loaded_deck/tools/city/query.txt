@@ -1,0 +1,5 @@
+[out:json][timeout:120][bbox:35.6480,139.7360,35.6805,139.7880];
+(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|pedestrian|living_street)$"];
+ way["natural"~"water|coastline"];way["waterway"];relation["natural"="water"];
+ way["railway"~"^(rail|monorail)$"];way["leisure"~"park|garden"];relation["leisure"~"park|garden"];way["man_made"="pier"];);
+out body geom;

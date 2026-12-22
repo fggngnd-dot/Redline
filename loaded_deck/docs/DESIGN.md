@@ -151,5 +151,31 @@ missing, so a kit can land at any time.
 numbered from 1, trimmed, peak -3 dBFS, loops cut to loop. Real recordings only (CC0,
 public domain or CC BY), credited in `assets/sounds/CREDITS.md`.
 
-**Map data**: `loaded_deck/assets/city/`, derived from OpenStreetMap, (c)
+**Districts** (the number in the city file and in every sign, crowd and lot table):
+0 Ginza, 1 Yurakucho and Marunouchi, 2 Shimbashi, 3 Tsukiji, 4 Shiba, 5 Harumi and the
+docks, 6 everywhere else. Streets keep their map names (中央通り, 晴海通り, 昭和通り,
+外堀通り, 日比谷通り...). Lots know their district, height and which walls face a street
+of what width; nothing is keyed to a street by name.
+
+**Signs** (`loaded_deck/src/tokyo/Signs.h`, namespace `deck::tokyo`): signs are built in
+their own space (metres, +X the reading direction, +Y up, facing +Z, origin at the
+middle of the back) and the city places them. A plain catalogue:
+
+```cpp
+enum class SignShape : uint8_t { Fascia, Blade, Rooftop, Window };
+// Fascia: wide, over a shopfront. Blade: upright, sticks out from the wall, both faces lit.
+// Rooftop: big, on its own steel frame. Window: small, behind glass or by a door.
+struct SignEntry {
+    std::string id, japanese, reading, english;
+    SignShape shape;
+    glm::vec2 size;        // width, height (metres)
+    uint32_t districts;    // bit per district number above
+    float weight;          // how common, 1 = normal
+};
+const std::vector<SignEntry>& signCatalogue();
+redline::neon::Sign buildSign(const SignEntry& entry, uint32_t seed); // transform left as identity
+std::vector<std::vector<glm::vec3>> strokeJapanese(const std::string& utf8, float height, bool vertical, glm::vec2* sizeOut);
+```
+
+**Map data**: `loaded_deck/assets/city/tokyo.bin`, derived from OpenStreetMap, (c)
 OpenStreetMap contributors, under the ODbL; made by `loaded_deck/tools/city/`.
