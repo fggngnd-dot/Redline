@@ -342,6 +342,8 @@ int main(int argc, char** argv)
     float cardMs = 0.0f;
     std::vector<float> times; // every frame, ms
     glm::vec2 lastSeen{0.0f};
+    glm::vec3 dry = opt.at; // the last solid place you stood, for when you go in the harbour
+    float drowned = 0.0f;   // seconds under
     std::unique_ptr<deck::Script> script;
     std::string state;
     if (!opt.play.empty() && !opt.shot.empty()) {
@@ -417,7 +419,8 @@ int main(int argc, char** argv)
                     traffic.leave(wheel.leave());
                 traffic.yourVan(opt.at);
                 mapOpen = false;
-                walker.teleport(opt.at);
+                walker.teleport(dry = opt.at);
+                drowned = 0.0f;
                 yaw = deck::radians(opt.yaw);
                 pitch = fall = 0.0f;
                 title = true;
@@ -457,7 +460,8 @@ int main(int argc, char** argv)
                 aboard = true;
                 ship.enter();
             } else if (done == deck::Trip::Arrived::Quay) {
-                walker.teleport(trip.ashore(&yaw));
+                dry = trip.ashore(&yaw);
+                walker.teleport(dry);
                 pitch = fall = 0.0f;
             }
         } else if (rooms.inside()) {
@@ -526,11 +530,41 @@ int main(int argc, char** argv)
                 physics.step(dt);
                 if (atWheel)
                     wheel.settle(dt);
+                // Off the edge of a quay: down, black, and out again on a boathook.
+                const glm::vec3 now = atWheel ? wheel.position() : walker.position();
+                if (now.y > -0.5f && frame % 12 == 0) {
+                    bool land = true;
+                    for (const glm::vec2 d : {glm::vec2(0, 0), glm::vec2(3, 0), glm::vec2(-3, 0), glm::vec2(0, 3), glm::vec2(0, -3)})
+                        land = land && city.groundAt(glm::vec2(now.x, now.z) + d) >= 0;
+                    if (land)
+                        dry = {now.x, 0.2f, now.z};
+                }
+                if (now.y < deck::tokyo::kSea - 0.3f) {
+                    if (drowned <= 0.0f)
+                        night.sound("ship/wave_hit", now, 0.9f);
+                    drowned += dt;
+                    fall = std::max(fall, -1.3f);
+                    if (drowned > 1.8f) {
+                        if (atWheel)
+                            if (const deck::tokyo::Parked p = wheel.leave(); p.yours) {
+                                traffic.leave(p);
+                                traffic.yourVan(dry);
+                            }
+                        walker.teleport(dry);
+                        pitch = fall = drowned = 0.0f;
+                        wear.wet = 1.0f;
+                        wear.jacket = false;
+                        hour += 0.25f; // he had to find the hook first
+                        night.say(atWheel ? "A tug crew fishes you out, and winches out what you were driving. You're soaked to the skin." : "A boatman gets a hook in your collar and heaves. You're out, and soaked to the skin.", 7.0f);
+                    }
+                } else
+                    drowned = 0.0f;
             }
             hint.clear();
-            if (atWheel) {
+            if (wheel.driving()) {
                 feet = wheel.position();
                 eye = wheel.eye(window, dt);
+                dark = std::max(dark, glm::smoothstep(0.0f, 0.7f, drowned));
                 if (std::abs(wheel.state().forwardSpeed) < 1.5f && !stopped && window.wasKeyPressed(Key::E)) {
                     yaw = deck::kPi - wheel.yaw();
                     walker.teleport(wheel.door());
@@ -539,6 +573,7 @@ int main(int argc, char** argv)
                 }
             } else {
                 feet = walker.position();
+                dark = std::max(dark, glm::smoothstep(0.0f, 0.7f, drowned));
                 eye.forward = facing(yaw, pitch);
                 eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
                 if (const auto [key, what] = rooms.hint(feet, hour); key == "E") {
@@ -777,8 +812,8 @@ int main(int argc, char** argv)
                 redline::log::info(std::string("  ") + (state = line));
             deck::Script::Sense you;
             you.driving = wheel.driving() && !aboard;
-            you.busy = trip.under();
             you.street = !aboard && !rooms.inside();
+            you.busy = trip.under();
             you.offered = you.street && !hint.empty();
             const glm::vec3 look = aboard ? glm::transpose(ship.frame().turn) * eye.forward : eye.forward, here = aboard ? ship.feet() : rooms.inside() ? rooms.feet() : feet;
             you.at = {here.x, here.z};
@@ -793,7 +828,23 @@ int main(int argc, char** argv)
                 }
             if (you.driving && you.gap < 9.0f)
                 you.whom = traffic.stuck(4.0f, feet, 14.0f);
-            you.route = [&](glm::vec2 a, glm::vec2 b, bool wheels) { return network.route(a, b, !wheels); };
+            you.route = [&](glm::vec2 a, glm::vec2 b, bool wheels) {
+                auto dryAll = [&](glm::vec2 to) {
+                    for (float t = 0.0f; t < 1.0f; t += 2.0f / std::max(glm::distance(a, to), 2.0f))
+                        if (city.groundAt(glm::mix(a, to, t)) < 0 && glm::distance(glm::mix(a, to, t), deck::Trip::pier()) > 6.0f)
+                            return false;
+                    return true;
+                };
+                if (!wheels && glm::distance(a, b) < 260.0f && dryAll(b))
+                    return std::vector<glm::vec2>{};
+                auto way = network.route(a, b, !wheels);
+                size_t first = 0; // the nearest street may be across the water
+                while (first < way.size() && first < 60 && !dryAll(way[first]))
+                    ++first;
+                if (first < way.size() && first < 60)
+                    way.erase(way.begin(), way.begin() + std::ptrdiff_t(first));
+                return way;
+            };
             you.find = [&](const std::string& name, glm::vec2& at) {
                 std::vector<std::pair<std::string, glm::vec3>> all;
                 if (aboard)
