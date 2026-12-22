@@ -96,7 +96,7 @@ bool RevengeDirector::next(const MemoryStore& store, const life::Census& census,
         if (!m.grudge || now - m.revengeAt < kCooldownHours)
             continue;
         const life::Resident r = census.resident(id);
-        if (r.id == life::kNobody || r.age < 16 || r.age > 75)
+        if (r.id == life::kNobody || r.gone || r.age < 16 || r.age > 75)
             continue;
         // Do they know where he goes? Near their home or work, or where they last saw him.
         const float near = std::min({glm::length(r.home - teo), r.workBx >= 0 ? glm::length(r.work - teo) : 1e9f,
@@ -123,7 +123,7 @@ bool RevengeDirector::next(const MemoryStore& store, const life::Census& census,
         if (t.id == best->lost || (t.kind != TieKind::Household && t.kind != TieKind::Kin && t.kind != TieKind::Friend))
             continue;
         const life::Resident c = census.resident(t.id);
-        if (c.age < 17 || c.age > 65 || nerveOf(census, t.id) < 0.45f)
+        if (c.gone || c.age < 17 || c.age > 65 || nerveOf(census, t.id) < 0.45f)
             continue;
         out.crew.push_back(t.id);
     }

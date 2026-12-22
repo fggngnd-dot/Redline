@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <functional>
 #include <cmath>
@@ -202,11 +203,20 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         targets.emplace_back(std::move(text), 1.0f);
     }
     for (const auto& [name, weight] : pack ? decltype(look.body){} : look.body) {
+        // A plain name is one of MakeHuman's downloaded targets (assets/human/); a path
+        // is under assets/ (the people library: "characters/people/p07").
+        const std::string file = name.find('/') == std::string::npos ? "human/" + name + ".target" : name + ".target";
         std::string text;
-        if (!readFile("human/" + name + ".target", text))
-            return fail("assets/human/" + name + ".target missing (re-run CMake configure to download it)");
+        if (!readFile(file, text))
+            return fail("assets/" + file + " missing (re-run CMake configure)");
         targets.emplace_back(std::move(text), weight);
     }
+    // Garments from another pack's wardrobe (NPCs dressed from Teo's): they were
+    // built on that pack's shape, so each vertex moves with the body under it.
+    const CharacterPack* wardrobe = pack ? pack : (look.wardrobe.empty() ? nullptr : characterPack(look.wardrobe));
+    std::string wardrobeShape;
+    if (wardrobe && wardrobe != pack && !readFile(wardrobe->target, wardrobeShape))
+        wardrobe = nullptr;
 
     // --- The mesh ---
     std::vector<glm::vec3> pos;
@@ -303,7 +313,23 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     }
 
     // The body's shape: "targets" (per-vertex offsets), blended by weight.
-    for (const auto& [targetText, weight] : targets) {
+    // Text ("index dx dy dz" lines) or the people library's compact binary
+    // (tools/characters/build_people.py: "RLT1", vertex count, int16 xyz in 1/1000 dm).
+    auto applyTarget = [](const std::string& targetText, float weight, std::vector<glm::vec3>& to) {
+        if (targetText.size() >= 8 && targetText.compare(0, 4, "RLT1") == 0) {
+            uint32_t n = 0;
+            std::memcpy(&n, targetText.data() + 4, 4);
+            n = std::min<uint32_t>(n, uint32_t(to.size()));
+            if (targetText.size() < 8 + size_t(n) * 6)
+                return;
+            const char* d = targetText.data() + 8;
+            for (uint32_t i = 0; i < n; ++i) {
+                int16_t q[3];
+                std::memcpy(q, d + size_t(i) * 6, 6);
+                to[i] += glm::vec3(float(q[0]), float(q[1]), float(q[2])) * (0.001f * weight);
+            }
+            return;
+        }
         std::istringstream in(targetText);
         std::string line;
         while (std::getline(in, line)) {
@@ -311,10 +337,17 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 continue;
             int i;
             glm::vec3 d;
-            if (std::sscanf(line.c_str(), "%d %f %f %f", &i, &d.x, &d.y, &d.z) == 4 && i >= 0 && size_t(i) < pos.size())
-                pos[size_t(i)] += d * weight;
+            if (std::sscanf(line.c_str(), "%d %f %f %f", &i, &d.x, &d.y, &d.z) == 4 && i >= 0 && size_t(i) < to.size())
+                to[size_t(i)] += d * weight;
         }
+    };
+    std::vector<glm::vec3> wardrobePos;
+    if (!wardrobeShape.empty()) {
+        wardrobePos = pos;
+        applyTarget(wardrobeShape, 1.0f, wardrobePos);
     }
+    for (const auto& [targetText, weight] : targets)
+        applyTarget(targetText, weight, pos);
 
     // --- Skeleton: where MakeHuman's joints are, from the vertices around them ---
     const auto joints = namedNumberArrays(skelText.substr(skelText.find("\"joints\"")));
@@ -732,9 +765,11 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     std::vector<const Garment*> worn;
     uint32_t wornBits = 0;
     std::unordered_set<int> hiddenFaces;
-    if (pack)
-        for (const std::string& name : look.outfit)
-            if (const Garment* g = pack->garment(name)) {
+    std::vector<glm::vec3> wornTint;
+    if (wardrobe)
+        for (size_t oi = 0; oi < look.outfit.size(); ++oi)
+            if (const Garment* g = wardrobe->garment(look.outfit[oi])) {
+                wornTint.push_back(oi < look.outfitTint.size() ? look.outfitTint[oi] : glm::vec3(1.0f));
                 worn.push_back(g);
                 wornBits |= 1u << unsigned(g->bit);
                 hiddenFaces.insert(g->hides.begin(), g->hides.end());
@@ -860,9 +895,17 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         for (const GarmentVertex& gv : g->vertices) {
             redline::Vertex v;
             v.position = gv.position;
+            if (!wardrobePos.empty()) {
+                // Refit onto this body: move with the body triangle it rides on.
+                for (int k = 0; k < 3; ++k) {
+                    const size_t bv = size_t(gv.body[size_t(k)]);
+                    if (bv < pos.size())
+                        v.position += (pos[bv] - wardrobePos[bv]) * gv.weight[k];
+                }
+            }
             const float nl = glm::length(gv.normal);
             v.normal = nl > 0.0f ? gv.normal / nl : glm::vec3(0, 1, 0);
-            v.color = glm::vec3(1.0f);
+            v.color = wornTint[wi]; // dyed (sRGB, multiplies the fabric photo)
             v.material = float(redline::Material::Plain);
             v.uv = {gv.uv.x, 1.0f - gv.uv.y};
             v.layer = float(g->layer);
