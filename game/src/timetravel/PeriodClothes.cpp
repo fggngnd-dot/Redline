@@ -118,7 +118,7 @@ void dressMan(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         else
             o.wear("cap", pick(kSuits, rng));
     }
-    c.hairLength = rng.chance(0.2f) ? 0.15f : 0.0f; // short back and sides; some longer on top
+    c.hairLength = c.hat == 0 && rng.chance(0.2f) ? 0.15f : 0.0f; // short back and sides; some longer on top
     c.stubble = false;
 }
 
