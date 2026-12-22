@@ -117,11 +117,24 @@ int main()
         check(deckCover > 0.9, "overcast stratus: a solid deck", deckCover);
 
         const clouds::CloudMap storm = clouds::uniformMap(0.8f, 1.0f, 1.0f, 0.0f, 900.0f);
-        const float stormTop = topOf(storm, sky);
-        check(stormTop > 7000.0f, "storm towers reach past 7 km", stormTop);
+        // The tower comes from the storms the game finds in the map (CloudSky::findStorms): one here.
+        clouds::Sky stormSky;
+        stormSky.storms[0] = glm::vec4(0.0f, 0.0f, 4000.0f, 900.0f + 0.85f);
+        const float stormTop = topOf(storm, stormSky);
+        check(stormTop > 10000.0f, "a thunderhead's tower reaches past 10 km", stormTop);
+        check(topOf(storm, sky) < 7000.0f, "without a storm found there, no tower", topOf(storm, sky));
+        // About as wide as it is tall: still in cloud 3 km from its axis at 5 km up.
+        check(clouds::density(storm, stormSky, {3000.0f, 5000.0f, 0.0f}, false) > 0.05f ||
+                  clouds::density(storm, stormSky, {0.0f, 5000.0f, 3000.0f}, false) > 0.05f,
+              "a thunderhead is wide (cloud 3 km out at 5 km up)", clouds::density(storm, stormSky, {3000.0f, 5000.0f, 0.0f}, false));
+        // The anvil streams out downwind (+x) at ~10-11 km, far past the tower.
+        float anvil = 0.0f;
+        for (float y = 9800.0f; y < 11800.0f; y += 200.0f)
+            anvil = std::max(anvil, clouds::density(storm, stormSky, {12000.0f, y, 0.0f}, false));
+        check(anvil > 0.05f, "its anvil spreads out downwind at the top", anvil);
         float core = 1.0f;
-        for (float x = -6000.0f; x < 6000.0f; x += 400.0f)
-            core = std::min(core, clouds::transmittance(storm, sky, {x, 1200.0f, 0.0f}, {x, 6000.0f, 0.0f}));
+        for (float x = -2000.0f; x < 2000.0f; x += 400.0f)
+            core = std::min(core, clouds::transmittance(storm, stormSky, {x, 1200.0f, 0.0f}, {x, 6000.0f, 0.0f}));
         check(core < 0.01f, "a storm core hides the sky completely", core);
     }
 
@@ -163,7 +176,7 @@ int main()
         float clearGround = 0.0f;
         for (int i = 0; i < 7; ++i)
             for (int j = 0; j < 7; ++j)
-                clearGround += sky2.sunVisibility({4000.0f + 1100.0f * float(i), 5.0f, -10000.0f + 1100.0f * float(j)}, sunUp) / 49.0f;
+                clearGround += sky2.sunVisibility({-19000.0f + 1100.0f * float(i), 5.0f, -10000.0f + 1100.0f * float(j)}, sunUp) / 49.0f; // upwind: clear of its anvil
         check(underStorm < 0.05f, "under the storm the sun is hidden (cloud shadow)", underStorm);
         check(clearGround > 0.6f, "in fair weather far away the sun shines on most of the ground", clearGround);
     }

@@ -162,7 +162,8 @@ struct FrameConstants {
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
     glm::vec4 twilight;        // Environment::twilight: set-sun horizon direction, warm band strength
     glm::vec4 screenFx;        // ScreenEffects fringe, flash, backdrop (TonemapPS; the draw constants are full)
-    glm::vec4 cloudStorms[4];  // Environment::cloudStorms: storm anvils (centre, radius, strength)
+    glm::vec4 cloudStorms[4];  // Environment::cloudStorms: thunderheads (centre, radius, base + strength)
+    glm::vec4 cloudAloft;      // Environment::cloudAloft (xy)
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -2239,7 +2240,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     m_cloudShadowDrawn = false; // (turning clouds off at runtime must stop the shadow pass too)
     if (!m_cloudsDrawn)
         return;
-    glm::vec2 range{0.0f};
+    glm::vec3 range{0.0f};
     const clouds::CloudMap& map = frameCloudMap(env, range);
     const bool gameMap = cloudMap().valid();
     if (gameMap && m_cloudWeatherVersion != m_cloudMapVersion) {
@@ -2292,7 +2293,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
     constants[0] = glm::vec4(map.origin, map.extent, 1.0f / float(m_cloudLight.width));
     constants[1] = glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u));
-    constants[2] = glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
+    constants[2] = glm::vec4(range.z, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                              (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f);
     constants[3] = glm::vec4(1.0f, (gameMap && m_cloudWeather) ? 1.0f : 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f); // z: gap scraps (high quality)
     if (!map.rgba.empty())
@@ -3218,6 +3219,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.screenFx = glm::vec4(screenEffects.fringe, screenEffects.flash, screenEffects.backdrop, 0.0f);
     for (int i = 0; i < 4; ++i)
         fc.cloudStorms[i] = env.cloudStorms[i];
+    fc.cloudAloft = glm::vec4(env.cloudAloft, 0.0f, 0.0f);
     fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;

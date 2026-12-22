@@ -99,9 +99,11 @@ struct Environment {
     glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
     float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
-    // Storm anvils (clouds C3): up to four, xy the anvil's centre (world x/z, downwind of its
-    // tower), z its radius (m), w strength (0 = none). Set by the game (weather/CloudSky).
+    // Thunderheads (clouds C3): up to four, xy the tower's centre (world x/z), z its radius (m),
+    // w its base height (m, whole part) + strength (fraction; 0 = none); cloudAloft the wind
+    // aloft's direction (the anvils stream out along it). Set by the game (weather/CloudSky).
     glm::vec4 cloudStorms[4]{};
+    glm::vec2 cloudAloft{1.0f, 0.0f};
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
@@ -760,9 +762,11 @@ protected:
     };
     clouds::CloudMap m_cloudMap;
     glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
+    bool m_cloudRaining = false;  // rain shafts under it: the march starts at the ground
     uint32_t m_cloudMapVersion = 0;
     // The map the shaders use this frame: the game's, or one made from env.
-    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec2& range);
+    // range: x lowest base, y highest top, z where the march starts (the ground under rain, else x).
+    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec3& range);
     clouds::CloudMap m_envCloudMap;
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.

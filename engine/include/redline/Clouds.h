@@ -77,6 +77,8 @@ struct CloudMap {
     glm::vec4 sample(glm::vec2 xz) const;
     // The lowest base and highest top anywhere on the map (the ray-march's slab).
     glm::vec2 heightRange() const;
+    // Any raining cloud (the march then reaches down to the ground for its rain shafts)?
+    bool raining() const;
 };
 
 // A map with the same weather everywhere (no game, tests, or before the game
@@ -94,7 +96,8 @@ float thickness(const glm::vec4& texel);   // m from base to top
 struct Sky {
     glm::vec2 drift{0.0f}; // m the clouds have moved with the wind (x east, y = world z)
     float time = 0.0f;     // s, for the slow boil of the shape
-    glm::vec4 storms[4]{}; // storm anvils: centre x/z, radius, strength (Environment::cloudStorms)
+    glm::vec4 storms[4]{}; // thunderheads (Environment::cloudStorms)
+    glm::vec2 aloft{1.0f, 0.0f}; // the wind aloft's direction (Environment::cloudAloft)
 };
 
 // Cloud density at p (world metres): 0 clear air .. ~1.5 the heart of a storm.

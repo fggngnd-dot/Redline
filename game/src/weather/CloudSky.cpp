@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace sandbox::weather {
 
@@ -109,8 +110,10 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
     m_sky.drift = glm::mod(m_sky.drift + 1.0e6f, redline::clouds::kPlacementTile * 64.0f) - 1.0e6f; // stays precise
     m_sky.time = time;
     env.cloudDrift = m_sky.drift;
+    m_sky.aloft = glm::length(aloft) > 0.1f ? glm::normalize(aloft) : glm::vec2(1.0f, 0.0f);
     for (int i = 0; i < 4; ++i)
         env.cloudStorms[i] = m_sky.storms[i];
+    env.cloudAloft = m_sky.aloft;
     env.cloudSun = cloudSunFor(sunAbove, env);
     // Night: the city's street and window light (warm sodium mixed with white LED) bounces off
     // the cloud base. Snow on the ground bounces far more of it back up: measured overcast
@@ -165,9 +168,8 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
     }
     if (m_nextRow >= kMapSize) {
         m_map = m_building;
-        m_range = m_map.heightRange();
         m_nextRow = 0;
-        findStorms();
+        findStorms(); // also sets m_range
         renderer.setCloudMap(m_map);
     }
 }
@@ -187,9 +189,8 @@ void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
             std::memcpy(&m_building.rgba[(size_t(z) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     m_map = m_building;
-    m_range = m_map.heightRange();
     m_nextRow = 0;
-    findStorms();
+    findStorms(); // also sets m_range
 }
 
 void CloudSky::clear(redline::Renderer& renderer)
@@ -259,8 +260,10 @@ void CloudSky::findStorms()
     // texel left, everything storm-like within 4 km of it is that storm; up to four storms.
     for (glm::vec4& s : m_sky.storms)
         s = glm::vec4(0.0f);
-    if (!m_map.valid())
+    if (!m_map.valid()) {
+        m_range = m_map.heightRange();
         return;
+    }
     const int n = m_map.size;
     const float cell = m_map.extent / float(n);
     std::vector<float> cb(size_t(n) * n, 0.0f);
@@ -269,7 +272,6 @@ void CloudSky::findStorms()
         const float type = float(t[1]) / 255.0f;
         cb[size_t(i)] = t[0] > 2 ? std::clamp((type - 0.7f) / 0.3f, 0.0f, 1.0f) : 0.0f;
     }
-    const glm::vec2 down = glm::length(m_aloft) > 0.1f ? glm::normalize(m_aloft) : glm::vec2(1.0f, 0.0f);
     const int reach = int(std::ceil(4000.0f / cell));
     for (int k = 0; k < 4; ++k) {
         int best = -1;
@@ -292,10 +294,36 @@ void CloudSky::findStorms()
                 c = 0.0f;
             }
         const glm::vec2 centre = m_map.origin + (sum / weight + 0.5f) * cell;
-        const float tower = std::sqrt(weight * cell * cell / 3.14159f); // the tower's radius
-        // The anvil: carried downwind, several times wider than the tower.
-        m_sky.storms[k] = glm::vec4(centre + down * (1.2f * tower + 2500.0f), tower + 7000.0f, strength);
+        // A mature storm's tower is about as wide as it is tall: 4.5-6.5 km in radius however
+        // small its core in the map.
+        const float tower = std::clamp(std::sqrt(weight * cell * cell / 3.14159f) * 2.0f, 4500.0f, 6500.0f);
+        // Its base is broad and flat, level with the cumulus round it (they condense at the same
+        // height) or a little lower under the updraft: not a plug hanging below them. Take the
+        // ordinary cloud base in a ring round the storm, then flatten every texel under it to that.
+        const int cx = int((centre.x - m_map.origin.x) / cell), cz = int((centre.y - m_map.origin.y) / cell);
+        const int outer = int(std::ceil((tower + 4000.0f) / cell)), inner = int(std::ceil((tower + 1000.0f) / cell));
+        std::vector<float> ring;
+        for (int z = std::max(cz - outer, 0); z <= std::min(cz + outer, n - 1); ++z)
+            for (int x = std::max(cx - outer, 0); x <= std::min(cx + outer, n - 1); ++x) {
+                const int d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+                const uint8_t* t = &m_map.rgba[(size_t(z) * n + x) * 4];
+                if (d2 > inner * inner && d2 <= outer * outer && t[0] > 20 && t[1] < 180)
+                    ring.push_back(float(t[2]));
+            }
+        const float coreBase = float(m_map.rgba[(size_t(std::clamp(cz, 0, n - 1)) * n + std::clamp(cx, 0, n - 1)) * 4 + 2]);
+        float flat = coreBase;
+        if (!ring.empty()) {
+            std::nth_element(ring.begin(), ring.begin() + ring.size() / 2, ring.end());
+            flat = std::clamp(ring[ring.size() / 2] - 15.0f, coreBase, 140.0f); // ~150 m lower, at most ~1.45 km up
+        }
+        for (int z = std::max(cz - inner, 0); z <= std::min(cz + inner, n - 1); ++z)
+            for (int x = std::max(cx - inner, 0); x <= std::min(cx + inner, n - 1); ++x)
+                if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= inner * inner)
+                    m_map.rgba[(size_t(z) * n + x) * 4 + 2] = uint8_t(flat);
+        const float base = redline::clouds::kLowestBase + (redline::clouds::kHighestBase - redline::clouds::kLowestBase) * flat / 255.0f;
+        m_sky.storms[k] = glm::vec4(centre, tower, std::floor(base) + std::min(strength, 0.999f));
     }
+    m_range = m_map.heightRange();
 }
 
 } // namespace sandbox::weather

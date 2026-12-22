@@ -339,6 +339,14 @@ float thickness(const glm::vec4& t)
     return std::min(thick, kHighestTop - baseHeight(t));
 }
 
+bool CloudMap::raining() const
+{
+    for (size_t i = 0; valid() && i < size_t(size) * size; ++i)
+        if (rgba[i * 4] > 127 && rgba[i * 4 + 3] > 102) // cover > 0.5, water > 0.4: rain shafts under it
+            return true;
+    return false;
+}
+
 glm::vec2 CloudMap::heightRange() const
 {
     if (!valid())
@@ -372,24 +380,60 @@ CloudMap uniformMap(float cover, float severity, float towering, float stratus, 
     return m;
 }
 
-// A storm's anvil (clouds C3): above ~9 km the storm towers' tops spread out flat against the
-// tropopause in one sheet, thick over the storm and thinning toward its edge, carried downwind.
-// Keep in step with cloudAnvilAt in the shaders. 0 outside the band.
+// Thunderheads (clouds C3): keep in step with cloudTowerAt / cloudAnvilAt in the shaders.
+// sky.storms: tower centre x/z, radius, base (m, whole part) + strength (fraction).
+constexpr float kStormTop = 12500.0f;
+static float towerAt(const Sky& sky, glm::vec3 p, float& hs)
+{
+    hs = 0.0f;
+    float best = -10.0f;
+    for (const glm::vec4& s : sky.storms) {
+        if (s.w <= 0.0f)
+            continue;
+        const float base = std::floor(s.w), strength = s.w - base;
+        const float hk = (p.y - base) / (kStormTop - base);
+        if (hk <= 0.0f || hk >= 1.0f)
+            continue;
+        const glm::vec2 c = glm::vec2(s.x, s.y) + sky.aloft * hk * 2500.0f; // it leans downwind
+        const float R = s.z * (0.85f + 0.35f * std::sin(3.1416f * std::min(hk * 1.3f, 1.0f)));
+        const float r = glm::length(glm::vec2(p.x, p.z) - c) / R;
+        const float f = ((1.0f - r) * 2.5f - smooth(0.75f, 1.0f, hk) * r * 6.0f) * mixf(0.6f, 1.0f, strength);
+        if (f > best) {
+            best = f;
+            hs = hk;
+        }
+    }
+    return best;
+}
 static float anvilAt(const Sky& sky, glm::vec3 p)
 {
     if (p.y < 9000.0f)
         return 0.0f;
     float spread = 0.0f;
-    for (const glm::vec4& s : sky.storms)
-        if (s.w > 0.0f)
-            spread = std::max(spread, s.w * (1.0f - smooth(s.z * 0.3f, s.z, glm::length(glm::vec2(p.x, p.z) - glm::vec2(s.x, s.y)))));
+    for (const glm::vec4& s : sky.storms) {
+        if (s.w <= 0.0f)
+            continue;
+        const glm::vec2 c = glm::vec2(s.x, s.y) + sky.aloft * (s.z * 0.5f + 2500.0f);
+        const float reach = s.z + 9000.0f;
+        glm::vec2 d = glm::vec2(p.x, p.z) - c;
+        const float along = glm::dot(d, sky.aloft);
+        d -= sky.aloft * along * (along > 0.0f ? 0.45f : -0.5f); // longer downwind, short upwind
+        float own = 1.0f - smooth(reach * 0.2f, reach, glm::length(d));
+        // Growing straight out of the tower's top (which leans ~2.5 km downwind).
+        own = std::max(own, 1.0f - smooth(s.z * 0.5f, s.z * 1.2f, glm::length(glm::vec2(p.x, p.z) - glm::vec2(s.x, s.y) - sky.aloft * 2500.0f)));
+        spread = std::max(spread, mixf(0.6f, 1.0f, s.w - std::floor(s.w)) * own);
+    }
     if (spread <= 0.0f)
         return 0.0f;
-    // Ragged lobes round its edge and a lumpy underside, not a disc.
     const glm::vec4 pn = placementNoise().sample(glm::vec3(glm::vec2(p.x, p.z) / 30000.0f + 0.71f, 0.0f));
-    spread *= mixf(0.55f, 1.35f, pn.x);
-    const float bot = mixf(10400.0f, 9300.0f, spread) + (pn.y - 0.5f) * 900.0f, top = mixf(11400.0f, 12300.0f, spread);
-    return smooth(bot, bot + 350.0f, p.y) * (1.0f - smooth(top - 300.0f, top, p.y)) * smooth(0.05f, 0.4f, spread) * 0.8f;
+    spread *= mixf(0.8f, 1.2f, smooth(0.3f, 0.7f, pn.z));
+    const glm::vec2 al(p.x * sky.aloft.x + p.z * sky.aloft.y, -p.x * sky.aloft.y + p.z * sky.aloft.x);
+    const glm::vec4 fn = shapeNoise().sample(glm::vec3(al.x / 14000.0f, p.y / 4000.0f, al.y / 700.0f));
+    const float fib = fn.x * 0.6f + fn.y * 0.4f;
+    const float bot = mixf(10800.0f, 9400.0f, spread) - (fn.z - 0.5f) * 900.0f * smooth(0.3f, 0.8f, spread), top = mixf(11000.0f, 11600.0f, spread);
+    const float rim = smooth(0.0f, 0.7f, spread);
+    const float f = smooth(bot, bot + 300.0f, p.y) * (1.0f - smooth(top - 250.0f, top, p.y)) * rim * rim * rim * 0.85f;
+    return f * mixf(smooth(0.58f, 0.72f, fib), 1.0f, smooth(0.35f, 0.8f, spread));
 }
 
 // Keep in step with cloudDensityAt in GLShaders.inl and D3D12Shaders.inl.
@@ -397,6 +441,17 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
 {
     const glm::vec4 w = map.sample({p.x, p.z});
     const float anv = anvilAt(sky, p);
+    float hs = 0.0f;
+    float tower = towerAt(sky, p, hs);
+    if (tower > -1.2f) {
+        const glm::vec3 tq(p.x - sky.drift.x * 0.3f, p.y - sky.time * 1.2f, p.z - sky.drift.y * 0.3f);
+        const glm::vec4 ln = shapeNoise().sample(tq / 2600.0f);
+        const float lc = shapeNoise().sample(tq / 900.0f).y;
+        const float big = shapeNoise().sample(tq / 7000.0f).x;
+        tower = clamp01(tower + (ln.x * 0.45f + ln.y * 0.3f + lc * 0.25f - 0.6f) * 2.6f + (big - 0.62f) * 2.2f) * smooth(0.0f, 0.015f, hs); // a flat base
+    } else {
+        tower = 0.0f;
+    }
     const float cover = w.x;
     const float type = w.y;
     const float base = baseHeight(w), thick = thickness(w);
@@ -413,12 +468,12 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         }
     }
     if (!inLayer) {
-        if (anv <= 0.0f && scud <= 0.0f)
+        if (anv <= 0.0f && scud <= 0.0f && tower <= 0.0f)
             return 0.0f;
-        h = scud > anv ? 0.02f : 0.92f; // scud lit like a cloud's underside, an anvil like its top
+        h = tower >= std::max(anv, scud) ? hs : scud > anv ? 0.02f : 0.92f;
     }
     const glm::vec2 q = glm::vec2(p.x, p.z) - sky.drift;
-    float heaped = 1.0f, field = std::max(anv, scud);
+    float heaped = 1.0f, field = std::max(std::max(anv, scud), tower);
     if (inLayer) {
         const glm::vec4 pl = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale), 0.0f));
         heaped = smooth(0.25f, 0.5f, type);
@@ -456,32 +511,31 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         const float dome = clamp01((std::min(depth, mixf(depth, 1.5f, own)) - (1.0f - 0.75f * cb) * hh * hh) * 0.8f) * smooth(rag + lift, rag + lift + 0.06f, h);
         // A soft lower layer where heaps crowd together: a sea of cloud they rise out of, merging them into banks.
         const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.0f, 0.04f, h) * heaped * (1.0f - cb) * 0.7f;
-        // Storm towers (C3): a column narrowing a little with height out of a broad low base, its sides
-        // carved by the billows below (not one smooth tube); the anvil above is anvilAt.
-        const float cbr = smooth(0.6f, 1.0f, type);
-        // Big bulges on its sides from a coarse look at the billows (only in storms).
-        const glm::vec4 ln = cb > 0.0f ? shapeNoise().sample(glm::vec3(q.x, p.y * 0.8f, q.y) / 2600.0f) : glm::vec4(0.6f);
-        const float lumps = ln.x * 0.6f + ln.y * 0.4f; // ~1 km swellings with ~600 m bulges on them
-        const float towerF = clamp01((cbr + (lumps - 0.6f) * 1.6f - 0.1f - 0.25f * h) * 2.5f);
-        const float baseF = clamp01(depth * 0.6f - h * 6.0f);
-        const float stormDome = mixf(dome, std::max(towerF, baseF) * smooth(rag, rag + 0.06f, h), cb);
-        field = std::max(mixf(cov * profile, std::max(stormDome, bank), heaped), anv);
+        // A storm's broad, flat, dark base merging into the cumulus round it (its tower is towerAt).
+        const float baseF = clamp01(depth * 0.8f) * (1.0f - smooth(250.0f, 700.0f, h * thick));
+        const float stormDome = mixf(dome, baseF * smooth(rag, rag + 0.02f, h), cb);
+        field = std::max(std::max(mixf(cov * profile, std::max(stormDome, bank), heaped), anv), tower);
+        if (tower > 0.0f && tower >= field - 1e-4f && cb > 0.0f)
+            h = hs; // the tower's own height (lighting)
     }
     if (field <= 0.0f)
         return 0.0f;
+    // An anvil is a smooth sheet of ice, not billows.
+    const float sheet = anv > 0.0f && anv >= field - 1e-4f ? 1.0f : 0.0f;
+    heaped *= 1.0f - sheet;
     // The billows drift slower than the cloud fields carrying them, so clouds roll and change shape as they move.
     const glm::vec3 sq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / kShapeTile;
     const glm::vec4 s = shapeNoise().sample(sq);
     // Billows: Perlin-Worley for the big lumps, Worley at three sizes for the cauliflower.
     // Heaps take their outline from the big lobes; decks keep the even mix.
-    float billow = mixf(s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f, s.x * 0.5f + s.y * 0.35f + s.z * 0.15f, heaped);
+    float billow = mixf(mixf(s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f, s.x * 0.5f + s.y * 0.35f + s.z * 0.15f, heaped), 0.6f, sheet);
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
     const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
     const float cauli = s2.y * 0.7f + s2.z * 0.3f;
     billow = mixf(billow, cauli, (0.08f + 0.27f * smooth(0.3f, 0.8f, h)) * heaped); // medium bulges, mostly on the tops
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
-    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped);
-    float d = clamp01(remap(field, edge, edge + mixf(0.4f, 0.5f, heaped), 0.0f, 1.0f));
+    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped) * (1.0f - 0.85f * sheet);
+    float d = clamp01(remap(field, edge, edge + mixf(mixf(0.4f, 0.5f, heaped), 0.9f, sheet), 0.0f, 1.0f));
     if (detail && d > 0.0f) {
         const glm::vec3 dq = glm::vec3(q.x, p.y - sky.time * 2.5f, q.y) / kDetailTile;
         const glm::vec4 dn = detailNoise().sample(dq);
@@ -490,7 +544,7 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         // Fair cumulus tears into wisps along its underside.
         // The smallest bumps stay faint and near the edges: half strength on heaps, gone inside the body.
         const float tear = (0.3f + 0.4f * (1.0f - smooth(0.0f, 0.15f, h))) * (1.0f - smooth(0.35f, 0.8f, d));
-        d = clamp01(remap(d, m * mixf(0.65f, tear, heaped), 1.0f, 0.0f, 1.0f));
+        d = clamp01(remap(d, m * mixf(0.65f, tear, std::max(heaped, sheet)), 1.0f, 0.0f, 1.0f));
     }
     return d * mixf(0.55f, 1.0f, heaped) * (1.0f + 1.2f * w.w);
 }

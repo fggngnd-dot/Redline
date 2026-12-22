@@ -306,17 +306,19 @@ void Renderer::setCloudMap(clouds::CloudMap map)
     }
     m_cloudMap = std::move(map);
     m_cloudRange = m_cloudMap.heightRange();
+    m_cloudRaining = m_cloudMap.raining();
     ++m_cloudMapVersion;
 }
 
-const clouds::CloudMap& Renderer::frameCloudMap(const Environment& env, glm::vec2& range)
+const clouds::CloudMap& Renderer::frameCloudMap(const Environment& env, glm::vec3& range)
 {
     if (m_cloudMap.valid()) {
-        range = m_cloudRange;
+        range = glm::vec3(m_cloudRange, m_cloudRaining ? 0.0f : m_cloudRange.x);
         return m_cloudMap;
     }
     m_envCloudMap = clouds::uniformMap(env.cloudCover, env.storm.x, env.storm.y, env.storm.z, env.rainFx.y);
-    range = m_envCloudMap.heightRange();
+    const glm::vec2 r = m_envCloudMap.heightRange();
+    range = glm::vec3(r, m_envCloudMap.raining() ? 0.0f : r.x);
     return m_envCloudMap;
 }
 

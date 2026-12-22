@@ -89,7 +89,8 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     float4 gTwilight;        // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
-    float4 gCloudStorms[4];  // storm anvils: centre x/z, radius, strength (clouds C3)
+    float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
+    float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
