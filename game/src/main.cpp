@@ -2302,7 +2302,9 @@ int run(int argc, char** argv, bool timeTravel)
     // Video memory: what may give some back when the card runs short (the
     // streamer's chunk cache first). Declared first so it outlives them.
     redline::VideoMemoryBudget vram;
-    redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
+    redline::StreamerSettings chunkSettings = streamerSettings(*world.world);
+    chunkSettings.clusterLevels = opt.clusterLod; // --no-cluster-lod: don't build (or keep) the detail levels at all
+    redline::WorldStreamer streamer(chunkSettings, chunkGenerator(world.world));
     streamer.useBudget(&vram);
     float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
