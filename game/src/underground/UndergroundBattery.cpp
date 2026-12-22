@@ -86,24 +86,101 @@ void decal(MeshBuilder& mb, glm::vec3 c, glm::vec3 n, glm::vec3 up, glm::vec2 si
     mb.addTriangle(idx[0], idx[2], idx[3]);
 }
 
+// A thin line of growth (or a crack) lying on a level surface at height y along `pts`: a strip whose
+// width swells and thins, wandering a little side to side, broken in places. Textured, so it reads
+// as matt in the sun (untextured Plain outdoors goes glossy).
+void groundLine(MeshBuilder& mb, const std::vector<glm::vec2>& pts, float y, float w0, float w1, const glm::vec3& col, float gaps, Random& r)
+{
+    const int saved = mb.texture;
+    mb.texture = surfaces().concrete;
+    const float ph = r.range(0.0f, 6.28f), ph2 = r.range(0.0f, 6.28f);
+    float run = 0.0f;
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+        const glm::vec2 a = pts[i], b = pts[i + 1];
+        const float len = glm::length(b - a);
+        if (len < 1e-4f)
+            continue;
+        const glm::vec2 d = (b - a) / len, n(-d.y, d.x);
+        const int steps = std::max(1, int(len / 0.12f));
+        for (int k = 0; k < steps; ++k) {
+            const float t0 = float(k) / steps, t1 = float(k + 1) / steps;
+            const float s0 = run + len * t0, s1 = run + len * t1;
+            if (gaps > 0.0f && std::sin(s0 * 1.7f + ph2) + 0.6f * std::sin(s0 * 4.3f + ph) < -2.0f * (1.0f - gaps) + 0.4f)
+                continue; // a break in the line
+            auto wid = [&](float s) { return glm::mix(w0, w1, 0.5f + 0.5f * std::sin(s * 2.3f + ph) * std::sin(s * 0.9f + ph2)); };
+            auto off = [&](float s) { return 0.025f * std::sin(s * 3.1f + ph2) + 0.012f * std::sin(s * 7.7f + ph); };
+            const glm::vec2 p0 = glm::mix(a, b, t0) + n * off(s0), p1 = glm::mix(a, b, t1) + n * off(s1);
+            const float h0 = wid(s0) * 0.5f, h1 = wid(s1) * 0.5f;
+            const float sh = r.range(0.8f, 1.15f);
+            faceQuad(mb, {p0.x - n.x * h0, y, p0.y - n.y * h0}, {p1.x - n.x * h1, y, p1.y - n.y * h1}, {p1.x + n.x * h1, y, p1.y + n.y * h1},
+                     {p0.x + n.x * h0, y, p0.y + n.y * h0}, {0, 1, 0}, col * sh, Material::Plain);
+        }
+        run += len;
+    }
+    mb.texture = saved;
+}
+
+// A branching crack across a slab from `start`: a random walk that forks now and then.
+void crackWalk(std::vector<std::vector<glm::vec2>>& out, glm::vec2 start, float heading, float length, Random& r, int depth = 0)
+{
+    std::vector<glm::vec2> pts{start};
+    glm::vec2 p = start;
+    for (float s = 0.0f; s < length; s += 0.25f) {
+        heading += r.range(-0.45f, 0.45f);
+        p += glm::vec2(std::cos(heading), std::sin(heading)) * 0.25f;
+        pts.push_back(p);
+        if (depth < 2 && r.chance(0.07f))
+            crackWalk(out, p, heading + (r.chance(0.5f) ? 1.0f : -1.0f) * r.range(0.5f, 1.2f), length * r.range(0.25f, 0.5f), r, depth + 1);
+    }
+    out.push_back(pts);
+}
+
 glm::vec3 levelDir(Random& r)
 {
     const float a = r.range(0.0f, 2.0f * kPi);
     return {std::cos(a), 0.0f, std::sin(a)};
 }
 
-// Standing water: a dark glossy pool with soft, ragged edges (overlapping oil-stain cards: wet and
-// smooth, they catch the lamps), a pale tide line where it has been higher, a damp margin.
+// Standing water: a pool with a ragged, soft outline. The middle is near-black and smooth (polished
+// sheet: low roughness, so the lamps and the daylight make long glossy highlights in it); round it a
+// band of wet concrete fades from dark to the dry floor, so there is no hard rim and no dithered card.
 void puddle(MeshBuilder& mb, glm::vec3 c, float rx, float rz, uint64_t seed)
 {
     Random r(seed);
-    decal(mb, c, {0, 1, 0}, levelDir(r), {rx * 2.9f, rz * 2.9f}, kTideRing, glm::vec3(0.75f, 0.74f, 0.7f), 0.006f);
-    const int n = 3 + int(rx * rz * 1.5f);
-    for (int k = 0; k < std::min(n, 9); ++k) {
-        const glm::vec3 p = c + glm::vec3(r.range(-0.45f, 0.45f) * rx, 0.0f, r.range(-0.45f, 0.45f) * rz);
-        const float s = r.range(0.9f, 1.4f);
-        decal(mb, p, {0, 1, 0}, levelDir(r), {rx * 1.5f * s, rz * 1.5f * s}, kOil, glm::vec3(0.55f, 0.6f, 0.68f), 0.008f + 0.0005f * float(k));
+    const int seg = 40;
+    const float a1 = r.range(0.0f, 6.28f), a2 = r.range(0.0f, 6.28f), a3 = r.range(0.0f, 6.28f);
+    auto edge = [&](int k, float scale) {
+        const float t = 2.0f * kPi * float(k % seg) / seg;
+        const float w = 1.0f + 0.16f * std::sin(2.0f * t + a1) + 0.1f * std::sin(3.0f * t + a2) + 0.06f * std::sin(7.0f * t + a3);
+        return glm::vec3(c.x + std::cos(t) * rx * w * scale, 0.0f, c.z + std::sin(t) * rz * w * scale);
+    };
+    const int saved = mb.texture;
+    const glm::vec3 dry = kRawConcrete * 0.5f, wet = kRawConcrete * 0.2f;
+    auto vert = [&](glm::vec3 p, float y, const glm::vec3& col, int layer) {
+        p.y = y;
+        return mb.vertex(redline::Vertex{p, {0, 1, 0}, col, float(Material::Plain), {p.x, p.z}, float(layer)});
+    };
+    // The wet margin, on the floor's own concrete: three rings, darkest inside.
+    const int conc = surfaces().concrete;
+    const float rings[4] = {0.82f, 1.0f, 1.14f, 1.32f};
+    const glm::vec3 ringCol[4] = {wet * 0.9f, wet, glm::mix(wet, dry, 0.55f), dry};
+    for (int ring = 0; ring < 3; ++ring)
+        for (int k = 0; k < seg; ++k) {
+            const float y = c.y + 0.001f;
+            const uint32_t i0 = vert(edge(k, rings[ring]), y, ringCol[ring], conc), i1 = vert(edge(k + 1, rings[ring]), y, ringCol[ring], conc);
+            const uint32_t o0 = vert(edge(k, rings[ring + 1]), y, ringCol[ring + 1], conc), o1 = vert(edge(k + 1, rings[ring + 1]), y, ringCol[ring + 1], conc);
+            mb.addTriangle(i0, o1, o0);
+            mb.addTriangle(i0, i1, o1);
+        }
+    // The water: a fan, a touch above, dark and smooth.
+    const int pol = surfaces().polished >= 0 ? surfaces().polished : conc;
+    const glm::vec3 water{0.075f, 0.08f, 0.088f};
+    const uint32_t mid = vert(c, c.y + 0.002f, water, pol);
+    for (int k = 0; k < seg; ++k) {
+        const uint32_t e0 = vert(edge(k, 0.9f), c.y + 0.002f, water * 1.4f, pol), e1 = vert(edge(k + 1, 0.9f), c.y + 0.002f, water * 1.4f, pol);
+        mb.addTriangle(mid, e1, e0);
     }
+    mb.texture = saved;
 }
 
 // Rust bleeding down a wall from a crack or a beam's end: a few soft streaks on a wall facing `n`.
@@ -119,23 +196,29 @@ void streaks(MeshBuilder& mb, glm::vec3 top, glm::vec3 n, float width, float len
     }
 }
 
-// Spray paint: each letter a fat stroke with round ends over a darker outline a little wider (one
-// go of the can, slanted, never quite even), and a few runs where the paint pooled.
+// Spray paint, by hand: every writer's letters lean, stretch and drift off level their own way; the
+// line swells where the can slowed and thins where it sped up; the outline (when there is one) was
+// a second, quicker pass that never sits evenly round the fill; overspray mists the edges; paint
+// runs where it pooled. `rough` scales how sloppy the hand is (1 = a practised tagger).
 void spray(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::string& text, float height, const glm::vec3& fill,
-           const glm::vec3& outline, redline::neon::Lettering style = redline::neon::Lettering::Script)
+           const glm::vec3& outline, redline::neon::Lettering style = redline::neon::Lettering::Script, float rough = 1.0f)
 {
     float width = 0.0f;
     const auto lines = redline::neon::strokeText(text, style, height, &width);
     const glm::vec3 up{0, 1, 0};
     const glm::vec3 along = glm::normalize(glm::cross(up, normal));
-    const glm::vec3 start = centre - along * (width * 0.5f);
     uint64_t h = 1469598103934665603ull;
     for (char ch : text)
         h = (h ^ uint64_t(uint8_t(ch))) * 1099511628211ull;
     Random r(h);
-    const float slant = 0.18f, wobble = height * 0.03f;
-    const float core = height * 0.16f, rim = height * 0.055f;
-    auto to = [&](glm::vec2 p, float lift) { return start + along * (p.x + p.y * slant) + up * p.y + normal * lift; };
+    const float slant = r.range(-0.06f, 0.34f), stretch = r.range(0.85f, 1.2f), drift = r.range(-0.09f, 0.09f);
+    const float wobble = height * 0.05f * rough;
+    const float core = height * r.range(0.13f, 0.2f), rim = height * r.range(0.04f, 0.07f);
+    const float phase = r.range(0.0f, 6.28f);
+    const glm::vec3 start = centre - along * (width * stretch * 0.5f);
+    auto to = [&](glm::vec2 p, float lift) {
+        return start + along * (p.x * stretch + p.y * slant) + up * (p.y + p.x * drift) + normal * lift;
+    };
     auto disc = [&](glm::vec2 c, float rad, const glm::vec3& col, float lift) {
         const int seg = 10;
         for (int k = 0; k < seg; ++k) {
@@ -146,41 +229,54 @@ void spray(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::strin
             mb.triangle(A, B, C, col, Material::Plain);
         }
     };
-    auto band = [&](glm::vec2 a, glm::vec2 b, float wid, const glm::vec3& col, float lift) {
+    auto band = [&](glm::vec2 a, glm::vec2 b, float wa, float wb, const glm::vec3& col, float lift) {
         glm::vec2 d = b - a;
         const float len = glm::length(d);
         if (len < 1e-4f)
             return;
         d /= len;
         const glm::vec2 n(-d.y, d.x);
-        faceQuad(mb, to(a - n * wid, lift), to(b - n * wid, lift), to(b + n * wid, lift), to(a + n * wid, lift), normal, col, Material::Plain);
+        faceQuad(mb, to(a - n * wa, lift), to(b - n * wb, lift), to(b + n * wb, lift), to(a + n * wa, lift), normal, col, Material::Plain);
     };
     std::vector<std::vector<glm::vec2>> strokes;
     for (const auto& line : lines) {
         std::vector<glm::vec2> pts;
+        const glm::vec2 shift(r.range(-wobble, wobble) * 1.5f, r.range(-wobble, wobble) * 1.5f); // each letter set down a little off
         for (const auto& q : line)
-            pts.push_back(glm::vec2(q.x, q.y) + glm::vec2(r.range(-wobble, wobble), r.range(-wobble, wobble)));
+            pts.push_back(glm::vec2(q.x, q.y) + shift + glm::vec2(r.range(-wobble, wobble), r.range(-wobble, wobble)));
         strokes.push_back(pts);
     }
+    float travel = 0.0f;
+    auto thick = [&](float s) { return 0.7f + 0.3f * std::sin(s * 9.0f / height + phase) + 0.15f * std::sin(s * 23.0f / height); };
     for (int pass = 0; pass < 2; ++pass) {
-        const float wid = pass == 0 ? core * 0.5f + rim : core * 0.5f;
         const glm::vec3 col = pass == 0 ? outline : fill;
         const float lift = pass == 0 ? 0.005f : 0.007f;
+        travel = 0.0f;
         for (const auto& pts : strokes) {
+            if (pass == 0 && r.chance(0.12f * rough))
+                continue; // the outline pass missed this one
+            const glm::vec2 off = pass == 0 ? glm::vec2(r.range(-rim, rim), r.range(-rim, rim)) * 0.8f : glm::vec2(0.0f);
+            std::vector<float> wid(pts.size());
             for (size_t i = 0; i < pts.size(); ++i) {
-                const float jw = wid * (pass == 0 ? 1.0f : r.range(0.85f, 1.1f));
-                disc(pts[i], jw, col * (pass == 1 ? r.range(0.85f, 1.0f) : 1.0f), lift);
-                if (i + 1 < pts.size())
-                    band(pts[i], pts[i + 1], jw, col, lift);
+                if (i > 0)
+                    travel += glm::length(pts[i] - pts[i - 1]);
+                wid[i] = core * 0.5f * thick(travel) + (pass == 0 ? rim * r.range(0.6f, 1.3f) : 0.0f);
             }
-            if (pass == 1 && !pts.empty() && r.chance(0.3f)) { // a run
+            for (size_t i = 0; i < pts.size(); ++i) {
+                disc(pts[i] + off, wid[i], col * (pass == 1 ? r.range(0.88f, 1.0f) : 1.0f), lift);
+                if (i + 1 < pts.size())
+                    band(pts[i] + off, pts[i + 1] + off, wid[i], wid[i + 1], col, lift);
+                if (pass == 1 && r.chance(0.12f)) // overspray misting the stroke's edge
+                    decal(mb, to(pts[i], 0.0f), normal, up, glm::vec2(core * r.range(2.0f, 3.2f)), kSplash, fill * 0.9f, 0.0045f);
+            }
+            if (pass == 1 && !pts.empty() && r.chance(0.3f + 0.2f * rough)) { // a run
                 glm::vec2 low = pts[0];
                 for (const glm::vec2& q : pts)
                     if (q.y < low.y)
                         low = q;
-                const float len = height * r.range(0.2f, 0.7f);
-                band(low, low - glm::vec2(0.0f, len), core * 0.12f, fill * 0.9f, 0.0072f);
-                disc(low - glm::vec2(0.0f, len), core * 0.16f, fill * 0.85f, 0.0073f);
+                const float len = height * r.range(0.2f, 0.9f);
+                band(low, low - glm::vec2(0.0f, len), core * 0.14f, core * 0.08f, fill * 0.9f, 0.0072f);
+                disc(low - glm::vec2(0.0f, len), core * 0.14f, fill * 0.85f, 0.0073f);
             }
         }
     }
@@ -383,7 +479,7 @@ Site makeBattery(const World& w, glm::vec3 origin, int turn)
     Lamp work;
     work.kind = LightKind::Bulb;
     work.at = {-2.2f, F + 1.62f, -8.2f};
-    work.radius = 16.0f;
+    work.radius = 30.0f;
     work.room = 3;
     work.shaded = true;
     s.lamps.push_back(work);
@@ -519,7 +615,6 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         mb.texture = -1;
         // The joints between bays: sawn grooves gone dark, moss and grass along them, worst where the
         // slab holds the wet (the low end, by the fence).
-        const glm::vec3 moss{0.12f, 0.24f, 0.06f};
         mb.texture = sf.concrete;
         for (float z = kApronZ0 + 4.0f; z < kApronZ1 - 0.1f; z += 4.0f)
             faceQuad(mb, {-kApronX, y + 0.002f, z - 0.025f}, {kApronX, y + 0.002f, z - 0.025f}, {kApronX, y + 0.002f, z + 0.025f},
@@ -532,14 +627,60 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
             return !((px > kElevX0 - 0.3f && px < kElevX1 + 0.3f && ((pz > kElevA0 - 0.3f && pz < kElevA1 + 0.3f) || (pz > kElevB0 - 0.3f && pz < kElevB1 + 0.3f))) ||
                      (std::abs(px) < kHouseX + 0.2f && pz > -0.2f));
         };
+        // Moss in the joints: thin green lines hugging each side of a groove, thicker where the slab
+        // stays wet, broken where feet and tyres wear it off (the HAER photos of IL-116: growth lives
+        // in the cracks and joints, the slab between stays bare).
+        const glm::vec3 green{0.20f, 0.42f, 0.07f}, dryGreen{0.30f, 0.40f, 0.12f};
+        auto clipLines = [&](const std::vector<glm::vec2>& in, std::vector<std::vector<glm::vec2>>& out) {
+            std::vector<glm::vec2> cur;
+            for (const glm::vec2& q : in) {
+                if (onApron(q.x, q.y) && std::abs(q.x) < kApronX - 0.05f && q.y > kApronZ0 + 0.05f && q.y < kApronZ1 - 0.05f)
+                    cur.push_back(q);
+                else {
+                    if (cur.size() > 1)
+                        out.push_back(cur);
+                    cur.clear();
+                }
+            }
+            if (cur.size() > 1)
+                out.push_back(cur);
+        };
         for (float z = kApronZ0 + 4.0f; z < kApronZ1 - 0.1f; z += 4.0f)
-            for (float x = -kApronX + 0.4f; x < kApronX; x += r.range(0.3f, 0.9f))
-                if (onApron(x, z) && r.chance(0.75f))
-                    decal(mb, {x, y, z}, {0, 1, 0}, {1, 0, 0}, {r.range(0.7f, 1.6f), r.range(0.3f, 0.55f)}, kSplash, moss * r.range(0.6f, 1.1f), 0.008f);
+            for (float side : {-1.0f, 1.0f}) {
+                std::vector<glm::vec2> line;
+                for (float x = -kApronX; x <= kApronX; x += 0.3f)
+                    line.push_back({x, z + side * 0.034f});
+                std::vector<std::vector<glm::vec2>> parts;
+                clipLines(line, parts);
+                for (const auto& pl : parts)
+                    groundLine(mb, pl, y + 0.004f, 0.012f, z < -12.0f ? 0.1f : 0.07f, r.chance(0.5f) ? green : dryGreen, 0.35f, r);
+            }
         for (float x = -kApronX + 4.75f; x < kApronX - 0.1f; x += 4.75f)
-            for (float z = kApronZ0 + 0.4f; z < kApronZ1; z += r.range(0.3f, 0.9f))
-                if (onApron(x, z) && r.chance(0.75f))
-                    decal(mb, {x, y, z}, {0, 1, 0}, {0, 0, 1}, {r.range(0.3f, 0.55f), r.range(0.7f, 1.6f)}, kSplash, moss * r.range(0.6f, 1.1f), 0.008f);
+            for (float side : {-1.0f, 1.0f}) {
+                std::vector<glm::vec2> line;
+                for (float z = kApronZ0; z <= kApronZ1; z += 0.3f)
+                    line.push_back({x + side * 0.034f, z});
+                std::vector<std::vector<glm::vec2>> parts;
+                clipLines(line, parts);
+                for (const auto& pl : parts)
+                    groundLine(mb, pl, y + 0.004f, 0.012f, 0.08f, r.chance(0.5f) ? green : dryGreen, 0.35f, r);
+            }
+        // Cracks that branch across the bays, dark, with a thread of moss and weeds growing in them.
+        {
+            std::vector<std::vector<glm::vec2>> cracks;
+            for (int k = 0; k < 22; ++k)
+                crackWalk(cracks, {r.range(-kApronX + 0.5f, kApronX - 0.5f), r.range(kApronZ0 + 0.5f, kApronZ1 - 0.5f)}, r.range(0.0f, 6.28f),
+                          r.range(1.5f, 4.5f), r);
+            for (const auto& c : cracks) {
+                std::vector<std::vector<glm::vec2>> parts;
+                clipLines(c, parts);
+                for (const auto& pl : parts) {
+                    groundLine(mb, pl, y + 0.003f, 0.012f, 0.03f, kRawConcrete * 0.14f, 0.0f, r);
+                    if (r.chance(0.7f))
+                        groundLine(mb, pl, y + 0.0045f, 0.0f, 0.065f, r.chance(0.6f) ? green : dryGreen, 0.55f, r);
+                }
+            }
+        }
         // Where the rain stands: big soft dark stains in the slab's hollows, tide rings round them.
         for (int k = 0; k < 14; ++k) {
             const glm::vec3 p{r.range(-kApronX + 1.5f, kApronX - 1.5f), y, r.range(kApronZ0 + 1.5f, kApronZ1 - 1.5f)};
@@ -555,7 +696,7 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
             if (kind == 0 || kind == 1)
                 decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(1.2f, 2.6f)), kind == 0 ? kCrackCell : kAlligator, glm::vec3(0.9f), 0.009f);
             else if (kind == 2)
-                decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(0.5f, 1.4f)), kSplash, moss * r.range(0.5f, 1.0f), 0.01f);
+                continue;
             else
                 decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(0.6f, 1.6f)), kOil, glm::vec3(0.9f), 0.011f);
         }
@@ -686,7 +827,7 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         spray(mb, {1.26f, 1.08f, 0.0f}, {0, 0, -1}, "home", 0.3f, {0.62f, 0.06f, 0.05f}, {0.04f, 0.04f, 0.04f});
         decal(mb, {-1.2f, 0.75f, 0.0f}, {0, 0, -1}, {0, 1, 0}, {0.9f, 0.9f}, kTagB, glm::vec3(1.0f), 0.004f);
         paint(mb, {-kHouseX - 0.002f, 1.2f, 3.9f}, {-1, 0, 0}, "KESTREL 59-74", 0.2f, {0.82f, 0.82f, 0.86f});
-        spray(mb, {kHouseX, 1.1f, 3.9f}, {1, 0, 0}, "J + M", 0.45f, {0.12f, 0.30f, 0.66f}, {0.85f, 0.85f, 0.82f});
+        spray(mb, {kHouseX, 1.1f, 3.9f}, {1, 0, 0}, "J + M", 0.45f, {0.12f, 0.30f, 0.66f}, {0.05f, 0.05f, 0.06f});
         decal(mb, {kHouseX, 0.6f, 6.4f}, {1, 0, 0}, {0, 1, 0}, {1.2f, 1.2f}, kTagA, glm::vec3(1.0f), 0.004f);
     }
     // What's left of the fence: galvanised posts on concrete footings, leaning; chain-link sagging
@@ -937,12 +1078,17 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
     paint(mb, {kHallX - 0.004f, F + 2.6f, (kElevA0 + kElevA1) * 0.5f}, {-1, 0, 0}, "ELEVATOR 1", 0.22f, {0.78f, 0.76f, 0.68f});
     paint(mb, {kHallX - 0.004f, F + 2.6f, (kElevB0 + kElevB1) * 0.5f}, {-1, 0, 0}, "ELEVATOR 2", 0.22f, {0.78f, 0.76f, 0.68f});
     paint(mb, {kHallX - 0.004f, F + 1.9f, -10.0f}, {-1, 0, 0}, "NO SMOKING WITHIN 50 FT", 0.12f, {0.70f, 0.18f, 0.12f});
-    spray(mb, {-kHallX, F + 1.6f, -14.0f}, {1, 0, 0}, "We were here", 0.5f, {0.12f, 0.45f, 0.68f}, {0.85f, 0.85f, 0.85f});
+    spray(mb, {-kHallX, F + 1.6f, -14.0f}, {1, 0, 0}, "We were here", 0.5f, {0.12f, 0.45f, 0.68f}, {0.05f, 0.06f, 0.08f});
+    // Later visitors writing over the first: a fat red tag, a quick black throw-up, a scrawl.
+    spray(mb, {-kHallX, F + 1.75f, -12.9f}, {1, 0, 0}, "KX", 0.75f, {0.62f, 0.07f, 0.06f}, {0.04f, 0.04f, 0.04f}, redline::neon::Lettering::Block, 1.6f);
+    spray(mb, {-kHallX, F + 1.0f, -15.6f}, {1, 0, 0}, "zed", 0.32f, {0.05f, 0.05f, 0.05f}, {0.05f, 0.05f, 0.05f}, redline::neon::Lettering::Script, 2.2f);
+    spray(mb, {-kHallX, F + 2.3f, -16.6f}, {1, 0, 0}, "SLAB", 0.28f, {0.80f, 0.80f, 0.78f}, {0.62f, 0.08f, 0.40f}, redline::neon::Lettering::Block, 1.8f);
     decal(mb, {-kHallX, F + 1.2f, -17.8f}, {1, 0, 0}, {0, 1, 0}, {1.4f, 1.4f}, kTagA, glm::vec3(1.0f), 0.004f);
     decal(mb, {kHallX, F + 1.1f, -22.5f}, {-1, 0, 0}, {0, 1, 0}, {1.6f, 1.6f}, kTagB, glm::vec3(1.0f), 0.004f);
     spray(mb, {-kHallX, F + 1.3f, -27.0f}, {1, 0, 0}, "DON'T DRINK THE WATER", 0.2f, {0.8f, 0.8f, 0.8f}, {0.06f, 0.06f, 0.06f}, redline::neon::Lettering::Block);
     spray(mb, {3.0f, F + 1.5f, kHallZ1}, {0, 0, -1}, "IT'S ALL GONE", 0.3f, {0.66f, 0.07f, 0.06f}, {0.05f, 0.05f, 0.05f}, redline::neon::Lettering::Block);
     spray(mb, {5.5f, F + 2.2f, kHallZ0}, {0, 0, 1}, "R + T 09", 0.45f, {0.80f, 0.62f, 0.06f}, {0.30f, 0.05f, 0.05f});
+    spray(mb, {6.3f, F + 2.05f, kHallZ0}, {0, 0, 1}, "KX", 0.6f, {0.05f, 0.05f, 0.05f}, {0.05f, 0.05f, 0.05f}, redline::neon::Lettering::Block, 2.0f);
     // The magazine's door: a steel blast door, seized half open on the passage.
     {
         const size_t first = mb.vertexCount();

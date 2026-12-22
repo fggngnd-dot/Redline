@@ -595,7 +595,7 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 else if (n == "the crew stair")
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * (outerOpen ? 0.06f : 0.0f);
                 else if (n == "the elevator shaft")
-                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.2f;
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.28f;
                 else if (n == "the magazine")
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.09f + glm::vec3(1.0f, 0.86f, 0.66f) * 0.05f;
                 else if (n == "the ready room")
@@ -653,10 +653,10 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                     // The explorers' lights: the LED work lamp (cold, aimed down the hall), their
                     // battery lanterns (warm, weak).
                     if (lamp.shaded) {
-                        L.direction = glm::normalize(s.dirToWorld({0.0f, -0.25f, -0.97f}));
-                        L.cosOuter = 0.72f;
-                        L.cosInner = 0.93f;
-                        L.color = glm::vec3(0.92f, 0.96f, 1.0f) * 90.0f;
+                        L.direction = glm::normalize(s.dirToWorld({0.08f, -0.1f, -1.0f}));
+                        L.cosOuter = 0.62f;
+                        L.cosInner = 0.9f;
+                        L.color = glm::vec3(0.92f, 0.96f, 1.0f) * 260.0f;
                     } else {
                         L.color = glm::vec3(1.0f, 0.86f, 0.62f) * 9.0f;
                     }
@@ -670,10 +670,16 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 // The sky through an open shaft: straight down, cool, only as bright as the day.
                 if (daylight < 0.02f)
                     continue;
-                L.direction = {0.0f, -1.0f, 0.0f};
-                L.cosOuter = 0.94f;
-                L.cosInner = 0.985f;
-                L.color = glm::vec3(0.85f, 0.9f, 1.0f) * 22.0f * daylight;
+                // Only for eyes below ground: seen from the apron, the beams' haze would hang in the
+                // shaft as a row of bright spikes (from up there the sun lights the shaft anyway).
+                if (view.y > s.toWorld({0.0f, -0.3f, 0.0f}).y)
+                    continue;
+                // The afternoon comes in at a slant: the bright slab lands on the floor south of the
+                // shaft, over the elevator rails, the cradle and the standing water.
+                L.direction = glm::normalize(s.dirToWorld({0.1f, -1.0f, -0.3f}));
+                L.cosOuter = 0.88f;
+                L.cosInner = 0.97f;
+                L.color = glm::vec3(0.9f, 0.93f, 1.0f) * 95.0f * daylight;
                 break;
             default: continue;
             }

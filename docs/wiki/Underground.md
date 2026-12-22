@@ -80,12 +80,15 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   ready room (stripped bunk frames, lockers standing and fallen, a table, the duty board) and the
   pump room (two sump pumps that lost to the lake, the standby diesel, a sump pit with an
   ammunition can someone missed). Up top the fence is real chain-link with three barbed strands,
-  cut through in two places with the mesh rolled back; moss grows along the apron's joints, rain
+  cut through in two places with the mesh rolled back; thin lines of moss follow the apron's joints and its branching cracks, rain
   stains sit in its hollows, and a bent guard rail with a missing length rings the open shaft. The
-  graffiti is sprayed (outlined, slanted, with runs), not stencilled. The cradles are I-beam rails
+  graffiti is sprayed by different hands (each leans and drifts its own way, uneven outlines,
+  overspray, runs), with later tags written over earlier ones. The afternoon light slants down the
+  open shaft as a soft slab and lands as a bright patch on the floor; the work lamp points level
+  down the hall. The cradles are I-beam rails
   on raked stands with saddles, cracked pads and bolts; the camp has a quilted mattress, a rumpled
   sleeping bag, a pack, a slatted crate with the lantern on it, spray cans and crushed cans.
-  Puddles are soft glossy marks with a tide line. Steel threshold plates sit in the doorways. Our
+  Puddles are smooth dark water with a soft wet margin that catches the light. Steel threshold plates sit in the doorways. Our
   own site and name: no real battery's layout, markings or emblems.
 
 ## Using them
