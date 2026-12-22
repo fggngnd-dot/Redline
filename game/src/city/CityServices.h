@@ -155,6 +155,7 @@ struct Crew {
     uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
     std::vector<uint32_t> people; // pedestrian ids
     float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float jammed = 0.0f;          // seconds the truck's sat still on the way (stuck in traffic)
     float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
 
     // Garbage: the block it's working, its stops (carts grouped where the truck halts).
