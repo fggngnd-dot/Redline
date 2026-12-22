@@ -227,12 +227,19 @@ def steering(c, r=.20, tilt=30, style="spoke3", rim=BLK, fine=True, mark="K"):
     """The wheel at c, tilted back by `tilt` degrees from upright. Returns the part and its axis."""
     p = Part("steering"); a = np.radians(tilt); ax = np.array([0, np.sin(a), -np.cos(a)]); B = frame(ax); N = 72 if fine else 20; t = 2 * np.pi * np.arange(N) / N; c = np.asarray(c, float)
     ring = c + r * (np.outer(np.cos(t), B[:, 0]) + np.outer(np.sin(t), B[:, 1])); rr = {"banjo": .0095, "wood3": .012, "spoke3": .0135, "horn": .0095, "modern": .0165}.get(style, .012)
-    tube(p, ring, rr * (1 + .06 * np.cos(t * 36)) if fine and style != "modern" else rr, WOOD if style == "wood3" else rim, 14 if fine else 6, closed=True)
+    if style == "chain":  # a welded chain-link rim on four chrome spokes
+        n_ = 40 if fine else 16
+        for i in range(n_):
+            u = 2 * np.pi * i / n_; q = c + r * (np.cos(u) * B[:, 0] + np.sin(u) * B[:, 1]); tg = -np.sin(u) * B[:, 0] + np.cos(u) * B[:, 1]
+            torus(p, q, ax if i % 2 else np.cos(u) * B[:, 0] + np.sin(u) * B[:, 1], r * np.pi / n_ * 1.25, .0042, rim, 14 if fine else 6, 6)
+    else: tube(p, ring, rr * (1 + .06 * np.cos(t * 36)) if fine and style != "modern" else rr, WOOD if style == "wood3" else rim, 14 if fine else 6, closed=True)
     hub = c - ax * .035; D = lambda g: np.cos(np.radians(g)) * B[:, 0] + np.sin(np.radians(g)) * B[:, 1]
     if style in ("spoke3", "wood3"):
         for g in (0, 180, 270):
             for o in ((0,) if style == "spoke3" else (0,)): prism(p, fillet([(.03, -.017), (r - .004, -.010), (r - .004, .010), (.03, .017)], .003, 2), hub + ax * .010, D(g), np.cross(ax, D(g)), .004, ALU if style == "wood3" else CHR, .001)
             if fine: [lathe(p, [(.0055, .0145), (.0055, -.001), (.007, -.001)], hub + D(g) * r * k + ax * 0, ax, BLK, 14) for k in (.40, .56, .72)]
+    elif style == "chain":
+        for g in (45, 135, 225, 315): cyl(p, hub + D(g) * .03, c + D(g) * (r - .004), .0055, CHR, 10)
     elif style == "banjo":
         for g in (20, 160, 270):
             for o in (-.018, -.006, .006, .018): cyl(p, hub + D(g) * .03 + np.cross(ax, D(g)) * o, c + D(g) * r + np.cross(ax, D(g)) * o * 1.4, .0022, CHR, 8)
@@ -373,7 +380,7 @@ def running(S, fine=True, half=True):
     else:
         for y, l in ((R - .08, .20), (R + .10, .13)): [tube(H, [(tf / 2 - S["tw"] / 2 - .025, y, zf), (tf / 2 - .16 - l, y + .01, zf + s * .13)], .017, IRON, n) for s in (-1, 1)]
         a = np.linspace(0, 2 * np.pi * 6, 90 if fine else 24); tube(H, np.c_[tf / 2 - .25 + .05 * np.cos(a), R - .06 + .26 * a / a[-1], zf + .05 * np.sin(a)], .0075, S.get("sprk", BLK), 8); cyl(H, (tf / 2 - .25, R - .08, zf), (tf / 2 - .25, R + .22, zf), .022, S.get("shock", GREY), n)
-    cyl(H, (tf / 2 - .14, R - .02, zf - .13), (.08, R - .04, zf - .15), .010, STEEL, n)
+    cyl(H, (tf / 2 - S["tw"] / 2 - .04, R - .02, zf - .11), (.08, R - .04, zf - .15), .010, STEEL, n)   # tie rod: its outer end sits at the knuckle, inside the wheel's sweep
     ex = S.get("exhaust", {"x": .42, "y": yb + .03, "r": .028, "tips": 1}); ev = ex is None
     if not ev:
         H0, H = H, Part("exhaust")  # the exhaust is its own piece: it hangs on rubber and shakes with the engine

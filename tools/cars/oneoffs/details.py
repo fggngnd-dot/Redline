@@ -122,7 +122,7 @@ def apply(c, M):
     fuel(c, B); markers(c, B); drip_rails(c, B); locks(c, M); c.points = points(c, M)
 
 
-TOWS = {"stockyard-bull", "snowbird", "orifice-courier"}   # a receiver hitch at the back
+TOWS = {"stockyard-bull", "snowbird", "orifice-courier", "kessick-wayfarer", "kessick-voyager"}   # a receiver hitch at the back
 WINCH = {"snowbird"}                                         # a winch behind the plough frame
 
 
@@ -157,4 +157,5 @@ def points(c, M):
         box(B, (0, y, z - .02), (.13, .045, .012), IRON, None, .004); [cyl(B, (s * .045, y - .03, z - .01), (s * .045, y + .03, z - .01), .015, STEEL, 14) for s in (-1, 1)]   # roller fairlead
         tube(B, [(0, y, z - .05), (0, y, z + .03), (0, y - .06, z + .05)], .0045, metal((.55, .55, .56), .35), 8); ball(B, (0, y - .09, z + .05), (.02, .035, .012), RED, 14, 8)   # cable and hook
         out.append(dict(name="winch", at=[0.0, float(y), float(z + .03)]))
+    out += getattr(c, "extra_points", [])   # points a spec adds itself (a wrecker's boom hook)
     return out

@@ -303,7 +303,7 @@ int main()
                 spots.push_back(at);
             }
         }
-        check(list.size() == 24, "24 one-off cars", double(list.size()));
+        check(list.size() == 48, "48 one-off cars", double(list.size()));
         check(ids.size() == list.size() && plaques.size() == list.size(), "each its own name and plaque", double(ids.size()));
         check(bays.size() == list.size(), "each its own bay", double(bays.size()));
         check(models == int(list.size()), "every car's slug names a catalogue model", models);

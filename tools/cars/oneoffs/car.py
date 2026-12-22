@@ -71,7 +71,8 @@ class Car:
             fl = lambda P, A, a=a: np.maximum(f(P, A), np.where(P[:, 1] < a["y"], np.abs(P[:, 2] - a["z"]) - a["r"], -1)); c.b = c.b.cut(fl)
             w = lambda P, A, a=a: (np.hypot(P[:, 2] - a["z"], P[:, 1] - a["y"]) < max(a["r"], a["h"]) * 1.25) & (P[:, 1] > c.yb(P[:, 2]) + .012) & (P[:, 0] > .4)
             a["loops"] = c.b.loops(w); n = 40 if c.fine else 12
-            t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; fr_ = a["z"] > 0; xi = min(xo - .40, (c.S["trf"] / 2 - c.S["tw"] / 2 - c.S["R"] * .56 - .05) if fr_ else (c.S["trr"] / 2 - c.S.get("twr", c.S["tw"]) / 2 - .05)); Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035), max(a["y"] + a["h"] - Rk, Rk + .035); pts = lambda x, k: np.c_[np.full(n, x), Rk + k * lh * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
+            t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; fr_ = a["z"] > 0; xi = min(xo - .40, (c.S["trf"] / 2 - c.S["tw"] / 2 - c.S["R"] * .56 - .05) if fr_ else (c.S["trr"] / 2 - c.S.get("twr", c.S["tw"]) / 2 - .05)); Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035) + (.04 if fr_ else 0), max(a["y"] + a["h"] - Rk, Rk + .035) + (.03 if fr_ else 0); lh = min(lh, float(min(c.ys(a["z"]), c.yc(a["z"]))) - .035 - Rk); pts = lambda x, k: np.c_[np.full(n, x), Rk + k * lh * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
+            # front wells are roomier than their openings: the tyre steers inside them
             G = np.stack([pts(xo, 1.02), pts((xo + xi) / 2, 1.05), pts(xi, 1.0)]); s = Surf.grid(G); s.put(c.half, DARK); s.back(c.half, BLK); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, BLK)
 
     def door_field(c, D, gh=False):
@@ -84,7 +85,9 @@ class Car:
     def panel(c, p, s, lk=PNT, back=BLK, depth=.018, thick=.014, put=True, roll=.0016):
         if len(s.T) == 0: return
         if lk is PNT and c.S.get("tint"):
-            for f, l2 in c.S["tint"]: a = s.cut(lambda P, A: f(P, c)); a.put(p, l2); r_ = s.cut(lambda P, A: -f(P, c)); (r_.put(p, lk) if len(r_.T) else None)
+            r_ = s
+            for f, l2 in c.S["tint"]: a = r_.cut(lambda P, A, f=f: f(P, c)); (a.put(p, l2) if len(a.T) else None); r_ = r_.cut(lambda P, A, f=f: -f(P, c))   # each tint takes its share of what is left
+            (r_.put(p, lk) if len(r_.T) else None)
         else: s.put(p, lk)
         s.hem(p, lk, depth, roll, lk_in=lk if depth < .02 else BLK, where=lambda P: P[:, 0] > 1e-4)
         if back: s.back(p, back, -thick)
@@ -112,8 +115,16 @@ class Car:
             gl.offset(-.0045).put(to, GLS); gl.offset(-.0085).back(to, GLS); gl.offset(-.0085).hem(to, GLS, .001, .0004)
         for q, n, cl in s.loops(lambda P, A: (A[:, 1] > .015) & (P[:, 0] > 1e-3)):
             ctr = q.mean(0); dst = [k for k in D if k["name"].startswith("door") and k.get("framed", True) and c.z(np.interp(ctr[1], k["y"], k["f"])) > ctr[2] > c.z(np.interp(ctr[1], k["y"], k["r"])) and ctr[0] > .3]; to = c.parts.setdefault(dst[0]["name"], Part(dst[0]["name"])) if dst else gr
-            if tr and tw_: tube(to, q + n * tw_ * .3, tw_, tr, 8 if c.fine else 4, closed=cl)
-            tube(to, q - n * .006, .005, BLK, 6 if c.fine else 3, closed=cl)
+            segs = [(to, q, n, cl)]
+            if dst and (q[:, 0] < .30).any():   # a loop that runs on round the windscreen: only the side part rides on the door
+                on = q[:, 0] >= .30; segs = []
+                if cl: k0 = int(np.argmin(on)); q, n, on = np.roll(q, -k0, 0), np.roll(n, -k0, 0), np.roll(on, -k0)
+                cut = np.flatnonzero(np.diff(on.astype(int))) + 1
+                for a_, b_ in zip(np.r_[0, cut], np.r_[cut, len(q)]):
+                    if b_ - a_ > 1: segs.append((to if on[a_] else gr, q[a_:b_], n[a_:b_], False))
+            for to_, q_, n_, cl_ in segs:
+                if tr and tw_: tube(to_, q_ + n_ * tw_ * .3, tw_, tr, 8 if c.fine else 4, closed=cl_)
+                tube(to_, q_ - n_ * .006, .005, BLK, 6 if c.fine else 3, closed=cl_)
         for k in D:
             if not k.get("framed", True): continue
             f = c.door_field(k, True); a, s = s.split(f); p = c.parts.setdefault(k["name"], Part(k["name"])); c.panel(p, a, k.get("framelk", rf), tone(g.get("dcard", (.05, .05, .05))), .03, .022)
@@ -224,6 +235,7 @@ class Car:
                 for x0, a_ in S.get("wipe", ((.52, 176), (-.02, 176))): wiper(B, c.gprobe, x0, 0, yb_ + S.get("wy", .055), wl, a_)
         if 'late' in S: S['late'](c, M)
         import details; details.apply(c, M)
+        fit_hinges(c, M)
         for k, v in M.items(): v.name = k
         c.M = M; return M
 
@@ -232,6 +244,48 @@ class Car:
         f = wheel(st, S["R"], S["rim"], S["tw"], fine, **W); o["wheel_front"] = f; Wr = {**W, **S.get("wheelr", {})}; Wr.pop("style", None); R2, rim2, t2 = S.get("Rr", S["R"]), S.get("rimr", S["rim"]), S.get("twr", S["tw"])
         o["wheel_rear"] = wheel(S.get("wheelr", {}).get("style", st), R2, rim2, t2, fine, **Wr) if ("wheelr" in S or R2 != S["R"] or t2 != S["tw"]) else copy.copy(f)
         o["brake_front"] = brake(bk[0], S["rim"], S["tw"], fine, bk[1], bk[2]); kr = S.get("braker", bk); o["brake_rear"] = brake(kr[0], rim2, t2, fine, kr[1], kr[2]); return o
+
+
+def fit_hinges(c, M):
+    """Puts each hinge where a real one goes and gives the panel the shut faces it needs to swing clear.
+    Doors: the pivot sits on the skin line at the hinge edge, so the leading edge swings out, not into the wing;
+    the far edge's inner layers are cut back on the arc they sweep (depth^2 / 2R), like a real door's angled shut face.
+    Hood and trunk: the pivot sits just over and beyond the hinge edge, so the hinge lip lifts clear of the cowl."""
+    for nm, h in c.hinge.items():
+        ax = np.array(h["axis"], float)
+        if nm == "steering" or abs(ax[2]) > .5: continue
+        ps = [M[k] for k in (nm + "_left", nm, "glass_" + nm + "_left") if k in M]
+        if not ps: continue
+        P = np.concatenate([ch[0] for p in ps for ch in p.ch])
+        if abs(ax[1]) > .5:   # a door, swung about a vertical axis; the left (+X) one is the master
+            P = P[P[:, 0] > 0]; hz = h["pivot"][2]; fr = abs(P[:, 2].max() - hz) < abs(P[:, 2].min() - hz); sg = 1. if fr else -1.
+            yb = np.arange(P[:, 1].min(), P[:, 1].max() + .02, .02); bi = np.clip(np.searchsorted(yb, P[:, 1]) - 1, 0, len(yb) - 1)
+            hi = np.full(len(yb), -9.); lo = np.full(len(yb), 9.); np.maximum.at(hi, bi, P[:, 2]); np.minimum.at(lo, bi, P[:, 2])
+            near_, far_ = (hi, lo) if fr else (lo, hi); ok = hi > -9; low = ok & (yb < np.percentile(P[:, 1], 50))
+            ez = float(np.median(near_[low])) if low.any() else hz; edge = P[(np.abs(P[:, 2] - near_[bi]) < .03) & low[bi]]; edge = edge[np.abs(edge[:, 2] - ez) < .06]   # the hinges sit low, below the belt
+            xs = float(np.percentile(edge[:, 0], 95)) if len(edge) else h["pivot"][0] + .02
+            # the hinge line leans with the door's tumblehome: real doors hang on two hinges, one low, one under the belt,
+            # each at the skin; the axis runs through both
+            def skin(y):
+                k = int(np.clip(np.searchsorted(yb, y) - 1, 0, len(yb) - 1)); e_ = P[(bi == k) & (np.abs(P[:, 2] - near_[k]) < .03)]
+                return float(e_[:, 0].max()) if len(e_) else None
+            y0_ = float(P[:, 1].min()) + .12; y1_ = min(float(c.belt(hz)) - .06, float(P[:, 1].max()) - .1); x0_, x1_ = skin(y0_), skin(y1_)
+            if x0_ is None or x1_ is None or y1_ - y0_ < .15: b_, a_ = 0., xs
+            else: b_ = float(np.clip((x1_ - x0_) / (y1_ - y0_), -.25, .25)); a_ = x0_ - b_ * y0_
+            off = 0.; y_ = h["pivot"][1]
+            h["pivot"] = [float(a_ + b_ * y_ + off + .003), y_, ez + sg * .002]
+            v = np.array([b_, 1., 0.]); v /= np.linalg.norm(v); h["axis"] = [float(t) for t in v * np.sign(h["axis"][1])]
+            xs = lambda y: a_ + b_ * y + off   # the skin line at any height
+            for p in ps:
+                for ch in p.ch:
+                    Q = ch[0]; b = np.clip(np.searchsorted(yb, Q[:, 1]) - 1, 0, len(yb) - 1); far = far_[b]; R = np.maximum(np.abs(ez - far), .3)
+                    d = np.clip(xs(Q[:, 1]) - Q[:, 0], 0, None); lim = far + sg * (d * d / (2 * R) + np.where(d > .008, .004, 0))
+                    m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9)
+                    Q[m, 2] = lim[m]
+        else:   # hood or trunk about a cross axis
+            pz = h["pivot"][2]; s_ = 1. if P[:, 2].mean() > pz else -1.
+            ez = P[:, 2].min() if s_ > 0 else P[:, 2].max(); edge = P[np.abs(P[:, 2] - ez) < .06]
+            h["pivot"] = [0., float(edge[:, 1].max()) + .004, float(ez - s_ * .010)]   # just over and behind the hinge edge: the lip lifts clear instead of dipping into the cowl
 
 
 def sidewall(S, tread, R, rim, tw):

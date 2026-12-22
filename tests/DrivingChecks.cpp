@@ -240,7 +240,7 @@ int main()
                 seated = seated && seat.x > b.min.x && seat.x < b.max.x && seat.y < b.max.y && seat.z > b.min.z && seat.z < b.max.z;
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
         }
-        check(oneOffs == 24, "all 24 one-off cars have their own models", oneOffs);
+        check(oneOffs == 48, "all 48 one-off cars have their own models", oneOffs);
         sandbox::CarModelData none;
         check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
     }

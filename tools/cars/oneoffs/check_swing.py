@@ -1,0 +1,108 @@
+"""Clipping checks for the moving parts and the people inside, on the one-offs' near packs.
+
+    python check_swing.py [ids...]
+
+Doors, hood and trunk: each is swung on its hinge (the pack's .json) from shut to fully open in 12 steps
+and must not pass into the body, the glass or the other panels. A point of the moving part counts as inside
+when it lies behind every surface point of the rest within 3 cm (against their normals), by more than CLIP_MM. Points already behind it when shut (seals, hinges, latches that
+are meant to touch) are left out, and so is everything within 6 cm of the hinge line.
+
+People: a seated adult (a hip block, a torso, a head 0.11 m round, the eye 0.68 m over the hips) at the driver's
+hips and in the rear seat, if there is one, must keep the head 2 cm clear of the roof and glass and the torso
+clear of the steering wheel.
+
+Needs numpy and scipy. Packs are RLCARPK3, read with pack.read.
+"""
+import glob, json, math, os, sys
+import numpy as np
+from scipy.spatial import cKDTree
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, "../../..")
+sys.path.insert(0, HERE)
+import pack
+
+CLIP_MM = 8.0
+STEPS = 12
+
+
+def rot(axis, deg):
+    a = np.asarray(axis, float); a /= np.linalg.norm(a); t = math.radians(deg); c, s = math.cos(t), math.sin(t); x, y, z = a
+    return np.array([[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+                     [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+                     [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)]])
+
+
+def depth(tree, N, P, k=12):
+    """How far each point lies inside the shells around it (m, 0 when clear). A point is inside when it lies behind
+    every surface point within 3 cm (a sheet has its paint side and its back, so a point beside or above a thin
+    panel is in front of one of them) and there are enough of them to make a surface; the depth is its distance
+    behind the nearest of them."""
+    d, i = tree.query(P, k=k, distance_upper_bound=.03)
+    ok = np.isfinite(d); out = np.zeros(len(P))
+    ii = np.where(ok, i, 0); v = P[:, None, :] - tree.data[ii]; dn = np.einsum("ijk,ijk->ij", v, N[ii])
+    dn = np.where(ok, dn, -np.inf); behind = np.all(dn < 0, axis=1) & (ok.sum(1) >= 6)   # a few stray points (a trim end, a bolt) make no shell
+    out[behind] = -dn[behind, 0]
+    return out
+
+
+def swing(parts, F):
+    """[(part, worst mm, at degrees)] for every hinged piece."""
+    res = []
+    for name, h in F["hinges"].items():
+        if name == "steering": continue
+        mine = [k for k in parts if k == name or k == name + "_left" or k in ("glass_" + name, "glass_" + name + "_left")]
+        if not mine: continue
+        P = np.concatenate([parts[k][0] for k in mine])[::3]
+        rest = [k for k in parts if k not in mine and not k.startswith(("wheel", "brake", "steering")) and not k.endswith("_right")]
+        Q = np.concatenate([parts[k][0] for k in rest]); NQ = np.concatenate([parts[k][1] for k in rest])
+        piv = np.array(h["pivot"], float); ax = np.array(h["axis"], float); ax /= np.linalg.norm(ax)
+        off = Q - piv; near_axis = np.linalg.norm(off - np.outer(off @ ax, ax), axis=1) < .06
+        Q, NQ = Q[~near_axis], NQ[~near_axis]
+        oP = P - piv; P = P[np.linalg.norm(oP - np.outer(oP @ ax, ax), axis=1) >= .06]   # the hinge's own knuckle zone, both sides
+        tree = cKDTree(Q)
+        base = depth(tree, NQ, P) * 1000 > CLIP_MM * .5     # touching when shut: seals, latches
+        worst, at = 0.0, 0.0
+        for k in range(1, STEPS + 1):
+            a = h["openDegrees"] * k / STEPS; R = rot(ax, a); Pk = (P - piv) @ R.T + piv
+            dd = depth(tree, NQ, Pk)[~base] * 1000
+            if len(dd) and dd.max() > worst: worst, at = float(dd.max()), a
+        res.append((name, worst, at))
+    return res
+
+
+def people(parts, F):
+    """[(seat, head clearance mm, torso into the wheel mm)]."""
+    Q = np.concatenate([parts[k][0] for k in parts if k in ("body", "glass") or k.startswith(("glass_door", "door_")) and k.endswith("_left")])
+    tree = cKDTree(Q); out = []
+    seats = [("driver", np.array(F["driverHips"], float))]
+    for k, h in [("rear", F.get("rearSeat"))]:
+        if h: seats.append((k, np.array(h, float)))
+    sw = parts.get("steering")
+    for nm, hip in seats:
+        head = hip + (0, .68, -.08)
+        d, _ = tree.query(head); clear = (d - .11) * 1000
+        torso = np.array([hip + (dx, dy, -.10 + .03 * dy) for dx in (-.16, 0, .16) for dy in np.linspace(.15, .55, 5)])
+        into = 0.0
+        if nm == "driver" and sw is not None:
+            ds, _ = cKDTree(sw[0]).query(torso); into = max(0.0, (.10 - ds.min()) * 1000)
+        out.append((nm, clear, into))
+    return out
+
+
+def main(ids):
+    built = {}
+    for j in glob.glob(os.path.join(ROOT, "assets/cars/*/*.json")):
+        F = json.load(open(j))
+        if "id" in F and "hinges" in F: built[F["id"]] = (F, j[:-5])
+    bad = 0
+    for i in ids or sorted(built):
+        F, base = built[i]; parts = pack.read(base + ".near.carpack")
+        sw = swing(parts, F); pp = people(parts, F)
+        fail = [s for s in sw if s[1] > CLIP_MM] + [p for p in pp if p[1] < 20 or p[2] > 0]
+        bad += bool(fail)
+        print("%-40s %s  " % (F["slug"], "FAIL" if fail else "ok  ") + ", ".join("%s %.0f mm@%.0f" % s for s in sw) + "; " + ", ".join("%s head %.0f mm, wheel %.0f mm" % p for p in pp), flush=True)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
