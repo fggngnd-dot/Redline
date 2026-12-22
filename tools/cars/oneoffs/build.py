@@ -35,7 +35,7 @@ def set_wheels(S, W):
     return o
 
 
-VIEWS = {"front": ((3.6, 1.45, 5.6), (0, .52, .1), 52), "rear": ((-3.6, 1.7, -5.6), (0, .52, 0), 52), "side": ((9, .95, 0), (0, .62, 0), 62), "nose": ((.9, .8, 4.6), (0, .55, 1.2), 50), "rq": ((-2.6, 1.9, -2.6), (-.3, .95, -.6), 60), "top": ((.01, 9, 0), (0, 0, 0), 62), "in": ((.05, 1.12, -.75), (.12, .80, .5), 20), "cab": ((1.9, 1.62, -.4), (-.1, .72, .4), 28)}
+VIEWS = {"front": ((3.6, 1.45, 5.6), (0, .52, .1), 52), "rear": ((-3.6, 1.7, -5.6), (0, .52, 0), 52), "side": ((9, .95, 0), (0, .62, 0), 62), "nose": ((.9, .8, 4.6), (0, .55, 1.2), 50), "rq": ((-2.6, 1.9, -2.6), (-.3, .95, -.6), 60), "top": ((.01, 9, 0), (0, 0, 0), 62), "in": ((.05, 1.12, -.75), (.12, .80, .5), 20), "cab": ((1.9, 1.62, -.4), (-.1, .72, .4), 28), "qtr": ((2.7, 1.25, -2.4), (.8, .85, -1.2), 32), "fnd": ((2.6, .8, 3.0), (.8, .5, 1.9), 32), "roof": ((2.6, 2.3, .4), (.7, 1.3, .1), 30)}
 
 def look_at(S, M, W, path, views=("front", "rear", "side"), res=(900, 520), samples=16):
     fresh(); studio(); s = int(S["paint"][0]) if False else None
@@ -61,7 +61,7 @@ def make(i, make_spec, paint, out, samples=32, blend=True):
     near = {**M, **W}; pack.write(b + ".carpack", lod); pack.write(b + ".near.carpack", near)
     box = lambda parts: [np.concatenate([p.arrays()[0] for p in parts]).min(0), np.concatenate([p.arrays()[0] for p in parts]).max(0)]; bb = box([b1]); C = S["cab"]; r = lambda v: [round(float(x), 4) for x in v]
     F = dict(id=i, name=S["name"], maker=S["maker"], year=S["year"], slug=slug, length=round(float(S["L"]), 4), width=S["W"], height=S["H"], wheelbase=S["wb"], frontOverhang=S["foh"], frontTrack=S["trf"], rearTrack=S["trr"], wheelRadius=S["R"], rearWheelRadius=S.get("Rr", S["R"]), rimRadius=S["rim"], tyreWidth=S["tw"], rearTyreWidth=S.get("twr", S["tw"]), clearance=S["clr"],
-             box=[r(bb[0]), r(bb[1])], driverHips=r((C.get("hx", .36), C["hip"][1], C["hip"][0])), steeringWheel=r(C["wheel"]), hinges=c.hinge, triangles=dict(near={k: v.tris() for k, v in near.items()}, light={k: v.tris() for k, v in lod.items()}))
+             box=[r(bb[0]), r(bb[1])], driverHips=r((C.get("hx", .36), C["hip"][1], C["hip"][0])), steeringWheel=r(C["wheel"]), hinges=c.hinge, pivots=c.pivots, points=getattr(c, "points", []), triangles=dict(near={k: v.tris() for k, v in near.items()}, light={k: v.tris() for k, v in lod.items()}))
     F["trianglesUpClose"] = sum(v.tris() for v in M.values()) + 2 * sum(v.tris() for v in W.values()); F["movingParts"] = len([k for k in M if k not in ("body", "glass")]) + 8; json.dump(F, open(b + ".json", "w"), indent=1, default=float)
     if blend:
         sets = {}

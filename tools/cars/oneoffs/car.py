@@ -34,7 +34,7 @@ class Car:
             return o + (dp(x, y, z, A, c) if dp else 0)
         c.tub = Wrap(lambda v: c.z(d0) - rf(v), lambda v: c.z(d1) + rrk(v), c.W, tk, c.yb, top, *b.get("corner", (.42, .40)), *b.get("sq", (2.8, 2.8)), b.get("soft", .03), disp, rt)
         c.tub.lim = (S['zf'] + c.arches[0]['r'] + .035, S['zr'] - c.arches[1]['r'] - .035)
-        c.half = Part("half"); c.lone = Part("lone"); c.parts, c.glass = {}, Part("glass"); c.hinge = {}; c.signs = []
+        c.half = Part("half"); c.lone = Part("lone"); c.parts, c.glass = {}, Part("glass"); c.hinge = {}; c.signs = []; c.pivots = {}
         c.gh = None
         if "gh" in S: c.greenhouse(S["gh"], rg)
         c.probe = Probe(c.tub.skin, *([c.gh.skin] if c.gh and not S["gh"].get("open") else [])); c.gprobe = Probe(c.gh.skin) if c.gh else None; c.tprobe = Probe(c.tub.skin)
@@ -71,7 +71,7 @@ class Car:
             fl = lambda P, A, a=a: np.maximum(f(P, A), np.where(P[:, 1] < a["y"], np.abs(P[:, 2] - a["z"]) - a["r"], -1)); c.b = c.b.cut(fl)
             w = lambda P, A, a=a: (np.hypot(P[:, 2] - a["z"], P[:, 1] - a["y"]) < max(a["r"], a["h"]) * 1.25) & (P[:, 1] > c.yb(P[:, 2]) + .012) & (P[:, 0] > .4)
             a["loops"] = c.b.loops(w); n = 40 if c.fine else 12
-            t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; xi = xo - .40; Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035), max(a["y"] + a["h"] - Rk, Rk + .035); pts = lambda x, k: np.c_[np.full(n, x), Rk + k * lh * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
+            t = np.linspace(0, np.pi, n); xo = float(c.W(a["z"])) - .03; fr_ = a["z"] > 0; xi = min(xo - .40, (c.S["trf"] / 2 - c.S["tw"] / 2 - c.S["R"] * .56 - .05) if fr_ else (c.S["trr"] / 2 - c.S.get("twr", c.S["tw"]) / 2 - .05)); Rk = max(c.S["R"], c.S.get("Rr", 0) if a["z"] < 0 else 0); lr, lh = max(a["r"], Rk + .035), max(a["y"] + a["h"] - Rk, Rk + .035); pts = lambda x, k: np.c_[np.full(n, x), Rk + k * lh * np.sin(t) ** (2 / a["p"]), a["z"] + k * lr * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / a["p"])]
             G = np.stack([pts(xo, 1.02), pts((xo + xi) / 2, 1.05), pts(xi, 1.0)]); s = Surf.grid(G); s.put(c.half, DARK); s.back(c.half, BLK); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, BLK)
 
     def door_field(c, D, gh=False):
@@ -205,9 +205,14 @@ class Car:
         if c.lod < 2: B.ext(running(S, c.fine))
         if c.lod < 1 and "engine" in S:
             e = S["engine"]; ze = float(c.z(e["d"])); ab = dict(v8=.52, v12=.52, ev=.36, flat=.32).get(e["kind"], .46); lo = S["clr"] + .02; roof_ = e.get("under", float(c.yc(ze)) - .055); k = min(1., (roof_ - lo) / (ab + .24)); q = engine(e["kind"], (0, 0, 0), c.fine, e.get("cov", RED), e.get("block"))
-            R = rot(Yu, 180) if e.get("rear") else np.eye(3); B.ch += [(ch[0] @ R.T * k + (0, min(roof_ - ab * k, e["y"] + .10), ze), ch[1] @ R.T, *ch[2:]) for ch in q.ch]
+            R = rot(Yu, 180) if e.get("rear") else np.eye(3); t_ = (0, min(roof_ - ab * k, e["y"] + .10), ze); Eg = Part("engine"); Eg.ch += [(ch[0] @ R.T * k + t_, ch[1] @ R.T, *ch[2:]) for ch in q.ch]
+            c.pivots["engine"] = [0.0, float(t_[1] + .30 * ab * k), float(ze)]  # about the crank: the block rocks on its mounts
         if S.get("radiator") and c.lod < 1: r = S["radiator"]; radiator(B, r[0], r[1], min(r[2], float(c.yc(c.z(r[3] + .03))) - .085), float(c.z(r[3])), c.fine)
         M = {"body": B, "glass": c.glass.both()}
+        if c.lod < 1 and "engine" in S: M["engine"] = Eg
+        if c.lod < 2 and "_exhaust" in S:
+            if c.lod < 1: M["exhaust"] = S.pop("_exhaust"); c.pivots["exhaust"] = S["_exhaust_pivot"]
+            else: B.ext(S.pop("_exhaust"))
         for k, p in c.parts.items():
             if k in ("hood", "trunk"): M[k] = p.both(); continue
             M[k + "_left"] = p; M[k + "_right"] = p.mirrored()
@@ -218,14 +223,25 @@ class Car:
                 yb_ = float(c.belt(c.z(S["gh"]["front"][0]))); wl = S.get("wl", .40)
                 for x0, a_ in S.get("wipe", ((.52, 176), (-.02, 176))): wiper(B, c.gprobe, x0, 0, yb_ + S.get("wy", .055), wl, a_)
         if 'late' in S: S['late'](c, M)
+        import details; details.apply(c, M)
         for k, v in M.items(): v.name = k
         c.M = M; return M
 
     def wheels(c, fine=True):
-        S = c.S; W = dict(S["wheel"]); st = W.pop("style"); bk = S.get("brake", ("drum", IRON, RED)); o = {}
+        S = c.S; W = dict(S["wheel"]); st = W.pop("style"); W.setdefault("letters", sidewall(S, W.get("tread", "rib"), S["R"], S["rim"], S["tw"])); bk = S.get("brake", ("drum", IRON, RED)); o = {}
         f = wheel(st, S["R"], S["rim"], S["tw"], fine, **W); o["wheel_front"] = f; Wr = {**W, **S.get("wheelr", {})}; Wr.pop("style", None); R2, rim2, t2 = S.get("Rr", S["R"]), S.get("rimr", S["rim"]), S.get("twr", S["tw"])
         o["wheel_rear"] = wheel(S.get("wheelr", {}).get("style", st), R2, rim2, t2, fine, **Wr) if ("wheelr" in S or R2 != S["R"] or t2 != S["tw"]) else copy.copy(f)
         o["brake_front"] = brake(bk[0], S["rim"], S["tw"], fine, bk[1], bk[2]); kr = S.get("braker", bk); o["brake_rear"] = brake(kr[0], rim2, t2, fine, kr[1], kr[2]); return o
+
+
+def sidewall(S, tread, R, rim, tw):
+    """Raised lettering on a tyre that has none: a made-up tyre maker and a size code true to the car's year."""
+    if tread == "slick": return None
+    mk = {"mud": "MUDSLINGER", "block": "HAULWELL" if S["W"] > 1.95 else "MUDSLINGER", "modern": "GRIPLOCK"}.get(tread, "ROADWEARY")
+    inch = round(rim * 2 / .0254)
+    if S["year"] < 1966: size = "%.2f-%d" % (tw / .0254 * 1.03, inch)
+    else: size = "%d/%d R%d" % (round(tw * 1000 / 5) * 5, max(25, min(85, round((R - rim) / tw * 20) * 5)), inch)
+    return ([mk, size], (.09, .09, .095), .022 if R < .36 else .026)
 
 
 # --- common pieces ---

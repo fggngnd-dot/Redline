@@ -13,7 +13,7 @@ def frame(n, hint=Yu):
 def round_lamp(p, c, r, d=Zf, lk=HEAD, bezel=CHR, bulb=True, deep=.09, bz=.014, fine=True, dome=.35):
     """A sealed-beam lamp: bezel, silvered bowl, bulb and a fluted lens."""
     d = unit(d); n = 48 if fine else 16; c = np.asarray(c, float)
-    lathe(p, [(r - .004, -.012), (r - .002, .004), (r + bz * .35, .011), (r + bz * .8, .008), (r + bz, 0), (r + bz * .9, -.06)][::-1], c, d, bezel, n)
+    lathe(p, [(r - .004, -.012), (r - .002, .004), (r + bz * .35, .011), (r + bz * .8, .008), (r + bz, 0), (r + bz * .9, -min(.06, max(.022, deep * 1.1)))][::-1], c, d, bezel, n)
     lathe(p, [(0, -deep), (r * .35, -deep * .96), (r * .72, -deep * .66), (r * .94, -deep * .25), (r, 0)], c, -d if False else d, metal((.88, .89, .91), .06), n)
     if bulb: ball(p, c - d * deep * .55, r * .13, lk, 14, 8); cyl(p, c - d * deep, c - d * deep * .6, r * .09, CHR, 10)
     m = 10 if fine else 4; a = np.linspace(0, 1, m); lathe(p, [(r * np.sin(t * np.pi / 2), r * dome * np.cos(t * np.pi / 2) - .002) for t in a[::-1]], c, d, lk, n)
@@ -376,8 +376,13 @@ def running(S, fine=True, half=True):
     cyl(H, (tf / 2 - .14, R - .02, zf - .13), (.08, R - .04, zf - .15), .010, STEEL, n)
     ex = S.get("exhaust", {"x": .42, "y": yb + .03, "r": .028, "tips": 1}); ev = ex is None
     if not ev:
-        e = [(.24, yb + .10, zf - .55), (.22, yb + .06, zf - .95), (.26, yb + .06, (zf + zr) / 2), (.27, yb + .07, zr + .45), (.27, R + .11, zr + .05), (ex["x"] * .95, yb + .12, zr - .45), (ex["x"], ex["y"], -L2 + .22)]; tube(H, catmull(e, 6), .024, metal((.36, .34, .32), .45), 12 if fine else 6); mz = (zf + zr) / 2 - .10; ball(H, (.27, yb + .075, mz), (.115, .058, .30), metal((.40, .39, .38), .42), 24 if fine else 10, 12 if fine else 6, .7)
+        H0, H = H, Part("exhaust")  # the exhaust is its own piece: it hangs on rubber and shakes with the engine
+        e = [(.24, yb + .10, zf - .55), (.22, yb + .06, zf - .95), (.26, yb + .06, (zf + zr) / 2), (.27, yb + .07, zr + .45), (.27, R + .11, zr + .05), (ex["x"] * .95, yb + .12, zr - .45), (ex["x"], ex["y"], -L2 + .22)]; S["_exhaust_pivot"] = [0.0, float(yb + .10), float(zf - .55)]; tube(H, catmull(e, 6), .024, metal((.36, .34, .32), .45), 12 if fine else 6); mz = (zf + zr) / 2 - .10; ball(H, (.27, yb + .075, mz), (.115, .058, .30), metal((.40, .39, .38), .42), 24 if fine else 10, 12 if fine else 6, .7)
         if ex.get("tips", 1): tz = ex.get("z", -L2 + .14); [lathe(H, [(ex["r"] - .004, .20), (ex["r"] - .004, .004), (ex["r"], 0), (ex["r"] + .004, .004), (ex["r"] + .003, .22)], (ex["x"] + (i - (ex["tips"] - 1) / 2) * ex["r"] * 2.5, ex["y"], tz), Zf, ex.get("lk", CHR), 28 if fine else 10) for i in range(ex["tips"])]
+    if not ev:
+        for z_ in (zr - .45, (zf + zr) / 2 - .5) if fine else ():  # rubber hangers from the floor
+            for x_ in (.27,): cyl(H, (x_, yb + .10, z_), (x_, yb + .20, z_), .008, RUB, 8); torus(H, (x_, yb + .15, z_), Xl, .018, .006, RUB, 16, 6)
+        H.both(); S["_exhaust"] = H; H = H0
     H.both(); p.ext(H); [box(p, (0, y, z), (fx, .035, .03), IRON, None, .006) for y, z in ((fy, L2 - .30 - S.get("railf", .22) + .22), (yb + .06, zf - .55), (yb + .06, zr + .60), (fy + .02, -L2 + .30))]
     if not S.get("fwd") and not ev: cyl(p, (0, R - .02, zf - .85), (0, R + .01, zr + .14), .036, IRON, n * 2); ball(p, (0, R, zr), (.13, .125, .14), IRON, 28 if fine else 10, 14 if fine else 6); lathe(p, [(.105, 0), (.110, .006), (.09, .022), (0, .03)], (0, R, zr - .12), -Zf, IRON, n * 2)
     if not ev: tk = np.array([0, max(yb + .15, S.get("_tank", 0)), zr - .62 if L2 + zr > .95 else zr + .5]); box(p, tk, (.36, .09, .22), metal((.33, .33, .34), .5), None, .03); [box(p, tk + (s * .2, -.092, 0), (.02, .004, .24), IRON) for s in (-1, 1)]

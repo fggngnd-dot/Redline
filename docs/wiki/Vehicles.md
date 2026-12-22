@@ -49,6 +49,12 @@ Write its spec in `tools/cars/oneoffs/specs_*.py` and its driving numbers in `ca
 `build.py --pack`, copy the packs to `assets/cars/<slug>/` and run `catalogue.py` (it writes
 `game/src/OneOffCars.inc`). The slug must be the maker and name, lower case with dashes, so The Collection finds it.
 
+Before it goes in, run `check_fit.py`: it sweeps each tyre through full lock, bump and droop (the cars'
+own `tools/cars/check_wheels.py`) using the car's steering lock and suspension travel from `wheelfit.json`.
+Each one-off's `.json` also carries `pivots` (`engine` about its crank, `exhaust` at its front hanger: both are
+separate meshes that shake) and `points` (`tow_front`, `tow_rear`, four `jack_points`, plus `hitch` and `winch`
+where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
+
 ## Adding a car
 
 1. Add its shape and details in `game/src/CarModels.cpp` (or a Blender design in `tools/cars/designs/`

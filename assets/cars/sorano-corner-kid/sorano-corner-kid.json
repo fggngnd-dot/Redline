@@ -19,12 +19,12 @@
  "clearance": 0.11,
  "box": [
   [
-   -0.9176,
+   -0.9149,
    0.1124,
-   -2.0425
+   -2.0432
   ],
   [
-   0.9175,
+   0.9149,
    1.305,
    2.0631
   ]
@@ -42,7 +42,7 @@
  "hinges": {
   "door": {
    "pivot": [
-    0.8330333042144775,
+    0.8330433177947998,
     0.6,
     0.645
    ],
@@ -93,26 +93,90 @@
    "openDegrees": 170
   }
  },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.45592571377508706,
+   1.325
+  ],
+  "exhaust": [
+   0.0,
+   0.21000000000000002,
+   0.6949999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.22999999999999998,
+    2.0044925212860107
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.22999999999999998,
+    2.00449275970459
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.715,
+    0.13,
+    0.7229999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.715,
+    0.13,
+    0.7229999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.715,
+    0.13,
+    -0.8029999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.715,
+    0.13,
+    -0.8029999999999999
+   ]
+  }
+ ],
  "triangles": {
   "near": {
-   "body": 364408,
+   "body": 356348,
    "glass": 37600,
-   "door_left": 49062,
-   "door_right": 49062,
+   "engine": 7078,
+   "exhaust": 4176,
+   "door_left": 49070,
+   "door_right": 49070,
    "glass_door_left": 7620,
    "glass_door_right": 7620,
-   "hood": 51932,
-   "trunk": 28916,
+   "hood": 51924,
+   "trunk": 29058,
    "steering": 3192,
-   "wheel_front": 38608,
-   "wheel_rear": 38608,
+   "wheel_front": 38844,
+   "wheel_rear": 38844,
    "brake_front": 3184,
    "brake_rear": 3184
   },
   "light": {
-   "body": 57841,
+   "body": 57833,
    "glass": 15680,
-   "far": 3776,
+   "far": 3777,
    "wheel_front": 7192,
    "wheel_front_far": 698,
    "wheel_rear": 7192,
@@ -121,6 +185,6 @@
    "brake_rear": 664
   }
  },
- "trianglesUpClose": 766580,
- "movingParts": 15
+ "trianglesUpClose": 770868,
+ "movingParts": 17
 }

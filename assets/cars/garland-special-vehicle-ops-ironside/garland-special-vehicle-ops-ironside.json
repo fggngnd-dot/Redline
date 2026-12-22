@@ -42,7 +42,7 @@
  "hinges": {
   "door_front": {
    "pivot": [
-    0.8967122840881347,
+    0.8967184829711914,
     0.6,
     0.7100000000000002
    ],
@@ -55,7 +55,7 @@
   },
   "door_rear": {
    "pivot": [
-    0.899461727142334,
+    0.8994681644439697,
     0.6,
     -0.25
    ],
@@ -106,20 +106,84 @@
    "openDegrees": 170
   }
  },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5247541597751063,
+   1.33
+  ],
+  "exhaust": [
+   0.0,
+   0.26,
+   0.9500000000000002
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.3500000000000001,
+    2.24723219871521
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.3500000000000001,
+    2.247232437133789
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.78,
+    0.18,
+    0.9450000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.78,
+    0.18,
+    0.9450000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.78,
+    0.18,
+    -0.69
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.78,
+    0.18,
+    -0.69
+   ]
+  }
+ ],
  "triangles": {
   "near": {
-   "body": 377151,
+   "body": 363983,
    "glass": 21166,
-   "door_front_left": 28756,
-   "door_front_right": 28756,
-   "door_rear_left": 25222,
-   "door_rear_right": 25222,
+   "engine": 12974,
+   "exhaust": 4176,
+   "door_front_left": 28878,
+   "door_front_right": 28878,
+   "door_rear_left": 25267,
+   "door_rear_right": 25267,
    "glass_door_front_left": 5436,
    "glass_door_front_right": 5436,
    "glass_door_rear_left": 6288,
    "glass_door_rear_right": 6288,
    "hood": 33892,
-   "trunk": 35658,
+   "trunk": 35752,
    "steering": 2784,
    "wheel_front": 35813,
    "wheel_rear": 35813,
@@ -127,9 +191,9 @@
    "brake_rear": 3184
   },
   "light": {
-   "body": 57881,
+   "body": 57878,
    "glass": 16310,
-   "far": 3832,
+   "far": 3831,
    "wheel_front": 4634,
    "wheel_front_far": 698,
    "wheel_rear": 4634,
@@ -138,6 +202,6 @@
    "brake_rear": 664
   }
  },
- "trianglesUpClose": 758043,
- "movingParts": 19
+ "trianglesUpClose": 762453,
+ "movingParts": 21
 }

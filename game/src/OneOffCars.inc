@@ -16,6 +16,7 @@
         d.physics.finalDrive = 3.55f; d.physics.gearRatios = {2.92f, 1.77f, 1.29f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 12;
         d.physics.centerOfMassHeight = 0.44f; d.physics.centerOfMassForward = -0.02f; d.physics.frontSpringHz = 1.55f; d.physics.rearSpringHz = 1.65f; d.physics.brakeTorque = 2100.0f;
         d.physics.dragCoefficient = 0.36f; d.physics.frontalArea = 1.75f; d.physics.frontGrip = 0.92f; d.physics.rearGrip = 0.9f;
+        d.physics.suspensionTravel = 0.143f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Lakefront Special (1957)
@@ -35,6 +36,7 @@
         d.physics.finalDrive = 3.36f; d.physics.gearRatios = {3.97f, 2.55f, 1.55f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.58f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.05f; d.physics.rearSpringHz = 1.1f; d.physics.brakeTorque = 2500.0f;
         d.physics.dragCoefficient = 0.48f; d.physics.frontalArea = 2.55f; d.physics.frontGrip = 0.82f; d.physics.rearGrip = 0.82f;
+        d.physics.suspensionTravel = 0.275f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // The Ward Boss (1955)
@@ -54,6 +56,7 @@
         d.physics.finalDrive = 3.55f; d.physics.gearRatios = {3.82f, 2.63f, 1.45f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.62f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.05f; d.physics.rearSpringHz = 1.1f; d.physics.brakeTorque = 2400.0f;
         d.physics.dragCoefficient = 0.5f; d.physics.frontalArea = 2.65f; d.physics.frontGrip = 0.8f; d.physics.rearGrip = 0.8f;
+        d.physics.suspensionTravel = 0.265f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Gilt Coast Cabriolet (1959)
@@ -73,6 +76,7 @@
         d.physics.finalDrive = 2.94f; d.physics.gearRatios = {3.97f, 2.55f, 1.55f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.55f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.05f; d.physics.rearSpringHz = 1.1f; d.physics.brakeTorque = 2500.0f;
         d.physics.dragCoefficient = 0.5f; d.physics.frontalArea = 2.45f; d.physics.frontGrip = 0.82f; d.physics.rearGrip = 0.82f;
+        d.physics.suspensionTravel = 0.275f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // The Magnificent (1953)
@@ -92,6 +96,7 @@
         d.physics.finalDrive = 3.54f; d.physics.gearRatios = {3.82f, 2.63f, 1.45f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.58f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.05f; d.physics.rearSpringHz = 1.1f; d.physics.brakeTorque = 2400.0f;
         d.physics.dragCoefficient = 0.52f; d.physics.frontalArea = 2.5f; d.physics.frontGrip = 0.8f; d.physics.rearGrip = 0.8f;
+        d.physics.suspensionTravel = 0.265f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // The Night Mayor (1968)
@@ -111,6 +116,7 @@
         d.physics.finalDrive = 2.94f; d.physics.gearRatios = {2.48f, 1.48f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.58f; d.physics.centerOfMassForward = 0.12f; d.physics.frontSpringHz = 1.3f; d.physics.rearSpringHz = 1.35f; d.physics.brakeTorque = 2900.0f;
         d.physics.dragCoefficient = 0.47f; d.physics.frontalArea = 2.4f; d.physics.frontGrip = 0.9f; d.physics.rearGrip = 0.9f;
+        d.physics.suspensionTravel = 0.207f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Hustle Street Hustler (1976)
@@ -125,11 +131,12 @@
         d.paints = {glm::vec3(0.949f, 0.6627f, 0.0f)}; d.metallicShare = 0.0f;
         d.driverHips = {0.36f, 0.45f, -0.1f}; d.rearSeatZ = 0.0f; d.hasRearSeat = false;
         d.tailpipes = {glm::vec3(0.4f, 0.22f, -2.41f), glm::vec3(-0.4f, 0.22f, -2.41f)};
-        d.hinges = {{"door", {0.8725f, 0.6f, 0.61f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 0.9054f, 0.81f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.9089f, -1.57f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.37f, 0.86f, 0.16f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.8726f, 0.6f, 0.61f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 0.9054f, 0.81f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.9089f, -1.57f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.37f, 0.86f, 0.16f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1470.0f; d.physics.engineTorque = 690.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 6500.0f; d.physics.shiftUpRpm = 6100.0f; d.physics.shiftDownRpm = 3000.0f;
         d.physics.finalDrive = 4.1f; d.physics.gearRatios = {2.52f, 1.52f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.52f; d.physics.centerOfMassForward = 0.06f; d.physics.frontSpringHz = 1.35f; d.physics.rearSpringHz = 1.35f; d.physics.brakeTorque = 2300.0f;
         d.physics.dragCoefficient = 0.46f; d.physics.frontalArea = 2.1f; d.physics.frontGrip = 0.88f; d.physics.rearGrip = 1.05f;
+        d.physics.suspensionTravel = 0.196f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Linkin' Park Ghost (1966)
@@ -149,6 +156,7 @@
         d.physics.finalDrive = 2.8f; d.physics.gearRatios = {2.46f, 1.46f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.55f; d.physics.centerOfMassForward = 0.12f; d.physics.frontSpringHz = 1.1f; d.physics.rearSpringHz = 1.15f; d.physics.brakeTorque = 2700.0f;
         d.physics.dragCoefficient = 0.46f; d.physics.frontalArea = 2.45f; d.physics.frontGrip = 0.84f; d.physics.rearGrip = 0.84f;
+        d.physics.suspensionTravel = 0.265f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // The Fireball (1970)
@@ -168,6 +176,7 @@
         d.physics.finalDrive = 3.23f; d.physics.gearRatios = {2.45f, 1.45f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.52f; d.physics.centerOfMassForward = 0.14f; d.physics.frontSpringHz = 1.45f; d.physics.rearSpringHz = 1.45f; d.physics.brakeTorque = 2700.0f;
         d.physics.dragCoefficient = 0.29f; d.physics.frontalArea = 2.1f; d.physics.frontGrip = 0.92f; d.physics.rearGrip = 0.94f;
+        d.physics.suspensionTravel = 0.198f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Ironside (1981)
@@ -187,6 +196,7 @@
         d.physics.finalDrive = 3.08f; d.physics.gearRatios = {2.52f, 1.52f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.55f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.45f; d.physics.rearSpringHz = 1.45f; d.physics.brakeTorque = 2700.0f;
         d.physics.dragCoefficient = 0.44f; d.physics.frontalArea = 2.2f; d.physics.frontGrip = 0.92f; d.physics.rearGrip = 0.92f;
+        d.physics.suspensionTravel = 0.188f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Tangle Taxi (1974)
@@ -206,6 +216,7 @@
         d.physics.finalDrive = 3.31f; d.physics.gearRatios = {2.52f, 1.52f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::Inline6; d.cylinders = 6;
         d.physics.centerOfMassHeight = 0.62f; d.physics.centerOfMassForward = 0.08f; d.physics.frontSpringHz = 1.2f; d.physics.rearSpringHz = 1.25f; d.physics.brakeTorque = 2300.0f;
         d.physics.dragCoefficient = 0.48f; d.physics.frontalArea = 2.45f; d.physics.frontGrip = 0.82f; d.physics.rearGrip = 0.82f;
+        d.physics.suspensionTravel = 0.223f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Marcade Flyer (1964)
@@ -225,6 +236,7 @@
         d.physics.finalDrive = 4.0f; d.physics.gearRatios = {3.0f, 2.02f, 1.52f, 1.23f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 12;
         d.physics.centerOfMassHeight = 0.4f; d.physics.centerOfMassForward = -0.04f; d.physics.frontSpringHz = 1.75f; d.physics.rearSpringHz = 1.85f; d.physics.brakeTorque = 1900.0f;
         d.physics.dragCoefficient = 0.37f; d.physics.frontalArea = 1.55f; d.physics.frontGrip = 0.98f; d.physics.rearGrip = 0.97f;
+        d.physics.suspensionTravel = 0.121f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // South Shoar Sleeper (1984)
@@ -239,11 +251,12 @@
         d.paints = {glm::vec3(0.4314f, 0.4314f, 0.4078f)}; d.metallicShare = 0.0f;
         d.driverHips = {0.345f, 0.47f, -0.06f}; d.rearSeatZ = -0.84f; d.hasRearSeat = true;
         d.tailpipes = {glm::vec3(0.5f, 0.22f, -2.31f), glm::vec3(-0.5f, 0.22f, -2.31f)};
-        d.hinges = {{"door_front", {0.8206f, 0.6f, 0.77f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"door_rear", {0.8237f, 0.6f, -0.21f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 0.8612f, 0.95f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8723f, -1.53f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.345f, 0.855f, 0.16f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door_front", {0.8206f, 0.6f, 0.77f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"door_rear", {0.8238f, 0.6f, -0.21f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 0.8612f, 0.95f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8723f, -1.53f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.345f, 0.855f, 0.16f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1430.0f; d.physics.engineTorque = 640.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 7500.0f; d.physics.shiftUpRpm = 7000.0f; d.physics.shiftDownRpm = 3500.0f;
         d.physics.finalDrive = 3.7f; d.physics.gearRatios = {3.29f, 1.98f, 1.38f, 1.0f, 0.78f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::Inline6; d.cylinders = 6;
         d.physics.centerOfMassHeight = 0.49f; d.physics.centerOfMassForward = 0.08f; d.physics.frontSpringHz = 1.7f; d.physics.rearSpringHz = 1.7f; d.physics.brakeTorque = 2700.0f;
         d.physics.dragCoefficient = 0.39f; d.physics.frontalArea = 1.95f; d.physics.frontGrip = 1.0f; d.physics.rearGrip = 1.02f;
+        d.physics.suspensionTravel = 0.136f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Corner Kid (1993)
@@ -263,6 +276,7 @@
         d.physics.finalDrive = 4.4f; d.physics.gearRatios = {3.23f, 2.11f, 1.46f, 1.11f, 0.85f}; d.physics.drive = DriveLayout::FrontWheel; d.sound = EngineSound::Inline4; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.46f; d.physics.centerOfMassForward = 0.26f; d.physics.frontSpringHz = 1.9f; d.physics.rearSpringHz = 2.0f; d.physics.brakeTorque = 2100.0f;
         d.physics.dragCoefficient = 0.34f; d.physics.frontalArea = 1.85f; d.physics.frontGrip = 1.02f; d.physics.rearGrip = 1.0f;
+        d.physics.suspensionTravel = 0.119f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Last Run (1999)
@@ -282,6 +296,7 @@
         d.physics.finalDrive = 3.82f; d.physics.gearRatios = {3.58f, 2.02f, 1.35f, 0.98f, 0.69f}; d.physics.drive = DriveLayout::FrontWheel; d.sound = EngineSound::Inline4; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.51f; d.physics.centerOfMassForward = 0.24f; d.physics.frontSpringHz = 1.45f; d.physics.rearSpringHz = 1.5f; d.physics.brakeTorque = 2000.0f;
         d.physics.dragCoefficient = 0.33f; d.physics.frontalArea = 2.05f; d.physics.frontGrip = 0.94f; d.physics.rearGrip = 0.94f;
+        d.physics.suspensionTravel = 0.158f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Northern Ghost (1988)
@@ -289,7 +304,7 @@
         d.make = "Voltaic Prototype Shop"; d.model = "Northern Ghost"; d.slug = "voltaic-prototype-shop-northern-ghost"; d.year = 1988; d.oneOff = true;
         d.style = BodyStyle::Coupe; d.twoDoors = true; d.convertible = false; d.bed = false;
         d.length = 4.31f; d.width = 1.76f; d.roofHeight = 1.28f; d.frontOverhang = 0.84f; d.wheelbase = 2.51f;
-        d.wheelRadius = 0.3f; d.tyreWidth = 0.17f; d.rimRadius = 0.19f; d.frontTrack = 1.47f; d.rearTrack = 1.19f; d.rearWheelRadius = 0.3f;
+        d.wheelRadius = 0.3f; d.tyreWidth = 0.17f; d.rimRadius = 0.19f; d.frontTrack = 1.47f; d.rearTrack = 1.17f; d.rearWheelRadius = 0.3f;
         d.clearance = 0.13f; d.bumperFront = 0.1915f; d.bumperRear = 0.3143f; d.beltFront = 0.7833f; d.beltRear = 0.8211f;
         d.noseHeight = 0.5889f; d.cowlHeight = 0.8283f; d.deckHeight = 0.8377f; d.tailHeight = 0.8177f;
         d.windshieldBase = 1.06f; d.roofFront = 1.94f; d.roofBack = 2.96f; d.backlightBase = 4.0f; d.tumblehome = 0.7143f;
@@ -301,6 +316,7 @@
         d.physics.finalDrive = 10.95f; d.physics.gearRatios = {1.0f}; d.physics.drive = DriveLayout::FrontWheel; d.sound = EngineSound::Electric; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.42f; d.physics.centerOfMassForward = 0.12f; d.physics.frontSpringHz = 1.45f; d.physics.rearSpringHz = 1.45f; d.physics.brakeTorque = 2000.0f;
         d.physics.dragCoefficient = 0.19f; d.physics.frontalArea = 1.8f; d.physics.frontGrip = 0.9f; d.physics.rearGrip = 0.9f;
+        d.physics.suspensionTravel = 0.158f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // The Millennial (2000)
@@ -320,6 +336,7 @@
         d.physics.finalDrive = 9.2f; d.physics.gearRatios = {1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::Electric; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.45f; d.physics.centerOfMassForward = 0.04f; d.physics.frontSpringHz = 1.6f; d.physics.rearSpringHz = 1.65f; d.physics.brakeTorque = 2500.0f;
         d.physics.dragCoefficient = 0.26f; d.physics.frontalArea = 2.15f; d.physics.frontGrip = 1.0f; d.physics.rearGrip = 1.0f;
+        d.physics.suspensionTravel = 0.157f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Pemberton Bespoke (2019)
@@ -334,11 +351,12 @@
         d.paints = {glm::vec3(0.8314f, 0.6863f, 0.2157f)}; d.metallicShare = 1.0f;
         d.driverHips = {0.36f, 0.34f, -0.3f}; d.rearSeatZ = 0.0f; d.hasRearSeat = false;
         d.tailpipes = {glm::vec3(0.2f, 0.4f, -2.41f), glm::vec3(-0.2f, 0.4f, -2.41f)};
-        d.hinges = {{"door", {0.9254f, 0.6f, 0.65f}, {0.0f, -1.0f, 0.0f}, 60.0f}, {"hood", {0.0f, 0.7614f, 1.03f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8497f, -0.93f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.36f, 0.7f, -0.04f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.9258f, 0.6f, 0.65f}, {0.0f, -1.0f, 0.0f}, 60.0f}, {"hood", {0.0f, 0.7614f, 1.03f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8497f, -0.93f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.36f, 0.7f, -0.04f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1780.0f; d.physics.engineTorque = 1000.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 8200.0f; d.physics.shiftUpRpm = 7800.0f; d.physics.shiftDownRpm = 4300.0f;
         d.physics.finalDrive = 3.1f; d.physics.gearRatios = {3.42f, 2.35f, 1.77f, 1.4f, 1.12f, 0.88f, 0.69f}; d.physics.drive = DriveLayout::AllWheel; d.sound = EngineSound::V8; d.cylinders = 12;
         d.physics.centerOfMassHeight = 0.4f; d.physics.centerOfMassForward = -0.12f; d.physics.frontSpringHz = 2.1f; d.physics.rearSpringHz = 2.2f; d.physics.brakeTorque = 3900.0f;
         d.physics.dragCoefficient = 0.36f; d.physics.frontalArea = 2.05f; d.physics.frontGrip = 1.1f; d.physics.rearGrip = 1.14f;
+        d.physics.suspensionTravel = 0.086f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Stockyard Bull (1972)
@@ -353,11 +371,12 @@
         d.paints = {glm::vec3(0.4784f, 0.1216f, 0.0784f)}; d.metallicShare = 0.0f;
         d.driverHips = {0.38f, 0.8f, 0.12f}; d.rearSeatZ = 0.0f; d.hasRearSeat = false;
         d.tailpipes = {glm::vec3(0.55f, 0.36f, -2.6f), glm::vec3(-0.55f, 0.36f, -2.6f)};
-        d.hinges = {{"door", {0.9698f, 0.6f, 1.02f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 1.0948f, 1.16f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"steering", {0.38f, 1.12f, 0.46f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.9699f, 0.6f, 1.02f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 1.0948f, 1.16f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"steering", {0.38f, 1.12f, 0.46f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1990.0f; d.physics.engineTorque = 515.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 4800.0f; d.physics.shiftUpRpm = 4400.0f; d.physics.shiftDownRpm = 1700.0f;
         d.physics.finalDrive = 3.73f; d.physics.gearRatios = {3.06f, 1.63f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.68f; d.physics.centerOfMassForward = 0.16f; d.physics.frontSpringHz = 1.4f; d.physics.rearSpringHz = 1.55f; d.physics.brakeTorque = 2600.0f;
         d.physics.dragCoefficient = 0.52f; d.physics.frontalArea = 2.85f; d.physics.frontGrip = 0.84f; d.physics.rearGrip = 0.84f;
+        d.physics.suspensionTravel = 0.207f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // The Snowbird (1979)
@@ -377,6 +396,7 @@
         d.physics.finalDrive = 4.1f; d.physics.gearRatios = {3.52f, 2.27f, 1.46f, 1.0f}; d.physics.drive = DriveLayout::AllWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.74f; d.physics.centerOfMassForward = 0.2f; d.physics.frontSpringHz = 1.55f; d.physics.rearSpringHz = 1.6f; d.physics.brakeTorque = 2900.0f;
         d.physics.dragCoefficient = 0.56f; d.physics.frontalArea = 3.1f; d.physics.frontGrip = 0.86f; d.physics.rearGrip = 0.86f;
+        d.physics.suspensionTravel = 0.163f; d.physics.maxSteerDegrees = 34.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Riverboat (1962)
@@ -391,11 +411,12 @@
         d.paints = {glm::vec3(0.1725f, 0.4314f, 0.5608f)}; d.metallicShare = 0.0f;
         d.driverHips = {0.31f, 0.58f, -0.05f}; d.rearSeatZ = -0.62f; d.hasRearSeat = true;
         d.tailpipes = {glm::vec3(0.5f, 0.62f, -2.16f), glm::vec3(-0.5f, 0.62f, -2.16f)};
-        d.hinges = {{"door", {0.7598f, 0.6f, 0.62f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 0.8866f, 0.92f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8739f, -1.26f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.31f, 0.885f, 0.2f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.7599f, 0.6f, 0.62f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"hood", {0.0f, 0.8866f, 0.92f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8739f, -1.26f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.31f, 0.885f, 0.2f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1130.0f; d.physics.engineTorque = 88.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 5600.0f; d.physics.shiftUpRpm = 5200.0f; d.physics.shiftDownRpm = 2300.0f;
         d.physics.finalDrive = 4.55f; d.physics.gearRatios = {4.1f, 2.33f, 1.5f, 1.05f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::Inline4; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.56f; d.physics.centerOfMassForward = -0.14f; d.physics.frontSpringHz = 1.35f; d.physics.rearSpringHz = 1.4f; d.physics.brakeTorque = 1700.0f;
         d.physics.dragCoefficient = 0.44f; d.physics.frontalArea = 1.95f; d.physics.frontGrip = 0.8f; d.physics.rearGrip = 0.8f;
+        d.physics.suspensionTravel = 0.186f; d.physics.maxSteerDegrees = 26.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Pullmine Parlor (1926)
@@ -415,6 +436,7 @@
         d.physics.finalDrive = 4.45f; d.physics.gearRatios = {3.2f, 1.85f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::Inline6; d.cylinders = 6;
         d.physics.centerOfMassHeight = 0.68f; d.physics.centerOfMassForward = -0.02f; d.physics.frontSpringHz = 1.3f; d.physics.rearSpringHz = 1.3f; d.physics.brakeTorque = 1900.0f;
         d.physics.dragCoefficient = 0.72f; d.physics.frontalArea = 2.55f; d.physics.frontGrip = 0.72f; d.physics.rearGrip = 0.72f;
+        d.physics.suspensionTravel = 0.177f; d.physics.maxSteerDegrees = 26.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Blew Island Runner (1931)
@@ -434,6 +456,7 @@
         d.physics.finalDrive = 4.07f; d.physics.gearRatios = {2.95f, 1.66f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.7f; d.physics.centerOfMassForward = 0.02f; d.physics.frontSpringHz = 1.25f; d.physics.rearSpringHz = 1.25f; d.physics.brakeTorque = 2100.0f;
         d.physics.dragCoefficient = 0.66f; d.physics.frontalArea = 2.75f; d.physics.frontGrip = 0.74f; d.physics.rearGrip = 0.74f;
+        d.physics.suspensionTravel = 0.189f; d.physics.maxSteerDegrees = 22.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }
     { // Old Post Courier (1948)
@@ -453,5 +476,6 @@
         d.physics.finalDrive = 4.11f; d.physics.gearRatios = {6.4f, 3.1f, 1.69f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::Inline6; d.cylinders = 6;
         d.physics.centerOfMassHeight = 0.82f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.4f; d.physics.rearSpringHz = 1.55f; d.physics.brakeTorque = 2400.0f;
         d.physics.dragCoefficient = 0.58f; d.physics.frontalArea = 3.1f; d.physics.frontGrip = 0.78f; d.physics.rearGrip = 0.78f;
+        d.physics.suspensionTravel = 0.147f; d.physics.maxSteerDegrees = 30.0f; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }

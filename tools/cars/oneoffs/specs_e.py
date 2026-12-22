@@ -14,10 +14,10 @@ def bull():
         # the bed: opening, inner walls, wheel boxes, an oak floor with steel strips
         zf, zr = float(c.z(d0)), float(c.z(d1)); xi, fl = .79, .69; c.take(lambda P, A: np.minimum(rrect([xi - P[:, 0], zf - P[:, 2], P[:, 2] - zr], .03), (A[:, 1] - .97))); top = float(c.ys(c.z(4.0))) - .008
         for P0, P1, u in (((xi, fl, zf), (xi, fl, zr), 0), ((xi, fl, zf), (0, fl, zf), 1), ((xi, fl, zr), (0, fl, zr), 1)):
-            P0, P1 = np.array(P0), np.array(P1); G = np.array([[P0 + (P1 - P0) * t + (0, k * (top - fl), 0) + (np.array([-1, 0, 0]) if not u else np.array([0, 0, -np.sign(P0[2] - (zf + zr) / 2)])) * (.012 * (abs(k - .5) < .18)) for t in np.linspace(0, 1, 30 if f else 3)] for k in np.linspace(0, 1, 13 if f else 2)]); s = Surf.grid(G); s.put(h, PNT); s.back(h, PNT)
+            P0, P1 = np.array(P0), np.array(P1); G = np.array([[P0 + (P1 - P0) * t + (0, (lambda q: q + k * (top - q))(fl + .26 * (u == 0) * (abs(P0[2] + (P1 - P0)[2] * t - c.S['zr']) < .44)) - fl, 0) + (np.array([-1, 0, 0]) if not u else np.array([0, 0, -np.sign(P0[2] - (zf + zr) / 2)])) * (.012 * (abs(k - .5) < .18)) for t in np.linspace(0, 1, 30 if f else 3)] for k in np.linspace(0, 1, 13 if f else 2)]); s = Surf.grid(G); s.put(h, PNT); s.back(h, PNT)
         n = 9
         for i in range(n): x = -.74 + 1.48 * i / (n - 1); box(c.lone, (x, fl - .012, (zf + zr) / 2), (.078, .012, (zf - zr) / 2 - .006), [OAK, WOOD, tone((.44, .29, .15))][i % 3], None, .002); box(c.lone, (x + .0925, fl + .001, (zf + zr) / 2), (.012, .003, (zf - zr) / 2 - .01), metal((.45, .44, .43), .45), None, .001) if i < n - 1 else None
-        box(h, (.69, fl + .10, c.S["zr"]), (.085, .10, .40), PNT, None, .03); [box(h, (.865, top + .009, z), (.022, .004, .035), BLK) for z in np.linspace(zf - .10, zr + .10, 4)]
+        box(h, (.695, fl + .13, c.S["zr"]), (.095, .13, .42), PNT, None, .03); [box(h, (.865, top + .009, z), (.022, .004, .035), BLK) for z in np.linspace(zf - .10, zr + .10, 4)]
         for a, b in (((.22, .99), (5.12, .99)),): c.side_line([a, b], .012, .006, metal((.62, .63, .65), .25))
         c.side_line([(.90 + .55, .50), (3.45, .50)], .010, .006, metal((.62, .63, .65), .25))
     def after(c):
@@ -230,6 +230,8 @@ def courier():
         fender(h, [(c.z(zr - .52), .43), (c.z(zr - .44), .64), (c.z(zr - .24), .84), (c.z(zr), .905), (c.z(zr + .28), .84), (c.z(zr + .48), .64), (c.z(zr + .58), .46)], [.80, .80, .80, .80, .80, .80, .80], .965, .050, [.03, .08, .11, .12, .11, .08, .04], PNT, f, PNT, .5)
         P = np.array([.70, .845, float(c.z(.30))]); round_lamp(h, P, .098, unit((.05, .06, 1)), bezel=CHR, fine=f, bz=.024, deep=.10); ball(h, P - (0, .008, .135), (.122, .118, .125), PNT, 32, 20); round_lamp(h, (.70, .64, float(c.z(.215))), .034, unit((.1, .1, 1)), IND, fine=f, deep=.03)
         for fr, y in ((True, .50), (False, .50)): x = np.linspace(-.93, .93, 41); s_ = 1 if fr else -1; loft(c.lone, [np.array([(a, y + b, s_ * (c.L2 - .035 - .10 * (abs(a) / .93) ** 3 + e)) for b, e in ((-.065, 0), (-.045, .018), (0, .026), (.045, .018), (.065, 0))]) for a in x], CHR, cap0=True, cap1=True, crease=40, flip=not fr)
+        ap = lambda P, A: np.minimum.reduce([np.abs(P[:, 0]) - .50, .76 - P[:, 1], P[:, 2] - c.z(1.40), c.z(.34) - P[:, 2]]); c.b = c.b.cut(lambda P, A: -ap(P, A))
+        prism(h, np.array([(c.z(.34), .44), (c.z(1.40), .44), (c.z(1.40), .765), (c.z(.34), .765)]), (.50, 0, 0), Zf, Yu, .004, BLK)  # the inner wing apron the tyre turns against
         P = np.array([.80, .80, -c.L2 + .12]); [drum_lamp(h, P, .045, -Zf, CHR, .07, f, TAIL)]; runningboard(c, 1.62, zr - .50, .42, .72, .94)
         for d_ in (2.62, 3.30, 3.98, 4.60): q, m = c.probe.line(c.probe.side, [(float(c.z(d_)), y) for y in np.linspace(.64 if d_ != 3.98 else 1.0, 1.74, 30)], .001); sweep(h, q, m, [(0, -.016), (.008, -.012), (.008, .012), (0, .016)], PNT, up=Zf); [bolt(h, q[i] + m[i] * .008, m[i], .0055, PNT) for i in range(1, 30, 3)] if f else None  # riveted straps
         c.side_line([(1.00, 1.06), (4.92, 1.06)], .012, .008, CHR)

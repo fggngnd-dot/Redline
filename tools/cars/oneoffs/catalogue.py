@@ -67,9 +67,13 @@ def entry(i, S, paint, metal, J):
         d.physics.finalDrive = {fl(m[5])}; d.physics.gearRatios = {{{q(*m[6])}}}; d.physics.drive = DriveLayout::{m[7]}; d.sound = EngineSound::{m[8]}; d.cylinders = {m[9]};
         d.physics.centerOfMassHeight = {fl(m[10])}; d.physics.centerOfMassForward = {fl(m[11])}; d.physics.frontSpringHz = {fl(m[12])}; d.physics.rearSpringHz = {fl(m[13])}; d.physics.brakeTorque = {fl(m[14])};
         d.physics.dragCoefficient = {fl(m[15])}; d.physics.frontalArea = {fl(m[16])}; d.physics.frontGrip = {fl(m[17])}; d.physics.rearGrip = {fl(m[18])};
+        d.physics.suspensionTravel = {fl(FIT[i]["suspensionTravel"])}; d.physics.maxSteerDegrees = {fl(FIT[i]["maxSteerDegrees"])}; // wheelfit.json: the tyres clear the body at full lock and bump
         list.push_back(std::move(d));
     }}
 '''
+
+
+FIT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "wheelfit.json")))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ wind-tunnel electric) are left out on purpose."""
 import numpy as np
 from kit import pch, sstep
 
+SHARP = .72   # round 3: every listed car's shoulders and roof edges a further 28 % tighter
+
 BOX = [(0, .950), (.10, .985), (.50, 1.0), (.82, .994), (1, .968)]
 # soft: shoulder radius kept (fraction); sq: added to the plan corners; lines: [(points (d, y), depth, up, down)] folds down the side;
 # hood: (half width, rise, slope) of the raised middle; arch: how square the arches are; glass: roof radius kept
@@ -29,9 +31,9 @@ E = {
 def apply(S):
     e = E.get(S["id"])
     if not e: return S
-    b, g = S["body"], S.get("gh"); b["soft"] = b.get("soft", .03) * e["soft"]; b["sq"] = tuple(q + e["sq"] for q in b["sq"]); b["pt"] = b.get("pt", 3.) + 1.0
+    b, g = S["body"], S.get("gh"); b["soft"] = b.get("soft", .03) * e["soft"] * SHARP; b["sq"] = tuple(q + e["sq"] for q in b["sq"]); b["pt"] = b.get("pt", 3.) + 1.0
     if "tuck" in e: b["tuck"] = e["tuck"]
-    if g: g["soft"] = g.get("soft", .035) * e["glass"]; g["bulge"] = .006; g["sq"] = tuple(q + .5 * e["sq"] for q in g.get("sq", (3.2, 3.))); g["rp"] = 3.2
+    if g: g["soft"] = g.get("soft", .035) * e["glass"] * SHARP; g["bulge"] = .006; g["sq"] = tuple(q + .5 * e["sq"] for q in g.get("sq", (3.2, 3.))); g["rp"] = 3.2
     if e.get("arch"):
         for k in ("af", "ar"): a = S.setdefault(k, {}); a["p"] = max(e["arch"], a.get("p", 0))
     old = b.get("disp"); L2 = S["L"] / 2; ln = [(pch(*np.array(p, float).T), p[0][0], p[-1][0], a, u, dn) for p, a, u, dn in e["lines"]]
