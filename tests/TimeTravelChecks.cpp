@@ -336,6 +336,25 @@ void there()
     }
 }
 
+// Only the game holds the world it leaves, so the old one is freed at the jump: nothing (weather, water,
+// lake ice, the census) may still read it afterwards.
+void letGo()
+{
+    std::printf("The old world is let go\n");
+    Simulation sim(shyTown(0));
+    sim.setWorld(city(1955)); // the only pointer to today's Shy Town goes here
+    const glm::vec3 feet = sim.player().feet();
+    SimInput in;
+    for (int i = 0; i < 240; ++i)
+        sim.update(in, Simulation::kStep);
+    const weather::WeatherHere here = sim.weather().at(feet);
+    check(std::isfinite(here.rainRate) && std::isfinite(here.wind.x), "the weather reads the new town", here.rainRate);
+    sim.setWorld(shyTown(0));
+    for (int i = 0; i < 240; ++i)
+        sim.update(in, Simulation::kStep);
+    check(std::isfinite(sim.weather().at(sim.player().feet()).rainRate), "and again on the way home");
+}
+
 // Up on the thrusters, out over the city and back down on its wheels.
 void flight()
 {
@@ -763,6 +782,7 @@ int main()
     streetChecks();
     carChecks();
     there();
+    letGo();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
     return g_failures ? 1 : 0;
