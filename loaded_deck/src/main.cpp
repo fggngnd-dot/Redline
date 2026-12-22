@@ -65,6 +65,7 @@ struct Options {
     float heat = 0.0f;      // --heat 0..100: how closely the house is watching
     float gas = -1.0f;       // --gas N: test drive, flat out for N seconds
     bool drive = false;      // --drive: start at the wheel of your van
+    int purses = -1; // --purses dollars: all the rivals start with that
     int cash = 200, debt = 25000;
     float pumps = -1.0f;     // --pumps N: in the pump room, the engineer N seconds into his round (0: alone)
     float ballast = 0.0f, drunk = 0.0f;
@@ -82,6 +83,9 @@ struct Options {
     float roomFor = -1.0f;
     bool den = false;        // --den: at its door
     bool title = false;      // --title: the first one
+    float soft = 0.45f;      // --soft how rough a wet wall is; 0: the engine's own
+    float bounce = 0.8f;     // --bounce brightest a bounced ray may be; 0: no limit
+    float lighter = 12.0f;   // --lighter metres: from where people wear the lighter clothes; 12: nowhere, until a quiet PC says 4 is worth it
     bool calm = false;       // --calm: no wind on anything, to see what it costs
     float tear = -1.0f;      // --tear seconds[,blade|roof|board]: the nearest sign goes, that long in
     std::string tears = "blade";
@@ -107,6 +111,7 @@ Options parse(int argc, char** argv)
         else if (is("--gas")) o.gas = float(std::atof(v));
         else if (is("--sit")) { o.sit = std::atoi(v); o.aboard = true; }
         else if (is("--cash")) o.cash = std::atoi(v);
+        else if (is("--purses")) o.purses = std::atoi(v);
         else if (is("--thin")) o.thin = float(std::atof(v));
         else if (is("--heat")) o.heat = float(std::atof(v));
         else if (is("--debt")) o.debt = std::atoi(v);
@@ -133,6 +138,9 @@ Options parse(int argc, char** argv)
         else if (is("--textures")) o.textures = std::atoi(v);
         else if (is("--dlss")) o.dlss = std::atoi(v);
         else if (a == "--calm") o.calm = true;
+        else if (is("--soft")) o.soft = float(std::atof(v));
+        else if (is("--bounce")) o.bounce = float(std::atof(v));
+        else if (is("--lighter")) o.lighter = float(std::atof(v));
         else if (a == "--drive") o.drive = true;
         else if (a == "--no-vsync") o.vsync = false;
         else if (a == "--ahead") o.ahead = true;
@@ -167,6 +175,7 @@ int main(int argc, char** argv)
     deck::People::registerTextures(textures);
     deck::rooms::Rooms::registerTextures(textures);
     deck::People people;
+    people.lighterFrom = opt.lighter;
     if (!people.load())
         return 2;
     deck::Kit kit;
@@ -279,6 +288,9 @@ int main(int argc, char** argv)
     night.heat = opt.heat;
     night.drunk = opt.drunk;
     deck::Aboard ship(kit, people, 1964);
+    if (opt.purses >= 0)
+        for (size_t i = 0; i < deck::kGamblers; ++i)
+            ship.rivals().habits().of(deck::Rival(i)).money = opt.purses;
     bool aboard = opt.aboard;
     if (aboard)
         ship.stand({opt.deckAt.x, 0.02f, opt.deckAt.y}, deck::radians(opt.deckAt.z), deck::radians(opt.deckAt.w));
@@ -763,6 +775,8 @@ int main(int argc, char** argv)
             return keep <= 0.0f;
         });
         renderer.shadowsEnabled = env.sunIntensity > 0.002f;
+        renderer.bounceLimit = opt.bounce;
+        renderer.wetWallRoughness = opt.soft;
         renderer.sceneProbe = !aboard || !ship.inCabin(); // small room, bare bulb: the probe smears it over the walls
         lap("lists");
         if (sound) {

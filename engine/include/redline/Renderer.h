@@ -406,6 +406,12 @@ public:
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
     float bounceLight = 1.0f;
+    // The brightest a bounce ray may bring back (0 = no limit). In a dim room lit by bare
+    // bulbs the odd ray that finds one leaves a bright speck on the wall.
+    float bounceLimit = 0.0f;
+    // How rough the film of water on a wet wall leaves it (0 = the usual 0.12, nearly a mirror).
+    // Rougher spreads the glints along ridges (corrugated iron), too thin otherwise for DLSS to follow.
+    float wetWallRoughness = 0.0f;
     // Weathering on outside walls and pavement: rain streaks, stains, grit,
     // street dirt along the bottom of walls. grimeLayer is the texture layer
     // holding the masks (set by the game; -1 = none), grime its strength.

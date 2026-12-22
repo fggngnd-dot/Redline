@@ -36,7 +36,13 @@ public:
     void ride(float dt, const Weather& weather) { m_ship.setSea(weather.sea); m_ship.step(dt); } // while you're elsewhere
     glm::vec3 worldAt(const glm::vec3& p) const { return stage().world(p); }
 
-    void sit(int table) { m_at = table; m_lean = 0.0f; }
+    void sit(int table)
+    {
+        m_at = table;
+        m_lean = 0.0f;
+        if (table >= 0 && size_t(table) < m_tables.size() && m_tables[size_t(table)] && m_tables[size_t(table)]->spot().thing == hall::Thing::Stud)
+            m_feet->teleport(cabin::kIn); // that one's through a door
+    }
     void glance(glm::vec2 pointer) { m_glance = pointer; m_glancing = true; } // for pictures: Q held down
     void below(); // straight into the pump room
     void setBallast(float b) { m_ship.setBallast(b); }

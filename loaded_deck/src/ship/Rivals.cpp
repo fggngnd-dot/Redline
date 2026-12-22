@@ -209,6 +209,8 @@ void Rivals::settle(size_t i, Night& night)
         }
         return;
     }
+    if (b.state == State::Gone)
+        return; // home on the launch, for tonight
     if (m_habits.of(r).gone && b.state != State::Leave) {
         depart(i);
         b.state = State::Leave;

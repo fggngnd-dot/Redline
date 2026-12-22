@@ -49,7 +49,7 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
-    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength
+    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength, w: brightest a bounce ray brings (0 = no limit)
     float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gWind;            // weather (look step 12): xy wind over the ground (m/s), z rain 0..1, w grass cards' texture layer
     float4 gStorm;           // weather here: x storm severity, y towering cloud, z stratus deck, w lightning flash
@@ -78,7 +78,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w spare
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w a wet wall's roughness (0 = the usual)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
@@ -2756,7 +2756,7 @@ LitOut LitPS(LitVSOut i)
         }
     } else {
         albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
-        roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
+        roughness = lerp(roughness, min(roughness, plant ? 0.45 : wall && gUpscale.w > 0.0 ? gUpscale.w : 0.12), wet);
         mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
     }
 
@@ -3056,7 +3056,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             if (dd <= 0.0) continue;
             float behind = c.w - gNearPlane / dd;
             if (behind > 0.05 && behind < 1.5) {
-                gathered += tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                float3 lit = tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                float peak = max(lit.r, max(lit.g, lit.b));
+                gathered += gBounce.w > 0.0 && peak > gBounce.w ? lit * (gBounce.w / peak) : lit;
                 break;
             }
         }

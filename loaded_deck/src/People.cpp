@@ -148,6 +148,11 @@ bool People::load()
             good = false;
             return;
         }
+        CharacterLook lighter = look; // the same clothes with fewer triangles, for a few metres away
+        for (std::string& garment : lighter.outfit)
+            garment += "_far";
+        if (!sandbox::loadHumanBody(*b.rig, lighter, b.middle, &error))
+            b.middle = b.full;
         b.light = sandbox::simplifyBody(b.full, height, 0.045f);
         sandbox::appendSkinned(b.light, lightHair);
     };
@@ -223,6 +228,7 @@ void People::upload()
             m_umbrella[shape][kind] = std::make_unique<redline::Mesh>(tokyo::blownUmbrella(kind, shape));
     for (Body& b : m_bodies) {
         b.fullMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.full));
+        b.middleMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.middle));
         b.lightMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(b.light));
     }
 }
@@ -279,11 +285,12 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
     m_bones.assign(BoneCount, glm::mat4(1.0f));
     for (size_t k = 0; k < size_t(BoneCount); ++k)
         m_bones[k] = turn * glm::translate(glm::mat4(1.0f), world[k].position - anchor) * glm::mat4_cast(world[k].rotation);
-    const bool near = glm::distance(s.world(anchor), eye) < 12.0f;
-    const redline::SkinnedMeshData& skin = near ? b.full : b.light;
+    const float away = glm::distance(s.world(anchor), eye);
+    const bool near = away < 12.0f, close = away < lighterFrom;
+    const redline::SkinnedMeshData& skin = close ? b.full : near ? b.middle : b.light;
     sandbox::restHair(skin, m_bones);
     redline::MeshInstance i;
-    i.mesh = near ? b.fullMesh.get() : b.lightMesh.get();
+    i.mesh = close ? b.fullMesh.get() : near ? b.middleMesh.get() : b.lightMesh.get();
     i.position = s.world(anchor);
     i.bones = redline::appendBonePalette(skin, m_bones, *s.bones);
     i.bounds = redline::poseBounds(m_bones, i.position, 0.45f);

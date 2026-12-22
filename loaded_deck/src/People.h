@@ -51,6 +51,7 @@ class People {
 public:
     // Before TextureLibrary::build.
     static void registerTextures(redline::TextureLibrary& lib);
+    float lighterFrom = 4.0f; // metres: clothes with fewer triangles from here to 12
     bool load(); // builds every body, a few seconds on all cores
     void upload();
     // down: which way things fall in the stage's frame (people stand up against it).
@@ -60,8 +61,8 @@ public:
 private:
     struct Body {
         std::unique_ptr<redline::physics::HumanoidRig> rig;
-        redline::SkinnedMeshData full, light;
-        std::unique_ptr<redline::Mesh> fullMesh, lightMesh;
+        redline::SkinnedMeshData full, middle, light;
+        std::unique_ptr<redline::Mesh> fullMesh, middleMesh, lightMesh;
     };
     std::vector<Body> m_bodies;
     std::unique_ptr<redline::Mesh> m_umbrella[3][4]; // whole, inside out, broken; oiled paper, two; black cloth; a lady's
