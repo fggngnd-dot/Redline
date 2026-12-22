@@ -23,6 +23,7 @@ N = np.array([0.766, 0.643, 0.0])      # out of the arm's outer side (the back o
 Z = np.array([0.0, 0.0, 1.0])          # forward (the thumb side)
 SHOULDER = np.array([176.0, 1440.0, -22.0])
 WRIST = 565.0
+NAILS, JOINTS = [], {}                 # filled by hand() and muscles(): (middle, axes, radii); finger joints by name
 
 TRUNK = np.array([                     # y, front, back, half width, widest at z, squareness front, back
     [1560,  78, -112, 146, -20, 2.2, 2.3],
@@ -124,6 +125,7 @@ def muscles(s):
     for i, p in enumerate(toes):
         t(p, k=6 if i == 0 else 3.6)
         q = np.array(p[2]); b(q[:3] + [0, 0.62 * q[3], 2], (0.74 * q[3], 2.2, 0.72 * q[3]), k=0.8, turn=(16, 0, 0))   # nail
+        NAILS.append((q[:3] + [0, 0.62 * q[3], 2], np.eye(3), (0.74 * q[3], 2.2, 0.72 * q[3])))
     b((58, 2, 40), (30, 17, 46), k=18, mode=CARVE)                                                         # arch
     s.plane((0, 0, 0), (0, -1, 0), k=7)
     # ---- hollows
@@ -152,6 +154,7 @@ def hand(s):
             way = np.array([math.cos(ang), math.sin(math.radians(fan)), -math.sin(ang)])
             up = np.array([math.sin(ang), 0, math.cos(ang)])
             r0, r1 = r * (1.0, 0.93, 0.86)[j], r * (0.95, 0.89, 0.80)[j]
+            JOINTS["f%d-%d" % (i + 2, j + 1)] = np.array(P(*q))
             e = q + way * (n - (r1 if j == 2 else 0))
             t([P(*q, r0 * 0.98), P(*(q * 0.5 + e * 0.5), r0 * 0.93), P(*e, r1)], k=5)
             b(P(*(q * 0.5 + e * 0.5 - up * r0 * 0.30)), (n * 0.44, r0 * 0.80, r0 * 0.88), k=6,             # soft pad under each bone
@@ -161,12 +164,17 @@ def hand(s):
             else:
                 R = np.column_stack([T @ np.array([way[0], way[2], way[1]]), T @ np.array([up[0], up[2], 0]), Z])
                 b(P(*(e - way * 1.0 + up * r1 * 0.72)), (r1 * 1.12, 2.0, r1 * 0.86), k=0.7, turn=R)        # nail
+                NAILS.append((np.array(P(*(e - way * 1.0 + up * r1 * 0.72))), R, (r1 * 1.12, 2.0, r1 * 0.86)))
+                JOINTS["f%d-4" % (i + 2)] = np.array(P(*e))
             q = e
     # thumb
+    for j, q in enumerate(((14, 14, -4), (60, 46, -14), (93, 59, -19), (116, 67, -23))): JOINTS["f1-%d" % (j + 1)] = np.array(P(*q))
     t([P(14, 14, -4, 12), P(38, 32, -10, 12.5), P(60, 46, -14, 11.5)], k=11)
     t([P(60, 46, -14, 11.2), P(78, 53, -17, 9.8), P(93, 59, -19, 10.2)], k=5)
     t([P(93, 59, -19, 10), P(106, 64, -21, 9.8), P(116, 67, -23, 7.6)], k=4)
-    b(P(110, 70.5, -16.5), (8.6, 2.2, 7), k=0.7, turn=np.column_stack([l_ax * 0.92 + Z * 0.30 - d_ax * 0.2, Z * 0.75 + d_ax * 0.62 - l_ax * 0.1, np.cross(l_ax, Z * 0.75 + d_ax * 0.62)]))
+    R = np.column_stack([l_ax * 0.92 + Z * 0.30 - d_ax * 0.2, Z * 0.75 + d_ax * 0.62 - l_ax * 0.1, np.cross(l_ax, Z * 0.75 + d_ax * 0.62)])
+    b(P(110, 70.5, -16.5), (8.6, 2.2, 7), k=0.7, turn=R)
+    NAILS.append((np.array(P(110, 70.5, -16.5)), R, (8.6, 2.2, 7)))
     b(P(42, 27, -13), (31, 14, 17), k=12, turn=T)                                                         # ball of the thumb
     t([P(56, 40, -11, 7), P(74, 34, -7, 7)], k=13)                                                        # web
     b(P(46, -25, -11), (34, 12, 13), k=12, turn=T)                                                        # heel of the hand

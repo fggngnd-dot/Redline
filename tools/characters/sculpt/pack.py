@@ -1,0 +1,206 @@
+"""Teo as the game loads him: bones, smooth weights, eyes and strands, written
+to assets/characters/teo2 (a .char list, one binary .body, the skin maps).
+
+    blender -b --factory-startup --python-use-system-env -P pack.py -- head.npz body.npz game.npz mapsfolder outfolder [clothes.npz]
+
+The skin is bound with the arms 40 degrees out; the bind matrices turn it to
+the rig's rest pose (engine/src/physics/Humanoid.cpp: arms straight down), so
+at rest every bone sits exactly where the rig puts it.
+"""
+import math
+import os
+import shutil
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from scipy.spatial import cKDTree
+
+import body as B
+import groom
+from field import Sculpt, normals
+from gamemesh import make
+from groom import smooth
+from head import EYE, warp
+
+EYES = B.EYES
+K = 1.78 / 1.80 / 1000                                          # mm of sculpt -> metres of the 1.78 m rig
+CORE = ["Pelvis", "Spine", "Chest", "Head", "UpperArmL", "ForeArmL", "UpperArmR", "ForeArmR", "ThighL", "ShinL", "FootL", "ThighR", "ShinR", "FootR"]
+FING = ["f%d-%d" % (f, j) for f in range(1, 6) for j in (1, 2, 3)]
+DETAIL = ["Spine1", "Neck", "ClavL", "ClavR", "HandL"] + [f + "L" for f in FING] + ["HandR"] + [f + "R" for f in FING] + ["ToeL", "ToeR"]
+BONES = CORE + DETAIL
+RIG = dict(Pelvis=(0, .955, 0), Spine=(0, 1.044, -.033), Chest=(0, 1.318, -.054), Head=(0, 1.530, .008), UpperArmL=(.192, 1.423, .015), ForeArmL=(.192, 1.164, .015),
+           ThighL=(.112, .949, -.011), ShinL=(.112, .511, -.011), FootL=(.112, .068, -.011))   # where the rig rests its joints, metres
+
+
+def joints():
+    """Each joint in the sculpt (mm), left side and middle."""
+    s = Sculpt(); B.muscles(s); B.hand(s)
+    J = {}
+    lean = dict(Pelvis=5, Spine=-3, Chest=-14, Head=-16)       # he stands straighter than the rig's spine: part of the way each
+    for n, dz in lean.items(): J[n] = np.array(RIG[n]) / K + [0, 0, dz]
+    J["UpperArmL"] = np.array(B.A(12)); J["ForeArmL"] = np.array(B.A(302, 0)); J["HandL"] = np.array(B.A(562, 2))
+    J["ThighL"] = np.array([108.0, .949 / K, -7]); J["ShinL"] = np.array([100.0, 505, 2]); J["FootL"] = np.array([107.0, .068 / K, -26]); J["ToeL"] = np.array([106.0, 22, 120])
+    J["ClavL"] = np.array([24.0, 1470, 4]); J["Spine1"], J["Neck"] = J["Spine"], J["Head"]
+    for f in range(1, 6):
+        for j in (1, 2, 3, 4): J["f%d-%dL" % (f, j)] = B.JOINTS["f%d-%d" % (f, j)]
+    for n in [n for n in J if n[-1] == "L"]: J[n[:-1] + "R"] = J[n] * [-1, 1, 1]
+    return J
+
+
+def bind(J):
+    """Inverse bind matrices: sculpt mm -> each bone's own space, metres."""
+    M = {}
+    T = lambda v: Matrix.Translation(Vector(v))                 # noqa: E731
+    for n in CORE:
+        R = Matrix.Identity(4); S = Matrix.Scale(K, 4)
+        end = {"UpperArm": "ForeArm", "ForeArm": "Hand", "Thigh": "Shin", "Shin": "Foot"}.get(n[:-1])
+        if end:
+            d = Vector(J[end + n[-1]] - J[n]); R = d.normalized().rotation_difference(Vector((0, -1, 0))).to_matrix().to_4x4()
+            nxt = end + "L"
+            if nxt in RIG:                                      # the rig's own bone length
+                want = np.linalg.norm(np.array(RIG[nxt]) - RIG[n[:-1] + "L"]); k = want / (d.length * K)
+                S = Matrix.Diagonal((K, K * k, K, 1)); print("%-9s length x %.3f" % (n, k))
+        M[n] = S @ R @ T(-J[n])
+    par = dict(Spine1="Spine", Neck="Head", ClavL="Chest", ClavR="Chest", HandL="ForeArmL", HandR="ForeArmR", ToeL="FootL", ToeR="FootR")
+    for n in DETAIL:
+        s = n[-1]
+        p = par.get(n) or ("Hand" + s if n[3] == "1" else "f%s-%d%s" % (n[1], int(n[3]) - 1, s))
+        o = M[p] @ Vector(J[n]).to_4d()
+        M[n] = T(-o.to_3d()) @ M[p]
+    return M
+
+
+def weigh(V, T, J, D):
+    """Smooth weights by heat spreading from the bones (Baran and Popovic, 2007; Blender's solver)."""
+    o = make("skin", V * 0.01, T)
+    ar = bpy.data.objects.new("rig", bpy.data.armatures.new("rig")); bpy.context.scene.collection.objects.link(ar)
+    bpy.context.view_layer.objects.active = ar; bpy.ops.object.mode_set(mode="EDIT")
+    segs = [("Pelvis", (0, 905, -14), (0, 1030, -14)), ("Spine", (0, 1030, -14), (0, 1120, -12)), ("Spine1", (0, 1120, -12), (0, 1270, -10)), ("Chest", (0, 1270, -10), (0, 1470, -20)),
+            ("Neck", (0, 1500, -36), (0, 1590, -30)), ("Head", (0, 1610, -20), (0, 1760, 0))]
+    for s, m in (("L", 1), ("R", -1)):
+        X = lambda p: tuple(np.asarray(p, float) * [m, 1, 1])    # noqa: E731
+        segs += [("Clav" + s, X((30, 1462, -20)), X((160, 1440, -22))), ("UpperArm" + s, X(B.A(12)), X(B.A(296))), ("ForeArm" + s, X(B.A(306)), X(B.A(548))),
+                 ("Thigh" + s, X((98, 915, -4)), X((100, 512, 4))), ("Shin" + s, X((100, 498, 4)), X((107, 80, -26))), ("Foot" + s, X((107, 62, -26)), X((106, 26, 112))),
+                 ("Toe" + s, X((106, 20, 124)), X((100, 13, 180)))]
+        for f in range(1, 6):
+            for j in (1, 2, 3): segs.append(("f%d-%d%s" % (f, j, s), X(B.JOINTS["f%d-%d" % (f, j)]), X(B.JOINTS["f%d-%d" % (f, j + 1)])))
+            if f > 1: segs.append(("Hand%s.%d" % (s, f), X(np.array(B.A(566)) * 0.8 + B.JOINTS["f%d-1" % f] * 0.2), X(B.JOINTS["f%d-1" % f] * 0.94 + np.array(B.A(566)) * 0.06)))
+    for n, a, b in segs:
+        e = ar.data.edit_bones.new(n); e.head = Vector(a) * 0.01; e.tail = Vector(b) * 0.01
+    bpy.ops.object.mode_set(mode="OBJECT"); bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True); ar.select_set(True); bpy.context.view_layer.objects.active = ar
+    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    W = np.zeros((len(V), len(BONES))); col = {g.index: BONES.index(g.name.split(".")[0]) for g in o.vertex_groups}
+    for v in o.data.vertices:
+        for g in v.groups: W[v.index, col[g.group]] += g.weight
+    print("unweighted", (W.sum(1) < 1e-4).sum())
+    # what the heat can't know: the skull is stiff, the jaw goes with it
+    h = V - [0, EYES, 0]; b = BONES.index
+    stiff = smooth(h[:, 1] + 0.42 * np.clip(-h[:, 2] - 10, 0, 80) * -1, -122, -84) * (np.abs(V[:, 0]) < 120)
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-9); W *= 1 - stiff[:, None]; W[:, b("Head")] += stiff
+    # even the weights out along the skin, so nothing steps
+    import scipy.sparse as sp
+    e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); A = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(V),) * 2).tocsr(); A = ((A + A.T) > 0).astype(float)
+    L = sp.diags(1 / np.asarray(A.sum(1)).ravel()) @ A
+    along = (np.abs(V[:, 0]) - B.SHOULDER[0]) * B.U[0] + (V[:, 1] - B.SHOULDER[1]) * B.U[1]
+    loose = (np.where((along > 556) & (np.abs(V[:, 0]) > 300), 0.25, 1.0) * (1 - stiff))[:, None]
+    for _ in range(14): W += 0.6 * loose * (L @ W - W)
+    lost = W.sum(1) < 1e-4
+    if lost.any(): W[lost] = W[~lost][cKDTree(V[~lost]).query(V[lost])[1]]
+    return W / W.sum(1, keepdims=True)
+
+
+def four(W):
+    i = np.argsort(-W, axis=1)[:, :4]; w = np.take_along_axis(W, i, 1); w[w < 0.004] = 0
+    return i.astype(np.uint8), (w / w.sum(1, keepdims=True)).astype(np.float32)
+
+
+def corners(V, N, W, T, UV):
+    """Splits vertices where their texture coordinates part (seams)."""
+    key = np.column_stack([T.reshape(-1), np.round(UV.reshape(-1, 2) * 65536).astype(np.int64)])
+    u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    return V[u[:, 0]], N[u[:, 0]], UV.reshape(-1, 2)[first], W[u[:, 0]], inv.reshape(-1, 3), u[:, 0]
+
+
+def eyeball(side):
+    """One mesh: the white, and the clear dome over the iris (the shader paints what is under it)."""
+    n, m = 64, 48
+    a, e = np.meshgrid(np.linspace(0, 2 * np.pi, n, endpoint=False), np.linspace(0, 1, m) ** 1.25 * np.pi * 0.62, indexing="ij")
+    q = np.arange(n * m).reshape(n, m)
+    f = np.stack([q, np.roll(q, -1, 0), np.roll(np.roll(q, -1, 0), -1, 1), np.roll(q, -1, 1)], -1)[:, :-1].reshape(-1, 4)
+    d = np.stack([np.sin(e) * np.cos(a), np.sin(e) * np.sin(a), np.cos(e)], -1).reshape(-1, 3)
+    lim = math.asin(6.2 / 12.0); r = 12.05 + 0.95 * np.clip(1 - (e.ravel() / lim) ** 2, 0, 1)
+    P = d * r[:, None]; T = np.vstack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]])
+    if np.einsum("ij,ij->i", np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), P[T[:, 0]]).mean() < 0: T = T[:, ::-1]
+    V = warp(P + EYE * [side, 1, 1]) + [0, EYES, 0]
+    return V, T, d[:, :2] * [side, 1]                            # where on the eye, in eyeball radii
+
+
+def main():
+    a = sys.argv[sys.argv.index("--") + 1:]
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"], G["chart"]; H = np.load(a[0]); D = np.load(a[1])
+    J = joints(); M = bind(J); W = weigh(V, T, J, D); N = normals(V, T); np.save(a[2].replace(".npz", "-weights.npy"), W.astype(np.float32))
+    parts, vs, ts = [], [], []; nv = 0
+    head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
+
+    def add(name, V, N, uv, W, T, col=(1, 1, 1), loose=0.0):
+        nonlocal nv
+        bi, bw = four(W); n = len(V)
+        rec = np.zeros(n, np.dtype([("p", "<f4", 3), ("n", "<f4", 3), ("uv", "<f4", 2), ("c", "<f4", 3), ("loose", "<f4"), ("b", "u1", 4), ("w", "<f4", 4)]))
+        rec["p"], rec["n"], rec["uv"], rec["c"], rec["loose"], rec["b"], rec["w"] = V, N, uv, col, loose, bi, bw
+        parts.append((name, nv, n, sum(len(t) for t in ts), len(T))); vs.append(rec); ts.append((T + nv).astype("<u4")); nv += n
+        print("%-14s %6d vertices %6d triangles" % (name, n, len(T)))
+    cl = np.load(a[5], allow_pickle=True) if len(a) > 5 else None
+    keep = np.ones(len(T), bool) if cl is None else ~cl["hidden"]
+    for k, nm in enumerate(["face", "scalp", "body", "limbs", "hands"]):
+        m = (C == k) & keep
+        if not m.any(): continue
+        v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t)
+    for s in (1, -1):
+        v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.33, 0.20, 0.11))
+    if cl is not None:
+        for g in cl["names"]:
+            c = cl[g].item(); add("cloth:" + g, c["v"], c["n"], c["uv"] * [1, -1] + [0, 1], c["w"], c["t"], c["col"], c["loose"])
+    # ---- hair: every strand rides on the skin under its root
+    hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
+    tree = cKDTree(V); rng = np.random.default_rng(4)
+    for nm, tone, vary in (("scalp", (0.115, 0.083, 0.064), 0.22), ("brow", (0.095, 0.068, 0.053), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.13, 0.10, 0.085), 0.2)):
+        P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
+        shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3)))
+        bi, bw = four(W[tree.query(P[:, 0])[1]])
+        sets.append((nm, P, shade.clip(0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
+    os.makedirs(a[4], exist_ok=True); vs = np.concatenate(vs); ts = np.concatenate(ts)
+    with open(os.path.join(a[4], "teo2.body"), "wb") as f:
+        f.write(b"RLB1" + struct.pack("<5I", len(BONES), len(vs), len(ts), len(parts), len(sets)))
+        for n in BONES: f.write(np.array(M[n], "<f4")[:3].tobytes())
+        for n, v0, nn, t0, nt in parts: f.write(n.encode().ljust(32, b"\0") + struct.pack("<4I", v0, nn, t0, nt))
+        f.write(vs.tobytes()); f.write(ts.tobytes())
+        for nm, P, shade, bi, bw, rad in sets:
+            lo, hi = P.reshape(-1, 3).min(0), P.reshape(-1, 3).max(0)
+            f.write(nm.encode().ljust(32, b"\0") + struct.pack("<2If", len(P), P.shape[1], rad) + np.array([lo, hi], "<f4").tobytes())
+            f.write(np.round((P - lo) / (hi - lo) * 65535).astype("<u2").tobytes()); f.write((shade * 255).astype(np.uint8).tobytes()); f.write(bi.tobytes()); f.write(bw.astype("<f4").tobytes())
+    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.115 0.083 0.064"]
+    for nm in ("face", "scalp", "body", "limbs", "hands"):
+        fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
+        for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))
+    import look
+    im = look.iris_image(1024); px = np.empty(1024 * 1024 * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(1024, 1024, 4)[::-1, :, :3]
+    from PIL import Image
+    srgb = np.where(px <= 0.0031308, px * 12.92, 1.055 * np.maximum(px, 1e-6) ** (1 / 2.4) - 0.055)
+    for kind, arr in (("albedo", srgb), ("normal", np.full_like(px, 0.5) + [0, 0, 0.5]), ("arm", np.full_like(px, 0) + [1, 0.05, 0])):
+        Image.fromarray((arr.clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(a[4], "eye_%s.jpg" % kind), quality=95, subsampling=0)
+    lines.append("eye eye_albedo.jpg eye_normal.jpg eye_arm.jpg")
+    if cl is not None:
+        for t in cl["textures"]:
+            fs = ["%s_%s.jpg" % (t, k) for k in ("albedo", "normal", "arm")]; lines.append("cloth %s %s" % (t, " ".join(fs)))
+            for q in fs: shutil.copy(os.path.join(os.path.dirname(a[5]), str(cl["folder"]), q), os.path.join(a[4], q))
+    open(os.path.join(a[4], "teo2.char"), "w", newline="\n").write("\n".join(lines) + "\n")
+    print("written", os.path.getsize(os.path.join(a[4], "teo2.body")) >> 10, "KB")
+
+
+if __name__ == "__main__": main()

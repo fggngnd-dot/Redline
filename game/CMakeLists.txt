@@ -2,6 +2,7 @@
 # headless checks in tests/ can run the same simulation without a window.
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
+    src/OwnBody.cpp
     src/HairStrands.cpp
     src/HumanBody.h
     # Story: missions from data files, the story's flags, saving and loading

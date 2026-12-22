@@ -163,4 +163,4 @@ def main():
     print("verts", len(V), "tris", len(T))
 
 
-main()
+if __name__ == "__main__": main()

@@ -2556,7 +2556,36 @@ LitOut LitPS(LitVSOut i)
         // up, in eyeball radii) under a wet, mirror-smooth cornea that
         // catches the sky and the lights. The vertex colour is the iris's.
         float occ;
-        albedo = eyeAlbedo(i.uv, i.albedo, occ);
+        if (textured) {
+            // His own painted iris (OwnBody.h), sunk behind the clear dome: the view
+            // ray bends into the eye (n 1.336) and lands on the iris plane, so it
+            // shifts as he looks round and the pupil sits in the depth of the eye.
+            float2 e = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0); // eyeball radii from the pupil
+            float3 Ne = normalize(i.nrm);
+            float3 dp1 = ddx(P), dp2 = ddy(P);
+            float2 du1 = ddx(e), du2 = ddy(e);
+            float det = du1.x * du2.y - du1.y * du2.x;
+            float r2 = dot(e, e);
+            if (abs(det) > 1e-14 && r2 < 0.30) {
+                float3 X = (dp1 * du2.y - dp2 * du1.y) / det, Y = (dp2 * du1.x - dp1 * du2.x) / det;
+                float metres = max(length(X), 1e-6);
+                X = normalize(X); Y = normalize(Y - X * dot(X, Y));
+                float3 axis = normalize(cross(X, Y));
+                axis *= dot(axis, Ne) < 0.0 ? -1.0 : 1.0;
+                float3 R = refract(-V, Ne, 1.0 / 1.336);
+                float deep = 0.24 * saturate(1.0 - r2 / 0.27);  // how far the iris lies under the dome here
+                e += float2(dot(R, X), dot(R, Y)) * (deep / max(-dot(R, axis), 0.35));
+            }
+            float2 euv = float2(e.x * 0.5 + 0.5, 0.5 - e.y * 0.5);
+            albedo = tAlbedo.SampleGrad(sAniso, float3(euv, i.layer), ddx(i.uv), ddy(i.uv)).rgb;
+            float2 q = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
+            occ = 1.0 - 0.45 * smoothstep(0.05, 0.62, q.y); // the upper lid and its lashes shade the top
+            occ *= 1.0 - 0.25 * smoothstep(0.55, 0.9, abs(q.x));
+            albedo *= occ;
+            N = Ne; // (a wet, smooth surface: no normal map)
+        } else {
+            albedo = eyeAlbedo(i.uv, i.albedo, occ);
+        }
         texAO = occ;
         roughness = 0.05;
         metal = 0.0;

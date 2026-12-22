@@ -784,6 +784,29 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             std::string file;
             ls >> file;
             pack.target = dir + file;
+        } else if (key == "body") {
+            std::string file;
+            ls >> file;
+            pack.bodyFile = dir + file;
+        } else if (key == "skin" || key == "cloth" || key == "eye") {
+            // A part of his own mesh (OwnBody.h) and its maps.
+            std::string part, albedo, normal, arm;
+            if (key != "eye")
+                ls >> part;
+            ls >> albedo >> normal >> arm;
+            redline::TextureLayerDesc d;
+            d.name = "character_" + name + "_" + key + part;
+            d.albedo = redline::assetPath(dir + albedo);
+            d.normal = redline::assetPath(dir + normal);
+            d.arm = redline::assetPath(dir + arm);
+            d.tileMetres = 1.0f;
+            d.normalStrength = 1.0f;
+            d.flatColor = glm::vec3(0.5f);
+            d.flatRoughness = 0.5f;
+            const int layer = lib.add(d);
+            if (key == "skin")
+                registerSkinDetailLayer(lib, name, part, layer, d.albedo, d.arm);
+            pack.ownLayers[key == "eye" ? key : key + ":" + part] = layer;
         } else if (key == "faceuv") {
             std::string file, uvText;
             ls >> file;
@@ -974,6 +997,11 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
         pack.hairTriangles.clear();
     }
     std::string probe;
+    if (!pack.bodyFile.empty()) {
+        redline::log::info("Character pack " + name + ": a body of its own, " + std::to_string(pack.ownLayers.size()) + " texture sets");
+        g_packs.push_back(std::move(pack));
+        return;
+    }
     if (!pack.valid() && !pack.garments.empty() && !pack.target.empty() && readText(pack.target, probe)) {
         // A wardrobe-only pack (tools/characters/street.json): garments for other bodies, no skin.
         redline::log::info("Character pack " + name + ": wardrobe only, " + std::to_string(pack.garments.size()) + " garments");
@@ -997,7 +1025,7 @@ const HumanTextures& humanTextures() { return g_textures; }
 
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo", "heroine", "street"};
+    static const std::vector<const char*> names{"teo", "teo2", "heroine", "street"};
     return names;
 }
 

@@ -1,4 +1,5 @@
 #include "HumanBody.h"
+#include "OwnBody.h"
 #include "SkinDetail.h"
 #include "HumanDetail.h"
 #include "HairStrands.h"
@@ -195,6 +196,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         if (error) *error = why;
         return false;
     };
+    if (const CharacterPack* own = look.pack.empty() ? nullptr : characterPack(look.pack); own && !own->bodyFile.empty())
+        return loadOwnBody(rig, look, *own, out, error, lightHair, hairRig, clothRig, faceRig, strands);
     std::string objText, skelText, weightText;
     if (!readFile("human/base.obj", objText) || !readFile("human/default.mhskel", skelText) ||
         !readFile("human/default_weights.mhw", weightText))
