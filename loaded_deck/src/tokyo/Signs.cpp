@@ -1085,7 +1085,7 @@ std::vector<redline::neon::Sign> placeSign(const SignEntry& e, uint32_t seed, co
     return out;
 }
 
-void addSignBody(redline::MeshBuilder& out, const SignEntry& e, const glm::mat4& place)
+void addSignBody(redline::MeshBuilder& out, const SignEntry& e, const glm::mat4& place, bool letters)
 {
     const Design& d = designOf(e);
     uint64_t name = 1469598103934665603ull;
@@ -1097,6 +1097,8 @@ void addSignBody(redline::MeshBuilder& out, const SignEntry& e, const glm::mat4&
 
     if (e.shape == SignShape::Blade) {
         bladeBody(s, e, d);
+        if (!letters)
+            return;
         paintLetters(s, e, d);
         s.place = place * glm::rotate(glm::mat4(1.0f), kPi, glm::vec3(0, 1, 0));
         s.turn = glm::mat3(s.place);
@@ -1121,7 +1123,8 @@ void addSignBody(redline::MeshBuilder& out, const SignEntry& e, const glm::mat4&
                 s.box({x - 0.02f, y - 0.02f, 0.0f}, {x + 0.02f, y + 0.02f, face - 0.07f}, d.edge * 0.7f, Material::Metal, 0.65f);
         }
     }
-    paintLetters(s, e, d);
+    if (letters)
+        paintLetters(s, e, d);
 }
 
 } // namespace deck::tokyo

@@ -54,7 +54,7 @@ redline::neon::Sign buildSign(const SignEntry& entry, uint32_t seed);
 std::vector<redline::neon::Sign> placeSign(const SignEntry& entry, uint32_t seed, const glm::mat4& place);
 // The part that isn't lit, to go in the building's mesh: sheet-metal case, painted
 // letters behind the glass, brackets, and a rooftop sign's steel frame.
-void addSignBody(redline::MeshBuilder& out, const SignEntry& entry, const glm::mat4& place);
+void addSignBody(redline::MeshBuilder& out, const SignEntry& entry, const glm::mat4& place, bool letters = true);
 // From the back to the front of the case (the glass stands about 7 cm further out).
 float signDepth(const SignEntry& entry);
 

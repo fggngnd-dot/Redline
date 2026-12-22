@@ -186,7 +186,7 @@ int main(int argc, char** argv)
         }
         view.update(eye.at, eye.forward, {feet});
         meshes.clear();
-        view.draw(eye.at, env.nightLights, meshes, instances, renderer.localLights);
+        view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
         if (env.rain > 0.0f) {
             redline::MeshInstance r;
             r.mesh = &rainDrops;
