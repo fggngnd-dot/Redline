@@ -297,6 +297,18 @@ CloudOut CloudPS(FullscreenOut i)
             float h; float4 w;
             float d = cloudShapeAt(p, lod, h, w);
             if (d <= 0.0) {
+                // Rain shafts (C3): grey curtains under a raining storm's base (see GLCloudShaders.inl).
+                if (h < 0.0 && w.a > 0.4 && w.r > 0.5) {
+                    float2 rq = p.xz - gCloudSky.xy * 0.5 + float2(p.y * 0.25, 0.0);
+                    float n = tCloudPlace.SampleLevel(sWrap, rq / 9000.0 + 0.23, 0).g;
+                    float rain = smoothstep(0.4, 0.85, w.a) * smoothstep(0.35, 0.7, n) * smoothstep(0.0, 0.01, -h); // from just under the base (h is a share of the layer: a storm's is ~12 km deep)
+                    if (rain > 0.0) {
+                        float tr = exp(-rain * 0.003 * (fine > 0 ? dt : dtAir));
+                        L += T * (skyLow * 0.32 + sun * 0.03) * (1.0 - tr); // in the storm's shadow: darker than the sky behind
+                        T *= tr;
+                        if (front < 0.0 && T < 0.97) front = t; // where it starts (its haze, and the history)
+                    }
+                }
                 budget -= 0.35;
                 lastWasCloud = false;
                 t += fine > 0 ? dt : dtAir;
