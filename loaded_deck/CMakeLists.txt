@@ -1,15 +1,19 @@
 # Loaded Deck: a casino on a ship in a storm. A separate game on the Redline
 # engine; it uses RedlineGame only for its people (bodies, clothes, motion).
 add_library(LoadedDeckCore STATIC
+    src/Chohan.cpp src/Chohan.h
     src/Core.h
+    src/CupDice.cpp src/CupDice.h
     src/Geo.cpp src/Geo.h
     src/Kit.cpp src/Kit.h
     src/Layout.cpp src/Layout.h
     src/Look.h src/LookFelts.cpp src/LookPrint.cpp src/LookRoom.cpp
     src/Night.cpp src/Night.h
+    src/OichoKabu.cpp src/OichoKabu.h
     src/Paint.cpp src/Paint.h
     src/Roulette.cpp src/Roulette.h
     src/Ship.cpp src/Ship.h
+    src/Stud.cpp src/Stud.h
     src/TableDice.cpp src/TableDice.h
     src/Tables.cpp src/Tables.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
@@ -22,6 +26,10 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
 
+# The same for cho-han, oicho-kabu and stud.
+add_executable(LoadedDeckHouseChecks tests/HouseChecks.cpp)
+target_link_libraries(LoadedDeckHouseChecks PRIVATE LoadedDeckCore)
+
 add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h)
 target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -33,7 +41,7 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckHouseChecks)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()
