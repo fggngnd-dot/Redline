@@ -55,3 +55,37 @@ What is not from a source:
 - Neon colours, awnings and the look of the Electric's marquee are our own.
 - Heer's, the Holland and the other local names are real and long closed. The
   national chains are parodies, like every brand in the game.
+
+## The street furniture
+
+`game/src/springfield/StreetDressing.*` draws what stood on the sidewalks, by
+year. Every model is built in code; no photo is used.
+
+Known:
+
+- Parking meters stood in the square by about 1947 (a [library postcard](https://sgcld.thelibrary.org/lochist/postcards/public_square_6.cfm)).
+  The head is the size of a 1950s [Park-O-Meter](https://www.thehenryford.org/collections/explore/artifact/171377), 20 1/2 x 7 1/4 x 3 3/4 in.
+- Mailboxes were olive green until the red, white and blue scheme announced on
+  4 July 1955, then all blue from 1970 ([USPS](https://about.usps.com/who/profile/history/pdf/mail-collection-boxes.pdf)).
+  The box on a post is the Post Office's No. 2, 15 1/2 x 9 1/2 x 24 in.
+- The aluminium and glass "Airlight" phone booth came out in 1954. Ours has the
+  size and red panel of the [one in Prairie Grove, Arkansas](https://en.wikipedia.org/wiki/Prairie_Grove_Airlight_Outdoor_Telephone_Booth).
+- Stop signs were usually black on yellow until the 1954 manual made them
+  [white on red](https://mutcd.fhwa.dot.gov/kno-history.htm).
+- Centre lines on city streets were white until
+  [the 1971 manual](https://ghawkins.engr.tamu.edu/wp-content/uploads/sites/242/2021/08/MUTCDmarkingcolorevolution.pdf).
+- Four-way signals hung alone over the middle of a junction were
+  [popular in the 1950s and 1960s](https://www.signalfan.com/).
+
+Guessed:
+
+- We found no record of when Springfield got its first signals or meters.
+  Signals start in the 1924 town, meters in the 1941 one.
+- The lamps are a common "white way" design, a globe on a fluted post. A paper
+  of 1947 mentions Boonville's white way lights, not what they looked like.
+- About a third of 1955's stop signs are still yellow. Which ones is chance.
+- The booth, dated 1954, also stands in 1953, and the mailboxes stay green
+  until 1960: the town changes only in the years it is rebuilt for.
+- The benches, baskets and ash cans are typical of the time, not of the town.
+- Dumpsters, news boxes, bike racks, wheeled carts and security cameras are
+  left out until the years they became ordinary, which are our estimates.

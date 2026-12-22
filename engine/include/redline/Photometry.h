@@ -53,6 +53,7 @@ enum class Fixture {
     LowPressureSodium90W, // 589 nm near-monochrome yellow: yards and docks
     Incandescent60W,      // porch / bare bulb, 2,700 K
     FluorescentT8,        // shop and office tubes, 4,100 K cool white
+    IncandescentPostTop,  // the street lamp before mercury: a 4,000-lumen series bulb in an opal globe
     Count
 };
 
