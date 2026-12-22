@@ -150,7 +150,7 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         o.wear("full_skirt", pick(kSkirts, rng));
         if (mild || rng.chance(0.15f))
             o.wear("cardigan", pick(kKnits, rng));
-    } else if (cool || style == LookStyle::Office || r < 0.2f) {
+    } else if (!gaslit() && !(twenties() && !l.older) && (cool || style == LookStyle::Office || r < 0.2f)) {
         if (girl) { // socks and saddle shoes all year
             o.wear("bobby_socks");
             o.wear("saddle_shoes");
@@ -163,6 +163,21 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
             o.wear("overcoat", l.older ? pick(kCoats, rng) : pick(kLadiesCoats, rng));
         else if (cool || rng.chance(mild ? 0.7f : 0.15f))
             o.wear("cardigan", pick(kKnits, rng));
+    } else if (gaslit()) {
+        // 1871: a fitted bodice over a full skirt to the instep, drawn back over the first bustle.
+        o.wear("flats", shoes);
+        o.wear("bodice", rng.chance(0.35f) ? kWhite * 0.96f : l.older ? pick(kQuiet, rng) * 0.8f : pick(kDresses, rng) * 0.85f);
+        o.wear("long_skirt", l.older ? pick(kCoats, rng) : rng.chance(0.5f) ? pick(kQuiet, rng) * 0.8f : pick(kSkirts, rng));
+        if (cool)
+            o.wear("overcoat", l.older ? pick(kCoats, rng) : pick(kLadiesCoats, rng));
+    } else if (twenties() && (!l.older || rng.chance(0.75f))) {
+        // 1926: the low-waisted dress, straight from the shoulders, its skirt just below the knee.
+        o.wear("flats", shoes);
+        o.wear("twenties_dress", l.older ? pick(kQuiet, rng) : pick(kDresses, rng));
+        if (cold)
+            o.wear("overcoat", l.older ? pick(kCoats, rng) : pick(kLadiesCoats, rng));
+        else if (cool && rng.chance(0.5f))
+            o.wear("cardigan", pick(kKnits, rng));
     } else {
         o.wear("flats", shoes);
         const float p = rng.range(0.0f, 1.0f);
@@ -173,16 +188,13 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         else
             o.wear("dress", l.older ? pick(kQuiet, rng) : pick(kDresses, rng));
     }
-    // 1871: a long mantle over the dress out of doors (the garments stop short of the period's floor-length
-    // skirts; the coat comes nearest).
-    if (gaslit() && !cold)
-        o.wear("overcoat", l.older ? pick(kCoats, rng) : pick(kLadiesCoats, rng));
     // Hats and white gloves for going into town: older women nearly always, the young sometimes.
     // Before the fifties nearly every woman out of doors had a hat on.
     const bool town = !girl && rng.chance(twenties() || gaslit() ? 0.92f : l.older ? 0.75f : style == LookStyle::Office ? 0.45f : 0.25f);
     if (town || (cold && rng.chance(0.6f))) {
         c.hat = 1;
-        o.wear("hat", rng.chance(0.5f) ? pick(kQuiet, rng) : pick(kLadiesCoats, rng));
+        // The twenties' close felt cloche on nearly everyone under fifty.
+        o.wear(twenties() && (!l.older || rng.chance(0.4f)) ? "cloche" : "hat", rng.chance(0.5f) ? pick(kQuiet, rng) : pick(kLadiesCoats, rng));
     }
     if (town || cold)
         o.wear("gloves");
@@ -231,14 +243,36 @@ void dressWorker(PedLook& l, ResponderLook job, DressTier tier, Random& rng)
     default:
         break;
     }
+    const bool officer = job == ResponderLook::OfficerMale || job == ResponderLook::OfficerFemale || job == ResponderLook::OfficerMale2;
+    if (officer && (twenties() || gaslit()) && !l.female) {
+        // The patrolman of 1926: a navy tunic to mid-thigh buttoned to the throat, a peaked cap, the star and
+        // a black belt. Of 1871: the double-breasted frock coat to the knee and the tall felt helmet.
+        const Dye blue{0.15f, 0.18f, 0.32f};
+        o.wear("socks", black * 1.5f);
+        o.wear("oxfords", black);
+        o.wear("shirt", kWhite * 0.95f);
+        o.wear("trousers", blue * 0.9f);
+        o.wear(gaslit() ? "frock" : "tunic", blue);
+        o.wear(gaslit() ? "frock_brass" : "tunic_brass");
+        c.hat = 1;
+        o.wear(gaslit() ? "helmet" : "service_cap", blue);
+        c.hairLength = 0.0f;
+        c.stubble = false;
+        return;
+    }
     const bool old = twenties() || gaslit(); // a hat on everyone out of doors
     if (old && !hat)
         hat = jacket || tie ? "fedora" : "cap", hatDye = jacket || tie ? pick(kHats, rng) : pick(kSuits, rng);
     if (l.female) { // skirts, where a woman did the job
         o.wear("flats", black);
-        o.wear("blouse", shirt);
-        o.wear("straight_skirt", legs);
-        if (cold || gaslit())
+        if (gaslit()) {
+            o.wear("bodice", shirt);
+            o.wear("long_skirt", legs);
+        } else {
+            o.wear("blouse", shirt);
+            o.wear("straight_skirt", legs);
+        }
+        if (cold)
             o.wear("overcoat", coat);
         if (old) {
             c.hat = 1;

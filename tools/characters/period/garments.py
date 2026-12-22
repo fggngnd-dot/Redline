@@ -290,9 +290,11 @@ def tie(f):
 
 def jacket(f, hem, ease, waist_ease=None, cling=0.2, hip_ease=None, button_y=None, nbuttons=3, spacing=0.10, cut=0.05, lapel=0.085, gorge=0.055,
            notch=0.075, pad=0.010, sleeve_end=0.955, sleeve_ease=0.024, wrist=0.046, cloth=None, pockets="flap", vent=True, belt=False,
-           collar_fall=0.044, collar_point=0.058, flare=0.0, breast=True, shoulder=0.017, thick=0.003, notched=True):
+           collar_fall=0.044, collar_point=0.058, flare=0.0, breast=True, shoulder=0.017, thick=0.003, notched=True, button=None, rows=1, row_gap=0.075,
+           button_r=None, sleeve_buttons=True):
     """A tailored front: notched lapels rolling to the top button, a collar, set-in sleeves, pockets."""
     cloth = cloth or wool()
+    button = button or DARK_BUTTON
     side = -1 if f.female else 1        # men button left over right, women right over left
     yb = button_y if button_y is not None else f.waist + 0.03
 
@@ -381,17 +383,18 @@ def jacket(f, hem, ease, waist_ease=None, cling=0.2, hip_ease=None, button_y=Non
         p.seam(p.x - 0.62 * p.U)
         p.hem(0.035)
     out += sleeves(sl, sleeve_end, 50, 28, slv, lining=5, thick=thick)
-    for sd in (0,):
+    if sleeve_buttons:
         a = np.full(3, 0.62 * TAU)
         k = sleeve_end - (0.03 + 0.018 * np.arange(3)) / sl.total
         pts = sl.at(a, k, 0.0005)
         nn = unit(sl.at(a, k, 0.01) - pts)
-        bs = buttons(pts, nn, 0.007, DARK_BUTTON, "arm_l")
+        bs = buttons(pts, nn, 0.007, button, "arm_l")
         out += bs + [b.mirrored() for b in bs]
-    # Front buttons.
+    # Front buttons (a second row on a double-breasted coat, as far to the other side).
     ys = [yb - spacing * k for k in range(nbuttons) if yb - spacing * k > hem + 0.06]
-    pts = [on(sh, float(sh.angle_of(0.0, sh.s_of(y))), sh.s_of(y), 0.005) for y in ys]
-    out += buttons([p for p, _ in pts], [n for _, n in pts], 0.0105 if not flare else 0.013, DARK_BUTTON, h=0.004)
+    xs = [0.0] if rows == 1 else [-0.5 * row_gap, 0.5 * row_gap]
+    pts = [on(sh, float(sh.angle_of(x, sh.s_of(y))), sh.s_of(y), 0.005) for y in ys for x in xs]
+    out += buttons([p for p, _ in pts], [n for _, n in pts], button_r or (0.0105 if not flare else 0.013), button, h=0.004)
 
     def flap(p):
         cloth(p)
@@ -801,7 +804,7 @@ def skirt_ride(f, top, hem, give=0.72):
     return ride
 
 
-def skirt(f, top, hem, radius, folds, paint, gores=12, amp=0.030, nr=26, per=9, ease=0.011, band=None, seed=0.0, shape=0.85, inner="all"):
+def skirt(f, top, hem, radius, folds, paint, gores=12, amp=0.030, nr=26, per=9, ease=0.011, band=None, seed=0.0, shape=0.85, inner="all", back=0.0):
     zc = 0.5 * sum(m(f.slice("torso", top)[:, 1]) for m in (np.min, np.max))
     nc = gores * per
     a = np.linspace(0, TAU, nc + 1)
@@ -815,6 +818,8 @@ def skirt(f, top, hem, radius, folds, paint, gores=12, amp=0.030, nr=26, per=9, 
     for i in range(nr):
         r = R0 + (radius - R0) * t[i] ** shape
         r = r + amp * smooth(0.02, 0.9, t[i]) ** 1.2 * fold * (0.6 + 0.4 * t[i])
+        if back:  # the fullness drawn round to the back (the early bustle): most just below the waist, then falling
+            r = r + back * np.clip(-np.cos(a[:-1]), 0, 1) ** 1.6 * (smooth(0.0, 0.18, t[i]) * (1 - 0.45 * t[i]))
         r = np.maximum(r, body[i])
         r = np.append(r, r[0])
         sway = 0.006 * t[i] * np.append(fold, fold[0])
@@ -1354,12 +1359,261 @@ def blouse(f):
     return shirt(f, long_sleeves=False, open_neck=False)
 
 
-# In dressing order: what is put on first. Atlas: which texture it is painted on.
+# ---- Before the fifties: the police of 1926 and 1871, the twenties' dress and hat, 1871's skirt --------
+
+NAVY_FIXED = (0.055, 0.065, 0.12)   # painted, not dyed: the bits of a uniform the brass is set on
+
+
+def brass_paint(p):
+    """Stamped brass, domed: brighter at the crown."""
+    r = np.clip(1 - p.y / p.V, 0, 1)
+    p.col[:] = np.array([0.78, 0.60, 0.28], np.float32) * (0.75 + 0.35 * r)[..., None]
+    p.rough[:] = 0.28
+
+
+def star_badge(points, normals, r, part="bust"):
+    """A six-pointed star on a dark ground (Shy Town's police have worn a star since they had a uniform)."""
+    def paint(p):
+        u = p.x / p.U * TAU
+        rr = np.clip((1 - p.y / p.V) * 1.08, 0, 1)   # the rim's two rows are the first few hundredths
+        k = np.cos(6 * u)                      # six points
+        edge = 0.40 + 0.56 * np.clip(k, 0, 1) ** 1.6
+        star = rr < edge
+        p.col[:] = NAVY_FIXED
+        p.rough[:] = 0.8
+        p.col[star] = np.array([0.80, 0.63, 0.30], np.float32) * (0.8 + 0.3 * (1 - rr[star]))[..., None]
+        p.rough[star] = 0.3
+        p.dark[np.abs(rr - edge) < 0.04] *= 0.6
+    out = []
+    for c, n in zip(points, normals):
+        rings = [(1.0, 0.0), (1.0, 0.5)] + [(t, 0.9) for t in np.linspace(0.97, 0.0, 16)]
+        out.append(Piece(disc(c, n, r, 0.0022, rings=rings, sides=36), paint, out=n, part=part, wrap=True, size=(TAU * r, r * 1.8), hide=False))
+    return out
+
+
+def only_brass(pieces):
+    return [p for p in pieces if p.paint in (brass_paint,) or getattr(p, "brass", False)]
+
+
+def leather_belt_on(f, y, off, width=0.055):
+    out = belt(f, y, off, width, lambda p: (p.leather((0.06, 0.05, 0.045), 0.3), p.stitch(p.y - 0.004, p.x), p.stitch(p.V - p.y - 0.004, p.x)),
+               metal=(0.78, 0.60, 0.28))
+    for q in out:
+        q.brass = True
+    return out
+
+
+def tunic_cut(f):
+    """The patrolman's coat of the twenties: navy serge to mid-thigh, buttoned to the throat under a small turned-down
+    collar, five buttons, four flapped pockets (Chicago's photographs of 1922-28 show nearly the same)."""
+    return jacket(f, f.crotch - 0.13, 0.022, waist_ease=0.020, hip_ease=0.026, cling=0.10, button_y=f.neck - 0.07, nbuttons=5, spacing=0.105,
+                  cut=0.0, lapel=0.0, gorge=0.012, notch=0.0, pad=0.012, sleeve_end=0.97, cloth=wool(GREY, tile=0.18, contrast=0.35),
+                  pockets="flap", vent=True, breast=False, collar_fall=0.030, collar_point=0.040, notched=False, button=brass_paint,
+                  button_r=0.0095, sleeve_buttons=False, thick=0.0032)
+
+
+def tunic(f):
+    return [p for p in tunic_cut(f) if p.paint is not brass_paint]
+
+
+def frock_cut(f):
+    """1871's: a double-breasted frock coat to the knee, two rows of six buttons, buttoned to a low standing collar."""
+    return jacket(f, f.knee - 0.015, 0.026, waist_ease=0.018, hip_ease=0.030, cling=0.06, button_y=f.neck - 0.075, nbuttons=6, spacing=0.078,
+                  cut=0.0, lapel=0.0, gorge=0.010, notch=0.0, pad=0.010, sleeve_end=0.98, cloth=wool(GREY, tile=0.20, contrast=0.35),
+                  pockets=None, vent=True, breast=False, collar_fall=0.022, collar_point=0.026, notched=False, button=brass_paint, rows=2,
+                  row_gap=0.13, button_r=0.0090, flare=0.022, thick=0.0034)
+
+
+def frock(f):
+    return [p for p in frock_cut(f) if p.paint is not brass_paint]
+
+
+def chest_star(f, ease):
+    sh = Shell(f, f.waist, ease=ease)
+    y = f.J["l-shoulder"][1] - 0.14
+    a = 0.52 * f.left
+    pt, n = on(sh, a, sh.s_of(y, a), 0.009)
+    return star_badge([pt], [n], 0.030)
+
+
+def cap_badge(f, y_above, reach):
+    """The cap's or helmet's star, on its front."""
+    a = np.linspace(0, TAU, 49)
+    c, R = head_ring(f, f.height - y_above, reach, a)
+    p = np.array([0.0, f.height - y_above, c[1] + R[0] + 0.009])
+    return star_badge([p], [np.array([0.0, 0.15, 1.0]) / math.hypot(0.15, 1.0)], 0.022, part="head")
+
+
+def tunic_brass(f):
+    out = only_brass(tunic_cut(f)) + chest_star(f, 0.030) + leather_belt_on(f, f.waist - 0.01, 0.030)
+    return out + cap_badge(f, 0.052, 0.012)
+
+
+def frock_brass(f):
+    out = only_brass(frock_cut(f)) + chest_star(f, 0.034) + leather_belt_on(f, f.waist - 0.005, 0.036, 0.050)
+    return out + cap_badge(f, 0.040, 0.020)
+
+
+def service_cap(f):
+    """The peaked cap: a stiff band, a crown that spreads into a flat top, a black leather peak."""
+    top = f.height
+    y0 = top - 0.090
+    a = np.linspace(0, TAU, 57)
+    c, R = head_ring(f, y0, 0.007, a)
+    R = np.append(R, R[0])
+    ca, sa = np.cos(a), np.sin(a)
+    rows = []
+    for y, k in ((0.0, 1.0), (0.012, 1.0), (0.030, 1.0), (0.046, 1.01), (0.056, 1.06), (0.070, 1.15), (0.082, 1.19), (0.090, 1.19), (0.094, 1.12),
+                 (0.097, 0.85), (0.098, 0.45), (0.098, 0.0)):
+        r = R * k
+        lift = 0.012 * ca * smooth(0.05, 0.09, y)      # the top tilts up at the front
+        rows.append(np.column_stack([sa * r, y0 + y + lift - 0.006 * ca, c[1] + ca * r]))
+    cl = wool(GREY, tile=0.15, contrast=0.3)
+
+    def paint(p):
+        cl(p)
+        p.seam(p.y - 0.048, 0.0012)                 # the band's top edge
+        p.stitch(p.y - 0.004, p.x)
+    out = [Piece(np.array(rows), paint, wrap=True, part="head", lining={"v0": 2}, out=lambda q: q - [0, y0 + 0.03, c[1]])]
+    b = np.linspace(-1.05, 1.05, 27)
+    r = np.interp(b % TAU, a, R)
+    peak = []
+    for t in (0.0, 0.3, 0.65, 1.0):
+        reach = 0.058 * t * np.clip(np.cos(b * 1.42), 0, 1) ** 0.5
+        peak.append(np.column_stack([np.sin(b) * (r + reach * 0.3), y0 - 0.002 - 0.028 * t * np.cos(b * 1.1), c[1] + np.cos(b) * r + reach]))
+    out.append(Piece(np.array(peak), lambda p: p.leather((0.11, 0.11, 0.12), 0.18, 0.1), out=(0, 1, 0.2), part="head", lining="all", thick=0.0035, hide=False))
+    # The chin strap, above the peak.
+    st = []
+    for h in (0.004, 0.016):
+        st.append(np.column_stack([sa[18:40] * 0 + np.sin(b[3:25]) * (r[3:25] + 0.003), np.full(22, y0 + h), c[1] + np.cos(b[3:25]) * (r[3:25] + 0.003)]))
+    out.append(Piece(np.array(st), lambda p: p.leather((0.12, 0.12, 0.13), 0.2, 0.1), part="head", out=(0, 0, 1), lining="all", thick=0.0015, hide=False))
+    return out
+
+
+def helmet(f):
+    """The tall felt helmet of the 1870s: a high crown, a short brim all round, longer behind."""
+    top = f.height
+    y0 = top - 0.080
+    a = np.linspace(0, TAU, 57)
+    c, R = head_ring(f, y0, 0.010, a)
+    R = np.append(R, R[0])
+    ca, sa = np.cos(a), np.sin(a)
+    rows = []
+    for y, k in ((0.0, 1.0), (0.025, 1.02), (0.055, 1.02), (0.090, 0.99), (0.125, 0.92), (0.155, 0.80), (0.178, 0.62), (0.192, 0.42), (0.200, 0.20), (0.202, 0.0)):
+        r = R * k * (1 + 0.05 * ca * smooth(0.06, 0.18, y))
+        rows.append(np.column_stack([sa * r, np.full(len(a), y0 + y), c[1] + ca * r - 0.008 * smooth(0.08, 0.2, y)]))
+    cl = lambda p: p.felt(GREY, 0.85)
+
+    def paint(p):
+        cl(p)
+        for k in range(4):
+            p.seam(np.where(p.y > 0.03, p.x - p.U * (k + 0.5) / 4, 1), 0.0007)
+    out = [Piece(np.array(rows), paint, wrap=True, part="head", lining={"v0": 2}, out=lambda q: q - [0, y0 + 0.05, c[1]])]
+    brim = []
+    for t in (0.0, 0.4, 1.0):
+        w = 0.020 + 0.018 * np.clip(-ca, 0, 1) + 0.010 * np.clip(ca, 0, 1)
+        r = R + w * t + 0.001
+        brim.append(np.column_stack([sa * r, y0 + 0.002 - 0.010 * t * (0.5 + 0.5 * np.abs(ca)), c[1] + ca * r]))
+    out.append(Piece(np.array(brim), lambda p: (cl(p), p.stitch(p.V - p.y - 0.003, p.x)), wrap=True, part="head", out=(0, 1, 0), lining="all", thick=0.003, hide=False))
+    return out
+
+
+def twenties_dress(f):
+    """A day dress of 1926: straight from the shoulders to a low waist at the hips, a sash there, a pleated skirt
+    to just below the knee, sleeves to the forearm and a shallow vee."""
+    cl = lambda p: p.poplin(GREY, 0.82, 0.04)
+    low = f.crotch + 0.075
+
+    def folds(a, y, G):
+        return 0.0025 * np.sin(7 * a + 0.4) * smooth(f.waist + 0.10, low, y) + 0.0012 * np.sin(13 * a)
+    sh = Shell(f, low - 0.035, ease=0.020, waist_ease=0.030, hip_ease=0.016, cling=0.05, front=-0.04, neck_out=0.006, v=0.065, folds=folds,
+               shoulder=0.012)
+
+    def bodice(p):
+        cl(p)
+        for x in (0.0, 0.5 * p.U, p.U):
+            p.seam(p.x - x)
+        p.hem(0.012)
+    out = [tube(sh, 0, 1, 36, 72, bodice, lining={"v1": 2, "v0": 1})]
+    e = 0.72
+    sl = Sleeve(f, lambda q: 0.014 + 0.008 * smooth(0.3, 0.9, q), end=e, folds=0.0035, seed=0.9, crown=0.005)
+
+    def slv(p):
+        cl(p)
+        sleeve_seams(p)
+        p.hem(0.02)
+    out += sleeves(sl, e, 34, 26, slv, lining=4)
+
+    def pleats(p):
+        cl(p)
+        p.seam(p.x, 0.0012, 0.0016)
+        p.hem(0.03)
+        p.creases(np.sin(TAU * p.x / p.U * 2), 0.0012)
+    out += skirt(f, low, f.knee - 0.075, 0.215, 16, pleats, gores=16, per=6, amp=0.010, seed=2.3, shape=0.9, ease=0.016)
+    # The sash round the hips, over the bodice's own hem.
+    def sash(p):
+        p.poplin(GREY, 0.6, 0.02)
+        p.creases(np.sin(TAU * p.y / 0.012), 0.0006)
+    a = np.linspace(0, TAU, 73)
+    ys = low - 0.030
+    S = np.array([sh.s_of(ys, q) for q in a])
+    rows = [sh.at(a, S, 0.0) + [0, h, 0] for h in (-0.026, -0.022, 0.0, 0.022, 0.026)]
+    lift = np.array([0.0015, 0.0045, 0.0055, 0.0045, 0.0015])
+    G = []
+    for r, l in zip(rows, lift):
+        d = unit((r - [0, 0, sh.zc]) * [1, 0, 1])
+        G.append(r + d * l)
+    out.append(Piece(np.array(G), sash, wrap=True, part="torso", lining={"v0": 1, "v1": 1}, thick=0.0025, hide=False))
+    return out
+
+
+def cloche(f):
+    """The cloche: felt pulled down to the eyebrows, a bell crown, a narrow brim turned down, a ribbon band."""
+    top = f.height
+    y0 = top - 0.100
+    a = np.linspace(0, TAU, 49)
+    c, R = head_ring(f, top - 0.085, 0.012, a)
+    R = np.append(R, R[0])
+    ca, sa = np.cos(a), np.sin(a)
+    rows = []
+    for y, k in ((-0.012, 1.10), (-0.004, 1.08), (0.006, 1.03), (0.020, 1.01), (0.045, 1.0), (0.070, 1.0), (0.095, 0.96), (0.115, 0.86), (0.130, 0.70),
+                 (0.140, 0.48), (0.146, 0.24), (0.148, 0.0)):
+        r = R * k
+        drop = 0.016 * np.clip(-ca, 0, 1) * smooth(0.03, -0.012, y)   # deeper at the back of the neck
+        rows.append(np.column_stack([sa * r, y0 + y - drop + 0.010 * ca * smooth(0.02, -0.01, y), c[1] + ca * r - 0.004]))
+    out = [Piece(np.array(rows), lambda p: p.felt(GREY, 0.9), wrap=True, part="head", lining={"v0": 3}, out=lambda q: q - [0, y0 + 0.06, c[1]])]
+    band = []
+    for h, o in ((0.012, 0.0006), (0.014, 0.0022), (0.034, 0.0022), (0.036, 0.0006)):
+        band.append(np.column_stack([sa * (R * 1.01 + o), np.full(len(a), y0 + h), c[1] + ca * (R * 1.01 + o) - 0.004]))
+
+    def ribbon_paint(p):
+        p.poplin((0.30, 0.28, 0.27), 0.45, 0.02)
+        p.col *= (0.85 + 0.3 * (0.5 + 0.5 * np.sin(TAU * p.x / 0.0022)))[..., None]
+    out.append(Piece(np.array(band), ribbon_paint, wrap=True, part="head", hide=False))
+    return out
+
+
+def long_skirt(f):
+    """1871's: a full wool skirt to the instep, gathered to the back over the first bustle."""
+    cl = wool(GREY, tile=0.24, contrast=0.35)
+    return skirt(f, f.waist + 0.004, f.ankle - 0.025, 0.40, 12, gore(cl, 0.06), amp=0.024, nr=34, seed=0.7, shape=0.95, band=(0.034, cl, False),
+                 back=0.10)
+
+
+def bodice(f):
+    """A fitted long-sleeved bodice buttoned to a small collar at the throat."""
+    return shirt(f, long_sleeves=True, open_neck=False, cloth=wool(GREY, tile=0.20, contrast=0.25), name="bodice")
+
+
+# In dressing order: what is put on first. Atlas: which texture it is painted on (the years before the fifties have their own).
 MEN = [("socks", dress_socks, "small"), ("oxfords", oxfords, "small"), ("shirt", shirt, "top"), ("sport_shirt", sport_shirt, "top"), ("plaid_shirt", plaid_shirt, "top"),
        ("tie", tie, "small"), ("trousers", trousers, "bottom"), ("jeans", jeans, "bottom"), ("overalls", overalls, "bottom"),
        ("jacket", suit_jacket, "top"), ("overcoat", overcoat, "bottom"), ("fedora", fedora, "small"),
-       ("straw_hat", straw_hat, "small"), ("cap", flat_cap, "small")]
+       ("straw_hat", straw_hat, "small"), ("cap", flat_cap, "small"),
+       ("tunic", tunic, "past"), ("frock", frock, "past"), ("tunic_brass", tunic_brass, "past"), ("frock_brass", frock_brass, "past"),
+       ("service_cap", service_cap, "past"), ("helmet", helmet, "past")]
 WOMEN = [("bobby_socks", bobby_socks, "small"), ("flats", flats, "small"), ("saddle_shoes", saddle_shoes, "small"),
          ("blouse", blouse, "top"), ("full_skirt", full_skirt, "bottom"), ("straight_skirt", straight_skirt, "bottom"),
          ("dress", dress, "bottom"), ("dress_dots", dress_dots, "bottom"), ("dress_gingham", dress_gingham, "bottom"), ("cardigan", cardigan, "top"),
-         ("overcoat", overcoat, "top"), ("gloves", gloves, "small"), ("hat", small_hat, "small")]
+         ("overcoat", overcoat, "top"), ("gloves", gloves, "small"), ("hat", small_hat, "small"),
+         ("bodice", bodice, "past"), ("long_skirt", long_skirt, "past"), ("twenties_dress", twenties_dress, "past"), ("cloche", cloche, "past")]

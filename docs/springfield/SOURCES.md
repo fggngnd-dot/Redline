@@ -166,6 +166,20 @@ Guessed:
   their own, which are still to come. So do soldiers and firefighters, who keep
   their modern uniforms.
 
+### Old Shy Town's clothes (1926 and 1871)
+
+| What | From |
+| --- | --- |
+| Chicago's police uniformed from 1858; a mounted squad only from 1906 (so no horses in 1871); patrol wagons from 1881 | [Encyclopedia of Chicago: Police](https://encyclopedia.chicagohistory.org/pages/983.html) |
+| Big-city police of the 1860s-70s: long navy coats, often surplus Civil War cut, under a stovepipe hat or a custodian-style helmet; by the early 1900s military-style tunics and peaked caps | [Police uniforms in the United States](https://en.wikipedia.org/wiki/Police_uniforms_of_the_United_States) |
+| Chicago patrolmen of 1922-24 at traffic posts and field meets: tunic buttoned to the throat, peaked cap | [WTTW, Chicago police then and now](https://www.wttw.com/timemachine/then-and-now/police) |
+
+Guessed or changed: the six-pointed star on the chest and cap is Chicago's own badge shape, worn by Shy Town's
+police in both years. The 1926 tunic's cut (mid-thigh, five buttons, four flapped pockets) and the 1871 frock coat
+(double-breasted to the knee, two rows of six) are drawn from photographs of the time, not from a written pattern.
+Women of 1926 wear the low-waisted day dress with its skirt just below the knee and the felt cloche; women of 1871 a
+fitted bodice and a full skirt to the instep, drawn back over the first (1870-76) bustle.
+
 ## The shops and their signs (to 1984)
 
 48 shops, each on the street only in its years (`game/src/springfield/ShopSigns.cpp`).

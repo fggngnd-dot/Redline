@@ -35,7 +35,7 @@ from cloth import TAU, blur, unit  # noqa: E402
 from form import B, Form, write_target  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-SIZE = {"top": 2048, "bottom": 2048, "small": 1024}
+SIZE = {"top": 2048, "bottom": 2048, "small": 1024, "past": 2048}
 
 
 def log(*a):
