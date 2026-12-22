@@ -7,6 +7,7 @@ sound can't be used without being credited.
 
     python build_sounds.py fetch SOURCES_DIR                 downloads what is missing (no account needed)
     python build_sounds.py build SOURCES_DIR ../../assets/sounds
+    python build_sounds.py build SOURCES_DIR ../../assets/sounds tram/ cars/horn    only these; the rest stays as it is
     python build_sounds.py check ../../assets/sounds         format, level and loop-seam checks
 
 Needs numpy, and ffmpeg on the PATH (or `pip install imageio-ffmpeg`).
@@ -48,6 +49,7 @@ FIREWATCH = "ap/66480_76869"    # hi no yojin: the night fire watch, with wooden
 PRINZ = "wm/WWS_CarPrinzNSU1200Cengine"      # small rear-engined air-cooled cars, the nearest found to a 1960s Subaru 360 or Mazda R360
 BEETLE = "wm/WWS_VolkswagenBeetle8211engine"
 PACHINKO = "ap/69658_81113"     # children at hand-flicked pachinko machines
+GIRDERS = "usc/METLMvmt_GIRDERS_Steel_girders_wrench_and_tear_creaking_metal"
 FOGHORN = "usc/HORNAir_Fog_horn_in_LA_Harbor_boat_motor_in_foreground"
 
 SOUNDS = {
@@ -236,10 +238,62 @@ SOUNDS = {
     "harbour/boats_moored": [("loop", "ap/74142_86746", 14.0, 50.0, 3.0)],
     "harbour/rigging": [("loop", "ap/19895_23154", 28.0, 75.0, 3.0)],
     "harbour/docks": [("loop", "usc/G17_12_Harbor_Docks_Activity", 1.2, 28.8, 1.5), ("loop", "usc/G17_13_Working_on_Docks", 1.15, 17.9, 0.8)],
+
+    # --- Livening up the night ---
+    # People reacting
+    "crowd/cheer_small": [("cut", "usc/R02_15_Small_Group_Cheering_and_Clapping", 0.95, 6.9), ("cut", "usc/R02_15_Small_Group_Cheering_and_Clapping", 8.4, 13.55), ("cut", "usc/R02_15_Small_Group_Cheering_and_Clapping", 14.05, 19.4), ("cut", "usc/R02_15_Small_Group_Cheering_and_Clapping", 20.25, 27.3)],
+    "crowd/cheer_men": [("cut", "usc/CRWDCheer_Small_group_men_cheering_encouraging", 0.08, 12.75), ("cut", "usc/CRWDCheer_Small_group_men_cheering_encouraging", 12.95, 17.3), ("cut", "usc/R08_07_Men_Cheering_at_Event", 1.8, 34.0)],
+    "crowd/cheer_happy": [("cut", "usc/CRWDCheer_Outdoor_crowd_reactions_cheering_very_happy", a, b) for a, b in
+                          ((0.6, 10.9), (11.2, 14.3), (14.4, 23.8), (23.9, 31.3), (31.4, 41.9), (41.95, 49.9))],
+    "crowd/cheer_big": [("cut", "usc/G29_38_Giant_Crowd_Cheering", 1.4, 35.6), ("cut", "usc/R19_31_Crowd_Cheers_and_Claps", 0.7, 20.0)],
+    "crowd/react": [("cut", "usc/CRWDReac_Crowd_reactions_oohs_ahh_cheering_laughing_", a, b) for a, b in
+                    ((5.3, 13.4), (13.5, 25.0), (29.3, 43.0), (44.6, 51.1), (51.2, 59.9), (60.9, 84.9), (86.0, 99.8), (100.8, 113.7))],
+    "crowd/applause": [("cut", "usc/G28_33_Audience_Cheers_and_Applauds", 7.6, 29.3), ("cut", "usc/G28_33_Audience_Cheers_and_Applauds", 32.5, 41.6)],
+    "crowd/cheering": [("loop", "usc/R08_54_Large_Crowd_Cheering_at_Event", 1.0, 26.3, 2.0), ("loop", "usc/G28_29_Medium_Crowd_Cheers_at_Fight", 4.0, 42.0, 2.0)],
+    "crowd/gambling": [("loop", "usc/R05_13_Gambling_Group", 1.0, 13.2, 1.0)],
+
+    # Trains over the arches, heard from below
+    "train/overhead": [("cut", "ap/17415_20270", 43.0, 63.0), ("cut", "ap/58519_67147", 57.5, 76.0), ("cut", "ap/58519_67147", 107.0, 126.0),
+                       ("cut", "ap/12930_15154", 29.5, 41.5), ("cut", "ap/12930_15154", 97.0, 113.0), ("cut", "ap/23389_27156", 235.0, 246.0),
+                       ("cut", "ap/24848_28829", 246.0, 262.0), ("cut", "ap/24848_28829", 302.0, 314.0), ("cut", "ap/62756_77011", 50.0, 70.0)],
+
+    # Metal giving way
+    "metal/tear": [("cut", GIRDERS, a, b) for a, b in ((2.25, 5.3), (6.0, 11.9), (13.4, 16.6), (18.5, 20.2), (30.2, 33.0), (33.6, 36.6), (41.0, 47.0), (48.2, 53.6))],
+    "metal/groaning": [("loop", GIRDERS, 21.6, 52.0, 0.6)],
+    "metal/crunch": [("cut", "usc/METLImpt_Metal_foley_for_car_crash_much_crunching", a, b) for a, b in
+                     ((0.1, 0.9), (1.05, 3.0), (3.3, 6.0), (6.2, 7.7), (11.7, 13.9), (16.05, 17.3))],
+    "metal/crash": [("cut", "usc/R29_28_Large_Metal_Vehicle_Crashes", 7.9, 12.0), ("cut", "usc/R29_28_Large_Metal_Vehicle_Crashes", 16.4, 22.0),
+                    ("cut", "usc/R25_09_Big_Sustained_Crash_Wood_and_Metal", 0.1, 17.0)],
+    "metal/drag": [("cut", "usc/METLMvmt_Car_skids_on_its_belly_on_cement_foley", 2.8, 8.3)],
+    "metal/bang": [("cut", "usc/METLMvmt_Moving_large_metal_objects_around_in_building_", a, b) for a, b in
+                   ((0.18, 0.70), (0.84, 2.3), (2.45, 4.65), (5.1, 6.5), (6.5, 8.4), (9.2, 10.95))],
+    "metal/flapping": [("loop", "usc/METLMvmt_Fender_flapping_on_damaged_car_bouncing", 1.0, 23.5, 0.5)],
+
+    # Music: whole pieces, not loops. The tunes' own rights are listed in TUNES.
+    "music/record_japan": [("cut", "mu/modoribashi_1902", 0.0, 999.0), ("cut", "mu/tsubozakadera_1906", 0.0, 999.0)],
+    "music/record_tango": [("cut", "mu/el_choclo_1916", 0.0, 999.0), ("cut", "mu/el_choclo_1914", 0.0, 999.0)],
+    "music/record_hawaii": [("cut", "mu/aloha_oe_1915", 0.0, 999.0)],
+    "music/record_jazz": [("cut", "mu/panama_1922", 2.1, 999.0), ("cut", "mu/panama_1923", 0.0, 999.0)],
+    "music/piano": [("cut", "mu/goldberg_aria", 0.0, 999.0)],
+    "music/strings": [("cut", "mu/air_bach", 4.0, 999.0)],
+}
+# The compositions. A recording being free does not make the tune free, so both are checked: every tune here was
+# in print or in performance before 1926 and its composer died before 1956. An old composer is not proof by itself:
+# the Donizetti Allegro in C was left out because an edition of it first appeared in 1971.
+TUNES = {
+    "mu/modoribashi_1902": "Modoribashi, Kishizawa Shikisa (1833-1898), first staged 1890",
+    "mu/tsubozakadera_1906": "Tsubosaka, Toyozawa Danpei II, a puppet play already in performance when this was recorded in 1906",
+    "mu/el_choclo_1916": "El choclo, Angel Villoldo (1861-1919)",
+    "mu/el_choclo_1914": "El choclo, Angel Villoldo (1861-1919)",
+    "mu/aloha_oe_1915": "Aloha Oe, Queen Liliuokalani (1838-1917)",
+    "mu/panama_1922": "Panama, William H. Tyers (1870-1924)",
+    "mu/panama_1923": "Panama, William H. Tyers (1870-1924)",
+    "mu/goldberg_aria": "Goldberg Variations, Aria, J. S. Bach (1685-1750)",
+    "mu/air_bach": "Air from Suite no. 3, J. S. Bach (1685-1750); arranger not named, played by the band as US government work",
 }
 # Takes that must sound the moment they are played: any quiet before the first knock is trimmed off.
 PROMPT = ("roulette/ball_deflector", "roulette/ball_pocket", "roulette/ball_drop", "chips/", "slots/bell", "slots/reel_stop", "slots/coin_payout",
-          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout")
+          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout", "metal/bang")
 LOOPS = {k for k, v in SOUNDS.items() if v[0][0] in ("loop", "quilt", "scatter")}
 
 
@@ -384,10 +438,19 @@ def save(path, x):
                     "-flags:a", "+bitexact", "-c:a", "flac", "-compression_level", "8", path], input=pcm.tobytes(), check=True)
 
 
-def build(root, out):
+def build(root, out, only=()):
     used = {}
     for name, takes in SOUNDS.items():
         k = 0
+        if only and not name.startswith(only):  # keep the files that are there; only note where they came from
+            for t in takes:
+                srcs = {p[0] for p in t[2]} if t[0] == "scatter" else {p[0] for p in t[1]} if t[0] == "quilt" else {t[1]}
+                for _ in range(t[4] if t[0] == "hits" else 1):
+                    k += 1
+                    assert os.path.exists(os.path.join(out, f"{name}_{k}.flac")), f"{name}_{k} is missing: build it too"
+                    for s in srcs:
+                        used.setdefault(s, {}).setdefault(name, []).append(k)
+            continue
         for t in takes:
             kind = t[0]
             srcs = sorted({p[0] for p in (t[2] if kind == "scatter" else t[1])}) if kind in ("quilt", "scatter") else [t[1]]
@@ -415,7 +478,7 @@ def credits(out, used):
     unused = set(SOURCES) - set(used)
     assert not unused, f"in sources.json but not used: {unused}"
     lines = ["# Loaded Deck sound credits", "",
-             "Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **public domain** (CC0, or marked so by the recordist) or",
+             "Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **public domain** (CC0, marked so by the recordist or the archive, records published before 1926, or US government work) or",
              "**CC BY** (free for commercial use, with credit); never NC or ND. This page is written by",
              "`loaded_deck/tools/sounds/build_sounds.py`, which also cuts the sounds; edit that and its `sources.json`, not this file.", "",
              "Changes made to every recording: cut to length, faded, mixed to mono, rumble below 25 Hz removed, levelled to -3 dBFS peak,",
@@ -429,8 +492,11 @@ def credits(out, used):
         rows.append((what, f"| {what} | [{i['title'].replace('|', '/')}]({i['page']}) | {i['author']} | [{i['licence']}]({i['licence_url']}) |"))
     order = list(SOUNDS)
     rows.sort(key=lambda r: order.index(r[0].split(" (")[0]))
+    rights = ["", "**Music.** A free recording of a tune is not enough: the tune must be free too. These are the tunes used, all in print or",
+              "in performance before 1926, by composers who died before 1956.", ""]
+    rights += [f"- {', '.join(f'`{n}_{k}`' for n, t in used[s].items() for k in t)}: {tune}" for s, tune in TUNES.items() if s in used]
     with open(os.path.join(out, "CREDITS.md"), "w", encoding="utf8", newline="\n") as f:
-        f.write("\n".join(lines + [r[1] for r in rows]) + "\n")
+        f.write("\n".join(lines + [r[1] for r in rows] + rights) + "\n")
 
 
 def ranges(t):
@@ -496,6 +562,6 @@ if __name__ == "__main__":
     if mode == "fetch":
         fetch(sys.argv[2])
     elif mode == "build":
-        build(sys.argv[2], sys.argv[3])
+        build(sys.argv[2], sys.argv[3], tuple(sys.argv[4:]))
     else:
         sys.exit(1 if check(sys.argv[2]) else 0)
