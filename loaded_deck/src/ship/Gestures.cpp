@@ -67,13 +67,13 @@ void behind(Pose& p, float, float how)
 void carry(Pose& p, float t, float how)
 {
     to(p, UpperArmR, x(-0.18f) * z(-0.10f), how);
-    to(p, ForeArmR, x(-1.45f + 0.02f * std::sin(t * 1.1f)) * z(0.12f), how);
+    to(p, ForeArmR, x(-1.45f + 0.02f * std::sin(t * 1.1f)) * z(0.12f) * y(-1.45f), how); // palm up, under the tray
 }
 
 void offer(Pose& p, float t, float how)
 {
     to(p, UpperArmR, x(-0.62f) * z(-0.05f), how);
-    to(p, ForeArmR, x(-0.95f + 0.02f * std::sin(t * 1.1f)) * z(0.08f), how);
+    to(p, ForeArmR, x(-0.95f + 0.02f * std::sin(t * 1.1f)) * z(0.08f) * y(-1.45f), how);
 }
 
 } // namespace deck::gesture

@@ -684,12 +684,12 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
         people.draw(s, b.who, eye, seconds, down);
         if (b.job == Job::Waitress && b.watching)
         {
-            if (!m_tray) { // a little silver salver, on the flat of her hand
+            if (!m_tray) { // a little silver salver, on her fingertips
                 Geo g;
-                g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, finish::chrome(), 40);
+                g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, metal({0.90f, 0.89f, 0.86f}, 0.42f), 40);
                 m_tray = std::make_unique<redline::Mesh>(g.data());
             }
-            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.030f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
+            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.083f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
             s.put(m_tray.get(), tray);
             putKit(s, kit, "whisky_glass", tray + glm::vec3(0, 0.005f, 0));
         }
