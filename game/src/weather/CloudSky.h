@@ -33,7 +33,7 @@ public:
     // the wind aloft and sets Environment::cloudDrift / cloudSun.
     // `here` = the weather at the camera; `dt` real seconds; `sunAbove` the
     // sun's strength before the weather dimmed it (the light on the cloud tops).
-    void update(const WeatherSystem& wx, const WeatherHere& here, float halfSize, float dt, float time, float sunAbove,
+    void update(const WeatherSystem& wx, const WeatherHere& here, glm::vec3 camera, float halfSize, float dt, float time, float sunAbove,
                 redline::Renderer& renderer, redline::Environment& env);
     // Build the whole map now, without a renderer (tests, a loaded save).
     void buildAll(const WeatherSystem& wx, float halfSize);
@@ -48,6 +48,8 @@ public:
     bool inCloud(glm::vec3 p) const { return densityAt(p) > 0.05f; }
     // How much of the view from a to b gets through the cloud (1 clear .. 0 hidden).
     float visibility(glm::vec3 a, glm::vec3 b) const;
+    // How much direct sun reaches p through the clouds (0..1), sunDir toward the sun.
+    float sunVisibility(glm::vec3 p, glm::vec3 sunDir) const;
     // Metres of sight inside the cloud at p (how far a pilot sees; 1e9 in clear air).
     float sightDistance(glm::vec3 p) const;
     // The lowest cloud base and highest top over the island (m).

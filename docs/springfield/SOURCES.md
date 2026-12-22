@@ -1,0 +1,155 @@
+# Where Springfield comes from
+
+The time travel game's city is Springfield, Missouri. This is what each part of
+it is drawn from. Nothing here is a photo or a scan we don't own: the maps are
+public domain United States government data, and everything else is written
+history that the code follows.
+
+## The map
+
+| What | Source |
+| --- | --- |
+| Streets and their names | US Census Bureau, TIGER/Line 2024, roads of Greene County: <https://www2.census.gov/geo/tiger/TIGER2024/ROADS/tl_2024_29077_roads.zip> |
+| Heights | US Geological Survey, 3D Elevation Program, 1/3 arc-second: <https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n38w094/USGS_13_n38w094.tif> |
+
+Both are public domain. `tools/springfield/bake_map.py` turns them into the
+table the game reads. The game's streets run on a square grid of a sixteenth of
+a mile (100.6 m), so real streets are moved to the nearest line.
+
+## The houses
+
+`game/src/springfield/Houses.cpp` builds seven kinds, chosen by a street's
+distance from the square and the year. Surfaces are painted in code
+(`HouseSurfaces.cpp`).
+
+| What | Source |
+| --- | --- |
+| T-plans, foursquares and bungalows, their porches and lots | Mid-Town Historic District nomination: <https://mostateparks.com/sites/mostateparks/files/Mid-Town%20HD.pdf> |
+| "Giraffe rock" cottages: sandstone slabs, raised joints, brick corners | Ozark Rock Masonry Report: <https://mostateparks.com/sites/mostateparks/files/Ozark%20Rock%20Masonry%20Report.pdf> |
+| When the town grew, and where | Historic and Architectural Resources of Springfield, Missouri: <https://mostateparks.com/sites/mostateparks/files/Historic%20and%20Architectural%20Resources%20of%20Springfield%2C%20MO.pdf> |
+
+Which lot has which house is invented. No real address or resident is shown.
+
+## The square
+
+`game/src/springfield/Square.cpp` builds the square (Park Central) and the
+seventeen buildings it knows by name, as each year found them.
+
+| What | Source |
+| --- | --- |
+| Most buildings: storeys, walls, trim, tenants and dates | Springfield Public Square Historic District, boundary increase: <https://mostateparks.com/sites/mostateparks/files/Springfield%20Pub%20Sq%20HD%20BI.pdf> |
+| Heer's: 1915 store, sign tower, 1951 addition, the orange screen of the 1960s; the Baker Block; the Landers Building | Heer's Department Store nomination: <https://mostateparks.com/sites/mostateparks/files/Heer%27s%20Dept.%20Store.pdf> |
+| Traffic straight through and metered parking from 1947; Newberry's and Woolworth's beside College Street | Springfield-Greene County Library, postcard 6: <https://sgcld.thelibrary.org/lochist/postcards/public_square_6.cfm> |
+| The town round it, decade by decade | Historic and architectural survey text, National Park Service: <https://npgallery.nps.gov/NRHP/GetAsset/NRHP/64500310_text> |
+| Lawrence Halprin's plaza of 1970 | The Cultural Landscape Foundation: <https://www.tclf.org/landslides/park-central-square-real-story> |
+| Woolworth's of 1954 on the southwest corner | Route 66 Times: <https://route66times.com/l/mo/springfield-park-central-square.htm> |
+
+What is not from a source:
+
+- Widths are fitted to the game's grid. The narrow shops on the east side are
+  narrower than they were, and Levi-Wolfe is turned onto the south side.
+- The order of the buildings follows their street numbers, clockwise. The
+  records contradict each other on which corner the Electric Theater is at.
+- Before 1947 the middle of the square was a streetcar loop, then a traffic
+  circle ("the Pie"). The game has the crossing streets in every year.
+- Neon colours, awnings and the look of the Electric's marquee are our own.
+- Heer's, the Holland and the other local names are real and long closed. The
+  national chains are parodies, like every brand in the game.
+
+## The street furniture
+
+`game/src/springfield/StreetDressing.*` draws what stood on the sidewalks, by
+year. Every model is built in code; no photo is used.
+
+Known:
+
+- Parking meters stood in the square by about 1947 (a [library postcard](https://sgcld.thelibrary.org/lochist/postcards/public_square_6.cfm)).
+  The head is the size of a 1950s [Park-O-Meter](https://www.thehenryford.org/collections/explore/artifact/171377), 20 1/2 x 7 1/4 x 3 3/4 in.
+- Mailboxes were olive green until the red, white and blue scheme announced on
+  4 July 1955, then all blue from 1970 ([USPS](https://about.usps.com/who/profile/history/pdf/mail-collection-boxes.pdf)).
+  The box on a post is the Post Office's No. 2, 15 1/2 x 9 1/2 x 24 in.
+- The aluminium and glass "Airlight" phone booth came out in 1954. Ours has the
+  size and red panel of the [one in Prairie Grove, Arkansas](https://en.wikipedia.org/wiki/Prairie_Grove_Airlight_Outdoor_Telephone_Booth).
+- Stop signs were usually black on yellow until the 1954 manual made them
+  [white on red](https://mutcd.fhwa.dot.gov/kno-history.htm).
+- Centre lines on city streets were white until
+  [the 1971 manual](https://ghawkins.engr.tamu.edu/wp-content/uploads/sites/242/2021/08/MUTCDmarkingcolorevolution.pdf).
+- Four-way signals hung alone over the middle of a junction were
+  [popular in the 1950s and 1960s](https://www.signalfan.com/).
+
+Guessed:
+
+- We found no record of when Springfield got its first signals or meters.
+  Signals start in the 1924 town, meters in the 1941 one.
+- The lamps are a common "white way" design, a globe on a fluted post. A paper
+  of 1947 mentions Boonville's white way lights, not what they looked like.
+- About a third of 1955's stop signs are still yellow. Which ones is chance.
+- The mailboxes stay green until 1960: the town changes only in the years it
+  is rebuilt for.
+- The benches, baskets and ash cans are typical of the time, not of the town.
+- Dumpsters, news boxes, bike racks, wheeled carts and security cameras are
+  left out until the years they became ordinary, which are our estimates.
+
+## The cars (1941 to 1979)
+
+Seven made-up cars, drawn to the published size, weight and engine of a common
+real one. No maker's name, badge, script or panel is copied. The builder and
+every measurement: `tools/cars/period/`. Which one you see is chance, weighted by
+what was sold and how old it would be (`periodCarModel`).
+
+| In the game | Drawn to the size of | From |
+| --- | --- | --- |
+| Garland Crestway (sedan, coupe, estate) | 1955 Chevrolet full-size: 195.6 in (wagon 197.1) x 72.5 x 60.4, 115 in wheelbase, 235 six or 265 V8, its colours | [fact sheet](https://over-drive-magazine.com/2023/05/23/1955-chevrolet-full-size-cars-fact-sheet) |
+| Halden Custom | 1949 Ford: 196.8 x 72.8 x 63.1 in, 114 in wheelbase, 239 V8, gear ratios | [specifications](https://ophelia.sdsu.edu:8443/henryford_org/03-25-2015/exhibits/showroom/1949/specs.html) |
+| Regent Sovereign | 1954 Cadillac Series 62 sedan: 216.4 x 79.8 x 62.1 in, 129 in wheelbase, 331 V8 | [fact sheet](https://over-drive-magazine.com/2023/07/12/1954-cadillac-fact-sheet) |
+| Garland Fleetway | 1948 Chevrolet Fleetline: 197.8 in, 116 in wheelbase, 3,155 lb, 216 six | [conceptcarz](https://www.conceptcarz.com/s1621/chevrolet-fleetline.aspx) |
+| Garland Hauler | 1955 Chevrolet 3100 pickup: 4,717 mm, 2,896 mm wheelbase, tracks | [carsales](https://www.carsales.com.au/research/chevrolet/3100/1955/no-badge/), [HowStuffWorks](https://auto.howstuffworks.com/1955-1957-chevrolet-trucks5.htm) |
+
+Known:
+
+- Missouri's plate in 1955 was still the 1949 one, white on maroon, renewed with
+  a sticker ([list of plates](https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Missouri)).
+  Yellow on black came with the 1956 plates.
+- A [photo of Route 66 at Glenstone and St. Louis](https://www.curbsideclassic.com/blog/vintage-snapshots-and-photography/vintage-snapshots-springfield-missouri-then-and-now)
+  from about 1956 shows what Springfield drove: mostly Chevrolets and Fords one to
+  seven years old.
+- The 1955 car's [design story](https://oldcarsweekly.com/features/the-1955-chevrolet-design-story-part-iii):
+  the eggcrate grille, the wraparound windscreen and the dip in the window line
+  (straight on wagons).
+
+Guessed:
+
+- The pickup's width and height, the 1948 sedan's width and height, and the
+  weights of all but the 1948 sedan: no page we could read gave them.
+- How fast cars wore out: half of a year's cars gone in 12 years.
+- The grip of 1950s cross-ply tyres, as four fifths of a modern one's.
+- The same maroon plate stays on the cars after 1955.
+- Before 1941 the streets have no cars yet: that period is still to come.
+  From 1980 they are the crime game's modern cars, with about one old one in a
+  hundred.
+
+## The clothes (before 1966)
+
+27 garments, 14 for men and 13 for women, each its own mesh cut in code to
+published sizes (`tools/characters/period/`). The cloth is painted by the same
+code over CC0 photographs of fabric (Poly Haven). Who wears what depends on age,
+work and the weather (`game/src/timetravel/PeriodClothes.*`).
+
+| Garment | Made to | From |
+| --- | --- | --- |
+| Suit jacket | three buttons, notched lapels, a rounded hem 31 in from the collar | [a Bond Clothes jacket of the 1950s](https://www.vintagevixen.com/products/large-mens-suit-jacket-1950s-60s-gray-wool-tweed-blazer-professor-style-50s-sport-coat-handsome-striped-wool-3-button-chest-44) |
+| Suits, trousers, ties, hats | grey first, then black, brown and navy; hem about 9.5 in wide, two pleats, turn-ups; ties 3.5 in; a fedora, straw in summer | [What men wore in the 1950s](https://gentlemansgazette.com/what-men-wore-1950s), [1950s suits](https://www.gentlemansgazette.com/1950s-mens-fashion-suits/) |
+| Shirtwaist dress | 43 in from collar to hem, 12 panels in the skirt | [Anne Fogarty shirtdress, 1954, University of New Hampshire](https://scholars.unh.edu/exhibit/irma-g-bowen-historic-clothing-collection/shirtdress-anne-fogarty-pale-green-faille-1954/) |
+| Dress prints, belts, cardigans, white gloves, short curls | the shirtwaist was the everyday dress | [VintageDancer, women](https://vintagedancer.com/1950s/1950s-fashion-women-get-look/) |
+| Saddle shoes and bobby socks, jeans turned up 2 to 4 in, short gloves | | [Cincinnati Museum Center's guide](https://www.cincymuseum.org/wp-content/uploads/2025/04/1950s-Day-Dressing-Guide.pdf) |
+| Plaid and sports shirts | | [VintageDancer, men's casual](https://vintagedancer.com/1950s/mens-1950s-clothing-history-casual/) |
+
+Guessed:
+
+- How many people wore each thing. The pages say what was usual, not how usual.
+- The cut of the overalls, and the hem height of the separate skirts.
+- The full skirts are narrower than the measured dress (492 cm round the hem), so
+  that people can pass each other and sit down without cloth going through things.
+- The same clothes are worn in every year before 1966. The 1900s to 1930s need
+  their own, which are still to come. So do soldiers and firefighters, who keep
+  their modern uniforms.

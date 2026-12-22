@@ -110,6 +110,20 @@ int newestSlot()
     return best;
 }
 
+bool readFlags(const std::string& path, StoryState& story)
+{
+    std::ifstream f(path);
+    std::string line;
+    if (!f || !std::getline(f, line) || line.rfind(kMagic, 0) != 0)
+        return false;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        story.loadLine(line);
+    }
+    return true;
+}
+
 std::string playTimeText(float seconds)
 {
     const int minutes = int(seconds / 60.0f);

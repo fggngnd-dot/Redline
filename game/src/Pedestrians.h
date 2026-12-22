@@ -89,7 +89,7 @@ struct PoliceCall {
 
 // The first kCivilianLooks of pedLooks() are everyday people; after them
 // come the uniforms of the emergency services (see ResponderLook).
-constexpr int kCivilianLooks = 24;
+constexpr int kCivilianLooks = 40;
 enum class ResponderLook {
     OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2,
     // The city's crews (city/CityServices.h): hi-vis over work clothes.
@@ -109,6 +109,8 @@ enum class ResponderLook {
     Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
     // TV news crews (city/NewsCrews.cpp): reporters dressed for the camera, photographers for the work.
     Reporter, ReporterFemale, Photographer, PhotographerFemale,
+    // Funeral clothes (living city L12, life/Changes.h): dark suits, black dresses and coats.
+    MournerOldMan, MournerOldWoman, MournerMan, MournerWoman, MournerMan2, MournerOldWoman2, MournerMan3, MournerWoman2,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -404,6 +406,9 @@ public:
     // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
     // seat >= 0: sitting on a seat that high (a stool, a park bench).
     uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look, float seat = -1.0f);
+    // A resident of the census (life/) in person at `at`: one of the people who come after Teo
+    // or stand at a vigil (memory/Revenge.h). stay: they hold that spot (a vigil) until removed.
+    Pedestrian& spawnResident(const World& world, uint32_t resident, int look, glm::vec2 at, float yaw, bool stay);
     void removeStaff(uint32_t id);
     // Someone sitting in a car's seat (drawn there; vehicles/Occupants places them each step).
     Pedestrian* spawnSeated(int look, uint32_t car, int seat, const glm::vec3& hips, const glm::quat& rotation,

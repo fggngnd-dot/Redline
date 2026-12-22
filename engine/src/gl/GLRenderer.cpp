@@ -31,8 +31,17 @@ std::unique_ptr<Shader> makeShader(const char* vs, const char* fs, const char* n
     return std::make_unique<Shader>(v.c_str(), f.c_str(), name);
 }
 
+// The cloud shadow map's place this frame (GLRenderer::drawCloudShadow; z = 0: none).
+// Every shader gets it, with the map on texture unit 15 (cloudShadow / cloudDensity in kCommon).
+glm::vec4 g_cloudShadowInfo{0.0f};
+constexpr int kCloudShadowUnit = 15;
+constexpr int kCloudShadowSize = 512;
+constexpr float kCloudShadowArea = 24000.0f; // m: 12 km round the camera
+
 void applyEnvironment(const Shader& s, const Environment& env)
 {
+    s.set("uCloudShadow", kCloudShadowUnit);
+    s.set("uCloudShadowInfo", g_cloudShadowInfo);
     s.set("uSunDir", glm::normalize(env.sunDirection));
     s.set("uSunColor", env.sunColor);
     s.set("uSunIntensity", env.sunIntensity);
@@ -171,9 +180,17 @@ GLRenderer::GLRenderer(Window& window)
     m_taaShader = makeShader(shaders::kPostVertex, shaders::kTaaFragment, "temporal AA");
     m_luminanceShader = makeShader(shaders::kPostVertex, shaders::kLuminanceFragment, "auto exposure");
     m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
+    m_localLumShader = makeShader(shaders::kPostVertex, shaders::kLocalLumFragment, "local exposure");
+    m_localBlurShader = makeShader(shaders::kPostVertex, shaders::kLocalBlurFragment, "local exposure");
     m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
     m_cloudShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "volumetric clouds");
+    m_cloudShadowShader = makeShader(shaders::kPostVertex, shaders::kCloudFragment, "cloud shadows", "#define CLOUD_SHADOW 1\n");
+    m_cloudShadowTex = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, kCloudShadowSize, kCloudShadowSize, GL_LINEAR);
+    glGenFramebuffers(1, &m_cloudShadowFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_cloudShadowFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_cloudShadowTex, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     {
@@ -280,6 +297,61 @@ void GLRenderer::releaseCloudTargets()
     m_cloudHistoryValid = false;
 }
 
+void GLRenderer::uploadFrameCloudMap(const Environment& env, clouds::CloudMap const*& map, glm::vec2& range)
+{
+    map = &frameCloudMap(env, range);
+    if (!m_cloudMap.valid() || m_cloudWeatherVersion != m_cloudMapVersion) {
+        uploadCloudMap(*map);
+        m_cloudWeatherVersion = m_cloudMap.valid() ? m_cloudMapVersion : ~0u;
+    }
+}
+
+void GLRenderer::drawCloudShadow(const Environment& env, const CameraView& camera)
+{
+    g_cloudShadowInfo = glm::vec4(0.0f);
+    if (!volumetricClouds || !m_cloudShadowShader || !m_cloudShadowFbo)
+        return;
+    const clouds::CloudMap* map = nullptr;
+    glm::vec2 range{0.0f};
+    uploadFrameCloudMap(env, map, range);
+    // Snapped to whole texels so the shadows don't crawl as the camera moves.
+    const float texel = kCloudShadowArea / float(kCloudShadowSize);
+    const glm::vec2 corner = glm::floor((glm::vec2(camera.position.x, camera.position.z) - kCloudShadowArea * 0.5f) / texel) * texel;
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_cloudShadowFbo);
+    glViewport(0, 0, kCloudShadowSize, kCloudShadowSize);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    const Shader& sh = *m_cloudShadowShader;
+    sh.bind();
+    applyEnvironment(sh, env);
+    auto bind = [](int unit, GLenum target, GLuint tex) {
+        glActiveTexture(GL_TEXTURE0 + GLenum(unit));
+        glBindTexture(target, tex);
+    };
+    bind(1, GL_TEXTURE_2D, m_cloudWeather);
+    bind(2, GL_TEXTURE_2D, m_cloudPlace);
+    bind(3, GL_TEXTURE_3D, m_cloudShape);
+    bind(4, GL_TEXTURE_3D, m_cloudDetail);
+    sh.set("uCloudWeather", 1);
+    sh.set("uCloudPlace", 2);
+    sh.set("uCloudShape", 3);
+    sh.set("uCloudDetail", 4);
+    sh.set("uTime", env.time);
+    sh.set("uCloudMapInfo", glm::vec4(map->origin, map->extent, 0.0f));
+    const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
+    sh.set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, 0.0f));
+    sh.set("uCloudMarch", glm::vec4(range.x, range.y, 0.0f, 0.0f));
+    sh.set("uShadowArea", glm::vec4(corner, kCloudShadowArea, 0.0f));
+    drawFullscreen();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    bind(kCloudShadowUnit, GL_TEXTURE_2D, m_cloudShadowTex);
+    glActiveTexture(GL_TEXTURE0);
+    g_cloudShadowInfo = glm::vec4(corner, kCloudShadowArea, range.x);
+}
+
 void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, const glm::mat4& viewProj, glm::ivec2 viewportSize)
 {
     m_cloudsDrawn = false;
@@ -288,11 +360,9 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     if (m_cloudTargets[0].width != std::max((viewportSize.x + 1) / 2, 1) || m_cloudTargets[0].height != std::max((viewportSize.y + 1) / 2, 1))
         createCloudTargets(viewportSize);
     glm::vec2 range{0.0f};
-    const clouds::CloudMap& map = frameCloudMap(env, range);
-    if (!m_cloudMap.valid() || m_cloudWeatherVersion != m_cloudMapVersion) {
-        uploadCloudMap(map);
-        m_cloudWeatherVersion = m_cloudMap.valid() ? m_cloudMapVersion : ~0u;
-    }
+    const clouds::CloudMap* mapPtr = nullptr;
+    uploadFrameCloudMap(env, mapPtr, range);
+    const clouds::CloudMap& map = *mapPtr;
     const int prev = m_cloudCurrent;
     m_cloudCurrent ^= 1;
     const CloudTarget& out = m_cloudTargets[m_cloudCurrent];
@@ -326,6 +396,7 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     m_cloudShader->set("uCloudMapInfo", glm::vec4(map.origin, map.extent, 1.0f / float(out.width)));
     const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
     m_cloudShader->set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u)));
+    m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, 0.0f));
     static const float kSteps[4] = {48.0f, 72.0f, 110.0f, 160.0f};
     m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
@@ -429,8 +500,9 @@ GLRenderer::~GLRenderer()
     releaseTargets();
     releaseCloudTargets();
     {
-        const GLuint tex[4] = {m_cloudPlace, m_cloudShape, m_cloudDetail, m_cloudWeather};
-        glDeleteTextures(4, tex);
+        const GLuint tex[5] = {m_cloudPlace, m_cloudShape, m_cloudDetail, m_cloudWeather, m_cloudShadowTex};
+        glDeleteTextures(5, tex);
+        glDeleteFramebuffers(1, &m_cloudShadowFbo);
     }
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
@@ -572,6 +644,8 @@ void GLRenderer::createTargets(glm::ivec2 size)
     target(m_cameraFx[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_cameraFx[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_exposure, GL_RG32F, GL_RG, GL_FLOAT, 1, 1);
+    for (Target& t : m_localLum)
+        target(t, GL_RG16F, GL_RG, GL_HALF_FLOAT, std::max((w + 15) / 16, 1), std::max((h + 15) / 16, 1));
     resetExposure = true;
     m_bloomCount = 0;
     for (int i = 0; i < kBloomLevels; ++i) {
@@ -610,6 +684,8 @@ void GLRenderer::releaseTargets()
     drop(m_cameraFx[0]);
     drop(m_cameraFx[1]);
     drop(m_exposure);
+    drop(m_localLum[0]);
+    drop(m_localLum[1]);
     for (Target& b : m_bloom)
         drop(b);
     m_bloomCount = 0;
@@ -702,6 +778,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                         const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    const DebugViewPause debugPause(*this);
     // Upscaling: everything up to tone mapping is drawn at the render size, then upscaled to the window.
     const glm::ivec2 displaySize = viewportSize;
     const float scale = std::clamp(renderScale, 0.5f, 1.0f);
@@ -870,6 +947,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             shader.set("uSkinned", 0);
     };
 
+    // 0) Cloud shadows (clouds C2): every sunlit shader below reads them.
+    drawCloudShadow(env, camera);
     // 1) Shadow pass: render depth as seen from the sun.
     if (shadowsEnabled) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
@@ -905,6 +984,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         sh.bind();
         applyEnvironment(sh, env);
         sh.set("uViewProj", vp);
+        sh.set("uDebugView", 0); // probe faces keep real colours; the main pass sets it below
         sh.set("uViewProjNoJitter", m_taa.viewProj);
         sh.set("uPrevViewProj", m_taa.havePrev ? m_taa.prevViewProj : m_taa.viewProj);
         sh.set("uLightViewProj", lightViewProj);
@@ -1098,6 +1178,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
     setupLit(*m_litShader, viewProj);
+    m_litShader->set("uDebugView", debugView);
     drawBatches(sceneBegin, glassBegin, *m_litShader);
     // See-through glass last, farthest first, blended over the scene.
     if (glassBegin < m_batches.size()) {
@@ -1319,6 +1400,32 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         resetExposure = true;
     }
 
+    // Local exposure: the scene's brightness at 1/16 size, blurred across then
+    // down (edge-aware in r, plain in g); the tone mapping reads it.
+    const bool local = localExposure || showLocalExposure;
+    if (local) {
+        const Target& a = m_localLum[0];
+        const Target& b = m_localLum[1];
+        glBindFramebuffer(GL_FRAMEBUFFER, a.fbo);
+        glViewport(0, 0, a.width, a.height);
+        m_localLumShader->bind();
+        bindTexture(0, scene->texture);
+        m_localLumShader->set("uScene", 0);
+        m_localLumShader->set("uTexel", texel);
+        drawFullscreen();
+        m_localBlurShader->bind();
+        m_localBlurShader->set("uSource", 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, b.fbo);
+        bindTexture(0, a.texture);
+        m_localBlurShader->set("uStep", glm::vec2(1.0f / float(a.width), 0.0f));
+        drawFullscreen();
+        glBindFramebuffer(GL_FRAMEBUFFER, a.fbo);
+        bindTexture(0, b.texture);
+        m_localBlurShader->set("uStep", glm::vec2(0.0f, 1.0f / float(a.height)));
+        drawFullscreen();
+        glViewport(0, 0, viewportSize.x, viewportSize.y);
+    }
+
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     const bool fxaa = antiAliasing && !m_taa.active && !upscale; // TAA replaces FXAA (and upscaling wants TAA)
     glBindFramebuffer(GL_FRAMEBUFFER, (fxaa || upscale) ? m_ldr.fbo : 0);
@@ -1331,9 +1438,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_tonemapShader->set("uBloom", 1);
     m_tonemapShader->set("uBloomStrength", bloom ? 0.06f : 0.0f);
     m_tonemapShader->set("uExposure", env.exposure * display.brightness);
+    m_tonemapShader->set("uFilm", std::clamp(filmLook, 0.0f, 1.0f));
     bindTexture(2, m_exposure.texture);
     m_tonemapShader->set("uExposureTex", 2);
     m_tonemapShader->set("uAutoExposure", autoExposure ? 1 : 0);
+    bindTexture(3, m_localLum[0].texture);
+    m_tonemapShader->set("uLocalLum", 3);
+    m_tonemapShader->set("uLocal", glm::vec4(localHighlightContrast, localShadowContrast, localBlurredBlend, localDetailStrength));
+    m_tonemapShader->set("uLocalInfo", glm::vec4(local ? 1.0f : 0.0f,
+                                                 std::log2(std::max(env.exposureKey, 1e-4f) / std::max(env.exposure * display.brightness, 1e-4f)),
+                                                 showLocalExposure ? 1.0f : 0.0f, 0.0f));
     m_tonemapShader->set("uLens", lensEffects ? 1 : 0);
     m_tonemapShader->set("uAspect", glm::vec2(float(viewportSize.x) / float(std::max(viewportSize.y, 1)), 1.0f));
     m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));

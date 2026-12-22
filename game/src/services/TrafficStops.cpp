@@ -687,18 +687,27 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
     }
     // Cuffing (an arrest at the window or the end of a felony stop): Teo has to be out, near, and not running.
     auto cuff = [&](float within) {
-        if (!contact || player.car || flatDistance(contact->position, player.feet) > within)
+        // The contact officer makes the arrest; if he's been knocked down (a car shoved
+        // into him, a fight), his partner on cover steps in and does it.
+        Pedestrian* arrester = contact && contact->state == Pedestrian::State::Responding ? contact
+                             : cover && cover->state == Pedestrian::State::Responding   ? cover
+                                                                                        : contact;
+        if (!arrester || player.car || flatDistance(arrester->position, player.feet) > within)
             return false;
         // To his side, not into him (a person can't walk into the spot he's standing on, or
         // through the car he just got out of: they'd circle).
         // Next to the stopped car he's just out of: from behind him (the open door is ahead of him).
         const bool byCar = flatDistance(player.feet, st.carAt) < 4.0f;
-        const glm::vec3 away = contact->position - player.feet;
+        const glm::vec3 away = arrester->position - player.feet;
         const float awayLen = glm::length(glm::vec2(away.x, away.z));
         const glm::vec3 beside = byCar ? player.feet - carFwd * 0.9f
                                        : player.feet + (awayLen > 0.01f ? away * (0.8f / awayLen) : glm::vec3(0.8f, 0.0f, 0.0f));
-        walk(contact, beside, 2.4f, Pedestrian::Action::Cuff, true);
-        if (flatDistance(contact->position, player.feet) < 2.0f && speed < 2.0f)
+        walk(arrester, beside, 2.4f, Pedestrian::Action::Cuff, true);
+        // Held off a little (the car, a wreck, a pole in the way of the spot beside him):
+        // after a few seconds of trying, an arm's length further does it.
+        st.cuffTrying += dt;
+        const float reach = 2.0f + std::clamp((st.cuffTrying - 6.0f) * 0.15f, 0.0f, 1.3f);
+        if (flatDistance(arrester->position, player.feet) < reach && speed < 2.0f)
             st.cuffing += dt;
         else
             st.cuffing = std::max(0.0f, st.cuffing - dt);
@@ -893,7 +902,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
                 standDown();
                 return;
             }
-        } else if (cuff(6.0f)) {
+        } else if (cuff(18.0f)) { // (out of the car: the contact officer comes to him, wherever the stop left them)
             return;
         }
         break;

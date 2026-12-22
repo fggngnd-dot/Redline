@@ -397,13 +397,16 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     cov = std::max(cov, cb * smooth(0.3f, 0.8f, cover));
     // Heaps tower highest in the middle (rounded tops); stratus and storm towers fill the layer.
     const float hTop = mixf(1.0f, mixf(0.2f, 1.0f, std::pow(cov, 1.3f) * (0.55f + 0.45f * pl.z)), heaped * (1.0f - cb));
-    const float profile = smooth(0.0f, mixf(0.2f, 0.06f, heaped), h) * (1.0f - smooth(hTop * 0.45f, hTop, h));
+    // Decks and storms hang ragged bases (lumps a few hundred metres deep); fair cumulus keeps its flat base.
+    const float rag = pl.y * std::min(350.0f / thick, 0.3f) * (1.0f - heaped * (1.0f - cb));
+    const float profile = smooth(rag, rag + mixf(0.2f, 0.06f, heaped), h) * (1.0f - smooth(hTop * 0.45f, hTop, h));
     // The anvil: a storm tower spreads out flat against the top of the troposphere.
     const float anvil = cb * smooth(0.8f, 0.9f, h) * (1.0f - smooth(0.95f, 1.0f, h)) * 0.95f;
     const float field = std::max(cov * profile, anvil);
     if (field <= 0.0f)
         return 0.0f;
-    const glm::vec3 sq = glm::vec3(q.x, p.y - sky.time * 0.9f, q.y) / kShapeTile;
+    // The billows drift slower than the cloud fields carrying them, so clouds roll and change shape as they move.
+    const glm::vec3 sq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / kShapeTile;
     const glm::vec4 s = shapeNoise().sample(sq);
     // Billows: Perlin-Worley for the big lumps, Worley at three sizes for the cauliflower.
     const float billow = s.x * 0.3f + s.y * 0.3f + s.z * 0.25f + s.w * 0.15f;
