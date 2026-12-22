@@ -251,11 +251,11 @@ const std::vector<Racer>& racers()
     using M = Model;
     static const std::vector<Racer> all = {
         // On twins, up at Shiba.
-        {"Hanai", "the clinic director's son. A new machine every spring", true, M::Scooter, 1, 1.16f, 1.03f, 0.88f, 0.050f, 5, 0.2f},
-        {"Tobe", "a garage hand. Built his from two wrecks", true, M::Scooter, 0, 1.08f, 1.05f, 0.94f, 0.035f, 13, 0.2f},
-        {"Reiko", "pours coffee at the Blue Door until ten", true, M::Scooter, 2, 1.00f, 1.02f, 0.96f, 0.040f, 17, 0.2f},
-        {"Telegram Goro", "brings your bad news by day, and faster", true, M::Scooter, 0, 1.02f, 1.00f, 0.92f, 0.060f, 15, 0.2f},
-        {"Big Sugi", "hauls fish. Doesn't lift, and doesn't bounce", true, M::Scooter, 1, 1.12f, 0.98f, 0.97f, 0.105f, 13, 0.2f},
+        {"Hanai", "the clinic director's son. A new machine every spring", true, M::Scooter, 1, 1.16f, 1.03f, 0.88f, 0.050f, 5, 0.273f},
+        {"Tobe", "a garage hand. Built his from two wrecks", true, M::Scooter, 0, 1.08f, 1.05f, 0.94f, 0.035f, 13, 0.517f},
+        {"Reiko", "pours coffee at the Blue Door until ten", true, M::Scooter, 2, 1.00f, 1.02f, 0.96f, 0.040f, 17, 0.067f},
+        {"Telegram Goro", "brings your bad news by day, and faster", true, M::Scooter, 0, 1.02f, 1.00f, 0.92f, 0.060f, 15, 0.030f},
+        {"Big Sugi", "hauls fish. Doesn't lift, and doesn't bounce", true, M::Scooter, 1, 1.12f, 0.98f, 0.97f, 0.105f, 13, 0.113f},
         // In cars, round Ginza.
         {"Johnny Kano", "sings on the wireless, and drives like it", false, M::Sedan, 2, 1.40f, 1.02f, 0.86f, 0.080f, 6, 0.2f},
         {"Matsui", "drives a cab. This is how he drives it", false, M::Taxi, 2, 1.95f, 1.03f, 0.92f, 0.045f, 13, 0.2f},

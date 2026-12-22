@@ -116,7 +116,8 @@ endif()
 target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
 
 # The races: the unopened expressway at Shiba, and round Ginza once the trams have stopped.
-target_sources(LoadedDeck PRIVATE src/tokyo/Expressway.cpp src/tokyo/Expressway.h src/tokyo/Race.cpp src/tokyo/Race.h src/tokyo/Motorbike.cpp src/tokyo/Motorbike.h)
+target_sources(LoadedDeck PRIVATE src/tokyo/Expressway.cpp src/tokyo/Expressway.h src/tokyo/Race.cpp src/tokyo/Race.h src/tokyo/Motorbike.cpp src/tokyo/Motorbike.h
+    src/tokyo/Twins.cpp src/tokyo/Twins.h src/tokyo/Races.cpp src/tokyo/RacesView.cpp src/tokyo/Races.h)
 # Headless: can the courses be driven, and what are each driver's chances?
 add_executable(LoadedDeckRaceChecks tests/RaceChecks.cpp src/tokyo/Race.cpp src/tokyo/Expressway.cpp src/tokyo/Motorbike.cpp src/tokyo/Garage.cpp)
 target_link_libraries(LoadedDeckRaceChecks PRIVATE LoadedDeckCore)
