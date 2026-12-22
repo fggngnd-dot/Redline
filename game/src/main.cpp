@@ -7934,7 +7934,8 @@ int run(int argc, char** argv, bool timeTravel)
             const bool wheelNear = dist < kCarMidDistance;
             // The wheels wear the car's mud and age (draw bits 13-15, 22-23): caked tyres, pitted rims.
             const int carBits = int(params.w + 0.5f);
-            const glm::vec4 wheelParams(0.0f, 0.0f, 0.0f, float(carBits & ((7 << 13) | (3 << 22))));
+            // (Steel wheels are sprayed the car's own colour.)
+            const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {

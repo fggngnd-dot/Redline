@@ -104,7 +104,9 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                 const float across = centre + c + rng.range(-0.12f, 0.12f);
                 slot.position = alongX ? glm::vec3(along, 0.0f, across) : glm::vec3(across, 0.0f, along);
                 slot.yaw = yaw + rng.range(-0.03f, 0.03f);
-                slot.model = pickModel(rng);
+                slot.model = world.springfield() ? periodCarModel(s.year, rng.range(0.0f, 1.0f)) : pickModel(rng);
+                if (slot.model < 0)
+                    continue; // before the game's first car
                 slot.paint = rng.next();
                 // Keep the kerb clear in front of the hand-built places (driveways, entrances).
                 bool blocked = false;
