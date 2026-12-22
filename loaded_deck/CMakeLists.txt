@@ -124,3 +124,9 @@ if(MSVC)
 else()
     target_compile_options(LoadedDeckWindChecks PRIVATE -Wall -Wextra)
 endif()
+target_sources(LoadedDeck PRIVATE src/tokyo/Gale.cpp src/tokyo/GaleBits.cpp src/tokyo/Gale.h src/tokyo/Tear.cpp src/tokyo/Tear.h)
+# The same on the real streets, with real bodies.
+add_executable(LoadedDeckGaleChecks EXCLUDE_FROM_ALL tests/GaleChecks.cpp src/tokyo/Gale.cpp src/tokyo/GaleBits.cpp src/tokyo/Tear.cpp src/tokyo/Crowd.cpp src/tokyo/Garage.cpp src/tokyo/StreetProps.cpp
+    src/People.cpp src/Sound.cpp)
+target_link_libraries(LoadedDeckGaleChecks PRIVATE LoadedDeckCore RedlineGame)
+target_compile_definitions(LoadedDeckGaleChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
