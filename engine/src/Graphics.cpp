@@ -612,8 +612,8 @@ Environment Environment::preset(TimeOfDay time)
         e.sunDirection = glm::normalize(glm::vec3(0.30f, 0.60f, -0.40f));
         e.sunColor = {0.55f, 0.65f, 1.0f};
         e.sunIntensity = 0.10f;
-        e.skyZenith = {0.006f, 0.010f, 0.026f};
-        e.skyHorizon = {0.060f, 0.048f, 0.045f}; // orange glow of city lights on the haze
+        e.skyZenith = {0.0020f, 0.0035f, 0.0100f}; // near black, a hint of blue
+        e.skyHorizon = {0.032f, 0.024f, 0.019f};    // warm glow of city lights on the haze
         e.groundBounce = {0.035f, 0.028f, 0.022f};
         e.ambientIntensity = 0.55f;
         e.exposure = 3.2f;
@@ -691,7 +691,7 @@ Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDi
         b.grade.highlights = {1.04f, 1.0f, 0.95f}; // city lights stay warm against the blue
         return b;
     }();
-    const float blue = smooth(0.0f, -0.05f, h) * (1.0f - smooth(-0.14f, -0.21f, h)); // ramps in from sunset to -3 degrees, full to -8, gone by -12
+    const float blue = smooth(0.01f, -0.08f, h) * (1.0f - smooth(-0.10f, -0.26f, h)); // in from sunset to ~-5 degrees, out by ~-15: no steps
     if (blue > 0.0f)
         e = blendLight(e, blueHour, blue);
     {
@@ -699,6 +699,22 @@ Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDi
         const float len = glm::length(set);
         const float band = smooth(0.06f, 0.0f, h) * (1.0f - smooth(-0.07f, -0.17f, h)); // sunset to ~-10 degrees
         e.twilight = len > 1e-4f ? glm::vec4(set.x / len, 0.0f, set.y / len, band) : glm::vec4(0.0f);
+    }
+    // Brightness falls steadily from sunset into night: the auto exposure's target (exposureKey)
+    // follows the sun down on its own log-linear curve rather than the presets' blends,
+    // which stepped (a drop at the blue hour, then a plateau). Night is darker than the
+    // presets alone gave: the sky near black overhead, the streets kept as bright (lower key,
+    // darker sky: the exposure the lights get stays about the same).
+    if (h < 0.035f) {
+        static const float hs[] = {0.035f, -0.05f, -0.12f, -0.21f, -0.30f};
+        static const float keys[] = {0.40f, 0.20f, 0.11f, 0.055f, 0.036f};
+        float key = keys[4];
+        for (int i = 0; i < 4; ++i)
+            if (h <= hs[i] && h > hs[i + 1]) {
+                const float t = (hs[i] - h) / (hs[i] - hs[i + 1]);
+                key = keys[i] * std::pow(keys[i + 1] / keys[i], t);
+            }
+        e.exposureKey = key;
     }
     // The light comes from the sun while it's up or just under the horizon
     // (twilight is the sky's light: soft, from where it set); then the moon.
