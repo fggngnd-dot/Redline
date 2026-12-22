@@ -75,7 +75,7 @@ struct Options {
     bool lender = false;     // --lender: at his door
     bool ending = false;     // --ending: the last page
     glm::vec3 pool{-1.0f, 0.0f, 0.0f}; // --pool seconds,lean,bow: that far into a game on the promenade
-    int room = -1;           // --room den|cards,seconds: that far into the game there; no seconds: just inside the door
+    int room = -1;           // --room den|cards|pachinko,seconds: that far into the game there; no seconds: just inside the door
     float roomFor = -1.0f;
     bool den = false;        // --den: at its door
     bool title = false;      // --title: the first one
@@ -118,7 +118,7 @@ Options parse(int argc, char** argv)
         else if (a == "--book") o.book = true;
         else if (a == "--lender") o.lender = true;
         else if (a == "--den") o.den = true;
-        else if (is("--room")) { o.room = v[0] == 'c'; std::sscanf(v, "%*[a-z],%f", &o.roomFor); }
+        else if (is("--room")) { o.room = v[0] == 'c' ? 1 : v[0] == 'p' ? 2 : 0; std::sscanf(v, "%*[a-z],%f", &o.roomFor); }
         else if (a == "--ending") o.ending = true;
         else if (a == "--title") o.title = true;
         else if (is("--fly")) o.fly = float(std::atof(v));
@@ -216,7 +216,7 @@ int main(int argc, char** argv)
         opt.at = {n.x, 0.3f, n.z};
         opt.yaw = deck::degrees(std::atan2(-lender.out().x, lender.out().z));
     }
-    deck::rooms::Rooms rooms(denKit, people, city, lender.door(), lender.out(), opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
+    deck::rooms::Rooms rooms(denKit, people, city, lender.door(), lender.out(), outfitters.door(outfitters.Parlour), outfitters.out(outfitters.Parlour), opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
     if (opt.den) {
         const glm::vec3 out = rooms.out(rooms.Den), n = rooms.door(rooms.Den) + out * 4.5f;
         opt.at = {n.x, 0.3f, n.z};
@@ -324,6 +324,7 @@ int main(int argc, char** argv)
     if (opt.shot.empty() || !opt.hear.empty())
         sound = std::make_unique<deck::Sound>(opt.shot.empty());
     deck::Soundscape scape;
+    scape.parlour = outfitters.door(outfitters.Parlour) + glm::vec3(0, 1.6f, 0);
     float walked = 0.0f;
     double heard = 0.0, loudest = 0.0;
     bool wasInside = rooms.inside(), wasAboard = aboard, wasUnder = trip.under();
@@ -747,6 +748,7 @@ int main(int argc, char** argv)
                 const float way = std::atan2(eye.forward.x, -eye.forward.z);
                 std::vector<deck::tokyo::StreetMap::Mark> marks{{"The launch", deck::Trip::pier()}, {"The lender", {lender.door().x, lender.door().z}}};
                 marks.push_back({"Bathhouse", {outfitters.door(0).x, outfitters.door(0).z}});
+                marks.push_back({"Pachinko", {outfitters.door(2).x, outfitters.door(2).z}});
                 marks.push_back({"Pawnshop", {outfitters.door(1).x, outfitters.door(1).z}});
                 for (const auto& m : events.marks(hour))
                     marks.push_back({m.name, m.at});
@@ -850,9 +852,9 @@ int main(int argc, char** argv)
                 if (aboard)
                     all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
                 else if (rooms.inside())
-                    all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : glm::vec3(0.0f, 0, 1.0f)}, {"out", rooms.wayOut()}};
+                    all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : rooms.which() == rooms.Cards ? glm::vec3(0.0f, 0, 1.0f) : glm::vec3(-2.03f, 0, 0.1f)}, {"prizes", {0.9f, 0, -4.6f}}, {"out", rooms.wayOut()}};
                 else {
-                    all = {{"pier", {deck::Trip::pier().x, 0, deck::Trip::pier().y}}, {"lender", lender.door()}, {"cards", rooms.door(rooms.Cards)}, {"den", rooms.door(rooms.Den)}, {"bathhouse", outfitters.door(0)}, {"pawnshop", outfitters.door(1)}};
+                    all = {{"pier", {deck::Trip::pier().x, 0, deck::Trip::pier().y}}, {"lender", lender.door()}, {"cards", rooms.door(rooms.Cards)}, {"den", rooms.door(rooms.Den)}, {"bathhouse", outfitters.door(0)}, {"pawnshop", outfitters.door(1)}, {"pachinko", outfitters.door(2)}};
                     if (const deck::tokyo::Parked* p = traffic.van())
                         all.push_back({"van", p->at});
                 }

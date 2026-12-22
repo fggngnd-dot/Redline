@@ -37,8 +37,23 @@ takes down the nearest sign two seconds in.
   too. It falls through the same air as everything else and lies in the road, where the
   traffic stops for it. After three minutes, once you are away, it has been dragged to the
   wall. Signs due to go while you are elsewhere are found on the ground.
+- **Awnings and door curtains.** The nearest detail leaves their cloth to `Awnings`, which moves it
+  within about 60 m. The wind gets under and lifts it, the hanging edge flaps, and old canvas
+  tears off its rail and streams from the wall for the rest of the night.
+- **Being hit** (`Knock.h`). A roof tile staggers you. A sign knocks you out: you come to half an
+  hour later with up to $40 gone to a doctor. Nobody dies of it.
+- **The street's own characters** hold their umbrellas as the walkers do.
 - **The timetable's** `sign_falls` brings down the biggest sign by the Ginza crossing, or leaves
   it hanging by its cable, whichever the night says.
+
+## Asking for the wind
+
+For anything else outdoors, such as a building site, in `Gale.h`:
+
+- `gale.wind().at(p)` is the wind at a place, metres a second.
+- `gale.sheet(id, middle, faces)` keeps a hanging sheet for you. Ask each frame you draw it. It gives
+  back how far the middle bellies, how far the free edge swings, and `wave()` for the flutter.
+- `gale.cue(sound, at, gain, near, pitch)` plays a recording once.
 
 ## Where the numbers come from
 
@@ -57,10 +72,17 @@ takes down the nearest sign two seconds in.
 **Tuned, not measured:** how much of a steady side wind the driver holds (85%), how much of the wind each street keeps, the roller's strength and the
 corner's, what an umbrella stands (9 to 17 m/s), the weight of a sign (24 kg to the square metre,
 34 on a roof), how many have rust and how much, how firmly wet paper sticks, and what each bin
-or bicycle stands. No wind reading for Tokyo that night was found; the hours in `Night.h` are the game's.
+or bicycle stands, how awning cloth moves (`Cloth.h`) and what tears it (17 to 42 m/s), and how
+hard a blow puts you down. No wind reading for Tokyo that night was found; the hours in `Night.h` are the game's.
 
 ## Sound
 
-All recordings already in the game: `metal/tear`, `groaning`, `bang`, `crash`, `crunch`, `flapping`,
-and `street/crockery` for tiles. There is no recording of breaking neon or of an umbrella
-turning, so neither makes a sound of its own.
+Already in the game: `metal/tear`, `groaning`, `bang`, `crash`, `crunch`, `flapping`, and
+`street/crockery` for tiles. Added for this, all from the USC Optical Sound Effects Library
+(CC0 1.0, listed in `assets/sounds/CREDITS.md`):
+
+- `glass/tube_break`: light bulbs and a glass globe breaking, standing in for neon tubes. They are
+  thin glass with the air drawn out too, but they are not recordings of neon.
+- `cloth/crack` and `cloth/flapping`: a tarpaulin and heavy cloth, for the awnings.
+
+No clean, freely licensed recording of an umbrella turning was found, so it makes no sound.

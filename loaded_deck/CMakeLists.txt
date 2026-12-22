@@ -118,7 +118,7 @@ else()
 endif()
 
 # The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
-target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
+target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Parlour.cpp src/rooms/Parlour.h src/rooms/ParlourKit.cpp src/rooms/ParlourKit.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
 
 # The typhoon: wind among the buildings, what it moves, and the signs it brings down.
 target_sources(LoadedDeckCore PRIVATE src/tokyo/WindField.cpp src/tokyo/AwningList.cpp src/tokyo/WindField.h src/tokyo/Aero.cpp src/tokyo/Aero.h src/tokyo/Brolly.cpp src/tokyo/Brolly.h)

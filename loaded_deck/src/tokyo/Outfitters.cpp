@@ -12,7 +12,7 @@
 namespace deck::tokyo {
 
 namespace {
-constexpr glm::vec2 kBathStreet{854.0f, 177.0f}, kLenderStreet{-781.0f, 667.0f}; // as in the timetable
+constexpr glm::vec2 kBathStreet{854.0f, 177.0f}, kLenderStreet{-781.0f, 667.0f}, kPachinkoRow{-582.0f, 514.0f}; // as in the timetable
 
 // Lettering painted on something flat: thin round strokes, half sunk in it.
 void letter(Geo& g, const char* text, glm::vec3 middle, float height, float thick, const Skin& s)
@@ -42,7 +42,7 @@ void blade(Geo& g, redline::MeshData& tubes, std::vector<redline::neon::TubeLigh
 }
 } // namespace
 
-void Outfitters::pick(City& city, Shop& s, glm::vec2 near, float wide, float tall, glm::vec2 keepOff)
+void Outfitters::pick(City& city, Shop& s, glm::vec2 near, float wide, float tall, glm::vec2 keepOff, bool timber)
 {
     float best = 1e9f;
     Lot* house = nullptr;
@@ -76,8 +76,10 @@ void Outfitters::pick(City& city, Shop& s, glm::vec2 near, float wide, float tal
         redline::log::error("A shop has found no house");
         return;
     }
-    house->kind = 1; // an old timber house, whatever stood here
-    house->height = std::min(house->height, 7.2f);
+    if (timber) { // an old timber house, whatever stood here
+        house->kind = 1;
+        house->height = std::min(house->height, 7.2f);
+    }
     // Nobody else's sign over his door.
     const auto crowded = [&] {
         for (const Hung& h : signsOn(*house)) {
@@ -95,6 +97,7 @@ Outfitters::Outfitters(City& city, const glm::vec3& lender)
 {
     pick(city, m_shops[Bath], kBathStreet, 6.2f, 4.6f, glm::vec2(1e6f));
     pick(city, m_shops[Pawn], kLenderStreet, 5.0f, 3.6f, {lender.x, lender.z});
+    pick(city, m_shops[Parlour], kPachinkoRow, 8.6f, 10.5f, {m_shops[Pawn].door.x, m_shops[Pawn].door.z}, false);
 }
 
 void Outfitters::clearFront(City& city) const
@@ -277,10 +280,94 @@ void Outfitters::pawn(Shop& s)
         s.tubes = std::make_unique<redline::Mesh>(tubes);
 }
 
+// The Silver Rain's front: a wall of light behind glass doors, its name in tubes over
+// them, and the wreaths of paper flowers other shops send on opening day and nobody takes in.
+void Outfitters::parlour(Shop& s)
+{
+    const Look& l = look();
+    const Finishes& f = finishes();
+    const Skin alu = finish::aluminium(), tiled = tex(f.tile[0], {0.62f, 0.16f, 0.13f}), white = paint({0.86f, 0.85f, 0.80f}), red = paint({0.66f, 0.05f, 0.05f});
+    Geo g, lit;
+    constexpr float kW = 3.1f, kD = 0.14f, kTop = 2.45f;
+    g.block({-kW, 0, -0.17f}, {kW, 0.06f, kD + 0.20f}, 0.010f, cloth(l.marble, {0.50f, 0.46f, 0.40f}));
+    for (float side : {-1.0f, 1.0f})
+        g.block({side > 0 ? kW - 0.32f : -kW, 0.06f, -0.17f}, {side > 0 ? kW : -kW + 0.32f, 4.15f, kD}, 0.006f, tiled);
+    g.block({-kW, kTop, -0.17f}, {kW, 4.15f, kD - 0.02f}, 0.006f, tiled);
+    // Frosted to over your head, so nobody's wife can see who is in there; the tubes show above.
+    constexpr float in = kW - 0.32f, back = 0.012f;
+    lit.face({-in, 2.02f, back}, {in, 2.02f, back}, {in, kTop, back}, {-in, kTop, back}, glow({1.0f, 1.05f, 0.98f}));
+    for (int k = 0; k < 48; ++k) { // brighter toward the top
+        const float a = 0.06f + 1.96f * float(k) / 48.0f, b = 0.06f + 1.96f * float(k + 1) / 48.0f, t = float(k) / 47.0f;
+        lit.face({-in, a, back}, {in, a, back}, {in, b, back}, {-in, b, back}, glow(glm::mix(glm::vec3(0.10f, 0.095f, 0.080f), glm::vec3(0.40f, 0.41f, 0.37f), t * t * (3.0f - 2.0f * t))));
+    }
+    const char* kana[] = {"パ", "チ", "ン", "コ"}; // one on each door, and the ball it's about
+    for (int k = 0; k < 4; ++k) {
+        const float x = -in + 2.0f * in * (float(k) + 0.5f) / 4.0f - 0.05f;
+        letter(g, kana[k], {x, 1.42f, 0.020f}, 0.62f, 0.034f, red);
+        for (int c = 0; c < 3; ++c)
+            g.ellipsoid({x + 0.20f * float(c - 1), 0.78f, 0.016f}, {0.062f, 0.062f, 0.006f}, c == 1 ? glm::vec3(0.86f, 0.70f, 0.20f) : glm::vec3(0.36f, 0.40f, 0.46f), redline::Material::Plain, 20, 8);
+    }
+    for (int k = 0; k <= 4; ++k) { // four glass doors, long handles
+        const float x = -in + 2.0f * in * float(k) / 4.0f;
+        g.block({x - 0.030f, 0.06f, 0.02f}, {x + 0.030f, kTop, 0.085f}, 0.004f, alu);
+        if (k > 0)
+            g.bar({{x - 0.11f, 0.90f, 0.06f}, {x - 0.11f, 0.90f, 0.12f}, {x - 0.11f, 1.35f, 0.12f}, {x - 0.11f, 1.35f, 0.06f}}, 0.012f, finish::chrome(), 8);
+    }
+    for (float y : {0.06f, 2.10f, kTop - 0.06f})
+        g.block({-in, y, 0.02f}, {in, y + 0.06f, 0.080f}, 0.004f, alu);
+    // A canopy with bulbs along its lip.
+    g.block({-kW - 0.05f, kTop, kD - 0.02f}, {kW + 0.05f, kTop + 0.13f, 0.95f}, 0.012f, cloth(l.lacquer, {0.62f, 0.06f, 0.05f}));
+    for (int k = 0; k < 32; ++k)
+        lit.ellipsoid({-kW + 0.05f + (2.0f * kW - 0.1f) * float(k) / 31.0f, kTop + 0.065f, 0.965f}, glm::vec3(0.028f), {3.4f, 2.1f, 0.9f}, redline::Material::Emissive, 10, 7);
+    // Wreaths on easels.
+    Rng r(31);
+    for (float x : {-3.75f, 3.75f}) {
+        const glm::vec3 m{x, 1.62f, 0.34f};
+        for (float o : {-0.30f, 0.30f})
+            g.bar({{x + o, 0.0f, 0.62f}, {x + o * 0.25f, 2.30f, 0.26f}}, 0.017f, cloth(l.darkWood, {0.85f, 0.70f, 0.48f}), 6);
+        g.bar({{x, 0.0f, 0.06f}, {x, 2.20f, 0.24f}}, 0.015f, cloth(l.darkWood, {0.85f, 0.70f, 0.48f}), 6);
+        g.ellipsoid(m, {0.50f, 0.50f, 0.05f}, {0.10f, 0.30f, 0.13f}, redline::Material::Plain, 30, 10);
+        const glm::vec3 petals[] = {{0.80f, 0.10f, 0.22f}, {0.92f, 0.80f, 0.30f}, {0.90f, 0.88f, 0.84f}, {0.86f, 0.42f, 0.56f}};
+        for (int ring = 0; ring < 3; ++ring) {
+            const int n = ring == 0 ? 22 : ring == 1 ? 14 : 7;
+            const float rad = 0.44f - 0.145f * float(ring);
+            for (int k = 0; k < n; ++k) {
+                const float a = kTau * (float(k) + 0.5f * float(ring)) / float(n);
+                const glm::vec3 c = m + glm::vec3(std::cos(a) * rad, std::sin(a) * rad, 0.055f);
+                for (int q = 0; q < 6; ++q) {
+                    const float b = kTau * float(q) / 6.0f + a;
+                    g.ellipsoid(c + glm::vec3(std::cos(b), std::sin(b), 0.0f) * 0.034f, {0.028f, 0.028f, 0.018f}, petals[(k + ring) % 4] * r.range(0.8f, 1.0f), redline::Material::Plain, 8, 5);
+                }
+                g.ellipsoid(c + glm::vec3(0, 0, 0.012f), glm::vec3(0.018f), {0.90f, 0.72f, 0.18f}, redline::Material::Plain, 8, 5);
+            }
+        }
+        g.block({x - 0.13f, 1.44f, 0.41f}, {x + 0.13f, 1.80f, 0.425f}, 0.004f, white); // from whom
+        g.block({x - 0.15f, 0.36f, 0.50f}, {x + 0.15f, 0.98f, 0.515f}, 0.004f, red);
+        letter(g, x > 0 ? "開" : "祝", {x, 1.62f, 0.425f}, 0.20f, 0.008f, red);
+    }
+    redline::MeshData tubes;
+    if (const SignEntry* e = findSign("silver_rain_front")) {
+        glm::mat4 at(1.0f);
+        at[3] = glm::vec4(0.0f, 3.38f, kD, 1.0f);
+        addSignBody(g, *e, at);
+        for (const redline::neon::Sign& n : placeSign(*e, 5, at)) {
+            redline::neon::buildMesh(n, tubes);
+            for (const auto& t : redline::neon::tubeLights(n, 3))
+                s.glow.push_back(t);
+        }
+    }
+    blade(g, tubes, s.glow, "pachinko_ginnoame", kW + 0.10f, 3.0f);
+    s.front = std::make_unique<redline::Mesh>(g.data());
+    s.lit = std::make_unique<redline::Mesh>(lit.data());
+    if (!tubes.indices.empty())
+        s.tubes = std::make_unique<redline::Mesh>(tubes);
+}
+
 void Outfitters::build()
 {
     bath(m_shops[Bath]);
     pawn(m_shops[Pawn]);
+    parlour(m_shops[Parlour]);
 }
 
 bool Outfitters::Shop::at(const glm::vec3& feet) const
@@ -330,7 +417,7 @@ bool Outfitters::use(const glm::vec3& feet, bool go, float& hour, Night& night, 
 void Outfitters::draw(const People& people, const glm::vec3& eye, float hour, float seconds, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights,
                       std::vector<glm::vec4>& bones) const
 {
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         const Shop& shop = m_shops[i];
         const float far = glm::distance(eye, shop.door);
         if (!shop.front || far > (i == Bath ? 420.0f : 160.0f)) // the chimney is seen a long way off
@@ -341,18 +428,25 @@ void Outfitters::draw(const People& people, const glm::vec3& eye, float hour, fl
         s.out = &out;
         s.lights = &lights;
         s.bones = &bones;
-        const bool open = i == Pawn || hour < kBathShuts;
+        const bool open = i == Pawn || hour < (i == Bath ? kBathShuts : kParlourShuts);
         s.put(shop.front.get(), glm::vec3(0.0f));
         if (far > 160.0f)
             continue;
         if (open)
             s.put(shop.lit.get(), glm::vec3(0.0f));
+        if (i == Parlour && !open)
+            continue;
         s.put(shop.tubes.get(), glm::vec3(0.0f), glm::mat3(1.0f), {1, 0, 0, 0});
         for (const auto& t : shop.glow)
             s.strip(t.centre - t.half, t.centre + t.half, t.color * 0.35f, std::min(t.radius, 9.0f));
         if (i == Pawn) {
             s.lamp({-1.0f, 2.35f, 0.62f}, glm::vec3(1.0f, 0.68f, 0.38f) * 1.6f, 3.6f); // under the eaves, on the goods
             s.lamp({1.2f, 2.45f, 0.62f}, glm::vec3(1.0f, 0.68f, 0.38f) * 1.2f, 3.6f);
+            continue;
+        }
+        if (i == Parlour) { // the light falls right across the street
+            for (float x : {-2.0f, 0.0f, 2.0f})
+                s.spot({x, 2.15f, 0.10f}, {0.0f, -0.55f, 1.0f}, glm::vec3(0.94f, 1.0f, 0.95f) * 7.0f, 11.0f, 1.25f, 0.5f);
             continue;
         }
         if (!open)

@@ -1,5 +1,7 @@
 #include "Rooms.h"
 
+#include "Parlour.h"
+
 #include "../Geo.h"
 #include "../tokyo/Wall.h"
 
@@ -16,10 +18,10 @@ using redline::Material;
 
 namespace {
 int g_rush = -1;
-constexpr float kApart = 40.0f;                 // the two rooms, side by side in one physics world
+constexpr float kApart = 40.0f;                 // the rooms, side by side in one physics world
 constexpr glm::vec3 kSky{0.0f, 300.0f, 0.0f};   // how far over its own door a room really stands, out of the city's way
 constexpr glm::vec2 kUnderTheArches{-302.0f, -227.0f}; // "den" in the timetable
-constexpr float kDenOpens = 21.0f, kDenShuts = 27.0f;
+constexpr float kDenOpens = 21.0f, kDenShuts = 27.0f, kParlourShuts = 23.0f;
 
 glm::vec3 facing(float yaw, float pitch) { return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)}; }
 glm::vec3 apart(int room) { return {kApart * float(room), 0.0f, 0.0f}; }
@@ -101,6 +103,7 @@ void Rooms::registerTextures(redline::TextureLibrary& lib)
     f.relief = 1.6f;
     f.height = weave;
     g_rush = addPainted(lib, "deck_rush", c, 0.40f, f);
+    registerParlour(lib);
 }
 
 void mats(Geo& g, glm::vec2 lo, glm::vec2 hi, float y)
@@ -138,9 +141,10 @@ glm::mat3 Swing::turn() const
 
 // --- Doors ---
 
-Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, const glm::vec3& lenderDoor, const glm::vec3& lenderOut, uint64_t seed) : m_kit(kit), m_people(people)
+Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, const glm::vec3& lenderDoor, const glm::vec3& lenderOut, const glm::vec3& parlourDoor, const glm::vec3& parlourOut, uint64_t seed) : m_kit(kit), m_people(people)
 {
     m_doors[Cards] = {lenderDoor, lenderOut};
+    m_doors[Parlour] = {parlourDoor, parlourOut};
     // The den: whichever face of a railway pier near the arches has pavement in front of it.
     float best = 1e9f;
     for (size_t i = 0; i < city.raised.size(); ++i) {
@@ -165,7 +169,7 @@ Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, cons
         redline::log::error("The dice den has no pier to be in");
 
     restart(seed);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < kRooms; ++i) {
         redline::MeshBuilder b;
         m_rooms[i]->solid(b);
         JPH::TriangleList tris;
@@ -223,6 +227,8 @@ std::pair<std::string, std::string> Rooms::hint(const glm::vec3& feet, float hou
         return hour < kDenOpens ? std::pair<std::string, std::string>{"E", "Knock. Nobody answers before nine"} : hour > kDenShuts ? std::pair<std::string, std::string>{"E", "Knock. They've gone home"} : std::pair<std::string, std::string>{"E", "Knock twice, then once"};
     if (standingAt(feet, m_doors[Cards].at, m_doors[Cards].out))
         return {"F", "Upstairs, to the card room"};
+    if (standingAt(feet, m_doors[Parlour].at, m_doors[Parlour].out))
+        return {"E", hour < kParlourShuts ? "Into the pachinko parlour" : "Shut. They stop at eleven"};
     return {};
 }
 
@@ -240,6 +246,12 @@ bool Rooms::use(const glm::vec3& feet, const redline::Window& w, Night& night)
         night.say("A slot opens, an eye looks at you, and the bar comes up.", 5.0f);
         return true;
     }
+    if (w.wasKeyPressed(Key::E) && night.hour < kParlourShuts && standingAt(feet, m_doors[Parlour].at, m_doors[Parlour].out)) {
+        enter(Parlour);
+        m_dark = 1.0f;
+        night.say("Light, smoke, and ten thousand steel balls. Fifteen come back for every one that drops.", 6.0f);
+        return true;
+    }
     if (w.wasKeyPressed(Key::F) && standingAt(feet, m_doors[Cards].at, m_doors[Cards].out)) {
         enter(Cards);
         m_dark = 1.0f;
@@ -255,6 +267,7 @@ void Rooms::restart(uint64_t seed)
 {
     m_rooms[Den] = makeDiceDen(m_kit, seed);
     m_rooms[Cards] = makeCardRoom(m_kit, seed);
+    m_rooms[Parlour] = makeParlour(m_kit, seed);
     m_purse = {};
     m_in = -1;
     m_sitting = m_leaving = false;
@@ -309,6 +322,7 @@ bool Rooms::update(float dt, const redline::Window& w, const Stage& ship, Night&
     m_window = glm::vec2(w.framebufferSize());
     if (m_leaving) {
         if ((m_dark += dt * 2.2f) >= 1.0f) {
+            room.leave(night, m_purse);
             const Door& d = m_doors[m_in];
             m_back = {d.at + d.out * 1.2f + glm::vec3(0, 0.02f, 0), std::atan2(d.out.x, -d.out.z)};
             m_in = -1;
@@ -324,6 +338,11 @@ bool Rooms::update(float dt, const redline::Window& w, const Stage& ship, Night&
         m_leaving = true;
         night.say("\"That's the night. Out by ones and twos, and nobody runs.\"", 6.0f);
     }
+    if (m_in == Parlour && !m_leaving && night.hour > kParlourShuts) {
+        m_sitting = false;
+        m_leaving = true;
+        night.say("The lights blink twice. Eleven o'clock, and everybody out.", 6.0f);
+    }
     const size_t heard = night.cues.size();
     if (m_sitting) {
         m_lean = std::min(1.0f, m_lean + dt * 1.8f);
@@ -337,6 +356,7 @@ bool Rooms::update(float dt, const redline::Window& w, const Stage& ship, Night&
         h.click = w.wasMousePressed(redline::MouseButton::Left);
         h.rightClick = w.wasMousePressed(redline::MouseButton::Right);
         h.act = w.wasKeyPressed(Key::Space);
+        h.actHeld = w.isKeyDown(Key::Space) || w.isMouseDown(redline::MouseButton::Left);
         constexpr Key num[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4};
         for (int i = 0; i < 4; ++i)
             h.key[i] = w.wasKeyPressed(num[i]);
