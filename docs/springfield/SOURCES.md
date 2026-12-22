@@ -128,6 +128,32 @@ Guessed:
   From 1980 they are the crime game's modern cars, with about one old one in a
   hundred.
 
+## The clothes (before 1966)
+
+27 garments, 14 for men and 13 for women, each its own mesh cut in code to
+published sizes (`tools/characters/period/`). The cloth is painted by the same
+code over CC0 photographs of fabric (Poly Haven). Who wears what depends on age,
+work and the weather (`game/src/timetravel/PeriodClothes.*`).
+
+| Garment | Made to | From |
+| --- | --- | --- |
+| Suit jacket | three buttons, notched lapels, a rounded hem 31 in from the collar | [a Bond Clothes jacket of the 1950s](https://www.vintagevixen.com/products/large-mens-suit-jacket-1950s-60s-gray-wool-tweed-blazer-professor-style-50s-sport-coat-handsome-striped-wool-3-button-chest-44) |
+| Suits, trousers, ties, hats | grey first, then black, brown and navy; hem about 9.5 in wide, two pleats, turn-ups; ties 3.5 in; a fedora, straw in summer | [What men wore in the 1950s](https://gentlemansgazette.com/what-men-wore-1950s), [1950s suits](https://www.gentlemansgazette.com/1950s-mens-fashion-suits/) |
+| Shirtwaist dress | 43 in from collar to hem, 12 panels in the skirt | [Anne Fogarty shirtdress, 1954, University of New Hampshire](https://scholars.unh.edu/exhibit/irma-g-bowen-historic-clothing-collection/shirtdress-anne-fogarty-pale-green-faille-1954/) |
+| Dress prints, belts, cardigans, white gloves, short curls | the shirtwaist was the everyday dress | [VintageDancer, women](https://vintagedancer.com/1950s/1950s-fashion-women-get-look/) |
+| Saddle shoes and bobby socks, jeans turned up 2 to 4 in, short gloves | | [Cincinnati Museum Center's guide](https://www.cincymuseum.org/wp-content/uploads/2025/04/1950s-Day-Dressing-Guide.pdf) |
+| Plaid and sports shirts | | [VintageDancer, men's casual](https://vintagedancer.com/1950s/mens-1950s-clothing-history-casual/) |
+
+Guessed:
+
+- How many people wore each thing. The pages say what was usual, not how usual.
+- The cut of the overalls, and the hem height of the separate skirts.
+- The full skirts are narrower than the measured dress (492 cm round the hem), so
+  that people can pass each other and sit down without cloth going through things.
+- The same clothes are worn in every year before 1966. The 1900s to 1930s need
+  their own, which are still to come. So do soldiers and firefighters, who keep
+  their modern uniforms.
+
 ## The calendar (dated events)
 
 `game/src/springfield/Calendar.*` has the dates, `DatedEvents.*` puts them in the

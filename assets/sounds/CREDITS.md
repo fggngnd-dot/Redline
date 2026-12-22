@@ -210,7 +210,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | guns/tail_stairwell, reverb/stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | guns/tail_street, reverb/street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| music/menu_theme | 64 s loop of "Corner Store Philosophy" (original Redline boom-bap from the radio work, PR 184: tools/music/songs/southside/corner_store) drums: [Gogodze Phu Vol. II](https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii) | Karoryfer Samples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | bass: [Fashionbass](https://github.com/sfzinstruments/karoryfer.fashionbass) | Karoryfer Samples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | piano: [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano) | Akai sample set, mapped by sfzinstruments | Public domain |
+| music/menu_theme | vibes: [VCSL](https://github.com/sgossner/VCSL); violins: [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) | Versilian Studios / Sam Gossner | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 6](https://freesound.org/people/JakLocke/sounds/261297/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 4](https://freesound.org/people/JakLocke/sounds/261292/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
