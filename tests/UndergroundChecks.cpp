@@ -504,8 +504,13 @@ int main()
             check(ug.playerSite() == bat && bat->rooms[size_t(std::max(ug.playerRoom(), 0))].name == "the magazine", "in the magazine",
                   ug.playerRoom());
             check(!sim.player().swimming(), "below the lake and dry", sim.player().swimming() ? 1 : 0);
-            const float crew = walkTo(sim, ug, bat->toWorld({-6.5f, F, -9.0f}), 6.0f);
+            // Round the south end of the cradle on the storage line, then west to the door.
+            walkTo(sim, ug, bat->toWorld({-2.6f, F, -11.3f}), 4.0f);
+            walkTo(sim, ug, bat->toWorld({-6.5f, F, -11.3f}), 5.0f);
+            const float crew = walkTo(sim, ug, bat->toWorld({-6.5f, F, -9.0f}), 4.0f);
+            where("camp side");
             const float crew2 = walkTo(sim, ug, bat->toWorld({-10.5f, F, -9.0f}), 6.0f);
+            where("ready room");
             check(crew < 0.8f && crew2 < 0.6f, "through the door into the ready room (m short)", crew2);
             ug.shutdown(sim);
         }

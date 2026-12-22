@@ -79,8 +79,14 @@ hook into the interiors code once its `basementStair(plan)` hook lands.
   their camp by the door (a mattress, a sleeping bag, a crate, cans, candle wax). Off the hall: the
   ready room (stripped bunk frames, lockers standing and fallen, a table, the duty board) and the
   pump room (two sump pumps that lost to the lake, the standby diesel, a sump pit with an
-  ammunition can someone missed). Our own site and name: no real battery's layout, markings or
-  emblems.
+  ammunition can someone missed). Up top the fence is real chain-link with three barbed strands,
+  cut through in two places with the mesh rolled back; moss grows along the apron's joints, rain
+  stains sit in its hollows, and a bent guard rail with a missing length rings the open shaft. The
+  graffiti is sprayed (outlined, slanted, with runs), not stencilled. The cradles are I-beam rails
+  on raked stands with saddles, cracked pads and bolts; the camp has a quilted mattress, a rumpled
+  sleeping bag, a pack, a slatted crate with the lantern on it, spray cans and crushed cans.
+  Puddles are soft glossy marks with a tide line. Steel threshold plates sit in the doorways. Our
+  own site and name: no real battery's layout, markings or emblems.
 
 ## Using them
 

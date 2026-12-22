@@ -61,72 +61,196 @@ void S(MeshBuilder& mb, float x0, float y0, float z0, float x1, float y1, float 
     solid(mb, b.lo, b.hi, c, Material::Plain, tex);
 }
 
-// Standing water: a ragged flat puddle, glossy (the wet-blood material's sheen: wet, dark, a mirror's
-// hint of the light), laid a hair over the floor.
-void puddle(MeshBuilder& mb, glm::vec3 c, float rx, float rz, uint64_t seed, const glm::vec3& colour = {0.08f, 0.08f, 0.075f},
-            Material m = Material::Blood)
+// Cards from the street-decal atlas (Decals.cpp: soft-edged marks, ARM red = how much shows), laid
+// a centimetre off a surface facing `n`, the picture's top toward `up`.
+enum DecalCell { kOil = 0, kCrackCell = 2, kAlligator = 3, kTideRing = 7, kSpill = 9, kTagA = 12, kTagB = 13, kSplash = 14, kRustCell = 15 };
+
+void decal(MeshBuilder& mb, glm::vec3 c, glm::vec3 n, glm::vec3 up, glm::vec2 size, int cell, const glm::vec3& colour, float lift = 0.01f)
 {
-    Random r(seed);
-    const int n = 18;
-    std::vector<glm::vec3> rim;
-    for (int k = 0; k < n; ++k) {
-        const float a = 2.0f * kPi * float(k) / float(n), j = r.range(0.75f, 1.12f);
-        rim.push_back(c + glm::vec3(std::cos(a) * rx * j, 0.0f, std::sin(a) * rz * j));
-    }
-    for (int k = 0; k < n; ++k) // (triangles: a quad with two equal corners has no normal)
-        mb.triangle(c, rim[size_t((k + 1) % n)], rim[size_t(k)], colour, m);
+    const int layer = surfaces().decals;
+    if (layer < 0)
+        return;
+    n = glm::normalize(n);
+    up = glm::normalize(up - n * glm::dot(up, n));
+    const glm::vec3 right = glm::cross(up, n);
+    const float inset = 2.0f / 1024.0f;
+    const float u0 = float(cell % 4) / 4.0f + inset, u1 = float(cell % 4 + 1) / 4.0f - inset;
+    const float v0 = float(cell / 4) / 4.0f + inset, v1 = float(cell / 4 + 1) / 4.0f - inset;
+    const glm::vec3 o = c + n * lift, r = right * (size.x * 0.5f), u = up * (size.y * 0.5f);
+    const glm::vec3 pos[4] = {o - r - u, o + r - u, o + r + u, o - r + u};
+    const glm::vec2 uv[4] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+    uint32_t idx[4];
+    for (int k = 0; k < 4; ++k)
+        idx[k] = mb.vertex(redline::Vertex{pos[k], n, colour, float(Material::Decal), uv[k], float(layer)});
+    mb.addTriangle(idx[0], idx[1], idx[2]);
+    mb.addTriangle(idx[0], idx[2], idx[3]);
 }
 
-// Rust or lime bleeding down a wall from a crack: a few streaks, darker at the top, on a wall
-// facing `n` (its plane through `top`).
-void streaks(MeshBuilder& mb, glm::vec3 top, glm::vec3 n, float width, float length, const glm::vec3& colour, uint64_t seed)
+glm::vec3 levelDir(Random& r)
 {
-    // Each streak a strip of cells fading out (cell by cell toward the wall's own colour is beyond a
-    // vertex colour on a textured wall, so: narrowing, and paler toward the foot).
+    const float a = r.range(0.0f, 2.0f * kPi);
+    return {std::cos(a), 0.0f, std::sin(a)};
+}
+
+// Standing water: a dark glossy pool with soft, ragged edges (overlapping oil-stain cards: wet and
+// smooth, they catch the lamps), a pale tide line where it has been higher, a damp margin.
+void puddle(MeshBuilder& mb, glm::vec3 c, float rx, float rz, uint64_t seed)
+{
+    Random r(seed);
+    decal(mb, c, {0, 1, 0}, levelDir(r), {rx * 2.9f, rz * 2.9f}, kTideRing, glm::vec3(0.75f, 0.74f, 0.7f), 0.006f);
+    const int n = 3 + int(rx * rz * 1.5f);
+    for (int k = 0; k < std::min(n, 9); ++k) {
+        const glm::vec3 p = c + glm::vec3(r.range(-0.45f, 0.45f) * rx, 0.0f, r.range(-0.45f, 0.45f) * rz);
+        const float s = r.range(0.9f, 1.4f);
+        decal(mb, p, {0, 1, 0}, levelDir(r), {rx * 1.5f * s, rz * 1.5f * s}, kOil, glm::vec3(0.55f, 0.6f, 0.68f), 0.008f + 0.0005f * float(k));
+    }
+}
+
+// Rust bleeding down a wall from a crack or a beam's end: a few soft streaks on a wall facing `n`.
+void streaks(MeshBuilder& mb, glm::vec3 top, glm::vec3 n, float width, float length, uint64_t seed)
+{
     Random r(seed);
     const glm::vec3 along = glm::normalize(glm::cross(glm::vec3(0, 1, 0), n));
-    // (Untextured: on the wall texture these came out black.)
-    const int saved = mb.texture;
-    mb.texture = -1;
-    for (int k = 0; k < 6; ++k) {
-        const float u = r.range(-0.5f, 0.5f) * width, w = r.range(0.04f, 0.14f), len = length * r.range(0.35f, 1.0f);
-        const glm::vec3 a = top + along * u + n * (0.004f + 0.001f * float(k));
-        const int cells = 6;
-        for (int i = 0; i < cells; ++i) {
-            const float t0 = float(i) / cells, t1 = float(i + 1) / cells;
-            const float w0 = w * (1.0f - 0.7f * t0), w1 = w * (1.0f - 0.7f * t1);
-            const float wob0 = std::sin(t0 * 7.0f + float(k)) * 0.02f, wob1 = std::sin(t1 * 7.0f + float(k)) * 0.02f;
-            const glm::vec3 p0 = a + along * wob0 - glm::vec3(0, len * t0, 0), p1 = a + along * wob1 - glm::vec3(0, len * t1, 0);
-            faceQuad(mb, p0 - along * w0, p0 + along * w0, p1 + along * w1, p1 - along * w1, n,
-                     glm::mix(colour, kRawConcrete * 0.42f, 0.2f + 0.6f * t0) * r.range(0.9f, 1.05f), Material::Plain);
-        }
+    const int count = 2 + int(width * 1.2f);
+    for (int k = 0; k < count; ++k) {
+        const float w = r.range(0.35f, 0.9f), len = length * r.range(0.5f, 1.0f);
+        const glm::vec3 a = top + along * (r.range(-0.5f, 0.5f) * width) - glm::vec3(0, len * 0.5f, 0);
+        decal(mb, a, n, {0, 1, 0}, {w, len}, kRustCell, glm::vec3(r.range(0.8f, 1.1f)), 0.008f + 0.0007f * float(k));
     }
-    mb.texture = saved;
 }
 
-// A missile cradle on its dolly: two long rails on cross members, four flanged wheels, rust through
-// the paint. `tipped`: knocked off the track onto its side.
+// Spray paint: each letter a fat stroke with round ends over a darker outline a little wider (one
+// go of the can, slanted, never quite even), and a few runs where the paint pooled.
+void spray(MeshBuilder& mb, glm::vec3 centre, glm::vec3 normal, const std::string& text, float height, const glm::vec3& fill,
+           const glm::vec3& outline, redline::neon::Lettering style = redline::neon::Lettering::Script)
+{
+    float width = 0.0f;
+    const auto lines = redline::neon::strokeText(text, style, height, &width);
+    const glm::vec3 up{0, 1, 0};
+    const glm::vec3 along = glm::normalize(glm::cross(up, normal));
+    const glm::vec3 start = centre - along * (width * 0.5f);
+    uint64_t h = 1469598103934665603ull;
+    for (char ch : text)
+        h = (h ^ uint64_t(uint8_t(ch))) * 1099511628211ull;
+    Random r(h);
+    const float slant = 0.18f, wobble = height * 0.03f;
+    const float core = height * 0.16f, rim = height * 0.055f;
+    auto to = [&](glm::vec2 p, float lift) { return start + along * (p.x + p.y * slant) + up * p.y + normal * lift; };
+    auto disc = [&](glm::vec2 c, float rad, const glm::vec3& col, float lift) {
+        const int seg = 10;
+        for (int k = 0; k < seg; ++k) {
+            const float a0 = 2.0f * kPi * float(k) / seg, a1 = 2.0f * kPi * float(k + 1) / seg;
+            glm::vec3 A = to(c, lift), B = to(c + glm::vec2(std::cos(a0), std::sin(a0)) * rad, lift), C = to(c + glm::vec2(std::cos(a1), std::sin(a1)) * rad, lift);
+            if (glm::dot(glm::cross(B - A, C - A), normal) < 0.0f)
+                std::swap(B, C);
+            mb.triangle(A, B, C, col, Material::Plain);
+        }
+    };
+    auto band = [&](glm::vec2 a, glm::vec2 b, float wid, const glm::vec3& col, float lift) {
+        glm::vec2 d = b - a;
+        const float len = glm::length(d);
+        if (len < 1e-4f)
+            return;
+        d /= len;
+        const glm::vec2 n(-d.y, d.x);
+        faceQuad(mb, to(a - n * wid, lift), to(b - n * wid, lift), to(b + n * wid, lift), to(a + n * wid, lift), normal, col, Material::Plain);
+    };
+    std::vector<std::vector<glm::vec2>> strokes;
+    for (const auto& line : lines) {
+        std::vector<glm::vec2> pts;
+        for (const auto& q : line)
+            pts.push_back(glm::vec2(q.x, q.y) + glm::vec2(r.range(-wobble, wobble), r.range(-wobble, wobble)));
+        strokes.push_back(pts);
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        const float wid = pass == 0 ? core * 0.5f + rim : core * 0.5f;
+        const glm::vec3 col = pass == 0 ? outline : fill;
+        const float lift = pass == 0 ? 0.005f : 0.007f;
+        for (const auto& pts : strokes) {
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const float jw = wid * (pass == 0 ? 1.0f : r.range(0.85f, 1.1f));
+                disc(pts[i], jw, col * (pass == 1 ? r.range(0.85f, 1.0f) : 1.0f), lift);
+                if (i + 1 < pts.size())
+                    band(pts[i], pts[i + 1], jw, col, lift);
+            }
+            if (pass == 1 && !pts.empty() && r.chance(0.3f)) { // a run
+                glm::vec2 low = pts[0];
+                for (const glm::vec2& q : pts)
+                    if (q.y < low.y)
+                        low = q;
+                const float len = height * r.range(0.2f, 0.7f);
+                band(low, low - glm::vec2(0.0f, len), core * 0.12f, fill * 0.9f, 0.0072f);
+                disc(low - glm::vec2(0.0f, len), core * 0.16f, fill * 0.85f, 0.0073f);
+            }
+        }
+    }
+}
+
+// An I-beam along z from z0 to z1, its top at `top`.
+void iBeam(MeshBuilder& mb, float x, float top, float z0, float z1, float h, float w, const glm::vec3& c)
+{
+    const float t = 0.02f;
+    solid(mb, {x - w * 0.5f, top - t, z0}, {x + w * 0.5f, top, z1}, c);
+    solid(mb, {x - 0.012f, top - h + t, z0}, {x + 0.012f, top - t, z1}, c * 0.85f);
+    solid(mb, {x - w * 0.5f, top - h, z0}, {x + w * 0.5f, top - h + t, z1}, c);
+}
+
+// A curved band (a saddle): the arc of a circle about the z axis through `c`, from angle a0 to a1
+// (0 = +x, up = pi/2), between radii r0 and r1, from z0 to z1.
+void arcBand(MeshBuilder& mb, glm::vec3 c, float r0, float r1, float z0, float z1, float a0, float a1, const glm::vec3& col)
+{
+    const int seg = 12;
+    for (int k = 0; k < seg; ++k) {
+        const float t0 = a0 + (a1 - a0) * float(k) / seg, t1 = a0 + (a1 - a0) * float(k + 1) / seg;
+        const glm::vec3 d0{std::cos(t0), std::sin(t0), 0.0f}, d1{std::cos(t1), std::sin(t1), 0.0f};
+        const glm::vec3 nm = glm::normalize(d0 + d1);
+        auto P = [&](const glm::vec3& d, float rr, float z) { return c + d * rr + glm::vec3(0, 0, z); };
+        faceQuad(mb, P(d0, r0, z0), P(d1, r0, z0), P(d1, r0, z1), P(d0, r0, z1), -nm, col, Material::Plain);   // the inside, where it bears
+        faceQuad(mb, P(d0, r1, z0), P(d1, r1, z0), P(d1, r1, z1), P(d0, r1, z1), nm, col * 0.8f, Material::Plain); // the outside
+        faceQuad(mb, P(d0, r0, z0), P(d1, r0, z0), P(d1, r1, z0), P(d0, r1, z0), {0, 0, -1}, col * 0.9f, Material::Plain);
+        faceQuad(mb, P(d0, r0, z1), P(d1, r0, z1), P(d1, r1, z1), P(d0, r1, z1), {0, 0, 1}, col * 0.9f, Material::Plain);
+    }
+}
+
+// A launching-handling rail section where a missile lay in store: an I-beam 5 m long on two braced
+// stands bolted to the floor rails, three padded saddles on it, rust through the olive paint, the
+// rubber pads perished. `tipped`: knocked off its stands onto its side.
 void cradle(MeshBuilder& mb, glm::vec3 c, bool tipped, uint64_t seed)
 {
     using namespace kb;
     Random r(seed);
-    const glm::vec3 paint = glm::mix(kOldPaint, kRust, r.range(0.3f, 0.7f)) * 0.75f;
+    const glm::vec3 paint = glm::mix(kOldPaint, kRust, r.range(0.3f, 0.7f)) * 0.9f;
     const size_t first = mb.vertexCount();
     const int saved = mb.texture;
     mb.texture = surfaces().metal;
-    const glm::vec3 o{0.0f};
-    for (float x : {-0.42f, 0.42f})
-        solid(mb, o + glm::vec3(x - 0.06f, 0.22f, -2.4f), o + glm::vec3(x + 0.06f, 0.38f, 2.4f), paint);
-    for (float z : {-2.1f, -0.7f, 0.7f, 2.1f})
-        solid(mb, o + glm::vec3(-0.5f, 0.2f, z - 0.06f), o + glm::vec3(0.5f, 0.3f, z + 0.06f), paint * 0.85f);
-    for (float z : {-1.4f, 1.4f}) // the saddles the missile lay in
-        for (float x : {-0.28f, 0.28f})
-            solid(mb, o + glm::vec3(x - 0.08f, 0.38f, z - 0.12f), o + glm::vec3(x + 0.08f, 0.52f + 0.08f * std::abs(x) * 3.0f, z + 0.12f), paint * 0.7f);
-    for (float x : {-0.6f, 0.6f})
-        for (float z : {-1.9f, 1.9f}) {
-            cylinderAlong(mb, o + glm::vec3(x - 0.05f, 0.14f, z), o + glm::vec3(x + 0.05f, 0.14f, z), 0.14f, kRust * 0.7f, Material::Plain, 16);
-            cylinderAlong(mb, o + glm::vec3(x - 0.07f, 0.14f, z), o + glm::vec3(x - 0.05f, 0.14f, z), 0.17f, kRust * 0.6f, Material::Plain, 16);
+    iBeam(mb, 0.0f, 0.78f, -2.5f, 2.5f, 0.22f, 0.28f, paint);
+    for (float z : {-1.7f, 1.7f}) { // the stands: base plate, two raked legs, a cross tie, a head plate
+        solid(mb, {-0.5f, 0.0f, z - 0.16f}, {0.5f, 0.025f, z + 0.16f}, paint * 0.8f);
+        for (float x : {-1.0f, 1.0f}) {
+            solid(mb, {x * 0.42f - 0.03f, 0.025f, z - 0.03f}, {x * 0.42f + 0.03f, 0.1f, z + 0.03f}, paint * 0.7f);
+            cylinderAlong(mb, {x * 0.4f, 0.03f, z}, {x * 0.07f, 0.55f, z}, 0.032f, paint * 0.85f, Material::Plain, 6);
         }
+        solid(mb, {-0.27f, 0.28f, z - 0.02f}, {0.27f, 0.33f, z + 0.02f}, paint * 0.8f);
+        solid(mb, {-0.14f, 0.54f, z - 0.12f}, {0.14f, 0.56f, z + 0.12f}, paint * 0.75f);
+        mb.texture = -1;
+        for (float bx2 : {-0.44f, 0.44f}) // the anchor bolts and nuts
+            for (float bz : {-0.11f, 0.11f})
+                mb.cylinder({bx2, 0.025f, z + bz}, 0.022f, 0.035f, kRust * 0.6f, Material::Plain, 6);
+        mb.texture = surfaces().metal;
+    }
+    for (float z : {-1.9f, 0.0f, 1.9f}) { // the saddles, and their pads gone hard and cracked
+        arcBand(mb, {0.0f, 1.04f, 0.0f}, 0.23f, 0.27f, z - 0.09f, z + 0.09f, kPi * 1.18f, kPi * 1.82f, paint * 0.95f);
+        solid(mb, {-0.12f, 0.78f, z - 0.06f}, {0.12f, 0.8f, z + 0.06f}, paint * 0.8f);
+        mb.texture = -1;
+        arcBand(mb, {0.0f, 1.04f, 0.0f}, 0.215f, 0.23f, z - 0.08f, z + 0.08f, kPi * 1.25f, kPi * 1.75f, glm::vec3(0.03f, 0.03f, 0.03f));
+        for (float x : {-0.16f, 0.16f})
+            cylinderAlong(mb, {x, 0.83f, z - 0.095f}, {x, 0.83f, z - 0.11f}, 0.012f, kRust * 0.5f, Material::Plain, 6); // bolt heads
+        mb.texture = surfaces().metal;
+    }
+    mb.texture = -1;
+    for (float z = -2.3f; z < 2.4f; z += 0.5f) // a row of rivets along the top flange
+        for (float x : {-0.11f, 0.11f})
+            mb.cylinder({x, 0.78f, z}, 0.008f, 0.006f, kRust * 0.55f, Material::Plain, 5);
     glm::mat3 R(1.0f);
     if (tipped) {
         const float a = 1.45f;
@@ -243,17 +367,17 @@ Site makeBattery(const World& w, glm::vec3 origin, int turn)
     // ready room. Nothing else has worked since 1974.
     Lamp day;
     day.kind = LightKind::Daylight;
-    day.radius = 14.0f;
+    day.radius = 15.0f;
     day.room = 4;
-    for (float z : {kElevA0 + 1.6f, (kElevA0 + kElevA1) * 0.5f, kElevA1 - 1.6f}) { // a sheet of light, not a cone: three along the opening
-        day.at = {(kElevX0 + kElevX1) * 0.5f, F + kHallH - 0.3f, z};
+    for (float z = kElevA0 + 0.5f; z < kElevA1 - 0.3f; z += 0.55f) { // a slab of light the shape of the open half: a row along it
+        day.at = {(kElevX0 + kElevMid) * 0.5f, F + kHallH + 2.2f, z};
         s.lamps.push_back(day);
     }
     Lamp camp;
     camp.kind = LightKind::Bulb;
     camp.radius = 5.5f;
     camp.room = 3;
-    camp.at = {-5.6f, F + 0.62f + 0.14f, -6.1f};
+    camp.at = {-5.65f, F + 0.62f + 0.14f, -5.9f};
     s.lamps.push_back(camp);
     // Their work lamp on its tripod, aimed down the hall: the one real light in the place.
     Lamp work;
@@ -393,30 +517,48 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
                     }
             }
         mb.texture = -1;
-        // The joints between bays, dark with moss and grass.
+        // The joints between bays: sawn grooves gone dark, moss and grass along them, worst where the
+        // slab holds the wet (the low end, by the fence).
+        const glm::vec3 moss{0.12f, 0.24f, 0.06f};
+        mb.texture = sf.concrete;
         for (float z = kApronZ0 + 4.0f; z < kApronZ1 - 0.1f; z += 4.0f)
-            faceQuad(mb, {-kApronX, y + 0.003f, z - 0.04f}, {kApronX, y + 0.003f, z - 0.04f}, {kApronX, y + 0.003f, z + 0.04f}, {-kApronX, y + 0.003f, z + 0.04f},
-                     {0, 1, 0}, {0.05f, 0.06f, 0.03f}, Material::Plain);
+            faceQuad(mb, {-kApronX, y + 0.002f, z - 0.025f}, {kApronX, y + 0.002f, z - 0.025f}, {kApronX, y + 0.002f, z + 0.025f},
+                     {-kApronX, y + 0.002f, z + 0.025f}, {0, 1, 0}, kRawConcrete * 0.22f, Material::Plain);
         for (float x = -kApronX + 4.75f; x < kApronX - 0.1f; x += 4.75f)
-            faceQuad(mb, {x - 0.04f, y + 0.003f, kApronZ0}, {x + 0.04f, y + 0.003f, kApronZ0}, {x + 0.04f, y + 0.003f, kApronZ1}, {x - 0.04f, y + 0.003f, kApronZ1},
-                     {0, 1, 0}, {0.05f, 0.06f, 0.03f}, Material::Plain);
-        // Cracks wandering across, and patches of moss.
-        for (int k = 0; k < 26; ++k) {
-            glm::vec3 p{r.range(-kApronX, kApronX), y + 0.004f, r.range(kApronZ0, kApronZ1)};
-            float a = r.range(0.0f, 2.0f * kPi);
-            for (int i = 0; i < 6; ++i) {
-                const glm::vec3 q = p + glm::vec3(std::cos(a), 0, std::sin(a)) * r.range(0.3f, 0.9f);
-                const glm::vec3 side = glm::normalize(glm::cross(q - p, glm::vec3(0, 1, 0))) * 0.012f;
-                faceQuad(mb, p - side, p + side, q + side, q - side, {0, 1, 0}, {0.06f, 0.06f, 0.055f}, Material::Plain);
-                p = q;
-                a += r.range(-0.7f, 0.7f);
-            }
-        }
-        mb.texture = sf.grass; // moss in the hollows (textured: a plain colour shines like wet paint in low sun)
-        for (int k = 0; k < 40; ++k)
-            puddle(mb, {r.range(-kApronX + 0.5f, kApronX - 0.5f), y + 0.005f, r.range(kApronZ0 + 0.5f, kApronZ1 - 0.5f)}, r.range(0.2f, 0.7f),
-                   r.range(0.15f, 0.5f), r.next(), glm::vec3(0.30f, 0.34f, 0.22f) * r.range(0.7f, 1.1f), Material::Plain); // moss
+            faceQuad(mb, {x - 0.025f, y + 0.002f, kApronZ0}, {x + 0.025f, y + 0.002f, kApronZ0}, {x + 0.025f, y + 0.002f, kApronZ1},
+                     {x - 0.025f, y + 0.002f, kApronZ1}, {0, 1, 0}, kRawConcrete * 0.22f, Material::Plain);
         mb.texture = -1;
+        auto onApron = [&](float px, float pz) {
+            return !((px > kElevX0 - 0.3f && px < kElevX1 + 0.3f && ((pz > kElevA0 - 0.3f && pz < kElevA1 + 0.3f) || (pz > kElevB0 - 0.3f && pz < kElevB1 + 0.3f))) ||
+                     (std::abs(px) < kHouseX + 0.2f && pz > -0.2f));
+        };
+        for (float z = kApronZ0 + 4.0f; z < kApronZ1 - 0.1f; z += 4.0f)
+            for (float x = -kApronX + 0.4f; x < kApronX; x += r.range(0.3f, 0.9f))
+                if (onApron(x, z) && r.chance(0.75f))
+                    decal(mb, {x, y, z}, {0, 1, 0}, {1, 0, 0}, {r.range(0.7f, 1.6f), r.range(0.3f, 0.55f)}, kSplash, moss * r.range(0.6f, 1.1f), 0.008f);
+        for (float x = -kApronX + 4.75f; x < kApronX - 0.1f; x += 4.75f)
+            for (float z = kApronZ0 + 0.4f; z < kApronZ1; z += r.range(0.3f, 0.9f))
+                if (onApron(x, z) && r.chance(0.75f))
+                    decal(mb, {x, y, z}, {0, 1, 0}, {0, 0, 1}, {r.range(0.3f, 0.55f), r.range(0.7f, 1.6f)}, kSplash, moss * r.range(0.6f, 1.1f), 0.008f);
+        // Where the rain stands: big soft dark stains in the slab's hollows, tide rings round them.
+        for (int k = 0; k < 14; ++k) {
+            const glm::vec3 p{r.range(-kApronX + 1.5f, kApronX - 1.5f), y, r.range(kApronZ0 + 1.5f, kApronZ1 - 1.5f)};
+            if (onApron(p.x, p.z))
+                decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(2.0f, 4.0f)), k % 2 ? kTideRing : kSpill, glm::vec3(0.5f, 0.5f, 0.45f), 0.0075f);
+        }
+        // Cracks (single and crazed), patches of moss and lichen, old oil where the trucks stood.
+        for (int k = 0; k < 60; ++k) {
+            const glm::vec3 p{r.range(-kApronX + 0.6f, kApronX - 0.6f), y, r.range(kApronZ0 + 0.6f, kApronZ1 - 0.6f)};
+            if (!onApron(p.x, p.z))
+                continue;
+            const int kind = k % 4;
+            if (kind == 0 || kind == 1)
+                decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(1.2f, 2.6f)), kind == 0 ? kCrackCell : kAlligator, glm::vec3(0.9f), 0.009f);
+            else if (kind == 2)
+                decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(0.5f, 1.4f)), kSplash, moss * r.range(0.5f, 1.0f), 0.01f);
+            else
+                decal(mb, p, {0, 1, 0}, levelDir(r), glm::vec2(r.range(0.6f, 1.6f)), kOil, glm::vec3(0.9f), 0.011f);
+        }
         // The skirt: the slab's edge, down to the grass.
         auto skirt = [&](glm::vec3 a, glm::vec3 b, glm::vec3 n) {
             mb.texture = sf.concrete;
@@ -465,6 +607,49 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         // The seized ram under the open leaf, and rust run down from its hinge pins.
         cylinderAlong(mb, {kElevX0 + 0.2f, -1.6f, (kElevA0 + kElevA1) * 0.5f}, {kElevX0 + 0.55f, y + 0.5f, (kElevA0 + kElevA1) * 0.5f}, 0.06f, kRust * 0.7f,
                       Material::Plain, 10);
+        // A pipe guard rail round the open pit, put up after the battery closed: one run bent down where
+        // something backed into it, one length missing altogether (it's how the kids get a look down).
+        {
+            const float gx0 = kElevX0 - 0.75f, gx1 = kElevX1 + 0.75f, gz0 = kElevA0 - 0.75f, gz1 = kElevA1 + 0.75f;
+            std::vector<glm::vec3> posts;
+            auto run = [&](glm::vec3 a, glm::vec3 b) {
+                const int n = std::max(1, int(std::round(glm::length(b - a) / 1.6f)));
+                for (int k = 0; k < n; ++k)
+                    posts.push_back(a + (b - a) * (float(k) / float(n)));
+            };
+            run({gx0, y, gz0}, {gx1, y, gz0});
+            run({gx1, y, gz0}, {gx1, y, gz1});
+            run({gx1, y, gz1}, {gx0, y, gz1});
+            run({gx0, y, gz1}, {gx0, y, gz0});
+            const glm::vec3 yellow{0.50f, 0.40f, 0.08f};
+            std::vector<glm::vec3> tops(posts.size());
+            for (size_t k = 0; k < posts.size(); ++k) {
+                glm::vec3 t = posts[k] + glm::vec3(0, 1.07f, 0);
+                const bool bent = k == posts.size() / 2 || k == posts.size() / 2 + 1; // the east run's middle
+                if (bent)
+                    t = posts[k] + glm::vec3(0.55f, 0.62f, 0.0f); // pushed over outward
+                tops[k] = t;
+                const glm::vec3 col = glm::mix(yellow, kRust, r.range(0.3f, 0.7f));
+                if (k == 1) // the missing length's posts: snapped stubs
+                    cylinderAlong(mb, posts[k], posts[k] + glm::vec3(0.03f, 0.18f, 0.0f), 0.026f, kRust * 0.7f, Material::Plain, 8);
+                else
+                    cylinderAlong(mb, posts[k], t, 0.026f, col, Material::Plain, 8);
+                mb.cylinder(posts[k], 0.06f, 0.015f, kRust * 0.6f, Material::Plain, 8); // its base plate
+            }
+            for (size_t k = 0; k < posts.size(); ++k) {
+                const size_t m = (k + 1) % posts.size();
+                if (k == 0 || k == 1)
+                    continue; // the gap
+                const glm::vec3 col = glm::mix(yellow, kRust, 0.45f);
+                const glm::vec3 midA = posts[k] + (tops[k] - posts[k]) * 0.52f, midB = posts[m] + (tops[m] - posts[m]) * 0.52f;
+                const glm::vec3 sag = glm::vec3(0, -0.05f, 0);
+                cylinderAlong(mb, tops[k], (tops[k] + tops[m]) * 0.5f + sag, 0.022f, col, Material::Plain, 8);
+                cylinderAlong(mb, (tops[k] + tops[m]) * 0.5f + sag, tops[m], 0.022f, col, Material::Plain, 8);
+                cylinderAlong(mb, midA, midB, 0.018f, col * 0.9f, Material::Plain, 8);
+            }
+            // The missing length lying in the grass by the fence, and a hand-lettered warning on the next run.
+            cylinderAlong(mb, {gx1 + 1.6f, y + 0.03f, gz0 - 1.2f}, {gx1 + 3.1f, y + 0.03f, gz0 - 0.6f}, 0.022f, glm::mix(yellow, kRust, 0.6f), Material::Plain, 8);
+        }
         // A keep-off line beside each pit, half worn away.
         for (const glm::vec2& e : {glm::vec2(kElevA0, kElevA1), glm::vec2(kElevB0, kElevB1)})
             for (float z = e.x - 0.9f; z < e.y + 0.9f; z += 0.6f)
@@ -497,13 +682,16 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         // What's written on it: the army's stencil, and everyone since.
         paint(mb, {-1.25f, 1.55f, -0.002f}, {0, 0, -1}, "RESTRICTED", 0.11f, {0.80f, 0.78f, 0.70f});
         paint(mb, {-1.25f, 1.36f, -0.002f}, {0, 0, -1}, "AREA", 0.11f, {0.80f, 0.78f, 0.70f});
-        paint(mb, {1.25f, 1.4f, -0.002f}, {0, 0, -1}, "NOBODY", 0.16f, {0.75f, 0.12f, 0.10f}, redline::neon::Lettering::Script);
-        paint(mb, {1.25f, 1.15f, -0.002f}, {0, 0, -1}, "HOME", 0.16f, {0.75f, 0.12f, 0.10f}, redline::neon::Lettering::Script);
+        spray(mb, {1.24f, 1.45f, 0.0f}, {0, 0, -1}, "nobody", 0.3f, {0.62f, 0.06f, 0.05f}, {0.04f, 0.04f, 0.04f});
+        spray(mb, {1.26f, 1.08f, 0.0f}, {0, 0, -1}, "home", 0.3f, {0.62f, 0.06f, 0.05f}, {0.04f, 0.04f, 0.04f});
+        decal(mb, {-1.2f, 0.75f, 0.0f}, {0, 0, -1}, {0, 1, 0}, {0.9f, 0.9f}, kTagB, glm::vec3(1.0f), 0.004f);
         paint(mb, {-kHouseX - 0.002f, 1.2f, 3.9f}, {-1, 0, 0}, "KESTREL 59-74", 0.2f, {0.82f, 0.82f, 0.86f});
-        paint(mb, {kHouseX + 0.002f, 1.0f, 3.9f}, {1, 0, 0}, "J + M", 0.22f, {0.20f, 0.36f, 0.72f}, redline::neon::Lettering::Script);
+        spray(mb, {kHouseX, 1.1f, 3.9f}, {1, 0, 0}, "J + M", 0.45f, {0.12f, 0.30f, 0.66f}, {0.85f, 0.85f, 0.82f});
+        decal(mb, {kHouseX, 0.6f, 6.4f}, {1, 0, 0}, {0, 1, 0}, {1.2f, 1.2f}, kTagA, glm::vec3(1.0f), 0.004f);
     }
-    // What's left of the fence: concrete-footed posts, leaning; three strands of barbed wire,
-    // cut and curled back where people get in.
+    // What's left of the fence: galvanised posts on concrete footings, leaning; chain-link sagging
+    // between them under a top rail; arms raked outward with three strands of barbed wire. Two runs cut
+    // and peeled back where people get in, a sign on the post beside the first.
     {
         std::vector<glm::vec3> line;
         for (float x = -kFenceX; x < kFenceX; x += 3.0f)
@@ -514,29 +702,76 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
             line.push_back({x, 0.0f, kFenceZ1});
         for (float z = kFenceZ1; z > kFenceZ0; z -= 3.0f)
             line.push_back({-kFenceX, 0.0f, z});
-        std::vector<glm::vec3> tops;
+        const glm::vec3 galv = kSteel * 0.75f, wire = kSteel * 0.6f;
+        std::vector<glm::vec3> feet, tops, arms;
         for (const glm::vec3& p : line) {
-            const float base = g(p.x, p.z);
-            const glm::vec3 lean{r.range(-0.12f, 0.12f), 0.0f, r.range(-0.12f, 0.12f)};
-            const glm::vec3 foot = p + glm::vec3(0, base, 0);
-            const glm::vec3 top = foot + glm::vec3(0, 2.1f, 0) + lean;
-            mb.cylinder(foot - glm::vec3(0, 0.1f, 0), 0.12f, 0.16f, kRawConcrete * 0.6f, Material::Plain, 10);
-            cylinderAlong(mb, foot, top, 0.035f, kSteel * 0.55f, Material::Plain, 8);
-            tops.push_back(top);
+            const glm::vec3 foot = p + glm::vec3(0, g(p.x, p.z), 0);
+            const glm::vec3 lean{r.range(-0.1f, 0.1f), 0.0f, r.range(-0.1f, 0.1f)};
+            const glm::vec3 top = foot + glm::vec3(0, 1.85f, 0) + lean;
+            // Outward: away from the middle of the site.
+            glm::vec3 out = glm::vec3(p.x, 0.0f, p.z - (kFenceZ0 + kFenceZ1) * 0.5f);
+            out = std::abs(out.x) / kFenceX > std::abs(out.z) / ((kFenceZ1 - kFenceZ0) * 0.5f) ? glm::vec3(out.x > 0 ? 1 : -1, 0, 0)
+                                                                                                  : glm::vec3(0, 0, out.z > 0 ? 1 : -1);
+            const glm::vec3 arm = top + out * 0.32f + glm::vec3(0, 0.32f, 0);
+            mb.cylinder(foot - glm::vec3(0, 0.1f, 0), 0.13f, 0.14f, kRawConcrete * 0.55f, Material::Plain, 10);
+            cylinderAlong(mb, foot, top + glm::vec3(0, 0.05f, 0), 0.03f, galv, Material::Plain, 8);
+            cylinderAlong(mb, top, arm, 0.014f, galv, Material::Plain, 6);
+            mb.ellipsoid(top + glm::vec3(0, 0.05f, 0), {0.04f, 0.03f, 0.04f}, galv, Material::Plain, 8, 5); // the cap
+            feet.push_back(foot), tops.push_back(top), arms.push_back(arm);
         }
-        for (size_t i = 0; i < tops.size(); ++i) {
-            const glm::vec3 a = tops[i], b = tops[(i + 1) % tops.size()];
-            if (i % 7 == 3)
-                continue; // a gap: the wire cut and pulled back
-            for (float h : {0.0f, -0.35f, -0.7f})
-                cylinderAlong(mb, a + glm::vec3(0, h, 0), b + glm::vec3(0, h - 0.08f, 0), 0.004f, kSteel * 0.45f, Material::Plain, 3);
+        const size_t n = tops.size();
+        for (size_t i = 0; i < n; ++i) {
+            const size_t m = (i + 1) % n;
+            const bool cut = i % 11 == 3 || i % 11 == 9;
+            // Barbed wire: three strands along the arms, sagging; cut runs hang down in a loop.
+            for (float f : {0.0f, 0.5f, 1.0f}) {
+                const glm::vec3 a = tops[i] + (arms[i] - tops[i]) * f, b = tops[m] + (arms[m] - tops[m]) * f;
+                if (cut) {
+                    cylinderAlong(mb, a, a + (b - a) * 0.2f - glm::vec3(0, 0.6f + f * 0.3f, 0), 0.0035f, wire, Material::Plain, 3);
+                    continue;
+                }
+                const glm::vec3 mid = (a + b) * 0.5f - glm::vec3(0, 0.06f, 0);
+                cylinderAlong(mb, a, mid, 0.0035f, wire, Material::Plain, 3);
+                cylinderAlong(mb, mid, b, 0.0035f, wire, Material::Plain, 3);
+                for (float t = 0.12f; t < 0.95f; t += 0.13f) { // the barbs
+                    const glm::vec3 q = t < 0.5f ? a + (mid - a) * (t * 2.0f) : mid + (b - mid) * (t * 2.0f - 1.0f);
+                    cylinderAlong(mb, q - glm::vec3(0.012f, 0.012f, 0.012f), q + glm::vec3(0.012f, 0.012f, 0.012f), 0.002f, wire, Material::Plain, 3);
+                }
+            }
+            if (cut) { // the chain-link peeled back from the left-hand post in a roll
+                const glm::vec3 base = feet[i] + (feet[m] - feet[i]) * 0.12f;
+                for (float h = 0.1f; h < 1.8f; h += 0.18f)
+                    mb.cylinder(base + glm::vec3(0, h - 0.06f, 0), 0.09f + 0.03f * std::sin(h * 9.0f), 0.12f, wire * 0.9f, Material::Plain, 8, false, false);
+                continue;
+            }
+            // The top rail, and the chain-link: two sets of wires on the diagonal, 15 cm apart.
+            cylinderAlong(mb, tops[i] - glm::vec3(0, 0.04f, 0), tops[m] - glm::vec3(0, 0.04f, 0), 0.018f, galv, Material::Plain, 6);
+            const glm::vec3 a0 = feet[i] + glm::vec3(0, 0.05f, 0), b0 = feet[m] + glm::vec3(0, 0.05f, 0);
+            const glm::vec3 a1 = tops[i] - glm::vec3(0, 0.05f, 0), b1 = tops[m] - glm::vec3(0, 0.05f, 0);
+            auto at = [&](float u, float v) { // u along 0..1, v up 0..1, the mesh bellied out a little low down
+                const glm::vec3 lo = a0 + (b0 - a0) * u, hi = a1 + (b1 - a1) * u;
+                return lo + (hi - lo) * v;
+            };
+            const float L = glm::length(b0 - a0), H = 1.75f, step = 0.15f;
+            for (float t = -H; t < L; t += step)
+                for (int dir = 0; dir < 2; ++dir) {
+                    // Wire from (t, 0) to (t + H, H) (or down), clipped to the panel.
+                    float s0 = 0.0f, s1 = H;
+                    s0 = std::max(s0, -t);
+                    s1 = std::min(s1, L - t);
+                    if (s1 <= s0 + 0.01f)
+                        continue;
+                    const float v0 = dir == 0 ? s0 / H : 1.0f - s0 / H, v1 = dir == 0 ? s1 / H : 1.0f - s1 / H;
+                    cylinderAlong(mb, at((t + s0) / L, v0), at((t + s1) / L, v1), 0.0022f, wire, Material::Plain, 3);
+                }
         }
-        // A sign on the post by the gap.
-        if (tops.size() > 4) {
-            const glm::vec3 t = tops[3] - glm::vec3(0, 0.6f, 0);
-            S(mb, t.x - 0.35f, t.y - 0.25f, t.z - 0.04f, t.x + 0.35f, t.y + 0.25f, t.z - 0.02f, {0.62f, 0.60f, 0.54f});
-            paint(mb, {t.x, t.y + 0.06f, t.z - 0.045f}, {0, 0, -1}, "KEEP OUT", 0.09f, {0.62f, 0.10f, 0.08f});
-            paint(mb, {t.x, t.y - 0.1f, t.z - 0.045f}, {0, 0, -1}, "NO TRESPASSING", 0.06f, {0.12f, 0.12f, 0.12f});
+        // A sign on the post beside the first cut.
+        if (n > 4) {
+            const glm::vec3 t = tops[3] - glm::vec3(0, 0.55f, 0);
+            S(mb, t.x - 0.35f, t.y - 0.25f, t.z - 0.06f, t.x + 0.35f, t.y + 0.25f, t.z - 0.04f, {0.52f, 0.50f, 0.45f});
+            paint(mb, {t.x, t.y + 0.06f, t.z - 0.065f}, {0, 0, -1}, "KEEP OUT", 0.09f, {0.55f, 0.08f, 0.06f});
+            paint(mb, {t.x, t.y - 0.1f, t.z - 0.065f}, {0, 0, -1}, "NO TRESPASSING", 0.06f, {0.10f, 0.10f, 0.10f});
+            decal(mb, {t.x + 0.1f, t.y - 0.05f, t.z - 0.06f}, {0, 0, -1}, {0, 1, 0}, {0.35f, 0.5f}, kRustCell, glm::vec3(1.0f), 0.004f);
         }
     }
     if (far)
@@ -573,10 +808,10 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
     for (const glm::vec3& h : {glm::vec3(kIn - 0.05f, -1.0f, 3.5f), glm::vec3(-kIn + 0.05f, kMid - 1.0f, 3.5f)}) // the handrails
         cylinderAlong(mb, h + glm::vec3(0, 0.95f, -2.3f * (h.x > 0 ? 1.0f : -1.0f)), h + glm::vec3(0, -0.15f, 2.3f * (h.x > 0 ? 1.0f : -1.0f)), 0.022f,
                       kRust * 0.7f, Material::Plain, 8);
-    streaks(mb, {kIn - 0.003f, -0.4f, 4.4f}, {-1, 0, 0}, 1.2f, 2.6f, kRust * 0.8f, r.next());
-    streaks(mb, {-kIn + 0.003f, kMid - 0.3f, 2.4f}, {1, 0, 0}, 1.6f, 2.4f, glm::vec3(0.40f, 0.40f, 0.37f), r.next()); // lime
-    paint(mb, {-kIn + 0.004f, kMid - 1.6f, 3.3f}, {1, 0, 0}, "TURN BACK", 0.18f, {0.70f, 0.70f, 0.72f});
-    paint(mb, {kIn - 0.004f, -1.9f, 3.8f}, {-1, 0, 0}, "DOWN HERE", 0.14f, {0.85f, 0.70f, 0.10f});
+    streaks(mb, {kIn - 0.003f, -0.4f, 4.4f}, {-1, 0, 0}, 1.2f, 2.6f, r.next());
+    streaks(mb, {-kIn + 0.003f, kMid - 0.3f, 2.4f}, {1, 0, 0}, 1.6f, 2.4f, r.next());
+    spray(mb, {-kIn, kMid - 1.7f, 3.3f}, {1, 0, 0}, "TURN BACK", 0.22f, {0.72f, 0.72f, 0.72f}, {0.05f, 0.05f, 0.05f}, redline::neon::Lettering::Block);
+    spray(mb, {kIn, -1.9f, 3.8f}, {-1, 0, 0}, "down here", 0.24f, {0.75f, 0.58f, 0.06f}, {0.05f, 0.05f, 0.05f});
     puddle(mb, {-0.9f, F + 0.003f, 0.7f}, 0.6f, 0.35f, r.next());
     campLantern(mb, {1.25f, kMid, 7.25f}, {0.12f, 0.12f, 0.13f});
     campLantern(mb, {-1.35f, F, -0.6f}, {0.10f, 0.28f, 0.14f});
@@ -603,6 +838,12 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
     shell(mb, s.rooms[3].box, holes, hall);
     for (const Box& o : {bx(kRoomX1, F, -9.6f, -kHallX, F + 2.15f, -8.5f), bx(kRoomX1, F, -21.0f, -kHallX, F + 2.15f, -19.9f)})
         reveal(mb, o, kRawConcrete * 0.5f, sf.concreteWall);
+    // Steel threshold plates in the doorways (they also close the seams where the rooms' floors meet).
+    mb.texture = sf.metal;
+    for (const Box& t : {bx(kRoomX1 - 0.12f, F - 0.05f, -9.65f, -kHallX + 0.12f, F + 0.006f, -8.45f), bx(kRoomX1 - 0.12f, F - 0.05f, -21.05f, -kHallX + 0.12f, F + 0.006f, -19.85f),
+                         bx(-1.62f, F - 0.05f, kHallZ1 - 0.15f, -0.28f, F + 0.006f, kHallZ1 + 0.15f), bx(-1.52f, F - 0.05f, kInZ0 - 0.15f, -0.38f, F + 0.006f, kInZ0 + 0.15f)})
+        solid(mb, t.lo, t.hi, kSteel * 0.45f);
+    mb.texture = -1;
     // The roof's beams, spanning the hall every 3 m (but not across the shafts).
     for (float z = kHallZ0 + 1.0f; z < kHallZ1; z += 3.0f) {
         const bool shaft = (z > kElevA0 - 0.3f && z < kElevA1 + 0.3f) || (z > kElevB0 - 0.3f && z < kElevB1 + 0.3f);
@@ -619,8 +860,8 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
     shaftP.wallLow = shaftP.wallHigh = kRawConcrete * 0.55f;
     shell(mb, s.rooms[4].box, {}, shaftP, false, (1u << 2) | (1u << 3));
     shell(mb, s.rooms[5].box, {}, shaftP, false, (1u << 2) | (1u << 3));
-    streaks(mb, {kElevX0 + 0.003f, -0.1f, (kElevA0 + kElevA1) * 0.5f}, {1, 0, 0}, 5.0f, 4.5f, kRust * 0.75f, r.next());
-    streaks(mb, {kElevX1 - 0.003f, -0.1f, (kElevB0 + kElevB1) * 0.5f}, {-1, 0, 0}, 5.0f, 3.5f, kRust * 0.75f, r.next());
+    streaks(mb, {kElevX0 + 0.003f, -0.1f, (kElevA0 + kElevA1) * 0.5f}, {1, 0, 0}, 5.0f, 4.5f, r.next());
+    streaks(mb, {kElevX1 - 0.003f, -0.1f, (kElevB0 + kElevB1) * 0.5f}, {-1, 0, 0}, 5.0f, 3.5f, r.next());
     // The elevator platforms, down, flush with the floor; the rails along the hall and across to
     // the storage line on the west side.
     for (const glm::vec2& e : {glm::vec2(kElevA0, kElevA1), glm::vec2(kElevB0, kElevB1)}) {
@@ -677,11 +918,10 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
     for (int k = 0; k < 12; ++k) {
         const bool west = k % 2 == 0;
         const float z = r.range(kHallZ0 + 1.0f, kHallZ1 - 1.0f);
-        streaks(mb, {west ? -kHallX + 0.003f : kHallX - 0.003f, top - 0.55f, z}, {west ? 1.0f : -1.0f, 0, 0}, 1.4f, 3.6f,
-                k % 3 == 0 ? glm::vec3(0.40f, 0.40f, 0.37f) : kRust * 0.75f, r.next());
+        streaks(mb, {west ? -kHallX + 0.003f : kHallX - 0.003f, top - 0.55f, z}, {west ? 1.0f : -1.0f, 0, 0}, 1.4f, 3.6f, r.next());
     }
     for (int k = 0; k < 5; ++k)
-        streaks(mb, {r.range(-6.0f, 6.0f), top - 0.4f, kHallZ0 + 0.003f}, {0, 0, 1}, 1.2f, 3.0f, kRust * 0.7f, r.next());
+        streaks(mb, {r.range(-6.0f, 6.0f), top - 0.4f, kHallZ0 + 0.003f}, {0, 0, 1}, 1.2f, 3.0f, r.next());
     // A fallen run of conduit and its light fittings, hanging off one hanger; the rest on the floor.
     cylinderAlong(mb, {-2.0f, top - 0.6f, -12.0f}, {-1.4f, F + 0.06f, -18.0f}, 0.03f, kRust * 0.6f, Material::Plain, 8);
     S(mb, -1.75f, F, -16.4f, -1.25f, F + 0.12f, -15.1f, kSteel * 0.6f);
@@ -697,10 +937,12 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
     paint(mb, {kHallX - 0.004f, F + 2.6f, (kElevA0 + kElevA1) * 0.5f}, {-1, 0, 0}, "ELEVATOR 1", 0.22f, {0.78f, 0.76f, 0.68f});
     paint(mb, {kHallX - 0.004f, F + 2.6f, (kElevB0 + kElevB1) * 0.5f}, {-1, 0, 0}, "ELEVATOR 2", 0.22f, {0.78f, 0.76f, 0.68f});
     paint(mb, {kHallX - 0.004f, F + 1.9f, -10.0f}, {-1, 0, 0}, "NO SMOKING WITHIN 50 FT", 0.12f, {0.70f, 0.18f, 0.12f});
-    paint(mb, {-kHallX + 0.004f, F + 1.7f, -14.0f}, {1, 0, 0}, "WE WERE HERE", 0.3f, {0.20f, 0.55f, 0.75f}, redline::neon::Lettering::Script);
-    paint(mb, {-kHallX + 0.004f, F + 1.3f, -27.0f}, {1, 0, 0}, "DON'T DRINK THE WATER", 0.18f, {0.85f, 0.85f, 0.85f});
-    paint(mb, {3.0f, F + 1.5f, kHallZ1 - 0.004f}, {0, 0, -1}, "IT'S ALL GONE", 0.24f, {0.78f, 0.12f, 0.12f});
-    paint(mb, {5.5f, F + 2.2f, kHallZ0 + 0.004f}, {0, 0, 1}, "R + T 09", 0.26f, {0.88f, 0.70f, 0.10f}, redline::neon::Lettering::Script);
+    spray(mb, {-kHallX, F + 1.6f, -14.0f}, {1, 0, 0}, "We were here", 0.5f, {0.12f, 0.45f, 0.68f}, {0.85f, 0.85f, 0.85f});
+    decal(mb, {-kHallX, F + 1.2f, -17.8f}, {1, 0, 0}, {0, 1, 0}, {1.4f, 1.4f}, kTagA, glm::vec3(1.0f), 0.004f);
+    decal(mb, {kHallX, F + 1.1f, -22.5f}, {-1, 0, 0}, {0, 1, 0}, {1.6f, 1.6f}, kTagB, glm::vec3(1.0f), 0.004f);
+    spray(mb, {-kHallX, F + 1.3f, -27.0f}, {1, 0, 0}, "DON'T DRINK THE WATER", 0.2f, {0.8f, 0.8f, 0.8f}, {0.06f, 0.06f, 0.06f}, redline::neon::Lettering::Block);
+    spray(mb, {3.0f, F + 1.5f, kHallZ1}, {0, 0, -1}, "IT'S ALL GONE", 0.3f, {0.66f, 0.07f, 0.06f}, {0.05f, 0.05f, 0.05f}, redline::neon::Lettering::Block);
+    spray(mb, {5.5f, F + 2.2f, kHallZ0}, {0, 0, 1}, "R + T 09", 0.45f, {0.80f, 0.62f, 0.06f}, {0.30f, 0.05f, 0.05f});
     // The magazine's door: a steel blast door, seized half open on the passage.
     {
         const size_t first = mb.vertexCount();
@@ -714,23 +956,98 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         const glm::mat3 R(glm::vec3(std::cos(a), 0, std::sin(a)), glm::vec3(0, 1, 0), glm::vec3(-std::sin(a), 0, std::cos(a)));
         mb.transformFrom(first, R, {-1.6f, F, kHallZ1 - 0.12f});
     }
-    // The kids' camp by the door: a mattress, a sleeping bag, a crate for a table, a lantern, cans.
+    // The kids' camp by the door: a mattress dragged in, a sleeping bag kicked half off it, a pillow,
+    // a backpack, a slatted crate for a table with the lantern on it, cans, spray cans, candle stubs.
     {
         const glm::vec3 c{-5.6f, F, -6.6f};
-        S(mb, c.x - 1.0f, F, c.z - 0.5f, c.x + 0.95f, F + 0.16f, c.z + 0.45f, {0.42f, 0.38f, 0.30f}); // the mattress
-        S(mb, c.x - 0.9f, F + 0.16f, c.z - 0.35f, c.x + 0.6f, F + 0.24f, c.z + 0.3f, {0.12f, 0.20f, 0.30f}); // the bag
-        mb.texture = sf.wood;
-        S(mb, c.x - 0.25f, F, c.z + 0.6f, c.x + 0.25f, F + 0.62f, c.z + 1.0f, kWood * 0.7f); // the crate
-        mb.texture = -1;
-        campLantern(mb, {c.x, F + 0.62f, c.z + 0.5f}, {0.10f, 0.28f, 0.14f});
-        for (int k = 0; k < 6; ++k) {
-            const glm::vec3 p{c.x + r.range(-1.2f, 1.2f), F, c.z + r.range(0.6f, 1.6f)};
-            if (r.chance(0.5f))
-                mb.cylinder(p, 0.033f, 0.12f, glm::vec3(0.5f, 0.12f, 0.1f) * r.range(0.6f, 1.2f), Material::Plain, 12);
-            else
-                cylinderAlong(mb, p + glm::vec3(0, 0.033f, 0), p + glm::vec3(0.1f, 0.033f, 0.04f), 0.033f, glm::vec3(0.6f, 0.6f, 0.62f), Material::Plain, 12);
+        const glm::vec3 x{1, 0, 0}, z{0, 0, 1}, up{0, 1, 0};
+        // The mattress: a quilted slab with a rolled edge, sagging, stained.
+        mb.texture = sf.cotton;
+        mb.loft({{c + glm::vec3(-0.99f, 0.08f, 0.0f), 0.47f, 0.08f, kCream * 0.55f},
+                 {c + glm::vec3(-0.6f, 0.075f, 0.0f), 0.48f, 0.075f, kCream * 0.52f},
+                 {c + glm::vec3(0.0f, 0.065f, 0.0f), 0.48f, 0.065f, kCream * 0.5f},
+                 {c + glm::vec3(0.6f, 0.072f, 0.0f), 0.48f, 0.072f, kCream * 0.52f},
+                 {c + glm::vec3(0.94f, 0.08f, 0.0f), 0.47f, 0.08f, kCream * 0.55f}},
+                z, up, 16, Material::Plain, true, true);
+        // The bag: a quilted tube, rumpled (each ring its own size), open end turned back.
+        mb.texture = sf.denim;
+        std::vector<redline::LoftRing> bag;
+        Random br(77);
+        for (int k = 0; k <= 12; ++k) {
+            const float t = float(k) / 12.0f;
+            const float wav = 0.025f * std::sin(t * 23.0f) + br.range(-0.02f, 0.02f);
+            const float rr = k == 0 || k == 12 ? 0.6f : 1.0f;
+            bag.push_back({c + glm::vec3(-0.85f + 1.45f * t, 0.19f + wav * 0.4f, -0.05f + 0.06f * std::sin(t * 4.0f)), rr * (0.33f + wav), rr * (0.07f + wav * 0.5f),
+                           glm::vec3(0.07f, 0.11f, 0.22f) * (0.85f + 0.3f * std::abs(std::sin(t * 23.0f)))});
         }
-        puddle(mb, {c.x + 0.5f, F + 0.004f, c.z + 1.3f}, 0.3f, 0.25f, r.next(), {0.06f, 0.05f, 0.04f}); // wax and soot where candles stood
+        mb.loft(bag, z, up, 16, Material::Plain, true, true);
+        mb.loft({{c + glm::vec3(0.55f, 0.23f, -0.05f), 0.31f, 0.02f, {0.45f, 0.18f, 0.08f}}, {c + glm::vec3(0.45f, 0.3f, -0.05f), 0.33f, 0.035f, {0.5f, 0.2f, 0.09f}},
+                 {c + glm::vec3(0.3f, 0.28f, -0.05f), 0.32f, 0.02f, {0.45f, 0.18f, 0.08f}}},
+                z, up, 14, Material::Plain); // the flap turned back: its orange lining
+        mb.texture = sf.cotton;
+        mb.ellipsoid(c + glm::vec3(0.78f, 0.2f, 0.0f), {0.14f, 0.06f, 0.24f}, kCream * 0.5f, Material::Plain, 14, 8); // the pillow
+        // The backpack, slumped against the crate.
+        mb.texture = sf.denim;
+        const glm::vec3 pk = c + glm::vec3(0.55f, 0.0f, 0.75f);
+        mb.loft({{pk + glm::vec3(0, 0.0f, 0), 0.15f, 0.1f, {0.30f, 0.07f, 0.05f}}, {pk + glm::vec3(0, 0.04f, 0), 0.17f, 0.12f, {0.30f, 0.07f, 0.05f}},
+                 {pk + glm::vec3(0.01f, 0.25f, 0.01f), 0.16f, 0.11f, {0.28f, 0.07f, 0.05f}}, {pk + glm::vec3(0.03f, 0.42f, 0.02f), 0.13f, 0.09f, {0.27f, 0.06f, 0.05f}},
+                 {pk + glm::vec3(0.04f, 0.46f, 0.02f), 0.08f, 0.05f, {0.27f, 0.06f, 0.05f}}},
+                x, z, 16, Material::Plain, true, true);
+        mb.ellipsoid(pk + glm::vec3(0.03f, 0.42f, -0.03f), {0.14f, 0.05f, 0.12f}, {0.22f, 0.05f, 0.04f}, Material::Plain, 12, 6); // its lid
+        mb.loft({{pk + glm::vec3(-0.02f, 0.08f, -0.12f), 0.1f, 0.05f, {0.12f, 0.12f, 0.12f}}, {pk + glm::vec3(-0.02f, 0.2f, -0.13f), 0.11f, 0.06f, {0.12f, 0.12f, 0.12f}},
+                 {pk + glm::vec3(-0.02f, 0.28f, -0.12f), 0.09f, 0.04f, {0.12f, 0.12f, 0.12f}}},
+                x, z, 12, Material::Plain); // the front pocket
+        mb.texture = -1;
+        for (float sx : {-0.08f, 0.08f})
+            cylinderAlong(mb, pk + glm::vec3(sx, 0.4f, 0.1f), pk + glm::vec3(sx * 1.4f, 0.06f, 0.14f), 0.012f, {0.05f, 0.05f, 0.05f}, Material::Plain, 6);
+        // The crate: slats with gaps, corner posts, rope handles.
+        const glm::vec3 cr = c + glm::vec3(0.0f, 0.0f, 0.8f);
+        mb.texture = sf.wood;
+        for (float h = 0.02f; h < 0.58f; h += 0.15f) {
+            S(mb, cr.x - 0.26f, F + h, cr.z - 0.21f, cr.x + 0.26f, F + h + 0.11f, cr.z - 0.19f, kWood * 0.6f);
+            S(mb, cr.x - 0.26f, F + h, cr.z + 0.19f, cr.x + 0.26f, F + h + 0.11f, cr.z + 0.21f, kWood * 0.62f);
+            S(mb, cr.x - 0.26f, F + h, cr.z - 0.19f, cr.x - 0.24f, F + h + 0.11f, cr.z + 0.19f, kWood * 0.58f);
+            S(mb, cr.x + 0.24f, F + h, cr.z - 0.19f, cr.x + 0.26f, F + h + 0.11f, cr.z + 0.19f, kWood * 0.64f);
+        }
+        for (float dz : {-0.15f, -0.05f, 0.05f, 0.15f}) // the top boards (it's upside down)
+            S(mb, cr.x - 0.26f, F + 0.6f, cr.z + dz - 0.045f, cr.x + 0.26f, F + 0.62f, cr.z + dz + 0.045f, kWood * (0.55f + 0.05f * dz * 10.0f));
+        for (float ex : {-0.24f, 0.24f})
+            for (float ez : {-0.19f, 0.19f})
+                S(mb, cr.x + ex - 0.025f, F, cr.z + ez - 0.025f, cr.x + ex + 0.025f, F + 0.6f, cr.z + ez + 0.025f, kWood * 0.5f);
+        mb.texture = -1;
+        campLantern(mb, {cr.x - 0.05f, F + 0.62f, cr.z - 0.1f}, {0.10f, 0.28f, 0.14f});
+        // On the crate and round it: cans standing and crushed, spray cans, candle stubs, a lighter.
+        const glm::vec3 canCols[3] = {{0.55f, 0.08f, 0.06f}, {0.06f, 0.18f, 0.45f}, {0.6f, 0.6f, 0.62f}};
+        for (int k = 0; k < 9; ++k) {
+            const glm::vec3 p = c + glm::vec3(r.range(-1.3f, 1.4f), 0.0f, r.range(0.55f, 1.7f));
+            if (std::abs(p.x - cr.x) < 0.35f && std::abs(p.z - cr.z) < 0.3f)
+                continue;
+            const glm::vec3 col = canCols[k % 3] * r.range(0.7f, 1.1f);
+            if (k % 3 == 0) {
+                mb.cylinder(p, 0.033f, 0.122f, col, Material::Plain, 14);
+                mb.cylinder(p + glm::vec3(0, 0.122f, 0), 0.028f, 0.004f, kSteel * 1.4f, Material::Plain, 14);
+            } else if (k % 3 == 1) { // crushed flat
+                mb.loft({{p + glm::vec3(0, 0.0f, 0), 0.038f, 0.035f, col}, {p + glm::vec3(0, 0.02f, 0), 0.045f, 0.02f, col * 0.8f},
+                         {p + glm::vec3(0.0f, 0.035f, 0), 0.036f, 0.03f, col}},
+                        x, z, 12, Material::Plain);
+            } else {
+                const glm::vec3 d = levelDir(r) * 0.122f;
+                cylinderAlong(mb, p + glm::vec3(0, 0.033f, 0), p + d + glm::vec3(0, 0.033f, 0), 0.033f, col, Material::Plain, 14);
+            }
+        }
+        const glm::vec3 sprayCols[3] = {{0.62f, 0.06f, 0.05f}, {0.12f, 0.45f, 0.68f}, {0.80f, 0.62f, 0.06f}};
+        for (int k = 0; k < 3; ++k) {
+            const glm::vec3 p = cr + glm::vec3(-0.12f + 0.1f * float(k), 0.62f, 0.08f);
+            mb.cylinder(p, 0.033f, 0.17f, sprayCols[k], Material::Plain, 14);
+            mb.cylinder(p + glm::vec3(0, 0.17f, 0), 0.028f, 0.02f, kSteel * 1.3f, Material::Plain, 12);
+            mb.cylinder(p + glm::vec3(0, 0.19f, 0), 0.008f, 0.012f, {0.85f, 0.85f, 0.85f}, Material::Plain, 6);
+        }
+        for (int k = 0; k < 4; ++k) {
+            const glm::vec3 p = c + glm::vec3(-1.2f + 0.18f * float(k), 0.0f, 0.65f + 0.08f * float(k % 2));
+            mb.cylinder(p, 0.014f, 0.035f + 0.02f * float(k % 3), {0.80f, 0.78f, 0.70f}, Material::Plain, 8);
+            decal(mb, p, {0, 1, 0}, levelDir(r), {0.12f, 0.12f}, kSpill, glm::vec3(1.0f), 0.004f); // its wax
+        }
+        S(mb, cr.x + 0.1f, F + 0.62f, cr.z - 0.15f, cr.x + 0.12f, F + 0.69f, cr.z - 0.13f, {0.5f, 0.1f, 0.4f}); // a lighter
     }
 
     // The work lamp: a tripod of thin legs, a square LED head tipped down the hall, its battery
@@ -776,9 +1093,9 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         S(mb, kRoomX0 + 0.003f, F + 1.1f, -9.2f, kRoomX0 + 0.03f, F + 1.9f, -7.6f, {0.08f, 0.10f, 0.09f}); // the roster board
         paint(mb, {kRoomX0 + 0.035f, F + 1.7f, -8.4f}, {1, 0, 0}, "DUTY", 0.08f, {0.72f, 0.72f, 0.68f}, redline::neon::Lettering::Script);
         paint(mb, {kRoomX0 + 0.035f, F + 1.45f, -8.4f}, {1, 0, 0}, "CREW 2  0600", 0.06f, {0.72f, 0.72f, 0.68f}, redline::neon::Lettering::Script);
-        paint(mb, {kRoomX0 + 0.004f, F + 1.5f, -12.0f}, {1, 0, 0}, "LAST ONE OUT", 0.14f, {0.80f, 0.80f, 0.80f});
+        spray(mb, {kRoomX0, F + 1.6f, -12.0f}, {1, 0, 0}, "LAST ONE OUT", 0.18f, {0.78f, 0.78f, 0.78f}, {0.06f, 0.06f, 0.06f}, redline::neon::Lettering::Block);
         puddle(mb, {-10.0f, F + 0.003f, -7.3f}, 0.8f, 0.6f, r.next());
-        streaks(mb, {-11.0f, F + 2.55f, -14.0f + 0.003f}, {0, 0, 1}, 2.0f, 1.8f, kRust * 0.7f, r.next());
+        streaks(mb, {-11.0f, F + 2.55f, -14.0f + 0.003f}, {0, 0, 1}, 2.0f, 1.8f, r.next());
     }
     // The pump room: the sump pumps that kept the lake out (they lost), a dead diesel, deeper water.
     {
@@ -822,7 +1139,7 @@ void buildBattery(MeshBuilder& mb, const World& w, const Site& s, bool far)
         S(mb, -12.85f, F + 0.003f, -27.3f, -12.35f, F + 0.18f, -26.6f, kOldPaint * 0.7f);    // the ammunition can in it
         puddle(mb, {-11.0f, F + 0.004f, -23.5f}, 2.6f, 4.4f, r.next());
         paint(mb, {kRoomX0 + 0.004f, F + 1.8f, -21.0f}, {1, 0, 0}, "PUMPS ON AT ALL TIMES", 0.1f, {0.78f, 0.76f, 0.68f});
-        streaks(mb, {kRoomX0 + 0.003f, F + 2.75f, -24.0f}, {1, 0, 0}, 3.0f, 2.2f, kRust * 0.75f, r.next());
+        streaks(mb, {kRoomX0 + 0.003f, F + 2.75f, -24.0f}, {1, 0, 0}, 3.0f, 2.2f, r.next());
     }
 }
 

@@ -595,9 +595,9 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 else if (n == "the crew stair")
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * (outerOpen ? 0.06f : 0.0f);
                 else if (n == "the elevator shaft")
-                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.35f;
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.2f;
                 else if (n == "the magazine")
-                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.04f + glm::vec3(1.0f, 0.86f, 0.66f) * 0.03f;
+                    light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.09f + glm::vec3(1.0f, 0.86f, 0.66f) * 0.05f;
                 else if (n == "the ready room")
                     light += glm::vec3(1.0f, 0.70f, 0.42f) * 0.06f;
             } else if (cellar) {
@@ -671,9 +671,9 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 if (daylight < 0.02f)
                     continue;
                 L.direction = {0.0f, -1.0f, 0.0f};
-                L.cosOuter = 0.78f;
-                L.cosInner = 0.93f;
-                L.color = glm::vec3(0.85f, 0.9f, 1.0f) * 110.0f * daylight;
+                L.cosOuter = 0.94f;
+                L.cosInner = 0.985f;
+                L.color = glm::vec3(0.85f, 0.9f, 1.0f) * 22.0f * daylight;
                 break;
             default: continue;
             }
