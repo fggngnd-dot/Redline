@@ -7553,6 +7553,7 @@ int run(int argc, char** argv, bool timeTravel)
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
+        const size_t teoFirst = instances.size(); // Teo's body, clothes, hair and gear follow
         if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
             // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
             if (humanMesh) {
@@ -7745,6 +7746,21 @@ int run(int argc, char** argv, bool timeTravel)
                 const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
                 instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
             }
+        }
+        // The follow camera boxed in right behind him (rubble under a low ceiling, a
+        // tight doorway): thin Teo out with the screen-door fade instead of filling
+        // the view with the back of his jacket. He keeps his shadow.
+        if (!cinematic && !phoneCamNow && instances.size() > teoFirst) {
+            const glm::vec3 head = bones[redline::physics::Head].at(blend).position;
+            const glm::vec3 pelvis = bones[redline::physics::Pelvis].at(blend).position;
+            const glm::vec3 spine = head - pelvis;
+            const float along = std::clamp(glm::dot(viewPos - pelvis, spine) / std::max(glm::dot(spine, spine), 1e-4f), 0.0f, 1.0f);
+            const float gap = glm::length(viewPos - (pelvis + spine * along)); // camera to his spine
+            const float shown = std::clamp((gap - 0.22f) / 0.38f, 0.12f, 1.0f); // all of him from 0.6 m out
+            if (shown < 0.999f)
+                for (size_t i = teoFirst; i < instances.size(); ++i)
+                    if (instances[i].fade == 0.0f)
+                        instances[i].fade = -(1.0f - shown); // drawn on `shown` of the pixels
         }
         if (barrierMesh)
             instances.push_back({barrierMesh.get(), glm::mat3(1.0f), barrierAt});
