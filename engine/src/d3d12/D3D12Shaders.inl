@@ -3170,6 +3170,10 @@ LitOut LitPS(LitVSOut i)
     float2 brdf = envBRDF(NdotV, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     if (skinDetail) envSpec3 *= skinCavity * specOcclusion(NdotV, ao, roughness);
+    // Cloth is threads lying every way: it scatters what is around it, never shows it (a bright
+    // road stood on denim and nylon as if they were polished metal).
+    bool fabric = person && i.mat == MAT_PLAIN && !strands && metal < 0.5;
+    if (fabric) envSpec3 *= 0.30;
     if (strandRibbon) envSpec3 = 0.012; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
@@ -3187,11 +3191,11 @@ LitOut LitPS(LitVSOut i)
     bool deferReflection = false; // no composite pass after a probe face
     bool probeOn = false;
 #else
-    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane && !fabric;
     bool probeOn = gProbeOn > 0.5;
 #endif
     if (!deferReflection) {
-        float3 rough = probeOn ? (roughness < 0.7 ? probeSatin(R, roughness) : probeLookup(R, 4.0))
+        float3 rough = probeOn ? (roughness < 0.7 && !fabric ? probeSatin(R, roughness) : probeLookup(R, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
