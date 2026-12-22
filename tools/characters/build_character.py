@@ -823,7 +823,13 @@ def main():
         from scipy.ndimage import gaussian_filter
         sig = 24.0 * size / 2048 * (0.25 if t == "body" else 1.0)  # ~3 mm on the face
         v = nrm * 2.0 - 1.0
-        lowf = np.stack([gaussian_filter(v[..., i], sig, mode="nearest") for i in range(3)], -1)
+        # Average only over baked texels: the empty space around each UV island (normal 0,0,0)
+        # would otherwise pull the low-pass down near the island's border and tilt the kept
+        # detail there, a pale ridge along the jaw where the face tile ends.
+        inside = (v[..., 2] > 0.05).astype(np.float32)
+        wsum = gaussian_filter(inside, sig, mode="nearest")
+        lowf = np.stack([gaussian_filter(v[..., i] * inside, sig, mode="nearest") for i in range(3)], -1)
+        lowf = np.where(wsum[..., None] > 1e-3, lowf / np.maximum(wsum, 1e-3)[..., None], v)
         v = v - lowf
         v[..., 2] += 1.0
         v /= np.linalg.norm(v, axis=-1, keepdims=True)
