@@ -442,6 +442,9 @@ public:
     int maxPeople = 120;
     // How much fuller than the population table the sidewalks are (old Shy Town: a city that walked).
     float crowdBoost = 1.0f;
+    // A walking city's crowd (old Shy Town): packed in round Teo rather than spread evenly over the blocks,
+    // thickest at the corners, and topped up faster.
+    bool packed = false;
     // The living city (life/Life.h): when set, the people who spawn are residents whose day puts
     // them right there right now, and how full the sidewalks are comes from their days too.
     life::LifeSystem* life = nullptr;

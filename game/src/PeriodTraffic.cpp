@@ -35,18 +35,18 @@ float cycleSeconds(int year) { return year < 1900 ? 52.0f : 30.0f; }
 bool horseDrawn(PeriodKind k) { return k == PeriodKind::HorseCar || k == PeriodKind::Wagon || k == PeriodKind::Carriage; }
 
 // What a street's slot carries, if anything.
-bool pickKind(const World& w, bool railLine, uint64_t h, PeriodKind& kind, uint32_t& paint)
+bool pickKind(const World& w, bool railLine, uint64_t h, PeriodKind& kind, uint32_t& paint, bool busy = false)
 {
     Random r(h);
     const int year = w.settings().year;
     paint = uint32_t(r.next());
     if (railLine) {
-        if (!r.chance(year < 1890 ? 0.26f : 0.4f))
+        if (!r.chance(busy ? 0.7f : year < 1890 ? 0.26f : 0.4f))
             return false;
         kind = trolleyWireIn(year) ? PeriodKind::Streetcar : PeriodKind::HorseCar;
         return true;
     }
-    if (!r.chance(year < 1900 ? 0.34f : 0.46f))
+    if (!r.chance(busy ? (year < 1900 ? 0.6f : 0.78f) : year < 1900 ? 0.34f : 0.46f))
         return false;
     const float u = r.unit();
     if (year < 1900)
@@ -122,29 +122,41 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                 continue;
             for (int dir = -1; dir <= 1; dir += 2) {
                 // Right-hand traffic: along X the +across side heads +X; along Z the -across side heads +Z.
-                const float across = mid + (alongX ? 1.0f : -1.0f) * float(dir) * (rail ? 1.7f : lane);
+                const float across = mid + (alongX ? 1.0f : -1.0f) * float(dir) * (rail ? 1.8f : lane); // (on the tracks: PeriodStreets.cpp)
                 const float yaw = alongX ? (dir > 0 ? kPi * 0.5f : -kPi * 0.5f) : (dir > 0 ? 0.0f : kPi);
-                // A block can hold a queue: up to three motor cars nose to tail, two horse teams, one streetcar.
-                const int queue = rail ? 1 : s.year < 1900 ? 2 : 3;
-                const float spacing = s.year < 1900 ? 12.5f : 10.0f;
-                for (int b = b0; b <= b1; ++b)
+                for (int b = b0; b <= b1; ++b) {
+                    // A block can hold a queue: up to three motor cars nose to tail, two horse teams, one streetcar.
+                    // Downtown (the busiest blocks) it's jammed: six cars, four teams, streetcars in pairs.
+                    const glm::vec2 here = alongX ? glm::vec2(oa + (float(b) + 0.5f) * pitch, mid) : glm::vec2(mid, oa + (float(b) + 0.5f) * pitch);
+                    const bool busy = w.density(here) >= 0.7f;
+                    const int queue = rail ? (busy ? 2 : 1) : s.year < 1900 ? (busy ? 4 : 2) : (busy ? 6 : 3);
+                    const float spacing = rail ? 16.0f : s.year < 1900 ? (busy ? 10.5f : 12.5f) : (busy ? 8.2f : 10.0f);
                     for (int q = 0; q < queue; ++q) {
                     // The slot standing at block b this turn: its own number stays with it as it goes.
                     const int64_t slot = int64_t(b) - int64_t(dir) * turn;
                     const uint64_t lead = hashOf(s.seed, 0x7e41, uint64_t(axis), legacyBlock(line), uint64_t(dir + 1), uint64_t(slot));
                     const uint64_t h = q == 0 ? lead : hashOf(s.seed, 0x7e42, uint64_t(axis), legacyBlock(line), uint64_t(dir + 1), uint64_t(slot), uint64_t(q));
                     PeriodMover m;
-                    if (!pickKind(w, rail, h, m.kind, m.paint))
+                    if (!pickKind(w, rail, h, m.kind, m.paint, busy))
                         continue;
                     const int next = b + dir;
                     if (!roadAt(w, alongX, b, line) || !roadAt(w, alongX, next, line))
                         continue;
                     // Off the line a little each: not all at once.
                     // (a queue moves off front first, each a beat after the one ahead)
-                    const float wait = float(lead >> 40 & 0xFF) / 255.0f * 1.2f + float(q) * 0.7f;
+                    // (all within the 2.6 s the cycle leaves spare, so the last of a long queue is through before the
+                    // other street goes)
+                    const float wait = busy ? float(lead >> 40 & 0xFF) / 255.0f * 0.5f + float(q) * 0.38f
+                                            : float(lead >> 40 & 0xFF) / 255.0f * 1.2f + float(q) * 0.7f;
                     const float f = std::clamp((u - wait) / move, 0.0f, 1.0f);
                     const float e = f * f * (3.0f - 2.0f * f);
-                    const float rest = oa + float(b) * pitch + rw + size * 0.5f - float(dir) * float(q) * spacing;
+                    // Where it stands while the other street goes: mid-block, or downtown pulled up to the stop line
+                    // with the queue behind it (which fills the block from there).
+                    float forward = 0.0f;
+                    const float halfLong = periodHalfExtents(m.kind, &forward).z + std::abs(forward);
+                    const float stop = 1.2f + halfLong; // its nose a step short of the crossing
+                    const float head = busy ? (dir > 0 ? size - stop : stop) : size * 0.5f;
+                    const float rest = oa + float(b) * pitch + rw + head - float(dir) * float(q) * spacing;
                     const float a = rest + float(dir) * e * pitch;
                     m.position = alongX ? glm::vec3(a, 0.0f, across) : glm::vec3(across, 0.0f, a);
                     const glm::vec2 p(m.position.x, m.position.z);
@@ -157,6 +169,7 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                     m.id = h | 1u;
                     out.push_back(m);
                     }
+                }
             }
         }
     }

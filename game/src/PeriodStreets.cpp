@@ -51,7 +51,7 @@ void streetcarStreet(MeshBuilder& mb, const World& world, bool alongX, float cen
     const WorldSettings& s = world.settings();
     mb.texture = -1;
     // Standard gauge (1435 mm), track centres 3.4 m apart: the inside lane each way.
-    const float gauge = 1.435f, half = gauge * 0.5f, tracks[2] = {-1.7f, 1.7f};
+    const float gauge = 1.435f, half = gauge * 0.5f, tracks[2] = {-1.8f, 1.8f}; // track centres 3.6 m apart (room for the traffic officer's stand between)
     const glm::vec3 steel{0.36f, 0.35f, 0.34f}, groove{0.05f, 0.045f, 0.04f}, bed{0.26f, 0.25f, 0.24f};
     for (const float t : tracks) {
         // The paving the track was laid in: a darker band of setts or packed fill.

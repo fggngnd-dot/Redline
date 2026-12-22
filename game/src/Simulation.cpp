@@ -1623,6 +1623,7 @@ void Simulation::lookAround(const SimInput& input)
         m_peds->maxPeople = walkingCity ? 300 : 120;
         m_peds->range = walkingCity ? 75.0f : 130.0f; // the same crowd kept closer in: a full sidewalk round Teo, not a thin one far off
         m_peds->crowdBoost = !walkingCity ? 1.0f : m_world->settings().year < 1900 ? 2.8f : 3.6f;
+        m_peds->packed = walkingCity;
         if (lifeEnabled) {
             // The residents' clock: today (from the body clock) at the hour the street is set to.
             const double today = std::floor(m_body->clock() / 24.0) * 24.0;

@@ -684,7 +684,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     const int reach = std::max(1, int(range / w.pitch())); // (at least the blocks round the one Teo is on)
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
-    for (int attempt = 0; attempt < (initial ? 600 : 6) && onStreet() < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? 600 : packed ? 24 : 6) && onStreet() < target; ++attempt) {
         Random rng(hashOf(++m_rng, 4242));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))
@@ -699,9 +699,16 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         p.corner = rng.chance(0.5f) ? (p.fromCorner + 1) % 4 : (p.fromCorner + 3) % 4;
         const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, p.fromCorner, p.inset);
         const glm::vec2 b = streets::sidewalkCorner(w, bx, bz, p.corner, p.inset);
-        const glm::vec2 at = glm::mix(a, b, rng.range(0.05f, 0.95f));
+        float along = rng.range(0.05f, 0.95f);
+        if (packed && rng.chance(0.45f)) { // thickest near the corners, where the streets cross
+            const float k = 0.05f + 0.3f * rng.unit() * rng.unit();
+            along = rng.chance(0.5f) ? k : 1.0f - k;
+        }
+        const glm::vec2 at = glm::mix(a, b, along);
         const float dist = glm::length(at - c);
         if (dist > range - 8.0f || dist < (initial ? 6.0f : 40.0f))
+            continue;
+        if (packed && !rng.chance(std::clamp(1.35f - dist / range, 0.3f, 1.0f))) // and thicker the nearer Teo
             continue;
         bool clear = true;
         for (const auto& o : m_people)
