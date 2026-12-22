@@ -1,3 +1,4 @@
+#include "ShyTown.h"
 #include "World.h"
 
 #include <string_view>
@@ -812,6 +813,8 @@ void World::layRoads()
 
 void World::layEl()
 {
+    if (!m_springfield && !shytown::elIn(m_s.year))
+        return; // not built yet
     const int n = blocksPerSide();
     auto markX = [&](int lineZ, int a, int b) { // between intersections a and b on line lineZ
         const int bx = std::min(a, b);
@@ -1085,9 +1088,15 @@ BlockPlan World::planBlock(int bx, int bz) const
                 const bool rare = m_s.year < 1957 && !then.chance(0.33f);
                 lot.maxFloors = m_s.year < 1930 || rare ? 12 + then.range(0, 11) : 45;
                 lot.masonry = m_s.year < 1957;
+                // Before 1930 the building code's own limit (ShyTown.cpp): lower still before 1923, and
+                // after it the odd occupied tower over the cornice line.
+                if (const int code = shytown::heightLimitFloors(m_s.year, lot.seed))
+                    lot.maxFloors = m_s.year >= 1923 ? code : std::min(lot.maxFloors, code);
             }
             b.lots.push_back(lot);
         }
+    for (Lot& lot : b.lots)
+        lot.year = int16_t(m_s.year); // the year it is now (massingFor: the 1923 setbacks)
     if (m_springfield)
         townLots(b);
     return b;

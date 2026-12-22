@@ -601,6 +601,7 @@ bool writeRadioDemo(const std::string& path)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
+    int year = 0;          // --year Y: the crime game's Shy Town as it stood that year (0 = today; ShyTown.h)
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
     long hoverAt = -1;     // --hover-at F: X pressed on that frame (up on the thrusters)
     float hovering = -1.0f; // --hovering M: in the time car from the start, already hovering that high (metres)
@@ -1758,6 +1759,8 @@ Options parseOptions(int argc, char** argv)
             o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--fireworks") && i + 1 < argc) {
             o.fireworks = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--year") && i + 1 < argc) {
+            o.year = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2026);
         } else if (!std::strcmp(argv[i], "--start-date") && i + 1 < argc) {
             o.startDate = argv[++i];
         } else if (!std::strcmp(argv[i], "--jump-to") && i + 1 < argc) {
@@ -2228,7 +2231,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         opt.date = tt->circuits.present.dayOfYear(); // the weather keeps this date, not the computer's
     }
-    int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
+    int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : opt.year; // the city now loaded
     const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
     LoadedWorld world = makeWorld(town, seed, worldYear);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));

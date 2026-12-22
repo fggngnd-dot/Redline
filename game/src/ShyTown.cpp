@@ -1,4 +1,5 @@
 #include "ShyTown.h"
+#include "Random.h"
 
 namespace sandbox::shytown {
 
@@ -84,6 +85,43 @@ int landmarkYear(LandmarkId id)
     case LandmarkId::MarinaPity: return 1964;         // Marina City
     default: return 0;
     }
+}
+
+// Shy Town's past years follow its real model's:
+// - The L: the South Side Rapid Transit opened in 1892.
+// - Expressways: the Edens opened December 20, 1951, the first; the tollways
+//   in 1958. The lakefront drive was a boulevard through the parks from the
+//   1880s (the Outer Drive, 1937, only widened it). State roads were paved from
+//   the 1918 bond issue on. (Chicago Public Library, "Connecting Chicago for
+//   over 70 years: expressways"; Encyclopedia of Chicago, "Expressways".)
+// - Heights: none of the 1871 city stood over six or seven storeys (brick and
+//   stone downtown, wood everywhere else). In 1893 the city set a 130 ft limit
+//   (10-12 storeys), then moved it between 200 and 260 ft; from 1923 zoning
+//   let a building rise past that cornice in an occupied tower of limited
+//   volume, stepped back, which gave the 1920s towers of 30-40 storeys.
+//   (Skyscraper Museum, "Chicago Jumbos and Super Jumbos"; Chicago Detours,
+//   "1920s towers of downtown Chicago".) From 1930 main's rule in World.cpp
+//   takes over (World::planBlock).
+bool elIn(int year) { return year == 0 || year >= 1892; }
+bool expresswaysIn(int year) { return year == 0 || year >= 1951; }
+bool tollwaysIn(int year) { return year == 0 || year >= 1958; }
+bool parkwayIn(int year) { return year == 0 || year >= 1880; }
+bool highwaysIn(int year) { return year == 0 || year >= 1918; }
+bool setbacksIn(int year) { return year >= 1923 && year < 1957; }
+
+int heightLimitFloors(int year, uint64_t seed)
+{
+    if (year == 0 || year >= 1930)
+        return 0;
+    Random rng(hashOf(seed, 1893));
+    if (year < 1885)
+        return rng.chance(0.06f) ? 6 + rng.range(0, 1) : 3 + rng.range(0, 2); // the odd hotel or business block of six or seven
+    if (year < 1893)
+        return rng.chance(0.1f) ? 12 + rng.range(0, 4) : 6 + rng.range(0, 4); // the first skyscrapers
+    if (year < 1923)
+        return 10 + rng.range(0, 6);
+    // Over the cornice line (about 22 storeys) only on a few lots: a tower.
+    return rng.chance(0.08f) ? 30 + rng.range(0, 10) : 0;
 }
 
 const std::vector<LandmarkSite>& landmarks()

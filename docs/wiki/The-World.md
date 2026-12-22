@@ -68,6 +68,24 @@ rebuilt for the year you are in (`game/src/springfield/`).
   `assets/sounds/stations`, written by `tools/music/springfield.py` (do not edit them by hand).
 - What is known and what is guessed: [SOURCES.md](../springfield/SOURCES.md).
 
+## Shy Town in other years
+
+`WorldSettings::year` builds the city as it stood in a past year (0 is today, with everything). The time
+travel game uses it for Springfield; the crime game's hidden time car goes to Shy Town in 1926 and 1871
+(start there with `--year 1926` or `--year 1871`). The rules follow the real city Shy Town is based on,
+with sources in `game/src/ShyTown.cpp`:
+
+| What | Rule |
+|---|---|
+| Landmarks | each appears from its real model's opening year (`shytown::landmarkYear`) |
+| Heights | about 4-7 storeys before 1885; 10-15 from the 1893 limit; from 1923 a 22-storey cornice line with the odd occupied tower of 30-40; 45 from 1930; no limit from 1969 |
+| Setbacks | from the 1923 zoning to 1956, every building of 14 storeys or more steps back above its cornice |
+| Glass | no glass curtain walls before 1957 |
+| The L | from 1892 |
+| Roads | the lakefront drive from 1880, state highways from 1918, expressways from 1951, tollways from 1958 |
+
+The checks are in `tests/TimeTravelChecks.cpp` ("Shy Town in 1926 and 1871").
+
 ## Names
 
 The house naming rule (vvslov, December 2026):

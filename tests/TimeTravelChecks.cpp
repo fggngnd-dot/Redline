@@ -355,6 +355,43 @@ void letGo()
     check(std::isfinite(sim.weather().at(sim.player().feet()).rainRate), "and again on the way home");
 }
 
+// Shy Town in 1926 and in 1871 (the crime game's hidden time car): the heights, roads and L of their day.
+void oldShyTown()
+{
+    std::printf("Shy Town in 1926 and 1871\n");
+    using roads::RouteKind;
+    auto count = [](const World& w, RouteKind k) {
+        return std::count_if(w.roads().routes().begin(), w.roads().routes().end(), [&](const roads::Route& r) { return r.spec.kind == k; });
+    };
+    auto elBlocks = [](const World& w) {
+        int n = 0;
+        for (int z = 0; z < w.blocksPerSide(); ++z)
+            for (int x = 0; x < w.blocksPerSide(); ++x)
+                n += w.elX(x, z) || w.elZ(x, z);
+        return n;
+    };
+    const auto now = shyTown(0), twenties = shyTown(1926), fire = shyTown(1871);
+    const Tallest a = survey(*twenties), b = survey(*fire);
+    long towers = 0, capped = 0;
+    for (int z = 0; z < twenties->blocksPerSide(); ++z)
+        for (int x = 0; x < twenties->blocksPerSide(); ++x)
+            for (const Lot& l : twenties->planBlock(x, z).lots) {
+                towers += l.maxFloors >= 30;
+                capped += l.maxFloors > 0 && l.maxFloors <= 23;
+                if (l.year != 1926)
+                    return check(false, "every 1926 lot knows its year", l.year);
+            }
+    check(a.floors >= 30 && a.floors <= 40, "1926: the odd tower over the cornice, floors", a.floors);
+    check(towers > 0 && towers * 8 < capped, "and only on a few lots", double(towers));
+    check(b.floors > 0 && b.floors <= 7, "1871: nothing over seven storeys", b.floors);
+    check(count(*now, RouteKind::Expressway) > 0, "today has its expressways", double(count(*now, RouteKind::Expressway)));
+    check(count(*twenties, RouteKind::Expressway) == 0 && count(*twenties, RouteKind::Tollway) == 0, "1926 has none (the first opened in 1951)");
+    check(count(*twenties, RouteKind::Parkway) == count(*now, RouteKind::Parkway), "but has the lakefront drive", double(count(*twenties, RouteKind::Parkway)));
+    check(fire->roads().routes().empty(), "1871: no state roads either", double(fire->roads().routes().size()));
+    check(elBlocks(*twenties) == elBlocks(*now) && elBlocks(*now) > 0, "the L in 1926 (from 1892)", double(elBlocks(*twenties)));
+    check(elBlocks(*fire) == 0, "none in 1871");
+}
+
 // Up on the thrusters, out over the city and back down on its wheels.
 void flight()
 {
@@ -783,6 +820,7 @@ int main()
     carChecks();
     there();
     letGo();
+    oldShyTown();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
     return g_failures ? 1 : 0;

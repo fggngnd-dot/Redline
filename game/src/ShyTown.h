@@ -77,6 +77,18 @@ const std::vector<LandmarkSite>& landmarks();
 // The year each one opened (its real model's: sources in ShyTown.cpp). World
 // leaves out what isn't there yet when WorldSettings::year is in the past.
 int landmarkYear(LandmarkId id);
+// Shy Town in a past year (WorldSettings::year; 0 = today, which has everything).
+// What was built by then, after its real model (sources in ShyTown.cpp).
+bool elIn(int year);           // the L: 1892 on
+bool expresswaysIn(int year);  // limited access roads: 1951 on (tollways 1958)
+bool tollwaysIn(int year);
+bool parkwayIn(int year);      // the lakefront drive, a boulevard from the 1880s
+bool highwaysIn(int year);     // paved state roads between towns: 1910s on
+// The building code's limit on a lot's height, in storeys (0 = none), and
+// whether the lot may put an occupied tower above it. `seed` picks which lots.
+int heightLimitFloors(int year, uint64_t seed);
+// The 1923 zoning: tall buildings step back above the cornice line.
+bool setbacksIn(int year);
 const std::vector<ElLine>& elLines();
 // City parks (ellipses: centre and radii, map units).
 struct Park { glm::vec2 centre, radii; };

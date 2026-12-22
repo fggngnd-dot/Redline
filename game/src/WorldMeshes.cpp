@@ -1,3 +1,4 @@
+#include "ShyTown.h"
 #include "WorldMeshes.h"
 #include "springfield/HouseSurfaces.h"
 #include "springfield/Square.h"
@@ -687,7 +688,9 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     float roofY = baseY + m.height;
     glm::vec2 rmin{lot.x0, lot.z0}, rmax{lot.x1, lot.z1};
     m.tiers.push_back({rmin, rmax, baseY, roofY});
-    if (lot.front == Front::None && m.floors >= 12 && footprint > 14.0f && rng.chance(0.55f)) {
+    // Under the 1923 zoning every tall building steps back above its cornice (ShyTown.h).
+    const bool setbacks = shytown::setbacksIn(lot.year) && m.floors >= 14;
+    if (lot.front == Front::None && m.floors >= 12 && footprint > 14.0f && (rng.chance(0.55f) || setbacks)) {
         const int tiers = rng.range(1, 2);
         for (int t = 0; t < tiers; ++t) {
             const glm::vec2 size = rmax - rmin;
