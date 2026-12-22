@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -110,6 +111,10 @@ int addStockText(const std::vector<Piece>& pieces, const std::string& text, std:
             problems.push_back(s.piece < 0 ? "no such piece: " + id : "can't read the line for " + id);
             continue;
         }
+        if (std::any_of(g_stock.begin(), g_stock.end(), [&](const Stock& o) { return o.piece == s.piece; })) {
+            problems.push_back("listed twice: " + id);
+            continue;
+        }
         const Piece& p = pieces[size_t(s.piece)];
         info.file = "furniture/" + p.group + "/" + p.id;
         info.price = p.price;
@@ -128,14 +133,22 @@ int addStockText(const std::vector<Piece>& pieces, const std::string& text, std:
     return added;
 }
 
-int addStock(const std::vector<Piece>& pieces, const std::string& path, std::vector<std::string>& problems)
+int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::vector<std::string>& problems)
 {
-    std::ifstream f(path);
-    if (!f)
-        return 0;
-    std::stringstream s;
-    s << f.rdbuf();
-    return addStockText(pieces, s.str(), problems);
+    std::vector<std::filesystem::path> lists;
+    std::error_code none;
+    for (const auto& e : std::filesystem::directory_iterator(folder, none))
+        if (const std::string name = e.path().filename().string(); name.rfind("stock-", 0) == 0 && e.path().extension() == ".txt")
+            lists.push_back(e.path());
+    std::sort(lists.begin(), lists.end()); // the same order on every computer
+    int added = 0;
+    for (const auto& path : lists) {
+        std::ifstream f(path);
+        std::stringstream s;
+        s << f.rdbuf();
+        added += addStockText(pieces, s.str(), problems);
+    }
+    return added;
 }
 
 void clearStock()

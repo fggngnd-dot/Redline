@@ -4,8 +4,8 @@
 # assets/assets.txt (with SHA-256 sums, so a file can never be swapped);
 # credits in assets/CREDITS.md.
 #
-# A line whose file ends in .zip is a pack (the hand-built furniture): it is
-# unpacked into bin/assets and a note is left where the zip was.
+# The hand-built furniture comes separately, from private storage: see
+# cmake/FurniturePacks.cmake.
 #
 # No internet? The game still builds and runs, with plain stand-in surfaces
 # and the old placeholder character. Configure again later to fetch them.
@@ -67,13 +67,7 @@ if(REDLINE_DOWNLOAD_ASSETS)
                 endif()
             endforeach()
             if(_code EQUAL 0)
-                if(_dest MATCHES "\\.zip$")
-                    file(ARCHIVE_EXTRACT INPUT "${_path}.part" DESTINATION "${REDLINE_ASSET_DIR}")
-                    file(REMOVE "${_path}.part")
-                    file(WRITE "${_path}" "Unpacked into bin/assets. Delete this file to fetch the pack again.\n")
-                else()
-                    file(RENAME "${_path}.part" "${_path}")
-                endif()
+                file(RENAME "${_path}.part" "${_path}")
                 file(WRITE "${_path}.ok" "${_sha}")
                 math(EXPR _done "${_done} + 1")
                 math(EXPR _tenth "${_done} % 20")

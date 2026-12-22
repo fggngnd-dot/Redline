@@ -187,12 +187,22 @@ conditions it suits (0 derelict to 5 luxury), what it's made of and its weight. 
 size, the middle of the footprint, the height of the flat top things stand on, the height people sit at, names, prices,
 colours, texture sources. It stops and says so if a file is missing, a texture has no source or anything came from outside.
 
-Textures delivered as .png become fine .jpg on the way. The `packs/` folder holds the same files as zips, one per batch and one
-per shared set, with their lines for `assets/assets.txt`: `cmake/Assets.cmake` downloads and unpacks them, so the models stay
-out of the repo's history and a set used by many batches is stored once.
+Textures delivered as .png become fine .jpg on the way.
 
-Out come the pieces and only the texture sets they use, the lines for `assets/CREDITS.md`, a README, and `stock.txt`. The game
-reads `assets/furniture/stock.txt` as it starts and every colour of every listed piece gets a `FurnitureId` of its own
+**The furniture is private.** This repository is public, so no model, texture or pack goes into it (`.gitignore` refuses
+them). The `packs/` folder holds the same files as zips, one per batch and one per shared set; they go to the private
+repository `Redline-Furniture`, in its release `packs`, and their lines go into `assets/furniture.txt` here.
+`cmake/FurniturePacks.cmake` fetches and unpacks them with your own GitHub sign-in. Once per computer:
+
+```
+winget install --id GitHub.cli
+gh auth login
+```
+
+then configure again. Without a sign-in that has access the game says so, builds, and uses its built-in furniture.
+
+Out come the pieces and only the texture sets they use, the lines for `assets/CREDITS.md`, a README, and `stock-batch1.txt`. The game
+reads every `assets/furniture/stock-*.txt` as it starts and every colour of every listed piece gets a `FurnitureId` of its own
 (`furniture/FurnitureStock.h`), so `furnitureInfo`, `furnitureSize` and the rest know it. Rules written for one built-in
 piece hold for all like it if they switch on `furnitureLike(id)`. `chooseStock` picks one for a room, `placeStock` draws it
 at full detail. Never save such an id as a number: it depends on what is installed.

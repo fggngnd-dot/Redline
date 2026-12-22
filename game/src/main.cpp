@@ -2224,7 +2224,7 @@ int run(int argc, char** argv, bool timeTravel)
         // The ones the game may furnish with by itself join the catalogue before the world is laid out.
         std::vector<std::string> problems;
         const int added = sandbox::furniture::addStock(
-            furnitureStream.pieces(), (opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder) + "/stock.txt", problems);
+            furnitureStream.pieces(), opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder, problems);
         for (const std::string& p : problems)
             redline::log::warn("Furniture stock: " + p);
         if (added > 0)

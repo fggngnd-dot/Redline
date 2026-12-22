@@ -12,7 +12,7 @@ engine work may use AI as normal.
 | --- | --- | --- |
 | Surface textures | Photo-scanned CC0 sets (Poly Haven, ambientCG) | Listed with URLs and hashes in `assets/assets.txt`, downloaded at configure time by `cmake/Assets.cmake`; `tools/make_asset_list.py` regenerates the list and `assets/CREDITS.md` |
 | Furniture and props | CC0 models (Poly Haven) and our own Blender kits | glTF via `Model.h`; Blender scripts in `tools/blender/` |
-| Hand-built furniture | Our own Blender Python work, no outside models | glTF with a `.parts.txt`, loaded when you come near (`game/src/furniture/`); rules in `docs/FURNITURE.md` |
+| Hand-built furniture | Our own Blender Python work, no outside models | Private: listed in `assets/furniture.txt`, fetched by `cmake/FurniturePacks.cmake` with your own GitHub sign-in, loaded when you come near (`game/src/furniture/`); rules in `docs/FURNITURE.md` |
 | Buildings, cars, weapons, boats, animals | Built in code at true size, or in Blender (headless `bpy`) | Code in `game/src/`; Blender outputs committed under `assets/` so a fresh clone builds without Blender |
 | People | MakeHuman / MPFB (CC0) bases, our own shapes, faces, groom and wardrobe | `tools/characters/` → `assets/characters/` |
 | Motion | CMU Graphics Lab Motion Capture Database | `tools/mocap/` → `assets/motion/*.rmc` |

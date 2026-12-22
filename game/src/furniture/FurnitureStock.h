@@ -1,6 +1,6 @@
 #pragma once
 // The hand-built pieces the game may furnish with by itself: each colour of
-// each piece listed in assets/furniture/stock.txt becomes a FurnitureId of its
+// each piece listed in assets/furniture/stock-*.txt (one a batch) becomes a FurnitureId of its
 // own (places/Furniture.h), with its real size, weight and what it is for, so
 // the code that lays out rooms, sells furniture or breaks it treats it like
 // any other piece. It is drawn at full detail through FurnitureStream.
@@ -33,7 +33,7 @@ struct Stock {
 
 // Reads the list and adds its pieces to the furniture catalogue; returns how many (0: no list, nothing changes).
 // Lines it can't use are named in `problems`. Call once, before the world is built.
-int addStock(const std::vector<Piece>& pieces, const std::string& path, std::vector<std::string>& problems);
+int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::vector<std::string>& problems);
 int addStockText(const std::vector<Piece>& pieces, const std::string& text, std::vector<std::string>& problems);
 void clearStock(); // tests
 

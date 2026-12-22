@@ -70,6 +70,7 @@ Set these in `CMakePresets.json` or with `-D` when configuring:
 | Option | Default | What it does |
 | --- | --- | --- |
 | `REDLINE_DOWNLOAD_ASSETS` | `ON` | Download the CC0 textures and models listed in `assets/assets.txt` |
+| `REDLINE_DOWNLOAD_FURNITURE` | `ON` | Fetch the hand-built furniture. It is private: run `gh auth login` once with an account that has access. Without it the game uses its built-in furniture |
 | `REDLINE_D3D12` | `ON` | Build the Direct3D 12 renderer (Windows only) |
 | `REDLINE_DXC` | `ON` | Download DXC and compile D3D12 shaders as Shader Model 6 |
 | `REDLINE_DLSS` | `ON` | Download NVIDIA Streamline and offer DLSS on RTX cards (never committed: NVIDIA's licence) |

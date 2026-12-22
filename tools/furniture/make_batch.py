@@ -4,10 +4,11 @@ Reads each piece as its builder delivered it. The models stay as they are; textu
 (under half the size, off by about 1 part in 100 on average). Writes to OUT:
   assets/furniture/<group>/<piece>/   the model, its textures and its moving parts, seats and colours (docs/FURNITURE.md)
   assets/furniture/_shared/<set>/     the texture sets the pieces share, each once
-  assets/furniture/stock.txt          what the game needs to furnish with them: size, middle of the footprint, weight,
+  assets/furniture/stock-LIST.txt     what the game needs to furnish with them: size, middle of the footprint, weight,
                                       height to sit at, what each is for (furniture/FurnitureStock.h reads it)
-  packs/*.zip and packs/assets.txt    the same as downloads, and their lines for assets/assets.txt (cmake/Assets.cmake
-                                      fetches and unpacks them): the models here, the shared sets in packs of their own
+  packs/*.zip and packs/furniture.txt the same as downloads, and their lines for assets/furniture.txt (cmake/FurniturePacks.cmake
+                                      fetches and unpacks them): the models here, the shared sets in packs of their own.
+                                      The zips go to the private furniture repository, never into this public one.
   CREDITS.md                          the lines for assets/CREDITS.md
   README.md                           the pieces, sizes, front, node names, sources and licences
 Stops with a list of what is wrong if a piece can't go in: a missing file, an outside model, a texture with no source."""
@@ -185,6 +186,7 @@ def put(source, to):
         shutil.copyfile(source, to)
 
 
+batch = os.path.splitext(os.path.basename(LIST))[0]
 # Write it all, from nothing.
 shutil.rmtree(f"{OUT}/assets/furniture", ignore_errors=True)
 root = f"{OUT}/assets/furniture"
@@ -200,7 +202,7 @@ for s in shared:
         put(f"{CATALOGUE}/_shared/{s}/{f}", f"{root}/_shared/{s}/{f}")
 for a, _, fs in os.walk(root):
     total += sum(os.path.getsize(f"{a}/{f}") for f in fs)
-with open(f"{root}/stock.txt", "w", encoding="utf8", newline="\n") as f:
+with open(f"{root}/stock-{batch}.txt", "w", encoding="utf8", newline="\n") as f:
     f.write("# Written by tools/furniture/make_batch.py from the models. What the game may furnish with by itself; the format:\n"
             "# furniture/FurnitureStock.cpp. Pieces not listed are still sold in the furniture shop.\n")
     for p in pieces:
@@ -209,7 +211,7 @@ with open(f"{root}/stock.txt", "w", encoding="utf8", newline="\n") as f:
         f.write(f"stock {p['id']} like={p['like']} use={p['use']} category={p['category']} looks={p['looks']} "
                 f"size={p['size'][0]:.3f},{p['size'][1]:.3f},{p['size'][2]:.3f} middle={p['middle'][0]:.3f},{p['middle'][1]:.3f} "
                 f"kilos={p['mass']:g} made={p['made']}" + (f" sit={max(p['seats']):.3f}" if p["seats"] else "") + (f" top={p['top']:.3f}" if p["top"] else "") + "\n")
-# The packs: a set never changes once it is out, so later batches use the ones already there.
+# The packs, named by their content: a set that didn't change is the same file in every batch, a changed one is a new file.
 os.makedirs(f"{OUT}/packs", exist_ok=True)
 for old in glob.glob(f"{OUT}/packs/*"):
     os.remove(old)
@@ -225,13 +227,14 @@ def pack(name, folders):
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 z.writestr(entry, open(f, "rb").read())
     blob = open(path, "rb").read()
-    with open(f"{OUT}/packs/assets.txt", "a", newline="\n") as f:
-        f.write(f"packs/{name}.zip {hashlib.sha256(blob).hexdigest()} {len(blob)} <where it is stored>/{name}.zip\n")
+    sha = hashlib.sha256(blob).hexdigest()
+    os.replace(path, f"{OUT}/packs/{name}-{sha[:8]}.zip")
+    with open(f"{OUT}/packs/furniture.txt", "a", newline="\n") as f:
+        f.write(f"{name}-{sha[:8]}.zip {sha} {len(blob)}\n")
     return len(blob)
 
 
-batch = os.path.splitext(os.path.basename(LIST))[0]
-packed = pack(f"furniture-{batch}", [f"{root}/{g}" for g in sorted({p["group"] for p in pieces})] + [f"{root}/stock.txt"])
+packed = pack(f"furniture-{batch}", [f"{root}/{g}" for g in sorted({p["group"] for p in pieces})] + [f"{root}/stock-{batch}.txt"])
 packed += sum(pack(f"furniture-set-{s}", [f"{root}/_shared/{s}"]) for s in sorted(shared))
 own_sets = [p for p in pieces if any(re.search(r"_colou?r\.(jpg|png)$", f) for f in p["keep"])]
 # ("over a CC0 Poly Haven weave": the bedroom's make_textures2.py lays its printed cloths over stretch_poplin.)
@@ -250,7 +253,7 @@ with open(f"{OUT}/README.md", "w", encoding="utf8", newline="\n") as f:
 All of it is our own Blender work, built from Python scripts. No outside models, nothing AI-made. Outside pictures behind the
 textures, all CC0 from Poly Haven: {', '.join(havens)}. The rest of the textures are generated in code.
 
-- Metres, Y up, front +Z, standing on y = 0. Where the footprint's middle isn't the origin, `stock.txt` has the offset and the game applies it.
+- Metres, Y up, front +Z, standing on y = 0. Where the footprint's middle isn't the origin, `stock-{batch}.txt` has the offset and the game applies it.
 - Detail levels are nodes ending `_LOD0`, `_LOD1` (about a quarter) and `_LOD2` (about a twentieth).
 - Drawers, doors and seats are in `<piece>.parts.txt` beside the model, with pivots, travel, collision boxes, seats and colours (`docs/FURNITURE.md`).
 - Panes are nodes starting `glass_`; bulbs, shades and screens start `glow_`.
