@@ -329,10 +329,10 @@ if (d.slug == "fraud-f-750-halt-tek-bucket") { // buckettruck
 }
 if (d.slug == "freightlurker-roadhog-590") { // overland_590
     d.reworked = true; d.twoDoors = true;
-    d.length = 8.0957f; d.width = 2.686f; d.roofHeight = 3.0271f; d.frontOverhang = 0.949f; d.wheelbase = 5.7f; d.wheelRadius = 0.5251f;
+    d.length = 8.0957f; d.width = 2.516f; d.roofHeight = 3.0271f; d.frontOverhang = 0.949f; d.wheelbase = 5.7f; d.wheelRadius = 0.5251f;
     d.rearWheelRadius = 0.5252f; d.tyreWidth = 0.279f; d.frontTrack = 2.06f; d.rearTrack = 1.81f; d.clearance = 0.2631f; d.bumperFront = 0.3321f;
     d.bumperRear = 0.1723f; d.beltFront = 2.0179f; d.beltRear = 2.0179f; d.noseHeight = 2.0641f; d.cowlHeight = 2.1179f; d.deckHeight = 1.0821f;
-    d.tailHeight = 1.0821f; d.windshieldBase = 2.0597f; d.roofFront = 2.2727f; d.roofBack = 4.8988f; d.backlightBase = 4.9588f; d.tumblehome = 0.7574f;
+    d.tailHeight = 1.0821f; d.windshieldBase = 2.0597f; d.roofFront = 2.2727f; d.roofBack = 4.8988f; d.backlightBase = 4.9588f; d.tumblehome = 0.8086f;
     d.driverHips = {0.5f, 1.7571f, 1.1488f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {glm::vec3(0.9f, 4.0721f, -1.1012f), glm::vec3(-0.9f, 4.0721f, -1.1012f)};
     d.hinges = {{"door_front", {1.006f, 1.9271f, 1.8391f}, {0.0f, -1.0f, -0.0f}, 66.0f, 0.0f}, {"hood", {0.0f, 0.6471f, 3.8739f}, {1.0f, 0.0f, -0.0f}, 36.0f, 0.0f}, {"steering", {0.5f, 1.9371f, 1.5037f}, {0.0f, 0.9203f, -0.3911f}, 170.0f, 0.0f}};
@@ -591,7 +591,7 @@ if (d.slug == "mani-tex-mex-40124-boom-truck") { // liftway_40_boom
     d.reworked = true; d.twoDoors = true;
     d.length = 11.9998f; d.width = 2.4669f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.6f; d.wheelRadius = 0.5251f;
     d.rearWheelRadius = 0.5252f; d.tyreWidth = 0.279f; d.frontTrack = 2.06f; d.rearTrack = 1.81f; d.clearance = 0.1833f; d.bumperFront = 0.3421f;
-    d.bumperRear = 1.8074f; d.beltFront = 1.9552f; d.beltRear = 1.9752f; d.noseHeight = 1.7626f; d.cowlHeight = 2.0552f; d.deckHeight = 1.3623f;
+    d.bumperRear = 1.8074f; d.beltFront = 1.9552f; d.beltRear = 1.9752f; d.noseHeight = 1.7626f; d.cowlHeight = 2.0552f; d.deckHeight = 1.3619f;
     d.tailHeight = 3.4764f; d.windshieldBase = 2.0988f; d.roofFront = 3.4307f; d.roofBack = 3.7307f; d.backlightBase = 3.5205f; d.tumblehome = 0.7983f;
     d.driverHips = {0.5f, 1.7571f, 3.0641f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {glm::vec3(-1.1971f, 0.5031f, 1.5951f)};

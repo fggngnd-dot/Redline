@@ -1,7 +1,7 @@
 {
  "key": "overland_590",
  "length": 8.0957,
- "width": 2.686,
+ "width": 2.516,
  "roofHeight": 3.0271,
  "frontOverhang": 0.949,
  "wheelbase": 5.7,
@@ -23,7 +23,7 @@
  "roofFront": 2.2727,
  "roofBack": 4.8988,
  "backlightBase": 4.9588,
- "tumblehome": 0.7574,
+ "tumblehome": 0.8086,
  "twoDoors": true,
  "driverHips": [
   0.5,
@@ -94,9 +94,9 @@
   0.525
  ],
  "triangles": {
-  "LOD0": 800608,
-  "LOD1": 138221,
-  "LOD2": 38509,
+  "LOD0": 801114,
+  "LOD1": 138456,
+  "LOD2": 38526,
   "LOD3": 3615
  }
 }

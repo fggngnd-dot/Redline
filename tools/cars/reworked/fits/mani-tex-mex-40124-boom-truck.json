@@ -17,7 +17,7 @@
  "beltRear": 1.9752,
  "noseHeight": 1.7626,
  "cowlHeight": 2.0552,
- "deckHeight": 1.3623,
+ "deckHeight": 1.3619,
  "tailHeight": 3.4764,
  "windshieldBase": 2.0988,
  "roofFront": 3.4307,
@@ -88,9 +88,9 @@
   0.373
  ],
  "triangles": {
-  "LOD0": 801529,
-  "LOD1": 140672,
-  "LOD2": 29607,
+  "LOD0": 801610,
+  "LOD1": 140401,
+  "LOD2": 29675,
   "LOD3": 3082
  }
 }
