@@ -192,7 +192,7 @@ void addRibbon(redline::MeshData& m, const glm::vec3* p, int points, const glm::
             v.color = colour;
             v.material = float(redline::Material::Strands);
             v.uv = {float(side) * width, float(i) / float(points - 1)};
-            v.layer = kStrandLayer;
+            v.layer = kCroppedLayer;
             m.vertices.push_back(v);
             m.bounds.include(v.position);
         }

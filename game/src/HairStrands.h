@@ -27,6 +27,7 @@ namespace sandbox {
 
 // The texture layer value that marks a strand ribbon (the shaders' sentinel).
 constexpr float kStrandLayer = -2.0f;
+constexpr float kCroppedLayer = -2.5f; // short hair that lies on the head: less of the sky's and the sun's white sheen
 
 struct StrandOptions {
     int strands = 24000;      // hairs in all

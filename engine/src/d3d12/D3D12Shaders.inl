@@ -1152,7 +1152,7 @@ LitVSOut LitVS(VSIn i)
         if (pick > cover * 1.6) drawn = 0.0;
         o.rel += W * (sign(i.uv.x) * drawn);
         uvOut.x = sign(i.uv.x); // -1..1 across, whatever the width
-        o.strand = abs(i.uv.x) < 0.35 ? 0.3 : abs(i.uv.x) < 0.42 ? 0.5 : 1.0; // brow and stubble hairs lie on the skin, cropped hair on the skull: less of the sky's sheen reaches them
+        o.strand = i.layer < -2.25 ? 0.22 : abs(i.uv.x) < 0.35 ? 0.3 : 1.0; // brow and stubble hairs lie on the skin, cropped hair on the skull: less of the sky's sheen reaches them
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
@@ -3174,7 +3174,7 @@ LitOut LitPS(LitVSOut i)
     // road stood on denim and nylon as if they were polished metal).
     bool fabric = person && i.mat == MAT_PLAIN && !strands && metal < 0.5;
     if (fabric) envSpec3 *= 0.30;
-    if (strandRibbon) envSpec3 = 0.012; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
+    if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
     // in front of it looking straight on (water 2%), nearly all of it at a
