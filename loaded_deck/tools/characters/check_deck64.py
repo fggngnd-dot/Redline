@@ -75,7 +75,11 @@ def main():
             T = T[np.isin(V[T[:, 0], 11].round(), [-1], invert=True)]      # not the hair
             who = label(V, uvs, worn)
             rest, _t = load(os.path.join(o["worn"], name + ".drape.bin"))
-            hand = (np.abs(rest[:, 0]) > 0.115 * rest[:, 1].max()) & (rest[:, 1] < 0.56 * rest[:, 1].max())
+            top = rest[:, 1].max()
+            hand = (who == "skin") & (np.abs(rest[:, 0]) > 0.115 * top) & (rest[:, 1] < 0.56 * top)
+            wrist = D.bvh(rest[:, :3], _t[hand[_t].all(1)])
+            for i in np.nonzero((who != "skin") & (np.abs(rest[:, 0]) > 0.115 * top) & (rest[:, 1] < 0.62 * top))[0]:
+                hand[i] = wrist.find_nearest(V3(rest[i, :3]), 0.02)[0] is not None      # cuffs, not trouser legs
             T = T[~hand[T].any(1)]                     # hands and cuffs may rest on clothes: that is touching, not clipping
             who = who[T[:, 0]]
             lev = np.array([LEVEL[w] for w in who])
@@ -103,6 +107,8 @@ def main():
                             if fn[r[2]] @ back > 0:
                                 first = r; break
                             if through is None: through = (who[r[2]], np.array(r[0]))
+                        if through is not None and first is not None and np.linalg.norm(np.array(first[0]) - through[1]) < 0.02:
+                            through = None             # a lining grazing its own cloth: not drawn, and the cloth is right there
                         if through is not None and through[1][1] < hi[1] - 0.20:   # looking at the back of something: a hole, or cloth with no lining
                             gone[through[0]] += 1; spot[through[0]].append(through[1])
                         if first is None: continue
