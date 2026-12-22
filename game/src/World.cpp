@@ -10,6 +10,7 @@
 #include "services/Places.h"
 #include "springfield/Houses.h"
 #include "springfield/Springfield.h"
+#include "springfield/Square.h"
 
 #include <algorithm>
 #include <cmath>
@@ -303,8 +304,8 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
 {
     // Must cut exactly as planBlock does (same random stream).
     const BlockInfo* in = info(bx, bz);
-    if (in->kind != BlockKind::Urban)
-        return false;
+    if (in->kind != BlockKind::Urban || (m_springfield && springfield::onSquare(bx, bz)))
+        return false; // (the square's blocks have their own lots: springfield/Square.h)
     DistrictKind style;
     if (in->district >= 0)
         style = districts()[size_t(in->district)].kind;
@@ -1011,6 +1012,10 @@ BlockPlan World::planBlock(int bx, int bz) const
         b.coastTown = coastTownAt(lo + glm::vec2(m_s.blockSize * 0.5f));
     if (b.kind != BlockKind::Urban)
         return b;
+    if (m_springfield && springfield::onSquare(bx, bz)) {
+        springfield::squareLots(b, roadWidth() * 0.5f, m_s.year);
+        return b;
+    }
 
     std::vector<float> xs, zs;
     bool houses = false, industrial = false;

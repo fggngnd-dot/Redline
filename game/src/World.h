@@ -95,6 +95,9 @@ enum class ShopKind { None, CornerStore, Diner, Clothing };
 // One building plot inside a city block.
 // The kinds of house Springfield built (springfield/Houses.h); None: the engine's own houses.
 enum class Home : uint8_t { None, TPlan, Foursquare, Bungalow, SlabRock, Minimal, Ranch, Suburban };
+// The buildings round Springfield's square that are drawn as they really are (springfield/Square.h).
+enum class Front : uint8_t { None, Heers, HeersAnnex, BakerBlock, Landers, Nathan, StateSavings, QueenCity, Electric, Reps, Holland, Dixie, Weaver,
+                             WalkOver, LeviWolfe, Newberry, Woolworth, ShirtShop, Modern };
 
 struct Lot {
     float x0, z0, x1, z1;  // footprint (world metres)
@@ -112,6 +115,8 @@ struct Lot {
     int16_t built = 0, year = 0; // the year it was built, and the year it is now (0 = today)
     bool garageInside = false; // in the front of the house
     bool driveRight = false;   // its drive is on the right, seen from the street
+    Front front = Front::None; // one of the square's own buildings
+    uint8_t open = 0;          // sides on the square, besides those on the block's edge (bit = as facing)
 };
 
 // A detached garage in a back yard, at the end of its drive.
@@ -174,6 +179,7 @@ struct BlockPlan {
     std::vector<glm::vec4> parking, drives, yards;
     std::vector<glm::vec2> yardTrees;
     std::vector<Shed> sheds;
+    glm::vec4 plaza{0.0f}; // this block's corner of the square, paved (x0, z0, x1, z1)
 };
 
 // Where a landmark stands: the blocks it covers (inclusive) and the ground they make up.

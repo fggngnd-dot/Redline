@@ -17,10 +17,13 @@
 #include "StreetProps.h"
 #include "World.h"
 #include "roads/RoadNetwork.h"
+#include "springfield/Square.h"
 #include "springfield/Springfield.h"
 #include "story/StoryState.h"
 #include "timetravel/TimeTravelGame.h"
 
+#include <vector>
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -524,6 +527,45 @@ void springfieldMap()
     check(kinds[size_t(Home::Minimal)] > 300, "the plain cottages of the 1940s", kinds[size_t(Home::Minimal)]);
     check(kinds[size_t(Home::Ranch)] > 30, "the first ranch houses", kinds[size_t(Home::Ranch)]);
     check(late == 0 && kinds[size_t(Home::Suburban)] == 0, "and none built later", late);
+    // The square: in every version of the town its buildings stand apart, inside their blocks and off the square itself.
+    int crossed = 0, outside = 0, onIt = 0, cities_ = 0;
+    std::vector<int> years = springfield::changeYears();
+    years.insert(years.begin(), 1900);
+    std::vector<std::array<int, 32>> named;
+    for (int year : years) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(year)));
+        const glm::vec2 mid = w.blockMin(c, c) - glm::vec2(w.roadWidth() * 0.5f);
+        std::array<int, 32> has{};
+        ++cities_;
+        for (int z = c - 1; z <= c; ++z)
+            for (int x = c - 1; x <= c; ++x) {
+                const BlockPlan b = w.planBlock(x, z);
+                has[31] += b.plaza.z > b.plaza.x;
+                for (size_t i = 0; i < b.lots.size(); ++i) {
+                    const Lot& l = b.lots[i];
+                    ++has[size_t(l.front)];
+                    outside += l.x0 < b.x0 + 3.9f || l.z0 < b.z0 + 3.9f || l.x1 > b.x1 - 3.9f || l.z1 > b.z1 - 3.9f || l.x1 - l.x0 < 4.0f || l.z1 - l.z0 < 4.0f;
+                    onIt += l.x0 < mid.x + springfield::kSquareHalfX - 0.1f && l.x1 > mid.x - springfield::kSquareHalfX + 0.1f &&
+                            l.z0 < mid.y + springfield::kSquareHalfZ - 0.1f && l.z1 > mid.y - springfield::kSquareHalfZ + 0.1f;
+                    for (size_t j = 0; j < i; ++j)
+                        crossed += l.x0 < b.lots[j].x1 && l.x1 > b.lots[j].x0 && l.z0 < b.lots[j].z1 && l.z1 > b.lots[j].z0;
+                }
+            }
+        named.push_back(has);
+    }
+    check(crossed == 0 && outside == 0 && onIt == 0, "the square's buildings stand clear of each other and of it, in every version of the town", cities_);
+    auto stood = [&](int year, Front f) {
+        int n = 0;
+        for (size_t i = 0; i < years.size(); ++i)
+            if (years[i] <= year)
+                n = named[i][size_t(f)];
+        return n;
+    };
+    check(stood(1905, Front::Heers) == 0 && stood(1905, Front::BakerBlock) == 1, "before the fire of 1913, the Baker Block and no Heer's");
+    check(stood(1945, Front::Heers) == 1 && stood(1945, Front::BakerBlock) == 1 && stood(1945, Front::Woolworth) == 0, "1945: both, and no Woolworth's yet");
+    check(stood(1955, Front::HeersAnnex) == 1 && stood(1955, Front::BakerBlock) == 0 && stood(1955, Front::Woolworth) == 1 && stood(1955, Front::Electric) == 1,
+          "1955: the store's addition, Woolworth's and the Electric");
+    check(named[size_t(std::find(years.begin(), years.end(), 1953) - years.begin())][31] == 0 && named.back()[31] == 4, "cars on its corners in 1955, the plaza since 1970");
 }
 
 } // namespace

@@ -1,4 +1,6 @@
 #include "WorldMeshes.h"
+#include "springfield/HouseSurfaces.h"
+#include "springfield/Square.h"
 #include "springfield/Houses.h"
 #include "destruction/Craters.h"
 #include "destruction/Facades.h"
@@ -501,6 +503,9 @@ struct FacadeLook {
     bool fireEscape = false;
     int storefront = 0;     // 0 none, 1 glass, 2 roll-down shutters
     buildings::Room room = buildings::Room::Flat; // what's behind the windows
+    bool blind = false;                 // no windows over the ground floor
+    const char* sign = nullptr;         // over the shop windows (nullptr: any brand)
+    glm::vec3 band{-1.0f};              // the sign band's paint (negative: any)
 };
 
 // Everything about a building's shape that both the near and far versions
@@ -607,6 +612,28 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     default:
         break;
     }
+    if (lot.front != Front::None) { // one of the square's own buildings, as it was
+        const springfield::FrontLook own = springfield::frontLook(lot);
+        f.tint = own.tint;
+        if (own.glazed && springfield::houseSurfaces().terraCotta >= 0) {
+            f.wall = f.trim = springfield::houseSurfaces().terraCotta;
+        } else if (springfield::houseSurfaces().paint >= 0) {
+            f.trim = springfield::houseSurfaces().paint;
+            if (own.stucco)
+                f.wall = f.trim;
+        }
+        f.trimTint = own.trim;
+        f.frame = own.frame;
+        f.band = own.band;
+        f.bay = own.bay;
+        f.windowW = own.windowW;
+        f.windowH = own.windowH;
+        f.cornice = own.cornice;
+        f.blind = own.blind;
+        f.sign = own.sign;
+        f.storefront = 1;
+        f.fireEscape = false;
+    }
     return f;
 }
 
@@ -623,6 +650,7 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     glass = floors >= 14 && rng.chance(0.55f);
     if (lot.masonry) glass = false;
     if (lot.shop != ShopKind::None) glass = false;
+    if (lot.front != Front::None) floors = springfield::frontLook(lot).floors;
 }
 
 Massing massingFor(const Lot& lot, float baseY, float density)
@@ -638,7 +666,7 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     float roofY = baseY + m.height;
     glm::vec2 rmin{lot.x0, lot.z0}, rmax{lot.x1, lot.z1};
     m.tiers.push_back({rmin, rmax, baseY, roofY});
-    if (m.floors >= 12 && footprint > 14.0f && rng.chance(0.55f)) {
+    if (lot.front == Front::None && m.floors >= 12 && footprint > 14.0f && rng.chance(0.55f)) {
         const int tiers = rng.range(1, 2);
         for (int t = 0; t < tiers; ++t) {
             const glm::vec2 size = rmax - rmin;
@@ -761,11 +789,14 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     s.rect(mb, u1, s.length, v0, top, 0.0f, f.tint, Material::Plain);
     s.rect(mb, u0, u1, v0 + 3.55f, top, 0.0f, f.tint, Material::Plain);
     // Dark painted sign band.
-    const glm::vec3 band = glm::vec3(rng.range(0.05f, 0.25f), rng.range(0.05f, 0.2f), rng.range(0.05f, 0.2f));
+    glm::vec3 band = glm::vec3(rng.range(0.05f, 0.25f), rng.range(0.05f, 0.2f), rng.range(0.05f, 0.2f));
+    if (f.band.x >= 0.0f)
+        band = f.band;
     mb.texture = sf.metal;
     s.box(mb, u0, u1, v0 + 3.0f, v0 + 3.55f, -0.02f, 0.08f, band, Material::Plain);
     mb.texture = -1;
-    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, signFor(SignKind::Street, hashOf(seed, 7)), u1 - u0 - 0.4f);
+    const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
+    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, own ? *own : signFor(SignKind::Street, hashOf(seed, 7)), u1 - u0 - 0.4f);
     if (f.storefront == 2) { // closed for the day: roll-down shutter
         mb.texture = sf.shutter;
         s.rect(mb, u0, u1, v0, v0 + 3.0f, -0.1f, glm::vec3(rng.range(0.6f, 1.0f)), Material::Plain);
@@ -1204,8 +1235,8 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
     const glm::vec3 stone = concrete ? glm::vec3(look.range(0.95f, 1.1f)) : glm::vec3(1.5f, 1.45f, 1.35f) * look.range(0.9f, 1.05f);
 
     const float sw = 4.5f;
-    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
-                            lot.x1 > block.x1 - sw - 0.5f};
+    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f || (lot.open & 1), lot.z1 > block.z1 - sw - 0.5f || (lot.open & 2), lot.x0 < block.x0 + sw + 0.5f || (lot.open & 4),
+                            lot.x1 > block.x1 - sw - 0.5f || (lot.open & 8)};
     int firstStreet = -1;
     for (int i = 0; i < 4 && firstStreet < 0; ++i)
         if (street[i]) firstStreet = i;
@@ -1335,7 +1366,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     const Massing m = massingFor(lot, baseY, density);
     const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
     FacadeLook f = lookFor(lot, info, density);
-    const bool highRise = m.floors >= 10;
+    const bool highRise = m.floors >= 10 && lot.front == Front::None;
     if (highRise) {
         // High-rises: bigger windows between strong vertical piers, which
         // carry the eye up the whole height (the classic big-city tower).
@@ -1373,13 +1404,15 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                   glm::vec3(1.0f), Material::Plain);
         mb.texture = -1;
         farRoofAndCornices(mb, m, f.tint, false, lot.seed);
+        if (lot.front != Front::None)
+            springfield::drawFront(mb, lot, baseY, m.roofY, true, false);
         return;
     }
 
     // Which sides face a street (the block's edge), and which face neighbours.
     const float sw = 4.5f;
-    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
-                            lot.x1 > block.x1 - sw - 0.5f};
+    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f || (lot.open & 1), lot.z1 > block.z1 - sw - 0.5f || (lot.open & 2), lot.x0 < block.x0 + sw + 0.5f || (lot.open & 4),
+                            lot.x1 > block.x1 - sw - 0.5f || (lot.open & 8)};
     int firstStreet = -1;
     for (int i = 0; i < 4 && firstStreet < 0; ++i)
         if (street[i]) firstStreet = i;
@@ -1431,7 +1464,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             int floorIndex = 0;
             while (v + kFloorH <= wallTop + 0.01f) {
                 const float v1 = (v + 2.0f * kFloorH > wallTop + 0.01f) ? wallTop : v + kFloorH;
-                if (street[i] || !base || rng.chance(0.85f))
+                if (!f.blind && (street[i] || !base || rng.chance(0.85f)))
                     windowBand(mb, s, v, v1, f, hashOf(lot.seed, 93, i, ti, floorIndex), detailed && v - baseY < 45.0f);
                 else {
                     mb.texture = f.wall;
@@ -1475,6 +1508,8 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         }
     }
     rooftop(mb, m, f, rng, roofAccess);
+    if (lot.front != Front::None)
+        springfield::drawFront(mb, lot, baseY, m.roofY, false, g_buildingCollision);
     if (lot.shop != ShopKind::None) {
         // The slab over the shop: the upper walls start there.
         shopShell(mb, lot, baseY, f.wall, f.tint);
@@ -1575,6 +1610,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             }
     }
     mb.texture = -1;
+    springfield::drawPlaza(mb, b, k, far);
     if (!b.yardTrees.empty()) {
         Random yard(hashOf(b.seed, 0x7EE));
         for (const glm::vec2& t : b.yardTrees)
