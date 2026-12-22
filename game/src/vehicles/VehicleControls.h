@@ -117,6 +117,7 @@ enum class Command {
     RotorBrakeToggle,
     BallastDrop,
     ParkingBrakeToggle,
+    BedToggle,         // a rollback's bed: slides back and tips its tail to the road, or stows
     Count
 };
 
@@ -181,6 +182,7 @@ public:
     static constexpr float kWindowSeconds = 3.4f;         // one window, top to bottom
     static constexpr float kTrunkSeconds = 1.2f;
     static constexpr float kHoodSeconds = 1.0f;
+    static constexpr float kBedSeconds = 14.0f; // (a real one takes about 20)
     static constexpr float kRoofMaxSpeed = 10.0f / 3.6f;  // 10 km/h, the way real power tops are limited
     static constexpr float kLidMaxSpeed = 5.0f / 3.6f;    // trunk and hood: only nearly stopped
     static constexpr float kSelfCancelSteer = 0.35f;      // about 30 degrees of wheel, then back toward centre
@@ -236,6 +238,7 @@ public:
     float windowsOpen() const; // the share open, 0..1
     float trunk() const { return m_trunk; } // 0 shut .. 1 open (or the tailgate down)
     float hood() const { return m_hood; }
+    float bed() const { return m_bed; } // a rollback's: 0 stowed .. 1 slid back, its tail on the road
     float roof() const { return m_roof; }   // 0 up .. 1 folded away
     // Electric motors running right now: windows on their way, the roof moving (for the sound).
     int windowMotorsRunning() const;
@@ -314,8 +317,8 @@ private:
 
     std::vector<float> m_windows;
     std::vector<int> m_windowTarget; // 0 up, 1 down
-    float m_trunk = 0.0f, m_hood = 0.0f, m_roof = 0.0f;
-    bool m_trunkOpen = false, m_hoodOpen = false, m_roofDown = false;
+    float m_trunk = 0.0f, m_hood = 0.0f, m_roof = 0.0f, m_bed = 0.0f;
+    bool m_trunkOpen = false, m_hoodOpen = false, m_roofDown = false, m_bedOut = false;
     float m_roofSeconds = 14.0f;
     bool m_roofMoving = false;
     bool m_locked = false;

@@ -18,11 +18,13 @@
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
 - **Reworked vehicles** (`tools/cars/reworked/`): everyday cars and trailers getting full Blender models in place
   of the ones built in code, at the same detail as The Collection and loaded the same way. In so far: the Hoshida
-  Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, the ComEdy bucket truck, and the semi's box trailer, tanker and flatbed.
+  Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, Rhenwald R5, Voltaic Arc, Albrecht 920 Kestrel, the Garland G-650 rollback,
+  the ComEdy bucket truck, and the semi's box trailer, tanker and flatbed.
   A trailer's landing legs wind down when it's dropped and each axle rides its own bumps; the pickup's solid rear
   axle lifts and tilts with its wheels, and its tailgate drops. `--drive N` puts you in one, `--open-up` opens it all,
   the bucket truck's booms, rams and outriggers do the line crews' work (`city/Boom.h`; `--drive 15 --boom-up 1` shows it),
-  and `--semi 0|1|2 --drop-trailer` leaves the trailer standing by the tractor.
+  the rollback's bed slides back and tips its tail to the road from the vehicle menu's **Bed** tile (stopped, engine on),
+  taking a car on its deck with it, and `--semi 0|1|2 --drop-trailer` leaves the trailer standing by the tractor.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
   Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;

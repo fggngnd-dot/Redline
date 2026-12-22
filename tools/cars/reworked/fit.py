@@ -58,7 +58,7 @@ def measure(key, info, pieces, near, shift):
     roof = P[(M == PAINT) & (P[:, 1] > H - .10)]
     hinges = {}
     for n, to, axis, deg in (("door_front_L", "door_front", (0, 1, 0), 62), ("door_L", "door_front", (0, 1, 0), 62), ("door_rear_L", "door_rear", (0, 1, 0), 62),
-                             ("hood", "hood", (1, 0, 0), 55), ("trunk", "trunk", (1, 0, 0), 65)):
+                             ("hood", "hood", (1, 0, 0), 55), ("trunk", "trunk", (1, 0, 0), 65), ("engine_lid", "trunk", (1, 0, 0), 62)):
         if n in at:
             j = info.get("pieces", {}).get(n, {}).get("limits")
             deg = max(abs(v) for v in j) if isinstance(j, list) else deg
@@ -66,8 +66,13 @@ def measure(key, info, pieces, near, shift):
             if m and "open" in m:
                 axis, deg = m["axis"], m["open"]
             hinges[to] = hinge(to, near[to + "_left" if to.startswith("door") else to], at[n], axis, deg)
-    if "axle_rear" in at:
-        hinges["part_axle_solid"] = dict(pivot=[round(float(v), 4) for v in at["axle_rear"]], axis=[0.0, 0.0, 1.0], openDegrees=0.0)
+    for n, to in (("axle_rear", "part_axle_solid"), ("axle_front", "part_axle_solid_front")):
+        if n in at:
+            hinges[to] = dict(pivot=[round(float(v), 4) for v in at[n]], axis=[0.0, 0.0, 1.0], openDegrees=0.0)
+    for n, to in (("bed_tilt", "part_bed_tilt"), ("bed_slide", "part_bed_slide"), ("ram_tilt_L_barrel", "part_bed_ram"), ("ram_tilt_L_rod", "part_bed_rod")):
+        if n in at:  # a rollback's bed
+            m = r["moving"][n]
+            hinges[to] = dict(pivot=[round(float(v), 4) for v in at[n]], axis=[float(v) for v in m.get("axis", (1, 0, 0))], openDegrees=float(m.get("open", 0)), slide=float(m.get("slide", 0)))
     tilt = np.radians(info.get("column_tilt_deg", 24))
     column = np.asarray(r.get("moving", {}).get("steering_wheel", {}).get("axis", (0.0, np.sin(tilt), -np.cos(tilt))), float)
     column *= -np.sign(column[2]) / np.linalg.norm(column)  # pointing at the driver
@@ -84,9 +89,11 @@ def measure(key, info, pieces, near, shift):
              tumblehome=float(min(.95, 2 * np.percentile(np.abs(roof[:, 0]), 99) / W)), twoDoors="door_rear" not in hinges,
              driverHips=[float(v) for v in (r["seats"]["seat_driver"] + shift if "seats" in r else sw - (0, .36, .45))], hinges=hinges)
     f.update({k: r[j] for k, j in (("suspensionTravel", "suspension_travel"), ("maxSteerDegrees", "steer_lock"), ("mass", "mass_kg")) if j in r})
+    if "part_bed_slide" in hinges:  # a rollback: flat from the headboard to the tail
+        f["deckHeight"] = f["tailHeight"] = hinges["part_bed_slide"]["pivot"][1]
     if "seat_rear_L" in r.get("seats", {}):
         f["rearSeatZ"] = r["seats"]["seat_rear_L"][2] + float(shift[2])
-    if "engine" in r.get("points", {}):
+    if "engine" in r.get("points", {}) and "engine_lid" not in at:  # (behind the axle: nothing in the nose)
         f["engineZ"] = max(0.0, r["points"]["engine"][2] + float(shift[2]))  # (0: not in front)
     tips = sorted(k for k in r.get("points", {}) if k.startswith("exhaust_tip"))  # (where the smoke comes out)
     f["tailpipes"] = [[round(float(v), 4) for v in np.asarray(r["points"][k], float) + shift] for k in tips]

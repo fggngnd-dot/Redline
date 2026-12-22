@@ -243,7 +243,8 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
             p.door = part == "door_left" ? 0 : 1;
         p.door = part == "hood" ? 4 : part == "trunk" ? 5 : part == "steering" ? 6 : p.door;
         const bool right = p.door >= 0 && p.door < 4 && (p.door & 1) != 0;
-        static const char* const kWork[size_t(WorkPart::Count)] = {"part_landing_legs", "part_landing_crank", "part_axle_front", "part_axle_rear", "part_axle_solid"};
+        static const char* const kWork[size_t(WorkPart::Count)] = {"part_landing_legs", "part_landing_crank", "part_axle_front", "part_axle_rear", "part_axle_solid",
+                                                                 "part_axle_solid_front", "part_bed_tilt", "part_bed_slide", "part_bed_ram", "part_bed_rod"};
         for (size_t k = 0; k < size_t(WorkPart::Count); ++k)
             if (part == kWork[k])
                 p.work = WorkPart(k);
@@ -328,6 +329,49 @@ void OneOffDetail::beginFrame(double now)
     m_wanted.clear();
 }
 
+namespace {
+
+const PieceHinge* hingeOf(const CarModelData& data, const char* piece)
+{
+    for (const PieceHinge& h : data.hinges)
+        if (h.piece == piece)
+            return &h;
+    return nullptr;
+}
+
+// The bed slides back first, and tips as it nears the end of its travel.
+float bedSlid(float bed) { return glm::smoothstep(0.0f, 0.65f, bed); }
+float bedTipped(float bed) { return glm::smoothstep(0.35f, 1.0f, bed); }
+
+BedMove about(const glm::vec3& pivot, const glm::mat3& turn) { return {turn, pivot - turn * pivot}; }
+
+BedMove bedPieceMove(const CarModelData& data, WorkPart part, float bed)
+{
+    const PieceHinge* tilt = hingeOf(data, "part_bed_tilt");
+    if (!tilt)
+        return {};
+    BedMove m = about(tilt->pivot, glm::mat3_cast(glm::angleAxis(glm::radians(tilt->degrees) * bedTipped(bed), glm::normalize(tilt->axis))));
+    if (part == WorkPart::BedSlide) {
+        if (const PieceHinge* slide = hingeOf(data, "part_bed_slide"))
+            m.shift += m.turn * (glm::normalize(slide->axis) * (slide->slide * bedSlid(bed)));
+        return m;
+    }
+    const PieceHinge *ram = hingeOf(data, "part_bed_ram"), *rod = hingeOf(data, "part_bed_rod");
+    if (part == WorkPart::BedTilt || !ram || !rod)
+        return m;
+    // The lift rams: the barrel, pinned to the frame, and the rod, pinned to the bed, stay in one line.
+    const glm::vec3 pin = m.turn * rod->pivot + m.shift, was = rod->pivot - ram->pivot, is = pin - ram->pivot;
+    const float swing = std::atan2(is.z, is.y) - std::atan2(was.z, was.y); // about +X
+    const glm::mat3 turn = glm::mat3_cast(glm::angleAxis(swing, glm::vec3(1, 0, 0)));
+    if (part == WorkPart::BedRam)
+        return about(ram->pivot, turn);
+    return {turn, pin - turn * rod->pivot};
+}
+
+} // namespace
+
+BedMove bedMove(const CarModelData& data, float bed) { return bed > 0.0f ? bedPieceMove(data, WorkPart::BedSlide, bed) : BedMove{}; }
+
 bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
                         const redline::Mesh* shadow, std::vector<redline::MeshInstance>& out)
 {
@@ -341,7 +385,7 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
         return false;
     Entry& e = it->second;
     e.used = m_now;
-    if (!e.ready || dist > data.fullDistance)
+    if (!e.ready || dist > (pose.bed > 0.0f ? kLoad : data.fullDistance)) // (the light model's bed doesn't move)
         return false;
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
     bool shadowed = false;
@@ -360,6 +404,10 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
                     angle = std::asin(std::clamp(w / std::max(p.slide, 0.1f), -0.5f, 0.5f)); // (slide: the trailing arm's length)
                 else if (p.work == WorkPart::SolidAxle)
                     angle = pose.axleTilt;
+                else if (p.work == WorkPart::SolidAxleFront)
+                    angle = pose.frontAxleTilt;
+                else if (p.work >= WorkPart::BedTilt)
+                    ; // (below: they move together)
                 else if (p.slide > 0.0f)
                     at += rot * (p.axis * (p.slide * w));
                 else
@@ -370,7 +418,12 @@ bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const g
                 r = rot * turn;
                 at = pos + rot * (p.pivot - turn * p.pivot);
             }
-            if (p.work == WorkPart::SolidAxle)
+            if (p.work >= WorkPart::BedTilt && pose.bed > 0.0f) {
+                const BedMove m = bedPieceMove(data, p.work, pose.bed);
+                r = rot * m.turn;
+                at = pos + rot * m.shift;
+            }
+            if (p.work == WorkPart::SolidAxle || p.work == WorkPart::SolidAxleFront)
                 at += rot * glm::vec3(0.0f, pose.work[size_t(p.work)], 0.0f);
             out.push_back({p.mesh.get(), r, at, p.glass ? glassParams : params});
             if (!p.glass) {

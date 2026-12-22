@@ -370,6 +370,19 @@ void tiles()
         if (vc.has(kTowFlatbed) && !sawTow) {
             sawTow = true;
             check(!trunk, "tow truck: no trunk tile (" + d.model + ")", 0);
+            check(tile(page, Command::BedToggle) != nullptr, "tow truck: a tile for its bed", 0);
+            vc.setRunning(true);
+            vc.step(driving(12.0f));
+            check(!vc.command(Command::BedToggle), "the bed won't move on the move", vc.bed());
+            vc.step(driving());
+            check(vc.command(Command::BedToggle), "the bed goes out stopped", 0);
+            step(vc, driving(), VehicleControls::kBedSeconds * 0.5f);
+            check(vc.bed() > 0.4f && vc.bed() < 0.6f, "it takes its time", vc.bed());
+            step(vc, driving(), VehicleControls::kBedSeconds * 0.6f);
+            check(vc.bed() == 1.0f, "all the way out", vc.bed());
+            vc.command(Command::BedToggle);
+            step(vc, driving(), VehicleControls::kBedSeconds * 1.1f);
+            check(vc.bed() == 0.0f, "and stowed again", vc.bed());
         }
         if (d.bed && !sawPickup) {
             sawPickup = true;

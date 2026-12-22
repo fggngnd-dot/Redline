@@ -1,0 +1,173 @@
+{
+ "key": "rollback",
+ "length": 8.9358,
+ "width": 2.506,
+ "roofHeight": 2.3379,
+ "frontOverhang": 1.1358,
+ "wheelbase": 5.2,
+ "wheelRadius": 0.5089,
+ "rearWheelRadius": 0.5089,
+ "tyreWidth": 0.2741,
+ "frontTrack": 1.95,
+ "rearTrack": 2.15,
+ "clearance": 0.3606,
+ "bumperFront": 0.5399,
+ "bumperRear": 0.5349,
+ "beltFront": 1.7362,
+ "beltRear": 1.7562,
+ "noseHeight": 1.3015,
+ "cowlHeight": 1.7742,
+ "deckHeight": 1.1999,
+ "tailHeight": 1.1999,
+ "windshieldBase": 1.7035,
+ "roofFront": 3.0748,
+ "roofBack": 3.3748,
+ "backlightBase": 3.1991,
+ "tumblehome": 0.6153,
+ "twoDoors": true,
+ "driverHips": [
+  0.46,
+  1.4498986721038818,
+  1.9321000884727952
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.96,
+    1.2499,
+    2.5975
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "openDegrees": 68.0
+  },
+  "hood": {
+   "pivot": [
+    -0.0,
+    0.8599,
+    4.1921
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 62.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.5088,
+    -1.8679
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "part_axle_solid_front": {
+   "pivot": [
+    -0.0,
+    0.5088,
+    3.3321
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "part_bed_tilt": {
+   "pivot": [
+    0.0,
+    0.9899,
+    -3.6179
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 16.0,
+   "slide": 0.0
+  },
+  "part_bed_slide": {
+   "pivot": [
+    0.0,
+    1.1999,
+    -3.6179
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "openDegrees": 0.0,
+   "slide": 3.05
+  },
+  "part_bed_ram": {
+   "pivot": [
+    0.4935,
+    0.7199,
+    -0.7679
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 0.0,
+   "slide": 0.0
+  },
+  "part_bed_rod": {
+   "pivot": [
+    0.4935,
+    1.0244,
+    0.3021
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 0.0,
+   "slide": 0.0
+  },
+  "steering": {
+   "pivot": [
+    0.45999985517553577,
+    1.5998986959457397,
+    2.3321126775689542
+   ],
+   "axis": [
+    0.0,
+    0.4067366430758003,
+    -0.9135454576426011
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.18,
+ "maxSteerDegrees": 38,
+ "mass": 8600,
+ "engineZ": 3.3521,
+ "tailpipes": [
+  [
+   -1.14,
+   0.5199,
+   0.8621
+  ]
+ ],
+ "triangles": {
+  "LOD0": 889693,
+  "LOD1": 154249,
+  "LOD2": 44445,
+  "LOD3": 5281
+ }
+}

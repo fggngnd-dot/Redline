@@ -10,20 +10,20 @@
  "tyreWidth": 0.2475,
  "frontTrack": 1.579,
  "rearTrack": 1.585,
- "clearance": 0.1367,
+ "clearance": 0.1364,
  "bumperFront": 0.1589,
  "bumperRear": 0.2869,
- "beltFront": 1.0248,
- "beltRear": 1.0448,
+ "beltFront": 1.0247,
+ "beltRear": 1.0447,
  "noseHeight": 0.8127,
- "cowlHeight": 1.0305,
- "deckHeight": 1.1484,
+ "cowlHeight": 1.0297,
+ "deckHeight": 1.1463,
  "tailHeight": 1.1292,
  "windshieldBase": 1.308,
  "roofFront": 2.0244,
  "roofBack": 3.7376,
  "backlightBase": 4.3657,
- "tumblehome": 0.6394,
+ "tumblehome": 0.6402,
  "twoDoors": false,
  "driverHips": [
   0.385,
@@ -35,7 +35,7 @@
    "pivot": [
     0.9424,
     0.4999,
-    1.017
+    1.0169
    ],
    "axis": [
     -0.0,
@@ -46,7 +46,7 @@
   },
   "door_rear": {
    "pivot": [
-    0.9447,
+    0.9449,
     0.4999,
     -0.1159
    ],
@@ -60,8 +60,8 @@
   "hood": {
    "pivot": [
     -0.0,
-    1.1408,
-    1.1872
+    1.1406,
+    1.1876
    ],
    "axis": [
     -1.0,
@@ -73,7 +73,7 @@
   "trunk": {
    "pivot": [
     0.0,
-    1.2293,
+    1.2283,
     -1.8707
    ],
    "axis": [
@@ -115,9 +115,9 @@
   ]
  ],
  "triangles": {
-  "LOD0": 946556,
-  "LOD1": 173656,
-  "LOD2": 48019,
-  "LOD3": 5396
+  "LOD0": 921330,
+  "LOD1": 175275,
+  "LOD2": 48317,
+  "LOD3": 4926
  }
 }

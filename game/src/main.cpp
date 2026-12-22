@@ -8241,17 +8241,20 @@ int run(int argc, char** argv, bool timeTravel)
                     pose.work[size_t(sandbox::WorkPart::AxleFront) + size_t(ax)] =
                         (glm::inverse(rot) * (mid - pos)).y - sim.carModels()[size_t(c->model)].physics.wheelRadius;
                 }
-                {
+                for (int ax = 0; ax < 2; ++ax) { // a live axle also tilts between its wheels
                     const glm::mat3 toCar = glm::transpose(glm::mat3_cast(rot));
-                    const glm::vec3 left = toCar * (glm::mix(c->previousWheels[2].position, c->wheels[2].position, blend) - pos);
-                    const glm::vec3 right = toCar * (glm::mix(c->previousWheels[3].position, c->wheels[3].position, blend) - pos);
+                    const size_t w = size_t(ax * 2);
+                    const glm::vec3 left = toCar * (glm::mix(c->previousWheels[w].position, c->wheels[w].position, blend) - pos);
+                    const glm::vec3 right = toCar * (glm::mix(c->previousWheels[w + 1].position, c->wheels[w + 1].position, blend) - pos);
                     const glm::vec3 across = left.x > right.x ? left - right : right - left;
-                    pose.work[size_t(sandbox::WorkPart::SolidAxle)] = pose.work[size_t(sandbox::WorkPart::AxleRear)];
-                    pose.axleTilt = std::atan2(across.y, std::max(across.x, 0.1f));
+                    (ax ? pose.axleTilt : pose.frontAxleTilt) = std::atan2(across.y, std::max(across.x, 0.1f));
                 }
+                pose.work[size_t(sandbox::WorkPart::SolidAxle)] = pose.work[size_t(sandbox::WorkPart::AxleRear)];
+                pose.work[size_t(sandbox::WorkPart::SolidAxleFront)] = pose.work[size_t(sandbox::WorkPart::AxleFront)];
+                pose.bed = c->controls.bed();
                 if (opt.oneOffOpen) {
                     pose.doors = {1.0f, 1.0f, 1.0f, 1.0f};
-                    pose.hood = pose.trunk = 1.0f;
+                    pose.hood = pose.trunk = pose.bed = 1.0f;
                 }
                 bodyDrawn = oneOffDetail.draw(c->model, sim.carModels()[size_t(c->model)], glm::length(pos - viewPos), pos, glm::mat3_cast(rot), params, pose,
                                               (carMeshes[size_t(c->model)].bodyMid ? carMeshes[size_t(c->model)].bodyMid : carMeshes[size_t(c->model)].body).get(), instances);

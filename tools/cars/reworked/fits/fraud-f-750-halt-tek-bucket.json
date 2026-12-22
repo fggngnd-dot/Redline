@@ -11,12 +11,12 @@
  "frontTrack": 1.95,
  "rearTrack": 2.15,
  "clearance": 0.3613,
- "bumperFront": 0.5415,
+ "bumperFront": 0.5403,
  "bumperRear": 0.4091,
  "beltFront": 1.7362,
  "beltRear": 1.7562,
  "noseHeight": 1.3015,
- "cowlHeight": 1.8074,
+ "cowlHeight": 1.7742,
  "deckHeight": 2.6089,
  "tailHeight": 1.033,
  "windshieldBase": 1.7046,
@@ -62,6 +62,19 @@
     0.0,
     0.5088,
     -1.69
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "part_axle_solid_front": {
+   "pivot": [
+    -0.0,
+    0.5088,
+    3.61
    ],
    "axis": [
     0.0,
@@ -140,9 +153,9 @@
   "legSlide": 0.482
  },
  "triangles": {
-  "LOD0": 889964,
-  "LOD1": 151182,
-  "LOD2": 35096,
-  "LOD3": 4537
+  "LOD0": 886574,
+  "LOD1": 149107,
+  "LOD2": 37030,
+  "LOD3": 4449
  }
 }

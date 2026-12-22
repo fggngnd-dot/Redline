@@ -1,6 +1,7 @@
 #include "CityView.h"
 
 #include "../Simulation.h"
+#include "../OneOffCars.h"
 #include "../Random.h"
 
 #include <redline/MeshBuilder.h>
@@ -1427,6 +1428,19 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
     }
 }
 
+namespace {
+
+// Where a car's wheels stand on a rollback's deck.
+float deckHeight(const CarModelData& truck)
+{
+    for (const PieceHinge& h : truck.hinges)
+        if (h.piece == "part_bed_slide")
+            return h.pivot.y + 0.01f; // (hinged at its floor)
+    return 1.40f;
+}
+
+} // namespace
+
 std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float blend) const
 {
     std::vector<Towed> out;
@@ -1445,7 +1459,7 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
                 pos = glm::mix(a->previousPosition, a->position, blend);
                 rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
             }
-            // On the deck behind the headboard (the deck is 1.38 m up; the truck's origin is at the road).
+            // On the deck behind the headboard (the truck's origin is at the road).
             const CarDesign& truck = carCatalogue()[size_t(a->model)];
             const CarDesign& d = carCatalogue()[size_t(c->towModel)];
             const float deckMid = 0.5f * (truck.length * 0.5f - truck.backlightBase - 0.2f) + 0.5f * (-truck.length * 0.5f);
@@ -1453,7 +1467,7 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
             t.model = c->towModel;
             t.paint = c->towPaint;
             t.rotation = rot;
-            t.position = pos + rot * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+            t.position = pos + rot * glm::vec3(0.0f, deckHeight(sim.carModels()[size_t(a->model)]), deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
             out.push_back(t);
         }
     }
@@ -1469,8 +1483,14 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
         t.model = car->deckModel;
         t.paint = car->deckPaint;
         t.rotation = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+        glm::vec3 on(0.0f, deckHeight(sim.carModels()[size_t(car->model)]), deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+        if (!car->crash && car->dents.empty()) { // (a wrecked truck is drawn with its bed stowed)
+            const BedMove bed = bedMove(sim.carModels()[size_t(car->model)], car->controls.bed());
+            on = bed.turn * on + bed.shift;
+            t.rotation = t.rotation * glm::quat_cast(bed.turn);
+        }
         t.position = glm::mix(car->previous.position, car->current.position, blend) +
-                     t.rotation * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+                     glm::slerp(car->previous.rotation, car->current.rotation, blend) * on;
         out.push_back(t);
     }
     return out;

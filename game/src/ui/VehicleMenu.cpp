@@ -358,6 +358,13 @@ void VehicleMenu::drawIcon(const std::string& icon, glm::vec2 c, float r, Rgba c
         L(0.25f, -0.4f, 0.5f, 0.0f);
         L(0.5f * s, 0.0f, 0.95f * s, -0.45f);
         L(-0.5f * s, 0.0f, -0.9f * s, 0.05f);
+    } else if (icon == "bed") { // a rollback from the side, its bed tipped to the road
+        L(-0.9f, 0.4f, 0.3f, 0.4f);
+        L(-0.9f, 0.4f, -0.9f, 0.0f);
+        L(-0.9f, 0.0f, -0.7f, -0.4f);
+        L(-0.7f, -0.4f, -0.4f, -0.4f);
+        L(-0.4f, -0.4f, -0.4f, 0.4f);
+        L(-0.25f, -0.2f, 0.95f, 0.5f);
     } else if (icon == "dome") { // a dome light
         m_hud.arc(c + glm::vec2(0.0f, -0.2f) * r, 0.5f * r, 0.5f * r + w, 0.0f, kPi, col);
         L(-0.7f, -0.2f, 0.7f, -0.2f);

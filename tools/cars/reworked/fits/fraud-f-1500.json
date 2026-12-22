@@ -1,41 +1,41 @@
 {
  "key": "g1500",
- "length": 5.9336,
+ "length": 5.9326,
  "width": 2.024,
  "roofHeight": 1.8858,
- "frontOverhang": 0.9839,
+ "frontOverhang": 0.9838,
  "wheelbase": 3.68,
  "wheelRadius": 0.4073,
  "rearWheelRadius": 0.4073,
  "tyreWidth": 0.2678,
  "frontTrack": 1.669,
  "rearTrack": 1.669,
- "clearance": 0.3227,
+ "clearance": 0.323,
  "bumperFront": 0.4229,
- "bumperRear": 0.4709,
- "beltFront": 1.3318,
- "beltRear": 1.3518,
+ "bumperRear": 0.4727,
+ "beltFront": 1.3317,
+ "beltRear": 1.3517,
  "noseHeight": 1.0387,
  "cowlHeight": 1.3259,
  "deckHeight": 1.397,
  "tailHeight": 1.3872,
  "windshieldBase": 1.4249,
  "roofFront": 2.0411,
- "roofBack": 3.8389,
- "backlightBase": 3.9777,
- "tumblehome": 0.6896,
+ "roofBack": 3.8388,
+ "backlightBase": 3.9776,
+ "tumblehome": 0.69,
  "twoDoors": false,
  "driverHips": [
   0.42,
   0.9248854994773865,
-  0.15290003223217827
+  0.1525000325311602
  ],
  "hinges": {
   "door_front": {
    "pivot": [
     0.9979,
     0.4999,
-    1.2722
+    1.2716
    ],
    "axis": [
     -0.0,
@@ -48,7 +48,7 @@
    "pivot": [
     0.9888,
     0.4999,
-    0.1593
+    0.1589
    ],
    "axis": [
     -0.0,
@@ -60,8 +60,8 @@
   "hood": {
    "pivot": [
     -0.0,
-    1.4338,
-    1.481
+    1.4337,
+    1.4805
    ],
    "axis": [
     -1.0,
@@ -73,8 +73,8 @@
   "trunk": {
    "pivot": [
     0.0,
-    0.8866,
-    -2.9033
+    0.9223,
+    -2.9038
    ],
    "axis": [
     -1.0,
@@ -87,7 +87,7 @@
    "pivot": [
     0.0,
     0.4072,
-    -1.6971
+    -1.6975
    ],
    "axis": [
     0.0,
@@ -98,9 +98,9 @@
   },
   "steering": {
    "pivot": [
-    0.4199999314043761,
+    0.41999993146852344,
     1.1698854565620422,
-    0.8329435804552141
+    0.8324661474853978
    ],
    "axis": [
     -0.0,
@@ -113,19 +113,19 @@
  "suspensionTravel": 0.155,
  "maxSteerDegrees": 32,
  "mass": 2220,
- "rearSeatZ": -0.7471,
- "engineZ": 1.7629,
+ "rearSeatZ": -0.6925,
+ "engineZ": 1.7625,
  "tailpipes": [
   [
    -0.8775,
    0.452,
-   -2.5791
+   -2.5796
   ]
  ],
  "triangles": {
-  "LOD0": 889495,
-  "LOD1": 168267,
-  "LOD2": 47452,
-  "LOD3": 5060
+  "LOD0": 887906,
+  "LOD1": 167394,
+  "LOD2": 46897,
+  "LOD3": 4694
  }
 }

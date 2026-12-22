@@ -30,7 +30,7 @@ LAMPS = {"lamp_head": HEAD, "led_white": HEAD, "lamp_tail": TAIL, "lamp_brake": 
          "lamp_reverse": REVERSE, "lamp_signal": SIGNAL, "led_amber": SIGNAL}
 # The builders' piece names -> the game's (OneOffDetail::upload). What's on a door rides with it; the rest is fixed.
 MOVING = {"door_front_L": "door_front_left", "door_front_R": "door_front_right", "door_rear_L": "door_rear_left", "door_rear_R": "door_rear_right",
-          "door_L": "door_front_left", "door_R": "door_front_right", "hood": "hood", "trunk": "trunk", "steering_wheel": "steering",
+          "door_L": "door_front_left", "door_R": "door_front_right", "hood": "hood", "trunk": "trunk", "engine_lid": "trunk", "steering_wheel": "steering",
           "window_L": "door_front_left", "window_R": "door_front_right", "window_FL": "door_front_left", "window_FR": "door_front_right",
           "window_front_L": "door_front_left", "window_front_R": "door_front_right", "window_RL": "door_rear_left", "window_RR": "door_rear_right",
           "window_rear_L": "door_rear_left", "window_rear_R": "door_rear_right"}
@@ -67,7 +67,9 @@ WORK = {"landing_leg_L": "part_landing_legs", "landing_leg_R": "part_landing_leg
 BOOM = {"turret": "boom_turret", "boom_1": "boom_lower", "boom_2": "boom_upper", "bucket": "boom_bucket", "ram_lower_barrel": "boom_barrel",
         "ram_lower_rod": "boom_rod", "ram_upper_A": "boom_ram_out", "ram_upper_B": "boom_ram_in", "outrigger_FL": "boom_legs_left",
         "outrigger_RL": "boom_legs_left", "outrigger_FR": "boom_legs_right", "outrigger_RR": "boom_legs_right"}  # a line truck's (CarModels.h BoomPiece)
-WORK_CAR = {"axle_rear": "part_axle_solid"}  # a truck's live axle: up and down with both rear wheels, tilting between them
+WORK_CAR = {"axle_rear": "part_axle_solid", "axle_front": "part_axle_solid_front",
+            "bed_tilt": "part_bed_tilt", "bed_slide": "part_bed_slide", "ram_tilt_L_barrel": "part_bed_ram", "ram_tilt_R_barrel": "part_bed_ram",
+            "ram_tilt_L_rod": "part_bed_rod", "ram_tilt_R_rod": "part_bed_rod"}  # (a live axle goes up and down with both its wheels and tilts between them; a rollback's bed carries its winch)
 
 
 def pick(g, suffix):

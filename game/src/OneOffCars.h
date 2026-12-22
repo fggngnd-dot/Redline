@@ -40,7 +40,7 @@ void applyReworkedCars(std::vector<CarDesign>& list);
 bool loadOneOffModel(const CarDesign& design, CarModelData& model);
 
 // The working parts the game moves, besides doors and lids: a piece "part_<name>" in the near pack.
-enum class WorkPart { None = -1, LandingLegs, LandingCrank, AxleFront, AxleRear, SolidAxle, Count };
+enum class WorkPart { None = -1, LandingLegs, LandingCrank, AxleFront, AxleRear, SolidAxle, SolidAxleFront, BedTilt, BedSlide, BedRam, BedRod, Count };
 
 // How far each hinged piece stands open (0 shut .. 1 wide).
 struct OneOffPose {
@@ -48,8 +48,16 @@ struct OneOffPose {
     float hood = 0.0f, trunk = 0.0f;
     float steer = 0.0f; // the front wheels' angle, radians, + left
     std::array<float, size_t(WorkPart::Count)> work{}; // 0 .. 1; an axle: how far its wheels have risen (m)
-    float axleTilt = 0.0f; // a solid rear axle, seen from behind: radians, + left wheel up
+    float axleTilt = 0.0f, frontAxleTilt = 0.0f; // a solid axle, seen from behind: radians, + left wheel up
+    float bed = 0.0f; // a rollback's bed: 0 stowed .. 1 slid back, its tail on the road
 };
+
+// Where a rollback's bed carries things (a car on its deck): the move from stowed, in the truck's frame.
+struct BedMove {
+    glm::mat3 turn{1.0f};
+    glm::vec3 shift{0.0f}; // a point p goes to turn * p + shift
+};
+BedMove bedMove(const CarModelData& data, float bed);
 
 // The full-detail cars that are near enough to matter, as meshes.
 class OneOffDetail {
