@@ -73,6 +73,8 @@ Floor::Floor()
                 add(x, s.half.z + 0.95f, {0.0f, 0.1f}, 0);
             for (float x : {-0.36f, 0.36f})
                 add(x, s.half.z + 1.62f, {0.0f, 0.1f}, 1);
+            for (float x : {-1.45f, 1.45f}) // off your shoulder, for whoever wants a look at you
+                add(x, s.half.z + 1.75f, {0.0f, 0.1f}, 2);
         } else if (s.thing == Thing::Bar)
             for (int k = 0; k < 3; ++k)
                 add(-1.2f + 1.2f * float(k), 0.92f, {-1.2f + 1.2f * float(k), 0.0f}, 0);

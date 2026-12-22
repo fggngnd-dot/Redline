@@ -39,6 +39,17 @@ std::string degreesText(float d)
 }
 } // namespace
 
+namespace {
+// The seed picks how they stand, of the seven captured ways (motion::idle). Two
+// of those walk about by 0.7 m, into the table or the next person: not in here.
+uint32_t calm(uint32_t& n)
+{
+    while ((7919u * n / 2u) % 7u % 3u == 0 && (7919u * n / 2u) % 7u)
+        ++n;
+    return 7919u * n++;
+}
+} // namespace
+
 Company::Company(uint64_t seed) : m_waves(seed), m_rng(seed)
 {
     uint32_t n = 1;
@@ -50,31 +61,41 @@ Company::Company(uint64_t seed) : m_waves(seed), m_rng(seed)
         b.who.yaw = b.homeYaw = b.goalYaw = s.yaw + yaw;
         b.who.dress = d;
         b.who.stance = b.manner = how;
-        b.who.seed = 7919u * n++;
+        b.who.seed = calm(n);
         b.job = job;
         b.table = thing;
         b.home = b.goal = flat(b.who.at);
         m_bodies.push_back(std::move(b));
     };
+    auto deals = [&](Handwork::Post how) { // whoever was posted last
+        Body& b = m_bodies.back();
+        const hall::Spot& s = hall::spots()[size_t(b.table)];
+        const glm::vec3 p = glm::transpose(yawed(s.yaw)) * (b.who.at - s.at);
+        b.work = Handwork(how, {p.x, p.z}, b.who.seed);
+    };
     for (const hall::Spot& s : hall::spots()) {
         ++thing;
         switch (s.thing) {
         case Thing::Roulette:
-            post(s, {0.25f, -0.92f}, 0.0f, Dress::CroupierLady, Stance::Deal, Job::Dealer);
+            post(s, {0.04f, -0.76f}, 0.0f, Dress::CroupierLady, Stance::Move, Job::Dealer); // in the bay cut for them, by the wheel
+            deals(Handwork::Post::Wheel);
             post(s, {1.72f, 0.10f}, -kPi * 0.5f, Dress::SuitNavy, Stance::Move, Job::Regular);
             post(s, {1.15f, 1.06f}, kPi - 0.3f, Dress::LadyWine, Stance::Move, Job::Regular);
             post(s, {-0.95f, 1.06f}, kPi + 0.2f, Dress::DinnerJacket, Stance::Talk, Job::Regular);
             break;
         case Thing::Craps:
-            post(s, {0.0f, -1.08f}, 0.0f, Dress::Croupier, Stance::Deal, Job::Dealer);
+            post(s, {0.0f, -1.08f}, 0.0f, Dress::Croupier, Stance::Move, Job::Dealer);
+            deals(Handwork::Post::Stick);
             post(s, {1.15f, -1.08f}, 0.0f, Dress::Croupier, Stance::Move, Job::Post);
+            deals(Handwork::Post::Base);
             post(s, {1.10f, 1.12f}, kPi, Dress::SuitBrown, Stance::Move, Job::Regular);
             post(s, {1.80f, 1.10f}, kPi + 0.5f, Dress::SuitOld, Stance::Talk, Job::Regular);
             post(s, {-1.35f, 1.12f}, kPi - 0.2f, Dress::LadyTeal, Stance::Move, Job::Regular);
             break;
         case Thing::Blackjack: { // on their stools, where BlackjackTable stands them
             auto stool = [](int i) { return glm::vec2(layout::blackjackSpot(i).x * 1.45f, layout::blackjackSpot(i).y + 0.62f); };
-            post(s, {0.0f, -0.92f}, 0.0f, tables ? Dress::CroupierLady : Dress::Croupier, Stance::Deal, Job::Dealer);
+            post(s, {0.0f, -0.80f}, 0.0f, tables ? Dress::CroupierLady : Dress::Croupier, Stance::Move, Job::Dealer);
+            deals(Handwork::Post::Cards);
             if (tables++) {
                 post(s, stool(1), kPi - 0.6f, Dress::SuitGrey, Stance::Sit, Job::Post);
                 post(s, stool(5), kPi + 0.6f, Dress::LadyIvory, Stance::Sit, Job::Post);
@@ -104,7 +125,7 @@ Company::Company(uint64_t seed) : m_waves(seed), m_rng(seed)
         b.who.at = {at.x, 0, at.y};
         b.who.yaw = b.homeYaw = b.goalYaw = yaw;
         b.who.dress = d;
-        b.who.seed = 7919u * n++;
+        b.who.seed = calm(n);
         b.job = job;
         b.home = b.goal = at;
         m_bodies.push_back(std::move(b));
@@ -300,6 +321,11 @@ void Company::act(Body& b, float dt)
     auto want = b.job == Job::Boss && !b.walking() ? gesture::behind : b.watching && b.job == Job::Guest && !b.walking() ? gesture::watch : nullptr;
     if (b.job == Job::Waitress && b.watching)
         want = m_offer > 0.0f && !b.walking() ? gesture::offer : gesture::carry;
+    const bool working = b.work.post() != Handwork::Post::None && !b.walking() && glm::distance(flat(w.at), b.home) < 0.06f && std::abs(std::remainder(b.homeYaw - w.yaw, kTau)) < 0.15f;
+    if (working) {
+        b.work.step(dt, m_you.at >= 0 && m_you.at == b.table);
+        want = gesture::work;
+    }
     if (b.cue > 0.0f)
         b.cue -= dt;
     else if (b.react) {
@@ -322,7 +348,7 @@ void Company::act(Body& b, float dt)
     float look = 0.0f, bow = b.job == Job::Boss && b.watching ? 0.18f : 0.0f;
     const glm::vec2 to = stage() - flat(w.at);
     const float near = glm::length(to);
-    if (!m_you.below && b.job != Job::Dealer && !b.walking() && near < 4.5f && near > 0.3f && (std::abs(m_regard.buzz()) > kTurned || (b.job == Job::Boss && b.watching))) {
+    if (!m_you.below && !working && !b.walking() && near < 4.5f && near > 0.3f && (std::abs(m_regard.buzz()) > kTurned || (b.job == Job::Boss && b.watching))) {
         const float a = std::remainder(toYaw(to) - w.yaw, kTau);
         if (std::abs(a) < 1.3f && (m_you.at < 0 || std::fmod(m_seated + float(w.seed / 7919u % 13), 9.0f) < 2.5f)) // from the wheel to you and back
         {
@@ -472,7 +498,7 @@ void Company::house(float dt, Night& night, const redline::Window* window)
     if (Body* boss = find(Job::Boss)) {
         const bool wants = at >= 0 && (night.heat > 55.0f || (m_regard.buzz() > 0.72f && m_regard.streak() >= 3));
         m_bossFor = wants ? 12.0f : (at < 0 ? std::min(m_bossFor, 2.0f) : m_bossFor) - dt;
-        if (wants && (!boss->watching || boss->table != at) && takeSlot(*boss, at, 1.25f)) {
+        if (wants && (!boss->watching || boss->table != at) && takeSlot(*boss, at, carded(hall::spots()[size_t(at)].thing) ? 1.25f : 1.60f)) {
             boss->watching = true;
             boss->table = at;
         } else if (boss->watching && m_bossFor <= 0.0f && send(*boss, boss->home, boss->homeYaw))
@@ -528,6 +554,8 @@ void Company::house(float dt, Night& night, const redline::Window* window)
         }
     }
     m_swapWait -= dt;
+    if (m_showing > 0.0f)
+        m_showing = std::max(0.0f, m_showing - dt);
     swapDealer(night);
 }
 
@@ -563,6 +591,13 @@ void Company::swapDealer(Night& night)
     Body& fresh = *find(Job::Relief);
     Body& old = m_bodies[size_t(m_swapping)];
     if (m_swap == 1 && !fresh.walking()) {
+        if (m_showing < 0.0f) {
+            m_showing = old.work.post() == Handwork::Post::Stick ? 0.1f : 1.45f;
+            old.work.showEmpty();
+        }
+        if (m_showing > 0.0f)
+            return;
+        m_showing = -1.0f;
         if (send(old, fresh.home, fresh.homeYaw)) {
             m_swap = 2;
             if (m_you.at == old.table && night.noteFor <= 0.0f)
@@ -580,6 +615,7 @@ void Company::swapDealer(Night& night)
         std::swap(fresh.table, old.table);
         std::swap(fresh.job, old.job);
         std::swap(fresh.manner, old.manner);
+        std::swap(fresh.work, old.work);
         m_swap = m_swapSide = 0;
         m_swapWait = 240.0f;
     }
@@ -674,6 +710,16 @@ void Company::update(float dt, const You& you, const Ship& ship, const redline::
     }
 }
 
+void Company::listen(const std::vector<Cue>& cues)
+{
+    for (const Cue& c : cues)
+        for (Body& b : m_bodies)
+            if (b.work.post() != Handwork::Post::None && b.table >= 0) {
+                const hall::Spot& s = hall::spots()[size_t(b.table)];
+                b.work.listen(c.sound, glm::transpose(yawed(s.yaw)) * (c.at - s.at));
+            }
+}
+
 void Company::draw(const Stage& s, const People& people, const Kit& kit, const Props& props, const glm::vec3& eye, float seconds, const glm::vec3& down) const
 {
     const glm::vec2 you = flat(glm::transpose(s.turn) * (eye - s.at));
@@ -681,7 +727,30 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
     for (const Body& b : m_bodies) {
         if (glm::distance(flat(b.who.at), you) < (m_you.at >= 0 ? 0.85f : 0.42f)) // you've taken their place, or they'd fill your view
             continue;
-        people.draw(s, b.who, eye, seconds, down);
+        if (b.who.act == gesture::work) {
+            const glm::vec3 up = -glm::normalize(down);
+            const glm::quat upright = glm::normalize(glm::quat(1.0f + up.y, glm::cross(glm::vec3(0, 1, 0), up))), face = glm::angleAxis(b.who.yaw, glm::vec3(0, 1, 0));
+            const glm::quat table = glm::angleAxis(b.homeYaw, glm::vec3(0, 1, 0)); // dealers face straight across theirs
+            gesture::Work work{&b.work, people.height(b.who.dress) / 1.78f, glm::inverse(upright * face) * table};
+            Person p = b.who;
+            gesture::working = &work;
+            people.draw(s, p, eye, seconds, down);
+            gesture::working = nullptr;
+            if (b.work.post() == Handwork::Post::Stick && p.how > 0.5f) {
+                if (!m_stick) { // whangee cane, bent over at the working end; the tip at the origin, the butt along +z
+                    Geo g;
+                    const Skin cane = deck::cloth(look().lacquer, {0.62f, 0.43f, 0.20f});
+                    g.bar({{-0.075f, 0, -0.012f}, {-0.045f, 0, -0.012f}, {-0.016f, 0, -0.004f}, {-0.003f, 0, 0.022f}, {0, 0, 0.07f}, {0, 0, 1.10f}}, 0.0075f, cane, 12);
+                    for (int k = 0; k < 14; ++k)
+                        g.bar({{0, 0, 0.10f + 0.070f * float(k)}, {0, 0, 0.104f + 0.070f * float(k)}}, 0.0088f, cane, 12);
+                    m_stick = std::make_unique<redline::Mesh>(g.data());
+                }
+                const hall::Spot& t = hall::spots()[size_t(b.table)];
+                const glm::vec3 z = glm::normalize(b.work.side(1).at - b.work.tip()), x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), z));
+                s.put(m_stick.get(), t.at + yawed(t.yaw) * b.work.tip(), yawed(t.yaw) * glm::mat3(x, glm::cross(z, x), z));
+            }
+        } else
+            people.draw(s, b.who, eye, seconds, down);
         if (b.job == Job::Waitress && b.watching)
         {
             if (!m_tray) { // a little silver salver, on her fingertips

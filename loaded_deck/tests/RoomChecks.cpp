@@ -6,6 +6,9 @@
 #include "../src/Ship.h"
 #include "../src/ship/Company.h"
 #include "../src/ship/Games.h"
+#include "../src/ship/Gestures.h"
+
+#include "Animation.h"
 
 #include <array>
 #include <cstdio>
@@ -273,10 +276,118 @@ void clothes()
         far = std::max(far, glm::length(unsteady(1.0f, t)));
     check(far > 0.03f && far < 0.08f, "a skinful does", far);
 }
+
+// The dealers' hands, worked out the way they're drawn: they get where they're
+// sent, and no finger goes through the felt.
+void dealing()
+{
+    using P = Handwork::Post;
+    using namespace redline;
+    struct Try { P post; glm::vec2 stand; float height, felt; std::vector<std::pair<const char*, glm::vec3>> cues; const char* name; };
+    const float bj = layout::kBlackjackFelt, ro = layout::kRouletteFelt, cr = layout::kCrapsBed;
+    const glm::vec3 spot{0, bj, 0.3564f}, own{layout::kDealerCards.x, bj, layout::kDealerCards.y}, wheel{layout::kWheelAt.x, 0.87f, layout::kWheelAt.y};
+    const Try tries[] = {
+        {P::Cards, {0.0f, -0.80f}, 1.77f, bj, {{"cards/deal", spot}, {"cards/deal", spot}, {"cards/flip", own}, {"cards/deal", own}, {"chips/slide", spot}, {"cards/slide", own}, {"cards/deal", spot}, {"chips/pile_push", spot}}, "a tall man dealing"},
+        {P::Cards, {0.0f, -0.80f}, 1.65f, bj, {{"cards/deal", spot}, {"cards/deal", spot}, {"cards/flip", own}, {"cards/deal", own}, {"chips/slide", spot}, {"cards/slide", own}, {"cards/deal", spot}, {"chips/pile_push", spot}}, "a short woman dealing"},
+        {P::Wheel, {0.04f, -0.76f}, 1.65f, ro, {{"roulette/ball_launch", wheel}, {"roulette/ball_drop", wheel}, {"roulette/ball_drop", wheel}, {"chips/slide", {0.5f, ro, 0.1f}}, {"roulette/ball_launch", wheel}, {"roulette/ball_drop", wheel}, {"roulette/ball_drop", wheel}, {"chips/pile_push", {0.5f, ro, 0.1f}}}, "at the wheel"},
+        {P::Stick, {0.0f, -1.08f}, 1.77f, cr, {{"chips/stack", {-1.2f, cr + 0.3f, 0.3f}}, {"chips/slide", {0, cr, 0}}}, "the stickman"},
+        {P::Base, {1.15f, -1.08f}, 1.77f, cr, {{"chips/stack", {-1.2f, cr + 0.3f, 0.3f}}, {"chips/pile_push", {0, cr, 0}}}, "the man on base"},
+    };
+    for (const Try& t : tries) {
+        Handwork h(t.post, t.stand, 7919);
+        const physics::HumanoidRig rig(t.height, 70.0f);
+        const float s = t.height / 1.78f;
+        const anim::DetailRig hands = anim::defaultDetailRig().scaled(s);
+        glm::vec3 stood[2]{};
+        float slid = 0.0f, out = 0.0f, short_ = 0.0f, resting = 0.0f, under = 0.0f, jump = 0.0f;
+        glm::vec3 was[2]{};
+        size_t cue = 0;
+        std::string worst, deep;
+        constexpr float dt = 1.0f / 60.0f;
+        for (int f = 0; f < 60 * 160; ++f) {
+            const float now = float(f) * dt;
+            if (now > 60.0f && int(now / 4.0f) != int((now - dt) / 4.0f) && !t.cues.empty()) {
+                const auto& [name, at] = t.cues[cue++ % t.cues.size()];
+                h.listen(name, at);
+            }
+            h.step(dt, now > 30.0f);
+            sandbox::LocomotionState l; // standing, the way People starts them off
+            l.time = now;
+            l.seed = 7919 + uint32_t(f / 1200) * 131; // eight ways of standing
+            physics::HumanoidPose pose = sandbox::locomotionPose(l);
+            gesture::Work work{&h, s};
+            gesture::working = &work;
+            gesture::work(pose, now, 1.0f);
+            gesture::working = nullptr;
+            std::array<physics::BoneTransform, physics::BoneCount> core;
+            std::array<physics::BoneTransform, anim::DetailCount> detail;
+            rig.poseToWorld(pose, {t.stand.x, 0.0f, t.stand.y}, {1, 0, 0, 0}, core);
+            out = std::max(out, glm::distance(glm::vec2(core[physics::Pelvis].position.x, core[physics::Pelvis].position.z), t.stand));
+            for (int i = 0; i < 2; ++i) {
+                const glm::vec3 foot = core[i ? physics::FootR : physics::FootL].position;
+                stood[i] = f ? stood[i] : foot;
+                slid = std::max(slid, glm::distance(foot, stood[i]));
+            }
+            anim::DetailPose fingers = h.grips().pose(hands);
+            fingers.left.hand = work.wrist[0];
+            fingers.right.hand = work.wrist[1];
+            anim::detailTransforms(core, fingers, hands, detail);
+            for (int i = 0; i < 2; ++i) {
+                const auto side = i ? anim::Side::Right : anim::Side::Left;
+                const physics::BoneTransform& wrist = detail[size_t(anim::handBone(side))];
+                const glm::vec3 pad = wrist.position + wrist.rotation * (h.reach(i).pad * glm::vec3(i ? -1.0f : 1.0f, 1.0f, 1.0f) * s);
+                const float off = glm::distance(pad, h.side(i).at);
+                if (off > (h.busy() ? short_ : resting)) {
+                    (h.busy() ? short_ : resting) = off;
+                    char where[120];
+                    std::snprintf(where, sizeof where, "hand %d at %.1f s wants %.2f %.2f %.2f", i, now, h.side(i).at.x, h.side(i).at.y, h.side(i).at.z);
+                    worst = where;
+                }
+                if (f && now > 1.0f)
+                    jump = std::max(jump, glm::distance(wrist.position, was[i]) / dt);
+                was[i] = wrist.position;
+                for (int g = 0; g < 5; ++g) {
+                    const physics::BoneTransform& last = detail[size_t(anim::fingerBone(side, g, 2))];
+                    const glm::vec3 tip = last.position + last.rotation * (glm::normalize(hands.offset[size_t(anim::fingerBone(side, g, 2))]) * 0.024f * s);
+                    if (tip.z > -0.44f && std::abs(tip.x) < 0.9f && t.felt - tip.y > under) {
+                        under = t.felt - tip.y;
+                        char where[120];
+                        std::snprintf(where, sizeof where, "hand %d finger %d at %.1f s, %.2f %.2f", i, g, now, tip.x, tip.z);
+                        deep = where;
+                    }
+                }
+            }
+        }
+        std::printf("      %s: furthest %s; deepest %s; feet slide %.3f, off the post %.3f\n", t.name, worst.c_str(), deep.c_str(), slid, out);
+        check(resting < 0.015f, "hands rest where they're put (m)", resting);
+        check(short_ < 0.13f, "and get to the work, or near it (m)", short_);
+        check(under < 0.006f, "no finger through the felt (m)", under);
+        check(slid < 0.012f && out < 0.04f, "and they stay standing where they stood (m)", std::max(slid, out));
+        check(jump < 5.5f, "nothing jerks (m/s)", jump);
+    }
+}
 } // namespace
+
+// Nobody in the hall stands in a way that walks them off their spot.
+void standing(uint64_t seed)
+{
+    const Company c(seed);
+    float far = 0.0f;
+    for (const Company::Body& b : c.bodies())
+        for (float t = 0.0f; t < 200.0f; t += 0.25f) {
+            sandbox::LocomotionState l;
+            l.time = t;
+            l.seed = b.who.seed;
+            const glm::vec3 o = sandbox::locomotionPose(l).pelvisOffset;
+            far = std::max(far, glm::length(glm::vec2(o.x, o.z)));
+        }
+    check(far < 0.15f, "everybody keeps to their spot (m)", far);
+}
 
 int main()
 {
+    standing(1964);
+    dealing();
     clothes();
     thirsty();
     staff();
