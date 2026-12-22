@@ -3,6 +3,7 @@
 // cage, and the sea working at all of it.
 #include "../Night.h"
 #include "../Ship.h"
+#include "Company.h"
 #include "Games.h"
 
 #include <redline/Window.h>
@@ -19,12 +20,12 @@ struct Eye {
 
 class Aboard {
 public:
-    Aboard(const Kit& kit, uint64_t seed);
+    Aboard(const Kit& kit, const People& people, uint64_t seed);
     void enter(); // through the gangway doors
     // Returns false when you've gone back to the launch.
     bool update(float dt, const redline::Window& window, const Weather& weather, Night& night);
     // Fills the frame's instances and lamps, and says where the camera is.
-    Eye draw(std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights, float seconds) const;
+    Eye draw(std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones, float seconds) const;
     void hud(Hud& hud, const Night& night) const;
     bool wantsPointer() const { return m_at >= 0; } // seated: a free pointer
     const Ship& ship() const { return m_ship; }
@@ -42,6 +43,8 @@ private:
     void useThings(const redline::Window& window, Night& night);
 
     const Kit& m_kit;
+    const People& m_people;
+    Company m_company;
     Props m_props;
     Hall m_hall;
     Ship m_ship;

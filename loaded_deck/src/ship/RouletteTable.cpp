@@ -6,14 +6,14 @@ namespace deck {
 using namespace layout;
 
 namespace {
-constexpr float kBowlY = 0.87f; // the bottom of the pockets
+constexpr float kBowlY = 0.8712f; // the bottom of the pockets
 constexpr float kLastBets = 5.5f; // rad/s round the rim: "no more bets"
 
 class RouletteTable : public Table {
 public:
     using Table::Table;
     const char* name() const override { return "Roulette"; }
-    Seat seat() const override { return {{0.12f, 1.62f, 1.08f}, {0.02f, kRouletteFelt, -0.02f}, 58.0f}; }
+    Seat seat() const override { return {{0.16f, 1.72f, 1.16f}, {0.13f, kRouletteFelt, 0.06f}, 60.0f}; }
     bool mayLeave() const override { return m_bets.empty() || m_wheel.phase() == RouletteWheel::Phase::Idle; }
 
     void step(float dt, const glm::vec3& gravity, Night& night, bool playing) override
@@ -97,11 +97,10 @@ public:
 
     void draw(const Stage& s) const override
     {
-        put(s, m_kit.mesh("roulette_table"), glm::vec3(0.0f));
-        put(s, m_props.rouletteFelt, glm::vec3(0.0f));
+        piece(s, "roulette_table");
         const glm::vec3 w{kWheelAt.x, kBowlY, kWheelAt.y};
-        put(s, m_kit.mesh("roulette_bowl"), w);
-        put(s, m_kit.mesh("roulette_rotor"), w, yawed(-m_wheel.rotorAngle()));
+        piece(s, "roulette_bowl", w);
+        piece(s, "roulette_rotor", w, yawed(-m_wheel.rotorAngle()));
         put(s, m_props.ball, m_wheel.phase() == RouletteWheel::Phase::Idle ? w + glm::vec3(0.40f, 0.112f, 0.12f) : w + m_wheel.ball());
         for (const RouletteBet& b : m_bets) {
             const glm::vec2 c = chipSpot(b);
@@ -109,7 +108,7 @@ public:
         }
         if (m_result >= 0) {
             const glm::vec2 c = numberRect(m_result).mid();
-            put(s, m_props.marker, {c.x, kRouletteFelt + 0.002f, c.y});
+            piece(s, "roulette_dolly", {c.x, kRouletteFelt + 0.002f, c.y});
         }
         if (m_over && canBet()) {
             const glm::vec2 c = chipSpot(*m_over);

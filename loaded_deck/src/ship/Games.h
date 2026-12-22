@@ -64,8 +64,8 @@ public:
     Props();
     const redline::Mesh* chip(int denomIndex) const { return m_chips[size_t(denomIndex)].get(); }
     const redline::Mesh* card(int index) const { return m_cards[size_t(index)].get(); }
-    const redline::Mesh *die, *coin, *ball, *marker, *puck[2], *ring;
-    const redline::Mesh *rouletteFelt, *crapsFelt, *blackjackFelt;
+    const redline::Mesh *die, *ball, *puck[2], *ring;
+    const redline::Mesh* crapsFelt;
     // A pile of chips worth `amount` standing on p.
     void stack(const Stage& s, const glm::vec3& p, const glm::mat3& r, int amount) const;
 
@@ -97,6 +97,7 @@ protected:
     // Where the pointer meets the felt at height y (table frame x, z).
     bool pointAt(const Hands& h, float y, glm::vec2& out) const;
     void put(const Stage& s, const redline::Mesh* m, const glm::vec3& p, const glm::mat3& r = glm::mat3(1.0f)) const { s.put(m, toShip(p), m_turn * r); }
+    void piece(const Stage& s, const std::string& name, const glm::vec3& p = glm::vec3(0.0f), const glm::mat3& r = glm::mat3(1.0f)) const { putKit(s, m_kit, name, toShip(p), m_turn * r); }
     void pile(const Stage& s, const glm::vec3& p, int amount) const { m_props.stack(s, toShip(p), m_turn, amount); }
     static void chooseChip(const Hands& h, Night& night);
 

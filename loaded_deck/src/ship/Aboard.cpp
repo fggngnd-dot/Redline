@@ -27,7 +27,7 @@ void addSolid(redline::physics::PhysicsWorld& world, const redline::MeshData& d)
 }
 } // namespace
 
-Aboard::Aboard(const Kit& kit, uint64_t seed) : m_kit(kit), m_hall(kit), m_ship(seed)
+Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit), m_people(people), m_company(seed), m_hall(kit), m_ship(seed)
 {
     for (const hall::Spot& s : hall::spots())
         switch (s.thing) {
@@ -138,6 +138,7 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
     m_ship.step(dt);
     const glm::vec3 g = m_ship.gravity();
     m_hall.step(dt, g);
+    m_company.step(dt, m_feet->position());
     if (m_at < 0) {
         walk(dt, w);
         useThings(w, night);
@@ -182,11 +183,12 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
     return !std::exchange(m_leaving, false);
 }
 
-Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights, float seconds) const
+Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones, float seconds) const
 {
     Stage s = stage();
     s.out = &out;
     s.lights = &lights;
+    s.bones = &bones;
     m_hall.draw(s, seconds);
     for (const auto& t : m_tables)
         if (t)
@@ -204,6 +206,7 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
         e.fov = glm::mix(e.fov, seat.fov, k);
     }
     e.at = s.world(at);
+    m_company.draw(s, m_people, e.at, seconds, m_ship.gravity());
     e.forward = s.turn * f;
     e.up = s.turn * glm::vec3(0, 1, 0);
     return e;

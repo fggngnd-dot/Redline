@@ -3,6 +3,7 @@
 #include "Kit.h"
 #include "Look.h"
 #include "Night.h"
+#include "People.h"
 #include "ship/Aboard.h"
 #include "tokyo/CityView.h"
 
@@ -81,10 +82,16 @@ int main(int argc, char** argv)
     redline::TextureLibrary textures;
     deck::registerLook(textures);
     deck::tokyo::registerFinishes(textures);
+    deck::People::registerTextures(textures);
+    deck::People people;
+    if (!people.load())
+        return 2;
     deck::Kit kit;
-    kit.load(textures);
+    if (!kit.load(textures))
+        return 2;
     renderer.setTextures(textures.build(uint32_t(opt.textures)));
     kit.upload();
+    people.upload();
 
     deck::tokyo::City city;
     if (!city.load(redline::assetPath("deck/city/tokyo.bin")))
@@ -102,7 +109,7 @@ int main(int argc, char** argv)
     deck::Hud hud(renderer);
     deck::Night night(uint64_t(opt.shot.empty() ? std::time(nullptr) : 1964));
     night.cash = opt.cash;
-    deck::Aboard ship(kit, 1964);
+    deck::Aboard ship(kit, people, 1964);
     bool aboard = opt.aboard;
     if (aboard)
         ship.stand({opt.deckAt.x, 0.02f, opt.deckAt.y}, deck::radians(opt.deckAt.z), deck::radians(opt.deckAt.w));
@@ -154,9 +161,10 @@ int main(int argc, char** argv)
         if (aboard) {
             if (!paused && !ship.update(dt, window, weather, night))
                 aboard = false; // back on the launch
-            eye = ship.draw(instances, renderer.localLights, seconds);
+            eye = ship.draw(instances, renderer.localLights, renderer.bonePalette, seconds);
             env.wetness = 0.0f; // carpets, not streets
             env.rain = 0.0f;
+            env.fogDensity = 0.0003f; // the air in here is clear, bar the smoke
         } else {
             if (window.isCursorCaptured()) {
                 yaw += window.mouseDelta().x * 0.0022f;

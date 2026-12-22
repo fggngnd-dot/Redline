@@ -109,14 +109,6 @@ void dieMesh(Geo& g)
     }
 }
 
-void coinMesh(Geo& g)
-{
-    constexpr float r = CoinPusher::kCoinR, h = CoinPusher::kCoinThick * 0.5f;
-    g.disc({0, h, 0}, r, cloth(look().coin), 28, {0.5f, 0.5f}, 0.5f);
-    g.disc({0, -h, 0}, r, cloth(look().coin), 28, {0.5f, 0.5f}, 0.5f, true);
-    g.turned({0, -h, 0}, {{r, 0.0f}, {r, 2 * h}}, metal({0.80f, 0.79f, 0.75f}, 0.3f), 28);
-}
-
 // A printed cloth cut to an outline (anticlockwise from above), the print filling `size`.
 void felt(Geo& g, const std::vector<glm::vec2>& cut, glm::vec2 size, float y, int layer)
 {
@@ -127,16 +119,6 @@ void felt(Geo& g, const std::vector<glm::vec2>& cut, glm::vec2 size, float y, in
     const auto n = uint32_t(cut.size());
     for (uint32_t k = 0; k < n; ++k)
         g.addTriangle(c, c + 1 + k, c + 1 + (k + 1) % n);
-}
-std::vector<glm::vec2> blackjackCut()
-{
-    const float X = kBlackjackSize.x * 0.5f, Z = kBlackjackSize.y * 0.5f;
-    std::vector<glm::vec2> o{{X - 0.04f, -Z + 0.03f}, {-X + 0.04f, -Z + 0.03f}};
-    for (int i = 0; i <= 32; ++i) {
-        const float a = kPi - float(i) / 32.0f * kPi;
-        o.push_back({(X - 0.04f) * std::cos(a), -Z + 0.18f + (2 * Z - 0.22f) * std::pow(std::sin(a), 0.75f)});
-    }
-    return o;
 }
 } // namespace
 
@@ -164,11 +146,7 @@ Props::Props()
         return keep(g.data());
     };
     die = make(dieMesh);
-    coin = make(coinMesh);
     ball = make([](Geo& g) { g.ellipsoid({0, 0, 0}, glm::vec3(RouletteWheel::kBallR), {0.90f, 0.87f, 0.78f}, Material::Gem, 24, 16); });
-    marker = make([](Geo& g) { // the brass dolly on a winning number
-        g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.016f, 0.0f}, {0.017f, 0.004f}, {0.008f, 0.010f}, {0.006f, 0.030f}, {0.012f, 0.040f}, {0.010f, 0.052f}, {0.0f, 0.058f}}, brass(), 24);
-    });
     for (int k = 0; k < 2; ++k)
         puck[k] = make([k](Geo& g) { // the ON / OFF puck
             g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.036f, 0.0f}, {0.038f, 0.003f}, {0.036f, 0.012f}}, cloth(look().lacquer, k ? glm::vec3(0.8f) : glm::vec3(0.02f)), 32);
@@ -181,9 +159,7 @@ Props::Props()
     ring = make([](Geo& g) { // the soft ring round what you're pointing at
         g.turned({0, 0, 0}, {{0.030f, 0.0f}, {0.033f, 0.0f}, {0.033f, 0.0015f}, {0.030f, 0.0015f}}, glow({0.9f, 0.62f, 0.25f}), 36);
     });
-    rouletteFelt = make([](Geo& g) { felt(g, roundedOutline(kRouletteSize * 0.5f - 0.02f, 0.10f), kRouletteSize, kRouletteFelt + 0.0015f, look().roulette); });
     crapsFelt = make([](Geo& g) { felt(g, roundedOutline(kCrapsSize * 0.5f, 0.10f), kCrapsSize, kCrapsBed + 0.0015f, look().craps); });
-    blackjackFelt = make([](Geo& g) { felt(g, blackjackCut(), kBlackjackSize, kBlackjackFelt + 0.0015f, look().blackjack); });
 }
 
 void Props::stack(const Stage& s, const glm::vec3& p, const glm::mat3& r, int amount) const

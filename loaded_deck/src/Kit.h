@@ -1,10 +1,10 @@
 #pragma once
-// The casino's furniture. Each piece comes from the modelled kit
-// (assets/deck/models/fathom_kit.gltf, made by tools/blender) when it is there; otherwise
-// from a plainer shape built here to the same sizes.
+// The casino's furniture and machines, modelled in Blender by
+// tools/blender/make_fathom_kit.py: assets/models/fathom_kit.gltf, with every size and
+// pivot in fathom_kit.json beside it.
 //
 // Metres, +y up, the front faces +z, the origin on the floor under the middle
-// unless said otherwise in docs/DESIGN.md.
+// unless the json says otherwise.
 #include "Look.h"
 
 #include <redline/Mesh.h>
@@ -12,34 +12,40 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace deck {
 
 class Kit {
 public:
+    struct Piece {
+        const redline::Mesh* mesh;
+        bool glass; // drawn see-through
+    };
     // Before TextureLibrary::build: reads the kit's parts and their textures.
-    void load(redline::TextureLibrary& lib);
+    bool load(redline::TextureLibrary& lib);
     // After the renderer exists and registerLook has run: puts every part on the card.
     void upload();
-    const redline::Mesh* mesh(const std::string& name) const;
+    // A thing with the lamps and panes that never leave it. Parts that move
+    // ("ballast_valve.wheel") are asked for by their own names.
+    const std::vector<Piece>& whole(const std::string& name) const;
     // The part as data, for building it into the room.
     const redline::MeshData& data(const std::string& name) const;
-    bool modelled(const std::string& name) const { return m_fromFile.contains(name); }
 
 private:
     std::map<std::string, redline::MeshData> m_data;
-    std::map<std::string, bool> m_fromFile;
     std::map<std::string, std::unique_ptr<redline::Mesh>> m_mesh;
+    std::map<std::string, std::vector<Piece>> m_whole;
 };
 
 // Where the moving parts of a machine sit, from its origin.
 namespace machine {
-inline constexpr float kReelR = 0.13f, kReelW = 0.092f;
-inline constexpr glm::vec3 kReel{0.0f, 1.08f, 0.065f}; // the middle reel's axle
-inline constexpr float kReelPitch = 0.104f;
-inline constexpr glm::vec3 kLever{0.262f, 0.98f, 0.02f};
-inline constexpr glm::vec3 kPusherBed{0.0f, 0.98f, 0.30f}; // the coin bed's own origin
-inline constexpr glm::vec3 kNeedle{0.0f, 0.0f, 0.045f};
+inline constexpr glm::vec3 kReel{0.0f, 1.16f, -0.005f}; // the middle reel's axle
+inline constexpr float kReelPitch = 0.075f;
+inline constexpr glm::vec3 kLever{0.236f, 1.10f, -0.02f};
+inline constexpr float kLeverPull = 1.2217f;               // 70 degrees about x
+inline constexpr glm::vec3 kPusherBed{0.0f, 0.90f, 0.06f}; // the coin bed's own origin
+inline constexpr glm::vec3 kPusherShelf{0.0f, 0.911f, -0.105f}; // the shelf's middle when it's in
 } // namespace machine
 
 } // namespace deck

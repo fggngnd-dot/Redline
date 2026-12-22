@@ -81,7 +81,7 @@ void Hall::draw(const Stage& s, float seconds) const
     const glm::mat3 swing(glm::rotate(glm::mat4(1.0f), m_swing.x, glm::vec3(0, 0, 1)) * glm::rotate(glm::mat4(1.0f), -m_swing.y, glm::vec3(1, 0, 0)));
     int i = 0;
     for (const glm::vec3& h : kHooks) {
-        s.put(m_kit.mesh("chandelier"), h, swing);
+        putKit(s, m_kit, "chandelier", h, swing);
         const float dip = 1.0f - 0.03f * std::sin(seconds * 7.3f + float(i++)); // the ship's own current
         s.lamp(h + swing * glm::vec3(0, -0.85f, 0), kWarm * 9.0f * dip, 11.0f);
     }
@@ -103,9 +103,9 @@ void Hall::draw(const Stage& s, float seconds) const
         s.lamp({x, 2.75f, -kHalfZ + 0.75f}, glm::vec3(0.45f, 0.95f, 0.90f) * 1.6f, 4.0f);
     for (const Spot& p : spots()) {
         if (p.thing == Thing::Bar) {
-            s.put(m_kit.mesh("bar_counter"), p.at, yawed(p.yaw));
+            putKit(s, m_kit, "bar_counter", p.at, yawed(p.yaw));
             for (int k = 0; k < 4; ++k)
-                s.put(m_kit.mesh("bar_stool"), p.at + glm::vec3(-1.8f + 1.2f * float(k), 0, 0.85f), yawed(0.4f * float((k * 7) % 5) - 0.8f));
+                putKit(s, m_kit, "bar_stool", p.at + glm::vec3(-1.8f + 1.2f * float(k), 0, 0.85f), yawed(0.4f * float((k * 7) % 5) - 0.8f));
         } else if (p.thing == Thing::Cashier)
             s.lamp(p.at + glm::vec3(0, 2.4f, 0.1f), kWarm * 3.0f, 3.5f);
         else if (p.thing == Thing::Roulette || p.thing == Thing::Craps || p.thing == Thing::Blackjack)

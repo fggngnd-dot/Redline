@@ -255,7 +255,7 @@ void backbar(Geo& g, const Kit& kit)
                 post = post || std::abs(x - postAt(k)) < 0.08f;
             if (post)
                 continue;
-            g.append(kit.data(std::string("bottle_") + char('a' + rng.below(3))), yawed(rng.range(0, kTau)), {x, y, z + rng.range(0.15f, 0.26f)});
+            g.append(kit.data(std::string("shelf_bottle_") + char('a' + rng.below(3))), yawed(rng.range(0, kTau)), {x, y, z + rng.range(0.15f, 0.26f)});
         }
 }
 

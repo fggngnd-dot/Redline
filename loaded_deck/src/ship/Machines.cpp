@@ -12,7 +12,7 @@ class SlotTable : public Table {
 public:
     SlotTable(const hall::Spot& s, const Kit& k, const Props& p, uint64_t seed) : Table(s, k, p), m_rng(seed) { m_stops = Slot::spin(m_rng); for (int r = 0; r < 3; ++r) m_angle[r] = angleOf(m_stops[size_t(r)]); }
     const char* name() const override { return "Slot machine"; }
-    Seat seat() const override { return {{0.0f, 1.42f, 0.92f}, {0.0f, 1.08f, 0.0f}, 50.0f}; }
+    Seat seat() const override { return {{0.0f, 1.42f, 1.05f}, {0.0f, 1.14f, 0.0f}, 50.0f}; }
     bool mayLeave() const override { return m_time < 0.0f; }
 
     void step(float dt, const glm::vec3&, Night& night, bool) override
@@ -71,11 +71,11 @@ public:
 
     void draw(const Stage& s) const override
     {
-        put(s, m_kit.mesh("slot_cabinet"), glm::vec3(0.0f));
-        put(s, m_kit.mesh("slot_lever"), machine::kLever, glm::mat3(glm::rotate(glm::mat4(1.0f), m_lever * 1.25f, glm::vec3(1, 0, 0))));
-        static const std::string reel[] = {"reel_0", "reel_1", "reel_2"};
+        piece(s, "slot_cabinet");
+        piece(s, "slot_lever", machine::kLever, glm::mat3(glm::rotate(glm::mat4(1.0f), m_lever * machine::kLeverPull, glm::vec3(1, 0, 0))));
+        static const std::string reel[] = {"slot_reel_1", "slot_reel_2", "slot_reel_3"};
         for (int r = 0; r < 3; ++r)
-            put(s, m_kit.mesh(reel[r]), machine::kReel + glm::vec3(machine::kReelPitch * float(r - 1), 0, 0), glm::mat3(glm::rotate(glm::mat4(1.0f), m_angle[r], glm::vec3(1, 0, 0))));
+            piece(s, reel[r], machine::kReel + glm::vec3(machine::kReelPitch * float(r - 1), 0, 0), glm::mat3(glm::rotate(glm::mat4(1.0f), m_angle[r], glm::vec3(1, 0, 0))));
         s.lamp(toShip({0, 1.25f, 0.22f}), glm::vec3(1.0f, 0.72f, 0.42f) * 0.5f, 1.2f);
     }
 
@@ -114,7 +114,7 @@ public:
             m_coins = m_game.coins();
             m_shelf = m_game.shelf();
             const int won = m_game.takeWon(), lost = m_game.takeLost(), clinks = m_game.takeClinks();
-            if (won > 0) {
+            if (won > 0 && m_put > 0) { // what fell before your first coin was someone else's
                 night.collect(won * kCoin, 0);
                 m_total += won * kCoin;
                 night.sound("slots/coin_payout", toShip({0, 0.75f, 0.4f}), playing ? 1.0f : 0.5f);
@@ -150,12 +150,11 @@ public:
 
     void draw(const Stage& s) const override
     {
-        put(s, m_kit.mesh("pusher_cabinet"), glm::vec3(0.0f));
-        put(s, m_kit.mesh("pusher_shelf"), machine::kPusherBed + glm::vec3(0, 0, m_shelf));
+        piece(s, "pusher_cabinet");
+        piece(s, "pusher_cabinet.shelf", machine::kPusherShelf + glm::vec3(0, 0, m_shelf));
         for (const Placed& c : m_coins)
-            put(s, m_props.coin, machine::kPusherBed + c.position, glm::mat3_cast(c.rotation));
-        put(s, m_props.coin, machine::kPusherBed + glm::vec3(m_aim * CoinPusher::kHalfWidth * 0.8f, 0.34f, -0.13f), glm::mat3(glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(1, 0, 0))));
-        s.put(m_kit.mesh("pusher_glass"), toShip(glm::vec3(0.0f)), m_turn, {0, 0, 0, 32.0f});
+            piece(s, "pusher_coin", machine::kPusherBed + c.position, glm::mat3_cast(c.rotation));
+        piece(s, "pusher_coin", machine::kPusherBed + glm::vec3(m_aim * CoinPusher::kHalfWidth * 0.8f, 0.34f, -0.13f), glm::mat3(glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(1, 0, 0))));
         s.lamp(toShip(machine::kPusherBed + glm::vec3(0, 0.42f, 0.05f)), glm::vec3(1.0f, 0.86f, 0.62f) * 1.8f, 1.6f);
     }
 

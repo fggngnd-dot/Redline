@@ -111,10 +111,9 @@ public:
 
     void draw(const Stage& s) const override
     {
-        put(s, m_kit.mesh("blackjack_table"), glm::vec3(0.0f));
-        put(s, m_props.blackjackFelt, glm::vec3(0.0f));
+        piece(s, "blackjack_table");
         for (int i = 0; i < 7; i += i == 2 ? 2 : 1)
-            put(s, m_kit.mesh("bar_stool"), {blackjackSpot(i).x * 1.45f, 0, blackjackSpot(i).y * 1.0f + 0.62f}, yawed(kPi + 0.3f * float(3 - i)));
+            piece(s, "bar_stool", {blackjackSpot(i).x * 1.45f, 0, blackjackSpot(i).y * 1.0f + 0.62f}, yawed(kPi + 0.3f * float(3 - i)));
         constexpr float y = kBlackjackFelt + 0.002f;
         const glm::vec2 spot = blackjackSpot(3);
         if (m_bet)

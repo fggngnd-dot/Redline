@@ -91,7 +91,7 @@ public:
 
     void draw(const Stage& s) const override
     {
-        put(s, m_kit.mesh("craps_table"), glm::vec3(0.0f));
+        piece(s, "craps_table");
         put(s, m_props.crapsFelt, glm::vec3(0.0f));
         for (int b = 0; b < int(CrapsBet::Count); ++b)
             if (const int on = m_craps.bet(CrapsBet(b))) {
