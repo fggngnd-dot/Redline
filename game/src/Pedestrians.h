@@ -89,7 +89,7 @@ struct PoliceCall {
 
 // The first kCivilianLooks of pedLooks() are everyday people; after them
 // come the uniforms of the emergency services (see ResponderLook).
-constexpr int kCivilianLooks = 24;
+constexpr int kCivilianLooks = 40;
 enum class ResponderLook {
     OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2,
     // The city's crews (city/CityServices.h): hi-vis over work clothes.
@@ -109,6 +109,8 @@ enum class ResponderLook {
     Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
     // TV news crews (city/NewsCrews.cpp): reporters dressed for the camera, photographers for the work.
     Reporter, ReporterFemale, Photographer, PhotographerFemale,
+    // Funeral clothes (living city L12, life/Changes.h): dark suits, black dresses and coats.
+    MournerOldMan, MournerOldWoman, MournerMan, MournerWoman, MournerMan2, MournerOldWoman2, MournerMan3, MournerWoman2,
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }

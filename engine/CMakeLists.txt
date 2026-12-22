@@ -8,6 +8,7 @@ add_library(RedlineEngine STATIC
     include/redline/DiskCache.h
     include/redline/Frustum.h
     include/redline/Graphics.h
+    include/redline/Photometry.h
     include/redline/Log.h
     include/redline/anim/MotionClip.h
     include/redline/anim/PoseBlend.h
@@ -34,6 +35,7 @@ add_library(RedlineEngine STATIC
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
+    src/Photometry.cpp
     src/Image.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp

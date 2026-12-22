@@ -435,6 +435,24 @@ public:
     // A sudden change (teleport, new time of day, a cut): set true and the
     // next frame takes its exposure straight away instead of adapting.
     bool resetExposure = true;
+    // Local exposure (Unreal's bilateral local exposure): on top of the one
+    // exposure for the whole picture, each part of the screen gets its own.
+    // The scene's brightness is split into a smooth base (an edge-aware blur
+    // at 1/16 size, mixed with a plain wide blur by localBlurredBlend) and
+    // the detail on top; only the base's contrast is squeezed, around the
+    // global exposure's middle grey. Bright sky and lit signs come down, a
+    // dark alley or room comes up, but texture and highlights keep their
+    // punch. Contrast 1 = no change; lower = flatter (0.6-1 is sensible).
+    // Settings graphics.local_exposure picks a level (0 off .. 3 strong).
+    bool localExposure = true;
+    float localHighlightContrast = 0.8f;  // squeeze on parts brighter than middle grey
+    float localShadowContrast = 0.88f;    // ... and on parts darker than it
+    float localBlurredBlend = 0.4f;       // 0 = edge-aware base only, 1 = plain blur (fewer halos, more ringing)
+    float localDetailStrength = 1.0f;     // texture on top of the base (1 = as shot)
+    // The preset levels for Settings graphics.local_exposure (0 off, 1 subtle, 2 normal, 3 strong).
+    void setLocalExposureLevel(int level);
+    // Dev view: shows the base layer's local exposure as a heat map (blue = lifted, red = pulled down).
+    bool showLocalExposure = false;
     // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
@@ -468,6 +486,18 @@ public:
     // Lens dirt lit up by bright lights, slight colour fringing at the edges
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
+    // Film-style tone curve (0..1): bright saturated light runs to white like
+    // film (AgX-style inset/outset around the ColorGrade curve) instead of
+    // clipping per channel. 0 = the plain per-channel curve. Greys unchanged.
+    float filmLook = 1.0f;
+
+    // Debug views (dev menu DEBUG, --pbr-range). 1 = PBR range check: every
+    // surface painted by whether its base colour is physically plausible (red
+    // too dark, yellow only for man-made blacks, blue brighter than snow,
+    // magenta a metal too dark; the rest its own albedo in grey). While a view
+    // is on, auto exposure, bloom and lens effects pause so the colours read
+    // true; the settings come back when it is switched off.
+    int debugView = 0;
 
     // The scene probe (reflections, both renderers, while reflectionsEnabled):
     // a small cube of the world around the camera, six faces of kProbeSize
@@ -661,6 +691,24 @@ public:
     const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
+    // While a debug view is on, pauses the post effects that would tint its
+    // flat colours (see debugView); the destructor puts them back.
+    struct DebugViewPause {
+        Renderer& r;
+        bool on, autoExposure, bloom, lens;
+        explicit DebugViewPause(Renderer& renderer)
+            : r(renderer), on(renderer.debugView != 0), autoExposure(renderer.autoExposure),
+              bloom(renderer.bloomEnabled), lens(renderer.lensEffects)
+        {
+            if (on) r.autoExposure = r.bloomEnabled = r.lensEffects = false;
+        }
+        ~DebugViewPause()
+        {
+            if (on) { r.autoExposure = autoExposure; r.bloomEnabled = bloom; r.lensEffects = lens; }
+        }
+        DebugViewPause(const DebugViewPause&) = delete;
+        DebugViewPause& operator=(const DebugViewPause&) = delete;
+    };
     clouds::CloudMap m_cloudMap;
     glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
     uint32_t m_cloudMapVersion = 0;

@@ -505,6 +505,18 @@ def main(argv):
         for m in sorted(missing):
             print('broken wiki link: ' + m)
         return 1
+    # GitHub's [[Title|Page]] links break inside tables (the | splits the
+    # cell), so write every one as a plain Markdown link instead.
+    for name in os.listdir(out):
+        if not name.endswith('.md'):
+            continue
+        path = os.path.join(out, name)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        text = re.sub(r'\[\[([^\]|]+)(?:\|([^\]]+))?\]\]',
+                      lambda m: f'[{m.group(1).strip()}]({(m.group(2) or m.group(1)).strip().replace(" ", "-")})', text)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
     print('Wiki built: ' + summary)
     return 0
 

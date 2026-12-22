@@ -123,6 +123,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/CityGlow.cpp
+    src/CityGlow.h
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp
@@ -159,6 +161,8 @@ add_library(RedlineGame STATIC
     src/investigation/SceneView.cpp
     src/investigation/SceneView.h
     src/life/Census.cpp
+    src/life/Changes.cpp
+    src/life/Changes.h
     src/life/Census.h
     src/life/Life.cpp
     src/life/Life.h
