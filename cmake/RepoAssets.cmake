@@ -10,6 +10,7 @@
 #   assets/collapses            hero collapses baked by RedlineBakeHeroes (tools/bake/BakeHeroes.cpp)
 #   assets/characters/<name>/   character packs: shape + baked skin maps
 #                               (tools/characters/build_character.py)
+#   assets/newspaper           photographs for the Courier: the game's own renders (timetravel/Newspaper.h)
 #   assets/cars/<model>/        car packs: Blender-built bodies, glass and LODs
 #                               (tools/cars/build_car.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
@@ -33,6 +34,7 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/characters/*.hair"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg"
     "${CMAKE_SOURCE_DIR}/assets/characters/*.txt"
+     "${CMAKE_SOURCE_DIR}/assets/newspaper/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.json"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.txt"
