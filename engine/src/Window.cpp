@@ -195,6 +195,9 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
         glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+        // Windows shrinks a framed window to fit the screen; a bare one gets the size it was asked for.
+        glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+        glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
     }
 
     m_windowedSize = {settings.width, settings.height};
