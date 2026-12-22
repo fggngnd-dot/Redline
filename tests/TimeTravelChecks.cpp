@@ -536,6 +536,23 @@ void harbour()
                     yardInLot += c.x > l.x0 && c.x < l.x1 && c.y > l.z0 && c.y < l.z1;
             }
     }
+    int elevators = 0, warehouses = 0, cars = 0;
+    for (const HarbourBuilding& b : h.buildings) {
+        elevators += b.kind == HarbourBuildingKind::Elevator;
+        warehouses += b.kind == HarbourBuildingKind::Warehouse;
+        cars += b.kind == HarbourBuildingKind::FreightCar;
+        const glm::vec2 z(std::sin(b.yaw), std::cos(b.yaw)), x(z.y, -z.x);
+        for (const float u : {-1.0f, 0.0f, 1.0f})
+            for (const float v : {-1.0f, 0.0f, 1.0f}) {
+                const glm::vec2 c = b.position + x * (u * b.halfSize.x) + z * (v * b.halfSize.z);
+                yardWet += isle.heightAt(c) < -0.4f;
+                const BlockPlan bp = fire->planBlock(fire->blockX(c.x), fire->blockZ(c.y));
+                yardOnRoad += c.x < bp.x0 || c.x > bp.x1 || c.y < bp.z0 || c.y > bp.z1;
+                for (const Lot& l : bp.lots)
+                    yardInLot += c.x > l.x0 && c.x < l.x1 && c.y > l.z0 && c.y < l.z1;
+            }
+    }
+    check(warehouses >= 6 && elevators >= 2 && cars >= 4 && !h.sidings.empty(), "warehouses, grain elevators and freight cars on sidings", warehouses);
     check(h.yards.size() > 40, "lumber yards along the river banks", double(h.yards.size()));
     check(yardWet == 0 && yardInLot == 0 && yardOnRoad == 0, "on dry bank, off the streets and out of the lots", yardWet + yardInLot + yardOnRoad);
     float y0 = 0.0f, y1 = 0.0f;

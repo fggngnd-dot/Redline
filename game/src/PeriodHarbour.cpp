@@ -217,6 +217,124 @@ void yardThing(MeshBuilder& mb, const HarbourYardThing& y)
     mb.transformFrom(first, glm::mat3(x, glm::vec3(0, 1, 0), z), {y.position.x, 0.0f, y.position.y});
 }
 
+// The river's buildings, our own after period engravings and photographs of the river before the fire:
+// - a warehouse: brick or plank walls, rows of small windows, loading doors on the long sides, a low
+//   gable roof;
+// - a grain elevator: a tall plain timber tower, sheathed in boards, its long roof crowned by a cupola
+//   that runs the length of it (the bucket elevators' head house), a low shed beside it at the dock;
+// - a freight car: a wooden box car on its trucks, oxide red.
+// Built along +Z (its long way) with its middle at the origin on the ground, then turned.
+void harbourBuilding(MeshBuilder& mb, const HarbourBuilding& hb)
+{
+    Random r(hb.seed);
+    const size_t first = mb.vertexCount();
+    const glm::vec3 h = hb.halfSize;
+    auto gable = [&](float x, float y0, float z, float rise, float over, const glm::vec3& roof, const glm::vec3& wall) {
+        for (const float s : {-1.0f, 1.0f}) {
+            const glm::vec3 e(s * (x + over), y0 - over * 0.4f, 0.0f), top(0.0f, y0 + rise, 0.0f);
+            const glm::vec3 a = e + glm::vec3(0, 0, -z - over), b = e + glm::vec3(0, 0, z + over), c = top + glm::vec3(0, 0, z + over),
+                            d = top + glm::vec3(0, 0, -z - over);
+            if (s > 0)
+                mb.quad(a, d, c, b, roof, Material::Plain);
+            else
+                mb.quad(a, b, c, d, roof, Material::Plain);
+        }
+        for (const float s : {-1.0f, 1.0f}) {
+            mb.triangle({-x, y0, s * z}, {x, y0, s * z}, {0.0f, y0 + rise, s * z}, wall, Material::Plain);
+            mb.triangle({x, y0, s * z}, {-x, y0, s * z}, {0.0f, y0 + rise, s * z}, wall, Material::Plain);
+        }
+    };
+    auto windows = [&](float x, float z, float y0, float y1, float every, const glm::vec3& c) { // on both long sides
+        for (float y = y0; y < y1; y += 3.2f)
+            for (float t = -z + every * 0.5f; t < z - 1.0f; t += every)
+                for (const float s : {-1.0f, 1.0f})
+                    mb.box({s * x - 0.05f, y, t - 0.45f}, {s * x + 0.05f, y + 1.4f, t + 0.45f}, c, Material::Plain);
+    };
+    switch (hb.kind) {
+    case HarbourBuildingKind::Warehouse: {
+        const bool brick = r.chance(0.45f);
+        const glm::vec3 wall = brick ? glm::vec3(0.4f, 0.2f, 0.14f) * r.range(0.8f, 1.05f) : glm::vec3(0.38f, 0.31f, 0.23f) * r.range(0.75f, 1.05f);
+        const glm::vec3 roof{0.2f, 0.18f, 0.17f}, dark{0.06f, 0.05f, 0.05f};
+        const float wallH = h.y * 2.0f;
+        mb.box({-h.x, 0.0f, -h.z}, {h.x, wallH, h.z}, wall, Material::Plain);
+        if (!brick) // board and batten
+            for (float t = -h.z + 0.6f; t < h.z; t += 0.6f)
+                for (const float s : {-1.0f, 1.0f})
+                    mb.box({s * h.x - 0.03f, 0.0f, t - 0.03f}, {s * h.x + 0.03f, wallH, t + 0.03f}, wall * 0.75f, Material::Plain);
+        windows(h.x, h.z, 3.6f, wallH - 1.6f, 3.5f, dark);
+        for (float t = -h.z + 4.0f; t < h.z - 3.0f; t += 8.0f) // loading doors
+            for (const float s : {-1.0f, 1.0f})
+                mb.box({s * h.x - 0.08f, 0.0f, t - 1.4f}, {s * h.x + 0.08f, 3.0f, t + 1.4f}, glm::vec3(0.22f, 0.17f, 0.12f), Material::Plain);
+        gable(h.x, wallH, h.z, h.x * 0.35f, 0.3f, roof, wall);
+        mb.box({-h.x - 1.2f, 0.0f, -h.z}, {-h.x, 0.9f, h.z}, glm::vec3(0.3f, 0.25f, 0.19f), Material::Plain); // the loading platform
+        break;
+    }
+    case HarbourBuildingKind::Elevator: {
+        const glm::vec3 boards = glm::vec3(0.34f, 0.3f, 0.26f) * r.range(0.75f, 1.0f), roof{0.17f, 0.16f, 0.15f};
+        const float body = h.y * 2.0f * 0.78f, cupW = h.x * 0.45f, cupH = h.y * 2.0f - body;
+        mb.box({-h.x, 0.0f, -h.z}, {h.x, body, h.z}, boards, Material::Plain);
+        for (float y = 0.5f; y < body; y += 0.45f) // the sheathing's courses
+            for (const float s : {-1.0f, 1.0f})
+                mb.box({s * h.x - 0.025f, y, -h.z}, {s * h.x + 0.025f, y + 0.04f, h.z}, boards * 0.7f, Material::Plain);
+        windows(h.x, h.z, 6.0f, body - 3.0f, 5.5f, glm::vec3(0.05f));
+        gable(h.x, body, h.z, h.x * 0.25f, 0.25f, roof, boards);
+        // The cupola along the ridge, with its own windows and roof.
+        mb.box({-cupW, body + h.x * 0.15f, -h.z * 0.85f}, {cupW, body + cupH * 0.8f, h.z * 0.85f}, boards * 0.92f, Material::Plain);
+        windows(cupW, h.z * 0.85f, body + h.x * 0.25f + 0.8f, body + cupH * 0.8f - 1.4f, 3.0f, glm::vec3(0.05f));
+        gable(cupW, body + cupH * 0.8f, h.z * 0.85f, cupW * 0.5f, 0.2f, roof, boards);
+        // The spouts that load a ship's hold, leaning out over the dock side.
+        for (float t = -h.z + 5.0f; t < h.z - 3.0f; t += 9.0f) {
+            const glm::vec3 a{-h.x, body * 0.7f, t}, b{-h.x - 7.0f, 3.0f, t};
+            const glm::vec3 d = glm::normalize(b - a), sd = glm::normalize(glm::cross(d, glm::vec3(0, 0, 1)));
+            mb.loft({{a, 0.22f, 0.22f, boards * 0.6f}, {b, 0.18f, 0.18f, boards * 0.6f}}, sd, glm::cross(sd, d), 6, Material::Plain);
+        }
+        // The low shed at its foot, toward the dock.
+        mb.box({-h.x - 6.0f, 0.0f, -h.z * 0.7f}, {-h.x, 4.5f, h.z * 0.7f}, boards * 0.85f, Material::Plain);
+        break;
+    }
+    case HarbourBuildingKind::FreightCar: {
+        const glm::vec3 oxide = glm::vec3(0.36f, 0.12f, 0.07f) * r.range(0.75f, 1.05f), iron{0.06f}, roof{0.2f, 0.16f, 0.13f};
+        mb.box({-1.3f, 1.0f, -4.4f}, {1.3f, 3.6f, 4.4f}, oxide, Material::Plain);
+        for (float t = -4.2f; t < 4.3f; t += 0.55f) // the boards' battens
+            for (const float s : {-1.0f, 1.0f})
+                mb.box({s * 1.3f - 0.02f, 1.0f, t - 0.02f}, {s * 1.3f + 0.02f, 3.6f, t + 0.02f}, oxide * 0.75f, Material::Plain);
+        for (const float s : {-1.0f, 1.0f})
+            mb.box({s * 1.3f - 0.04f, 1.2f, -0.9f}, {s * 1.3f + 0.04f, 3.4f, 0.9f}, oxide * 0.85f, Material::Plain); // the sliding door
+        mb.box({-1.4f, 3.6f, -4.5f}, {1.4f, 3.75f, 4.5f}, roof, Material::Plain);
+        mb.box({-0.3f, 3.75f, -4.5f}, {0.3f, 3.82f, 4.5f}, glm::vec3(0.3f, 0.24f, 0.17f), Material::Plain); // the running board
+        for (const float z : {-3.0f, 3.0f}) { // the trucks and their wheels
+            mb.box({-1.0f, 0.55f, z - 1.0f}, {1.0f, 1.0f, z + 1.0f}, iron, Material::Metal);
+            for (const float dz : {-0.7f, 0.7f})
+                for (const float x : {-0.72f, 0.72f})
+                    mb.loft({{{x - 0.06f, 0.42f, z + dz}, 0.42f, 0.42f, iron}, {{x + 0.06f, 0.42f, z + dz}, 0.42f, 0.42f, iron}}, {0, 1, 0}, {0, 0, 1}, 12,
+                            Material::Metal);
+        }
+        break;
+    }
+    }
+    const glm::vec3 z(std::sin(hb.yaw), 0, std::cos(hb.yaw)), x(z.z, 0, -z.x);
+    mb.transformFrom(first, glm::mat3(x, glm::vec3(0, 1, 0), z), {hb.position.x, 0.0f, hb.position.y});
+}
+
+// A railway siding laid on the mud: sleepers every 0.6 m and the two rails at standard gauge.
+void siding(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, uint64_t seed)
+{
+    Random r(seed);
+    const glm::vec2 d = glm::normalize(b - a), n(-d.y, d.x);
+    const float len = glm::length(b - a);
+    for (float t = 0.3f; t < len; t += 0.6f) {
+        const glm::vec2 c = a + d * t;
+        const glm::vec2 p0 = c - n * 1.3f - d * 0.11f, p1 = c + n * 1.3f + d * 0.11f;
+        mb.box({std::min(p0.x, p1.x), 0.02f, std::min(p0.y, p1.y)}, {std::max(p0.x, p1.x), 0.16f, std::max(p0.y, p1.y)},
+               glm::vec3(0.2f, 0.16f, 0.12f) * r.range(0.8f, 1.1f), Material::Plain);
+    }
+    for (const float s : {-0.7175f, 0.7175f}) {
+        const glm::vec2 p0 = a + n * (s - 0.035f), p1 = b + n * (s + 0.035f);
+        mb.box({std::min(p0.x, p1.x), 0.16f, std::min(p0.y, p1.y)}, {std::max(p0.x, p1.x), 0.3f, std::max(p0.y, p1.y)}, glm::vec3(0.16f, 0.13f, 0.11f),
+               Material::Metal);
+    }
+}
+
 // A lake schooner, bow to +Z, the waterline at y = 0: a black hull with a pale sheer strake, copper below the
 // water, a deckhouse aft, two masts with topmasts and the bowsprit, gaff sails furled on their booms or set.
 redline::MeshData schooner(uint64_t seed, bool sails)
@@ -461,38 +579,119 @@ Harbour planHarbour(const World& w)
                     }
             walked += len;
         }
-        // Rows of piles along the river's way, alleys between them for the wagons.
-        const glm::vec2 along = glm::abs(h.out.x) > glm::abs(h.out.y) ? glm::vec2(1, 0) : glm::vec2(0, 1);
+        // Each open block by the river becomes a yard: on the side toward the river a row of warehouses
+        // and grain elevators (Shy Town shipped the prairie's grain), behind them a railway siding with
+        // freight cars on it, and the rest lumber piles in rows, alleys between them for the wagons. All of it
+        // on trodden mud.
+        auto toRiver = [&](glm::vec2 p) {
+            float best = 1e9f;
+            for (size_t i = 0; i + 1 < pts.size(); ++i) {
+                const glm::vec2 a = pts[i], ab = pts[i + 1] - a;
+                const float u = std::clamp(glm::dot(p - a, ab) / glm::dot(ab, ab), 0.0f, 1.0f);
+                best = std::min(best, glm::length(p - (a + ab * u)));
+            }
+            return best;
+        };
+        auto usable = [&](const BlockPlan& bp, glm::vec2 at, float r) {
+            for (const glm::vec2 c : {glm::vec2(-r, -r), glm::vec2(r, -r), glm::vec2(-r, r), glm::vec2(r, r), glm::vec2(0, 0)})
+                if (w.island().heightAt(at + c) < -0.4f)
+                    return false;
+            return bp.kind != BlockKind::Shore || w.island().shoreDistance(at) > 22.0f + r; // keep off the beach
+        };
         for (const auto& [bx, bz] : blocks) {
             const BlockPlan bp = w.planBlock(bx, bz);
             if (bp.kind != BlockKind::Park && bp.kind != BlockKind::River && bp.kind != BlockKind::Shore)
                 continue;
-            const size_t firstThing = h.yards.size();
-            for (float x = bp.x0 + 6.0f; x < bp.x1 - 6.0f; x += along.x > 0.5f ? 9.0f : 8.5f)
-                for (float z = bp.z0 + 6.0f; z < bp.z1 - 6.0f; z += along.x > 0.5f ? 8.5f : 9.0f) {
+            if (bp.x1 - bp.x0 < 40.0f || bp.z1 - bp.z0 < 40.0f)
+                continue;
+            // The side nearest the river: 0 low z, 1 high z, 2 low x, 3 high x.
+            const glm::vec2 mids[4] = {{(bp.x0 + bp.x1) * 0.5f, bp.z0}, {(bp.x0 + bp.x1) * 0.5f, bp.z1}, {bp.x0, (bp.z0 + bp.z1) * 0.5f}, {bp.x1, (bp.z0 + bp.z1) * 0.5f}};
+            int side = 0;
+            for (int k = 1; k < 4; ++k)
+                if (toRiver(mids[k]) < toRiver(mids[side]))
+                    side = k;
+            const bool edgeX = side < 2;                                  // the side runs along x
+            const glm::vec2 alongE = edgeX ? glm::vec2(1, 0) : glm::vec2(0, 1);
+            const glm::vec2 inward = side == 0 ? glm::vec2(0, 1) : side == 1 ? glm::vec2(0, -1) : side == 2 ? glm::vec2(1, 0) : glm::vec2(-1, 0);
+            const float e0 = edgeX ? bp.x0 : bp.z0, e1 = edgeX ? bp.x1 : bp.z1;
+            const glm::vec2 edge = mids[side];
+            const float depth = edgeX ? bp.z1 - bp.z0 : bp.x1 - bp.x0;
+            const float yawAlong = std::atan2(alongE.x, alongE.y);
+            // Buildings turned so their dock side (local -x) faces the river.
+            const glm::vec2 localX(std::cos(yawAlong), -std::sin(yawAlong));
+            const float yawDock = glm::dot(localX, inward) > 0.0f ? yawAlong : yawAlong + kPi;
+            const size_t firstThing = h.yards.size(), firstBuilding = h.buildings.size();
+            // The row along the river side.
+            for (float t = e0 + 3.0f; t < e1 - 10.0f;) {
+                HarbourBuilding hb;
+                hb.seed = rng.next();
+                const bool elevator = rng.chance(0.3f) && toRiver(mids[side]) < 70.0f;
+                hb.kind = elevator ? HarbourBuildingKind::Elevator : HarbourBuildingKind::Warehouse;
+                const float len = elevator ? rng.range(38.0f, 52.0f) : rng.range(18.0f, 40.0f);
+                const float deep = elevator ? rng.range(19.0f, 24.0f) : rng.range(13.0f, 18.0f);
+                if (t + len > e1 - 3.0f)
+                    break;
+                hb.halfSize = {deep * 0.5f, elevator ? rng.range(14.0f, 17.0f) : rng.range(4.0f, 6.5f), len * 0.5f};
+                const float axisPos = t + len * 0.5f;
+                hb.position = (edgeX ? glm::vec2(axisPos, edge.y) : glm::vec2(edge.x, axisPos)) + inward * (3.0f + deep * 0.5f);
+                hb.yaw = yawDock;
+                bool fits = true;
+                for (const float u : {-1.0f, 1.0f})
+                    for (const float v : {-1.0f, 0.0f, 1.0f})
+                        fits = fits && usable(bp, hb.position + inward * (u * deep * 0.5f) + alongE * (v * len * 0.5f), 0.5f);
+                if (fits)
+                    h.buildings.push_back(hb);
+                t += len + rng.range(3.0f, 9.0f);
+            }
+            // The siding behind them, and freight cars standing on it.
+            const float trackIn = 25.0f;
+            if (depth > 45.0f) {
+                const glm::vec2 a = (edgeX ? glm::vec2(e0 + 1.0f, edge.y) : glm::vec2(edge.x, e0 + 1.0f)) + inward * trackIn;
+                const glm::vec2 b = (edgeX ? glm::vec2(e1 - 1.0f, edge.y) : glm::vec2(edge.x, e1 - 1.0f)) + inward * trackIn;
+                if (usable(bp, a, 1.0f) && usable(bp, b, 1.0f) && usable(bp, (a + b) * 0.5f, 1.0f)) {
+                    h.sidings.push_back({a, b});
+                    for (float t = 6.0f; t + 6.0f < glm::length(b - a); t += 10.5f)
+                        if (rng.chance(0.5f)) {
+                            HarbourBuilding car;
+                            car.kind = HarbourBuildingKind::FreightCar;
+                            car.seed = rng.next();
+                            car.position = a + alongE * t;
+                            car.yaw = yawAlong;
+                            car.halfSize = {1.35f, 1.9f, 4.6f};
+                            h.buildings.push_back(car);
+                        }
+                }
+            }
+            // Lumber piles in the rest of the block.
+            const float pileStart = depth > 45.0f ? trackIn + 4.5f : 24.0f;
+            for (float x = bp.x0 + 6.0f; x < bp.x1 - 6.0f; x += edgeX ? 9.0f : 8.5f)
+                for (float z = bp.z0 + 6.0f; z < bp.z1 - 6.0f; z += edgeX ? 8.5f : 9.0f) {
                     const glm::vec2 at(x, z);
-                    bool dry = true;
-                    for (const glm::vec2 c : {glm::vec2(-4.5f, -4.5f), glm::vec2(4.5f, -4.5f), glm::vec2(-4.5f, 4.5f), glm::vec2(4.5f, 4.5f), glm::vec2(0, 0)})
-                        dry = dry && w.island().heightAt(at + c) > -0.4f;
-                    dry = dry && (bp.kind != BlockKind::Shore || w.island().shoreDistance(at) > 22.0f); // keep off the beach
-                    if (!dry || !rng.chance(0.78f))
+                    if (glm::dot(at - edge, inward) < pileStart)
+                        continue;
+                    if (!usable(bp, at, 4.5f) || !rng.chance(0.8f))
                         continue;
                     HarbourYardThing y;
                     y.position = at + glm::vec2(rng.range(-0.4f, 0.4f), rng.range(-0.4f, 0.4f));
-                    y.yaw = std::atan2(along.x, along.y) + rng.range(-0.03f, 0.03f);
+                    y.yaw = yawAlong + rng.range(-0.03f, 0.03f);
                     y.seed = rng.next();
                     y.shed = rng.chance(0.07f);
                     y.halfSize = y.shed ? glm::vec3(3.4f, 3.0f, 4.0f) : glm::vec3(rng.range(1.6f, 2.5f), rng.range(1.1f, 2.7f), rng.range(2.6f, 3.4f));
                     h.yards.push_back(y);
                 }
-            if (h.yards.size() - firstThing >= 4) { // the yard's bare ground, trodden and strewn with bark and sawdust
-                glm::vec4 g(1e9f, 1e9f, -1e9f, -1e9f);
-                for (size_t i = firstThing; i < h.yards.size(); ++i) {
-                    const glm::vec2 p = h.yards[i].position;
-                    g = {std::min(g.x, p.x - 6.0f), std::min(g.y, p.y - 6.0f), std::max(g.z, p.x + 6.0f), std::max(g.w, p.y + 6.0f)};
-                }
-                g = {std::max(g.x, bp.x0 + 1.0f), std::max(g.y, bp.z0 + 1.0f), std::min(g.z, bp.x1 - 1.0f), std::min(g.w, bp.z1 - 1.0f)};
-                h.yardGround.push_back(g);
+            if (h.yards.size() > firstThing || h.buildings.size() > firstBuilding || bp.kind == BlockKind::River) {
+                // The whole block is trodden mud (short of the beach), and so are the strips round it where no street runs.
+                h.yardGround.push_back({bp.x0, bp.z0, bp.x1, bp.z1});
+                const float rw = w.roadWidth();
+                // (the river side's always: no street ran along the docks then, whatever runs there later)
+                if (w.roadX(bx, bz) == RoadKind::None || side == 0)
+                    h.yardGround.push_back({bp.x0, bp.z0 - rw, bp.x1, bp.z0});
+                if (w.roadX(bx, bz + 1) == RoadKind::None || side == 1)
+                    h.yardGround.push_back({bp.x0, bp.z1, bp.x1, bp.z1 + rw});
+                if (w.roadZ(bx, bz) == RoadKind::None || side == 2)
+                    h.yardGround.push_back({bp.x0 - rw, bp.z0, bp.x0, bp.z1});
+                if (w.roadZ(bx + 1, bz) == RoadKind::None || side == 3)
+                    h.yardGround.push_back({bp.x1, bp.z0, bp.x1 + rw, bp.z1});
             }
         }
     }
@@ -564,10 +763,26 @@ void PeriodHarbour::setWorld(const World& world, redline::physics::PhysicsWorld&
             for (float x = g.x; x < g.z - 0.01f; x += 4.0f)
                 for (float z = g.y; z < g.w - 0.01f; z += 4.0f) {
                     const float x1 = std::min(x + 4.0f, g.z), z1 = std::min(z + 4.0f, g.w);
-                    const glm::vec3 c = glm::mix(glm::vec3(0.3f, 0.25f, 0.19f), glm::vec3(0.42f, 0.36f, 0.27f), r.unit());
-                    const float y = std::max(world.island().heightAt({x + 2.0f, z + 2.0f}), 0.0f) + 0.05f;
+                    // Mud: dark and churned where the wagons go, a puddle here and there, bark and sawdust lighter.
+                    const float u = r.unit();
+                    const glm::vec3 c = u < 0.06f ? glm::vec3(0.16f, 0.14f, 0.12f)
+                                      : u > 0.95f ? glm::vec3(0.36f, 0.3f, 0.22f)
+                                                  : glm::mix(glm::vec3(0.23f, 0.19f, 0.15f), glm::vec3(0.28f, 0.23f, 0.17f), r.unit());
+                    const glm::vec2 mid(x + (x1 - x) * 0.5f, z + (z1 - z) * 0.5f);
+                    const float ground = world.island().heightAt(mid);
+                    if (ground < -0.3f || world.island().shoreDistance(mid) < 18.0f) // the water, the beach
+                        continue;
+                    const float y = std::max(ground, 0.0f) + 0.05f;
                     mb.quadXZ(x, z, x1, z1, y, c, Material::Plain);
                 }
+    }
+    for (size_t i = 0; i < m_harbour.sidings.size(); ++i)
+        siding(mb, m_harbour.sidings[i].first, m_harbour.sidings[i].second, hashOf(world.settings().seed, 0x51d, i));
+    for (const HarbourBuilding& hb : m_harbour.buildings) {
+        harbourBuilding(mb, hb);
+        const float hy = hb.kind == HarbourBuildingKind::FreightCar ? 1.9f : hb.halfSize.y * (hb.kind == HarbourBuildingKind::Elevator ? 0.8f : 1.0f);
+        JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(JPH::Vec3(hb.halfSize.x, hy, hb.halfSize.z));
+        m_bodies.push_back(physics.addStatic(box, {hb.position.x, hy, hb.position.y}, glm::angleAxis(hb.yaw, glm::vec3(0, 1, 0))));
     }
     for (const HarbourYardThing& y : m_harbour.yards) {
         yardThing(mb, y);

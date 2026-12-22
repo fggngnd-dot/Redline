@@ -47,12 +47,23 @@ struct HarbourYardThing {
     bool shed = false;
     uint64_t seed = 0;
 };
+// A building on the river bank: a warehouse, a grain elevator, a freight car on a siding.
+enum class HarbourBuildingKind : uint8_t { Warehouse, Elevator, FreightCar };
+struct HarbourBuilding {
+    HarbourBuildingKind kind = HarbourBuildingKind::Warehouse;
+    glm::vec2 position{0.0f};
+    float yaw = 0.0f;         // its long way (local z)
+    glm::vec3 halfSize{0.0f}; // across, high, along
+    uint64_t seed = 0;
+};
 struct Harbour {
     glm::vec2 mouth{0.0f}, out{0.0f}; // the river's mouth, and the way out into the lake
     std::vector<HarbourPier> piers;
     std::vector<HarbourShip> ships;
     std::vector<HarbourYardThing> yards;
     std::vector<glm::vec4> yardGround; // each yard's trodden ground (x0, z0, x1, z1)
+    std::vector<HarbourBuilding> buildings;
+    std::vector<std::pair<glm::vec2, glm::vec2>> sidings; // railway track along the warehouses (from, to)
     bool valid() const { return !piers.empty(); }
 };
 
