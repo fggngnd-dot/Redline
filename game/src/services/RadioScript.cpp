@@ -350,7 +350,8 @@ std::string crimeCall(const std::string& what, const std::string& place, const S
 std::string descriptionUpdate(const SuspectDescription& d, float time, uint32_t seed)
 {
     std::string out = pick(mix(seed, 41), {"All units, updated description.", "All units, be advised. Updated suspect information.",
-                                           "Update on the suspect."});
+                                           "Update on the suspect.", "More on the suspect, from witnesses.",
+                                           "Units, we've got a better description.", "Callers are adding to the description."});
     for (const std::string& part : {describeSuspect(d, time, seed), describeVehicle(d, time, seed), describeMovement(d, time, seed)})
         if (!part.empty())
             out += " " + part;

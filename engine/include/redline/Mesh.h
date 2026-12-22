@@ -56,6 +56,11 @@ enum class Material : uint32_t {
                   // uv.x = thickness (m); uv.y = 0 the top, 1 a broken edge, 2 a pancake
     Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
                   // that catches the sky and lights. Colour darkens it where the lids shade it
+    Gem = 28,     // a gemstone (GemProject): flat facets that flash with fire (each colour bent its own way)
+                  // and brilliance, lit from inside by whatever light falls on it. Colour = the body colour
+                  // (or MeshInstance::params rgb if set). uv.x = optics: 0 clear faceted, 1 included
+                  // faceted, 2 opaque polished, 3 opal play of colour, 4 star stone, 5 cat's eye, 6 pearl,
+                  // 7 banded, 8 glittering (aventurine, sunstone), 9 labradorite flash. uv.y = refractive index
     Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
                   // directions in the world (no UVs; for things that don't move), lichen-spotted,
                   // mossy on top by MeshInstance params.x (0..1). Colour multiplies it
@@ -65,6 +70,11 @@ enum class Material : uint32_t {
                   // copies drawn with MeshInstance params.w flag 8192 are fur shells, pushed out
                   // along the normal by params.x (0..1) of the length, showing only the hairs that
                   // reach that high. Colour = the coat's
+    Neon = 29,    // a neon sign's glass tube (redline/Neon.h): glows its gas's colour, flickers by its
+                  // state. Colour = linear glow colour x brightness (not sRGB: may go over 1).
+                  // uv.x = state (0..7) + 8 blockout-painted + 16 phosphor-coated + seed (0..1);
+                  // uv.y = blink code (neon::blinkCode, whole number); layer = -(1 + tube radius x 10).
+                  // MeshInstance params.x = how much of the sign is switched on (hours x grid power)
 };
 
 // Fur's length rides in Vertex::layer (see Material::Fur).
@@ -146,6 +156,7 @@ struct Cluster {
     uint32_t firstIndex = 0;              // into the mesh's index buffer
     uint32_t indexCount = 0;              // 3 per triangle
 };
+static_assert(sizeof(Cluster) == 40, "the Direct3D 12 culling shader's cluster layout assumes 40 bytes");
 // Neighbouring clusters under one sphere: one test skips (or keeps) them all.
 struct ClusterGroup {
     glm::vec3 center{0.0f};

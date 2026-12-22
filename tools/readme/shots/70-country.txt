@@ -1,0 +1,5 @@
+@section The island of Kaskaw
+ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from the shared tree library | --nopeople --notraffic --player-at -3698 -2450 45 --camera -3698 268 -2450 45 -2 --hour 12.5
+kaskaw-point | Kaskaw Point Nuclear Generating Station | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --hour 12.5
+country-road | A country road at golden hour | --time 1 --player-at 946 4600 0 --camera 946 18 4700 0 -4
+skyline-from-afar | Shy Town from the west at golden hour: the Loop, the neighbourhoods, the farmland | --time 1 --nopeople --camera -3000 700 -2000 111 -9

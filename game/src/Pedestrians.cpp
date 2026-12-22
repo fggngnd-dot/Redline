@@ -278,6 +278,7 @@ float windChill(float tempC, float windMs)
 
 DressTier dressTierFor(float feelsLikeC)
 {
+    if (feelsLikeC >= 29.0f) return DressTier::Hot;
     if (feelsLikeC >= 18.0f) return DressTier::Warm;
     if (feelsLikeC >= 10.0f) return DressTier::Mild;
     if (feelsLikeC >= 2.0f) return DressTier::Cool;
@@ -303,16 +304,29 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
     if (t <= int(DressTier::Mild)) {
         if (t == int(DressTier::Mild))
             c.shorts = false;
+        if (t == int(DressTier::Hot) && !uniform) {
+            // Summer S10: a muggy Shy Town afternoon. Jackets come off and get
+            // carried or left at home, tees and shorts everywhere (a few stay in
+            // jeans: office workers, the cautious, the vain), long hair goes up.
+            if (c.wearsJacket && rng.chance(0.85f))
+                c.wearsJacket = false;
+            if (!c.wearsJacket)
+                c.shortSleeves = c.shortSleeves || rng.chance(0.8f);
+            c.shorts = c.shorts || rng.chance(0.55f);
+            c.boots = false;
+            if (c.hairLength > 0.6f && rng.chance(0.5f))
+                c.hairLength = 0.45f;
+        }
         return;
     }
     c.shorts = false;
     c.shortSleeves = false;
     // How many layers by tier: chance of a proper coat, hat, scarf, gloves, boots.
-    const float pCoat[] = {0, 0, 0.35f, 0.9f, 1.0f};
-    const float pHat[] = {0, 0, 0.12f, 0.55f, 0.88f};
-    const float pScarf[] = {0, 0, 0.15f, 0.45f, 0.8f};
-    const float pGloves[] = {0, 0, 0.05f, 0.55f, 0.95f};
-    const float pBoots[] = {0, 0, 0.1f, 0.55f, 0.85f};
+    const float pCoat[] = {0, 0, 0, 0.35f, 0.9f, 1.0f}; // by tier: hot, warm, mild, cool, cold, bitter
+    const float pHat[] = {0, 0, 0, 0.12f, 0.55f, 0.88f};
+    const float pScarf[] = {0, 0, 0, 0.15f, 0.45f, 0.8f};
+    const float pGloves[] = {0, 0, 0, 0.05f, 0.55f, 0.95f};
+    const float pBoots[] = {0, 0, 0, 0.1f, 0.55f, 0.85f};
     const float older = l.older ? 0.15f : 0.0f; // older people wrap up more
     if (uniform) {
         // Winter issue: a closed duty coat in the uniform's own colour, gloves,
@@ -412,6 +426,10 @@ PedestrianStats PedestrianSystem::stats() const
     using S = Pedestrian::State;
     PedestrianStats s;
     for (const auto& p : m_people) {
+        if (p->seatedIn) { // in the traffic, counted apart
+            ++s.seated;
+            continue;
+        }
         ++s.total;
         switch (p->state) {
         case S::Walking: case S::Idle: ++s.walking; break;
@@ -432,8 +450,8 @@ PedestrianStats PedestrianSystem::stats() const
 void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
 {
     for (const auto& p : m_people) {
-        if (p->hidden || p->riding || p->state == Pedestrian::State::Carried)
-            continue;
+        if (p->hidden || p->riding || p->seatedIn || p->state == Pedestrian::State::Carried)
+            continue; // (people sitting in cars move with them: the car is the obstacle)
         TrafficObstacle o;
         o.position = {p->position.x, p->position.z};
         if (p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll) {
@@ -558,12 +576,17 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 activeResidents.push_back(o->resident);
     const float busy = std::clamp(w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
     const int target = std::max(2, int(float(maxPeople) * busy));
-    if (int(m_people.size()) >= target)
+    // (People sitting in the traffic don't count: they come with their cars.)
+    int seated = 0;
+    for (const auto& p : m_people)
+        seated += p->seatedIn ? 1 : 0;
+    auto onStreet = [&] { return int(m_people.size()) - seated; };
+    if (onStreet() >= target)
         return;
     const int reach = int(range / w.pitch());
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
-    for (int attempt = 0; attempt < (initial ? 600 : 6) && int(m_people.size()) < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? 600 : 6) && onStreet() < target; ++attempt) {
         Random rng(hashOf(++m_rng, 4242));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))
@@ -814,7 +837,7 @@ void PedestrianSystem::acknowledge(Pedestrian& p, const glm::vec3& player, bool 
     }
 }
 
-uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
+uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look, float seat)
 {
     auto pp = std::make_unique<Pedestrian>();
     Pedestrian& p = *pp;
@@ -830,10 +853,48 @@ uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look
     p.postYaw = yaw;
     p.state = Pedestrian::State::Idle;
     p.loco.phase = 0.0f;
+    if (seat >= 0.0f) {
+        p.seatHeight = seat;
+        p.sitBlend = 1.0f;
+        p.activity = motion::Activity::Sit;
+        p.activityBlend = 1.0f;
+    }
     pose(p, 0.0f);
     p.previousBones = p.bones;
     m_people.push_back(std::move(pp));
     return p.id;
+}
+
+Pedestrian* PedestrianSystem::spawnSeated(int look, uint32_t car, int seatIndex, const glm::vec3& hips,
+                                          const glm::quat& rotation, const HumanoidPose& pose)
+{
+    auto pp = std::make_unique<Pedestrian>();
+    Pedestrian& p = *pp;
+    p.id = m_nextId++;
+    p.seed = hashOf(p.id, 0x5EA7ull);
+    const auto& looks = pedLooks();
+    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+    p.state = Pedestrian::State::Seated;
+    p.hidden = true;
+    p.seatedIn = car;
+    p.seat = uint8_t(seatIndex);
+    seat(p, hips, rotation, pose);
+    p.previousBones = p.bones;
+    m_people.push_back(std::move(pp));
+    return m_people.back().get();
+}
+
+void PedestrianSystem::seat(Pedestrian& p, const glm::vec3& hips, const glm::quat& rotation, const HumanoidPose& pose)
+{
+    // poseToWorld stands the body on its feet: put the feet where the hips land in the seat.
+    const HumanoidRig& rig = rigOf(p);
+    const glm::vec3 feet = hips - rotation * rig.restJoint(Pelvis);
+    rig.poseToWorld(pose, feet, rotation, p.bones);
+    p.position = feet;
+    const glm::vec3 f = rotation * glm::vec3(0, 0, 1);
+    p.yaw = std::atan2(f.x, f.z);
+    p.velocity = glm::vec2(0.0f);
 }
 
 void PedestrianSystem::removeStaff(uint32_t id)
@@ -1465,7 +1526,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
     for (const Disturbance& d : all)
         for (auto& p : m_people) {
-            if (d.onlyFor != 0 && p->id != d.onlyFor)
+            if ((d.onlyFor != 0 && p->id != d.onlyFor) || p->seatedIn)
                 continue;
             const float dist = glm::length(p->position - d.position);
             if (dist < d.radius && !(d.kind == K::Panic && glm::length(p->position - d.position) < 0.1f))
@@ -1887,6 +1948,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.stateTime = 0.0f;
             }
             break;
+        case S::Seated: // (never here: seated people are hidden, placed by vehicles/Occupants)
+            break;
         case S::Fighting:
         case S::Watching:
         case S::Responding: {
@@ -2289,6 +2352,22 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     default:
         break;
+    }
+    if (hunch > 0.01f && (p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross ||
+                          (p.state == S::Idle && p.activity == motion::Activity::None && p.seatHeight < 0.0f))) {
+        // Winter look: hunched against the cold. Not someone busy with their hands
+        // (a phone, a prop, a job): just the arms then.
+        const bool handsBusy = heldProp(p) != motion::Prop::None || (p.state == S::Idle && p.seed % 3 != 0 && !p.stationed);
+        const glm::vec2 left{std::cos(p.yaw), -std::sin(p.yaw)};
+        const float windSide = glm::dot(left, windDir); // blowing toward their left = coming from the right: +
+        // Not everyone feels it alike: some tough it out upright.
+        const float own = 0.55f + 0.45f * float((p.seed >> 3) % 7u) / 6.0f;
+        HumanoidPose cold = pose;
+        bundleUp(cold, hunch * own, windSide, (p.seed >> 5) % 3u != 0u);
+        if (handsBusy)
+            for (int b : {int(UpperArmL), int(ForeArmL), int(UpperArmR), int(ForeArmR)})
+                cold.local[size_t(b)] = pose.local[size_t(b)];
+        pose = cold;
     }
     if (heldProp(p) == motion::Prop::Umbrella)
         holdUmbrella(pose, p.loco.time);

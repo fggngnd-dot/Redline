@@ -17,6 +17,10 @@
 // Run RedlineLookChecks; non-zero exit if any check failed.
 
 #include "Clutter.h"
+#include "HolidayDecor.h"
+#include "PorchFlags.h"
+#include "weather/Holidays.h"
+#include "weather/SunPath.h"
 #include "Streets.h"
 #include "Weather.h"
 #include "World.h"
@@ -311,6 +315,123 @@ int main()
         check(field.cellCount() > 40, "cells built all round the camera", double(field.cellCount()));
         check(field.looseTravel() > 2.0f, "the wind blows loose paper and cups along", field.looseTravel());
         check(worstY < 3.0f, "loose pieces stay at street level", worstY);
+
+        // Autumn S11: leaves coming off the street trees at the peak of the drop.
+        sandbox::ClutterField autumn(false);
+        autumn.setAutumn(0.8f, 0.5f, 0.9f, 0.6f, 0.8f, 0.0f);
+        int mostInAir = 0;
+        float t2 = 0.0f;
+        for (int i = 0; i < 60 * 40; ++i, t2 += 1.0f / 60.0f) {
+            autumn.update(world, spawn, t2, 1.0f / 60.0f, i == 0 ? 1000 : 2);
+            mostInAir = std::max(mostInAir, autumn.leavesInAir());
+        }
+        const int landed = int(autumn.leafCount()) - autumn.leavesInAir();
+        std::printf("  forty seconds of leaf fall: %zu leaves, %d in the air at most, %d down, %.1f m skittered\n", autumn.leafCount(), mostInAir,
+                    landed, double(autumn.leafTravel()));
+        check(mostInAir > 10, "leaves flutter down round the camera", double(mostInAir));
+        check(landed > 5, "they land and lie a while", double(landed));
+        check(int(autumn.leafCount()) <= sandbox::ClutterField::kMaxLeaves, "never more than the cap", double(autumn.leafCount()));
+        sandbox::ClutterField none(false);
+        none.setAutumn(0.0f, 0.0f, 0.9f, 0.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 60 * 10; ++i)
+            none.update(world, spawn, float(i) / 60.0f, 1.0f / 60.0f, i == 0 ? 1000 : 2);
+        check(none.leafCount() == 0, "no leaves in summer or under bare trees", double(none.leafCount()));
+    }
+
+    std::printf("Holiday decorations (S12)\n");
+    {
+        // A street of houses near the start.
+        const sandbox::World world{sandbox::WorldSettings{}};
+        glm::vec3 spawn, look;
+        world.findSpawn(spawn, look);
+        glm::vec3 at = spawn;
+        bool found = false;
+        for (int r = 0; r < 30 && !found; ++r)
+            for (int dz = -r; dz <= r && !found; ++dz)
+                for (int dx = -r; dx <= r && !found; ++dx) {
+                    const int bx = world.blockX(spawn.x) + dx, bz = world.blockZ(spawn.z) + dz;
+                    const sandbox::BlockPlan plan = world.planBlock(bx, bz);
+                    int houses = 0;
+                    for (const sandbox::Lot& l : plan.lots)
+                        houses += l.house ? 1 : 0;
+                    if (houses >= 6 && plan.coastTown == sandbox::CoastTown::None) {
+                        const glm::vec2 c = world.blockMin(bx, bz) + glm::vec2(world.settings().blockSize * 0.5f);
+                        at = glm::vec3(c.x, 0.0f, c.y);
+                        found = true;
+                    }
+                }
+        check(found, "a street of houses to look at", found ? 1.0 : 0.0);
+        std::printf("  houses round %.0f %.0f\n", double(at.x), double(at.z));
+        using namespace sandbox::weather;
+        const float sunset = sunsetHour(354.0f);
+        sandbox::HolidayDecor dec(false);
+        dec.update(world, at, float(dayOfYearOf({2026, 12, 20})), 100000);
+        const sandbox::HolidayDecor::Counts c = dec.counts();
+        std::printf("  20 December: %d houses decorated, %d strings, %d bulbs, %d wreaths, %d snowmen; lit at 17:30: %d\n", c.houses, c.lightStrings,
+                    c.bulbs, c.wreaths, c.snowmen, dec.bulbsLit(17.5f, sunset));
+        check(c.houses > 10 && c.bulbs > 500 && c.wreaths > 3, "Christmas lights on most houses", double(c.houses));
+        check(dec.bulbsLit(14.0f, sunset) == 0 && dec.bulbsLit(17.5f, sunset) > 300, "off by day, lit at dusk", double(dec.bulbsLit(17.5f, sunset)));
+        check(dec.bulbsLit(3.0f, sunset) < dec.bulbsLit(21.0f, sunset) / 4, "most off in the small hours", double(dec.bulbsLit(3.0f, sunset)));
+        sandbox::HolidayDecor oct(false);
+        oct.update(world, at, float(dayOfYearOf({2027, 10, 28})), 100000);
+        const sandbox::HolidayDecor::Counts h = oct.counts();
+        std::printf("  28 October: %d houses, %d pumpkins, %d jack-o'-lanterns\n", h.houses, h.pumpkins, h.lanterns);
+        check(h.pumpkins > 10 && h.lanterns > 3 && h.wreaths == 0, "pumpkins and jack-o'-lanterns, no wreaths yet", double(h.pumpkins));
+        sandbox::HolidayDecor jul(false);
+        jul.update(world, at, float(dayOfYearOf({2027, 7, 15})), 100000);
+        check(jul.counts().houses == 0, "nothing up in mid July", double(jul.counts().houses));
+        std::printf("  20 December: %d window candles; 28 October: %d autumn porches\n", c.candles, h.autumnPorches);
+        check(c.candles > 20, "electric candles in the front windows at Christmas", double(c.candles));
+        check(h.autumnPorches > 3, "mums, straw bales and corn stalks on autumn porches", double(h.autumnPorches));
+        // Hanukkah 2026 (first night 4 December): a menorah with one more bulb each night.
+        int litNight2 = 0, litNight6 = 0, menorahs = 0;
+        for (int night : {2, 6}) {
+            sandbox::HolidayDecor hk(false);
+            hk.update(world, at, float(dayOfYearOf({2026, 12, 4})) + float(night - 1), 100000);
+            menorahs = std::max(menorahs, hk.counts().menorahs);
+            (night == 2 ? litNight2 : litNight6) = hk.counts().menorahs ? hk.counts().menorahLit / hk.counts().menorahs : 0;
+        }
+        std::printf("  Hanukkah: %d menorahs here, %d lit on the 2nd night, %d on the 6th (with the shamash)\n", menorahs, litNight2, litNight6);
+        check(menorahs == 0 || (litNight2 == 3 && litNight6 == 7), "the menorah: one more light each night, and the shamash", double(litNight6));
+        // Lunar New Year in the Lantern Quarter: red lanterns under the eaves.
+        glm::vec3 quarter{0.0f};
+        bool inQuarter = false;
+        for (float z = -9000.0f; z < 9000.0f && !inQuarter; z += 60.0f)
+            for (float x = -9000.0f; x < 9000.0f && !inQuarter; x += 60.0f) {
+                const sandbox::District* d = world.districtAt({x, z});
+                if (d && !std::strcmp(d->id, "lantern")) {
+                    inQuarter = true;
+                    quarter = {x, 0.0f, z};
+                }
+            }
+        if (inQuarter) {
+            sandbox::HolidayDecor lny(false);
+            lny.update(world, quarter, float(dayOfYearOf(lunarNewYear(2027))) + 1.0f, 100000);
+            if (std::getenv("LNY_DEBUG")) {
+                const sandbox::BlockPlan pl = world.planBlock(world.blockX(quarter.x + 60.0f), world.blockZ(quarter.z + 60.0f));
+                std::printf("  plan %.1f %.1f %.1f %.1f lots %zu coast %d\n", double(pl.x0), double(pl.z0), double(pl.x1), double(pl.z1), pl.lots.size(), int(pl.coastTown));
+                for (size_t i = 0; i < pl.lots.size() && i < 6; ++i)
+                    std::printf("   lot %.1f %.1f %.1f %.1f house %d util %d place %d\n", double(pl.lots[i].x0), double(pl.lots[i].z0), double(pl.lots[i].x1),
+                                double(pl.lots[i].z1), int(pl.lots[i].house), int(pl.lots[i].utility), int(pl.lots[i].place));
+            }
+            std::printf("  Lunar New Year round %.0f %.0f: %d red lanterns\n", double(quarter.x), double(quarter.z), lny.counts().redLanterns);
+            sandbox::HolidayDecor summer(false);
+            summer.update(world, quarter, float(dayOfYearOf({2027, 7, 15})), 100000);
+            check(lny.counts().redLanterns > summer.counts().redLanterns * 2 && summer.counts().redLanterns > 0,
+                  "red lanterns along the Lantern Quarter's shopfronts for the New Year, a few all year", double(lny.counts().redLanterns));
+        } else {
+            std::printf("  (no Lantern Quarter found)\n");
+        }
+
+        // Flags on the houses: more for the Fourth, and the near ones are cloth.
+        sandbox::PorchFlags fourth, feb;
+        fourth.headless();
+        feb.headless();
+        fourth.update(world, at + glm::vec3(0.0f, 2.0f, 0.0f), float(dayOfYearOf({2027, 7, 4})), 0.1f, 100000, {4.0f, 0.0f, 2.0f}, 0.0f);
+        feb.update(world, at + glm::vec3(0.0f, 2.0f, 0.0f), float(dayOfYearOf({2027, 2, 10})), 0.1f, 100000, {4.0f, 0.0f, 2.0f}, 0.0f);
+        std::printf("  flags: %zu out on the Fourth (%d as cloth), %zu in February\n", fourth.flagCount(), fourth.clothCount(), feb.flagCount());
+        check(fourth.flagCount() > feb.flagCount() * 2 && feb.flagCount() > 0, "flags out for the Fourth, a few all year", double(fourth.flagCount()));
+        check(fourth.clothCount() > 0 && fourth.clothCount() <= sandbox::PorchFlags::kMaxCloth, "the near ones fly as cloth", double(fourth.clothCount()));
     }
 
     std::printf("Light bar wash\n");

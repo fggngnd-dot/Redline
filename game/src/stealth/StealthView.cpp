@@ -118,18 +118,6 @@ redline::MeshData buildCamera(bool led)
     return std::move(mb.data());
 }
 
-Rgba alertColour(Alert a, float meter)
-{
-    switch (a) {
-    case Alert::Unaware: return {0.92f, 0.92f, 0.92f, 0.85f};
-    case Alert::Suspicious: return {1.0f, 0.86f, 0.32f, 0.95f};
-    case Alert::Investigating: return {1.0f, 0.56f, 0.12f, 1.0f};
-    case Alert::Alerted: return {0.95f, 0.16f, 0.12f, 1.0f};
-    }
-    (void)meter;
-    return Rgba::white();
-}
-
 } // namespace
 
 StealthView::StealthView()
@@ -172,83 +160,18 @@ void StealthView::draw(const Simulation& sim, const glm::vec3& viewPos, float ti
     }
 }
 
-void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj,
-                          const glm::vec3& viewPos, bool hidden)
+void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& /*viewProj*/,
+                          const glm::vec3& /*viewPos*/, bool hidden)
 {
     if (hidden || size.x <= 0 || !m_hudReady)
         return;
     const Stealth& st = sim.stealth();
     m_hud.append(renderer.overlay);
     const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
-    const glm::vec2 centre{W * 0.5f, H * 0.5f};
 
-    // --- Detection meters over heads (and arrows round the edge for anyone off screen).
-    for (const auto& [id, w] : st.watchers()) {
-        if (w.meter < 0.02f && w.state == Alert::Unaware)
-            continue;
-        glm::vec3 head;
-        if (w.camera) {
-            const auto& cams = st.cameras();
-            const size_t i = size_t(id & ~kCameraId);
-            if (i >= cams.size())
-                continue;
-            head = cams[i].position + glm::vec3(0.0f, 0.35f, 0.0f);
-        } else {
-            const Pedestrian* p = nullptr;
-            for (const auto& pp : sim.pedestrians().people())
-                if (pp->id == id)
-                    p = pp.get();
-            if (!p)
-                continue;
-            head = p->bones[redline::physics::Head].position + glm::vec3(0.0f, 0.42f, 0.0f);
-        }
-        const float dist = glm::length(head - viewPos);
-        if (dist > 90.0f)
-            continue;
-        const Rgba col = alertColour(w.state, w.meter);
-        const glm::vec4 clip = viewProj * glm::vec4(head, 1.0f);
-        const bool front = clip.w > 0.1f;
-        glm::vec2 s{0.0f};
-        if (front)
-            s = {(clip.x / clip.w * 0.5f + 0.5f) * W, (1.0f - (clip.y / clip.w * 0.5f + 0.5f)) * H};
-        const bool onScreen = front && s.x > 20.0f && s.x < W - 20.0f && s.y > 20.0f && s.y < H - 20.0f;
-        if (onScreen) {
-            const float r = std::clamp(26.0f * u * (12.0f / std::max(dist, 6.0f)), 11.0f * u, 24.0f * u);
-            // A filling arc (bottom up, both sides), a dark backing, and the glyph.
-            m_hud.disc(s, r + 3.0f * u, Rgba::black(0.35f));
-            m_hud.ring(s, r, 3.2f * u, Rgba::white(0.16f));
-            const float fill = std::clamp(w.meter, 0.0f, 1.0f);
-            if (fill > 0.001f) {
-                const float a0 = kPi * 0.5f, span = kPi * fill;
-                m_hud.arc(s, r - 1.6f * u, r + 1.6f * u, a0 - span, a0 + span, col);
-            }
-            const char* glyph = w.state == Alert::Alerted ? "!" : w.state == Alert::Unaware ? "" : "?";
-            if (*glyph) {
-                const float th = r * 1.25f;
-                m_hud.shadowedText(glyph, {s.x, s.y + th * 0.36f}, th, col, redline::TextAlign::Center);
-            }
-            if (w.camera && w.meter > 0.05f)
-                m_hud.shadowedText("CAMERA", {s.x, s.y - r - 6.0f * u}, 14.0f * u, col.withAlpha(0.9f), redline::TextAlign::Center);
-        } else if (w.meter > 0.08f) {
-            // Off screen: a wedge on a ring round the middle of the screen, pointing toward them.
-            glm::vec2 dir = front ? s - centre : centre - s;
-            if (!front) {
-                const glm::vec2 flat{clip.x, -clip.y};
-                dir = glm::length(flat) > 1e-3f ? -flat : glm::vec2(0.0f, 1.0f);
-            }
-            if (glm::length(dir) < 1e-3f)
-                dir = {0.0f, 1.0f};
-            dir = glm::normalize(dir);
-            const float R = std::min(W, H) * 0.36f;
-            const glm::vec2 tip = centre + dir * (R + 18.0f * u), side{-dir.y, dir.x};
-            const glm::vec2 b0 = centre + dir * R + side * (13.0f * u), b1 = centre + dir * R - side * (13.0f * u);
-            m_hud.triangle(b0, b1, tip, Rgba::black(0.4f));
-            const float f = std::clamp(w.meter, 0.15f, 1.0f);
-            m_hud.triangle(centre + dir * R + side * (11.0f * u * f), centre + dir * R - side * (11.0f * u * f),
-                           centre + dir * (R + 16.0f * u * f), col);
-        }
-    }
-
+    // No meters or symbols over people's heads (vvslov, 12-20 playtest): who is
+    // noticing Teo shows only as the yellow hue at the edge of the screen on the
+    // side they stand (hud/Hud.cpp gatherThreats reads the same watchers).
     // --- How visible you are: the eye (bottom left, above the cores).
     const float vis = st.hidden() ? 0.0f : std::clamp(st.visibility(), 0.0f, 1.3f);
     m_shownVisibility += (vis - m_shownVisibility) * 0.15f;
@@ -299,6 +222,8 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
         prompt = sim.city().prompt(); // the impound gate (city/)
     if (prompt.empty())
         prompt = sim.boatPrompt();    // a boat alongside (water/)
+    if (prompt.empty())
+        prompt = sim.bikePrompt();    // a bike within reach (bikes/)
     if (prompt.empty())
         prompt = sim.excavatorPrompt(); // an excavator's cab door (city/Excavators.cpp)
     if (!prompt.empty()) {

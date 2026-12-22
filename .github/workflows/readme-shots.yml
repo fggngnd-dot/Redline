@@ -1,8 +1,9 @@
-# Keeps the screenshots at the top of README.md current: every day (and on
-# demand, or when the shot list changes) it builds main on Linux, draws the
-# shots in tools/readme/shots.txt with software OpenGL, and commits them back
-# to main if any changed. Pushes made with GITHUB_TOKEN don't start other
-# workflows, so this never loops.
+# Keeps the screenshots in README.md current: every day (and on demand, or when
+# a shot list changes) it builds main on Linux, draws every shot in
+# tools/readme/shots/*.txt with software OpenGL (split over several runners),
+# and commits the pictures back to main if any changed. Pushes made with
+# GITHUB_TOKEN don't start other workflows, so this never loops.
+# How to add a shot: docs/README-SHOTS.md.
 name: README shots
 
 on:
@@ -13,17 +14,26 @@ on:
     branches: [main]
     paths: ["tools/readme/**", ".github/workflows/readme-shots.yml"]
 
+# One run at a time; a newer one waits rather than cancelling the run that's
+# drawing (several threads add shots within minutes of each other).
 concurrency:
   group: readme-shots
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
+env:
+  SHARDS: 6
+
 jobs:
-  shots:
+  draw:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,38 +47,61 @@ jobs:
         uses: actions/cache@v4
         with:
           path: out/build/unix-release/bin/assets
-          key: assets-linux-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake', 'cmake/Voices.cmake') }}
+          key: assets-linux-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake') }}
           restore-keys: assets-linux-
       - name: Configure
-        run: cmake --preset unix-release -DREDLINE_DOWNLOAD_VOICES=OFF
+        run: cmake --preset unix-release
       - name: Build
         run: cmake --build out/build/unix-release --target RedlineSandbox
-      - name: Draw the shots
-        run: tools/readme/render_shots.sh out/build/unix-release/bin 2
+      - name: Draw this shard's shots
+        run: |
+          rm -rf docs/screenshots/latest && mkdir -p docs/screenshots/latest
+          tools/readme/render_shots.sh out/build/unix-release/bin 2 ${{ matrix.shard }}/$SHARDS
+      - name: Upload them
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.shard }}
+          path: docs/screenshots/latest/*.jpg
+          if-no-files-found: ignore
+
+  commit:
+    needs: draw
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Collect the shots
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shots-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/shots
       - name: Commit them if they changed
         run: |
-          # Drawing takes an hour and main moves on meanwhile, so rather than
+          # Drawing takes a while and main moves on meanwhile, so rather than
           # rebase (README.md conflicts), put the pictures on the latest main
-          # and rewrite the gallery there.
-          keep="$(mktemp -d)"; cp -r docs/screenshots/latest/. "$keep/"
+          # and rewrite the gallery there. A shot that failed to draw keeps
+          # yesterday's picture; a shot taken off every list is deleted.
+          keep="${{ runner.temp }}/shots"
+          ls "$keep" 2>/dev/null | sed 's/^/drawn: /' || true
           for i in 1 2 3 4 5; do
             git fetch -q origin main
             git reset -q --hard origin/main
-            mkdir -p docs/screenshots/latest && cp -r "$keep/." docs/screenshots/latest/
+            mkdir -p docs/screenshots/latest
+            if [ -d "$keep" ]; then cp "$keep"/*.jpg docs/screenshots/latest/ 2>/dev/null || true; fi
+            python3 tools/readme/shots.py prune
             tools/readme/render_shots.sh --readme-only
-            git add docs/screenshots/latest README.md
+            python3 tools/readme/check_images.py
+            git add -A docs/screenshots/latest README.md
             if git diff --cached --quiet -- docs/screenshots/latest; then
               echo "No picture changed."; exit 0
             fi
-            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com"               commit -q -m "README: current screenshots [skip ci]"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "README: current screenshots [skip ci]"
             git push origin HEAD:main && exit 0
             echo "main moved while committing; trying again"; sleep 15
           done
           exit 1
-      - name: Upload the shots
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: readme-shots
-          path: docs/screenshots/latest
-          if-no-files-found: ignore

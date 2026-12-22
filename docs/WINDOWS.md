@@ -141,6 +141,8 @@ and copy the console text into the chat.
 - [ ] Settings → Graphics → *Ray-traced shading (experimental)*: the console says **Ray tracing available (DXR 1.1)**; shade under parked cars, in doorways and under awnings gets deeper and stays put when you turn the camera (screen-space AO fades at screen edges). Note the frame-rate cost.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Virtual geometry G1 (clusters): ~ → DEBUG → *Performance stats* shows a **Clusters** line (how many pieces of the city were drawn, skipped off screen, facing away or hidden, and the triangles saved). ~ → STRESS TESTS → turn *Cluster culling* off and on downtown: nothing may pop, flicker or show holes, only the triangle count and FPS change. Note the FPS both ways (`--no-clusters` turns it off from the start).
+- [ ] Virtual geometry G2 (GPU cluster culling, on by default): *Performance stats* shows a **GPU clusters** line (pieces drawn in the first and second pass, skipped off screen, facing away or hidden). Spin the camera fast round a street corner and run out from behind a building: nothing may be missing for a frame (no holes or late pop-in of walls or road). ~ → STRESS TESTS → *GPU cluster culling* off = the CPU culls instead: same picture; note the FPS and the GPU **scene** time both ways (`--no-gpu-culling` starts with it off).
+- [ ] Neon signs (`tools/windows/17-neon-wall.bat`, or ~ → WORLD → *Neon wall here*): at night on a wet street the wall at the end of the block shows glowing glass tubes in their colours (not washed white), a gold marquee with two rows of chasing bulbs, a red "NO" that mostly stays dark and struggles on in fits (with a faint electric fizz), a flickering Q in LIQUORS, a dead W in PAWN (pale glass, unlit), a buzzing EAT (walk up close: a thin transformer buzz). The wet road in front carries long coloured streaks of each sign. Walk 100 m away: the letters stay readable lines of light, they don't break up into dots. Note the FPS with the wall in view.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
 
@@ -148,7 +150,7 @@ and copy the console text into the chat.
 - [ ] Crash demo (`2-crash-demo.bat`): cars crumple, panels hang off, smoke rises.
 - [ ] Blackout (`3-blackout-night.bat`): the district's windows and street lights go out, then come back.
 - [ ] Police dog (`4-police-k9.bat`): hide, wait; the K9 unit arrives and the handler talks on the radio.
-- [ ] Police radio voice sounds natural (Piper voices); subtitles with **O**.
+- [ ] Police radio calls show as subtitles over real radio key-up, static and squelch (no synthetic voices); call log with **O**.
 - [ ] HUD (`5-hud-test.bat`): bars top left, stars and money top right, compass, minimap, edge glows, damage arrows.
 - [ ] Reflections: parked cars, shop windows and wet streets mirror the buildings and street around them (not just the sky). The dev menu (~) DEBUG > *Scene probe* turns it off to compare; the stats show "Reflection probe: N faces" and the GPU line a "reflection probe" time.
 - [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.

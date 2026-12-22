@@ -50,6 +50,8 @@ add_library(RedlineGame STATIC
     src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
+    src/motion/ClimbAboard.cpp
+    src/motion/ClimbAboard.h
     src/motion/GetUp.cpp
     src/motion/GetUp.h
     src/motion/Motion.cpp
@@ -115,6 +117,7 @@ add_library(RedlineGame STATIC
     src/ShyTown.cpp
     src/ShyTown.h
     src/Signs.cpp
+    src/NeonDemo.cpp
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp
@@ -141,6 +144,10 @@ add_library(RedlineGame STATIC
     src/trees/TreeField.cpp
     src/trees/TreeField.h
     src/Clutter.cpp
+    src/HolidayDecor.cpp
+    src/PorchFlags.cpp
+    src/PorchFlags.h
+    src/HolidayDecor.h
     src/memory/Memory.cpp
     src/memory/Memory.h
     src/memory/Social.cpp
@@ -178,6 +185,18 @@ add_library(RedlineGame STATIC
     src/HumanDetail.cpp
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
+    src/weather/SunPath.cpp
+    src/weather/SunPath.h
+    src/weather/Holidays.cpp
+    src/weather/Holidays.h
+    src/weather/FlagCloth.cpp
+    src/weather/FlagCloth.h
+    src/weather/CarSnow.cpp
+    src/weather/CarSnow.h
+    src/weather/Fireworks.cpp
+    src/weather/Fireworks.h
+    src/weather/FireworksView.cpp
+    src/weather/FireworksView.h
     src/weather/WeatherSystem.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
@@ -189,6 +208,16 @@ add_library(RedlineGame STATIC
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatDeck.cpp
+    src/MeshPack.cpp
+    src/water/BoatDeck.h
+    src/bikes/BikeAudio.cpp
+    src/bikes/BikeAudio.h
+    src/bikes/BikeMeshes.cpp
+    src/bikes/BikeMeshes.h
+    src/bikes/BikeSim.cpp
+    src/bikes/Bikes.cpp
+    src/bikes/Bikes.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
     src/water/BoatSpray.cpp
@@ -221,6 +250,14 @@ add_library(RedlineGame STATIC
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/VehicleControls.cpp
+    src/vehicles/VehicleControls.h
+    src/vehicles/VehicleAudio.cpp
+    src/vehicles/VehicleAudio.h
+    src/vehicles/VehicleInput.cpp
+    src/vehicles/VehicleInput.h
+    src/vehicles/Occupants.cpp
+    src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp
     src/vehicles/softbody/NodeBeam.h
@@ -238,6 +275,7 @@ add_library(RedlineGame STATIC
     src/services/DispatchRadio.h
     src/services/Places.cpp
     src/services/Places.h
+    src/services/RadioEditor.cpp
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
@@ -286,6 +324,22 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/gear/Entry.cpp
+    src/gear/Entry.h
+    src/gear/Gear.cpp
+    src/gear/Gear.h
+    src/gear/Detector.cpp
+    src/gear/Detector.h
+    src/gear/GearKit.cpp
+    src/gear/GearKit.h
+    src/gear/GearPose.cpp
+    src/gear/GearPose.h
+    src/gear/GearProps.cpp
+    src/gear/GearProps.h
+    src/gear/GearSystem.cpp
+    src/gear/GearSystem.h
+    src/gear/GearView.cpp
+    src/gear/GearView.h
     src/phone/Phone.cpp
     src/phone/Phone.h
     src/phone/PhoneContent.cpp
@@ -356,6 +410,18 @@ add_library(RedlineGame STATIC
     src/damage/WoundPoses.h
     src/damage/Wounds.cpp
     src/damage/Wounds.h
+    src/gigs/GigApps.cpp
+    src/gigs/GigApps.h
+    src/gigs/GigBoard.cpp
+    src/gigs/GigBoard.h
+    src/gigs/GigJobs.cpp
+    src/gigs/GigJobs.h
+    src/gigs/GigRide.cpp
+    src/gigs/GigSession.cpp
+    src/gigs/Bounty.cpp
+    src/gigs/Repo.cpp
+    src/gigs/GigSession.h
+    src/gigs/GigRide.h
     src/gore/BodyGore.cpp
     src/gore/BodyGore.h
     src/gore/GoreDemo.cpp
@@ -394,6 +460,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/LandRouter.cpp
+    src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
     src/roads/RoadMeshes.h
     src/roads/RoadNetwork.cpp
@@ -418,6 +486,8 @@ add_library(RedlineGame STATIC
     src/ui/Captions.h
     src/ui/Controls.cpp
     src/ui/EmoteWheel.cpp
+    src/ui/VehicleMenu.cpp
+    src/ui/VehicleMenu.h
     src/ui/Controls.h
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
@@ -474,10 +544,23 @@ add_library(RedlineGame STATIC
     src/city/StreetVendors.cpp
     src/city/NewsCrews.cpp
     src/city/NewsView.cpp
+    src/city/OpenHydrants.cpp
+    src/city/OpenHydrants.h
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
     # Street dice: craps on the kerb with real thrown dice.
+    # Valuables (GemProject): gems, bullion, coins, jewelry, cash, papers; loot physics, the haul
+    src/valuables/LootAudio.cpp
+    src/valuables/LootAudio.h
+    src/valuables/LootPhysics.cpp
+    src/valuables/LootPhysics.h
+    src/valuables/LootSystem.cpp
+    src/valuables/LootSystem.h
+    src/valuables/LootView.cpp
+    src/valuables/LootView.h
+    src/valuables/Valuables.cpp
+    src/valuables/Valuables.h
     src/dice/Craps.cpp
     src/dice/Craps.h
     src/dice/DiceAudio.cpp
@@ -492,9 +575,51 @@ add_library(RedlineGame STATIC
     src/dice/DiceTable.h
     src/dice/DiceTrouble.cpp
     src/dice/DiceView.cpp
+    src/activities/PoolPhysics.cpp
+    src/activities/EightBall.cpp
+    src/activities/Pool.cpp
+    src/activities/PoolView.cpp
+    src/activities/PoolAudio.cpp
+    src/activities/Darts.cpp
+    src/activities/BarDarts.cpp
+    src/activities/Shuffleboard.cpp
+    src/activities/BarShuffle.cpp
+    src/activities/ShuffleView.cpp
+    src/activities/BarDice.cpp
+    src/activities/BarDiceView.cpp
+    src/activities/Sites.cpp
+    src/activities/Cornhole.cpp
+    src/activities/BarCornhole.cpp
+    src/activities/CornholeView.cpp
+    src/activities/Chess.cpp
+    src/activities/ParkChess.cpp
+    src/activities/ChessView.cpp
+    src/activities/MiniGolf.cpp
+    src/activities/GolfRound.cpp
+    src/activities/GolfView.cpp
+    src/activities/Batting.cpp
+    src/activities/BattingCage.cpp
+    src/activities/Karts.cpp
+    src/activities/Raceway.cpp
+    src/activities/KartView.cpp
+    src/activities/Skate.cpp
+    src/activities/SkateSession.cpp
+    src/activities/SkateView.cpp
+    src/activities/CageView.cpp
+    src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h
+    # Random street events: snatches, muggings, carjackings, collapses, breakdowns, foot chases.
+    src/encounters/Encounters.cpp
+    src/encounters/Encounters.h
+    src/encounters/EncounterLines.cpp
+    src/encounters/EncounterLines.h
+    src/encounters/EncounterSim.cpp
+    src/encounters/EncounterView.cpp
+    src/encounters/EncounterView.h
+    src/encounters/EncounterAudio.cpp
+    src/encounters/EncounterAudio.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h
@@ -513,10 +638,6 @@ add_library(RedlineGame STATIC
     src/stealth/StealthView.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
-if(WIN32)
-    # The police radio's voice: the speech engine built into Windows.
-    target_link_libraries(RedlineGame PRIVATE sapi ole32)
-endif()
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
