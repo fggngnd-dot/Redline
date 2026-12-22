@@ -36,7 +36,7 @@ index 9ac12c4f..cc07bef7 100644
  };
  
 diff --git a/loaded_deck/src/main.cpp b/loaded_deck/src/main.cpp
-index 6178fd13..74d1fcdc 100644
+index db8ea655..3e01716b 100644
 --- a/loaded_deck/src/main.cpp
 +++ b/loaded_deck/src/main.cpp
 @@ -17,6 +17,7 @@
@@ -47,7 +47,7 @@ index 6178fd13..74d1fcdc 100644
  #include "tokyo/Traffic.h"
  #include "tokyo/Wheel.h"
  
-@@ -59,6 +60,11 @@ struct Options {
+@@ -61,6 +62,11 @@ struct Options {
      int cash = 200, debt = 25000;
      float pumps = -1.0f;     // --pumps N: in the pump room, the engineer N seconds into his round (0: alone)
      float ballast = 0.0f, drunk = 0.0f;
@@ -59,7 +59,7 @@ index 6178fd13..74d1fcdc 100644
      bool lender = false;     // --lender: at his door
      bool ending = false;     // --ending: the last page
      glm::vec3 pool{-1.0f, 0.0f, 0.0f}; // --pool seconds,lean,bow: that far into a game on the promenade
-@@ -91,6 +97,12 @@ Options parse(int argc, char** argv)
+@@ -94,6 +100,12 @@ Options parse(int argc, char** argv)
          else if (is("--ballast")) o.ballast = float(std::atof(v));
          else if (is("--drunk")) o.drunk = float(std::atof(v));
          else if (is("--pool")) { std::sscanf(v, "%f,%f,%f", &o.pool.x, &o.pool.y, &o.pool.z); o.aboard = true; }
@@ -72,7 +72,7 @@ index 6178fd13..74d1fcdc 100644
          else if (a == "--lender") o.lender = true;
          else if (a == "--ending") o.ending = true;
          else if (a == "--title") o.title = true;
-@@ -156,9 +168,11 @@ int main(int argc, char** argv)
+@@ -159,9 +171,11 @@ int main(int argc, char** argv)
          return 2;
      deck::tokyo::Landmarks::clearGround(city);
      deck::tokyo::Lender lender(city);
@@ -84,7 +84,7 @@ index 6178fd13..74d1fcdc 100644
      const deck::tokyo::StreetThings things(city, network, streetKit);
      if (opt.street) {
          const auto r = city.nearestRoad({opt.at.x, opt.at.z}, 4);
-@@ -170,6 +184,12 @@ int main(int argc, char** argv)
+@@ -173,6 +187,12 @@ int main(int argc, char** argv)
      deck::Trip trip(city, physics);
      trip.build();
      lender.build();
@@ -97,7 +97,7 @@ index 6178fd13..74d1fcdc 100644
      if (opt.lender) {
          const glm::vec3 n = lender.door() + lender.out() * 5.0f;
          opt.at = {n.x, 0.3f, n.z};
-@@ -218,6 +238,10 @@ int main(int argc, char** argv)
+@@ -221,6 +241,10 @@ int main(int argc, char** argv)
              ship.pumps().showRound(opt.pumps);
      }
      ship.setBallast(opt.ballast);
@@ -108,7 +108,7 @@ index 6178fd13..74d1fcdc 100644
      if (opt.trip >= 0.0f) {
          trip.start(opt.trip > 1.0f ? deck::Trip::Going::Back : deck::Trip::Going::Out);
          trip.jump(opt.trip > 1.0f ? opt.trip - 1.0f : opt.trip);
-@@ -229,12 +253,16 @@ int main(int argc, char** argv)
+@@ -232,12 +256,16 @@ int main(int argc, char** argv)
          const deck::Tonight tonight(table, opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
          const int last = tonight.last("launch_out");
          lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
@@ -125,7 +125,7 @@ index 6178fd13..74d1fcdc 100644
      redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
      float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
  
-@@ -304,6 +332,8 @@ int main(int argc, char** argv)
+@@ -311,6 +339,8 @@ int main(int argc, char** argv)
          if ((opt.shot.empty() || script) && !paused && !title && !over)
              hour = std::min(deck::kNightTo, hour + dt / 300.0f); // five minutes to the hour
  
@@ -134,7 +134,7 @@ index 6178fd13..74d1fcdc 100644
          night.hour = hour;
          night.noteFor -= dt;
          if (window.wasKeyPressed(Key::Escape)) {
-@@ -316,6 +346,7 @@ int main(int argc, char** argv)
+@@ -323,6 +353,7 @@ int main(int argc, char** argv)
          if (window.wasMousePressed(redline::MouseButton::Left)) {
              if (over && !paused) { // the same night, from the top
                  night = deck::Night(uint64_t(std::time(nullptr)));
@@ -142,7 +142,7 @@ index 6178fd13..74d1fcdc 100644
                  hour = opt.hour;
                  aboard = over = false;
                  ship.setBallast(0.0f);
-@@ -348,6 +379,10 @@ int main(int argc, char** argv)
+@@ -355,6 +386,10 @@ int main(int argc, char** argv)
          if (!stopped && !trip.under())
              trip.rest(bay, dt);
          float dark = 0.0f;
@@ -153,7 +153,7 @@ index 6178fd13..74d1fcdc 100644
          if (trip.under()) {
              deck::Trip::Arrived done = deck::Trip::Arrived::No;
              if (!stopped)
-@@ -418,12 +453,14 @@ int main(int argc, char** argv)
+@@ -425,12 +460,14 @@ int main(int argc, char** argv)
                  eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
                  if (trip.atLanding(feet)) {
                      const bool barred = hour < night.barredUntil;
@@ -170,7 +170,7 @@ index 6178fd13..74d1fcdc 100644
                  } else if (lender.atDoor(feet)) {
                      const int all = std::min(night.debt, night.cash / 100 * 100);
                      hint = night.debt <= 0 ? "Nothing more to say to him" : all <= 0 ? "Come back with money" : "Pay " + deck::dollars(all) + (all == night.debt ? ", all of it" : " toward it");
-@@ -448,6 +485,7 @@ int main(int argc, char** argv)
+@@ -455,6 +492,7 @@ int main(int argc, char** argv)
          lap("stream");
          meshes.clear();
          view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
@@ -178,7 +178,7 @@ index 6178fd13..74d1fcdc 100644
          lender.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
          landmarks.draw(eye.at, hour, seconds, env.nightLights, instances, renderer.localLights);
          bay.draw(eye.at, env, instances);
-@@ -519,6 +557,8 @@ int main(int argc, char** argv)
+@@ -535,6 +573,8 @@ int main(int argc, char** argv)
                  if (!stopped)
                      ship.hud(hud, night);
              }
