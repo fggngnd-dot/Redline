@@ -444,9 +444,9 @@ def woodie():
         P, n = pr.front(0, .80); lathe(p, [(.05, 0), (.05, .006), (.042, .010), (0, .011)], P, n, GOLD, 40); text(p, "K", .055, P + n * .0112, Xl, Yu, BLK, .0006)
         # ash framing: rails along the belt and over the waterline, posts at each door edge and corner, diagonal braces in the rear panel
         d0, d1 = 2.06, 5.06; yb_, yt_ = .66, .98
-        for d in (d0, 2.98, 4.52, d1):
-            for side in (1, -1):
-                q, m = pr.line(pr.side, [(float(c.z(d)), y) for y in np.linspace(yb_, yt_, 12)], .006); (sweep(p, q * (side, 1, 1), m * (side, 1, 1), [(0, -.024), (.010, -.020), (.012, 0), (.010, .020), (0, .024)], ASH, up=Zf) if len(q) > 3 else None)
+        for d, own in ((d0 + .025, "door_front"), (2.955, "door_front"), (3.008, "door_rear"), (4.52, None), (d1, None)):   # the posts at the door edges are the doors' own frames
+            for side in ((1,) if own else (1, -1)):
+                q, m = pr.line(pr.side, [(float(c.z(d)), y) for y in np.linspace(yb_, yt_, 12)], .006); (sweep(c.parts[own] if own else p, q * (side, 1, 1), m * (side, 1, 1), [(0, -.024), (.010, -.020), (.012, 0), (.010, .020), (0, .024)], ASH, up=Zf) if len(q) > 3 else None)
         q, m = pr.line(pr.back, [(x, .70) for x in np.linspace(-.80, .80, 30)], .006); (sweep(p, q, m, [(0, -.02), (.012, -.016), (.014, 0), (.012, .016), (0, .02)], ASH, up=Yu) if len(q) > 3 else None)
         script(p, pr, pr.back, (0, .86), "Shoreline", .060, CHR); P, n = pr.back(0, .55); plate(p, P + n * .015, n, num="SHR 49")
         mirror(c.parts["door_front"], pr, float(c.z(2.12)), .98, "round", CHR)

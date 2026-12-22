@@ -312,7 +312,7 @@ def fit_hinges(c, M):
             for p in ps:
                 for ch in p.ch:
                     Q = ch[0]; b = np.clip(np.searchsorted(yb, Q[:, 1]) - 1, 0, len(yb) - 1); far = far_[b]; R = np.maximum(np.abs(ez - far), .3)
-                    d = np.clip(xs(Q[:, 1]) - Q[:, 0], 0, None); lim = far + sg * (d * d / (2 * R) + np.where(d > .008, .004, 0))
+                    d = np.clip(xs(Q[:, 1]) - Q[:, 0], 0, None); lim = far + sg * (d * d / (2 * R) + np.where(d > .008, .006, 0))
                     m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9)
                     Q[m, 2] = lim[m]
             # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
@@ -360,7 +360,7 @@ def tune_hinges(c, M):
         elif door:
             cands = [(pv0 + (dx, 0, dz), ax0) for dx in (0., -.008, .010, .020) for dz in (0., -.008 * np.sign(ax0[1]) * -1, .008)]
             cands += [(pv0 + (dx, 0, 0), np.array([0., np.sign(ax0[1]), 0.])) for dx in (0., .010)]
-            cands += [(pv0, unit(np.array([b, 1., cz])) * np.sign(ax0[1])) for b in (-.15, -.30, -.45) for cz in (0., -.20, -.40, .20, .40)]   # leaning in at the top, and back with the pillar, for doors cut into the roof
+            cands += [(pv0, unit(np.array([b, 1., cz])) * np.sign(ax0[1])) for b in (-.15, -.30, -.45, .08, .15) for cz in (0., -.20, -.40, .20, .40)]   # leaning in at the top, and back with the pillar, for doors cut into the roof
         else:
             s_ = 1. if P[:, 2].mean() > pv0[2] else -1.
             cands = [(pv0 + (0, dy, -s_ * dz), ax0) for dz in (0., .05, .10, .18, .28) for dy in (0., -.04, -.09, -.15, -.25, -.35)]   # down to a deep gooseneck
