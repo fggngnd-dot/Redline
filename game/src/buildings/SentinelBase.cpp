@@ -247,7 +247,7 @@ void stairRun(const Ctx& c, const Run& r)
             const float nose = far + r.dir * 0.025f;
             c.mb.texture = sf.oak;
             box(std::min(nose, near), std::max(nose, near), yTop - 0.045f, yTop, r.a0, r.a1, kOakTex, Material::Interior);
-            box(std::min(far, near), std::max(far, near), std::max(soffit, yTop - 1.2f), yTop - 0.045f, r.a0 + 0.01f, r.a1 - 0.01f,
+            box(std::min(far, near), std::max(far, near), std::max(soffit, yTop - 0.45f), yTop - 0.045f, r.a0 + 0.01f, r.a1 - 0.01f,
                 kOakTex * 0.62f, Material::Interior);
             c.mb.texture = -1;
             continue;
@@ -284,6 +284,11 @@ void stairRun(const Ctx& c, const Run& r)
                     const glm::vec3 q0 = at(b0, y0 - 0.5f, face), q1 = at(b1, y1 - 0.5f, face), q2 = at(b1, y1 + 1.0f, face), q3 = at(b0, y0 + 1.0f, face);
                     quadFacing(c.mb, c.P(q0.x, q0.y, q0.z), c.P(q1.x, q1.y, q1.z), c.P(q2.x, q2.y, q2.z), c.P(q3.x, q3.y, q3.z), n, kOakTex,
                                Material::Interior);
+                }
+                if (out < 0) { // the closed oak soffit under the treads, between the side panels
+                    const glm::vec3 u0 = at(b0, y0 - 0.5f, r.a0), u1 = at(b1, y1 - 0.5f, r.a0), u2 = at(b1, y1 - 0.5f, r.a1), u3 = at(b0, y0 - 0.5f, r.a1);
+                    quadFacing(c.mb, c.P(u0.x, u0.y, u0.z), c.P(u1.x, u1.y, u1.z), c.P(u2.x, u2.y, u2.z), c.P(u3.x, u3.y, u3.z), {0, -1, 0},
+                               kOakTex * 0.75f, Material::Interior);
                 }
                 {
                     const glm::vec3 q0 = at(b0, y0 + 1.0f, a0), q1 = at(b1, y1 + 1.0f, a0), q2 = at(b1, y1 + 1.0f, a1), q3 = at(b0, y0 + 1.0f, a1);
@@ -979,10 +984,12 @@ void pavilion(const Ctx& c, glm::vec2 at, float y)
         for (float z : {z0, z1})
             boxL(c, {x - 0.12f, y, z - 0.12f}, {x + 0.12f, y + (z == z0 ? h2 : h), z + 0.12f}, kOakTex, Material::Interior);
     c.mb.texture = -1; // (untextured: the grain on 7 cm slats only sparkles at a distance)
-    for (float x = x0; x <= x1 + 0.01f; x += 0.16f) // the slatted canopy over the front half
-        boxL(c, {x - 0.035f, y + h - 0.35f, at.y - 0.2f}, {x + 0.035f, y + h, z1 + 0.2f}, glm::vec3(0.6f, 0.4f, 0.23f), Material::Interior, false);
-    // a roof over the slats (oak-brown: seen from the galleries above)
-    boxL(c, {x0 - 0.2f, y + h + 0.01f, at.y - 0.2f}, {x1 + 0.2f, y + h + 0.05f, z1 + 0.2f}, glm::vec3(0.34f, 0.22f, 0.12f), Material::Interior, false);
+    for (float x = x0; x <= x1 + 0.01f; x += 0.22f) // the slatted canopy over the front half
+        boxL(c, {x - 0.05f, y + h - 0.35f, at.y - 0.2f}, {x + 0.05f, y + h, z1 + 0.2f}, glm::vec3(0.55f, 0.37f, 0.21f), Material::Interior, false);
+    // a roof over the slats: oak-brown on top (seen from the galleries), near-black underneath so
+    // the gaps between the slats read as shadow, not as more lit wood
+    boxL(c, {x0 - 0.2f, y + h + 0.01f, at.y - 0.2f}, {x1 + 0.2f, y + h + 0.05f, z1 + 0.2f}, glm::vec3(0.34f, 0.22f, 0.12f), Material::Interior);
+    boxL(c, {x0 - 0.2f, y + h + 0.002f, at.y - 0.2f}, {x1 + 0.2f, y + h + 0.008f, z1 + 0.2f}, glm::vec3(0.03f, 0.025f, 0.02f), Material::Plain, false);
     // the frame the slats sit on: a rim, not a solid board (a board hid the slats from below and its
     // grain sparkled), so from under the canopy it reads as slats over shadow
     for (float zz : {z0 - 0.2f, z1 + 0.05f})
@@ -2146,8 +2153,8 @@ void addBaseLayout(TowerLayout& L, glm::vec2 lo, glm::vec2 hi)
         person(-16.8f, 0.0f, kT + 19.5f, 0.2f, Activity::Coffee);
         person(-15.9f, 0.0f, kT + 16.8f, kP + 0.3f, Activity::PhoneText);
         person(-17.4f, 0.0f, kT + 14.6f, 0.0f, Activity::PhoneCall);
-        person(-16.3f, 0.0f, kT + 22.4f, kP, Activity::Talk);
-        person(-15.6f, 0.0f, kT + 22.6f, -kP + 0.4f, Activity::Laugh);
+        person(-16.3f, 0.0f, kT + 21.2f, kP, Activity::Talk);
+        person(-15.5f, 0.0f, kT + 21.4f, -kP + 0.4f, Activity::Laugh);
         person(-8.7f, 0.0f, kT + 21.9f, -2.4f, Activity::Laugh);
         person(-20.4f, 0.0f, kT + 13.2f, kP, Activity::PhoneCall); // at the oak stair's foot
         person(-8.0f, kLL1, kT + 19.6f, 0.9f, Activity::Coffee);
