@@ -1,0 +1,167 @@
+"""Measures an imported vehicle for the game's catalogue: its outline, axles, seats and hinges.
+
+    python tools/cars/reworked/fit.py       rewrites game/src/ReworkedCars.inc from fits/*.json
+
+The crash structure, the physics hull and the drivers are placed from these numbers, so they are read
+off the model itself. A "redline" block in the vehicle's .json wins over anything measured here.
+"""
+import glob
+import json
+import os
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "../../.."))
+GLASS, PAINT = 13, 11
+
+
+def turn(axis, degrees):
+    from kit import rot
+    return np.asarray(rot(np.asarray(axis, float), degrees))
+
+
+def hinge(name, part, pivot, axis, degrees):
+    """The hinge with its sense set so the piece opens outward (doors) or upward (lids)."""
+    P = part.arrays()[0]
+    axis = np.asarray(axis, float)
+    moved = ((P - pivot) @ turn(axis, degrees).T + pivot - P).mean(0)
+    opens = moved[0] if name.startswith("door") else moved[1]
+    if name == "trunk" and P[:, 1].mean() > pivot[1] + 0.1:
+        opens = -moved[2]  # a tailgate, hinged along its foot: it drops back
+    return dict(pivot=[round(float(v), 4) for v in pivot], axis=[float(v) for v in (axis if opens >= 0 else -axis)], openDegrees=float(degrees))
+
+
+def measure(key, info, pieces, near, shift):
+    r = info.get("redline", {})
+    at = {n: o + shift for n, (o, _) in pieces.items()}
+    fixed = [p for k, p in near.items() if not k.startswith(("wheel_", "brake_", "glass", "boom_"))]
+    P = np.concatenate([p.arrays()[0] for p in fixed]); M = np.concatenate([p.arrays()[3] for p in fixed])
+    G = np.concatenate([p.arrays()[0] for k, p in near.items() if k.startswith("glass")])
+    GN = np.concatenate([p.arrays()[1] for k, p in near.items() if k.startswith("glass")])
+    L = float(P[:, 2].max() - P[:, 2].min()); H = float(P[M == PAINT][:, 1].max())
+    fz, rz = float(at["wheel_FL"][2]), float(at["wheel_RL"][2])
+    front = lambda z: L / 2 - z  # distance back from the nose
+    top = lambda z: float(P[(np.abs(P[:, 2] - z) < .06) & (np.abs(P[:, 0]) < .30)][:, 1].max())
+    low = lambda z0, z1: float(P[(P[:, 2] > z0) & (P[:, 2] < z1)][:, 1].min())
+    W = r["size"][1] if "size" in r else 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .7 * H)][:, 0]), 99.9))  # (without the mirrors)
+    # The windscreen and back window on the centre line, by which way they face; side glass for the belt line.
+    mid = (np.abs(G[:, 0]) < .25) & (G[:, 1] > .5 * H)
+    screen, back = G[mid & (GN[:, 2] > .25)], G[mid & (GN[:, 2] < -.12) & (G[:, 2] < 0)]
+    side = np.concatenate([p.arrays()[0] for k, p in near.items() if k.startswith("glass_door_front")])
+    ws, rf = float(screen[:, 2].max()), float(screen[:, 2].min())
+    if len(back) > 20:
+        rb, bb = float(back[:, 2].max()), float(back[:, 2].min())
+    else:
+        rb, bb = float(side[:, 2].min()), float(side[:, 2].min()) - .35
+    belt = float(np.percentile(side[:, 1], 1))
+    roof = P[(M == PAINT) & (P[:, 1] > H - .10)]
+    hinges = {}
+    for n, to, axis, deg in (("door_front_L", "door_front", (0, 1, 0), 62), ("door_L", "door_front", (0, 1, 0), 62), ("door_rear_L", "door_rear", (0, 1, 0), 62),
+                             ("hood", "hood", (1, 0, 0), 55), ("trunk", "trunk", (1, 0, 0), 65)):
+        if n in at:
+            j = info.get("pieces", {}).get(n, {}).get("limits")
+            deg = max(abs(v) for v in j) if isinstance(j, list) else deg
+            m = r.get("moving", {}).get(n)
+            if m and "open" in m:
+                axis, deg = m["axis"], m["open"]
+            hinges[to] = hinge(to, near[to + "_left" if to.startswith("door") else to], at[n], axis, deg)
+    if "axle_rear" in at:
+        hinges["part_axle_solid"] = dict(pivot=[round(float(v), 4) for v in at["axle_rear"]], axis=[0.0, 0.0, 1.0], openDegrees=0.0)
+    tilt = np.radians(info.get("column_tilt_deg", 24))
+    column = np.asarray(r.get("moving", {}).get("steering_wheel", {}).get("axis", (0.0, np.sin(tilt), -np.cos(tilt))), float)
+    column *= -np.sign(column[2]) / np.linalg.norm(column)  # pointing at the driver
+    hinges["steering"] = dict(pivot=[float(v) for v in at["steering_wheel"]], axis=[float(v) for v in column], openDegrees=170.0)
+    wheel = near["wheel_front"].arrays()[0]; rear = near["wheel_rear"].arrays()[0]
+    radius = lambda Q: float(np.hypot(Q[:, 1], Q[:, 2]).max())
+    sw = at["steering_wheel"]
+    f = dict(key=key, length=L, width=W, roofHeight=H, frontOverhang=front(fz), wheelbase=fz - rz, wheelRadius=radius(wheel), rearWheelRadius=radius(rear),
+             tyreWidth=float(np.ptp(wheel[np.hypot(wheel[:, 1], wheel[:, 2]) > .9 * radius(wheel)][:, 0])),
+             frontTrack=2 * abs(float(at["wheel_FL"][0])), rearTrack=2 * abs(float(at["wheel_RL"][0])),
+             clearance=max(.08, low(rz + .5, fz - .5)), bumperFront=low(L / 2 - .12, L / 2), bumperRear=low(-L / 2, -L / 2 + .12),
+             beltFront=belt, beltRear=belt + .02, noseHeight=top(L / 2 - .12), cowlHeight=top(ws), deckHeight=top(max(bb - .08, -L / 2 + .15)), tailHeight=top(-L / 2 + .12),
+             windshieldBase=front(ws), roofFront=front(rf), roofBack=front(min(rb, rf - .3)), backlightBase=front(min(bb, rb - .05)),
+             tumblehome=float(min(.95, 2 * np.percentile(np.abs(roof[:, 0]), 99) / W)), twoDoors="door_rear" not in hinges,
+             driverHips=[float(v) for v in (r["seats"]["seat_driver"] + shift if "seats" in r else sw - (0, .36, .45))], hinges=hinges)
+    f.update({k: r[j] for k, j in (("suspensionTravel", "suspension_travel"), ("maxSteerDegrees", "steer_lock"), ("mass", "mass_kg")) if j in r})
+    if "seat_rear_L" in r.get("seats", {}):
+        f["rearSeatZ"] = r["seats"]["seat_rear_L"][2] + float(shift[2])
+    if "engine" in r.get("points", {}):
+        f["engineZ"] = max(0.0, r["points"]["engine"][2] + float(shift[2]))  # (0: not in front)
+    tips = sorted(k for k in r.get("points", {}) if k.startswith("exhaust_tip"))  # (where the smoke comes out)
+    f["tailpipes"] = [[round(float(v), 4) for v in np.asarray(r["points"][k], float) + shift] for k in tips]
+    if "boom_1" in at:  # a line truck: the boom's hinges as it stands stowed
+        m = r["moving"]; p = lambda n: [round(float(v), 4) for v in at[n]]
+        f["boom"] = dict(turret=p("turret"), lower=p("boom_1"), upper=p("boom_2"), bucket=p("bucket"), floor=[round(float(v), 4) for v in np.asarray(r["points"]["bucket_floor"], float) + shift],
+                         barrel=p("ram_lower_barrel"), rod=p("ram_lower_rod"), foldRams=round(m["ram_upper_A"]["slide"] / float(np.radians(m["boom_2"]["open"])), 4),
+                         legAxis=[float(v) for v in m["outrigger_FL"]["axis"]], legSlide=m["outrigger_FL"]["slide"])
+    return {k: round(v, 4) if isinstance(v, float) else v for k, v in f.items()}
+
+
+def measure_trailer(key, info, pieces, near, shift):
+    """A semi-trailer: where it couples, its tandem, and how its legs, crank and axles move."""
+    r = info["redline"]
+    at = {n: o + shift for n, (o, _) in pieces.items()}
+    P = np.concatenate([p.arrays()[0] for k, p in near.items() if not k.startswith("wheel_")])
+    wheel = near["wheel_front"].arrays()[0]
+    a, b = float(at["wheel_RL"][2]), float(at["wheel_R2L"][2])
+    king = np.asarray(r["points"]["kingpin"], float) + shift
+    m = r["moving"]
+    v = lambda q: [round(float(x), 4) for x in q]
+    legs = m["landing_leg_L"]
+    hinges = {"part_landing_legs": dict(pivot=v(at["landing_leg_L"]), axis=v(legs["axis"]), openDegrees=0.0, slide=float(legs["slide"])),
+              "part_landing_crank": dict(pivot=v(at["landing_crank"]), axis=v(m["landing_crank"]["axis"]), openDegrees=360.0 * 14)}
+    for n, to, z in (("suspension_1", "part_axle_front", a), ("suspension_2", "part_axle_rear", b)):
+        # (Turning about +X lifts what trails behind the pivot. slide: how far behind it the axle is.)
+        hinges[to] = dict(pivot=v(at[n]), axis=[1.0, 0.0, 0.0], openDegrees=0.0, slide=round(float(at[n][2]) - z, 4))
+    f = dict(key=key, trailer=True, length=float(np.ptp(P[:, 2])), width=float(2 * np.abs(P[:, 0]).max()), roofHeight=float(P[:, 1].max()), frontOverhang=float(P[:, 2].max() - king[2]),
+             wheelbase=a - b, wheelRadius=float(at["wheel_RL"][1]), tyreWidth=float(r["tyre"]["width"]), rimRadius=float(r["tyre"]["rim_radius"]), track=2 * abs(float(at["wheel_RL"][0])),
+             axleCenter=(a + b) / 2, kingpin=float(king[2]), couplingHeight=float(king[1]) + 0.02,  # (its floor is 2 cm under the plate it rests on)
+             landingShoe=v([abs(at["landing_leg_L"][0]), at["landing_leg_L"][1], at["landing_leg_L"][2]]), emptyMass=float(r["mass_kg"]), suspensionTravel=float(r["suspension_travel"]), hinges=hinges)
+    return {k: round(x, 4) if isinstance(x, float) else x for k, x in f.items()}
+
+
+def fl(v):
+    s = ("%.4f" % float(v)).rstrip("0")
+    return s + ("0f" if s.endswith(".") else "f")
+
+
+def v3(v):
+    return "{" + ", ".join(fl(x) for x in v) + "}"
+
+
+SIZES = ("length", "width", "roofHeight", "frontOverhang", "wheelbase", "wheelRadius", "rearWheelRadius", "tyreWidth", "frontTrack", "rearTrack", "clearance", "bumperFront", "bumperRear",
+         "beltFront", "beltRear", "noseHeight", "cowlHeight", "deckHeight", "tailHeight", "windshieldBase", "roofFront", "roofBack", "backlightBase", "tumblehome")
+
+
+def write_catalogue():
+    out = ["// Written by tools/cars/reworked/fit.py from fits/*.json: change those, not this.\n"]
+    for path in sorted(glob.glob(os.path.join(HERE, "fits", "*.json"))):
+        f = json.load(open(path)); slug = os.path.basename(path)[:-5]
+        hinges = "    d.hinges = {%s};\n" % ", ".join('{"%s", %s, %s, %s, %s}' % (k, v3(h["pivot"]), v3(h["axis"]), fl(h["openDegrees"]), fl(h.get("slide", 0))) for k, h in f["hinges"].items())
+        if f.get("trailer"):
+            out.append('if (d.slug == "%s") { // %s\n    d.reworked = true; d.duals = false; // (each wheel is modelled with both its tyres)\n' % (slug, f["key"]))
+            out.append("    " + " ".join("d.%s = %s;" % (k, fl(f[k])) for k in ("length", "width", "frontOverhang", "wheelbase", "wheelRadius", "tyreWidth", "rimRadius")) + "\n")
+            out.append("    d.frontTrack = d.rearTrack = %s; d.fifthWheelZ = %s; d.couplingHeight = %s; d.landingShoe = %s;\n" % (fl(f["track"]), fl(f["kingpin"]), fl(f["couplingHeight"]), v3(f["landingShoe"])))
+            out.append("    d.physics.centerOfMassForward += d.physics.axleCenter - %s; d.physics.axleCenter = %s; // the load stays where it was\n" % (fl(f["axleCenter"]), fl(f["axleCenter"])))
+            out.append("    d.physics.mass = %s + d.cargoMass; d.physics.suspensionTravel = %s;\n" % (fl(f["emptyMass"]), fl(f["suspensionTravel"])))
+            out += [hinges, "}\n"]
+            continue
+        out.append('if (d.slug == "%s") { // %s\n    d.reworked = true; d.twoDoors = %s;\n' % (slug, f["key"], str(f["twoDoors"]).lower()))
+        for i in range(0, len(SIZES), 6):
+            out.append("    " + " ".join("d.%s = %s;" % (k, fl(f[k])) for k in SIZES[i:i + 6]) + "\n")
+        out.append("    d.driverHips = %s; d.hasRearSeat = %s; d.rearSeatZ = %s;\n" % (v3(f["driverHips"]), str("rearSeatZ" in f).lower(), fl(f.get("rearSeatZ", 0))))
+        out.append("    d.tailpipes = {%s};\n" % ", ".join("glm::vec3" + v3(p).replace("{", "(").replace("}", ")") for p in f["tailpipes"]))
+        out.append(hinges)
+        if "boom" in f:
+            b = f["boom"]
+            out.append("    d.boom = {true, %s, %s, %s};\n" % (", ".join(v3(b[k]) for k in ("turret", "lower", "upper", "bucket", "floor", "barrel", "rod")), fl(b["foldRams"]) + ", " + v3(b["legAxis"]), fl(b["legSlide"])))
+        if f.get("engineZ"):
+            out.append("    d.engineZ = %s;\n" % fl(f["engineZ"]))
+        out += ["    d.physics.%s = %s;\n" % (k, fl(f[k])) for k in ("suspensionTravel", "maxSteerDegrees", "mass") if k in f]
+        out.append("}\n")
+    open(os.path.join(REPO, "game/src/ReworkedCars.inc"), "w").write("".join(out))
+
+
+if __name__ == "__main__":
+    write_catalogue()

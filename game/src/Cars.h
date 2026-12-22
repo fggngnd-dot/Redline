@@ -132,6 +132,7 @@ struct Car {
     // Semis: the coupling to the trailer behind (a tractor) or the tractor in front (a trailer).
     std::shared_ptr<Hitch> hitch;
     std::unique_ptr<redline::physics::TankSlosh> slosh; // a tanker's part-filled load
+    float legsDown = 0.0f; // a trailer's landing legs as drawn: 0 wound up .. 1 standing on them
     bool isTrailer() const { return hitch && hitch->trailer == id; }
 };
 
@@ -166,6 +167,7 @@ public:
 
     // Spawns and tidies away parked cars around `centre` (the player).
     void updateParked(const World& world, const glm::vec3& centre);
+    bool parkedCars = true; // false: none of the street's own (the car show, --one-offs)
     void clear();
 
     Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
@@ -196,7 +198,7 @@ public:
 
     const std::vector<std::unique_ptr<Car>>& cars() const { return m_cars; }
     // Slots currently stood in by a real car (or left empty because it was driven off).
-    bool slotTaken(uint64_t slot) const { return m_slots.count(slot) != 0; }
+    bool slotTaken(uint64_t slot) const { return !parkedCars || m_slots.count(slot) != 0; }
     std::vector<CrashEvent> takeCrashes();
     // The crashes of the last physics step only (for people who see them).
     const std::vector<CrashEvent>& stepCrashes() const { return m_stepCrashes; }

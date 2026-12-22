@@ -1,0 +1,93 @@
+"""Turns inside-out parts the right way round by looking at the vehicle, and doubles sheets seen from both sides.
+
+The game draws only the front of a triangle. Blender's own pictures show both sides, so a part built
+inside out looks fine there and is see-through in the game: only its far wall is drawn. Here thousands
+of sight lines go into the vehicle from all round, from under it and from its seats, and every shell
+(connected surface) is turned to face whoever sees it.
+"""
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
+
+REACH = 0.05  # how far round a spot seen from behind a sheet is doubled, m
+LIDS = ("door", "hood", "trunk", "window", "tailgate")
+
+
+def shells(P, T):
+    """(the shell each triangle is on, how many, whether each is closed and holds a negative volume)."""
+    _, same = np.unique(np.round(P, 5), axis=0, return_inverse=True); t = same.reshape(-1)[T]; n = int(t.max()) + 1
+    _, label = connected_components(coo_matrix((np.ones(len(t) * 2), (np.r_[t[:, 0], t[:, 1]], np.r_[t[:, 1], t[:, 2]])), (n, n)), directed=False)
+    who = np.unique(label[t[:, 0]], return_inverse=True)[1].reshape(-1); k = int(who.max()) + 1
+    q = P[T].astype(float); count = np.bincount(who, minlength=k)
+    middle = np.stack([np.bincount(who, q[:, :, a].mean(1), k) / count for a in range(3)], 1)
+    q -= middle[who][:, None]
+    volume = np.bincount(who, np.einsum("ij,ij->i", q[:, 0], np.cross(q[:, 1], q[:, 2])) / 6, k)
+    area = np.bincount(who, np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1) / 2, k)
+    edge = np.sort(np.concatenate([t[:, :2], t[:, 1:], t[:, [2, 0]]]), 1).astype(np.int64)  # closed: nearly every edge has two triangles
+    _, inv, uses = np.unique(edge[:, 0] * n + edge[:, 1], return_inverse=True, return_counts=True)
+    loose = np.bincount(np.tile(who, 3), uses[inv.reshape(-1)] == 1, k) / (3 * count)
+    return who, k, (volume < -1e-4 * area ** 1.5) & (loose < 0.05) & (count >= 4)
+
+
+def views(parts, rays, seats=(), seed=1):
+    """(front hits, back hits) of every triangle of parts [(P, T, name), ...], glass left out. Half the sight
+    lines see it with its doors and lids off."""
+    import bpy  # noqa: F401 (it brings mathutils)
+    from mathutils.bvhtree import BVHTree
+    V = np.concatenate([p[0] for p in parts]).astype(float); start = np.cumsum([0] + [len(p[0]) for p in parts])
+    F = np.concatenate([p[1] + s for p, s in zip(parts, start)]); part = np.repeat(np.arange(len(parts)), [len(p[1]) for p in parts])
+    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    clear = np.array(["glass" in p[2].split("/")[-1] for p in parts])[part]; lid = np.array([p[2].startswith(LIDS) for p in parts])[part]
+    front, back = np.zeros(len(F), np.int32), np.zeros(len(F), np.int32); lo, hi = V.min(0), V.max(0); size = (hi - lo).max(); r = np.random.default_rng(seed)
+    points = V.tolist()
+    for keep in (~clear, ~clear & ~lid) if lid.any() else (~clear,):
+        which = np.flatnonzero(keep); tree = BVHTree.FromPolygons(points, F[which].tolist(), all_triangles=True)
+        for k in range(rays // 2 if lid.any() else rays):
+            if len(seats) and k % 4 == 0:  # someone in a seat, looking about
+                eye = np.asarray(seats[k // 4 % len(seats)]) + (0, 0.65, 0.05) + r.uniform(-0.1, 0.1, 3); aim = r.normal(size=3)
+            else:
+                a, up = r.uniform(0, 2 * np.pi), r.uniform(-0.25, 1.3)
+                eye = (lo + hi) / 2 + size * np.array([np.cos(a) * np.cos(up), np.sin(up), np.sin(a) * np.cos(up)]); aim = r.uniform(lo, hi) - eye
+            aim = aim / np.linalg.norm(aim); i = tree.ray_cast(eye.tolist(), aim.tolist())[2]
+            if i is not None:
+                i = which[i]; (back if n[i] @ aim > 0 else front)[i] += 1
+    return front, back
+
+
+def face_out(pieces, rays=120000, seats=(), double=True):
+    """Turns or doubles what needs it in pieces {name: (origin, [(P, N, T, material), ...])}, in place. {what: triangles}"""
+    parts = [(P, T, n + "/" + m["name"], n, i) for n, (_, pr) in pieces.items() for i, (P, _, T, m) in enumerate(pr) if len(T)]
+    front, back = views(parts, rays, seats); at = 0; did = {}
+    for P, T, _, n, i in parts:
+        f, b = front[at:at + len(T)], back[at:at + len(T)]; at += len(T)
+        _, N, _, m = pieces[n][1][i]
+        who, k, hollow = shells(P, T); f, b = np.bincount(who, f, k), np.bincount(who, b, k); seen = f + b
+        share = b / np.maximum(seen, 1)
+        turn = np.where(seen >= 4, share > 0.65, hollow)[who]
+        # What is still seen from behind after that is a sheet with two visible sides: that part of it is doubled.
+        wrong = (np.where(turn, front[at - len(T):at], back[at - len(T):at]) > 0) & (np.minimum(f, b) >= 3)[who]
+        both = np.zeros(len(T), bool)
+        if double and wrong.any() and "glass" not in m["name"]:
+            c = P[T].mean(1); both = cKDTree(c[wrong]).query(c, distance_upper_bound=REACH)[0] < REACH
+        if turn.any() or both.any():
+            T2 = T.copy(); T2[turn] = T[turn][:, ::-1]
+            # Turned and doubled triangles get corners of their own, so that no other keeps a wrong normal.
+            own, inv = np.unique(T2[turn], return_inverse=True); P2, N2 = [P, P[own]], [N, -N[own]]; T2[turn] = inv.reshape(-1, 3) + len(P)
+            allP, allN = np.concatenate(P2), np.concatenate(N2); own, inv = np.unique(T2[both], return_inverse=True)
+            pieces[n][1][i] = (np.concatenate([allP, allP[own]]), np.concatenate([allN, -allN[own]]), np.concatenate([T2, inv.reshape(-1, 3)[:, ::-1] + len(allP)]), m)
+            for w, c in (("turned ", turn), ("doubled ", both)):
+                if c.any():
+                    did[w + m["name"]] = did.get(w + m["name"], 0) + int(c.sum())
+    return did
+
+
+def tyre_faces_out(prims, centre):
+    """The share of the tread's area, on the outside of the wheel (a rough far wheel has few faces: then its outer half), that faces outward."""
+    q = np.concatenate([P[T] for P, _, T, _ in prims]) - centre
+    r = np.hypot(q[:, :, 1], q[:, :, 2]); tread = r.min(1) > 0.97 * r.max()
+    if tread.sum() < 24:
+        tread = np.hypot(q.mean(1)[:, 1], q.mean(1)[:, 2]) > 0.8 * r.max()
+    n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[tread]; m = q.mean(1)[tread]
+    out = (n[:, 1] * m[:, 1] + n[:, 2] * m[:, 2]) / np.maximum(np.hypot(m[:, 1], m[:, 2]), 1e-9)
+    return float(np.clip(out, 0, None).sum() / max(np.abs(out).sum(), 1e-12))

@@ -1,4 +1,5 @@
 #include "CarModels.h"
+#include "OneOffCars.h"
 #include "MeshPack.h"
 
 #include <redline/MeshBuilder.h>
@@ -1070,15 +1071,6 @@ std::vector<CarDesign> makeCatalogue()
         d.slug = "fontainebleh-revoltin-48-flatbed"; // its id for good (asset folder, saves), whatever it is called
         list.push_back(d);
     }
-    // A trailer's springs carry only the tandem's share of its weight (the kingpin takes the rest):
-    // rate them for that, by levers about the kingpin.
-    for (CarDesign& d : list) {
-        if (!d.physics.trailer)
-            continue;
-        const float comZ = d.physics.axleCenter + d.physics.centerOfMassForward;
-        const float share = std::clamp((d.fifthWheelZ - comZ) / (d.fifthWheelZ - d.physics.axleCenter), 0.2f, 1.0f);
-        d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * share * 0.25f;
-    }
     // ---- Winter (S4): Snow Command (after everything else so no model id moves) ----
     { // A Streets & Sanitation plow: the medium-duty cab (its handling is known good loaded),
       // an orange V-box spreader full of rock salt, a reversible blade on a push frame.
@@ -1177,6 +1169,16 @@ std::vector<CarDesign> makeCatalogue()
             list.push_back(d);
         }
     }
+    applyReworkedCars(list); // the models built outside the game: their own sizes, seats and hinges
+    // A trailer's springs carry only the tandem's share of its weight (the kingpin takes the rest):
+    // rate them for that, by levers about the kingpin.
+    for (CarDesign& d : list) {
+        if (!d.physics.trailer)
+            continue;
+        const float comZ = d.physics.axleCenter + d.physics.centerOfMassForward;
+        const float share = std::clamp((d.fifthWheelZ - comZ) / (d.fifthWheelZ - d.physics.axleCenter), 0.2f, 1.0f);
+        d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * share * 0.25f;
+    }
     if (g_timeCar) {
         addPeriodCars(list);
         // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
@@ -1216,6 +1218,7 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 0;
         list.push_back(d);
     }
+    addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     return list;
 }
 
@@ -4848,6 +4851,25 @@ void liftTractorDeck(MeshData& m, const CarDesign& d)
 
 } // namespace
 
+// The points of a body that stick out furthest in every direction, above a height: enough for a hull round it.
+std::vector<glm::vec3> outlinePoints(const redline::MeshData& body, float above)
+{
+    std::vector<glm::vec3> out;
+    const int n = 64;
+    for (int i = 0; i < n; ++i) {
+        // (Directions spread evenly over a sphere, squeezed along the body so its ends get their share.)
+        const float y = 1.0f - 2.0f * (float(i) + 0.5f) / float(n), r = std::sqrt(1.0f - y * y), a = 2.3999632f * float(i);
+        const glm::vec3 dir(std::cos(a) * r, y, std::sin(a) * r * 0.35f);
+        const Vertex* best = nullptr;
+        for (const Vertex& v : body.vertices)
+            if (v.position.y >= above && (!best || glm::dot(v.position, dir) > glm::dot(best->position, dir)))
+                best = &v;
+        if (best && std::none_of(out.begin(), out.end(), [&](const glm::vec3& p) { return glm::length(p - best->position) < 0.02f; }))
+            out.push_back(best->position);
+    }
+    return out;
+}
+
 CarModelData buildTrailerModel(const CarDesign& d)
 {
     CarModelData out;
@@ -4863,6 +4885,13 @@ CarModelData buildTrailerModel(const CarDesign& d)
     orientAll(out.body);
     out.bodyFar = build(d, true, &hull);
     orientAll(out.bodyFar);
+    // A model of its own (tools/cars/reworked): its body, wheels and outline in place of the ones built here.
+    const bool modelled = d.reworked && loadOneOffModel(d, out);
+    if (modelled) {
+        out.nearPack = oneOffPackPath(d.slug, true);
+        out.hinges = d.hinges;
+        hull = outlinePoints(out.bodyFar, d.couplingHeight - 0.12f);
+    }
     float top = 0.0f;
     for (const glm::vec3& p : hull)
         top = std::max(top, p.y);
@@ -4888,11 +4917,13 @@ CarModelData buildTrailerModel(const CarDesign& d)
     sh.roofBackZ = -half + 0.1f;
     sh.backlightZ = -half + 0.2f;
 
-    out.wheel = buildWheel(d, false);
-    out.wheelFar = buildWheel(d, true);
+    if (!modelled) {
+        out.wheel = buildWheel(d, false);
+        out.wheelFar = buildWheel(d, true);
+        out.caliper = buildCaliper(d);
+    }
     splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
     splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
-    out.caliper = buildCaliper(d);
 
     redline::physics::VehicleSettings& ps = out.physics;
     ps = d.physics;
@@ -4900,8 +4931,9 @@ CarModelData buildTrailerModel(const CarDesign& d)
     // The landing gear legs (a box of their own: in the hull they'd make a wedge under the nose
     // that runs into the tractor's deck). An uncoupled trailer stands on them.
     {
-        const float gz = d.fifthWheelZ - 2.1f, y0 = 0.32f, y1 = floorY - 0.1f;
-        ps.extraBoxes.push_back({{0.0f, 0.5f * (y0 + y1), gz}, {0.78f, 0.5f * (y1 - y0), 0.16f}});
+        const glm::vec3 shoe = d.landingShoe.y > 0.0f ? d.landingShoe : glm::vec3(0.62f, 0.32f, d.fifthWheelZ - 2.1f);
+        const float gz = shoe.z, y0 = shoe.y, y1 = floorY - 0.1f;
+        ps.extraBoxes.push_back({{0.0f, 0.5f * (y0 + y1), gz}, {shoe.x + 0.16f, 0.5f * (y1 - y0), 0.16f}});
         ps.landingGearReach = y0 + 0.04f; // wound down, the sand shoes press into the road a little
     }
     ps.trailer = true;
@@ -4925,6 +4957,11 @@ CarModelData buildTrailerModel(const CarDesign& d)
     out.center = {0.0f, top * 0.5f, 0.0f};
     out.driverSeat = {0.0f, floorY, half};
     out.driverDoor = {hw + 0.55f, 0.0f, half - 1.0f};
+    if (modelled)
+        for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar, &out.legs}) {
+            addGrime(*m, out.shape, d.wheelRadius);
+            markLampSides(*m);
+        }
     return out;
 }
 
@@ -5024,6 +5061,9 @@ CarModelData buildCarModel(const CarDesign& d)
         sh.frontAxleZ = b.frontAxleZ();
         sh.rearAxleZ = b.rearAxleZ();
         sh.hoodRearZ = b.zOf(dress.tWB() + 0.03f);
+        if (d.reworked) // a real cab-forward car: the windshield starts out over the engine, the firewall is behind the wheels
+            sh.firewallZ = sh.frontAxleZ - d.wheelRadius - 0.05f;
+        sh.engineZ = d.engineZ;
         sh.trunkLid = dress.trunkLid();
         sh.tailgate = !sh.trunkLid;
         sh.bed = d.bed;
@@ -5094,8 +5134,16 @@ CarModelData buildCarModel(const CarDesign& d)
     }
     out.paintedWheels = d.steelWheels;
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
-    if (d.livery == Livery::None)
+    if (d.oneOff || d.reworked) {
+        if (loadOneOffModel(d, out)) {
+            splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+            splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+            out.nearPack = oneOffPackPath(d.slug, true);
+            out.hinges = d.hinges;
+        }
+    } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
+    }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
         markLampSides(*m);

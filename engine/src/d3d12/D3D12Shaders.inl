@@ -2519,6 +2519,9 @@ LitOut LitPS(LitVSOut i)
         } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
             emissive = float3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else if (i.uv.x > 4.5) { // a marker, plate or badge light: its own colour, on with the car's lights
+            emissive = albedo * ((bits & 1u) ? 3.5 : 0.0);
+            albedo *= 0.55;
         } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
             emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
             albedo = float3(0.006, 0.007, 0.008);

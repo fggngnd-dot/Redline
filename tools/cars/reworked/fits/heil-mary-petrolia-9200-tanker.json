@@ -1,0 +1,86 @@
+{
+ "key": "tollgate_vessel_9000",
+ "trailer": true,
+ "length": 12.7266,
+ "width": 2.5318,
+ "roofHeight": 3.244,
+ "frontOverhang": 0.8936,
+ "wheelbase": 1.245,
+ "wheelRadius": 0.5075,
+ "tyreWidth": 0.283,
+ "rimRadius": 0.286,
+ "track": 1.816,
+ "axleCenter": -4.5928,
+ "kingpin": 5.4697,
+ "couplingHeight": 1.252,
+ "landingShoe": [
+  0.6,
+  0.322,
+  2.7697
+ ],
+ "emptyMass": 4900.0,
+ "suspensionTravel": 0.17,
+ "hinges": {
+  "part_landing_legs": {
+   "pivot": [
+    0.6,
+    0.322,
+    2.7697
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 0.0,
+   "slide": 0.31
+  },
+  "part_landing_crank": {
+   "pivot": [
+    0.745,
+    1.068,
+    2.7697
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "openDegrees": 5040.0
+  },
+  "part_axle_front": {
+   "pivot": [
+    0.0,
+    0.612,
+    -3.4703
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 0.0,
+   "slide": 0.5
+  },
+  "part_axle_rear": {
+   "pivot": [
+    0.0,
+    0.612,
+    -4.7153
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 0.0,
+   "slide": 0.5
+  }
+ },
+ "triangles": {
+  "LOD0": 864620,
+  "LOD1": 147408,
+  "LOD2": 35954,
+  "LOD3": 3608
+ }
+}

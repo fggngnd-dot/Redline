@@ -223,6 +223,7 @@ bool CityServices::startLineCrew(const World& w, TrafficSystem& traffic, const P
 void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt)
 {
     TrafficAgent* a = truckOf(traffic, c);
+    const BoomShape shape = a && a->model >= 0 ? boomShapeOf(carCatalogue()[size_t(a->model)].boom) : BoomShape{};
     auto leave = [&] {
         for (uint32_t id : c.people)
             if (Pedestrian* p = people.find(id)) {
@@ -240,7 +241,7 @@ void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, Ped
         c.conesOut = 0;
         c.lift = 0.0f;
         c.outriggers = 0.0f;
-        c.boom = boomStowed();
+        c.boom = shape.stowed;
         m_poleJobsClaimed.erase(c.pole.id);
         c.phase = Crew::Phase::Leaving;
     };
@@ -289,7 +290,7 @@ void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, Ped
         // step, so the operator keeps the bucket on the crossarm if the truck settles or
         // creeps after parking (it can roll a metre or so on its springs and the camber).
         const glm::vec3 local = glm::inverse(tRot) * (c.bucketAt - tPos);
-        c.boomUp = boomReach(BoomShape{}, local);
+        c.boomUp = boomReach(shape, local);
         c.boomSet = true;
     }
     const size_t onJob = tendCrew(c, people, flat(a->position));
@@ -309,7 +310,6 @@ void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, Ped
     if (!anyUp && !lineDone)
         lineDone = true; // (the lineman's gone off: nothing to wait for)
 
-    const BoomShape shape;
     auto bucketWorld = [&] { return tPos + tRot * boomBucketFloor(shape, c.boom); };
     const glm::vec2 rearDoor = flat(tPos) - fwd * (a->halfLength - 0.4f) - g.out * (a->halfWidth + 0.45f);
     const glm::vec2 cabDoor = flat(a->position) + fwd * (a->halfLength - 1.4f) - g.out * (a->halfWidth + 0.5f);
@@ -488,7 +488,7 @@ void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, Ped
         c.outriggers = std::min(1.0f, c.outriggers + dt / 4.0f);
     else
         c.outriggers = std::max(0.0f, c.outriggers - dt / 4.0f);
-    c.boom = boomBetween(boomStowed(), c.boomUp, c.lift);
+    c.boom = boomBetween(shape, c.boomUp, c.lift);
 
     if (allAboard && c.outriggers <= 0.0f) {
         for (uint32_t id : c.people)

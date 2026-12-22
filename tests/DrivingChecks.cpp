@@ -8,6 +8,7 @@
 // check failed.
 
 #include "../game/src/CarModels.h"
+#include "../game/src/OneOffCars.h"
 #include "../game/src/vehicles/Handling.h"
 
 #include <redline/physics/Coupling.h>
@@ -167,7 +168,7 @@ int main()
         int modelled = 0, everyday = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
-            if (d.livery != sandbox::Livery::None)
+            if (d.livery != sandbox::Livery::None || d.oneOff)
                 continue;
             ++everyday;
             const sandbox::CarModelData& m = models[mi];
@@ -194,6 +195,47 @@ int main()
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
         }
         check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
+        // The Collection's one-offs (tools/cars/oneoffs): a light pack that's always loaded, and the full car.
+        int oneOffs = 0;
+        for (size_t mi = 0; mi < models.size(); ++mi) {
+            const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
+            if (!d.oneOff)
+                continue;
+            const sandbox::CarModelData& m = models[mi];
+            const std::string name = d.make + " " + d.model;
+            check(m.modelled && m.oneOff && !m.wheelRear.empty() && !m.caliperRear.empty(), (name + ": its light pack loads").c_str(), 1);
+            if (!m.oneOff)
+                continue;
+            ++oneOffs;
+            size_t full = 0, pieces = 0, hinged = 0;
+            redline::Bounds b;
+            bool doors = false, wheels = false;
+            for (const auto& [piece, mesh] : sandbox::readOneOffPack(m.nearPack)) {
+                const bool wheel = piece.rfind("wheel_", 0) == 0 || piece.rfind("brake_", 0) == 0;
+                full += mesh.indices.size() / 3 * (wheel ? 2 : 1);
+                ++pieces;
+                wheels |= piece == "wheel_rear";
+                doors |= piece.rfind("door_", 0) == 0;
+                if (!wheel)
+                    for (const redline::Vertex& v : mesh.vertices)
+                        b.include(v.position);
+            }
+            hinged = m.hinges.size();
+            std::printf("  %-44s %4zuk tris in %zu pieces, light body %zuk, far %zu; %.2f m long\n", name.c_str(), full / 1000, pieces,
+                        m.body.indices.size() / 3000, m.bodyFar.indices.size() / 3, double(b.max.z - b.min.z));
+            check(full > 450000 && full < 950000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
+            check(m.body.indices.size() / 3 < 66000 && m.bodyFar.indices.size() / 3 < 13000, (name + ": a light body and a far one").c_str(),
+                  double(m.body.indices.size() / 3));
+            // At least the design's length; a plow, a pair of propellers or a wheelie bar may stick out past it.
+            check(b.max.z - b.min.z > d.length - 0.12f && b.max.z - b.min.z < d.length + 1.9f && b.max.x > d.width * 0.5f - 0.06f,
+                  (name + ": the design's size (m)").c_str(), double(b.max.z - b.min.z));
+            check(b.min.y > 0.02f, (name + ": nothing drags on the road (m)").c_str(), double(b.min.y));
+            bool seated = true;
+            for (const glm::vec3& seat : m.seats)
+                seated = seated && seat.x > b.min.x && seat.x < b.max.x && seat.y < b.max.y && seat.z > b.min.z && seat.z < b.max.z;
+            check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
+        }
+        check(oneOffs == 24, "all 24 one-off cars have their own models", oneOffs);
         sandbox::CarModelData none;
         check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
     }
@@ -209,6 +251,8 @@ int main()
             continue; // no engine: trailers are driven behind a tractor below (Semis)
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
         const bool truck = sandbox::heavyLivery(d.livery);
+        // An old car (its real top speed and brakes: a 1926 tourer did 110 km/h, on two-inch drums).
+        const bool vintage = d.year > 0 && d.year < 1975;
 
         // Sits on its wheels: body at its design height, wheels inside the arches.
         float ride = 0.0f;
@@ -243,10 +287,14 @@ int main()
             if (truck) {
                 check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
+            } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV)) {
+                check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
+                check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);
             } else {
                 check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
                 // Hypercars are real: a V12 supercar tops out around 350 km/h, the fastest near 440.
-                check(top > 150.0f && top < 440.0f, name + ": believable top speed", top);
+                // (The 1988 electric prototype is held to about 130, like the real ones.)
+                check(top > (d.oneOff && d.sound == sandbox::EngineSound::Electric ? 120.0f : 150.0f) && top < 440.0f, name + ": believable top speed", top);
             }
         }
         // Brakes from 100 km/h.
@@ -268,7 +316,7 @@ int main()
             for (int i = 0; i < 60 * 10 && r.kmh() > 0.5f; ++i)
                 r.step(in);
             stopping = glm::length(r.car->state().position - from);
-            check(stopping > 25.0f && stopping < (truck ? 75.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
+            check(stopping > 25.0f && stopping < (truck || vintage ? 75.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
         float cornerG = 0.0f;
@@ -308,7 +356,7 @@ int main()
                             double(r.car->wheels()[1].suspension), double(r.car->wheels()[2].suspension), double(r.car->wheels()[3].suspension));
             }
             check(minWheels >= 3, name + ": corners without lifting off", minWheels);
-            check(cornerG > (truck ? 0.25f : 0.35f) && cornerG < 1.3f, name + ": cornering grip (g)", cornerG);
+            check(cornerG > (truck || vintage ? 0.25f : 0.35f) && cornerG < 1.3f, name + ": cornering grip (g)", cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
         float drift = 0.0f;
@@ -327,7 +375,7 @@ int main()
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             drift = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            if (!truck)
+            if (!truck && !(vintage && d.oneOff))
                 check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
             check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
                   r.car->state().wheelsOnGround);

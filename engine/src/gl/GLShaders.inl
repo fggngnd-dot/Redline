@@ -2389,6 +2389,10 @@ void main()
         } else if (vUV.x < 3.5) {
             albedo = vec3(0.8, 0.36, 0.02);
             emissive = vec3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else if (vUV.x > 4.5) {
+            // A marker, plate or badge light: a lens in its own colour, lit whenever the car's lights are on.
+            emissive = vAlbedo * ((bits & 1) != 0 ? 3.5 : 0.0);
+            albedo = vAlbedo * 0.55;
         } else {
             // A dashboard display (gauge faces, the infotainment screen): black glass, lit in
             // its own colours while the ignition is on (flag 4096).

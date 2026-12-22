@@ -12,6 +12,7 @@
 // the mail carrier's satchel, and the street vendors' carts.
 
 #include "../Cars.h"
+#include "../OneOffCars.h"
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -34,7 +35,9 @@ public:
     CityView();
     ~CityView();
 
-    void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // (detail: the full vehicle models held just now.)
+    void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
+              const OneOffDetail* detail = nullptr);
 
     // Cars riding on tow trucks (model, paint pick, where), for the game's own car drawing.
     struct Towed {
@@ -52,10 +55,12 @@ public:
     // at the bottom right once he's sat down (pad names when the pad's in use).
     void drawExcavatorHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, bool pad, bool hidden) const;
 
+    float boomUp = 0.0f; // (--boom-up F: the player's line truck drawn with its boom this far up, 0..1)
     float cartDistance = 110.0f, signDistance = 140.0f;
 
 private:
     std::unique_ptr<redline::Mesh> m_cart[3][2]; // colour, lid shut / open
+    std::unordered_map<int, std::vector<std::unique_ptr<redline::Mesh>>> m_booms; // modelled line trucks' booms, by model
     std::string m_notice;
     float m_noticeTime = -100.0f;
     std::unique_ptr<redline::Mesh> m_sign, m_ticket, m_broom, m_dust;

@@ -946,7 +946,7 @@ void CityView::buildSiteMeshes()
 
 CityView::~CityView() = default;
 
-void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out, const OneOffDetail* detail)
 {
     const World& w = sim.world();
     const CityServices& cs = sim.city();
@@ -1111,7 +1111,33 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     // ComEdy line trucks: the turret, booms and bucket (wherever the truck is, crew or not), the
     // outriggers down on the road, the cones.
     {
-        const BoomShape shape;
+        // A modelled boom (BoomFit): the full one up close, else the light one.
+        auto drawBoom = [&](int model, const glm::vec3& pos, const glm::quat& rot, const BoomPose& pose, float legs) {
+            const CarModelData& data = sim.carModels()[size_t(model)];
+            auto& light = m_booms[model];
+            if (light.empty())
+                for (const redline::MeshData& m : data.boomPieces)
+                    light.push_back(m.empty() ? nullptr : std::make_unique<redline::Mesh>(m));
+            const auto places = boomPlaces(data.boom, pose, legs);
+            const bool close = detail && glm::length(pos - viewPos) < data.fullDistance + 4.0f; // (the boom reaches out past its truck)
+            for (size_t k = 0; k < places.size(); ++k) {
+                const redline::Mesh* m = close ? detail->boomPiece(model, BoomPiece(k)) : nullptr;
+                if (!m)
+                    m = light[k].get();
+                if (m)
+                    out.push_back({m, glm::mat3_cast(rot) * places[k].turn, pos + rot * places[k].move, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
+            }
+        };
+        // Line trucks nobody in traffic has (the player's, one left at the kerb): stowed.
+        for (const auto& c : sim.cars().cars()) {
+            if (c->model < 0 || !carCatalogue()[size_t(c->model)].boom.fitted || glm::length(c->current.position - viewPos) > 220.0f)
+                continue;
+            if (std::any_of(sim.traffic().agents().begin(), sim.traffic().agents().end(), [&](const auto& ag) { return ag->car == c.get(); }))
+                continue;
+            const BoomShape shape = boomShapeOf(carCatalogue()[size_t(c->model)].boom);
+            drawBoom(c->model, glm::mix(c->previous.position, c->current.position, blend), glm::slerp(c->previous.rotation, c->current.rotation, blend),
+                     boomBetween(shape, boomReach(shape, {-3.6f, 8.4f, -1.5f}), boomUp), std::min(1.0f, boomUp * 4.0f));
+        }
         for (const auto& ag : sim.traffic().agents()) {
             if (ag->model < 0 || carCatalogue()[size_t(ag->model)].livery != Livery::Utility)
                 continue;
@@ -1123,13 +1149,19 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             }
             if (glm::length(pos - viewPos) > 220.0f)
                 continue;
-            BoomPose pose = boomStowed();
+            const BoomFit& fit = carCatalogue()[size_t(ag->model)].boom;
+            const BoomShape shape = boomShapeOf(fit);
+            BoomPose pose = shape.stowed;
             float legs = 0.0f;
             for (const auto& c : cs.crews())
                 if (c->kind == CrewKind::LineCrew && c->agent == ag->id) {
                     pose = c->boom;
                     legs = c->outriggers;
                 }
+            if (fit.fitted) {
+                drawBoom(ag->model, pos, rot, pose, legs);
+                continue;
+            }
             const glm::mat3 r = glm::mat3_cast(rot);
             auto at = [&](const glm::vec3& local) { return pos + rot * local; };
             const glm::vec3 t = boomTurret(shape);

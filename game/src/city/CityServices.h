@@ -216,7 +216,7 @@ struct Crew {
     PoleSite pole;
     uint64_t poleJobKey = 0;
     glm::vec3 bucketAt{0.0f};
-    BoomPose boomUp, boom = boomStowed();
+    BoomPose boomUp, boom = BoomShape{}.stowed;
     float lift = 0.0f, outriggers = 0.0f;
     bool boomSet = false; // boomUp worked out (once the truck's parked)
 

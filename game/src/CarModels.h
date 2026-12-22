@@ -9,6 +9,7 @@
 // The brands are parodies, in keeping with the rest of the world
 // (Hoshida, Sorano, Halden, Garland, Albrecht, Rhenwald, Voltaic).
 
+#include <array>
 #include <redline/Mesh.h>
 #include <redline/physics/Vehicle.h>
 
@@ -80,6 +81,30 @@ inline bool heavyLivery(Livery l)
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
+// A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
+// the way it turns and how far it opens. Left-hand side; the right is its mirror image.
+struct PieceHinge {
+    std::string piece;
+    glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
+    float degrees = 60.0f;
+    float slide = 0.0f; // metres along the axis instead of a turn (a trailer's landing legs)
+};
+
+// A modelled line truck's boom, stowed (car frame): the hinges it moves on (city/Boom.h).
+struct BoomFit {
+    bool fitted = false;
+    glm::vec3 turret{0.0f}, lower{0.0f}, upper{0.0f}, bucket{0.0f}; // the pivots
+    glm::vec3 floor{0.0f};                                          // the middle of the bucket's floor
+    glm::vec3 barrel{0.0f}, rod{0.0f};                              // the lift ram's two ends
+    float foldRams = 0.0f;                                          // how far the upper boom's rams slide, m per radian it unfolds
+    glm::vec3 legAxis{0.0f};                                        // the left outriggers slide out along this (the right ones mirror it)
+    float legSlide = 0.0f;
+};
+
+// The boom's pieces, as the packs name them ("boom_turret" ...).
+enum class BoomPiece { Turret, Lower, Upper, Bucket, Barrel, Rod, RamOut, RamIn, LegsLeft, LegsRight, Count };
+int boomPieceNamed(const std::string& name); // -1: not one
+
 struct CarDesign {
     std::string make, model; // the names shown (plain made-up names: no puns on real makers)
     // Its id for good: the asset folder (assets/cars/<slug>), saved collections, design exports. Set once
@@ -130,6 +155,22 @@ struct CarDesign {
     float couplingHeight = 1.22f;
     float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
     bool duals = false;         // twin tyres on the driven/trailer axles
+    // The Collection's one-off cars (OneOffCars.h): never in traffic, on the kerb or on a repo list.
+    bool oneOff = false;
+    // An everyday or service vehicle with a full-detail model of its own (tools/cars/reworked): streamed in up
+    // close like a one-off, but still in traffic, at the kerb and on every list its livery puts it on.
+    bool reworked = false;
+    float engineZ = 0.0f; // the middle of a front engine in the model (0: worked out from the axle)
+    BoomFit boom;         // a line truck: where its boom hinges
+    int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
+    float rearWheelRadius = 0.0f;   // where the back wheels are a different size
+    glm::vec3 driverHips{0.0f};     // its modelled seats
+    bool hasRearSeat = false;
+    float rearSeatZ = 0.0f;
+    std::vector<glm::vec3> tailpipes;
+    std::vector<PieceHinge> hinges;
+    // A reworked trailer (OneOffCars.h): where its landing legs' shoes hang wound up (car frame; x: half their spread).
+    glm::vec3 landingShoe{0.0f};
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
     glm::vec3 rearHips{0.0f};   // and the back seat behind him, with driverHips (0: none)
@@ -140,7 +181,6 @@ struct CarDesign {
     float share = 1.0f;            // how many were sold a year, against the others
     bool steelWheels = false;      // pressed steel wheels in the car's own colour, chrome hubcaps, drums, bias-ply tyres
     float whitewall = 0.0f;        // the tyres' white sidewall band (m wide)
-    glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
@@ -171,6 +211,8 @@ struct CarShape {
     std::vector<CarSection> sections; // tail (low z) to nose
     float frontAxleZ = 0.0f, rearAxleZ = 0.0f;
     float hoodRearZ = 0.0f;     // the hood's back edge (at the cowl)
+    float engineZ = 0.0f;       // the middle of a front engine, where the model says (0: worked out from the axle)
+    float firewallZ = 1e9f;     // the firewall, where it is well behind the cowl (far ahead: it isn't)
     float trunkFrontZ = 0.0f;   // the trunk lid's front edge (if it has one)
     bool trunkLid = false;      // sedans and coupes; hatchbacks and SUVs have a tailgate (also hinged at the top)
     bool tailgate = false;      // hatchback / SUV / pickup: hinged lid or gate at the back
@@ -190,6 +232,19 @@ struct CarModelData {
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
+    // One-off and reworked cars (OneOffCars.h): the light model above, and where the full one is read from when
+    // you're near.
+    bool oneOff = false;
+    // How far each version is drawn (metres): the full car, the body with its cabin, the lighter mid body.
+    float fullDistance = 15.0f, bodyDistance = 14.0f, midDistance = 32.0f;
+    redline::MeshData wheelMid, wheelRearMid; // reworked cars: the wheels between bodyDistance and midDistance
+    std::string nearPack;
+    std::vector<PieceHinge> hinges;
+    std::array<redline::MeshData, size_t(BoomPiece::Count)> boomPieces; // a reworked line truck: its boom, drawn by city/CityView.cpp
+    BoomFit boom;
+    redline::MeshData legs; // reworked trailers: the landing legs, wound up (they slide down to stand the trailer on)
+    redline::MeshData wheelRear, wheelRearFar, caliperRear; // back wheels of their own (empty: same as the front)
+    float rearWheelRadius = 0.0f;
     // A hurt tyre (physics TyreCondition): the bare rim on its own (spins), and
     // the tyre gone flat, its sidewall folded and bulging at the bottom (drawn
     // without the spin: the flat spot stays where the road is).

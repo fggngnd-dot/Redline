@@ -10,6 +10,19 @@
   tread, a deep clear coat. Some models are built in Blender by `tools/cars/build_car.py` into
   `assets/cars/<model>/`. Cars wear and get dirty (age and dirt levels: faded paint, rust at the arches,
   mud on the tyres).
+- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 24 cars from 1926 to
+  2019, each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
+  hood, trunk, wheel, brake and the steering wheel a separate piece on its own hinge. A light copy (a 58k
+  body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
+  what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
+  leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
+- **Reworked vehicles** (`tools/cars/reworked/`): everyday cars and trailers getting full Blender models in place
+  of the ones built in code, at the same detail as The Collection and loaded the same way. In so far: the Hoshida
+  Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, the ComEdy bucket truck, and the semi's box trailer, tanker and flatbed.
+  A trailer's landing legs wind down when it's dropped and each axle rides its own bumps; the pickup's solid rear
+  axle lifts and tilts with its wheels, and its tailgate drops. `--drive N` puts you in one, `--open-up` opens it all,
+  the bucket truck's booms, rams and outriggers do the line crews' work (`city/Boom.h`; `--drive 15 --boom-up 1` shows it),
+  and `--semi 0|1|2 --drop-trailer` leaves the trailer standing by the tractor.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
   cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
   Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;
@@ -40,6 +53,26 @@ and throw their rider in a crash; share bikes at docks; rental e-scooters ridden
 
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
 [[Water and Wildlife|Water-and-Wildlife]].
+
+## Adding a one-off
+
+Write its spec in `tools/cars/oneoffs/specs_*.py` and its driving numbers in `catalogue.py`, build it with
+`build.py --pack`, copy the packs to `assets/cars/<slug>/` and run `catalogue.py` (it writes
+`game/src/OneOffCars.inc`). The slug must be the maker and name, lower case with dashes, so The Collection finds it.
+
+Before it goes in, run `check_fit.py`: it sweeps each tyre through full lock, bump and droop (the cars'
+own `tools/cars/check_wheels.py`) using the car's steering lock and suspension travel from `wheelfit.json`.
+Each one-off's `.json` also carries `pivots` (`engine` about its crank, `exhaust` at its front hanger: both are
+separate meshes that shake) and `points` (`tow_front`, `tow_rear`, four `jack_points`, plus `hitch` and `winch`
+where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
+
+## Bringing in a reworked vehicle
+
+`python tools/cars/reworked/import_vehicle.py <folder> <key> --slug <slug>` turns a finished vehicle (`<key>.glb`,
+`<key>_lods.glb` and `<key>.json`, nose +Z, separate named pieces) into the two packs in `assets/cars/<slug>/`, measures
+it for the catalogue (`game/src/ReworkedCars.inc`: size, axles, seats, engine, hinges, exhaust tips) and numbers its
+licence plates. The game draws only the front of a surface, so the importer turns any part built inside out the right
+way round and refuses a vehicle whose tyres still face inward. Then run `RedlineDrivingChecks` and `RedlineCrashChecks`.
 
 ## Adding a car
 

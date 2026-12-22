@@ -1,0 +1,148 @@
+{
+ "key": "buckettruck",
+ "length": 9.4939,
+ "width": 2.5,
+ "roofHeight": 2.3379,
+ "frontOverhang": 1.1369,
+ "wheelbase": 5.3,
+ "wheelRadius": 0.5089,
+ "rearWheelRadius": 0.5089,
+ "tyreWidth": 0.2741,
+ "frontTrack": 1.95,
+ "rearTrack": 2.15,
+ "clearance": 0.3613,
+ "bumperFront": 0.5415,
+ "bumperRear": 0.4091,
+ "beltFront": 1.7362,
+ "beltRear": 1.7562,
+ "noseHeight": 1.3015,
+ "cowlHeight": 1.8074,
+ "deckHeight": 2.6089,
+ "tailHeight": 1.033,
+ "windshieldBase": 1.7046,
+ "roofFront": 3.0162,
+ "roofBack": 3.3162,
+ "backlightBase": 3.2002,
+ "tumblehome": 0.6181,
+ "twoDoors": true,
+ "driverHips": [
+  0.46,
+  1.4498986721038818,
+  2.210000216075983
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.96,
+    1.2499,
+    2.8755
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "openDegrees": 68.0
+  },
+  "hood": {
+   "pivot": [
+    -0.0,
+    0.8599,
+    4.47
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "openDegrees": 62.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.5088,
+    -1.69
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "steering": {
+   "pivot": [
+    0.4599998484576154,
+    1.5998986959457397,
+    2.6100416410831775
+   ],
+   "axis": [
+    0.0,
+    0.4067366430758003,
+    -0.9135454576426011
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.18,
+ "maxSteerDegrees": 38,
+ "mass": 11800,
+ "engineZ": 3.63,
+ "tailpipes": [
+  [
+   -1.14,
+   0.5199,
+   1.14
+  ]
+ ],
+ "boom": {
+  "turret": [
+   0.0,
+   1.5399,
+   -2.39
+  ],
+  "lower": [
+   0.0,
+   2.5499,
+   -2.64
+  ],
+  "upper": [
+   -0.0,
+   2.9799,
+   3.11
+  ],
+  "bucket": [
+   0.0,
+   3.0199,
+   -3.09
+  ],
+  "floor": [
+   -0.57,
+   2.2699,
+   -3.09
+  ],
+  "barrel": [
+   0.0,
+   1.7199,
+   -2.52
+  ],
+  "rod": [
+   0.0,
+   2.3699,
+   -1.9
+  ],
+  "foldRams": 0.1199,
+  "legAxis": [
+   0.4104,
+   -0.9119,
+   0.0
+  ],
+  "legSlide": 0.482
+ },
+ "triangles": {
+  "LOD0": 889964,
+  "LOD1": 151182,
+  "LOD2": 35096,
+  "LOD3": 4537
+ }
+}

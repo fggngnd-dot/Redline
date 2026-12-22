@@ -26,7 +26,8 @@ enum class Material : uint32_t {
                   // unless uv.x is 2: a two-tone's second colour, the same on every one
     Metal = 12,   // bare metal: chrome, alloy wheels, brake discs. uv.x = roughness (0 = 0.25)
     CarGlass = 13,// tinted vehicle glass: dark, mirror-like
-    Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator.
+    Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator,
+                  // 4 a dashboard display, 5 a marker or plate light (its own colour, on with the lights).
                   // Lit by the instance's light switches (MeshInstance::params.w)
     Sign = 15,    // a printed or lit shop sign: its texture, glowing at night
     Water = 16,   // the lake, rivers and sea: moving waves that mirror the sky (and, in Direct3D 12, the city)

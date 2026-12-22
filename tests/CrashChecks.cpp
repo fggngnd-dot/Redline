@@ -504,7 +504,8 @@ int main()
         std::printf("  70 km/h: hood %s\n", c.view().parts[size_t(hood)] == PartState::Shut ? "still shut" :
                                              c.view().parts[size_t(hood)] == PartState::Loose ? "popped" : "off");
         if (c.view().parts[size_t(hood)] == PartState::Loose) {
-            car->vehicle->teleport({-300.0f, 0.3f, -200.0f}, glm::angleAxis(0.0f, glm::vec3(0, 1, 0)));
+            // (within kSwingRange of the site's middle: panels further off than that hang still)
+            car->vehicle->teleport({-40.0f, 0.3f, -40.0f}, glm::angleAxis(0.0f, glm::vec3(0, 1, 0)));
             site.steps(car, 2);
             for (int i = 0; i < 90; ++i) {
                 site.launch(car, car->current.rotation * glm::vec3(0, 0, 100.0f / 3.6f));

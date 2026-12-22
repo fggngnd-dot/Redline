@@ -92,7 +92,7 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
     st.ringCount = rings;
     std::vector<std::array<uint16_t, RingSize>> ring(static_cast<size_t>(rings));
     std::vector<float> ringZ(static_cast<size_t>(rings));
-    const float frontCrushZ = sh.hoodRearZ - 0.05f;
+    const float frontCrushZ = std::min(sh.hoodRearZ - 0.05f, sh.firewallZ); // it crumples back to the firewall
     const float rearCrushZ = std::min(sh.rearAxleZ + 0.25f, sh.backlightZ);
     std::vector<bool> cabinRing(static_cast<size_t>(rings));
     for (int i = 0; i < rings; ++i) {
@@ -222,8 +222,12 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
     // ---- Engine ------------------------------------------------------------------------
     {
         const float y = std::max(model.physics.wheelRadius + 0.2f, minBottom + 0.3f);
-        const float zFront = std::min(sh.frontAxleZ + 0.12f, zNose - 0.45f);
-        const float zBack = std::max(std::min(sh.hoodRearZ + 0.12f, zFront - 0.25f), sh.frontAxleZ - 0.3f);
+        float zFront = std::min(sh.frontAxleZ + 0.12f, zNose - 0.45f);
+        float zBack = std::max(std::min(frontCrushZ + 0.17f, zFront - 0.25f), sh.frontAxleZ - 0.3f);
+        if (sh.engineZ > 0.0f) { // where the model has its block (a crosswise one sits ahead of the axle)
+            zFront = std::min(sh.engineZ + 0.22f, zNose - 0.3f);
+            zBack = zFront - 0.45f;
+        }
         st.engineFront = L.addNode({0.0f, y, zFront}, engineMass * 0.55f);
         st.engineBack = L.addNode({0.0f, y, zBack}, engineMass * 0.45f);
         beam(st.engineFront, st.engineBack, BeamKind::Axle);

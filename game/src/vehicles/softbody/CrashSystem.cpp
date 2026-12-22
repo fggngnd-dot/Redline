@@ -286,7 +286,14 @@ void CarCrash::swing(const Motion& motion)
         L.rigidFit(def.nodes, r, t, true);
         const glm::vec3 n = r * restNormalOf(def);
         const float vn = glm::dot(motion.airflow, n);
-        const float force = 0.5f * 1.225f * 1.1f * def.aeroArea * vn * std::abs(vn);
+        float force = 0.5f * 1.225f * 1.1f * def.aeroArea * vn * std::abs(vn);
+        // Air rammed through the grille fills the bay and pushes a popped hood up from below, however
+        // steeply it slopes; it spills out as the hood opens.
+        if (const float ram = std::max(0.0f, -motion.airflow.z); def.kind == PartKind::Hood && ram > 0.0f) {
+            const float open = std::acos(std::clamp(glm::dot(n, restNormalOf(def)), -1.0f, 1.0f));
+            const float lift = 0.5f * 1.225f * 0.35f * def.aeroArea * ram * ram * std::max(0.0f, 1.0f - open / glm::radians(45.0f));
+            force += n.y >= 0.0f ? lift : -lift; // (n may point either way out of the panel)
+        }
         const glm::vec3 a = n * std::clamp(force / def.mass, -60.0f, 60.0f);
         for (uint16_t id : def.nodes)
             m_extraAccel[id] += a;
@@ -1058,7 +1065,8 @@ void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
         m_physics.removeAndDestroy(m_debris.front().body);
         m_debris.erase(m_debris.begin());
     }
-    redline::log::info(std::string("The ") + partName(def.kind) + " came off");
+    redline::log::info(std::string("The ") + partName(def.kind) + " came off (car " + std::to_string(car.id) + ", " + m_structures[size_t(car.model)].model + ", at " +
+                       std::to_string(int(pos.x)) + ", " + std::to_string(int(pos.z)) + ")");
 }
 
 void CrashSystem::spawnWheelDebris(Car& car, int wheel)

@@ -341,6 +341,11 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
             car->age = 0;
         else if (d.livery != Livery::None)
             car->age = std::min(car->age, 1);
+        // The Collection's cars are kept: washed, waxed, not a speck of rust.
+        if (d.oneOff) {
+            car->age = 0;
+            car->dirt = 0.0f;
+        }
     }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
@@ -444,7 +449,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     }
 
     // Spawn the parked cars that have come into range (checked a few times a second).
-    if (--m_scanCountdown > 0)
+    if (!parkedCars || --m_scanCountdown > 0)
         return;
     m_scanCountdown = 15;
     const float reach = kPhysicsRange, pitch = world.pitch();
@@ -492,6 +497,8 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
     for (auto& c : m_cars) {
         c->previous = c->current;
         c->previousWheels = c->wheels;
+        // A trailer's legs wind down in a second and a half (and stand that way when nothing's pulling it).
+        c->legsDown = std::clamp(c->legsDown + (c->vehicle->landingGearDown() ? dt : -dt) / 1.5f, 0.0f, 1.0f);
         const bool player = c.get() == driven;
         if (player)
             c->aiDriving = false;

@@ -1,0 +1,192 @@
+{
+ "id": "snowbird",
+ "name": "The Snowbird",
+ "maker": "Garland",
+ "year": 1979,
+ "slug": "garland-the-snowbird",
+ "length": 4.69,
+ "width": 2.02,
+ "height": 1.9,
+ "wheelbase": 2.705,
+ "frontOverhang": 0.87,
+ "frontTrack": 1.67,
+ "rearTrack": 1.6,
+ "wheelRadius": 0.4,
+ "rearWheelRadius": 0.4,
+ "rimRadius": 0.2,
+ "tyreWidth": 0.25,
+ "rearTyreWidth": 0.25,
+ "clearance": 0.27,
+ "box": [
+  [
+   -1.12,
+   0.0618,
+   -2.3398
+  ],
+  [
+   1.12,
+   2.053,
+   2.7614
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.88,
+  0.06
+ ],
+ "steeringWheel": [
+  0.38,
+  1.17,
+  0.36
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.9818733739852905,
+    0.6,
+    0.8650000000000002
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    1.1647882804641492,
+    0.9850000000000001
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.38,
+    1.17,
+    0.36
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.7451085487083405,
+   1.3850000000000002
+  ],
+  "exhaust": [
+   0.0,
+   0.37,
+   0.925
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.5300000000000001,
+    2.1956887245178223
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.5300000000000001,
+    2.1956892013549805
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.87,
+    0.29000000000000004,
+    0.8550000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.87,
+    0.29000000000000004,
+    0.8550000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.87,
+    0.29000000000000004,
+    -0.61
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.87,
+    0.29000000000000004,
+    -0.61
+   ]
+  },
+  {
+   "name": "hitch",
+   "at": [
+    0.0,
+    0.575,
+    -2.475
+   ]
+  },
+  {
+   "name": "winch",
+   "at": [
+    0.0,
+    0.5700000000000001,
+    2.315
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 503843,
+   "glass": 70368,
+   "engine": 12974,
+   "exhaust": 4176,
+   "door_left": 50401,
+   "door_right": 50401,
+   "glass_door_left": 7472,
+   "glass_door_right": 7472,
+   "hood": 31964,
+   "steering": 2784,
+   "wheel_front": 32175,
+   "wheel_rear": 32175,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 63692,
+   "glass": 27568,
+   "far": 12150,
+   "wheel_front": 3994,
+   "wheel_front_far": 698,
+   "wheel_rear": 3994,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 883291,
+ "movingParts": 16
+}
