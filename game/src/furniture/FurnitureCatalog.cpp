@@ -5,6 +5,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -52,7 +53,7 @@ bool readSwap(const std::string& word, MaterialSwap& out)
 
 void MovingPart::pose(float t, glm::mat3& rotation, glm::vec3& offset) const
 {
-    const float at = closed + (open - closed) * std::clamp(t, 0.0f, 1.0f);
+    const float at = closed + (open - closed) * (swivels() ? t : std::clamp(t, 0.0f, 1.0f)); // (a desk chair goes round and round)
     if (kind == Kind::Slide) {
         rotation = glm::mat3(1.0f);
         offset = axis * at;
@@ -72,7 +73,8 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
     std::istringstream lines(contents);
     std::string line;
     int number = 0;
-    std::vector<std::pair<std::string, std::string>> rides, behind, either;
+    std::vector<std::pair<std::string, std::string>> rides, behind, either, with;
+    std::vector<std::array<std::string, 3>> uses; // part, open words, shut words
     while (std::getline(lines, line)) {
         ++number;
         if (line.starts_with("# parent ")) // (how the first pieces wrote it)
@@ -133,11 +135,34 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
             ok = bool(in >> child >> on) && child != on;
             if (ok)
                 rides.emplace_back(child, on);
-        } else if (word == "behind" || word == "either") {
+        } else if (word == "use") {
+            std::array<std::string, 3> u;
+            std::string rest;
+            ok = bool(in >> u[0]) && bool(std::getline(in >> std::ws, rest));
+            const size_t bar = rest.find('|');
+            u[1] = rest.substr(0, bar);
+            u[2] = bar == std::string::npos ? std::string() : rest.substr(bar + 1);
+            for (int i = 1; i < 3; ++i) {
+                u[i].erase(0, std::min(u[i].find_first_not_of(" \t"), u[i].size()));
+                u[i].erase(u[i].find_last_not_of(" \t\r") + 1);
+            }
+            if (u[2].empty())
+                u[2] = u[1];
+            ok = ok && !u[1].empty();
+            if (ok)
+                uses.push_back(u);
+        } else if (word == "rock") {
+            float back = 0.0f, forward = 0.0f;
+            ok = bool(in >> out.rockRadius >> back >> forward) && out.rockRadius > 0.2f && back > 0.0f && back < 45.0f && forward > 0.0f && forward < 45.0f;
+            if (!ok)
+                out.rockRadius = back = forward = 0.0f;
+            out.rockBack = back * kRad;
+            out.rockForward = forward * kRad;
+        } else if (word == "behind" || word == "either" || word == "with") {
             std::string a, b;
             ok = bool(in >> a >> b) && a != b;
             if (ok)
-                (word == "behind" ? behind : either).emplace_back(a, b);
+                (word == "behind" ? behind : word == "either" ? either : with).emplace_back(a, b);
         } else if (word == "wall") {
             ok = bool(in >> out.wallHeight) && out.wallHeight >= 0.0f && out.wallHeight < 3.0f;
             if (ok)
@@ -210,6 +235,24 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
                 return int(i);
         return -1;
     };
+    for (const auto& u : uses) {
+        if (const int i = find(u[0]); i >= 0) {
+            out.moving[size_t(i)].openWords = u[1];
+            out.moving[size_t(i)].shutWords = u[2];
+        } else {
+            problems.push_back("use " + u[0] + ": no such moving part");
+        }
+    }
+    for (const auto& [a, b] : with) {
+        const int i = find(a), j = find(b);
+        bool round = i < 0 || j < 0;
+        for (int k = j; k >= 0 && !round; k = out.moving[size_t(k)].with)
+            round = k == i;
+        if (round)
+            problems.push_back("with " + a + " " + b + ": no such moving part, or they follow each other");
+        else
+            out.moving[size_t(i)].with = j;
+    }
     for (const auto* list : {&behind, &either})
         for (const auto& [a, b] : *list) {
             const int i = find(a), j = find(b);
@@ -239,6 +282,8 @@ const char* MovingPart::action(bool opened) const
     if (seat >= 0 || open == closed)
         return nullptr;
     const auto is = [&](const char* word) { return node.find(word) != std::string::npos; };
+    if (!openWords.empty() && !swivels())
+        return (opened ? shutWords : openWords).c_str();
     if (is("swivel") || is("wheel") || is("castor") || is("seat"))
         return nullptr;
     if (is("mirror"))
@@ -258,6 +303,15 @@ const char* MovingPart::action(bool opened) const
     if (is("footrest") || is("recline"))
         return opened ? "sit it upright" : "recline it";
     return opened ? "move it back" : "move it";
+}
+
+void Piece::rockPose(float angle, glm::mat3& rotation, glm::vec3& offset) const
+{
+    // Rolling back: the runners' centre moves back as far as they unroll along the floor.
+    const float c = std::cos(angle), s = std::sin(angle);
+    rotation = glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, c, -s), glm::vec3(0, s, c));
+    const glm::vec3 centre{0.0f, rockRadius, 0.0f};
+    offset = centre - rotation * centre - glm::vec3(0.0f, 0.0f, rockRadius * angle);
 }
 
 void Piece::partPose(size_t k, const std::vector<float>& at, glm::mat3& rotation, glm::vec3& offset) const
@@ -308,7 +362,10 @@ int Piece::partAt(const glm::vec3& from, const glm::vec3& dir, const std::vector
             close = int(k);
         }
     }
-    return hit >= 0 ? hit : nearest ? close : -1;
+    hit = hit >= 0 ? hit : nearest ? close : -1;
+    while (hit >= 0 && moving[size_t(hit)].with >= 0)
+        hit = moving[size_t(hit)].with;
+    return hit;
 }
 
 void Piece::work(size_t k, bool wide, std::vector<bool>& goal) const
@@ -316,7 +373,14 @@ void Piece::work(size_t k, bool wide, std::vector<bool>& goal) const
     goal.resize(moving.size(), false);
     if (k >= moving.size())
         return;
-    goal[k] = wide;
+    const auto lead = [&](size_t i) {
+        while (moving[i].with >= 0)
+            i = size_t(moving[i].with);
+        return i;
+    };
+    for (size_t i = 0; i < moving.size(); ++i)
+        if (lead(i) == lead(k))
+            goal[i] = wide;
     int cover = wide ? -1 : int(k); // the door that comes over what is behind it
     if (const int other = moving[k].either; wide && other >= 0) {
         goal[size_t(other)] = false;
@@ -342,7 +406,7 @@ bool Piece::waits(size_t k, const std::vector<bool>& goal, const std::vector<flo
 
 bool Piece::opens() const
 {
-    return std::any_of(moving.begin(), moving.end(), [](const MovingPart& p) { return p.seat < 0 && p.open != p.closed; });
+    return std::any_of(moving.begin(), moving.end(), [](const MovingPart& p) { return p.action(false) != nullptr; });
 }
 
 void Piece::extent(glm::vec3& lo, glm::vec3& hi) const

@@ -166,6 +166,35 @@ int main()
         check(now[0] > 0.99f && now[1] < 0.01f && now[2] < 0.01f, "the other door takes its turn", now[0]);
         check(!through, "and the drawer never goes through a door");
     }
+    {
+        Piece v;
+        problems.clear();
+        readParts("slide vise_jaw 0 0 1 0.15\nhinge back 0 0.4 -0.2 1 0 0 0 -34\nhinge footrest 0 0.4 0.4 1 0 0 0 -80\nhinge lever 0.5 0.3 0 1 0 0 0 70\n"
+                  "use vise_jaw open the vise | close the vise\nuse back lean it back | sit it up\nwith footrest back\nwith lever footrest\nrock 1.05 14 8\n", v, problems);
+        check(problems.empty(), "use, with and rock lines are read", double(problems.size()));
+        check(std::string(v.moving[0].action(false)) == "open the vise" && std::string(v.moving[0].action(true)) == "close the vise", "a part says what its file says");
+        std::vector<bool> goal;
+        v.work(1, true, goal);
+        check(goal[1] && goal[2] && goal[3] && !goal[0], "the back takes the footrest and the lever along, not the vise");
+        v.moving[3].lo = {0.4f, 0.2f, -0.1f};
+        v.moving[3].hi = {0.6f, 0.4f, 0.1f};
+        check(v.partAt({0.5f, 0.3f, 2.0f}, {0, 0, -1}, {}, false) == 1, "looking at the lever works the back");
+        // Rolling, not sliding or sinking: the runners' lowest point stays on the floor, however far it leans.
+        float worst = 0.0f;
+        for (float a = -0.14f; a < 0.25f; a += 0.02f) {
+            glm::mat3 r;
+            glm::vec3 o;
+            v.rockPose(a, r, o);
+            float low = 1e9f, lowAt = 0.0f;
+            for (float u = -0.6f; u < 0.6f; u += 0.002f)
+                if (const glm::vec3 q = r * glm::vec3(0.0f, 1.05f - 1.05f * std::cos(u), 1.05f * std::sin(u)) + o; q.y < low) {
+                    low = q.y;
+                    lowAt = q.z;
+                }
+            worst = std::max({worst, std::abs(low), std::abs(lowAt + 1.05f * a) * 0.2f});
+        }
+        check(worst < 0.001f, "a rocking chair rolls along the floor (m off)", worst);
+    }
     check(chain == 2, "a latch on the glass on the flap", chain);
     Piece sofa;
     sofa.id = "test_sofa";
@@ -184,7 +213,15 @@ int main()
     std::printf("In a home\n");
     {
         auto world = std::make_shared<const World>(WorldSettings{});
-        std::vector<Piece> catalogue{table, plain, sofa};
+        Piece desk, rocker;
+        desk.id = "test_desk_chair";
+        rocker.id = "test_rocker";
+        desk.group = rocker.group = "seating";
+        readParts("box 0 0.25 0  0.25 0.2 0.25\nseat 0 0.47 0.05 0\nhinge swivel_seat 0 0.3 0 0 1 0 0 360\nhinge recline_back 0 0.45 -0.2 1 0 0 0 -20\nparent recline_back swivel_seat\n", desk, problems);
+        readParts("box 0 0.3 0  0.25 0.13 0.25\nseat 0 0.44 0.05 0\nrock 1.05 14 8\n", rocker, problems);
+        fillShopLines(desk);
+        fillShopLines(rocker);
+        std::vector<Piece> catalogue{table, plain, sofa, desk, rocker};
         catalogue[0].moving[0].lo = {-0.3f, 0.6f, 0.3f}; // (a real piece's come from its model file)
         catalogue[0].moving[0].hi = {0.3f, 0.7f, 0.42f};
         catalogue[0].moving[1].lo = {0.45f, 0.72f, -0.3f};
@@ -284,6 +321,58 @@ int main()
         frames(400);
         check(!places.seated() && sim.player().state() == Player::State::OnFoot, "up again");
         check(glm::length(sim.player().feet() - stood) < 0.15f, "where he stood (m off)", glm::length(sim.player().feet() - stood));
+
+        // On a desk chair: it turns with his look, back again before he gets up, and spins when he brushes past.
+        const auto sitOn = [&](const char* id) {
+            places.beginLoad();
+            places.readLine("home " + std::to_string(home) + " owned");
+            places.readLine(line(at, 0.0f, id, "-"));
+            sim.spawnPlayer(at + glm::vec3(0.0f, 0.05f, 0.8f), 3.14159f);
+            look.viewDir = {0, 0, -1};
+            frames(3);
+            look.interact = true;
+            frames(400);
+        };
+        const auto standing = [&]() -> const HomePiece& { return places.places()[size_t(home)].pieces[0]; };
+        const auto pelvis = [&] { return sim.player().bones()[redline::physics::Pelvis].position; };
+        sitOn("test_desk_chair");
+        check(places.seated() && std::abs(standing().turned) < 0.02f, "on the desk chair, which stays as it was", standing().turned);
+        for (int i = 0; i < 200; ++i) {
+            const float a = 3.14159f + 1.8f * float(i) / 199.0f;
+            look.viewDir = {std::sin(a), 0, std::cos(a)};
+            frames(1);
+        }
+        frames(300);
+        check(std::abs(standing().turned - 1.5f) < 0.1f && std::abs(standing().spin) < 0.05f, "it turns after his look", standing().turned);
+        check(close({pelvis().x, 0, pelvis().z}, {at.x + 0.05f * std::sin(standing().turned), 0, at.z + 0.05f * std::cos(standing().turned)}, 0.03f), "and he with it");
+        look.interact = true;
+        frames(900);
+        check(!places.seated() && std::abs(standing().turned) < 0.15f && glm::length(sim.player().feet() - at - glm::vec3(0, 0, 0.8f)) < 0.2f,
+              "it turns back and he gets up where he stood (m off)", glm::length(sim.player().feet() - at - glm::vec3(0, 0, 0.8f)));
+        float most = 0.0f;
+        for (int i = 0; i < 60; ++i) {
+            sim.spawnPlayer(at + glm::vec3(-0.8f + 1.6f * float(i) / 59.0f, 0.05f, 0.5f), 1.57f);
+            places.update(sim, look, Simulation::kStep);
+            most = std::max(most, std::abs(standing().spin));
+        }
+        check(most > 0.4f, "brushing past sets it spinning (radians/s)", most);
+        for (int i = 0; i < 900; ++i)
+            places.update(sim, look, Simulation::kStep);
+        check(standing().spin == 0.0f, "and it runs down", standing().spin);
+
+        sitOn("test_rocker");
+        float back = 0.0f, forward = 0.0f;
+        for (int i = 0; i < 1200; ++i) {
+            frames(1);
+            back = std::max(back, standing().rock);
+            forward = std::min(forward, standing().rock);
+        }
+        check(back > 0.08f && back < rocker.rockBack && forward < 0.0f && forward > -rocker.rockForward, "the rocking chair rocks, inside its stops (degrees)", glm::degrees(back - forward));
+        look.interact = true;
+        frames(1200);
+        check(!places.seated(), "and he gets out of it");
+        frames(1800);
+        check(std::abs(standing().rock) < 0.01f, "it comes to rest", standing().rock);
 
         // The pictures' layout keeps everything inside the room.
         places.showPieces(home, {"test_table", "round_oak_stool", "test_table:dark"});

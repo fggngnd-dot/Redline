@@ -447,9 +447,17 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
     Entry& e = want(at.piece, at.variant);
     if (e.state != Entry::State::Ready)
         return false;
-    const glm::mat3 turn = yawMatrix(at.yaw);
+    glm::mat3 turn = yawMatrix(at.yaw);
+    glm::vec3 stands = at.position;
     // From the camera to the piece's box, in its own space.
     const glm::vec3 local = glm::transpose(turn) * (viewPos - at.position);
+    if (at.rock != 0.0f && m_pieces[size_t(at.piece)].rockRadius > 0.0f) {
+        glm::mat3 r;
+        glm::vec3 o;
+        m_pieces[size_t(at.piece)].rockPose(at.rock, r, o);
+        stands += turn * o;
+        turn = turn * r;
+    }
     float fade = 0.0f;
     const int lod = lodFor(glm::length(local - glm::clamp(local, e.bounds.min, e.bounds.max)) * lens, e.lods, fade);
     ++m_drawn[lod];
@@ -466,7 +474,7 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
         redline::MeshInstance mi;
         mi.mesh = p.mesh.get();
         mi.rotation = turn;
-        mi.position = at.position;
+        mi.position = stands;
         if (p.moving >= 0) {
             // Its own movement, then that of whatever it rides on.
             const std::vector<MovingPart>& moving = m_pieces[size_t(at.piece)].moving;
@@ -490,7 +498,7 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
                 r = r1 * r;
             }
             mi.rotation = turn * r;
-            mi.position = at.position + turn * o;
+            mi.position = stands + turn * o;
         }
         if (p.glass) {
             mi.params.w = 32.0f; // see-through

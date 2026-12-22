@@ -24,6 +24,8 @@ struct MovingPart {
     int parent = -1;                  // the moving part it rides on (glass in a door), -1: none
     int behind = -1;                  // the part it is behind (a drawer inside a sliding door): shut before that one shuts
     int either = -1;                  // the part it takes turns with (two sliding doors): opening one shuts the other
+    int with = -1;                    // the part it moves together with (a recliner's footrest with its back)
+    std::string openWords, shutWords; // what E does to it, if its file says ("open the vise", "close the vise")
     int seat = -1;                    // a soft cushion: the seat that presses it down (`open` = how far); -1: not one
     glm::vec3 lo{0.0f}, hi{0.0f};     // its box, shut (from the model file; lo == hi: not known)
     static constexpr int kAnySeat = 1000; // `seat` of a cushion (or a bed's duvet) under every seat
@@ -31,6 +33,8 @@ struct MovingPart {
     // What E does to it ("open the door", "turn the tap"), from its name; null: nothing by hand (a cushion, a
     // chair that swivels under you, a part that only rides on another).
     const char* action(bool opened) const;
+    // A desk chair's top: it turns under whoever sits on it, and when it is brushed past.
+    bool swivels() const { return kind == Kind::Hinge && node.find("swivel") != std::string::npos && std::abs(axis.y) > 0.9f; }
 
     // Where the part goes when it is `t` open (0 shut .. 1 wide open): p -> rotation * p + offset.
     void pose(float t, glm::mat3& rotation, glm::vec3& offset) const;
@@ -80,6 +84,10 @@ struct Piece {
     enum class Stands { Floor, Wall, Ceiling, Top };
     Stands stands = Stands::Floor;
     float wallHeight = 1.4f;
+    // A rocking chair: it rolls on runners of this radius (0: it doesn't rock), so far back and forward (radians).
+    float rockRadius = 0.0f, rockBack = 0.0f, rockForward = 0.0f;
+    // The whole piece, rocked back by `angle`: p -> rotation * p + offset.
+    void rockPose(float angle, glm::mat3& rotation, glm::vec3& offset) const;
     int price = 0;    // dollars (a `price` line; else worked out from its kind and size)
 
     bool opens() const; // has it a door, a drawer or a lid (not just cushions)?

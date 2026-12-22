@@ -139,6 +139,10 @@ void PlaceSystem::update(Simulation& sim, const PlaceInput& in, float dt)
     const bool inCar = sim.playerCar() != nullptr;
     const glm::vec3 me = inCar ? sim.playerCar()->current.position : player.feet();
     const bool onFoot = !inCar && player.state() == Player::State::OnFoot;
+    const struct Remember { // (however this step ends)
+        glm::vec3 &last, now;
+        ~Remember() { last = now; }
+    } remember{m_lastMe, me};
 
     bool prompted = false;
     if (seated()) {
@@ -726,9 +730,23 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
         const bool satOn = m_seatPlace == place && size_t(m_seatPiece) < p.pieces.size() && &p.pieces[size_t(m_seatPiece)] == &h;
         h.open.resize(piece->moving.size(), 0.0f);
         h.opened.resize(piece->moving.size(), false);
+        if (!satOn && (h.turned != 0.0f || h.spin != 0.0f || h.rock != 0.0f || h.rocking != 0.0f || glm::distance(me, h.position) < 1.5f)) {
+            // Brushed past: the top gets pushed round by the way he goes by it.
+            glm::vec3 lo, hi;
+            piece->extent(lo, hi);
+            const glm::vec3 r = me - h.position, v = (me - m_lastMe) / std::max(dt, 1e-3f);
+            const float reach = std::max(hi.x - lo.x, hi.z - lo.z) * 0.5f + 0.4f, far = glm::length(glm::vec2(r.x, r.z)), speed = glm::length(v);
+            const bool touches = canUse && far < reach && far > 0.1f && speed < 12.0f && std::abs(r.y) < 1.0f;
+            const float push = touches ? (r.z * v.x - r.x * v.z) / (far * far) : 0.0f; // the turn he would give it (radians/s)
+            moveChair(h, *piece, false, touches ? (push - h.spin) * 5.0f * std::min(speed, 1.0f) : 0.0f, dt);
+        }
         for (size_t k = 0; k < h.open.size(); ++k) {
             // Starting quick and easing to its stop.
             const furniture::MovingPart& part = piece->moving[k];
+            if (part.swivels()) {
+                h.open[k] = h.turned * (part.axis.y > 0.0f ? 1.0f : -1.0f) / (std::abs(part.open - part.closed) > 1e-3f ? part.open - part.closed : 1.0f);
+                continue;
+            }
             if (part.seat >= 0) { // a cushion: down with his weight, back up slower than it went
                 const bool down = satOn && (part.seat == m_seatNumber || part.seat == furniture::MovingPart::kAnySeat) && !m_seatLeaving && m_seatT > 0.6f;
                 h.open[k] += ((down ? 1.0f : 0.0f) - h.open[k]) * (1.0f - std::exp((down ? -7.0f : -2.5f) * dt));
@@ -785,7 +803,9 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
             m_seatPiece = int(best - p.pieces.data());
             m_seatNumber = seat;
             m_seatAt = best->position + turn * s.position;
-            m_seatYaw = best->yaw + s.yaw;
+            m_seatYaw = best->yaw + s.yaw + best->turned;
+            m_seatTurned = best->turned;
+            m_seatRising = false;
             m_seatFrom = me;
             m_seatFromYaw = sim.player().yaw();
             m_seatT = m_seatTime = 0.0f;
@@ -814,6 +834,31 @@ void PlaceSystem::shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const
     }
 }
 
+void PlaceSystem::moveChair(HomePiece& h, const furniture::Piece& piece, bool sat, float push, float dt) const
+{
+    if (std::any_of(piece.moving.begin(), piece.moving.end(), [](const furniture::MovingPart& p) { return p.swivels(); })) {
+        h.spin = std::clamp(h.spin + push * dt, -6.0f, 6.0f) * std::exp((sat ? -2.0f : -0.9f) * dt);
+        if (std::abs(h.spin) < 0.01f && push == 0.0f)
+            h.spin = 0.0f;
+        h.turned = std::remainder(h.turned + h.spin * dt, 2.0f * kPi);
+    }
+    if (piece.rockRadius > 0.0f) {
+        // It swings to and fro like a pendulum; someone in it leans it back a little and keeps it going with his feet.
+        const bool rocks = sat && !m_seatLeaving && !m_seatRising && m_seatT >= 1.0f;
+        const float w = 2.0f * kPi / 1.9f, drag = sat && !rocks ? 6.0f : 0.8f;
+        const float rest = rocks ? piece.rockBack * 0.25f : 0.0f;
+        const float drive = rocks ? drag * w * piece.rockBack * 0.35f * std::cos(w * m_seatTime) * std::min(m_seatTime * 0.5f, 1.0f) : 0.0f;
+        h.rocking += (-w * w * (h.rock - rest) - drag * h.rocking + drive) * dt;
+        h.rock += h.rocking * dt;
+        if (h.rock > piece.rockBack || h.rock < -piece.rockForward) {
+            h.rock = std::clamp(h.rock, -piece.rockForward, piece.rockBack);
+            h.rocking = 0.0f;
+        }
+        if (std::abs(h.rock) < 1e-4f && std::abs(h.rocking) < 1e-3f && !sat)
+            h.rock = h.rocking = 0.0f;
+    }
+}
+
 // Teo on a seat: down onto it (turning as he goes), sitting, and up again to where he stood.
 void PlaceSystem::updateSeat(Simulation& sim, const PlaceInput& in, float dt)
 {
@@ -823,21 +868,49 @@ void PlaceSystem::updateSeat(Simulation& sim, const PlaceInput& in, float dt)
         m_seatPlace = -1;
         return;
     }
-    const PlaceState& p = m_places[size_t(m_seatPlace)];
-    if (size_t(m_seatPiece) >= p.pieces.size()) {
+    PlaceState& p = m_places[size_t(m_seatPlace)];
+    const furniture::Piece* piece = size_t(m_seatPiece) < p.pieces.size() ? cataloguePiece(p.pieces[size_t(m_seatPiece)].id) : nullptr;
+    if (!piece || size_t(m_seatNumber) >= piece->seats.size()) {
         leaveSeat(sim, false);
         return;
     }
+    // The chair under him: it turns as he looks round, and turns back before he gets up.
+    HomePiece& chair = p.pieces[size_t(m_seatPiece)];
+    const furniture::Seat& seat = piece->seats[size_t(m_seatNumber)];
+    const auto top = std::find_if(piece->moving.begin(), piece->moving.end(), [](const furniture::MovingPart& m) { return m.swivels(); });
+    const bool settled = m_seatT >= 1.0f && !m_seatLeaving;
+    const float lookYaw = std::atan2(in.viewDir.x, in.viewDir.z);
+    m_seatLook = settled ? m_seatLook + std::remainder(lookYaw - m_seatLookFrom, 2.0f * kPi) : 0.0f;
+    m_seatLookFrom = lookYaw;
+    float push = 0.0f;
+    if (settled && top != piece->moving.end()) {
+        const float to = std::remainder((m_seatRising ? 0.0f : m_seatLook) - (chair.turned - m_seatTurned), 2.0f * kPi);
+        const float slack = m_seatRising ? 0.0f : 0.3f; // (his head turns that far by itself)
+        const float off = to > slack ? to - slack : to < -slack ? to + slack : 0.0f;
+        push = 14.0f * std::clamp(off, -1.0f, 1.0f) - 5.0f * chair.spin;
+    } else if (!settled) {
+        push = -8.0f * chair.spin;
+    }
+    moveChair(chair, *piece, true, push, dt);
+    glm::mat3 tip(1.0f);
+    glm::vec3 slid(0.0f), at = seat.position;
+    if (top != piece->moving.end())
+        at = top->pivot + glm::angleAxis(chair.turned, glm::vec3(0, 1, 0)) * (at - top->pivot);
+    if (piece->rockRadius > 0.0f)
+        piece->rockPose(chair.rock, tip, slid);
+    m_seatAt = chair.position + glm::angleAxis(chair.yaw, glm::vec3(0, 1, 0)) * (tip * at + slid);
+    m_seatYaw = chair.yaw + seat.yaw + chair.turned;
     constexpr uint32_t kSeed = 7;
     const float scale = player.rig().height() / 1.78f, hip = player.hipHeight();
     const float floor = p.pieces[size_t(m_seatPiece)].position.y;
     const glm::vec3 up(0, 1, 0);
     const glm::quat facing = glm::angleAxis(m_seatYaw, up);
-    const glm::vec3 seatHips = m_seatAt + up * (0.09f * scale);
+    const glm::quat leaning = glm::angleAxis(chair.yaw, up) * glm::quat_cast(tip) * glm::angleAxis(-chair.yaw, up);
+    const glm::vec3 seatHips = m_seatAt + leaning * up * (0.09f * scale);
 
     HumanoidPose pose;
     glm::vec3 hips = seatHips;
-    glm::quat turn = facing;
+    glm::quat turn = leaning * facing;
     if (!m_seatLeaving && m_seatT >= 1.0f) {
         m_seatTime += dt;
         HumanoidPose down;
@@ -848,7 +921,11 @@ void PlaceSystem::updateSeat(Simulation& sim, const PlaceInput& in, float dt)
                 pose.local[b] = glm::slerp(pose.local[b], down.local[b], w);
         m_prompt = "E: get up";
         m_progress = -1.0f;
-        if (in.interact) {
+        m_seatRising = m_seatRising || in.interact;
+        const bool still = std::abs(std::remainder(chair.turned - m_seatTurned, 2.0f * kPi)) < 0.08f && std::abs(chair.spin) < 0.6f &&
+                           std::abs(chair.rock) < 0.02f && std::abs(chair.rocking) < 0.15f;
+        if (m_seatRising && still) {
+            m_seatRising = false;
             m_seatLeaving = true;
             m_seatT = 0.0f;
         }
@@ -892,7 +969,9 @@ void PlaceSystem::showSeated(Simulation& sim, int place, int piece)
     m_seatPiece = piece;
     m_seatNumber = 0;
     m_seatAt = h.position + turn * what->seats[0].position;
-    m_seatYaw = h.yaw + what->seats[0].yaw;
+    m_seatYaw = h.yaw + what->seats[0].yaw + h.turned;
+    m_seatTurned = h.turned;
+    m_seatRising = false;
     m_seatFrom = m_seatAt + glm::angleAxis(m_seatYaw, glm::vec3(0, 1, 0)) * glm::vec3(0.0f, 0.0f, 0.8f);
     m_seatFrom.y = h.position.y;
     m_seatFromYaw = m_seatYaw;

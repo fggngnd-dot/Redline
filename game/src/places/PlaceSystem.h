@@ -71,6 +71,8 @@ struct HomePiece {
     float yaw = 0.0f;
     std::vector<float> open; // per moving part, 0 shut .. 1 open (drawn; not saved)
     std::vector<bool> opened; // where each is heading
+    float turned = 0.0f, spin = 0.0f;    // a desk chair's top (radians, and a second; not saved)
+    float rock = 0.0f, rocking = 0.0f;   // a rocking chair, back from level (the same)
 };
 
 struct PlaceState {
@@ -152,6 +154,8 @@ public:
     // For pictures: empties a home and stands these pieces ("id" or "id:variant") round its biggest room.
     void showPieces(int place, const std::vector<std::string>& ids);
     // How high things stand at a point of a home's floor: a table's top, or the floor itself.
+    // A chair that turns or rocks, a moment on. `push`: how hard its top is pushed round (radians/s^2).
+    void moveChair(HomePiece& h, const furniture::Piece& piece, bool sat, float push, float dt) const;
     float topAt(const PlaceState& p, float x, float z, float floor) const;
     void showSeated(Simulation& sim, int place, int piece); // Teo on the first seat of its piece-th piece
     void shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const; // the room they stand in
@@ -229,6 +233,10 @@ private:
     glm::vec3 m_seatAt{0.0f}, m_seatFrom{0.0f}; // the seat; where he stood
     float m_seatYaw = 0.0f, m_seatFromYaw = 0.0f, m_seatT = 0.0f, m_seatTime = 0.0f;
     bool m_seatLeaving = false;
+    bool m_seatRising = false;    // about to get up: the chair turns back and comes to rest first
+    float m_seatTurned = 0.0f;    // how the chair stood when he sat down
+    float m_seatLook = 0.0f, m_seatLookFrom = 0.0f; // how far round he has looked since he sat; the view's yaw last frame
+    glm::vec3 m_lastMe{0.0f};
     int m_decorPiece = -1;  // index into the catalogue; -1: m_decorItem
     int m_decorColour = -1; // its variant; -1: as modelled
     HomePiece m_ghostPiece;

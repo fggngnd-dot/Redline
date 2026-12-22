@@ -275,6 +275,7 @@ void eachPiece(const PlaceSystem& places, const furniture::FurnitureStream& stre
         at.yaw = h.yaw;
         at.open = h.open.size() == piece.moving.size() && !h.open.empty() ? &h.open : nullptr;
         at.satOn = true;
+        at.rock = h.rock;
         use(piece, at);
     };
     for (const PlaceState& p : places.places())
