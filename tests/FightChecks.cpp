@@ -355,6 +355,8 @@ int main()
     // No school buses, landscapers or street vendors turning up on their own: who's nearest to
     // Teo (and so who picks the fight) shifts with every extra person on the street.
     sim.city().scheduledRuns = false;
+    // Nor relatives of people hurt in earlier scenes coming for Teo in the middle of a later one.
+    sim.revengeEnabled = false;
     SimInput idle;
     run(sim, idle, 6.0f);
 

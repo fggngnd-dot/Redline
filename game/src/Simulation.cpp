@@ -5628,7 +5628,7 @@ void Simulation::stepRevenge()
             p->keep = false; // (beaten or scared off: they're just people again)
     // Someone comes for him: now and then, only on foot, not mid-chase, not while others are at it.
     m_revengeLook -= 1.0f;
-    if (m_revengeLook <= 0.0f && m_avengerPeds.empty()) {
+    if (revengeEnabled && m_revengeLook <= 0.0f && m_avengerPeds.empty()) {
         m_revengeLook = 45.0f;
         if (!m_playerCar && m_services->wanted().stars() == 0 && !m_dice->playerIn() && m_player->state() == Player::State::OnFoot)
             spawnAvenger(false);
