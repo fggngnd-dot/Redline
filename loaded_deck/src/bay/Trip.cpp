@@ -121,6 +121,12 @@ void Trip::start(Going g)
     m_yaw = m_pitch = 0.0f;
 }
 
+glm::vec2 Trip::pier()
+{
+    const glm::vec4 at = landing()[3];
+    return {at.x, at.z};
+}
+
 bool Trip::atLanding(const glm::vec3& feet) const
 {
     const glm::vec4 p = glm::inverse(landing()) * glm::vec4(feet, 1);

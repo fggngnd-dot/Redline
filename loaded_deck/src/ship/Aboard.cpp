@@ -1,4 +1,5 @@
 #include "Aboard.h"
+#include "Pool.h"
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
@@ -37,6 +38,7 @@ Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit)
         case Thing::Blackjack: m_tables.push_back(makeBlackjack(s, kit, m_props, seed + m_tables.size())); break;
         case Thing::Slot: m_tables.push_back(makeSlot(s, kit, m_props, seed + m_tables.size())); break;
         case Thing::Pusher: m_tables.push_back(makePusher(s, kit, m_props)); break;
+        case Thing::Pool: m_tables.push_back(makePool(s, kit, m_props, people, seed)); break;
         default: m_tables.push_back(nullptr); break; // the bar, the cage and the doors
         }
     addSolid(m_physics, Hall::solid());
@@ -44,6 +46,15 @@ Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit)
     PumpRoom::solid(pumps);
     addSolid(m_physics, pumps.data());
     m_feet = std::make_unique<redline::physics::CharacterController>(m_physics, redline::physics::CharacterSettings{.height = 1.72f}, glm::vec3(0, 0.02f, 18.6f));
+}
+
+void Aboard::showPool(float seconds, float lean, float bow)
+{
+    for (size_t i = 0; i < m_tables.size(); ++i)
+        if (hall::spots()[i].thing == Thing::Pool) {
+            deck::showPool(*m_tables[i], seconds, lean, bow);
+            sit(int(i));
+        }
 }
 
 void Aboard::enter() { stand({0.0f, 0.02f, 18.6f}, 0.0f, 0.0f); }
@@ -214,6 +225,12 @@ void Aboard::useThings(const redline::Window& w, Night& night)
             night.sound("metal/bang", s.at);
         }
         break;
+    case Thing::DeckDoor: {
+        const bool out = feet.x < 11.3f;
+        stand(out ? pool::kDoorOut : pool::kDoorIn, out ? kPi * 0.75f : -kPi * 0.5f, 0.0f);
+        night.sound("metal/bang", s.at, 0.5f);
+        break;
+    }
     default:
         sit(m_near);
         break;
@@ -344,6 +361,7 @@ void Aboard::hud(Hud& h, const Night& night) const
         break;
     case Thing::Cashier: does = "Cashier: pay your debt"; break;
     case Thing::CrewDoor: does = night.key ? "Down to the pump room" : "Crew only"; break;
+    case Thing::DeckDoor: does = m_feet->position().x < 11.3f ? "Out on deck" : "In to the club"; break;
     case Thing::Gangway: does = "Back to the launch"; break;
     default: does = std::string("Play ") + (s.thing == Thing::Slot ? "the machine" : m_tables[size_t(m_near)]->name()); break;
     }

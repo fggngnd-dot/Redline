@@ -22,6 +22,7 @@ public:
     Going going() const { return m_going; }
     void start(Going g);
     bool atLanding(const glm::vec3& feet) const;
+    static glm::vec2 pier(); // the landing, on the map
     glm::vec3 ashore(float* yaw) const; // where you step off
     // Runs the crossing. Moves the clock on while the screen is dark.
     Arrived update(float dt, const redline::Window& w, const Bay& bay, float& hour);

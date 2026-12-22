@@ -17,7 +17,7 @@ inline constexpr glm::vec2 kCofferHalf{6.6f, 9.0f};
 inline constexpr float kWindowZ[] = {-15.0f, -9.0f, -3.0f, 3.0f, 9.0f, 15.0f};
 inline constexpr float kWindowHalf = 1.35f, kWindowLo = 1.05f, kWindowHi = 2.95f;
 
-enum class Thing { Roulette, Craps, Blackjack, Slot, Pusher, Bar, Cashier, CrewDoor, Gangway };
+enum class Thing { Roulette, Craps, Blackjack, Slot, Pusher, Bar, Cashier, CrewDoor, Gangway, Pool, DeckDoor };
 struct Spot {
     Thing thing;
     glm::vec3 at{0.0f};

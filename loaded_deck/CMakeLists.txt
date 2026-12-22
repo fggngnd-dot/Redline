@@ -42,7 +42,7 @@ target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
 target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
-add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Sound.cpp src/Sound.h src/Soundscape.cpp src/Soundscape.h src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
+add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Script.cpp src/Script.h src/tokyo/StreetMap.cpp src/tokyo/StreetMap.h src/Sound.cpp src/Sound.h src/Soundscape.cpp src/Soundscape.h src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
     src/tokyo/CityView.cpp src/tokyo/CityView.h
     src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
@@ -86,4 +86,15 @@ if(MSVC)
     target_compile_options(LoadedDeckHouseChecks PRIVATE /W4 /permissive- /utf-8)
 else()
     target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
+endif()
+
+# Pool on a rolling deck: the table's physics, the rules and the other man's thinking.
+add_executable(LoadedDeckPoolChecks tests/PoolChecks.cpp src/ship/PoolSea.cpp src/ship/PoolMatch.cpp)
+target_link_libraries(LoadedDeckPoolChecks PRIVATE LoadedDeckCore)
+target_sources(LoadedDeck PRIVATE src/ship/Pool.h src/ship/PoolSea.cpp src/ship/PoolSea.h src/ship/PoolMatch.cpp src/ship/PoolMatch.h
+    src/ship/PoolTable.cpp src/ship/PoolThings.cpp)
+if(MSVC)
+    target_compile_options(LoadedDeckPoolChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckPoolChecks PRIVATE -Wall -Wextra)
 endif()
