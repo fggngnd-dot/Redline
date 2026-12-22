@@ -917,14 +917,15 @@ void main()
         W = dot(W, W) > 1e-12 ? normalize(W) : vec3(0.0, 1.0, 0.0);
         vec4 c0 = uViewProj * vec4(worldPos, 1.0), c1 = uViewProj * vec4(worldPos + W * 0.001, 1.0);
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * uScreenSize) * 1000.0;
-        float halfW = 0.00011 * (1.0 - 0.55 * aUV.y);
+        float halfW = 0.00011 * abs(aUV.x) * (1.0 - 0.55 * aUV.y); // |uv.x|: this strand's width (lashes finer)
         float drawn = max(halfW, 0.5 / max(pxPerM, 1e-3));
         // Thinner than a pixel: whole strands drop out (each by its own number, the
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
         float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, aUV.y));
         float pick = fract(sin(dot(aColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
         if (pick > cover * 1.6) drawn = 0.0;
-        worldPos += W * aUV.x * drawn;
+        worldPos += W * sign(aUV.x) * drawn;
+        uvOut.x = sign(aUV.x); // -1..1 across, whatever the width
         vStrand = 1.0;
     }
     vDrawParams = aInstParams;

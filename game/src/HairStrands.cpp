@@ -367,7 +367,7 @@ redline::MeshData growStrands(const redline::MeshData& hair, const Scalp& scalp,
                     v.normal = T;
                     v.color = col;
                     v.material = float(redline::Material::Strands);
-                    v.uv = glm::vec2(float(side), float(i) / float(n - 1));
+                    v.uv = glm::vec2(float(side) * o.width, float(i) / float(n - 1));
                     v.layer = kStrandLayer;
                     out.vertices.push_back(v);
                     out.bounds.include(v.position);

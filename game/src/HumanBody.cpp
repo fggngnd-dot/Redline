@@ -1093,6 +1093,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         lo.depth = 0.0004f;
         lo.frizz = 0.0002f;
         lo.maxLength = 0.011f;
+        lo.width = 0.45f; // ~0.1 mm: a lash is finer than a scalp hair
         lo.colour = glm::vec3(0.035f, 0.03f, 0.028f);
         lo.seed = 91;
         growFaceHairs(lashTris, [&](uint32_t id) {
@@ -1114,6 +1115,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         bo.depth = 0.0008f;
         bo.frizz = 0.0004f;
         bo.maxLength = 0.014f;
+        bo.width = 0.6f;
         bo.colour = glm::min(look.hair * 1.3f, glm::vec3(1.0f));
         bo.seed = 57;
         growFaceHairs(browTris, [&](uint32_t id) { return out.bindPose.vertices[id].uv; }, bo, "brows");

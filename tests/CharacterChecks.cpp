@@ -789,7 +789,7 @@ int main()
             check(verts > 200000, "thousands of strands are grown through her groom (vertices)", double(verts));
             check(strands.weights.size() == verts && strands.inverseBind.size() == body.inverseBind.size(),
                   "they share her skeleton and hair guides (GPU skinned)", double(strands.inverseBind.size()));
-            // Each strand: a ribbon, two vertices a point, uv.x the side, uv.y root (0) to tip (1).
+            // Each strand: a ribbon, two vertices a point, uv.x the side (x its width), uv.y root (0) to tip (1).
             int badSide = 0, badLayer = 0, roots = 0, tips = 0;
             for (const redline::Vertex& v : strands.bindPose.vertices) {
                 badSide += std::abs(std::abs(v.uv.x) - 1.0f) > 1e-4f;

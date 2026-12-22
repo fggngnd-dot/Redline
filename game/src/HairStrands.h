@@ -14,7 +14,7 @@
 //   - inner strands darker (light gets less far into the hair).
 // Each strand is a ribbon of Material::Strands with layer kStrandLayer: the
 // vertex shaders turn it to face the camera at the hair's real width (never
-// under ~0.7 pixel), normal = the strand's direction, uv = (side, root..tip).
+// under ~1 pixel), normal = the strand's direction, uv = (side x width, root..tip).
 #pragma once
 
 #include "HumanDetail.h"
@@ -35,6 +35,7 @@ struct StrandOptions {
     float clump = 0.6f;       // how much a bundle pulls together at the tips
     float depth = 0.007f;     // m: how far into the hair the strands spread
     float frizz = 0.0006f;    // m: stray waviness at the tips
+    float width = 1.0f;       // x the drawn strand's width (0.22 mm at the root; lashes are finer)
     float maxLength = 1.0f;   // m: no guide traces further (lashes, brows)
     glm::vec3 colour{0.1f};   // sRGB
     uint32_t seed = 1;
