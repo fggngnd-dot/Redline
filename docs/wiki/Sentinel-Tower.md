@@ -38,10 +38,17 @@ The site is dug out to 10 m below the street (the real tower's lowest level is 1
 lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
 
 - **LL1** (5 m down): the food hall's lower level, reached by escalators from the atrium.
-- **LL2** (10 m down): the Skydeck museum, as the real one is laid out. The SHY TOWN letters made of
-  backlit photo tiles before a sky screen; an architecture counter with scale models of the city's
-  landmarks; a photo stage with the two antennas full size; a walk-through El car; the ten-foot
-  deep-dish pizza; the Great Fire wall; a blues stage; a theatre; gallery walls of skyline prints.
+- **LL2** (10 m down): the Skydeck museum, as the real one is laid out: dark rooms, an open black
+  ceiling with round ducts and track lights, coloured light from the exhibits on the resin floor
+  (baked into the floor's vertices: the renderer lights interior rooms evenly). The SHY TOWN letters
+  (modelled in Blender, `tools/blender/make_sentinel_letters.py`), each holding a photo of the city,
+  in a frame rimmed with amber light under a ceiling of light panels; a narrow architecture corridor
+  with a curved printed wall over a teal counter of scale models; a photo stage with the two
+  antennas full size before a curved panorama of the city from 430 m; a walk-through El car; the
+  ten-foot deep-dish pizza; the Great Fire wall; a blues stage; a theatre; gallery walls of prints.
+- Every picture in the museum is a frame the game drew of Shy Town
+  (`tools/sentinel/make_museum_prints.py` renders and cuts them into `assets/textures/sentinel/`),
+  never a photo or a generated image. They are textures on `Material::Sign` (backlit film).
 
 ## Lifts and the Skydeck
 

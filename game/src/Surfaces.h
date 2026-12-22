@@ -27,6 +27,9 @@ struct Surfaces {
     int snowTracks = -1; // tyre tracks and footprints in the snow (weather/SnowTracks.cpp)
     int blastMarks = -1; // soot, spalling, fragment pocks, cracks (destruction/BlastMarks.cpp)
     int grime = -1;      // weathering masks baked in Blender (tools/blender/bake_grime.py), read by the lit shaders
+    // Sentinel Tower's Skydeck museum: frames the game drew of Shy Town, printed on its walls,
+    // its panorama and its letters (tools/sentinel/make_museum_prints.py). UVs 0..1 over the sheet.
+    int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1;
 };
 
 // Adds every surface texture set to the library (call once, at startup).
