@@ -76,6 +76,6 @@ if __name__ == "__main__":
     import re
     ap = argparse.ArgumentParser(); ap.add_argument("--built", required=True); a = ap.parse_args(); here = os.path.dirname(os.path.abspath(__file__)); C = build.load(); PAL = json.load(open(os.path.join(here, "paints.json"))); root = os.path.join(here, "../../..")
     src = open(os.path.join(root, "game/src/buildings/Collection.cpp")).read(); rows = {r[0]: (int(r[1], 16), r[2] == "true") for r in re.findall(r'\{"([a-z-]+)", "[^"]+",.*?0x([0-9A-F]{6}), (true|false)', src, re.S)}; out = []
-    for i in C:
+    for i in [k for k in C if k in D]:
         S = C[i](); J = json.load(open(os.path.join(a.built, S["game"], S["game"] + ".json"))); p, met = rows.get(i, (0x808080, False)); out.append(entry(i, S, [(p >> s & 255) / 255 for s in (16, 8, 0)], met, J))
     open(os.path.join(root, "game/src/OneOffCars.inc"), "w").write("// Written by tools/cars/oneoffs/catalogue.py: edit the specs there, not here.\n" + "".join(out)); print(len(out), "cars")
