@@ -87,6 +87,8 @@ public:
     // The nearest road point: where a car or a lost pedestrian should be.
     struct Near { int road = -1, segment = 0; glm::vec2 at{0.0f}, along{1.0f, 0.0f}; float distance = 1e9f; };
     Near nearestRoad(glm::vec2 p, int maxClass = 5) const;
+    // Does a block standing at m, reaching x and z either way, stand on a carriageway?
+    bool inTheRoad(glm::vec2 m, glm::vec2 x, glm::vec2 z, float room) const;
     bool overWater(glm::vec2 p) const { return groundAt(p) < 0; }
     int groundAt(glm::vec2 p) const;   // 0 road, 1 pavement, 2 park, -1 water
     bool pavement(glm::vec2 p) const;  // paved and nothing built on it
