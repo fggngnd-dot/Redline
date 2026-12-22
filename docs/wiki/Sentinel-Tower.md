@@ -27,11 +27,13 @@ Sentinel.
 The three-storey annex wrapped round the tower's south and west sides (on the model of the 2017-22
 renovation): a curved glass vault over a 23 x 26 m atrium, laid out as the real hall and seen best
 from the gallery on the tower's face, looking south. The well down to the lower level is at the
-near end, with dark cafe tables below it; the bakery's two-storey oak pavilion faces you up the
-hall, the oak stair coming down beside it from the south gallery; rows of long oak tables fill the
-other side; counters run under the tower's gallery; the long view ends at a two-storey glass wall on
-Jackson in a black steel grid with three revolving doors; a mural wall on the east gallery carries
-the hall's name and a print of the city's skyline (drawn in code, no copied artwork). The floor is polished concrete (`Surfaces::polished`, made in code: soft clouds of grey and a low,
+near end, its rail bent across the far corners, with dark cafe tables below it. Looking south, the
+bakery's two-storey oak pavilion stands on the right facing you, with an open aisle between it and
+the oak stair coming down from the south gallery; rows of long oak tables fill the left; counters
+run under the tower's gallery; the long view ends at a two-storey glass wall on Jackson in a black
+steel grid with three revolving doors, a planted strip of grass and young trees outside it. A mural
+wall on the east gallery carries a print of the city's skyline (drawn in code, no copied artwork),
+and the hall's name hangs on a black band in front of the east columns. The floor is polished concrete (`Surfaces::polished`, made in code: soft clouds of grey and a low,
 uneven roughness for a soft sheen). Warm oak soffits under the galleries are set with downlights
 (real lamps, as in the museum); glazed offices round the void at levels 2 and 3 (the window
 shader's rooms) sit behind grey coated glass with roller blinds part down. Each counter has a
