@@ -274,17 +274,25 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 ![The full map over Shy Town](docs/screenshots/latest/map-city.jpg)
 ![The full map zoomed out to the whole island of Kaskaw](docs/screenshots/latest/map-island.jpg)
 ![On foot with the HUD: minimap, health, the street you're on](docs/screenshots/latest/minimap.jpg)
+![The pause map: Shy Town under the fog of war, building footprints](docs/screenshots/map-pause-2d.jpg)
+![The pause map in 3D: the buildings rise at their real heights](docs/screenshots/map-pause-3d.jpg)
 
 - **Minimap** (bottom left): turns with the camera and pulls back as you drive faster. Roads, water, parks and blocks, icons for the places around you, the **GPS route** to your waypoint (with the distance), police cars and their **search area** while you're wanted (the frame flashes red and blue while they can see you), your **health**, and the street and district you're in.
-- **Full map** (press **M**, pauses the game): from the whole island of Kaskaw (coast, Lake Kaskaw, woods, hills and the snowy Ironbacks, every county and town) down to Shy Town's streets (blocks, parks, the river, the El lines in their colours, district names).
+- **Full map** (press **M**, pauses the game): a light street map under a dark top bar (clock, cash, the mission you're on), the filter rail on the left, the controls bottom right (all clickable). From the whole island of Kaskaw (coast, Lake Kaskaw, woods, hills and the snowy Ironbacks, every county and town) down to Shy Town's streets (blocks, parks, the river, the El lines in their colours, district names).
   - **895 places**: all 829 from the Shy Town map draft (robbery targets with their **tier** as pips, stores, food and nightlife, gas, garages, homes, sports and activities, landmarks, car storage, impounds, parking, dives and water sports), plus the game's own enterable places, every police station, hospital and firehouse, and the wild country's spots (Ironback Outdoor, trailheads, hunting stands, cabins, legendary animals...).
   - **Hover** an icon for its card: name, type, district, what it is, rob tier, cars kept, price or "owned", distance. Click to keep the card up.
-  - **Map key** on the left: click a category to show or hide it, and pick which **rob tiers** to show (all, 2+, 3+, heists only).
+  - **Filter rail** on the left: You (recentre), Everything, Money, Activities, Sights and wilds, Cars, Services, Shops, Food and drink, Homes.
+  - **Buildings**: zoomed in, every building's real footprint (taller ones lighter); landmarks drawn from their own models.
+  - **3D** (**V**, from district zoom in): the map tilts back and every building rises up off it at its real height, block by block outward from the middle; right-drag turns the view, scroll zooms. Zoom right out and it lies flat again.
+  - **Fog of war**: land Teo hasn't been near stays under a dark navy fog (cleared 220 m round you on foot, 320 m driving), with the county outlines and names on top so the state's shape always reads. Saved with the game. Settings > Gameplay: Map fog, Map colours (Day, Pale, Night), Open map in 3D. Dev menu WORLD: Reveal the whole map.
+  - **Markers**: X drops a marker at the cursor (X again on one lifts it).
+  - **BRIEF** (Tab, or click it in the top bar): a log of what's been said to Teo, help and objectives, newest first, with filters (All, Dialogue, Help text, Objective text).
+  - In 3D the icons float on thin stalks above the buildings.
   - Zoomed out, only the places that matter most are shown (heists and big scores, your homes, stadiums...); icons never pile on top of each other or on the names.
 - **Waypoint and GPS**: right-click (or Enter) on the map sets a waypoint on a place or anywhere; the route follows the roads (A* over the street grid, faster roads preferred) and updates as you go. Backspace clears it; it clears itself when you arrive.
 - Code: `game/src/map/` (MapGeometry: contour shapes from the island's heights at three levels of detail, roads, blocks, labels; MapPlaces + MapPlaceData.cpp; MapRoute: the GPS; MapPainter: clipped vector drawing; MapUi: the minimap and the full map). `tools/make_map_places.py` regenerates `MapPlaceData.cpp` from the map draft (placing unplaced places exactly as the draft's page does). Engine: `Window::cursorPosition()`.
 - Checks: `RedlineMapChecks` (every place on the map, land shapes match the island, GPS routes stay on real roads, drawing stays light).
-- Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`.
+- Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`, `--map-3d` (open it tilted), `--map-yaw RADIANS`, `--map-theme 0/1/2` (Day, Pale, Night), `--map-no-fog`, `--map-reveal` (clear the fog of war everywhere).
 
 ## Visual pass 7: grass, power lines and industrial yards
 
