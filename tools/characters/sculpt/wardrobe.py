@@ -1,0 +1,296 @@
+"""The draped clothes made ready for the game: pattern pieces unwrapped along
+the grain, fabric painted thread by thread, seams and stitching where the
+pieces meet, hems with real thickness, a zip, smooth weights taken from the
+body, and the skin (or cloth) underneath left out where nothing can see it.
+
+    blender -b --factory-startup --python-use-system-env -P wardrobe.py -- game.npz clothes.npz shoes.npz out.npz [size]
+    (needs game-weights.npy from pack.py; textures go to a folder named after out)
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy
+import numpy as np
+import scipy.sparse as sp
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from scipy.spatial import cKDTree
+
+import body as B
+from bake import Chart, cells, mix, noise, unit
+from clothes import arm, rims
+from field import normals
+from gamemesh import arrays, make, reduce, unwrap
+from groom import smooth
+from pack import BONES
+
+
+def row(n, c):
+    return np.tile(np.float32(c), (n, 1))
+
+
+def blend(a, b, t):
+    return a * (1 - t[:, None]) + b * t[:, None]
+
+
+def on_sleeve(X, seam=12):
+    l, _, _ = arm(X)
+    return (l > seam) & (np.abs(X[..., 0]) > 172)
+
+
+# ---- pattern pieces ----------------------------------------------------------------
+def pieces(name, X, F):
+    """Which pattern piece each triangle belongs to, and the grain (which way is up)."""
+    c = X[F].mean(1); l, f, o = arm(c); side = (c[:, 0] > 0).astype(int); y, z = c[:, 1], c[:, 2]
+    up = np.tile([0, 1.0, 0], (len(X), 1))
+    if name == "jeans": return 1 + 2 * side + (z > -8), up                              # front and back of each leg
+    slv, sv = on_sleeve(c), on_sleeve(X)
+    up[sv] = -B.U; up[sv, 0] *= np.sign(X[sv, 0])
+    if name == "tee": return np.where(slv, 4 + side, np.where(z > -20, 1, 2)), up
+    lab = np.where(slv, 4 + 2 * side + (f > -4), np.where(z > -20, 1 + 2 * side, 2))
+    lab = np.where(slv & (l > 508), 10 + 2 * side + (f > -4), lab)                       # knitted cuffs, hem band, collar
+    lab = np.where(~slv & (y < 995), 20 + np.where(z > -20, side, 2), lab)
+    return np.where(~slv & (y > np.interp(z, [0, 66], [1534, 1478])), 30 + np.where(z > -20, side, 2), lab), up
+
+
+def clean(lab, F):
+    """A triangle mostly ringed by another piece joins it. Also returns the pairs of neighbours."""
+    E = np.sort(np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1); tri = np.tile(np.arange(len(F)), 3); o = np.lexsort((E[:, 1], E[:, 0]))
+    same = (E[o][1:] == E[o][:-1]).all(1); pa, pb = tri[o][1:][same], tri[o][:-1][same]
+    for _ in range(8):
+        df = lab[pa] != lab[pb]; n = np.bincount(np.r_[pa, pb], np.r_[df, df].astype(float), len(F)); new = lab.copy()
+        for x, w in ((pa, pb), (pb, pa)):
+            m = df & (n[x] >= 2); new[x[m]] = lab[w[m]]
+        lab = new
+    return lab, pa, pb
+
+
+def lines(X, F, lab, pa, pb):
+    """Points along every seam and along every open edge, with the line's direction."""
+    m = lab[pa] != lab[pb]; seams = []
+    for i, j in zip(F[pa[m]], F[pb[m]]):
+        e = [q for q in i if q in j]
+        if len(e) == 2: seams.append(e)
+
+    def pts(e):
+        e = np.array(e).reshape(-1, 2); A, D = X[e[:, 0]], X[e[:, 1]] - X[e[:, 0]]; s = np.arange(6) / 6
+        return (A[:, None] + D[:, None] * s[None, :, None]).reshape(-1, 3), np.repeat(unit(D), 6, 0)
+    P, D = pts(seams); t = cKDTree(P); near = t.query_ball_point(P, 22)                  # sewn straight, whatever way the triangles run
+    P = np.array([P[i].mean(0) for i in near]); D = unit(np.array([(D[i] * np.sign((D[i] @ D[k]))[:, None]).mean(0) for k, i in enumerate(near)]))
+    return (P, D), pts(rims(F))
+
+
+class Seams:
+    """Distance to, and position along, the nearest seam (s, sa) and open edge (r, ra)."""
+    def __init__(self, P, seam, rim):
+        self.P = P; self.s, self.sa = self.to(seam); self.r, self.ra = self.to(rim)
+
+    def to(self, line):
+        d, i = cKDTree(line[0]).query(self.P, workers=-1); t = line[1][i]
+        t = t * np.where((t * [1, 1.7, 1.3]).sum(1, keepdims=True) < 0, -1, 1)
+        return d, (self.P * t).sum(1)
+
+
+def stitch(d, along, at, length=3.4, gap=0.9, wide=0.45):
+    """A row of thread `at` mm from a line."""
+    t = np.abs((along % (length + gap)) - (length + gap) / 2) - length / 2
+    return (1 - smooth(np.abs(d - at), wide * 0.6, wide * 1.7)) * (1 - smooth(t, -0.4, 0.5))
+
+
+def groove(d, w):
+    return np.exp(-(d / w) ** 2)
+
+
+# ---- fabrics: colour (linear), height (mm), roughness, metal --------------------------
+def tee_cloth(k, X, info, uvmm, L):
+    P, n = k.of(X), len(k.t); Q = P * 0.01; u, v = uvmm.T
+    knit = np.sin(u * 2 * np.pi / 1.6) * (0.55 + 0.45 * np.sin(v * 2 * np.pi / 1.7 + np.abs(((u / 1.6) % 1) - 0.5) * 4)); fuzz = noise(Q, 60, 3, 6)
+    c = row(n, (0.52, 0.505, 0.47)) * (0.93 + 0.12 * noise(Q, 3.0, 4, 5))[:, None] * (0.965 + 0.035 * knit + 0.06 * (fuzz - 0.5))[:, None]
+    h = 0.055 * knit + 0.10 * fuzz; neck = P[:, 1] > 1440; band = neck & (L.r < 19); rib = np.sin(L.ra * 2 * np.pi / 2.6)
+    h = np.where(band, 0.22 * rib + 0.5, h); c = np.where(band[:, None], c * (0.95 + 0.05 * rib)[:, None], c); h -= 0.7 * groove(L.r - 19.5, 0.9) * neck
+    st = ~neck * np.maximum(stitch(L.r, L.ra, 19), stitch(L.r, L.ra, 22.5)); h += 0.22 * st - 0.25 * groove(L.r - 24, 1.0) * ~neck
+    c = mix(c, (0.60, 0.585, 0.55), 0.6 * st); h += 0.25 * groove(L.s - 3, 1.6) - 0.45 * groove(L.s, 1.0) * (L.r > 8)
+    return c, h, 0.88 - 0.05 * fuzz, 0.0
+
+
+def denim(k, X, info, uvmm, L):
+    P, n = k.of(X), len(k.t); Q = P * 0.01; u, v = uvmm.T; ax, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; FAR = 1e3
+    fold = k.of(info["ridge"])                                                          # + where the drape stands proud: that is where denim wears
+    warp = noise(np.column_stack([u * 0.9, v * 0.012, u * 0]), 1.0, 3, 7); slub = noise(np.column_stack([u * 0.35, v * 0.02, u * 0]), 1.0, 2, 8)
+    twill = np.sin((u + v) * 2 * np.pi / 1.9); fuzz = noise(Q, 70, 2, 9); big = noise(Q, 1.6, 4, 10)
+    spot = lambda cx, cy, w, h_: np.exp(-(((ax - cx) / w) ** 2 + ((y - cy) / h_) ** 2))   # noqa: E731
+    wear = 0.16 + 0.62 * spot(104, 735, 46, 150) * (z > -8) + 0.55 * spot(104, 500, 42, 60) * (z > 0) + 0.42 * spot(78, 905, 52, 66) * (z < -20)
+    fan, rr = np.arctan2(y - 905, ax - 28), np.hypot(y - 905, ax - 28)
+    whisker = np.maximum(np.cos(fan * 21) - 0.45, 0) * np.exp(-((rr - 62) / 34) ** 2) * (z > 10) * (np.abs(fan + 0.1) < 0.62)
+    wear = np.clip(wear * (0.65 + 0.7 * big) + 0.30 * whisker + 0.13 * fold, 0, 1)
+    edge = groove(L.r, 2.2) + 0.55 * groove(L.s - 1.2, 1.6) * (0.4 + 0.6 * noise(Q, 9, 2, 11))
+    # pockets, yoke and fly as distances, so stitching and thickness follow their outlines
+    a, b = ax - 80, y - 895; b = b + 14 * (1 - np.abs(a) / 70).clip(0) * (b < 0)
+    pocket = np.maximum(np.abs(a) - 70, np.abs(b) - 76) + FAR * (z > -20); yoke = np.abs(y - 1000 + 0.16 * (158 - ax)) + FAR * (z > -20)
+    hip = np.abs(np.hypot(ax - 158, (y - 1012) / 1.25) - 62) + FAR * ((z < -8) | (y > 1004))
+    fly = np.abs(np.abs(P[:, 0] - 8) - 30) + FAR * ((z < 0) | (P[:, 0] < 4) | (y < 868))
+    st = stitch(L.r, L.ra, 13, 3.0, 1.0) * (y < 300)
+    for d, s, rows in ((-pocket, v + u, (3, 9)), (np.where(L.s < 30, L.s, FAR), L.sa, (3, 9)), (yoke, u, (3, 9)), (hip, v + u, (3, 9)), (fly, v, (0, 6))):
+        for at in rows: st = np.maximum(st, stitch(d, s, at, 3.0, 1.0, 0.42))
+    deep = row(n, (0.0155, 0.0260, 0.0580)); pale = np.float32((0.205, 0.270, 0.360))
+    t = np.clip(np.clip(wear + 0.55 * edge, 0, 1) * 0.80 + 0.20 * (warp - 0.5) + 0.10 * (slub - 0.5) + 0.07 * twill + 0.16 * (fuzz - 0.5), 0, 1)
+    c = deep + (pale - deep) * t[:, None]; c = mix(c, (0.290, 0.135, 0.040), 0.88 * st)
+    c *= (1 - 0.35 * groove(pocket - 0.8, 0.9) - 0.30 * groove(L.s, 0.7) - 0.25 * groove(hip, 0.8) - 0.25 * groove(yoke, 0.8))[:, None]
+    c = mix(c, (0.09, 0.075, 0.055), 0.22 * smooth(150 - y, 0, 110) * big)                 # street dirt at the hem
+    hem = y < 300
+    h = 0.05 * twill + 0.09 * warp + 0.08 * fuzz + 0.16 * st + 0.55 * (1 - smooth(pocket, -0.6, 0.6)) + 0.35 * (1 - smooth(L.s, 10.5, 11.5)) - 0.7 * groove(L.s, 0.9)
+    h += hem * (0.55 * (1 - smooth(L.r, 14.5, 15.5)) + 0.25 * np.sin(L.ra * 0.55) * groove(L.r - 8, 5)) - 0.5 * groove(hip, 1.0) - 0.4 * groove(yoke, 1.0)
+    return c, h, 0.80 + 0.06 * fuzz, 0.0
+
+
+def nylon(k, X, info, uvmm, L):
+    P, n = k.of(X), len(k.t); Q = P * 0.01; u, v = uvmm.T; ax, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; l, f, o = arm(P); FAR = 1e3
+    slv = on_sleeve(P); lab = info["lab"][k.t]; knit = lab >= 10; collar = lab >= 30
+    fuzz = noise(Q, 70, 2, 12); big = noise(Q, 2.0, 3, 13)
+    c = row(n, (0.040, 0.047, 0.030)) * (0.90 + 0.20 * big)[:, None]; c = mix(c, (0.085, 0.090, 0.062), 0.35 * np.clip(k.of(info["ridge"]), 0, 1))
+    thread = noise(np.column_stack([u * 1.1, v * 0.10, u * 0]), 1.0, 2, 15) + noise(np.column_stack([u * 0.10, v * 1.1, u * 0]), 1.0, 2, 16) - 1; c *= (1 + 0.16 * thread)[:, None]; rough = 0.55 + 0.08 * big + 0.03 * thread
+    pucker = noise(np.column_stack([L.sa * 0.14, L.s * 0.035, L.sa * 0]), 1.0, 2, 14) - 0.5                       # seams draw the cloth up
+    h = 0.05 * thread + 0.03 * fuzz + 1.2 * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
+    # welt pockets on the fronts, a zipped one on the left sleeve
+    a, b = ax - 128, y - 1105; a, b = a * 0.90 + b * 0.43, -a * 0.43 + b * 0.90; welt = np.maximum(np.abs(a) - 9, np.abs(b) - 72) + FAR * ((z < 0) | slv)
+    right = FAR * (P[:, 0] < 172); zipd = np.maximum(np.abs(f - 26) - 4.5, np.abs(l - 150) - 62) + right; patch = np.maximum(np.abs(f - 8) - 40, np.abs(l - 150) - 74) + right
+    h += 0.8 * (1 - smooth(welt, -1, 0.6)) - 0.9 * groove(a - 8, 0.9) * (np.abs(b) < 70) * (welt < 5) + 0.5 * (1 - smooth(patch, -0.7, 0.7))
+    st = np.maximum.reduce([stitch(d, s, at, 2.6, 0.8, 0.38) for d, s, at in ((L.s, L.sa, 6.5), (welt, b, 2.4), (-patch, l + f, 3), (L.r, L.ra, 17))])
+    c = mix(c, (0.062, 0.070, 0.048), 0.8 * st); h += 0.12 * st
+    teeth = (np.abs(f - 26) < 2.2) & (zipd < 0); wave = np.sin(l * 2 * np.pi / 2.6); metal = np.where(teeth & (wave > -0.2), 0.9, 0.0)
+    c = np.where((zipd < 0)[:, None], np.float32((0.020, 0.022, 0.016)), c); c = np.where(teeth[:, None], np.float32((0.42, 0.40, 0.36)) * (0.6 + 0.4 * metal[:, None]), c)
+    h += np.where(teeth, 0.35 * wave + 0.6, 0); rough = np.where(teeth, 0.32, rough)
+    # the knitted parts: fine ribs running away from the edge
+    across = np.where(collar, L.ra, np.where(slv, np.arctan2(f, o) * 31, u)); rib = np.cos(across * 2 * np.pi / 3.3); rib = np.sign(rib) * np.abs(rib) ** 0.6; loops = np.sin(v * 2 * np.pi / 1.3)
+    c = np.where(knit[:, None], np.float32((0.026, 0.031, 0.020)) * (0.80 + 0.32 * rib + 0.10 * loops + 0.22 * (fuzz - 0.5))[:, None], c)
+    h = np.where(knit, 0.55 * rib + 0.06 * loops + 0.10 * fuzz - 0.6 * groove(L.s, 1.2), h)
+    return c, h, np.where(knit, 0.90, rough), metal
+
+
+def leather(k):
+    """The trainers: which panel each spot is on, and what that panel is made of."""
+    from shoes import middle, regions
+    P, n = k.P, len(k.t); Q = P * 0.01; x = P[:, 0] - middle(P[:, 2]); r = regions(x, P[:, 1], P[:, 2]); big = noise(Q, 4.0, 4, 20); fuzz = noise(Q, 60, 2, 21)
+    y0 = P[:, 1] - 6 * smooth(P[:, 2], 150, 212) ** 1.5; sole = 1 - smooth(y0, 27.2, 28.2); upper = 1 - sole
+    c = row(n, (0.60, 0.585, 0.545)) * (0.92 + 0.12 * big)[:, None]
+    c = blend(c, np.float32((0.040, 0.050, 0.034)) * (0.8 + 0.4 * big)[:, None], np.maximum(r["heel"], r["stripe"]) * upper)
+    suede = np.maximum(r["mudguard"], r["eyestay"]) * upper; c = blend(c, np.float32((0.43, 0.405, 0.355)) * (0.85 + 0.35 * fuzz)[:, None], suede)
+    mesh = r["tongue"] * upper; weave = np.sin(P[:, 0] * 4.4) * np.sin(P[:, 2] * 4.4); c = blend(c, np.float32((1, 0.98, 0.93)) * (0.50 + 0.05 * weave)[:, None], mesh)
+    c = blend(c, np.float32((0.62, 0.60, 0.55)) * (0.93 + 0.1 * big)[:, None], sole)
+    dirt = np.clip(0.55 * sole * smooth(24 - y0, 0, 22) + 0.35 * groove(y0 - 29, 4) + 0.12, 0, 1) * smooth(big, 0.30, 0.80); c = mix(c, (0.150, 0.125, 0.095), 0.75 * dirt)
+    c = mix(c, (0.16, 0.13, 0.10), 0.9 * smooth(4 - y0, 0, 2))
+    _, wall = cells(Q, 95.0, 22); h = 0.05 * smooth(wall, 0, 0.14) * upper * (1 - suede) + 0.10 * fuzz * suede + 0.10 * weave * mesh + 0.03 * fuzz * sole
+    hx = (x + 200) % 7 - 3.5; hz = (P[:, 2] + 3.5 * (np.floor((x + 200) / 7) % 2)) % 7 - 3.5                       # the perforated toe
+    hole = (1 - smooth(np.hypot(hx, hz), 0.75, 1.15)) * (np.abs(x) < 26) * (P[:, 2] > 124) * (P[:, 2] < 152) * (r["mudguard"] < 0.5) * (P[:, 1] > 48)
+    c = mix(c, (0.05, 0.045, 0.04), 0.9 * hole); h -= 0.8 * hole
+    return c, h, 0.46 + 0.10 * big * upper + 0.38 * np.maximum(suede, mesh) + 0.10 * sole
+
+
+# ---- geometry -------------------------------------------------------------------------
+def ridge(V, F, N, rounds):
+    """How far each spot stands proud of the cloth around it, and the neighbour-averaging matrix."""
+    e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); A = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(V),) * 2).tocsr(); A = ((A + A.T) > 0).astype(float)
+    W = sp.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A; X = V.copy()
+    for _ in range(rounds): X = 0.5 * (X + W @ X)
+    return ((V - X) * N).sum(1), W
+
+
+def lining(V, F, UV, thick, reach):
+    """Turns the cloth in at its open edges: a rim as thick as the cloth, and its inner side as far in as can be seen."""
+    N = normals(V, F); r = rims(F); far = cKDTree(V[np.unique(r)]).query(V)[0]; m = (far[F] < reach).all(1); T = F[m][:, ::-1]
+    used, inv = np.unique(T, return_inverse=True); U = V[used] - N[used] * thick; at = {q: i + len(V) for i, q in enumerate(used)}
+    look = {(t[i], t[(i + 1) % 3]): (uv[i], uv[(i + 1) % 3]) for t, uv in zip(F.tolist(), UV) for i in range(3)}
+    q, quv = [], []
+    for a, b in r.tolist():
+        if a in at and b in at:
+            ua, ub = look[(a, b)]; q += [(b, a, at[a]), (b, at[a], at[b])]; quv += [(ub, ua, ua), (ub, ua, ub)]
+    return np.vstack([V, U]), np.vstack([F, inv.reshape(-1, 3) + len(V), np.array(q)]), np.concatenate([UV, UV[m][:, ::-1], np.array(quv)]), np.r_[np.arange(len(V)), used]
+
+
+def occluded(P, N, tree, rays=40, reach=150.0):
+    k = np.arange(rays) + 0.5; z = np.sqrt(1 - k / rays); r = np.sqrt(k / rays); a = k * 2.399963; out = np.zeros(len(P))
+    for i in range(len(P)):
+        n = N[i]; t = np.cross(n, [0, 1.0, 0] if abs(n[1]) < 0.9 else [1.0, 0, 0]); t /= np.linalg.norm(t); b = np.cross(n, t); s = 0.0
+        o = Vector(P[i] + n * 1.2)
+        for d in ((r * np.cos(a))[:, None] * t + (r * np.sin(a))[:, None] * b + z[:, None] * n).tolist():
+            h = tree.ray_cast(o, Vector(d), reach)[3]; s += 1.0 if h is None else (h / reach) ** 0.7
+        out[i] = s / rays
+    return out
+
+
+def zipper(X, V, F, N, W, loose):
+    """Metal teeth down both fronts of the jacket."""
+    BOX = np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])
+    e = np.unique(rims(F)); e = e[(np.abs(X[e, 0]) < 60) & (X[e, 2] > 0) & (X[e, 1] > 948) & (X[e, 1] < 1486)]; zv, zw, zl = [], [], []
+    for s in (1, -1):
+        q = e[X[e, 0] * s > 0]; q = q[np.argsort(-X[q, 1])]; A = V[q]; c = np.r_[0, np.cumsum(np.linalg.norm(np.diff(A, axis=0), axis=1))]; t = np.arange(4, c[-1] - 3, 3.0)
+        at = lambda M: np.column_stack([np.interp(t, c, M[:, j]) for j in range(3)])       # noqa: E731
+        P, n = at(A), unit(at(N[q])); T = unit(np.gradient(P, axis=0)); side = unit(np.cross(T, n)); side *= np.where(side[:, :1] * -s < 0, -1, 1)
+        P = P + side * 1.6 - n * 1.4; j = q[np.searchsorted(c, t).clip(0, len(q) - 1)]
+        zv.append(np.stack([P + T * a * 0.85 + side * b * 2.3 + n * d * 1.15 for a in (-1, 1) for b in (-1, 1) for d in (-1, 1)], 1)); zw.append(W[j]); zl.append(loose[j])
+    V8, W8, L8 = np.concatenate(zv), np.concatenate(zw), np.concatenate(zl); f = V8[:, BOX].reshape(-1, 3, 3); n = np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0])
+    flip = ((n * (f.mean(1) - np.repeat(V8.mean(1), 12, 0))).sum(1) < 0); f[flip] = f[flip][:, ::-1]; n[flip] *= -1; print("zip teeth", len(V8))
+    return put(f.reshape(-1, 3), np.repeat(unit(n), 3, 0), np.full((len(f), 3, 2), 0.3), np.repeat(W8, 36, 0), np.arange(len(f) * 3).reshape(-1, 3), (0.62, 0.60, 0.55), np.repeat(L8, 36), "metal")
+
+
+def put(V, N, UV, W, T, col, loose, layer):
+    """Splits vertices at texture seams; ready for pack.py."""
+    key = np.column_stack([T.reshape(-1), np.round(np.asarray(UV).reshape(-1, 2) * 65536).astype(np.int64)]); u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    i = u[:, 0]; col = np.broadcast_to(np.asarray(col, float), (len(V), 3))
+    return dict(v=V[i], n=N[i], uv=np.asarray(UV).reshape(-1, 2)[first], w=W[i], t=inv.reshape(-1, 3), col=col[i], loose=np.asarray(loose)[i], layer=layer)
+
+
+def main():
+    a = sys.argv[sys.argv.index("--") + 1:]; size = int(a[4]) if len(a) > 4 else 2048; t0 = time.time(); b = BONES.index
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    G, C, K = np.load(a[0]), np.load(a[1]), np.load(a[2]); BV, BT = G["v"], G["t"]; BN = normals(BV, BT)
+    folder = a[3].replace(".npz", ""); os.makedirs(folder, exist_ok=True); out = dict(names=[], textures=[], folder=os.path.basename(folder))
+    # ---- trainers: a light mesh, its detail baked from the sculpt
+    sv, sf = K["shoe_v"], K["shoe_f"]; o = make("shoe", sv, sf); reduce(o, 15000, 0.35 + 0.4 * smooth(sv[:, 1], 28, 40)); V, T = arrays(o); bpy.data.objects.remove(o)
+    N = normals(V, T); c = V[T].mean(1); down = unit(np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]))[:, 1] < -0.6; outer = c[:, 0] > 108
+    lab, _, _ = clean(np.where(c[:, 1] < 27, np.where(down, 1, 2 + outer), np.where(c[:, 2] > 118, 6, 4 + outer)), T); UV = unwrap(V, T, lab)
+    solid = [(BV, BT), (V, T), (V * [-1, 1, 1], T[:, ::-1])] + [(C[q + "_v"], C[q + "_f"]) for q in ("jeans", "tee", "bomber")]; base = np.cumsum([0] + [len(v) for v, _ in solid])
+    tree = BVHTree.FromPolygons(np.vstack([v for v, _ in solid]).tolist(), np.vstack([f + m for (_, f), m in zip(solid, base)]).tolist())
+    k = Chart(V, T, UV, N, size); hn = normals(sv, sf); d, i = cKDTree(sv).query(k.P, k=4, workers=-1); hn = unit((hn[i] / (d[..., None] + 0.1)).sum(1))
+    col, h, rough = leather(k); k.write(folder, "shoes", col, k.tangent(h, hn), k.of(occluded(V, N, tree)), rough); out["textures"].append("shoes")
+    for s, nm in ((1, "L"), (-1, "R")):
+        for part, v, t, uv, col in (("shoes", V, T, UV, (1, 1, 1)), ("laces", K["lace_v"], K["lace_f"], None, (0.86, 0.85, 0.81))):
+            P = v * [s, 1, 1]; t = t[:, ::s]; w = np.zeros((len(P), len(BONES))); toe = smooth(P[:, 2], 100, 142); w[:, b("Toe" + nm)] = toe; w[:, b("Foot" + nm)] = 1 - toe
+            uv = np.zeros((len(t), 3, 2)) if uv is None else uv[:, ::s]; name = part + "." + nm
+            out[name] = put(P, normals(P, t), uv, w, t, col, np.zeros(len(P)), part if part == "shoes" else ""); out["names"].append(name)
+    print("trainers %.0f s, %d triangles each" % (time.time() - t0, len(T)), flush=True)
+    # ---- cloth
+    cover = {}
+    for name, fabric, thick, reach, inner in (("jeans", denim, 1.6, 40, (0.75, 0.78, 0.82)), ("tee", tee_cloth, 1.1, 30, (0.95, 0.95, 0.95)), ("bomber", nylon, 3.4, 330, (1.0, 0.9, 0.8))):
+        V, F, X = C[name + "_v"], C[name + "_f"], C[name + "_cut"]; N = normals(V, F); lab, up = pieces(name, X, F); lab, pa, pb = clean(lab, F); UV = unwrap(X, F, lab, up)
+        e, d = X[F[:, 1:]] - X[F[:, :1]], UV[:, 1:] - UV[:, :1]; ratio = np.sqrt(np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1).sum() / np.abs(np.linalg.det(d)).sum())     # mm across the whole texture
+        rd, avg = ridge(V, F, N, 14); info = dict(ridge=np.clip(rd / 3.0, -1, 1), lab=lab); k = Chart(V, F, UV, N, size); uvmm = (k.UV[k.t] * k.b).sum(1) * ratio
+        L = Seams(k.of(X), *lines(X, F, lab, pa, pb)); col, h, rough, metal = fabric(k, X, info, uvmm, L)
+        k.write(folder, name, col, k.tangent(h), k.of(occluded(V, N, tree)), rough, metal); out["textures"].append(name)
+        W = C[name + "_w"]
+        l, _, _ = arm(X); ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]; slv = on_sleeve(X)
+        if name == "jeans": loose = 0.30 * smooth(230 - y, 0, 170)
+        elif name == "tee": loose = np.where(slv, 0.35 * smooth(l, 120, 200), 0.28 * smooth(1030 - y, 0, 120))
+        else: loose = np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.30 * smooth(1120 - y, 0, 140))); out["zip"] = zipper(X, V, F, N, W, loose); out["names"].append("zip")
+        V2, F2, UV2, src = lining(V, F, UV, thick, reach); cc = np.ones((len(V2), 3)); cc[len(V):] = inner
+        out[name] = put(V2, normals(V2, F2), UV2, W[src], F2, cc, loose[src], name); out["names"].append(name); cover[name] = (cKDTree(V), cKDTree(V[np.unique(rims(F))]), V)
+        print("%-7s %.0f s, %d triangles, %.2f px/mm" % (name, time.time() - t0, len(F2), size / ratio), flush=True)
+
+    # ---- what nothing can see: skin under cloth, cloth under cloth
+    def under(P, N, over, margin):
+        d, i = over[0].query(P)
+        return (d < 60) & (((over[2][i] - P) * N).sum(1) > -4) & (over[1].query(P)[0] > margin)
+    hid = (BV[:, 1] < 120) & (np.abs(BV[:, 0]) < 200)
+    for q in cover: hid |= under(BV, BN, cover[q], 30)
+    hid &= BV[:, 1] < np.where((np.abs(BV[:, 0]) < 95) & (BV[:, 2] > -30), 1420, 1520)              # the neckline shows skin
+    out["hidden"] = hid[BT].all(1)
+    for q, over, margin in (("jeans", "tee", 130), ("tee", "bomber", 70)):
+        g = out[q]; h = under(g["v"], g["n"], cover[over], margin)
+        if q == "tee": h &= (np.abs(g["v"][:, 0]) > 95) | (g["v"][:, 2] < 0)                 # the open front shows it
+        m = ~h[g["t"]].all(1); g["t"] = g["t"][m]; print(q, "triangles hidden under the", over, (~m).sum())
+    print("skin left out: %d of %d triangles, %.0f s" % (out["hidden"].sum(), len(BT), time.time() - t0)); np.savez(a[3], **out)
+
+
+if __name__ == "__main__": main()

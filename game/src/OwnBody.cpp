@@ -44,12 +44,22 @@ struct HairSet {
     std::vector<redline::SkinWeights> weights;       // per hair (the skin under its root)
 };
 
+// What one expression does: offsets (sculpt mm, full strength) of the body's
+// vertices, and of the points of the hair sets that ride on the face.
+struct Expression {
+    using Offsets = std::vector<std::pair<uint32_t, glm::vec3>>;
+    std::string name;
+    Offsets skin;
+    std::vector<Offsets> hair; // per hair set (none for the scalp)
+};
+
 struct BodyFile {
     std::vector<glm::mat4> inverseBind; // sculpt mm -> bone space, metres, for a 1.78 m person
     std::vector<Part> parts;
     std::vector<FileVertex> vertices;
     std::vector<uint32_t> indices;
     std::vector<HairSet> hair;
+    std::vector<Expression> expressions;
 };
 
 std::shared_ptr<const BodyFile> readBody(const std::string& path)
@@ -69,7 +79,7 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
         return ok;
     };
     // Sizes are checked before anything is allocated: a cut-off or foreign file is refused, not trusted.
-    if (!f || !get(magic, 4) || std::memcmp(magic, "RLB1", 4) != 0 || !get(n, sizeof n) ||
+    if (!f || !get(magic, 4) || std::memcmp(magic, "RLB2", 4) != 0 || !get(n, sizeof n) ||
         n[0] != uint32_t(redline::anim::kSkeletonBones) || n[1] > 4000000 || n[2] > 8000000 || n[3] > 256 || n[4] > 64)
         return nullptr;
     for (uint32_t b = 0; b < n[0]; ++b) {
@@ -134,6 +144,35 @@ std::shared_ptr<const BodyFile> readBody(const std::string& path)
         }
         body->hair.push_back(std::move(h));
     }
+    uint32_t units = 0;
+    if (!get(&units, 4) || units > 256)
+        return nullptr;
+    auto offsets = [&](Expression::Offsets& to, size_t limit) {
+        uint32_t n = 0;
+        if (!get(&n, 4) || n > limit)
+            return false;
+        std::vector<uint32_t> index(n);
+        std::vector<glm::vec3> by(n);
+        if (n > 0 && (!get(index.data(), size_t(n) * 4) || !get(by.data(), size_t(n) * sizeof(glm::vec3))))
+            return false;
+        to.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            if (index[i] >= limit)
+                return false;
+            to.emplace_back(index[i], by[i]);
+        }
+        return true;
+    };
+    for (uint32_t k = 0; k < units; ++k) {
+        Expression e;
+        if (!text(e.name) || !offsets(e.skin, body->vertices.size()))
+            return nullptr;
+        e.hair.resize(body->hair.size());
+        for (size_t h = 0; h < body->hair.size(); ++h)
+            if (body->hair[h].name != "scalp" && !offsets(e.hair[h], body->hair[h].position.size()))
+                return nullptr;
+        body->expressions.push_back(std::move(e));
+    }
     cache[path] = body;
     return body;
 }
@@ -197,11 +236,19 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         std::vector<std::pair<uint32_t, float>> verts;
     };
     std::vector<Guide> guides;
+    std::vector<uint32_t> placed(file->vertices.size(), 0); // where each of the file's vertices ended up
+    if (faceRig) {
+        faceRig->units.clear();
+        for (const Expression& e : file->expressions)
+            faceRig->units.push_back({e.name, {}, {}});
+    }
     for (const Part& part : file->parts) {
         redline::Material material = redline::Material::Skin;
         const bool cloth = part.name.rfind("cloth:", 0) == 0;
-        std::string layerName = part.name;
-        if (cloth) {
+        const std::string layerName = part.name.substr(0, part.name.find('/')); // "cloth:shoes/shoes.L" wears the shoes' texture
+        if (layerName == "metal") {
+            material = redline::Material::Metal;
+        } else if (cloth || layerName == "plain" || layerName == "mouth") {
             material = redline::Material::Plain;
         } else if (part.name == "eye") {
             material = redline::Material::Eye;
@@ -225,6 +272,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 else
                     v.color = look.iris;
             }
+            placed[part.firstVertex + i] = uint32_t(out.bindPose.vertices.size());
             out.bindPose.vertices.push_back(v);
             out.bindPose.bounds.include(v.position);
             redline::SkinWeights w;
@@ -256,6 +304,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (uint32_t t = 0; t < part.triangles * 3; ++t)
             out.bindPose.indices.push_back(file->indices[size_t(part.firstTriangle) * 3 + t] - part.firstVertex + base);
     }
+    if (faceRig)
+        for (size_t u = 0; u < file->expressions.size(); ++u)
+            for (const auto& [i, by] : file->expressions[u].skin)
+                faceRig->units[u].offsets.emplace_back(placed[i], by);
     if (clothRig) {
         std::sort(guides.begin(), guides.end(), [](const Guide& a, const Guide& b) { return a.tipW > b.tipW; });
         for (const Guide& a : guides) {
@@ -271,8 +323,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         }
     }
 
-    // Hair. Scalp and stubble bend on the graphics card with the guides
-    // (HairSim.h); brows and lashes stay with the skin, which the face moves.
+    // Hair. The scalp's bends on the graphics card with the guides (HairSim.h);
+    // brows, lashes and stubble stay with the skin, which the face moves.
     const HairSet* scalp = nullptr;
     for (const HairSet& h : file->hair)
         if (h.name == "scalp")
@@ -362,17 +414,24 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
     if (lightHair)
         sameBones(*lightHair);
     if (look.groom)
-        for (const HairSet& h : file->hair) {
-            if (h.name == "brow" || h.name == "lash") {
+        for (size_t s = 0; s < file->hair.size(); ++s) {
+            const HairSet& h = file->hair[s];
+            const bool onHead = h.name == "scalp";
+            if (!onHead) { // on the face, which moves it: brows, lashes, stubble
+                const uint32_t first = uint32_t(out.bindPose.vertices.size());
                 grow(h, out, h.hairs, false);
+                if (faceRig)
+                    for (size_t u = 0; u < file->expressions.size(); ++u)
+                        for (const auto& [i, by] : file->expressions[u].hair[s])
+                            for (uint32_t side = 0; side < 2; ++side) // two vertices a point (addRibbon)
+                                faceRig->units[u].offsets.emplace_back(first + i * 2 + side, by);
                 continue;
             }
-            const bool onHead = h.name == "scalp";
             if (strands && look.strands > 0)
-                grow(h, *strands, onHead ? uint32_t(look.strands) : h.hairs, onHead);
-            else if (onHead && !lightHair)
+                grow(h, *strands, uint32_t(look.strands), true);
+            else if (!lightHair)
                 grow(h, out, 4000, true); // no strand mesh to put them in: a few, wide
-            if (lightHair && onHead)
+            if (lightHair)
                 grow(h, *lightHair, 1500, true);
         }
     if (hairRig && moving) {

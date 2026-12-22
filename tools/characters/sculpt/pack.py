@@ -20,6 +20,7 @@ from mathutils import Matrix, Vector
 from scipy.spatial import cKDTree
 
 import body as B
+import face
 import groom
 from field import Sculpt, normals
 from gamemesh import make
@@ -163,20 +164,21 @@ def main():
         v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t)
     for s in (1, -1):
         v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.33, 0.20, 0.11))
+    tv, tn, tt, tc, tj = face.teeth(); add("mouth", warp(tv) + [0, EYES, 0], tn, np.zeros((len(tv), 2)), np.tile(head, (len(tv), 1)), tt, tc)
     if cl is not None:
         for g in cl["names"]:
-            c = cl[g].item(); add("cloth:" + g, c["v"], c["n"], c["uv"] * [1, -1] + [0, 1], c["w"], c["t"], c["col"], c["loose"])
+            c = cl[g].item(); add(("cloth:" + str(c["layer"]) if c["layer"] not in ("", "metal") else "metal" if c["layer"] else "plain") + "/" + str(g), c["v"], c["n"], c["uv"] * [1, -1] + [0, 1], c["w"], c["t"], c["col"], c["loose"])
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
-    for nm, tone, vary in (("scalp", (0.115, 0.083, 0.064), 0.22), ("brow", (0.095, 0.068, 0.053), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.13, 0.10, 0.085), 0.2)):
+    for nm, tone, vary in (("scalp", (0.150, 0.104, 0.076), 0.22), ("brow", (0.135, 0.092, 0.068), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.150, 0.108, 0.086), 0.2)):
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3)))
         bi, bw = four(W[tree.query(P[:, 0])[1]])
         sets.append((nm, P, shade.clip(0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
     os.makedirs(a[4], exist_ok=True); vs = np.concatenate(vs); ts = np.concatenate(ts)
     with open(os.path.join(a[4], "teo2.body"), "wb") as f:
-        f.write(b"RLB1" + struct.pack("<5I", len(BONES), len(vs), len(ts), len(parts), len(sets)))
+        f.write(b"RLB2" + struct.pack("<5I", len(BONES), len(vs), len(ts), len(parts), len(sets)))
         for n in BONES: f.write(np.array(M[n], "<f4")[:3].tobytes())
         for n, v0, nn, t0, nt in parts: f.write(n.encode().ljust(32, b"\0") + struct.pack("<4I", v0, nn, t0, nt))
         f.write(vs.tobytes()); f.write(ts.tobytes())
@@ -184,7 +186,24 @@ def main():
             lo, hi = P.reshape(-1, 3).min(0), P.reshape(-1, 3).max(0)
             f.write(nm.encode().ljust(32, b"\0") + struct.pack("<2If", len(P), P.shape[1], rad) + np.array([lo, hi], "<f4").tobytes())
             f.write(np.round((P - lo) / (hi - lo) * 65535).astype("<u2").tobytes()); f.write((shade * 255).astype(np.uint8).tobytes()); f.write(bi.tobytes()); f.write(bw.astype("<f4").tobytes())
-    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.115 0.083 0.064"]
+        # ---- expressions: how far each unit moves each vertex and each hair point it moves at all
+        near = cKDTree(H["head_v"]); loose = H["rest"] - H["head_v"]; flat = lambda P: P + loose[near.query(P)[1]]               # noqa: E731
+        spots = [(n, v0, vs["p"][v0:v0 + nn].astype(float) - [0, EYES, 0]) for n, v0, nn, _, _ in parts if n in ("skin:face", "skin:scalp", "skin:body", "mouth")]
+        spots = [(n, v0, P if n != "mouth" else tv, (P[:, 1] > -190) & (np.abs(P[:, 0]) < 110)) for n, v0, P in spots]; spots = [(n, v0, P if n == "mouth" else flat(P), k) for n, v0, P, k in spots]
+        f.write(struct.pack("<I", len(face.NAMES))); moved = 0
+        for u in face.NAMES:
+            f.write(u.encode().ljust(32, b"\0")); rec = []
+            for n, v0, P, k in spots:
+                D_ = (face.turn(P, 13.0) * tj[:, None] if u == "mouth-open" else np.zeros_like(P)) if n == "mouth" else face.move(u, P) * k[:, None]
+                i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]; rec.append((i + v0, D_[i]))
+            i, d = np.concatenate([r[0] for r in rec]), np.concatenate([r[1] for r in rec]); moved += len(i)
+            f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + d.astype("<f4").tobytes())
+            for q, (nm, P, *_r) in enumerate(sets):
+                if nm == "scalp": continue
+                D_ = face.move_hair(u, nm, flat((P - [0, EYES, 0]).reshape(-1, 3)).reshape(P.shape)).reshape(-1, 3); i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]
+                f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
+        print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
+    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.150 0.104 0.076"]
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))

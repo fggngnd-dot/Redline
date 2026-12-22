@@ -380,6 +380,18 @@ float3 probeLookup(float3 d, float lod)
     return tProbe.SampleLevel(sLinear, float3(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, float(f)), lod).rgb;
 }
 
+// The surroundings as a satin surface (roughness 0.3..0.7) mirrors them: its
+// highlight is a cone tens of degrees wide, far wider than one texel of the
+// probe's small levels, so five looks across the cone are averaged.
+float3 probeSatin(float3 R, float roughness)
+{
+    float3 T = normalize(cross(R, abs(R.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+    float3 B = cross(R, T);
+    float w = roughness * roughness * 1.6, lod = clamp(roughness * 7.0, 2.0, 4.0);
+    return probeLookup(R, lod) * 0.28 + 0.18 * (probeLookup(normalize(R + T * w), lod) + probeLookup(normalize(R - T * w), lod) +
+                                                probeLookup(normalize(R + B * w), lod) + probeLookup(normalize(R - B * w), lod));
+}
+
 // What a mirror sees in direction R when the screen doesn't show it.
 float3 skyReflection(float3 R)
 {
@@ -1390,7 +1402,7 @@ float3 hairLobes(float3 T, float3 V, float3 L, float3 absorb, float rough, out f
     float cosThetaD = max(cos(0.5 * abs(asin(sinI) - asin(sinO))), 0.05);
     float shift = 0.035, b = rough * rough;
     float th = sinI + sinO;
-    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V)))), 0.2);
+    float3 S = hairGauss(b, th + 2.0 * shift) * 0.25 * cosHalfPhi * min(hairFresnel(sqrt(saturate(0.5 + 0.5 * dot(L, V)))), 0.07); // (hairs shade each other at a glance: uncapped, brown hair went white against the sun)
     float a = 1.0 / (1.19 / cosThetaD + 0.36 * cosThetaD);
     float h = cosHalfPhi * (1.0 + a * (0.6 - 0.8 * cosPhi));
     float f = hairFresnel(cosThetaD * sqrt(saturate(1.0 - h * h)));
@@ -1658,7 +1670,8 @@ struct LitOut
 float groundOcclusion(float3 rel, float3 N)
 {
     float occ = 1.0;
-    if (N.y < 0.5) return occ;
+    float up = smoothstep(0.4, 0.8, N.y); // eased in: a hard limit drew outlines round every fold it crossed
+    if (up <= 0.0) return occ;
     int count = int(gIndoorInfo.z + 0.5);
     for (int k = 0; k < count; ++k) {
         float4 A = gOccluderA[k], B = gOccluderB[k];
@@ -1669,7 +1682,7 @@ float groundOcclusion(float3 rel, float3 N)
         float2 q = abs(float2(c * d.x - s * d.y, s * d.x + c * d.y)) - B.xy;
         float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
         float under = 1.0 - smoothstep(-0.8, 0.7, sd);
-        occ *= 1.0 - B.z * under * (1.0 - smoothstep(0.05, 0.6, h));
+        occ *= 1.0 - B.z * up * under * (1.0 - smoothstep(0.05, 0.6, h));
     }
     return occ;
 }
@@ -2972,8 +2985,12 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
     }
 
-    float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
-    float contact = groundOcclusion(i.rel, N);
+    // People are not walls: the darker foot of a building fell on them too, and
+    // its on/off test (wall) drew outlines round every fold and cheek it crossed.
+    bool body = person || skinLit || i.mat == MAT_EYE || i.mat == MAT_STRANDS;
+    float ao = texAO * (wall && !body && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
+    // (for the ground: people near a car keep their own shade)
+    float contact = body ? 1.0 : groundOcclusion(i.rel, N);
     ao *= contact;
     // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
     // swings within a pixel (ripples, rain rings, window reveals, far-off
@@ -3121,7 +3138,7 @@ LitOut LitPS(LitVSOut i)
             // The sun shadow only says whether a building or a tree is in the way.
             // The far side must be in the sun too (see the GL shader: no glow through a lid under the brow).
             float through = saturate(0.3 - NdotLraw);
-            float3 tr = skinTransmittance(lerp(2.6, 0.25, skinThin)) * skinThin;
+            float3 tr = skinTransmittance(lerp(2.6, 0.55, skinThin)) * skinThin * 0.55; // (an ear glows, it is not a lamp)
             float farSide = sunShadowAt(i.rel - normalize(i.nrm) * 0.012, viewDepth);
             direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * saturate(1.4 * ao);
         }
@@ -3137,7 +3154,7 @@ LitOut LitPS(LitVSOut i)
             float3 T = normalize(strandT);
             ambient += (hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, sc) * gSkyZenith +
                         hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, sc) * gSkyHorizon * 0.5) *
-                       gAmbientIntensity * ao * 1.6;
+                       gAmbientIntensity * ao * 0.8;
         }
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
@@ -3170,7 +3187,7 @@ LitOut LitPS(LitVSOut i)
     bool probeOn = gProbeOn > 0.5;
 #endif
     if (!deferReflection) {
-        float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0))
+        float3 rough = probeOn ? (roughness < 0.7 ? probeSatin(R, roughness) : probeLookup(R, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;

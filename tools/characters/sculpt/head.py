@@ -59,8 +59,8 @@ def lid(az, el, r):
 
 
 # The lid edges, nose side to temple side (degrees on the eyeball).
-UPPER = [(-54, -8), (-43, 1), (-25, 11), (-6, 15.5), (14, 15.5), (36, 9.5), (56, 1)]
-LOWER = [(-54, -8), (-42, -12.5), (-22, -17.5), (0, -21), (22, -20), (42, -12), (56, 1)]
+UPPER = [(-66, -8), (-54, 1), (-32, 12.5), (-8, 17.5), (15, 17.5), (42, 11), (69, 1)]
+LOWER = [(-66, -8), (-52, -13), (-28, -18.5), (0, -22), (26, -20.5), (50, -12), (69, 1)]
 
 
 def build():
@@ -104,8 +104,8 @@ def eyes_and_mouth(s):
     """The openings: cut last, so their edges stay crisp."""
     t, b = s.tube, s.ball
     # lips: body of the upper and lower, then the line between them
-    up = [(0, -60.0, 101.2, 4.3), (6, -59.2, 100.9, 4.5), (13, -60.4, 98.0, 3.7), (20, -62.4, 92.4, 2.4), (25.5, -64.2, 86.8, 1.5)]
-    lo = [(0, -69.8, 99.4, 5.0), (7, -69.8, 98.7, 5.2), (14.5, -68.6, 95.4, 4.2), (20, -66.7, 90.8, 2.7), (25.5, -65.0, 86.4, 1.5)]
+    up = [(0, -61.0, 100.7, 3.5), (6, -60.4, 100.5, 3.7), (13, -61.2, 97.7, 3.1), (20, -62.9, 92.2, 2.0), (26.5, -64.5, 86.0, 1.3)]
+    lo = [(0, -69.2, 99.3, 4.5), (7, -69.2, 98.6, 4.6), (14.5, -68.1, 95.3, 3.7), (20, -66.6, 90.6, 2.3), (26.5, -65.2, 85.8, 1.3)]
     b((0, -81, 104), (15, 4.0, 5), k=8, mode=CARVE)                       # dip under the lower lip
     t(up, k=3.4)
     t(lo, k=3.4)
@@ -165,11 +165,10 @@ def creases(V, F):
     """Folds and edges worked into the skin."""
     k = Skin(V, F)
     L = k.line
-    L([(0, -64.9, 108, 0.7, 0.9), (6, -64.2, 107, 0.7, 1.0), (13, -64.0, 102, 0.7, 1.0), (20, -64.4, 95, 0.7, 0.9), (25, -64.7, 91, 0.9, 0.7), (28.5, -65.0, 88, 1.4, 0.0)], sharp=0.8)  # lips meet
-    k.dab((28.5, -65.2, 87), 4.2, -0.7)                                                                           # the corner tucks in
-    L([(0, -53.6, 108, 0.9, -0.1), (4.8, -52.4, 108, 0.9, -0.55), (13, -56.0, 103, 0.9, -0.5), (21, -61, 96, 0.8, -0.3), (26, -64.6, 91, 0.8, 0)])   # raised lip border
-    L([(0, -45.5, 106, 2.2, 0.8), (0, -53, 107, 2.6, 1.1)], both=False)                                          # philtrum
-    L([(4.2, -45, 105, 1.4, -0.2), (5.0, -52, 107, 1.6, -0.7)])
+    k.dab((28.5, -64.4, 87), 4.0, -0.6)                                                                           # the corner tucks in
+    L([(0, -56.6, 107, 0.9, -0.1), (4.8, -55.6, 107, 0.9, -0.5), (13, -58.2, 102, 0.9, -0.4), (21, -62, 95, 0.8, -0.25), (27, -64.8, 90, 0.8, 0)])   # raised lip border
+    L([(0, -45.5, 106, 2.2, 0.8), (0, -55, 106, 2.6, 1.0)], both=False)                                          # philtrum
+    L([(4.2, -45, 105, 1.4, -0.2), (5.0, -54.5, 106, 1.6, -0.6)])
     L([(17.5, -27.5, 100, 1.6, 0.4), (21.2, -33, 97, 1.7, 1.8), (20.6, -39, 96, 1.6, 2.0), (17, -42.5, 98, 1.6, 0.8)])   # behind the wing
     L([(21, -36, 95, 2.4, 0.4), (26, -45, 92, 3.0, 1.5), (31, -56, 87, 3.4, 1.3), (34, -67, 82, 3.4, 0.4)], sharp=0.8)   # smile fold
     L([(0, -80, 104, 5.0, 0.7), (12, -79, 101, 5, 0.5), (20, -76, 94, 4, 0.2)])                                # under the lower lip
@@ -205,13 +204,27 @@ def lid_cut(d, ax, lo, h, ui, li):
     return d
 
 
+def mouth_cut(d, ax):
+    """Parts the lips by a hair and hollows the mouth behind them."""
+    X, Y, Z = ax; jx, iy, iz = np.where(np.abs(X) < 32)[0], np.where(np.abs(Y + 64) < 26)[0], np.where((Z > 38) & (Z < 116))[0]
+    x, y, z = np.meshgrid(X[jx], Y[iy], Z[iz], indexing="ij"); a = np.abs(x)
+    line = np.interp(a, [0, 6, 13, 20, 27], [-64.9, -64.2, -64.0, -63.9, -63.6])
+    half = 0.60 * np.sqrt(np.clip(1 - (a / 26.5) ** 2, 0, 1)) - 0.12
+    slit = np.maximum(np.abs(y - line) - half, 74 - z)
+    q = np.sqrt((x / 23.5) ** 2 + ((y + 65) / 14.5) ** 2 + ((z - 70) / 21.5) ** 2); room = (q - 1) * 14
+    cut = np.minimum(slit, room); g = np.ix_(jx, iy, iz); sub = d[g]; kk = 0.8
+    hh = np.maximum(kk - np.abs(-sub - cut), 0) / kk
+    d[g] = -(np.minimum(-sub, cut) - hh ** 3 * kk / 6)
+    return d
+
+
 def main(out, h=0.8, lo=(-100, -195, -112), hi=(100, 124, 134)):
     t0 = time.time()
     d, ax = grid(lo, hi, h)
     d = as_distance(base(*ax), h)
     s = build(); ui, li = eyes_and_mouth(s); ear(s); neck(s)
     evaluate(d, *lo, h, 0, *s.packed())
-    d = lid_cut(d, ax, lo, h, ui, li)
+    d = mouth_cut(lid_cut(d, ax, lo, h, ui, li), ax)
     d[:, 0, :] = np.maximum(d[:, 0, :], 1.0)
     V, F = surface(d, lo, h)
     P = creases(relax(V, F), F)

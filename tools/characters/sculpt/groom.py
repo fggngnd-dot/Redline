@@ -31,9 +31,9 @@ def masks(P):
     low = low + 1.6 * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
     on_head = 1 - smooth(x - between(y, [(-200, 60), (-80, 52), (-40, 62), (-10, 69.5), (20, 74), (60, 77), (130, 77)]), 0.5, 3.0)      # not the ear
     scalp = smooth(y - low, -3, 10) * on_head
-    up = between(x, [(0, -54.8), (5, -53.4), (13, -57.0), (21, -61.6), (26.5, -64.6)])
-    lo = between(x, [(0, -75.6), (7, -75.4), (14.5, -73.2), (20, -69.8), (26.5, -65.2)])
-    lips = smooth(np.minimum(up - y, y - lo), -0.5, 0.7) * (x < 27) * (z > 78)
+    up = between(x, [(0, -57.4), (5, -56.4), (13, -59.0), (21, -62.4), (27.5, -64.8)])
+    lo = between(x, [(0, -73.8), (7, -73.6), (14.5, -71.8), (20, -69.2), (27.5, -65.2)])
+    lips = smooth(np.minimum(up - y, y - lo), -0.9, 1.0) * (x < 28) * (z > 78)
     line = between(x, [(0, -46), (12, -47), (20, -50), (30, -58), (44, -50), (56, -36), (64, -20), (70, -10)])
     beard = smooth(line - y, -2, 9) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
     beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
@@ -41,7 +41,7 @@ def masks(P):
     eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
     under = np.exp(-(((x - 27) / 11) ** 2 + ((y + 13) / 5) ** 2)) * (z > 50)
     blood = (0.9 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.65 * np.exp(-(((x - 42) / 17) ** 2 + ((y + 28) / 15) ** 2)) * (z > 40)
-             + 0.8 * (1 - on_head) * (z < 15) * (y > -45) + 0.35 * np.exp(-((x / 14) ** 2 + ((y + 98) / 11) ** 2)) * (z > 70))
+             + 0.8 * (1 - on_head) * (1 - smooth(z, 4, 16)) * smooth(y, -46, -34) + 0.35 * np.exp(-((x / 14) ** 2 + ((y + 98) / 11) ** 2)) * (z > 70))
     brow_y = between(x, [(8, 12.5), (18, 16.2), (30, 20.6), (40, 20.2), (53, 13)])
     wide = between(x, [(8, 4.0), (18, 4.2), (30, 3.4), (42, 2.2), (53, 0.8)])
     brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * smooth(x, 7, 13) * (1 - smooth(x, 47, 54)) * (z > 55)
@@ -71,7 +71,7 @@ def scalp_hair(g, n, rng, points=12):
     R, N, P = g.scatter("scalp", n, rng)
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
     top = smooth(y, 58, 90)                                                   # 0 on the faded sides, 1 on top
-    length = 3.0 + 7.0 * smooth(y, 0, 55) + 42 * top + 9 * top * smooth(z, 20, 80)
+    length = 4.0 + 7.5 * smooth(y, -20, 55) + 42 * top + 9 * top * smooth(z, 20, 80)
     length *= rng.normal(1.0, 0.10, n).clip(0.55, 1.3)
     edge = g.M["scalp"][g.tree.query(R)[1]]
     length *= 0.45 + 0.55 * smooth(edge, 0.3, 1.0)                            # fine short hairs at the hairline
@@ -82,7 +82,7 @@ def scalp_hair(g, n, rng, points=12):
     part = smooth(z, 45, 85) * top                                            # the front lifts and swings to his left
     comb = comb + part[:, None] * [0.35, 0.95, -0.35]
     comb = unit(comb - N * (comb * N).sum(1, keepdims=True))
-    lift = (0.55 + 0.95 * part + 0.25 * top)[:, None]
+    lift = (0.28 + 0.95 * part + 0.52 * top)[:, None]
     # clumps share a comb direction and length and are drawn to their middle hair
     k = max(8, n // 42)
     lead = rng.choice(n, k, replace=False)
@@ -130,7 +130,7 @@ def brow_hair(g, n, rng, points=7):
 
 def lash_hair(rng, points=8):
     out = []
-    for edge, n, ln, curl in ((head.UPPER, 125, 6.6, 1.0), (head.LOWER, 62, 3.6, -0.75)):
+    for edge, n, ln, curl in ((head.UPPER, 125, 6.6, 1.0), (head.LOWER, 46, 2.9, -0.75)):
         C = spline(edge, 20)
         for s in (1, -1):
             u = np.sort(rng.random(n)) * 0.86 + 0.09
@@ -148,14 +148,14 @@ def lash_hair(rng, points=8):
     return np.concatenate(out), 0.045
 
 
-def stubble(g, n, rng, points=4):
+def stubble(g, n, rng, points=3):
     R, N, P = g.scatter("beard", n, rng)
     d = unit(N * 0.75 + np.column_stack([0.1 * np.sign(P[:, 0]), np.full(n, -0.8), np.full(n, 0.2)]) + rng.normal(size=(n, 3)) * 0.28)
-    ln = rng.uniform(0.7, 2.0, n)[:, None, None]
-    return (R - N * 0.2)[:, None, :] + d[:, None, :] * ln * np.linspace(0, 1, points)[None, :, None], 0.045
+    ln = rng.uniform(0.6, 1.6, n)[:, None, None]
+    return (R - N * 0.2)[:, None, :] + d[:, None, :] * ln * np.linspace(0, 1, points)[None, :, None], 0.034
 
 
 def grow(P, V, F, seed=1983, scalp=60000):
     rng = np.random.default_rng(seed)
     g = Ground(P, V, F, masks(P))
-    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g
+    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1000, rng), lash=lash_hair(rng), stubble=stubble(g, 9000, rng)), g

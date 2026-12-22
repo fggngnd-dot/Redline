@@ -2,10 +2,14 @@
 # Do not edit by hand: change the sculpt and rebuild.
 name teo2
 body teo2.body
-haircolour 0.115 0.083 0.064
+haircolour 0.150 0.104 0.076
 skin face face_albedo.jpg face_normal.jpg face_arm.jpg
 skin scalp scalp_albedo.jpg scalp_normal.jpg scalp_arm.jpg
 skin body body_albedo.jpg body_normal.jpg body_arm.jpg
 skin limbs limbs_albedo.jpg limbs_normal.jpg limbs_arm.jpg
 skin hands hands_albedo.jpg hands_normal.jpg hands_arm.jpg
 eye eye_albedo.jpg eye_normal.jpg eye_arm.jpg
+cloth shoes shoes_albedo.jpg shoes_normal.jpg shoes_arm.jpg
+cloth jeans jeans_albedo.jpg jeans_normal.jpg jeans_arm.jpg
+cloth tee tee_albedo.jpg tee_normal.jpg tee_arm.jpg
+cloth bomber bomber_albedo.jpg bomber_normal.jpg bomber_arm.jpg
