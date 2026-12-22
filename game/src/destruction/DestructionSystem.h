@@ -70,7 +70,10 @@ struct DestructionEvent {
         // Bridges and the El (Spans.h):
         SteelGroan, // a span's steel straining (a long low groan)
         SteelSnap,  // rivets and a girder letting go
-        SteelLand   // a steel span or column hitting the street (size: kg)
+        SteelLand,  // a steel span or column hitting the street (size: kg)
+        // Skyscrapers (Skyscrapers.h):
+        DustJet,    // a storey crushed: pulverised concrete jets out of its faces (size: half its width, m)
+        DustSurge   // the fall reaching the ground: the cloud that rolls down the streets (size: the tower's height, m)
     };
     Kind kind = Kind::Snap;
     glm::vec3 position{0.0f};

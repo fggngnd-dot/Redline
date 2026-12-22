@@ -40,7 +40,10 @@ public:
     void clear();
 
     size_t puffCount() const { return m_puffs.size(); }
-    static constexpr size_t kMaxPuffs = 360;
+    // How far the dust has got from `from` (along the ground) and how high (tests).
+    float dustReach(const glm::vec3& from) const;
+    float dustTop() const;
+    static constexpr size_t kMaxPuffs = 900; // a skyscraper's cloud is most of them
 
     // The geometry of a set of chunks (for tests and the view): each chunk
     // moved from its rest place by `rotation` about its centroid, then to `at`
@@ -60,11 +63,15 @@ private:
         float age = 0.0f, life = 6.0f;
         float opacity = 0.5f;
         int colour = 0;
+        float drag = 1.1f;   // 1/s: dust thrown out slows fast; a collapse surge (a heavy gravity current) rolls on
+        float lift = -0.05f; // m/s2: settling, or boiling up off the hot front
     };
     // Flames out of windows, smoke columns and glow for every building on fire.
     void drawFires(const DestructionSystem& system, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
                    std::vector<redline::LocalLight>* lights);
-    void puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity, StructMat mat);
+    void makeMeshes();
+    void puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity, StructMat mat,
+              float drag = 1.1f, float lift = -0.05f);
 
     std::map<const Structure*, Built> m_built;
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_pieceMeshes; // by body id

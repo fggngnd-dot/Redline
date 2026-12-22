@@ -1065,8 +1065,37 @@ void skyscraperChecks(const std::shared_ptr<const World>& world)
     check(run.meanMs < 2.5f, "a 56-storey collapse costs little per frame on average (whole physics step included)", run.meanMs);
     check(run.systemWorstMs < 4.0f, "and the tower code itself never stalls a frame (worst step)", run.systemWorstMs);
     check(!SkyscraperView::rubbleMesh(*s).indices.empty(), "the rubble draws", 1.0);
+    const std::vector<DestructionEvent> towerEvents = sys.takeEvents();
+    {
+        // The dust: jets from every crushed storey, then the surge down the streets.
+        int jets = 0, surges = 0;
+        for (const DestructionEvent& e : towerEvents) {
+            jets += e.kind == DestructionEvent::Kind::DustJet ? 1 : 0;
+            surges += e.kind == DestructionEvent::Kind::DustSurge ? 1 : 0;
+        }
+        check(jets >= s->floors / 2 && surges >= 1, "every crushed storey jets dust, and a surge rolls out at the bottom", jets);
+        DestructionView dust;
+        std::vector<DestructionEvent> surge;
+        for (const DestructionEvent& e : towerEvents)
+            if (e.kind == DestructionEvent::Kind::DustSurge)
+                surge.push_back(e);
+        dust.addEvents(surge);
+        float at20 = 0.0f;
+        for (int i = 0; i < 60 * 30; ++i) {
+            dust.update(1.0f / 30.0f, glm::vec3(0.0f));
+            if (i == 20 * 30)
+                at20 = dust.dustReach(s->origin);
+        }
+        const float at60 = dust.dustReach(s->origin);
+        std::printf("    the surge: %.0f m out after 20 s, %.0f m after 60 s, %.0f m high, %zu puffs\n", double(at20), double(at60),
+                    double(dust.dustTop()), dust.puffCount());
+        check(at20 > 120.0f && at60 < 600.0f, "the cloud rolls a few hundred metres down the streets (real: ~300-500 m for a big tower)", at60);
+        check(dust.dustTop() > 0.3f * height, "and boils up over the pile", dust.dustTop() / height);
+        check(dust.puffCount() > 0 && dust.puffCount() <= DestructionView::kMaxPuffs, "still hanging a minute on, within the puff budget",
+              double(dust.puffCount()));
+    }
     bool groan = false, smash = false, collapse = false;
-    for (const DestructionEvent& e : sys.takeEvents()) {
+    for (const DestructionEvent& e : towerEvents) {
         groan = groan || e.kind == DestructionEvent::Kind::Creak || e.kind == DestructionEvent::Kind::Snap;
         smash = smash || e.kind == DestructionEvent::Kind::Smash;
         collapse = collapse || e.kind == DestructionEvent::Kind::Collapse;

@@ -47,7 +47,7 @@ GlassView::GlassView()
         m_shardData.indices.push_back(i);
     m_shardData.bounds.include(glm::vec3(-1.0f));
     m_shardData.bounds.include(glm::vec3(1.0f));
-    m_shardMesh = std::make_unique<redline::Mesh>(m_shardData, redline::MeshUsage::Dynamic);
+    // (the shard mesh is made on the first draw: no renderer is needed till then)
 }
 
 GlassView::~GlassView() = default;
@@ -235,6 +235,8 @@ void GlassView::draw(const GlassSystem& glass, const glm::vec3& viewPos, std::ve
         v[i].position = glm::vec3(0.0f);
     if (q == 0)
         return;
+    if (!m_shardMesh)
+        m_shardMesh = std::make_unique<redline::Mesh>(m_shardData, redline::MeshUsage::Dynamic);
     m_shardMesh->updateVertices(v, bounds);
     out.push_back({m_shardMesh.get(), glm::mat3(1.0f), viewPos});
 }

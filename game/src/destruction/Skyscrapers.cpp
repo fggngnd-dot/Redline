@@ -1018,6 +1018,13 @@ void SkyscraperSystem::crushStorey(Skyscraper& s, TowerBlock& b, int k)
     e.size = mass;
     e.mat = StructMat::Concrete;
     m_events.push_back(e);
+    // The storey ground to dust blows out of its faces.
+    DestructionEvent jet;
+    jet.kind = DestructionEvent::Kind::DustJet;
+    jet.position = at;
+    jet.size = 0.5f * std::max(s.hi.x - s.lo.x, s.hi.y - s.lo.y);
+    jet.mat = StructMat::Concrete;
+    m_events.push_back(jet);
 }
 
 void SkyscraperSystem::crushOwn(Skyscraper& s, TowerBlock& b)
@@ -1063,6 +1070,13 @@ void SkyscraperSystem::crushOwn(Skyscraper& s, TowerBlock& b)
         e.size = mass;
         e.mat = StructMat::Concrete;
         m_events.push_back(e);
+        // Crushed on the pile: its dust blows out low, over the rubble.
+        DestructionEvent jet;
+        jet.kind = DestructionEvent::Kind::DustJet;
+        jet.position = s.origin + glm::vec3(m.x, std::max(2.0f, s.pile[size_t(b.cells.empty() ? 0 : b.cells[0] % per)]), m.z);
+        jet.size = 0.5f * std::max(s.hi.x - s.lo.x, s.hi.y - s.lo.y);
+        jet.mat = StructMat::Concrete;
+        m_events.push_back(jet);
     }
 }
 
@@ -1132,6 +1146,13 @@ void SkyscraperSystem::stepBlock(Skyscraper& s, TowerBlock& b, float dt)
             e.size = std::max(s.hi.x - s.lo.x, s.hi.y - s.lo.y) * (b.partial ? 0.6f : 1.4f);
             e.mat = StructMat::Concrete;
             m_events.push_back(e);
+            // And the surge down the streets, sized by what came down.
+            DestructionEvent surge;
+            surge.kind = DestructionEvent::Kind::DustSurge;
+            surge.position = e.position;
+            surge.size = (b.partial ? 0.5f : 1.0f) * s.height();
+            surge.mat = StructMat::Concrete;
+            m_events.push_back(surge);
             rebuildRubble(s);
             return;
         }

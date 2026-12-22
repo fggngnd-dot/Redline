@@ -22,7 +22,11 @@ using redline::MeshData;
 using redline::MeshInstance;
 using redline::Vertex;
 
-DestructionView::DestructionView()
+DestructionView::DestructionView() = default;
+
+// The shared meshes, made on the first draw (so the dust can run without a
+// renderer, in tests).
+void DestructionView::makeMeshes()
 {
     for (size_t m = 0; m < size_t(StructMat::Count); ++m) {
         MeshBuilder mb;
@@ -96,7 +100,7 @@ MeshData DestructionView::chunkMesh(const Structure& s, const std::vector<int>& 
 }
 
 void DestructionView::puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity,
-                           StructMat mat)
+                           StructMat mat, float drag, float lift)
 {
     if (m_puffs.size() >= kMaxPuffs) {
         // The oldest goes (it's the faintest).
@@ -113,6 +117,8 @@ void DestructionView::puff(const glm::vec3& at, const glm::vec3& velocity, float
     p.life = life;
     p.opacity = opacity;
     p.colour = int(mat);
+    p.drag = drag;
+    p.lift = lift;
     m_puffs.push_back(p);
 }
 
@@ -189,9 +195,55 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
             }
             break;
         }
+        case DestructionEvent::Kind::DustJet: {
+            // A storey crushed: the concrete and plasterboard ground to powder blow
+            // out of every face at 15-30 m/s (the WTC's ejections), slow, and hang.
+            const float w = std::max(4.0f, e.size);
+            for (int i = 0; i < 6; ++i) {
+                const float a = float(i) / 6.0f * 6.2831853f + r.range(-0.3f, 0.3f);
+                const glm::vec3 dir{std::cos(a), r.range(-0.15f, 0.1f), std::sin(a)};
+                puff(e.position + glm::vec3(dir.x, 0.0f, dir.z) * w, dir * r.range(14.0f, 28.0f), 2.5f + 0.1f * w, 1.8f + 0.06f * w,
+                     r.range(35.0f, 60.0f), 0.6f, e.mat, 0.7f, -0.25f);
+            }
+            break;
+        }
+        case DestructionEvent::Kind::DustSurge: {
+            // The fall reaching the street: a gravity current of dust rolling out
+            // low between the buildings for a few hundred metres at 10-20 m/s,
+            // a column boiling up over the pile, and the haze hanging for minutes.
+            const float h = std::clamp(e.size, 30.0f, 450.0f), k = std::sqrt(h / 150.0f);
+            for (int ring = 0; ring < 2; ++ring)
+                for (int i = 0; i < 36; ++i) {
+                    const float a = float(i) / 36.0f * 6.2831853f + r.range(-0.08f, 0.08f);
+                    const glm::vec3 dir{std::cos(a), 0.0f, std::sin(a)};
+                    const float v = (ring == 0 ? r.range(12.0f, 20.0f) : r.range(5.0f, 10.0f)) * k;
+                    puff(e.position + dir * (0.12f * h) + glm::vec3(0.0f, 2.0f + 0.03f * h * float(ring), 0.0f), dir * v + glm::vec3(0.0f, 0.4f, 0.0f),
+                         0.06f * h + 4.0f, 0.03f * h + 1.5f, r.range(120.0f, 200.0f), 0.75f, e.mat, ring == 0 ? 0.07f : 0.12f, 0.02f);
+                }
+            for (int i = 0; i < 24; ++i)
+                puff(e.position + jitter(0.15f * h) + glm::vec3(0.0f, 0.05f * h, 0.0f), glm::vec3(r.range(-1.0f, 1.0f), r.range(3.0f, 8.0f) * k, r.range(-1.0f, 1.0f)),
+                     0.08f * h + 5.0f, 0.03f * h + 2.0f, r.range(150.0f, 240.0f), 0.7f, e.mat, 0.15f, 0.1f);
+            break;
+        }
         default: break; // fire events: drawn from the fire's own state
         }
     }
+}
+
+float DestructionView::dustReach(const glm::vec3& from) const
+{
+    float r = 0.0f;
+    for (const Puff& p : m_puffs)
+        r = std::max(r, glm::length(glm::vec2(p.position.x - from.x, p.position.z - from.z)) + 0.5f * p.size);
+    return r;
+}
+
+float DestructionView::dustTop() const
+{
+    float t = 0.0f;
+    for (const Puff& p : m_puffs)
+        t = std::max(t, p.position.y + 0.4f * p.size);
+    return t;
 }
 
 void DestructionView::clear()
@@ -217,8 +269,8 @@ void DestructionView::update(float dt, const glm::vec3& wind)
             continue;
         }
         // Dust is heavy: it slows quickly, drifts with the wind, sinks a little.
-        p.velocity *= std::exp(-1.1f * dt);
-        p.velocity += (wind * 0.35f - p.velocity * 0.0f) * dt + glm::vec3(0.0f, -0.05f, 0.0f) * dt;
+        p.velocity *= std::exp(-p.drag * dt);
+        p.velocity += wind * 0.35f * dt + glm::vec3(0.0f, p.lift, 0.0f) * dt;
         p.position += p.velocity * dt;
         p.position.y = std::max(p.position.y, p.size * 0.3f - 0.5f);
         p.size += p.growth * dt * std::exp(-p.age * 0.15f);
@@ -398,6 +450,8 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
 void DestructionView::draw(const DestructionSystem& system, float blend, const glm::vec3& viewPos,
                            std::vector<MeshInstance>& out, float time, std::vector<redline::LocalLight>* lights)
 {
+    if (!m_dust[0])
+        makeMeshes();
     drawFires(system, viewPos, time, out, lights);
     m_glass.draw(system.glass(), viewPos, out);
     if (system.marks().version() != m_marksVersion || system.craters().version() != m_cratersVersion) {
