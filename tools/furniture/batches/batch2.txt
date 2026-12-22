@@ -1,0 +1,36 @@
+# The second batch: hotel, kids, office, shop, bar and dining pieces the floor plans still lacked. Read by make_batch.py.
+# piece                         like          use            category  looks   made        kilos (- = as the piece says)
+bed_hotel_white                 bed           hotel_bed      beds      345     upholstery  85
+bed_single_plain                bed           bed            beds      123     wood        40
+bed_kid_rail                    decor         -              beds      -       wood        38
+bed_brass_victorian             bed           bed            beds      345     metal       80
+headboard_hotel_wall            decor         -              beds      -       wood        60
+desk_hotel_minibar              desk          -              tables    -       wood        55
+suitcase_ribbed                 decor         -              decor     -       plastic     4
+desk_kid_paper                  decor         -              tables    -       wood        16
+chair_kid_ash                   decor         -              seating   -       wood        3
+toychest_shapes                 decor         -              storage   -       wood        18
+office_bench_desk               desk          desk           tables    2345    wood        45
+conference_table                decor         -              tables    -       wood        130
+campaign_secretary              dresser       dresser        storage   345     wood        62
+small_kitchen_table_blue        dining_table  -              tables    -       wood        17
+spindle_dining_chair_walnut     dining_chair  dining_chair   seating   345     wood        6
+chrome_diner_chair_red          chair         -              seating   -       metal       6
+bistro_cafe_table               round_table   -              tables    -       stone       26
+high_top_bar_table              decor         -              tables    -       wood        34
+crescent_ply_high_top_chair     bar_stool     bar_stool      seating   2345    wood        -
+stacking_banquet_chair          chair         cafe_chair     seating   1234    metal       -
+diner_booth_double_red          decor         -              seating   -       upholstery  110
+diner_counter_red               decor         -              tables    -       metal       140
+diner_stool_red                 bar_stool     -              seating   -       metal       18
+tractor_seat_stool              decor         -              garage    -       metal       -
+store_checkout_counter          decor         -              tables    -       metal       120
+magazine_floor_rack             decor         -              storage   -       wood        30
+flat_rug_small_indigo           decor         -              decor     -       upholstery  3
+flat_rug_medium_indigo          decor         -              decor     -       upholstery  5
+flat_rug_large_indigo           decor         -              decor     -       upholstery  11
+tripod_floor_lamp_oak           decor         -              lighting  -       wood        5
+cake_stand                      decor         -              decor     -       glass       3
+gumball_machine_red             decor         -              decor     -       metal       16
+keyboard_on_stand               decor         -              decor     -       plastic     14
+exercise_bike_red               decor         -              decor     -       metal       36
