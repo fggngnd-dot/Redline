@@ -139,6 +139,9 @@ struct CarDesign {
     int madeFrom = 0, madeTo = 0;  // model years it was sold in (0: one of today's cars)
     float share = 1.0f;            // how many were sold a year, against the others
     bool steelWheels = false;      // pressed steel wheels in the car's own colour, chrome hubcaps, drums, bias-ply tyres
+    Livery duty = Livery::None;    // Police or Ambulance: a period car in service. Its paint, lettering and equipment are its model's
+                                   // own, so `livery` stays None (which is what dresses today's service vehicles)
+    glm::vec3 beacon{0.0f};        // its one red roof beacon: the foot of the glass dome (car frame)
     float whitewall = 0.0f;        // the tyres' white sidewall band (m wide)
     glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
 };
@@ -213,6 +216,7 @@ struct CarModelData {
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};
     float lightBarHalfWidth = 0.0f;
+    bool beacon = false;                 // not a bar but one turning red beacon (a 1940s or 50s car): lightBar is the foot of its dome
     // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
@@ -238,6 +242,10 @@ bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);
+// What it does for a living: its livery, or a period car's duty.
+Livery serviceOf(const CarDesign& design);
+// The car a service drove in a year (0: today): a period one before 1980 where there is one, else today's.
+int serviceCarModel(Livery service, int year);
 
 CarModelData buildCarModel(const CarDesign& design);
 // A semi-trailer (trailerLivery): panels, rails and running gear; buildCarModel calls it.

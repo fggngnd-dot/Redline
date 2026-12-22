@@ -387,8 +387,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
-    m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
-                                                     carModelWithLivery(Livery::Ambulance), carModelWithLivery(Livery::FireEngine));
+    m_services = std::make_unique<EmergencyServices>(m_carModels, serviceCarModel(Livery::Police, m_world->settings().year),
+                                                     serviceCarModel(Livery::Ambulance, m_world->settings().year), carModelWithLivery(Livery::FireEngine));
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
@@ -557,6 +557,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_bikeDocks.clear();
     m_bikes->clear();
     m_world = std::move(world);
+    m_services->setCars(serviceCarModel(Livery::Police, m_world->settings().year), serviceCarModel(Livery::Ambulance, m_world->settings().year));
     placeMarina();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
