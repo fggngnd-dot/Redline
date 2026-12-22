@@ -1212,6 +1212,10 @@ std::vector<CarDesign> makeCatalogue()
             list.push_back(d);
         }
     }
+    CarDesign supercar; // the time car starts from it, as it's drawn here
+    for (const CarDesign& e : list)
+        if (e.scissorDoors)
+            supercar = e;
     applyReworkedCars(list); // the models built outside the game: their own sizes, seats and hinges
     // A trailer's springs carry only the tandem's share of its weight (the kingpin takes the rest):
     // rate them for that, by levers about the kingpin.
@@ -1222,16 +1226,14 @@ std::vector<CarDesign> makeCatalogue()
         const float share = std::clamp((d.fifthWheelZ - comZ) / (d.fifthWheelZ - d.physics.axleCenter), 0.2f, 1.0f);
         d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * share * 0.25f;
     }
+    addOneOffCars(list); // The Collection (OneOffCars.h): after the rest, so every other model keeps its number
     if (g_timeCar) {
         addPeriodCars(list);
         // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
         // (4.67 x 2.18 x 1.03 m, 22 and 23 inch wheels), with a time machine and a reactor behind the
         // seats. The sizes are its model's (assets/cars/aeon/aeon.json); the lines here only shape its
         // collision hull and crash structure.
-        CarDesign d;
-        for (const CarDesign& e : list)
-            if (e.scissorDoors)
-                d = e; // the supercar's brakes, springs and grip
+        CarDesign d = supercar; // its brakes, springs and grip
         d.make = "Aeon";
         d.model = "One";
         d.slug = "aeon";
@@ -1261,7 +1263,6 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 0;
         list.push_back(d);
     }
-    addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     return list;
 }
 
