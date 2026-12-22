@@ -101,7 +101,7 @@
 //   ram sedan                         waits: Teo rams it (it stops following; rammed.sedan == 1)
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   car target $repo.model at spot paint $repo.paint   ... the model and paint from story flags
-//   car truck tow at yard 90          ... `tow` as the model: Untied Road Towing's rollback (or any model number)
+//   car truck tow at yard 90          ... `tow` as the model: Calder Road Towing's rollback (or any model number)
 //   car van icecream at lot           ... `icecream`: a Mister Melty soft-serve step van
 //   car rig plow at yard 90           ... `plow`: a Snow Command plow-spreader (the snow route job)
 //   car guest sports at curb          ... `sports`: the quickest everyday car there is (a valet's temptation)

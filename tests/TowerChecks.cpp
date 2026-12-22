@@ -1,4 +1,4 @@
-// Headless checks of Wheelie's Tower (no window):
+// Headless checks of Sentinel Tower (no window):
 //
 //   * the lift motion: the Skydeck express takes about a minute to the top,
 //     never past 8.1 m/s, 1 m/s2 or 1.2 m/s3, and stops level without overshoot;
@@ -117,7 +117,7 @@ int main()
     const World& w = *world;
 
     // --- The tower ---
-    std::printf("Wheelie's Tower:\n");
+    std::printf("Sentinel Tower:\n");
     const LandmarkPlacement* site = wheeliesPlacement(w);
     check(site != nullptr, "the tower has a site", site ? 1 : 0);
     if (!site)
@@ -214,10 +214,10 @@ int main()
     check(std::abs(sim.player().feet().y - start.floor.y) < 0.4f, "holding E skips to the museum floor (m off)",
           sim.player().feet().y - start.floor.y);
 
-    // --- Marina Pity ---
-    std::printf("Marina Pity:\n");
+    // --- Marina Towers ---
+    std::printf("Marina Towers:\n");
     const LandmarkPlacement* mp = marinaPlacement(w);
-    check(mp != nullptr, "Marina Pity has its site", mp ? 1 : 0);
+    check(mp != nullptr, "Marina Towers has its site", mp ? 1 : 0);
     if (mp) {
         const TowerLayout& M = marinaLayout(w);
         std::printf("  (site centre %.1f %.1f, %.0f x %.0f m)\n", M.frame.centre.x, M.frame.centre.y, mp->max.x - mp->min.x,
@@ -371,9 +371,18 @@ int main()
         check(ids.size() == list.size() && plaques.size() == list.size(), "each its own name and plaque", double(ids.size()));
         check(bays.size() == list.size(), "each its own bay", double(bays.size()));
         check(models == int(list.size()), "every car's slug names a catalogue model", models);
-        check(slugOf("Hondon't", "Civic Duty") == "hondont-civic-duty" && slugOf("Porch", "912 Carrion") == "porch-912-carrion" &&
-                  slugOf("Fraud", "F-1500") == "fraud-f-1500",
+        check(slugOf("Sorano", "Pace") == "sorano-pace" && slugOf("Albrecht", "920 Kestrel") == "albrecht-920-kestrel" &&
+                  slugOf("Garland", "G-1500") == "garland-g-1500",
               "slugs follow the cars thread's rule", 1);
+        // A model keeps the id it was first given when its shown name changes (the 12-21 plain-names sweep).
+        {
+            const auto& cat = carCatalogue();
+            bool kept = false;
+            for (const CarDesign& d : cat)
+                kept |= d.make == "Garland" && d.model == "G-1500" && slugOf(d) == "fraud-f-1500";
+            check(kept && catalogueIndex("hondont-civic-duty") >= 0 && catalogueIndex("porch-912-carrion") >= 0,
+                  "renamed models keep their ids (asset folders, saves)", 1);
+        }
         check(hides == int(list.size()) && onStreet == hides, "every car waits at a kerb on a street", onStreet);
         int apart = 0;
         for (size_t i = 0; i < spots.size(); ++i) {
@@ -397,7 +406,7 @@ int main()
                   "the dust cover is the car's shape, down to the ground (m tall)", hi.y);
         }
 
-        // Find one: it's waiting at its kerb; drive it into Marina Pity.
+        // Find one: it's waiting at its kerb; drive it into Marina Towers.
         Simulation::deterministic = true;
         Simulation cs(world);
         story::StoryState st;
@@ -434,7 +443,7 @@ int main()
             const glm::vec3 in(street.x, w.groundHeight(street) + 0.9f, street.y);
             wild->vehicle->teleport(in, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
             tick(1.5f);
-            check(collectionFound(st, first), "driven into Marina Pity: it's in The Collection", collectionFound(st, first) ? 1 : 0);
+            check(collectionFound(st, first), "driven into Marina Towers: it's in The Collection", collectionFound(st, first) ? 1 : 0);
             check(!said.empty() && said.back().find(first.name) != std::string::npos, "and you're told so", said.size());
             if (!said.empty())
                 std::printf("    \"%s\"\n", said.back().c_str());

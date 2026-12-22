@@ -859,7 +859,7 @@ void designSevenElevated(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, groundTop + 6.6f + 0.9f, brick);
 }
 
-// ---- Chased Bank HQ -----------------------------------------------------------
+// ---- Union Lake Bank HQ -----------------------------------------------------------
 void designBank(Designer& g, const Finishes& f, uint64_t seed)
 {
     const float W = g.W, D = g.D;

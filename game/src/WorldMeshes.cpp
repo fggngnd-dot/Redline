@@ -2138,7 +2138,7 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         for (int dx = 0; dx < per; ++dx)
             for (const Lot& lot : world.planBlock(chunkX * per + dx, chunkZ * per + dz).lots)
                 placeColliders(world, lot, placeBoxes);
-    // Wheelie's Tower, Marina Pity: their glass and furniture, in the anchor block's chunk.
+    // Sentinel Tower, Marina Towers: their glass and furniture, in the anchor block's chunk.
     buildings::buildingColliders(world, chunkX, chunkZ, placeBoxes);
     for (const redline::Bounds& b : placeBoxes)
         boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);

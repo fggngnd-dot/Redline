@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # The rider is a kid using a parent's account (against the rules on every
 # real rideshare app). Drive them anyway (the kid is happy, the app is not
@@ -11,14 +11,14 @@
 mission lyft_underage
 title "The kid on mom's account"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "The rider is about fourteen. The account says Denise, 46."
 requires done.out
 repeatable
 weight 0.4
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 cast mom "The account holder" voice 3
@@ -60,7 +60,7 @@ else
   say app phone "Thanks for flagging an underage rider. The account holder has been notified."
   say mom phone "This is the mother. Thank you. Stay right there with my kid, I'm five minutes away."
   set gig.mood 0
-  log "Lyfted: turned down an underage rider and waited with them for their parent."
+  log "RideLine: turned down an underage rider and waited with them for their parent."
 end
 wait_talk
 pass

@@ -36,6 +36,7 @@
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
+#include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
@@ -59,6 +60,9 @@ namespace sandbox {
 namespace memory {
 class MemoryStore;
 class Reputation;
+class RevengeDirector;
+class Memorials;
+struct Memorial;
 }
 namespace investigation {
 class Cases;
@@ -231,6 +235,22 @@ public:
     // His standing district by district, from what everyone remembers (memory/Social.h).
     const memory::Reputation& reputation() const { return *m_reputation; }
     const memory::MemoryStore& memory() const { return *m_memory; }
+    // Where people Teo killed are mourned (candles, flowers, a vigil): memory/Revenge.h. Saved.
+    memory::Memorials& memorials() { return *m_memorials; }
+    const memory::Memorials& memorials() const { return *m_memorials; }
+    // The clerk at `staffFeet` won't serve him (someone he wronged, or whose family he did).
+    bool refusesService(const glm::vec3& staffFeet) const;
+    // Tests and the dev menu: whoever most wants revenge comes for him now (ignoring the cooldown).
+    // False if nobody near enough wants to.
+    bool sendAvenger();
+    // Who's come after him right now (pedestrian ids), and how many tries so far.
+    const std::vector<uint32_t>& avengers() const { return m_avengerPeds; }
+    int revengeTries() const { return m_revengeTries; }
+    // Tests, the dev menu and screenshots: a memorial for a resident of the block at `at`, facing
+    // `yaw`, as though they died here yesterday; `vigil`: their family and friends gather now.
+    // Returns how many came (-1: nobody lives near enough to be mourned).
+    int stageMemorial(const glm::vec3& at, float yaw, bool vigil);
+    const std::vector<uint32_t>& mourners() const { return m_mourners; }
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -471,6 +491,9 @@ public:
     void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // The clouds you can fly through (weather/CloudSky.h): in cloud? can the spotter see the ground?
+    weather::CloudSky& clouds() { return m_clouds; }
+    const weather::CloudSky& clouds() const { return m_clouds; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
@@ -531,7 +554,7 @@ public:
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
     static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
-    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    // A bike within reach to take with F ("F: ride the Lake Cycle"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
     struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
@@ -686,6 +709,7 @@ private:
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
+    weather::CloudSky m_clouds;
     std::unique_ptr<water::WaterSystem> m_water;
     std::unique_ptr<weather::LakeIce> m_ice;
     struct IceBody {
@@ -818,6 +842,16 @@ private:
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
     std::unique_ptr<investigation::Cases> m_cases;
+    std::unique_ptr<memory::RevengeDirector> m_revenge;
+    std::unique_ptr<memory::Memorials> m_memorials;
+    std::vector<uint32_t> m_avengerPeds, m_mourners;
+    uint32_t m_vigilFor = 0;      // the memorial's victim whose vigil is on (0 none)
+    float m_revengeTick = 0.0f, m_revengeLook = 0.0f;
+    int m_revengeTries = 0;
+    void stepRevenge();
+    int startVigil(memory::Memorial& m);
+    bool m_vigilForced = false; // (staged: stays till the dev/test moves on)
+    bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
