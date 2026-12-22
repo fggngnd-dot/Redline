@@ -400,6 +400,7 @@ int main(int argc, char** argv)
     const float refreshMs = 1000.0f / float(std::max(window.desktopMode().refreshRate, 30));
     float cardMs = 0.0f;
     std::vector<float> times; // every frame, ms
+    std::vector<float> cardTimes; // the graphics card's own, each frame
     glm::vec2 lastSeen{0.0f};
     glm::vec3 dry = opt.at; // the last solid place you stood, for when you go in the harbour
     float drowned = 0.0f;   // seconds under
@@ -456,6 +457,7 @@ int main(int argc, char** argv)
             cpu += now - last;
             times.push_back(float(now - last) * 1000.0f);
             gpu += double(renderer.stats().gpuFrameMs);
+            cardTimes.push_back(renderer.stats().gpuFrameMs);
             ++counted;
             if (!opt.shot.empty())
                 for (const auto& p : renderer.stats().gpuPasses)
@@ -1081,6 +1083,11 @@ int main(int argc, char** argv)
                       int(std::count_if(times.begin(), times.end(), [](float t) { return t > 16.7f; })), counted, int(std::count_if(times.begin(), times.end(), [](float t) { return t > 33.3f; })));
         redline::log::info(line);
         const auto s = view.stats();
+        if (!cardTimes.empty()) { // its quickest tenth: about what it takes with the card to ourselves
+            std::sort(cardTimes.begin(), cardTimes.end());
+            std::snprintf(line, sizeof line, "Graphics card, quickest tenth %.2f ms, half %.2f ms", double(cardTimes[cardTimes.size() / 10]), double(cardTimes[cardTimes.size() / 2]));
+            redline::log::info(line);
+        }
         std::snprintf(line, sizeof line, "%.1f ms a frame (graphics card %.1f ms), slowest %.1f ms; %zu chunks, %.0f MB of buildings", cpu / counted * 1000.0,
                       gpu / counted, slowest * 1000.0, s.chunksLoaded, double(s.gpuMegabytes));
         redline::log::info(line);
