@@ -16,7 +16,7 @@ How the engine and the game work, how to build them, every control, flag and che
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
@@ -97,6 +97,13 @@ Drawn on 2026-12-21 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/skate-kickflip.jpg" alt="A kickflip at the Grindhouse skate plaza in Wicker Row"><br><sub>A kickflip at the Grindhouse skate plaza in Wicker Row</sub></td><td width="50%"><img src="docs/screenshots/latest/kart-race.jpg" alt="Rental karts racing at Lead Foot Raceway"><br><sub>Rental karts racing at Lead Foot Raceway</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/chess-hustler.jpg" alt="Blitz with a park chess hustler at the lakefront pavilion"><br><sub>Blitz with a park chess hustler at the lakefront pavilion</sub></td></tr>
+</table>
+
+### Shy Town through time
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/loop-1920s.jpg" alt="The Loop in 1926: towers held to the 1920s height line, setbacks, terracotta and brick, no glass"><br><sub>The Loop in 1926: towers held to the 1920s height line, setbacks, terracotta and brick, no glass</sub></td><td width="50%"><img src="docs/screenshots/latest/loop-1871.jpg" alt="Shy Town in 1871, the night of the great fire: a low city of four to six storeys"><br><sub>Shy Town in 1871, the night of the great fire: a low city of four to six storeys</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/time-jump-1920s.jpg" alt="Through time on foot: the flash clears over Shy Town, June 14, 1926"><br><sub>Through time on foot: the flash clears over Shy Town, June 14, 1926</sub></td></tr>
 </table>
 <!-- latest-shots:end -->
 

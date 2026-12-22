@@ -396,13 +396,12 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         // The weather knows the island's shape: the lake (lake effect, lake
         // breeze, lake fog), the coast and the Ironbacks.
         weather::Geography geo;
-        const World* w = m_world.get();
-        geo.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
-        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
-        geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
-        geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
-        geo.halfSize = w->sizeMetres() * 0.5f;
-        geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
+        geo.inLake = [this](glm::vec2 p) { return m_world->island().inLake(p); };
+        geo.shoreDistance = [this](glm::vec2 p) { return m_world->island().shoreDistance(p); };
+        geo.mountains = [this](glm::vec2 p) { return m_world->island().mountainAmount(p); };
+        geo.groundHeight = [this](glm::vec2 p) { return std::max(m_world->island().heightAt(p), 0.0f); };
+        geo.halfSize = m_world->sizeMetres() * 0.5f;
+        geo.urban = [this](glm::vec2 p) { return m_world->density(p); }; // winter S1: salt and plows, the heat island
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
         // Traffic drivers ease off on wet, snowy and icy roads (winter S2).
         const weather::WeatherSystem* wx = m_weather.get();
@@ -411,22 +410,21 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     {
         // The water knows where the lake, the sea and the rivers are.
         water::WaterGeography geo;
-        const World* w = m_world.get();
-        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
-        geo.inRiver = [w](glm::vec2 p) {
-            const RiverInfo r = w->island().river(p);
+        geo.shoreDistance = [this](glm::vec2 p) { return m_world->island().shoreDistance(p); };
+        geo.inRiver = [this](glm::vec2 p) {
+            const RiverInfo r = m_world->island().river(p);
             return r.distance < r.halfWidth;
         };
-        geo.halfSize = w->sizeMetres() * 0.5f;
+        geo.halfSize = m_world->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;
         // Winter S5: the ice. Its geography first, so the waves can die under it.
         weather::IceGeography ig;
         ig.shoreDistance = geo.shoreDistance;
         ig.inRiver = geo.inRiver;
-        ig.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
-        ig.floor = [w](glm::vec2 p) { return w->island().heightAt(p); };
-        ig.origin = w->origin();
-        ig.size = w->sizeMetres();
+        ig.inLake = [this](glm::vec2 p) { return m_world->island().inLake(p); };
+        ig.floor = [this](glm::vec2 p) { return m_world->island().heightAt(p); };
+        ig.origin = m_world->origin();
+        ig.size = m_world->sizeMetres();
         ig.stillLevel = kWaterLevel;
         m_ice = std::make_unique<weather::LakeIce>(std::move(ig), mixHash(m_world->settings().seed, 0x1CE5ULL));
         const weather::LakeIce* ice = m_ice.get();
@@ -553,6 +551,10 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_bikeDocks.clear();
     m_bikes->clear();
     m_world = std::move(world);
+    // The census is of this world's blocks (a new seed, or another era: era/Era.h).
+    if (m_peds)
+        m_peds->life = nullptr;
+    m_life = std::make_unique<life::LifeSystem>(*m_world);
     placeMarina();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);

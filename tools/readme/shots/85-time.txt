@@ -1,0 +1,5 @@
+# The time car's eras (game/src/era/): the same Shy Town in another year.
+@section Shy Town through time
+loop-1920s | The Loop in 1926: towers held to the 1920s height line, setbacks, terracotta and brick, no glass | --era 1920s --time 1 --camera 1500 260 100 -54 -7
+loop-1871 | Shy Town in 1871, the night of the great fire: a low city of four to six storeys | --era 1871 --time 1 --camera 1500 260 100 -54 -7
+time-jump-1920s | Through time on foot: the flash clears over Shy Town, June 14, 1926 | --time 1 --era-jump-at 3 1920s | at=100

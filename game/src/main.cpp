@@ -2181,6 +2181,30 @@ int run(int argc, char** argv)
     seasons.mode = sandbox::weather::SeasonMode(std::clamp(settings.seasonMode, 0, 2));
     seasons.fastGameDaysPerSeason = settings.seasonDays;
     seasons.fixedMonth = settings.seasonMonth + 1;
+    // An older Shy Town (the time car, era/Era.h) arrives on its own date and
+    // hour: June 1926 or October 1871. Back home, the season setting again.
+    auto applyEraDate = [&](sandbox::era::Era e, bool setHour) {
+        const sandbox::era::EraInfo& when = sandbox::era::info(e);
+        if (when.year == 0) {
+            seasons.mode = sandbox::weather::SeasonMode(std::clamp(settings.seasonMode, 0, 2));
+            seasons.fixedMonth = settings.seasonMonth + 1;
+            seasons.fixedDay = -1.0f;
+        } else {
+            char md[8];
+            std::snprintf(md, sizeof md, "%02d-%02d", when.month, when.day);
+            float day = -1.0f;
+            if (sandbox::weather::parseDate(md, day)) {
+                seasons.mode = sandbox::weather::SeasonMode::Fixed;
+                seasons.fixedDay = day;
+            }
+            if (setHour && when.hour >= 0) {
+                const double today = std::floor(sim.body().clock() / 24.0) * 24.0;
+                sim.body().setClock(today + double(when.hour));
+            }
+        }
+        sim.weather().setDayOfYear(seasons.dayOfYear(sim.body().clock()));
+        sandbox::setStreetTreeMonth(sim.weather().month());
+    };
     // Kaskaw's weather (weather/WeatherSystem): the sky, rain, fog, wind and
     // lightning come from it. Screenshots hold a fair sky still unless --weather says otherwise.
     {
@@ -2198,6 +2222,8 @@ int run(int argc, char** argv)
             seasons.mode = sandbox::weather::SeasonMode::Fixed;
             seasons.fixedMonth = 7;
         }
+        if (opt.era != sandbox::era::Era::Today && opt.date < 0.0f && opt.month <= 0)
+            applyEraDate(opt.era, opt.screenshots.empty()); // the era's own date (screenshots keep their --hour)
         wx.setDayOfYear(seasons.dayOfYear(sim.body().clock()));
         sandbox::setStreetTreeMonth(wx.month()); // the city's street trees in season (winter S7)
         if (opt.cold != 0.0f)
@@ -3191,6 +3217,7 @@ int run(int argc, char** argv)
             if (sandbox::Car* car = sim.spawnCar(carModel, carPaint, feet + glm::vec3(0.0f, 0.4f, 0.0f), yaw))
                 sim.putPlayerInCar(*car);
         }
+        applyEraDate(target, true);
         flying = false;
         faceCameraBehindPlayer();
         streamer.preload(sim.player().focus(), 500.0f);
@@ -8921,6 +8948,8 @@ int run(int argc, char** argv)
                     seasons.fixedDay = -1.0f;
                     seasons.fixedMonth = devMonth;
                 } else if (!opt.screenshots.empty() || opt.month > 0 || opt.date >= 0.0f) {
+                } else if (world.world->settings().era != sandbox::era::Era::Today) {
+                    // An older Shy Town keeps the date the time car brought you to (applyEraDate).
                 } else {
                     seasons.mode = sandbox::weather::SeasonMode(std::clamp(settings.seasonMode, 0, 2));
                     seasons.fastGameDaysPerSeason = settings.seasonDays;
