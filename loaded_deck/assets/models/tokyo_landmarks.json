@@ -1,0 +1,1785 @@
+{
+ "units": "metres; +x right, +y up, +z front; origin on the ground at the middle",
+ "place": "x, z: city position of the origin. yaw: degrees about +y; the front (+z) then looks along (sin yaw, cos yaw) in (x, z)",
+ "outline": "(x, z) round the ground plan in the landmark's own axes",
+ "landmarks": {
+  "tower": {
+   "what": "The 333 m broadcast tower, as in 1964: the main deck only",
+   "footprint": [
+    92,
+    92
+   ],
+   "outline": [
+    [
+     -46,
+     46
+    ],
+    [
+     46,
+     46
+    ],
+    [
+     46,
+     -46
+    ],
+    [
+     -46,
+     -46
+    ]
+   ],
+   "height": 333,
+   "place": {
+    "x": -1771.0,
+    "z": 1437.9,
+    "yaw": -31.7,
+    "sure": "surveyed"
+   },
+   "clear": {
+    "note": "Open ground under the arches: only the feet and this building stand on it",
+    "building": [
+     -25.0,
+     -18.0,
+     25.0,
+     18.0
+    ],
+    "feet": [
+     [
+      42.6,
+      42.6
+     ],
+     [
+      -42.6,
+      42.6
+     ],
+     [
+      42.6,
+      -42.6
+     ],
+     [
+      -42.6,
+      -42.6
+     ]
+    ],
+    "foot_radius": 4.6
+   },
+   "notes": [
+    "The deck's floors are at 120 and 125 m above the ground; the famous '150 m' is not the height above the ground.",
+    "tower.bulbs: strings of lamps on the edges, for a festival look only. On an ordinary night in 1964 the tower was dark but for its deck and the red lamps."
+   ],
+   "parts": {
+    "tower": {
+     "triangles": 37006,
+     "min": [
+      -47.04,
+      -1.0,
+      -47.04
+     ],
+     "max": [
+      47.04,
+      333.0,
+      47.04
+     ]
+    },
+    "tower.glass": {
+     "triangles": 64,
+     "min": [
+      -24.7,
+      1.4,
+      -17.3
+     ],
+     "max": [
+      24.7,
+      16.2,
+      17.3
+     ]
+    },
+    "tower.lit": {
+     "triangles": 832,
+     "min": [
+      -24.7,
+      0.15,
+      -17.3
+     ],
+     "max": [
+      24.7,
+      333.55,
+      20.6
+     ]
+    },
+    "tower.bulbs": {
+     "triangles": 3092,
+     "min": [
+      -42.67,
+      3.84,
+      -42.67
+     ],
+     "max": [
+      42.67,
+      249.16,
+      42.67
+     ]
+    }
+   },
+   "far": {
+    "tower_far": {
+     "triangles": 6096,
+     "min": [
+      -45.85,
+      -1.0,
+      -45.85
+     ],
+     "max": [
+      45.85,
+      333.0,
+      45.85
+     ]
+    },
+    "tower_far.glass": {
+     "triangles": 120,
+     "min": [
+      -25.08,
+      1.4,
+      -18.08
+     ],
+     "max": [
+      25.08,
+      16.2,
+      18.08
+     ]
+    },
+    "tower_far.lit": {
+     "triangles": 884,
+     "min": [
+      -25.08,
+      0.15,
+      -18.08
+     ],
+     "max": [
+      25.08,
+      333.55,
+      18.08
+     ]
+    }
+   }
+  },
+  "clock_store": {
+   "what": "Granite department store with a clock tower, on the main crossing",
+   "footprint": [
+    43.2,
+    37.0
+   ],
+   "outline": [
+    [
+     -21.6,
+     -0.3
+    ],
+    [
+     -6.0,
+     13.6
+    ],
+    [
+     -4.0,
+     14.6
+    ],
+    [
+     -1.9,
+     15.2
+    ],
+    [
+     0.3,
+     15.6
+    ],
+    [
+     2.5,
+     15.6
+    ],
+    [
+     4.7,
+     15.3
+    ],
+    [
+     6.8,
+     14.7
+    ],
+    [
+     8.8,
+     13.7
+    ],
+    [
+     10.7,
+     12.5
+    ],
+    [
+     21.6,
+     0.3
+    ],
+    [
+     -2.7,
+     -21.4
+    ]
+   ],
+   "height": 45.0,
+   "roof": 28.0,
+   "place": {
+    "x": -0.5,
+    "z": -9.7,
+    "yaw": 0,
+    "sure": "surveyed"
+   },
+   "clock": {
+    "dials": [
+     [
+      1.85,
+      35.75,
+      9.76
+     ],
+     [
+      5.01,
+      35.75,
+      6.6
+     ],
+     [
+      1.85,
+      35.75,
+      3.44
+     ],
+     [
+      -1.31,
+      35.75,
+      6.6
+     ]
+    ],
+    "yaws": [
+     0,
+     90,
+     180,
+     270
+    ],
+    "radius": 1.2
+   },
+   "signs": [],
+   "parts": {
+    "clock_store": {
+     "triangles": 38279,
+     "min": [
+      -22.39,
+      0.0,
+      -21.4
+     ],
+     "max": [
+      22.49,
+      45.0,
+      16.79
+     ]
+    },
+    "clock_store.glass": {
+     "triangles": 495,
+     "min": [
+      -20.9,
+      4.0,
+      -20.34
+     ],
+     "max": [
+      20.92,
+      26.5,
+      15.25
+     ]
+    },
+    "clock_store.lit": {
+     "triangles": 1010,
+     "min": [
+      -20.93,
+      0.05,
+      -20.34
+     ],
+     "max": [
+      20.96,
+      36.95,
+      16.32
+     ]
+    },
+    "clock_store.hand_hour": {
+     "triangles": 6,
+     "min": [
+      1.77,
+      35.55,
+      9.76
+     ],
+     "max": [
+      1.92,
+      36.43,
+      9.76
+     ]
+    },
+    "clock_store.hand_minute": {
+     "triangles": 6,
+     "min": [
+      1.8,
+      35.55,
+      9.79
+     ],
+     "max": [
+      1.9,
+      36.75,
+      9.79
+     ]
+    }
+   },
+   "far": {
+    "clock_store_far": {
+     "triangles": 952,
+     "min": [
+      -21.93,
+      0.0,
+      -21.4
+     ],
+     "max": [
+      21.97,
+      45.0,
+      16.1
+     ]
+    },
+    "clock_store_far.glass": {
+     "triangles": 564,
+     "min": [
+      -21.22,
+      5.9,
+      0.15
+     ],
+     "max": [
+      21.31,
+      26.5,
+      15.68
+     ]
+    },
+    "clock_store_far.lit": {
+     "triangles": 444,
+     "min": [
+      -21.25,
+      0.05,
+      0.12
+     ],
+     "max": [
+      21.28,
+      36.95,
+      15.68
+     ]
+    }
+   }
+  },
+  "glass_cylinder": {
+   "what": "Nine floors of glass round a core, with a drum for a neon sign on top",
+   "footprint": [
+    13.2,
+    15.2
+   ],
+   "outline": [
+    [
+     0.0,
+     6.6
+    ],
+    [
+     2.53,
+     6.1
+    ],
+    [
+     4.67,
+     4.67
+    ],
+    [
+     6.1,
+     2.53
+    ],
+    [
+     6.6,
+     0.0
+    ],
+    [
+     6.1,
+     -2.53
+    ],
+    [
+     4.67,
+     -4.67
+    ],
+    [
+     2.53,
+     -6.1
+    ],
+    [
+     0.0,
+     -6.6
+    ],
+    [
+     -2.53,
+     -6.1
+    ],
+    [
+     -4.67,
+     -4.67
+    ],
+    [
+     -6.1,
+     -2.53
+    ],
+    [
+     -6.6,
+     -0.0
+    ],
+    [
+     -6.1,
+     2.53
+    ],
+    [
+     -4.67,
+     4.67
+    ],
+    [
+     -2.53,
+     6.1
+    ]
+   ],
+   "height": 48,
+   "roof": 33.9,
+   "place": {
+    "x": -35.0,
+    "z": 41.6,
+    "yaw": 140,
+    "sure": "surveyed spot; turned to face the crossing"
+   },
+   "signs": [
+    {
+     "name": "drum",
+     "at": [
+      0,
+      40.95,
+      6.4
+     ],
+     "size": [
+      12.6,
+      14.1
+     ],
+     "round": 6.4,
+     "note": "wrap neon round the drum, any side"
+    }
+   ],
+   "parts": {
+    "glass_cylinder": {
+     "triangles": 36862,
+     "min": [
+      -7.76,
+      0.0,
+      -8.6
+     ],
+     "max": [
+      7.76,
+      51.0,
+      8.2
+     ]
+    },
+    "glass_cylinder.glass": {
+     "triangles": 888,
+     "min": [
+      -6.6,
+      0.08,
+      -6.6
+     ],
+     "max": [
+      6.6,
+      30.4,
+      6.81
+     ]
+    },
+    "glass_cylinder.lit": {
+     "triangles": 3936,
+     "min": [
+      -7.65,
+      3.84,
+      -7.67
+     ],
+     "max": [
+      7.65,
+      31.24,
+      7.67
+     ]
+    }
+   },
+   "far": {
+    "glass_cylinder_far": {
+     "triangles": 840,
+     "min": [
+      -7.65,
+      0.0,
+      -8.6
+     ],
+     "max": [
+      7.65,
+      48.0,
+      7.65
+     ]
+    },
+    "glass_cylinder_far.glass": {
+     "triangles": 120,
+     "min": [
+      -6.6,
+      24.6,
+      -6.6
+     ],
+     "max": [
+      6.6,
+      30.7,
+      6.6
+     ]
+    },
+    "glass_cylinder_far.lit": {
+     "triangles": 420,
+     "min": [
+      -6.6,
+      0.5,
+      -6.6
+     ],
+     "max": [
+      6.6,
+      24.1,
+      6.6
+     ]
+    }
+   }
+  },
+  "round_theatre": {
+   "what": "Picture palace and revue theatre with a great round front",
+   "footprint": [
+    42,
+    62
+   ],
+   "outline": [
+    [
+     -21.0,
+     -31.0
+    ],
+    [
+     -21.0,
+     9.0
+    ],
+    [
+     -20.935,
+     10.726
+    ],
+    [
+     -20.741,
+     12.442
+    ],
+    [
+     -20.42,
+     14.136
+    ],
+    [
+     -19.972,
+     15.798
+    ],
+    [
+     -19.401,
+     17.419
+    ],
+    [
+     -18.711,
+     18.988
+    ],
+    [
+     -17.905,
+     20.495
+    ],
+    [
+     -16.989,
+     21.931
+    ],
+    [
+     -15.969,
+     23.288
+    ],
+    [
+     -14.849,
+     24.556
+    ],
+    [
+     -13.638,
+     25.729
+    ],
+    [
+     -12.343,
+     26.798
+    ],
+    [
+     -10.972,
+     27.758
+    ],
+    [
+     -9.534,
+     28.602
+    ],
+    [
+     -8.036,
+     29.325
+    ],
+    [
+     -6.489,
+     29.923
+    ],
+    [
+     -4.902,
+     30.392
+    ],
+    [
+     -3.285,
+     30.729
+    ],
+    [
+     -1.648,
+     30.932
+    ],
+    [
+     0.0,
+     31.0
+    ],
+    [
+     1.648,
+     30.932
+    ],
+    [
+     3.285,
+     30.729
+    ],
+    [
+     4.902,
+     30.392
+    ],
+    [
+     6.489,
+     29.923
+    ],
+    [
+     8.036,
+     29.325
+    ],
+    [
+     9.534,
+     28.602
+    ],
+    [
+     10.972,
+     27.758
+    ],
+    [
+     12.343,
+     26.798
+    ],
+    [
+     13.638,
+     25.729
+    ],
+    [
+     14.849,
+     24.556
+    ],
+    [
+     15.969,
+     23.288
+    ],
+    [
+     16.989,
+     21.931
+    ],
+    [
+     17.905,
+     20.495
+    ],
+    [
+     18.711,
+     18.988
+    ],
+    [
+     19.401,
+     17.419
+    ],
+    [
+     19.972,
+     15.798
+    ],
+    [
+     20.42,
+     14.136
+    ],
+    [
+     20.741,
+     12.442
+    ],
+    [
+     20.935,
+     10.726
+    ],
+    [
+     21.0,
+     9.0
+    ],
+    [
+     21.0,
+     -31.0
+    ]
+   ],
+   "height": 34,
+   "roof": 28.0,
+   "place": {
+    "x": -186,
+    "z": -212,
+    "yaw": 60,
+    "sure": "near: the site has been rebuilt; put the round end on the Sukiyabashi crossing"
+   },
+   "signs": [
+    {
+     "name": "roof band",
+     "at": [
+      0,
+      31.0,
+      28.5
+     ],
+     "size": [
+      40.5,
+      4.8
+     ],
+     "curve": "ellipse 18.5 x 19.5 m about (0, 9), 62 degrees each way"
+    },
+    {
+     "name": "over the doors",
+     "at": [
+      0,
+      7.6,
+      31.8
+     ],
+     "size": [
+      14.6,
+      3.6
+     ]
+    },
+    {
+     "name": "posters",
+     "size": [
+      4.3,
+      8.7
+     ],
+     "note": "two, 14 m along the curve from each end"
+    }
+   ],
+   "parts": {
+    "round_theatre": {
+     "triangles": 42286,
+     "min": [
+      -24.05,
+      0.0,
+      -31.06
+     ],
+     "max": [
+      24.05,
+      43.0,
+      34.05
+     ]
+    },
+    "round_theatre.glass": {
+     "triangles": 2068,
+     "min": [
+      -20.7,
+      0.1,
+      -30.8
+     ],
+     "max": [
+      20.7,
+      26.6,
+      30.59
+     ]
+    },
+    "round_theatre.lit": {
+     "triangles": 6940,
+     "min": [
+      -24.16,
+      0.05,
+      -30.8
+     ],
+     "max": [
+      24.16,
+      26.6,
+      34.17
+     ]
+    }
+   },
+   "far": {
+    "round_theatre_far": {
+     "triangles": 475,
+     "min": [
+      -23.8,
+      0.0,
+      -31.0
+     ],
+     "max": [
+      23.8,
+      34.0,
+      33.83
+     ]
+    },
+    "round_theatre_far.glass": {
+     "triangles": 548,
+     "min": [
+      -21.08,
+      0.1,
+      -30.67
+     ],
+     "max": [
+      21.08,
+      26.6,
+      31.04
+     ]
+    },
+    "round_theatre_far.lit": {
+     "triangles": 412,
+     "min": [
+      -21.08,
+      0.05,
+      -30.67
+     ],
+     "max": [
+      21.08,
+      26.6,
+      31.04
+     ]
+    }
+   }
+  },
+  "kabuki_theatre": {
+   "what": "The kabuki theatre, white plaster under great tiled gables (the house of 1951)",
+   "footprint": [
+    62,
+    60
+   ],
+   "outline": [
+    [
+     -31,
+     30
+    ],
+    [
+     31,
+     30
+    ],
+    [
+     31,
+     -30
+    ],
+    [
+     -31,
+     -30
+    ]
+   ],
+   "height": 23,
+   "roof": 21.5,
+   "place": {
+    "x": 272,
+    "z": 194,
+    "yaw": -53,
+    "sure": "surveyed front line, middle estimated"
+   },
+   "signs": [
+    {
+     "name": "banners",
+     "at": [
+      [
+       -9.9,
+       9.2,
+       26.4
+      ],
+      [
+       9.9,
+       9.2,
+       26.4
+      ]
+     ],
+     "size": [
+      1.4,
+      6.1
+     ],
+     "note": "upright lettering on the white field"
+    },
+    {
+     "name": "picture boards",
+     "at": [
+      0,
+      2.0,
+      26.7
+     ],
+     "note": "nine lit paper panels each side of the porch"
+    }
+   ],
+   "parts": {
+    "kabuki_theatre": {
+     "triangles": 70369,
+     "min": [
+      -31.0,
+      0.0,
+      -30.25
+     ],
+     "max": [
+      31.0,
+      23.4,
+      29.45
+     ]
+    },
+    "kabuki_theatre.glass": {
+     "triangles": 134,
+     "min": [
+      -30.65,
+      1.6,
+      -29.65
+     ],
+     "max": [
+      30.65,
+      16.0,
+      24.15
+     ]
+    },
+    "kabuki_theatre.lit": {
+     "triangles": 2512,
+     "min": [
+      -30.65,
+      0.3,
+      -29.65
+     ],
+     "max": [
+      30.65,
+      16.0,
+      28.58
+     ]
+    }
+   },
+   "far": {
+    "kabuki_theatre_far": {
+     "triangles": 685,
+     "min": [
+      -31.0,
+      0.0,
+      -30.0
+     ],
+     "max": [
+      31.0,
+      23.0,
+      29.2
+     ]
+    },
+    "kabuki_theatre_far.glass": {
+     "triangles": 92,
+     "min": [
+      -31.08,
+      1.6,
+      -23.0
+     ],
+     "max": [
+      31.08,
+      11.8,
+      24.58
+     ]
+    },
+    "kabuki_theatre_far.lit": {
+     "triangles": 272,
+     "min": [
+      -31.08,
+      0.3,
+      -23.4
+     ],
+     "max": [
+      31.08,
+      11.8,
+      26.68
+     ]
+    }
+   }
+  },
+  "tsukiji_temple": {
+   "what": "The Buddhist temple at Tsukiji: Indian vault, bell and drum towers, stone facing and green copper (1934)",
+   "footprint": [
+    87,
+    68
+   ],
+   "outline": [
+    [
+     -43.5,
+     11
+    ],
+    [
+     -18,
+     11
+    ],
+    [
+     -18,
+     13
+    ],
+    [
+     -14,
+     17
+    ],
+    [
+     -7.3,
+     33.9
+    ],
+    [
+     7.3,
+     33.9
+    ],
+    [
+     14,
+     17
+    ],
+    [
+     18,
+     13
+    ],
+    [
+     18,
+     11
+    ],
+    [
+     43.5,
+     11
+    ],
+    [
+     43.5,
+     -6
+    ],
+    [
+     18,
+     -6
+    ],
+    [
+     18,
+     -34
+    ],
+    [
+     -18,
+     -34
+    ],
+    [
+     -18,
+     -6
+    ],
+    [
+     -43.5,
+     -6
+    ]
+   ],
+   "height": 34,
+   "roof": 16.4,
+   "place": {
+    "x": 654.9,
+    "z": 561.3,
+    "yaw": -135.7,
+    "sure": "surveyed"
+   },
+   "notes": [
+    "Leave the forecourt open: a paved yard of about 87 x 60 m in front."
+   ],
+   "parts": {
+    "tsukiji_temple": {
+     "triangles": 32258,
+     "min": [
+      -44.18,
+      0.0,
+      -34.0
+     ],
+     "max": [
+      44.18,
+      33.8,
+      33.9
+     ]
+    },
+    "tsukiji_temple.glass": {
+     "triangles": 227,
+     "min": [
+      -43.1,
+      1.4,
+      -25.67
+     ],
+     "max": [
+      43.1,
+      14.6,
+      16.6
+     ]
+    },
+    "tsukiji_temple.lit": {
+     "triangles": 259,
+     "min": [
+      -42.28,
+      0.3,
+      -31.03
+     ],
+     "max": [
+      32.77,
+      14.6,
+      16.6
+     ]
+    }
+   },
+   "far": {
+    "tsukiji_temple_far": {
+     "triangles": 2066,
+     "min": [
+      -44.0,
+      0.0,
+      -34.0
+     ],
+     "max": [
+      44.0,
+      33.8,
+      33.9
+     ]
+    },
+    "tsukiji_temple_far.glass": {
+     "triangles": 154,
+     "min": [
+      -43.58,
+      1.4,
+      -25.59
+     ],
+     "max": [
+      43.58,
+      14.6,
+      17.08
+     ]
+    },
+    "tsukiji_temple_far.lit": {
+     "triangles": 96,
+     "min": [
+      -42.77,
+      0.3,
+      -30.99
+     ],
+     "max": [
+      32.91,
+      14.6,
+      17.08
+     ]
+    }
+   }
+  },
+  "lift_bridge": {
+   "what": "The double-leaf lifting bridge between two tied arches (1940)",
+   "footprint": [
+    251,
+    36
+   ],
+   "outline": [
+    [
+     -125.5,
+     13.4
+    ],
+    [
+     125.5,
+     13.4
+    ],
+    [
+     125.5,
+     -13.4
+    ],
+    [
+     -125.5,
+     -13.4
+    ]
+   ],
+   "height": 13,
+   "place": {
+    "x": 892.2,
+    "z": 1030.8,
+    "yaw": -53.1,
+    "sure": "surveyed"
+   },
+   "leaves": {
+    "axis": "z",
+    "pivots": {
+     "leaf_w": [
+      -28.6,
+      -1.1,
+      0
+     ],
+     "leaf_e": [
+      28.6,
+      -1.1,
+      0
+     ]
+    },
+    "open_degrees": 70,
+    "seconds": 70,
+    "turn": {
+     "leaf_w": "+",
+     "leaf_e": "-"
+    },
+    "note": "turn about +z, right-handed; leaf_e turns by minus the angle"
+   },
+   "notes": [
+    "y = 0 is the road. The piers go down to -9.5: water is meant to lie at about -5.5.",
+    "The bridge runs along x. Roadway 16.8 m between kerbs, two tram tracks, a footway each side.",
+    "The keepers' ground-floor passages are painted black, not walkable; walkers pass between the house and the rib."
+   ],
+   "parts": {
+    "lift_bridge": {
+     "triangles": 28356,
+     "min": [
+      -126.0,
+      -9.5,
+      -18.7
+     ],
+     "max": [
+      125.5,
+      14.78,
+      18.7
+     ]
+    },
+    "lift_bridge.glass": {
+     "triangles": 85,
+     "min": [
+      -36.1,
+      1.4,
+      -14.6
+     ],
+     "max": [
+      36.1,
+      7.6,
+      14.6
+     ]
+    },
+    "lift_bridge.lit": {
+     "triangles": 2057,
+     "min": [
+      -120.19,
+      -1.85,
+      -14.6
+     ],
+     "max": [
+      120.19,
+      7.6,
+      14.6
+     ]
+    },
+    "lift_bridge.leaf_w": {
+     "triangles": 3736,
+     "min": [
+      -31.35,
+      -4.05,
+      -12.4
+     ],
+     "max": [
+      -0.01,
+      1.3,
+      12.4
+     ]
+    },
+    "lift_bridge.leaf_e": {
+     "triangles": 3888,
+     "min": [
+      0.01,
+      -4.05,
+      -12.4
+     ],
+     "max": [
+      31.35,
+      6.91,
+      12.4
+     ]
+    }
+   },
+   "far": {
+    "lift_bridge_far": {
+     "triangles": 2894,
+     "min": [
+      -126.0,
+      -9.5,
+      -18.72
+     ],
+     "max": [
+      125.5,
+      14.7,
+      18.72
+     ]
+    },
+    "lift_bridge_far.glass": {
+     "triangles": 44,
+     "min": [
+      -36.48,
+      1.4,
+      -14.98
+     ],
+     "max": [
+      36.48,
+      7.6,
+      14.98
+     ]
+    },
+    "lift_bridge_far.lit": {
+     "triangles": 298,
+     "min": [
+      -36.48,
+      -1.85,
+      -14.98
+     ],
+     "max": [
+      36.48,
+      7.6,
+      14.98
+     ]
+    },
+    "lift_bridge_far.leaf_w": {
+     "triangles": 196,
+     "min": [
+      -31.35,
+      -4.05,
+      -12.4
+     ],
+     "max": [
+      -0.04,
+      1.2,
+      12.4
+     ]
+    },
+    "lift_bridge_far.leaf_e": {
+     "triangles": 200,
+     "min": [
+      0.04,
+      -4.05,
+      -12.4
+     ],
+     "max": [
+      31.35,
+      1.2,
+      12.4
+     ]
+    }
+   }
+  },
+  "brick_viaduct": {
+   "what": "One bay of the red-brick railway viaduct (1910): four tracks over a shallow arch",
+   "footprint": [
+    10,
+    16.8
+   ],
+   "outline": [
+    [
+     -5,
+     8.4
+    ],
+    [
+     5,
+     8.4
+    ],
+    [
+     5,
+     -8.4
+    ],
+    [
+     -5,
+     -8.4
+    ]
+   ],
+   "height": 8.35,
+   "repeat": 10.0,
+   "rail_level": 6.6,
+   "track_centres": [
+    -5.7,
+    -1.9,
+    1.9,
+    5.7
+   ],
+   "gauge": 1.067,
+   "arch": {
+    "clear": 8.0,
+    "springing": 2.1,
+    "crown": 4.85
+   },
+   "place": {
+    "note": "Repeat every 10 m along x; on a bend turn each bay a little and overlap the ends."
+   },
+   "notes": [
+    "brick_viaduct.shop + .shop.lit: a bar front that fits in the arch, facing +z; turn it 180 degrees for the other side.",
+    "brick_viaduct.mast every third bay; brick_viaduct.wires every bay.",
+    "brick_viaduct.end: the wall that closes a run, at +x of the last bay; turn it 180 degrees for the other end.",
+    "Sizes of the arch and deck are estimates from photographs, not from drawings."
+   ],
+   "signs": [
+    {
+     "name": "over the bar",
+     "at": [
+      0,
+      3.0,
+      7.29
+     ],
+     "size": [
+      4.6,
+      0.66
+     ]
+    }
+   ],
+   "parts": {
+    "brick_viaduct": {
+     "triangles": 3240,
+     "min": [
+      -5.0,
+      0.0,
+      -8.72
+     ],
+     "max": [
+      5.0,
+      8.38,
+      8.72
+     ]
+    },
+    "brick_viaduct.end": {
+     "triangles": 22,
+     "min": [
+      4.95,
+      0.0,
+      -8.52
+     ],
+     "max": [
+      5.55,
+      7.5,
+      8.52
+     ]
+    },
+    "brick_viaduct.mast": {
+     "triangles": 1432,
+     "min": [
+      -0.3,
+      6.25,
+      -7.85
+     ],
+     "max": [
+      0.3,
+      14.2,
+      7.85
+     ]
+    },
+    "brick_viaduct.wires": {
+     "triangles": 192,
+     "min": [
+      -5.0,
+      11.69,
+      -5.72
+     ],
+     "max": [
+      5.0,
+      12.56,
+      5.72
+     ]
+    },
+    "brick_viaduct.shop": {
+     "triangles": 771,
+     "min": [
+      -3.98,
+      0.0,
+      -7.2
+     ],
+     "max": [
+      3.98,
+      4.85,
+      7.83
+     ]
+    },
+    "brick_viaduct.shop.lit": {
+     "triangles": 118,
+     "min": [
+      -3.82,
+      0.75,
+      7.07
+     ],
+     "max": [
+      3.82,
+      2.15,
+      7.82
+     ]
+    }
+   },
+   "far": {
+    "brick_viaduct_far": {
+     "triangles": 206,
+     "min": [
+      -5.0,
+      0.0,
+      -8.62
+     ],
+     "max": [
+      5.0,
+      7.5,
+      8.62
+     ]
+    },
+    "brick_viaduct_far.end": {
+     "triangles": 22,
+     "min": [
+      4.95,
+      0.0,
+      -8.52
+     ],
+     "max": [
+      5.55,
+      7.5,
+      8.52
+     ]
+    }
+   }
+  },
+  "expressway": {
+   "what": "30 m of the raised expressway of 1962-64: steel girders on concrete hammerhead piers",
+   "footprint": [
+    30,
+    16.4
+   ],
+   "outline": [
+    [
+     -15,
+     8.2
+    ],
+    [
+     15,
+     8.2
+    ],
+    [
+     15,
+     -8.2
+    ],
+    [
+     -15,
+     -8.2
+    ]
+   ],
+   "height": 18.4,
+   "repeat": 30.0,
+   "road_level": 9.0,
+   "clear_below": 6.1,
+   "ground": {
+    "note": "Only the pier touches the ground",
+    "pier": [
+     -2.2,
+     -2.6,
+     2.2,
+     2.6
+    ]
+   },
+   "place": {
+    "note": "Repeat every 30 m along x. Two lanes each way."
+   },
+   "notes": [
+    "Width, span and height are typical of the time, not one surveyed bay."
+   ],
+   "parts": {
+    "expressway": {
+     "triangles": 4494,
+     "min": [
+      -15.0,
+      -0.6,
+      -8.2
+     ],
+     "max": [
+      15.0,
+      18.43,
+      8.2
+     ]
+    },
+    "expressway.lit": {
+     "triangles": 48,
+     "min": [
+      -7.61,
+      18.19,
+      -6.45
+     ],
+     "max": [
+      7.61,
+      18.25,
+      6.45
+     ]
+    }
+   },
+   "far": {
+    "expressway_far": {
+     "triangles": 134,
+     "min": [
+      -15.0,
+      -0.6,
+      -8.2
+     ],
+     "max": [
+      15.0,
+      9.75,
+      8.2
+     ]
+    }
+   }
+  },
+  "expressway_shops": {
+   "what": "12 m of the 1959 road round Ginza: two floors of shops with the road on their roof",
+   "footprint": [
+    12,
+    16.4
+   ],
+   "outline": [
+    [
+     -6,
+     8.2
+    ],
+    [
+     6,
+     8.2
+    ],
+    [
+     6,
+     -8.2
+    ],
+    [
+     -6,
+     -8.2
+    ]
+   ],
+   "height": 17.4,
+   "repeat": 12.0,
+   "road_level": 8.0,
+   "place": {
+    "note": "Repeat every 12 m along x, for the line that follows the old moat round Ginza (Tokyo Expressway on the map)."
+   },
+   "signs": [
+    {
+     "name": "shop fronts",
+     "at": [
+      [
+       -3,
+       3.8,
+       7.52
+      ],
+      [
+       3,
+       3.8,
+       7.52
+      ]
+     ],
+     "size": [
+      4.88,
+      0.88
+     ],
+     "note": "and the same on the -z side"
+    }
+   ],
+   "notes": [
+    "A bonus beside the plain expressway: this is the kind that really circles Ginza.",
+    "expressway_shops.end: the wall that closes a run, at +x of the last bay; turn it 180 degrees for the other end.",
+    "Width and height are typical, not one surveyed bay."
+   ],
+   "parts": {
+    "expressway_shops": {
+     "triangles": 1164,
+     "min": [
+      -6.0,
+      0.0,
+      -8.6
+     ],
+     "max": [
+      6.0,
+      17.43,
+      8.6
+     ]
+    },
+    "expressway_shops.glass": {
+     "triangles": 8,
+     "min": [
+      -5.45,
+      4.75,
+      -7.05
+     ],
+     "max": [
+      5.45,
+      6.5,
+      7.05
+     ]
+    },
+    "expressway_shops.lit": {
+     "triangles": 76,
+     "min": [
+      -5.45,
+      0.12,
+      -7.9
+     ],
+     "max": [
+      5.45,
+      17.25,
+      7.9
+     ]
+    },
+    "expressway_shops.end": {
+     "triangles": 22,
+     "min": [
+      6.0,
+      0.0,
+      -8.2
+     ],
+     "max": [
+      6.3,
+      8.75,
+      8.2
+     ]
+    }
+   },
+   "far": {
+    "expressway_shops_far": {
+     "triangles": 54,
+     "min": [
+      -6.0,
+      0.0,
+      -8.2
+     ],
+     "max": [
+      6.0,
+      8.75,
+      8.2
+     ]
+    },
+    "expressway_shops_far.glass": {
+     "triangles": 8,
+     "min": [
+      -5.45,
+      4.75,
+      -7.38
+     ],
+     "max": [
+      5.45,
+      6.5,
+      7.38
+     ]
+    },
+    "expressway_shops_far.lit": {
+     "triangles": 24,
+     "min": [
+      -5.45,
+      0.12,
+      -7.38
+     ],
+     "max": [
+      5.45,
+      6.5,
+      7.38
+     ]
+    },
+    "expressway_shops_far.end": {
+     "triangles": 22,
+     "min": [
+      6.0,
+      0.0,
+      -8.2
+     ],
+     "max": [
+      6.3,
+      8.75,
+      8.2
+     ]
+    }
+   }
+  }
+ }
+}
