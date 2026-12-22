@@ -3137,11 +3137,10 @@ void main()
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * screen);
     if (radiusPx < 1.0) { fragColor = vec4(1.0); return; }
     radiusPx = min(radiusPx, 160.0);
-    // A 4x4 pattern the blur cancels exactly (see aoPattern in D3D12Shaders.inl).
-    ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
-    int k16 = (((cell.x + cell.y) & 3) << 2) + cell.x;
-    float noise = fract(float((k16 * 7) & 15) / 16.0 + 0.03125);
-    float spin = noise * 3.14159265;
+    // Interleaved gradient noise (see aoNoise in D3D12Shaders.inl): the small blur leaves no grain.
+    float evenA = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.yx + 47.0, vec2(0.06711056, 0.00583715))));
+    float spin = evenA * 3.14159265;
     const int kSlices = 2, kSteps = 6;
     float visibility = 0.0;
     for (int s = 0; s < kSlices; ++s) {
@@ -3163,7 +3162,7 @@ void main()
             vec2 sd2 = side2 == 0 ? d : -d;
             float best = -1.0;
             for (int k = 0; k < kSteps; ++k) {
-                float f = (float(k) + fract(noise * 7.0 + float(k) * 0.618)) / float(kSteps);
+                float f = (float(k) + fract(noise + float(k) * 0.618)) / float(kSteps);
                 vec2 uv = vUv + sd2 * (f * f * radiusPx + 1.5) / screen;
                 if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
                 float sdist = texture(uSurface, uv).w;

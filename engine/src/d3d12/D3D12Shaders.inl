@@ -3766,13 +3766,12 @@ float3 relAt(float2 uv, out bool sky)
     return relFromDepth(uv, max(d, 1e-7));
 }
 
-// Sixteen different values in every 4x4 block of pixels, in two orders. The blur after the ambient occlusion
-// weighs exactly one such block, so the pattern cancels out: random noise would leave grain on plain walls.
-float2 aoPattern(float2 pos)
+// Two values per pixel from interleaved gradient noise: any few pixels side by side hold evenly spread ones,
+// so the small blur after the ambient occlusion leaves neither grain (random noise) nor bands (a 4x4 pattern).
+float2 aoNoise(float2 at)
 {
-    uint2 p = uint2(pos) & 3u;
-    uint k = ((((p.x + p.y) & 3u) << 2) + p.x);
-    return float2((k + 0.5) / 16.0, frac(((k * 7u) & 15u) / 16.0 + 0.03125));
+    const float2 k = float2(0.06711056, 0.00583715);
+    return float2(frac(52.9829189 * frac(dot(at, k))), frac(52.9829189 * frac(dot(at.yx + 47.0, k))));
 }
 
 // Ground-truth ambient occlusion (GTAO; see the OpenGL kSsaoFragment): in a
@@ -3796,9 +3795,9 @@ float4 SsaoPS(FullscreenOut i) : SV_Target
     float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
     if (radiusPx < 1.0) return 1.0;
     radiusPx = min(radiusPx, 160.0);
-    float2 pattern = aoPattern(i.pos.xy);
-    float noise = pattern.y;
-    float spin = pattern.x * 3.14159265;
+    float2 even = aoNoise(i.pos.xy + 5.588238 * floor(frac(gTime * 0.9375) * 64.0));
+    float noise = even.y;
+    float spin = even.x * 3.14159265;
     float visibility = 0.0;
     [unroll] for (int s = 0; s < 2; ++s) {
         float phi = spin + s * 1.5707963;
@@ -3853,7 +3852,7 @@ float4 SsaoBlurPS(FullscreenOut i) : SV_Target
             float d = tSrc1.Load(q).r;
             float dist = d > 0.0 ? gNearPlane / d : 1e6;
             float w = 1.0 / (1.0 + abs(dist - dist0) * 8.0 / max(dist0, 0.5));
-            w *= (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0); // one 4x4 block in all (aoPattern)
+            w *= (abs(x) == 2 ? 0.5 : 1.0) * (abs(y) == 2 ? 0.5 : 1.0);
             sum += tSrc0.Load(q).r * w;
             weight += w;
         }
@@ -4073,9 +4072,9 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     float3 origin = P + N * (0.02 + viewDist * 0.0015);
     float3 T = normalize(abs(N.y) < 0.95 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
     float3 B = cross(N, T);
-    float2 pattern = aoPattern(i.pos.xy);
-    float noise = frac(pattern.x + frac(gTime * 7.31)); // (all pixels move on together, frame by frame)
-    float noise2 = pattern.y;
+    // (it moves on from frame to frame without the whole wall changing at once)
+    float2 even = aoNoise(i.pos.xy + 5.588238 * floor(frac(gTime * 0.9375) * 64.0));
+    float noise = even.x, noise2 = even.y;
     const int kRays = 6;
     float occlusion = 0.0;
     [loop] for (int r = 0; r < kRays; ++r) {
