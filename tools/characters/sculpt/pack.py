@@ -141,11 +141,20 @@ def eyeball(side):
     return V, T, d[:, :2] * [side, 1]                            # where on the eye, in eyeball radii
 
 
+def neck(P):
+    """A stronger neck, 106 mm to 120 mm across: skin, hair and collar all move by the same smooth field; the jaw and chin stay."""
+    y = P[..., 1] - EYES; z = P[..., 2]; s = groom.smooth
+    w = s(-y, 60, 100) * (1 - s(-y, 128, 185)) * (1 - s(z, 38, 64) * (1 - s(-y, 112, 130))) * (1 - s(np.abs(P[..., 0]), 85, 130))
+    Q = np.array(P, float); Q[..., 0] = P[..., 0] * (1 + 0.135 * w); Q[..., 2] = -14 + (z + 14) * (1 + 0.06 * w)
+    return Q
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"], G["chart"]; H = np.load(a[0]); D = np.load(a[1])
     J = joints(); M = bind(J); W = weigh(V, T, J, D); N = normals(V, T); np.save(a[2].replace(".npz", "-weights.npy"), W.astype(np.float32))
+    V = neck(V); N = normals(V, T)
     parts, vs, ts = [], [], []; nv = 0
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
 
@@ -167,14 +176,14 @@ def main():
     tv, tn, tt, tc, tj = face.teeth(); add("mouth", warp(tv) + [0, EYES, 0], tn, np.zeros((len(tv), 2)), np.tile(head, (len(tv), 1)), tt, tc)
     if cl is not None:
         for g in cl["names"]:
-            c = cl[g].item(); add(("cloth:" + str(c["layer"]) if c["layer"] not in ("", "metal") else "metal" if c["layer"] else "plain") + "/" + str(g), c["v"], c["n"], c["uv"] * [1, -1] + [0, 1], c["w"], c["t"], c["col"], c["loose"])
+            c = cl[g].item(); add(("cloth:" + str(c["layer"]) if c["layer"] not in ("", "metal") else "metal" if c["layer"] else "plain") + "/" + str(g), neck(c["v"].astype(float)), c["n"], c["uv"] * [1, -1] + [0, 1], c["w"], c["t"], c["col"], c["loose"])
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
     for nm, tone, vary in (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3)))
-        bi, bw = four(W[tree.query(P[:, 0])[1]])
+        P = neck(P); bi, bw = four(W[tree.query(P[:, 0])[1]])
         sets.append((nm, P, shade.clip(0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
     os.makedirs(a[4], exist_ok=True); vs = np.concatenate(vs); ts = np.concatenate(ts)
     with open(os.path.join(a[4], "teo2.body"), "wb") as f:
