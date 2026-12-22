@@ -245,7 +245,7 @@ public:
 
         m_counties = {"Harbor County", "Midland County", "Lakeshore County", "Thumb County", "Pine County", "Upper County"};
         m_places = {
-            {"Debtroit", {4600, 7000}, 0.0f, true, 0},
+            {"Debtroit", {4600, 7000}, 2000.0f, true, 0, 1.0f},
             {"Lancing", {-200, 2600}, 560.0f, false, 1, 0.60f},
             {"Grand Rabid", {-3500, 1400}, 600.0f, false, 2, 0.62f},
             {"Flinch", {2500, 3600}, 480.0f, false, 3, 0.55f},
@@ -275,6 +275,9 @@ public:
             const float moraine = ridged(turn(p, 0.6f) / glm::vec2(2900.0f, 820.0f), s + 3, 3);
             h = 16.0f + 44.0f * fbm(p / 4200.0f, s + 4, 3) + 26.0f * moraine + 8.0f * (fbm(p / 300.0f, s + 5, 3) - 0.5f);
             h *= glm::mix(1.0f, 0.35f, smooth(5200.0f, 2200.0f, glm::distance(p, glm::vec2(4800.0f, 7400.0f))));
+            // Debtroit stands on an old lake bed: the flat lacustrine plain the real city sits on
+            // (glacial Lake Maumee's), a few metres of rise over three kilometres, then the moraines.
+            h *= glm::mix(1.0f, 0.06f, smooth(3600.0f, 2000.0f, glm::distance(p, glm::vec2(4600.0f, 7000.0f))));
             h *= rise;
             // The Dune Wall: a sand bluff at the water, then dunes heaped on it.
             const float west = duneWest(p);

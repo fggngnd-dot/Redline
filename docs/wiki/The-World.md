@@ -39,7 +39,11 @@ aircraft have somewhere to go:
   farms (the Heel) in the south-east, and the city of **St. Lose** at the river's mouth.
 - **Mittengan** to the east: a mitten-shaped main island with a thumb and a bay, glacial ridges and
   kettle lakes, the tall sand **Dune Wall** on its west shore, and a rugged northern island,
-  **the Upper**. Its big city will be **Debtroit**.
+  **the Upper**. Its big city is **Debtroit** (`World::debtroitBlock`, being built): on the flat bed of
+  an old glacial lake on the south shore, a downtown of stone and coloured brick towers just in from
+  the water, mid-rises up the main avenue inland, works along the shore, brick two-flats round the
+  core and bungalow streets beyond, where about a fifth of the house lots, and some whole blocks,
+  have gone back to grass (`World::prairie`).
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

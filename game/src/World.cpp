@@ -146,6 +146,16 @@ void World::foundState()
     }
     m_island = std::make_unique<Island>(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), std::move(ground), std::move(flats));
     growStateCounties();
+    if (m_s.state == states::State::Mittengan) {
+        // Debtroit's waterfront: straight south (+z) from its centre to the shore.
+        const glm::vec2 c = m_settlements.front().centre;
+        m_cityFront = c;
+        for (float t = 0.0f; t < 2500.0f; t += 10.0f)
+            if (m_island->shoreDistance(c + glm::vec2(0.0f, t)) < 0.0f) {
+                m_cityFront = c + glm::vec2(0.0f, t - 10.0f);
+                break;
+            }
+    }
 
     // St. Lose's arch stands on the levee park, its legs along the right bank of the Big Muddy
     // across from the downtown streets' end, like the real one over the Mississippi.
@@ -753,6 +763,18 @@ const char* World::cityQuarter(glm::vec2 p) const
     const Settlement* city = settlementAt(p);
     if (!city || !city->isCity)
         return nullptr;
+    if (m_s.state == states::State::Mittengan) {
+        const glm::vec2 core = m_cityFront + glm::vec2(0.0f, -520.0f);
+        if (in->kind == BlockKind::Park)
+            return m_island->shoreDistance(p) < 150.0f ? "The Waterfront" : prairie(p) > 0.5f ? "The Prairie" : "Debtroit";
+        switch (DistrictKind(in->style)) {
+        case DistrictKind::Downtown: return "Downtown";
+        case DistrictKind::Midrise: return p.y < core.y - 1500.0f ? "Uptown Center" : "Midtown";
+        case DistrictKind::Industrial: return p.x > core.x + 900.0f ? "Assembly Yards" : "The Docks";
+        case DistrictKind::Neighbour: return p.x < core.x ? "Old Station" : "Market Side";
+        default: return prairie(p) > 0.5f ? "The Prairie" : "Bungalow Belt";
+        }
+    }
     if (in->kind == BlockKind::Park)
         return glm::distance(p, city->centre) < 1200.0f ? "The Levee" : "Mound Park";
     switch (DistrictKind(in->style)) {
@@ -787,6 +809,12 @@ bool World::cityBlock(glm::vec2 c, BlockInfo& b) const
             city = &s;
     if (!city || glm::distance(c, city->centre) > city->radius + 300.0f)
         return false;
+    return m_s.state == states::State::Mittengan ? debtroitBlock(*city, c, b) : stLoseBlock(*city, c, b);
+}
+
+bool World::stLoseBlock(const Settlement& cityRef, glm::vec2 c, BlockInfo& b) const
+{
+    const Settlement* city = &cityRef;
     const float h = m_island->heightAt(c);
     if (std::abs(h) > 0.3f)
         return false; // (up on the bluffs, or down on the beach)
@@ -860,6 +888,74 @@ bool World::cityBlock(glm::vec2 c, BlockInfo& b) const
     if (b.style < 0)
         b.style = int8_t(DistrictKind::Neighbour); // (a park: part of the city all the same)
     return true;
+}
+
+// Debtroit, on Mittengan's south shore (S6). Its own city, after the way Detroit grew: a tight
+// downtown just in from the waterfront, its towers on the water's edge and round the foot of the
+// main avenue; mid-rises up that avenue inland to a second centre; works, yards and auto plants
+// along the shore either side; brick two-flats round the core; then bungalow streets for miles,
+// where whole runs of lots have gone back to grass (prairie()). The half-wheel of avenues, the
+// squares and the landmarks come in D2-D4 (reference board: Debtroit reference board doc).
+bool World::debtroitBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) const
+{
+    const float h = m_island->heightAt(c);
+    if (h < -0.2f || h > 1.5f)
+        return false; // (the beach, or up on a ridge left as it is)
+    const float shore = m_island->shoreDistance(c);
+    Random rng(hashOf(m_s.seed, 1, legacyBlock(blockX(c.x)), legacyBlock(blockZ(c.y))));
+    const float wobble = (valueNoise(c / 300.0f, m_s.seed + 213) - 0.5f) * 0.16f;
+    // North is -z: the core stands 520 m in from the waterfront, the avenue runs on inland.
+    const glm::vec2 core = m_cityFront + glm::vec2(0.0f, -520.0f);
+    const glm::vec2 upper = m_cityFront + glm::vec2(0.0f, -2100.0f); // the second centre inland
+    const float d = glm::distance(c, core);
+    const float offAvenue = std::abs(c.x - core.x);
+    b.kind = BlockKind::Urban;
+    if (shore < 110.0f && std::abs(c.x - m_cityFront.x) < 650.0f) {
+        b.kind = BlockKind::Park; // the waterfront walk and its lawns
+        b.density = 0.6f;
+        b.style = int8_t(DistrictKind::Downtown);
+    } else if (d < 430.0f + wobble * 400.0f) {
+        b.style = int8_t(DistrictKind::Downtown);
+        b.density = std::clamp(1.0f - d / 1500.0f + wobble, 0.65f, 1.0f);
+    } else if (glm::distance(c, upper) < 260.0f) {
+        b.style = int8_t(DistrictKind::Midrise); // the second centre, round its gilded tower
+        b.density = 0.75f;
+    } else if (offAvenue < 130.0f && c.y < core.y && c.y > upper.y || d < 560.0f + wobble * 300.0f) {
+        // Up the avenue, one block either side, and a thin ring round downtown: the real Midtown
+        // is a few blocks of mid-rises with open lots and car parks between.
+        b.style = int8_t(DistrictKind::Midrise);
+        b.density = std::clamp(0.62f - d / 4000.0f + wobble, 0.4f, 0.65f);
+    } else if (shore < 420.0f || std::abs(c.x - (m_cityFront.x + 1500.0f)) < 300.0f && c.y > core.y - 1300.0f) {
+        b.style = int8_t(DistrictKind::Industrial); // the shore works, and the auto plant east
+        b.density = 0.5f;
+    } else if (d < 1150.0f) {
+        b.style = int8_t(DistrictKind::Neighbour); // brick two-flats and corner shops
+        b.density = std::clamp(0.5f + wobble, 0.35f, 0.6f);
+    } else {
+        b.style = int8_t(DistrictKind::Bungalow);
+        b.density = std::clamp(0.27f + wobble, 0.16f, 0.29f);
+    }
+    if (b.kind == BlockKind::Urban && b.style >= int8_t(0) && DistrictKind(b.style) != DistrictKind::Downtown &&
+        DistrictKind(b.style) != DistrictKind::Industrial) {
+        if (prairie(c) > 0.85f)
+            b.kind = BlockKind::Park, b.density = 0.12f; // a whole block gone back to meadow
+        else if (rng.chance(0.04f))
+            b.kind = BlockKind::Park;
+    }
+    return true;
+}
+
+float World::prairie(glm::vec2 c) const
+{
+    // Detroit lost about a fifth to a quarter of its land to vacancy (15-29% by the estimates):
+    // scattered lots everywhere past the core, and some neighbourhoods hollowed far worse.
+    if (m_s.state != states::State::Mittengan || m_settlements.empty())
+        return 0.0f;
+    const float d = glm::distance(c, m_cityFront + glm::vec2(0.0f, -520.0f));
+    if (d < 950.0f)
+        return 0.0f;
+    const float hollow = glm::smoothstep(0.55f, 0.8f, valueNoise(c / 700.0f, m_s.seed + 1967));
+    return std::clamp(0.12f + 0.8f * hollow, 0.0f, 0.95f) * glm::smoothstep(950.0f, 1300.0f, d);
 }
 
 // A state city doesn't stop in a hard line of full blocks: a block standing out on its own (a
@@ -1795,22 +1891,30 @@ BlockPlan World::planBlock(int bx, int bz) const
                 // A state city's own look (St. Lose after St. Louis): a brick and terracotta downtown
                 // of ten to twenty floors with only the odd tower past thirty (the tallest there is
                 // 42), warehouses of five or six, and two- and three-storey red-brick flats behind.
+                // Debtroit after Detroit: a 1920s downtown of stone and coloured brick, twelve to
+                // twenty-five floors with towers of thirty to forty-seven (the Penobscot's 47, the
+                // Guardian's 43), mid-rises of four to ten up the avenue, factories of one to four
+                // floors, and brick bungalows and two-flats of one and a half to two.
+                const bool debtroit = m_s.state == states::State::Mittengan;
                 Random own(hashOf(lot.seed, 1764));
                 switch (DistrictKind(in->style)) {
                 case DistrictKind::Downtown:
-                    lot.maxFloors = own.chance(0.08f) ? 30 + own.range(0, 12) : 10 + own.range(0, 10);
+                    if (debtroit)
+                        lot.maxFloors = own.chance(0.12f) ? 30 + own.range(0, 17) : 12 + own.range(0, 13);
+                    else
+                        lot.maxFloors = own.chance(0.08f) ? 30 + own.range(0, 12) : 10 + own.range(0, 10);
                     lot.masonry = !own.chance(0.2f);
                     break;
                 case DistrictKind::Midrise:
-                    lot.maxFloors = 5 + own.range(0, 7);
+                    lot.maxFloors = debtroit ? 4 + own.range(0, 6) : 5 + own.range(0, 7);
                     lot.masonry = true;
                     break;
                 case DistrictKind::Industrial:
-                    lot.maxFloors = 2 + own.range(0, 4);
+                    lot.maxFloors = debtroit ? 1 + own.range(0, 3) : 2 + own.range(0, 4);
                     lot.masonry = true;
                     break;
                 default:
-                    lot.maxFloors = lot.shop != ShopKind::None ? 2 + own.range(0, 1) : 3;
+                    lot.maxFloors = lot.shop != ShopKind::None ? 2 + own.range(0, 1) : debtroit ? 2 : 3;
                     lot.masonry = true;
                     break;
                 }
@@ -1820,9 +1924,10 @@ BlockPlan World::planBlock(int bx, int bz) const
     // A neighbour state's town thins out at its edge into loose houses on their own yards, not a
     // hard line of full blocks: the thinner the block, the more of its houses are left unbuilt.
     if (neighbourState() && houses && !site) {
-        const float keep = b.density < kUrbanThreshold + 0.22f
-                               ? 0.3f + 0.6f * glm::smoothstep(kUrbanThreshold, kUrbanThreshold + 0.22f, b.density)
-                               : 1.0f;
+        float keep = b.density < kUrbanThreshold + 0.22f
+                         ? 0.3f + 0.6f * glm::smoothstep(kUrbanThreshold, kUrbanThreshold + 0.22f, b.density)
+                         : 1.0f;
+        keep *= 1.0f - prairie(glm::vec2(b.x0 + b.x1, b.z0 + b.z1) * 0.5f); // Debtroit's empty lots
         stateYards(b, gap, keep);
     }
     if (m_springfield)

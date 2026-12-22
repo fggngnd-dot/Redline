@@ -383,6 +383,10 @@ public:
     void laneHouses(int bx, int bz, std::vector<glm::vec4>& out) const;
 private:
     bool cityBlock(glm::vec2 c, BlockInfo& b) const; // a neighbour state's city: this block's part in it
+    bool stLoseBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) const;
+    bool debtroitBlock(const Settlement& city, glm::vec2 c, BlockInfo& b) const;
+    float prairie(glm::vec2 c) const; // Debtroit: the share of a house block's lots gone back to grass
+    glm::vec2 m_cityFront{0.0f};      // Debtroit: where Main Line Avenue meets the water
     struct Strip {
         RoadKind kind = RoadKind::None;
         bool el = false;

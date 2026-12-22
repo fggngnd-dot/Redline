@@ -330,6 +330,12 @@ int main()
                 worst = t.name;
             }
             low += std::abs(w->island().heightAt(t.centre)) < 0.5f;
+            if (std::getenv("REDLINE_CITY_HEIGHTS") && t.isCity)
+                for (float z = -2400; z <= 2400; z += 400) {
+                    for (float x = -2400; x <= 2400; x += 400)
+                        std::printf("%6.1f", w->island().heightAt(t.centre + glm::vec2(x, z)));
+                    std::printf("\n");
+                }
         }
         const int n = w->blocksPerSide();
         for (int line = 1; line < n; ++line)
