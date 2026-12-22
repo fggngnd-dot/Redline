@@ -46,7 +46,7 @@ add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Sound
     src/tokyo/CityView.cpp src/tokyo/CityView.h
     src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
-    src/tokyo/Beasts.cpp src/tokyo/Beasts.h
+    src/tokyo/Beasts.cpp src/tokyo/Beasts.h src/tokyo/Cast.cpp src/tokyo/Cast.h src/tokyo/StreetProps.cpp src/tokyo/StreetProps.h src/tokyo/StreetLife.cpp src/tokyo/StreetLife.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
     src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
@@ -56,7 +56,7 @@ target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 # Close-up pictures of the street people and animals, with no window (docs/STREET-LIFE.md).
-add_executable(StreetProbe EXCLUDE_FROM_ALL tools/street/StreetProbe.cpp src/tokyo/Beasts.cpp)
+add_executable(StreetProbe EXCLUDE_FROM_ALL tools/street/StreetProbe.cpp src/tokyo/Beasts.cpp src/tokyo/Cast.cpp src/tokyo/StreetProps.cpp)
 target_link_libraries(StreetProbe PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(StreetProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
 

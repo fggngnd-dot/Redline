@@ -4,7 +4,9 @@
 //   StreetProbe <dir> [picture ...]    all of them, or the ones whose name starts so
 
 #include "Core.h"
+#include "Look.h"
 #include "tokyo/Beasts.h"
+#include "tokyo/Cast.h"
 #include "tokyo/City.h"
 
 #include "HumanDetail.h"
@@ -48,12 +50,18 @@ int main(int argc, char** argv)
     renderer.shadowDistance = 30.0f;
     renderer.lensEffects = false;
     redline::TextureLibrary textures;
+    registerLook(textures);
     registerFinishes(textures);
+    Cast::registerTextures(textures);
     sandbox::registerHumanTextures(textures);
     Beasts beasts;
     beasts.load();
+    Cast cast;
+    if (!cast.load())
+        return 1;
     renderer.setTextures(textures.build(2048));
     beasts.upload();
+    cast.upload();
     redline::MeshBuilder ground;
     ground.texture = finishes().paving;
     ground.quadXZ(-40, -40, 40, 40, 0.0f, glm::vec3(1.0f), redline::Material::Concrete);
@@ -111,6 +119,27 @@ int main(int argc, char** argv)
     all.push_back({"rat-run", {0.80f, 0.20f, 0.0f}, {0, 0.03f, 0.0f}, 60.0f, rats(2.4f, 0)});
     all.push_back({"rat-face", {0.16f, 0.12f, 0.40f}, {0, 0.035f, 0.02f}, 30.0f, [&beasts](const Stage& s, const glm::vec3& eye, float t) { beasts.draw(s, Beasts::Rat{}, eye, t); }});
 
+    // The people: whole, from the front, the side and behind, and their hands.
+    const char* roles[] = {"guitarist", "flowers", "clappers", "lantern", "rider", "tourist", "touristlady", "drunk1", "drunk2", "ivynavy", "ivykhaki", "ivyolive", "ivygirl", "ivyscarf"};
+    const char* acts[] = {"idle", "perform", "talk", "listen", "offer", "look", "point", "bow", "cower"};
+    for (size_t i = 0; i < std::size(roles); ++i)
+        for (size_t k = 0; k <= std::size(acts); ++k) {
+            const bool walks = k == std::size(acts);
+            auto scene = [&cast, i, k, walks](const Stage& s, const glm::vec3& eye, float t) {
+                Actor a;
+                a.role = Role(i), a.last = a.act = walks ? Act::Idle : Act(k), a.seed = 4;
+                a.speed = walks || a.role == Role::NoodleRider ? 1.4f : 0.0f, a.phase = walks ? 1.2f : 0.15f, a.strike = 0.62f;
+                cast.draw(s, a, eye, t, 1.0f);
+            };
+            const std::string n = std::string(roles[i]) + "-" + (walks ? "walk" : acts[k]);
+            all.push_back({n + "-front", {0.9f, 1.35f, 3.1f}, {0, 0.93f, 0.1f}, 34.0f, scene});
+            all.push_back({n + "-side", {3.0f, 1.45f, 0.9f}, {0, 0.93f, 0.1f}, 34.0f, scene});
+            all.push_back({n + "-other", {-3.0f, 1.45f, 0.9f}, {0, 0.93f, 0.1f}, 34.0f, scene});
+            all.push_back({n + "-back", {-1.4f, 1.55f, -2.8f}, {0, 0.93f, 0.0f}, 34.0f, scene});
+            all.push_back({n + "-close", {0.35f, 1.45f, 1.7f}, {0, 1.22f, 0.15f}, 30.0f, scene});
+            all.push_back({n + "-head", {0.45f, 1.55f, 0.95f}, {0, 1.48f, 0.05f}, 24.0f, scene});
+        }
+
     redline::Environment env = redline::Environment::forSun(glm::normalize(glm::vec3(0.5f, 0.75f, 0.45f)), glm::normalize(glm::vec3(0.5f, 0.6f, 0.3f)));
     env.cloudCover = 0.3f;
     const std::vector<const redline::Mesh*> meshes{&floor};
@@ -142,6 +171,8 @@ int main(int argc, char** argv)
             graphics.window->endFrame();
         }
         ++taken;
+        if (const float miss = cast.worstMiss(); miss > 0.005f)
+            std::printf("%s: a hand is %.0f mm short\n", p.name.c_str(), double(miss) * 1000.0);
     }
     std::printf("%d pictures\n", taken);
     return taken ? 0 : 1;

@@ -684,7 +684,7 @@ redline::MeshData eyeOf(const Parts& a, float side, bool fine)
     redline::MeshData e;
     const glm::vec3 at = a.rat ? glm::vec3(side * 0.0122f, 0.0500f, 0.0965f) : glm::vec3(side * 0.0166f, 0.2958f, 0.2266f);
     const float r = a.rat ? 0.0036f : 0.0094f;
-    const glm::vec3 gaze = glm::normalize(a.rat ? glm::vec3(side, 0.35f, 0.45f) : glm::vec3(side * 0.42f, 0.04f, 1.0f)), over = glm::normalize(glm::cross(Y, gaze)), top = glm::cross(gaze, over);
+    const glm::vec3 gaze = glm::normalize(a.rat ? glm::vec3(side, 0.35f, 0.45f) : glm::vec3(side * 0.24f, 0.04f, 1.0f)), over = glm::normalize(glm::cross(Y, gaze)), top = glm::cross(gaze, over);
     const int U = fine ? 20 : 10, V = fine ? 12 : 6;
     for (int j = 0; j <= V; ++j)
         for (int i = 0; i <= U; ++i) {
@@ -695,7 +695,7 @@ redline::MeshData eyeOf(const Parts& a, float side, bool fine)
             x.position = at + x.normal * r;
             x.material = float(Material::Eye);
             x.color = {0.40f, 0.38f, 0.13f};
-            x.uv = q * (a.rat ? 0.10f : 0.27f);
+            x.uv = q * (a.rat ? 0.10f : 0.37f);
             x.layer = -1.0f;
             e.vertices.push_back(x);
         }
