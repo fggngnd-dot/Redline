@@ -578,6 +578,10 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     case Style::Clapboard: f.wall = s.clapboard; break;
     default: f.wall = s.concreteWall; break;
     }
+    // Before the 1960s a city's stone or cast-stone fronts were cut blocks laid in courses with their joints
+    // showing (Lemont limestone and Bedford stone in Shy Town), not a weathered slab or poured concrete.
+    if (lot.year != 0 && lot.year < 1960 && !lot.springfield && (f.style == Style::Limestone || f.style == Style::Concrete) && s.ashlar >= 0)
+        f.wall = s.ashlar;
     // Trim (sills, lintels, cornices) is pale cast stone; the sandstone
     // texture is a dark, weathered stone, so it is tinted up when used for walls.
     f.trim = f.style == Style::Concrete ? s.concrete : s.plaster;
@@ -592,7 +596,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     } else {
         f.tint = glm::vec3(rng.range(0.9f, 1.08f));
     }
-    if (f.style == Style::Limestone)
+    if (f.style == Style::Limestone && f.wall != s.ashlar) // (the cut blocks are pale already)
         f.tint *= 1.7f;
     const glm::vec3 frames[] = {{0.92f, 0.92f, 0.9f}, {0.07f, 0.07f, 0.08f}, {0.1f, 0.2f, 0.15f},
                                 {0.32f, 0.2f, 0.12f}, {0.45f, 0.38f, 0.28f}};
@@ -853,8 +857,19 @@ void periodShopfront(MeshBuilder& mb, const Side& s, float u0, float u1, float v
             {{0.10f, 0.16f, 0.32f}, {0.78f, 0.76f, 0.70f}}, // navy and white
             {{0.20f, 0.26f, 0.18f}, {0.20f, 0.26f, 0.18f}}, // plain dark green
         };
-        const auto& pair = kCanvas[size_t(rng.range(0, 4))];
-        const float fade = rng.range(0.85f, 1.05f);
+        // The gaslight years' awnings were mostly plain duck canvas, buff or weathered brown, or a faded
+        // narrow stripe (Lake Street, late 1860s): no bold red and white.
+        static const glm::vec3 kDuck[][2] = {
+            {{0.70f, 0.66f, 0.56f}, {0.70f, 0.66f, 0.56f}}, // unbleached duck
+            {{0.62f, 0.55f, 0.42f}, {0.62f, 0.55f, 0.42f}}, // buff
+            {{0.40f, 0.33f, 0.25f}, {0.40f, 0.33f, 0.25f}}, // weathered brown
+            {{0.30f, 0.33f, 0.27f}, {0.30f, 0.33f, 0.27f}}, // faded dark green
+            {{0.42f, 0.30f, 0.24f}, {0.68f, 0.63f, 0.53f}}, // a faded red-brown stripe on duck
+            {{0.32f, 0.36f, 0.42f}, {0.68f, 0.65f, 0.57f}}, // a faded blue stripe on duck
+        };
+        const bool gaslit = f.year != 0 && f.year < 1890;
+        const auto& pair = gaslit ? kDuck[size_t(rng.range(0, 5))] : kCanvas[size_t(rng.range(0, 4))];
+        const float fade = gaslit ? rng.range(0.8f, 0.95f) : rng.range(0.85f, 1.05f);
         const float hi = v0 + 3.0f, lo = v0 + 2.45f, reach = rng.range(1.3f, 1.7f), stripe = 0.32f;
         int k = 0;
         for (float a = u0; a < u1 - 1e-3f; a += stripe, ++k) {
@@ -1074,6 +1089,28 @@ void roofSign(MeshBuilder& mb, const Side& s, float y0, const FacadeLook& f, uin
     }
     const SignRef& sign = signFor(f.room == buildings::Room::Shop ? SignKind::Store : SignKind::Street, seed, f.year);
     wallSign(mb, s.at((u0 + u1) * 0.5f, y0 + h * 0.5f, 0.01f), s.n, h * 0.62f, sign, u1 - u0 - 0.3f);
+}
+
+// A flagpole on the parapet with the national flag standing out in the lake wind (37 stars in 1867-1877,
+// too small to tell at this size: the blue canton and thirteen stripes are what read from the street).
+void roofFlag(MeshBuilder& mb, const Side& s, float y0, int year)
+{
+    (void)year;
+    mb.texture = -1;
+    const float u = s.length * 0.5f;
+    const glm::vec3 base = s.at(u, y0, -0.3f);
+    const float pole = 6.0f;
+    mb.box(base + glm::vec3(-0.05f, 0, -0.05f), base + glm::vec3(0.05f, pole, 0.05f), {0.78f, 0.76f, 0.72f}, Material::Plain);
+    mb.ellipsoid(base + glm::vec3(0, pole + 0.08f, 0), glm::vec3(0.09f), {0.72f, 0.58f, 0.3f}, Material::Metal, 8, 6);
+    // The fly runs along the wall, out from the pole; stripes from the top.
+    const float fly = 2.6f, hoist = 1.37f, stripe = hoist / 13.0f;
+    const glm::vec3 red{0.5f, 0.08f, 0.09f}, white{0.82f, 0.8f, 0.76f}, blue{0.1f, 0.12f, 0.3f};
+    const float top = y0 + pole - 0.05f;
+    for (int k = 0; k < 13; ++k) {
+        const float a = top - stripe * float(k + 1), b = top - stripe * float(k);
+        s.box(mb, u + 0.06f, u + 0.06f + fly, a, b, -0.32f, -0.28f, k % 2 == 0 ? red : white, Material::Plain, true);
+    }
+    s.box(mb, u + 0.06f, u + 0.06f + fly * 0.4f, top - stripe * 7.0f, top + 0.002f, -0.335f, -0.265f, blue, Material::Plain, true);
 }
 
 // Bracketed cornice and parapet along the top of a wall.
@@ -1828,6 +1865,22 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                 mb.texture = f.wall;
                 s.rect(mb, 0.0f, s.length, v, wallTop, 0.0f, f.tint, Material::Plain);
             }
+            // A business block of the gaslight years lettered its trades right across the front, in the band
+            // under each row of sills (Lake Street, late 1860s): one or two floors of a front carry a painted name.
+            if (street[i] && base && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 && s.length > 6.0f && detailed) {
+                Random paint(hashOf(lot.seed, 1868, i));
+                int painted = 0;
+                for (float floorY = t.y0 + kGroundH; floorY + kFloorH <= wallTop + 0.01f && painted < 2; floorY += kFloorH)
+                    if (paint.chance(0.4f)) {
+                        const uint64_t name = hashOf(lot.seed, 1869, i, painted);
+                        const SignKind kind = painted == 0 && f.room == buildings::Room::Shop ? SignKind::Store
+                                              : name % 3 == 0                               ? SignKind::Clothing
+                                                                                              : SignKind::Street;
+                        wallSign(mb, s.at(s.length * 0.5f, floorY + 0.42f, 0.03f), s.n, 0.5f, signFor(kind, name, f.year),
+                                 s.length - 1.2f);
+                        ++painted;
+                    }
+            }
             if (highRise && detailed) {
                 // Piers between the window columns, standing proud of the wall.
                 const float pierFrom = base ? t.y0 + kGroundH : t.y0;
@@ -1848,6 +1901,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                 if (top && street[i] && detailed && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 && s.length > 6.0f &&
                     Random(hashOf(lot.seed, 1866, i)).chance(0.55f))
                     roofSign(mb, s, wallTop + 1.0f, f, hashOf(lot.seed, 1867, i));
+                else if (top && street[i] && detailed && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 &&
+                         Random(hashOf(lot.seed, 1870, i)).chance(0.3f))
+                    roofFlag(mb, s, wallTop + 1.0f, f.year);
             } else {
                 mb.texture = f.trim;
                 s.box(mb, -0.05f, s.length + 0.05f, wallTop, wallTop + 0.9f, -0.3f, 0.05f, f.trimTint, Material::Plain);
@@ -1897,7 +1953,10 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bo
                              globes ? glm::vec3(0.2f, 0.28f, 0.2f) : glm::vec3(0.12f, 0.2f, 0.12f), {1.0f, 0.86f, 0.62f}, Material::Emissive,
                              globes ? 14 : 8, globes ? 9 : 5);
             const glm::vec3 treeBase = e.start + e.dir * (t + 11.0f) - e.out * 1.6f;
-            if (t + 11.0f < e.length - 8.0f && rng.chance(gas && b.density > 0.45f ? 0.2f : 0.75f)) { // few trees on the gaslight business streets
+            // No trees at all on a past year's business streets (Lake Street in the 1860s, State Street in 1926: bare
+            // walks from shopfront to kerb); the dice are still thrown, so the rest of the street keeps its look.
+            const bool bareWalk = year != 0 && year < 1960 && b.density > 0.45f;
+            if (t + 11.0f < e.length - 8.0f && rng.chance(bareWalk ? 0.0f : 0.75f)) {
                 mb.quadXZ(treeBase.x - 0.7f, treeBase.z - 0.7f, treeBase.x + 0.7f, treeBase.z + 0.7f, k + 0.03f, kSoil,
                           Material::Foliage);
                 tree(mb, treeBase, rng, false);

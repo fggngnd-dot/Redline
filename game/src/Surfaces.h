@@ -16,6 +16,7 @@ struct Surfaces {
     int asphalt = -1, sidewalk = -1, concrete = -1;
     int brickRed = -1, brickDark = -1, brickFactory = -1, brickYellow = -1;
     int limestone = -1, plaster = -1, concreteWall = -1;
+    int ashlar = -1; // squared, coursed stone blocks with joints: a past year's stone fronts
     int roofGravel = -1, grass = -1;
     int floorTiles = -1, linoleum = -1, ceiling = -1, wood = -1, marble = -1;
     int shutter = -1, metal = -1;

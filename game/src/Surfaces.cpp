@@ -40,6 +40,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.brickFactory = add(lib, "factory_brick", 1.45f, {0.6f, 0.42f, 0.32f});
     s.brickYellow = add(lib, "yellow_brick", 2.1f, {0.7f, 0.58f, 0.4f});
     s.limestone = add(lib, "large_sandstone_blocks", 3.5f, {0.72f, 0.68f, 0.58f});
+    s.ashlar = add(lib, "sandstone_blocks_05", 2.2f, {0.74f, 0.7f, 0.62f}); // cut blocks, five courses of 0.44 m
     s.plaster = add(lib, "white_plaster_02", 3.0f, {0.85f, 0.84f, 0.8f});
     s.concreteWall = add(lib, "concrete_wall_004", 2.4f, {0.6f, 0.6f, 0.56f});
     s.roofGravel = add(lib, "tarred_gravel", 3.0f, {0.3f, 0.3f, 0.31f});
