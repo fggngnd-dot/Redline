@@ -3347,9 +3347,9 @@ float3 lensDirtAndGhosts(float2 uv, float3 bloom)
         float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb;
         [unroll] for (int j = 0; j < 8; ++j) {
             float a = j * 0.7854 + k;
-            s += tSrc1.SampleLevel(sLinear, g + float2(cos(a), sin(a) * 1.78) * 0.045, 0).rgb;
+            s = min(s, tSrc1.SampleLevel(sLinear, g + float2(cos(a), sin(a) * 1.78) * 0.045, 0).rgb); // dimmest tap: only wide sources ghost (see GLShaders.inl)
         }
-        s /= 9.0 * 6.0;
+        s /= 6.0;
         ghosts += max(s - 1.5, 0.0) * w * (k == 1 ? float3(0.5, 0.7, 1.0) : float3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;
