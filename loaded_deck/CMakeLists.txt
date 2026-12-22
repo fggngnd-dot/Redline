@@ -40,10 +40,10 @@ target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 add_executable(LoadedDeck src/main.cpp src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
     src/tokyo/CityView.cpp src/tokyo/CityView.h
-    src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
+    src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
-    src/ship/Company.cpp src/ship/Company.h
+    src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
     src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
     src/ship/RouletteTable.cpp src/ship/CrapsTable.cpp src/ship/BlackjackTable.cpp src/ship/Machines.cpp)
