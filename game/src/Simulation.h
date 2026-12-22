@@ -909,6 +909,10 @@ private:
     float m_wokeAt = -100.0f;
     bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
+    // When each wrecking-crew / reopening line was last said: a bridge or the El
+    // is several spans, each its own site, and each used to say the same line at
+    // once (four copies in one frame in the 12-22 morning playtest).
+    std::unordered_map<std::string, float> m_siteNoteSaidAt;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
     float m_lastShot = -100.0f;

@@ -32,6 +32,8 @@ public:
     // Turns with the mouse, follows `focus`, and stays out of walls.
     void update(const redline::Window& window, float dt, const glm::vec3& focus,
                 const redline::physics::PhysicsWorld& physics);
+    // The same without the mouse: follow `focus` and keep out of things (headless checks).
+    void place(float dt, const glm::vec3& focus, const redline::physics::PhysicsWorld& physics);
     // Jumps straight to the focus (after a teleport).
     void snapTo(const glm::vec3& focus) { m_target = focus; m_hasTarget = true; }
 
@@ -46,6 +48,9 @@ private:
     glm::vec3 m_target{0.0f};
     glm::vec3 m_position{0.0f};
     float m_currentDistance = 3.3f;
+    float m_lift = 0.0f; // metres the camera has risen over a hemmed-in Teo
+    static constexpr float kHemmedIn = 1.1f; // a boom shorter than this lifts the camera
+    static constexpr float kMaxLift = 0.9f;
     float m_fov = 62.0f;
     bool m_hasTarget = false;
 };

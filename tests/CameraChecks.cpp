@@ -1,13 +1,14 @@
 // Headless checks for the cinematic camera (game/src/camera/): lenses,
 // the operator's springs at any frame rate, cuts and blends, the 180-degree
-// line, cameras riding on fast cars, keeping out of walls, and the mission
-// script's `shot` steps.
+// line, cameras riding on fast cars, keeping out of walls, the mission
+// script's `shot` steps, and the on-foot camera hemmed in by rubble.
 
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
 #include "camera/Trauma.h"
 #include "story/MissionScript.h"
+#include "ThirdPersonCamera.h"
 
 #include <redline/physics/PhysicsWorld.h>
 
@@ -214,6 +215,51 @@ int main()
         f.a = person({0, 0, 0}, 3.14159f); // facing the wall
         run(cam, f, 1.0f, 1.0f / 60.0f, &world);
         check(cam.position().z > -1.8f, "the camera stops in front of the wall", cam.position().z);
+    }
+
+    std::printf("On foot, hemmed in\n");
+    {
+        // The 12-22 morning playtest: Teo in a skyscraper's rubble, a slab at his
+        // back, and the camera 0.3 m behind his head (inside his jacket) for 40 s.
+        const glm::vec3 focus{0.0f, 1.47f, 0.0f}; // chest height, looking north (-Z)
+        auto settle = [&](ThirdPersonCamera& cam, const redline::physics::PhysicsWorld& world) {
+            cam.snapTo(focus);
+            for (int i = 0; i < 180; ++i)
+                cam.place(1.0f / 60.0f, focus, world);
+        };
+        {
+            redline::physics::PhysicsWorld open;
+            open.optimizeBroadPhase();
+            ThirdPersonCamera cam;
+            settle(cam, open);
+            check(std::abs(glm::length(cam.position() - focus) - 3.33f) < 0.1f, "in the open the camera stands its full distance back",
+                  glm::length(cam.position() - focus));
+            check(cam.position().y < focus.y + 0.7f, "and isn't lifted", cam.position().y - focus.y);
+        }
+        {
+            redline::physics::PhysicsWorld world;
+            JPH::RefConst<JPH::Shape> slab = new JPH::BoxShape(JPH::Vec3(6, 0.85f, 1.0f));
+            world.addStatic(slab.GetPtr(), {0, 0.85f, 1.7f}); // 1.7 m tall, its face 0.7 m behind him
+            world.optimizeBroadPhase();
+            ThirdPersonCamera cam;
+            settle(cam, world);
+            const float back = glm::length(cam.position() - focus);
+            check(back > 1.0f, "a slab at his back lifts the camera over his head, not into it", back);
+            check(cam.position().y > 1.7f + 0.2f, "clear of the slab's top", cam.position().y);
+            check(finite(cam.position()), "no NaN", 0.0);
+        }
+        {
+            redline::physics::PhysicsWorld world;
+            JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(6, 6, 1.0f));
+            world.addStatic(wall.GetPtr(), {0, 6, 1.7f});  // a tall wall at his back
+            JPH::RefConst<JPH::Shape> roof = new JPH::BoxShape(JPH::Vec3(6, 0.2f, 6));
+            world.addStatic(roof.GetPtr(), {0, 2.1f, 0});  // and a low ceiling: nowhere to go
+            world.optimizeBroadPhase();
+            ThirdPersonCamera cam;
+            settle(cam, world);
+            check(cam.position().y < 2.1f - 0.1f, "under a low ceiling it doesn't lift through it", cam.position().y);
+            check(cam.position().z < 1.7f - 1.0f + 0.01f, "nor through the wall", cam.position().z);
+        }
     }
 
     std::printf("Trauma shake\n");

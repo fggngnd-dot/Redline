@@ -4388,6 +4388,7 @@ void Simulation::clearConstruction()
     m_construction->clear();
     m_constructionEvents.clear();
     m_ruinQuiet.clear();
+    m_siteNoteSaidAt.clear();
 }
 
 void Simulation::applyConstructionLots()
@@ -4609,13 +4610,23 @@ void Simulation::stepConstruction()
             if (e.kind == SiteKind::Span)
                 heroName = s && s->house ? "El" : "bridge";
             const char* what = e.kind == SiteKind::GasStation ? "gas station" : e.kind == SiteKind::Hero || e.kind == SiteKind::Span ? heroName.c_str() : "building";
+            std::string line;
             if (e.stage == Stage::Debris)
-                m_messages.push_back(std::string("A wrecking crew is coming for what's left of the ") + what + ".");
+                line = std::string("A wrecking crew is coming for what's left of the ") + what + ".";
             else if (e.stage == Stage::Fenced && e.kind == SiteKind::Repair)
-                m_messages.push_back("The damaged building is fenced off for repairs.");
+                line = "The damaged building is fenced off for repairs.";
             else if (e.stage == Stage::Done)
-                m_messages.push_back(std::string("The ") + what +
-                                     (e.kind == SiteKind::Hero ? " stands again." : e.kind == SiteKind::Span ? " is carrying again." : " is open again."));
+                line = std::string("The ") + what +
+                       (e.kind == SiteKind::Hero ? " stands again." : e.kind == SiteKind::Span ? " is carrying again." : " is open again.");
+            // Once for the lot: the same line again within a minute (the other
+            // spans of one bridge, the next lot of a block) says nothing new.
+            if (!line.empty()) {
+                const auto said = m_siteNoteSaidAt.find(line);
+                if (said == m_siteNoteSaidAt.end() || std::abs(m_time - said->second) > 60.0f) {
+                    m_siteNoteSaidAt[line] = m_time;
+                    m_messages.push_back(line);
+                }
+            }
         }
         m_constructionEvents.push_back(e);
     }
