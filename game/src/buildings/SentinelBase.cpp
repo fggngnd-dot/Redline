@@ -5,11 +5,16 @@
 #include "Random.h"
 #include "Surfaces.h"
 #include "buildings/TowerDraw.h"
+#include "gear/GearProps.h"
 
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <redline/MeshBuilder.h>
+#include <redline/Textures.h>
+
+#include <mutex>
+#include <unordered_map>
 
 namespace sandbox::buildings {
 
@@ -895,6 +900,63 @@ void wackerLobby(const Ctx& c)
 
 // ---- The Skydeck experience (LL2) ---------------------------------------------------------------
 
+// The SHY TOWN letters: smooth, bold, rounded, 2.4 m tall and 0.5 m deep, modelled in Blender
+// (tools/blender/make_sentinel_letters.py -> assets/models/sentinel/shy_town_letters.gltf). Their
+// fronts are lit, each letter a photograph of the city painted per vertex: sky at the top, the
+// skyline of towers, the street at the foot, every letter its own hour of the day. `at` is where
+// the word's first letter starts (local), its fronts looking north (-z) to the arriving visitor.
+const redline::MeshData* lettersMesh()
+{
+    static std::once_flag once;
+    static redline::MeshData mesh;
+    std::call_once(once, [] {
+        std::unordered_map<std::string, redline::MeshData> kit;
+        if (gear::GearProps::loadKit(redline::assetPath("models/sentinel/shy_town_letters.gltf"), kit) && kit.count("shy_town"))
+            mesh = std::move(kit["shy_town"]);
+    });
+    return mesh.empty() ? nullptr : &mesh;
+}
+
+void letters(const Ctx& c, glm::vec3 at)
+{
+    const redline::MeshData* src = lettersMesh();
+    if (!src)
+        return;
+    redline::MeshData md = *src;
+    // Each letter's photo: a time of day (sky colours) and its own skyline.
+    const glm::vec3 skies[7][2] = {{{0.30f, 0.52f, 0.85f}, {0.75f, 0.85f, 0.95f}}, {{0.95f, 0.55f, 0.28f}, {0.45f, 0.45f, 0.7f}},
+                                   {{0.2f, 0.45f, 0.75f}, {0.6f, 0.78f, 0.92f}},  {{0.9f, 0.65f, 0.4f}, {0.5f, 0.6f, 0.85f}},
+                                   {{0.12f, 0.15f, 0.35f}, {0.35f, 0.3f, 0.6f}},  {{0.35f, 0.6f, 0.9f}, {0.85f, 0.9f, 0.95f}},
+                                   {{0.85f, 0.45f, 0.3f}, {0.95f, 0.75f, 0.45f}}};
+    for (redline::Vertex& v : md.vertices) {
+        if (v.material != float(redline::Material::Emissive))
+            continue;
+        const float u = v.position.x, h = v.position.y / 2.4f;
+        const int li = std::clamp(int(u / 2.42f), 0, 6);
+        const glm::vec3 top = skies[li][1], low = skies[li][0];
+        glm::vec3 col = glm::mix(low, top, std::clamp(h, 0.0f, 1.0f));
+        // The skyline: towers 12-30 cm wide, their heights from a hash of the column.
+        const int colIx = int(u / 0.16f);
+        const uint32_t hsh = uint32_t(colIx) * 2654435761u ^ uint32_t(li) * 40503u;
+        const float tower = 0.18f + 0.42f * float((hsh >> 8) & 255u) / 255.0f + (colIx % 9 == 4 ? 0.25f : 0.0f);
+        if (h < tower) {
+            const bool night = li == 4;
+            col = night ? glm::vec3(0.08f, 0.08f, 0.14f) + glm::vec3(0.5f, 0.42f, 0.2f) * float(((hsh >> 3) & 3u) == 0u)
+                        : glm::mix(glm::vec3(0.22f, 0.24f, 0.3f), low * 0.6f, 0.3f) * (0.75f + 0.25f * float((hsh >> 16) & 3u) / 3.0f);
+        }
+        if (h < 0.1f) // the street, warm with traffic
+            col = glm::vec3(0.35f, 0.28f, 0.2f);
+        v.color = col * 0.6f;
+    }
+    // Turned half round (the file's fronts look +z; ours look -z), so the word runs toward -x.
+    const glm::mat3 R(glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, -1));
+    const glm::vec3 world = c.P(at.x, at.y, at.z);
+    // c.P maps local to the mesh's frame; the frame may be turned too: carry its turn.
+    const glm::vec3 ex = c.P(at.x + 1.0f, at.y, at.z) - world, ez = c.P(at.x, at.y, at.z + 1.0f) - world;
+    const glm::mat3 F(ex, glm::vec3(0, 1, 0), ez);
+    c.mb.append(md, F * R, world);
+}
+
 void museum(const Ctx& c, const Plan& p)
 {
     const Surfaces& sf = surfaces();
@@ -915,42 +977,26 @@ void museum(const Ctx& c, const Plan& p)
         // Each letter is solid, black-edged, its face one backlit photograph of the city: sky at the
         // top, a skyline of towers below it, the street at the foot (the real letters each hold a
         // photo). Drawn as 4 x 4 sub-cells per glyph cell so the "picture" runs across the letter.
-        int li = 0;
-        for (const char* ch = word; *ch; ++ch, ++li) {
-            const char* g = glyph(*ch);
-            if (g) {
-                const glm::vec3 sky = glm::mix(glm::vec3(0.35f, 0.55f, 0.85f), tiles[li % 6], 0.35f);
-                const glm::vec3 dusk = glm::mix(glm::vec3(0.9f, 0.55f, 0.3f), tiles[(li + 3) % 6], 0.3f);
-                float towers[20];
-                for (float& t : towers)
-                    t = rng.range(0.1f, 0.45f);
-                for (int row = 0; row < 7; ++row)
-                    for (int col = 0; col < 5; ++col)
-                        if (g[row * 5 + col] == '#') {
-                            const float x0 = x - float(col + 1) * cell, y0 = y + 0.5f + float(6 - row) * cell;
-                            boxL(c, {x0, y0, lz - 0.25f}, {x0 + cell, y0 + cell, lz + 0.25f}, glm::vec3(0.04f), Material::Interior);
-                            const float sub = cell * 0.25f;
-                            for (int sy = 0; sy < 4; ++sy)
-                                for (int sx = 0; sx < 4; ++sx) {
-                                    const float v = (float(6 - row) * 4.0f + float(sy) + 0.5f) / 28.0f; // 0 foot .. 1 top
-                                    const int tc = (4 - col) * 4 + (3 - sx);                          // column across the letter
-                                    glm::vec3 t = glm::mix(dusk, sky, std::min(1.0f, v * 1.4f));
-                                    if (v < towers[tc])
-                                        t = glm::vec3(0.3f, 0.32f, 0.38f) + glm::vec3(0.08f, 0.06f, 0.03f) * float(tc % 3);
-                                    if (v < 0.08f)
-                                        t = glm::vec3(0.25f, 0.22f, 0.2f);
-                                    const float ex0 = x0 + cell - float(sx + 1) * sub, ey0 = y0 + float(sy) * sub;
-                                    boxL(c, {ex0, ey0, lz - 0.27f}, {ex0 + sub, ey0 + sub, lz - 0.25f}, t * 0.6f, Material::Emissive);
-                                }
-                        }
-            }
-            x -= cell * 5.0f + 0.5f;
-        }
+        (void)word;
+        (void)cell;
+        (void)x;
+        (void)tiles;
+        letters(c, {4.0f, y + 0.5f, lz});
         // The sky screen behind (a wall of LED, clouds drifting).
         boxL(c, {-18.0f, y + 2.4f, p.ll2.z1 - 2.2f}, {6.0f, y + 4.3f, p.ll2.z1 - 2.0f}, glm::vec3(0.14f, 0.24f, 0.4f), Material::Emissive); // raised, as the real screen: the letters stand out against the dark below it
-        for (int i = 0; i < 14; ++i) // brighter cloud banks
-            boxL(c, {-17.0f + float(i) * 1.7f, y + 2.0f + rng.range(0.0f, 1.6f), p.ll2.z1 - 2.25f},
-                 {-15.6f + float(i) * 1.7f, y + 2.4f + rng.range(0.0f, 1.6f), p.ll2.z1 - 2.2f}, glm::vec3(0.85f, 0.9f, 0.95f), Material::Emissive);
+        // Cloud banks: soft heaps of overlapping puffs, a shade brighter than the sky, built up in
+        // layers so their edges fade (lower, dimmer puffs round each bright core).
+        for (int i = 0; i < 9; ++i) {
+            const float cx = -16.0f + float(i) * 2.6f + rng.range(-0.5f, 0.5f), cy = y + 3.2f + rng.range(0.0f, 0.7f);
+            for (int k = 0; k < 7; ++k) {
+                const float w = rng.range(0.4f, 0.9f), hgt = w * rng.range(0.35f, 0.6f);
+                const float px = cx + rng.range(-1.0f, 1.0f), py = cy + rng.range(-0.15f, 0.25f);
+                const float glow = k < 3 ? 0.36f : 0.28f;
+                const float zz = p.ll2.z1 - 2.21f - float(k) * 0.002f;
+                boxL(c, {px - w, std::max(py - hgt, y + 2.45f), zz - 0.002f}, {px + w, std::min(py + hgt, y + 4.25f), zz},
+                     glm::vec3(glow, glow * 1.05f, glow * 1.15f), Material::Emissive);
+            }
+        }
         // The Mirror, the city's own sculpture, small, on a plinth.
         boxL(c, {-25.0f, y, lz - 1.5f}, {-22.0f, y + 0.8f, lz + 1.5f}, glm::vec3(0.9f), Material::Interior);
         c.mb.ellipsoid(c.P(-23.5f, y + 1.45f, lz), glm::vec3(1.3f, 0.65f, 0.85f), glm::vec3(0.9f), Material::Metal, 24, 14);
