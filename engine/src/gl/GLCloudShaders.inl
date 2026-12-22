@@ -34,6 +34,7 @@ uniform vec4 uCloudGlow;    // rgb: the city's light on the cloud base at night 
 layout(location = 0) out vec4 outLight; // rgb: light toward the camera, a: how much shows through
 layout(location = 1) out vec4 outDepth; // x: where the cloud starts (m), y: where it is mostly opaque
 
+const float kFieldScale = 2.4; // cloud fields 2.4x the placement noise: big masses that merge (Clouds.h)
 const float kPlacementTile = 16000.0, kShapeTile = 1800.0, kDetailTile = 290.0, kExtinction = 0.045;
 
 float remapC(float v, float lo, float hi, float a, float b) { return a + (v - lo) / max(hi - lo, 1e-5) * (b - a); }
@@ -57,11 +58,11 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     h = (p.y - base) / thick;
     if (h <= 0.0 || h >= 1.0) return 0.0;
     vec2 q = p.xz - uCloudSky.xy;
-    vec4 pl = textureLod(uCloudPlace, q / kPlacementTile, 0.0);
+    vec4 pl = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale), 0.0);
     float heaped = smoothstep(0.25, 0.5, type);
     float cb = smoothstep(0.7, 1.0, type);
     float pattern = mix(pl.g, pl.r, heaped);
-    float coverHere = clamp(cover + (pl.b - 0.5) * 0.45 * (1.0 - cover), 0.0, 1.0);
+    float coverHere = clamp(cover + (pl.b - 0.5) * 1.2 * (1.0 - cover), 0.0, 1.0);
     float cov = clamp((pattern - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
     cov = max(cov, smoothstep(0.85, 1.0, cover));
     cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
@@ -69,14 +70,21 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float rag = smoothstep(0.3, 0.75, pl.b) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
     float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
-    // Rounded sides: near the base and top only each cloud's middle (high cover) is left: domes, not columns.
-    float rounded = profile > 0.0 ? clamp((cov - (1.0 - profile) * 0.8) / max(1.0 - (1.0 - profile) * 0.8, 1e-3), 0.0, 1.0) : 0.0;
-    float field = max(mix(cov * profile, rounded, heaped), anvil);
+    // Heaps are domes: higher up it takes more cover to still be cloud (see Clouds.cpp).
+    float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
+    float depth = max((pattern - 1.0 + coverHere) * 2.0, fill * 1.3);
+    float dome = clamp((depth - (1.0 - 0.75 * cb) * h * h) * 2.0, 0.0, 1.0) * smoothstep(rag, rag + 0.06, h);
+    float field = max(mix(cov * profile, dome, heaped), anvil);
     if (field <= 0.0) return 0.0;
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
+    // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
+    vec4 s2 = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 1.3 - uTime * 1.6, q.y + uCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
+    float cauli = s2.g * 0.5 + s2.b * 0.3 + s2.a * 0.2;
+    billow = mix(billow, cauli, (0.3 + 0.35 * h) * heaped);
     float edge = (1.0 - billow) * 0.9;
-    return clamp(remapC(field, edge, edge + 0.25, 0.0, 1.0), 0.0, 1.0);
+    // A wide ramp from edge to core: soft, fluffy edges you can see into.
+    return clamp(remapC(field, edge, edge + 0.4, 0.0, 1.0), 0.0, 1.0);
 }
 
 // The detail noise frays the edges: wispy at the bottom, billowy higher up.
@@ -95,10 +103,10 @@ float cloudColumnCover(vec2 xz, out vec4 w)
 {
     w = cloudWeather(xz);
     if (w.r < 0.01) return 0.0;
-    vec4 pl = textureLod(uCloudPlace, (xz - uCloudSky.xy) / kPlacementTile, 0.0);
+    vec4 pl = textureLod(uCloudPlace, (xz - uCloudSky.xy) / (kPlacementTile * kFieldScale), 0.0);
     float heaped = smoothstep(0.25, 0.5, w.g);
     float cb = smoothstep(0.7, 1.0, w.g);
-    float coverHere = clamp(w.r + (pl.b - 0.5) * 0.45 * (1.0 - w.r), 0.0, 1.0);
+    float coverHere = clamp(w.r + (pl.b - 0.5) * 1.2 * (1.0 - w.r), 0.0, 1.0);
     float cov = clamp((mix(pl.g, pl.r, heaped) - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
     cov = max(cov, smoothstep(0.85, 1.0, w.r));
     return max(cov, cb * smoothstep(0.3, 0.8, w.r));

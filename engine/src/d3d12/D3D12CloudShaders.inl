@@ -19,6 +19,7 @@ SamplerState sWrap : register(s4); // linear, repeating
 
 static const float kPlacementTile = 16000.0;
 static const float kShapeTile = 1800.0;
+static const float kFieldScale = 2.4; // see GLCloudShaders.inl
 static const float kDetailTile = 290.0;
 static const float kExtinction = 0.045;
 
@@ -45,11 +46,11 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     h = (p.y - base) / thick;
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float2 q = p.xz - gCloudSky.xy;
-    float4 pl = tCloudPlace.SampleLevel(sWrap, q / kPlacementTile, 0);
+    float4 pl = tCloudPlace.SampleLevel(sWrap, q / (kPlacementTile * kFieldScale), 0);
     float heaped = smoothstep(0.25, 0.5, type);
     float cb = smoothstep(0.7, 1.0, type);
     float pattern = lerp(pl.g, pl.r, heaped);
-    float coverHere = saturate(cover + (pl.b - 0.5) * 0.45 * (1.0 - cover));
+    float coverHere = saturate(cover + (pl.b - 0.5) * 1.2 * (1.0 - cover));
     float cov = saturate((pattern - 1.0 + coverHere) / lerp(0.85, 0.5, heaped));
     cov = max(cov, smoothstep(0.85, 1.0, cover));
     cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
@@ -57,14 +58,20 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     float rag = smoothstep(0.3, 0.75, pl.b) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
     float profile = smoothstep(rag, rag + lerp(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
-    // Rounded sides (see GLCloudShaders.inl).
-    float rounded = profile > 0.0 ? saturate((cov - (1.0 - profile) * 0.8) / max(1.0 - (1.0 - profile) * 0.8, 1e-3)) : 0.0;
-    float field = max(lerp(cov * profile, rounded, heaped), anvil);
+    // Heaps are domes: higher up it takes more cover to still be cloud (see Clouds.cpp).
+    float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
+    float depth = max((pattern - 1.0 + coverHere) * 2.0, fill * 1.3);
+    float dome = saturate((depth - (1.0 - 0.75 * cb) * h * h) * 2.0) * smoothstep(rag, rag + 0.06, h);
+    float field = max(lerp(cov * profile, dome, heaped), anvil);
     if (field <= 0.0) return 0.0;
     float4 s = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y - gTime * 0.9, q.y + gCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
+    // Cauliflower billows and soft edges: see GLCloudShaders.inl.
+    float4 s2 = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y * 1.3 - gTime * 1.6, q.y + gCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
+    float cauli = s2.g * 0.5 + s2.b * 0.3 + s2.a * 0.2;
+    billow = lerp(billow, cauli, (0.3 + 0.35 * h) * heaped);
     float edge = (1.0 - billow) * 0.9;
-    return saturate(remapC(field, edge, edge + 0.25, 0.0, 1.0));
+    return saturate(remapC(field, edge, edge + 0.4, 0.0, 1.0));
 }
 
 float cloudDetailOn(float d, float3 p, float h, float4 w, float lod)
@@ -122,10 +129,10 @@ float cloudColumnCover(float2 xz, out float4 w)
 {
     w = cloudWeather(xz);
     if (w.r < 0.01) return 0.0;
-    float4 pl = tCloudPlace.SampleLevel(sWrap, (xz - gCloudSky.xy) / kPlacementTile, 0);
+    float4 pl = tCloudPlace.SampleLevel(sWrap, (xz - gCloudSky.xy) / (kPlacementTile * kFieldScale), 0);
     float heaped = smoothstep(0.25, 0.5, w.g);
     float cb = smoothstep(0.7, 1.0, w.g);
-    float coverHere = saturate(w.r + (pl.b - 0.5) * 0.45 * (1.0 - w.r));
+    float coverHere = saturate(w.r + (pl.b - 0.5) * 1.2 * (1.0 - w.r));
     float cov = saturate((lerp(pl.g, pl.r, heaped) - 1.0 + coverHere) / lerp(0.85, 0.5, heaped));
     cov = max(cov, smoothstep(0.85, 1.0, w.r));
     return max(cov, cb * smoothstep(0.3, 0.8, w.r));
