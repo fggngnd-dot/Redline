@@ -12,6 +12,7 @@ add_library(LoadedDeckCore STATIC
     src/Ship.cpp src/Ship.h
     src/TableDice.cpp src/TableDice.h
     src/Tables.cpp src/Tables.h
+    src/Timetable.cpp src/Timetable.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
     src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp src/tokyo/Furniture.cpp src/tokyo/Furniture.h src/tokyo/Network.cpp src/tokyo/Network.h src/tokyo/Hoardings.cpp src/tokyo/Hoardings.h
     src/tokyo/Signs.cpp src/tokyo/Signs.h
@@ -22,6 +23,10 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 # Headless: is every game fair when she's level, and does it lean when she does?
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
+
+# Headless: do the night's events make sense, on every night?
+add_executable(LoadedDeckTimetableChecks tests/TimetableChecks.cpp)
+target_link_libraries(LoadedDeckTimetableChecks PRIVATE LoadedDeckCore)
 
 # Headless: every sign reads its data and fits its size.
 add_executable(LoadedDeckSignChecks tests/SignChecks.cpp)
@@ -51,7 +56,7 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns LoadedDeckTimetableChecks)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()
