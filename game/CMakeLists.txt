@@ -113,6 +113,12 @@ add_library(RedlineGame STATIC
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
+    src/springfield/Houses.cpp
+    src/springfield/Houses.h
+    src/springfield/HouseSurfaces.cpp
+    src/springfield/HouseSurfaces.h
+    src/springfield/Springfield.cpp
+    src/springfield/Springfield.h
     src/ShyTown.h
     src/Signs.cpp
     src/NeonDemo.cpp
@@ -636,6 +642,8 @@ add_library(RedlineGame STATIC
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
     src/timetravel/TimeCircuits.cpp
+    src/timetravel/TimePanel.cpp
+    src/timetravel/TimePanel.h
     src/timetravel/TimeCircuits.h
     src/timetravel/TimeTravelGame.cpp
     src/timetravel/TimeTravelGame.h

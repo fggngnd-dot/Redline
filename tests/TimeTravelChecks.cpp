@@ -16,6 +16,8 @@
 #include "Simulation.h"
 #include "StreetProps.h"
 #include "World.h"
+#include "roads/RoadNetwork.h"
+#include "springfield/Springfield.h"
 #include "story/StoryState.h"
 #include "timetravel/TimeTravelGame.h"
 
@@ -52,6 +54,11 @@ Entry type(TimeCircuits& c, const char* digits)
 
 std::shared_ptr<const World> city(int year)
 {
+    return std::make_shared<const World>(WorldSettings::springfield(1987, year));
+}
+
+std::shared_ptr<const World> shyTown(int year)
+{
     WorldSettings s;
     s.year = year;
     return std::make_shared<const World>(s);
@@ -81,6 +88,84 @@ void dates()
     c.followClock(23.9);
     c.followClock(24.1);
     check(c.present.day == 22 && c.present.hour == 0, "midnight turns the date", c.present.day);
+}
+
+void panel()
+{
+    std::printf("The dash panel\n");
+    TimeCircuits c;
+    c.present = {1985, 10, 26, 1, 21};
+    auto digits = [&](const char* text) {
+        for (; *text; ++text)
+            c.digit(*text - '0');
+    };
+    digits("1");
+    check(destinationRow(c).month == "1  ", "one figure of the month waits for the other");
+    digits("105195506");
+    check(destinationRow(c).month == "NOV" && destinationRow(c).year == "1955" && destinationRow(c).hour == "06" && destinationRow(c).minute == "  ",
+          "it spells the month as it is typed, the rest dark");
+    digits("15");
+    c.toggleHalf();
+    check(destinationRow(c).half == 1 && c.enter() == Entry::Set && c.destination == Date{1955, 11, 5, 18, 15}, "06:15 and PM is a quarter past six at night");
+    digits("110519551200");
+    c.toggleHalf();
+    c.toggleHalf();
+    check(c.enter() == Entry::Set && c.destination.hour == 0, "12:00 AM is midnight", c.destination.hour);
+    check(type(c, "110519551200") == Entry::Set && c.destination.hour == 12, "12:00 left alone is noon", c.destination.hour);
+    check(dateText({1955, 11, 5, 0, 5}) == "NOV 05 1955 12:05 AM" && dateText({2015, 10, 21, 16, 29}) == "OCT 21 2015 04:29 PM", "twelve-hour clock");
+
+    // Where it has been.
+    c.scrollLog(1);
+    check(c.pickedRow() == -1 && !c.been(0), "an empty log has nothing to pick");
+    const int years[] = {1955, 2015, 1885 + 30, 1972};
+    for (int y : years) {
+        c.fuel.set(FuelBay::kHopperKg, FuelBay::kMaxCoreJumps);
+        c.setDestination({y, 7, 4, 9, 30});
+        check(c.arrive(), "away to", y);
+    }
+    check(c.history.size() == 4 && c.been(0)->year == 1915 && c.been(3)->year == 1985 && *c.been(0) == c.departed, "every departure is in the log, the newest on top");
+    for (int i = 0; i < 9; ++i)
+        c.scrollLog(1);
+    check(c.pickedRow() == 3 && c.logTop(3) == 1 && destinationRow(c).year == "1985", "it scrolls to the first trip and stops", c.pickedRow());
+    check(c.enter() == Entry::Set && c.destination == Date{1985, 10, 26, 1, 21} && c.primed && c.pickedRow() == -1, "Enter goes back to the moment it left");
+    c.scrollLog(1);
+    c.digit(1);
+    check(c.pickedRow() == -1 && c.typed() == "1", "typing lets go of the log");
+    TimeTravelGame game(nullptr), back(nullptr);
+    game.circuits = c;
+    story::StoryState flags;
+    game.save(flags);
+    back.restore(flags);
+    check(back.circuits.history == c.history, "a saved game keeps the log", float(back.circuits.history.size()));
+    for (int i = 0; i < 100; ++i) {
+        c.fuel.set(FuelBay::kHopperKg, FuelBay::kMaxCoreJumps);
+        c.setDestination({1950 + i % 2 * 50, 1 + i % 12, 3, 9, 30});
+        c.arrive();
+    }
+    check(c.history.size() == TimeCircuits::kLogKept, "it keeps the newest and lets the oldest go", float(c.history.size()));
+
+    // Every window of the row laid out over a plain display stays on it.
+    const TimePanelSpec::Row row = TimePanelSpec::laidOut({0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 0.192f, 0.024f);
+    float end = -0.096f - 1e-5f;
+    bool fits = true;
+    for (const TimePanelSpec::Field* f : {&row.month, &row.day, &row.year, &row.hour, &row.minute}) {
+        fits = fits && f->centre.x - f->width * 0.5f >= end && f->height <= 0.024f;
+        end = f->centre.x + f->width * 0.5f;
+    }
+    check(fits && end <= 0.0961f, "the fields sit side by side inside the display", end);
+
+    // Keys under the mouse.
+    TimePanelSpec spec;
+    spec.keys = {{"key_1", {0, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.01f, 0.01f, 0.002f}, {"key_2", {0.015f, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.01f, 0.01f, 0.002f}};
+    TimePanel p;
+    p.lay(spec);
+    const TimePanelSpec::Key* hit = p.keyAt({0, 0, -0.3f}, glm::normalize(glm::vec3(0.015f, 0, 0.3f)));
+    check(hit && hit->name == "key_2" && !p.keyAt({0, 0, -0.3f}, {0, 1, 0}) && !p.keyAt({0, 0, 0.3f}, {0, 0, -1}), "a click finds the key it is over, from the front only");
+    p.press("key_2");
+    p.update(0.05f);
+    const float down = p.pressed("key_2");
+    p.update(0.5f);
+    check(down > 0.9f && p.pressed("key_2") < 0.01f && p.pressed("key_1") < 0.01f, "it goes down and comes back up", down);
 }
 
 void coils()
@@ -150,8 +235,8 @@ void cities()
 {
     std::printf("The city of a year\n");
     check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
-    check(worldEpoch(1955) == worldEpoch(1950) && worldEpoch(1955) != worldEpoch(1965), "1950 and 1955 share a city, 1965 has its own", worldEpoch(1955));
-    const auto now = city(0), then = city(worldEpoch(1955));
+    check(worldEpoch(1955) == worldEpoch(1953) && worldEpoch(1955) != worldEpoch(1945) && worldEpoch(1955) != worldEpoch(1965), "1953 and 1955 share a city, 1945 and 1965 have their own", worldEpoch(1955));
+    const auto now = shyTown(0), then = shyTown(1955);
     using L = LandmarkId;
     check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
     check(!has(*then, L::WheeliesTower) && !has(*then, L::HandcuffTower) && !has(*then, L::KaskawPoint) && !has(*then, L::TheLegume) &&
@@ -374,6 +459,73 @@ void model()
     check(out < 0.5f * s.width + 0.45f, "still beside the car", out);
 }
 
+// Springfield, Missouri: its streets where they really are, dry land everywhere, the town level and
+// smaller in 1955 than today, and every arrival there in the open too.
+void springfieldMap()
+{
+    std::printf("Springfield\n");
+    const auto now = city(0), then = city(worldEpoch(1955));
+    const int c = springfield::kSquareLine;
+    check(now->springfield() && now->springfield()->ok(), "its map is in assets");
+    check(now->streetNameX(c, c).find("Park Central") != std::string::npos, "the square: " + now->streetNameX(c, c));
+    check(now->streetNameZ(c, c - 3).find("Boonville") != std::string::npos, "north of it: " + now->streetNameZ(c, c - 3));
+    check(now->streetNameZ(c, c + 3).find("South") != std::string::npos, "south of it: " + now->streetNameZ(c, c + 3));
+    check(now->streetNameZ(c + 26, c + 20).find("Glenstone") != std::string::npos, "26 blocks east: " + now->streetNameZ(c + 26, c + 20));
+    check(now->streetNameX(c - 35, c - 5).find("Kearney") != std::string::npos, "35 north: " + now->streetNameX(c - 35, c - 5));
+    int blocks[2] = {}, streets[2] = {}, uneven = 0, wet = 0;
+    float highest = 0.0f;
+    for (int e = 0; e < 2; ++e) {
+        const World& w = e == 0 ? *now : *then;
+        for (int z = 0; z < w.blocksPerSide(); ++z)
+            for (int x = 0; x < w.blocksPerSide(); ++x) {
+                const glm::vec2 m = w.blockMin(x, z) + glm::vec2(w.settings().blockSize * 0.5f);
+                const float h = w.groundHeight(m);
+                highest = std::max(highest, h);
+                wet += h < kWaterLevel + 0.5f && w.blockKind(x, z) != BlockKind::Corridor;
+                blocks[e] += w.isUrban(x, z);
+                if (w.isUrban(x, z))
+                    uneven += std::abs(h) > 0.3f;
+                streets[e] += w.roadX(x, z) == RoadKind::Street;
+                streets[e] += w.roadZ(x, z) == RoadKind::Street;
+            }
+    }
+    check(blocks[0] > 4000 && blocks[0] < 22000, "town blocks today", blocks[0]);
+    check(blocks[1] > 1200 && blocks[1] < blocks[0] / 2, "and in 1955", blocks[1]);
+    check(streets[0] > streets[1], "streets, more than then", double(streets[0] - streets[1]));
+    check(uneven == 0, "the town is level", uneven);
+    check(wet == 0, "no land under the water table", wet);
+    check(highest > 25.0f && highest < 90.0f, "hills round it, m", highest);
+    std::printf("  freeways:");
+    for (const roads::Route& r : now->roads().routes())
+        if (r.parent < 0)
+            std::printf(" %s %.1f km;", r.spec.shortName.c_str(), double(r.length) * 0.001);
+    std::printf("\n");
+    glm::vec3 eye, look;
+    now->findSpawn(eye, look);
+    check(glm::length(glm::vec2(eye.x, eye.z)) < 400.0f, "you start downtown, m from the square", glm::length(glm::vec2(eye.x, eye.z)));
+    int places = 0, yards = 0;
+    for (const PlaceSite& p : now->placeSites())
+        places += p.valid();
+    for (const UtilitySite& u : now->utilitySites())
+        yards += u.urban;
+    check(places == kPlaceCount, "every place found a plot, of " + std::to_string(kPlaceCount), places);
+    check(yards > 6, "substations (cores) in town", yards);
+    // 1955's houses: the stone cottages, the plain ones from round the war and the first ranches among them, none from later.
+    int kinds[8] = {}, late = 0;
+    for (int z = c - 60; z < c + 60; ++z)
+        for (int x = c - 60; x < c + 60; ++x)
+            if (then->isUrban(x, z))
+                for (const Lot& l : then->planBlock(x, z).lots)
+                    if (l.house && l.home != Home::None) {
+                        ++kinds[size_t(l.home)];
+                        late += l.built > 1955;
+                    }
+    check(kinds[size_t(Home::SlabRock)] > 300, "sandstone cottages in 1955", kinds[size_t(Home::SlabRock)]);
+    check(kinds[size_t(Home::Minimal)] > 300, "the plain cottages of the 1940s", kinds[size_t(Home::Minimal)]);
+    check(kinds[size_t(Home::Ranch)] > 30, "the first ranch houses", kinds[size_t(Home::Ranch)]);
+    check(late == 0 && kinds[size_t(Home::Suburban)] == 0, "and none built later", late);
+}
+
 } // namespace
 
 int main()
@@ -381,8 +533,10 @@ int main()
     addTimeCarToCatalogue();
     dates();
     model();
+    panel();
     coils();
     cities();
+    springfieldMap();
     there();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);

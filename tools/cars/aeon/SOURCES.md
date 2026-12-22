@@ -18,3 +18,10 @@ A downdraft wood-gas generator, the kind that ran cars in the 1940s: hopper, rin
 ## Rebuild
 `pip install bpy numpy scipy`, then `python build_time_car.py --out DIR`. Copy the `time-car.carpack` and `time-car.json` it makes over `aeon.carpack` and `aeon.json` in `assets/cars/aeon/`. Check with `python check_pack.py DIR` and `python packview.py DIR sweep`.
 In the `.blend` it writes, frames 1 to 97 play the hover change-over and frames 110 to 150 open the doors and lid.
+
+## Time panel (version 2)
+- Three photos of the film car's dash, sent by the game's owner: the three stepped date boxes with red tape labels, the keypad with its lamps, the T-shaped handle and the meter panel by the passenger. Only looked at and measured; everything is redrawn.
+- How a date is typed and what the rows mean: https://backtothefuture.fandom.com/wiki/Time_circuits and https://github.com/realA10001986/Time-Circuits-Display
+- Digit size (14.2 mm displays): https://learn.adafruit.com/delorean-time-circuit
+- Why there are clear and AM/PM keys, which the film prop lacks: https://scifiinterfaces.com/tag/keypad/
+The dates in the pictures are samples. The game draws its own.

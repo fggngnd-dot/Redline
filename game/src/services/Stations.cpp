@@ -160,7 +160,7 @@ std::vector<Station> build(const World& w)
     std::vector<Station> out;
     for (const Planned& p : shyTownStations())
         if (p.name != std::string("Shy Town P.D. 1st District") || !placeAtHQ(w, p.name, out))
-            place(w, p.kind, p.name, shytown::toWorld(p.map, w.origin()), out);
+            place(w, p.kind, p.name, w.fromDraft(p.map), out);
     // The other towns: a sheriff's office and a firehouse each, and a hospital in each county seat.
     const auto& counties = w.counties();
     std::map<int, int> perCounty;
@@ -186,7 +186,7 @@ const std::vector<Station>& stations(const World& w)
 {
     static std::mutex lock;
     static std::map<std::pair<uint64_t, int>, std::shared_ptr<std::vector<Station>>> cache; // by world seed and year
-    const std::pair<uint64_t, int> key(w.settings().seed, w.settings().year);
+    const std::pair<uint64_t, int> key = w.settings().key();
     std::lock_guard<std::mutex> guard(lock);
     auto it = cache.find(key);
     if (it == cache.end())

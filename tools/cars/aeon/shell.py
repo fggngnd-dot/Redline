@@ -145,6 +145,16 @@ ROOF = fillet([(0, .492), (.20, .470), (.36, .385), (.455, .20), (.492, 0), (.48
 HATCH = fillet([(-.41, -.435), (0, -.412), (.41, -.435), (.285, -1.075), (-.285, -1.075)], [.03, .1, .03, .035, .035], 6)
 SLOT = fillet([(.040, -.478), (.355, -.495), (.247, -1.018), (.040, -1.030)], [.012, .02, .02, .012], 5)
 TRENCH = fillet([(-.205, -1.125), (.205, -1.125), (.150, -1.735), (.115, -1.775), (-.115, -1.775), (-.150, -1.735)], [.03, .03, .03, .03, .03, .03], 5)
+LOUVRE = fillet([(.672, 1.360), (.812, 1.372), (.812, 1.590), (.672, 1.602)], [.02, .02, .02, .02], 5)
+
+
+def naca(xc=.27, z0=1.700, z1=1.435, w0=.012, w1=.052, n=12):
+    """Outline of the flush duct in the bonnet: up one side, back down the other. Narrow end forward."""
+    t = np.linspace(0, 1, n); w = w0 + (w1 - w0) * (3 * t ** 2 - 2 * t ** 3); z = z0 + (z1 - z0) * t
+    return np.r_[np.c_[xc - w, z], np.c_[xc + w, z][::-1]]
+
+
+NACA = naca()
 DOOR_BACK = np.array([(ZB, 1.2), (ZB, .93), (-.262, .84), (-.215, .74), (-.198, .66), (-.198, .4)])
 DOOR_FRONT = np.array([(.615, .3), (.615, .66), (.640, .80), (.70, 1.2)])
 
@@ -188,6 +198,7 @@ def panels(skin):
     S = S.cut(arch_f)
     S = S.cut(lambda P: -g(P) - GAP)
     S = S.cut(lambda P: sd_poly(ax(P), VENT))
+    S = S.cut(lambda P: sd_poly(ax(P), LOUVRE)); S = S.cut(lambda P: sd_poly(ax(P), NACA))
     d = door_f
     door = S.cut(lambda P: d(P) - GAP); rest = S.cut(lambda P: -d(P) - GAP)
     hood = rest.cut(lambda P: -sd_poly(ax(P), HOOD) - GAP); rest = rest.cut(lambda P: sd_poly(ax(P), HOOD) - GAP)

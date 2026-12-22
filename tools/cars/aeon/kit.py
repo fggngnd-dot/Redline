@@ -381,7 +381,7 @@ def text(part, s, size, o, right, up, lk, depth=0.0006, align="CENTER"):
     """Raised lettering, from Blender's own font."""
     import bpy
     cu = bpy.data.curves.new("t", "FONT"); cu.body = s; cu.size = size; cu.align_x = align; cu.align_y = "CENTER"
-    cu.resolution_u = 2; cu.extrude = 0
+    cu.resolution_u = 8 if size > .03 else 2; cu.extrude = 0
     ob = bpy.data.objects.new("t", cu); bpy.context.scene.collection.objects.link(ob)
     me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     me.calc_loop_triangles()

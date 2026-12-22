@@ -100,7 +100,7 @@ const std::vector<ImpoundLot>& impoundLots(const World& w)
 {
     static std::mutex lock;
     static std::map<std::pair<uint64_t, int>, std::vector<ImpoundLot>> cache; // by world seed and year
-    const std::pair<uint64_t, int> key(w.settings().seed, w.settings().year);
+    const std::pair<uint64_t, int> key = w.settings().key();
     std::lock_guard<std::mutex> guard(lock);
     auto it = cache.find(key);
     if (it != cache.end())
@@ -109,7 +109,7 @@ const std::vector<ImpoundLot>& impoundLots(const World& w)
     for (const map::DraftPlace& d : map::draftPlaces()) {
         if (d.category != map::PlaceCategory::Impound)
             continue;
-        const glm::vec2 at = shytown::toWorld(d.map, w.origin());
+        const glm::vec2 at = w.fromDraft(d.map);
         // The gate: on the sidewalk of the nearest street side of its block.
         const int bx = w.blockX(at.x), bz = w.blockZ(at.y);
         ImpoundLot lot;

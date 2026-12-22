@@ -7,6 +7,7 @@ import json, os, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from render import *
 from hover import ease, about
+from panel import sample
 
 
 def read_pack(path):
@@ -22,13 +23,16 @@ def read_pack(path):
     assert o == len(b); return out
 
 
-def posed(M, F, hover=0., doors=0., hatch=0., unit="reactor_trash", steer=0., wheelspin=0.):
+def posed(M, F, hover=0., doors=0., hatch=0., unit="reactor_trash", steer=0., wheelspin=0., lever=0., lit=True):
     H = F["hover"]; t = hover; tm = H["timing"]; e = lambda k: ease(*tm[k], t); out = {}
     for k in ("body", "glass"): out[k] = M[k]
     for s in ("left", "right"):
         h = F["hinges"]["door_" + s]
         for k in ("door_", "door_glass_"): out[k + s] = about(M[k + s], h["pivot"], h["axis"], h["openDegrees"] * doors)
     h = F["hinges"]["fuel_hatch"]; out["fuel_hatch"] = about(M["fuel_hatch"], h["pivot"], h["axis"], h["openDegrees"] * hatch); h = F["hinges"]["steering"]; out["steering"] = about(M["steering"], h["pivot"], h["axis"], steer)
+    if "lever_jump" in M:
+        h = F["hinges"]["lever_jump"]; out["lever_jump"] = about(M["lever_jump"], h["pivot"], h["axis"], h["openDegrees"] * lever); out.update({k: v for k, v in M.items() if k.startswith("key_")})
+        if lit: out["sample"] = sample(F)
     if unit: out[unit] = M[unit]
     for n, R, z, tr, cal in (("front", F["frontWheelRadius"], F["frontAxleZ"], F["frontTrack"], "caliper"), ("rear", F["rearWheelRadius"], F["rearAxleZ"], F["rearTrack"], "caliper_rear")):
         h = H[n]; sl = np.array([h["slideOut"] * e("slideOut"), 0, 0]); sw = lambda p: about(p, h["pivot"], h["axis"], h["degrees"] * e("swing")).moved(t=sl); c = (tr / 2, R, z)
@@ -78,6 +82,7 @@ VIEWS = {  # eye, target, lens, size, pose
     "open": ((3.2, 2.1, 5.2), (0, .85, .1), 50, (1600, 1000), dict(doors=1.)), "openside": ((5.4, 1.7, -.6), (0, .8, .0), 50, (1600, 1000), dict(doors=1., hatch=1.)),
     "trash": ((1.15, 1.9, -2.15), (0, .72, -.95), 50, (1600, 1000), dict(hatch=1., unit="reactor_trash")), "core": ((1.15, 1.9, -2.15), (0, .72, -.95), 50, (1600, 1000), dict(hatch=1., unit="reactor_core")),
     "drive": ((.365, .815, -.20), (.13, .60, .62), 19, (1600, 900), {}), "cabin": ((1.6, 1.35, .55), (0, .50, .0), 40, (1600, 1000), dict(doors=1.)), "device": ((.12, .82, .42), (0, .64, -.33), 34, (1400, 900), dict(doors=1.)),
+    "panel": ((.10, .80, .10), (0, .56, .58), 40, (1600, 1100), {}), "lever": ((.22, .72, -.16), (-.02, .43, .32), 42, (1500, 1000), dict(lever=0.)),
     "hover": ((3.7, .75, 4.6), (0, .95, .1), 50, (1600, 950), dict(hover=1., lift=.62)), "hoverrear": ((2.6, .95, -4.6), (0, .98, -.6), 50, (1600, 950), dict(hover=1., lift=.62, unit="reactor_core")),
     "fold": ((3.0, 1.0, 3.2), (.7, .75, 1.1), 50, (1400, 900), dict(hover=.55, lift=.45)), "nose": ((1.9, .75, 3.7), (.55, .32, 1.8), 60, (1600, 950), {}), "wheel": ((2.5, .5, 1.9), (.95, .36, 1.45), 70, (1400, 950), {}),
     "tail": ((1.5, .85, -4.0), (.3, .42, -1.9), 60, (1600, 950), {}), "flank": ((3.2, .8, -.9), (.9, .40, -.1), 45, (1600, 950), {}), "under": ((2.0, .10, 3.2), (.3, .75, .3), 38, (1600, 950), dict(hover=1., lift=.75))}
@@ -85,8 +90,15 @@ VIEWS = {  # eye, target, lens, size, pose
 
 def render(M, F, out, keys, samples=40, scale=1.0, dark=False):
     for k in keys:
-        fresh(); e, g, l, r, po = VIEWS[k]; po = dict(po); lift = po.pop("lift", 0.)
-        for n, p in posed(M, F, **po).items(): to_object(p.moved(t=(0, lift, 0)), n)
+        fresh(); e, g, l, r, po = VIEWS[k]; po = dict(po)
+        if k == "panel": v = F["panel"]["view"]; e, g, l = v["eye"], v["target"], 18 * r[1] / r[0] / np.tan(np.radians(v["fov"] / 2))  # fov is the vertical one
+        lift = po.pop("lift", 0.)
+        for n, p in posed(M, F, **po).items():
+            P_, N_, C_, M_, U_, T_ = p.arrays(); g_ = (M_ == EMIT) & (C_.max(1) < .25)
+            if g_.any(): C_ = C_.copy(); C_[g_] = np.clip(C_[g_] * 2.6, 0, 1); p = Part(n); p.ch = [(P_, N_, C_, M_, U_, T_)]  # the cabin's faint lamps, as a dark-adapted eye sees them
+            to_object(p.moved(t=(0, lift, 0)), n)
+        if k in ("panel", "lever", "drive"):  # a soft lamp under the roof, so the pictures show what the eye would adapt to
+            la = bpy.data.lights.new("dome", "AREA"); la.size = .25; la.energy = 1.6; la.color = (1, .95, .88); ob = bpy.data.objects.new("dome", la); ob.location = TO_BL @ np.array([.10, .93, .12]); bpy.context.scene.collection.objects.link(ob); ob.rotation_euler = (Vector(TO_BL @ np.array([0, .55, .55])) - ob.location).to_track_quat("-Z", "Y").to_euler()
         studio(dark=dark, power=.25 if dark else 1.0); shot(os.path.join(out, k + ".jpg"), e, g, l or 50, tuple(int(x * scale) for x in r), samples, None if l else 5.0)
 
 

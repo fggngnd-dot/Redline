@@ -2,7 +2,8 @@
 // The time machine's rules, with no drawing, sound or physics in them, so the
 // headless checks can run them (tests/TimeTravelChecks.cpp):
 //
-//   * a date is typed on the dash keypad: MMDDYYYY, then HHMM if you like;
+//   * a date is typed on the dash keypad: MMDDYYYY, then HHMM if you like (with AM or PM), or picked
+//     from the log of every time it has left before;
 //   * the car jumps when it is primed and holds 100 mph long enough for the coils to charge,
 //     with fuel for the jump aboard. Setting a date
 //     primes it; after a jump the way back is set but not primed;
@@ -17,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace sandbox::timetravel {
 
@@ -85,10 +87,23 @@ public:
     // The keypad.
     void digit(int d);
     void backspace();
-    void clearTyped() { m_typed.clear(); }
+    void clearTyped();
     const std::string& typed() const { return m_typed; }
+    // AM or PM for an hour of 1 to 12. Until it is touched, the hour is taken on the 24-hour clock.
+    void toggleHalf() { m_half = m_half == 1 ? 0 : 1; }
+    int typedHalf() const { return m_half; } // 0 AM, 1 PM, -1 not touched
     Entry enter();                 // reads what was typed: Set, Bad, or None. Nothing typed: primes the date that's there, or takes it off
     bool setDestination(const Date& d);
+
+    // Where it has been before: the moment of every departure, oldest first (the newest kLogKept of them). Going back to
+    // one lands just as it left, so nobody meets themselves.
+    static constexpr size_t kLogKept = 64;
+    std::vector<Date> history;
+    const Date* been(int row) const;    // row 0 is the newest; null past the end
+    void scrollLog(int rows);           // picks a row: Enter then makes it the destination
+    int pickedRow() const { return m_pick; } // -1: none
+    const Date* picked() const { return been(m_pick); }
+    int logTop(int rows) const;         // the first row to show on a screen this many rows tall
 
     // The game clock moved on: hours since the game started (body::Body::clock).
     // The first call only takes a mark.
@@ -105,6 +120,7 @@ public:
 
 private:
     std::string m_typed;
+    int m_half = -1, m_pick = -1;
     double m_clock = -1.0;
     float m_charge = 0.0f;
     bool m_mustSlow = false; // just jumped: has to drop below speed before it can go again

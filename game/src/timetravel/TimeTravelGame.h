@@ -64,6 +64,12 @@ public:
     bool keypadOpen() const { return m_keypad; }
     void openKeypad(bool open);
     void readKeypad(const redline::Window& window);
+    // One key of the panel, from the keyboard or under the mouse ("key_7", "key_enter", "key_ampm", "key_up", "lever_jump").
+    void tap(const std::string& key);
+    // Leaning in to the panel while the keypad is up: where the eye is, and what it looks at.
+    bool panelCamera(const Simulation& sim, glm::vec3& eye, glm::vec3& at) const;
+    // The mouse on the panel: a line from the eye through the cursor.
+    void clickPanel(const Simulation& sim, const glm::vec3& from, const glm::vec3& along);
 
     // One frame of play. `held`: the T key. True when the car jumps.
     bool update(Simulation& sim, float dt, bool held);
@@ -101,6 +107,8 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_burner, m_coils;
 
     bool m_keypad = false;
+    float m_lean = 0.0f;  // 0 in his seat .. 1 leaning in to the panel
+    float m_lever = 0.0f; // the priming handle, 0 back .. 1 thrown
     float m_carriedKg = 0.0f;
     bool m_carryingCore = false;
     std::string m_prompt, m_note;

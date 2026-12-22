@@ -162,6 +162,7 @@
 #include "stealth/StealthView.h"
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
+#include "springfield/HouseSurfaces.h"
 #include "services/Places.h"
 #include "services/ServiceView.h"
 #include "city/CityAudio.h"
@@ -601,6 +602,7 @@ struct Options {
     float hovering = -1.0f; // --hovering M: in the time car from the start, already hovering that high (metres)
     long climbAt = -1;     // --climb-at F: and climbing from that one
     std::string jumpTo;    // --jump-to D: Teo at the wheel at 104 mph, that date set (screenshots, testing)
+    std::string panel;  // --panel KEYS: the time car's dash panel, up close
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     bool minimap3d = false;
@@ -1752,6 +1754,8 @@ Options parseOptions(int argc, char** argv)
             o.jumpTo = argv[++i];
         } else if (!std::strcmp(argv[i], "--hover-at") && i + 1 < argc) {
             o.hoverAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--panel") && i + 1 < argc) { // sat in the time car with its panel up, this typed on it
+            o.panel = argv[++i];
         } else if (!std::strcmp(argv[i], "--hovering") && i + 1 < argc) {
             o.hovering = std::max(std::strtof(argv[++i], nullptr), 0.0f);
         } else if (!std::strcmp(argv[i], "--climb-at") && i + 1 < argc) {
@@ -1782,7 +1786,7 @@ struct WorldData {
 
 // `year`: WorldSettings::year. `known`: that world, if it was made before (only
 // its meshes are built again). `threads`: 0 = every core.
-WorldData buildWorldData(uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
+WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
 {
     WorldData w;
     const unsigned n = threads ? threads : std::max(1u, std::thread::hardware_concurrency());
@@ -1791,6 +1795,8 @@ WorldData buildWorldData(uint64_t seed, int year, std::shared_ptr<const sandbox:
         sandbox::WorldSettings settings;
         settings.seed = seed;
         settings.year = year;
+        if (town == sandbox::Town::Springfield)
+            settings = sandbox::WorldSettings::springfield(seed, year);
         w.world = known ? std::move(known) : std::make_shared<const sandbox::World>(settings);
         w.horizon = sandbox::buildHorizonTerrain(*w.world);
         w.water = sandbox::buildWaterPlane(*w.world);
@@ -1844,9 +1850,9 @@ LoadedWorld uploadWorld(const WorldData& data)
     return w;
 }
 
-LoadedWorld makeWorld(uint64_t seed, int year = 0)
+LoadedWorld makeWorld(sandbox::Town town, uint64_t seed, int year = 0)
 {
-    LoadedWorld w = uploadWorld(buildWorldData(seed, year, nullptr, 0));
+    LoadedWorld w = uploadWorld(buildWorldData(town, seed, year, nullptr, 0));
     const auto& wd = *w.world;
     std::string summary = "World seed " + std::to_string(seed) + ": " + std::to_string(int(wd.sizeMetres())) +
                           " m across (" + std::to_string(int(wd.sizeMetres() * wd.sizeMetres() / 1e6f)) + " km²), " +
@@ -2097,6 +2103,8 @@ int run(int argc, char** argv, bool timeTravel)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    if (timeTravel)
+        sandbox::springfield::registerHouseSurfaces(textureLibrary); // clapboard, slab rock, roof tabs: Springfield's houses
     sandbox::trees::registerImpostors(textureLibrary); // far trees: their pictures, one atlas a season
     // Weathering masks (look step 10): only if the file is there, since a
     // missing file's stand-in would read as dirt everywhere.
@@ -2189,7 +2197,8 @@ int run(int argc, char** argv, bool timeTravel)
         opt.date = tt->circuits.present.dayOfYear(); // the weather keeps this date, not the computer's
     }
     int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
-    LoadedWorld world = makeWorld(seed, worldYear);
+    const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
+    LoadedWorld world = makeWorld(town, seed, worldYear);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -3209,7 +3218,7 @@ int run(int argc, char** argv, bool timeTravel)
     eras[worldYear] = world.world;
     auto buildEra = [&](int year, unsigned threads) {
         const auto it = eras.find(year);
-        return buildWorldData(seed, year, it != eras.end() ? it->second : nullptr, threads);
+        return buildWorldData(town, seed, year, it != eras.end() ? it->second : nullptr, threads);
     };
     // Puts the simulation in `year`'s city (0 and up: WorldSettings::year). Teo keeps his body, gear, cash and loot.
     auto enterYear = [&](int year) {
@@ -5132,10 +5141,22 @@ int run(int argc, char** argv, bool timeTravel)
                     tt->openKeypad(false);
                 else if (!was && ttKey && atWheel && frontEnd.playing() && !frontEnd.dev().isOpen() && !window.inputSuspended())
                     tt->openKeypad(true);
-                else
+                else {
                     tt->readKeypad(window);
+                    if (was && window.rawPressed(redline::input::mouse(redline::MouseButton::Left))) {
+                        // Through the cursor, as the lens leaning over the panel sees it.
+                        const glm::vec2 at = window.cursorPosition(), whole(window.framebufferSize());
+                        const float tall = std::tan(glm::radians(dashCamera.fovY) * 0.5f);
+                        const glm::vec3 up = glm::cross(dashCamera.right(), dashCamera.forward());
+                        tt->clickPanel(sim, dashCamera.position,
+                                       glm::normalize(dashCamera.forward() + dashCamera.right() * (tall * (2.0f * at.x - whole.x) / whole.y) +
+                                                      up * (tall * (1.0f - 2.0f * at.y / whole.y))));
+                    }
+                }
                 if (tt->keypadOpen() != was) {
                     window.setInputSuspended(tt->keypadOpen() || frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(!tt->keypadOpen());
                     window.swallowPresses();
                 }
             }
@@ -5173,6 +5194,23 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.putPlayerInCar(*car);
                 }
             }
+            if (frame == 2 && !opt.panel.empty()) {
+                // E enters, C clears, A changes AM and PM, U and D scroll the log, L throws the handle, J jumps there and then.
+                tt->placeCar(sim, sim.player().feet());
+                if (sandbox::Car* car = sim.cars().byId(tt->carId))
+                    sim.putPlayerInCar(*car);
+                tt->openKeypad(true);
+                for (char k : opt.panel) {
+                    if (k == 'J') {
+                        tt->circuits.primed = true;
+                        tt->circuits.fuel.set(80.0f, 6);
+                        tt->circuits.arrive();
+                    } else {
+                        tt->tap(k == 'E' ? "key_enter" : k == 'C' ? "key_clear" : k == 'A' ? "key_ampm" : k == 'U' ? "key_up" : k == 'D' ? "key_down"
+                                : k == 'L' ? "lever_jump" : std::string("key_") + k);
+                    }
+                }
+            }
             if (frame == 2 && !opt.jumpTo.empty()) {
                 for (char d : opt.jumpTo)
                     if (d >= '0' && d <= '9')
@@ -5193,7 +5231,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
         }
         if (!tt && window.wasKeyPressed(redline::Key::F3)) {
-            world = makeWorld(++seed);
+            world = makeWorld(town, ++seed);
             frontEnd.setWorld(*world.world);
             benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));
@@ -7149,6 +7187,22 @@ int run(int argc, char** argv, bool timeTravel)
             dashNow = stopView.camera(sim, sim.blend(), dashPos, dashAt);
             dashCamera.position = dashPos;
             dashCamera.lookAt(dashAt);
+            dashCamera.fovY = 78.0f;
+            dashCamera.nearPlane = 0.08f;
+        }
+        if (tt)
+            renderer.lensEffects = settings.lensEffects && opt.lens && !tt->keypadOpen(); // no ghosts of the dates across the dates
+        // The time car's panel, from the driver's seat: the same lens, closer in.
+        bool panelNow = false;
+        if (tt && !flying && !shotCam && !titleShot && !dashNow) {
+            glm::vec3 eye, at;
+            panelNow = dashNow = tt->panelCamera(sim, eye, at);
+            if (panelNow) {
+                dashCamera.position = eye;
+                dashCamera.lookAt(at);
+                dashCamera.fovY = sandbox::timetravel::timeCarSpec().panel.fov;
+                dashCamera.nearPlane = 0.03f;
+            }
         }
         const bool freeCamera = flying || shotCam || titleShot;
         // In an excavator: over his shoulder as he climbs, blending (about a second, once he's at the
@@ -8969,7 +9023,7 @@ int run(int argc, char** argv, bool timeTravel)
                 fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
             }
         }
-        if (dashNow)
+        if (dashNow && !panelNow)
             stopView.screenEffects(renderer.screenEffects,
                                    std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
         huntingView.besideMinimap = mapUi->minimapShown();
@@ -9123,7 +9177,7 @@ int run(int argc, char** argv, bool timeTravel)
                              (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
         }
         if (tt && !warming)
-            tt->drawHud(sim, renderer, size, flying || hideHud || dashNow);
+            tt->drawHud(sim, renderer, size, flying || hideHud || (dashNow && !panelNow));
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;

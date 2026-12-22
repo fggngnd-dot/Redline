@@ -2,7 +2,7 @@
 import sys, json, os
 from packview import read_pack, np
 D = sys.argv[1]; M = read_pack(os.path.join(D, "time-car.carpack")); F = json.load(open(os.path.join(D, "time-car.json"))); bad = 0
-assert len(M) <= 24 and set(M) == set(F["meshes"])
+assert len(M) <= 64 and set(M) == set(F["meshes"])
 for k, p in M.items():
     P, N, C, I, U, T = p.arrays(); assert np.isfinite(P).all() and np.isfinite(U).all() and set(np.unique(I)) <= {0, 6, 11, 12, 13, 14}, k
     f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); a = np.linalg.norm(f, axis=1); d = np.einsum("ij,ij->i", f, N[T].mean(1)) / np.maximum(a, 1e-12)

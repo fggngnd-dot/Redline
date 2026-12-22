@@ -12,9 +12,10 @@ from render import *
 from shell import *
 from lower import *
 from wheels import *
-from cabin import cabin, steering, STEER, HIPS, EYE, TAN, LEA, CREAM, WARM, SUE, STITCH, stitches, SX, RUBB
+from cabin import cabin, dim, steering, STEER, HIPS, EYE, TAN, LEA, CREAM, WARM, SUE, STITCH, stitches, SX, RUBB
+from detail import nose, nose_middle, deck, tail, belly, gauges
 from power import trash, core, bay, UP
-import hover
+import hover, panel as panel_
 from hover import pose
 
 GLS = look(GLASS, (.02, .02, .022))
@@ -83,7 +84,7 @@ def body(skin, pn, fine=True):
     H = Part("half"); coarse = panels(Skin(.036, 32, 12)) if fine else None  # the unseen inner faces are drawn coarser
     for k in ("body", "hood"):
         skin_part(H, pn[k], coarse[k] if fine else False)
-    H.ext(front_pod(skin, fine), side(skin, fine), rear(skin, fine), dorsal(skin))
+    H.ext(front_pod(skin, fine), side(skin, fine), rear(skin, fine), dorsal(skin), nose(skin, fine), tail(skin, fine))
     n = (44, 9) if fine else (16, 4)
     arch_liner(H, skin, FZ, FR, FA + .006, .60, 1.02, n=n[0], m=n[1]); arch_liner(H, skin, RZ, RR, RA + .006, .58, 1.03, n=n[0], m=n[1])
     if fine:
@@ -108,6 +109,7 @@ def body(skin, pn, fine=True):
     H.both(); B = Part("body"); B.ext(H, floor(fine), tail_bay(fine), underfloor(fine))
     disp = []
     if fine:
+        B.ext(nose_middle(skin), deck(skin), belly())
         c, disp = cabin(skin, True); B.ext(c, bay(skin, True))
         for x, z, s, turn in ((0, 1.965, .092, 1), (0, -1.900, .070, -1)):
             P0, K = on_skin(skin, x, z, -.0004); q = Part(); badge(q, s, look(METAL, (.20, .21, .23), .22), .0022); K = np.stack([K[:, 0] * turn, K[:, 1] * turn, K[:, 2]], 1); B.ext(q.moved(K, P0))
@@ -176,6 +178,9 @@ def assemble(fine=True):
     return sk, pn, g
 
 
+M_INFO = {}
+
+
 def parts():
     sk, pn, g = assemble(); M = {}
     M["body"], disp = body(sk, pn)
@@ -183,11 +188,12 @@ def parts():
     dg = Part("door_glass_left"); g.put(dg, GLS); g.back(dg, GLS, -.0032); M["door_glass_left"] = dg; M["door_glass_right"] = dg.mirrored()
     # the only fixed glass: the splash screen between the seats and the power bay
     gl = Part("glass"); prism(gl, fillet([(-.16, .80), (.16, .80), (.13, .945), (-.13, .945)], .02, 4), (0, 0, -.4215), (1, 0, 0), UP, .004, GLS); M["glass"] = gl
-    M["fuel_hatch"] = hatch(sk, pn); M["steering"], ax = steering()
+    M["fuel_hatch"] = hatch(sk, pn); M["steering"], ax = steering(); M["steering"] = dim(M["steering"])
     for f, n in ((True, "front"), (False, "rear")):
         M["wheel_" + n] = wheel(f); M["hover_arm_" + n] = hover_arm(f); M["hover_slide_" + n] = hover_slide(f)
     M["caliper"] = caliper(True); M["caliper_rear"] = caliper(False)
     M["reactor_trash"] = trash(sk); M["reactor_core"] = core(sk); M["plate_panel"] = plate_panel(); M["booster"] = booster()
+    _, keys, M["lever_jump"], M_INFO["panel"] = panel_.panel(); M["lever_jump"] = dim(M["lever_jump"]); M.update(keys)
     for k, v in M.items(): v.name = k
     return sk, M, disp, ax
 
@@ -219,6 +225,8 @@ def save_blend(path, M, F):
         h = F["hinges"][d]
         for k in (d, d.replace("door_", "door_glass_")): key(put(k, M[k], "Doors and hatch", h["pivot"]), h["pivot"], h["axis"], df, lambda f: (h["openDegrees"] * hover.ease(110, 150, f), zero))
     h = F["hinges"]["fuel_hatch"]; key(put("fuel_hatch", M["fuel_hatch"], "Doors and hatch", h["pivot"]), h["pivot"], h["axis"], df, lambda f: (h["openDegrees"] * hover.ease(110, 150, f), zero))
+    for k in [k for k in M if k.startswith("key_")]: put(k, M[k], "Body", F["panel"]["keys"][k]["centre"])
+    h = F["hinges"]["lever_jump"]; key(put("lever_jump", M["lever_jump"], "Body", h["pivot"]), h["pivot"], h["axis"], df, lambda f: (h["openDegrees"] * hover.ease(110, 150, f), zero))
     put("steering", M["steering"], "Body", F["hinges"]["steering"]["pivot"])
     for f_, n in ((True, "front"), (False, "rear")):
         h = H[n]; hub = np.array([HUBX[f_], FR if f_ else RR, FZ if f_ else RZ])
@@ -241,10 +249,11 @@ def facts(skin, disp, ax):
     hv = {n: dict(pivot=r(PIV[f]), axis=[0, 0, -1], degrees=hover.SWING, slideOut=SLIDE) for f, n in ((True, "front"), (False, "rear"))}
     hv |= dict(plate=dict(pivot=r(PLATE_H), axis=[-1, 0, 0], degrees=hover.PLATE_DEG, slide=[0, 0, 0]), booster=dict(stowed=r(BOO_IN), nozzle=r(BOO_C)), thrusters={k: r(v) for k, v in thr.items()},
                minLift=.35, liftBeforeSwing=True, timing=dict(seconds=1.6, slideOut=[0, .25], swing=[.20, .85], plate=[0, .45], booster=[.40, 1.0]))
+    pi = M_INFO["panel"]
     return dict(name="AEON", length=4.669, width=2.178, height=1.033, clearance=.066, frontAxleZ=FZ, rearAxleZ=RZ, frontTrack=2 * HUBX[True], rearTrack=2 * HUBX[False], frontWheelRadius=FR, rearWheelRadius=RR,
                 frontTyreWidth=TWF, rearTyreWidth=TWR,
                 hinges=dict(door_left=dict(pivot=r(PIVD), axis=[0, 0, 1], openDegrees=DOOR_DEG), door_right=dict(pivot=r(PIVD * (-1, 1, 1)), axis=[0, 0, -1], openDegrees=DOOR_DEG),
-                            fuel_hatch=dict(pivot=[0, round(hz, 4), -.408], axis=[1, 0, 0], openDegrees=HATCH_DEG), steering=dict(pivot=r(STEER), axis=r(ax), openDegrees=170)),
+                            fuel_hatch=dict(pivot=[0, round(hz, 4), -.408], axis=[1, 0, 0], openDegrees=HATCH_DEG), steering=dict(pivot=r(STEER), axis=r(ax), openDegrees=170), lever_jump=pi["lever"]), panel=pi["panel"],
                 driverHips=r(HIPS), passengerHips=r(HIPS * (-1, 1, 1)), driverEye=r(EYE), fuelPort=[0, .75, -.745], displays=disp, exhausts=[], trashStacks=[[.070, .885, -1.67], [-.070, .885, -1.67]], hover=hv)
 
 
@@ -255,9 +264,9 @@ def main():
     stalk = (np.abs(allp[:, 0]) > .99) & (allp[:, 1] > .68) & (np.abs(allp[:, 2] - .83) < .08); F["length"], F["width"] = [round(float(np.ptp(allp[~stalk][:, i])), 4) for i in (2, 0)]; F["widthWithCameras"] = round(float(np.ptp(allp[:, 0])), 4); F["height"] = round(float(sk.top_y(np.linspace(0, .5, 60), np.linspace(.2, -.3, 60)).max()), 4); F["height"] = max(F["height"], round(float(sk.top_y(np.zeros(60), np.linspace(.2, -.3, 60)).max()), 4))
     B, FA_ = lods(); print("built %.0f s" % (time.time() - t))
     if not a.quick:
-        occ = {"body": ["fuel_hatch"], "reactor_trash": ["body"], "reactor_core": ["body"], "steering": ["body"]}; raw = dict(M); out = {}
+        occ = {"body": ["fuel_hatch"], "reactor_trash": ["body"], "reactor_core": ["body"], "steering": ["body"], "lever_jump": ["body"]}; raw = dict(M); out = {}
         for k in M:
-            if k.startswith(("door_glass", "glass", "door_right")): out[k] = M[k]; continue
+            if k.startswith(("door_glass", "glass", "door_right", "key_")): out[k] = M[k]; continue
             out[k] = shade(M[k], bake_ao(raw[k], [raw[o] for o in occ.get(k, [])], a.samples, .30 if k in ("body", "door_left") else .12)); print("  shaded %-18s %6d triangles  %.0f s" % (k, M[k].tris(), time.time() - t), flush=True)
         out["door_right"] = out["door_left"].mirrored(); out["door_right"].name = "door_right"; M = out; B = shade(B, bake_ao(B, [], a.samples, .30))
     M["mid"] = decimate(B, 60000) if B.tris() > 66000 else B; M["far"] = decimate(FA_, 3800); order = ["body", "glass", "mid", "far"]; M = {k: M[k] for k in order + [k for k in M if k not in order]}

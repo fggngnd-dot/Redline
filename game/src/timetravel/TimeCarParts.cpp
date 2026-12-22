@@ -134,38 +134,61 @@ redline::MeshData mirrored(const redline::MeshData& from)
     return m;
 }
 
-// One digit of a seven-segment display, 1 tall, in the XY plane facing +Z.
-redline::MeshData digitMesh(int digit, const glm::vec3& color)
+// The dash panel. A car without the windows of each field gets them laid out over its three plain displays.
+void readPanel(const JsonNumbers& j, TimeCarSpec& s)
 {
-    static const int shapes[] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-    redline::MeshBuilder mb;
-    constexpr float w = 0.54f, t = 0.1f, slant = 0.08f;
-    auto p = [&](float x, float y) { return glm::vec3(x + slant * y, y, 0.0f); };
-    auto bar = [&](float x0, float y0, float x1, float y1) {
-        mb.quad(p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1), color, redline::Material::Emissive);
+    TimePanelSpec& p = s.panel;
+    auto field = [&](const std::string& at, TimePanelSpec::Field& f) {
+        if (!j.has(at + ".width"))
+            return false;
+        f = {j.vec(at + ".centre"), j.get(at + ".width"), j.get(at + ".height")};
+        return true;
     };
-    const int on = shapes[digit];
-    constexpr float g = 0.02f, h = 0.5f;
-    if (on & 1) bar(t * 0.5f + g, 1.0f - t, w - t * 0.5f - g, 1.0f);
-    if (on & 2) bar(w - t, h + g, w, 1.0f - t * 0.5f);
-    if (on & 4) bar(w - t, t * 0.5f, w, h - g);
-    if (on & 8) bar(t * 0.5f + g, 0.0f, w - t * 0.5f - g, t);
-    if (on & 16) bar(0.0f, t * 0.5f, t, h - g);
-    if (on & 32) bar(0.0f, h + g, t, 1.0f - t * 0.5f);
-    if (on & 64) bar(t + g, h - t * 0.5f, w - t - g, h + t * 0.5f);
-    for (const redline::Vertex& v : mb.data().vertices)
-        mb.data().bounds.include(v.position);
-    return mb.data();
-}
-
-redline::MeshData colonMesh(const glm::vec3& color)
-{
-    redline::MeshBuilder mb;
-    for (float y : {0.3f, 0.7f})
-        mb.quad({0.0f, y - 0.05f, 0}, {0.1f, y - 0.05f, 0}, {0.1f, y + 0.05f, 0}, {0.0f, y + 0.05f, 0}, color, redline::Material::Emissive);
-    for (const redline::Vertex& v : mb.data().vertices)
-        mb.data().bounds.include(v.position);
-    return mb.data();
+    for (size_t i = 0; i < 3; ++i) {
+        const TimeCarSpec::Display& d = s.displays[i];
+        TimePanelSpec::Row& row = p.rows[i];
+        row = TimePanelSpec::laidOut(d.centre, d.right, d.up, d.width, d.height);
+        const std::string at = "displays." + std::to_string(i) + ".fields.";
+        field(at + "month", row.month);
+        field(at + "day", row.day);
+        field(at + "year", row.year);
+        field(at + "hour", row.hour);
+        field(at + "min", row.minute);
+        field(at + "am", row.am);
+        field(at + "pm", row.pm);
+        field(at + "colon_top", row.colon[0]);
+        field(at + "colon_bottom", row.colon[1]);
+    }
+    p.keys.clear();
+    for (const char* name : {"key_0", "key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8", "key_9", "key_clear", "key_enter", "key_ampm", "key_up",
+                             "key_down"}) {
+        const std::string at = std::string("panel.keys.") + name;
+        if (!j.has(at + ".width"))
+            continue;
+        p.keys.push_back({name, j.vec(at + ".centre"), glm::normalize(j.vec(at + ".right")), glm::normalize(j.vec(at + ".up")), glm::normalize(j.vec(at + ".normal")),
+                          j.get(at + ".width"), j.get(at + ".height"), j.get(at + ".travel")});
+    }
+    if (j.has("displays.3.rows"))
+        p.log = {j.vec("displays.3.centre"), glm::normalize(j.vec("displays.3.right")), glm::normalize(j.vec("displays.3.up")), j.get("displays.3.width"),
+                 j.get("displays.3.height"), int(j.get("displays.3.rows"))};
+    const char* const lamps[3] = {"panel.lamps.ready", "panel.lamps.fuel", "panel.lamps.error"};
+    for (size_t i = 0; i < 3; ++i)
+        field(lamps[i], p.lamps[i]);
+    if (field("panel.lamps.lever_off", p.leverLamps[0]) && field("panel.lamps.lever_on", p.leverLamps[1])) {
+        p.leverRight = glm::normalize(j.vec("panel.lamps.lever_off.right"));
+        p.leverUp = glm::normalize(j.vec("panel.lamps.lever_off.up"));
+    }
+    if (j.has("panel.view.eye.0")) {
+        p.eye = j.vec("panel.view.eye");
+        p.target = j.vec("panel.view.target");
+        if (j.has("panel.view.fov"))
+            p.fov = j.get("panel.view.fov");
+    } else { // over the wheel from the driver's seat, square to the middle row
+        const TimeCarSpec::Display& d = s.displays[1];
+        const glm::vec3 out = glm::normalize(glm::cross(glm::normalize(d.right), glm::normalize(d.up)));
+        p.target = d.centre - glm::normalize(d.up) * 0.03f;
+        p.eye = p.target + out * 0.34f + glm::normalize(d.up) * 0.05f;
+    }
 }
 
 } // namespace
@@ -214,6 +237,9 @@ bool readTimeCarSpec(const std::string& path, TimeCarSpec& s)
         const std::string at = "displays." + std::to_string(i);
         s.displays[size_t(i)] = {j.vec(at + ".centre"), j.vec(at + ".right"), j.vec(at + ".up"), j.get(at + ".width"), j.get(at + ".height")};
     }
+    readPanel(j, s);
+    if (j.has("hinges.lever_jump.openDegrees"))
+        s.lever = hinge("hinges.lever_jump", "openDegrees");
     s.stacks.clear();
     for (int i = 0; j.has("trashStacks." + std::to_string(i) + ".0"); ++i)
         s.stacks.push_back(j.vec("trashStacks." + std::to_string(i)));
@@ -269,12 +295,8 @@ bool TimeCarParts::load()
         m_parts.clear();
         return false;
     }
-    const glm::vec3 colors[3] = {{1.0f, 0.55f, 0.12f}, {0.3f, 0.95f, 0.85f}, {0.8f, 0.85f, 1.0f}};
-    for (size_t r = 0; r < 3; ++r) {
-        for (int d = 0; d < 10; ++d)
-            m_digits[r][size_t(d)] = std::make_unique<redline::Mesh>(digitMesh(d, colors[r]));
-        m_colons[r] = std::make_unique<redline::Mesh>(colonMesh(colors[r]));
-    }
+    panel.lay(m_spec.panel);
+    panel.load();
     redline::log::info("Time car: " + std::to_string(m_parts.size()) + " moving parts, " + std::to_string(triangles / 1000) + "k triangles");
     m_ready = true;
     return true;
@@ -360,37 +382,25 @@ void TimeCarParts::draw(const Look& look, std::vector<redline::MeshInstance>& ou
     }
     if (look.distance > 9.0f)
         return;
-    // The dates on the dash.
-    const TimeCircuits& c = *look.circuits;
-    const Date* rows[3] = {c.hasDestination ? &c.destination : nullptr, &c.present, c.hasDeparted ? &c.departed : nullptr};
-    for (size_t r = 0; r < 3; ++r) {
-        const TimeCarSpec::Display& d = m_spec.displays[r];
-        if (!rows[r] || d.width <= 0.0f)
-            continue;
-        char text[40];
-        std::snprintf(text, sizeof text, "%02d%02d%04d%02d%02d", rows[r]->month, rows[r]->day, rows[r]->year, rows[r]->hour, rows[r]->minute);
-        const glm::vec3 right = glm::normalize(d.right), up = glm::normalize(d.up), out3 = glm::cross(right, up);
-        const float cell = d.width * 0.94f / 14.2f, tall = std::min(d.height * 0.72f, cell * 1.45f);
-        const glm::mat3 face(right * tall, up * tall, out3 * tall);
-        float x = -d.width * 0.47f;
-        auto glyph = [&](const redline::Mesh* mesh) {
-            redline::MeshInstance m;
-            m.mesh = mesh;
-            m.rotation = car * face;
-            m.position = look.position + car * (d.centre + right * x - up * (tall * 0.5f) + out3 * 0.0015f);
-            out.push_back(m);
-        };
-        for (int i = 0; i < 12; ++i) {
-            if (i == 2 || i == 4 || i == 8)
-                x += cell * 0.5f;
-            if (i == 10) {
-                glyph(m_colons[r].get());
-                x += cell * 0.45f;
-            }
-            glyph(m_digits[r][size_t(text[i] - '0')].get());
-            x += cell;
-        }
+    // The panel: the keys under his finger, the handle that primes it, and all that is lit.
+    for (const TimePanelSpec::Key& k : m_spec.panel.keys) {
+        PartPose p;
+        p.offset = -k.normal * (k.travel * panel.pressed(k.name));
+        put(k.name.c_str(), p);
     }
+    put("lever_jump", hinged(m_spec.lever, look.lever));
+    panel.draw(*look.circuits, car, look.position, look.distance < 3.0f, out);
+}
+
+bool TimeCarParts::leverAt(const glm::vec3& from, const glm::vec3& along) const
+{
+    const auto it = m_parts.find("lever_jump");
+    if (it == m_parts.end() || !it->second.left)
+        return false;
+    const redline::Bounds& b = it->second.left->bounds();
+    const glm::vec3 to = (b.min + b.max) * 0.5f - from;
+    const float t = glm::dot(to, along);
+    return t > 0.0f && glm::length(to - along * t) < 0.5f * glm::length(b.max - b.min);
 }
 
 } // namespace sandbox::timetravel
