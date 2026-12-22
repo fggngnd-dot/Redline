@@ -271,7 +271,8 @@ private:
     // stepCells in pieces: snapshot the sheet, run a range of m_waterCells, then stamp the tiles.
     struct CellPass { float dtw = 0.0f, day = 0.0f, cold = 0.0f, wind = 0.0f, snow = 0.0f; bool useWeather = true; };
     void beginCells();
-    void cellRange(const CellPass& pass, size_t begin, size_t end);
+    // tileChange/changed: where the tiles' change adds up (null: the ice's own m_tileChange and m_changed).
+    void cellRange(const CellPass& pass, size_t begin, size_t end, float* tileChange = nullptr, float* changed = nullptr);
     void finishCells();
     void finishStep(float dtw);
     // A weather step's cells run over kSlices frames (one ~9 ms pass every 2 s was a hitch).
