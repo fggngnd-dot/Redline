@@ -78,12 +78,13 @@ const int kSeatTown[] = {-1, 0, 2, 4, 6, 7};
 
 } // namespace
 
-WorldSettings WorldSettings::springfield(uint64_t seed, int year)
+WorldSettings WorldSettings::springfield(uint64_t seed, int year, const springfield::Changes& changed)
 {
     WorldSettings s;
     s.seed = seed;
     s.year = year;
     s.town = Town::Springfield;
+    s.changed = changed;
     s.chunksPerSide = springfield::kBlocks / s.blocksPerChunk;
     s.blockSize = springfield::kPitch - s.laneWidth * 4.0f;
     return s;
@@ -1013,7 +1014,7 @@ BlockPlan World::planBlock(int bx, int bz) const
     if (b.kind != BlockKind::Urban)
         return b;
     if (m_springfield && springfield::onSquare(bx, bz)) {
-        springfield::squareLots(b, roadWidth() * 0.5f, m_s.year);
+        springfield::squareLots(b, roadWidth() * 0.5f, m_s.year, m_s.changed);
         return b;
     }
 
@@ -1107,6 +1108,7 @@ void World::townLots(BlockPlan& b) const
         }
         Random rng(hashOf(lot.seed, 1838)); // the year the town was laid out
         const float w = lot.x1 - lot.x0, d = lot.z1 - lot.z0;
+        lot.year = int16_t(m_s.year);
         if (!lot.house) {
             if (lot.shop == ShopKind::None && rng.chance(openShare))
                 b.parking.push_back({lot.x0, lot.z0, lot.x1, lot.z1});
@@ -1125,7 +1127,6 @@ void World::townLots(BlockPlan& b) const
         const float houseW = std::min(plot.width + 2.0f, width - 0.4f), houseD = std::min(plot.depth + 2.0f, deep - 9.0f);
         lot.home = plot.kind;
         lot.built = int16_t(plot.built);
-        lot.year = int16_t(m_s.year);
         lot.garageInside = plot.garageInside;
         const float back = rng.range(6.0f, 9.0f); // from the pavement: 25 to 35 ft to the walls
         const bool driveLow = rng.chance(0.5f);

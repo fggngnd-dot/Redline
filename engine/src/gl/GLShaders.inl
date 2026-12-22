@@ -2253,8 +2253,10 @@ void main()
         roughness = 0.38;
         f0s = 0.046;
     } else if (vMaterial == MAT_PAINT) {
-        vec3 tint = any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
-        float flake = (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        bool second = vUV.x > 1.5;
+        vec3 tint = !second && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
+        float flake = second ? 0.0 : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = vAlbedo * tint;
         metal = flake * 0.6;

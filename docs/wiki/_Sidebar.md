@@ -26,6 +26,7 @@
 - [[Water and Wildlife|Water-and-Wildlife]]
 - [[Teo's Life|Teos-Life]]
 - [[Story, Jobs and Activities|Story-Jobs-and-Activities]]
+- [[Changing the Past|Changing-the-Past]]
 
 **Working on Redline**
 - [[Contributing]]

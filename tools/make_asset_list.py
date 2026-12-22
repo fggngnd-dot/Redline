@@ -65,7 +65,12 @@ TEXTURES = [
     # Visual pass: tree bark.
     ("bark_brown_02", "1k"), ("pine_bark", "1k"),
 ]
-# Fonts for shop signs (SIL Open Font License: free to use and bundle with a
+# The one font every sign is lettered in (game/src/SignFont.h). Google Fonts only
+# has Oswald as a variable font, which the game would draw at its thin default
+# weight, so the SemiBold comes from the type's own repository, pinned.
+OSWALD_PIN = "89795261ac9eeb9aa8cd99f43982c4e4b0e53261"
+OSWALD_FILES = [("fonts/ttf/Oswald-SemiBold.ttf", "Oswald-SemiBold.ttf"), ("OFL.txt", "OFL.txt")]
+# Fonts for packets, banknotes and menus (SIL Open Font License: free to use and bundle with a
 # game; the licence file travels with each font). From google/fonts, pinned.
 GOOGLE_FONTS_PIN = "ff5f6bca9517e1875f133deba6cc680c1212a936"
 FONTS = [
@@ -77,6 +82,14 @@ FONTS = [
     # Menus and subtitles: a clean text face, and a highly legible one for the accessibility option.
     ("barlow", "Barlow-SemiBold.ttf", "Barlow", "Jeremy Tribby"),
     ("atkinsonhyperlegible", "AtkinsonHyperlegible-Regular.ttf", "Atkinson Hyperlegible", "Braille Institute"),
+    # The newspaper (timetravel/Newspaper.cpp): its nameplate, the type of 1900 to 1969, and the type since.
+    ("unifrakturcook", "UnifrakturCook-Bold.ttf", "UnifrakturCook", "j. 'mach' wust"),
+    ("oldstandardtt", "OldStandard-Regular.ttf", "Old Standard TT", "Alexey Kryukov"),
+    ("oldstandardtt", "OldStandard-Bold.ttf", "Old Standard TT Bold", "Alexey Kryukov"),
+    ("oldstandardtt", "OldStandard-Italic.ttf", "Old Standard TT Italic", "Alexey Kryukov"),
+    ("ptserif", "PT_Serif-Web-Regular.ttf", "PT Serif", "ParaType"),
+    ("ptserif", "PT_Serif-Web-Bold.ttf", "PT Serif Bold", "ParaType"),
+    ("ptserif", "PT_Serif-Web-Italic.ttf", "PT Serif Italic", "ParaType"),
 ]
 MODELS = [
     "fire_hydrant", "street_lamp_01", "street_lamp_02", "metal_trash_can", "utility_box_01",
@@ -170,9 +183,18 @@ for src, dest in MAKEHUMAN_FILES:
     data = fetch(url)
     lines.append(f"{dest} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
     total += len(data)
+for src, name in OSWALD_FILES:
+    url = f"https://raw.githubusercontent.com/googlefonts/OswaldFont/{OSWALD_PIN}/{src}"
+    data = fetch(url)
+    lines.append(f"fonts/oswald/{name} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
+    total += len(data)
+credits.append("| Font | Oswald by Vernon Adams | "
+               "[googlefonts/OswaldFont](https://github.com/googlefonts/OswaldFont) | SIL Open Font License 1.1 |")
 for folder, file, family, author in FONTS:
     for name in (file, "OFL.txt"):
         url = f"https://raw.githubusercontent.com/google/fonts/{GOOGLE_FONTS_PIN}/ofl/{folder}/{name}"
+        if any(line.startswith(f"fonts/{folder}/{name} ") for line in lines):
+            continue  # (a family's licence, once)
         data = fetch(url)
         lines.append(f"fonts/{folder}/{name} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
         total += len(data)

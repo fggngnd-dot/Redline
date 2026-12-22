@@ -1,0 +1,133 @@
+#pragma once
+// Video memory for streamed meshes (the world's chunks), and the upload
+// memory their data travels through.
+//
+// Before this, every chunk piece got two resources of its own made on the
+// main thread (a video-memory buffer and an upload-heap copy: 23 MB and
+// up to 16 pieces per detailed chunk), and the vertices were packed there
+// too. Making and freeing resources is slow and uneven (the driver maps and
+// zeroes pages, the OS updates its residency lists), so streaming the city
+// at speed hitched. Now:
+//
+//   * meshes live in big heaps (256 MB) as placed buffers: making one only
+//     records where it sits, freeing one only gives its range back
+//     (RangeAllocator, best fit, merged with free neighbours);
+//   * their data is written into one persistently mapped upload buffer
+//     (also handed out by range), and only past that into a resource of its own;
+//   * all of it runs on the streamer's worker threads (D3D12Renderer::prepare),
+//     the main thread only records a copy on the copy queue (finish).
+//
+// Thread-safe: workers allocate, the main thread retires and collects.
+#include "redline/RangeAllocator.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3d12.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
+namespace redline::d3d12 {
+
+using Microsoft::WRL::ComPtr;
+
+// Where a streamed mesh's buffer sits in video memory.
+struct GeometryBlock {
+    int heap = -1;        // index of its heap; -1 = a committed resource of its own (or nothing)
+    uint64_t offset = 0;  // in the heap
+    uint64_t bytes = 0;   // taken (rounded up to the 64 KB placement alignment)
+};
+
+// A piece of upload memory with the data on its way to video memory.
+struct StagingBlock {
+    ID3D12Resource* resource = nullptr; // the shared ring, or `own`
+    ComPtr<ID3D12Resource> own;         // set when the ring was full
+    uint64_t offset = RangeAllocator::kInvalid; // in the ring (kInvalid with `own`)
+    uint64_t bytes = 0;
+    uint8_t* mapped = nullptr;          // CPU address of the first byte
+};
+
+struct GpuMemoryStats {
+    uint32_t heaps = 0;
+    double heapMB = 0.0;       // video memory reserved in heaps
+    double usedMB = 0.0;       // given out to meshes (in heaps and their own resources)
+    double dedicatedMB = 0.0;  // the part in resources of their own (meshes over kDedicatedFrom)
+    double stagingMB = 0.0;    // upload memory waiting for the copy queue (ring + own)
+    double stagingOverflowMB = 0.0; // the part in resources of their own (the ring was full)
+    uint64_t heapsMade = 0;    // since start
+    uint64_t overflows = 0;    // staging allocations that missed the ring, since start
+};
+
+class GpuMemory {
+public:
+    static constexpr uint64_t kHeapBytes = 256ull << 20;
+    static constexpr uint64_t kDedicatedFrom = 64ull << 20; // a mesh this big gets its own resource
+    static constexpr uint64_t kStagingBytes = 160ull << 20; // ~7 detailed chunks in flight at once
+    static constexpr uint64_t kPlacement = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT; // 64 KB
+
+    explicit GpuMemory(ID3D12Device* device);
+    ~GpuMemory();
+    GpuMemory(const GpuMemory&) = delete;
+    GpuMemory& operator=(const GpuMemory&) = delete;
+
+    // Any thread. A buffer for `bytes` in the COMMON state, or null if video
+    // memory ran out. `block` says where it is, for retire/free.
+    ComPtr<ID3D12Resource> createBuffer(uint64_t bytes, GeometryBlock& block);
+    // Any thread. Upload memory for `bytes` (256-byte aligned); false if even
+    // a resource of its own couldn't be made.
+    bool allocateStaging(uint64_t bytes, StagingBlock& out);
+
+    // Any thread: give back pieces the GPU never saw (an upload thrown away
+    // before it was copied).
+    void freeGeometryNow(GeometryBlock& block);
+    void freeStagingNow(StagingBlock& block);
+
+    // Main thread: give back pieces once the GPU is done with them, i.e.
+    // once the graphics fence has passed `graphicsValue` (it may still be
+    // drawing with it) and the copy fence `copyValue` (it may still be
+    // copying into or out of it).
+    void retireGeometry(const GeometryBlock& block, uint64_t graphicsValue, uint64_t copyValue);
+    void retireStaging(StagingBlock&& block, uint64_t copyValue);
+    // Main thread, once a frame: frees what both fences have passed, and
+    // heaps that have stood empty for a while (beyond the first).
+    void collect(uint64_t graphicsDone, uint64_t copyDone);
+
+    GpuMemoryStats stats() const;
+
+private:
+    struct Heap {
+        ComPtr<ID3D12Heap> heap;
+        RangeAllocator ranges;
+        uint32_t emptyFor = 0; // collect() calls it has been empty
+    };
+    struct RetiredGeometry {
+        GeometryBlock block;
+        uint64_t graphicsValue, copyValue;
+    };
+    struct RetiredStaging {
+        StagingBlock block;
+        uint64_t copyValue;
+    };
+    void freeGeometryLocked(const GeometryBlock& block);
+    void freeStagingLocked(StagingBlock& block);
+
+    ID3D12Device* m_device;
+    mutable std::mutex m_mutex;
+    std::vector<Heap> m_heaps; // slots keep their index; a released heap leaves a null slot
+    uint64_t m_dedicatedBytes = 0;
+    ComPtr<ID3D12Resource> m_ring; // the shared upload buffer, mapped for its whole life
+    uint8_t* m_ringMapped = nullptr;
+    RangeAllocator m_ringRanges;
+    uint64_t m_overflowBytes = 0;
+    uint64_t m_heapsMade = 0, m_overflows = 0;
+    std::vector<RetiredGeometry> m_retiredGeometry;
+    std::vector<RetiredStaging> m_retiredStaging;
+};
+
+} // namespace redline::d3d12

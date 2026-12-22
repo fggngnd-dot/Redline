@@ -1,0 +1,48 @@
+# Lake Effect Warning: written by tools/music/songs/krust/lake_effect.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Lake Effect Warning"
+artist = "The Salt Trucks"
+station = "krust"
+energy = 3
+
+[master]
+room = "garage"
+room_level = 0.4
+loudness = -14.0
+
+[track."Drums"]
+program = "karoryfer.swirly-drums/Programs/Full_kit.sfz"
+cc = { 4 = 0 }
+gain = 0.5
+room = 0.15
+compress = [-22.0, 4.0]
+
+[track."Bass"]
+program = "karoryfer.pastabass/spaghetti.sfz"
+amp = 1.8
+tone = 3000
+gain = -2.0
+compress = [-18.0, 4.0]
+
+[track."Rhythm L"]
+program = "karoryfer.black-and-green-guitars/Programs/08-black_staccato.sfz"
+amp = 12.0
+tone = 3400
+gain = -4.0
+pan = -0.8
+room = 0.08
+
+[track."Rhythm R"]
+program = "karoryfer.black-and-green-guitars/Programs/08-black_staccato.sfz"
+amp = 12.0
+tone = 3600
+gain = -6.0
+pan = 0.8
+room = 0.08
+
+[track."Lead"]
+program = "karoryfer.black-and-green-guitars/Programs/07-black_twang.sfz"
+amp = 10.0
+tone = 3800
+gain = -4.0
+room = 0.25

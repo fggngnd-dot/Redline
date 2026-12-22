@@ -10,6 +10,12 @@
   tread, a deep clear coat. Some models are built in Blender by `tools/cars/build_car.py` into
   `assets/cars/<model>/`. Cars wear and get dirty (age and dirt levels: faded paint, rust at the arches,
   mud on the tyres).
+- **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
+  cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
+  Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;
+  `periodCarModel` picks one by what was sold and how old it would be. The crime game never lists them.
+  The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
+  beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **The handling file** (`assets/handling/handling.txt`): every car's engine, gears, brakes, springs,

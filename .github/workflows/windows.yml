@@ -131,6 +131,7 @@ jobs:
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
             @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
+            @{ name = "on-foot-noon-async"; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "neon-wall-night-wet"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
@@ -178,6 +179,8 @@ jobs:
             else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
             $env:REDLINE_DLSS_EMULATE = if ($r.dlss) { "1" } else { "" }
             if ($r.bench) { $all += " --bench `"$shots\$($r.name)-bench.txt`" --bench-label $($r.name)" }
+            $env:REDLINE_ASYNC_COMPUTE = ""; $env:REDLINE_PARALLEL_RECORD = ""; $env:REDLINE_NO_COPY_QUEUE = $null; $env:REDLINE_NO_DIRECTSTORAGE = $null
+            if ($r.env) { foreach ($k in $r.env.Keys) { Set-Item "env:$k" $r.env[$k] } }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
@@ -196,7 +199,18 @@ jobs:
             python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
             $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
           }
+          # Perf Q3 on WARP: the same scene with async compute + worker-thread recording forced on.
+          $async = Join-Path $shots "on-foot-noon-async.bmp"
+          if ((Test-Path $gpu) -and (Test-Path $async)) {
+            python tools/ci/compare_frames.py $gpu $async (Join-Path $shots "async-vs-default-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate
+          }
           # on-foot-noon runs only in frames-1: a missing path stops the script even with SilentlyContinue.
+          foreach ($n in "on-foot-noon", "on-foot-noon-async") {
+            if (Test-Path "$shots\$n.log") {
+              Select-String -Path "$shots\$n.log" -Pattern "Direct3D 12: async|DirectStorage:|^\s+(render|gpu wait)\s" | ForEach-Object { Write-Host "$($n): $($_.Line.Trim())" }
+            }
+          }
           if (Test-Path "$shots\on-foot-noon.log") {
             Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
           }

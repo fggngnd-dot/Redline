@@ -61,6 +61,284 @@ std::vector<glm::vec3> everydayPaints()
 
 bool g_timeCar = false; // addTimeCarToCatalogue()
 
+// The cars on Springfield's streets in the 1940s and 50s: made-up makes, drawn to real cars' published sizes,
+// weights and engines (docs/springfield/SOURCES.md). The bodies are tools/cars/period; the lines here shape
+// their collision hulls and crash structures. Torque is what reached the gearbox (makers quoted bare engines).
+void addPeriodCars(std::vector<CarDesign>& list)
+{
+    CarDesign base;
+    base.steelWheels = true;
+    base.spokes = 0;
+    base.metallicShare = 0.12f;
+    base.rimRadius = 0.198f;
+    base.planRoundness = 8.0f;
+    base.chromeTrim = true;
+    base.physics.drive = redline::physics::DriveLayout::RearWheel;
+    base.physics.idleRpm = 500.0f;
+    base.physics.redlineRpm = 4600.0f;
+    base.physics.shiftUpRpm = 3500.0f;
+    base.physics.shiftDownRpm = 1300.0f;
+    base.physics.shiftTime = 0.55f; // a column shift and an unhurried clutch foot
+    base.physics.gearRatios = {2.94f, 1.68f, 1.0f};
+    base.physics.reverseRatio = -2.94f;
+    base.physics.dragCoefficient = 0.50f;
+    base.physics.frontalArea = 2.35f;
+    base.physics.frontGrip = base.physics.rearGrip = 0.80f; // bias-ply tyres
+    base.physics.frontSpringHz = 1.05f;                     // soft coils in front, leaves behind, a lot of lean
+    base.physics.rearSpringHz = 1.20f;
+    base.physics.damping = 0.32f;
+    base.physics.antiRollStiffness = 9000.0f;
+    base.physics.rearAntiRollShare = 0.0f;
+    base.physics.suspensionTravel = 0.26f;
+    base.physics.centerOfMassHeight = 0.56f;
+    base.physics.centerOfMassForward = 0.12f;
+    base.physics.brakeTorque = 1750.0f; // drums all round
+    base.physics.handbrakeTorque = 2200.0f;
+    base.sound = EngineSound::Inline6;
+    base.cylinders = 6;
+
+    // A 1955 full-size family car: 195.6 x 72.5 x 60.4 in on 115 in, a 235 cu in six (123 hp, 207 lb-ft).
+    CarDesign sedan = base;
+    sedan.make = "Garland";
+    sedan.model = "Crestway";
+    sedan.slug = "garland-crestway";
+    sedan.madeFrom = 1955;
+    sedan.madeTo = 1957;
+    sedan.share = 1.55f;
+    sedan.length = 4.968f; sedan.width = 1.842f; sedan.frontOverhang = 0.815f; sedan.wheelbase = 2.921f;
+    sedan.wheelRadius = 0.352f; sedan.tyreWidth = 0.170f; sedan.frontTrack = 1.473f; sedan.rearTrack = 1.494f;
+    sedan.whitewall = 0.055f;
+    sedan.clearance = 0.225f; sedan.bumperFront = 0.34f; sedan.bumperRear = 0.34f;
+    sedan.beltFront = 0.96f; sedan.beltRear = 0.96f; sedan.noseHeight = 0.92f; sedan.cowlHeight = 1.03f;
+    sedan.deckHeight = 1.00f; sedan.tailHeight = 0.93f; sedan.roofHeight = 1.55f;
+    sedan.windshieldBase = 1.62f; sedan.roofFront = 2.06f; sedan.roofBack = 3.58f; sedan.backlightBase = 4.05f;
+    sedan.tumblehome = 0.68f; sedan.noseRake = 0.04f; sedan.tailRake = 0.03f;
+    sedan.driverHips = {0.38f, 0.62f, -0.136f};
+    sedan.rearHips = {0.38f, 0.62f, -0.986f};
+    sedan.tailpipe = {-0.46f, 0.155f, -2.21f};
+    // 1955's enamels: black, two greens, two blues, maroon, beige, ivory, grey, red, turquoise, coral, gold.
+    sedan.paints = {{0.03f, 0.03f, 0.032f}, {0.60f, 0.70f, 0.58f}, {0.10f, 0.23f, 0.18f}, {0.45f, 0.60f, 0.72f}, {0.12f, 0.22f, 0.36f},
+                    {0.27f, 0.07f, 0.07f},  {0.68f, 0.60f, 0.47f}, {0.82f, 0.78f, 0.64f}, {0.33f, 0.34f, 0.35f}, {0.62f, 0.07f, 0.05f},
+                    {0.22f, 0.55f, 0.56f},  {0.80f, 0.42f, 0.34f}, {0.78f, 0.64f, 0.30f}};
+    sedan.physics.mass = 1500.0f;
+    sedan.physics.engineTorque = 240.0f;
+    sedan.physics.finalDrive = 3.55f;
+    list.push_back(sedan);
+
+    // The two-door hardtop with the 265 V8 (162 hp, 257 lb-ft) and a two-speed automatic.
+    CarDesign coupe = sedan;
+    coupe.model = "Crestway Sport Coupe";
+    coupe.slug = "garland-crestway-coupe";
+    coupe.share = 0.55f;
+    coupe.twoDoors = true;
+    coupe.roofHeight = 1.525f;
+    coupe.roofBack = 3.50f;
+    // Every one is two-tone with an ivory roof and tail, so not ivory or beige below.
+    coupe.paints = {{0.03f, 0.03f, 0.032f}, {0.10f, 0.23f, 0.18f}, {0.45f, 0.60f, 0.72f}, {0.62f, 0.07f, 0.05f},
+                    {0.22f, 0.55f, 0.56f},  {0.80f, 0.42f, 0.34f}, {0.33f, 0.34f, 0.35f}, {0.60f, 0.70f, 0.58f}};
+    coupe.physics.mass = 1480.0f;
+    coupe.physics.engineTorque = 300.0f;
+    coupe.physics.redlineRpm = 5000.0f;
+    coupe.physics.gearRatios = {1.82f, 1.0f};
+    coupe.physics.reverseRatio = -1.82f;
+    coupe.physics.shiftUpRpm = 4200.0f;
+    coupe.physics.finalDrive = 3.36f;
+    coupe.sound = EngineSound::V8;
+    coupe.cylinders = 8;
+    list.push_back(coupe);
+
+    // The station wagon: 197.1 in long.
+    CarDesign wagon = sedan;
+    wagon.model = "Crestway Estate";
+    wagon.slug = "garland-crestway-estate";
+    wagon.share = 0.28f;
+    wagon.style = BodyStyle::Hatchback;
+    wagon.length = 5.006f;
+    wagon.beltRear = 0.97f; wagon.deckHeight = 0.98f; wagon.tailHeight = 0.97f; wagon.roofHeight = 1.565f;
+    wagon.roofBack = 4.46f; wagon.backlightBase = 4.76f;
+    wagon.driverHips.z = -0.117f;
+    wagon.rearHips.z = -0.967f;
+    wagon.tailpipe.z = -2.23f;
+    wagon.physics.mass = 1580.0f;
+    list.push_back(wagon);
+
+    // A 1949-51 slab-sided sedan: 196.8 x 72.8 x 63.1 in on 114 in, a 239 cu in flathead V8 (100 hp).
+    CarDesign slab = base;
+    slab.make = "Halden";
+    slab.model = "Custom";
+    slab.slug = "halden-custom";
+    slab.madeFrom = 1949;
+    slab.madeTo = 1951;
+    slab.share = 1.0f;
+    slab.length = 4.999f; slab.width = 1.849f; slab.frontOverhang = 0.850f; slab.wheelbase = 2.896f;
+    slab.wheelRadius = 0.352f; slab.tyreWidth = 0.165f; slab.frontTrack = 1.422f; slab.rearTrack = 1.422f;
+    slab.clearance = 0.235f; slab.bumperFront = 0.35f; slab.bumperRear = 0.35f;
+    slab.beltFront = 1.01f; slab.beltRear = 1.00f; slab.noseHeight = 0.96f; slab.cowlHeight = 1.11f;
+    slab.deckHeight = 1.07f; slab.tailHeight = 0.93f; slab.roofHeight = 1.61f;
+    slab.windshieldBase = 1.64f; slab.roofFront = 2.04f; slab.roofBack = 3.62f; slab.backlightBase = 4.05f;
+    slab.tumblehome = 0.65f; slab.planRoundness = 6.0f; slab.noseRake = 0.05f; slab.tailRake = 0.06f;
+    slab.driverHips = {0.36f, 0.66f, -0.121f};
+    slab.rearHips = {0.36f, 0.67f, -0.981f};
+    slab.tailpipe = {-0.44f, 0.165f, -2.22f};
+    slab.paints = {{0.03f, 0.03f, 0.032f}, {0.10f, 0.13f, 0.22f}, {0.38f, 0.42f, 0.36f}, {0.29f, 0.29f, 0.27f},
+                   {0.24f, 0.05f, 0.06f},  {0.20f, 0.29f, 0.24f}, {0.55f, 0.53f, 0.45f}, {0.27f, 0.36f, 0.45f}};
+    slab.physics.mass = 1450.0f;
+    slab.physics.engineTorque = 210.0f;
+    slab.physics.redlineRpm = 4200.0f;
+    slab.physics.shiftUpRpm = 3300.0f;
+    slab.physics.gearRatios = {2.819f, 1.604f, 1.0f};
+    slab.physics.reverseRatio = -3.625f;
+    slab.physics.finalDrive = 3.73f;
+    slab.sound = EngineSound::V8;
+    slab.cylinders = 8;
+    list.push_back(slab);
+
+    // A 1954 luxury sedan: 216.4 x 79.8 x 62.1 in on 129 in, a 331 cu in V8 (230 hp, 330 lb-ft), four-speed automatic.
+    CarDesign grand = base;
+    grand.make = "Regent";
+    grand.model = "Sovereign";
+    grand.slug = "regent-sovereign";
+    grand.madeFrom = 1954;
+    grand.madeTo = 1956;
+    grand.share = 0.10f;
+    grand.length = 5.497f; grand.width = 2.027f; grand.frontOverhang = 0.885f; grand.wheelbase = 3.277f;
+    grand.wheelRadius = 0.368f; grand.tyreWidth = 0.203f; grand.frontTrack = 1.524f; grand.rearTrack = 1.603f;
+    grand.whitewall = 0.065f;
+    grand.clearance = 0.225f; grand.bumperFront = 0.35f; grand.bumperRear = 0.35f;
+    grand.beltFront = 0.99f; grand.beltRear = 0.985f; grand.noseHeight = 0.95f; grand.cowlHeight = 1.07f;
+    grand.deckHeight = 1.045f; grand.tailHeight = 0.97f; grand.roofHeight = 1.578f;
+    grand.windshieldBase = 1.82f; grand.roofFront = 2.27f; grand.roofBack = 3.88f; grand.backlightBase = 4.35f;
+    grand.tumblehome = 0.67f; grand.noseRake = 0.04f; grand.tailRake = 0.03f;
+    grand.driverHips = {0.40f, 0.63f, -0.122f};
+    grand.rearHips = {0.40f, 0.64f, -1.032f};
+    grand.tailpipe = {-0.50f, 0.155f, -2.45f};
+    grand.paints = {{0.03f, 0.03f, 0.032f}, {0.10f, 0.13f, 0.24f}, {0.55f, 0.63f, 0.68f}, {0.80f, 0.77f, 0.66f},
+                    {0.27f, 0.07f, 0.07f},  {0.36f, 0.46f, 0.40f}, {0.42f, 0.42f, 0.43f}};
+    grand.metallicShare = 0.3f;
+    grand.physics.mass = 1990.0f;
+    grand.physics.engineTorque = 390.0f;
+    grand.physics.redlineRpm = 4800.0f;
+    grand.physics.shiftUpRpm = 3900.0f;
+    grand.physics.shiftTime = 0.4f;
+    grand.physics.gearRatios = {3.89f, 2.634f, 1.45f, 1.0f};
+    grand.physics.reverseRatio = -4.304f;
+    grand.physics.finalDrive = 3.07f;
+    grand.physics.frontalArea = 2.6f;
+    grand.physics.brakeTorque = 2200.0f;
+    grand.sound = EngineSound::V8;
+    grand.cylinders = 8;
+    list.push_back(grand);
+
+    // A 1941-48 four-door with separate fenders: 197.8 in on 116 in, 3,155 lb, a 216 cu in six (90 hp).
+    CarDesign old = base;
+    old.make = "Garland";
+    old.model = "Fleetway";
+    old.slug = "garland-fleetway";
+    old.madeFrom = 1941; // hardly any were built between February 1942 and the end of 1945
+    old.madeTo = 1948;
+    old.share = 0.75f;
+    old.length = 5.023f; old.width = 1.850f; old.frontOverhang = 0.840f; old.wheelbase = 2.946f;
+    old.wheelRadius = 0.358f; old.tyreWidth = 0.152f; old.rimRadius = 0.208f; old.frontTrack = 1.463f; old.rearTrack = 1.524f;
+    old.clearance = 0.275f; old.bumperFront = 0.42f; old.bumperRear = 0.42f;
+    old.beltFront = 1.09f; old.beltRear = 1.08f; old.noseHeight = 1.02f; old.cowlHeight = 1.18f;
+    old.deckHeight = 1.14f; old.tailHeight = 0.92f; old.roofHeight = 1.69f;
+    old.windshieldBase = 1.76f; old.roofFront = 2.10f; old.roofBack = 3.64f; old.backlightBase = 4.02f;
+    old.tumblehome = 0.60f; old.planRoundness = 4.0f; old.noseRake = 0.10f; old.tailRake = 0.10f;
+    old.driverHips = {0.33f, 0.72f, -0.149f};
+    old.rearHips = {0.33f, 0.73f, -0.959f};
+    old.tailpipe = {-0.42f, 0.205f, -2.21f};
+    old.paints = {{0.03f, 0.03f, 0.032f}, {0.09f, 0.12f, 0.20f}, {0.22f, 0.26f, 0.21f}, {0.28f, 0.28f, 0.26f},
+                  {0.22f, 0.05f, 0.05f},  {0.33f, 0.29f, 0.23f}, {0.17f, 0.25f, 0.24f}};
+    old.metallicShare = 0.0f;
+    old.physics.mass = 1470.0f;
+    old.physics.engineTorque = 200.0f;
+    old.physics.redlineRpm = 3900.0f;
+    old.physics.shiftUpRpm = 3000.0f;
+    old.physics.finalDrive = 4.11f;
+    old.physics.dragCoefficient = 0.55f;
+    old.physics.centerOfMassHeight = 0.60f;
+    old.physics.brakeTorque = 1600.0f;
+    list.push_back(old);
+
+    // The police's: the 1955 sedan with the 292 cu in V8 (188 hp) and short axle its maker's rivals sold as a
+    // police package, and before it the prewar shape. Black with white front doors and roof.
+    CarDesign patrol = sedan;
+    patrol.model = "Crestway Patrol";
+    patrol.slug = "garland-crestway-patrol";
+    patrol.duty = Livery::Police;
+    patrol.share = 0.0f; // not in everyday traffic
+    patrol.whitewall = 0.0f;
+    patrol.beacon = {0.0f, 1.545f, 0.5f * patrol.length - 2.72f};
+    patrol.paints = {{0.03f, 0.03f, 0.032f}};
+    patrol.metallicShare = 0.0f;
+    patrol.physics.mass = 1600.0f;
+    patrol.physics.engineTorque = 345.0f;
+    patrol.physics.redlineRpm = 5000.0f;
+    patrol.physics.shiftUpRpm = 4400.0f;
+    patrol.physics.finalDrive = 3.73f;
+    patrol.sound = EngineSound::V8;
+    patrol.cylinders = 8;
+    list.push_back(patrol);
+
+    CarDesign oldPatrol = old;
+    oldPatrol.model = "Fleetway Patrol";
+    oldPatrol.slug = "garland-fleetway-patrol";
+    oldPatrol.duty = Livery::Police;
+    oldPatrol.share = 0.0f;
+    oldPatrol.beacon = {0.0f, 1.672f, 0.5f * oldPatrol.length - 2.75f};
+    oldPatrol.paints = {{0.03f, 0.03f, 0.032f}};
+    oldPatrol.physics.mass = 1540.0f;
+    list.push_back(oldPatrol);
+
+    // The ambulance: the station wagon in white, as smaller towns bought them.
+    CarDesign ambulance = wagon;
+    ambulance.model = "Crestway Ambulance";
+    ambulance.slug = "garland-crestway-ambulance";
+    ambulance.duty = Livery::Ambulance;
+    ambulance.share = 0.0f;
+    ambulance.whitewall = 0.0f;
+    ambulance.beacon = {0.0f, 1.545f, 0.5f * ambulance.length - 2.40f};
+    ambulance.paints = {{0.86f, 0.86f, 0.83f}};
+    ambulance.metallicShare = 0.0f;
+    ambulance.physics.mass = 1700.0f;
+    list.push_back(ambulance);
+
+    // A 1955 half-ton stepside pickup: 185.7 in on 114 in, tracks 60.5 and 61 in, the car's six.
+    CarDesign truck = base;
+    truck.make = "Garland";
+    truck.model = "Hauler";
+    truck.slug = "garland-hauler";
+    truck.style = BodyStyle::Pickup;
+    truck.madeFrom = 1955;
+    truck.madeTo = 1959;
+    truck.share = 0.42f; // farm country: more trucks than the nation bought
+    truck.bed = true;
+    truck.twoDoors = true;
+    truck.length = 4.717f; truck.width = 1.910f; truck.frontOverhang = 0.760f; truck.wheelbase = 2.896f;
+    truck.wheelRadius = 0.362f; truck.tyreWidth = 0.170f; truck.frontTrack = 1.537f; truck.rearTrack = 1.549f;
+    truck.clearance = 0.40f; truck.bumperFront = 0.48f; truck.bumperRear = 0.50f;
+    truck.beltFront = 1.19f; truck.beltRear = 1.06f; truck.noseHeight = 1.11f; truck.cowlHeight = 1.24f;
+    truck.deckHeight = 1.06f; truck.tailHeight = 1.06f; truck.roofHeight = 1.85f;
+    truck.windshieldBase = 1.28f; truck.roofFront = 1.60f; truck.roofBack = 2.48f; truck.backlightBase = 2.62f;
+    truck.tumblehome = 0.71f; truck.noseRake = 0.03f; truck.tailRake = 0.0f;
+    truck.driverHips = {0.38f, 0.92f, 0.179f};
+    truck.tailpipe = {-0.60f, 0.35f, -2.06f};
+    truck.paints = {{0.16f, 0.27f, 0.19f}, {0.10f, 0.16f, 0.28f}, {0.50f, 0.06f, 0.05f}, {0.03f, 0.03f, 0.032f},
+                    {0.36f, 0.48f, 0.56f}, {0.80f, 0.76f, 0.62f}, {0.26f, 0.45f, 0.43f}, {0.40f, 0.41f, 0.40f}};
+    truck.metallicShare = 0.0f;
+    truck.physics.mass = 1540.0f;
+    truck.physics.engineTorque = 240.0f;
+    truck.physics.shiftUpRpm = 3300.0f;
+    truck.physics.finalDrive = 3.90f;
+    truck.physics.dragCoefficient = 0.55f;
+    truck.physics.frontalArea = 2.9f;
+    truck.physics.centerOfMassHeight = 0.64f;
+    truck.physics.centerOfMassForward = 0.28f;
+    truck.physics.frontSpringHz = 1.35f; // leaves at both ends
+    truck.physics.rearSpringHz = 1.65f;
+    list.push_back(truck);
+}
+
 std::vector<CarDesign> makeCatalogue()
 {
     using redline::physics::DriveLayout;
@@ -989,6 +1267,7 @@ std::vector<CarDesign> makeCatalogue()
         list.push_back(d);
     }
     if (g_timeCar) {
+        addPeriodCars(list);
         // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
         // (4.67 x 2.18 x 1.03 m, 22 and 23 inch wheels), with a time machine and a reactor behind the
         // seats. The sizes are its model's (assets/cars/aeon/aeon.json); the lines here only shape its
@@ -1731,6 +2010,8 @@ void emitQuad(redline::MeshBuilder& mb, const glm::vec3& a, const glm::vec3& b, 
 
 TreadPattern treadFor(const CarDesign& d)
 {
+    if (d.steelWheels)
+        return TreadPattern::Rib; // straight ribs: every car tyre of the 1940s and 50s
     if (d.livery == Livery::SemiTractor || d.livery == Livery::SchoolBus || d.livery == Livery::Garbage ||
         d.livery == Livery::FireEngine || d.livery == Livery::Mixer || d.livery == Livery::DumpTruck ||
         d.livery == Livery::TowTruck || d.livery == Livery::Sweeper || d.livery == Livery::RoadCrew ||
@@ -2152,6 +2433,18 @@ void sidewallText(redline::MeshBuilder& mb, const std::string& text, float at, f
 void addSidewallLettering(redline::MeshBuilder& mb, const CarDesign& d, TreadPattern pattern, float R, float rr, float hw,
                           const glm::vec3& rubber)
 {
+    if (d.steelWheels) { // bias-ply: the size in inches and the plies, and not much else
+        const float a = rr + 0.012f, b = R - 0.03f, big = std::clamp((b - a) * 0.20f, 0.012f, 0.022f);
+        const float at = d.whitewall > 0.0f ? a + (b - a) * 0.80f : a + (b - a) * 0.62f;
+        char size[32];
+        std::snprintf(size, sizeof(size), "%.2f-%d  4 PLY", double(std::round(d.tyreWidth / 0.0254f * 10.0f) / 10.0f), rr > 0.203f ? 16 : 15);
+        const glm::vec3 c = rubber * 2.4f;
+        sidewallText(mb, "HAULWELL", 0.0f, at, big, R, rr, hw, c);
+        sidewallText(mb, "HAULWELL", kPi, at, big, R, rr, hw, c);
+        sidewallText(mb, size, 0.5f * kPi, at, big * 0.7f, R, rr, hw, c);
+        sidewallText(mb, size, -0.5f * kPi, at, big * 0.7f, R, rr, hw, c);
+        return;
+    }
     const char* maker = "ROADWEARY";
     const char* line = "ALL SEASON TOURING";
     switch (pattern) {
@@ -2274,6 +2567,56 @@ RotorSize rotorFor(const CarDesign& d)
 }
 } // namespace
 
+// A 1950s wheel inside its tyre: a pressed steel disc in the car's own colour, slotted for the drum's air, a
+// chrome hubcap snapped over the nuts, and the whitewall band vulcanised onto the tyre.
+void addSteelWheel(redline::MeshBuilder& mb, const CarDesign& d, bool far)
+{
+    const float R = d.wheelRadius, rr = d.rimRadius, hw = d.tyreWidth * 0.5f, face = hw - 0.012f;
+    const glm::vec3 white{0.80f, 0.79f, 0.74f}, chrome{0.86f, 0.87f, 0.89f}, own(1.0f);
+    const int seg = far ? 20 : 72;
+    auto turn = [&](const std::vector<glm::vec2>& profile, int n, const glm::vec3& c, Material m, float u) {
+        const size_t first = mb.data().indices.size();
+        revolve(mb, profile, n, c, m, u);
+        fixWinding(mb.data(), first);
+    };
+    if (d.whitewall > 0.0f) {
+        const float r0 = rr + 0.018f, r1 = std::min(r0 + d.whitewall, R - 0.036f);
+        std::vector<glm::vec2> band;
+        const int n = far ? 2 : 6;
+        for (int k = 0; k <= n; ++k) {
+            const float r = r0 + (r1 - r0) * float(k) / float(n);
+            band.push_back({sidewallX(r, R, rr, hw) + (k == 0 || k == n ? -0.0004f : 0.0012f), r});
+        }
+        turn(band, seg, white, Material::Plain, 0.0f);
+    }
+    // The rim's rolled flange and the drop into its well, then the disc dished in to the drum.
+    turn({{face - 0.040f, rr + 0.010f}, {face - 0.002f, rr + 0.013f}, {face + 0.006f, rr + 0.009f}, {face + 0.007f, rr + 0.001f},
+          {face - 0.002f, rr - 0.008f}, {face - 0.020f, rr - 0.012f}, {face - 0.030f, rr - 0.022f}, {face - 0.032f, rr - 0.036f},
+          {face - 0.022f, rr - 0.052f}, {face - 0.018f, 0.112f}, {face - 0.024f, 0.094f}, {face - 0.024f, 0.030f}},
+         seg, own, Material::Paint, 0.0f);
+    turn({{face - 0.030f, rr - 0.030f}, {-hw + 0.055f, rr - 0.034f}, {-hw + 0.020f, rr - 0.012f}, {-hw + 0.012f, rr + 0.010f}},
+         far ? 12 : 48, glm::vec3(0.05f), Material::Plain, 0.0f);
+    // The hubcap: a full dome with a pressed step and a raised middle.
+    turn({{face - 0.020f, 0.126f}, {face - 0.010f, 0.128f}, {face - 0.002f, 0.122f}, {face + 0.004f, 0.110f}, {face + 0.007f, 0.092f},
+          {face + 0.006f, 0.080f}, {face + 0.012f, 0.066f}, {face + 0.021f, 0.040f}, {face + 0.024f, 0.018f}, {face + 0.0245f, 0.0f}},
+         far ? 14 : 56, chrome, Material::Metal, 0.05f);
+    if (far)
+        return;
+    // Slots round the disc, between the hubcap and the rim; the valve stem.
+    const float rh = rr - 0.046f;
+    for (int k = 0; k < 8; ++k) {
+        const float a = 2.0f * kPi * (float(k) + 0.5f) / 8.0f;
+        std::vector<glm::vec3> hole;
+        for (int s = 0; s < 14; ++s) {
+            const float t = 2.0f * kPi * float(s) / 14.0f;
+            hole.push_back(radialAt(a) * (rh + std::sin(t) * 0.0065f) + acrossAt(a) * (std::cos(t) * 0.019f) + glm::vec3(face - 0.0212f, 0.0f, 0.0f));
+        }
+        emitPoly(mb, hole, {1.0f, 0.0f, 0.0f}, glm::vec3(0.012f), Material::Plain, 0.0f);
+    }
+    turn({{-hw + 0.02f, rr - 0.045f}, {face - 0.050f, rr - 0.045f}, {face - 0.046f, rr - 0.055f}, {face - 0.046f, 0.08f}}, 48,
+         glm::vec3(0.26f, 0.19f, 0.15f), Material::Metal, 0.75f); // the brake drum
+}
+
 MeshData buildWheel(const CarDesign& d, bool far)
 {
     redline::MeshBuilder mb;
@@ -2295,7 +2638,7 @@ MeshData buildWheel(const CarDesign& d, bool far)
     };
     // New tread is about 8.5 mm deep on a car, 12 on a light truck's all-terrain, 15 on a truck's.
     const TreadPattern pattern = treadFor(d);
-    const float treadDepth = pattern == TreadPattern::Rib ? 0.015f : pattern == TreadPattern::AllTerrain ? 0.012f : 0.0085f;
+    const float treadDepth = d.steelWheels ? 0.0085f : pattern == TreadPattern::Rib ? 0.015f : pattern == TreadPattern::AllTerrain ? 0.012f : 0.0085f;
     const float floorR = R - treadDepth;
     sidewall(-1.0f, true);
     if (far) {
@@ -2324,6 +2667,11 @@ MeshData buildWheel(const CarDesign& d, bool far)
         }
         addTread(mb, pattern, R, -hw + 0.012f, hw - 0.012f, floorR, rubber);
         addSidewallLettering(mb, d, pattern, R, rr, hw, rubber);
+    }
+
+    if (d.steelWheels) {
+        addSteelWheel(mb, d, far);
+        return std::move(mb.data());
     }
 
     // --- Rim ---
@@ -3211,6 +3559,57 @@ void orientAll(MeshData& m) { fixWinding(m, 0); }
 
 void addTimeCarToCatalogue() { g_timeCar = true; }
 
+int periodCarModel(int year, float r)
+{
+    const auto& list = carCatalogue();
+    // Roughly how many of each are left: what was sold each year it was made, worn out along a curve that
+    // halves a year's cars by the time they are 12 (Americans scrapped a car at 10 to 14 in the 1950s).
+    std::vector<float> weight(list.size(), 0.0f);
+    float total = 0.0f;
+    const bool modern = year == 0 || year >= 1980;
+    if (year == 0)
+        year = 2026; // today
+    for (size_t i = 0; i < list.size(); ++i) {
+        const CarDesign& d = list[i];
+        if (d.madeFrom == 0)
+            continue;
+        for (int y = d.madeFrom; y <= std::min(d.madeTo, year); ++y) {
+            if (y >= 1943 && y <= 1945)
+                continue; // the war: no cars for sale
+            const float age = float(year - y);
+            const float made = d.madeFrom == 1941 && y > 1941 && y < 1946 ? 0.2f : 1.0f;
+            weight[i] += d.share * made / (1.0f + std::pow(age / 12.0f, 4.0f));
+        }
+        total += weight[i];
+    }
+    if (modern) {
+        // Today's cars, as the crime game mixes them, and one in a hundred somebody has kept.
+        static const float today[] = {5.0f, 4.0f, 1.9f, 3.2f, 2.3f, 0.3f, 1.4f, 1.1f};
+        const float old = total;
+        float now = 0.0f;
+        for (size_t i = 0; i < std::size(today) && i < list.size(); ++i)
+            now += today[i];
+        for (float& w : weight)
+            w *= old > 0.0f ? 0.01f * now / old : 0.0f;
+        for (size_t i = 0; i < std::size(today) && i < list.size(); ++i)
+            weight[i] = today[i];
+        total = now * (old > 0.0f ? 1.01f : 1.0f);
+    }
+    if (total <= 0.0f)
+        return -1;
+    float at = std::clamp(r, 0.0f, 0.9999f) * total;
+    int last = -1;
+    for (size_t i = 0; i < weight.size(); ++i) {
+        if (weight[i] <= 0.0f)
+            continue;
+        last = int(i);
+        if (at < weight[i])
+            return last;
+        at -= weight[i];
+    }
+    return last;
+}
+
 const std::vector<CarDesign>& carCatalogue()
 {
     static const std::vector<CarDesign> list = makeCatalogue();
@@ -4078,6 +4477,26 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+Livery serviceOf(const CarDesign& design) { return design.duty != Livery::None ? design.duty : design.livery; }
+
+int serviceCarModel(Livery service, int year)
+{
+    // The newest one on sale by then, or the oldest there is for the years before it.
+    int best = -1;
+    if (year > 0 && year < 1980) {
+        const auto& list = carCatalogue();
+        for (size_t i = 0; i < list.size(); ++i) {
+            if (list[i].duty != service)
+                continue;
+            const int from = list[i].madeFrom;
+            const int had = best < 0 ? 0 : list[size_t(best)].madeFrom;
+            if (best < 0 || (from <= year ? had > year || from > had : had > year && from < had))
+                best = int(i);
+        }
+    }
+    return best >= 0 ? best : carModelWithLivery(service);
+}
+
 CarSection CarShape::at(float z) const
 {
     if (sections.empty())
@@ -4804,10 +5223,19 @@ CarModelData buildCarModel(const CarDesign& d)
         out.seats = {d.driverHips, d.driverHips * glm::vec3(-1, 1, 1)};
         out.driverDoor.z = d.driverHips.z + 0.15f;
         out.exhausts.clear();
+        if (d.rearHips.y > 0.0f)
+            out.seats.insert(out.seats.end(), {d.rearHips, d.rearHips * glm::vec3(-1, 1, 1)});
+        if (d.tailpipe.y > 0.0f)
+            out.exhausts.push_back(d.tailpipe);
     }
+    out.paintedWheels = d.steelWheels;
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);
+    if (d.duty != Livery::None) {
+        out.hasLightBar = out.beacon = true;
+        out.lightBar = d.beacon;
+    }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
         markLampSides(*m);

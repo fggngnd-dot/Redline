@@ -37,6 +37,7 @@ class BodyView {
 public:
     float ringsX = 64.0f; // (no longer drawn: the cores are bars on the main HUD) kept for the stealth eye
     float statusTop = 160.0f; // where the status lines start, under the main HUD's bars (pixels at 1080p)
+    bool quiet = false;       // the time travel game: no "Day 1, 08:12" in the corner
     BodyView();
     ~BodyView();
 
