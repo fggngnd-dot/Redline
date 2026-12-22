@@ -24,6 +24,7 @@
 
 #include "Calendar.h"
 #include "Census.h"
+#include "Changes.h"
 #include "Routine.h"
 
 #include <cstdint>
@@ -60,6 +61,10 @@ public:
     ~LifeSystem();
 
     const Census& census() const { return *m_census; }
+    // How lives have moved on since the game began (life/Changes.h): saved, and applied by
+    // census().resident().
+    LifeChanges& changes() { return m_changes; }
+    const LifeChanges& changes() const { return m_changes; }
     const World& world() const { return m_world; }
 
     // The clock and the weather (call every step; cheap when nothing changes).
@@ -110,6 +115,7 @@ public:
 private:
     const World& m_world;
     std::unique_ptr<Census> m_census;
+    LifeChanges m_changes;
     double m_clock = 8.0;
     float m_dayOfYear = 172.0f;
     float m_rain = 0.0f;

@@ -227,6 +227,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
 
+# Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
+# leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
+add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)
+target_link_libraries(RedlineLifeChangesChecks PRIVATE RedlineGame)
+
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
 add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
@@ -292,3 +297,12 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # The time car's eras: 1920s and 1871 Shy Town built by the same generators
 add_executable(RedlineEraChecks EraChecks.cpp)
 target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
+
+# Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
+# white balance, lumens against measured street lighting, dying sodium cycle.
+add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)
+target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
+
+# The island's night sky glow grid (for the clouds): lamps by fixture + windows.
+add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
+target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)

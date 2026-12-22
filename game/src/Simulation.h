@@ -52,6 +52,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include "life/Changes.h"
 #include <utility>
 #include <optional>
 #include <vector>
@@ -265,6 +266,11 @@ public:
     // Returns how many came (-1: nobody lives near enough to be mourned).
     int stageMemorial(const glm::vec3& at, float yaw, bool vigil);
     const std::vector<uint32_t>& mourners() const { return m_mourners; }
+    // Living city L12 (life/Changes.h): tests and the dev menu: `resident`'s funeral now (killed
+    // a week ago if they weren't dead), family and friends outside the church. Returns how
+    // many came (-1: no church to hold it at).
+    int holdFuneral(uint32_t resident);
+    const std::vector<uint32_t>& funeralGoers() const { return m_funeralGoers; }
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -869,6 +875,12 @@ private:
     int m_revengeTries = 0;
     void stepRevenge();
     int startVigil(memory::Memorial& m);
+    void stepLives(double now, const glm::vec3& feet);
+    int startFuneral(const life::LifeChanges::Funeral& f);
+    std::vector<uint32_t> m_funeralGoers;
+    uint32_t m_funeralFor = 0;
+    bool m_funeralForced = false;
+    float m_livesTick = 0.0f;
     bool m_vigilForced = false; // (staged: stays till the dev/test moves on)
     bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step

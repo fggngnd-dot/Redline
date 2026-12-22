@@ -337,7 +337,7 @@ def main():
         if is_head:
             # The red of the lips only (the lips faces reach a little onto the skin around them).
             my0 = float((mouth - centre) @ yax / E)
-            lipm = lipm * np.clip((0.15 - (hy - my0)) * 30, 0, 1) * np.clip((hy - my0 + 0.22) * 30, 0, 1) * np.clip((0.46 - ax) * 25, 0, 1)
+            lipm = lipm * np.clip((0.13 - (hy - my0)) * 30, 0, 1) * np.clip((hy - my0 + 0.18) * 30, 0, 1) * np.clip((0.4 - ax) * 25, 0, 1)
             # Forehead lines: three soft grooves across the forehead.
             fh = (hy > 0.55) * (hy < 1.9) * (ax < 1.05) * front
             for i, yl in enumerate((0.95, 1.2, 1.45)):
@@ -387,11 +387,16 @@ def main():
             # Paint masks.
             brow = np.zeros(n)
             for s in (-1, 1):
+                # Two brows, never one band: each starts over the inner corner of
+                # its eye (a clear gap over the nose, ~1.5 cm), is fullest at the
+                # head, arches a little past the pupil and thins to a fine tail
+                # just past the outer corner (real brows, about 1 cm tall).
                 bx = hx * s
-                curve = 0.42 + 0.1 * np.exp(-((bx - 0.6) / 0.35) ** 2) - 0.1 * np.clip(bx - 0.85, 0, 1)
-                thick = 0.12 - 0.05 * np.clip((bx - 0.3) / 0.7, 0, 1)
-                along = np.clip(1 - np.abs(bx - 0.55) / 0.62, 0, 1) ** 0.6
-                brow += (bx > -0.1) * along * gauss(hy - curve, thick) * front
+                curve = 0.40 + 0.08 * np.exp(-((bx - 0.68) / 0.3) ** 2) - 0.14 * np.clip(bx - 0.88, 0, 1)
+                thick = 0.075 - 0.04 * np.clip((bx - 0.25) / 0.75, 0, 1)
+                head_in = np.clip((bx - 0.12) / 0.1, 0, 1) ** 1.5
+                tail = np.clip((1.04 - bx) / 0.16, 0, 1)
+                brow += head_in * tail * gauss(hy - curve, thick) * front
             # The scar cuts the brow.
             attrs["brow"] = np.clip(brow, 0, 1) * (1 - np.clip(scar * 3, 0, 1)) * spec["brows"]["density"]
             # Beard area: jaw, chin, upper lip, cheeks below the cheekbones, upper neck.
@@ -548,13 +553,14 @@ def main():
         col = mix(frk, col, [c * 0.7 for c in tone])
         col = mix(math("MULTIPLY", attr("under"), 0.35), col, (tone[0] * 0.62, tone[1] * 0.5, tone[2] * 0.55))
         # Lips: muted rose-brown, darker at the line.
-        col = mix(math("MULTIPLY", attr("lips"), 0.7), col, (tone[0] * 0.8, tone[1] * 0.5, tone[2] * 0.52))
+        # (A man's lips are barely redder than his skin: a little rosier and darker.)
+        col = mix(math("MULTIPLY", attr("lips"), 0.5), col, (tone[0] * 0.86, tone[1] * 0.62, tone[2] * 0.6))
         col = mix(math("MULTIPLY", attr("lid"), 0.1), col, (tone[0] * 0.8, tone[1] * 0.62, tone[2] * 0.66))
         # Beard shadow and stubble dots.
         bd = spec["beard"]
         beard = attr("beard")
         col = mix(math("MULTIPLY", beard, bd["shadow"] * 0.5), col, (tone[0] * 0.55, tone[1] * 0.55, tone[2] * 0.62))
-        dots = math("LESS_THAN", voronoi(2600), 0.32)
+        dots = math("MAXIMUM", math("LESS_THAN", voronoi(4200), 0.3), math("LESS_THAN", voronoi(3100, stretch=(1.0, 2.2, 1.0)), 0.22))
         col = mix(math("MULTIPLY", math("MULTIPLY", dots, beard), bd["stubble"]), col, tuple(bd["colour"]))
         # Eyebrows: hair streaks running along the brow.
         brow = attr("brow")
