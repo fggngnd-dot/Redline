@@ -272,14 +272,16 @@ def fit_hinges(c, M):
     B = M["body"]
     for k in ("hood", "trunk"):   # anything mounted on a lid's outside (a plate, a mascot, a lamp) goes up with it
         if k not in M or not M[k].ch or abs(c.hinge.get(k, {}).get("axis", [1, 0, 0])[2]) > .5: continue
-        L = np.concatenate([ch[0] for ch in M[k].ch]); LN = np.concatenate([ch[1] for ch in M[k].ch]); T = cKDTree(L); keep = []
-        for ch in B.ch:
-            Q = ch[0]
-            if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .6:
-                d, i = T.query(Q)
-                if (d < .06).all() and Q[:, 2].min() > L[:, 2].min() - .01 and Q[:, 2].max() < L[:, 2].max() + .01 and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.004).all(): M[k].ch.append(ch); continue
-            keep.append(ch)
-        B.ch = keep
+        L = np.concatenate([ch[0] for ch in M[k].ch]); LN = np.concatenate([ch[1] for ch in M[k].ch]); T = cKDTree(L)
+        for src in [M[n] for n in ("body", "lone") if n in M]:
+            keep = []
+            for ch in src.ch:
+                Q = ch[0]
+                if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .6:
+                    d, i = T.query(Q)
+                    if (d < .06).all() and Q[:, 2].min() > L[:, 2].min() - .035 and Q[:, 2].max() < L[:, 2].max() + .035 and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.004).all(): M[k].ch.append(ch); continue
+                keep.append(ch)
+            src.ch = keep
     for nm, h in c.hinge.items():
         ax = np.array(h["axis"], float)
         if nm == "steering" or abs(ax[2]) > .5 or "slide" in h: continue
@@ -314,14 +316,16 @@ def fit_hinges(c, M):
                     Q[m, 2] = lim[m]
             # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
             # overhangs the door, the shell and card tuck under it, they don't run up behind it)
-            xm = np.full(len(yb), -9.); np.maximum.at(xm, bi, P[:, 0]); S_ = P[P[:, 0] > xm[bi] - .015]   # the outer skin: the outermost layer at each height
+            S_ = P[P[:, 0] > xs(P[:, 1]) - .015]
             if len(S_):
                 zb = np.arange(P[:, 2].min(), P[:, 2].max() + .02, .02); sb = np.clip(np.searchsorted(zb, S_[:, 2]) - 1, 0, len(zb) - 1)
                 top = np.full(len(zb), -9.); bot = np.full(len(zb), 9.); np.maximum.at(top, sb, S_[:, 1]); np.minimum.at(bot, sb, S_[:, 1])
                 for p in ps:
                     for ch in p.ch:
                         Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9)
-                        y2 = np.clip(Q[:, 1], bot[b] + .004, top[b] - .004); Q[:, 1] = np.where(inner & (np.abs(y2 - Q[:, 1]) < .03), y2, Q[:, 1])   # a tuck, never a reshaping
+                        y2 = np.clip(Q[:, 1], bot[b] + .004, top[b] - .004); arch = np.zeros(len(Q), bool)
+                        for zw, Rw, xw, tw_ in ((c.S['zf'], c.S['R'], c.S['trf'] / 2, c.S['tw']), (c.S['zr'], c.S.get('Rr', c.S['R']), c.S['trr'] / 2, c.S.get('twr', c.S['tw']))): arch |= (np.hypot(Q[:, 2] - zw, y2 - Rw) < Rw + .13) & (np.abs(Q[:, 0] - xw) < tw_ / 2 + .05)   # never pulled down into a tyre's path
+                        Q[:, 1] = np.where(inner & ~arch, y2, Q[:, 1])
         else:   # hood or trunk about a cross axis
             pz = h["pivot"][2]; s_ = 1. if P[:, 2].mean() > pz else -1.
             ez = P[:, 2].min() if s_ > 0 else P[:, 2].max(); edge = P[np.abs(P[:, 2] - ez) < .06]

@@ -278,7 +278,7 @@ def cabin(w, S, fine=True):
     for m_, l in ((mk, top), (~mk, lkf)): Surf(g.P, g.N, g.T[m_]).put(p, l)
     g.back(p, DARK, -.006); nz = np.array([0, .18, -1.]) if D != "modern" else np.array([0, .3, -1.]); zf_ = zd - {"round": .060, "flat": .018, "pad": .036, "modern": .098}[D]; gy = dy + {"round": -.045, "flat": -.07, "pad": -.10, "modern": .02}[D]
     gs = C.get("gauges", "two"); fc, ink = C.get("gface", (.03, .03, .035)), C.get("gink", (.9, .9, .85)); mp = [0, 20, 40, 60, 80, 100, 120]
-    if gs != "screen": box(p, (hx, gy, zf_ + .012), (.21 if gs != "center" else .001, .062, .012), C.get("gpanel", face), frame(nz), .008)
+    if gs != "screen": box(p, (hx, gy, zf_ + .012), (min(.21, w - hx - .11) if gs != "center" else .001, .062, .012), C.get("gpanel", face), frame(nz), .008)
     if gs == "two": [gauge(p, (hx + dx, gy, zf_ - .002), nz, .050, l, needle=nd, face=fc, ink=ink, fine=fine) for dx, l, nd in ((.062, [0, 1, 2, 3, 4, 5, 6, 7, 8], .10), (-.062, mp + [140, 160], .02))]; [gauge(p, (hx - .175 - .075 * i, gy + .005, zf_), nz, .026, l, (200, -20), nd, fc, ink, fine=fine) for i, (l, nd) in enumerate(((["E", "", "F"], .7), (["C", "", "H"], .5), ([0, 50, 100], .6)))]
     elif gs == "one": gauge(p, (hx, gy, zf_ - .002), nz, .066, mp, needle=.0, face=fc, ink=ink, fine=fine); [gauge(p, (hx + s_ * .125, gy - .005, zf_), nz, .032, l, (200, -20), nd, fc, ink, fine=fine) for s_, l, nd in ((1, ["E", "", "F"], .6), (-1, ["C", "", "H"], .5))]
     elif gs == "strip":  # a long horizontal speedometer
