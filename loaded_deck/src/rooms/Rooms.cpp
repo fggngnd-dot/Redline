@@ -332,6 +332,11 @@ bool Rooms::update(float dt, const redline::Window& w, const Stage& ship, Night&
     } else
         m_dark = std::max(0.0f, m_dark - dt * 1.6f);
 
+    if (m_in == Den && !m_leaving && night.hour > kDenShuts && (!m_sitting || room.mayLeave())) {
+        m_sitting = false;
+        m_leaving = true;
+        night.say("\"That's the night. Out by ones and twos, and nobody runs.\"", 6.0f);
+    }
     const size_t heard = night.cues.size();
     if (m_sitting) {
         m_lean = std::min(1.0f, m_lean + dt * 1.8f);

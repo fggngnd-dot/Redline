@@ -12,21 +12,10 @@ Two rooms ashore with a game on the floor of each. Both games are the ones in
 | `src/rooms/Kneel.h` | People sitting on the floor, reaching for things |
 | `assets/sounds/den/` | Recordings, CC0; see `CREDITS.md` there |
 
-## Putting them in
+## How they fit in
 
-`rooms-wiring.patch`, next to this file, is everything outside `src/rooms/` that isn't committed:
-
-    git apply --3way loaded_deck/docs/rooms-wiring.patch
-
-Delete the patch once it's in. What it does:
-
-- `main.cpp`: loads `tokyo_kit.gltf`, asks for the doors in the street, runs and draws the room
-  you're in, and skips drawing the city meanwhile, since neither room has a window you can see out of.
-  "The arches" goes on the map. A new night starts both rooms afresh.
-- `Soundscape`: what you hear indoors. Without it the street's rain plays in the vault.
-
-`People` is already changed on the branch: six outfits, the `Mat...` ones, for people sitting on mats without shoes.
-They go last in the list because `lookOf` counts on it (`d >= Dress::MatShirt`).
+`People`'s six `Mat...` outfits, for people sitting on mats without shoes, go last in the list because
+`lookOf` counts on it (`d >= Dress::MatShirt`).
 
 A room is drawn 300 m above its own door, inside a closed box. The streamed city stays loaded round the
 door, and nothing outside shows.
@@ -34,7 +23,7 @@ door, and nothing outside shows.
 ## The den
 
 - The door is in a railway pier near the timetable's `den`. It opens at nine and shuts at three; before
-  that nobody answers. E knocks.
+  that nobody answers. E knocks. If you're inside at three, they see you out once your money is settled.
 - Point at the left half of the screen for cho (even), the right half for han (odd). Click bets the marker you hold,
   right click takes it back, Space says you're ready. You can't get up while money is down.
 - The most you may bet on a throw is 100,000 yen, 300,000 after midnight.
@@ -70,8 +59,8 @@ Played by script:
     --lender --hour 21.5 --play "W=2.0;F;wait=1.5;turn=-60;W=0.55;E;wait=3;click=0.44,0.6;Space;wait=8;2"
 
 These, the way out of both rooms, knocking before nine, trying to get up with money down and betting more
-than you hold have all been run on the merged game. Losing more than you hold, the 27:00 closing, a new night begun from
-inside a room and a real mouse have not. Nobody has listened to the sound yet: the runs are silent.
+than you hold have all been run on the merged game. The 27:00 closing
+and a new night begun from inside a room run too. A real mouse has not. Nobody has listened to the sound yet: the runs are silent.
 
 ## Cost
 
