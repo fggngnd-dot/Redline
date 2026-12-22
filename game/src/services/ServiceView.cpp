@@ -49,6 +49,12 @@ glm::vec2 lightBarWash(float time, int unit, float darkness)
     return t < 0.5f ? glm::vec2(w, 0.0f) : glm::vec2(0.0f, w);
 }
 
+float beaconTurn(float time, int unit)
+{
+    // 45 turns a minute with two lamps: 90 flashes a minute from any one spot.
+    return std::fmod(time * 0.75f + float(unit) * 0.37f, 1.0f) * 2.0f * kPi;
+}
+
 ServiceView::ServiceView()
 {
     {
@@ -160,6 +166,34 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     if (!md.beacons[0].empty() && !md.beacons[1].empty()) { // modelled: its unlit lenses are part of the car
         bar.leftOn = upload(md.beacons[0]);
         bar.rightOn = upload(md.beacons[1]);
+        return m_bars.emplace(model, std::move(bar)).first->second;
+    }
+    if (md.beacon) {
+        // One red beacon: the glass lit through, and the two lamps back to back that turn inside it, seen as
+        // two bright patches going round. (The unlit dome is the car model's own.) About the dome's axis.
+        auto dome = [](float from, float to, float grow, const glm::vec3& colour, MeshBuilder& mb) {
+            static const glm::vec2 kProfile[] = {{0.0890f, 0.046f}, {0.0890f, 0.105f}, {0.0815f, 0.141f}, {0.0635f, 0.167f}, {0.0350f, 0.1815f}, {0.0f, 0.1855f}};
+            const int n = std::max(3, int((to - from) / 0.16f));
+            for (size_t k = 0; k + 1 < std::size(kProfile); ++k)
+                for (int i = 0; i < n; ++i) {
+                    glm::vec3 p[4];
+                    const auto base = uint32_t(mb.vertexCount());
+                    for (int c = 0; c < 4; ++c) {
+                        const glm::vec2 q = kProfile[k + size_t(c / 2)];
+                        const float a = from + (to - from) * float(i + (c == 1 || c == 2 ? 1 : 0)) / float(n);
+                        p[c] = {std::sin(a) * (q.x + grow), q.y, std::cos(a) * (q.x + grow)};
+                        mb.vertex(Vertex{p[c], glm::normalize(glm::vec3(std::sin(a), 0.35f, std::cos(a))), colour, float(Material::Emissive), {0.0f, 0.0f}, -1.0f});
+                    }
+                    mb.addTriangle(base, base + 1, base + 2);
+                    mb.addTriangle(base, base + 2, base + 3);
+                }
+        };
+        MeshBuilder glass, beams;
+        dome(0.0f, 2.0f * kPi, 0.0f, {0.34f, 0.010f, 0.006f}, glass);
+        for (float side : {0.0f, kPi})
+            dome(side - 0.42f, side + 0.42f, 0.002f, {1.0f, 0.10f, 0.05f}, beams);
+        bar.leftOn = upload(glass.data());
+        bar.rightOn = upload(beams.data());
         return m_bars.emplace(model, std::move(bar)).first->second;
     }
     bar.leftOn = lens(true, left, true);
@@ -302,6 +336,27 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             continue;
         const LightBar& bar = lightBar(sim, a->model);
         const glm::mat3 r = glm::mat3_cast(rot);
+        if (sim.carModels()[size_t(a->model)].beacon) {
+            if (!a->lightsOn)
+                continue;
+            const glm::vec3 foot = pos + r * sim.carModels()[size_t(a->model)].lightBar;
+            const float turn = beaconTurn(time, a->unit);
+            const glm::mat3 aim = r * yawMat(turn);
+            out.push_back({bar.leftOn.get(), r, foot});
+            out.push_back({bar.rightOn.get(), aim, foot});
+            const float strength = (0.1f + 0.9f * std::clamp(darkness, 0.0f, 1.0f)) * policeLightStrength;
+            if (lights && strength > 0.01f && glm::length(pos - viewPos) < 260.0f) {
+                // Its two beams sweep the street: steady light that goes round, not a flash.
+                for (float side : {1.0f, -1.0f}) {
+                    redline::LocalLight glow;
+                    glow.radius = kLightBarWashRadius;
+                    glow.position = foot + glm::vec3(0.0f, 1.1f, 0.0f) + aim * glm::vec3(0.0f, 0.0f, side * 1.5f);
+                    glow.color = glm::vec3(1.0f, 0.05f, 0.03f) * (0.4f * kLightBarWashPower * strength);
+                    lights->push_back(glow);
+                }
+            }
+            continue;
+        }
         bool left = false, right = false;
         if (a->lightsOn) {
             // Alternating double flashes, each unit on its own beat.
@@ -475,10 +530,11 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
             continue;
         SirenSource s;
         s.position = a->car ? a->car->current.position : a->position;
-        const Livery l = carCatalogue()[size_t(a->model)].livery;
+        const Livery l = serviceOf(carCatalogue()[size_t(a->model)]);
         if (armyLivery(l))
             continue; // the National Guard's trucks run without sirens: just the engines
-        s.kind = l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
+        // A 1950s car has a mechanical siren that winds up and down, as fire engines still do.
+        s.kind = sim.carModels()[size_t(a->model)].beacon ? 2 : l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
         s.id = a->unit;
         out.push_back(s);
     }

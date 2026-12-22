@@ -1,0 +1,13 @@
+{
+ "id": "cumbia_lago",
+ "title": "Cumbia del Lago",
+ "artist": "Los Primos del Muelle",
+ "station": "pachanga",
+ "length": 181.55,
+ "intro": 10.0,
+ "outro": 170.0,
+ "bpm": 96,
+ "energy": 2,
+ "loudness": -15.5,
+ "licence": "Original (Redline). Played on CC0 and public-domain recordings of real instruments (stations/CREDITS.md)"
+}
