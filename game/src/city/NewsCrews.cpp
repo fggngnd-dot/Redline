@@ -695,9 +695,26 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             faceTo(*p, c.cameraSpot);
             doing(*p, Pedestrian::Action::Work, motion::Activity::ReportLive);
             if (!live && j.time > 8.0f) {
-                if (c.liveShots == j.count)
+                if (c.liveShots == j.count) {
                     std::printf("[city] %s %u: no live shot: the reporter %.1f m off the mark, camera %s, link %s\n", crewName(c.kind), c.id,
                                 double(glm::length(flat(p->position) - c.reporterSpot)), cameraUp ? "up" : "not up", linked ? "up" : "down");
+                    // Something's sitting on the mark (a car up on the sidewalk after a crash, a
+                    // van unloading): twice and they move the shot along the kerb, a few metres one
+                    // way and then the other, and the photographer sets the sticks up again there.
+                    if (++c.missedShots % 2 == 0) {
+                        const int tries = c.missedShots / 2;
+                        const glm::vec2 shift = toReporter * (4.5f * float(tries) * (tries % 2 ? 1.0f : -1.0f)); // (the mark ends up 4.5 m one way, then 4.5 m the other, then 9 m...)
+                        c.reporterSpot += shift;
+                        c.cameraSpot += shift;
+                        c.tripod = false;
+                        for (Crew::Job& o : c.jobs)
+                            if (o.stage == OnSticks || o.stage == SetSticks || o.stage == BackToSticks) {
+                                o.stage = BackToSticks;
+                                o.time = 0.0f;
+                            }
+                        std::printf("[city] %s %u: the shot moved %.1f m along the kerb\n", crewName(c.kind), c.id, double(glm::length(shift)));
+                    }
+                }
                 next(Writing);
             }
             break;
