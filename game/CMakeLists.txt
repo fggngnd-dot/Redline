@@ -480,6 +480,8 @@ add_library(RedlineGame STATIC
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
     # The minimap and the full-screen map
+    src/map/MapFog.cpp
+    src/map/MapFog.h
     src/map/MapGeometry.cpp
     src/map/MapGeometry.h
     src/map/MapPainter.cpp
@@ -489,6 +491,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/map/MapScreen.cpp
+    src/map/MapStyle.h
     src/roads/LandRouter.cpp
     src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
