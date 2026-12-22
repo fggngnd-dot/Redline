@@ -440,6 +440,8 @@ public:
     int rigCount() const { return int(m_rigs.size()); }
 
     int maxPeople = 120;
+    // How much fuller than the population table the sidewalks are (old Shy Town: a city that walked).
+    float crowdBoost = 1.0f;
     // The living city (life/Life.h): when set, the people who spawn are residents whose day puts
     // them right there right now, and how full the sidewalks are comes from their days too.
     life::LifeSystem* life = nullptr;

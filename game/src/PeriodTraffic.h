@@ -53,6 +53,9 @@ void periodMovers(const World& world, glm::vec2 centre, float radius, double sec
 // Half its size, horse included: a box centred over position + (0, half.y, 0) + forward * offset.
 glm::vec3 periodHalfExtents(PeriodKind kind, float* forwardOffset = nullptr);
 
+// Where a 1920s traffic officer stands: the middle of each downtown crossing on a car line (Shy Town, 1915-1949).
+std::vector<glm::vec2> trafficPosts(const World& world, glm::vec2 centre, float radius);
+
 class PeriodTraffic {
 public:
     void load(); // the meshes (needs the renderer)

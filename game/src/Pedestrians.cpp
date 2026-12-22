@@ -672,7 +672,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         for (const auto& o : m_people)
             if (o->resident)
                 activeResidents.push_back(o->resident);
-    const float busy = std::clamp(w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
+    const float busy = std::clamp((w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f)) * crowdBoost, 0.04f, 1.0f);
     const int target = std::max(2, int(float(maxPeople) * busy));
     // (People sitting in the traffic don't count: they come with their cars.)
     int seated = 0;

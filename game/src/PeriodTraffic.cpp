@@ -39,12 +39,12 @@ bool pickKind(const World& w, bool railLine, uint64_t h, PeriodKind& kind, uint3
     const int year = w.settings().year;
     paint = uint32_t(r.next());
     if (railLine) {
-        if (!r.chance(year < 1890 ? 0.18f : 0.26f))
+        if (!r.chance(year < 1890 ? 0.26f : 0.4f))
             return false;
         kind = trolleyWireIn(year) ? PeriodKind::Streetcar : PeriodKind::HorseCar;
         return true;
     }
-    if (!r.chance(year < 1900 ? 0.2f : 0.3f))
+    if (!r.chance(year < 1900 ? 0.34f : 0.46f))
         return false;
     const float u = r.unit();
     if (year < 1900)
@@ -118,10 +118,15 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                 // Right-hand traffic: along X the +across side heads +X; along Z the -across side heads +Z.
                 const float across = mid + (alongX ? 1.0f : -1.0f) * float(dir) * (rail ? 1.7f : lane);
                 const float yaw = alongX ? (dir > 0 ? kPi * 0.5f : -kPi * 0.5f) : (dir > 0 ? 0.0f : kPi);
-                for (int b = b0; b <= b1; ++b) {
+                // A block can hold a queue: up to three motor cars nose to tail, two horse teams, one streetcar.
+                const int queue = rail ? 1 : s.year < 1900 ? 2 : 3;
+                const float spacing = s.year < 1900 ? 12.5f : 10.0f;
+                for (int b = b0; b <= b1; ++b)
+                    for (int q = 0; q < queue; ++q) {
                     // The slot standing at block b this turn: its own number stays with it as it goes.
                     const int64_t slot = int64_t(b) - int64_t(dir) * turn;
-                    const uint64_t h = hashOf(s.seed, 0x7e41, uint64_t(axis), legacyBlock(line), uint64_t(dir + 1), uint64_t(slot));
+                    const uint64_t lead = hashOf(s.seed, 0x7e41, uint64_t(axis), legacyBlock(line), uint64_t(dir + 1), uint64_t(slot));
+                    const uint64_t h = q == 0 ? lead : hashOf(s.seed, 0x7e42, uint64_t(axis), legacyBlock(line), uint64_t(dir + 1), uint64_t(slot), uint64_t(q));
                     PeriodMover m;
                     if (!pickKind(w, rail, h, m.kind, m.paint))
                         continue;
@@ -129,10 +134,11 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                     if (!roadAt(w, alongX, b, line) || !roadAt(w, alongX, next, line))
                         continue;
                     // Off the line a little each: not all at once.
-                    const float wait = float(h >> 40 & 0xFF) / 255.0f * 1.8f;
+                    // (a queue moves off front first, each a beat after the one ahead)
+                    const float wait = float(lead >> 40 & 0xFF) / 255.0f * 1.2f + float(q) * 0.7f;
                     const float f = std::clamp((u - wait) / move, 0.0f, 1.0f);
                     const float e = f * f * (3.0f - 2.0f * f);
-                    const float rest = oa + float(b) * pitch + rw + size * 0.5f;
+                    const float rest = oa + float(b) * pitch + rw + size * 0.5f - float(dir) * float(q) * spacing;
                     const float a = rest + float(dir) * e * pitch;
                     m.position = alongX ? glm::vec3(a, 0.0f, across) : glm::vec3(across, 0.0f, a);
                     const glm::vec2 p(m.position.x, m.position.z);
@@ -144,7 +150,7 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                     m.travelled = float(dir) * a;
                     m.id = h | 1u;
                     out.push_back(m);
-                }
+                    }
             }
         }
     }
@@ -161,7 +167,7 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
             kerbSlotsForBlock(w, bx, bz, slots);
             for (const ParkedSlot& slot : slots) {
                 Random r(slot.id);
-                if (!r.chance(0.55f))
+                if (!r.chance(0.86f)) // downtown kerbs of the 1920s: parked nose to tail
                     continue;
                 const glm::vec2 p(slot.position.x, slot.position.z);
                 if (glm::dot(p - centre, p - centre) > parkReach * parkReach)
@@ -177,6 +183,29 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                 out.push_back(m);
             }
         }
+}
+
+std::vector<glm::vec2> trafficPosts(const World& world, glm::vec2 centre, float radius)
+{
+    std::vector<glm::vec2> out;
+    const WorldSettings& s = world.settings();
+    if (!periodStreetLife(world) || s.year < 1915)
+        return out;
+    const float pitch = world.pitch(), rw = world.roadWidth();
+    const glm::vec2 o = world.origin();
+    const int x0 = world.blockX(centre.x - radius), x1 = world.blockX(centre.x + radius) + 1;
+    const int z0 = world.blockZ(centre.y - radius), z1 = world.blockZ(centre.y + radius) + 1;
+    for (int lz = z0; lz <= z1; ++lz)
+        for (int lx = x0; lx <= x1; ++lx) {
+            if (!streetcarLine(world, true, lz) && !streetcarLine(world, false, lx))
+                continue;
+            const glm::vec2 c(o.x + float(lx) * pitch + rw * 0.5f, o.y + float(lz) * pitch + rw * 0.5f);
+            if (glm::length(c - centre) > radius || world.density(c) < 0.55f)
+                continue;
+            if (roadAt(world, true, lx, lz) && roadAt(world, true, lx - 1, lz) && roadAt(world, false, lz, lx) && roadAt(world, false, lz - 1, lx))
+                out.push_back(c);
+        }
+    return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -573,10 +602,44 @@ glm::vec3 paintOf(PeriodKind k, uint32_t pick)
 
 } // namespace
 
+// A 1920s traffic officer on his stand in the middle of a crossing: a round white-painted box, a dark
+// blue tunic belted, buttons and badge, white gloves, a peaked cap; arms out along +-X to hold one street
+// and wave the other on. Our own figure, after period photographs of downtown traffic police.
+redline::MeshData trafficOfficer()
+{
+    MeshBuilder mb;
+    const glm::vec3 blue{0.05f, 0.06f, 0.11f}, skin{0.55f, 0.4f, 0.32f}, glove{0.85f, 0.85f, 0.82f}, brass{0.55f, 0.43f, 0.16f};
+    mb.cylinder({0, 0, 0}, 0.36f, 0.32f, glm::vec3(0.82f, 0.8f, 0.74f), Material::Plain, 20); // (narrow: the cars pass close by)
+    mb.cylinder({0, 0.32f, 0}, 0.4f, 0.04f, glm::vec3(0.12f), Material::Plain, 20);
+    const glm::vec3 f{0, 0.36f, 0}; // his feet
+    for (const float x : {-0.1f, 0.1f}) {
+        tube(mb, f + glm::vec3(x, 0.05f, 0.0f), f + glm::vec3(x, 0.88f, 0.0f), 0.075f, blue, Material::Plain, 8);
+        mb.ellipsoid(f + glm::vec3(x, 0.05f, 0.06f), {0.06f, 0.05f, 0.13f}, kBlack, Material::Plain, 8, 5); // boots
+    }
+    mb.loft({{f + glm::vec3(0, 0.82f, 0), 0.2f, 0.13f, blue}, {f + glm::vec3(0, 1.1f, 0), 0.19f, 0.12f, blue}, {f + glm::vec3(0, 1.38f, 0), 0.22f, 0.13f, blue},
+             {f + glm::vec3(0, 1.46f, 0), 0.08f, 0.07f, blue}},
+            {1, 0, 0}, {0, 0, 1}, 12, Material::Plain);
+    mb.loft({{f + glm::vec3(0, 1.0f, 0), 0.205f, 0.135f, kBlack}, {f + glm::vec3(0, 1.06f, 0), 0.205f, 0.135f, kBlack}}, {1, 0, 0}, {0, 0, 1}, 12,
+            Material::Plain, false, false); // the belt
+    for (int i = 0; i < 4; ++i) // brass buttons down the front, the star on his chest
+        mb.ellipsoid(f + glm::vec3(0, 1.12f + float(i) * 0.08f, 0.13f), glm::vec3(0.013f), brass, Material::Metal, 6, 4);
+    mb.ellipsoid(f + glm::vec3(-0.1f, 1.3f, 0.125f), {0.03f, 0.03f, 0.01f}, brass, Material::Metal, 6, 4);
+    mb.ellipsoid(f + glm::vec3(0, 1.58f, 0.01f), {0.085f, 0.11f, 0.1f}, skin, Material::Skin, 10, 8);
+    mb.cylinder(f + glm::vec3(0, 1.66f, -0.005f), 0.105f, 0.1f, blue, Material::Plain, 14); // the cap, its peak and band
+    mb.cylinder(f + glm::vec3(0, 1.7f, -0.005f), 0.11f, 0.012f, kBlack, Material::Plain, 14);
+    mb.box(f + glm::vec3(-0.08f, 1.665f, 0.07f), f + glm::vec3(0.08f, 1.675f, 0.16f), kBlack, Material::Plain);
+    for (const float x : {-1.0f, 1.0f}) { // both arms straight out, gloved palms forward
+        tube(mb, f + glm::vec3(x * 0.2f, 1.38f, 0), f + glm::vec3(x * 0.72f, 1.42f, 0.02f), 0.05f, blue, Material::Plain, 8);
+        mb.ellipsoid(f + glm::vec3(x * 0.8f, 1.43f, 0.03f), {0.06f, 0.07f, 0.03f}, glove, Material::Plain, 8, 5);
+    }
+    return std::move(mb.data());
+}
+
 struct PeriodTraffic::Meshes {
     std::array<std::unique_ptr<redline::Mesh>, size_t(PeriodKind::Count)> body;
     std::unique_ptr<redline::Mesh> wheelWood, wheelRubber;
     std::array<std::unique_ptr<redline::Mesh>, 3> horse, leg;
+    std::unique_ptr<redline::Mesh> officer;
 };
 
 void PeriodTraffic::load()
@@ -611,6 +674,7 @@ void PeriodTraffic::load()
         m->horse[i] = up(horseBody(coats[i], manes[i]));
         m->leg[i] = up(horseLeg(coats[i]));
     }
+    m->officer = up(trafficOfficer());
     m_meshes = m;
 }
 
@@ -708,6 +772,17 @@ void PeriodTraffic::draw(const World& world, glm::vec3 focus, double seconds, bo
             leg.position = at + r * kHips[i];
             out.push_back(leg);
         }
+    }
+    // 1920s downtown: an officer on his stand where two car lines cross, arms out along the street he holds.
+    const float T = cycleSeconds(world.settings().year);
+    const bool xMoving = std::fmod(seconds, double(T)) < double(T) * 0.5;
+    for (const glm::vec2 c : trafficPosts(world, {focus.x, focus.z}, 260.0f)) {
+        redline::MeshInstance cop;
+        cop.mesh = ms.officer.get();
+        // Side-on to the moving street: his arms point along it, his front holds the other.
+        cop.rotation = glm::mat3_cast(glm::angleAxis(xMoving ? 0.0f : kPi * 0.5f, glm::vec3(0, 1, 0)));
+        cop.position = {c.x, world.groundHeight(c), c.y};
+        out.push_back(cop);
     }
 }
 

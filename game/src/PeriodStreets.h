@@ -37,5 +37,8 @@ void streetcarStreet(redline::MeshBuilder& mb, const World& world, bool alongX, 
 // base: on the ground; `along`: the way the wagon faces (unit, level).
 void hitchingPost(redline::MeshBuilder& mb, const glm::vec3& base);
 void parkedWagon(redline::MeshBuilder& mb, const glm::vec3& base, const glm::vec3& along, uint64_t seed);
+// Goods out on the sidewalk by a shop's wall in a past year: barrels, crates, sacks, a stack of baskets,
+// in the 1920s now and then a newsstand with its papers. base: on the walk; along: the wall's way (unit).
+void sidewalkGoods(redline::MeshBuilder& mb, const glm::vec3& base, const glm::vec3& along, uint64_t seed, int year);
 
 } // namespace sandbox

@@ -560,6 +560,24 @@ void streetLife()
     std::vector<PeriodMover> m;
     periodMovers(*now, c, 400.0f, 100.0, m);
     check(m.empty(), "none today", double(m.size()));
+    {
+        const auto posts = trafficPosts(*twenties, c, 2000.0f);
+        int inCar = 0;
+        for (double t : {3.0, 19.5, 40.0}) {
+            periodMovers(*twenties, c, 2000.0f, t, m);
+            for (const PeriodMover& a : m)
+                for (const glm::vec2 p : posts) { // the stand (0.4 m) clear of every body going by
+                    float fwd = 0.0f;
+                    const glm::vec3 h = periodHalfExtents(a.kind, &fwd);
+                    const glm::vec2 d = p - glm::vec2(a.position.x, a.position.z), ax(std::sin(a.yaw), std::cos(a.yaw)), side(ax.y, -ax.x);
+                    inCar += std::abs(glm::dot(d, ax) - fwd) < h.z + 0.4f && std::abs(glm::dot(d, side)) < h.x + 0.4f;
+                }
+        }
+        std::printf("    first post %.0f %.0f\n", posts.empty() ? 0.0 : double(posts[0].x), posts.empty() ? 0.0 : double(posts[0].y));
+        check(posts.size() >= 3 && trafficPosts(*fire, c, 2000.0f).empty() && trafficPosts(*now, c, 2000.0f).empty(),
+              "1926: officers directing traffic at the busy crossings (none in 1871 or today)", double(posts.size()));
+        check(inCar == 0, "and nothing drives through one", inCar);
+    }
     for (const auto& w : {twenties, fire}) {
         const int year = w->settings().year;
         std::array<int, size_t(PeriodKind::Count)> kinds{};

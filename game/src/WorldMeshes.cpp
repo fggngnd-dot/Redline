@@ -1836,7 +1836,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
 
 // ---- Blocks -------------------------------------------------------------------
 
-void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes, bool gas)
+void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes, bool gas, int year)
 {
     struct Edge { glm::vec3 start, dir, out; float length; };
     const Edge edges[] = {
@@ -1863,6 +1863,11 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bo
                 tree(mb, treeBase, rng, false);
             }
         }
+        // A past year's shops put their goods out on the walk: barrels, crates, sacks, produce, a newsstand.
+        if (year != 0 && year < 1960 && b.density > 0.25f && b.district >= 0) // (Shy Town; Springfield dresses its own)
+            for (float t = 3.0f; t < e.length - 5.0f; t += rng.range(6.0f, 13.0f))
+                if (rng.chance(0.4f))
+                    sidewalkGoods(mb, e.start + e.dir * t - e.out * 4.0f, e.dir, rng.next(), year);
         if (!gas)
             continue;
         // The horse city: hitching posts along the kerb, and a wagon left by some of them.
@@ -1891,7 +1896,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
     if (!far)
-        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights); // any town's past year
+        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights, s.year); // any town's past year
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;

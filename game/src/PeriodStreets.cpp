@@ -210,4 +210,85 @@ void parkedWagon(MeshBuilder& mb, const glm::vec3& base, const glm::vec3& along,
     mb.transformFrom(first, glm::mat3(side, glm::vec3(0, 1, 0), fwd), base);
 }
 
+void sidewalkGoods(MeshBuilder& mb, const glm::vec3& base, const glm::vec3& along, uint64_t seed, int year)
+{
+    Random r(seed);
+    mb.texture = -1;
+    const size_t first = mb.vertexCount();
+    const glm::vec3 stave{0.42f, 0.3f, 0.18f}, hoop{0.08f, 0.08f, 0.08f}, pine{0.58f, 0.47f, 0.32f}, burlap{0.55f, 0.47f, 0.33f},
+                    wicker{0.6f, 0.5f, 0.3f};
+    // Built along +X (the wall's way) with the wall behind at +Z, then turned.
+    auto barrel = [&](float x, float z, float tone) {
+        const glm::vec3 c = stave * tone;
+        const float h = 0.86f;
+        std::vector<redline::LoftRing> rings = {{{x, 0.0f, z}, 0.25f, 0.25f, c}, {{x, h * 0.5f, z}, 0.3f, 0.3f, c}, {{x, h, z}, 0.25f, 0.25f, c}};
+        mb.loft(rings, {1, 0, 0}, {0, 0, 1}, 14, Material::Plain, false, true);
+        for (const float y : {0.1f, 0.3f, h - 0.3f, h - 0.1f}) { // the iron hoops
+            const float rad = 0.25f + 0.05f * std::sin(y / h * 3.14159f) + 0.008f;
+            mb.loft({{{x, y - 0.02f, z}, rad, rad, hoop}, {{x, y + 0.02f, z}, rad, rad, hoop}}, {1, 0, 0}, {0, 0, 1}, 14, Material::Metal, false, false);
+        }
+    };
+    auto crate = [&](float x, float y, float z, float w, float h, float d) {
+        const glm::vec3 c = pine * r.range(0.7f, 1.05f);
+        mb.box({x - w, y, z - d}, {x + w, y + h, z + d}, c, Material::Plain);
+        for (const float s : {-1.0f, 1.0f}) // the battens across its face
+            mb.box({x - w - 0.01f, y + h * 0.5f - 0.03f, z + s * d - 0.012f}, {x + w + 0.01f, y + h * 0.5f + 0.03f, z + s * d + 0.012f}, c * 0.7f,
+                   Material::Plain);
+    };
+    auto sack = [&](float x, float y, float z) {
+        mb.ellipsoid({x, y + 0.22f, z}, {0.3f, 0.22f, 0.22f}, burlap * r.range(0.8f, 1.05f), Material::Plain, 10, 7);
+    };
+    const int kind = int(r.range(0.0f, year < 1900 ? 4.0f : 5.0f));
+    switch (kind) {
+    case 0: // barrels in a row, one stood on another now and then
+        for (int i = 0, n = int(r.range(2.0f, 5.0f)); i < n; ++i)
+            barrel(float(i) * 0.62f, 0.0f, r.range(0.75f, 1.05f));
+        break;
+    case 1: { // a stack of crates
+        float x = 0.0f;
+        for (int i = 0, n = int(r.range(2.0f, 5.0f)); i < n; ++i) {
+            const float w = r.range(0.25f, 0.4f), h = r.range(0.3f, 0.5f), d = r.range(0.2f, 0.32f);
+            crate(x, 0.0f, 0.0f, w, h, d);
+            if (r.chance(0.5f))
+                crate(x + r.range(-0.05f, 0.05f), h, 0.0f, w * 0.9f, h * 0.9f, d * 0.9f);
+            x += w * 2.0f + 0.06f;
+        }
+        break;
+    }
+    case 2: // sacks of flour, grain or coffee piled against the wall
+        for (int i = 0, n = int(r.range(3.0f, 7.0f)); i < n; ++i)
+            sack(float(i % 3) * 0.5f, float(i / 3) * 0.35f, r.range(-0.05f, 0.05f));
+        break;
+    case 3: // a grocer's front: crates of produce tilted on trestles, baskets beside them
+        mb.box({-0.1f, 0.0f, -0.35f}, {1.9f, 0.7f, 0.35f}, pine * 0.6f, Material::Plain);
+        for (int i = 0; i < 3; ++i) {
+            static const glm::vec3 produce[] = {{0.6f, 0.12f, 0.08f}, {0.3f, 0.45f, 0.12f}, {0.75f, 0.5f, 0.1f}, {0.45f, 0.3f, 0.15f}};
+            const glm::vec3 c = produce[size_t(r.range(0.0f, 3.99f))];
+            mb.box({float(i) * 0.64f, 0.7f, -0.3f}, {float(i) * 0.64f + 0.58f, 0.86f, 0.3f}, pine, Material::Plain);
+            for (int k = 0; k < 6; ++k) // the fruit heaped in it
+                mb.ellipsoid({float(i) * 0.64f + 0.1f + float(k % 3) * 0.18f, 0.9f, -0.15f + float(k / 3) * 0.3f}, glm::vec3(0.1f), c * r.range(0.8f, 1.1f),
+                             Material::Plain, 6, 4);
+        }
+        mb.cylinder({2.3f, 0.0f, 0.0f}, 0.26f, 0.45f, wicker, Material::Plain, 12);
+        break;
+    default: { // 1920s: a newsstand, the day's papers in rows under stones, a board with the headline bill
+        const glm::vec3 green{0.13f, 0.22f, 0.14f}, paper{0.82f, 0.8f, 0.74f};
+        mb.box({0.0f, 0.0f, -0.4f}, {1.4f, 0.9f, 0.4f}, green, Material::Plain);
+        mb.box({-0.05f, 0.9f, -0.45f}, {1.45f, 0.95f, 0.45f}, green * 0.8f, Material::Plain);
+        for (int i = 0; i < 4; ++i)
+            for (int k = 0; k < 2; ++k) {
+                mb.box({0.05f + float(i) * 0.34f, 0.95f, -0.38f + float(k) * 0.4f}, {0.35f + float(i) * 0.34f, 0.99f + r.range(0.0f, 0.04f), -0.02f + float(k) * 0.4f},
+                       paper * r.range(0.9f, 1.02f), Material::Plain);
+                mb.box({0.15f + float(i) * 0.34f, 1.0f, -0.25f + float(k) * 0.4f}, {0.22f + float(i) * 0.34f, 1.06f, -0.18f + float(k) * 0.4f},
+                       glm::vec3(0.4f, 0.38f, 0.35f), Material::Plain); // the stone on the pile
+            }
+        mb.box({1.5f, 0.0f, -0.05f}, {2.15f, 1.0f, 0.0f}, paper * 0.95f, Material::Plain); // the bill board
+        mb.box({1.48f, 0.0f, 0.0f}, {2.17f, 1.03f, 0.03f}, green, Material::Plain);
+        break;
+    }
+    }
+    const glm::vec3 x = along, z = glm::cross(along, glm::vec3(0, 1, 0)); // (+Z to the wall, a right-handed turn)
+    mb.transformFrom(first, glm::mat3(x, glm::vec3(0, 1, 0), z), base);
+}
+
 } // namespace sandbox
