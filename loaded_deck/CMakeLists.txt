@@ -56,6 +56,11 @@ add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Scrip
 target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
 
+# Dresses people headless and writes them out posed, for the wardrobe tools (tools/characters).
+add_executable(WardrobeProbe EXCLUDE_FROM_ALL tools/characters/WardrobeProbe.cpp)
+target_link_libraries(WardrobeProbe PRIVATE RedlineGame)
+target_compile_definitions(WardrobeProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
+
 # The game's own files, copied beside it as assets/deck/...
 file(GLOB_RECURSE _deck_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
 foreach(_file IN LISTS _deck_files)

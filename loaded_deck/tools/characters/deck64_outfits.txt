@@ -1,0 +1,14 @@
+# Who wears what, for WardrobeProbe worn and check_deck64.py:
+# name body height garment*red:green:blue,...     (the dye is sRGB, and multiplies the fabric)
+suit_grey asian-male-young*0.45+caucasian-male-old*0.55 1.60 shirt,tie*0.42:0.12:0.14,trousers*0.42:0.42:0.44,jacket*0.42:0.42:0.44,shoes*0.12:0.10:0.09
+suit_navy caucasian-male-young 1.77 shirt,tie*0.55:0.45:0.25,trousers*0.18:0.22:0.34,jacket*0.18:0.22:0.34,shoes*0.10:0.09:0.09
+croupier asian-male-young 1.66 shirt,bowtie*0.10:0.10:0.11,trousers*0.14:0.14:0.15,waistcoat*0.36:0.09:0.12,shoes*0.09:0.08:0.08
+barman asian-male-young*0.5+caucasian-male-young*0.5 1.72 shirt,bowtie*0.10:0.10:0.11,trousers*0.14:0.14:0.15,barman,shoes*0.09:0.08:0.08
+salaryman_coat asian-male-young 1.66 shirt,tie*0.20:0.26:0.40,trousers*0.33:0.34:0.38,jacket*0.33:0.34:0.38,raincoat*0.80:0.70:0.52,shoes*0.16:0.11:0.08,fedora*0.36:0.30:0.25
+student asian-male-young 1.66 trousers*0.13:0.13:0.14,student,shoes*0.09:0.08:0.08
+labourer asian-male-young*0.5+caucasian-male-young*0.5 1.72 workshirt*0.86:0.80:0.66,worktrousers*0.42:0.40:0.33,tabi*0.22:0.22:0.25
+policeman caucasian-male-young 1.77 shirt,tie*0.12:0.13:0.18,trousers*0.17:0.20:0.30,jacket*0.17:0.20:0.30,shoes*0.09:0.08:0.08,cap
+lady_teal asian-female-young 1.57 dress*0.10:0.46:0.48,pumps*0.12:0.10:0.10
+lady_wine caucasian-female-young 1.65 dress*0.44:0.09:0.14,pumps*0.30:0.07:0.09
+office_lady asian-female-young*0.5+caucasian-female-young*0.5 1.61 blouse,skirt*0.24:0.28:0.42,pumps*0.14:0.11:0.11
+lady_coat asian-female-young 1.57 dress*0.62:0.57:0.50,raincoat_w*0.72:0.20:0.18,pumps*0.12:0.10:0.10
