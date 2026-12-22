@@ -85,6 +85,7 @@
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
+#include "ui/LoadingScreen.h"
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
@@ -2109,6 +2110,12 @@ int run(int argc, char** argv, bool timeTravel)
     redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
+    // The loading screen, from the first moment: the start takes a while
+    // (textures, the island, the people, the cars, the streets around Teo),
+    // and a window that shows nothing reads as a game that won't start.
+    // (Test runs skip it: their frames are counted, and a software renderer takes seconds a frame.)
+    sandbox::ui::LoadingScreen loading(window, renderer, !testRun);
+    loading.stage("Starting up", 0.02f);
     const char* apiName = redline::graphicsApiName(renderer.api());
     // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).
     sandbox::LiveStats liveStats;
@@ -2150,6 +2157,7 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Photo-scanned surface textures (downloaded at configure time; see
     // assets/CREDITS.md). They must be registered before any chunk is built.
+    loading.stage("Textures, trees and skin", 0.05f);
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
     if (timeTravel)
@@ -2231,6 +2239,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::Fireworks fireworks;  // seasons S12: the lakefront shows and the neighbourhoods' own
     sandbox::weather::FireworksView fireworksView;
 
+    loading.stage("Building Kaskaw", 0.22f);
     uint64_t seed = opt.seed;
     // The time travel game's dash, coils and fuel (null: the crime game).
     std::unique_ptr<sandbox::timetravel::TimeTravelGame> tt;
@@ -2275,6 +2284,7 @@ int run(int argc, char** argv, bool timeTravel)
     LoadedWorld world = makeWorld(town, seed, worldYear, worldEra.second);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
+    loading.stage("The city, the lake and the weather", 0.32f);
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
@@ -2421,11 +2431,13 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // (After the date and weather are set, so they dress for them.)
     if (opt.people || !opt.lineup.empty()) {
+        loading.stage("The people of Shy Town", 0.45f);
         if (tt)
             sandbox::setDressYear(world.world->settings().year);
         crowd.load(sim.pedestrians(), dressTierNow());
         dressedDay = int(sim.weather().dayOfYear());
     }
+    loading.stage("Teo, his gear and the HUD", 0.6f);
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
     if (seaPending) {
@@ -2668,6 +2680,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
     };
     std::vector<CarMeshes> carMeshes;
+    loading.stage("The cars", 0.7f);
     {
         const auto t0 = std::chrono::steady_clock::now();
         size_t triangles = 0;
@@ -2997,6 +3010,7 @@ int run(int argc, char** argv, bool timeTravel)
         if (!tt) // the crime story stays in the crime game
             missions->load(redline::assetPath("missions"));
     };
+    loading.stage("Places, shops and missions", 0.76f);
     makePlaces();
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
@@ -4972,7 +4986,12 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Load what's around the camera before the first frame (only at startup
     // and when teleporting; moving around never waits).
+    loading.stage("The streets around you", 0.82f);
+    streamer.whilePreloading = [&loading](float ready) { loading.during(ready, 0.99f); };
     streamer.preload(flying ? camera.position : sim.player().focus(), 500.0f);
+    streamer.whilePreloading = nullptr; // later preloads (teleports, saves) are short and mid-game
+    loading.stage("Ready", 1.0f);
+    loading.finish();
 
     redline::log::info("Click in the window to look around. WASD to move, Shift to sprint, Space to jump, R to ragdoll, "
                        "V for the fly camera, Esc to release the mouse. Hunting: E to skin and trade, hold C for the hunter's eye.");
@@ -7082,7 +7101,7 @@ int run(int argc, char** argv, bool timeTravel)
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
-            sim.services().setDispatchDesk(places->dispatchDesk(sim));
+            { redline::profile::Scope s("sim: dispatch desk"); sim.services().setDispatchDesk(places->dispatchDesk(sim)); }
             { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
             { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
             { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
@@ -7093,7 +7112,7 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
                     lastSlowNote = now;
                     std::string what;
-                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                    for (const redline::profile::Section& s : redline::profile::thisFrame())
                         if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
                             what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
                     redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
