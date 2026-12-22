@@ -87,17 +87,27 @@ TowerView::~TowerView() = default;
 void TowerView::loadHud() { m_hudReady = m_hud.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf")); }
 
 void TowerView::draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
-                     std::vector<redline::LocalLight>* lights)
+                     std::vector<redline::LocalLight>* lights, float night)
 {
     if (!tower.present())
         return;
     const TowerLayout& L = tower.layout();
-    if (lights) // the rooms' lamps: only near the eye (they light nothing seen from further)
-        for (const redline::LocalLight& l : L.lamps) {
-            const glm::vec3 d = l.position - viewPos;
-            if (glm::dot(d, d) < 70.0f * 70.0f)
-                lights->push_back(l);
-        }
+    if (lights) { // the rooms' lamps: only near the eye (they light nothing seen from further)
+        auto near = [&](const std::vector<redline::LocalLight>& lamps, float power) {
+            if (power <= 0.01f)
+                return;
+            for (redline::LocalLight l : lamps) {
+                const glm::vec3 d = l.position - viewPos;
+                if (glm::dot(d, d) < 70.0f * 70.0f) {
+                    l.color *= power;
+                    lights->push_back(l);
+                }
+            }
+        };
+        near(L.lamps, 1.0f);
+        near(L.dayLamps, 1.0f - night);
+        near(L.nightLamps, night);
+    }
     const glm::vec2 c = L.frame.centre;
     const float flat = glm::length(glm::vec2(viewPos.x, viewPos.z) - c);
     if (flat > 900.0f + std::max(L.halfExtent.x, L.halfExtent.y))

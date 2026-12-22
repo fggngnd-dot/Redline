@@ -929,6 +929,8 @@ void print(const Ctx& c, const Picture& pic, glm::vec3 o, glm::vec3 du, glm::vec
 // room's even light. The drawing code places them where it draws their fittings; addBaseLayout
 // runs that code once more with this set to collect them into the layout (TowerLayout::lamps).
 std::vector<redline::LocalLight>* g_lamps = nullptr;
+std::vector<redline::LocalLight>* g_dayLamps = nullptr;
+std::vector<redline::LocalLight>* g_nightLamps = nullptr;
 
 // A lamp at `at` (local). `dir` + `coneDeg` (full angle): a spot; `half` (local): a line light
 // (a lightbox or a long panel) running from at - half to at + half.
@@ -1707,6 +1709,26 @@ int baseLevelAt(const TowerFrame& F, glm::vec2 lo, glm::vec2 hi, const glm::vec3
     if (y < kAnnexRoof)
         return 3;
     return 0;
+}
+
+void setLampSinks(std::vector<redline::LocalLight>* always, std::vector<redline::LocalLight>* day, std::vector<redline::LocalLight>* night)
+{
+    g_lamps = always;
+    g_dayLamps = day;
+    g_nightLamps = night;
+}
+
+void addLamp(const Ctx& c, glm::vec3 at, glm::vec3 colour, float radius, glm::vec3 dir, float coneDeg, glm::vec3 half, LampWhen when)
+{
+    std::vector<redline::LocalLight>* keep = g_lamps;
+    g_lamps = when == LampWhen::Day ? g_dayLamps : when == LampWhen::Night ? g_nightLamps : keep;
+    lamp(c, at, colour, radius, dir, coneDeg, half);
+    g_lamps = keep;
+}
+
+void printPicture(const Ctx& c, const char* sheet, glm::vec3 o, glm::vec3 du, glm::vec3 dv, glm::vec2 uv0, glm::vec2 uv1, float gain)
+{
+    print(c, picture(sheet), o, du, dv, uv0, uv1, 1, 1, gain);
 }
 
 } // namespace sandbox::buildings

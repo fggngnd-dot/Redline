@@ -62,7 +62,10 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   each way, with real acceleration and jerk limits.
 - Sky lobbies at 33/34 and 66/67 for the office banks.
 - **Floor 103** as it looks since its 2021 refit: open black ceiling, dark piers with touchscreens,
-  window viewers, a map and photo wall.
+  a worn grey concrete-look floor, window viewers, a lit transit map and a backlit jump-for-the-camera
+  photo of the city, visitors. Real lamps: warm track spots; by day sunlight pooling along the glass
+  (`TowerLayout::dayLamps`), after dark the blue cove light washing the piers and ceiling
+  (`TowerLayout::nightLamps`); `TowerView::draw` fades them with the time of day.
 - **The Ledge**: five glass boxes (3.2 x 1.31 m, 3.05 m high) off the west face, hung on 5.5 m beams;
   you can walk out onto them.
 

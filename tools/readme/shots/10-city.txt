@@ -11,8 +11,9 @@ sentinel-lobby | The Wacker lobby gallery: 420 paper starlings over the lit gran
 sentinel-museum | Two floors under the street: the Skydeck museum's SHY TOWN letters, a photo of the city in each, before the sky screen | --time 0 --no-probe --player-at 395 -498 0 --camera 394.0 -8.7 -495.2 197 3
 sentinel-museum-corridor | The Skydeck museum's architecture corridor: printed walls of the city, a teal counter of tower models, a bright skyline screen where it bends | --time 0 --no-probe --player-at 395 -498 0 --camera 405.6 -8.3 -507.6 176 -4
 sentinel-photo-stage | The museum's photo stage: the two antennas full size inside a panorama of Shy Town from 430 m that wraps floor to ceiling | --time 0 --no-probe --player-at 395 -498 0 --camera 375.8 -8.2 -518.1 236 -6
-sentinel-skydeck | Floor 103, the Skydeck: black open ceiling, dark piers with touchscreens, the view | --time 0 --camera 392 414 -530 -60 -5
-sentinel-ledge | The Ledge: five glass boxes hanging 412 m over the city | --time 0 --camera 353 410 -553 150 8
+sentinel-skydeck | Floor 103, the Skydeck: black open ceiling, dark piers, the transit map and the jump-photo wall, the city through the glass | --hour 15.5 --weather clear --no-probe --player-at 405 -541 0 --camera 405.6 414.2 -546.0 258 -14
+sentinel-skydeck-night | The Skydeck after dark: blue cove light along the glass, the city lit below | --time 3 --weather clear --no-probe --player-at 405 -541 0 --camera 405.5 414.0 -547.0 262 -6
+sentinel-ledge | The Ledge from outside: Teo standing in a glass box 412 m over the city | --hour 15.5 --weather clear --no-probe --player-at 362.1 -534.4 270 --player-from 414.5 --camera 359.4 415.2 -529.8 20 -11
 river-golden-hour | The Kessick River at golden hour: Marina Towers' corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
 navel-pier | Navel Pier and the Pier Wheel from the lake | --time 0 --camera 2050 45 -620 -68 -6
 museum-campus | The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium | --time 0 --camera 1550 130 300 -16 -19

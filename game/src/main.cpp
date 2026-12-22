@@ -560,6 +560,7 @@ bool writeRadioDemo(const std::string& path)
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
 //   --fell-trees FRAME         bring down ~14 trees 45 m ahead of the view at FRAME (they fall for real, across the view)
 //   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
+//   --player-from H            with --player-at: drop the player from height H (inside a building, on the Ledge)
 //   --animals D                frame 1: every species posing in rows D m ahead (screenshots)
 //   --animals-page N           with --animals: one row only (0 small, 1 woods/hills, 2 big game, 3 exotic hunters, 4 exotic giants)
 //   --snake K D                frame 1: a snake of kind K (0 rattler .. 5 cobra) D m ahead
@@ -931,6 +932,7 @@ struct Options {
     bool crouch = false;          // --crouch
     bool hasPlayerAt = false;
     float playerAt[3] = {};
+    float playerFrom = -1.0f; // --player-from H: drop the player from this height (default from high above)
     float animals = -1.0f;
     int herdSpecies = -1, herdCount = 0;
     int animalsPage = -1;
@@ -1669,6 +1671,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--player-at") && i + 3 < argc) {
             for (float& v : o.playerAt) v = std::strtof(argv[++i], nullptr);
             o.hasPlayerAt = true;
+        } else if (!std::strcmp(argv[i], "--player-from") && i + 1 < argc) {
+            o.playerFrom = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--animals") && i + 1 < argc) {
             o.animals = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--animals-page") && i + 1 < argc) {
@@ -4650,6 +4654,8 @@ int run(int argc, char** argv, bool timeTravel)
         float castFrom = 1500.0f;
         if (opt.poi == 0 && opt.poiDistance < 0.0f)
             castFrom = sandbox::wild::wildCountry(*world.world).storeCounter().y + 1.5f; // under the store's roof
+        if (opt.playerFrom > 0.0f)
+            castFrom = opt.playerFrom; // under a roof: inside a building, on the Ledge
         if (opt.swim)
             sim.putPlayerInWater(at.x, at.y, glm::radians(180.0f - yawDeg));
         else
@@ -8375,7 +8381,7 @@ int run(int argc, char** argv, bool timeTravel)
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
-            towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights);
+            towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights, std::clamp(environment.nightLights, 0.0f, 1.0f));
         collectionView.draw(*world.world, story, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
@@ -8443,8 +8449,10 @@ int run(int argc, char** argv, bool timeTravel)
             for (size_t k = 0; k < placeRooms.size(); ++k)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
                     redline::Bounds room = placeRooms[k];
-                    if (k < roomLights.size()) // a tower room: take in its own floor, which lies on the box's bottom
+                    if (k < roomLights.size()) { // a tower room: take in its floor and ceiling, which lie on the box's faces
                         room.min.y -= 0.1f;
+                        room.max.y += 0.1f;
+                    }
                     const glm::vec3 c = (room.min + room.max) * 0.5f;
                     const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
                     renderer.indoorVolumes.push_back({room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power});
