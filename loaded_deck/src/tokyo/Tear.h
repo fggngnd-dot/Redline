@@ -60,7 +60,7 @@ private:
         uint32_t seed = 0;
         float share = 0.0f, due = 99.0f; // how much of the wind it feels; the hour it would go
         State state = State::Up;
-        bool seen = false, cable = false, ordered = false, smashed = false, swept = false;
+        bool seen = false, cable = false, ordered = false, smashed = false, told = false, swept = false;
         glm::mat4 now{1.0f};      // where its own origin is
         glm::vec3 middle{0.0f}, half{0.5f}; // of the box round it, from its origin
         float mass = 30.0f;

@@ -60,6 +60,9 @@ struct CharacterLook {
     // Wear garments from this pack's wardrobe on a body that isn't that pack (the
     // people on the street dressed from Teo's): refitted to the body's own shape.
     std::string wardrobe;
+    // A body with no pack can move its face with this pack's expressions, which are
+    // offsets of the base mesh. Empty: its face keeps still.
+    std::string expressions;
     // The pack's own groom (hair cards and brows built in tools/characters/
     // build_groom.py) when it has one; false: hair grown at run time from
     // hairLength (a new cut at the barber).

@@ -1,6 +1,7 @@
 #include "Hall.h"
 
 #include "../Core.h"
+#include "Cabin.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -30,6 +31,9 @@ const std::vector<Spot>& spots()
         s.push_back({Thing::DeckDoor, {11.0f, 0, 0.0f}, -kPi * 0.5f, {0.45f, 1, 0.1f}}); // from the hall
         s.push_back({Thing::DeckDoor, {11.55f, 0, 0.0f}, kPi * 0.5f, {0.45f, 1, 0.1f}}); // and from the deck
         s.push_back({Thing::Pool, {12.72f, -0.05f, 3.0f}, 0.0f, {0.66f, 1, 1.16f}});
+        s.push_back({Thing::CabinDoor, cabin::kHallDoor, 0.0f, {0.45f, 1, 0.1f}});
+        s.push_back({Thing::CabinDoor, cabin::kCabinDoor, kPi, {0.45f, 1, 0.1f}});
+        s.push_back({Thing::Stud, cabin::kTable, 0.0f, {cabin::kTableR, 1, cabin::kTableR}});
         return s;
     }();
     return all;
@@ -134,7 +138,7 @@ redline::MeshData Hall::solid()
     for (const glm::vec3& c : kHallColumns)
         box(c + glm::vec3(-0.34f, 0, -0.34f), c + glm::vec3(0.34f, 4, 0.34f));
     for (const Spot& s : spots()) {
-        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway || s.thing == Thing::DeckDoor)
+        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway || s.thing == Thing::DeckDoor || s.thing == Thing::CabinDoor || s.thing == Thing::Stud)
             continue;
         const glm::vec3 h = std::abs(std::sin(s.yaw)) > 0.7f ? glm::vec3(s.half.z, 1.2f, s.half.x) : glm::vec3(s.half.x, 1.2f, s.half.z);
         box(s.at - glm::vec3(h.x, 0, h.z), s.at + h);

@@ -334,10 +334,6 @@ void Tear::smash(One& o, float hard)
     for (int k = 0; k < 18; ++k)
         m_gale.toss(Gale::Bit::Spark, at, {m_rng.range(-4, 4), m_rng.range(1, 5), m_rng.range(-4, 4)});
     ++m_down;
-    if (glm::distance(at, m_feet) < 60.0f)
-        m_news = signCatalogue()[size_t(o.hung->sign)].shape != SignShape::Rooftop ? "A sign has torn off the wall."
-                 : m_gale.wind().roof({at.x, at.z}) > 0.0f                         ? "A sign has gone over on the roof up there."
-                                                                                   : "A whole rooftop sign has come down in the street.";
 }
 
 // It came down while you were somewhere else: flat in the road a little way out from its wall.
@@ -358,7 +354,7 @@ void Tear::lay(One& o)
         found = g >= 0;
         y = g == 0 ? 0.0f : kPave;
     }
-    o.smashed = true;
+    o.smashed = o.told = true;
     o.lit = 0.0f;
     o.state = State::Down;
     o.since = 1000.0f;
@@ -467,6 +463,16 @@ void Tear::live(One& o, float dt)
         if (o.since > 0.6f && (pull > o.jointHolds || (!o.cable && o.since > 25.0f)))
             letGo(o);
     } else {
+        // Said when it's down, not when it first clips something on the way.
+        const float reach = std::abs(r[0].y) * o.half.x + std::abs(r[1].y) * o.half.y + std::abs(r[2].y) * o.half.z;
+        const bool street = at.y - reach < kPave + 0.4f;
+        if (o.smashed && !o.told && (street || glm::length(speed) < 0.8f)) {
+            o.told = true;
+            if (glm::distance(at, m_feet) < 60.0f)
+                m_news = signCatalogue()[size_t(o.hung->sign)].shape != SignShape::Rooftop ? "A sign has torn off the wall."
+                         : street                                                          ? "A whole rooftop sign has come down in the street."
+                                                                                           : "A sign has gone over on the roof up there.";
+        }
         const bool rests = glm::length(speed) < 0.25f && at.y < 40.0f;
         o.still = rests ? o.still + dt : 0.0f;
         if (o.state == State::Falling && (o.still > 1.0f || (o.smashed && o.since > 12.0f && glm::length(speed) < 0.8f)))

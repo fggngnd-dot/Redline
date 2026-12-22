@@ -359,7 +359,9 @@ int main(int argc, char** argv)
     // Where a slow frame's time went (picture runs): named laps since the frame began.
     std::vector<std::pair<const char*, double>> laps;
     auto lap = [&](const char* name) { laps.emplace_back(name, window.time()); };
-    int told = 0;
+    struct Slow { double ms; std::string what; };
+    std::vector<Slow> slow;                            // the worst of the whole run
+    std::map<std::string, std::pair<int, double>> why; // what took longest in each: how many, and the worst
     // Waiting for the screen is smooth only while every frame is ready in time: one that just
     // misses a refresh is shown for two. So stop waiting where the graphics card can't keep up.
     const float refreshMs = 1000.0f / float(std::max(window.desktopMode().refreshRate, 30));
@@ -385,16 +387,29 @@ int main(int argc, char** argv)
     for (int frame = 0; window.isOpen(); ++frame) {
         renderer.beginFrame();
         const double now = window.time();
-        if (!opt.shot.empty() && frame > 60 && renderer.screenshotPath.empty() && now - last > 0.0167 && told++ < (script ? 150 : 14)) {
-            std::string where = "Slow frame " + std::to_string(frame - 1) + ", " + std::to_string(int((now - last) * 1000.0)) + " ms:";
-            double was = last;
+        if (!opt.shot.empty() && frame > 60 && renderer.screenshotPath.empty() && now - last > 0.0167) {
+            std::string where = "Slow frame " + std::to_string(frame - 1) + ", " + std::to_string(int((now - last) * 1000.0)) + " ms:", most = "begin";
+            double was = last, longest = 0.0;
             for (const auto& [name, at] : laps) {
                 char part[48];
                 std::snprintf(part, sizeof part, " %s %.1f", name, (at - was) * 1000.0);
                 where += part;
+                if (at - was > longest)
+                    longest = at - was, most = name;
                 was = at;
             }
-            redline::log::info(where + " begin " + std::to_string((now - was) * 1000.0).substr(0, 4));
+            if (now - was > longest)
+                most = "begin";
+            auto& [count, worst] = why[most];
+            ++count;
+            worst = std::max(worst, (now - last) * 1000.0);
+            char place[96];
+            std::snprintf(place, sizeof place, " begin %.1f | %s at %.0f, %.0f, hour %.2f, ", (now - was) * 1000.0, aboard ? "aboard" : rooms.inside() ? "in a room" : wheel.driving() ? "driving" : "on foot", double(lastSeen.x), double(lastSeen.y), double(hour));
+            slow.push_back({(now - last) * 1000.0, where + place + (script ? script->doing() : "")});
+            if (slow.size() >= 400) {
+                std::sort(slow.begin(), slow.end(), [](const Slow& a, const Slow& b) { return a.ms > b.ms; });
+                slow.resize(60);
+            }
         }
         laps.clear();
         if (opt.vsync && opt.shot.empty() && frame > 60) {
@@ -748,6 +763,7 @@ int main(int argc, char** argv)
             return keep <= 0.0f;
         });
         renderer.shadowsEnabled = env.sunIntensity > 0.002f;
+        renderer.sceneProbe = !aboard || !ship.inCabin(); // small room, bare bulb: the probe smears it over the walls
         lap("lists");
         if (sound) {
             const float far = aboard ? ship.walked() : rooms.inside() ? rooms.walked() : bob;
@@ -933,7 +949,7 @@ int main(int argc, char** argv)
             you.find = [&](const std::string& name, glm::vec2& at) {
                 std::vector<std::pair<std::string, glm::vec3>> all;
                 if (aboard)
-                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
+                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}, {"captain", {-8.2f, 0, -19.2f}}};
                 else if (rooms.inside())
                     all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : rooms.which() == rooms.Cards ? glm::vec3(0.0f, 0, 1.0f) : glm::vec3(-2.03f, 0, 0.1f)}, {"prizes", {0.9f, 0, -4.6f}}, {"out", rooms.wayOut()}};
                 else {
@@ -1004,6 +1020,13 @@ int main(int argc, char** argv)
         }
         if (const std::string s = traffic.stuck(60.0f); !s.empty())
             redline::log::info("Standing still:" + s);
+        std::sort(slow.begin(), slow.end(), [](const Slow& a, const Slow& b) { return a.ms > b.ms; });
+        for (size_t i = 0; i < std::min(slow.size(), size_t(script ? 60 : 14)); ++i)
+            redline::log::info(slow[i].what);
+        for (const auto& [name, n] : why) {
+            std::snprintf(line, sizeof line, "Slow for %s: %d frames, worst %.1f ms", name.c_str(), n.first, n.second);
+            redline::log::info(line);
+        }
         std::sort(times.begin(), times.end());
         std::snprintf(line, sizeof line, "99%% of frames within %.1f ms; %d of %d over 16.7 ms, %d over 33.3 ms", double(times[times.size() * 99 / 100]),
                       int(std::count_if(times.begin(), times.end(), [](float t) { return t > 16.7f; })), counted, int(std::count_if(times.begin(), times.end(), [](float t) { return t > 33.3f; })));

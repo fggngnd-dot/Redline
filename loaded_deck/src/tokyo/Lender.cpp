@@ -119,8 +119,8 @@ void Lender::draw(const People& people, const glm::vec3& eye, float seconds, flo
     Person p;
     p.dress = Dress::Salaryman;
     p.stance = Stance::Move;
-    p.at = {-1.35f, 0, 0.75f};
-    p.yaw = 0.25f;
+    p.at = {-2.45f, 0, 0.95f}; // his man, clear of anyone at the door
+    p.yaw = 0.55f;
     p.seed = 5309;
     people.draw(s, p, eye, seconds);
 }

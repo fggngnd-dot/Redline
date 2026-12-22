@@ -83,11 +83,11 @@ int tin(redline::TextureLibrary& lib)
     c.each([&](int x, int y, glm::vec3& p) {
         const float n = tileNoise(float(x) / 24.0f, float(y) / 48.0f, 128, 91), big = tileNoise(float(x) / 128.0f, float(y) / 256.0f, 8, 92);
         const float rust = glm::smoothstep(0.62f, 0.85f, 0.55f * n + 0.45f * big + (y % 512 < 14 ? 0.15f : 0.0f));
-        p = glm::mix(p * (0.8f + 0.3f * n), rgb(0x6e3b1f) * (0.6f + 0.6f * n), rust) * (0.78f + 0.22f * wave(x, y));
+        p = glm::mix(p * (0.8f + 0.3f * n), rgb(0x6e3b1f) * (0.6f + 0.6f * n), rust) * (0.93f + 0.07f * wave(x, y)); // the light does the rest: a deeper stripe shimmers far off
     });
     Finish f;
     f.roughness = 0.6f;
-    f.relief = 5.0f;
+    f.relief = 2.8f;
     f.height = wave;
     return addPainted(lib, "tokyo_tin", c, 1.22f, f);
 }

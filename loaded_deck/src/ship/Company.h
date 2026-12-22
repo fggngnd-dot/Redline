@@ -47,6 +47,7 @@ public:
         m_drinkWait = 6.0f;
     }
     void openBook(bool on) { m_book = on; }
+    void others(std::vector<Floor::Disc> d) { m_others = std::move(d); } // people who aren't ours: go round them
 
     enum class Job { Post, Regular, Guest, Boss, Waitress, Dealer, Relief };
     struct Body {
@@ -90,6 +91,7 @@ private:
     glm::vec2 stage() const { return {m_you.eye.x, m_you.eye.z}; }
 
     std::vector<Body> m_bodies;
+    std::vector<Floor::Disc> m_others;
     Floor m_floor;
     Regard m_regard;
     WaveBook m_waves;

@@ -151,6 +151,9 @@ bool Company::taken(glm::vec2 p, const Body* but, float apart) const
     for (const Body& b : m_bodies)
         if (&b != but && (glm::distance(b.goal, p) < apart || (!b.walking() && glm::distance(flat(b.who.at), p) < apart)))
             return true;
+    for (const Floor::Disc& d : m_others)
+        if (glm::distance(d.at, p) < apart)
+            return true;
     return !m_you.below && glm::distance(stage(), p) < 0.85f;
 }
 
@@ -160,6 +163,7 @@ bool Company::send(Body& b, glm::vec2 to, float yaw)
     for (const Body& o : m_bodies)
         if (&o != &b)
             others.push_back({flat(o.who.at), Floor::kApart + 0.08f});
+    others.insert(others.end(), m_others.begin(), m_others.end());
     if (!m_you.below)
         others.push_back({stage(), 0.75f});
     const glm::vec2 from = flat(b.who.at);

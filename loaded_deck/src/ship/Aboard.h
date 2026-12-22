@@ -6,6 +6,7 @@
 #include "Company.h"
 #include "Games.h"
 #include "PumpRoom.h"
+#include "Rivals.h"
 
 #include <redline/Window.h>
 #include <redline/physics/CharacterController.h>
@@ -41,6 +42,8 @@ public:
     void setBallast(float b) { m_ship.setBallast(b); }
     PumpRoom& pumps() { return m_pumps; }
     Company& company() { return m_company; }
+    Rivals& rivals() { return m_rivals; }
+    bool inCabin() const { return !m_below && cabin::holds(m_feet->position()); }
     void look(const glm::vec3& feet, float yaw, float pitch) { m_feet->teleport(feet); m_yaw = yaw; m_pitch = pitch; }
     bool isBelow() const { return m_below; }
     float walked() const { return m_bob; } // metres, all told
@@ -62,6 +65,8 @@ private:
     Company m_company;
     Props m_props;
     Hall m_hall;
+    Cabin m_cabin;
+    Rivals m_rivals;
     Ship m_ship;
     PumpRoom m_pumps;
     std::vector<std::unique_ptr<Table>> m_tables;

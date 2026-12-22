@@ -1000,8 +1000,9 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 out.bindPose.indices.insert(out.bindPose.indices.end(), {browId[t[0]], browId[t[1]], browId[t[2]]});
     }
 
-    if (faceRig && pack)
-        for (const ExpressionUnit& e : pack->expressions) {
+    const CharacterPack* moves = pack || look.expressions.empty() ? pack : characterPack(look.expressions);
+    if (faceRig && moves)
+        for (const ExpressionUnit& e : moves->expressions) {
             FaceRig::Unit u;
             u.name = e.name;
             for (const auto& [bv, d] : e.offsets)
