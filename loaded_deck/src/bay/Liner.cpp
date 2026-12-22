@@ -126,7 +126,7 @@ struct Yard : Geo {
 Liner::Liner()
 {
     const Look& l = look();
-    const Skin black = cloth(l.steel, {0.030f, 0.033f, 0.042f}), red = cloth(l.steel, {0.33f, 0.045f, 0.030f}), white = cloth(l.plaster, {0.80f, 0.79f, 0.74f}),
+    const Skin black = cloth(l.plaster, {0.034f, 0.038f, 0.048f}), red = cloth(l.plaster, {0.36f, 0.050f, 0.034f}), white = cloth(l.plaster, {0.80f, 0.79f, 0.74f}),
                stripe{{0.85f, 0.83f, 0.76f}, redline::Material::Plain, -1}, teak = cloth(l.parquet, {0.62f, 0.52f, 0.42f}), buff{{0.70f, 0.43f, 0.14f}, redline::Material::Plain, -1},
                navy{{0.02f, 0.05f, 0.09f}, redline::Material::Plain, -1}, canvas{{0.32f, 0.33f, 0.28f}, redline::Material::Plain, -1}, steel = finish::gunmetal();
     Rng rng(1931); // the year she was launched

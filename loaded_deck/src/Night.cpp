@@ -86,4 +86,26 @@ redline::Environment lightAt(float hour, const Weather& w, float seconds)
     return e;
 }
 
+redline::clouds::CloudMap stormClouds()
+{
+    redline::clouds::CloudMap m;
+    m.size = 96;
+    m.extent = 24000.0f;
+    m.origin = glm::vec2(-m.extent * 0.5f);
+    auto noise = [](glm::vec2 p) { // 0..1, smooth
+        const glm::vec2 i = glm::floor(p), f = p - i, u = f * f * (3.0f - 2.0f * f);
+        auto h = [](float x, float y) { return hash(x + y * 57.0f); };
+        return glm::mix(glm::mix(h(i.x, i.y), h(i.x + 1, i.y), u.x), glm::mix(h(i.x, i.y + 1), h(i.x + 1, i.y + 1), u.x), u.y);
+    };
+    for (int z = 0; z < m.size; ++z)
+        for (int x = 0; x < m.size; ++x) {
+            const glm::vec2 p{float(x), float(z)};
+            const float n = noise(p * 0.11f) * 0.65f + noise(p * 0.31f + 40.0f) * 0.35f;
+            const uint32_t t = redline::clouds::packTexel(1.0f, 0.05f + 0.34f * n * n, 0.13f + 0.07f * noise(p * 0.2f + 90.0f), 0.45f + 0.5f * n);
+            for (int k = 0; k < 4; ++k)
+                m.rgba.push_back(uint8_t(t >> (8 * k)));
+        }
+    return m;
+}
+
 } // namespace deck

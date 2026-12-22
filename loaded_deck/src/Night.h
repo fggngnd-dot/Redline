@@ -1,6 +1,7 @@
 #pragma once
 // The night of 24 September 1964: the clock, the sun over Tokyo, and Typhoon
 // Wilda's gales building toward the small hours.
+#include <redline/Clouds.h>
 #include <redline/Renderer.h>
 
 namespace deck {
@@ -22,6 +23,8 @@ struct Weather {
 Weather weatherAt(float hour, float seconds);
 // Direction toward the sun over Tokyo (+x east, +y up, +z south).
 glm::vec3 sunAt(float hour);
+// The typhoon's overcast: cloud from edge to edge, low, thicker here and there.
+redline::clouds::CloudMap stormClouds();
 redline::Environment lightAt(float hour, const Weather& w, float seconds);
 
 } // namespace deck

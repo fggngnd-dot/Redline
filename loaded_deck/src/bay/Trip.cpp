@@ -209,9 +209,9 @@ float Trip::dark() const
 Eye Trip::eye() const
 {
     Eye e;
-    // Standing at the stern rail, looking forward over the cabin; you ride the roll a little.
+    // Standing on the foredeck, a hand on the rail; you ride the roll a little.
     const glm::mat3 level = yawed(m_heading), t = glm::mat3_cast(glm::slerp(glm::quat_cast(level), glm::quat_cast(m_turn), 0.65f));
-    e.at = m_at + m_turn * glm::vec3(-0.55f, 2.35f, -4.6f);
+    e.at = m_at + m_turn * glm::vec3(-0.35f, 2.55f, 3.9f);
     const float y = -m_yaw;
     e.forward = t * glm::vec3(std::sin(y) * std::cos(m_pitch), std::sin(m_pitch), std::cos(y) * std::cos(m_pitch));
     e.up = t * glm::vec3(0, 1, 0);

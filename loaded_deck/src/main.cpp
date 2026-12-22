@@ -89,6 +89,8 @@ int main(int argc, char** argv)
     redline::Renderer& renderer = *graphics.renderer;
     renderer.resetExposure = true;
     renderer.shadowDistance = 260.0f;
+    renderer.lensEffects = false; // with this much neon the lens ghosts swamp the picture
+    renderer.setCloudMap(deck::stormClouds());
     if (renderer.dlssSupported)
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : 2;
 

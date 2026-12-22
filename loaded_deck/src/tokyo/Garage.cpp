@@ -219,7 +219,7 @@ void Garage::draw(Model m, const Motion& s, const glm::vec3& eye, float seconds,
             mid += h / float(sp.heads.size());
         l.position = s.at + s.turn * (mid + glm::vec3(0, 0, 0.1f));
         l.direction = s.turn * glm::normalize(glm::vec3(0.05f, -0.10f, 1.0f)); // dipped, to the near side
-        l.color = glm::vec3(1.0f, 0.86f, 0.62f) * (m == Model::Scooter ? 9.0f : 20.0f);
+        l.color = glm::vec3(1.0f, 0.86f, 0.62f) * (m == Model::Launch ? 1.2f : m == Model::Scooter ? 9.0f : 20.0f);
         l.radius = 32.0f;
         l.cosOuter = std::cos(radians(30.0f));
         l.cosInner = std::cos(radians(9.0f));
