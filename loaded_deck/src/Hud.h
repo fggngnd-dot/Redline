@@ -19,6 +19,9 @@ public:
     enum class Face { Plain, Deco };
     float width() const { return m_size.x / m_scale; } // in our pixels; the height is always 1080
     float text(const std::string& s, glm::vec2 at, float height, redline::Rgba c, redline::TextAlign align = redline::TextAlign::Left, Face face = Face::Plain);
+    // Print on something pale: no dark edge.
+    void ink(const std::string& s, glm::vec2 at, float height, redline::Rgba c, redline::TextAlign align) { m_canvas.text(s, at * m_scale, height * m_scale, c, align); }
+    void triangle(glm::vec2 a, glm::vec2 b, glm::vec2 c, redline::Rgba k) { m_canvas.triangle(a * m_scale, b * m_scale, c * m_scale, k); }
     void rect(glm::vec2 at, glm::vec2 size, redline::Rgba c) { m_canvas.rect(at * m_scale, size * m_scale, c); }
     void disc(glm::vec2 at, float r, redline::Rgba c) { m_canvas.disc(at * m_scale, r * m_scale, c); }
     void ring(glm::vec2 at, float r, float w, redline::Rgba c) { m_canvas.ring(at * m_scale, r * m_scale, w * m_scale, c); }

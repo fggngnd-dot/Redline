@@ -5,6 +5,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace deck {
 using redline::Rgba;
@@ -35,6 +36,12 @@ void Hud::begin(redline::Renderer& renderer, glm::ivec2 window)
 float Hud::text(const std::string& s, glm::vec2 at, float height, Rgba c, TextAlign align, Face face)
 {
     m_canvas.setFont(face == Face::Deco ? m_deco : 0);
+    // Light words need a dark edge: behind them may be a lamp or a shop window.
+    if (c.r + c.g + c.b > 1.2f)
+        for (int k = 0; k < 8; ++k) {
+            const float a = 0.7854f * float(k), out = std::max(1.0f, (0.8f + height * 0.035f) * m_scale);
+            m_canvas.text(s, at * m_scale + glm::vec2(std::cos(a), std::sin(a)) * out, height * m_scale, {0.02f, 0.02f, 0.03f, 0.42f * c.a}, align);
+        }
     const float w = m_canvas.shadowedText(s, at * m_scale, height * m_scale, c, align) / m_scale;
     m_canvas.setFont(0);
     return w;

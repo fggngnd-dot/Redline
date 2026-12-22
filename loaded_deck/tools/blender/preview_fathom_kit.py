@@ -2,8 +2,10 @@
 
     blender -b -P preview_fathom_kit.py -- <kit.gltf> <out.png> "<node>@x,y,z,turn; <node>..." [camera x,y,z] [look at x,y,z] [lens mm] [width] [height] [samples]
 
-Positions are in the game's frame (metres, +Y up, +Z toward the player), turn in degrees about Y.
+Positions are in the game's frame (metres, +Y up, +Z toward the player), turn in degrees about Y
+(two more numbers tilt it about X, then Z).
 """
+import json
 import math
 import os
 import sys
@@ -56,17 +58,29 @@ def special(kind, base):
 for item in what.split(";"):
     nm, _, pos = item.strip().partition("@")
     p = num(pos) if pos else (0, 0, 0, 0)
-    p = tuple(p) + (0.0,) * (5 - len(p))
+    p = tuple(p) + (0.0,) * (6 - len(p))
     o = src[nm].copy()
     o.data = o.data.copy()
     o.hide_render = False
     bpy.context.scene.collection.objects.link(o)
-    o.matrix_world = Matrix.Translation(B(p)) @ Matrix.Rotation(math.radians(p[3]), 4, "Z") @ Matrix.Rotation(math.radians(p[4]), 4, "X") @ src[nm].matrix_world
+    o.matrix_world = Matrix.Translation(B(p)) @ Matrix.Rotation(math.radians(p[3]), 4, "Z") @ Matrix.Rotation(math.radians(p[4]), 4, "X") @ Matrix.Rotation(math.radians(-p[5]), 4, "Y") @ src[nm].matrix_world
     for i, m in enumerate(o.data.materials):
-        if ".glow" in nm or nm.endswith(".glass") or nm == "whisky_glass":
+        if ".glow" in nm or nm.endswith(".glass") or nm.endswith(".water") or nm == "whisky_glass":
             o.data.materials[i] = special("glow" if ".glow" in nm else "glass", m)
 
 sc = bpy.context.scene
+with open(os.path.splitext(kit)[0] + ".json", encoding="utf-8") as fh:
+    facts = json.load(fh)["nodes"]
+for item in what.split(";"):  # lamps a prop asks the game to place
+    nm, _, pos = item.strip().partition("@")
+    for q in [v for k, v in facts.get(nm, {}).items() if k.endswith("_lamp")]:
+        p = tuple(num(pos)) if pos else (0, 0, 0, 0)
+        l = bpy.data.lights.new("jar", "AREA")
+        l.shape, l.size, l.size_y, l.energy, l.color = "RECTANGLE", *q["size"], q["watts"], q["colour"]
+        lo = bpy.data.objects.new("jar", l)
+        lo.matrix_world = Matrix.Translation(B(p)) @ Matrix.Rotation(math.radians(p[3]), 4, "Z") @ Matrix.Translation(B(q["at"])) @ Matrix.Rotation(math.radians(q["back"]), 4, "X")
+        lo.visible_camera = lo.visible_glossy = False
+        sc.collection.objects.link(lo)
 bpy.ops.mesh.primitive_plane_add(size=60)
 fl = bpy.data.materials.new("floor")
 fl.use_nodes = True

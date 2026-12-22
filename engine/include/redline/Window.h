@@ -79,6 +79,15 @@ struct WindowSettings {
     // true: the window gets an OpenGL 3.3 context. false: a bare window that
     // Direct3D 12 draws into.
     bool openGL = true;
+    // false: never shown and never takes the focus, for pictures and tests.
+    bool visible = true;
+};
+
+// Input a test makes up (Window::pretend).
+struct PretendInput {
+    std::vector<int> down;   // input codes held this frame
+    glm::vec2 move{0.0f};    // how far the mouse moved, pixels
+    glm::vec2 cursor{0.0f};  // where it is, framebuffer pixels
 };
 
 // An operating-system window (with an OpenGL 3.3 context, if asked for),
@@ -97,6 +106,9 @@ public:
     void endFrame();
 
     void setTitle(const std::string& title);
+    // For tests: from now on the next endFrame() reads this instead of the real
+    // keyboard, mouse and gamepad, which are left alone. Call it every frame.
+    void pretend(const PretendInput& input);
     bool vsync() const { return m_vsync; }
     void setVsync(bool on);
     // Windowed (at width x height), borderless full screen (the desktop's
@@ -177,6 +189,8 @@ private:
     std::vector<InputBinding> m_bindings;
     LookSettings m_look;
     bool m_suspended = false;
+    bool m_pretending = false;
+    PretendInput m_pretend;
     bool m_raw[input::kCodeCount] = {};
     bool m_prevRaw[input::kCodeCount] = {};
     bool m_logical[input::kCodeCount] = {};

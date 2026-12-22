@@ -1,4 +1,13 @@
 {
+ "ap/12930_15154": {
+  "title": "Scheepmakersstraat, Den Haag - railway bridge",
+  "author": "Justin Bennett",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/aporee_12930_15154",
+  "file": "https://archive.org/download/aporee_12930_15154/03railwaybridge.mp3",
+  "ext": "mp3"
+ },
  "ap/17366_20212": {
   "title": "Osaka, Nipponbashi district - watch vendor",
   "author": "maciej janasik",
@@ -15,6 +24,15 @@
   "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
   "page": "https://archive.org/details/aporee_17376_20222",
   "file": "https://archive.org/download/aporee_17376_20222/takoyaki.mp3",
+  "ext": "mp3"
+ },
+ "ap/17415_20270": {
+  "title": "Tokio, Chiyoda district - exit from Yurakucho Station",
+  "author": "maciej janasik",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/aporee_17415_20270",
+  "file": "https://archive.org/download/aporee_17415_20270/statio.mp3",
   "ext": "mp3"
  },
  "ap/17483_20360": {
@@ -61,6 +79,24 @@
   "page": "https://archive.org/details/aporee_19895_23154",
   "file": "https://archive.org/download/aporee_19895_23154/maszty.mp3",
   "ext": "mp3"
+ },
+ "ap/23389_27156": {
+  "title": "Schönebeck, Essen, Deutschland - essen, heissener str, train bridge",
+  "author": "Frank Schulte",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/aporee_23389_27156",
+  "file": "https://archive.org/download/aporee_23389_27156/EssenNaturschutzgebietUnterfuhrungBahnbrucke.mp3",
+  "ext": "mp3"
+ },
+ "ap/24848_28829": {
+  "title": "Hattem, The Netherlands - Railwaybridge Zwolle",
+  "author": "xander",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/aporee_24848_28829",
+  "file": "https://archive.org/download/aporee_24848_28829/railwaybridgeZwollenight.wav",
+  "ext": "wav"
  },
  "ap/25484_29528": {
   "title": "澎湖魚市場, Magong City - Walking in the fish market",
@@ -161,6 +197,15 @@
   "file": "https://archive.org/download/aporee_55732_63697/KyotoTram.wav",
   "ext": "wav"
  },
+ "ap/58519_67147": {
+  "title": "Traffic and train rumble under the bridge, Wollankstraße 23, 13187 Berlin, Germany - Traffic and train rumble under the bridge",
+  "author": "Peter Cusack",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/aporee_58519_67147",
+  "file": "https://archive.org/download/aporee_58519_67147/0041237underbridgeWollankstrSBahnedit.mp3",
+  "ext": "mp3"
+ },
  "ap/59474_68271": {
   "title": "Manazuru, Kanagawa, Japan - Dawn, Sunday Fish Market",
   "author": "Satoshi Sugiyama",
@@ -168,6 +213,15 @@
   "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
   "page": "https://archive.org/details/aporee_59474_68271",
   "file": "https://archive.org/download/aporee_59474_68271/STE052.wav",
+  "ext": "wav"
+ },
+ "ap/62756_77011": {
+  "title": "Broadway Bridge, Marble Hill, Manhattan, New York, NY, USA - Train above, train beneath",
+  "author": "Peter Stets",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/aporee_62756_77011",
+  "file": "https://archive.org/download/aporee_62756_77011/2407120722ManhattanBroadwayBrAutosUBahnZughupen.wav",
   "ext": "wav"
  },
  "ap/66172_76498": {
@@ -593,6 +647,87 @@
   "file": "https://cdn.freesound.org/previews/707/707910_14714075-hq.mp3",
   "ext": "mp3"
  },
+ "mu/air_bach": {
+  "title": "Air (recorded 2000)",
+  "author": "United States Air Force Band, Air Force Strings",
+  "licence": "Public domain (work of the US government)",
+  "licence_url": "https://commons.wikimedia.org/wiki/File:Air_-_Air_Force_Strings_-_United_States_Air_Force_Band.mp3",
+  "page": "https://commons.wikimedia.org/wiki/File:Air_-_Air_Force_Strings_-_United_States_Air_Force_Band.mp3",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/e/ec/Air_-_Air_Force_Strings_-_United_States_Air_Force_Band.mp3",
+  "ext": "mp3"
+ },
+ "mu/aloha_oe_1915": {
+  "title": "Aloha oe! (recorded 1915)",
+  "author": "David K. Kaili and Pale K. Lua; Library of Congress National Jukebox",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/loc-jukebox-11925-aloha-oe",
+  "file": "https://archive.org/download/loc-jukebox-11925-aloha-oe/jukebox-11925_aloha-oe.mp3",
+  "ext": "mp3"
+ },
+ "mu/el_choclo_1914": {
+  "title": "El Choclo (1914 Zonophone record)",
+  "author": "The Peerless Orchestra; transfer by George Blood, L.P.",
+  "licence": "Public domain in the USA (published before 1926)",
+  "licence_url": "https://www.copyright.gov/music-modernization/pre1972-soundrecordings/",
+  "page": "https://archive.org/details/78_el-choclo_the-peerless-orchestra-villoldo_gbia3038440b",
+  "file": "https://archive.org/download/78_el-choclo_the-peerless-orchestra-villoldo_gbia3038440b/El%20Choclo%20-%20The%20Peerless%20Orchestra%20-%20VILLOLDO.flac",
+  "ext": "flac"
+ },
+ "mu/el_choclo_1916": {
+  "title": "El choclo (recorded 1916)",
+  "author": "Hurtado Brothers Royal Marimba Band of Guatemala; Library of Congress National Jukebox",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/loc-jukebox-17295-el-choclo",
+  "file": "https://archive.org/download/loc-jukebox-17295-el-choclo/jukebox-17295_el-choclo.mp3",
+  "ext": "mp3"
+ },
+ "mu/goldberg_aria": {
+  "title": "Open Goldberg Variations: Aria (2012)",
+  "author": "Kimiko Ishizaka",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/OpenGoldbergVariations",
+  "file": "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2001%20Aria.flac",
+  "ext": "flac"
+ },
+ "mu/modoribashi_1902": {
+  "title": "Tokiwazu Modoribashi (recorded 1902)",
+  "author": "Kinnosuke; Library of Congress National Jukebox",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/loc-jukebox-326857-tokiwazu-modoribashi",
+  "file": "https://archive.org/download/loc-jukebox-326857-tokiwazu-modoribashi/jukebox-326857_tokiwazu-modoribashi.mp3",
+  "ext": "mp3"
+ },
+ "mu/panama_1922": {
+  "title": "Panama (1922 Gennett record)",
+  "author": "Friars Society Orchestra; transfer by George Blood, L.P.",
+  "licence": "Public domain in the USA (published before 1926)",
+  "licence_url": "https://www.copyright.gov/music-modernization/pre1972-soundrecordings/",
+  "page": "https://archive.org/details/78_panama_friars-society-orchestra-tyers-husk-ohara_gbia0446634a",
+  "file": "https://archive.org/download/78_panama_friars-society-orchestra-tyers-husk-ohara_gbia0446634a/Panama%20-%20Friars%20Society%20Orchestra%20-%20Tyers.flac",
+  "ext": "flac"
+ },
+ "mu/panama_1923": {
+  "title": "Panama (1923 Okeh record)",
+  "author": "Handy's Orchestra; transfer by George Blood, L.P.",
+  "licence": "Public domain in the USA (published before 1926)",
+  "licence_url": "https://www.copyright.gov/music-modernization/pre1972-soundrecordings/",
+  "page": "https://archive.org/details/78_panama_handys-orchestra-wm-h-tyers_gbia0543865a",
+  "file": "https://archive.org/download/78_panama_handys-orchestra-wm-h-tyers_gbia0543865a/PANAMA%20-%20HANDY%27S%20ORCHESTRA%20-%20Wm.%20H.%20Tyers.flac",
+  "ext": "flac"
+ },
+ "mu/tsubozakadera_1906": {
+  "title": "Joruri Tsubozakadera: Sawa shinai (recorded 1906)",
+  "author": "Toyotake Rosho; Library of Congress National Jukebox",
+  "licence": "Public Domain Mark 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "page": "https://archive.org/details/loc-jukebox-326858-jo-ruri-tsubozakadera-sawa-shinai",
+  "file": "https://archive.org/download/loc-jukebox-326858-jo-ruri-tsubozakadera-sawa-shinai/jukebox-326858_jo-ruri-tsubozakadera-sawa-shinai.mp3",
+  "ext": "mp3"
+ },
  "usc/BELLMisc_BOUY_Bell_buoy": {
   "title": "BELLMisc-BOUY_Bell buoy",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -600,6 +735,33 @@
   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
   "page": "https://archive.org/details/SSE_Library_BELLS",
   "file": "https://archive.org/download/SSE_Library_BELLS/MISC/BELLMisc-BOUY_Bell%20buoy_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/CRWDCheer_Outdoor_crowd_reactions_cheering_very_happy": {
+  "title": "CRWDCheer_Outdoor crowd reactions; cheering; very happy",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_CROWDS",
+  "file": "https://archive.org/download/SSE_Library_CROWDS/CHEERING/CRWDCheer_Outdoor%20crowd%20reactions%3B%20cheering%3B%20very%20happy_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/CRWDCheer_Small_group_men_cheering_encouraging": {
+  "title": "CRWDCheer_Small group men cheering; encouraging",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_CROWDS",
+  "file": "https://archive.org/download/SSE_Library_CROWDS/CHEERING/CRWDCheer_Small%20group%20men%20cheering%3B%20encouraging_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/CRWDReac_Crowd_reactions_oohs_ahh_cheering_laughing_": {
+  "title": "CRWDReac_Crowd reactions; oohs; ahh; cheering; laughing;",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_CROWDS",
+  "file": "https://archive.org/download/SSE_Library_CROWDS/REACTION/CRWDReac_Crowd%20reactions%3B%20oohs%3B%20ahh%3B%20cheering%3B%20laughing%3B_CS_USC.flac",
   "ext": "flac"
  },
  "usc/G13_1_17_Old_Car_Starts_and_Idles": {
@@ -834,6 +996,33 @@
   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
   "page": "https://archive.org/details/GOLD_TAPE_27_Creaks",
   "file": "https://archive.org/download/GOLD_TAPE_27_Creaks/G27-11-Ship%20Creaks.flac",
+  "ext": "flac"
+ },
+ "usc/G28_29_Medium_Crowd_Cheers_at_Fight": {
+  "title": "G28-29-Medium Crowd Cheers at Fight",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_28_29_30_Crowds",
+  "file": "https://archive.org/download/GOLD_TAPE_28_29_30_Crowds/G28-29-Medium%20Crowd%20Cheers%20at%20Fight.flac",
+  "ext": "flac"
+ },
+ "usc/G28_33_Audience_Cheers_and_Applauds": {
+  "title": "G28-33-Audience Cheers and Applauds",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_28_29_30_Crowds",
+  "file": "https://archive.org/download/GOLD_TAPE_28_29_30_Crowds/G28-33-Audience%20Cheers%20and%20Applauds.flac",
+  "ext": "flac"
+ },
+ "usc/G29_38_Giant_Crowd_Cheering": {
+  "title": "G29-38-Giant Crowd Cheering",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/GOLD_TAPE_28_29_30_Crowds",
+  "file": "https://archive.org/download/GOLD_TAPE_28_29_30_Crowds/G29-38-Giant%20Crowd%20Cheering.flac",
   "ext": "flac"
  },
  "usc/G37_01_Traffic_Jam": {
@@ -1124,6 +1313,51 @@
   "file": "https://archive.org/download/SSE_Library_HORNS/AIR%20POWERED/HORNAir_Fog%20horn%20in%20LA%20Harbor%3B%20boat%20motor%20in%20foreground_CS_USC.flac",
   "ext": "flac"
  },
+ "usc/METLImpt_Metal_foley_for_car_crash_much_crunching": {
+  "title": "METLImpt_Metal foley for car crash; much crunching",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_METAL",
+  "file": "https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20foley%20for%20car%20crash%3B%20much%20crunching_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/METLMvmt_Car_skids_on_its_belly_on_cement_foley": {
+  "title": "METLMvmt_Car skids on its belly on cement; foley",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_METAL",
+  "file": "https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt_Car%20skids%20on%20its%20belly%20on%20cement%3B%20foley_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/METLMvmt_Fender_flapping_on_damaged_car_bouncing": {
+  "title": "METLMvmt_Fender flapping on damaged car; bouncing",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_METAL",
+  "file": "https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt_Fender%20flapping%20on%20damaged%20car%3B%20bouncing_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/METLMvmt_GIRDERS_Steel_girders_wrench_and_tear_creaking_metal": {
+  "title": "METLMvmt-GIRDERS_Steel girders wrench and tear; creaking metal",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_METAL",
+  "file": "https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt-GIRDERS_Steel%20girders%20wrench%20and%20tear%3B%20creaking%20metal_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/METLMvmt_Moving_large_metal_objects_around_in_building_": {
+  "title": "METLMvmt_Moving large metal objects around in building;",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/SSE_Library_METAL",
+  "file": "https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt_Moving%20large%20metal%20objects%20around%20in%20building%3B_CS_USC.flac",
+  "ext": "flac"
+ },
  "usc/MOTRTurb_Engine_room_high_whine_from_turbines": {
   "title": "MOTRTurb_Engine room; high whine from turbines",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -1140,6 +1374,15 @@
   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
   "page": "https://archive.org/details/SSE_Library_MUSICAL",
   "file": "https://archive.org/download/SSE_Library_MUSICAL/WOODWIND/MUSCWind_Japanese%20noodle%20vendor%20plays%20flute%20to%20summon_CS_USC.flac",
+  "ext": "flac"
+ },
+ "usc/R02_15_Small_Group_Cheering_and_Clapping": {
+  "title": "R02-15-Small Group Cheering and Clapping",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crowds_Indoor_2",
+  "file": "https://archive.org/download/Red_Library_Crowds_Indoor_2/R02-15-Small%20Group%20Cheering%20and%20Clapping.flac",
   "ext": "flac"
  },
  "usc/R03_03_Cold_Wind_on_Ship": {
@@ -1187,6 +1430,15 @@
   "file": "https://archive.org/download/Red_Library_Bells_Horns_Whistles/R04-63-Train%20Crossing.flac",
   "ext": "flac"
  },
+ "usc/R05_13_Gambling_Group": {
+  "title": "R05-13-Gambling Group",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crowds_Sports",
+  "file": "https://archive.org/download/Red_Library_Crowds_Sports/R05-13-Gambling%20Group.flac",
+  "ext": "flac"
+ },
  "usc/R07_26_Train_or_Subway_Station": {
   "title": "R07-26-Train or Subway Station",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -1194,6 +1446,24 @@
   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
   "page": "https://archive.org/details/Red_Library_Crowds_Outdoor",
   "file": "https://archive.org/download/Red_Library_Crowds_Outdoor/R07-26-Train%20or%20Subway%20Station.flac",
+  "ext": "flac"
+ },
+ "usc/R08_07_Men_Cheering_at_Event": {
+  "title": "R08-07-Men Cheering at Event",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crowds_Men",
+  "file": "https://archive.org/download/Red_Library_Crowds_Men/R08-07-Men%20Cheering%20at%20Event.flac",
+  "ext": "flac"
+ },
+ "usc/R08_54_Large_Crowd_Cheering_at_Event": {
+  "title": "R08-54-Large Crowd Cheering at Event",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crowds_Indoor_2",
+  "file": "https://archive.org/download/Red_Library_Crowds_Indoor_2/R08-54-Large%20Crowd%20Cheering%20at%20Event.flac",
   "ext": "flac"
  },
  "usc/R12_41_Old_Car_Horn": {
@@ -1250,6 +1520,15 @@
   "file": "https://archive.org/download/Red_Library_Motorcycles/R16-49-Motorcycle%20In%20and%20Stop.flac",
   "ext": "flac"
  },
+ "usc/R19_31_Crowd_Cheers_and_Claps": {
+  "title": "R19-31-Crowd Cheers and Claps",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crowds_Indoor_2",
+  "file": "https://archive.org/download/Red_Library_Crowds_Indoor_2/R19-31-Crowd%20Cheers%20and%20Claps.flac",
+  "ext": "flac"
+ },
  "usc/R22_23_Rain_Falls_Hard_on_Cement": {
   "title": "R22-23-Rain Falls Hard on Cement",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -1268,6 +1547,15 @@
   "file": "https://archive.org/download/Red_Library_Nature_Rain/R23-32-Rain%20Downpour.flac",
   "ext": "flac"
  },
+ "usc/R25_09_Big_Sustained_Crash_Wood_and_Metal": {
+  "title": "R25-09-Big Sustained Crash - Wood and Metal",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crashes",
+  "file": "https://archive.org/download/Red_Library_Crashes/R25-09-Big%20Sustained%20Crash%20-%20Wood%20and%20Metal.flac",
+  "ext": "flac"
+ },
  "usc/R28_03_Large_Wood_Ship_Creaking": {
   "title": "R28-03-Large Wood Ship Creaking",
   "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
@@ -1275,6 +1563,15 @@
   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
   "page": "https://archive.org/details/Red_Library_Creaks",
   "file": "https://archive.org/download/Red_Library_Creaks/R28-03-Large%20Wood%20Ship%20Creaking.flac",
+  "ext": "flac"
+ },
+ "usc/R29_28_Large_Metal_Vehicle_Crashes": {
+  "title": "R29-28-Large Metal Vehicle Crashes",
+  "author": "USC Optical Sound Effects Library, preserved by Craig Smith",
+  "licence": "CC0 1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "page": "https://archive.org/details/Red_Library_Crashes",
+  "file": "https://archive.org/download/Red_Library_Crashes/R29-28-Large%20Metal%20Vehicle%20Crashes.flac",
   "ext": "flac"
  },
  "usc/R30_24_Rain_on_Roof_and_Concrete": {

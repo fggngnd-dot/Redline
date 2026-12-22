@@ -5,6 +5,7 @@
 #include "../Ship.h"
 #include "Company.h"
 #include "Games.h"
+#include "PumpRoom.h"
 
 #include <redline/Window.h>
 #include <redline/physics/CharacterController.h>
@@ -29,9 +30,19 @@ public:
     void hud(Hud& hud, const Night& night) const;
     bool wantsPointer() const { return m_at >= 0; } // seated: a free pointer
     const Ship& ship() const { return m_ship; }
+    void showPool(float seconds, float lean, float bow);
+    Stage frame() const { return stage(); }
+    void ride(float dt, const Weather& weather) { m_ship.setSea(weather.sea); m_ship.step(dt); } // while you're elsewhere
     glm::vec3 worldAt(const glm::vec3& p) const { return stage().world(p); }
 
     void sit(int table) { m_at = table; m_lean = 0.0f; }
+    void below(); // straight into the pump room
+    void setBallast(float b) { m_ship.setBallast(b); }
+    PumpRoom& pumps() { return m_pumps; }
+    void look(const glm::vec3& feet, float yaw, float pitch) { m_feet->teleport(feet); m_yaw = yaw; m_pitch = pitch; }
+    bool isBelow() const { return m_below; }
+    float walked() const { return m_bob; } // metres, all told
+    float dark() const { return m_dark; } // 0..1: going up or down the ladder
     void stand(const glm::vec3& feet, float yaw, float pitch);
     // Where she lies: about a mile off the piers, starboard side to the city.
     static constexpr glm::vec3 kAnchorage{700.0f, 6.6f, 3700.0f};
@@ -40,6 +51,7 @@ public:
 private:
     Stage stage() const;
     void walk(float dt, const redline::Window& window);
+    void watch(float dt, Night& night); // the house's eye on you
     void useThings(const redline::Window& window, Night& night);
 
     const Kit& m_kit;
@@ -48,6 +60,7 @@ private:
     Props m_props;
     Hall m_hall;
     Ship m_ship;
+    PumpRoom m_pumps;
     std::vector<std::unique_ptr<Table>> m_tables;
     redline::physics::PhysicsWorld m_physics;
     std::unique_ptr<redline::physics::CharacterController> m_feet;
@@ -55,6 +68,11 @@ private:
     int m_at = -1;        // the table you're at
     int m_near = -1;      // the thing you could use (index into spots)
     bool m_leaving = false, m_spaceHeld = false;
+    bool m_below = false;
+    enum class Going { No, Down, Up, Caught, Out } m_going = Going::No; // while the screen goes dark
+    float m_dark = 0.0f;
+    float m_list = 0.0f;       // how long she has leaned, for the bridge to notice
+    bool m_levelling = false, m_warned = false;
     glm::vec2 m_window{1920, 1080};
 };
 

@@ -455,18 +455,69 @@ void Traffic::leave(const Parked& p)
     m_parkedBody.emplace_back();
 }
 
+const Parked* Traffic::van() const
+{
+    for (const Parked& p : m_parked)
+        if (p.yours)
+            return &p;
+    return nullptr;
+}
+
 glm::vec3 Traffic::yourVan(const glm::vec3& near)
 {
-    size_t best = 0;
-    for (size_t i = 1; i < m_parked.size(); ++i)
-        if (glm::distance(m_parked[i].at, near) < glm::distance(m_parked[best].at, near))
-            best = i;
-    if (m_parked.empty())
-        return near;
-    m_parked[best].model = Model::KeiVan;
-    m_parked[best].scheme = 1;
-    m_parked[best].yours = true;
-    return m_parked[best].at;
+    for (int i = int(m_parked.size()) - 1; i >= 0; --i)
+        if (m_parked[size_t(i)].yours)
+            take(i); // last night's
+    // Two wheels up on the nearest pavement, clear of the traffic: the back streets
+    // are too narrow to leave it any other way.
+    const glm::vec2 here{near.x, near.z}, size{Garage::spec(Model::KeiVan).size.x, Garage::spec(Model::KeiVan).size.z};
+    Parked p;
+    p.model = Model::KeiVan;
+    p.scheme = 1;
+    p.yours = true;
+    p.at = near;
+    float best = 1e9f;
+    for (const Arc& a : m_net.arcs) {
+        if (a.cls > 4)
+            continue;
+        const float passing = std::abs(a.lane()) + 0.95f; // the side of a car going by
+        for (float s = 16.0f; s < a.length - 16.0f; s += 4.0f) {
+            glm::vec2 t;
+            const glm::vec2 on = a.at(s, &t), left{t.y, -t.x};
+            if (glm::distance(on, here) > best + 20.0f)
+                continue;
+            float kerb = std::abs(a.lane()); // the road's drawn edge isn't always at half its width
+            while (kerb < 14.0f && m_city.groundAt(on + left * kerb) == 0)
+                kerb += 0.1f;
+            const glm::vec2 at = on + left * (kerb + 0.05f), end = t * size.y * 0.5f, outside = at + left * (size.x * 0.5f + 0.1f);
+            const float d = glm::distance(at, here);
+            if (kerb + 0.05f - size.x * 0.5f < passing || d >= best || d < 9.0f || !m_city.pavement(outside + end) || !m_city.pavement(outside - end))
+                continue;
+            bool free = true;
+            for (const Parked& q : m_parked)
+                free = free && glm::distance(glm::vec2(q.at.x, q.at.z), at + t * 6.0f) > 11.0f;
+            for (int x = -3; x <= 3 && free; ++x) // lamps, poles and whatever else stands there
+                for (int z = -3; z <= 3 && free; ++z)
+                    if (const City::Cell* c = m_city.cellFor(at + glm::vec2(float(x), float(z)) * 6.0f)) {
+                        auto hits = [&](glm::vec2 q, float wide) {
+                            const glm::vec2 r = q - at;
+                            const float on = glm::dot(r, t), room = size.y * 0.5f + wide;
+                            return std::abs(glm::dot(r, left)) < size.x * 0.5f + wide && on > -room - 0.4f && on < room + 12.0f; // and a clear run ahead
+                        };
+                        for (int i : c->posts)
+                            free = free && !hits(m_city.posts[size_t(i)].at, 0.35f);
+                        for (const City::Block& b : c->blocks)
+                            free = free && !hits(b.at, glm::length(b.half) + 0.2f);
+                    }
+            if (!free)
+                continue;
+            best = d;
+            p.at = {at.x, kPave * 0.5f, at.y};
+            p.turn = glm::angleAxis(std::atan2(t.x, t.y), glm::vec3(0, 1, 0)) * glm::angleAxis(std::atan(kPave / size.x), glm::vec3(0, 0, 1));
+        }
+    }
+    leave(p);
+    return p.at;
 }
 
 std::vector<Traffic::Passing> Traffic::passing(const glm::vec3& ear, float within) const

@@ -502,7 +502,7 @@ art neon 0 0.78 0 1.32 ring
 frame white 0 0.82 3.86 0.1
 wear 0.3
 
-sign asayake_shoji|朝焼商事|あさやけしょうじ|Asayake Trading (Dawn Loans)|blade 1.1 5|2|0.6
+sign asayake_shoji|朝焼商事|あさやけしょうじ|Asayake Trading (Dawn Loans)|blade 1.1 5|2|0
 panel box 14100e 4c4640
 paint a05028
 hours 0 0

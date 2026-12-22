@@ -1,17 +1,22 @@
 # Loaded Deck: a casino on a ship in a storm. A separate game on the Redline
 # engine; it uses RedlineGame only for its people (bodies, clothes, motion).
 add_library(LoadedDeckCore STATIC
+    src/Chohan.cpp src/Chohan.h
     src/Core.h
+    src/CupDice.cpp src/CupDice.h
     src/Geo.cpp src/Geo.h
     src/Kit.cpp src/Kit.h
     src/Layout.cpp src/Layout.h
     src/Look.h src/LookFelts.cpp src/LookPrint.cpp src/LookRoom.cpp
     src/Night.cpp src/Night.h
+    src/OichoKabu.cpp src/OichoKabu.h
     src/Paint.cpp src/Paint.h
     src/Roulette.cpp src/Roulette.h
     src/Ship.cpp src/Ship.h
+    src/Stud.cpp src/Stud.h
     src/TableDice.cpp src/TableDice.h
     src/Tables.cpp src/Tables.h
+    src/Timetable.cpp src/Timetable.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
     src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp src/tokyo/Furniture.cpp src/tokyo/Furniture.h src/tokyo/Network.cpp src/tokyo/Network.h src/tokyo/Hoardings.cpp src/tokyo/Hoardings.h
     src/tokyo/Signs.cpp src/tokyo/Signs.h
@@ -23,6 +28,10 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
 
+# Headless: do the night's events make sense, on every night?
+add_executable(LoadedDeckTimetableChecks tests/TimetableChecks.cpp)
+target_link_libraries(LoadedDeckTimetableChecks PRIVATE LoadedDeckCore)
+
 # Headless: every sign reads its data and fits its size.
 add_executable(LoadedDeckSignChecks tests/SignChecks.cpp)
 target_link_libraries(LoadedDeckSignChecks PRIVATE LoadedDeckCore)
@@ -33,11 +42,12 @@ target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
 target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
-add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h
-    src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
+add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Script.cpp src/Script.h src/tokyo/StreetMap.cpp src/tokyo/StreetMap.h src/Sound.cpp src/Sound.h src/Soundscape.cpp src/Soundscape.h src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
+    src/tokyo/CityView.cpp src/tokyo/CityView.h
+    src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
-    src/ship/Company.cpp src/ship/Company.h
+    src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
     src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
     src/ship/RouletteTable.cpp src/ship/CrapsTable.cpp src/ship/BlackjackTable.cpp src/ship/Machines.cpp)
@@ -56,10 +66,34 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns LoadedDeckTimetableChecks)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
+add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
+target_link_libraries(LandmarkChecks PRIVATE Redline::Engine)
+
+# The same for cho-han, oicho-kabu and stud.
+add_executable(LoadedDeckHouseChecks tests/HouseChecks.cpp)
+target_link_libraries(LoadedDeckHouseChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckHouseChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
+endif()
+
+# Pool on a rolling deck: the table's physics, the rules and the other man's thinking.
+add_executable(LoadedDeckPoolChecks tests/PoolChecks.cpp src/ship/PoolSea.cpp src/ship/PoolMatch.cpp)
+target_link_libraries(LoadedDeckPoolChecks PRIVATE LoadedDeckCore)
+target_sources(LoadedDeck PRIVATE src/ship/Pool.h src/ship/PoolSea.cpp src/ship/PoolSea.h src/ship/PoolMatch.cpp src/ship/PoolMatch.h
+    src/ship/PoolTable.cpp src/ship/PoolThings.cpp)
+if(MSVC)
+    target_compile_options(LoadedDeckPoolChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckPoolChecks PRIVATE -Wall -Wextra)
+endif()

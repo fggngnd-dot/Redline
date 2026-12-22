@@ -1,0 +1,1483 @@
+{
+ "about": "Loaded Deck, Tokyo kit: the dice den, the eight-seat bar, the bathhouse, the cabaret, the sliding piano and the kabufuda. Metres, each prop's own frame (+Y up, +Z to the player). Written by loaded_deck/tools/blender/make_tokyo_kit.py.",
+ "nodes": {
+  "den_mat": {
+   "min": [
+    -1.758,
+    0.0,
+    -0.44
+   ],
+   "max": [
+    1.758,
+    0.0618,
+    0.44
+   ],
+   "triangles": 17360,
+   "textures": [
+    "den_mat"
+   ],
+   "top_y": 0.058,
+   "cloth": [
+    3.36,
+    0.61
+   ],
+   "dealer": "kneels at -z in the middle, the caller opposite at +z",
+   "players": "down both long sides",
+   "about": "mats with the white cloth pinned over them; drop the dice on top_y"
+  },
+  "den_cup": {
+   "min": [
+    -0.0648,
+    0.0,
+    -0.0648
+   ],
+   "max": [
+    0.0648,
+    0.0968,
+    0.0648
+   ],
+   "triangles": 16084,
+   "textures": [
+    "den_things"
+   ],
+   "origin": "the middle of its open mouth, standing mouth down",
+   "mouth_radius": 0.056,
+   "inside_height": 0.0808,
+   "about": "woven cane, padded inside at the closed end so the dice bounce; turn it over to shake"
+  },
+  "den_die": {
+   "min": [
+    -0.0075,
+    -0.0075,
+    -0.0075
+   ],
+   "max": [
+    0.0075,
+    0.0075,
+    0.0075
+   ],
+   "triangles": 972,
+   "textures": [
+    "den_things"
+   ],
+   "origin": "its middle",
+   "size": 0.015,
+   "faces": {
+    "+y": 1,
+    "-y": 6,
+    "+z": 2,
+    "-z": 5,
+    "+x": 3,
+    "-x": 4
+   },
+   "about": "opposite faces add to seven; the one is red"
+  },
+  "den_tally_100": {
+   "min": [
+    -0.0175,
+    -0.0,
+    -0.05
+   ],
+   "max": [
+    0.0175,
+    0.0065,
+    0.05
+   ],
+   "triangles": 304,
+   "textures": [
+    "den_things"
+   ],
+   "yen": 100,
+   "size": [
+    0.035,
+    0.0064,
+    0.1
+   ],
+   "origin": "under its middle, lying flat, face up"
+  },
+  "den_tally_500": {
+   "min": [
+    -0.0175,
+    -0.0,
+    -0.05
+   ],
+   "max": [
+    0.0175,
+    0.0065,
+    0.05
+   ],
+   "triangles": 304,
+   "textures": [
+    "den_things"
+   ],
+   "yen": 500,
+   "size": [
+    0.035,
+    0.0064,
+    0.1
+   ],
+   "origin": "under its middle, lying flat, face up"
+  },
+  "den_tally_1000": {
+   "min": [
+    -0.0175,
+    -0.0,
+    -0.05
+   ],
+   "max": [
+    0.0175,
+    0.0065,
+    0.05
+   ],
+   "triangles": 304,
+   "textures": [
+    "den_things"
+   ],
+   "yen": 1000,
+   "size": [
+    0.035,
+    0.0064,
+    0.1
+   ],
+   "origin": "under its middle, lying flat, face up"
+  },
+  "den_tally_10000": {
+   "min": [
+    -0.0175,
+    -0.0,
+    -0.05
+   ],
+   "max": [
+    0.0175,
+    0.0065,
+    0.05
+   ],
+   "triangles": 304,
+   "textures": [
+    "den_things"
+   ],
+   "yen": 10000,
+   "size": [
+    0.035,
+    0.0064,
+    0.1
+   ],
+   "origin": "under its middle, lying flat, face up"
+  },
+  "den_cushion": {
+   "min": [
+    -0.3038,
+    0.0,
+    -0.3238
+   ],
+   "max": [
+    0.3038,
+    0.0965,
+    0.3238
+   ],
+   "triangles": 3780,
+   "textures": [
+    "den_things"
+   ],
+   "seat_y": 0.085
+  },
+  "den_brazier": {
+   "min": [
+    -0.1959,
+    0.0,
+    -0.1959
+   ],
+   "max": [
+    0.1959,
+    0.5073,
+    0.1959
+   ],
+   "triangles": 19640,
+   "textures": [
+    "den_room"
+   ]
+  },
+  "den_brazier.glow": {
+   "min": [
+    -0.0502,
+    0.1847,
+    -0.0639
+   ],
+   "max": [
+    0.0661,
+    0.2577,
+    0.0582
+   ],
+   "triangles": 617,
+   "textures": [
+    "den_room"
+   ],
+   "about": "live charcoal: draw glowing, dull red to orange"
+  },
+  "den_crate": {
+   "min": [
+    -0.26,
+    0.0,
+    -0.18
+   ],
+   "max": [
+    0.26,
+    0.31,
+    0.1809
+   ],
+   "triangles": 2934,
+   "textures": [
+    "den_room"
+   ],
+   "top_y": 0.32,
+   "about": "open sake crate; stand it on its side or lay a board across for a table"
+  },
+  "den_lamp": {
+   "min": [
+    -0.1515,
+    -1.0,
+    -0.1515
+   ],
+   "max": [
+    0.1515,
+    0.0,
+    0.1515
+   ],
+   "triangles": 2412,
+   "textures": [
+    "den_room"
+   ],
+   "origin": "its flex at the ceiling",
+   "hangs": 1.012,
+   "light_at": [
+    0,
+    -0.985,
+    0
+   ],
+   "about": "swing it and its .glow about the origin when a train passes"
+  },
+  "den_lamp.glow": {
+   "min": [
+    -0.03,
+    -1.012,
+    -0.03
+   ],
+   "max": [
+    0.03,
+    -0.925,
+    0.03
+   ],
+   "triangles": 308,
+   "textures": [
+    "den_room"
+   ]
+  },
+  "tb_counter": {
+   "min": [
+    -2.36,
+    0.0,
+    -0.275
+   ],
+   "max": [
+    2.36,
+    1.0318,
+    0.2738
+   ],
+   "triangles": 17188,
+   "textures": [
+    "tb_counter"
+   ],
+   "top_y": 1.02,
+   "seats": 8,
+   "seat_x": [
+    -1.96,
+    -1.4,
+    -0.84,
+    -0.28,
+    0.28,
+    0.84,
+    1.4,
+    1.96
+   ],
+   "stools_z": 0.5,
+   "drinkers": "+z",
+   "barman": "-z"
+  },
+  "tb_stool": {
+   "min": [
+    -0.19,
+    0.0,
+    -0.19
+   ],
+   "max": [
+    0.19,
+    0.7854,
+    0.19
+   ],
+   "triangles": 7276,
+   "textures": [
+    "tb_counter"
+   ],
+   "seat_y": 0.785
+  },
+  "tb_backbar": {
+   "min": [
+    -1.725,
+    0.0,
+    -0.19
+   ],
+   "max": [
+    1.725,
+    2.16,
+    0.2187
+   ],
+   "triangles": 130292,
+   "textures": [
+    "tb_backbar"
+   ],
+   "stands": "against a wall at its -z side",
+   "top_y": 0.834
+  },
+  "tb_backbar.glow": {
+   "min": [
+    -1.6675,
+    1.187,
+    -0.13
+   ],
+   "max": [
+    1.6675,
+    2.08,
+    -0.11
+   ],
+   "triangles": 1404,
+   "textures": [
+    "tb_backbar"
+   ],
+   "about": "shelf lights behind the bottles: draw glowing",
+   "lights": [
+    [
+     -1.133,
+     1.1920000000000002,
+     -0.12
+    ],
+    [
+     -1.133,
+     1.5470000000000002,
+     -0.12
+    ],
+    [
+     -1.133,
+     2.075,
+     -0.12
+    ],
+    [
+     0.0,
+     1.1920000000000002,
+     -0.12
+    ],
+    [
+     0.0,
+     1.5470000000000002,
+     -0.12
+    ],
+    [
+     0.0,
+     2.075,
+     -0.12
+    ],
+    [
+     1.133,
+     1.1920000000000002,
+     -0.12
+    ],
+    [
+     1.133,
+     1.5470000000000002,
+     -0.12
+    ],
+    [
+     1.133,
+     2.075,
+     -0.12
+    ]
+   ]
+  },
+  "tb_sign": {
+   "min": [
+    0.0,
+    -0.52,
+    -0.0855
+   ],
+   "max": [
+    0.545,
+    0.32,
+    0.0855
+   ],
+   "triangles": 2392,
+   "textures": [
+    "tb_things"
+   ],
+   "origin": "its wall plate; it hangs out along +x, readable from both sides",
+   "mount_y": 2.6
+  },
+  "tb_sign.glow": {
+   "min": [
+    0.102,
+    -0.503,
+    -0.072
+   ],
+   "max": [
+    0.528,
+    0.303,
+    0.072
+   ],
+   "triangles": 4,
+   "textures": [
+    "tb_things"
+   ],
+   "about": "lit panels: draw glowing"
+  },
+  "tb_phone": {
+   "min": [
+    -0.1241,
+    0.0,
+    -0.1148
+   ],
+   "max": [
+    0.1236,
+    0.2385,
+    0.1274
+   ],
+   "triangles": 8586,
+   "textures": [
+    "tb_things"
+   ],
+   "origin": "under its middle, on a shelf or counter",
+   "about": "pink pay telephone: ten-yen coins, dial turns about its middle"
+  },
+  "tb_ashtray": {
+   "min": [
+    -0.0618,
+    0.0,
+    -0.0618
+   ],
+   "max": [
+    0.0618,
+    0.0326,
+    0.0618
+   ],
+   "triangles": 1920,
+   "textures": [
+    "tb_things"
+   ]
+  },
+  "tb_matches": {
+   "min": [
+    -0.0281,
+    0.0,
+    -0.0183
+   ],
+   "max": [
+    0.0281,
+    0.0142,
+    0.0183
+   ],
+   "triangles": 298,
+   "textures": [
+    "tb_things"
+   ]
+  },
+  "tb_ice_pail": {
+   "min": [
+    -0.0918,
+    0.0008,
+    -0.0845
+   ],
+   "max": [
+    0.0918,
+    0.228,
+    0.0845
+   ],
+   "triangles": 4716,
+   "textures": [
+    "tb_things"
+   ]
+  },
+  "tb_siphon": {
+   "min": [
+    -0.0519,
+    0.0003,
+    -0.064
+   ],
+   "max": [
+    0.0519,
+    0.3142,
+    0.0713
+   ],
+   "triangles": 6744,
+   "textures": [
+    "tb_things"
+   ]
+  },
+  "bh_mural": {
+   "min": [
+    -2.76,
+    -0.06,
+    -0.0105
+   ],
+   "max": [
+    2.76,
+    2.26,
+    0.0345
+   ],
+   "triangles": 2006,
+   "textures": [
+    "bh_mural"
+   ],
+   "origin": "bottom middle of the picture, back against the wall",
+   "size": [
+    5.4,
+    2.2
+   ],
+   "hang_y": 2.0,
+   "about": "painted Fuji for the wall over the baths"
+  },
+  "bh_noren_men": {
+   "min": [
+    -0.95,
+    -0.6801,
+    -0.0213
+   ],
+   "max": [
+    0.95,
+    0.0219,
+    0.0483
+   ],
+   "triangles": 8456,
+   "textures": [
+    "bh_front"
+   ],
+   "origin": "the middle of its pole",
+   "hangs": 0.68,
+   "about": "cloth: sway it about the pole"
+  },
+  "bh_noren_women": {
+   "min": [
+    -0.95,
+    -0.6801,
+    -0.0213
+   ],
+   "max": [
+    0.95,
+    0.0219,
+    0.0506
+   ],
+   "triangles": 8456,
+   "textures": [
+    "bh_front"
+   ],
+   "origin": "the middle of its pole",
+   "hangs": 0.68,
+   "about": "cloth: sway it about the pole"
+  },
+  "bh_lockers": {
+   "min": [
+    -0.715,
+    0.0,
+    -0.18
+   ],
+   "max": [
+    0.715,
+    1.145,
+    0.1937
+   ],
+   "triangles": 23442,
+   "textures": [
+    "bh_front"
+   ],
+   "stands": "against a wall at its -z side",
+   "doors": 30,
+   "about": "shoe lockers; missing wooden keys mean a locker in use"
+  },
+  "bh_bandai": {
+   "min": [
+    -0.6,
+    0.0,
+    -0.605
+   ],
+   "max": [
+    0.6,
+    1.5185,
+    0.5
+   ],
+   "triangles": 13594,
+   "textures": [
+    "bh_bandai"
+   ],
+   "keeper_sits_y": 0.8,
+   "top_y": 1.336,
+   "mens_side": "-x",
+   "womens_side": "+x",
+   "about": "customers pass on both sides; the dividing wall runs back from its -z side"
+  },
+  "bh_taps": {
+   "min": [
+    -1.795,
+    -0.004,
+    -0.63
+   ],
+   "max": [
+    1.795,
+    0.546,
+    0.63
+   ],
+   "triangles": 56022,
+   "textures": [
+    "bh_wash"
+   ],
+   "taps": [
+    [
+     -1.28,
+     0.415,
+     0.216
+    ],
+    [
+     -0.64,
+     0.415,
+     0.216
+    ],
+    [
+     0.0,
+     0.415,
+     0.216
+    ],
+    [
+     0.64,
+     0.415,
+     0.216
+    ],
+    [
+     1.28,
+     0.415,
+     0.216
+    ],
+    [
+     -1.28,
+     0.415,
+     -0.216
+    ],
+    [
+     -0.64,
+     0.415,
+     -0.216
+    ],
+    [
+     0.0,
+     0.415,
+     -0.216
+    ],
+    [
+     0.64,
+     0.415,
+     -0.216
+    ],
+    [
+     1.28,
+     0.415,
+     -0.216
+    ]
+   ],
+   "about": "five wash places a side; water falls from 7 cm in front of each pair",
+   "floor": "has its own apron of floor tile: sink it 8 mm"
+  },
+  "bh_pail": {
+   "min": [
+    -0.1128,
+    0.0,
+    -0.1128
+   ],
+   "max": [
+    0.1128,
+    0.1165,
+    0.1128
+   ],
+   "triangles": 1680,
+   "textures": [
+    "bh_wash"
+   ],
+   "holds_to_y": 0.105
+  },
+  "bh_stool": {
+   "min": [
+    -0.145,
+    -0.0003,
+    -0.095
+   ],
+   "max": [
+    0.145,
+    0.22,
+    0.095
+   ],
+   "triangles": 792,
+   "textures": [
+    "bh_wash"
+   ],
+   "seat_y": 0.22
+  },
+  "bh_basket": {
+   "min": [
+    -0.3136,
+    0.0035,
+    -0.2229
+   ],
+   "max": [
+    0.3136,
+    0.1814,
+    0.2229
+   ],
+   "triangles": 10264,
+   "textures": [
+    "bh_wash"
+   ]
+  },
+  "bh_scale": {
+   "min": [
+    -0.1835,
+    0.01,
+    -0.1696
+   ],
+   "max": [
+    0.1835,
+    1.5285,
+    0.31
+   ],
+   "triangles": 5212,
+   "textures": [
+    "bh_wash"
+   ],
+   "platform_y": 0.091,
+   "dial": [
+    0,
+    1.345,
+    -0.07
+   ]
+  },
+  "bh_tub": {
+   "min": [
+    -2.08,
+    0.0,
+    -0.826
+   ],
+   "max": [
+    2.08,
+    1.02,
+    0.894
+   ],
+   "triangles": 8520,
+   "textures": [
+    "bh_tub"
+   ],
+   "rim_y": 0.42,
+   "stands": "against the back wall at its -z side",
+   "baths": {
+    "warm": [
+     [
+      -1.836,
+      -0.774
+     ],
+     [
+      0.72,
+      0.666
+     ]
+    ],
+    "hot": [
+     [
+      0.864,
+      -0.774
+     ],
+     [
+      1.836,
+      0.666
+     ]
+    ]
+   },
+   "bench_y": 0.19,
+   "about": "under bh_mural"
+  },
+  "bh_tub.water": {
+   "min": [
+    -1.836,
+    0.384,
+    -0.774
+   ],
+   "max": [
+    1.836,
+    0.384,
+    0.666
+   ],
+   "triangles": 144,
+   "textures": [
+    "bh_tub"
+   ],
+   "water_y": 0.384,
+   "about": "flat water sheets: draw see-through, ripple and steam them"
+  },
+  "cb_stage": {
+   "min": [
+    -2.6373,
+    0.0,
+    -0.02
+   ],
+   "max": [
+    2.6373,
+    0.5177,
+    2.6396
+   ],
+   "triangles": 30863,
+   "textures": [
+    "cb_stage"
+   ],
+   "origin": "middle of its straight back edge",
+   "top_y": 0.5,
+   "radius": 2.6,
+   "steps_at_degrees": [
+    -38,
+    38
+   ]
+  },
+  "cb_stage.glow": {
+   "min": [
+    -2.6763,
+    0.4635,
+    0.1165
+   ],
+   "max": [
+    2.6763,
+    0.5085,
+    2.68
+   ],
+   "triangles": 6480,
+   "textures": [
+    "cb_stage"
+   ],
+   "about": "footlight bulbs: draw glowing, or chase them in thirds"
+  },
+  "cb_drape": {
+   "min": [
+    -2.835,
+    0.02,
+    -0.08
+   ],
+   "max": [
+    2.835,
+    3.435,
+    0.1771
+   ],
+   "triangles": 50120,
+   "textures": [
+    "cb_drape"
+   ],
+   "origin": "bottom middle",
+   "size": [
+    5.4,
+    3.4349999999999996
+   ],
+   "about": "hangs behind cb_stage; one-sided, put it near the wall"
+  },
+  "cb_booth": {
+   "min": [
+    -1.211,
+    0.0,
+    -1.211
+   ],
+   "max": [
+    1.211,
+    1.04,
+    0.574
+   ],
+   "triangles": 33765,
+   "textures": [
+    "cb_seating"
+   ],
+   "seat_y": 0.46,
+   "opens": "+z",
+   "seats": 6,
+   "table_at": [
+    0,
+    0,
+    0
+   ],
+   "outside_radius": 1.21
+  },
+  "cb_table": {
+   "min": [
+    -0.361,
+    0.0,
+    -0.361
+   ],
+   "max": [
+    0.361,
+    0.8715,
+    0.361
+   ],
+   "triangles": 7140,
+   "textures": [
+    "cb_seating"
+   ],
+   "top_y": 0.653,
+   "about": "stands inside cb_booth or alone"
+  },
+  "cb_table.glow": {
+   "min": [
+    -0.0841,
+    0.7705,
+    -0.0841
+   ],
+   "max": [
+    0.0841,
+    0.8685,
+    0.0841
+   ],
+   "triangles": 1600,
+   "textures": [
+    "cb_seating"
+   ],
+   "about": "lamp shade: draw glowing; hostesses change its colour to call a waiter"
+  },
+  "cb_mirrorball": {
+   "min": [
+    -0.3005,
+    -0.3002,
+    -0.3007
+   ],
+   "max": [
+    0.3003,
+    0.692,
+    0.3004
+   ],
+   "triangles": 7316,
+   "textures": [
+    "cb_show"
+   ],
+   "origin": "the ball's middle; the motor box above touches the ceiling at +0.692",
+   "radius": 0.3,
+   "turns_about": "y",
+   "about": "aim two or three spotlights at it and scatter their reflections"
+  },
+  "cb_bandstand": {
+   "min": [
+    -0.3286,
+    0.01,
+    -0.26
+   ],
+   "max": [
+    0.3286,
+    1.1059,
+    0.0136
+   ],
+   "triangles": 1532,
+   "textures": [
+    "cb_show"
+   ],
+   "faces": "+z",
+   "about": "put five or six in a row; player sits at -z"
+  },
+  "cb_mic": {
+   "min": [
+    -0.1383,
+    0.0,
+    -0.3197
+   ],
+   "max": [
+    0.5503,
+    1.5691,
+    0.1383
+   ],
+   "triangles": 9052,
+   "textures": [
+    "cb_show"
+   ],
+   "mouth_y": 1.5,
+   "faces": "+z is away from the singer"
+  },
+  "cb_drums": {
+   "min": [
+    -0.8243,
+    -0.0009,
+    -0.8902
+   ],
+   "max": [
+    0.6742,
+    1.236,
+    0.4624
+   ],
+   "triangles": 27560,
+   "textures": [
+    "cb_drums"
+   ],
+   "drummer": "sits at -z",
+   "about": "one piece"
+  },
+  "cb_column": {
+   "min": [
+    -0.27,
+    0.0,
+    -0.27
+   ],
+   "max": [
+    0.27,
+    3.2,
+    0.27
+   ],
+   "triangles": 46158,
+   "textures": [
+    "cb_column"
+   ],
+   "height": 3.2,
+   "about": "stretch no more than a few per cent; add a ceiling block for taller rooms"
+  },
+  "grand_piano": {
+   "min": [
+    -0.735,
+    0.0,
+    -0.9
+   ],
+   "max": [
+    0.735,
+    1.1339,
+    0.895
+   ],
+   "triangles": 56804,
+   "textures": [
+    "gp_case"
+   ],
+   "pianist": "sits at +z facing -z; bass and the lid's hinges at -x",
+   "size": [
+    1.47,
+    1.8,
+    1.02
+   ],
+   "mass_kg": 280,
+   "centre_of_mass": [
+    0.0,
+    0.74,
+    0.02
+   ],
+   "wheels": [
+    [
+     -0.62,
+     0.0,
+     0.68
+    ],
+    [
+     0.62,
+     0.0,
+     0.68
+    ],
+    [
+     -0.33,
+     0.0,
+     -0.66
+    ]
+   ],
+   "wheel_radius": 0.03,
+   "about": "slides on three brass casters: use three contact points with little rolling friction (about 0.02) until a wheel is chocked; tips only if one caster drops or hits a step",
+   "keyboard_y": 0.738
+  },
+  "grand_piano.lid": {
+   "min": [
+    -0.008,
+    -0.014,
+    -0.91
+   ],
+   "max": [
+    1.476,
+    0.0355,
+    0.4085
+   ],
+   "triangles": 2038,
+   "textures": [
+    "gp_case"
+   ],
+   "origin": "on the hinge line",
+   "sits_at": [
+    -0.731,
+    0.993,
+    0.0
+   ],
+   "turns_about": "z",
+   "open_degrees": 38,
+   "about": "positive turns about z open it toward the audience at +x; let it bang in the storm"
+  },
+  "grand_piano.prop": {
+   "min": [
+    -0.3853,
+    -0.012,
+    -0.012
+   ],
+   "max": [
+    0.012,
+    0.8334,
+    0.012
+   ],
+   "triangles": 96,
+   "textures": [
+    "gp_case"
+   ],
+   "origin": "its pivot on the rim",
+   "sits_at": [
+    0.66,
+    0.94,
+    0.02
+   ],
+   "about": "lid stick, drawn standing for the open lid; hide it or lay it down when the lid is shut"
+  },
+  "piano_bench": {
+   "min": [
+    -0.415,
+    0.0,
+    -0.175
+   ],
+   "max": [
+    0.415,
+    0.5095,
+    0.175
+   ],
+   "triangles": 2412,
+   "textures": [
+    "gp_case"
+   ],
+   "seat_y": 0.505,
+   "stands_at": [
+    0,
+    0,
+    1.12
+   ]
+  },
+  "kabu_1": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 1,
+   "copies": 3,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_2": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 2,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_3": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 3,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_4": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 4,
+   "copies": 3,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_5": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 5,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_6": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 6,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_7": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 7,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_8": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 8,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_9": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 9,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_10": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 0,
+   "copies": 4,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_1_red": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 1,
+   "copies": 1,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_4_gold": {
+   "min": [
+    -0.0165,
+    -0.0004,
+    -0.027
+   ],
+   "max": [
+    0.0165,
+    0.0004,
+    0.027
+   ],
+   "triangles": 126,
+   "textures": [
+    "kabufuda"
+   ],
+   "value": 4,
+   "copies": 1,
+   "size": [
+    0.033,
+    0.0008,
+    0.054
+   ],
+   "origin": "its middle, lying flat, face up, top toward -z"
+  },
+  "kabu_deck": {
+   "min": [
+    -0.0174,
+    0.0,
+    -0.0275
+   ],
+   "max": [
+    0.0175,
+    0.0326,
+    0.0278
+   ],
+   "triangles": 4960,
+   "textures": [
+    "kabufuda"
+   ],
+   "cards": 40,
+   "height": 0.0326,
+   "origin": "under its middle, face down"
+  },
+  "kabu_box": {
+   "min": [
+    -0.0188,
+    0.0,
+    -0.0293
+   ],
+   "max": [
+    0.0188,
+    0.0368,
+    0.0293
+   ],
+   "triangles": 470,
+   "textures": [
+    "kabufuda"
+   ],
+   "origin": "under its middle",
+   "about": "closed box for a pack of forty"
+  }
+ }
+}

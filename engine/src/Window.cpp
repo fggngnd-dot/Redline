@@ -191,6 +191,14 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // Direct3D 12 makes its own swap chain
     }
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    if (!settings.visible) {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+        // Windows shrinks a framed window to fit the screen; a bare one gets the size it was asked for.
+        glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+        glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+    }
 
     m_windowedSize = {settings.width, settings.height};
     m_window = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
@@ -282,6 +290,12 @@ void Window::onFocus(GLFWwindow* w, int focused)
     }
 }
 
+void Window::pretend(const PretendInput& input)
+{
+    m_pretending = true;
+    m_pretend = input;
+}
+
 void Window::pollInput()
 {
     m_focusLost = m_focusLostAccum;
@@ -291,6 +305,19 @@ void Window::pollInput()
     const double now = glfwGetTime();
     const float dt = m_lastPoll > 0.0 ? float(std::clamp(now - m_lastPoll, 0.0, 0.1)) : 0.0f;
     m_lastPoll = now;
+
+    if (m_pretending) {
+        std::fill(std::begin(m_raw), std::end(m_raw), false);
+        for (int code : m_pretend.down)
+            if (code >= 0 && code < input::kCodeCount)
+                m_raw[code] = true;
+        m_mouseDelta = m_pretend.move;
+        m_cursorMoved = m_pretend.cursor != m_cursor;
+        m_cursor = m_pretend.cursor;
+        m_scrollDelta = 0.0f;
+        updateBindings();
+        return;
+    }
 
     // Keyboard and mouse.
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST && k < input::kMouseBase; ++k)
@@ -546,6 +573,10 @@ void Window::setWindowMode(WindowMode mode, int width, int height)
 
 void Window::setCursorCaptured(bool captured)
 {
+    if (m_pretending) { // a test must never take the real mouse
+        m_cursorCaptured = captured;
+        return;
+    }
     // Only a window that has the keyboard may take the mouse.
     if (captured && !glfwGetWindowAttrib(m_window, GLFW_FOCUSED))
         captured = false;

@@ -106,6 +106,8 @@ void ribbons(const neon::Sign& s, float skip, float widen, redline::MeshData& ou
 
 std::vector<Hung> signsOn(const Lot& l)
 {
+    if (l.height <= 0.0f)
+        return {};
     std::vector<Hung> out;
     Rng rng(l.seed * 2654435761u + 11u);
     const Taste taste = tasteOf(l.district);

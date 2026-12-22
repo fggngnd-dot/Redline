@@ -124,8 +124,10 @@ void Company::step(float dt, const glm::vec3& player)
 
 void Company::draw(const Stage& s, const People& people, const glm::vec3& eye, float seconds, const glm::vec3& down) const
 {
+    const glm::vec3 you = glm::transpose(s.turn) * (eye - s.at);
     for (const Person& p : m_posts)
-        people.draw(s, p, eye, seconds, down);
+        if (glm::distance(glm::vec2(p.at.x, p.at.z), glm::vec2(you.x, you.z)) > 0.85f) // you've taken their place
+            people.draw(s, p, eye, seconds, down);
     for (const Stroller& p : m_strollers)
         people.draw(s, p.who, eye, seconds, down);
 }

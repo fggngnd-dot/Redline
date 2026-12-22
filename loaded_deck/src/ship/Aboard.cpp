@@ -1,4 +1,5 @@
 #include "Aboard.h"
+#include "Pool.h"
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
@@ -9,6 +10,7 @@ using hall::Thing;
 using redline::Key;
 
 namespace {
+constexpr int kKeyPrice = 60;
 glm::vec3 facing(float yaw, float pitch) { return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)}; }
 
 void addSolid(redline::physics::PhysicsWorld& world, const redline::MeshData& d)
@@ -27,7 +29,7 @@ void addSolid(redline::physics::PhysicsWorld& world, const redline::MeshData& d)
 }
 } // namespace
 
-Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit), m_people(people), m_company(seed), m_hall(kit), m_ship(seed)
+Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit), m_people(people), m_company(seed), m_hall(kit), m_ship(seed), m_pumps(kit, seed)
 {
     for (const hall::Spot& s : hall::spots())
         switch (s.thing) {
@@ -36,10 +38,23 @@ Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit)
         case Thing::Blackjack: m_tables.push_back(makeBlackjack(s, kit, m_props, seed + m_tables.size())); break;
         case Thing::Slot: m_tables.push_back(makeSlot(s, kit, m_props, seed + m_tables.size())); break;
         case Thing::Pusher: m_tables.push_back(makePusher(s, kit, m_props)); break;
+        case Thing::Pool: m_tables.push_back(makePool(s, kit, m_props, people, seed)); break;
         default: m_tables.push_back(nullptr); break; // the bar, the cage and the doors
         }
     addSolid(m_physics, Hall::solid());
+    redline::MeshBuilder pumps;
+    PumpRoom::solid(pumps);
+    addSolid(m_physics, pumps.data());
     m_feet = std::make_unique<redline::physics::CharacterController>(m_physics, redline::physics::CharacterSettings{.height = 1.72f}, glm::vec3(0, 0.02f, 18.6f));
+}
+
+void Aboard::showPool(float seconds, float lean, float bow)
+{
+    for (size_t i = 0; i < m_tables.size(); ++i)
+        if (hall::spots()[i].thing == Thing::Pool) {
+            deck::showPool(*m_tables[i], seconds, lean, bow);
+            sit(int(i));
+        }
 }
 
 void Aboard::enter() { stand({0.0f, 0.02f, 18.6f}, 0.0f, 0.0f); }
@@ -50,7 +65,73 @@ void Aboard::stand(const glm::vec3& feet, float yaw, float pitch)
     m_yaw = yaw;
     m_pitch = pitch;
     m_at = -1;
-    m_leaving = false;
+    m_leaving = m_below = false;
+    m_going = Going::No;
+}
+
+void Aboard::below()
+{
+    stand(PumpRoom::inside(), 0.0f, 0.0f);
+    m_below = true;
+    m_pumps.enter();
+}
+
+void Aboard::watch(float dt, Night& night)
+{
+    // A list the sea didn't give her: the pit feels it, and in the end the bridge puts it right.
+    const float lean = std::abs(m_ship.ballast());
+    if (lean > 0.3f && !m_below)
+        night.heat = std::min(99.0f, night.heat + (lean - 0.3f) * 0.45f * dt);
+    m_list = lean > 0.3f ? m_list + lean * dt : 0.0f;
+    if (m_list > 210.0f && !m_levelling && !m_below) {
+        m_levelling = true;
+        night.say("The bridge has felt the list. They're pumping her level.", 6.0f);
+    }
+    if (m_levelling) {
+        m_ship.pump(m_ship.ballast() > 0.0f ? -1.0f : 1.0f);
+        if (lean < 0.02f) {
+            m_ship.pump(0.0f);
+            m_ship.setBallast(0.0f);
+            m_levelling = false;
+            m_list = 0.0f;
+        }
+    }
+    if (night.heat > 70.0f && !m_warned) {
+        m_warned = true;
+        night.say("The pit boss is watching you. Lie low, or have a drink.", 6.0f);
+    } else if (night.heat < 50.0f)
+        m_warned = false;
+    if (night.heat >= 100.0f && m_going == Going::No && (m_at < 0 || m_tables[size_t(m_at)]->mayLeave()))
+        m_going = Going::Out;
+    // Through doors in the dark.
+    if (m_going == Going::No) {
+        m_dark = std::max(0.0f, m_dark - dt * 1.6f);
+        return;
+    }
+    m_dark += dt * 1.8f;
+    if (m_dark < 1.0f)
+        return;
+    m_dark = 1.0f;
+    const Going to = std::exchange(m_going, Going::No);
+    if (to == Going::Down) {
+        below();
+        night.say("The pump room. The engineer comes round now and then.", 6.0f);
+    } else if (to == Going::Up)
+        stand({8.0f, 0.02f, 18.9f}, 0.0f, 0.0f);
+    else { // two men in dinner jackets
+        const int fine = night.cash / 4;
+        night.cash -= fine;
+        night.heat = 35.0f;
+        night.barredUntil = night.hour + 1.0f;
+        ++night.thrownOut;
+        m_ship.pump(0.0f);
+        stand({0.0f, 0.02f, 18.6f}, 0.0f, 0.0f);
+        if (to == Going::Caught)
+            night.key = false;
+        night.say(std::string(to == Going::Caught ? "Caught below decks." : "\"The house has had enough of you.\"") + (fine > 0 ? " They keep " + dollars(fine) + " and" : " They") +
+                      " put you on the launch.", 8.0f);
+        m_leaving = true;
+    }
 }
 
 Stage Aboard::stage() const
@@ -99,9 +180,19 @@ void Aboard::useThings(const redline::Window& w, Night& night)
             m_near = int(i);
         }
     }
-    if (m_near < 0 || !w.wasKeyPressed(Key::E))
+    if (m_near < 0)
         return;
     const hall::Spot& s = spots[size_t(m_near)];
+    if (s.thing == Thing::Bar && !night.key && w.wasKeyPressed(Key::F)) {
+        if (night.pay(kKeyPrice)) {
+            night.key = true;
+            night.sound("coins/drop_metal", s.at + glm::vec3(0, 1.1f, 0));
+            night.say("He wipes the counter. When the cloth moves on, there's a key under your hand.", 6.0f);
+        } else
+            night.say("\"" + dollars(kKeyPrice) + ", sir, and I never saw you.\"");
+    }
+    if (!w.wasKeyPressed(Key::E))
+        return;
     switch (s.thing) {
     case Thing::Bar:
         if (night.drunk > 0.85f)
@@ -124,7 +215,22 @@ void Aboard::useThings(const redline::Window& w, Night& night)
             night.say("\"We can wire it to Shimbashi when you have all " + dollars(night.debt) + ". He won't take part.\"", 6.0f);
         break;
     case Thing::Gangway: m_leaving = true; break;
-    case Thing::CrewDoor: night.say("Locked. The pump room is somewhere below."); break;
+    case Thing::CrewDoor: 
+        if (!night.key)
+            night.say("Locked. The pump room is somewhere below. The barman might know a way.");
+        else if (night.heat > 70.0f)
+            night.say("The guard shakes his head. Too many eyes on you just now.");
+        else {
+            m_going = Going::Down;
+            night.sound("metal/bang", s.at);
+        }
+        break;
+    case Thing::DeckDoor: {
+        const bool out = feet.x < 11.3f;
+        stand(out ? pool::kDoorOut : pool::kDoorIn, out ? kPi * 0.75f : -kPi * 0.5f, 0.0f);
+        night.sound("metal/bang", s.at, 0.5f);
+        break;
+    }
     default:
         sit(m_near);
         break;
@@ -139,7 +245,20 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
     const glm::vec3 g = m_ship.gravity();
     m_hall.step(dt, g);
     m_company.step(dt, m_feet->position());
-    if (m_at < 0) {
+    watch(dt, night);
+    if (m_going != Going::No && m_at < 0)
+        ; // on the ladder
+    else if (m_below) {
+        walk(dt, w);
+        if (m_pumps.update(dt, m_feet->position(), facing(m_yaw, 0.0f), w, m_ship, night))
+            m_going = Going::Caught;
+        else if (m_pumps.atDoor() && w.wasKeyPressed(Key::E)) {
+            if (m_pumps.doorBusy())
+                night.say("Not now. He'd walk straight into you.");
+            else
+                m_going = Going::Up;
+        }
+    } else if (m_at < 0) {
         walk(dt, w);
         useThings(w, night);
     } else {
@@ -189,10 +308,14 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
     s.out = &out;
     s.lights = &lights;
     s.bones = &bones;
-    m_hall.draw(s, seconds);
-    for (const auto& t : m_tables)
-        if (t)
-            t->draw(s);
+    if (m_below)
+        m_pumps.draw(s, m_people, m_ship, s.world(m_feet->position()), seconds);
+    else {
+        m_hall.draw(s, seconds);
+        for (const auto& t : m_tables)
+            if (t)
+                t->draw(s);
+    }
     Eye e;
     const glm::vec3 feet = m_feet->position();
     glm::vec3 at = feet + glm::vec3(0, 1.60f + 0.016f * std::sin(m_bob * 4.4f), 0), f = facing(m_yaw, m_pitch);
@@ -206,7 +329,8 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
         e.fov = glm::mix(e.fov, seat.fov, k);
     }
     e.at = s.world(at);
-    m_company.draw(s, m_people, e.at, seconds, m_ship.gravity());
+    if (!m_below)
+        m_company.draw(s, m_people, e.at, seconds, m_ship.gravity());
     e.forward = s.turn * f;
     e.up = s.turn * glm::vec3(0, 1, 0);
     return e;
@@ -214,6 +338,10 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
 
 void Aboard::hud(Hud& h, const Night& night) const
 {
+    if (m_below) {
+        m_pumps.hud(h, m_ship);
+        return;
+    }
     if (m_at >= 0) {
         m_tables[size_t(m_at)]->hud(h, night);
         return;
@@ -224,9 +352,16 @@ void Aboard::hud(Hud& h, const Night& night) const
     const hall::Spot& s = hall::spots()[size_t(m_near)];
     std::string does;
     switch (s.thing) {
-    case Thing::Bar: does = "Whisky, $3"; break;
+    case Thing::Bar:
+        if (!night.key) {
+            h.keys({{"E", "Whisky, $3"}, {"F", "Ask for the crew key, " + dollars(kKeyPrice)}});
+            return;
+        }
+        does = "Whisky, $3";
+        break;
     case Thing::Cashier: does = "Cashier: pay your debt"; break;
-    case Thing::CrewDoor: does = "Crew only"; break;
+    case Thing::CrewDoor: does = night.key ? "Down to the pump room" : "Crew only"; break;
+    case Thing::DeckDoor: does = m_feet->position().x < 11.3f ? "Out on deck" : "In to the club"; break;
     case Thing::Gangway: does = "Back to the launch"; break;
     default: does = std::string("Play ") + (s.thing == Thing::Slot ? "the machine" : m_tables[size_t(m_near)]->name()); break;
     }

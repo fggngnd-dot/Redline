@@ -29,6 +29,9 @@ struct Night {
     float drunk = 0.0f; // 0..1
     int chip = 1;       // which denomination a click puts down
     int won = 0, lost = 0;
+    bool key = false;       // to the crew door
+    float barredUntil = 0.0f; // the launch won't take you before this
+    int thrownOut = 0;
     Rng rng;
     std::vector<Cue> cues;
     std::string note; // one line across the bottom
