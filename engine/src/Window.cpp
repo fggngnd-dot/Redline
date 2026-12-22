@@ -290,7 +290,7 @@ void Window::paintSplash()
     const int titleH = std::max(24, h / 7);
     HFONT title = CreateFontW(-titleH, 0, 0, 0, FW_HEAVY, TRUE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                               CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    HFONT small = CreateFontW(-std::max(12, h / 40), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    HFONT captionFont = CreateFontW(-std::max(12, h / 40), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS,
                               L"Segoe UI");
     SetBkMode(dc, TRANSPARENT);
@@ -302,13 +302,13 @@ void Window::paintSplash()
     HBRUSH red = CreateSolidBrush(RGB(226, 30, 45));
     FillRect(dc, &bar, red);
     DeleteObject(red);
-    SelectObject(dc, small);
+    SelectObject(dc, captionFont);
     SetTextColor(dc, RGB(150, 150, 155));
     RECT l{0, h / 2 + titleH / 2, w, h / 2 + titleH};
     DrawTextW(dc, L"STARTING THE GRAPHICS CARD", -1, &l, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
     DeleteObject(title);
-    DeleteObject(small);
+    DeleteObject(captionFont);
     ReleaseDC(hwnd, dc);
     // Nothing else paints this window yet: call the picture good, so Windows
     // doesn't ask again and again.
