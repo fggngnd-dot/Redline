@@ -353,6 +353,15 @@ std::vector<Spot> Flora::grow(const Terrain& t, const Edits& e, const std::vecto
 {
     std::vector<Spot> out;
     const Planet& p = t.planet();
+    // Ground that was levelled or dug is kept clear.
+    std::vector<std::pair<glm::dvec3, double>> clear;
+    {
+        const double wide = p.radius * kPi / double(1u << k.level);
+        const glm::dvec3 middle = cubeToSphere(k.face, -1.0 + (k.x + 0.5) * 2.0 / double(1u << k.level), -1.0 + (k.y + 0.5) * 2.0 / double(1u << k.level)) * p.radius;
+        for (const Edit& q : e.all())
+            if (const glm::dvec3 at = glm::normalize(q.at) * p.radius; glm::distance(at, middle) < wide + double(q.radius) * 1.3)
+                clear.push_back({at, double(q.radius) * (q.kind == Edit::Level ? 1.15 : 0.8) + (small ? 0.0 : 1.5)});
+    }
     const double s = 2.0 / double(1u << k.level), cell = p.radius * kPi / 2.0 / double(1u << k.level);
     const float hectares = float(cell * cell / 10000.0);
     const glm::vec2 cl = t.climate(cubeToSphere(k.face, -1.0 + (k.x + 0.5) * s, -1.0 + (k.y + 0.5) * s));
@@ -373,6 +382,8 @@ std::vector<Spot> Flora::grow(const Terrain& t, const Edits& e, const std::vecto
             const double u = -1.0 + (k.x + double(r.unit())) * s, v = -1.0 + (k.y + double(r.unit())) * s;
             const float spin = r.range(0, 6.2831853f), big = r.range(0.72f, 1.3f);
             const glm::dvec3 dir = cubeToSphere(k.face, u, v);
+            if (std::any_of(clear.begin(), clear.end(), [&](const auto& c) { return glm::distance(c.first, dir * p.radius) < c.second; }))
+                continue;
             const float h = t.height(dir, &e);
             if ((p.sea && h < (sp.plant ? 1.2f : -4.0f)) || h > sp.highest)
                 continue;
@@ -436,7 +447,7 @@ void Flora::forget()
     }
 }
 
-void Flora::draw(const glm::dvec3& eyeAt, const Frame& f, const glm::vec2& wind, const std::unordered_set<uint64_t>& gone, std::vector<redline::MeshInstance>& out)
+void Flora::draw(const glm::dvec3& eyeAt, const Frame& f, const glm::vec3& ahead, float cosView, const glm::vec2& wind, const std::unordered_set<uint64_t>& gone, std::vector<redline::MeshInstance>& out)
 {
     ++m_frame;
     {
@@ -458,6 +469,7 @@ void Flora::draw(const glm::dvec3& eyeAt, const Frame& f, const glm::vec2& wind,
     if (high > 6000)
         return;
     const glm::dvec3 up = glm::normalize(eye);
+    const glm::dvec3 look = f.dirToWorld(ahead);
     for (int l = 0; l < 2; ++l) {
         const double ground = double(m_globe.terrain().height(up));
         if (high - ground > m_reach[l])
@@ -476,7 +488,11 @@ void Flora::draw(const glm::dvec3& eyeAt, const Frame& f, const glm::vec2& wind,
             ++it;
             for (const Spot& s : c.spots) {
                 const Species& sp = m_species[size_t(s.species)];
-                const float d = float(glm::distance(s.at, eye));
+                const glm::dvec3 off = s.at - eye;
+                const float d = float(glm::length(off));
+                // Out of sight, unless it is near enough for its shadow to be seen.
+                if (d > (isSmall(sp) ? 4.0f : 30.0f + sp.height * 6.0f) && float(glm::dot(off, look)) < cosView * d - sp.height * s.scale)
+                    continue;
                 // Drop out a few at a time toward the edge.
                 const float edge = sp.reach * (0.7f + 0.3f * float((s.id >> 20) & 255) / 255.0f);
                 if (d > edge || (!gone.empty() && gone.count(s.id)))

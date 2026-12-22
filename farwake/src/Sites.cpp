@@ -195,24 +195,24 @@ Site makeSite(const Globe& globe, const StarSystem& system, SiteKind kind, uint6
             std::vector<glm::vec2> out;
             for (int k = 0; k < 6; ++k)
                 out.push_back(glm::vec2(std::cos(a) * ring, std::sin(a) * ring) + glm::vec2(std::cos(float(k) * 1.0472f + a), std::sin(float(k) * 1.0472f + a)) * w * r.range(0.8f, 1.1f));
-            element(s.spec, prism(out, 0, y), sd::StructMat::Concrete, stone, 2.0f, "wall");
+            element(s.spec, prism(out, 0, y), sd::StructMat::Brick, stone, 1.6f, "wall");
         }
         for (int i = 0; i < 4; ++i) {
             const float a = float(i) * 1.5708f + 0.4f;
             std::vector<glm::vec2> out;
             for (int k = 0; k < 6; ++k)
                 out.push_back(glm::vec2(std::cos(a), std::sin(a)) * 5.0f + glm::vec2(std::cos(float(k) * 1.0472f), std::sin(float(k) * 1.0472f)) * r.range(0.7f, 1.0f));
-            element(s.spec, prism(out, 0, y), sd::StructMat::Concrete, stone, 1.8f, "wall");
+            element(s.spec, prism(out, 0, y), sd::StructMat::Brick, stone, 1.5f, "wall");
         }
         for (int i = 0; i < n; ++i) {
             const float a0 = (float(i) - 0.5f) * 6.2831853f / float(n), a1 = a0 + 6.2831853f / float(n), out = ring + r.range(1.4f, 2.4f);
             const glm::vec2 e0(std::cos(a0), std::sin(a0)), e1(std::cos(a1), std::sin(a1));
-            element(s.spec, prism({e0 * 5.4f, e0 * out, e1 * out, e1 * 5.4f}, y, y + r.range(1.0f, 1.7f)), sd::StructMat::Concrete, stone, 2.8f, "slab");
+            element(s.spec, prism({e0 * 5.4f, e0 * out, e1 * out, e1 * 5.4f}, y, y + r.range(1.0f, 1.7f)), sd::StructMat::Brick, stone, 2.4f, "slab");
         }
         std::vector<glm::vec2> mid;
         for (int i = 0; i < n; ++i)
             mid.push_back(glm::vec2(std::cos((float(i) - 0.5f) * 6.2831853f / float(n)), std::sin((float(i) - 0.5f) * 6.2831853f / float(n))) * 5.4f);
-        element(s.spec, prism(mid, y, y + 1.3f), sd::StructMat::Concrete, stone, 2.6f, "slab");
+        element(s.spec, prism(mid, y, y + 1.3f), sd::StructMat::Brick, stone, 2.4f, "slab");
         thing(SiteThing::Crate, {1.5f, 0, 1.0f}, int(Item::Lumen), 25 + r.pick(30));
         if (r.chance(0.5f))
             thing(SiteThing::Relic, {-2.0f, 0, -1.4f}, int(Item::Relic), 1);

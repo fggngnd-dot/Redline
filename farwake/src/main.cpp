@@ -42,6 +42,7 @@ int main(int argc, char** argv)
     renderer.setTextures(textures.build(1024));
     renderer.volumetricClouds = false;
     renderer.volumetricSun = renderer.volumetricLamps = 0;
+    renderer.lensEffects = false; // rings and streaks off every lamp: too much, with this many things that glow
     renderer.shadowDistance = 500;
     if (renderer.dlssSupported)
         renderer.dlssMode = 0;

@@ -40,20 +40,25 @@ void Building::wake()
 {
     if (structure)
         return;
-    structure = std::make_unique<sd::Structure>(spec);
-    if (!state.empty()) {
-        // A base saved before its last few parts were added has fewer chunks: those stand.
-        const size_t want = structure->saveState().size();
-        std::string s = state;
-        if (s.size() < want)
-            s = s + structure->saveState().substr(s.size());
-        structure->loadState(s);
+    if (!coming.valid()) {
+        coming = std::async(std::launch::async, [spec = spec, state = state] {
+            auto made = std::make_unique<sd::Structure>(spec);
+            if (!state.empty())
+                made->loadState(state);
+            return made;
+        });
+        return;
     }
+    if (coming.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    structure = coming.get();
     dirty = true;
 }
 
 void Building::rebuildFrom()
 {
+    if (!structure && coming.valid())
+        structure = coming.get();
     // Chunks keep their order when elements are only ever added at the end.
     std::vector<bool> stands;
     if (structure)
@@ -167,18 +172,17 @@ void Solids::tile(const glm::ivec2& c)
 void Solids::groundChanged(const glm::dvec3& at, float radius)
 {
     const vec3 l = m_frame.toLocal(m_globe.planet().center + at);
-    for (size_t i = 0; i < m_tiles.size();) {
-        const vec3 mid((float(m_tiles[i].cell.x) + 0.5f) * kTile, 0, (float(m_tiles[i].cell.y) + 0.5f) * kTile);
-        if (std::abs(mid.x - l.x) < kTile * 0.5f + radius && std::abs(mid.z - l.z) < kTile * 0.5f + radius) {
-            m_world->removeAndDestroy(m_tiles[i].body);
-            const glm::ivec2 c = m_tiles[i].cell;
-            m_tiles.erase(m_tiles.begin() + ptrdiff_t(i));
-            tile(c); // at once: whoever stands there must not fall through
-        } else
-            ++i;
-        if (i > 64)
-            break;
-    }
+    std::vector<glm::ivec2> again;
+    std::erase_if(m_tiles, [&](const Tile& t) {
+        const vec3 mid((float(t.cell.x) + 0.5f) * kTile, 0, (float(t.cell.y) + 0.5f) * kTile);
+        if (std::abs(mid.x - l.x) > kTile * 0.5f + radius || std::abs(mid.z - l.z) > kTile * 0.5f + radius)
+            return false;
+        again.push_back(t.cell);
+        m_world->removeAndDestroy(t.body);
+        return true;
+    });
+    for (const glm::ivec2& c : again) // at once: whoever stands there must not fall through
+        tile(c);
 }
 
 void Solids::around(const vec3& at, const Flora& flora, const std::unordered_set<uint64_t>& gone)
@@ -235,9 +239,9 @@ void Solids::wakeBuildings(const vec3& at, bool solid)
     int made = 0;
     for (auto& b : m_buildings) {
         const float d = glm::distance(m_frame.toLocal(m_globe.planet().center + b->at), at);
-        if (d < 700 && !b->structure && made < 1) { // one a frame: cutting a building up takes a moment
+        if (d < 700 && !b->structure && made < 1) { // one a frame
             b->wake();
-            ++made;
+            made += b->structure ? 1 : 0;
         }
         if (!b->structure)
             continue;

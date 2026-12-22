@@ -229,7 +229,7 @@ redline::MeshData wreckOf(const redline::MeshData& whole, uint64_t seed, float s
                 const vec3 bend(noise3(s + 1, p.x / size * 4.0, p.y / size * 4.0, p.z / size * 4.0), noise3(s + 2, p.x / size * 4.0, p.y / size * 4.0, p.z / size * 4.0), noise3(s + 3, p.x / size * 4.0, p.y / size * 4.0, p.z / size * 4.0));
                 q.position += bend * size * 0.05f;
                 const float burnt = clamp01(0.6f + noise3(s + 4, p.x / size * 6.0, p.y / size * 6.0, p.z / size * 6.0));
-                q.color = glm::mix(q.color * vec3(0.62f, 0.52f, 0.45f), vec3(0.07f, 0.06f, 0.06f), burnt);
+                q.color = glm::mix(q.color * vec3(0.8f, 0.66f, 0.54f), vec3(0.19f, 0.15f, 0.13f), burnt * 0.85f);
                 if (int(q.material + 0.5f) == int(Material::Emissive) || int(q.material + 0.5f) == int(Material::CarGlass))
                     q.color = vec3(0.04f), q.material = float(Material::Plain);
                 if (int(q.material + 0.5f) == int(Material::Paint) || int(q.material + 0.5f) == int(Material::Metal))

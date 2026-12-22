@@ -8,6 +8,8 @@
 
 #include "destruction/Structure.h"
 
+#include <future>
+
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -26,6 +28,7 @@ struct Building {
     bool solid = false;  // has bodies
     std::shared_ptr<redline::Mesh> mesh;
     std::vector<JPH::BodyID> bodies;
+    std::future<std::unique_ptr<sandbox::destruction::Structure>> coming; // being cut up on another thread
     glm::vec3 toLocal(const glm::dvec3& p) const { return glm::vec3(glm::transpose(axes) * (p - at)); }
     glm::dvec3 toPlanet(const glm::vec3& p) const { return at + axes * glm::dvec3(p); }
     void wake();         // makes the structure from the spec and state

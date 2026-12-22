@@ -101,11 +101,17 @@ void Renderer::setLocalExposureLevel(int level)
 void Renderer::matchMotion(size_t firstInstance)
 {
     constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)
+    // Rooted plants (their own wind) and far ground stay where they are: with
+    // tens of thousands of them, looking for where each came from is most of a frame.
+    const auto rooted = [](const DrawEntry& e) { return (int(e.params.w) & (1024 | 16)) != 0 && (int(e.params.w) & 32) == 0; };
     std::unordered_map<const Mesh*, std::vector<glm::vec3>> now;
     for (size_t d = firstInstance; d < m_draws.size(); ++d)
-        now[m_draws[d].mesh].push_back(m_draws[d].origin);
+        if (!rooted(m_draws[d]))
+            now[m_draws[d].mesh].push_back(m_draws[d].origin);
     for (size_t d = firstInstance; d < m_draws.size(); ++d) {
         DrawEntry& e = m_draws[d];
+        if (rooted(e))
+            continue;
         const auto it = m_prevOrigins.find(e.mesh);
         if (it == m_prevOrigins.end())
             continue;

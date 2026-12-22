@@ -41,7 +41,8 @@ public:
     Flora(const Globe& globe, Workers& workers, const LookLayers& layers);
     const std::vector<Species>& species() const { return m_species; }
     // Adds what stands near the eye. gone: ids that have been taken or blown away.
-    void draw(const glm::dvec3& eye, const Frame& f, const glm::vec2& wind, const std::unordered_set<uint64_t>& gone, std::vector<redline::MeshInstance>& out);
+    // ahead: the way the camera looks (frame axes), and the cosine of half its widest view.
+    void draw(const glm::dvec3& eye, const Frame& f, const glm::vec3& ahead, float cosView, const glm::vec2& wind, const std::unordered_set<uint64_t>& gone, std::vector<redline::MeshInstance>& out);
     // Everything within `radius` of a point (from cells already worked out).
     std::vector<Spot> near(const glm::dvec3& at, double radius, const std::unordered_set<uint64_t>& gone) const;
     bool settled() const { return m_waiting == 0; }

@@ -185,6 +185,11 @@ void Game::fly(float dt, bool steering)
     switch (m_landing) {
     case Landing::Landed:
     case Landing::Docked:
+        if (m_clearShip && m_flora && m_flora->settled() && m_near >= 0) {
+            m_clearShip = false;
+            for (const Spot& s : m_flora->near(m_shipAt, double(std::max(type().length, type().width)) * 0.62, record(m_near).gone))
+                record(m_near).gone.insert(s.id);
+        }
         m_shipVelocity = dvec3(0);
         if (seat && steering) { // look round from the seat
             const glm::vec2 d = m_window.mouseDelta();
@@ -196,7 +201,7 @@ void Game::fly(float dt, bool steering)
         m_landT += dt / (2.2f + type().length * 0.02f);
         const double t = double(smooth(0, 1, m_landT));
         const dvec3 up = m_near >= 0 ? world().up(m_landFrom) : m_landFromAxes[1];
-        const dvec3 to = m_landFrom + up * (12.0 + double(type().height) * 2.0);
+        const dvec3 to = m_landFrom + up * (30.0 + double(type().height) * 2.0);
         m_shipVelocity = dvec3(0);
         m_shipAt = glm::mix(m_landFrom, to, t);
         m_shipAxes = between(m_landFromAxes, axesFor(up, -m_landFromAxes[2]), t);
@@ -231,9 +236,7 @@ void Game::fly(float dt, bool steering)
             settleShip();
             sound("collapse/steel_land", m_shipAt, 0.7f);
             m_shake = 0.15f;
-            if (m_flora) // whatever stood here is under the ship now
-                for (const Spot& s : m_flora->near(m_shipAt, double(type().length) * 0.42, record(m_near).gone))
-                    record(m_near).gone.insert(s.id);
+            m_clearShip = true;
         }
         return;
     }
@@ -279,7 +282,7 @@ void Game::fly(float dt, bool steering)
     double want = top * double(m_throttle) * (hasFuel ? 1.0 : 0.25);
     if (m_pulse) {
         double clear = std::min(alt * 0.55, glm::distance(m_shipAt, m_system.station) * 0.5);
-        const double fast = double(type().pulse) * (1.0 + 0.25 * std::max(0, m_ship.pulse - 1));
+        const double fast = double(type().pulse) * (1.0 + 0.25 * std::max(0, m_ship.pulse - 1)) * (1.0 + std::min(2.0, clear / 1.5e6)); // quicker still with nothing about
         want = std::clamp(clear, top, fast);
     }
     const dvec3 ahead = -m_shipAxes[2];
@@ -383,7 +386,19 @@ void Game::autopilot(float dt)
     }
     const dvec3 way = goal - m_shipAt;
     const double left = glm::length(way) - stop;
-    const dvec3 dir = glm::normalize(way);
+    dvec3 dir = glm::normalize(way), upright = m_shipAxes[1];
+    double low = 0;
+    if (const int n = m_system.nearest(m_shipAt, &low); n >= 0 && low < 30000) {
+        // Up and out of the air first, unless it is only a hop.
+        const dvec3 u = m_system.planets[size_t(n)].up(m_shipAt);
+        upright = u;
+        const double climb = double(1.0f - smooth(3000, 12000, float(low)));
+        const dvec3 flat = glm::normalize(dir - u * glm::dot(dir, u) + m_shipAxes[2] * -1e-3);
+        if (left > 20000)
+            dir = glm::normalize(glm::mix(dir, flat * 0.35 + u, climb));
+        else if (low < 700)
+            dir = glm::normalize(flat + u * (700.0 - low) / 700.0);
+    }
     if (left < 60) {
         m_auto = false;
         m_throttle = 0;
@@ -392,7 +407,7 @@ void Game::autopilot(float dt)
         m_sounds->flat("gear/beep_1", 0.6f);
         return;
     }
-    const dvec3 up = m_shipAxes[1] - dir * glm::dot(m_shipAxes[1], dir);
+    const dvec3 up = upright - dir * glm::dot(upright, dir) + m_shipAxes[1] * 1e-4;
     glm::dmat3 to;
     to[2] = -dir;
     to[0] = glm::normalize(glm::cross(up, to[2]));

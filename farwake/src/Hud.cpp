@@ -147,6 +147,13 @@ void Game::hud(float dt)
     if (foot || fly)
         for (const Mark& m : m_pinged)
             all.push_back(m);
+    // The one you look at gets its name first; names never pile up.
+    const auto centred = [&](const Mark& m) {
+        vec2 p(1e6f);
+        return m.target ? -1.0f : (shown(m.at, p) ? glm::distance(p, S * 0.5f) : 1e9f);
+    };
+    std::sort(all.begin(), all.end(), [&](const Mark& a, const Mark& b) { return centred(a) < centred(b); });
+    std::vector<vec2> named;
     for (const Mark& m : all) {
         vec2 p;
         const double d = glm::distance(m.at, m_eye);
@@ -158,7 +165,8 @@ void Game::hud(float dt)
         const float r = m.target ? 9.0f : 5.0f;
         m_canvas.quad((p + vec2(0, -r)) * m_ui, (p + vec2(r, 0)) * m_ui, (p + vec2(0, r)) * m_ui, (p + vec2(-r, 0)) * m_ui, q);
         const float middle = glm::length(p - S * 0.5f);
-        if (middle < 330 || m.target || foot) {
+        if ((middle < 330 || m.target || foot) && std::none_of(named.begin(), named.end(), [&](const vec2& q) { return std::abs(q.x - p.x) < 130 && std::abs(q.y - p.y) < 58; })) {
+            named.push_back(p);
             u.shade(m.name, p + vec2(0, -r - 8), 18, q, TextAlign::Center);
             u.shade(distanceText(d), p + vec2(0, r + 18), 16, kDim, TextAlign::Center);
         }

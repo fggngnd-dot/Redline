@@ -160,9 +160,9 @@ void Game::drawTool()
         return;
     const glm::mat3 cam = glm::transpose(glm::mat3(m_camera.view)); // columns: right, up, back
     const float sway = std::sin(m_bob * 2.1f) * 0.012f;
-    const vec3 at = m_camera.position + cam * vec3(0.21f + sway * 0.5f, -0.2f - std::abs(sway) * 0.8f, -0.44f + m_kick * 0.06f);
+    const vec3 at = m_camera.position + cam * vec3(0.25f + sway * 0.5f, -0.2f - std::abs(sway) * 0.8f, -0.56f + m_kick * 0.06f);
     if (m_beaming) {
-        const vec3 to = m_frame.toLocal(m_beamTo), from = at + cam * vec3(0, 0.01f, -0.45f), d = to - from;
+        const vec3 to = m_frame.toLocal(m_beamTo), from = at + cam * vec3(0, 0.01f, -0.32f), d = to - from;
         const float l = glm::length(d);
         glm::mat3 t = along(d);
         const float r = 0.014f + 0.005f * std::sin(float(m_wall) * 70.0f);
@@ -174,12 +174,13 @@ void Game::drawTool()
     }
     if (m_buildMode)
         return;
-    m_instances.push_back(placed(m_toolMesh[int(m_tool)].get(), at, cam * glm::mat3(glm::rotate(glm::mat4(1.0f), 0.04f + m_kick * 0.09f, vec3(1, 0, 0)))));
+    m_instances.push_back(placed(m_toolMesh[int(m_tool)].get(), at, cam * glm::mat3(glm::rotate(glm::mat4(1.0f), 0.04f + m_kick * 0.09f, vec3(1, 0, 0))) * glm::mat3(0.72f)));
 }
 
 void Game::draw(float dt)
 {
     m_renderer.beginFrame();
+    spent("wait for card");
     m_instances.clear();
     m_renderer.localLights.clear();
     // ---- The camera ----
@@ -255,10 +256,25 @@ void Game::draw(float dt)
     if (inShip || m_mode == Mode::Station)
         m_env.rain = 0;
     m_renderer.motionBlur = m_mode == Mode::OnFoot;
+    m_renderer.bounceLight = inShip || m_mode == Mode::Station ? 0.0f : 1.0f; // these rooms have their own light
+    m_renderer.reflectionStrength = inShip || m_mode == Mode::Station ? 0.0f : 1.0f; // lamps this close only speckle the walls
+    // The rooms light themselves; people and hands in them need lamps.
+    if (inShip || m_mode == Mode::Station) {
+        const Interior& in = m_mode == Mode::Station ? m_hall : type().inside;
+        const glm::mat3 t = m_mode == Mode::Station ? m_frame.rotToLocal(glm::dmat3(1.0)) : ship;
+        const vec3 o = m_mode == Mode::Station ? m_frame.toLocal(m_system.station) : shipAt;
+        for (const Room& r : in.rooms) {
+            const vec3 s = r.hi - r.lo;
+            const int n = std::max(1, int(s.z / 9.0f + 0.5f));
+            for (int i = 0; i < n; ++i)
+                light(o + t * vec3((r.lo.x + r.hi.x) * 0.5f, r.hi.y - 0.45f, r.lo.z + s.z * (float(i) + 0.5f) / float(n)), vec3(1.0f, 0.95f, 0.87f) * std::clamp(s.y * 0.9f, 1.5f, 6.0f), std::clamp(std::max(s.x, s.y * 2.0f), 4.0f, 16.0f));
+        }
+    }
 
     // ---- Worlds and everything on them ----
     for (auto& g : m_globes)
         g->draw(m_eye, m_frame, m_instances);
+    spent("draw globes");
     for (size_t i = 0; i < m_system.planets.size(); ++i) {
         const Planet& p = m_system.planets[i];
         if (p.ring <= 0)
@@ -288,7 +304,8 @@ void Game::draw(float dt)
     }
     if (m_near >= 0 && m_flora) {
         const PlanetRecord& r = record(m_near);
-        m_flora->draw(m_eye, m_frame, m_env.wind, r.gone, m_instances);
+        m_flora->draw(m_eye, m_frame, ahead, std::cos(std::atan(std::tan(fov * 0.5f) * std::sqrt(1.0f + m_screen.x * m_screen.x / (m_screen.y * m_screen.y)))) - 0.03f, m_env.wind, r.gone, m_instances);
+        spent("draw flora");
         m_fauna->draw(m_eye, m_frame, m_instances, m_renderer.bonePalette);
         m_solids->draw(eye, m_instances);
         const Globe& g = *m_globes[size_t(m_near)];
@@ -420,7 +437,7 @@ void Game::draw(float dt)
         if (p.kind == Puff::Spark || p.kind == Puff::Fire) {
             m_instances.push_back(placed(m_puffMesh[p.kind].get(), at, glm::mat3(p.size), {p.strength * fade, 1.0f - t * 0.8f, p.kind == Puff::Spark ? 10.0f : 5.0f, 32.0f + 512.0f}));
             if (p.kind == Puff::Fire && p.size > 0.5f && lit++ < 6)
-                light(at, vec3(1.0f, 0.5f, 0.15f) * 9.0f * fade * p.size, 7 + p.size * 7);
+                light(at, vec3(1.0f, 0.5f, 0.15f) * 2.5f * fade * std::min(p.size, 3.0f), 6 + p.size * 5);
         } else
             m_instances.push_back(placed(m_puffMesh[p.kind].get(), at, glm::mat3(p.size), {p.strength * fade, 0, 0, 32.0f + 256.0f}));
     }

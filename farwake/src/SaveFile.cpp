@@ -528,11 +528,13 @@ bool Game::command(const std::string& words)
     else if (c == "tool") {
         int t = 0;
         in >> t;
+        t = std::clamp(t, 0, int(Tool::Count) - 1);
         m_tool = Tool(t);
         m_owned[t] = true;
     } else if (c == "piece") {
         int p = 0;
         in >> p;
+        p = std::clamp(p, 0, int(m_pieceMeshes.size()) - 1);
         m_piece = Piece(p);
         m_buildMode = true;
     } else if (c == "well")
@@ -565,6 +567,12 @@ bool Game::command(const std::string& words)
                       int(m_mode), int(m_landing), m_near, m_near >= 0 ? glm::length(fromCentre(me)) - world().radius - double(m_globes[size_t(m_near)]->heightAt(me)) : 0.0, double(glm::length(m_velocity)), glm::length(m_shipVelocity),
                       double(m_health), double(m_ship.hull), double(m_ship.fuel), (long long)m_credits, held(m_bag), standing, chunks, m_sites.size(), m_people.size(), m_fauna ? m_fauna->animals().size() : 0, m_crafts.size(), m_records.size(), m_system.name.c_str(), double(m_frameMs));
         redline::log::info(t);
+        std::string s = "farwake: " + std::to_string(m_instances.size()) + " instances. ms:";
+        for (const auto& [name, ms] : m_spent) {
+            std::snprintf(t, sizeof t, "  %s %.2f", name.c_str(), double(ms));
+            s += t;
+        }
+        redline::log::info(s);
     } else
         return false;
     return true;

@@ -259,6 +259,7 @@ private:
     bool m_pulse = false, m_auto = false, m_outside = false;
     int m_target = -1;         // index into marks()
     std::string m_targetName;
+    bool m_clearShip = false; // nothing may grow through it: checked once the plants are there
     float m_shipCool = 0, m_shake = 0, m_landDelay = 0;
     float m_warp = -1;         // seconds into a jump
     SystemAddress m_warpTo;
@@ -320,6 +321,9 @@ private:
     std::unique_ptr<Sounds> m_sounds;
     double m_wall = 0;
     float m_frameMs = 0;
+    std::map<std::string, float> m_spent; // ms, smoothed
+    double m_mark = 0;
+    void spent(const char* what);
 };
 
 } // namespace farwake

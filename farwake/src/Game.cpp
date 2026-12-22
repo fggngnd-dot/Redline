@@ -2,6 +2,8 @@
 
 #include "Sculpt.h"
 
+#include <chrono>
+
 #include "destruction/Blast.h"
 
 #include <redline/Graphics.h>
@@ -271,7 +273,7 @@ Game::Game(redline::Window& window, redline::Renderer& renderer, const Look& loo
     {
         redline::MeshBuilder b;
         b.cylinder({0, 0, 0}, 0.5f, 0.7f, {0.3f, 0.31f, 0.35f}, M::Plain, 6);
-        b.ellipsoid({0, 1.15f, 0}, {0.16f, 0.26f, 0.16f}, {0.6f, 0.3f, 1.0f}, M::Emissive, 8, 6);
+        b.ellipsoid({0, 1.15f, 0}, {0.16f, 0.26f, 0.16f}, {0.42f, 0.2f, 0.8f}, M::Emissive, 8, 6);
         m_relicMesh = std::make_shared<redline::Mesh>(b.data());
     }
     {
@@ -399,6 +401,7 @@ void Game::newGame()
     m_shipAxes = axesFor(g.terrain().normal(best, nullptr, 4), -a[2] + a[0] * 0.6);
     m_shipAt = g.onGround(p.center + best * p.radius + a[0] * 15.0 - a[2] * 22.0, type().legs);
     m_landing = Landing::Landed;
+    m_clearShip = true;
     // The one it was looking for: a wreck with a sound thruster in it.
     PlanetRecord& rec = record(planet);
     m_at = g.onGround(p.center + best * p.radius, 0.2);
@@ -720,6 +723,16 @@ void Game::install(Item part)
 
 // ---- One frame ----
 
+void Game::spent(const char* what)
+{
+    const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (what) {
+        float& v = m_spent[what];
+        v += (float(now - m_mark) - v) * 0.05f;
+    }
+    m_mark = now;
+}
+
 void Game::frame(float dt)
 {
     m_wall += dt;
@@ -748,6 +761,7 @@ void Game::frame(float dt)
     toggle(K::M, Panel::Map);
     toggle(K::F1, Panel::Help);
     const bool paused = m_panel == Panel::Pause || m_panel == Panel::Help;
+    spent(nullptr);
     if (!paused) {
         m_time += dt;
         if (m_warp >= 0) {
@@ -773,8 +787,10 @@ void Game::frame(float dt)
         }
         if (m_mode != Mode::Flying)
             fly(dt, false);
+        spent("you");
         anchor();
         nearPlanet();
+        spent("land");
         shipTroubles(dt);
         moods(dt);
         folk(dt);
@@ -783,6 +799,7 @@ void Game::frame(float dt)
         bolts(dt);
         puffs(dt);
         bases(dt);
+        spent("others");
         if (m_solids) {
             const bool walking = m_mode == Mode::OnFoot;
             if (walking)
@@ -814,6 +831,7 @@ void Game::frame(float dt)
             saveNow();
         }
     }
+    spent("solids");
     m_hurtFlash = std::max(0.0f, m_hurtFlash - dt * 1.6f);
     m_shake = std::max(0.0f, m_shake - dt * 0.9f);
     m_fade += std::clamp(m_fadeTo - m_fade, -dt * 1.6f, dt * 3.0f);
@@ -821,10 +839,13 @@ void Game::frame(float dt)
         m.second -= dt;
     std::erase_if(m_messages, [](const auto& m) { return m.second <= 0; });
     draw(dt);
+    spent("draw list");
     hud(dt);
     menus();
     sounds(dt);
+    spent("screens");
     m_renderer.render({}, m_instances, m_camera, m_env, m_window.framebufferSize());
+    spent("renderer");
     m_window.next();
     m_frameMs = m_renderer.stats().gpuFrameMs;
 }
@@ -1517,7 +1538,7 @@ bool Game::place(BaseRecord* base, Piece p, const dvec3& at, int turns)
     q.turns = turns;
     q.at = vec3(glm::transpose(base->axes) * (at - base->at));
     if (info.structure) {
-        if (p == Piece::Floor && std::abs(q.at.y) < 0.3f && glm::length(q.at) > 1) { // level the ground under it
+        if (p == Piece::Floor && std::abs(q.at.y) < 0.3f) { // level the ground under it
             const dvec3 c = base->at + base->axes * dvec3(q.at);
             const Edit e{Edit::Level, c, 3.6f, float(glm::length(c) - r.planet.radius) - 0.02f};
             r.edits.push_back(e);
