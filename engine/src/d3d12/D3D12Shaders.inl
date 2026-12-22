@@ -3083,6 +3083,12 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float dist = length(rel);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
         return color;
+    // Inside a lit room no sun reaches: its lamps' light counts as direct here and would be darkened
+    // in the shape of whatever lies sunward (a speckled ghost of the lamp's own bracket on the wall).
+    uint rooms = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < rooms; ++k)
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz))
+            return color;
     float reach = min(0.4 + dist * 0.012, 1.2);
     float jitter = hash12(pixel + frac(gTime * 5.3) * 517.0);
     float3 start = rel + N * (0.02 + dist * 0.001);

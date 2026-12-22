@@ -3207,11 +3207,22 @@ vec3 volumetricLight(vec3 dir, float reach)
 // space catches the small shadows the shadow map is too coarse for (feet,
 // kerbs, props, window reveals). Only the direct light is darkened: the
 // colour minus its ambient part.
+uniform int uRoomCount;      // the lit rooms (indoor volumes): no sun reaches in, so no contact shadow
+uniform vec4 uRoomMin[16];   // (their lamps' light counts as "direct" here and would be darkened in
+uniform vec4 uRoomMax[16];   // the shape of whatever lies sunward of a pixel: a speckled ghost)
+bool inRoom(vec3 P)
+{
+    for (int k = 0; k < uRoomCount; ++k)
+        if (all(greaterThanEqual(P, uRoomMin[k].xyz)) && all(lessThanEqual(P, uRoomMax[k].xyz)))
+            return true;
+    return false;
+}
+
 vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
 {
     vec3 L = normalize(uSunDir);
     float sunUp = clamp(uSunIntensity, 0.0, 1.0) * smoothstep(-0.02, 0.1, L.y);
-    if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0)
+    if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0 || inRoom(P))
         return color;
     float reach = min(0.4 + dist * 0.012, 1.2);
     float jitter = hash12v(gl_FragCoord.xy + fract(uTime * 5.3) * 517.0);

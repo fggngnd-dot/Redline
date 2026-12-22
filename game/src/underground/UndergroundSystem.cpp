@@ -473,8 +473,14 @@ void UndergroundSystem::update(Simulation& sim, const UndergroundInput& in, floa
                 const glm::vec3 c = l.site->toWorld(d.handle);
                 TrafficObstacle o;
                 o.position = {c.x, c.z};
-                o.halfLength = 1.6f;
-                o.halfWidth = 1.1f;
+                // Lined up with the road (the lid sits out along one of the junction's arms, so the
+                // road runs from the junction's middle to it). Just the hole and the lid standing
+                // up at its edge: a box across the whole road had cars in the other lane stopping too.
+                const glm::vec2 run{c.x - l.site->origin.x, c.z - l.site->origin.z};
+                if (glm::length(run) > 0.5f)
+                    o.forward = glm::normalize(run);
+                o.halfLength = 0.9f;
+                o.halfWidth = 0.65f;
                 o.stalled = true;
                 hazards.push_back(o);
             }
@@ -573,7 +579,7 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * ((outerOpen ? 0.3f : 0.0f) + (r == 1 ? 0.08f : 0.0f));
             } else if (s.kind == SiteKind::FreightTunnel) {
                 // Bulbs on the mains every 13 m: dim and warm between them; the day down the shaft.
-                light = glm::vec3(1.0f, 0.84f, 0.64f) * 0.45f;
+                light = glm::vec3(1.0f, 0.93f, 0.82f) * 0.42f; // tungsten, but not gold: the whitewash should read white
                 if (s.rooms[r].name == "the shaft" && outerOpen)
                     light += glm::vec3(0.85f, 0.88f, 0.95f) * daylight * 0.25f;
             } else if (cellar) {
@@ -624,7 +630,10 @@ void UndergroundSystem::lighting(const glm::vec3& view, float time, float daylig
                 break;
             }
             case LightKind::Emergency: L.color = glm::vec3(1.0f, 0.08f, 0.05f) * 0.55f; break;
-            case LightKind::Bulb: L.color = glm::vec3(1.0f, 0.74f, 0.44f) * 8.0f; break;
+            case LightKind::Bulb:
+                // The freight tunnels' mains bulbs on whitewash: warm, but a cooler warm than a cellar's.
+                L.color = (s.kind == SiteKind::FreightTunnel ? glm::vec3(1.0f, 0.85f, 0.66f) : glm::vec3(1.0f, 0.74f, 0.44f)) * 8.0f;
+                break;
             case LightKind::Sconce: L.color = glm::vec3(1.0f, 0.60f, 0.30f) * 5.0f; break;
             default: continue;
             }

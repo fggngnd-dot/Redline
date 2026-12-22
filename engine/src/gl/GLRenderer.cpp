@@ -1253,6 +1253,19 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uFogDensity", env.fogDensity);
     m_resolveShader->set("uFogFalloff", env.fogHeightFalloff);
     m_resolveShader->set("uTime", env.time);
+    {
+        const size_t n = std::min(indoorVolumes.size(), kMaxIndoorVolumes);
+        std::vector<glm::vec4> mins(n), maxs(n);
+        for (size_t v = 0; v < n; ++v) {
+            mins[v] = glm::vec4(indoorVolumes[v].box.min, 0.0f);
+            maxs[v] = glm::vec4(indoorVolumes[v].box.max, 0.0f);
+        }
+        m_resolveShader->set("uRoomCount", int(n));
+        if (n > 0) {
+            glUniform4fv(m_resolveShader->location("uRoomMin"), GLsizei(n), &mins[0].x);
+            glUniform4fv(m_resolveShader->location("uRoomMax"), GLsizei(n), &maxs[0].x);
+        }
+    }
     m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f),
                                               volumetricReach, volumetricForward));
     m_resolveShader->set("uLightGrid", 9);

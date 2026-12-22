@@ -34,7 +34,9 @@ constexpr float kCrown = 1.1f;     // ... rising this much more (2.4 m clear in 
 constexpr float kCham = 3.0f;      // a junction chamber: 6 m square
 constexpr float kChamH = 3.4f;     // a junction's vault at its crown
 constexpr float kSpring = 1.9f;    // ... springing from its walls this high
-inline const glm::vec3 kWhitewash{0.93f, 0.91f, 0.84f}; // lime-washed concrete, as the real tunnels were
+// Lime-washed concrete, as the real tunnels were: on the plaster texture (the wash fills the concrete's
+// pits), a cool white so the tungsten bulbs don't turn it gold.
+inline const glm::vec3 kWhitewash{0.86f, 0.87f, 0.86f};
 
 // The junction's groin vault: two barrel vaults crossing, so its height over a point (x, z) from
 // the centre is the higher barrel's there; each wall is a lunette arching over a bore's mouth.
@@ -158,7 +160,7 @@ void bore(MeshBuilder& mb, const Frame& f, float s0, float s1, uint64_t seed, bo
     for (float a = s0; lined && a < s1 - 1e-3f; a += 1.5f) {
         const float b = std::min(a + 1.5f, s1);
         const float shade = r.range(0.9f, 1.06f);
-        mb.texture = sf.concreteWall;
+        mb.texture = sf.plaster;
         for (size_t i = 0; i + 1 < sec.size(); ++i) {
             const glm::vec2 p = sec[i], q = sec[i + 1];
             const glm::vec3 inward = -glm::normalize(f.side * ((p.x + q.x) * 0.5f) + glm::vec3(0, (p.y + q.y) * 0.5f - kWall * 0.8f, 0));
@@ -311,7 +313,7 @@ void chamberWall(MeshBuilder& mb, glm::vec3 centre, int k, int hole, float doorW
     const Frame f = armFrame(centre, k);
     const glm::vec3 n = -f.d, col = kWhitewash * 0.95f;
     const float s = kCham, side = kCham;
-    mb.texture = sf.concreteWall;
+    mb.texture = sf.plaster;
     // A wall's top follows the vault: the lunette's arch.
     auto top = [&](float u) { return vaultAt(s, u); };
     auto rect = [&](float u0, float v0, float u1, float v1) {
@@ -437,8 +439,23 @@ void train(MeshBuilder& mb, const Frame& f, float s, uint64_t seed)
         for (int i = 0; i < 4 - layer; ++i)
             for (float u : {-0.2f, 0.2f}) {
                 const float a = t + 0.35f + 0.5f * float(i) + 0.25f * float(layer);
-                const glm::vec3 sack = glm::vec3(0.15f, 0.12f, 0.08f) * r.range(0.8f, 1.0f); // hessian
-                mb.ellipsoid(f.at(a, u + r.range(-0.03f, 0.03f), 0.5f + 0.2f * float(layer)), {0.25f, 0.1f, 0.17f}, sack, Material::Plain, 10, 6);
+                // A burlap sack lying slumped across the car, its neck gathered and tied with twine,
+                // the end hanging out over the side.
+                const glm::vec3 sack = glm::vec3(0.19f, 0.15f, 0.095f) * r.range(0.8f, 1.0f);
+                const float sg = u < 0.0f ? -1.0f : 1.0f, base = 0.4f + 0.17f * float(layer), at = a + r.range(-0.03f, 0.03f);
+                struct R { float t, w, h, c; };
+                static const R prof[] = {{-0.21f, 0.10f, 0.05f, 0.9f}, {-0.17f, 0.19f, 0.085f, 1.0f}, {-0.08f, 0.23f, 0.095f, 1.0f},
+                                         {0.06f, 0.22f, 0.09f, 1.05f}, {0.14f, 0.16f, 0.07f, 1.0f}, {0.19f, 0.05f, 0.035f, 0.85f},
+                                         {0.2f, 0.032f, 0.026f, -1.0f}, {0.215f, 0.032f, 0.026f, -1.0f}, {0.225f, 0.045f, 0.032f, 0.8f},
+                                         {0.25f, 0.055f, 0.03f, 0.75f}, {0.26f, 0.0f, 0.0f, 0.7f}};
+                std::vector<redline::LoftRing> rings;
+                for (const R& q : prof) {
+                    const float w = q.w * r.range(0.9f, 1.1f), h = q.h * r.range(0.85f, 1.05f);
+                    const float sag = q.t > 0.18f ? -0.03f : 0.0f; // the neck flops down
+                    rings.push_back({f.at(at, sg * (0.22f + q.t), base + h + sag), w, h,
+                                     q.c < 0.0f ? glm::vec3(0.30f, 0.26f, 0.17f) : sack * q.c});
+                }
+                mb.loft(rings, f.d, {0, 1, 0}, 16, Material::Plain, false, false);
             }
     for (float a : {t + 0.7f, t + 1.5f})
         cylinderAlong(mb, f.at(a, -0.46f, 0.4f), f.at(a, 0.0f, 0.86f), 0.008f, {0.30f, 0.26f, 0.18f}, Material::Plain, 3),
@@ -510,6 +527,9 @@ std::vector<Site> makeFreightTunnels(const World& w)
                 s.doors.push_back(d);
                 s.lamps.push_back({LightKind::Bulb, f.at(kCham + 10.5f, -2.0f, 3.25f), {}, 7.5f, int(s.rooms.size()) - 1});
                 s.lamps.push_back({LightKind::Bulb, f.at(kCham + 10.5f, 2.6f, 3.25f), {}, 7.5f, int(s.rooms.size()) - 1});
+                // Down the middle aisle too, by the door and at the far end, so the stock can be found.
+                s.lamps.push_back({LightKind::Bulb, f.at(kCham + 6.8f, 0.3f, 3.25f), {}, 6.5f, int(s.rooms.size()) - 1});
+                s.lamps.push_back({LightKind::Bulb, f.at(kCham + 14.2f, 0.3f, 3.25f), {}, 6.5f, int(s.rooms.size()) - 1});
                 break;
             }
             case Arm::Entrance: {
@@ -586,7 +606,7 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
     faceQuad(mb, c + glm::vec3(-kCham, 0, -kCham), c + glm::vec3(kCham, 0, -kCham), c + glm::vec3(kCham, 0, kCham), c + glm::vec3(-kCham, 0, kCham),
              {0, 1, 0}, kRawConcrete * 0.7f, Material::Plain);
     // The groin vault: the bores' barrels crossing, sooty where the wires ran.
-    mb.texture = sf.concreteWall;
+    mb.texture = sf.plaster;
     {
         // Smooth normals from the vault's slope, so the barrels shade as curves, not facets.
         const int N = 30;
@@ -610,7 +630,7 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
                 v.color = kWhitewash * 0.9f * soot;
                 v.material = float(Material::Plain);
                 v.uv = glm::vec2(p.x, p.z) + glm::vec2(0.0f, p.y * 0.5f);
-                v.layer = float(sf.concreteWall);
+                v.layer = float(sf.plaster);
                 mb.vertex(v);
             }
         for (int j = 0; j < N; ++j)
@@ -733,10 +753,12 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
                                     continue; // a gap where some were sold
                                 const float rad = r.range(0.055f, 0.075f);
                                 const glm::vec3 col = cloth[r.next() % 8] * r.range(0.8f, 1.05f);
-                                cylinderAlong(mb, f.at(t, u0 + 0.03f, y + 0.03f + rad), f.at(t, u1 - 0.04f, y + 0.03f + rad), rad, col, Material::Plain, 10);
+                                cylinderAlong(mb, f.at(t, u0 + 0.03f, y + 0.03f + rad), f.at(t, u1 - 0.04f, y + 0.03f + rad), rad, col, Material::Plain, 24);
                                 // The board in its middle, pale at the end.
                                 const glm::vec3 e = f.at(t, (u0 < 0.0f ? u1 - 0.035f : u0 + 0.025f), y + 0.03f + rad);
-                                mb.ellipsoid(e, {0.018f, rad * 0.9f, 0.018f}, {0.62f, 0.58f, 0.50f}, Material::Plain, 6, 3);
+                                const glm::vec3 b0 = e - glm::vec3(0.0f, rad * 0.82f, 0.0f) - f.d * 0.006f - f.side * 0.012f,
+                                                b1 = e + glm::vec3(0.0f, rad * 0.82f, 0.0f) + f.d * 0.006f + f.side * 0.012f;
+                                solid(mb, glm::min(b0, b1), glm::max(b0, b1), {0.50f, 0.47f, 0.40f}); // the flat card it's wound on
                             }
                         }
                         // Hat boxes on top of the racks, round and striped, stacked two and three high.
@@ -848,13 +870,38 @@ void buildFreightTunnel(MeshBuilder& mb, const World& w, const Site& s, bool far
                 }
                 {
                     const glm::vec3 mid = f.at((H0 + H1) * 0.5f, kHatchU, -F + road + 0.003f);
-                    const int seg = 28;
+                    // The iron frame's rim; round it a hand-raked patch of newer, blacker asphalt, its
+                    // edge ragged where it was cut and filled, sealed with a band of tar.
+                    const int seg = 40;
+                    Random pr(s.id ^ 0x9A7C4ull);
+                    std::vector<float> edge(seg);
+                    for (int i = 0; i < seg; ++i) {
+                        // A saw-cut square (the road crew's cut round the frame), its corners crumbled round and
+                        // its sides wandering a little where the saw drifted.
+                        const float t = 2.0f * kPi * float(i) / float(seg), c = std::abs(std::cos(t)), sn = std::abs(std::sin(t));
+                        edge[size_t(i)] = 0.64f / std::pow(std::pow(c, 6.0f) + std::pow(sn, 6.0f), 1.0f / 6.0f) +
+                                          0.012f * std::sin(float(i) * 1.7f + 0.4f) + pr.range(-0.008f, 0.008f);
+                    }
+                    // Each corner set on the crowned road where it lies (the patch is wider than the camber is flat).
+                    auto on = [&](glm::vec3 q, float lift) {
+                        q.y += streets::roadHeight(w, {s.origin.x + q.x, s.origin.z + q.z}) - s.origin.y - road + lift;
+                        return q;
+                    };
                     for (int i = 0; i < seg; ++i) {
                         const float t0 = 2.0f * kPi * float(i) / float(seg), t1 = 2.0f * kPi * float(i + 1) / float(seg);
                         const glm::vec3 e0{std::cos(t0), 0.0f, std::sin(t0)}, e1{std::cos(t1), 0.0f, std::sin(t1)};
-                        faceQuad(mb, mid + e0 * 0.295f, mid + e1 * 0.295f, mid + e1 * 0.46f, mid + e0 * 0.46f, {0, 1, 0}, {0.09f, 0.09f, 0.085f},
+                        const float r0 = edge[size_t(i)], r1 = edge[size_t((i + 1) % seg)];
+                        mb.texture = -1;
+                        faceQuad(mb, mid + e0 * 0.295f, mid + e1 * 0.295f, mid + e1 * 0.335f, mid + e0 * 0.335f, {0, 1, 0}, {0.08f, 0.075f, 0.07f},
                                  Material::Plain);
+                        mb.texture = sf.asphalt;
+                        faceQuad(mb, on(mid + e0 * 0.335f, 0.0f), on(mid + e1 * 0.335f, 0.0f), on(mid + e1 * (r1 - 0.015f), 0.0f),
+                                 on(mid + e0 * (r0 - 0.015f), 0.0f), {0, 1, 0}, glm::vec3(0.36f, 0.36f, 0.37f) * pr.range(0.95f, 1.02f), Material::Plain);
+                        faceQuad(mb, on(mid + e0 * (r0 - 0.015f), 0.0005f), on(mid + e1 * (r1 - 0.015f), 0.0005f), on(mid + e1 * (r1 + 0.02f), -0.001f),
+                                 on(mid + e0 * (r0 + 0.02f), -0.001f), {0, 1, 0}, glm::vec3(0.09f, 0.09f, 0.09f),
+                                 Material::Plain); // the tar seal, lapping onto the old road
                     }
+                    mb.texture = -1;
                 }
                 ladder(mb, f.at(kCham + len + 1.45f, kHatchU - 0.22f, 0.0f), f.side * 0.45f, -F + road - 0.06f, {0.22f, 0.21f, 0.2f}); // stops under the lid
                 paint(mb, f.at(kCham + 2.8f, -0.745f, 1.5f), f.side, "UP TO " + upper(w.streetNameZ(n.lx, n.lz)), 0.12f, paintC * 0.9f);

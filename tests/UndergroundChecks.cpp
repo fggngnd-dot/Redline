@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <set>
 #include <glm/geometric.hpp>
 #include <memory>
@@ -402,6 +403,55 @@ int main()
                                  east->rooms[size_t(ug.playerRoom())].name == "the dry-goods store's subbasement";
                 check(sub, "the dry-goods store's subbasement", sub ? 1 : 0);
             }
+            ug.shutdown(sim);
+        }
+        // The manhole in Pershing-It Road: thrown open, the traffic drives round the hole.
+        const Site* man = nodeAt(709.0f, -617.0f);
+        int lid = -1;
+        for (size_t i = 0; man && i < man->doors.size(); ++i)
+            if (man->doors[i].kind == DoorKind::Hatch)
+                lid = int(i);
+        check(lid >= 0, "the manhole's lid", lid);
+        if (lid >= 0) {
+            const glm::vec3 h = man->toWorld(man->doors[size_t(lid)].handle);
+            Simulation sim(world);
+            UndergroundSystem ug(w);
+            sim.spawnPlayer({h.x + 3.0f, 0.2f, h.z + 9.0f}, 0.0f); // on the sidewalk, watching
+            if (!std::getenv("UG_TRAFFIC_SHUT")) {
+                ug.setDoor(*man, lid, true);
+                ug.settle(*man);
+            }
+            std::map<uint32_t, float> lastDx;
+            int passed = 0;
+            float closest = 1e9f;
+            const int steps = int(150.0f / Simulation::kStep);
+            for (int i = 0; i < steps; ++i) {
+                // The road's quiet: send a car along it every 20 s, in the lane the hole is in (eastbound).
+                if (i % int(20.0f / Simulation::kStep) == 0 && i < int(100.0f / Simulation::kStep))
+                    sim.traffic().spawnService(w, 0, 0x8a8f96u, {h.x - 30.0f, h.z - 1.5f}, {h.x + 120.0f, h.z - 1.5f}, 0);
+                sim.update({}, Simulation::kStep);
+                ug.update(sim, {}, Simulation::kStep);
+                for (const auto& a : sim.traffic().agents()) {
+                    const float dx = a->position.x - h.x, dz = a->position.z - h.z;
+                    if (std::abs(dz) > 6.0f)
+                        continue; // another road
+                    auto it = lastDx.find(a->id);
+                    if (it != lastDx.end() && (it->second < 0.0f) != (dx < 0.0f) && std::abs(it->second - dx) < 3.0f) {
+                        ++passed;
+                        closest = std::min(closest, std::abs(dz));
+                    }
+                    lastDx[a->id] = dx;
+                }
+                if (std::getenv("UG_TRAFFIC_DUMP") && i % int(0.5f / Simulation::kStep) == 0) {
+                    for (const auto& a : sim.traffic().agents())
+                        if (std::abs(a->position.x - h.x) < 25.0f && std::abs(a->position.z - h.z) < 8.0f)
+                            std::printf("      t %.1f car %u at %+.1f %+.1f speed %.1f mode %d overtake %.1f phys %d blocked %.1f\n", float(i) * Simulation::kStep, a->id,
+                                        a->position.x - h.x, a->position.z - h.z, a->speed, int(a->mode), a->overtake, a->car ? 1 : 0, a->blockedTime);
+                }
+            }
+            std::printf("    %d cars passed the open manhole, the nearest %.2f m to the side of it\n", passed, closest);
+            check(passed >= 1, "cars still go by (passed)", passed);
+            check(closest > 1.25f, "every one steers wide of the hole (m from its middle)", closest);
             ug.shutdown(sim);
         }
     }
