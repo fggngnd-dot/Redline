@@ -3631,7 +3631,12 @@ void main()
         // Clouds over everything, except what stands in front of them: a
         // surface between where the cloud starts and where it turns opaque
         // gets that share of it (a peak in fog, a wingtip inside a cloud).
-        vec4 cl = texture(uCloudLight, vUv);
+        // The clouds are marched at half size with a jittered start: a small tent filter as they're
+        // laid over the full-size frame hides the leftover dither (a woven pattern along edges).
+        vec2 ch = 1.0 / vec2(textureSize(uCloudLight, 0));
+        vec4 cl = texture(uCloudLight, vUv) * 0.4
+                + (texture(uCloudLight, vUv + vec2(0.7, 0.7) * ch) + texture(uCloudLight, vUv + vec2(-0.7, 0.7) * ch)
+                 + texture(uCloudLight, vUv + vec2(0.7, -0.7) * ch) + texture(uCloudLight, vUv + vec2(-0.7, -0.7) * ch)) * 0.15;
         vec2 fb = texture(uCloudDepth, vUv).xy;
         float dist = texture(uSurface, vUv).w;
         float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
@@ -3644,13 +3649,19 @@ void main()
             vec2 px = 1.0 / vec2(textureSize(uScene, 0));
             float r = mix(3.0, 28.0, 1.0 - T);
             vec3 spread = vec3(0.0);
-            // Turned pixel by pixel and frame by frame (TAA smooths the grain): fixed taps would print each lamp 16 times.
-            float spin = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uTime * 13.7);
+            float wsum = 0.0;
+            // Turned at random pixel by pixel and frame by frame (TAA smooths the grain; a patterned
+            // turn left a woven dot pattern), and each tap weighted down by its brightness so a
+            // single lamp can't speckle the average.
+            float spin = 6.2832 * fract(sin(dot(gl_FragCoord.xy + fract(uTime * 7.13) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
             for (int k = 0; k < 16; ++k) {
                 float a = float(k) * 2.39996 + spin, rr = r * sqrt((float(k) + fract(spin * 7.31)) / 16.0);
-                spread += texture(uScene, vUv + vec2(cos(a), sin(a)) * rr * px).rgb;
+                vec3 tap = texture(uScene, vUv + vec2(cos(a), sin(a)) * rr * px).rgb;
+                float wt = 1.0 / (1.0 + dot(tap, vec3(0.2126, 0.7152, 0.0722)) * 0.08);
+                spread += tap * wt;
+                wsum += wt;
             }
-            c = c * T * T + spread * (T - T * T) * (0.8 / 16.0);
+            c = c * T * T + spread / wsum * (T - T * T) * 2.2;
         } else {
             c *= T;
         }

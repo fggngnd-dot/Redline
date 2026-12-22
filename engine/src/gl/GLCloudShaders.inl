@@ -122,8 +122,8 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
         vec3 tq = vec3(p.x - uCloudSky.x * 0.3, p.y - uTime * 1.2, p.z - uCloudSky.y * 0.3);
         vec4 ln = textureLod(uCloudShape, tq / 2600.0, lod);
         float lc = textureLod(uCloudShape, tq / 900.0, lod).g;
-        float big = textureLod(uCloudShape, tq / 7000.0, lod).r; // whole heaps bulging out or tucked in, km across
-        tower = clamp(tower + (ln.r * 0.45 + ln.g * 0.3 + lc * 0.25 - 0.6) * 2.6 + (big - 0.62) * 2.2, 0.0, 1.0) * smoothstep(0.0, 0.015, hs); // a flat base
+        float big = textureLod(uCloudShape, tq / 5000.0, lod).r; // whole heaps bulging out or tucked in, km across
+        tower = clamp(tower + (big - 0.62) * 2.4 + (ln.r * 0.6 + ln.g * 0.4 - 0.6) * 1.2 + (lc - 0.6) * 0.5, 0.0, 1.0) * smoothstep(0.0, 0.015, hs); // a flat base
     } else {
         tower = 0.0;
     }
@@ -183,6 +183,8 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     if (field <= 0.0) return 0.0;
     // An anvil is a smooth sheet of ice, not billows.
     float sheet = anv > 0.0 && anv >= field - 1e-4 ? 1.0 : 0.0;
+    // A thunderhead reads as a few huge joined domes: its own field shapes it, the billows only texture the surface.
+    float towerShare = tower > 0.0 && tower >= field - 1e-4 ? 1.0 : 0.0;
     heaped *= 1.0 - sheet;
     w.g = max(w.g, sheet); // and only its edges fray in the detail pass
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
@@ -193,10 +195,10 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     if (heaped > 0.0 && lod < 3.5) {
         vec4 s2 = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 1.3 - uTime * 1.6, q.y + uCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
         float cauli = s2.g * 0.7 + s2.b * 0.3;
-        billow = mix(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - smoothstep(2.5, 3.5, lod))); // mostly on the tops
+        billow = mix(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod))); // mostly on the tops
     }
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp keeps the edges soft.
-    float edge = (1.0 - billow) * mix(0.9, 1.4, heaped) * (1.0 - 0.85 * sheet); // a sheet fades out gently at its rim
+    float edge = (1.0 - billow) * mix(0.9, 1.4, heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare); // a sheet fades out gently at its rim
     return clamp(remapC(field, edge, edge + mix(mix(0.4, 0.5, heaped), 0.9, sheet), 0.0, 1.0), 0.0, 1.0);
 }
 
@@ -392,11 +394,19 @@ void main()
             if (d <= 0.0) { // clear air: stride on
                 // Rain shafts (C3): under a raining storm's base, grey curtains of rain down to the
                 // ground in streaks, slanting a little; thin at the edges, a dark wall in the core that hides what's behind.
-                if (h < 0.0 && w.a > 0.4 && w.r > 0.5) {
-                    vec2 rq = p.xz - uCloudSky.xy * 0.5 + vec2(p.y * 0.25, 0.0);
-                    float n = textureLod(uCloudPlace, rq / 9000.0 + 0.23, 0.0).g;
-                    float core = smoothstep(0.7, 0.9, w.a); // the heavy core: one dark wall of rain
-                    float rain = smoothstep(0.4, 0.85, w.a) * smoothstep(mix(0.35, 0.1, core), 0.7, n) * smoothstep(0.0, 0.01, -h); // from just under the base (h is a share of the layer: a storm's is ~12 km deep)
+                if (h < 0.0 && w.a > 0.3 && w.r > 0.5) {
+                    // The rain slants with the wind: what falls here left the base upwind of here.
+                    float fall = max(cloudBaseOf(w) - p.y, 0.0);
+                    vec2 src = p.xz - uCloudAloft.xy * fall * 0.35;
+                    vec4 wr = cloudWeather(src);
+                    vec2 rq = src - uCloudSky.xy * 0.5;
+                    vec4 rn = textureLod(uCloudPlace, rq / 9000.0 + 0.23, 0.0);
+                    float core = smoothstep(0.7, 0.9, wr.a); // the heavy core: a dark wall of rain
+                    // Ragged, soft sides (not the map's square cells), streaks and heavier and lighter bands.
+                    float edge = smoothstep(0.35, 0.8, wr.a + (rn.b - 0.5) * 0.5);
+                    float streaks = smoothstep(mix(0.35, 0.05, core), 0.75, rn.g);
+                    float bands = mix(0.45, 1.0, smoothstep(0.3, 0.7, textureLod(uCloudPlace, rq / 2500.0 + 0.61, 0.0).r));
+                    float rain = edge * streaks * bands * smoothstep(0.0, 0.01, -h);
                     if (rain > 0.0) {
                         float tr = exp(-rain * mix(0.003, 0.012, core) * (fine > 0 ? dt : dtAir));
                         L += T * (skyLow * mix(0.32, 0.2, core) + sun * 0.02) * (1.0 - tr); // in the storm's shadow: darker than the sky behind
@@ -439,7 +449,8 @@ void main()
                 // Light from the sun: how much cloud lies between here and it (6 steps, each twice the last).
                 // Once the pixel is mostly hidden already (deep in a storm deck), 3 longer light steps do.
                 int lightSteps = T < 0.3 ? 3 : 6;
-                float od = 0.0, s = 0.0, len = T < 0.3 ? 66.0 : 22.0;
+                // Up in a thunderhead the shade comes from kilometres of cloud, not the first one: reach ~3 km toward the sun there.
+                float od = 0.0, s = 0.0, len = (T < 0.3 ? 66.0 : 22.0) * mix(1.0, 2.0, smoothstep(2500.0, 6000.0, p.y));
                 for (int j = 0; j < lightSteps; ++j) {
                     float at = s + len * (0.5 + 0.35 * (jitter - 0.5));
                     od += cloudDensityAt(p + sunDir * at, lod + 1.5 + float(j) * 0.7, false) * len; // smoothed: shade falls over whole lobes, no speckles
@@ -464,6 +475,9 @@ void main()
                 vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
                 // Deep inside, less sky gets in either: the heart of a heap goes grey-blue, not cream.
                 amb *= mix(0.45, 1.0, exp(-od * 0.35));
+                // A cloud's shade is lit by the sky and by light bounced off the cloud round it: a neutral
+                // grey, not the sky's own blue (that made a storm's shaded side look see-through).
+                amb = mix(amb, vec3(dot(amb, vec3(0.2126, 0.7152, 0.0722))), 0.55);
                 // Seen from above with the sun behind you: the glory's coloured rings round the
                 // anti-solar point (first red ring ~4 degrees out, red outside, fading by the third)
                 // and the pale fogbow ~40 degrees out (droplets scattering back).
@@ -498,7 +512,11 @@ void main()
     if (back < 0.0) back = max(front + 1.0, t1 > t0 ? min(t1, limit) : front + 1.0);
 
     // Far clouds fade into the haze (and rain) toward the horizon.
-    float haze = exp(-front * (0.000032 + rainSigma()));
+    // The haze thins with height (scale height ~1.6 km): a storm's top 10 km up seen from 20 km
+    // away keeps its contrast, while low cloud on the horizon fades.
+    float hz0 = exp(-max(cam.y, 0.0) / 1600.0), hz1 = exp(-max(cam.y + dir.y * front, 0.0) / 1600.0);
+    float hazeDepth = abs(dir.y) < 0.002 ? front * hz0 : 1600.0 * (hz0 - hz1) / dir.y;
+    float haze = exp(-(hazeDepth * 0.00005 + front * rainSigma()));
     L = mix((1.0 - T) * skyColor(dir), L, haze);
     float cloudT = T;
     if (sky) {

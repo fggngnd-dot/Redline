@@ -107,8 +107,8 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
         float3 tq = float3(p.x - gCloudSky.x * 0.3, p.y - gTime * 1.2, p.z - gCloudSky.y * 0.3);
         float4 ln = tCloudShape.SampleLevel(sWrap, tq / 2600.0, lod);
         float lc = tCloudShape.SampleLevel(sWrap, tq / 900.0, lod).g;
-        float big = tCloudShape.SampleLevel(sWrap, tq / 7000.0, lod).r; // whole heaps bulging out or tucked in, km across
-        tower = clamp(tower + (ln.r * 0.45 + ln.g * 0.3 + lc * 0.25 - 0.6) * 2.6 + (big - 0.62) * 2.2, 0.0, 1.0) * smoothstep(0.0, 0.015, hs); // a flat base
+        float big = tCloudShape.SampleLevel(sWrap, tq / 5000.0, lod).r; // whole heaps bulging out or tucked in, km across
+        tower = clamp(tower + (big - 0.62) * 2.4 + (ln.r * 0.6 + ln.g * 0.4 - 0.6) * 1.2 + (lc - 0.6) * 0.5, 0.0, 1.0) * smoothstep(0.0, 0.015, hs); // a flat base
     } else {
         tower = 0.0;
     }
@@ -168,6 +168,8 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     if (field <= 0.0) return 0.0;
     // An anvil is a smooth sheet of ice, not billows.
     float sheet = anv > 0.0 && anv >= field - 1e-4 ? 1.0 : 0.0;
+    // A thunderhead reads as a few huge joined domes: its own field shapes it, the billows only texture the surface.
+    float towerShare = tower > 0.0 && tower >= field - 1e-4 ? 1.0 : 0.0;
     heaped *= 1.0 - sheet;
     w.g = max(w.g, sheet); // and only its edges fray in the detail pass
     float4 s = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y - gTime * 0.9, q.y + gCloudSky.y * 0.35) / kShapeTile, lod);
@@ -176,9 +178,9 @@ float cloudShapeAt(float3 p, float lod, out float h, out float4 w)
     if (heaped > 0.0 && lod < 3.5) { // skipped far away (under a pixel anyway)
         float4 s2 = tCloudShape.SampleLevel(sWrap, float3(q.x + gCloudSky.x * 0.35, p.y * 1.3 - gTime * 1.6, q.y + gCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
         float cauli = s2.g * 0.7 + s2.b * 0.3;
-        billow = lerp(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - smoothstep(2.5, 3.5, lod)));
+        billow = lerp(billow, cauli, (0.08 + 0.27 * smoothstep(0.3, 0.8, h)) * heaped * (1.0 - 0.6 * towerShare) * (1.0 - smoothstep(2.5, 3.5, lod)));
     }
-    float edge = (1.0 - billow) * lerp(0.9, 1.4, heaped) * (1.0 - 0.85 * sheet);
+    float edge = (1.0 - billow) * lerp(0.9, 1.4, heaped) * (1.0 - 0.85 * sheet) * (1.0 - 0.5 * towerShare);
     return saturate(remapC(field, edge, edge + lerp(lerp(0.4, 0.5, heaped), 0.9, sheet), 0.0, 1.0));
 }
 
@@ -362,16 +364,23 @@ CloudOut CloudPS(FullscreenOut i)
             float d = cloudShapeAt(p, lod, h, w);
             if (d <= 0.0) {
                 // Rain shafts (C3): grey curtains under a raining storm's base (see GLCloudShaders.inl).
-                if (h < 0.0 && w.a > 0.4 && w.r > 0.5) {
-                    float2 rq = p.xz - gCloudSky.xy * 0.5 + float2(p.y * 0.25, 0.0);
-                    float n = tCloudPlace.SampleLevel(sWrap, rq / 9000.0 + 0.23, 0).g;
-                    float core = smoothstep(0.7, 0.9, w.a); // the heavy core: one dark wall of rain
-                    float rain = smoothstep(0.4, 0.85, w.a) * smoothstep(lerp(0.35, 0.1, core), 0.7, n) * smoothstep(0.0, 0.01, -h); // from just under the base (h is a share of the layer: a storm's is ~12 km deep)
+                if (h < 0.0 && w.a > 0.3 && w.r > 0.5) {
+                    // Slanting with the wind, soft ragged sides, streaks and bands (see GLCloudShaders.inl).
+                    float fall = max(cloudBaseOf(w) - p.y, 0.0);
+                    float2 src = p.xz - gCloudAloft.xy * fall * 0.35;
+                    float4 wr = cloudWeather(src);
+                    float2 rq = src - gCloudSky.xy * 0.5;
+                    float4 rn = tCloudPlace.SampleLevel(sWrap, rq / 9000.0 + 0.23, 0);
+                    float core = smoothstep(0.7, 0.9, wr.a);
+                    float edge = smoothstep(0.35, 0.8, wr.a + (rn.b - 0.5) * 0.5);
+                    float streaks = smoothstep(lerp(0.35, 0.05, core), 0.75, rn.g);
+                    float bands = lerp(0.45, 1.0, smoothstep(0.3, 0.7, tCloudPlace.SampleLevel(sWrap, rq / 2500.0 + 0.61, 0).r));
+                    float rain = edge * streaks * bands * smoothstep(0.0, 0.01, -h);
                     if (rain > 0.0) {
                         float tr = exp(-rain * lerp(0.003, 0.012, core) * (fine > 0 ? dt : dtAir));
-                        L += T * (skyLow * lerp(0.32, 0.2, core) + sun * 0.02) * (1.0 - tr); // in the storm's shadow: darker than the sky behind
+                        L += T * (skyLow * lerp(0.32, 0.2, core) + sun * 0.02) * (1.0 - tr);
                         T *= tr;
-                        if (front < 0.0 && T < 0.97) front = t; // where it starts (its haze, and the history)
+                        if (front < 0.0 && T < 0.97) front = t;
                     }
                 }
                 budget -= 0.35;
@@ -404,7 +413,8 @@ CloudOut CloudPS(FullscreenOut i)
                 float sigma = d * kExtinction;
                 // Once the pixel is mostly hidden already (deep in a storm deck), 3 longer light steps do.
                 int lightSteps = T < 0.3 ? 3 : 6;
-                float od = 0.0, s = 0.0, len = T < 0.3 ? 66.0 : 22.0;
+                // Up in a thunderhead the shade comes from kilometres of cloud, not the first one: reach ~3 km toward the sun there.
+                float od = 0.0, s = 0.0, len = (T < 0.3 ? 66.0 : 22.0) * lerp(1.0, 2.0, smoothstep(2500.0, 6000.0, p.y));
                 [loop] for (int j = 0; j < lightSteps; ++j) {
                     float at = s + len * (0.5 + 0.35 * (jitter - 0.5));
                     od += cloudDensityAt(p + sunDir * at, lod + 1.5 + float(j) * 0.7, false) * len; // smoothed: shade falls over whole lobes, no speckles
@@ -424,6 +434,9 @@ CloudOut CloudPS(FullscreenOut i)
                 float3 albedo = lerp(float3(1.0, 1.0, 1.0), float3(0.55, 0.59, 0.66), saturate(w.a * 1.2) * (1.0 - 0.5 * h));
                 float3 amb = lerp(skyLow, skyTop, saturate(h * 1.3)) * lerp(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
                 amb *= lerp(0.45, 1.0, exp(-od * 0.35)); // deep inside: grey-blue heart
+                // A cloud's shade is lit by the sky and by light bounced off the cloud round it: a neutral
+                // grey, not the sky's own blue (that made a storm's shaded side look see-through).
+                amb = lerp(amb, float3(dot(amb, float3(0.2126, 0.7152, 0.0722))), 0.55);
                 // Glory rings and fogbow opposite the sun (seen from above), city glow on the base at night: see GLCloudShaders.inl.
                 float anti = acos(clamp(-cosA, -1.0, 1.0));
                 float3 glory = (0.5 + 0.5 * cos(6.2832 * (anti / 0.075 + float3(0.0, 0.33, 0.67)))) * exp(-anti / 0.09) * 1.2
@@ -450,7 +463,11 @@ CloudOut CloudPS(FullscreenOut i)
     if (front < 0.0) front = min(limit, t1 > t0 ? t1 : limit);
     if (back < 0.0) back = max(front + 1.0, t1 > t0 ? min(t1, limit) : front + 1.0);
 
-    float haze = exp(-front * (0.000032 + rainSigma()));
+    // The haze thins with height (scale height ~1.6 km): a storm's top 10 km up seen from 20 km
+    // away keeps its contrast, while low cloud on the horizon fades.
+    float hz0 = exp(-max(cam.y, 0.0) / 1600.0), hz1 = exp(-max(cam.y + dir.y * front, 0.0) / 1600.0);
+    float hazeDepth = abs(dir.y) < 0.002 ? front * hz0 : 1600.0 * (hz0 - hz1) / dir.y;
+    float haze = exp(-(hazeDepth * 0.00005 + front * rainSigma()));
     L = lerp((1.0 - T) * skyColor(dir), L, haze);
     float cloudT = T;
     if (sky) {
@@ -480,7 +497,13 @@ CloudOut CloudPS(FullscreenOut i)
 // the cloud shows in front, a surface inside it gets its share.
 float4 applyClouds(float4 c, float2 uv, float dist)
 {
-    float4 cl = tCloudWeather.SampleLevel(sLinear, uv, 0);   // the composite's t10: this frame's light
+    // The composite's t10: this frame's light, at half size; a small tent filter hides the march's dither.
+    uint cw, chh;
+    tCloudWeather.GetDimensions(cw, chh);
+    float2 ch = 1.0 / float2(cw, chh);
+    float4 cl = tCloudWeather.SampleLevel(sLinear, uv, 0) * 0.4
+              + (tCloudWeather.SampleLevel(sLinear, uv + float2(0.7, 0.7) * ch, 0) + tCloudWeather.SampleLevel(sLinear, uv + float2(-0.7, 0.7) * ch, 0)
+               + tCloudWeather.SampleLevel(sLinear, uv + float2(0.7, -0.7) * ch, 0) + tCloudWeather.SampleLevel(sLinear, uv + float2(-0.7, -0.7) * ch, 0)) * 0.15;
     float2 fb = tCloudPlace.SampleLevel(sLinear, uv, 0).xy;  // the composite's t11: start / opaque
     float f = dist <= 0.0 ? 1.0 : saturate((dist - fb.x) / max(fb.y - fb.x, 1.0));
     float T = lerp(1.0, cl.a, f);
@@ -491,14 +514,18 @@ float4 applyClouds(float4 c, float2 uv, float dist)
         tSrc0.GetDimensions(w, h);
         float r = lerp(3.0, 28.0, 1.0 - T);
         float3 spread = 0.0;
+        float wsum = 0.0;
         float2 pix = uv * float2(w, h);
-        float spin = 6.2832 * frac(52.9829189 * frac(dot(floor(pix), float2(0.06711056, 0.00583715))) + gTime * 13.7);
+        float spin = 6.2832 * frac(sin(dot(floor(pix) + frac(gTime * 7.13) * 97.0, float2(12.9898, 78.233))) * 43758.5453);
         [unroll] for (int k = 0; k < 16; ++k) {
             float a = float(k) * 2.39996 + spin, rr = r * sqrt((float(k) + frac(spin * 7.31)) / 16.0);
             int2 q = clamp(int2(pix + float2(cos(a), sin(a)) * rr), int2(0, 0), int2(w - 1, h - 1));
-            spread += tSrc0.Load(int3(q, 0)).rgb;
+            float3 tap = tSrc0.Load(int3(q, 0)).rgb;
+            float wt = 1.0 / (1.0 + dot(tap, float3(0.2126, 0.7152, 0.0722)) * 0.08);
+            spread += tap * wt;
+            wsum += wt;
         }
-        c.rgb = c.rgb * T * T + spread * (T - T * T) * (0.8 / 16.0);
+        c.rgb = c.rgb * T * T + spread / wsum * (T - T * T) * 2.2;
     } else {
         c.rgb *= T;
     }

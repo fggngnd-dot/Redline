@@ -447,8 +447,8 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         const glm::vec3 tq(p.x - sky.drift.x * 0.3f, p.y - sky.time * 1.2f, p.z - sky.drift.y * 0.3f);
         const glm::vec4 ln = shapeNoise().sample(tq / 2600.0f);
         const float lc = shapeNoise().sample(tq / 900.0f).y;
-        const float big = shapeNoise().sample(tq / 7000.0f).x;
-        tower = clamp01(tower + (ln.x * 0.45f + ln.y * 0.3f + lc * 0.25f - 0.6f) * 2.6f + (big - 0.62f) * 2.2f) * smooth(0.0f, 0.015f, hs); // a flat base
+        const float big = shapeNoise().sample(tq / 5000.0f).x;
+        tower = clamp01(tower + (big - 0.62f) * 2.4f + (ln.x * 0.6f + ln.y * 0.4f - 0.6f) * 1.2f + (lc - 0.6f) * 0.5f) * smooth(0.0f, 0.015f, hs); // a flat base
     } else {
         tower = 0.0f;
     }
@@ -522,6 +522,7 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         return 0.0f;
     // An anvil is a smooth sheet of ice, not billows.
     const float sheet = anv > 0.0f && anv >= field - 1e-4f ? 1.0f : 0.0f;
+    const float towerShare = tower > 0.0f && tower >= field - 1e-4f ? 1.0f : 0.0f; // a few huge joined domes
     heaped *= 1.0f - sheet;
     // The billows drift slower than the cloud fields carrying them, so clouds roll and change shape as they move.
     const glm::vec3 sq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / kShapeTile;
@@ -532,9 +533,9 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
     const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
     const float cauli = s2.y * 0.7f + s2.z * 0.3f;
-    billow = mixf(billow, cauli, (0.08f + 0.27f * smooth(0.3f, 0.8f, h)) * heaped); // medium bulges, mostly on the tops
+    billow = mixf(billow, cauli, (0.08f + 0.27f * smooth(0.3f, 0.8f, h)) * heaped * (1.0f - 0.6f * towerShare)); // medium bulges, mostly on the tops
     // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
-    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped) * (1.0f - 0.85f * sheet);
+    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped) * (1.0f - 0.85f * sheet) * (1.0f - 0.5f * towerShare);
     float d = clamp01(remap(field, edge, edge + mixf(mixf(0.4f, 0.5f, heaped), 0.9f, sheet), 0.0f, 1.0f));
     if (detail && d > 0.0f) {
         const glm::vec3 dq = glm::vec3(q.x, p.y - sky.time * 2.5f, q.y) / kDetailTile;
