@@ -512,13 +512,13 @@ bool streetPropInYear(StreetPropKind kind, int year)
         return true;
     switch (kind) {
     case StreetPropKind::ParkingMeter: return year >= 1941; // the square had them by 1947; the first anywhere were 1935
-    case StreetPropKind::Payphone: return year >= 1953;     // outdoors: the aluminium booth of 1954
+    case StreetPropKind::Payphone: return year >= 1955;     // outdoors: the aluminium booth of 1954
     case StreetPropKind::Dumpster: return year >= 1965;
     case StreetPropKind::Newsboxes: return year >= 1970;
     case StreetPropKind::UtilityBox: return year >= 1970;
     case StreetPropKind::BikeRack: return year >= 1980;
     case StreetPropKind::Pallets: return year >= 1953;
-    case StreetPropKind::StopSign: return year >= 1953;
+    case StreetPropKind::StopSign: return year >= 1955;
     case StreetPropKind::StopSignYellow: return year >= 1924 && year < 1960;
     default: return true;
     }
@@ -572,7 +572,7 @@ void stopSignsForBlock(const World& w, const BlockPlan& b, int bx, int bz, std::
             const glm::vec2 p = corner - d * 2.6f + rightOf(d) * 0.55f;
             Random dice(hashOf(uint64_t(w.settings().seed), 65, lx * 4 + int(h), lz));
             // Yellow ones came down over the years after 1954, not in a day.
-            const bool yellow = year != 0 && (year < 1953 || (year < 1960 && dice.chance(0.3f)));
+            const bool yellow = year != 0 && (year < 1955 || (year < 1960 && dice.chance(0.3f)));
             out.push_back({yellow ? StreetPropKind::StopSignYellow : StreetPropKind::StopSign, {p.x, y, p.y}, std::atan2(-d.x, -d.y)});
         }
 }

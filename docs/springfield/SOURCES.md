@@ -84,8 +84,46 @@ Guessed:
 - The lamps are a common "white way" design, a globe on a fluted post. A paper
   of 1947 mentions Boonville's white way lights, not what they looked like.
 - About a third of 1955's stop signs are still yellow. Which ones is chance.
-- The booth, dated 1954, also stands in 1953, and the mailboxes stay green
-  until 1960: the town changes only in the years it is rebuilt for.
+- The mailboxes stay green until 1960: the town changes only in the years it
+  is rebuilt for.
 - The benches, baskets and ash cans are typical of the time, not of the town.
 - Dumpsters, news boxes, bike racks, wheeled carts and security cameras are
   left out until the years they became ordinary, which are our estimates.
+
+## The cars (1941 to 1979)
+
+Seven made-up cars, drawn to the published size, weight and engine of a common
+real one. No maker's name, badge, script or panel is copied. The builder and
+every measurement: `tools/cars/period/`. Which one you see is chance, weighted by
+what was sold and how old it would be (`periodCarModel`).
+
+| In the game | Drawn to the size of | From |
+| --- | --- | --- |
+| Garland Crestway (sedan, coupe, estate) | 1955 Chevrolet full-size: 195.6 in (wagon 197.1) x 72.5 x 60.4, 115 in wheelbase, 235 six or 265 V8, its colours | [fact sheet](https://over-drive-magazine.com/2023/05/23/1955-chevrolet-full-size-cars-fact-sheet) |
+| Halden Custom | 1949 Ford: 196.8 x 72.8 x 63.1 in, 114 in wheelbase, 239 V8, gear ratios | [specifications](https://ophelia.sdsu.edu:8443/henryford_org/03-25-2015/exhibits/showroom/1949/specs.html) |
+| Regent Sovereign | 1954 Cadillac Series 62 sedan: 216.4 x 79.8 x 62.1 in, 129 in wheelbase, 331 V8 | [fact sheet](https://over-drive-magazine.com/2023/07/12/1954-cadillac-fact-sheet) |
+| Garland Fleetway | 1948 Chevrolet Fleetline: 197.8 in, 116 in wheelbase, 3,155 lb, 216 six | [conceptcarz](https://www.conceptcarz.com/s1621/chevrolet-fleetline.aspx) |
+| Garland Hauler | 1955 Chevrolet 3100 pickup: 4,717 mm, 2,896 mm wheelbase, tracks | [carsales](https://www.carsales.com.au/research/chevrolet/3100/1955/no-badge/), [HowStuffWorks](https://auto.howstuffworks.com/1955-1957-chevrolet-trucks5.htm) |
+
+Known:
+
+- Missouri's plate in 1955 was still the 1949 one, white on maroon, renewed with
+  a sticker ([list of plates](https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Missouri)).
+  Yellow on black came with the 1956 plates.
+- A [photo of Route 66 at Glenstone and St. Louis](https://www.curbsideclassic.com/blog/vintage-snapshots-and-photography/vintage-snapshots-springfield-missouri-then-and-now)
+  from about 1956 shows what Springfield drove: mostly Chevrolets and Fords one to
+  seven years old.
+- The 1955 car's [design story](https://oldcarsweekly.com/features/the-1955-chevrolet-design-story-part-iii):
+  the eggcrate grille, the wraparound windscreen and the dip in the window line
+  (straight on wagons).
+
+Guessed:
+
+- The pickup's width and height, the 1948 sedan's width and height, and the
+  weights of all but the 1948 sedan: no page we could read gave them.
+- How fast cars wore out: half of a year's cars gone in 12 years.
+- The grip of 1950s cross-ply tyres, as four fifths of a modern one's.
+- The same maroon plate stays on the cars after 1955.
+- Before 1941 the streets have no cars yet: that period is still to come.
+  From 1980 they are the crime game's modern cars, with about one old one in a
+  hundred.
