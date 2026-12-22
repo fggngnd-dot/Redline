@@ -393,6 +393,14 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
                                              : "\"Not with that cast, champ.\" Heal up first.");
         return;
     }
+    // Living city L7: a clerk with a grudge (he hurt someone close to them, or them) won't serve
+    // him at all. A hospital always does.
+    if (v.id != VendorId::Hospital && sim.refusesService(v.staffFeet)) {
+        static const char* const kNo[] = {"\"I'm not serving you. Get out of my store.\"", "\"Not you. Not here. Out.\"",
+                                          "\"Your money's no good here. Leave.\"", "\"After what you did? Get out before I call someone.\""};
+        say(kNo[uint32_t(v.staffFeet.x * 7.0f + v.staffFeet.z * 3.0f) % 4u]);
+        return;
+    }
     if (e.price > 0 && !places.spend(e.price)) {
         char buf[96];
         std::snprintf(buf, sizeof buf, "Not enough cash: that's $%d.", e.price);

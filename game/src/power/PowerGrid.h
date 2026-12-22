@@ -10,7 +10,7 @@
 //     gate's padlock first). Quick for the utility to fix: reset and go.
 //   * shoot its transformers until one blows, or blow them up. Loud, a
 //     fire, and a long repair.
-// Then ComEdy Electric sends a crew: a truck drives in after a minute or
+// Then Lakeshore Electric sends a crew: a truck drives in after a minute or
 // so, two line workers get out and work at the transformers, and the power
 // comes back (with a flicker) when they're done. If you're nowhere near,
 // the repair just happens on the clock.

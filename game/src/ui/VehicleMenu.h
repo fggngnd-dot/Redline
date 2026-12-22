@@ -52,7 +52,7 @@ struct VehicleMenuFrame {
     vehicles::VehicleClass cls = vehicles::VehicleClass::Car;
     const vehicles::VehicleControls* controls = nullptr;
     vehicles::ControlStepInput now;
-    std::string vehicleName;          // "Fraud Crown Vic" (shown under the wheel)
+    std::string vehicleName;          // "Garland Crown Vic" (shown under the wheel)
     RadioPageSource* radio = nullptr; // null: no radio fitted
     // The Drive page's camera and auto-drive tiles.
     int cameraDistance = 1;           // 0 near, 1 normal, 2 far

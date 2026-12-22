@@ -70,8 +70,8 @@ const char* appName(App app)
 {
     switch (app) {
     case App::DoorDosh: return "DoorDosh";
-    case App::Amazoom: return "Amazoom Flex";
-    case App::Lyfted: return "Lyfted";
+    case App::ParcelRun: return "ParcelRun";
+    case App::RideLine: return "RideLine";
     default: return "?";
     }
 }
@@ -80,8 +80,8 @@ const char* appKey(App app)
 {
     switch (app) {
     case App::DoorDosh: return "doordosh";
-    case App::Amazoom: return "amazoom";
-    case App::Lyfted: return "lyfted";
+    case App::ParcelRun: return "amazoom";
+    case App::RideLine: return "lyfted";
     default: return "?";
     }
 }
@@ -90,8 +90,8 @@ uint32_t appColor(App app)
 {
     switch (app) {
     case App::DoorDosh: return 0xe8452c;
-    case App::Amazoom: return 0xf0a020;
-    case App::Lyfted: return 0xe0187a;
+    case App::ParcelRun: return 0xf0a020;
+    case App::RideLine: return 0xe0187a;
     default: return 0x808080;
     }
 }
@@ -100,8 +100,8 @@ const char* appTagline(App app)
 {
     switch (app) {
     case App::DoorDosh: return "Your city, delivered. Mostly hot.";
-    case App::Amazoom: return "Be your own boss. Your boss is a scanner.";
-    case App::Lyfted: return "Strangers in your back seat, five stars.";
+    case App::ParcelRun: return "Be your own boss. Your boss is a scanner.";
+    case App::RideLine: return "Strangers in your back seat, five stars.";
     default: return "";
     }
 }
@@ -116,12 +116,12 @@ bool appFromName(const std::string& name, App& out)
         out = App::DoorDosh;
         return true;
     }
-    if (n.rfind("amazoom", 0) == 0) {
-        out = App::Amazoom;
+    if (n.rfind("parcelrun", 0) == 0 || n.rfind("amazoom", 0) == 0) { // (its old name, in old saves)
+        out = App::ParcelRun;
         return true;
     }
-    if (n.rfind("lyfted", 0) == 0) {
-        out = App::Lyfted;
+    if (n.rfind("rideline", 0) == 0 || n.rfind("lyfted", 0) == 0) {
+        out = App::RideLine;
         return true;
     }
     return false;
@@ -139,7 +139,7 @@ float demand(App app, float hour)
     const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
     const int a = int(h) % 24, b = (a + 1) % 24;
     const float t = h - std::floor(h);
-    const float* curve = app == App::DoorDosh ? food : app == App::Amazoom ? parcels : rides;
+    const float* curve = app == App::DoorDosh ? food : app == App::ParcelRun ? parcels : rides;
     return curve[a] + (curve[b] - curve[a]) * t;
 }
 
@@ -178,10 +178,10 @@ void GigBoard::newDay(AppState& a, int day, App app)
     a.todayRuns = 0;
     Challenge c;
     c.day = day;
-    std::uniform_int_distribution<int> n(app == App::Amazoom ? 2 : 4, app == App::Amazoom ? 3 : 8);
+    std::uniform_int_distribution<int> n(app == App::ParcelRun ? 2 : 4, app == App::ParcelRun ? 3 : 8);
     c.target = n(m_rng);
-    c.byHour = app == App::Amazoom ? 20.0f : 23.0f;
-    c.bonus = float(c.target) * (app == App::Amazoom ? 9.0f : 3.0f);
+    c.byHour = app == App::ParcelRun ? 20.0f : 23.0f;
+    c.bonus = float(c.target) * (app == App::ParcelRun ? 9.0f : 3.0f);
     a.challenge = c;
 }
 
@@ -198,7 +198,7 @@ void GigBoard::setOnline(App app, bool on, const GigContext& ctx)
             notify(appName(app), "Your background check is still processing. We'll let you know.");
         return;
     }
-    if (on && app == App::Amazoom && demand(app, hourOf(ctx.clock)) <= 0.01f) {
+    if (on && app == App::ParcelRun && demand(app, hourOf(ctx.clock)) <= 0.01f) {
         if (notify)
             notify(appName(app), "No blocks right now. The station opens at 6 AM.");
         return;
@@ -239,13 +239,13 @@ float GigBoard::peakNow(App app, const GigContext& ctx, std::string* why) const
     float weather = 0.0f;
     const char* wr = "";
     if (ctx.snow > 0.3f) {
-        weather = app == App::Amazoom ? 5.0f : 3.0f;
+        weather = app == App::ParcelRun ? 5.0f : 3.0f;
         wr = "Snow";
     } else if (ctx.rain > 0.5f) {
-        weather = app == App::Amazoom ? 4.0f : 2.0f;
+        weather = app == App::ParcelRun ? 4.0f : 2.0f;
         wr = "Rain";
     }
-    if (app == App::Lyfted)
+    if (app == App::RideLine)
         return 0.0f; // rides surge instead (surgeNow)
     if (weather > 0.0f) {
         if (peak > 0.0f) {
@@ -309,14 +309,14 @@ void GigBoard::price(Offer& o, const GigContext& ctx) const
         o.peakPay = peakNow(o.app, ctx);
         break;
     }
-    case App::Amazoom: {
+    case App::ParcelRun: {
         o.minutes = driving + 0.7f * float(std::max(1, o.stops));
         o.basePay = 16.0f + 4.5f * float(std::max(1, o.stops)) + 0.6f * km;
         o.tip = u(dice) < 0.1f ? 5.0f : 0.0f; // a few customers tip in the app
         o.peakPay = peakNow(o.app, ctx);
         break;
     }
-    case App::Lyfted: {
+    case App::RideLine: {
         o.minutes = driving + 0.5f;
         o.surge = surgeNow(ctx);
         const float fare = (2.4f + 1.25f * km + 0.32f * (o.metres / 9.0f / 60.0f)) * o.surge;
@@ -361,7 +361,7 @@ int GigBoard::starsFor(const RunQuality& q, uint32_t dice) const
 
 float GigBoard::tipFor(const Offer& o, const RunQuality& q, int stars) const
 {
-    if (o.app == App::Lyfted) {
+    if (o.app == App::RideLine) {
         const float fare = o.basePay / 0.72f;
         const float pct = stars >= 5 ? 0.18f : stars == 4 ? 0.10f : 0.0f;
         return std::round(fare * pct * 4.0f) / 4.0f;
@@ -396,11 +396,11 @@ void GigBoard::step(const GigContext& ctx, float dt)
             newDay(a, day, App(i));
         if (a.online && locked(App(i), ctx.clock))
             a.online = false;
-        // The Amazoom station closes at night.
-        if (a.online && App(i) == App::Amazoom && demand(App::Amazoom, hourOf(ctx.clock)) <= 0.01f && !m_active.id) {
+        // The ParcelRun station closes at night.
+        if (a.online && App(i) == App::ParcelRun && demand(App::ParcelRun, hourOf(ctx.clock)) <= 0.01f && !m_active.id) {
             a.online = false;
             if (notify)
-                notify(appName(App::Amazoom), "The station is closed for the night. You're offline.");
+                notify(appName(App::ParcelRun), "The station is closed for the night. You're offline.");
         }
     }
     expire(ctx);
@@ -531,7 +531,7 @@ void GigBoard::finish(bool passed, const RunQuality& q, const GigContext& ctx)
         if (m_history.size() > 60)
             m_history.erase(m_history.begin());
         if (notify)
-            notify(appName(o.app), o.app == App::Lyfted ? "Ride cancelled. That one goes on your record."
+            notify(appName(o.app), o.app == App::RideLine ? "Ride cancelled. That one goes on your record."
                                                          : "Order unassigned. That one goes on your record.");
         return;
     }
@@ -572,7 +572,7 @@ void GigBoard::finish(bool passed, const RunQuality& q, const GigContext& ctx)
         char buf[160];
         std::snprintf(buf, sizeof buf, "+%s (tip %s%s)  %s", money(total).c_str(), money(r.tip).c_str(),
                       r.bonus > 0.0f ? (", bonus " + money(r.bonus)).c_str() : "", stars5.c_str());
-        notify(o.app == App::Lyfted ? "Ride complete" : "Delivery complete", buf);
+        notify(o.app == App::RideLine ? "Ride complete" : "Delivery complete", buf);
     }
     // Ratings that slip: a warning, then the account paused for a day.
     const float rating = a.rating();
