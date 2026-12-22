@@ -68,13 +68,12 @@ glm::vec3 terrainNormal(const World& w, glm::vec2 p, float e)
     return glm::normalize(glm::vec3(-hx, 2.0f * e, -hz));
 }
 
-// Everything a terrain vertex carries (see Material::Terrain).
-Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, int base, bool paved, bool sandy = true)
+// Beach and dune sand at p (0..1): the beach, a river's sandy banks, the sea's dunes.
+float sandAt(const World& w, glm::vec2 p, float h)
 {
-    const Surfaces& sf = surfaces();
     const Island& isl = w.island();
     float sand = 0.0f;
-    if (!paved && sandy && h < 2.5f) {
+    if (h < 2.5f) {
         const float shore = isl.shoreDistance(p);
         if (shore < 70.0f)
             sand = smooth(1.6f, 0.2f, h) * smooth(70.0f, 25.0f, shore); // a beach, then lawns
@@ -84,7 +83,7 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
                 sand = smooth(1.2f, 0.0f, h) * 0.85f;
         }
     }
-    if (!paved && sandy && h < 14.0f && sand < 0.9f) {
+    if (h < 14.0f && sand < 0.9f) {
         // The sea's dunes (trees/Coast.h): bare sand between the beachgrass
         // on the foredune, sandy in the swale behind it.
         if (isl.shoreDistance(p) < 200.0f) {
@@ -96,12 +95,42 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
             sand = std::max(sand, dune);
         }
     }
+    return sand;
+}
+
+// Fields: the open, gentle, low country is farmed in a patchwork of fields a
+// couple of blocks each, every one its own crop and stage (young and green,
+// hay, ripe and pale); seen from the air and from far off as much as close up.
+// `lush`: the grass's own green there, which the fields take over.
+float fieldLush(const World& w, glm::vec2 p, float lush, float h, float steep, float mountain, float cover)
+{
+    const float open = smooth(0.35f, 0.15f, cover) * smooth(0.08f, 0.02f, mountain) * smooth(0.25f, 0.12f, steep) *
+                       smooth(170.0f, 120.0f, h) * smooth(4.0f, 10.0f, h);
+    if (open <= 0.0f)
+        return lush;
+    const glm::vec2 g = (p - w.origin()) / w.pitch();
+    const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
+    if (w.blockKind(bx, bz) != BlockKind::Rural || w.density(p) > 0.05f)
+        return lush;
+    const int fz = int(std::floor(g.y / 2.0f));
+    const int fx = int(std::floor((g.x + float(fz & 1) * 1.5f) / 3.0f));
+    constexpr float kCrops[] = {0.04f, 0.22f, 0.5f, 0.8f, 1.0f, 0.12f};
+    const float crop = kCrops[hashOf(w.settings().seed, 977, fx, fz) % 6];
+    return glm::mix(lush, crop, open * 0.85f);
+}
+
+// Everything a terrain vertex carries (see Material::Terrain).
+Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, int base, bool paved, bool sandy = true)
+{
+    const Surfaces& sf = surfaces();
+    const Island& isl = w.island();
+    const float sand = !paved && sandy ? sandAt(w, p, h) : 0.0f;
     const float steep = std::sqrt(std::max(0.0f, 1.0f - n.y * n.y)) / std::max(n.y, 0.05f); // tan(slope)
     const float mountain = isl.mountainAmount(p);
     float rock = smooth(0.5f, 0.95f, steep) + mountain * smooth(280.0f, 470.0f, h) * 0.7f;
     if (paved)
         rock = smooth(0.8f, 1.2f, steep); // the river walls' faces
-    const float lush = std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41) - mountain * 0.35f, 0.0f, 1.0f);
+    float lush = std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41) - mountain * 0.35f, 0.0f, 1.0f);
     Vertex v;
     v.position = {p.x, h, p.y};
     v.normal = n;
@@ -110,7 +139,9 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     float forestFloor = 0.0f;
     const glm::vec2 cell = glm::floor((p - w.origin()) / w.pitch());
     if (!paved && sand < 0.5f && w.blockKind(int(cell.x), int(cell.y)) == BlockKind::Rural) { // not fields or towns
-        forestFloor = smooth(0.22f, 0.55f, wild::forestCover(w, p));
+        const float cover = wild::forestCover(w, p);
+        lush = fieldLush(w, p, lush, h, steep, mountain, cover);
+        forestFloor = smooth(0.22f, 0.55f, cover);
         if (forestFloor > 0.0f && (w.roads().onCorridor(p, 4.0f) || w.coast().clearing(p)))
             forestFloor = 0.0f;
     }
@@ -920,10 +951,21 @@ redline::MeshData buildHorizonTerrain(const World& w)
         v.position = {p.x, y, p.y};
         v.normal = nrm;
         const float hh = H(i, j);
-        const float sand = hh < 2.0f ? smooth(1.6f, 0.2f, hh) * smooth(90.0f, 30.0f, isl.shoreDistance(p)) : 0.0f;
+        // The same beaches, dunes, fields and woods as the ground close up, so an island seen
+        // across the water (or Kaskaw's own far side) isn't one flat green.
+        const float sand = std::max(sandAt(w, p, hh), hh < 2.0f ? smooth(1.6f, 0.2f, hh) * smooth(90.0f, 30.0f, isl.shoreDistance(p)) : 0.0f);
         const float steep = std::sqrt(std::max(0.0f, 1.0f - nrm.y * nrm.y)) / std::max(nrm.y, 0.05f);
-        const float rock = std::clamp(smooth(0.45f, 0.9f, steep) + isl.mountainAmount(p) * smooth(280.0f, 470.0f, hh) * 0.7f, 0.0f, 1.0f);
-        v.color = {sand, std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41), 0.0f, 1.0f), 0.0f};
+        const float mountain = isl.mountainAmount(p);
+        const float rock = std::clamp(smooth(0.45f, 0.9f, steep) + mountain * smooth(280.0f, 470.0f, hh) * 0.7f, 0.0f, 1.0f);
+        float lush = std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41) - mountain * 0.35f, 0.0f, 1.0f);
+        float woods = 0.0f;
+        const glm::vec2 cellAt = glm::floor((p - w.origin()) / w.pitch());
+        if (sand < 0.5f && hh > kWaterLevel && w.blockKind(int(cellAt.x), int(cellAt.y)) == BlockKind::Rural) {
+            const float cover = wild::forestCover(w, p);
+            lush = fieldLush(w, p, lush, hh, steep, mountain, cover);
+            woods = smooth(0.22f, 0.55f, cover); // far off the shader shows it as the canopy's shaded green
+        }
+        v.color = {sand, lush, woods};
         v.material = float(Material::Terrain);
         v.uv = {float(std::max(sf.rock, 0) + 256 * std::max(sf.sand, 0)), rock};
         v.layer = float(sf.grass);
