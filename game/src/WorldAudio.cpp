@@ -1253,7 +1253,8 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
         // Flying through cloud (clouds C4): the world below goes dull and distant, and the air
         // rushes past (the storm-wind recording, dulled), louder the faster you go.
         const float cloud = std::clamp(sim.clouds().densityAt(listener) / 0.25f, 0.0f, 1.0f);
-        const float speed = m_hasLastListener ? std::min(glm::length(listener - m_lastListener) / std::max(dt, 1e-3f), 300.0f) : 0.0f;
+        const float moved = glm::length(listener - m_lastListener); // a jump (time travel, a state crossing) isn't speed
+        const float speed = m_hasLastListener && moved < 500.0f ? std::min(moved / std::max(dt, 1e-3f), 300.0f) : 0.0f;
         m_lastListener = listener;
         m_hasLastListener = true;
         const float target = cloud * (0.35f + 0.65f * std::clamp(speed / 70.0f, 0.0f, 1.0f));

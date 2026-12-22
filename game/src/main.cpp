@@ -8773,7 +8773,8 @@ int run(int argc, char** argv, bool timeTravel)
                 {
                     // Flying through cloud: the updrafts inside buffet you (clouds C4).
                     static glm::vec3 lastBuffetPos = playPos;
-                    const float speed = dt > 0.0f ? std::min(glm::length(playPos - lastBuffetPos) / dt, 300.0f) : 0.0f;
+                    const float moved = glm::length(playPos - lastBuffetPos); // a jump of km (time travel, a state crossing, a teleport) isn't speed
+                    const float speed = dt > 0.0f && moved < 500.0f ? std::min(moved / dt, 300.0f) : 0.0f;
                     lastBuffetPos = playPos;
                     if (const float b = sandbox::weather::cloudBuffet(sim.clouds().densityAt(playPos), speed); b > 0.0f)
                         trauma.sustain(b);
@@ -10992,7 +10993,8 @@ int run(int argc, char** argv, bool timeTravel)
             // Flying through cloud: water beads on the lens (or windscreen) and streaks back (clouds C4).
             static sandbox::weather::LensWater lensWater;
             static glm::vec3 lastLensPos = viewPos;
-            const float speed = dt > 0.0f ? glm::length(viewPos - lastLensPos) / dt : 0.0f;
+            const float moved = glm::length(viewPos - lastLensPos); // a jump to another world or place isn't speed
+            const float speed = dt > 0.0f && moved < 500.0f ? moved / dt : 0.0f;
             lastLensPos = viewPos;
             lensWater.update(sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
             if (opt.lensWater >= 0.0f) {
