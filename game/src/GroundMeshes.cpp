@@ -821,7 +821,9 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             mb.texture = roadSurface(w.settings().year);
             // A dirt street isn't asphalt: no tar seams or road-film puddles from the asphalt shader.
             const bool dirt = unpavedIn(w.settings().year);
-            mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), dirt ? Material::Plain : Material::Asphalt);
+            // Before the 1960s' grey aggregate wore through, a past year's asphalt was darker, fresher bitumen.
+            const glm::vec3 tone = w.settings().year != 0 && w.settings().year < 1960 && !dirt ? glm::vec3(0.62f, 0.61f, 0.6f) : glm::vec3(1.0f);
+            mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, tone, dirt ? Material::Plain : Material::Asphalt);
             mb.texture = -1;
             // Over water (where a street crosses a river bend) or over an
             // expressway's trench: a slab underneath.

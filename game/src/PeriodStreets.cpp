@@ -1,6 +1,7 @@
 #include "PeriodStreets.h"
 
 #include "Random.h"
+#include "Surfaces.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,8 +54,15 @@ void streetcarStreet(MeshBuilder& mb, const World& world, bool alongX, float cen
     const glm::vec3 steel{0.36f, 0.35f, 0.34f}, groove{0.05f, 0.045f, 0.04f}, bed{0.26f, 0.25f, 0.24f};
     for (const float t : tracks) {
         // The paving the track was laid in: a darker band of setts or packed fill.
-        along(mb, alongX, centre, a0, a1, t - half - 0.45f, t + half + 0.45f, y - 0.004f, y + 0.002f,
-              s.year < 1880 ? glm::vec3(0.30f, 0.24f, 0.17f) : bed, Material::Plain);
+        if (s.year < 1880) // horse-car rails laid on plank ties in the dirt
+            along(mb, alongX, centre, a0, a1, t - half - 0.45f, t + half + 0.45f, y - 0.004f, y + 0.002f, glm::vec3(0.30f, 0.24f, 0.17f),
+                  Material::Plain);
+        else { // granite setts between and beside the rails
+            mb.texture = surfaces().setts;
+            along(mb, alongX, centre, a0, a1, t - half - 0.5f, t + half + 0.5f, y - 0.004f, y + 0.003f,
+                  mb.texture >= 0 ? glm::vec3(0.95f) : bed, Material::Plain);
+            mb.texture = -1;
+        }
         for (const float r : {t - half, t + half}) {
             along(mb, alongX, centre, a0, a1, r - 0.04f, r + 0.025f, y, y + 0.012f, steel, Material::Metal); // the head
             along(mb, alongX, centre, a0, a1, r - 0.075f, r - 0.04f, y, y + 0.006f, groove, Material::Plain); // its groove

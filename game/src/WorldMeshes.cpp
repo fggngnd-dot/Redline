@@ -1494,7 +1494,8 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
     const bool coalCity = year != 0 && year < 1955;
     Random rng(hashOf(seed, 211));
     const Surfaces& s = surfaces();
-    const glm::vec3 trim = glass ? glm::vec3(0.32f, 0.33f, 0.35f) : tint * 0.82f + glm::vec3(0.08f);
+    // (A coal city's copings were as sooted as its walls: no pale line round every roof seen from the air.)
+    const glm::vec3 trim = glass ? glm::vec3(0.32f, 0.33f, 0.35f) : coalCity ? tint * 0.5f : tint * 0.82f + glm::vec3(0.08f);
     mb.texture = glass ? s.metal : -1;
     for (const Massing::Tier& t : m.tiers) {
         const float o = glass ? 0.12f : 0.3f, h = glass ? 0.9f : 0.7f;
@@ -1599,6 +1600,64 @@ StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings:
     if (info.access == buildings::Access::BackGarage)
         s.garage = s.loading ? s.first : info.sideStreet;
     return s;
+
+// The roof of a frame building in the wooden city (shytown::woodenLot): a pitched
+// roof of weathered shingles, its ridge running back from the street with the
+// gable to the street, and on a shop (and some others) a square false front
+// standing up in front of the gable, the frontier main street's look. Own dice.
+void woodenRoof(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const Massing& m, const FacadeLook& f, bool far)
+{
+    Random rng(hashOf(lot.seed, 1872));
+    const Surfaces& sf = surfaces();
+    const glm::vec2 lo = m.roofMin, hi = m.roofMax;
+    const bool ridgeZ = hi.y - lo.y >= hi.x - lo.x; // ridge along the lot's long way
+    const float span = ridgeZ ? hi.x - lo.x : hi.y - lo.y;
+    const float y0 = m.roofY, rise = span * rng.range(0.28f, 0.42f), eave = 0.35f;
+    const glm::vec3 shingle = glm::vec3(0.42f, 0.37f, 0.32f) * rng.range(0.75f, 1.0f);
+    // The street end: the short side on a street, if either is.
+    const float sw = 4.5f;
+    const bool lowStreet = ridgeZ ? lot.z0 < block.z0 + sw + 0.5f : lot.x0 < block.x0 + sw + 0.5f;
+    const bool highStreet = ridgeZ ? lot.z1 > block.z1 - sw - 0.5f : lot.x1 > block.x1 - sw - 0.5f;
+    const bool falseFront = (lowStreet || highStreet) && (lot.shop != ShopKind::None || rng.chance(0.45f));
+    // Corners in roof space: u across the ridge, v along it.
+    auto P = [&](float u, float v, float y) { return ridgeZ ? glm::vec3(u, y, v) : glm::vec3(v, y, u); };
+    const float u0 = (ridgeZ ? lo.x : lo.y) - eave, u1 = (ridgeZ ? hi.x : hi.y) + eave, uc = (u0 + u1) * 0.5f;
+    const float v0 = (ridgeZ ? lo.y : lo.x) - eave * 0.5f, v1 = (ridgeZ ? hi.y : hi.x) + eave * 0.5f;
+    const float yr = y0 + rise, ye = y0 - eave * rise / (span * 0.5f);
+    mb.texture = sf.planks;
+    for (const int side : {0, 1}) { // the two slopes, both faces
+        const float ue = side ? u1 : u0;
+        glm::vec3 a = P(ue, v0, ye), b = P(ue, v1, ye), c = P(uc, v1, yr), d = P(uc, v0, yr);
+        const glm::vec3 n = glm::cross(b - a, d - a);
+        if (n.y < 0.0f)
+            std::swap(a, b), std::swap(c, d);
+        mb.quad(a, b, c, d, shingle, Material::Plain);
+        mb.quad(b, a, d, c, shingle * 0.5f, Material::Plain);
+    }
+    // The gable ends: board walls up to the ridge.
+    mb.texture = f.wall;
+    for (const int end : {0, 1}) {
+        const float v = end ? (ridgeZ ? hi.y : hi.x) : (ridgeZ ? lo.y : lo.x);
+        const glm::vec3 a = P(u0 + eave, v, y0), b = P(u1 - eave, v, y0), c = P(uc, v, yr - 0.05f);
+        mb.triangle(a, b, c, f.tint, Material::Plain);
+        mb.triangle(b, a, c, f.tint, Material::Plain);
+    }
+    if (!falseFront)
+        return;
+    // The false front: a flat board wall squared off above the ridge, a cornice board on top.
+    const bool high = highStreet && (!lowStreet || rng.chance(0.5f));
+    const float v = high ? (ridgeZ ? hi.y : hi.x) + 0.02f : (ridgeZ ? lo.y : lo.x) - 0.02f;
+    const float top = yr + rng.range(0.3f, 0.9f), w0 = u0 + eave, w1 = u1 - eave;
+    for (const float dv : {0.0f, high ? 0.12f : -0.12f}) { // its face and back
+        glm::vec3 a = P(w0, v + dv, y0 - 0.02f), b = P(w1, v + dv, y0 - 0.02f), c = P(w1, v + dv, top), d = P(w0, v + dv, top);
+        mb.quad(a, b, c, d, f.tint, Material::Plain);
+        mb.quad(b, a, d, c, f.tint, Material::Plain);
+    }
+    mb.texture = -1;
+    const glm::vec3 lo3 = glm::min(P(w0 - 0.12f, v - 0.2f, top), P(w1 + 0.12f, v + 0.2f, top + 0.18f));
+    const glm::vec3 hi3 = glm::max(P(w0 - 0.12f, v - 0.2f, top), P(w1 + 0.12f, v + 0.2f, top + 0.18f));
+    mb.box(lo3, hi3, f.trimTint * 0.8f, Material::Plain); // the cornice board
+    (void)far;
 }
 
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
@@ -1610,6 +1669,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     // The coal city (lot.year, 0 = today): until smoke control in the 1950s, soot from
     // every stove, furnace and locomotive darkened the brick and stone downtown, and
     // flat roofs were black tar and gravel, not today's white membrane.
+
+    f.year = lot.year;
+    const bool wooden = shytown::woodenLot(lot.year, lot.seed, density) && f.style == Style::Clapboard && lot.front == Front::None;
     const bool coalCity = lot.year != 0 && lot.year < 1955;
     if (coalCity)
         f.tint *= block.density > 0.6f ? 0.72f : 0.84f;
@@ -1654,7 +1716,10 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             for (const Massing::Tier& t : m.tiers)
                 mb.quadXZ(t.min.x + 0.35f, t.min.y + 0.35f, t.max.x - 0.35f, t.max.y - 0.35f, t.y1 + 0.17f, roofTint, Material::Plain);
         mb.texture = -1;
-        farRoofAndCornices(mb, m, f.tint, false, lot.seed, lot.year);
+        if (wooden)
+            woodenRoof(mb, lot, block, m, f, true);
+        else
+            farRoofAndCornices(mb, m, f.tint, false, lot.seed, lot.year);
         if (lot.front != Front::None)
             springfield::drawFront(mb, lot, baseY, m.roofY, true, false);
         return;
@@ -1755,7 +1820,10 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, roofTint, Material::Plain);
         }
     }
-    rooftop(mb, m, f, rng, roofAccess, coalCity);
+    if (wooden)
+        woodenRoof(mb, lot, block, m, f, false);
+    else
+        rooftop(mb, m, f, rng, roofAccess, coalCity);
     if (lot.front != Front::None)
         springfield::drawFront(mb, lot, baseY, m.roofY, false, g_buildingCollision);
     if (lot.shop != ShopKind::None) {

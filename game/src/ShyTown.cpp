@@ -117,7 +117,7 @@ bool woodenCity(int year) { return year != 0 && year < 1872; }
 
 bool woodenLot(int year, uint64_t lotSeed, float density)
 {
-    return woodenCity(year) && Random(hashOf(lotSeed, 1871)).chance(density > 0.6f ? 0.45f : 0.85f);
+    return woodenCity(year) && Random(hashOf(lotSeed, 1871)).chance(density > 0.6f ? 0.6f : 0.9f);
 }
 
 int heightLimitFloors(int year, uint64_t seed)

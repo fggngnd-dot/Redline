@@ -53,6 +53,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | pine_bark | [Poly Haven](https://polyhaven.com/a/pine_bark) | CC0 |
 | Texture | weathered_plank_siding | [Poly Haven](https://polyhaven.com/a/weathered_plank_siding) | CC0 |
 | Texture | weathered_planks | [Poly Haven](https://polyhaven.com/a/weathered_planks) | CC0 |
+| Texture | cobblestone_pavement | [Poly Haven](https://polyhaven.com/a/cobblestone_pavement) | CC0 |
 | Texture | brown_mud_dry | [Poly Haven](https://polyhaven.com/a/brown_mud_dry) | CC0 |
 | Model | fire_hydrant | [Poly Haven](https://polyhaven.com/a/fire_hydrant) | CC0 |
 | Model | street_lamp_01 | [Poly Haven](https://polyhaven.com/a/street_lamp_01) | CC0 |
