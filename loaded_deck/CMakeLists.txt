@@ -26,10 +26,6 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
 
-# The same for cho-han, oicho-kabu and stud.
-add_executable(LoadedDeckHouseChecks tests/HouseChecks.cpp)
-target_link_libraries(LoadedDeckHouseChecks PRIVATE LoadedDeckCore)
-
 add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h)
 target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -41,10 +37,19 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckHouseChecks)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# The same for cho-han, oicho-kabu and stud.
+add_executable(LoadedDeckHouseChecks tests/HouseChecks.cpp)
+target_link_libraries(LoadedDeckHouseChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckHouseChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
+endif()
