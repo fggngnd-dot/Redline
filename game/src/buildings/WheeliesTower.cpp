@@ -660,7 +660,7 @@ Finish floorFinish(int which)
     case 0: return {sf.marble, glm::vec3(0.62f, 0.6f, 0.58f)};    // grey stone
     case 1: return {sf.wood, glm::vec3(0.75f, 0.62f, 0.5f)};      // oak boards
     case 2: return {sf.linoleum, glm::vec3(0.36f, 0.38f, 0.42f)}; // carpet tile grey-blue
-    default: return {surfaces().concrete, glm::vec3(0.33f, 0.345f, 0.37f)}; // the Skydeck: worn grey concrete-look floor
+    default: return {surfaces().concrete, glm::vec3(0.6f, 0.61f, 0.64f)}; // the Skydeck: worn grey concrete-look floor
     }
 }
 
@@ -916,6 +916,12 @@ void skydeckDressing(const Ctx& c)
             addLamp(c, {xx, y + 1.1f, zm}, sun, 6.5f, {}, 0.0f, {0.0f, 0.0f, (z1 - z0) * 0.45f}, LampWhen::Day);
         }
         (void)xm;
+        // By day the sky through the glass fills the floor's outer strip with light: broad soft lamps
+        // 3 m in from the glass (the photo's floor is bright all along the windows).
+        for (float zz : {z0 + 3.0f, z1 - 3.0f})
+            for (int k = 0; k < 5; ++k)
+                addLamp(c, {x0 + (x1 - x0) * (0.1f + 0.2f * float(k)), ceil - 0.6f, zz}, glm::vec3(1.0f, 0.93f, 0.84f) * 7.0f, 9.0f,
+                        {0.0f, -1.0f, 0.0f}, 140.0f, {}, LampWhen::Day);
         // And down low at every pier, after dark: blue light running down the column covers and out
         // across the floor (the evening deck's look, not only a line along the ceiling).
         for (int i = 1; i < 5; ++i) {

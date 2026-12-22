@@ -353,6 +353,7 @@ bool writeRadioDemo(const std::string& path)
 
 // Optional command-line flags, handy for screenshots and testing:
 //   --camera x y z yaw pitch   start the camera here
+//   --camera-fov DEG           the --camera view's vertical field of view (default 70), to match a photo's lens
 //   --frames N                 quit after N frames
 //   --seed N                   world seed
 //   --autopilot S              fly straight ahead at S metres per second
@@ -612,6 +613,7 @@ struct Options {
     bool hudDemo = false;
     bool minimap3d = false;
     bool hasCamera = false;
+    float camFov = 0.0f; // --camera-fov: the fly camera's vertical field of view (degrees), for matching a photo's lens
     float cam[5] = {};
     long frames = -1;
     uint64_t seed = 1987;
@@ -979,6 +981,8 @@ Options parseOptions(int argc, char** argv)
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
             o.hasCamera = true;
+        } else if (!std::strcmp(argv[i], "--camera-fov") && i + 1 < argc) {
+            o.camFov = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) {
             o.frames = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) {
@@ -3115,6 +3119,8 @@ int run(int argc, char** argv, bool timeTravel)
         camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
         camera.yaw = opt.cam[3];
         camera.pitch = opt.cam[4];
+        if (opt.camFov > 1.0f)
+            camera.fovY = opt.camFov;
     }
     if (opt.hasView) {
         follow.yaw = opt.view[0];
