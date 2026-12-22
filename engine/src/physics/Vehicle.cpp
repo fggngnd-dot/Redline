@@ -811,6 +811,19 @@ void Vehicle::rollWheelsAt(float forwardSpeed)
     }
 }
 
+void Vehicle::gearFor(float forwardSpeed)
+{
+    JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    if (forwardSpeed < 1.0f || t.mGearRatios.empty())
+        return;
+    const float drive = forwardSpeed / m_settings.wheelRadius * m_settings.finalDrive * 60.0f / (2.0f * kPi);
+    int gear = 1;
+    while (gear < int(t.mGearRatios.size()) && drive * t.mGearRatios[size_t(gear - 1)] > 0.8f * m_settings.shiftUpRpm)
+        ++gear;
+    t.Set(gear, 1.0f);
+    m_controller->GetEngine().SetCurrentRPM(drive * t.mGearRatios[size_t(gear - 1)]);
+}
+
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
 {
     JPH::BodyInterface& bi = m_world.bodies();

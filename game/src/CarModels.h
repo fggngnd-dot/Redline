@@ -137,10 +137,14 @@ struct CarDesign {
     bool duals = false;         // twin tyres on the driven/trailer axles
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
+    glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
+// The time travel game's own car (AEON, tools/cars/aeon) goes on the end of the catalogue. Call it before
+// anything reads the catalogue; the crime game never does, so its list stays as it was.
+void addTimeCarToCatalogue();
 // Marks the lamps on a car body's right side (-X) so each side's signals blink alone
 // (Lamp kind + 0.25; the car shaders read it). Done by buildCarModel; call it on any other car body.
 void markLampSides(redline::MeshData& mesh);

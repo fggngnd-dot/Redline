@@ -92,7 +92,7 @@ std::vector<std::pair<std::string, MeshData>> readMeshPack(const std::string& pa
         return out;
     char got[8];
     uint32_t count = 0;
-    if (!f.read(got, 8) || std::memcmp(got, magic, 8) != 0 || !readPod(f, count) || count > 16) {
+    if (!f.read(got, 8) || std::memcmp(got, magic, 8) != 0 || !readPod(f, count) || count > 64) {
         redline::log::warn("Mesh pack " + path + " is not a " + std::string(magic, 8) + " pack");
         return out;
     }

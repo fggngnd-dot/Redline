@@ -1589,6 +1589,17 @@ int main()
             }
             std::printf("    %zu panes, they fail between %.1f and %.1f kPa\n", panes.size(), lo, hi);
             check(lo >= 1.5f && hi <= 11.0f && hi > lo + 1.0f, "window glass fails at a spread of a few kPa", hi - lo);
+            {
+                // Painted rooms behind the glass (interior mapping): the panes hold (Sunday night playtest).
+                GlassSystem fake(world);
+                const int shotThrough = fake.strike(c, 0.04f, c + p.normal * 20.0f);
+                fake.blast(c + p.normal * 12.0f + glm::vec3(0.0f, -c.y + kerb + 0.5f, 0.0f), chargeForRadius(9.0f));
+                for (int k = 0; k < 120; ++k)
+                    fake.step(1.0f / 60.0f, c);
+                check(shotThrough == 0 && fake.brokenPanes() == 0, "windows with painted rooms behind them don't break or vanish",
+                      double(fake.brokenPanes() + shotThrough));
+            }
+            GlassSystem::fakeRoomsBreak = true; // (the glass model itself, below)
             GlassSystem gs(world);
             // A 2.5 kg charge going off 12 m out from the facade.
             gs.blast(c + p.normal * 12.0f + glm::vec3(0.0f, -c.y + kerb + 0.5f, 0.0f), chargeForRadius(9.0f));

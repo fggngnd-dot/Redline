@@ -30,6 +30,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -953,6 +954,58 @@ int main(int argc, char** argv)
     const int kBS = int(BoatModel::BigShoulders25);
     const BoatDesign& d = boatCatalogue()[size_t(kBS)];
     const HullModel& hull = boatHull(kBS);
+
+    // Sunday night playtest: four traffic boats far out on the lake ran the full hull sums every step
+    // (the slow motion). Far from the player a boat under way cruises on the cheap model instead.
+    std::printf("Far boats cruise cheaply\n");
+    {
+        Pond p;
+        Boat* far = p.boats.spawn(kBS, {1000.0f, -1.0f - boatRestWaterline(kBS), 0.0f}, 0.0f);
+        p.boats.take(*far);
+        far->controls.throttle = 0.6f;
+        far->controls.steer = 0.3f;
+        float last = headingOf(*far), turned = 0.0f; // (unwrapped)
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 60 * 20; ++i) {
+            p.water.step(kDt, p.wind, 0.0f, {0.0f, 0.0f, 0.0f});
+            p.boats.beforePhysics(p.water, p.wind, kDt, {0.0f, 0.0f, 0.0f}, true);
+            p.physics.step(kDt);
+            p.boats.afterPhysics(kDt);
+            const float h = headingOf(*far);
+            turned += std::atan2(std::sin(h - last), std::cos(h - last));
+            last = h;
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / (60.0 * 20.0);
+        const float speed = glm::length(glm::vec2(far->velocity.x, far->velocity.z));
+        const float off = std::abs(far->current.position.y - (-1.0f - boatRestWaterline(kBS)));
+        check(far->coarse, "a boat under way 1 km from the player uses the cheap cruise", 1.0);
+        check(speed > 0.3f * d.topSpeed && speed < d.topSpeed, "and still makes way at about its throttle, m/s", speed);
+        check(off < 0.3f, "riding at its waterline, m off", off);
+        check(turned < -0.2f, "and turns the way the helm says (right = heading falls), rad", turned);
+        {
+            // The same boat with the full hull sums, for comparison.
+            Pond q;
+            Boat* near = q.boats.spawn(kBS, {0.0f, -1.0f - boatRestWaterline(kBS), 0.0f}, 0.0f);
+            q.boats.take(*near);
+            near->controls.throttle = 0.6f;
+            const auto n0 = std::chrono::steady_clock::now();
+            q.run(2.0f, near);
+            const double full = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - n0).count() / 120.0;
+            std::printf("    %.3f ms a step with the full hull model\n", full);
+        }
+        for (int m : {int(BoatModel::GoldCoast42), int(BoatModel::OreDog), int(BoatModel::WaterTaxi), int(BoatModel::Brannigan)}) {
+            Pond q(12.0f);
+            Boat* near = q.boats.spawn(m, {0.0f, -1.0f - boatRestWaterline(m), 0.0f}, 0.0f);
+            q.boats.take(*near);
+            near->controls.throttle = 0.6f;
+            const auto n0 = std::chrono::steady_clock::now();
+            q.run(2.0f, near);
+            const double full = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - n0).count() / 120.0;
+            std::printf("    %.3f ms a step for the %s in a 12 m/s sea, full hull model\n", full, boatSlug(m).c_str());
+        }
+        std::printf("    %.3f ms a step for the far boat (physics world included)\n", ms);
+        check(ms < 1.0, "cheaply, ms a step", ms);
+    }
 
     // Boats B1b: the Blender-built model ships as a boat pack and replaces the code-built one.
     std::printf("The Blender model\n");
