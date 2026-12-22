@@ -1,15 +1,19 @@
 # Loaded Deck: a casino on a ship in a storm. A separate game on the Redline
 # engine; it uses RedlineGame only for its people (bodies, clothes, motion).
 add_library(LoadedDeckCore STATIC
+    src/Chohan.cpp src/Chohan.h
     src/Core.h
+    src/CupDice.cpp src/CupDice.h
     src/Geo.cpp src/Geo.h
     src/Kit.cpp src/Kit.h
     src/Layout.cpp src/Layout.h
     src/Look.h src/LookFelts.cpp src/LookPrint.cpp src/LookRoom.cpp
     src/Night.cpp src/Night.h
+    src/OichoKabu.cpp src/OichoKabu.h
     src/Paint.cpp src/Paint.h
     src/Roulette.cpp src/Roulette.h
     src/Ship.cpp src/Ship.h
+    src/Stud.cpp src/Stud.h
     src/TableDice.cpp src/TableDice.h
     src/Tables.cpp src/Tables.h
     src/Timetable.cpp src/Timetable.h
@@ -38,7 +42,7 @@ target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
 target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
-add_executable(LoadedDeck src/main.cpp src/Sound.cpp src/Sound.h src/Soundscape.cpp src/Soundscape.h src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
+add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Sound.cpp src/Sound.h src/Soundscape.cpp src/Soundscape.h src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
     src/tokyo/CityView.cpp src/tokyo/CityView.h
     src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
@@ -74,3 +78,12 @@ endforeach()
 # Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
 add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
 target_link_libraries(LandmarkChecks PRIVATE Redline::Engine)
+
+# The same for cho-han, oicho-kabu and stud.
+add_executable(LoadedDeckHouseChecks tests/HouseChecks.cpp)
+target_link_libraries(LoadedDeckHouseChecks PRIVATE LoadedDeckCore)
+if(MSVC)
+    target_compile_options(LoadedDeckHouseChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
+endif()

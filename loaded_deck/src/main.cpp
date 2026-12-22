@@ -5,6 +5,7 @@
 #include "Night.h"
 #include "Timetable.h"
 #include "People.h"
+#include "Priority.h"
 #include "Soundscape.h"
 #include "bay/Liner.h"
 #include "bay/Trip.h"
@@ -43,6 +44,7 @@ struct Options {
     float yaw = 0.0f, pitch = 0.0f, fly = -1.0f; // degrees; fly: eye height over 0 for pictures
     int width = 1600, height = 900, textures = 2048, dlss = -1;
     bool vsync = true;
+    bool ahead = false;     // --ahead: a picture run at the priority the game has when played
     bool aboard = false;    // --aboard x,z,yaw,pitch: start in the casino, standing there (ship's frame)
     glm::vec4 deckAt{0.0f, 18.6f, 0.0f, 0.0f};
     int sit = -1;
@@ -88,6 +90,7 @@ Options parse(int argc, char** argv)
         else if (is("--dlss")) o.dlss = std::atoi(v);
         else if (a == "--drive") o.drive = true;
         else if (a == "--no-vsync") o.vsync = false;
+        else if (a == "--ahead") o.ahead = true;
     }
     return o;
 }
@@ -102,6 +105,8 @@ int main(int argc, char** argv)
     using redline::Key;
     Options opt = parse(argc, argv);
     redline::Graphics graphics = redline::createGraphics({.title = "Loaded Deck", .width = opt.width, .height = opt.height, .vsync = opt.vsync && opt.shot.empty(), .visible = opt.shot.empty()});
+    if (opt.shot.empty() || opt.ahead)
+        deck::goAheadOfBackgroundWork();
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     renderer.resetExposure = true;
@@ -220,6 +225,14 @@ int main(int argc, char** argv)
     std::vector<redline::MeshInstance> instances;
     double last = window.time(), slowest = 0.0, gpu = 0.0, cpu = 0.0;
     int counted = 0;
+    // Where a slow frame's time went (picture runs): named laps since the frame began.
+    std::vector<std::pair<const char*, double>> laps;
+    auto lap = [&](const char* name) { laps.emplace_back(name, window.time()); };
+    int told = 0;
+    // Waiting for the screen is smooth only while every frame is ready in time: one that just
+    // misses a refresh is shown for two. So stop waiting where the graphics card can't keep up.
+    const float refreshMs = 1000.0f / float(std::max(window.desktopMode().refreshRate, 30));
+    float cardMs = 0.0f;
     std::vector<float> times; // every frame, ms
     bool paused = false, title = opt.shot.empty() || opt.title, over = opt.ending;
     char clock[32];
@@ -227,8 +240,25 @@ int main(int argc, char** argv)
     for (int frame = 0; window.isOpen(); ++frame) {
         renderer.beginFrame();
         const double now = window.time();
+        if (!opt.shot.empty() && frame > 60 && now - last > 0.0167 && told++ < 14) {
+            std::string where = "Slow frame " + std::to_string(frame - 1) + ", " + std::to_string(int((now - last) * 1000.0)) + " ms:";
+            double was = last;
+            for (const auto& [name, at] : laps) {
+                char part[48];
+                std::snprintf(part, sizeof part, " %s %.1f", name, (at - was) * 1000.0);
+                where += part;
+                was = at;
+            }
+            redline::log::info(where + " begin " + std::to_string((now - was) * 1000.0).substr(0, 4));
+        }
+        laps.clear();
+        if (opt.vsync && opt.shot.empty() && frame > 60) {
+            cardMs += (float(renderer.stats().gpuFrameMs) - cardMs) * 0.05f;
+            if (window.vsync() ? cardMs > refreshMs * 0.92f : cardMs < refreshMs * 0.75f)
+                window.setVsync(!window.vsync());
+        }
         const float dt = opt.shot.empty() ? float(std::min(now - last, 0.05)) : 1.0f / 60.0f;
-        if (frame > 60) {
+        if (frame > 60 && (opt.shot.empty() || frame <= opt.frames)) { // (the last frame saves the picture)
             slowest = std::max(slowest, now - last);
             cpu += now - last;
             times.push_back(float(now - last) * 1000.0f);
@@ -377,7 +407,9 @@ int main(int argc, char** argv)
                 }
             }
         }
+        lap("world");
         view.update(eye.at, eye.forward, {feet});
+        lap("stream");
         meshes.clear();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
         lender.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
@@ -402,6 +434,7 @@ int main(int argc, char** argv)
             r.params = {0.10f + 0.14f * env.rain, 0.0f, 0.0f, 32.0f + 256.0f};
             instances.push_back(r);
         }
+        lap("lists");
         if (sound) {
             const float far = aboard ? ship.walked() : bob;
             const float step = std::abs(far - walked) < 2.0f ? far - walked : 0.0f;
@@ -502,8 +535,11 @@ int main(int argc, char** argv)
         }
         if (!opt.shot.empty() && frame == opt.frames)
             renderer.screenshotPath = opt.shot;
+        lap("sound+hud");
         renderer.render(meshes, instances, camera, env, size);
+        lap("render");
         window.endFrame();
+        lap("end");
         if (!opt.shot.empty() && frame > opt.frames + 1)
             break;
         if (window.wasKeyPressed(Key::F12))

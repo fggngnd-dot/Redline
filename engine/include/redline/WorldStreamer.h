@@ -163,6 +163,9 @@ private:
         int layer = 0;
         uint64_t generation = 0;
         std::vector<MeshData> parts;
+        // A chunk too big for one frame's upload budget goes to the GPU over several.
+        size_t uploaded = 0;                      // parts done so far
+        std::vector<std::unique_ptr<Mesh>> made;  // their meshes, shown once all are in
     };
     using LayerMeshes = std::vector<std::unique_ptr<Mesh>>; // empty = not loaded
     struct LoadedChunk {
