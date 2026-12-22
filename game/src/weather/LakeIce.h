@@ -245,6 +245,9 @@ public:
     static void physics(CellState& c, float dt, float air, float wind, float snowRate, float sun);
     static float sunOnWater(float dayOfYear); // W/m2 absorbed, daily mean
 
+    // True while a weather step is part-way through the sheet (it runs over kSlices frames).
+    bool passUnderway() const { return m_slice >= 0; }
+
 private:
     struct Cell {
         float tw = 8.0f, h = 0.0f, snow = 0.0f, white = 0.0f, brash = 0.0f, rot = 0.0f, shelf = 0.0f;
@@ -265,6 +268,16 @@ private:
     void build();
     void stepCells(float dtw, const WeatherSystem& wx, float dayOfYear, float cold, bool useWeather, float wind,
                    float snowRate);
+    // stepCells in pieces: snapshot the sheet, run a range of m_waterCells, then stamp the tiles.
+    struct CellPass { float dtw = 0.0f, day = 0.0f, cold = 0.0f, wind = 0.0f, snow = 0.0f; bool useWeather = true; };
+    void beginCells();
+    void cellRange(const CellPass& pass, size_t begin, size_t end);
+    void finishCells();
+    void finishStep(float dtw);
+    // A weather step's cells run over kSlices frames (one ~9 ms pass every 2 s was a hitch).
+    static constexpr int kSlices = 8;
+    int m_slice = -1; // the next slice of a pass under way (-1: none)
+    CellPass m_pass;
     void drift(float dtw, glm::vec2 wind);
     void sampleAir(const WeatherSystem& wx);
     float cellThickness(int ix, int iz) const;
