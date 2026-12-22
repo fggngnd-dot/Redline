@@ -10,7 +10,8 @@ bell. Ashore, a soaked suit keeps you off the launch.
 | `src/ship/Regard.h` | What the room makes of you, -1 to 1, and your streak |
 | `src/ship/Floor.h` | Where people can stand and walk: a grid, paths, places to watch each table from |
 | `src/ship/Company.h` | Everybody in the hall: who walks where, the staff, the bar, the prompts |
-| `src/ship/Gestures.h` | Cheering, clapping, hands on hips and the rest |
+| `src/ship/Gestures.h` | Cheering, clapping, a dealer at work: how arms, back and head follow |
+| `src/ship/Handwork.h` | What a dealer's hands are doing, and where they rest |
 | `src/ship/WaveBook.h` | The barman's book |
 | `src/Attire.h` | How wet you are, the hired jacket, and what drink does to your aim |
 | `src/tokyo/Outfitters.h` | The bathhouse in Tsukiji and the pawnshop in Shimbashi |
@@ -39,6 +40,42 @@ bell. Ashore, a soaked suit keeps you off the launch.
   her way, whoever is nearest you steps aside.
 - A run of four can bring a new dealer, at most every four minutes. Only the face changes.
 - Out at the pool table nobody in the hall can see you. Nobody stops within 1.1 m of the deck door.
+
+### The dealers' hands
+
+Nothing at the tables knows about the hands. The tables call out what happens as sounds with a place
+(`Night::cues`), `Company::listen` hands those to whoever is dealing there, and `Handwork` plays the
+moves: a list of beats, each a place for both hands, how the palms lie and what the fingers close
+round. `gesture::work` then bends the back, arms and wrists to put the hands there. Add a move by
+adding beats in `Handwork.cpp`; places are in the table's own frame.
+
+| At | The hands |
+|---|---|
+| Blackjack | Left over the shoe's mouth while you play. It draws the card, the right takes it and lays it down. Losing bets are drawn in to the rack, winners paid beside the bet, dead cards go in the holder on the right |
+| Roulette | Right on the wheel's rim. The ball goes with a flick round the track. A flat hand passes over the layout about when betting closes. Losing chips come in from the far end first |
+| Craps | The stick in both hands, up out of the way while the dice are out. The man on base rests his hands on the rail |
+| Leaving a table | Both hands out, palms, then backs |
+
+Their feet are planted. The captured ways of standing (`motion::idle`) wander, two of the seven by 0.7 m,
+so nobody in the hall is given those two (`calm` in `Company.cpp`).
+
+The waitress sets off as soon as you're owed a whisky. If the crowd's shut she waits at its edge while somebody
+who can get out steps aside (`makeWay`), and the same again when she leaves. Over 80 crowds the slowest glass took
+43 seconds, 25 of them the walk from the bar to the far table.
+
+Two things live in files other threads own, so they come as `docs/hands-wiring.patch` (`git apply --3way` from
+the top of the repository; the game builds without it, with flat hands):
+
+- `People` draws the fingers (`Person::hands`), and puts both hands to a bar (`Person::hold`), leaning if it's far.
+- Drivers hold the wheel at ten to two (`src/tokyo/Drivers.h`), umbrellas go through the closed hand, and the
+  tray sits on the waitress's fingertips.
+- `Garage::load` moved a part to its pivot without its bounds, so steering wheels vanished in plain view. Fixed there.
+
+`HoldProbe <dir> [name ...]` (built only when asked for, and it needs the patch) takes close-ups of umbrellas,
+the tray and every steering wheel, with no window.
+
+`LoadedDeckRoomChecks` works the hands out as they're drawn and fails if a finger goes through the felt,
+a hand misses its resting place, or anything moves faster than an arm.
 
 ### The barman's book
 
@@ -77,4 +114,11 @@ With `--shot`: `--buzz -1..1`, `--win N`, `--look x,y` (Q held), `--book`, `--we
   at the time: [casino.org](https://www.casino.org/news/vegas-myths-re-busted-gambling-streaks-can-be-harnessed/),
   [Las Vegas Advisor](https://www.lasvegasadvisor.com/question/pit-boss-superstitions/). It's in because the ship is superstitious.
 - We found no 1960s source for free drinks to winners, and the bathhouse price is an estimate.
+- The dealers' moves: the shoe on the left, two fingers drawing the card, the right hand laying it down
+  ([Vegas Aces](https://www.vegas-aces.com/learn/deal-blackjack-03-handling-the-cards/)); chips taken and paid beside the bet
+  ([the same](https://www.vegas-aces.com/learn/deal-blackjack-06-taking-paying-bets/)); the ball pressed to the track and flicked with the middle finger
+  ([Casino Dealers Website](https://www.casinodealerswebsite.com/how_to_spin_roulette_ball.html)); the layout cleared from the far end
+  ([the same](https://www.casinodealerswebsite.com/roulette-dealing-cycle.html)); empty hands shown, palms and backs
+  ([Ohio 3772-11-05](https://codes.ohio.gov/ohio-administrative-code/rule-3772-11-05)). These are today's guides, not 1964's.
+- We found nothing written on how a stickman grips the stick, or where a dealer's hands rest between hands. Those are our guess.
 - There is no recording of a disappointed crowd, so losses are quiet.

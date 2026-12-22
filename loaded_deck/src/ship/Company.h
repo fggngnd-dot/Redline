@@ -5,6 +5,7 @@
 // whisky and the barman's book on the waves are here too. docs/ROOM.md.
 #include "../People.h"
 #include "Floor.h"
+#include "Handwork.h"
 #include "Hall.h"
 #include "Regard.h"
 #include "WaveBook.h"
@@ -15,6 +16,7 @@ class Window;
 
 namespace deck {
 
+struct Cue;
 struct Night;
 class Hud;
 class Props;
@@ -32,6 +34,7 @@ public:
         bool below = false;
     };
     void update(float dt, const You& you, const Ship& ship, const redline::Window* window, Night& night); // window: the keys; null in tests
+    void listen(const std::vector<Cue>& cues); // what the tables did this frame
     void draw(const Stage& s, const People& people, const Kit& kit, const Props& props, const glm::vec3& eye, float seconds, const glm::vec3& down) const;
     void hud(Hud& hud, const Night& night) const;
 
@@ -69,6 +72,7 @@ public:
         float restake = 0.0f;
         float cue = -1.0f, acting = 0.0f; // until they react, and for how long
         void (*react)(redline::physics::HumanoidPose&, float, float) = nullptr;
+        Handwork work;                 // a dealer's hands
         bool seated() const { return who.stance == Stance::Sit; }
         bool walking() const { return leg < way.size(); }
     };
@@ -79,7 +83,9 @@ private:
     bool send(Body& b, glm::vec2 to, float yaw);
     bool taken(glm::vec2 p, const Body* but, float apart = Floor::kApart) const;
     bool takeSlot(Body& b, int thing, float beyond, float within = 6.0f);
-    void wander(Body& b);
+    bool wander(Body& b); // false if they can't get out
+    bool carrying(const Body& b) const { return b.job == Job::Waitress && (b.watching || (m_owed && glm::distance(glm::vec2(b.who.at.x, b.who.at.z), b.home) > 0.3f)); }
+    void makeWay(glm::vec2 round);
     void walk(Body& b, float dt);
     void crowd(float dt, Night& night);
     void house(float dt, Night& night, const redline::Window* window);
@@ -104,12 +110,13 @@ private:
     bool m_owed = false; // a whisky's on its way: she keeps trying, betting or not
     int m_swap = 0; // the relief: 0 waiting, 1 walking over, 2 the old one leaves, 3 stepping in
     int m_swapping = -1;
+    float m_showing = -1.0f; // the old dealer's empty hands, before they walk
     bool m_book = false, m_atBar = false;
     std::vector<std::string> m_rumours;
     size_t m_rumour = 0;
     float m_roll = 0.0f, m_away = 0.0f; // as the needle shows it; seconds since you got up
     int m_bell = -1;
-    mutable std::unique_ptr<redline::Mesh> m_hands[2], m_bellMesh, m_bracket, m_tray;
+    mutable std::unique_ptr<redline::Mesh> m_hands[2], m_bellMesh, m_bracket, m_tray, m_stick;
 };
 
 } // namespace deck

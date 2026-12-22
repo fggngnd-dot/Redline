@@ -328,6 +328,7 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather, 
     for (size_t i = 0; i < m_tables.size(); ++i)
         if (m_tables[i])
             m_tables[i]->step(dt, g, night, int(i) == m_at);
+    m_company.listen(night.cues); // the dealers' hands follow what happens at their tables
     m_physics.step(dt);
     night.heat = std::max(0.0f, night.heat - dt * 0.12f);
     night.drunk = std::max(0.0f, night.drunk - dt / 240.0f);

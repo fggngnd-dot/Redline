@@ -51,7 +51,7 @@ add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Scrip
     src/tokyo/Beasts.cpp src/tokyo/Beasts.h src/tokyo/Cast.cpp src/tokyo/Cast.h src/tokyo/StreetProps.cpp src/tokyo/StreetProps.h src/tokyo/StreetLife.cpp src/tokyo/StreetLife.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
     src/Attire.h src/tokyo/Outfitters.cpp src/tokyo/Outfitters.h src/tokyo/Lost.cpp src/tokyo/Lost.h src/tokyo/Happenings.cpp src/tokyo/Happenings.h src/ship/Floor.cpp src/ship/Floor.h src/ship/Regard.cpp src/ship/Regard.h
-    src/ship/WaveBook.cpp src/ship/WaveBook.h src/ship/Gestures.cpp src/ship/Gestures.h
+    src/ship/WaveBook.cpp src/ship/WaveBook.h src/ship/Gestures.cpp src/ship/Gestures.h src/ship/Handwork.cpp src/ship/Handwork.h
     src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
     src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
@@ -86,7 +86,7 @@ endforeach()
 
 # Headless: does the club's crowd keep its feet and its distance, and is the barman's book fair?
 add_executable(LoadedDeckRoomChecks EXCLUDE_FROM_ALL tests/RoomChecks.cpp src/Hud.cpp src/People.cpp src/ship/Company.cpp src/ship/Floor.cpp src/ship/Regard.cpp
-    src/ship/WaveBook.cpp src/ship/Gestures.cpp src/ship/Hall.cpp src/ship/HallShell.cpp src/ship/Props.cpp)
+    src/ship/WaveBook.cpp src/ship/Gestures.cpp src/ship/Handwork.cpp src/ship/Hall.cpp src/ship/HallShell.cpp src/ship/Props.cpp)
 target_link_libraries(LoadedDeckRoomChecks PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeckRoomChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
