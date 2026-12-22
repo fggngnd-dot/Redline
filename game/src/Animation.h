@@ -44,6 +44,8 @@ redline::physics::HumanoidPose handsUpPose(float time);
 // Arm overrides on top of another pose: on the phone; looking at a phone.
 void phoneToEar(redline::physics::HumanoidPose& p);
 void phoneInHands(redline::physics::HumanoidPose& p);
+// The right arm straight out in front (pointing, a gun held out), `pitch` up.
+void aimRightArm(redline::physics::HumanoidPose& pose, float pitch);
 
 // The emergency services at work.
 // Down on one knee by a patient, both hands working at their chest.

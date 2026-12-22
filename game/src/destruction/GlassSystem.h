@@ -78,6 +78,14 @@ public:
     // ~0.4 m off its plane), at once. `from` is where it came from (for the
     // shards and the sound). Returns the panes broken.
     int strike(const glm::vec3& point, float radius, const glm::vec3& from);
+    // Every pane windowPanes() gives has a painted room behind it (interior
+    // mapping), not a real one: broken, it just vanishes and shows nothing.
+    // So these panes don't break, from bullets, cars or blasts (vvslov, Sunday
+    // night playtest 12-21). Windows with real rooms behind them (hand-built
+    // places) are glass of their own and still break. Blown-out bays
+    // (setGone, Facades.h) still go: they rebuild the bay as a real hole.
+    // On for the destruction checks that test the glass model itself.
+    static inline bool fakeRoomsBreak = false;
     // Moves shock fronts on (within a time budget), and patches things up
     // out of sight of `viewer`.
     void step(float dt, const glm::vec3& viewer);

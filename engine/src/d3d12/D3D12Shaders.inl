@@ -1090,13 +1090,14 @@ LitVSOut LitVS(VSIn i)
             float3 right = normalize(cross(float3(0.0, 1.0, 0.0), toCam) + float3(1e-4, 0.0, 0.0));
             float3 up = cross(toCam, right);
             float size = 0.016 + 0.012 * frac(ph) + d * 0.0016; // clumped flakes (2-3 cm, blurred by their fall), never under ~2 pixels
+            size *= smoothstep(0.5, 1.8, d); // none right on the lens (a flake an inch away fills the screen)
             o.rel = p + (right * i.uv.x + up * (i.uv.y * 2.0 - 1.0)) * size;
             uvOut = float2(i.uv.x, i.uv.y * 2.0 - 1.0 + 10.0); // y > 5 tells the pixel shader it's a flake
         } else {
             float3 dir = normalize(vel);
             float3 side = cross(dir, toCam);
             side = length(side) > 1e-4 ? normalize(side) : float3(1.0, 0.0, 0.0);
-            o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * i.uv.x;
+            o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * smoothstep(0.4, 1.4, d) * i.uv.x;
         }
         o.nrm = toCam;
         if (i.col.r >= gWind.z || (boxScale > 1.0 && (!flake || d < 16.0)))
@@ -2406,8 +2407,10 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_PAINT) {
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
-        float3 tint = any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        bool second = i.uv.x > 1.5;
+        float3 tint = !second && any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = second ? 0.0 : ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;

@@ -342,6 +342,8 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
 
 // Shader Model 6 through DXC when the card and the DLLs allow it (chooseShaderCompiler), else FXC / 5.0.
 bool g_useDxc = false;
+// The window being started: shaders compiled before it can draw keep it answering.
+Window* g_starting = nullptr;
 bool g_requireDxc = false; // REDLINE_REQUIRE_DXC=1: no quiet fallback (the Windows CI checks the DXC path)
 
 ComPtr<ID3DBlob> compileUncached(const std::string& source, const char* entry, const std::string& target,
@@ -379,6 +381,8 @@ ComPtr<ID3DBlob> compileUncached(const std::string& source, const char* entry, c
 ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
                                const D3D_SHADER_MACRO* defines = nullptr)
 {
+    if (g_starting)
+        g_starting->keepAnswering();
     std::string t = target;
     bool dxc = false;
 #ifdef REDLINE_HAS_DXC
@@ -812,6 +816,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     m_vsync = window.vsync();
     m_window = &window;
     shadowRadius = 0.0f;
+    g_starting = &window;
 
     createDevice();
 
@@ -915,6 +920,8 @@ D3D12Renderer::D3D12Renderer(Window& window)
 D3D12Renderer::~D3D12Renderer()
 {
     setMeshUploader(nullptr);
+    if (g_starting == m_window)
+        g_starting = nullptr;
     if (g_dredDevice == m_device.Get())
         g_dredDevice = nullptr;
     if (m_queue && m_fence) {
@@ -1024,6 +1031,8 @@ void D3D12Renderer::createDevice()
     // the swap chain, which it has to see). A no-op anywhere else.
     {
         std::string status;
+        if (m_window)
+            m_window->keepAnswering();
         streamline::start(m_device.Get(), m_adapter.Get(), status);
         dlssStatus = status;
         log::info("DLSS: " + status);
@@ -3676,6 +3685,9 @@ HRESULT D3D12Renderer::createPipeline(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& 
     }
     if (m_pipelineLibrary)
         cache::count("d3d12-pipelines", false);
+    // A pipeline the cache didn't have can take a few hundred ms: keep the window answering between them.
+    if (m_window)
+        m_window->keepAnswering();
     const HRESULT hr = m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso));
     if (SUCCEEDED(hr)) {
         m_pipelinesMade.emplace_back(id, pso);

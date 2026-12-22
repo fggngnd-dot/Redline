@@ -141,7 +141,7 @@ MapPlaces::MapPlaces(const World& world) : m_owned(size_t(kPlaceCount), false)
         p.note = d.note;
         p.robTier = d.robTier;
         p.carSlots = d.carSlots;
-        p.position = shytown::toWorld(d.map, origin);
+        p.position = world.fromDraft(d.map);
         if (d.district >= 0 && d.district < int(districts.size()))
             p.area = districts[size_t(d.district)].name;
         for (MapPlace& g : game)

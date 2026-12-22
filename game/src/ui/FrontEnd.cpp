@@ -388,6 +388,7 @@ void FrontEnd::applyAudio()
     m_audio.busVolume[int(Bus::Dialogue)] = m_settings.dialogueVolume;
     m_audio.busVolume[int(Bus::Radio)] = m_settings.radioVolume * (ducked ? 0.4f : 1.0f);
     m_audio.busVolume[int(Bus::Interface)] = m_settings.interfaceVolume;
+    m_audio.busVolume[int(Bus::Stations)] = m_settings.stationsVolume * (ducked ? 0.3f : 1.0f);
     m_audio.mono = m_settings.monoAudio;
     redline::audio::setHeadphones(m_settings.headphones3D && !m_settings.monoAudio);
     m_audio.reverbVolume = m_settings.reverbAmount;
@@ -431,6 +432,7 @@ void FrontEnd::openSettings(int tab)
         if (m_modes[i].width == m_settings.width && m_modes[i].height == m_settings.height)
             m_pendingRes = int(i);
     m_displayPending = false;
+    m_settingsDirty = false;
     buildSettingsTab();
     go(Screen::Settings);
     say(std::string("Settings. ") + kTabNames[m_tab] + ". " + (m_list.current() ? m_list.current()->label : ""), true);
@@ -439,9 +441,45 @@ void FrontEnd::openSettings(int tab)
 void FrontEnd::closeSettings()
 {
     m_capturing = -1;
-    saveSettings(m_settings);
-    toast("SETTINGS SAVED");
+    if (m_displayPending) {
+        // A window mode or resolution was picked but never applied: ask, rather than
+        // leave the menu saying "saved" with the old size still on screen (Sunday playtest).
+        m_confirmQuestion = "APPLY DISPLAY CHANGES?";
+        m_confirmDetail = "The window mode or resolution you picked hasn't been applied yet.";
+        m_confirmReturn = Screen::Settings;
+        m_confirmEntries = {{"APPLY", "", true, [this] { applyDisplay(); leaveSettings(); }},
+                            {"DISCARD", "", true, [this] { m_displayPending = false; leaveSettings(); }}};
+        m_confirmSel = 0;
+        go(Screen::Confirm);
+        say(m_confirmQuestion + " " + m_confirmDetail + " Apply.", true);
+        return;
+    }
+    leaveSettings();
+}
+
+void FrontEnd::leaveSettings()
+{
+    m_capturing = -1;
+    if (m_settingsDirty) {
+        saveSettings(m_settings);
+        toast("SETTINGS SAVED");
+    }
+    m_settingsDirty = false;
+    m_displayPending = false;
     go(m_settingsReturn);
+}
+
+void FrontEnd::applyDisplay()
+{
+    m_settings.windowMode = m_pendingMode;
+    if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
+        m_settings.width = m_modes[size_t(m_pendingRes)].width;
+        m_settings.height = m_modes[size_t(m_pendingRes)].height;
+    }
+    m_displayChanged = true;
+    m_displayPending = false;
+    m_settingsDirty = true;
+    toast("DISPLAY CHANGED");
 }
 
 void FrontEnd::buildSettingsTab()
@@ -487,16 +525,7 @@ void FrontEnd::buildSettingsTab()
             items.push_back(m);
         }
         {
-            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] {
-                m_settings.windowMode = m_pendingMode;
-                if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
-                    m_settings.width = m_modes[size_t(m_pendingRes)].width;
-                    m_settings.height = m_modes[size_t(m_pendingRes)].height;
-                }
-                m_displayChanged = true;
-                m_displayPending = false;
-                toast("DISPLAY CHANGED");
-            });
+            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] { applyDisplay(); });
             m.enabled = [this] { return m_displayPending; };
             items.push_back(m);
         }
@@ -562,13 +591,15 @@ void FrontEnd::buildSettingsTab()
     case 2: { // Audio
         items.push_back(header("VOLUME"));
         items.push_back(withReset(slider("Master volume", "Everything.", &s.masterVolume, 0.0f, 1.0f, 0.05f, percent), def.masterVolume));
-        items.push_back(withReset(slider("Music", "The menu theme and, later, the radio stations' music.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
+        items.push_back(withReset(slider("Music", "The menu theme and the score in chases and fights.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
         items.push_back(withReset(slider("Sound effects", "Engines, guns, crashes, the city.", &s.effectsVolume, 0.0f, 1.0f, 0.05f, percent), def.effectsVolume));
         items.push_back(withReset(slider("Dialogue", "People talking.", &s.dialogueVolume, 0.0f, 1.0f, 0.05f, percent), def.dialogueVolume));
         items.push_back(withReset(slider("Police radio", "Dispatch calls on the police scanner.", &s.radioVolume, 0.0f, 1.0f, 0.05f, percent), def.radioVolume));
+        items.push_back(withReset(slider("Radio stations", "Car radios, shop and bar radios, boomboxes: the music stations and their DJs.", &s.stationsVolume, 0.0f, 1.0f, 0.05f, percent), def.stationsVolume));
         items.push_back(withReset(slider("Interface", "Menu clicks and HUD sounds.", &s.interfaceVolume, 0.0f, 1.0f, 0.05f, percent), def.interfaceVolume));
         items.push_back(withReset(slider("Echo and reverb", "How much tunnels, alleys, garages and rooms ring (real recorded spaces).", &s.reverbAmount, 0.0f, 1.0f, 0.05f, percent), def.reverbAmount));
         items.push_back(withReset(toggle("Score in chases and fights", "Music that builds with the action: a star, the police on you, a gunfight. Played by real orchestral recordings. Off: only the city.", &s.scoreInPlay), true));
+        items.push_back(withReset(toggle("Score over the car radio", "Off: the score steps aside while your car radio plays and comes in when you turn it off. On: both play, the score quieter.", &s.scoreOverRadio), false));
         items.push_back(withReset(toggle("Music while exploring", "Now and then a calm piece of score while you walk or drive round. Off: just the city, the car radio and Teo's headphones.", &s.exploreMusic), false));
         items.push_back(header("OUTPUT"));
         items.push_back(withReset(toggle("Headphones (3D sound)", "Sounds sit in front of you, behind you and above you, the way your two ears hear them. Use with headphones; leave off for speakers.", &s.headphones3D), false));
@@ -622,12 +653,12 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("LAYOUTS"));
         items.push_back(button("Reset all controls", "Every key and button back to how the game shipped.", [this] {
             m_settings.bindings = defaultBindings();
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             toast("CONTROLS RESET");
         }));
         items.push_back(button("Left-handed layout", "Move with the arrow keys and use the keys round them and the numpad, mouse in the left hand.", [this] {
             m_settings.bindings = leftHandedBindings();
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             toast("LEFT-HANDED LAYOUT");
         }));
         break;
@@ -656,6 +687,9 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("SCREEN"));
         items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
         items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
+        items.push_back(withReset(toggle("Map fog", "The pause map keeps land you haven't been near yet under a dark fog. Off: the whole state from the start.", &s.mapFog), true));
+        items.push_back(withReset(choice("Map colours", "The pause map's look: a bright street map, a paler one, or deep violet for night owls.", &s.mapColours, {"Day", "Pale", "Night"}), 0));
+        items.push_back(withReset(toggle("Open map in 3D", "The pause map opens tilted, with every building standing at its real height. V switches it on the map.", &s.map3dOpen), false));
         {
             int units = s.units == Units::Metric ? 0 : 1;
             MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});
@@ -949,7 +983,7 @@ void FrontEnd::update(float dt)
                         m_sound.play(UiSound::Back);
                     } else if (code == in::key(Key::Backspace)) {
                         *slot = in::kNone;
-                        m_settingsChanged = true;
+                        m_settingsChanged = m_settingsDirty = true;
                         m_sound.play(UiSound::Confirm);
                     } else if ((m_capturing == 2) != in::isPad(code)) {
                         m_sound.play(UiSound::Error);
@@ -957,7 +991,7 @@ void FrontEnd::update(float dt)
                         break;
                     } else {
                         *slot = code;
-                        m_settingsChanged = true;
+                        m_settingsChanged = m_settingsDirty = true;
                         m_sound.play(UiSound::Confirm);
                         const std::string clash = clashes(m_settings.bindings, it->binding, code);
                         say(redline::input::codeName(code) + (clash.empty() ? "" : ". Also used by " + clash), true);
@@ -1009,7 +1043,7 @@ void FrontEnd::update(float dt)
             say(m_capturing == 2 ? "Press a gamepad button" : "Press a key", true);
         }
         if (m_list.changed) {
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             m_sound.play(UiSound::Slider);
             if (const MenuItem* it = m_list.current())
                 say(it->valueText(), true);
@@ -1029,7 +1063,7 @@ void FrontEnd::update(float dt)
             }
         }
         if (m_list.activated)
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
         break;
     }
     case Screen::Playing:
@@ -1329,6 +1363,7 @@ void FrontEnd::drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s)
         {0, "TYPE"},
         {1, "Bebas Neue by Dharma Type   Barlow by Jeremy Tribby"},
         {1, "Atkinson Hyperlegible by the Braille Institute"},
+        {1, "Signs: Oswald by Vernon Adams"},
         {1, "Anton, Archivo Black, Lobster, Abril Fatface (SIL Open Font License)"},
         {2, ""},
         {0, "SPECIAL THANKS"},
