@@ -157,19 +157,63 @@ City::Near City::nearestRoad(glm::vec2 p, int maxClass) const
     return best;
 }
 
-bool City::overWater(glm::vec2 p) const
+City::Cell* City::cellFor(glm::vec2 p)
 {
-    const Cell* c = cell({cellOf(p.x), cellOf(p.y)});
+    const auto it = m_cells.find(key(cellOf(p.x), cellOf(p.y)));
+    return it == m_cells.end() ? nullptr : &it->second;
+}
+
+int City::groundAt(glm::vec2 p) const
+{
+    const Cell* c = cellFor(p);
     if (!c)
-        return true;
+        return -1;
     auto side = [](glm::vec2 a, glm::vec2 b, glm::vec2 q) { return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); };
-    for (const auto& g : c->ground)
+    for (int k = 0; k < 3; ++k) {
+        const std::vector<glm::vec2>& g = c->ground[k];
         for (size_t i = 0; i + 2 < g.size(); i += 3) {
             const float u = side(g[i], g[i + 1], p), v = side(g[i + 1], g[i + 2], p), w = side(g[i + 2], g[i], p);
             if ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0))
-                return false;
+                return k;
         }
+    }
+    return -1;
+}
+
+bool City::pavement(glm::vec2 p) const
+{
+    if (groundAt(p) != 1)
+        return false;
+    for (int x = cellOf(p.x - 40); x <= cellOf(p.x + 40); ++x)
+        for (int z = cellOf(p.y - 40); z <= cellOf(p.y + 40); ++z)
+            if (const Cell* c = cell({x, z}))
+                for (int i : c->lots) {
+                    const Lot& l = lots[size_t(i)];
+                    if (glm::distance(l.middle, p) > 60.0f)
+                        continue;
+                    bool in = false;
+                    for (size_t a = 0, b = l.points.size() - 1; a < l.points.size(); b = a++) {
+                        const glm::vec2 q = l.points[a], r = l.points[b];
+                        if ((q.y > p.y) != (r.y > p.y) && p.x < (r.x - q.x) * (p.y - q.y) / (r.y - q.y) + q.x)
+                            in = !in;
+                    }
+                    if (in)
+                        return false;
+                }
     return true;
+}
+
+District City::districtAt(glm::vec2 p) const
+{
+    District d = District::Elsewhere;
+    float best = 1e9f;
+    if (const Cell* c = cellFor(p))
+        for (int i : c->lots)
+            if (const float far = glm::distance(lots[size_t(i)].middle, p); far < best) {
+                best = far;
+                d = lots[size_t(i)].district;
+            }
+    return d;
 }
 
 void City::placePosts()

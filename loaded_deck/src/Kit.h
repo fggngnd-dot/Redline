@@ -1,7 +1,7 @@
 #pragma once
-// The casino's furniture and machines, modelled in Blender by
+// Modelled things by name. The casino's furniture and machines are made by
 // tools/blender/make_fathom_kit.py: assets/models/fathom_kit.gltf, with every size and
-// pivot in fathom_kit.json beside it.
+// pivot in fathom_kit.json beside it. The streets have a kit too: docs/STREET-KIT.md.
 //
 // Metres, +y up, the front faces +z, the origin on the floor under the middle
 // unless the json says otherwise.
@@ -23,7 +23,7 @@ public:
         bool glass; // drawn see-through
     };
     // Before TextureLibrary::build: reads the kit's parts and their textures.
-    bool load(redline::TextureLibrary& lib);
+    bool load(redline::TextureLibrary& lib, const std::string& file = "fathom_kit.gltf");
     // After the renderer exists and registerLook has run: puts every part on the card.
     void upload();
     // A thing with the lamps and panes that never leave it. Parts that move

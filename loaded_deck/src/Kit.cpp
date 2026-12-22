@@ -25,25 +25,28 @@ void bottle(Geo& g, int kind)
 
 bool moves(const std::string& child) // drawn by whatever moves or switches it
 {
-    for (const char* part : {".shelf", ".needle", ".wheel", ".leaf", ".lever", ".glow_"})
+    for (const char* part : {".shelf", ".needle", ".wheel", ".leaf", ".lever", ".glow_", ".far", ".green", ".amber", "traffic_signal.red"})
         if (child.find(part) != std::string::npos)
             return true;
     return false;
 }
 } // namespace
 
-bool Kit::load(redline::TextureLibrary& lib)
+bool Kit::load(redline::TextureLibrary& lib, const std::string& file)
 {
     std::vector<std::string> names;
     std::vector<redline::MeshData> parts;
     std::string error;
-    if (!redline::loadGltfParts(redline::assetPath("deck/models/fathom_kit.gltf"), lib, names, parts, {}, &error)) {
-        redline::log::error("Casino furniture: " + error);
+    if (!redline::loadGltfParts(redline::assetPath("deck/models/" + file), lib, names, parts, {}, &error)) {
+        redline::log::error(file + ": " + error);
         return false;
     }
     for (size_t i = 0; i < names.size(); ++i) {
         // The file doesn't say what glows or what you see through: the names do.
-        const bool glow = names[i].find(".glow") != std::string::npos, glass = names[i].find(".glass") != std::string::npos || names[i] == "whisky_glass";
+        bool glow = false;
+        for (const char* lit : {".glow", ".red", ".green", ".amber"})
+            glow = glow || names[i].find(lit) != std::string::npos;
+        const bool glass = names[i].find(".glass") != std::string::npos || names[i] == "whisky_glass";
         if (glow || glass)
             for (redline::Vertex& v : parts[i].vertices) {
                 v.material = float(glow ? Material::Sign : Material::Glass);
@@ -57,7 +60,7 @@ bool Kit::load(redline::TextureLibrary& lib)
 
 void Kit::upload()
 {
-    for (int b = 0; b < 3; ++b) {
+    for (int b = 0; b < 3 && m_data.count("whisky_glass"); ++b) {
         Geo g;
         bottle(g, b);
         m_data[std::string("shelf_bottle_") + char('a' + b)] = std::move(g.data());

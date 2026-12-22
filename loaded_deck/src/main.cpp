@@ -6,6 +6,7 @@
 #include "People.h"
 #include "ship/Aboard.h"
 #include "tokyo/CityView.h"
+#include "tokyo/Furniture.h"
 
 #include "Rain.h"
 
@@ -89,13 +90,20 @@ int main(int argc, char** argv)
     deck::Kit kit;
     if (!kit.load(textures))
         return 2;
+    deck::Kit streetKit;
+    if (!streetKit.load(textures, "tokyo_street.gltf"))
+        return 2;
     renderer.setTextures(textures.build(uint32_t(opt.textures)));
     kit.upload();
+    streetKit.upload();
     people.upload();
 
     deck::tokyo::City city;
     if (!city.load(redline::assetPath("deck/city/tokyo.bin")))
         return 2;
+    const deck::tokyo::Network network(city);
+    deck::tokyo::furnish(city, network);
+    const deck::tokyo::StreetThings things(city, network, streetKit);
     if (opt.street) {
         const auto r = city.nearestRoad({opt.at.x, opt.at.z}, 4);
         opt.at = {r.at.x, 0.05f, r.at.y};
@@ -187,6 +195,7 @@ int main(int argc, char** argv)
         view.update(eye.at, eye.forward, {feet});
         meshes.clear();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        things.draw(eye.at, seconds, env.nightLights, instances, renderer.localLights);
         if (env.rain > 0.0f) {
             redline::MeshInstance r;
             r.mesh = &rainDrops;

@@ -13,7 +13,7 @@ add_library(LoadedDeckCore STATIC
     src/TableDice.cpp src/TableDice.h
     src/Tables.cpp src/Tables.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
-    src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp src/tokyo/Hoardings.cpp src/tokyo/Hoardings.h
+    src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp src/tokyo/Furniture.cpp src/tokyo/Furniture.h src/tokyo/Network.cpp src/tokyo/Network.h src/tokyo/Hoardings.cpp src/tokyo/Hoardings.h
     src/tokyo/Signs.cpp src/tokyo/Signs.h
 )
 target_include_directories(LoadedDeckCore PUBLIC src)

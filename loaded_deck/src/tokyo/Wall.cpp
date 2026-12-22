@@ -139,6 +139,17 @@ redline::MeshData chunkCollision(const City& city, redline::ChunkCoord c)
         const glm::vec2 p = city.posts[size_t(i)].at;
         g.box({p.x - 0.12f, 0, p.y - 0.12f}, {p.x + 0.12f, 5, p.y + 0.12f}, glm::vec3(1), Material::Plain);
     }
+    for (const City::Block& b : cell->blocks) {
+        const glm::vec2 x = glm::vec2(std::cos(b.yaw), -std::sin(b.yaw)) * b.half.x, z = glm::vec2(std::sin(b.yaw), std::cos(b.yaw)) * b.half.y;
+        const glm::vec2 q[4] = {b.at - x - z, b.at + x - z, b.at + x + z, b.at - x + z};
+        const Skin plain = paint(glm::vec3(1));
+        for (int e = 0; e < 4; ++e) {
+            const Frame f = Frame::between(q[(e + 1) % 4], q[e]);
+            g.rect(f, 0, f.length, b.low, b.high, 0, plain);
+        }
+        auto V = [&](glm::vec2 p) { return glm::vec3(p.x, b.high, p.y); };
+        g.quad4(V(q[3]), V(q[2]), V(q[1]), V(q[0]), {0, 1, 0}, plain, 1, 1);
+    }
     for (const Edge& e : cell->edges) // nobody walks off a bridge
         if (e.kind == 2)
             g.rect(Frame::between(e.a, e.b), 0, glm::length(e.b - e.a), -1.0f, 1.1f, 0, paint(glm::vec3(1)));
