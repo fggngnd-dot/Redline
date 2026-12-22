@@ -388,6 +388,7 @@ void FrontEnd::applyAudio()
     m_audio.busVolume[int(Bus::Dialogue)] = m_settings.dialogueVolume;
     m_audio.busVolume[int(Bus::Radio)] = m_settings.radioVolume * (ducked ? 0.4f : 1.0f);
     m_audio.busVolume[int(Bus::Interface)] = m_settings.interfaceVolume;
+    m_audio.busVolume[int(Bus::Stations)] = m_settings.stationsVolume * (ducked ? 0.3f : 1.0f);
     m_audio.mono = m_settings.monoAudio;
     redline::audio::setHeadphones(m_settings.headphones3D && !m_settings.monoAudio);
     m_audio.reverbVolume = m_settings.reverbAmount;
@@ -590,13 +591,15 @@ void FrontEnd::buildSettingsTab()
     case 2: { // Audio
         items.push_back(header("VOLUME"));
         items.push_back(withReset(slider("Master volume", "Everything.", &s.masterVolume, 0.0f, 1.0f, 0.05f, percent), def.masterVolume));
-        items.push_back(withReset(slider("Music", "The menu theme and, later, the radio stations' music.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
+        items.push_back(withReset(slider("Music", "The menu theme and the score in chases and fights.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
         items.push_back(withReset(slider("Sound effects", "Engines, guns, crashes, the city.", &s.effectsVolume, 0.0f, 1.0f, 0.05f, percent), def.effectsVolume));
         items.push_back(withReset(slider("Dialogue", "People talking.", &s.dialogueVolume, 0.0f, 1.0f, 0.05f, percent), def.dialogueVolume));
         items.push_back(withReset(slider("Police radio", "Dispatch calls on the police scanner.", &s.radioVolume, 0.0f, 1.0f, 0.05f, percent), def.radioVolume));
+        items.push_back(withReset(slider("Radio stations", "Car radios, shop and bar radios, boomboxes: the music stations and their DJs.", &s.stationsVolume, 0.0f, 1.0f, 0.05f, percent), def.stationsVolume));
         items.push_back(withReset(slider("Interface", "Menu clicks and HUD sounds.", &s.interfaceVolume, 0.0f, 1.0f, 0.05f, percent), def.interfaceVolume));
         items.push_back(withReset(slider("Echo and reverb", "How much tunnels, alleys, garages and rooms ring (real recorded spaces).", &s.reverbAmount, 0.0f, 1.0f, 0.05f, percent), def.reverbAmount));
         items.push_back(withReset(toggle("Score in chases and fights", "Music that builds with the action: a star, the police on you, a gunfight. Played by real orchestral recordings. Off: only the city.", &s.scoreInPlay), true));
+        items.push_back(withReset(toggle("Score over the car radio", "Off: the score steps aside while your car radio plays and comes in when you turn it off. On: both play, the score quieter.", &s.scoreOverRadio), false));
         items.push_back(withReset(toggle("Music while exploring", "Now and then a calm piece of score while you walk or drive round. Off: just the city, the car radio and Teo's headphones.", &s.exploreMusic), false));
         items.push_back(header("OUTPUT"));
         items.push_back(withReset(toggle("Headphones (3D sound)", "Sounds sit in front of you, behind you and above you, the way your two ears hear them. Use with headphones; leave off for speakers.", &s.headphones3D), false));
@@ -684,6 +687,9 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("SCREEN"));
         items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
         items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
+        items.push_back(withReset(toggle("Map fog", "The pause map keeps land you haven't been near yet under a dark fog. Off: the whole state from the start.", &s.mapFog), true));
+        items.push_back(withReset(choice("Map colours", "The pause map's look: a bright street map, a paler one, or deep violet for night owls.", &s.mapColours, {"Day", "Pale", "Night"}), 0));
+        items.push_back(withReset(toggle("Open map in 3D", "The pause map opens tilted, with every building standing at its real height. V switches it on the map.", &s.map3dOpen), false));
         {
             int units = s.units == Units::Metric ? 0 : 1;
             MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});
@@ -1357,6 +1363,7 @@ void FrontEnd::drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s)
         {0, "TYPE"},
         {1, "Bebas Neue by Dharma Type   Barlow by Jeremy Tribby"},
         {1, "Atkinson Hyperlegible by the Braille Institute"},
+        {1, "Signs: Oswald by Vernon Adams"},
         {1, "Anton, Archivo Black, Lobster, Abril Fatface (SIL Open Font License)"},
         {2, ""},
         {0, "SPECIAL THANKS"},

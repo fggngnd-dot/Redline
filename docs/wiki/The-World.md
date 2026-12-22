@@ -132,6 +132,22 @@ colours, bridges, river walls and a lakeshore.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
   rob tiers and a GPS route over the real streets (`game/src/map/`).
 
+## Springfield, Missouri
+
+The time travel game (`RedlineTimeTravel`) has a town of its own: Springfield, on its real street grid,
+rebuilt for the year you are in (`game/src/springfield/`).
+
+- **Houses, the public square, street furniture, signals and road paint** all follow the year.
+- **Shops** (`ShopSigns.cpp`): until 1984 the streets have 48 shops of their own, most of them real and long
+  closed, each only in the years it was open. Commercial Street has its own. Before 1970 a long downtown
+  building is a row of them.
+- **Neon** (`redline/Neon.h`): from 1930 to 1967 many hang a two-faced sign of bent glass over the pavement,
+  lit from 5 PM to 10:30, cafes and taverns to 1 AM.
+- **Radio**: the dial follows the year. Nothing but static before 1932, four AM stations in 1955, FM ones from
+  1975. In a car, tap U for the next station or hold U for the Radio page. The stations are the `sgf_*` folders in
+  `assets/sounds/stations`, written by `tools/music/springfield.py` (do not edit them by hand).
+- What is known and what is guessed: [SOURCES.md](../springfield/SOURCES.md).
+
 ## Names
 
 The house naming rule (vvslov, December 2026):

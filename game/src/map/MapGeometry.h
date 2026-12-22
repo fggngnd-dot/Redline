@@ -64,6 +64,8 @@ public:
 
     const ContourLayer& land() const { return m_land; }
     const ContourLayer& forest() const { return m_forest; }
+    // Beaches: low land along the water (sand on the pause map).
+    const ContourLayer& sand() const { return m_sand; }
     // Hills: from low (index 0) to the snowy tops.
     const std::vector<ContourLayer>& heights() const { return m_heights; }
     static constexpr int kHeightBands = 4;
@@ -77,6 +79,21 @@ public:
         float halfWidth;
     };
     const std::vector<Water>& rivers() const { return m_rivers; }
+    // County borders and the state's own line round its waters (as on the
+    // pause map: white lines that loop out round the offshore islands), as
+    // line segments (pairs of points), one list per county.
+    struct CountyLines {
+        std::string name;
+        std::vector<glm::vec2> segments; // a0 b0 a1 b1 ...
+        glm::vec2 min{1e30f}, max{-1e30f};
+    };
+    const std::vector<CountyLines>& counties() const { return m_counties; }
+
+    // How much of the ground round a point is land (0 sea .. 1 land; soft at the
+    // shore, 100 m grid): the fog of war lies only on land. And the land's extent.
+    float landAt(glm::vec2 p) const;
+    glm::vec2 landMin() const { return m_landMin; }
+    glm::vec2 landMax() const { return m_landMax; }
 
     glm::vec2 worldMin() const { return m_min; }
     glm::vec2 worldMax() const { return m_max; }
@@ -84,13 +101,17 @@ public:
 private:
     glm::vec2 m_min{0.0f}, m_max{0.0f};
     bool m_light = false;
-    ContourLayer m_land, m_forest;
+    ContourLayer m_land, m_forest, m_sand;
     std::vector<ContourLayer> m_heights;
     std::vector<MapRoad> m_roads;
     std::vector<MapBlock> m_blocks;
     std::vector<MapLabel> m_labels;
     std::vector<ElPath> m_el;
     std::vector<Water> m_rivers;
+    std::vector<CountyLines> m_counties;
+    std::vector<float> m_landMask; // (n+1)^2 grid points, 100 m apart
+    int m_landN = 0;
+    glm::vec2 m_landMin{0.0f}, m_landMax{0.0f};
 };
 
 } // namespace sandbox::map

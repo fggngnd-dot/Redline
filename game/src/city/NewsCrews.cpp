@@ -32,6 +32,7 @@
 
 #include "../Random.h"
 #include "../services/Places.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,6 +130,8 @@ const char* stationShort(NewsStation s)
 void CityServices::newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
 {
     // (Once a second.)
+    if (!era::since(w.settings().year, era::kLiveTrucks))
+        return; // a man with a notebook, and it's in tomorrow's paper
     const glm::vec2 me = flat(in.player);
     m_wantedFor = in.wantedStars >= 3 ? m_wantedFor + 1.0f : 0.0f;
     m_newsCooldown = std::max(0.0f, m_newsCooldown - 1.0f);
@@ -438,8 +441,36 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
     if (c.slot != PackUp) {
         c.nextLive -= dt;
         const bool ready = cameraUp && linked && reporter && near(*reporter, c.reporterSpot, 0.8f);
-        if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
+        // Something on the mark (a crash shoved the truck up the kerb, a wreck came to rest there)? They
+        // can see it's no good: further along the sidewalk, one way then the other, clear of the truck.
+        const bool keptOff = c.liveTime < 0.0f && c.nextLive <= 0.0f && cameraUp && linked && reporter && !ready &&
+                             near(*reporter, c.reporterSpot, 12.0f);
+        c.markBlocked = keptOff ? c.markBlocked + dt : 0.0f;
+        if (c.markBlocked > 20.0f) {
+            c.markBlocked = 0.0f;
+            glm::vec2 by{0.0f};
+            for (int tries = 0; tries < 4; ++tries) {
+                ++c.markMoves; // (7 m on, 7 m back from where they first stood, 14 m on...)
+                by = toReporter * (7.0f * float(c.markMoves) * (c.markMoves % 2 ? 1.0f : -1.0f));
+                const float clear = a->halfLength + 1.5f;
+                if (glm::length(c.reporterSpot + by - truck) > clear && glm::length(c.cameraSpot + by - truck) > clear)
+                    break;
+            }
+            c.reporterSpot += by;
+            c.cameraSpot += by;
+            c.tripod = false;
+            for (size_t i = 0; i < c.people.size(); ++i)
+                if (Pedestrian* p = people.find(c.people[i]); working(p)) {
+                    const bool talks = c.jobs[i].stage >= ToMark;
+                    c.jobs[i].stage = talks ? ToMark : BackToSticks;
+                    c.jobs[i].time = 0.0f;
+                    if (!talks)
+                        p->carry = motion::Prop::NewsCamera;
+                }
+            std::printf("[city] %s %u: something's on their mark, they set up further along\n", crewName(c.kind), c.id);
+        } else if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
             c.liveTime = 0.0f;
+            c.markMoves = 0;
             ++c.liveShots;
             ++m_liveShots;
             if (c.liveShots == 1) {
@@ -785,6 +816,8 @@ void CityServices::newsOnlookers(const World& w, Crew& c, PedestrianSystem& peop
 
 void CityServices::sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station)
 {
+    if (m_world && !era::since(m_world->settings().year, era::kLiveTrucks))
+        return;
     NewsChopper& h = m_chopper;
     if (station < 0)
         station = int(hashOf(uint64_t(h.sorties), uint64_t(story.x), 0xC0C7) % uint32_t(NewsStation::Count));

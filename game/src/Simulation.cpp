@@ -16,6 +16,7 @@
 #include "investigation/Cases.h"
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
+#include "timetravel/Era.h"
 #include "Random.h"
 #include "Weather.h"
 #include "vehicles/Handling.h"
@@ -387,8 +388,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         lifeEnabled = false; // compare against the old random crowd
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
-    m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
-                                                     carModelWithLivery(Livery::Ambulance), carModelWithLivery(Livery::FireEngine));
+    m_services = std::make_unique<EmergencyServices>(m_carModels, serviceCarModel(Livery::Police, m_world->settings().year),
+                                                     serviceCarModel(Livery::Ambulance, m_world->settings().year), carModelWithLivery(Livery::FireEngine));
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
@@ -604,6 +605,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world, bool spawn)
     m_bikeDockNoRoom.clear(); // the new world's blocks have their own kerbs
     m_bikes->clear();
     m_world = std::move(world);
+    m_services->setCars(serviceCarModel(Livery::Police, m_world->settings().year), serviceCarModel(Livery::Ambulance, m_world->settings().year));
     // The census is of this world's blocks (a new seed, or another year).
     if (m_peds)
         m_peds->life = nullptr;
@@ -1614,6 +1616,8 @@ void Simulation::lookAround(const SimInput& input)
         o.halfWidth = md.halfExtents.x;
         o.carId = car->id;
         o.player = car.get() == m_playerCar;
+        if (o.player && p.y - groundUnder(o.position) > 2.0f)
+            continue; // up in the air: nobody on the ground is in its way
         m_scratchCars.push_back(o);
     }
     // Emergency vehicles among them: people hold back at crossings for a siren and
@@ -1627,6 +1631,7 @@ void Simulation::lookAround(const SimInput& input)
                     o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
                     break;
                 }
+    m_peds->today = today;
     if (pedestriansEnabled)
         { RL_SIM_SCOPE("sim: shocks"); postShocks(); }
     m_scratchObstacles.clear();
@@ -1667,6 +1672,7 @@ void Simulation::lookAround(const SimInput& input)
         { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
     else
         m_traffic->clear();
+    m_traffic->spectacle = {}; // (shown again next step, if it's still there)
     if (pedestriansEnabled) {
         if (lifeEnabled) {
             // The residents' clock: today (from the body clock) at the hour the street is set to.
@@ -3619,7 +3625,8 @@ void Simulation::stepPayphone(const SimInput& input)
         m_payphonePrompt = "(you just hung up)";
         return;
     }
-    m_payphonePrompt = "E: call 911 and report shots fired here (pulls police cars to this corner)";
+    m_payphonePrompt = era::emergencyNumber(today / 10000) ? "E: call 911 and report shots fired here (pulls police cars to this corner)"
+                                                           : "E: ask the operator for the police and report shots fired here (pulls police cars to this corner)";
     if (input.payphone) {
         m_messages.push_back(m_services->hoaxCall(*m_world, m_payphoneAt, m_time));
         m_payphoneBusyUntil = m_time + 6.0f;
@@ -4380,12 +4387,12 @@ void Simulation::postShocks()
         const int bx = m_world->blockX(p.x), bz = m_world->blockZ(p.z);
         const glm::vec2 local = glm::vec2(p.x, p.z) - m_world->blockMin(bx, bz);
         const float size = m_world->settings().blockSize;
-        if (speed > 3.0f && local.x > 0.3f && local.y > 0.3f && local.x < size - 0.3f && local.y < size - 0.3f &&
+        if (p.y - groundUnder({p.x, p.z}) < 2.0f && speed > 3.0f && local.x > 0.3f && local.y > 0.3f && local.x < size - 0.3f && local.y < size - 0.3f &&
             streets::hasSidewalk(*m_world, bx, bz))
             m_peds->shock(Shock::CarOnSidewalk, p, kPlayerSource | 1u, true);
         // A head-turner rolling by slowly.
         const BodyStyle style = carCatalogue()[size_t(m_playerCar->model)].style;
-        if ((style == BodyStyle::Coupe || style == BodyStyle::Muscle) && speed > 1.5f && speed < 12.0f)
+        if (p.y - groundUnder({p.x, p.z}) < 2.0f && (style == BodyStyle::Coupe || style == BodyStyle::Muscle) && speed > 1.5f && speed < 12.0f)
             m_peds->shock(Shock::NiceCar, p, kPlayerSource | 2u, true);
     } else {
         const glm::vec3 feet = m_player->feet();
@@ -4395,6 +4402,18 @@ void Simulation::postShocks()
         else if (m_player->state() == Player::State::Ragdoll)
             m_peds->shock(Shock::Strange, feet, kPlayerSource | 4u, true);
     }
+}
+
+void Simulation::showOff(Shock kind, const glm::vec3& at, uint32_t source)
+{
+    const uint32_t id = m_peds->shock(kind, at, source, true);
+    if (kind == Shock::OddCar)
+        return; // a look from the driver's seat, no more
+    TrafficSystem::Spectacle& s = m_traffic->spectacle;
+    s.id = id;
+    s.at = at;
+    s.radius = 0.8f * shockInfo(kind, m_peds->year()).radius;
+    s.alarming = today != 0 && today < 19700101;
 }
 
 float Simulation::groundUnder(glm::vec2 p) const

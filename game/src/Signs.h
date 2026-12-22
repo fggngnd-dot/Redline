@@ -7,6 +7,7 @@
 #include <glm/vec2.hpp>
 #include <redline/Textures.h>
 #include <string>
+#include <vector>
 
 namespace sandbox {
 
@@ -24,6 +25,15 @@ struct SignRef {
     float aspect = 8.0f;     // width / height of its panel
     const char* name = "";
 };
+
+// One of a period's own shops (springfield/ShopSigns.h), lettered with the rest.
+struct ShopBrand {
+    const char* name;
+    uint32_t bg, fg;     // 0xRRGGBB, sRGB
+    int face;            // 0 bold, 1 wide, 2 script, 3 serif, 4 tall
+};
+// Adds shops to letter. Call before registerSigns(). (The crime game has none.)
+void addShopBrands(const std::vector<ShopBrand>& shops);
 
 // Letters every sign and adds the sheets to the texture library. Call once
 // at startup, before the texture library is built.

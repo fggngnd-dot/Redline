@@ -9,17 +9,29 @@
 //   * drawing the minimap and the full map at several zooms stays within a
 //     sensible number of HUD vertices (no runaway geometry).
 //
-// Run RedlineMapChecks; it prints what happened and returns non-zero if any check failed.
+//   * the pause map: 3D view, fog of war save/load, county outlines.
+//
+// REDLINE_MAP3D_JS=file.js also writes every building and landmark shape for
+// the map artifact. Run RedlineMapChecks; it prints what happened and returns
+// non-zero if any check failed.
 
 #include "Streets.h"
 #include "World.h"
+#include "Landmarks.h"
+#include "ShyTown.h"
+#include "WorldMeshes.h"
+#include "map/MapFog.h"
 #include "map/MapUi.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <fstream>
 #include <glm/glm.hpp>
 #include <memory>
+#include <sstream>
 #include <string>
 
 using namespace sandbox;
@@ -66,6 +78,109 @@ bool legOnRoad(const World& w, glm::vec2 a, glm::vec2 b)
 }
 
 } // namespace
+
+// REDLINE_MAP3D_JS=file.js: every building's footprint and height, and each
+// landmark's own shape, in map units, for the "Kaskaw and Shy Town map"
+// artifact's 2D footprints and 3D view (the same data the pause map draws).
+// Int16 arrays, base64: buildings x0 y0 x1 y1 (map units x10) base top (metres
+// x2); landmark triangles ax ay ah bx by bh cx cy ch (heights x2) rgb565.
+std::string base64(const std::vector<int16_t>& v)
+{
+    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const auto* b = reinterpret_cast<const unsigned char*>(v.data());
+    const size_t n = v.size() * 2;
+    std::string out;
+    out.reserve((n + 2) / 3 * 4);
+    for (size_t i = 0; i < n; i += 3) {
+        const uint32_t x = uint32_t(b[i]) << 16 | (i + 1 < n ? uint32_t(b[i + 1]) << 8 : 0u) | (i + 2 < n ? uint32_t(b[i + 2]) : 0u);
+        out += k[x >> 18 & 63];
+        out += k[x >> 12 & 63];
+        out += i + 1 < n ? k[x >> 6 & 63] : '=';
+        out += i + 2 < n ? k[x & 63] : '=';
+    }
+    return out;
+}
+
+void writeMap3d(const World& world, const char* path)
+{
+    const glm::vec2 origin = world.origin();
+    auto q = [](float v) { return int16_t(std::clamp(std::lround(v), -32767L, 32767L)); };
+    std::vector<int16_t> b;
+    const int n = world.blocksPerSide();
+    for (int bz = 0; bz < n; ++bz)
+        for (int bx = 0; bx < n; ++bx) {
+            if (!world.isUrban(bx, bz))
+                continue;
+            const BlockPlan plan = world.planBlock(bx, bz);
+            std::vector<BuildingBox> boxes;
+            for (const Lot& lot : plan.lots) {
+                if (lot.place != PlaceId::None && !lot.utility) {
+                    boxes.push_back({{lot.x0 + 1.0f, lot.z0 + 1.0f}, {lot.x1 - 1.0f, lot.z1 - 1.0f}, 0.0f, 9.0f});
+                    continue;
+                }
+                buildingShape(lot, plan.density, boxes);
+            }
+            for (const BuildingBox& box : boxes) {
+                const glm::vec2 a = shytown::toMap(box.min, origin), c = shytown::toMap(box.max, origin);
+                const glm::vec2 mn = glm::min(a, c), mx = glm::max(a, c);
+                b.insert(b.end(), {q(mn.x * 10.0f), q(mn.y * 10.0f), q(mx.x * 10.0f), q(mx.y * 10.0f), q(box.y0 * 2.0f), q(box.y1 * 2.0f)});
+            }
+        }
+    std::ofstream f(path);
+    f << "// Every building in Kaskaw from the game (World::planBlock + buildingShape), and the landmarks'\n"
+         "// own shapes: written by RedlineMapChecks (REDLINE_MAP3D_JS). Map units x10, heights in half metres.\n";
+    f << "const MAP3D={count:" << b.size() / 6 << ",b:'" << base64(b) << "',lm:[";
+    bool first = true;
+    for (const LandmarkPlacement& site : world.landmarks()) {
+        if (site.id == LandmarkId::None)
+            continue;
+        redline::MeshBuilder mb;
+        buildLandmark(mb, world, site, true);
+        const redline::MeshData& d = mb.data();
+        const float ground = world.groundHeight(site.centre);
+        struct T {
+            glm::vec3 p[3];
+            glm::vec3 col;
+            float area;
+        };
+        std::vector<T> tris;
+        for (size_t t = 0; t + 2 < d.indices.size(); t += 3) {
+            const redline::Vertex* v[3] = {&d.vertices[d.indices[t]], &d.vertices[d.indices[t + 1]], &d.vertices[d.indices[t + 2]]};
+            const glm::vec3 cr = glm::cross(v[1]->position - v[0]->position, v[2]->position - v[0]->position);
+            const float a2 = glm::length(cr);
+            if (a2 < 1.0f || cr.y / a2 < -0.3f)
+                continue;
+            tris.push_back({{v[0]->position, v[1]->position, v[2]->position}, (v[0]->color + v[1]->color + v[2]->color) / 3.0f, a2});
+        }
+        if (tris.size() > 3000) {
+            std::nth_element(tris.begin(), tris.begin() + 3000, tris.end(), [](const T& x, const T& y) { return x.area > y.area; });
+            tris.resize(3000);
+        }
+        std::vector<int16_t> lt;
+        for (const T& t : tris) {
+            for (const glm::vec3& p : t.p) {
+                const glm::vec2 m = shytown::toMap({p.x, p.z}, origin);
+                lt.insert(lt.end(), {q(m.x * 10.0f), q(m.y * 10.0f), q(std::max(0.0f, p.y - ground) * 2.0f)});
+            }
+            const glm::vec3 c = glm::clamp(t.col, glm::vec3(0.0f), glm::vec3(1.0f));
+            const uint16_t rgb = uint16_t(int(c.r * 31.0f + 0.5f) << 11 | int(c.g * 63.0f + 0.5f) << 5 | int(c.b * 31.0f + 0.5f));
+            lt.push_back(int16_t(rgb));
+        }
+        if (lt.empty())
+            continue;
+        const glm::vec2 c = shytown::toMap(site.centre, origin);
+        std::string name;
+        for (char ch : site.name)
+            if (ch != '\'' && ch != '\\')
+                name += ch;
+            else
+                name += std::string("\\") + ch;
+        f << (first ? "" : ",") << "{name:'" << name << "',x:" << c.x << ",y:" << c.y << ",t:'" << base64(lt) << "'}";
+        first = false;
+    }
+    f << "]};\n";
+    std::printf("Wrote %s: %zu buildings\n", path, b.size() / 6);
+}
 
 int main()
 {
@@ -185,7 +300,99 @@ int main()
             worst = std::max(worst, out.size());
         }
         check(worst < 1500000, "full map at every zoom stays within budget (most vertices)", double(worst));
+
+        // 3D: tilted and turned, with every building standing (the whole map explored).
+        ui.fog().revealAll();
+        ui.set3d(true);
+        worst = 0;
+        for (float zoom : {0.4f, 0.8f, 1.6f, 3.0f}) {
+            ui.setView(live.player, zoom);
+            ui.setYaw(0.7f);
+            ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
+            ui.settle();
+            ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
+            out.clear();
+            ui.draw(out, screen, live, false);
+            worst = std::max(worst, out.size());
+        }
+        check(ui.is3d(), "the map stays in 3D when zoomed in", ui.is3d() ? 1 : 0);
+        check(worst < 2500000, "3D map stays within budget (most vertices)", double(worst));
+        ui.setView(live.player, 0.05f);
+        ui.update(world, live, nullptr, in, screen, 1.0f / 60.0f);
+        check(!ui.is3d(), "zoomed right out, the map lies flat again", ui.is3d() ? 1 : 0);
+
+        // BRIEF: lines collect (repeats dropped), the page draws.
+        ui.addBrief(BriefKind::Dialogue, "Roz", "You're late. Get in the car.", 20.5f);
+        ui.addBrief(BriefKind::Objective, "Wheels Up", "Drive Roz to the Junction.", 20.5f);
+        ui.addBrief(BriefKind::Objective, "Wheels Up", "Drive Roz to the Junction.", 20.6f);
+        ui.addBrief(BriefKind::Help, "", "Hold Shift to sprint.", 20.6f);
+        check(ui.brief().size() == 3, "BRIEF keeps each line once (lines)", double(ui.brief().size()));
+        MapInput tab;
+        tab.tabKey = true;
+        ui.update(world, live, nullptr, tab, screen, 1.0f / 60.0f);
+        out.clear();
+        ui.draw(out, screen, live, false);
+        check(ui.tab() == 1 && (!font || !out.empty()), "Tab opens the BRIEF page and it draws (vertices)", double(out.size()));
+        ui.update(world, live, nullptr, tab, screen, 1.0f / 60.0f);
+        check(ui.tab() == 0, "Tab again: back to the map", double(ui.tab()));
     }
+
+    // The tilted view: a screen point back to the ground it shows, and back again.
+    {
+        MapView v;
+        v.centre = {1200.0f, -800.0f};
+        v.scale = 1.2f;
+        v.screenCentre = {960.0f, 560.0f};
+        v.up = {std::sin(0.6f), -std::cos(0.6f)};
+        v.tilt = 0.91f;
+        v.distance = 1.3f * 1080.0f / v.scale;
+        float worstPx = 0.0f;
+        for (glm::vec2 sp : {glm::vec2(960.0f, 560.0f), glm::vec2(100.0f, 1000.0f), glm::vec2(1800.0f, 300.0f), glm::vec2(500.0f, 200.0f)}) {
+            const glm::vec2 w = v.toWorld(sp);
+            worstPx = std::max(worstPx, glm::distance(v.toScreen(w), sp));
+        }
+        check(worstPx < 0.05f, "tilted map: screen -> ground -> screen (px off)", worstPx);
+        const glm::vec2 low = v.toScreen(v.centre, 0.0f), high = v.toScreen(v.centre, 100.0f);
+        check(high.y < low.y - 20.0f, "a 100 m tower stands up the screen (px)", double(low.y - high.y));
+    }
+
+    // The fog of war: revealing, saving and loading.
+    {
+        MapFog fog(geo.worldMin(), geo.worldMax());
+        const glm::vec2 at = (geo.worldMin() + geo.worldMax()) * 0.5f;
+        check(!fog.started() && !fog.explored(at), "a new fog hides everything", 0);
+        fog.reveal(at, MapFog::kFootRadius);
+        check(fog.explored(at) && fog.explored(at + glm::vec2(150.0f, 0.0f)), "walking clears round Teo", 1);
+        check(!fog.explored(at + glm::vec2(400.0f, 0.0f)), "but not further than 220 m", 0);
+        std::ostringstream f;
+        fog.save(f);
+        MapFog back(geo.worldMin(), geo.worldMax());
+        std::istringstream in(f.str());
+        std::string line;
+        bool read = false;
+        while (std::getline(in, line))
+            read = back.loadLine(line) || read;
+        bool same = read;
+        for (float dx = -500.0f; dx <= 500.0f; dx += 37.0f)
+            for (float dz = -500.0f; dz <= 500.0f; dz += 37.0f)
+                same = same && back.explored(at + glm::vec2(dx, dz)) == fog.explored(at + glm::vec2(dx, dz));
+        check(same, "the fog saves and loads (save bytes)", double(f.str().size()));
+        check(f.str().size() < 200000, "a fresh save's fog is small (bytes)", double(f.str().size()));
+        // One line a state: keyed by the state; an older save's unkeyed line is Kaskaw's.
+        std::ostringstream keyed;
+        fog.save(keyed, "misery");
+        std::string key = "?", plain = "?";
+        const std::string keyedLine = keyed.str().substr(0, keyed.str().size() - 1);
+        const bool isFog = MapFog::lineKey(keyedLine, key) && MapFog::lineKey(f.str(), plain);
+        MapFog miseryBack(geo.worldMin(), geo.worldMax());
+        check(isFog && key == "misery" && plain.empty() && miseryBack.loadLine(keyedLine) && miseryBack.explored(at) &&
+                  !MapFog::lineKey("phone 1 2", key),
+              "each state's fog line carries its state (old lines: none)", 0);
+        check(geo.counties().size() >= 3, "county outlines (counties)", double(geo.counties().size()));
+    }
+
+    if (const char* js = std::getenv("REDLINE_MAP3D_JS"))
+        writeMap3d(world, js);
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll map checks passed\n", g_failures);
     return g_failures ? 1 : 0;

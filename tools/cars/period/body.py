@@ -125,6 +125,8 @@ class Car:
             m = max(6, int(math.pi * radius / d["step"]))
             s += [centre - radius * math.cos(math.pi * k / m) for k in range(m + 1)]
             s += [centre - radius - 0.0015, centre + radius + 0.0015]
+        for v in self.b.get("cuts", []):  # where the paint changes colour: an edge exactly there
+            s = [w for w in s if abs(w - v) > 0.004] + [v]
         s = np.unique(np.round([v for v in s if self.s0 < v < self.s1], 5))
         keep = [s[0]]
         for v in s[1:]:
