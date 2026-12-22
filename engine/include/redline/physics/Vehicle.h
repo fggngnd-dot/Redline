@@ -186,6 +186,7 @@ struct VehicleState {
     float rpm = 0.0f;
     int gear = 0;              // -1 reverse, 0 neutral, 1.. forward gears
     float throttle = 0.0f;     // what the engine is actually being asked for (0..1)
+    float engineTorque = 0.0f; // Nm the engine makes at the crank now (its block feels the same twist back)
     bool braking = false;
     bool reversing = false;
     int wheelsOnGround = 0;

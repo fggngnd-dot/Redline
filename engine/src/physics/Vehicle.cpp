@@ -1025,6 +1025,18 @@ void Vehicle::drive(const DriverInput& in, float dt)
         brake = 0.3f;
     m_controller->SetDriverInput(forward, m_steer, brake, handbrake);
     m_state.throttle = std::abs(forward);
+    // Torque reaction: what the engine turns the crank with, it twists its own block (and the body
+    // it's mounted in) back the other way. A longitudinal engine rolls the car (blip the throttle
+    // in neutral and the driver's side lifts), a transverse one rocks it fore and aft.
+    {
+        const float torque = m_controller->GetEngine().GetTorque(std::abs(forward));
+        m_state.engineTorque = std::isfinite(torque) ? torque : 0.0f;
+        if (m_state.engineTorque > 1.0f) {
+            const glm::quat rot = toGlm(bi.GetRotation(m_body));
+            const glm::vec3 crank = m_settings.drive == DriveLayout::FrontWheel ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+            bi.AddTorque(m_body, toJolt(rot * crank * m_state.engineTorque));
+        }
+    }
     m_state.braking = brake > 0.0f && std::abs(speed) > 0.5f;
     if (forward != 0.0f || std::abs(in.steer) > 0.0f || brake > 0.0f || handbrake > 0.0f)
         bi.ActivateBody(m_body);
