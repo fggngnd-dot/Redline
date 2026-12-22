@@ -199,7 +199,7 @@ index 3fafe68a..78d18fc4 100644
          return;
      sit({0.64f, 0.46f, 0.7f}, Dress::SuitNavy, 21);
 diff --git a/loaded_deck/src/ship/Company.cpp b/loaded_deck/src/ship/Company.cpp
-index 947c6089..fb086c00 100644
+index 947c6089..1158c8f1 100644
 --- a/loaded_deck/src/ship/Company.cpp
 +++ b/loaded_deck/src/ship/Company.cpp
 @@ -344,6 +344,17 @@ void Company::act(Body& b, float dt)
@@ -233,7 +233,7 @@ index 947c6089..fb086c00 100644
                  m_tray = std::make_unique<redline::Mesh>(g.data());
              }
 -            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.083f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
-+            const glm::vec3 tray = b.who.hand + yawed(b.who.yaw) * glm::vec3(0.015f, 0.030f, 0.085f);
++            const glm::vec3 tray = b.who.hand + yawed(b.who.yaw) * glm::vec3(0.015f, 0.051f, 0.085f);
              s.put(m_tray.get(), tray);
              putKit(s, kit, "whisky_glass", tray + glm::vec3(0, 0.005f, 0));
          }
@@ -340,7 +340,7 @@ index ae28c3cc..8cf954d8 100644
  
 diff --git a/loaded_deck/tools/people/HoldProbe.cpp b/loaded_deck/tools/people/HoldProbe.cpp
 new file mode 100644
-index 00000000..1cc3fca7
+index 00000000..b10b6057
 --- /dev/null
 +++ b/loaded_deck/tools/people/HoldProbe.cpp
 @@ -0,0 +1,135 @@
@@ -413,13 +413,13 @@ index 00000000..1cc3fca7
 +    salver.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, metal({0.90f, 0.89f, 0.86f}, 0.42f), 40);
 +    const redline::Mesh tray(salver.data());
 +    for (const auto& [name, act] : {std::pair{"carry", &gesture::carry}, std::pair{"offer", &gesture::offer}})
-+        for (const auto& [view, from] : {std::pair{"-front", glm::vec3(-0.35f, 1.15f, 1.25f)}, std::pair{"-side", glm::vec3(-1.25f, 1.05f, 0.35f)}})
++        for (const auto& [view, from] : {std::pair{"-front", glm::vec3(-0.35f, 1.15f, 1.25f)}, std::pair{"-side", glm::vec3(-1.25f, 1.05f, 0.35f)}, std::pair{"-above", glm::vec3(-0.35f, 1.75f, 0.95f)}})
 +            all.push_back({std::string("tray-") + name + view, from, {-0.2f, 1.05f, 0.30f}, 28.0f, [&people, &tray, a = act](const Stage& s, const glm::vec3& eye, float t) {
 +                               Person p;
 +                               p.dress = Dress::CroupierLady, p.act = a, p.how = 1.0f;
 +                               p.hands.right.from = p.hands.right.to = redline::anim::Grip::Open;
 +                               people.draw(s, p, eye, t);
-+                               s.put(&tray, p.hand + glm::vec3(0.015f, 0.030f, 0.085f)); // as Company::draw has it
++                               s.put(&tray, p.hand + glm::vec3(0.015f, 0.051f, 0.085f)); // as Company::draw has it
 +                           }});
 +    for (int m = 0; m < 9; ++m) { // as Traffic and Wheel seat them, without the bodywork
 +        const Garage::Spec& sp = Garage::spec(Model(m));
