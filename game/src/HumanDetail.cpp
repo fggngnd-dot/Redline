@@ -897,6 +897,10 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                         pack.hairTriangles.push_back(t);
                 }
             }
+        } else if (key == "age") {
+            float years = 0.0f;
+            if (ls >> years && years > 0.0f)
+                pack.age = years;
         } else if (key == "haircolour") {
             glm::vec3 c;
             if (ls >> c.r >> c.g >> c.b)

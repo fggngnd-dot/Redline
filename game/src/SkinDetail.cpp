@@ -285,7 +285,22 @@ std::vector<float> boxBlur(const std::vector<float>& in, int size, int r)
     return out;
 }
 
-void bakeSlot(DetailSlot& slot, const std::vector<redline::Vertex>& verts, const std::vector<uint32_t>& idx,
+// How deep expression folds cut, by age: young skin is elastic and folds
+// softly (a smile at 25 leaves a light crease beside the nose, not a line);
+// the same folds deepen through the 40s and 60s.
+float foldDepthForAge(float age)
+{
+    const float t = std::clamp((age - 20.0f) / 45.0f, 0.0f, 1.0f);
+    return 0.55f + 0.45f * t;
+}
+
+float packAge(const std::string& name)
+{
+    const CharacterPack* p = characterPack(name);
+    return p ? p->age : 25.0f;
+}
+
+void bakeSlot(DetailSlot& slot, float age, const std::vector<redline::Vertex>& verts, const std::vector<uint32_t>& idx,
               const std::vector<BakeVertex>& bv)
 {
     const int S = kDetailSize;
@@ -410,7 +425,7 @@ void bakeSlot(DetailSlot& slot, const std::vector<redline::Vertex>& verts, const
                 continue;
             const glm::vec2 seed(float(cx) + rand01() * 2.0f, float(cy) + rand01() * 2.0f);
             const float len = sp * (2.5f + 4.0f * rand01()) * (0.6f + 0.4f * mag); // half length, texels
-            const float depth = sp * 0.5f * (metresPx[ci].x + metresPx[ci].y) * 0.085f * mag * (0.45f + 0.55f * rand01()) * kLineDepth;
+            const float depth = sp * 0.5f * (metresPx[ci].x + metresPx[ci].y) * 0.085f * mag * (0.45f + 0.55f * rand01()) * kLineDepth * foldDepthForAge(age);
             const float halfW = std::max(1.4f, sp * (0.16f + 0.08f * rand01())); // soft shoulders: a fold, not a cut
             const float wobble = (rand01() - 0.5f) * 0.06f;
             for (int dirSign = -1; dirSign <= 1; dirSign += 2) {
@@ -463,7 +478,7 @@ void bakeSlot(DetailSlot& slot, const std::vector<redline::Vertex>& verts, const
     for (size_t ti = 0; ti < texels; ++ti)
         if (covered[ti] && spacingPx[ti] > 0.0f) {
             const float full = spacingPx[ti] * 0.5f * (metresPx[ti].x + metresPx[ti].y) * 0.085f * kLineDepth;
-            fold[ti] = std::clamp(-height[ti] / std::max(full, 1e-6f), 0.0f, 1.0f);
+            fold[ti] = std::clamp(-height[ti] / std::max(full, 1e-6f), 0.0f, 1.0f); // age already in height
         }
     const float redMean = redCount ? float(redSum / double(redCount)) : 0.0f;
 
@@ -744,7 +759,7 @@ void bakeSkinDetail()
         int baked = 0;
         for (DetailSlot& s : g_slots)
             if (s.pack == name) {
-                bakeSlot(s, verts, idx, bv);
+                bakeSlot(s, packAge(name), verts, idx, bv);
                 ++baked;
                 // REDLINE_SKIN_DETAIL_DUMP=folder: write the baked maps out (to look at them).
                 if (const char* dump = std::getenv("REDLINE_SKIN_DETAIL_DUMP")) {

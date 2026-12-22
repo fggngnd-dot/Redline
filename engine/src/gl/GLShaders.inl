@@ -1117,11 +1117,11 @@ vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
     vec3 nl = vec3(mix(nlGeo, nlBump, 0.35), mix(nlGeo, nlBump, 0.75), nlBump);
-    vec3 w = vec3(0.4, 0.25, 0.2); // red wraps furthest (less than before: grazing sun went saturated orange)
+    vec3 w = vec3(0.3, 0.18, 0.14); // red wraps furthest; kept short (a neck in part shade shows only a faint warm edge)
     vec3 d = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
-    d *= d * (vec3(1.0) + w) / (vec3(1.0) + w * 0.5); // squared wrap, roughly energy-kept
+    d *= d; // squared wrap: 1 facing the sun (no ruddy overbright on the lit side)
     float edge = clamp(1.0 - abs(nlGeo) * 2.2, 0.0, 1.0);
-    return d + vec3(0.045, 0.008, 0.0) * edge; // the warm band at the shadow line (subtle: it read as an orange stripe)
+    return d + vec3(0.02, 0.004, 0.0) * edge; // a faint warm band at the shadow line
 }
 
 // Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez, "Real-Time
@@ -3219,7 +3219,12 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
     float nearK = clamp(dist / 3.0, 0.0, 1.0);
     float reach = dist < 3.0 ? mix(0.1, 0.436, nearK) : min(0.4 + dist * 0.012, 1.2);
     float thick = mix(0.004, 0.02, nearK);
-    float jitter = hash12v(gl_FragCoord.xy + fract(uTime * 5.3) * 517.0);
+    // ...and only something within a few centimetres of the ray blocks it up close:
+    // hair or a hand well in front of a neck on screen isn't between it and the sun.
+    float maxThick = mix(0.06, 0.6, nearK);
+    // Up close the steps stay put (no jitter): a jittered march left a ragged,
+    // speckled edge where a jaw shades the neck.
+    float jitter = dist < 3.0 ? 0.5 : hash12v(gl_FragCoord.xy + fract(uTime * 5.3) * 517.0);
     vec3 start = P + N * (mix(0.004, 0.02, nearK) + dist * 0.001);
     float hit = 0.0;
     for (int k = 0; k < 8; ++k) {
@@ -3231,9 +3236,12 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
         float sceneDist = texture(uSurface, uv).w;
         if (sceneDist <= 0.0) continue;
         float behind = length(S - uCameraPos) - sceneDist;
-        if (behind > thick && behind < 0.6) { hit = 1.0; break; }
+        if (behind > thick && behind < maxThick) { hit = 1.0; break; }
     }
-    float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * 0.85;
+    float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * mix(0.65, 0.85, nearK)
+                 * smoothstep(0.9, 1.6, dist); // within arm's length (face close-ups) the depth buffer is too coarse a
+                                              // guide: it cut ragged false shadows across necks; the sun shadow map's
+                                              // soft penumbra (and virtual shadow maps on D3D12) shade those instead
     return color - max(color - ambient, vec3(0.0)) * shade;
 }
 
