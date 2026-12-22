@@ -969,6 +969,8 @@ void main()
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
         float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, aUV.y));
         float pick = fract(sin(dot(aColor, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        // Stubble and brow hairs (uv.x under 0.35) leave far views to the skin's own paint (see the Direct3D 12 shader).
+        if (abs(aUV.x) < 0.35) cover *= smoothstep(700.0, 1700.0, pxPerM);
         if (pick > cover * 1.6) drawn = 0.0;
         worldPos += W * sign(aUV.x) * drawn;
         uvOut.x = sign(aUV.x); // -1..1 across, whatever the width
@@ -1257,11 +1259,11 @@ vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
     vec3 nl = vec3(mix(nlGeo, nlBump, 0.35), mix(nlGeo, nlBump, 0.75), nlBump);
-    vec3 w = vec3(0.3, 0.18, 0.14); // red wraps furthest; kept short (a neck in part shade shows only a faint warm edge)
+    vec3 w = vec3(0.21, 0.15, 0.125); // red wraps furthest; kept short (a neck in part shade shows only a faint warm edge)
     vec3 d = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
     d *= d; // squared wrap: 1 facing the sun (no ruddy overbright on the lit side)
     float edge = clamp(1.0 - abs(nlGeo) * 2.2, 0.0, 1.0);
-    return d + vec3(0.02, 0.004, 0.0) * edge; // a faint warm band at the shadow line
+    return d + vec3(0.009, 0.003, 0.0) * edge; // a faint warm band at the shadow line
 }
 
 // Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez, "Real-Time
@@ -2943,7 +2945,7 @@ void main()
         if (skinDetail) spec *= skinCavity * specOcclusion(NdotV, ao, roughness);
         if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
-            vec3 sheenCol = mix(albedo, vec3(1.0), 0.25) * 0.35;
+            vec3 sheenCol = mix(albedo, vec3(1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotL); // (see the D3D12 shader)
             spec = spec * 0.4 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
         }
         if (strands) {
@@ -3065,7 +3067,7 @@ void main()
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float heat = clamp(vDrawParams.y, 0.0, 1.0);
         vec2 q = vec2(P.x + P.z * 0.7, P.y * 1.6 - uTime * 3.1);
-        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.4;
+        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.2;
         float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);

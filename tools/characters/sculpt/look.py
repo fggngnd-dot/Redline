@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+import face
 import groom
 from head import EYE, warp
 
@@ -83,21 +84,22 @@ class Nodes:
 def skin():
     n = Nodes("skin"); A = n.attr
     n.co = n.new("ShaderNodeTexCoord").outputs["Object"]
-    lips, beard, under, blood, eye, scalp, brow = (A(k) for k in ("lips", "beard", "under", "blood", "eye", "scalp", "brow"))
+    lips, beard, under, blood, eye, scalp, brow, pink = (A(k) for k in ("lips", "beard", "under", "blood", "eye", "scalp", "brow", "pink"))
     big, mid, fine = n.noise(2.2), n.noise(9.0, 4), n.noise(45.0, 3)
     c = n.mix(n.span(big, 0.3, 0.7), (0.355, 0.178, 0.105), (0.405, 0.215, 0.130))
     c = n.mix(n.span(mid, 0.35, 0.75, 0, 0.45), c, (0.33, 0.145, 0.082))
     c = n.mix(n.math("MULTIPLY", blood, n.span(mid, 0.2, 0.8, 0.45, 0.9)), c, (0.42, 0.120, 0.072))
     c = n.mix(n.math("MULTIPLY", under, 0.45), c, (0.22, 0.095, 0.075))
     c = n.mix(n.math("MULTIPLY", eye, 0.22), c, (0.24, 0.10, 0.070))
-    c = n.mix(n.math("MULTIPLY", beard, 0.42), c, (0.155, 0.092, 0.070))
-    c = n.mix(n.math("MULTIPLY", scalp, 0.45), c, (0.16, 0.095, 0.068))
+    c = n.mix(n.math("MULTIPLY", beard, 0.55), c, (0.155, 0.092, 0.070))
+    c = n.mix(n.math("MULTIPLY", scalp, 0.85), c, (0.055, 0.034, 0.025))
     c = n.mix(n.math("MULTIPLY", brow, 0.35), c, (0.14, 0.075, 0.050))
-    spots = n.span(n.noise(17.0, 2), 0.70, 0.76)                                        # freckles and sun marks
+    spots = n.span(n.noise(21.0, 2), 0.655, 0.72)                                        # freckles and sun marks
     c = n.mix(n.math("MULTIPLY", spots, 0.35), c, (0.17, 0.070, 0.036))
     lipc = n.mix(n.span(mid, 0.3, 0.7), (0.255, 0.098, 0.074), (0.315, 0.128, 0.094))
     c = n.mix(lips, c, lipc)
     c = n.mix(n.span(fine, 0.3, 0.7, 0, 0.16), c, (0.46, 0.27, 0.17))
+    c = n.mix(pink, c, (0.46, 0.155, 0.125))
     n.put(n.b.inputs["Base Color"], c)
     # pores: two sizes of cells, plus the net of fine lines between them
     def cells(scale, feature="F1", stretch=None):
@@ -120,7 +122,7 @@ def skin():
     n.put(n.b.inputs["Normal"], bump.outputs[0])
     tz = A("oil")
     r = n.math("SUBTRACT", n.span(mid, 0.2, 0.8, 0.47, 0.62), n.math("MULTIPLY", tz, 0.10))
-    r = n.math("SUBTRACT", r, n.math("MULTIPLY", lips, 0.10))
+    r = n.math("SUBTRACT", r, n.math("MULTIPLY", lips, 0.10)); r = n.math("SUBTRACT", r, n.math("MULTIPLY", pink, 0.28))
     n.put(n.b.inputs["Roughness"], r)
     i = n.b.inputs
     i["Specular IOR Level"].default_value = 0.42
@@ -221,6 +223,7 @@ def main():
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     V, F, P = D["head_v"], D["head_f"], D["rest"]
     H, g = groom.grow(P, V, F)
+    V = V + 0.85 * face.move("mouth-closed", P)                                          # lips together, as the game holds them at rest
     x, y = np.abs(P[:, 0]), P[:, 1]
     oil = np.clip(np.exp(-(x / 16) ** 2) * (y > -48) * (P[:, 2] > 70) + 0.6 * np.exp(-((y - 45) / 22) ** 2) * (P[:, 2] > 60), 0, 1)
     mesh("head", V, F, dict(g.M, oil=oil)).data.materials.append(skin())

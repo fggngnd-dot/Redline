@@ -103,6 +103,15 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         add("mouth-compression", calm * drift(s.seed, 3, s.time * 0.13f) * 0.15f);
     }
 
+    // Lips meet at rest (a sculpted head is modelled with them a hair apart) and part with anything that opens the mouth.
+    if (const int shut = rig.find("mouth-closed"); shut >= 0) {
+        float apart = in.out ? 1.0f : 0.0f;
+        for (const char* name : {"mouth-open", "mouth-part-later"})
+            if (const int u = rig.find(name); u >= 0)
+                apart += target[size_t(u)] * 8.0f;
+        target[size_t(shut)] = std::clamp(1.0f - apart, 0.0f, 1.0f);
+    }
+
     // Blinks: 2-6 s apart (quicker when stressed), sometimes doubled.
     const float stress = std::max({a, f, p, s.puff});
     if (s.blinkT < 0.0f && !in.noBlink) {

@@ -87,7 +87,7 @@ def build():
     t([(0, 9, 93.0, 5.6), (0, -3, 98.2, 4.7), (0, -12, 104.0, 4.6), (0, -22, 109.6, 4.7), (0, -29, 112.6, 5.0)], k=9)
     t([(4.5, 4, 90, 5), (7.5, -12, 94, 6.4), (9, -24, 98, 6.8)], k=16)      # its side walls
     t([(0, -2, 90, 6.5), (0, -13, 96, 7.4), (0, -24, 101, 7.6), (0, -30, 104, 6.5)], k=8)      # what the bridge stands on
-    b((2.3, -30.8, 113.2), (4.7, 4.9, 5.4), k=7)                          # the two domes of the tip
+    b((2.3, -30.4, 112.7), (4.3, 4.5, 4.9), k=7.5)                          # the two domes of the tip
     t([(7.2, -29.5, 107.5, 3.6), (10.8, -32.0, 103.0, 3.8), (12.6, -35.0, 98.6, 3.7), (12.0, -38.0, 95.0, 3.0)], k=6.5)  # wings
     t([(5.6, -35.4, 109.6, 2.2), (9.8, -38.0, 104.6, 2.0), (12.5, -39.8, 99.2, 1.9), (11.8, -40.6, 95.4, 1.8)], k=4)     # their lower rim
     t([(0, -34.8, 111.6, 3.8), (0, -38.0, 107.0, 3.3), (0, -40.6, 102.0, 3.7), (0, -42.6, 97.0, 4.6)], k=5.5)            # columella
@@ -103,8 +103,8 @@ def eyes_and_mouth(s):
     """The openings: cut last, so their edges stay crisp."""
     t, b = s.tube, s.ball
     # lips: body of the upper and lower, then the line between them
-    up = [(0, -60.9, 98.9, 4.0), (5.5, -60.3, 98.8, 4.2), (12, -61.3, 96.2, 3.6), (18.5, -63.0, 90.6, 2.4), (25, -64.3, 82.5, 1.0)]
-    lo = [(0, -69.2, 97.0, 5.0), (7, -69.1, 96.3, 5.0), (13.5, -68.1, 93.4, 4.2), (19, -66.4, 88.8, 2.7), (25, -65.0, 82.3, 1.0)]
+    up = [(0, -60.9, 98.9, 4.0), (5.5, -60.3, 98.8, 4.2), (12, -61.3, 96.2, 3.6), (18.5, -63.3, 90.6, 2.4), (25, -65.2, 82.5, 1.0)]
+    lo = [(0, -69.2, 97.0, 5.0), (7, -69.1, 96.3, 5.0), (13.5, -68.1, 93.4, 4.2), (19, -66.8, 88.8, 2.7), (25, -65.9, 82.3, 1.0)]
     b((0, -81, 104), (15, 4.0, 5), k=8, mode=CARVE)                       # dip under the lower lip
     t(up, k=4.6)
     t(lo, k=4.6)
@@ -114,6 +114,12 @@ def eyes_and_mouth(s):
     ui, li = (np.array([np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(C)), C[:, c]) for c in (0, 1)]).T for C in (U, L))
     return ui, li
 
+
+# The line between the lips: dips under the cupid's bow, lifts, then turns down
+# into the corners.
+LIP_X, LIP_Y = np.linspace(0, 25, 26), None
+_q = spline([(0, -65.5, 0), (5.5, -64.5, 0), (11.5, -64.0, 0), (18.5, -64.5, 0), (25, -65.4, 0)], 20)
+LIP_Y = np.interp(LIP_X, _q[:, 0], _q[:, 1])
 
 # Other men from the same sculpt: soft pushes (centre, reach, move), mm, both
 # sides alike. TEO_FACE picks one; A is the sculpt as it stands.
@@ -154,8 +160,8 @@ def warp(V):
 
 def ear(s):
     """The ear, lying in its own plane, tipped back and out from the head."""
-    O = np.array([70.5, 2.0, -9.0])
-    back, up, out = np.array([0.36, -0.06, -0.93]), np.array([0.10, 0.985, -0.14]), None
+    O = np.array([69.6, 2.0, -9.0])
+    back, up, out = np.array([0.25, -0.06, -0.96]), np.array([0.10, 0.985, -0.14]), None
     back /= np.linalg.norm(back)
     up = up - back * (up @ back); up /= np.linalg.norm(up)
     out = np.cross(up, back) * -1.0
@@ -165,7 +171,7 @@ def ear(s):
     s.ball(O + back * 10 + up * 4 + out * 0.6, (4.0, 28.5, 18), k=5, turn=T)                                    # the plate it is made from
     s.tube([P(2, 3, 4, 2.4), P(-1, 14, 4.5, 2.8), P(3, 26, 4.5, 3.0), P(12, 32.5, 4.8, 3.2), P(21, 29, 5, 3.2), P(26, 18, 5, 3.0),
             P(26, 5, 4.5, 2.7), P(22, -8, 4, 2.5), P(16, -18, 3, 2.8)], k=2.6)                                        # helix
-    s.ball(O + back * 8 + up * -24 + out * 2.0, (3.8, 9, 7.6), k=6, turn=T)                                 # lobe
+    s.ball(O + back * 8 + up * -22.5 + out * 2.0, (3.4, 7.6, 6.6), k=6, turn=T)                                 # lobe
     s.tube([P(10, 22, 3.5, 2.0), P(16, 12, 5.0, 2.8), P(17.5, 0, 5.5, 3.0), P(13.5, -11, 4.8, 2.8), P(9, -15, 4.5, 2.8)], k=3)  # antihelix
     s.tube([P(4, 13, 2.6, 1.6), P(11, 13, 3.6, 2.0), P(16, 10, 4.6, 2.4)], k=3)
     s.ball(O + back * -1.5 + up * -6 + out * 5.0, (3.0, 6.4, 4.2), k=3, turn=(0, 25, 0))                              # tragus
@@ -187,8 +193,8 @@ def creases(V, F):
     """Folds and edges worked into the skin."""
     k = Skin(V, F)
     L = k.line
-    k.dab((26.5, -64.3, 87), 3.5, -0.4)                                                                           # the corner tucks in
-    L([(0, -56.6, 107, 0.9, -0.1), (4.8, -55.6, 107, 0.9, -0.5), (13, -58.2, 102, 0.9, -0.4), (19.5, -62, 95, 0.8, -0.25), (25, -64.6, 90, 0.8, 0)])   # raised lip border
+    k.dab((26.5, -65.5, 87), 3.5, -0.4)                                                                           # the corner tucks in
+    L([(0, -56.6, 107, 0.9, -0.1), (4.8, -55.6, 107, 0.9, -0.5), (13, -58.2, 102, 0.9, -0.4), (19.5, -62.3, 95, 0.8, -0.25), (25, -65.3, 90, 0.8, 0)])   # raised lip border
     L([(0, -45.5, 106, 2.8, 0.4), (0, -55, 106, 3.0, 0.7)], both=False)                                          # philtrum
     L([(4.0, -45, 105, 2.0, -0.1), (4.8, -54.5, 106, 2.2, -0.35)])
     L([(14.6, -28.0, 100, 1.4, 0.3), (17.8, -33, 97, 1.4, 1.2), (17.4, -38.5, 96, 1.4, 1.3), (14.4, -42, 98, 1.4, 0.5)])   # behind the wing
@@ -198,6 +204,13 @@ def creases(V, F):
     L([(18.5, 4.0, 87, 1.2, 0.0), (24, 6.8, 91, 1.2, 0.9), (32, 7.9, 91, 1.2, 1.2), (40, 6.3, 86, 1.2, 1.0), (47, 1.9, 78, 1.2, 0.6), (53, -3, 72, 1.6, 0.0)])  # lid crease
     L([(17, -5, 86, 1.6, 0.3), (22, -12.0, 87, 3.0, 0.45), (30, -16.0, 87, 3.4, 0.25), (38, -17, 83, 3.0, 0.1)])   # tear trough
     L([(17.0, -2.0, 86, 1.1, 0.5), (19, -1.6, 86, 1.0, 0.2)])                                                  # inner corner
+    # what thirty-odd years leave: faint lines on the brow, beside and under the eyes
+    for y, d in ((40, 0.16), (49, 0.20), (59, 0.13)):
+        L([(-37, y + 1.5, 100, 1.5, 0.0), (-24, y - 0.6, 104, 1.5, d), (-8, y + 1.2, 106, 1.5, 0.7 * d), (9, y + 0.6, 106, 1.5, d), (25, y - 1.0, 104, 1.5, 0.8 * d), (38, y + 1.2, 100, 1.5, 0.0)], both=False)
+    for y0, y1, d in ((2.5, 7.0, 0.20), (-1.5, -1.0, 0.24), (-5.0, -8.5, 0.18)):
+        L([(55, y0, 70, 0.8, 0.0), (59, 0.5 * (y0 + y1), 66, 0.8, d), (65, y1, 58, 0.8, 0.0)])
+    L([(20, -9.5, 87, 0.8, 0.0), (28, -12.4, 88, 0.8, 0.22), (38, -11.6, 85, 0.8, 0.18), (46, -8, 78, 0.8, 0.0)])
+    L([(7, 12, 98, 1.0, 0.0), (7.6, 18, 99, 1.0, 0.18), (6.6, 25, 100, 1.0, 0.0)])
     return k.done()
 
 
@@ -226,12 +239,25 @@ def lid_cut(d, ax, lo, h, ui, li):
     return d
 
 
+CARUNCLE = [(lid(-55, -7.5, 12.6), 2.5), (lid(-46, -7.0, 12.3), 1.9)]          # the pink bead in the inner corner, and the fold beside it
+
+
+def caruncle(d, ax):
+    X, Y, Z = ax
+    for at, r in CARUNCLE:
+        for s in (1, -1):
+            g = [np.where(np.abs(A - c) < r + 3)[0] for A, c in zip((X, Y, Z), at * [s, 1, 1])]; x, y, z = np.meshgrid(*[A[i] for A, i in zip((X, Y, Z), g)], indexing="ij")
+            q = np.sqrt((x - at[0] * s) ** 2 + (y - at[1]) ** 2 + (z - at[2]) ** 2) - r; g = np.ix_(*g); a = d[g]
+            h = np.maximum(1.2 - np.abs(a - q), 0) / 1.2; d[g] = np.minimum(a, q) - h ** 3 * 0.2
+    return d
+
+
 def mouth_cut(d, ax):
     """Parts the lips by a hair and hollows the mouth behind them."""
     X, Y, Z = ax; jx, iy, iz = np.where(np.abs(X) < 32)[0], np.where(np.abs(Y + 64) < 26)[0], np.where((Z > 38) & (Z < 116))[0]
     x, y, z = np.meshgrid(X[jx], Y[iy], Z[iz], indexing="ij"); a = np.abs(x)
-    line = np.interp(a, [0, 6, 12, 18.5, 25], [-65.1, -64.4, -64.2, -64.0, -63.7])
-    half = 0.42 * np.clip(1 - (a / 25.5) ** 2, 0, 1) - 0.08
+    line = np.interp(a, LIP_X, LIP_Y)
+    half = 0.50 * np.clip(1 - (a / 24.6) ** 6, 0, 1) - np.clip((a - 23.6) / 2.0, 0, 1)      # wide enough for the grid right up to the corner, and no groove past it
     slit = np.maximum(np.abs(y - line) - half, 74 - z)
     q = np.sqrt((x / 23.5) ** 2 + ((y + 65) / 14.5) ** 2 + ((z - 70) / 21.5) ** 2); room = (q - 1) * 14
     cut = np.minimum(slit, room); g = np.ix_(jx, iy, iz); sub = d[g]; kk = 0.8
@@ -246,7 +272,7 @@ def main(out, h=0.8, lo=(-100, -195, -112), hi=(100, 124, 134)):
     d = as_distance(base(*ax), h)
     s = build(); ui, li = eyes_and_mouth(s); ear(s); neck(s)
     evaluate(d, *lo, h, 0, *s.packed())
-    d = mouth_cut(lid_cut(d, ax, lo, h, ui, li), ax)
+    d = mouth_cut(caruncle(lid_cut(d, ax, lo, h, ui, li), ax), ax)
     d[:, 0, :] = np.maximum(d[:, 0, :], 1.0)
     V, F = surface(d, lo, h)
     P = creases(relax(V, F), F)

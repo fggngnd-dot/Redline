@@ -1147,6 +1147,8 @@ LitVSOut LitVS(VSIn i)
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
         float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, i.uv.y));
         float pick = frac(sin(dot(i.col.rgb, float3(127.1, 311.7, 74.7))) * 43758.5453);
+        // Stubble and brow hairs (uv.x under 0.35) leave far views to the skin's own paint: a few left over would read as specks.
+        if (abs(i.uv.x) < 0.35) cover *= smoothstep(700.0, 1700.0, pxPerM);
         if (pick > cover * 1.6) drawn = 0.0;
         o.rel += W * (sign(i.uv.x) * drawn);
         uvOut.x = sign(i.uv.x); // -1..1 across, whatever the width
@@ -1379,11 +1381,11 @@ float3 skinScatter(float3 Ngeo, float3 N, float3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
     float3 nl = float3(lerp(nlGeo, nlBump, 0.35), lerp(nlGeo, nlBump, 0.75), nlBump);
-    float3 w = float3(0.3, 0.18, 0.14); // red wraps furthest; kept short (a neck in part shade shows only a faint warm edge)
+    float3 w = float3(0.21, 0.15, 0.125); // red wraps furthest; kept short, or a backlit face glows red at the hairline and under the eyes (a neck in part shade shows only a faint warm edge)
     float3 d = saturate((nl + w) / (1.0 + w));
     d *= d; // squared wrap: 1 facing the sun (no ruddy overbright on the lit side)
     float edge = saturate(1.0 - abs(nlGeo) * 2.2);
-    return d + float3(0.02, 0.004, 0.0) * edge; // a faint warm band at the shadow line
+    return d + float3(0.009, 0.003, 0.0) * edge; // a faint warm band at the shadow line
 }
 
 // Light through thin skin (Jimenez, Whelan, Sundstedt and Gutierrez, "Real-Time
@@ -3087,7 +3089,7 @@ LitOut LitPS(LitVSOut i)
         if (skinDetail) spec *= skinCavity * specOcclusion(NdotV, ao, roughness);
         if (person && i.mat == MAT_PLAIN && !strands && metal < 0.5) {
             // Fabric: a little of the broad highlight, the rest as sheen.
-            float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.25) * 0.35;
+            float3 sheenCol = lerp(albedo, float3(1.0, 1.0, 1.0), 0.12) * 0.22 * smoothstep(0.0, 0.4, NdotLraw); // (eases in: folds just past the shadow line flashed grey)
             spec = spec * 0.4 + sheenCol * D_Charlie(NdotH, 0.65) * V_Neubelt(NdotV, max(saturate(NdotLraw), 1e-4)) * saturate(NdotLraw);
         }
         if (strands) {
@@ -3154,7 +3156,7 @@ LitOut LitPS(LitVSOut i)
             float3 T = normalize(strandT);
             ambient += (hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, sc) * gSkyZenith +
                         hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, sc) * gSkyHorizon * 0.5) *
-                       gAmbientIntensity * ao * 0.4;
+                       gAmbientIntensity * ao * 0.2;
         }
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;

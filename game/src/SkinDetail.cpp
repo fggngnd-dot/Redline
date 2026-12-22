@@ -725,6 +725,13 @@ void bakeSkinDetail()
                     bv[v].thin *= std::clamp((r - 0.019f) / 0.008f, 0.0f, 1.0f);
                 }
         }
+        // A sculpted body has its folds modelled and its lips, nose and lids are
+        // shells over a hollow head: only the ears let light through.
+        const CharacterPack* own = characterPack(name);
+        const bool sculpted = own && !own->bodyFile.empty();
+        if (sculpted)
+            for (BakeVertex& b : bv)
+                b.thin *= 0.25f + 0.75f * std::clamp((std::abs(b.p.x) - 0.060f) / 0.008f, 0.0f, 1.0f);
         // Creases: for each vertex, the unit that bunches it most, and which way.
         std::vector<float> best(verts.size(), 0.0f);
         std::vector<glm::vec3> offset(verts.size(), glm::vec3(0.0f));
@@ -748,7 +755,7 @@ void bakeSkinDetail()
                     bv[v].dir = principal(s.tensor, glm::vec3(0.3f, 1.0f, 0.1f));
                     // Only skin squeezed hard folds: a light squeeze bunches up without a line.
                     const float t = std::clamp((c / squeeze - 0.35f) / 0.55f, 0.0f, 1.0f);
-                    bv[v].mag = t * t * (3.0f - 2.0f * t);
+                    bv[v].mag = t * t * (3.0f - 2.0f * t) * (sculpted ? (spacing > 0.01f ? 0.0f : 0.5f) : 1.0f);
                     bv[v].spacing = spacing;
                 }
             }
