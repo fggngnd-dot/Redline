@@ -2,6 +2,7 @@
 // The city as the player sees it: chunks streamed round the camera, street
 // lamps, the bay.
 #include "City.h"
+#include "Hoardings.h"
 
 #include <redline/Renderer.h>
 #include <redline/WorldStreamer.h>
@@ -17,7 +18,7 @@ public:
     // Everything near a place, before showing it.
     void preload(const glm::vec3& at);
     void update(const glm::vec3& eye, const glm::vec3& forward, const std::vector<glm::vec3>& solidAround);
-    void draw(const glm::vec3& eye, float nightLights, std::vector<const redline::Mesh*>& meshes, std::vector<redline::MeshInstance>& instances,
+    void draw(const glm::vec3& eye, float hour, float seconds, float nightLights, std::vector<const redline::Mesh*>& meshes, std::vector<redline::MeshInstance>& instances,
               std::vector<redline::LocalLight>& lights) const;
     redline::StreamerStats stats() const { return m_streamer.stats(); }
 
@@ -26,6 +27,7 @@ private:
     redline::WorldStreamer m_streamer;
     redline::physics::CollisionStreamer m_solid;
     std::unique_ptr<redline::Mesh> m_sea;
+    SignLights m_signs;
 };
 
 } // namespace deck::tokyo

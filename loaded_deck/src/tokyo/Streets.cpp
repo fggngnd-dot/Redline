@@ -131,6 +131,8 @@ void buildPosts(Builder& g, const City& city, const City::Cell& c, int lod)
     const Finishes& f = finishes();
     const Skin wood = tex(f.boards, {1.1f, 0.95f, 0.8f}), wire = paint(glm::vec3(0.03f));
     constexpr float H = 8.6f;
+    for (const City::Wire& w : c.wires)
+        g.bar({w.a, w.b}, w.radius, wire, 3);
     for (int i : c.posts) {
         const Post& p = city.posts[size_t(i)];
         const glm::vec3 b{p.at.x, kPave, p.at.y}, in{p.toRoad.x, 0, p.toRoad.y}, al{p.along.x, 0, p.along.y};

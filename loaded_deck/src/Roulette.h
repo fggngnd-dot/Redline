@@ -47,6 +47,7 @@ public:
     void setRotor(float speed) { m_rotorSpeed = speed; }
     void launch(Rng& rng);
     void launch(float angle, float speed, float rotorSpeed); // exact, for tests and predictions
+    void clear() { m_phase = Phase::Idle; m_result = -1; } // the dealer picks the ball out
     // Advances by dt with the ship's gravity (wheel frame).
     void step(float dt, const glm::vec3& gravity);
 

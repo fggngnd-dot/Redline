@@ -39,8 +39,9 @@ redline::MeshData sea()
 
 CityView::CityView(const City& city, redline::physics::PhysicsWorld& physics)
     : m_city(city), m_streamer(streaming(city), [&city](redline::ChunkCoord c, int layer) { return chunkMesh(city, c, layer); }),
-      m_solid(physics, solid(city), [&city](redline::ChunkCoord c) { return chunkCollision(city, c); }), m_sea(std::make_unique<redline::Mesh>(sea()))
+      m_solid(physics, solid(city), [&city](redline::ChunkCoord c) { return chunkCollision(city, c); }), m_sea(std::make_unique<redline::Mesh>(sea())), m_signs(city)
 {
+    m_signs.upload();
 }
 
 void CityView::preload(const glm::vec3& at)
@@ -55,7 +56,7 @@ void CityView::update(const glm::vec3& eye, const glm::vec3& forward, const std:
     m_solid.update(solidAround);
 }
 
-void CityView::draw(const glm::vec3& eye, float nightLights, std::vector<const redline::Mesh*>& meshes, std::vector<redline::MeshInstance>& instances,
+void CityView::draw(const glm::vec3& eye, float hour, float seconds, float nightLights, std::vector<const redline::Mesh*>& meshes, std::vector<redline::MeshInstance>& instances,
                     std::vector<redline::LocalLight>& lights) const
 {
     std::vector<std::pair<const redline::Mesh*, float>> fading;
@@ -70,6 +71,7 @@ void CityView::draw(const glm::vec3& eye, float nightLights, std::vector<const r
     water.mesh = m_sea.get();
     water.params.w = 16.0f;
     instances.push_back(water);
+    m_signs.draw(eye, hour, seconds, nightLights, instances, lights);
     if (nightLights < 0.02f)
         return;
     const redline::ChunkCoord here = m_streamer.chunkAt(eye);

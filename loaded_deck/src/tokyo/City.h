@@ -63,19 +63,30 @@ public:
     std::vector<Raised> raised;
     std::vector<Post> posts;
 
+    struct Set { uint8_t kind; int extra; glm::vec3 at; float yaw; };   // street furniture: see Furniture.cpp
+    struct Wire { glm::vec3 a, b; float radius; };
+    struct Block { glm::vec2 at, half; float yaw, low, high; };         // something to bump into
     struct Cell {
         std::vector<glm::vec2> ground[3]; // triangles: asphalt, pavement, park
         std::vector<Edge> edges;
         std::vector<int> lots, posts;
+        std::vector<Set> sets;
+        std::vector<Wire> wires;
+        std::vector<Block> blocks;
         std::vector<std::pair<int, int>> roadPieces, raisedPieces; // (line, segment)
     };
     const Cell* cell(redline::ChunkCoord c) const;
+    Cell* cellFor(glm::vec2 p);
+    const Cell* cellFor(glm::vec2 p) const { return const_cast<City*>(this)->cellFor(p); }
     glm::ivec2 minCell{0}, maxCell{0};
 
     // The nearest road point: where a car or a lost pedestrian should be.
     struct Near { int road = -1, segment = 0; glm::vec2 at{0.0f}, along{1.0f, 0.0f}; float distance = 1e9f; };
     Near nearestRoad(glm::vec2 p, int maxClass = 5) const;
-    bool overWater(glm::vec2 p) const; // no ground under it
+    bool overWater(glm::vec2 p) const { return groundAt(p) < 0; }
+    int groundAt(glm::vec2 p) const;   // 0 road, 1 pavement, 2 park, -1 water
+    bool pavement(glm::vec2 p) const;  // paved and nothing built on it
+    District districtAt(glm::vec2 p) const;
 
 private:
     static int64_t key(int x, int z) { return (int64_t(x) << 32) ^ int64_t(uint32_t(z)); }

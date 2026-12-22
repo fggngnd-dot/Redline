@@ -1,8 +1,15 @@
 // Loaded Deck: one night in Tokyo, September 1964.
+#include "Hud.h"
 #include "Kit.h"
 #include "Look.h"
 #include "Night.h"
+#include "People.h"
+#include "ship/Aboard.h"
 #include "tokyo/CityView.h"
+#include "tokyo/Furniture.h"
+#include "tokyo/Crowd.h"
+#include "tokyo/Traffic.h"
+#include "tokyo/Wheel.h"
 
 #include "Rain.h"
 
@@ -16,6 +23,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <string>
 
 namespace {
@@ -28,6 +36,12 @@ struct Options {
     float yaw = 0.0f, pitch = 0.0f, fly = -1.0f; // degrees; fly: eye height over 0 for pictures
     int width = 1600, height = 900, textures = 2048, dlss = -1;
     bool vsync = true;
+    bool aboard = false;    // --aboard x,z,yaw,pitch: start in the casino, standing there (ship's frame)
+    glm::vec4 deckAt{0.0f, 18.6f, 0.0f, 0.0f};
+    int sit = -1;
+    float gas = -1.0f;       // --gas N: test drive, flat out for N seconds
+    bool drive = false;      // --drive: start at the wheel of your van
+    int cash = 200;
     bool street = false;    // --street: move --at to the nearest street, yaw counted from its direction
 };
 Options parse(int argc, char** argv)
@@ -42,10 +56,15 @@ Options parse(int argc, char** argv)
         else if (is("--hour")) { o.hour = float(std::atof(v)); o.hourSet = true; }
         else if (is("--at")) std::sscanf(v, "%f,%f,%f,%f", &o.at.x, &o.at.z, &o.yaw, &o.pitch);
         else if (is("--street")) { std::sscanf(v, "%f,%f,%f,%f", &o.at.x, &o.at.z, &o.yaw, &o.pitch); o.street = true; }
+        else if (is("--aboard")) { std::sscanf(v, "%f,%f,%f,%f", &o.deckAt.x, &o.deckAt.y, &o.deckAt.z, &o.deckAt.w); o.aboard = true; }
+        else if (is("--gas")) o.gas = float(std::atof(v));
+        else if (is("--sit")) { o.sit = std::atoi(v); o.aboard = true; }
+        else if (is("--cash")) o.cash = std::atoi(v);
         else if (is("--fly")) o.fly = float(std::atof(v));
         else if (is("--size")) std::sscanf(v, "%dx%d", &o.width, &o.height);
         else if (is("--textures")) o.textures = std::atoi(v);
         else if (is("--dlss")) o.dlss = std::atoi(v);
+        else if (a == "--drive") o.drive = true;
         else if (a == "--no-vsync") o.vsync = false;
     }
     return o;
@@ -71,14 +90,31 @@ int main(int argc, char** argv)
     redline::TextureLibrary textures;
     deck::registerLook(textures);
     deck::tokyo::registerFinishes(textures);
+    deck::People::registerTextures(textures);
+    deck::People people;
+    if (!people.load())
+        return 2;
     deck::Kit kit;
-    kit.load(textures);
+    if (!kit.load(textures))
+        return 2;
+    deck::Kit streetKit;
+    if (!streetKit.load(textures, "tokyo_street.gltf"))
+        return 2;
+    deck::Garage garage;
+    if (!garage.load(textures))
+        return 2;
     renderer.setTextures(textures.build(uint32_t(opt.textures)));
     kit.upload();
+    streetKit.upload();
+    garage.upload();
+    people.upload();
 
     deck::tokyo::City city;
     if (!city.load(redline::assetPath("deck/city/tokyo.bin")))
         return 2;
+    const deck::tokyo::Network network(city);
+    deck::tokyo::furnish(city, network);
+    const deck::tokyo::StreetThings things(city, network, streetKit);
     if (opt.street) {
         const auto r = city.nearestRoad({opt.at.x, opt.at.z}, 4);
         opt.at = {r.at.x, 0.05f, r.at.y};
@@ -86,18 +122,35 @@ int main(int argc, char** argv)
     }
     redline::physics::PhysicsWorld physics;
     deck::tokyo::CityView view(city, physics);
+    deck::tokyo::Traffic traffic(city, network, physics, 7);
+    deck::tokyo::Crowd crowd(city, network, 24);
+    deck::tokyo::Wheel wheel(garage, physics);
+    const glm::vec3 van = traffic.yourVan(opt.at);
+    wheel.test = opt.gas;
+    if (opt.drive)
+        wheel.enter(traffic.take(traffic.parkedNear(van, 1.0f)));
     const redline::Mesh rainDrops(sandbox::rainMesh(9000));
 
     view.preload(opt.at);
+    deck::Hud hud(renderer);
+    deck::Night night(uint64_t(opt.shot.empty() ? std::time(nullptr) : 1964));
+    night.cash = opt.cash;
+    deck::Aboard ship(kit, people, 1964);
+    bool aboard = opt.aboard;
+    if (aboard)
+        ship.stand({opt.deckAt.x, 0.02f, opt.deckAt.y}, deck::radians(opt.deckAt.z), deck::radians(opt.deckAt.w));
+    if (opt.sit >= 0)
+        ship.sit(opt.sit);
     redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
     float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
-    if (opt.shot.empty())
-        window.setCursorCaptured(true);
 
     std::vector<const redline::Mesh*> meshes;
     std::vector<redline::MeshInstance> instances;
     double last = window.time(), slowest = 0.0, gpu = 0.0, cpu = 0.0;
     int counted = 0;
+    bool paused = false;
+    char clock[32];
+    std::string hint;
     for (int frame = 0; window.isOpen(); ++frame) {
         renderer.beginFrame();
         const double now = window.time();
@@ -113,50 +166,138 @@ int main(int argc, char** argv)
         if (opt.shot.empty())
             hour = std::min(deck::kNightTo, hour + dt / 300.0f); // five minutes to the hour
 
+        night.hour = hour;
+        night.noteFor -= dt;
         if (window.wasKeyPressed(Key::Escape)) {
-            if (!window.isCursorCaptured())
+            if (paused)
                 break;
-            window.setCursorCaptured(false);
+            paused = true;
         }
-        if (window.wasMousePressed(redline::MouseButton::Left))
-            window.setCursorCaptured(true);
-        if (window.isCursorCaptured()) {
-            yaw += window.mouseDelta().x * 0.0022f;
-            pitch = std::clamp(pitch - window.mouseDelta().y * 0.0022f, -1.45f, 1.45f);
-        }
-        // Walking.
-        const glm::vec3 ahead = facing(yaw, 0.0f), side{-ahead.z, 0, ahead.x};
-        glm::vec3 go = ahead * float(int(window.isKeyDown(Key::W)) - int(window.isKeyDown(Key::S))) + side * float(int(window.isKeyDown(Key::D)) - int(window.isKeyDown(Key::A)));
-        if (glm::length(go) > 0.01f)
-            go = glm::normalize(go) * (window.isKeyDown(Key::LeftShift) ? 5.2f : 1.9f);
-        fall = walker.onGround() ? (window.wasKeyPressed(Key::Space) ? 3.4f : -0.5f) : fall - deck::kG * dt;
-        walker.update(dt, go + glm::vec3(0, fall, 0));
-        physics.step(dt);
-        bob += glm::length(go) * dt;
-        const glm::vec3 feet = walker.position(), forward = facing(yaw, pitch);
-        glm::vec3 eye = feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
-        if (opt.fly >= 0.0f)
-            eye = {opt.at.x, opt.fly, opt.at.z};
+        if (paused && window.wasMousePressed(redline::MouseButton::Left))
+            paused = false;
+        const bool pointer = paused || (aboard && ship.wantsPointer());
+        if (opt.shot.empty() && window.isCursorCaptured() == pointer)
+            window.setCursorCaptured(!pointer);
 
         const deck::Weather weather = deck::weatherAt(hour, seconds);
-        const redline::Environment env = deck::lightAt(hour, weather, seconds);
-        view.update(eye, forward, {feet});
-        meshes.clear();
+        redline::Environment env = deck::lightAt(hour, weather, seconds);
+        deck::Eye eye;
+        glm::vec3 feet = aboard ? opt.at : wheel.driving() ? wheel.position() : walker.position();
+        eye.at = opt.fly >= 0.0f ? opt.at : feet;
         instances.clear();
         renderer.localLights.clear();
-        view.draw(eye, env.nightLights, meshes, instances, renderer.localLights);
+        if (aboard) {
+            if (!paused && !ship.update(dt, window, weather, night))
+                aboard = false; // back on the launch
+            eye = ship.draw(instances, renderer.localLights, renderer.bonePalette, seconds);
+            env.wetness = 0.0f; // carpets, not streets
+            env.rain = 0.0f;
+            env.fogDensity = 0.0003f; // the air in here is clear, bar the smoke
+        } else {
+            const bool atWheel = wheel.driving();
+            if (window.isCursorCaptured() && !atWheel) {
+                yaw += window.mouseDelta().x * 0.0022f;
+                pitch = std::clamp(pitch - window.mouseDelta().y * 0.0022f, -1.45f, 1.45f);
+            }
+            const glm::vec3 ahead = facing(yaw, 0.0f), side{-ahead.z, 0, ahead.x};
+            glm::vec3 go = ahead * float(int(window.isKeyDown(Key::W)) - int(window.isKeyDown(Key::S))) + side * float(int(window.isKeyDown(Key::D)) - int(window.isKeyDown(Key::A)));
+            if (glm::length(go) > 0.01f)
+                go = glm::normalize(go) * (window.isKeyDown(Key::LeftShift) ? 5.2f : 1.9f);
+            fall = walker.onGround() ? (window.wasKeyPressed(Key::Space) ? 3.4f : -0.5f) : fall - deck::kG * dt;
+            if (!paused) {
+                std::vector<deck::tokyo::Traffic::Obstacle> inTheWay;
+                const glm::vec3 v = atWheel ? wheel.velocity() : walker.velocity();
+                inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, atWheel ? wheel.size() + 0.3f : 0.35f});
+                for (const glm::vec2& p : crowd.inTheRoad())
+                    inTheWay.push_back({p});
+                traffic.update(dt, feet, hour, seconds, inTheWay);
+                crowd.update(dt, feet, hour, seconds, env.rain);
+                if (atWheel)
+                    wheel.drive(dt, window, env.wetness);
+                else {
+                    walker.update(dt, go + glm::vec3(0, fall, 0));
+                    bob += glm::length(go) * dt;
+                }
+                physics.step(dt);
+                if (atWheel)
+                    wheel.settle(dt);
+            }
+            hint.clear();
+            if (atWheel) {
+                feet = wheel.position();
+                eye = wheel.eye(window, dt);
+                if (std::abs(wheel.state().forwardSpeed) < 1.5f && !paused && window.wasKeyPressed(Key::E)) {
+                    yaw = deck::kPi - wheel.yaw();
+                    walker.teleport(wheel.door());
+                    traffic.leave(wheel.leave());
+                    fall = 0.0f;
+                }
+            } else {
+                feet = walker.position();
+                eye.forward = facing(yaw, pitch);
+                eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
+                if (const int near = traffic.parkedNear(feet, 0.9f); near >= 0) {
+                    const deck::tokyo::Parked& p = traffic.parked(near);
+                    hint = p.yours ? "Your van" : std::string("Take the ") + deck::Garage::spec(p.model).title;
+                    if (!paused && window.wasKeyPressed(Key::E)) {
+                        wheel.enter(traffic.take(near));
+                        walker.park(feet);
+                        hint.clear();
+                    }
+                }
+            }
+        }
+        view.update(eye.at, eye.forward, {feet});
+        meshes.clear();
+        view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        if (!aboard) {
+            crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
+            if (wheel.driving())
+                wheel.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
+            traffic.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
+        }
+        things.draw(eye.at, seconds, env.nightLights, instances, renderer.localLights);
         if (env.rain > 0.0f) {
             redline::MeshInstance r;
             r.mesh = &rainDrops;
-            r.position = eye;
+            r.position = eye.at;
             r.params = {0.10f + 0.14f * env.rain, 0.0f, 0.0f, 32.0f + 256.0f};
             instances.push_back(r);
         }
         const glm::ivec2 size = window.framebufferSize();
         redline::CameraView camera;
-        camera.view = glm::lookAt(eye, eye + forward, glm::vec3(0, 1, 0));
-        camera.projection = glm::perspective(deck::radians(62.0f), float(size.x) / float(std::max(size.y, 1)), 0.08f, 9000.0f);
-        camera.position = eye;
+        camera.view = glm::lookAt(eye.at, eye.at + eye.forward, eye.up);
+        camera.projection = glm::perspective(deck::radians(eye.fov), float(size.x) / float(std::max(size.y, 1)), 0.08f, 9000.0f);
+        camera.position = eye.at;
+        // What you owe, what you have, what time it is.
+        hud.begin(renderer, size);
+        hud.text(deck::dollars(night.cash), {60.0f, 84.0f}, 46.0f, deck::Hud::kGold, redline::TextAlign::Left, deck::Hud::Face::Deco);
+        hud.text(night.debt > 0 ? "You owe " + deck::dollars(night.debt) : "Paid in full", {60.0f, 118.0f}, 24.0f, deck::Hud::kCream);
+        const int minutes = int(hour * 60.0f) % 1440;
+        std::snprintf(clock, sizeof clock, "%d:%02d %s", (minutes / 60 + 11) % 12 + 1, minutes % 60, minutes < 720 ? "am" : "pm");
+        hud.text(clock, {hud.width() - 60.0f, 84.0f}, 36.0f, deck::Hud::kCream, redline::TextAlign::Right, deck::Hud::Face::Deco);
+        if (aboard) {
+            hud.text("Heat", {60.0f, 158.0f}, 20.0f, deck::Hud::kCream);
+            hud.meter({106.0f, 149.0f}, 180.0f, night.heat / 100.0f, night.heat > 70.0f ? deck::Hud::kRed : deck::Hud::kGold);
+            if (!paused)
+                ship.hud(hud, night);
+        }
+        if (!aboard && !paused) {
+            if (wheel.driving()) {
+                hud.text(std::to_string(int(std::abs(wheel.state().forwardSpeed) * 3.6f + 0.5f)), {hud.width() - 130.0f, 1010.0f}, 64.0f, deck::Hud::kCream, redline::TextAlign::Right, deck::Hud::Face::Deco);
+                hud.text("km/h", {hud.width() - 60.0f, 1010.0f}, 24.0f, deck::Hud::kCream, redline::TextAlign::Right);
+                if (std::abs(wheel.state().forwardSpeed) < 1.5f)
+                    hud.keys({{"E", "Get out"}, {"C", "Camera"}, {"L", "Lamps"}});
+            } else if (!hint.empty())
+                hud.keys({{"E", hint}});
+        }
+        if (night.noteFor > 0.0f)
+            hud.text(night.note, {hud.width() * 0.5f, 890.0f}, 30.0f, deck::Hud::kCream.withAlpha(std::min(1.0f, night.noteFor * 2.0f)), redline::TextAlign::Center);
+        if (paused) {
+            hud.rect({0, 0}, {hud.width(), 1080.0f}, {0, 0, 0, 0.55f});
+            hud.text("Loaded Deck", {hud.width() * 0.5f, 500.0f}, 96.0f, deck::Hud::kGold, redline::TextAlign::Center, deck::Hud::Face::Deco);
+            hud.text("Click to carry on. Esc again to quit.", {hud.width() * 0.5f, 570.0f}, 30.0f, deck::Hud::kCream, redline::TextAlign::Center);
+        }
         if (!opt.shot.empty() && frame == opt.frames)
             renderer.screenshotPath = opt.shot;
         renderer.render(meshes, instances, camera, env, size);
@@ -168,6 +309,14 @@ int main(int argc, char** argv)
     }
     if (counted > 0) {
         char line[200];
+        if (wheel.driving()) {
+            const auto& s = wheel.state();
+            std::snprintf(line, sizeof line, "At the wheel: %.0f km/h, gear %d, %.0f rpm, %d wheels down, at %.1f %.2f %.1f", s.forwardSpeed * 3.6f, s.gear, s.rpm, s.wheelsOnGround,
+                          s.position.x, s.position.y, s.position.z);
+            redline::log::info(line);
+        }
+        std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
+        redline::log::info(line);
         const auto s = view.stats();
         std::snprintf(line, sizeof line, "%.1f ms a frame (graphics card %.1f ms), slowest %.1f ms; %zu chunks, %.0f MB of buildings", cpu / counted * 1000.0,
                       gpu / counted, slowest * 1000.0, s.chunksLoaded, double(s.gpuMegabytes));

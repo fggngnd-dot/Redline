@@ -1,7 +1,7 @@
 """Cuts Loaded Deck's sounds (loaded_deck/assets/sounds) out of real, openly licensed recordings.
 
 Nothing is synthesised. A sound is only cut, faded, filtered below hearing, levelled and,
-for loops, crossfaded into itself. The recordings, their authors and licences are in
+for loops, crossfaded into itself. One room (pachinko/parlour) lays several real recordings over each other. The recordings, their authors and licences are in
 sources.json next to this file; CREDITS.md is written from the same list, so a
 sound can't be used without being credited.
 
@@ -34,10 +34,21 @@ SOURCES = json.load(open(os.path.join(HERE, "sources.json"), encoding="utf8")) i
 # ("hits", source, start s, end s, n, len s)  the n cleanest single hits in a stretch
 # ("loop", source, start s, end s, fade s)    a loop: the end is crossfaded into the start
 # ("quilt", [(source, start, end), ...], total s, fade s)  a longer loop laid from short clean stretches
+# ("scatter", total s, [(source, start, end, times, dB), ...])  a busy room: stretches of real recordings laid over
+#                                                         each other at different moments, round and round
 
 EVIAN = "fs/59194"      # one whole spin at a real table: launch, 17 s of roll, the drop, the wheel alone
 BANDIT = "fs/316887"    # a mechanical one-armed bandit, taped in 1975
 PAJATSO = "fs/278181"   # coins paid into a metal cup
+
+TODEN = "ap/17564_20442"        # a small old hand-driven car on the Toden Arakawa line, Tokyo's last tram
+KYOTO_TRAM = "ap/55732_63697"   # the Kyoto tramway, since closed
+CHARUMERA = "usc/MUSCWind_Japanese_noodle_vendor_plays_flute_to_summon"
+FIREWATCH = "ap/66480_76869"    # hi no yojin: the night fire watch, with wooden clappers
+PRINZ = "wm/WWS_CarPrinzNSU1200Cengine"      # small rear-engined air-cooled cars, the nearest found to a 1960s Subaru 360 or Mazda R360
+BEETLE = "wm/WWS_VolkswagenBeetle8211engine"
+PACHINKO = "ap/69658_81113"     # children at hand-flicked pachinko machines
+FOGHORN = "usc/HORNAir_Fog_horn_in_LA_Harbor_boat_motor_in_foreground"
 
 SOUNDS = {
     # Roulette
@@ -124,11 +135,112 @@ SOUNDS = {
                      ("cut", "usc/G46_06_Treble_Heavy_Thunder_Crack", 4.80, 20.5), ("cut", "usc/G46_06_Treble_Heavy_Thunder_Crack", 73.3, 97.5),
                      ("cut", "usc/G46_10_Thunderclap_and_Roll", 1.93, 7.7), ("cut", "usc/G46_11_Rolling_Thunder", 0.73, 12.1)],
     "ship/thunder_far": [("cut", "usc/THUN_Thunder_long_distant_rolling_sound", 0.0, 15.6), ("cut", "usc/THUN_Rolling_thunder_rumble", 0.0, 21.0)],
+
+    # --- Tokyo, the night of 24 September 1964 ---
+    # Trams
+    "tram/ride_inside": [("loop", TODEN, 10.0, 50.0, 2.0), ("loop", TODEN, 308.0, 342.0, 2.0), ("loop", KYOTO_TRAM, 44.0, 61.5, 1.5)],
+    "tram/motor": [("loop", "usc/G50_04_Trolley_Low_Motor_Idling", 10.0, 43.2, 2.0), ("loop", "usc/G50_05_Trolley_Low_Motor_Rumbling_2", 20.0, 46.0, 2.0)],
+    "tram/one_stop": [("cut", "usc/G50_05a_Trolley_Stops_and_Starts", a, b) for a, b in ((10.0, 28.6), (29.0, 52.0), (54.2, 72.0), (98.5, 116.5))],
+    "tram/pass": [("cut", "usc/G50_01_Trolley_Street_Scene", 6.0, 27.2), ("cut", "usc/G50_07_Trolley_Passes_By", 3.0, 26.6),
+                  ("cut", "usc/G50_03_Trolley_Squeak_and_Rumbling", 14.5, 42.1), ("cut", "usc/G50_06_Trolley_Drive_By", 4.5, 50.4)],
+    "tram/bell": [("cut", TODEN, 70.40, 71.75), ("cut", TODEN, 243.05, 244.60), ("cut", "usc/R04_39_Trolley_Bell", 0.27, 1.23),
+                  ("cut", "usc/R04_39_Trolley_Bell", 1.24, 3.30), ("cut", "usc/G50_02_Trolley_Rumbling_with_Clangs", 23.42, 28.0)],
+    "tram/door_air": [("cut", "ap/66260_76609", 127.40, 129.90), ("cut", "ap/66260_76609", 271.95, 274.0), ("cut", KYOTO_TRAM, 18.20, 19.10),
+                      ("cut", KYOTO_TRAM, 40.48, 43.6)],
+    "tram/door_slide": [("cut", "usc/G49_05_Metal_Train_Compartment_Doors", a, b) for a, b in ((0.98, 1.85), (2.15, 3.30), (7.50, 8.60), (8.72, 10.2), (11.6, 12.7), (13.0, 14.3))],
+
+    "tram/door_fold": [("cut", "wm/WWS_102Ntramdoors", a, b) for a, b in ((0.45, 2.6), (3.4, 5.6), (7.3, 9.5), (10.6, 12.9), (13.9, 15.7), (16.6, 18.8))],
+
+    # Level crossing
+    "crossing/bell": [("loop", "usc/G49_04_Long_Rail_Crossing_Bell", 0.4, 20.2, 0.5), ("loop", "usc/R04_63_Train_Crossing", 0.55, 14.5, 0.3)],
+    "crossing/train_pass": [("cut", "ap/32961_37865", 24.0, 47.5), ("cut", "usc/G48_15_Subway_By", 1.4, 27.1)],
+
+    # Streets
+    "street/crowd_ginza": [("loop", "ap/17483_20360", 4.0, 55.0, 3.0), ("loop", "ap/17483_20360", 90.0, 135.0, 3.0)],
+    "street/station": [("loop", "usc/R07_26_Train_or_Subway_Station", 0.5, 28.7, 2.0), ("loop", "ap/69656_81111", 104.0, 150.0, 3.0)],
+    "street/footsteps_many": [("loop", "usc/G17_30_Pedestrian_Footsteps_on_Pavement", 1.2, 40.6, 2.0), ("loop", "usc/G17_31_Pedestrian_Footsteps_on_Pavement", 2.2, 35.7, 2.0)],
+    "street/geta": [("hits", "ap/26755_30862", 26.0, 64.0, 9, 0.22)],
+    "street/noodle_flute": [("cut", CHARUMERA, 0.20, 13.72), ("cut", CHARUMERA, 14.25, 23.95), ("cut", CHARUMERA, 24.42, 30.25)],
+    "street/fire_watch": [("cut", FIREWATCH, a, b) for a, b in ((657.6, 666.2), (672.6, 680.8), (699.2, 707.6), (713.8, 722.2), (726.2, 735.2))],
+    "street/clappers": [("hits", FIREWATCH, 655.0, 736.0, 8, 0.60)],
+    "street/vendor_call": [("cut", "ap/17366_20212", 0.10, 10.0), ("cut", "ap/17366_20212", 10.0, 22.9)],
+    "street/bicycle_bell": [("cut", "usc/R04_61_Bicycle_Bell", a, b) for a, b in ((0.25, 2.3), (4.25, 6.6), (12.35, 14.8), (20.6, 23.0), (24.75, 27.2))],
+    "street/traffic_jam": [("loop", "usc/G37_01_Traffic_Jam", 8.0, 59.5, 2.0)],
+
+    # Pachinko
+    "pachinko/play": [("cut", PACHINKO, a, b) for a, b in ((25.0, 32.5), (50.2, 60.6), (82.5, 91.5), (103.0, 105.9))],
+    "pachinko/ball": [("hits", PACHINKO, 0.0, 121.0, 12, 0.14)],
+    "pachinko/payout": [("cut", PAJATSO, 0.93, 3.25), ("cut", PAJATSO, 8.52, 10.50), ("cut", PAJATSO, 18.98, 20.75)],
+    "pachinko/parlour": [("scatter", 40.0, [("ap/17483_20360", 55.0, 88.0, 3, -9), (PACHINKO, 25.0, 32.5, 12, 0), (PACHINKO, 50.2, 60.6, 9, 0),
+                                            (PACHINKO, 82.5, 91.5, 10, -3), (PAJATSO, 0.93, 3.25, 5, -9), (PAJATSO, 8.52, 10.50, 5, -9),
+                                            ("usc/GAMEArcd_Pinball_machine_sequence_2", 25.7, 33.0, 3, -8),
+                                            ("usc/GAMEArcd_Pinball_machine_sequence_1", 18.8, 25.8, 3, -8)])],
+
+    # Food stalls
+    "food/fry": [("loop", "ap/frying-pan-01", 8.0, 45.0, 2.0), ("loop", "ap/47738_54250", 8.0, 40.0, 2.0)],
+    "food/stall": [("loop", "ap/17376_20222", 3.8, 32.0, 2.0), ("loop", "ap/17376_20222", 62.0, 106.0, 3.0), ("loop", "ap/17698_20581", 1.5, 28.5, 2.0)],
+    "food/big_sizzle": [("cut", "ap/17698_20581", 27.0, 48.0)],
+
+    # Fish market
+    "market/fish_market": [("loop", "ap/25484_29528", 5.0, 50.0, 3.0), ("loop", "ap/25484_29528", 95.0, 150.0, 3.0)],
+    "market/dawn_port": [("loop", "ap/59474_68271", 5.0, 65.0, 4.0), ("loop", "ap/59474_68271", 200.0, 260.0, 4.0)],
+    "market/fish_pens": [("loop", "ap/67577_78228", 120.0, 165.0, 3.0), ("loop", "ap/67577_78228", 380.0, 415.0, 3.0)],
+
+    # The typhoon
+    "weather/rain_street": [("loop", "usc/G39_22_Rain_on_Concrete", 5.0, 50.0, 2.0), ("loop", "usc/R23_32_Rain_Downpour", 9.0, 29.4, 1.5),
+                            ("loop", "usc/R22_23_Rain_Falls_Hard_on_Cement", 0.4, 13.4, 1.0)],
+    "weather/rain_roof": [("loop", "ap/66172_76498", 20.0, 65.0, 3.0), ("loop", "ap/66172_76498", 335.0, 380.0, 3.0),
+                          ("loop", "usc/R30_24_Rain_on_Roof_and_Concrete", 12.0, 57.0, 3.0), ("loop", "usc/RAINInt_Rain_on_a_flat_roof", 0.3, 24.8, 1.5)],
+    "weather/rain_umbrella": [("loop", "ap/70476_82176", 105.0, 150.0, 2.0), ("loop", "ap/42286_48219", 12.0, 55.0, 2.0)],
+    "weather/drips_umbrella": [("loop", "ap/17817_20707", 5.0, 45.0, 2.0)],
+    "weather/drain": [("loop", "ap/27597_31815", 10.0, 50.0, 3.0)],
+    "weather/car_wet_road": [("cut", "usc/G13_36_Car_in_Rain", 1.7, 19.2), ("cut", "usc/G13_36_Car_in_Rain", 40.2, 57.6),
+                             ("cut", "ap/70069_81616", 40.0, 53.0), ("cut", "ap/70069_81616", 186.0, 215.0), ("cut", "ap/70069_81616", 262.0, 279.0)],
+    "weather/typhoon_indoors": [("loop", "ap/38818_44344", 4.0, 65.0, 4.0)],
+    "weather/gust_metal": [("cut", "ap/41766_47617", a, b) for a, b in ((116.3, 119.4), (121.0, 127.0), (130.0, 137.0), (138.6, 143.0), (150.9, 153.8), (234.5, 243.0))],
+    "weather/wind_wires": [("loop", "ap/44454_50543", 36.0, 75.0, 4.0), ("loop", "ap/44454_50543", 85.0, 118.0, 4.0), ("loop", "ap/71909_83976", 122.0, 168.0, 4.0)],
+
+    # Cars, trucks and horns
+    "cars/small_start": [("cut", PRINZ, 0.10, 4.4), ("cut", BEETLE, 0.10, 4.6)],
+    "cars/small_idle": [("loop", PRINZ, 39.8, 45.2, 0.5), ("loop", PRINZ, 8.0, 12.6, 0.5), ("loop", BEETLE, 44.4, 52.6, 0.6), ("loop", BEETLE, 18.8, 25.6, 0.6)],
+    "cars/small_run": [("loop", PRINZ, 54.2, 58.8, 0.5)],
+    "cars/small_rev": [("cut", PRINZ, 24.0, 30.6), ("cut", PRINZ, 12.6, 19.0), ("cut", PRINZ, 35.0, 40.0), ("cut", BEETLE, 15.8, 19.2), ("cut", BEETLE, 27.6, 31.0)],
+    "cars/small_horn": [("cut", "wm/WWS_CarPrinzNSU1200C8211horn", 0.20, 1.1), ("cut", "wm/WWS_CarPrinzNSU1200C8211horn", 2.75, 3.85),
+                        ("cut", "wm/WWS_CarPrinzNSU1200C8211horn", 11.60, 14.75), ("cut", "wm/WWS_VolkswagenBeetle8211horn", 6.40, 8.15),
+                        ("cut", "wm/WWS_VolkswagenBeetle8211horn", 10.45, 12.3)],
+    "cars/scooter": [("loop", "usc/VEHMoto_Vespa_scooter", 14.0, 23.0, 0.6), ("loop", "usc/G13_20_Small_Motorcycle", 24.0, 60.0, 1.0)],
+    "cars/scooter_pass": [("cut", "usc/G41_07_Small_Motorcycle", 1.45, 10.1), ("cut", "usc/R16_49_Motorcycle_In_and_Stop", 1.5, 7.7)],
+    "cars/car_park": [("cut", "usc/VEHCar_Volkswagen_in_stop_in_large_garage", 0.15, 9.95)],
+    "cars/car_start": [("cut", "usc/G13_1_17_Old_Car_Starts_and_Idles", 6.65, 11.6)],
+    "cars/truck_idle": [("loop", "usc/G14_16_Old_Truck_with_Sputtering_Idle", 7.0, 37.0, 1.0), ("loop", "usc/G14_25_Truck_Idling_and_Stop", 18.0, 41.5, 1.0)],
+    "cars/truck_drive": [("loop", "usc/G14_07_Low_Rumbling_Truck", 4.0, 50.0, 2.0), ("loop", "usc/G14_10_Loud_Old_Truck", 18.0, 46.0, 1.5)],
+    "cars/truck_start": [("cut", "usc/G14_14_Old_Truck_Start_and_Out", 2.65, 40.0)],
+    "cars/truck_pass": [("cut", "usc/G14_06_Empty_Truck_Drive_By", 22.0, 49.0), ("cut", "usc/G14_24_Pickup_Truck", 2.3, 26.0),
+                        ("cut", "usc/G14_09_Old_Truck_or_Bus", 17.0, 38.5), ("cut", "usc/G14_09_Old_Truck_or_Bus", 43.0, 65.2)],
+    "cars/bus": [("loop", "usc/G14_13_Old_Bus_Complete_Sequence", 28.0, 80.0, 2.0)],
+    "cars/horn": [("cut", "usc/R12_41_Old_Car_Horn", 1.76, 2.45), ("cut", "usc/R12_41_Old_Car_Horn", 2.50, 4.0),
+                  ("cut", "usc/R12_42_Old_Car_Horn", 0.20, 1.0), ("cut", "usc/R12_42_Old_Car_Horn", 2.22, 3.6), ("cut", "usc/R12_42_Old_Car_Horn", 4.08, 5.3),
+                  ("cut", "usc/R12_43_Old_Car_Horns", 7.0, 8.55), ("cut", "usc/R12_43_Old_Car_Horns", 12.38, 14.0), ("cut", "usc/R12_43_Old_Car_Horns", 9.2, 10.2),
+                  ("cut", "usc/R12_45_Car_Horn_Beeps", 0.25, 1.55), ("cut", "usc/R12_50_Old_Car_Horn_Beeps", 3.45, 4.6),
+                  ("cut", "usc/G37_07_Ford_V_8_Horn", 10.62, 11.9), ("cut", "usc/G37_07_Ford_V_8_Horn", 24.85, 26.4)],
+
+    # Harbour
+    "harbour/launch_engine": [("loop", "ap/54455_62287", 45.0, 95.0, 2.0), ("loop", "usc/G22_03_Medium_Sized_Motor_Boat", 2.0, 30.4, 1.5),
+                              ("loop", "usc/G22_21_Loud_Motor_Boat", 14.0, 41.0, 1.5)],
+    "harbour/launch_pass": [("cut", "usc/G22_17_Motor_Boat_Cruising_By", 2.6, 58.2), ("cut", "usc/G22_20_Motor_Boat_Medium_Speed", 0.5, 20.9)],
+    "harbour/putt_boat": [("loop", FOGHORN, 12.6, 33.4, 0.5)],
+    "harbour/fog_horn": [("cut", FOGHORN, 5.35, 8.3), ("cut", FOGHORN, 9.2, 12.3), ("cut", "usc/G17_11_Horns_at_Dock", 1.68, 6.2),
+                         ("cut", "usc/G17_11_Horns_at_Dock", 32.1, 35.3)],
+    "harbour/pier_lap": [("loop", "usc/G54_04_Pier_Lap", 4.0, 60.0, 3.0)],
+    "harbour/bell_buoy": [("loop", "usc/BELLMisc_BOUY_Bell_buoy", 1.0, 58.0, 1.5)],
+    "harbour/boats_moored": [("loop", "ap/74142_86746", 14.0, 50.0, 3.0)],
+    "harbour/rigging": [("loop", "ap/19895_23154", 28.0, 75.0, 3.0)],
+    "harbour/docks": [("loop", "usc/G17_12_Harbor_Docks_Activity", 1.2, 28.8, 1.5), ("loop", "usc/G17_13_Working_on_Docks", 1.15, 17.9, 0.8)],
 }
 # Takes that must sound the moment they are played: any quiet before the first knock is trimmed off.
 PROMPT = ("roulette/ball_deflector", "roulette/ball_pocket", "roulette/ball_drop", "chips/", "slots/bell", "slots/reel_stop", "slots/coin_payout",
-          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder")
-LOOPS = {k for k, v in SOUNDS.items() if v[0][0] in ("loop", "quilt")}
+          "coins/drop_coins", "room/glass_toast", "ship/horn", "ship/bell", "ship/valve_wheel", "ship/thunder", "tram/bell", "street/bicycle_bell", "cars/horn", "cars/small_horn", "pachinko/payout")
+LOOPS = {k for k, v in SOUNDS.items() if v[0][0] in ("loop", "quilt", "scatter")}
 
 
 def ffmpeg():
@@ -251,6 +363,19 @@ def quilt(root, parts, total, xf):
     return np.concatenate([y[n:-n], join(y[-n:], y[:n], n)])
 
 
+def scatter(root, total, layers):
+    """Lays every stretch down several times, evenly spaced with some drift, on a ring, so the end already runs into the start."""
+    n, rng, y = int(total * R), np.random.default_rng(1964), np.zeros(int(total * R))
+    for s, a, b, times, db in layers:
+        p = piece(load(root, s), a, b)
+        p = fade(p / np.sqrt((p ** 2).mean()), min(0.5, len(p) / R / 6), min(0.8, len(p) / R / 5)) * 10 ** (db / 20)
+        first = rng.random()
+        for i in range(times):
+            at = int(((i + first + rng.uniform(-0.25, 0.25)) / times % 1) * n)
+            np.add.at(y, (at + np.arange(len(p))) % n, p * 10 ** (rng.uniform(-5, 0) / 20))
+    return y
+
+
 def save(path, x):
     x = x * (PEAK / np.abs(x).max())
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -265,7 +390,7 @@ def build(root, out):
         k = 0
         for t in takes:
             kind = t[0]
-            srcs = sorted({p[0] for p in t[1]}) if kind == "quilt" else [t[1]]
+            srcs = sorted({p[0] for p in (t[2] if kind == "scatter" else t[1])}) if kind in ("quilt", "scatter") else [t[1]]
             if kind == "cut":
                 p = piece(load(root, t[1]), t[2], t[3])
                 made = [cut(prompt(p) if name.startswith(PROMPT) else p)]
@@ -273,6 +398,8 @@ def build(root, out):
                 made = [fade(h, 0.002, 0.35 * len(h) / R) for h in hits(load(root, t[1]), *t[2:])]
             elif kind == "loop":
                 made = [loop(load(root, t[1]), *t[2:])]
+            elif kind == "scatter":
+                made = [scatter(root, *t[1:])]
             else:
                 made = [quilt(root, *t[1:])]
             for m in made:
@@ -288,11 +415,11 @@ def credits(out, used):
     unused = set(SOURCES) - set(used)
     assert not unused, f"in sources.json but not used: {unused}"
     lines = ["# Loaded Deck sound credits", "",
-             "Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **CC0** (public domain) or",
+             "Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **public domain** (CC0, or marked so by the recordist) or",
              "**CC BY** (free for commercial use, with credit); never NC or ND. This page is written by",
              "`loaded_deck/tools/sounds/build_sounds.py`, which also cuts the sounds; edit that and its `sources.json`, not this file.", "",
              "Changes made to every recording: cut to length, faded, mixed to mono, rumble below 25 Hz removed, levelled to -3 dBFS peak,",
-             "and loops crossfaded into themselves. The Freesound recordings are the site's high-quality previews.", "",
+             "and loops crossfaded into themselves. `pachinko/parlour` is several of them laid over each other. The Freesound recordings are the site's high-quality previews.", "",
              "**Loops** (play end to start): " + ", ".join(f"`{n}`" for n in SOUNDS if n in LOOPS) + ".", "",
              "| Used for (takes) | Recording | By | Licence |", "|---|---|---|---|"]
     rows = []
