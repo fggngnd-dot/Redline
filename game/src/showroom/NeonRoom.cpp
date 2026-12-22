@@ -381,28 +381,28 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
             l.lineHalf = glm::vec3(len + 3.0f * s, 0.0f, 0.0f);
             // Just reaches the bonnet: not the floor in front of the vehicle, which would mirror it.
             l.radius = glm::length(bonnet - l.position) + 0.4f * s;
-            l.color = glm::vec3(1.0f, 0.99f, 0.98f) * 55.0f * s;
+            l.color = glm::vec3(1.0f, 0.99f, 0.98f) * 7.0f * s; // the paint's colour still shows through
             lights.push_back(l);
         }
     }
     // The tubes' colours pooled low under the vehicle: mint at the nose, pink along the side.
     LocalLight under;
     under.position = o + nose * (len + 0.6f) + glm::vec3(0.0f, 0.3f, 0.0f);
-    under.radius = 3.2f * s;
-    under.color = mintColor() * 2.2f * s;
+    under.radius = 5.5f * s; // wide and faint: a wash under it, not a spot
+    under.color = mintColor() * 0.8f * s;
     lights.push_back(under);
     under.position = o + side * (wide + 0.7f) - nose * (0.3f * len) + glm::vec3(0.0f, 0.3f, 0.0f);
-    under.color = pinkColor() * 2.2f * s;
+    under.color = pinkColor() * 0.8f * s;
     lights.push_back(under);
     LocalLight cool;
     cool.position = o + glm::vec3(-4.5f, 1.0f, 2.5f) * s;
-    cool.radius = 8.0f * s;
-    cool.color = mintColor() * 7.0f * s;
+    cool.radius = 11.0f * s;
+    cool.color = mintColor() * 3.5f * s;
     lights.push_back(cool);
     LocalLight warm;
     warm.position = o + glm::vec3(4.0f, 0.8f, -0.5f) * s;
-    warm.radius = 8.0f * s;
-    warm.color = pinkColor() * 4.5f * s;
+    warm.radius = 11.0f * s;
+    warm.color = pinkColor() * 2.5f * s;
     lights.push_back(warm);
     m_lastLights = lights.size() - firstLight;
 }
