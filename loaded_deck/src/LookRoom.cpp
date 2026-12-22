@@ -152,31 +152,6 @@ int frieze(redline::TextureLibrary& lib)
     return addPainted(lib, "deck_frieze", c, 1.0f, fin);
 }
 
-int clinometer(redline::TextureLibrary& lib, const Fonts& f)
-{
-    constexpr int N = 1024;
-    Canvas c(N, N, rgb(0xf0e6cc));
-    const glm::vec2 pivot(512.0f, 512.0f);
-    c.ring(pivot, 488.0f, 512.0f, {kGold});
-    c.ring(pivot, 392.0f, 396.0f, {kInk}, kPi * 0.5f - radians(76.0f), kPi * 0.5f + radians(76.0f));
-    // Twice real scale: 1 degree of heel is 2 on the dial.
-    for (int d = -36; d <= 36; ++d) {
-        const float a = kPi * 0.5f - radians(float(d) * 2.0f);
-        const glm::vec2 u(std::cos(a), std::sin(a));
-        const bool ten = d % 10 == 0, five = d % 5 == 0;
-        const Ink ink{std::abs(d) > 20 ? kRed : kInk};
-        c.line(pivot + u * 396.0f, pivot + u * (ten ? 350.0f : five ? 364.0f : 378.0f), ten ? 7.0f : 3.5f, ink);
-        if (ten)
-            c.text(f.deco, std::to_string(std::abs(d)), pivot + u * 442.0f, 38.0f, ink, a - kPi * 0.5f);
-    }
-    c.text(f.slab, "PORT", {250, 470}, 40.0f, {rgb(0x9a1a1a)});
-    c.text(f.slab, "STARBOARD", {772, 470}, 40.0f, {rgb(0x166b3a)});
-    c.text(f.deco, "S.S. BELLWETHER", {512, 250}, 44.0f, {kInk});
-    c.text(f.slab, "DEGREES OF HEEL", {512, 320}, 30.0f, {kInk});
-    Finish fin;
-    fin.roughness = 0.35f;
-    return addPainted(lib, "deck_clinometer", c, 1.0f, fin);
-}
 
 int signSheet(redline::TextureLibrary& lib, const Fonts& f)
 {
@@ -251,7 +226,7 @@ void registerLook(redline::TextureLibrary& lib)
     const art::Fonts f;
     Look& l = g_look;
     l.panelling = photo(lib, "dark_paneled_wood", 2.4f, {0.24f, 0.13f, 0.08f}, 0.65f);
-    l.parquet = photo(lib, "herringbone_parquet", 2.0f, {0.36f, 0.22f, 0.13f}, 0.55f);
+    l.parquet = photo(lib, "herringbone_parquet", 2.0f, {0.36f, 0.22f, 0.13f}, 0.95f);
     l.marble = photo(lib, "marble_01", 1.6f, {0.75f, 0.73f, 0.70f}, 0.45f);
     l.leather = photo(lib, "brown_leather", 0.6f, {0.25f, 0.13f, 0.08f}, 0.8f);
     l.wool = photo(lib, "poly_wool_herringbone", 0.4f, {0.3f, 0.3f, 0.3f});
@@ -261,21 +236,14 @@ void registerLook(redline::TextureLibrary& lib)
     l.floorPlate = photo(lib, "metal_plate", 1.5f, {0.42f, 0.42f, 0.44f});
     l.carpet = art::carpet(lib);
     l.baize = plainFinish(lib, "deck_baize", art::kBaize, 0.95f, 0.0f, 0.12f, Grain::Woven);
-    l.lacquer = plainFinish(lib, "deck_lacquer", glm::vec3(1.0f), 0.18f, 0.0f, 1.0f, Grain::Smooth);
+    l.lacquer = plainFinish(lib, "deck_lacquer", glm::vec3(1.0f), 0.34f, 0.0f, 1.0f, Grain::Smooth);
     l.curtain = plainFinish(lib, "deck_curtain", glm::vec3(1.0f), 0.92f, 0.0f, 0.10f, Grain::Woven);
     l.brass = plainFinish(lib, "deck_brass", glm::vec3(1.0f), 0.26f, 1.0f, 0.5f, Grain::Brushed);
     l.frieze = art::frieze(lib);
-    l.roulette = art::rouletteFelt(lib, f);
     l.craps = art::crapsFelt(lib, f);
-    l.blackjack = art::blackjackFelt(lib, f);
-    l.wheelRing = art::wheelRing(lib, f);
     l.cards = art::cardAtlas(lib, f);
     l.chips = art::chipAtlas(lib, f);
-    l.reels = art::reelArt(lib);
-    l.paytable = art::paytable(lib, f);
-    l.coin = art::coinFace(lib, f);
     l.dice = art::diceFaces(lib);
-    l.clinometer = art::clinometer(lib, f);
     l.signs = art::signSheet(lib, f);
 }
 

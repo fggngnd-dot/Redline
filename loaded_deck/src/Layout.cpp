@@ -154,8 +154,8 @@ const char* crapsName(CrapsBet b)
 
 glm::vec2 blackjackSpot(int i)
 {
-    const float a = kPi * 0.5f + float(3 - i) * 0.31f; // from the dealer's right hand round
-    return {0.74f * std::cos(a), kArcZ + 0.74f * std::sin(a)};
+    // As printed on the modelled table, from the dealer's right hand round.
+    static constexpr glm::vec2 at[] = {{-0.6622f, -0.1033f}, {-0.5279f, 0.1343f}, {-0.2920f, 0.2981f}, {0.0f, 0.3564f}, {0.2920f, 0.2981f}, {0.5279f, 0.1343f}, {0.6622f, -0.1033f}};
+    return at[i];
 }
-
 } // namespace deck::layout

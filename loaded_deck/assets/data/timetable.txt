@@ -65,7 +65,7 @@ event rush_home
   title "Office workers pour into the station"
   at shimbashi
   start 18:00
-  lasts 70m..90m
+  lasts 90m..105m
   crowd 40
   heard 80
 

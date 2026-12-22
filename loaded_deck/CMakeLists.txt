@@ -15,6 +15,7 @@ add_library(LoadedDeckCore STATIC
     src/Timetable.cpp src/Timetable.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
     src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp
+    src/tokyo/Signs.cpp src/tokyo/Signs.h
 )
 target_include_directories(LoadedDeckCore PUBLIC src)
 target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
@@ -27,7 +28,22 @@ target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
 add_executable(LoadedDeckTimetableChecks tests/TimetableChecks.cpp)
 target_link_libraries(LoadedDeckTimetableChecks PRIVATE LoadedDeckCore)
 
-add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h)
+# Headless: every sign reads its data and fits its size.
+add_executable(LoadedDeckSignChecks tests/SignChecks.cpp)
+target_link_libraries(LoadedDeckSignChecks PRIVATE LoadedDeckCore)
+
+# Pictures of the signs, to look one over after a change.
+add_executable(LoadedDeckSigns tools/signs/SignSheet.cpp)
+target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
+target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h
+    src/Hud.cpp src/Hud.h src/People.cpp src/People.h
+    src/ship/Company.cpp src/ship/Company.h
+    src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
+    src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
+    src/ship/RouletteTable.cpp src/ship/CrapsTable.cpp src/ship/BlackjackTable.cpp src/ship/Machines.cpp)
 target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
 
@@ -38,7 +54,7 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckTimetableChecks)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns LoadedDeckTimetableChecks)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()

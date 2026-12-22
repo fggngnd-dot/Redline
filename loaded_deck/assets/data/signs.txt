@@ -1,0 +1,929 @@
+# Tokyo's neon, September 1964. Every shop and company here is invented.
+# Read by src/tokyo/Signs.cpp. Metres; x right, y up from the middle of the sign.
+#
+# sign id|japanese|reading|english|shape w h|districts|weight
+#   panel box|board|open <face> <edge>   box = sheet-metal case, board = flat panel, open = steel lattice only
+#   paint <colour>                       painted letters behind the glass (what you read when it's dark)
+#   hours on off                         game clock; equal = all night
+#   text gas group h|v|r em x y [lines=n] [seq=n] words
+#                                        kana and kanji, centred on x y (r = right to left). lines = tubes side
+#                                        by side in each stroke. seq = n: every n characters take the next group
+#   latin gas group block|script|roman height x y words
+#   art gas|- group size x y motif       a picture from sign_motifs.txt, size metres tall (- = its own colours)
+#   frame gas group w h radius [x y]     a tube border
+#   bulbs x0 y0 x1 y1 count chase        a row of marquee bulbs
+#   blink group period from to           lit for that share (0..1) of each period
+#   cycle group n period                 n groups one after another, one at a time
+#   fill group n period                  n groups coming on one by one, then all off
+#   alt gas>gas ...                      another colourway (one is picked by the seed)
+#   wear 0..1                            how likely the sign is to have a failing tube
+
+# --- On the rooflines ---
+
+sign conch_beer|ほら貝ビール|ほらがいビール|Conch Beer|rooftop 9 7|01|1
+panel open 1c2430 5a2a1a
+paint 8a2418
+hours 17.5 2.5
+text neon 10 h 1.4 0 -2.2 lines=3 seq=1 ほら貝ビール
+art - 0 3.9 -0.2 0.9 conch
+latin gold 0 script 0.5 0 -3.2 Conch Beer
+fill 1 3 2.4
+fill 10 6 6
+
+sign inabikari_electric|稲光電機|いなびかりでんき|Inabikari Electric (Lightning Electric)|rooftop 8 9|012|1
+panel open 1a2233 40454c
+paint 9a7a18
+hours 17.5 2.5
+text argon 0 h 1.85 0 -1.6 lines=3 稲光電機
+art gold 1 4.6 0 2 bolt
+art white 2 4.6 0 2 bolt
+latin neon 0 block 0.7 0 -3.5 INABIKARI
+frame argon 0 7.8 1.4 0.3 0 -3.5
+blink 1 4 0 0.62
+blink 2 4 0.68 0.8
+
+sign yukidaruma_soap|雪だるま石鹸|ゆきだるませっけん|Snowman Soap|rooftop 8.5 7.5|01|1
+panel board 16283c 9aa4ac
+paint c8d4dc
+hours 17.5 2
+text pink 0 h 1.28 0 -2.75 lines=2 雪だるま石鹸
+art - 0 5 0 0.75 snowman
+frame iceblue 0 8.2 7.2 0.5
+cycle 1 3 1.5
+
+sign mikazuki_caramel|三日月キャラメル|みかづきキャラメル|Crescent Moon Caramel|rooftop 8 11|0|1
+panel open 20242c 5a5c60
+paint a87820
+hours 17.5 2.5
+art - 0 5.6 0 2.3 crescent
+text neon 10 h 1.9 0 -1.7 lines=3 seq=1 三日月
+text gold 14 h 1.4 0 -3.6 lines=2 seq=5 キャラメル
+latin white 0 roman 0.42 0 -4.95 CARAMEL
+cycle 1 3 2.1
+fill 10 5 5
+
+sign kingyo_film|金魚フイルム|きんぎょフイルム|Goldfish Film|rooftop 9 6.5|01|1
+panel board 0e2a30 7a8288
+paint d8b040
+hours 17.5 2
+text gold 0 h 1.36 0 -2.1 lines=2 金魚フイルム
+art - 0 3.5 0.2 0.8 goldfish
+frame turquoise 0 8.7 6.2 0.5
+cycle 1 2 0.9
+
+sign hitotsume_camera|一つ目カメラ|ひとつめカメラ|One-Eye Camera|rooftop 8.6 7|02|1
+panel open 1c2026 4c5258
+paint b0b8c0
+hours 17.5 2.5
+text neon 0 h 1.34 0 -2.6 lines=2 一つ目カメラ
+art - 0 4 0 0.7 eyecamera
+blink 1 5 0 0.88
+blink 2 5 0.88 1
+
+sign harinezumi_sewing|はりねずみミシン|はりねずみミシン|Hedgehog Sewing Machines|rooftop 9 6|12|0.8
+panel board 2a1614 6a6058
+paint c89038
+hours 17.5 1
+text gold 0 h 1.05 0 -2.05 lines=2 はりねずみミシン
+art - 0 2.9 0 0 hedgehog
+frame neon 0 8.7 5.7 0.4
+cycle 1 2 0.8
+
+sign katatsumuri_taxi|かたつむりタクシー|かたつむりタクシー|Snail Taxi|rooftop 9.6 6|0126|1
+panel open 181c20 50484c
+paint 2a7a70
+hours 0 0
+text neon 0 h 1.02 0 -2.2 lines=2 かたつむりタクシー
+art - 0 3.7 -0.6 0.75 snailtaxi
+latin gold 0 block 0.4 -3.6 2.4 TAXI
+cycle 1 3 1.2
+
+sign yudachi_whisky|夕立ウイスキー|ゆうだちウイスキー|Yudachi Whisky (Evening Shower)|rooftop 6 10|01|1
+panel board 141c28 7c6a40
+paint c89030
+hours 17.5 3
+text gold 0 v 1.6 -1.5 2.8 lines=3 夕立
+text neon 0 v 1.18 1.45 1.5 lines=2 ウイスキー
+art - 0 3.4 -1.4 -1.0 whisky
+latin white 0 script 0.6 0 -3.9 Yudachi
+frame gold 0 5.7 9.7 0.4
+fill 1 3 3.6
+
+sign senrigan_tv|千里眼テレビ|せんりがんテレビ|Clairvoyant Television|rooftop 9 7.5|012|1
+panel open 1c1c26 484c58
+paint a8a8b0
+hours 17.5 2.5
+text argon 10 h 1.4 0 -2.7 lines=3 seq=3 千里眼テレビ
+art - 0 4.6 0 0.9 television
+fill 10 2 4
+cycle 1 3 0.9
+
+sign kappa_stomach|河童胃腸薬|かっぱいちょうやく|Kappa Stomach Medicine|rooftop 5 10|0236|0.8
+panel board 10281c 788078
+paint c8d0a8
+hours 17.5 1
+text green 0 v 1.18 1.1 1.6 lines=2 河童胃腸薬
+art - 0 2.6 -1.05 2.9 kappa
+text neon 5 v 0.75 -1.05 -0.6 lines=2 食べすぎ
+text white 0 h 0.72 0 -3.7 飲みすぎ
+frame green 0 4.7 9.7 0.4
+blink 1 1.6 0 0.5
+blink 5 3.2 0 0.7
+
+sign gamaguchi_bank|がまぐち相互銀行|がまぐちそうごぎんこう|Gamaguchi Mutual Bank (Coin Purse Bank)|rooftop 9 8|012|0.8
+panel board 28140e 8a8478
+paint d0a840
+hours 17.5 24
+text gold 0 h 1.05 0 -2.9 lines=2 がまぐち相互銀行
+art - 0 3 0 -0.4 purse
+frame gold 0 8.7 7.7 0.5
+cycle 1 3 1.5
+
+sign wataridori_air|渡り鳥航空|わたりどりこうくう|Migratory Bird Airways|rooftop 9.6 6.5|01|1
+panel open 182430 485058
+paint 9ab0c0
+hours 17.5 3
+text argon 0 h 1.6 0 -1.6 lines=3 渡り鳥航空
+art - 0 2.6 -2.9 1.0 bird
+art - 0 2 0 1.9 bird
+art - 0 1.6 2.6 1.1 bird
+latin neon 0 block 0.36 0 -2.85 WATARIDORI AIRWAYS
+cycle 1 3 1.05
+
+sign nagareboshi_radio|流れ星ラジオ|ながれぼしラジオ|Shooting Star Radio|rooftop 9 6.5|026|1
+panel open 181a28 50505c
+paint a83828
+hours 17.5 2.5
+text pink 0 h 1.38 0 -2.1 lines=2 流れ星ラジオ
+art - 0 3.6 0 1.1 shootingstar
+frame argon 0 8.7 1.8 0.3 0 -2.1
+fill 1 3 1.6
+
+sign nyudogumo_cement|入道雲セメント|にゅうどうぐもセメント|Thunderhead Cement|rooftop 9.4 6.5|2456|0.8
+panel open 20262c 585c60
+paint b0b4b8
+hours 17.5 1
+text white 0 h 1.25 0 -2.35 lines=2 入道雲セメント
+art - 0 3.7 0 0.9 thunderhead
+blink 1 3 0.1 0.25
+blink 2 3 0.4 0.55
+
+sign namimakura_line|波枕海運|なみまくらかいうん|Namimakura Line (Pillow of Waves)|rooftop 8.4 7|0135|0.9
+panel open 18242e 50565c
+paint c0c8cc
+hours 17.5 3
+text argon 0 h 1.95 0 -1.7 lines=3 波枕海運
+art - 0 3.6 0 1.4 steamer
+latin white 0 block 0.36 0 -3.15 NAMIMAKURA LINE
+cycle 1 2 1.4
+
+sign wani_toothpaste|わに歯磨|わにはみがき|Crocodile Toothpaste|rooftop 8 6.5|026|1
+panel board 0e2a1e 808880
+paint e0e0d0
+hours 17.5 2
+text white 0 h 1.7 0 -1.9 lines=3 わに歯磨
+art - 0 3.7 0.2 0.9 crocodile
+frame green 0 7.7 6.2 0.4
+cycle 1 2 1.2
+
+sign hyakkan_store|百貫百貨店|ひゃっかんひゃっかてん|Hyakkan Department Store|rooftop 5 12|0|0.6
+panel box 301012 8a7a50
+paint d8b858
+hours 17 22
+text gold 10 v 1.65 0 -1.35 lines=3 seq=1 百貫百貨店
+art gold 0 2.2 0 4.35 fundo
+text neon 0 h 0.8 0 4.0 lines=2 百
+frame neon 0 4.6 11.6 0.4
+bulbs -2.42 -5.9 -2.42 5.9 34 3
+bulbs 2.42 5.9 2.42 -5.9 34 3
+fill 10 5 7
+
+sign kawaraban_news|瓦版新聞|かわらばんしんぶん|The Kawaraban (Tile-Block News)|rooftop 9 3.6|01|0.6
+panel box 14161a 606468
+paint c0c0c0
+hours 0 0
+text white 0 h 1.45 -1.25 0.5 lines=2 瓦版新聞
+text neon 1 h 0.95 3.1 0.5 lines=2 号外
+text gold 2 h 0.6 0 -1.05 台風接近中 今夜半東京へ
+frame argon 0 8.7 3.3 0.3
+blink 1 1 0 0.5
+blink 2 6 0 0.85
+
+# --- Upright, sticking out from the wall ---
+
+sign bar_sanmenkyo|バー三面鏡|バーさんめんきょう|Bar Three-Way Mirror|blade 1.1 4.2|0|1
+panel box 1a1020 4a4450
+paint a06078
+hours 18 3
+text pink 0 v 0.78 0 0.05 三面鏡
+text iceblue 0 h 0.42 0 1.68 バー
+art - 0 0.8 0 -1.52 mirror
+frame pink 0 0.96 4.06 0.12
+cycle 1 2 2.4
+alt pink>purple iceblue>gold
+wear 0.25
+
+sign bar_sakasadokei|バー逆さ時計|バーさかさどけい|Bar Backwards Clock|blade 1.1 4.6|02|1
+panel box 101c1c 4c5250
+paint 508078
+hours 18 4
+text turquoise 0 v 0.68 0 -0.75 逆さ時計
+art - 0 0.86 0 1.12 backclock
+latin neon 0 script 0.34 0 1.87 Bar
+frame turquoise 0 0.96 4.46 0.12
+cycle 1 8 4
+alt turquoise>pink
+wear 0.2
+
+sign bar_yoigoshi|バー宵越し|バーよいごし|Bar Yoigoshi (Money That Won't See Morning)|blade 0.95 3.4|02|1
+panel box 0e1424 484c58
+paint 6878a0
+hours 18 5
+text argon 0 v 0.72 0 -0.35 宵越し
+text neon 0 h 0.36 0 1.2 バー
+frame argon 0 0.82 3.26 0.1
+alt argon>green
+alt argon>pink neon>gold
+wear 0.35
+
+sign cabaret_daisuisha|キャバレー大水車|キャバレーだいすいしゃ|Cabaret Great Waterwheel|blade 2.4 8.4|02|0.7
+panel box 2a0c10 7a5a30
+paint c08838
+hours 17.5 24
+text gold 0 v 1.2 0.42 -1.75 lines=2 大水車
+text pink 10 v 0.62 -0.65 -1.75 seq=1 キャバレー
+art - 0 2 0 2.6 waterwheel
+frame neon 0 2.12 8.12 0.2
+bulbs -1.15 -4.1 -1.15 4.1 28 3
+bulbs 1.15 4.1 1.15 -4.1 28 3
+cycle 1 3 0.6
+fill 10 5 3
+wear 0.1
+
+sign kissa_nekonohirune|純喫茶猫の昼寝|じゅんきっさねこのひるね|Coffee House The Cat's Nap|blade 1.1 5|0126|1
+panel box 241a10 5c5448
+paint b08848
+hours 7 23.5
+text gold 0 v 0.54 0 -0.48 猫の昼寝
+text turquoise 0 h 0.29 0 2.12 純喫茶
+art - 0 0.76 0 1.3 sleepcat
+art - 0 0.5 0 -2.08 coffee
+frame turquoise 0 0.96 4.86 0.12
+fill 1 3 3
+alt turquoise>green
+wear 0.1
+
+sign meikyoku_shibukyufu|名曲喫茶四分休符|めいきょくきっさしぶきゅうふ|Quarter Rest Classical Coffee House|blade 1.1 4.8|06|0.8
+panel box 0e2020 545c5a
+paint 80a098
+hours 10 23.5
+text white 0 v 0.64 0 -0.9 四分休符
+text gold 0 h 0.42 0 2.0 名曲
+text gold 0 h 0.42 0 1.56 喫茶
+art - 0 0.75 0 0.86 rest
+frame turquoise 0 0.96 4.66 0.12
+wear 0.1
+
+sign jazz_urahaku|ジャズ喫茶裏拍|ジャズきっさうらはく|Backbeat Jazz Coffee|blade 1 4.2|026|0.9
+panel box 141010 4a4644
+paint a04028
+hours 12 4
+text neon 0 v 0.82 0 -0.15 裏拍
+latin argon 0 script 0.25 0 1.65 Jazz
+text argon 0 h 0.32 0 1.1 喫茶
+art - 0 0.8 0 -1.48 metronome
+frame neon 0 0.86 4.06 0.1
+cycle 1 2 1.2
+alt argon>pink
+wear 0.25
+
+sign club_kitsune|クラブ狐の嫁入|クラブきつねのよめいり|Club Sunshower (The Fox's Wedding)|blade 1.4 6|0|0.9
+panel box 200c10 60504c
+paint b04030
+hours 18 3
+text neon 0 v 0.78 0 -0.85 狐の嫁入
+text gold 0 h 0.38 0 2.55 クラブ
+art - 0 1.05 0 1.6 fox
+frame gold 0 1.24 5.84 0.15
+cycle 1 2 0.7
+wear 0.1
+
+sign salon_chidoriashi|サロン千鳥足|サロンちどりあし|Salon Unsteady Feet|blade 1.2 4.8|012|1
+panel box 24101c 5c4c54
+paint b05878
+hours 18 3
+text pink 0 v 0.8 0 -0.95 千鳥足
+text turquoise 0 h 0.32 0 2.0 サロン
+art - 0 1.2 0 1.1 footsteps
+frame pink 0 1.06 4.66 0.12
+fill 1 6 3.6
+alt pink>gold
+alt pink>purple turquoise>pink
+wear 0.3
+
+sign yakitori_kemutai|やきとり煙たい奴|やきとりけむたいやつ|Yakitori The Smoky Fellow|blade 0.95 4.4|0126|1
+panel box 28120a 5c5046
+paint c06830
+hours 17 1
+text neon 0 v 0.58 0 -0.75 煙たい奴
+text gold 0 v 0.3 0.22 1.45 やきとり
+art - 0 0.6 -0.12 0.98 yakitori
+frame neon 0 0.82 4.26 0.1
+cycle 1 2 1.4
+wear 0.35
+
+sign sushi_happonashi|すし八本足|すしはっぽんあし|Sushi Eight Legs|blade 1.1 4.6|0123|1
+panel box 0e1a28 586068
+paint a0b0c0
+hours 11 2
+text argon 0 v 0.78 0 -0.95 八本足
+text white 0 h 0.44 0 1.88 すし
+art - 0 0.88 0 1.0 octopus
+frame argon 0 0.96 4.46 0.12
+cycle 1 2 1
+alt argon>green
+wear 0.15
+
+sign fugu_dokyo|ふぐ度胸|ふぐどきょう|Blowfish Dokyo (Nerve)|blade 1.2 4.4|023|0.9
+panel box 0c1c24 586468
+paint a8b8b8
+hours 17 1
+text white 0 v 0.95 0 -1.05 lines=2 度胸
+text neon 0 h 0.48 0 1.75 ふぐ
+art - 0 0.98 0 0.75 fugu
+frame iceblue 0 1.06 4.26 0.12
+cycle 1 2 3
+wear 0.1
+
+sign unagi_kumogakure|うなぎ雲隠れ|うなぎくもがくれ|Eel Kumogakure (Gone to Ground)|blade 0.95 4.8|0234|0.9
+panel box 241608 5c5444
+paint b89048
+hours 11 21.5
+text gold 0 v 0.66 0 -1.1 雲隠れ
+text neon 0 h 0.25 0 2.05 うなぎ
+art - 0 1.12 0.03 0.95 eel
+frame gold 0 0.82 4.66 0.1
+wear 0.2
+
+sign tonkatsu_hanayori|とんかつ花よりカツ|とんかつはなよりカツ|Cutlets Before Flowers|blade 1.1 4.8|0126|0.9
+panel box 24140e 5c5048
+paint c08850
+hours 11 22
+text gold 0 v 0.56 0 -0.8 花よりカツ
+text neon 0 h 0.22 0 2.08 とんかつ
+art - 0 0.9 0 1.28 pig
+frame pink 0 0.96 4.66 0.12
+blink 1 1.4 0 0.5
+wear 0.15
+
+sign tempura_hinokuruma|天ぷら火の車|てんぷらひのくるま|Tempura Wheel of Fire (Flat Broke)|blade 1.1 4.6|0123|1
+panel box 28100a 5c4c44
+paint c85028
+hours 11 23
+text neon 0 v 0.78 0 -0.95 火の車
+text gold 0 h 0.29 0 1.95 天ぷら
+art - 0 0.88 0 1.1 firewheel
+frame gold 0 0.96 4.46 0.12
+cycle 1 2 0.5
+wear 0.15
+
+sign soba_nagabanashi|そば長話|そばながばなし|Soba Long Story|blade 0.95 4|012346|1
+panel box 141c14 545c54
+paint a0a890
+hours 10 23
+text white 0 v 0.85 0 -0.85 長話
+text green 0 h 0.37 0 1.58 そば
+art - 0 0.74 0 0.75 noodles
+frame green 0 0.82 3.86 0.1
+cycle 1 2 1.6
+wear 0.2
+
+sign chuka_mimitabu|中華そば耳たぶ|ちゅうかそばみみたぶ|Chinese Noodles Earlobe|blade 1 4.6|1236|1
+panel box 2a0c0c 605048
+paint d0a040
+hours 11 4
+text neon 0 v 0.7 0 -1.0 耳たぶ
+text gold 0 v 0.36 0 1.42 中華そば
+art - 0 0.62 0 0.35 gyoza
+frame neon 0 0.86 4.46 0.1
+cycle 1 2 1.2
+wear 0.4
+
+sign beerhall_awanoshiro|ビヤホール泡の城|ビヤホールあわのしろ|Beer Hall Castle of Foam|blade 1.8 6.6|02|0.9
+panel box 241808 6c5c40
+paint d0a038
+hours 16 23.5
+text gold 0 v 1.05 0.2 -1.45 lines=2 泡の城
+text neon 0 v 0.44 -0.55 -1.45 ビヤホール
+art - 0 1.75 0 2.0 beer
+frame white 0 1.64 6.44 0.18
+fill 1 4 3.2
+wear 0.05
+
+sign pachinko_ginnoame|パチンコ銀の雨|パチンコぎんのあめ|Pachinko Silver Rain|blade 2 8|0126|0.9
+panel box 0e1230 6a6c78
+paint 8890b0
+hours 10 23
+text iceblue 0 v 1.25 0 -1.75 lines=2 銀の雨
+text neon 10 h 0.38 0 3.45 seq=1 パチンコ
+art - 0 2 0 1.75 balls
+frame neon 20 1.84 7.84 0.2
+frame gold 21 1.7 7.7 0.18
+bulbs -0.98 -3.95 -0.98 3.95 30 3
+bulbs 0.98 3.95 0.98 -3.95 30 3
+cycle 1 3 0.6
+cycle 20 2 0.8
+fill 10 4 2
+wear 0.05
+
+sign mahjong_yoakashi|麻雀夜明かし|マージャンよあかし|Mahjong Till Dawn|blade 1 4.4|0126|1
+panel box 0c1e14 50584e
+paint 88a080
+hours 0 0
+text green 0 v 0.6 0 -0.8 夜明かし
+text neon 0 h 0.4 0 1.8 麻雀
+art - 0 0.72 0 1.05 tiles
+frame green 0 0.86 4.26 0.1
+cycle 1 3 1.8
+alt green>turquoise
+wear 0.4
+
+sign bowling_gorogoro|ボウリングごろごろ|ボウリングごろごろ|Bowling Goro-Goro (Rolling Thunder)|blade 2 7|0245|0.7
+panel box 101a34 6c7078
+paint a0b0c8
+hours 10 2
+text neon 0 v 0.95 0.3 -1.4 lines=2 ごろごろ
+text white 0 v 0.5 -0.55 -1.4 ボウリング
+art - 0 1.45 -0.12 1.75 bowling
+latin gold 0 script 0.45 0 2.75 Bowl
+frame argon 0 1.84 6.84 0.2
+cycle 1 5 2
+wear 0.05
+
+sign billiards_zogenoto|玉突象牙の塔|たまつきぞうげのとう|Billiards Ivory Tower|blade 1.1 4.8|0126|0.8
+panel box 0c1e18 545c54
+paint 90a890
+hours 12 1
+text white 0 v 0.62 0 -1.0 象牙の塔
+text green 0 h 0.43 0 2.0 玉突
+art - 0 0.9 0 1.0 billiards
+frame green 0 0.96 4.66 0.12
+cycle 1 2 1.2
+wear 0.25
+
+sign hotel_jusanbanme|ホテル十三番目の月|ホテルじゅうさんばんめのつき|Hotel Thirteenth Moon|blade 1.2 6.4|0124|0.8
+panel box 141428 585864
+paint a08850
+hours 0 0
+text argon 0 v 0.62 0 -1.15 十三番目の月
+latin neon 0 block 0.2 0 2.8 HOTEL
+text neon 0 h 0.32 0 2.35 ホテル
+art - 0 0.94 0 1.45 moon
+frame argon 0 1.06 6.26 0.14
+cycle 1 3 6
+wear 0.15
+
+sign ryokan_amayami|旅館雨やみ|りょかんあまやみ|Inn Amayami (Till the Rain Stops)|blade 0.95 3.8|12346|0.9
+panel box 1c1812 545048
+paint a09060
+hours 0 0
+text white 0 v 0.7 0 -0.55 雨やみ
+text gold 0 h 0.37 0 1.4 旅館
+frame gold 0 0.82 3.66 0.1
+wear 0.35
+
+sign shichi_hitomazu|質ひとまず|しちひとまず|Pawnshop For Now|blade 0.95 4|0126|1
+panel box 0e1c30 50585e
+paint b0b8c0
+hours 0 0
+text white 0 v 0.56 0 -0.75 ひとまず
+text neon 0 h 0.5 0 1.32 質
+art neon 0 0.78 0 1.32 ring
+frame white 0 0.82 3.86 0.1
+wear 0.3
+
+sign asayake_shoji|朝焼商事|あさやけしょうじ|Asayake Trading (Dawn Loans)|blade 1.1 5|2|0.6
+panel box 14100e 4c4640
+paint a05028
+hours 0 0
+text neon 0 v 0.82 0 -0.7 朝焼商事
+text gold 0 h 0.42 0 2.1 金融
+art - 0 0.72 0 1.5 sunrise
+frame neon 0 0.96 4.86 0.12
+cycle 1 2 2
+wear 0.5
+
+sign cinema_gentoza|映画幻燈座|えいがげんとうざ|Gentoza Cinema (Magic Lantern)|blade 2 8.4|0126|0.7
+panel box 281014 78603c
+paint d0a848
+hours 10 23.5
+text gold 0 v 1.4 0 -1.75 lines=2 幻燈座
+text neon 0 h 0.72 0 3.4 lines=2 映画
+art - 0 1.35 -0.1 1.75 projector
+bulbs -0.94 -4.1 -0.94 4.1 34 3
+bulbs 0.94 4.1 0.94 -4.1 34 3
+bulbs -0.82 4.1 0.82 4.1 9 3
+bulbs 0.82 -4.1 -0.82 -4.1 9 3
+cycle 1 2 0.4
+wear 0.05
+
+sign yose_akubitei|寄席あくび亭|よせあくびてい|Yawn Hall (Rakugo Theatre)|blade 1.1 4.6|016|0.7
+panel box 241c10 605848
+paint c0a868
+hours 12 21.5
+text gold 0 v 0.62 0 -0.8 あくび亭
+text neon 0 h 0.43 0 1.88 寄席
+art - 0 0.8 0 1.1 fan
+frame neon 0 0.96 4.46 0.12
+wear 0.1
+
+# --- Over the shopfronts ---
+
+sign shimi_books|紙魚の巣書房|しみのすしょぼう|Bookworm's Nest Books|fascia 5.2 1.1|0126|0.8
+panel board 1a120a 4a3a24
+paint c0a060
+hours 9 21
+text gold 0 r 0.72 0 0 紙魚の巣書房
+frame gold 0 5 0.94 0.1
+wear 0.2
+
+sign tailor_nimaime|テーラー二枚目|テーラーにまいめ|Tailor Nimaime (The Handsome Lead)|fascia 5.4 1.2|01|1
+panel board 14161e 5c5c60
+paint a0a0b0
+hours 10 21
+text white 0 h 0.76 1.2 0 二枚目
+text neon 0 h 0.36 -0.8 0 テーラー
+art - 0 0.6 -2.05 0 bowtie
+frame iceblue 0 5.2 1.02 0.1
+wear 0.05
+
+sign amagaeru_umbrellas|雨蛙傘店|あまがえるかさてん|Tree Frog Umbrellas|fascia 4.8 1.3|01246|0.9
+panel board 0c2018 586058
+paint 70a088
+hours 9 20.5
+text green 0 h 0.82 0.45 0 雨蛙傘店
+art - 0 0.8 -1.75 -0.08 umbrella
+frame turquoise 0 4.6 1.12 0.1
+cycle 1 2 3
+wear 0.1
+
+sign tobasare_hats|飛ばされ帽子店|とばされぼうしてん|Blown-Off Hat Shop|fascia 6 1.3|016|0.9
+panel board 201408 5c5444
+paint c09848
+hours 10 20.5
+text gold 0 h 0.62 0.55 0 飛ばされ帽子店
+art - 0 0.92 -2.3 0 flyinghat
+frame neon 0 5.8 1.12 0.1
+cycle 1 3 1.8
+wear 0.1
+
+sign oboro_glasses|おぼろ眼鏡|おぼろめがね|Hazy Moon Spectacles|fascia 5.2 1.2|0126|1
+panel board 101824 585e64
+paint 98a8b8
+hours 9 20.5
+text iceblue 0 h 0.72 0.55 0 おぼろ眼鏡
+art - 0 0.8 -1.9 -0.05 spectacles
+frame argon 0 5 1.02 0.1
+blink 1 4 0 0.9
+wear 0.1
+
+sign ama_pearls|真珠海女の涙|しんじゅあまのなみだ|Diver's Tear Pearls|fascia 5.4 1.2|0|0.9
+panel board 0c1a28 7c8488
+paint b8c4cc
+hours 10 21
+text white 0 h 0.72 1.0 0 海女の涙
+text pink 0 h 0.44 -0.98 0 真珠
+art - 0 0.8 -2.0 -0.03 pearl
+frame iceblue 0 5.2 1.02 0.1
+blink 1 2 0 0.35
+
+sign chikokudo_watches|遅刻堂|ちこくどう|Chikokudo Watches (House of Lateness)|fascia 4.2 1.3|0126|1
+panel board 1c1408 68603c
+paint c8a848
+hours 9 21
+text gold 0 h 0.86 0.45 0 lines=2 遅刻堂
+art - 0 0.95 -1.4 0 pocketwatch
+frame neon 0 4 1.12 0.1
+cycle 1 2 2
+wear 0.05
+
+sign onsado_music|楽器音叉堂|がっきおんさどう|Tuning Fork Musical Instruments|fascia 4.8 1.2|016|0.8
+panel board 101420 585c64
+paint 90a0b8
+hours 10 21
+text argon 0 h 0.74 0.95 0 音叉堂
+text gold 0 h 0.42 -0.75 0 楽器
+art - 0 0.85 -1.75 0 tuningfork
+frame argon 0 4.6 1.02 0.1
+fill 1 2 1.2
+wear 0.1
+
+sign haritobi_records|レコード針とび|レコードはりとび|Skipping Needle Records|fascia 5.4 1.2|0126|0.9
+panel board 180c14 58484c
+paint b05060
+hours 11 22
+text neon 0 h 0.76 1.3 0 針とび
+text turquoise 0 h 0.38 -0.7 0 レコード
+art - 0 0.82 -2.05 0 record
+frame neon 0 5.2 1.02 0.1
+blink 1 1.8 0 0.8
+blink 2 1.8 0.8 1
+wear 0.15
+
+sign nigamushi_pharmacy|苦虫薬局|にがむしやっきょく|Bitter Face Pharmacy|fascia 4.8 1.3|012346|1
+panel board 0c2014 5c645c
+paint 90b088
+hours 8 23
+text green 0 h 0.82 0.45 0 苦虫薬局
+art - 0 0.88 -1.8 0 mortar
+frame white 0 4.6 1.12 0.1
+cycle 1 2 1
+wear 0.1
+
+sign kakihachinen_fruit|果物柿八年|くだものかきはちねん|Kakihachinen Fruit (Eight Years to a Persimmon)|fascia 4.8 1.3|01346|0.9
+panel board 24100a 605448
+paint c87038
+hours 8 22
+text neon 0 h 0.8 0.95 0 柿八年
+text green 0 h 0.44 -0.8 0 果物
+art - 0 0.8 -1.8 -0.05 persimmon
+frame green 0 4.6 1.12 0.1
+wear 0.1
+
+sign tanabota_sweets|和菓子棚ぼた|わがしたなぼた|Tanabota Sweets (Windfall)|fascia 5 1.3|0146|0.9
+panel board 1c0e1c 60505c
+paint b088a8
+hours 9 20.5
+text purple 0 h 0.8 1.1 0 棚ぼた
+text gold 0 h 0.36 -0.75 0 和菓子
+art - 0 0.78 -1.85 -0.05 botamochi
+frame pink 0 4.8 1.12 0.1
+cycle 1 2 1.6
+wear 0.1
+
+sign zenmai_toys|玩具ぜんまい屋|がんぐぜんまいや|Clockwork Toys|fascia 6 1.3|016|0.8
+panel board 141c30 60646c
+paint d0a040
+hours 10 21
+text gold 0 h 0.72 1.0 0 ぜんまい屋
+text neon 0 h 0.42 -1.35 0 玩具
+art - 0 0.85 -2.35 0.08 windup
+frame turquoise 0 5.8 1.12 0.1
+cycle 1 2 0.5
+wear 0.05
+
+sign suigan_liquor|酔眼酒店|すいがんさけてん|Bleary Eye Liquors|fascia 4.8 1.3|012356|1
+panel board 0e1624 545a60
+paint 90a0b8
+hours 9 24
+text argon 0 h 0.82 0.45 0 酔眼酒店
+art - 0 0.88 -1.8 0 sake
+frame neon 0 4.6 1.12 0.1
+cycle 1 2 1.4
+alt argon>green
+wear 0.3
+
+sign neguse_barber|理髪寝ぐせ|りはつねぐせ|Bed Hair Barber|fascia 4.6 1.2|012346|1
+panel board 0e1c2c 646c70
+paint b8c0c8
+hours 9 20.5
+text iceblue 0 h 0.76 0.95 0 寝ぐせ
+text neon 0 h 0.42 -0.75 0 理髪
+art - 0 0.8 -1.75 0 scissors
+frame neon 0 4.4 1.02 0.1
+cycle 1 2 0.8
+wear 0.15
+
+sign migihidari_shoes|右左靴店|みぎひだりくつてん|Right-Left Shoes|fascia 4.6 1.2|0126|0.9
+panel board 20140a 5c5444
+paint b89050
+hours 10 21
+text gold 0 h 0.78 0.45 0 右左靴店
+art - 0 0.8 -1.7 -0.03 shoes
+frame gold 0 4.4 1.02 0.1
+cycle 1 2 1
+wear 0.1
+
+sign kogeme_bakery|パン焦げ目|パンこげめ|Scorch Mark Bakery|fascia 4.6 1.2|01346|0.9
+panel board 24140a 5c5040
+paint c89850
+hours 7 21
+text gold 0 h 0.76 0.95 0 焦げ目
+text neon 0 h 0.44 -0.75 0 パン
+art - 0 0.8 -1.7 0 loaf
+frame gold 0 4.4 1.02 0.1
+blink 1 2.4 0 0.6
+wear 0.15
+
+sign ichibandensha|食堂一番電車|しょくどういちばんでんしゃ|First Tram Diner|fascia 5.6 1.3|12356|1
+panel board 0e2014 565e56
+paint a8b088
+hours 0 0
+text green 0 h 0.78 0.95 0 一番電車
+text neon 0 h 0.44 -1.15 0 食堂
+art - 0 0.8 -2.15 -0.05 tram
+frame gold 0 5.4 1.12 0.1
+blink 1 2 0 0.12
+wear 0.3
+
+sign shike_fisheries|時化水産|しけすいさん|Rough Sea Fisheries|fascia 5.2 1.4|35|1.2
+panel board 0c1826 50585e
+paint a0b0c0
+hours 0 0
+text argon 0 h 0.86 0.6 0 lines=2 時化水産
+art - 0 1.0 -1.8 0.03 tuna
+frame argon 0 5 1.22 0.1
+cycle 1 2 1.6
+wear 0.3
+
+sign ganpeki_warehouse|岸壁倉庫|がんぺきそうこ|Quayside Warehousing|fascia 6.4 1.6|5|1.4
+panel open 1c1c1c 5c5048
+paint c0c0b8
+hours 0 0
+text neon 0 h 1.15 0.75 0 lines=2 岸壁倉庫
+art - 0 1.3 -2.35 0 crane
+cycle 1 2 4
+wear 0.4
+
+sign shizumiikari|船具沈み錨|せんぐしずみいかり|Sunken Anchor Ship Chandlers|fascia 4.8 1.3|35|1.2
+panel board 101a22 50565a
+paint a0a8b0
+hours 0 0
+text white 0 h 0.78 0.95 0 沈み錨
+text neon 0 h 0.42 -0.75 0 船具
+art - 0 0.9 -1.75 0 anchor
+frame argon 0 4.6 1.12 0.1
+wear 0.4
+
+sign kissa_nebusoku|喫茶寝不足|きっさねぶそく|Coffee Shop Short on Sleep|fascia 4.8 1.2|235|1
+panel board 1c120c 544c44
+paint b08850
+hours 0 0
+text gold 0 h 0.76 0.95 0 寝不足
+text turquoise 0 h 0.42 -0.75 0 喫茶
+art - 0 0.8 -1.8 0 coffee
+frame gold 0 4.6 1.02 0.1
+cycle 1 2 1.8
+wear 0.3
+
+# --- The ship's own ---
+
+sign launch_pier|ランチのりば|ランチのりば|Launch to the S.S. Bellwether|fascia 5.8 1.8|5|0
+panel board 0c1c30 787c80
+paint d0b060
+hours 0 0
+text neon 0 h 0.72 0.45 0.25 lines=2 ランチのりば
+latin gold 0 roman 0.26 0.45 -0.45 S.S. BELLWETHER
+art iceblue 0 0.8 -2.2 0 anchor
+frame gold 0 5.5 1.5 0.15
+bulbs -2.8 0.82 2.8 0.82 20 4
+bulbs 2.8 -0.82 -2.8 -0.82 20 4
+
+sign fathom_club|深淵倶楽部|しんえんくらぶ|The Fathom Club|window 2.6 1.1|5|0
+panel board 081820 a08848
+paint a08040
+hours 0 0
+latin turquoise 0 script 0.27 0 0.17 Fathom Club
+text gold 0 h 0.24 0 -0.32 深淵倶楽部
+frame gold 0 2.48 0.98 0.12
+
+# --- Small signs any street has: what they say, not who they are ---
+
+sign w_sake|酒|さけ|Sake|window 0.6 0.6|0123456|3
+paint 802818
+hours 9 1
+text neon 0 h 0.5 0 0 酒
+alt neon>argon
+wear 0.3
+
+sign w_beer|ビール|ビール|Beer|window 1.1 0.45|0123456|3
+paint a07020
+hours 11 1
+text gold 0 h 0.34 0 0 ビール
+alt gold>neon
+wear 0.25
+
+sign w_coffee|コーヒー|コーヒー|Coffee|window 1.3 0.8|01236|2.5
+paint 306860
+hours 7 24
+text turquoise 0 h 0.3 0 -0.22 コーヒー
+art - 0 0.42 0 0.16 coffee
+cycle 1 2 1.6
+alt turquoise>gold
+wear 0.2
+
+sign w_open|営業中|えいぎょうちゅう|Open for Business|window 1.1 0.45|0123456|3
+paint 802818
+hours 10 2
+text neon 0 h 0.33 0 0 営業中
+alt neon>green
+alt neon>pink
+wear 0.3
+
+sign w_tobacco|たばこ|たばこ|Tobacco|blade 0.5 1.5|0123456|3
+panel box 7a1410 50504c
+paint e0d8c0
+hours 7 23
+text white 0 v 0.4 0 0 たばこ
+wear 0.2
+
+sign w_ice|氷|こおり|Shaved Ice|window 0.6 0.6|01346|1.5
+paint 405888
+hours 10 23
+text argon 0 h 0.36 0 0 氷
+frame neon 0 0.56 0.56 0.28
+wear 0.2
+
+sign w_bath|ゆ|ゆ|Public Bath|blade 0.9 1.7|12346|1.5
+panel box 0e1c34 50585c
+paint c0c8d0
+hours 15 24
+text white 0 h 0.7 0 -0.35 lines=2 ゆ
+art - 0 0.55 0 0.42 ofuro
+blink 1 2 0 0.6
+wear 0.2
+
+sign w_pawn|質|しち|Pawnbroker|blade 0.8 0.8|0126|1.5
+panel box 0c1a2c 50585c
+paint c0c8d0
+hours 0 0
+text neon 0 h 0.42 0 0 質
+art white 0 0.7 0 0 ring
+wear 0.3
+
+sign w_exchange|景品交換|けいひんこうかん|Prizes Exchanged|window 1.5 0.45|0126|1
+paint 805818
+hours 10 23.5
+text gold 0 h 0.34 0 0 景品交換
+wear 0.4
+
+sign w_vacancy|空室あり|くうしつあり|Rooms Free|window 1.4 0.42|1246|1.2
+paint 305888
+hours 0 0
+text argon 1 h 0.31 0 0 空室あり
+blink 1 3 0 0.8
+wear 0.4
+
+sign w_allnight|深夜営業|しんやえいぎょう|Open All Night|blade 0.6 2.4|01236|1.5
+panel box 101428 4c5058
+paint a0a8c0
+hours 18 6
+text pink 0 v 0.46 0 0 深夜営業
+frame argon 0 0.5 2.3 0.06
+alt pink>neon argon>gold
+wear 0.35
+
+sign w_ramen|ラーメン|ラーメン|Ramen|blade 0.6 2.4|12356|2
+panel box 2c0c0a 5c4c44
+paint d8b050
+hours 17 4
+text neon 0 v 0.46 0 0 ラーメン
+frame gold 0 0.5 2.3 0.06
+wear 0.35
+
+sign w_sushi|すし|すし|Sushi|blade 0.7 1.5|01236|2
+panel box 0c1828 50585c
+paint b8c0c8
+hours 11 1
+text argon 0 v 0.58 0 0 すし
+alt argon>white
+wear 0.2
+
+sign w_drugs|薬|くすり|Medicine|blade 0.8 0.8|0123456|2
+panel box 0c2212 58625a
+paint c0d0b8
+hours 8 23
+text green 0 h 0.48 0 0 薬
+frame green 0 0.7 0.7 0.08
+wear 0.15
+
+sign w_bar|バー|バー|Bar|window 0.9 0.55|0126|2.5
+paint 784060
+hours 18 4
+latin pink 0 script 0.3 -0.08 0 Bar
+art pink 0 0.12 0.34 0.12 ring
+alt pink>argon
+alt pink>turquoise
+wear 0.35
+
+sign w_entrance|入口|いりぐち|Way In|window 1.2 0.45|0126|1.5
+paint 802818
+hours 17 3
+text neon 0 h 0.32 -0.2 0 入口
+art - 0 0.3 0.42 0 arrow
+cycle 1 3 0.9
+wear 0.2
+
+sign w_telephone|電話|でんわ|Telephone|window 0.8 0.42|0123456|1.5
+paint 306848
+hours 0 0
+text green 0 h 0.34 0 0 電話
+wear 0.2
+
+sign w_parking|駐車場|ちゅうしゃじょう|Parking|blade 0.7 2|012|1
+panel box 0e1a38 585c60
+paint c0c8d0
+hours 0 0
+text white 0 v 0.52 0 0 駐車場
+frame argon 0 0.6 1.9 0.06
+wear 0.2
