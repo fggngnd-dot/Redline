@@ -63,11 +63,26 @@ public:
     // One map texel from the weather at a place (also used by tests).
     static uint32_t texelFor(const WeatherHere& w);
 
+    // Evening (and morning) banks: on some fair days, while the sun is low, heavy banks
+    // of towering cumulus build low over the water and the country round the island, a
+    // wall of cloud behind the skyline lit gold by the low sun. 0 none .. 1 full.
+    // From the time (s, which days), the sun's height (sine) and the cover overhead.
+    // The light on the cloud tops (Environment::cloudSun) from the sun's strength above the
+    // weather; by night the moon's, lower the lower it is.
+    static float cloudSunFor(float sunAbove, const redline::Environment& env);
+    static float bankAmount(float time, float sunHeight, float coverHere);
+    // A texel with the banks added at world xz p (`halfSize` = the island's half size).
+    static uint32_t withBanks(uint32_t texel, glm::vec2 p, float halfSize, float banks);
+    // --cloud-banks A: force the banks (A >= 0) instead of the weather choosing.
+    float forcedBanks = -1.0f;
+    float banks() const { return m_banks; }
+
 private:
     redline::clouds::CloudMap m_map, m_building;
     redline::clouds::Sky m_sky;
     glm::vec2 m_range{0.0f};
     int m_nextRow = 0;
+    float m_banks = 0.0f;
 };
 
 } // namespace sandbox::weather

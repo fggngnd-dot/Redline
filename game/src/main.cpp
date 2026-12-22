@@ -866,6 +866,7 @@ struct Options {
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f; // screenshots: force the northern lights / cloud cover
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
@@ -1340,6 +1341,8 @@ Options parseOptions(int argc, char** argv)
             o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
             o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cloud-banks") && i + 1 < argc) {
+            o.cloudBanks = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--into-cloud")) {
             o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
@@ -11263,10 +11266,14 @@ int run(int argc, char** argv, bool timeTravel)
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                     // Volumetric clouds (clouds C1): the weather map follows the storm cells;
                     // --clouds forces one cover everywhere instead.
-                    if (opt.cloudCover >= 0.0f)
+                    if (opt.cloudCover >= 0.0f) {
                         sim.clouds().clear(renderer);
-                    else
+                        frameEnv.cloudSun = sandbox::weather::CloudSky::cloudSunFor(sunAbove, frameEnv);
+                    }
+                    else {
+                        sim.clouds().forcedBanks = opt.cloudBanks;
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                    }
                     if (opt.cirrus >= 0.0f)
                         frameEnv.cloudCirrus = opt.cirrus; // --cirrus A
                 } else {

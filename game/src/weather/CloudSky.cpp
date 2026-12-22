@@ -32,7 +32,53 @@ float CloudSky::cirrusAmount(float time, float storms, float coverHere)
     return c * (1.0f - 0.8f * std::clamp((coverHere - 0.7f) / 0.3f, 0.0f, 1.0f)); // hidden above an overcast
 }
 
-constexpr float kCityGlow = 0.006f; // tuned by eye on the night skyline shot (lower since the darker night exposure)
+float CloudSky::cloudSunFor(float sunAbove, const redline::Environment& env)
+{
+    // By night the "sun" is the moon (its phase is already in sunAbove). A low moon shines
+    // through far more air, dimmed and reddened, so clouds lit by a just-risen moon shouldn't
+    // glow pale against the dark sky: its light on the clouds goes with its height.
+    const float night = std::clamp(env.nightLights, 0.0f, 1.0f);
+    const float high = std::clamp((env.sunDirection.y - 0.05f) / 0.55f, 0.0f, 1.0f);
+    return sunAbove * (1.0f - night + night * 0.6f * (0.3f + 0.7f * high * high * (3.0f - 2.0f * high)));
+}
+
+float CloudSky::bankAmount(float time, float sunHeight, float coverHere)
+{
+    // Some days only (a slow swell, out of step with the cirrus one): roughly one evening in three.
+    const float swell = 0.5f + 0.35f * std::sin(time * 3.1e-5f + 2.2f) + 0.15f * std::sin(time * 1.1e-5f + 0.4f);
+    const float day = std::clamp((swell - 0.62f) * 4.0f, 0.0f, 1.0f);
+    // While the sun is low (from ~15 degrees up to just after it sets).
+    auto smooth = [](float a, float b, float x) {
+        const float k = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return k * k * (3.0f - 2.0f * k);
+    };
+    const float low = smooth(-0.06f, 0.0f, sunHeight) * (1.0f - smooth(0.18f, 0.3f, sunHeight));
+    // Fair days only: under an overcast or a storm there is nothing to see them against.
+    return day * low * (1.0f - smooth(0.5f, 0.8f, coverHere));
+}
+
+uint32_t CloudSky::withBanks(uint32_t texel, glm::vec2 p, float halfSize, float banks)
+{
+    if (banks <= 0.0f)
+        return texel;
+    using namespace redline::clouds;
+    float cover = float(texel & 255u) / 255.0f, type = float((texel >> 8) & 255u) / 255.0f;
+    float base = float((texel >> 16) & 255u) / 255.0f;
+    const float water = float((texel >> 24) & 255u) / 255.0f;
+    if (water > 0.3f)
+        return texel; // a storm keeps its own look
+    // Round the island, past the coast: low on the horizon from anywhere in town.
+    const float r = glm::length(p);
+    const float w = banks * std::clamp((r - 0.7f * halfSize) / (0.35f * halfSize), 0.0f, 1.0f);
+    if (w <= 0.0f)
+        return texel;
+    cover = std::max(cover, cover + (0.8f - cover) * w);
+    type = std::max(type, type + (0.62f - type) * w); // towering cumulus, not anvils
+    base = base + ((700.0f - kLowestBase) / (kHighestBase - kLowestBase) - base) * w;
+    return packTexel(cover, type, base, water);
+}
+
+constexpr float kCityGlow = 0.003f; // tuned by eye on the night skyline shot (lower since the darker night exposure)
 
 void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec3 camera, float halfSize, float dt, float time, float sunAbove,
                       redline::Renderer& renderer, redline::Environment& env)
@@ -46,7 +92,7 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
     m_sky.drift = glm::mod(m_sky.drift + 1.0e6f, redline::clouds::kPlacementTile * 64.0f) - 1.0e6f; // stays precise
     m_sky.time = time;
     env.cloudDrift = m_sky.drift;
-    env.cloudSun = sunAbove;
+    env.cloudSun = cloudSunFor(sunAbove, env);
     // Night: the city's street and window light (warm sodium mixed with white LED) bounces off
     // the cloud base. Snow on the ground bounces far more of it back up: measured overcast
     // skyglow over a snowy suburb was ~33x the snowless overcast, and warmer (2600 K -> 2300 K;
@@ -75,6 +121,7 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
             }
         env.cloudCirrus = cirrusAmount(m_sky.time, storms, here.cloudCover);
     }
+    m_banks = forcedBanks >= 0.0f ? std::clamp(forcedBanks, 0.0f, 1.0f) : bankAmount(m_sky.time, sunAbove > 0.0f ? env.sunDirection.y : -1.0f, here.cloudCover);
 
     if (!renderer.volumetricClouds && m_map.valid())
         return; // keep answering questions with the last map; nothing to draw
@@ -92,7 +139,7 @@ void CloudSky::update(const WeatherSystem& wx, const WeatherHere& here, glm::vec
         const float z = m_building.origin.y + (float(m_nextRow) + 0.5f) * cell;
         for (int x = 0; x < kMapSize; ++x) {
             const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, z);
-            const uint32_t t = texelFor(wx.at(p));
+            const uint32_t t = withBanks(texelFor(wx.at(p)), glm::vec2(p.x, p.z), halfSize, m_banks);
             std::memcpy(&m_building.rgba[(size_t(m_nextRow) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     }
@@ -115,7 +162,7 @@ void CloudSky::buildAll(const WeatherSystem& wx, float halfSize)
     for (int z = 0; z < kMapSize; ++z)
         for (int x = 0; x < kMapSize; ++x) {
             const glm::vec3 p(m_building.origin.x + (float(x) + 0.5f) * cell, 0.0f, m_building.origin.y + (float(z) + 0.5f) * cell);
-            const uint32_t t = texelFor(wx.at(p));
+            const uint32_t t = withBanks(texelFor(wx.at(p)), glm::vec2(p.x, p.z), halfSize, m_banks);
             std::memcpy(&m_building.rgba[(size_t(z) * kMapSize + size_t(x)) * 4], &t, 4);
         }
     m_map = m_building;
