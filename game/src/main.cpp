@@ -87,6 +87,7 @@
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
+#include "ui/LoadingScreen.h"
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
@@ -782,7 +783,9 @@ struct Options {
     bool oneOffRow = false; // --one-offs: a car show, only The Collection's cars
     bool customRow = false; // --custom-cars: the same, only the custom cars
     bool oneOffOpen = false; // --open-up: with every door, hood and trunk open
-    float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
+    float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f;
+    bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    int cloudQuality = 1;          // --cloud-quality 0-3: march steps 48/72/110/160 // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
     glm::vec3 windVector{0.0f};
@@ -1220,6 +1223,12 @@ Options parseOptions(int argc, char** argv)
             o.aurora = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
             o.cloudCover = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
+            o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-clouds")) {
+            o.volumetricClouds = false;
+        } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
+            o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--one-offs")) {
@@ -2126,6 +2135,12 @@ int run(int argc, char** argv, bool timeTravel)
     redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
+    // The loading screen, from the first moment: the start takes a while
+    // (textures, the island, the people, the cars, the streets around Teo),
+    // and a window that shows nothing reads as a game that won't start.
+    // (Test runs skip it: their frames are counted, and a software renderer takes seconds a frame.)
+    sandbox::ui::LoadingScreen loading(window, renderer, !testRun);
+    loading.stage("Starting up", 0.02f);
     const char* apiName = redline::graphicsApiName(renderer.api());
     // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).
     sandbox::LiveStats liveStats;
@@ -2167,6 +2182,7 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Photo-scanned surface textures (downloaded at configure time; see
     // assets/CREDITS.md). They must be registered before any chunk is built.
+    loading.stage("Textures, trees and skin", 0.05f);
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
     if (timeTravel)
@@ -2248,6 +2264,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::Fireworks fireworks;  // seasons S12: the lakefront shows and the neighbourhoods' own
     sandbox::weather::FireworksView fireworksView;
 
+    loading.stage("Building Kaskaw", 0.22f);
     uint64_t seed = opt.seed;
     // The time travel game's dash, coils and fuel (null: the crime game).
     std::unique_ptr<sandbox::timetravel::TimeTravelGame> tt;
@@ -2292,6 +2309,7 @@ int run(int argc, char** argv, bool timeTravel)
     LoadedWorld world = makeWorld(town, seed, worldYear, worldEra.second);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
+    loading.stage("The city, the lake and the weather", 0.32f);
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
@@ -2438,11 +2456,13 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // (After the date and weather are set, so they dress for them.)
     if (opt.people || !opt.lineup.empty()) {
+        loading.stage("The people of Shy Town", 0.45f);
         if (tt)
             sandbox::setDressYear(world.world->settings().year);
         crowd.load(sim.pedestrians(), dressTierNow());
         dressedDay = int(sim.weather().dayOfYear());
     }
+    loading.stage("Teo, his gear and the HUD", 0.6f);
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
     if (seaPending) {
@@ -2726,6 +2746,7 @@ int run(int argc, char** argv, bool timeTravel)
             cm.glass = std::make_unique<redline::Mesh>(m.glass);
         return cm;
     };
+    loading.stage("The cars", 0.7f);
     {
         const auto t0 = std::chrono::steady_clock::now();
         size_t triangles = 0;
@@ -2851,6 +2872,8 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
+    renderer.volumetricClouds = opt.volumetricClouds;
+    renderer.cloudQuality = opt.cloudQuality;
     renderer.debugView = opt.pbrRange ? 1 : 0;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -3045,6 +3068,7 @@ int run(int argc, char** argv, bool timeTravel)
         if (!tt) // the crime story stays in the crime game
             missions->load(redline::assetPath("missions"));
     };
+    loading.stage("Places, shops and missions", 0.76f);
     makePlaces();
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
@@ -4598,6 +4622,10 @@ int run(int argc, char** argv, bool timeTravel)
             });
             dev.addToggle("STRESS TESTS", "Instanced drawing", "Draws every copy of a mesh in one call. Turn off to compare draw calls and frame time.",
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
+            dev.addToggle("STRESS TESTS", "Volumetric clouds", "The ray-marched 3D clouds and their shadow map. Off = the old flat cloud layer (to compare frame times).",
+                          [&] { return renderer.volumetricClouds; }, [&](bool v) { renderer.volumetricClouds = v; });
+            dev.addToggle("STRESS TESTS", "Clouds: high quality", "More march steps through the clouds (110 vs 72): smoother edges, costs more GPU time.",
+                          [&] { return renderer.cloudQuality >= 2; }, [&](bool v) { renderer.cloudQuality = v ? 2 : 1; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
@@ -5056,7 +5084,12 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Load what's around the camera before the first frame (only at startup
     // and when teleporting; moving around never waits).
+    loading.stage("The streets around you", 0.82f);
+    streamer.whilePreloading = [&loading](float ready) { loading.during(ready, 0.99f); };
     streamer.preload(flying ? camera.position : sim.player().focus(), 500.0f);
+    streamer.whilePreloading = nullptr; // later preloads (teleports, saves) are short and mid-game
+    loading.stage("Ready", 1.0f);
+    loading.finish();
 
     redline::log::info("Click in the window to look around. WASD to move, Shift to sprint, Space to jump, R to ragdoll, "
                        "V for the fly camera, Esc to release the mouse. Hunting: E to skin and trade, hold C for the hunter's eye.");
@@ -7166,7 +7199,7 @@ int run(int argc, char** argv, bool timeTravel)
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
-            sim.services().setDispatchDesk(places->dispatchDesk(sim));
+            { redline::profile::Scope s("sim: dispatch desk"); sim.services().setDispatchDesk(places->dispatchDesk(sim)); }
             { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
             { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
             { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
@@ -7177,7 +7210,7 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
                     lastSlowNote = now;
                     std::string what;
-                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                    for (const redline::profile::Section& s : redline::profile::thisFrame())
                         if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
                             what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
                     redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
@@ -9748,6 +9781,8 @@ int run(int argc, char** argv, bool timeTravel)
                         sim.clouds().clear(renderer);
                     else
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                    if (opt.cirrus >= 0.0f)
+                        frameEnv.cloudCirrus = opt.cirrus; // --cirrus A
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }

@@ -25,3 +25,5 @@ green-river | The St. Patrick's parade Saturday: the river through the Loop dyed
 fireworks | The Fourth of July show over the lake, seen from the pier | --date 07-04 --hour 21.9 --fireworks 40 --fly-at 0 --camera 1560 14 -700 110 20
 clouds-shadows | Cloud shadows sweeping over the city: one shared cloud shadow map darkens the ground, the fog and the sky light | --fly-at 0 --camera 0 2600 3000 52 -12 --time 0
 clouds-night-glow | Night over Shy Town: the city's sodium and LED light glows on the cloud bases | --fly-at 0 --camera 700 120 1500 20 12 --time 3
+clouds-cirrus | Cirrus streaks at 9 km above the fair-weather cumulus: three cloud layers in one sky | --fly-at 0 --camera 700 40 1500 20 30 --time 0 --cirrus 0.7
+clouds-stratocumulus-dusk | A winter stratocumulus deck over Shy Town at dusk, rolls and cells lit from below by the setting sun | --weather overcast --date 01-15 --hour 16.8 --fly-at 0 --camera 700 420 1500 20 0

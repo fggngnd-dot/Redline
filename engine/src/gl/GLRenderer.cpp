@@ -395,7 +395,7 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     m_cloudShader->set("uCloudMapInfo", glm::vec4(map.origin, map.extent, 1.0f / float(out.width)));
     const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
     m_cloudShader->set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u)));
-    m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, 0.0f));
+    m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, env.cloudCirrus));
     static const float kSteps[4] = {48.0f, 72.0f, 110.0f, 160.0f};
     m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
