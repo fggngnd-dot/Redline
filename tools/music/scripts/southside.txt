@@ -1,0 +1,87 @@
+# Southside Static 96.3 FM. Hosts: Lil Static (A) and MC Overdue (B), best friends who argue about everything.
+cast = Lil Static, man, fast, joking
+cast.A = Lil Static, man, fast, joking
+cast.B = MC Overdue, man, laid back, always late with the comeback
+sting = @rd6_kit 36 38 42
+
+== id
+A: Southside Static!
+B: Ninety-six three.
+A: Shy Town's hip-hop.
+== id
+B: You're tuned to Southside Static, ninety-six point three. Turn it up or get out the car.
+== id
+A: Ninety-six three. Southside Static. Interference you can dance to.
+== id
+B: Southside Static. If your speakers ain't rattling, check your speakers.
+
+== link general
+A: Yo, it's your boy Lil Static.
+B: And MC Overdue, late as always.
+A: Bro, you were forty minutes late today.
+B: That's on time for me. That's the brand.
+== link general
+B: Real talk, who keeps leaving a scooter in front of the studio?
+A: That's mine.
+B: It's parked in the handicap spot, man.
+A: It's a scooter, it can't read.
+== link general
+A: Shout out to everybody on the Southside, the West Side, the ones on the Blue Line with no headphones.
+B: Get headphones. Please. I'm begging you.
+== link general
+B: My landlord raised the rent again.
+A: How much?
+B: He said, a lot. Then he left. He didn't even say a number.
+A: That's a gangster.
+== link general
+A: We got the Southside Static mixtape contest coming up. Send your beats to the station.
+B: No ringtones. Last year somebody sent us a ringtone.
+A: It won though.
+B: It did win. It was hard.
+== link general
+B: You know what, I ain't been to the lake in like five years.
+A: You live two blocks from the lake.
+B: That's why. It ain't going nowhere.
+== link general
+A: Fun fact, there are more pothole complaints in Shy Town than there are potholes.
+B: That's not possible.
+A: People complain about the same one. Like a fan club.
+== link general
+B: Static, what's the best deep dish in the city?
+A: The one somebody else paid for.
+B: Facts.
+== link general
+A: Coming up, more heat than a radiator in a two-flat in January.
+B: Southside Static, don't touch that dial.
+
+== link time:morning
+A: Good morning, Shy Town.
+B: It's too early for this.
+A: It's eleven.
+B: Exactly.
+== link time:day
+B: Afternoon drive, Southside Static. Windows down, bass up, tickets pending.
+== link time:evening
+A: Evening, y'all. The block is out, the grills are on, and somebody's uncle is about to dance.
+B: It's always somebody's uncle.
+== link time:night
+B: Late night on ninety-six three. If you're still out, be safe. If you're at a red light, be quiet. Neighbors got work.
+
+== link weather:rain
+A: Raining out there.
+B: Good. My car needed a wash. It's a free wash. I'm calling it a free wash.
+== link weather:snow
+B: Snow on the ground, Southside. Shovel your walk. Then shovel your grandma's walk. Then get back in the car and listen to this.
+== link weather:storm
+A: Storm out there, lights flickering at the studio.
+B: If we cut out, it's not us, it's God.
+== link weather:fog
+A: Fog so heavy I can't see the Fears Tower.
+B: You can never see the Fears Tower from here.
+A: I can see it in my heart.
+
+== link intro:overdue
+B: My track. You're welcome.
+A: That's not your track.
+== link intro:corner_store
+A: Professor Loosie.

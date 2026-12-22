@@ -17,11 +17,18 @@ concurrency:
 
 jobs:
   windows:
-    name: Windows (MSVC, Direct3D 12 WARP)
+    # Three runners side by side, each with its own build (~15 min): the headless
+    # checks + crash reports, and the D3D12 frames in two halves. One runner did it
+    # all until 12-21, when the frames alone (~28 scenes at ~4 min on WARP) took
+    # ~2 h and the job ran into its cap; split, each part takes about 75 min.
+    name: Windows (MSVC, Direct3D 12 WARP, ${{ matrix.part }})
     runs-on: windows-latest
-    # Build ~13 min, checks ~25 (four at a time), D3D12 frames ~65 and growing, crash reports ~5;
-    # the cap leaves room for a slow runner and for checks other threads add.
-    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, frames-1, frames-2]
+    # Build ~15 min; checks ~50 (four at a time) + crash reports ~5; each frames half ~60.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -65,6 +72,7 @@ jobs:
         run: cmake --build out/build/x64-release -- -k 0
 
       - name: Headless checks
+        if: ${{ matrix.part == 'checks' }}
         shell: pwsh
         # Four at a time (the runner has 4 cores; ~48 min one by one, ~25 this
         # way: each check runs ~2x slower beside the others), longest first. Checks that time themselves (CPU budgets, build
@@ -73,12 +81,14 @@ jobs:
           $bin = (Resolve-Path "out/build/x64-release/bin").Path
           Push-Location $bin
           # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
-          # "moved on" window when it shared the runner on PR 213; alone it passes.)
+          # "moved on" window when it shared the runner on PR 213; alone it passes.
+          # DestructionChecks too: its "without a stall" step is held under 30 ms and
+          # measured 28 ms on main beside the other checks.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
-                     "RedlineCityServicesChecks")
+                     "RedlineCityServicesChecks", "RedlineDestructionChecks")
           $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
-                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
+                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
           $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
                         Sort-Object @{ Expression = { $i = $longFirst.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
@@ -106,9 +116,10 @@ jobs:
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
       - name: Direct3D 12 frames (WARP software renderer)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && startsWith(matrix.part, 'frames') }}
         shell: pwsh
         env:
+          FRAMES_PART: ${{ matrix.part }}
           REDLINE_D3D12_WARP: "1"
           REDLINE_FRAME_LOG: "1"
           REDLINE_REQUIRE_DXC: "1" # shaders must build as Shader Model 6 (DXC); no quiet fallback
@@ -123,11 +134,13 @@ jobs:
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "neon-wall-night-wet"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
+            @{ name = "neon-wall-local-exposure-map"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
             @{ name = "dlss-path-emulated"; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
             @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
             @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
+            @{ name = "on-foot-noon-pbr-range"; args = "--textures 512 --pbr-range --render-scale 0.67" }, # U6: PBR range check debug view (red/yellow/blue/magenta = implausible base colours)
             @{ name = "walk-up-demolished"; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
             @{ name = "walk-up-on-fire"; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
             @{ name = "cutscene-out"; args = "--textures 512 --mission out" }, # a cinematic shot: crane wide on Teo outside the jail, 2.39 bars, grain
@@ -145,7 +158,16 @@ jobs:
             @{ name = "street-crater"; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
             @{ name = "facade-blast"; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
             @{ name = "tower-fire"; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
+            @{ name = "skyscraper-collapse"; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
           )
+          # This runner's half: the on-foot-noon scenes stay together in frames-1 (they're
+          # compared with each other and benchmarked below); the rest alternate.
+          $half = if ($env:FRAMES_PART -eq "frames-2") { 1 } else { 0 }
+          $i = 0
+          $runs = @($runs | Where-Object {
+            if ($_.name -like "on-foot-noon*") { $half -eq 0 } else { ($i++ % 2) -eq $half }
+          })
+          Write-Host "$($env:FRAMES_PART): $($runs.Count) scenes: $(($runs | ForEach-Object { $_.name }) -join ', ')"
           $failed = @()
           Push-Location $bin
           foreach ($r in $runs) {
@@ -174,7 +196,10 @@ jobs:
             python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
             $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
           }
-          Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
+          # on-foot-noon runs only in frames-1: a missing path stops the script even with SilentlyContinue.
+          if (Test-Path "$shots\on-foot-noon.log") {
+            Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
+          }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
           # counters vs tools/perf/baseline.json (warnings only: WARP's frame
           # times say nothing about a real card).
@@ -191,7 +216,7 @@ jobs:
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
       - name: Crash reports (crash on purpose, check the report and minidump)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.part == 'checks' }}
         shell: pwsh
         env:
           REDLINE_D3D12_WARP: "1"
@@ -227,7 +252,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: windows-d3d12-frames
+          name: windows-${{ matrix.part }}
           path: |
             ci-shots/
             out/build/x64-release/bin/*.log

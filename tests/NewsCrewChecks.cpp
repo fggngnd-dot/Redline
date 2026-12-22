@@ -147,7 +147,7 @@ int main()
         for (int s = 0; s < int(NewsStation::Count); ++s)
             named = named && std::string(stationName(NewsStation(s))).size() > 4 && std::string(stationShort(NewsStation(s))).size() > 3;
         check(named, "the stations have names", named);
-        check(std::string(stationName(NewsStation::Wgnope9)) == "WGN-ope Channel 9", "Channel 9 is the station on the map", 1);
+        check(std::string(stationName(NewsStation::Wgnope9)) == "Channel 9 Shy Town", "Channel 9 is the station on the map", 1);
         const redline::MeshData heli = heli::newsBody({0.9f, 0.9f, 0.9f}, {0.1f, 0.1f, 0.4f}, {0.8f, 0.1f, 0.1f});
         check(heli.vertices.size() > 2000, "the news helicopter's body with its camera ball", double(heli.vertices.size()));
     }
@@ -266,7 +266,39 @@ int main()
         check(story, "the story's on the station's feed, with you in it", story);
     }
 
-    std::printf("FAUX 32's satellite truck:\n");
+    std::printf("The truck's shoved onto the reporter's mark between shots: they find another spot:\n");
+    freshScene(sim);
+    {
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        findHouseBlock(w, {me.x, me.z}, bx, bz);
+        const glm::vec2 corner = w.blockMin(bx, bz) + glm::vec2(1.2f);
+        sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+        run(sim, 2.0f);
+        const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f);
+        city.sendNewsVan(w, sim.traffic(), sim.pedestrians(), {mid.x, w.groundHeight(mid), mid.y}, "a house on fire", 0, 0);
+        const Crew* c = newsCrew(city);
+        const uint32_t id = c ? c->id : 0;
+        bool shoved = false, again = false;
+        run(sim, 480.0f, [&] {
+            const Crew* v = crewById(city, id);
+            if (!v || (v->phase == Crew::Phase::Leaving))
+                return true;
+            if (!shoved && v->liveShots == 1 && v->liveTime < 0.0f)
+                if (const TrafficAgent* a = sim.traffic().findAgent(v->agent); a && a->car) {
+                    // As a crash leaves it: along the kerb and up on the sidewalk, on the mark.
+                    a->car->vehicle->teleport({v->reporterSpot.x, a->car->current.position.y + 0.2f, v->reporterSpot.y},
+                                              a->car->current.rotation);
+                    shoved = true;
+                }
+            again = again || v->liveShots >= 2;
+            return again;
+        });
+        check(shoved, "the truck on the mark after the first live shot", shoved);
+        check(again, "they moved along the sidewalk and went live again", again);
+    }
+
+    std::printf("KTV 32's satellite truck:\n");
     freshScene(sim);
     {
         int bx = 0, bz = 0;

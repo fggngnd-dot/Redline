@@ -173,13 +173,13 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
         const bool onX = dz < 12.0f && world.roadAlongX(bx, lz); // a road running east-west
         const bool onZ = dx < 12.0f && world.roadAlongZ(lx, bz);
         if (onX && (!onZ || dz < dx))
-            m_here = services::streetAlongX(lz);
+            m_here = world.streetNameX(lz, bx);
         else if (onZ)
-            m_here = services::streetAlongZ(lx);
+            m_here = world.streetNameZ(lx, bz);
         else if (dz < dx && world.roadAlongX(bx, lz))
-            m_here = services::streetAlongX(lz);
+            m_here = world.streetNameX(lz, bx);
         else if (world.roadAlongZ(lx, bz))
-            m_here = services::streetAlongZ(lx);
+            m_here = world.streetNameZ(lx, bz);
         else
             m_here.clear();
         if (const District* d = world.districtAt(live.player))

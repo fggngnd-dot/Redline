@@ -114,12 +114,14 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.anti_aliasing", &s.antiAliasing);
     add("graphics.temporal_aa", &s.temporalAA);
     add("graphics.film_grain", &s.filmGrain);
+    add("graphics.film_highlights", &s.filmHighlights);
     add("graphics.motion_blur", &s.motionBlur);
     add("graphics.depth_of_field", &s.depthOfField);
     add("graphics.lens_effects", &s.lensEffects);
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
+    add("graphics.local_exposure", &s.localExposure);
     add("graphics.dlss", &s.dlss);
     add("graphics.frame_generation", &s.frameGeneration);
     add("graphics.reflex", &s.reflex);
@@ -129,11 +131,13 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("audio.effects", &s.effectsVolume);
     add("audio.dialogue", &s.dialogueVolume);
     add("audio.radio", &s.radioVolume);
+    add("audio.stations", &s.stationsVolume);
     add("audio.interface", &s.interfaceVolume);
     add("audio.mono", &s.monoAudio);
     add("audio.headphones", &s.headphones3D);
     add("audio.reverb", &s.reverbAmount);
     add("audio.score", &s.scoreInPlay);
+    add("audio.score_over_radio", &s.scoreOverRadio);
     add("audio.explore_music", &s.exploreMusic);
     add("controls.mouse_sensitivity", &s.mouseSensitivity);
     add("controls.invert_mouse_y", &s.invertMouseY);
@@ -220,12 +224,13 @@ void clampAll(GameSettings& s)
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
+    s.localExposure = std::clamp(s.localExposure, 0, 3);
     s.dlss = std::clamp(s.dlss, 0, 5);
     s.frameGeneration = std::clamp(s.frameGeneration, 0, 3);
     s.reflex = std::clamp(s.reflex, 0, 2);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     s.reflectionStrength = std::clamp(s.reflectionStrength, 0.25f, 1.5f);
-    for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,
+    for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.stationsVolume, &s.interfaceVolume,
                      &s.vibrationStrength, &s.subtitleBackground, &s.colorblindStrength, &s.cameraShake})
         *v = std::clamp(*v, 0.0f, 1.0f);
     s.mouseSensitivity = std::clamp(s.mouseSensitivity, 0.1f, 5.0f);

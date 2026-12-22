@@ -134,7 +134,7 @@ void GigSession::frame(Simulation& sim, story::MissionSystem& missions, story::S
         m_live.spills = ride.spills();
         if (ride.justSpilled() && notify)
             notify(appName(board.active()->app), board.active()->app == App::DoorDosh ? "A drink tipped over in the bag."
-                                                 : board.active()->app == App::Lyfted ? "Your rider grabbed the handle. Easy."
+                                                 : board.active()->app == App::RideLine ? "Your rider grabbed the handle. Easy."
                                                                                       : "Something in the back went thump.");
     }
 }

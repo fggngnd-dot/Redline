@@ -571,7 +571,7 @@ void plazaDressing(const Ctx& c, const LandmarkPlacement& site)
             broadleafTree(c.mb, c.P(p.x, 0.55f, p.y), 0x57EE1ull + uint64_t(++n) * 7919ull, 0.85f, false);
         }
     }
-    signAt(c, "WHEELIE'S TOWER", {-kHalfBase - 9.0f, 1.2f, -kTube * 0.5f - 6.0f}, {-1, 0, 0}, 1.1f);
+    signAt(c, "SENTINEL TOWER", {-kHalfBase - 9.0f, 1.2f, -kTube * 0.5f - 6.0f}, {-1, 0, 0}, 1.1f);
     signAt(c, "SKYDECK SHY TOWN", {-24.0f, 9.4f, kHalfBase + 0.35f}, {0, 0, 1}, 1.6f);
     // Canopies over the doors.
     for (const Door& d : kDoors) {
@@ -918,7 +918,7 @@ void lobbyDressing(const Ctx& c)
         boxL(c, {-23.5f + float(i) * 1.2f, 0.0f, 27.5f}, {-23.4f + float(i) * 1.2f, 1.0f, 27.6f}, glm::vec3(0.8f), Material::Metal);
     signAt(c, "SKYDECK SHY TOWN", {-17.0f, 2.6f, 22.0f - 0.02f}, {0, 0, -1}, 0.8f);
     signAt(c, "SKYDECK SHY TOWN", {-17.0f, 2.6f, 23.0f + 0.02f}, {0, 0, 1}, 0.8f);
-    signAt(c, "WHEELIE'S TOWER", {-16.9f, 0.6f, 0.0f}, {-1, 0, 0}, 0.4f);
+    signAt(c, "SENTINEL TOWER", {-16.9f, 0.6f, 0.0f}, {-1, 0, 0}, 0.4f);
 }
 
 void museumDressing(const Ctx& c)
@@ -936,7 +936,7 @@ void museumDressing(const Ctx& c)
     for (int i = 0; i < 6; ++i)
         c.mb.cylinder(c.P(-6.0f + float(i) * 3.5f, y, 15.4f), 0.03f, 2.3f, glm::vec3(0.85f), Material::Metal, 6);
     boxL(c, {-8.0f, y + 2.5f, 12.0f}, {16.0f, y + 2.6f, 18.8f}, glm::vec3(0.85f), Material::Interior);
-    signAt(c, "Constantly Tardy Authority", {4.0f, y + 2.0f, 12.0f}, {0, 0, 1}, 0.32f);
+    signAt(c, "Shy Town Transit Authority", {4.0f, y + 2.0f, 12.0f}, {0, 0, 1}, 0.32f);
     // Exhibit walls.
     signAt(c, "THE GREAT FIRE", {-20.0f, y + 2.0f, -11.2f}, {0, 0, 1}, 0.6f);
     signAt(c, "BLUES ON THE SOUTH SIDE", {20.0f, y + 2.0f, -11.2f}, {0, 0, 1}, 0.5f);

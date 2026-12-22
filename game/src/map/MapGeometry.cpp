@@ -358,7 +358,7 @@ MapGeometry::MapGeometry(const World& world)
         m_rivers.push_back({s.points, s.halfWidth});
 
     // The El.
-    for (const ElLine& line : shytown::elLines()) {
+    for (const ElLine& line : world.springfield() ? std::vector<ElLine>{} : shytown::elLines()) {
         ElPath path;
         path.name = line.name;
         path.r = path.g = path.b = 0.7f;
@@ -416,12 +416,14 @@ MapGeometry::MapGeometry(const World& world)
     }
     for (const Settlement& s : world.settlements())
         m_labels.push_back({s.name, s.centre, 1});
-    for (const District& d : shytown::districts()) {
+    for (const District& d : world.districts()) {
         glm::vec2 c(0.0f);
         for (const glm::vec2& p : d.poly)
             c += p;
         c /= float(std::max<size_t>(d.poly.size(), 1));
-        m_labels.push_back({d.name, shytown::toWorld(c, origin), 2});
+        if (d.density < 0.225f && world.springfield())
+            continue; // the outskirts are all round the town: no one place for a name
+        m_labels.push_back({d.name, world.springfield() ? world.settlements().front().centre + c * world.pitch() : shytown::toWorld(c, origin), 2});
     }
     for (const Island::Tarn& t : island.tarns())
         if (!t.name.empty())

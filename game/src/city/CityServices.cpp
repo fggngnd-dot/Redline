@@ -7,6 +7,7 @@
 #include "../ShyTown.h"
 #include "../Streets.h"
 #include "../map/MapPlaces.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,17 +77,17 @@ glm::vec2 roundTheBlock(const World& w, const TrafficAgent& a, const Face& to, f
 const char* crewName(CrewKind k)
 {
     switch (k) {
-    case CrewKind::Garbage: return "Streets & Sanitization garbage truck";
+    case CrewKind::Garbage: return "Streets & Sanitation garbage truck";
     case CrewKind::Sweeper: return "street sweeper";
     case CrewKind::ParkingAide: return "parking aide";
-    case CrewKind::Tow: return "Untied Road Towing";
+    case CrewKind::Tow: return "Calder Road Towing";
     case CrewKind::Pothole: return "Dept. of Transportation pothole crew";
-    case CrewKind::AnimalControl: return "Animal Scare & Control";
-    case CrewKind::LineCrew: return "ComEdy Electric line crew";
-    case CrewKind::Rodent: return "Bureau of Rodent Relations";
+    case CrewKind::AnimalControl: return "Animal Care & Control";
+    case CrewKind::LineCrew: return "Lakeshore Electric line crew";
+    case CrewKind::Rodent: return "Bureau of Rodent Control";
     case CrewKind::Construction: return "building site crew";
     case CrewKind::Coroner: return "Crook County Medical Examiner";
-    case CrewKind::Mail: return "U.S. Postal Disservice carrier";
+    case CrewKind::Mail: return "U.S. Mail carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
@@ -99,16 +100,17 @@ const char* crewName(CrewKind k)
 const std::vector<ImpoundLot>& impoundLots(const World& w)
 {
     static std::mutex lock;
-    static std::map<uint64_t, std::vector<ImpoundLot>> cache;
+    static std::map<std::pair<uint64_t, int>, std::vector<ImpoundLot>> cache; // by world seed and year
+    const std::pair<uint64_t, int> key = w.settings().key();
     std::lock_guard<std::mutex> guard(lock);
-    auto it = cache.find(w.settings().seed);
+    auto it = cache.find(key);
     if (it != cache.end())
         return it->second;
     std::vector<ImpoundLot> lots;
     for (const map::DraftPlace& d : map::draftPlaces()) {
         if (d.category != map::PlaceCategory::Impound)
             continue;
-        const glm::vec2 at = shytown::toWorld(d.map, w.origin());
+        const glm::vec2 at = w.fromDraft(d.map);
         // The gate: on the sidewalk of the nearest street side of its block.
         const int bx = w.blockX(at.x), bz = w.blockZ(at.y);
         ImpoundLot lot;
@@ -131,7 +133,7 @@ const std::vector<ImpoundLot>& impoundLots(const World& w)
                 }
         lots.push_back(lot);
     }
-    return cache.emplace(w.settings().seed, std::move(lots)).first->second;
+    return cache.emplace(key, std::move(lots)).first->second;
 }
 
 CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(models)
@@ -156,7 +158,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
             m_newsModels[carCatalogue()[i].liveryVariant] = int(i);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
-        if (list[i].model == "F-1500" && list[i].livery == Livery::None)
+        if (list[i].model == "G-1500" && list[i].livery == Livery::None)
             m_pickupModel = int(i);
 }
 
@@ -1091,7 +1093,7 @@ bool CityServices::sendParkingAide(const World& w, PedestrianSystem& people, glm
 
 void CityServices::ticket(const World& w, const Car& car, bool playerCar, const char* why, int amount)
 {
-    (void)w;
+    amount = era::price(amount, w.settings().year);
     m_tickets[car.id] = m_day;
     ++m_ticketsWritten;
     if (playerCar) {
@@ -1355,7 +1357,7 @@ void CityServices::stepImpound(const World& w, const CityInput& in, CarSystem& c
             return;
         }
         const ImpoundedCar& ic = m_impounded[pick];
-        const int fee = kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed);
+        const int fee = era::price(kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed), w.settings().year);
         const CarDesign& d = carCatalogue()[size_t(ic.model)];
         m_prompt = "E: pay $" + std::to_string(fee) + " and get your " + d.make + " " + d.model + " back";
         if (in.cash < fee)
@@ -1420,7 +1422,7 @@ void CityServices::checkPlayerCar(const World& w, const CityInput& in, TrafficSy
             m_impounded.push_back({rem.model, rem.paint, rem.damage, lot, m_day});
             CityEvent t;
             t.kind = CityEvent::Kind::Ticket;
-            t.amount = remSwept ? kStreetCleaningTicket : kSnowBanTicket;
+            t.amount = era::price(remSwept ? kStreetCleaningTicket : kSnowBanTicket, w.settings().year);
             t.position = rem.position;
             t.text = std::string("Parking ticket: ") +
                      (remSwept ? "street cleaning" : remBan == SnowBan::Overnight ? "winter overnight parking ban" : "2-inch snow route ban") +

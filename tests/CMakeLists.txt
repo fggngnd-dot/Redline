@@ -147,6 +147,10 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+# Volumetric clouds C1: the noise, the density, light through cloud, the
+# game's weather map and the gameplay questions (in cloud, sight, visibility).
+add_executable(RedlineCloudChecks CloudChecks.cpp)
+target_link_libraries(RedlineCloudChecks PRIVATE RedlineGame)
 add_executable(RedlineWinterChecks WinterChecks.cpp)
 target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 # Winter S5: ice on the lake, the harbours and the river (growth, loads,
@@ -154,7 +158,7 @@ target_link_libraries(RedlineWinterChecks PRIVATE RedlineGame)
 add_executable(RedlineIceChecks IceChecks.cpp)
 target_link_libraries(RedlineIceChecks PRIVATE RedlineGame)
 
-# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# Sentinel Tower: lift motion limits, the tower's layout, riding the Skydeck
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
 add_executable(RedlineTowerChecks TowerChecks.cpp)
 target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
@@ -218,6 +222,16 @@ target_link_libraries(RedlineLifeChecks PRIVATE RedlineGame)
 add_executable(RedlineMemoryChecks MemoryChecks.cpp)
 target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 
+# Kin, friends and revenge (living city L7): ties, word of a killing, resolve and stages,
+# the revenge director, saves, memorials and vigils, avengers in the street, refused service.
+add_executable(RedlineRevengeChecks RevengeChecks.cpp)
+target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
+
+# Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
+# leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
+add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)
+target_link_libraries(RedlineLifeChangesChecks PRIVATE RedlineGame)
+
 # Detectives working his crimes afterwards (living city L5): case files, evidence,
 # heat, sketches, names, warrants, sightings, linked guns, saves, and a street shooting.
 add_executable(RedlineInvestigationChecks InvestigationChecks.cpp)
@@ -248,7 +262,14 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
 add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
 target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
-# Gig apps (DoorDosh, Amazoom Flex, Lyfted): demand by hour, pay (base, peak,
+# The radio stations (radio R1): the format clock (IDs, ad breaks, no repeats,
+# DJ links before the post), streaming from disk, the car radio, the parked
+# car still playing, shop radios in 3D, the DJ ducking the record, and every
+# shipped station file present and licensed.
+add_executable(RedlineRadioChecks RadioChecks.cpp)
+target_link_libraries(RedlineRadioChecks PRIVATE RedlineGame)
+
+# Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
 # surge, tips), offers that ping and run out, stars and tips from how a run
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
 add_executable(RedlineGigChecks GigChecks.cpp)
@@ -279,3 +300,31 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 # helping end and the darker one, with the money and police reports; saving.
 add_executable(RedlineEncounterChecks EncounterChecks.cpp)
 target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
+
+# The time travel game: dates, fuel, the coils, the city of a year, and a car
+# that comes out on the road at speed in 1955 and back again.
+add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
+target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+# The right things for the year: 1955 takes the car in the air for a flying saucer, points, runs and
+# faints, with no phone in anybody's hand and no 2026 money in the till; today they film it.
+add_executable(RedlineEraChecks EraChecks.cpp)
+target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
+
+# The clothes of the past: both wardrobes load sound, and everyone in 1955 is
+# dressed from them for the weather, while today's crowd stays as it was.
+add_executable(RedlinePeriodClothesChecks PeriodClothesChecks.cpp)
+target_link_libraries(RedlinePeriodClothesChecks PRIVATE RedlineGame)
+
+# Springfield's shops of the past and their neon: who is open in which year,
+# and where the signs hang.
+add_executable(RedlineShopSignsChecks ShopSignsChecks.cpp)
+target_link_libraries(RedlineShopSignsChecks PRIVATE RedlineGame)
+
+# Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
+# white balance, lumens against measured street lighting, dying sodium cycle.
+add_executable(RedlinePhotometryChecks PhotometryChecks.cpp)
+target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
+
+# The island's night sky glow grid (for the clouds): lamps by fixture + windows.
+add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
+target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)

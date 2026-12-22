@@ -1,6 +1,7 @@
 #include "buildings/CollectionView.h"
 
 #include "CarModels.h"
+#include "buildings/MarinaPity.h"
 #include "story/StoryState.h"
 
 #include <algorithm>
@@ -64,6 +65,8 @@ const redline::Mesh* CollectionView::cover(int model)
 void CollectionView::draw(const World& world, const story::StoryState& story, const glm::vec3& viewPos,
                           std::vector<redline::MeshInstance>& out)
 {
+    if (!marinaPlacement(world))
+        return; // (another town, or before it was built: no bays to cover)
     if (!inMarinaPity(world, viewPos) && glm::length(glm::vec2(viewPos.x, viewPos.z) - glm::vec2(collectionBay(world, collection()[0]).x,
                                                                                                     collectionBay(world, collection()[0]).z)) > kCoverRange)
         return;

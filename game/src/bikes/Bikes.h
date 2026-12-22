@@ -58,7 +58,7 @@ enum class FrameStyle : int {
 };
 
 struct BikeDesign {
-    std::string name;  // "Divvy-Up"
+    std::string name;  // "Lake Cycle"
     std::string maker; // parody maker
     std::string style; // "share bike"
     BikeKind kind = BikeKind::Bicycle;
@@ -128,9 +128,9 @@ enum class BikeModel : int {
     BurdOne,          // share e-scooter
     LameGen4,         // share e-scooter
     NinenotMax,       // folding commuter e-scooter
-    Dualthrone,       // dual-motor performance e-scooter
+    Twinbolt,       // dual-motor performance e-scooter
     RazzleKick,       // kick scooter
-    Plodrunner,       // fat-tyre utility e-bike with a throttle
+    Hauler20,        // fat-tyre utility e-bike with a throttle
     TurboLethargo,    // electric mountain bike
     Count
 };
@@ -272,7 +272,7 @@ private:
 // held under the governor (pure function, for the checks).
 float scooterDrive(const BikeDesign& d, float throttle, float v, bool sport);
 bool isScooter(const BikeDesign& d);
-// What a rider calls it: "Burd One", "Ninenot Max"; the maker is left off when the name already says it ("Divvy-Up").
+// What a rider calls it: "Skip One", "Ferro Max"; the maker is left off when the name already says it ("Lake Cycle").
 std::string displayName(const BikeDesign& d);
 
 // Rider power at a cadence (rpm): a person is strongest near 80-90 rpm and

@@ -37,7 +37,7 @@ glm::quat nlerpShortest(const glm::quat& a, glm::quat b, float t)
 // time: "his neck is always broken". So every clip's head is held to what a
 // neck can do: single-frame flips mended from their neighbours, then each
 // component of the turn (nod, shake, tilt) eased into a real range of motion
-// (nod 60, turn 75, ear-to-shoulder 18 degrees; a relaxed person tilts far less
+// (nod 55, turn 70, ear-to-shoulder 9 degrees; a relaxed person tilts far less
 // than the 45 a neck can reach, and more reads as injured).
 void keepHeadOnNeck(MotionClip& clip)
 {
@@ -62,24 +62,47 @@ void keepHeadOnNeck(MotionClip& clip)
     //    take away its average head turn, so the capture actor glancing at
     //    someone off to one side for the whole take doesn't become a person
     //    staring over their shoulder for ever. The glances around it stay.
-    if (clip.loops && clip.speed < 0.1f && n > 0) {
+    //    Standing idles and waits also stand up straight on the whole: the
+    //    capture actor's lean (CMU 113_21 leans the chest back 15 degrees and
+    //    sideways 12, which read as a broken neck) is taken off the spine and
+    //    chest the same way. (Not sitting or other loops: there the lean is the pose.)
+    auto recentre = [&](size_t bone) {
         glm::vec4 sum(0.0f);
-        const glm::quat ref = fr[0].local[head];
+        const glm::quat ref = fr[0].local[bone];
         for (const auto& f : fr) {
-            glm::quat q = f.local[head];
+            glm::quat q = f.local[bone];
             if (glm::dot(q, ref) < 0.0f)
                 q = -q;
             sum += glm::vec4(q.x, q.y, q.z, q.w);
         }
         if (glm::length(sum) > 1e-4f) {
-            const glm::quat mean = glm::normalize(glm::quat(sum.w, sum.x, sum.y, sum.z));
-            const glm::quat undo = glm::inverse(mean);
+            const glm::quat undo = glm::inverse(glm::normalize(glm::quat(sum.w, sum.x, sum.y, sum.z)));
             for (auto& f : fr)
-                f.local[head] = glm::normalize(undo * f.local[head]);
+                f.local[bone] = glm::normalize(undo * f.local[bone]);
+        }
+    };
+    if (clip.loops && clip.speed < 0.1f && n > 0) {
+        recentre(head);
+        const bool standing = clip.name.rfind("idle", 0) == 0 || clip.name.rfind("wait", 0) == 0 ||
+                              clip.name.rfind("talk", 0) == 0;
+        if (standing) {
+            recentre(size_t(physics::Spine));
+            recentre(size_t(physics::Chest));
+            // The pelvis keeps its own tilt, so stand the chest itself upright:
+            // the average chest-up is swung back to vertical through the spine.
+            const size_t P = size_t(physics::Pelvis), S = size_t(physics::Spine), C = size_t(physics::Chest);
+            glm::vec3 up(0.0f);
+            for (const auto& f : fr)
+                up += f.local[P] * f.local[S] * f.local[C] * glm::vec3(0, 1, 0);
+            if (glm::length(up) > 1e-4f) {
+                const glm::quat fix = glm::quat(glm::normalize(up), glm::vec3(0, 1, 0));
+                for (auto& f : fr)
+                    f.local[S] = glm::normalize(glm::inverse(f.local[P]) * fix * f.local[P] * f.local[S]);
+            }
         }
     }
     // 3) Range: soft limits on the rotation vector (x nod, y turn, z tilt).
-    const glm::vec3 limit(glm::radians(60.0f), glm::radians(75.0f), glm::radians(18.0f));
+    const glm::vec3 limit(glm::radians(55.0f), glm::radians(70.0f), glm::radians(9.0f));
     auto soft = [](float v, float lim) { return lim * std::tanh(v / lim); };
     for (auto& f : fr) {
         glm::quat q = glm::normalize(f.local[head]);

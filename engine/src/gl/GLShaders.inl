@@ -12,6 +12,7 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform int uDebugView; // Renderer::debugView: 1 PBR range check (lit shader only)
 uniform vec4 uGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
 uniform vec4 uGradeBalance;    // rgb white balance, w saturation
 uniform vec4 uGradeShadows;    // rgb tint at black, w S-curve amount
@@ -21,6 +22,44 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
+
+// The cloud shadow map (clouds C2), shared by everything the sun lights: the
+// ground and buildings, the fog's light shafts, reflections. Drawn each frame
+// around the camera from the same clouds the cloud pass marches (Bauer,
+// SIGGRAPH 2019: one cloud density for everything). Texel: r the sun's
+// transmittance through the cloud layer (at the lowest base, along the sun),
+// g coarse cloud coverage, b cloud base (m), a cloud top (m).
+uniform sampler2D uCloudShadow;
+uniform vec4 uCloudShadowInfo; // xy the map's corner (world X/Z), z its size (m; 0 = no map), w the plane it is drawn at (m)
+vec3 cloudShadowSun()
+{
+    vec3 s = normalize(uSunDir);
+    return normalize(vec3(s.x, max(s.y, 0.08), s.z)); // a low sun: the map can't follow its shadows across the whole island
+}
+// How much sunlight reaches p past the clouds (1 = clear sky).
+float cloudShadow(vec3 p)
+{
+    if (uCloudShadowInfo.z <= 0.0) return 1.0;
+    vec3 sd = cloudShadowSun();
+    vec3 q = p + sd * ((uCloudShadowInfo.w - p.y) / sd.y);
+    vec2 uv = (q.xz - uCloudShadowInfo.xy) / uCloudShadowInfo.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    float T = textureLod(uCloudShadow, uv, 0.0).r;
+    float edge = smoothstep(0.5, 0.45, max(abs(uv.x - 0.5), abs(uv.y - 0.5))); // fade out at the map's edge
+    return mix(1.0, T, edge);
+}
+// Coarse cloud density at p (0 clear .. ~1 inside a solid deck), for fog that
+// must agree with the clouds: low bases, fog inside cloud.
+float cloudDensity(vec3 p)
+{
+    if (uCloudShadowInfo.z <= 0.0) return 0.0;
+    vec2 uv = (p.xz - uCloudShadowInfo.xy) / uCloudShadowInfo.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+    vec4 c = textureLod(uCloudShadow, uv, 0.0);
+    float h = (p.y - c.b) / max(c.a - c.b, 1.0);
+    return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+}
 
 // Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
 // the mist and spray a downpour throws up (a 50 mm/h storm hides things past
@@ -138,6 +177,26 @@ vec3 skyScatter(float c)
     float pR = 0.0596831 * (1.0 + c * c);
     float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
     return tauR * pR + tauM * pM;
+}
+
+// PBR range check (Renderer::debugView 1, like Unity's albedo validator and
+// Unreal's "PBR material check"): paints each surface by whether its base
+// colour is something a real material can have. Linear albedo luminance:
+//   < 0.012 (sRGB 30)        red: darker than charcoal, no real surface
+//   0.012 .. 0.032 (30..50)  yellow: only fresh tyres, coal, black paint
+//   > 0.90 (sRGB 243)        blue: brighter than fresh snow
+//   metal darker than 0.49   magenta: no real metal reflects that little
+// anything else shows as its own luminance in grey, so painted, dirty and
+// weathered surfaces read at a glance (concrete ~0.25, asphalt ~0.05).
+vec3 pbrRangeColor(vec3 albedo, float metal)
+{
+    float y = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    if (metal > 0.5)
+        return max(max(albedo.r, albedo.g), albedo.b) < 0.491 ? vec3(1.0, 0.0, 1.0) : vec3(0.75, 0.75, 0.8) * y;
+    if (y < 0.0122) return vec3(1.0, 0.0, 0.0);
+    if (y < 0.0319) return vec3(1.0, 0.85, 0.0);
+    if (y > 0.896) return vec3(0.0, 0.35, 1.0);
+    return vec3(y, y, y);
 }
 
 vec3 skyColor(vec3 dir)
@@ -408,7 +467,7 @@ vec3 starsAndAurora(vec3 dir, float time)
 vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
 {
     vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
-    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
+    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0 || uCloudPass.x > 0.5) return sky;
     float bottom = cloudBottom(), top = cloudTop();
     float t0 = max((bottom - cam.y) / dir.y, 0.0);
     float t1 = (top - cam.y) / dir.y;
@@ -450,19 +509,44 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     return mix(skyColor(dir), c, haze);
 }
 
-// Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
-vec3 toneMapAndGrade(vec3 c)
+// Film-style tone curve (Lottes' curve, see ColorGrade, inside the AgX-style
+// inset / outset: see the Direct3D 12 filmCurve for the why). uFilm 0 = the
+// plain per-channel curve, 1 = full.
+uniform float uFilm;
+vec3 filmCurve(vec3 c, vec4 curve, float film)
+{
+    // GLSL fills matrices by column: these are the same numbers as the HLSL rows.
+    const mat3 inset = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                            0.0784335999999992, 0.878468636469772, 0.0784336,
+                            0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 outset = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                             -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                             -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = max(c, vec3(0.0));
+    c = mix(c, inset * c, film);
+    float a = curve.x, ad = curve.x * curve.y;
+    c = pow(c, vec3(a)) / (pow(c, vec3(ad)) * curve.z + curve.w);
+    c = mix(c, outset * c, film);
+    return clamp(c, 0.0, 1.0);
+}
+
+// The whole look, linear in, linear display-referred out (see the D3D12 grade()).
+vec3 grade(vec3 c, vec4 curve)
 {
     c = max(c * uGradeBalance.rgb, vec3(0.0)); // white balance, before the curve like a camera
-    float a = uGradeCurve.x, ad = uGradeCurve.x * uGradeCurve.y;
-    c = clamp(pow(c, vec3(a)) / (pow(c, vec3(ad)) * uGradeCurve.z + uGradeCurve.w), 0.0, 1.0);
+    c = filmCurve(c, curve, uFilm);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(l), c, uGradeBalance.w);
     c *= 1.0 + (uGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
     c *= 1.0 + (uGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = clamp(c, 0.0, 1.0);
     c = c * c * (3.0 - 2.0 * c) * uGradeShadows.w + c * (1.0 - uGradeShadows.w); // gentle S-curve
-    return pow(c, vec3(1.0 / 2.2));
+    return c;
+}
+
+vec3 toneMapAndGrade(vec3 c)
+{
+    return pow(grade(c, uGradeCurve), vec3(1.0 / 2.2));
 }
 
 // Weather (look step 12). uWind: xy the wind over the ground (m/s, x east,
@@ -817,13 +901,14 @@ void main()
             vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam) + vec3(1e-4, 0.0, 0.0));
             vec3 up = cross(toCam, right);
             float size = 0.016 + 0.012 * fract(ph) + d * 0.0016; // clumped flakes (2-3 cm, blurred by their fall), never under ~2 pixels
+            size *= smoothstep(0.5, 1.8, d); // none right on the lens (a flake an inch away fills the screen)
             worldPos = p + (right * aUV.x + up * (aUV.y * 2.0 - 1.0)) * size;
             uvOut = vec2(aUV.x, aUV.y * 2.0 - 1.0 + 10.0); // y > 5 tells the pixel shader it's a flake
         } else {
             vec3 dir = normalize(vel);
             vec3 side = cross(dir, toCam);
             side = length(side) > 1e-4 ? normalize(side) : vec3(1.0, 0.0, 0.0);
-            worldPos = p + dir * (0.55 * aUV.y) + side * (0.006 + d * 0.0012) * aUV.x;
+            worldPos = p + dir * (0.55 * aUV.y) + side * (0.006 + d * 0.0012) * smoothstep(0.4, 1.4, d) * aUV.x;
         }
         normal = toCam;
         if (aColor.r >= uWind.z || (boxScale > 1.0 && (!flake || d < 16.0)))
@@ -967,6 +1052,17 @@ float D_GGX(float NdotH, float a)
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
     return a2 / (PI * d * d + 1e-7);
 }
+
+// Cloth sheen (Estevez & Kulla 2017, "Charlie" distribution, with Neubelt's
+// visibility): fibres standing off the weave catch light at grazing angles,
+// a soft rim instead of a plastic highlight.
+float D_Charlie(float NdotH, float r)
+{
+    float inv = 1.0 / max(r, 0.05);
+    float sin2 = max(1.0 - NdotH * NdotH, 0.0078125);
+    return (2.0 + inv) * pow(sin2, inv * 0.5) / (2.0 * PI);
+}
+float V_Neubelt(float NdotV, float NdotL) { return clamp(1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV)), 0.0, 1.0); }
 
 float V_SmithGGX(float NdotV, float NdotL, float a)
 {
@@ -2064,7 +2160,10 @@ void main()
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
-        if (!textured) roughness = 0.48 + pores * 0.1;
+        // A baked gloss map read straight makes skin look oiled (Teo's averages
+        // 0.28): real skin is a soft sheen, 0.4 at the shiny T-zone and lips to
+        // ~0.65 on the cheeks and body (the second, sharper lobe is in skinScatter).
+        roughness = textured ? 0.4 + 0.25 * roughness + pores * 0.04 : 0.5 + pores * 0.1;
         f0s = 0.028;
         // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
         // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
@@ -2154,8 +2253,10 @@ void main()
         roughness = 0.38;
         f0s = 0.046;
     } else if (vMaterial == MAT_PAINT) {
-        vec3 tint = any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
-        float flake = (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        bool second = vUV.x > 1.5;
+        vec3 tint = !second && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
+        float flake = second ? 0.0 : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
@@ -2518,18 +2619,26 @@ void main()
     }
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = vMaterial == MAT_FOLIAGE || leaves || vMaterial == MAT_TERRAIN;
-    if (ownWet) {
+    // People: their own wetness (Teo, CharacterGrime) or, for the crowd, a
+    // share of the street's (umbrellas, awnings, coats shed it): never the
+    // ground's puddle mirror, which made clothes and skin look oiled.
+    bool person = ownWet || vNoSnow > 0.5;
+    if (person && !ownWet) wet *= 0.4;
+    // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
+    // baked map says (no plastic sheen on a tee or a trainer).
+    if (person && vMaterial == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
         // (water fills the weave); hair is handled above; blood keeps its own.
         if (skinLit) {
             albedo *= mix(1.0, 0.86, wet);
-            roughness = mix(roughness, min(roughness, 0.17), wet);
+            roughness = mix(roughness, min(roughness, 0.3), wet); // a thin film, not a glaze
         } else if (!strands && vMaterial != MAT_EYE && vMaterial != MAT_BLOOD) {
             // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
             float bright = dot(albedo, vec3(0.333));
             albedo *= mix(1.0, mix(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
-            roughness = mix(roughness, min(roughness, 0.36), wet);
+            roughness = mix(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
         albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
@@ -2584,7 +2693,7 @@ void main()
         }
         mirror = 0.0;
     } else {
-        shadow = sunShadow() * contact;
+        shadow = sunShadow() * contact * cloudShadow(P);
         float NdotLraw = dot(N, L);
         float NdotL = clamp(NdotLraw, 0.0, 1.0);
         vec3 H = normalize(L + V);
@@ -2623,7 +2732,12 @@ void main()
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
             spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
-                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.45) * F * NdotL;
+                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.65) * F * NdotL;
+        }
+        if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) {
+            // Fabric: a little of the broad highlight, the rest as sheen.
+            vec3 sheenCol = mix(albedo, vec3(1.0), 0.25) * 0.35;
+            spec = spec * 0.4 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
@@ -2772,6 +2886,11 @@ void main()
     float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, skyColor(-V) * 0.95, fog3);
 
+    // PBR range check: opaque surfaces become flat colours (no light or fog).
+    // Glass, water, lamps, signs, neon and the like keep their lit look; car
+    // paint (a clear coat over coloured paint) is checked as paint.
+    if (uDebugView == 1 && vMaterial != MAT_GLASS && vMaterial != MAT_EMISSIVE && vMaterial != MAT_WINDOW && vMaterial != MAT_CARGLASS && vMaterial != MAT_LAMP && vMaterial != MAT_SIGN && vMaterial != MAT_WATER && vMaterial != MAT_LIGHTSPRITE && vMaterial != MAT_RAIN && vMaterial != MAT_EYE && vMaterial != MAT_ICE && vMaterial != MAT_GEM && vMaterial != MAT_NEON)
+        color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
@@ -3023,6 +3142,9 @@ uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m
 uniform mat4 uViewProj;
 uniform float uAmbientIntensity;
 uniform float uBounce; // screen-space bounce light strength (0 = off)
+// The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
+uniform sampler2D uCloudLight;
+uniform sampler2D uCloudDepth;
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -3056,9 +3178,9 @@ vec3 volumetricLight(vec3 dir, float reach)
             vec3 q = ls.xyz / ls.w * 0.5 + 0.5;
             float lit = (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) ? 1.0
                       : texture(uShadowMap, vec3(q.xy, q.z - 0.0004));
-            light += sun * lit;
+            light += sun * lit * cloudShadow(p);
         } else {
-            light += sun;
+            light += sun * cloudShadow(p);
         }
         sum += T * dens * dt * light;
         if (uLightGridInfo.w > 0.5 && uVolume.y > 0.0) {
@@ -3174,6 +3296,16 @@ void main()
         float dist = texture(uSurface, vUv).w;
         c += volumetricLight(dir, dist > 0.0 ? min(dist, uVolume.z) : uVolume.z);
     }
+    if (uCloudPass.x > 0.5) {
+        // Clouds over everything, except what stands in front of them: a
+        // surface between where the cloud starts and where it turns opaque
+        // gets that share of it (a peak in fog, a wingtip inside a cloud).
+        vec4 cl = texture(uCloudLight, vUv);
+        vec2 fb = texture(uCloudDepth, vUv).xy;
+        float dist = texture(uSurface, vUv).w;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
+        c = c * mix(1.0, cl.a, f) + cl.rgb * f;
+    }
     fragColor = vec4(c, 1.0);
 }
 )GLSL";
@@ -3223,6 +3355,46 @@ uniform sampler2D uBloom;
 uniform float uBloomStrength;
 uniform sampler2D uExposureTex; // 1x1, r = this frame's auto exposure
 uniform int uAutoExposure;
+// Local exposure (Renderer::localExposure): the 1/16 size log2 brightness
+// (r edge-aware base, g plain blur); uLocal = highlight contrast, shadow
+// contrast, blurred blend, detail strength; uLocalInfo = x on, y middle grey
+// (log2) when auto exposure is off, z dev heat map.
+uniform sampler2D uLocalLum;
+uniform vec4 uLocal;
+uniform vec4 uLocalInfo;
+// The base brightness here: the four nearest low-res texels, weighted by how
+// close their brightness is to this pixel's (a joint bilateral upsample), so
+// the base doesn't smear across a roofline into the sky.
+float localBase(vec2 uv, float here)
+{
+    vec2 size = vec2(textureSize(uLocalLum, 0));
+    vec2 p = uv * size - 0.5;
+    vec2 f = fract(p);
+    ivec2 i0 = ivec2(floor(p));
+    float sum = 0.0, wsum = 0.0;
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) {
+            ivec2 q = clamp(i0 + ivec2(x, y), ivec2(0), ivec2(size) - 1);
+            vec2 t = texelFetch(uLocalLum, q, 0).rg;
+            float b = mix(t.r, t.g, uLocal.z);
+            float wb = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+            float d = b - here;
+            float w = wb * (exp(-d * d / (2.0 * 1.2 * 1.2)) + 0.02);
+            sum += b * w;
+            wsum += w;
+        }
+    return sum / max(wsum, 1e-5);
+}
+// How many stops to move this pixel: its base's distance from middle grey,
+// squeezed by the highlight or shadow contrast; the detail on top scaled.
+float localExposureStops(vec3 c, float mid)
+{
+    float here = log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+    float base = localBase(vUv, here);
+    float e = base - mid;
+    float k = e > 0.0 ? uLocal.x : uLocal.y;
+    return clamp(e * (k - 1.0), -3.0, 3.0) + (here - base) * (uLocal.w - 1.0);
+}
 uniform int uLens;              // lens dirt, colour fringing, ghosts (Renderer::lensEffects)
 uniform vec2 uAspect;           // width / height, 1
 // Lens dirt and ghosts: see lensDirtAndGhosts (Direct3D 12).
@@ -3311,7 +3483,15 @@ void main()
                 c += lensDirtAndGhosts(uv, texture(uBloom, uv).rgb / 6.0);
         }
     }
+    float localStops = 0.0;
+    if (uLocalInfo.x > 0.0) {
+        float mid = uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).g : uLocalInfo.y;
+        localStops = localExposureStops(c, mid);
+        c *= exp2(localStops);
+    }
     c *= uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).r : uExposure;
+    if (uLocalInfo.z > 0.0) // dev view: blue = lifted, red = pulled down, grey = left alone
+        c = mix(vec3(0.18), localStops > 0.0 ? vec3(0.1, 0.35, 1.0) : vec3(1.0, 0.25, 0.1), min(abs(localStops), 1.0));
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
@@ -3456,6 +3636,57 @@ void main()
             sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
         }
     fragColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+
+// Local exposure, 1: log2 brightness of 16 x 16 pixel blocks (16 bilinear
+// taps each: a geometric mean, so one lamp doesn't light the whole block).
+// Writes it to r and g: r becomes the edge-aware base, g the plain blur.
+// See LocalLumPS (Direct3D 12).
+constexpr const char* kLocalLumFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform vec2 uTexel; // one scene pixel in uv
+out vec4 fragColor;
+void main()
+{
+    float sum = 0.0;
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            vec3 c = texture(uScene, vUv + (vec2(x, y) * 4.0 - 6.0) * uTexel).rgb;
+            sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+        }
+    fragColor = vec4(vec2(sum / 16.0), 0.0, 1.0);
+}
+)GLSL";
+
+// Local exposure, 2 and 3: a separable blur along uStep, run across then
+// down. r: edge-aware (bilateral: a neighbour more than about a stop away
+// counts for little, so a bright sky doesn't bleed into the buildings in
+// front of it). g: a plain Gaussian, which keeps the base smooth where the
+// bilateral blur would ring. See LocalBlurPS (Direct3D 12).
+constexpr const char* kLocalBlurFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uStep; // one texel of the source along the blur, in uv
+out vec4 fragColor;
+void main()
+{
+    vec2 c = texture(uSource, vUv).rg;
+    float sumR = c.r, wR = 1.0, sumG = c.g, wG = 1.0;
+    for (int k = 1; k <= 7; ++k) {
+        float g = exp(-float(k * k) / (2.0 * 3.2 * 3.2));
+        for (int s = -1; s <= 1; s += 2) {
+            vec2 n = texture(uSource, vUv + uStep * float(k * s)).rg;
+            float d = n.r - c.r;
+            float wb = g * exp(-d * d / (2.0 * 0.9 * 0.9));
+            sumR += n.r * wb;
+            wR += wb;
+            sumG += n.g * g;
+            wG += g;
+        }
+    }
+    fragColor = vec4(sumR / wR, sumG / wG, 0.0, 1.0);
 }
 )GLSL";
 

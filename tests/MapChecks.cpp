@@ -203,12 +203,12 @@ int main()
     check(tiers[4] >= 5 && tiers[1] >= 20, "heists (tier 4) and stick-ups (tier 1)", double(tiers[4]));
     check(places.count(PlaceCategory::Services) >= 20, "police stations, hospitals and firehouses", double(places.count(PlaceCategory::Services)));
     check(places.count(PlaceCategory::Wild) >= 10, "wild-country spots", double(places.count(PlaceCategory::Wild)));
-    const MapPlace* bank = find(places, "Chased Bank HQ");
-    check(bank && bank->gamePlace >= 0 && bank->robTier == 3, "Chased Bank HQ: the enterable one, tier 3", bank ? bank->robTier : -1);
+    const MapPlace* bank = find(places, "Union Lake Bank HQ");
+    check(bank && bank->gamePlace >= 0 && bank->robTier == 3, "Union Lake Bank HQ: the enterable one, tier 3", bank ? bank->robTier : -1);
     const MapPlace* flat = find(places, "Mill Ave Two-Flat, 2nd floor");
     check(flat && flat->price > 0 && flat->carSlots == 1, "the two-flat is for sale with 1 car slot", flat ? flat->price : 0);
-    const MapPlace* store = find(places, "Bass Ackwards Outdoor World");
-    check(store != nullptr, "Bass Ackwards Outdoor World is on the map", store ? 1 : 0);
+    const MapPlace* store = find(places, "Ironback Outdoor World");
+    check(store != nullptr, "Ironback Outdoor World is on the map", store ? 1 : 0);
     int offIsland = 0;
     for (const MapPlace& p : places.all()) {
         const bool wet = p.category == PlaceCategory::Dive || p.category == PlaceCategory::Water ||
@@ -245,11 +245,11 @@ int main()
     std::printf("GPS\n");
     {
         const MapPlace* pier = find(places, "Navel Pier");
-        const MapPlace* field = find(places, "Wriggly Field");
+        const MapPlace* field = find(places, "Lakeview Field");
         struct Trip { const MapPlace* a; const MapPlace* b; const char* what; };
-        const Trip trips[] = {{pier, field, "Navel Pier to Wriggly Field"},
-                              {bank, store, "Chased Bank HQ to the outdoors store"},
-                              {field, flat, "Wriggly Field to the two-flat"}};
+        const Trip trips[] = {{pier, field, "Navel Pier to Lakeview Field"},
+                              {bank, store, "Union Lake Bank HQ to the outdoors store"},
+                              {field, flat, "Lakeview Field to the two-flat"}};
         for (const Trip& t : trips) {
             if (!t.a || !t.b) {
                 check(false, std::string(t.what) + ": places found", 0);
@@ -280,7 +280,7 @@ int main()
         live.searchCentre = live.player;
         live.searchRadius = 200.0f;
         live.police = {live.player + glm::vec2(80.0f, 0.0f)};
-        if (const MapPlace* field = find(places, "Wriggly Field"))
+        if (const MapPlace* field = find(places, "Lakeview Field"))
             ui.setWaypoint(field->position);
         std::vector<redline::OverlayVertex> out;
         const glm::ivec2 screen(1920, 1080);

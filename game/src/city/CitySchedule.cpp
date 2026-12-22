@@ -95,6 +95,8 @@ float pickupHour(const World& w, int bx, int bz)
 
 void cartsForBlock(const World& w, int bx, int bz, std::vector<CartSpot>& out)
 {
+    if (w.springfield() && w.settings().year != 0 && w.settings().year < 1980)
+        return; // wheeled carts hadn't come yet: cans were carried out
     if (!cityPickup(w, bx, bz))
         return;
     const BlockPlan plan = w.planBlock(bx, bz);
@@ -151,11 +153,15 @@ int sweepDay(const World& w, const Face& f)
 
 bool sweepToday(const World& w, const Face& f, double clock)
 {
+    if (w.springfield())
+        return false; // Shy Town's rule, not Springfield's
     return dayIndex(clock) % 14 == sweepDay(w, f);
 }
 
 bool sweepTomorrow(const World& w, const Face& f, double clock)
 {
+    if (w.springfield())
+        return false; // Shy Town's rule, not Springfield's
     return (dayIndex(clock) + 1) % 14 == sweepDay(w, f);
 }
 
@@ -183,11 +189,15 @@ roads::StreetClass faceClass(const World& w, const Face& f)
 
 bool overnightBanStreet(const World& w, const Face& f)
 {
+    if (w.springfield())
+        return false; // Shy Town's rule, not Springfield's
     return faceGeometry(w, f).street && faceClass(w, f) == roads::StreetClass::Mile;
 }
 
 bool snowRoute(const World& w, const Face& f)
 {
+    if (w.springfield())
+        return false; // Shy Town's rule, not Springfield's
     if (!faceGeometry(w, f).street)
         return false;
     const roads::StreetClass c = faceClass(w, f);
