@@ -1,0 +1,208 @@
+diff --git a/loaded_deck/src/main.cpp b/loaded_deck/src/main.cpp
+index 198d6714..f9af8c45 100644
+--- a/loaded_deck/src/main.cpp
++++ b/loaded_deck/src/main.cpp
+@@ -669,6 +669,7 @@ int main(int argc, char** argv)
+             return keep <= 0.0f;
+         });
+         renderer.shadowsEnabled = env.sunIntensity > 0.002f;
++        renderer.sceneProbe = !aboard || !ship.inCabin(); // small room, bare bulb: the probe smears it over the walls
+         lap("lists");
+         if (sound) {
+             const float far = aboard ? ship.walked() : rooms.inside() ? rooms.walked() : bob;
+@@ -848,7 +849,7 @@ int main(int argc, char** argv)
+             you.find = [&](const std::string& name, glm::vec2& at) {
+                 std::vector<std::pair<std::string, glm::vec3>> all;
+                 if (aboard)
+-                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
++                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}, {"captain", {-8.2f, 0, -19.2f}}};
+                 else if (rooms.inside())
+                     all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : glm::vec3(0.0f, 0, 1.0f)}, {"out", rooms.wayOut()}};
+                 else {
+diff --git a/loaded_deck/src/ship/Aboard.cpp b/loaded_deck/src/ship/Aboard.cpp
+index 4ff46904..9e81f41e 100644
+--- a/loaded_deck/src/ship/Aboard.cpp
++++ b/loaded_deck/src/ship/Aboard.cpp
+@@ -31,7 +31,7 @@ void addSolid(redline::physics::PhysicsWorld& world, const redline::MeshData& d)
+ }
+ } // namespace
+ 
+-Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit), m_people(people), m_company(seed), m_hall(kit), m_ship(seed), m_pumps(kit, seed)
++Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit), m_people(people), m_company(seed), m_hall(kit), m_cabin(kit), m_rivals(m_props, seed), m_ship(seed), m_pumps(kit, seed)
+ {
+     for (const hall::Spot& s : hall::spots())
+         switch (s.thing) {
+@@ -41,9 +41,11 @@ Aboard::Aboard(const Kit& kit, const People& people, uint64_t seed) : m_kit(kit)
+         case Thing::Slot: m_tables.push_back(makeSlot(s, kit, m_props, seed + m_tables.size())); break;
+         case Thing::Pusher: m_tables.push_back(makePusher(s, kit, m_props)); break;
+         case Thing::Pool: m_tables.push_back(makePool(s, kit, m_props, people, seed)); break;
++        case Thing::Stud: m_tables.push_back(makeStud(s, kit, m_props, m_rivals, seed)); break;
+         default: m_tables.push_back(nullptr); break; // the bar, the cage and the doors
+         }
+     addSolid(m_physics, Hall::solid());
++    addSolid(m_physics, Cabin::solid());
+     redline::MeshBuilder pumps;
+     PumpRoom::solid(pumps);
+     addSolid(m_physics, pumps.data());
+@@ -233,6 +235,23 @@ void Aboard::useThings(const redline::Window& w, Night& night)
+         night.sound("metal/bang", s.at, 0.5f);
+         break;
+     }
++    case Thing::CabinDoor:
++        if (cabin::holds(feet))
++            stand(cabin::kOut, kPi, 0.0f);
++        else if (night.hour < cabin::kFrom) {
++            night.say("Locked. \"The Captain receives at ten, sir. A thousand dollars to sit down.\"", 5.0f);
++            break;
++        } else if (!cabin::open(night.hour)) {
++            night.say("Locked. The Captain's on the bridge.");
++            break;
++        } else if (night.cash < 1000) {
++            night.say("\"The Captain's game, sir. You'd want a thousand dollars to sit down.\"", 5.0f);
++            break;
++        } else
++            stand(cabin::kIn, 0.0f, 0.0f);
++        m_dark = 1.0f; // and it lifts
++        night.sound("metal/bang", s.at, 0.35f);
++        break;
+     default:
+         sit(m_near);
+         break;
+@@ -247,7 +266,11 @@ bool Aboard::update(float dt, const redline::Window& w, const Weather& weather,
+     const glm::vec3 g = m_ship.gravity();
+     m_hall.step(dt, g);
+     const glm::vec3 feet = m_feet->position();
+-    m_company.update(dt, {feet, m_at >= 0 ? m_tables[size_t(m_at)]->toShip(m_tables[size_t(m_at)]->seat().eye) : feet, m_yaw, m_at, m_below}, m_ship, &w, night);
++    const bool cabin = inCabin();
++    m_cabin.step(dt, g);
++    m_company.others(m_rivals.discs());
++    m_company.update(dt, {feet, m_at >= 0 ? m_tables[size_t(m_at)]->toShip(m_tables[size_t(m_at)]->seat().eye) : feet, m_yaw, cabin ? -1 : m_at, m_below || cabin}, m_ship, &w, night);
++    m_rivals.update(dt, {feet, m_at >= 0 ? m_tables[size_t(m_at)]->toShip(m_tables[size_t(m_at)]->seat().eye) : feet, m_yaw, m_at, cabin, m_below}, m_tables, m_company, w.wasKeyPressed(Key::T), w.wasKeyPressed(Key::Y), night);
+     watch(dt, night);
+     if (m_going != Going::No && m_at < 0)
+         ; // on the ladder
+@@ -319,8 +342,14 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
+     s.bones = &bones;
+     if (m_below)
+         m_pumps.draw(s, m_people, m_ship, s.world(m_feet->position()), seconds);
+-    else {
++    else if (inCabin()) {
++        m_cabin.draw(s, seconds);
++        for (const auto& t : m_tables)
++            if (t && t->spot().thing == Thing::Stud)
++                t->draw(s);
++    } else {
+         m_hall.draw(s, seconds);
++        m_cabin.drawDoor(s);
+         for (const auto& t : m_tables)
+             if (t)
+                 t->draw(s);
+@@ -346,8 +375,10 @@ Eye Aboard::draw(std::vector<redline::MeshInstance>& out, std::vector<redline::L
+         }
+     }
+     e.at = s.world(at);
+-    if (!m_below)
++    if (!m_below && !inCabin()) {
+         m_company.draw(s, m_people, m_kit, m_props, e.at, seconds, m_ship.gravity());
++        m_rivals.draw(s, m_tables, e.at, seconds, m_ship.gravity());
++    }
+     e.forward = s.turn * f;
+     e.up = s.turn * glm::vec3(0, 1, 0);
+     return e;
+@@ -359,13 +390,14 @@ void Aboard::hud(Hud& h, const Night& night) const
+         m_pumps.hud(h, m_ship);
+         return;
+     }
+-    m_company.hud(h, night);
++    if (!inCabin())
++        m_company.hud(h, night);
+     if (m_at >= 0) {
+         m_tables[size_t(m_at)]->hud(h, night);
+         return;
+     }
+     h.disc({h.width() * 0.5f, 540.0f}, 2.5f, Hud::kCream.withAlpha(0.6f));
+-    if (m_near < 0)
++    if (m_rivals.hud(h, night) || m_near < 0)
+         return;
+     const hall::Spot& s = hall::spots()[size_t(m_near)];
+     std::string does;
+@@ -381,6 +413,7 @@ void Aboard::hud(Hud& h, const Night& night) const
+     case Thing::CrewDoor: does = night.key ? "Down to the pump room" : "Crew only"; break;
+     case Thing::DeckDoor: does = m_feet->position().x < 11.3f ? "Out on deck" : "In to the club"; break;
+     case Thing::Gangway: does = "Back to the launch"; break;
++    case Thing::CabinDoor: does = inCabin() ? "Out to the club" : "The Captain's cabin"; break;
+     default: does = std::string("Play ") + (s.thing == Thing::Slot ? "the machine" : m_tables[size_t(m_near)]->name()); break;
+     }
+     h.keys({{"E", does}});
+diff --git a/loaded_deck/src/ship/Aboard.h b/loaded_deck/src/ship/Aboard.h
+index 20659776..86a3ee15 100644
+--- a/loaded_deck/src/ship/Aboard.h
++++ b/loaded_deck/src/ship/Aboard.h
+@@ -6,6 +6,7 @@
+ #include "Company.h"
+ #include "Games.h"
+ #include "PumpRoom.h"
++#include "Rivals.h"
+ 
+ #include <redline/Window.h>
+ #include <redline/physics/CharacterController.h>
+@@ -41,6 +42,8 @@ public:
+     void setBallast(float b) { m_ship.setBallast(b); }
+     PumpRoom& pumps() { return m_pumps; }
+     Company& company() { return m_company; }
++    Rivals& rivals() { return m_rivals; }
++    bool inCabin() const { return !m_below && cabin::holds(m_feet->position()); }
+     void look(const glm::vec3& feet, float yaw, float pitch) { m_feet->teleport(feet); m_yaw = yaw; m_pitch = pitch; }
+     bool isBelow() const { return m_below; }
+     float walked() const { return m_bob; } // metres, all told
+@@ -62,6 +65,8 @@ private:
+     Company m_company;
+     Props m_props;
+     Hall m_hall;
++    Cabin m_cabin;
++    Rivals m_rivals;
+     Ship m_ship;
+     PumpRoom m_pumps;
+     std::vector<std::unique_ptr<Table>> m_tables;
+diff --git a/loaded_deck/src/ship/Company.cpp b/loaded_deck/src/ship/Company.cpp
+index 6f6deb67..525748cf 100644
+--- a/loaded_deck/src/ship/Company.cpp
++++ b/loaded_deck/src/ship/Company.cpp
+@@ -151,6 +151,9 @@ bool Company::taken(glm::vec2 p, const Body* but, float apart) const
+     for (const Body& b : m_bodies)
+         if (&b != but && (glm::distance(b.goal, p) < apart || (!b.walking() && glm::distance(flat(b.who.at), p) < apart)))
+             return true;
++    for (const Floor::Disc& d : m_others)
++        if (glm::distance(d.at, p) < apart)
++            return true;
+     return !m_you.below && glm::distance(stage(), p) < 0.85f;
+ }
+ 
+@@ -160,6 +163,7 @@ bool Company::send(Body& b, glm::vec2 to, float yaw)
+     for (const Body& o : m_bodies)
+         if (&o != &b)
+             others.push_back({flat(o.who.at), Floor::kApart + 0.08f});
++    others.insert(others.end(), m_others.begin(), m_others.end());
+     if (!m_you.below)
+         others.push_back({stage(), 0.75f});
+     const glm::vec2 from = flat(b.who.at);
+diff --git a/loaded_deck/src/ship/Company.h b/loaded_deck/src/ship/Company.h
+index 1bfa4bb9..f6172dec 100644
+--- a/loaded_deck/src/ship/Company.h
++++ b/loaded_deck/src/ship/Company.h
+@@ -47,6 +47,7 @@ public:
+         m_drinkWait = 6.0f;
+     }
+     void openBook(bool on) { m_book = on; }
++    void others(std::vector<Floor::Disc> d) { m_others = std::move(d); } // people who aren't ours: go round them
+ 
+     enum class Job { Post, Regular, Guest, Boss, Waitress, Dealer, Relief };
+     struct Body {
+@@ -90,6 +91,7 @@ private:
+     glm::vec2 stage() const { return {m_you.eye.x, m_you.eye.z}; }
+ 
+     std::vector<Body> m_bodies;
++    std::vector<Floor::Disc> m_others;
+     Floor m_floor;
+     Regard m_regard;
+     WaveBook m_waves;

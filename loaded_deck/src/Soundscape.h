@@ -27,6 +27,7 @@ struct Scene {
 
 class Soundscape {
 public:
+    glm::vec3 parlour{0.0f}; // the pachinko parlour's door
     void hear(Sound& s, const Scene& n, std::vector<Cue>& cues); // empties cues
 private:
     void storm(Sound& s, const Scene& n, float outside, float muffle);
