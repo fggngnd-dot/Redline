@@ -8,6 +8,7 @@
 namespace deck {
 
 namespace {
+const glm::vec3 kTube{1.0f, 0.80f, 0.52f}; // the small warm lamps inside the machines
 class SlotTable : public Table {
 public:
     SlotTable(const hall::Spot& s, const Kit& k, const Props& p, uint64_t seed) : Table(s, k, p), m_rng(seed) { m_stops = Slot::spin(m_rng); for (int r = 0; r < 3; ++r) m_angle[r] = angleOf(m_stops[size_t(r)]); }
@@ -77,6 +78,9 @@ public:
         for (int r = 0; r < 3; ++r)
             piece(s, reel[r], machine::kReel + glm::vec3(machine::kReelPitch * float(r - 1), 0, 0), glm::mat3(glm::rotate(glm::mat4(1.0f), m_angle[r], glm::vec3(1, 0, 0))));
         s.lamp(toShip({0, 1.25f, 0.22f}), glm::vec3(1.0f, 0.72f, 0.42f) * 0.5f, 1.2f);
+        // The coins lie in the dark without these two (fathom_kit.json: jar_lamp, window_lamp).
+        s.spot(toShip({0, 0.997f, 0.126f}), toShip({0, 0.03f, 0.10f}) - toShip({0, 0.997f, 0.126f}), kTube * 0.9f, 0.8f, 1.2f, 0.7f);
+        s.spot(toShip({0, 0.955f, 0.260f}), toShip({0, 0.955f, 0.0f}) - toShip({0, 0.955f, 0.260f}), kTube * 0.35f, 0.6f, 1.2f, 0.7f);
     }
 
     void hud(Hud& h, const Night&) const override
@@ -152,10 +156,12 @@ public:
     {
         piece(s, "pusher_cabinet");
         piece(s, "pusher_cabinet.shelf", machine::kPusherShelf + glm::vec3(0, 0, m_shelf));
-        for (const Placed& c : m_coins)
-            piece(s, "pusher_coin", machine::kPusherBed + c.position, glm::mat3_cast(c.rotation));
+        size_t n = 0;
+        for (const Placed& c : m_coins) // one in three has been round a few pockets
+            piece(s, n++ % 3 == 1 ? "pusher_coin_worn" : "pusher_coin", machine::kPusherBed + c.position, glm::mat3_cast(c.rotation));
         piece(s, "pusher_coin", machine::kPusherBed + glm::vec3(m_aim * CoinPusher::kHalfWidth * 0.8f, 0.34f, -0.13f), glm::mat3(glm::rotate(glm::mat4(1.0f), kPi * 0.5f, glm::vec3(1, 0, 0))));
         s.lamp(toShip(machine::kPusherBed + glm::vec3(0, 0.42f, 0.05f)), glm::vec3(1.0f, 0.86f, 0.62f) * 1.8f, 1.6f);
+        s.spot(toShip({0, 0.64f, 0.225f}), toShip({0, 0.0f, 0.225f}) - toShip({0, 0.64f, 0.225f}), kTube * 0.5f, 0.7f, 1.2f, 0.7f); // tray_lamp
     }
 
     void hud(Hud& h, const Night&) const override

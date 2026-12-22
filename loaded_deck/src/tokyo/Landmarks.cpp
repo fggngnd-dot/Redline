@@ -20,12 +20,12 @@ struct Site {
     float closeUp;         // metres: the full model inside this
     float height;
 };
-// From tokyo_landmarks.json. The temple keeps its yard open in front.
+// From tokyo_landmarks.json. The temple keeps its yard open in front, the theatres a forecourt.
 constexpr Site kSites[] = {{"tower", {-1771.0f, 1437.9f}, -31.7f, kPave, {-47, -47}, {47, 47}, 420.0f, 333.0f},
                            {"clock_store", {-0.5f, -9.7f}, 0.0f, kPave, {-21.6f, -21.4f}, {21.6f, 15.6f}, 130.0f, 45.0f},
                            {"glass_cylinder", {-35.0f, 41.6f}, 140.0f, kPave, {-6.6f, -8.6f}, {6.6f, 6.6f}, 120.0f, 48.0f},
-                           {"round_theatre", {-186.0f, -212.0f}, 60.0f, kPave, {-21, -31}, {21, 31}, 130.0f, 34.0f},
-                           {"kabuki_theatre", {272.0f, 194.0f}, -53.0f, kPave, {-31, -30}, {31, 30}, 140.0f, 23.0f},
+                           {"round_theatre", {-186.0f, -212.0f}, 60.0f, kPave, {-23, -31}, {23, 50}, 130.0f, 34.0f},
+                           {"kabuki_theatre", {272.0f, 194.0f}, -53.0f, kPave, {-31, -30}, {31, 50}, 140.0f, 23.0f},
                            {"tsukiji_temple", {654.9f, 561.3f}, -135.7f, kPave, {-43.5f, -34}, {43.5f, 92}, 150.0f, 34.0f},
                            {"lift_bridge", {892.2f, 1030.8f}, -53.1f, 0.05f, {-125, -13}, {125, 13}, 180.0f, 15.0f}};
 
