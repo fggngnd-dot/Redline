@@ -1,8 +1,8 @@
 diff --git a/loaded_deck/CMakeLists.txt b/loaded_deck/CMakeLists.txt
-index 842fa8cf..b3d38726 100644
+index a0dc4fff..5169dd80 100644
 --- a/loaded_deck/CMakeLists.txt
 +++ b/loaded_deck/CMakeLists.txt
-@@ -68,6 +68,11 @@ add_executable(StreetProbe EXCLUDE_FROM_ALL tools/street/StreetProbe.cpp src/tok
+@@ -69,6 +69,11 @@ add_executable(StreetProbe EXCLUDE_FROM_ALL tools/street/StreetProbe.cpp src/tok
  target_link_libraries(StreetProbe PRIVATE LoadedDeckCore RedlineGame)
  target_compile_definitions(StreetProbe PRIVATE _CRT_SECURE_NO_WARNINGS)
  
@@ -15,19 +15,19 @@ index 842fa8cf..b3d38726 100644
  file(GLOB_RECURSE _deck_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
  foreach(_file IN LISTS _deck_files)
 diff --git a/loaded_deck/src/People.cpp b/loaded_deck/src/People.cpp
-index d9e4fc4a..842b904b 100644
+index 7de8f9a4..e6a86fe8 100644
 --- a/loaded_deck/src/People.cpp
 +++ b/loaded_deck/src/People.cpp
-@@ -1,5 +1,8 @@
+@@ -1,6 +1,8 @@
  #include "People.h"
  
+ #include "tokyo/Brolly.h"
 +#define GLM_ENABLE_EXPERIMENTAL
 +#include <glm/gtx/quaternion.hpp>
-+
+ 
  #include "Geo.h"
  #include "Look.h"
- 
-@@ -98,6 +101,35 @@ CharacterLook lookOf(Dress d, float& height)
+@@ -100,6 +102,35 @@ CharacterLook lookOf(Dress d, float& height)
      return c;
  }
  
@@ -63,16 +63,16 @@ index d9e4fc4a..842b904b 100644
  HumanoidPose sitting(const HumanoidRig& rig, float seat, float t, uint32_t seed)
  {
      HumanoidPose p;
-@@ -248,7 +280,7 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+@@ -265,7 +296,7 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
              pose.local[ForeArmL] = about(-0.85f, X) * about(-0.30f, Z);
              pose.local[ForeArmR] = about(-0.85f - 0.25f * busy, X) * about(0.30f, Z);
          }
 -        if (p.umbrella)
 +        if (p.umbrella && p.stance == Stance::Move)
              sandbox::holdUmbrella(pose, t);
-     }
-     if (p.act)
-@@ -260,6 +292,21 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+         if (p.hunch > 0.0f)
+             sandbox::bundleUp(pose, p.umbrella ? 0.0f : p.hunch, p.seed % 2 ? 0.6f : -0.6f, p.seed % 3 == 0);
+@@ -279,6 +310,21 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
      const glm::quat upright = glm::normalize(glm::quat(1.0f + up.y, glm::cross(Y, up)));
      std::array<BoneTransform, BoneCount> world;
      b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
@@ -94,10 +94,10 @@ index d9e4fc4a..842b904b 100644
      p.hand = world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0);
      const glm::vec3 anchor = world[Pelvis].position;
      const glm::mat4 turn(s.turn);
-@@ -268,7 +315,25 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
-         m_bones[k] = turn * glm::translate(glm::mat4(1.0f), world[k].position - anchor) * glm::mat4_cast(world[k].rotation);
-     const bool near = glm::distance(s.world(anchor), eye) < 12.0f;
-     const redline::SkinnedMeshData& skin = near ? b.full : b.light;
+@@ -288,7 +334,25 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+     const float away = glm::distance(s.world(anchor), eye);
+     const bool near = away < 12.0f, close = away < lighterFrom;
+     const redline::SkinnedMeshData& skin = close ? b.full : near ? b.middle : b.light;
 -    sandbox::restHair(skin, m_bones);
 +    // The hands: closed round what they hold, or hanging the way hands do.
 +    redline::anim::DetailPose fingers;
@@ -119,21 +119,21 @@ index d9e4fc4a..842b904b 100644
 +    }
 +    sandbox::restHair(skin, m_bones, &fingers);
      redline::MeshInstance i;
-     i.mesh = near ? b.fullMesh.get() : b.lightMesh.get();
+     i.mesh = close ? b.fullMesh.get() : near ? b.middleMesh.get() : b.lightMesh.get();
      i.position = s.world(anchor);
-@@ -283,7 +348,9 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
-     const int kind = p.dress == Dress::OldMan || p.dress == Dress::Labourer || p.seed % 5 == 0 ? int(p.seed % 2) : lady && p.seed % 3 ? 3 : 2;
+@@ -301,7 +365,9 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
+         return;
      const glm::vec3 ahead{std::sin(p.yaw), 0, std::cos(p.yaw)};
-     const glm::vec3 top = glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
--    s.put(m_umbrella[kind].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
+     const glm::vec3 top = p.shaft != glm::vec3(0.0f) ? p.shaft : glm::normalize(up + ahead * (0.10f + 0.06f * p.speed)), across = glm::normalize(glm::cross(top, ahead));
+-    s.put(m_umbrella[std::min<int>(p.brolly, 2)][p.umbrellaKind()].get(), world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0), glm::mat3(across, top, glm::cross(across, top)));
 +    const redline::anim::DetailRig& own = b.full.detailRig ? *b.full.detailRig : redline::anim::defaultDetailRig();
 +    const glm::vec3 hollow = (own.offset[redline::anim::HandL] + own.offset[redline::anim::MiddleL1] * 0.85f + glm::normalize(own.spreadAxis) * 0.022f) * glm::vec3(-1, 1, 1);
-+    s.put(m_umbrella[kind].get(), world[ForeArmR].position + world[ForeArmR].rotation * hollow, glm::mat3(across, top, glm::cross(across, top)));
++    s.put(m_umbrella[std::min<int>(p.brolly, 2)][p.umbrellaKind()].get(), world[ForeArmR].position + world[ForeArmR].rotation * hollow, glm::mat3(across, top, glm::cross(across, top)));
  }
  
  } // namespace deck
 diff --git a/loaded_deck/src/People.h b/loaded_deck/src/People.h
-index f1e39efd..e8c512a5 100644
+index 8b362760..36888c28 100644
 --- a/loaded_deck/src/People.h
 +++ b/loaded_deck/src/People.h
 @@ -8,6 +8,7 @@
@@ -144,7 +144,7 @@ index f1e39efd..e8c512a5 100644
  
  #include <memory>
  #include <vector>
-@@ -23,6 +24,13 @@ enum class Dress {
+@@ -31,6 +32,13 @@ enum class Dress {
  };
  enum class Stance { Move, Deal, Sit, Talk, Serve };
  
@@ -158,7 +158,7 @@ index f1e39efd..e8c512a5 100644
  struct Person {
      Dress dress = Dress::SuitGrey;
      Stance stance = Stance::Move;
-@@ -36,6 +44,9 @@ struct Person {
+@@ -50,6 +58,9 @@ struct Person {
      // What the arms are up to, over the stance: how is 0..1 of it.
      void (*act)(redline::physics::HumanoidPose&, float seconds, float how) = nullptr;
      float how = 0.0f;
@@ -167,7 +167,7 @@ index f1e39efd..e8c512a5 100644
 +    const glm::quat* wrist = nullptr; // left and right, in place of the grip's own; for the one drawing
      mutable glm::vec3 hand{0.0f}; // where the right hand was last drawn, to put something in it
      void walk(float metres, float mps); // along; keeps the feet in step
- };
+     int umbrellaKind() const; // 0 and 1 oiled paper, 2 black cloth, 3 a lady's
 diff --git a/loaded_deck/src/bay/Trip.cpp b/loaded_deck/src/bay/Trip.cpp
 index 3fafe68a..78d18fc4 100644
 --- a/loaded_deck/src/bay/Trip.cpp
@@ -199,10 +199,10 @@ index 3fafe68a..78d18fc4 100644
          return;
      sit({0.64f, 0.46f, 0.7f}, Dress::SuitNavy, 21);
 diff --git a/loaded_deck/src/ship/Company.cpp b/loaded_deck/src/ship/Company.cpp
-index 947c6089..1158c8f1 100644
+index 61d92c41..0d572357 100644
 --- a/loaded_deck/src/ship/Company.cpp
 +++ b/loaded_deck/src/ship/Company.cpp
-@@ -344,6 +344,17 @@ void Company::act(Body& b, float dt)
+@@ -368,6 +368,17 @@ void Company::act(Body& b, float dt)
          w.how = 0.0f;
          w.act = want;
      }
@@ -220,7 +220,7 @@ index 947c6089..1158c8f1 100644
      // Heads turn when you go by, if you're worth it.
      float look = 0.0f, bow = b.job == Job::Boss && b.watching ? 0.18f : 0.0f;
      const glm::vec2 to = stage() - flat(w.at);
-@@ -733,6 +744,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
+@@ -774,6 +785,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
              const glm::quat table = glm::angleAxis(b.homeYaw, glm::vec3(0, 1, 0)); // dealers face straight across theirs
              gesture::Work work{&b.work, people.height(b.who.dress) / 1.78f, glm::inverse(upright * face) * table};
              Person p = b.who;
@@ -228,15 +228,6 @@ index 947c6089..1158c8f1 100644
              gesture::working = &work;
              people.draw(s, p, eye, seconds, down);
              gesture::working = nullptr;
-@@ -758,7 +770,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
-                 g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, metal({0.90f, 0.89f, 0.86f}, 0.42f), 40);
-                 m_tray = std::make_unique<redline::Mesh>(g.data());
-             }
--            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.083f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
-+            const glm::vec3 tray = b.who.hand + yawed(b.who.yaw) * glm::vec3(0.015f, 0.051f, 0.085f);
-             s.put(m_tray.get(), tray);
-             putKit(s, kit, "whisky_glass", tray + glm::vec3(0, 0.005f, 0));
-         }
 diff --git a/loaded_deck/src/tokyo/Drivers.h b/loaded_deck/src/tokyo/Drivers.h
 new file mode 100644
 index 00000000..90ebf140
@@ -303,7 +294,7 @@ index 668de92f..4a9a7ece 100644
  } // namespace
  
 diff --git a/loaded_deck/src/tokyo/Traffic.cpp b/loaded_deck/src/tokyo/Traffic.cpp
-index a144ea24..5ce21152 100644
+index 5e00f438..937772df 100644
 --- a/loaded_deck/src/tokyo/Traffic.cpp
 +++ b/loaded_deck/src/tokyo/Traffic.cpp
 @@ -1,4 +1,5 @@
@@ -312,7 +303,7 @@ index a144ea24..5ce21152 100644
  
  #include <cstdio>
  #include <Jolt/Jolt.h>
-@@ -448,6 +449,7 @@ void Traffic::draw(const Garage& garage, const People& people, const glm::vec3&
+@@ -453,6 +454,7 @@ void Traffic::draw(const Garage& garage, const People& people, const glm::vec3&
              p.seat = c.tram() ? 0.0f : hip.y - 0.09f;
              p.at = {hip.x, c.tram() ? 0.85f : 0.0f, hip.z};
              p.seed = c.id;
@@ -340,7 +331,7 @@ index ae28c3cc..8cf954d8 100644
  
 diff --git a/loaded_deck/tools/people/HoldProbe.cpp b/loaded_deck/tools/people/HoldProbe.cpp
 new file mode 100644
-index 00000000..b10b6057
+index 00000000..377b2f19
 --- /dev/null
 +++ b/loaded_deck/tools/people/HoldProbe.cpp
 @@ -0,0 +1,135 @@
@@ -419,7 +410,7 @@ index 00000000..b10b6057
 +                               p.dress = Dress::CroupierLady, p.act = a, p.how = 1.0f;
 +                               p.hands.right.from = p.hands.right.to = redline::anim::Grip::Open;
 +                               people.draw(s, p, eye, t);
-+                               s.put(&tray, p.hand + glm::vec3(0.015f, 0.051f, 0.085f)); // as Company::draw has it
++                               s.put(&tray, p.hand + glm::vec3(0.015f, 0.038f, 0.085f)); // as Company::draw has it
 +                           }});
 +    for (int m = 0; m < 9; ++m) { // as Traffic and Wheel seat them, without the bodywork
 +        const Garage::Spec& sp = Garage::spec(Model(m));
