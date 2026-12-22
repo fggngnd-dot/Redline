@@ -10,6 +10,8 @@ built one milestone at a time, and every milestone is something you can run
 and look at.
 
 Older pictures, kept as a record of how far it has come: [docs/HISTORY.md](docs/HISTORY.md).
+How the engine and the game work, how to build them, every control, flag and check: the
+[Redline wiki](https://github.com/fggngnd-dot/redline/wiki).
 
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
