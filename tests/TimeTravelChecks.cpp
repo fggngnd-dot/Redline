@@ -235,7 +235,7 @@ void cities()
 {
     std::printf("The city of a year\n");
     check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
-    check(worldEpoch(1955) == worldEpoch(1950) && worldEpoch(1955) != worldEpoch(1965), "1950 and 1955 share a city, 1965 has its own", worldEpoch(1955));
+    check(worldEpoch(1955) == worldEpoch(1953) && worldEpoch(1955) != worldEpoch(1945) && worldEpoch(1955) != worldEpoch(1965), "1953 and 1955 share a city, 1945 and 1965 have their own", worldEpoch(1955));
     const auto now = shyTown(0), then = shyTown(1955);
     using L = LandmarkId;
     check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
@@ -510,6 +510,20 @@ void springfieldMap()
         yards += u.urban;
     check(places == kPlaceCount, "every place found a plot, of " + std::to_string(kPlaceCount), places);
     check(yards > 6, "substations (cores) in town", yards);
+    // 1955's houses: the stone cottages, the plain ones from round the war and the first ranches among them, none from later.
+    int kinds[8] = {}, late = 0;
+    for (int z = c - 60; z < c + 60; ++z)
+        for (int x = c - 60; x < c + 60; ++x)
+            if (then->isUrban(x, z))
+                for (const Lot& l : then->planBlock(x, z).lots)
+                    if (l.house && l.home != Home::None) {
+                        ++kinds[size_t(l.home)];
+                        late += l.built > 1955;
+                    }
+    check(kinds[size_t(Home::SlabRock)] > 300, "sandstone cottages in 1955", kinds[size_t(Home::SlabRock)]);
+    check(kinds[size_t(Home::Minimal)] > 300, "the plain cottages of the 1940s", kinds[size_t(Home::Minimal)]);
+    check(kinds[size_t(Home::Ranch)] > 30, "the first ranch houses", kinds[size_t(Home::Ranch)]);
+    check(late == 0 && kinds[size_t(Home::Suburban)] == 0, "and none built later", late);
 }
 
 } // namespace

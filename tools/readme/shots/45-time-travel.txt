@@ -4,3 +4,4 @@ time-car-hover | The time car hovering: wheels folded flat into thrusters, over 
 time-car-booster | Pulling away on the booster, out from behind the folded-away number plate | --hovering 1.4 --start-date 122120261000 --time 2 --notraffic --nopeople --throttle 1 | time, at=45
 time-jump | A hundred miles an hour, coils charged, 5 November 1955 on the clock | --jump-to 11051955 --start-date 122120261000 --time 3 --no-lens | time, at=20
 time-panel | The time panel: destination, present and last departure, a keypad, and every trip so far | --nopeople --notraffic --start-date 102619850121 --panel 1105195506A15EJ102120150429AEJ070419560800AE --no-lens | time, at=58
+springfield-1955 | Springfield, Missouri in 1955: a cottage in the local sandstone, "giraffe rock" | --start-date 061519551000 --nopeople --fly-at 0 --camera 255.6 2.2 -2815.5 0 2 | time

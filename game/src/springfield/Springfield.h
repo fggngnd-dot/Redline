@@ -69,7 +69,8 @@ private:
 
 const std::vector<District>& districts(); // outlines in grid lines from the square
 
-// The years its map changes (parks, freeways, how far the town reaches), oldest first.
+// The years its map changes (parks, freeways, how far the town reaches; 1941 and 1953 for the cottages and
+// first ranch houses either side of the war), oldest first.
 const std::vector<int>& changeYears();
 
 // A street's name today ("" where the map has none).

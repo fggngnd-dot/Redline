@@ -1070,8 +1070,8 @@ HouseLook houseLook(const Lot& lot)
             l.wall = glm::vec3(1.0f);
             l.masonryWall = true;
         }
-        l.footTex = r.chance(0.75f) ? s.brickRed : s.rock;
-        l.foot = l.footTex == s.rock ? glm::vec3(2.0f, 1.85f, 1.6f) : glm::vec3(0.95f);
+        l.footTex = r.chance(0.75f) ? s.brickRed : hs.slabRockDark; // brick piers, or slabs of the local sandstone
+        l.foot = glm::vec3(0.95f);
         break;
     case Home::SlabRock:
         l.footing = 0.35f;

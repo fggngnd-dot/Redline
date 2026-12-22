@@ -174,7 +174,7 @@ const std::vector<District>& districts()
 
 const std::vector<int>& changeYears()
 {
-    static const std::vector<int> years = {1910, 1914, 1924, 1930, 1960, 1965, 1968, 1970, 1980, 1990, 2001};
+    static const std::vector<int> years = {1910, 1914, 1924, 1930, 1941, 1953, 1960, 1965, 1968, 1970, 1980, 1990, 2001};
     return years;
 }
 
