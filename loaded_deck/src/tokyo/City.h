@@ -8,6 +8,7 @@
 #include <redline/Textures.h>
 #include <redline/WorldStreamer.h>
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -77,6 +78,7 @@ public:
     };
     // Knocks down whatever stands within `reach` of a spot, to build something else. Before any CityView.
     int clear(glm::vec2 at, float reach);
+    int clear(const std::function<bool(const Lot&)>& goes);
     const Cell* cell(redline::ChunkCoord c) const;
     Cell* cellFor(glm::vec2 p);
     const Cell* cellFor(glm::vec2 p) const { return const_cast<City*>(this)->cellFor(p); }

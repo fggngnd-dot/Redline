@@ -11,6 +11,7 @@
 #include "tokyo/CityView.h"
 #include "tokyo/Furniture.h"
 #include "tokyo/Crowd.h"
+#include "tokyo/Landmarks.h"
 #include "tokyo/Traffic.h"
 #include "tokyo/Wheel.h"
 
@@ -110,6 +111,9 @@ int main(int argc, char** argv)
     deck::Garage garage;
     if (!garage.load(textures))
         return 2;
+    deck::tokyo::Landmarks landmarks;
+    if (!landmarks.load(textures))
+        return 2;
     renderer.setTextures(textures.build(uint32_t(opt.textures)));
     kit.upload();
     streetKit.upload();
@@ -119,6 +123,7 @@ int main(int argc, char** argv)
     deck::tokyo::City city;
     if (!city.load(redline::assetPath("deck/city/tokyo.bin")))
         return 2;
+    deck::tokyo::Landmarks::clearGround(city);
     const deck::tokyo::Network network(city);
     deck::tokyo::furnish(city, network);
     const deck::tokyo::StreetThings things(city, network, streetKit);
@@ -128,6 +133,7 @@ int main(int argc, char** argv)
         opt.yaw += deck::degrees(std::atan2(r.along.x, -r.along.y));
     }
     redline::physics::PhysicsWorld physics;
+    landmarks.upload(physics);
     deck::Trip trip(city, physics);
     trip.build();
     deck::Bay bay;
@@ -304,6 +310,7 @@ int main(int argc, char** argv)
         view.update(eye.at, eye.forward, {feet});
         meshes.clear();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        landmarks.draw(eye.at, hour, seconds, env.nightLights, instances, renderer.localLights);
         bay.draw(eye.at, env, instances);
         deck::Stage afloat = ship.frame();
         afloat.out = &instances;
