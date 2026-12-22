@@ -223,7 +223,7 @@ public:
     float bridgeDeckX(int bx, int lineZ) const;
     float bridgeDeckZ(int lineX, int bz) const;
 
-    // The El (Constantly Tardy Authority) runs above these road strips.
+    // The El (Shy Town Transit Authority) runs above these road strips.
     bool elX(int bx, int lineZ) const;
     bool elZ(int lineX, int bz) const;
     bool elAt(int lineX, int lineZ) const; // over this intersection

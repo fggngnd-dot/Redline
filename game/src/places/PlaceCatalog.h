@@ -18,7 +18,7 @@ enum class PlaceId : int8_t {
     None = -1,
     PortlysBeef,    // Portly's Italian Beef, Rivermark: a classic beef stand (register stick-up)
     SevenElevated,  // 7-Elevated #3, Rivermark: corner store (register and back-office safe)
-    ChasedBankHQ,   // Chased Bank HQ, The Ring: marble banking hall, tellers and the vault
+    ChasedBankHQ,   // Union Lake Bank HQ, The Ring: marble banking hall, tellers and the vault
     MillAveTwoFlat, // Mill Ave Two-Flat, 2nd floor, Kowal Park: starter apartment (1 car)
     LorranceBungalow, // Lorrance Ave Bungalow, Kowal Park: brick bungalow, 2-car garage on the drive
     PoliceHQ,       // Shy Town P.D. 1st District, The Ring: the station, and the city's 911 dispatch room

@@ -8,11 +8,11 @@
 //
 //   Dig    a Cattypillar 320 excavator on the lot (it came on a lowboy): it digs
 //          and swings its buckets onto the spoil heap or into a dump truck
-//   Haul   a Mack-n-Cheese Granite dump truck at the gate: loaded by the
+//   Haul   a Ironhead Granite dump truck at the gate: loaded by the
 //          excavator (debris out), or tipping a load of fill (finishing)
-//   Pour   a McNeilus-Bueller ready-mix truck: drum turning, chute swung out
+//   Pour   a Stonebridge ready-mix truck: drum turning, chute swung out
 //          over the forms, the driver at the chute
-//   Lift   a Mani-Tex-Mex boom truck: outriggers down, the boom up and slewing
+//   Lift   a Liftway boom truck: outriggers down, the boom up and slewing
 //          loads off its deck onto the frame, a rigger signalling
 //   Crew   a pickup and two or three builders who work at the site's work spots
 //          until five

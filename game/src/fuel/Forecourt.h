@@ -25,7 +25,7 @@
 
 namespace sandbox::fuel {
 
-enum class Brand { Shill, Speedweigh, BigProfits, Other };
+enum class Brand { Northstar, RapidFuel, BigProfits, Other };
 Brand brandOf(const std::string& name);
 const char* brandName(Brand b);
 

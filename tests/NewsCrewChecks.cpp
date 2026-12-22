@@ -147,7 +147,7 @@ int main()
         for (int s = 0; s < int(NewsStation::Count); ++s)
             named = named && std::string(stationName(NewsStation(s))).size() > 4 && std::string(stationShort(NewsStation(s))).size() > 3;
         check(named, "the stations have names", named);
-        check(std::string(stationName(NewsStation::Wgnope9)) == "WGN-ope Channel 9", "Channel 9 is the station on the map", 1);
+        check(std::string(stationName(NewsStation::Wgnope9)) == "Channel 9 Shy Town", "Channel 9 is the station on the map", 1);
         const redline::MeshData heli = heli::newsBody({0.9f, 0.9f, 0.9f}, {0.1f, 0.1f, 0.4f}, {0.8f, 0.1f, 0.1f});
         check(heli.vertices.size() > 2000, "the news helicopter's body with its camera ball", double(heli.vertices.size()));
     }
@@ -266,7 +266,7 @@ int main()
         check(story, "the story's on the station's feed, with you in it", story);
     }
 
-    std::printf("FAUX 32's satellite truck:\n");
+    std::printf("KTV 32's satellite truck:\n");
     freshScene(sim);
     {
         int bx = 0, bz = 0;

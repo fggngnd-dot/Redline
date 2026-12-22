@@ -902,7 +902,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
                 standDown();
                 return;
             }
-        } else if (cuff(6.0f)) {
+        } else if (cuff(18.0f)) { // (out of the car: the contact officer comes to him, wherever the stop left them)
             return;
         }
         break;

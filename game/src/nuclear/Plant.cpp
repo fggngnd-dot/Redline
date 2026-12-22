@@ -276,7 +276,7 @@ void buildPlant(MeshBuilder& mb, const World& world, const LandmarkPlacement& l,
             const float z = p.aux.y + p.auxHalf.y + 0.04f;
             mb.quad({p.aux.x - 12.0f, g + 9.0f, z}, {p.aux.x + 12.0f, g + 9.0f, z}, {p.aux.x + 12.0f, g + 12.0f, z}, {p.aux.x - 12.0f, g + 12.0f, z},
                     glm::vec3(0.25f, 0.3f, 0.33f), Material::Window);
-            if (const SignRef* s = signNamed("ComEdy Electric"))
+            if (const SignRef* s = signNamed("Lakeshore Electric"))
                 wallSign(mb, {p.aux.x, g + p.auxH - 5.0f, z + 0.05f}, {0, 0, 1}, 3.0f, *s, 30.0f);
         }
     }
