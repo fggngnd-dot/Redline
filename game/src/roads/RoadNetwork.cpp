@@ -241,8 +241,86 @@ RouteSample Route::at(float s) const
     return r;
 }
 
+namespace {
+
+// A neighbour state's two-lane highways: the shortest network joining its towns and its city's
+// site (a minimum spanning tree), each one only over its own island (a crossing of open sea
+// waits for its bridge or ferry). Each runs from town edge to town edge, the land finding its
+// way between (followLand), and is numbered like Kaskaw's state routes.
+std::vector<RouteSpec> stateHighways(const World& world)
+{
+    std::vector<RouteSpec> out;
+    const std::vector<Settlement>& towns = world.settlements();
+    const size_t n = towns.size();
+    if (n < 2)
+        return out;
+    const Island& isl = world.island();
+    auto overSea = [&](glm::vec2 a, glm::vec2 b) {
+        float wet = 0.0f;
+        const int steps = int(glm::distance(a, b) / 50.0f) + 1;
+        for (int k = 0; k <= steps; ++k)
+            wet += isl.mainlandDistance(glm::mix(a, b, float(k) / float(steps))) < 0.0f ? 50.0f : 0.0f;
+        return wet;
+    };
+    // Prim's tree over the towns, by distance; long stretches of open sea are no edge at all.
+    std::vector<bool> in(n, false);
+    std::vector<std::pair<size_t, size_t>> edges;
+    for (size_t start = 0; start < n; ++start) {
+        if (in[start])
+            continue;
+        in[start] = true;
+        for (;;) {
+            float best = 1e30f;
+            size_t bi = 0, bj = 0;
+            for (size_t i = 0; i < n; ++i)
+                if (in[i])
+                    for (size_t j = 0; j < n; ++j) {
+                        if (in[j])
+                            continue;
+                        const float d = glm::distance(towns[i].centre, towns[j].centre);
+                        if (d < best && overSea(towns[i].centre, towns[j].centre) < 400.0f) {
+                            best = d;
+                            bi = i;
+                            bj = j;
+                        }
+                    }
+            if (best >= 1e29f)
+                break;
+            in[bj] = true;
+            edges.push_back({bi, bj});
+        }
+    }
+    const int base = world.state() == states::State::Misery ? 20 : 30;
+    int number = 0;
+    for (const auto& [i, j] : edges) {
+        const Settlement& a = towns[i];
+        const Settlement& b = towns[j];
+        const glm::vec2 dir = glm::normalize(b.centre - a.centre);
+        RouteSpec spec;
+        spec.shortName = "Route " + std::to_string(base + 2 * number++);
+        spec.name = spec.shortName + " (" + a.name + " - " + b.name + ")";
+        spec.kind = RouteKind::Highway;
+        spec.lanesEachWay = 1;
+        // Over the high ground (Misery's plateau) a slower road, climbing by switchbacks.
+        float top = 0.0f;
+        for (int k = 0; k <= 40; ++k)
+            top = std::max(top, isl.heightAt(glm::mix(a.centre, b.centre, float(k) / 40.0f)));
+        spec.designSpeedKmh = top > 110.0f ? 55.0f : 90.0f;
+        spec.cityForm = RouteForm::AtGrade;
+        spec.median = "";
+        // From edge to edge (a town's own streets carry on from there).
+        spec.metres = {a.centre + dir * (a.radius + 60.0f), b.centre - dir * (b.radius + 60.0f)};
+        out.push_back(std::move(spec));
+    }
+    return out;
+}
+
+} // namespace
+
 RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 {
+    if (world.neighbourState())
+        m_plan = stateHighways(world);
     // Each route is laid out on its own thread (finding a way over the
     // mountains takes a moment), the railroad alongside; then in plan order.
     std::future<void> rail = std::async(std::launch::async, [this] { buildRail(); });
@@ -268,8 +346,18 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
             return built;
         }));
     for (auto& job : jobs)
-        for (Route& r : job.get())
+        for (Route& r : job.get()) {
+            // A state highway the land had no way for (it would sit in a deep cut) isn't built;
+            // the country roads still join its towns.
+            if (world.neighbourState() && r.spec.kind == RouteKind::Highway) {
+                float worst = 0.0f;
+                for (const RouteSample& sm : r.samples)
+                    worst = std::max(worst, sm.ground - sm.deck);
+                if (worst > 12.0f)
+                    continue;
+            }
             m_routes.push_back(std::move(r));
+        }
     findInterchanges();
     buildRamps();
     buildIndex();
@@ -505,6 +593,11 @@ float RoadNetwork::carve(glm::vec2 p, float h) const
         if (n.d <= core) {
             v = target;
             lowestCore = std::min(lowestCore, target);
+        } else if (!m_world.kaskaw() && ns.carved) {
+            // (The other states.) Cut banks and embankments at the slopes earth stands at, out from
+            // the pavement until they meet the natural ground: never a wall beside the road.
+            const float out = n.d - core;
+            v = h > target ? std::min(h, target + out * 0.9f) : std::max(h, target - out * 0.6f);
         } else {
             const float spread = std::clamp(std::abs(h - target) * 1.5f + 2.0f, 2.0f, kCorridorPad - core - 1.0f);
             float w = std::clamp((core + spread - n.d) / spread, 0.0f, 1.0f);

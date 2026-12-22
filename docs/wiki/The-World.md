@@ -45,7 +45,10 @@ Each has its own **towns** (seven in Misery, eight in Mittengan; the big cities 
 come later and have land kept clear for them). A town settles on the nearest low, open, dry ground
 to where the plan puts it (a valley floor, a river's bottoms, a coastal plain: `World::settleTown`),
 so the hills only ease down round its streets, never get cut. Town streets and country roads are laid
-the same way as Kaskaw's.
+the same way as Kaskaw's, and two-lane **state highways** join the towns (the shortest network over
+each island, `stateHighways` in `roads/RoadNetwork.cpp`): they follow the land, climbing Misery's
+plateau by switchbacks at 55 km/h, with cut banks and embankments at natural slopes. A link the land
+has no way for is left to the country roads.
 
 Each has its own woods and ground cover (`trees/Species.cpp` `chooseSpecies` / `coniferShare`):
 Misery is oak and hickory with red cedar on its glades and cottonwood in the bottoms; Mittengan has

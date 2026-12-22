@@ -24,6 +24,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "places/PlaceSystem.h"
+#include "roads/RoadNetwork.h"
 #include "states/StateStash.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
@@ -280,6 +281,19 @@ int main()
         check(towns >= 7 && built == towns, name + ": every town has streets of buildings (fewest: " + worst + ")", double(worstBlocks));
         check(low == towns, name + ": every town sits at street level, on low ground it settled on", double(low));
         check(streets > 300 && country > 100, name + ": town streets and country roads", double(streets + country));
+        float km = 0.0f;
+        int highways = 0;
+        for (const roads::Route& r : w->roads().routes())
+            if (r.spec.kind == roads::RouteKind::Highway) {
+                ++highways;
+                km += r.samples.empty() ? 0.0f : r.samples.back().s / 1000.0f;
+            }
+        int corridor = 0;
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx)
+                corridor += w->blockKind(bx, bz) == BlockKind::Corridor;
+        check(highways >= towns / 2 && km > 20.0f, name + ": state highways join its towns (km)", double(km));
+        check(corridor < 40, name + ": the highways stop at the towns' edges (town blocks cleared)", double(corridor));
     }
 
     std::printf("Each state's own ground cover and woods\n");
