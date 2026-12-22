@@ -1,13 +1,13 @@
 # Loaded Deck sound credits
 
-Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **public domain** (CC0, or marked so by the recordist) or
+Every sound is cut from a **real recording**. Nothing is synthesised or AI-made. All are **public domain** (CC0, marked so by the recordist or the archive, records published before 1926, or US government work) or
 **CC BY** (free for commercial use, with credit); never NC or ND. This page is written by
 `loaded_deck/tools/sounds/build_sounds.py`, which also cuts the sounds; edit that and its `sources.json`, not this file.
 
 Changes made to every recording: cut to length, faded, mixed to mono, rumble below 25 Hz removed, levelled to -3 dBFS peak,
 and loops crossfaded into themselves. `pachinko/parlour` is several of them laid over each other. The Freesound recordings are the site's high-quality previews.
 
-**Loops** (play end to start): `roulette/ball_roll`, `roulette/ball_roll_fast`, `roulette/wheel_spin`, `slots/reel_spin`, `slots/bell_ring`, `room/crowd`, `ship/hull_working`, `ship/storm_wind`, `ship/waves_hull`, `ship/engine_room`, `ship/pump_motor`, `tram/ride_inside`, `tram/motor`, `crossing/bell`, `street/crowd_ginza`, `street/station`, `street/footsteps_many`, `street/traffic_jam`, `pachinko/parlour`, `food/fry`, `food/stall`, `market/fish_market`, `market/dawn_port`, `market/fish_pens`, `weather/rain_street`, `weather/rain_roof`, `weather/rain_umbrella`, `weather/drips_umbrella`, `weather/drain`, `weather/typhoon_indoors`, `weather/wind_wires`, `cars/small_idle`, `cars/small_run`, `cars/scooter`, `cars/truck_idle`, `cars/truck_drive`, `cars/bus`, `harbour/launch_engine`, `harbour/putt_boat`, `harbour/pier_lap`, `harbour/bell_buoy`, `harbour/boats_moored`, `harbour/rigging`, `harbour/docks`.
+**Loops** (play end to start): `roulette/ball_roll`, `roulette/ball_roll_fast`, `roulette/wheel_spin`, `slots/reel_spin`, `slots/bell_ring`, `room/crowd`, `ship/hull_working`, `ship/storm_wind`, `ship/waves_hull`, `ship/engine_room`, `ship/pump_motor`, `tram/ride_inside`, `tram/motor`, `crossing/bell`, `street/crowd_ginza`, `street/station`, `street/footsteps_many`, `street/traffic_jam`, `pachinko/parlour`, `food/fry`, `food/stall`, `market/fish_market`, `market/dawn_port`, `market/fish_pens`, `weather/rain_street`, `weather/rain_roof`, `weather/rain_umbrella`, `weather/drips_umbrella`, `weather/drain`, `weather/typhoon_indoors`, `weather/wind_wires`, `cars/small_idle`, `cars/small_run`, `cars/scooter`, `cars/truck_idle`, `cars/truck_drive`, `cars/bus`, `harbour/launch_engine`, `harbour/putt_boat`, `harbour/pier_lap`, `harbour/bell_buoy`, `harbour/boats_moored`, `harbour/rigging`, `harbour/docks`, `crowd/cheering`, `crowd/gambling`, `metal/groaning`, `metal/flapping`.
 
 | Used for (takes) | Recording | By | Licence |
 |---|---|---|---|
@@ -169,3 +169,49 @@ and loops crossfaded into themselves. `pachinko/parlour` is several of them laid
 | harbour/rigging (1) | [Lisbon, Belém, marina - mast symphony](https://archive.org/details/aporee_19895_23154) | maciej janasik | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
 | harbour/docks (1) | [G17-12-Harbor Docks Activity](https://archive.org/details/GOLD_TAPE_16_17_18_Ambience) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | harbour/docks (2) | [G17-13-Working on Docks](https://archive.org/details/GOLD_TAPE_16_17_18_Ambience) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer_small (1-4) | [R02-15-Small Group Cheering and Clapping](https://archive.org/details/Red_Library_Crowds_Indoor_2) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer_men (1-2) | [CRWDCheer_Small group men cheering; encouraging](https://archive.org/details/SSE_Library_CROWDS) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer_men (3) | [R08-07-Men Cheering at Event](https://archive.org/details/Red_Library_Crowds_Men) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer_happy (1-6) | [CRWDCheer_Outdoor crowd reactions; cheering; very happy](https://archive.org/details/SSE_Library_CROWDS) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer_big (1) | [G29-38-Giant Crowd Cheering](https://archive.org/details/GOLD_TAPE_28_29_30_Crowds) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheer_big (2) | [R19-31-Crowd Cheers and Claps](https://archive.org/details/Red_Library_Crowds_Indoor_2) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/react (1-8) | [CRWDReac_Crowd reactions; oohs; ahh; cheering; laughing;](https://archive.org/details/SSE_Library_CROWDS) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/applause (1-2) | [G28-33-Audience Cheers and Applauds](https://archive.org/details/GOLD_TAPE_28_29_30_Crowds) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheering (1) | [R08-54-Large Crowd Cheering at Event](https://archive.org/details/Red_Library_Crowds_Indoor_2) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/cheering (2) | [G28-29-Medium Crowd Cheers at Fight](https://archive.org/details/GOLD_TAPE_28_29_30_Crowds) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| crowd/gambling (1) | [R05-13-Gambling Group](https://archive.org/details/Red_Library_Crowds_Sports) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| train/overhead (1) | [Tokio, Chiyoda district - exit from Yurakucho Station](https://archive.org/details/aporee_17415_20270) | maciej janasik | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| train/overhead (2-3) | [Traffic and train rumble under the bridge, Wollankstraße 23, 13187 Berlin, Germany - Traffic and train rumble under the bridge](https://archive.org/details/aporee_58519_67147) | Peter Cusack | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| train/overhead (4-5) | [Scheepmakersstraat, Den Haag - railway bridge](https://archive.org/details/aporee_12930_15154) | Justin Bennett | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| train/overhead (6) | [Schönebeck, Essen, Deutschland - essen, heissener str, train bridge](https://archive.org/details/aporee_23389_27156) | Frank Schulte | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| train/overhead (7-8) | [Hattem, The Netherlands - Railwaybridge Zwolle](https://archive.org/details/aporee_24848_28829) | xander | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| train/overhead (9) | [Broadway Bridge, Marble Hill, Manhattan, New York, NY, USA - Train above, train beneath](https://archive.org/details/aporee_62756_77011) | Peter Stets | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| metal/tear (1-8), metal/groaning (1) | [METLMvmt-GIRDERS_Steel girders wrench and tear; creaking metal](https://archive.org/details/SSE_Library_METAL) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| metal/crunch (1-6) | [METLImpt_Metal foley for car crash; much crunching](https://archive.org/details/SSE_Library_METAL) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| metal/crash (1-2) | [R29-28-Large Metal Vehicle Crashes](https://archive.org/details/Red_Library_Crashes) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| metal/crash (3) | [R25-09-Big Sustained Crash - Wood and Metal](https://archive.org/details/Red_Library_Crashes) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| metal/drag (1) | [METLMvmt_Car skids on its belly on cement; foley](https://archive.org/details/SSE_Library_METAL) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| metal/bang (1-6) | [METLMvmt_Moving large metal objects around in building;](https://archive.org/details/SSE_Library_METAL) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| metal/flapping (1) | [METLMvmt_Fender flapping on damaged car; bouncing](https://archive.org/details/SSE_Library_METAL) | USC Optical Sound Effects Library, preserved by Craig Smith | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| music/record_japan (1) | [Tokiwazu Modoribashi (recorded 1902)](https://archive.org/details/loc-jukebox-326857-tokiwazu-modoribashi) | Kinnosuke; Library of Congress National Jukebox | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| music/record_japan (2) | [Joruri Tsubozakadera: Sawa shinai (recorded 1906)](https://archive.org/details/loc-jukebox-326858-jo-ruri-tsubozakadera-sawa-shinai) | Toyotake Rosho; Library of Congress National Jukebox | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| music/record_tango (1) | [El choclo (recorded 1916)](https://archive.org/details/loc-jukebox-17295-el-choclo) | Hurtado Brothers Royal Marimba Band of Guatemala; Library of Congress National Jukebox | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| music/record_tango (2) | [El Choclo (1914 Zonophone record)](https://archive.org/details/78_el-choclo_the-peerless-orchestra-villoldo_gbia3038440b) | The Peerless Orchestra; transfer by George Blood, L.P. | [Public domain in the USA (published before 1926)](https://www.copyright.gov/music-modernization/pre1972-soundrecordings/) |
+| music/record_hawaii (1) | [Aloha oe! (recorded 1915)](https://archive.org/details/loc-jukebox-11925-aloha-oe) | David K. Kaili and Pale K. Lua; Library of Congress National Jukebox | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) |
+| music/record_jazz (1) | [Panama (1922 Gennett record)](https://archive.org/details/78_panama_friars-society-orchestra-tyers-husk-ohara_gbia0446634a) | Friars Society Orchestra; transfer by George Blood, L.P. | [Public domain in the USA (published before 1926)](https://www.copyright.gov/music-modernization/pre1972-soundrecordings/) |
+| music/record_jazz (2) | [Panama (1923 Okeh record)](https://archive.org/details/78_panama_handys-orchestra-wm-h-tyers_gbia0543865a) | Handy's Orchestra; transfer by George Blood, L.P. | [Public domain in the USA (published before 1926)](https://www.copyright.gov/music-modernization/pre1972-soundrecordings/) |
+| music/piano (1) | [Open Goldberg Variations: Aria (2012)](https://archive.org/details/OpenGoldbergVariations) | Kimiko Ishizaka | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| music/strings (1) | [Air (recorded 2000)](https://commons.wikimedia.org/wiki/File:Air_-_Air_Force_Strings_-_United_States_Air_Force_Band.mp3) | United States Air Force Band, Air Force Strings | [Public domain (work of the US government)](https://commons.wikimedia.org/wiki/File:Air_-_Air_Force_Strings_-_United_States_Air_Force_Band.mp3) |
+
+**Music.** A free recording of a tune is not enough: the tune must be free too. These are the tunes used, all in print or
+in performance before 1926, by composers who died before 1956.
+
+- `music/record_japan_1`: Modoribashi, Kishizawa Shikisa (1833-1898), first staged 1890
+- `music/record_japan_2`: Tsubosaka, Toyozawa Danpei II, a puppet play already in performance when this was recorded in 1906
+- `music/record_tango_1`: El choclo, Angel Villoldo (1861-1919)
+- `music/record_tango_2`: El choclo, Angel Villoldo (1861-1919)
+- `music/record_hawaii_1`: Aloha Oe, Queen Liliuokalani (1838-1917)
+- `music/record_jazz_1`: Panama, William H. Tyers (1870-1924)
+- `music/record_jazz_2`: Panama, William H. Tyers (1870-1924)
+- `music/piano_1`: Goldberg Variations, Aria, J. S. Bach (1685-1750)
+- `music/strings_1`: Air from Suite no. 3, J. S. Bach (1685-1750); arranger not named, played by the band as US government work
