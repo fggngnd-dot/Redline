@@ -411,7 +411,7 @@ void bakeSlot(DetailSlot& slot, const std::vector<redline::Vertex>& verts, const
             const glm::vec2 seed(float(cx) + rand01() * 2.0f, float(cy) + rand01() * 2.0f);
             const float len = sp * (2.5f + 4.0f * rand01()) * (0.6f + 0.4f * mag); // half length, texels
             const float depth = sp * 0.5f * (metresPx[ci].x + metresPx[ci].y) * 0.085f * mag * (0.45f + 0.55f * rand01()) * kLineDepth;
-            const float halfW = std::max(0.9f, sp * (0.11f + 0.06f * rand01()));
+            const float halfW = std::max(1.4f, sp * (0.16f + 0.08f * rand01())); // soft shoulders: a fold, not a cut
             const float wobble = (rand01() - 0.5f) * 0.06f;
             for (int dirSign = -1; dirSign <= 1; dirSign += 2) {
                 glm::vec2 p = seed;

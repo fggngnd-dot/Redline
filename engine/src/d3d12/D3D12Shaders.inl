@@ -1087,15 +1087,15 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
     arm.g *= lp.roughness;
 }
 
-// People's sun shadow (spread > 0, in texels): a wider, rotated-disc filter
-// (12 taps, turned per pixel and per frame; temporal AA blends it). Up close a
+// People's sun shadow (spread > 0, in texels): a wider disc filter (12 taps;
+// not turned per pixel, which left a speckled edge wherever temporal AA is off). Up close a
 // brow, jaw or lock of hair is only a few shadow-map texels across, so the 3x3
 // filter leaves hard stair-stepped patches on faces; light also scatters a few
 // millimetres inside skin, which blurs a real shadow's edge.
 static const float2 kShadowDisc[12] = {float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621),
                                        float2(0.962, -0.195), float2(0.473, -0.480), float2(0.519, 0.767), float2(0.185, -0.893),
                                        float2(0.507, 0.064), float2(0.896, 0.412), float2(-0.322, -0.933), float2(-0.792, -0.598)};
-float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0, float2 pixel = float2(0.0, 0.0))
+float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0)
 {
     if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
     uint c = 0;
@@ -1110,10 +1110,8 @@ float sunShadow(float3 rel, float3 N, float viewDepth, float spread = 0.0, float
     float sum = 0.0;
     float s;
     if (spread > 0.0) {
-        float ang = 6.2831853 * hash12(pixel + frac(gTime * 7.1) * 53.0);
-        float2x2 rot = float2x2(cos(ang), -sin(ang), sin(ang), cos(ang));
         [unroll] for (int k = 0; k < 12; ++k)
-            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + mul(rot, kShadowDisc[k]) * spread * gShadowTexel, c), ls.z - 0.0002);
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + kShadowDisc[k] * spread * gShadowTexel, c), ls.z - 0.0002);
         s = sum / 12.0;
     } else {
         [unroll] for (int y = -1; y <= 1; ++y)
@@ -1216,7 +1214,7 @@ float3 skinScatter(float3 Ngeo, float3 N, float3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
     float3 nl = float3(lerp(nlGeo, nlBump, 0.35), lerp(nlGeo, nlBump, 0.75), nlBump);
-    float3 w = float3(0.55, 0.3, 0.22);
+    float3 w = float3(0.4, 0.25, 0.2); // red wraps furthest (less than before: grazing sun went saturated orange)
     float3 d = saturate((nl + w) / (1.0 + w));
     d *= d * (1.0 + w) / (1.0 + w * 0.5); // squared wrap, roughly energy-kept
     float edge = saturate(1.0 - abs(nlGeo) * 2.2);
@@ -1731,19 +1729,19 @@ LitOut LitPS(LitVSOut i)
             float smooth_ = saturate(-strain);
             nxy = nxy * (1.0 - 0.45 * smooth_) + wn * crease; // stretched skin: pores and lines pulled flatter
             float vasc = dm.r;
-            float flushed = vasc * saturate(0.55 * max(strain, 0.0) + 0.65 * i.skinDetail.y);
+            float flushed = vasc * saturate(0.15 * max(strain, 0.0) + 0.65 * i.skinDetail.y);
             float pale = vasc * smooth_ * 0.7;
             albedo *= lerp(float3(1.0, 1.0, 1.0), float3(1.10, 0.90, 0.91), flushed);  // haemoglobin: more red, less green and blue
             albedo *= lerp(float3(1.0, 1.0, 1.0), float3(0.97, 1.02, 1.03) * 1.05, pale); // blood pushed out: lighter, less red
             skinThin = dm.g;
             float fold = tArm.SampleBias(sAniso, dc, gUpscale.x).r; // detail ARM red: 1 open skin, 0 deepest part of a fold
-            skinFold = lerp(1.0, fold, 0.5 * crease); // skin folded into itself shades its own crease
+            skinFold = lerp(1.0, fold, 0.35 * crease); // a fold shades its own crease (grey: ambient only, see ao3)
             skinCavity = lerp(1.0, dm.b, 0.85) * (1.0 - 0.5 * crease * (1.0 - dm.b)) * skinFold;
         }
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
         float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
-        texAO = lerp(1.0, arm.r, 0.8) * skinFold;
+        texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
         if (leaves || strands) {
@@ -2798,7 +2796,7 @@ LitOut LitPS(LitVSOut i)
         float viewDepth = dot(i.rel, gCameraForward);
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
         bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0, i.svPos.xy) * contact;
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0) * contact;
         gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
@@ -2898,6 +2896,7 @@ LitOut LitPS(LitVSOut i)
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
         float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
+        ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
@@ -3067,9 +3066,14 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float dist = length(rel);
     if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
         return color;
-    float reach = min(0.4 + dist * 0.012, 1.2);
+    // Up close (faces, hands: within 3 m) the march is shorter and finer, so a
+    // brow shades the lid and the jaw the neck: 8 steps over 10-40 cm, and a
+    // surface only millimetres behind counts as an occluder.
+    float nearK = clamp(dist / 3.0, 0.0, 1.0);
+    float reach = dist < 3.0 ? mix(0.1, 0.436, nearK) : min(0.4 + dist * 0.012, 1.2);
+    float thick = mix(0.004, 0.02, nearK);
     float jitter = hash12(pixel + frac(gTime * 5.3) * 517.0);
-    float3 start = rel + N * (0.02 + dist * 0.001);
+    float3 start = rel + N * (mix(0.004, 0.02, nearK) + dist * 0.001);
     float hit = 0.0;
     [loop] for (int k = 0; k < 8; ++k) {
         float3 S = start + L * reach * (k + jitter) / 8.0;
@@ -3080,7 +3084,7 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
         float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
         if (d <= 0.0) continue;
         float behind = c.w - gNearPlane / d;
-        if (behind > 0.02 && behind < 0.6) { hit = 1.0; break; }
+        if (behind > thick && behind < 0.6) { hit = 1.0; break; }
     }
     float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * 0.85;
     return color - max(color - ambient, 0.0) * shade;
