@@ -6809,52 +6809,52 @@ int run(int argc, char** argv, bool timeTravel)
             }
             if (barDarts.atBoard())
                 poolIn = {}; // (one bar game at a time)
-            barPool.update(sim, *places, poolIn, places->cash(), step);
+            { redline::profile::Scope s("sim: bar pool"); barPool.update(sim, *places, poolIn, places->cash(), step); }
             if (frame == opt.dartsDemoAt)
                 barDarts.demo(sim, *places);
-            barDarts.update(sim, *places, barPool.atTable() ? sandbox::activities::DartsInput{} : dartsIn, places->cash(), step);
+            { redline::profile::Scope s("sim: bar darts"); barDarts.update(sim, *places, barPool.atTable() ? sandbox::activities::DartsInput{} : dartsIn, places->cash(), step); }
             if (const int won = barDarts.takeCash())
                 places->addCash(won);
             if (frame == opt.shuffleDemoAt)
                 barShuffle.demo(sim, *places);
-            barShuffle.update(sim, *places, barPool.atTable() || barDarts.atBoard() ? sandbox::activities::ShuffleInput{} : shuffleIn,
-                              places->cash(), step);
+            { redline::profile::Scope s("sim: bar shuffle"); barShuffle.update(sim, *places, barPool.atTable() || barDarts.atBoard() ? sandbox::activities::ShuffleInput{} : shuffleIn,
+                              places->cash(), step); }
             if (const int won = barShuffle.takeCash())
                 places->addCash(won);
             if (frame == opt.barDiceDemoAt)
                 barDice.demo(sim, *places);
-            barDice.update(sim, *places, barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() ? sandbox::activities::BarDiceInput{} : barDiceIn,
-                           places->cash(), step);
+            { redline::profile::Scope s("sim: bar dice"); barDice.update(sim, *places, barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() ? sandbox::activities::BarDiceInput{} : barDiceIn,
+                           places->cash(), step); }
             if (const int won = barDice.takeCash())
                 places->addCash(won);
             if (frame == opt.bagsDemoAt)
                 barCornhole.demo(sim, *places);
-            barCornhole.update(sim, *places, bagsIn, places->cash(), step);
+            { redline::profile::Scope s("sim: cornhole"); barCornhole.update(sim, *places, bagsIn, places->cash(), step); }
             if (const int won = barCornhole.takeCash())
                 places->addCash(won);
             if (frame == opt.chessDemoAt)
                 parkChess.demo(sim, *places);
-            parkChess.update(sim, *places, chessIn, places->cash(), step);
+            { redline::profile::Scope s("sim: chess"); parkChess.update(sim, *places, chessIn, places->cash(), step); }
             if (const int won = parkChess.takeCash())
                 places->addCash(won);
             if (frame == opt.golfDemoAt)
                 golfRound.demo(sim, *places, int(opt.golfDemoHole));
-            golfRound.update(sim, *places, golfIn, places->cash(), step);
+            { redline::profile::Scope s("sim: golf"); golfRound.update(sim, *places, golfIn, places->cash(), step); }
             if (const int paid = golfRound.takeCash())
                 places->addCash(paid);
             if (frame == opt.cageDemoAt)
                 battingCage.demo(sim, *places, int(opt.cageDemoCage));
-            battingCage.update(sim, *places, cageIn, places->cash(), step);
+            { redline::profile::Scope s("sim: batting cage"); battingCage.update(sim, *places, cageIn, places->cash(), step); }
             if (const int paid = battingCage.takeCash())
                 places->addCash(paid);
             if (frame == opt.kartDemoAt)
                 raceway.demo(sim, *places, float(opt.kartDemoSeconds));
-            raceway.update(sim, *places, kartIn, places->cash(), step);
+            { redline::profile::Scope s("sim: raceway"); raceway.update(sim, *places, kartIn, places->cash(), step); }
             if (const int paid = raceway.takeCash())
                 places->addCash(paid);
             if (frame == opt.skateDemoAt)
                 skate.demo(sim, *places, int(opt.skateDemoLine), 0.0f);
-            skate.update(sim, *places, skateIn, places->cash(), step);
+            { redline::profile::Scope s("sim: skate"); skate.update(sim, *places, skateIn, places->cash(), step); }
             if (const int paid = skate.takeCash())
                 places->addCash(paid);
             if (const int won = barPool.takeCash())
@@ -7934,7 +7934,8 @@ int run(int argc, char** argv, bool timeTravel)
             const bool wheelNear = dist < kCarMidDistance;
             // The wheels wear the car's mud and age (draw bits 13-15, 22-23): caked tyres, pitted rims.
             const int carBits = int(params.w + 0.5f);
-            const glm::vec4 wheelParams(0.0f, 0.0f, 0.0f, float(carBits & ((7 << 13) | (3 << 22))));
+            // (Steel wheels are sprayed the car's own colour.)
+            const glm::vec4 wheelParams(sim.carModels()[size_t(model)].paintedWheels ? glm::vec3(params) : glm::vec3(0.0f), float(carBits & ((7 << 13) | (3 << 22))));
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
@@ -9385,6 +9386,23 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             // Frame Generation only while the world is on screen and moving.
             renderer.gameFrames = !paused && frontEnd.playing();
+            // Smoke, steam, dust and flames never fill the screen (playtest 12-21: fire smoke and puffs
+            // pressed against the lens hid everything): a see-through puff fades out as the camera comes
+            // within a few metres of its edge, the way GTA and RDR2 fade particles at the near plane.
+            for (redline::MeshInstance& in : instances) {
+                const int flags = int(in.params.w);
+                if (!in.mesh || in.mesh == rainDrops.get() || !(flags & 32) || !(flags & (256 | 512)) || !in.mesh->bounds().valid())
+                    continue;
+                const redline::Bounds& b = in.mesh->bounds();
+                const float scale = std::max({glm::length(in.rotation[0]), glm::length(in.rotation[1]), glm::length(in.rotation[2])});
+                const float radius = 0.5f * glm::length(b.max - b.min) * scale;
+                if (radius > 8.0f)
+                    continue; // a whole smoke column or wall of fire: only its own puffs fade
+                const glm::vec3 centre = in.position + in.rotation * (0.5f * (b.min + b.max));
+                const float edge = glm::length(centre - viewPos) - radius;
+                const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
+                in.params.x *= t * t * (3.0f - 2.0f * t);
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
@@ -9446,8 +9464,13 @@ int run(int argc, char** argv, bool timeTravel)
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
-            gameMusic.enabled = settings.scoreInPlay;
+            // The title and the intro have one piece of music, the menu theme: the score stays
+            // out (Sunday night playtest: the "heat" cue played under the theme, two songs at once)
+            // and starts from nothing when play does.
+            gameMusic.enabled = settings.scoreInPlay && !frontEnd.showsTitle();
             gameMusic.explorePieces = settings.exploreMusic;
+            if (frontEnd.showsTitle())
+                gameMusic.reset();
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
             bikeAudio.update(sim, viewPos, right, paused);

@@ -244,6 +244,26 @@ int main()
         check(holes >= 1 && (refrozen > 0.008f || held.holes().size() < holes), "a hole skins over again in a cold snap (m)", refrozen);
     }
 
+    std::printf("The ice step is spread over frames (no hitch every 2 s)\n");
+    {
+        WeatherSystem wx(5);
+        wx.setDayOfYear(20.0f);
+        wx.frozen = false;
+        wx.timeScale = 60.0f;
+        LakeIce lake(littleLake(), 3);
+        lake.force(0.2f);
+        int fired = -1, done = -1;
+        for (int i = 0; i < 160 && done < 0; ++i) {
+            lake.step(1.0f / 60.0f, wx);
+            if (fired < 0 && lake.passUnderway())
+                fired = i;
+            else if (fired >= 0 && !lake.passUnderway())
+                done = i;
+        }
+        // The cells run a slice a frame: the pass that starts on one frame ends 7 frames later.
+        check(fired >= 0 && done - fired == 7, "a 2 s ice step runs over 8 frames, not in one (frames)", double(done - fired + 1));
+    }
+
     std::printf("A river breaks up in the spring (S9)\n");
     {
         WeatherSystem wx(5);

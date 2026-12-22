@@ -624,7 +624,9 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
         if (!clear)
             continue;
         a.id = m_nextId++;
-        a.model = pickTrafficModel(rng);
+        a.model = w.springfield() ? periodCarModel(w.settings().year, rng.range(0.0f, 1.0f)) : pickTrafficModel(rng);
+        if (a.model < 0)
+            return; // before the game's first car: the streets are empty
         a.paint = rng.next();
         a.speedFactor = rng.range(0.86f, 1.08f);
         a.gap = rng.range(1.6f, 3.0f);
