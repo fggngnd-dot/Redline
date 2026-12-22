@@ -538,10 +538,14 @@ glm::vec2 d;
             walk(o, to, yawOf(-d), 1.7f, dt, false);
             o.a.become(Act::Idle);
             o.a.umbrella = rain > 0.12f && i != 2;
+            if (wind)
+                wind(o.a, dt);
             continue;
         }
         walk(o, o.post, o.face, 1.4f, dt, false);
         o.a.umbrella = rain > 0.12f && i != 2;
+        if (wind)
+            wind(o.a, dt);
         o.a.soaked = std::min(1.0f, rain * (o.a.umbrella ? 0.3f : 1.0f));
         // One talks, the others listen; now and then somebody looks up the street.
         const auto turn = size_t(p.beat / 5.0f);
@@ -624,6 +628,8 @@ void StreetLife::strollers(Party& p, float dt, const You& you, float seconds, fl
     for (size_t k = 0; k < p.who.size(); ++k) {
         Actor& a = p.who[k].a;
         a.umbrella = wet && (p.kind == Kind::Flowers || p.kind == Kind::Tourists || (p.kind == Kind::Watch && k == 1));
+        if (wind)
+            wind(a, dt);
         a.soaked = p.kind == Kind::Drunks ? 0.0f : std::min(1.0f, rain * (a.umbrella ? 0.35f : 1.0f));
         const glm::vec2 d = here - flat(a.at);
         const float look = std::remainder(yawOf(d) - a.yaw, kTau);

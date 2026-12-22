@@ -44,6 +44,8 @@ struct Actor {
     float lookYaw = 0.0f, lookPitch = 0.0f; // the head, against the body
     float soaked = 0.0f;  // 0..1: hunched against the rain
     bool umbrella = false;
+    glm::vec3 shaft{0.0f}; // which way the wind has it pointing; zero, straight up
+    uint8_t brolly = 0;    // 0 whole, 1 inside out, 2 broken (Brolly.h)
     float strike = 9.0f;  // the clappers: seconds since the last blow
     float lean = 0.0f;    // the bicycle, into a turn; + = left
     float steer = 0.0f;
@@ -56,6 +58,12 @@ struct Actor {
     Act last = Act::Idle;
     void become(Act a);
 };
+
+inline bool lady(Role r) { return r == Role::FlowerSeller || r == Role::TouristLady || r == Role::IvyGirl || r == Role::IvyScarf; }
+inline int umbrellaKind(const Actor& a) // as props::umbrella counts them
+{
+    return a.role == Role::WatchLantern || a.role == Role::FlowerSeller ? 0 : lady(a.role) ? 3 : a.seed % 4 == 0 ? 1 : 2;
+}
 
 // When the clappers meet, seconds after strike is set to 0: spaced as the real fire watch does it.
 inline constexpr float kStrikes[2] = {0.26f, 1.16f};
@@ -83,7 +91,7 @@ private:
     };
     void dress(Role r, Body& b);
     std::vector<Body> m_bodies;
-    enum Prop { Guitar, Basket, Flowers, Clapper, Lantern, Paper, Pole, Trays, Fallen, Frame, Fork, Wheel, Cranks, Pedal, BagA, BagB, Sushi, Camera, Map, UmbrellaA, UmbrellaB, UmbrellaC, UmbrellaD, Dish, kProps };
+    enum Prop { Guitar, Basket, Flowers, Clapper, Lantern, Paper, Pole, Trays, Fallen, Frame, Fork, Wheel, Cranks, Pedal, BagA, BagB, Sushi, Camera, Map, UmbrellaA, UmbrellaB, UmbrellaC, UmbrellaD, TurnedA, TurnedB, TurnedC, TurnedD, BrokenA, BrokenB, BrokenC, BrokenD, Dish, kProps };
     std::array<std::unique_ptr<redline::Mesh>, kProps> m_props;
     mutable std::vector<glm::mat4> m_bones;
     mutable float m_miss = 0.0f;

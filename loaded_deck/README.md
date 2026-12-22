@@ -22,6 +22,8 @@ It needs Windows and a Direct3D 12 card. Nothing in Redline's own `game/` change
 | At a table | Click to bet, right click to take back, wheel for the chip, Space to play, hold Q to look round, E to leave |
 | Roulette | R same again, F and G to time the ball and the zero |
 | At the bar | B the book on the waves, G stand a drink |
+| By a rival gambler | T stand them a whisky, Y borrow from the heir or pay him back |
+| Captain's table | 1 fold, 2 check, call or buy chips, 3 raise, 4 all in, wheel for the amount, right click to study a face |
 
 The line at the bottom of the screen always says which keys do something.
 
@@ -33,6 +35,7 @@ The line at the bottom of the screen always says which keys do something.
 | [TIMETABLE](docs/TIMETABLE.md) | What happens when, all over the city |
 | [ROOM](docs/ROOM.md) | How the casino reacts to you, the bar's book, dress |
 | [HOUSE-GAMES](docs/HOUSE-GAMES.md), [POOL](docs/POOL.md) | The dice den, the card games, the pool table |
+| [RIVALS](docs/RIVALS.md) | The five rival gamblers and the Captain's table |
 | [LANDMARKS](docs/LANDMARKS.md), [STREET-KIT](docs/STREET-KIT.md), [VEHICLES](docs/VEHICLES.md) | The models |
 
 ## Testing without a window

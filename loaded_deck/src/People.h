@@ -32,18 +32,26 @@ struct Person {
     float speed = 0.0f, phase = 0.0f;
     uint32_t seed = 0;
     bool umbrella = false;
+    // What the wind does to them (tokyo/Gale.h): the way the umbrella points (0: as usual), its
+    // state (0 whole, 1 inside out, 2 broken), a lean from upright, and how hunched they walk.
+    glm::vec3 shaft{0.0f};
+    uint8_t brolly = 0;
+    glm::vec2 lean{0.0f};
+    float hunch = 0.0f;
     float glance = 0.0f, nod = 0.0f; // the head turned from the body, and bowed (radians)
     // What the arms are up to, over the stance: how is 0..1 of it.
     void (*act)(redline::physics::HumanoidPose&, float seconds, float how) = nullptr;
     float how = 0.0f;
     mutable glm::vec3 hand{0.0f}; // where the right hand was last drawn, to put something in it
     void walk(float metres, float mps); // along; keeps the feet in step
+    int umbrellaKind() const; // 0 and 1 oiled paper, 2 black cloth, 3 a lady's
 };
 
 class People {
 public:
     // Before TextureLibrary::build.
     static void registerTextures(redline::TextureLibrary& lib);
+    float lighterFrom = 4.0f; // metres: clothes with fewer triangles from here to 12
     bool load(); // builds every body, a few seconds on all cores
     void upload();
     // down: which way things fall in the stage's frame (people stand up against it).
@@ -53,11 +61,11 @@ public:
 private:
     struct Body {
         std::unique_ptr<redline::physics::HumanoidRig> rig;
-        redline::SkinnedMeshData full, light;
-        std::unique_ptr<redline::Mesh> fullMesh, lightMesh;
+        redline::SkinnedMeshData full, middle, light;
+        std::unique_ptr<redline::Mesh> fullMesh, middleMesh, lightMesh;
     };
     std::vector<Body> m_bodies;
-    std::unique_ptr<redline::Mesh> m_umbrella[4]; // oiled paper, two; black cloth; a lady's
+    std::unique_ptr<redline::Mesh> m_umbrella[3][4]; // whole, inside out, broken; oiled paper, two; black cloth; a lady's
     mutable std::vector<glm::mat4> m_bones;
 };
 

@@ -2644,7 +2644,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.cameraFx = {motionBlur ? motionBlurStrength * std::min(perFrame, 2.0f) : 0.0f,
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
-        fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
+        fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, std::max(bounceLimit, 0.0f)};
         fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
         for (int w = 0; w < 16; ++w)
@@ -2665,7 +2665,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
-        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), 0.0f};
+        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), std::clamp(wetWallRoughness, 0.0f, 1.0f)};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;

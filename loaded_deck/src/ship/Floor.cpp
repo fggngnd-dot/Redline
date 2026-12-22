@@ -24,7 +24,7 @@ Floor::Floor()
     for (const glm::vec3& c : kHallColumns)
         m_discs.push_back({flat(c), 0.40f});
     for (const Spot& s : spots()) {
-        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway || s.thing == Thing::DeckDoor || s.thing == Thing::Pool) // doors, and what's out on deck
+        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway || s.thing == Thing::DeckDoor || s.thing == Thing::Pool || s.thing == Thing::CabinDoor || s.thing == Thing::Stud) // doors, and what's out on deck or the Captain's
             continue;
         const glm::vec2 h = std::abs(std::sin(s.yaw)) > 0.7f ? glm::vec2(s.half.z, s.half.x) : glm::vec2(s.half.x, s.half.z);
         m_boxes.push_back({flat(s.at) - h, flat(s.at) + h});

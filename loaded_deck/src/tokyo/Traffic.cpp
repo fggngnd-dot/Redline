@@ -424,6 +424,11 @@ void Traffic::draw(const Garage& garage, const People& people, const glm::vec3& 
         Motion m;
         m.at = c.at;
         m.turn = c.turn;
+        if (wind) {
+            const glm::vec2 blown = wind(c.id, c.model, c.at, c.turn, c.speed);
+            m.at += c.turn[0] * blown.y;
+            m.turn = c.turn * glm::mat3_cast(glm::angleAxis(blown.x, glm::vec3(0, 0, 1)));
+        }
         m.steer = c.steer;
         m.spin = c.spin;
         m.lamps = nightLights > 0.05f;

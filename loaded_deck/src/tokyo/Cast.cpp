@@ -2,6 +2,7 @@
 
 #include "../Geo.h"
 #include "../Look.h"
+#include "Brolly.h"
 #include "StreetProps.h"
 
 #include "CharacterMeshes.h"
@@ -28,7 +29,6 @@ glm::quat about(float a, const glm::vec3& axis) { return glm::angleAxis(a, axis)
 float ease(float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 using World = std::array<BoneTransform, BoneCount>;
 
-bool lady(Role r) { return r == Role::FlowerSeller || r == Role::TouristLady || r == Role::IvyGirl || r == Role::IvyScarf; }
 bool ivy(Role r) { return r >= Role::IvyNavy && r <= Role::IvyScarf; }
 Gait gaitOf(Role r)
 {
@@ -719,6 +719,10 @@ void Cast::upload()
     make(Map, props::map());
     for (int k = 0; k < 4; ++k)
         make(Prop(UmbrellaA + k), props::umbrella(k));
+    for (int k = 0; k < 4; ++k) {
+        make(Prop(TurnedA + k), blownUmbrella(k, 1));
+        make(Prop(BrokenA + k), blownUmbrella(k, 2));
+    }
     make(Dish, props::catDish());
 }
 
@@ -824,11 +828,10 @@ void Cast::draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seco
     auto umbrella = [&](Side side) {
         // At chest height before the shoulder, the shaft straight up past the head.
         const float m = side == Side::Left ? 1.0f : -1.0f;
-        const glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) + away({0, 0, 0.10f + 0.05f * a.speed}));
+        const glm::vec3 up = a.shaft != glm::vec3(0.0f) ? glm::normalize(a.shaft) : glm::normalize(glm::vec3(0, 1, 0) + away({0, 0, 0.10f + 0.05f * a.speed}));
         h.reach(w, side, from({m * 0.20f, 1.16f + 0.006f * std::sin(t * 5.5f) * ease(a.speed), 0.25f}), away({-m, 0, 0.35f}), grasp(side, up, away({-m, 0, 0.35f})), away({m * 0.4f, -1, -0.3f}), Grip::Handle);
-        const int kind = a.role == Role::WatchLantern || a.role == Role::FlowerSeller ? 0 : lady(a.role) ? 3 : a.seed % 4 == 0 ? 1 : 2;
         const glm::vec3 ahead = away(Z), across = glm::normalize(glm::cross(up, ahead));
-        put(Prop(UmbrellaA + kind), h.socket(w, side).position, glm::mat3(across, up, glm::cross(across, up)));
+        put(Prop((a.brolly == 1 ? TurnedA : a.brolly == 2 ? BrokenA : UmbrellaA) + umbrellaKind(a)), h.socket(w, side).position, glm::mat3(across, up, glm::cross(across, up)));
     };
 
     switch (a.role) {

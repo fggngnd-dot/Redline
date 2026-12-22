@@ -4,6 +4,8 @@
 #include "../People.h"
 #include "Network.h"
 
+#include <functional>
+
 namespace deck::tokyo {
 
 class Crowd {
@@ -15,6 +17,11 @@ public:
     // The ones standing in the road just now, for the traffic to see.
     const std::vector<glm::vec2>& inTheRoad() const { return m_inRoad; }
     size_t size() const { return m_walkers.size(); }
+
+    // The wind's hold on each of them, asked every step: it may take the umbrella, bend them and
+    // carry them. Gives how much of their pace is left, and the shove, m/s (tokyo/Gale.h).
+    struct Blown { float pace = 1.0f; glm::vec2 shove{0.0f}; };
+    std::function<Blown(Person&, float dt)> wind;
 
 private:
     // A way to walk: one edge of a street, in one direction.

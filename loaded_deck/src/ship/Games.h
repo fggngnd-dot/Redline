@@ -91,6 +91,16 @@ public:
     virtual void hud(Hud&, const Night&) const {}
     virtual bool mayLeave() const { return true; }
 
+    // What the table last called, for the others playing at it.
+    struct Call {
+        int serial = 0;      // counts the results
+        int a = -1, b = 0;   // roulette: the number; craps: the two dice
+        int point = 0;       // craps: the point it stands at now
+        bool open = false;   // bets may go down
+    };
+    virtual Call called() const { return {}; }
+    virtual bool shoot(Night&) { return false; } // craps: somebody else throws, if you've nothing riding
+
     const hall::Spot& spot() const { return m_spot; }
     glm::vec3 toShip(const glm::vec3& p) const { return m_turn * p + m_spot.at; }
     glm::vec3 toTable(const glm::vec3& p) const { return glm::transpose(m_turn) * (p - m_spot.at); }
@@ -115,5 +125,7 @@ std::unique_ptr<Table> makeCraps(const hall::Spot&, const Kit&, const Props&);
 std::unique_ptr<Table> makeBlackjack(const hall::Spot&, const Kit&, const Props&, uint64_t seed);
 std::unique_ptr<Table> makeSlot(const hall::Spot&, const Kit&, const Props&, uint64_t seed);
 std::unique_ptr<Table> makePusher(const hall::Spot&, const Kit&, const Props&);
+class Rivals;
+std::unique_ptr<Table> makeStud(const hall::Spot&, const Kit&, const Props&, Rivals&, uint64_t seed);
 
 } // namespace deck

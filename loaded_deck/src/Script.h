@@ -36,6 +36,7 @@ public:
     std::string step(redline::Window& window, float dt, const Sense& you, float& hour);
     bool done() const { return m_at >= m_steps.size(); }
     const std::string& problem() const { return m_problem; }
+    std::string doing() const { return done() ? "" : m_steps[m_at].text; }
 
 private:
     enum class Kind { Keys, Go, Drive, Hour };

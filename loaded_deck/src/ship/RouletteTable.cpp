@@ -16,6 +16,8 @@ public:
     Seat seat() const override { return {{0.16f, 1.72f, 1.16f}, {0.13f, kRouletteFelt, 0.06f}, 60.0f}; }
     bool mayLeave() const override { return m_bets.empty() || m_wheel.phase() == RouletteWheel::Phase::Idle; }
 
+    Call called() const override { return {int(m_history.size()), m_history.empty() ? -1 : m_history.back(), 0, 0, canBet()}; }
+
     void step(float dt, const glm::vec3& gravity, Night& night, bool playing) override
     {
         const glm::vec3 g = turnToTable(gravity);

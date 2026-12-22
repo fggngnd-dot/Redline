@@ -6,6 +6,7 @@
 #include "Company.h"
 #include "Games.h"
 #include "PumpRoom.h"
+#include "Rivals.h"
 
 #include <redline/Window.h>
 #include <redline/physics/CharacterController.h>
@@ -35,12 +36,20 @@ public:
     void ride(float dt, const Weather& weather) { m_ship.setSea(weather.sea); m_ship.step(dt); } // while you're elsewhere
     glm::vec3 worldAt(const glm::vec3& p) const { return stage().world(p); }
 
-    void sit(int table) { m_at = table; m_lean = 0.0f; }
+    void sit(int table)
+    {
+        m_at = table;
+        m_lean = 0.0f;
+        if (table >= 0 && size_t(table) < m_tables.size() && m_tables[size_t(table)] && m_tables[size_t(table)]->spot().thing == hall::Thing::Stud)
+            m_feet->teleport(cabin::kIn); // that one's through a door
+    }
     void glance(glm::vec2 pointer) { m_glance = pointer; m_glancing = true; } // for pictures: Q held down
     void below(); // straight into the pump room
     void setBallast(float b) { m_ship.setBallast(b); }
     PumpRoom& pumps() { return m_pumps; }
     Company& company() { return m_company; }
+    Rivals& rivals() { return m_rivals; }
+    bool inCabin() const { return !m_below && cabin::holds(m_feet->position()); }
     void look(const glm::vec3& feet, float yaw, float pitch) { m_feet->teleport(feet); m_yaw = yaw; m_pitch = pitch; }
     bool isBelow() const { return m_below; }
     float walked() const { return m_bob; } // metres, all told
@@ -62,6 +71,8 @@ private:
     Company m_company;
     Props m_props;
     Hall m_hall;
+    Cabin m_cabin;
+    Rivals m_rivals;
     Ship m_ship;
     PumpRoom m_pumps;
     std::vector<std::unique_ptr<Table>> m_tables;

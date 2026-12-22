@@ -169,7 +169,13 @@ void Crowd::update(float dt, const glm::vec3& eye, float hour, float seconds, fl
         Person& p = w.who;
         const Arc& a = m_net.arcs[size_t(w.way.arc)];
         p.umbrella = rain > 0.03f && p.seed % 9 != 0;
-        float pace = w.pace * (rain > 0.03f && !p.umbrella ? 1.6f : 1.0f + 0.15f * std::min(rain, 1.0f));
+        const Blown blown = wind ? wind(p, dt) : Blown{};
+        if (blown.shove != glm::vec2(0.0f))
+            if (const glm::vec2 to = glm::vec2(p.at.x, p.at.z) + blown.shove * dt; m_city.groundAt(to) >= 0) { // never into the water
+                p.at.x = to.x;
+                p.at.z = to.y;
+            }
+        float pace = blown.pace * w.pace * (rain > 0.03f && !p.umbrella ? 1.6f : 1.0f + 0.15f * std::min(rain, 1.0f));
         if (w.wait > 0.0f) {
             w.wait -= dt;
             p.speed = std::max(0.0f, p.speed - dt * 3.5f);
