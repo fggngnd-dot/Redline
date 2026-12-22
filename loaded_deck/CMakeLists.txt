@@ -119,8 +119,7 @@ else()
 endif()
 
 # The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
-<<<<<<< HEAD
-target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
+target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Parlour.cpp src/rooms/Parlour.h src/rooms/ParlourKit.cpp src/rooms/ParlourKit.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
 
 # The rivals and the Captain's table: their money and habits headless, the rest in the game.
 add_executable(LoadedDeckRivalChecks tests/RivalChecks.cpp)
@@ -132,6 +131,3 @@ else()
 endif()
 target_sources(LoadedDeck PRIVATE src/ship/Cabin.cpp src/ship/Cabin.h src/ship/Figures.cpp src/ship/Figures.h src/ship/Rivals.cpp src/ship/Rivals.h
     src/ship/StudTable.cpp)
-=======
-target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Parlour.cpp src/rooms/Parlour.h src/rooms/ParlourKit.cpp src/rooms/ParlourKit.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)
->>>>>>> f3428214ee5535cf27f0c7a62043df962e40fbe7

@@ -1,8 +1,8 @@
 diff --git a/loaded_deck/src/main.cpp b/loaded_deck/src/main.cpp
-index 198d6714..f9af8c45 100644
+index 393ba93c..cacd23c7 100644
 --- a/loaded_deck/src/main.cpp
 +++ b/loaded_deck/src/main.cpp
-@@ -669,6 +669,7 @@ int main(int argc, char** argv)
+@@ -670,6 +670,7 @@ int main(int argc, char** argv)
              return keep <= 0.0f;
          });
          renderer.shadowsEnabled = env.sunIntensity > 0.002f;
@@ -10,14 +10,14 @@ index 198d6714..f9af8c45 100644
          lap("lists");
          if (sound) {
              const float far = aboard ? ship.walked() : rooms.inside() ? rooms.walked() : bob;
-@@ -848,7 +849,7 @@ int main(int argc, char** argv)
+@@ -850,7 +851,7 @@ int main(int argc, char** argv)
              you.find = [&](const std::string& name, glm::vec2& at) {
                  std::vector<std::pair<std::string, glm::vec3>> all;
                  if (aboard)
 -                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
 +                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}, {"captain", {-8.2f, 0, -19.2f}}};
                  else if (rooms.inside())
-                     all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : glm::vec3(0.0f, 0, 1.0f)}, {"out", rooms.wayOut()}};
+                     all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : rooms.which() == rooms.Cards ? glm::vec3(0.0f, 0, 1.0f) : glm::vec3(-2.03f, 0, 0.1f)}, {"prizes", {0.9f, 0, -4.6f}}, {"out", rooms.wayOut()}};
                  else {
 diff --git a/loaded_deck/src/ship/Aboard.cpp b/loaded_deck/src/ship/Aboard.cpp
 index 4ff46904..9e81f41e 100644
