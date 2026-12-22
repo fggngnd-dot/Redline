@@ -734,12 +734,14 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
                 h.open[k] += ((down ? 1.0f : 0.0f) - h.open[k]) * (1.0f - std::exp((down ? -7.0f : -2.5f) * dt));
                 continue;
             }
+            if (piece->waits(k, h.opened, h.open))
+                continue;
             const float target = h.opened[k] ? 1.0f : 0.0f;
             h.open[k] += (target - h.open[k]) * (1.0f - std::exp(-5.0f * dt));
             if (std::abs(h.open[k] - target) < 0.002f)
                 h.open[k] = target;
         }
-        if (!canUse || prompted || std::abs(me.y - h.position.y) > 1.2f)
+        if (!canUse || prompted || h.position.y < me.y - 1.2f || h.position.y > me.y + (piece->stands == furniture::Piece::Stands::Floor ? 1.2f : 2.2f))
             continue;
         glm::vec3 lo, hi;
         piece->extent(lo, hi);
@@ -796,7 +798,7 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
     m_progress = -1.0f;
     prompted = true;
     if (in.interact)
-        best->opened[size_t(part)] = !best->opened[size_t(part)];
+        bestPiece->work(size_t(part), !best->opened[size_t(part)], best->opened);
 }
 
 void PlaceSystem::shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const
@@ -907,6 +909,21 @@ void PlaceSystem::leaveSeat(Simulation& sim, bool standUp)
     m_seatPlace = -1;
 }
 
+float PlaceSystem::topAt(const PlaceState& p, float x, float z, float floor) const
+{
+    float top = floor;
+    for (const HomePiece& h : p.pieces) {
+        const furniture::Piece* piece = cataloguePiece(h.id);
+        if (!piece || piece->stands != furniture::Piece::Stands::Floor || std::abs(h.position.y - floor) > 0.3f)
+            continue;
+        const glm::vec3 local = glm::angleAxis(-h.yaw, glm::vec3(0, 1, 0)) * (glm::vec3(x, 0.0f, z) - glm::vec3(h.position.x, 0.0f, h.position.z));
+        for (const furniture::SolidBox& b : piece->boxes)
+            if (std::abs(local.x - b.centre.x) < b.half.x && std::abs(local.z - b.centre.z) < b.half.z)
+                top = std::max(top, h.position.y + b.centre.y + b.half.y);
+    }
+    return top;
+}
+
 void PlaceSystem::showPieces(int place, const std::vector<std::string>& ids)
 {
     if (place < 0 || place >= kPlaceCount || m_places[size_t(place)].design.floors.empty())
@@ -928,6 +945,25 @@ void PlaceSystem::showPieces(int place, const std::vector<std::string>& ids)
             continue;
         glm::vec3 lo, hi;
         piece->extent(lo, hi);
+        if (piece->stands == furniture::Piece::Stands::Top && !p.pieces.empty()) {
+            // On the piece before it, a little to one side of the middle; the next one on the other side.
+            size_t on = p.pieces.size() - 1;
+            float side = -1.0f;
+            while (on > 0 && cataloguePiece(p.pieces[on].id)->stands == furniture::Piece::Stands::Top) {
+                --on;
+                side = -side;
+            }
+            glm::vec3 a, b;
+            cataloguePiece(p.pieces[on].id)->extent(a, b);
+            HomePiece h;
+            h.id = piece->id;
+            h.variant = colon != std::string::npos ? what.substr(colon + 1) : std::string();
+            h.yaw = p.pieces[on].yaw;
+            h.position = p.pieces[on].position + glm::angleAxis(h.yaw, glm::vec3(0, 1, 0)) * glm::vec3((a.x + b.x) * 0.5f + side * (b.x - a.x) * 0.25f, 0.0f, (a.z + b.z) * 0.5f);
+            h.position.y = topAt(p, h.position.x, h.position.z, room.min.y);
+            p.pieces.push_back(h);
+            continue;
+        }
         const float w = hi.x - lo.x;
         if (x + w > room.max.x - 0.2f) {
             if (!farWall)
@@ -941,6 +977,12 @@ void PlaceSystem::showPieces(int place, const std::vector<std::string>& ids)
             h.variant = what.substr(colon + 1);
         h.yaw = farWall ? kPi : 0.0f;
         h.position = {farWall ? x + hi.x : x - lo.x, room.min.y, farWall ? room.max.z - 0.12f + lo.z : room.min.z + 0.12f - lo.z};
+        if (piece->stands == furniture::Piece::Stands::Wall) {
+            h.position.y += piece->wallHeight;
+            h.position.z = farWall ? room.max.z - 0.01f + lo.z : room.min.z + 0.01f - lo.z;
+        } else if (piece->stands == furniture::Piece::Stands::Ceiling) {
+            h.position = {h.position.x, room.max.y - hi.y, (room.min.z + room.max.z) * 0.5f};
+        }
         p.pieces.push_back(h);
         x += w + 0.35f;
     }
@@ -1010,6 +1052,27 @@ void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput&
         want.x = std::clamp(want.x, a.min.x + rx, a.max.x - rx) - off.x;
         want.z = std::clamp(want.z, a.min.z + rz, a.max.z - rz) - off.z;
         want.y = hangs ? a.max.y - furnitureDrop(m_decorItem) : a.min.y;
+        if (piece && piece->stands == furniture::Piece::Stands::Ceiling) {
+            want.y = a.max.y - (middle.y + size.y * 0.5f);
+        } else if (piece && piece->stands == furniture::Piece::Stands::Top) {
+            want.y = topAt(p, want.x + off.x, want.z + off.z, a.min.y);
+        } else if (piece && piece->stands == furniture::Piece::Stands::Wall) {
+            // On the wall he looks at, its back flat against it, sliding along as he looks round.
+            const float tx = std::abs(fwd.x) > 1e-4f ? ((fwd.x > 0.0f ? a.max.x : a.min.x) - me.x) / fwd.x : 1e9f;
+            const float tz = std::abs(fwd.z) > 1e-4f ? ((fwd.z > 0.0f ? a.max.z : a.min.z) - me.z) / fwd.z : 1e9f;
+            const glm::vec3 at = me + fwd * std::max(std::min(tx, tz), 0.0f);
+            const float half = size.x * 0.5f, back = 0.01f - (middle.z - size.z * 0.5f);
+            if (tx < tz) {
+                m_decorYaw = fwd.x > 0.0f ? -kPi * 0.5f : kPi * 0.5f;
+                want.x = fwd.x > 0.0f ? a.max.x - back : a.min.x + back;
+                want.z = std::clamp(at.z, std::min(a.min.z + half, a.max.z - half), std::max(a.min.z + half, a.max.z - half));
+            } else {
+                m_decorYaw = fwd.z > 0.0f ? kPi : 0.0f;
+                want.z = fwd.z > 0.0f ? a.max.z - back : a.min.z + back;
+                want.x = std::clamp(at.x, std::min(a.min.x + half, a.max.x - half), std::max(a.min.x + half, a.max.x - half));
+            }
+            want.y = a.min.y + piece->wallHeight;
+        }
         m_ghostValid = true;
         break;
     }

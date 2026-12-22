@@ -22,6 +22,8 @@ struct MovingPart {
     glm::vec3 axis{0.0f, 1.0f, 0.0f}; // hinge: the axis; slide: the way it travels (unit)
     float closed = 0.0f, open = 0.0f; // hinge: radians; slide: metres (closed = 0)
     int parent = -1;                  // the moving part it rides on (glass in a door), -1: none
+    int behind = -1;                  // the part it is behind (a drawer inside a sliding door): shut before that one shuts
+    int either = -1;                  // the part it takes turns with (two sliding doors): opening one shuts the other
     int seat = -1;                    // a soft cushion: the seat that presses it down (`open` = how far); -1: not one
     glm::vec3 lo{0.0f}, hi{0.0f};     // its box, shut (from the model file; lo == hi: not known)
     static constexpr int kAnySeat = 1000; // `seat` of a cushion (or a bed's duvet) under every seat
@@ -73,11 +75,20 @@ struct Piece {
     std::vector<SoftPart> soft;
     std::vector<Variant> variants; // besides the one as modelled
     std::string name; // as the shop lists it (a `name` line; else made from the id)
+    // Where it goes: on the floor, on a wall with its underside `wallHeight` up, hung from the ceiling, or on
+    // top of what is under it (a table lamp).
+    enum class Stands { Floor, Wall, Ceiling, Top };
+    Stands stands = Stands::Floor;
+    float wallHeight = 1.4f;
     int price = 0;    // dollars (a `price` line; else worked out from its kind and size)
 
     bool opens() const; // has it a door, a drawer or a lid (not just cushions)?
     // Its box, from the solid boxes (the piece's own space; a small cube if it has none).
     void extent(glm::vec3& lo, glm::vec3& hi) const;
+    // Sends part `k` open or shut, and with it whatever is in its way (`goal`: per moving part).
+    void work(size_t k, bool wide, std::vector<bool>& goal) const;
+    // Must part `k` still wait on its way to `goal` for something in front of or behind it to get clear?
+    bool waits(size_t k, const std::vector<bool>& goal, const std::vector<float>& open) const;
     // Where part `k` is when each part is `open` that far, with whatever it rides on.
     void partPose(size_t k, const std::vector<float>& open, glm::mat3& rotation, glm::vec3& offset) const;
     // The part a ray meets first (the piece's own space), of those E can move; none met: the one nearest to its

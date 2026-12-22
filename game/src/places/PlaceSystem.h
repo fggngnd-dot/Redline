@@ -151,6 +151,8 @@ public:
     const furniture::Piece* cataloguePiece(const std::string& id) const;
     // For pictures: empties a home and stands these pieces ("id" or "id:variant") round its biggest room.
     void showPieces(int place, const std::vector<std::string>& ids);
+    // How high things stand at a point of a home's floor: a table's top, or the floor itself.
+    float topAt(const PlaceState& p, float x, float z, float floor) const;
     void showSeated(Simulation& sim, int place, int piece); // Teo on the first seat of its piece-th piece
     void shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const; // the room they stand in
 

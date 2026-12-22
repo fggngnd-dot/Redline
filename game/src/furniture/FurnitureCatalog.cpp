@@ -72,7 +72,7 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
     std::istringstream lines(contents);
     std::string line;
     int number = 0;
-    std::vector<std::pair<std::string, std::string>> rides;
+    std::vector<std::pair<std::string, std::string>> rides, behind, either;
     while (std::getline(lines, line)) {
         ++number;
         if (line.starts_with("# parent ")) // (how the first pieces wrote it)
@@ -133,6 +133,20 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
             ok = bool(in >> child >> on) && child != on;
             if (ok)
                 rides.emplace_back(child, on);
+        } else if (word == "behind" || word == "either") {
+            std::string a, b;
+            ok = bool(in >> a >> b) && a != b;
+            if (ok)
+                (word == "behind" ? behind : either).emplace_back(a, b);
+        } else if (word == "wall") {
+            ok = bool(in >> out.wallHeight) && out.wallHeight >= 0.0f && out.wallHeight < 3.0f;
+            if (ok)
+                out.stands = Piece::Stands::Wall;
+            else
+                out.wallHeight = 1.4f;
+        } else if (word == "ceiling" || word == "tabletop") {
+            ok = true;
+            out.stands = word == "ceiling" ? Piece::Stands::Ceiling : Piece::Stands::Top;
         } else if (word == "name") {
             std::getline(in >> std::ws, out.name);
             while (!out.name.empty() && (out.name.back() == '\r' || out.name.back() == ' '))
@@ -188,6 +202,24 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
                 a.closed = a.open = 0.0f;
                 a.parent = int(f);
                 break;
+            }
+        }
+    const auto find = [&](const std::string& node) {
+        for (size_t i = 0; i < out.moving.size(); ++i)
+            if (out.moving[i].node == node)
+                return int(i);
+        return -1;
+    };
+    for (const auto* list : {&behind, &either})
+        for (const auto& [a, b] : *list) {
+            const int i = find(a), j = find(b);
+            if (i < 0 || j < 0) {
+                problems.push_back((list == &behind ? "behind " : "either ") + a + " " + b + ": no such moving part");
+            } else if (list == &behind) {
+                out.moving[size_t(i)].behind = j;
+            } else {
+                out.moving[size_t(i)].either = j;
+                out.moving[size_t(j)].either = i;
             }
         }
     for (const auto& [child, on] : rides) {
@@ -277,6 +309,35 @@ int Piece::partAt(const glm::vec3& from, const glm::vec3& dir, const std::vector
         }
     }
     return hit >= 0 ? hit : nearest ? close : -1;
+}
+
+void Piece::work(size_t k, bool wide, std::vector<bool>& goal) const
+{
+    goal.resize(moving.size(), false);
+    if (k >= moving.size())
+        return;
+    goal[k] = wide;
+    int cover = wide ? -1 : int(k); // the door that comes over what is behind it
+    if (const int other = moving[k].either; wide && other >= 0) {
+        goal[size_t(other)] = false;
+        cover = other;
+    }
+    for (size_t i = 0; i < moving.size() && cover >= 0; ++i)
+        if (moving[i].behind == cover)
+            goal[i] = false;
+}
+
+bool Piece::waits(size_t k, const std::vector<bool>& goal, const std::vector<float>& at) const
+{
+    const auto open = [&](int i) { return i >= 0 && size_t(i) < at.size() ? at[size_t(i)] : 0.0f; };
+    // A drawer waits for its door to be out of the way; a door for the drawers behind it, or behind the one it passes.
+    if (moving[k].behind >= 0 && goal[k] && open(moving[k].behind) < 0.97f)
+        return true;
+    const int cover = goal[k] ? moving[k].either : int(k);
+    for (size_t i = 0; i < moving.size() && cover >= 0; ++i)
+        if (moving[i].behind == cover && open(int(i)) > 0.03f)
+            return true;
+    return false;
 }
 
 bool Piece::opens() const

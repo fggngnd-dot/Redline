@@ -133,6 +133,39 @@ int main()
         check(sink.moving.size() == 5 && sink.moving[3].parent == 2 && !sink.moving[3].action(false), "a mirror's glass hinged like its frame rides on it");
         check(!sink.moving[4].action(false) && std::string(sink.moving[1].action(false)) == "turn the tap", "a tap turns by hand, a swivel chair doesn't");
     }
+    {
+        // The sliding wardrobe: drawers behind the right-hand door, two doors that take turns.
+        Piece w;
+        problems.clear();
+        readParts("slide door_l 1 0 0 0.8\nslide door_r -1 0 0 0.8\nslide drawer_1 0 0 1 0.3\nbehind drawer_1 door_r\neither door_l door_r\nwall 1.35\n", w, problems);
+        check(problems.empty() && w.stands == Piece::Stands::Wall && std::abs(w.wallHeight - 1.35f) < 1e-4f, "wall, behind and either lines are read", double(problems.size()));
+        std::vector<bool> goal(3, false);
+        std::vector<float> now(3, 0.0f);
+        // Everything as in a home, a step at a time; `through`: the drawer was out while a door stood over it.
+        bool through = false;
+        const auto run = [&] {
+            for (int i = 0; i < 600; ++i) {
+                for (size_t k = 0; k < 3; ++k)
+                    if (!w.waits(k, goal, now))
+                        now[k] += std::clamp((goal[k] ? 1.0f : 0.0f) - now[k], -0.02f, 0.02f);
+                through = through || (now[2] > 0.04f && (now[1] < 0.96f || now[0] > 0.04f));
+            }
+        };
+        w.work(1, true, goal);
+        w.work(2, true, goal);
+        run();
+        check(now[1] > 0.99f && now[2] > 0.99f, "door, then drawer, open", now[2]);
+        w.work(1, false, goal);
+        run();
+        check(now[1] < 0.01f && now[2] < 0.01f, "shutting the door shuts the drawer first", now[2]);
+        w.work(1, true, goal);
+        w.work(2, true, goal);
+        run();
+        w.work(0, true, goal);
+        run();
+        check(now[0] > 0.99f && now[1] < 0.01f && now[2] < 0.01f, "the other door takes its turn", now[0]);
+        check(!through, "and the drawer never goes through a door");
+    }
     check(chain == 2, "a latch on the glass on the flap", chain);
     Piece sofa;
     sofa.id = "test_sofa";
