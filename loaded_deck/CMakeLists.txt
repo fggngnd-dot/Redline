@@ -100,3 +100,6 @@ if(MSVC)
 else()
     target_compile_options(LoadedDeckPoolChecks PRIVATE -Wall -Wextra)
 endif()
+
+# The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
+target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)

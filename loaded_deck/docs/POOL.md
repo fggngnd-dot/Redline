@@ -57,7 +57,9 @@ About 0.7 ms a frame standing beside it and 0.2 ms from the middle of the hall, 
 card, so take these as rough. Rolling balls cost 0.02 ms. Mr. Mori plans his strokes on another
 thread: about 0.1 s, 1.7 s at worst on a loaded PC.
 
-## Not checked yet
+## Played by script
 
-Aiming, striking and the door have only been built and photographed, not used with a real mouse and
-keyboard. The checks play whole games through the same rules and physics, but not through the keys.
+The door both ways, sitting down, racking, setting the cue ball down, the break (two balls down), giving up and
+getting up all work by replayed keys (`--play`). Fine aiming, spin and a whole game haven't been played with a real mouse:
+
+    --aboard 9.6,0,90 --hour 19 --play "W=0.5;E;wait=2;turn=70;W=1.1;E;wait=2;Space;wait=2;click=0.5,0.35;wait=1.5;Space=1.2;wait=12"
