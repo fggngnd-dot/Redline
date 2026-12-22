@@ -1294,7 +1294,8 @@ void Simulation::spawnPlayground()
     }
     spawnProp(PropKind::Barrel, at(2.8f, 3.0f, 0.45f), yaw);
     spawnProp(PropKind::Barrel, at(3.4f, 3.4f, 0.45f), yaw + 0.7f);
-    spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);
+    if (year == 0 || year >= 1965) // a moulded plastic can with a domed lid: none on the street before then
+        spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);
     for (int i = 0; i < 3; ++i)
         spawnProp(PropKind::CardboardBox, at(0.2f + float(i) * 0.55f, 3.6f, 0.19f + 0.0f), yaw + 0.3f * float(i));
     spawnProp(PropKind::CardboardBox, at(0.45f, 3.6f, 0.19f + 0.37f), yaw + 0.5f);

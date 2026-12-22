@@ -9585,9 +9585,15 @@ int run(int argc, char** argv, bool timeTravel)
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             {
                 // The radio stations: every station's broadcast moves on; your car, the shops and kiosks play it.
-                if (tt && tt->circuits.present.year != gameRadioYear) {
+                if (town == sandbox::Town::Springfield && tt && tt->circuits.present.year != gameRadioYear) {
                     gameRadioYear = tt->circuits.present.year;
                     gameRadio.setDial(sandbox::radio::RadioLibrary::shared().dial("springfield", gameRadioYear));
+                } else if (town == sandbox::Town::ShyTown && worldYear != gameRadioYear) {
+                    // Old Shy Town has nothing on the air: no station of today's dial plays in 1926 or 1871
+                    // (no stations are listed for "shytown", so its dial is empty: "Nothing on the air").
+                    gameRadioYear = worldYear;
+                    gameRadio.setDial(worldYear == 0 ? sandbox::radio::RadioLibrary::shared().dial("")
+                                                     : sandbox::radio::RadioLibrary::shared().dial("shytown", worldYear));
                 }
                 sandbox::radio::RadioInput rin;
                 const sandbox::Car* rc = sim.playerCar();

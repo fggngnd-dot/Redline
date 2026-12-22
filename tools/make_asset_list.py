@@ -65,7 +65,7 @@ TEXTURES = [
     # Visual pass: tree bark.
     ("bark_brown_02", "1k"), ("pine_bark", "1k"),
     # Shy Town in 1871 (the time car): clapboard walls, plank sidewalks, dirt streets.
-    ("weathered_plank_siding", "1k"), ("weathered_planks", "1k"), ("brown_mud_dry", "1k"),
+    ("weathered_plank_siding", "1k"), ("weathered_planks", "1k"), ("brown_mud_dry", "1k"), ("brown_mud_03", "1k"),
     ("cobblestone_pavement", "1k"),  # granite setts round the streetcar rails (PeriodStreets.cpp)
 ]
 # The one font every sign is lettered in (game/src/SignFont.h). Google Fonts only

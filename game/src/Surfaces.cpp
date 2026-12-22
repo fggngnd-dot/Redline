@@ -59,7 +59,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     // Shy Town in 1871 (a past year, ShyTown.h): clapboard (boards ~15 cm to the weather), plank sidewalks, dirt streets.
     s.clapboard = add(lib, "weathered_plank_siding", 2.0f, {0.52f, 0.47f, 0.4f});
     s.planks = add(lib, "weathered_planks", 2.0f, {0.4f, 0.33f, 0.25f});
-    s.dirtRoad = add(lib, "brown_mud_dry", 4.0f, {0.36f, 0.3f, 0.23f});
+    s.dirtRoad = add(lib, "brown_mud_03", 3.0f, {0.3f, 0.26f, 0.21f}); // trodden by hooves and wheels, dark where wet
     s.setts = add(lib, "cobblestone_pavement", 1.6f, {0.35f, 0.33f, 0.31f});
     s.bark = add(lib, "bark_brown_02", 1.6f, {0.3f, 0.25f, 0.2f}, 0.9f, 1.4f);
     s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);

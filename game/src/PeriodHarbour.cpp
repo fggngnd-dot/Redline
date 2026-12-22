@@ -2,6 +2,7 @@
 
 #include "Island.h"
 #include "Random.h"
+#include "Surfaces.h"
 
 #include <redline/MeshBuilder.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -759,22 +760,25 @@ void PeriodHarbour::setWorld(const World& world, redline::physics::PhysicsWorld&
     }
     {
         Random r(hashOf(world.settings().seed, 0x9a4d));
-        for (const glm::vec4& g : m_harbour.yardGround) // in 4 m patches so it isn't one flat colour
+        // The trodden mud of the yards: the same photo of churned, hoof-printed mud as the 1871 streets, darker and
+        // wetter down by the water. Laid in 4 m pieces only to follow the ground; the tone changes smoothly
+        // across a yard (two slow waves), never piece by piece, so no squares show.
+        mb.texture = surfaces().dirtRoad;
+        const float phase = r.range(0.0f, 6.28f);
+        for (const glm::vec4& g : m_harbour.yardGround)
             for (float x = g.x; x < g.z - 0.01f; x += 4.0f)
                 for (float z = g.y; z < g.w - 0.01f; z += 4.0f) {
                     const float x1 = std::min(x + 4.0f, g.z), z1 = std::min(z + 4.0f, g.w);
-                    // Mud: dark and churned where the wagons go, a puddle here and there, bark and sawdust lighter.
-                    const float u = r.unit();
-                    const glm::vec3 c = u < 0.06f ? glm::vec3(0.16f, 0.14f, 0.12f)
-                                      : u > 0.95f ? glm::vec3(0.36f, 0.3f, 0.22f)
-                                                  : glm::mix(glm::vec3(0.23f, 0.19f, 0.15f), glm::vec3(0.28f, 0.23f, 0.17f), r.unit());
                     const glm::vec2 mid(x + (x1 - x) * 0.5f, z + (z1 - z) * 0.5f);
                     const float ground = world.island().heightAt(mid);
                     if (ground < -0.3f || world.island().shoreDistance(mid) < 18.0f) // the water, the beach
                         continue;
+                    const float wave = 0.5f + 0.25f * std::sin(mid.x * 0.043f + phase) + 0.25f * std::sin(mid.y * 0.037f - phase);
+                    const glm::vec3 c = glm::vec3(0.5f, 0.47f, 0.45f) * glm::mix(0.75f, 1.05f, wave);
                     const float y = std::max(ground, 0.0f) + 0.05f;
                     mb.quadXZ(x, z, x1, z1, y, c, Material::Plain);
                 }
+        mb.texture = -1;
     }
     for (size_t i = 0; i < m_harbour.sidings.size(); ++i)
         siding(mb, m_harbour.sidings[i].first, m_harbour.sidings[i].second, hashOf(world.settings().seed, 0x51d, i));

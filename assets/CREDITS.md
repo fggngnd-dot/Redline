@@ -7,7 +7,7 @@ change and redistribute, with no credit required. We credit the makers anyway, w
 The sign fonts are under the **SIL Open Font License**, which also allows use in a commercial game;
 each font's licence (OFL.txt) is downloaded next to it.
 
-They are not stored in this repository: CMake downloads them (about 280 MB) into
+They are not stored in this repository: CMake downloads them (about 284 MB) into
 `out/build/<preset>/bin/assets` the first time you configure, from copies pinned to exact commits and
 checked against SHA-256 sums. Poly Haven files come from the
 [zuujis-cc0](https://github.com/zuujis-cc0) GitHub mirrors of [Poly Haven](https://polyhaven.com)
@@ -55,6 +55,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | weathered_planks | [Poly Haven](https://polyhaven.com/a/weathered_planks) | CC0 |
 | Texture | cobblestone_pavement | [Poly Haven](https://polyhaven.com/a/cobblestone_pavement) | CC0 |
 | Texture | brown_mud_dry | [Poly Haven](https://polyhaven.com/a/brown_mud_dry) | CC0 |
+| Texture | brown_mud_03 | [Poly Haven](https://polyhaven.com/a/brown_mud_03) | CC0 |
 | Model | fire_hydrant | [Poly Haven](https://polyhaven.com/a/fire_hydrant) | CC0 |
 | Model | street_lamp_01 | [Poly Haven](https://polyhaven.com/a/street_lamp_01) | CC0 |
 | Model | street_lamp_02 | [Poly Haven](https://polyhaven.com/a/street_lamp_02) | CC0 |

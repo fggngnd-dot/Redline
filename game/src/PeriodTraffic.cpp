@@ -11,6 +11,8 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -324,17 +326,41 @@ redline::MeshData horseBody(const glm::vec3& coat, const glm::vec3& mane, bool s
     return std::move(mb.data());
 }
 
-// One leg, from its top at the origin down to the hoof at y = -1.12.
-redline::MeshData horseLeg(const glm::vec3& coat)
+// A leg in two jointed pieces, so it bends as a horse's does. The upper piece runs from the top (the origin) to the
+// knee in front or the hock behind, at y = -kUpperLeg: the forearm, or behind the gaskin with the point of the
+// hock standing out at the back. The lower piece hangs from that joint: the cannon, the fetlock, the pastern and
+// the hoof, whose sole is at y = -(1.12 - kUpperLeg).
+constexpr float kUpperLeg = 0.5f;
+redline::MeshData horseUpperLeg(const glm::vec3& coat, bool hind)
 {
     MeshBuilder mb;
-    mb.loft({{{0, 0.0f, 0}, 0.1f, 0.12f, coat},
-             {{0, -0.35f, 0.01f}, 0.07f, 0.08f, coat},
-             {{0, -0.55f, 0.0f}, 0.055f, 0.06f, coat},
-             {{0, -0.9f, 0.0f}, 0.04f, 0.045f, coat},
-             {{0, -0.98f, 0.02f}, 0.05f, 0.05f, coat},
-             {{0, -1.05f, 0.04f}, 0.06f, 0.065f, kBlack},
-             {{0, -1.12f, 0.05f}, 0.065f, 0.07f, kBlack}},
+    if (hind) // the gaskin, muscled high and narrowing to the hock
+        mb.loft({{{0, 0.0f, 0.0f}, 0.12f, 0.17f, coat},
+                 {{0, -0.18f, -0.03f}, 0.085f, 0.12f, coat},
+                 {{0, -0.36f, -0.03f}, 0.06f, 0.08f, coat},
+                 {{0, -0.46f, -0.04f}, 0.055f, 0.085f, coat},
+                 {{0, -kUpperLeg - 0.02f, -0.03f}, 0.05f, 0.06f, coat}},
+                {1, 0, 0}, {0, 0, 1}, 8, Material::Plain);
+    else // the forearm, thick under the chest, to a flat knee
+        mb.loft({{{0, 0.0f, 0.0f}, 0.1f, 0.13f, coat},
+                 {{0, -0.2f, 0.01f}, 0.075f, 0.09f, coat},
+                 {{0, -0.4f, 0.0f}, 0.055f, 0.06f, coat},
+                 {{0, -0.47f, 0.005f}, 0.06f, 0.065f, coat},
+                 {{0, -kUpperLeg - 0.02f, 0.0f}, 0.055f, 0.06f, coat}},
+                {1, 0, 0}, {0, 0, 1}, 8, Material::Plain);
+    return std::move(mb.data());
+}
+redline::MeshData horseLowerLeg(const glm::vec3& coat)
+{
+    const float L = 1.12f - kUpperLeg;
+    MeshBuilder mb;
+    mb.loft({{{0, 0.02f, 0}, 0.05f, 0.058f, coat},
+             {{0, -0.1f, 0.0f}, 0.04f, 0.048f, coat},
+             {{0, -L + 0.24f, 0.0f}, 0.038f, 0.045f, coat},
+             {{0, -L + 0.17f, 0.012f}, 0.05f, 0.055f, coat}, // the fetlock
+             {{0, -L + 0.1f, 0.03f}, 0.042f, 0.045f, coat},  // the pastern slopes forward
+             {{0, -L + 0.07f, 0.04f}, 0.06f, 0.065f, kBlack},
+             {{0, -L, 0.05f}, 0.065f, 0.07f, kBlack}},
             {1, 0, 0}, {0, 0, 1}, 8, Material::Plain);
     return std::move(mb.data());
 }
@@ -689,7 +715,7 @@ redline::MeshData mountedOfficer()
 struct PeriodTraffic::Meshes {
     std::array<std::unique_ptr<redline::Mesh>, size_t(PeriodKind::Count)> body;
     std::unique_ptr<redline::Mesh> wheelWood, wheelRubber;
-    std::array<std::unique_ptr<redline::Mesh>, 3> horse, leg, saddled;
+    std::array<std::unique_ptr<redline::Mesh>, 3> horse, foreArm, gaskin, cannon, saddled;
     std::unique_ptr<redline::Mesh> officer;
 };
 
@@ -723,7 +749,9 @@ void PeriodTraffic::load()
     const glm::vec3 manes[3] = {{0.03f, 0.025f, 0.02f}, {0.02f, 0.02f, 0.02f}, {0.2f, 0.2f, 0.19f}};
     for (size_t i = 0; i < 3; ++i) {
         m->horse[i] = up(horseBody(coats[i], manes[i]));
-        m->leg[i] = up(horseLeg(coats[i]));
+        m->foreArm[i] = up(horseUpperLeg(coats[i], false));
+        m->gaskin[i] = up(horseUpperLeg(coats[i], true));
+        m->cannon[i] = up(horseLowerLeg(coats[i]));
         m->saddled[i] = up(horseBody(coats[i], manes[i], true));
     }
     m->body[size_t(PeriodKind::Mounted)] = up(mountedOfficer());
@@ -813,17 +841,42 @@ void PeriodTraffic::draw(const World& world, glm::vec3 focus, double seconds, bo
         horse.rotation = r;
         horse.position = at;
         out.push_back(horse);
-        // A walk or a trot by the road's length: diagonal pairs together, the swing growing with speed.
-        const float phase = m.travelled / 2.6f * 2.0f * kPi;
-        const float swing = std::min(m.speed / 4.0f, 1.0f) * 0.42f;
+        // The legs. Walking it's four beats (left hind, left fore, right hind, right fore, a quarter apart); from
+        // about 2.2 m/s a trot, the diagonal pairs together. Each leg swings from the top, and while it comes
+        // forward the knee (or hock) folds and the hoof lifts. Stood still, a horse rests a hind leg: hip dropped,
+        // the hoof tipped up on its toe.
+        const float speed = m.parked ? 0.0f : m.speed;
+        const bool trot = speed > 2.2f;
+        const float stride = trot ? 2.8f : 1.7f;
+        const float phase = m.travelled / stride * 2.0f * kPi;
+        const float move = std::min(speed / (trot ? 4.0f : 1.6f), 1.0f);
+        const float swing = move * (trot ? 0.42f : 0.32f), fold = move * (trot ? 1.15f : 0.7f);
+        const size_t resting = 2 + (m.id >> 7) % 2; // the hind leg it rests when stopped
+        // Order in kHips: 0 left fore, 1 right fore, 2 left hind, 3 right hind.
+        const float walkBeat[4] = {0.25f, 0.75f, 0.0f, 0.5f}, trotBeat[4] = {0.0f, 0.5f, 0.5f, 0.0f};
         for (size_t i = 0; i < 4; ++i) {
-            const bool pairA = i == 0 || i == 3;
-            const float a = swing * std::sin(phase + (pairA ? 0.0f : kPi));
+            const bool hind = i >= 2;
+            const float t = phase + 2.0f * kPi * (trot ? trotBeat[i] : walkBeat[i]);
+            // Positive angles swing the hoof back. Behind, the gaskin slopes back down to the hock, the cannon upright.
+            const float rest = hind ? 0.2f : 0.0f;
+            float upper = rest + swing * std::sin(t);
+            float lower = upper - rest + fold * std::max(0.0f, -std::cos(t)); // folds as the leg comes forward
+            if (move < 0.05f && i == resting) {
+                upper = rest + 0.06f;
+                lower = 0.42f;
+            }
+            const glm::mat3 ru = r * glm::mat3_cast(glm::angleAxis(upper, glm::vec3(1, 0, 0)));
+            const glm::vec3 top = at + r * kHips[i];
             redline::MeshInstance leg;
-            leg.mesh = ms.leg[coat].get();
-            leg.rotation = r * glm::mat3_cast(glm::angleAxis(a, glm::vec3(1, 0, 0)));
-            leg.position = at + r * kHips[i];
+            leg.mesh = (hind ? ms.gaskin : ms.foreArm)[coat].get();
+            leg.rotation = ru;
+            leg.position = top;
             out.push_back(leg);
+            redline::MeshInstance shank;
+            shank.mesh = ms.cannon[coat].get();
+            shank.rotation = r * glm::mat3_cast(glm::angleAxis(lower, glm::vec3(1, 0, 0)));
+            shank.position = top + ru * glm::vec3(0, -kUpperLeg, 0);
+            out.push_back(shank);
         }
     }
     // 1920s downtown: an officer on his stand where two car lines cross, arms out along the street he holds.
