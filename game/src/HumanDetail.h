@@ -111,12 +111,17 @@ struct CharacterPack {
                 return &g;
         return nullptr;
     }
+    // Clothes only, no skin: worn through CharacterLook::wardrobe, never a body of its own.
+    bool wardrobeOnly() const { return bodyLayer < 0 && headLayers.empty() && !garments.empty(); }
     bool valid() const { return bodyLayer >= 0 && int(headLayers.size()) == tiles && (faceUV.empty() || faceLayer >= 0); }
 };
 // The pack called `name` if it was found and registered, else null.
 const CharacterPack* characterPack(const std::string& name);
 // The packs the game looks for in assets/characters/.
 const std::vector<const char*>& characterPackNames();
+// A pack kept outside assets/characters/ (another game's own wardrobe): `folder` is under
+// assets/, such as "deck/characters/deck64". Call before registerHumanTextures.
+void addCharacterPack(const std::string& name, const std::string& folder);
 
 // What the hair grows on, in metres, model space (feet at y = 0, facing +Z).
 struct Scalp {

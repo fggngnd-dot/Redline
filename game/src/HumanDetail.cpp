@@ -761,11 +761,12 @@ redline::TextureLayerDesc hairAtlas()
 
 HumanTextures g_textures;
 std::vector<CharacterPack> g_packs;
+std::vector<std::pair<std::string, std::string>> g_extraPacks; // name, folder under assets/
 
-// Reads assets/characters/<name>/<name>.char and registers its maps.
-void registerPack(redline::TextureLibrary& lib, const std::string& name)
+// Reads assets/<folder>/<name>.char and registers its maps.
+void registerPack(redline::TextureLibrary& lib, const std::string& name, const std::string& folder)
 {
-    const std::string dir = "characters/" + name + "/";
+    const std::string dir = folder + "/";
     std::string text;
     if (!readText(dir + name + ".char", text))
         return; // not built: the runtime body is used instead
@@ -962,7 +963,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
         pack.hairTriangles.clear();
     }
     std::string probe;
-    if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
+    if (!(pack.valid() || pack.wardrobeOnly()) || pack.target.empty() || !readText(pack.target, probe)) {
         redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
         return;
     }
@@ -981,6 +982,16 @@ const std::vector<const char*>& characterPackNames()
 {
     static const std::vector<const char*> names{"teo"};
     return names;
+}
+
+void addCharacterPack(const std::string& name, const std::string& folder)
+{
+    for (auto& [n, f] : g_extraPacks)
+        if (n == name) {
+            f = folder;
+            return;
+        }
+    g_extraPacks.emplace_back(name, folder);
 }
 
 const CharacterPack* characterPack(const std::string& name)
@@ -1019,7 +1030,9 @@ void registerHumanTextures(redline::TextureLibrary& lib)
     g_textures.skinFemale = layer("human_skin_female", bake.female);
     g_packs.clear();
     for (const char* name : characterPackNames())
-        registerPack(lib, name);
+        registerPack(lib, name, std::string("characters/") + name);
+    for (const auto& [name, folder] : g_extraPacks)
+        registerPack(lib, name, folder);
     char msg[128];
     std::snprintf(msg, sizeof msg, "Skin and hair textures baked in %.1f s",
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

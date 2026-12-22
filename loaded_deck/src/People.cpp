@@ -39,66 +39,61 @@ CharacterLook lookOf(Dress d, float& height)
     c.hair = old ? glm::vec3(0.42f, 0.41f, 0.40f) : western && d != Dress::Croupier ? glm::vec3(0.26f, 0.17f, 0.10f) : glm::vec3(0.045f, 0.040f, 0.038f);
     c.hairLength = lady ? 0.45f : 0.0f; // set waves to the jaw; men short and oiled
     height = lady ? (western ? 1.65f : 1.57f) : western ? 1.77f : old ? 1.60f : 1.66f;
-    // White shirt, dark trousers, black shoes: nearly every man in 1964.
-    c.denim = c.shortSleeves = c.shorts = false;
-    c.shirt = {0.90f, 0.90f, 0.87f};
-    c.shoes = {0.06f, 0.05f, 0.05f};
-    c.soles = {0.10f, 0.09f, 0.08f};
-    auto suit = [&](glm::vec3 cloth) { c.jacket = c.pants = cloth; };
-    auto coat = [&](glm::vec3 cloth, float length) {
-        c.coat = cloth;
-        c.coatLength = length;
-        c.coatClosed = true;
-        if (lady)
-            c.pants = {0.30f, 0.22f, 0.18f}; // stockings
+    // Everything they wear is the 1964 wardrobe's (docs/WARDROBE.md). The dyes are
+    // sRGB and multiply a light cloth, so they are the colours you see.
+    c.denim = c.shortSleeves = c.shorts = c.wearsJacket = false;
+    c.coatLength = 0.0f;
+    c.wardrobe = "deck64";
+    using Dye = glm::vec3;
+    static constexpr Dye kPlain{1.0f}, kInk{0.10f, 0.10f, 0.11f}, kBlack{0.14f, 0.14f, 0.15f}, kLeather{0.09f, 0.08f, 0.08f}, kTan{0.16f, 0.11f, 0.08f};
+    auto wear = [&](const char* garment, Dye dye = kPlain) {
+        c.outfit.push_back(garment);
+        c.outfitTint.push_back(dye);
+    };
+    auto suit = [&](Dye cloth, Dye tie, Dye shoes = kLeather) {
+        wear("shirt");
+        wear("tie", tie);
+        wear("trousers", cloth);
+        wear("jacket", cloth);
+        wear("shoes", shoes);
+    };
+    auto evening = [&](Dye dress, Dye shoes) {
+        wear("dress", dress);
+        wear("pumps", shoes);
     };
     switch (d) {
-    case Dress::Croupier:
-    case Dress::CroupierLady: suit({0.10f, 0.10f, 0.11f}); c.wearsJacket = false; break;
-    case Dress::Barman: c.jacket = {0.86f, 0.85f, 0.80f}; c.pants = {0.08f, 0.08f, 0.09f}; break;
-    case Dress::Guard: suit({0.07f, 0.09f, 0.15f}); break;
-    case Dress::SuitGrey: suit({0.30f, 0.30f, 0.31f}); break;
-    case Dress::SuitNavy: suit({0.10f, 0.13f, 0.22f}); break;
-    case Dress::SuitBrown: suit({0.27f, 0.20f, 0.14f}); break;
-    case Dress::SuitOld: suit({0.17f, 0.17f, 0.18f}); break;
-    case Dress::DinnerJacket: c.jacket = {0.80f, 0.77f, 0.68f}; c.pants = {0.06f, 0.06f, 0.07f}; break;
-    case Dress::LadyWine: coat({0.22f, 0.03f, 0.05f}, 0.85f); break;
-    case Dress::LadyTeal: coat({0.05f, 0.27f, 0.29f}, 0.85f); break;
-    case Dress::LadyIvory: coat({0.62f, 0.57f, 0.47f}, 0.85f); break;
-    case Dress::Salaryman: suit({0.21f, 0.22f, 0.25f}); break;
-    case Dress::SalarymanCoat: coat({0.52f, 0.45f, 0.33f}, 0.95f); break;
-    case Dress::Officer: suit({0.09f, 0.11f, 0.20f}); break;
-    case Dress::Labourer: c.wearsJacket = false; c.shirt = {0.62f, 0.58f, 0.48f}; c.pants = {0.35f, 0.32f, 0.25f}; break;
-    case Dress::OldMan: coat({0.20f, 0.20f, 0.21f}, 0.8f); break;
-    case Dress::OfficeLady: coat({0.72f, 0.55f, 0.50f}, 0.95f); break;
-    case Dress::LadyCoat: coat({0.55f, 0.11f, 0.12f}, 1.0f); break;
-    case Dress::Student: suit({0.055f, 0.055f, 0.065f}); c.shirt = {0.06f, 0.06f, 0.07f}; break; // the high-collared black uniform
-    case Dress::MatBare: c.wearsJacket = false; c.pants = {0.10f, 0.10f, 0.11f}; break;
-    case Dress::MatShirt: c.wearsJacket = false; c.shirt = {0.30f, 0.23f, 0.17f}; c.pants = {0.30f, 0.29f, 0.27f}; break;
-    case Dress::MatWork: c.wearsJacket = false; c.shirt = {0.16f, 0.20f, 0.30f}; c.pants = {0.34f, 0.31f, 0.25f}; break;
-    case Dress::MatSuit: suit({0.12f, 0.13f, 0.17f}); break;
-    case Dress::MatGrey: suit({0.33f, 0.32f, 0.31f}); break;
-    case Dress::MatOld: suit({0.25f, 0.21f, 0.16f}); break;
+    case Dress::Croupier: wear("shirt"), wear("bowtie", kInk), wear("trousers", kBlack), wear("waistcoat", {0.36f, 0.09f, 0.12f}), wear("shoes", kLeather); break;
+    case Dress::CroupierLady: wear("blouse"), wear("skirt", kBlack), wear("pumps", kInk); break;
+    case Dress::Barman: wear("shirt"), wear("bowtie", kInk), wear("trousers", kBlack), wear("barman"), wear("shoes", kLeather); break;
+    case Dress::Guard: suit({0.20f, 0.22f, 0.29f}, kInk); break;
+    case Dress::SuitGrey: suit({0.42f, 0.42f, 0.44f}, {0.42f, 0.12f, 0.14f}); break;
+    case Dress::SuitNavy: suit({0.18f, 0.22f, 0.34f}, {0.55f, 0.45f, 0.25f}); break;
+    case Dress::SuitBrown: suit({0.43f, 0.33f, 0.25f}, {0.24f, 0.32f, 0.24f}, kTan); break;
+    case Dress::SuitOld: suit({0.27f, 0.27f, 0.28f}, {0.34f, 0.34f, 0.38f}); break;
+    case Dress::DinnerJacket: wear("shirt"), wear("bowtie", kInk), wear("trousers", kBlack), wear("jacket", {0.93f, 0.90f, 0.82f}), wear("shoes", kLeather); break;
+    case Dress::LadyWine: evening({0.44f, 0.09f, 0.14f}, {0.30f, 0.07f, 0.09f}); break;
+    case Dress::LadyTeal: evening({0.10f, 0.46f, 0.48f}, kInk); break;
+    case Dress::LadyIvory: evening({0.88f, 0.84f, 0.74f}, {0.60f, 0.52f, 0.42f}); break;
+    case Dress::Salaryman: suit({0.33f, 0.34f, 0.38f}, {0.20f, 0.26f, 0.40f}); break;
+    case Dress::SalarymanCoat: suit({0.33f, 0.34f, 0.38f}, {0.20f, 0.26f, 0.40f}, kTan), wear("raincoat", {0.80f, 0.70f, 0.52f}), wear("fedora", {0.36f, 0.30f, 0.25f}); break;
+    case Dress::Officer: suit({0.17f, 0.20f, 0.30f}, {0.12f, 0.13f, 0.18f}), wear("cap"); break;
+    case Dress::Labourer: wear("workshirt", {0.86f, 0.80f, 0.66f}), wear("worktrousers", {0.42f, 0.40f, 0.33f}), wear("tabi", {0.22f, 0.22f, 0.25f}); break;
+    case Dress::OldMan: suit({0.36f, 0.34f, 0.32f}, {0.30f, 0.24f, 0.22f}), wear("raincoat", {0.40f, 0.41f, 0.43f}), wear("fedora", {0.26f, 0.26f, 0.27f}); break;
+    case Dress::OfficeLady: wear("blouse"), wear("skirt", {0.24f, 0.28f, 0.42f}), wear("pumps", {0.14f, 0.11f, 0.11f}); break;
+    case Dress::LadyCoat: evening({0.62f, 0.57f, 0.50f}, kInk), wear("raincoat_w", {0.72f, 0.20f, 0.18f}); break;
+    case Dress::Student: wear("trousers", {0.13f, 0.13f, 0.14f}), wear("student"), wear("shoes", kLeather); break;
+    // On the mats: shoes stay at the step.
+    case Dress::MatBare: wear("trousers", kBlack); break; // stripped to the waist, so nobody can say he hides dice
+    case Dress::MatShirt: wear("workshirt", {0.56f, 0.48f, 0.40f}), wear("trousers", {0.40f, 0.38f, 0.35f}); break;
+    case Dress::MatWork: wear("workshirt", {0.36f, 0.42f, 0.56f}), wear("worktrousers", {0.46f, 0.43f, 0.36f}); break;
+    case Dress::MatSuit: suit({0.20f, 0.22f, 0.30f}, {0.38f, 0.12f, 0.12f}); break;
+    case Dress::MatGrey: suit({0.44f, 0.43f, 0.42f}, {0.22f, 0.24f, 0.30f}); break;
+    case Dress::MatOld: suit({0.40f, 0.34f, 0.27f}, {0.26f, 0.20f, 0.18f}); break;
     default: break;
     }
-    // Real cloth where Redline's wardrobe has something close: a jacket cut
-    // loose, trousers, a plain white top. Coats have no garment yet.
-    if (c.coatLength == 0.0f) {
-        c.wardrobe = "teo";
-        c.outfit = {"tee", "jeans", "trainers"};
-        c.outfitTint = {c.shirt, glm::mix(glm::vec3(0.12f), c.pants, 0.5f), c.shoes};
-        if (d >= Dress::MatShirt) { // shoes stay at the step
-            c.outfit.pop_back();
-            c.outfitTint.pop_back();
-        }
-        if (d == Dress::MatBare) { // stripped to the waist, so nobody can say he hides dice
-            c.outfit = {"jeans"};
-            c.outfitTint = {glm::mix(glm::vec3(0.12f), c.pants, 0.5f)};
-        }
-        if (c.wearsJacket) {
-            c.outfit.push_back("bomber");
-            c.outfitTint.push_back(glm::min(c.jacket * 2.2f, glm::vec3(1.0f)));
-        }
+    if (d >= Dress::MatShirt && c.outfit.back() == "shoes") {
+        c.outfit.pop_back();
+        c.outfitTint.pop_back();
     }
     return c;
 }
@@ -129,7 +124,11 @@ void Person::walk(float metres, float mps)
     phase += sandbox::strideAdvance(metres, mps, sandbox::motion::Gait::Normal, seed);
 }
 
-void People::registerTextures(redline::TextureLibrary& lib) { sandbox::registerHumanTextures(lib); }
+void People::registerTextures(redline::TextureLibrary& lib)
+{
+    sandbox::addCharacterPack("deck64", "deck/characters/deck64");
+    sandbox::registerHumanTextures(lib);
+}
 
 bool People::load()
 {
@@ -173,6 +172,10 @@ bool People::load()
         });
     for (std::thread& t : crew)
         t.join();
+    size_t full = 0, light = 0;
+    for (const Body& b : m_bodies)
+        full += b.full.bindPose.indices.size() / 3, light += b.light.bindPose.indices.size() / 3;
+    redline::log::info("People: " + std::to_string(m_bodies.size()) + " bodies, on average " + std::to_string(full / m_bodies.size()) + " triangles near and " + std::to_string(light / m_bodies.size()) + " far");
     return good;
 }
 

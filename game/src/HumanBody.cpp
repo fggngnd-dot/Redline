@@ -195,6 +195,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         return fail("assets/human/ files missing (re-run CMake configure to download them)");
     // A character built offline (tools/characters): its own shape and skin maps.
     const CharacterPack* pack = look.pack.empty() ? nullptr : characterPack(look.pack);
+    if (pack && !pack->valid())
+        pack = nullptr; // a wardrobe has no body to be
     std::vector<std::pair<std::string, float>> targets;
     if (pack) {
         std::string text;
