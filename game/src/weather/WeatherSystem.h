@@ -205,6 +205,22 @@ public:
     // Hail everywhere of this size (mm) for tests and the dev menu; < 0 = the storms decide.
     float hailOverride = -1.0f;
     float downpourOverride = -1.0f; // --downpour MM: screenshots, this rain (mm/h) everywhere, whatever the storms say
+    // Scripted weather (missions, set pieces, eras): each field forces that part of
+    // the weather everywhere while set; a field left negative (or wind unset) stays
+    // the sky's own. Storm cells still drift and flash, but their rain, cloud and
+    // wind give way. Clear it (script = {}) to hand the sky back. Not saved: the
+    // mission that wants it sets it again on load.
+    struct Script {
+        float rain = -1.0f;        // mm/h (0 = dry, however dark the cells)
+        float cloudCover = -1.0f;  // 0..1
+        float temperature = -1.0e9f; // C (default: not forced)
+        float dewPoint = -1.0e9f;    // C: sets the humidity (dry: well below the temperature)
+        bool windSet = false;
+        glm::vec2 wind{0.0f};      // m/s, the open, steady wind (x east, y = world z, south)
+        float gustiness = -1.0f;   // 0 steady .. 1 violent gusts (default 0.45 + a storm's share)
+        bool any() const { return rain >= 0.0f || cloudCover >= 0.0f || temperature > -1.0e8f || dewPoint > -1.0e8f || windSet || gustiness >= 0.0f; }
+    };
+    Script script;
     // Shorthands for other systems (destruction's storm damage, NPCs, audio).
     float rainRateAt(glm::vec3 p) const { return at(p).rainRate; }
     float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }

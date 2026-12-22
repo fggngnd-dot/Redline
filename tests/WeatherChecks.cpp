@@ -346,6 +346,40 @@ int main()
         check(a.cells().size() == b.cells().size(), "and the weather carries on the same", double(b.cells().size()));
     }
 
+    std::printf("\nScripted weather (missions and set pieces)\n");
+    {
+        WeatherSystem w(11);
+        w.setRegime(Regime::Thunderstorms, true);
+        w.spawnStorm({0.0f, 0.0f}, CellKind::Thunderstorm, 0.9f);
+        // A dry, hot, gusty south-west wind and not a drop, storm or no storm.
+        w.script.rain = 0.0f;
+        w.script.temperature = 27.0f;
+        w.script.dewPoint = 8.0f;
+        w.script.windSet = true;
+        w.script.wind = {9.0f, -9.0f}; // from the south-west: blowing north-east (world z south)
+        w.script.gustiness = 0.8f;
+        float lo = 1e9f, hi = 0.0f;
+        glm::vec2 mean(0.0f);
+        for (int i = 0; i < 400; ++i) {
+            w.step(0.25f, 15.0f, glm::vec3(0.0f));
+            const WeatherHere h = w.at(glm::vec3(0.0f));
+            const float u = glm::length(glm::vec2(h.wind.x, h.wind.z));
+            lo = std::min(lo, u);
+            hi = std::max(hi, u);
+            mean += glm::vec2(h.wind.x, h.wind.z);
+        }
+        mean /= 400.0f;
+        const WeatherHere h = w.at(glm::vec3(0.0f));
+        std::printf("    under the storm: rain %.1f mm/h, %.1f C, humidity %.0f%%; wind %.1f-%.1f m/s, mean %.1f %.1f\n", h.rainRate, h.temperature,
+                    h.humidity * 100.0f, lo, hi, mean.x, mean.y);
+        check(h.rainRate == 0.0f && h.hail == 0.0f, "the script holds the rain off under a storm", h.rainRate);
+        check(std::abs(h.temperature - 27.0f) < 0.01f && h.humidity < 0.35f, "hot and dry as scripted (humidity)", h.humidity);
+        check(mean.x > 4.0f && mean.y < -4.0f, "the wind blows the scripted way (north-east)", mean.x);
+        check(hi > 1.5f * lo + 4.0f, "and it gusts", hi - lo);
+        w.script = {};
+        check(w.at(glm::vec3(0.0f)).rainRate > 5.0f, "cleared, the storm rains again (mm/h)", w.at(glm::vec3(0.0f)).rainRate);
+    }
+
     std::printf("\nRough air for aircraft (local weather W6e)\n");
     {
         WeatherSystem w(11);

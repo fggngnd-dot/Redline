@@ -1781,6 +1781,13 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
         w.stratus = std::max(w.stratus, smooth(2.0f, 20.0f, downpourOverride));
         w.severity = std::max(w.severity, 0.6f * smooth(10.0f, 80.0f, downpourOverride));
     }
+    if (script.rain >= 0.0f) {
+        w.rainRate = script.rain;
+        w.snowRate = 0.0f;
+        w.hail = 0.0f;
+    }
+    if (script.cloudCover >= 0.0f)
+        w.cloudCover = script.cloudCover;
     // Rain or snow: precipitation cools the air toward its wet-bulb temperature
     // (melting and evaporating flakes take heat), so heavy precipitation turns
     // over to snow a degree or two above freezing. All snow at or below about
@@ -1853,11 +1860,22 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
             w.cloudCover = std::max(w.cloudCover, 0.75f + 0.25f * snowing);
         }
     }
+    if (script.temperature > -1.0e8f)
+        w.temperature = script.temperature;
+    if (script.dewPoint > -1.0e8f || script.temperature > -1.0e8f) {
+        w.dewPoint = std::min(script.dewPoint > -1.0e8f ? script.dewPoint : w.dewPoint, w.temperature);
+        w.humidity = relativeHumidity(w.temperature, w.dewPoint);
+    }
+    if (script.windSet) {
+        w.wind = glm::vec3(script.wind.x, 0.0f, script.wind.y);
+        w.stormWind = glm::vec3(0.0f);
+        w.gustFront = 0.0f;
+    }
     // Gusts: a few seconds each rolling through, stronger in storms.
     const float now = m_clock / std::max(timeScale, 0.01f);
     const float g = noise2(glm::vec2(now * 0.45f + p.x * 0.02f, p.y * 0.02f + 40.0f), 3u) * 0.7f +
                     noise2(glm::vec2(now * 1.6f + p.y * 0.05f, p.x * 0.05f), 5u) * 0.3f;
-    const float gustiness = 0.45f + 0.25f * w.severity;
+    const float gustiness = script.gustiness >= 0.0f ? std::min(script.gustiness, 1.0f) * 0.9f : 0.45f + 0.25f * w.severity;
     w.wind *= (1.0f - gustiness) + 2.0f * gustiness * g;
     // Storm winds (outflow, gust fronts, a tropical storm's circulation) pulse less.
     w.wind += w.stormWind * (0.85f + 0.3f * g);
