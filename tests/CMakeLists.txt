@@ -305,6 +305,14 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # that comes out on the road at speed in 1955 and back again.
 add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
 target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+# The right things for the year: 1955 takes the car in the air for a flying saucer, points, runs and
+# faints, with no phone in anybody's hand and no 2026 money in the till; today they film it.
+add_executable(RedlineEraChecks EraChecks.cpp)
+target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
+
+# What he changes in the past: the record of it, the town of every later year, and the newspaper that reports it.
+add_executable(RedlinePastChecks PastChecks.cpp)
+target_link_libraries(RedlinePastChecks PRIVATE RedlineGame)
 
 # The clothes of the past: both wardrobes load sound, and everyone in 1955 is
 # dressed from them for the weather, while today's crowd stays as it was.

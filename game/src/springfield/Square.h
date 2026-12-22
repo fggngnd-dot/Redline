@@ -39,10 +39,24 @@ FrontLook frontLook(const Lot& lot);
 
 // Whether a block has a corner of the square in it, and that corner's lots, car park or plaza.
 bool onSquare(int bx, int bz);
-void squareLots(BlockPlan& b, float roadHalf, int year);
+// What people call it ("Heer's"), and the short name it goes by in saves ("heers"). "" for Front::None.
+const char* frontTitle(Front f);
+const char* frontId(Front f);
+// `changed`: what was knocked down in an earlier year is a car park from then on; its lot stays in the list, empty
+// (Lot::utility), so the others keep their numbers (a saved ruin names its building by number).
+void squareLots(BlockPlan& b, float roadHalf, int year, const Changes& changed = {});
 
 // What a building has besides walls and windows: Heer's tower, the Electric's front, neon, awnings. roofY: the roof's height.
 void drawFront(redline::MeshBuilder& mb, const Lot& lot, float baseY, float roofY, bool far, bool solid);
+// The boot shop's hanging sign (Front::WalkOver): the middle of it, where its wires come out of the wall, its switch by
+// the door, the way the shop faces, and along its front. And its neon, lit or dead glass, which isn't part of drawFront.
+struct BootSignSpot {
+    glm::vec3 middle{0.0f}, wires{0.0f}, lever{0.0f}, out{0.0f}, along{0.0f};
+};
+BootSignSpot bootSignSpot(const Lot& lot, float baseY);
+void bootNeon(redline::MeshBuilder& mb, const Lot& lot, float baseY, bool lit);
+// The lot where one of them was knocked down (an empty Lot::utility): the attendant's booth and a sign on a pole.
+void drawParkingBooth(redline::MeshBuilder& mb, const Lot& lot, float baseY);
 // The plaza of 1970 (the car park is drawn like any other).
 void drawPlaza(redline::MeshBuilder& mb, const BlockPlan& b, float baseY, bool far);
 
