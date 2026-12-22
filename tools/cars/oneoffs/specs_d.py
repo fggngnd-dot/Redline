@@ -187,7 +187,11 @@ def pemberton():
         box(p, (0, .15, -c.L2 + .28), (.70, .006, .24), CARB, rot(Xl, 8), .002); [prism(p, fillet([(0, 0), (.40, -.05), (.40, .02), (.0, .12)], .01, 3), (x - .003, .165, -c.L2 + .07), Zf, Yu, .006, CARB) for x in np.linspace(-.66, .66, 9)]
         a = np.linspace(0, 2 * np.pi, 33)[:-1]; y = float(c.yc(c.z(4.66))) + .13; loft(p, [np.array([(x, y + .014 * np.sin(t) * (1 - .5 * np.cos(t)) - .02 * (abs(x) / .72) ** 3, -c.L2 + .22 + .11 * np.cos(t)) for t in a]) for x in np.linspace(-.72, .72, 25)], CARB, cap0=True, cap1=True); [box(p, (s * .34, y - .08, -c.L2 + .22), (.010, .085, .045), GOLD, None, .004) for s in (-1, 1)]
         # the spine from the roof to the tail
-        q = np.array([c.probe.down(0, z_)[0] for z_ in np.linspace(c.z(2.35), c.z(4.50), 40)]); hh = .040 * np.sin(np.linspace(.05, np.pi * .92, 40)) ** .7; loft(p, [np.array([k_ + (.010, -.004, 0), k_ + (.004, h_, 0), k_ + (0, h_ + .003, 0), k_ + (-.004, h_, 0), k_ + (-.010, -.004, 0)]) for k_, h_ in zip(q, hh)], GOLD, crease=50)
+        dd = np.linspace(2.35, 4.50, 40); dt = c.S.get("trunk", {}).get("d", 9.); hh_ = .040 * np.sin(np.linspace(.05, np.pi * .92, 40)) ** .7
+        for seg in ((2.35, 4.19), (4.222, 4.50)):   # broken at the deck lid's front edge (d 4.207 as built), so the rear piece lifts with the lid
+            if seg[1] - seg[0] < .05: continue
+            ds = np.linspace(max(seg[0], 2.35), min(seg[1], 4.50), 20); hh = np.interp(ds, dd, hh_); q = np.array([c.probe.down(0, float(c.z(z_)))[0] for z_ in ds])
+            loft(p, [np.array([k_ + (.010, -.004, 0), k_ + (.004, h_, 0), k_ + (0, h_ + .003, 0), k_ + (-.004, h_, 0), k_ + (-.010, -.004, 0)]) for k_, h_ in zip(q, hh)], GOLD, crease=50)
         script(p, c.tprobe, c.tprobe.back, (0, .70), "PEMBERTON", .034, CARB, deep=.002); P, n = c.tprobe.front(0, .635); lathe(p, [(.034, 0), (.034, .004), (.028, .006), (0, .007)], P, n, GOLD, 40); text(p, "P", .042, P + n * .0074, frame(n)[:, 0], frame(n)[:, 1], BLK, .0006); mirror(c.half, c.tprobe, float(c.z(1.74)), .80, "modern", CARB)
         P = np.array([0, .585, -c.L2 + .06]); plate(p, P, -Zf, num="S PEMB", w=.14, h=.066, bg=(.05, .05, .05), fg=(.85, .68, .28))
     two = lambda P, c: np.minimum(np.interp(c.L2 - P[:, 2], [0, 1.2, 2.2, 3.1, 4.86], [.20, .30, .36, .30, .30]) + .02 - P[:, 1], np.abs(P[:, 0]) * 0 + 1)

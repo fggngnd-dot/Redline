@@ -22,6 +22,8 @@ sys.path.insert(0, HERE)
 import pack
 
 CLIP_MM = 8.0
+LID_MM = 4.0   # a shut lid may rest on a seal, a grille top or a lamp's rim by this much, as real panels touch their stops
+LID_OK = {("corner-kid", "hood"): "the headlamps sit in cut-outs in the hood's nose and stay with the body; the hood swings clear of them"}
 STEPS = 12
 
 
@@ -90,26 +92,33 @@ def people(parts, F):
     return out
 
 
-def lids(parts, F):
-    """[(lid, mm)] for each shut hood or trunk that something else pokes up into or through: over the lid's footprint
-    (its edge band of 6 cm left out, the rolled hem, where the body's own shut faces meet it), no other part may rise above the lid's
-    inner skin. The swing test moves the lid; this one looks at what is under it while it is shut."""
-    out = []
+def lids(parts, F, detail=False):
+    """[(lid, mm)] for each shut hood or trunk that something pokes into or through. Per 2 cm cell of the lid's
+    plan, the lid's underside (its faces looking down) and its top (faces looking up) bound the lid; no other
+    part may reach above the underside there. Cells within 6 cm of the lid's edge (the rolled hem, where the
+    body's shut faces meet it) are left out, and so are vertical lips, which have no underside. The swing test
+    moves the lid; this one looks at what is under it while it is shut."""
+    out = []; hits = []
     for k, h in F["hinges"].items():
         if k not in ("hood", "trunk") or k not in parts or abs(h["axis"][0]) < .5: continue
-        L = parts[k][0]; g = lambda P: np.floor(P[:, [0, 2]] / .02).astype(int)
-        lo, hi = {}, {}
-        for c_, y in zip(map(tuple, g(L)), L[:, 1]): hi[c_] = max(hi.get(c_, -9.), y)
-        for c_, y in zip(map(tuple, g(L)), L[:, 1]):      # the lid's own skin and frame, not a striker hung below it
-            if y > hi[c_] - .05: lo[c_] = min(lo.get(c_, 9.), y)
-        inner = {c_ for c_ in lo if all((c_[0] + a, c_[1] + b) in lo for a in (-3, 0, 3) for b in (-3, 0, 3))}
+        L, N = parts[k][0], parts[k][1]; g = lambda P: np.floor(P[:, [0, 2]] / .02).astype(int)
+        lo, hi, cov = {}, {}, set()
+        for c_, y, ny in zip(map(tuple, g(L)), L[:, 1], N[:, 1]):
+            cov.add(c_)
+            if ny < -.3: lo[c_] = min(lo.get(c_, 9.), y)
+        for c_, y, ny in zip(map(tuple, g(L)), L[:, 1], N[:, 1]):   # the lid's top skin: the first upward face within 12 cm of its underside (not trim standing on it)
+            if ny > .3 and c_ in lo and y < lo[c_] + .12: hi[c_] = max(hi.get(c_, -9.), y)
+        inner = {c_ for c_ in lo if c_ in hi and lo[c_] < hi[c_] and all((c_[0] + a, c_[1] + b) in cov for a in (-3, 0, 3) for b in (-3, 0, 3))}
         worst = 0.
         for n, v in parts.items():
             if n == k or n.startswith(("wheel", "brake", "steering", "glass_door")): continue
             P = v[0]
-            for c_, y in zip(map(tuple, g(P)), P[:, 1]):
-                if c_ in inner and lo[c_] + .002 < y < hi[c_] + .10: worst = max(worst, (y - lo[c_]) * 1000)
-        if worst > 0: out.append((k + " poked", worst))
+            for i_, (c_, y) in enumerate(zip(map(tuple, g(P)), P[:, 1])):
+                if c_ in inner and lo[c_] + .002 < y < hi[c_]:
+                    worst = max(worst, (y - lo[c_]) * 1000)
+                    if detail: hits.append(((y - lo[c_]) * 1000, k, n, P[i_].round(3), v[2][i_].round(2)))
+        if worst > LID_MM and (F.get("id"), k) not in LID_OK: out.append((k + " poked", worst))
+    if detail: return out, sorted(hits, key=lambda t: -t[0])
     return out
 
 

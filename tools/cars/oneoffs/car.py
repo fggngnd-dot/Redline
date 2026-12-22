@@ -274,16 +274,29 @@ def fit_hinges(c, M):
     for k in ("hood", "trunk"):   # anything mounted on a lid's outside (a plate, a mascot, a lamp) goes up with it
         if k not in M or not M[k].ch or abs(c.hinge.get(k, {}).get("axis", [1, 0, 0])[2]) > .5: continue
         L = np.concatenate([ch[0] for ch in M[k].ch]); LN = np.concatenate([ch[1] for ch in M[k].ch]); T = cKDTree(L)
+        n_lid = len(M[k].ch)
+        cells = lambda P: np.floor(P[:, 0] / .02).astype(np.int64) * 100000 + np.floor(P[:, 2] / .02).astype(np.int64); lc = np.unique(cells(L))
         for src in [M[n] for n in ("body", "lone") if n in M]:
             keep = []
             for ch in src.ch:
                 Q = ch[0]
                 if id(Q) in getattr(c, "_bay_ids", ()): keep.append(ch); continue   # the bay kit stays in the bay
-                if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .6:
-                    d, i = T.query(Q)
-                    if (d < .06).all() and Q[:, 2].min() > L[:, 2].min() - .035 and Q[:, 2].max() < L[:, 2].max() + .035 and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.02).all(): M[k].ch.append(ch); continue
+                if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < 2.4:
+                    d, i = T.query(Q); big = np.linalg.norm(Q.max(0) - Q.min(0)) >= .6
+                    stand = big or not (d < .06).all()
+                    if stand and not ((d[Q[:, 1] <= np.quantile(Q[:, 1], .2)] < .03).all() and np.isin(cells(Q), lc).mean() > .5 and (d < .8).all()): keep.append(ch); continue
+                    if (stand or (d < .06).all()) and Q[:, 2].min() > L[:, 2].min() - .035 and Q[:, 2].max() < L[:, 2].max() + .035 and ((np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.02).all() or (d < .03).all()): M[k].ch.append(ch); continue   # on it, or set into it (a lamp in a cut-out)
                 keep.append(ch)
             src.ch = keep
+        if len(M[k].ch) > n_lid:   # what hangs off a piece that just moved onto the lid (a pennant on its staff) goes too
+            Tm = cKDTree(np.concatenate([ch[0] for ch in M[k].ch[n_lid:]]))
+            for src in [M[n] for n in ("body", "lone") if n in M]:
+                keep = []
+                for ch in src.ch:
+                    Q = ch[0]
+                    if id(Q) not in getattr(c, "_bay_ids", ()) and len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .3 and Q[:, 1].min() > L[:, 1].max() - .02 and Tm.query(Q)[0].min() < .01: M[k].ch.append(ch); continue
+                    keep.append(ch)
+                src.ch = keep
     for nm, h in c.hinge.items():
         ax = np.array(h["axis"], float)
         if nm == "steering" or abs(ax[2]) > .5 or "slide" in h: continue
@@ -310,6 +323,7 @@ def fit_hinges(c, M):
             h["pivot"] = [float(a_ + b_ * y_ + off + .003), y_, ez + sg * .002]
             v = np.array([b_, 1., 0.]); v /= np.linalg.norm(v); h["axis"] = [float(t) for t in v * np.sign(h["axis"][1])]
             xs = lambda y: a_ + b_ * y + off   # the skin line at any height
+            fram = next((D.get("framed", True) for D in c.S["doors"] if D["name"] == nm), True)
             env = {}   # the door's outer envelope: its outermost point in each 2 cm cell of height and length
             for y_, z_, x_ in zip(np.floor(P[:, 1] / .02).astype(int), np.floor(P[:, 2] / .02).astype(int), P[:, 0]): env[(y_, z_)] = max(env.get((y_, z_), -9.), x_)
             for p in ps:
@@ -319,7 +333,7 @@ def fit_hinges(c, M):
                     gy_, gz_ = np.floor(Q[:, 1] / .02).astype(int), np.floor(Q[:, 2] / .02).astype(int); outer = np.array([Q[k_, 0] > env.get((gy_[k_], gz_[k_]), 9.) - .006 for k_ in range(len(Q))], bool) if len(Q) else np.zeros(0, bool)
                     m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9) & ~outer   # the paint skin keeps its shape; only what lies behind it is cut back
                     if True:
-                        w_ = np.clip((np.asarray(c.belt(Q[:, 2])) - .02 - Q[:, 1]) / .08, 0, 1)   # full trim below the belt, fading out at the top where the shoulder curls in
+                        w_ = 1. if fram else np.clip((np.asarray(c.belt(Q[:, 2])) - .02 - Q[:, 1]) / .08, 0, 1)   # a frameless door's trim fades out at the top, where the shoulder curls in and nothing hides the cut
                         Q[m, 2] = (Q[:, 2] + (lim - Q[:, 2]) * w_)[m]
             # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
             # overhangs the door, the shell and card tuck under it, they don't run up behind it)

@@ -175,6 +175,10 @@ def bay(c, M):
     for ch in new:
         Q = ch[0]; lim = np.array([low.get(k, 9.) for k in g(Q)]) - .012; ex = float((Q[:, 1] - lim).max())
         if ex > 0: Q[:, 1] -= ex
+    if "engine" in M and M["engine"].ch:   # the engine (or motor) itself sits a little lower on its mounts if its top would touch the hood
+        E = np.concatenate([ch[0] for ch in M["engine"].ch]); ex = float((E[:, 1] - (np.array([low.get(k, 9.) for k in g(E)]) - .012)).max())
+        if 0 < ex < .06:
+            for ch in M["engine"].ch: ch[0][:, 1] -= ex
 
 
 def _bay(c, M):
