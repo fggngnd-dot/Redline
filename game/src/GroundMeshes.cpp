@@ -154,7 +154,7 @@ void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool 
 {
     const float half = s.laneWidth * 2.0f;
     const float side = f.alongX ? 1.0f : -1.0f; // traffic drives on the right
-    if (s.town == Town::Springfield && s.year != 0 && s.year < 1970) {
+    if (s.year != 0 && s.year < 1970) { // any town in a past year
         // Before the 1971 manual centre lines were white, and a crossing was two
         // plain lines (springfield/SOURCES.md). Before the 1920s, no paint at all.
         if (s.year < 1924)
@@ -235,7 +235,7 @@ void drapedRoad(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
     const RoadFrame f{axis == 0, axis == 0 ? (lo.y + hi.y) * 0.5f : (lo.x + hi.x) * 0.5f};
     const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
     const int year = w.settings().year;
-    if (w.springfield() && year != 0 && year < 1970) {
+    if (year != 0 && year < 1970) {
         if (year >= 1924)
             drapedPaint(mb, w, f, a0, a1, -0.065f, 0.065f, kMarkingWhite);
         return; // edge lines came later too

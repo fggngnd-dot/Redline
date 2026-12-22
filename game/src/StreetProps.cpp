@@ -150,7 +150,7 @@ redline::MeshData streetPropSimpleMesh(StreetPropKind kind)
 
 bool streetPropMeshFor(const World& world, StreetPropKind kind, bool detail, redline::MeshData& out)
 {
-    return world.springfield() && springfield::periodStreetProp(kind, world.settings().year, detail, out);
+    return world.settings().year != 0 && springfield::periodStreetProp(kind, world.settings().year, detail, out);
 }
 
 float streetPropDetailDistance(StreetPropKind kind)
@@ -361,10 +361,14 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
             out.push_back({StreetPropKind::Pallets, e.start + e.dir * t - e.out * (wallIn - 0.7f), faceRoad + dress.range(-0.2f, 0.2f)});
         }
     }
-    // Springfield: stop signs, and only what that year had. (Dropped at the
+    // Springfield's own stop signs; then, in any town's past year, only what that year had. (Dropped at the
     // end, so what stays stands where it always has.)
-    if (world.springfield()) {
+    if (world.springfield())
         springfield::stopSignsForBlock(world, b, bx, bz, out);
+    if (world.settings().year != 0) { // any town in a past year
+        for (size_t i = firstOnSidewalk; i < out.size(); ++i)
+            if (!world.springfield() && out[i].kind == StreetPropKind::StopSign && springfield::streetPropInYear(StreetPropKind::StopSignYellow, s.year))
+                out[i].kind = StreetPropKind::StopSignYellow; // the yellow sign of 1924-1954
         out.erase(std::remove_if(out.begin() + ptrdiff_t(firstOnSidewalk), out.end(),
                                  [&](const StreetProp& p) { return !springfield::streetPropInYear(p.kind, s.year); }),
                   out.end());
@@ -388,7 +392,7 @@ StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition)
     const float v = float((h >> 16) & 0xffffu) / 65535.0f;
     const District* d = world.districtAt({lampPosition.x, lampPosition.z});
     // The time travel game's past: incandescent globes, then mercury, then sodium.
-    if (world.springfield() && world.settings().year != 0) {
+    if (world.settings().year != 0) { // any town in a past year
         const int year = world.settings().year;
         return {year < 1960 ? Fixture::IncandescentPostTop : year < 1980 ? Fixture::MercuryVapour175W : Fixture::HpsPostTop70W, false, h};
     }

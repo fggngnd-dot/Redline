@@ -32,8 +32,8 @@ std::vector<Head> heads(const World& w)
     };
 }
 
-// Springfield before its mast arms: one four-way signal over the middle of the junction.
-bool hanging(const World& w) { return w.springfield() && springfield::hangingSignals(w.settings().year); }
+// Before mast arms (any town in a past year): one four-way signal over the middle of the junction.
+bool hanging(const World& w) { return springfield::hangingSignals(w.settings().year); }
 
 constexpr float kHeadW = 0.36f, kHeadH = 1.02f, kHeadD = 0.26f;
 constexpr float kLensR = 0.12f;

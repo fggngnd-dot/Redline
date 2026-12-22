@@ -390,6 +390,31 @@ void oldShyTown()
     check(fire->roads().routes().empty(), "1871: no state roads either", double(fire->roads().routes().size()));
     check(elBlocks(*twenties) == elBlocks(*now) && elBlocks(*now) > 0, "the L in 1926 (from 1892)", double(elBlocks(*twenties)));
     check(elBlocks(*fire) == 0, "none in 1871");
+
+    // The street: what each year had (the same rules as Springfield's past, springfield/StreetDressing.cpp).
+    auto street = [](const World& w, int& signals, int& modern, int& props) {
+        signals = modern = props = 0;
+        const int c = w.blocksPerSide() / 2;
+        for (int z = c - 12; z < c + 12; ++z)
+            for (int x = c - 12; x < c + 12; ++x) {
+                signals += streets::hasSignals(w, x, z);
+                std::vector<StreetProp> list;
+                streetPropsForBlock(w, x, z, list);
+                for (const StreetProp& p : list) {
+                    ++props;
+                    using K = StreetPropKind;
+                    modern += p.kind == K::ParkingMeter || p.kind == K::Payphone || p.kind == K::Dumpster || p.kind == K::Newsboxes ||
+                              p.kind == K::UtilityBox || p.kind == K::BikeRack || p.kind == K::StopSign;
+                }
+            }
+    };
+    int sNow, mNow, pNow, s26, m26, p26, s71, m71, p71;
+    street(*now, sNow, mNow, pNow);
+    street(*twenties, s26, m26, p26);
+    street(*fire, s71, m71, p71);
+    check(mNow > 0, "today's downtown has meters, payphones, newspaper boxes", mNow);
+    check(m26 == 0 && p26 > 0, "1926 has none of them", m26);
+    check(s26 > 0 && s71 == 0, "signals in 1926 (from 1924), none in 1871", s26);
 }
 
 // Up on the thrusters, out over the city and back down on its wheels.

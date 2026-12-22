@@ -1616,7 +1616,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
     if (!far)
-        sidewalkProps(mb, b, k, props, s.town == Town::Springfield && springfield::globeLamps(s.year));
+        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year)); // any town's past year
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;
