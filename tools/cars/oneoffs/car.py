@@ -114,14 +114,22 @@ class Car:
             if nm == "ws": c.ws = gl
             gl.offset(-.0045).put(to, GLS); gl.offset(-.0085).back(to, GLS); gl.offset(-.0085).hem(to, GLS, .001, .0004)
         for q, n, cl in s.loops(lambda P, A: (A[:, 1] > .015) & (P[:, 0] > 1e-3)):
-            ctr = q.mean(0); dst = [k for k in D if k["name"].startswith("door") and k.get("framed", True) and c.z(np.interp(ctr[1], k["y"], k["f"])) > ctr[2] > c.z(np.interp(ctr[1], k["y"], k["r"])) and ctr[0] > .3]; to = c.parts.setdefault(dst[0]["name"], Part(dst[0]["name"])) if dst else gr
-            segs = [(to, q, n, cl)]
-            if dst and (q[:, 0] < .30).any():   # a loop that runs on round the windscreen: only the side part rides on the door
-                on = q[:, 0] >= .30; segs = []
-                if cl: k0 = int(np.argmin(on)); q, n, on = np.roll(q, -k0, 0), np.roll(n, -k0, 0), np.roll(on, -k0)
-                cut = np.flatnonzero(np.diff(on.astype(int))) + 1
+            # each point of the loop rides on the door it lies over (a framed door's whole frame; on a frameless one only
+            # the seal along its top edge), everything else stays on the body
+            own = np.zeros(len(q), int)
+            for di, k in enumerate(D):
+                if not k["name"].startswith("door"): continue
+                zf_ = c.z(np.interp(q[:, 1], k["y"], k["f"])); zr_ = c.z(np.interp(q[:, 1], k["y"], k["r"]))
+                m = (zf_ > q[:, 2]) & (q[:, 2] > zr_) & (q[:, 0] > .30) & (own == 0)
+                if not k.get("framed", True): m &= q[:, 1] < np.array([float(c.belt(z)) for z in q[:, 2]]) + .05
+                own[m] = di + 1
+            segs = []
+            if (own == own[0]).all(): segs = [(c.parts.setdefault(D[own[0] - 1]["name"], Part(D[own[0] - 1]["name"])) if own[0] else gr, q, n, cl)]
+            else:
+                if cl: k0 = int(np.flatnonzero(np.diff(own) != 0)[0]) + 1; q, n, own = np.roll(q, -k0, 0), np.roll(n, -k0, 0), np.roll(own, -k0)
+                cut = np.flatnonzero(np.diff(own) != 0) + 1
                 for a_, b_ in zip(np.r_[0, cut], np.r_[cut, len(q)]):
-                    if b_ - a_ > 1: segs.append((to if on[a_] else gr, q[a_:b_], n[a_:b_], False))
+                    if b_ - a_ > 1: segs.append((c.parts.setdefault(D[own[a_] - 1]["name"], Part(D[own[a_] - 1]["name"])) if own[a_] else gr, q[a_:b_], n[a_:b_], False))
             for to_, q_, n_, cl_ in segs:
                 if tr and tw_: tube(to_, q_ + n_ * tw_ * .3, tw_, tr, 8 if c.fine else 4, closed=cl_)
                 tube(to_, q_ - n_ * .006, .005, BLK, 6 if c.fine else 3, closed=cl_)
@@ -225,6 +233,7 @@ class Car:
             if c.lod < 1: M["exhaust"] = S.pop("_exhaust"); c.pivots["exhaust"] = S["_exhaust_pivot"]
             else: B.ext(S.pop("_exhaust"))
         for k, p in c.parts.items():
+            if k == "hood" and abs(c.hinge.get("hood", {}).get("axis", [0, 0, 0])[2]) > .5: M[k] = p; B.ext(p.mirrored()); continue   # a centre-hinged bonnet: each side lifts on its own, the left one here
             if k in ("hood", "trunk"): M[k] = p.both(); continue
             M[k + "_left"] = p; M[k + "_right"] = p.mirrored()
         for own, s, size, z, y, lk, deep, lf, rt in c.signs: [script(M[own + sd] if own else B, c.tprobe, fn, (z, y), s, size, lk, deep=deep) for sd, fn in (("_left", lf), ("_right", rt))]
@@ -233,6 +242,7 @@ class Car:
             if S.get("wipers", True) and c.gprobe:
                 yb_ = float(c.belt(c.z(S["gh"]["front"][0]))); wl = S.get("wl", .40)
                 for x0, a_ in S.get("wipe", ((.52, 176), (-.02, 176))): wiper(B, c.gprobe, x0, 0, yb_ + S.get("wy", .055), wl, a_)
+        for own, t_ in getattr(c, 'holes', []): M[own + '_left'].ext(t_)   # one-sided damage that rides on a door
         if 'late' in S: S['late'](c, M)
         import details; details.apply(c, M)
         fit_hinges(c, M); S["_hinge"] = c.hinge
@@ -286,6 +296,52 @@ def fit_hinges(c, M):
             pz = h["pivot"][2]; s_ = 1. if P[:, 2].mean() > pz else -1.
             ez = P[:, 2].min() if s_ > 0 else P[:, 2].max(); edge = P[np.abs(P[:, 2] - ez) < .06]
             h["pivot"] = [0., float(edge[:, 1].max()) + .004, float(ez - s_ * .010)]   # just over and behind the hinge edge: the lip lifts clear instead of dipping into the cowl
+    tune_hinges(c, M)
+
+
+def tune_hinges(c, M):
+    """Swings each panel against the body, glass and engine (check_swing's own test) and, among a few real-world
+    hinge placements near the first guess, keeps the one that clips least; then, like a door check strap, stops the
+    opening at the last angle that is still clear if the full swing is not (never below 45 degrees for a door, 40 for a lid)."""
+    import check_swing as cs
+    from scipy.spatial import cKDTree
+    for nm, h in c.hinge.items():
+        ax0 = np.array(h["axis"], float)
+        if nm == "steering" or abs(ax0[2]) > .5: continue
+        own = [k for k in (nm + "_left", nm, "glass_" + nm + "_left") if k in M]; ps = [M[k] for k in own]
+        if not ps: continue
+        rest = [M[k] for k in M if k not in own and not k.startswith(("wheel", "brake", "steering")) and not k.endswith("_right")]   # as check_swing sees it
+        Q = np.concatenate([ch[0] for p in rest for ch in p.ch]); NQ = np.concatenate([ch[1] for p in rest for ch in p.ch])
+        P = np.concatenate([ch[0] for p in ps for ch in p.ch])[::3]
+        door = abs(ax0[1]) > .5; pv0 = np.array(h["pivot"], float); deg = h["openDegrees"]
+        if door:
+            cands = [(pv0 + (dx, 0, dz), ax0) for dx in (0., -.008, .010, .020) for dz in (0., -.008 * np.sign(ax0[1]) * -1, .008)]
+            cands += [(pv0 + (dx, 0, 0), np.array([0., np.sign(ax0[1]), 0.])) for dx in (0., .010)]
+        else:
+            s_ = 1. if P[:, 2].mean() > pv0[2] else -1.
+            cands = [(pv0 + (0, dy, -s_ * dz), ax0) for dz in (0., .05, .10, .18) for dy in (0., -.04, -.09, -.15)]
+        def sweep(pv, ax):
+            off = Q - pv; far = np.linalg.norm(off - np.outer(off @ ax, ax), axis=1) >= .06; T = cKDTree(Q[far]); NN = NQ[far]
+            oP = P - pv; Pm = P[np.linalg.norm(oP - np.outer(oP @ ax, ax), axis=1) >= .06]
+            if not len(Pm): return [0.] * cs.STEPS
+            base = cs.depth(T, NN, Pm) * 1000 > cs.CLIP_MM * .5; out = []
+            for k in range(1, cs.STEPS + 1):
+                Pk = (Pm - pv) @ cs.rot(ax, deg * k / cs.STEPS).T + pv; dd = cs.depth(T, NN, Pk)[~base] * 1000; out.append(float(dd.max()) if len(dd) else 0.)
+            return out
+        best = None
+        for pv, ax in cands:
+            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((45 if door else 40) / deg * len(w)))
+            while k > kmin and w[k - 1] > cs.CLIP_MM: k -= 1
+            sc = max(w[:k]) + .8 * (len(w) - k)   # what clips within the swing it keeps, and a little for every step it gives up
+            if best is None or sc < best[0] - .5: best = (sc, pv, ax, w)
+            if sc <= 2: break
+        if __import__('os').environ.get('HDBG'): print('HDBG', nm, [round(x) for x in best[3]], best[0])
+        sc, pv, ax, w = best; h["pivot"] = [float(t) for t in pv]; h["axis"] = [float(t) for t in ax]
+        if max(w) > cs.CLIP_MM:
+            lo = 45 if door else 40; k = len(w)
+            while k > 0 and w[k - 1] > cs.CLIP_MM: k -= 1   # the run of clipping steps at the end of the swing
+            a_ = deg * k / cs.STEPS
+            if a_ >= lo: h["openDegrees"] = round(a_, 1)
 
 
 def sidewall(S, tread, R, rim, tw):
