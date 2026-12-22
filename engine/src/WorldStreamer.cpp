@@ -306,17 +306,26 @@ void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)
         if (i > 0 && msSince(start) > budgetMs)
             break; // the rest waits for next frame: no long pauses
         Result& r = ready[i];
-        done.push_back(jobKey(r.chunk, r.layer));
         const float d = distanceToChunk(cameraPos, r.chunk);
-        if (d > layerRange(r.layer) + m_settings.unloadMargin)
+        if (d > layerRange(r.layer) + m_settings.unloadMargin) {
+            done.push_back(jobKey(r.chunk, r.layer));
             continue; // we've moved away while it was being built
+        }
+        while (r.uploaded < r.parts.size()) {
+            MeshData& part = r.parts[r.uploaded++];
+            if (!part.empty()) {
+                r.made.push_back(std::make_unique<Mesh>(part));
+                part = {};
+                if (msSince(start) > budgetMs)
+                    break;
+            }
+        }
+        if (r.uploaded < r.parts.size())
+            break; // the rest of this chunk next frame; what was drawn there stays until then
+        done.push_back(jobKey(r.chunk, r.layer));
         LoadedChunk& slot = m_loaded[key(r.chunk)];
         m_coords[key(r.chunk)] = r.chunk;
-        LayerMeshes& meshes = slot.layers[size_t(r.layer)];
-        meshes.clear();
-        for (const MeshData& part : r.parts)
-            if (!part.empty())
-                meshes.push_back(std::make_unique<Mesh>(part));
+        slot.layers[size_t(r.layer)] = std::move(r.made);
         slot.loaded[size_t(r.layer)] = true;
     }
 
