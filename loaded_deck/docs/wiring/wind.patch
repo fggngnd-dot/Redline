@@ -1,5 +1,5 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index 198d6714..31e032c1 100644
+index 393ba93c..aae646f2 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -21,6 +21,9 @@
@@ -23,7 +23,7 @@ index 198d6714..31e032c1 100644
  };
  Options parse(int argc, char** argv)
 @@ -121,10 +127,12 @@ Options parse(int argc, char** argv)
-         else if (is("--room")) { o.room = v[0] == 'c'; std::sscanf(v, "%*[a-z],%f", &o.roomFor); }
+         else if (is("--room")) { o.room = v[0] == 'c' ? 1 : v[0] == 'p' ? 2 : 0; std::sscanf(v, "%*[a-z],%f", &o.roomFor); }
          else if (a == "--ending") o.ending = true;
          else if (a == "--title") o.title = true;
 +        else if (is("--tear")) { const std::string t = v; o.tear = float(std::atof(v)); if (const size_t c = t.find(','); c != t.npos) o.tears = t.substr(c + 1); }
@@ -73,7 +73,7 @@ index 198d6714..31e032c1 100644
      if (!street.load())
          return 2;
      street.upload();
-@@ -414,6 +437,11 @@ int main(int argc, char** argv)
+@@ -415,6 +438,11 @@ int main(int argc, char** argv)
                  aboard = over = false;
                  rooms.restart(uint64_t(std::time(nullptr)));
                  street.again();
@@ -85,7 +85,7 @@ index 198d6714..31e032c1 100644
                  ship.setBallast(0.0f);
                  if (wheel.driving())
                      traffic.leave(wheel.leave());
-@@ -514,6 +542,43 @@ int main(int argc, char** argv)
+@@ -515,6 +543,43 @@ int main(int argc, char** argv)
                      inTheWay.push_back({p});
                  for (const glm::vec2& p : street.inTheRoad())
                      inTheWay.push_back({p});
@@ -129,7 +129,7 @@ index 198d6714..31e032c1 100644
                  traffic.update(dt, feet, hour, seconds, inTheWay);
                  crowd.update(dt, feet, hour, seconds, env.rain);
                  events.update(dt, feet, hour, seconds, env.rain);
-@@ -521,10 +586,15 @@ int main(int argc, char** argv)
+@@ -522,10 +587,15 @@ int main(int argc, char** argv)
                  if (night.noteFor <= 0.0f)
                      if (const std::string news = events.news(); !news.empty())
                          night.say(news, 6.0f);
@@ -147,7 +147,7 @@ index 198d6714..31e032c1 100644
                      bob += glm::length(go) * dt;
                  }
                  physics.step(dt);
-@@ -576,6 +646,11 @@ int main(int argc, char** argv)
+@@ -577,6 +647,11 @@ int main(int argc, char** argv)
                  dark = std::max(dark, glm::smoothstep(0.0f, 0.7f, drowned));
                  eye.forward = facing(yaw, pitch);
                  eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
@@ -159,7 +159,7 @@ index 198d6714..31e032c1 100644
                  if (const auto [key, what] = rooms.hint(feet, hour); key == "E") {
                      hint = what;
                      if (!stopped && rooms.use(feet, window, night))
-@@ -644,6 +719,9 @@ int main(int argc, char** argv)
+@@ -645,6 +720,9 @@ int main(int argc, char** argv)
              liner.draw(afloat, eye.at, seconds, aboard);
              trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
              if (!aboard) {
@@ -169,7 +169,7 @@ index 198d6714..31e032c1 100644
                  street.draw(eye.at, eye.forward, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
                  events.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
                  crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
-@@ -681,7 +759,12 @@ int main(int argc, char** argv)
+@@ -682,7 +760,12 @@ int main(int argc, char** argv)
              wasUnder = trip.under();
              scape.hear(*sound, {eye.at, feet, hour, dt, step, aboard && !trip.under(), window.isKeyDown(Key::LeftShift), rooms.inside() ? int(rooms.which()) : -1, events.tonight().on("fire_watch"), weather, ship, trip, city, traffic, crowd, wheel}, night.cues);
              if (!aboard && !rooms.inside())
@@ -182,7 +182,7 @@ index 198d6714..31e032c1 100644
              sound->end();
              if (!opt.hear.empty()) {
                  const double rms = double(sound->hear(dt));
-@@ -907,6 +990,11 @@ int main(int argc, char** argv)
+@@ -909,6 +992,11 @@ int main(int argc, char** argv)
          std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
          redline::log::info(line);
          redline::log::info(street.roll());

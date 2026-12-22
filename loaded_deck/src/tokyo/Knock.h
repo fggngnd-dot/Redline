@@ -2,6 +2,7 @@
 // Being hit by what the wind brings. A roof tile staggers you; a sign puts you on the ground, and you
 // come to half an hour later with a doctor to pay. Nobody dies of it: the night goes on without you.
 #include "../Night.h"
+#include "../ship/Games.h"
 
 #include <glm/glm.hpp>
 
@@ -47,7 +48,7 @@ public:
         hour = std::min(hour + 0.5f, kNightTo - 0.01f);
         const int bill = std::min(night.cash, 40);
         night.cash -= bill;
-        night.say(bill > 0 ? "You come to in a doorway. A doctor has put two stitches in you and taken " + dollars(bill) + " for it. Half an hour gone."
+        night.say(bill > 0 ? "You come to in a doorway. A doctor has put two stitches in you and taken $" + std::to_string(bill) + " for it. Half an hour gone."
                            : std::string("You come to in a doorway with somebody's coat under your head. Half an hour gone."),
                   7.0f);
         return true;

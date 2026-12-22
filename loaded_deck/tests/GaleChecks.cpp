@@ -1,6 +1,7 @@
 // Headless: the typhoon on the real streets with real bodies, without the game. Signs come
 // down and stay down, nothing goes through the road, and nobody is blown into the sea.
 //   LoadedDeckGaleChecks
+#include "tokyo/Knock.h"
 #include "tokyo/Tear.h"
 
 #include <redline/physics/CollisionStreamer.h>
@@ -23,8 +24,24 @@ static int failures = 0;
         failures += ok_ ? 0 : 1;                      \
     } while (0)
 
+void knocks()
+{
+    deck::Night night(1);
+    night.cash = 200;
+    deck::tokyo::Knock k;
+    float hour = 25.0f;
+    CHECK(!k.hit({5, 0, 0}, night) && !k.down(), "a scrap doesn't stagger you");
+    CHECK(!k.hit({30, 0, 0}, night) && !k.down() && glm::length(k.shove()) > 0.5f, "a roof tile staggers you, %.1f m/s", glm::length(k.shove()));
+    CHECK(k.hit({900, -900, 0}, night) && k.down(), "a sign puts you down");
+    int came = 0;
+    for (int i = 0; i < 600; ++i)
+        came += k.step(1.0f / 60.0f, hour, night);
+    CHECK(came == 1 && !k.down() && night.cash == 160 && std::abs(hour - 25.5f) < 1e-3f && k.dark() == 0.0f, "you come to once, at %.2f, with $%d", hour, int(night.cash));
+}
+
 int main()
 {
+    knocks();
     City city;
     if (!city.load(redline::assetPath("deck/city/tokyo.bin")))
         return 2;
