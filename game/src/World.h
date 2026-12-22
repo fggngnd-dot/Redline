@@ -35,6 +35,7 @@ class RoadNetwork;
 
 struct WorldSettings {
     uint64_t seed = 1987;
+    int year = 0;              // 0 = today. An earlier year leaves out what wasn't built yet (time travel)
     int chunksPerSide = 128;   // 128 chunks x 156 m = 20 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
     float blockSize = 64.0f;   // metres, kerb to kerb
@@ -90,6 +91,8 @@ struct Lot {
     bool utility = false;  // a power substation's yard (power/) or a gas station (fuel/): no building, the game draws it
     bool fuel = false;     // a gas station's forecourt (fuel/Forecourt.h)
     bool lowRise = false;  // an island town's main-street shop: two or three storeys at most
+    int maxFloors = 0;     // the year's limit on its height (0 = none)
+    bool masonry = false;  // before glass curtain walls
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along

@@ -288,3 +288,8 @@ target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
 # helping end and the darker one, with the money and police reports; saving.
 add_executable(RedlineEncounterChecks EncounterChecks.cpp)
 target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
+
+# The time travel game: dates, fuel, the coils, the city of a year, and a car
+# that comes out on the road at speed in 1955 and back again.
+add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
+target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)

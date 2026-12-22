@@ -185,11 +185,12 @@ std::vector<Station> build(const World& w)
 const std::vector<Station>& stations(const World& w)
 {
     static std::mutex lock;
-    static std::map<uint64_t, std::shared_ptr<std::vector<Station>>> cache; // by world seed
+    static std::map<std::pair<uint64_t, int>, std::shared_ptr<std::vector<Station>>> cache; // by world seed and year
+    const std::pair<uint64_t, int> key(w.settings().seed, w.settings().year);
     std::lock_guard<std::mutex> guard(lock);
-    auto it = cache.find(w.settings().seed);
+    auto it = cache.find(key);
     if (it == cache.end())
-        it = cache.emplace(w.settings().seed, std::make_shared<std::vector<Station>>(build(w))).first;
+        it = cache.emplace(key, std::make_shared<std::vector<Station>>(build(w))).first;
     return *it->second;
 }
 

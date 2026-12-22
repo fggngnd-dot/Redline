@@ -59,6 +59,8 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "ui/VehicleMenu.h"
+#include "timetravel/TimeTravelGame.h"
+#include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
 #include "acoustics/SceneAcoustics.h"
@@ -235,6 +237,8 @@
 #include <thread>
 #include <bit>
 #include <chrono>
+#include <ctime>
+#include <future>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -587,6 +591,11 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
+    std::string startDate; // --start-date D: the game begins on that day, in that year's city
+    long hoverAt = -1;     // --hover-at F: X pressed on that frame (up on the thrusters)
+    long climbAt = -1;     // --climb-at F: and climbing from that one
+    std::string jumpTo;    // --jump-to D: Teo at the wheel at 104 mph, that date set (screenshots, testing)
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     bool minimap3d = false;
@@ -1709,6 +1718,14 @@ Options parseOptions(int argc, char** argv)
             o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--fireworks") && i + 1 < argc) {
             o.fireworks = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--start-date") && i + 1 < argc) {
+            o.startDate = argv[++i];
+        } else if (!std::strcmp(argv[i], "--jump-to") && i + 1 < argc) {
+            o.jumpTo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--hover-at") && i + 1 < argc) {
+            o.hoverAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--climb-at") && i + 1 < argc) {
+            o.climbAt = std::strtol(argv[++i], nullptr, 10);
         }
     }
     return o;
@@ -1725,56 +1742,81 @@ struct LoadedWorld {
 // Blocks per side of one skyline tile (16 x 78 m = 1.25 km).
 constexpr int kSkylineTileBlocks = 16;
 
-LoadedWorld makeWorld(uint64_t seed)
+// The same before it's on the graphics card: made on any thread (the time
+// travel game builds the year that's set on the dash while you drive).
+struct WorldData {
+    std::shared_ptr<const sandbox::World> world;
+    redline::MeshData horizon, water;
+    std::vector<redline::MeshData> skyline;
+};
+
+// `year`: WorldSettings::year. `known`: that world, if it was made before (only
+// its meshes are built again). `threads`: 0 = every core.
+WorldData buildWorldData(uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
 {
-    sandbox::WorldSettings settings;
-    settings.seed = seed;
-    LoadedWorld w;
-    w.world = std::make_shared<const sandbox::World>(settings);
+    WorldData w;
+    const unsigned n = threads ? threads : std::max(1u, std::thread::hardware_concurrency());
     {
         const auto t0 = std::chrono::steady_clock::now();
-        w.horizon = std::make_unique<redline::Mesh>(sandbox::buildHorizonTerrain(*w.world));
-        w.water = std::make_unique<redline::Mesh>(sandbox::buildWaterPlane(*w.world));
+        sandbox::WorldSettings settings;
+        settings.seed = seed;
+        settings.year = year;
+        w.world = known ? std::move(known) : std::make_shared<const sandbox::World>(settings);
+        w.horizon = sandbox::buildHorizonTerrain(*w.world);
+        w.water = sandbox::buildWaterPlane(*w.world);
         char msg[120];
         std::snprintf(msg, sizeof msg, "Island and horizon built in %.1f s",
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         redline::log::info(msg);
     }
-    {
-        // The skyline: built on every core at once, then put on the GPU.
-        const auto t0 = std::chrono::steady_clock::now();
-        const int tiles = (w.world->blocksPerSide() + kSkylineTileBlocks - 1) / kSkylineTileBlocks;
-        std::vector<redline::MeshData> data(size_t(tiles * tiles));
-        std::atomic<int> next{0};
-        auto work = [&] {
-            for (int t = next++; t < tiles * tiles; t = next++) {
-                const int tx = t % tiles, tz = t / tiles;
-                data[size_t(t)] = sandbox::buildSkylineTile(*w.world, tx * kSkylineTileBlocks, tz * kSkylineTileBlocks,
-                                                            (tx + 1) * kSkylineTileBlocks - 1, (tz + 1) * kSkylineTileBlocks - 1);
-                redline::buildClusters(data[size_t(t)]); // only the parts of a tile in view get drawn
-            }
-        };
-        std::vector<std::thread> threads;
-        const unsigned n = std::max(1u, std::thread::hardware_concurrency());
-        for (unsigned i = 1; i < n; ++i)
-            threads.emplace_back(work);
-        work();
-        for (std::thread& t : threads)
-            t.join();
-        size_t triangles = 0, bytes = 0;
-        for (const redline::MeshData& d : data)
-            if (!d.empty()) {
-                triangles += d.indices.size() / 3;
-                bytes += d.vertices.size() * sizeof(redline::Vertex) + d.indices.size() * 4;
-                w.skyline.push_back(std::make_unique<redline::Mesh>(d));
-            }
-        char msg[160];
-        std::snprintf(msg, sizeof msg, "Skyline: %zu tiles, %.0fk triangles, %.0f MB, built in %.1f s", w.skyline.size(),
-                      double(triangles) / 1000.0, double(bytes) / (1024.0 * 1024.0),
-                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-        redline::log::info(msg);
-    }
+    // The skyline: built on `n` cores at once.
+    const auto t0 = std::chrono::steady_clock::now();
+    const int tiles = (w.world->blocksPerSide() + kSkylineTileBlocks - 1) / kSkylineTileBlocks;
+    std::vector<redline::MeshData> data(size_t(tiles * tiles));
+    std::atomic<int> next{0};
+    auto work = [&] {
+        for (int t = next++; t < tiles * tiles; t = next++) {
+            const int tx = t % tiles, tz = t / tiles;
+            data[size_t(t)] = sandbox::buildSkylineTile(*w.world, tx * kSkylineTileBlocks, tz * kSkylineTileBlocks,
+                                                        (tx + 1) * kSkylineTileBlocks - 1, (tz + 1) * kSkylineTileBlocks - 1);
+            redline::buildClusters(data[size_t(t)]); // only the parts of a tile in view get drawn
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned i = 1; i < n; ++i)
+        pool.emplace_back(work);
+    work();
+    for (std::thread& t : pool)
+        t.join();
+    size_t triangles = 0, bytes = 0;
+    for (redline::MeshData& d : data)
+        if (!d.empty()) {
+            triangles += d.indices.size() / 3;
+            bytes += d.vertices.size() * sizeof(redline::Vertex) + d.indices.size() * 4;
+            w.skyline.push_back(std::move(d));
+        }
+    char msg[160];
+    std::snprintf(msg, sizeof msg, "Skyline: %zu tiles, %.0fk triangles, %.0f MB, built in %.1f s", w.skyline.size(),
+                  double(triangles) / 1000.0, double(bytes) / (1024.0 * 1024.0),
+                  std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    redline::log::info(msg);
+    return w;
+}
 
+LoadedWorld uploadWorld(const WorldData& data)
+{
+    LoadedWorld w;
+    w.world = data.world;
+    w.horizon = std::make_unique<redline::Mesh>(data.horizon);
+    w.water = std::make_unique<redline::Mesh>(data.water);
+    for (const redline::MeshData& d : data.skyline)
+        w.skyline.push_back(std::make_unique<redline::Mesh>(d));
+    return w;
+}
+
+LoadedWorld makeWorld(uint64_t seed, int year = 0)
+{
+    LoadedWorld w = uploadWorld(buildWorldData(seed, year, nullptr, 0));
     const auto& wd = *w.world;
     std::string summary = "World seed " + std::to_string(seed) + ": " + std::to_string(int(wd.sizeMetres())) +
                           " m across (" + std::to_string(int(wd.sizeMetres() * wd.sizeMetres() / 1e6f)) + " km²), " +
@@ -1862,9 +1904,11 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
     return name;
 }
 
-int run(int argc, char** argv)
+int run(int argc, char** argv, bool timeTravel)
 {
     Options opt = parseOptions(argc, argv);
+    if (timeTravel)
+        opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
         std::vector<sandbox::CarModelData> models;
@@ -1975,7 +2019,7 @@ int run(int argc, char** argv)
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
-    redline::Graphics graphics = redline::createGraphics({.title = "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
+    redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     const char* apiName = redline::graphicsApiName(renderer.api());
@@ -2084,7 +2128,36 @@ int run(int argc, char** argv)
     sandbox::weather::FireworksView fireworksView;
 
     uint64_t seed = opt.seed;
-    LoadedWorld world = makeWorld(seed);
+    // The time travel game's dash, coils and fuel (null: the crime game).
+    std::unique_ptr<sandbox::timetravel::TimeTravelGame> tt;
+    if (timeTravel) {
+        namespace ttr = sandbox::timetravel;
+        tt = std::make_unique<ttr::TimeTravelGame>(nullptr);
+        std::time_t now = std::time(nullptr);
+        std::tm today{};
+#if defined(_WIN32)
+        localtime_s(&today, &now);
+#else
+        localtime_r(&now, &today);
+#endif
+        tt->circuits.present = {today.tm_year + 1900, today.tm_mon + 1, today.tm_mday, 8, 0};
+        if (!tt->circuits.present.valid())
+            tt->circuits.present = ttr::Date();
+        if (!opt.startDate.empty()) {
+            ttr::TimeCircuits typed;
+            typed.present = tt->circuits.present;
+            for (char c : opt.startDate)
+                if (c >= '0' && c <= '9')
+                    typed.digit(c - '0');
+            if (typed.enter() == ttr::Entry::Set)
+                tt->circuits.present = typed.destination;
+            else
+                redline::log::warn("--start-date: no such date '" + opt.startDate + "' (MMDDYYYY or MMDDYYYYHHMM)");
+        }
+        opt.date = tt->circuits.present.dayOfYear(); // the weather keeps this date, not the computer's
+    }
+    int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
+    LoadedWorld world = makeWorld(seed, worldYear);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
@@ -2102,6 +2175,8 @@ int run(int argc, char** argv)
     sim.pedestriansEnabled = opt.people;
     sim.lifeEnabled = opt.life;
     sim.setTime(opt.clock);
+    if (tt && !opt.startDate.empty())
+        sim.body().setClock(double(tt->circuits.present.hour) + double(tt->circuits.present.minute) / 60.0);
 
     // People on the streets: every look's body, detailed and light.
     sandbox::CrowdMeshes crowd;
@@ -2250,6 +2325,7 @@ int run(int argc, char** argv)
     sandbox::wildlife::AnimalMeshes animalMeshes;
     sandbox::hunting::HuntingView huntingView;
     huntingView.loadHud();
+    huntingView.showDate = !timeTravel;
     if (opt.licence)
         sim.hunting().giveLicence();
     // Traffic lights: the pole, and its lamps lit red, amber or green.
@@ -2687,6 +2763,7 @@ int run(int argc, char** argv)
     int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
     const auto hudClock = std::chrono::steady_clock::now();
     sim.bodyEnabled = !opt.nobody;
+    bool travelling = false; // a time jump: Teo keeps what he has on him and how he feels
     auto makePlaces = [&] {
         if (places)
             places->shutdown(sim);
@@ -2696,7 +2773,8 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        loot.reset(); // a new game: nothing taken, nothing carried
+        if (!travelling)
+            loot.reset(); // a new game: nothing taken, nothing carried
         places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
             gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
@@ -2729,11 +2807,15 @@ int run(int argc, char** argv)
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
         };
-        sim.body() = sandbox::body::Body();
+        if (!travelling)
+            sim.body() = sandbox::body::Body();
         sim.memory().clear();
         sim.cases().clear();
         sim.memorials().clear();
-        giveStarterGear();
+        if (!travelling)
+            giveStarterGear();
+        if (tt)
+            places->savePath = "redline_timetravel_save.txt"; // never the crime game's file
         if (opt.gearAll)
             gearSys.kit().giveAll();
         if (opt.ownHomes) {
@@ -2757,7 +2839,9 @@ int run(int argc, char** argv)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers](float s) {
+        sim.beforePhysicsStep = [&towers, &tt, &sim](float s) {
+            if (tt)
+                tt->step(sim, s);
             for (auto& t : towers)
                 t->step(s);
         };
@@ -2768,11 +2852,14 @@ int run(int argc, char** argv)
         if (missions)
             missions->abandon(sim, story);
         missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
-        missions->load(redline::assetPath("missions"));
+        if (!tt) // the crime story stays in the crime game
+            missions->load(redline::assetPath("missions"));
     };
     makePlaces();
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
+        if (tt)
+            return tt->circuits.present.text();
         if (!missions)
             return "Free roam";
         std::string last;
@@ -2795,6 +2882,8 @@ int run(int argc, char** argv)
         return e;
     };
     auto saveToSlot = [&](int slot) {
+        if (tt)
+            tt->save(story);
         return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
     };
     auto autosave = [&] {
@@ -3071,13 +3160,171 @@ int run(int argc, char** argv)
         frontEnd.dev().notify("Teleported to " + name);
     };
     // Saving, loading and the story from the menus.
+    // --- Time travel: another year's city, swapped in under the car ---
+    std::map<int, std::shared_ptr<const sandbox::World>> eras; // kept: layouts worked out once are filed under the world's address
+    std::future<WorldData> eraBuild;                           // the destination's city, made while you drive
+    int eraBuilding = -1;
+    const bool encountersWanted = sim.encountersEnabled;
+    eras[worldYear] = world.world;
+    auto buildEra = [&](int year, unsigned threads) {
+        const auto it = eras.find(year);
+        return buildWorldData(seed, year, it != eras.end() ? it->second : nullptr, threads);
+    };
+    // Puts the simulation in `year`'s city (0 and up: WorldSettings::year). Teo keeps his body, gear, cash and loot.
+    auto enterYear = [&](int year) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool newCity = year != worldYear;
+        const int cash = places->cash();
+        const float health = sim.health();
+        if (newCity) {
+            WorldData data;
+            if (eraBuild.valid()) {
+                data = eraBuild.get(); // (waits for it, if it isn't done)
+                if (eraBuilding != year)
+                    data = buildEra(year, 0);
+            } else {
+                data = buildEra(year, 0);
+            }
+            eras[year] = data.world;
+            world = uploadWorld(data);
+            worldYear = year;
+        }
+        // The season first: the chunks are built with their street trees in it.
+        sandbox::weather::WeatherSystem& wx = sim.weather();
+        opt.date = tt->circuits.present.dayOfYear();
+        seasons.mode = sandbox::weather::SeasonMode::Fixed;
+        seasons.fixedDay = opt.date;
+        wx.setDayOfYear(opt.date);
+        const bool newLeaves = sandbox::streetTreePhase(wx.month()) != sandbox::streetTreePhase(sandbox::streetTreeMonth());
+        sandbox::setStreetTreeMonth(wx.month());
+        travelling = true;
+        sim.setWorld(world.world);
+        if (newCity) {
+            frontEnd.setWorld(*world.world);
+            benchPath = sandbox::ui::TitleScene(*world.world);
+            grass.clear();
+            trees.clear();
+            undergrowth.clear();
+            rocks.clear();
+            clutter.clear();
+            streetPropCache.clear();
+        }
+        if (newCity || newLeaves)
+            streamer.reset(chunkGenerator(world.world));
+        goreView.clear();
+        destructionView.clear();
+        fuelView.clear();
+        explosionFx.clear();
+        nuclearView.clear();
+        constructionView.clear();
+        heroView.clear();
+        spansView.clear();
+        makePlaces();
+        hookMissions();
+        travelling = false;
+        places->addCash(cash - places->cash());
+        sim.changeHealth(health - sim.health());
+        sim.encountersEnabled = encountersWanted && year == 0; // their lines are today's
+        // What that day has on the ground.
+        wx.settleSnow(opt.snow >= 0.0f ? opt.snow : sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
+        wx.settleFrost(float(tt->circuits.present.hour));
+        wx.settleSoil();
+        wx.settleLeaves(opt.leaves);
+        sim.lakeIce().settle(wx);
+        renderer.resetExposure = true;
+        lastLightHour = -100.0f;
+        dressedDay = -1; // the crowd dresses for the new day
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Time travel: %s, %s city (%d), swapped in %.2f s", tt->circuits.present.text().c_str(),
+                      newCity ? "a new" : "the same", year,
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    };
+    // The jump itself: everything about the car carries over, and so does its speed.
+    auto jumpInTime = [&] {
+        const sandbox::Car* car = sim.playerCar();
+        if (!car || !tt->circuits.arrive())
+            return;
+        const glm::vec3 from = car->current.position;
+        const glm::vec3 nose = car->current.rotation * glm::vec3(0, 0, 1);
+        float yaw = std::atan2(nose.x, nose.z);
+        const float speed = car->vehicle->state().forwardSpeed;
+        const int model = car->model, age = car->age;
+        const uint32_t pick = car->paintPick;
+        const float dirt = car->dirt, damage = car->damage;
+        const std::vector<sandbox::Dent> dents = car->dents;
+        const bool lights = car->headlights;
+        const int before = worldYear;
+        const bool aloft = tt->hover.flying();
+        const float rising = car->vehicle->state().velocity.y;
+        // The clock only runs forwards: tomorrow at that hour if it's already past it today.
+        const auto& date = tt->circuits.present;
+        const double hour = double(date.hour) + double(date.minute) / 60.0;
+        const double days = std::floor(sim.body().clock() / 24.0);
+        enterYear(sandbox::timetravel::worldEpoch(date.year));
+        sim.body().setClock((days + 1.0) * 24.0 + hour);
+        glm::vec3 at = sandbox::timetravel::arrivalSpot(*world.world, from, yaw);
+        if (aloft)
+            at.y = std::max(at.y, from.y); // still up there
+        streamer.preload(at, 400.0f);
+        if (sandbox::Car* there = sim.spawnCar(model, pick, at, yaw)) {
+            there->keep = true;
+            there->age = age;
+            there->dirt = dirt;
+            there->damage = damage;
+            there->dents = dents;
+            ++there->damageVersion;
+            there->headlights = lights;
+            tt->carId = there->id;
+            glm::vec3 v = glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * speed;
+            if (aloft) {
+                there->vehicle->teleport(at, glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+                there->vehicle->afterPhysics();
+                tt->hover.setFlying(at.y);
+                v.y = rising;
+            }
+            sim.physics().bodies().SetLinearAndAngularVelocity(there->vehicle->body(), redline::physics::toJolt(v),
+                                                               redline::physics::toJolt(glm::vec3(0.0f)));
+            there->vehicle->rollWheelsAt(speed);
+            there->vehicle->afterPhysics(); // it knows it's moving before he's in it: arriving isn't a crash
+            sim.putPlayerInCar(*there);
+        }
+        tt->arrived(worldYear != before);
+    };
+    // A new game: today, a full reactor, and the car at the kerb outside.
+    auto beginTimeTravel = [&](bool fresh) {
+        if (fresh) {
+            const sandbox::timetravel::Date start = tt->home;
+            tt->circuits = {};
+            tt->circuits.present = start;
+            enterYear(sandbox::timetravel::worldEpoch(start.year));
+        }
+        tt->placeCar(sim, sim.player().feet());
+    };
+    if (tt) {
+        tt->setAudio(audio.get());
+        tt->load();
+        tt->home = tt->circuits.present;
+        sim.encountersEnabled = encountersWanted && worldYear == 0;
+        beginTimeTravel(false);
+    }
+
     auto loadSlot = [&](int slot) {
+        if (tt) { // its year first: a save only says where in it Teo was
+            sandbox::story::StoryState saved;
+            if (!sandbox::story::readFlags(sandbox::story::slotPath(slot), saved))
+                return false;
+            tt->restore(saved);
+            enterYear(sandbox::timetravel::worldEpoch(tt->circuits.present.year));
+        }
         missions->abandon(sim, story);
         missionVoice.stop();
         sandbox::story::SaveExtras e;
         if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
             return false;
         sim.applyConstructionLots();
+        if (tt)
+            tt->placeCar(sim, sim.player().feet());
         playSeconds = e.playSeconds;
         timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
         applyEnvironment();
@@ -3092,6 +3339,12 @@ int run(int argc, char** argv)
         story.clear();
         playSeconds = 0.0f;
         flying = false;
+        if (tt) {
+            beginTimeTravel(true);
+            faceCameraBehindPlayer();
+            streamer.preload(sim.player().focus(), 400.0f);
+            return;
+        }
         if (!missions->start(sim, story, "out"))
             frontEnd.toast("THE STORY'S MISSION FILES ARE MISSING");
     };
@@ -4509,6 +4762,7 @@ int run(int argc, char** argv)
     double fpsTimer = 0.0;
     int fpsFrames = 0;
     long frame = 0;
+    bool jumpNow = false; // the time car went on the last frame: swap the year before this one
     size_t nextTown = 1;
     size_t nextRoute = 0;
     float waveClock = 0.0f; // seconds, for the waves
@@ -4780,14 +5034,67 @@ int run(int argc, char** argv)
                 if (r == sandbox::gigs::RepoView::Result::Take && repoBoard.take(repoView.pick(), order))
                     missions->start(sim, story, order.run);
             }
-            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen()); // Esc closes the map, not into the pause menu
+            // The time car's keypad: the same way, and Esc or T puts it away.
+            if (tt) {
+                const bool was = tt->keypadOpen();
+                const bool atWheel = sim.playerCar() && sim.playerCar()->id == tt->carId;
+                const bool ttKey = window.rawPressed(key(redline::Key::T));
+                if (was && (ttKey || window.rawPressed(key(redline::Key::Escape)) || !frontEnd.playing() || !atWheel))
+                    tt->openKeypad(false);
+                else if (!was && ttKey && atWheel && frontEnd.playing() && !frontEnd.dev().isOpen() && !window.inputSuspended())
+                    tt->openKeypad(true);
+                else
+                    tt->readKeypad(window);
+                if (tt->keypadOpen() != was) {
+                    window.setInputSuspended(tt->keypadOpen() || frontEnd.dev().isOpen());
+                    window.swallowPresses();
+                }
+            }
+            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen() || (tt && tt->keypadOpen())); // Esc closes the map, not into the pause menu
         }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
-        if (window.wasKeyPressed(redline::Key::F3)) {
+        if (tt) {
+            // The city of the year that's set, ready before you get up to speed (on half the cores).
+            const auto& c = tt->circuits;
+            const int want = c.hasDestination ? sandbox::timetravel::worldEpoch(c.destination.year) : worldYear;
+            const bool busy = eraBuild.valid() && eraBuild.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+            if (want != worldYear && !busy && (!eraBuild.valid() || eraBuilding != want)) {
+                if (eraBuild.valid())
+                    eraBuild.get();
+                eraBuilding = want;
+                eraBuild = std::async(std::launch::async, buildEra, want, std::max(1u, std::thread::hardware_concurrency() / 2));
+            }
+            if (jumpNow) {
+                jumpNow = false;
+                jumpInTime();
+            }
+            if (frame == 2 && opt.hoverAt >= 0 && opt.jumpTo.empty()) {
+                tt->placeCar(sim, sim.player().feet());
+                if (sandbox::Car* car = sim.cars().byId(tt->carId))
+                    sim.putPlayerInCar(*car);
+            }
+            if (frame == 2 && !opt.jumpTo.empty()) {
+                for (char d : opt.jumpTo)
+                    if (d >= '0' && d <= '9')
+                        tt->circuits.digit(d - '0');
+                if (tt->circuits.enter() != sandbox::timetravel::Entry::Set)
+                    redline::log::warn("--jump-to: no such date '" + opt.jumpTo + "' (MMDDYYYY or MMDDYYYYHHMM)");
+                tt->placeCar(sim, sim.player().feet());
+                if (sandbox::Car* car = sim.cars().byId(tt->carId)) {
+                    const glm::vec3 v = car->current.rotation * glm::vec3(0, 0, 1) * (104.0f * sandbox::timetravel::kMetresPerSecondPerMph);
+                    sim.physics().bodies().SetLinearVelocity(car->vehicle->body(), redline::physics::toJolt(v));
+                    car->vehicle->rollWheelsAt(glm::length(v));
+                    car->vehicle->afterPhysics();
+                    sim.putPlayerInCar(*car);
+                }
+                opt.throttle = 1.0f;
+            }
+        }
+        if (!tt && window.wasKeyPressed(redline::Key::F3)) {
             world = makeWorld(++seed);
             frontEnd.setWorld(*world.world);
             benchPath = sandbox::ui::TitleScene(*world.world);
@@ -6300,6 +6607,26 @@ int run(int argc, char** argv)
             }
             sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
+            if (tt) {
+                // The time car: X lifts it off its wheels; in the air the pedals work the booster and the
+                // brakes, Space and Ctrl take it up and down.
+                const bool atWheel = !flying && sim.playerCar() && sim.playerCar()->id == tt->carId;
+                if (atWheel && (window.wasKeyPressed(redline::Key::X) || frame == opt.hoverAt))
+                    tt->toggleHover();
+                tt->hoverInput = {};
+                if (atWheel && tt->hover.flying()) {
+                    auto& h = tt->hoverInput;
+                    h.throttle = in.drive.throttle;
+                    h.brake = in.drive.brake;
+                    h.steer = in.drive.steer;
+                    h.climb = float(window.isKeyDown(redline::Key::Space)) - float(window.isKeyDown(redline::Key::LeftControl));
+                    if (opt.climbAt >= 0 && frame >= opt.climbAt)
+                        h.climb = 1.0f;
+                    in.drive = {};
+                }
+            }
+            if (tt)
+                in.combat.spawnDummies = false; // T is the time car's key here
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
             if (frame == opt.poolDemoAt)
@@ -6458,6 +6785,11 @@ int run(int argc, char** argv)
                 droppedBefore = sim.stepsDropped();
             }
             playSeconds += step;
+            if (tt) {
+                if (tt->update(sim, step, !flying && window.isKeyDown(redline::Key::T)))
+                    jumpNow = true;
+                opt.date = seasons.fixedDay = tt->circuits.present.dayOfYear(); // past midnight it's the next day
+            }
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
@@ -7615,6 +7947,11 @@ int run(int argc, char** argv)
                 if (glm::length(pos - viewPos) < kCarDetailDistance)
                     body = dm.mesh.get();
             }
+            if (tt && c->id == tt->carId && tt->hover.fold() > 0.0f) {
+                const auto now4 = tt->hover.foldWheels(c->wheels, c->current.rotation);
+                const auto last4 = tt->hover.foldWheels(c->previousWheels, c->previous.rotation);
+                drawCar(c->model, body, pos, rot, params, &now4, &last4);
+            } else
             drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);
             drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);
         }
@@ -7820,6 +8157,8 @@ int run(int argc, char** argv)
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
+        if (tt)
+            tt->draw(sim, instances, renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
         sceneView.draw(sim, viewPos, float(sim.time()), instances);
@@ -8623,6 +8962,8 @@ int run(int argc, char** argv)
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
                              (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
         }
+        if (tt && !warming)
+            tt->drawHud(sim, renderer, size, flying || hideHud || dashNow);
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
@@ -9032,9 +9373,9 @@ int run(int argc, char** argv)
                              sandbox::combat::weaponInfo(sim.combat().current()).name;
             char title[600];
             std::snprintf(title, sizeof title,
-                          "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %s%s  |  %d cars, %zu people  |  %zu chunks (%.0f MB), "
+                          "%s (%s)  |  %.0f FPS  |  %s  |  %s%s  |  %d cars, %zu people  |  %zu chunks (%.0f MB), "
                           "%zu loading%s  |  %.1fk triangles%s%s%s",
-                          apiName, fpsFrames / fpsTimer, placeName(*world.world, viewPos).c_str(), mode,
+                          timeTravel ? "Redline Time Travel" : "Redline Sandbox", apiName, fpsFrames / fpsTimer, placeName(*world.world, viewPos).c_str(), mode,
                           weaponNote.c_str(), ts.physics + ts.ghosts,
                           sim.pedestrians().people().size(), st.chunksLoaded, double(st.gpuMegabytes),
                           st.queued + st.generating + st.readyToUpload, streamingFrozen ? " (FROZEN)" : "",
@@ -9117,8 +9458,17 @@ int run(int argc, char** argv)
 
 } // namespace
 
-int main(int argc, char** argv)
+int redlineMain(int argc, char** argv, bool timeTravel)
 {
+    if (timeTravel && !std::getenv("REDLINE_SAVE_DIR")) {
+        // Its own slots, beside the crime game's.
+        const std::string dir = (std::filesystem::path(sandbox::story::saveDirectory()).parent_path() / "saves-timetravel").string();
+#if defined(_WIN32)
+        _putenv_s("REDLINE_SAVE_DIR", dir.c_str());
+#else
+        setenv("REDLINE_SAVE_DIR", dir.c_str(), 1);
+#endif
+    }
     // bin/logs/redline.log (the run before kept as redline-previous.log) and
     // crash reports in bin/crashes.
     {
@@ -9138,7 +9488,7 @@ int main(int argc, char** argv)
             redline::log::warn("The last run crashed: its report is " + previous + " (please send it)");
     }
     try {
-        return run(argc, argv);
+        return run(argc, argv, timeTravel);
     } catch (const std::exception& e) {
         redline::log::error(e.what());
         const std::string report = redline::crash::reportError(e.what());

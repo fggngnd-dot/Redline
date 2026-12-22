@@ -1,0 +1,352 @@
+// Headless checks for the time travel game (no window):
+//
+//   * dates: leap years, month ends, what the keypad takes and refuses;
+//   * fuel: trash before 1960, cores from then on, and what runs out when;
+//   * the coils: they need priming and 100 mph held, a date and fuel, and go once;
+//   * the city of a year only has what was built by then, no tower is over its
+//     era's height, and today's city is the crime game's own;
+//   * a car always comes out on open ground, on the street when a building
+//     stands where it left from;
+//   * hover: it rises, folds clear of the road, flies, turns, stops and lands;
+//   * the simulation moves to 1955 and back with the car driving on.
+//
+// Run RedlineTimeTravelChecks; it returns non-zero if any check failed.
+
+#include "ShyTown.h"
+#include "Simulation.h"
+#include "StreetProps.h"
+#include "World.h"
+#include "story/StoryState.h"
+#include "timetravel/TimeTravelGame.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <string>
+#include <thread>
+
+using namespace sandbox;
+using namespace sandbox::timetravel;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value = 0.0)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+Entry type(TimeCircuits& c, const char* digits)
+{
+    for (const char* d = digits; *d; ++d)
+        c.digit(*d - '0');
+    return c.enter();
+}
+
+std::shared_ptr<const World> city(int year)
+{
+    WorldSettings s;
+    s.year = year;
+    return std::make_shared<const World>(s);
+}
+
+bool has(const World& w, LandmarkId id)
+{
+    return std::any_of(w.landmarks().begin(), w.landmarks().end(), [&](const LandmarkPlacement& l) { return l.id == id; });
+}
+
+void dates()
+{
+    std::printf("Dates\n");
+    check(daysInMonth(2000, 2) == 29 && daysInMonth(1900, 2) == 28 && daysInMonth(1956, 2) == 29, "leap years");
+    Date d{1955, 12, 31, 23, 0};
+    d.addDays(1);
+    check(d.year == 1956 && d.month == 1 && d.day == 1, "New Year's Eve runs into the next year", d.year);
+    TimeCircuits c;
+    c.present = {2026, 12, 21, 10, 30};
+    check(type(c, "11051955") == Entry::Set && c.destination == Date{1955, 11, 5, 10, 30}, "a date alone keeps the time of day");
+    check(type(c, "110519550615") == Entry::Set && c.destination == Date{1955, 11, 5, 6, 15}, "a date and a time");
+    check(type(c, "02291955") == Entry::Bad, "no 29 February 1955");
+    check(type(c, "13011955") == Entry::Bad && type(c, "1105195") == Entry::Bad && type(c, "110519552560") == Entry::Bad, "bad entries refused");
+    check(c.destination.year == 1955, "a bad entry leaves the last date set", c.destination.year);
+    check(type(c, "") == Entry::Set && !c.primed && type(c, "") == Entry::Set && c.primed, "Enter with nothing typed takes the priming off and on");
+    check(TimeCircuits().enter() == Entry::None, "and does nothing with no date set");
+    c.followClock(23.9);
+    c.followClock(24.1);
+    check(c.present.day == 22 && c.present.hour == 0, "midnight turns the date", c.present.day);
+}
+
+void coils()
+{
+    std::printf("Speed and fuel\n");
+    const float fast = 101.0f * kMetresPerSecondPerMph, slow = 99.0f * kMetresPerSecondPerMph, dt = 1.0f / 60.0f;
+    TimeCircuits c;
+    c.present = {2026, 12, 21, 10, 30};
+    auto run = [&](float mps, float seconds) {
+        for (float t = 0.0f; t < seconds; t += dt)
+            if (c.update(dt, mps, true))
+                return t;
+        return -1.0f;
+    };
+    check(run(fast, 5.0f) < 0.0f, "no date: it doesn't go");
+    c.setDestination({1955, 11, 5, 6, 0});
+    check(run(slow, 5.0f) < 0.0f, "99 mph: it doesn't go");
+    check(run(-fast, 5.0f) < 0.0f, "backwards: it doesn't go");
+    const float t = run(fast, 5.0f);
+    check(std::abs(t - kChargeSeconds) < 0.1f, "100 mph held: it goes", t);
+    check(c.arrive() && c.present.year == 1955 && c.departed.year == 2026 && c.destination.year == 2026, "the dates swap round");
+    check(c.fuel.coreJumps() == FuelBay::kJumpsPerCore - 1, "a third of the core is gone", c.fuel.coreJumps());
+    check(!c.primed && run(fast, 5.0f) < 0.0f && c.phase() == Phase::Safe, "the way back is set, but it never goes until it is primed");
+    check(c.enter() == Entry::Set && c.primed, "Enter with nothing typed primes it");
+    check(run(fast, 5.0f) < 0.0f && c.phase() == Phase::NoFuel, "1955 with an empty hopper: stranded, core or no core");
+    c.fuel.loadTrash(FuelBay::kJumpKg);
+    check(run(fast, 5.0f) < 0.0f, "still at speed from the last jump: it waits for you to slow down");
+    run(slow * 0.5f, 0.5f);
+    check(run(fast, 5.0f) > 0.0f && c.arrive() && c.present.year == 2026, "a load of trash gets you home");
+    check(c.fuel.trashKg() < 0.01f && c.fuel.coreJumps() == 2, "and burnt the trash, not the core", c.fuel.trashKg());
+    check(fuelFor(1959) == Fuel::Trash && fuelFor(1960) == Fuel::Core && fuelFor(2050) == Fuel::Core, "trash to 1959, cores from 1960");
+    FuelBay f;
+    check(f.loadCore() && !f.loadCore() && std::abs(f.loadTrash(500.0f) - FuelBay::kHopperKg) < 0.01f, "it only holds so much");
+
+    TimeTravelGame game(nullptr), back(nullptr);
+    game.home = back.home = {2026, 12, 21, 8, 0};
+    game.circuits = c;
+    story::StoryState flags;
+    game.save(flags);
+    back.restore(flags);
+    check(back.circuits.present == c.present && back.circuits.destination == c.destination && back.circuits.departed == c.departed &&
+              back.circuits.fuel.coreJumps() == c.fuel.coreJumps(),
+          "a saved game brings the dash back");
+    back.restore({});
+    check(back.circuits.present == back.home && !back.circuits.hasDestination, "a save with no dates in it starts at home");
+}
+
+struct Tallest {
+    int floors = 0;
+    long lots = 0;
+    uint64_t sum = 0;
+};
+Tallest survey(const World& w)
+{
+    Tallest t;
+    for (int z = 0; z < w.blocksPerSide(); ++z)
+        for (int x = 0; x < w.blocksPerSide(); ++x)
+            for (const Lot& l : w.planBlock(x, z).lots) {
+                ++t.lots;
+                t.floors = std::max(t.floors, l.maxFloors);
+                t.sum = t.sum * 1099511628211ull ^ l.seed ^ uint64_t(l.x0 * 100.0f);
+            }
+    return t;
+}
+
+void cities()
+{
+    std::printf("The city of a year\n");
+    check(worldEpoch(2026) == 0 && worldEpoch(2050) == 0, "today's city today and later (a stand-in for the future)");
+    check(worldEpoch(1955) == worldEpoch(1950) && worldEpoch(1955) != worldEpoch(1965), "1950 and 1955 share a city, 1965 has its own", worldEpoch(1955));
+    const auto now = city(0), then = city(worldEpoch(1955));
+    using L = LandmarkId;
+    check(has(*now, L::WheeliesTower) && has(*now, L::KaskawPoint) && has(*now, L::TheLegume), "today has them all", double(now->landmarks().size()));
+    check(!has(*then, L::WheeliesTower) && !has(*then, L::HandcuffTower) && !has(*then, L::KaskawPoint) && !has(*then, L::TheLegume) &&
+              !has(*then, L::MarinaPity) && !has(*then, L::WashingtomeLibrary),
+          "1955 has none of what came later");
+    check(has(*then, L::WrigglyBuilding) && has(*then, L::NavelPier) && has(*then, L::WrigglyField) && has(*then, L::FieldMuseum),
+          "and all of what was there", double(then->landmarks().size()));
+    const Tallest a = survey(*now), b = survey(*then);
+    check(a.floors == 0, "today's buildings have no era's limit on them (the crime game's city)", a.floors);
+    check(b.floors > 0 && b.floors <= 45, "nothing in 1955 is over 45 floors", b.floors);
+    check(b.lots >= a.lots, "where a landmark isn't up yet there are ordinary lots", double(b.lots - a.lots));
+
+    // From every landmark's middle, and a spread of the city: open ground every time.
+    int bad = 0, moved = 0, tried = 0;
+    float furthest = 0.0f;
+    auto arrive = [&](const World& w, const glm::vec3& from) {
+        float yaw = 1.0f;
+        const glm::vec3 at = arrivalSpot(w, from, yaw);
+        ++tried;
+        moved += at != from;
+        furthest = std::max(furthest, glm::distance(at, from));
+        const BlockPlan p = w.planBlock(w.blockX(at.x), w.blockZ(at.z));
+        for (const Lot& l : p.lots)
+            if (at.x > l.x0 && at.x < l.x1 && at.z > l.z0 && at.z < l.z1)
+                ++bad;
+    };
+    for (const LandmarkPlacement& l : now->landmarks()) {
+        const glm::vec2 c = (l.min + l.max) * 0.5f;
+        arrive(*then, {c.x, 0.2f, c.y});
+    }
+    glm::vec3 eye, look;
+    now->findSpawn(eye, look);
+    for (int i = 0; i < 1500; ++i)
+        arrive(*then, eye + glm::vec3(float(i % 40) * 23.0f - 450.0f, 0.0f, float(i / 40) * 27.0f - 500.0f));
+    check(bad == 0, "every arrival is outside the buildings (" + std::to_string(tried) + " tried, " + std::to_string(moved) + " moved)", bad);
+    check(furthest < 450.0f, "and never far from where it left (the stadium and the plant take whole blocks), m", furthest);
+
+    // Fuel is there to find: bins on the streets round the start.
+    float kg = 0.0f;
+    std::vector<StreetProp> props;
+    for (int z = -2; z <= 2; ++z)
+        for (int x = -2; x <= 2; ++x)
+            streetPropsForBlock(*then, then->blockX(eye.x) + x, then->blockZ(eye.z) + z, props);
+    for (const StreetProp& p : props)
+        kg += trashIn(p.kind);
+    check(kg > FuelBay::kJumpKg, "enough trash within two blocks for the way home, kg", kg);
+}
+
+void there()
+{
+    std::printf("There and back\n");
+    const auto now = city(0), then = city(worldEpoch(1955));
+    Simulation sim(now);
+    sim.trafficEnabled = sim.pedestriansEnabled = false;
+    TimeTravelGame game(nullptr);
+    game.circuits.present = {2026, 12, 21, 10, 0};
+    game.placeCar(sim, sim.player().feet());
+    const Car* car = sim.cars().byId(game.carId);
+    check(car != nullptr, "the time car is at the kerb");
+    if (!car)
+        return;
+    const float away = glm::distance(car->current.position, sim.player().feet());
+    check(away < 40.0f, "near the player, m", away);
+    for (const auto& w : {then, now}) {
+        car = sim.cars().byId(game.carId);
+        const glm::vec3 from = car->current.position;
+        const glm::vec3 nose = car->current.rotation * glm::vec3(0, 0, 1);
+        float yaw = std::atan2(nose.x, nose.z);
+        const int model = car->model;
+        sim.setWorld(w);
+        const glm::vec3 at = arrivalSpot(*w, from, yaw);
+        Car* out = sim.spawnCar(model, 0, at, yaw);
+        check(out != nullptr, "it comes out in the other year");
+        if (!out)
+            return;
+        game.carId = out->id;
+        const float v = 104.0f * kMetresPerSecondPerMph;
+        sim.physics().bodies().SetLinearVelocity(out->vehicle->body(), redline::physics::toJolt(glm::vec3(std::sin(yaw), 0, std::cos(yaw)) * v));
+        out->vehicle->rollWheelsAt(v);
+        out->vehicle->afterPhysics(); // moving already as he gets in: not a crash
+        sim.putPlayerInCar(*out);
+        SimInput in;
+        in.drive.throttle = 1.0f;
+        for (int i = 0; i < 30; ++i)
+            sim.update(in, Simulation::kStep);
+        const Car* c = sim.playerCar();
+        check(c && c->vehicle->state().forwardSpeed > 0.8f * v, "still going at speed half a second on, m/s", c ? c->vehicle->state().forwardSpeed : 0.0);
+        check(c && c->damage < 0.05f, "without hitting anything", c ? c->damage : 1.0);
+        const float drop = c ? std::abs(c->current.position.y - at.y) : 99.0f;
+        check(drop < 1.0f, "on the road, m up or down", drop);
+    }
+}
+
+// Up on the thrusters, out over the city and back down on its wheels.
+void flight()
+{
+    std::printf("Hover and flight\n");
+    const auto w = city(0);
+    Simulation sim(w);
+    sim.trafficEnabled = sim.pedestriansEnabled = false;
+    TimeTravelGame game(nullptr);
+    game.placeCar(sim, sim.player().feet());
+    Car* car = sim.cars().byId(game.carId);
+    if (!car)
+        return check(false, "a car to fly");
+    sim.putPlayerInCar(*car);
+    sim.beforePhysicsStep = [&](float s) { game.step(sim, s); };
+    const HoverDrive& h = game.hover;
+    float lowestAtSwing = 1e9f, tilt = 0.0f;
+    auto run = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += Simulation::kStep) {
+            sim.update({}, Simulation::kStep);
+            if (foldPose(h.fold()).swing > 0.0f)
+                lowestAtSwing = std::min(lowestAtSwing, h.height());
+            tilt = std::max(tilt, std::acos(std::clamp((car->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)));
+        }
+    };
+    run(1.0f);
+    check(h.mode() == HoverDrive::Mode::Wheels && car->vehicle->state().wheelsOnGround == 4, "on its wheels to start with");
+    game.toggleHover();
+    run(4.0f);
+    check(h.mode() == HoverDrive::Mode::Hover, "four seconds later it hovers");
+    check(std::abs(h.height() - HoverDrive::kHoverHeight) < 0.12f, "steady, m up", h.height());
+    check(lowestAtSwing > 0.35f, "the wheels only swing once they clear the road, m", lowestAtSwing);
+    check(tilt < glm::radians(4.0f), "level all the way up, degrees", glm::degrees(tilt));
+    const auto flat = h.foldWheels(car->wheels, car->current.rotation);
+    float worst = 1.0f;
+    for (size_t i = 0; i < 4; ++i)
+        worst = std::min(worst, (flat[i].steering * glm::vec3(i % 2 ? 1.0f : -1.0f, 0, 0)).y);
+    check(worst > 0.98f, "wheels flat, outer faces down", worst);
+
+    game.hoverInput.climb = 1.0f;
+    run(8.0f);
+    game.hoverInput.climb = 0.0f;
+    run(3.0f);
+    const float high = car->current.position.y;
+    check(high > 80.0f, "eight seconds of climb, m", high);
+    run(5.0f);
+    check(std::abs(car->current.position.y - high) < 1.0f, "hands off, it keeps its altitude, m", car->current.position.y - high);
+    game.hoverInput.throttle = 1.0f;
+    float to100 = -1.0f;
+    for (int i = 0; i < 20 && to100 < 0.0f; ++i) {
+        run(0.5f);
+        if (car->vehicle->state().forwardSpeed > 100.0f * kMetresPerSecondPerMph)
+            to100 = 0.5f * float(i + 1);
+    }
+    check(to100 > 2.0f && to100 < 6.0f, "0 to 100 mph, s", to100);
+    run(25.0f);
+    const float top = car->vehicle->state().forwardSpeed;
+    check(top > 70.0f && top < HoverDrive::kTopSpeed, "flat out, m/s", top);
+    check(std::abs(car->current.position.y - high) < 3.0f, "still level, m", car->current.position.y - high);
+    const glm::vec3 before = car->current.rotation * glm::vec3(0, 0, 1);
+    tilt = 0.0f;
+    game.hoverInput.steer = 1.0f;
+    run(1.5f);
+    const glm::vec3 after = car->current.rotation * glm::vec3(0, 0, 1);
+    check(glm::cross(before, after).y < -0.3f, "steering right turns it right", glm::cross(before, after).y);
+    check(tilt > glm::radians(12.0f) && tilt < glm::radians(50.0f), "leaning into it, degrees", glm::degrees(tilt));
+    game.hoverInput = {};
+    game.hoverInput.brake = 1.0f;
+    run(9.0f);
+    check(std::abs(car->vehicle->state().forwardSpeed) < 9.0f, "the brakes stop it, m/s", car->vehicle->state().forwardSpeed);
+    game.hoverInput = {};
+    run(6.0f);
+
+    // Back over the start's street, then down.
+    glm::vec3 eye, look;
+    w->findSpawn(eye, look);
+    float yaw = 1.57f;
+    const glm::vec3 street = arrivalSpot(*w, eye + glm::vec3(0, 0, -8.0f), yaw);
+    car->vehicle->teleport(street + glm::vec3(0, 30.0f, 0), glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+    car->vehicle->afterPhysics();
+    game.hover.setFlying(street.y + 30.0f);
+    run(1.0f);
+    const float damage = car->damage;
+    game.toggleHover();
+    for (int i = 0; i < 60 && h.flying(); ++i) { // (the street streams in on its own thread)
+        run(0.5f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    run(1.0f);
+    check(h.mode() == HoverDrive::Mode::Wheels && h.fold() == 0.0f, "X from 30 m up lands it");
+    check(car->vehicle->state().wheelsOnGround == 4, "on all four", car->vehicle->state().wheelsOnGround);
+    check(car->damage <= damage + 0.001f, "without a scratch", car->damage);
+}
+
+} // namespace
+
+int main()
+{
+    dates();
+    coils();
+    cities();
+    there();
+    flight();
+    std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

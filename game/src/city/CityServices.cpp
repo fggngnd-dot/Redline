@@ -99,9 +99,10 @@ const char* crewName(CrewKind k)
 const std::vector<ImpoundLot>& impoundLots(const World& w)
 {
     static std::mutex lock;
-    static std::map<uint64_t, std::vector<ImpoundLot>> cache;
+    static std::map<std::pair<uint64_t, int>, std::vector<ImpoundLot>> cache; // by world seed and year
+    const std::pair<uint64_t, int> key(w.settings().seed, w.settings().year);
     std::lock_guard<std::mutex> guard(lock);
-    auto it = cache.find(w.settings().seed);
+    auto it = cache.find(key);
     if (it != cache.end())
         return it->second;
     std::vector<ImpoundLot> lots;
@@ -131,7 +132,7 @@ const std::vector<ImpoundLot>& impoundLots(const World& w)
                 }
         lots.push_back(lot);
     }
-    return cache.emplace(w.settings().seed, std::move(lots)).first->second;
+    return cache.emplace(key, std::move(lots)).first->second;
 }
 
 CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(models)

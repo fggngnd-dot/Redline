@@ -145,6 +145,8 @@ World::World(const WorldSettings& s) : m_s(s)
 
     // Landmarks claim the blocks under them.
     for (const LandmarkSite& site : shytown::landmarks()) {
+        if (s.year > 0 && s.year < shytown::landmarkYear(site.id))
+            continue; // not built yet
         LandmarkPlacement p;
         p.id = site.id;
         p.name = site.name;
@@ -949,6 +951,16 @@ BlockPlan World::planBlock(int bx, int bz) const
                     lot.house = false;
                     lot.lowRise = mainStreet;
                 }
+            }
+            if (m_s.year > 0 && m_s.year < 1969) {
+                // How tall the city could be (List of tallest buildings in Chicago): 23 storeys and the odd
+                // tower until the Board of Trade's 44 (1930), then nothing past 45 until 1969. The Loop got
+                // no new skyscraper between the Depression and the Inland Steel Building (1957), which also
+                // brought the first glass and steel walls, so before it only one tall lot in three is built up.
+                Random then(hashOf(lot.seed, 1957));
+                const bool rare = m_s.year < 1957 && !then.chance(0.33f);
+                lot.maxFloors = m_s.year < 1930 || rare ? 12 + then.range(0, 11) : 45;
+                lot.masonry = m_s.year < 1957;
             }
             b.lots.push_back(lot);
         }
