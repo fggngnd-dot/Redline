@@ -483,7 +483,26 @@ float4 applyClouds(float4 c, float2 uv, float dist)
     float4 cl = tCloudWeather.SampleLevel(sLinear, uv, 0);   // the composite's t10: this frame's light
     float2 fb = tCloudPlace.SampleLevel(sLinear, uv, 0).xy;  // the composite's t11: start / opaque
     float f = dist <= 0.0 ? 1.0 : saturate((dist - fb.x) / max(fb.y - fb.x, 1.0));
-    c.rgb = c.rgb * lerp(1.0, cl.a, f) + cl.rgb * f;
+    float T = lerp(1.0, cl.a, f);
+    if (T < 0.995) {
+        // Little comes straight through cloud: a lamp under a deck blooms into a soft glow and
+        // fades out under thick cloud (see GLShaders.inl). The spread is from the lit scene (t0).
+        uint w, h;
+        tSrc0.GetDimensions(w, h);
+        float r = lerp(3.0, 28.0, 1.0 - T);
+        float3 spread = 0.0;
+        float2 pix = uv * float2(w, h);
+        float spin = 6.2832 * frac(52.9829189 * frac(dot(floor(pix), float2(0.06711056, 0.00583715))) + gTime * 13.7);
+        [unroll] for (int k = 0; k < 16; ++k) {
+            float a = float(k) * 2.39996 + spin, rr = r * sqrt((float(k) + frac(spin * 7.31)) / 16.0);
+            int2 q = clamp(int2(pix + float2(cos(a), sin(a)) * rr), int2(0, 0), int2(w - 1, h - 1));
+            spread += tSrc0.Load(int3(q, 0)).rgb;
+        }
+        c.rgb = c.rgb * T * T + spread * (T - T * T) * (0.8 / 16.0);
+    } else {
+        c.rgb *= T;
+    }
+    c.rgb += cl.rgb * f;
     return c;
 }
 )HLSL";

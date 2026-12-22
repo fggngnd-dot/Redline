@@ -3635,7 +3635,26 @@ void main()
         vec2 fb = texture(uCloudDepth, vUv).xy;
         float dist = texture(uSurface, vUv).w;
         float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
-        c = c * mix(1.0, cl.a, f) + cl.rgb * f;
+        float T = mix(1.0, cl.a, f);
+        if (T < 0.995) {
+            // Seen through cloud, little comes straight through: most of what does was scattered on
+            // the way, so it arrives spread out. A street lamp under a deck dims and blooms into a
+            // soft glow with the cloud in front, and under thick cloud is gone (T*T straight
+            // through, the rest of T a blur that widens as the cloud thickens).
+            vec2 px = 1.0 / vec2(textureSize(uScene, 0));
+            float r = mix(3.0, 28.0, 1.0 - T);
+            vec3 spread = vec3(0.0);
+            // Turned pixel by pixel and frame by frame (TAA smooths the grain): fixed taps would print each lamp 16 times.
+            float spin = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uTime * 13.7);
+            for (int k = 0; k < 16; ++k) {
+                float a = float(k) * 2.39996 + spin, rr = r * sqrt((float(k) + fract(spin * 7.31)) / 16.0);
+                spread += texture(uScene, vUv + vec2(cos(a), sin(a)) * rr * px).rgb;
+            }
+            c = c * T * T + spread * (T - T * T) * (0.8 / 16.0);
+        } else {
+            c *= T;
+        }
+        c += cl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

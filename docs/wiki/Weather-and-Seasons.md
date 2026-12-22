@@ -24,9 +24,14 @@
   rooms between dark and bright walls, and its heart is a white-out. Water beads on the lens (or
   windscreen) and streaks back at speed, the air buffets you, and the world below goes dull under
   the rush of air. Night clouds take the moon's light by its phase and height.
-- Thunderstorms are thunderheads: a bulging tower under an anvil that spreads out downwind at
-  ~10-12 km, scud under the base and grey rain shafts down to the ground. A low deck can wrap the
-  city with only the tallest towers standing out of it (snow brings one; `--low-deck A` forces it).
+- Thunderstorms are thunderheads: a tower about as wide as it is tall (9-13 km across), built of
+  stacked heaps leaning downwind, with an overshooting dome over its core; an anvil that grows out
+  of its top at ~10-11.5 km, streams downwind and thins to fibrous ice at the rim; a broad, flat,
+  dark base level with the cumulus round it, scud under it, and rain shafts from the base to the
+  ground (a dark wall in the heavy core). A low deck can wrap the city with only the tallest
+  towers standing out of it (snow brings one; `--low-deck A` forces it).
+- Anything seen through cloud loses its sharp image: a little comes straight through, the rest
+  arrives spread out, so street lamps under a deck turn into soft glows and vanish under thick cloud.
 - Cloud screenshot flags: `--clouds C`, `--cirrus A`, `--cloud-banks A` (evening banks), `--low-deck A` (a low deck round the towers),
   `--into-cloud` (camera into the nearest cloud's edge), `--cloud-flight 0|1|2` (on a straight flight
   through a big cloud: entering, deep inside, breaking out), `--lens-water A [S]` (water on the lens).
