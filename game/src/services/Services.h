@@ -243,6 +243,7 @@ struct TrafficStop {
     float speedWhenLit = 0.0f;
     float stillFor = 0.0f;
     float cuffing = 0.0f;       // seconds the officer has been cuffing
+    float cuffTrying = 0.0f;    // seconds an officer has been trying to get to him to cuff him
     glm::vec3 carAt{0.0f};      // where the player's car is (kept when he gets out)
     glm::quat carRot{1.0f, 0.0f, 0.0f, 0.0f};
     int carModel = 0;
@@ -469,6 +470,7 @@ public:
         int slot = 0;             // which side of the patient / which door
         bool inCover = false;     // (a wounded officer) already pulled behind the car
         float doorFor = 0.0f;     // (boxed in) seconds spent getting to this door without reaching it
+        glm::vec3 doorCar{1e9f};  // (boxed in) where the car stood when this officer was sent to the door
     };
 
 private:
