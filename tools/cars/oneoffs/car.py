@@ -203,8 +203,8 @@ class Car:
         edges = sorted([d0, d1] + [e for a in arc for e in a if d0 < e < d1] + [e for D, y in cutz for e in (np.interp(y, D["y"], D["f"]), np.interp(y, D["y"], D["r"])) if d0 + .01 < e < d1 - .01])
         for a, b in zip(edges, edges[1:]):
             if b - a < .02 or any(a_ < (a + b) / 2 < b_ for a_, b_ in arc): continue
-            ds = np.linspace(a + .003, b - .003, max(3, int((b - a) / (.03 if c.fine else .12)))); ys_ = np.interp(ds, f[:, 0], f[:, 1]); m = (a + b) / 2; own = [D["name"] for D, y in cutz if np.interp(y, D["y"], D["f"]) < m < np.interp(y, D["y"], D["r"])]
-            moulding(c.parts[own[0]] if own and own[0] in c.parts else (to or c.half), c.probe, c.z(ds), ys_, w, t, lk, c.fine)
+            ds = np.linspace(a + .009, b - .009, max(3, int((b - a) / (.03 if c.fine else .12)))); ys_ = np.interp(ds, f[:, 0], f[:, 1]); own = [D["name"] for D, y in cutz if ((np.interp(ys_, D["y"], D["f"]) < ds) & (ds < np.interp(ys_, D["y"], D["r"]))).mean() > .5]   # the door it lies on, at its own height
+            moulding(c.parts.setdefault(own[0], Part(own[0])) if own else (to or c.half), c.probe, c.z(ds), ys_, w, t, lk, c.fine)
 
     def finish(c):
         """Whatever skin is left is the body."""
@@ -295,7 +295,8 @@ def fit_hinges(c, M):
             y0_ = float(P[:, 1].min()) + .12; y1_ = min(float(c.belt(hz)) - .06, float(P[:, 1].max()) - .1); x0_, x1_ = skin(y0_), skin(y1_)
             if x0_ is None or x1_ is None or y1_ - y0_ < .15: b_, a_ = 0., xs
             else: b_ = float(np.clip((x1_ - x0_) / (y1_ - y0_), -.25, .25)); a_ = x0_ - b_ * y0_
-            off = 0.; y_ = h["pivot"][1]
+            y_ = h["pivot"][1]; e2 = P[(np.abs(P[:, 2] - near_[bi]) < .03) & (P[:, 1] < float(c.belt(hz)) + .02)]
+            off = max(0., float((e2[:, 0] - (a_ + b_ * e2[:, 1])).max())) if len(e2) else 0.   # the skin's fullest point along the hinge edge stays inside the axis
             h["pivot"] = [float(a_ + b_ * y_ + off + .003), y_, ez + sg * .002]
             v = np.array([b_, 1., 0.]); v /= np.linalg.norm(v); h["axis"] = [float(t) for t in v * np.sign(h["axis"][1])]
             xs = lambda y: a_ + b_ * y + off   # the skin line at any height
@@ -305,6 +306,16 @@ def fit_hinges(c, M):
                     d = np.clip(xs(Q[:, 1]) - Q[:, 0], 0, None); lim = far + sg * (d * d / (2 * R) + np.where(d > .008, .004, 0))
                     m = (Q[:, 0] > 0) & ((Q[:, 2] < lim) if fr else (Q[:, 2] > lim)) & (np.abs(far) < 9)
                     Q[m, 2] = lim[m]
+            # nor do its inner layers reach above or below its own skin's top and bottom edges (where a shoulder
+            # overhangs the door, the shell and card tuck under it, they don't run up behind it)
+            S_ = P[P[:, 0] > xs(P[:, 1]) - .015]
+            if len(S_):
+                zb = np.arange(P[:, 2].min(), P[:, 2].max() + .02, .02); sb = np.clip(np.searchsorted(zb, S_[:, 2]) - 1, 0, len(zb) - 1)
+                top = np.full(len(zb), -9.); bot = np.full(len(zb), 9.); np.maximum.at(top, sb, S_[:, 1]); np.minimum.at(bot, sb, S_[:, 1])
+                for p in ps:
+                    for ch in p.ch:
+                        Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9)
+                        Q[:, 1] = np.where(inner, np.clip(Q[:, 1], bot[b] + .004, top[b] - .004), Q[:, 1])
         else:   # hood or trunk about a cross axis
             pz = h["pivot"][2]; s_ = 1. if P[:, 2].mean() > pz else -1.
             ez = P[:, 2].min() if s_ > 0 else P[:, 2].max(); edge = P[np.abs(P[:, 2] - ez) < .06]
