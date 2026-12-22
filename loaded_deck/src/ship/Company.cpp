@@ -281,7 +281,7 @@ void Company::walk(Body& b, float dt)
             b.restake = 2.0f;
             if (b.job == Job::Waitress) {
                 m_offer = -1.0f;
-                m_drinkWait = 40.0f;
+                m_drinkWait = 15.0f;
             }
         }
         return;
@@ -319,14 +319,18 @@ void Company::act(Body& b, float dt)
         w.act = want;
     }
     // Heads turn when you go by, if you're worth it.
-    float look = 0.0f;
+    float look = 0.0f, bow = b.job == Job::Boss && b.watching ? 0.18f : 0.0f;
     const glm::vec2 to = stage() - flat(w.at);
     const float near = glm::length(to);
     if (!m_you.below && b.job != Job::Dealer && !b.walking() && near < 4.5f && near > 0.3f && (std::abs(m_regard.buzz()) > kTurned || (b.job == Job::Boss && b.watching))) {
         const float a = std::remainder(toYaw(to) - w.yaw, kTau);
         if (std::abs(a) < 1.3f && (m_you.at < 0 || std::fmod(m_seated + float(w.seed / 7919u % 13), 9.0f) < 2.5f)) // from the wheel to you and back
+        {
             look = 0.8f * a;
+            bow = std::clamp(0.12f + std::atan2(1.60f - m_you.eye.y, near), 0.0f, 0.45f); // down to your eyes
+        }
     }
+    w.nod += (bow - w.nod) * std::min(1.0f, dt * 3.5f);
     w.glance += (look - w.glance) * std::min(1.0f, dt * 3.5f);
 }
 
@@ -484,9 +488,10 @@ void Company::house(float dt, Night& night, const redline::Window* window)
     }
     // Drinks on the house: a guest with money down is worth a whisky.
     if (Body* girl = find(Job::Waitress)) {
-        if (at >= 0 && m_since < 30.0f)
+        if (at >= 0 && (m_since < 30.0f || m_owed))
             m_drinkWait -= dt * (1.0f + 1.5f * std::max(0.0f, m_regard.buzz()));
         if (!girl->watching && !girl->walking() && at >= 0 && m_drinkWait <= 0.0f && night.drunk < 0.55f) {
+            m_owed = true;
             if (takeSlot(*girl, at, 0.90f, 2.1f)) {
                 girl->watching = true;
                 girl->goalYaw = toYaw(stage() - girl->goal);
@@ -516,6 +521,7 @@ void Company::house(float dt, Night& night, const redline::Window* window)
                 if (send(*girl, girl->home, girl->homeYaw)) {
                     m_offer = -1.0f;
                     m_drinkWait = m_rng.range(110.0f, 170.0f);
+                    m_owed = false;
                     girl->watching = false;
                 }
             }
@@ -677,7 +683,16 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
             continue;
         people.draw(s, b.who, eye, seconds, down);
         if (b.job == Job::Waitress && b.watching)
-            putKit(s, kit, "whisky_glass", b.who.hand + glm::vec3(0, -0.035f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, 0.045f));
+        {
+            if (!m_tray) { // a little silver salver, on the flat of her hand
+                Geo g;
+                g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, finish::chrome(), 40);
+                m_tray = std::make_unique<redline::Mesh>(g.data());
+            }
+            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.030f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
+            s.put(m_tray.get(), tray);
+            putKit(s, kit, "whisky_glass", tray + glm::vec3(0, 0.005f, 0));
+        }
         // What they've put down beside your bet.
         if (!b.watching || b.job != Job::Guest || b.stake <= 0 || b.walking() || m_you.at < 0)
             continue;
