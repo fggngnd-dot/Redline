@@ -28,6 +28,7 @@ public:
     Model model() const { return m_car.model; }
     bool yours() const { return m_car.yours; }
     float size() const { return Garage::spec(m_car.model).size.x * 0.5f; }
+    float length() const { return Garage::spec(m_car.model).size.z; }
     // A clear place to step out to, driver's side first.
     glm::vec3 door() const;
     float yaw() const;

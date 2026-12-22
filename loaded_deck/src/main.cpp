@@ -497,7 +497,12 @@ int main(int argc, char** argv)
             if (!stopped) {
                 std::vector<deck::tokyo::Traffic::Obstacle> inTheWay;
                 const glm::vec3 v = atWheel ? wheel.velocity() : walker.velocity();
-                inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, atWheel ? wheel.size() + 0.3f : 0.35f});
+                if (atWheel) { // its true shape: as wide as it is, nose to tail
+                    const glm::vec2 on(wheel.position().x, wheel.position().z), nose(std::sin(wheel.yaw()), std::cos(wheel.yaw()));
+                    for (float along : {-0.33f, 0.0f, 0.33f})
+                        inTheWay.push_back({on + nose * (wheel.length() * along), {v.x, v.z}, wheel.size()});
+                } else
+                    inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, 0.35f});
                 for (const glm::vec2& p : crowd.inTheRoad())
                     inTheWay.push_back({p});
                 for (const glm::vec2& p : events.inTheRoad())
@@ -780,7 +785,7 @@ int main(int argc, char** argv)
                 for (const auto& p : traffic.passing(feet, 30.0f)) {
                     const glm::vec2 to = glm::vec2(p.at.x, p.at.z) - you.at;
                     const float on = glm::dot(to, you.ahead), beside = std::abs(to.x * you.ahead.y - to.y * you.ahead.x);
-                    if (on > 0.0f && beside < 1.9f)
+                    if (on > 0.0f && beside < (glm::dot(glm::vec2(p.velocity.x, p.velocity.z), you.ahead) < -0.5f ? 1.6f : 1.8f))
                         you.gap = std::min(you.gap, on - 2.0f);
                 }
             you.route = [&](glm::vec2 a, glm::vec2 b, bool wheels) { return network.route(a, b, !wheels); };
@@ -846,6 +851,8 @@ int main(int argc, char** argv)
         std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
         redline::log::info(line);
         redline::log::info(street.roll());
+        if (const std::string s = traffic.stuck(60.0f); !s.empty())
+            redline::log::info("Standing still:" + s);
         std::sort(times.begin(), times.end());
         std::snprintf(line, sizeof line, "99%% of frames within %.1f ms; %d of %d over 16.7 ms, %d over 33.3 ms", double(times[times.size() * 99 / 100]),
                       int(std::count_if(times.begin(), times.end(), [](float t) { return t > 16.7f; })), counted, int(std::count_if(times.begin(), times.end(), [](float t) { return t > 33.3f; })));

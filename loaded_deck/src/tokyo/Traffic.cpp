@@ -1,5 +1,6 @@
 #include "Traffic.h"
 
+#include <cstdio>
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
@@ -250,10 +251,13 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
         const Arc& a = m_net.arcs[size_t(c.arc)];
         const float v0 = kSpeed[a.cls] * c.want * (c.tram() ? 0.75f : wide(c.model) ? 0.85f : 1.0f);
         float target = v0, gap = 1e9f, ahead = 0.0f; // gap to the thing in front and its speed
-        auto infront = [&](float g, float v) {
+        c.why = "";
+        auto infront = [&](float g, float v, const char* why, glm::vec2 whom = glm::vec2(0.0f)) {
             if (g < gap) {
                 gap = g;
                 ahead = v;
+                c.why = why;
+                c.whom = whom;
             }
         };
         const float left = a.length - c.s, half = c.length * 0.5f;
@@ -264,7 +268,7 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
             for (int o : it->second)
                 if (const Car& q = m_cars[size_t(o)]; o != int(i) && std::abs(side(q, arc) - side(c, arc)) < 1.5f)
                     if (const float g = q.s + offset - c.s; g > 0.0f || (g == 0.0f && o < int(i)))
-                        infront(g - half - q.length * 0.5f, q.speed);
+                        infront(g - half - q.length * 0.5f, q.speed, "the one in front", {q.at.x, q.at.z});
         };
         leaders(c.arc, 0.0f);
         if (c.after >= 0) {
@@ -282,7 +286,7 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
         if (line > -1.5f) {
             const Signal sig = m_net.ahead(a, seconds);
             if (sig == Signal::Red || (sig == Signal::Amber && line > c.speed * c.speed / 5.0f))
-                infront(line, 0.0f);
+                infront(line, 0.0f, "the signal");
             else if (!m_net.signalled(a) && m_net.nodes[size_t(a.to)].in.size() > 2 && !c.tram()) {
                 int best = 9;
                 for (int o : m_net.nodes[size_t(a.to)].in)
@@ -294,24 +298,24 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
                             for (int q : it->second)
                                 coming = coming || (m_net.arcs[size_t(o)].length - m_cars[size_t(q)].s < 9.0f + m_cars[size_t(q)].speed * 3.5f && m_cars[size_t(q)].speed > 1.0f);
                 if (coming && c.waited < 9.0f)
-                    infront(line, 0.0f);
+                    infront(line, 0.0f, "giving way");
                 else if (best < a.cls)
                     target = std::min(target, 2.5f + std::max(0.0f, line) * 0.5f);
             }
         }
         // Anyone else in the way: across a junction, or on foot.
         const float look = half + 3.0f + c.speed * 1.6f;
-        auto blocks = [&](glm::vec2 p, glm::vec2 vel, float radius) {
+        auto blocks = [&](glm::vec2 p, glm::vec2 vel, float radius, const char* why) {
             const glm::vec2 to = p - glm::vec2(c.at.x, c.at.z);
             const float f = glm::dot(to, c.dir);
             if (f < half * 0.6f || f > look + radius)
                 return;
             const glm::vec2 near = path(c, f);
             if (glm::distance(near, p) < radius + c.width * 0.5f + 0.25f)
-                infront(f - half - radius - 0.4f, std::max(0.0f, glm::dot(vel, c.dir)));
+                infront(f - half - radius - 0.4f, std::max(0.0f, glm::dot(vel, c.dir)), why, p);
         };
         for (const Obstacle& o : obstacles)
-            blocks(o.at, o.velocity, o.radius);
+            blocks(o.at, o.velocity, o.radius, "someone in the road");
         for (size_t o = 0; o < m_cars.size(); ++o) {
             const Car& q = m_cars[o];
             if (o == i || q.arc == c.arc || glm::distance(q.at, c.at) > look + q.length)
@@ -320,13 +324,16 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
                 continue; // stuck nose to nose: one of them squeezes by
             if (glm::dot(q.dir, c.dir) < 0.5f && (o > i || c.waited > 12.0f) && q.speed < 1.0f)
                 continue; // the first come goes first
+            // Side by side where lanes merge, each in the other's way: one of them goes.
+            if (q.speed < 0.2f && ((o > i && c.waited > 3.0f) || c.waited > 20.0f))
+                continue;
             for (float along : {-0.3f, 0.0f, 0.3f})
-                blocks(glm::vec2(q.at.x, q.at.z) + q.dir * (q.length * along), q.dir * q.speed, q.width * 0.5f);
+                blocks(glm::vec2(q.at.x, q.at.z) + q.dir * (q.length * along), q.dir * q.speed, q.width * 0.5f, "a car across");
         }
         // Trams stop where the refuges are; buses pull up now and then.
         if (c.halt > 0.0f) {
             c.halt -= dt;
-            infront(0.0f, 0.0f);
+            infront(0.0f, 0.0f, "a stop");
         } else if ((c.tram() || c.model == Model::Bus) && line > 0.2f && line < 3.0f && c.speed < 2.0f && c.waited < 0.2f && m_net.signalled(a) && m_rng.below(3) == 0)
             c.halt = m_rng.range(8.0f, 15.0f);
 
@@ -351,6 +358,18 @@ void Traffic::update(float dt, const glm::vec3& eye, float hour, float seconds, 
         place(c);
     }
     solid(dt, eye);
+}
+
+std::string Traffic::stuck(float seconds) const
+{
+    std::string s;
+    for (const Car& c : m_cars)
+        if (c.waited > seconds) {
+            char line[160];
+            std::snprintf(line, sizeof line, " %s at %.0f,%.0f for %.0f s: %s at %.0f,%.0f;", Garage::spec(c.model).title, double(c.at.x), double(c.at.z), double(c.waited), c.why, double(c.whom.x), double(c.whom.y));
+            s += line;
+        }
+    return s;
 }
 
 // Only what's near enough to touch is in the physics.

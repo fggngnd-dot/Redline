@@ -1,5 +1,6 @@
 #include "Landmarks.h"
 
+#include <string_view>
 #include <redline/Log.h>
 #include <redline/Model.h>
 
@@ -62,6 +63,27 @@ void Landmarks::clearGround(City& city)
             return inside(l.points, s.at);
         });
         redline::log::info(std::string(s.name) + ": " + std::to_string(gone) + " buildings make way");
+    }
+    // The map's two roads over the lifting bridge are wider than the bridge: 8.4 m
+    // each way between its kerbs, or cars run through the girders.
+    for (const Site& s : kSites) {
+        if (std::string_view(s.name) != "lift_bridge")
+            continue;
+        const glm::mat3 turn = turned(s.yaw);
+        for (Road& r : city.roads) {
+            int on = 0;
+            for (glm::vec2& p : r.points) {
+                glm::vec3 q = glm::transpose(turn) * glm::vec3(p.x - s.at.x, 0, p.y - s.at.y);
+                if (std::abs(q.x) > 126.0f || std::abs(q.z) > 6.0f)
+                    continue;
+                q.z = q.z > 0.0f ? 4.2f : -4.2f;
+                const glm::vec3 w = turn * q;
+                p = s.at + glm::vec2(w.x, w.z);
+                ++on;
+            }
+            if (on > 1 && r.bridge)
+                r.width = 8.4f;
+        }
     }
 }
 

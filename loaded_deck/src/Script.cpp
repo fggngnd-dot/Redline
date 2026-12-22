@@ -100,8 +100,14 @@ bool Script::travel(const Step& s, float dt, const Sense& you, redline::PretendI
         return true;
     // On to the next point once this one is reached, or passed.
     const float reach = wheels ? std::clamp(std::abs(you.speed) * 0.9f, 4.5f, 11.0f) : m_next + 1 < m_way.size() ? 2.0f : 0.35f;
-    while (m_next + 1 < m_way.size() && glm::distance(you.at, m_way[m_next]) < reach)
+    while (m_next + 1 < m_way.size()) {
+        const glm::vec2 here = m_way[m_next], on = m_way[m_next + 1] - here;
+        const float off = glm::distance(you.at, here);
+        if (off > reach && !(off < 14.0f && glm::dot(you.at - here, on) > 0.0f))
+            break;
         ++m_next;
+        m_stuck = 0;
+    }
     const bool last = m_next + 1 >= m_way.size();
     const glm::vec2 off = m_way[m_next] - you.at;
     const float far = glm::length(off);
@@ -111,7 +117,7 @@ bool Script::travel(const Step& s, float dt, const Sense& you, redline::PretendI
         in.down = {int(Key::Space)};
         return false;
     }
-    if (m_for > (wheels ? 420.0f : 240.0f) || m_stuck > 14) {
+    if (m_for > (wheels ? 900.0f : 240.0f) || m_stuck > 14) {
         m_problem = s.text + " (stuck at " + std::to_string(int(you.at.x)) + ", " + std::to_string(int(you.at.y)) + ")";
         return true;
     }
@@ -124,6 +130,10 @@ bool Script::travel(const Step& s, float dt, const Sense& you, redline::PretendI
         m_still = 0.0f;
     }
     if (m_still > (wheels ? (you.gap < 9.0f ? 14.0f : 3.0f) : 0.8f)) {
+        char line[200];
+        std::snprintf(line, sizeof line, "Script: held up at %.1f,%.1f going for %.1f,%.1f (%zu of %zu), %.2f to the right, %.1f m/s, %.1f m to the next car", double(you.at.x), double(you.at.y),
+                      double(m_way[m_next].x), double(m_way[m_next].y), m_next, m_way.size(), double(turn), double(you.speed), double(std::min(you.gap, 999.0f)));
+        redline::log::info(line);
         m_still = 0.0f;
         m_dodge = wheels ? 2.2f : 0.7f + 0.25f * float(m_stuck);
         m_side = m_stuck++ % 2 ? -1.0f : 1.0f;
@@ -146,7 +156,7 @@ bool Script::travel(const Step& s, float dt, const Sense& you, redline::PretendI
     // Slow for the bends in the next few seconds, the end of the way, and whoever is ahead.
     float bend = std::abs(turn), ahead = far;
     glm::vec2 heading = want;
-    for (size_t i = m_next; i + 1 < m_way.size() && ahead < 26.0f; ++i) {
+    for (size_t i = m_next; i + 1 < m_way.size() && ahead < 34.0f; ++i) {
         const glm::vec2 leg = m_way[i + 1] - m_way[i];
         const float l = glm::length(leg);
         if (l < 0.2f)
@@ -154,7 +164,7 @@ bool Script::travel(const Step& s, float dt, const Sense& you, redline::PretendI
         bend = std::max(bend, std::acos(std::clamp(glm::dot(heading, leg / l), -1.0f, 1.0f)));
         ahead += l;
     }
-    float most = glm::mix(12.0f, 4.0f, std::clamp(bend / 1.0f, 0.0f, 1.0f));
+    float most = glm::mix(17.0f, 4.5f, std::clamp(bend / 0.9f, 0.0f, 1.0f));
     if (m_next + 1 >= m_way.size())
         most = std::min(most, 2.0f + far * 0.4f);
     most = std::min(most, std::max(0.0f, (you.gap - 5.0f) * 0.7f));

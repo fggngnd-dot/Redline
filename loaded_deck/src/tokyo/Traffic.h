@@ -39,6 +39,8 @@ public:
     const Parked* van() const; // where you left it; null while you drive it
 
     size_t moving() const { return m_cars.size(); }
+    // Who has stood still longer than that, and why; for the log.
+    std::string stuck(float seconds) const;
     // For sound: what is passing and how hard it's working.
     struct Passing { Model model; glm::vec3 at, velocity; float speed, throttle; uint32_t id; };
     std::vector<Passing> passing(const glm::vec3& ear, float within) const;
@@ -56,6 +58,8 @@ private:
         glm::vec2 dir{0.0f, 1.0f};
         uint32_t id = 0;
         Dress driver = Dress::Salaryman;
+        const char* why = ""; // what it has stopped for
+        glm::vec2 whom{0.0f};
         JPH::BodyID body;
         float length = 4.0f, width = 1.6f;
         bool tram() const { return model == Model::Tram; }
