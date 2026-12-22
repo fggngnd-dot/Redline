@@ -2395,8 +2395,10 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_PAINT) {
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
-        float3 tint = any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        bool second = i.uv.x > 1.5;
+        float3 tint = !second && any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = second ? 0.0 : ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;

@@ -10,6 +10,12 @@ on:
     branches: [main]
     paths: ["README.md", "docs/**", "tools/readme/**"]
 
+# A new push to a pull request's branch cancels that branch's older check;
+# main's runs always finish.
+concurrency:
+  group: readme-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   check:
     runs-on: ubuntu-24.04

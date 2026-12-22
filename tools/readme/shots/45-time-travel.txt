@@ -9,3 +9,7 @@ springfield-square | Springfield's square today: Heer's, the Landers Building an
 springfield-electric | The Electric Theater's neon on a night in 1955 | --start-date 061519551000 --nopeople --fly-at 0 --time 3 --no-lens --camera 27 2.4 -8 28 -3 | time
 springfield-phone-booth | A phone booth, an olive green mailbox and the four-way signal, Springfield in 1955 | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera 85.6 1.6 -4.0 149 3 | time
 springfield-stop-signs | A stop sign of 1955: red since the year before, and yellow until then | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera -1.4 1.9 599.2 153 0 | time
+springfield-1950s-cars | The cars of 1955 in Springfield: chrome, whitewalls and two-tone paint, one to fourteen years old | --start-date 061519551000 --nopeople --fly-at 0 --camera -21 1.5 6 -68 4 | time
+springfield-1950s-clothes | Dressed for 1955: suits and fedoras, shirtwaist dresses, saddle shoes and overalls | --start-date 061519551000 --hour 10.5 --nopeople --notraffic --player-at 0.9 27.5 220 --lineup 4,3,12,5,10,29,2 3.6 1.35 | time
+springfield-1950s-neon | Dusk on a downtown street in 1955: real Springfield shops, and bent glass neon over the pavement | --start-date 061519552030 --hour 20.6 --nopeople --no-lens --fly-at 0 --camera 60 1.8 9 90 7 | time
+springfield-1950s-police | A 1955 patrol car answering a call: black and white, a chrome siren and one red beacon that turns | --start-date 061519552100 --hour 21 --time 1 --no-lens --no-hud --wanted 2 --service-cam 4 0 4.6 38 1.6 | time, at=30
