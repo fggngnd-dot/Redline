@@ -997,7 +997,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             }
         }
 
-    // Orange signs along the sides of the street swept today or tomorrow.
+    // Orange signs along the sides of the street swept today or tomorrow (today's city only).
+    if (w.settings().year == 0)
     for (int bz = w.blockZ(eye.y - signDistance); bz <= w.blockZ(eye.y + signDistance); ++bz)
         for (int bx = w.blockX(eye.x - signDistance); bx <= w.blockX(eye.x + signDistance); ++bx) {
             if (w.blockKind(bx, bz) != BlockKind::Urban)

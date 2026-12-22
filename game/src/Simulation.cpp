@@ -1283,9 +1283,14 @@ void Simulation::spawnPlayground()
     for (int row = 0; row < 3; ++row)
         for (int i = 0; i < 3 - row; ++i)
             spawnProp(PropKind::Crate, at(-3.0f + (float(i) - (2 - row) * 0.5f) * 0.62f, 2.0f, c * 0.5f + float(row) * c + 0.01f), yaw);
-    // A line of traffic cones.
-    for (int i = 0; i < 5; ++i)
-        spawnProp(PropKind::TrafficCone, at(1.6f, 1.5f + float(i) * 1.2f, 0.36f), yaw);
+    // A line of traffic cones (before rubber cones, about 1950: barrels).
+    const int year = m_world->settings().year;
+    for (int i = 0; i < 5; ++i) {
+        if (year == 0 || year >= 1950)
+            spawnProp(PropKind::TrafficCone, at(1.6f, 1.5f + float(i) * 1.2f, 0.36f), yaw);
+        else if (i % 2 == 0)
+            spawnProp(PropKind::Barrel, at(1.6f, 1.5f + float(i) * 1.2f, 0.45f), yaw + 0.4f * float(i));
+    }
     spawnProp(PropKind::Barrel, at(2.8f, 3.0f, 0.45f), yaw);
     spawnProp(PropKind::Barrel, at(3.4f, 3.4f, 0.45f), yaw + 0.7f);
     spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);

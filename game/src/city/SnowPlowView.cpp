@@ -324,8 +324,8 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
         }
     }
 
-    // ---- Ban signs, on their streets all winter ----
-    {
+    // ---- Ban signs, on their streets all winter (today's city: snow routes came in the 1960s) ----
+    if (w.settings().year == 0) {
         const bool winter = overnightBanSeason(sim.weather().dayOfYear());
         const float signRange = 140.0f;
         for (int bz = w.blockZ(eye.y - signRange); bz <= w.blockZ(eye.y + signRange); ++bz)
