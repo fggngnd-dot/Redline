@@ -1,4 +1,5 @@
 #include "body/Body.h"
+#include "body/Ink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,35 +29,22 @@ struct SubstanceParams {
     float onset;        // hours without before withdrawal starts
     float ramp;         // hours more until it's at its worst
     float decayPerDay;  // dependence lost per clean day (once withdrawal has started)
+    float tail;         // after the peak, withdrawal eases to this fraction of its worst (cravings linger)
 };
 constexpr std::array<SubstanceParams, kSubstanceCount> kParams{{
-    {2.0f, 0.0f, 0.05f, 0.20f, 3.0f, 10.0f, 0.12f},  // nicotine
-    {0.0f, 0.9f, 0.02f, 0.30f, 6.0f, 18.0f, 0.08f},  // alcohol
-    {1.0f, 0.0f, 0.10f, 0.15f, 4.0f, 12.0f, 0.07f},  // Rush
-    {2.5f, 0.0f, 0.025f, 0.15f, 10.0f, 24.0f, 0.12f}, // Haze
-    {4.0f, 0.0f, 0.06f, 0.20f, 8.0f, 16.0f, 0.07f},  // painkillers
+    // Shapes from the clinical time courses, squeezed into game hours: nicotine
+    // irritable within hours, worst over the first days, cravings for weeks;
+    // alcohol starts 6-8 h after the last drink and peaks at 24-48 h; opioid
+    // painkillers peak around day two or three and leave a long tail.
+    {2.0f, 0.0f, 0.05f, 0.20f, 3.0f, 10.0f, 0.12f, 0.45f},  // nicotine
+    {0.0f, 0.9f, 0.02f, 0.30f, 6.0f, 18.0f, 0.08f, 0.25f},  // alcohol
+    {1.0f, 0.0f, 0.10f, 0.15f, 4.0f, 12.0f, 0.07f, 0.40f},  // Rush
+    {2.5f, 0.0f, 0.025f, 0.15f, 10.0f, 24.0f, 0.12f, 0.30f}, // Haze
+    {4.0f, 0.0f, 0.06f, 0.20f, 8.0f, 16.0f, 0.07f, 0.35f},  // painkillers
 }};
 
 constexpr float kKcalPerKg = 2200.0f; // a game kilogram (real life: 7700 kcal)
 
-struct HairStyle {
-    const char* name;
-    float cm;
-};
-const std::array<HairStyle, 8> kHair{{{"Shaved bald", 0.0f},
-                                      {"Buzz cut", 0.6f},
-                                      {"Crew cut", 2.0f},
-                                      {"Skin fade", 3.0f},
-                                      {"Pompadour", 7.0f},
-                                      {"Mohawk", 6.0f},
-                                      {"Shaggy", 12.0f},
-                                      {"Long and loose", 25.0f}}};
-const std::array<HairStyle, 6> kBeard{{{"Clean shaven", 0.0f},
-                                       {"Stubble", 3.0f},
-                                       {"Goatee", 10.0f},
-                                       {"Short boxed beard", 12.0f},
-                                       {"Mutton chops", 15.0f},
-                                       {"Full beard", 30.0f}}};
 
 } // namespace
 
@@ -86,8 +74,11 @@ const char* injuryName(InjuryKind k)
 
 const char* bodySpotName(BodySpot s)
 {
-    static const char* names[] = {"face", "neck", "chest", "back", "left arm", "right arm",
-                                  "left hand", "right hand", "left leg", "right leg"};
+    static const char* names[] = {"face",        "neck",         "chest",      "back",          "left arm",
+                                  "right arm",   "left hand",    "right hand", "left leg",      "right leg",
+                                  "left forearm", "right forearm", "stomach",  "ribs",          "throat",
+                                  "skin behind your ear", "left knuckles", "right knuckles", "left thigh", "right thigh"};
+    static_assert(sizeof(names) / sizeof(names[0]) == size_t(BodySpot::Count));
     const int i = int(s);
     return i >= 0 && i < int(BodySpot::Count) ? names[i] : "?";
 }
@@ -96,7 +87,7 @@ const std::vector<const char*>& hairStyles()
 {
     static const std::vector<const char*> v = [] {
         std::vector<const char*> r;
-        for (const HairStyle& h : kHair)
+        for (const HairStyleDef& h : hairStyleTable())
             r.push_back(h.name);
         return r;
     }();
@@ -107,18 +98,52 @@ const std::vector<const char*>& beardStyles()
 {
     static const std::vector<const char*> v = [] {
         std::vector<const char*> r;
-        for (const HairStyle& h : kBeard)
+        for (const BeardStyleDef& h : beardStyleTable())
             r.push_back(h.name);
         return r;
     }();
     return v;
 }
 
+Grooming::Grooming()
+{
+    // Teo as built (tools/characters/teo.json): a textured crop with a taper, and stubble.
+    hairStyle = defaultHairStyle();
+    hair = hairStyleTable()[size_t(hairStyle)].cm;
+    beardStyle = findBeardStyle("Stubble");
+    beard = beardStyleTable()[size_t(beardStyle)].mm;
+}
+
+float Grooming::beardMm() const { return *std::max_element(beard.begin(), beard.end()); }
+
+BruiseStage bruiseStage(const Injury& i)
+{
+    const float days = i.ageHours / 24.0f;
+    if (days < 0.25f) return BruiseStage::Fresh;
+    if (days < 5.0f) return BruiseStage::Purple;
+    if (days < 7.0f) return BruiseStage::Green;
+    return BruiseStage::Yellow;
+}
+
+const char* bruiseStageName(BruiseStage s)
+{
+    switch (s) {
+    case BruiseStage::Fresh: return "red and swelling";
+    case BruiseStage::Purple: return "purple";
+    case BruiseStage::Green: return "going green";
+    case BruiseStage::Yellow: return "yellowing";
+    default: return "?";
+    }
+}
+
 const std::vector<const char*>& tattooDesigns()
 {
-    static const std::vector<const char*> v{"Shy Town skyline", "Lake Kaskaw anchor", "Rose and dagger",
-                                            "Skull with dice", "\"MOM\" heart",   "Koi fish",
-                                            "Barbed wire band", "Ivies bear cub", "Red six-point star"};
+    static const std::vector<const char*> v = [] {
+        std::vector<const char*> r;
+        for (const TattooDesignDef& d : tattooTable())
+            r.push_back(d.name);
+        return r;
+    }();
     return v;
 }
 
@@ -169,7 +194,13 @@ float Body::withdrawal(Substance s) const
     const SubstanceParams& p = kParams[size_t(int(s))];
     if (st.dependence < 0.12f || st.level > p.floor)
         return 0.0f;
-    float w = st.dependence * smooth(p.onset, p.onset + p.ramp, st.clean);
+    // Up to its worst over `ramp` hours, then easing to the tail (and the tail
+    // fades with dependence as the habit breaks).
+    const float peakAt = p.onset + p.ramp;
+    float shape = smooth(p.onset, peakAt, st.clean);
+    if (st.clean > peakAt)
+        shape = 1.0f - (1.0f - p.tail) * smooth(peakAt, peakAt + 2.0f * p.ramp, st.clean);
+    float w = st.dependence * shape;
     if (s == Substance::Nicotine && m_patch > 0.0f)
         w *= 0.3f;
     if (s != Substance::Nicotine && m_support > 0.0f)
@@ -179,7 +210,44 @@ float Body::withdrawal(Substance s) const
     return w;
 }
 
-float Body::bodyFat() const { return clamp01((m_weight - 62.0f - 18.0f * m_fitness) / 55.0f); }
+float Body::bodyFat() const { return clamp01((m_weight - 62.0f - 18.0f * m_muscle) / 55.0f); }
+
+std::string Body::buildWords() const
+{
+    // Teo is about 1.80 m: BMI from the weight, with muscle carrying some of it.
+    const float bmi = m_weight / (1.80f * 1.80f);
+    const float fat = bodyFat();
+    if (bmi < 18.5f) return "skinny";
+    if (m_muscle > 0.75f && fat < 0.35f) return bmi > 28.0f ? "big muscular build" : "muscular build";
+    if (fat > 0.6f) return "heavyset";
+    if (fat > 0.4f) return "stocky build";
+    if (bmi < 21.5f) return "slim build";
+    if (m_muscle > 0.55f) return "athletic build";
+    return "medium build";
+}
+
+float Body::smell() const
+{
+    // A day unwashed is nothing; two days and a run, people notice; a week, they move away.
+    const float days = m_groom.hoursSinceWash / 24.0f;
+    const float smoke = std::min(level(Substance::Nicotine), 1.5f) / 1.5f;
+    const float booze = std::min(level(Substance::Alcohol), 6.0f) / 6.0f;
+    return clamp01(smooth(1.0f, 6.0f, days) * 0.7f + m_groom.sweat * 0.35f * smooth(0.3f, 2.0f, days + m_groom.sweat) +
+                   m_groom.grime * 0.25f + 0.15f * smoke + 0.15f * booze);
+}
+
+float Body::haggard() const
+{
+    const float sleep = smooth(4.0f, 30.0f, m_sleepDebt + std::max(0.0f, m_awake - 16.0f));
+    float sick = 0.0f;
+    for (float v : m_sick)
+        sick = std::max(sick, v);
+    float w = 0.0f;
+    for (int i = 0; i < kSubstanceCount; ++i)
+        w = std::max(w, withdrawal(Substance(i)));
+    const float starving = smooth(30.0f, 0.0f, core(Core::Health));
+    return clamp01(0.55f * sleep + 0.45f * m_binge + 0.4f * sick + 0.4f * w + 0.3f * starving + 0.15f * m_stress / 100.0f);
+}
 
 std::string Body::clockText() const
 {
@@ -204,6 +272,16 @@ void Body::clampAll()
     m_stress = std::clamp(m_stress, 0.0f, 100.0f);
     m_weight = std::clamp(m_weight, 48.0f, 170.0f);
     m_fitness = clamp01(m_fitness);
+    m_muscle = std::clamp(m_muscle, 0.05f, 1.0f);
+    m_trained = clamp01(m_trained);
+    m_binge = clamp01(m_binge);
+    m_sleepDebt = std::clamp(m_sleepDebt, 0.0f, 72.0f);
+    m_groom.sweat = clamp01(m_groom.sweat);
+    m_groom.grime = clamp01(m_groom.grime);
+    for (float& v : m_groom.hair)
+        v = std::clamp(v, 0.0f, 80.0f);
+    for (float& v : m_groom.beard)
+        v = std::clamp(v, 0.0f, 300.0f);
     m_focus = std::clamp(m_focus, 0.0f, 100.0f);
     for (SubstanceState& s : m_sub) {
         s.level = std::max(0.0f, s.level);
@@ -289,10 +367,29 @@ void Body::step(const Activity& a, float dt)
         m_passedOut -= dt;
 
     gameHours(a, dt / kSecondsPerGameHour, false);
+
+    // Training: running, swimming and riding build cardio, landing blows builds strength.
+    Workouts::Doing doing;
+    doing.swimming = a.swimming && a.speed > 0.6f;
+    doing.running = !a.swimming && !a.inCar && !a.ragdoll && a.speed > 3.0f;
+    doing.cycling = a.cycling && a.speed > 3.0f;
+    doing.blowsLanded = a.blowsLanded;
+    m_workouts.step(doing, dt, dt / kSecondsPerGameHour);
+    applyTraining();
+}
+
+void Body::applyTraining()
+{
+    if (const float f = m_workouts.takeFitness(); f != 0.0f) {
+        m_fitness = clamp01(m_fitness + (f > 0.0f ? f * (1.0f - m_fitness) : f));
+        if (f > 0.0f)
+            m_exercisedToday = 0.0f;
+    }
 }
 
 void Body::passTime(float hours, bool asleep)
 {
+    m_workouts.passHours(hours);
     Activity idle;
     const float slice = 0.25f;
     while (hours > 1e-4f) {
@@ -470,9 +567,19 @@ void Body::gameHours(const Activity& a, float h, bool asleep)
             default: break;
             }
             i.healed += perHour * h * rate;
+            i.ageHours += h;
         }
         for (auto it = m_injuries.begin(); it != m_injuries.end();) {
             if (it->healed >= 1.0f) {
+                const bool bone = it->kind == InjuryKind::BrokenArm || it->kind == InjuryKind::BrokenLeg || it->kind == InjuryKind::BrokenRibs;
+                if (bone && !it->treated && random() < 0.35f + 0.5f * it->severity) {
+                    // Never set: it knits crooked.
+                    m_old.push_back({it->kind, it->left, clamp01(0.3f + 0.6f * it->severity), day()});
+                    say(std::string("Your ") + (it->kind == InjuryKind::BrokenRibs ? "ribs knit" : it->kind == InjuryKind::BrokenArm ? "arm knits" : "leg knits") +
+                        " back crooked. It'll ache when it's cold. (A surgeon at the hospital can fix it.)");
+                    it = m_injuries.erase(it);
+                    continue;
+                }
                 if (it->kind != InjuryKind::Bruising && it->kind != InjuryKind::Bleeding)
                     say(std::string("Your ") + (it->kind == InjuryKind::BrokenRibs ? "ribs have" : it->kind == InjuryKind::Concussion ? "head has" : (std::string(injuryName(it->kind)).substr(7) + " has").c_str()) + " healed.");
                 it = m_injuries.erase(it);
@@ -510,10 +617,42 @@ void Body::gameHours(const Activity& a, float h, bool asleep)
     }
 
     // --- Grooming ---
-    m_groom.hairCm += 0.6f / 24.0f * h;
-    m_groom.beardMm += 2.5f / 24.0f * h;
-    if (m_groom.beardStyle == 0 && m_groom.beardMm > 2.0f)
-        m_groom.beardStyle = 1; // a clean shave grows into stubble
+    for (float& r : m_groom.hair)
+        r += 0.6f / 24.0f * h;
+    if (m_groom.dye > 0)
+        m_groom.dyeGrownCm += 0.6f / 24.0f * h; // his own colour coming in at the roots
+    for (float& r : m_groom.beard)
+        r += 2.5f / 24.0f * h;
+    if (m_groom.beardStyle == 0 && m_groom.beardMm() > 2.0f)
+        m_groom.beardStyle = findBeardStyle("Stubble"); // a clean shave grows into stubble
+    stepHygiene(a, h, asleep);
+    stepOldInjuries(a, h);
+
+    // --- Muscle: follows strength training, toward a target set by its level;
+    // lost slowly without it, never below what muscle memory keeps ---
+    {
+        const int lvl = m_workouts.level(WorkoutKind::Strength);
+        m_trained = std::max(m_trained, float(lvl) / float(Workouts::kMaxLevel));
+        const float target = 0.25f + 0.065f * float(lvl);
+        const float floor = 0.2f + 0.35f * m_trained;
+        if (m_muscle < target)
+            m_muscle += std::min(target - m_muscle, (0.006f + 0.006f * m_trained) * h); // regained faster once trained
+        else
+            m_muscle -= std::min(m_muscle - std::max(target, floor), 0.0015f * h);
+        // Starving eats muscle.
+        if (core(Core::Health) < 10.0f)
+            m_muscle -= 0.002f * h;
+    }
+
+    // --- Sleep debt and binges (the haggard look) ---
+    if (asleep)
+        m_sleepDebt = std::max(0.0f, m_sleepDebt - 2.0f * h);
+    else if (m_awake > 16.0f)
+        m_sleepDebt += h;
+    {
+        const float party = std::min(level(Substance::Alcohol), 8.0f) / 8.0f + std::min(level(Substance::Rush), 2.0f) / 2.0f;
+        m_binge += (party * 0.08f - 0.02f) * h;
+    }
 
     // --- Timers ---
     auto tick = [h](float& t) { t = std::max(0.0f, t - h); };
@@ -531,6 +670,99 @@ void Body::gameHours(const Activity& a, float h, bool asleep)
             say("Vial No. 9's glow fades. You feel ordinary again.");
     }
     clampAll();
+}
+
+void Body::stepHygiene(const Activity& a, float h, bool asleep)
+{
+    Grooming& g = m_groom;
+    g.hoursSinceWash += h;
+    const float realSeconds = h * kSecondsPerGameHour;
+    // Sweat: running and sprinting, fights, heat, Rush and withdrawal; dries off at rest (but the smell stays).
+    float work = 0.0f;
+    if (!a.inCar)
+        work = a.sprinting ? 1.0f : a.speed > 3.0f ? 0.4f : 0.0f;
+    work += 0.25f * float(a.blowsLanded);
+    const float heat = smooth(24.0f, 34.0f, a.temperature);
+    float w = 0.0f;
+    for (int i = 0; i < kSubstanceCount; ++i)
+        w = std::max(w, withdrawal(Substance(i)));
+    const float wet = (work * 0.012f + heat * 0.002f + 0.003f * std::min(level(Substance::Rush), 1.5f) + 0.002f * w) * realSeconds;
+    const float dry = (asleep ? 0.006f : 0.004f) * realSeconds * (1.0f - 0.6f * heat);
+    g.sweat += wet - (work > 0.0f ? 0.0f : dry);
+    // Grime: knocked down, street dirt over time outdoors; rain rinses a little, a swim more.
+    if (a.ragdoll)
+        g.grime += 0.02f * realSeconds;
+    if (!a.sheltered && !a.inCar)
+        g.grime += 0.004f * h;
+    if (a.swimming) {
+        g.grime -= 0.01f * realSeconds;
+        g.sweat -= 0.02f * realSeconds;
+        // Lake water is not a shower: only a little off the clock.
+        g.hoursSinceWash = std::max(g.hoursSinceWash - 0.5f * h, std::min(g.hoursSinceWash, 18.0f));
+    } else if (a.wet && !a.sheltered) {
+        g.grime -= 0.002f * realSeconds;
+    }
+    g.product = std::max(0.0f, g.product - h);
+    // Fresh ink heals over three days. A swim (or the street's dirt) in that time can infect it.
+    for (Tattoo& t : g.tattoos) {
+        const bool wasFresh = t.fresh();
+        t.ageHours += h;
+        if (wasFresh) {
+            const float risk = (a.swimming ? 0.02f : 0.0f) * realSeconds + (g.grime > 0.6f ? 0.0005f * realSeconds : 0.0f);
+            if (risk > 0.0f && random() < risk) {
+                float& inf = m_sick[size_t(SicknessKind::Infection)];
+                if (inf < 0.3f) {
+                    inf = 0.3f;
+                    say(std::string("Your new tattoo on the ") + bodySpotName(t.spot) + " is hot and weeping. It's infected.");
+                }
+            }
+            if (!t.fresh())
+                say(std::string("Your tattoo on the ") + bodySpotName(t.spot) + " has healed.");
+        }
+    }
+    // A fresh piercing: same story, two days.
+    for (Jewel& j : g.jewels) {
+        const bool wasFresh = j.fresh();
+        j.ageHours += h;
+        if (!wasFresh)
+            continue;
+        if (a.swimming && random() < 0.02f * realSeconds) {
+            float& inf = m_sick[size_t(SicknessKind::Infection)];
+            if (inf < 0.25f) {
+                inf = 0.25f;
+                say("Your new " + std::string(jewelDef(j.piece).name) + " is swollen and angry. It's infected.");
+            }
+        }
+        if (!j.fresh())
+            say("Your " + jewelName(j.piece, j.metal) + " has healed in.");
+    }
+}
+
+void Body::stepOldInjuries(const Activity& a, float h)
+{
+    if (m_old.empty()) {
+        m_ache = 0.0f;
+        return;
+    }
+    // Cold and damp is when an old break talks (most people with one say so).
+    const float cold = smooth(12.0f, -8.0f, a.temperature);
+    const float damp = a.wet && !a.sheltered ? 0.35f : 0.0f;
+    float worst = 0.0f;
+    for (const OldInjury& o : m_old)
+        worst = std::max(worst, o.severity);
+    const float painkiller = clamp01(level(Substance::Painkillers) / 1.5f);
+    const float target = clamp01(worst * (0.25f + 0.75f * clamp01(cold + damp)) * (1.0f - 0.8f * painkiller));
+    m_ache += (target - m_ache) * std::min(1.0f, 0.5f * h);
+    if (m_ache > 0.3f) {
+        m_nextAche -= h;
+        if (m_nextAche <= 0.0f) {
+            const OldInjury& o = m_old.front();
+            say(o.kind == InjuryKind::BrokenLeg   ? std::string("Your old break in the ") + (o.left ? "left" : "right") + " leg throbs in the cold."
+                : o.kind == InjuryKind::BrokenArm ? std::string("Your ") + (o.left ? "left" : "right") + " arm aches where it broke. Hard to hold steady."
+                                                  : std::string("Your old ribs grind with every deep breath."));
+            m_nextAche = 4.0f + 4.0f * random();
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +853,21 @@ Effects Body::effects() const
     e.pulse = clamp01(injuryAmount(InjuryKind::Bleeding) * 1.2f + (m_stress > 85.0f ? 0.35f : 0.0f));
     if (m_passedOut > 0.0f)
         e.blackout = clamp01(m_passedOut / 2.0f);
+    // Old breaks that set wrong: worse in the cold.
+    for (const OldInjury& o : m_old) {
+        const float a = m_ache * o.severity;
+        if (o.kind == InjuryKind::BrokenLeg) {
+            if (0.5f * a > e.limp) {
+                e.limp = 0.5f * a;
+                e.limpLeft = o.left;
+            }
+            e.moveSpeed *= 1.0f - 0.08f * a;
+        } else if (o.kind == InjuryKind::BrokenArm) {
+            e.swayDegrees += 0.8f * a;
+        } else {
+            e.staminaMax -= 15.0f * a;
+        }
+    }
     return e;
 }
 
@@ -633,6 +880,16 @@ std::vector<Status> Body::statuses() const
         std::snprintf(buf, sizeof buf, "Fortified by Vial No. 9 (%.0f h)", double(m_boosted));
         add(buf, 0);
     }
+    for (const Jewel& j : m_groom.jewels)
+        if (j.fresh()) {
+            add(std::string("Fresh piercing (") + jewelDef(j.piece).name + "): salt soaks, no swimming", 0);
+            break;
+        }
+    for (const Tattoo& t : m_groom.tattoos)
+        if (t.fresh()) {
+            add(std::string("Fresh ink (") + bodySpotName(t.spot) + "): keep it out of the water", 0);
+            break;
+        }
     for (const Injury& i : m_injuries) {
         if (i.kind == InjuryKind::Bleeding) {
             if (!i.treated)
@@ -671,6 +928,14 @@ std::vector<Status> Body::statuses() const
     else if (core(Core::Focus) < 30.0f || m_awake > 17.0f) add("Tired", 1);
     if (m_winded) add("Winded", 1);
     if (m_stress > 35.0f) add(mood(), m_stress > 85.0f ? 3 : m_stress > 60.0f ? 2 : 1);
+    for (const OldInjury& o : m_old)
+        add(std::string(o.kind == InjuryKind::BrokenLeg ? (o.left ? "Old break, left leg" : "Old break, right leg")
+                         : o.kind == InjuryKind::BrokenArm ? (o.left ? "Old break, left arm" : "Old break, right arm")
+                                                           : "Old rib break") + (m_ache > 0.3f ? ": aching" : ""),
+            m_ache > 0.3f ? 2 : 1);
+    if (const float sm = smell(); sm > 0.6f) add("You reek", 2);
+    else if (sm > 0.35f) add("Could use a shower", 1);
+    if (haggard() > 0.55f) add("Haggard", 1);
     if (m_weight > 100.0f) add("Overweight", 1);
     if (m_weight < 60.0f) add("Underweight", 1);
     std::stable_sort(out.begin(), out.end(), [](const Status& a, const Status& b) { return a.severity > b.severity; });
@@ -708,6 +973,9 @@ std::string Body::use(ItemId id, int option)
         passTime(1.0f, false);
         m_fitness += 0.05f * (1.0f - m_fitness) + 0.005f;
         m_exercisedToday = 0.0f;
+        m_workouts.gymSession();
+        applyTraining();
+        m_groom.sweat = 1.0f;
         m_stamina = std::min(m_stamina, 20.0f);
         break;
     case ItemId::Meeting:
@@ -729,59 +997,182 @@ std::string Body::use(ItemId id, int option)
     case ItemId::CatCafe: passTime(0.5f, false); break;
     case ItemId::Jukebox: m_music = 1.5f; break;
     case ItemId::Haircut: {
-        const int style = std::clamp(option, 0, int(kHair.size()) - 1);
-        if (kHair[size_t(style)].cm > m_groom.hairCm + 0.5f)
-            return std::string("Your hair's too short for a ") + kHair[size_t(style)].name + ". Grow it out first.";
-        m_groom.hairStyle = style;
-        m_groom.hairCm = kHair[size_t(style)].cm;
-        extra = std::string(" (") + kHair[size_t(style)].name + ")";
+        const auto& t = hairStyleTable();
+        const HairStyleDef& style = t[size_t(std::clamp(option, 0, int(t.size()) - 1))];
+        std::array<float, kHairRegions> after = m_groom.hair;
+        if (const float need = cutTo(after, style); need > 0.3f) {
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "\"Not enough to work with for %s, boss.\" Grow it out about %.0f cm more.", style.name,
+                          double(need));
+            return buf;
+        }
+        m_groom.hair = after;
+        m_groom.hairStyle = int(&style - t.data());
+        // Cut short enough and the dyed ends are on the floor.
+        if (m_groom.dye > 0 && dyeLeft(m_groom.topCm(), m_groom.dyeGrownCm) <= 0.02f) {
+            m_groom.dye = 0;
+            m_groom.dyeGrownCm = 0.0f;
+        }
+        if (style.family == HairFamily::SweptBack)
+            m_groom.product = 10.0f; // it doesn't stay back on its own
+        extra = std::string(" (") + style.name + ")";
         break;
     }
     case ItemId::BeardTrim: {
-        const int style = std::clamp(option, 1, int(kBeard.size()) - 1);
-        if (kBeard[size_t(style)].cm > m_groom.beardMm + 0.5f) {
-            char buf[128];
-            std::snprintf(buf, sizeof buf, "Not enough beard for %s yet (%.0f of %.0f mm).", kBeard[size_t(style)].name,
-                          double(m_groom.beardMm), double(kBeard[size_t(style)].cm));
+        const auto& t = beardStyleTable();
+        const BeardStyleDef& style = t[size_t(std::clamp(option, 0, int(t.size()) - 1))];
+        std::array<float, kBeardRegions> after = m_groom.beard;
+        if (const float need = trimTo(after, style); need > 1.0f) {
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "Not enough beard for %s yet (about %.0f mm short).", style.name, double(need));
             return buf;
         }
-        m_groom.beardStyle = style;
-        m_groom.beardMm = kBeard[size_t(style)].cm;
-        extra = std::string(" (") + kBeard[size_t(style)].name + ")";
+        m_groom.beard = after;
+        m_groom.beardStyle = int(&style - t.data());
+        extra = std::string(" (") + style.name + ")";
+        break;
+    }
+    case ItemId::HairDye: {
+        const auto& t = hairDyeTable();
+        const int d = std::clamp(option, 0, int(t.size()) - 1);
+        if (m_groom.topCm() < 0.3f)
+            return "\"Nothing up there to colour, boss.\" Grow it out a little first.";
+        if (d == 0 && m_groom.dye == 0)
+            return "\"That's already your colour.\"";
+        m_groom.dye = d;
+        m_groom.dyeGrownCm = 0.0f;
+        extra = d == 0 ? std::string(" (back to your own colour)") : std::string(" (") + t[size_t(d)].name + ")";
         break;
     }
     case ItemId::Shave:
-        m_groom.beardMm = 0.0f;
+        m_groom.beard.fill(0.0f);
         m_groom.beardStyle = 0;
         break;
+    case ItemId::Shower:
+        m_groom.sweat = 0.0f;
+        m_groom.grime = 0.0f;
+        m_groom.hoursSinceWash = 0.0f;
+        m_groom.product = 0.0f;
+        m_washed = true;
+        break;
+    case ItemId::Surgery: {
+        if (m_old.empty())
+            return "\"Your bones look fine. Go home.\"";
+        passTime(6.0f, false);
+        for (const OldInjury& o : m_old)
+            addScar(o.kind == InjuryKind::BrokenRibs ? BodySpot::Chest
+                    : o.kind == InjuryKind::BrokenArm ? (o.left ? BodySpot::LeftArm : BodySpot::RightArm)
+                                                       : (o.left ? BodySpot::LeftLeg : BodySpot::RightLeg),
+                    ScarKind::Surgery);
+        m_old.clear();
+        m_ache = 0.0f;
+        break;
+    }
     case ItemId::Tattoo: {
-        static const BodySpot order[] = {BodySpot::RightArm, BodySpot::LeftArm, BodySpot::Chest, BodySpot::Back,
-                                         BodySpot::Neck, BodySpot::RightHand, BodySpot::LeftHand, BodySpot::LeftLeg,
-                                         BodySpot::RightLeg};
-        BodySpot spot = BodySpot::Count;
-        for (BodySpot s : order) {
-            bool taken = false;
-            for (const Tattoo& t : m_groom.tattoos)
-                taken |= t.spot == s;
-            if (!taken) {
-                spot = s;
+        const TattooOrder o = decodeTattooOption(option);
+        const int design = std::clamp(o.design, 0, int(tattooDesigns().size()) - 1);
+        BodySpot spot = o.spot;
+        if (spot != BodySpot::Count && !tattooFits(design, spot))
+            return std::string("\"That won't sit right on your ") + bodySpotName(spot) + ", boss. Pick another spot.\"";
+        if (spot == BodySpot::Count) {
+            // No spot asked for: the next free one it suits.
+            static const BodySpot order[] = {BodySpot::RightArm, BodySpot::LeftArm, BodySpot::RightForearm, BodySpot::LeftForearm,
+                                             BodySpot::Chest, BodySpot::Back, BodySpot::Neck, BodySpot::RightHand,
+                                             BodySpot::LeftHand, BodySpot::LeftLeg, BodySpot::RightLeg, BodySpot::Stomach,
+                                             BodySpot::Ribs, BodySpot::LeftThigh, BodySpot::RightThigh, BodySpot::Throat,
+                                             BodySpot::BehindEar, BodySpot::Face, BodySpot::LeftKnuckles, BodySpot::RightKnuckles};
+            for (BodySpot s : order) {
+                bool taken = false;
+                for (const Tattoo& t : m_groom.tattoos)
+                    taken |= t.spot == s;
+                if (!taken && tattooFits(design, s)) {
+                    spot = s;
+                    break;
+                }
+            }
+            if (spot == BodySpot::Count) {
+                // Out of skin it suits: the oldest one it fits over is lasered off and the new one goes there.
+                for (const Tattoo& t : m_groom.tattoos)
+                    if (tattooFits(design, t.spot)) {
+                        spot = t.spot;
+                        break;
+                    }
+            }
+            if (spot == BodySpot::Count)
+                return "You're out of skin for that one.";
+        }
+        std::string was;
+        for (auto it = m_groom.tattoos.begin(); it != m_groom.tattoos.end(); ++it)
+            if (it->spot == spot) {
+                was = tattooDesigns()[size_t(std::clamp(it->design, 0, int(tattooDesigns().size()) - 1))];
+                m_groom.tattoos.erase(it);
                 break;
             }
-        }
-        const int design = std::clamp(option, 0, int(tattooDesigns().size()) - 1);
-        if (spot == BodySpot::Count) {
-            // Out of skin: the oldest one is lasered off and the new one goes there, on the spot.
-            Tattoo& old = m_groom.tattoos.front();
-            const char* was = tattooDesigns()[size_t(std::clamp(old.design, 0, int(tattooDesigns().size()) - 1))];
-            spot = old.spot;
-            m_groom.tattoos.erase(m_groom.tattoos.begin());
-            m_groom.tattoos.push_back({spot, design});
-            extra = std::string(": ") + tattooDesigns()[size_t(design)] + " on your " + bodySpotName(spot) + ", over the old " + was;
-            break;
-        }
-        m_groom.tattoos.push_back({spot, design});
+        Tattoo t;
+        t.spot = spot;
+        t.design = design;
+        t.size = int(o.size);
+        t.tilt = o.tilt;
+        t.ageHours = 0.0f;
+        m_groom.tattoos.push_back(t);
         extra = std::string(": ") + tattooDesigns()[size_t(design)] + " on your " + bodySpotName(spot);
+        if (!was.empty())
+            extra += ", over the old " + was;
+        extra += ". Keep it clean and out of the lake for a few days.";
         break;
+    }
+    case ItemId::Piercing:
+    case ItemId::Jewel: {
+        const JewelPiece piece = JewelPiece(std::clamp(int(jewelOptionPiece(option)), 0, kJewelPieces - 1));
+        const JewelMetal metal = JewelMetal(std::clamp(int(jewelOptionMetal(option)), 0, 2));
+        const JewelDef& def = jewelDef(piece);
+        if (def.piercing != (id == ItemId::Piercing))
+            return def.piercing ? "\"That goes through skin, boss. The parlour does those.\""
+                                : "\"That's jewelry, not a piercing. Jewelers Throw, two blocks over.\"";
+        std::string was;
+        bool healed = false;
+        for (auto it = m_groom.jewels.begin(); it != m_groom.jewels.end(); ++it)
+            if (jewelDef(it->piece).slot == def.slot) {
+                was = jewelName(it->piece, it->metal);
+                healed = jewelDef(it->piece).piercing && !it->fresh(); // a healed hole takes new jewelry at once
+                if (!jewelDef(it->piece).piercing)
+                    m_groom.stowed.push_back(*it); // the old piece goes in his pocket
+                m_groom.jewels.erase(it);
+                break;
+            }
+        // Putting back on a piece he owns.
+        bool owned = false;
+        for (auto it = m_groom.stowed.begin(); it != m_groom.stowed.end(); ++it)
+            if (it->piece == piece && it->metal == metal) {
+                m_groom.stowed.erase(it);
+                owned = true;
+                break;
+            }
+        Jewel j;
+        j.piece = piece;
+        j.metal = metal;
+        j.ageHours = def.piercing && !healed ? 0.0f : 1e6f;
+        m_groom.jewels.push_back(j);
+        const std::string instead = was.empty() ? "" : ", in place of the " + was;
+        if (owned)
+            return "You put your " + jewelName(piece, metal) + " back on" + instead + ".";
+        if (def.piercing && healed)
+            return "Swapped in: " + jewelName(piece, metal) + instead + ". The hole was already there: no needle.";
+        extra = std::string(": ") + jewelName(piece, metal) + instead;
+        break;
+    }
+    case ItemId::TakeOff: {
+        const JewelPiece piece = jewelOptionPiece(option);
+        for (auto it = m_groom.jewels.begin(); it != m_groom.jewels.end(); ++it)
+            if (it->piece == piece) {
+                const std::string n = jewelName(it->piece, it->metal);
+                const bool hole = jewelDef(piece).piercing;
+                if (!hole)
+                    m_groom.stowed.push_back(*it);
+                m_groom.jewels.erase(it);
+                return "You take off the " + n + (hole ? ". The hole will close up in time." : ". It's in your pocket.");
+            }
+        return "You're not wearing that.";
     }
     case ItemId::TattooRemoval: {
         const BodySpot spot = BodySpot(std::clamp(option, 0, int(BodySpot::Count) - 1));
@@ -918,7 +1309,7 @@ std::string Body::sleep(float hours)
     return buf;
 }
 
-void Body::addInjury(InjuryKind k, float severity, bool left)
+void Body::addInjury(InjuryKind k, float severity, bool left, BodySpot spot)
 {
     severity = clamp01(severity * resilience.injurySeverity);
     for (Injury& i : m_injuries)
@@ -934,6 +1325,15 @@ void Body::addInjury(InjuryKind k, float severity, bool left)
     i.kind = k;
     i.severity = severity;
     i.left = left;
+    if (spot == BodySpot::Count) {
+        switch (k) {
+        case InjuryKind::BrokenArm: spot = left ? BodySpot::LeftArm : BodySpot::RightArm; break;
+        case InjuryKind::BrokenLeg: spot = left ? BodySpot::LeftLeg : BodySpot::RightLeg; break;
+        case InjuryKind::Concussion: spot = BodySpot::Face; break;
+        default: spot = BodySpot::Chest; break;
+        }
+    }
+    i.spot = spot;
     m_injuries.push_back(i);
     switch (k) {
     case InjuryKind::BrokenArm: say(std::string("Something snaps in your ") + (left ? "left" : "right") + " arm."); break;
@@ -1033,7 +1433,8 @@ void Body::hurt(Cause cause, float amount, HitZone zone)
         break;
     }
     case Cause::Fall: // amount: landing speed, m/s
-        addInjury(InjuryKind::Bruising, clamp01((amount - 6.0f) / 8.0f), left);
+        addInjury(InjuryKind::Bruising, clamp01((amount - 6.0f) / 8.0f), left, left ? BodySpot::LeftLeg : BodySpot::RightLeg);
+        m_groom.grime += 0.2f;
         if (amount > 9.0f && odds((amount - 9.0f) / 6.0f))
             addInjury(InjuryKind::BrokenLeg, clamp01(0.5f + (amount - 9.0f) / 10.0f), left);
         if (amount > 14.0f && odds(0.5f))
@@ -1058,7 +1459,14 @@ void Body::hurt(Cause cause, float amount, HitZone zone)
         m_stress += 8.0f;
         break;
     case Cause::Melee:
-        addInjury(InjuryKind::Bruising, clamp01(amount / 40.0f), left);
+        // A punch to the head leaves a black eye or a split lip; elsewhere, a bruise where it landed.
+        addInjury(InjuryKind::Bruising, clamp01(amount / 40.0f), left,
+                  zone == HitZone::Head ? BodySpot::Face
+                  : zone == HitZone::Arm ? (left ? BodySpot::LeftArm : BodySpot::RightArm)
+                  : zone == HitZone::Leg ? (left ? BodySpot::LeftLeg : BodySpot::RightLeg)
+                                         : (random() < 0.7f ? BodySpot::Chest : BodySpot::Back));
+        m_groom.grime += 0.15f;
+        m_groom.sweat += 0.1f;
         if ((amount > 30.0f || zone == HitZone::Head) && odds(0.2f))
             addInjury(InjuryKind::Concussion, 0.4f, false);
         m_stress += 3.0f;
@@ -1191,6 +1599,7 @@ void Body::save(std::ostream& f) const
     f << "body cores " << m_core[0] << " " << m_core[1] << " " << m_core[2] << " " << m_stamina << " " << m_focus << " "
       << m_stress << "\n";
     f << "body build " << m_weight << " " << m_fitness << " " << m_exercisedToday << "\n";
+    m_workouts.save(f);
     for (int i = 0; i < kSubstanceCount; ++i) {
         const SubstanceState& s = m_sub[size_t(i)];
         f << "body sub " << i << " " << s.level << " " << s.dependence << " " << s.clean << " " << s.peak << "\n";
@@ -1205,11 +1614,26 @@ void Body::save(std::ostream& f) const
             f << "body pocket " << i << " " << m_pocket[size_t(i)] << "\n";
     for (const Injury& i : m_injuries)
         f << "body injury " << int(i.kind) << " " << i.severity << " " << i.healed << " " << int(i.treated) << " "
-          << int(i.left) << "\n";
-    f << "body groom " << m_groom.hairCm << " " << m_groom.beardMm << " " << m_groom.hairStyle << " " << m_groom.beardStyle
-      << "\n";
+          << int(i.left) << " " << int(i.spot) << " " << i.ageHours << "\n";
+    for (const OldInjury& o : m_old)
+        f << "body oldinjury " << int(o.kind) << " " << int(o.left) << " " << o.severity << " " << o.day << "\n";
+    f << "body shape " << m_muscle << " " << m_trained << " " << m_sleepDebt << " " << m_binge << "\n";
+    // Styles by index into body/Style.cpp's tables (they only ever grow at the end).
+    f << "body hair " << m_groom.hairStyle << " " << m_groom.beardStyle;
+    for (float v : m_groom.hair)
+        f << " " << v;
+    for (float v : m_groom.beard)
+        f << " " << v;
+    f << "\n";
+    if (m_groom.dye > 0)
+        f << "body dye " << m_groom.dye << " " << m_groom.dyeGrownCm << "\n";
+    f << "body hygiene " << m_groom.sweat << " " << m_groom.grime << " " << m_groom.hoursSinceWash << " " << m_groom.product << "\n";
     for (const Tattoo& t : m_groom.tattoos)
-        f << "body tattoo " << int(t.spot) << " " << t.design << "\n";
+        f << "body tattoo " << int(t.spot) << " " << t.design << " " << t.size << " " << t.tilt << " " << std::min(t.ageHours, 1e5f) << "\n";
+    for (const Jewel& j : m_groom.jewels)
+        f << "body jewel " << int(j.piece) << " " << int(j.metal) << " " << std::min(j.ageHours, 1e5f) << "\n";
+    for (const Jewel& j : m_groom.stowed)
+        f << "body jewelbox " << int(j.piece) << " " << int(j.metal) << "\n";
     for (const Scar& s : m_groom.scars)
         f << "body scar " << int(s.spot) << " " << int(s.kind) << " " << s.day << "\n";
     f << "body profile " << profile.age << "\n";
@@ -1225,6 +1649,10 @@ bool Body::loadLine(const std::string& line)
         s >> m_clock >> m_awake;
     } else if (what == "cores") {
         s >> m_core[0] >> m_core[1] >> m_core[2] >> m_stamina >> m_focus >> m_stress;
+    } else if (what == "workout") {
+        std::string rest;
+        std::getline(s, rest);
+        m_workouts.loadLine(rest);
     } else if (what == "build") {
         s >> m_weight >> m_fitness >> m_exercisedToday;
     } else if (what == "sub") {
@@ -1248,14 +1676,82 @@ bool Body::loadLine(const std::string& line)
             inj.kind = InjuryKind(k);
             inj.treated = treated != 0;
             inj.left = left != 0;
+            int spot = -1;
+            if (s >> spot && spot >= 0 && spot < int(BodySpot::Count))
+                inj.spot = BodySpot(spot);
+            s >> inj.ageHours;
             m_injuries.push_back(inj);
         }
+    } else if (what == "oldinjury") {
+        int k = 0, left = 0;
+        OldInjury o;
+        if (s >> k >> left >> o.severity >> o.day && (k == int(InjuryKind::BrokenArm) || k == int(InjuryKind::BrokenLeg) || k == int(InjuryKind::BrokenRibs))) {
+            o.kind = InjuryKind(k);
+            o.left = left != 0;
+            m_old.push_back(o);
+        }
+    } else if (what == "shape") {
+        s >> m_muscle >> m_trained >> m_sleepDebt >> m_binge;
+    } else if (what == "hair") {
+        int hs = 0, bs = 0;
+        if (s >> hs >> bs) {
+            m_groom.hairStyle = std::clamp(hs, 0, int(hairStyleTable().size()) - 1);
+            m_groom.beardStyle = std::clamp(bs, 0, int(beardStyleTable().size()) - 1);
+            for (float& v : m_groom.hair)
+                s >> v;
+            for (float& v : m_groom.beard)
+                s >> v;
+        }
+    } else if (what == "dye") {
+        int d = 0;
+        float grown = 0.0f;
+        if (s >> d >> grown) {
+            m_groom.dye = std::clamp(d, 0, int(hairDyeTable().size()) - 1);
+            m_groom.dyeGrownCm = std::max(0.0f, grown);
+        }
+    } else if (what == "hygiene") {
+        s >> m_groom.sweat >> m_groom.grime >> m_groom.hoursSinceWash >> m_groom.product;
     } else if (what == "groom") {
-        s >> m_groom.hairCm >> m_groom.beardMm >> m_groom.hairStyle >> m_groom.beardStyle;
+        // Saves from before hair regions: one hair length and one beard length.
+        float hairCm = 3.0f, beardMm = 1.0f;
+        int hs = 0, bs = 0;
+        s >> hairCm >> beardMm >> hs >> bs;
+        m_groom.hairStyle = defaultHairStyle();
+        m_groom.hair = hairStyleTable()[size_t(m_groom.hairStyle)].cm;
+        for (float& v : m_groom.hair)
+            v += std::max(0.0f, hairCm - 3.0f);
+        m_groom.beard.fill(beardMm);
+        m_groom.beardStyle = beardMm < 0.8f ? 0 : findBeardStyle("Stubble");
     } else if (what == "tattoo") {
         int spot = 0, design = 0;
-        if (s >> spot >> design && spot >= 0 && spot < int(BodySpot::Count))
-            m_groom.tattoos.push_back({BodySpot(spot), design});
+        if (s >> spot >> design && spot >= 0 && spot < int(BodySpot::Count)) {
+            Tattoo t;
+            t.spot = BodySpot(spot);
+            t.design = design;
+            int size = 1;
+            float tilt = 0.0f, age = 1e6f;
+            if (s >> size >> tilt >> age) { // (older saves: healed, medium, straight)
+                t.size = std::clamp(size, 0, 2);
+                t.tilt = tilt;
+                t.ageHours = age;
+            }
+            m_groom.tattoos.push_back(t);
+        }
+    } else if (what == "jewel") {
+        int piece = 0, metal = 0;
+        float age = 1e6f;
+        if (s >> piece >> metal && piece >= 0 && piece < kJewelPieces && metal >= 0 && metal < int(JewelMetal::Count)) {
+            s >> age;
+            Jewel j;
+            j.piece = JewelPiece(piece);
+            j.metal = JewelMetal(metal);
+            j.ageHours = age;
+            m_groom.jewels.push_back(j);
+        }
+    } else if (what == "jewelbox") {
+        int piece = 0, metal = 0;
+        if (s >> piece >> metal && piece >= 0 && piece < kJewelPieces && metal >= 0 && metal < int(JewelMetal::Count))
+            m_groom.stowed.push_back({JewelPiece(piece), JewelMetal(metal), 1e6f});
     } else if (what == "scar") {
         int spot = 0, kind = 0, d = 0;
         if (s >> spot >> kind >> d && spot >= 0 && spot < int(BodySpot::Count))
@@ -1281,8 +1777,10 @@ const std::vector<const char*>& Body::devCommandList()
         "withdrawal nicotine", "withdrawal alcohol", "withdrawal rush", "break leg", "break arm",
         "break ribs",    "bleed",           "concussion",        "sick cold",          "sick food",
         "sick hangover", "sick infection",  "stress 90",         "stress 10",          "weight 120",
-        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "tattoo",
-        "vial heal",     "vial boost",      "vial worse",        "time 12",            "pocket"};
+        "weight 65",     "fitness 0.9",     "beard 30",          "hair 20",            "dye 2",            "tattoo",            "tattoo 39 16",       "healink",           "bling",              "bling silver",       "unbling",
+        "vial heal",     "vial boost",      "vial worse",        "time 12",            "pocket",
+        "muscle 0.9",    "unwashed 96",     "shower",            "oldbreak leg",       "oldbreak arm",
+        "nosleep 30",    "blackeye"};
     return v;
 }
 
@@ -1367,12 +1865,53 @@ bool Body::devCommand(const std::string& command)
         m_weight = num(120.0f);
     } else if (what == "fitness") {
         m_fitness = num(0.9f);
+    } else if (what == "muscle") {
+        m_muscle = num(0.9f);
     } else if (what == "beard") {
-        m_groom.beardMm = num(30.0f);
+        m_groom.beard.fill(num(30.0f));
     } else if (what == "hair") {
-        m_groom.hairCm = num(20.0f);
+        m_groom.hair.fill(num(20.0f));
+    } else if (what == "dye") {
+        m_groom.dye = std::clamp(int(num(2.0f)), 0, int(hairDyeTable().size()) - 1);
+        m_groom.dyeGrownCm = 0.0f;
+    } else if (what == "unwashed") {
+        m_groom.hoursSinceWash = num(96.0f);
+        m_groom.sweat = 0.8f;
+    } else if (what == "shower") {
+        use(ItemId::Shower);
+    } else if (what == "oldbreak") {
+        const InjuryKind k = arg == "arm" ? InjuryKind::BrokenArm : arg == "ribs" ? InjuryKind::BrokenRibs : InjuryKind::BrokenLeg;
+        m_old.push_back({k, false, 0.8f, day()});
+    } else if (what == "nosleep") {
+        m_sleepDebt = num(30.0f);
+    } else if (what == "blackeye") {
+        addInjury(InjuryKind::Bruising, 0.7f, false, BodySpot::Face);
     } else if (what == "tattoo") {
-        use(ItemId::Tattoo, int(random() * float(tattooDesigns().size())));
+        // "tattoo" = a random one; "tattoo <design id> <spot id> [size]" = that one there.
+        std::string rest;
+        std::getline(s, rest);
+        std::istringstream as(arg + " " + rest);
+        int design = -1, spot = -1, size = 1;
+        as >> design >> spot >> size;
+        if (design >= 0 && spot >= 0 && spot < int(BodySpot::Count))
+            say(use(ItemId::Tattoo, tattooOption(design, BodySpot(spot), InkSize(std::clamp(size, 0, 2)))));
+        else
+            use(ItemId::Tattoo, int(random() * float(tattooDesigns().size())));
+    } else if (what == "healink") {
+        for (Tattoo& t : m_groom.tattoos)
+            t.ageHours = 1e6f;
+        for (Jewel& j : m_groom.jewels)
+            j.ageHours = 1e6f;
+    } else if (what == "bling") {
+        // Everything at once (screenshots): gold chain, hoops, nose ring, brow bar, watch, rings.
+        for (JewelPiece p : {JewelPiece::CubanChain, JewelPiece::LobeHoopL, JewelPiece::LobeStudR, JewelPiece::HelixHoopR,
+                             JewelPiece::BrowBar, JewelPiece::NoseRing, JewelPiece::Watch, JewelPiece::PinkyRing,
+                             JewelPiece::ChainBracelet})
+            use(jewelDef(p).piercing ? ItemId::Piercing : ItemId::Jewel, jewelOption(p, arg == "silver" ? JewelMetal::Silver : JewelMetal::Gold));
+        for (Jewel& j : m_groom.jewels)
+            j.ageHours = 1e6f;
+    } else if (what == "unbling") {
+        m_groom.jewels.clear();
     } else if (what == "vial") {
         vial(arg == "heal" ? 0 : arg == "boost" ? 1 : arg == "worse" ? 2 : -1);
     } else if (what == "time") {

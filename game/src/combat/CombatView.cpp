@@ -160,8 +160,15 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
         m_wheelOpen = false;
         return in;
     }
+    // The weapon grid (hud/WeaponGrid) runs the selection itself: while it's
+    // up nothing fires or aims.
+    if (externalWheel) {
+        m_wheelOpen = gridOpen;
+        if (gridOpen)
+            return in;
+    }
     // The weapon wheel: hold Tab, move the mouse toward a weapon, let go.
-    if (window.isKeyDown(Key::Tab)) {
+    if (!externalWheel && window.isKeyDown(Key::Tab)) {
         if (!m_wheelOpen) {
             m_wheelOpen = true;
             m_wheelCursor = glm::vec2(0.0f);
@@ -182,7 +189,7 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
             in.select = m_wheelHover;
         return in;
     }
-    if (m_wheelOpen) {
+    if (m_wheelOpen && !externalWheel) {
         m_wheelOpen = false;
         if (m_wheelHover >= 0)
             in.select = m_wheelHover;
@@ -1236,8 +1243,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
         }
     }
 
-    // --- Weapon wheel ---
-    if (m_wheelOpen) {
+    // --- Weapon wheel (the old ring, when the grid isn't in charge) ---
+    if (m_wheelOpen && !externalWheel) {
         const float r0 = 105.0f * s, r1 = 290.0f * s;
         m_hud.disc(centre, r1 + 18.0f * s, Rgba::black(0.35f));
         const float segAngle = 2.0f * kPi / float(kWeaponCount);
@@ -1292,7 +1299,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     // --- Controls, for the first moments ---
     if (m_hintTime < 20.0f && onFoot && !m_wheelOpen) {
         const float a = std::min(1.0f, (20.0f - m_hintTime) / 3.0f) * 0.8f;
-        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPON WHEEL    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
+        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPONS    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
                            {40.0f * s, float(size.y) - 40.0f * s}, 20.0f * s, Rgba::white(a));
     }
 }

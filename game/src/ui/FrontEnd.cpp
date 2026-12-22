@@ -54,14 +54,24 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
         {"CREDITS", "", true, [this] { go(Screen::Credits); }},
         {"QUIT GAME", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }},
     };
+    // The pause sidebar: the main rows, and GAME's own list (save, load, quit).
     m_pauseEntries = {
         {"RESUME", "", true, [this] { go(Screen::Playing); }},
+        {"MAP", "", true, [this] { m_openMap = true; go(Screen::Playing); }},
+        {"GAME", "", true, [this] {
+             m_pauseGame = true;
+             m_pauseGameSel = 0;
+             m_selAnim = 0.0f;
+             say("Game. " + m_pauseGameEntries[0].label);
+         }},
         {"JOBS", "PHONE", true, [this] { openJobs(); }},
+        {"HELP", "", true, [this] { openSettings(3); }},
+        {"SETTINGS", "", true, [this] { openSettings(0); }},
+        {"ACCESSIBILITY", "", true, [this] { openSettings(6); }},
+    };
+    m_pauseGameEntries = {
         {"SAVE GAME", "", true, [this] { openSaves(true); }},
         {"LOAD GAME", "", true, [this] { openSaves(false); }},
-        {"SETTINGS", "", true, [this] { openSettings(0); }},
-        {"CONTROLS", "", true, [this] { openSettings(3); }},
-        {"ACCESSIBILITY", "", true, [this] { openSettings(6); }},
         {"QUIT TO TITLE", "", true, [this] { confirm("QUIT TO THE TITLE SCREEN?", "The world keeps its state until you quit the game.", [this] { quitToTitle(); }); }},
         {"QUIT TO DESKTOP", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }},
     };
@@ -267,6 +277,10 @@ void FrontEnd::loadFonts(redline::Renderer& renderer)
     if (body != theme::kTextFont)
         redline::log::warn("Menu text font missing: using the title font for everything");
     m_readableBaked = readable == theme::kReadableFont;
+    // The death screen's brush lettering (hud/DeathScreen.h), capitals only.
+    if (m_readableBaked && m_canvas.addFont(redline::assetPath("fonts/permanentmarker/PermanentMarker-Regular.ttf"),
+                                            {theme::kBrushSize}, theme::kBrushLetters) != theme::kBrushFont)
+        redline::log::warn("Brush font missing (configure again to download it): the death screen falls back to the title font");
     m_fontsReady = true;
     renderer.setOverlayImage(m_canvas.imageWidth(), m_canvas.imageHeight(), m_canvas.image());
 }
@@ -328,8 +342,10 @@ void FrontEnd::go(Screen s)
         if (m_window.isCursorCaptured())
             m_window.setCursorCaptured(false);
     }
-    if (s == Screen::Pause && old == Screen::Playing)
+    if (s == Screen::Pause && old == Screen::Playing) {
         m_pauseSel = 0;
+        m_pauseGame = false;
+    }
     if (s == Screen::MainMenu && old != Screen::MainMenu && m_hooks.slots)
         buildMainMenu(); // a save may have appeared (CONTINUE)
     switch (s) {
@@ -759,6 +775,12 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
         m_inGame = true;
         go(Screen::Pause);
         m_pauseSel = size_t(std::clamp(row, 0, int(m_pauseEntries.size()) - 1));
+    } else if (menu == "pausegame") { // the pause sidebar's GAME list
+        m_inGame = true;
+        go(Screen::Pause);
+        m_pauseSel = 2;
+        m_pauseGame = true;
+        m_pauseGameSel = size_t(std::clamp(row, 0, int(m_pauseGameEntries.size()) - 1));
     } else if (menu == "save" || menu == "load") {
         m_inGame = true;
         go(Screen::Pause);
@@ -791,6 +813,13 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
 
 void FrontEnd::update(float dt)
 {
+    // The world behind the in-game menus blurs in quickly and clears more slowly.
+    const bool overGame = m_inGame && m_screen != Screen::Playing && m_screen != Screen::Intro && m_screen != Screen::Title &&
+                          m_screen != Screen::MainMenu;
+    if (overGame)
+        m_backdrop = m_settings.reduceMotion ? 1.0f : std::min(1.0f, m_backdrop + dt / 0.25f);
+    else
+        m_backdrop = m_settings.reduceMotion ? 0.0f : std::max(0.0f, m_backdrop - dt / 0.5f);
     m_clock += dt;
     m_time += dt;
     if (m_frozenTime >= 0.0f && m_screen == Screen::Intro)
@@ -899,8 +928,30 @@ void FrontEnd::update(float dt)
         }
         break;
     case Screen::Pause:
-        updateMenu(in, m_pauseEntries, m_pauseSel);
-        if ((in.back || m_window.rawPressed(in::pad(in::PadStart))) && m_screen == Screen::Pause) {
+        if (m_pauseGame) {
+            updateMenu(in, m_pauseGameEntries, m_pauseGameSel);
+            if (in.back && m_screen == Screen::Pause && m_pauseGame) { // back out to the sidebar
+                m_sound.play(UiSound::Back);
+                m_pauseGame = false;
+                m_selAnim = 0.0f;
+                say("Paused. " + m_pauseEntries[m_pauseSel].label);
+                break;
+            }
+        } else {
+            updateMenu(in, m_pauseEntries, m_pauseSel);
+        }
+        // R (pad Y): restart the mission in progress, after a confirm.
+        if (m_screen == Screen::Pause && m_mission.restart && !m_mission.title.empty() &&
+            (m_window.rawPressed(in::key(redline::Key::R)) || m_window.rawPressed(in::pad(in::PadY)))) {
+            m_sound.play(UiSound::Confirm);
+            auto restart = m_mission.restart;
+            confirm("RESTART MISSION?", "Back to the start of " + m_mission.title + ".", [this, restart] {
+                go(Screen::Playing);
+                restart();
+            });
+            break;
+        }
+        if ((in.back || m_window.rawPressed(in::pad(in::PadStart))) && m_screen == Screen::Pause && !m_pauseGame) {
             m_sound.play(UiSound::Back);
             go(Screen::Playing);
         }
@@ -1397,44 +1448,190 @@ void FrontEnd::drawConfirm(redline::OverlayCanvas& c, glm::vec2 size, float s)
     }
 }
 
+namespace {
+// Small line icons for the pause menu's entries (drawn from shapes).
+void pauseIcon(redline::OverlayCanvas& c, const std::string& label, glm::vec2 m, float r, Rgba col)
+{
+    const float w = r * 0.2f;
+    if (label == "RESUME") {
+        c.triangle(m + glm::vec2(-r * 0.6f, -r * 0.8f), m + glm::vec2(r * 0.8f, 0.0f), m + glm::vec2(-r * 0.6f, r * 0.8f), col);
+    } else if (label == "MAP") { // a folded map
+        const glm::vec2 p[4] = {m + glm::vec2(-r, -r * 0.7f), m + glm::vec2(-r * 0.33f, -r * 0.9f), m + glm::vec2(r * 0.33f, -r * 0.7f),
+                                m + glm::vec2(r, -r * 0.9f)};
+        for (int i = 0; i < 4; ++i)
+            c.line(p[i], p[i] + glm::vec2(0.0f, r * 1.6f), w, col);
+        for (int i = 0; i < 3; ++i) {
+            c.line(p[i], p[i + 1], w, col);
+            c.line(p[i] + glm::vec2(0.0f, r * 1.6f), p[i + 1] + glm::vec2(0.0f, r * 1.6f), w, col);
+        }
+    } else if (label == "JOBS") { // a phone
+        c.frame(m + glm::vec2(-r * 0.5f, -r), {r, r * 2.0f}, w, col);
+        c.rect(m + glm::vec2(-r * 0.15f, r * 0.62f), {r * 0.3f, w}, col);
+    } else if (label == "SAVE GAME" || label == "LOAD GAME") { // a disk with an arrow
+        c.frame(m + glm::vec2(-r * 0.85f, -r * 0.85f), {r * 1.7f, r * 1.7f}, w, col);
+        c.rect(m + glm::vec2(-r * 0.45f, -r * 0.85f), {r * 0.9f, r * 0.55f}, col);
+        const float dir = label == "SAVE GAME" ? 1.0f : -1.0f;
+        c.triangle(m + glm::vec2(-r * 0.4f, r * 0.15f * dir), m + glm::vec2(r * 0.4f, r * 0.15f * dir), m + glm::vec2(0.0f, r * 0.6f * dir), col);
+    } else if (label == "GAME") { // stacked save slots
+        for (int i = 0; i < 3; ++i)
+            c.frame(m + glm::vec2(-r * 0.9f + float(i) * r * 0.2f, -r * 0.9f + float(i) * r * 0.45f), {r * 1.4f, r * 0.95f}, w, col);
+    } else if (label == "HELP") { // a question mark in a ring
+        c.ring(m, r * 0.95f, w, col);
+        c.arc(m + glm::vec2(0.0f, -r * 0.2f), r * 0.3f, r * 0.3f + w, -3.1415927f, 0.6f, col, 10);
+        c.line(m + glm::vec2(r * 0.25f, -r * 0.05f), m + glm::vec2(0.0f, r * 0.2f), w, col);
+        c.line(m + glm::vec2(0.0f, r * 0.2f), m + glm::vec2(0.0f, r * 0.35f), w, col);
+        c.disc(m + glm::vec2(0.0f, r * 0.6f), w * 0.8f, col);
+    } else if (label == "SETTINGS") { // a cog
+        c.ring(m, r * 0.55f, w * 1.4f, col);
+        for (int i = 0; i < 8; ++i) {
+            const float a = float(i) * 0.7853982f;
+            const glm::vec2 d(std::cos(a), std::sin(a));
+            c.line(m + d * r * 0.62f, m + d * r * 0.98f, w * 1.6f, col);
+        }
+    } else if (label == "CONTROLS") { // a pad
+        c.frame(m + glm::vec2(-r, -r * 0.5f), {r * 2.0f, r * 1.1f}, w, col);
+        c.rect(m + glm::vec2(-r * 0.7f, -r * 0.08f), {r * 0.5f, w}, col);
+        c.rect(m + glm::vec2(-r * 0.54f, -r * 0.25f), {w, r * 0.5f}, col);
+        c.disc(m + glm::vec2(r * 0.5f, -r * 0.1f), w * 0.9f, col);
+        c.disc(m + glm::vec2(r * 0.25f, r * 0.15f), w * 0.9f, col);
+    } else if (label == "ACCESSIBILITY") { // a figure in a circle
+        c.ring(m, r * 0.95f, w, col);
+        c.disc(m + glm::vec2(0.0f, -r * 0.45f), w * 1.2f, col);
+        c.line(m + glm::vec2(-r * 0.5f, -r * 0.15f), m + glm::vec2(r * 0.5f, -r * 0.15f), w, col);
+        c.line(m + glm::vec2(0.0f, -r * 0.15f), m + glm::vec2(0.0f, r * 0.2f), w, col);
+        c.line(m + glm::vec2(0.0f, r * 0.2f), m + glm::vec2(-r * 0.3f, r * 0.62f), w, col);
+        c.line(m + glm::vec2(0.0f, r * 0.2f), m + glm::vec2(r * 0.3f, r * 0.62f), w, col);
+    } else { // quit: a door with an arrow out
+        c.frame(m + glm::vec2(-r * 0.9f, -r), {r * 1.1f, r * 2.0f}, w, col);
+        c.line(m + glm::vec2(-r * 0.1f, 0.0f), m + glm::vec2(r, 0.0f), w, col);
+        c.triangle(m + glm::vec2(r * 1.05f, 0.0f), m + glm::vec2(r * 0.6f, -r * 0.35f), m + glm::vec2(r * 0.6f, r * 0.35f), col);
+    }
+}
+} // namespace
+
 void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
 {
-    c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.75f : 0.35f));
+    // Over the live world, heavily blurred (the renderer's backdrop): a dark
+    // column down the left holds everything, the rest of the world shows through.
+    const bool hc = m_settings.highContrast;
+    const float appear = m_settings.reduceMotion ? 1.0f : ease(m_time / 0.3f);
+    c.rect({0, 0}, size, Rgba::black(hc ? 0.6f : 0.12f));
     drawBackdropShade(c, size, s);
-    c.setFont(theme::kTitleFont);
-    c.shadowedText("PAUSED", {120.0f * s, 200.0f * s}, 96.0f * s, theme::text());
-    c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
+    const float colW = 560.0f * s;
+    const float slideIn = (1.0f - appear) * 40.0f * s;
+    c.rect({0, 0}, {colW - slideIn, size.y}, Rgba{0.05f, 0.055f, 0.075f, (hc ? 0.95f : 0.80f) * appear});
+    c.horizontalGradient({colW - slideIn, 0}, {140.0f * s, size.y}, Rgba{0.05f, 0.055f, 0.075f, (hc ? 0.95f : 0.80f) * appear},
+                         Rgba{0.05f, 0.055f, 0.075f, 0.0f});
+
+    // The wordmark, then where you are.
+    LogoStyle ls;
+    ls.height = 58.0f * s;
+    ls.position = {72.0f * s - slideIn, 112.0f * s};
+    ls.tagline = false;
+    drawLogo(c, ls);
     if (!m_location.empty()) {
         c.setFont(textFont());
-        std::string up = m_location;
-        for (char& ch : up)
-            ch = char(std::toupper(static_cast<unsigned char>(ch)));
-        c.shadowedText(up, {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
+        c.text(m_location, {76.0f * s - slideIn, 176.0f * s}, 20.0f * s, theme::text(0.7f * appear));
     }
-    drawMenu(c, size, s, m_pauseEntries, m_pauseSel, {150.0f * s, 400.0f * s}, 44.0f * s);
+
+    // The rows: title case with an icon; the selected one sits on a white bar fading to the right.
+    const std::vector<Entry>& list = m_pauseGame ? m_pauseGameEntries : m_pauseEntries;
+    size_t& sel = m_pauseGame ? m_pauseGameSel : m_pauseSel;
+    const float top = 268.0f * s, rowH = 64.0f * s, x0 = 56.0f * s - slideIn;
+    const auto titleCase = [](const std::string& up) {
+        std::string t = up;
+        bool start = true;
+        for (char& ch : t) {
+            ch = start ? ch : char(std::tolower(static_cast<unsigned char>(ch)));
+            start = ch == ' ';
+        }
+        return t;
+    };
+    c.setFont(textFont());
+    if (m_pauseGame) {
+        // Where you came from, above the list.
+        c.text("GAME", {x0 + 20.0f * s, top - 26.0f * s}, 16.0f * s, theme::text(0.55f * appear));
+        c.rect({x0 + 20.0f * s, top - 18.0f * s}, {colW - 140.0f * s, 1.0f * s}, theme::text(0.2f * appear));
+    }
+    const float barGrow = m_settings.reduceMotion ? 1.0f : ease(std::min(1.0f, m_selAnim * 1.6f));
+    for (size_t i = 0; i < list.size(); ++i) {
+        const Entry& e = list[i];
+        const float stagger = m_settings.reduceMotion ? 1.0f : ease((m_time - float(i) * 0.035f) / 0.3f);
+        const float y = top + float(i) * rowH;
+        const float x = x0 - (1.0f - stagger) * 30.0f * s;
+        const bool on = i == sel;
+        if (on) {
+            const float w = (colW + 60.0f * s) * (0.35f + 0.65f * barGrow);
+            c.horizontalGradient({x, y}, {w, rowH - 8.0f * s}, Rgba::white((hc ? 1.0f : 0.95f) * stagger), Rgba::white(0.0f));
+        }
+        const Rgba ink = on ? Rgba{0.07f, 0.07f, 0.09f, stagger} : theme::text((hc ? 1.0f : 0.86f) * stagger);
+        pauseIcon(c, e.label, {x + 40.0f * s, y + (rowH - 8.0f * s) * 0.5f}, 12.0f * s, on ? ink : ink.withAlpha(0.7f * stagger));
+        const float textY = y + (rowH - 8.0f * s) * 0.5f + c.capHeight(30.0f * s) * 0.5f;
+        const float w = c.text(titleCase(e.label), {x + 76.0f * s, textY}, 30.0f * s, ink);
+        if (!e.tag.empty())
+            c.text(e.tag, {x + 76.0f * s + w + 14.0f * s, textY - 2.0f * s}, 13.0f * s,
+                   on ? Rgba{0.6f, 0.08f, 0.1f, stagger} : theme::gold(0.8f * stagger));
+        // A chevron on rows that open more.
+        if (e.label == "GAME" && !m_pauseGame) {
+            const glm::vec2 ch(colW - 86.0f * s, y + (rowH - 8.0f * s) * 0.5f);
+            c.line(ch + glm::vec2(-4.0f, -7.0f) * s, ch + glm::vec2(3.0f, 0.0f) * s, 2.5f * s, ink);
+            c.line(ch + glm::vec2(3.0f, 0.0f) * s, ch + glm::vec2(-4.0f, 7.0f) * s, 2.5f * s, ink);
+        }
+    }
+
+    // Top right: the mission in progress.
+    if (!m_mission.title.empty()) {
+        const float r = size.x - 72.0f * s;
+        float y = 104.0f * s;
+        c.setFont(textFont());
+        if (!m_mission.heading.empty()) {
+            c.shadowedText(m_mission.heading, {r, y}, 17.0f * s, theme::text(0.65f * appear), TextAlign::Right);
+            y += 46.0f * s;
+        }
+        c.setFont(theme::kTitleFont);
+        c.shadowedText(m_mission.title, {r, y}, 46.0f * s, theme::text(appear), TextAlign::Right);
+        y += 32.0f * s;
+        c.setFont(textFont());
+        if (!m_mission.objective.empty()) {
+            c.shadowedText(m_mission.objective, {r, y}, 19.0f * s, theme::text(0.8f * appear), TextAlign::Right);
+            y += 40.0f * s;
+        }
+        if (m_mission.restart) {
+            const std::string key = m_in.usingPad ? "Y" : "R";
+            const float lw = c.textWidth("Restart Mission", 19.0f * s);
+            c.shadowedText("Restart Mission", {r, y}, 19.0f * s, theme::text(0.9f * appear), TextAlign::Right);
+            const float kw = std::max(26.0f * s, c.textWidth(key, 14.0f * s) + 14.0f * s);
+            const glm::vec2 kp(r - lw - 12.0f * s - kw, y - 18.0f * s);
+            c.frame(kp, {kw, 24.0f * s}, 1.5f * s, theme::text(0.75f * appear));
+            c.text(key, kp + glm::vec2(kw * 0.5f, 17.0f * s), 14.0f * s, theme::text(appear), TextAlign::Center);
+        }
+    }
+
     // Mouse.
-    const float rowH = 44.0f * s * 1.38f;
-    for (size_t i = 0; i < m_pauseEntries.size(); ++i) {
-        const float y = 400.0f * s + float(i) * rowH;
-        if (m_in.pointer.x > 100.0f * s && m_in.pointer.x < 700.0f * s && m_in.pointer.y > y - 44.0f * s && m_in.pointer.y < y + rowH - 44.0f * s) {
-            if (m_in.pointerMoved && m_pauseSel != i) {
-                m_pauseSel = i;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const float y = top + float(i) * rowH;
+        if (m_in.pointer.x > 0.0f && m_in.pointer.x < colW && m_in.pointer.y > y && m_in.pointer.y < y + rowH) {
+            if (m_in.pointerMoved && sel != i) {
+                sel = i;
                 m_selAnim = 0.0f;
                 m_sound.play(UiSound::Move);
-                say(m_pauseEntries[i].label);
+                say(list[i].label);
             }
             if (m_in.click) {
-                m_pauseSel = i;
+                sel = i;
                 m_sound.play(UiSound::Confirm);
-                m_pauseEntries[i].action();
+                // Copy: GAME swaps the list being drawn.
+                auto action = list[i].action;
+                if (action)
+                    action();
                 return;
             }
         }
     }
     if (m_in.usingPad)
-        drawFooter(c, size, s, {{"A", "Select"}, {"B", "Resume"}});
+        drawFooter(c, size, s, {{"A", "Select"}, {"B", m_pauseGame ? "Back" : "Resume"}});
     else
-        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"~", "Dev menu (in game)"}});
+        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", m_pauseGame ? "Back" : "Resume"}, {"~", "Dev menu (in game)"}});
 }
 
 void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)

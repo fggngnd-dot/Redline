@@ -78,6 +78,9 @@ private:
     float m_fade = 0.0f; // after time passes (sleep, a workout): fades back in
     glm::vec2 m_swayLast{0.0f};
     std::vector<std::unique_ptr<redline::Mesh>> m_vendorMeshes; // per vendor (null: not built / nothing to draw)
+    std::unique_ptr<redline::Mesh> m_barberPole; // the spinning striped pole by a barbershop's door (LB2)
+    double m_poleClock = -1.0;
+    float m_poleSpin = 0.0f;
 };
 
 } // namespace sandbox::body

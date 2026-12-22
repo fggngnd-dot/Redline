@@ -4,6 +4,7 @@
 // Prints a line per check; exits non-zero if any fail.
 
 #include "body/Body.h"
+#include "body/Ink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +47,15 @@ Resilience anyone()
     Resilience r;
     r.injuryChance = r.injurySeverity = r.bleedRate = r.intoxication = 1.0f;
     return r;
+}
+
+// Days of ordinary life: fed and rested each day, so only the thing under test changes.
+void live(Body& b, int days)
+{
+    for (int d = 0; d < days; ++d) {
+        b.passTime(24.0f, false);
+        b.devCommand("cores 100 100 100");
+    }
 }
 
 float drainHealth(Body& b)
@@ -307,7 +317,7 @@ int main()
         Body b;
         b.use(ItemId::Shave);
         b.passTime(24.0f * 6.0f, false);
-        check(b.grooming().beardMm > 12.0f, "six days without a shave: a beard", fmt("%.0f mm", b.grooming().beardMm));
+        check(b.grooming().beardMm() > 12.0f, "six days without a shave: a beard", fmt("%.0f mm", b.grooming().beardMm()));
         const std::string r = b.use(ItemId::BeardTrim, 3);
         check(b.grooming().beardStyle == 3, "trimmed into a short boxed beard", r);
         b.use(ItemId::Tattoo, 0);
@@ -337,6 +347,162 @@ int main()
         check(out.str() == again.str(), "save -> load -> save gives the same file");
         check(c.has(InjuryKind::BrokenArm) && c.pocketCount(ItemId::Bandage) == 3 && c.profile.age == 44.0f,
               "the loaded body has the broken arm, the bandages and the age");
+    }
+
+    // Hair and beard by region (LB1): it grows everywhere, a barber only takes it off.
+    {
+        Body b;
+        const Grooming start = b.grooming();
+        check(std::string(hairStyleTable()[size_t(start.hairStyle)].name) == "Textured crop", "Teo starts with his textured crop");
+        b.passTime(24.0f * 10.0f, false);
+        const Grooming& g = b.grooming();
+        check(std::fabs(g.hair[size_t(HairRegion::SideLow)] - start.hair[size_t(HairRegion::SideLow)] - 6.0f) < 0.3f,
+              "ten days: every region grew about 6 cm", fmt("%.1f cm", g.hair[size_t(HairRegion::SideLow)]));
+        check(grownOut(g.hair, hairStyleTable()[size_t(g.hairStyle)]) > 0.9f, "the taper is gone after ten days");
+        const std::string fade = b.use(ItemId::Haircut, findHairStyle("High fade"));
+        check(std::string(hairStyleTable()[size_t(b.grooming().hairStyle)].name) == "High fade" &&
+                  b.grooming().hair[size_t(HairRegion::SideLow)] < 0.06f,
+              "a high fade takes the sides to the skin", fade);
+        const std::string braids = b.use(ItemId::Haircut, findHairStyle("Box braids"));
+        check(braids.find("Not enough") != std::string::npos && std::string(hairStyleTable()[size_t(b.grooming().hairStyle)].name) == "High fade",
+              "box braids need hair you don't have", braids);
+        check(hairWords(b.grooming().hair, b.grooming().hairStyle).find("high fade") != std::string::npos, "a fresh fade is described as one",
+              hairWords(b.grooming().hair, b.grooming().hairStyle));
+        b.use(ItemId::Shave);
+        check(beardWords(b.grooming().beard, b.grooming().beardStyle) == "clean-shaven", "shaved: clean-shaven");
+        b.passTime(24.0f * 7.0f, false);
+        const std::string goatee = b.use(ItemId::BeardTrim, findBeardStyle("Goatee"));
+        check(beardWords(b.grooming().beard, b.grooming().beardStyle) == "a goatee" && b.grooming().beard[size_t(BeardRegion::Chops)] == 0.0f,
+              "a week's growth trimmed to a goatee (cheeks shaved)", goatee);
+        check(b.use(ItemId::BeardTrim, findBeardStyle("Full beard")).find("Not enough") != std::string::npos, "a full beard needs weeks");
+    }
+
+    // Withdrawal follows a curve: up to its worst, then easing to a tail.
+    {
+        Body b;
+        b.devCommand("hooked alcohol");
+        float peak = 0.0f, peakAt = 0.0f, last = 0.0f;
+        for (int hour = 1; hour <= 90; ++hour) {
+            b.passTime(1.0f, false);
+            const float w = b.withdrawal(Substance::Alcohol);
+            if (w > peak)
+                peak = w, peakAt = float(hour);
+            last = w;
+        }
+        check(peakAt >= 20.0f && peakAt <= 30.0f, "alcohol withdrawal is worst about a day in", fmt("hour %.0f", peakAt));
+        check(last < peak * 0.7f && last > 0.0f, "then it eases but lingers", fmt("%.2f of %.2f", last, peak));
+    }
+
+    // Muscle follows strength training; muscle memory keeps some of it.
+    {
+        Body b;
+        const float before = b.muscle();
+        b.workouts().setLevel(WorkoutKind::Strength, 10);
+        for (int d = 0; d < 8; ++d) {
+            b.workouts().setLevel(WorkoutKind::Strength, 10); // keeping it up
+            live(b, 1);
+        }
+        check(b.muscle() > before + 0.2f, "level 10 strength: real muscle in a week", fmt("%.2f -> %.2f", before, b.muscle()));
+        const float built = b.muscle();
+        b.workouts().setLevel(WorkoutKind::Strength, 0);
+        live(b, 60);
+        check(b.muscle() < built && b.muscle() > 0.5f, "two months off: some lost, muscle memory keeps the rest", fmt("%.2f", b.muscle()));
+        Body heavy;
+        heavy.devCommand("weight 130");
+        heavy.devCommand("muscle 0.2");
+        check(heavy.buildWords() == "heavyset", "130 kg and soft: heavyset", heavy.buildWords());
+        Body ripped;
+        ripped.devCommand("weight 88");
+        ripped.devCommand("muscle 0.9");
+        check(ripped.buildWords().find("muscular") != std::string::npos, "88 kg and strong: muscular", ripped.buildWords());
+    }
+
+    // Hygiene: sweat and time make a smell; a shower takes it away.
+    {
+        Body b;
+        check(b.smell() < 0.2f, "fresh: no smell", fmt("%.2f", b.smell()));
+        b.devCommand("unwashed 120");
+        check(b.smell() > 0.6f, "five days unwashed and sweaty: he reeks", fmt("%.2f", b.smell()));
+        b.use(ItemId::Shower);
+        check(b.smell() < 0.15f && b.takeWashed(), "a shower fixes it");
+    }
+
+    // A break left to heal on its own sets crooked and aches in the cold.
+    {
+        Body b;
+        b.devCommand("oldbreak leg");
+        Activity warm;
+        warm.temperature = 24.0f;
+        Activity cold;
+        cold.temperature = -8.0f;
+        cold.wet = true;
+        auto soak = [&](const Activity& a) {
+            for (int i = 0; i < int(2.0f * kSecondsPerGameHour * 60.0f); ++i)
+                b.step(a, 1.0f / 60.0f);
+            return b.oldInjuryAche();
+        };
+        const float w = soak(warm), c = soak(cold);
+        check(c > w + 0.3f && b.effects().limp > 0.2f, "the old break aches and limps in cold rain", fmt("warm %.2f, cold %.2f", w, c));
+        const std::string s = b.use(ItemId::Surgery);
+        check(b.oldInjuries().empty() && !b.grooming().scars.empty(), "surgery fixes it (and leaves a scar)", s);
+        int crooked = 0;
+        for (int k = 0; k < 20; ++k) {
+            Body u(uint64_t(k + 7));
+            u.devCommand("break leg"); // never set
+            live(u, 16);
+            crooked += u.oldInjuries().empty() ? 0 : 1;
+        }
+        check(crooked >= 8 && crooked <= 20, "most untreated breaks heal badly", fmt("%.0f of 20", crooked));
+        int setWell = 0;
+        for (int k = 0; k < 20; ++k) {
+            Body u(uint64_t(k + 7));
+            u.devCommand("break leg");
+            u.treat(true);
+            live(u, 16);
+            setWell += u.oldInjuries().empty() ? 1 : 0;
+        }
+        check(setWell == 20, "breaks set at the hospital heal straight");
+    }
+
+    // A black eye goes through a bruise's colours.
+    {
+        Body b;
+        b.devCommand("blackeye");
+        const Injury* eye = nullptr;
+        for (const Injury& i : b.injuries())
+            if (i.spot == BodySpot::Face)
+                eye = &i;
+        check(eye && bruiseStage(*eye) == BruiseStage::Fresh, "a fresh black eye is red");
+        b.passTime(24.0f * 2.0f, false);
+        for (const Injury& i : b.injuries())
+            if (i.spot == BodySpot::Face)
+                eye = &i;
+        check(eye && bruiseStage(*eye) == BruiseStage::Purple, "two days on: purple");
+    }
+
+    // Saving keeps the new parts too.
+    {
+        Body b;
+        b.use(ItemId::Haircut, findHairStyle("Buzz cut"));
+        b.devCommand("oldbreak arm");
+        b.devCommand("muscle 0.7");
+        b.devCommand("unwashed 30");
+        b.devCommand("blackeye");
+        std::ostringstream out;
+        b.save(out);
+        Body c;
+        std::istringstream in(out.str());
+        std::string line;
+        while (std::getline(in, line))
+            c.loadLine(line);
+        std::ostringstream again;
+        c.save(again);
+        check(out.str() == again.str() && c.oldInjuries().size() == 1 && std::fabs(c.muscle() - 0.7f) < 1e-3f &&
+                  std::string(hairStyleTable()[size_t(c.grooming().hairStyle)].name) == "Buzz cut",
+              "hair regions, old breaks, muscle and hygiene survive a save");
+        Body old;
+        old.loadLine("body groom 9 14 3 2");
+        check(old.grooming().topCm() > 10.0f && old.grooming().beardMm() == 14.0f, "an old one-length save still loads");
     }
 
     // Dev menu cheats.
@@ -414,11 +580,149 @@ int main()
         const BodySpot first = b.grooming().tattoos.front().spot;
         b.use(ItemId::TattooRemoval, int(first));
         check(b.grooming().tattoos.size() == 1 && b.grooming().tattoos.front().spot != first, "tattoo removal: gone in one visit");
-        for (int i = 0; i < 12; ++i)
-            b.use(ItemId::Tattoo, i % int(tattooDesigns().size()));
+        for (int i = 0; i < 40; ++i)
+            b.use(ItemId::Tattoo, i % 36);
         const size_t full = b.grooming().tattoos.size();
         const std::string said = b.use(ItemId::Tattoo, 2);
         check(b.grooming().tattoos.size() == full && b.grooming().tattoos.back().design == 2, "out of skin: the oldest is swapped for the new one", said);
+    }
+
+    // LB3 parlours: a spot and a size by order, fresh ink heals (and a swim can infect it), flash sets, saves.
+    {
+        const TattooOrder o = decodeTattooOption(tattooOption(findTattoo("Koi fish"), BodySpot::Back, InkSize::Large, 15));
+        check(o.design == findTattoo("Koi fish") && o.spot == BodySpot::Back && o.size == InkSize::Large && o.tilt == 15.0f,
+              "a parlour order packs design, spot, size and angle");
+        const TattooOrder old = decodeTattooOption(3);
+        check(old.design == 3 && old.spot == BodySpot::Count && old.size == InkSize::Medium, "old menu options still mean the next free spot");
+        check(tattooTable().size() >= 49, "40+ designs on the flash wall", fmt("%.0f", double(tattooTable().size())));
+        bool namesOk = true;
+        for (size_t i = 0; i < tattooTable().size(); ++i)
+            namesOk = namesOk && tattooDesigns()[i] == std::string(tattooTable()[i].name);
+        check(namesOk && std::string(tattooDesigns()[6]) == "Barbed wire band", "the first nine keep their ids (old saves)");
+        Body b;
+        std::string said = b.use(ItemId::Tattoo, tattooOption(findTattoo("Teardrop"), BodySpot::Back, InkSize::Small));
+        check(b.grooming().tattoos.empty() && said.find("won't sit right") != std::string::npos, "a teardrop only goes under the eye", said);
+        said = b.use(ItemId::Tattoo, tattooOption(findTattoo("HOLD"), BodySpot::LeftKnuckles, InkSize::Medium));
+        check(b.grooming().tattoos.size() == 1 && b.grooming().tattoos[0].spot == BodySpot::LeftKnuckles &&
+                  b.grooming().tattoos[0].fresh(), "knuckle letters go on the knuckles, fresh", said);
+        bool status = false;
+        for (const Status& st : b.statuses())
+            status = status || st.text.find("Fresh ink") != std::string::npos;
+        check(status, "fresh ink shows on the status list");
+        live(b, 4);
+        check(!b.grooming().tattoos[0].fresh(), "fresh ink heals in three days");
+        // A swim with fresh ink.
+        Body w(21);
+        w.use(ItemId::Tattoo, tattooOption(findTattoo("Swallow"), BodySpot::RightForearm, InkSize::Medium));
+        Activity swim;
+        swim.swimming = true;
+        swim.speed = 1.0f;
+        swim.wet = true;
+        for (int i = 0, n = int(3.0f * kSecondsPerGameHour * 30.0f); i < n; ++i)
+            w.step(swim, 1.0f / 30.0f);
+        check(w.sickness(SicknessKind::Infection) > 0.05f, "a long swim with fresh ink infects it",
+              fmt("%.2f", w.sickness(SicknessKind::Infection)));
+        // A flash set's pieces land where it says.
+        const FlashSet& sailor = flashSets()[0];
+        Body f;
+        for (const FlashSet::Piece& pc : sailor.pieces)
+            f.use(ItemId::Tattoo, tattooOption(findTattoo(pc.design), pc.spot, pc.size));
+        check(f.grooming().tattoos.size() == sailor.pieces.size() && flashSetPrice(sailor) > 0, "a flash set inks every piece",
+              fmt("%.0f pieces, $%.0f", double(f.grooming().tattoos.size()), double(flashSetPrice(sailor))));
+        bool fits = true;
+        for (const FlashSet& set : flashSets())
+            for (const FlashSet::Piece& pc : set.pieces)
+                fits = fits && findTattoo(pc.design) >= 0 && tattooFits(findTattoo(pc.design), pc.spot);
+        check(fits, "every flash set's pieces exist and fit their spots");
+        // Save round trip keeps size, angle and age.
+        Body s1;
+        s1.use(ItemId::Tattoo, tattooOption(findTattoo("Peony"), BodySpot::Ribs, InkSize::Large, -15));
+        std::ostringstream out;
+        s1.save(out);
+        Body s2;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            s2.loadLine(line);
+        const auto& t2 = s2.grooming().tattoos;
+        check(t2.size() == 1 && t2[0].spot == BodySpot::Ribs && t2[0].size == 2 && t2[0].tilt == -15.0f && t2[0].fresh(),
+              "saved ink comes back the same size, angle and freshness");
+        Body s3;
+        s3.loadLine("body tattoo 5 3");
+        check(s3.grooming().tattoos.size() == 1 && !s3.grooming().tattoos[0].fresh() && s3.grooming().tattoos[0].size == 1,
+              "an old save's tattoo loads healed and medium");
+    }
+
+    // LB4: piercings at the parlour, jewelry at the counter, healing, swaps, saves.
+    {
+        Body b;
+        std::string said = b.use(ItemId::Jewel, jewelOption(JewelPiece::Septum, JewelMetal::Gold));
+        check(b.grooming().jewels.empty() && said.find("goes through skin") != std::string::npos, "the jeweler won't pierce you", said);
+        said = b.use(ItemId::Piercing, jewelOption(JewelPiece::Septum, JewelMetal::Silver));
+        check(b.grooming().jewels.size() == 1 && b.grooming().jewels[0].fresh(), "a fresh septum piercing", said);
+        bool status = false;
+        for (const Status& st : b.statuses())
+            status = status || st.text.find("Fresh piercing") != std::string::npos;
+        check(status, "a fresh piercing shows on the status list");
+        live(b, 3);
+        check(!b.grooming().jewels[0].fresh(), "a piercing heals in two days");
+        said = b.use(ItemId::Piercing, jewelOption(JewelPiece::Septum, JewelMetal::Gold));
+        check(b.grooming().jewels.size() == 1 && b.grooming().jewels[0].metal == JewelMetal::Gold && !b.grooming().jewels[0].fresh() &&
+                  said.find("no needle") != std::string::npos,
+              "a healed hole takes new jewelry, no needle", said);
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::Watch, JewelMetal::Silver));
+        said = b.use(ItemId::TakeOff, jewelOption(JewelPiece::Watch, JewelMetal::Silver));
+        check(b.grooming().jewels.size() == 1 && b.grooming().stowed.size() == 1 && said.find("pocket") != std::string::npos,
+              "taking off a watch pockets it", said);
+        b.use(ItemId::Jewel, jewelOption(JewelPiece::CubanChain, JewelMetal::Gold));
+        std::ostringstream out;
+        b.save(out);
+        Body c;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            c.loadLine(line);
+        check(c.grooming().jewels.size() == 2 && c.grooming().stowed.size() == 1 && c.grooming().stowed[0].piece == JewelPiece::Watch,
+              "jewelry worn and pocketed comes back from a save", out.str().find("body jewelbox") != std::string::npos ? "ok" : "no line");
+        // A swim with a fresh piercing.
+        Body w(22);
+        w.use(ItemId::Piercing, jewelOption(JewelPiece::LipRing, JewelMetal::Black));
+        Activity swim;
+        swim.swimming = true;
+        swim.speed = 1.0f;
+        swim.wet = true;
+        for (int i = 0, n = int(3.0f * kSecondsPerGameHour * 30.0f); i < n; ++i)
+            w.step(swim, 1.0f / 30.0f);
+        check(w.sickness(SicknessKind::Infection) > 0.05f, "a long swim with a fresh piercing infects it",
+              fmt("%.2f", w.sickness(SicknessKind::Infection)));
+        bool prices = true;
+        for (int p = 0; p < kJewelPieces; ++p)
+            prices = prices && jewelPrice(JewelPiece(p), JewelMetal::Gold) > jewelPrice(JewelPiece(p), JewelMetal::Silver) &&
+                     jewelPrice(JewelPiece(p), JewelMetal::Silver) > jewelPrice(JewelPiece(p), JewelMetal::Black);
+        check(prices, "gold costs more than silver, silver more than black steel");
+    }
+
+    // LB2 barbers: hair colour from a bottle grows out from the roots and gets cut off; saves.
+    {
+        Body b;
+        b.grooming().hair.fill(8.0f);
+        std::string said = b.use(ItemId::HairDye, 2); // bleached blond
+        check(b.grooming().dye == 2 && b.grooming().dyeGrownCm == 0.0f, "bleached blond at the barber", said);
+        live(b, 3);
+        check(b.grooming().dyeGrownCm > 1.5f && b.grooming().dyeGrownCm < 2.2f, "his own colour grows in at the roots, about 0.6 cm a day",
+              fmt("%.2f", b.grooming().dyeGrownCm));
+        std::ostringstream out;
+        b.save(out);
+        Body c;
+        std::istringstream in(out.str());
+        for (std::string line; std::getline(in, line);)
+            c.loadLine(line);
+        check(c.grooming().dye == 2 && std::fabs(c.grooming().dyeGrownCm - b.grooming().dyeGrownCm) < 0.01f, "the dye and its roots come back from a save");
+        said = b.use(ItemId::Haircut, findHairStyle("Buzz cut"));
+        check(b.grooming().dye == 0, "a buzz cut takes the dyed ends off", said);
+        Body d;
+        d.grooming().hair.fill(0.1f);
+        said = d.use(ItemId::HairDye, 7);
+        check(d.grooming().dye == 0 && said.find("Nothing up there") != std::string::npos, "no colouring a shaved head", said);
+        check(hairDyeTable().size() >= 8 && hairDyeTable()[0].word[0] == 0, "eight or more colours, and his own");
     }
 
     // Every dev command is understood.

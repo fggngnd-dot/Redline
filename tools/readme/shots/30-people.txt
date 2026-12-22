@@ -3,3 +3,6 @@ teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople 
 people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7 --hour 12.5
 memorial-vigil | A vigil at a street memorial: candles, flowers, a photo and balloons where someone died | --hour 21 --memorial 3 --fly-at 2 --orbit 200 4.5 1.4
 funeral | A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died | --hour 11 --funeral 3
+teo-barber-locs | Teo after the barber: locs and a full beard, cut down in game from his own base grooms | --nopeople --notraffic --haircut Locs --beard Full_beard --player-cam 40 0.85 30 1.72 1.68 --hour 12.5
+teo-high-fade | A high fade with bleached blond ends: clippered sides show the scalp, the dye grows out from the roots | --nopeople --notraffic --haircut High_fade --dye Bleached_blond --player-cam 100 0.8 30 1.75 1.7 --hour 12.5
+teo-ink-gold | Parlour ink on his chest and arm, and a gold Cuban chain that swings as he moves | --nopeople --notraffic --outfit jeans,trainers --tattoo 2 2 --tattoo 5 5 --jewel 10 0 --player-cam 20 1.1 35 1.45 1.4 --hour 12.5

@@ -12,6 +12,7 @@
 #include "HumanBody.h"
 #include "HumanDetail.h"
 #include "Tattoos.h"
+#include "body/Ink.h"
 #include "CharacterGrime.h"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <cstdlib>
@@ -445,13 +446,82 @@ int main()
 
         // Tattoos: each spot finds skin (bare-chested), and clothes cover them.
         int placed = 0;
-        for (int sp = 0; sp < int(body::BodySpot::Count); ++sp) {
+        for (int sp = 0; sp < int(body::BodySpot::LeftForearm); ++sp) {
             const bool leg = sp == int(body::BodySpot::LeftLeg) || sp == int(body::BodySpot::RightLeg);
             const TattooMesh t = buildTattoos(bareBody, {{body::BodySpot(sp), 3}}, 7);
             if (!leg && t.tattoos == 1 && t.mesh.indices.size() >= 12)
                 ++placed;
         }
         check(placed == 8, "tattoos find their spots on bare skin (face, neck, chest, back, arms, hands)", placed);
+        // LB3: the parlours' new spots, the other atlas pages, size, angle, fresh ink and scars.
+        {
+            const std::array<int, 4> pages{7, 8, 9, 10};
+            using body::BodySpot;
+            int found = 0;
+            std::string missed;
+            for (BodySpot sp : {BodySpot::LeftForearm, BodySpot::RightForearm, BodySpot::Stomach, BodySpot::Ribs,
+                                BodySpot::Throat, BodySpot::BehindEar, BodySpot::LeftKnuckles, BodySpot::RightKnuckles}) {
+                const bool knuckles = sp == BodySpot::LeftKnuckles || sp == BodySpot::RightKnuckles;
+                const TattooMesh t = buildTattoos(bareBody, {{sp, knuckles ? body::findTattoo("HOLD") : body::findTattoo("Swallow")}}, pages);
+                if (t.tattoos == 1 && t.mesh.indices.size() >= 6)
+                    ++found;
+                else
+                    missed += std::string(" ") + body::bodySpotName(sp);
+            }
+            if (!missed.empty())
+                std::printf("    missed:%s\n", missed.c_str());
+            check(found == 8, "the new spots find skin (forearms, stomach, ribs, throat, behind the ear, knuckles)", found);
+            const TattooMesh word = buildTattoos(bareBody, {{BodySpot::LeftKnuckles, body::findTattoo("LOVE")}}, pages);
+            bool onPage = !word.empty();
+            for (const auto& v : word.mesh.vertices)
+                onPage = onPage && int(v.layer) == 8 && v.uv.y > 0.92f;
+            check(onPage, "knuckle words come from the word strip of their own atlas page", double(word.mesh.vertices.size()));
+            body::Tattoo med{BodySpot::Chest, body::findTattoo("Eagle and banner")};
+            body::Tattoo big = med;
+            big.size = 2;
+            const TattooMesh m1 = buildTattoos(bareBody, {med}, pages), m2 = buildTattoos(bareBody, {big}, pages);
+            check(m2.mesh.indices.size() > m1.mesh.indices.size() * 5 / 4, "a large piece covers more skin than a medium one",
+                  double(m2.mesh.indices.size()) / double(std::max<size_t>(1, m1.mesh.indices.size())));
+            body::Tattoo tilted = med;
+            tilted.tilt = 15.0f;
+            const TattooMesh m3 = buildTattoos(bareBody, {tilted}, pages);
+            float du = 0.0f;
+            for (size_t i = 0; i < std::min(m1.mesh.vertices.size(), m3.mesh.vertices.size()); ++i)
+                if (m1.source[i] == m3.source[i])
+                    du = std::max(du, std::abs(m1.mesh.vertices[i].uv.x - m3.mesh.vertices[i].uv.x));
+            check(du > 0.005f, "tilting a piece turns the design on the skin", du);
+            body::Grooming g;
+            g.tattoos.clear();
+            body::Tattoo fresh = med;
+            fresh.ageHours = 10.0f;
+            g.tattoos.push_back(fresh);
+            g.scars.push_back({BodySpot::LeftArm, body::ScarKind::Bullet, 1});
+            const std::vector<body::Tattoo> laid = inkOnSkin(g);
+            const TattooMesh all = buildTattoos(bareBody, laid, pages);
+            int redness = 0, scars = 0;
+            for (const auto& v : all.mesh.vertices) {
+                // Page 3, middle row: cell 6 the redness (u 0.5-0.75), cell 7 the bullet scar (u 0.75-1).
+                const float u = v.uv.x - std::floor(v.uv.x);
+                if (int(v.layer) != 10 || v.uv.y < 0.29f || v.uv.y > 0.64f)
+                    continue;
+                if (u > 0.48f && u < 0.76f && v.uv.x > 1.0f) // faded a step: u moved on a whole number
+                    ++redness;
+                if (u > 0.74f && v.uv.x < 1.0f)
+                    ++scars;
+            }
+            check(laid.size() == 3 && all.tattoos == 1 && redness > 0 && scars > 0,
+                  "fresh ink lays sore red skin under it, and scars show on the skin", double(all.mesh.vertices.size()));
+            fresh.ageHours = 1e6f;
+            g.tattoos[0] = fresh;
+            check(inkOnSkin(g).size() == 2, "healed ink loses its redness", double(inkOnSkin(g).size()));
+            float under = 1.0f, over = 0.0f;
+            for (size_t i = 0; i < all.mesh.vertices.size(); ++i)
+                if (int(all.mesh.vertices[i].layer) == 10 && all.mesh.vertices[i].uv.x > 1.0f)
+                    under = std::min(under, all.lift[i]);
+                else if (int(all.mesh.vertices[i].layer) != 10)
+                    over = std::max(over, all.lift[i]);
+            check(under < over, "the redness sits under the ink", under);
+        }
         const TattooMesh chestPiece = buildTattoos(bareBody, {{body::BodySpot::Chest, 0}}, 7);
         const TattooMesh underShirt = buildTattoos(dressedBody, {{body::BodySpot::Chest, 0}}, 7);
         check(underShirt.mesh.indices.size() < chestPiece.mesh.indices.size() / 4, "a shirt covers his chest piece",

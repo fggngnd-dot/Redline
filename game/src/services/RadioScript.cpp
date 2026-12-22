@@ -168,7 +168,7 @@ std::string describeSuspect(const SuspectDescription& d, float time, uint32_t se
 
     // Hair and face.
     std::vector<std::string> head;
-    for (Trait t : {Trait::Hair, Trait::FacialHair})
+    for (Trait t : {Trait::Hair, Trait::FacialHair, Trait::Marks})
         if (const std::string h = detail(d, t, time); !h.empty())
             head.push_back(h);
     if (!head.empty())

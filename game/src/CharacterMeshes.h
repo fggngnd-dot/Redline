@@ -64,6 +64,11 @@ struct CharacterLook {
     // build_groom.py) when it has one; false: hair grown at run time from
     // hairLength (a new cut at the barber).
     bool groom = true;
+    // With the pack's groom: another of its base grooms in place of its own
+    // ("sweptback", "curls", "locs"... see CharacterPack::grooms), empty for its own;
+    // and its beard cards ("beard"), empty for none (the face bake's stubble only).
+    std::string hairGroom;
+    std::string beardGroom;
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,

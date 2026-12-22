@@ -122,6 +122,17 @@ const std::array<ItemInfo, kItemCount> kItems{{
      "Your tongue is three colours now."},
     {ItemId::StreetWiser, "StreetWiser (this week's issue)", 3, K::Service, 0, 0, 0, 2, kNone, 0, 0.0f, -6, 0,
      "\"God bless, have a good one.\" Half the price goes to the vendor."},
+    {ItemId::Shower, "Hot shower", 0, K::Service, 0, 0, 3, 4, kNone, 0, 0.0f, -6, 0,
+     "Hot water, cheap soap. You feel human again."},
+    {ItemId::Surgery, "Orthopaedic surgery on an old break", 6500, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, 5, 0,
+     "Plates, screws and a week of physio squeezed into a day. It finally feels right."},
+    {ItemId::Piercing, "Piercing", 70, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, 3, 0,
+     "A quick sting. Salt-water soaks twice a day, and keep it out of the lake."},
+    {ItemId::Jewel, "Jewelry", 300, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, -2, 0,
+     "Boxed, then straight on."},
+    {ItemId::TakeOff, "Take it off", 0, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, 0, 0, ""},
+    {ItemId::HairDye, "Hair colour", 60, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, -2, 0,
+     "Foils, forty minutes under the dryer, a rinse. Take a look."},
 }};
 
 } // namespace

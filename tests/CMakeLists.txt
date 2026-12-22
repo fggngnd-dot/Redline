@@ -32,6 +32,9 @@ target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 # fitness and weight, the experimental vial, saving.
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
+# How Teo looks to people and the police: marks, cover, masks, respect, fear.
+add_executable(RedlineLooksChecks LooksChecks.cpp)
+target_link_libraries(RedlineLooksChecks PRIVATE RedlineGame)
 
 # Animation foundation: the 52-bone skeleton, hand grips, layers and masks,
 # additive poses, inertialization and two-bone IK.
@@ -185,6 +188,16 @@ target_link_libraries(RedlineBikeChecks PRIVATE RedlineGame)
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
 target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
+
+# Piercings and jewelry with physics (LB4): chains hang, swing and settle on
+# Teo without stretching or going through him; hoops, watch, rings, bracelet.
+add_executable(RedlineJewelryChecks JewelryChecks.cpp)
+target_link_libraries(RedlineJewelryChecks PRIVATE RedlineGame)
+
+# Barbers (LB2): Teo's groom cut region by region at run time (a fade takes the
+# sides off, clippers show the scalp), and grown back to exactly as built.
+add_executable(RedlineBarberChecks BarberChecks.cpp)
+target_link_libraries(RedlineBarberChecks PRIVATE RedlineGame)
 
 # Street dice: the rules and the money, the odds of thrown dice over thousands of
 # real throws (fair and loaded), finding a spot, a whole game joined, shot and

@@ -112,6 +112,91 @@ bool readText(const std::string& relative, std::string& out)
     return true;
 }
 
+// A family groom (tools/characters/build_groom.py write_groom): little-endian binary,
+// "RLG1", counts, built lengths, a position origin and step, the cards, then the
+// vertices packed small (14 bytes each). Triangles are implied by each card's rows and columns.
+bool readGroom(const std::string& data, PackGroom& g)
+{
+    size_t at = 0;
+    auto take = [&](void* dst, size_t n) {
+        if (at + n > data.size())
+            return false;
+        std::memcpy(dst, data.data() + at, n);
+        at += n;
+        return true;
+    };
+    char magic[4];
+    uint32_t cards = 0, verts = 0;
+    float origin[3], step = 0.0f;
+    if (!take(magic, 4) || std::memcmp(magic, "RLG1", 4) != 0 || !take(&cards, 4) || !take(&verts, 4) ||
+        !take(g.built.data(), 24) || !take(origin, 12) || !take(&step, 4))
+        return false;
+    if (cards == 0 || verts == 0 || verts > 4000000u || cards > verts)
+        return false;
+    struct Head {
+        uint16_t rows;
+        uint8_t across, flags, kind, region;
+        uint16_t pad;
+        int32_t anchor;
+    };
+    static_assert(sizeof(Head) == 12, "groom card header is 12 bytes");
+    std::vector<Head> heads(cards);
+    if (!take(heads.data(), heads.size() * sizeof(Head)))
+        return false;
+    struct Packed {
+        int16_t p[3];
+        int8_t n[3];
+        uint8_t pad;
+        uint16_t uv[2];
+    };
+    static_assert(sizeof(Packed) == 14, "groom vertex is 14 bytes");
+    std::vector<Packed> packed(verts);
+    if (!take(packed.data(), packed.size() * sizeof(Packed)))
+        return false;
+    g.hair.reserve(verts);
+    g.cards.reserve(cards);
+    uint32_t v = 0;
+    for (const Head& h : heads) {
+        const uint32_t n = uint32_t(h.rows) * h.across;
+        if (h.rows < 2 || h.across < 2 || v + n > verts)
+            return false;
+        HairCard c;
+        c.first = v;
+        c.rows = h.rows;
+        c.across = h.across;
+        c.kind = h.kind;
+        c.region = h.region;
+        c.closed = (h.flags & 2u) != 0;
+        for (uint32_t k = 0; k < n; ++k) {
+            const Packed& q = packed[v + k];
+            HairCardVertex hv;
+            hv.position = glm::vec3(origin[0], origin[1], origin[2]) + glm::vec3(q.p[0], q.p[1], q.p[2]) * step;
+            const glm::vec3 nn(q.n[0], q.n[1], q.n[2]);
+            hv.normal = glm::dot(nn, nn) > 0.0f ? glm::normalize(nn) : glm::vec3(0.0f, 1.0f, 0.0f);
+            hv.uv = glm::vec2(q.uv[0], q.uv[1]) / 65535.0f;
+            hv.kind = h.kind;
+            hv.anchor = h.anchor;
+            g.hair.push_back(hv);
+        }
+        const uint32_t cols = c.closed ? h.across : h.across - 1u;
+        for (uint32_t r = 0; r + 1 < h.rows; ++r)
+            for (uint32_t a = 0; a < cols; ++a) {
+                const uint32_t b = (a + 1) % h.across;
+                const uint32_t i0 = v + r * h.across + a, i1 = v + r * h.across + b;
+                const uint32_t j0 = i0 + h.across, j1 = i1 + h.across;
+                g.triangles.push_back({i0, j0, i1});
+                g.triangles.push_back({i1, j0, j1});
+                if ((h.flags & 1u) || !c.closed) { // flat cards are seen from both sides (curls turn them over)
+                    g.triangles.push_back({i0, i1, j0});
+                    g.triangles.push_back({i1, j1, j0});
+                }
+            }
+        g.cards.push_back(c);
+        v += n;
+    }
+    return v == verts;
+}
+
 bool loadBase(BaseMesh& m, std::string& skel)
 {
     std::string obj;
@@ -894,6 +979,19 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                         pack.hairTriangles.push_back(t);
                 }
             }
+        } else if (key == "groom") {
+            PackGroom g;
+            std::string file, data;
+            ls >> g.family >> file;
+            if (g.family.empty() || !readText(dir + file, data)) {
+                redline::log::warn("Character pack " + name + ": groom " + file + " missing");
+                continue;
+            }
+            if (!readGroom(data, g)) {
+                redline::log::warn("Character pack " + name + ": groom " + file + " is damaged");
+                continue;
+            }
+            pack.grooms.push_back(std::move(g));
         } else if (key == "hairtex") {
             std::string albedo, normal, arm;
             ls >> albedo >> normal >> arm;
@@ -961,6 +1059,20 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
         pack.hair.clear();
         pack.hairTriangles.clear();
     }
+    // The pack's own groom card by card: vertex pairs from a root pair (v 0) to the tip.
+    for (size_t i = 0; i + 1 < pack.hair.size();) {
+        size_t j = i + 2;
+        while (j + 1 < pack.hair.size() && pack.hair[j].uv.y > 0.0f && pack.hair[j].kind == pack.hair[i].kind)
+            j += 2;
+        HairCard c;
+        c.first = uint32_t(i);
+        c.rows = uint16_t(std::min<size_t>((j - i) / 2, 65535));
+        c.kind = uint8_t(std::clamp(pack.hair[i].kind, 0, 255));
+        pack.hairCards.push_back(c);
+        i = j;
+    }
+    if (!pack.grooms.empty() && pack.hairLayer < 0)
+        pack.grooms.clear(); // no strand atlas to draw them with
     std::string probe;
     if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
         redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
@@ -969,7 +1081,8 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
     redline::log::info("Character pack " + name + ": " + std::to_string(1 + pack.headLayers.size() + (pack.faceLayer >= 0)) +
                        " skin layers, " + std::to_string(pack.faceUV.size()) + " faces on the face layer, " +
                        std::to_string(pack.garments.size()) + " garments, " + std::to_string(pack.expressions.size()) +
-                       " expression units, " + std::to_string(pack.hairTriangles.size()) + " hair card triangles");
+                       " expression units, " + std::to_string(pack.hairTriangles.size()) + " hair card triangles, " +
+                       std::to_string(pack.grooms.size()) + " family grooms");
     g_packs.push_back(std::move(pack));
 }
 
@@ -995,7 +1108,8 @@ void registerHumanTextures(redline::TextureLibrary& lib)
 {
     const auto t0 = std::chrono::steady_clock::now();
     g_textures.hair = lib.add(hairAtlas());
-    g_textures.tattoos = tattooLayer(lib);
+    g_textures.tattooPages = tattooLayers(lib);
+    g_textures.tattoos = g_textures.tattooPages[0];
     SkinBake bake;
     if (!bakeSkin(bake)) {
         redline::log::warn("Skin textures not baked: assets/human/ files missing (re-run CMake configure)");

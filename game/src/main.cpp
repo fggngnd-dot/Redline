@@ -68,6 +68,11 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "camera/CameraHandoff.h"
+#include "hud/DeathScreen.h"
+#include "hud/WeaponGrid.h"
+#include "hud/Popups.h"
+#include "hud/ScreenMoments.h"
 #include "bikes/BikeAudio.h"
 #include "bikes/BikeMeshes.h"
 #include "water/BoatAudio.h"
@@ -130,6 +135,8 @@
 #include "FaceSim.h"
 #include "CharacterGrime.h"
 #include "Tattoos.h"
+#include "looks/JewelryRig.h"
+#include "looks/GroomCut.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -389,7 +396,8 @@ bool writeRadioDemo(const std::string& path)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --grime-look L             Teo soaked, sweaty, dirty or bloodied at once: wet, rain, sweat, dirt, mud, blood, beaten, all
 //   --outfit a,b,c             what Teo wears from his pack (tee, jeans, bomber, trainers)
-//   --tattoo D S               ink on Teo (repeatable): design D (0-8, body::tattooDesigns), spot S (0-9, body::BodySpot)
+//   --tattoo D S               ink on Teo (repeatable): design D (0-50, body::tattooTable), spot S (0-19, body::BodySpot)
+//   --jewel P M                jewelry on Teo (repeatable): piece P (0-16, body::JewelPiece), metal M (0 gold, 1 silver, 2 black)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
@@ -492,6 +500,9 @@ bool writeRadioDemo(const std::string& path)
 //   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
 //   --dummies                  stand a row of range dummies ahead at the start
 //   --wheel-at N               open the weapon wheel from frame N (for screenshots)
+//   --icon-sheet               every weapon-grid pictogram on one sheet (art check)
+//   --grid-at F [SLOT] [TAB]   hold the weapon grid open from frame F, pointing at SLOT (0 handguns, clockwise
+//                              to 7 throwables), TAB 1 = ITEMS; gives every weapon and a few pocket items first
 //   --vehicle-menu F PAGE TILE the vehicle menu open from frame F on a page (0 radio, 1 vehicle, 2 drive), tile picked
 //   --vehicle-command F NAME   work a car switch at frame F (signal_left, hazards, lights, high_beams, windows...; repeat)
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
@@ -587,12 +598,17 @@ bool writeRadioDemo(const std::string& path)
 //   --map-view X Z PX          with --map-at: centre the map on world X Z at PX pixels per metre
 //   --map-cursor X Y           the map's cursor at these screen pixels (screenshots)
 //   --waypoint X Z             start with a waypoint here (world metres)
+//   --popup-demo F             at frame F: pop-up samples (a workout toast with its ring, a hunger toast,
+//                              "Engine damaged") and a hard-landing flash (hud/Popups.h, hud/ScreenMoments.h)
+//   --die-at F                 at frame F Teo's health runs out: the death screen (hud/DeathScreen.h)
 //   --hud-demo                 the HUD's test pattern: police glow behind you, a caller to your right,
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
+    long popupDemo = -1; // --popup-demo F
+    long dieAt = -1;     // --die-at F
     bool minimap3d = false;
     bool hasCamera = false;
     float cam[5] = {};
@@ -804,6 +820,10 @@ struct Options {
     bool bodyPanel = false;   // --body-panel: the body / pocket panel open
     bool nobody = false;      // --nobody: no body simulation
     long wheelAt = -1;
+    long gridAt = -1;   // --grid-at F SLOT TAB
+    bool iconSheet = false; // --icon-sheet
+    int gridSlot = 6;
+    int gridTab = 0;
     // --vehicle-menu F PAGE TILE: the vehicle menu open from frame F (page 0 radio, 1 vehicle, 2 drive) on a tile.
     long vehicleMenuAt = -1;
     int vehicleMenuPage = 1, vehicleMenuTile = 0;
@@ -840,6 +860,8 @@ struct Options {
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
     std::string grimeLook;      // --grime-look wet|rain|sweat|dirt|mud|blood|beaten|all: show him soaked, sweaty, dirty, bloodied
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
+    std::string haircut, beard, dye; // --haircut NAME / --beard NAME / --dye NAME: a barber's work (body/Style.h), for shots
+    std::vector<std::pair<int, int>> jewels;  // --jewel PIECE METAL (repeatable): jewelry on him (body::JewelPiece, body::JewelMetal)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
@@ -1272,6 +1294,10 @@ Options parseOptions(int argc, char** argv)
                 v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--hud-demo")) {
             o.hudDemo = true;
+        } else if (!std::strcmp(argv[i], "--die-at") && i + 1 < argc) {
+            o.dieAt = std::atol(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--popup-demo") && i + 1 < argc) {
+            o.popupDemo = std::atol(argv[++i]);
         } else if (!std::strcmp(argv[i], "--minimap-3d")) {
             o.minimap3d = true;
         } else if (!std::strcmp(argv[i], "--waypoint") && i + 2 < argc) {
@@ -1394,6 +1420,14 @@ Options parseOptions(int argc, char** argv)
             o.vehicleCommands.emplace_back(at, argv[++i]);
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--icon-sheet")) {
+            o.iconSheet = true;
+        } else if (!std::strcmp(argv[i], "--grid-at") && i + 1 < argc) {
+            o.gridAt = std::strtol(argv[++i], nullptr, 10);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.gridSlot = int(std::strtol(argv[++i], nullptr, 10));
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.gridTab = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--shove-at") && i + 2 < argc) {
             o.shoveAt = std::strtol(argv[++i], nullptr, 10);
             o.shoveStrength = std::strtof(argv[++i], nullptr);
@@ -1534,6 +1568,15 @@ Options parseOptions(int argc, char** argv)
             o.outfit = argv[++i];
         } else if (!std::strcmp(argv[i], "--grime-look") && i + 1 < argc) {
             o.grimeLook = argv[++i];
+        } else if (!std::strcmp(argv[i], "--haircut") && i + 1 < argc) {
+            o.haircut = argv[++i];
+        } else if (!std::strcmp(argv[i], "--dye") && i + 1 < argc) {
+            o.dye = argv[++i];
+        } else if (!std::strcmp(argv[i], "--beard") && i + 1 < argc) {
+            o.beard = argv[++i];
+        } else if (!std::strcmp(argv[i], "--jewel") && i + 2 < argc) {
+            const int piece = int(std::strtol(argv[++i], nullptr, 10));
+            o.jewels.push_back({piece, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--tattoo") && i + 2 < argc) {
             const int design = int(std::strtol(argv[++i], nullptr, 10));
             o.tattoos.push_back({design, int(std::strtol(argv[++i], nullptr, 10))});
@@ -2302,6 +2345,8 @@ int run(int argc, char** argv)
     sandbox::ClothRig playerClothRig; // the loose parts of his garments (ClothSim.h)
     sandbox::ClothState playerCloth;
     sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
+    sandbox::GroomCut playerGroomCut; // his groom's cards and scalp, for the barber (looks/GroomCut.h)
+    sandbox::GroomCutState playerGroomCutState;
     sandbox::FaceState playerFace;
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
@@ -2316,6 +2361,8 @@ int run(int argc, char** argv)
     sandbox::CharacterGrime playerGrime;   // rain, sweat, dirt and blood on him (C6)
     sandbox::TattooMesh playerTattoos;      // his ink, riding on his skin
     std::unique_ptr<redline::Mesh> tattooMesh;
+    sandbox::JewelryRig playerJewelry;      // his piercings and jewelry, with their physics (looks/JewelryRig.h)
+    std::unique_ptr<redline::Mesh> jewelryMesh;
     bool playerWasDown = false;
     bool grimeForced = false;
     float shelterTimer = 0.0f;
@@ -2381,21 +2428,55 @@ int run(int argc, char** argv)
         playerWasDown = pl.stayDown;
         return gi;
     };
-    // His tattoos: the body's (the parlour's work) plus any --tattoo.
+    // His tattoos: the body's (the parlour's work, his scars, fresh ink's sore skin) plus any --tattoo.
     auto wornTattoos = [&]() {
-        std::vector<sandbox::body::Tattoo> t = sim.body().grooming().tattoos;
+        std::vector<sandbox::body::Tattoo> t = sandbox::inkOnSkin(sim.body().grooming());
         for (const auto& [design, spot] : opt.tattoos)
             t.push_back({sandbox::body::BodySpot(std::clamp(spot, 0, int(sandbox::body::BodySpot::Count) - 1)), design});
         return t;
     };
     auto sameTattoos = [](const std::vector<sandbox::body::Tattoo>& a, const std::vector<sandbox::body::Tattoo>& b) {
-        if (a.size() != b.size())
-            return false;
-        for (size_t i = 0; i < a.size(); ++i)
-            if (a[i].spot != b[i].spot || a[i].design != b[i].design)
-                return false;
-        return true;
+        return sandbox::sameInk(a, b);
     };
+    // His piercings and jewelry: the body's plus any --jewel (pieces sharing a place: the last wins).
+    auto wornJewels = [&]() {
+        std::vector<sandbox::body::Jewel> j = sim.body().grooming().jewels;
+        for (const auto& [piece, metal] : opt.jewels) {
+            const auto p = sandbox::body::JewelPiece(std::clamp(piece, 0, sandbox::body::kJewelPieces - 1));
+            const int slot = sandbox::body::jewelDef(p).slot;
+            j.erase(std::remove_if(j.begin(), j.end(), [&](const sandbox::body::Jewel& w) { return sandbox::body::jewelDef(w.piece).slot == slot; }),
+                    j.end());
+            j.push_back({p, sandbox::body::JewelMetal(std::clamp(metal, 0, 2)), 1e6f});
+        }
+        return j;
+    };
+    // --haircut / --beard / --dye: as if he'd just come out of the barber's chair (grown long enough
+    // first). Again after a save loads or a new game starts (they reset his body).
+    auto applyGroomFlags = [&]() {
+        if (opt.haircut.empty() && opt.beard.empty() && opt.dye.empty())
+            return;
+        auto& g = sim.body().grooming();
+        // Names as on the menu; underscores for spaces (shot lists split on spaces): --haircut High_fade.
+        auto spaced = [](std::string n) {
+            std::replace(n.begin(), n.end(), '_', ' ');
+            return n;
+        };
+        if (const int h = sandbox::body::findHairStyle(spaced(opt.haircut)); h >= 0) {
+            g.hair.fill(40.0f);
+            sandbox::body::cutTo(g.hair, sandbox::body::hairStyleTable()[size_t(h)]);
+            g.hairStyle = h;
+        }
+        if (!opt.dye.empty())
+            for (size_t d = 0; d < sandbox::body::hairDyeTable().size(); ++d)
+                if (spaced(opt.dye) == sandbox::body::hairDyeTable()[d].name)
+                    g.dye = int(d);
+        if (const int b = sandbox::body::findBeardStyle(spaced(opt.beard)); b >= 0) {
+            g.beard.fill(200.0f);
+            sandbox::body::trimTo(g.beard, sandbox::body::beardStyleTable()[size_t(b)]);
+            g.beardStyle = b;
+        }
+    };
+    applyGroomFlags();
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
         look.pack.clear();
@@ -2417,10 +2498,22 @@ int run(int argc, char** argv)
         }
         sim.setPlayerLook(look);
     }
+    // Which of his pack's base grooms his hair style is drawn with, and whether
+    // there's enough beard for beard cards (looks LB2). A new family means a new body.
+    auto groomLook = [&](sandbox::CharacterLook look) {
+        const auto& g = sim.body().grooming();
+        look.hairGroom = sandbox::body::groomFamilyFor(g.hairStyle);
+        float beardMm = 0.0f;
+        for (float b : g.beard)
+            beardMm = std::max(beardMm, b);
+        look.beardGroom = beardMm >= 3.0f ? "beard" : "";
+        return look;
+    };
+    sim.setPlayerLook(groomLook(sim.playerLook()));
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
-                                   &playerClothRig, &playerFaceRig)) {
+                                   &playerClothRig, &playerFaceRig, &playerGroomCut)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             playerGrime.bind(humanSkin);
             char msg[128];
@@ -2621,6 +2714,16 @@ int run(int argc, char** argv)
     // The main HUD: health/stamina/focus bars, stars and cash, compass, edge glows, damage arrows.
     sandbox::hud::Hud mainHud;
     mainHud.loadFont();
+    // Pop-ups: street / district / water pills, the satnav's next turn, the vehicle card, toasts (hud/Popups.h).
+    sandbox::hud::PopupView popups;
+    popups.loadFont();
+    float popupsClock = -1.0f;   // real seconds, last frame
+    float waterAge = 10.0f;      // seconds since the water's name was looked up
+    std::string waterHere;
+    float lastCarDamage = 0.0f;  // for "Engine damaged"
+    uint32_t lastDamageCar = 0;
+    int lastPopupStars = 0;
+    std::vector<std::string> lastNeeds; // body statuses last frame (hunger / tiredness toasts)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
@@ -2635,6 +2738,9 @@ int run(int argc, char** argv)
     sandbox::story::StoryState story;
     std::unique_ptr<sandbox::story::MissionSystem> missions;
     sandbox::story::MissionView missionView;
+    // One subtitle stack for everything said (ui/Captions.h): missions, the police radio, shouts.
+    missionView.captions = &frontEnd.captions();
+    fightView.captions = &frontEnd.captions();
     missionView.loadFonts();
     sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
     // TV reporters on the air near you (city/NewsCrews.cpp): the same voices, louder the closer you stand.
@@ -2776,6 +2882,7 @@ int run(int argc, char** argv)
             places->load(places->savePath);
             sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
+        applyGroomFlags();
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
         sim.beforePhysicsStep = nullptr;
@@ -2865,6 +2972,8 @@ int run(int argc, char** argv)
     };
     hookMissions();
     sandbox::ServiceView serviceView;
+    serviceView.drawSubtitles = false; // (the shared subtitle stack has them)
+    serviceView.banners = false;       // (the death screen says it, in our own words)
     sandbox::city::CityView cityView;
     sandbox::investigation::SceneView sceneView;
     sandbox::dice::DiceView diceView;
@@ -2935,6 +3044,24 @@ int run(int argc, char** argv)
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
+    // Getting in and out: the view blends between the shoulder and the chase camera (camera/CameraHandoff.h).
+    sandbox::cam::CameraHandoff handoff;
+    // Hard landings: one blown-out teal frame settling over 1.2 s (hud/ScreenMoments.h).
+    sandbox::hud::ScreenMoments moments;
+    sandbox::hud::LandingDetector footLanding, carLanding;
+    footLanding.threshold = 9.0f; // about a 4 m drop (a jump off a wall doesn't flash)
+    carLanding.threshold = 5.5f;  // about a 1.5 m drop off a crest
+    bool landingInCar = false;
+    // Killed or arrested: the cut, the slow motion, the red and grey, our own word (hud/DeathScreen.h).
+    sandbox::hud::DeathScreen death;
+    death.loadFonts();
+    // The weapon grid (hud/WeaponGrid.h) replaces the old ring on Tab.
+    sandbox::hud::WeaponGrid weaponGrid;
+    weaponGrid.loadFonts();
+    combatView.externalWheel = true;
+    std::vector<sandbox::hud::GearEntry> gridGear;   // Teo's equipment (gear::GearKit::wheelEntries() once it lands)
+    std::vector<sandbox::hud::ItemEntry> gridItems;  // pocket items, refreshed each frame
+    bool wasDown = false, wasCuffed = false;
     sandbox::CinematicCamera cinema; // cutscene and scripted shots (mission `shot` steps)
     sandbox::CameraTrauma trauma;    // shake from blasts, collapses, crashes (every camera)
     sandbox::ActionBeats beats;      // short cinematic angles on big moments
@@ -4778,8 +4905,8 @@ int run(int argc, char** argv)
         // closes it. (M also browses furniture while decorating a home.)
         {
             using redline::input::key;
-            const bool mapKey = frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating() &&
-                                 !towerKeysTaken();
+            const bool mapKey = (frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating() &&
+                                 !towerKeysTaken()) || frontEnd.takeOpenMap(); // (or MAP on the pause menu)
             if (mapUi->isOpen()) {
                 if (mapKey || window.rawPressed(key(redline::Key::Escape)) || !frontEnd.playing()) {
                     mapUi->close();
@@ -5407,7 +5534,60 @@ int run(int argc, char** argv)
             const bool chasingNow = !flying && (driving || boating || biking);
             const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
             const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
+            // The weapon grid first: while it's up the weapons read nothing else.
+            sandbox::hud::WeaponGrid::Result gridPick;
+            {
+                if (opt.gridAt >= 0 && long(frame) == opt.gridAt - 1) {
+                    for (int w = 1; w < sandbox::combat::kWeaponCount; ++w)
+                        sim.combat().give(sandbox::combat::WeaponId(w), sandbox::combat::weaponInfo(sandbox::combat::WeaponId(w)).startAmmo);
+                    sim.body().stock(sandbox::body::ItemId::Bandage, 3);
+                    sim.body().stock(sandbox::body::ItemId::Painkillers, 2);
+                    sim.body().stock(sandbox::body::ItemId::Cigarettes, 20);
+                    sim.body().stock(sandbox::body::ItemId::ColdMedicine, 1);
+                    sim.body().stock(sandbox::body::ItemId::NicotinePatch, 4);
+                }
+                gridItems.clear();
+                for (const sandbox::body::ItemId it : sim.body().pocketItems())
+                    gridItems.push_back({int(it), sandbox::body::itemInfo(it).name, sim.body().pocketCount(it)});
+                const bool gridAllowed = !flying && !sim.inExcavator() && frontEnd.playing() && !mapOpen && !death.active() && !emoteWheel.open() &&
+                                         sim.player().state() != sandbox::Player::State::Ragdoll;
+                const bool scripted = opt.gridAt >= 0 && frame >= opt.gridAt;
+                sandbox::hud::WeaponGrid::Input gi;
+                gi.held = gridAllowed && (window.isKeyDown(redline::Key::Tab) || scripted);
+                gi.mouse = window.mouseDelta();
+                if (window.gamepadConnected())
+                    gi.stick = window.padStick(true);
+                if (scripted) {
+                    const float ang = float(opt.gridSlot) * 3.14159265f / 4.0f;
+                    gi.stick = glm::vec2(std::sin(ang), -std::cos(ang));
+                    gi.switchTab = long(frame) == opt.gridAt + 1 && opt.gridTab == 1;
+                }
+                const float scroll = window.scrollDelta();
+                gi.cycle = (window.wasKeyPressed(redline::Key::E) || scroll < 0.0f) ? 1
+                           : (window.wasKeyPressed(redline::Key::Q) || scroll > 0.0f) ? -1 : 0;
+                gi.switchTab = gi.switchTab || window.wasMousePressed(redline::MouseButton::Right);
+                gi.click = window.wasMousePressed(redline::MouseButton::Left);
+                gi.drop = window.wasKeyPressed(redline::Key::X);
+                const float gridDt = std::clamp(rawDt, 0.0f, 0.25f);
+                gridPick = weaponGrid.update(gi, sandbox::hud::handsOf(sim.combat()), gridGear, gridItems, gridDt);
+                combatView.gridOpen = weaponGrid.open();
+            }
             in.combat = combatView.readInput(window, sim.combat(), !flying && !driving && !sim.inExcavator(), !flying && driving, camPos, camDir);
+            if (gridPick.selectWeapon >= 0)
+                in.combat.select = gridPick.selectWeapon;
+            if (gridPick.useItem >= 0) {
+                const std::string said = sim.body().usePocket(sandbox::body::ItemId(gridPick.useItem));
+                if (!said.empty())
+                    popups.toasts.toast(sandbox::hud::ToastIcon::Health, sandbox::body::itemInfo(sandbox::body::ItemId(gridPick.useItem)).name, said);
+            }
+            if (gridPick.dropWeapon > 0 && !driving) {
+                // Thrown down a step ahead: it lands as a pickup anyone can grab.
+                const auto id = sandbox::combat::WeaponId(gridPick.dropWeapon);
+                const int rounds = sim.combat().take(id);
+                const glm::vec3 fwd = glm::normalize(glm::vec3(camDir.x, 0.0f, camDir.z) + glm::vec3(1e-4f, 0.0f, 0.0f));
+                sim.fight().dropWeapon(uint8_t(id), rounds, sim.player().feet() + glm::vec3(0.0f, 1.0f, 0.0f) + fwd * 0.4f,
+                                       fwd * 1.6f + glm::vec3(0.0f, 1.2f, 0.0f));
+            }
             if (opt.aim)
                 in.combat.aim = true;
             // The vehicle menu has the mouse and Q / E while it's open; in a vehicle the D-pad's
@@ -6359,8 +6539,11 @@ int run(int argc, char** argv)
         if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
             speed *= 0.4f;
         speed *= beats.timeScale(); // an action beat's moment of slow motion
+        speed *= death.timeScale(); // the death sequence's quarter speed
+        if (long(frame) == opt.dieAt)
+            sim.changeHealth(-1000.0f);
         if (!paused && !mapOpen) {
-            const float step = dt * wheelSlow * speed;
+            const float step = dt * wheelSlow * weaponGrid.timeScale() * speed; // the weapon grid eases to a tenth on its own
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
             {
                 // The automatic headlights' sensor: how light it is, and whether it's pouring.
@@ -6710,8 +6893,14 @@ int run(int argc, char** argv)
             const glm::quat level = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0));
             const uint32_t chaseId = 0x80000000u | boat->id;
             if (chaseCar != chaseId || jumped) {
+                const sandbox::cam::CameraPose was{follow.position(), follow.forward(), follow.currentFov()};
+                const bool boarded = chaseCar == 0 && !jumped;
                 chase.snapBehind(pos, level, {d.hull.length * 1.15f, d.hull.depth + 1.0f});
                 chaseCar = chaseId;
+                if (boarded)
+                    handoff.begin(was, pos, sandbox::cam::CameraHandoff::kEnterSeconds);
+                else
+                    handoff.cancel();
             }
             chase.update(window, paused ? 0.0f : dt, pos + glm::vec3(0.0f, 0.4f, 0.0f), level, boat->velocity,
                          {d.hull.length * 1.15f, d.hull.depth + 1.0f}, sim.physics());
@@ -6744,8 +6933,15 @@ int run(int argc, char** argv)
             if (jumped)
                 streamer.preload(pos, 400.0f);
             if (chaseCar != car->id || jumped) {
+                // Just got in: rise and pull back from the shoulder to the chase view (no cut).
+                const sandbox::cam::CameraPose was{follow.position(), follow.forward(), follow.currentFov()};
+                const bool gotIn = chaseCar == 0 && !jumped;
                 chase.snapBehind(pos, rot, {d.length, d.roofHeight});
                 chaseCar = car->id;
+                if (gotIn)
+                    handoff.begin(was, pos, sandbox::cam::CameraHandoff::kEnterSeconds);
+                else
+                    handoff.cancel();
             }
             chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
                          sim.physics());
@@ -6757,11 +6953,13 @@ int run(int argc, char** argv)
             }
             lastFollowed = sim.player().feet();
             if (chaseCar != 0) {
-                // Just got out: carry on looking the same way.
+                // Just got out: carry on looking the same way, easing down from the chase view.
+                const sandbox::cam::CameraPose was{chase.position(), chase.forward(), chase.currentFov()};
                 follow.yaw = chase.yaw;
                 follow.pitch = -10.0f;
                 follow.snapTo(sim.player().focus());
                 chaseCar = 0;
+                handoff.begin(was, sim.player().focus(), sandbox::cam::CameraHandoff::kExitSeconds);
             }
             // Follow the drawn (smoothed) body, not the last physics step.
             const auto& bones = sim.playerBones();
@@ -6910,8 +7108,42 @@ int run(int argc, char** argv)
                 phoneLensAt = phoneCamera.position;
             }
         }
-        const glm::vec3 playPos = exNow ? exCamera.position : phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = exNow ? exCamera.forward() : phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        glm::vec3 playPos = exNow ? exCamera.position : phoneCamNow ? phoneCamera.position : diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        glm::vec3 playFwd = exNow ? exCamera.forward() : phoneCamNow ? phoneCamera.forward() : diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        // Mid hand-off (just got in or out): somewhere between the two cameras.
+        const bool handing = handoff.active() && !exNow && !phoneCamNow && !diceNow && !dashNow && !freeCamera;
+        float handFov = chasing ? chase.currentFov() : follow.currentFov();
+        if (handing) {
+            const sandbox::Car* hc = sim.playerCar();
+            const sandbox::water::Boat* hb = sim.playerBoat();
+            const glm::vec3 subject = hc ? hc->current.position : hb ? hb->current.position : sim.player().focus();
+            const sandbox::cam::CameraPose p = handoff.apply({playPos, playFwd, handFov}, subject, paused ? 0.0f : dt);
+            playPos = p.position;
+            playFwd = p.forward;
+            handFov = p.fov;
+        } else if (freeCamera || dashNow || exNow) {
+            handoff.cancel();
+        }
+        // Killed or arrested: start (or end) the death screen, and take the camera for it.
+        {
+            const bool down = sim.wasted(), cuffed = sim.busted();
+            const glm::vec3 pelvis = sim.playerBones()[redline::physics::Pelvis].at(sim.blend()).position;
+            if ((down && !wasDown) || (cuffed && !wasCuffed))
+                death.begin(down ? sandbox::hud::DeathScreen::Kind::Death : sandbox::hud::DeathScreen::Kind::Arrest, pelvis,
+                            playPos, playFwd, &sim.physics());
+            if (!down && !cuffed)
+                death.end();
+            wasDown = down;
+            wasCuffed = cuffed;
+        }
+        const bool deathCam = death.active() && !freeCamera && !dashNow;
+        if (deathCam) {
+            const sandbox::cam::CameraPose p = death.camera(sim.playerBones()[redline::physics::Pelvis].at(sim.blend()).position);
+            playPos = p.position;
+            playFwd = p.forward;
+            handFov = p.fov;
+            handoff.cancel();
+        }
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -6964,6 +7196,27 @@ int run(int argc, char** argv)
                         trauma.sustain(0.12f + 0.1f * std::min(1.0f, (v - 25.0f) / 25.0f));
                 } else if (!flying && window.isKeyDown(redline::Key::LeftShift) && glm::length(sim.player().velocity()) > 4.5f) {
                     trauma.sustain(0.1f);
+                }
+                // Hard landings (a car off a crest, Teo off a wall): the frame blows out teal for a moment.
+                {
+                    const sandbox::Car* lc = sim.playerCar();
+                    const bool inCar = lc != nullptr;
+                    if (inCar != landingInCar) {
+                        footLanding.reset();
+                        carLanding.reset();
+                        landingInCar = inCar;
+                    }
+                    const bool canLand = !flying && sim.playerBoat() == nullptr && !sim.wasted() &&
+                                         sim.player().state() != sandbox::Player::State::Swimming;
+                    sandbox::hud::LandingDetector& det = inCar ? carLanding : footLanding;
+                    const float vy = inCar ? lc->vehicle->state().velocity.y : sim.player().velocity().y;
+                    const float hit = canLand ? det.feed(vy, dt) : (det.reset(), 0.0f);
+                    if (hit > 0.0f) {
+                        moments.landing(hit, det.threshold);
+                        trauma.add(std::clamp(0.25f + (hit - det.threshold) * 0.06f, 0.25f, 0.7f));
+                        if (settings.vibration)
+                            window.rumble(0.7f * settings.vibrationStrength, 0.5f * settings.vibrationStrength, 0.2f);
+                    }
                 }
                 trauma.step(dt);
             }
@@ -7105,6 +7358,8 @@ int run(int argc, char** argv)
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
+            : (handing || deathCam) ? redline::CameraView{glm::lookAt(playPos, playPos + playFwd, glm::vec3(0, 1, 0)),
+                                            glm::perspective(glm::radians(handFov), aspect, follow.nearPlane, follow.farPlane), playPos}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
         // Blasts, collapses and crashes shake every camera but the dev fly-through.
@@ -7151,6 +7406,14 @@ int run(int argc, char** argv)
         }
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
+        if (humanMesh && playerGrime.bound()) {
+            // What people can see on him (looks/Appearance.h), and a shower takes it all off.
+            if (sim.body().takeWashed())
+                playerGrime.clean();
+            using GK = sandbox::CharacterGrime::Kind;
+            sim.setPlayerGrime({playerGrime.meanBlood(GK::Cloth), playerGrime.meanBlood(GK::Skin), playerGrime.meanDirt(GK::Cloth),
+                                playerGrime.meanWet(GK::Cloth)});
+        }
         const auto& bones = sim.playerBones();
         if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
             // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
@@ -7233,6 +7496,75 @@ int run(int argc, char** argv)
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
+            // A new hair family from the barber (curls, locs, a slick back...) or a beard
+            // grown past stubble: his body is built again with that groom (a short hitch,
+            // only on a change). Cloth, hair, face and grime start afresh on the new mesh.
+            if (const sandbox::CharacterLook want = groomLook(sim.playerLook());
+                want.hairGroom != sim.playerLook().hairGroom || want.beardGroom != sim.playerLook().beardGroom) {
+                sim.setPlayerLook(want);
+                redline::SkinnedMeshData fresh;
+                sandbox::HairRig hairRig;
+                sandbox::ClothRig clothRig;
+                sandbox::FaceRig faceRig;
+                sandbox::GroomCut groomCut;
+                std::string error;
+                const auto t0 = std::chrono::steady_clock::now();
+                if (sandbox::loadHumanBody(sim.rig(), want, fresh, &error, nullptr, &hairRig, &clothRig, &faceRig, &groomCut)) {
+                    humanSkin = std::move(fresh);
+                    playerHairRig = hairRig;
+                    playerClothRig = std::move(clothRig);
+                    playerFaceRig = std::move(faceRig);
+                    playerGroomCut = std::move(groomCut);
+                    playerHair = {};
+                    playerCloth = {};
+                    playerFace = {};
+                    playerGroomCutState = {};
+                    playerTattoos = {}; // re-inked on the new skin below
+                    tattooMesh.reset();
+                    humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+                    playerGrime.bind(humanSkin);
+                    redline::log::info("Teo's groom: " + (want.hairGroom.empty() ? std::string("his own") : want.hairGroom) +
+                                       (want.beardGroom.empty() ? "" : " + " + want.beardGroom) + ", body rebuilt in " +
+                                       std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                          std::chrono::steady_clock::now() - t0).count()) + " ms");
+                } else {
+                    redline::log::warn("Teo's new groom didn't load: " + error);
+                }
+            }
+            // The barber's work (looks LB2): his groom cut to the hair he has now, region by region.
+            if (playerGroomCut.valid()) {
+                const auto& g = sim.body().grooming();
+                const auto& as = sandbox::body::hairStyleTable()[size_t(sandbox::body::defaultHairStyle())];
+                sandbox::GroomRegions built{}, now{};
+                bool declared = false;
+                for (float d : playerGroomCut.declared)
+                    declared = declared || d > 0.0f;
+                for (int r = 0; r < sandbox::kGroomRegions; ++r) {
+                    // His own groom was built as his own cut; a family groom says what it was built as.
+                    built[size_t(r)] = declared ? playerGroomCut.declared[size_t(r)] : as.cm[size_t(r)] * 0.01f;
+                    now[size_t(r)] = g.hair[size_t(r)] * 0.01f;
+                }
+                sandbox::BeardLengths beard{};
+                for (int r = 0; r < 4; ++r)
+                    beard[size_t(r)] = g.beard[size_t(r)] * 0.001f;
+                sandbox::GroomColour colour;
+                colour.natural = sim.playerLook().hair;
+                colour.dye = colour.natural;
+                if (g.dye > 0 && g.dye < int(sandbox::body::hairDyeTable().size())) {
+                    const auto& d = sandbox::body::hairDyeTable()[size_t(g.dye)].colour;
+                    colour.dye = {d[0], d[1], d[2]};
+                    colour.grown = g.dyeGrownCm * 0.01f;
+                }
+                if (sandbox::cutGroom(humanSkin, playerGroomCut, built, now, playerGroomCutState, colour, beard)) {
+                    char msg[160];
+                    std::snprintf(msg, sizeof msg, "Teo's haircut: top %.1f cm, sides %.1f cm, nape %.1f cm; beard chin %.0f mm",
+                                  g.hair[0], g.hair[4], g.hair[5], g.beard[1]);
+                    static std::string last;
+                    if (last != msg)
+                        redline::log::info(msg);
+                    last = msg;
+                }
+            }
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
             // His clothes swing, settle and blow about (jacket fronts, hems).
@@ -7325,7 +7657,7 @@ int run(int argc, char** argv)
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
-                    playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattoos);
+                    playerTattoos = sandbox::buildTattoos(humanSkin, worn, sandbox::humanTextures().tattooPages);
                     redline::log::info("Teo's tattoos: " + std::to_string(playerTattoos.tattoos) + " of " + std::to_string(worn.size()) +
                                        " inked, " + std::to_string(playerTattoos.mesh.indices.size() / 3) + " triangles (layer " +
                                        std::to_string(sandbox::humanTextures().tattoos) + ")");
@@ -7337,6 +7669,28 @@ int run(int argc, char** argv)
                     const redline::Bounds tb = sandbox::poseTattoos(playerTattoos, skinnedVertices);
                     tattooMesh->updateVertices(playerTattoos.mesh.vertices, tb);
                     instances.push_back({tattooMesh.get(), glm::mat3(1.0f), anchor});
+                }
+            }
+            {
+                // His piercings and jewelry (LB4): chains swing and settle, hoops sway, in the wind.
+                const std::vector<sandbox::body::Jewel> worn = wornJewels();
+                if (!sandbox::sameJewels(worn, playerJewelry.worn) || playerJewelry.skinVertices != humanSkin.bindPose.vertices.size()) {
+                    playerJewelry = sandbox::buildJewelry(humanSkin, worn);
+                    jewelryMesh.reset();
+                    if (!worn.empty())
+                        redline::log::info("Teo's jewelry: " + std::to_string(playerJewelry.placed) + " of " + std::to_string(worn.size()) +
+                                           " pieces on him");
+                }
+                if (!playerJewelry.empty()) {
+                    sandbox::JewelryWeather jw;
+                    jw.wind = opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time);
+                    const redline::Bounds jb =
+                        sandbox::poseJewelry(playerJewelry, humanSkin, boneMatrices, skinnedVertices, anchor, dt, jw);
+                    if (!jewelryMesh)
+                        jewelryMesh = std::make_unique<redline::Mesh>(playerJewelry.mesh, redline::MeshUsage::Dynamic);
+                    else
+                        jewelryMesh->updateVertices(playerJewelry.mesh.vertices, jb);
+                    instances.push_back({jewelryMesh.get(), glm::mat3(1.0f), anchor});
                 }
             }
         } else {
@@ -8339,7 +8693,8 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow ||
+                             death.hidesHud();
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -8485,6 +8840,90 @@ int run(int argc, char** argv)
             if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
                 mainHud.addDemo(hf, float(sim.time()));
             mainHud.draw(hf, renderer, size, realTime, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
+
+            // Pop-ups (hud/Popups.h): they time out in real seconds, so slow motion doesn't hold them up.
+            const float popupDt = popupsClock < 0.0f ? 0.0f : std::clamp(realTime - popupsClock, 0.0f, 0.25f);
+            popupsClock = realTime;
+            popups.step(frontEnd.playing() ? popupDt : 0.0f);
+            moments.step(paused ? 0.0f : popupDt);
+            death.step(paused ? 0.0f : popupDt);
+            const bool popupsHidden = (flying && !shotCam) || warming || hideHud || dashNow || mapUi->isOpen() ||
+                                      (missions && missions->letterbox() > 0.05f);
+            mapUi->locationTab = false; // the pills say it now
+            waterAge += popupDt;
+            if (waterAge > 0.3f) {
+                waterAge = 0.0f;
+                const bool wet = sim.playerBoat() != nullptr || sim.player().state() == sandbox::Player::State::Swimming;
+                waterHere = wet ? sandbox::hud::waterNameAt(*world.world, hf.me) : std::string();
+            }
+            if (!popupsHidden && frontEnd.playing())
+                popups.location.update(mapUi->here(), mapUi->hereArea(), waterHere, popupDt);
+            sandbox::hud::PopupFrame pf;
+            pf.metric = hf.metric;
+            pf.minimap = mapUi->minimapShown();
+            glm::vec2 heading{0.0f, -1.0f};
+            if (const sandbox::Car* pc = sim.playerCar()) {
+                const sandbox::CarDesign& cd = sandbox::carCatalogue()[size_t(pc->model)];
+                pf.vehicle.show = true;
+                pf.vehicle.make = cd.make;
+                pf.vehicle.model = cd.model;
+                pf.vehicle.lights = pc->headlights;
+                pf.vehicle.damage = pc->damage;
+                const glm::vec3 f = pc->current.rotation * glm::vec3(0, 0, 1);
+                heading = {f.x, f.z};
+                // Event text when the engine takes a beating.
+                if (pc->id != lastDamageCar) {
+                    lastDamageCar = pc->id;
+                    lastCarDamage = pc->damage;
+                }
+                if (lastCarDamage < 0.45f && pc->damage >= 0.45f)
+                    popups.toasts.event("Engine damaged");
+                if (lastCarDamage < 0.8f && pc->damage >= 0.8f)
+                    popups.toasts.event("Engine failing");
+                lastCarDamage = pc->damage;
+            } else if (const sandbox::water::Boat* pb = sim.playerBoat()) {
+                const sandbox::water::BoatDesign& bd = sim.boats().design(*pb);
+                pf.vehicle.show = true;
+                pf.vehicle.make = bd.maker;
+                pf.vehicle.model = bd.name;
+                pf.vehicle.boat = true;
+                const glm::vec3 f = pb->current.rotation * glm::vec3(0, 0, 1);
+                heading = {f.x, f.z};
+            } else {
+                lastDamageCar = 0;
+            }
+            if (pf.vehicle.show)
+                if (const sandbox::map::GpsRoute* r = mapUi->guidance())
+                    pf.turn = sandbox::hud::nextTurn(r->points(), heading);
+            if (hf.stars > 0 && lastPopupStars == 0)
+                popups.toasts.event("Crime reported");
+            lastPopupStars = hf.stars;
+            // Workouts and needs (body/Workouts.h) as toasts.
+            if (sim.bodyEnabled) {
+                for (const sandbox::body::WorkoutNote& n : sim.body().workouts().takeNotes())
+                    popups.toasts.toast(n.kind == sandbox::body::WorkoutKind::Cardio ? sandbox::hud::ToastIcon::Cardio
+                                                                                     : sandbox::hud::ToastIcon::Strength,
+                                        n.title, n.line, n.progress, sandbox::hud::ToastQueue::kToastLife, n.bad);
+                std::vector<std::string> needs;
+                for (const sandbox::body::Status& st : sim.body().statuses())
+                    needs.push_back(st.text);
+                if (frame > 30) // not for how the save starts out
+                    for (const sandbox::body::NeedNote& n : sandbox::body::needNotes(lastNeeds, needs))
+                        popups.toasts.toast(n.icon == 0 ? sandbox::hud::ToastIcon::Food : sandbox::hud::ToastIcon::Sleep, n.title, n.line);
+                lastNeeds = std::move(needs);
+            }
+            if (long(frame) == opt.popupDemo) {
+                popups.toasts.toast(sandbox::hud::ToastIcon::Cardio, "Cardio Workout", "+2%", 0.62f);
+                popups.toasts.toast(sandbox::hud::ToastIcon::Food, "Hungry", "Health recovery is affected until fed.");
+                popups.toasts.toast(sandbox::hud::ToastIcon::Cardio, "Workout incomplete", "Gains lost.", 0.0f,
+                                    sandbox::hud::ToastQueue::kToastLife, true);
+                popups.toasts.event("Engine damaged");
+                moments.landing(14.0f, 7.0f);
+            }
+            popups.draw(pf, renderer, size, popupsHidden);
+            weaponGrid.draw(renderer, size, sandbox::hud::handsOf(sim.combat()), gridGear, gridItems, settings.reduceMotion);
+            if (opt.iconSheet)
+                weaponGrid.drawIconSheet(renderer, size);
         }
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
@@ -8546,6 +8985,11 @@ int run(int argc, char** argv)
             if (!warming && frontEnd.playing()) {
                 dispatchRadio.say(line);
                 serviceView.radioSubtitle(line.who, line.text, float(sim.time()));
+                // In the shared stack, one after another as the dispatcher reads them (about 15 letters a second).
+                if (serviceView.subtitles || serviceView.radioSubtitles)
+                    frontEnd.captions().queued(1, line.who, line.text,
+                                               std::clamp(float(line.text.size()) / 15.0f + 1.0f, 2.5f, 30.0f),
+                                               redline::Rgba{0.55f, 0.80f, 1.0f, 1.0f});
             }
         }
         dispatchRadio.update(float(dt));
@@ -8583,6 +9027,16 @@ int run(int argc, char** argv)
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        if (!((flying && !shotCam) || warming || titleShot))
+            moments.apply(renderer.screenEffects, settings.reduceMotion);
+        if (!((flying && !shotCam) || warming || titleShot))
+            death.screenEffects(renderer.screenEffects, settings.reduceMotion);
+        // The world behind the pause menu, its screens and the weapon grid: heavily blurred, with a little colour fringing.
+        if (const float bd = std::max(frontEnd.backdrop(), weaponGrid.backdrop()); bd > 0.0f && !titleShot) {
+            renderer.screenEffects.backdrop = std::max(renderer.screenEffects.backdrop, bd);
+            if (!settings.reduceMotion)
+                renderer.screenEffects.fringe = std::max(renderer.screenEffects.fringe, 0.12f * bd);
+        }
         if (vehicleMenu.open() || combatView.wheelOpen()) {
             // Behind the menu the world goes soft and dark at the edges, as fast as it slows.
             const float k = std::clamp((1.0f - wheelSlow) / 0.9f, 0.0f, 1.0f);
@@ -8668,6 +9122,7 @@ int run(int argc, char** argv)
             live.health = sim.health();
             live.showHealth = false; // (the main HUD's bars, top left)
             live.buildings3d = settings.minimap3d;
+            live.metric = settings.units == sandbox::ui::Units::Metric;
             live.time = sim.time();
             for (const sandbox::story::MissionBlip& b : missions->blips()) {
                 sandbox::map::MapBlip mb;
@@ -8750,10 +9205,14 @@ int run(int argc, char** argv)
         bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
         repoView.draw(renderer, size, 1.0f, repoBoard, story.get("jobs.repo"), float(dt));
         {
+            frontEnd.captions().bottomLimit = 0.0f; // (the mission's objective and bars push it up)
+            frontEnd.captions().forceSubtitles = opt.subtitles;
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
                              (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
         }
+        if (!warming && frontEnd.playing())
+            death.draw(renderer, size, settings.reduceMotion);
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
@@ -9177,6 +9636,28 @@ int run(int argc, char** argv)
                 fullTitle += "  |  " + wanted;
             window.setTitle(fullTitle.c_str());
             frontEnd.setLocation(placeName(*world.world, flying ? camera.position : sim.player().feet()));
+            {
+                // The pause screen's mission card (top right) and its RESTART MISSION.
+                sandbox::ui::FrontEnd::PauseMission pm;
+                if (missions && missions->active() && missions->current()) {
+                    const sandbox::story::Mission& m = *missions->current();
+                    pm.heading = m.kind == sandbox::story::MissionKind::Story ? "ACT " + std::to_string(std::max(1, m.act))
+                                                                              : std::string(sandbox::story::kindName(m.kind));
+                    for (char& ch : pm.heading)
+                        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                    pm.title = m.title;
+                    for (char& ch : pm.title)
+                        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                    pm.objective = missions->objective();
+                    const std::string id = m.id;
+                    pm.restart = [&missions, &sim, &story, id] {
+                        missions->abandon(sim, story);
+                        missions->goToStart(sim, id);
+                        missions->start(sim, story, id);
+                    };
+                }
+                frontEnd.setPauseMission(std::move(pm));
+            }
             {
                 // For crash reports: where the player was and what the game was doing.
                 const glm::vec3 at = flying ? camera.position : sim.player().feet();

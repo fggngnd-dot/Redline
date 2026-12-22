@@ -39,6 +39,7 @@
 #include "weather/SnowTracks.h"
 #include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
+#include "looks/Appearance.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
@@ -365,6 +366,16 @@ public:
     // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
     void setCarrying(const std::string& item) { m_carrying = item; }
     const std::string& carrying() const { return m_carrying; }
+    // What people make of how the player looks (looks/Appearance.h): marks,
+    // build, blood, smell, how respectable or frightening. Built fresh each call.
+    looks::Appearance appearance() const;
+    // The grime the player's mesh carries (main.cpp reads CharacterGrime each frame; 0..1).
+    struct PlayerGrime {
+        float clothesBlood = 0.0f, skinBlood = 0.0f, clothesDirt = 0.0f, wet = 0.0f;
+    };
+    void setPlayerGrime(const PlayerGrime& g) { m_playerGrime = g; }
+    // A mask or sunglasses on (the gear thread's masks, the phone's shades).
+    void setFaceCover(bool mask, bool sunglasses) { m_faceMask = mask, m_sunglasses = sunglasses; }
     // Teo's equipment as a witness sees it (gear/GearSystem.h): a mask over his face
     // ("black ski mask"), something on his back, a tool in his hand ("" for none).
     void setGearLook(std::string mask, std::string carrying, std::string tool)
@@ -883,6 +894,8 @@ private:
         return l;
     }();
     std::string m_carrying;
+    PlayerGrime m_playerGrime;
+    bool m_faceMask = false, m_sunglasses = false;
     std::string m_gearMask, m_gearCarrying, m_gearTool;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
@@ -923,6 +936,9 @@ private:
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
+    int m_bodyStreak = 0;          // fight hit streak already counted toward strength training
+    float m_bodyWeatherTimer = 0.0f, m_bodyAir = 15.0f; // the weather where the player is, for the body (sweat, old breaks)
+    bool m_bodyRain = false;
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     // What the player has been told about their car's crash damage (so each warning comes once).

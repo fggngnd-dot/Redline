@@ -125,6 +125,11 @@ const Brand kBrands[] = {
     {"SECOND WIND COMMUNITY CLINIC", SignKind::Landmark, 0xF4F7F5, 0x1D6FA3, Face::Wide, 0x2A9D8F},
     {"Purr-gatory Cat Cafe", SignKind::Landmark, 0xFBE3E8, 0x5B2A86, Face::Script},
     {"NO QUESTIONS ASKED", SignKind::Landmark, 0x2B2B2B, 0xC9C2B0, Face::Tall},
+    {"SKIN DEEP TATTOO CO.", SignKind::Landmark, 0x121212, 0xF1E3C6, Face::Serif, 0xB3121B},
+    {"Lucky Needle Tattoo", SignKind::Landmark, 0x0E3B3A, 0xE9C46A, Face::Script, 0xE63946},
+    {"JEWELERS THROW", SignKind::Landmark, 0x0B0B0B, 0xD4AF37, Face::Serif, 0xFFD966},
+    {"HAIR FORCE ONE", SignKind::Landmark, 0x0D1B3E, 0xF5F5F5, Face::Wide, 0xE63946},
+    {"FADE RUNNER", SignKind::Landmark, 0x0A0A12, 0x7DF9FF, Face::Tall, 0xFF2BD6},
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 

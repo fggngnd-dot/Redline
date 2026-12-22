@@ -38,6 +38,7 @@ enum class Trait {
     Height,       // "5'10\""
     Hair,         // "short dark brown hair"
     FacialHair,   // "stubble"
+    Marks,        // what stands out: "a tattoo on his neck, a black eye" (looks/Appearance.h)
     Top,          // the outer layer: "grey bomber jacket"
     Shirt,        // under it: "white T-shirt"
     Bottoms,      // "blue jeans"

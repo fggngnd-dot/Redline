@@ -2390,24 +2390,24 @@ void Simulation::applyFight(const fight::FightEvents& ev)
 
 // ---- The emergency services ----------------------------------------------------------
 
-namespace {
-// Hair colour as a witness would put it.
-std::string hairColour(const glm::vec3& c)
+
+looks::Appearance Simulation::appearance() const
 {
-    const float lum = 0.3f * c.r + 0.55f * c.g + 0.15f * c.b;
-    if (lum > 0.45f && c.r > c.b * 1.3f)
-        return "blond";
-    if (lum > 0.5f)
-        return "grey";
-    if (c.r > c.g * 1.6f && c.r > 0.25f)
-        return "red";
-    if (lum < 0.07f)
-        return "black";
-    if (lum < 0.16f)
-        return "dark brown";
-    return "light brown";
+    looks::AppearanceInput in;
+    in.body = m_body.get();
+    in.worn = looks::wornFrom(m_playerLook);
+    in.worn.mask = m_faceMask || !m_gearMask.empty();
+    in.worn.sunglasses = m_sunglasses;
+    in.hairColour = m_playerLook.hair;
+    in.female = m_playerLook.female;
+    in.clothesBlood = m_playerGrime.clothesBlood;
+    in.skinBlood = m_playerGrime.skinBlood;
+    in.clothesDirt = m_playerGrime.clothesDirt;
+    in.wet = m_playerGrime.wet;
+    if (m_playerLook.pack != "teo")
+        in.bakedMarks.clear();
+    return looks::appraise(in);
 }
-} // namespace
 
 SuspectDescription Simulation::describePlayer() const
 {
@@ -2415,18 +2415,21 @@ SuspectDescription Simulation::describePlayer() const
     SuspectDescription d;
     const float t = m_time;
     const CharacterLook& look = m_playerLook;
-    d.set(Trait::Sex, look.female ? "female" : "male", 1.0f, t);
-    d.set(Trait::Age, "twenties", 1.0f, t);
-    d.set(Trait::Build, "medium build", 1.0f, t);
-    d.set(Trait::Height, look.female ? "5'6\"" : "5'10\"", 1.0f, t);
-    const std::string length = look.hairLength < 0.25f ? "short" : look.hairLength < 0.6f ? "medium-length" : "shoulder-length";
-    // A mask hides the hair and the face: all a witness can give is the mask.
+    const looks::Appearance app = appearance();
+    d.set(Trait::Sex, app.sex, 1.0f, t);
+    if (app.faceHidden < 0.9f)
+        d.set(Trait::Age, app.age, 1.0f, t);
+    d.set(Trait::Build, app.build, 1.0f, t);
+    d.set(Trait::Height, look.female ? "5'6\"" : "5'11\"", 1.0f, t); // Teo is about 1.80 m
+    // A gear mask hides the hair and the face: all a witness can give is the mask.
     if (!m_gearMask.empty())
         d.set(Trait::Hair, "face hidden by " + m_gearMask, 1.0f, t);
-    else
-        d.set(Trait::Hair, length + " " + hairColour(look.hair) + " hair", 1.0f, t);
-    if (!look.female && look.stubble && m_gearMask.empty())
-        d.set(Trait::FacialHair, "stubble", 1.0f, t);
+    else if (!app.hair.empty())
+        d.set(Trait::Hair, app.hair, 1.0f, t);
+    if (!app.facialHair.empty() && m_gearMask.empty())
+        d.set(Trait::FacialHair, app.facialHair, 1.0f, t);
+    if (const std::string marks = app.marksWords(); !marks.empty())
+        d.set(Trait::Marks, marks, 1.0f, t);
     if (look.wearsJacket) {
         d.set(Trait::Top, std::string(colourName(look.jacket)) + " bomber jacket", 1.0f, t);
         d.set(Trait::Shirt, std::string(colourName(look.shirt)) + " T-shirt", 1.0f, t);
@@ -3441,6 +3444,33 @@ void Simulation::stepBody(const SimInput& input)
     a.aiming = m_combat->aiming();
     a.wantedStars = m_services->wanted().stars();
     a.ragdoll = m_player->state() == Player::State::Ragdoll;
+    a.swimming = m_player->swimming();
+    if (m_playerBike) {
+        // Pedalling a bicycle (or an e-bike) is cardio; a scooter or motorbike isn't.
+        const bikes::BikeKind k = m_bikes->design(*m_playerBike).kind;
+        a.cycling = k == bikes::BikeKind::Bicycle || k == bikes::BikeKind::EBike;
+        a.speed = glm::length(glm::vec2(m_playerBike->velocity.x, m_playerBike->velocity.z));
+    }
+    {
+        // The weather where he stands (twice a second is plenty for sweat and old bones).
+        m_bodyWeatherTimer -= kStep;
+        if (m_bodyWeatherTimer <= 0.0f && m_weather) {
+            const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+            const weather::WeatherHere here = m_weather->at(at + glm::vec3(0.0f, 1.6f, 0.0f));
+            m_bodyAir = here.temperature;
+            m_bodyRain = here.rainRate + here.snowRate > 0.3f;
+            m_bodyWeatherTimer = 0.5f;
+        }
+        a.temperature = a.inCar ? std::max(m_bodyAir, 18.0f) : m_bodyAir;
+        a.wet = m_bodyRain && !a.inCar;
+        a.sheltered = a.inCar || m_sheltered;
+    }
+    {
+        // Blows landed: the fight's hit streak going up (it resets on a miss or a pause).
+        const int streak = m_fight->hitStreak();
+        a.blowsLanded = streak > m_bodyStreak ? streak - m_bodyStreak : 0;
+        m_bodyStreak = streak;
+    }
     for (const combat::Gunshot& g : m_combat->noise().recent)
         if (g.time > m_bodyShotsUpTo) {
             a.firedShot = true;
