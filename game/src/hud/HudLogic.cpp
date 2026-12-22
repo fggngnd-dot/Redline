@@ -92,6 +92,33 @@ void edgeGlow(const std::vector<Threat>& threats, glm::vec2 me, glm::vec2 forwar
             v = 1.0f - (1.0f - v) * (1.0f - w); // several close together add up, never past 1
         }
     }
+    // Surrounded (a six-star fight, the Guard on every side) the glow used to
+    // fill the whole rim, red and blue, for minutes on end: it said nothing
+    // and hid the game. The edge is a pointer, so only the directions that
+    // stand out above the rest show, and no channel ever covers more than
+    // a third of the rim's worth of glow.
+    const size_t n = out.size();
+    std::vector<float> sorted(n);
+    for (int ch = 0; ch < 3; ++ch) {
+        auto at = [&](EdgeSample& e) -> float& { return ch == 0 ? e.police : ch == 1 ? e.caller : e.shooter; };
+        float sum = 0.0f;
+        for (size_t i = 0; i < n; ++i)
+            sum += sorted[i] = at(out[i]);
+        if (sum <= 0.0f)
+            continue;
+        std::nth_element(sorted.begin(), sorted.begin() + std::ptrdiff_t(n / 2), sorted.end());
+        const float bg = sorted[n / 2]; // what half the rim is above anyway
+        float kept = 0.0f;
+        for (size_t i = 0; i < n; ++i) {
+            float& v = at(out[i]);
+            v = bg > 0.0f ? std::max(v - bg, 0.0f) / std::max(1.0f - bg, 0.05f) : v;
+            kept += v;
+        }
+        const float cover = kept / float(n);
+        if (cover > kMaxEdgeCover)
+            for (size_t i = 0; i < n; ++i)
+                at(out[i]) *= kMaxEdgeCover / cover;
+    }
 }
 
 void DamageIndicators::add(const Attack& a, float now)

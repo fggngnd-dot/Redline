@@ -32,7 +32,7 @@ set `REDLINE_NO_CACHE=1`.
 | Tool | What it gives you |
 | --- | --- |
 | Title bar | FPS, chunks loaded, video memory, triangles |
-| Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
+| Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section (the 14 costliest, idle ones left out), GPU ms per pass, occlusion and cluster culling counts, the upscaler |
 | `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. `--no-live-stats` turns it off |
 | Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
