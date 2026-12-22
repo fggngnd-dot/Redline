@@ -110,7 +110,7 @@ int main()
         check(coverAt(fair, sky, r.x - 50.0f) == 0.0, "nothing below the cloud base", coverAt(fair, sky, r.x - 50.0f));
         check(coverAt(fair, sky, r.y + 50.0f) == 0.0, "nothing above the cloud tops", coverAt(fair, sky, r.y + 50.0f));
         const float fairTop = topOf(fair, sky);
-        check(fairTop > 1700.0f && fairTop < 3200.0f, "fair cumulus tops ~0.5-1.5 km above the base", fairTop);
+        check(fairTop > 1900.0f && fairTop < 3900.0f, "fair cumulus tops ~0.5-2.5 km above the base (the biggest heaps grow into congestus)", fairTop);
 
         const clouds::CloudMap deck = clouds::uniformMap(1.0f, 0.2f, 0.0f, 1.0f, 600.0f);
         const double deckCover = coverAt(deck, sky, 600.0f + 120.0f);

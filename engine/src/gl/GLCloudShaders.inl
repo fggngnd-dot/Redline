@@ -42,7 +42,7 @@ vec4 cloudWeather(vec2 xz) { return textureLod(uCloudWeather, (xz - uCloudMapInf
 float cloudBaseOf(vec4 w) { return mix(150.0, 2600.0, w.b); }
 float cloudThickOf(vec4 w)
 {
-    return min(mix(260.0, 1500.0, smoothstep(0.05, 0.55, w.g)) + 10000.0 * smoothstep(0.6, 1.0, w.g), 12500.0 - cloudBaseOf(w));
+    return min(mix(260.0, 2500.0, smoothstep(0.05, 0.55, w.g)) + 10000.0 * smoothstep(0.6, 1.0, w.g), 12500.0 - cloudBaseOf(w));
 }
 
 // The cloud's big shape at p, before the detail noise frays it: density, and
@@ -72,19 +72,24 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
     // Heaps are domes: higher up it takes more cover to still be cloud (see Clouds.cpp).
     float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
-    float depth = max((pattern - 1.0 + coverHere) * 2.0, fill * 1.3);
-    float dome = clamp((depth - (1.0 - 0.75 * cb) * h * h) * 2.0, 0.0, 1.0) * smoothstep(rag, rag + 0.06, h);
+    float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
+    // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
+    depth = max(depth, (textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0).r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
+    float dome = clamp((depth - (1.0 - 0.75 * cb) * h * h) * 0.8, 0.0, 1.0) * smoothstep(rag, rag + 0.06, h);
     float field = max(mix(cov * profile, dome, heaped), anvil);
     if (field <= 0.0) return 0.0;
     vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
     // Cauliflower: the same billows at a third the size, more of them higher up the cloud.
-    vec4 s2 = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 1.3 - uTime * 1.6, q.y + uCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
-    float cauli = s2.g * 0.5 + s2.b * 0.3 + s2.a * 0.2;
-    billow = mix(billow, cauli, (0.3 + 0.35 * h) * heaped);
-    float edge = (1.0 - billow) * 0.9;
-    // A wide ramp from edge to core: soft, fluffy edges you can see into.
-    return clamp(remapC(field, edge, edge + 0.4, 0.0, 1.0), 0.0, 1.0);
+    // (Skipped far away, where they'd be under a pixel anyway: that pays for most of this sample.)
+    if (heaped > 0.0 && lod < 3.5) {
+        vec4 s2 = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 1.3 - uTime * 1.6, q.y + uCloudSky.y * 0.35) / (kShapeTile / 3.2), lod + 1.6);
+        float cauli = s2.g * 0.5 + s2.b * 0.3 + s2.a * 0.2;
+        billow = mix(billow, cauli, (0.3 + 0.35 * h) * heaped * (1.0 - smoothstep(2.5, 3.5, lod)));
+    }
+    // Heaps take deep bites out of their sides (stacked bulges); a wide ramp keeps the edges soft.
+    float edge = (1.0 - billow) * mix(0.9, 1.4, heaped);
+    return clamp(remapC(field, edge, edge + mix(0.4, 0.5, heaped), 0.0, 1.0), 0.0, 1.0);
 }
 
 // The detail noise frays the edges: wispy at the bottom, billowy higher up.
@@ -94,7 +99,9 @@ float cloudDetailOn(float d, vec3 p, float h, vec4 w, float lod)
     vec4 dn = textureLod(uCloudDetail, vec3(q.x, p.y - uTime * 2.5, q.y) / kDetailTile, lod);
     float df = dn.r * 0.625 + dn.g * 0.25 + dn.b * 0.125;
     float m = mix(df, 1.0 - df, clamp(h * 5.0, 0.0, 1.0));
-    return clamp(remapC(d, m * 0.65, 1.0, 0.0, 1.0), 0.0, 1.0);
+    // Fair cumulus tears into wisps along its underside.
+    float tear = 0.55 + 0.5 * (1.0 - smoothstep(0.0, 0.15, h));
+    return clamp(remapC(d, m * mix(0.65, tear, smoothstep(0.25, 0.5, w.g)), 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 float cloudScale(vec4 w) { return mix(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
 
@@ -139,12 +146,18 @@ vec4 cirrusLayer(vec3 cam, vec3 dir, vec3 sun, vec3 skyTop, float cosA)
     vec2 xz = cam.xz + dir.xz * tc - uCloudSky.xy * 1.6; // faster aloft
     // Patches: whole regions of streaks with blue sky between (cirrus is never an even sheet).
     float patchy = textureLod(uCloudShape, vec3(xz.x / 60000.0, 0.13, xz.y / 42000.0), 0.0).r;
+    // The streaks curve (hooked "mares' tails"), on two scales so no two look alike.
     float bend = textureLod(uCloudShape, vec3(xz.x / 34000.0, 0.81, xz.y / 34000.0), 0.0).g;
-    xz.y += (bend - 0.5) * 2600.0; // the streaks curve (hooked "mares' tails")
-    float streak = textureLod(uCloudShape, vec3(xz.x / 17000.0, 0.63, xz.y / 2600.0), 0.0).g;
-    float fibre = textureLod(uCloudDetail, vec3(xz.x / 2600.0, 0.5, xz.y / 240.0), 0.0).r;
-    float mask = smoothstep(0.62 - amount * 0.32, 0.8 - amount * 0.25, patchy);
-    float d = max(smoothstep(0.45, 0.85, streak * 0.7 + fibre * 0.3), 0.35 * smoothstep(0.3, 0.9, streak)) * mask * smoothstep(0.015, 0.12, dir.y);
+    float bend2 = textureLod(uCloudShape, vec3(xz.x / 9000.0, 0.27, xz.y / 9000.0), 0.0).r;
+    xz.y += (bend - 0.5) * 5200.0 + (bend2 - 0.5) * 900.0;
+    // Two families of long, soft streaks at different angles and sizes, mixed patch by patch.
+    vec2 r2 = vec2(xz.x * 0.91 + xz.y * 0.42, xz.y * 0.91 - xz.x * 0.42);
+    float streakA = textureLod(uCloudShape, vec3(xz.x / 42000.0, 0.63, xz.y / 3400.0), 1.0).r;
+    float streakB = textureLod(uCloudShape, vec3(r2.x / 26000.0, 0.37, r2.y / 2100.0), 1.0).r;
+    float streak = mix(streakA, streakB, smoothstep(0.3, 0.7, bend2));
+    float fibre = textureLod(uCloudDetail, vec3(xz.x / 5200.0, 0.5, xz.y / 300.0), 0.5).r;
+    float mask = smoothstep(0.66 - amount * 0.3, 0.9 - amount * 0.22, patchy);
+    float d = max(smoothstep(0.45, 1.0, streak * 0.85 + fibre * 0.15), 0.25 * smoothstep(0.3, 1.0, streak)) * mask * smoothstep(0.015, 0.12, dir.y);
     float a = d * 0.42;
     float ang = acos(clamp(cosA, -1.0, 1.0));
     // 22-degree halo: reddish inner edge, white outward.
@@ -216,6 +229,8 @@ void main()
     // Forward-scattering lobe (the silver lining toward the sun) plus a little back-scatter.
     float sunAbove = uCloudSky.z;
     vec3 sun = uSunColor * sunAbove * smoothstep(-0.1, 0.08, sunDir.y);
+    // High sun: clouds are white, not cream (the grade's warmth is for low sun).
+    sun = mix(sun, vec3(dot(sun, vec3(0.2126, 0.7152, 0.0722))), smoothstep(0.25, 0.6, sunDir.y) * 0.75);
     vec3 skyTop = uSkyZenith * 0.65 + uSkyHorizon * 0.55;
     vec3 skyLow = uSkyHorizon * 0.55 + uGroundBounce * 0.35;
 
@@ -228,7 +243,11 @@ void main()
         float baseDt = seg / steps;
         // Long strides through clear air, short ones inside cloud (and finer near the camera).
         float t = t0;
-        float dtAir = clamp(max(baseDt, 10.0 + 0.012 * t), 10.0, 450.0);
+        // The segment's share sets the stride only far out: near the camera (inside or beside a cloud,
+        // looking along the layer) strides follow distance, or a long level ray gets coarse steps right
+        // at the camera and shows a band of stripes at eye level.
+        float farShare = min(t / 6000.0, 1.0);
+        float dtAir = clamp(max(baseDt * farShare, 10.0 + 0.012 * t), 10.0, 450.0);
         t += dtAir * jitter;
         int fine = 0; // samples left at the short stride (near cloud)
         // How fine a voxel this pixel spans at distance t: picks the noise mip.
@@ -236,8 +255,9 @@ void main()
         float budget = steps * 2.0;
         for (int i = 0; i < 480; ++i) {
             if (budget <= 0.0 || t > t1 || T < 0.01) break;
-            dtAir = clamp(max(baseDt, 10.0 + 0.012 * t), 10.0, 450.0);
-            float dt = clamp(max(baseDt * 0.35, 3.0 + 0.004 * t), 3.0, 140.0);
+            farShare = min(t / 6000.0, 1.0);
+            dtAir = clamp(max(baseDt * farShare, 10.0 + 0.012 * t), 10.0, 450.0);
+            float dt = clamp(max(baseDt * 0.35 * farShare, 3.0 + 0.004 * t), 3.0, 140.0);
             vec3 p = cam + dir * t;
             float lod = max(log2(max(t * pixelAngle, 1.0) / 14.0), 0.0);
             float h; vec4 w;
@@ -273,13 +293,17 @@ void main()
                 for (int o = 0; o < 3; ++o) {
                     float ph = mix(hgPhase(cosA, 0.8 * c), hgPhase(cosA, -0.3 * c), 0.25);
                     lum += a * exp(-od * b) * ph;
-                    a *= 0.5; b *= 0.42; c *= 0.5;
+                    a *= 0.5; b *= 0.55; c *= 0.5; // less light deep inside: darker cores
                 }
                 // Powder: a cloud's thin edges facing the sun are darker than its body.
                 float powder = 1.0 - 0.6 * exp(-sigma * 60.0 - od * 0.5);
+                // Looking toward the sun the thin edges glow instead (the silver lining), so powder fades out.
+                powder = mix(powder, 1.0, max(cosA, 0.0));
                 // Rain-laden storm cloud soaks up light (blue-grey, never green: tornadoes do that, elsewhere).
                 vec3 albedo = mix(vec3(1.0), vec3(0.55, 0.59, 0.66), clamp(w.a * 1.2, 0.0, 1.0) * (1.0 - 0.5 * h));
                 vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
+                // Deep inside, less sky gets in either: the heart of a heap goes grey-blue, not cream.
+                amb *= mix(0.45, 1.0, exp(-od * 0.35));
                 // Seen from above with the sun behind you: the glory's coloured rings round the
                 // anti-solar point (first red ring ~4 degrees out, red outside, fading by the third)
                 // and the pale fogbow ~40 degrees out (droplets scattering back).

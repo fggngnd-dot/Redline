@@ -333,7 +333,7 @@ float baseHeight(const glm::vec4& t) { return mixf(kLowestBase, kHighestBase, t.
 float thickness(const glm::vec4& t)
 {
     const float type = t.y;
-    const float thick = mixf(260.0f, 1500.0f, smooth(0.05f, 0.55f, type)) + 10000.0f * smooth(0.6f, 1.0f, type);
+    const float thick = mixf(260.0f, 2500.0f, smooth(0.05f, 0.55f, type)) + 10000.0f * smooth(0.6f, 1.0f, type);
     return std::min(thick, kHighestTop - baseHeight(t));
 }
 
@@ -405,8 +405,12 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     // narrows toward a rounded top, tallest where the cover runs deepest (the middle of a big
     // field), and neighbouring heaps merge into one mass lower down. Full cover fills the layer.
     const float fill = std::max(smooth(0.85f, 1.0f, cover), cb * smooth(0.3f, 0.8f, cover));
-    const float depth = std::max((pattern - 1.0f + coverHere) * 2.0f, fill * 1.3f);
-    const float dome = clamp01((depth - (1.0f - 0.75f * cb) * h * h) * 2.0f) * smooth(rag, rag + 0.06f, h);
+    float depth = std::max((pattern - 1.0f + coverHere) * 3.5f, fill * 1.3f);
+    // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
+    const glm::vec4 pl2 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 5.0f) + 0.37f, 0.0f));
+    depth = std::max(depth, (pl2.x - 1.0f + cover * 0.6f) * 1.2f * heaped * (1.0f - cb));
+    // A gentle ramp, so the billows below carve the sides into bulges instead of a smooth wall.
+    const float dome = clamp01((depth - (1.0f - 0.75f * cb) * h * h) * 0.8f) * smooth(rag, rag + 0.06f, h);
     const float field = std::max(mixf(cov * profile, dome, heaped), anvil);
     if (field <= 0.0f)
         return 0.0f;
@@ -419,15 +423,17 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     const glm::vec4 s2 = shapeNoise().sample(glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 1.3f - sky.time * 1.6f, q.y + sky.drift.y * 0.35f) / (kShapeTile / 3.2f));
     const float cauli = s2.y * 0.5f + s2.z * 0.3f + s2.w * 0.2f;
     billow = mixf(billow, cauli, (0.3f + 0.35f * h) * heaped);
-    const float edge = (1.0f - billow) * 0.9f;
-    // A wide ramp from edge to core: soft, fluffy edges you can see into.
-    float d = clamp01(remap(field, edge, edge + 0.4f, 0.0f, 1.0f));
+    // Heaps take deep bites out of their sides (stacked bulges); a wide ramp from edge to core keeps the edges soft.
+    const float edge = (1.0f - billow) * mixf(0.9f, 1.4f, heaped);
+    float d = clamp01(remap(field, edge, edge + mixf(0.4f, 0.5f, heaped), 0.0f, 1.0f));
     if (detail && d > 0.0f) {
         const glm::vec3 dq = glm::vec3(q.x, p.y - sky.time * 2.5f, q.y) / kDetailTile;
         const glm::vec4 dn = detailNoise().sample(dq);
         const float df = dn.x * 0.625f + dn.y * 0.25f + dn.z * 0.125f;
         const float m = mixf(df, 1.0f - df, clamp01(h * 5.0f));
-        d = clamp01(remap(d, m * 0.65f, 1.0f, 0.0f, 1.0f));
+        // Fair cumulus tears into wisps along its underside.
+        const float tear = 0.55f + 0.5f * (1.0f - smooth(0.0f, 0.15f, h));
+        d = clamp01(remap(d, m * mixf(0.65f, tear, heaped), 1.0f, 0.0f, 1.0f));
     }
     return d * mixf(0.55f, 1.0f, heaped) * (1.0f + 1.2f * w.w);
 }
