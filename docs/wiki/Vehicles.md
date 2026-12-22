@@ -31,6 +31,26 @@
 - **Traffic** (`Traffic.cpp`): cars keep their lanes, stop at red lights, give way to sirens, and are
   only full physics near you; further out they are cheap "ghosts".
 
+## The neon room and customizing
+
+Every vehicle menu stands on one set: the **neon room** (`game/src/showroom/NeonRoom.*`). A dark navy
+hall, a tunnel of hand-bent neon frames (mint and pink-purple in turn, real tubes with their own line
+lights), a glossy floor their light streaks across, and the vehicle parked at three-quarters. It's
+real 3D: the camera orbits and moves in on the part being changed. It sizes itself to the vehicle
+(a car, a semi, later boats, aircraft and the UFO) and stands over the middle of the map, where
+nothing of the city is drawn while it shows. Used by:
+
+- **Customizing** (`showroom/CustomizeMenu.*`, dev menu **SPAWN > Customize my car**): paint
+  (16 colours), solid or metallic, wear, grime, lights. Highlighting a row previews it on the car;
+  **Enter** keeps it, **Backspace** puts the page back. Drag the mouse or **Q / E** (right stick) to
+  turn round the car, the wheel (**LB / RB**) to zoom, **R** to reset the view. Redline Customs adds
+  its parts, wheels and prices to the same menu.
+- **The dev menu** (see [[Controls]]): the car picked on SPAWN, or the one you're in.
+
+Test flags: `--neon-room [MODEL]` (default the semi tractor), `--neon-room-side left|right`,
+`--neon-room-orbit DEG`, `--neon-room-zoom F`, `--customize F [PAGE ROW]`. Checks:
+`RedlineShowroomChecks`.
+
 ## Bikes and scooters
 
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop

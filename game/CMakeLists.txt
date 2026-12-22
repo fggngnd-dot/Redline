@@ -126,6 +126,11 @@ add_library(RedlineGame STATIC
     src/ShyTown.h
     src/Signs.cpp
     src/NeonDemo.cpp
+    # The neon room: the vehicle menus' backdrop (customizing, the dev menu, spawning)
+    src/showroom/NeonRoom.cpp
+    src/showroom/NeonRoom.h
+    src/showroom/CustomizeMenu.cpp
+    src/showroom/CustomizeMenu.h
     src/Signs.h
     src/Simulation.cpp
     src/ExcavatorRide.cpp

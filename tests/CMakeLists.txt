@@ -247,6 +247,11 @@ target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)
 add_executable(RedlineNeonChecks NeonChecks.cpp)
 target_link_libraries(RedlineNeonChecks PRIVATE RedlineGame)
 
+# The neon room behind the vehicle menus and the customization menu: room sizing,
+# camera framing beside the menu, orbit/focus moves, preview / keep / back.
+add_executable(RedlineShowroomChecks ShowroomChecks.cpp)
+target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)
+
 # How sound travels (audio A1): ISO 9613-1 air absorption against the standard's
 # table, Doppler, direction in the head, the Brown-Duda head model, speakers
 # darker behind, walls that block and corners that obstruct, the city far off.

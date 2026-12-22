@@ -61,10 +61,15 @@ To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
 **~** opens it while playing. **Q / E** switch tabs, arrows or the mouse pick, **Enter** presses,
 **R** resets a value, **~** or **Esc** closes.
 
+While it's open the street behind it is swapped for the **neon room** (the backdrop of every vehicle
+menu): on **SPAWN** it shows the car picked in **Car** before you spawn it, on the other tabs the car
+you're in. **WORLD > Neon room behind this menu** turns that off when you want to watch the world
+while you change things.
+
 | Tab | Useful things in it |
 | --- | --- |
 | **TELEPORT** | Any town, landmark or wild-country place; back to the start; fly camera here |
-| **SPAWN** | Cars (and put me in one), animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
+| **SPAWN** | Cars (and put me in one; customize my car), animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
 | **PLAYER** | God mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal, HUD test pattern, test hits |
 | **STORY** | Start any mission, new story, give up, autoplay a mission, reload mission files, forget story flags, autosave |
 | **WORLD** | Time of day and time scale, weather (thunderstorm on me, supercell...), wet streets, traffic / people / wildlife, blackouts and substations, neon wall here, freeze streaming |

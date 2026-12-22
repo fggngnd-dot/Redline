@@ -232,6 +232,8 @@
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 #include "NeonDemo.h"
+#include "showroom/CustomizeMenu.h"
+#include "showroom/NeonRoom.h"
 
 #include <algorithm>
 #include <atomic>
@@ -356,6 +358,11 @@ bool writeRadioDemo(const std::string& path)
 //   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
 //   --require-d3d12            quit with an error if Direct3D 12 can't start (instead of falling back to OpenGL)
 //   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
+//   --neon-room [MODEL]        show the neon room (the vehicle menus' backdrop) with catalogue car MODEL in it
+//                              (default: the semi tractor); --neon-room-side left|right frames it beside a menu,
+//                              --neon-room-orbit DEG turns the camera round it, --neon-room-zoom F moves in
+//   --customize F [PAGE ROW]   frame F: open the customization menu on the player's car (puts them in one
+//                              if they're on foot); PAGE 0 paint, 1 finish, 2 wear, 3 wash, 4 lights, ROW on it
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
@@ -694,6 +701,12 @@ struct Options {
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
+    int neonRoom = -2;                 // --neon-room [MODEL]: the vehicle menus' neon room (-1 = the semi tractor)
+    int neonRoomSide = 0;              // --neon-room-side: 0 none, 1 left (menu on the left), 2 right
+    float neonRoomOrbit = 0.0f;        // --neon-room-orbit DEG
+    float neonRoomZoom = 1.0f;         // --neon-room-zoom F
+    long customizeAt = -1;             // --customize F [PAGE ROW]
+    int customizePage = -1, customizeRow = 0;
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float filmLook = -1.0f;            // --film-look F (0 old per-channel curve .. 1; below 0: the setting)
@@ -1088,6 +1101,23 @@ Options parseOptions(int argc, char** argv)
             o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--neon-demo")) {
             o.neonDemo = true;
+        } else if (!std::strcmp(argv[i], "--neon-room")) {
+            o.neonRoom = -1;
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+                o.neonRoom = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--neon-room-side") && i + 1 < argc) {
+            ++i;
+            o.neonRoomSide = !std::strcmp(argv[i], "left") ? 1 : !std::strcmp(argv[i], "right") ? 2 : 0;
+        } else if (!std::strcmp(argv[i], "--neon-room-orbit") && i + 1 < argc) {
+            o.neonRoomOrbit = float(std::atof(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--neon-room-zoom") && i + 1 < argc) {
+            o.neonRoomZoom = float(std::atof(argv[++i]));
+        } else if (!std::strcmp(argv[i], "--customize") && i + 1 < argc) {
+            o.customizeAt = std::atol(argv[++i]);
+            if (i + 2 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9' && argv[i + 2][0] >= '0' && argv[i + 2][0] <= '9') {
+                o.customizePage = std::atoi(argv[++i]);
+                o.customizeRow = std::atoi(argv[++i]);
+            }
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -2168,6 +2198,14 @@ int run(int argc, char** argv, bool timeTravel)
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
     // --neon-demo / dev menu WORLD > "Neon wall here" puts up a showcase wall.
     redline::neon::SignSet neonSigns;
+    // The neon room (showroom/NeonRoom.h): behind the vehicle menus and the dev menu.
+    sandbox::showroom::NeonRoom neonRoom;
+    bool neonRoomBehindDev = true; // dev menu WORLD > "Neon room behind this menu"
+    int neonRoomShown = -1;        // the model on show last frame (-1: the room was off)
+    sandbox::showroom::CustomizeMenu customizeMenu; // over the room: the player's car, page by page
+    redline::OverlayCanvas customizeCanvas;
+    bool customizeFonts = false, customizeAsked = false;
+    glm::vec2 customizeCursor{-1.0f};
     bool neonDemoPlaced = false;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
@@ -3611,6 +3649,8 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.spawnPlayerInCar(devCarModel % int(sim.carModels().size()), at, yaw);
                 flying = false;
             });
+            dev.addButton("SPAWN", "Customize my car", "The customization menu in the neon room: paint, finish, wear, wash, lights. On foot: puts you in the car picked above first.",
+                          [&] { customizeAsked = true; });
             dev.addHeader("SPAWN", "WEAPONS");
             dev.addButton("SPAWN", "Every weapon, full ammo", "", [&] {
                 for (int w = 0; w < sandbox::combat::kWeaponCount; ++w) {
@@ -3764,6 +3804,8 @@ int run(int argc, char** argv, bool timeTravel)
                 frontEnd.dev().notify("Neon wall put up ahead");
             });
             dev.addButton("WORLD", "Take the neon wall down", "", [&] { neonSigns.removeChunk(sandbox::kNeonDemoKey); });
+            dev.addToggle("WORLD", "Neon room behind this menu", "The dev menu shows the neon room with a vehicle (on SPAWN: the car picked) instead of the street. Off: see the world behind it.",
+                          [&] { return neonRoomBehindDev; }, [&](bool v) { neonRoomBehindDev = v; });
             {
                 static const std::vector<std::string> regimes = [] {
                     std::vector<std::string> v;
@@ -5095,6 +5137,61 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sandbox::Car* t = sim.spawnCar(std::max(sandbox::carModelWithLivery(sandbox::Livery::TowTruck), 0), 0, at, y + 1.5708f)) {
                     t->deckModel = 0;
                     t->deckPaint = 3;
+                }
+            }
+            // The customization menu (showroom/): the player's car in the neon room, page by page.
+            if ((customizeAsked || frame == opt.customizeAt) && frontEnd.playing() && !customizeMenu.isOpen()) {
+                if (!sim.playerCar()) {
+                    float yaw = 0.0f;
+                    const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+                    sim.spawnPlayerInCar(devCarModel % int(sim.carModels().size()), at, yaw);
+                    flying = false;
+                }
+                if (const sandbox::Car* pc = sim.playerCar()) {
+                    frontEnd.dev().setOpen(false);
+                    customizeMenu.open(*pc, neonRoom);
+                    if (opt.customizePage >= 0 && frame == opt.customizeAt)
+                        if (sandbox::Car* c = sim.cars().byId(pc->id))
+                            customizeMenu.go(opt.customizePage, opt.customizeRow, *c, sim.carModels()[size_t(c->model)], neonRoom);
+                    window.setCursorCaptured(false);
+                    window.setInputSuspended(true);
+                    window.swallowPresses();
+                }
+            }
+            customizeAsked = false;
+            if (customizeMenu.isOpen()) {
+                using redline::Key;
+                namespace pin = redline::input;
+                sandbox::Car* car = sim.cars().byId(customizeMenu.carId());
+                sandbox::showroom::CustomizeMenu::Input ci;
+                ci.up = window.rawPressed(key(Key::Up)) || window.rawPressed(key(Key::W)) || window.rawPressed(pin::pad(pin::PadUp));
+                ci.down = window.rawPressed(key(Key::Down)) || window.rawPressed(key(Key::S)) || window.rawPressed(pin::pad(pin::PadDown));
+                ci.confirm = window.rawPressed(key(Key::Enter)) || window.rawPressed(pin::pad(pin::PadA));
+                ci.back = window.rawPressed(key(Key::Backspace)) || window.rawPressed(key(Key::Escape)) || window.rawPressed(pin::pad(pin::PadB));
+                ci.resetView = window.rawPressed(key(Key::R)) || window.rawPressed(pin::pad(pin::PadRS));
+                // Turning round the vehicle: drag with the mouse, Q / E, or the right stick; zoom with the wheel or LB / RB.
+                const float turn = 1.6f * float(dt);
+                ci.orbit.x = (window.rawDown(key(Key::E)) ? turn : 0.0f) - (window.rawDown(key(Key::Q)) ? turn : 0.0f) +
+                             window.padStick(true).x * 2.0f * float(dt);
+                ci.orbit.y = -window.padStick(true).y * 1.2f * float(dt);
+                const glm::vec2 cur = window.cursorPosition();
+                if (window.rawDown(pin::mouse(redline::MouseButton::Left)) && customizeCursor.x >= 0.0f) {
+                    ci.orbit.x -= (cur.x - customizeCursor.x) * 0.006f;
+                    ci.orbit.y += (cur.y - customizeCursor.y) * 0.004f;
+                }
+                customizeCursor = cur;
+                ci.zoom = window.rawScroll() + (window.rawDown(pin::pad(pin::PadRB)) ? 3.0f * float(dt) : 0.0f) -
+                          (window.rawDown(pin::pad(pin::PadLB)) ? 3.0f * float(dt) : 0.0f);
+                if (!car || !frontEnd.playing() || sim.playerCar() != car) {
+                    customizeMenu.close();
+                } else if (customizeMenu.handle(ci, *car, sim.carModels()[size_t(car->model)], neonRoom) ==
+                           sandbox::showroom::CustomizeMenu::Result::Closed) {
+                }
+                if (!customizeMenu.isOpen()) {
+                    window.setInputSuspended(frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(true);
+                    window.swallowPresses();
                 }
             }
             if ((bountyAsked || frame == opt.bountyBoardAt) && frontEnd.playing() && !mapUi->isOpen() && missions) {
@@ -7924,10 +8021,11 @@ int run(int argc, char** argv, bool timeTravel)
             if (const redline::Mesh* bank = carSnow.bank(model))
                 instances.push_back({bank, m, glm::vec3(at.x, pos.y - 0.02f, at.z)});
         };
+        glm::vec3 carLodFrom = viewPos; // where the cars' detail is chosen from (the neon room's camera while it shows)
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
-            const float dist = glm::length(pos - viewPos);
+            const float dist = glm::length(pos - carLodFrom);
             const bool near = dist < kCarDetailDistance;
             // The detailed wheel (tread blocks, lug nuts, split spokes, the caliper behind: ~35k triangles) only
             // reads up close: past the mid distance the light wheel draws (the same outline and colours).
@@ -8788,11 +8886,68 @@ int run(int argc, char** argv, bool timeTravel)
             if (frame + 1 == opt.warmup)
                 streamer.preload(viewPos, 400.0f);
         }
+        // The neon room (vvslov's picture, 12-22): the backdrop of the vehicle menus and the dev menu.
+        // While it shows, the frame is only the room and the vehicle on show (the city isn't drawn at all).
+        int roomModel = -1;
+        {
+            const int models = int(sim.carModels().size());
+            const sandbox::Car* custom = customizeMenu.isOpen() ? sim.cars().byId(customizeMenu.carId()) : nullptr;
+            if (custom)
+                roomModel = custom->model;
+            else if (opt.neonRoom != -2)
+                roomModel = opt.neonRoom >= 0 ? opt.neonRoom : std::max(sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), 0);
+            else if (neonRoomBehindDev && frontEnd.playing() && frontEnd.dev().isOpen())
+                roomModel = sim.playerCar() && frontEnd.dev().tabName() != "SPAWN" ? sim.playerCar()->model : devCarModel;
+            if (roomModel >= 0)
+                roomModel %= std::max(models, 1);
+        }
+        const bool roomOn = roomModel >= 0 && !warming;
+        redline::CameraView roomView = view;
+        if (roomOn) {
+            const sandbox::CarModelData& md = sim.carModels()[size_t(roomModel)];
+            neonRoom.setSubject(md.halfExtents, md.center);
+            neonRoom.setMenuSide(customizeMenu.isOpen() ? sandbox::showroom::MenuSide::Left // its list is on the left
+                                 : opt.neonRoom != -2 ? sandbox::showroom::MenuSide(opt.neonRoomSide)
+                                                      : sandbox::showroom::MenuSide::Right); // the dev menu's panel is on the right
+            if (neonRoomShown < 0 && !customizeMenu.isOpen()) {
+                neonRoom.frameWhole();
+                if (opt.neonRoom != -2) {
+                    neonRoom.orbit(glm::radians(opt.neonRoomOrbit), 0.0f);
+                    neonRoom.zoom(opt.neonRoomZoom);
+                }
+                neonRoom.snap(); // opening: no sweep in from where it last was
+            }
+            neonRoom.update(float(dt));
+            roomView = neonRoom.view(aspect);
+            carLodFrom = roomView.position;
+            drawList.clear();
+            instances.clear();
+            renderer.coarseMeshes.clear();
+            renderer.coarseReplaced.clear();
+            renderer.groundOccluders.clear();
+            renderer.localLights.clear();
+            neonRoom.draw(float(environment.time), instances, renderer.localLights);
+            // The vehicle: its own paint if it's the player's, else its first colour; parking lights and the dash on.
+            const sandbox::Car* own = customizeMenu.isOpen() ? sim.cars().byId(customizeMenu.carId())
+                                    : sim.playerCar() && sim.playerCar()->model == roomModel ? sim.playerCar() : nullptr;
+            const sandbox::CarPaint paint = own ? own->paint : sandbox::carPaint(sandbox::carCatalogue()[size_t(roomModel)], 0);
+            int lamps = 1 | 4096; // parking lights and the dash
+            if (own) {
+                lamps = 4096 | (own->headlights || !customizeMenu.isOpen() ? 1 : 0);
+                lamps |= int(std::lround(own->dirt * 7.0f)) << 13;
+                lamps |= std::clamp(own->age, 0, 3) << 22;
+            }
+            drawCar(roomModel, nullptr, neonRoom.spot(), neonRoom.heading(), carParams(paint, lamps), nullptr, nullptr);
+            renderer.shadowCenter = neonRoom.spot();
+            neonRoomShown = roomModel;
+        } else {
+            neonRoomShown = -1;
+        }
         std::sort(renderer.groundOccluders.begin(), renderer.groundOccluders.end(),
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        const bool hideHud = roomOn || !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -9211,6 +9366,17 @@ int run(int argc, char** argv, bool timeTravel)
             tt->drawHud(sim, renderer, size, flying || hideHud || (dashNow && !panelNow));
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
+        if (customizeMenu.isOpen()) {
+            if (!customizeFonts) {
+                customizeFonts = true;
+                customizeCanvas.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf"));
+                customizeCanvas.addFont(redline::assetPath("fonts/barlow/Barlow-SemiBold.ttf"), {24.0f, 44.0f});
+            }
+            if (const sandbox::Car* c = sim.cars().byId(customizeMenu.carId())) {
+                customizeCanvas.append(renderer.overlay);
+                customizeMenu.draw(customizeCanvas, size, float(size.y) / 1080.0f, 0, 1, *c, sandbox::carCatalogue()[size_t(c->model)]);
+            }
+        }
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;
@@ -9361,7 +9527,9 @@ int run(int argc, char** argv, bool timeTravel)
                     renderer.screenshotPath = file;
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
-            if (renderer.occlusionCulling)
+            if (roomOn)
+                renderer.occluders.clear(); // the neon room: nothing of the city in front of it
+            else if (renderer.occlusionCulling)
                 cityOccluders.collect(*world.world, streamer, view.position, renderer.occluders);
             // Depth of field: aiming on foot focuses on what's under the crosshair and softens the
             // background a little (scopes keep their own look); --dof forces it for screenshots.
@@ -9403,7 +9571,22 @@ int run(int argc, char** argv, bool timeTravel)
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
-            renderer.render(drawList, instances, view, frameEnv, size);
+            // The neon room is lit like a photo stage: a fixed exposure, and no lens ghosts from the tubes.
+            // No scene probe in there either: the probe is a cube round the camera, so the mirror floor
+            // picked up hard-edged boxes of light from it (and itself); the tubes' line lights give the
+            // floor its streaks and the paint its highlights.
+            const bool lensWas = renderer.lensEffects, autoExposureWas = renderer.autoExposure, probeWas = renderer.sceneProbe;
+            if (roomOn) {
+                frameEnv = neonRoom.environment(frameEnv);
+                renderer.sceneProbe = false;
+                renderer.lensEffects = false;
+                renderer.autoExposure = false;
+                renderer.depthOfField.enabled = false;
+            }
+            renderer.render(drawList, instances, roomOn ? roomView : view, frameEnv, size);
+            renderer.lensEffects = lensWas;
+            renderer.autoExposure = autoExposureWas;
+            renderer.sceneProbe = probeWas;
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
             static uint64_t photosSaved = 0;

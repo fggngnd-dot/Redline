@@ -31,6 +31,8 @@ public:
     // Presses the button with this label (any tab); false if there is none. For --dev-test.
     bool press(const std::string& label);
     bool isOpen() const { return m_open; }
+    // The tab on show ("SPAWN", "WORLD"...); empty if there are none.
+    std::string tabName() const { return m_tab < m_categories.size() ? m_categories[m_tab].name : std::string(); }
     void setOpen(bool open);
     // Returns true while it wants to stay open.
     void handle(const MenuInput& in, float dt);
