@@ -1,5 +1,5 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index 82bf223d..9b7dfd02 100644
+index 198d6714..a0d464f6 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -21,6 +21,7 @@
@@ -60,7 +60,7 @@ index 82bf223d..9b7dfd02 100644
      const deck::tokyo::StreetMap map(city);
      bool mapOpen = false;
      float mapZoom = 0.0f;
-@@ -412,6 +429,9 @@ int main(int argc, char** argv)
+@@ -414,6 +431,9 @@ int main(int argc, char** argv)
                  aboard = over = false;
                  rooms.restart(uint64_t(std::time(nullptr)));
                  street.again();
@@ -70,7 +70,7 @@ index 82bf223d..9b7dfd02 100644
                  ship.setBallast(0.0f);
                  if (wheel.driving())
                      traffic.leave(wheel.leave());
-@@ -510,6 +530,34 @@ int main(int argc, char** argv)
+@@ -514,6 +534,34 @@ int main(int argc, char** argv)
                      inTheWay.push_back({p});
                  for (const glm::vec2& p : street.inTheRoad())
                      inTheWay.push_back({p});
@@ -105,7 +105,7 @@ index 82bf223d..9b7dfd02 100644
                  traffic.update(dt, feet, hour, seconds, inTheWay);
                  crowd.update(dt, feet, hour, seconds, env.rain);
                  events.update(dt, feet, hour, seconds, env.rain);
-@@ -517,10 +565,15 @@ int main(int argc, char** argv)
+@@ -521,10 +569,15 @@ int main(int argc, char** argv)
                  if (night.noteFor <= 0.0f)
                      if (const std::string news = events.news(); !news.empty())
                          night.say(news, 6.0f);
@@ -123,8 +123,8 @@ index 82bf223d..9b7dfd02 100644
                      bob += glm::length(go) * dt;
                  }
                  physics.step(dt);
-@@ -541,6 +594,8 @@ int main(int argc, char** argv)
-                 feet = walker.position();
+@@ -576,6 +629,8 @@ int main(int argc, char** argv)
+                 dark = std::max(dark, glm::smoothstep(0.0f, 0.7f, drowned));
                  eye.forward = facing(yaw, pitch);
                  eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
 +                if (opt.fly < 0.0f && !stopped && !opt.calm)
@@ -132,7 +132,7 @@ index 82bf223d..9b7dfd02 100644
                  if (const auto [key, what] = rooms.hint(feet, hour); key == "E") {
                      hint = what;
                      if (!stopped && rooms.use(feet, window, night))
-@@ -609,6 +664,8 @@ int main(int argc, char** argv)
+@@ -644,6 +699,8 @@ int main(int argc, char** argv)
              liner.draw(afloat, eye.at, seconds, aboard);
              trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
              if (!aboard) {
@@ -141,7 +141,7 @@ index 82bf223d..9b7dfd02 100644
                  street.draw(eye.at, eye.forward, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
                  events.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
                  crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
-@@ -646,7 +703,11 @@ int main(int argc, char** argv)
+@@ -681,7 +738,11 @@ int main(int argc, char** argv)
              wasUnder = trip.under();
              scape.hear(*sound, {eye.at, feet, hour, dt, step, aboard && !trip.under(), window.isKeyDown(Key::LeftShift), rooms.inside() ? int(rooms.which()) : -1, events.tonight().on("fire_watch"), weather, ship, trip, city, traffic, crowd, wheel}, night.cues);
              if (!aboard && !rooms.inside())
@@ -153,7 +153,7 @@ index 82bf223d..9b7dfd02 100644
              sound->end();
              if (!opt.hear.empty()) {
                  const double rms = double(sound->hear(dt));
-@@ -856,6 +917,10 @@ int main(int argc, char** argv)
+@@ -907,6 +968,10 @@ int main(int argc, char** argv)
          std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
          redline::log::info(line);
          redline::log::info(street.roll());
