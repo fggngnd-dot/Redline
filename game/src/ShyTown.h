@@ -51,6 +51,11 @@ enum class LandmarkId {
     MarinaPity,          // the Corncobs: two spiral parking towers on the river (buildings/MarinaPity.h)
     RiverArch,           // Misery: St. Lose's stainless steel arch on the levee (not in Kaskaw's list)
     OldCourthouse,       // Misery: St. Lose's domed old courthouse on the arch's axis
+    HarborCenter,        // Mittengan: Debtroit's five glass towers on the waterfront
+    BeaconTower,         // Mittengan: Debtroit's stepped limestone tower with the red beacon
+    BankersHall,         // Mittengan: Debtroit's orange-brick bank tower with two spires
+    SpireCenter,         // Mittengan: Debtroit's granite tower with twin spires
+    GildedBuilding,      // Mittengan: Debtroit's uptown tower under a green-tile roof lit gold
     Count
 };
 

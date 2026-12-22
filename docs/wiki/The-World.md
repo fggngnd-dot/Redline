@@ -49,7 +49,12 @@ aircraft have somewhere to go:
   circus on the slant across the street grid, plus Shore Avenue along the water (`cityAvenues` in
   `roads/RoadNetwork.cpp`). An avenue runs through the blocks it crosses (`RouteSpec::throughBlocks`):
   the buildings stand in wedges either side, and its surface rides over the block paving, easing
-  down at each crossing street.
+  down at each crossing street. Its skyline: **Harbor Center** on the waterfront (a 222 m glass
+  cylinder ringed by four 159 m towers on a podium with a glass winter garden), **Beacon Tower** (172 m
+  of stepped limestone, its red beacon and globe glowing at night), **Bankers' Hall** (orange brick,
+  two uneven spires), **Spire Center** (185 m of granite under twin spires) and, up the avenue at the
+  uptown centre, the **Gilded Building** under its green-tile roof (`World::placeDebtroitLandmarks`,
+  `Landmarks.cpp`).
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

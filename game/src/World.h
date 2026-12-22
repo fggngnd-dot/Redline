@@ -443,6 +443,7 @@ private:
     int m_countyN = 0;
     float m_countyCell = 100.0f;
     void growStateCounties();
+    void placeDebtroitLandmarks();
     std::vector<Settlement> m_settlements;
     std::vector<LandmarkPlacement> m_landmarks;
     std::vector<BlockInfo> m_blocks;  // n x n

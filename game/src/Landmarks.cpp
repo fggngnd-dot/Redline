@@ -1011,6 +1011,154 @@ void oldCourthouse(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
     mb.cylinder(lantern + glm::vec3(0, 7.2f, 0), 0.15f, 2.0f, {0.8f, 0.65f, 0.25f}, Material::Metal, 6);
 }
 
+// --- Debtroit (S6 D3). Real kinds of building at their real sizes and materials (reference
+// board: Debtroit reference board doc), our own names, no signs or logos of the real ones. ---
+
+// Harbor Center: a ring of glass towers on the waterfront, after the Renaissance Center (1977):
+// a 73-floor cylinder 57 m across and 222 m to the roof, four 39-floor towers of 159 m round it,
+// all on a five-floor podium (31 m) with a glass winter garden opening onto the water.
+void harborCenter(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 glass{0.13f, 0.15f, 0.18f}, concrete{0.72f, 0.71f, 0.69f}, dark{0.08f, 0.09f, 0.1f};
+    const float podium = 31.0f;
+    // The podium: a broad concrete base with a band of glass each floor.
+    mb.texture = surfaces().concreteWall;
+    mb.box({c.x - 92.0f, k, c.y - 80.0f}, {c.x + 92.0f, k + podium, c.y + 80.0f}, concrete, Material::Facade);
+    mb.texture = -1;
+    // The winter garden on the water side: a five-floor glass hall (open to the waterfront walk).
+    const float wSide = w.island().shoreDistance(c + glm::vec2(0.0f, 120.0f)) < w.island().shoreDistance(c - glm::vec2(0.0f, 120.0f)) ? 1.0f : -1.0f;
+    mb.box({c.x - 45.0f, k, std::min(c.y + wSide * 80.0f, c.y + wSide * 102.0f)}, {c.x + 45.0f, k + podium, std::max(c.y + wSide * 80.0f, c.y + wSide * 102.0f)},
+           {0.35f, 0.42f, 0.46f}, Material::Glass);
+    const int seg = far ? 16 : 48;
+    // The central tower, its elevator shafts riding up the outside, a dark band round the crown.
+    const glm::vec3 base{c.x, k + podium, c.y};
+    mb.cylinder(base, 28.5f, 222.0f - podium, glass, Material::Glass, seg);
+    mb.cylinder(base + glm::vec3(0, 222.0f - podium - 14.0f, 0), 28.9f, 8.0f, dark, Material::Glass, seg, false, false);
+    for (int i = 0; i < 4; ++i) {
+        const float a = kPi * 0.25f + float(i) * kPi * 0.5f;
+        mb.cylinder(base + glm::vec3(std::cos(a) * 29.0f, 0.0f, std::sin(a) * 29.0f), 5.5f, 222.0f - podium + 5.0f, glass * 1.15f, Material::Glass,
+                    far ? 8 : 16);
+    }
+    mb.cylinder(glm::vec3(c.x, k + 222.0f, c.y), 6.0f, 2.5f, concrete, Material::Plain, 16);
+    mb.cylinder(glm::vec3(c.x, k + 224.5f, c.y), 0.6f, 4.0f, {0.6f, 0.6f, 0.62f}, Material::Metal, 6);
+    // The four towers round it: eight-sided, each with its own shaft facing out.
+    for (int i = 0; i < 4; ++i) {
+        const float a = kPi * 0.25f + float(i) * kPi * 0.5f;
+        const glm::vec2 d{std::cos(a), std::sin(a)};
+        const glm::vec3 b{c.x + d.x * 64.0f, k + podium, c.y + d.y * 64.0f};
+        mb.cylinder(b, 19.0f, 159.0f - podium, glass, Material::Glass, 8);
+        mb.cylinder(b + glm::vec3(d.x * 19.0f, 0.0f, d.y * 19.0f), 4.0f, 159.0f - podium + 3.0f, glass * 1.15f, Material::Glass, far ? 8 : 12);
+        mb.cylinder(b + glm::vec3(0, 159.0f - podium, 0), 12.0f, 1.5f, concrete, Material::Plain, 8);
+    }
+    // The glass walkway ringing the central tower on the podium's roof.
+    if (!far)
+        mb.cylinder(base, 36.0f, 4.0f, {0.4f, 0.48f, 0.52f}, Material::Glass, 32, false, true);
+}
+
+// Beacon Tower: after the Penobscot Building (1928), 172 m to the roof on an H-shaped plan, sheer
+// for thirty floors then stepping back again and again, Indiana limestone on a granite base,
+// a red beacon and globe on the mast (202 m) that glow at night.
+void beaconTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 stone{1.42f, 1.36f, 1.25f}, granite{0.85f, 0.72f, 0.68f};
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - 25.0f, k, c.y - 21.0f}, {c.x + 25.0f, k + 18.0f, c.y + 21.0f}, granite, Material::Facade);
+    // The H: two wings joined by the middle, sheer to the thirtieth floor.
+    mb.box({c.x - 24.0f, k + 18.0f, c.y - 20.0f}, {c.x - 9.0f, k + 118.0f, c.y + 20.0f}, stone, Material::Facade);
+    mb.box({c.x + 9.0f, k + 18.0f, c.y - 20.0f}, {c.x + 24.0f, k + 118.0f, c.y + 20.0f}, stone, Material::Facade);
+    mb.box({c.x - 9.0f, k + 18.0f, c.y - 13.0f}, {c.x + 9.0f, k + 118.0f, c.y + 13.0f}, stone, Material::Facade);
+    // Then the setbacks, each a little narrower, up to the roof.
+    const float steps[][3] = {{118, 134, 19}, {134, 147, 15}, {147, 158, 11.5f}, {158, 166, 8.5f}, {166, 172, 6.0f}};
+    for (const auto& st : steps)
+        mb.box({c.x - st[2], k + st[0], c.y - st[2] * 0.85f}, {c.x + st[2], k + st[1], c.y + st[2] * 0.85f}, stone * 1.02f, Material::Facade);
+    mb.texture = -1;
+    // The beacon: a lantern of red glass, the mast, and the red globe on top.
+    mb.cylinder({c.x, k + 172.0f, c.y}, 3.6f, 7.0f, {2.6f, 0.25f, 0.18f}, Material::Emissive, far ? 8 : 16);
+    mb.cylinder({c.x, k + 179.0f, c.y}, 0.5f, 21.0f, {0.55f, 0.55f, 0.57f}, Material::Metal, 6);
+    mb.ellipsoid({c.x, k + 201.5f, c.y}, glm::vec3(1.6f), {3.2f, 0.25f, 0.18f}, Material::Emissive, 12, 8);
+}
+
+// Bankers' Hall: after the Guardian Building (1929), the "cathedral of finance": 151 m, orange brick
+// with tile and terracotta over a six-floor granite base, crowned by two uneven spires, the taller
+// seven floors over the other.
+void bankersHall(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 brick{1.18f, 0.74f, 0.52f}, granite{0.6f, 0.34f, 0.3f}, tile{0.92f, 0.5f, 0.3f};
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - 26.0f, k, c.y - 22.0f}, {c.x + 26.0f, k + 24.0f, c.y + 22.0f}, granite, Material::Facade);
+    mb.texture = surfaces().brickRed;
+    mb.box({c.x - 23.0f, k + 24.0f, c.y - 19.0f}, {c.x + 23.0f, k + 124.0f, c.y + 19.0f}, brick, Material::Facade);
+    // Brick piers running up the faces between the window bays.
+    if (!far)
+        for (int i = -4; i <= 4; ++i)
+            for (const glm::vec3& d : {kNorth, kSouth}) {
+                const glm::vec3 r = kEast;
+                const glm::vec3 p = glm::vec3(c.x, k + 24.0f, c.y) + d * 19.0f + r * (float(i) * 5.0f);
+                mb.box(glm::min(p - r * 0.55f, p + r * 0.55f + d * 0.6f), glm::max(p - r * 0.55f, p + r * 0.55f + d * 0.6f) + glm::vec3(0, 100.0f, 0),
+                       brick * 0.92f, Material::Plain);
+            }
+    // The taller spire on the east, the lower on the west, each with a tiled cap.
+    mb.box({c.x + 1.0f, k + 124.0f, c.y - 13.0f}, {c.x + 21.0f, k + 151.0f, c.y + 13.0f}, brick, Material::Facade);
+    mb.box({c.x - 21.0f, k + 124.0f, c.y - 11.0f}, {c.x - 4.0f, k + 128.0f, c.y + 11.0f}, brick, Material::Facade);
+    mb.texture = -1;
+    mb.loft({{{c.x + 11.0f, k + 151.0f, c.y}, 10.5f, 10.5f, tile}, {{c.x + 11.0f, k + 162.0f, c.y}, 7.0f, 7.0f, tile},
+             {{c.x + 11.0f, k + 172.0f, c.y}, 0.4f, 0.4f, tile}},
+            {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    mb.loft({{{c.x - 12.5f, k + 128.0f, c.y}, 8.5f, 8.5f, tile}, {{c.x - 12.5f, k + 136.0f, c.y}, 5.5f, 5.5f, tile},
+             {{c.x - 12.5f, k + 143.0f, c.y}, 0.4f, 0.4f, tile}},
+            {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    // The great tiled half-dome over the doors on the south front.
+    if (!far)
+        mb.ellipsoid({c.x, k + 12.0f, c.y + 21.6f}, {6.5f, 8.0f, 0.9f}, tile, Material::Plain, 16, 10);
+}
+
+// Spire Center: after One Detroit Center (1993), 185 m of granite and glass under a pair of
+// neo-Gothic spires.
+void spireCenter(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 granite{1.05f, 0.95f, 0.88f};
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - 25.0f, k, c.y - 21.0f}, {c.x + 25.0f, k + 28.0f, c.y + 21.0f}, granite * 0.9f, Material::Facade);
+    mb.box({c.x - 21.0f, k + 28.0f, c.y - 18.0f}, {c.x + 21.0f, k + 160.0f, c.y + 18.0f}, granite, Material::Facade);
+    mb.box({c.x - 17.0f, k + 160.0f, c.y - 14.0f}, {c.x + 17.0f, k + 172.0f, c.y + 14.0f}, granite, Material::Facade);
+    mb.texture = -1;
+    // The twin spires: steep four-sided pyramids on square bases at the crown's two ends.
+    for (float s : {-1.0f, 1.0f}) {
+        const glm::vec3 b{c.x + s * 9.0f, k + 172.0f, c.y};
+        mb.box(b - glm::vec3(5.5f, 0, 5.5f), b + glm::vec3(5.5f, 6.0f, 5.5f), granite, Material::Plain);
+        mb.loft({{b + glm::vec3(0, 6.0f, 0), 7.8f, 7.8f, granite * 0.85f}, {b + glm::vec3(0, 19.0f, 0), 0.3f, 0.3f, granite * 0.85f}},
+                {0.7071f, 0, 0.7071f}, {0.7071f, 0, -0.7071f}, 4, Material::Plain, false, true);
+    }
+}
+
+// Gilded Building: after the Fisher Building (1928) in New Center: thirty floors of limestone,
+// granite and marble, 130 m to its hipped roof of green tile (lit gold at night).
+void gildedBuilding(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 stone{1.48f, 1.4f, 1.26f}, tile{0.3f, 0.52f, 0.36f}, gold{1.0f, 0.78f, 0.35f};
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - 28.0f, k, c.y - 24.0f}, {c.x + 28.0f, k + 44.0f, c.y + 24.0f}, stone, Material::Facade);
+    mb.box({c.x - 16.0f, k + 44.0f, c.y - 13.0f}, {c.x + 16.0f, k + 104.0f, c.y + 13.0f}, stone, Material::Facade);
+    mb.box({c.x - 16.6f, k + 104.0f, c.y - 13.6f}, {c.x + 16.6f, k + 105.5f, c.y + 13.6f}, stone * 1.05f, Material::Plain);
+    mb.texture = -1;
+    taperedBox(mb, {c.x - 16.0f, c.y - 13.0f}, {c.x + 16.0f, c.y + 13.0f}, {c.x - 3.5f, c.y - 1.5f}, {c.x + 3.5f, c.y + 1.5f}, k + 105.5f, k + 130.0f,
+               tile, Material::Plain);
+    mb.cylinder({c.x, k + 130.0f, c.y}, 0.35f, 5.0f, gold, Material::Metal, 6);
+    // Its floodlights: a warm glow along the roof's foot (seen at night).
+    if (!far)
+        mb.box({c.x - 16.8f, k + 105.5f, c.y - 13.8f}, {c.x + 16.8f, k + 105.9f, c.y + 13.8f}, gold * 1.6f, Material::Emissive);
+}
+
 void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, bool far)
 {
     const float k = w.settings().kerbHeight;
@@ -1032,6 +1180,11 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     case LandmarkId::KaskawPoint: nuclear::buildPlant(mb, w, l, far); break;
     case LandmarkId::RiverArch: riverArch(mb, w, l, k, far); break;
     case LandmarkId::OldCourthouse: oldCourthouse(mb, l, k, far); break;
+    case LandmarkId::HarborCenter: harborCenter(mb, w, l, k, far); break;
+    case LandmarkId::BeaconTower: beaconTower(mb, l, k, far); break;
+    case LandmarkId::BankersHall: bankersHall(mb, l, k, far); break;
+    case LandmarkId::SpireCenter: spireCenter(mb, l, k, far); break;
+    case LandmarkId::GildedBuilding: gildedBuilding(mb, l, k, far); break;
     default: break;
     }
     mb.texture = -1;

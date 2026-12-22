@@ -158,6 +158,8 @@ void World::foundState()
                 break;
             }
     }
+    if (m_s.state == states::State::Mittengan && m_settlements.front().radius > 0.0f)
+        placeDebtroitLandmarks();
 
     // St. Lose's arch stands on the levee park, its legs along the right bank of the Big Muddy
     // across from the downtown streets' end, like the real one over the Mississippi.
@@ -192,6 +194,45 @@ void World::foundState()
             claimLandmark(ch, {60.0f, 60.0f});
             break;
         }
+    }
+}
+
+// Debtroit's skyline (S6 D3, reference board: Debtroit reference board doc): the glass cluster
+// on the waterfront east of Main Line Avenue, the 1920s towers round the core, and the gilded
+// tower at the uptown centre. Each stands on its own block (centres snapped to the blocks).
+void World::placeDebtroitLandmarks()
+{
+    auto blockCentre = [&](glm::vec2 p) {
+        const int bx = blockX(p.x), bz = blockZ(p.y);
+        return blockMin(bx, bz) + glm::vec2(m_s.blockSize * 0.5f);
+    };
+    const glm::vec2 front = m_cityFront, core = front + glm::vec2(0.0f, -520.0f), upper = front + glm::vec2(0.0f, -2100.0f);
+    const float p = pitch();
+    struct Place {
+        LandmarkId id;
+        const char* name;
+        glm::vec2 at;
+        glm::vec2 size;
+    };
+    // Harbor Center: three blocks square, its south edge a block in from the water's edge.
+    glm::vec2 harbor = blockCentre(front + glm::vec2(2.0f * p, 0.0f));
+    for (int i = 0; i < 12 && m_island->shoreDistance(harbor + glm::vec2(0.0f, 1.6f * p)) < 20.0f; ++i)
+        harbor.y -= p;
+    const Place places[] = {
+        {LandmarkId::HarborCenter, "Harbor Center", harbor, {200.0f, 200.0f}},
+        {LandmarkId::BeaconTower, "Beacon Tower", blockCentre(core + glm::vec2(-1.0f * p, -1.0f * p)), {60.0f, 60.0f}},
+        {LandmarkId::BankersHall, "Bankers' Hall", blockCentre(core + glm::vec2(-2.0f * p, 1.0f * p)), {60.0f, 60.0f}},
+        {LandmarkId::SpireCenter, "Spire Center", blockCentre(core + glm::vec2(1.0f * p, -2.0f * p)), {60.0f, 60.0f}},
+        {LandmarkId::GildedBuilding, "Gilded Building", blockCentre(upper + glm::vec2(1.0f * p, 0.0f)), {60.0f, 60.0f}},
+    };
+    for (const Place& q : places) {
+        if (m_island->shoreDistance(q.at) < 60.0f || std::abs(m_island->heightAt(q.at)) > 1.0f)
+            continue; // (never out on the beach or the water)
+        LandmarkPlacement l;
+        l.id = q.id;
+        l.name = q.name;
+        l.centre = q.at;
+        claimLandmark(l, q.size);
     }
 }
 
