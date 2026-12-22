@@ -32,6 +32,7 @@
 
 #include "../Random.h"
 #include "../services/Places.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,6 +130,8 @@ const char* stationShort(NewsStation s)
 void CityServices::newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
 {
     // (Once a second.)
+    if (!era::since(w.settings().year, era::kLiveTrucks))
+        return; // a man with a notebook, and it's in tomorrow's paper
     const glm::vec2 me = flat(in.player);
     m_wantedFor = in.wantedStars >= 3 ? m_wantedFor + 1.0f : 0.0f;
     m_newsCooldown = std::max(0.0f, m_newsCooldown - 1.0f);
@@ -785,6 +788,8 @@ void CityServices::newsOnlookers(const World& w, Crew& c, PedestrianSystem& peop
 
 void CityServices::sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station)
 {
+    if (m_world && !era::since(m_world->settings().year, era::kLiveTrucks))
+        return;
     NewsChopper& h = m_chopper;
     if (station < 0)
         station = int(hashOf(uint64_t(h.sorties), uint64_t(story.x), 0xC0C7) % uint32_t(NewsStation::Count));

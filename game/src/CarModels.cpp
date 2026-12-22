@@ -3458,6 +3458,9 @@ int periodCarModel(int year, float r)
     // halves a year's cars by the time they are 12 (Americans scrapped a car at 10 to 14 in the 1950s).
     std::vector<float> weight(list.size(), 0.0f);
     float total = 0.0f;
+    const bool modern = year == 0 || year >= 1980;
+    if (year == 0)
+        year = 2026; // today
     for (size_t i = 0; i < list.size(); ++i) {
         const CarDesign& d = list[i];
         if (d.madeFrom == 0)
@@ -3471,7 +3474,7 @@ int periodCarModel(int year, float r)
         }
         total += weight[i];
     }
-    if (year >= 1980 || year == 0) {
+    if (modern) {
         // Today's cars, as the crime game mixes them, and one in a hundred somebody has kept.
         static const float today[] = {5.0f, 4.0f, 1.9f, 3.2f, 2.3f, 0.3f, 1.4f, 1.1f};
         const float old = total;

@@ -14,6 +14,14 @@ acted out by real people, trucks and cars.
 - **They react** (`ShockingEvents.cpp`): a crash, a fight, a siren, a car on the sidewalk, a body. Each
   person picks a reaction by the kind of person they are: a glance, stopping to watch, filming it,
   calling 911, backing away, running. Greet someone with **H**; antagonize them with **Shift+H**.
+- **The right things for the year** (the time travel game, `timetravel/Era.cpp`): in the past nobody
+  phones, texts, films or jogs in the street. A witness runs to a phone booth, or calls from indoors a
+  little later. Prices, fines and hospital bills follow the consumer price index, and shops, vendors
+  and TV crews that didn't exist yet aren't there.
+- **The time car stops the street**: parked, it draws people over. When it appears, hovers or flies,
+  people stare, point and shout, drivers stop, and before 1970 some run and a few faint (they come
+  round). In 1955 they call it a flying saucer; today they film it. The day a crowd first takes it for
+  a saucer is remembered (the story flag `tt.did.saucer`).
 - **Traffic** (`Traffic.cpp`) keeps to its lanes, obeys signals, pulls over for sirens and edges through
   red lights to let them pass.
 
@@ -38,4 +46,4 @@ No floating icons or caution symbols over people: awareness is a glow at the scr
 [[Police, Crime and Combat|Police-Crime-and-Combat]]).
 
 Checks: `RedlineTrafficChecks`, `RedlineAmbientChecks`, `RedlineLifeChecks`, `RedlineMemoryChecks`,
-`RedlineCityServicesChecks`.
+`RedlineCityServicesChecks`, `RedlineEraChecks`.

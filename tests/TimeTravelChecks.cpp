@@ -678,6 +678,7 @@ void carChecks()
         // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
         const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
         worst = std::max({worst, std::abs(hi.z - 0.5f * d.length), std::abs(lo.z + 0.5f * d.length), std::abs(hi.x - 0.5f * d.width), std::abs(hi.y - d.roofHeight)});
+        std::printf("    %s: length %.2f..%.2f of %.2f, half width %.2f of %.2f, height %.2f of %.2f\n", d.model.c_str(), lo.z, hi.z, d.length, hi.x, 0.5f * d.width, hi.y, d.roofHeight);
         const bool truck = d.bed;
         bool inside = m.seats.size() == (truck ? 2u : 4u);
         for (const glm::vec3& s : m.seats)

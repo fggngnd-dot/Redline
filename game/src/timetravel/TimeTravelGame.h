@@ -12,6 +12,7 @@
 #include "World.h"
 #include "story/StoryState.h"
 #include "timetravel/HoverDrive.h"
+#include "timetravel/Purse.h"
 #include "timetravel/TimeCarParts.h"
 #include "timetravel/Newspaper.h"
 #include "timetravel/TimeCircuits.h"
@@ -46,6 +47,9 @@ public:
 
     TimeCircuits circuits;
     HoverDrive hover;
+    Purse purse; // which year each of his dollars is from
+    // The day a crowd first took the car for a flying saucer (YYYYMMDD; 0: not yet). The town remembers.
+    int saucerDay = 0;
     HoverInput hoverInput; // the driver's hands, set every frame
     // Up on the thrusters or down onto the wheels (X), with the sound of it.
     void toggleHover();
@@ -66,6 +70,8 @@ public:
     void save(story::StoryState& out) const;
     void restore(const story::StoryState& saved);
     static int carModel(); // its own (AEON), or a supercar standing in where that isn't in the catalogue
+
+    int today() const; // YYYYMMDD, as Simulation::today has it
 
     // Puts the time car at the kerb near `near`.
     void placeCar(Simulation& sim, const glm::vec3& near);
@@ -105,6 +111,9 @@ private:
     void playOneOf(const char* name, int takes, float gain);
     void sounds(const Car* car, float dt);
     void forage(Simulation& sim, float dt, bool held);
+    void beSeen(Simulation& sim, const Car* car, float dt); // what the street makes of the car
+    float m_arriving = 0.0f; // seconds the thunderclap of an arrival is still news
+    int m_gapersBefore = 0;  // people who had reacted to it in the air when it last left the ground
 
     redline::audio::AudioDevice* m_audio = nullptr;
     redline::OverlayCanvas m_canvas;

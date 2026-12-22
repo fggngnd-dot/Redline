@@ -333,12 +333,17 @@ public:
         frame(x + 6.0f, y + 6.0f, w - 12.0f, h - 12.0f, 1.0f);
         const float inside = w - 44.0f;
         const float nameHigh = std::min(fitted(*m_look.bold, a.name, inside, 110.0f), h * 0.36f);
-        const float linePx = std::clamp((h - nameHigh - 40.0f) / float(std::max<size_t>(a.lines.size(), 1)) * 0.85f, 15.0f, 32.0f);
-        const float total = nameHigh * 0.95f + float(a.lines.size()) * linePx * 1.16f;
+        size_t lines = a.lines.size(); // a shallow box holds the first few, large enough to read
+        auto lineHigh = [&] { return (h - nameHigh - 40.0f) / float(std::max<size_t>(lines, 1)) * 0.85f; };
+        while (lines > 1 && lineHigh() < 23.0f)
+            --lines;
+        const float linePx = std::clamp(lineHigh(), 15.0f, 32.0f);
+        const float total = nameHigh * 0.95f + float(lines) * linePx * 1.16f;
         float at = y + (h - total) * 0.5f + nameHigh * 0.78f;
         centred(*m_look.bold, a.name, x, w, at, nameHigh, m_look.second);
         at += nameHigh * 0.12f;
-        for (const std::string& l : a.lines) {
+        for (size_t i = 0; i < lines; ++i) {
+            const std::string& l = a.lines[i];
             at += linePx * 1.16f;
             centred(*m_look.text, l, x, w, at, fitted(*m_look.text, l, inside, linePx));
         }
