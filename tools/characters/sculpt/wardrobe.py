@@ -124,7 +124,7 @@ def denim(k, X, info, uvmm, L):
     wear = 0.16 + 0.62 * spot(104, 735, 46, 150) * (z > -8) + 0.55 * spot(104, 500, 42, 60) * (z > 0) + 0.42 * spot(78, 905, 52, 66) * (z < -20)
     fan, rr = np.arctan2(y - 905, ax - 28), np.hypot(y - 905, ax - 28)
     whisker = np.maximum(np.cos(fan * 21) - 0.45, 0) * np.exp(-((rr - 62) / 34) ** 2) * (z > 10) * (np.abs(fan + 0.1) < 0.62)
-    wear = np.clip(wear * (0.65 + 0.7 * big) + 0.30 * whisker + 0.13 * fold, 0, 1)
+    wear = np.clip(wear * (0.65 + 0.7 * big) + 0.30 * whisker + 0.06 * fold, 0, 1)
     edge = groove(L.r, 2.2) + 0.55 * groove(L.s - 1.2, 1.6) * (0.4 + 0.6 * noise(Q, 9, 2, 11))
     # pockets, yoke and fly as distances, so stitching and thickness follow their outlines
     a, b = ax - 80, y - 895; b = b + 14 * (1 - np.abs(a) / 70).clip(0) * (b < 0)
@@ -280,8 +280,8 @@ def main():
 
     # ---- what nothing can see: skin under cloth, cloth under cloth
     def under(P, N, over, margin):
-        d, i = over[0].query(P)
-        return (d < 60) & (((over[2][i] - P) * N).sum(1) > -4) & (over[1].query(P)[0] > margin)
+        d, i = over[0].query(P); off = over[2][i] - P; side = np.linalg.norm(off - N * (off * N).sum(1)[:, None], axis=1)
+        return (d < 60) & (side < 14) & (((over[2][i] - P) * N).sum(1) > -4) & (over[1].query(P)[0] > margin)
     hid = (BV[:, 1] < 120) & (np.abs(BV[:, 0]) < 200)
     for q in cover: hid |= under(BV, BN, cover[q], 30)
     hid &= BV[:, 1] < np.where((np.abs(BV[:, 0]) < 95) & (BV[:, 2] > -30), 1420, 1520)              # the neckline shows skin

@@ -148,7 +148,7 @@ def lash_hair(rng, points=8):
     return np.concatenate(out), 0.045
 
 
-def stubble(g, n, rng, points=3):
+def stubble(g, n, rng, points=2):
     R, N, P = g.scatter("beard", n, rng)
     d = unit(N * 0.75 + np.column_stack([0.1 * np.sign(P[:, 0]), np.full(n, -0.8), np.full(n, 0.2)]) + rng.normal(size=(n, 3)) * 0.28)
     ln = rng.uniform(0.6, 1.6, n)[:, None, None]

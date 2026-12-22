@@ -41,6 +41,7 @@ add_library(RedlineEngine STATIC
     src/MeshBuilder.cpp
     src/Model.cpp
     src/Overlay.cpp
+    src/Parallel.cpp
     src/Profiler.cpp
     src/Occlusion.cpp
     src/Skinning.cpp

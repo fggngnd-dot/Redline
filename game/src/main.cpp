@@ -5976,6 +5976,10 @@ int run(int argc, char** argv)
             }
             if (frame == opt.ragdollAt)
                 in.toggleRagdoll = true;
+        } else if (opt.walk > 0 && opt.playerCam >= 0 && !driving) { // --walk filmed by --player-cam
+            in.move = {0.0f, 1.0f};
+            in.walk = opt.walk == 1;
+            in.sprint = opt.walk >= 3;
         }
         // Teo's phone (phone/Phone.h): Up arrow / D-pad up takes it out.
         {

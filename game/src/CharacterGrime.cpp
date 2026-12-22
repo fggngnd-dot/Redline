@@ -1,5 +1,7 @@
 #include "CharacterGrime.h"
 
+#include "redline/Parallel.h"
+
 #include <redline/physics/Humanoid.h>
 
 #include <glm/common.hpp>
@@ -225,7 +227,8 @@ void CharacterGrime::step(const GrimeInputs& in, const std::vector<redline::Vert
     const float rain = std::max(in.rainRate, 0.0f);
     const float wind = glm::length(in.wind);
     float dryRate = std::clamp(0.3f + (in.temperature - 5.0f) / 15.0f, 0.08f, 2.5f) * (1.0f + 0.12f * wind) * (1.0f + in.sun);
-    for (size_t i = 0; i < n; ++i) {
+    redline::parallelRanges(n, 8192, [&](size_t begin, size_t end) {
+    for (size_t i = begin; i < end; ++i) {
         const Kind k = Kind(m_kind[i]);
         if (k == Eye || k == Other)
             continue;
@@ -288,6 +291,7 @@ void CharacterGrime::step(const GrimeInputs& in, const std::vector<redline::Vert
         }
         m_bloodAge[i] += dt;
     }
+    });
     m_wickTimer += dt;
     if (m_wickTimer > 0.25f) {
         wick(m_wickTimer);
@@ -408,7 +412,8 @@ float CharacterGrime::shownWet(size_t i) const
 void CharacterGrime::paint(std::vector<redline::Vertex>& vertices) const
 {
     const size_t n = std::min(vertices.size(), m_kind.size());
-    for (size_t i = 0; i < n; ++i) {
+    redline::parallelRanges(n, 8192, [&](size_t begin, size_t end) {
+    for (size_t i = begin; i < end; ++i) {
         redline::Vertex& v = vertices[i];
         const Kind k = Kind(m_kind[i]);
         if (k == Other)
@@ -437,6 +442,7 @@ void CharacterGrime::paint(std::vector<redline::Vertex>& vertices) const
         v.color = c;
         v.material = redline::withOwnWetness(v.material, shownWet(i));
     }
+    });
 }
 
 void CharacterGrime::clean()

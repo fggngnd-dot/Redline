@@ -1,9 +1,12 @@
 #include "redline/Skinning.h"
 
+#include "redline/Parallel.h"
+
 #include <glm/glm.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace redline {
 
@@ -18,7 +21,10 @@ void skinVertices(const SkinnedMeshData& skin, const std::vector<glm::mat4>& bon
     const std::vector<Vertex>& src = skin.bindPose.vertices;
     out.resize(src.size());
     bounds = Bounds{};
-    for (size_t i = 0; i < src.size(); ++i) {
+    std::mutex join;
+    parallelRanges(src.size(), 8192, [&](size_t begin, size_t end) {
+    Bounds part;
+    for (size_t i = begin; i < end; ++i) {
         const SkinWeights& w = skin.weights[i];
         glm::mat4 m(0.0f);
         for (int k = 0; k < 4; ++k)
@@ -30,8 +36,12 @@ void skinVertices(const SkinnedMeshData& skin, const std::vector<glm::mat4>& bon
         const float len = glm::length(n);
         v.normal = len > 1e-8f ? n / len : src[i].normal;
         out[i] = v;
-        bounds.include(v.position);
+        part.include(v.position);
     }
+    std::lock_guard lock(join);
+    bounds.include(part.min);
+    bounds.include(part.max);
+    });
 }
 
 MeshData skinnedMeshData(const SkinnedMeshData& skin)

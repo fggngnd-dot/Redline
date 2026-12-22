@@ -1,5 +1,6 @@
 #include "D3D12Renderer.h"
 #include "Streamline.h"
+#include "redline/Parallel.h"
 #include "redline/Crash.h"
 #include "redline/DiskCache.h"
 #include "redline/Profiler.h"
@@ -681,7 +682,8 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
         return;
     const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
     const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
-    packVertices(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
+    GpuVertex* to = reinterpret_cast<GpuVertex*>(dynamicMapped + offset);
+    parallelRanges(fit, 8192, [&](size_t begin, size_t end) { packVertices(vertices + begin, end - begin, to + begin); });
     dirtySlot = m_owner.frameSlot();
     m_owner.markDirty(this);
 }

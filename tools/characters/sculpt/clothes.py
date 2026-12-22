@@ -127,8 +127,8 @@ def jeans(b):
 def bomber(b):
     def ease(P):
         l, f, o = arm(P); y = P[..., 1]; sl = (l > 40) & (np.abs(P[..., 0]) > 195)
-        body = 15 + 15 * smooth(1360 - y, 0, 200) - 13 * smooth(1010 - y, 0, 50) - 5 * smooth(y, 1500, 1540)
-        return np.where(sl, 15 + 12 * smooth(l, 40, 260) - 19 * smooth(l, 490, 535), body)
+        body = 9 + 21 * smooth(1400 - y, 0, 240) - 4 * smooth(1010 - y, 0, 50) - 3 * smooth(y, 1500, 1540)
+        return np.where(sl, 10 + 16 * smooth(l, 60, 280) - 19 * smooth(l, 490, 535), body)
     V, F = shell(b, (-660, 900, -240), (660, 1600, 230), 8.0, 16, ease)
     V, F = clip(V, F, V[:, 1] - 938)
     l, _, _ = arm(V); V, F = clip(V, F, np.where(np.abs(V[:, 0]) > 300, 566 - l, 50))
@@ -141,7 +141,7 @@ def bomber(b):
 GARMENTS = dict(                                                         # extra cloth, bend stiffness, weight, frames, held where (0..1)
     tee=dict(make=tee, extra=0.014, bend=0.9, mass=0.20, frames=64, tension=14,
              hold=lambda P: np.maximum(smooth(P[:, 1], 1490, 1515), 0.5 * smooth(P[:, 1], 1462, 1476) * (P[:, 2] > 20) * (np.abs(P[:, 0]) < 90))),
-    jeans=dict(make=jeans, extra=0.018, bend=9.0, mass=0.45, frames=50, tension=30,
+    jeans=dict(make=jeans, extra=0.012, bend=24.0, mass=0.45, frames=50, tension=30,
                hold=lambda P: smooth(P[:, 1], 960, 985)),
     bomber=dict(make=bomber, extra=0.030, bend=4.5, mass=0.32, frames=72, tension=20,
                 hold=lambda P: np.maximum.reduce([smooth(P[:, 1], 1500, 1525), smooth(arm(P)[0], 520, 545) * (np.abs(P[:, 0]) > 300), 0.6 * smooth(-P[:, 1], -985, -950)])))
@@ -235,6 +235,16 @@ def settle(V, F):
     return relax(V, F, 3)
 
 
+def clear(V, F, under, gap=3.5, reach=45.0):
+    """Lifts cloth off what it is worn over, wherever the simulation let the lower layer through."""
+    for q, (U, G) in enumerate(under * 4):
+        if len(G) == 0: continue
+        n = normals(U, G); d, i = cKDTree(U).query(V); out = ((V - U[i]) * n[i]).sum(1); need = np.where((d < reach) & (out > -30), np.maximum(gap - out, 0), 0)
+        N = normals(V, F); need = np.where((N * n[i]).sum(1) > 0.2, need, 0); push = n[i] * need[:, None]
+        V = V + push; V = np.where((need > 0)[:, None], V, V + 0.5 * (relax(V, F, 1) - V)) if q < len(under) * 3 else V
+    return V
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
@@ -249,6 +259,7 @@ def main():
         V, F = GARMENTS[n]["make"](b); print(n, len(V), "vertices", len(F), "triangles", flush=True)
         col = [solid] + shoes + ([(out[q + "_v"], out[q + "_f"], out[q + "_w"]) for q in ("tee", "jeans")] if n == "bomber" else [(out["jeans_v"], out["jeans_f"], out["jeans_w"])] if n == "tee" and "jeans_v" in out else [])
         W = weights(n, V, F, b.V, BW); X = settle(drape(n, V, F, W, col), F); out[n + "_w"] = W
+        X = clear(X, F, [(b.V, b.T)] + [(out[q + "_v"], out[q + "_f"]) for q in dict(tee=["jeans"], bomber=["jeans", "tee"]).get(n, []) if q + "_v" in out])
         out[n + "_cut"] = V; out[n + "_v"] = X; out[n + "_f"] = F
         np.savez(a[1], **out)
 
