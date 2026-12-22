@@ -927,10 +927,14 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatRoughness = 0.7f;
             wardrobeLayers.emplace_back(atlas, lib.add(d));
         } else if (key == "micro") {
-            std::string normal, cavity;
-            ls >> normal >> cavity;
+            std::string normal, cavity, fineNormal, fineCavity;
+            ls >> normal >> cavity >> fineNormal >> fineCavity;
             pack.microNormal = redline::assetPath(dir + normal);
             pack.microCavity = redline::assetPath(dir + cavity);
+            if (!fineNormal.empty()) {
+                pack.microFineNormal = redline::assetPath(dir + fineNormal);
+                pack.microFineCavity = redline::assetPath(dir + fineCavity);
+            }
         } else if (key == "microrepeat") {
             std::string tile;
             float r = 0.0f;

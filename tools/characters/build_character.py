@@ -480,14 +480,16 @@ def main():
                 ex = hx - s * 0.5
                 lid += gauss(hy - 0.1 - 0.25 * ex * ex, 0.07) * gauss(ex, 0.28) * front
             attrs["lid"] = np.clip(lid, 0, 1)
-            # How strongly the game's tiling micro-detail (skin_micro_normal: pores and fine
-            # furrows, tools/characters/build_skin_micro.py) shows: deepest on the nose and inner
-            # cheeks, shallow on the lips, lids and thin skin under the eyes.
+            # Which kind of skin surface the game's tiling micro-detail uses here
+            # (tools/characters/build_skin_micro.py): 1 = "pore" skin (open pores, coarser
+            # furrows: nose, cheeks, chin, forehead), 0 = "fine" skin (fine crosshatch, tiny
+            # pores: the lids, around the eyes, the lips).
             nose = gauss(np.hypot(hx, hy + 0.45), 0.28) * front
             cheek = sum(gauss(np.hypot(hx - s * 0.45, hy + 0.55), 0.3) for s in (-1, 1)) * front
-            micro = 0.6 + 0.4 * nose + 0.15 * cheek
-            micro = micro * (1 - 0.6 * lipm) * (1 - 0.45 * np.clip(lid + 0.6 * thin, 0, 1))
-            attrs["micro"] = np.clip(micro, 0.25, 1)
+            eyes = sum(gauss(np.hypot(hx - s * 0.55, (hy + 0.05) * 1.4), 0.38) for s in (-1, 1)) * front
+            micro = 0.7 + 0.3 * nose + 0.15 * cheek
+            micro = micro * (1 - 0.85 * lipm) * (1 - 0.9 * np.clip(eyes + lid + 0.6 * thin, 0, 1))
+            attrs["micro"] = np.clip(micro, 0, 1)
         else:
             # Knuckle creases: rings around the fingers at their joints.
             kn = np.zeros(n)
@@ -513,7 +515,7 @@ def main():
             for k in ("brow", "beard", "under", "lips", "tzone", "mole", "scar", "lid", "lipedge", "thin"):
                 attrs[k] = np.zeros(n)
             attrs["pore"] = np.full(n, 0.35)
-            attrs["micro"] = np.full(n, 0.65)
+            attrs["micro"] = np.full(n, 0.6)
         co += nor * disp[:, None]
         m.vertices.foreach_set("co", co.ravel())
         m.update()
@@ -839,8 +841,10 @@ def main():
             f.write("age %d\n" % int(spec["age"]))
         for t in tiles:
             f.write("layer %s %s %s %s\n" % (t, files[t]["albedo"], files[t]["normal"], files[t]["arm"]))
-        # Skin micro-detail: arm.b = strength; tile repeats per layer UV square (2.5 cm tile).
-        f.write("micro ../skin/skin_micro_normal.png ../skin/skin_micro_cavity.png\n")
+        # Skin micro-detail: arm.b = how much "pore" skin (1) vs "fine" skin (0); the tiles
+        # repeat this many times per layer UV square (2.5 cm tile).
+        f.write("micro ../skin/skin_micro_normal.png ../skin/skin_micro_cavity.png "
+                "../skin/skin_micro_fine_normal.png ../skin/skin_micro_fine_cavity.png\n")
         for t in tiles:
             f.write("microrepeat %s %.1f\n" % (t, micro_rep[t]))
     with open(os.path.join(args.out, name + ".faceuv"), "w") as f:

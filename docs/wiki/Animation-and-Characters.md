@@ -34,9 +34,10 @@
   [tools/characters/README.md](../../tools/characters/README.md).
 - **Skin up close**: the 2048 face and body maps carry each person's colour, shape and fine lines
   (forehead, crow's feet, nasolabial line), which deepen with the spec's `age`. Pores and the
-  skin's fine furrows are too small for those maps, so one tiling 2.5 cm patch
-  (`assets/characters/skin/`, made procedurally by `tools/characters/build_skin_micro.py`) repeats
-  over every skin layer in close-ups. Its strength per spot sits in the ARM map's blue channel, and
+  skin's fine furrows are too small for those maps, so tiling 2.5 cm patches of skin surface
+  (`assets/characters/skin/`, made procedurally by `tools/characters/build_skin_micro.py`) repeat
+  over every skin layer in close-ups, in two kinds: open-pored skin (nose, cheeks, body) and fine
+  crosshatched skin (lids, around the eyes, lips). The ARM map's blue channel blends the two, and
   how often it repeats is given per layer by the `.char` file's `microrepeat` lines.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.

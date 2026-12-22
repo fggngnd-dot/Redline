@@ -107,10 +107,11 @@ struct CharacterPack {
     bool hairShell = false;
     std::optional<glm::vec3> hairColour; // the groom's own colour ("haircolour" in the .char), when it has one       // the hair is one mesh (imported, e.g. from MakeHuman), not cards in root pairs
     int hairLayer = -1;                      // its strand atlas
-    // Skin micro-detail (tools/characters/build_skin_micro.py): one tiling 2.5 cm patch of pores
-    // and fine furrows for close-ups, its strength per texel in each layer's arm.b, and how many
-    // times it repeats across each layer's UV square ("body", "head0".., "face").
-    std::string microNormal, microCavity;
+    // Skin micro-detail (tools/characters/build_skin_micro.py): tiling 2.5 cm patches of skin
+    // surface for close-ups, in two kinds: "pore" skin (nose, cheeks, body) and "fine" skin (lids,
+    // around the eyes, lips). Each layer's arm.b blends them (1 = pore, 0 = fine); microRepeat is
+    // how many times the tile repeats across each layer's UV square ("body", "head0".., "face").
+    std::string microNormal, microCavity, microFineNormal, microFineCavity;
     std::unordered_map<std::string, float> microRepeat;
     const Garment* garment(const std::string& n) const
     {

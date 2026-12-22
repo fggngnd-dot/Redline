@@ -12,9 +12,9 @@ secondary network inside them, the deeper lines following one direction
 (Langer's lines), with pores and hair follicles sitting where furrows meet.
 All of it is procedural here: no photos, no scans, no AI.
 
-Outputs (in --out):
-  skin_micro_normal.png  tangent-space normal, RG = x/y (pack as BC5), B = z
-  skin_micro_cavity.png  0 = deepest furrow/pore, 1 = plateau (spec breakup)
+Outputs (in --out), for two kinds of skin, "pore" and "fine" (_fine):
+  skin_micro[_fine]_normal.png  tangent-space normal, RG = x/y (pack as BC5), B = z
+  skin_micro[_fine]_cavity.png  0 = deepest furrow/pore, 1 = plateau (spec breakup)
 
 Usage: python3 build_skin_micro.py --out assets/characters/skin [--size 1024] [--mm 25]
 """
@@ -84,82 +84,87 @@ def main():
     a = ap.parse_args()
     S = a.size
     px_mm = S / a.mm
-    rng = np.random.default_rng(a.seed)
+    os.makedirs(a.out, exist_ok=True)
+    # Two kinds of skin surface (the bake's arm.b picks between them per spot):
+    #   "pore": nose, cheeks, chin, forehead, body: open pores, Langer-direction fields.
+    #   "fine": the thin skin of the lids, around the eyes, the neck: a fine crossing
+    #           crosshatch of furrows, few and tiny pores.
+    for kind, suffix in (("pore", ""), ("fine", "_fine")):
+        h = surface(kind, S, px_mm, a.mm, np.random.default_rng(a.seed))
+        write(h, S, px_mm, a.out, suffix, kind)
 
-    # Primary furrows: cells ~0.55 mm, stretched along x (Langer direction) so the deeper
-    # lines run mostly one way.
+
+def surface(kind, S, px_mm, mm, rng):
+    fine = kind == "fine"
     warp = (periodic_noise(S, 1.5 * px_mm, rng) * 0.18 * px_mm,
             periodic_noise(S, 1.5 * px_mm, rng) * 0.18 * px_mm)
-    d, cell = network(S, 0.6 * px_mm, 1.35, rng, warp=warp)
+    # Primary furrows: cells ~0.6 mm (0.35 on thin skin), stretched along the Langer direction.
+    d, cell = network(S, (0.35 if fine else 0.6) * px_mm, 1.0 if fine else 1.35, rng, warp=warp)
     edge = d[..., 1] - d[..., 0]
-    # V-shaped furrow profile, soft at the lip (not a crisp crack).
-    w1 = 0.05 * px_mm
+    w1 = (0.035 if fine else 0.05) * px_mm
     furrow1 = np.exp(-edge / w1) * (1 - 0.35 * np.exp(-(edge / (0.3 * w1)) ** 2))
-    # Big skin "fields": a coarser, deeper set of lines every ~1.5 mm along the Langer
-    # direction, which the eye reads first.
-    dB, cellB = network(S, 1.6 * px_mm, 2.2, rng, k=2,
-                        warp=(warp[0] * 1.5, warp[1] * 1.5))
-    furrowB = np.exp(-(dB[..., 1] - dB[..., 0]) / (0.07 * px_mm))
-    # Depth varies cell to cell (some furrows faint, some deep).
+    if fine:
+        # Two crossing sets of long shallow lines (the crosshatch of lid and crow's-feet skin).
+        dB, _ = network(S, 0.9 * px_mm, 3.0, rng, k=2, warp=warp)
+        dC, _ = network(S, 0.9 * px_mm, 3.0, rng, k=2, warp=(warp[1], warp[0]))
+        furrowB = 0.7 * np.exp(-(dB[..., 1] - dB[..., 0]) / (0.04 * px_mm)) \
+            + 0.7 * np.exp(-(dC[..., 1] - dC[..., 0]) / (0.04 * px_mm)).T
+    else:
+        # Big skin "fields": a coarser, deeper set of lines every ~1.5 mm, read first by the eye.
+        dB, _ = network(S, 1.6 * px_mm, 2.2, rng, k=2, warp=(warp[0] * 1.5, warp[1] * 1.5))
+        furrowB = np.exp(-(dB[..., 1] - dB[..., 0]) / (0.07 * px_mm))
     depth1 = 0.55 + 0.45 * rng.random(cell.max() + 1)[cell]
-    # Junctions: where a third cell is nearly as close.
     junc = np.exp(-((d[..., 2] - d[..., 0]) / (0.09 * px_mm)) ** 2)
 
     # Secondary network inside the plateaus: finer, shallower, isotropic.
-    d2, cell2 = network(S, 0.25 * px_mm, 1.0, rng, k=2, warp=warp)
+    d2, _ = network(S, 0.25 * px_mm, 1.0, rng, k=2, warp=warp)
     furrow2 = np.exp(-(d2[..., 1] - d2[..., 0]) / (0.03 * px_mm))
 
-    # Pores: at about a third of the primary junctions, round pits 0.05-0.1 mm radius.
-    # Pores: round pits, ~1 per 0.6 mm^2, 0.04-0.09 mm radius, most pulled onto a
-    # furrow junction (where follicles open), each with a soft funnel rim.
-    npore = int((a.mm ** 2) / 0.6)
+    # Pores: round pits, most pulled onto a furrow junction (where follicles open). About one
+    # per 0.6 mm^2, 0.04-0.09 mm radius, on "pore" skin; a quarter as many and smaller on "fine".
+    npore = int((mm ** 2) / 0.6 * (0.25 if fine else 1.0))
     pp = rng.random((npore, 2)) * S
-    t1 = cKDTree(np.stack([np.argwhere(junc > 0.8)[:, 1], np.argwhere(junc > 0.8)[:, 0]], 1).astype(float),
-                 boxsize=[S, S])
+    jj = np.argwhere(junc > 0.8)
+    t1 = cKDTree(np.stack([jj[:, 1], jj[:, 0]], 1).astype(float), boxsize=[S, S])
     _, jn = t1.query(pp)
-    jpts = t1.data[jn]
-    pp = np.where(rng.random((npore, 1)) < 0.7, jpts, pp) % S
-    rad = (0.04 + 0.05 * rng.random(npore) ** 2) * px_mm
+    pp = np.where(rng.random((npore, 1)) < 0.7, t1.data[jn], pp) % S
+    rad = ((0.025 + 0.02 * rng.random(npore)) if fine else (0.04 + 0.05 * rng.random(npore) ** 2)) * px_mm
     tp = cKDTree(pp, boxsize=[S, S])
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
     dp, ip = tp.query(np.stack([xx.ravel(), yy.ravel()], 1), k=1)
     rr = (dp / rad[ip]).reshape(S, S).astype(np.float32)
     pore = np.exp(-rr ** 2 * 1.5)
 
-    # Plateaus are slightly domed (surface between furrows bulges up a little).
+    # Plateaus are slightly domed (the surface between furrows bulges up a little).
     dome = np.clip(d[..., 1] - d[..., 0], 0, 0.3 * px_mm) / (0.3 * px_mm)
     dome = blur_periodic(dome, 3)
-
-    # Tiny surface grain so plateaus aren't perfectly smooth.
     grain = blur_periodic(rng.standard_normal((S, S)).astype(np.float32), 1)
     grain /= grain.std() + 1e-6
 
     # Height in millimetres (approx; real furrows 20-70 um, pores ~50-100 um deep).
-    h = (0.006 * dome
-         - 0.030 * furrow1 * depth1
-         - 0.030 * furrowB
-         - 0.006 * furrow2
-         - 0.070 * pore
-         + 0.0015 * grain)
+    if fine:
+        return (0.004 * dome - 0.018 * furrow1 * depth1 - 0.016 * furrowB - 0.005 * furrow2
+                - 0.035 * pore + 0.001 * grain)
+    return (0.006 * dome - 0.030 * furrow1 * depth1 - 0.030 * furrowB - 0.006 * furrow2
+            - 0.070 * pore + 0.0015 * grain)
 
-    # Normal from periodic central differences (height and texel size both in mm).
+
+def write(h, S, px_mm, out, suffix, kind):
+    rng = np.random.default_rng(1)
     texel = 1.0 / px_mm
     gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) / (2 * texel)
     gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) / (2 * texel)
     n = np.stack([-gx, -gy, np.ones_like(h)], -1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     rgb = np.clip((n * 0.5 + 0.5) * 255 + rng.random(n.shape) - 0.5, 0, 255).astype(np.uint8)
-
     cav = h - h.min()
     cav = np.clip(cav / np.percentile(cav, 99), 0, 1) ** 0.8
     cav8 = np.clip(cav * 255 + rng.random(cav.shape) - 0.5, 0, 255).astype(np.uint8)
-
-    os.makedirs(a.out, exist_ok=True)
-    Image.fromarray(rgb, "RGB").save(os.path.join(a.out, "skin_micro_normal.png"))
-    Image.fromarray(cav8, "L").save(os.path.join(a.out, "skin_micro_cavity.png"))
+    Image.fromarray(rgb, "RGB").save(os.path.join(out, "skin_micro%s_normal.png" % suffix))
+    Image.fromarray(cav8, "L").save(os.path.join(out, "skin_micro%s_cavity.png" % suffix))
     slope = np.degrees(np.arctan(np.hypot(gx, gy)))
-    print("[skin-micro] %d px over %.1f mm (%.3f mm/texel); slope mean %.1f deg, p99 %.1f deg"
-          % (S, a.mm, texel, slope.mean(), np.percentile(slope, 99)))
+    print("[skin-micro] %s: %d px, %.3f mm/texel; slope mean %.1f deg, p99 %.1f deg"
+          % (kind, S, texel, slope.mean(), np.percentile(slope, 99)))
 
 
 if __name__ == "__main__":
