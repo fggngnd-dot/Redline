@@ -107,7 +107,7 @@ private:
     size_t m_rumour = 0;
     float m_roll = 0.0f, m_away = 0.0f; // as the needle shows it; seconds since you got up
     int m_bell = -1;
-    mutable std::unique_ptr<redline::Mesh> m_hands[2], m_bellMesh, m_bracket;
+    mutable std::unique_ptr<redline::Mesh> m_hands[2], m_bellMesh, m_bracket, m_tray;
 };
 
 } // namespace deck
