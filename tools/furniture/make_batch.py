@@ -234,8 +234,9 @@ batch = os.path.splitext(os.path.basename(LIST))[0]
 packed = pack(f"furniture-{batch}", [f"{root}/{g}" for g in sorted({p["group"] for p in pieces})] + [f"{root}/stock.txt"])
 packed += sum(pack(f"furniture-set-{s}", [f"{root}/_shared/{s}"]) for s in sorted(shared))
 own_sets = [p for p in pieces if any(re.search(r"_colou?r\.(jpg|png)$", f) for f in p["keep"])]
-havens = sorted({m for p in pieces for t in p["textures"] for m in re.findall(r"polyhaven\.com/a/(\w+)", t)} |
-                {m for s in shared for m in re.findall(r"polyhaven\.com/a/(\w+)|Poly Haven (\w+)", sources[s]) for m in m if m})
+# ("over a CC0 Poly Haven weave": the bedroom's make_textures2.py lays its printed cloths over stretch_poplin.)
+havens = sorted({"stretch_poplin" if m == "weave" else m for m in {m for p in pieces for t in p["textures"] for m in re.findall(r"polyhaven\.com/a/(\w+)", t)} |
+                {m for s in shared for m in re.findall(r"polyhaven\.com/a/(\w+)|Poly Haven (\w+)", sources[s]) for m in m if m}})
 with open(f"{OUT}/CREDITS.md", "w", encoding="utf8", newline="\n") as f:
     f.write("Lines for `assets/CREDITS.md`:\n\n")
     f.write(f"| Furniture (assets/furniture: {len(pieces)} pieces) | Modelled for Redline in Blender from Python scripts; no outside models | vvslov | Own work |\n")
