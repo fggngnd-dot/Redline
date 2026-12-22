@@ -30,6 +30,7 @@ include(cmake/RepoAssets.cmake)
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it
 add_subdirectory(tests)    # headless checks
+add_subdirectory(loaded_deck) # Loaded Deck: a separate casino game on the same engine
 
 # In a Visual Studio solution, make the sandbox the project that runs on F5.
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT RedlineSandbox)
