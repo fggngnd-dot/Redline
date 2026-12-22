@@ -58,6 +58,10 @@ adding beats in `Handwork.cpp`; places are in the table's own frame.
 Their feet are planted. The captured ways of standing (`motion::idle`) wander, two of the seven by 0.7 m,
 so nobody in the hall is given those two (`calm` in `Company.cpp`).
 
+The waitress sets off as soon as you're owed a whisky. If the crowd's shut she waits at its edge while somebody
+who can get out steps aside (`makeWay`), and the same again when she leaves. Over 80 crowds the slowest glass took
+43 seconds, 25 of them the walk from the bar to the far table.
+
 Two things live in files other threads own, so they come as `docs/hands-wiring.patch` (`git apply --3way` from
 the top of the repository; the game builds without it, with flat hands):
 

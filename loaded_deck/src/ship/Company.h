@@ -83,7 +83,9 @@ private:
     bool send(Body& b, glm::vec2 to, float yaw);
     bool taken(glm::vec2 p, const Body* but, float apart = Floor::kApart) const;
     bool takeSlot(Body& b, int thing, float beyond, float within = 6.0f);
-    void wander(Body& b);
+    bool wander(Body& b); // false if they can't get out
+    bool carrying(const Body& b) const { return b.job == Job::Waitress && (b.watching || (m_owed && glm::distance(glm::vec2(b.who.at.x, b.who.at.z), b.home) > 0.3f)); }
+    void makeWay(glm::vec2 round);
     void walk(Body& b, float dt);
     void crowd(float dt, Night& night);
     void house(float dt, Night& night, const redline::Window* window);

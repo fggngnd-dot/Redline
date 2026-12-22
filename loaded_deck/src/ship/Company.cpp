@@ -214,7 +214,7 @@ bool Company::takeSlot(Body& b, int thing, float beyond, float within)
     return false;
 }
 
-void Company::wander(Body& b)
+bool Company::wander(Body& b)
 {
     b.watching = false;
     b.stake = 0;
@@ -225,8 +225,22 @@ void Company::wander(Body& b)
         const auto& from = table ? m_floor.watching(thing) : m_floor.idling();
         const Floor::Slot& s = from[m_rng.below(uint32_t(from.size()))];
         if (glm::distance(s.at, flat(b.who.at)) > 1.5f && !taken(s.at, &b, 0.66f) && send(b, s.at, s.yaw))
-            return;
+            return true;
     }
+    return false;
+}
+
+// Whoever's nearest steps aside, or the next if they're hemmed in themselves.
+void Company::makeWay(glm::vec2 round)
+{
+    std::vector<Body*> near;
+    for (Body& o : m_bodies)
+        if ((o.job == Job::Guest || o.job == Job::Regular) && !o.walking() && glm::distance(o.goal, round) < 2.6f)
+            near.push_back(&o);
+    std::sort(near.begin(), near.end(), [&](const Body* x, const Body* y) { return glm::distance(x->goal, round) < glm::distance(y->goal, round); });
+    for (Body* o : near)
+        if (wander(*o))
+            return;
 }
 
 void Company::walk(Body& b, float dt)
@@ -244,8 +258,8 @@ void Company::walk(Body& b, float dt)
     const glm::vec2 at = flat(w.at), d = b.way[b.leg] - at;
     const float far = glm::length(d);
     if (far < (b.leg + 1 < b.way.size() ? 0.12f : 0.03f)) {
-        b.tries = 0;
-        ++b.leg;
+        if (b.leg++ > 0) // the first is only where they're standing
+            b.tries = 0;
         return;
     }
     glm::vec2 way = d / far;
@@ -302,11 +316,17 @@ void Company::walk(Body& b, float dt)
             b.leg = 0;
             b.goal = at;
             b.goalYaw = w.yaw;
-            b.watching = false;
+            const bool close = b.job == Job::Waitress && b.watching && m_offer < 0.0f && m_you.at >= 0 && glm::distance(at, stage()) < 2.1f;
             b.restake = 2.0f;
-            if (b.job == Job::Waitress) {
-                m_offer = -1.0f;
-                m_drinkWait = 15.0f;
+            if (close) // near enough to hold the tray out from here
+                b.goalYaw = toYaw(stage() - at);
+            else {
+                b.watching = false;
+                if (b.job == Job::Waitress) { // she waits there for somebody to move, not back at the bar
+                    m_offer = -1.0f;
+                    m_drinkWait = 1.0f;
+                    b.restake = 15.0f;
+                }
             }
         }
         return;
@@ -323,7 +343,7 @@ void Company::act(Body& b, float dt)
     Person& w = b.who;
     // What the arms ought to be doing now, and how far along they are.
     auto want = b.job == Job::Boss && !b.walking() ? gesture::behind : b.watching && b.job == Job::Guest && !b.walking() ? gesture::watch : nullptr;
-    if (b.job == Job::Waitress && b.watching)
+    if (carrying(b))
         want = m_offer > 0.0f && !b.walking() ? gesture::offer : gesture::carry;
     const bool working = b.work.post() != Handwork::Post::None && !b.walking() && glm::distance(flat(w.at), b.home) < 0.06f && std::abs(std::remainder(b.homeYaw - w.yaw, kTau)) < 0.15f;
     if (working) {
@@ -527,12 +547,22 @@ void Company::house(float dt, Night& night, const redline::Window* window)
                 girl->goalYaw = toYaw(stage() - girl->goal);
             } else { // no way through: whoever's nearest you steps aside for her
                 m_drinkWait = 2.0f;
-                Body* by = nullptr;
-                for (Body& o : m_bodies)
-                    if ((o.job == Job::Guest || o.job == Job::Regular) && !o.walking() && (!by || glm::distance(o.goal, stage()) < glm::distance(by->goal, stage())))
-                        by = &o;
-                if (by && glm::distance(by->goal, stage()) < 2.6f)
-                    wander(*by);
+                makeWay(stage());
+                if (const glm::vec2 from = flat(girl->who.at); glm::distance(from, stage()) > 5.0f) { // and she sets off meanwhile
+                    std::vector<glm::vec2> edge;
+                    for (int k = 0; k < 16; ++k)
+                        for (float r : {2.7f, 3.4f}) {
+                            const glm::vec2 p = stage() + r * glm::vec2(std::sin(float(k) * kTau / 16.0f), std::cos(float(k) * kTau / 16.0f));
+                            if (m_floor.clear(p, Floor::kBody + 0.05f) && !taken(p, girl, 0.8f))
+                                edge.push_back(p);
+                        }
+                    std::sort(edge.begin(), edge.end(), [&](glm::vec2 x, glm::vec2 y) { return glm::distance(x, from) < glm::distance(y, from); });
+                    for (size_t k = 0; k < std::min<size_t>(edge.size(), 4); ++k)
+                        if (send(*girl, edge[k], toYaw(stage() - edge[k]))) {
+                            girl->restake = 15.0f;
+                            break;
+                        }
+                }
             }
         }
         if (girl->watching && !girl->walking()) {
@@ -548,7 +578,14 @@ void Company::house(float dt, Night& night, const redline::Window* window)
             }
             if (took || m_offer <= 0.0f || at < 0) {
                 m_offer = 0.0f;
-                if (send(*girl, girl->home, girl->homeYaw)) {
+                if (took || at < 0)
+                    m_drinkWait = 0.0f;
+                if ((m_drinkWait -= dt) > 0.0f)
+                    ; // somebody's moving for her
+                else if (!send(*girl, girl->home, girl->homeYaw)) {
+                    m_drinkWait = 1.0f;
+                    makeWay(flat(girl->who.at));
+                } else {
                     m_offer = -1.0f;
                     m_drinkWait = m_rng.range(110.0f, 170.0f);
                     m_owed = false;
@@ -755,14 +792,13 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
             }
         } else
             people.draw(s, b.who, eye, seconds, down);
-        if (b.job == Job::Waitress && b.watching)
-        {
+        if (carrying(b)) {
             if (!m_tray) { // a little silver salver, on her fingertips
                 Geo g;
                 g.turned({0, 0, 0}, {{0.0f, 0.0f}, {0.095f, 0.0f}, {0.122f, 0.012f}, {0.130f, 0.014f}, {0.130f, 0.017f}, {0.120f, 0.016f}, {0.095f, 0.005f}, {0.0f, 0.005f}}, metal({0.90f, 0.89f, 0.86f}, 0.42f), 40);
                 m_tray = std::make_unique<redline::Mesh>(g.data());
             }
-            const glm::vec3 tray = b.who.hand + glm::vec3(0, 0.083f, 0) + yawed(b.who.yaw) * glm::vec3(0, 0, -0.035f);
+            const glm::vec3 tray = b.who.hand + yawed(b.who.yaw) * glm::vec3(0.015f, 0.038f, 0.085f);
             s.put(m_tray.get(), tray);
             putKit(s, kit, "whisky_glass", tray + glm::vec3(0, 0.005f, 0));
         }

@@ -141,6 +141,50 @@ void thirsty()
     }
 }
 
+// However thick the crowd, at every table that draws one, with a rival or two sitting in.
+void waited()
+{
+    float worst = 0.0f, sum = 0.0f, trapped = 0.0f;
+    int n = 0;
+    for (int table = 0; table < int(hall::spots().size()); ++table) {
+        const auto thing = hall::spots()[size_t(table)].thing;
+        if (thing != hall::Thing::Roulette && thing != hall::Thing::Craps && thing != hall::Thing::Blackjack)
+            continue;
+        for (uint64_t seed = 1; seed <= 20; ++seed) {
+            Company c(seed);
+            Ship ship(seed);
+            Night night(seed);
+            const glm::vec3 eye = seat(hall::spots()[size_t(table)]);
+            const Company::You you{eye - glm::vec3(0, 1.5f, 0), eye, 0.0f, table, false};
+            c.hearOf(0.95f, 5);
+            for (float t = 0.0f; t < 25.0f; t += 1.0f / 30.0f) { // the crowd gathers first
+                night.drunk = 1.0f;
+                c.update(1.0f / 30.0f, you, ship, nullptr, night);
+            }
+            night.drunk = 0.0f;
+            c.hearOf(0.95f, 5);
+            float came = 120.0f;
+            for (float t = 0.0f; t < 120.0f && came >= 120.0f; t += 1.0f / 30.0f) {
+                c.update(1.0f / 30.0f, you, ship, nullptr, night);
+                if (c.offering())
+                    came = t;
+            }
+            float left = 0.0f; // and she's not trapped there with an empty tray
+            const auto girl = std::find_if(c.bodies().begin(), c.bodies().end(), [](const auto& b) { return b.job == Company::Job::Waitress; });
+            for (; left < 90.0f && (girl->watching || c.offering()); left += 1.0f / 30.0f)
+                c.update(1.0f / 30.0f, you, ship, nullptr, night);
+            trapped = std::max(trapped, left - 14.0f); // the offer stands for fourteen
+            if (std::getenv("TRACE"))
+                std::printf("  table %d (thing %d) seed %d: off again after %.0f, came %.0f s\n", table, int(thing), int(seed), left, came);
+            worst = std::max(worst, came), sum += came, ++n;
+        }
+    }
+    // The walk from the bar to the far table is 25 seconds of it.
+    check(worst < 45.0f, "the whisky gets through any crowd (seconds, the slowest of all)", worst);
+    check(trapped < 15.0f, "and she gets out again (seconds she's kept)", trapped);
+    check(sum / float(n) < 30.0f, "and usually (seconds)", sum / float(n));
+}
+
 void staff()
 {
     {
@@ -390,6 +434,7 @@ int main()
     dealing();
     clothes();
     thirsty();
+    waited();
     staff();
     book();
     for (uint64_t seed : {1964u, 3u, 11u})
