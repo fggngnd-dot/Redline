@@ -87,6 +87,8 @@ struct PieceHinge {
     std::string piece;
     glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
     float degrees = 60.0f;
+    // A sliding door instead: how far it moves fully open (out off its seal first, then back along its rails).
+    glm::vec3 slide{0.0f};
 };
 
 // A piece of a car handed over whole (tools/cars/newset/convert.py, <slug>.parts): what moves it,

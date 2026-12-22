@@ -95,7 +95,7 @@ def entry(i, S, paint, metal, J):
     if open_: r1 = min(r1, r0 - .45)
     q = lambda *a: ", ".join(fl(x) for x in a)
     hips = J["driverHips"]; row = S["cab"].get("rear"); nd = len(S["doors"]); trunk = "trunk" in J["hinges"]
-    H = ["{\"%s\", %s, %s, %s}" % (k, v3(h["pivot"]), v3(h["axis"]), fl(h["openDegrees"])) for k, h in J["hinges"].items()]; ex = S.get("exhaust")
+    H = ["{\"%s\", %s, %s, %s%s}" % (k, v3(h["pivot"]), v3(h["axis"]), fl(h["openDegrees"]), (", " + v3(h["slide"])) if "slide" in h else "") for k, h in J["hinges"].items()]; ex = S.get("exhaust")
     pipes = [] if not ex else [(s * ex.get("x", .42), ex.get("y", S["clr"] + .03), -L / 2 + .02) for s in ((1, -1) if ex.get("n", 2) > 1 else (1,))]
     return f'''    {{ // {S["name"]} ({S["year"]})
         CarDesign d;

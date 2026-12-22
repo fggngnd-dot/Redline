@@ -46,7 +46,7 @@ def depth(tree, N, P, k=12):
 
 
 def swing(parts, F):
-    """[(part, worst mm, at degrees)] for every hinged piece."""
+    """[(part, worst mm, at degrees, or % of the way for a sliding door)] for every hinged piece."""
     res = []
     for name, h in F["hinges"].items():
         if name == "steering": continue
@@ -64,6 +64,7 @@ def swing(parts, F):
         worst, at = 0.0, 0.0
         for k in range(1, STEPS + 1):
             a = h["openDegrees"] * k / STEPS; R = rot(ax, a); Pk = (P - piv) @ R.T + piv
+            if "slide" in h: t = k / STEPS; a = t * 100; Pk = P + np.array(h["slide"]) * (min(1., t * 3), 1., max(0., (t - .2) / .8))   # a sliding door: out, then back
             dd = depth(tree, NQ, Pk)[~base] * 1000
             if len(dd) and dd.max() > worst: worst, at = float(dd.max()), a
         res.append((name, worst, at))

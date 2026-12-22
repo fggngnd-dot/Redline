@@ -166,6 +166,7 @@ class Car:
                 if q is not None and q[1] > c.yb(mid) + .15: torus(p, q, n, .055, .004, CHR, 40, 6); [torus(p, q + n * .001, n, r_, .002, BLK, 32, 5) for r_ in (.012, .022, .032, .042)]
             hd = D.get("hang", "front"); hy = float(c.yb(hz)) + .25; zq = hz if hd == "front" else rz; q, _ = c.tprobe.side(zq, .62 if y1 > .62 else y1 - .1); hp = [float(q[0]) - .02 if q is not None else .7, .6, zq]
             c.hinge[nm] = dict(pivot=hp, axis=[0, 1 if hd == "rear" else -1, 0] if D.get("kind") != "gull" else [0, 0, 1], openDegrees=D.get("open", 62))
+            if hd == "slide": c.hinge[nm] = dict(pivot=hp, axis=[0, -1, 0], openDegrees=0, slide=[.13, 0, -round((hz - rz) * .92, 3)])   # out off its seal, then back along the side on its rails
             if D.get("handle") and c.lod < 2: h = D["handle"]; handle(p, c.probe, float(c.z(h[0])), h[1], h[2], h[3] if len(h) > 3 else CHR)
 
     def lids(c):
@@ -261,9 +262,21 @@ def fit_hinges(c, M):
     Doors: the pivot sits on the skin line at the hinge edge, so the leading edge swings out, not into the wing;
     the far edge's inner layers are cut back on the arc they sweep (depth^2 / 2R), like a real door's angled shut face.
     Hood and trunk: the pivot sits just over and beyond the hinge edge, so the hinge lip lifts clear of the cowl."""
+    from scipy.spatial import cKDTree
+    B = M["body"]
+    for k in ("hood", "trunk"):   # anything mounted on a lid's outside (a plate, a mascot, a lamp) goes up with it
+        if k not in M or not M[k].ch: continue
+        L = np.concatenate([ch[0] for ch in M[k].ch]); LN = np.concatenate([ch[1] for ch in M[k].ch]); T = cKDTree(L); keep = []
+        for ch in B.ch:
+            Q = ch[0]
+            if len(Q) and np.linalg.norm(Q.max(0) - Q.min(0)) < .6:
+                d, i = T.query(Q)
+                if (d < .06).all() and (np.einsum("ij,ij->i", Q - L[i], LN[i]) > -.004).all(): M[k].ch.append(ch); continue
+            keep.append(ch)
+        B.ch = keep
     for nm, h in c.hinge.items():
         ax = np.array(h["axis"], float)
-        if nm == "steering" or abs(ax[2]) > .5: continue
+        if nm == "steering" or abs(ax[2]) > .5 or "slide" in h: continue
         ps = [M[k] for k in (nm + "_left", nm, "glass_" + nm + "_left") if k in M]
         if not ps: continue
         P = np.concatenate([ch[0] for p in ps for ch in p.ch])
@@ -307,7 +320,7 @@ def tune_hinges(c, M):
     from scipy.spatial import cKDTree
     for nm, h in c.hinge.items():
         ax0 = np.array(h["axis"], float)
-        if nm == "steering" or abs(ax0[2]) > .5: continue
+        if nm == "steering" or abs(ax0[2]) > .5 or "slide" in h: continue
         own = [k for k in (nm + "_left", nm, "glass_" + nm + "_left") if k in M]; ps = [M[k] for k in own]
         if not ps: continue
         rest = [M[k] for k in M if k not in own and not k.startswith(("wheel", "brake", "steering")) and not k.endswith("_right")]   # as check_swing sees it
@@ -317,9 +330,10 @@ def tune_hinges(c, M):
         if door:
             cands = [(pv0 + (dx, 0, dz), ax0) for dx in (0., -.008, .010, .020) for dz in (0., -.008 * np.sign(ax0[1]) * -1, .008)]
             cands += [(pv0 + (dx, 0, 0), np.array([0., np.sign(ax0[1]), 0.])) for dx in (0., .010)]
+            cands += [(pv0, unit(np.array([b, 1., cz])) * np.sign(ax0[1])) for b in (-.15, -.30, -.45) for cz in (0., -.20, -.40, .20, .40)]   # leaning in at the top, and back with the pillar, for doors cut into the roof
         else:
             s_ = 1. if P[:, 2].mean() > pv0[2] else -1.
-            cands = [(pv0 + (0, dy, -s_ * dz), ax0) for dz in (0., .05, .10, .18) for dy in (0., -.04, -.09, -.15)]
+            cands = [(pv0 + (0, dy, -s_ * dz), ax0) for dz in (0., .05, .10, .18, .28) for dy in (0., -.04, -.09, -.15, -.25, -.35)]   # down to a deep gooseneck
         def sweep(pv, ax):
             off = Q - pv; far = np.linalg.norm(off - np.outer(off @ ax, ax), axis=1) >= .06; T = cKDTree(Q[far]); NN = NQ[far]
             oP = P - pv; Pm = P[np.linalg.norm(oP - np.outer(oP @ ax, ax), axis=1) >= .06]
