@@ -2895,7 +2895,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
-        float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
+        float3 ao3 = skinLit ? pow(float3(ao, ao, ao) + 1e-4, float3(0.75, 0.92, 1.0)) : float3(ao, ao, ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
         color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;

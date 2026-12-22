@@ -2789,8 +2789,8 @@ void main()
             direct += diffuseColor * tr * through * radiance / PI * shadow * clamp(1.4 * ao, 0.0, 1.0);
         }
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-        // Skin's creases stay warm (light bounces around inside them: red survives).
-        vec3 ao3 = skinLit ? pow(vec3(ao), vec3(0.5, 0.85, 1.0)) : vec3(ao);
+        // Skin's creases stay a little warm (light bounces around inside them: red survives; stronger went orange under a jaw).
+        vec3 ao3 = skinLit ? pow(vec3(ao), vec3(0.75, 0.92, 1.0)) : vec3(ao);
         ao3 *= skinFold; // folds: plain shade, not the warm crease colour
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
         color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
