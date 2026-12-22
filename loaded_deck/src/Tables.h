@@ -9,7 +9,7 @@
 namespace deck {
 
 // --- Craps ---
-enum class CrapsBet { Pass, DontPass, Odds, Field, Place6, Place8, Count };
+enum class CrapsBet { Pass, DontPass, Odds, Field, Place4, Place5, Place6, Place8, Place9, Place10, Count };
 class Craps {
 public:
     int point() const { return m_point; } // 0: coming out

@@ -61,13 +61,15 @@ int Craps::roll(int a, int b)
         lose(CrapsBet::Field);
     // Place bets are off coming out, as most houses play them.
     if (m_point) {
-        if (t == 6)
-            win(CrapsBet::Place6, 7, 6, true);
-        if (t == 8)
-            win(CrapsBet::Place8, 7, 6, true);
-        if (t == 7) {
-            lose(CrapsBet::Place6);
-            lose(CrapsBet::Place8);
+        // 9 to 5 on the 4 and 10, 7 to 5 on the 5 and 9, 7 to 6 on the 6 and 8.
+        struct Place { CrapsBet bet; int number, num, den; };
+        static constexpr Place places[] = {{CrapsBet::Place4, 4, 9, 5}, {CrapsBet::Place5, 5, 7, 5}, {CrapsBet::Place6, 6, 7, 6},
+                                           {CrapsBet::Place8, 8, 7, 6}, {CrapsBet::Place9, 9, 7, 5}, {CrapsBet::Place10, 10, 9, 5}};
+        for (const Place& p : places) {
+            if (t == p.number)
+                win(p.bet, p.num, p.den, true);
+            else if (t == 7)
+                lose(p.bet);
         }
     }
     const std::string n = std::to_string(t);
