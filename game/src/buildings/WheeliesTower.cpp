@@ -196,7 +196,7 @@ struct Door {
     float a0, a1; // along the side, from its low end (metres)
 };
 const Door kDoors[] = {
-    {1, 0, 2, 4.8f, 18.1f},  // Wacky Drive (west): the main doors, three bays in the terracotta portal
+    {1, 0, 2, 0.5f, 22.36f}, // Wacky Drive (west): the main entrance, open across the tube's five bays
     {1, 2, 3, 9.4f, 13.4f},  // Franklin (east)
     {0, 1, 0, 9.4f, 13.4f},  // Adams (north)
     {2, 0, 1, 5.0f, 9.0f},   // through to the Ledger's Skydeck hall (inside the annex)
@@ -609,7 +609,7 @@ void tubeSide(const Ctx& c, int r, int q, int side)
         // In the Wacker portal the light fins start over its head: nothing stands in front of the
         // grand stair but the big columns (as the real entrance).
         const float at = float(i) * kTube / 15.0f;
-        const bool portal = r == 1 && q == 0 && side == 2 && !column && at > 4.0f && at < 19.0f;
+        const bool portal = r == 1 && q == 0 && side == 2 && !column && at > 0.1f && at < kTube - 0.1f;
         const float finFrom = portal ? 9.6f : runFrom;
         if (runFrom < d0 && top - 0.3f > d1) {
             boxL(c, {mn.x, finFrom, mn.y}, {mx.x, d0, mx.y}, kAlu, Material::Plain, true);

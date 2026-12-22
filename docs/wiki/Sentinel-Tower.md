@@ -42,11 +42,14 @@ stools, cafe tables and planters; and a crowd on every level while you are near
 (`TowerLayout::visitors`: about ninety, the near rows full at lunch, queues at the counters, people
 walking through with trays and coffee, people at the rails). The oak is `Surfaces::oak` (the CC0 `wood_floor` set, shared with the
 places). Upstairs: offices and co-working, and a 2,800 m2 prairie roof garden with oaks, gravel paths
-and benches. The Wacker Drive entrance is a white ribbed terracotta portal; inside, three flights whose risers glow as even panels
-climb through a two-storey frame of dark steel (square columns, a deep cross-beam) between glass
-balustrades with brass-capped rails, the outer flights split by a centre rail, to a travertine wall
-under Shy Town's own sculpture: a cloud of some 2,400 hanging discs, graphite and mirror steel, with
-teal wayfinding totems and planters at the sides. The Jackson side has a steel wall of tilted tiles
+and benches. The Wacker Drive entrance is open across the west tube's whole face, five bays between
+the tube's black columns, under a black spandrel with the tower's name, up two broad granite steps.
+Inside, a cross beam spans all five bays with a row of windows over it; three flights whose risers
+glow as even panels climb the middle bays between glass balustrades with brass-capped rails (the
+outer flights split by a centre rail) to a travertine wall under Shy Town's own sculpture, a cloud of
+some 3,200 hanging discs shading from graphite to white; the outer bays have planters on the
+gallery's edge and slim, pale sea-green wayfinding totems. Street lights wash the steel at night.
+The Jackson side has a steel wall of tilted tiles
 that shiver in the wind and the Skydeck's own entrance.
 
 ## Under the street

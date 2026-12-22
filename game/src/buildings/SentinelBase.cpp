@@ -36,7 +36,6 @@ constexpr float kBay = kTube / 5.0f; // 15 ft column bays, as the tower's
 
 const glm::vec3 kBlack{0.035f, 0.035f, 0.04f};      // black steel and anodised aluminium
 const glm::vec3 kTerracottaDark{0.22f, 0.11f, 0.08f}; // storefront canopy frames
-const glm::vec3 kTerracottaWhite{0.9f, 0.89f, 0.85f}; // the Wacker portal's glaze
 const glm::vec3 kOak{0.33f, 0.27f, 0.21f}; // honey white oak, where drawn untextured
 const glm::vec3 kOakTex{0.86f, 0.84f, 0.84f}; // the tint on Surfaces::oak (pale white oak planks): a touch cooler than the photo
 const glm::vec3 kTerrazzo{0.33f, 0.335f, 0.34f}; // pale grey terrazzo, drawn untextured (smooth)
@@ -532,26 +531,32 @@ void roofGarden(const Ctx& c, const Plan& p, bool far)
     }
 }
 
-// The white glazed-terracotta portal round the Wacker doors (the tower's west face, three bays).
+// The Wacker entrance across the whole west tube's face, five bays (as the real tower's since its
+// renovation): the tube's black columns standing on the pavement, a black spandrel over the
+// lobby's two storeys of opening, broad granite steps before it, street lights on the steel.
 void wackerPortal(const Ctx& c)
 {
-    const float x = -kT;
-    const float z0 = -kBay * 1.5f - 0.9f, z1 = kBay * 1.5f + 0.9f, top = 9.6f;
-    // Jambs and head, ribbed (a vertical rib every 25 cm).
-    boxL(c, {x - 1.6f, 0.0f, z0}, {x, top, z0 + 1.1f}, kTerracottaWhite, Material::Plain);
-    boxL(c, {x - 1.6f, 0.0f, z1 - 1.1f}, {x, top, z1}, kTerracottaWhite, Material::Plain);
-    boxL(c, {x - 1.6f, top - 1.6f, z0}, {x, top, z1}, kTerracottaWhite, Material::Plain);
-    for (float z = z0 + 1.2f; z < z1 - 1.2f; z += 0.25f)
-        boxL(c, {x - 1.68f, top - 1.55f, z}, {x - 1.6f, top - 0.05f, z + 0.1f}, kTerracottaWhite * 0.93f, Material::Plain);
-    for (float zc : {z0, z1 - 1.1f})
-        for (float k = 0.1f; k < 1.0f; k += 0.25f)
-            boxL(c, {x - 1.68f, 0.0f, zc + k}, {x - 1.6f, top - 1.6f, zc + k + 0.1f}, kTerracottaWhite * 0.93f, Material::Plain);
-    // The soffit over the doors.
-    floorQuad(c, x - 1.6f, z0 + 1.1f, x, z1 - 1.1f, top - 1.6f, kTerracottaWhite * 0.85f, Material::Plain, true);
-    signAt(c, "SENTINEL TOWER", {x - 1.7f, top - 0.8f, 0.0f}, {-1, 0, 0}, 0.75f, kBay * 3.0f);
-    // Dark grey granite paving before the doors, and a low step up to them (the real entrance's).
-    floorQuad(c, x - 5.0f, z0, x - 1.6f, z1, 0.012f, glm::vec3(0.2f, 0.2f, 0.21f), Material::Plain);
-    boxL(c, {x - 1.6f, 0.0f, z0 + 1.1f}, {x, 0.03f, z1 - 1.1f}, glm::vec3(0.16f, 0.16f, 0.17f), Material::Plain);
+    const float x = -kT, half = kTube * 0.5f, top = 7.3f, head = 9.6f;
+    const glm::vec3 kBlackSteel{0.045f, 0.05f, 0.058f};
+    // The spandrel over the opening, up to where the tower's fins begin, and its soffit.
+    boxL(c, {x - 0.5f, top, -half}, {x + 0.4f, head, half}, kBlackSteel, Material::Interior, false);
+    signAt(c, "SENTINEL TOWER", {x - 0.52f, top + 1.15f, 0.0f}, {-1, 0, 0}, 0.62f, kBay * 3.0f);
+    // Dark grey granite before the doors in two broad, shallow steps the width of the five bays,
+    // each nosing a paler band.
+    const glm::vec3 granite{0.3f, 0.3f, 0.31f};
+    floorQuad(c, x - 6.0f, -half - 1.0f, x - 3.4f, half + 1.0f, 0.012f, granite, Material::Plain);
+    boxL(c, {x - 3.4f, 0.0f, -half - 0.6f}, {x - 1.7f, 0.07f, half + 0.6f}, granite * 0.95f, Material::Plain);
+    boxL(c, {x - 1.7f, 0.0f, -half - 0.2f}, {x + 0.4f, 0.14f, half + 0.2f}, granite * 0.9f, Material::Plain);
+    for (const auto& [nx, ny] : {std::pair{x - 3.4f, 0.07f}, std::pair{x - 1.7f, 0.14f}})
+        boxL(c, {nx - 0.002f, ny - 0.03f, -half - (ny < 0.1f ? 0.6f : 0.2f)}, {nx + 0.06f, ny + 0.002f, half + (ny < 0.1f ? 0.6f : 0.2f)},
+             granite * 1.6f, Material::Plain);
+    // Street light on the steel: lamps on the pavement's poles and in the spandrel's soffit wash
+    // the columns' faces (by day the sky does it).
+    for (float z : {-kBay * 2.0f, 0.0f, kBay * 2.0f})
+        addLamp(c, {x - 4.5f, 5.5f, z}, glm::vec3(1.0f, 0.86f, 0.66f) * 9.0f, 14.0f, glm::normalize(glm::vec3(1.0f, -0.25f, 0.0f)), 80.0f, {},
+                LampWhen::Night);
+    for (int k = -2; k <= 2; ++k)
+        addLamp(c, {x - 0.6f, top - 0.15f, float(k) * kBay}, glm::vec3(1.0f, 0.9f, 0.75f) * 3.0f, 6.0f, {0, -1, 0}, 70.0f);
 }
 
 // "The gust wall": the Jackson facade's tilted steel tiles, each turned by the lake wind as it
@@ -1244,14 +1249,37 @@ void wackerLobby(const Ctx& c)
     // balustrades on the flights' sides (railGlass, in the glass mesh), dark steel posts, brass on
     // top; the outer flights are split down the middle by a rail of their own.
     const glm::vec3 kSteel{0.05f, 0.055f, 0.065f}, kBrass{0.62f, 0.47f, 0.26f};
-    for (float z : {-2.3f, 2.3f, -6.85f, 6.85f}) {
-        boxL(c, {-kT + 0.4f, 0.0f, z - 0.42f}, {-kT + 1.3f, 7.3f, z + 0.42f}, kSteel, Material::Metal);
-        boxL(c, {kGalleryX0 - 0.3f, kGalleryY, z - 0.3f}, {kGalleryX0 + 0.3f, 7.3f, z + 0.3f}, kSteel, Material::Metal);
+    // (Lit as paint, not metal, so the street lights and the lobby's lamps show on the steel.)
+    const glm::vec3 kSteelLit{0.07f, 0.075f, 0.085f};
+    const float edge = kTube * 0.5f - 0.45f;
+    for (float z : {-2.3f, 2.3f, -6.85f, 6.85f, -edge, edge}) {
+        boxL(c, {-kT + 0.4f, 0.0f, z - 0.42f}, {-kT + 1.3f, 7.3f, z + 0.42f}, kSteelLit, Material::Interior);
+        if (std::abs(z) < 7.0f)
+            boxL(c, {kGalleryX0 - 0.3f, kGalleryY, z - 0.3f}, {kGalleryX0 + 0.3f, 7.3f, z + 0.3f}, kSteelLit, Material::Interior);
     }
-    boxL(c, {-kT + 0.3f, 5.6f, -7.4f}, {-kT + 1.4f, 6.7f, 7.4f}, kSteel, Material::Metal, false);
-    boxL(c, {kGalleryX0 - 0.35f, 6.4f, -7.4f}, {kGalleryX0 + 0.35f, 7.1f, 7.4f}, kSteel, Material::Metal, false);
-    for (float z : {-7.4f, 7.4f}) // the beams' ends carried along the sides
-        boxL(c, {-kT + 1.3f, 6.4f, z - 0.3f}, {kGalleryX0, 7.1f, z + 0.3f}, kSteel, Material::Metal, false);
+    // The cross beam across all five bays at the gallery's height, and over it a row of windows
+    // up to the ceiling (black mullions every 5 ft; the lobby's ceiling and the cloud seen through).
+    boxL(c, {-kT + 0.3f, 4.5f, -edge}, {-kT + 1.4f, 5.35f, edge}, kSteelLit, Material::Interior, false);
+    for (int i = -7; i <= 7; ++i) {
+        const float z = float(i) * 1.524f;
+        if (std::abs(z) > edge - 0.3f)
+            continue;
+        boxL(c, {-kT + 0.75f, 5.35f, z - 0.04f}, {-kT + 0.95f, 7.3f, z + 0.04f}, kSteelLit, Material::Interior);
+    }
+    boxL(c, {-kT + 0.75f, 7.2f, -edge}, {-kT + 0.95f, 7.3f, edge}, kSteelLit, Material::Interior, false);
+    boxL(c, {kGalleryX0 - 0.35f, 6.4f, -edge}, {kGalleryX0 + 0.35f, 7.1f, edge}, kSteelLit, Material::Interior, false);
+    for (float z : {-edge, edge}) // the beams' ends carried along the sides
+        boxL(c, {-kT + 1.3f, 6.4f, z - 0.3f}, {kGalleryX0, 7.1f, z + 0.3f}, kSteelLit, Material::Interior, false);
+    // The outer two bays: under the gallery a wall of black stone, on its edge planters of tall
+    // leaves behind the rail (as the real entrance's side bays).
+    for (float sgn : {-1.0f, 1.0f}) {
+        const float za = sgn * 7.3f, zb = sgn * (edge - 0.45f);
+        boxL(c, {kGalleryX0 - 0.1f, 0.0f, std::min(za, zb)}, {kGalleryX0, kGalleryY, std::max(za, zb)}, glm::vec3(0.06f, 0.06f, 0.065f), Material::Interior);
+        boxL(c, {kGalleryX0 + 0.1f, kGalleryY, std::min(za, zb)}, {kGalleryX0 + 1.0f, kGalleryY + 0.75f, std::max(za, zb)}, glm::vec3(0.08f, 0.08f, 0.085f),
+             Material::Interior);
+        for (int k = 0; k < 3; ++k)
+            bush(c.mb, c.P(kGalleryX0 + 0.55f, kGalleryY + 0.7f, glm::mix(za, zb, 0.2f + 0.3f * float(k))), 0.75f, 0x9A47E5ull + uint64_t(k) + (sgn > 0 ? 7u : 0u));
+    }
     auto flightRail = [&](float z, bool glass) {
         // Along the flight's slope: posts every 1.2 m, a brass-capped handrail 0.95 m over the nosings.
         const float xFoot = kStairFoot, xTop = kGalleryX0;
@@ -1279,13 +1307,14 @@ void wackerLobby(const Ctx& c)
     boxL(c, {kGalleryX0 + 4.0f, kGalleryY, -3.8f}, {kGalleryX0 + 4.45f, 7.3f, 3.8f}, kTravertine * 1.08f, Material::Interior);
     c.mb.texture = -1;
     // Wayfinding totems at the stair's foot, either side (teal panels, white lines of text).
-    for (float z : {-6.25f, 6.25f}) {
-        const float x = -kT + 0.45f;
-        boxL(c, {x, 0.0f, z - 0.3f}, {x + 0.12f, 1.9f, z + 0.3f}, glm::vec3(0.18f, 0.42f, 0.42f), Material::Interior);
-        boxL(c, {x - 0.005f, 1.45f, z - 0.22f}, {x, 1.75f, z + 0.22f}, glm::vec3(0.32f), Material::Emissive);
-        for (int line = 0; line < 6; ++line)
-            boxL(c, {x - 0.008f, 1.25f - float(line) * 0.13f, z - 0.22f}, {x - 0.003f, 1.29f - float(line) * 0.13f, z + 0.05f + 0.15f * float(line % 2)},
-                 glm::vec3(0.95f), Material::Interior);
+    // (slim and upright, pale sea-green, in the outer bays just inside the line of the columns)
+    for (float z : {-9.1f, 9.1f}) {
+        const float x = -kT + 0.5f;
+        boxL(c, {x, 0.0f, z - 0.24f}, {x + 0.08f, 2.2f, z + 0.24f}, glm::vec3(0.52f, 0.7f, 0.68f), Material::Interior);
+        boxL(c, {x - 0.005f, 1.72f, z - 0.19f}, {x, 2.02f, z + 0.19f}, glm::vec3(0.3f), Material::Emissive);
+        for (int line = 0; line < 7; ++line)
+            boxL(c, {x - 0.008f, 1.5f - float(line) * 0.14f, z - 0.19f}, {x - 0.003f, 1.54f - float(line) * 0.14f, z - 0.02f + 0.12f * float(line % 2)},
+                 glm::vec3(0.12f, 0.2f, 0.2f), Material::Interior);
     }
     // The gallery: stone floor, its edge a black band, rails.
     const Rect g{kGalleryX0, -kTube * 0.5f + 0.2f, kGalleryX1, kTube * 0.5f - 0.2f};
@@ -1313,7 +1342,7 @@ void wackerLobby(const Ctx& c)
         const float u = (x - x0) / (x1 - x0), w = z / zr;
         // The underside: a long belly sagging 1.6 m in the middle, a ripple along it, tucked up at
         // the ends and the edges; the mass is 0.5-0.9 m thick above it.
-        const float belly = 1.6f * (1.0f - w * w) * std::sin(kPi * std::clamp(u * 1.1f, 0.0f, 1.0f)) * (0.8f + 0.2f * std::sin(z * 0.9f + u * 3.0f));
+        const float belly = 0.85f * (1.0f - w * w) * std::sin(kPi * std::clamp(u * 1.1f, 0.0f, 1.0f)) * (0.8f + 0.2f * std::sin(z * 0.9f + u * 3.0f));
         const float under = top - 0.35f - belly, thick = 0.5f + 0.4f * (1.0f - w * w);
         const glm::vec3 m{x, rng.range(under, std::min(top - 0.25f, under + thick)), z};
         ++made;
