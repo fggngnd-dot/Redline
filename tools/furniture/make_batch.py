@@ -1,20 +1,27 @@
 """make_batch.py CATALOGUE LIST OUT: gets a list of finished furniture pieces ready for the game, by itself.
 
-Reads each piece as its builder delivered it and changes nothing in it. Writes to OUT:
+Reads each piece as its builder delivered it. The models stay as they are; textures delivered as .png go in as fine .jpg
+(under half the size, off by about 1 part in 100 on average). Writes to OUT:
   assets/furniture/<group>/<piece>/   the model, its textures and its moving parts, seats and colours (docs/FURNITURE.md)
   assets/furniture/_shared/<set>/     the texture sets the pieces share, each once
   assets/furniture/stock.txt          what the game needs to furnish with them: size, middle of the footprint, weight,
                                       height to sit at, what each is for (furniture/FurnitureStock.h reads it)
+  packs/*.zip and packs/assets.txt    the same as downloads, and their lines for assets/assets.txt (cmake/Assets.cmake
+                                      fetches and unpacks them): the models here, the shared sets in packs of their own
   CREDITS.md                          the lines for assets/CREDITS.md
   README.md                           the pieces, sizes, front, node names, sources and licences
 Stops with a list of what is wrong if a piece can't go in: a missing file, an outside model, a texture with no source."""
 import glob
+import hashlib
 import json
 import os
 import re
 import shutil
 import struct
 import sys
+import zipfile
+
+from PIL import Image
 
 CATALOGUE, LIST, OUT = sys.argv[1:4]
 problems = []
@@ -163,16 +170,34 @@ if problems:
     print("Not ready:\n  " + "\n  ".join(problems))
     sys.exit(1)
 
-# Write it all.
+def put(source, to):
+    """Copies a file; a .png texture becomes a .jpg, and a model's list of textures follows."""
+    if source.endswith(".png"):
+        Image.open(source).convert("RGB").save(to[:-4] + ".jpg", quality=94, subsampling=0)
+    elif source.endswith(".gltf"):
+        d = json.load(open(source))
+        for i in d.get("images", []):
+            if i["uri"].endswith(".png"):
+                i["uri"], i["mimeType"] = i["uri"][:-4] + ".jpg", "image/jpeg"
+        with open(to, "w", newline="\n") as f:
+            json.dump(d, f, separators=(",", ":"))
+    else:
+        shutil.copyfile(source, to)
+
+
+# Write it all, from nothing.
+shutil.rmtree(f"{OUT}/assets/furniture", ignore_errors=True)
 root = f"{OUT}/assets/furniture"
 total = 0
 for p in pieces:
     to = f"{root}/{p['group']}/{p['id']}"
     os.makedirs(to, exist_ok=True)
     for f in p["keep"]:
-        shutil.copyfile(f"{p['folder']}/{f}", f"{to}/{f}")
+        put(f"{p['folder']}/{f}", f"{to}/{f}")
 for s in shared:
-    shutil.copytree(f"{CATALOGUE}/_shared/{s}", f"{root}/_shared/{s}", dirs_exist_ok=True)
+    os.makedirs(f"{root}/_shared/{s}", exist_ok=True)
+    for f in os.listdir(f"{CATALOGUE}/_shared/{s}"):
+        put(f"{CATALOGUE}/_shared/{s}/{f}", f"{root}/_shared/{s}/{f}")
 for a, _, fs in os.walk(root):
     total += sum(os.path.getsize(f"{a}/{f}") for f in fs)
 with open(f"{root}/stock.txt", "w", encoding="utf8", newline="\n") as f:
@@ -184,6 +209,30 @@ with open(f"{root}/stock.txt", "w", encoding="utf8", newline="\n") as f:
         f.write(f"stock {p['id']} like={p['like']} use={p['use']} category={p['category']} looks={p['looks']} "
                 f"size={p['size'][0]:.3f},{p['size'][1]:.3f},{p['size'][2]:.3f} middle={p['middle'][0]:.3f},{p['middle'][1]:.3f} "
                 f"kilos={p['mass']:g} made={p['made']}" + (f" sit={max(p['seats']):.3f}" if p["seats"] else "") + (f" top={p['top']:.3f}" if p["top"] else "") + "\n")
+# The packs: a set never changes once it is out, so later batches use the ones already there.
+os.makedirs(f"{OUT}/packs", exist_ok=True)
+for old in glob.glob(f"{OUT}/packs/*"):
+    os.remove(old)
+
+
+def pack(name, folders):
+    path = f"{OUT}/packs/{name}.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for full in folders:
+            files = [full] if os.path.isfile(full) else [f"{a}/{f}" for a, _, fs in os.walk(full) for f in fs]
+            for f in sorted(files):
+                entry = zipfile.ZipInfo(os.path.relpath(f, f"{OUT}/assets").replace("\\", "/"), (2026, 1, 1, 0, 0, 0))  # the same zip every time
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(entry, open(f, "rb").read())
+    blob = open(path, "rb").read()
+    with open(f"{OUT}/packs/assets.txt", "a", newline="\n") as f:
+        f.write(f"packs/{name}.zip {hashlib.sha256(blob).hexdigest()} {len(blob)} <where it is stored>/{name}.zip\n")
+    return len(blob)
+
+
+batch = os.path.splitext(os.path.basename(LIST))[0]
+packed = pack(f"furniture-{batch}", [f"{root}/{g}" for g in sorted({p["group"] for p in pieces})] + [f"{root}/stock.txt"])
+packed += sum(pack(f"furniture-set-{s}", [f"{root}/_shared/{s}"]) for s in sorted(shared))
 own_sets = [p for p in pieces if any(re.search(r"_colou?r\.(jpg|png)$", f) for f in p["keep"])]
 havens = sorted({m for p in pieces for t in p["textures"] for m in re.findall(r"polyhaven\.com/a/(\w+)", t)} |
                 {m for s in shared for m in re.findall(r"polyhaven\.com/a/(\w+)|Poly Haven (\w+)", sources[s]) for m in m if m})
@@ -220,4 +269,4 @@ textures, all CC0 from Poly Haven: {', '.join(havens)}. The rest of the textures
     f.write("\nShared sets:\n\n")
     for s in sorted(shared):
         f.write(f"- `{s}`: {sources[s]}\n")
-print(f"{len(pieces)} pieces, {len(shared)} shared sets, {total / 1e6:.0f} MB in {OUT}")
+print(f"{len(pieces)} pieces, {len(shared)} shared sets, {total / 1e6:.0f} MB on disk, {packed / 1e6:.0f} MB to download, in {OUT}")

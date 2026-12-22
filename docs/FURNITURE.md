@@ -173,6 +173,30 @@ furniture/<group>/<piece>/
 Everything is our own Blender Python work with no outside models. Any outside texture or HDRI must be licensed
 (CC0 is easiest) and named in the JSON.
 
+## Getting finished pieces into the game
+
+One step, and nobody touches the models:
+
+```
+python tools/furniture/make_batch.py <catalogue folder> tools/furniture/batches/batch1.txt <output folder>
+```
+
+The list says what each piece is for: `like` (the built-in piece whose rules it follows: a bed is reached from its side, a
+chair tucks under a table), `use` (what a room asks for: `bed`, `hotel_bed`, `desk_chair`; `-` = shop only), the home
+conditions it suits (0 derelict to 5 luxury), what it's made of and its weight. Everything else is read from the models:
+size, the middle of the footprint, the height of the flat top things stand on, the height people sit at, names, prices,
+colours, texture sources. It stops and says so if a file is missing, a texture has no source or anything came from outside.
+
+Textures delivered as .png become fine .jpg on the way. The `packs/` folder holds the same files as zips, one per batch and one
+per shared set, with their lines for `assets/assets.txt`: `cmake/Assets.cmake` downloads and unpacks them, so the models stay
+out of the repo's history and a set used by many batches is stored once.
+
+Out come the pieces and only the texture sets they use, the lines for `assets/CREDITS.md`, a README, and `stock.txt`. The game
+reads `assets/furniture/stock.txt` as it starts and every colour of every listed piece gets a `FurnitureId` of its own
+(`furniture/FurnitureStock.h`), so `furnitureInfo`, `furnitureSize` and the rest know it. Rules written for one built-in
+piece hold for all like it if they switch on `furnitureLike(id)`. `chooseStock` picks one for a room, `placeStock` draws it
+at full detail. Never save such an id as a number: it depends on what is installed.
+
 ## Quick check before you hand over
 
 - Re-import the `.gltf` into an empty Blender file: right size, front to -Y, sitting on the floor, textures there.
