@@ -51,6 +51,7 @@ except ImportError:  # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)  # check_pack.py beside this file
 
 # Material ids (engine/include/redline/Mesh.h)
 PLAIN, PAINT, METAL, CARGLASS, LAMP = 0, 11, 12, 13, 14
@@ -484,6 +485,25 @@ def station_list(design, step, features):
     return np.array(out)
 
 
+# Shut lines, as real panels are cut and hemmed: a 3.8 mm gap (production cars run 3-5 mm),
+# each panel's edge rolled under on a ~2.5 mm radius (the hem), so a thin bright line of
+# reflection runs along every edge, and a dark 9 mm deep slot between them.
+GAP_HALF = 0.0019
+GAP_ROLL = 0.0025
+GAP_DEPTH = 0.009
+GAP_ROWS = (0.0015, GAP_HALF + 0.0004, GAP_HALF + 0.001, GAP_HALF + 0.0017, GAP_HALF + GAP_ROLL, 0.008, 0.014)
+
+
+def gap_push(dz):
+    """How far (m) the skin is drawn in at distance dz from a shut line's centre."""
+    if dz < GAP_HALF:
+        return GAP_DEPTH
+    t = GAP_HALF + GAP_ROLL - dz
+    if t <= 0.0:
+        return 0.0
+    return GAP_ROLL - math.sqrt(max(GAP_ROLL * GAP_ROLL - t * t, 0.0))
+
+
 class Body:
     """The shell as a grid of stations x ring points, with per-quad looks."""
 
@@ -494,13 +514,13 @@ class Body:
         d = design.d
         self.d = d
         self.prof = Profile(design, style, counts)
-        gap = 0.0035 if fine else 0.0
         self.seams = [d["doorFrontZ"], d["doorMiddleZ"]] + ([] if d["twoDoors"] else [d["doorRearZ"]])
         self.lids = [d["hoodRearZ"]] + ([d["trunkFrontZ"]] if d["trunkLid"] or d["style"] in ("hatchback", "suv") else [])
         feats = []
         if fine:
+            # Rows across every shut line for the cut and its rolled edges (see cut_gaps).
             for z in self.seams + self.lids:
-                feats += [z - 0.012, z - gap, z - 0.0018, z + 0.0018, z + gap, z + 0.012]
+                feats += [z + sg * o for sg in (-1.0, 1.0) for o in GAP_ROWS]
         for key in ("windshieldZ", "roofFrontZ", "roofBackZ", "backlightZ"):
             feats.append(d[key])
         for az in (d["frontAxleZ"], d["rearAxleZ"]):
@@ -531,12 +551,29 @@ class Body:
         for j in range(H, ring):
             m = ring - j
             self.seg[j], self.u[j] = self.prof.params[m - 1]
+        self.fair(pos)
         self.pos = pos
         self.base = pos.copy()
         self.nrm = self.normals(pos)
         if fine:
             self.cut_gaps()
             self.nrm = self.normals(self.pos)
+
+    def fair(self, pos, sigma=0.03):
+        """Fairs the skin along the car: each ring point's x and y are blurred over ~3 cm of z,
+        so the sections' small steps don't break the reflections running down the body (a
+        class-A surface keeps its highlight lines continuous). z stays put, so every shut line
+        and feature row stays exactly where it was drawn. The tips are left alone."""
+        z = self.z
+        S = len(z)
+        if S < 5:
+            return
+        src = pos[:, :, :2].copy()
+        for i in range(2, S - 2):
+            w = np.exp(-0.5 * ((z - z[i]) / sigma) ** 2)
+            w[w < 1e-3] = 0.0
+            w /= w.sum()
+            pos[i, :, :2] = np.tensordot(w, src, axes=(0, 0))
 
     def end_shape(self, z, x, y):
         """How far each point of a station near the nose or tail is drawn back (m, along z): the
@@ -583,7 +620,7 @@ class Body:
     def cut_gaps(self):
         """Pushes the shut lines into grooves: the door seams, the hood's and trunk's edges."""
         d = self.d
-        depth, roll = 0.0055, 0.0006
+        depth = GAP_DEPTH
         S, R = self.pos.shape[0], self.ring
         hs = self.style["hoodSeam"]
         door_lo, door_hi = d["doorRearZ"] - 0.004, d["doorFrontZ"] + 0.004
@@ -593,22 +630,14 @@ class Body:
                 push = 0.0
                 if self.in_door_band(j, i):
                     for sz in self.seams:
-                        dz = abs(z - sz)
-                        if dz < 0.0019:
-                            push = max(push, depth)
-                        elif dz < 0.0121 and dz > 0.003:
-                            push = max(push, roll * (1 - (dz - 0.0035) / 0.0086))
+                        push = max(push, gap_push(abs(z - sz)))
                 # Door bottoms along the rocker.
                 if self.seg[j] == SEG_LOWER and door_lo < z < door_hi:
                     if 0.0 < self.u[j] < 0.006:
                         push = max(push, depth)
                 if self.seg[j] == SEG_TOP and self.secs[i][4] < 0.5:
                     for lz in self.lids:
-                        dz = abs(z - lz)
-                        if dz < 0.0019:
-                            push = max(push, depth)
-                        elif 0.003 < dz < 0.0121:
-                            push = max(push, roll)
+                        push = max(push, gap_push(abs(z - lz)))
                     onLid = z > d["hoodRearZ"] or z < d["trunkFrontZ"]
                     if onLid and abs(self.u[j] - hs) < 0.005:
                         push = max(push, depth)
@@ -630,8 +659,8 @@ class Body:
             return L_UNDER
         if self.fine:
             jj = (j + 1) % self.ring
-            pushed = min(self.pushed[i, j], self.pushed[i + 1, j], self.pushed[i, jj], self.pushed[i + 1, jj])
-            if pushed > 0.004:
+            pushed = max(self.pushed[i, j], self.pushed[i + 1, j], self.pushed[i, jj], self.pushed[i + 1, jj])
+            if pushed > GAP_DEPTH * 0.6:  # the cut's walls and floor (the rolled lips stay paint)
                 return L_GAP
         cabinHere = cabin > 0.5 and d["backlightZ"] + 0.01 < zc < d["windshieldZ"] - 0.01
         if sg == SEG_GREEN and cabinHere:
@@ -2860,6 +2889,12 @@ def write_pack(path, meshes):
         f.write(struct.pack("<I", len(meshes)))
         for name, part in meshes:
             P, N, C, M, UV, T = part.arrays()
+            # Zero-area triangles (where a ring closes to a point at the nose and tail, or a strip
+            # folds flat) cost the GPU and shade nothing: drop them.
+            if len(T):
+                tri = np.asarray(T, np.int64).reshape(-1, 3)
+                area2 = np.linalg.norm(np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]]), axis=1)
+                T = tri[area2 >= 1e-12].reshape(-1)
             raw = b"".join([
                 P.astype("<f4").tobytes(),
                 np.round(np.clip(norm(N), -1, 1) * 32767).astype("<i2").tobytes(),
@@ -2977,6 +3012,13 @@ def build(design_path, out_root, samples, style_path=None):
     # The mid body draws with the near glass (main.cpp): the glass mesh stays the detailed one.
     write_pack(out, [("body", body), ("glass", glass), ("mid", mid), ("far", far)])
     print("  wrote", os.path.relpath(out, REPO), "(%.1f MB)" % (os.path.getsize(out) / 1e6))
+    # Read the file back and check it as the game will use it (check_pack.py).
+    import check_pack
+    fails, _ = check_pack.check_pack(out)
+    for f in fails:
+        print("  CHECK FAILED:", f)
+    if fails:
+        raise SystemExit("the built pack failed its read-back check")
     return out
 
 
