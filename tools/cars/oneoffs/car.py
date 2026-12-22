@@ -375,7 +375,7 @@ def tune_hinges(c, M):
         if not ps: continue
         rest = [M[k] for k in M if k not in own and not k.startswith(("wheel", "brake", "steering")) and not k.endswith("_right")]   # as check_swing sees it
         Q = np.concatenate([ch[0] for p in rest for ch in p.ch]); NQ = np.concatenate([ch[1] for p in rest for ch in p.ch])
-        P = np.concatenate([ch[0] for p in ps for ch in p.ch])[::3]
+        P = np.concatenate([ch[0] for p in ps for ch in p.ch]); P = P if abs(h["axis"][1]) > .5 and len(P) < 120000 else P[::3]   # a door's corners are small: every point of it is swept
         door = abs(ax0[1]) > .5; pv0 = np.array(h["pivot"], float); deg = h["openDegrees"]
         if bon: cands = [(pv0, ax0)]
         elif door:
