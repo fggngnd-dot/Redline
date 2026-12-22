@@ -462,6 +462,25 @@ int main()
         }
         check(spokes >= 3 && shortest > 500.0f, "Debtroit: avenues fan out from Circus Park (shortest, m)", shortest);
         check(shore == 1, "Debtroit: Shore Avenue runs along the water", double(shore));
+        {
+            // The loop: a closed rectangle of El strips round downtown, at least 2.5 km round.
+            const glm::ivec4 L = mitt->loopLines();
+            int strips = 0, open = 0;
+            for (int x = L.x; x < L.z; ++x)
+                for (const int z : {L.y, L.w}) {
+                    strips += mitt->elX(x, z) ? 1 : 0;
+                    open += mitt->roadX(x, z) != RoadKind::None ? 1 : 0;
+                }
+            for (int z = L.y; z < L.w; ++z)
+                for (const int x : {L.x, L.z}) {
+                    strips += mitt->elZ(x, z) ? 1 : 0;
+                    open += mitt->roadZ(x, z) != RoadKind::None ? 1 : 0;
+                }
+            const int want = 2 * ((L.z - L.x) + (L.w - L.y));
+            std::printf("    loop lines x %d..%d z %d..%d: %d strips, %.0f m\n", L.x, L.z, L.y, L.w, strips, double(want) * double(mitt->pitch()));
+            check(want > 0 && strips == want && open == want && double(want) * double(mitt->pitch()) >= 2500.0,
+                  "Debtroit: the elevated loop runs all the way round downtown on open streets (m)", double(strips) * double(mitt->pitch()));
+        }
         int under = 0;
         for (const roads::Route& r : mitt->roads().routes())
             if (r.spec.throughBlocks)

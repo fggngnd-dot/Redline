@@ -338,6 +338,8 @@ public:
     // A state beside Kaskaw (Misery, Mittengan): its own ground, nothing of Kaskaw's on it.
     // Debtroit's waterfront at the foot of Main Line Avenue, its two squares up the avenue.
     glm::vec2 cityFront() const { return m_cityFront; }
+    // Debtroit's loop: the grid lines of its rectangle (x0, z0, x1, z1), all 0 when there is none.
+    glm::ivec4 loopLines() const { return m_loopLines; }
     // Where a city's shore is a seawall (Debtroit's waterfront), 0..1: no beach there, deep
     // water at the wall (StateGround, GroundMeshes seawall()).
     float seawall(glm::vec2 p) const
@@ -423,6 +425,7 @@ private:
         return s.x0 < l.x1 && s.x1 > l.x0 && s.z0 < l.z1 && s.z1 > l.z0;
     }
     void layEl();
+    void layDebtroitLoop(); // Debtroit's elevated one-way loop round downtown, on El strips
     std::atomic<uint8_t>* spanSlot(int axis, int line, int i) const;
     float townDensity(glm::vec2 p) const;
     // How a building block is cut into lots: the cut lines along X and Z.
@@ -446,6 +449,7 @@ private:
     std::unique_ptr<springfield::Map> m_springfield;
     std::unique_ptr<Island> m_island;
     glm::vec2 m_cityFront{0.0f}; // Debtroit: where Main Line Avenue meets the water
+    glm::ivec4 m_loopLines{0};
     std::vector<County> m_counties;
     // Neighbour states: each county's land, grown out from its towns over the ground so the
     // borders fall along rivers and ridges (cells of m_countyCell metres, m_countyN per side).

@@ -376,6 +376,8 @@ World::World(const WorldSettings& s) : m_s(s)
     layRoads();
     if (kaskaw())
         layEl();
+    else if (m_s.state == states::State::Mittengan)
+        layDebtroitLoop();
     // The expressways and highways, then the city and town blocks their
     // corridors cut through (before the hand-built places pick their plots).
     m_roads = std::make_unique<roads::RoadNetwork>(*this);
@@ -1719,6 +1721,60 @@ void World::layEl()
             }
         }
     }
+}
+
+// Debtroit's loop (reference board: the city's 1987 elevated people mover, 4.7 km one way round
+// downtown with 13 stations): a rectangle of open streets round the core, the biggest of a few
+// that runs on open streets only, kept off the landmarks' closed streets. Drawn as a concrete
+// guideway on the El strips (GroundMeshes: guidewayStrip).
+void World::layDebtroitLoop()
+{
+    if (m_settlements.empty() || !m_settlements.front().isCity)
+        return;
+    const int n = blocksPerSide();
+    const glm::vec2 core = m_cityFront + glm::vec2(0.0f, -520.0f);
+    const int cx = int(std::lround((core.x - m_origin.x) / pitch())), cz = int(std::lround((core.y - m_origin.y) / pitch()));
+    auto open = [&](RoadKind k) { return k != RoadKind::None && k != RoadKind::Bridge; };
+    auto fits = [&](int x0, int x1, int z0, int z1) {
+        if (x0 < 1 || z0 < 1 || x1 >= n || z1 >= n)
+            return false;
+        for (int x = x0; x < x1; ++x)
+            for (const int z : {z0, z1}) {
+                if (!open(roadX(x, z)))
+                    return false;
+                const glm::vec2 c = m_origin + glm::vec2(float(x) + 0.5f, float(z)) * pitch();
+                if (m_island->shoreDistance(c) < 40.0f || std::abs(m_island->heightAt(c)) > 1.5f)
+                    return false;
+            }
+        for (int z = z0; z < z1; ++z)
+            for (const int x : {x0, x1})
+                if (!open(roadZ(x, z)))
+                    return false;
+        return true;
+    };
+    // The longest rectangle round the core, each side 2 to 7 lines out from it.
+    glm::ivec4 best{0};
+    int bestLength = 0;
+    for (int w = 2; w <= 7; ++w)
+        for (int e = 2; e <= 7; ++e)
+            for (int no = 2; no <= 7; ++no)
+                for (int so = 2; so <= 6; ++so) {
+                    const int length = 2 * ((w + e) + (no + so));
+                    if (length > bestLength && fits(cx - w, cx + e, cz - no, cz + so)) {
+                        best = {cx - w, cz - no, cx + e, cz + so};
+                        bestLength = length;
+                    }
+                }
+    if (bestLength == 0)
+        return;
+    const int x0 = best.x, z0 = best.y, x1 = best.z, z1 = best.w;
+    for (int x = x0; x < x1; ++x)
+        for (const int z : {z0, z1})
+            m_stripsX[size_t(z) * size_t(n) + size_t(x)].el = true;
+    for (int z = z0; z < z1; ++z)
+        for (const int x : {x0, x1})
+            m_stripsZ[size_t(x) * size_t(n) + size_t(z)].el = true;
+    m_loopLines = best;
 }
 
 const World::BlockInfo* World::info(int bx, int bz) const

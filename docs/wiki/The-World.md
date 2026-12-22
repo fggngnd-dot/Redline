@@ -60,7 +60,11 @@ aircraft have somewhere to go:
   Avenue, a fountain in each; out west in the old station quarter stands **Central Station** (a
   Beaux-Arts waiting hall under three great arched windows, an 18-storey office tower behind), out
   east the open-air **Market Sheds**, and east of the avenue between the circus and downtown **The
-  Ballpark** and the covered **Harbor Dome**, an old brick warehouse kept in its side.
+  Ballpark** and the covered **Harbor Dome**, an old brick warehouse kept in its side. Round
+  downtown runs **the Loop**, a one-way elevated line on a concrete guideway over the streets
+  (about 2.6 km, the longest rectangle of open streets round the core; glass-walled stations now
+  and then; `World::layDebtroitLoop`, drawn by `guidewayStrip` in `GroundMeshes.cpp`). Its cars
+  come with the trains (S7).
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

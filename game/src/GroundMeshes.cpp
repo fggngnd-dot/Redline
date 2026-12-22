@@ -532,6 +532,93 @@ void elJunction(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
     }
 }
 
+// Debtroit's loop (World::layDebtroitLoop): one track on a concrete box girder down the street's
+// middle, on concrete bents at the kerbs every 16 m, with a parapet each side; now and then a
+// glass-walled station at the girder's side, a stair and lift tower down to the sidewalk.
+constexpr float kGuideFoot = 7.0f, kGuideDeck = 8.2f;
+const glm::vec3 kGuideConcrete{0.74f, 0.73f, 0.7f};
+
+void guidewayStrip(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, int axis, bool far, bool station)
+{
+    const Surfaces& sf = surfaces();
+    const RoadFrame f{axis == 0, axis == 0 ? (lo.y + hi.y) * 0.5f : (lo.x + hi.x) * 0.5f};
+    const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
+    mb.texture = sf.concreteWall;
+    for (int k = 0; k < World::kElBents; ++k) {
+        const float a = elBentAt(a0, k);
+        for (const float c : {-kElColumnInset, kElColumnInset})
+            f.box(mb, a - 0.4f, a + 0.4f, c - 0.4f, c + 0.4f, 0.0f, kGuideFoot, kGuideConcrete * 0.95f, Material::Concrete);
+        f.box(mb, a - 0.6f, a + 0.6f, -kElColumnInset - 0.5f, kElColumnInset + 0.5f, kGuideFoot - 0.9f, kGuideFoot, kGuideConcrete,
+              Material::Concrete);
+    }
+    // The box girder and its parapets.
+    f.box(mb, a0, a1, -1.9f, 1.9f, kGuideFoot, kGuideDeck, kGuideConcrete, Material::Concrete);
+    for (const float s : {-1.0f, 1.0f})
+        f.box(mb, a0, a1, s * 1.65f, s * 1.9f, kGuideDeck, kGuideDeck + 0.9f, kGuideConcrete * 1.03f, Material::Concrete);
+    mb.texture = -1;
+    if (!far) {
+        // Running pads and the power rail.
+        for (const float c : {-0.75f, 0.75f})
+            f.box(mb, a0, a1, c - 0.25f, c + 0.25f, kGuideDeck, kGuideDeck + 0.12f, {0.5f, 0.5f, 0.5f}, Material::Concrete);
+        f.box(mb, a0, a1, 1.3f, 1.38f, kGuideDeck + 0.2f, kGuideDeck + 0.35f, {0.3f, 0.3f, 0.32f}, Material::Metal);
+    }
+    if (!station)
+        return;
+    // The station: a platform on the girder's +side under a glass box.
+    const float p0 = a0 + 10.0f, p1 = a1 - 10.0f, pf = kGuideDeck + 0.15f;
+    mb.texture = sf.concrete;
+    f.box(mb, p0, p1, 1.9f, 6.2f, kGuideFoot, pf, glm::vec3(0.78f), Material::Concrete);
+    f.box(mb, p0 - 0.3f, p1 + 0.3f, 1.6f, 6.5f, pf + 3.6f, pf + 4.0f, kGuideConcrete, Material::Concrete); // roof
+    mb.texture = -1;
+    if (!far) {
+        f.rect(mb, p0, p1, 1.9f, 2.3f, pf + 0.01f, {0.95f, 0.8f, 0.15f}, Material::Plain);
+        // Glass on the street side and the ends, mullions every 3 m.
+        const glm::vec3 glass{0.5f, 0.6f, 0.65f};
+        f.box(mb, p0, p1, 6.1f, 6.2f, pf, pf + 3.6f, glass, Material::Glass);
+        for (const float a : {p0, p1})
+            f.box(mb, a - 0.05f, a + 0.05f, 1.9f, 6.2f, pf, pf + 3.6f, glass, Material::Glass);
+        for (float a = p0; a <= p1 + 0.01f; a += 3.0f)
+            f.box(mb, a - 0.06f, a + 0.06f, 6.05f, 6.3f, pf, pf + 3.6f, {0.2f, 0.22f, 0.24f}, Material::Metal);
+    }
+    // The stair and lift tower down to the sidewalk at one end.
+    mb.texture = sf.concreteWall;
+    f.box(mb, p0, p0 + 4.5f, 6.2f, 8.6f, 0.0f, pf + 4.0f, kGuideConcrete * 0.97f, Material::Concrete);
+    mb.texture = -1;
+    if (!far)
+        f.box(mb, p0 + 1.2f, p0 + 3.3f, 8.6f, 8.65f, 0.0f, 2.4f, {0.15f, 0.16f, 0.17f}, Material::Plain); // its door
+}
+
+void guidewayJunction(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int bx, int bz)
+{
+    const glm::vec2 c = (lo + hi) * 0.5f;
+    mb.texture = surfaces().concreteWall;
+    // A bent each way at the corner columns, then the girder from the middle out to each side that has it.
+    for (const float sx : {-1.0f, 1.0f})
+        for (const float sz : {-1.0f, 1.0f}) {
+            const glm::vec2 p = c + glm::vec2(sx, sz) * kElColumnInset;
+            mb.box({p.x - 0.45f, 0.0f, p.y - 0.45f}, {p.x + 0.45f, kGuideFoot, p.y + 0.45f}, kGuideConcrete * 0.95f, Material::Concrete);
+        }
+    for (const float s : {-1.0f, 1.0f}) {
+        mb.box({c.x - kElColumnInset - 0.5f, kGuideFoot - 0.9f, c.y + s * kElColumnInset - 0.6f},
+               {c.x + kElColumnInset + 0.5f, kGuideFoot, c.y + s * kElColumnInset + 0.6f}, kGuideConcrete, Material::Concrete);
+    }
+    const bool dirs[4] = {w.elX(bx - 1, bz), w.elX(bx, bz), w.elZ(bx, bz - 1), w.elZ(bx, bz)}; // -X +X -Z +Z
+    mb.box({c.x - 1.9f, kGuideFoot, c.y - 1.9f}, {c.x + 1.9f, kGuideDeck, c.y + 1.9f}, kGuideConcrete, Material::Concrete);
+    for (int d = 0; d < 4; ++d) {
+        if (!dirs[d])
+            continue;
+        const bool alongX = d < 2;
+        const RoadFrame f{alongX, alongX ? c.y : c.x};
+        const float mid = alongX ? c.x : c.y, edge = (d % 2 == 0) ? (alongX ? lo.x : lo.y) : (alongX ? hi.x : hi.y);
+        f.box(mb, std::min(mid, edge), std::max(mid, edge), -1.9f, 1.9f, kGuideFoot, kGuideDeck, kGuideConcrete, Material::Concrete);
+        // The parapet on the outside of the turn only (the corner is open on the inside).
+        for (const float s : {-1.0f, 1.0f})
+            f.box(mb, std::min(mid, edge) + (d % 2 == 0 ? 0.0f : 1.9f), std::max(mid, edge) - (d % 2 == 0 ? 1.9f : 0.0f), s * 1.65f, s * 1.9f,
+                  kGuideDeck, kGuideDeck + 0.9f, kGuideConcrete * 1.03f, Material::Concrete);
+    }
+    mb.texture = -1;
+}
+
 bool insideLandmark(const World& w, glm::vec2 p)
 {
     for (const LandmarkPlacement& l : w.landmarks())
@@ -976,7 +1063,14 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             naturalGround(mb, w, p.lo, p.hi, far);
             break;
         }
-        if (p.el) {
+        if (p.el && w.state() == states::State::Mittengan) {
+            if (p.axis < 0)
+                guidewayJunction(mb, w, p.lo, p.hi, bx, bz);
+            else {
+                const bool straight = p.axis == 0 ? (w.elX(bx - 1, bz) && w.elX(bx + 1, bz)) : (w.elZ(bx, bz - 1) && w.elZ(bx, bz + 1));
+                guidewayStrip(mb, p.lo, p.hi, p.axis, far, straight && hashOf(s.seed, 1987, legacyBlock(bx), legacyBlock(bz), p.axis) % 3 == 0);
+            }
+        } else if (p.el) {
             if (p.axis < 0)
                 elJunction(mb, w, p.lo, p.hi, bx, bz, far);
             else {
