@@ -66,6 +66,11 @@ def flatten(g):
     foff = np.cumsum([0] + [p.ok.sum() for p in g.main])
     pieces = g.main + g.trims
     grid_of = []
+    fold = np.zeros(len(main.P), bool)                 # deep folds under the arm show the cloth's back: line them
+    if any(p.name.startswith("sleeve") for p in g.main):
+        near = DR.by_armhole(main, 0.11) > 0
+        seam = DR.by_armhole(main, 0.01) > 0.99
+        fold = near & (main.P[:, 1] < main.P[seam, 1].max() - 0.05)
     for pi, p in enumerate(pieces):
         r, c = p.P.shape[:2]
         if pi < len(g.main):
@@ -96,6 +101,8 @@ def flatten(g):
         for x, y in bb: border_pairs.add((int(x), int(y)))
         rims = [(i, a, b_) for i in range(len(Q)) if rg[i] == 1 for a, b_ in qe if (int(G[i, a]), int(G[i, b_])) in border_pairs]
         lin = rg <= max(deep, 0)
+        fo = fold[ids] if pi < len(g.main) else np.zeros(r * c, bool)
+        lin |= fo[Q].all(1)
         need = np.zeros(r * c, bool)
         need[Q[lin].ravel()] = True
         for i, a, b_ in rims: need[[Q[i, a], Q[i, b_]]] = True
@@ -190,14 +197,18 @@ def fields(shop, g, b):
     tube = g.name in TUBES
     rounds = base + 34 if tube else base            # a skirt goes with the leg behind it, and gives in between
     lam_low = 1 - sm(f.crotch - 0.02, f.crotch + 0.12, y)
+    lam_arm = np.zeros(len(y))
     if slv.any():                                      # round the armhole the arm lets go of the cloth gradually
         rounds = max(rounds, base + 45)
-        lam_low = np.maximum(lam_low if tube else 0, DR.by_armhole(sw, 0.075))
+        wide = {"raincoat": 0.140, "raincoat_w": 0.115}.get(g.name, 0.075)    # a coat is cut deeper there and has more to fold
+        if wide > 0.1: rounds = max(rounds, base + (160 if wide > 0.12 else 110))
+        lam_arm = DR.by_armhole(sw, wide)
     for r in range(rounds):
         a, k = np.zeros_like(out), np.zeros(len(out))
         np.add.at(a, e[:, 0], out[e[:, 1]]); np.add.at(a, e[:, 1], out[e[:, 0]])
         np.add.at(k, e.ravel(), 1)
-        lam = np.full(len(out), 0.5) if r < base else 0.5 * lam_low
+        # The hem has had enough after a while, or knees come through it; the armhole goes on.
+        lam = np.full(len(out), 0.5) if r < base else 0.5 * np.maximum(lam_low if tube and r < base + 45 else 0, lam_arm)
         out += (a / np.maximum(k, 1)[:, None] - out) * (lam * (k > 0))[:, None]
     # Everything sewn on moves with the cloth it is sewn to.
     n_out = sum(p.P.shape[0] * p.P.shape[1] for p in b.pieces)
@@ -365,6 +376,14 @@ class Cover:
         if slv.any():
             both[F[~slv[F].all(1)].ravel()] = True     # points of the trunk that are also the sleeve's: the armhole
         self.seam = sw.P[both & slv]
+        # A coat's broad collar hides the tips of the collar and lapels under it, even where they would come through.
+        self.leaf = None
+        lv = [p for p in b.pieces if p.name in ("collar_leaf", "cl")] if g.name.startswith("raincoat") else []
+        if lv:
+            ls = D.Sewn(lv); lo = np.unique(faces_open(ls)[0]); lf = ls.F
+            lm = ls.P[lf].mean(1)
+            self.leaf = D.bvh(ls.P, np.vstack([lf[:, [0, 1, 2]], lf[:, [0, 2, 3]]]))
+            self.leaf_edge = np.tile(np.linalg.norm(lm[:, None] - ls.P[lo][None], axis=2).min(1), 2)
         self.hem = None
         self.deep = LEVEL.get(g.name, 0) in (1, 2, 4, 5, 6) and g.kind != "hat"
         if g.name in TUBES:
@@ -373,6 +392,9 @@ class Cover:
             self.hem = np.percentile(sw.P[:, 1], 0.5) + 0.06
 
     def over(self, p, n, reach=0.08, arm=None):
+        if self.leaf:
+            loc, nn, k, dist = self.leaf.ray_cast(V3(p - n * 0.010), V3(n), 0.05)
+            if loc is not None and np.dot(nn, n) > 0.05 and self.leaf_edge[k] > 0.007: return True
         for d in (n, ):
             o = V3(p + d * 0.0002)
             loc, nn, k, dist = self.tree.ray_cast(o, V3(d), reach)
@@ -554,11 +576,13 @@ def looseness(shop, b):
 
 
 def write(shop, built, order, out):
-    for k, b in built.items():
+    import dk_lod
+    lighter = {k + "_far": dk_lod.far(b, [shop.world.bodies[shop.form(b.g.who).body]["poses"][q] for q in POSES]) for k, b in built.items()}    # the same garment, same bit, for a few metres away
+    for k, b in [*built.items(), *lighter.items()]:
         loose = looseness(shop, b)
         rows = ["# Loaded Deck garment, made by loaded_deck/tools/characters/make_deck64.py. Do not edit by hand.",
                 "# v: position (base-mesh units, on the pack's shape), normal, uv, three body vertices and their shares, looseness",
-                "# t: three vertices, then a bitmask of the garments that cover them", "garment %s %s %s %d" % (k, b.g.kind, b.atlas, order.index(k))]
+                "# t: three vertices, then a bitmask of the garments that cover them", "garment %s %s %s %d" % (k, b.g.kind, b.atlas, order.index(b.g.name))]
         for i in range(len(b.P)):
             rows.append("v %.5f %.5f %.5f %.4f %.4f %.4f %.6f %.6f %d %d %d %.5f %.5f %.5f%s" % (
                 *b.pos[i], *b.bn[i], *b.uv[i], *b.ids[i], *b.w[i], " %.3f" % loose[i] if loose[i] > 0.02 else ""))
@@ -580,3 +604,7 @@ def write(shop, built, order, out):
             f.write("wardrobe %s %s\n" % (atlas, " ".join("deck64_%s_%s.jpg" % (atlas, m) for m in ("albedo", "normal", "arm"))))
         for k in order:
             if k in built: f.write("garment %s %s.garment\n" % (k, k))
+        for k in order:
+            if k in built: f.write("garment %s_far %s_far.garment\n" % (k, k))
+    for k, b in lighter.items():
+        print("%-17s %6d triangles, was %d" % (k, len(b.T), len(built[b.g.name].T)), flush=True)

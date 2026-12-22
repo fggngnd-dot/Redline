@@ -82,7 +82,7 @@ def main():
                 hand[i] = wrist.find_nearest(V3(rest[i, :3]), 0.02)[0] is not None      # cuffs, not trouser legs
             T = T[~hand[T].any(1)]                     # hands and cuffs may rest on clothes: that is touching, not clipping
             who = who[T[:, 0]]
-            lev = np.array([LEVEL[w] for w in who])
+            lev = np.array([LEVEL[w.removesuffix("_far")] for w in who])
             P = V[:, :3]
             fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
             fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
