@@ -1,0 +1,161 @@
+"""Every hair on Teo's head, grown from code: scalp, brows, lashes, stubble.
+
+Hair grows the way hair does: a density map with a real hairline, a direction
+field that turns round a crown whorl, clumps that share a tip, strays that
+don't. Works on the head sculpt (head.py); positions in mm round his eyes.
+"""
+import numpy as np
+from scipy.spatial import cKDTree
+
+import head
+from field import normals, spline
+
+CROWN = np.array([-10.0, 106.0, -52.0])
+
+
+def smooth(v, a, b):
+    t = np.clip((v - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def between(x, pts):
+    p = np.asarray(pts, float)
+    return np.interp(x, p[:, 0], p[:, 1])
+
+
+def masks(P):
+    """Where things are on the face, 0..1 each, from the unbent sculpt."""
+    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+    # hairline: how low hair grows, by how far forward (z) the spot is
+    low = between(z, [(-110, -58), (-80, -64), (-55, -52), (-34, -26), (-22, 6), (-14, 40), (2, 40), (6, -4), (12, -12), (27, -12), (31, 2), (36, 14), (44, 34), (54, 56), (62, 70), (72, 68), (80, 71), (110, 71)])
+    low = low + 1.6 * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
+    on_head = 1 - smooth(x - between(y, [(-200, 60), (-80, 52), (-40, 62), (-10, 69.5), (20, 74), (60, 77), (130, 77)]), 0.5, 3.0)      # not the ear
+    scalp = smooth(y - low, -3, 10) * on_head
+    up = between(x, [(0, -54.8), (5, -53.4), (13, -57.0), (21, -61.6), (26.5, -64.6)])
+    lo = between(x, [(0, -75.6), (7, -75.4), (14.5, -73.2), (20, -69.8), (26.5, -65.2)])
+    lips = smooth(np.minimum(up - y, y - lo), -0.5, 0.7) * (x < 27) * (z > 78)
+    line = between(x, [(0, -46), (12, -47), (20, -50), (30, -58), (44, -50), (56, -36), (64, -20), (70, -10)])
+    beard = smooth(line - y, -2, 9) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
+    beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
+    beard *= np.where((y > -47) & (x < 22), 0, 1)
+    eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
+    under = np.exp(-(((x - 27) / 11) ** 2 + ((y + 13) / 5) ** 2)) * (z > 50)
+    blood = (0.9 * np.exp(-((x / 17) ** 2 + ((y + 34) / 9) ** 2)) * (z > 90) + 0.65 * np.exp(-(((x - 42) / 17) ** 2 + ((y + 28) / 15) ** 2)) * (z > 40)
+             + 0.8 * (1 - on_head) * (z < 15) * (y > -45) + 0.35 * np.exp(-((x / 14) ** 2 + ((y + 98) / 11) ** 2)) * (z > 70))
+    brow_y = between(x, [(8, 12.5), (18, 16.2), (30, 20.6), (40, 20.2), (53, 13)])
+    wide = between(x, [(8, 4.0), (18, 4.2), (30, 3.4), (42, 2.2), (53, 0.8)])
+    brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * smooth(x, 7, 13) * (1 - smooth(x, 47, 54)) * (z > 55)
+    return dict(scalp=scalp, lips=lips, beard=beard, eye=eye, under=under, blood=np.clip(blood, 0, 1), brow=brow)
+
+
+class Ground:
+    def __init__(self, P, V, F, M):
+        self.P, self.V, self.F, self.M, self.N = P, V, F, M, normals(V, F)
+        self.area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+        self.tree = cKDTree(V)
+
+    def scatter(self, mask, n, rng):
+        w = self.area * self.M[mask][self.F].mean(1) ** 1.0
+        f = self.F[rng.choice(len(w), n, p=w / w.sum())]
+        r = rng.random((n, 2)); r = np.where(r.sum(1, keepdims=True) > 1, 1 - r, r)
+        b = np.column_stack([1 - r.sum(1), r])[:, :, None]
+        nn = (self.N[f] * b).sum(1)
+        return (self.V[f] * b).sum(1), nn / np.linalg.norm(nn, axis=1, keepdims=True), (self.P[f] * b).sum(1)
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+def scalp_hair(g, n, rng, points=12):
+    R, N, P = g.scatter("scalp", n, rng)
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    top = smooth(y, 58, 90)                                                   # 0 on the faded sides, 1 on top
+    length = 3.0 + 7.0 * smooth(y, 0, 55) + 42 * top + 9 * top * smooth(z, 20, 80)
+    length *= rng.normal(1.0, 0.10, n).clip(0.55, 1.3)
+    edge = g.M["scalp"][g.tree.query(R)[1]]
+    length *= 0.45 + 0.55 * smooth(edge, 0.3, 1.0)                            # fine short hairs at the hairline
+    # combing: away from the whorl, forward on top, down at the sides and back
+    away = unit(R - CROWN); spin = np.cross(np.array([0, 1.0, 0.25]), away)
+    near = np.exp(-(np.linalg.norm(R - CROWN, axis=1) / 26) ** 2)[:, None]
+    comb = near * (0.5 * away + 0.9 * spin) + (1 - near) * (top[:, None] * [0.32, 0.0, 1.0] + (1 - top[:, None]) * [0.0, -1.0, 0.18])
+    part = smooth(z, 45, 85) * top                                            # the front lifts and swings to his left
+    comb = comb + part[:, None] * [0.35, 0.95, -0.35]
+    comb = unit(comb - N * (comb * N).sum(1, keepdims=True))
+    lift = (0.55 + 0.95 * part + 0.25 * top)[:, None]
+    # clumps share a comb direction and length and are drawn to their middle hair
+    k = max(8, n // 42)
+    lead = rng.choice(n, k, replace=False)
+    far, who = cKDTree(R[lead]).query(R)
+    lead_of = lead[who]
+    wild = unit(rng.normal(size=(n, 3)))
+    clump_wild = unit(rng.normal(size=(k, 3)))[who]
+    comb = unit(comb + 0.30 * clump_wild + 0.10 * wild)
+    length = length * 0.55 + length[lead_of] * 0.45
+    length = length * (0.82 + 0.36 * rng.random(k)[who])
+    pts = np.zeros((n, points, 3)); pts[:, 0] = R - N * 0.4
+    step = (length / (points - 1))[:, None]
+    d = unit(N * lift + comb * 0.55)
+    for i in range(1, points):
+        t = i / (points - 1)
+        q = pts[:, i - 1] + d * step
+        hit = g.tree.query(q, workers=-1)[1]                                  # stay above the scalp
+        h = ((q - g.V[hit]) * g.N[hit]).sum(1)
+        want = 0.4 + 1.2 * t + 3.4 * top * rng.random(n) * t
+        q += g.N[hit] * np.maximum(want - h, 0)[:, None]
+        pts[:, i] = q
+        along = unit(comb - g.N[hit] * (comb * g.N[hit]).sum(1, keepdims=True))
+        d = unit(d * 0.62 + along * 0.42 + [0, -0.07, 0] + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
+    t = np.linspace(0, 1, points)[None, :, None]
+    pull = 0.62 * smooth(t, 0.12, 1.0) * smooth(length, 9, 24)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
+    pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
+    return pts, 0.040
+
+
+def brow_hair(g, n, rng, points=7):
+    R, N, P = g.scatter("brow", n, rng)
+    s, x = np.sign(P[:, 0]), np.abs(P[:, 0])
+    out = smooth(x, 9, 24)
+    above = (P[:, 1] - between(x, [(8, 12.5), (18, 16.2), (30, 20.6), (40, 20.2), (53, 13)])) / 4
+    d = np.column_stack([s * (0.25 + 0.85 * out), 1.0 - 0.95 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
+    d = unit(d + rng.normal(size=(n, 3)) * 0.14)
+    d = unit(d - N * (d * N).sum(1, keepdims=True))
+    ln = (8.5 * rng.normal(1, 0.16, n) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
+    pts = np.zeros((n, points, 3))
+    for i in range(points):
+        t = i / (points - 1)
+        pts[:, i] = R - N * 0.3 + d * ln * t + N * (0.3 + 1.5 * np.sin(np.pi * t * 0.62)) - np.array([0, 1.0, 0]) * t * t * ln * 0.12
+    return pts, 0.036
+
+
+def lash_hair(rng, points=8):
+    out = []
+    for edge, n, ln, curl in ((head.UPPER, 125, 6.6, 1.0), (head.LOWER, 62, 3.6, -0.75)):
+        C = spline(edge, 20)
+        for s in (1, -1):
+            u = np.sort(rng.random(n)) * 0.86 + 0.09
+            q = np.array([np.interp(u, np.linspace(0, 1, len(C)), C[:, c]) for c in (0, 1)]).T
+            r = np.array([head.lid(a, e + 0.8 * curl, 13.4) for a, e in q])
+            fwd = unit(r - head.EYE)
+            fan = np.column_stack([np.sin(np.radians(q[:, 0])) * 0.9 + 0.12, np.zeros(n), np.zeros(n)])
+            d0 = unit(fwd + fan + [0, -0.25 * curl, 0]); L = (ln * rng.normal(1, 0.13, n) * (0.68 + 0.42 * u))[:, None]
+            group = np.round(u * 34) / 34
+            pts = np.zeros((n, points, 3))
+            for i in range(points):
+                t = i / (points - 1)
+                pts[:, i] = r + d0 * L * t + np.array([0, 1.0, 0]) * curl * L * 0.62 * t * t + np.array([1.0, 0, 0]) * ((group - u) * 16 * t * 0.6)[:, None]
+            out.append(head.warp((pts * [s, 1, 1]).reshape(-1, 3)).reshape(n, points, 3))
+    return np.concatenate(out), 0.045
+
+
+def stubble(g, n, rng, points=4):
+    R, N, P = g.scatter("beard", n, rng)
+    d = unit(N * 0.75 + np.column_stack([0.1 * np.sign(P[:, 0]), np.full(n, -0.8), np.full(n, 0.2)]) + rng.normal(size=(n, 3)) * 0.28)
+    ln = rng.uniform(0.7, 2.0, n)[:, None, None]
+    return (R - N * 0.2)[:, None, :] + d[:, None, :] * ln * np.linspace(0, 1, points)[None, :, None], 0.045
+
+
+def grow(P, V, F, seed=1983, scalp=60000):
+    rng = np.random.default_rng(seed)
+    g = Ground(P, V, F, masks(P))
+    return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g

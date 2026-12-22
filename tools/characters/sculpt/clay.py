@@ -13,6 +13,10 @@ from mathutils import Vector
 VIEWS = {  # angle round the head, height, look-at (mm), frame height (mm)
     "front": (0, 0, (0, -5, 40), 290), "three": (38, 2, (0, -5, 30), 290), "side": (90, 0, (0, -5, 5), 290),
     "low": (25, -28, (0, -15, 40), 260), "back": (150, 5, (0, -5, 0), 290), "high": (30, 35, (0, 5, 40), 270),
+    "bfront": (0, 0, (0, -780, 0), 1900), "bthree": (40, 3, (0, -780, 0), 1900), "bside": (90, 0, (0, -780, 0), 1900), "bback": (180, 0, (0, -780, 0), 1900),
+    "torso": (20, 0, (0, -420, 0), 720), "tback": (155, 5, (0, -420, 0), 720), "arm": (35, 0, (370, -440, 0), 520),
+    "handback": (75, 5, (590, -765, 10), 260), "handpalm": (-75, -15, (590, -765, 10), 260), "handfront": (0, 0, (590, -765, 10), 260),
+    "foot": (45, 25, (110, -1640, 60), 330), "footin": (-80, 12, (100, -1640, 60), 330), "legs": (25, 0, (60, -1230, 0), 950),
     "eye": (12, 0, (31, 2, 80), 62), "eyeside": (60, 0, (34, 0, 80), 62), "mouth": (0, 0, (0, -62, 100), 80),
     "mouth3": (45, 0, (8, -62, 98), 80), "nose": (30, -10, (0, -25, 105), 75), "ear": (80, 0, (75, -5, -8), 90),
 }
@@ -67,15 +71,17 @@ def main():
         at = Vector((at[0], -at[2], at[1])) / 100
         A, E = math.radians(ang), math.radians(el)
         d = Vector((math.sin(A) * math.cos(E), -math.cos(A) * math.cos(E), math.sin(E)))
-        dist = 14.0
+        dist = 14.0 if tall < 400 else 45.0
         cam.location = at + d * dist
         cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
         cam.data.sensor_fit = "VERTICAL"; cam.data.sensor_height = 24
         cam.data.lens = 24 * dist / (tall / 100)
         for L, off, up in ((key, -50, 5.5), (rim, 140, 4)):
             B = A + math.radians(off)
-            L.location = Vector((math.sin(B) * 8, -math.cos(B) * 8, up))
-            L.rotation_euler = (Vector((0, 0, 0)) - L.location).to_track_quat("-Z", "Y").to_euler()
+            far = 1 if tall < 400 else tall / 330
+            L.data.energy = (900 if L is key else 500) * far ** 2; L.data.size = 3 * far
+            L.location = at * (far > 1) + Vector((math.sin(B) * 8, -math.cos(B) * 8, up)) * far
+            L.rotation_euler = (at * (far > 1) - L.location).to_track_quat("-Z", "Y").to_euler()
         s.render.filepath = a[1] + "." + v + ".png"
         bpy.ops.render.render(write_still=True)
         im = bpy.data.images.load(s.render.filepath)

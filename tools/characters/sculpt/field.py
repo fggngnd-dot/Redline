@@ -45,6 +45,7 @@ class Sculpt:
     def __init__(self):
         self.kind, self.mode, self.k, self.mat, self.par, self.pool = [], [], [], [], [], [np.zeros((1, 4))]
         self.size = 1
+        self.origin = np.zeros(3)      # added to every position (the head is drawn round its own eyes)
 
     def _op(self, kind, mode, k, mat, par):
         self.kind.append(kind); self.mode.append(mode); self.k.append(k)
@@ -52,24 +53,27 @@ class Sculpt:
 
     def ball(self, at, radii, k=4.0, turn=(0, 0, 0), mode=ADD):
         radii = np.broadcast_to(np.asarray(radii, float), 3)
-        R = rot(*turn).T
-        self._op(ELLIPSOID, mode, k, np.hstack([R, (-R @ np.asarray(at, float))[:, None]]), radii)
+        R = (turn if isinstance(turn, np.ndarray) else rot(*turn)).T
+        self._op(ELLIPSOID, mode, k, np.hstack([R, (-R @ (np.asarray(at, float) + self.origin))[:, None]]), radii)
 
-    def tube(self, pts, k=4.0, mode=ADD, flat=None, smooth=8):
+    def tube(self, pts, k=4.0, mode=ADD, flat=None, smooth=20):
         """A tube along points (x, y, z, radius). flat=(direction, f): squashed
         so that it is f times as thick along that direction."""
         C = spline(pts, smooth)
+        C[:, :3] += self.origin
         M = np.eye(3)
         if flat is not None:
             d = np.asarray(flat[0], float); d /= np.linalg.norm(d)
             M = np.eye(3) + (1.0 / flat[1] - 1.0) * np.outer(d, d)
         C = np.column_stack([C[:, :3] @ M.T, C[:, 3]])
-        self._op(CURVE, mode, k, np.hstack([M, np.zeros((3, 1))]), [self.size, len(C), 1.0 if flat is None else min(1.0, flat[1])])
+        mid = (C[:, :3].min(0) + C[:, :3].max(0)) / 2
+        reach = np.max(np.linalg.norm(C[:, :3] - mid, axis=1) + C[:, 3])     # a ball round it all, to skip far points
+        self._op(CURVE, mode, k, np.hstack([M, np.zeros((3, 1))]), [self.size, len(C), 1.0 if flat is None else min(1.0, flat[1]), *mid, reach])
         self.pool.append(C); self.size += len(C)
 
     def plane(self, at, normal, k=4.0, mode=TRIM):
         n = np.asarray(normal, float); n /= np.linalg.norm(n)
-        self._op(PLANE, mode, k, np.zeros((3, 4)), [*n, -float(n @ np.asarray(at, float))])
+        self._op(PLANE, mode, k, np.zeros((3, 4)), [*n, -float(n @ (np.asarray(at, float) + self.origin))])
 
     def packed(self):
         return (np.array(self.kind, np.int64), np.array(self.mode, np.int64), np.array(self.k, float),
@@ -109,6 +113,9 @@ def evaluate(d, ox, oy, oz, h, warp, kind, mode, k, mat, par, pool):
                             s = -min(a, b, c) if k1 < 1e-9 else k0 * (k0 - 1.0) / k1
                         else:
                             s = 1e9
+                            far = (math.sqrt((px - par[n, 3]) ** 2 + (py - par[n, 4]) ** 2 + (pz - par[n, 5]) ** 2) - par[n, 6]) * par[n, 2]
+                            if far > (v if mode[n] == ADD else -v) + k[n]:
+                                continue
                             st = int(par[n, 0])
                             for q in range(st, st + int(par[n, 1]) - 1):
                                 ax, ay, az = pool[q, 0], pool[q, 1], pool[q, 2]
@@ -144,7 +151,7 @@ def surface(d, lo, h):
     """The zero surface as (vertices, triangles), facing out."""
     from skimage.measure import marching_cubes
     v, f, _n, _val = marching_cubes(d, 0.0, spacing=(h, h, h))
-    return v + np.asarray(lo, float), f[:, ::-1].astype(np.int32)
+    return v + np.asarray(lo, float), f.astype(np.int32)
 
 
 def relax(V, F, rounds=6):
