@@ -6,15 +6,15 @@ game already uses, and move with them in every pose.
 
 | Garment | Bit | Kind | Dye | What it is |
 |---|---|---|---|---|
-| `shirt` | 0 | tee | yes | White dress shirt, turn-down collar, double cuffs |
-| `tie` | 1 | tee | yes | Narrow tie, 5.5 cm at its widest |
-| `bowtie` | 2 | tee | yes | Bow tie |
-| `trousers` | 3 | jeans | yes | Suit trousers, turn-ups |
+| `shirt` | 0 | tee | yes | White dress shirt, turn-down collar, cuffs |
+| `tie` | 1 | tie | yes | Narrow tie, 5.5 cm at its widest |
+| `bowtie` | 2 | tie | yes | Bow tie |
+| `trousers` | 3 | jeans | yes | Suit trousers, pressed crease |
 | `waistcoat` | 4 | bomber | yes | Croupier's waistcoat |
 | `jacket` | 5 | bomber | yes | Two-button suit jacket, 6.4 cm lapels |
 | `barman` | 6 | bomber | yes | Barman's white jacket |
 | `student` | 7 | bomber | **no** | High-collared black school uniform, five brass buttons |
-| `raincoat` | 8 | bomber | yes | Men's belted raincoat |
+| `raincoat` | 8 | jeans | yes | Men's belted raincoat |
 | `workshirt` | 9 | tee | yes | Labourer's shirt |
 | `worktrousers` | 10 | jeans | yes | Wide work trousers, gathered at the calf |
 | `shoes` | 11 | trainers | yes | Black leather lace-ups |
@@ -22,9 +22,9 @@ game already uses, and move with them in every pose.
 | `fedora` | 13 | hat | yes | Felt hat, narrow brim |
 | `cap` | 14 | hat | **no** | Peaked police cap, invented badge |
 | `blouse` | 15 | tee | yes | Office lady's blouse |
-| `skirt` | 16 | tee | yes | Pleated skirt to the knee |
-| `dress` | 17 | tee | yes | Sheath dress to the knee |
-| `raincoat_w` | 18 | bomber | yes | Women's belted raincoat |
+| `skirt` | 16 | jeans | yes | Pleated skirt to the knee |
+| `dress` | 17 | jeans | yes | Sheath dress to the knee |
+| `raincoat_w` | 18 | jeans | yes | Women's belted raincoat |
 | `pumps` | 19 | trainers | yes | Low pumps |
 
 The two marked "no" are painted in their real colours, because a dye multiplies the
@@ -93,6 +93,23 @@ Where things are, in `tools/characters`: `dk_cut` and `dk_form` cut the patterns
 
 The order of `ORDER` in `dk_dress.py` is the bit order above. Add new garments at the
 end, and rebuild the whole pack when you do: every garment lists the ones that cover it.
+
+## What was checked, and what is still rough
+
+Twelve outfits were dressed by the game's own loader and looked at from ten sides in
+17 poses (standing, walking, running, dealing, talking, sitting, holding an umbrella,
+hands up). On average 0.02% to 0.25% of the visible picture is flagged per outfit, and
+0.5% for the office lady. In close-ups, what is flagged on dresses and blouses was
+the neck above the neckline, which the check cannot tell from clipping.
+None of this has been seen inside Loaded Deck itself yet.
+
+Still rough: the women's raincoat folds coarsely under the arm; both raincoats have a
+slightly ragged inner collar edge; shoulders look a little full when the arms hang
+straight down; and in a run, up to about 0.2% of a man's picture shows trousers or skin
+through his jacket. Each garment is 400 to 19,000 triangles, so a suited man is about
+50,000 in clothes before covered parts are dropped: use `simplifyBody` at a distance, as
+now. The cloth has looseness values for swinging hems, but People.cpp passes no cloth
+rig, so hems do not swing yet.
 
 ## Where it comes from
 

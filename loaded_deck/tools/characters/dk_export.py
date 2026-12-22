@@ -361,6 +361,10 @@ class Cover:
         self.margin = MARGIN.get(g.name, 0.022)
         slv = DR.of(sw, "sleeve") if g.kind not in ("hat", "trainers") else np.zeros(len(sw.P), bool)
         self.sleeve = np.tile(slv[F].all(1), 2)
+        both = np.zeros(len(sw.P), bool)
+        if slv.any():
+            both[F[~slv[F].all(1)].ravel()] = True     # points of the trunk that are also the sleeve's: the armhole
+        self.seam = sw.P[both & slv]
         self.hem = None
         self.deep = LEVEL.get(g.name, 0) in (1, 2, 4, 5, 6) and g.kind != "hat"
         if g.name in TUBES:
@@ -378,7 +382,9 @@ class Cover:
         loc, nn, k, dist = self.tree.find_nearest(V3(p), 0.06)
         if loc is None or not self.deep: return False
         # A bare arm hanging beside a dress is near its cloth, but not in it: only like covers like without looking.
+        # Round the armhole itself, sleeve and trunk hide each other's side.
         same = arm is not None and bool(arm) == bool(self.sleeve[k])
+        if not same and len(self.seam): same = ((self.seam - p) ** 2).sum(1).min() < 0.08 ** 2
         return bool((same and self.edge[k] > 0.07) or (self.edge[k] > self.margin + 0.03 and dist < 0.045 and np.dot(nn, np.array(loc) - p) > -0.002))
 
 
