@@ -390,7 +390,7 @@ void MapUi::drawTerrain(MapPainter& p, bool full, const MapPalette& pal)
     }
 
     // The island ferries: a dashed line over the water, dock to pier.
-    for (const roads::FerryLine& f : roads::RoadNetwork::ferries()) {
+    for (const roads::FerryLine& f : m_world.kaskaw() ? roads::RoadNetwork::ferries() : std::vector<roads::FerryLine>{}) { // (Kaskaw's own)
         const glm::vec2 d = f.to - f.from;
         const float len = glm::length(d);
         const float dash = std::max(40.0f, 7.0f / std::max(s, 0.01f));

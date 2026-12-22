@@ -1043,7 +1043,13 @@ float sunShadow()
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
             sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * uShadowTexel, p.z - 0.0004));
-    return sum / 9.0;
+    // Fade out toward the shadow map's edges: past them nothing is shadowed, and from high up a
+    // hard edge shows as a darker square of woods.
+    float edge = min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y));
+    // ...and with distance, as Direct3D 12's cascades do: seen from a plane, the woods far below
+    // light like the far trees (which cast none) instead of a darker patch right underneath.
+    float away = 1.0 - smoothstep(380.0, 650.0, length(vWorldPos - uCameraPos));
+    return mix(1.0, sum / 9.0, smoothstep(0.0, 0.12, edge) * away);
 }
 
 float D_GGX(float NdotH, float a)

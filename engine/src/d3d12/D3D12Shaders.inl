@@ -1195,6 +1195,12 @@ float sunShadow(float3 rel, float3 N, float viewDepth)
             sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
     float s = sum / 9.0;
     float fade = saturate((viewDepth - gCascadeSplits.w * 0.85) / (gCascadeSplits.w * 0.15));
+    // The last cascade's square also fades out at its edges (from high up its hard edge shows
+    // as a darker square of woods).
+    if (c == 3) {
+        float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        fade = max(fade, 1.0 - smoothstep(0.0, 0.12, edge));
+    }
     return lerp(s, 1.0, fade);
 }
 

@@ -199,6 +199,13 @@ int main()
                     ++steps;
             }
         check(steps < samples / 400, name + ": no sheer steps in the ground (count)", steps);
+        // Every road the map draws is on land, or up on a bridge or causeway over the water.
+        int wet = 0;
+        for (const roads::Route& r : w->roads().routes())
+            for (const roads::RouteSample& q : r.samples)
+                if (!q.raised && is.heightAt(q.p) < kWaterLevel - 0.5f && is.shoreDistance(q.p) < -15.0f)
+                    ++wet;
+        check(wet == 0, name + ": every road point on land or a bridge (points in the sea)", wet);
         if (w->state() == State::Misery) {
             check(top > 260.0f && top < 520.0f, "Misery: the plateau stands high (top, m)", top);
             const glm::vec2 heel{6400, 7600};

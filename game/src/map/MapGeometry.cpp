@@ -206,6 +206,9 @@ std::vector<MapGeometry::CountyLines> countyLines(const World& world, glm::vec2 
                     }
                 }
                 for (int q = 0; q + 1 < nc; q += 2) {
+                    // County lines are drawn on the land only: out at sea they read as roads.
+                    if (world.island().shoreDistance((cuts[q] + cuts[q + 1]) * 0.5f) < -40.0f)
+                        continue;
                     lines.segments.push_back(cuts[q]);
                     lines.segments.push_back(cuts[q + 1]);
                     lines.min = glm::min(lines.min, glm::min(cuts[q], cuts[q + 1]));
@@ -491,6 +494,15 @@ MapGeometry::MapGeometry(std::shared_ptr<const states::StateGround> ground, uint
         return out;
     };
     m_land = above(kWaterLevel + 0.1f);
+    m_landMin = glm::vec2(1e30f);
+    m_landMax = glm::vec2(-1e30f);
+    for (int j = 0; j <= n; ++j)
+        for (int i = 0; i <= n; ++i)
+            if (h[size_t(j) * size_t(n + 1) + size_t(i)] > kWaterLevel + 0.1f) {
+                const glm::vec2 p = origin + glm::vec2(float(i), float(j)) * kCell;
+                m_landMin = glm::min(m_landMin, p);
+                m_landMax = glm::max(m_landMax, p);
+            }
     // Woods: the built state's cover isn't known yet; most lowland and hill country is wooded.
     {
         std::vector<float> v(h.size());

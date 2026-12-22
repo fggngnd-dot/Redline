@@ -941,9 +941,11 @@ void MapUi::drawMapLabels(MapPainter& p, const MapPalette& pal)
     for (const Neighbour& n : m_neighbours) {
         if (!n.geometry)
             continue;
-        const glm::vec2 centre = (n.geometry->worldMin() + n.geometry->worldMax()) * 0.5f + n.offset;
-        const glm::vec2 at = v.toScreen(centre);
-        if (s < 0.11f * u && v.inside(at, -20.0f))
+        // Over the sea just north of its land, like this state's own name.
+        const glm::vec2 lmin = n.geometry->landMin() + n.offset, lmax = n.geometry->landMax() + n.offset;
+        glm::vec2 at = v.toScreen({(lmin.x + lmax.x) * 0.5f, lmin.y});
+        at.y = std::max(at.y - 24.0f * u, v.clipMin.y + 160.0f * u);
+        if (s < 0.11f * u && lmin.x < lmax.x && v.inside(at, -20.0f))
             place(upper(n.name), at, 40.0f * u, pal.label.withAlpha(0.6f), 14.0f * u, body, false);
         for (const MapLabel& l : n.geometry->labels())
             if (l.rank == 1 && s > 0.045f * u && s < 0.9f * u) {

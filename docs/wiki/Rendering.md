@@ -21,7 +21,8 @@ the same data; a feature normally lands in both.
 - **Materials** as a number on every vertex (`Material` in `Mesh.h`): facade, window, glass, skin, hair strands, car paint with clear coat, metal, car glass, lamps,
   signs, water, terrain (height-blended grass, rock and sand, triplanar rock on slopes), leaves, rain,
   ice, eyes, gems, rock, fur, neon and more.
-- **Sun and sky**: cascaded shadow maps, a moving sun, sky and haze per region, volumetric clouds and
+- **Sun and sky**: cascaded shadow maps (faded out at their far edge and toward the edges of the
+  map's square, so no darker patch shows under a plane), a moving sun, sky and haze per region, volumetric clouds and
   the northern lights, an HDR pipeline with auto exposure and a filmic tone curve with a per-weather
   colour grade (`ColorGrade`).
 - **Local lights**: point and spot lights (street lamps, headlights, shop windows), the nearest few

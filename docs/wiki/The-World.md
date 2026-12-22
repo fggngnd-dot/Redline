@@ -59,7 +59,8 @@ the network is worked out again without it, so every town is still joined.
 above all: a downtown of brick and terracotta, ten to twenty floors with the odd tower past thirty,
 on the right bank back from a park on the levee, where **The River Arch** stands (a 192 m stainless
 catenary on the real arch's published curve, our own model) with a walk on its axis, broad
-stairs down the levee to the water and two sternwheel riverboats moored at the wharf. Up the hill on
+stairs down the levee to the water and two sternwheel riverboats, each at its own landing stage
+with a gangway, well apart along the wharf. Up the hill on
 the same axis stands **The Old Courthouse** (a Greek Revival cross under an iron dome), so from
 across the river the arch frames its dome. Wharf Street and Ferry Street run along both banks. Then
 Midtown round it; warehouses at The

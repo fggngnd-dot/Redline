@@ -836,7 +836,8 @@ void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
                    Material::Concrete, true);
         }
         mb.texture = -1;
-        const glm::vec2 water = c + n * (ri.distance - ri.halfWidth * 0.55f);
+        const glm::vec2 bank = c + n * (ri.distance - ri.halfWidth); // the water's edge below the stairs
+        const glm::vec2 water = bank + n * 24.0f;                       // the boats' line, off the landing stages
         const glm::vec2 along = glm::normalize(ri.direction);
         // Clear of the bridges (the city's through streets: every eighth line, World::mergeTownBlocks).
         auto clear = [&](glm::vec2 p, float len) {
@@ -848,14 +849,29 @@ void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
             }
             return true;
         };
-        int moored = 0;
-        for (float t : {-50.0f, 60.0f, -110.0f, 120.0f, -170.0f, 180.0f, -240.0f, 250.0f}) {
-            const float len = moored == 0 ? 62.0f : 48.0f;
+        // Each at its own mooring: a landing stage (a steel barge with a gangway up the bank) and
+        // well apart, a boat's length and more between them.
+        std::vector<std::pair<float, float>> placed; // (t along the wharf, length)
+        for (float t : {-50.0f, 70.0f, -150.0f, 170.0f, -250.0f, 270.0f, -350.0f, 370.0f}) {
+            if (placed.size() >= 2)
+                break;
+            const float len = placed.empty() ? 62.0f : 48.0f;
+            bool room = true;
+            for (const auto& [pt, pl] : placed)
+                room = room && std::abs(pt - t) > (pl + len) * 0.5f + 45.0f;
             const glm::vec2 p = water + along * t;
-            if (moored < 2 && clear(p, len)) {
-                riverboat(mb, {p.x, kWaterLevel, p.y}, along, len, far); // (both bows downstream: each wheel shows)
-                ++moored;
-            }
+            if (!room || !clear(p, len))
+                continue;
+            riverboat(mb, {p.x, kWaterLevel, p.y}, along, len, far); // (both bows downstream: each wheel shows)
+            placed.push_back({t, len});
+            // The landing stage between the boat and the bank, and the gangway up to the stairs' foot.
+            const glm::vec2 stage = bank + along * t + n * 10.0f;
+            const glm::vec2 a0 = stage - along * 14.0f - n * 3.0f, a1 = stage + along * 14.0f + n * 3.0f;
+            mb.box({std::min(a0.x, a1.x), kWaterLevel - 0.6f, std::min(a0.y, a1.y)}, {std::max(a0.x, a1.x), kWaterLevel + 0.9f, std::max(a0.y, a1.y)},
+                   glm::vec3(0.22f, 0.24f, 0.25f), Material::Metal, true);
+            const glm::vec2 g0 = stage - n * 3.0f - along * 1.5f, g1 = stage - n * 13.0f + along * 1.5f;
+            mb.box({std::min(g0.x, g1.x), kWaterLevel + 0.9f, std::min(g0.y, g1.y)}, {std::max(g0.x, g1.x), kWaterLevel + 1.2f, std::max(g0.y, g1.y)},
+                   glm::vec3(0.4f, 0.42f, 0.43f), Material::Metal, true);
         }
     }
     constexpr float kFt = 0.3048f;
@@ -890,11 +906,35 @@ void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
         const glm::vec3 o{outN.x, outN.y, 0.0f};
         rings.push_back({at + o * r, at - o * (r * 0.5f) + glm::vec3(0, 0, side * 0.5f), at - o * (r * 0.5f) - glm::vec3(0, 0, side * 0.5f)});
     }
-    for (size_t s = 0; s + 1 < rings.size(); ++s)
-        for (int f = 0; f < 3; ++f) {
-            const int g = (f + 1) % 3;
-            mb.quad(rings[s][size_t(f)], rings[s + 1][size_t(f)], rings[s + 1][size_t(g)], rings[s][size_t(g)], steel, redline::Material::Metal);
+    // Brushed stainless: each of the three faces one smooth sheet up the whole curve (its normal
+    // turns with the ring, so the reflection runs on unbroken instead of in a band per ring), a
+    // little rough (uv.x: the metal's roughness) so it holds a soft sheen, not a mirror.
+    mb.texture = -1;
+    for (int f = 0; f < 3; ++f) {
+        const int g = (f + 1) % 3;
+        uint32_t prevA = 0, prevB = 0;
+        for (size_t s = 0; s < rings.size(); ++s) {
+            const glm::vec3 a = rings[s][size_t(f)], b = rings[s][size_t(g)];
+            const glm::vec3 mid = (rings[s][0] + rings[s][1] + rings[s][2]) / 3.0f;
+            const glm::vec3 n = glm::normalize((a + b) * 0.5f - mid);
+            redline::Vertex v{};
+            v.normal = n;
+            v.color = steel;
+            v.material = float(redline::Material::Metal);
+            v.uv = {0.38f, 0.0f};
+            v.layer = -1.0f;
+            v.position = a;
+            const uint32_t ia = mb.vertex(v);
+            v.position = b;
+            const uint32_t ib = mb.vertex(v);
+            if (s > 0) {
+                mb.addTriangle(prevA, ia, ib);
+                mb.addTriangle(prevA, ib, prevB);
+            }
+            prevA = ia;
+            prevB = ib;
         }
+    }
     if (far)
         return;
     for (int i = 0; i < 14; ++i) {
