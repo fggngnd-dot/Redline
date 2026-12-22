@@ -33,6 +33,8 @@
   swings out its stop arm (its red lamps flash), the arrow board, ladder rack, kennels and serving window open, the dump body tips on its ram, the mixer's drum turns and its chute unfolds, the
   boom truck stands on its outriggers and raises its crane. Which
   piece moves how is in `<model>.gear`, written by `tools/cars/reworked/gear.py`.
+  Their wipers sweep in the rain while the engine runs, faster the harder it falls and now and then in a drizzle: head, arm and
+  blade each move on their own pivot, so the rubber follows the curve of the glass (`vehicles/Wipers.h`, `tools/cars/reworked/wipers.py`).
   A trailer's landing legs wind down when it's dropped and each axle rides its own bumps; the pickup's solid rear
   axle lifts and tilts with its wheels, and its tailgate drops. `--drive N` puts you in one, `--open-up` opens it all,
   the bucket truck's booms, rams and outriggers do the line crews' work (`city/Boom.h`; `--drive 15 --boom-up 1` shows it),

@@ -92,7 +92,7 @@ struct PieceHinge {
 
 // What works on a service vehicle's model, as poses written down by its importer (tools/cars/reworked/gear.py, the
 // .gear file beside its packs): back and sliding doors, masts, hoppers, blades, awnings, and the cylinders that move them.
-enum class GearControl { Back, FrontLeft, FrontRight, Equipment, Count }; // the back doors, the two front ones, the equipment tile
+enum class GearControl { Back, FrontLeft, FrontRight, Equipment, Wipers, Count }; // the back doors, the two front ones, the equipment tile, the wipers (vehicles/Wipers.h)
 struct GearPiece {
     std::string piece;
     int on = -1;                    // the piece of another control's it rides on (a packer's blades on its tailgate)

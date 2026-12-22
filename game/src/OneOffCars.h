@@ -54,7 +54,8 @@ struct GearPose {
     std::array<float, size_t(GearControl::Count)> open{};
     float time = 0.0f;
     float load = 0.0f; // how full a dump truck or a mixer is, 0 .. 1
-    bool any() const { return std::any_of(open.begin(), open.end(), [](float v) { return v > 0.0f; }); }
+    // (Not the wipers: past the full car's own distance nobody sees them move.)
+    bool any() const { return std::any_of(open.begin(), open.begin() + size_t(GearControl::Wipers), [](float v) { return v > 0.0f; }); }
 };
 
 // How far each hinged piece stands open (0 shut .. 1 wide).

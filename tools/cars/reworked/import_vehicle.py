@@ -79,6 +79,16 @@ def pick(g, suffix):
     return {k[: len(k) - len(suffix)]: v for k, v in g.nodes.items() if k.endswith(suffix) and v[1]}
 
 
+def placed(full, level):
+    """The move that centres a vehicle front to back on its overall length and puts its wheels on the ground."""
+    def wheel(n):
+        while n is not None and not n.startswith(("wheel_F", "wheel_R", "knuckle_")):
+            n = full.parent.get(n)
+        return n is not None
+    z = np.concatenate([p[0][:, 2] for n, (_, pr) in level.items() if not wheel(n) for p in pr])
+    return np.array([0.0, -min(p[0][:, 1].min() for n, (_, pr) in level.items() if n.startswith(("wheel_F", "wheel_R")) for p in pr), -(z.min() + z.max()) / 2])
+
+
 def beacon_lenses(pieces):
     """Sets the tinted lenses over beacon lamps apart from the tail lamps and markers made of the same plastic."""
     from scipy.spatial import cKDTree
@@ -195,6 +205,7 @@ def main():
     import facing
     import gear
     import plates
+    import wipers
     levels = [pick(full, "")] + [pick(lods, "_LOD%d" % k) for k in (1, 2, 3)]
     for k, lv in enumerate(levels):
         if not lv:
@@ -270,12 +281,7 @@ def main():
             sys.exit("%s: LOD%d has %d triangles sticking out past the full model" % (a.key, k, spikes))
         if spikes:
             print("LOD%d: dropped %d stray triangles" % (k, spikes), flush=True)
-    # Centred front to back on the overall length, wheels on the ground.
-    pts = np.concatenate([p[0] for n, (_, pr) in levels[0].items() if not is_wheel(n) for p in pr])
-    shift = np.array([0.0, 0.0, -(pts[:, 2].min() + pts[:, 2].max()) / 2])
-    wheel_lo = min(p[0][:, 1].min() for n, (_, pr) in levels[0].items() if n.startswith(("wheel_F", "wheel_R")) for p in pr)
-    shift[1] = -wheel_lo
-    pts = pts + shift
+    shift = placed(full, levels[0])
 
     def part(name, prims, move, inside=False):
         solid, glass = Part(name), Part("glass")
@@ -349,11 +355,18 @@ def main():
         lod[n] = pack.clean(wheels[1][n])
     folder = os.path.join(REPO, "assets/cars", a.slug)
     os.makedirs(folder, exist_ok=True)
+    apart = {"body": near["body"].arrays()}
+    sweeps = wipers.take_out(apart, full, info, shift)
+    for name, m in apart.items():
+        near[name] = Part(name)
+        near[name].ch = [m]
     if not a.measure:
         pack.write(os.path.join(folder, a.slug + ".carpack"), {k: v for k, v in lod.items() if v.tris()})  # (a flatbed has no glass)
         pack.write(os.path.join(folder, a.slug + ".near.carpack"), near)
     if works:
         gear.write(os.path.join(folder, a.slug + ".gear"), gear.poses(a.key, moving, {n: o + shift for n, o in stands.items()}))
+    if sweeps:
+        wipers.with_wipers(os.path.join(folder, a.slug + ".gear"), sweeps)
 
     import fit
     f = (fit.measure_trailer if towed else fit.measure)(a.key, info, levels[0], near, shift)

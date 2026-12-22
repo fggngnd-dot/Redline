@@ -65,6 +65,7 @@
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
+#include "vehicles/Wipers.h"
 #include "radio/GameRadio.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/CarSnow.h"
@@ -2709,6 +2710,7 @@ int run(int argc, char** argv, bool timeTravel)
     oneOffDetail.waitForLoads = !opt.screenshots.empty();
     // What each crew's truck had out last frame, by traffic agent (forgotten with the city's crews).
     std::unordered_map<uint32_t, std::array<float, size_t(sandbox::GearControl::Count)>> crewGearWas;
+    std::unordered_map<uint32_t, sandbox::Wipers> wipers; // by car, of those near enough to see
     // Winter look: snow on the cars and the banks the plows throw against parked ones.
     sandbox::weather::CarSnowMeshes carSnow(&sim.carModels());
     struct DentedMesh {
@@ -8381,6 +8383,12 @@ int run(int argc, char** argv, bool timeTravel)
                 atLeast(Control::FrontLeft, c->door[0]);
                 atLeast(Control::FrontRight, c->door[1]);
                 atLeast(Control::Equipment, c->controls.equipment());
+                if (glm::length(pos - viewPos) < sandbox::OneOffDetail::kLoad) {
+                    if (wipers.size() > 256)
+                        wipers.clear();
+                    const auto air = sim.weather().at(pos);
+                    carGear.open[size_t(Control::Wipers)] = wipers[c->id].step(c->traffic ? c->driven : c->controls.engineRunning(), std::max(air.rainRate + air.snowRate, rain * 12.0f), dt);
+                }
             }
             if (!c->crash && c->dents.empty() && sim.carModels()[size_t(c->model)].oneOff) {
                 // A one-off up close: the full car, its doors, hood and trunk on their own hinges.

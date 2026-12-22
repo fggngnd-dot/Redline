@@ -10,6 +10,7 @@
 #include "../game/src/CarModels.h"
 #include "../game/src/OneOffCars.h"
 #include "../game/src/vehicles/Handling.h"
+#include "../game/src/vehicles/Wipers.h"
 
 #include <redline/physics/Coupling.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -195,6 +196,69 @@ int main()
             check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
         }
         check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
+        // Their wipers (tools/cars/reworked/wipers.py): pieces of their own in the full car, parked where they were built, and swept over by the rain.
+        int wiping = 0;
+        for (size_t mi = 0; mi < models.size(); ++mi) {
+            const sandbox::CarModelData& m = models[mi];
+            const auto& gear = m.gear;
+            if (std::none_of(gear.begin(), gear.end(), [](const auto& g) { return g.control == sandbox::GearControl::Wipers; }))
+                continue;
+            ++wiping;
+            sandbox::GearPose parked, over;
+            over.open[size_t(sandbox::GearControl::Wipers)] = 1.0f;
+            const auto pack = sandbox::readOneOffPack(m.nearPack);
+            size_t found = 0, wanted = 0;
+            float strayed = 0.0f, swept = 1e9f;
+            for (size_t k = 0; k < gear.size(); ++k) {
+                if (gear[k].control != sandbox::GearControl::Wipers)
+                    continue;
+                ++wanted;
+                for (const auto& [piece, mesh] : pack) {
+                    if (piece != gear[k].piece)
+                        continue;
+                    ++found;
+                    const sandbox::BedMove a = sandbox::gearMove(gear, k, parked), b = sandbox::gearMove(gear, k, over);
+                    float furthest = 0.0f;
+                    for (const redline::Vertex& v : mesh.vertices) {
+                        strayed = std::max(strayed, glm::length(a.turn * v.position + a.shift - v.position));
+                        furthest = std::max(furthest, glm::length(b.turn * v.position + b.shift - v.position));
+                    }
+                    if (piece.find("_blade") != std::string::npos)
+                        swept = std::min(swept, furthest);
+                }
+            }
+            const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
+            check(wanted >= 2 && found == wanted && strayed < 0.012f && swept > 0.2f && !over.any(), (d.make + " " + d.model + ": its wipers park where they were and sweep the glass (m)").c_str(), double(strayed));
+        }
+        check(wiping >= 55, "every remodelled vehicle has working wipers", wiping);
+        {
+            sandbox::Wipers w;
+            float most = 0.0f;
+            for (int i = 0; i < 600; ++i)
+                most = std::max(most, w.step(true, 0.0f, 1.0f / 60.0f));
+            check(most == 0.0f, "wipers stay parked in the dry", most);
+            int strokes = 0;
+            float was = 0.0f;
+            bool up = false;
+            for (int i = 0; i < 3600; ++i) {
+                const float at = w.step(true, 12.0f, 1.0f / 60.0f);
+                if (up && at < was)
+                    ++strokes;
+                up = at > was;
+                was = at;
+            }
+            check(strokes >= 63 && strokes <= 67, "65 strokes a minute in heavy rain", strokes);
+            for (int i = 0; i < 7; ++i)
+                w.step(true, 12.0f, 1.0f / 60.0f);
+            float jump = 0.0f;
+            was = w.step(false, 12.0f, 1.0f / 60.0f);
+            for (int i = 0; i < 120; ++i) {
+                const float at = w.step(false, 12.0f, 1.0f / 60.0f);
+                jump = std::max(jump, std::abs(at - was));
+                was = at;
+            }
+            check(was == 0.0f && jump < 0.1f, "switched off halfway, they finish the stroke and park", jump);
+        }
         // The Collection's one-offs (tools/cars/oneoffs) and the custom cars (tools/cars/custom): a light pack that's always loaded, and the full car.
         int oneOffs = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {

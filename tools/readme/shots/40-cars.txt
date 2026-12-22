@@ -27,3 +27,4 @@ scooter-ride | On a Verde Gen 4 rental e-scooter, stood on the deck | --bike 8 -
 scooter-corral | A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail | --camera 1062.6 2.6 -535.8 185 -26 --hour 12.5 | at=140
 custom-show | The custom cars at a street car show: 24 of them, a 1932 hot rod to an electric hypercar, each modelled in Blender at about 860,000 triangles | --custom-cars --notraffic --nopeople --hour 15.5 --camera 984 2.3 -543.5 -128 -9 | at=8
 custom-open | The same show with every door, hood and trunk open: engines, cabins and running gear inside | --custom-cars --open-up --notraffic --nopeople --hour 14 --camera 1003.5 2.0 -541.5 -122 -10 | at=8
+wipers-rain | Heavy rain on the Hoshida Serene: its wipers sweep the curved glass, faster the harder it falls | --drive 0 --notraffic --nopeople --hour 12 --rain 1 --car-dirt 0 --car-age 0 --fly-at 2 --camera 989.4 1.7 -539.0 225 -14 | at=40

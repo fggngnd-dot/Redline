@@ -193,7 +193,7 @@ namespace {
 // The importer's .gear file: a line for each piece, then its poses.
 std::vector<GearPiece> readGear(const std::string& path)
 {
-    static const char* const kControls[size_t(GearControl::Count)] = {"back", "left", "right", "gear"};
+    static const char* const kControls[size_t(GearControl::Count)] = {"back", "left", "right", "gear", "wipers"};
     std::vector<GearPiece> out;
     std::vector<std::string> ons;
     std::ifstream in(path);
