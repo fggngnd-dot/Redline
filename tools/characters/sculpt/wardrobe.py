@@ -256,7 +256,7 @@ def settle(C, BV, BN):
     # the tee is tucked in: from the waistband down it lies between his skin and the denim, and moves with the denim
     V, X = C["tee_v"].astype(float), C["tee_cut"]; J = C["jeans_v"]; JN = normals(J, F); d, i = cKDTree(J).query(V); top = J[:, 1].max()
     tuck = (1 - smooth(V[:, 1], top - 8, top + 45)) * ~on_sleeve(X); inn = ((J[i] - V) * JN[i]).sum(1)
-    V = V - JN[i] * ((5.0 - inn).clip(0, 45) * tuck)[:, None]; W = C["tee_w"] * (1 - tuck[:, None]) + C["jeans_w"][i] * tuck[:, None]
+    V = V - JN[i] * ((5.0 - inn).clip(0, 45) * (1 - smooth(V[:, 1], top - 22, top + 8)) * (tuck > 0))[:, None]; W = C["tee_w"] * (1 - tuck[:, None]) + C["jeans_w"][i] * tuck[:, None]
     C["tee_v"], C["tee_w"], C["tee_tuck"], C["waist"] = V, W / W.sum(1, keepdims=True), tuck, top; print("tee tucked in: %d vertices" % (tuck > 0.5).sum())
     # what goes round the waist follows the hips, never one leg: jeans at the top, and the jacket all the way down
     legs = [i for i, q in enumerate(BONES) if q.startswith(("Thigh", "Shin", "Foot", "Toe"))]; hip = BONES.index("Pelvis")

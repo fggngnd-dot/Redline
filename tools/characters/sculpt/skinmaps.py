@@ -55,6 +55,28 @@ class High:
         return unit((self.N[i] * w).sum(1)), (self.R[i] * w).sum(1), (self.pit[i] * w[..., 0]).sum(1)
 
 
+def hands(A, back, onarm):
+    """Folds across each finger joint and veins over the back of the hand, 0..1 each (A: the left side, mm)."""
+    folds, veins = np.zeros(len(A)), np.zeros(len(A)); J = B.JOINTS; wob = 1.1 * (noise(A * 0.01, 26.0, 2, 121) - 0.5)
+    for f in range(1, 6):
+        for j, rows, wide in ((1, (-3.4, 0.6, 4.6), 0.55), (2, (-4.4, -2.0, 0.2, 2.5, 4.9), 0.60), (3, (-2.2, 0.0, 2.3), 0.45)):
+            if f == 1 and j == 1: continue
+            q = J["f%d-%d" % (f, j)]; way = unit((J["f%d-%d" % (f, j + 1)] - J["f%d-%d" % (f, j - 1 if j > 1 else j)])[None])[0]
+            d = A - q; s = d @ way; r = np.linalg.norm(d - s[:, None] * way, axis=1); m = (r < 17) & (np.abs(s) < 9)
+            if not m.any(): continue
+            across = np.cross(way, B.N); across /= np.linalg.norm(across); t = d[m] @ across; reach = np.exp(-(t / (8.5 if j == 1 else 6.0)) ** 4) * (0.45 if j == 1 else 1.0)
+            for k, at in enumerate(rows):                                                    # each fold bows round the joint, the middle ones deepest
+                bow = at * (1 - 0.010 * t ** 2) + wob[m] + 0.5 * np.sin(t * 0.55 + k * 2.1 + f)
+                folds[m] = np.maximum(folds[m], reach * (1 - 0.10 * abs(at)) * np.exp(-((s[m] - bow) / wide) ** 2))
+    O = HAND(0, 0, 0); O, ax = np.array(O), np.array([np.array(HAND(*e)) - O for e in np.eye(3)]); u = (A - O) @ ax.T; m = (u[:, 0] > -45) & (u[:, 0] < 100) & (np.abs(u[:, 1]) < 50) & (back > 0) & (onarm > 0.5)
+    for path in ([(-40, -14), (-12, -12), (16, -9), (40, -15), (62, -22), (82, -22)], [(16, -9), (34, 1), (56, -2), (78, -4)], [(-36, 16), (-6, 19), (22, 21), (46, 17), (70, 18), (86, 17)], [(34, 1), (46, 17)], [(40, -15), (58, -34), (72, -38)]):
+        path = np.array(path, float); best = np.full(m.sum(), 1e9); g = u[m, :2] + 5.0 * np.column_stack([noise(A[m] * 0.01, 5.0, 2, 122), noise(A[m] * 0.01, 5.0, 2, 123)]) - 2.5
+        for a, b in zip(path[:-1], path[1:]):
+            e = b - a; t = np.clip((g - a) @ e / (e @ e), 0, 1); best = np.minimum(best, np.linalg.norm(g - a - t[:, None] * e, axis=1))
+        ends = smooth(u[m, 0], -45, -20) * (1 - smooth(u[m, 0], 66, 88)); veins[m] = np.maximum(veins[m], ends * np.exp(-(best / 1.7) ** 2))
+    return folds * smooth(back, 0.0, 0.6) * onarm, veins * smooth(back, 0.2, 0.7)
+
+
 # ---- colour, pores, shine ---------------------------------------------------------
 def paint(P, R, N, pit, chart):
     """P: where on the A-posed body (mm, floor 0); R: the same on the unbent head."""
@@ -77,6 +99,7 @@ def paint(P, R, N, pit, chart):
     for k, q in B.JOINTS.items():
         if k[-1] != "4" and k != "f1-1": knuck = np.maximum(knuck, np.exp(-((np.linalg.norm(A - q, axis=1) - 7) / 5.5).clip(0) ** 2))
     knuck *= smooth(back, 0.1, 0.8) * onarm
+    folds, veins = hands(A, back, onarm)
     c = mix(c, (0.335, 0.120, 0.070), 0.55 * knuck)
     palm = onarm * smooth(along, 550, 575) * smooth(-back, 0.05, 0.55)
     c = mix(c, (0.470, 0.235, 0.160), 0.75 * palm); c = mix(c, (0.46, 0.165, 0.110), 0.35 * palm * smooth(mid, 0.35, 0.75))
@@ -120,7 +143,8 @@ def paint(P, R, N, pit, chart):
     hgt *= (1 - lips) * (1 - nail)
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
     hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail)
-    lines = np.abs(np.sin(along * 0.9)); hgt -= 1.3 * knuck * (1 - smooth(lines, 0.0, 0.35))        # the knuckles' folds
+    hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + 4.5 * veins                                      # the knuckles' folds, the veins over the back of the hand
+    c = mix(c, c * [0.62, 0.50, 0.48], 0.75 * folds); c = mix(c, c * [0.80, 0.95, 1.12], 0.55 * veins)
     # the forehead's own lines: shallow, broken, never quite level
     wave = H[:, 1] + 2.2 * np.sin(H[:, 0] / 19.0) + 5.0 * (noise(Q, 3.0, 2, 111) - 0.5) - 0.0022 * H[:, 0] ** 2
     fold = np.zeros(n)
@@ -158,8 +182,9 @@ def strokes(c, idx, tree, hairs, colour, strength, n):
 
 
 def main():
+    global HAND
     a = sys.argv[1:]; size = int(a[4]) if len(a) > 4 else 2048
-    t0 = time.time(); s = Sculpt(); B.muscles(s); B.hand(s)                                            # nails and joints
+    t0 = time.time(); s = Sculpt(); B.muscles(s); HAND, _ = B.hand(s)                                            # nails and joints
     G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"].astype(np.float64), G["chart"]
     Nv = normals(V, T); high = High(a[0], a[1]); print("sculpt read %.0f s" % (time.time() - t0))
     aofile = a[2].replace(".npz", "-ao.npy")
