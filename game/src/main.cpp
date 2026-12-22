@@ -9603,19 +9603,19 @@ int run(int argc, char** argv, bool timeTravel)
                     redline::log::info(line);
                 }
             }
+            const bool cameraIndoors = std::any_of(renderer.indoorVolumes.begin(), renderer.indoorVolumes.end(), [&](const redline::IndoorVolume& v) {
+                return glm::all(glm::greaterThanEqual(viewPos, v.box.min)) && glm::all(glm::lessThanEqual(viewPos, v.box.max));
+            });
             {
                 // Weather the shaders show (look step 12): the wind sways leaves and grass and slants
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
-                const bool cameraIndoors = std::any_of(renderer.indoorVolumes.begin(), renderer.indoorVolumes.end(), [&](const redline::IndoorVolume& v) {
-                    return glm::all(glm::greaterThanEqual(viewPos, v.box.min)) && glm::all(glm::lessThanEqual(viewPos, v.box.max));
-                });
                 if (cameraIndoors) { // the lamps are the same at noon and at midnight, so the exposure is too
                     frameEnv.exposure = 1.0f;
                     frameEnv.exposureKey = opt.indoorKey;
                 }
-                renderer.autoExposureStrength = cameraIndoors ? 0.3f : 0.65f; // ...and a dark floor doesn't wash the furniture out
+                renderer.autoExposureStrength = cameraIndoors ? 0.15f : 0.65f; // ...and a dark floor doesn't wash the furniture out
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     if (!cameraIndoors) // no drops in the living room
@@ -9631,9 +9631,12 @@ int run(int argc, char** argv, bool timeTravel)
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
             if (!opt.strongColours) { // gentler than the grades were made: a red sofa keeps all three channels
-                frameEnv.grade.contrast *= 0.866f;
+                // Indoors the darks stay down, or mahogany and dark leather come out pale and pink.
+                frameEnv.grade.contrast *= cameraIndoors ? 0.95f : 0.866f;
+                if (cameraIndoors)
+                    frameEnv.grade.midGrey *= 0.95f;
                 frameEnv.grade.saturation *= 0.86f;
-                frameEnv.grade.sCurve *= 0.55f;
+                frameEnv.grade.sCurve *= cameraIndoors ? 1.0f : 0.55f;
             }
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist

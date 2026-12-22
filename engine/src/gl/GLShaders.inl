@@ -1507,10 +1507,10 @@ vec3 roomReflection(vec3 R, float rough, vec3 lo, vec3 hi)
     float soft = 0.04 + rough * (0.25 + 0.5 * min(t, 4.0)); // the blur's reach there, metres
     float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
     // Walls, floor, ceiling, running into each other as the blur grows.
-    vec3 wall = mix(vec3(0.24, 0.21, 0.18), vec3(0.62, 0.59, 0.55), high);
+    vec3 wall = mix(vec3(0.33, 0.32, 0.31), vec3(0.62, 0.605, 0.585), high);
     vec3 c = wall;
     float edge = 0.02 + rough * 0.35;
-    c = mix(c, vec3(0.20, 0.155, 0.12), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = mix(c, vec3(0.19, 0.168, 0.15), 1.0 - smoothstep(0.0, 2.0 * edge, high));
     c = mix(c, vec3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
     // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
     if (R.y > 0.0) {
@@ -1521,7 +1521,7 @@ vec3 roomReflection(vec3 R, float rough, vec3 lo, vec3 hi)
         float cover = (1.0 - smoothstep(-soft, soft, d)) * 0.7 / (0.7 + soft * soft * 6.0);
         float inside = up <= min(t3.x, t3.z) * 1.02 ? 1.0 : 0.0;
         c += vec3(1.0, 0.95, 0.86) * 7.0 * cover * inside;
-        c += vec3(1.0, 0.95, 0.86) * 0.45 * rough * R.y; // very rough: just "bright above"
+        c += vec3(1.0, 0.95, 0.86) * 0.15 * rough * R.y; // very rough: just "bright above"
     }
     // The window side: 1.4 m wide, 0.9 to 2.2 m up, on the +X wall.
     if (R.x > 0.0) {
@@ -2765,7 +2765,7 @@ void main()
         gInRoom = true;
         gRoomLo = roomLo;
         gRoomHi = roomHi;
-        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive +
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.15 + shine) * roomLight + emissive +
                 localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (vMaterial == MAT_INTERIOR) {
@@ -2904,7 +2904,12 @@ void main()
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
     bool flame = (int(max(vDrawParams.w, 0.0) + 0.5) & 512) != 0;
-    if (pane && flame) {
+    if (pane && (int(max(vDrawParams.w, 0.0) + 0.5) & 8388608) != 0) {
+        // The shade furniture throws on the floor (see the D3D12 twin).
+        color = vec3(0.0);
+        ambientPart = vec3(0.0);
+        paneAlpha = clamp(vUV.x, 0.0, 1.0) * 0.92;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -2948,10 +2953,10 @@ void main()
             paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
         } else if (indoors) {
             // Clear glass in a room (see the D3D12 twin).
-            float through = mix(0.70, 0.95, clamp(luminance(albedo) * 1.15, 0.0, 1.0));
+            float through = 0.985 * sqrt(clamp(luminance(albedo), 0.0, 1.0));
             float shine = min(Fp * 1.8, 1.0);
             paneAlpha = 1.0 - through * (1.0 - shine);
-            color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.3) * roomLight / max(paneAlpha, 0.02);
+            color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.03) * roomLight / max(paneAlpha, 0.02);
         }
     }
 

@@ -1,5 +1,7 @@
 #include "furniture/FurnitureStream.h"
 
+#include "furniture/FloorShade.h"
+
 #include <redline/Photometry.h>
 #include <redline/Clusters.h>
 #include <redline/Log.h>
@@ -81,7 +83,7 @@ void addContactShade(const Piece& piece, const Placed& at, std::vector<redline::
         o.center = at.position + glm::vec3(c * b.centre.x + s * b.centre.z, 0.0f, -s * b.centre.x + c * b.centre.z);
         o.yaw = at.yaw;
         o.halfSize = {b.half.x, b.half.z};
-        o.strength = 0.55f * (1.0f - gap);
+        o.strength = 0.25f * (1.0f - gap); // (the rest is in its own floor shade: FloorShade.h. This one also falls on rugs)
         out.push_back(o);
     }
 }
@@ -265,6 +267,22 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
                 b->include(m.bounds.max);
             }
         m = {};
+    }
+    // The shade under it, from its lightest level as it stands closed.
+    {
+        std::vector<ShadeTriangle> shape;
+        for (const PartMesh& p : e->parts)
+            if (p.lod < 0 || p.lod == e->lods - 1)
+                for (size_t i = 0; i + 2 < p.data.indices.size(); i += 3)
+                    if (!p.glass)
+                        shape.push_back({p.data.vertices[p.data.indices[i]].position, p.data.vertices[p.data.indices[i + 1]].position,
+                                         p.data.vertices[p.data.indices[i + 2]].position});
+        if (redline::MeshData shade = floorShade(shape); !shade.indices.empty()) {
+            PartMesh p;
+            p.data = std::move(shade);
+            p.floor = true;
+            e->parts.push_back(std::move(p));
+        }
     }
     for (PartMesh& p : e->parts) {
         p.triangles = p.data.indices.size() / 3;
@@ -504,6 +522,16 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
         mi.mesh = p.mesh.get();
         mi.rotation = turn;
         mi.position = stands;
+        if (p.floor) {
+            const glm::mat3 flat = at.basis ? *at.basis : yawMatrix(at.yaw);
+            if (flat[1].y < 0.995f)
+                continue; // knocked over
+            mi.rotation = flat; // (a rocking chair's stays put)
+            mi.position = at.position;
+            mi.params.w = kFloorShadeDraw;
+            out.push_back(mi);
+            continue;
+        }
         if (p.moving >= 0) {
             // Its own movement, then that of whatever it rides on.
             const std::vector<MovingPart>& moving = m_pieces[size_t(at.piece)].moving;
