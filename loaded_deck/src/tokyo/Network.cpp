@@ -1,6 +1,7 @@
 #include "Network.h"
 
 #include <algorithm>
+#include <queue>
 #include <set>
 
 namespace deck::tokyo {
@@ -181,6 +182,75 @@ std::vector<int> Network::near(glm::vec2 p, float radius) const
             if (const auto it = m_grid.find({x, z}); it != m_grid.end())
                 found.insert(it->second.begin(), it->second.end());
     return {found.begin(), found.end()};
+}
+
+std::vector<std::pair<int, bool>> Network::way(glm::vec2 from, glm::vec2 to, bool onFoot) const
+{
+    auto nodeAt = [&](glm::vec2 p) {
+        int best = -1;
+        for (int i = 0; i < int(nodes.size()); ++i)
+            if (const Node& n = nodes[size_t(i)]; (!n.out.empty() || (onFoot && !n.in.empty())) && (best < 0 || glm::distance(n.at, p) < glm::distance(nodes[size_t(best)].at, p)))
+                best = i;
+        return best;
+    };
+    std::vector<std::pair<int, bool>> out;
+    const int a = nodeAt(from), b = nodeAt(to);
+    if (a < 0 || b < 0)
+        return out;
+    std::vector<float> cost(nodes.size(), 1e9f);
+    std::vector<std::pair<int, bool>> by(nodes.size(), {-1, false}); // the arc in, and whether taken backwards
+    std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> next;
+    cost[size_t(a)] = 0.0f;
+    next.push({0.0f, a});
+    while (!next.empty()) {
+        const auto [c, n] = next.top();
+        next.pop();
+        if (n == b)
+            break;
+        if (c > cost[size_t(n)])
+            continue;
+        auto go = [&, c = c](int arc, bool back) {
+            const Arc& w = arcs[size_t(arc)];
+            const int there = back ? w.from : w.to;
+            if (c + w.length < cost[size_t(there)]) {
+                cost[size_t(there)] = c + w.length;
+                by[size_t(there)] = {arc, back};
+                next.push({cost[size_t(there)], there});
+            }
+        };
+        for (int i : nodes[size_t(n)].out)
+            go(i, false);
+        if (onFoot)
+            for (int i : nodes[size_t(n)].in)
+                go(i, true);
+    }
+    for (int n = b; n != a && by[size_t(n)].first >= 0;) {
+        out.push_back(by[size_t(n)]);
+        const Arc& w = arcs[size_t(out.back().first)];
+        n = out.back().second ? w.to : w.from;
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
+std::vector<glm::vec2> Network::route(glm::vec2 from, glm::vec2 to, bool onFoot) const
+{
+    std::vector<glm::vec2> points;
+    for (const auto& [arc, back] : way(from, to, onFoot)) {
+        const Arc& w = arcs[size_t(arc)];
+        const float gap = std::min(onFoot ? 3.0f : w.width * 0.5f + 1.0f, w.length * 0.3f);
+        const float left = onFoot ? std::max(w.width * 0.5f + (w.cls <= 3 || w.width > 7.0f ? 1.9f : -0.5f), 0.8f) : -w.lane();
+        const int steps = std::max(1, int((w.length - 2.0f * gap) / 6.0f));
+        for (int i = 0; i <= steps; ++i) {
+            const float s = glm::mix(gap, w.length - gap, float(i) / float(steps));
+            glm::vec2 t;
+            const glm::vec2 on = w.at(back ? w.length - s : s, &t);
+            if (back)
+                t = -t;
+            points.push_back(on + glm::vec2(t.y, -t.x) * left);
+        }
+    }
+    return points;
 }
 
 } // namespace deck::tokyo

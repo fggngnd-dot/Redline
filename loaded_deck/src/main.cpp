@@ -358,7 +358,7 @@ int main(int argc, char** argv)
     for (int frame = 0; window.isOpen(); ++frame) {
         renderer.beginFrame();
         const double now = window.time();
-        if (!opt.shot.empty() && frame > 60 && now - last > 0.0167 && told++ < 14) {
+        if (!opt.shot.empty() && frame > 60 && now - last > 0.0167 && told++ < (script ? 150 : 14)) {
             std::string where = "Slow frame " + std::to_string(frame - 1) + ", " + std::to_string(int((now - last) * 1000.0)) + " ms:";
             double was = last;
             for (const auto& [name, at] : laps) {
@@ -768,7 +768,41 @@ int main(int argc, char** argv)
                           night.cash, night.debt, int(night.heat / 10.0f) * 10, int(night.key), night.noteFor > 0.0f ? night.note.c_str() : "", aboard ? "" : hint.c_str());
             if (state != line)
                 redline::log::info(std::string("  ") + (state = line));
-            if (const std::string snap = script->step(window, dt); !snap.empty())
+            deck::Script::Sense you;
+            you.driving = wheel.driving() && !aboard;
+            you.street = !aboard && !rooms.inside();
+            you.offered = you.street && !hint.empty();
+            const glm::vec3 look = aboard ? glm::transpose(ship.frame().turn) * eye.forward : eye.forward, here = aboard ? ship.feet() : rooms.inside() ? rooms.feet() : feet;
+            you.at = {here.x, here.z};
+            you.ahead = you.driving ? glm::vec2(std::sin(wheel.yaw()), std::cos(wheel.yaw())) : glm::normalize(glm::vec2(look.x, look.z) + glm::vec2(1e-6f, 0.0f));
+            you.speed = you.driving ? wheel.state().forwardSpeed : 0.0f;
+            if (you.driving)
+                for (const auto& p : traffic.passing(feet, 30.0f)) {
+                    const glm::vec2 to = glm::vec2(p.at.x, p.at.z) - you.at;
+                    const float on = glm::dot(to, you.ahead), beside = std::abs(to.x * you.ahead.y - to.y * you.ahead.x);
+                    if (on > 0.0f && beside < 1.9f)
+                        you.gap = std::min(you.gap, on - 2.0f);
+                }
+            you.route = [&](glm::vec2 a, glm::vec2 b, bool wheels) { return network.route(a, b, !wheels); };
+            you.find = [&](const std::string& name, glm::vec2& at) {
+                std::vector<std::pair<std::string, glm::vec3>> all;
+                if (aboard)
+                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.1f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 13.4f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
+                else if (rooms.inside())
+                    all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : glm::vec3(0.0f, 0, 1.0f)}, {"out", rooms.wayOut()}};
+                else {
+                    all = {{"pier", {deck::Trip::pier().x, 0, deck::Trip::pier().y}}, {"lender", lender.door()}, {"cards", rooms.door(rooms.Cards)}, {"den", rooms.door(rooms.Den)}, {"bathhouse", outfitters.door(0)}, {"pawnshop", outfitters.door(1)}};
+                    if (const deck::tokyo::Parked* p = traffic.van())
+                        all.push_back({"van", p->at});
+                }
+                for (const auto& [n, p] : all)
+                    if (n == name) {
+                        at = {p.x, p.z};
+                        return true;
+                    }
+                return false;
+            };
+            if (const std::string snap = script->step(window, dt, you, hour); !snap.empty())
                 renderer.screenshotPath = snap;
             if (script->done() && opt.frames == 1 << 30)
                 opt.frames = frame + 20;
@@ -821,5 +855,5 @@ int main(int argc, char** argv)
                       gpu / counted, slowest * 1000.0, s.chunksLoaded, double(s.gpuMegabytes));
         redline::log::info(line);
     }
-    return 0;
+    return script && !script->problem().empty() ? 1 : 0;
 }

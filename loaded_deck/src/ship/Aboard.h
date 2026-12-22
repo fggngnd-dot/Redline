@@ -44,6 +44,7 @@ public:
     void look(const glm::vec3& feet, float yaw, float pitch) { m_feet->teleport(feet); m_yaw = yaw; m_pitch = pitch; }
     bool isBelow() const { return m_below; }
     float walked() const { return m_bob; } // metres, all told
+    glm::vec3 feet() const { return m_feet->position(); } // in the ship's frame
     float dark() const { return m_dark; } // 0..1: going up or down the ladder
     void stand(const glm::vec3& feet, float yaw, float pitch);
     // Where she lies: about a mile off the piers, starboard side to the city.

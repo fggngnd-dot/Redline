@@ -45,6 +45,11 @@ public:
     bool signalled(const Arc& a) const; // has its own lights at its end
     float stopLine(const Arc& a) const; // metres before its end where you wait
     std::vector<int> near(glm::vec2 p, float radius) const; // arcs
+    // The shortest way between two places: arcs, and whether each is taken backwards.
+    // On foot one-way streets don't matter.
+    std::vector<std::pair<int, bool>> way(glm::vec2 from, glm::vec2 to, bool onFoot) const;
+    // The same as points to go through: the left-hand lane, or by the left-hand wall.
+    std::vector<glm::vec2> route(glm::vec2 from, glm::vec2 to, bool onFoot) const;
 
 private:
     std::map<std::pair<int, int>, std::vector<int>> m_grid;

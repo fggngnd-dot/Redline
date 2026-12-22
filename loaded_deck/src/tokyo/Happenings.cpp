@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <queue>
 
 namespace deck::tokyo {
 
@@ -161,64 +160,9 @@ const Happenings::Path& Happenings::path(int event)
         return it->second;
     Path& out = m_paths[event];
     const Event& e = m_table.events()[size_t(event)];
-    auto nodeAt = [&](glm::vec2 p) {
-        int best = -1;
-        for (int i = 0; i < int(m_net.nodes.size()); ++i)
-            if (const Node& n = m_net.nodes[size_t(i)]; (!n.out.empty() || !n.in.empty()) && (best < 0 || glm::distance(n.at, p) < glm::distance(m_net.nodes[size_t(best)].at, p)))
-                best = i;
-        return best;
-    };
     for (size_t k = 0; k + 1 < e.route.size(); ++k) {
-        const int a = nodeAt(m_table.places()[size_t(e.route[k])].at), b = nodeAt(m_table.places()[size_t(e.route[k + 1])].at);
-        if (a < 0 || b < 0)
-            break;
-        std::vector<float> cost(m_net.nodes.size(), 1e9f);
-        std::vector<std::pair<int, bool>> by(m_net.nodes.size(), {-1, false}); // the arc in, and whether walked backwards
-        std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> next;
-        cost[size_t(a)] = 0.0f;
-        next.push({0.0f, a});
-        while (!next.empty()) {
-            const float c = next.top().first;
-            const int n = next.top().second;
-            next.pop();
-            if (n == b)
-                break;
-            if (c > cost[size_t(n)])
-                continue;
-            auto go = [&](int arc, bool back) { // on foot, one-way streets don't matter
-                const Arc& w = m_net.arcs[size_t(arc)];
-                const int to = back ? w.from : w.to;
-                if (c + w.length < cost[size_t(to)]) {
-                    cost[size_t(to)] = c + w.length;
-                    by[size_t(to)] = {arc, back};
-                    next.push({cost[size_t(to)], to});
-                }
-            };
-            for (int i : m_net.nodes[size_t(n)].out)
-                go(i, false);
-            for (int i : m_net.nodes[size_t(n)].in)
-                go(i, true);
-        }
-        std::vector<std::pair<int, bool>> way;
-        for (int n = b; n != a && by[size_t(n)].first >= 0;) {
-            way.push_back(by[size_t(n)]);
-            const Arc& w = m_net.arcs[size_t(way.back().first)];
-            n = way.back().second ? w.to : w.from;
-        }
-        std::reverse(way.begin(), way.end());
-        for (const auto& [arc, back] : way) {
-            const Arc& w = m_net.arcs[size_t(arc)];
-            const float gap = std::min(3.0f, w.length * 0.3f), edge = std::max(w.width * 0.5f + (w.cls <= 3 || w.width > 7.0f ? 1.9f : -0.5f), 0.8f);
-            const int steps = std::max(1, int((w.length - 2.0f * gap) / 6.0f));
-            for (int i = 0; i <= steps; ++i) {
-                const float s = glm::mix(gap, w.length - gap, float(i) / float(steps));
-                glm::vec2 t;
-                const glm::vec2 on = w.at(back ? w.length - s : s, &t);
-                if (back)
-                    t = -t;
-                out.points.push_back(on + glm::vec2(t.y, -t.x) * edge); // by the left-hand wall
-            }
-        }
+        const auto leg = m_net.route(m_table.places()[size_t(e.route[k])].at, m_table.places()[size_t(e.route[k + 1])].at, true);
+        out.points.insert(out.points.end(), leg.begin(), leg.end());
     }
     if (out.points.empty())
         out.points.push_back(pavementNear(m_table.places()[size_t(e.route[0])].at));

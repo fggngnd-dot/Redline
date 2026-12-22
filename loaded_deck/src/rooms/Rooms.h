@@ -32,6 +32,8 @@ public:
     float dark() const { return m_dark; }
     Which which() const { return Which(m_in); }
     float walked() const { return m_bob; } // metres, all told
+    glm::vec3 feet() const; // in the room's frame
+    glm::vec3 wayOut() const { return m_rooms[m_in]->in().feet; }
     Eye draw(std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones, float seconds) const;
     void hud(Hud& hud, const Night& night) const;
     // The den's own front, seen from the street.
@@ -47,7 +49,6 @@ public:
 private:
     struct Door { glm::vec3 at{0.0f}, out{0, 0, 1}; };
     Stage stage() const;
-    glm::vec3 feet() const; // in the room's frame
     bool atWayOut() const;
     void buildFront();
 
