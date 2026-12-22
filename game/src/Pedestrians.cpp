@@ -2,6 +2,7 @@
 #include <redline/Textures.h>
 
 #include "timetravel/PeriodClothes.h"
+#include "PeriodTraffic.h"
 #include "life/Life.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
@@ -1922,7 +1923,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             faceYaw = yawToward(t - pos);
             faceSet = true;
             bool go = streets::walkSignal(w, p.crossLx, p.crossLz, p.crossRoadAlongX, time);
-            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz)) {
+            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz) && !periodStreetLife(w)) {
                 // No lights: wait for a gap in the traffic.
                 const glm::vec2 mid = (pos + t) * 0.5f;
                 for (const TrafficObstacle& car : cars)

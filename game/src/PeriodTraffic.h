@@ -51,6 +51,10 @@ bool periodStreetLife(const World& world);
 // Everything moving or parked on the streets within `radius` of `centre`, `seconds` into the game (Simulation::time).
 void periodMovers(const World& world, glm::vec2 centre, float radius, double seconds, std::vector<PeriodMover>& out);
 
+// May someone on foot cross a road running along X (or along Z) now? While its traffic stands: the period
+// streets go by the crossing's cycle, not today's lights, so the walkers gather at the corner and go together.
+bool periodWalk(const World& world, bool crossingRoadAlongX, double seconds);
+
 // Half its size, horse included: a box centred over position + (0, half.y, 0) + forward * offset.
 glm::vec3 periodHalfExtents(PeriodKind kind, float* forwardOffset = nullptr);
 

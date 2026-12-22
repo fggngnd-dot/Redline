@@ -1565,6 +1565,23 @@ void Simulation::lookAround(const SimInput& input)
         o.player = car.get() == m_playerCar;
         m_scratchCars.push_back(o);
     }
+    // Old Shy Town's streetcars, wagons and motor cars (PeriodTraffic.h): people walk round them, and wait
+    // for them at the crossings, like any other car.
+    if (periodStreetLife(*m_world)) {
+        m_scratchMovers.clear();
+        periodMovers(*m_world, {centre.x, centre.z}, 90.0f, double(m_time), m_scratchMovers);
+        for (const PeriodMover& m : m_scratchMovers) {
+            float ahead = 0.0f;
+            const glm::vec3 half = periodHalfExtents(m.kind, &ahead);
+            TrafficObstacle o;
+            o.forward = {std::sin(m.yaw), std::cos(m.yaw)};
+            o.position = glm::vec2(m.position.x, m.position.z) + o.forward * ahead;
+            o.velocity = o.forward * m.speed;
+            o.halfLength = half.z;
+            o.halfWidth = half.x;
+            m_scratchCars.push_back(o);
+        }
+    }
     // Emergency vehicles among them: people hold back at crossings for a siren and
     // step out of the way of one that wants to get by.
     for (const auto& a : m_traffic->agents())

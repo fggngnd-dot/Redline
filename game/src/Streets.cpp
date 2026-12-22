@@ -2,6 +2,7 @@
 #include "springfield/StreetDressing.h"
 #include "GroundMeshes.h"
 #include "Random.h"
+#include "PeriodTraffic.h"
 
 #include <algorithm>
 #include <cmath>
@@ -143,6 +144,8 @@ bool walkSignal(const World& w, int lx, int lz, bool crossingRoadAlongX, float t
 {
     // People get the "walk" while the traffic they'd cross has a red light,
     // but not in the last seconds before it turns green again.
+    if (periodStreetLife(w)) // old Shy Town's traffic keeps its own time (PeriodTraffic.h)
+        return periodWalk(w, crossingRoadAlongX, double(time));
     if (!signalsWorking(w, lx, lz))
         return true; // all-way stop (or the lights are out): look both ways (the walker checks for cars)
     if (signalFor(w, lx, lz, crossingRoadAlongX, time) != Signal::Red)

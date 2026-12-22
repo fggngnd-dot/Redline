@@ -30,7 +30,9 @@ namespace {
 constexpr float kPi = glm::pi<float>();
 
 // The crossing's cycle (s): the streets along X go in the first half, along Z in the second.
-float cycleSeconds(int year) { return year < 1900 ? 52.0f : 30.0f; }
+// (1926: 48 s. Downtown's traffic officers held each street about 20 s, and a jammed platoon crawls through at
+// 15-20 km/h: a block takes it the whole of its half.)
+float cycleSeconds(int year) { return year < 1900 ? 52.0f : 48.0f; }
 
 bool horseDrawn(PeriodKind k) { return k == PeriodKind::HorseCar || k == PeriodKind::Wagon || k == PeriodKind::Carriage; }
 
@@ -154,7 +156,9 @@ void periodMovers(const World& w, glm::vec2 centre, float radius, double seconds
                     // with the queue behind it (which fills the block from there).
                     float forward = 0.0f;
                     const float halfLong = periodHalfExtents(m.kind, &forward).z + std::abs(forward);
-                    const float stop = 1.2f + halfLong; // its nose a step short of the crossing
+                    // Its nose a step short of the crosswalk (the sidewalk's width out from the crossing), so the walkers
+                    // crossing in front of it have the way clear.
+                    const float stop = s.sidewalkWidth + 0.6f + halfLong;
                     const float head = busy ? (dir > 0 ? size - stop : stop) : size * 0.5f;
                     const float rest = oa + float(b) * pitch + rw + head - float(dir) * float(q) * spacing;
                     const float a = rest + float(dir) * e * pitch;
@@ -903,6 +907,17 @@ void PeriodTraffic::draw(const World& world, glm::vec3 focus, double seconds, bo
         cop.position = {c.x, world.groundHeight(c), c.y};
         out.push_back(cop);
     }
+}
+
+bool periodWalk(const World& world, bool crossingRoadAlongX, double seconds)
+{
+    // The streets along X move in the first half of the cycle, along Z in the second (periodMovers), each
+    // platoon through a little before its half ends. Walk while the road's own traffic stands, from a beat
+    // after it stopped to a few seconds before it moves again.
+    const double T = double(cycleSeconds(world.settings().year));
+    const double u = std::fmod(seconds + (crossingRoadAlongX ? 0.0 : -0.5 * T), T);
+    const double v = u < 0.0 ? u + T : u;
+    return v > 0.5 * T + 1.0 && v < T - 4.0;
 }
 
 } // namespace sandbox

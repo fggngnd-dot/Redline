@@ -457,7 +457,10 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
                                      const bool gaslight = s.year < kElectricStreetLights &&
                                                            (p.kind == StreetPropKind::TrashCan || p.kind == StreetPropKind::Bench ||
                                                             p.kind == StreetPropKind::Mailbox);
-                                     return gaslight || !springfield::streetPropInYear(p.kind, s.year);
+                                     // Nor did old Shy Town have the slatted green steel basket before the 1940s: its
+                                     // corners had the street-cleaning department's refuse boxes (StealthView.cpp).
+                                     const bool basket = !world.springfield() && p.kind == StreetPropKind::TrashCan && s.year < 1940;
+                                     return gaslight || basket || !springfield::streetPropInYear(p.kind, s.year);
                                  }),
                   out.end());
     }

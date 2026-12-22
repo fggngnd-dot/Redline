@@ -4,6 +4,7 @@
 // can later run on an online server (with no window at all) and on every
 // player's machine.
 
+#include "PeriodTraffic.h"
 #include "Cars.h"
 #include "CharacterMeshes.h"
 #include "Pedestrians.h"
@@ -871,6 +872,7 @@ private:
     bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
+    std::vector<PeriodMover> m_scratchMovers; // old Shy Town's traffic near Teo, as obstacles for the people
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
