@@ -22,7 +22,11 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
 
-add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h)
+add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h
+    src/Hud.cpp src/Hud.h
+    src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
+    src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
+    src/ship/RouletteTable.cpp src/ship/CrapsTable.cpp src/ship/BlackjackTable.cpp src/ship/Machines.cpp)
 target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
 
