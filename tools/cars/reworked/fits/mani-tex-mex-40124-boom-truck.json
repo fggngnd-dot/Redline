@@ -1,7 +1,7 @@
 {
  "key": "liftway_40_boom",
  "length": 11.9998,
- "width": 2.4669,
+ "width": 2.4668,
  "roofHeight": 2.907,
  "frontOverhang": 1.2858,
  "wheelbase": 6.6,
@@ -23,7 +23,7 @@
  "roofFront": 2.3046,
  "roofBack": 3.1705,
  "backlightBase": 3.5205,
- "tumblehome": 0.7983,
+ "tumblehome": 0.7984,
  "twoDoors": true,
  "driverHips": [
   0.5,
@@ -88,9 +88,9 @@
   0.373
  ],
  "triangles": {
-  "LOD0": 801610,
-  "LOD1": 99370,
-  "LOD2": 29675,
+  "LOD0": 804851,
+  "LOD1": 141176,
+  "LOD2": 30137,
   "LOD3": 3082
  }
 }

@@ -1,7 +1,7 @@
 {
  "key": "stonebridge_mixer_10",
  "length": 10.3918,
- "width": 2.4647,
+ "width": 2.4642,
  "roofHeight": 2.907,
  "frontOverhang": 1.2858,
  "wheelbase": 6.05,
@@ -23,7 +23,7 @@
  "roofFront": 2.3046,
  "roofBack": 8.8403,
  "backlightBase": 8.8903,
- "tumblehome": 0.7997,
+ "tumblehome": 0.7998,
  "twoDoors": true,
  "driverHips": [
   0.5,
@@ -88,9 +88,9 @@
   0.42
  ],
  "triangles": {
-  "LOD0": 804722,
-  "LOD1": 116563,
-  "LOD2": 33797,
+  "LOD0": 809223,
+  "LOD1": 142537,
+  "LOD2": 34268,
   "LOD3": 4998
  }
 }

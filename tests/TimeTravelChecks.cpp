@@ -694,7 +694,7 @@ void carChecks()
             continue;
         ++period;
         const CarModelData m = buildCarModel(d);
-        whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 150000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
+        whole += m.modelled && m.body.indices.size() > 200000 && m.bodyMid.indices.size() < 180000 && m.bodyFar.indices.size() < 30000 && !m.glass.indices.empty();
         // Up to 12 cm of bumper guards and trim outside the measured size; the aerial isn't counted.
         const glm::vec3 lo = m.bodyFar.bounds.min, hi = m.bodyFar.bounds.max;
         float side = 0.0f; // Its widest below the windows, since the door mirrors stand out further.

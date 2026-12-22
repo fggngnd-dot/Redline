@@ -298,7 +298,7 @@ if (d.slug == "fraud-f-1500") { // g1500
 }
 if (d.slug == "fraud-f-650-rollback") { // rollback
     d.reworked = true; d.twoDoors = true;
-    d.length = 8.9358f; d.width = 2.3951f; d.roofHeight = 2.3379f; d.frontOverhang = 1.1358f; d.wheelbase = 5.2f; d.wheelRadius = 0.5089f;
+    d.length = 8.9358f; d.width = 2.3949f; d.roofHeight = 2.3379f; d.frontOverhang = 1.1358f; d.wheelbase = 5.2f; d.wheelRadius = 0.5089f;
     d.rearWheelRadius = 0.5089f; d.tyreWidth = 0.2741f; d.frontTrack = 1.95f; d.rearTrack = 2.15f; d.clearance = 0.3606f; d.bumperFront = 0.5399f;
     d.bumperRear = 0.5349f; d.beltFront = 1.7362f; d.beltRear = 1.7562f; d.noseHeight = 1.3015f; d.cowlHeight = 1.7742f; d.deckHeight = 1.1999f;
     d.tailHeight = 1.1999f; d.windshieldBase = 1.7035f; d.roofFront = 2.139f; d.roofBack = 2.8491f; d.backlightBase = 3.1991f; d.tumblehome = 0.6438f;
@@ -389,7 +389,7 @@ if (d.slug == "garland-crestway") { // crestway
 }
 if (d.slug == "garland-fleetway") { // fleetway
     d.reworked = true; d.twoDoors = false;
-    d.length = 5.0825f; d.width = 1.8471f; d.roofHeight = 1.6863f; d.frontOverhang = 0.8698f; d.wheelbase = 2.946f; d.wheelRadius = 0.358f;
+    d.length = 5.0825f; d.width = 1.847f; d.roofHeight = 1.6863f; d.frontOverhang = 0.8698f; d.wheelbase = 2.946f; d.wheelRadius = 0.358f;
     d.rearWheelRadius = 0.358f; d.tyreWidth = 0.1534f; d.frontTrack = 1.484f; d.rearTrack = 1.524f; d.clearance = 0.1954f; d.bumperFront = 0.415f;
     d.bumperRear = 0.415f; d.beltFront = 1.1164f; d.beltRear = 1.1364f; d.noseHeight = 0.5598f; d.cowlHeight = 1.3282f; d.deckHeight = 1.1511f;
     d.tailHeight = 0.7137f; d.windshieldBase = 1.7985f; d.roofFront = 2.0685f; d.roofBack = 3.1036f; d.backlightBase = 4.0289f; d.tumblehome = 0.4388f;
@@ -492,7 +492,7 @@ if (d.slug == "hondont-civic-duty") { // pace
     d.length = 4.3808f; d.width = 1.8f; d.roofHeight = 1.4301f; d.frontOverhang = 0.8395f; d.wheelbase = 2.7f; d.wheelRadius = 0.3254f;
     d.rearWheelRadius = 0.3254f; d.tyreWidth = 0.2172f; d.frontTrack = 1.509f; d.rearTrack = 1.515f; d.clearance = 0.1397f; d.bumperFront = 0.1699f;
     d.bumperRear = 0.2949f; d.beltFront = 1.0084f; d.beltRear = 1.0284f; d.noseHeight = 0.7802f; d.cowlHeight = 1.0304f; d.deckHeight = 1.0782f;
-    d.tailHeight = 1.0537f; d.windshieldBase = 1.0155f; d.roofFront = 1.7064f; d.roofBack = 3.844f; d.backlightBase = 4.163f; d.tumblehome = 0.6288f;
+    d.tailHeight = 1.0537f; d.windshieldBase = 1.0155f; d.roofFront = 1.7064f; d.roofBack = 3.844f; d.backlightBase = 4.163f; d.tumblehome = 0.6286f;
     d.driverHips = {0.365f, 0.4449f, -0.1091f}; d.hasRearSeat = true; d.rearSeatZ = -0.9091f;
     d.tailpipes = {glm::vec3(0.52f, 0.3349f, -2.0791f), glm::vec3(-0.52f, 0.3349f, -2.0791f)};
     d.hinges = {{"door_front", {0.9066f, 0.4999f, 0.9402f}, {-0.0f, -1.0f, -0.0f}, 68.0f, 0.0f}, {"door_rear", {0.9043f, 0.4999f, -0.1226f}, {-0.0f, -1.0f, -0.0f}, 66.0f, 0.0f}, {"hood", {-0.0f, 1.1234f, 1.1031f}, {-1.0f, -0.0f, -0.0f}, 55.0f, 0.0f}, {"trunk", {0.0f, 1.3852f, -1.3858f}, {1.0f, 0.0f, 0.0f}, 65.0f, 0.0f}, {"steering", {0.365f, 0.8649f, 0.5709f}, {-0.0f, 0.4067f, -0.9136f}, 170.0f, 0.0f}};
@@ -504,7 +504,7 @@ if (d.slug == "hondont-civic-duty") { // pace
 }
 if (d.slug == "internationale-snowstir-7400-plow") { // plow
     d.reworked = true; d.twoDoors = true;
-    d.length = 8.2574f; d.width = 2.3952f; d.roofHeight = 2.3379f; d.frontOverhang = 2.0757f; d.wheelbase = 4.1f; d.wheelRadius = 0.5089f;
+    d.length = 8.2574f; d.width = 2.3951f; d.roofHeight = 2.3379f; d.frontOverhang = 2.0757f; d.wheelbase = 4.1f; d.wheelRadius = 0.5089f;
     d.rearWheelRadius = 0.5089f; d.tyreWidth = 0.2741f; d.frontTrack = 1.95f; d.rearTrack = 2.15f; d.clearance = 0.3188f; d.bumperFront = 0.2829f;
     d.bumperRear = 0.4019f; d.beltFront = 1.7362f; d.beltRear = 1.7562f; d.noseHeight = 0.5418f; d.cowlHeight = 1.7743f; d.deckHeight = 3.4299f;
     d.tailHeight = 1.7149f; d.windshieldBase = 2.6434f; d.roofFront = 3.0789f; d.roofBack = 3.7889f; d.backlightBase = 4.1389f; d.tumblehome = 0.6441f;
@@ -588,10 +588,10 @@ if (d.slug == "lenco-motive-barecat-armoured-car") { // bastion_rampart
 }
 if (d.slug == "mack-n-cheese-granite-dump") { // ironhead_quarry_dump
     d.reworked = true; d.twoDoors = true;
-    d.length = 9.806f; d.width = 2.4596f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.35f; d.wheelRadius = 0.5251f;
+    d.length = 9.806f; d.width = 2.4593f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.35f; d.wheelRadius = 0.5251f;
     d.rearWheelRadius = 0.5252f; d.tyreWidth = 0.279f; d.frontTrack = 2.06f; d.rearTrack = 1.81f; d.clearance = 0.1832f; d.bumperFront = 0.3421f;
     d.bumperRear = 1.1391f; d.beltFront = 1.9552f; d.beltRear = 1.9752f; d.noseHeight = 1.7905f; d.cowlHeight = 2.0552f; d.deckHeight = 3.0421f;
-    d.tailHeight = 2.7171f; d.windshieldBase = 2.0988f; d.roofFront = 2.3046f; d.roofBack = 3.1705f; d.backlightBase = 3.5205f; d.tumblehome = 0.8012f;
+    d.tailHeight = 2.7171f; d.windshieldBase = 2.0988f; d.roofFront = 2.3046f; d.roofBack = 3.1705f; d.backlightBase = 3.5205f; d.tumblehome = 0.8013f;
     d.driverHips = {0.5f, 1.7571f, 1.9672f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {glm::vec3(-1.105f, 3.1521f, 1.2172f)};
     d.hinges = {{"door_front", {1.0321f, 1.9071f, 2.5358f}, {0.0f, -1.0f, -0.0f}, 66.0f, 0.0f}, {"hood", {0.0f, 0.6671f, 4.7072f}, {1.0f, 0.0f, -0.0f}, 38.0f, 0.0f}, {"steering", {0.5f, 1.9371f, 2.2921f}, {0.0f, 0.9203f, -0.3911f}, 170.0f, 0.0f}};
@@ -603,10 +603,10 @@ if (d.slug == "mack-n-cheese-granite-dump") { // ironhead_quarry_dump
 }
 if (d.slug == "mani-tex-mex-40124-boom-truck") { // liftway_40_boom
     d.reworked = true; d.twoDoors = true;
-    d.length = 11.9998f; d.width = 2.4669f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.6f; d.wheelRadius = 0.5251f;
+    d.length = 11.9998f; d.width = 2.4668f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.6f; d.wheelRadius = 0.5251f;
     d.rearWheelRadius = 0.5252f; d.tyreWidth = 0.279f; d.frontTrack = 2.06f; d.rearTrack = 1.81f; d.clearance = 0.1833f; d.bumperFront = 0.3421f;
     d.bumperRear = 1.8074f; d.beltFront = 1.9552f; d.beltRear = 1.9752f; d.noseHeight = 1.7626f; d.cowlHeight = 2.0552f; d.deckHeight = 1.3619f;
-    d.tailHeight = 3.4764f; d.windshieldBase = 2.0988f; d.roofFront = 2.3046f; d.roofBack = 3.1705f; d.backlightBase = 3.5205f; d.tumblehome = 0.7983f;
+    d.tailHeight = 3.4764f; d.windshieldBase = 2.0988f; d.roofFront = 2.3046f; d.roofBack = 3.1705f; d.backlightBase = 3.5205f; d.tumblehome = 0.7984f;
     d.driverHips = {0.5f, 1.7571f, 3.0641f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {glm::vec3(-1.1971f, 0.5031f, 1.5951f)};
     d.hinges = {{"door_front", {1.0321f, 1.9071f, 3.6327f}, {0.0f, -1.0f, -0.0f}, 66.0f, 0.0f}, {"hood", {0.0f, 0.6671f, 5.8041f}, {1.0f, 0.0f, -0.0f}, 38.0f, 0.0f}, {"steering", {0.5f, 1.9371f, 3.389f}, {0.0f, 0.9203f, -0.3911f}, 170.0f, 0.0f}};
@@ -618,10 +618,10 @@ if (d.slug == "mani-tex-mex-40124-boom-truck") { // liftway_40_boom
 }
 if (d.slug == "mcneilus-bueller-bridgemaster-mixer") { // stonebridge_mixer_10
     d.reworked = true; d.twoDoors = true;
-    d.length = 10.3918f; d.width = 2.4647f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.05f; d.wheelRadius = 0.5251f;
+    d.length = 10.3918f; d.width = 2.4642f; d.roofHeight = 2.907f; d.frontOverhang = 1.2858f; d.wheelbase = 6.05f; d.wheelRadius = 0.5251f;
     d.rearWheelRadius = 0.5252f; d.tyreWidth = 0.2867f; d.frontTrack = 2.06f; d.rearTrack = 1.81f; d.clearance = 0.08f; d.bumperFront = 0.3411f;
     d.bumperRear = 1.4207f; d.beltFront = 1.9552f; d.beltRear = 1.9752f; d.noseHeight = 1.8242f; d.cowlHeight = 2.0552f; d.deckHeight = 3.5271f;
-    d.tailHeight = 1.9355f; d.windshieldBase = 2.0988f; d.roofFront = 2.3046f; d.roofBack = 8.8403f; d.backlightBase = 8.8903f; d.tumblehome = 0.7997f;
+    d.tailHeight = 1.9355f; d.windshieldBase = 2.0988f; d.roofFront = 2.3046f; d.roofBack = 8.8403f; d.backlightBase = 8.8903f; d.tumblehome = 0.7998f;
     d.driverHips = {0.5f, 1.7571f, 2.2601f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {glm::vec3(-1.105f, 3.1521f, 1.5101f)};
     d.hinges = {{"door_front", {1.0321f, 1.9071f, 2.8287f}, {0.0f, -1.0f, -0.0f}, 66.0f, 0.0f}, {"hood", {0.0f, 0.6671f, 5.0001f}, {1.0f, 0.0f, -0.0f}, 38.0f, 0.0f}, {"steering", {0.5f, 1.9371f, 2.585f}, {0.0f, 0.9203f, -0.3911f}, 170.0f, 0.0f}};

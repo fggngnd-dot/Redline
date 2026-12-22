@@ -54,7 +54,7 @@ def measure(key, info, pieces, near, shift):
         return H
     low = lambda z0, z1: float(P[(P[:, 2] > z0) & (P[:, 2] < z1)][:, 1].min())
     W = r["size"][1] if "size" in r else 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .7 * H)][:, 0]), 99.9))  # (without the mirrors)
-    if "size" in r and W < abs(float(at["wheel_FL"][0])) * 2 + float(r["tyre"]["width"]):  # (its sheet gives the width of the cabin, not of the fenders)
+    if "size" in r and W < abs(float(at["wheel_FL"][0])) * 2 + float((r.get("tyre") or r["tyre_front"])["width"]):  # (its sheet gives the width of the cabin, not of the fenders)
         W = 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .55 * H)][:, 0]), 99.9))
     if "size_mm" in info:  # (the custom cars' own size counts their mirrors)
         W = min(W, 2 * float(np.percentile(np.abs(P[(M == PAINT) & (P[:, 1] < .55 * H)][:, 0]), 99.9)))

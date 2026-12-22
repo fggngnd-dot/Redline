@@ -1,7 +1,7 @@
 {
  "key": "plow",
  "length": 8.2574,
- "width": 2.3952,
+ "width": 2.3951,
  "roofHeight": 2.3379,
  "frontOverhang": 2.0757,
  "wheelbase": 4.1,
@@ -108,9 +108,9 @@
   0.0
  ],
  "triangles": {
-  "LOD0": 886943,
-  "LOD1": 149668,
-  "LOD2": 39741,
+  "LOD0": 901101,
+  "LOD1": 152114,
+  "LOD2": 42852,
   "LOD3": 5039
  }
 }

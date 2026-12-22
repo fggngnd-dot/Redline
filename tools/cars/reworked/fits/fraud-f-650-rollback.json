@@ -1,7 +1,7 @@
 {
  "key": "rollback",
  "length": 8.9358,
- "width": 2.3951,
+ "width": 2.3949,
  "roofHeight": 2.3379,
  "frontOverhang": 1.1358,
  "wheelbase": 5.2,
@@ -170,9 +170,9 @@
   0.114
  ],
  "triangles": {
-  "LOD0": 889701,
-  "LOD1": 154203,
-  "LOD2": 44348,
+  "LOD0": 904763,
+  "LOD1": 156802,
+  "LOD2": 48999,
   "LOD3": 5228
  }
 }

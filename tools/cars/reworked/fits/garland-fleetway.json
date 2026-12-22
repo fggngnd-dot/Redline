@@ -1,7 +1,7 @@
 {
  "key": "fleetway",
  "length": 5.0825,
- "width": 1.8471,
+ "width": 1.847,
  "roofHeight": 1.6863,
  "frontOverhang": 0.8698,
  "wheelbase": 2.946,
@@ -128,9 +128,9 @@
   0.247
  ],
  "triangles": {
-  "LOD0": 908578,
-  "LOD1": 177250,
-  "LOD2": 58283,
+  "LOD0": 919766,
+  "LOD1": 183808,
+  "LOD2": 60474,
   "LOD3": 5382
  }
 }

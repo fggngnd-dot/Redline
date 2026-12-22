@@ -32,7 +32,7 @@ def shells(P, T):
 
 def views(parts, rays, seats=(), seed=1):
     """(front hits, back hits) of every triangle of parts [(P, T, name), ...], glass left out. Half the sight
-    lines see it with its doors and lids off."""
+    lines see it with its doors and lids off, and a third as many again see the lids alone: the underside of an open hood."""
     import bpy  # noqa: F401 (it brings mathutils)
     from mathutils.bvhtree import BVHTree
     V = np.concatenate([p[0] for p in parts]).astype(float); start = np.cumsum([0] + [len(p[0]) for p in parts])
@@ -41,13 +41,18 @@ def views(parts, rays, seats=(), seed=1):
     clear = np.array(["glass" in p[2].split("/")[-1] for p in parts])[part]; lid = np.array([p[2].startswith(LIDS) for p in parts])[part]
     front, back = np.zeros(len(F), np.int32), np.zeros(len(F), np.int32); lo, hi = V.min(0), V.max(0); size = (hi - lo).max(); r = np.random.default_rng(seed)
     points = V.tolist()
-    for keep in (~clear, ~clear & ~lid) if lid.any() else (~clear,):
-        which = np.flatnonzero(keep); tree = BVHTree.FromPolygons(points, F[which].tolist(), all_triangles=True)
-        for k in range(rays // 2 if lid.any() else rays):
-            if len(seats) and k % 4 == 0:  # someone in a seat, looking about
+    for keep in (~clear, ~clear & ~lid, ~clear & lid) if lid.any() else (~clear,):
+        which = np.flatnonzero(keep)
+        if not len(which):
+            continue
+        tree = BVHTree.FromPolygons(points, F[which].tolist(), all_triangles=True)
+        alone = bool(lid[which].all()); near = V[F[which]].reshape(-1, 3) if alone else V
+        lo, hi = near.min(0), near.max(0)
+        for k in range(rays if not lid.any() else rays // 3 if alone else rays // 2):
+            if len(seats) and k % 4 == 0 and not alone:  # someone in a seat, looking about
                 eye = np.asarray(seats[k // 4 % len(seats)]) + (0, 0.65, 0.05) + r.uniform(-0.1, 0.1, 3); aim = r.normal(size=3)
             else:
-                a, up = r.uniform(0, 2 * np.pi), r.uniform(-0.25, 1.3)
+                a, up = r.uniform(0, 2 * np.pi), r.uniform(-1.3 if alone else -0.25, 1.3)
                 eye = (lo + hi) / 2 + size * np.array([np.cos(a) * np.cos(up), np.sin(up), np.sin(a) * np.cos(up)]); aim = r.uniform(lo, hi) - eye
             aim = aim / np.linalg.norm(aim); i = tree.ray_cast(eye.tolist(), aim.tolist())[2]
             if i is not None:
