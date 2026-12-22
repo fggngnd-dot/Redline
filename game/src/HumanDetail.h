@@ -113,6 +113,9 @@ struct CharacterPack {
     // how many times the tile repeats across each layer's UV square ("body", "head0".., "face").
     std::string microNormal, microCavity, microFineNormal, microFineCavity;
     std::unordered_map<std::string, float> microRepeat;
+    // The face tile's colour map with only a soft shadow of the brows ("browsoft" in the .char),
+    // to use in place of the face layer's albedo when strand brows are drawn over it.
+    std::string faceAlbedoBrowSoft;
     const Garment* garment(const std::string& n) const
     {
         for (const Garment& g : garments)

@@ -935,6 +935,10 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 pack.microFineNormal = redline::assetPath(dir + fineNormal);
                 pack.microFineCavity = redline::assetPath(dir + fineCavity);
             }
+        } else if (key == "browsoft") {
+            std::string tile, albedo;
+            if (ls >> tile >> albedo && tile == "face")
+                pack.faceAlbedoBrowSoft = redline::assetPath(dir + albedo);
         } else if (key == "microrepeat") {
             std::string tile;
             float r = 0.0f;

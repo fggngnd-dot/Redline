@@ -535,6 +535,8 @@ def main():
     log("sculpted", "%.0f s" % (time.time() - t0))
 
     # --- 3. The skin material (procedural, on the high meshes) ---
+    brow_knobs = []  # (math node, amount per unit of "baked"), for the soft-brow second bake
+
     def skin_material():
         mat = bpy.data.materials.new("skin_hi")
         mat.use_nodes = True
@@ -668,8 +670,12 @@ def main():
         # "baked" (0..1): how much of the brow the skin carries. The game grows brow strands
         # over it (hair/skin thread), so the bake can be just a faint shadow under them.
         bk = spec["brows"].get("baked", 1.0)
-        col = mix(math("MULTIPLY", brow_in, 0.5 * (0.35 + 0.65 * bk)), col, [c * 0.5 for c in tone])
-        col = mix(math("MULTIPLY", bh, 0.95 * bk), col, tuple(spec["brows"]["colour"]))
+        _b1 = math("MULTIPLY", brow_in, 0.5 * (0.35 + 0.65 * bk))
+        col = mix(_b1, col, [c * 0.5 for c in tone])
+        _b2 = math("MULTIPLY", bh, 0.95 * bk)
+        col = mix(_b2, col, tuple(spec["brows"]["colour"]))
+        brow_knobs.append((_b1.node, lambda k: 0.5 * (0.35 + 0.65 * k)))
+        brow_knobs.append((_b2.node, lambda k: 0.95 * k))
         # Scars lighter and pinker; moles dark.
         col = mix(math("MULTIPLY", attr("scar"), 0.7), col, (tone[0] * 1.15, tone[1] * 0.85, tone[2] * 0.85))
         col = mix(math("MINIMUM", math("MULTIPLY", attr("mole"), 2.5), 1.0), col, (0.06, 0.035, 0.025))
@@ -766,6 +772,12 @@ def main():
     bake("normal", "Non-Color", 1, type="NORMAL", normal_space="TANGENT")
     bake("ao", "Non-Color", args.ao_samples, type="AO")
     bake("micro", "Non-Color", 1, type="EMIT")
+    # A second colour bake with only a soft shadow of the brows, for when the game grows strand
+    # brows over them (the full painted brow would hide the hairs). Face tile only.
+    soft_bk = spec["brows"].get("soft", 0.3)
+    for node, amount in brow_knobs:
+        node.inputs[1].default_value = amount(soft_bk)
+    bake("albedosoft", "sRGB", 1, type="DIFFUSE", pass_filter={"COLOR"})
 
     # How many times the 2.5 cm micro-detail tile repeats across each layer's UV square.
     uvl = low.data.uv_layers["bake"].data
@@ -828,6 +840,11 @@ def main():
             fn = "%s_%s.jpg" % (t, kind)
             save(arr, os.path.join(args.out, fn))
             f[kind] = fn
+        if t == "face":
+            alb2 = pixels(images[(t, "albedosoft")])[..., :3]
+            alb2 = np.where(alb2 <= 0.0031308, alb2 * 12.92, 1.055 * np.power(np.maximum(alb2, 0), 1 / 2.4) - 0.055)
+            save(alb2, os.path.join(args.out, "face_albedo_browsoft.jpg"))
+            f["browsoft"] = "face_albedo_browsoft.jpg"
         files[t] = f
 
     with open(os.path.join(args.out, name + ".char"), "w") as f:
@@ -841,6 +858,8 @@ def main():
             f.write("age %d\n" % int(spec["age"]))
         for t in tiles:
             f.write("layer %s %s %s %s\n" % (t, files[t]["albedo"], files[t]["normal"], files[t]["arm"]))
+        # The face's colour with only a soft brow shadow, for when strand brows are drawn over it.
+        f.write("browsoft face %s\n" % files["face"]["browsoft"])
         # Skin micro-detail: arm.b = how much "pore" skin (1) vs "fine" skin (0); the tiles
         # repeat this many times per layer UV square (2.5 cm tile).
         f.write("micro ../skin/skin_micro_normal.png ../skin/skin_micro_cavity.png "
