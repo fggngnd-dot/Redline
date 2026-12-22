@@ -6,6 +6,7 @@
 #include "Timetable.h"
 #include "People.h"
 #include "Priority.h"
+#include "Script.h"
 #include "Soundscape.h"
 #include "bay/Liner.h"
 #include "bay/Trip.h"
@@ -15,6 +16,7 @@
 #include "tokyo/Crowd.h"
 #include "tokyo/Landmarks.h"
 #include "tokyo/Lender.h"
+#include "tokyo/StreetMap.h"
 #include "tokyo/Traffic.h"
 #include "tokyo/Wheel.h"
 
@@ -43,12 +45,15 @@ struct Options {
     glm::vec3 at{-14.0f, 0.3f, 14.0f}; // feet
     float yaw = 0.0f, pitch = 0.0f, fly = -1.0f; // degrees; fly: eye height over 0 for pictures
     int width = 1600, height = 900, textures = 2048, dlss = -1;
+    std::string play;       // --play "steps": the run plays the game by itself (Script.h); with --shot
     bool vsync = true;
+    bool begin = false;     // --begin: where a played night begins, in a picture run
     bool ahead = false;     // --ahead: a picture run at the priority the game has when played
     bool aboard = false;    // --aboard x,z,yaw,pitch: start in the casino, standing there (ship's frame)
     glm::vec4 deckAt{0.0f, 18.6f, 0.0f, 0.0f};
     int sit = -1;
     float trip = -1.0f;      // --trip 0..1: on the launch, that far out (above 1: coming back)
+    float heat = 0.0f;      // --heat 0..100: how closely the house is watching
     float gas = -1.0f;       // --gas N: test drive, flat out for N seconds
     bool drive = false;      // --drive: start at the wheel of your van
     int cash = 200, debt = 25000;
@@ -67,7 +72,9 @@ Options parse(int argc, char** argv)
         const char* v = i + 1 < argc ? argv[i + 1] : "";
         auto is = [&](const char* name) { return a == name && ++i < argc; };
         if (is("--shot")) o.shot = v;
+        else if (a == "--begin") o.begin = true;
         else if (is("--hear")) o.hear = v;
+        else if (is("--play")) o.play = v;
         else if (is("--frames")) o.frames = std::atoi(v);
         else if (is("--hour")) { o.hour = float(std::atof(v)); o.hourSet = true; }
         else if (is("--at")) std::sscanf(v, "%f,%f,%f,%f", &o.at.x, &o.at.z, &o.yaw, &o.pitch);
@@ -77,6 +84,7 @@ Options parse(int argc, char** argv)
         else if (is("--gas")) o.gas = float(std::atof(v));
         else if (is("--sit")) { o.sit = std::atoi(v); o.aboard = true; }
         else if (is("--cash")) o.cash = std::atoi(v);
+        else if (is("--heat")) o.heat = float(std::atof(v));
         else if (is("--debt")) o.debt = std::atoi(v);
         else if (is("--pumps")) { o.pumps = float(std::atof(v)); o.aboard = true; }
         else if (is("--ballast")) o.ballast = float(std::atof(v));
@@ -171,7 +179,19 @@ int main(int argc, char** argv)
     deck::tokyo::Traffic traffic(city, network, physics, 7);
     deck::tokyo::Crowd crowd(city, network, 24);
     deck::tokyo::Wheel wheel(garage, physics);
+    const deck::tokyo::StreetMap map(city);
+    bool mapOpen = false;
+    float mapZoom = 0.0f;
     const glm::vec3 van = traffic.yourVan(opt.at);
+    if (opt.shot.empty() || opt.begin) { // the night begins on the pavement, a few steps in front of it
+        const glm::quat q = traffic.van()->turn;
+        const glm::vec3 to = q * glm::vec3(0, 0, -1);
+        opt.at = van + q * glm::vec3(2.7f, 0.0f, 8.0f);
+        opt.at.y = 0.3f;
+        opt.yaw = glm::degrees(std::atan2(to.x, -to.z)) - 6.0f;
+        opt.pitch = 0.0f;
+    }
+    redline::log::info("Your van stands at " + std::to_string(int(van.x)) + ", " + std::to_string(int(van.z)) + ", " + std::to_string(int(glm::distance(van, opt.at))) + " m away");
     wheel.test = opt.gas;
     if (opt.drive)
         wheel.enter(traffic.take(traffic.parkedNear(van, 1.0f)));
@@ -182,6 +202,7 @@ int main(int argc, char** argv)
     deck::Night night(uint64_t(opt.shot.empty() ? std::time(nullptr) : 1964));
     night.cash = opt.cash;
     night.debt = opt.debt;
+    night.heat = opt.heat;
     night.drunk = opt.drunk;
     deck::Aboard ship(kit, people, 1964);
     bool aboard = opt.aboard;
@@ -234,6 +255,15 @@ int main(int argc, char** argv)
     const float refreshMs = 1000.0f / float(std::max(window.desktopMode().refreshRate, 30));
     float cardMs = 0.0f;
     std::vector<float> times; // every frame, ms
+    std::unique_ptr<deck::Script> script;
+    std::string state;
+    if (!opt.play.empty() && !opt.shot.empty()) {
+        script = std::make_unique<deck::Script>(opt.play);
+        if (!script->problem().empty())
+            redline::log::error("Script: can't read \"" + script->problem() + "\"");
+        window.pretend({});
+        opt.frames = 1 << 30;
+    }
     bool paused = false, title = opt.shot.empty() || opt.title, over = opt.ending;
     char clock[32];
     std::string hint;
@@ -267,7 +297,7 @@ int main(int argc, char** argv)
         }
         last = now;
         const float seconds = float(frame ? now : 0.0);
-        if (opt.shot.empty() && !paused && !title && !over)
+        if ((opt.shot.empty() || script) && !paused && !title && !over)
             hour = std::min(deck::kNightTo, hour + dt / 300.0f); // five minutes to the hour
 
         night.hour = hour;
@@ -287,6 +317,8 @@ int main(int argc, char** argv)
                 ship.setBallast(0.0f);
                 if (wheel.driving())
                     traffic.leave(wheel.leave());
+                traffic.yourVan(opt.at);
+                mapOpen = false;
                 walker.teleport(opt.at);
                 yaw = deck::radians(opt.yaw);
                 pitch = fall = 0.0f;
@@ -296,7 +328,7 @@ int main(int argc, char** argv)
         }
         const bool stopped = paused || title || over;
         const bool pointer = stopped || (aboard && ship.wantsPointer());
-        if (opt.shot.empty() && window.isCursorCaptured() == pointer)
+        if ((opt.shot.empty() || script) && window.isCursorCaptured() == pointer)
             window.setCursorCaptured(!pointer);
 
         const deck::Weather weather = deck::weatherAt(hour, seconds);
@@ -396,7 +428,7 @@ int main(int argc, char** argv)
                         night.debt -= all;
                         night.say(night.debt > 0 ? "He counts it twice. \"First light,\" he says." : "He tears your note in half and gives you both pieces.", 7.0f);
                     }
-                } else if (const int near = traffic.parkedNear(feet, 0.9f); near >= 0) {
+                } else if (const int near = traffic.parkedNear(feet, 1.4f); near >= 0) {
                     const deck::tokyo::Parked& p = traffic.parked(near);
                     hint = p.yours ? "Your van" : std::string("Take the ") + deck::Garage::spec(p.model).title;
                     if (!stopped && window.wasKeyPressed(Key::E)) {
@@ -485,15 +517,33 @@ int main(int argc, char** argv)
             }
             if (trip.under() && !stopped)
                 hud.keys({{"E", "Skip"}});
-            else if (!aboard && !stopped) {
+            else if (!aboard && !stopped && !mapOpen) {
                 if (wheel.driving()) {
                     hud.text(std::to_string(int(std::abs(wheel.state().forwardSpeed) * 3.6f + 0.5f)), {hud.width() - 130.0f, 1010.0f}, 64.0f, deck::Hud::kCream, redline::TextAlign::Right, deck::Hud::Face::Deco);
                     hud.text("km/h", {hud.width() - 60.0f, 1010.0f}, 24.0f, deck::Hud::kCream, redline::TextAlign::Right);
                     if (std::abs(wheel.state().forwardSpeed) < 1.5f)
-                        hud.keys({{"E", "Get out"}, {"C", "Camera"}, {"L", "Lamps"}});
+                        hud.keys({{"E", "Get out"}, {"C", "Camera"}, {"L", "Lamps"}, {"M", "Map"}});
                 } else if (!hint.empty())
-                    hud.keys({{"E", hint}});
+                    hud.keys({{"E", hint}, {"M", "Map"}});
+                else
+                    hud.keys({{"M", "Map"}});
             }
+            if (!aboard && !trip.under() && !stopped) {
+                const glm::vec2 you{feet.x, feet.z};
+                const float way = std::atan2(eye.forward.x, -eye.forward.z);
+                std::vector<deck::tokyo::StreetMap::Mark> marks{{"The launch", deck::Trip::pier()}, {"The lender", {lender.door().x, lender.door().z}}};
+                if (const deck::tokyo::Parked* p = traffic.van())
+                    marks.push_back({"Your van", {p->at.x, p->at.z}});
+                if (window.wasKeyPressed(Key::M))
+                    mapOpen = !mapOpen;
+                if (mapOpen) {
+                    mapZoom = std::clamp(mapZoom + window.scrollDelta() * 0.5f, 0.0f, 4.0f);
+                    map.draw(hud, you, way, mapZoom, marks);
+                    hud.keys({{"M", "Fold it away"}, {"Wheel", "Closer"}});
+                } else
+                    map.compass(hud, you, way, marks);
+            } else
+                mapOpen = false;
             if (night.noteFor > 0.0f)
                 hud.text(night.note, {hud.width() * 0.5f, 890.0f}, 30.0f, deck::Hud::kCream.withAlpha(std::min(1.0f, night.noteFor * 2.0f)), redline::TextAlign::Center);
             if (dark > 0.0f)
@@ -535,6 +585,17 @@ int main(int argc, char** argv)
         }
         if (!opt.shot.empty() && frame == opt.frames)
             renderer.screenshotPath = opt.shot;
+        if (script) {
+            char line[200];
+            std::snprintf(line, sizeof line, "%s | $%d, owes $%d, heat %d, key %d | %s | %s", trip.under() ? "launch" : aboard ? ship.wantsPointer() ? "at a table" : ship.isBelow() ? "pump room" : "ship" : wheel.driving() ? "driving" : "street",
+                          night.cash, night.debt, int(night.heat / 10.0f) * 10, int(night.key), night.noteFor > 0.0f ? night.note.c_str() : "", aboard ? "" : hint.c_str());
+            if (state != line)
+                redline::log::info(std::string("  ") + (state = line));
+            if (const std::string snap = script->step(window, dt); !snap.empty())
+                renderer.screenshotPath = snap;
+            if (script->done() && opt.frames == 1 << 30)
+                opt.frames = frame + 20;
+        }
         lap("sound+hud");
         renderer.render(meshes, instances, camera, env, size);
         lap("render");
