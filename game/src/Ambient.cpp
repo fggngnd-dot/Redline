@@ -460,6 +460,21 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
     for (const auto& p : m_people)
         if (p->scene)
             ++inScenes;
+    // Everyone out on the street, whatever brought them. When a scene breaks up its
+    // people stay on as walkers, so counting only those in scenes let a fresh one
+    // start every few seconds: in one spot for ten minutes the street filled up past
+    // three hundred (Monday night playtest). Walkers and scenes share one ceiling.
+    auto onStreet = [&] {
+        int n = 0;
+        for (const auto& p : m_people)
+            n += !p->seatedIn && !p->stationed && !p->keep ? 1 : 0;
+        return n;
+    };
+    // (A fight or a shot scatters a scene: its people run off and stop counting as in one,
+    // which is when this matters most.)
+    const int ceiling = std::max(budget, int(float(maxPeople) * busy)) + 8;
+    if (onStreet() >= ceiling)
+        return;
     const int reach = int(range * 0.85f / w.pitch());
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     for (int attempt = 0; attempt < (initial ? 160 : 3) && inScenes < budget; ++attempt) {
@@ -492,6 +507,8 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
             for (const auto& p : m_people)
                 if (p->scene)
                     ++inScenes;
+            if (onStreet() >= ceiling)
+                break;
         }
     }
 }
