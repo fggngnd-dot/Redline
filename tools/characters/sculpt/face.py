@@ -88,18 +88,20 @@ def pull(P, at, r, to):
 def mouth(name, P):
     J = lower(P); x = np.abs(P[:, 0]); out = 1 - inside(P)
     lips = np.exp(-(((P[:, 1] + 64.5) / 13) ** 2)) * smooth(34 - x, 0, 14) * smooth(P[:, 2], 66, 80)
+    corner = np.clip(1 - (x / 26.0) ** 2, 0, 1) ** 0.75                                       # an open mouth is an oval: it closes to nothing, roundly, at the corners
     if name == "mouth-closed":                                                                # the sculpt's lips stand a hair apart: this brings them together
         d = P[:, 1] - lip_line(x); by = 0.95 * np.clip(1 - (x / 25.6) ** 8, 0, 1) * smooth(4.2 - np.abs(d), 0, 3.0) * smooth(P[:, 2], 70, 76) * (x < 26)
         return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.22 * np.clip(1 - (x / 25.6) ** 8, 0, 1)))[:, None] * [0, 1.0, 0]
+    if name == "mouth-corners-closed": return mouth("mouth-closed", P) * smooth(x, 18.5, 23.5)[:, None]        # what of that stays when the mouth opens
     if name == "mouth-open":                                                                 # the corners go half way: the lips draw an oval between them
-        t = smooth(x, 3, 27) ** 1.5 * np.exp(-((P[:, 1] + 64.5) / 17) ** 2) * smooth(P[:, 2], 56, 76); J = J * (1 - t) + 0.46 * t * smooth(46 - x, 0, 20)
+        t = (1 - corner) * np.exp(-((P[:, 1] + 64.5) / 17) ** 2) * smooth(P[:, 2], 56, 76); J = J * (1 - t) + 0.46 * t * smooth(46 - x, 0, 20)
         return turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, 1.0, 0]
-    if name == "mouth-part-later": return (lips * J)[:, None] * [0, -3.4, 0.5] + (lips * (1 - J))[:, None] * [0, 1.4, 0.3]
+    if name == "mouth-part-later": return (lips * corner * J)[:, None] * [0, -3.4, 0.5] + (lips * corner * (1 - J))[:, None] * [0, 1.4, 0.3]
     if name == "mouth-corner-puller":
         return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
     if name == "mouth-elevation": return (lips * (1 - J) * smooth(24 - x, 0, 12))[:, None] * [0, 3.2, 0.4] + both(P, lambda q: pull(q, (17, -44, 95), (9, 9, 12), (0.4, 2.0, 0)))
-    if name == "mouth-depression": return both(P, lambda q: pull(q, (27, -65, 88), (13, 12, 20), (0.6, -4.6, -0.6))) + (lips * J)[:, None] * [0, -1.2, 0]
-    if name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (17, 13, 22), (6.0, -0.6, -4.4))) + (lips * J)[:, None] * [0, -1.0, 0]
+    if name == "mouth-depression": return both(P, lambda q: pull(q, (27, -65, 88), (13, 12, 20), (0.6, -4.6, -0.6))) + (lips * corner * J)[:, None] * [0, -1.2, 0]
+    if name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (17, 13, 22), (6.0, -0.6, -4.4))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
     if name == "mouth-upward-retraction": return both(P, lambda q: pull(q, (27, -62, 88), (15, 13, 20), (4.0, 4.2, -3.2)) + pull(q, (19, -44, 95), (10, 9, 12), (0.8, 2.6, -0.4)))
     if name == "mouth-compression":
         d = lip_line(x) - P[:, 1]; return (lips * np.clip(d, -8, 8) * 0.17)[:, None] * [0, 1, 0] + (lips * out)[:, None] * [0, 0, -1.7]
@@ -122,7 +124,7 @@ def nose(name, q):
 
 
 LID = {"closure": (1.0, 1.0), "slit": (0.32, 0.75), "opened-up": (-0.30, -0.10)}
-MOUTH = ["mouth-open", "mouth-part-later", "mouth-corner-puller", "mouth-elevation", "mouth-depression", "mouth-retraction", "mouth-upward-retraction", "mouth-compression", "mouth-pursing", "mouth-closed"]
+MOUTH = ["mouth-open", "mouth-part-later", "mouth-corner-puller", "mouth-elevation", "mouth-depression", "mouth-retraction", "mouth-upward-retraction", "mouth-compression", "mouth-pursing", "mouth-closed", "mouth-corners-closed"]
 NAMES = MOUTH + ["nose-compression", "neck-platysma"] + ["%s-%s-%s" % (k, s, v) for k, vs in (("eyebrows", ("down", "inner-up", "up")), ("nose", ("dilatation", "elevation")), ("eye", tuple(LID))) for v in vs for s in ("left", "right")]
 
 
@@ -153,19 +155,21 @@ def blob(n=14, m=9):
 
 def teeth():
     """Head-space vertices, normals, triangles, colours (sRGB), and which hang from the jaw."""
-    d, T = blob(); out = []; lean = []
-    for row, wide, y0, tall, z0, rx, rz in ((0, (8.8, 7.0, 7.8, 7.4, 7.2, 10.0), -61.6, (11.2, 10.5, 10.9, 10.0, 9.4, 8.8), 63.5, 27.2, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 63.5, 25.2, 23.8)):
+    d, T = blob(24, 13); out = []; lean = []
+    for row, wide, y0, tall, z0, rx, rz in ((0, (9.1, 6.7, 7.7, 7.2, 7.0, 10.0), -61.6, (11.8, 10.6, 11.9, 10.4, 9.6, 8.9), 63.5, 27.2, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 63.5, 25.2, 23.8)):
         t = np.linspace(0, np.pi / 2, 400); C = np.column_stack([rx * np.sin(t), z0 + rz * np.cos(t)]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; at = 0.0
         for w, h in zip(wide, tall):
             mid = at + w / 2; at += w; a = np.interp(mid, s, t); x, z = rx * np.sin(a), z0 + rz * np.cos(a); f = np.arctan2(rz * np.sin(a), rx * np.cos(a)); n = np.array([np.sin(f), 0, np.cos(f)]); g = np.array([np.cos(f), 0, -np.sin(f)])
             q = np.sign(d) * np.abs(d) ** np.array([0.42, 0.42, 0.62]); taper = 1 - 0.16 * smooth(q[:, 1] * (1 if row == 0 else -1), -0.6, 1.0)                       # narrower at the gum
             y = y0 + (h - 8.4) / 2 * (0 if row == 0 else -1); V = np.array([x, y, z]) + g * (q[:, :1] * taper[:, None] * w * 0.525) + np.array([0, 1, 0]) * (q[:, 1:2] * h / 2) + n * (q[:, 2:] * 2.7 * (1 - 0.35 * (q[:, 1:2] * (-1 if row == 0 else 1)).clip(0)))
+            k = [0.9, 1.3, 2.3, 1.9, 1.5, 1.2][list(wide).index(w)] * (1 if row == 0 else 0.7); tip = smooth(-q[:, 1] * (1 if row == 0 else -1), 0.1, 1.0)      # biting edges: corners rounded, the outer one more; the eye tooth comes to a point
+            V[:, 1] += (1 if row == 0 else -1) * tip * k * np.abs(q[:, 0] + 0.12) ** 2.2
             root = smooth(q[:, 1] * (1 if row == 0 else -1), 0.2, 1.0)[:, None]; col = np.array([0.80, 0.765, 0.69]) * (1 - root) + np.array([0.74, 0.65, 0.53]) * root
             col = col * (1 - 0.36 * smooth(np.abs(q[:, :1]), 0.88, 0.99)) * (0.93 + 0.02 * np.sin(7.3 * mid + 3 * row)) * (1 - 0.16 * smooth(mid, 6, 30))      # shade between teeth, and no two quite the same white
-            col = col * [0.83, 0.835, 0.86] * (1 - (0.42 if row == 0 else 0.30) * smooth(q[:, 1] * (1 if row == 0 else -1), -0.35, 0.75))[:, None]                       # off-white, and in the lip's shade toward the gum
+            col = col * [0.90, 0.885, 0.875] * (1 - (0.42 if row == 0 else 0.30) * smooth(q[:, 1] * (1 if row == 0 else -1), -0.35, 0.75))[:, None]                       # off-white, and in the lip's shade toward the gum
             for m in (1, -1): out.append((V * [m, 1, 1], T[:, ::m], col, row)); lean.append(np.tile(n * [m, 0, 1], (len(V), 1)))
         a = np.linspace(-1.45, 1.45, 40); up = 1 if row == 0 else -1; r = 8; b = np.linspace(0, 2 * np.pi, r, endpoint=False)                 # the gum
-        ring = np.stack([np.column_stack([(rx + 2.4 * np.cos(k)) * np.sin(a), np.full(40, y0 + up * 6.6) + 3.6 * np.sin(k), z0 + (rz + 2.4 * np.cos(k)) * np.cos(a)]) for k in b], 1).reshape(-1, 3)
+        ring = np.stack([np.column_stack([(rx + 2.4 * np.cos(k)) * np.sin(a), np.full(40, y0 + up * 6.0) + 3.6 * np.sin(k), z0 + (rz + 2.4 * np.cos(k)) * np.cos(a)]) for k in b], 1).reshape(-1, 3)
         i = np.arange(39 * r).reshape(39, r); j = np.roll(i, -1, 1); G = np.vstack([np.stack([i, i + r, j], -1).reshape(-1, 3), np.stack([j, i + r, j + r], -1).reshape(-1, 3)])
         c = ring.reshape(40, r, 3).mean(1).repeat(r, 0); fn = np.cross(ring[G[:, 1]] - ring[G[:, 0]], ring[G[:, 2]] - ring[G[:, 0]])
         out.append((ring, G if (fn * (ring - c)[G].mean(1)).sum() > 0 else G[:, ::-1], np.tile([0.60, 0.30, 0.29], (len(ring), 1)), row)); lean.append(np.zeros((len(ring), 3)))

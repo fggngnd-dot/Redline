@@ -276,6 +276,8 @@ public:
     virtual ~GpuMesh() = default;
     // Dynamic meshes only: replaces every vertex (same count; the triangles stay).
     virtual void updateVertices(const Vertex* vertices, size_t count) = 0;
+    // Dynamic meshes: from now on also work out how far each vertex moved since last frame (Mesh::trackMotion).
+    virtual void trackMotion() {}
 };
 
 // Static meshes are uploaded once. Dynamic ones (skinned characters) get new
@@ -310,6 +312,11 @@ public:
     ~Mesh();
     // Dynamic meshes: new positions for every vertex (same count), and the new world bounds.
     void updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds);
+    // Dynamic meshes whose vertices keep their meaning from frame to frame (a skinned body, not a pool of
+    // particles): the renderer gets each vertex's own motion, so temporal anti-aliasing and upscaling keep a
+    // turning face sharp instead of smearing it (Direct3D 12).
+    void trackMotion();
+    bool tracksMotion() const { return m_tracksMotion; }
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
 
@@ -324,6 +331,7 @@ public:
 
 private:
     std::unique_ptr<GpuMesh> m_gpu;
+    bool m_tracksMotion = false;
     size_t m_indexCount = 0;
     size_t m_vertexCount = 0;
     Bounds m_bounds;

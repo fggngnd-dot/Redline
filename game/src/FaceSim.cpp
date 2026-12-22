@@ -91,6 +91,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
             } else if (r < 0.68f) { // ee, s: narrow and wide
                 add("mouth-open", loud * 0.10f);
                 add("mouth-retraction", loud * 0.28f);
+                add("mouth-elevation", loud * 0.30f);
             } else if (r < 0.86f) { // oh, oo: round
                 add("mouth-open", loud * 0.22f);
                 add("mouth-pursing", loud * 0.55f);
@@ -131,6 +132,8 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
             if (const int u = rig.find(name); u >= 0)
                 apart += target[size_t(u)] * 8.0f;
         target[size_t(shut)] = std::clamp(1.0f - apart, 0.0f, 1.0f);
+        if (const int corners = rig.find("mouth-corners-closed"); corners >= 0) // the very corners never let go
+            target[size_t(corners)] = 1.0f - target[size_t(shut)];
     }
 
     // Blinks: 2-6 s apart (quicker when stressed), sometimes doubled.

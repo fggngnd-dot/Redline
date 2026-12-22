@@ -79,6 +79,13 @@ void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bou
     m_bounds = bounds;
 }
 
+void Mesh::trackMotion()
+{
+    m_tracksMotion = true;
+    if (m_gpu)
+        m_gpu->trackMotion();
+}
+
 Mesh::~Mesh() = default;
 
 } // namespace redline

@@ -2494,6 +2494,7 @@ int run(int argc, char** argv)
         }
     }
     std::vector<redline::Vertex> skinnedVertices;
+    std::vector<glm::mat4> playerBonesBefore; // last frame's, for his hair's motion
     std::vector<glm::mat4> boneMatrices(redline::physics::BoneCount);
     std::vector<std::unique_ptr<redline::Mesh>> bodyMeshes;
     if (!humanMesh)
@@ -7388,12 +7389,17 @@ int run(int argc, char** argv)
             // Wrinkles and blood flow where his face moves (SkinDetail.h), after the grime set its wetness.
             if (playerFaceRig.valid())
                 sandbox::applySkinDetail(playerFaceRig, playerFace, playerFlush, skinnedVertices);
+            if (!humanMesh->tracksMotion())
+                humanMesh->trackMotion(); // his skin and clothes stay sharp as they move
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
             if (playerStrandMesh) {
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
                 redline::MeshInstance strandsInst{playerStrandMesh.get(), glm::mat3(1.0f), anchor};
                 strandsInst.bones = redline::appendBonePalette(playerStrandSkin, boneMatrices, renderer.bonePalette);
+                if (playerBonesBefore.size() == boneMatrices.size())
+                    strandsInst.previousBones = redline::appendBonePalette(playerStrandSkin, playerBonesBefore, renderer.bonePalette);
+                playerBonesBefore = boneMatrices;
                 strandsInst.bounds = redline::poseBounds(boneMatrices, anchor, 0.6f);
                 strandsInst.shadowMesh = playerStrandNoShadow.get();
                 strandsInst.shadowMeshEverywhere = true;

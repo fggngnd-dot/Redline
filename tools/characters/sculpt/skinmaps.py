@@ -86,7 +86,7 @@ def paint(P, R, N, pit, chart):
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
     big, mid, fine = noise(Q, 2.2, 3, 1), noise(Q, 9.0, 4, 2), noise(Q, 45.0, 3, 3)
     c = mix(np.tile(np.float32([0.316, 0.170, 0.106]), (n, 1)), (0.362, 0.204, 0.130), smooth(big, 0.3, 0.7))
-    c = mix(c, (0.325, 0.162, 0.098), 0.55 * smooth(mid, 0.35, 0.75))
+    c = mix(c, (0.325, 0.162, 0.098), (0.55 - 0.25 * (head > 0)) * smooth(mid, 0.35, 0.75))
     # the rest of the body: joints redder and darker, palms and soles pale and pink
     x, y = np.abs(P[:, 0]), P[:, 1]
     along = (x - B.SHOULDER[0]) * B.U[0] + (y - B.SHOULDER[1]) * B.U[1]; out = (x - B.SHOULDER[0]) * B.N[0] + (y - B.SHOULDER[1]) * B.N[1]
@@ -139,9 +139,9 @@ def paint(P, R, N, pit, chart):
     grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
     c = c * [0.985, 1.045, 1.13]                                                                    # less orange
     ruddy = noise(Q, 11.0, 4, 104) - 0.5; vein = smooth(noise(Q, 60.0, 2, 105), 0.52, 0.80) * blood
-    c = c * (1 + (onface * keep)[:, None] * (0.13 * ruddy[:, None] * [0.25, -1.0, -1.1] + 0.12 * vein[:, None] * [0.10, -1.0, -0.9]))      # blood near the surface comes and goes
-    c = c * (1 - (0.30 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
-    c = c * (1 + keep * 0.36 * (grain - 0.5))[:, None] * (1 + (keep * (0.13 + 0.02 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = c * (1 + (onface * keep)[:, None] * (0.07 * ruddy[:, None] * [0.25, -1.0, -1.1] + 0.12 * vein[:, None] * [0.10, -1.0, -0.9]))      # blood near the surface comes and goes
+    c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
+    c = c * (1 + keep * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     hgt = onface * (pore * (0.55 + 0.6 * blood) + 0.30 * tiny + 0.30 * net) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)
@@ -168,8 +168,8 @@ def paint(P, R, N, pit, chart):
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
     k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 1.9, 3.1)) * head
     c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
-    seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (np.abs(H[:, 0]) < 26.5) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
-    wet = face.inside(H) * head; c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
+    seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (1 - smooth(np.abs(H[:, 0]), 21, 26)) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
+    wet = face.inside(H) * head * (1 - smooth(np.abs(H[:, 0]), 20.5, 24.5) * (np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))) < 4.5)); c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
     c = mix(c, (0.050, 0.018, 0.015), 0.62 * seam * (1 - 0.85 * smooth(np.abs(H[:, 0]), 14, 24))); rough = rough * (1 - seam) + 0.90 * seam
     return np.clip(c, 0.004, 0.95), hgt, rough
 

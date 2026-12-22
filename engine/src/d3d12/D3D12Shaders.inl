@@ -941,6 +941,7 @@ struct VSIn
     float4 instParams : INSTANCE3; // MeshInstance::params
     float4 instExtra : INSTANCE4;  // x: first bone in the bone palette (skinned meshes)
     float4 instMotion : INSTANCE5; // xyz: how far this copy moved since last frame
+    float3 moved : MOVED;          // how far the vertex itself moved within the mesh since last frame (slot 3)
 #ifdef SKINNED
     // Slot 2: which bones bend this vertex, and how much.
     uint4 bones : BONES;
@@ -966,6 +967,15 @@ void skinVertex(inout VSIn i)
     }
     float4 p = float4(i.pos, 1.0);
     i.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
+    if (i.instExtra.z > 0.5) { // last frame's bones are there too: where this vertex was
+        uint was = (uint)(i.instExtra.z - 0.5);
+        float3 before = 0.0;
+        [unroll] for (uint j = 0; j < 4; ++j) {
+            uint at = (was + i.bones[j]) * 3u;
+            before += float3(dot(gBones[at], p), dot(gBones[at + 1u], p), dot(gBones[at + 2u], p)) * i.weights[j];
+        }
+        i.moved = i.pos - before;
+    }
     float3 n = float3(dot(r0.xyz, i.nrm.xyz), dot(r1.xyz, i.nrm.xyz), dot(r2.xyz, i.nrm.xyz));
     float len = length(n);
     i.nrm.xyz = len > 1e-6 ? n / len : i.nrm.xyz;
@@ -1174,7 +1184,7 @@ LitVSOut LitVS(VSIn i)
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));
 #endif
     o.curClip = mul(gViewProjNoJitter, float4(o.rel, 1.0));
-    o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz, 1.0));
+    o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz - instanceRotate(i, i.moved), 1.0));
     return o;
 }
 
@@ -3998,8 +4008,10 @@ float4 SsaoBlurPS(FullscreenOut i) : SV_Target
 }
 
 // Temporal anti-aliasing (see the OpenGL kTaaFragment): t0 = this frame
-// (composite, HDR), t1 = depth, t2 = last frame's result. gPrevViewProj takes
-// this frame's camera-relative positions to last frame's screen.
+// (composite, HDR), t1 = depth, t2 = last frame's result, t7 = the scene's motion
+// vectors: what moved by itself (people, cars, a turning face) is followed, not smeared.
+// Where the scene wrote none (the sky), gPrevViewProj takes this frame's camera-relative
+// positions to last frame's screen.
 // gDrawParams.x: 1 when the history can be used.
 float3 taaYCoCg(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0.0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
 float3 taaRgb(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
@@ -4032,8 +4044,15 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     int3 px = int3(i.pos.xy, 0);
     float3 current = tSrc0.Load(px).rgb;
     float3 m1 = 0.0, m2 = 0.0;
+    int3 nearest = px; // the nearest surface round the pixel: an edge moves with what is in front
+    float nearestDepth = -1.0;
     [unroll] for (int y = -1; y <= 1; ++y)
         [unroll] for (int x = -1; x <= 1; ++x) {
+            float z = tSrc1.Load(px + int3(x, y, 0)).r;
+            if (z > nearestDepth) {
+                nearestDepth = z;
+                nearest = px + int3(x, y, 0);
+            }
             float3 s = taaYCoCg(taaSquash(tSrc0.Load(px + int3(x, y, 0)).rgb));
             m1 += s;
             m2 += s * s;
@@ -4046,6 +4065,9 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     float4 prev = depth > 0.0 ? mul(gPrevViewProj, float4(relFromDepth(i.uv, depth), 1.0))
                               : mul(gPrevViewProj, float4(normalize(relFromDepth(i.uv, 1.0)), 0.0));
     float2 prevUv = float2(prev.x / prev.w * 0.5 + 0.5, 0.5 - prev.y / prev.w * 0.5);
+    float2 moved = tSrc3.Load(nearest).rg;
+    if (nearestDepth > 0.0 && any(moved != 0.0))
+        prevUv = i.uv - moved;
     if (gDrawParams.x < 0.5 || prev.w <= 0.0 || any(prevUv < 0.0) || any(prevUv > 1.0))
         return float4(current, 1.0);
     float3 history = taaYCoCg(taaSquash(taaHistory(prevUv)));

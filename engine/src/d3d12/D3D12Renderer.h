@@ -45,6 +45,9 @@ public:
               const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
     ~D3D12Mesh() override;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    void trackMotion() override;
+    // Slot 3 for this frame's drawing: how far each vertex moved; empty = not tracked, or not updated this frame.
+    D3D12_VERTEX_BUFFER_VIEW motionView() const;
 
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
@@ -71,6 +74,11 @@ public:
 private:
     D3D12Renderer& m_owner;
     ComPtr<ID3D12Resource> m_buffer;
+    // trackMotion(): where every vertex was, and its step since (glm::vec3 each, one copy per frame in flight).
+    ComPtr<ID3D12Resource> m_motion;
+    glm::vec3* m_motionMapped = nullptr;
+    std::vector<glm::vec3> m_was;
+    uint64_t m_motionFrame = 0; // the frame (D3D12Renderer::frameNumber) written last
 };
 
 class D3D12Renderer final : public Renderer {
@@ -83,6 +91,8 @@ public:
     void setTextures(const TextureSetData& textures) override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
+    uint64_t frameNumber() const { return m_frameNumber; } // counts drawn frames
+    ComPtr<ID3D12Resource> motionBuffer(uint64_t bytes);  // CPU-writable, for D3D12Mesh::trackMotion
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
     using Renderer::render;
     void beginFrame() override;
@@ -217,6 +227,7 @@ private:
     ComPtr<ID3D12Fence> m_fence;
     void* m_fenceEvent = nullptr; // a Windows HANDLE
     uint64_t m_lastSignaled = 0;
+    uint64_t m_frameNumber = 1;
 
     ComPtr<ID3D12GraphicsCommandList> m_commandList;
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
