@@ -140,7 +140,7 @@ void GlassSystem::evict()
 
 void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 {
-    if (tntKg <= 0.0f)
+    if (tntKg <= 0.0f || !fakeRoomsBreak)
         return;
     // Out past this even a face-on big pane holds (reflection doubles it at most).
     float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
@@ -200,6 +200,8 @@ void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 
 int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& from)
 {
+    if (!fakeRoomsBreak)
+        return 0; // (painted rooms: the pane stays)
     const World& w = *m_world;
     const glm::vec2 p{point.x, point.z};
     const float reach = radius + 0.6f;
@@ -258,6 +260,8 @@ int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& f
 
 void GlassSystem::breakLot(LotGlass& g, const glm::vec3& centre, float tntKg)
 {
+    if (!fakeRoomsBreak)
+        return;
     GlassBreak b;
     b.from = centre;
     glm::vec3 sum(0.0f);
