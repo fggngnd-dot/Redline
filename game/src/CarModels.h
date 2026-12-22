@@ -80,6 +80,14 @@ inline bool heavyLivery(Livery l)
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
+// A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
+// the way it turns and how far it opens. Left-hand side; the right is its mirror image.
+struct PieceHinge {
+    std::string piece;
+    glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
+    float degrees = 60.0f;
+};
+
 struct CarDesign {
     std::string make, model; // the names shown (plain made-up names: no puns on real makers)
     // Its id for good: the asset folder (assets/cars/<slug>), saved collections, design exports. Set once
@@ -130,6 +138,15 @@ struct CarDesign {
     float couplingHeight = 1.22f;
     float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
     bool duals = false;         // twin tyres on the driven/trailer axles
+    // The Collection's one-off cars (OneOffCars.h): never in traffic, on the kerb or on a repo list.
+    bool oneOff = false;
+    int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
+    float rearWheelRadius = 0.0f;   // where the back wheels are a different size
+    glm::vec3 driverHips{0.0f};     // its modelled seats
+    bool hasRearSeat = false;
+    float rearSeatZ = 0.0f;
+    std::vector<glm::vec3> tailpipes;
+    std::vector<PieceHinge> hinges;
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
 };
@@ -174,6 +191,12 @@ struct CarModelData {
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
+    // One-off cars (OneOffCars.h): the light model above, and where the full one is read from when you're near.
+    bool oneOff = false;
+    std::string nearPack;
+    std::vector<PieceHinge> hinges;
+    redline::MeshData wheelRear, wheelRearFar, caliperRear; // back wheels of their own (empty: same as the front)
+    float rearWheelRadius = 0.0f;
     // A hurt tyre (physics TyreCondition): the bare rim on its own (spins), and
     // the tyre gone flat, its sidewall folded and bulging at the bottom (drawn
     // without the spin: the flat spot stays where the road is).

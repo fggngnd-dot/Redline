@@ -1,0 +1,143 @@
+{
+ "id": "south-shoar",
+ "name": "South Shoar Sleeper",
+ "maker": "Hoshida",
+ "year": 1984,
+ "slug": "hoshida-south-shoar-sleeper",
+ "length": 4.66,
+ "width": 1.69,
+ "height": 1.395,
+ "wheelbase": 2.645,
+ "frontOverhang": 0.86,
+ "frontTrack": 1.43,
+ "rearTrack": 1.43,
+ "wheelRadius": 0.318,
+ "rearWheelRadius": 0.318,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.205,
+ "rearTyreWidth": 0.255,
+ "clearance": 0.125,
+ "box": [
+  [
+   -0.9185,
+   0.1273,
+   -2.3107
+  ],
+  [
+   0.9185,
+   1.4102,
+   2.2991
+  ]
+ ],
+ "driverHips": [
+  0.345,
+  0.47,
+  -0.06
+ ],
+ "steeringWheel": [
+  0.345,
+  0.855,
+  0.16
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.820571403503418,
+    0.6,
+    0.77
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.8237492847442627,
+    0.6,
+    -0.20999999999999996
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.8612154489149755,
+    0.9500000000000002
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.8722582621508035,
+    -1.5299999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.345,
+    0.855,
+    0.16
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 362463,
+   "glass": 27800,
+   "door_front_left": 30752,
+   "door_front_right": 30752,
+   "door_rear_left": 25983,
+   "door_rear_right": 25983,
+   "glass_door_front_left": 6176,
+   "glass_door_front_right": 6176,
+   "glass_door_rear_left": 6716,
+   "glass_door_rear_right": 6716,
+   "hood": 32796,
+   "trunk": 33298,
+   "steering": 2774,
+   "wheel_front": 35145,
+   "wheel_rear": 35145,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57865,
+   "glass": 17804,
+   "far": 3782,
+   "wheel_front": 3698,
+   "wheel_front_far": 697,
+   "wheel_rear": 3698,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 751701,
+ "movingParts": 19
+}

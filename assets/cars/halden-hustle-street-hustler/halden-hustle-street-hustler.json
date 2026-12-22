@@ -1,0 +1,126 @@
+{
+ "id": "hustle-street",
+ "name": "Hustle Street Hustler",
+ "maker": "Halden",
+ "year": 1976,
+ "slug": "halden-hustle-street-hustler",
+ "length": 4.86,
+ "width": 1.84,
+ "height": 1.37,
+ "wheelbase": 2.82,
+ "frontOverhang": 0.92,
+ "frontTrack": 1.56,
+ "rearTrack": 1.44,
+ "wheelRadius": 0.325,
+ "rearWheelRadius": 0.385,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.17,
+ "rearTyreWidth": 0.33,
+ "clearance": 0.15,
+ "box": [
+  [
+   -0.9675,
+   0.042,
+   -2.958
+  ],
+  [
+   0.9675,
+   1.37,
+   2.405
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.45,
+  -0.1
+ ],
+ "steeringWheel": [
+  0.37,
+  0.86,
+  0.16
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.8725492763519287,
+    0.6,
+    0.6100000000000001
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.9053820071885336,
+    0.81
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.908859649122807,
+    -1.5699999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.37,
+    0.86,
+    0.16
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 371575,
+   "glass": 26512,
+   "door_left": 31390,
+   "door_right": 31390,
+   "glass_door_left": 6680,
+   "glass_door_right": 6680,
+   "hood": 42800,
+   "trunk": 38124,
+   "steering": 3182,
+   "wheel_front": 36972,
+   "wheel_rear": 28314,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57965,
+   "glass": 14984,
+   "far": 10133,
+   "wheel_front": 5162,
+   "wheel_front_far": 696,
+   "wheel_rear": 3562,
+   "wheel_rear_far": 696,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 701641,
+ "movingParts": 15
+}

@@ -10,6 +10,12 @@
   tread, a deep clear coat. Some models are built in Blender by `tools/cars/build_car.py` into
   `assets/cars/<model>/`. Cars wear and get dirty (age and dirt levels: faded paint, rust at the arches,
   mud on the tyres).
+- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 24 cars from 1926 to
+  2019, each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
+  hood, trunk, wheel, brake and the steering wheel a separate piece on its own hinge. A light copy (a 58k
+  body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
+  what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
+  leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **The handling file** (`assets/handling/handling.txt`): every car's engine, gears, brakes, springs,
@@ -36,6 +42,12 @@ and throw their rider in a crash; share bikes at docks; rental e-scooters ridden
 
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
 [[Water and Wildlife|Water-and-Wildlife]].
+
+## Adding a one-off
+
+Write its spec in `tools/cars/oneoffs/specs_*.py` and its driving numbers in `catalogue.py`, build it with
+`build.py --pack`, copy the packs to `assets/cars/<slug>/` and run `catalogue.py` (it writes
+`game/src/OneOffCars.inc`). The slug must be the maker and name, lower case with dashes, so The Collection finds it.
 
 ## Adding a car
 

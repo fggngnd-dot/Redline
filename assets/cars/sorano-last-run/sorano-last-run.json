@@ -1,0 +1,143 @@
+{
+ "id": "last-run",
+ "name": "Last Run",
+ "maker": "Sorano",
+ "year": 1999,
+ "slug": "sorano-last-run",
+ "length": 4.36,
+ "width": 1.7,
+ "height": 1.42,
+ "wheelbase": 2.615,
+ "frontOverhang": 0.85,
+ "frontTrack": 1.48,
+ "rearTrack": 1.48,
+ "wheelRadius": 0.305,
+ "rearWheelRadius": 0.305,
+ "rimRadius": 0.185,
+ "tyreWidth": 0.185,
+ "rearTyreWidth": 0.185,
+ "clearance": 0.155,
+ "box": [
+  [
+   -0.9659,
+   0.1647,
+   -2.1934
+  ],
+  [
+   0.9659,
+   1.42,
+   2.183
+  ]
+ ],
+ "driverHips": [
+  0.35,
+  0.52,
+  -0.08
+ ],
+ "steeringWheel": [
+  0.35,
+  0.91,
+  0.2
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.8254678058624267,
+    0.6,
+    0.7400000000000002
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.8265824127197265,
+    0.6,
+    -0.33499999999999996
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.9205540118392266,
+    0.9200000000000002
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.9290888113462404,
+    -1.7199999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.35,
+    0.91,
+    0.2
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 330610,
+   "glass": 28948,
+   "door_front_left": 41192,
+   "door_front_right": 41192,
+   "door_rear_left": 27867,
+   "door_rear_right": 27867,
+   "glass_door_front_left": 6040,
+   "glass_door_front_right": 6040,
+   "glass_door_rear_left": 6960,
+   "glass_door_rear_right": 6960,
+   "hood": 51204,
+   "trunk": 30954,
+   "steering": 2784,
+   "wheel_front": 36304,
+   "wheel_rear": 36304,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57848,
+   "glass": 16638,
+   "far": 3789,
+   "wheel_front": 4772,
+   "wheel_front_far": 696,
+   "wheel_rear": 4772,
+   "wheel_rear_far": 696,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 766570,
+ "movingParts": 19
+}

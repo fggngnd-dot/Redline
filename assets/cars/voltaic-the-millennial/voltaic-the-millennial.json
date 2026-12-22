@@ -1,0 +1,143 @@
+{
+ "id": "millennial",
+ "name": "The Millennial",
+ "maker": "Voltaic",
+ "year": 2000,
+ "slug": "voltaic-the-millennial",
+ "length": 4.24,
+ "width": 1.78,
+ "height": 1.43,
+ "wheelbase": 2.86,
+ "frontOverhang": 0.66,
+ "frontTrack": 1.5,
+ "rearTrack": 1.5,
+ "wheelRadius": 0.345,
+ "rearWheelRadius": 0.345,
+ "rimRadius": 0.252,
+ "tyreWidth": 0.205,
+ "rearTyreWidth": 0.205,
+ "clearance": 0.14,
+ "box": [
+  [
+   -0.9888,
+   0.1499,
+   -2.1547
+  ],
+  [
+   0.9888,
+   1.43,
+   2.1477
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.54,
+  -0.02
+ ],
+ "steeringWheel": [
+  0.36,
+  0.915,
+  0.3
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.8704252052307129,
+    0.6,
+    1.02
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.8835229682922363,
+    0.6,
+    -1.17875
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.859477475994513,
+    1.3000000000000003
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 48
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.949588702638713,
+    -2.01
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    0.915,
+    0.3
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 352630,
+   "glass": 32992,
+   "door_front_left": 30828,
+   "door_front_right": 30828,
+   "door_rear_left": 30029,
+   "door_rear_right": 30029,
+   "glass_door_front_left": 6640,
+   "glass_door_front_right": 6640,
+   "glass_door_rear_left": 13680,
+   "glass_door_rear_right": 13680,
+   "hood": 20240,
+   "trunk": 30736,
+   "steering": 2769,
+   "wheel_front": 37570,
+   "wheel_rear": 37570,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57920,
+   "glass": 22012,
+   "far": 3800,
+   "wheel_front": 6118,
+   "wheel_front_far": 697,
+   "wheel_rear": 6118,
+   "wheel_rear_far": 697,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 764737,
+ "movingParts": 19
+}

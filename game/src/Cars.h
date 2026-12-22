@@ -166,6 +166,7 @@ public:
 
     // Spawns and tidies away parked cars around `centre` (the player).
     void updateParked(const World& world, const glm::vec3& centre);
+    bool parkedCars = true; // false: none of the street's own (the car show, --one-offs)
     void clear();
 
     Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
@@ -196,7 +197,7 @@ public:
 
     const std::vector<std::unique_ptr<Car>>& cars() const { return m_cars; }
     // Slots currently stood in by a real car (or left empty because it was driven off).
-    bool slotTaken(uint64_t slot) const { return m_slots.count(slot) != 0; }
+    bool slotTaken(uint64_t slot) const { return !parkedCars || m_slots.count(slot) != 0; }
     std::vector<CrashEvent> takeCrashes();
     // The crashes of the last physics step only (for people who see them).
     const std::vector<CrashEvent>& stepCrashes() const { return m_stepCrashes; }

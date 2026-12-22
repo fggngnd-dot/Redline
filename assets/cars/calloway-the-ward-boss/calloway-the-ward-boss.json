@@ -1,0 +1,143 @@
+{
+ "id": "ward-boss",
+ "name": "The Ward Boss",
+ "maker": "Calloway",
+ "year": 1955,
+ "slug": "calloway-the-ward-boss",
+ "length": 5.52,
+ "width": 1.98,
+ "height": 1.58,
+ "wheelbase": 3.23,
+ "frontOverhang": 0.9,
+ "frontTrack": 1.52,
+ "rearTrack": 1.53,
+ "wheelRadius": 0.362,
+ "rearWheelRadius": 0.362,
+ "rimRadius": 0.2,
+ "tyreWidth": 0.195,
+ "rearTyreWidth": 0.195,
+ "clearance": 0.18,
+ "box": [
+  [
+   -1.0557,
+   0.1782,
+   -2.7043
+  ],
+  [
+   1.0557,
+   1.7763,
+   2.7451
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.56,
+  -0.02
+ ],
+ "steeringWheel": [
+  0.4,
+  1.0,
+  0.32
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9538121032714844,
+    0.6,
+    0.7399999999999998
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.9567968654632568,
+    0.6,
+    -0.3200000000000003
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    1.0387069391692239,
+    0.8999999999999997
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    1.0073560070052539,
+    -1.62
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    1.0,
+    0.32
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 295383,
+   "glass": 19672,
+   "door_front_left": 37368,
+   "door_front_right": 37368,
+   "door_rear_left": 27229,
+   "door_rear_right": 27229,
+   "glass_door_front_left": 5196,
+   "glass_door_front_right": 5196,
+   "glass_door_rear_left": 5248,
+   "glass_door_rear_right": 5248,
+   "hood": 41148,
+   "trunk": 32756,
+   "steering": 4152,
+   "wheel_front": 38048,
+   "wheel_rear": 38048,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58282,
+   "glass": 19832,
+   "far": 4232,
+   "wheel_front": 5092,
+   "wheel_front_far": 696,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 701129,
+ "movingParts": 19
+}

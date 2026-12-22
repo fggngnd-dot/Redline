@@ -1,0 +1,126 @@
+{
+ "id": "northern-ghost",
+ "name": "Northern Ghost",
+ "maker": "Voltaic Prototype Shop",
+ "year": 1988,
+ "slug": "voltaic-prototype-shop-northern-ghost",
+ "length": 4.31,
+ "width": 1.76,
+ "height": 1.28,
+ "wheelbase": 2.51,
+ "frontOverhang": 0.84,
+ "frontTrack": 1.47,
+ "rearTrack": 1.19,
+ "wheelRadius": 0.3,
+ "rearWheelRadius": 0.3,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.17,
+ "rearTyreWidth": 0.17,
+ "clearance": 0.13,
+ "box": [
+  [
+   -0.8809,
+   0.1399,
+   -2.1617
+  ],
+  [
+   0.8809,
+   1.2799,
+   2.148
+  ]
+ ],
+ "driverHips": [
+  0.35,
+  0.43,
+  -0.17
+ ],
+ "steeringWheel": [
+  0.35,
+  0.825,
+  0.1
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.8381314086914062,
+    0.6,
+    0.7149999999999999
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.8083297215306832,
+    1.0949999999999998
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.8156694361366278,
+    -1.8649999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.35,
+    0.825,
+    0.1
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 352080,
+   "glass": 35406,
+   "door_left": 38661,
+   "door_right": 38661,
+   "glass_door_left": 7340,
+   "glass_door_right": 7340,
+   "hood": 39400,
+   "trunk": 30634,
+   "steering": 2769,
+   "wheel_front": 36304,
+   "wheel_rear": 36304,
+   "brake_front": 3184,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57972,
+   "glass": 15866,
+   "far": 3790,
+   "wheel_front": 4772,
+   "wheel_front_far": 698,
+   "wheel_rear": 4772,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 706747,
+ "movingParts": 15
+}

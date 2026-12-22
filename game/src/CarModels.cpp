@@ -1,4 +1,5 @@
 #include "CarModels.h"
+#include "OneOffCars.h"
 #include "MeshPack.h"
 
 #include <redline/MeshBuilder.h>
@@ -940,6 +941,7 @@ std::vector<CarDesign> makeCatalogue()
             list.push_back(d);
         }
     }
+    addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     return list;
 }
 
@@ -4685,8 +4687,16 @@ CarModelData buildCarModel(const CarDesign& d)
         for (float x : {0.38f, -0.38f})
             out.seats.push_back({x, seatY, seatZ - 0.88f - 0.06f});
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
-    if (d.livery == Livery::None)
+    if (d.oneOff) {
+        if (loadOneOffModel(d, out)) {
+            splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+            splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+            out.nearPack = oneOffPackPath(d.slug, true);
+            out.hinges = d.hinges;
+        }
+    } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
+    }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
         markLampSides(*m);

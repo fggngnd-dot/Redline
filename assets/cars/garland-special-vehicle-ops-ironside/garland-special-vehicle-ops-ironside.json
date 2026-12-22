@@ -1,0 +1,143 @@
+{
+ "id": "ironside",
+ "name": "Ironside",
+ "maker": "Garland Special Vehicle Ops",
+ "year": 1981,
+ "slug": "garland-special-vehicle-ops-ironside",
+ "length": 4.9,
+ "width": 1.84,
+ "height": 1.42,
+ "wheelbase": 2.745,
+ "frontOverhang": 0.95,
+ "frontTrack": 1.49,
+ "rearTrack": 1.47,
+ "wheelRadius": 0.335,
+ "rearWheelRadius": 0.335,
+ "rimRadius": 0.192,
+ "tyreWidth": 0.205,
+ "rearTyreWidth": 0.205,
+ "clearance": 0.16,
+ "box": [
+  [
+   -0.979,
+   0.1606,
+   -2.4011
+  ],
+  [
+   0.979,
+   1.6124,
+   2.605
+  ]
+ ],
+ "driverHips": [
+  0.365,
+  0.52,
+  -0.05
+ ],
+ "steeringWheel": [
+  0.37,
+  0.905,
+  0.24
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.8967122840881347,
+    0.6,
+    0.7100000000000002
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.899461727142334,
+    0.6,
+    -0.25
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.9045650552934983,
+    0.8900000000000001
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.9085920423694869,
+    -1.5499999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.37,
+    0.905,
+    0.24
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 377151,
+   "glass": 21166,
+   "door_front_left": 28756,
+   "door_front_right": 28756,
+   "door_rear_left": 25222,
+   "door_rear_right": 25222,
+   "glass_door_front_left": 5436,
+   "glass_door_front_right": 5436,
+   "glass_door_rear_left": 6288,
+   "glass_door_rear_right": 6288,
+   "hood": 33892,
+   "trunk": 35658,
+   "steering": 2784,
+   "wheel_front": 35813,
+   "wheel_rear": 35813,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57881,
+   "glass": 16310,
+   "far": 3832,
+   "wheel_front": 4634,
+   "wheel_front_far": 698,
+   "wheel_rear": 4634,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 758043,
+ "movingParts": 19
+}

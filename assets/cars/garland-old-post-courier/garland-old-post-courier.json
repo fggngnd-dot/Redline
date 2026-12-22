@@ -1,0 +1,112 @@
+{
+ "id": "orifice-courier",
+ "name": "Old Post Courier",
+ "maker": "Garland",
+ "year": 1948,
+ "slug": "garland-old-post-courier",
+ "length": 5.1,
+ "width": 1.92,
+ "height": 1.92,
+ "wheelbase": 2.95,
+ "frontOverhang": 0.86,
+ "frontTrack": 1.5,
+ "rearTrack": 1.56,
+ "wheelRadius": 0.37,
+ "rearWheelRadius": 0.37,
+ "rimRadius": 0.205,
+ "tyreWidth": 0.17,
+ "rearTyreWidth": 0.17,
+ "clearance": 0.23,
+ "box": [
+  [
+   -0.9702,
+   0.2353,
+   -2.5409
+  ],
+  [
+   0.9702,
+   1.9198,
+   2.5409
+  ]
+ ],
+ "driverHips": [
+  0.37,
+  0.86,
+  0.14
+ ],
+ "steeringWheel": [
+  0.37,
+  1.15,
+  0.42
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.7395200538635254,
+    0.6,
+    0.8899999999999999
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    1.2399189590168491,
+    1.17
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.37,
+    1.15,
+    0.42
+   ],
+   "axis": [
+    0.0,
+    0.6427876096865393,
+    -0.766044443118978
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 462612,
+   "glass": 16136,
+   "door_left": 29461,
+   "door_right": 29461,
+   "glass_door_left": 4568,
+   "glass_door_right": 4568,
+   "hood": 31416,
+   "steering": 3192,
+   "wheel_front": 36666,
+   "wheel_rear": 36666,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57981,
+   "glass": 9696,
+   "far": 3907,
+   "wheel_front": 4954,
+   "wheel_front_far": 698,
+   "wheel_rear": 4954,
+   "wheel_rear_far": 698,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 733822,
+ "movingParts": 14
+}

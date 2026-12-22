@@ -1,0 +1,129 @@
+{
+ "id": "blew-island",
+ "name": "Blew Island Runner",
+ "maker": "Packwood",
+ "year": 1931,
+ "slug": "packwood-blew-island-runner",
+ "length": 5.05,
+ "width": 1.86,
+ "height": 1.8,
+ "wheelbase": 3.41,
+ "frontOverhang": 0.78,
+ "frontTrack": 1.47,
+ "rearTrack": 1.5,
+ "wheelRadius": 0.385,
+ "rearWheelRadius": 0.385,
+ "rimRadius": 0.245,
+ "tyreWidth": 0.16,
+ "rearTyreWidth": 0.16,
+ "clearance": 0.23,
+ "box": [
+  [
+   -0.9201,
+   0.2244,
+   -2.5156
+  ],
+  [
+   0.9201,
+   1.7999,
+   2.5268
+  ]
+ ],
+ "driverHips": [
+  0.35,
+  0.86,
+  -0.1
+ ],
+ "steeringWheel": [
+  0.35,
+  1.12,
+  0.1
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    0,
+    1.175,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "openDegrees": 60
+  },
+  "door_front": {
+   "pivot": [
+    0.7150790500640869,
+    0.6,
+    -0.355
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.7150790500640869,
+    0.6,
+    -0.355
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.35,
+    1.12,
+    0.1
+   ],
+   "axis": [
+    0.0,
+    0.5877852522924731,
+    -0.8090169943749475
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 459357,
+   "glass": 20968,
+   "hood": 12652,
+   "door_front_left": 20952,
+   "door_front_right": 20952,
+   "door_rear_left": 22273,
+   "door_rear_right": 22273,
+   "glass_door_front_left": 4612,
+   "glass_door_front_right": 4612,
+   "glass_door_rear_left": 5064,
+   "glass_door_rear_right": 5064,
+   "steering": 2792,
+   "wheel_front": 37760,
+   "wheel_rear": 37760,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57969,
+   "glass": 16416,
+   "far": 3934,
+   "wheel_front": 4276,
+   "wheel_front_far": 697,
+   "wheel_rear": 4276,
+   "wheel_rear_far": 697,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 758355,
+ "movingParts": 18
+}

@@ -66,6 +66,7 @@
 #include "weather/SunPath.h"
 #include "weather/WeatherSystem.h"
 #include "CarModels.h"
+#include "OneOffCars.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
 #include "bikes/BikeAudio.h"
@@ -443,6 +444,8 @@ bool writeRadioDemo(const std::string& path)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
+//   --one-offs                 a car show: The Collection's one-off cars, parked at an angle
+//   --open-up                  ... with every door, hood and trunk open
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
@@ -744,6 +747,8 @@ struct Options {
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
+    bool oneOffRow = false; // --one-offs: a car show, only The Collection's cars
+    bool oneOffOpen = false; // --open-up: with every door, hood and trunk open
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1174,6 +1179,10 @@ Options parseOptions(int argc, char** argv)
             o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
+        } else if (!std::strcmp(argv[i], "--one-offs")) {
+            o.showroom = o.oneOffRow = true;
+        } else if (!std::strcmp(argv[i], "--open-up")) {
+            o.oneOffOpen = true;
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -1910,7 +1919,7 @@ int run(int argc, char** argv)
         // Every everyday car's measurements for the Blender car builder (tools/cars/build_car.py).
         int n = 0;
         for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
-            if (d.livery != sandbox::Livery::None)
+            if (d.livery != sandbox::Livery::None || d.oneOff)
                 continue;
             const std::string path = opt.exportCarDesigns + "/" + sandbox::carSlug(d) + ".json";
             std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -2495,6 +2504,7 @@ int run(int argc, char** argv)
         std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
         std::unique_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past kCarMidDistance
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
+        std::unique_ptr<redline::Mesh> wheelRear, wheelRearFar, caliperRear; // one-off cars: back wheels of their own
     };
     std::vector<CarMeshes> carMeshes;
     {
@@ -2509,6 +2519,11 @@ int run(int argc, char** argv)
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+            if (!m.wheelRear.empty()) {
+                cm.wheelRear = std::make_unique<redline::Mesh>(m.wheelRear);
+                cm.wheelRearFar = std::make_unique<redline::Mesh>(m.wheelRearFar);
+                cm.caliperRear = std::make_unique<redline::Mesh>(m.caliperRear);
+            }
             if (!m.wheelRim.indices.empty()) {
                 cm.wheelRim = std::make_unique<redline::Mesh>(m.wheelRim);
                 cm.wheelRimFar = std::make_unique<redline::Mesh>(m.wheelRimFar);
@@ -2528,6 +2543,9 @@ int run(int argc, char** argv)
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         redline::log::info(msg);
     }
+    // The Collection's cars in full detail, read in as you come near one (OneOffCars.h).
+    sandbox::OneOffDetail oneOffDetail;
+    oneOffDetail.waitForLoads = !opt.screenshots.empty();
     // Winter look: snow on the cars and the banks the plows throw against parked ones.
     sandbox::weather::CarSnowMeshes carSnow(&sim.carModels());
     struct DentedMesh {
@@ -4483,8 +4501,24 @@ int run(int argc, char** argv)
         const float kerb = start.z - w.settings().laneWidth * 0.5f + w.roadWidth() * 0.5f - 1.25f;
         float x = start.x - 22.0f;
         sim.physics().optimizeBroadPhase();
+        if (opt.oneOffRow) {
+            sim.cars().parkedCars = false;
+            sim.cars().clear();
+        }
         for (size_t m = 0; m < sim.carModels().size(); ++m) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
+            if (d.oneOff != opt.oneOffRow)
+                continue;
+            if (opt.oneOffRow) {
+                // A car show: backed up to the kerb at an angle, noses to the street.
+                const float z = kerb - 1.7f;
+                const redline::physics::RayHit hit = sim.physics().castRay({x, 3.0f, z}, {x, -1.0f, z});
+                if (sandbox::Car* car = sim.cars().spawn(int(m), 0u, {x, hit.hit ? hit.point.y + 0.03f : 0.05f, z}, yaw + 0.95f)) {
+                    car->keep = true;
+                }
+                x += 4.3f;
+                continue;
+            }
             x += d.length * 0.5f + 0.9f;
             const redline::physics::RayHit hit =
                 sim.physics().castRay({x, 3.0f, kerb}, {x, -1.0f, kerb});
@@ -7628,6 +7662,18 @@ int run(int argc, char** argv)
                 }
                 const glm::quat flip = left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
                 const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
+                // A one-off's own wheels: the back pair may be bigger, and up close they're the full models.
+                const int axle = i < 2 ? 0 : 1;
+                const redline::Mesh* wheelMesh = (axle && cm.wheelRear ? (wheelNear ? cm.wheelRear : cm.wheelRearFar) : (wheelNear ? cm.wheel : cm.wheelFar)).get();
+                const redline::Mesh* wheelShadow = (axle && cm.wheelRearFar ? cm.wheelRearFar : cm.wheelFar).get();
+                const redline::Mesh* brakeMesh = (axle && cm.caliperRear ? cm.caliperRear : cm.caliper).get();
+                if (md.oneOff && wheelNear) {
+                    const sandbox::OneOffDetail::Wheels full = oneOffDetail.wheels(model);
+                    wheelMesh = full.wheel[axle] ? full.wheel[axle] : wheelMesh;
+                    brakeMesh = full.brake[axle] ? full.brake[axle] : brakeMesh;
+                }
+                if (axle && md.rearWheelRadius > 0.0f)
+                    wp += rot * glm::vec3(0.0f, md.rearWheelRadius - md.physics.wheelRadius, 0.0f);
                 // Semis (vehicle V2): a tractor's rear physics axle stands for its tandem (drawn as
                 // two axles), and the drive and trailer axles run twin tyres (duals).
                 const bool driveOrTrailer = md.trailer || (md.tractor && i >= 2);
@@ -7665,19 +7711,20 @@ int run(int argc, char** argv)
                         instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp, wheelParams});
                     }
                 } else {
-                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
+                    instances.push_back({wheelMesh, glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
                     if (wheelNear) {
                         // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
                         // wheel (same outline) casts it, in every cascade.
-                        instances.back().shadowMesh = cm.wheelFar.get();
+                        instances.back().shadowMesh = wheelShadow;
                         instances.back().shadowMeshEverywhere = true;
                     }
                 }
                 if (wheelNear && sp == 0)
-                    instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
+                    instances.push_back({brakeMesh, glm::mat3_cast(steering * flip), wp});
                 }
             }
         };
+        oneOffDetail.beginFrame(double(sim.time()));
         {
         redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
@@ -7714,6 +7761,25 @@ int run(int argc, char** argv)
             if (burnt > 0.0f) {
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
                                    burnt > 0.5f ? float(lights) : params.w);
+            }
+            if (!c->crash && c->dents.empty() && sim.carModels()[size_t(c->model)].oneOff) {
+                // A one-off up close: the full car, its doors, hood and trunk on their own hinges.
+                sandbox::OneOffPose pose;
+                pose.doors = c->door;
+                pose.hood = c->controls.hood();
+                pose.trunk = c->controls.trunk();
+                pose.steer = c->wheels[0].steerAngle;
+                if (opt.oneOffOpen) {
+                    pose.doors = {1.0f, 1.0f, 1.0f, 1.0f};
+                    pose.hood = pose.trunk = 1.0f;
+                }
+                bodyDrawn = oneOffDetail.draw(c->model, sim.carModels()[size_t(c->model)], glm::length(pos - viewPos), pos, glm::mat3_cast(rot), params, pose,
+                                              carMeshes[size_t(c->model)].body.get(), instances);
+                if (bodyDrawn) {
+                    drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
+                    drawCarSnow(c->model, pos, rot, c->snow, c->slot != 0 && !c->traffic && !c->driven && glm::length(vs.velocity) < 0.3f);
+                    continue;
+                }
             }
             if (c->crash || c->anyDoorOpen()) {
                 const float dist = glm::length(pos - viewPos);

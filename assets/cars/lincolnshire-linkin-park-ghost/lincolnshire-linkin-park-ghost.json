@@ -1,0 +1,143 @@
+{
+ "id": "lincoln-ghost",
+ "name": "Linkin' Park Ghost",
+ "maker": "Lincolnshire",
+ "year": 1966,
+ "slug": "lincolnshire-linkin-park-ghost",
+ "length": 5.61,
+ "width": 2.02,
+ "height": 1.38,
+ "wheelbase": 3.2,
+ "frontOverhang": 0.9,
+ "frontTrack": 1.577,
+ "rearTrack": 1.549,
+ "wheelRadius": 0.358,
+ "rearWheelRadius": 0.358,
+ "rimRadius": 0.202,
+ "tyreWidth": 0.215,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.14,
+ "box": [
+  [
+   -1.0986,
+   0.1244,
+   -2.7805
+  ],
+  [
+   1.0986,
+   1.479,
+   2.7448
+  ]
+ ],
+ "driverHips": [
+  0.39,
+  0.48,
+  -0.02
+ ],
+ "steeringWheel": [
+  0.4,
+  0.865,
+  0.32
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9918836164474487,
+    0.6,
+    0.8250000000000002
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.9919012594223022,
+    0.6,
+    -1.2149999999999994
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.8649121541126551,
+    1.0450000000000002
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.865,
+    -1.6549999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    0.865,
+    0.32
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 325846,
+   "glass": 15600,
+   "door_front_left": 27856,
+   "door_front_right": 27856,
+   "door_rear_left": 25742,
+   "door_rear_right": 25742,
+   "glass_door_front_left": 4748,
+   "glass_door_front_right": 4748,
+   "glass_door_rear_left": 4792,
+   "glass_door_rear_right": 4792,
+   "hood": 28084,
+   "trunk": 33210,
+   "steering": 3176,
+   "wheel_front": 38036,
+   "wheel_rear": 38036,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57746,
+   "glass": 16848,
+   "far": 3777,
+   "wheel_front": 5092,
+   "wheel_front_far": 696,
+   "wheel_rear": 5092,
+   "wheel_rear_far": 696,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 697072,
+ "movingParts": 19
+}

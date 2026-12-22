@@ -1,0 +1,126 @@
+{
+ "id": "fireball",
+ "name": "The Fireball",
+ "maker": "Halden Special Vehicles",
+ "year": 1970,
+ "slug": "halden-special-vehicles-the-fireball",
+ "length": 5.6,
+ "width": 1.95,
+ "height": 1.37,
+ "wheelbase": 2.97,
+ "frontOverhang": 1.18,
+ "frontTrack": 1.516,
+ "rearTrack": 1.491,
+ "wheelRadius": 0.35,
+ "rearWheelRadius": 0.35,
+ "rimRadius": 0.19,
+ "tyreWidth": 0.215,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.13,
+ "box": [
+  [
+   -1.0206,
+   0.1167,
+   -2.7462
+  ],
+  [
+   1.0206,
+   1.56,
+   2.8056
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.45,
+  -0.2
+ ],
+ "steeringWheel": [
+  0.37,
+  0.865,
+  0.05
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.9129903125762939,
+    0.6,
+    0.43999999999999995
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.895,
+    0.5999999999999996
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.8839077311817567,
+    -1.9400000000000004
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.37,
+    0.865,
+    0.05
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "triangles": {
+  "near": {
+   "body": 339111,
+   "glass": 19888,
+   "door_left": 23886,
+   "door_right": 23886,
+   "glass_door_left": 3872,
+   "glass_door_right": 3872,
+   "hood": 20596,
+   "trunk": 26252,
+   "steering": 3182,
+   "wheel_front": 35067,
+   "wheel_rear": 35067,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57941,
+   "glass": 13752,
+   "far": 3778,
+   "wheel_front": 3978,
+   "wheel_front_far": 699,
+   "wheel_rear": 3978,
+   "wheel_rear_far": 699,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 617549,
+ "movingParts": 15
+}
