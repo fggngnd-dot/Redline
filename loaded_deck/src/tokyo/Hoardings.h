@@ -30,6 +30,16 @@ public:
               std::vector<redline::LocalLight>& lights) const;
     size_t count() const { return m_total; }
 
+    // Signs the wind has got at (Tear.h), by the one that hung there: where they are now, and
+    // how much of their light is left; below 0 somebody else draws them.
+    struct Moved { glm::mat4 place{1.0f}; float lit = 1.0f; };
+    std::map<const Hung*, Moved> moved;
+    const std::vector<Hung>* hungIn(int x, int z) const // a chunk's; they stay where they are in memory
+    {
+        const auto it = m_hung.find({x, z});
+        return it == m_hung.end() ? nullptr : &it->second;
+    }
+
 private:
     struct Design {
         redline::MeshData near, mid, far, body;

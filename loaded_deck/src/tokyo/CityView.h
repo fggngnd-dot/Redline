@@ -20,6 +20,7 @@ public:
     void update(const glm::vec3& eye, const glm::vec3& forward, const std::vector<glm::vec3>& solidAround);
     void draw(const glm::vec3& eye, float hour, float seconds, float nightLights, std::vector<const redline::Mesh*>& meshes, std::vector<redline::MeshInstance>& instances,
               std::vector<redline::LocalLight>& lights) const;
+    SignLights& signs() { return m_signs; }
     redline::StreamerStats stats() const { return m_streamer.stats(); }
 
 private:
