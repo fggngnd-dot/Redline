@@ -247,6 +247,34 @@ namespace {
 // site (a minimum spanning tree), each one only over its own island (a crossing of open sea
 // waits for its bridge or ferry). Each runs from town edge to town edge, the land finding its
 // way between (followLand), and is numbered like Kaskaw's state routes.
+// The town street corner nearest p (within reach), for a neighbour state's road to run into: its
+// centre, or p itself if there's none.
+glm::vec2 streetCorner(const World& w, glm::vec2 p, float reach, bool* found = nullptr)
+{
+    const float pitch = w.pitch(), half = w.roadWidth() * 0.5f;
+    const int cx = int(std::lround((p.x - w.origin().x - half) / pitch));
+    const int cz = int(std::lround((p.y - w.origin().y - half) / pitch));
+    const int r = int(reach / pitch) + 1;
+    float best = reach;
+    glm::vec2 out = p;
+    if (found)
+        *found = false;
+    for (int z = cz - r; z <= cz + r; ++z)
+        for (int x = cx - r; x <= cx + r; ++x) {
+            if (x <= 0 || z <= 0 || x >= w.blocksPerSide() || z >= w.blocksPerSide() ||
+                w.intersectionKind(x, z) != RoadKind::Street)
+                continue;
+            const glm::vec2 c = w.origin() + glm::vec2(float(x), float(z)) * pitch + glm::vec2(half);
+            if (glm::distance(c, p) < best) {
+                best = glm::distance(c, p);
+                out = c;
+                if (found)
+                    *found = true;
+            }
+        }
+    return out;
+}
+
 struct StateLink {
     size_t a = 0, b = 0; // settlements joined
     RouteSpec spec;
@@ -334,8 +362,11 @@ std::vector<StateLink> stateHighways(const World& world, const std::vector<std::
         spec.designSpeedKmh = top > 110.0f ? 55.0f : 90.0f;
         spec.cityForm = RouteForm::AtGrade;
         spec.median = "";
-        // From edge to edge (a town's own streets carry on from there).
-        spec.metres = {a.centre + dir * (a.radius + 60.0f), b.centre - dir * (b.radius + 60.0f)};
+        // From a street corner on one town's edge to one on the other's, so it runs into their
+        // streets (out past the edge first, so it leaves the town square to its grid).
+        const glm::vec2 ea = a.centre + dir * a.radius, eb = b.centre - dir * b.radius;
+        const glm::vec2 ca = streetCorner(world, ea, a.radius), cb = streetCorner(world, eb, b.radius);
+        spec.metres = {ca, ca + dir * 90.0f, cb - dir * 90.0f, cb};
         out.push_back({std::min(i, j), std::max(i, j), std::move(spec)});
     }
     return out;
@@ -396,7 +427,27 @@ std::vector<RouteSpec> riverDrives(const World& world)
                     n = -n;
                 spec.metres.push_back(p + n * (r.halfWidth + 16.0f));
             }
-            out.push_back(std::move(spec));
+            // Both ends at a street corner (never on past the last block into the grass): the
+            // corner nearest each end, and the bank's points before it dropped.
+            bool joined = true;
+            for (int end = 0; end < 2 && joined; ++end) {
+                std::vector<glm::vec2>& m = spec.metres;
+                if (m.size() < 3)
+                    break;
+                bool found = false;
+                const glm::vec2 c = streetCorner(world, end == 0 ? m.front() : m.back(), 240.0f, &found);
+                if (!found) {
+                    joined = false; // (no street there to join: no river street at all)
+                    break;
+                }
+                // Drop the points nearer the corner's side than the corner itself.
+                const glm::vec2 inward = glm::normalize((end == 0 ? m.back() : m.front()) - c);
+                while (m.size() > 2 && glm::dot((end == 0 ? m.front() : m.back()) - c, inward) < 30.0f)
+                    end == 0 ? (void)m.erase(m.begin()) : m.pop_back();
+                end == 0 ? (void)m.insert(m.begin(), c) : m.push_back(c);
+            }
+            if (joined && spec.metres.size() >= 3)
+                out.push_back(std::move(spec));
         }
     }
     return out;

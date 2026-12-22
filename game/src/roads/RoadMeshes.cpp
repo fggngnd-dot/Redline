@@ -271,6 +271,10 @@ void segment(MeshBuilder& mb, const World& w, const Route& r, int self, const La
 
     if (forCollision || layer != 0)
         return;
+    // Where it crosses a town street at grade (a neighbour state's river street, its highways into
+    // town), the crossing is the street's: no route paint across it, so it reads as a junction.
+    if (w.neighbourState() && net.inStreetStrip((a.p + b.p) * 0.5f))
+        return;
     // Paint: edge lines, lane lines (dashed: every other segment), the
     // double yellow down the middle where there's no wall.
     if (ramp) {

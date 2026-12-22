@@ -294,6 +294,42 @@ int main()
                 corridor += w->blockKind(bx, bz) == BlockKind::Corridor;
         check(highways >= towns / 2 && km > 20.0f, name + ": state highways join its towns (km)", double(km));
         check(corridor < 40, name + ": the highways stop at the towns' edges (town blocks cleared)", double(corridor));
+        // Walk the road network: every highway's ends run into a town street, a country road or
+        // another route, never into a field.
+        const float pitch = w->pitch(), half = w->roadWidth() * 0.5f;
+        auto onGrid = [&](glm::vec2 p) {
+            const glm::vec2 g = (p - w->origin() - glm::vec2(half)) / pitch;
+            const int lx = int(std::lround(g.x)), lz = int(std::lround(g.y));
+            const float dx = std::abs(g.x - float(lx)) * pitch, dz = std::abs(g.y - float(lz)) * pitch;
+            const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
+            if (dx < half + 2.0f && dz < half + 2.0f && w->intersection(lx, lz))
+                return true;
+            if (dx < half + 2.0f && w->roadAlongZ(lx, bz))
+                return true;
+            return dz < half + 2.0f && w->roadAlongX(bx, lz);
+        };
+        int loose = 0;
+        const auto& routes = w->roads().routes();
+        for (size_t i = 0; i < routes.size(); ++i) {
+            const roads::Route& r = routes[i];
+            if (r.samples.empty())
+                continue;
+            for (const glm::vec2 end : {r.samples.front().p, r.samples.back().p}) {
+                bool joined = onGrid(end);
+                for (size_t j = 0; j < routes.size() && !joined; ++j)
+                    if (j != i)
+                        for (const roads::RouteSample& sm : routes[j].samples)
+                            if (glm::distance(sm.p, end) < 12.0f) {
+                                joined = true;
+                                break;
+                            }
+                if (!joined) {
+                    ++loose;
+                    std::printf("      loose end: %s at (%.0f, %.0f)\n", r.spec.name.c_str(), end.x, end.y);
+                }
+            }
+        }
+        check(loose == 0, name + ": every road's ends join another road (loose ends)", double(loose));
     }
 
     std::printf("Each state's own ground cover and woods\n");

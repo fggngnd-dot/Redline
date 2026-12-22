@@ -379,6 +379,11 @@ private:
     void layRoads();
     void pruneCountryStubs(); // (neighbour states) country roads that end in a field taken back
     void mergeTownBlocks();   // (neighbour states) some town blocks two long
+    void stateYards(BlockPlan& b, float gap, float keep) const; // (neighbour states) lawns, drives, yards
+    static bool lotOverlaps(const Lot& l, const Shed& s)
+    {
+        return s.x0 < l.x1 && s.x1 > l.x0 && s.z0 < l.z1 && s.z1 > l.z0;
+    }
     void layEl();
     std::atomic<uint8_t>* spanSlot(int axis, int line, int i) const;
     float townDensity(glm::vec2 p) const;

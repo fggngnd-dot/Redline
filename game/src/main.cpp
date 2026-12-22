@@ -360,6 +360,7 @@ bool writeRadioDemo(const std::string& path)
 //   --state-at X Z             ...at that spot in it (its own metres): Teo there, the fly camera above
 //   --no-states                don't build the other states (no far views, no crossing)
 //   --states-ready             build every other state before the first frame (screenshots of far views, the map)
+//   --slow-state-build S       each neighbour state's build takes S s longer (tests the crossing held in haze)
 //   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
 //   --require-d3d12            quit with an error if Direct3D 12 can't start (instead of falling back to OpenGL)
 //   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
@@ -818,6 +819,7 @@ struct Options {
     bool freshGame = false; // --fresh: don't load the saved game
     bool noStates = false;  // --no-states
     bool statesReady = false; // --states-ready
+    float slowStateBuild = 0.0f; // --slow-state-build S: each neighbour's build takes S s longer (tests the held crossing)
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
     std::vector<std::pair<std::string, int>> storyFlags; // --story-set KEY VALUE (screenshots, tests)
@@ -1016,6 +1018,8 @@ Options parseOptions(int argc, char** argv)
             o.noStates = true;
         } else if (!std::strcmp(argv[i], "--states-ready")) {
             o.statesReady = true;
+        } else if (!std::strcmp(argv[i], "--slow-state-build") && i + 1 < argc) {
+            o.slowStateBuild = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--fly")) {
             o.fly = true;
         } else if (!std::strcmp(argv[i], "--view") && i + 3 < argc) {
@@ -3458,6 +3462,8 @@ int run(int argc, char** argv, bool timeTravel)
     double stateBuildSeconds = 6.0;            // the last build's time (Misery ~5 s on all cores)
     std::map<sandbox::states::State, std::chrono::steady_clock::time_point> stateBuildStarted;
     double closingSpeed = 0.0;                 // m/s along x, smoothed
+    bool crossingHeld = false;                 // past a strait's midline with its island still building
+    float crossingHaze = 0.0f;                 // 0..1: the sea haze that hides it meanwhile
     glm::vec3 lastAt(0.0f);
     std::chrono::steady_clock::time_point lastAtTime{};
     const bool buildEveryState = opt.statesReady;
@@ -3483,7 +3489,9 @@ int run(int argc, char** argv, bool timeTravel)
             if (st == inState || stateWorlds.count(st) || stateBuilds.count(st))
                 return;
             stateBuildStarted[st] = std::chrono::steady_clock::now();
-            stateBuilds[st] = std::async(std::launch::async, [&town, &seed, stateThreads, st] {
+            stateBuilds[st] = std::async(std::launch::async, [&town, &seed, stateThreads, st, slow = opt.slowStateBuild] {
+                if (slow > 0.0f)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(int(slow * 1000.0f)));
                 WorldData d = buildWorldData(town, seed, 0, nullptr, stateThreads, st);
                 d.map = std::make_shared<const sandbox::map::MapGeometry>(*d.world); // ~0.17 s: off the crossing
                 return d;
@@ -5628,8 +5636,29 @@ int run(int argc, char** argv, bool timeTravel)
                 at = c->current.position;
             buildStates(at);
             const sandbox::states::State owner = sandbox::states::owner(sandbox::states::toAtlas(inState, {at.x, at.z}), inState);
-            if (owner != inState && !opt.noStates && !mapOpen)
-                crossInto(owner);
+            bool holding = false;
+            if (owner != inState && !opt.noStates && !mapOpen) {
+                // Faster than the build (a jet from close by, the fly camera flat out): the game
+                // never stops for it. The crossing waits in a sea haze, on over the open water,
+                // until the island across is ready, then swaps it in as the haze clears.
+                auto it = stateBuilds.find(owner);
+                if (it != stateBuilds.end() && it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                    holding = true;
+                    if (!crossingHeld) {
+                        crossingHeld = true;
+                        redline::log::info(std::string("Holding the crossing into ") + std::string(sandbox::states::info(owner).name) +
+                                           " in haze until it's built");
+                    }
+                } else {
+                    if (crossingHeld)
+                        redline::log::info("Crossing held " + std::to_string(int(crossingHaze * 100.0f)) + "% haze: released");
+                    crossingHeld = false;
+                    crossInto(owner);
+                }
+            }
+            if (!holding)
+                crossingHeld = false;
+            crossingHaze += ((holding ? 1.0f : 0.0f) - crossingHaze) * std::min(1.0f, dt * (holding ? 1.5f : 0.5f));
         }
         if (tt) {
             // The city of the year that's set, ready before you get up to speed (on half the cores).
@@ -9857,6 +9886,8 @@ int run(int argc, char** argv, bool timeTravel)
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
+            if (crossingHaze > 0.01f) // a sea haze over a crossing waiting on its island (see crossingHeld)
+                frameEnv.fogDensity = glm::mix(frameEnv.fogDensity, 0.004f, crossingHaze);
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).

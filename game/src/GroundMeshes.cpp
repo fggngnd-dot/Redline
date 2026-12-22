@@ -312,7 +312,10 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
     // The ground (and the river) under it.
     {
         TerrainOptions t;
-        t.maxHeight = deck - 1.7f;
+        // (In the other states' towns the deck is at street level over a river's natural banks:
+        // the ground only just under its slab, so the water keeps to its own channel instead of
+        // filling the whole strip under the bridge, square-edged.)
+        t.maxHeight = w.neighbourState() ? deck - 0.85f : deck - 1.7f;
         const bool fine = !far && nearWalledRiver(w, lo, hi);
         const glm::vec2 size = hi - lo;
         const float step = fine ? 2.0f : far ? 16.0f : 8.0f;

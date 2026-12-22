@@ -943,6 +943,15 @@ void World::mergeTownBlocks()
         return d;
     };
     auto town = [&](const BlockInfo* b) { return b->kind == BlockKind::Urban; };
+    // Only a town's through streets (every fourth line) bridge its river; the rest end at the bank.
+    for (int axis = 0; axis < 2; ++axis)
+        for (int line = 1; line < n; ++line)
+            for (int i = 0; i < n && line % 4 != 2; ++i) {
+                Strip& st = (axis == 0 ? m_stripsX : m_stripsZ)[size_t(line) * size_t(n) + size_t(i)];
+                const glm::vec2 c = m_origin + (axis == 0 ? glm::vec2(float(i) + 0.5f, float(line)) : glm::vec2(float(line), float(i) + 0.5f)) * pitch();
+                if (st.kind == RoadKind::Bridge && townDensity(c) > 0.02f)
+                    st.kind = RoadKind::None;
+            }
     for (int axis = 0; axis < 2; ++axis)
         for (int line = 1; line < n; ++line) {
             if (line % 4 == 2)
@@ -962,6 +971,70 @@ void World::mergeTownBlocks()
                 st.kind = RoadKind::None;
             }
         }
+}
+
+// A neighbour state's house blocks, kept like Springfield's: each house on its lawn with a drive
+// up beside it from the street, its back yard with trees and now and then a shed or garage; a lot
+// left unbuilt (keep: the share built, thinning out at the town's edge) is all lawn and trees.
+void World::stateYards(BlockPlan& b, float gap, float keep) const
+{
+    std::vector<Lot> kept;
+    for (Lot& lot : b.lots) {
+        if (!lot.house || lot.place != PlaceId::None || lot.utility || lot.shop != ShopKind::None) {
+            kept.push_back(lot);
+            continue;
+        }
+        Random rng(hashOf(lot.seed, 41));
+        const bool built = rng.chance(keep);
+        // The whole plot, to the middle of the gaps either side, is lawn.
+        const glm::vec4 plot{lot.x0 - gap, lot.z0 - gap, lot.x1 + gap, lot.z1 + gap};
+        b.yards.push_back(plot);
+        // Which street it fronts: the block edge it's nearest.
+        const float dn = lot.z0 - b.z0, ds = b.z1 - lot.z1, dw = lot.x0 - b.x0, de = b.x1 - lot.x1;
+        const float least = std::min({dn, ds, dw, de});
+        const int facing = least == dn ? 0 : least == ds ? 1 : least == dw ? 2 : 3;
+        const bool alongX = facing <= 1; // fronting north or south: the plot runs along X
+        auto tree = [&](float u, float v) { // u across (0..1), v back from the street (0..1)
+            const float a = alongX ? glm::mix(plot.x, plot.z, u) : glm::mix(plot.y, plot.w, u);
+            const float c = facing == 0 ? glm::mix(plot.y, plot.w, v) : facing == 1 ? glm::mix(plot.w, plot.y, v)
+                          : facing == 2 ? glm::mix(plot.x, plot.z, v) : glm::mix(plot.z, plot.x, v);
+            b.yardTrees.push_back(alongX ? glm::vec2(a, c) : glm::vec2(c, a));
+        };
+        if (!built) {
+            for (int i = rng.range(1, 4); i > 0; --i)
+                tree(rng.range(0.15f, 0.85f), rng.range(0.2f, 0.9f));
+            continue;
+        }
+        lot.facing = facing;
+        // The drive, in the gap beside the house, from the street to the back of it.
+        const float side = rng.chance(0.5f) ? 0.0f : 1.0f;
+        const float deep = alongX ? plot.w - plot.y : plot.z - plot.x;
+        const float u0 = alongX ? (side == 0.0f ? plot.x + 0.2f : plot.z - 2.9f) : (side == 0.0f ? plot.y + 0.2f : plot.w - 2.9f);
+        const float v0 = 0.0f, v1 = deep * 0.75f;
+        auto along = [&](float v) {
+            return facing == 0 ? plot.y + v : facing == 1 ? plot.w - v : facing == 2 ? plot.x + v : plot.z - v;
+        };
+        const float c0 = std::min(along(v0), along(v1)), c1 = std::max(along(v0), along(v1));
+        b.drives.push_back(alongX ? glm::vec4(u0, c0, u0 + 2.7f, c1) : glm::vec4(c0, u0, c1, u0 + 2.7f));
+        // A tree or two out back, and now and then a garage at the end of the drive.
+        for (int i = rng.range(0, 2); i > 0; --i)
+            tree(rng.range(0.2f, 0.8f), rng.range(0.85f, 0.97f));
+        if (rng.chance(0.35f) && gap >= 2.0f) {
+            const float g0 = along(deep * 0.75f), g1 = along(std::min(deep - 0.3f, deep * 0.75f + 6.0f));
+            const float s0 = std::min(g0, g1), s1 = std::max(g0, g1);
+            const float a0 = side == 0.0f ? (alongX ? plot.x : plot.y) + 0.1f : (alongX ? plot.z : plot.w) - 3.8f;
+            Shed shed{0, 0, 0, 0, facing, hashOf(lot.seed, 0x6A7A), Home::None};
+            if (alongX) {
+                shed.x0 = a0, shed.x1 = a0 + 3.7f, shed.z0 = s0, shed.z1 = s1;
+            } else {
+                shed.z0 = a0, shed.z1 = a0 + 3.7f, shed.x0 = s0, shed.x1 = s1;
+            }
+            if (s1 - s0 > 4.0f && !lotOverlaps(lot, shed))
+                b.sheds.push_back(shed);
+        }
+        kept.push_back(lot);
+    }
+    b.lots.swap(kept);
 }
 
 // A neighbour state's country roads only where they go somewhere: its plateau and rivers break
@@ -1342,9 +1415,11 @@ BlockPlan World::planBlock(int bx, int bz) const
         }
     // A neighbour state's town thins out at its edge into loose houses on their own yards, not a
     // hard line of full blocks: the thinner the block, the more of its houses are left unbuilt.
-    if (neighbourState() && houses && !site && b.density < kUrbanThreshold + 0.22f) {
-        const float keep = 0.3f + 0.6f * glm::smoothstep(kUrbanThreshold, kUrbanThreshold + 0.22f, b.density);
-        std::erase_if(b.lots, [&](const Lot& l) { return l.place == PlaceId::None && l.shop == ShopKind::None && !Random(hashOf(l.seed, 41)).chance(keep); });
+    if (neighbourState() && houses && !site) {
+        const float keep = b.density < kUrbanThreshold + 0.22f
+                               ? 0.3f + 0.6f * glm::smoothstep(kUrbanThreshold, kUrbanThreshold + 0.22f, b.density)
+                               : 1.0f;
+        stateYards(b, gap, keep);
     }
     if (m_springfield)
         townLots(b);

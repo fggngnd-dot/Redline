@@ -1580,11 +1580,13 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         return;
     }
     mb.texture = sf.grass;
-    if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
+    // (The other states' towns keep it from afar too: one quad, and no bare ground seen from the air.)
+    const bool stateTown = s.state != states::State::Kaskaw && !b.yards.empty();
+    if ((b.density < 0.3f || stateTown) && (!far || stateTown) && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
     // Springfield's yards, each kept its own way (fescue and bluegrass, some thirsty, some gone to crabgrass), then
     // the drives, car parks and yard trees (World::townLots).
-    if (!far)
+    if (!far || stateTown)
         for (size_t i = 0; i < b.yards.size(); ++i) {
             Random keep(hashOf(b.seed, 0x1A3A, i));
             const glm::vec3 lawn = glm::mix(glm::vec3(0.50f, 0.66f, 0.36f), glm::vec3(0.78f, 0.74f, 0.46f), keep.unit() * keep.unit());
