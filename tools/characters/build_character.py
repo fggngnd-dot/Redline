@@ -631,8 +631,11 @@ def main():
             return math("GREATER_THAN", math("ADD", streaks(scale, stretch), math("MULTIPLY", brow_in, gain)), 0.8)
         brow_in = math("MINIMUM", brow, 1.0)
         bh = math("MAXIMUM", hair_cover(1100, (0.14, 1.0, 1.0), 0.48), hair_cover(1500, (0.2, 1.0, 1.3), 0.42))
-        col = mix(math("MULTIPLY", brow_in, 0.5), col, [c * 0.5 for c in tone])
-        col = mix(math("MULTIPLY", bh, 0.95), col, tuple(spec["brows"]["colour"]))
+        # "baked" (0..1): how much of the brow the skin carries. The game grows brow strands
+        # over it (hair/skin thread), so the bake can be just a faint shadow under them.
+        bk = spec["brows"].get("baked", 1.0)
+        col = mix(math("MULTIPLY", brow_in, 0.5 * (0.35 + 0.65 * bk)), col, [c * 0.5 for c in tone])
+        col = mix(math("MULTIPLY", bh, 0.95 * bk), col, tuple(spec["brows"]["colour"]))
         # Scars lighter and pinker; moles dark.
         col = mix(math("MULTIPLY", attr("scar"), 0.7), col, (tone[0] * 1.15, tone[1] * 0.85, tone[2] * 0.85))
         col = mix(math("MINIMUM", math("MULTIPLY", attr("mole"), 2.5), 1.0), col, (0.06, 0.035, 0.025))
