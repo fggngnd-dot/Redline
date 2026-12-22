@@ -233,6 +233,7 @@
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
 #include "NeonDemo.h"
+#include "springfield/ShopSigns.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1948,6 +1949,7 @@ int run(int argc, char** argv, bool timeTravel)
         opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
         sandbox::addTimeCarToCatalogue();
         sandbox::addPeriodWardrobes();
+        sandbox::springfield::addShopNames();
     }
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
@@ -2170,6 +2172,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Neon signs (redline/Neon.h): the buildings code registers them per chunk;
     // --neon-demo / dev menu WORLD > "Neon wall here" puts up a showcase wall.
     redline::neon::SignSet neonSigns;
+    constexpr int64_t kStreetNeon = -1001; // the shops' own (springfield/ShopSigns.h), forgotten with streetPropCache
     bool neonDemoPlaced = false;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
@@ -3281,6 +3284,7 @@ int run(int argc, char** argv, bool timeTravel)
             rocks.clear();
             clutter.clear();
             streetPropCache.clear();
+            neonSigns.removeChunk(kStreetNeon);
             dressStreets(*world.world);
             hangSignals(*world.world);
         }
@@ -5261,6 +5265,7 @@ int run(int argc, char** argv, bool timeTravel)
             benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
+            neonSigns.removeChunk(kStreetNeon);
             grass.clear();
             trees.clear();
             undergrowth.clear();
@@ -8481,6 +8486,7 @@ int run(int argc, char** argv, bool timeTravel)
                                 room.max = {lot.x1 - 0.25f, k + 3.9f, lot.z1 - 0.25f};
                                 extras.shopRooms.push_back(room);
                                 // Its sign over the door: neon or a lit box, each shop its own colour.
+                                // (In a past year, the lamp over a painted board.)
                                 static const glm::vec3 kSignColours[] = {
                                     {1.0f, 0.12f, 0.45f}, {0.15f, 0.55f, 1.0f}, {1.0f, 0.55f, 0.1f}, {0.3f, 1.0f, 0.45f},
                                     {0.75f, 0.25f, 1.0f}, {1.0f, 0.9f, 0.7f},   {1.0f, 0.2f, 0.1f},  {0.2f, 0.95f, 1.0f}};
@@ -8495,9 +8501,18 @@ int run(int argc, char** argv, bool timeTravel)
                                 sign.cosOuter = -0.1f; // lights the pavement in front, not the wall above
                                 sign.cosInner = 0.45f;
                                 sign.radius = 11.0f;
-                                sign.color = kSignColours[lot.seed % 8] * 9.0f;
+                                sign.color = sandbox::springfield::shopYear(lot.year) ? glm::vec3(1.0f, 0.78f, 0.5f) * 6.0f : kSignColours[lot.seed % 8] * 9.0f;
                                 extras.shopSigns.push_back(sign);
                             }
+                        if (sandbox::springfield::neonYears(w.settings().year)) { // the neon over the pavement
+                            std::vector<sandbox::springfield::ShopFront> fronts;
+                            sandbox::shopFronts(w.planBlock(bx, bz), k, fronts);
+                            std::vector<redline::neon::Sign> hung;
+                            for (const sandbox::springfield::ShopFront& front : fronts)
+                                sandbox::springfield::shopNeon(front, w.settings().year, hung);
+                            for (const redline::neon::Sign& sign : hung)
+                                neonSigns.add(sign, kStreetNeon);
+                        }
                         it = streetPropCache.emplace(std::pair{bx, bz}, std::move(extras)).first;
                     }
                     for (const redline::Bounds& room : it->second.shopRooms) {
@@ -8584,8 +8599,10 @@ int run(int argc, char** argv, bool timeTravel)
                             instances.back().shadowMesh = streetPropMesh(p.kind, false); // far cascades: the simple one
                     }
                 }
-            if (streetPropCache.size() > 4000) // wandered far: forget the old streets
+            if (streetPropCache.size() > 4000) { // wandered far: forget the old streets
                 streetPropCache.clear();
+                neonSigns.removeChunk(kStreetNeon);
+            }
             // Street furniture cars have knocked over, flying or lying where it stopped.
             for (const sandbox::destruction::KnockedProp& k : sim.propKnocks().knocked()) {
                 const glm::vec3 d = k.position - viewPos;
@@ -8637,6 +8654,8 @@ int run(int argc, char** argv, bool timeTravel)
             nc.hour = peopleHour();
             nc.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
             nc.power = [&](glm::vec2 p) { return sim.grid().power(p); };
+            if (tt)
+                nc.meshDistance = 260.0f; // a whole downtown of them: past this the glass is thinner than a pixel
             neonSigns.draw(nc, instances, renderer.localLights);
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);

@@ -114,6 +114,7 @@ add_library(RedlineGame STATIC
     src/Landmarks.h
     src/ShyTown.cpp
     src/springfield/Houses.cpp
+    src/springfield/ShopSigns.cpp
     src/springfield/Square.cpp
     src/springfield/Square.h
     src/springfield/StreetDressing.cpp

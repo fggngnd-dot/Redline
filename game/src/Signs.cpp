@@ -147,24 +147,28 @@ const Brand kBrands[] = {
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 
-// The fixed brands, then a plaque for every car in The Collection (buildings/Collection).
+std::vector<ShopBrand> g_shops; // a period's own (addShopBrands)
+
+// The fixed brands, then the period's shops, then a plaque for every car in The Collection (buildings/Collection).
 const std::vector<Brand>& allBrands()
 {
     static const std::vector<Brand> all = [] {
         std::vector<Brand> v(kBrands, kBrands + kFixedBrands);
+        for (const ShopBrand& b : g_shops)
+            v.push_back({b.name, SignKind::Landmark, b.bg, b.fg, Face(b.face)});
         for (const buildings::OneOff& c : buildings::collection())
             v.push_back({c.plaque, SignKind::Landmark, 0x2A2118, 0xE2B13C, Face::Serif});
         return v;
     }();
     return all;
 }
-const int kBrandCount = int(allBrands().size());
+int brandCount() { return int(allBrands().size()); }
 
 constexpr int kSheet = 2048;            // pixels per side of a sheet
 constexpr int kCellW = 1024, kCellH = 128; // one sign: 8:1
 constexpr int kPerSheet = (kSheet / kCellW) * (kSheet / kCellH); // 32
 
-std::vector<SignRef> g_signs(allBrands().size());
+std::vector<SignRef> g_signs; // as allBrands(), once lettered
 std::array<std::vector<int>, 5> g_byKind;
 
 void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rgb)
@@ -181,8 +185,12 @@ void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rg
 
 } // namespace
 
+void addShopBrands(const std::vector<ShopBrand>& shops) { g_shops = shops; }
+
 void registerSigns(redline::TextureLibrary& library)
 {
+    const int kBrandCount = brandCount();
+    g_signs.assign(size_t(kBrandCount), SignRef{});
     const char* files[5] = {"fonts/anton/Anton-Regular.ttf", "fonts/archivoblack/ArchivoBlack-Regular.ttf",
                             "fonts/lobster/Lobster-Regular.ttf", "fonts/abrilfatface/AbrilFatface-Regular.ttf",
                             "fonts/bebasneue/BebasNeue-Regular.ttf"};
@@ -270,9 +278,9 @@ const SignRef& signFor(SignKind kind, uint64_t seed)
 
 const SignRef* signNamed(const std::string& name)
 {
-    for (int i = 0; i < kBrandCount; ++i)
+    for (size_t i = 0; i < g_signs.size(); ++i)
         if (name == allBrands()[i].name)
-            return g_signs[size_t(i)].layer >= 0 ? &g_signs[size_t(i)] : nullptr;
+            return g_signs[i].layer >= 0 ? &g_signs[i] : nullptr;
     return nullptr;
 }
 
