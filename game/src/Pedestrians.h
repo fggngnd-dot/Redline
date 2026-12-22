@@ -89,7 +89,7 @@ struct PoliceCall {
 
 // The first kCivilianLooks of pedLooks() are everyday people; after them
 // come the uniforms of the emergency services (see ResponderLook).
-constexpr int kCivilianLooks = 24;
+constexpr int kCivilianLooks = 40;
 enum class ResponderLook {
     OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2,
     // The city's crews (city/CityServices.h): hi-vis over work clothes.
