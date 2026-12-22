@@ -245,6 +245,11 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
                                                    float longFriction, float latFriction, float longSlip, float latSlip, float dt) {
         const bool front = wheel < 2;
         float grip = front ? m_settings.frontGrip : m_settings.rearGrip;
+        // Grip at the slip the engine has just turned the wheel to (see the post-step callback
+        // below). The slip itself stays Jolt's for the friction ellipse: this step's figure, read
+        // before the tyre has pulled the wheel back, overstates it and cost every driven tyre
+        // cornering grip under a little throttle.
+        longFriction = std::max(longFriction, m_driveFriction[wheel]);
         float lateral = 1.0f;
         const bool abs = m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f;
         // Locked: turning much slower than the road goes by (not spinning faster: wheelspin is left to Jolt's curves).
@@ -333,7 +338,33 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         if (m_detached[wheel])
             grip = 0.0f;   // nothing there: the hub drags on the road
         outLong = longFriction * suspension * grip * longTyre;
+        m_gripForce[wheel] = dt > 0.0f ? m_peakLongitudinal * suspension / dt * grip * longTyre : 0.0f; // for traction control
         outLat = latFriction * suspension * grip * lateral * latTyre;
+    });
+    // Jolt reads the slip (and so the grip) off each wheel's speed from before this step's engine
+    // torque went in. Last step's grip had just pulled a driven wheel back to road speed, so the
+    // slip it saw was ~0 and so was the grip: the engine spun the wheel up unopposed, the next step
+    // gripped, the one after didn't... Under power the tyres pulled on every other step only, and
+    // every car got to 100 about half as hard as it should. This runs once the engine has turned
+    // the wheels (and before the tyres are solved): the grip they have at that slip, if more.
+    m_constraint->SetPostStepCallback([this](JPH::VehicleConstraint& c, const JPH::PhysicsStepListenerContext&) {
+        const bool footBrake = m_controller->GetBrakeInput() > 0.0f;
+        const JPH::Body* body = c.GetVehicleBody();
+        for (JPH::uint i = 0; i < c.GetWheels().size() && i < 4; ++i) {
+            m_driveFriction[i] = 0.0f;
+            const JPH::Wheel* w = c.GetWheel(i);
+            if (footBrake || !w->HasContact())
+                continue;
+            const JPH::Vec3 rel = body->GetPointVelocity(w->GetContactPosition()) - w->GetContactPointVelocity();
+            const float road = rel.Dot(w->GetContactLongitudinal());
+            const float rim = w->GetAngularVelocity() * w->GetSettings()->mRadius;
+            if (std::abs(rim) <= std::abs(road) || rim * road < 0.0f)
+                continue; // only a tread running ahead of the road, the way it goes: driving
+            const float slip = std::abs(rim - road) / std::max(std::abs(road), 1e-3f);
+            const float mu = static_cast<const JPH::WheelSettingsWV*>(w->GetSettings())->mLongitudinalFriction.GetValue(slip);
+            if (std::isfinite(mu))
+                m_driveFriction[i] = mu;
+        }
     });
     // Grip comes from the tyre curves above, not from the friction of what
     // the wheel stands on (Jolt would otherwise blend in the road's friction).
@@ -1005,33 +1036,49 @@ void Vehicle::drive(const DriverInput& in, float dt)
         float roadRpm = 1e9f;
         if (gear > 0 && gear <= int(t.mGearRatios.size()))
             roadRpm = std::abs(speed) / m_settings.wheelRadius * t.mGearRatios[size_t(gear - 1)] * m_settings.finalDrive * 60.0f / (2.0f * kPi);
-        t.mShiftUpRPM = roadRpm < 0.75f * m_settings.shiftUpRpm ? 1e9f : m_settings.shiftUpRpm;
+        // Floored, an automatic holds each gear nearly to the redline (kickdown), where the engine
+        // still pulls harder than it would a gear up; cruising it shifts early, at shift_up_rpm.
+        const float wot = std::clamp((std::abs(forward) - 0.8f) / 0.15f, 0.0f, 1.0f);
+        const float shiftUp = glm::mix(m_settings.shiftUpRpm, std::max(m_settings.shiftUpRpm, 0.96f * m_settings.redlineRpm), wot);
+        t.mShiftUpRPM = roadRpm < 0.75f * shiftUp ? 1e9f : shiftUp;
+        // Jolt never shifts up while a driven wheel slips more than 10%, and a strong car (or
+        // traction control holding the tyres at their best slip, ~10-15%) slips that much all the
+        // way through the low gears: it sat on the limiter in first. A real box shifts on its
+        // output shaft's speed whatever the tyres do, so once the road says it's time, shift.
+        bool driven = true;
+        for (const JPH::Wheel* w : m_constraint->GetWheels())
+            driven = driven && w->HasContact();
+        const float engineRpm = m_controller->GetEngine().GetCurrentRPM();
+        if (forward > 0.0f && driven && gear > 0 && gear < int(t.mGearRatios.size()) && !t.IsSwitchingGear() &&
+            t.GetClutchFriction() >= 1.0f && engineRpm >= shiftUp && roadRpm >= 0.75f * shiftUp)
+            m_upshiftWait += dt;
+        else
+            m_upshiftWait = 0.0f;
+        if (m_upshiftWait > 0.12f) {
+            t.Set(gear + 1, 0.0f);
+            m_controller->GetEngine().SetCurrentRPM(std::max(m_settings.idleRpm, engineRpm * t.mGearRatios[size_t(gear)] / t.mGearRatios[size_t(gear - 1)]));
+            m_upshiftWait = 0.0f;
+        }
     }
     float handbrake = in.handbrake ? 1.0f : 0.0f;
     if (handbrake > 0.0f && forward > 0.0f)
         forward *= 0.4f; // clutch in a bit while yanking the handbrake
-    // Traction control: a driven wheel spinning well past the tyre's peak slip (it turns faster than
-    // the road goes by) eases the engine off until it bites again, as every modern car's does; a
-    // burnout (throttle and brake together) keeps it off.
-    {
-        float spin = 0.0f;
-        if (forward > 0.0f && in.brake == 0.0f && std::abs(speed) > 4.0f && m_settings.tractionControl)
-            for (const JPH::Wheel* w : m_constraint->GetWheels()) {
-                const JPH::WheelWV* wv = static_cast<const JPH::WheelWV*>(w);
-                // (On the throttle, slip is wheelspin. Jolt's slip can be inf/NaN on a wheel that
-                // has barely turned: skip it then, or one bad sample would hold the cut for good.)
-                const float s = wv->mLongitudinalSlip / std::max(m_peakLongSlip, 0.01f);
-                if (w->HasContact() && std::isfinite(s))
-                    spin = std::max(spin, s);
-            }
-        // Pulling away (under ~15-20 km/h) it lets the wheels spin, as real systems do: a cut there
-        // leaves a car scrabbling out round an obstacle stuck against it.
-        const float fadeIn = std::clamp((std::abs(speed) - 4.0f) / 2.0f, 0.0f, 1.0f);
-        const float want = 1.0f - fadeIn * (1.0f - std::clamp(1.0f - (spin - 2.5f) * 0.25f, 0.35f, 1.0f));
-        if (!std::isfinite(m_tractionCut))
-            m_tractionCut = 1.0f;
-        m_tractionCut += (want - m_tractionCut) * std::min(1.0f, (want < m_tractionCut ? 12.0f : 6.0f) * dt);
-        forward *= m_tractionCut;
+    // Traction control: from the wheel loads it knows how much drive the driven tyres can put down
+    // at their best slip, and asks the engine for no more torque than that (on snow or ice, much
+    // less). A tyre spun far past its peak grips a quarter less and stays spun, so this keeps
+    // them near the peak. (It doesn't chase each wheel's spin as well: at 60 Hz a driven wheel
+    // flickers a step at a time, and cutting the throttle on those flickers only cost drive.)
+    // A burnout (throttle and brake together) keeps it off.
+    if (forward > 0.0f && in.brake == 0.0f && m_settings.tractionControl) {
+        float hold = 0.0f; // drive force (N) the driven tyres can take at their peak
+        for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+            for (int i : {d.mLeftWheel, d.mRightWheel})
+                if (i >= 0 && i < 4 && m_constraint->GetWheel(JPH::uint(i))->HasContact())
+                    hold += m_gripForce[size_t(i)];
+        const float ratio = std::abs(m_controller->GetTransmission().GetCurrentRatio()) * m_settings.finalDrive;
+        const float full = m_controller->GetEngine().GetTorque(1.0f) * ratio / std::max(m_settings.wheelRadius, 0.1f);
+        if (hold > 0.0f && full > 1.0f && std::isfinite(full) && std::isfinite(hold))
+            forward *= std::clamp(hold / full, 0.3f, 1.0f);
     }
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)

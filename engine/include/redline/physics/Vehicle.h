@@ -97,7 +97,7 @@ struct VehicleSettings {
     // the back; the nose rides on a tractor's fifth wheel (physics/Coupling.h),
     // and its air brakes follow the tractor's pedal (Vehicle::tow).
     bool trailer = false;
-    bool tractionControl = true; // eases the throttle when a driven wheel spins well past its grip peak
+    bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
 
     // Tyres: grip (friction coefficient) against slip, as points of a curve.
     // Longitudinal: x = slip ratio (0 rolling .. 1 locked or spinning);
@@ -325,7 +325,9 @@ private:
     float m_peakLongSlip = 0.1f;      // the slip ratio at that peak
     float m_peakLateral = 1.14f;      // top of the lateral curve, and the slip angle (degrees) it's at
     float m_peakLatSlip = 6.0f;
-    float m_tractionCut = 1.0f;       // traction control's share of the throttle it lets through
+    float m_upshiftWait = 0.0f;
+    std::array<float, 4> m_driveFriction{}; // tyre grip at the slip the engine turned each wheel to this step
+    std::array<float, 4> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
