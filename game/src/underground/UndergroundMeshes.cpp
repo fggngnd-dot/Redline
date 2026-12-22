@@ -392,7 +392,8 @@ void buildCellar(MeshBuilder& mb, const World& w, const Site& s, bool far)
             const float xa = float(side) * hw, xb = float(side) * (hw - 0.42f);
             solid(mb, {std::min(xa, xb), F + 0.42f, z0 + 0.5f}, {std::max(xa, xb), F + 0.47f, z1 - 0.7f}, kWood, Material::Plain, sf.wood);
             for (float z : {z0 + 0.6f, (z0 + z1) * 0.5f, z1 - 0.85f})
-                solid(mb, {std::min(xa, xb) + 0.05f, F, z}, {std::max(xa, xb) - 0.05f, F + 0.42f, z + 0.08f}, kWood * 0.8f);
+                solid(mb, {std::min(xa, xb) + 0.05f, F, z}, {std::max(xa, xb) - 0.05f, F + 0.42f, z + 0.08f}, kWood * 0.8f, Material::Plain,
+                      sf.wood);
         }
         shelves(mb, {-hw + 0.05f, F, z1 - 0.38f}, {hw - 0.05f, F + 1.9f, z1 - 0.02f}, 5, hashOf(s.id, 3), true);
         // Water jugs, a crate of supplies, the battery radio, a broom.
