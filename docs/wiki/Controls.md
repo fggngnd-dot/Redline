@@ -23,6 +23,7 @@ matches the game.
 | **Arrows, Enter, Backspace** (D-pad, A, B) | Phone out | Move, open, back. Backspace on the home screen puts the phone away |
 | **I** | On foot | Body panel: habits, pocket, build, looks |
 | **K** | On foot | The nearest person collapses (an ambulance comes): a test key |
+| **U** | In a car | Tap: the next radio station. Hold: the vehicle menu, with every station on its Radio page |
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 

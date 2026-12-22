@@ -1,0 +1,52 @@
+# Lakefront Smooth 101.9 FM. DJ: Sterling Hush, velvet baritone, speaks only in compliments.
+cast = Sterling Hush, man, velvet baritone, slow, every word a compliment
+sting = @vcsl_vibes 62 65 69 72 76
+
+== id
+Lakefront Smooth. One oh one point nine.
+== id
+One oh one nine. Lakefront Smooth. Music for the lake, the lights, and the one you love.
+== id
+You're gliding with Lakefront Smooth. One oh one point nine. Relax. You earned it.
+== id
+Lakefront Smooth. Smooth jazz and soul, from the shores of Lake Kaskaw.
+
+== link general
+Good evening. This is Sterling Hush. Whoever you are, wherever you're going, you look wonderful.
+== link general
+Let's slow it down. Loosen that tie. Unless the tie is the only thing holding you together. Then keep it.
+== link general
+I received a letter from a listener who proposed to his partner during our saxophone hour. She said yes. The saxophone said yes. Everyone said yes.
+== link general
+Remember, smooth is a lifestyle. Smooth driving. Smooth talking. Smooth merging onto Lakeside Drive. Please. Use your signal.
+== link general
+You know, the lake doesn't rush. And neither should you.
+== link general
+This next selection pairs beautifully with a candle, a glass of red, and pretending you didn't see that parking ticket.
+== link general
+I once played a saxophone solo so smooth a man fell asleep at a stoplight. He was fine. He was very relaxed.
+== link general
+Lakefront Smooth is brought to you by nobody. We're just smooth like that.
+
+== link time:morning
+Good morning. The lake is calm, the coffee is warm, and the commute is, well, the commute. Let's make it smooth.
+== link time:day
+Afternoon on Lakefront Smooth. If your boss is stressing you out, picture him as a soft jazz trumpet.
+== link time:evening
+The sun is setting behind the skyline. The sailboats are coming in. And you, my friend, are right on time.
+== link time:night
+Late night. The city's hushed. So am I. Let's listen.
+
+== link weather:rain
+Soft rain on the lakefront tonight. The saxophone's favorite weather.
+== link weather:snow
+Snow drifting past the windows of Wheelie's Tower. Beautiful from up there. Slippery from down here. Drive smooth.
+== link weather:storm
+A storm is rolling off the lake. Find someone warm. Or a blanket. Blankets are nice too.
+== link weather:fog
+The fog is in. The towers have their heads in the clouds. Don't we all.
+
+== link intro:velvet_rope
+Lorraine Satinwood. Velvet rope.
+== link intro:breakwater
+Delbert Velour. Breakwater.

@@ -1,0 +1,49 @@
+# Gravel Road Two-Step: written by tools/music/songs/kaskaw/gravel_road.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Gravel Road Two-Step"
+artist = "Darlene Fescue"
+station = "kaskaw"
+energy = 2
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -15.5
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/01-kit-sticks.sfz"
+cc = { 4 = 0 }
+gain = -2.0
+room = 0.12
+
+[track."Bass"]
+program = "karoryfer.black-and-blue-basses/Programs/04-babyblue_warm.sfz"
+gain = -3.0
+
+[track."Acoustic"]
+program = "karoryfer.shinyguitar/Programs/main.sfz"
+cc = { 100 = 127 }
+gain = -4.0
+pan = -0.35
+room = 0.15
+width = 1.2
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -10.0
+pan = 0.3
+room = 0.2
+
+[track."Fiddle"]
+program = "@vsco_violin_solo"
+gain = -3.5
+pan = 0.2
+room = 0.3
+
+[track."Twang"]
+program = "karoryfer.black-and-green-guitars/Programs/04-green_twang.sfz"
+amp = 1.8
+tone = 4500
+gain = -4.0
+pan = 0.4
+room = 0.25

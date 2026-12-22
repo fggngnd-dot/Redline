@@ -1,0 +1,40 @@
+# The Kielbasa Waltz: written by tools/music/songs/polkadots/kielbasa_waltz.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "The Kielbasa Waltz"
+artist = "Wanda & the Dyngus Day Five"
+station = "polkadots"
+energy = 1
+
+[master]
+room = "hall"
+room_level = 0.45
+loudness = -16.0
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/02-kit-brushes.sfz"
+cc = { 4 = 0 }
+gain = -6.0
+room = 0.2
+
+[track."Tuba"]
+program = "@vsco_tuba"
+gain = -3.0
+room = 0.2
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -5.0
+pan = 0.3
+room = 0.25
+
+[track."Trumpet"]
+program = "@vsco_trumpet"
+gain = -1.5
+pan = -0.15
+room = 0.3
+
+[track."Clarinet"]
+program = "@vsco_clarinet"
+gain = -5.0
+pan = 0.25
+room = 0.3
