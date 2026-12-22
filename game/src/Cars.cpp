@@ -60,7 +60,10 @@ int pickModel(Random& rng)
 namespace {
 ParkingFilter g_parkingFilter = nullptr;
 const void* g_parkingContext = nullptr;
+bool g_parkedShown = true;
 } // namespace
+
+void setParkedCarsShown(bool shown) { g_parkedShown = shown; }
 
 void setParkingFilter(ParkingFilter filter, const void* context)
 {
@@ -71,6 +74,9 @@ void setParkingFilter(ParkingFilter filter, const void* context)
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
 {
     const WorldSettings& s = world.settings();
+    // Nobody in town owned a motor car before about 1900: the kerbs stay clear.
+    if (!g_parkedShown || (s.year > 0 && s.year < 1900))
+        return;
     const float rw = world.roadWidth(), pitch = world.pitch();
     const float cx = world.origin().x + float(bx) * pitch, cz = world.origin().y + float(bz) * pitch;
     const float kerbSide = rw * 0.5f - 1.25f; // car centre: a hand's width off the kerb
