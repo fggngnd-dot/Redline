@@ -11,6 +11,7 @@ add_library(LoadedDeckCore STATIC
     src/Look.h src/LookFelts.cpp src/LookPrint.cpp src/LookRoom.cpp
     src/Night.cpp src/Night.h
     src/OichoKabu.cpp src/OichoKabu.h
+    src/Pachinko.cpp src/Pachinko.h
     src/Paint.cpp src/Paint.h
     src/Roulette.cpp src/Roulette.h
     src/Ship.cpp src/Ship.h
@@ -101,6 +102,10 @@ if(MSVC)
 else()
     target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
 endif()
+
+# Pachinko: is a machine worth what its nails say?
+add_executable(LoadedDeckPachinkoChecks tests/PachinkoChecks.cpp)
+target_link_libraries(LoadedDeckPachinkoChecks PRIVATE LoadedDeckCore)
 
 # Pool on a rolling deck: the table's physics, the rules and the other man's thinking.
 add_executable(LoadedDeckPoolChecks tests/PoolChecks.cpp src/ship/PoolSea.cpp src/ship/PoolMatch.cpp)

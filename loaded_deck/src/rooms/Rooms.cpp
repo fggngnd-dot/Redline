@@ -142,36 +142,23 @@ Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, cons
 {
     m_doors[Cards] = {lenderDoor, lenderOut};
     // The den: whichever face of a railway pier near the arches has pavement in front of it.
-    // The piers are placed as buildRaised() places them (Streets.cpp).
     float best = 1e9f;
-    for (const tokyo::Raised& r : city.raised) {
+    for (size_t i = 0; i < city.raised.size(); ++i) {
+        const tokyo::Raised& r = city.raised[i];
         if (r.kind != 1)
             continue;
-        const float w = r.width * 0.5f + 0.3f, every = 9.0f;
         for (size_t s = 0; s + 1 < r.points.size(); ++s) {
-            const glm::vec2 a = r.points[s], b = r.points[s + 1];
-            const float l = glm::length(b - a);
-            if (l < 0.05f || glm::distance((a + b) * 0.5f, kUnderTheArches) > 200.0f + l)
+            if (glm::distance((r.points[s] + r.points[s + 1]) * 0.5f, kUnderTheArches) > 200.0f + glm::distance(r.points[s], r.points[s + 1]))
                 continue;
-            const glm::vec2 t = (b - a) / l, right{-t.y, t.x};
-            const int n = int(l / every);
-            for (int k = 0; k <= n; ++k) {
-                const glm::vec2 m = a + t * (l * (float(k) + 0.5f) / float(n + 1));
-                const auto road = city.nearestRoad(m, 4);
-                if (road.road >= 0 && road.distance < city.roads[size_t(road.road)].width * 0.5f + 0.4f)
-                    continue;
-                if (l < every && int(std::floor((m.x + m.y) * 0.7f / every)) % 2)
-                    continue;
-                const std::pair<glm::vec2, float> faces[] = {{right, w * 0.85f}, {-right, w * 0.85f}, {t, 1.1f}, {-t, 1.1f}};
-                for (const auto& [n2, reach] : faces) {
-                    const glm::vec2 at = m + n2 * reach;
+            for (const tokyo::City::Pier& p : city.piers(int(i), int(s)))
+                for (const glm::vec2 reach : {p.x, -p.x, p.z, -p.z}) {
+                    const glm::vec2 at = p.at + reach, n2 = glm::normalize(reach);
                     const float d = glm::distance(at, kUnderTheArches);
                     if (d < best && city.pavement(at + n2 * 0.6f) && city.pavement(at + n2 * 1.4f)) {
                         best = d;
                         m_doors[Den] = {{at.x, tokyo::kPave, at.y}, {n2.x, 0.0f, n2.y}};
                     }
                 }
-            }
         }
     }
     if (best > 1e8f)
