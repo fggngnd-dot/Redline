@@ -39,6 +39,11 @@ Totals totals();
 // The sections of the last finished frame (ms each, worstMs unused), slowest
 // first: what a hitch was spent on.
 std::vector<Section> lastFrame();
+// The sections of the frame in progress so far (ms each), slowest first.
+std::vector<Section> thisFrame();
+// The time so far this frame of every section whose name starts with `prefix`
+// (for working out what a parent spent outside its named children).
+double frameSum(const char* prefix);
 void resetTotals();
 
 class Scope {

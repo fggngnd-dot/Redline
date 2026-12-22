@@ -80,6 +80,26 @@ std::vector<Section> lastFrame()
     return out;
 }
 
+std::vector<Section> thisFrame()
+{
+    std::vector<Section> out;
+    for (const Track& t : g_tracks)
+        if (t.frameMs > 0.0)
+            out.push_back({t.name, float(t.frameMs), 0.0f});
+    std::sort(out.begin(), out.end(), [](const Section& a, const Section& b) { return a.ms > b.ms; });
+    return out;
+}
+
+double frameSum(const char* prefix)
+{
+    const size_t n = std::strlen(prefix);
+    double sum = 0.0;
+    for (const Track& t : g_tracks)
+        if (std::strncmp(t.name, prefix, n) == 0)
+            sum += t.frameMs;
+    return sum;
+}
+
 const std::vector<Section>& averages()
 {
     return g_averages;
