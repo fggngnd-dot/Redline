@@ -420,12 +420,13 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
 
     Pedestrian* photog = nullptr;
     Pedestrian* reporter = nullptr;
+    const Crew::Job* reporterJob = nullptr;
     for (size_t i = 0; i < c.people.size(); ++i) {
         Pedestrian* p = people.find(c.people[i]);
         if (!working(p))
             continue;
         if (c.jobs[i].stage >= ToMark)
-            reporter = p;
+            reporter = p, reporterJob = &c.jobs[i];
         else
             photog = p;
     }
@@ -437,7 +438,11 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
     // ---- Live shots ----
     if (c.slot != PackUp) {
         c.nextLive -= dt;
-        const bool ready = cameraUp && linked && reporter && near(*reporter, c.reporterSpot, 0.8f);
+        // On the mark; or, someone standing on it (a passer-by stopped there, the crowd pressing in),
+        // as near as they can get after a few seconds trying: the photographer reframes.
+        const bool ready = cameraUp && linked && reporter &&
+                           (near(*reporter, c.reporterSpot, 0.8f) ||
+                            (reporterJob && reporterJob->stage == OnAir && reporterJob->time > 4.0f && near(*reporter, c.reporterSpot, 1.8f)));
         if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
             c.liveTime = 0.0f;
             ++c.liveShots;
@@ -673,8 +678,11 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
             goTo(*p, c.reporterSpot, 1.2f, 0.2f);
             faceTo(*p, c.cameraSpot);
             doing(*p, Pedestrian::Action::Work, motion::Activity::ReportLive);
-            if (!live && j.time > 3.0f)
+            if (!live && j.time > 8.0f) {
+                std::printf("[city] %s %u: the reporter couldn't get on the mark (%.1f m off)\n", crewName(c.kind), c.id,
+                            double(glm::length(flat(p->position) - c.reporterSpot)));
                 next(Writing);
+            }
             break;
         default: break;
         }
