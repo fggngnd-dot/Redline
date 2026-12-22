@@ -118,8 +118,10 @@ float cloudDetailOn(float d, vec3 p, float h, vec4 w, float lod)
 float cloudPocketAt(vec3 p)
 {
     vec3 q = vec3(p.x - uCloudSky.x, p.y - uTime * 1.5, p.z - uCloudSky.y);
-    float n = textureLod(uCloudShape, q / 900.0, 0.0).r * 0.8 + textureLod(uCloudDetail, q / 110.0, 0.0).r * 0.2;
-    return smoothstep(0.57, 0.70, n); // the noise sits mostly in 0.5-0.8: about a third is clear
+    // A third, finer level (38 m) tears the walls' edges into wisps like a cloud's outer skin.
+    float n = textureLod(uCloudShape, q / 900.0, 0.0).r * 0.72 + textureLod(uCloudDetail, q / 110.0, 0.0).r * 0.18
+            + textureLod(uCloudDetail, q / 38.0, 0.0).g * 0.1;
+    return smoothstep(0.55, 0.72, n); // the noise sits mostly in 0.5-0.8: about a third is clear
 }
 
 float cloudScale(vec4 w) { return mix(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
@@ -245,6 +247,9 @@ void main()
 
     vec3 sunDir = normalize(uSunDir);
     float cosA = dot(dir, sunDir);
+    // Is the camera itself in cloud? Then the light all round is the cloud's own (below).
+    float camH; vec4 camW;
+    float camIn = smoothstep(0.0, 0.15, cloudShapeAt(cam, 0.0, camH, camW));
     // Forward-scattering lobe (the silver lining toward the sun) plus a little back-scatter.
     float sunAbove = uCloudSky.z;
     vec3 sun = uSunColor * sunAbove * smoothstep(-0.1, 0.08, sunDir.y);
@@ -311,8 +316,8 @@ void main()
                 float skin = closeBy * (1.0 - smoothstep(0.3, 0.6, d));
                 d *= mix(1.0, pocket * 2.0, skin);
                 float shade = cloudPocketAt(p + sunDir * 60.0);
-                nearSun = mix(1.0, 1.0 - 0.75 * shade, skin);
-                nearSky = mix(1.0, 1.0 - 0.5 * smoothstep(0.5, 1.0, pocket), skin);
+                nearSun = mix(1.0, 1.0 - 0.55 * shade, skin);
+                nearSky = mix(1.0, 1.0 - 0.35 * smoothstep(0.5, 1.0, pocket), skin);
             }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
@@ -354,7 +359,10 @@ void main()
                 glory *= exp(-od * 1.5) * (1.0 - w.a);
                 // At night the city's lights glow on the cloud's underside (orange sodium and white LED).
                 vec3 glow = uCloudGlow.rgb * (1.0 - h) * (1.0 - h);
-                vec3 S = albedo * (sun * (lum + glory) * powder * 0.9 * nearSun + amb * nearSky + glow);
+                // Flying inside a cloud, its light comes from all round (countless bounces): a soft
+                // grey-white, brighter toward the sun and up, darker below; rain cloud stays slate.
+                vec3 inner = (sun * 0.45 + skyTop * 0.6) * (0.8 + 0.2 * cosA + 0.15 * dir.y) * (1.0 - 0.8 * w.a) * camIn * closeBy;
+                vec3 S = albedo * (sun * (lum + glory) * powder * 0.9 * nearSun + amb * nearSky + glow + inner);
                 // Lightning flickering inside a storm.
                 S += vec3(0.75, 0.8, 1.0) * uStorm.w * 5.0 * w.a;
                 float stepT = exp(-sigma * dt);
@@ -369,7 +377,7 @@ void main()
         }
         // A long ray through a far bank can run out of samples inside cloud: rather than leave that
         // cloud see-through, close it off with the last light found there.
-        if (lastWasCloud && budget <= 0.0 && t < t1 && T < 0.9 && T >= 0.01) { L += T * lastS; T = 0.0; }
+        if (budget <= 0.0 && t < t1 && T >= 0.01 && (lastWasCloud ? T < 0.9 : T < 0.5)) { L += T * lastS; T = 0.0; }
     }
     if (front < 0.0) front = min(limit, t1 > t0 ? t1 : limit);
     if (back < 0.0) back = max(front + 1.0, t1 > t0 ? min(t1, limit) : front + 1.0);

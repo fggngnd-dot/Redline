@@ -100,8 +100,9 @@ float cloudDetailOn(float d, float3 p, float h, float4 w, float lod)
 float cloudPocketAt(float3 p)
 {
     float3 q = float3(p.x - gCloudSky.x, p.y - gTime * 1.5, p.z - gCloudSky.y);
-    float n = tCloudShape.SampleLevel(sWrap, q / 900.0, 0).r * 0.8 + tCloudDetail.SampleLevel(sWrap, q / 110.0, 0).r * 0.2;
-    return smoothstep(0.57, 0.70, n);
+    float n = tCloudShape.SampleLevel(sWrap, q / 900.0, 0).r * 0.72 + tCloudDetail.SampleLevel(sWrap, q / 110.0, 0).r * 0.18
+            + tCloudDetail.SampleLevel(sWrap, q / 38.0, 0).g * 0.1;
+    return smoothstep(0.55, 0.72, n);
 }
 
 float cloudScale(float4 w) { return lerp(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
@@ -226,6 +227,8 @@ CloudOut CloudPS(FullscreenOut i)
 
     float3 sunDir = normalize(gSunDir);
     float cosA = dot(dir, sunDir);
+    float camH; float4 camW; // the camera in cloud: lit all round by the cloud itself (see GLCloudShaders.inl)
+    float camIn = smoothstep(0.0, 0.15, cloudShapeAt(cam, 0.0, camH, camW));
     float3 sun = gSunColor * gCloudSky.z * smoothstep(-0.1, 0.08, sunDir.y);
     sun = lerp(sun, dot(sun, float3(0.2126, 0.7152, 0.0722)).xxx, smoothstep(0.25, 0.6, sunDir.y) * 0.75); // white at midday
     float3 skyTop = gSkyZenith * 0.65 + gSkyHorizon * 0.55;
@@ -283,8 +286,8 @@ CloudOut CloudPS(FullscreenOut i)
                 float skin = closeBy * (1.0 - smoothstep(0.3, 0.6, d));
                 d *= lerp(1.0, pocket * 2.0, skin);
                 float shade = cloudPocketAt(p + sunDir * 60.0);
-                nearSun = lerp(1.0, 1.0 - 0.75 * shade, skin);
-                nearSky = lerp(1.0, 1.0 - 0.5 * smoothstep(0.5, 1.0, pocket), skin);
+                nearSun = lerp(1.0, 1.0 - 0.55 * shade, skin);
+                nearSky = lerp(1.0, 1.0 - 0.35 * smoothstep(0.5, 1.0, pocket), skin);
             }
             if (d > 0.002) {
                 float sigma = d * kExtinction;
@@ -316,7 +319,8 @@ CloudOut CloudPS(FullscreenOut i)
                              + float3(1.0, 0.95, 0.9) * exp(-pow((anti - 0.70) / 0.035, 2.0)) * 0.35;
                 glory *= exp(-od * 1.5) * (1.0 - w.a);
                 float3 glow = gCloudGlow.rgb * (1.0 - h) * (1.0 - h);
-                float3 S = albedo * (sun * (lum + glory) * powder * 0.9 * nearSun + amb * nearSky + glow);
+                float3 inner = (sun * 0.45 + skyTop * 0.6) * (0.8 + 0.2 * cosA + 0.15 * dir.y) * (1.0 - 0.8 * w.a) * camIn * closeBy; // in-cloud light all round
+                float3 S = albedo * (sun * (lum + glory) * powder * 0.9 * nearSun + amb * nearSky + glow + inner);
                 S += float3(0.75, 0.8, 1.0) * gStorm.w * 5.0 * w.a;
                 float stepT = exp(-sigma * dt);
                 L += T * S * (1.0 - stepT);
@@ -330,7 +334,7 @@ CloudOut CloudPS(FullscreenOut i)
         }
         // A long ray through a far bank can run out of samples inside cloud: rather than leave that
         // cloud see-through, close it off with the last light found there.
-        if (lastWasCloud && budget <= 0.0 && t < t1 && T < 0.9 && T >= 0.01) { L += T * lastS; T = 0.0; }
+        if (budget <= 0.0 && t < t1 && T >= 0.01 && (lastWasCloud ? T < 0.9 : T < 0.5)) { L += T * lastS; T = 0.0; }
     }
     if (front < 0.0) front = min(limit, t1 > t0 ? t1 : limit);
     if (back < 0.0) back = max(front + 1.0, t1 > t0 ? min(t1, limit) : front + 1.0);
