@@ -213,6 +213,9 @@ public:
     // --- Starting fights (the street does this by itself; the dev menu and tests call these) ---
     // Two strangers near `near` start arguing, then trade blows. True if found.
     bool startStreetFight(PedestrianSystem& peds, const glm::vec3& near, float minDist = 0.0f, float radius = 40.0f);
+    // Two people who know each other (a feud: memory/Feuds.h) square up and trade blows.
+    // What they say is up to the caller. False if either can't fight right now.
+    bool startFeudFight(Pedestrian& a, Pedestrian& b);
     // Everyone (up to `count`) near `near` piles into a brawl; some go for the player.
     int startBrawl(PedestrianSystem& peds, const glm::vec3& near, int count, float radius = 25.0f);
     // Someone near `near` picks a fight with the player (weapon: combat::WeaponId, 0 = fists).

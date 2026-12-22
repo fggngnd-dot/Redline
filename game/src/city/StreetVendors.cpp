@@ -466,6 +466,7 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
     }
     Pedestrian* p = people.find(c.people.front());
     Crew::Job& j = c.jobs.front();
+    c.cartInHand = false; // (until they're pushing it again, below)
     if (!working(p)) {
         c.selling = false; // (running, or down: the line breaks up)
         return;
@@ -474,10 +475,15 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
     const glm::vec2 pos = flat(p->position);
     const bool pushing = hasCart(c.vendor) && c.vendor != VendorKind::TamaleMan;
     // The cart (or cooler) goes ahead of whoever's pushing it.
+    // It goes the way they're walking: their body turns a beat behind their feet (a sidestep, a
+    // shove from the crowd, the turn at a corner), and the cart mustn't swing out sideways or
+    // end up behind them while it does.
     auto pushCart = [&](float reach) {
-        const glm::vec2 f = forwardOf(p->yaw);
-        c.cartAt = pos + f * reach;
-        c.cartYaw = p->yaw;
+        const glm::vec2 v = p->velocity;
+        const float yaw = glm::length(v) > 0.3f ? std::atan2(v.x, v.y) : p->yaw;
+        c.cartAt = pos + forwardOf(yaw) * reach;
+        c.cartYaw = yaw;
+        c.cartInHand = true;
     };
     auto walkTo = [&](glm::vec2 goal, float speed) {
         // Knocked off it (a scare, a shove, a car): back to the handle before going on, the
@@ -485,6 +491,7 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
         const float reach = c.vendor == VendorKind::TamaleMan ? 0.42f : 1.05f;
         const glm::vec2 handle = c.cartAt - forwardOf(c.cartYaw) * reach;
         if (glm::length(handle - pos) > 1.2f) {
+            c.cartInHand = false;
             goTo(*p, handle, std::min(speed, 1.2f), 0.3f);
             p->orders.hasFace = false;
             doing(*p, Pedestrian::Action::None);

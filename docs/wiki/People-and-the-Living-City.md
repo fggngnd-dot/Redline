@@ -37,6 +37,19 @@ acted out by real people, trucks and cars.
 - **A calendar** (`life/Calendar.h`) of games, festivals and events that draw crowds outdoors.
 - **Memory** (`memory/`): people Teo has actually met remember him, and word gets round to the people
   they live and work with, adding up to his standing in each district.
+- **Family, friends and revenge** (`memory/Ties.h`, `memory/Revenge.h`): everyone has a household,
+  relatives elsewhere, friends, workmates and neighbours. Hurt or kill someone and they hear about it.
+  Some shun Teo, shops refuse to serve him, and the angriest come after him on foot. Street memorials
+  with candles and flowers go up where people died, and family hold a vigil the evening after.
+- **Lives that move on** (`life/Changes.h`): the dead stay dead and are buried at the nearest church
+  5 to 8 days later, with family and friends outside. The frightened leave town. Over the weeks people
+  move house, change jobs, retire and have babies.
+- **Their own feuds** (`memory/Feuds.h`): about 1 in 10 residents is at odds with someone they know.
+  Neighbours fall out over noise, parking spots and dogs, exes and old friends over money, families
+  over family, workmates over work. When two of them meet in the street, one walks over and they have
+  it out (subtitled), and a bad feud comes to fists. They don't clash twice in a day, feuds cool over
+  days, and after a fight or two some let it go. Dev menu (**~**, WORLD): *Feuds round here*,
+  *Start an argument here*, *Start a feud fight here*.
 
 ## City services
 
@@ -49,4 +62,4 @@ No floating icons or caution symbols over people: awareness is a glow at the scr
 [[Police, Crime and Combat|Police-Crime-and-Combat]]).
 
 Checks: `RedlineTrafficChecks`, `RedlineAmbientChecks`, `RedlineLifeChecks`, `RedlineMemoryChecks`,
-`RedlineCityServicesChecks`, `RedlineEraChecks`.
+`RedlineRevengeChecks`, `RedlineLifeChangesChecks`, `RedlineFeudChecks`, `RedlineCityServicesChecks`, `RedlineEraChecks`.
