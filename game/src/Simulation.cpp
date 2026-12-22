@@ -14,6 +14,7 @@
 #include "memory/Revenge.h"
 #include "memory/Ties.h"
 #include "investigation/Cases.h"
+#include <redline/Profiler.h>
 #include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "timetravel/Era.h"

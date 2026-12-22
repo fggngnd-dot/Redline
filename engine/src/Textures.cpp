@@ -358,7 +358,7 @@ cache::Key layerKey(const TextureLayerDesc& d, uint32_t size, uint32_t mips)
 
 } // namespace
 
-TextureSetData TextureLibrary::build(uint32_t size) const
+TextureSetData TextureLibrary::build(uint32_t size, const ElsewhereProbe& elsewhere) const
 {
     TextureSetData out;
     size = std::clamp(size, 64u, 4096u);
@@ -379,6 +379,9 @@ TextureSetData TextureLibrary::build(uint32_t size) const
     out.normal.resize(bc5 * out.layerCount);
     out.arm.resize(bc1 * out.layerCount);
     out.params.resize(out.layerCount);
+    out.cacheIds.resize(out.layerCount);
+    out.loadedElsewhere.assign(out.layerCount, 0);
+    std::atomic<uint32_t> elsewhereCount{0};
 
     std::atomic<size_t> next{0};
     std::mutex logMutex;
@@ -395,12 +398,20 @@ TextureSetData TextureLibrary::build(uint32_t size) const
             // Built before (same files, same size)? Read it back: the slow
             // part of start-up (decoding and compressing) is skipped.
             const cache::Key key = layerKey(d, size, out.mipCount);
+            const std::string id = key.hex();
+            if (elsewhere && cache::enabled() && elsewhere(id)) {
+                out.cacheIds[i] = id;
+                out.loadedElsewhere[i] = 1;
+                ++elsewhereCount;
+                continue;
+            }
             {
                 std::vector<uint8_t> cached;
                 if (cache::load("textures", key, cached) && cached.size() == bc1 * 2 + bc5) {
                     std::memcpy(out.albedo.data() + bc1 * i, cached.data(), bc1);
                     std::memcpy(out.normal.data() + bc5 * i, cached.data() + bc1, bc5);
                     std::memcpy(out.arm.data() + bc1 * i, cached.data() + bc1 + bc5, bc1);
+                    out.cacheIds[i] = id;
                     continue;
                 }
             }
@@ -445,6 +456,8 @@ TextureSetData TextureLibrary::build(uint32_t size) const
             encodeChain(std::move(albedo), size, out.mipCount, Codec::BC1, true, false, out.albedo.data() + bc1 * i);
             encodeChain(std::move(normal), size, out.mipCount, Codec::BC5, false, true, out.normal.data() + bc5 * i);
             encodeChain(std::move(arm), size, out.mipCount, Codec::BC1, false, false, out.arm.data() + bc1 * i);
+            if (ok)
+                out.cacheIds[i] = id;
             if (ok && cache::enabled()) {
                 // (A set with missing files isn't kept: it'll be built properly once they arrive.)
                 std::vector<uint8_t> entry(bc1 * 2 + bc5);
@@ -468,8 +481,9 @@ TextureSetData TextureLibrary::build(uint32_t size) const
         const cache::Counters after = cache::counters("textures");
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         char line[200];
-        std::snprintf(line, sizeof line, "Texture cache: %u of %u sets read back, %u built and saved (%.1f s, %u threads)",
-                      after.hits - before.hits, out.layerCount, after.stored - before.stored, secs, threads);
+        std::snprintf(line, sizeof line,
+                      "Texture cache: %u of %u sets read back, %u left to the renderer's own cache, %u built and saved (%.1f s, %u threads)",
+                      after.hits - before.hits, out.layerCount, elsewhereCount.load(), after.stored - before.stored, secs, threads);
         log::info(line);
     }
 
