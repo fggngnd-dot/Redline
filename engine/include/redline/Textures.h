@@ -53,6 +53,8 @@ struct TextureSetData {
     uint32_t size = 0;      // width = height of mip 0, a power of two
     uint32_t mipCount = 0;  // down to 4x4
     uint32_t layerCount = 0;
+    // Empty layers after those, for sets loaded while playing (Renderer::updateTextureLayer).
+    uint32_t spareLayers = 0;
     // Compressed pixels, layer after layer, each layer's mips largest first.
     std::vector<uint8_t> albedo; // BC1 (colour; stored as sRGB values)
     std::vector<uint8_t> normal; // BC5 (x, y; z is rebuilt in the shader)
@@ -78,7 +80,14 @@ public:
     // Loads every image, scales it to `size` x `size`, makes mipmaps and
     // compresses them, on several threads. Missing files are reported once
     // and replaced by flat stand-ins, so a missing download never stops the game.
-    TextureSetData build(uint32_t size) const;
+    // `spareLayers`: empty layers kept free after them (as many as fit under kMaxLayers).
+    TextureSetData build(uint32_t size, uint32_t spareLayers = 0) const;
+
+    // One set on its own, loaded and compressed (or read back from the disk
+    // cache) exactly as build() would: for sets that come and go while playing.
+    // `size` must be the size build() made. Safe on any thread. False if a file
+    // it names is missing (a flat stand-in is used).
+    static bool buildOne(const TextureLayerDesc& desc, uint32_t size, TextureSetData& out);
 
 private:
     std::vector<TextureLayerDesc> m_layers;

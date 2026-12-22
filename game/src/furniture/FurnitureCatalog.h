@@ -1,0 +1,84 @@
+#pragma once
+// The hand-built furniture catalogue: every piece modelled for Redline in
+// Blender (assets/furniture/<group>/<piece>/), with its detail levels, its
+// moving parts (doors, drawers, lids), the boxes it is solid in, its seats
+// and its colour and wood variants. Read from disk once; nothing here draws
+// or loads a model (FurnitureStream.h does), so the catalogue can be as long
+// as we like. The format: docs/FURNITURE.md.
+
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+#include <string>
+#include <vector>
+
+namespace sandbox::furniture {
+
+// A part that moves by itself: its node's name, and how.
+struct MovingPart {
+    enum class Kind { Hinge, Slide };
+    std::string node;
+    Kind kind = Kind::Hinge;
+    glm::vec3 pivot{0.0f};            // hinge: a point on the axis (metres, the piece's own space)
+    glm::vec3 axis{0.0f, 1.0f, 0.0f}; // hinge: the axis; slide: the way it travels (unit)
+    float closed = 0.0f, open = 0.0f; // hinge: radians; slide: metres (closed = 0)
+
+    // Where the part goes when it is `t` open (0 shut .. 1 wide open): p -> rotation * p + offset.
+    void pose(float t, glm::mat3& rotation, glm::vec3& offset) const;
+};
+
+struct SolidBox {
+    glm::vec3 centre{0.0f}, half{0.1f};
+};
+
+struct Seat {
+    glm::vec3 position{0.0f}; // on the seat's surface
+    float yaw = 0.0f;         // radians, the way someone sitting faces (0 = +Z)
+};
+
+struct SoftPart {
+    std::string node;
+    float press = 0.05f; // how far it gives under someone (metres)
+};
+
+// One material changed by a variant: a new tint, or a shared texture set instead of its own.
+struct MaterialSwap {
+    std::string material;
+    bool tinted = false;
+    glm::vec3 tint{1.0f};  // linear
+    std::string sharedSet; // a folder under furniture/_shared, or empty
+};
+struct Variant {
+    std::string name;
+    std::vector<MaterialSwap> swaps;
+};
+
+struct Piece {
+    std::string id;     // "chesterfield_sofa": unique
+    std::string group;  // "seating"
+    std::string folder; // full path, no trailing slash
+    std::string gltf;   // full path
+    std::string shared; // full path of the _shared folder
+    std::vector<MovingPart> moving;
+    std::vector<SolidBox> boxes;
+    std::vector<Seat> seats;
+    std::vector<SoftPart> soft;
+    std::vector<Variant> variants; // besides the one as modelled
+};
+
+// Reads one piece's <piece>.parts.txt. Bad lines are left out and named in `problems`.
+void readParts(const std::string& text, Piece& out, std::vector<std::string>& problems);
+
+// Every piece under `root` (assets/furniture), sorted by group, then name.
+// Folders starting with "_" are not pieces. Empty if the folder doesn't exist.
+std::vector<Piece> scanCatalogue(const std::string& root);
+
+// What a node of a piece's file is, from its name.
+struct NodeRole {
+    enum class Surface { Solid, Glass, Glow };
+    int lod = -1;     // 0..2: only in that detail level; -1: in all of them
+    Surface surface = Surface::Solid;
+    std::string base; // the name without its _LODn ending
+};
+NodeRole nodeRole(const std::string& node);
+
+} // namespace sandbox::furniture

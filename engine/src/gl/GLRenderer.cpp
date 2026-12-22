@@ -467,8 +467,8 @@ void GLRenderer::setTextures(const TextureSetData& tex)
         for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
             const GLsizei s = GLsizei(std::max(tex.size >> mip, 1u));
             const size_t bytes = TextureSetData::mipBytes(tex.size, mip, blockBytes[i]);
-            glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, GLint(mip), formats[i], s, s, GLsizei(tex.layerCount), 0,
-                                   GLsizei(bytes * tex.layerCount), nullptr);
+            glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, GLint(mip), formats[i], s, s, GLsizei(tex.layerCount + tex.spareLayers), 0,
+                                   GLsizei(bytes * (tex.layerCount + tex.spareLayers)), nullptr);
             for (uint32_t layer = 0; layer < tex.layerCount; ++layer)
                 glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, GLint(mip), 0, 0, GLint(layer), s, s, 1, formats[i],
                                           GLsizei(bytes), sources[i]->data() + layerBytes * layer + mipOffset);
@@ -482,15 +482,43 @@ void GLRenderer::setTextures(const TextureSetData& tex)
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY, 8.0f);
         glGetError(); // anisotropy is an extension on some drivers: ignore if it's missing
-        m_textureBytes += layerBytes * tex.layerCount;
+        m_textureBytes += layerBytes * (tex.layerCount + tex.spareLayers);
     }
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     for (const TextureLayerParams& p : tex.params)
         m_layerParams.emplace_back(p.uvScale, p.normalStrength, p.roughness, p.metalness);
+    m_layerParams.resize(tex.layerCount + tex.spareLayers, glm::vec4(1.0f));
+    m_layerSize = tex.size;
+    m_layerMips = tex.mipCount;
     char msg[128];
     std::snprintf(msg, sizeof msg, "Textures: %u sets at %ux%u, %.0f MB of video memory", tex.layerCount, tex.size,
                   tex.size, double(m_textureBytes) / (1024.0 * 1024.0));
     log::info(msg);
+}
+
+bool GLRenderer::updateTextureLayer(uint32_t layer, const TextureSetData& one)
+{
+    if (!m_surfaceTextures[0] || one.layerCount != 1 || one.size != m_layerSize || one.mipCount != m_layerMips ||
+        layer >= m_layerParams.size())
+        return false;
+    const GLenum formats[3] = {GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_COMPRESSED_RG_RGTC2, GL_COMPRESSED_RGB_S3TC_DXT1_EXT};
+    const std::vector<uint8_t>* sources[3] = {&one.albedo, &one.normal, &one.arm};
+    const uint32_t blockBytes[3] = {8, 16, 8};
+    for (int i = 0; i < 3; ++i) {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[i]);
+        size_t offset = 0;
+        for (uint32_t mip = 0; mip < one.mipCount; ++mip) {
+            const GLsizei s = GLsizei(std::max(one.size >> mip, 1u));
+            const size_t bytes = TextureSetData::mipBytes(one.size, mip, blockBytes[i]);
+            glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, GLint(mip), 0, 0, GLint(layer), s, s, 1, formats[i],
+                                      GLsizei(bytes), sources[i]->data() + offset);
+            offset += bytes;
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    const TextureLayerParams& p = one.params[0];
+    m_layerParams[layer] = {p.uvScale, p.normalStrength, p.roughness, p.metalness};
+    return true;
 }
 
 GLRenderer::~GLRenderer()

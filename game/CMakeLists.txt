@@ -1,6 +1,12 @@
 # The game's code (the world, people, cars, traffic...) as a library, so the
 # headless checks in tests/ can run the same simulation without a window.
 add_library(RedlineGame STATIC
+    src/furniture/FurnitureCatalog.cpp
+    src/furniture/FurnitureCatalog.h
+    src/furniture/FurnitureRoom.cpp
+    src/furniture/FurnitureRoom.h
+    src/furniture/FurnitureStream.cpp
+    src/furniture/FurnitureStream.h
     src/HumanBody.cpp
     src/HumanBody.h
     # Story: missions from data files, the story's flags, saving and loading

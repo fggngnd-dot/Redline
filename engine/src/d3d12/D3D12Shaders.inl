@@ -1688,6 +1688,62 @@ float3 indoorLight(float3 rel)
     return light;
 }
 
+// The box of the room a point is in, from the point; a middling room round it if it isn't in a known one.
+void roomAround(float3 rel, out float3 lo, out float3 hi)
+{
+    lo = float3(-2.6, -1.0, -2.2);
+    hi = float3(2.6, 1.8, 2.2);
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k)
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            lo = gIndoorMin[k].xyz - rel;
+            hi = gIndoorMax[k].xyz - rel;
+            break;
+        }
+}
+
+// What a surface inside a room mirrors: the room itself. The ray is traced to
+// the room's box (`lo`/`hi` from the point: its real walls, so the picture
+// slides over a table top as you walk past), and the walls, floor and ceiling
+// are painted in: rows of light panels overhead, walls brighter near the
+// ceiling, one side a tall window. `rough` blurs it all together. 1 = the room's light.
+float3 roomReflection(float3 R, float rough, float3 lo, float3 hi)
+{
+    float3 inv = 1.0 / (abs(R) + 1e-4);
+    float3 t3 = float3(R.x > 0.0 ? hi.x : -lo.x, R.y > 0.0 ? hi.y : -lo.y, R.z > 0.0 ? hi.z : -lo.z);
+    t3 = max(t3, float3(0.02, 0.02, 0.02)) * inv;
+    float t = min(t3.x, min(t3.y, t3.z));
+    float3 q = R * t;                                       // where it lands, from the point
+    float soft = 0.04 + rough * (0.25 + 0.5 * min(t, 4.0)); // the blur's reach there, metres
+    float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
+    // Walls, floor, ceiling, running into each other as the blur grows.
+    float3 wall = lerp(float3(0.24, 0.21, 0.18), float3(0.62, 0.59, 0.55), high);
+    float3 c = wall;
+    float edge = 0.02 + rough * 0.35;
+    c = lerp(c, float3(0.20, 0.155, 0.12), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = lerp(c, float3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
+    // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
+    if (R.y > 0.0) {
+        float up = hi.y * inv.y;
+        float2 p = R.xz * up - (lo.xz + hi.xz) * 0.5;
+        float2 g = abs(p - floor(p / 2.4 + 0.5) * 2.4) - 0.3;
+        float d = max(g.x, g.y);
+        float cover = (1.0 - smoothstep(-soft, soft, d)) * 0.7 / (0.7 + soft * soft * 6.0);
+        float inside = up <= min(t3.x, t3.z) * 1.02 ? 1.0 : 0.0;
+        c += float3(1.0, 0.95, 0.86) * 7.0 * cover * inside;
+        c += float3(1.0, 0.95, 0.86) * 0.45 * rough * R.y; // very rough: just "bright above"
+    }
+    // The window side: 1.4 m wide, 0.9 to 2.2 m up, on the +X wall.
+    if (R.x > 0.0) {
+        float3 w = R * (max(hi.x, 0.02) * inv.x);
+        float2 g = abs(float2(w.z - (lo.z + hi.z) * 0.5, w.y - lo.y - 1.55)) - float2(0.7, 0.65);
+        float d = max(g.x, g.y);
+        float bars = smoothstep(0.015, 0.03 + soft, abs(w.z - (lo.z + hi.z) * 0.5));
+        c += float3(0.78, 0.88, 1.0) * 2.6 * (1.0 - smoothstep(-soft, soft, d)) * lerp(bars, 1.0, clamp(rough * 2.0, 0.0, 1.0)) / (1.0 + soft * soft * 3.0);
+    }
+    return c;
+}
+
 LitOut LitPS(LitVSOut i)
 {
     float4 drawParams = i.params; // this instance's MeshInstance::params
@@ -1744,6 +1800,7 @@ LitOut LitPS(LitVSOut i)
     // fresh blood, a swim), in place of the street's.
     bool ownWet = i.ownWet > 0.001;
     if (ownWet) wet = saturate((i.ownWet - 0.002) / 0.998);
+    else if (i.mat == MAT_INTERIOR || any(indoorLight(i.rel) > 0.0)) wet = 0.0; // the rain stays outside
     // Tattoo ink sits in the skin: lit as skin.
     bool skinLit = i.mat == MAT_SKIN || (i.mat == MAT_DECAL && ownWet);
 
@@ -2791,18 +2848,25 @@ LitOut LitPS(LitVSOut i)
     }
     float3 color;
     float3 ambientPart = 0.0;
-    float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) : indoorLight(i.rel);
+    float3 roomLight = indoorLight(i.rel); // a known room: its own light, whatever stands in it
+    if (i.mat == MAT_INTERIOR && !any(roomLight > 0.0)) roomLight = float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid);
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
-        float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
+        float lightAmount = 0.75 + 0.55 * up - 0.35 * down + 0.16 * N.x + 0.07 * N.z; // a little stronger from the window side
         float3 Lc = normalize(float3(0.2, 1.0, 0.3));
         float3 H = normalize(Lc + V);
         float NdotL = saturate(dot(N, Lc));
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
-        color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
-        ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        // The room in its shine: a glint on lacquer and leather, and all there is to see of bare metal.
+        float3 roomLo, roomHi;
+        roomAround(i.rel, roomLo, roomHi);
+        float2 roomBrdf = envBRDF(NdotV, roughness);
+        float3 shine = roomReflection(reflect(-V, N), roughness, roomLo, roomHi) * (f0 * roomBrdf.x + roomBrdf.y);
+        shine *= saturate(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao); // creases don't gleam (Lagarde 2014)
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive;
+        ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (i.mat == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
             color *= v;
@@ -3028,13 +3092,25 @@ constexpr const char* kPost = R"HLSL(
 // pass): rays over the hemisphere march the screen and pick up the lit
 // colour of what they hit; the ambient target (t7 = albedo x sky light)
 // divided by the lit shader's hemisphere term gives the albedo.
-float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
+// Indoors the ambient target holds the room's light instead of the sky's (LitPS): dividing by the sky
+// there made every surface shine back several times what it got, most of all at night.
+float3 roomLightAt(float3 rel)
+{
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k)
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz))
+            return gIndoorLight[k].rgb;
+    return 0.0;
+}
+float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw, float3 room)
 {
     float dist = length(rel);
     if (dist > 90.0 || gBounce.x <= 0.0)
         return 0.0;
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
-    float3 albedo = ambientRaw / max(hemi, 1e-4);
+    bool indoors = any(room > 0.0);
+    if (indoors) hemi = room;
+    float3 albedo = min(ambientRaw / max(hemi, 1e-4), 0.9);
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
@@ -3064,7 +3140,8 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             }
         }
     }
-    return albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+    // (a room's own light already counts some of its bounces)
+    return albedo * gathered * 0.25 * gBounce.x * (indoors ? 0.45 : 1.0) * (1.0 - smoothstep(60.0, 90.0, dist));
 }
 
 // Contact shadows (look step 7): a short march toward the sun in screen
@@ -3117,8 +3194,9 @@ float4 CompositeScene(FullscreenOut i)
         float3 rel = relFromDepth(i.uv, depth);
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
-        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
-        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
+        float3 room = roomLightAt(rel);
+        if (!any(room > 0.0)) color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
+        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, room);
     }
     float4 surf = tSrc2.Load(px);
     float weight = surf.w;

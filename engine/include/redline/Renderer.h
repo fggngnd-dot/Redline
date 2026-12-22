@@ -609,6 +609,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // Fills one layer (a spare one: TextureSetData::spareLayers) with a set from
+    // TextureLibrary::buildOne, between frames, without stopping the graphics
+    // card. Nothing drawn from now on may still use what the layer held before.
+    // False if the layer or the set's size doesn't fit the arrays.
+    virtual bool updateTextureLayer(uint32_t layer, const TextureSetData& one) = 0;
 
     // 2D on top of everything: triangles (three vertices each), drawn in
     // order with alpha blending after the frame is finished. The caller

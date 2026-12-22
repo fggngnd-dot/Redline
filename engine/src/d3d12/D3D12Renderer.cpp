@@ -2280,6 +2280,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     for (auto& t : m_surfaceTextures)
         t.Reset();
     m_layerParams = tex.params;
+    m_layerParams.resize(tex.layerCount + tex.spareLayers);
     m_textureBytes = 0;
     fillTablesWithNulls();
     writeOverlayView();
@@ -2302,7 +2303,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         d.Width = tex.size;
         d.Height = tex.size;
-        d.DepthOrArraySize = UINT16(tex.layerCount);
+        d.DepthOrArraySize = UINT16(tex.layerCount + tex.spareLayers);
         d.MipLevels = UINT16(tex.mipCount);
         d.Format = formats[i];
         d.SampleDesc.Count = 1;
@@ -2363,13 +2364,87 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         m_uploadList->ResourceBarrier(1, &b);
         m_frames[m_frameIndex].staging.push_back(std::move(staging));
         flushUploads(); // one array at a time keeps the temporary memory small
-        m_textureBytes += size_t(total);
+        m_textureBytes += tex.layerBytes(blockBytes[i]) * (tex.layerCount + tex.spareLayers);
     }
     writeSurfaceTextureViews();
     char msg[128];
     std::snprintf(msg, sizeof msg, "Textures: %u sets at %ux%u, %.0f MB of video memory", tex.layerCount, tex.size,
                   tex.size, double(m_textureBytes) / (1024.0 * 1024.0));
     log::info(msg);
+}
+
+bool D3D12Renderer::updateTextureLayer(uint32_t layer, const TextureSetData& one)
+{
+    if (!m_surfaceTextures[0] || one.layerCount != 1 || layer >= m_layerParams.size())
+        return false;
+    const D3D12_RESOURCE_DESC have = m_surfaceTextures[0]->GetDesc();
+    if (have.Width != one.size || have.MipLevels != one.mipCount)
+        return false;
+    const std::vector<uint8_t>* sources[3] = {&one.albedo, &one.normal, &one.arm};
+    const uint32_t blockBytes[3] = {8, 16, 8};
+    const UINT first = layer * one.mipCount;
+    // All three maps' mips go through one upload buffer.
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(size_t(one.mipCount) * 3);
+    std::vector<UINT> rows(footprints.size());
+    std::vector<UINT64> rowBytes(footprints.size());
+    UINT64 total = 0;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const D3D12_RESOURCE_DESC d = m_surfaceTextures[i]->GetDesc();
+        const size_t at = size_t(i) * one.mipCount;
+        UINT64 bytes = 0;
+        m_device->GetCopyableFootprints(&d, first, one.mipCount, total, &footprints[at], &rows[at], &rowBytes[at], &bytes);
+        total = (total + bytes + 511) & ~UINT64(511); // each copy's start must be 512-aligned
+    }
+    ComPtr<ID3D12Resource> staging;
+    const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+    const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+    if (FAILED(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                 IID_PPV_ARGS(&staging))))
+        return false;
+    uint8_t* mapped = nullptr;
+    const D3D12_RANGE noRead{0, 0};
+    check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture layer's upload buffer");
+    for (uint32_t i = 0; i < 3; ++i) {
+        size_t offset = 0;
+        for (uint32_t mip = 0; mip < one.mipCount; ++mip) {
+            const size_t s = size_t(i) * one.mipCount + mip;
+            const size_t srcRow = size_t(std::max(one.size >> mip, 4u) / 4) * blockBytes[i];
+            for (UINT r = 0; r < rows[s]; ++r)
+                std::memcpy(mapped + footprints[s].Offset + size_t(r) * footprints[s].Footprint.RowPitch,
+                            sources[i]->data() + offset + size_t(r) * srcRow, std::min<size_t>(srcRow, size_t(rowBytes[s])));
+            offset += TextureSetData::mipBytes(one.size, mip, blockBytes[i]);
+        }
+    }
+    staging->Unmap(0, nullptr);
+
+    // On the frame's own upload list, like a mesh: earlier frames (same queue) are
+    // done with the layer before the copy starts, and this frame sees it filled.
+    openUploadList();
+    std::vector<D3D12_RESOURCE_BARRIER> barriers(footprints.size());
+    for (size_t s = 0; s < footprints.size(); ++s) {
+        barriers[s].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barriers[s].Transition.pResource = m_surfaceTextures[s / one.mipCount].Get();
+        barriers[s].Transition.Subresource = first + UINT(s % one.mipCount);
+        barriers[s].Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        barriers[s].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    }
+    m_uploadList->ResourceBarrier(UINT(barriers.size()), barriers.data());
+    for (size_t s = 0; s < footprints.size(); ++s) {
+        D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+        dst.pResource = barriers[s].Transition.pResource;
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.SubresourceIndex = barriers[s].Transition.Subresource;
+        src.pResource = staging.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint = footprints[s];
+        m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        std::swap(barriers[s].Transition.StateBefore, barriers[s].Transition.StateAfter);
+    }
+    m_uploadList->ResourceBarrier(UINT(barriers.size()), barriers.data());
+    m_frames[m_frameIndex].staging.push_back(std::move(staging));
+    m_pendingUploadBytes += size_t(total);
+    m_layerParams[layer] = one.params[0];
+    return true;
 }
 
 // ---------------------------------------------------------------------------

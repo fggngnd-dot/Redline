@@ -113,6 +113,7 @@
 #include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
+#include "furniture/FurnitureRoom.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
@@ -449,6 +450,14 @@ bool writeRadioDemo(const std::string& path)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
+//   --furniture-room NAME      the hand-built furniture in a test room: a group, one piece (all its variants), all, or empty
+//   --furniture-copies N       ... N of each       --furniture-open T   ... doors and drawers open (0..1)
+//   --furniture-view A H Z     ... seen A degrees round from the front, H m up, Z = distance (1 fits it all)
+//   --furniture-folder PATH    ... read from this folder instead of assets/furniture
+//   --place-room N             stand the camera in a corner of place N's largest room
+//   --indoor-key K             how bright rooms settle (default 0.24; the street at noon is 0.4)
+//   --furniture-shoot FOLDER   photograph each piece of --furniture-room from all round, log its GPU time, then quit
+//   --hidden                   no window on the screen (for pictures and tests)
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
@@ -757,6 +766,15 @@ struct Options {
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
+    std::string furnitureRoom;  // --furniture-room NAME: the catalogue's test room
+    int furnitureCopies = 1;    // --furniture-copies N
+    float furnitureOpen = 0.0f; // --furniture-open T
+    float furnitureView[3] = {25.0f, 1.5f, 1.0f}; // --furniture-view ANGLE HEIGHT ZOOM
+    std::string furnitureFolder; // --furniture-folder PATH: look there instead of assets/furniture
+    int placeRoom = -1;         // --place-room N
+    float indoorKey = 0.24f;    // --indoor-key K
+    std::string furnitureShoot; // --furniture-shoot FOLDER: photograph each piece there, then quit
+    bool hiddenWindow = false;   // --hidden: no window on the screen (pictures, tests)
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1430,6 +1448,32 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         matched = true;
+        if (!std::strcmp(argv[i], "--furniture-room") && i + 1 < argc) {
+            o.furnitureRoom = argv[++i];
+        } else if (!std::strcmp(argv[i], "--furniture-copies") && i + 1 < argc) {
+            o.furnitureCopies = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--furniture-open") && i + 1 < argc) {
+            o.furnitureOpen = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--furniture-view") && i + 3 < argc) {
+            for (float& v : o.furnitureView)
+                v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--furniture-folder") && i + 1 < argc) {
+            o.furnitureFolder = argv[++i];
+        } else if (!std::strcmp(argv[i], "--place-room") && i + 1 < argc) {
+            o.placeRoom = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--indoor-key") && i + 1 < argc) {
+            o.indoorKey = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--furniture-shoot") && i + 1 < argc) {
+            o.furnitureShoot = argv[++i];
+            o.frames = 1000000; // a test run: fixed steps; the shoot itself ends it
+        } else if (!std::strcmp(argv[i], "--hidden")) {
+            o.hiddenWindow = true;
+        } else {
+            matched = false;
+        }
+        if (matched)
+            continue;
+        matched = true;
         if (!std::strcmp(argv[i], "--weather") && i + 1 < argc) {
             o.weather = argv[++i];
         } else if (!std::strcmp(argv[i], "--storm-here")) {
@@ -2059,7 +2103,7 @@ int run(int argc, char** argv, bool timeTravel)
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
-    redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
+    redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync, .visible = !opt.hiddenWindow}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     const char* apiName = redline::graphicsApiName(renderer.api());
@@ -2124,10 +2168,19 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    // The hand-built furniture catalogue: nothing is loaded until it's drawn. Its textures go in spare layers.
+    sandbox::furniture::FurnitureStream furnitureStream(sandbox::furniture::scanCatalogue(
+        opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder));
+    auto putTextures = [&](uint32_t size) {
+        const redline::TextureSetData sets =
+            textureLibrary.build(size, furnitureStream.pieces().empty() ? 0u : sandbox::furniture::FurnitureStream::kLayers);
+        renderer.setTextures(sets);
+        furnitureStream.useLayers(sets.layerCount, sets.spareLayers, sets.size);
+    };
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
-        renderer.setTextures(textureLibrary.build(size));
+        putTextures(size);
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -3188,10 +3241,10 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
             if (appliedTextures >= 0) {
                 const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px));
+                putTextures(px);
                 redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality))));
+                putTextures(uint32_t(textureSizeFor(settings.textureQuality)));
             }
             appliedTextures = settings.textureQuality;
         }
@@ -4768,6 +4821,36 @@ int run(int argc, char** argv, bool timeTravel)
             sim.spawnPlayerInCar(model, at, yaw);
         flying = false;
     }
+    std::unique_ptr<sandbox::furniture::FurnitureRoom> furnitureRoom;
+    if (opt.placeRoom >= 0 && opt.placeRoom < sandbox::kPlaceCount) {
+        const redline::Bounds* best = nullptr;
+        for (const redline::Bounds& r : places->places()[size_t(opt.placeRoom)].design.rooms) {
+            const auto floor = [](const redline::Bounds& b) { return (b.max.x - b.min.x) * (b.max.z - b.min.z); };
+            if (!best || floor(r) > floor(*best))
+                best = &r;
+        }
+        if (best) {
+            flying = true;
+            camera.position = {best->min.x + 0.5f, best->min.y + 1.6f, best->min.z + 0.5f};
+            camera.lookAt({best->max.x, best->min.y + 0.7f, best->max.z});
+        }
+    }
+    std::unique_ptr<sandbox::furniture::FurnitureShoot> furnitureShoot;
+    const glm::vec3 furnitureAt = sim.player().feet() + glm::vec3(0.0f, 420.0f, 0.0f);
+    constexpr long kShootStart = 30; // let the city below settle first
+    if (!opt.furnitureShoot.empty()) {
+        furnitureShoot = std::make_unique<sandbox::furniture::FurnitureShoot>(
+            furnitureStream, opt.furnitureRoom.empty() ? std::string("all") : opt.furnitureRoom, opt.furnitureShoot);
+        flying = true;
+    } else if (!opt.furnitureRoom.empty()) {
+        furnitureRoom = std::make_unique<sandbox::furniture::FurnitureRoom>(
+            furnitureStream, renderer, opt.furnitureRoom, opt.furnitureCopies, furnitureAt);
+        flying = true;
+        if (!opt.hasCamera)
+            furnitureRoom->frame(opt.furnitureView[0], opt.furnitureView[1], opt.furnitureView[2], camera.position, camera.yaw,
+                                 camera.pitch);
+    }
+
     if (opt.showroom) {
         // Every model in a row along the kerb, nose to tail.
         float yaw = 0.0f;
@@ -5640,6 +5723,14 @@ int run(int argc, char** argv, bool timeTravel)
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
             camera.yaw = opt.cam[3];
             camera.pitch = opt.cam[4];
+        }
+        if (furnitureShoot && frame >= kShootStart) {
+            std::string picture;
+            if (!furnitureShoot->step(frame - kShootStart, renderer.stats().gpuFrameMs, furnitureStream, renderer, furnitureAt, furnitureRoom,
+                                      camera.position, camera.yaw, camera.pitch, camera.fovY, opt.furnitureOpen, picture))
+                window.close();
+            else if (!picture.empty())
+                renderer.screenshotPath = picture;
         }
         if (frame == opt.flyAt && opt.hasOrbit && !opt.hasCamera) {
             flying = true;
@@ -8377,6 +8468,12 @@ int run(int argc, char** argv, bool timeTravel)
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        {
+            redline::profile::Scope furnitureScope("draw list: furniture");
+            furnitureStream.update(renderer, furnitureRoom && frame < 3);
+            if (furnitureRoom)
+                furnitureRoom->draw(furnitureStream, opt.furnitureOpen, viewPos, instances);
+        }
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
@@ -8437,6 +8534,8 @@ int run(int argc, char** argv, bool timeTravel)
 
 
         renderer.indoorVolumes.clear();
+        if (furnitureRoom)
+            furnitureRoom->light(furnitureStream, renderer);
         {
             // The places' rooms first (nearest first): they matter most when you're in one.
             std::vector<redline::Bounds> placeRooms;
@@ -9347,12 +9446,20 @@ int run(int argc, char** argv, bool timeTravel)
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
+                const bool cameraIndoors = std::any_of(renderer.indoorVolumes.begin(), renderer.indoorVolumes.end(), [&](const redline::IndoorVolume& v) {
+                    return glm::all(glm::greaterThanEqual(viewPos, v.box.min)) && glm::all(glm::lessThanEqual(viewPos, v.box.max));
+                });
+                if (cameraIndoors) { // the lamps are the same at noon and at midnight, so the exposure is too
+                    frameEnv.exposure = 1.0f;
+                    frameEnv.exposureKey = opt.indoorKey;
+                }
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
-                    instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
+                    if (!cameraIndoors) // no drops in the living room
+                        instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                          glm::vec4(0.10f + 0.14f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
                     // Winter look: falling snow also fills the distance (a wider box of flakes only).
-                    if (frameEnv.snow.w > 0.3f)
+                    if (frameEnv.snow.w > 0.3f && !cameraIndoors)
                         instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
                                              glm::vec4((0.05f + 0.08f * frameEnv.rain) * frameEnv.snow.w, 0.0f, 3.5f, 32.0f + 256.0f)});
                 }

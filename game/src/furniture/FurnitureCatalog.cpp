@@ -1,0 +1,191 @@
+#include "furniture/FurnitureCatalog.h"
+
+#include <redline/Log.h>
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <glm/glm.hpp>
+#include <sstream>
+
+namespace sandbox::furniture {
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr float kRad = 3.14159265f / 180.0f;
+
+fs::path utf8(const std::string& s) { return fs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
+std::string text(const fs::path& p)
+{
+    const std::u8string s = p.generic_u8string();
+    return {reinterpret_cast<const char*>(s.data()), s.size()};
+}
+
+bool readVec(std::istream& in, glm::vec3& v) { return bool(in >> v.x >> v.y >> v.z); }
+
+bool readSwap(const std::string& word, MaterialSwap& out)
+{
+    const size_t eq = word.find('=');
+    if (eq == std::string::npos || eq == 0 || eq + 1 == word.size())
+        return false;
+    out.material = word.substr(0, eq);
+    const std::string value = word.substr(eq + 1);
+    if (value.find(',') == std::string::npos) {
+        // A folder's name, never a path out of _shared.
+        if (value.find_first_of("/\\.:") != std::string::npos)
+            return false;
+        out.sharedSet = value;
+        return true;
+    }
+    std::string numbers = value;
+    std::replace(numbers.begin(), numbers.end(), ',', ' ');
+    std::istringstream n(numbers);
+    out.tinted = readVec(n, out.tint);
+    out.tint = glm::clamp(out.tint, glm::vec3(0.0f), glm::vec3(1.0f));
+    return out.tinted;
+}
+} // namespace
+
+void MovingPart::pose(float t, glm::mat3& rotation, glm::vec3& offset) const
+{
+    const float at = closed + (open - closed) * std::clamp(t, 0.0f, 1.0f);
+    if (kind == Kind::Slide) {
+        rotation = glm::mat3(1.0f);
+        offset = axis * at;
+        return;
+    }
+    // Rodrigues' rotation about the axis, through the pivot.
+    const float c = std::cos(at), s = std::sin(at), k = 1.0f - c;
+    const glm::vec3 a = axis;
+    rotation = glm::mat3(glm::vec3(c + a.x * a.x * k, a.y * a.x * k + a.z * s, a.z * a.x * k - a.y * s),
+                         glm::vec3(a.x * a.y * k - a.z * s, c + a.y * a.y * k, a.z * a.y * k + a.x * s),
+                         glm::vec3(a.x * a.z * k + a.y * s, a.y * a.z * k - a.x * s, c + a.z * a.z * k));
+    offset = pivot - rotation * pivot;
+}
+
+void readParts(const std::string& contents, Piece& out, std::vector<std::string>& problems)
+{
+    std::istringstream lines(contents);
+    std::string line;
+    int number = 0;
+    while (std::getline(lines, line)) {
+        ++number;
+        if (const size_t hash = line.find('#'); hash != std::string::npos)
+            line.resize(hash);
+        std::istringstream in(line);
+        std::string word;
+        if (!(in >> word))
+            continue;
+        bool ok = false;
+        if (word == "hinge") {
+            MovingPart p;
+            float a = 0.0f, b = 0.0f;
+            ok = bool(in >> p.node) && readVec(in, p.pivot) && readVec(in, p.axis) && bool(in >> a >> b) &&
+                 glm::length(p.axis) > 1e-4f;
+            if (ok) {
+                p.axis = glm::normalize(p.axis);
+                p.closed = a * kRad;
+                p.open = b * kRad;
+                out.moving.push_back(p);
+            }
+        } else if (word == "slide") {
+            MovingPart p;
+            p.kind = MovingPart::Kind::Slide;
+            ok = bool(in >> p.node) && readVec(in, p.axis) && bool(in >> p.open) && glm::length(p.axis) > 1e-4f;
+            if (ok) {
+                p.axis = glm::normalize(p.axis);
+                out.moving.push_back(p);
+            }
+        } else if (word == "box") {
+            SolidBox b;
+            ok = readVec(in, b.centre) && readVec(in, b.half) && b.half.x > 0.0f && b.half.y > 0.0f && b.half.z > 0.0f;
+            if (ok)
+                out.boxes.push_back(b);
+        } else if (word == "seat") {
+            Seat s;
+            ok = readVec(in, s.position) && bool(in >> s.yaw);
+            if (ok) {
+                s.yaw *= kRad;
+                out.seats.push_back(s);
+            }
+        } else if (word == "soft") {
+            SoftPart s;
+            ok = bool(in >> s.node >> s.press) && s.press > 0.0f;
+            if (ok)
+                out.soft.push_back(s);
+        } else if (word == "variant") {
+            Variant v;
+            ok = bool(in >> v.name);
+            while (ok && in >> word) {
+                MaterialSwap swap;
+                ok = readSwap(word, swap);
+                v.swaps.push_back(swap);
+            }
+            ok = ok && !v.swaps.empty();
+            if (ok)
+                out.variants.push_back(v);
+        }
+        if (!ok)
+            problems.push_back("line " + std::to_string(number) + ": " + line);
+    }
+}
+
+std::vector<Piece> scanCatalogue(const std::string& root)
+{
+    std::vector<Piece> out;
+    auto folders = [](const fs::path& in) {
+        std::vector<fs::path> found;
+        std::error_code ec;
+        for (fs::directory_iterator it(in, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code ec2;
+            if (it->is_directory(ec2) && !text(it->path().filename()).starts_with("_"))
+                found.push_back(it->path());
+        }
+        std::sort(found.begin(), found.end());
+        return found;
+    };
+    for (const fs::path& group : folders(utf8(root)))
+        for (const fs::path& folder : folders(group)) {
+            Piece p;
+            p.id = text(folder.filename());
+            p.group = text(group.filename());
+            p.folder = text(folder);
+            p.gltf = p.folder + "/" + p.id + ".gltf";
+            p.shared = root + "/_shared";
+            if (!redline::fileExists(p.gltf))
+                continue; // still being made
+            if (std::ifstream f(utf8(p.folder + "/" + p.id + ".parts.txt")); f) {
+                std::ostringstream all;
+                all << f.rdbuf();
+                std::vector<std::string> problems;
+                readParts(all.str(), p, problems);
+                for (const std::string& bad : problems)
+                    redline::log::warn("Furniture " + p.id + ".parts.txt, " + bad);
+            }
+            out.push_back(std::move(p));
+        }
+    return out;
+}
+
+NodeRole nodeRole(const std::string& node)
+{
+    NodeRole r;
+    r.base = node;
+    if (node.size() > 5) {
+        const std::string end = node.substr(node.size() - 5);
+        if ((end.starts_with("_LOD") || end.starts_with("_lod")) && end[4] >= '0' && end[4] <= '2') {
+            r.lod = end[4] - '0';
+            r.base = node.substr(0, node.size() - 5);
+        }
+    }
+    if (r.base.starts_with("glass_"))
+        r.surface = NodeRole::Surface::Glass;
+    else if (r.base.starts_with("glow_"))
+        r.surface = NodeRole::Surface::Glow;
+    return r;
+}
+
+} // namespace sandbox::furniture

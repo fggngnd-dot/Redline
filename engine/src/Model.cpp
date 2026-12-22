@@ -101,6 +101,9 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
         d.normal = imagePath(dir, mat.normal_texture);
         if (mat.normal_texture.texture)
             d.normalStrength = mat.normal_texture.scale;
+        if (mat.name)
+            if (const auto tint = opt.tints.find(mat.name); tint != opt.tints.end())
+                tintOf[m] = tint->second;
         // No textures at all: no layer needed, the vertex colour does it.
         if (!d.albedo.empty() || !d.normal.empty() || !d.arm.empty())
             layerOf[m] = textures.add(d);
@@ -123,12 +126,13 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
             const cgltf_primitive& prim = node.mesh->primitives[p];
             if (prim.type != cgltf_primitive_type_triangles)
                 continue;
-            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *tex = nullptr;
+            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *tex = nullptr, *occ = nullptr;
             for (size_t a = 0; a < prim.attributes_count; ++a) {
                 const cgltf_attribute& at = prim.attributes[a];
                 if (at.type == cgltf_attribute_type_position) pos = at.data;
                 else if (at.type == cgltf_attribute_type_normal) nrm = at.data;
                 else if (at.type == cgltf_attribute_type_texcoord && at.index == 0) tex = at.data;
+                else if (at.type == cgltf_attribute_type_color && at.index == 0 && opt.vertexOcclusion) occ = at.data;
             }
             if (!pos)
                 continue;
@@ -151,6 +155,12 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
                     vx.uv = {f[0], f[1]};
                 }
                 vx.color = tint;
+                if (occ) { // as strong as the ARM map's occlusion in the shader
+                    float c[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    cgltf_accessor_read_float(occ, v, c, 4);
+                    const float ao = 1.0f + (std::clamp(c[0], 0.0f, 1.0f) - 1.0f) * 0.8f;
+                    vx.color = tint * linearToSrgb(ao); // (colours are near enough a power curve for this to be a linear multiply)
+                }
                 vx.material = float(opt.material);
                 vx.layer = layer;
                 result.vertices.push_back(vx);
