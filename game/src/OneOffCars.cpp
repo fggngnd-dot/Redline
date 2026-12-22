@@ -193,6 +193,8 @@ bool loadOneOffModel(const CarDesign& d, CarModelData& out)
             *to = std::move(m);
         else if (const int k = boomPieceNamed(name); k >= 0)
             out.boomPieces[size_t(k)] = std::move(m);
+        else if (name == "beacon_left" || name == "beacon_right")
+            out.beacons[name == "beacon_right" ? 1 : 0] = std::move(m);
     }
     // (No rear wheel of its own: every wheel is the front's, as on a trailer.)
     if (body.empty() || far.empty() || wheel.empty() || wheelFar.empty() || wheelRear.empty() != wheelRearFar.empty())
@@ -211,6 +213,15 @@ bool loadOneOffModel(const CarDesign& d, CarModelData& out)
     }
     out.legs = std::move(legs);
     out.boom = d.boom;
+    if (out.hasLightBar && !out.beacons[0].empty()) { // the street is lit from where the lamps are
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (const MeshData& m : out.beacons)
+            for (const redline::Vertex& v : m.vertices)
+                if (v.position.y + m.origin.y > d.roofHeight - 0.1f)
+                    lo = glm::min(lo, v.position + m.origin), hi = glm::max(hi, v.position + m.origin);
+        if (hi.x > lo.x)
+            out.lightBar = 0.5f * (lo + hi), out.lightBarHalfWidth = 0.5f * (hi.x - lo.x);
+    }
     out.wheel = std::move(wheel);
     out.wheelFar = std::move(wheelFar);
     out.wheelRear = std::move(wheelRear);

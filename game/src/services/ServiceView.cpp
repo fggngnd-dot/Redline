@@ -157,6 +157,11 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
         return upload(mb.data());
     };
     LightBar bar;
+    if (!md.beacons[0].empty() && !md.beacons[1].empty()) { // modelled: its unlit lenses are part of the car
+        bar.leftOn = upload(md.beacons[0]);
+        bar.rightOn = upload(md.beacons[1]);
+        return m_bars.emplace(model, std::move(bar)).first->second;
+    }
     bar.leftOn = lens(true, left, true);
     bar.leftOff = lens(true, left, false);
     bar.rightOn = lens(false, right, true);
@@ -305,8 +310,9 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             left = t < 0.5f && flash;
             right = t >= 0.5f && flash;
         }
-        out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
-        out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
+        for (const Mesh* m : {(left ? bar.leftOn : bar.leftOff).get(), (right ? bar.rightOn : bar.rightOff).get()})
+            if (m)
+                out.push_back({m, r, pos});
         if (lights && a->lightsOn && glm::length(pos - viewPos) < 260.0f) {
             // The flash washes the street, the walls and the cars around it.
             // vvslov 12-19: buildings "constantly flashing" and hard glare

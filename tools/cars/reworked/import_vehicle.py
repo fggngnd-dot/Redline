@@ -50,6 +50,8 @@ def look_of(m, cabin):
         return GLASS, (0.02, 0.02, 0.022), 0.0
     if n in LAMPS and not cabin:
         return LAMP, (1, 1, 1), float(LAMPS[n])
+    if n.startswith(("lamp_beacon", "lens_beacon")) or n == "lamp_work":  # dark until something lights it (beacons(), below)
+        return METAL, tuple(srgb(m["colour"] * (0.12 if n != "lamp_work" else 0.6))), 0.15
     if n in ("lamp_marker", "lamp_plate") or n.startswith("badge_glow"):
         return LAMP, tuple(srgb(m["colour"])), float(MARKER)
     if m["emissive"].max() > 0.01:
@@ -74,6 +76,37 @@ WORK_CAR = {"axle_rear": "part_axle_solid", "axle_front": "part_axle_solid_front
 
 def pick(g, suffix):
     return {k[: len(k) - len(suffix)]: v for k, v in g.nodes.items() if k.endswith(suffix) and v[1]}
+
+
+def beacon_lenses(pieces):
+    """Sets the tinted lenses over beacon lamps apart from the tail lamps and markers made of the same plastic."""
+    from scipy.spatial import cKDTree
+    lamps = [p[0] for _, (_, pr) in pieces.items() for p in pr if p[3]["name"].startswith("lamp_beacon")]
+    if not lamps:
+        return
+    near = cKDTree(np.concatenate(lamps))
+    for _, (_, prims) in pieces.items():
+        for i, (P, N, T, m) in enumerate(list(prims)):
+            if m["name"] in ("lens_red", "lens_blue", "lens_amber"):
+                over = near.query(P[T].mean(1))[0] < 0.12
+                prims[i] = (P, N, T[~over], m)
+                prims.append((P, N, T[over], dict(m, name="lens_beacon")))
+        prims[:] = [p for p in prims if len(p[2])]
+
+
+def beacons(pieces, shift):
+    """What flashes on an emergency or city vehicle, as {"beacon_left", "beacon_right"}: its beacon lamps and the lenses
+    over them, a hair proud of the unlit ones that stay on the car."""
+    from kit import Part
+    out = {}
+    for _, (_, prims) in pieces.items():
+        for P, N, T, m in prims:
+            if m["name"].startswith(("lamp_beacon", "lens_beacon")):
+                x = P[T].mean(1)[:, 0]
+                for side, on in (("beacon_left", x >= 0), ("beacon_right", x < 0)):
+                    if on.any():
+                        out.setdefault(side, Part(side)).raw(P + 0.002 * N + shift, N, T[on], (EMIT, tuple(srgb(m["colour"])), 0.0, 0.0))
+    return out
 
 
 def main():
@@ -122,6 +155,8 @@ def main():
         for n, (_, prims) in lv.items():
             prims += plates.lettering(prims, a.slug)
 
+    for lv in levels:
+        beacon_lenses(lv)
     moves = dict(MOVING, **(WORK if towed else dict(WORK_CAR, **BOOM) if "boom_1" in levels[0] else WORK_CAR))
     # Centred front to back on the overall length, wheels on the ground.
     pts = np.concatenate([p[0] for n, (_, pr) in levels[0].items() if not is_wheel(n) for p in pr])
@@ -176,6 +211,7 @@ def main():
     if legs:
         for k in (2, 3):
             built[k].pop("part_landing_legs", None)
+    lamps = beacons(levels[1], shift) or beacons(levels[0], shift)
     booms = {k: light.pop(k) for k in list(light) if k.startswith("boom_")}  # the light model has the boom apart, too
     for k in (2, 3):
         for n in [n for n in built[k] if n.startswith("boom_")]:
@@ -189,7 +225,7 @@ def main():
             lod[n + suffix] = next(iter(shaded({n: wheels[k][n]}, 0.10).values()))
     if legs:
         lod["legs"] = pack.clean(legs[0])
-    lod.update({k: pack.clean(v) for k, v in booms.items()})
+    lod.update({k: pack.clean(v) for k, v in {**booms, **lamps}.items()})
     for n in (n for n in ("brake_front", "brake_rear") if n in wheels[1]):
         lod[n] = pack.clean(wheels[1][n])
     folder = os.path.join(REPO, "assets/cars", a.slug)

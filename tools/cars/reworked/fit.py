@@ -97,6 +97,10 @@ def measure(key, info, pieces, near, shift):
         f["engineZ"] = max(0.0, r["points"]["engine"][2] + float(shift[2]))  # (0: not in front)
     tips = sorted(k for k in r.get("points", {}) if k.startswith("exhaust_tip"))  # (where the smoke comes out)
     f["tailpipes"] = [[round(float(v), 4) for v in np.asarray(r["points"][k], float) + shift] for k in tips]
+    paint = [m["colour"] for _, pr in pieces.values() for _, _, _, m in pr if m["name"] == "paint"]
+    if paint:
+        c = np.clip(np.asarray(paint[0], float), 0, 1)
+        f["paint"] = [round(float(v), 3) for v in np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)]
     if "boom_1" in at:  # a line truck: the boom's hinges as it stands stowed
         m = r["moving"]; p = lambda n: [round(float(v), 4) for v in at[n]]
         f["boom"] = dict(turret=p("turret"), lower=p("boom_1"), upper=p("boom_2"), bucket=p("bucket"), floor=[round(float(v), 4) for v in np.asarray(r["points"]["bucket_floor"], float) + shift],
@@ -163,6 +167,8 @@ def write_catalogue():
         if "boom" in f:
             b = f["boom"]
             out.append("    d.boom = {true, %s, %s, %s};\n" % (", ".join(v3(b[k]) for k in ("turret", "lower", "upper", "bucket", "floor", "barrel", "rod")), fl(b["foldRams"]) + ", " + v3(b["legAxis"]), fl(b["legSlide"])))
+        if "paint" in f:
+            out.append("    if (d.paints.size() == 1) d.paints = {%s}; // (a livery's own colour; the rest are sold in several)\n" % v3(f["paint"]))
         if f.get("engineZ"):
             out.append("    d.engineZ = %s;\n" % fl(f["engineZ"]))
         out += ["    d.physics.%s = %s;\n" % (k, fl(f[k])) for k in ("suspensionTravel", "maxSteerDegrees", "mass") if k in f]

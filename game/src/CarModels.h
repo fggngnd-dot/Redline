@@ -268,6 +268,7 @@ struct CarModelData {
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};
     float lightBarHalfWidth = 0.0f;
+    redline::MeshData beacons[2]; // reworked cars: what flashes, left and right (empty: a plain bar of lenses)
     // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)

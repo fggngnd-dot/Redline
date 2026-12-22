@@ -72,10 +72,11 @@ def face_out(pieces, rays=120000, seats=(), double=True):
             c = P[T].mean(1); both = cKDTree(c[wrong]).query(c, distance_upper_bound=REACH)[0] < REACH
         if turn.any() or both.any():
             T2 = T.copy(); T2[turn] = T[turn][:, ::-1]
-            # Turned and doubled triangles get corners of their own, so that no other keeps a wrong normal.
+            # Turned and doubled triangles get corners of their own, so that no other keeps a wrong normal. The second
+            # side stands 1 mm off the first: in the same place, each shades the other and the paint bakes blotchy.
             own, inv = np.unique(T2[turn], return_inverse=True); P2, N2 = [P, P[own]], [N, -N[own]]; T2[turn] = inv.reshape(-1, 3) + len(P)
             allP, allN = np.concatenate(P2), np.concatenate(N2); own, inv = np.unique(T2[both], return_inverse=True)
-            pieces[n][1][i] = (np.concatenate([allP, allP[own]]), np.concatenate([allN, -allN[own]]), np.concatenate([T2, inv.reshape(-1, 3)[:, ::-1] + len(allP)]), m)
+            pieces[n][1][i] = (np.concatenate([allP, allP[own] - 0.001 * allN[own]]), np.concatenate([allN, -allN[own]]), np.concatenate([T2, inv.reshape(-1, 3)[:, ::-1] + len(allP)]), m)
             for w, c in (("turned ", turn), ("doubled ", both)):
                 if c.any():
                     did[w + m["name"]] = did.get(w + m["name"], 0) + int(c.sum())
