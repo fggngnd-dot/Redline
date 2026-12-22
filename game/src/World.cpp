@@ -715,7 +715,15 @@ void World::classifyBlocks()
                 if (b.kind != BlockKind::Rural)
                     continue;
                 b.density = townDensity(c);
-                if (b.density >= kUrbanThreshold && std::abs(m_island->heightAt(c)) < 0.3f) {
+                // A block a river cuts a corner off stays open ground: no square corner of
+                // houses standing out into the water.
+                bool wetCorner = false;
+                for (const glm::vec2 k : {blockMin(bx, bz), blockMin(bx, bz) + glm::vec2(m_s.blockSize),
+                                          blockMin(bx, bz) + glm::vec2(m_s.blockSize, 0.0f), blockMin(bx, bz) + glm::vec2(0.0f, m_s.blockSize)}) {
+                    const RiverInfo rk = m_island->river(k);
+                    wetCorner = wetCorner || rk.distance < rk.halfWidth + 6.0f;
+                }
+                if (b.density >= kUrbanThreshold && !wetCorner && std::abs(m_island->heightAt(c)) < 0.3f) {
                     Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
                     b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
                 }
