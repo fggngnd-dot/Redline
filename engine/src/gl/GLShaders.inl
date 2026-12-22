@@ -21,6 +21,44 @@ uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumul
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
 uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+uniform vec4 uCloudPass; // x: 1 = the cloud pass (GLCloudShaders.inl) draws the clouds, so the sky leaves them out
+
+// The cloud shadow map (clouds C2), shared by everything the sun lights: the
+// ground and buildings, the fog's light shafts, reflections. Drawn each frame
+// around the camera from the same clouds the cloud pass marches (Bauer,
+// SIGGRAPH 2019: one cloud density for everything). Texel: r the sun's
+// transmittance through the cloud layer (at the lowest base, along the sun),
+// g coarse cloud coverage, b cloud base (m), a cloud top (m).
+uniform sampler2D uCloudShadow;
+uniform vec4 uCloudShadowInfo; // xy the map's corner (world X/Z), z its size (m; 0 = no map), w the plane it is drawn at (m)
+vec3 cloudShadowSun()
+{
+    vec3 s = normalize(uSunDir);
+    return normalize(vec3(s.x, max(s.y, 0.08), s.z)); // a low sun: the map can't follow its shadows across the whole island
+}
+// How much sunlight reaches p past the clouds (1 = clear sky).
+float cloudShadow(vec3 p)
+{
+    if (uCloudShadowInfo.z <= 0.0) return 1.0;
+    vec3 sd = cloudShadowSun();
+    vec3 q = p + sd * ((uCloudShadowInfo.w - p.y) / sd.y);
+    vec2 uv = (q.xz - uCloudShadowInfo.xy) / uCloudShadowInfo.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    float T = textureLod(uCloudShadow, uv, 0.0).r;
+    float edge = smoothstep(0.5, 0.45, max(abs(uv.x - 0.5), abs(uv.y - 0.5))); // fade out at the map's edge
+    return mix(1.0, T, edge);
+}
+// Coarse cloud density at p (0 clear .. ~1 inside a solid deck), for fog that
+// must agree with the clouds: low bases, fog inside cloud.
+float cloudDensity(vec3 p)
+{
+    if (uCloudShadowInfo.z <= 0.0) return 0.0;
+    vec2 uv = (p.xz - uCloudShadowInfo.xy) / uCloudShadowInfo.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+    vec4 c = textureLod(uCloudShadow, uv, 0.0);
+    float h = (p.y - c.b) / max(c.a - c.b, 1.0);
+    return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+}
 
 // Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
 // the mist and spray a downpour throws up (a 50 mm/h storm hides things past
@@ -408,7 +446,7 @@ vec3 starsAndAurora(vec3 dir, float time)
 vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
 {
     vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
-    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
+    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0 || uCloudPass.x > 0.5) return sky;
     float bottom = cloudBottom(), top = cloudTop();
     float t0 = max((bottom - cam.y) / dir.y, 0.0);
     float t1 = (top - cam.y) / dir.y;
@@ -2584,7 +2622,7 @@ void main()
         }
         mirror = 0.0;
     } else {
-        shadow = sunShadow() * contact;
+        shadow = sunShadow() * contact * cloudShadow(P);
         float NdotLraw = dot(N, L);
         float NdotL = clamp(NdotLraw, 0.0, 1.0);
         vec3 H = normalize(L + V);
@@ -3023,6 +3061,9 @@ uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m
 uniform mat4 uViewProj;
 uniform float uAmbientIntensity;
 uniform float uBounce; // screen-space bounce light strength (0 = off)
+// The cloud pass (clouds C1), half size: light + how much shows through, and where the cloud starts / turns opaque.
+uniform sampler2D uCloudLight;
+uniform sampler2D uCloudDepth;
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -3056,9 +3097,9 @@ vec3 volumetricLight(vec3 dir, float reach)
             vec3 q = ls.xyz / ls.w * 0.5 + 0.5;
             float lit = (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) ? 1.0
                       : texture(uShadowMap, vec3(q.xy, q.z - 0.0004));
-            light += sun * lit;
+            light += sun * lit * cloudShadow(p);
         } else {
-            light += sun;
+            light += sun * cloudShadow(p);
         }
         sum += T * dens * dt * light;
         if (uLightGridInfo.w > 0.5 && uVolume.y > 0.0) {
@@ -3173,6 +3214,16 @@ void main()
         vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
         float dist = texture(uSurface, vUv).w;
         c += volumetricLight(dir, dist > 0.0 ? min(dist, uVolume.z) : uVolume.z);
+    }
+    if (uCloudPass.x > 0.5) {
+        // Clouds over everything, except what stands in front of them: a
+        // surface between where the cloud starts and where it turns opaque
+        // gets that share of it (a peak in fog, a wingtip inside a cloud).
+        vec4 cl = texture(uCloudLight, vUv);
+        vec2 fb = texture(uCloudDepth, vUv).xy;
+        float dist = texture(uSurface, vUv).w;
+        float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
+        c = c * mix(1.0, cl.a, f) + cl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }

@@ -1,4 +1,4 @@
-# Gig job: Lyfted rideshare (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: RideLine rideshare (Teo's phone > RideLine, or pause menu > JOBS).
 # The app pays the fare (gigs/GigBoard.h): distance, time and surge, and the
 # rider tips after by the stars they give (a smooth ride matters).
 #
@@ -9,13 +9,13 @@
 mission lyft_ride
 title "Pick up a fare"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "Strangers, small talk and five-star dreams."
 requires done.out
 repeatable
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 

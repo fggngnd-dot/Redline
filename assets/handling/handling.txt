@@ -24,7 +24,7 @@ lateral = 0:0  5:1.12  12:1  30:0.82  90:0.75
 longitudinal = 0:0  0.1:1.05  0.3:1  1:0.93
 lateral = 0:0  6.5:1.02  15:0.97  35:0.84  90:0.78
 
-[car Toyoyo Calmly]
+[car Hoshida Serene]
 tyre = street
 drive = front
 mass = 1560
@@ -55,7 +55,7 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 3.3 2.1 1.45 1.1 0.87 0.69
 
-[car Hondon't Civic Duty]
+[car Sorano Pace]
 tyre = street
 drive = front
 mass = 1330
@@ -86,7 +86,7 @@ crumple_strength = 0.9
 cabin_strength = 1
 gears = 3.6 2.1 1.45 1.1 0.88 0.72
 
-[car Dodgy Chargeback]
+[car Halden Brawler]
 tyre = performance
 drive = rear
 mass = 1950
@@ -117,7 +117,7 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 4.7 3.13 2.1 1.67 1.29 1 0.84 0.67
 
-[car Fraud Exploiter]
+[car Garland Trailmaster]
 tyre = truck
 drive = all
 mass = 2080
@@ -148,7 +148,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 4.7 2.99 2.15 1.77 1.52 1.28 1 0.85 0.69 0.64
 
-[car Fraud F-1500]
+[car Garland G-1500]
 tyre = truck
 drive = rear
 mass = 2300
@@ -179,7 +179,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 4.7 2.99 2.15 1.77 1.52 1.28 1 0.85 0.69 0.64
 
-[car Porch 912 Carrion]
+[car Albrecht 920 Kestrel]
 tyre = performance
 drive = rear
 mass = 1500
@@ -210,7 +210,7 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 3.75 2.38 1.72 1.34 1.11 0.96 0.84
 
-[car BMV 5-Serious]
+[car Rhenwald R5]
 tyre = street
 drive = rear
 mass = 1800
@@ -241,7 +241,7 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 5 3.2 2.14 1.72 1.31 1 0.82 0.64
 
-[car Tezla Model Ex]
+[car Voltaic Arc]
 tyre = street
 drive = all
 mass = 1850
@@ -272,7 +272,7 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 1
 
-[car Dodgy Chargeback Pursuit]
+[car Halden Brawler Pursuit]
 tyre = performance
 drive = rear
 mass = 2050
@@ -303,7 +303,7 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 4.7 3.13 2.1 1.67 1.29 1 0.84 0.67
 
-[car Fraud Econo-Lie Ambulance]
+[car Garland Haulmate Ambulance]
 tyre = street
 drive = rear
 mass = 4600
@@ -334,7 +334,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Pierced Arrogant XT Pumper]
+[car Halberd Vanguard XT Pumper]
 tyre = street
 drive = rear
 mass = 9500
@@ -366,7 +366,7 @@ cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
 
-[car Autoscar Xpeditious Packer]
+[car Hollis Rear Packer]
 tyre = truck
 drive = rear
 mass = 13500
@@ -397,7 +397,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Elgone Pelicant Sweeper]
+[car Kessel S3 Sweeper]
 tyre = truck
 drive = rear
 mass = 8200
@@ -428,7 +428,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Fraud F-650 Rollback]
+[car Garland G-650 Rollback]
 tyre = truck
 drive = rear
 mass = 8800
@@ -459,7 +459,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Internationale WorkStir Patcher]
+[car Northline WP Patcher]
 tyre = truck
 drive = rear
 mass = 9600
@@ -490,7 +490,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Fraud F-750 Halt-Tek Bucket]
+[car Garland G-750 Bucket Truck]
 tyre = truck
 drive = rear
 mass = 9600
@@ -521,7 +521,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Fraud Econo-Lie Kennel Van]
+[car Garland Haulmate Kennel Van]
 tyre = street
 drive = rear
 mass = 4200
@@ -552,7 +552,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Mack-n-Cheese Granite Dump]
+[car Ironhead Quarry Dump]
 tyre = truck
 drive = rear
 mass = 9600
@@ -583,7 +583,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car McNeilus-Bueller Bridgemaster Mixer]
+[car Stonebridge Mixer 10]
 tyre = truck
 drive = rear
 mass = 9600
@@ -614,7 +614,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Mani-Tex-Mex 40124 Boom Truck]
+[car Liftway 40 Boom Truck]
 tyre = truck
 drive = rear
 mass = 9600
@@ -646,7 +646,7 @@ cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
 
-[car Chevrolay Excess 3500 Removal Van]
+[car Garrity 3500 Removal Van]
 tyre = street
 drive = rear
 mass = 4200
@@ -677,7 +677,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Oshgosh Next-Gen Delay Vehicle]
+[car Postline NGV Mail Truck]
 tyre = street
 drive = rear
 mass = 4200
@@ -708,7 +708,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Blue Bored Vision School Bus]
+[car Prairie Coach Scholar School Bus]
 tyre = truck
 drive = rear
 mass = 9600
@@ -739,7 +739,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Am-General-ly Hum-Drum Troop Carrier]
+[car Ardent Defense Troop Carrier]
 tyre = truck
 drive = all
 mass = 10400
@@ -770,7 +770,7 @@ crumple_strength = 1.6
 cabin_strength = 2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Lenco-Motive BareCat Armoured Car]
+[car Bastion Rampart Armoured Car]
 tyre = truck
 drive = all
 mass = 8800
@@ -801,7 +801,7 @@ crumple_strength = 2.6
 cabin_strength = 3.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Internationale SnowStir 7400 Plow]
+[car Northline 7400 Plow]
 tyre = truck
 drive = rear
 mass = 9600
@@ -831,7 +831,7 @@ crumple_strength = 1.15
 cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 
-[car Lambo-Not Revulto]
+[car Varenna Fulmine]
 tyre = performance
 drive = all
 mass = 1770
@@ -892,7 +892,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Chevrolay Excess 3500 Live Truck (WGN-ope 9)]
+[car Garrity 3500 Live Truck (Channel 9)]
 tyre = street
 drive = rear
 mass = 4200
@@ -922,7 +922,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Chevrolay Excess 3500 Live Truck (Eyewitless 7)]
+[car Garrity 3500 Live Truck (Action 7)]
 tyre = street
 drive = rear
 mass = 4200
@@ -952,7 +952,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Chevrolay Excess 3500 Live Truck (NBSee 5)]
+[car Garrity 3500 Live Truck (News 5)]
 tyre = street
 drive = rear
 mass = 4200
@@ -982,7 +982,7 @@ crumple_strength = 1
 cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
-[car Chevrolay Excess 3500 SNG Truck (FAUX 32)]
+[car Garrity 3500 SNG Truck (KTV 32)]
 tyre = street
 drive = rear
 mass = 4200

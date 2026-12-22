@@ -1,4 +1,4 @@
-# Job: a valet shift at The Fake Drake Hotel (plan doc J5, gigs).
+# Job: a valet shift at The Palmer Lake Hotel (plan doc J5, gigs).
 #
 # How real valets work: the car pulls up, the valet hands the guest a ticket,
 # hangs the key on the key board and runs the car to the garage; when the
@@ -11,7 +11,7 @@
 mission valet
 title "Valet shift"
 kind job
-giver "The Fake Drake Hotel"
+giver "The Palmer Lake Hotel"
 blurb "Park the cars. Don't scratch the cars. Don't take the cars."
 requires done.out
 repeatable
@@ -23,7 +23,7 @@ cast guest1 random voice random
 cast guest2 random voice random
 cast guest3 random voice random
 
-marker hotel place "The Fake Drake Hotel" kerb
+marker hotel place "The Palmer Lake Hotel" kerb
 marker stand near hotel 6 5
 marker bossspot near hotel 7 6
 marker curb near hotel -6 0

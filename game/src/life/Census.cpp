@@ -1,4 +1,5 @@
 #include "Census.h"
+#include "Changes.h"
 
 #include "../Pedestrians.h"
 #include "../Random.h"
@@ -551,6 +552,14 @@ bool Census::nearest(int bx, int bz, uint16_t amenity, int radius, uint64_t seed
 }
 
 Resident Census::resident(ResidentId id) const
+{
+    Resident r = baseResident(id);
+    if (m_changes && r.id != kNobody)
+        m_changes->apply(*this, r);
+    return r;
+}
+
+Resident Census::baseResident(ResidentId id) const
 {
     Resident r;
     if (!valid(id))
