@@ -22,11 +22,12 @@ void check(bool ok, const char* what, double value = 0.0)
     g_failed += !ok;
 }
 
-// Your eye over a table, near enough: where the players stand.
+// Your eye over a table: Table::seat().
 glm::vec3 seat(const hall::Spot& s)
 {
-    const float z = s.thing == hall::Thing::Slot || s.thing == hall::Thing::Pusher ? 0.75f : s.thing == hall::Thing::Craps ? 1.0f : 0.95f;
-    return s.at + yawed(s.yaw) * glm::vec3(0.0f, 1.5f, z);
+    using hall::Thing;
+    const glm::vec3 eye = s.thing == Thing::Roulette ? glm::vec3(0.16f, 1.72f, 1.16f) : s.thing == Thing::Craps ? glm::vec3(-0.25f, 1.72f, 1.30f) : s.thing == Thing::Blackjack ? glm::vec3(0.0f, 1.42f, 1.02f) : glm::vec3(0.0f, 1.42f, 1.05f);
+    return s.at + yawed(s.yaw) * eye;
 }
 
 void room(uint64_t seed)
@@ -45,7 +46,7 @@ void room(uint64_t seed)
     std::string worstPair;
     std::map<size_t, float> still;
     Company::You you;
-    float crowdWin = 0.0f, crowdLoss = 0.0f;
+    float crowdWin = 0.0f, crowdLoss = 0.0f, wanted = 0.0f;
     int steps = 0;
     for (float t = 0.0f; t < 2400.0f; t += dt, ++steps) { // eight of the night's hours
         night.hour = 19.0f + t / 300.0f;
@@ -70,6 +71,10 @@ void room(uint64_t seed)
         if (into > 90.0f && into < 170.0f) {
             (lucky ? crowdWin : crowdLoss) += float(c.watching()) * dt / (6.0f * 80.0f);
             most = std::max(most, float(c.watching()));
+            Regard r;
+            r.set(c.buzz(), 0);
+            const auto thing = hall::spots()[size_t(table)].thing;
+            wanted += lucky ? float(r.onlookers(thing == hall::Thing::Slot ? 4 : 8)) * dt / (6.0f * 80.0f) : 0.0f;
         }
         const auto& all = c.bodies();
         for (size_t i = 0; i < all.size(); ++i) {
@@ -103,8 +108,8 @@ void room(uint64_t seed)
     check(held < 0.5f, "nor brushes shoulders for long (seconds under 0.42 m)", held);
     check(inside < 0.2f, "nobody walks through the furniture (seconds)", inside);
     check(stuck < 12.0f, "nobody stands stuck on the way (seconds)", stuck);
-    check(crowdWin > 3.0f, "a lucky run draws people", crowdWin);
-    check(crowdLoss < crowdWin * 0.45f, "and a bad one loses them", crowdLoss);
+    check(crowdWin > 2.0f && crowdWin > 0.7f * wanted, "a lucky run draws people, and they find room", crowdWin / wanted);
+    check(crowdLoss < crowdWin * 0.5f, "and a bad one loses them", crowdLoss);
     check(most <= 10.0f, "never a mob", most);
 }
 

@@ -28,6 +28,9 @@ bool atBarNow(const Company::You& y)
     return y.at < 0 && !y.below && std::abs(y.feet.x) < 5.3f && y.feet.z < -14.9f && y.feet.z > -16.7f && std::cos(y.yaw) > 0.2f;
 }
 
+// Onlookers leave whoever's serving you room at your elbow.
+float elbow(int at) { return carded(hall::spots()[size_t(at)].thing) ? 1.30f : 0.95f; }
+
 std::string degreesText(float d)
 {
     char s[24];
@@ -172,15 +175,15 @@ bool Company::send(Body& b, glm::vec2 to, float yaw)
     return true;
 }
 
-bool Company::takeSlot(Body& b, int thing, float beyond)
+bool Company::takeSlot(Body& b, int thing, float beyond, float within)
 {
     // The nearest to you that's free, the rail before the row behind it.
     std::vector<std::pair<float, const Floor::Slot*>> open;
     for (const Floor::Slot& s : m_floor.watching(thing))
-        if (const float d = glm::distance(s.at, stage()); d >= beyond && !taken(s.at, &b))
-            open.push_back({d + 0.9f * float(s.row), &s});
+        if (const float d = glm::distance(s.at, stage()); d >= beyond && d < within && !taken(s.at, &b))
+            open.push_back({d + (b.job == Job::Guest ? 0.9f * float(s.row) : 0.0f), &s});
     std::sort(open.begin(), open.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
-    for (size_t i = 0; i < std::min<size_t>(open.size(), 3); ++i)
+    for (size_t i = 0; i < std::min<size_t>(open.size(), 8); ++i)
         if (send(b, open[i].second->at, open[i].second->yaw))
             return true;
     return false;
@@ -378,7 +381,7 @@ void Company::crowd(float dt, Night& night)
         if (m_wasAt < 0) { // you've just sat down
             m_seated = 0.0f;
             for (Body& b : m_bodies) // make room
-                if ((b.job == Job::Regular || b.job == Job::Guest) && glm::distance(b.goal, stage()) < 0.85f && !takeSlot(b, at, 0.85f))
+                if ((b.job == Job::Regular || b.job == Job::Guest) && glm::distance(b.goal, stage()) < elbow(at) && !takeSlot(b, at, elbow(at)))
                     wander(b);
             if (m_lastTable >= 0 && m_lastTable != at && night.noteFor <= 0.0f) {
                 if (m_regard.buzz() > 0.5f)
@@ -405,7 +408,7 @@ void Company::crowd(float dt, Night& night)
     if (at >= 0)
         for (Body& b : m_bodies) // you've moved, and they come along
             if (b.watching && b.job == Job::Guest && b.table != at) {
-                if (takeSlot(b, at, 0.95f))
+                if (takeSlot(b, at, elbow(at)))
                     b.table = at;
                 else
                     wander(b);
@@ -419,7 +422,7 @@ void Company::crowd(float dt, Night& night)
                 near = d;
                 best = &b;
             }
-        if (best && takeSlot(*best, at, 0.95f)) {
+        if (best && takeSlot(*best, at, elbow(at))) {
             best->watching = true;
             best->table = at;
             best->stake = 0;
@@ -447,7 +450,7 @@ void Company::crowd(float dt, Night& night)
             break;
         }
         if (b.job == Job::Regular && glm::distance(b.goal, b.home) > 0.05f) {
-            if ((b.table == at && m_regard.shunned()) || taken(b.home, &b) || !send(b, b.home, b.homeYaw))
+            if ((b.table == at && (m_regard.shunned() || glm::distance(b.home, stage()) < elbow(at))) || taken(b.home, &b) || !send(b, b.home, b.homeYaw))
                 b.rest = 6.0f;
             break;
         }
@@ -483,7 +486,7 @@ void Company::house(float dt, Night& night, const redline::Window* window)
     if (Body* girl = find(Job::Waitress)) {
         if (at >= 0 && m_since < 30.0f)
             m_drinkWait -= dt * (1.0f + 1.5f * std::max(0.0f, m_regard.buzz()));
-        if (!girl->watching && !girl->walking() && at >= 0 && m_drinkWait <= 0.0f && night.drunk < 0.55f && takeSlot(*girl, at, 0.90f)) {
+        if (!girl->watching && !girl->walking() && at >= 0 && m_drinkWait <= 0.0f && night.drunk < 0.55f && takeSlot(*girl, at, 0.90f, 2.1f)) {
             girl->watching = true;
             girl->goalYaw = toYaw(stage() - girl->goal);
         }

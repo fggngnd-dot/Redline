@@ -77,7 +77,7 @@ public:
 private:
     bool send(Body& b, glm::vec2 to, float yaw);
     bool taken(glm::vec2 p, const Body* but, float apart = Floor::kApart) const;
-    bool takeSlot(Body& b, int thing, float beyond);
+    bool takeSlot(Body& b, int thing, float beyond, float within = 6.0f);
     void wander(Body& b);
     void walk(Body& b, float dt);
     void crowd(float dt, Night& night);

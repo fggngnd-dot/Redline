@@ -51,8 +51,8 @@ Floor::Floor()
         };
         if (s.thing == Thing::Roulette || s.thing == Thing::Craps) {
             const float x1 = s.half.x + 0.34f, z1 = s.half.z + 0.34f;
-            for (int row = 0; row < 2; ++row) {
-                const float z = z1 + 0.66f * float(row), shift = row ? 0.33f : 0.0f;
+            for (int row = 0; row < 3; ++row) {
+                const float z = z1 + 0.66f * float(row), shift = row == 1 ? 0.33f : 0.0f;
                 for (float x = -x1 + shift; x <= x1 + 0.01f; x += 0.66f)
                     add(x, z, {x * 0.6f, 0.0f}, row);
             }
@@ -60,9 +60,9 @@ Floor::Floor()
                 for (float z : {-0.71f, -0.05f, 0.62f})
                     add(side * x1, z, {0.0f, 0.0f}, 0);
         } else if (s.thing == Thing::Blackjack) { // behind the stools
-            for (int row = 0; row < 2; ++row)
+            for (int row = 0; row < 3; ++row)
                 for (int k = -2; k <= 2; ++k) {
-                    const float a = float(k) * (row ? 0.30f : 0.42f) + (row ? 0.15f : 0.0f), r = 1.62f + 0.66f * float(row);
+                    const float a = float(k) * (row == 2 ? 0.24f : row ? 0.30f : 0.42f) + (row == 1 ? 0.15f : 0.0f), r = 1.62f + 0.66f * float(row);
                     add(std::sin(a) * r, std::cos(a) * r - 0.05f, {0.0f, 0.0f}, row);
                 }
         } else if (s.thing == Thing::Slot || s.thing == Thing::Pusher) {
