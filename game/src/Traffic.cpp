@@ -896,7 +896,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         if (a.car) {
             a.car->aiInput = {};
             a.car->aiInput.handbrake = true;
-            a.car->aiInput.brake = std::abs(speed) > 0.5f ? 1.0f : 0.0f;
+            // Knocked rolling (someone ran into it): stand on the pedal that stops it. Rolling back, that's
+            // the throttle: the brake pedal would put it in reverse, and it'd drive off with no one in it.
+            if (speed > 0.9f)
+                a.car->aiInput.brake = 1.0f;
+            else if (speed < -0.9f)
+                a.car->aiInput.throttle = 1.0f;
         } else if (a.orders.parkAcross) {
             a.speed = 0.0f;
             a.position = {a.orders.parkAt.x, streets::roadHeight(w, a.orders.parkAt), a.orders.parkAt.y};
