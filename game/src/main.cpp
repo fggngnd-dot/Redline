@@ -828,6 +828,7 @@ struct Options {
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
+    float playerCamFov = 0.0f; // --player-cam-fov: a long lens for face close-ups (0 = the usual)
     bool ambient = true;        // street life (Ambient.cpp)
     float hour = -1.0f;         // < 0: from the time of day
     int sceneKind = -1;
@@ -1508,6 +1509,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--tattoo") && i + 2 < argc) {
             const int design = int(std::strtol(argv[++i], nullptr, 10));
             o.tattoos.push_back({design, int(std::strtol(argv[++i], nullptr, 10))});
+        } else if (!std::strcmp(argv[i], "--player-cam-fov") && i + 1 < argc) {
+            o.playerCamFov = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
             o.playerCam = std::strtol(argv[++i], nullptr, 10);
             o.playerCamDistance = std::strtof(argv[++i], nullptr);
@@ -4994,6 +4997,8 @@ int run(int argc, char** argv)
             const glm::vec3 d = feet + glm::vec3(0.0f, opt.playerCamLook, 0.0f) - camera.position;
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            if (opt.playerCamFov > 0.0f)
+                camera.fovY = opt.playerCamFov;
             flying = true;
             shotCam = true;
         }
