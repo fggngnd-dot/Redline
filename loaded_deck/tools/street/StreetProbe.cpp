@@ -120,7 +120,7 @@ int main(int argc, char** argv)
     all.push_back({"rat-face", {0.16f, 0.12f, 0.40f}, {0, 0.035f, 0.02f}, 30.0f, [&beasts](const Stage& s, const glm::vec3& eye, float t) { beasts.draw(s, Beasts::Rat{}, eye, t); }});
 
     // The people: whole, from the front, the side and behind, and their hands.
-    const char* roles[] = {"guitarist", "flowers", "clappers", "lantern", "rider", "tourist", "touristlady", "drunk1", "drunk2", "ivynavy", "ivykhaki", "ivyolive", "ivygirl", "ivyscarf"};
+    const char* roles[] = {"guitarist", "flowers", "clappers", "lantern", "rider", "tourist", "touristlady", "drunk1", "drunk2", "ivynavy", "ivykhaki", "ivyolive", "ivygirl", "ivyscarf", "police"};
     const char* acts[] = {"idle", "perform", "talk", "listen", "offer", "look", "point", "bow", "cower"};
     for (size_t i = 0; i < std::size(roles); ++i)
         for (size_t k = 0; k <= std::size(acts); ++k) {

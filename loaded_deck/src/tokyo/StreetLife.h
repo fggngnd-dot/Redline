@@ -4,7 +4,6 @@
 // office workers on the way home, the Ivy kids; cats, rats, and one calico.
 // The timetable says when most of them are out; here is what they do there,
 // what they make of you and of the rain, and what they say.
-#include "../People.h"
 #include "../Timetable.h"
 #include "Beasts.h"
 #include "Cast.h"
@@ -44,7 +43,7 @@ public:
     void act(Tonight& tonight, Night& night);
     void again(); // another night, from the top
 
-    void draw(const People& people, const glm::vec3& eye, const glm::vec3& ahead, float seconds, float nightLights, std::vector<redline::MeshInstance>& out,
+    void draw(const glm::vec3& eye, const glm::vec3& ahead, float seconds, float nightLights, std::vector<redline::MeshInstance>& out,
               std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones) const;
     // Anyone in the road, for the traffic to brake for.
     const std::vector<glm::vec2>& inTheRoad() const { return m_inRoad; }
@@ -90,7 +89,7 @@ private:
         bool gone = false;    // the kids, for good
     };
     struct Officer {
-        Person who;
+        Actor who;
         float s = 0.0f, side = 0.0f; // along m_beat, and beside it
     };
     struct Stray {

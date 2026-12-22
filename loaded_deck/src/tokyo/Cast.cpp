@@ -190,6 +190,12 @@ CharacterLook lookOf(Role r, float& height)
         body({{"asian-female-young", 1.0f}}, 1.56f);
         woman({0.95f, 0.95f, 0.93f}, {0.21f, 0.25f, 0.38f}, {0.24f, 0.13f, 0.09f}, nullptr);
         break;
+    case Role::Policeman: {
+        body({{"asian-male-young", 0.8f}, {"caucasian-male-old", 0.2f}}, 1.71f);
+        const glm::vec3 serge{0.17f, 0.20f, 0.30f}, tie{0.12f, 0.13f, 0.18f};
+        man(white, serge, black, &serge, &tie, "cap", {1.0f, 1.0f, 1.0f});
+        break;
+    }
     default:
         body({{"asian-female-young", 0.95f}, {"caucasian-female-young", 0.05f}}, 1.59f);
         c.hairLength = 0.10f;

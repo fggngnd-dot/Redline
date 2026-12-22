@@ -1,16 +1,16 @@
 diff --git a/loaded_deck/src/main.cpp b/loaded_deck/src/main.cpp
-index 6178fd13..6ba994ee 100644
+index cbffeb75..c3faf459 100644
 --- a/loaded_deck/src/main.cpp
 +++ b/loaded_deck/src/main.cpp
-@@ -17,6 +17,7 @@
- #include "tokyo/Landmarks.h"
+@@ -18,6 +18,7 @@
  #include "tokyo/Lender.h"
  #include "tokyo/StreetMap.h"
+ #include "tokyo/Outfitters.h"
 +#include "tokyo/StreetLife.h"
  #include "tokyo/Traffic.h"
  #include "tokyo/Wheel.h"
  
-@@ -145,6 +146,7 @@ int main(int argc, char** argv)
+@@ -160,6 +161,7 @@ int main(int argc, char** argv)
      deck::tokyo::Landmarks landmarks;
      if (!landmarks.load(textures))
          return 2;
@@ -18,7 +18,7 @@ index 6178fd13..6ba994ee 100644
      renderer.setTextures(textures.build(uint32_t(opt.textures)));
      kit.upload();
      streetKit.upload();
-@@ -184,6 +186,10 @@ int main(int argc, char** argv)
+@@ -207,6 +209,10 @@ int main(int argc, char** argv)
      const deck::tokyo::StreetMap map(city);
      bool mapOpen = false;
      float mapZoom = 0.0f;
@@ -29,7 +29,7 @@ index 6178fd13..6ba994ee 100644
      const glm::vec3 van = traffic.yourVan(opt.at);
      if (opt.shot.empty() || opt.begin) { // the night begins on the pavement, a few steps in front of it
          const glm::quat q = traffic.van()->turn;
-@@ -225,8 +231,9 @@ int main(int argc, char** argv)
+@@ -252,8 +258,9 @@ int main(int argc, char** argv)
      // When the last launch goes: the wind decides, so it differs from night to night.
      deck::Timetable table;
      float lastBoat = 26.0f;
@@ -40,17 +40,17 @@ index 6178fd13..6ba994ee 100644
 +    if (planned) {
          const int last = tonight.last("launch_out");
          lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
-     } else
-@@ -317,6 +324,8 @@ int main(int argc, char** argv)
-             if (over && !paused) { // the same night, from the top
+         if (const int m = int(lastBoat * 60.0f) % 720; last >= 0)
+@@ -357,6 +364,8 @@ int main(int argc, char** argv)
                  night = deck::Night(uint64_t(std::time(nullptr)));
+                 wear = {};
                  hour = opt.hour;
 +                tonight = deck::Tonight(table, uint64_t(std::time(nullptr)));
 +                street.again();
                  aboard = over = false;
                  ship.setBallast(0.0f);
                  if (wheel.driving())
-@@ -390,8 +399,12 @@ int main(int argc, char** argv)
+@@ -434,8 +443,12 @@ int main(int argc, char** argv)
                  inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, atWheel ? wheel.size() + 0.3f : 0.35f});
                  for (const glm::vec2& p : crowd.inTheRoad())
                      inTheWay.push_back({p});
@@ -63,7 +63,7 @@ index 6178fd13..6ba994ee 100644
                  if (atWheel)
                      wheel.drive(dt, window, env.wetness);
                  else {
-@@ -440,6 +453,10 @@ int main(int argc, char** argv)
+@@ -486,6 +499,10 @@ int main(int argc, char** argv)
                          walker.park(feet);
                          hint.clear();
                      }
@@ -74,15 +74,15 @@ index 6178fd13..6ba994ee 100644
                  }
              }
          }
-@@ -458,6 +475,7 @@ int main(int argc, char** argv)
+@@ -505,6 +522,7 @@ int main(int argc, char** argv)
          trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
          if (!aboard) {
              crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
-+            street.draw(people, eye.at, eye.forward, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
++            street.draw(eye.at, eye.forward, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
              if (wheel.driving())
                  wheel.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
              traffic.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
-@@ -626,6 +644,7 @@ int main(int argc, char** argv)
+@@ -698,6 +716,7 @@ int main(int argc, char** argv)
          }
          std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
          redline::log::info(line);

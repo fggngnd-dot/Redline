@@ -246,6 +246,11 @@ void StreetLife::begin(Kind kind, int entry, const std::vector<glm::vec2>& place
     if (kind == Kind::Kids) {
         // Two knots of them by the shop fronts, bags in hand, where the pavement has
         // room; along a narrow one, in a row with their backs to the glass.
+        auto clear = [&](const glm::vec2& at) { // of lamp posts and what else stands about
+            const City::Cell* c = m_city.cellFor(at);
+            return c && std::none_of(c->posts.begin(), c->posts.end(), [&](int i) { return glm::distance(m_city.posts[size_t(i)].at, at) < 0.75f; })
+                && std::none_of(c->sets.begin(), c->sets.end(), [&](const City::Set& q) { return glm::distance(flat(q.at), at) < 1.0f; });
+        };
         float least = 1e9f, mid = 0.0f, edge = 0.0f;
         const Arc* on = nullptr;
         for (const bool row : {false, true}) {
@@ -253,10 +258,11 @@ void StreetLife::begin(Kind kind, int entry, const std::vector<glm::vec2>& place
                 break;
             for (int i : m_net.near(places[0], 60.0f)) {
                 const Arc& a = m_net.arcs[size_t(i)];
+                const bool narrow = a.cls > 3 && a.width <= 7.0f; // where people walk in the road; else behind their line
                 for (float s = 10.0f; s < a.length - 10.0f; s += 2.0f)
-                    for (float e : {a.width * 0.5f + 5.2f, a.width * 0.5f + 4.4f, a.width * 0.5f + 3.7f, a.width * 0.5f + 0.45f}) {
+                    for (float e : {a.width * 0.5f + (narrow ? 1.7f : 5.2f), a.width * 0.5f + (narrow ? 1.0f : 4.4f), a.width * 0.5f + (narrow ? 0.6f : 3.6f), a.width * 0.5f + (narrow ? 0.4f : 2.9f)}) {
                         const float d = glm::distance(a.at(s), places[0]);
-                        if (d > least)
+                        if (d > std::min(least, 75.0f))
                             continue;
                         std::array<glm::vec2, 5> posts;
                         std::array<float, 5> faces;
@@ -275,7 +281,7 @@ void StreetLife::begin(Kind kind, int entry, const std::vector<glm::vec2>& place
                                 posts[k] = hub + out;
                                 faces[k] = yawOf(-out);
                             }
-                            room = room && m_city.pavement(posts[k]) && m_city.pavement(posts[k] - right(t) * 0.42f); // clear of the wall
+                            room = room && clear(posts[k]) && m_city.pavement(posts[k]) && m_city.pavement(posts[k] - right(t) * 0.42f); // clear of the wall
                         }
                         if (!room)
                             continue;
@@ -440,7 +446,7 @@ void StreetLife::kids(Party& p, float dt, const You& you, float rain, float hour
     if (police && m_police.empty() && !p.gone) // two of them, from up the street
         for (float side : {-0.5f, 0.5f}) {
             Officer o;
-            o.who.dress = Dress::Officer;
+            o.who.role = Role::Policeman;
             o.who.seed = m_rng.next();
             o.side = side;
             o.s = std::min(48.0f, m_beat.length());
@@ -456,8 +462,7 @@ void StreetLife::kids(Party& p, float dt, const You& you, float rain, float hour
         if (v > 0.1f)
             o.who.yaw = o.who.at == glm::vec3(0.0f) ? yawOf(in ? -d : d) : turnTo(o.who.yaw, yawOf(in ? -d : d), dt * 3.0f);
         o.who.at = {now.x, groundY(now), now.y};
-        o.who.speed = v;
-        o.who.walk(step, v);
+        o.who.step(dt, step, v);
     }
     if (!m_police.empty() && !p.gone && glm::distance(flat(m_police[0].who.at), mid) < 14.0f) {
         p.gone = true;
@@ -538,7 +543,7 @@ void StreetLife::delivery(Party& p, float dt, const You& you, float rain, const 
         p.quiet = 7.0f;
     }
     const Tonight::Entry& e = tonight.entries()[size_t(p.entry)];
-    const bool fated = e.outcome >= 0 && tonight.eventOf(e).outcomes[size_t(e.outcome)].id == "trays_down" && p.s > p.way.length() * 0.62f && p.dir > 0.0f;
+    const bool fated = e.outcome >= 0 && tonight.eventOf(e).outcomes[size_t(e.outcome)].id == "trays_down" && tonight.hour() > glm::mix(e.start, e.end, 0.6f) && p.dir > 0.0f;
     const bool hit = far < (you.onFoot ? 0.95f : 2.4f) && a.speed > 1.5f;
     if (!a.empty && (hit || fated)) {
         p.spilled = a.empty = true;
@@ -984,7 +989,7 @@ void StreetLife::act(Tonight& tonight, Night& night)
     }
 }
 
-void StreetLife::draw(const People& people, const glm::vec3& eye, const glm::vec3& forward, float seconds, float nightLights, std::vector<redline::MeshInstance>& out,
+void StreetLife::draw(const glm::vec3& eye, const glm::vec3& forward, float seconds, float nightLights, std::vector<redline::MeshInstance>& out,
                       std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones) const
 {
     const Stage world{glm::mat3(1.0f), glm::vec3(0.0f), &out, &lights, &bones};
@@ -999,7 +1004,7 @@ void StreetLife::draw(const People& people, const glm::vec3& eye, const glm::vec
                 m_cast.draw(world, o.a, eye, seconds, nightLights);
     for (const Officer& o : m_police)
         if (seen(o.who.at, kSeen))
-            people.draw(world, o.who, eye, seconds);
+            m_cast.draw(world, o.who, eye, seconds, nightLights);
     for (const auto& [at, yaw] : m_spills)
         if (seen(at, 45.0f))
             m_cast.spill(world, at, yaw);
@@ -1042,6 +1047,8 @@ std::string StreetLife::roll() const
     for (const Stray& c : m_strays)
         add("cat", c.cat.at);
     add("calico", m_calico.at);
+    if (!m_spills.empty())
+        add("dropped trays", m_spills[0].first);
     if (!m_police.empty())
         add("police", m_police[0].who.at);
     if (!m_rats.empty())

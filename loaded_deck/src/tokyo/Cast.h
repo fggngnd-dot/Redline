@@ -21,7 +21,7 @@ namespace deck::tokyo {
 
 enum class Role : uint8_t {
     Guitarist, FlowerSeller, WatchClappers, WatchLantern, NoodleRider, TouristMan, TouristLady,
-    DrunkOne, DrunkTwo, IvyNavy, IvyKhaki, IvyOlive, IvyGirl, IvyScarf, Count
+    DrunkOne, DrunkTwo, IvyNavy, IvyKhaki, IvyOlive, IvyGirl, IvyScarf, Policeman, Count
 };
 enum class Act : uint8_t {
     Idle,    // stands or walks, by its speed, with whatever it carries
