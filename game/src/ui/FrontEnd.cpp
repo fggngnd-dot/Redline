@@ -432,6 +432,7 @@ void FrontEnd::openSettings(int tab)
         if (m_modes[i].width == m_settings.width && m_modes[i].height == m_settings.height)
             m_pendingRes = int(i);
     m_displayPending = false;
+    m_settingsDirty = false;
     buildSettingsTab();
     go(Screen::Settings);
     say(std::string("Settings. ") + kTabNames[m_tab] + ". " + (m_list.current() ? m_list.current()->label : ""), true);
@@ -440,9 +441,45 @@ void FrontEnd::openSettings(int tab)
 void FrontEnd::closeSettings()
 {
     m_capturing = -1;
-    saveSettings(m_settings);
-    toast("SETTINGS SAVED");
+    if (m_displayPending) {
+        // A window mode or resolution was picked but never applied: ask, rather than
+        // leave the menu saying "saved" with the old size still on screen (Sunday playtest).
+        m_confirmQuestion = "APPLY DISPLAY CHANGES?";
+        m_confirmDetail = "The window mode or resolution you picked hasn't been applied yet.";
+        m_confirmReturn = Screen::Settings;
+        m_confirmEntries = {{"APPLY", "", true, [this] { applyDisplay(); leaveSettings(); }},
+                            {"DISCARD", "", true, [this] { m_displayPending = false; leaveSettings(); }}};
+        m_confirmSel = 0;
+        go(Screen::Confirm);
+        say(m_confirmQuestion + " " + m_confirmDetail + " Apply.", true);
+        return;
+    }
+    leaveSettings();
+}
+
+void FrontEnd::leaveSettings()
+{
+    m_capturing = -1;
+    if (m_settingsDirty) {
+        saveSettings(m_settings);
+        toast("SETTINGS SAVED");
+    }
+    m_settingsDirty = false;
+    m_displayPending = false;
     go(m_settingsReturn);
+}
+
+void FrontEnd::applyDisplay()
+{
+    m_settings.windowMode = m_pendingMode;
+    if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
+        m_settings.width = m_modes[size_t(m_pendingRes)].width;
+        m_settings.height = m_modes[size_t(m_pendingRes)].height;
+    }
+    m_displayChanged = true;
+    m_displayPending = false;
+    m_settingsDirty = true;
+    toast("DISPLAY CHANGED");
 }
 
 void FrontEnd::buildSettingsTab()
@@ -488,16 +525,7 @@ void FrontEnd::buildSettingsTab()
             items.push_back(m);
         }
         {
-            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] {
-                m_settings.windowMode = m_pendingMode;
-                if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
-                    m_settings.width = m_modes[size_t(m_pendingRes)].width;
-                    m_settings.height = m_modes[size_t(m_pendingRes)].height;
-                }
-                m_displayChanged = true;
-                m_displayPending = false;
-                toast("DISPLAY CHANGED");
-            });
+            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] { applyDisplay(); });
             m.enabled = [this] { return m_displayPending; };
             items.push_back(m);
         }
@@ -625,12 +653,12 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("LAYOUTS"));
         items.push_back(button("Reset all controls", "Every key and button back to how the game shipped.", [this] {
             m_settings.bindings = defaultBindings();
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             toast("CONTROLS RESET");
         }));
         items.push_back(button("Left-handed layout", "Move with the arrow keys and use the keys round them and the numpad, mouse in the left hand.", [this] {
             m_settings.bindings = leftHandedBindings();
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             toast("LEFT-HANDED LAYOUT");
         }));
         break;
@@ -952,7 +980,7 @@ void FrontEnd::update(float dt)
                         m_sound.play(UiSound::Back);
                     } else if (code == in::key(Key::Backspace)) {
                         *slot = in::kNone;
-                        m_settingsChanged = true;
+                        m_settingsChanged = m_settingsDirty = true;
                         m_sound.play(UiSound::Confirm);
                     } else if ((m_capturing == 2) != in::isPad(code)) {
                         m_sound.play(UiSound::Error);
@@ -960,7 +988,7 @@ void FrontEnd::update(float dt)
                         break;
                     } else {
                         *slot = code;
-                        m_settingsChanged = true;
+                        m_settingsChanged = m_settingsDirty = true;
                         m_sound.play(UiSound::Confirm);
                         const std::string clash = clashes(m_settings.bindings, it->binding, code);
                         say(redline::input::codeName(code) + (clash.empty() ? "" : ". Also used by " + clash), true);
@@ -1012,7 +1040,7 @@ void FrontEnd::update(float dt)
             say(m_capturing == 2 ? "Press a gamepad button" : "Press a key", true);
         }
         if (m_list.changed) {
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             m_sound.play(UiSound::Slider);
             if (const MenuItem* it = m_list.current())
                 say(it->valueText(), true);
@@ -1032,7 +1060,7 @@ void FrontEnd::update(float dt)
             }
         }
         if (m_list.activated)
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
         break;
     }
     case Screen::Playing:
