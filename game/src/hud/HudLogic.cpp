@@ -96,7 +96,7 @@ void edgeGlow(const std::vector<Threat>& threats, glm::vec2 me, glm::vec2 forwar
     // fill the whole rim, red and blue, for minutes on end: it said nothing
     // and hid the game. The edge is a pointer, so only the directions that
     // stand out above the rest show, and no channel ever covers more than
-    // a third of the rim's worth of glow.
+    // kMaxEdgeCover (15%) of the rim's worth of glow.
     const size_t n = out.size();
     std::vector<float> sorted(n);
     for (int ch = 0; ch < 3; ++ch) {
