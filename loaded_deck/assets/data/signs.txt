@@ -927,3 +927,14 @@ hours 0 0
 text white 0 v 0.52 0 0 駐車場
 frame argon 0 0.6 1.9 0.06
 wear 0.2
+
+sign silver_rain_front|パチンコ|パチンコ|Pachinko (over the Silver Rain's own doors)|fascia 5.6 1.4|0|0
+panel board 0e1230 6a6c78
+paint 8890b0
+hours 10 23
+text neon 0 h 1.05 0 0 lines=3 seq=1 パチンコ
+frame gold 20 5.4 1.24 0.2
+frame iceblue 21 5.2 1.06 0.16
+bulbs -2.75 0.66 2.75 0.66 34 3
+bulbs 2.75 -0.66 -2.75 -0.66 34 3
+wear 0

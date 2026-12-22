@@ -58,6 +58,7 @@ public:
     virtual void step(float dt, Night& night, Purse& purse, bool playing) = 0;
     virtual void play(const Hands& h, Night& night, Purse& purse) = 0;
     virtual bool mayLeave() const = 0;
+    virtual void leave(Night&, Purse&) {} // out of the door
     virtual void draw(const Stage& s, const People& people, const glm::vec3& eye, float seconds) const = 0;
     virtual void hud(Hud& h, const Night& night, const Purse& purse) const = 0;
     virtual glm::vec3 shake() const { return glm::vec3(0.0f); } // of your head now, metres

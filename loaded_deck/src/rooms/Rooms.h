@@ -13,10 +13,11 @@ public:
     using Way = Room::Way;
     // Before TextureLibrary::build.
     static void registerTextures(redline::TextureLibrary& lib);
-    enum Which { Den, Cards };
+    enum Which { Den, Cards, Parlour };
+    static constexpr int kRooms = 3;
 
     // kit: tokyo_kit.gltf. lenderDoor, lenderOut: his house's door and which way it faces.
-    Rooms(const Kit& kit, const People& people, const tokyo::City& city, const glm::vec3& lenderDoor, const glm::vec3& lenderOut, uint64_t seed);
+    Rooms(const Kit& kit, const People& people, const tokyo::City& city, const glm::vec3& lenderDoor, const glm::vec3& lenderOut, const glm::vec3& parlourDoor, const glm::vec3& parlourOut, uint64_t seed);
 
     // Outside. The key and what it does at a door you're standing at, or {}.
     std::pair<std::string, std::string> hint(const glm::vec3& feet, float hour) const;
@@ -54,8 +55,8 @@ private:
 
     const Kit& m_kit;
     const People& m_people;
-    Door m_doors[2];
-    std::unique_ptr<Room> m_rooms[2];
+    Door m_doors[kRooms];
+    std::unique_ptr<Room> m_rooms[kRooms];
     std::unique_ptr<redline::Mesh> m_front, m_frontLit;
     redline::physics::PhysicsWorld m_physics;
     std::unique_ptr<redline::physics::CharacterController> m_feet;

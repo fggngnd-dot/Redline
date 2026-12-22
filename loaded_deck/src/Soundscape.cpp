@@ -56,7 +56,7 @@ void Soundscape::streets(Sound& s, const Scene& n)
     s.bed("street/footsteps_many_1", 0.14f * people * late * (1.0f - shut), cut);
     s.bed("street/traffic_jam_1", 0.09f * ginza * late * (1.0f - shut), 1800.0f);
     s.from("street/station_1", 0, {-737.0f, 5.0f, 570.0f}, 0.5f * late, 45.0f, 1.0f, {}, cut);
-    s.from("pachinko/parlour_1", 1, {-700.0f, 2.0f, 632.0f}, 0.55f * (1.0f - between(n.hour, 22.6f, 23.1f)), 7.0f, 1.0f, {}, cut);
+    s.from("pachinko/parlour_1", 1, parlour, 0.55f * (1.0f - between(n.hour, 22.6f, 23.1f)), 7.0f, 1.0f, {}, cut);
     s.from("music/record_japan_1", 2, {-760.0f, 3.0f, 700.0f}, 0.45f * (1.0f - between(n.hour, 25.6f, 26.0f)), 5.0f, 1.0f, {}, 3200.0f); // from a bar
     s.from("market/fish_market_1", 3, {520.0f, 3.0f, 900.0f}, 0.4f * between(n.hour, 25.5f, 26.5f), 60.0f, 1.0f, {}, 2400.0f);
     if (s.chance(45.0f) && w.wind < 16.0f)
@@ -185,6 +185,12 @@ void Soundscape::club(Sound& s, const Scene& n)
 
 void Soundscape::indoors(Sound& s, const Scene& n)
 {
+    if (n.room == 2) { // the parlour drowns the storm
+        s.space(Space::Room, 0.8f, 0.16f);
+        s.bed("pachinko/parlour_1", 0.62f);
+        s.bed("weather/rain_street_1", 0.05f * between(n.weather.rain, 0.5f, 14.0f), 1400.0f);
+        return;
+    }
     const bool vault = n.room == 0; // four feet of brick; the card room has a paper window
     storm(s, n, vault ? 0.10f : 0.30f, vault ? 0.95f : 0.70f);
     s.space(vault ? Space::Tunnel : Space::Room, vault ? 0.45f : 0.8f, vault ? 0.22f : 0.12f);

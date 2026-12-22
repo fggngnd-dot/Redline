@@ -1,7 +1,7 @@
 #pragma once
-// Two doors ashore that make you fit for the club: the public bath, which
-// dries and presses what you came in, and the pawnshop, which hires out a
-// dinner jacket somebody never came back for.
+// Three houses ashore: the public bath, which dries and presses what you came
+// in; the pawnshop, which hires out a dinner jacket somebody never came back
+// for; and the front of the pachinko parlour (rooms/Parlour.cpp is the inside).
 #include "../Attire.h"
 #include "../People.h"
 #include "City.h"
@@ -29,7 +29,8 @@ public:
     void step(float dt) { m_dark = std::max(0.0f, m_dark - dt * 0.8f); }
     float dark() const { return std::min(1.0f, m_dark); }
 
-    enum Which { Bath, Pawn };
+    enum Which { Bath, Pawn, Parlour };
+    static constexpr float kParlourShuts = 23.0f;
     glm::vec3 door(int which) const { return m_shops[which].door; }
     glm::vec3 out(int which) const { return m_shops[which].out; }
     void draw(const People& people, const glm::vec3& eye, float hour, float seconds, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights,
@@ -43,10 +44,11 @@ private:
         std::vector<redline::neon::TubeLight> glow;
         bool at(const glm::vec3& feet) const;
     };
-    static void pick(City& city, Shop& s, glm::vec2 near, float wide, float tall, glm::vec2 keepOff);
+    static void pick(City& city, Shop& s, glm::vec2 near, float wide, float tall, glm::vec2 keepOff, bool timber = true);
     void bath(Shop& s);
     void pawn(Shop& s);
-    Shop m_shops[2];
+    void parlour(Shop& s);
+    Shop m_shops[3];
     float m_dark = 0.0f;
 };
 

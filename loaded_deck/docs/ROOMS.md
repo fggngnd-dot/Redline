@@ -1,14 +1,15 @@
-# The dice den and the card room
+# The dice den, the card room and the pachinko parlour
 
-Two rooms ashore with a game on the floor of each. Both games are the ones in
-`HOUSE-GAMES.md`; this is where you play them.
+Three rooms ashore with a game in each. The dice and card games are the ones in
+`HOUSE-GAMES.md`; pachinko is `src/Pachinko.h`. This is where you play them.
 
 | Files | What |
 |---|---|
-| `src/rooms/Rooms.h` | Both rooms: their doors, walking about inside, sitting down |
+| `src/rooms/Rooms.h` | All three rooms: their doors, walking about inside, sitting down |
 | `src/rooms/Room.h` | What a room has to provide; yen, wooden markers, rush mats, a lamp that swings |
 | `src/rooms/DiceDen.cpp` | The vault under the railway, and cho-han |
 | `src/rooms/CardRoom.cpp` | The room over the lender's shop, and oicho-kabu |
+| `src/rooms/Parlour.cpp`, `ParlourKit.cpp` | The Silver Rain, and what its machines are made of. Its front is in `tokyo/Outfitters.cpp` |
 | `src/rooms/Kneel.h` | People sitting on the floor, reaching for things |
 | `assets/sounds/den/` | Recordings, CC0; see `CREDITS.md` there |
 
@@ -36,6 +37,23 @@ door, and nothing outside shows.
 - Click a card to back it, right click takes it back, Space deals. 1 draws, 2 stands. The rules
   settle forced hands by themselves.
 - If you lose more than you hold, the rest goes on what you owe.
+
+## The pachinko parlour
+
+- The door is on the timetable's pachinko row. It shuts at eleven: whoever is inside goes out, and balls worth a
+  prize are changed for them.
+- E at a free machine. 1 buys 50 balls for 100 yen, 2 buys 250 for 500. The wheel sets how far the lever goes;
+  hold Space or the left button to keep flicking. A pocket pays 15.
+- Every ball is worked out at 2400 steps a second against 122 nails, two windmills, tulip petals, the rails and the other balls
+  (0.01 to 0.03 ms a frame for a machine). Nothing else decides. The eleven other players' balls are real too.
+- Machines differ only in how the nails over the pockets are set. There are eight settings, dealt out afresh
+  each night. Played well, a middling one gives back about 88% of the balls, the tightest 31%, the loosest 162%
+  (`LoadedDeckPachinkoChecks`; add any argument to see it by lever travel).
+- At the counter 25 balls make a pack of cigarettes, and a woman round the corner gives 45 yen for each.
+- From sources: one ball at a time, fed by hand (Tokyo banned rapid-fire machines in 1954); Masamura's gauge of 1948;
+  the "all 15" payout; 25 balls to a pack of Peace; women feeding the machines from between the rows.
+  Not confirmed for 1964: 2 yen a ball, the eleven o'clock closing, and tulips being common by then.
+- `--room pachinko`, `--room pachinko,40` and `--shop 2` (outside) are for pictures. Script places: `pachinko`, `mat`, `prizes`, `out`.
 
 ## Money
 
