@@ -9,6 +9,16 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# MSVC's RelWithDebInfo (the x64-release preset everyone plays) defaults to /Ob1, which
+# only inlines functions marked inline: templates, lambdas passed to algorithms and most of
+# glm stay real calls, and procedural code (furnishing, clutter, city building) ran
+# several times slower than the same Release code under GCC. /Ob2 inlines like /O2 should.
+if(MSVC)
+    foreach(lang C CXX)
+        string(REPLACE "/Ob1" "/Ob2" CMAKE_${lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
+    endforeach()
+endif()
+
 # Put every .exe and .dll in one folder so things just run.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
