@@ -1858,10 +1858,12 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     mb.box({b.x0, 0.0f, b.z0}, {b.x1, k - 0.01f, b.z1}, glm::vec3(0.9f), Material::Concrete);
     mb.texture = sf.sidewalk;
     mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
-    mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
     if (!far)
         sidewalkProps(mb, b, k, props, s.town == Town::Springfield && springfield::globeLamps(s.year));
+    // The lawns take the grass photo (kGrass only tints it). Set after the sidewalk props: their trees
+    // leave the builder untextured, which drew every city lawn as a flat lime sheet.
+    mb.texture = sf.grass;
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;

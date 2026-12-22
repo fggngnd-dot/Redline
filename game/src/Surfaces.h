@@ -9,7 +9,7 @@
 namespace sandbox {
 
 // The grass photo is leafy and autumn-brown: multiply by this for a green lawn.
-inline constexpr float kLawnTint[3] = {0.55f, 0.95f, 0.42f};
+inline constexpr float kLawnTint[3] = {0.3f, 0.5f, 0.38f};
 
 struct Surfaces {
     int asphalt = -1, sidewalk = -1, concrete = -1;
