@@ -1,0 +1,639 @@
+# What's on in Tokyo and aboard the Bellwether, 6 pm to 6 am. Read by
+# src/Timetable.cpp; what each word means is in docs/TIMETABLE.md.
+#
+# Times are clock times (1:30 = after midnight); lengths are 20m or 2.5h of the
+# night's own time. At an hour's play a night, 1m here is 5 real seconds.
+# Everything here is invented for the game except where a remark says so.
+
+# --- Places ---------------------------------------------------------------
+# place id  street|expressway|water|ship  x  z  "name"  [room]
+# Ashore: metres from the Ginza 4-chome crossing, +x east, +z south.
+place crossing      street      -13   14    "Ginza crossing"
+place ginza_north   street      135  -126   "Ginza 3-chome"
+place ginza_south   street     -243   316   "Ginza 7-chome"
+place ginza_end     street     -314   398   "Ginza 8-chome"
+place miyuki        street     -173   159   "Miyuki Street"
+place gaslight      street      247  -330   "Gaslight Street"
+place sukiya        street     -180  -132   "Sukiya bridge"
+place theatre       street      304   240   "The old theatre"
+place arches        street     -291  -215   "The railway arches"
+place yurakucho     street     -197  -396   "Yurakucho station"
+place shimbashi     street     -737   570   "Shimbashi station square"
+place pachinko      street     -582   514   "Pachinko row"
+place underpass     street     -533   624   "The Shimbashi underpass"
+place lender_street street     -781   667   "The lender's street"
+place shiba_site    street     -999  1392   "Shiba building site"
+place temple        street    -1437  1506   "The temple gate"
+place tower_road    street    -1744  1395   "Tower hill"
+place monorail      street     -753  1770   "Monorail station"
+place market        street      531   717   "Tsukiji market gate"
+place lanes         street      803   274   "Tsukiji back lanes"
+place bathhouse     street      854   177   "Bathhouse street"
+place bridge        street      880  1020   "Kachidoki bridge"
+place river         street      854   835   "The Sumida bank"
+place warehouses    street     1559  1754   "Harumi warehouses"
+place pier          street      623  2328   "The launch pier"
+place den           street     -302  -227   "Under the arches"        room
+place cabaret       street      133  -128   "The cabaret"             room
+place race_a        expressway -1816 1861   "Shiba expressway"
+place race_b        expressway -1324 2006   "Expressway bend"
+place race_c        expressway  -545 2074   "Expressway curve"
+place race_d        expressway  -447 1553   "Expressway by the gardens"
+place race_e        expressway  -244  959   "Expressway, north end"
+place anchorage     water      1200  2450   "The way out to the ship"
+# Aboard: the ship's frame, +x starboard, +z aft. The hall is x -11..11, z -20..20.
+place hall          ship          0     0   "The Fathom Club"
+place bandstand     ship          0   -17   "The bandstand"
+place slots         ship         -9     8   "The slot machines"
+place cage          ship          9    16   "The cashier's cage"
+place bar           ship          9   -10   "The bar"
+place crew_door     ship        -10    18   "The crew door"
+place ballroom      ship          0    45   "The ballroom"            room
+place dining        ship          0   -45   "The dining saloon"       room
+place cabin         ship         12   -30   "The Captain's cabin"     room
+
+# --- Dusk -----------------------------------------------------------------
+event neon_on
+  title "The neon comes on"
+  at crossing
+  start 18:05..18:15
+  lasts 12m
+  crowd 10
+  effect neon_wave
+
+event rush_home
+  title "Office workers pour into the station"
+  at shimbashi
+  start 18:00
+  lasts 70m..90m
+  crowd 40
+  heard 80
+
+# Police took about 200 Ivy-style teenagers off this street on 19 September 1964.
+event ivy_kids
+  title "The Ivy kids are out"
+  at miyuki
+  start 18:00..18:20
+  lasts 2h..2.5h
+  stops 10..11.5
+  crowd 14
+  known 30m driver barman flower_seller
+
+event kids_moved_on
+  title "Police move the kids along"
+  at miyuki
+  chance 0.6
+  after ivy_kids start 70m..110m
+  lasts 10m..15m
+  ends ivy_kids
+  crowd 6
+  heard 60
+  outcome 3 scattered
+  outcome 1 one_caught
+
+# The city had been short of water all summer.
+event first_rain
+  title "The first real rain, and people cheer it"
+  at sukiya
+  start 18:35..19:05
+  lasts 12m
+  crowd 25
+  heard 90
+
+event works_ginza
+  title "Night work on the road"
+  at gaslight
+  start 19:00..19:30
+  lasts 6h
+  stops 13.5..15
+  crowd 12
+  heard 220
+  known 1h labourer driver
+  effect worksite gaslight
+
+event works_shiba
+  title "Piling on the Shiba site"
+  at shiba_site
+  start 19:15..20:00
+  lasts 6h
+  stops 12.5..14
+  crowd 14
+  heard 350
+  known 1h labourer
+  effect worksite shiba
+
+event boarding_up
+  title "Shopkeepers board up their windows"
+  along crossing ginza_south ginza_end
+  start 20:15..20:45
+  lasts 70m..90m
+  crowd 12
+  heard 50
+  effect shutters ginza
+
+# --- The evening's round --------------------------------------------------
+event guitar_round
+  title "The bar guitarist does the rounds"
+  along sukiya miyuki ginza_south ginza_end
+  start 19:30..20:00
+  every 100m until 23:30
+  lasts 60m..75m
+  grounded 17..19
+  crowd 1
+  heard 40
+  known 30m barman flower_seller
+
+event flowers
+  title "The flower seller goes bar to bar"
+  along ginza_south miyuki crossing ginza_north
+  start 19:15..19:45
+  every 2h until 23:30
+  lasts 80m..90m
+  grounded 15..17
+  crowd 1
+
+event noodle_rider
+  title "The noodle rider and the tower of trays"
+  along lanes theatre crossing miyuki
+  start 18:40..19:00
+  every 75m until 23:00
+  lasts 20m..25m
+  grounded 14..17
+  crowd 1
+  outcome 5 delivered
+  outcome 1 trays_down
+
+event fire_watch
+  title "The fire watch goes by with the clappers"
+  along bathhouse lanes market
+  start 21:30..21:45
+  every 2h until 4:00
+  lasts 40m..45m
+  crowd 2
+  heard 160
+
+event pachinko_fight
+  title "A fight outside the pachinko parlour"
+  at pachinko
+  chance 0.65
+  start 20:15..22:15
+  lasts 6m..9m
+  crowd 16
+  heard 70
+  clears 20m
+  outcome 2 loser_runs
+  outcome 1 police_come
+
+# A long-lived Ginza cabaret is on record running its revue at 8 and 10.
+event revue
+  title "The revue"
+  at cabaret
+  start 20:00
+  every 2h until 22:00
+  lasts 20m
+  crowd 45
+  heard 25
+  known 90m driver barman flower_seller guitarist
+
+event theatre_out
+  title "The old theatre lets out"
+  at theatre
+  start 21:05..21:20
+  lasts 20m..25m
+  crowd 35
+  heard 60
+  known 1h driver
+
+event dice_den
+  title "The dice den opens"
+  at den
+  start 21:00..21:20
+  lasts 5.5h..6h
+  crowd 14
+  heard 12
+  known 90m labourer guitarist gambler
+
+event den_raid
+  title "Police raid the dice den"
+  at arches
+  chance 0.35
+  start 23:40..1:50
+  lasts 12m..15m
+  ends dice_den
+  crowd 10
+  heard 120
+  known 25m flower_seller
+  clears 40m
+  outcome 2 owner_away
+  outcome 1 owner_taken
+
+event smugglers
+  title "A leaning roulette table changes hands"
+  at warehouses
+  chance 0.8
+  start 22:00..23:15
+  lasts 45m..60m
+  crowd 6
+  heard 25
+  known 2h gambler driver
+  outcome 3 sold
+  outcome 1 deal_sours
+
+event bars_close
+  title "The bars empty and everyone wants a taxi"
+  at ginza_south
+  start 23:30..23:40
+  lasts 35m..45m
+  crowd 40
+  heard 110
+  known 2h driver barman
+  effect taxi_fares double
+
+event race_meet
+  title "Riders gather below Tower hill"
+  at tower_road
+  start 22:20..22:35
+  lasts 40m..45m
+  crowd 18
+  heard 200
+  known 1h gambler ivy_kid
+
+event race
+  title "The expressway race"
+  along race_a race_b race_c race_d race_e
+  after race_meet end 5m
+  lasts 18m..21m
+  crowd 6
+  heard 500
+  known 1h gambler ivy_kid
+  effect expressway_closed
+  outcome 3 favourite
+  outcome 3 outsider
+  outcome 1 crash
+
+event last_tram
+  title "The last tram down Ginza"
+  along ginza_north crossing ginza_south ginza_end
+  start 0:05..0:15
+  lasts 12m
+  crowd 14
+  heard 90
+  known 1h driver barman
+
+event last_train
+  title "The last train, and the crush for it"
+  at yurakucho
+  start 0:18..0:25
+  lasts 15m
+  crowd 30
+  heard 80
+  known 1h driver barman
+
+event stranded
+  title "Those who missed the train shelter under the arches"
+  at arches
+  after last_train end 0m
+  lasts 90m..110m
+  crowd 14
+  heard 30
+
+# --- Out to the ship ------------------------------------------------------
+# Every half hour until the skipper won't. That is the wind's doing, so the
+# last launch differs from night to night: Tonight::last("launch_out").
+event launch_out
+  title "The launch leaves for the ship"
+  along pier anchorage
+  start 18:15
+  every 30m until 5:45
+  lasts 10m
+  grounded 18.8..21
+  crowd 6
+  heard 60
+  known 25m driver barman gambler
+
+event launch_back
+  title "The launch comes back to the pier"
+  along anchorage pier
+  start 18:30
+  every 30m until 5:45
+  lasts 10m
+  grounded 20
+  crowd 6
+  heard 60
+  known 25m croupier barman
+
+# --- The storm ashore -----------------------------------------------------
+event sandbags
+  title "Sandbags along the river"
+  along river market
+  start 22:45..23:15
+  lasts 80m..100m
+  crowd 16
+  heard 40
+  known 1h labourer
+
+event underpass_flood
+  title "The Shimbashi underpass floods"
+  at underpass
+  start 0:15..1:00
+  lasts 4h..4.5h
+  crowd 3
+  effect flood underpass
+  outcome 1 car_stuck
+  outcome 2 empty
+
+event pole_down
+  title "A pole comes down across the tramlines"
+  at sukiya
+  needs 20
+  start 0:35..1:30
+  lasts 3h..3.5h
+  crowd 5
+  heard 140
+  effect road_blocked sukiya
+
+event sign_falls
+  title "A rooftop sign tears loose over Ginza"
+  at crossing
+  needs 21
+  start 1:00..2:40
+  lasts 8m..10m
+  crowd 8
+  heard 400
+  effect sign_down crossing
+  clears 5h
+  outcome 2 street
+  outcome 1 hangs_by_a_cable
+
+event scaffold_folds
+  title "The road works scaffold folds up"
+  at gaslight
+  needs 20
+  start 0:50..2:50
+  lasts 5m..7m
+  crowd 3
+  heard 300
+  effect scaffold_down gaslight
+  clears 5h
+
+event temple_tiles
+  title "Tiles fly off the temple roof"
+  at temple
+  needs 20
+  start 1:20..3:00
+  lasts 20m..30m
+  crowd 2
+  heard 120
+  effect flying_tiles temple
+
+event surge
+  title "The bay comes up over the quay"
+  at pier
+  needs 21
+  start 1:10..2:20
+  lasts 2h..2.5h
+  crowd 4
+  heard 150
+  effect flood pier
+
+# The lights go district by district, the docks first.
+event dark_docks
+  title "The docks go dark"
+  at warehouses
+  needs 21
+  start 1:10..1:40
+  lasts 3h..3.5h
+  heard 300
+  effect power_out docks
+
+event dark_tsukiji
+  title "Tsukiji goes dark"
+  at lanes
+  after dark_docks start 10m..20m
+  lasts 70m..80m
+  effect power_out tsukiji
+
+event dark_shimbashi
+  title "Shimbashi goes dark"
+  at shimbashi
+  after dark_tsukiji start 15m..25m
+  lasts 2h..2.5h
+  effect power_out shimbashi
+
+event dark_ginza
+  title "Ginza goes dark, sign by sign"
+  at crossing
+  after dark_shimbashi start 15m..30m
+  lasts 80m..100m
+  crowd 6
+  known 20m driver
+  effect power_out ginza
+
+event looting
+  title "Someone tries a jeweller's shutter in the dark"
+  at miyuki
+  chance 0.7
+  after dark_ginza start 20m..45m
+  lasts 8m..12m
+  crowd 3
+  heard 60
+  clears 30m
+  outcome 1 got_away
+  outcome 1 watchman
+
+# --- The small hours ------------------------------------------------------
+event ice_trucks
+  title "Ice trucks fight through to the market"
+  along bridge river market
+  start 1:45..2:15
+  lasts 45m..60m
+  crowd 6
+  heard 80
+  known 2h driver labourer
+
+# 3 am is when the market opened in its later years; 1964 is not confirmed.
+event fish_market
+  title "The fish market at full tilt"
+  at market
+  start 3:00
+  lasts 2.4h..2.6h
+  crowd 45
+  heard 100
+  known 3h driver labourer barman
+
+event market_breakfast
+  title "Breakfast at the market stalls"
+  at lanes
+  start 4:20..4:40
+  lasts 60m..75m
+  crowd 20
+  heard 30
+  known 1h driver labourer
+
+event lights_back
+  title "The power crews get Ginza lit again"
+  at ginza_north
+  after dark_ginza end 1m
+  lasts 15m
+  crowd 6
+  effect neon_wave
+
+event street_sweep
+  title "Shopkeepers sweep up the glass"
+  along ginza_end crossing ginza_north
+  start 4:50..5:10
+  lasts 40m..50m
+  crowd 14
+
+event temple_bell
+  title "The temple bell"
+  at temple
+  start 5:00
+  lasts 8m
+  crowd 1
+  heard 1500
+
+event first_monorail
+  title "The first monorail out"
+  at monorail
+  start 5:30
+  lasts 10m
+  crowd 12
+  heard 60
+  known 3h driver
+  effect monorail_leaves
+
+event collectors_out
+  title "The lender's men take their places"
+  at lender_street
+  start 5:00..5:15
+  lasts 45m..60m
+  crowd 4
+
+# --- Aboard ---------------------------------------------------------------
+# Ship's bells: struck every half hour. Side bets settle on them.
+event bell
+  title "The ship's bell"
+  at hall
+  start 18:30
+  every 30m until 5:30
+  lasts 1m
+  heard 60
+  effect settle_wave_bets
+
+event band
+  title "The band plays"
+  at bandstand
+  start 18:15..18:30
+  every 80m until 23:15
+  lasts 50m..55m
+  grounded 18..20
+  crowd 12
+  heard 30
+
+event dinner
+  title "Dinner in the saloon"
+  at dining
+  start 19:00..19:15
+  lasts 90m..110m
+  crowd 30
+  known 1h croupier barman
+
+event slot_draw
+  title "The house draw at the slot machines"
+  at slots
+  start 21:30..21:45
+  lasts 12m
+  crowd 22
+  heard 25
+  known 90m croupier barman
+
+event shift_change
+  title "The crew change over, and the crew door stands open"
+  at crew_door
+  start 21:55..22:10
+  every 4h until 3:00
+  lasts 7m..10m
+  crowd 6
+  known 1h barman
+
+event captains_table
+  title "The Captain's table"
+  at cabin
+  start 0:00
+  lasts 3h
+  crowd 7
+  known 3h croupier barman gambler
+
+event glasses_slide
+  title "Every glass on the bar slides"
+  at bar
+  needs 16
+  start 22:50..0:20
+  lasts 5m
+  crowd 8
+  heard 15
+  effect loose_glasses
+
+event lights_fail
+  title "The ship's lights fail"
+  at cage
+  chance 0.85
+  needs 20
+  start 0:50..2:00
+  lasts 5m..7m
+  crowd 14
+  effect lights_out hall
+  outcome 2 chips_gone
+  outcome 1 held
+
+event piano
+  title "The grand piano breaks loose"
+  at ballroom
+  needs 21
+  start 1:30..3:00
+  lasts 8m..12m
+  crowd 9
+  heard 45
+  effect piano_loose
+  clears 2h
+  outcome 2 bandstand
+  outcome 1 window
+
+event porthole
+  title "A porthole gives way in the saloon"
+  at dining
+  chance 0.75
+  needs 21
+  start 1:30..3:15
+  lasts 25m..35m
+  crowd 7
+  heard 30
+  effect flood dining
+
+event pit_closes
+  title "The pit closes the low tables"
+  at hall
+  needs 21
+  start 2:30..3:00
+  lasts 90m..110m
+  crowd 5
+  known 30m croupier
+  effect tables_closed low
+
+event last_bets
+  title "Last bets"
+  at hall
+  start 5:00
+  lasts 20m
+  crowd 20
+  heard 20
+  known 2h croupier barman
+
+event count
+  title "The cashier counts the night's take"
+  at cage
+  after last_bets end 2m
+  lasts 25m..30m
+  crowd 4
+  known 2h croupier
