@@ -160,6 +160,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     redline::ModelLoadOptions opt;
     opt.material = Material::Interior; // lit by the room's lights
     opt.vertexOcclusion = true;
+    opt.materials["mirror_silver"] = Material::Metal; // silvered glass, whatever its part is called
     if (look)
         for (const MaterialSwap& s : look->swaps)
             if (s.tinted)
@@ -220,7 +221,10 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
         MeshData& m = meshes[i];
         if (m.empty())
             continue;
-        const NodeRole& role = roles[i];
+        NodeRole& role = roles[i];
+        if (role.surface == NodeRole::Surface::Glass &&
+            std::all_of(m.vertices.begin(), m.vertices.end(), [](const redline::Vertex& v) { return v.material == float(uint32_t(Material::Metal)); }))
+            role.surface = NodeRole::Surface::Mirror;
         if (role.lod >= e->lods)
             continue; // an LOD2 without an LOD1
         int moving = -1;
@@ -233,6 +237,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
                 v.material = float(uint32_t(Material::Metal));
                 v.layer = -1.0f;
                 v.uv = {0.02f, 0.0f};
+                v.color = glm::vec3(0.965f); // (no shade baked into it: it shows other things' shade)
             }
         else if (role.surface != NodeRole::Surface::Solid)
             for (redline::Vertex& v : m.vertices) {

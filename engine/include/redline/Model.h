@@ -25,6 +25,8 @@ struct ModelLoadOptions {
     bool vertexOcclusion = false;
     // New colours for materials, by glTF material name (sRGB, 0..1), instead of the file's own base colour factor.
     std::map<std::string, glm::vec3> tints;
+    // Another shading than `material` for some of them, by glTF material name.
+    std::map<std::string, Material> materials;
 };
 
 // Loads every mesh of a glTF 2.0 file (.gltf with its .bin and textures, or
@@ -41,5 +43,8 @@ bool loadGltfModel(const std::string& path, TextureLibrary& textures, MeshData& 
 // `nodes` filter is ignored; groundAtZero / centerXZ apply to each part alone.
 bool loadGltfParts(const std::string& path, TextureLibrary& textures, std::vector<std::string>& names,
                    std::vector<MeshData>& out, const ModelLoadOptions& options = {}, std::string* error = nullptr);
+
+// Just where each node with a mesh is, and how big, from the file's header: nothing else is read, so it is quick.
+bool gltfNodeBounds(const std::string& path, std::vector<std::string>& names, std::vector<Bounds>& out);
 
 } // namespace redline

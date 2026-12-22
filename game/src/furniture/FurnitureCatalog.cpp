@@ -1,6 +1,7 @@
 #include "furniture/FurnitureCatalog.h"
 
 #include <redline/Log.h>
+#include <redline/Model.h>
 #include <redline/Textures.h>
 
 #include <algorithm>
@@ -176,6 +177,19 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         out.moving.push_back(still);
         return int(out.moving.size()) - 1;
     };
+    // A mirror's or a door's glass given the same hinge as its frame: it rides on the frame.
+    for (size_t g = 0; g < out.moving.size(); ++g)
+        for (size_t f = 0; f < out.moving.size() && out.moving[g].node.starts_with("glass_"); ++f) {
+            MovingPart& a = out.moving[g];
+            const MovingPart& b = out.moving[f];
+            if (g != f && !b.node.starts_with("glass_") && a.kind == b.kind && a.pivot == b.pivot && a.axis == b.axis && a.open == b.open &&
+                a.closed == b.closed && a.kind == MovingPart::Kind::Hinge) {
+                a.kind = MovingPart::Kind::Slide;
+                a.closed = a.open = 0.0f;
+                a.parent = int(f);
+                break;
+            }
+        }
     for (const auto& [child, on] : rides) {
         const int c = part(child), p = part(on);
         bool loops = false;
@@ -186,6 +200,83 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         else
             out.moving[size_t(c)].parent = p;
     }
+}
+
+const char* MovingPart::action(bool opened) const
+{
+    if (seat >= 0 || open == closed)
+        return nullptr;
+    const auto is = [&](const char* word) { return node.find(word) != std::string::npos; };
+    if (is("swivel") || is("wheel") || is("castor") || is("seat"))
+        return nullptr;
+    if (is("mirror"))
+        return opened ? "tilt the mirror back" : "tilt the mirror";
+    if (is("spout"))
+        return opened ? "swing the spout back" : "swing the spout";
+    if (is("tap"))
+        return opened ? "turn the tap back" : "turn the tap";
+    if (is("door"))
+        return opened ? "shut the door" : "open the door";
+    if (is("drawer"))
+        return opened ? "shut the drawer" : "open the drawer";
+    if (is("lid"))
+        return opened ? "shut the lid" : "lift the lid";
+    if (is("flap") || is("leaf"))
+        return opened ? "fold the flap back" : "fold out the flap";
+    if (is("footrest") || is("recline"))
+        return opened ? "sit it upright" : "recline it";
+    return opened ? "move it back" : "move it";
+}
+
+void Piece::partPose(size_t k, const std::vector<float>& at, glm::mat3& rotation, glm::vec3& offset) const
+{
+    rotation = glm::mat3(1.0f);
+    offset = glm::vec3(0.0f);
+    for (int i = int(k); i >= 0; i = moving[size_t(i)].parent) {
+        if (moving[size_t(i)].seat >= 0)
+            continue;
+        glm::mat3 r;
+        glm::vec3 o;
+        moving[size_t(i)].pose(size_t(i) < at.size() ? at[size_t(i)] : 0.0f, r, o);
+        offset = r * offset + o;
+        rotation = r * rotation;
+    }
+}
+
+int Piece::partAt(const glm::vec3& from, const glm::vec3& dir, const std::vector<float>& at, bool nearest) const
+{
+    int hit = -1, close = -1;
+    float first = 1e9f, best = -2.0f;
+    for (size_t k = 0; k < moving.size(); ++k) {
+        const MovingPart& p = moving[k];
+        if (!p.action(false))
+            continue;
+        glm::mat3 r;
+        glm::vec3 o;
+        partPose(k, at, r, o);
+        // The ray in the part's own, shut place; its box a little fat (a knob is a small thing to aim at).
+        const glm::vec3 f = glm::transpose(r) * (from - o), d = glm::transpose(r) * dir;
+        const bool known = p.lo != p.hi;
+        const glm::vec3 lo = (known ? p.lo : p.pivot - 0.1f) - 0.02f, hi = (known ? p.hi : p.pivot + 0.1f) + 0.02f;
+        float enter = 0.0f, leave = 1e9f;
+        for (int i = 0; i < 3; ++i) {
+            const float v = std::abs(d[i]) < 1e-6f ? 1e-6f : d[i];
+            const float a = (lo[i] - f[i]) / v, b = (hi[i] - f[i]) / v;
+            enter = std::max(enter, std::min(a, b));
+            leave = std::min(leave, std::max(a, b));
+        }
+        if (enter <= leave && enter < first) {
+            first = enter;
+            hit = int(k);
+        }
+        const glm::vec3 to = (lo + hi) * 0.5f - f;
+        const float along = glm::dot(to, d) / std::max(glm::length(to), 1e-3f);
+        if (along > best) {
+            best = along;
+            close = int(k);
+        }
+    }
+    return hit >= 0 ? hit : nearest ? close : -1;
 }
 
 bool Piece::opens() const
@@ -266,6 +357,16 @@ std::vector<Piece> scanCatalogue(const std::string& root)
                 readParts(all.str(), p, problems);
                 for (const std::string& bad : problems)
                     redline::log::warn("Furniture " + p.id + ".parts.txt, " + bad);
+            }
+            if (std::vector<std::string> names; !p.moving.empty()) {
+                std::vector<redline::Bounds> boxes;
+                redline::gltfNodeBounds(p.gltf, names, boxes);
+                for (size_t i = 0; i < boxes.size(); ++i)
+                    for (MovingPart& m : p.moving)
+                        if (const NodeRole role = nodeRole(names[i]); role.lod <= 0 && role.base == m.node) {
+                            m.lo = boxes[i].min;
+                            m.hi = boxes[i].max;
+                        }
             }
             // <piece>_oak.gltf: the same piece in another finish, not a piece of its own.
             std::vector<Variant> finishes;

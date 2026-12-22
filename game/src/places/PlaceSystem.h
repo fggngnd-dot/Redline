@@ -70,7 +70,7 @@ struct HomePiece {
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
     std::vector<float> open; // per moving part, 0 shut .. 1 open (drawn; not saved)
-    bool opened = false;     // where they're heading
+    std::vector<bool> opened; // where each is heading
 };
 
 struct PlaceState {

@@ -125,6 +125,12 @@ int main()
         if (m.node == "latch")
             for (int k = m.parent; k >= 0 && chain < 9; k = table.moving[size_t(k)].parent)
                 ++chain;
+    {
+        Piece sink;
+        readParts("hinge door_l -0.4 0 0.3 0 1 0 0 -112\nhinge tap_l -0.1 0 -0.2 0 1 0 0 90\nhinge mirror 0 1 0 1 0 0 0 14\nhinge glass_mirror 0 1 0 1 0 0 0 14\nhinge swivel_seat 0 0 0 0 1 0 0 90\n", sink, problems);
+        check(sink.moving.size() == 5 && sink.moving[3].parent == 2 && !sink.moving[3].action(false), "a mirror's glass hinged like its frame rides on it");
+        check(!sink.moving[4].action(false) && std::string(sink.moving[1].action(false)) == "turn the tap", "a tap turns by hand, a swivel chair doesn't");
+    }
     check(chain == 2, "a latch on the glass on the flap", chain);
     Piece sofa;
     sofa.id = "test_sofa";
@@ -144,6 +150,10 @@ int main()
     {
         auto world = std::make_shared<const World>(WorldSettings{});
         std::vector<Piece> catalogue{table, plain, sofa};
+        catalogue[0].moving[0].lo = {-0.3f, 0.6f, 0.3f}; // (a real piece's come from its model file)
+        catalogue[0].moving[0].hi = {0.3f, 0.7f, 0.42f};
+        catalogue[0].moving[1].lo = {0.45f, 0.72f, -0.3f};
+        catalogue[0].moving[1].hi = {0.7f, 0.76f, 0.3f};
         Simulation sim(world);
         PlaceSystem places(*world);
         places.setCatalogue(&catalogue);
@@ -185,14 +195,27 @@ int main()
         const float dy = sim.player().feet().y - at.y;
         if (std::abs(dy) < 1.0f) { // (some homes' first room is upstairs)
             places.update(sim, look, Simulation::kStep);
-            check(places.prompt() == "E: open the test table", "it offers to open: " + places.prompt(), dy);
-            look.interact = true;
-            places.update(sim, look, Simulation::kStep);
-            look.interact = false;
-            for (int i = 0; i < 180; ++i)
-                places.update(sim, look, Simulation::kStep);
             const HomePiece& h = places.places()[size_t(home)].pieces[0];
-            check(h.open.size() == 5 && h.open[0] > 0.98f && h.open[1] > 0.98f, "drawer and flap are open three seconds later", h.open.empty() ? -1 : h.open[1]);
+            // Looking at the drawer from his eyes, then at the flap: each opens by itself.
+            const glm::quat turned = glm::angleAxis(1.5707963f, glm::vec3(0, 1, 0));
+            const auto use = [&](size_t k) {
+                look.viewPos = sim.player().feet() + glm::vec3(0.0f, 1.6f, 0.0f);
+                look.viewDir = glm::normalize(at + turned * ((catalogue[0].moving[k].lo + catalogue[0].moving[k].hi) * 0.5f) - look.viewPos);
+                places.update(sim, look, Simulation::kStep);
+                const std::string said = places.prompt();
+                look.interact = true;
+                places.update(sim, look, Simulation::kStep);
+                look.interact = false;
+                for (int i = 0; i < 180; ++i)
+                    places.update(sim, look, Simulation::kStep);
+                return said;
+            };
+            const std::string first = use(0);
+            check(first == "E: open the drawer", "it offers the drawer: " + first, dy);
+            check(h.open.size() == 5 && h.open[0] > 0.98f && h.open[1] < 0.01f, "the drawer is open three seconds later, the flap isn't", h.open.empty() ? -1 : h.open[1]);
+            const std::string second = use(1);
+            check(second == "E: fold out the flap" && h.open[1] > 0.98f && h.open[0] > 0.98f, "then the flap: " + second, h.open[1]);
+            look.viewPos = glm::vec3(0.0f);
         } else {
             check(false, "Teo stands in the room (m off)", dy);
         }

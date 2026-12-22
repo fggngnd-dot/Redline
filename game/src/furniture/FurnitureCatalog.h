@@ -23,7 +23,12 @@ struct MovingPart {
     float closed = 0.0f, open = 0.0f; // hinge: radians; slide: metres (closed = 0)
     int parent = -1;                  // the moving part it rides on (glass in a door), -1: none
     int seat = -1;                    // a soft cushion: the seat that presses it down (`open` = how far); -1: not one
+    glm::vec3 lo{0.0f}, hi{0.0f};     // its box, shut (from the model file; lo == hi: not known)
     static constexpr int kAnySeat = 1000; // `seat` of a cushion (or a bed's duvet) under every seat
+
+    // What E does to it ("open the door", "turn the tap"), from its name; null: nothing by hand (a cushion, a
+    // chair that swivels under you, a part that only rides on another).
+    const char* action(bool opened) const;
 
     // Where the part goes when it is `t` open (0 shut .. 1 wide open): p -> rotation * p + offset.
     void pose(float t, glm::mat3& rotation, glm::vec3& offset) const;
@@ -73,6 +78,11 @@ struct Piece {
     bool opens() const; // has it a door, a drawer or a lid (not just cushions)?
     // Its box, from the solid boxes (the piece's own space; a small cube if it has none).
     void extent(glm::vec3& lo, glm::vec3& hi) const;
+    // Where part `k` is when each part is `open` that far, with whatever it rides on.
+    void partPose(size_t k, const std::vector<float>& open, glm::mat3& rotation, glm::vec3& offset) const;
+    // The part a ray meets first (the piece's own space), of those E can move; none met: the one nearest to its
+    // line if `nearest`. -1: none.
+    int partAt(const glm::vec3& from, const glm::vec3& dir, const std::vector<float>& open, bool nearest) const;
     int variantIndex(const std::string& variant) const; // -1: as modelled (or no such variant)
 };
 

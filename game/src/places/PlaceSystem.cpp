@@ -725,17 +725,16 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
             continue;
         const bool satOn = m_seatPlace == place && size_t(m_seatPiece) < p.pieces.size() && &p.pieces[size_t(m_seatPiece)] == &h;
         h.open.resize(piece->moving.size(), 0.0f);
+        h.opened.resize(piece->moving.size(), false);
         for (size_t k = 0; k < h.open.size(); ++k) {
-            // One after another, each starting quick and easing to its stop.
+            // Starting quick and easing to its stop.
             const furniture::MovingPart& part = piece->moving[k];
             if (part.seat >= 0) { // a cushion: down with his weight, back up slower than it went
                 const bool down = satOn && (part.seat == m_seatNumber || part.seat == furniture::MovingPart::kAnySeat) && !m_seatLeaving && m_seatT > 0.6f;
                 h.open[k] += ((down ? 1.0f : 0.0f) - h.open[k]) * (1.0f - std::exp((down ? -7.0f : -2.5f) * dt));
                 continue;
             }
-            const float target = h.opened ? 1.0f : 0.0f;
-            if (k > 0 && piece->moving[k - 1].seat < 0 && std::abs(h.open[k - 1] - target) > 0.75f)
-                continue;
+            const float target = h.opened[k] ? 1.0f : 0.0f;
             h.open[k] += (target - h.open[k]) * (1.0f - std::exp(-5.0f * dt));
             if (std::abs(h.open[k] - target) < 0.002f)
                 h.open[k] = target;
@@ -757,7 +756,13 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
     }
     if (!best)
         return;
-    if (!bestPiece->opens()) {
+    // The door, drawer or tap he looks at; a piece to sit on needs a straight look at one.
+    const glm::quat back = glm::angleAxis(-best->yaw, glm::vec3(0, 1, 0));
+    const glm::vec3 eye = glm::distance(in.viewPos, me) < 8.0f ? in.viewPos : me + glm::vec3(0.0f, 1.6f, 0.0f);
+    const int part = bestPiece->partAt(back * (eye - best->position), back * in.viewDir, best->open, bestPiece->seats.empty());
+    if (part < 0 && bestPiece->seats.empty())
+        return;
+    if (part < 0) {
         // The seat nearest to him.
         const glm::quat turn = glm::angleAxis(best->yaw, glm::vec3(0, 1, 0));
         int seat = 0;
@@ -787,11 +792,11 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
         }
         return;
     }
-    m_prompt = std::string(best->opened ? "E: shut the " : "E: open the ") + lowerFirst(bestPiece->name);
+    m_prompt = std::string("E: ") + bestPiece->moving[size_t(part)].action(best->opened[size_t(part)]);
     m_progress = -1.0f;
     prompted = true;
     if (in.interact)
-        best->opened = !best->opened;
+        best->opened[size_t(part)] = !best->opened[size_t(part)];
 }
 
 void PlaceSystem::shownRoom(int place, glm::vec3& lo, glm::vec3& hi) const
@@ -1010,7 +1015,7 @@ void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput&
     }
     m_ghost = {m_decorItem, want, m_decorYaw};
     if (piece)
-        m_ghostPiece = {piece->id, m_decorColour >= 0 ? piece->variants[size_t(m_decorColour)].name : std::string(), want, m_decorYaw, {}, false};
+        m_ghostPiece = {piece->id, m_decorColour >= 0 ? piece->variants[size_t(m_decorColour)].name : std::string(), want, m_decorYaw, {}, {}};
 
     if (in.place) {
         if (!m_ghostValid)
