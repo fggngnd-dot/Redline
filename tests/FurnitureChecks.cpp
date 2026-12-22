@@ -18,6 +18,8 @@
 #include "places/PlaceSystem.h"
 
 #include <cmath>
+#include <fstream>
+#include <filesystem>
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -88,6 +90,24 @@ int main()
     std::printf("Node names\n");
     check(nodeRole("door_left_LOD1").lod == 1 && nodeRole("door_left_LOD1").base == "door_left", "NAME_LOD1");
     check(nodeRole("body").lod == -1 && nodeRole("glass_top_LOD0").surface == NodeRole::Surface::Glass, "plain names, glass_");
+    check(nodeRole("glass_mirror_LOD0").surface == NodeRole::Surface::Mirror, "a mirror's glass is a mirror, not a window");
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "redline_furniture_checks";
+        const fs::path piece = root / "tables" / "test_desk";
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(piece);
+        for (const char* f : {"test_desk.gltf", "test_desk_oak.gltf", "test_desk_black.gltf"})
+            std::ofstream(piece / f) << "{}";
+        std::ofstream(piece / "test_desk.parts.txt") << "variant oak wood=oak_natural\n";
+        const std::vector<Piece> found = scanCatalogue(root.generic_string());
+        check(found.size() == 1, "finish files are one piece in the shop", float(found.size()));
+        check(!found.empty() && found[0].variants.size() == 2 && found[0].variants[0].gltf.empty() &&
+                  found[0].variantIndex("black") == 1 && found[0].variants[1].gltf.ends_with("/test_desk_black.gltf"),
+              "its finishes are found, and a variant line of the same name wins");
+        fs::remove_all(root, ec);
+    }
 
     std::printf("Moving parts\n");
     glm::mat3 r;
@@ -98,7 +118,7 @@ int main()
     check(close(r * glm::vec3(0.8f, 0.75f, 0) + o, {0.8f, 0.75f, 0}), "a flap's hinge stays put");
     check(close(r * glm::vec3(1.1f, 0.75f, 0) + o, {0.8f, 0.45f, 0}), "and its edge hangs down");
 
-    check(table.moving[2].node == "cushion" && table.moving[2].seat == 0, "the cushion belongs to the seat before it");
+    check(table.moving[2].node == "cushion" && table.moving[2].seat == MovingPart::kAnySeat, "a cushion without a number is under every seat");
     check(table.moving[3].node == "latch" || table.moving[3].node == "glass_flap", "parts that only ride along are known");
     int chain = 0;
     for (const MovingPart& m : table.moving)
@@ -109,7 +129,7 @@ int main()
     Piece sofa;
     sofa.id = "test_sofa";
     sofa.group = "seating";
-    readParts("box 0 0.2 0  0.9 0.2 0.4\nbox 0 0.6 -0.33  0.9 0.2 0.07\nseat -0.4 0.42 0.05 0\nsoft left 0.05\nseat 0.4 0.42 0.05 0\nsoft right 0.05\n", sofa, problems);
+    readParts("box 0 0.2 0  0.9 0.2 0.4\nbox 0 0.6 -0.33  0.9 0.2 0.07\nseat -0.4 0.42 0.05 0\nseat 0.4 0.42 0.05 0\nsoft cushion_1 0.05\nsoft cushion_2 0.05\n", sofa, problems);
     fillShopLines(sofa);
     check(table.opens() && !sofa.opens(), "a table with a drawer opens, a sofa with cushions doesn't");
 

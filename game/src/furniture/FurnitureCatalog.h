@@ -23,6 +23,7 @@ struct MovingPart {
     float closed = 0.0f, open = 0.0f; // hinge: radians; slide: metres (closed = 0)
     int parent = -1;                  // the moving part it rides on (glass in a door), -1: none
     int seat = -1;                    // a soft cushion: the seat that presses it down (`open` = how far); -1: not one
+    static constexpr int kAnySeat = 1000; // `seat` of a cushion (or a bed's duvet) under every seat
 
     // Where the part goes when it is `t` open (0 shut .. 1 wide open): p -> rotation * p + offset.
     void pose(float t, glm::mat3& rotation, glm::vec3& offset) const;
@@ -52,6 +53,7 @@ struct MaterialSwap {
 struct Variant {
     std::string name;
     std::vector<MaterialSwap> swaps;
+    std::string gltf; // a finish with its own model file, <piece>_<finish>.gltf beside the piece's (full path), or empty
 };
 
 struct Piece {
@@ -86,7 +88,7 @@ std::vector<Piece> scanCatalogue(const std::string& root);
 
 // What a node of a piece's file is, from its name.
 struct NodeRole {
-    enum class Surface { Solid, Glass, Glow };
+    enum class Surface { Solid, Glass, Glow, Mirror }; // glass_, glow_, and a mirror's glass (glass_mirror)
     int lod = -1;     // 0..2: only in that detail level; -1: in all of them
     Surface surface = Surface::Solid;
     std::string base; // the name without its _LODn ending

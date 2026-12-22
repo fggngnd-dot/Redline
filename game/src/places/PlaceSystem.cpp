@@ -729,7 +729,7 @@ void PlaceSystem::updatePieces(Simulation& sim, int place, PlaceState& p, const 
             // One after another, each starting quick and easing to its stop.
             const furniture::MovingPart& part = piece->moving[k];
             if (part.seat >= 0) { // a cushion: down with his weight, back up slower than it went
-                const bool down = satOn && part.seat == m_seatNumber && !m_seatLeaving && m_seatT > 0.6f;
+                const bool down = satOn && (part.seat == m_seatNumber || part.seat == furniture::MovingPart::kAnySeat) && !m_seatLeaving && m_seatT > 0.6f;
                 h.open[k] += ((down ? 1.0f : 0.0f) - h.open[k]) * (1.0f - std::exp((down ? -7.0f : -2.5f) * dt));
                 continue;
             }

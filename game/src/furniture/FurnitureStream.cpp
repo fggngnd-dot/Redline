@@ -167,7 +167,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     std::vector<std::string> names;
     std::vector<MeshData> meshes;
     std::string error;
-    if (!redline::loadGltfParts(piece.gltf, sets, names, meshes, opt, &error)) {
+    if (!redline::loadGltfParts(look && !look->gltf.empty() ? look->gltf : piece.gltf, sets, names, meshes, opt, &error)) {
         redline::log::warn("Furniture: " + error);
         e->state = Entry::State::Failed;
         return e;
@@ -228,7 +228,13 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
             if (piece.moving[k].node == role.base || piece.moving[k].node == names[i])
                 moving = int(k);
         const bool glass = role.surface == NodeRole::Surface::Glass;
-        if (role.surface != NodeRole::Surface::Solid)
+        if (role.surface == NodeRole::Surface::Mirror)
+            for (redline::Vertex& v : m.vertices) { // silvered glass: polished metal, as smooth as it gets
+                v.material = float(uint32_t(Material::Metal));
+                v.layer = -1.0f;
+                v.uv = {0.02f, 0.0f};
+            }
+        else if (role.surface != NodeRole::Surface::Solid)
             for (redline::Vertex& v : m.vertices) {
                 v.material = float(uint32_t(glass ? Material::Glass : Material::Emissive));
                 if (glass)

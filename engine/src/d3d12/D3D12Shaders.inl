@@ -117,6 +117,62 @@ Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face
 
 // The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
 // transmittance through the cloud layer, g coarse coverage, b base (m), a top (m).
+// The box of the room a point is in, from the point; a middling room round it if it isn't in a known one.
+void roomAround(float3 rel, out float3 lo, out float3 hi)
+{
+    lo = float3(-2.6, -1.0, -2.2);
+    hi = float3(2.6, 1.8, 2.2);
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k)
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            lo = gIndoorMin[k].xyz - rel;
+            hi = gIndoorMax[k].xyz - rel;
+            break;
+        }
+}
+
+// What a surface inside a room mirrors: the room itself. The ray is traced to
+// the room's box (`lo`/`hi` from the point: its real walls, so the picture
+// slides over a table top as you walk past), and the walls, floor and ceiling
+// are painted in: rows of light panels overhead, walls brighter near the
+// ceiling, one side a tall window. `rough` blurs it all together. 1 = the room's light.
+float3 roomReflection(float3 R, float rough, float3 lo, float3 hi)
+{
+    float3 inv = 1.0 / (abs(R) + 1e-4);
+    float3 t3 = float3(R.x > 0.0 ? hi.x : -lo.x, R.y > 0.0 ? hi.y : -lo.y, R.z > 0.0 ? hi.z : -lo.z);
+    t3 = max(t3, float3(0.02, 0.02, 0.02)) * inv;
+    float t = min(t3.x, min(t3.y, t3.z));
+    float3 q = R * t;                                       // where it lands, from the point
+    float soft = 0.04 + rough * (0.25 + 0.5 * min(t, 4.0)); // the blur's reach there, metres
+    float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
+    // Walls, floor, ceiling, running into each other as the blur grows.
+    float3 wall = lerp(float3(0.24, 0.21, 0.18), float3(0.62, 0.59, 0.55), high);
+    float3 c = wall;
+    float edge = 0.02 + rough * 0.35;
+    c = lerp(c, float3(0.20, 0.155, 0.12), 1.0 - smoothstep(0.0, 2.0 * edge, high));
+    c = lerp(c, float3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
+    // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
+    if (R.y > 0.0) {
+        float up = hi.y * inv.y;
+        float2 p = R.xz * up - (lo.xz + hi.xz) * 0.5;
+        float2 g = abs(p - floor(p / 2.4 + 0.5) * 2.4) - 0.3;
+        float d = max(g.x, g.y);
+        float cover = (1.0 - smoothstep(-soft, soft, d)) * 0.7 / (0.7 + soft * soft * 6.0);
+        float inside = up <= min(t3.x, t3.z) * 1.02 ? 1.0 : 0.0;
+        c += float3(1.0, 0.95, 0.86) * 7.0 * cover * inside;
+        c += float3(1.0, 0.95, 0.86) * 0.45 * rough * R.y; // very rough: just "bright above"
+    }
+    // The window side: 1.4 m wide, 0.9 to 2.2 m up, on the +X wall.
+    if (R.x > 0.0) {
+        float3 w = R * (max(hi.x, 0.02) * inv.x);
+        float2 g = abs(float2(w.z - (lo.z + hi.z) * 0.5, w.y - lo.y - 1.55)) - float2(0.7, 0.65);
+        float d = max(g.x, g.y);
+        float bars = smoothstep(0.015, 0.03 + soft, abs(w.z - (lo.z + hi.z) * 0.5));
+        c += float3(0.78, 0.88, 1.0) * 2.6 * (1.0 - smoothstep(-soft, soft, d)) * lerp(bars, 1.0, clamp(rough * 2.0, 0.0, 1.0)) / (1.0 + soft * soft * 3.0);
+    }
+    return c;
+}
+
 // One cloud density for the ground, fog, reflections and sky light (Bauer 2019).
 Texture2D tCloudShadow : register(t15);
 
@@ -1688,61 +1744,6 @@ float3 indoorLight(float3 rel)
     return light;
 }
 
-// The box of the room a point is in, from the point; a middling room round it if it isn't in a known one.
-void roomAround(float3 rel, out float3 lo, out float3 hi)
-{
-    lo = float3(-2.6, -1.0, -2.2);
-    hi = float3(2.6, 1.8, 2.2);
-    uint n = (uint)gIndoorInfo.x;
-    [loop] for (uint k = 0; k < n; ++k)
-        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
-            lo = gIndoorMin[k].xyz - rel;
-            hi = gIndoorMax[k].xyz - rel;
-            break;
-        }
-}
-
-// What a surface inside a room mirrors: the room itself. The ray is traced to
-// the room's box (`lo`/`hi` from the point: its real walls, so the picture
-// slides over a table top as you walk past), and the walls, floor and ceiling
-// are painted in: rows of light panels overhead, walls brighter near the
-// ceiling, one side a tall window. `rough` blurs it all together. 1 = the room's light.
-float3 roomReflection(float3 R, float rough, float3 lo, float3 hi)
-{
-    float3 inv = 1.0 / (abs(R) + 1e-4);
-    float3 t3 = float3(R.x > 0.0 ? hi.x : -lo.x, R.y > 0.0 ? hi.y : -lo.y, R.z > 0.0 ? hi.z : -lo.z);
-    t3 = max(t3, float3(0.02, 0.02, 0.02)) * inv;
-    float t = min(t3.x, min(t3.y, t3.z));
-    float3 q = R * t;                                       // where it lands, from the point
-    float soft = 0.04 + rough * (0.25 + 0.5 * min(t, 4.0)); // the blur's reach there, metres
-    float high = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.5), 0.0, 1.0);
-    // Walls, floor, ceiling, running into each other as the blur grows.
-    float3 wall = lerp(float3(0.24, 0.21, 0.18), float3(0.62, 0.59, 0.55), high);
-    float3 c = wall;
-    float edge = 0.02 + rough * 0.35;
-    c = lerp(c, float3(0.20, 0.155, 0.12), 1.0 - smoothstep(0.0, 2.0 * edge, high));
-    c = lerp(c, float3(0.60, 0.58, 0.55), smoothstep(1.0 - edge, 1.0 + edge, high + edge * 0.5));
-    // Light panels, 0.6 m square every 2.4 m, counted from the room's middle.
-    if (R.y > 0.0) {
-        float up = hi.y * inv.y;
-        float2 p = R.xz * up - (lo.xz + hi.xz) * 0.5;
-        float2 g = abs(p - floor(p / 2.4 + 0.5) * 2.4) - 0.3;
-        float d = max(g.x, g.y);
-        float cover = (1.0 - smoothstep(-soft, soft, d)) * 0.7 / (0.7 + soft * soft * 6.0);
-        float inside = up <= min(t3.x, t3.z) * 1.02 ? 1.0 : 0.0;
-        c += float3(1.0, 0.95, 0.86) * 7.0 * cover * inside;
-        c += float3(1.0, 0.95, 0.86) * 0.45 * rough * R.y; // very rough: just "bright above"
-    }
-    // The window side: 1.4 m wide, 0.9 to 2.2 m up, on the +X wall.
-    if (R.x > 0.0) {
-        float3 w = R * (max(hi.x, 0.02) * inv.x);
-        float2 g = abs(float2(w.z - (lo.z + hi.z) * 0.5, w.y - lo.y - 1.55)) - float2(0.7, 0.65);
-        float d = max(g.x, g.y);
-        float bars = smoothstep(0.015, 0.03 + soft, abs(w.z - (lo.z + hi.z) * 0.5));
-        c += float3(0.78, 0.88, 1.0) * 2.6 * (1.0 - smoothstep(-soft, soft, d)) * lerp(bars, 1.0, clamp(rough * 2.0, 0.0, 1.0)) / (1.0 + soft * soft * 3.0);
-    }
-    return c;
-}
 
 LitOut LitPS(LitVSOut i)
 {
@@ -2851,6 +2852,7 @@ LitOut LitPS(LitVSOut i)
     float3 roomLight = indoorLight(i.rel); // a known room: its own light, whatever stands in it
     if (i.mat == MAT_INTERIOR && !any(roomLight > 0.0)) roomLight = float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid);
     bool indoors = any(roomLight > 0.0);
+    bool roomMirror = false;
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
@@ -2865,6 +2867,11 @@ LitOut LitPS(LitVSOut i)
         float2 roomBrdf = envBRDF(NdotV, roughness);
         float3 shine = roomReflection(reflect(-V, N), roughness, roomLo, roomHi) * (f0 * roomBrdf.x + roomBrdf.y);
         shine *= saturate(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao); // creases don't gleam (Lagarde 2014)
+#ifndef PROBE
+        // A mirror (or polished chrome): the composite pass adds what it reflects, as it can see what stands about.
+        roomMirror = metal > 0.9 && roughness < 0.12 && gReflections > 0.0;
+        if (roomMirror) shine = 0.0;
+#endif
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.6 + shine) * roomLight + emissive;
         ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (i.mat == MAT_INTERIOR) {
@@ -2986,7 +2993,7 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    if (indoors) reflectWeight = 0.0;
+    if (indoors && !roomMirror) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
@@ -3206,12 +3213,22 @@ float4 CompositeScene(FullscreenOut i)
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R); // where the screen has nothing
+        float3 refl; // where the screen has nothing
+        float3 room = roomLightAt(rel);
+        if (any(room > 0.0)) {
+            float3 lo, hi;
+            roomAround(rel, lo, hi);
+            refl = roomReflection(R, 0.05, lo, hi) * room; // a mirror indoors: the room, not the sky
+        } else
+            refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R);
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
         float3 start = rel + N * (0.03 + dist * 0.002);
-        float stepLen = max(0.3, dist * 0.015);
+        bool inRoom = any(room > 0.0); // things stand close together there: short steps, thin things
+        float stepLen = inRoom ? 0.04 : max(0.3, dist * 0.015);
+        float slack = inRoom ? 0.04 : 0.25;
+        if (inRoom) start = rel + N * 0.01;
         float t = stepLen, prevT = 0.0;
         [loop] for (int s = 0; s < 40; ++s) {
             float3 p = start + R * t;
@@ -3222,7 +3239,7 @@ float4 CompositeScene(FullscreenOut i)
             float sceneDepth = tSrc1.SampleLevel(sPoint, uv, 0).r;
             float sceneDist = sceneDepth > 0.0 ? gNearPlane / sceneDepth : 1e9;
             float behind = clip.w - sceneDist;
-            if (behind > 0.0 && behind < (t - prevT) * 1.5 + 0.25) {
+            if (behind > 0.0 && behind < (t - prevT) * 1.5 + slack) {
                 // Close in on the exact hit point.
                 float lo = prevT, hi = t;
                 [unroll] for (int b = 0; b < 5; ++b) {

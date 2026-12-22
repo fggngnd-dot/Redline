@@ -119,12 +119,12 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
             ok = bool(in >> s.node >> s.press) && s.press > 0.0f;
             if (ok) {
                 out.soft.push_back(s);
-                MovingPart p; // it gives under whoever sits on the seat named before it
+                MovingPart p; // it gives under whoever sits on it
                 p.node = s.node;
                 p.kind = MovingPart::Kind::Slide;
                 p.axis = {0.0f, -1.0f, 0.0f};
                 p.open = s.press;
-                p.seat = std::max(int(out.seats.size()) - 1, 0);
+                p.seat = MovingPart::kAnySeat; // (which one: below)
                 out.moving.push_back(p);
             }
         } else if (word == "parent") {
@@ -155,6 +155,15 @@ void readParts(const std::string& contents, Piece& out, std::vector<std::string>
         }
         if (!ok)
             problems.push_back("line " + std::to_string(number) + ": " + line);
+    }
+    // cushion_2 is under the second seat; one without a number, or numbered past the seats, is under them all.
+    for (MovingPart& p : out.moving) {
+        const size_t digits = p.node.find_last_not_of("0123456789") + 1;
+        if (p.seat < 0 || digits >= p.node.size() || p.node.size() - digits > 3)
+            continue;
+        const int n = std::stoi(p.node.substr(digits));
+        if (n >= 1 && size_t(n) <= out.seats.size())
+            p.seat = n - 1;
     }
     // Parts that ride on others: a part that doesn't move by itself gets an entry that stays still.
     auto part = [&](const std::string& node) {
@@ -258,6 +267,21 @@ std::vector<Piece> scanCatalogue(const std::string& root)
                 for (const std::string& bad : problems)
                     redline::log::warn("Furniture " + p.id + ".parts.txt, " + bad);
             }
+            // <piece>_oak.gltf: the same piece in another finish, not a piece of its own.
+            std::vector<Variant> finishes;
+            std::error_code ec;
+            for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string file = text(it->path().filename());
+                if (!file.starts_with(p.id + "_") || !file.ends_with(".gltf") || file.size() <= p.id.size() + 6)
+                    continue;
+                Variant v;
+                v.name = file.substr(p.id.size() + 1, file.size() - p.id.size() - 6);
+                v.gltf = p.folder + "/" + file;
+                if (p.variantIndex(v.name) < 0 && v.name.find(' ') == std::string::npos) // (the save's words are split at spaces)
+                    finishes.push_back(std::move(v));
+            }
+            std::sort(finishes.begin(), finishes.end(), [](const Variant& a, const Variant& b) { return a.name < b.name; });
+            p.variants.insert(p.variants.end(), finishes.begin(), finishes.end());
             fillShopLines(p);
             out.push_back(std::move(p));
         }
@@ -276,7 +300,7 @@ NodeRole nodeRole(const std::string& node)
         }
     }
     if (r.base.starts_with("glass_"))
-        r.surface = NodeRole::Surface::Glass;
+        r.surface = r.base.find("mirror") != std::string::npos ? NodeRole::Surface::Mirror : NodeRole::Surface::Glass;
     else if (r.base.starts_with("glow_"))
         r.surface = NodeRole::Surface::Glow;
     return r;
