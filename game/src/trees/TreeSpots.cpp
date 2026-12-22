@@ -69,7 +69,9 @@ glm::vec2 wildGroundMin(const World& w, const BlockPlan& b)
 void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& out)
 {
     out.clear();
-    if (b.kind != BlockKind::Rural)
+    // (In the other states the woods carry on down the river's banks, tree by tree.)
+    const bool states = w.neighbourState();
+    if (b.kind != BlockKind::Rural && !(states && b.kind == BlockKind::River))
         return;
     // The same draws, in the same order, as the countryside has always used
     // (WorldMeshes ruralBlock), so the woods stay where they were.
@@ -78,7 +80,10 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
     const glm::vec2 mid = (lo + hi) * 0.5f;
     const float mountain = w.island().mountainAmount(mid);
     const wild::WildCountry& wildPlaces = wild::wildCountry(w);
-    const float cover = wild::forestCover(w, mid);
+    float cover = wild::forestCover(w, mid);
+    if (states) // the thickest the woods get in the block; each tree then by the woods where it stands
+        for (const glm::vec2 c : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
+            cover = std::max(cover, wild::forestCover(w, c));
     const int count = cover > 0.05f ? int(cover * 175.0f) : rng.range(0, 3);
     out.reserve(size_t(std::max(count, 0)));
     // Salt country near the sea (trees/Coast.h): its own species, and none
@@ -96,6 +101,8 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
             return; // sand, dune grass, cordgrass, mangroves (the coast pass below)
         if (h > 470.0f && draws.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
             return; // thin out toward the tree line
+        if (states && cover > 0.05f && !draws.chance(wild::forestCover(w, p) / cover))
+            return; // the woods' edge runs through the block, not along it
         if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
             w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p))
             return; // lakes, streams, trails, clearings, roads, lighthouses

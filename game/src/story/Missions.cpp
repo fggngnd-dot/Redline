@@ -1689,6 +1689,10 @@ void MissionSystem::freeRoam(Simulation& sim, StoryState& story)
     for (const Mission& v : m_missions)
         if (!v.variantOf.empty() && story.get("done." + v.id) && !story.get("done." + v.variantOf))
             story.set("done." + v.variantOf, 1);
+    // The story's places are all in Kaskaw: in the other states no mission starts (their own come
+    // later), even where a Kaskaw marker's spot falls on the same local ground.
+    if (m_world.neighbourState())
+        return;
     const glm::vec3 at = playerAt(sim);
     const float speed = sim.playerCar() ? carSpeed(*sim.playerCar()) : glm::length(sim.player().velocity());
     for (int i : available(story)) {

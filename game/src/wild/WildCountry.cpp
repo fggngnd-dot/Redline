@@ -114,12 +114,15 @@ float forestCover(const World& world, glm::vec2 p)
     if (m > 0.12f)
         cover = std::max(cover, 0.6f * smooth(0.12f, 0.3f, m));
     const RiverInfo r = island.river(p);
-    if (!r.walled && r.distance < r.halfWidth + 140.0f)
-        cover = std::max(cover, 0.55f); // woods along the rivers
+    if (!r.walled && r.distance < r.halfWidth + 200.0f) {
+        // Woods along the rivers, thinning out over a ragged edge (a hard line saws along the
+        // ground mesh from the air).
+        const float edge = 140.0f + 50.0f * (noise2(p / 220.0f, seed + 33) - 0.5f);
+        cover = std::max(cover, 0.55f * smooth(r.halfWidth + edge + 45.0f, r.halfWidth + edge - 15.0f, r.distance));
+    }
     // Thinning out to the tree line, and none on the high tops.
     cover *= 1.0f - smooth(430.0f, 600.0f, h);
-    if (world.density(p) > 0.05f)
-        cover *= 0.3f;
+    cover *= 1.0f - 0.7f * smooth(0.02f, 0.08f, world.densitySmooth(p)); // (a soft edge, not block by block)
     return std::clamp(cover, 0.0f, 1.0f);
 }
 

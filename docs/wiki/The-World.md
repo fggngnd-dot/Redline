@@ -44,11 +44,16 @@ aircraft have somewhere to go:
 Each has its own **towns** (seven in Misery, eight in Mittengan; the big cities St. Lose and Debtroit
 come later and have land kept clear for them). A town settles on the nearest low, open, dry ground
 to where the plan puts it (a valley floor, a river's bottoms, a coastal plain: `World::settleTown`),
-so the hills only ease down round its streets, never get cut. Town streets and country roads are laid
-the same way as Kaskaw's, and two-lane **state highways** join the towns (the shortest network over
-each island, `stateHighways` in `roads/RoadNetwork.cpp`): they follow the land, climbing Misery's
-plateau by switchbacks at 55 km/h, with cut banks and embankments at natural slopes. A link the land
-has no way for is left to the country roads.
+so the hills only ease down round its streets, never get cut. Town streets are laid on the same grid
+as Kaskaw's, but a town thins out at its edge into loose houses on their own yards, some of its blocks
+are two long (`World::mergeTownBlocks`), its streets cross its river on bridges with railings, and a
+street runs along the river's bank, bending with it (`riverDrives`). Country roads join the towns;
+any that would end in a field, or never reach a town, aren't built (`World::pruneCountryStubs`).
+Two-lane **state highways** join the towns (`stateHighways` in `roads/RoadNetwork.cpp`): the
+cheapest network over each island, counting the climb as well as the distance, so it keeps to the
+valleys. They follow the land, climbing Misery's plateau by switchbacks at 55 km/h (or a short
+tunnel), with cut banks and embankments at natural slopes. Where the land has no way for a link,
+the network is worked out again without it, so every town is still joined.
 
 Each has its own woods and ground cover (`trees/Species.cpp` `chooseSpecies` / `coniferShare`):
 Misery is oak and hickory with red cedar on its glades and cottonwood in the bottoms; Mittengan has
@@ -63,8 +68,10 @@ How it works (`game/src/states/`):
   side by side in double precision, so nothing is ever far from its origin.
 - The **pause map** zooms out to show all three islands with their names and towns: a light
   outline of each other state is worked out at start-up (a fraction of a second, a few MB).
-- Once you're within 9 km of a strait, the state across it is built in the background (one core,
-  about 140 MB) and its horizon mesh is drawn out across the water.
+- Once you're within 9 km of a strait, the state across it is built in the background (about
+  140 MB; Misery takes ~5 s, Mittengan ~3 s on a desktop's cores) and its horizon mesh is drawn out
+  across the water. Coming fast (a jet, the fly camera flat out), the build starts as far out as
+  your speed toward the strait needs to have it done before you get there.
 - Crossing the strait's midline (plus 300 m, so turning round doesn't flicker) swaps that state in:
   your boat, car or swim carries over with its speed, the sea, waves and clouds carry on, and
   "WELCOME TO ..." shows. Wanted level and any mission in progress stay behind. The swap itself
@@ -72,8 +79,8 @@ How it works (`game/src/states/`):
   waits across the strait, and its lake ice settles on a worker afterwards.
 - Saves record which state you're in (`state` line) and keep each other state's homes, furniture
   and stored cars (`elsewhere` lines).
-- Their towns, roads, St. Lose, Debtroit and ferries/airports come in later milestones; for now they
-  are open country.
+- No Kaskaw mission starts in another state. St. Lose, Debtroit and the ferries and airports come
+  in later milestones. The pause map's key lists only the kinds of place a state has.
 
 Try it: `RedlineSandbox --state misery` (or `mittengan`), `--state-at X Z` to start at a spot in it
 (with `--boat` on the water to start at the helm), `--no-states` to leave them out.

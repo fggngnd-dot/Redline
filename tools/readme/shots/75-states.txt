@@ -8,3 +8,4 @@ mittengan-dunes | Open sand and marram on Mittengan's Dune Wall, jack pine and n
 jefferson-sitty | Jefferson Sitty, Misery's capital town, on the valley floor between the river bluffs | --state misery --nopeople --notraffic --hour 17 --month 7 --camera -1400 330 -2200 0 -16
 lancing | Lancing among Mittengan's fields, the Grand River running past | --state mittengan --nopeople --notraffic --hour 17 --month 7 --camera -650 230 1250 0 -14
 misery-map | Misery on the pause map: its towns, state highways and country roads | --state misery --nopeople --notraffic --map-at 4 --map-view 0 0 0.05 | at=8
+lancing-river-bridge | Lancing's main street crossing the Grand River on its bridge, the riverside street beyond | --state mittengan --nopeople --notraffic --hour 12 --month 7 --camera -770 6 500 0 -8 | at=30

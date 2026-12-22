@@ -1760,6 +1760,15 @@ void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 void riverBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
     naturalGround(mb, w, {b.x0, b.z0}, {b.x1, b.z1}, far);
+    // The other states' riverside woods (trees/TreeSpots): their trunks for the chunk's collision.
+    if (!far && g_buildingCollision && w.neighbourState()) {
+        std::vector<trees::TreeSpot> spots;
+        trees::wildTreeSpots(w, b, spots);
+        mb.texture = -1;
+        for (const trees::TreeSpot& t : spots)
+            mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
+                        glm::vec3(1.0f), Material::Plain, 6, false, true);
+    }
 }
 
 // Open water: only the shallow bed near shore needs ground (the sea floor

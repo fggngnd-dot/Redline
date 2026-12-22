@@ -918,6 +918,139 @@ void World::layRoads()
                 st.kind = segs[size_t(i)].state == Good ? segs[size_t(i)].kind : RoadKind::None;
             }
         }
+    if (neighbourState()) {
+        mergeTownBlocks();
+        pruneCountryStubs();
+    }
+}
+
+// A neighbour state's towns aren't all one block size: here and there the street between two
+// town blocks isn't built, making a long block (never on a through line, and never leaving a
+// dead end: both corners keep three streets).
+void World::mergeTownBlocks()
+{
+    const int n = blocksPerSide();
+    auto degree = [&](int x, int z) {
+        int d = 0;
+        if (z > 0 && z < n) {
+            d += x > 0 && m_stripsX[size_t(z) * size_t(n) + size_t(x - 1)].kind != RoadKind::None;
+            d += x < n && m_stripsX[size_t(z) * size_t(n) + size_t(x)].kind != RoadKind::None;
+        }
+        if (x > 0 && x < n) {
+            d += z > 0 && m_stripsZ[size_t(x) * size_t(n) + size_t(z - 1)].kind != RoadKind::None;
+            d += z < n && m_stripsZ[size_t(x) * size_t(n) + size_t(z)].kind != RoadKind::None;
+        }
+        return d;
+    };
+    auto town = [&](const BlockInfo* b) { return b->kind == BlockKind::Urban; };
+    for (int axis = 0; axis < 2; ++axis)
+        for (int line = 1; line < n; ++line) {
+            if (line % 4 == 2)
+                continue; // (the through streets, every fourth line)
+            for (int i = 0; i < n; ++i) {
+                Strip& st = (axis == 0 ? m_stripsX : m_stripsZ)[size_t(line) * size_t(n) + size_t(i)];
+                if (st.kind != RoadKind::Street)
+                    continue;
+                const BlockInfo* a = axis == 0 ? info(i, line - 1) : info(line - 1, i);
+                const BlockInfo* b = axis == 0 ? info(i, line) : info(line, i);
+                if (!town(a) || !town(b) || !Random(hashOf(m_s.seed, 4242, axis, line, i)).chance(0.22f))
+                    continue;
+                const glm::ivec2 e0 = axis == 0 ? glm::ivec2(i, line) : glm::ivec2(line, i);
+                const glm::ivec2 e1 = axis == 0 ? glm::ivec2(i + 1, line) : glm::ivec2(line, i + 1);
+                if (degree(e0.x, e0.y) < 4 || degree(e1.x, e1.y) < 4)
+                    continue; // (both corners keep three streets)
+                st.kind = RoadKind::None;
+            }
+        }
+}
+
+// A neighbour state's country roads only where they go somewhere: its plateau and rivers break
+// the county grid into short pieces, so a country road that ends in a field is taken back to
+// the last junction, again and again, leaving the ones that join towns and each other.
+void World::pruneCountryStubs()
+{
+    const int n = blocksPerSide();
+    // Strips meeting at grid point (x, z): X strips (z, x-1) and (z, x); Z strips (x, z-1) and (x, z).
+    auto degree = [&](int x, int z) {
+        int d = 0;
+        if (z > 0 && z < n) {
+            if (x > 0 && m_stripsX[size_t(z) * size_t(n) + size_t(x - 1)].kind != RoadKind::None)
+                ++d;
+            if (x < n && m_stripsX[size_t(z) * size_t(n) + size_t(x)].kind != RoadKind::None)
+                ++d;
+        }
+        if (x > 0 && x < n) {
+            if (z > 0 && m_stripsZ[size_t(x) * size_t(n) + size_t(z - 1)].kind != RoadKind::None)
+                ++d;
+            if (z < n && m_stripsZ[size_t(x) * size_t(n) + size_t(z)].kind != RoadKind::None)
+                ++d;
+        }
+        return d;
+    };
+    // A bridge on a country road goes with it.
+    auto rural = [](RoadKind k) { return k == RoadKind::Country || k == RoadKind::Bridge; };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (int line = 1; line < n; ++line)
+            for (int i = 0; i < n; ++i) {
+                Strip& sx = m_stripsX[size_t(line) * size_t(n) + size_t(i)];
+                if (rural(sx.kind) && (degree(i, line) == 1 || degree(i + 1, line) == 1)) {
+                    sx.kind = RoadKind::None;
+                    changed = true;
+                }
+                Strip& sz = m_stripsZ[size_t(line) * size_t(n) + size_t(i)];
+                if (rural(sz.kind) && (degree(line, i) == 1 || degree(line, i + 1) == 1)) {
+                    sz.kind = RoadKind::None;
+                    changed = true;
+                }
+            }
+    }
+    // ...and a loop of them out in the fields that no town's streets reach goes too.
+    std::vector<uint8_t> reached(size_t(n + 1) * size_t(n + 1), 0);
+    std::vector<glm::ivec2> todo;
+    auto reach = [&](int x, int z) {
+        uint8_t& r = reached[size_t(z) * size_t(n + 1) + size_t(x)];
+        if (!r) {
+            r = 1;
+            todo.push_back({x, z});
+        }
+    };
+    for (int line = 1; line < n; ++line)
+        for (int i = 0; i < n; ++i) {
+            if (m_stripsX[size_t(line) * size_t(n) + size_t(i)].kind == RoadKind::Street) {
+                reach(i, line);
+                reach(i + 1, line);
+            }
+            if (m_stripsZ[size_t(line) * size_t(n) + size_t(i)].kind == RoadKind::Street) {
+                reach(line, i);
+                reach(line, i + 1);
+            }
+        }
+    while (!todo.empty()) {
+        const glm::ivec2 c = todo.back();
+        todo.pop_back();
+        if (c.y > 0 && c.y < n) {
+            if (c.x > 0 && rural(m_stripsX[size_t(c.y) * size_t(n) + size_t(c.x - 1)].kind))
+                reach(c.x - 1, c.y);
+            if (c.x < n && rural(m_stripsX[size_t(c.y) * size_t(n) + size_t(c.x)].kind))
+                reach(c.x + 1, c.y);
+        }
+        if (c.x > 0 && c.x < n) {
+            if (c.y > 0 && rural(m_stripsZ[size_t(c.x) * size_t(n) + size_t(c.y - 1)].kind))
+                reach(c.x, c.y - 1);
+            if (c.y < n && rural(m_stripsZ[size_t(c.x) * size_t(n) + size_t(c.y)].kind))
+                reach(c.x, c.y + 1);
+        }
+    }
+    for (int line = 1; line < n; ++line)
+        for (int i = 0; i < n; ++i) {
+            Strip& sx = m_stripsX[size_t(line) * size_t(n) + size_t(i)];
+            if (rural(sx.kind) && !reached[size_t(line) * size_t(n + 1) + size_t(i)])
+                sx.kind = RoadKind::None;
+            Strip& sz = m_stripsZ[size_t(line) * size_t(n) + size_t(i)];
+            if (rural(sz.kind) && !reached[size_t(i) * size_t(n + 1) + size_t(line)])
+                sz.kind = RoadKind::None;
+        }
 }
 
 void World::layEl()
@@ -1089,6 +1222,15 @@ float World::density(glm::vec2 p) const
     return b->density;
 }
 
+float World::densitySmooth(glm::vec2 p) const
+{
+    const glm::vec2 g = (p - m_origin) / pitch() - 0.5f;
+    const glm::vec2 f = glm::fract(g);
+    const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
+    auto at = [&](int x, int z) { return info(x, z)->density; };
+    return glm::mix(glm::mix(at(bx, bz), at(bx + 1, bz), f.x), glm::mix(at(bx, bz + 1), at(bx + 1, bz + 1), f.x), f.y);
+}
+
 BlockKind World::blockKind(int bx, int bz) const { return info(bx, bz)->kind; }
 
 bool World::isUrban(int bx, int bz) const
@@ -1198,6 +1340,12 @@ BlockPlan World::planBlock(int bx, int bz) const
             }
             b.lots.push_back(lot);
         }
+    // A neighbour state's town thins out at its edge into loose houses on their own yards, not a
+    // hard line of full blocks: the thinner the block, the more of its houses are left unbuilt.
+    if (neighbourState() && houses && !site && b.density < kUrbanThreshold + 0.22f) {
+        const float keep = 0.3f + 0.6f * glm::smoothstep(kUrbanThreshold, kUrbanThreshold + 0.22f, b.density);
+        std::erase_if(b.lots, [&](const Lot& l) { return l.place == PlaceId::None && l.shop == ShopKind::None && !Random(hashOf(l.seed, 41)).chance(keep); });
+    }
     if (m_springfield)
         townLots(b);
     return b;

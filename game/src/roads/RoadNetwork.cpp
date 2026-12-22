@@ -341,6 +341,67 @@ std::vector<StateLink> stateHighways(const World& world, const std::vector<std::
     return out;
 }
 
+// A neighbour state's town on a river gets a street along its bank, bending with the water
+// (the town's grid can't), from where the river comes into town to where it leaves.
+std::vector<RouteSpec> riverDrives(const World& world)
+{
+    std::vector<RouteSpec> out;
+    const Island& isl = world.island();
+    static const char* const kNames[] = {"Front Street", "Water Street", "River Road", "Mill Street"};
+    int k = 0;
+    for (const Settlement& town : world.settlements()) {
+        if (town.isCity)
+            continue;
+        const float reach = town.radius * 0.95f;
+        for (const Island::River& r : isl.rivers()) {
+            // The river's line, every 40 m, while it's in town.
+            std::vector<glm::vec2> in;
+            std::vector<glm::vec2> best;
+            for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+                const glm::vec2 a = r.points[i], b = r.points[i + 1];
+                const int steps = std::max(1, int(glm::distance(a, b) / 40.0f));
+                for (int s = 0; s < steps; ++s) {
+                    const glm::vec2 p = glm::mix(a, b, float(s) / float(steps));
+                    if (glm::distance(p, town.centre) < reach) {
+                        in.push_back(p);
+                    } else {
+                        if (in.size() > best.size())
+                            best = in;
+                        in.clear();
+                    }
+                }
+            }
+            if (in.size() > best.size())
+                best = in;
+            if (best.size() < 9) // (under ~350 m of river in town)
+                continue;
+            // Along the bank on the town's side (where more of the town is), clear of the water.
+            const glm::vec2 mid = best[best.size() / 2];
+            const glm::vec2 along = glm::normalize(best.back() - best.front());
+            glm::vec2 side(-along.y, along.x);
+            if (glm::dot(town.centre - mid, side) < 0.0f)
+                side = -side;
+            RouteSpec spec;
+            spec.shortName = kNames[k++ % 4];
+            spec.name = spec.shortName + " (" + town.name + ")";
+            spec.kind = RouteKind::Highway;
+            spec.lanesEachWay = 1;
+            spec.designSpeedKmh = 40.0f;
+            spec.cityForm = RouteForm::AtGrade;
+            for (size_t i = 0; i < best.size(); i += 2) {
+                const glm::vec2 p = best[i];
+                const RiverInfo ri = isl.river(p);
+                glm::vec2 n(-ri.direction.y, ri.direction.x);
+                if (glm::dot(n, side) < 0.0f)
+                    n = -n;
+                spec.metres.push_back(p + n * (r.halfWidth + 16.0f));
+            }
+            out.push_back(std::move(spec));
+        }
+    }
+    return out;
+}
+
 // Whether a built state highway is fit to keep: one the land had no way for would sit in a deep cut.
 bool stateHighwayFits(const Route& r)
 {
@@ -413,8 +474,11 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
             }
         }
     }
+    if (world.neighbourState())
+        for (RouteSpec& drive : riverDrives(world))
+            m_plan.push_back(std::move(drive));
     for (const RouteSpec& spec : !world.kaskaw() ? m_plan : plan()) {
-        if (world.neighbourState() && spec.kind == RouteKind::Highway)
+        if (world.neighbourState() && spec.kind == RouteKind::Highway && spec.designSpeedKmh > 45.0f)
             continue; // (built above)
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;

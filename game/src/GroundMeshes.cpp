@@ -79,8 +79,8 @@ float sandAt(const World& w, glm::vec2 p, float h)
             sand = smooth(1.6f, 0.2f, h) * smooth(70.0f, 25.0f, shore); // a beach, then lawns
         else {
             const RiverInfo r = isl.river(p);
-            if (!r.walled && r.distance < r.halfWidth + 14.0f)
-                sand = smooth(1.2f, 0.0f, h) * 0.85f;
+            if (!r.walled && r.distance < r.halfWidth + 22.0f) // (feathered: a hard line saws along the mesh)
+                sand = smooth(1.2f, 0.0f, h) * 0.85f * smooth(r.halfWidth + 22.0f, r.halfWidth + 6.0f, r.distance);
         }
     }
     if (h < 14.0f && sand < 0.9f) {
@@ -112,14 +112,15 @@ float fieldLush(const World& w, glm::vec2 p, float lush, float h, float steep, f
     if (open <= 0.0f)
         return lush;
     const glm::vec2 g = (p - w.origin()) / w.pitch();
-    const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
-    if (w.blockKind(bx, bz) != BlockKind::Rural || w.density(p) > 0.05f)
+    // Thinning out toward a town over a block or so (not block by block, which steps from the air).
+    const float rural = open * smooth(0.06f, 0.02f, w.densitySmooth(p));
+    if (rural <= 0.0f)
         return lush;
     const int fz = int(std::floor(g.y / 2.0f));
     const int fx = int(std::floor((g.x + float(fz & 1) * 1.5f) / 3.0f));
     constexpr float kCrops[] = {0.04f, 0.22f, 0.5f, 0.8f, 1.0f, 0.12f};
     const float crop = kCrops[hashOf(w.settings().seed, 977, fx, fz) % 6];
-    return glm::mix(lush, crop, open * 0.85f);
+    return glm::mix(lush, crop, rural * 0.85f);
 }
 
 // Everything a terrain vertex carries (see Material::Terrain).
@@ -141,10 +142,17 @@ Vertex terrainVertex(const World& w, glm::vec2 p, float h, const glm::vec3& n, i
     // (the shader paints it); kept off road corridors and cleared shores.
     float forestFloor = 0.0f;
     const glm::vec2 cell = glm::floor((p - w.origin()) / w.pitch());
-    if (!paved && sand < 0.5f && w.blockKind(int(cell.x), int(cell.y)) == BlockKind::Rural) { // not fields or towns
+    // Out in the country (the river's banks and the highways' verges too: a gate block by block
+    // there showed as stair steps from the air); not in town blocks.
+    const BlockKind kind = w.blockKind(int(cell.x), int(cell.y));
+    if (!paved && sand < 0.5f && (kind == BlockKind::Rural || kind == BlockKind::River || kind == BlockKind::Corridor)) {
         const float cover = wild::forestCover(w, p);
         lush = fieldLush(w, p, lush, h, steep, mountain, cover);
         forestFloor = smooth(0.22f, 0.55f, cover);
+        // A grassy bank between the water and the woods (wide enough to read the same in the far
+        // chunks' coarse mesh, where a narrow one saws along the vertices).
+        if (const RiverInfo r = isl.river(p); !r.walled && forestFloor > 0.0f)
+            forestFloor *= smooth(r.halfWidth + 10.0f, r.halfWidth + 70.0f, r.distance);
         if (forestFloor > 0.0f && (w.roads().onCorridor(p, 4.0f) || w.coast().clearing(p)))
             forestFloor = 0.0f;
     }
@@ -800,7 +808,14 @@ void naturalGround(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, 
 {
     const glm::vec2 size = hi - lo;
     const bool fine = !far && nearWalledRiver(w, lo, hi);
-    const float step = fine ? 2.0f : far ? 16.0f : 8.0f;
+    float step = fine ? 2.0f : far ? 16.0f : 8.0f;
+    // The other states' rivers run every way across the grid: on the usual mesh their banks saw
+    // along its triangles, seen from the air. Twice as fine within a block of one.
+    if (!fine && w.neighbourState()) {
+        const RiverInfo r = w.island().river((lo + hi) * 0.5f);
+        if (r.distance < r.halfWidth + w.pitch())
+            step *= 0.5f;
+    }
     TerrainOptions t;
     t.paved = fine;
     terrainPatch(mb, w, lo, hi, std::max(1, int(std::round(size.x / step))), std::max(1, int(std::round(size.y / step))), t);
@@ -963,10 +978,14 @@ redline::MeshData buildHorizonTerrain(const World& w)
         float lush = std::clamp(0.35f + 0.6f * noise2(p / 900.0f, 41) - mountain * 0.35f, 0.0f, 1.0f);
         float woods = 0.0f;
         const glm::vec2 cellAt = glm::floor((p - w.origin()) / w.pitch());
-        if (sand < 0.5f && hh > kWaterLevel && w.blockKind(int(cellAt.x), int(cellAt.y)) == BlockKind::Rural) {
+        const BlockKind cellKind = w.blockKind(int(cellAt.x), int(cellAt.y));
+        if (sand < 0.5f && hh > kWaterLevel &&
+            (cellKind == BlockKind::Rural || cellKind == BlockKind::River || cellKind == BlockKind::Corridor)) {
             const float cover = wild::forestCover(w, p);
             lush = fieldLush(w, p, lush, hh, steep, mountain, cover);
             woods = smooth(0.22f, 0.55f, cover); // far off the shader shows it as the canopy's shaded green
+            if (const RiverInfo r = isl.river(p); !r.walled && woods > 0.0f) // (the grassy bank, as close up)
+                woods *= smooth(r.halfWidth + 10.0f, r.halfWidth + 70.0f, r.distance);
         }
         v.color = {sand, lush, woods};
         v.material = float(Material::Terrain);

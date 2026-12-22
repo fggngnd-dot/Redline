@@ -154,14 +154,14 @@ struct MapUi::Layout {
         top = 72.0f * u;
         bottom = 58.0f * u;
         legend = {28.0f * u, top + 24.0f * u};
-        legendSize = {300.0f * u, row * float(rows) + 20.0f * u};
+        legendSize = cats.empty() ? glm::vec2(0.0f) : glm::vec2(300.0f * u, row * float(rows) + 20.0f * u); // (no key at all)
         cardW = 390.0f * u;
         card = {W - 28.0f * u - cardW, top + 24.0f * u};
     }
     // Which legend row is at a point (-1: none). Rows: 0 title, 1..N shown categories, N+1 all/none, N+2 tiers.
     int rowAt(glm::vec2 c) const
     {
-        if (c.x < legend.x || c.x > legend.x + legendSize.x || c.y < legend.y + 10.0f * u)
+        if (cats.empty() || c.x < legend.x || c.x > legend.x + legendSize.x || c.y < legend.y + 10.0f * u)
             return -1;
         const int r = int((c.y - legend.y - 10.0f * u) / row);
         return r >= 0 && r < rows ? r : -1;
@@ -1250,6 +1250,8 @@ void MapUi::wrapText(const std::string& text, glm::vec2 at, float width, float s
 void MapUi::drawLegend(const Layout& l)
 {
     const float u = l.u;
+    if (l.cats.empty())
+        return; // (a state with no places yet)
     m_canvas.rect(l.legend, l.legendSize, kPanel);
     float y = l.legend.y + 10.0f * u;
     m_canvas.text("MAP KEY", {l.legend.x + 16.0f * u, y + 22.0f * u}, 22.0f * u, kAccent);

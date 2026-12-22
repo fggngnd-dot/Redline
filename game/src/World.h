@@ -248,6 +248,9 @@ public:
 
     // 0 = open country, 1 = the heart of the big city.
     float density(glm::vec2 p) const;
+    // The same, blended between block centres: for edges that mustn't step block by block
+    // from the air (woods and fields thinning out toward a town).
+    float densitySmooth(glm::vec2 p) const;
     // Blocks with buildings or a city park on them (their roads are streets).
     bool isUrban(int bx, int bz) const;
     BlockKind blockKind(int bx, int bz) const;
@@ -374,6 +377,8 @@ private:
     void foundState(); // Misery or Mittengan
     void classifyBlocks();
     void layRoads();
+    void pruneCountryStubs(); // (neighbour states) country roads that end in a field taken back
+    void mergeTownBlocks();   // (neighbour states) some town blocks two long
     void layEl();
     std::atomic<uint8_t>* spanSlot(int axis, int line, int i) const;
     float townDensity(glm::vec2 p) const;
