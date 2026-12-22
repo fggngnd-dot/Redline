@@ -337,6 +337,45 @@ void addPeriodCars(std::vector<CarDesign>& list)
     truck.physics.frontSpringHz = 1.35f; // leaves at both ends
     truck.physics.rearSpringHz = 1.65f;
     list.push_back(truck);
+
+    // Old Shy Town's squad car (timetravel/TimeCarEgg.h): a 1926 five-passenger sedan as the police bought them,
+    // 179 in on a 120 in wheelbase, 6 ft 3 in tall on 31 x 5.25 balloons, a straight eight of about 85 hp, three
+    // speeds. Black, POLICE in gold leaf on the doors, a bell siren on the fender and no roof beacon yet.
+    CarDesign squad = old;
+    squad.make = "Halden";
+    squad.model = "Eight Police";
+    squad.slug = "halden-eight-police";
+    squad.duty = Livery::Police;
+    squad.madeFrom = 1924;
+    squad.madeTo = 1931;
+    squad.share = 0.0f;
+    squad.length = 4.55f; squad.width = 1.76f; squad.frontOverhang = 0.62f; squad.wheelbase = 3.05f;
+    squad.wheelRadius = 0.395f; squad.tyreWidth = 0.135f; squad.rimRadius = 0.27f; squad.frontTrack = 1.42f; squad.rearTrack = 1.42f;
+    squad.clearance = 0.30f; squad.bumperFront = 0.56f; squad.bumperRear = 0.56f;
+    squad.beltFront = 1.30f; squad.beltRear = 1.30f; squad.noseHeight = 1.20f; squad.cowlHeight = 1.32f;
+    squad.deckHeight = 1.33f; squad.tailHeight = 1.25f; squad.roofHeight = 1.84f;
+    squad.windshieldBase = 1.80f; squad.roofFront = 1.84f; squad.roofBack = 4.05f; squad.backlightBase = 4.10f;
+    squad.tumblehome = 0.92f; squad.planRoundness = 8.0f; squad.noseRake = 0.0f; squad.tailRake = 0.02f;
+    squad.driverHips = {0.33f, 0.98f, 2.275f - 2.50f};
+    squad.rearHips = {0.33f, 0.98f, 2.275f - 3.45f};
+    squad.tailpipe = {-0.42f, 0.40f, -2.20f};
+    squad.beacon = glm::vec3(0.0f);
+    squad.paints = {{0.03f, 0.03f, 0.032f}};
+    squad.metallicShare = 0.0f;
+    squad.physics.mass = 1720.0f;
+    squad.physics.engineTorque = 240.0f;
+    squad.physics.redlineRpm = 3400.0f;
+    squad.physics.shiftUpRpm = 2900.0f;
+    squad.physics.shiftTime = 0.6f;
+    squad.physics.gearRatios = {3.0f, 1.7f, 1.0f};
+    squad.physics.reverseRatio = -3.6f;
+    squad.physics.finalDrive = 4.4f;
+    squad.physics.dragCoefficient = 0.78f;
+    squad.physics.frontalArea = 2.7f;
+    squad.physics.centerOfMassHeight = 0.72f;
+    squad.physics.brakeTorque = 1100.0f; // drums on all four wheels, new that year
+    squad.cylinders = 8;
+    list.push_back(squad);
 }
 
 std::vector<CarDesign> makeCatalogue()
@@ -5160,7 +5199,7 @@ CarModelData buildCarModel(const CarDesign& d)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);
-    if (d.duty != Livery::None) {
+    if (d.duty != Livery::None && d.beacon != glm::vec3(0.0f)) { // (1926's squad car had a bell, no lamp)
         out.hasLightBar = out.beacon = true;
         out.lightBar = d.beacon;
     }

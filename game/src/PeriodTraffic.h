@@ -31,7 +31,8 @@ class PhysicsWorld;
 
 namespace sandbox {
 
-enum class PeriodKind : uint8_t { Streetcar, HorseCar, Tourer, Sedan, Truck, Wagon, Carriage, Count };
+// Mounted: a policeman of the mounted squad (Chicago's from 1906) walking his horse along the street.
+enum class PeriodKind : uint8_t { Streetcar, HorseCar, Tourer, Sedan, Truck, Wagon, Carriage, Mounted, Count };
 
 struct PeriodMover {
     PeriodKind kind = PeriodKind::Wagon;

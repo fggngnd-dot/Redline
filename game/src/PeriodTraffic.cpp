@@ -51,6 +51,9 @@ bool pickKind(const World& w, bool railLine, uint64_t h, PeriodKind& kind, uint3
         kind = u < 0.62f ? PeriodKind::Wagon : PeriodKind::Carriage;
     else // Chicago in the mid 1920s: motor traffic, a good share of it trucks, the last of the horse wagons
         kind = u < 0.42f ? PeriodKind::Tourer : u < 0.7f ? PeriodKind::Sedan : u < 0.88f ? PeriodKind::Truck : PeriodKind::Wagon;
+    // Now and then a mounted officer among them: the squad rode downtown's streets from 1906 on.
+    if (year >= 1906 && r.chance(0.035f))
+        kind = PeriodKind::Mounted;
     return true;
 }
 
@@ -81,6 +84,7 @@ glm::vec3 periodHalfExtents(PeriodKind kind, float* forwardOffset)
     case PeriodKind::Truck: h = {0.98f, 1.2f, 2.9f}; break;
     case PeriodKind::Wagon: h = {0.9f, 1.15f, 3.6f}, off = 1.6f; break;
     case PeriodKind::Carriage: h = {0.85f, 1.1f, 3.1f}, off = 1.5f; break;
+    case PeriodKind::Mounted: h = {0.42f, 1.25f, 1.3f}; break;
     default: break;
     }
     if (forwardOffset)
@@ -276,7 +280,7 @@ void driver(MeshBuilder& mb, const glm::vec3& seat, const glm::vec3& coat, bool 
 }
 
 // The horse: barrel, neck, head and tail, a collar and saddle pad of harness. Legs are separate (pivots: horseHips).
-redline::MeshData horseBody(const glm::vec3& coat, const glm::vec3& mane)
+redline::MeshData horseBody(const glm::vec3& coat, const glm::vec3& mane, bool saddled = false)
 {
     MeshBuilder mb;
     mb.loft({{{0, 1.2f, -0.86f}, 0.18f, 0.2f, coat},
@@ -298,6 +302,18 @@ redline::MeshData horseBody(const glm::vec3& coat, const glm::vec3& mane)
     mb.box({-0.025f, 1.5f, 0.66f}, {0.025f, 2.0f, 1.05f}, mane, Material::Plain); // mane, a little crude
     mb.loft({{{0, 1.32f, -0.86f}, 0.06f, 0.06f, mane}, {{0, 1.05f, -1.0f}, 0.08f, 0.07f, mane}, {{0, 0.7f, -1.02f}, 0.05f, 0.04f, mane}},
             {1, 0, 0}, {0, 0, 1}, 8, Material::Plain);
+    if (saddled) {
+        // A riding horse's tack instead: the saddle on its blanket, the girth, a bridle and the reins back to the rider.
+        mb.box({-0.3f, 1.5f, -0.35f}, {0.3f, 1.53f, 0.3f}, glm::vec3(0.1f, 0.11f, 0.18f), Material::Plain); // the blanket
+        mb.loft({{{0, 1.55f, -0.3f}, 0.24f, 0.1f, kLeather}, {{0, 1.58f, 0.0f}, 0.23f, 0.08f, kLeather}, {{0, 1.62f, 0.22f}, 0.2f, 0.1f, kLeather}},
+                {1, 0, 0}, {0, 1, 0}, 10, Material::Plain);
+        mb.box({-0.31f, 1.0f, 0.05f}, {0.31f, 1.04f, 0.13f}, kLeather, Material::Plain);
+        mb.loft({{{0, 1.86f, 1.22f}, 0.085f, 0.07f, kLeather}, {{0, 1.88f, 1.24f}, 0.085f, 0.07f, kLeather}}, {1, 0, 0},
+                glm::normalize(glm::vec3(0, 0.7f, 0.7f)), 10, Material::Plain, false, false); // the noseband
+        for (const float x : {-0.09f, 0.09f})
+            tube(mb, {x, 1.72f, 1.42f}, {x * 1.5f, 1.68f, 0.35f}, 0.01f, kLeather, Material::Plain, 4);
+        return std::move(mb.data());
+    }
     // Harness: the collar round the neck's foot, a back pad and girth, traces running back.
     mb.loft({{{0, 1.5f, 0.74f}, 0.2f, 0.29f, kLeather}, {{0, 1.52f, 0.82f}, 0.18f, 0.27f, kLeather}}, {1, 0, 0},
             glm::normalize(glm::vec3(0, 0.6f, -0.8f)), 12, Material::Plain, false, false);
@@ -581,6 +597,7 @@ float horseAhead(PeriodKind k)
     case PeriodKind::HorseCar: return 5.3f;
     case PeriodKind::Wagon: return 3.0f;
     case PeriodKind::Carriage: return 2.7f;
+    case PeriodKind::Mounted: return 0.0f;
     default: return -1.0f;
     }
 }
@@ -635,10 +652,44 @@ redline::MeshData trafficOfficer()
     return std::move(mb.data());
 }
 
+// A mounted policeman astride (his horse is drawn under him): tunic and cap as on the stand, breeches into
+// tall black boots in the stirrups, reins in his left hand, the club at his side.
+redline::MeshData mountedOfficer()
+{
+    MeshBuilder mb;
+    const glm::vec3 blue{0.05f, 0.06f, 0.11f}, skin{0.55f, 0.4f, 0.32f}, brass{0.55f, 0.43f, 0.16f};
+    const glm::vec3 seat{0, 1.62f, 0.0f};
+    for (const float x : {-1.0f, 1.0f}) {
+        tube(mb, seat + glm::vec3(x * 0.1f, 0.03f, -0.02f), seat + glm::vec3(x * 0.3f, -0.08f, 0.3f), 0.085f, blue, Material::Plain, 8); // thigh over the barrel
+        tube(mb, seat + glm::vec3(x * 0.3f, -0.08f, 0.3f), seat + glm::vec3(x * 0.33f, -0.55f, 0.18f), 0.06f, kBlack, Material::Plain, 8); // the tall boot
+        mb.ellipsoid(seat + glm::vec3(x * 0.33f, -0.6f, 0.24f), {0.05f, 0.045f, 0.12f}, kBlack, Material::Plain, 8, 5);
+        mb.box(seat + glm::vec3(x * 0.33f - 0.05f, -0.66f, 0.17f), seat + glm::vec3(x * 0.33f + 0.05f, -0.63f, 0.29f), kIron, Material::Metal); // stirrup
+    }
+    mb.loft({{seat + glm::vec3(0, 0.0f, 0), 0.2f, 0.14f, blue}, {seat + glm::vec3(0, 0.28f, 0.01f), 0.19f, 0.12f, blue},
+             {seat + glm::vec3(0, 0.56f, 0.0f), 0.22f, 0.13f, blue}, {seat + glm::vec3(0, 0.64f, 0), 0.08f, 0.07f, blue}},
+            {1, 0, 0}, {0, 0, 1}, 12, Material::Plain);
+    mb.loft({{seat + glm::vec3(0, 0.18f, 0), 0.205f, 0.135f, kBlack}, {seat + glm::vec3(0, 0.24f, 0), 0.205f, 0.135f, kBlack}}, {1, 0, 0}, {0, 0, 1}, 12,
+            Material::Plain, false, false);
+    for (int i = 0; i < 4; ++i)
+        mb.ellipsoid(seat + glm::vec3(0, 0.3f + float(i) * 0.08f, 0.13f), glm::vec3(0.013f), brass, Material::Metal, 6, 4);
+    mb.ellipsoid(seat + glm::vec3(-0.1f, 0.48f, 0.125f), {0.03f, 0.03f, 0.01f}, brass, Material::Metal, 6, 4);
+    mb.ellipsoid(seat + glm::vec3(0, 0.76f, 0.01f), {0.085f, 0.11f, 0.1f}, skin, Material::Skin, 10, 8);
+    mb.cylinder(seat + glm::vec3(0, 0.84f, -0.005f), 0.105f, 0.1f, blue, Material::Plain, 14);
+    mb.cylinder(seat + glm::vec3(0, 0.88f, -0.005f), 0.11f, 0.012f, kBlack, Material::Plain, 14);
+    mb.box(seat + glm::vec3(-0.08f, 0.845f, 0.07f), seat + glm::vec3(0.08f, 0.855f, 0.16f), kBlack, Material::Plain);
+    for (const float x : {-1.0f, 1.0f}) { // arms down and forward to the reins
+        tube(mb, seat + glm::vec3(x * 0.2f, 0.54f, 0), seat + glm::vec3(x * 0.22f, 0.3f, 0.12f), 0.05f, blue, Material::Plain, 8);
+        tube(mb, seat + glm::vec3(x * 0.22f, 0.3f, 0.12f), seat + glm::vec3(x * 0.1f, 0.12f, 0.33f), 0.045f, blue, Material::Plain, 8);
+        mb.ellipsoid(seat + glm::vec3(x * 0.09f, 0.1f, 0.37f), glm::vec3(0.045f), skin, Material::Skin, 8, 5);
+    }
+    tube(mb, seat + glm::vec3(0.22f, 0.2f, -0.05f), seat + glm::vec3(0.26f, -0.25f, -0.02f), 0.02f, glm::vec3(0.2f, 0.13f, 0.07f), Material::Plain, 6); // the club
+    return std::move(mb.data());
+}
+
 struct PeriodTraffic::Meshes {
     std::array<std::unique_ptr<redline::Mesh>, size_t(PeriodKind::Count)> body;
     std::unique_ptr<redline::Mesh> wheelWood, wheelRubber;
-    std::array<std::unique_ptr<redline::Mesh>, 3> horse, leg;
+    std::array<std::unique_ptr<redline::Mesh>, 3> horse, leg, saddled;
     std::unique_ptr<redline::Mesh> officer;
 };
 
@@ -673,7 +724,9 @@ void PeriodTraffic::load()
     for (size_t i = 0; i < 3; ++i) {
         m->horse[i] = up(horseBody(coats[i], manes[i]));
         m->leg[i] = up(horseLeg(coats[i]));
+        m->saddled[i] = up(horseBody(coats[i], manes[i], true));
     }
+    m->body[size_t(PeriodKind::Mounted)] = up(mountedOfficer());
     m->officer = up(trafficOfficer());
     m_meshes = m;
 }
@@ -756,7 +809,7 @@ void PeriodTraffic::draw(const World& world, glm::vec3 focus, double seconds, bo
         const size_t coat = size_t(m.id >> 20) % 3;
         const glm::vec3 at = m.position + r * glm::vec3(0, 0, ahead);
         redline::MeshInstance horse;
-        horse.mesh = ms.horse[coat].get();
+        horse.mesh = (m.kind == PeriodKind::Mounted ? ms.saddled : ms.horse)[coat].get();
         horse.rotation = r;
         horse.position = at;
         out.push_back(horse);

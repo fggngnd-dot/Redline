@@ -300,6 +300,59 @@ HAULER = dict(
 
 
 # ---------------------------------------------------------------------------------------------
+# A 1926 five-passenger sedan, as the police bought them for squad cars: 179 in long on a 120 in wheelbase,
+# 6 ft 3 in tall, 31 x 5.25 balloon tyres on wood-spoked wheels, a tall nickel radiator shell, drum headlamps on a
+# bar, flat glass, a flat roof, running boards between long separate fenders, a spare at the back. Black.
+
+def twenties_tone(s, x, y, up):
+    return np.zeros_like(np.asarray(s))
+
+
+TWENTIES_PATROL = dict(
+    slug="halden-eight-police", length=4.55, front_overhang=0.62, wheelbase=3.05, track_front=1.42, track_rear=1.42, wheel_radius=0.395, tyre_width=0.135,
+    rim_radius=0.27, whitewalls=False, arch_front=0.44, arch_rear=0.44, arch_rear_flat=0.0,
+    body=dict(
+        start=0.30, end=4.20, half_width_max=0.84, sill_y=0.52, sill_in=0.03, wide_y=0.98, shoulder_in=0.020, floor_y=0.50, edge_radius=0.03, valance=(0.03, 0.20),
+        half_width=[(0.30, 0.330), (0.6, 0.345), (1.40, 0.380), (1.62, 0.600), (1.78, 0.830), (2.2, 0.840), (4.0, 0.840), (4.20, 0.800)],
+        shoulder_y=[(0.30, 1.120), (1.40, 1.170), (1.62, 1.250), (1.80, 1.300), (4.20, 1.300)],
+        crown_in=[(0.30, 0.060), (1.40, 0.060), (1.70, 0.035), (4.20, 0.030)],
+        crown_y=[(0.30, 1.215), (1.40, 1.265), (1.62, 1.310), (1.80, 1.335), (4.20, 1.335)],
+        deck_edge_x=[(0.30, 0.25), (1.40, 0.30), (1.62, 0.52), (1.80, 0.76), (4.20, 0.74)],
+        deck_edge_y=[(0.30, 1.225), (1.40, 1.275), (1.62, 1.320), (1.80, 1.345), (4.20, 1.345)],
+        deck_y=[(0.30, 1.230), (1.40, 1.280), (1.62, 1.325), (1.80, 1.350), (4.20, 1.350)],
+        front_lean=[(0.55, 0.0), (0.80, 0.0), (1.00, 0.0), (1.20, 0.02)],
+        rear_lean=[(0.55, 0.0), (0.90, 0.0), (1.30, 0.03)],
+        front_bow=(0.02, 3.0), rear_bow=(0.03, 3.0)),
+    fenders=[
+        dict(start=0.18, end=1.78, inner_x=[(0.18, 0.46), (0.62, 0.48), (1.2, 0.52), (1.78, 0.62)], outer_x=[(0.18, 0.80), (0.62, 0.875), (1.2, 0.870), (1.78, 0.880)],
+             top_y=[(0.18, 0.700), (0.40, 0.835), (0.62, 0.870), (0.95, 0.820), (1.35, 0.680), (1.78, 0.575)], bottom_y=[(0.18, 0.62), (0.40, 0.55), (0.9, 0.52), (1.78, 0.545)],
+             mid_y=0.74, nose=0.25, tail=0.30, taper=0.95, square=3.0, tuck=0.01),
+        dict(start=3.20, end=4.28, inner_x=[(3.20, 0.66), (3.67, 0.66), (4.28, 0.64)], outer_x=[(3.20, 0.880), (3.67, 0.880), (4.28, 0.840)],
+             top_y=[(3.20, 0.575), (3.42, 0.780), (3.67, 0.870), (3.95, 0.840), (4.28, 0.650)], bottom_y=[(3.20, 0.545), (3.67, 0.52), (4.28, 0.60)],
+             mid_y=0.70, nose=0.30, tail=0.35, square=3.0, tuck=0.01)],
+    cabin=dict(
+        belt=[(1.80, 0.0), (1.805, 0.50), (1.82, 0.795), (1.92, 0.800), (2.80, 0.800), (2.90, 0.800), (3.78, 0.800), (4.06, 0.795), (4.10, 0.50), (4.105, 0.0)],
+        rail=[(1.84, 0.0, 1.805), (1.845, 0.50, 1.803), (1.86, 0.770, 1.798), (1.96, 0.772, 1.798), (2.80, 0.772, 1.800), (2.90, 0.772, 1.800), (3.78, 0.772, 1.798),
+              (4.01, 0.770, 1.795), (4.05, 0.50, 1.800), (4.055, 0.0, 1.802)],
+        segments=[("glass", dict(split=True)), "same", ("pillar",), ("glass", {}), ("pillar",), ("glass", dict(dividers=[0.62])), ("pillar",), ("glass", {}), "same"],
+        belt_y=1.35, crown=0.035, spine=0.30, dome=3.0, drip_look=BODY, lining=cloth(0.20, 0.18, 0.15), headliner=cloth(0.40, 0.37, 0.31)),
+    interior=dict(cloth=cloth(0.22, 0.20, 0.17), trim=cloth(0.20, 0.18, 0.15), piping=cloth(0.26, 0.23, 0.19), dash=look(METAL, (0.12, 0.10, 0.08), 0.4), floor_y=0.56,
+                  driver=(0.33, 0.98, 2.50), rear=(0.33, 0.98, 3.45), seat_half=0.62, rear_half=0.62, doors=[2.30, 3.30], dash_at=(1.90, 1.34, 0.70), wheel=(2.18, 1.36),
+                  wheel_look=cloth(0.06, 0.05, 0.04), mirror=(1.92, 1.82), shelf=(3.90, 4.02, 1.36, 0.60)),
+    front_bumper=dict(half_width=0.820, y=0.560, height=0.055, wrap=0.02, bow=0.02, guards=[]),
+    rear_bumper=dict(half_width=0.800, y=0.560, height=0.055, wrap=0.02, bow=0.02, guards=[]),
+    grille=dict(kind="bars", half=0.265, low=0.640, high=1.175, p=6.0, rows=0, columns=17, bar=0.005, surround=0.034),
+    headlights=dict(x=0.520, y=1.010, s=0.200, visor=0.0, ring=0.115, deep=0.20),
+    tail_lights=dict(x=0.640, y=0.820, s=4.200, size=(0.035, 0.035, 0.030), out=0.1),
+    seams=dict(side=[[(1.95, 1.340), (1.95, 0.56)], [(2.85, 1.340), (2.85, 0.56)], [(3.78, 1.340), (3.78, 0.56)]],
+               top=[[(0.36, 0.0), (1.0, 0.0), (1.58, 0.0)], [(0.38, 0.30), (1.56, 0.34)]]),
+    mouldings=[dict(points=[(1.80, 1.300), (3.0, 1.300), (4.15, 1.300)], width=0.012, height=0.006, taper_front=0.02, taper_rear=0.02)],
+    handles=[(2.75, 1.180), (3.68, 1.180)], mirror=dict(s=1.84, y=1.36), wipers=dict(s=1.82, x=(0.30,), y=1.86, length=0.24, slope=-1.2),
+    ornament=dict(s=0.32, length=0.10, wings=False), plate_front=(0.0, 0.640), plate_rear=(-0.40, 0.780), exhaust=(0.42, 0.40),
+    extras=None, clutch=True, tones=(twenties_tone, [WHITE]), plate=dict(state="KASKAW", ground=(0.05, 0.05, 0.05), letters=(0.78, 0.66, 0.30)))
+
+
+# ---------------------------------------------------------------------------------------------
 # The police's and the ambulance: the same cars, black with white front doors and roof, or white all over.
 
 PAINTER = "assets/fonts/archivoblack/ArchivoBlack-Regular.ttf"
@@ -325,4 +378,8 @@ ESTATE_AMBULANCE = variant(
     CRESTWAY_ESTATE, slug="garland-crestway-ambulance", whitewalls=False, cabin=dict(CRESTWAY_ESTATE["cabin"], roof_look=WHITE),
     extras=fitted(roof=(2.40, 1.545), siren_at=(0.62, 0.70), whip=(1.45, 0.76), words=[("AMBULANCE", PAINTER, 2.62, 0.590, 0.100)]))
 
-MODELS = [CRESTWAY, CRESTWAY_COUPE, CRESTWAY_ESTATE, FORTYNINER, REGENT, FLEETWAY, HAULER, CRESTWAY_PATROL, FLEETWAY_PATROL, ESTATE_AMBULANCE]
+TWENTIES_PATROL["extras"] = fitted([running_boards([(1.78, 3.20, 0.66, 0.90, 0.540)], (0.24, 0.34, 0.52, 0.64))], siren_at=(0.70, 0.60),
+                                   words=[("POLICE", PAINTER, 2.40, 1.000, 0.105, look(PLAIN, (0.70, 0.56, 0.25))),
+                                          ("SHY TOWN", PAINTER, 2.40, 0.880, 0.040, look(PLAIN, (0.70, 0.56, 0.25)))])
+
+MODELS = [CRESTWAY, CRESTWAY_COUPE, CRESTWAY_ESTATE, FORTYNINER, REGENT, FLEETWAY, HAULER, CRESTWAY_PATROL, FLEETWAY_PATROL, ESTATE_AMBULANCE, TWENTIES_PATROL]

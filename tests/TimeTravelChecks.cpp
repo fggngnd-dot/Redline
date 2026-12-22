@@ -649,6 +649,7 @@ void streetLife()
             check(kinds[size_t(PeriodKind::Tourer)] + kinds[size_t(PeriodKind::Sedan)] > kinds[size_t(PeriodKind::Wagon)] * 2 && kinds[size_t(PeriodKind::Wagon)] > 0,
                   "motor cars, and still a few wagons", kinds[size_t(PeriodKind::Wagon)]);
             check(parked > 40, "1926: period cars parked at the kerbs", parked);
+            check(kinds[size_t(PeriodKind::Mounted)] > 0, "1926: mounted police among the traffic", kinds[size_t(PeriodKind::Mounted)]);
             std::vector<ParkedSlot> today;
             for (int z = w->blockZ(c.y) - 3; z <= w->blockZ(c.y) + 3; ++z)
                 for (int x = w->blockX(c.x) - 3; x <= w->blockX(c.x) + 3; ++x)
@@ -658,6 +659,7 @@ void streetLife()
             check(kinds[size_t(PeriodKind::HorseCar)] > 2 && kinds[size_t(PeriodKind::Streetcar)] == 0, "1871: horse cars on the rails", kinds[size_t(PeriodKind::HorseCar)]);
             const int motors = kinds[size_t(PeriodKind::Tourer)] + kinds[size_t(PeriodKind::Sedan)] + kinds[size_t(PeriodKind::Truck)];
             check(motors == 0 && parked == 0, "no motor car anywhere", motors + parked);
+            check(kinds[size_t(PeriodKind::Mounted)] == 0, "1871: no mounted squad yet (it rode from 1906)", kinds[size_t(PeriodKind::Mounted)]);
             check(kinds[size_t(PeriodKind::Wagon)] > 10 && kinds[size_t(PeriodKind::Carriage)] > 5, "wagons and buggies", kinds[size_t(PeriodKind::Carriage)]);
         }
     }
@@ -1086,13 +1088,14 @@ void carChecks()
             inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
         seated += inside;
     }
-    check(period == 10, "ten period cars", period);
+    check(period == 11, "eleven period cars", period);
 
     // The police and the ambulance drive the year's cars too.
     auto fleet = [&](Livery service, int year) { return list[size_t(serviceCarModel(service, year))].slug; };
     check(fleet(Livery::Police, 1949) == "garland-fleetway-patrol" && fleet(Livery::Police, 1955) == "garland-crestway-patrol" &&
               fleet(Livery::Ambulance, 1955) == "garland-crestway-ambulance",
           "a black and white patrol car of the year, and an ambulance");
+    check(fleet(Livery::Police, 1926) == "halden-eight-police", "old Shy Town's squad car in 1926");
     check(serviceCarModel(Livery::Police, 0) == carModelWithLivery(Livery::Police) && serviceCarModel(Livery::Police, 1995) == carModelWithLivery(Livery::Police) &&
               serviceCarModel(Livery::FireEngine, 1955) == carModelWithLivery(Livery::FireEngine),
           "today's in today's town, and today's where there is no old one yet");
@@ -1102,10 +1105,10 @@ void carChecks()
             continue;
         ++onDuty;
         const CarModelData m = buildCarModel(d);
-        beacons += m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
+        beacons += d.madeFrom < 1930 ? !m.beacon : m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
         sirens += carControls(d).has(vehicles::kSiren);
     }
-    check(onDuty == 3 && beacons == 3 && sirens == 3, "each with a red beacon on its roof and a siren", beacons);
+    check(onDuty == 4 && beacons == 4 && sirens == 4, "each with a red beacon on its roof (none yet in 1926) and a siren", beacons);
     check(whole == period, "each with its own Blender-built body, glass and light copies", whole);
     check(worst < 0.12f, "as long, wide and tall as the drawing says", worst);
     check(seated == period, "with room for heads on every seat", seated);
