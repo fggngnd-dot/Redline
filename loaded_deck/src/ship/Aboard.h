@@ -29,6 +29,8 @@ public:
     void hud(Hud& hud, const Night& night) const;
     bool wantsPointer() const { return m_at >= 0; } // seated: a free pointer
     const Ship& ship() const { return m_ship; }
+    Stage frame() const { return stage(); }
+    void ride(float dt, const Weather& weather) { m_ship.setSea(weather.sea); m_ship.step(dt); } // while you're elsewhere
     glm::vec3 worldAt(const glm::vec3& p) const { return stage().world(p); }
 
     void sit(int table) { m_at = table; m_lean = 0.0f; }

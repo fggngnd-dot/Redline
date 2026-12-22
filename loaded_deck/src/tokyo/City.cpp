@@ -283,4 +283,23 @@ void City::placePosts()
     }
 }
 
+int City::clear(glm::vec2 at, float reach)
+{
+    int gone = 0;
+    std::vector<bool> down(lots.size(), false);
+    for (size_t i = 0; i < lots.size(); ++i) {
+        bool in = glm::distance(lots[i].middle, at) < reach;
+        for (const glm::vec2& p : lots[i].points)
+            in = in || glm::distance(p, at) < reach;
+        if (in) {
+            down[i] = true;
+            lots[i].height = 0.0f; // wears no signs
+            ++gone;
+        }
+    }
+    for (auto& [k, c] : m_cells)
+        std::erase_if(c.lots, [&](int i) { return down[size_t(i)]; });
+    return gone;
+}
+
 } // namespace deck::tokyo

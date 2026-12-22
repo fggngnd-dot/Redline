@@ -3,7 +3,10 @@
 #include "Kit.h"
 #include "Look.h"
 #include "Night.h"
+#include "Timetable.h"
 #include "People.h"
+#include "bay/Liner.h"
+#include "bay/Trip.h"
 #include "ship/Aboard.h"
 #include "tokyo/CityView.h"
 #include "tokyo/Furniture.h"
@@ -39,6 +42,7 @@ struct Options {
     bool aboard = false;    // --aboard x,z,yaw,pitch: start in the casino, standing there (ship's frame)
     glm::vec4 deckAt{0.0f, 18.6f, 0.0f, 0.0f};
     int sit = -1;
+    float trip = -1.0f;      // --trip 0..1: on the launch, that far out (above 1: coming back)
     float gas = -1.0f;       // --gas N: test drive, flat out for N seconds
     bool drive = false;      // --drive: start at the wheel of your van
     int cash = 200;
@@ -57,6 +61,7 @@ Options parse(int argc, char** argv)
         else if (is("--at")) std::sscanf(v, "%f,%f,%f,%f", &o.at.x, &o.at.z, &o.yaw, &o.pitch);
         else if (is("--street")) { std::sscanf(v, "%f,%f,%f,%f", &o.at.x, &o.at.z, &o.yaw, &o.pitch); o.street = true; }
         else if (is("--aboard")) { std::sscanf(v, "%f,%f,%f,%f", &o.deckAt.x, &o.deckAt.y, &o.deckAt.z, &o.deckAt.w); o.aboard = true; }
+        else if (is("--trip")) o.trip = float(std::atof(v));
         else if (is("--gas")) o.gas = float(std::atof(v));
         else if (is("--sit")) { o.sit = std::atoi(v); o.aboard = true; }
         else if (is("--cash")) o.cash = std::atoi(v);
@@ -121,6 +126,10 @@ int main(int argc, char** argv)
         opt.yaw += deck::degrees(std::atan2(r.along.x, -r.along.y));
     }
     redline::physics::PhysicsWorld physics;
+    deck::Trip trip(city, physics);
+    trip.build();
+    deck::Bay bay;
+    const deck::Liner liner;
     deck::tokyo::CityView view(city, physics);
     deck::tokyo::Traffic traffic(city, network, physics, 7);
     deck::tokyo::Crowd crowd(city, network, 24);
@@ -139,6 +148,19 @@ int main(int argc, char** argv)
     bool aboard = opt.aboard;
     if (aboard)
         ship.stand({opt.deckAt.x, 0.02f, opt.deckAt.y}, deck::radians(opt.deckAt.z), deck::radians(opt.deckAt.w));
+    if (opt.trip >= 0.0f) {
+        trip.start(opt.trip > 1.0f ? deck::Trip::Going::Back : deck::Trip::Going::Out);
+        trip.jump(opt.trip > 1.0f ? opt.trip - 1.0f : opt.trip);
+    }
+    // When the last launch goes: the wind decides, so it differs from night to night.
+    deck::Timetable table;
+    float lastBoat = 26.0f;
+    if (table.load(redline::assetPath("deck/data/timetable.txt"))) {
+        const deck::Tonight tonight(table, opt.shot.empty() ? uint64_t(std::time(nullptr)) : 1964);
+        const int last = tonight.last("launch_out");
+        lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
+    } else
+        redline::log::error(table.error());
     if (opt.sit >= 0)
         ship.sit(opt.sit);
     redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
@@ -186,9 +208,32 @@ int main(int argc, char** argv)
         eye.at = opt.fly >= 0.0f ? opt.at : feet;
         instances.clear();
         renderer.localLights.clear();
-        if (aboard) {
+        bay.update(weather, seconds);
+        if (!paused && !aboard)
+            ship.ride(dt, weather);
+        if (!paused && !trip.under())
+            trip.rest(bay, dt);
+        float dark = 0.0f;
+        if (trip.under()) {
+            deck::Trip::Arrived done = deck::Trip::Arrived::No;
+            if (!paused)
+                done = trip.update(dt, window, bay, hour);
+            eye = trip.eye();
+            feet = eye.at;
+            dark = trip.dark();
+            if (done == deck::Trip::Arrived::Ship) {
+                aboard = true;
+                ship.enter();
+            } else if (done == deck::Trip::Arrived::Quay) {
+                walker.teleport(trip.ashore(&yaw));
+                pitch = fall = 0.0f;
+            }
+        } else if (aboard) {
             if (!paused && !ship.update(dt, window, weather, night))
+{
                 aboard = false; // back on the launch
+                trip.start(deck::Trip::Going::Back);
+            }
             eye = ship.draw(instances, renderer.localLights, renderer.bonePalette, seconds);
             env.wetness = 0.0f; // carpets, not streets
             env.rain = 0.0f;
@@ -236,7 +281,14 @@ int main(int argc, char** argv)
                 feet = walker.position();
                 eye.forward = facing(yaw, pitch);
                 eye.at = opt.fly >= 0.0f ? glm::vec3(opt.at.x, opt.fly, opt.at.z) : feet + glm::vec3(0, 1.60f + 0.018f * std::sin(bob * 4.4f), 0);
-                if (const int near = traffic.parkedNear(feet, 0.9f); near >= 0) {
+                if (trip.atLanding(feet)) {
+                    const bool sails = hour <= lastBoat;
+                    hint = sails ? "Take the launch to the Bellwether" : "No more launches tonight";
+                    if (sails && !paused && window.wasKeyPressed(Key::E)) {
+                        trip.start(deck::Trip::Going::Out);
+                        hint.clear();
+                    }
+                } else if (const int near = traffic.parkedNear(feet, 0.9f); near >= 0) {
                     const deck::tokyo::Parked& p = traffic.parked(near);
                     hint = p.yours ? "Your van" : std::string("Take the ") + deck::Garage::spec(p.model).title;
                     if (!paused && window.wasKeyPressed(Key::E)) {
@@ -250,6 +302,12 @@ int main(int argc, char** argv)
         view.update(eye.at, eye.forward, {feet});
         meshes.clear();
         view.draw(eye.at, hour, seconds, env.nightLights, meshes, instances, renderer.localLights);
+        bay.draw(eye.at, env, instances);
+        deck::Stage afloat = ship.frame();
+        afloat.out = &instances;
+        afloat.lights = &renderer.localLights;
+        liner.draw(afloat, eye.at, seconds, aboard);
+        trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
         if (!aboard) {
             crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
             if (wheel.driving())
@@ -282,7 +340,9 @@ int main(int argc, char** argv)
             if (!paused)
                 ship.hud(hud, night);
         }
-        if (!aboard && !paused) {
+        if (trip.under() && !paused)
+            hud.keys({{"E", "Skip"}});
+        else if (!aboard && !paused) {
             if (wheel.driving()) {
                 hud.text(std::to_string(int(std::abs(wheel.state().forwardSpeed) * 3.6f + 0.5f)), {hud.width() - 130.0f, 1010.0f}, 64.0f, deck::Hud::kCream, redline::TextAlign::Right, deck::Hud::Face::Deco);
                 hud.text("km/h", {hud.width() - 60.0f, 1010.0f}, 24.0f, deck::Hud::kCream, redline::TextAlign::Right);
@@ -293,6 +353,8 @@ int main(int argc, char** argv)
         }
         if (night.noteFor > 0.0f)
             hud.text(night.note, {hud.width() * 0.5f, 890.0f}, 30.0f, deck::Hud::kCream.withAlpha(std::min(1.0f, night.noteFor * 2.0f)), redline::TextAlign::Center);
+        if (dark > 0.0f)
+            hud.rect({0, 0}, {hud.width(), 1080.0f}, {0, 0, 0, dark});
         if (paused) {
             hud.rect({0, 0}, {hud.width(), 1080.0f}, {0, 0, 0, 0.55f});
             hud.text("Loaded Deck", {hud.width() * 0.5f, 500.0f}, 96.0f, deck::Hud::kGold, redline::TextAlign::Center, deck::Hud::Face::Deco);

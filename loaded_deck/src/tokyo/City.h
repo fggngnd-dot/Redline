@@ -75,6 +75,8 @@ public:
         std::vector<Block> blocks;
         std::vector<std::pair<int, int>> roadPieces, raisedPieces; // (line, segment)
     };
+    // Knocks down whatever stands within `reach` of a spot, to build something else. Before any CityView.
+    int clear(glm::vec2 at, float reach);
     const Cell* cell(redline::ChunkCoord c) const;
     Cell* cellFor(glm::vec2 p);
     const Cell* cellFor(glm::vec2 p) const { return const_cast<City*>(this)->cellFor(p); }

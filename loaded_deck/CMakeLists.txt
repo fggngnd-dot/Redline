@@ -38,7 +38,8 @@ target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
 target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
 
-add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h
+add_executable(LoadedDeck src/main.cpp src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
+    src/tokyo/CityView.cpp src/tokyo/CityView.h
     src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
