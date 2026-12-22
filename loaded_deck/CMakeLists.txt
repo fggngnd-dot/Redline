@@ -16,8 +16,10 @@ add_library(LoadedDeckCore STATIC
     src/Stud.cpp src/Stud.h
     src/TableDice.cpp src/TableDice.h
     src/Tables.cpp src/Tables.h
+    src/Timetable.cpp src/Timetable.h
     src/tokyo/Buildings.cpp src/tokyo/Streets.cpp src/tokyo/Wall.cpp src/tokyo/Wall.h
-    src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp
+    src/tokyo/City.cpp src/tokyo/City.h src/tokyo/Finishes.cpp src/tokyo/Furniture.cpp src/tokyo/Furniture.h src/tokyo/Network.cpp src/tokyo/Network.h src/tokyo/Hoardings.cpp src/tokyo/Hoardings.h
+    src/tokyo/Signs.cpp src/tokyo/Signs.h
 )
 target_include_directories(LoadedDeckCore PUBLIC src)
 target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
@@ -26,7 +28,29 @@ target_link_libraries(LoadedDeckCore PUBLIC Redline::Engine)
 add_executable(LoadedDeckChecks tests/DeckChecks.cpp)
 target_link_libraries(LoadedDeckChecks PRIVATE LoadedDeckCore)
 
-add_executable(LoadedDeck src/main.cpp src/tokyo/CityView.cpp src/tokyo/CityView.h)
+# Headless: do the night's events make sense, on every night?
+add_executable(LoadedDeckTimetableChecks tests/TimetableChecks.cpp)
+target_link_libraries(LoadedDeckTimetableChecks PRIVATE LoadedDeckCore)
+
+# Headless: every sign reads its data and fits its size.
+add_executable(LoadedDeckSignChecks tests/SignChecks.cpp)
+target_link_libraries(LoadedDeckSignChecks PRIVATE LoadedDeckCore)
+
+# Pictures of the signs, to look one over after a change.
+add_executable(LoadedDeckSigns tools/signs/SignSheet.cpp)
+target_link_libraries(LoadedDeckSigns PRIVATE LoadedDeckCore)
+target_compile_definitions(LoadedDeckSigns PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(LoadedDeckSignChecks PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+add_executable(LoadedDeck src/main.cpp src/Sound.cpp src/Sound.h src/Soundscape.cpp src/Soundscape.h src/bay/Bay.cpp src/bay/Bay.h src/bay/Liner.cpp src/bay/Liner.h src/bay/Trip.cpp src/bay/Trip.h
+    src/tokyo/CityView.cpp src/tokyo/CityView.h
+    src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
+    src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
+    src/Hud.cpp src/Hud.h src/People.cpp src/People.h
+    src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
+    src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
+    src/ship/Hall.cpp src/ship/Hall.h src/ship/HallShell.cpp src/ship/Stage.h
+    src/ship/RouletteTable.cpp src/ship/CrapsTable.cpp src/ship/BlackjackTable.cpp src/ship/Machines.cpp)
 target_link_libraries(LoadedDeck PRIVATE LoadedDeckCore RedlineGame)
 target_compile_definitions(LoadedDeck PRIVATE _CRT_SECURE_NO_WARNINGS)
 
@@ -37,7 +61,7 @@ foreach(_file IN LISTS _deck_files)
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/deck/${_rel}" COPYONLY)
 endforeach()
 
-foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks)
+foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks LoadedDeckSigns LoadedDeckTimetableChecks)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()
@@ -53,3 +77,7 @@ if(MSVC)
 else()
     target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
 endif()
+
+# Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
+add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
+target_link_libraries(LandmarkChecks PRIVATE Redline::Engine)

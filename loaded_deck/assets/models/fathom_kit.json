@@ -1,0 +1,2004 @@
+{
+ "about": "Loaded Deck, Fathom Club kit: sizes, pivots and printed positions. Metres, each prop's own frame (+Y up, +Z to the player). Written by loaded_deck/tools/blender/make_fathom_kit.py.",
+ "nodes": {
+  "roulette_bowl": {
+   "min": [
+    -0.4185,
+    -0.0905,
+    -0.4185
+   ],
+   "max": [
+    0.4185,
+    0.105,
+    0.4201
+   ],
+   "triangles": 27824,
+   "textures": [
+    "roulette_bowl"
+   ],
+   "origin": "on the spindle, at the bottom of the pockets",
+   "feet_y": -0.09,
+   "rim_top_y": 0.105
+  },
+  "roulette_rotor": {
+   "min": [
+    -0.2618,
+    -0.028,
+    -0.2618
+   ],
+   "max": [
+    0.2618,
+    0.246,
+    0.2618
+   ],
+   "triangles": 22876,
+   "textures": [
+    "roulette_rotor"
+   ],
+   "origin": "on the spindle, at the bottom of the pockets",
+   "turns_about": "y",
+   "pockets": "pocket i lies between i and i+1 pitches of 360/38 degrees, angle = atan2(z, x)",
+   "order": [
+    "0",
+    "28",
+    "9",
+    "26",
+    "30",
+    "11",
+    "7",
+    "20",
+    "32",
+    "17",
+    "5",
+    "22",
+    "34",
+    "15",
+    "3",
+    "24",
+    "36",
+    "13",
+    "1",
+    "00",
+    "27",
+    "10",
+    "25",
+    "29",
+    "12",
+    "8",
+    "19",
+    "31",
+    "18",
+    "6",
+    "21",
+    "33",
+    "16",
+    "4",
+    "23",
+    "35",
+    "14",
+    "2"
+   ],
+   "pocket_out": 0.222,
+   "pocket_in": 0.178,
+   "fret_height": 0.013
+  },
+  "roulette_table": {
+   "min": [
+    -1.3543,
+    0.0,
+    -0.675
+   ],
+   "max": [
+    1.3543,
+    0.87,
+    0.6793
+   ],
+   "triangles": 41983,
+   "textures": [
+    "roulette_table",
+    "roulette_felt"
+   ],
+   "felt_y": 0.78,
+   "wheel": [
+    -0.8,
+    0.8712,
+    -0.05
+   ],
+   "chip_rack": {
+    "tubes": 12,
+    "pitch": 0.0455,
+    "along": "z",
+    "center": [
+     0.47,
+     0.807,
+     -0.335
+    ],
+    "length": 0.2,
+    "tube_radius": 0.0205
+   },
+   "bets_x0z0x1z1": {
+    "1": [
+     -0.17,
+     0.22,
+     -0.065,
+     0.335
+    ],
+    "2": [
+     -0.17,
+     0.105,
+     -0.065,
+     0.22
+    ],
+    "3": [
+     -0.17,
+     -0.01,
+     -0.065,
+     0.105
+    ],
+    "4": [
+     -0.065,
+     0.22,
+     0.04,
+     0.335
+    ],
+    "5": [
+     -0.065,
+     0.105,
+     0.04,
+     0.22
+    ],
+    "6": [
+     -0.065,
+     -0.01,
+     0.04,
+     0.105
+    ],
+    "7": [
+     0.04,
+     0.22,
+     0.145,
+     0.335
+    ],
+    "8": [
+     0.04,
+     0.105,
+     0.145,
+     0.22
+    ],
+    "9": [
+     0.04,
+     -0.01,
+     0.145,
+     0.105
+    ],
+    "10": [
+     0.145,
+     0.22,
+     0.25,
+     0.335
+    ],
+    "11": [
+     0.145,
+     0.105,
+     0.25,
+     0.22
+    ],
+    "12": [
+     0.145,
+     -0.01,
+     0.25,
+     0.105
+    ],
+    "13": [
+     0.25,
+     0.22,
+     0.355,
+     0.335
+    ],
+    "14": [
+     0.25,
+     0.105,
+     0.355,
+     0.22
+    ],
+    "15": [
+     0.25,
+     -0.01,
+     0.355,
+     0.105
+    ],
+    "16": [
+     0.355,
+     0.22,
+     0.46,
+     0.335
+    ],
+    "17": [
+     0.355,
+     0.105,
+     0.46,
+     0.22
+    ],
+    "18": [
+     0.355,
+     -0.01,
+     0.46,
+     0.105
+    ],
+    "19": [
+     0.46,
+     0.22,
+     0.565,
+     0.335
+    ],
+    "20": [
+     0.46,
+     0.105,
+     0.565,
+     0.22
+    ],
+    "21": [
+     0.46,
+     -0.01,
+     0.565,
+     0.105
+    ],
+    "22": [
+     0.565,
+     0.22,
+     0.67,
+     0.335
+    ],
+    "23": [
+     0.565,
+     0.105,
+     0.67,
+     0.22
+    ],
+    "24": [
+     0.565,
+     -0.01,
+     0.67,
+     0.105
+    ],
+    "25": [
+     0.67,
+     0.22,
+     0.775,
+     0.335
+    ],
+    "26": [
+     0.67,
+     0.105,
+     0.775,
+     0.22
+    ],
+    "27": [
+     0.67,
+     -0.01,
+     0.775,
+     0.105
+    ],
+    "28": [
+     0.775,
+     0.22,
+     0.88,
+     0.335
+    ],
+    "29": [
+     0.775,
+     0.105,
+     0.88,
+     0.22
+    ],
+    "30": [
+     0.775,
+     -0.01,
+     0.88,
+     0.105
+    ],
+    "31": [
+     0.88,
+     0.22,
+     0.985,
+     0.335
+    ],
+    "32": [
+     0.88,
+     0.105,
+     0.985,
+     0.22
+    ],
+    "33": [
+     0.88,
+     -0.01,
+     0.985,
+     0.105
+    ],
+    "34": [
+     0.985,
+     0.22,
+     1.09,
+     0.335
+    ],
+    "35": [
+     0.985,
+     0.105,
+     1.09,
+     0.22
+    ],
+    "36": [
+     0.985,
+     -0.01,
+     1.09,
+     0.105
+    ],
+    "0": [
+     -0.285,
+     0.1625,
+     -0.17,
+     0.335
+    ],
+    "00": [
+     -0.285,
+     -0.01,
+     -0.17,
+     0.1625
+    ],
+    "column 1": [
+     1.09,
+     0.22,
+     1.19,
+     0.335
+    ],
+    "1st 12": [
+     -0.17,
+     0.335,
+     0.25,
+     0.42
+    ],
+    "column 2": [
+     1.09,
+     0.105,
+     1.19,
+     0.22
+    ],
+    "2nd 12": [
+     0.25,
+     0.335,
+     0.67,
+     0.42
+    ],
+    "column 3": [
+     1.09,
+     -0.01,
+     1.19,
+     0.105
+    ],
+    "3rd 12": [
+     0.67,
+     0.335,
+     1.09,
+     0.42
+    ],
+    "1 to 18": [
+     -0.17,
+     0.42,
+     0.04,
+     0.505
+    ],
+    "even": [
+     0.04,
+     0.42,
+     0.25,
+     0.505
+    ],
+    "red": [
+     0.25,
+     0.42,
+     0.46,
+     0.505
+    ],
+    "black": [
+     0.46,
+     0.42,
+     0.67,
+     0.505
+    ],
+    "odd": [
+     0.67,
+     0.42,
+     0.88,
+     0.505
+    ],
+    "19 to 36": [
+     0.88,
+     0.42,
+     1.09,
+     0.505
+    ]
+   }
+  },
+  "roulette_dolly": {
+   "min": [
+    -0.0179,
+    0.0,
+    -0.0179
+   ],
+   "max": [
+    0.0179,
+    0.061,
+    0.0179
+   ],
+   "triangles": 1344,
+   "textures": [
+    "roulette_table"
+   ],
+   "origin": "bottom centre",
+   "about": "the marker the dealer puts on the winning number"
+  },
+  "craps_table": {
+   "min": [
+    -1.938,
+    0.0,
+    -0.808
+   ],
+   "max": [
+    1.938,
+    1.0219,
+    0.808
+   ],
+   "triangles": 49466,
+   "textures": [
+    "craps_table",
+    "craps_rail",
+    "craps_felt"
+   ],
+   "felt_y": 0.71,
+   "inside": [
+    3.5,
+    1.24
+   ],
+   "wall_top_y": 0.97,
+   "rail_top_y": 1.022,
+   "chip_grooves": {
+    "y": 1.007,
+    "radius": 0.0212,
+    "outward_of_the_inside_wall": [
+     0.0275,
+     0.0725
+    ]
+   },
+   "bets_x0z0x1z1": {
+    "pass": [
+     [
+      0.4,
+      0.425,
+      1.45,
+      0.555
+     ],
+     [
+      -1.45,
+      0.425,
+      -0.4,
+      0.555
+     ]
+    ],
+    "don't pass": [
+     [
+      0.4,
+      0.335,
+      1.38,
+      0.425
+     ],
+     [
+      -1.38,
+      0.335,
+      -0.4,
+      0.425
+     ]
+    ],
+    "odds": [
+     [
+      0.4,
+      0.555,
+      1.45,
+      0.605
+     ],
+     [
+      -1.45,
+      0.555,
+      -0.4,
+      0.605
+     ]
+    ],
+    "field": [
+     [
+      0.4,
+      0.135,
+      1.43,
+      0.335
+     ],
+     [
+      -1.43,
+      0.135,
+      -0.4,
+      0.335
+     ]
+    ],
+    "come": [
+     [
+      0.4,
+      -0.105,
+      1.43,
+      0.135
+     ],
+     [
+      -1.43,
+      -0.105,
+      -0.4,
+      0.135
+     ]
+    ],
+    "place 4": [
+     [
+      0.4,
+      -0.18,
+      0.55,
+      -0.105
+     ],
+     [
+      -1.3,
+      -0.18,
+      -1.15,
+      -0.105
+     ]
+    ],
+    "point 4": [
+     [
+      0.4,
+      -0.44,
+      0.55,
+      -0.365
+     ],
+     [
+      -1.3,
+      -0.44,
+      -1.15,
+      -0.365
+     ]
+    ],
+    "place 5": [
+     [
+      0.55,
+      -0.18,
+      0.7,
+      -0.105
+     ],
+     [
+      -1.15,
+      -0.18,
+      -1.0,
+      -0.105
+     ]
+    ],
+    "point 5": [
+     [
+      0.55,
+      -0.44,
+      0.7,
+      -0.365
+     ],
+     [
+      -1.15,
+      -0.44,
+      -1.0,
+      -0.365
+     ]
+    ],
+    "place 6": [
+     [
+      0.7,
+      -0.18,
+      0.85,
+      -0.105
+     ],
+     [
+      -1.0,
+      -0.18,
+      -0.85,
+      -0.105
+     ]
+    ],
+    "point 6": [
+     [
+      0.7,
+      -0.44,
+      0.85,
+      -0.365
+     ],
+     [
+      -1.0,
+      -0.44,
+      -0.85,
+      -0.365
+     ]
+    ],
+    "place 8": [
+     [
+      0.85,
+      -0.18,
+      1.0,
+      -0.105
+     ],
+     [
+      -0.85,
+      -0.18,
+      -0.7,
+      -0.105
+     ]
+    ],
+    "point 8": [
+     [
+      0.85,
+      -0.44,
+      1.0,
+      -0.365
+     ],
+     [
+      -0.85,
+      -0.44,
+      -0.7,
+      -0.365
+     ]
+    ],
+    "place 9": [
+     [
+      1.0,
+      -0.18,
+      1.15,
+      -0.105
+     ],
+     [
+      -0.7,
+      -0.18,
+      -0.55,
+      -0.105
+     ]
+    ],
+    "point 9": [
+     [
+      1.0,
+      -0.44,
+      1.15,
+      -0.365
+     ],
+     [
+      -0.7,
+      -0.44,
+      -0.55,
+      -0.365
+     ]
+    ],
+    "place 10": [
+     [
+      1.15,
+      -0.18,
+      1.3,
+      -0.105
+     ],
+     [
+      -0.55,
+      -0.18,
+      -0.4,
+      -0.105
+     ]
+    ],
+    "point 10": [
+     [
+      1.15,
+      -0.44,
+      1.3,
+      -0.365
+     ],
+     [
+      -0.55,
+      -0.44,
+      -0.4,
+      -0.365
+     ]
+    ]
+   }
+  },
+  "blackjack_table": {
+   "min": [
+    -0.9793,
+    0.0,
+    -0.575
+   ],
+   "max": [
+    0.9793,
+    0.8864,
+    0.5788
+   ],
+   "triangles": 33787,
+   "textures": [
+    "blackjack_table",
+    "blackjack_felt"
+   ],
+   "felt_y": 0.78,
+   "spots": [
+    {
+     "seat": 1,
+     "at": [
+      0.6622,
+      0.78,
+      -0.1033
+     ],
+     "degrees_about_y": 76.0
+    },
+    {
+     "seat": 2,
+     "at": [
+      0.5279,
+      0.78,
+      0.1343
+     ],
+     "degrees_about_y": 50.67
+    },
+    {
+     "seat": 3,
+     "at": [
+      0.292,
+      0.78,
+      0.2981
+     ],
+     "degrees_about_y": 25.33
+    },
+    {
+     "seat": 4,
+     "at": [
+      0.0,
+      0.78,
+      0.3564
+     ],
+     "degrees_about_y": 0.0
+    },
+    {
+     "seat": 5,
+     "at": [
+      -0.292,
+      0.78,
+      0.2981
+     ],
+     "degrees_about_y": -25.33
+    },
+    {
+     "seat": 6,
+     "at": [
+      -0.5279,
+      0.78,
+      0.1343
+     ],
+     "degrees_about_y": -50.67
+    },
+    {
+     "seat": 7,
+     "at": [
+      -0.6622,
+      0.78,
+      -0.1033
+     ],
+     "degrees_about_y": -76.0
+    }
+   ],
+   "chip_rack": {
+    "tubes": 10,
+    "pitch": 0.0455,
+    "along": "z",
+    "center": [
+     0,
+     0.807,
+     -0.435
+    ],
+    "length": 0.165,
+    "tube_radius": 0.0205
+   },
+   "shoe_mouth": [
+    0.4773,
+    0.8,
+    -0.2221
+   ],
+   "discard": [
+    -0.6,
+    0.81,
+    -0.38
+   ]
+  },
+  "slot_reel_1": {
+   "min": [
+    -0.036,
+    -0.1322,
+    -0.1322
+   ],
+   "max": [
+    0.036,
+    0.1322,
+    0.1322
+   ],
+   "triangles": 1432,
+   "textures": [
+    "slot_parts"
+   ],
+   "origin": "on the axle",
+   "turns_about": "x",
+   "stops": 22,
+   "strip": [
+    "W",
+    "o",
+    "A",
+    "o",
+    "C",
+    "o",
+    "G",
+    "o",
+    "L",
+    "o",
+    "B",
+    "o",
+    "A",
+    "o",
+    "C",
+    "o",
+    "G",
+    "o",
+    "L",
+    "o",
+    "B",
+    "o"
+   ],
+   "sits_at": [
+    -0.075,
+    1.16,
+    -0.005
+   ],
+   "about": "turning by +i * 360/22 degrees about x brings stop i to the front",
+   "letters": {
+    "W": "wheel",
+    "C": "cherry",
+    "B": "bell",
+    "G": "gull",
+    "L": "lemon",
+    "A": "anchor",
+    "o": "blank"
+   }
+  },
+  "slot_reel_2": {
+   "min": [
+    -0.036,
+    -0.1322,
+    -0.1322
+   ],
+   "max": [
+    0.036,
+    0.1322,
+    0.1322
+   ],
+   "triangles": 1432,
+   "textures": [
+    "slot_parts"
+   ],
+   "origin": "on the axle",
+   "turns_about": "x",
+   "stops": 22,
+   "strip": [
+    "W",
+    "o",
+    "G",
+    "o",
+    "L",
+    "o",
+    "A",
+    "o",
+    "B",
+    "o",
+    "C",
+    "o",
+    "G",
+    "o",
+    "A",
+    "o",
+    "L",
+    "o",
+    "C",
+    "o",
+    "B",
+    "o"
+   ],
+   "sits_at": [
+    0.0,
+    1.16,
+    -0.005
+   ],
+   "about": "turning by +i * 360/22 degrees about x brings stop i to the front",
+   "letters": {
+    "W": "wheel",
+    "C": "cherry",
+    "B": "bell",
+    "G": "gull",
+    "L": "lemon",
+    "A": "anchor",
+    "o": "blank"
+   }
+  },
+  "slot_reel_3": {
+   "min": [
+    -0.036,
+    -0.1322,
+    -0.1322
+   ],
+   "max": [
+    0.036,
+    0.1322,
+    0.1322
+   ],
+   "triangles": 1432,
+   "textures": [
+    "slot_parts"
+   ],
+   "origin": "on the axle",
+   "turns_about": "x",
+   "stops": 22,
+   "strip": [
+    "W",
+    "o",
+    "L",
+    "o",
+    "B",
+    "o",
+    "G",
+    "o",
+    "A",
+    "o",
+    "C",
+    "o",
+    "L",
+    "o",
+    "G",
+    "o",
+    "A",
+    "o",
+    "C",
+    "o",
+    "B",
+    "o"
+   ],
+   "sits_at": [
+    0.075,
+    1.16,
+    -0.005
+   ],
+   "about": "turning by +i * 360/22 degrees about x brings stop i to the front",
+   "letters": {
+    "W": "wheel",
+    "C": "cherry",
+    "B": "bell",
+    "G": "gull",
+    "L": "lemon",
+    "A": "anchor",
+    "o": "blank"
+   }
+  },
+  "slot_reel": {
+   "min": [
+    -0.036,
+    -0.1322,
+    -0.1322
+   ],
+   "max": [
+    0.036,
+    0.1322,
+    0.1322
+   ],
+   "triangles": 1432,
+   "textures": [
+    "slot_parts"
+   ],
+   "about": "the same as slot_reel_1",
+   "sits_at": [
+    -0.075,
+    1.16,
+    -0.005
+   ]
+  },
+  "slot_lever": {
+   "min": [
+    -0.02,
+    -0.046,
+    -0.046
+   ],
+   "max": [
+    0.0735,
+    0.3755,
+    0.046
+   ],
+   "triangles": 4660,
+   "textures": [
+    "slot_parts"
+   ],
+   "origin": "on its pivot",
+   "sits_at": [
+    0.236,
+    1.1,
+    -0.02
+   ],
+   "turns_about": "x",
+   "pull_degrees": 70,
+   "about": "positive turns about x bring the knob down toward the player"
+  },
+  "slot_coin": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "the coin in the jar and the cup; lies flat, obverse up, its axis is y"
+  },
+  "slot_coin_worn": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "the same, long in use"
+  },
+  "slot_cabinet": {
+   "min": [
+    -0.243,
+    0.0,
+    -0.253
+   ],
+   "max": [
+    0.243,
+    1.667,
+    0.2375
+   ],
+   "triangles": 69868,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "reels": [
+    [
+     -0.075,
+     1.16,
+     -0.005
+    ],
+    [
+     0.0,
+     1.16,
+     -0.005
+    ],
+    [
+     0.075,
+     1.16,
+     -0.005
+    ]
+   ],
+   "lever": [
+    0.236,
+    1.1,
+    -0.02
+   ],
+   "payout_cup": [
+    0,
+    0.8,
+    0.18
+   ],
+   "jar_lamp": {
+    "at": [
+     0,
+     0.997,
+     0.126
+    ],
+    "size": [
+     0.17,
+     0.008
+    ],
+    "colour": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "watts": 0.8,
+    "back": 15,
+    "about": "a small warm light inside the jar, pointing down and a little back: without it the coins sit in the dark"
+   },
+   "coin_entry": [
+    0.168,
+    1.24,
+    0.166
+   ],
+   "window_lamp": {
+    "at": [
+     0,
+     0.955,
+     0.225
+    ],
+    "size": [
+     0.13,
+     0.05
+    ],
+    "colour": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "watts": 0.3,
+    "back": 90,
+    "about": "stands in for the lit tube round the coin window: a soft light straight back onto the coins"
+   }
+  },
+  "slot_cabinet.glow": {
+   "min": [
+    -0.2261,
+    0.862,
+    0.0905
+   ],
+   "max": [
+    0.2261,
+    1.6595,
+    0.1559
+   ],
+   "triangles": 1724,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "about": "the lit top and the neon: draw glowing"
+  },
+  "slot_cabinet.glass": {
+   "min": [
+    -0.1072,
+    0.92,
+    0.1454
+   ],
+   "max": [
+    0.1072,
+    1.2162,
+    0.149
+   ],
+   "triangles": 464,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "about": "the windows: draw see-through"
+  },
+  "pusher_coin": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "lies flat: its axis is y"
+  },
+  "pusher_coin_worn": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "the same, long in use: mix the two on the bed"
+  },
+  "pusher_cabinet": {
+   "min": [
+    -0.4458,
+    -0.0062,
+    -0.3662
+   ],
+   "max": [
+    0.4458,
+    1.8662,
+    0.4115
+   ],
+   "triangles": 32805,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "bed_origin": [
+    0.0,
+    0.9,
+    0.06
+   ],
+   "bed_y": 0.9,
+   "bed": {
+    "half_width": 0.27,
+    "back_z": -0.3,
+    "win_edge_z": 0.1,
+    "walls_end_z": 0.03,
+    "back_glass_z": -0.175,
+    "about": "measured from bed_origin"
+   },
+   "shelf_home": [
+    0,
+    0.911,
+    -0.105
+   ],
+   "shelf_stroke": 0.055,
+   "coin_radius": 0.01905,
+   "coin_thickness": 0.0024,
+   "button": [
+    0,
+    0.925,
+    0.375
+   ],
+   "payout_tray": [
+    0,
+    0.55,
+    0.3
+   ],
+   "tray_lamp": {
+    "at": [
+     0,
+     0.64,
+     0.225
+    ],
+    "size": [
+     0.3,
+     0.01
+    ],
+    "colour": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "watts": 0.35,
+    "back": 0,
+    "about": "a small warm light under the roof of the payout mouth, pointing down"
+   }
+  },
+  "pusher_cabinet.shelf": {
+   "min": [
+    -0.269,
+    -0.0108,
+    -0.12
+   ],
+   "max": [
+    0.269,
+    0.0108,
+    0.1212
+   ],
+   "triangles": 212,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "origin": "its middle",
+   "sits_at": [
+    0,
+    0.911,
+    -0.105
+   ],
+   "slides": "+z by up to shelf_stroke"
+  },
+  "pusher_cabinet.glow": {
+   "min": [
+    -0.4,
+    0.8987,
+    -0.321
+   ],
+   "max": [
+    0.4,
+    1.734,
+    0.3886
+   ],
+   "triangles": 940,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "about": "sign, scene, tubes and button: draw glowing"
+  },
+  "pusher_cabinet.glass": {
+   "min": [
+    -0.43,
+    0.9232,
+    -0.118
+   ],
+   "max": [
+    0.43,
+    1.4937,
+    0.3461
+   ],
+   "triangles": 560,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "about": "front, back and porthole panes: draw see-through"
+  },
+  "bar_counter": {
+   "min": [
+    -2.4108,
+    0.0,
+    -0.4207
+   ],
+   "max": [
+    2.4108,
+    1.0895,
+    0.4057
+   ],
+   "triangles": 68642,
+   "textures": [
+    "bar_counter"
+   ],
+   "top_y": 1.08,
+   "drinkers": "+z",
+   "barman": "-z",
+   "foot_rail_y": 0.19
+  },
+  "bar_counter.glow": {
+   "min": [
+    -2.351,
+    0.208,
+    -0.4397
+   ],
+   "max": [
+    2.351,
+    1.0245,
+    0.331
+   ],
+   "triangles": 1760,
+   "textures": [
+    "bar_counter"
+   ],
+   "about": "the four etched panels and the tube under the top: draw glowing"
+  },
+  "bar_stool": {
+   "min": [
+    -0.205,
+    0.0,
+    -0.205
+   ],
+   "max": [
+    0.205,
+    0.7626,
+    0.205
+   ],
+   "triangles": 16424,
+   "textures": [
+    "seats"
+   ],
+   "seat_y": 0.76,
+   "about": "bolted to the deck; the seat turns about y"
+  },
+  "casino_chair": {
+   "min": [
+    -0.2983,
+    0.0,
+    -0.3155
+   ],
+   "max": [
+    0.2983,
+    0.81,
+    0.245
+   ],
+   "triangles": 9961,
+   "textures": [
+    "seats"
+   ],
+   "seat_y": 0.48,
+   "faces": "+z"
+  },
+  "chandelier": {
+   "min": [
+    -0.5959,
+    -1.05,
+    -0.5959
+   ],
+   "max": [
+    0.5959,
+    0.0,
+    0.5959
+   ],
+   "triangles": 38580,
+   "textures": [
+    "chandelier"
+   ],
+   "origin": "its hook in the ceiling",
+   "hangs": 1.05,
+   "across": 1.18,
+   "about": "swing it, its .glass and its .glow together about the origin"
+  },
+  "chandelier.glow": {
+   "min": [
+    -0.541,
+    -0.9731,
+    -0.541
+   ],
+   "max": [
+    0.541,
+    -0.55,
+    0.541
+   ],
+   "triangles": 1296,
+   "textures": [
+    "chandelier"
+   ],
+   "about": "lit opal glass"
+  },
+  "chandelier.glass": {
+   "min": [
+    -0.5688,
+    -0.992,
+    -0.5688
+   ],
+   "max": [
+    0.5688,
+    -0.546,
+    0.5688
+   ],
+   "triangles": 7488,
+   "textures": [
+    "chandelier"
+   ],
+   "about": "crystal rods: draw see-through"
+  },
+  "whisky_glass": {
+   "min": [
+    -0.041,
+    0.0,
+    -0.041
+   ],
+   "max": [
+    0.041,
+    0.0908,
+    0.041
+   ],
+   "triangles": 6528,
+   "textures": [
+    "glassware"
+   ],
+   "origin": "bottom centre",
+   "liquid_y": 0.0394,
+   "about": "draw see-through"
+  },
+  "whisky_glass.liquid": {
+   "min": [
+    -0.0342,
+    0.013,
+    -0.0342
+   ],
+   "max": [
+    0.0342,
+    0.04,
+    0.0342
+   ],
+   "triangles": 320,
+   "textures": [
+    "glassware"
+   ],
+   "about": "the drink; tilt its top with the ship if you like"
+  },
+  "whisky_glass.ice": {
+   "min": [
+    -0.0221,
+    0.0197,
+    -0.0261
+   ],
+   "max": [
+    0.0286,
+    0.0494,
+    0.0209
+   ],
+   "triangles": 600,
+   "textures": [
+    "glassware"
+   ]
+  },
+  "bottle_a": {
+   "min": [
+    -0.04,
+    0.0003,
+    -0.04
+   ],
+   "max": [
+    0.04,
+    0.294,
+    0.04
+   ],
+   "triangles": 7904,
+   "textures": [
+    "glassware"
+   ],
+   "origin": "bottom centre",
+   "label_faces": "+z",
+   "about": "Old Barometer whisky"
+  },
+  "bottle_b": {
+   "min": [
+    -0.0365,
+    0.0006,
+    -0.0365
+   ],
+   "max": [
+    0.0365,
+    0.3055,
+    0.0365
+   ],
+   "triangles": 5220,
+   "textures": [
+    "glassware"
+   ],
+   "origin": "bottom centre",
+   "label_faces": "+z",
+   "about": "Gull's Breath gin"
+  },
+  "bottle_c": {
+   "min": [
+    -0.0575,
+    0.0006,
+    -0.0575
+   ],
+   "max": [
+    0.0575,
+    0.245,
+    0.0575
+   ],
+   "triangles": 6722,
+   "textures": [
+    "glassware"
+   ],
+   "origin": "bottom centre",
+   "label_faces": "+z",
+   "about": "Ballast navy rum"
+  },
+  "clinometer_face": {
+   "min": [
+    -0.2435,
+    -0.236,
+    -0.0
+   ],
+   "max": [
+    0.246,
+    0.236,
+    0.0623
+   ],
+   "triangles": 20433,
+   "textures": [
+    "clinometer"
+   ],
+   "origin": "the needle's pivot, on the wall",
+   "wall_z": 0,
+   "across": 0.472,
+   "scale": "0 straight down, 40 degrees each side at radius 0.162; +x is starboard"
+  },
+  "clinometer_needle": {
+   "min": [
+    -0.015,
+    -0.1615,
+    0.0305
+   ],
+   "max": [
+    0.015,
+    0.0418,
+    0.0455
+   ],
+   "triangles": 2480,
+   "textures": [
+    "clinometer"
+   ],
+   "origin": "its pivot (the same origin as the face)",
+   "hangs": "-y",
+   "turns_about": "z",
+   "about": "a positive turn about z swings it to +x, starboard"
+  },
+  "clinometer_face.glass": {
+   "min": [
+    -0.203,
+    -0.203,
+    0.0505
+   ],
+   "max": [
+    0.203,
+    0.203,
+    0.0557
+   ],
+   "triangles": 504,
+   "textures": [
+    "clinometer"
+   ]
+  },
+  "ballast_valve": {
+   "min": [
+    -0.175,
+    0.0,
+    -0.3
+   ],
+   "max": [
+    0.175,
+    1.688,
+    0.298
+   ],
+   "triangles": 25616,
+   "textures": [
+    "deck_gear"
+   ],
+   "wheel": [
+    0,
+    1.05,
+    0.3
+   ],
+   "bulkhead_z": -0.3
+  },
+  "ballast_valve.wheel": {
+   "min": [
+    -0.2013,
+    -0.2002,
+    -0.046
+   ],
+   "max": [
+    0.2013,
+    0.2002,
+    0.0153
+   ],
+   "triangles": 6576,
+   "textures": [
+    "deck_gear"
+   ],
+   "origin": "on its stem",
+   "sits_at": [
+    0,
+    1.05,
+    0.3
+   ],
+   "turns_about": "z",
+   "across": 0.4
+  },
+  "watertight_door": {
+   "min": [
+    -0.58,
+    0.0,
+    -0.08
+   ],
+   "max": [
+    0.58,
+    2.15,
+    0.115
+   ],
+   "triangles": 9298,
+   "textures": [
+    "watertight_door"
+   ],
+   "opening": [
+    0.8,
+    1.85
+   ],
+   "sill_y": 0.12,
+   "bulkhead_z": -0.044,
+   "leaf": [
+    -0.5,
+    0,
+    0.105
+   ],
+   "about": "the frame; the leaf shuts on its +z side"
+  },
+  "watertight_door.leaf": {
+   "min": [
+    -0.026,
+    0.0675,
+    -0.041
+   ],
+   "max": [
+    0.967,
+    2.0225,
+    0.097
+   ],
+   "triangles": 15676,
+   "textures": [
+    "watertight_door"
+   ],
+   "origin": "on the hinge pin, at deck level",
+   "sits_at": [
+    -0.5,
+    0,
+    0.105
+   ],
+   "turns_about": "y",
+   "open_degrees": -110,
+   "wheel": [
+    0.5,
+    1.045,
+    0.107
+   ]
+  },
+  "watertight_door.wheel": {
+   "min": [
+    -0.1623,
+    -0.1632,
+    -0.046
+   ],
+   "max": [
+    0.1636,
+    0.1632,
+    0.0136
+   ],
+   "triangles": 5688,
+   "textures": [
+    "watertight_door"
+   ],
+   "origin": "on its spindle",
+   "sits_at": [
+    0.5,
+    1.045,
+    0.107
+   ],
+   "sits_in": "the leaf's frame",
+   "turns_about": "z",
+   "about": "a positive turn about z (anticlockwise) opens"
+  },
+  "ballast_panel": {
+   "min": [
+    -0.6,
+    0.0,
+    -0.2
+   ],
+   "max": [
+    0.6,
+    1.8,
+    0.2495
+   ],
+   "triangles": 30312,
+   "textures": [
+    "ballast_panel"
+   ],
+   "desk_y": 0.95,
+   "lamps": {
+    "mains": [
+     -0.225,
+     1.232,
+     0.04
+    ],
+    "port": [
+     -0.105,
+     1.232,
+     0.04
+    ],
+    "pump": [
+     0.0,
+     1.232,
+     0.04
+    ],
+    "stbd": [
+     0.105,
+     1.232,
+     0.04
+    ],
+    "alarm": [
+     0.225,
+     1.232,
+     0.04
+    ]
+   }
+  },
+  "ballast_panel.needle_port": {
+   "min": [
+    -0.0085,
+    -0.03,
+    -0.0
+   ],
+   "max": [
+    0.0085,
+    0.0815,
+    0.0138
+   ],
+   "triangles": 316,
+   "textures": [
+    "ballast_panel"
+   ],
+   "origin": "on its pivot",
+   "sits_at": [
+    -0.37,
+    1.43,
+    0.028
+   ],
+   "turns_about": "z",
+   "empty_degrees": 120,
+   "full_degrees": -120,
+   "about": "points up at half full"
+  },
+  "ballast_panel.needle_stbd": {
+   "min": [
+    -0.0085,
+    -0.03,
+    -0.0
+   ],
+   "max": [
+    0.0085,
+    0.0815,
+    0.0138
+   ],
+   "triangles": 316,
+   "textures": [
+    "ballast_panel"
+   ],
+   "origin": "on its pivot",
+   "sits_at": [
+    0.37,
+    1.43,
+    0.028
+   ],
+   "turns_about": "z",
+   "empty_degrees": 120,
+   "full_degrees": -120,
+   "about": "points up at half full"
+  },
+  "ballast_panel.lever": {
+   "min": [
+    -0.021,
+    -0.0058,
+    -0.0122
+   ],
+   "max": [
+    0.021,
+    0.1404,
+    0.0774
+   ],
+   "triangles": 1064,
+   "textures": [
+    "ballast_panel"
+   ],
+   "origin": "where it leaves its slot",
+   "sits_at": [
+    0,
+    0.963,
+    0.113
+   ],
+   "leans": [
+    25.28,
+    "degrees about x"
+   ],
+   "travel": [
+    -0.105,
+    0.105
+   ],
+   "about": "slide along x: toward -x pumps to port, +x to starboard"
+  },
+  "ballast_panel.glow": {
+   "min": [
+    -0.53,
+    1.2185,
+    0.032
+   ],
+   "max": [
+    0.53,
+    1.7365,
+    0.0885
+   ],
+   "triangles": 448,
+   "textures": [
+    "ballast_panel"
+   ],
+   "about": "always lit: the strip light and the mains lamp"
+  },
+  "ballast_panel.glow_port": {
+   "min": [
+    -0.1185,
+    1.2185,
+    0.032
+   ],
+   "max": [
+    -0.0915,
+    1.2455,
+    0.0455
+   ],
+   "triangles": 352,
+   "textures": [
+    "ballast_panel"
+   ],
+   "about": "pumping to port"
+  },
+  "ballast_panel.glow_stbd": {
+   "min": [
+    0.0915,
+    1.2185,
+    0.032
+   ],
+   "max": [
+    0.1185,
+    1.2455,
+    0.0455
+   ],
+   "triangles": 352,
+   "textures": [
+    "ballast_panel"
+   ],
+   "about": "pumping to starboard"
+  },
+  "ballast_panel.glow_pump": {
+   "min": [
+    -0.0135,
+    1.2185,
+    0.032
+   ],
+   "max": [
+    0.0135,
+    1.2455,
+    0.0455
+   ],
+   "triangles": 352,
+   "textures": [
+    "ballast_panel"
+   ],
+   "about": "pump running"
+  },
+  "ballast_panel.glow_alarm": {
+   "min": [
+    0.2115,
+    1.2185,
+    0.032
+   ],
+   "max": [
+    0.2385,
+    1.2455,
+    0.0455
+   ],
+   "triangles": 352,
+   "textures": [
+    "ballast_panel"
+   ],
+   "about": "too much list"
+  },
+  "ballast_panel.glass": {
+   "min": [
+    -0.4962,
+    1.3038,
+    0.0465
+   ],
+   "max": [
+    0.4962,
+    1.5562,
+    0.0495
+   ],
+   "triangles": 480,
+   "textures": [
+    "ballast_panel"
+   ]
+  }
+ }
+}

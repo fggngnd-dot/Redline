@@ -19,7 +19,7 @@ struct Rect {
 constexpr glm::vec2 kRouletteSize{2.70f, 1.35f};
 constexpr glm::vec2 kWheelAt{-0.80f, -0.05f};
 constexpr float kRouletteFelt = 0.78f;
-constexpr float kCellW = 0.105f, kCellH = 0.135f, kGridX = -0.20f, kGridZ = -0.30f, kZeroW = 0.10f, kOutH = 0.11f;
+constexpr float kCellW = 0.105f, kCellH = 0.115f, kGridX = -0.17f, kGridZ = -0.01f, kZeroW = 0.115f, kOutH = 0.085f;
 constexpr float kGridRight = kGridX + 12 * kCellW, kGridBottom = kGridZ + 3 * kCellH;
 Rect numberRect(int number); // 37 = 00
 Rect outsideRect(const RouletteBet& bet);

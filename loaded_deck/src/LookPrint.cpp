@@ -243,72 +243,8 @@ int chipAtlas(redline::TextureLibrary& lib, const Fonts& f)
     return addPainted(lib, "deck_chips", c, 1.0f, fin);
 }
 
-int reelArt(redline::TextureLibrary& lib)
-{
-    constexpr int W = 2048, H = 2048;
-    Canvas c(W, H, kCream * 0.98f);
-    const glm::vec2 cell(W / 6.0f, H / 11.0f);
-    for (int r = 0; r < 3; ++r)
-        for (int s = 0; s < Slot::kStops; ++s) {
-            const glm::vec2 at((float(r * 2 + s / 11) + 0.5f) * cell.x, (float(s % 11) + 0.5f) * cell.y);
-            symbol(c, Slot::strip(r)[size_t(s)], at, {cell.x * 0.30f, cell.y * 0.52f});
-        }
-    for (int i = 0; i <= 6; ++i)
-        c.line({float(i) * cell.x, 0}, {float(i) * cell.x, float(H)}, 8.0f, {kGold * 0.8f});
-    Finish fin;
-    fin.roughness = 0.4f;
-    return addPainted(lib, "deck_reels", c, 1.0f, fin);
-}
 
-int paytable(redline::TextureLibrary& lib, const Fonts& f)
-{
-    constexpr int W = 1024, H = 1024;
-    Canvas c(W, H, kOxblood);
-    c.each([](int, int y, glm::vec3& p) { p = glm::mix(rgb(0x7d1a1f), rgb(0x2a0a14), float(y) / float(H)); });
-    const glm::vec2 sun(512, 1180);
-    for (int i = 0; i < 24; ++i) { // a sunburst
-        const float a = float(i) * kTau / 24.0f;
-        c.polygon({sun, sun + 1500.0f * glm::vec2(std::cos(a), std::sin(a)), sun + 1500.0f * glm::vec2(std::cos(a + 0.13f), std::sin(a + 0.13f))},
-                  {rgb(0xd0562c), 0.22f});
-    }
-    c.text(f.script, "Loaded Deck", {512, 130}, 105.0f, {rgb(0xffd977)});
-    const std::pair<Symbol, const char*> rows[] = {{Symbol::Wheel, "5000"}, {Symbol::Cherry, "1000"}, {Symbol::Bell, "200"},
-                                                   {Symbol::Gull, "100"},   {Symbol::Lemon, "50"},    {Symbol::Anchor, "25"}};
-    for (int i = 0; i < 6; ++i) {
-        const float y = 285.0f + 98.0f * float(i);
-        c.roundRect({90, y - 43}, {934, y + 43}, 20.0f, {kCream, 0.92f});
-        for (int k = 0; k < 3; ++k)
-            symbol(c, rows[i].first, {170.0f + 110.0f * float(k), y}, {42, 36});
-        c.text(f.deco, rows[i].second, {760, y}, 52.0f, {kOxblood});
-    }
-    c.text(f.slab, "ANY TWO CHERRIES 10      ANY CHERRY 2", {512, 880}, 40.0f, {rgb(0xffd977)});
-    c.text(f.slab, "ONE DOLLAR      CENTRE LINE PAYS", {512, 960}, 34.0f, {kCream});
-    c.frame({14, 14}, {float(W) - 14, float(H) - 14}, 9.0f, {kGold});
-    Finish fin;
-    fin.roughness = 0.2f;
-    return addPainted(lib, "deck_paytable", c, 1.0f, fin);
-}
 
-int coinFace(redline::TextureLibrary& lib, const Fonts& f)
-{
-    constexpr int N = 512;
-    auto relief = std::make_shared<Canvas>(N, N, glm::vec3(0.0f)); // white stands proud
-    const glm::vec2 mid(N * 0.5f);
-    relief->ring(mid, 238.0f, 256.0f, {glm::vec3(1.0f)});
-    for (int i = 0; i < 72; ++i)
-        relief->ellipse(mid + 230.0f * glm::vec2(std::cos(float(i) * kTau / 72), std::sin(float(i) * kTau / 72)), glm::vec2(4.0f), {glm::vec3(0.8f)});
-    relief->textArc(f.deco, "S.S. BELLWETHER", mid, 190.0f, -kPi * 0.5f, 34.0f, {glm::vec3(0.8f)});
-    relief->textArc(f.deco, "ONE DOLLAR", mid, 190.0f, kPi * 0.5f, 34.0f, {glm::vec3(0.8f)}, false);
-    symbol(*relief, Symbol::Wheel, mid, glm::vec2(128.0f));
-    Canvas c(N, N, rgb(0xd6d3cb));
-    c.each([&](int x, int y, glm::vec3& p) { p *= 0.72f + 0.28f * std::min(1.0f, relief->at(x, y).r * 1.2f); }); // dirt in the low parts
-    Finish fin;
-    fin.roughness = 0.30f;
-    fin.metalness = 1.0f;
-    fin.relief = 1.6f;
-    fin.height = [relief](int x, int y) { return relief->at(x, y).r; };
-    return addPainted(lib, "deck_coin", c, 1.0f, fin);
-}
 
 int diceFaces(redline::TextureLibrary& lib)
 {

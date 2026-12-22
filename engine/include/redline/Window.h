@@ -79,6 +79,8 @@ struct WindowSettings {
     // true: the window gets an OpenGL 3.3 context. false: a bare window that
     // Direct3D 12 draws into.
     bool openGL = true;
+    // false: never shown and never takes the focus, for pictures and tests.
+    bool visible = true;
 };
 
 // An operating-system window (with an OpenGL 3.3 context, if asked for),
