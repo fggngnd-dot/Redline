@@ -9057,6 +9057,10 @@ int run(int argc, char** argv)
                                       here.rainRate, frameEnv.wetness, frameEnv.rainFx.z, frameEnv.wetFx.x, frameEnv.wetFx.y, frameEnv.wetFx.z,
                                       frameEnv.wetFx.w * 100.0f);
                         redline::log::info(msg);
+                        std::snprintf(msg, sizeof msg, "Storm light: cover %.2f stratus %.2f severity %.2f base %.0f m; sun %.2f ambient %.2f exposure %.2f key %.2f",
+                                      here.cloudCover, here.stratus, here.severity, here.cloudBase, frameEnv.sunIntensity, frameEnv.ambientIntensity,
+                                      frameEnv.exposure, frameEnv.exposureKey);
+                        redline::log::info(msg);
                     }
                     frameEnv.autumn.w = wx.leafFall();
                     {
@@ -9092,6 +9096,10 @@ int run(int argc, char** argv)
                         char msg[200];
                         std::snprintf(msg, sizeof msg, "Rainbow: %.2f (secondary %.2f); sun toward %.2f %.2f %.2f; the bow stands toward %.0f %.0f",
                                       frameEnv.rainbow.x, frameEnv.rainbow.y, sd.x, sd.y, sd.z, -sd.x, -sd.z);
+                        redline::log::info(msg);
+                        std::snprintf(msg, sizeof msg, "Sky after clouds: sun %.2f ambient %.2f exposure %.2f key %.2f cloudSun %.2f horizon %.2f %.2f %.2f",
+                                      frameEnv.sunIntensity, frameEnv.ambientIntensity, frameEnv.exposure, frameEnv.exposureKey, frameEnv.cloudSun,
+                                      frameEnv.skyHorizon.x, frameEnv.skyHorizon.y, frameEnv.skyHorizon.z);
                         redline::log::info(msg);
                     }
                 } else {

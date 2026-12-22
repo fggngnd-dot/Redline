@@ -121,6 +121,11 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
     const float sev = std::clamp(here.severity, 0.0f, 1.0f);
     const float overcast = smooth(0.6f, 1.0f, here.cloudCover);
     env.sunIntensity *= 1.0f - 0.85f * overcast * std::max(sev, 0.4f * here.stratus);
+    // Under a solid deck pouring rain no direct sun gets through at all: a
+    // cloudburst (nimbostratus or a storm's core, several km of wet cloud) has an
+    // optical depth in the hundreds, so there are no shadows, only the grey glow.
+    // A sun shower stays possible: that's a broken sky (cover well under 0.9).
+    env.sunIntensity *= 1.0f - 0.97f * smooth(0.85f, 0.98f, here.cloudCover) * smooth(1.5f, 12.0f, here.rainRate);
     env.ambientIntensity *= 1.0f - 0.2f * sev;
     // True fog (lake fog, valley fog): ~150 m of sight at its thickest.
     if (here.fog > 0.0f) {
@@ -138,7 +143,7 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
     // thunderstorm. Only under a strong supercell (the sky before a tornado) does
     // the light turn green: deep, water-laden cloud soaks up the red.
     // Steady rain under a grey deck (nimbostratus) gets a milder, greyer version.
-    const float rainDeck = 0.6f * std::clamp(here.stratus, 0.0f, 1.0f) * smooth(1.0f, 12.0f, here.rainRate);
+    const float rainDeck = (0.6f + 0.3f * smooth(12.0f, 50.0f, here.rainRate)) * std::clamp(here.stratus, 0.0f, 1.0f) * smooth(1.0f, 12.0f, here.rainRate);
     const float dome = std::max(smooth(0.1f, 0.7f, sev), rainDeck) * smooth(0.5f, 0.9f, here.cloudCover);
     if (dome > 0.0f) {
         const float green = smooth(0.2f, 0.8f, here.tornadic);
