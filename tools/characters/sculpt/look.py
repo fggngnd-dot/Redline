@@ -152,10 +152,10 @@ def iris_image(n=1024, seed=5):
     red = np.clip((r - 1.35) / 0.65, 0, 1) ** 1.5
     vein = np.zeros_like(r)
     for _ in range(46):
-        aa, w = rng.uniform(-math.pi, math.pi), rng.uniform(0.004, 0.010)
+        aa, w = rng.uniform(-math.pi, math.pi), rng.uniform(0.006, 0.013)
         d = np.angle(np.exp(1j * (a - aa - 0.10 * np.sin(r * rng.uniform(5, 11) + aa * 3))))
         vein = np.maximum(vein, np.exp(-(d * r / w) ** 2) * np.clip((r - rng.uniform(1.15, 1.6)) / 0.5, 0, 1) * rng.uniform(0.3, 0.9))
-    white = white * (1 - red[..., None] * [0.05, 0.22, 0.24]) * (1 - vein[..., None] * [0.10, 0.52, 0.55])
+    white = white * (1 - red[..., None] * [0.05, 0.22, 0.24]) * (1 - vein[..., None] * [0.14, 0.68, 0.70])
     e = 1 / (1 + np.exp(-(r - 1.0) / 0.022))
     c = c * (1 - e[..., None]) + white * e[..., None]
     im = bpy.data.images.new("iris", n, n, float_buffer=True)

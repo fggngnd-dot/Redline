@@ -92,7 +92,7 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
     const float freq = glm::mix(glm::mix(9.0f, 4.2f, rig.loose), 1.7f, longness) * (1.0f - 0.25f * s.wet);
     const float omega = 6.2831853f * freq;
     const float damping = glm::mix(glm::mix(glm::mix(0.6f, 0.30f, rig.loose), 0.16f, longness), 0.55f, s.wet); // long and dry: bouncy; wet: heavy
-    const float drag = glm::mix(5.0f, 1.6f, s.wet) * glm::mix(glm::mix(0.5f, 0.85f, rig.loose), 1.0f, longness); // how much the air pushes it
+    const float drag = glm::mix(5.0f, 1.6f, s.wet) * glm::mix(0.5f, 1.0f, longness); // how much the air pushes it
     const int steps = std::max(1, int(std::ceil(dt / (1.0f / 120.0f))));
     const float h = dt / float(steps);
     s.time += dt;
@@ -101,6 +101,8 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         const size_t gi = size_t(g);
         const glm::vec3 pivot = world(rig.pivot[gi]);
         glm::vec3 rest = world(rig.tip[gi]);
+        // How near the middle of the head it may come: hair cut close lies nearer than the average skull, so no nearer than it lies at rest.
+        const float nearest = glm::mix(headR * 1.05f, std::min(headR * 1.05f, glm::length(rest - headC) * 0.98f), rig.loose);
         const float len = std::max(glm::length(rest - pivot), 1e-3f);
         // A mess: each guide pushed its own way (outward and up a little).
         Random r(hashOf(seed, 0xa1, g));
@@ -143,8 +145,8 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
             // ...and not through the skull.
             const glm::vec3 fromC = x - headC;
             const float lc = glm::length(fromC);
-            if (lc < headR * 1.05f && lc > 1e-5f)
-                x = headC + fromC / lc * (headR * 1.05f);
+            if (lc < nearest && lc > 1e-5f)
+                x = headC + fromC / lc * nearest;
         }
         s.tip[gi] = x;
         s.previous[gi] = xo;

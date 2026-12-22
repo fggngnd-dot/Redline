@@ -16,6 +16,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <map>
 #include <memory>
+#include <utility>
 
 namespace sandbox {
 
@@ -358,19 +359,25 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         radii = {0.5f * (hi.x - lo.x), hi.y - centre.y, 0.5f * (hi.z - lo.z)};
         std::array<float, kHairGuides> w{};
         for (uint32_t i = 0; i < scalp->hairs; ++i) {
+            // A guide is the average of the hairs it carries, the long ones above all: from where they grow to where they end.
+            const glm::vec3 root = scalp->position[size_t(i) * scalp->points];
             const glm::vec3 tip = scalp->position[size_t(i) * scalp->points + scalp->points - 1];
+            const float much = glm::dot(tip - root, tip - root);
             int a, b;
             float f;
-            sectorOf(tip, a, b, f);
-            tips[size_t(a)] += tip * (1.0f - f);
-            w[size_t(a)] += 1.0f - f;
-            tips[size_t(b)] += tip * f;
-            w[size_t(b)] += f;
+            sectorOf(root, a, b, f);
+            for (const auto& [g, by] : {std::pair{a, (1.0f - f) * much}, std::pair{b, f * much}}) {
+                pivots[size_t(g)] += root * by;
+                tips[size_t(g)] += tip * by;
+                w[size_t(g)] += by;
+            }
         }
         for (int g = 0; g < kHairGuides; ++g) {
             const float ang = (float(g) + 0.5f) * sector;
-            pivots[size_t(g)] = centre + glm::vec3(std::sin(ang) * radii.x * 0.75f, radii.y * 0.55f, std::cos(ang) * radii.z * 0.75f);
-            tips[size_t(g)] = w[size_t(g)] > 0.0f ? tips[size_t(g)] / w[size_t(g)] : pivots[size_t(g)] - glm::vec3(0.0f, 40.0f, 0.0f);
+            const bool any = w[size_t(g)] > 0.0f;
+            pivots[size_t(g)] = any ? pivots[size_t(g)] / w[size_t(g)]
+                                    : centre + glm::vec3(std::sin(ang) * radii.x * 0.75f, radii.y * 0.55f, std::cos(ang) * radii.z * 0.75f);
+            tips[size_t(g)] = any ? tips[size_t(g)] / w[size_t(g)] : pivots[size_t(g)] - glm::vec3(0.0f, 40.0f, 0.0f);
         }
         mobility = std::clamp((length - 0.01f) / 0.10f, 0.68f, 1.0f);
     }
