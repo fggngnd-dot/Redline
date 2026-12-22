@@ -5,6 +5,7 @@
 #include "Night.h"
 #include "Timetable.h"
 #include "People.h"
+#include "Soundscape.h"
 #include "bay/Liner.h"
 #include "bay/Trip.h"
 #include "ship/Aboard.h"
@@ -33,6 +34,7 @@
 
 namespace {
 struct Options {
+    std::string hear;       // --hear f.wav: write what was heard (no speakers) beside a --shot
     std::string shot;       // save a picture here and quit
     int frames = 90;        // after this many frames
     float hour = 18.2f;
@@ -63,6 +65,7 @@ Options parse(int argc, char** argv)
         const char* v = i + 1 < argc ? argv[i + 1] : "";
         auto is = [&](const char* name) { return a == name && ++i < argc; };
         if (is("--shot")) o.shot = v;
+        else if (is("--hear")) o.hear = v;
         else if (is("--frames")) o.frames = std::atoi(v);
         else if (is("--hour")) { o.hour = float(std::atof(v)); o.hourSet = true; }
         else if (is("--at")) std::sscanf(v, "%f,%f,%f,%f", &o.at.x, &o.at.z, &o.yaw, &o.pitch);
@@ -205,6 +208,14 @@ int main(int argc, char** argv)
     redline::physics::CharacterController walker(physics, {.height = 1.72f}, opt.at);
     float yaw = deck::radians(opt.yaw), pitch = deck::radians(opt.pitch), hour = opt.hour, fall = 0.0f, bob = 0.0f;
 
+    // A picture run is silent; --hear mixes its sound into a file instead.
+    std::unique_ptr<deck::Sound> sound;
+    if (opt.shot.empty() || !opt.hear.empty())
+        sound = std::make_unique<deck::Sound>(opt.shot.empty());
+    deck::Soundscape scape;
+    float walked = 0.0f;
+    double heard = 0.0, loudest = 0.0;
+    bool wasAboard = aboard, wasUnder = trip.under();
     std::vector<const redline::Mesh*> meshes;
     std::vector<redline::MeshInstance> instances;
     double last = window.time(), slowest = 0.0, gpu = 0.0, cpu = 0.0;
@@ -389,6 +400,23 @@ int main(int argc, char** argv)
             r.params = {0.10f + 0.14f * env.rain, 0.0f, 0.0f, 32.0f + 256.0f};
             instances.push_back(r);
         }
+        if (sound) {
+            const float far = aboard ? ship.walked() : bob;
+            const float step = std::abs(far - walked) < 2.0f ? far - walked : 0.0f;
+            walked = far;
+            sound->hush(paused);
+            sound->begin(dt, eye.at, eye.forward, eye.up, aboard != wasAboard || trip.under() != wasUnder);
+            wasAboard = aboard;
+            wasUnder = trip.under();
+            scape.hear(*sound, {eye.at, feet, hour, dt, step, aboard && !trip.under(), window.isKeyDown(Key::LeftShift), weather, ship, trip, city, traffic, crowd, wheel}, night.cues);
+            sound->end();
+            if (!opt.hear.empty()) {
+                const double rms = double(sound->hear(dt));
+                heard += rms * rms;
+                loudest = std::max(loudest, rms);
+            }
+        } else
+            night.cues.clear();
         // What you've drunk, and the end of the night.
         redline::ScreenEffects& fx = renderer.screenEffects;
         fx = {};
@@ -478,6 +506,12 @@ int main(int argc, char** argv)
             break;
         if (window.wasKeyPressed(Key::F12))
             renderer.screenshotPath = "loaded_deck.bmp";
+    }
+    if (!opt.hear.empty()) {
+        sound->save(opt.hear);
+        char line[120];
+        std::snprintf(line, sizeof line, "Heard: %.1f dB on average, %.1f dB at the loudest", 10.0 * std::log10(heard / std::max(1, opt.frames) + 1e-12), 20.0 * std::log10(loudest + 1e-12));
+        redline::log::info(line);
     }
     if (counted > 0) {
         char line[200];
