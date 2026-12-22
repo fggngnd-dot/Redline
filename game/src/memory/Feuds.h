@@ -49,7 +49,15 @@ public:
     static constexpr double kCooldownHours = 18.0; // they don't go at it twice in one day
     static constexpr double kFadeHours = 240.0;    // heat drifts back to where it was over ~10 days
 
-    explicit FeudBook(const life::Census& census) : m_census(census) {}
+    explicit FeudBook(const life::Census& census) : m_census(&census) {}
+    // A new world (another year, another seed: Simulation::setWorld) comes with its own census.
+    // What's happened between people is kept (back home, the same census, the same ids); the
+    // ties are worked out afresh from the new one.
+    void setCensus(const life::Census& census)
+    {
+        m_census = &census;
+        m_cache.clear();
+    }
 
     // The feuds `id` is in (usually none, sometimes one or two), with their state now.
     std::vector<Feud> feudsOf(ResidentId id, double now) const;
@@ -87,7 +95,7 @@ public:
     }
 
 private:
-    const life::Census& m_census;
+    const life::Census* m_census;
     std::unordered_map<uint64_t, Feud> m_state;                       // pairs something has happened to
     mutable std::unordered_map<ResidentId, std::vector<Feud>> m_cache; // census feuds by resident (base state)
     static uint64_t key(ResidentId a, ResidentId b);

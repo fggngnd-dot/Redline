@@ -565,6 +565,9 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     if (m_peds)
         m_peds->life = nullptr;
     m_life = std::make_unique<life::LifeSystem>(*m_world);
+    if (m_feuds)
+        m_feuds->setCensus(m_life->census()); // (it held the old one)
+    m_feudScene = {};
     placeMarina();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);

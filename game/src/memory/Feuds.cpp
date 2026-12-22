@@ -61,7 +61,7 @@ const std::vector<Feud>& FeudBook::baseFeuds(ResidentId id) const
     if (m_cache.size() > 20000)
         m_cache.clear(); // (only the people about matter: start again rather than grow)
     std::vector<Feud>& out = m_cache[id];
-    for (const Tie& t : tiesOf(m_census, id)) {
+    for (const Tie& t : tiesOf(*m_census, id)) {
         int perMille = 0;
         switch (t.kind) {
         case TieKind::Neighbour: perMille = kNeighbourPerMille; break;
