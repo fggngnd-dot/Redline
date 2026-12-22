@@ -40,6 +40,14 @@ void Date::addDays(int n)
                 ++year;
             }
         }
+    for (; n < 0; ++n)
+        if (--day < 1) {
+            if (--month < 1) {
+                month = 12;
+                --year;
+            }
+            day = daysInMonth(year, month);
+        }
 }
 
 float Date::dayOfYear() const

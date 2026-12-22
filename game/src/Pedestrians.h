@@ -348,6 +348,14 @@ struct Pedestrian {
     uint8_t shockPriority = 0;
     float shockUntil = 0.0f;    // game time the reaction is over (a smaller event can take over again)
     ShockReaction shockReaction = ShockReaction::Ignore;
+    float outColdUntil = 0.0f;  // game time they come round after fainting
+    float pointing = 0.0f;      // 0..1: their arm's out at what they're looking at
+    bool onBoothPhone = false;  // the call they're making is on a public phone
+    // Before anyone carried a phone: a witness with a booth to run to, or the time their call goes in
+    // from the nearest house or shop (0: none).
+    bool toBooth = false;
+    glm::vec2 boothAt{0.0f};
+    float callAt = 0.0f;
     float lastBark = -100.0f;   // game time they last said something
     // The living city (life/Life.h): who they are and where they're going.
     uint32_t resident = 0;       // life::ResidentId (0: a stranger the census doesn't know)
@@ -461,6 +469,8 @@ public:
     int wentInside() const { return m_wentInside; }
     int cameOut() const { return m_cameOut; }
     float range = 130.0f; // people further than this from the player are removed
+    int maxBodies = 20;   // people lying hurt (Down) kept around the player; the furthest beyond this are cleared away
+    int bodiesCleared() const { return m_bodiesCleared; }
 
     // Pushes people out of the way of someone walking through them (the player).
     void makeWay(const glm::vec3& who, float radius);
@@ -505,6 +515,10 @@ public:
     // and arguments at night. `ambient` off: people only walk (the old crowd).
     float hour = 12.5f;
     bool ambient = true;
+    // The date in the time travel game, YYYYMMDD (0: today). Nobody phones, texts or films in the
+    // street before there were phones to do it with, and it changes what they make of the time car.
+    int today = 0;
+    int year() const { return today / 10000; }
     // Something dropped when its owner ran or was knocked over (a coffee, a phone...).
     struct DroppedProp {
         motion::Prop prop = motion::Prop::None;
@@ -537,6 +551,7 @@ public:
     uint32_t shock(Shock kind, const glm::vec3& at, uint32_t source = 0, bool byPlayer = false);
     const std::vector<ShockingEvent>& shocks() const { return m_shocks; }
     int shockReactions(ShockReaction r) const { return m_shockReactions[size_t(r)]; }
+    int shockReactions(Shock kind, ShockReaction r) const { return m_reactionsTo[size_t(kind)][size_t(r)]; }
     // What people say out loud (remarks, replies): shown as subtitles near the player.
     struct Bark {
         uint32_t who = 0; // pedestrian id (0: the player)
@@ -609,9 +624,15 @@ private:
     float m_nextShockScan = 0.0f;
     float m_lastBarkAny = -100.0f;
     std::array<int, size_t(ShockReaction::Count)> m_shockReactions{};
+    std::array<std::array<int, size_t(ShockReaction::Count)>, size_t(Shock::Count)> m_reactionsTo{};
     std::vector<Bark> m_barks;
     void stepShocks(const World& world, float dt);
-    void reactToShock(const World& world, Pedestrian& p, const ShockingEvent& e, float dist);
+    void reactToShock(const World& world, Pedestrian& p, const ShockingEvent& e, float dist, bool again);
+    void watchShocks();                 // eyes (and pointing arms) follow what they're looking at
+    void faint(Pedestrian& p);
+    void rightThingForTheYear(Pedestrian& p); // what's in people's hands
+    void placeCall(Pedestrian& p);      // the police hear from a witness
+    void startCall(const World& world, Pedestrian& p); // CallingPolice: with their own phone, or off to find one
     void say(Pedestrian& p, const std::string& line, bool force = false);
     int pointUsers(uint32_t key) const;
     void lookForPoint(const World& world, Pedestrian& p);
@@ -636,6 +657,7 @@ private:
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
     int m_wentInside = 0;
+    int m_bodiesCleared = 0;
     int m_cameOut = 0;
     float m_nextDepartures = 0.0f;
     uint64_t m_rng = 99;

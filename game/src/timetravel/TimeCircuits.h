@@ -35,7 +35,7 @@ void setFirstYear(int year);
 struct Date {
     int year = 2026, month = 1, day = 1, hour = 8, minute = 0;
     bool valid() const;                 // a real calendar date the car can go to
-    void addDays(int n);
+    void addDays(int n);                // backwards too
     float dayOfYear() const;            // 0 = 1 January, as weather/Seasons.h counts it
     std::string text() const;           // "NOV 05 1955 06:15"
     bool operator==(const Date&) const = default;

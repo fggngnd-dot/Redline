@@ -140,6 +140,68 @@ Guessed:
   From 1980 they are the crime game's modern cars, with about one old one in a
   hundred.
 
+## The newspaper, the oak and what you change
+
+The Queen City Courier is ours (the town's real papers had
+[other names](https://thelibrary.org/post/springfield-newspapers-timeline)). Its
+stories are in `game/src/timetravel/NewsStories.cpp`; the ones marked (R) there
+report something that happened, in our words:
+
+| Story | From |
+| --- | --- |
+| Heer's: the fire of June 1913, seven floors opened in September 1915 to 21,000 visitors, the 1951 addition with escalators and air conditioning, closed 1995, 80 apartments since 2014 | [Heer's Department Store](https://en.wikipedia.org/wiki/Heer%27s_Department_Store) |
+| The number 66, proposed by telegram from the Colonial Hotel on April 30, 1926; the plaza opened there on its hundredth birthday | [Springfield's history of Route 66](https://springfieldmo.org/history-of-route-66), [KY3](https://www.ky3.com/2026/04/30/route-66-springfield-dedicates-birthplace-plaza-marking-route-66s-100th-anniversary/) |
+| The last streetcars, August 2, 1937 | [Missouri Life](https://missourilife.com/?p=118270) |
+| O'Reilly General Hospital: dedicated November 8, 1941, 91 buildings growing to 258, over 100,000 patients, closed September 30, 1946, sold for a college in December 1954 | [O'Reilly General Hospital](https://en.wikipedia.org/wiki/O%27Reilly_General_Hospital) |
+| April 1953's ice storm, July's drought listing, the three-story chain store announced for the square | [Springfield Diary 1953](https://thelibrary.org/blogs/article.cfm?aid=3606) |
+| Free seedlings from the state nursery at Licking, and its 114 degrees in 1954 | [Making Missouri Green](https://mdc.mo.gov/magazines/missouri-conservationist/1997-11/making-missouri-green) |
+| How many people live here, each census | [Springfield, Missouri](https://en.wikipedia.org/wiki/Springfield,_Missouri) |
+| What shoes and coffee cost in 1955 | [Historic Prices, 1955](https://www.mclib.info/Research/Morris-County-Library-Reference-Guides/Historic-Prices/Historic-Prices-1950s/Historic-Prices-1955) |
+
+- The oak you plant grows as a northern red oak in the open does: about 20 m high
+  and 60 cm through after seventy years
+  ([Silvics of North America](https://research.fs.usda.gov/silvics/northern-red-oak)).
+- The type is Old Standard, PT Serif and UnifrakturCook (SIL Open Font License).
+  The photographs are the game's own renders, printed through a halftone screen.
+
+Made up: every other story, all quotations, the paper's prices, the Tread-Over
+Boot Shop's fire of December 3, 1955, the crate of seedlings on the square, and
+of course anything you knock down.
+
+## People, phones and money (by year)
+
+What people carry, say and pay in each year: `game/src/timetravel/Era.*`, and the
+bills in your pocket in `Purse.*`.
+
+Known:
+
+- Prices follow the [consumer price index](https://www.minneapolisfed.org/about-us/monetary-policy/inflation-calculator/consumer-price-index-1913-)
+  (annual averages; 2026 is an estimate). A 1955 dollar bought what about $12.40 does now.
+- The papers began saying "flying saucer" around
+  [June 26 1947](https://en.wikipedia.org/wiki/1947_flying_disc_craze). A Gallup
+  poll that August found about nine in ten Americans had heard of them.
+- The [Kelly, Kentucky "little men"](https://en.wikipedia.org/wiki/Kelly%E2%80%93Hopkinsville_encounter)
+  were in the papers from August 22 1955.
+- Car makers showed "dream cars" at [travelling shows](https://en.wikipedia.org/wiki/General_Motors_Motorama)
+  from 1949 to 1961, so in 1955 that is what a parked time car looks like.
+- The first 911 call in the United States was in 1968.
+- [About 62% of American adults had a mobile phone by late 2002, and 35% a smartphone by May 2011](https://www.pewresearch.org/internet/fact-sheet/mobile/).
+
+Guessed:
+
+- When phones became ordinary in the street here: calls from 1996, texting from
+  2003, filming from 2008. No survey we found covers Springfield, or asks that.
+- 911 reached Springfield on the national date, 1968. It was probably later.
+- Joggers from 1967, bottled water from 1990, the ice cream truck from 1956, TV
+  live trucks from 1975, a moving map in the car from 2002.
+- A paper dollar is taken from the year it says on. Designs also changed over
+  the years, and that isn't modelled.
+- How busy the square was: full sidewalks by day until 1970, when shopping
+  had moved to the malls.
+- How many people run, faint, point or stare. Every number is ours.
+- Whole dollars only: nothing costs less than one, so small things in 1955 are
+  still dearer than they were.
+
 ## The clothes (before 1966)
 
 27 garments, 14 for men and 13 for women, each its own mesh cut in code to

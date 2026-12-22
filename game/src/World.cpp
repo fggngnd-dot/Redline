@@ -79,12 +79,13 @@ const int kSeatTown[] = {-1, 0, 2, 4, 6, 7};
 
 } // namespace
 
-WorldSettings WorldSettings::springfield(uint64_t seed, int year)
+WorldSettings WorldSettings::springfield(uint64_t seed, int year, const springfield::Changes& changed)
 {
     WorldSettings s;
     s.seed = seed;
     s.year = year;
     s.town = Town::Springfield;
+    s.changed = changed;
     s.chunksPerSide = springfield::kBlocks / s.blocksPerChunk;
     s.blockSize = springfield::kPitch - s.laneWidth * 4.0f;
     return s;
@@ -1045,7 +1046,7 @@ BlockPlan World::planBlock(int bx, int bz) const
     if (b.kind != BlockKind::Urban)
         return b;
     if (m_springfield && springfield::onSquare(bx, bz)) {
-        springfield::squareLots(b, roadWidth() * 0.5f, m_s.year);
+        springfield::squareLots(b, roadWidth() * 0.5f, m_s.year, m_s.changed);
         return b;
     }
 

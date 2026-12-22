@@ -1,6 +1,7 @@
 #include "Cars.h"
 #include "PeriodTraffic.h"
 #include "Random.h"
+#include "springfield/Square.h"
 #include "vehicles/softbody/CrashSystem.h"
 
 #include <redline/Log.h>
@@ -170,6 +171,40 @@ void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out,
         road(true, 0);
     if (world.roadAlongZ(bx, bz))
         road(false, 1);
+    // Where a landmark of Springfield's square was knocked down, the lot that took its place, about two thirds full.
+    if (!world.springfield() || !springfield::onSquare(bx, bz))
+        return;
+    const BlockPlan plan = world.planBlock(bx, bz);
+    for (const Lot& lot : plan.lots) {
+        if (!lot.utility)
+            continue;
+        const bool alongX = lot.x1 - lot.x0 >= lot.z1 - lot.z0; // the stalls as WorldMeshes paints them
+        const float u0 = (alongX ? lot.x0 : lot.z0) + 1.0f, u1 = (alongX ? lot.x1 : lot.z1) - 1.0f;
+        const float v0 = (alongX ? lot.z0 : lot.x0) + 0.6f, v1 = (alongX ? lot.z1 : lot.x1) - 0.6f;
+        const bool boothHigh = lot.facing == (alongX ? 3 : 1); // the attendant's booth is at the square's end
+        Random rng(hashOf(lot.seed, 0xCA2));
+        int index = 0;
+        for (float u = u0; u + 2.7f < u1; u += 2.7f)
+            for (int row = 0; row < 2; ++row, ++index) {
+                const bool taken = rng.chance(0.64f), noseIn = rng.chance(0.8f);
+                const float off = rng.range(-0.15f, 0.15f), deep = rng.range(-0.25f, 0.25f), turn = rng.range(-0.035f, 0.035f), pick = rng.unit();
+                const uint32_t paint = rng.next();
+                if (!taken || v1 - v0 <= 11.5f + 5.5f * float(row) || (row == 0 && (boothHigh ? u + 2.7f > u1 - 4.4f : index < 4)))
+                    continue;
+                ParkedSlot slot;
+                slot.id = hashOf(lot.seed, 79, index) | 1u;
+                const float across = (row == 0 ? v0 + 2.75f : v1 - 2.75f) + deep, along = u + 1.4f + off;
+                slot.position = alongX ? glm::vec3(along, s.kerbHeight, across) : glm::vec3(across, s.kerbHeight, along);
+                const bool low = (row == 0) == noseIn; // nose toward the low side
+                slot.yaw = (alongX ? (low ? kPi : 0.0f) : (low ? -kPi * 0.5f : kPi * 0.5f)) + turn;
+                slot.model = periodCarModel(s.year, pick);
+                slot.paint = paint;
+                slot.faceBx = bx;
+                slot.faceBz = bz;
+                if (slot.model >= 0)
+                    out.push_back(slot);
+            }
+    }
 }
 } // namespace
 
