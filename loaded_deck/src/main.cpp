@@ -359,7 +359,7 @@ int main(int argc, char** argv)
     for (int frame = 0; window.isOpen(); ++frame) {
         renderer.beginFrame();
         const double now = window.time();
-        if (!opt.shot.empty() && frame > 60 && now - last > 0.0167 && told++ < (script ? 150 : 14)) {
+        if (!opt.shot.empty() && frame > 60 && renderer.screenshotPath.empty() && now - last > 0.0167 && told++ < (script ? 150 : 14)) {
             std::string where = "Slow frame " + std::to_string(frame - 1) + ", " + std::to_string(int((now - last) * 1000.0)) + " ms:";
             double was = last;
             for (const auto& [name, at] : laps) {
@@ -797,7 +797,7 @@ int main(int argc, char** argv)
             you.find = [&](const std::string& name, glm::vec2& at) {
                 std::vector<std::pair<std::string, glm::vec3>> all;
                 if (aboard)
-                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.1f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 13.4f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
+                    all = {{"roulette", {0.4f, 0, 0.1f}}, {"craps", {-3.45f, 0, 4.2f}}, {"blackjack", {3.9f, 0, 1.2f}}, {"slots", {-2.8f, 0, 11.6f}}, {"bar", {-2.4f, 0, -15.6f}}, {"cashier", {-6.6f, 0, 18.4f}}, {"crew", {8.0f, 0, 19.2f}}, {"gangway", {0.0f, 0, 19.2f}}};
                 else if (rooms.inside())
                     all = {{"mat", rooms.which() == rooms.Den ? glm::vec3(0.6f, 0, 1.25f) : glm::vec3(0.0f, 0, 1.0f)}, {"out", rooms.wayOut()}};
                 else {
@@ -858,7 +858,8 @@ int main(int argc, char** argv)
         redline::log::info(street.roll());
         {
             const auto n = city.nearestRoad(lastSeen);
-            redline::log::info("The street here is " + std::to_string(city.roads[size_t(n.road)].width) + " m wide, class " + std::to_string(city.roads[size_t(n.road)].cls));
+            if (n.road >= 0)
+                redline::log::info("The street here is " + std::to_string(city.roads[size_t(n.road)].width) + " m wide, class " + std::to_string(city.roads[size_t(n.road)].cls));
         }
         if (const std::string s = traffic.stuck(60.0f); !s.empty())
             redline::log::info("Standing still:" + s);
