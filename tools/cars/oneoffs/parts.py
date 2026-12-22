@@ -261,7 +261,7 @@ def cabin(w, S, fine=True):
     # floor pan with its tunnel, firewall
     x = np.linspace(-w, w, 31); z = np.linspace(zr, zd + .28, 24 if fine else 6); XX, ZZ = np.meshgrid(x, z); XX = np.where(ZZ < rlim + .04, XX * wr_ / w, XX); tun = C.get("tunnel", .12); YY = fy + tun * np.exp(-(XX / .13) ** 4) + .20 * sstep(zd + .05, zd + .28, ZZ) + .004 * np.sin(XX * 90) * np.sin(ZZ * 90) * (1 if fine else 0)
     s = Surf.grid(np.stack([XX, YY, ZZ], -1)); s = s if s.N[:, 1].mean() > 0 else Surf(s.P, -s.N, s.T[:, ::-1]); s.put(p, carpet); s.back(p, look(PLAIN, (.03, .03, .03)), -.012)
-    ftop = min(dy + .03, S.get("_cowl", 9)); box(p, (0, (ftop + fy) / 2 + .035, zd + .30), (w if zd + .32 < S["zf"] - S["R"] - .02 else min(w, S["trf"] / 2 - S["tw"] / 2 - .04), (ftop - fy) / 2 - .035, .008), DARK)
+    ftop = min(dy + .03, S.get("_cowl", 9)); box(p, (0, (ftop + fy) / 2 + .035, zd + .30), (min(w - .06, w if zd + .32 < S["zf"] - S["R"] - .02 else min(w, S["trf"] / 2 - S["tw"] / 2 - .04)), (ftop - fy) / 2 - .035, .008), DARK)   # the kick panel stays inside the door's inner face
     if fine:
         for sx in (hx, -hx): prism(p, fillet([(-.21, -.25), (.21, -.25), (.19, .22), (-.19, .22)], .04, 5), (sx, fy + .010, zd - .14), Xl, -Zf if False else Zf, .001, tone(C.get("mat", (.08, .08, .085))), 0); [box(p, (sx, fy + .013, zd - .14 + d), (.16, .0022, .004), RUB) for d in np.linspace(-.18, .15, 12)]
     # seats

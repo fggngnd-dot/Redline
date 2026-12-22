@@ -325,7 +325,7 @@ def fit_hinges(c, M):
                     if p.name.startswith("glass"): continue   # the window rises above the skin by design
                     for ch in p.ch:
                         Q = ch[0]; b = np.clip(np.searchsorted(zb, Q[:, 2]) - 1, 0, len(zb) - 1); inner = (Q[:, 0] > 0) & (Q[:, 0] < xs(Q[:, 1]) - .015) & (top[b] > -9) & (Q[:, 1] < np.asarray(c.belt(Q[:, 2])) + .02)   # the frame above the belt is not lining
-                        y2 = np.clip(Q[:, 1], bot[b] + .004, top[b] - .004); arch = np.zeros(len(Q), bool)
+                        y2 = np.minimum(Q[:, 1], top[b] - .004); arch = np.zeros(len(Q), bool)
                         for zw, Rw, xw, tw_ in ((c.S['zf'], c.S['R'], c.S['trf'] / 2, c.S['tw']), (c.S['zr'], c.S.get('Rr', c.S['R']), c.S['trr'] / 2, c.S.get('twr', c.S['tw']))): arch |= (np.hypot(Q[:, 2] - zw, y2 - Rw) < Rw + .13) & (np.abs(Q[:, 0] - xw) < tw_ / 2 + .05)   # never pulled down into a tyre's path
                         Q[:, 1] = np.where(inner & ~arch & (np.abs(y2 - Q[:, 1]) < .06), y2, Q[:, 1])
         else:   # hood or trunk about a cross axis
@@ -374,7 +374,7 @@ def tune_hinges(c, M):
             return out
         best = None
         for pv, ax in cands:
-            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((30 if bon else 45 if door else 28) / deg * len(w)))
+            w = sweep(pv, ax); k = len(w); kmin = int(np.ceil((30 if bon else 40 if door else 28) / deg * len(w)))
             while k > kmin and w[k - 1] > cs.CLIP_MM: k -= 1
             sc = max(w[:k]) + .8 * (len(w) - k)   # what clips within the swing it keeps, and a little for every step it gives up
             if best is None or sc < best[0] - .5: best = (sc, pv, ax, w)
@@ -384,7 +384,7 @@ def tune_hinges(c, M):
         if bon and max(w) > cs.CLIP_MM:   # a bonnet side props up only as far as it clears the wings and lamps
             k = next((i for i, v in enumerate(w) if v > cs.CLIP_MM), len(w)); h["openDegrees"] = round(max(20., deg * k / cs.STEPS), 1); continue
         if max(w) > cs.CLIP_MM:
-            lo = 30 if bon else 45 if door else 28; k = len(w)
+            lo = 30 if bon else 40 if door else 28; k = len(w)
             while k > 0 and w[k - 1] > cs.CLIP_MM: k -= 1   # the run of clipping steps at the end of the swing
             a_ = deg * k / cs.STEPS
             if a_ >= lo: h["openDegrees"] = round(a_, 1)
