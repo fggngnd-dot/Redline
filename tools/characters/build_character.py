@@ -802,6 +802,18 @@ def main():
         # Float images hold linear values: encode the colour map as sRGB.
         alb = np.where(alb <= 0.0031308, alb * 12.92, 1.055 * np.power(np.maximum(alb, 0), 1 / 2.4) - 0.055)
         nrm = pixels(images[(t, "normal")])[..., :3]
+        # Keep only the fine detail (pores, lines, creases): the broad part of a selected-to-
+        # active bake mostly corrects the low mesh's facets against Blender's tangent frame, and
+        # the game's per-triangle frame differs, so it drew the facets back (hard-edged highlight
+        # on the bridge of the nose). The mesh's own smooth normals carry the broad shape.
+        from scipy.ndimage import gaussian_filter
+        sig = 24.0 * size / 2048 * (0.25 if t == "body" else 1.0)  # ~3 mm on the face
+        v = nrm * 2.0 - 1.0
+        lowf = np.stack([gaussian_filter(v[..., i], sig, mode="nearest") for i in range(3)], -1)
+        v = v - lowf
+        v[..., 2] += 1.0
+        v /= np.linalg.norm(v, axis=-1, keepdims=True)
+        nrm = v * 0.5 + 0.5
         ao = pixels(images[(t, "ao")])[..., 0]
         rough = pixels(images[(t, "rough")])[..., 0]
         micro = pixels(images[(t, "micro")])[..., 0]
