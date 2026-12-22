@@ -1963,10 +1963,11 @@ int run(int argc, char** argv, bool timeTravel)
     Options opt = parseOptions(argc, argv);
     if (timeTravel) {
         opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
-        sandbox::addTimeCarToCatalogue();
-        sandbox::addPeriodWardrobes();
         sandbox::springfield::addShopNames();
     }
+    // The crime game too: its hidden time car goes to old Shy Town (timetravel/TimeCarEgg.h).
+    sandbox::addTimeCarToCatalogue();
+    sandbox::addPeriodWardrobes();
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
         std::vector<sandbox::CarModelData> models;
@@ -2393,8 +2394,7 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // (After the date and weather are set, so they dress for them.)
     if (opt.people || !opt.lineup.empty()) {
-        if (tt)
-            sandbox::setDressYear(world.world->settings().year);
+        sandbox::setDressYear(world.world->settings().year);
         crowd.load(sim.pedestrians(), dressTierNow());
         dressedDay = int(sim.weather().dayOfYear());
     }
@@ -7598,8 +7598,7 @@ int run(int argc, char** argv, bool timeTravel)
         const auto drawListStart = redline::profile::Clock::now();
 
         // A new day: the crowd dresses for it (winter S6).
-        if (tt)
-            sandbox::setDressYear(world.world->settings().year); // and for its year
+        sandbox::setDressYear(world.world->settings().year); // and for its year
         if (crowd.loaded() && (int(sim.weather().dayOfYear()) != dressedDay || sandbox::dressYear() != crowd.year())) {
             dressedDay = int(sim.weather().dayOfYear());
             const sandbox::DressTier t = dressTierNow();

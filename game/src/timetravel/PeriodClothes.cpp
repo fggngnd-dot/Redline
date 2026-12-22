@@ -12,6 +12,12 @@ namespace {
 bool g_wardrobes = false;
 int g_year = 0;
 
+// Older Shy Towns than these garments' own years wear what of them fits (timetravel/TimeCarEgg.h):
+// the twenties (suits and hats on nearly every man, short hair and cloche-like hats on women, no
+// teenage fashions of the fifties) and the city of 1871 (long coats over suits, hats on everyone).
+bool twenties() { return g_year != 0 && g_year < 1935 && g_year >= 1885; }
+bool gaslit() { return g_year != 0 && g_year < 1885; }
+
 using Dye = glm::vec3; // sRGB; the garments are woven pale grey
 
 // Suits: grey first, then brown, blue and near black (the Gentleman's Gazette's order for the 1950s).
@@ -67,6 +73,8 @@ void dressMan(PedLook& l, LookStyle style, DressTier tier, Random& rng)
     case LookStyle::Sporty: kind = r < 0.55f ? Plaid : Sport; break;
     default: kind = r < 0.22f ? Suit : r < 0.42f ? Plaid : r < 0.66f ? Sport : r < 0.80f ? Overalls : Work; break;
     }
+    if (twenties() || gaslit()) // no jeans, plaid or sport shirts yet: a suit, or work clothes
+        kind = style == LookStyle::Office || r < 0.55f ? Suit : r < 0.85f ? Work : Overalls;
     // Nobody goes out in shirt sleeves in the cold: it is a coat or a jacket over a long-sleeved shirt.
     // (Jeans stay on under it.)
     const bool jeans = kind == Plaid;
@@ -105,10 +113,14 @@ void dressMan(PedLook& l, LookStyle style, DressTier tier, Random& rng)
         o.wear("overalls");
         break;
     }
-    if (cold)
+    // 1871: the frock coat or the sack coat's long cousin over the suit, whatever the weather.
+    if (cold || (gaslit() && kind == Suit))
         o.wear("overcoat", pick(kCoats, rng));
     // Hats: most men in a suit, farmers' straws, workmen's caps; bare heads among the young.
-    const float hat = kind == Suit ? (l.older ? 0.95f : 0.70f) : l.older ? 0.75f : kind == Sport || kind == Plaid ? 0.12f : 0.45f;
+    // (In the twenties and before, a man out of doors without a hat was a rare sight.)
+    float hat = kind == Suit ? (l.older ? 0.95f : 0.70f) : l.older ? 0.75f : kind == Sport || kind == Plaid ? 0.12f : 0.45f;
+    if (twenties() || gaslit())
+        hat = 0.96f;
     if (rng.chance(cold ? std::max(hat, 0.85f) : hat)) {
         c.hat = 1; // no hair where the hat sits
         if (kind == Overalls || (hot && kind != Plaid))
@@ -127,7 +139,8 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
     CharacterLook& c = l.look;
     Outfit o{c};
     const bool cold = tier >= DressTier::Cold, cool = tier >= DressTier::Cool, mild = tier >= DressTier::Mild;
-    const bool girl = style == LookStyle::Sporty || (style == LookStyle::Casual && rng.chance(0.45f));
+    // Bobby socks and saddle shoes are the fifties' own: no girls in them before.
+    const bool girl = !twenties() && !gaslit() && (style == LookStyle::Sporty || (style == LookStyle::Casual && rng.chance(0.45f)));
     const float r = rng.range(0.0f, 1.0f);
     const Dye shoes = pick(kShoes, rng);
     if (girl && !cold) {
@@ -153,15 +166,20 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
     } else {
         o.wear("flats", shoes);
         const float p = rng.range(0.0f, 1.0f);
-        if (p < 0.22f)
+        if (p < 0.22f && !gaslit())
             o.wear("dress_dots");
-        else if (p < 0.42f && !l.older)
+        else if (p < 0.42f && !l.older && !gaslit())
             o.wear("dress_gingham");
         else
             o.wear("dress", l.older ? pick(kQuiet, rng) : pick(kDresses, rng));
     }
+    // 1871: a long mantle over the dress out of doors (the garments stop short of the period's floor-length
+    // skirts; the coat comes nearest).
+    if (gaslit() && !cold)
+        o.wear("overcoat", l.older ? pick(kCoats, rng) : pick(kLadiesCoats, rng));
     // Hats and white gloves for going into town: older women nearly always, the young sometimes.
-    const bool town = !girl && rng.chance(l.older ? 0.75f : style == LookStyle::Office ? 0.45f : 0.25f);
+    // Before the fifties nearly every woman out of doors had a hat on.
+    const bool town = !girl && rng.chance(twenties() || gaslit() ? 0.92f : l.older ? 0.75f : style == LookStyle::Office ? 0.45f : 0.25f);
     if (town || (cold && rng.chance(0.6f))) {
         c.hat = 1;
         o.wear("hat", rng.chance(0.5f) ? pick(kQuiet, rng) : pick(kLadiesCoats, rng));
@@ -169,6 +187,10 @@ void dressWoman(PedLook& l, LookStyle style, DressTier tier, Random& rng)
     if (town || cold)
         o.wear("gloves");
     c.hairLength = girl ? rng.range(0.38f, 0.55f) : rng.range(0.18f, 0.35f); // pageboys and ponytails; short curls
+    if (twenties())
+        c.hairLength = l.older ? rng.range(0.3f, 0.45f) : rng.range(0.12f, 0.2f); // the bob, and older women's hair up
+    else if (gaslit())
+        c.hairLength = rng.range(0.4f, 0.55f); // long hair, worn up
 }
 
 // The people in uniform, and at work.
@@ -209,13 +231,20 @@ void dressWorker(PedLook& l, ResponderLook job, DressTier tier, Random& rng)
     default:
         break;
     }
+    const bool old = twenties() || gaslit(); // a hat on everyone out of doors
+    if (old && !hat)
+        hat = jacket || tie ? "fedora" : "cap", hatDye = jacket || tie ? pick(kHats, rng) : pick(kSuits, rng);
     if (l.female) { // skirts, where a woman did the job
         o.wear("flats", black);
         o.wear("blouse", shirt);
         o.wear("straight_skirt", legs);
-        if (cold)
+        if (cold || gaslit())
             o.wear("overcoat", coat);
-        c.hairLength = 0.4f;
+        if (old) {
+            c.hat = 1;
+            o.wear("hat", pick(kQuiet, rng));
+        }
+        c.hairLength = gaslit() ? 0.45f : 0.4f;
         return;
     }
     o.wear("socks", black * 1.5f);
@@ -229,7 +258,7 @@ void dressWorker(PedLook& l, ResponderLook job, DressTier tier, Random& rng)
         o.wear("trousers", legs);
     if (jacket && !cold)
         o.wear("jacket", legs);
-    if (cold)
+    if (cold || (gaslit() && jacket))
         o.wear("overcoat", coat);
     if (hat) {
         c.hat = 1;

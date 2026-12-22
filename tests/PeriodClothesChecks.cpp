@@ -72,10 +72,10 @@ void wardrobe(const char* name, size_t garments)
 
 int main()
 {
-    // As the crime game has it: no wardrobes, whatever the year says.
+    // Before the wardrobes are loaded: nobody wears them, whatever the year says.
     setDressYear(0);
     const std::vector<PedLook> modern = dressedLooks(DressTier::Hot);
-    check(!periodClothes(1955), "the crime game has no clothes of the past");
+    check(!periodClothes(1955), "no clothes of the past without the wardrobes");
 
     addPeriodWardrobes();
     redline::TextureLibrary lib;
@@ -121,6 +121,37 @@ int main()
         check(differ == 0, "and they wear the same things each time", differ);
         check(tier >= DressTier::Cold ? coats == dressed : coats == 0, "overcoats when it is cold, and only then", coats);
         check(outfits.size() >= 10, "many different outfits", double(outfits.size()));
+    }
+    // Old Shy Town (the crime game's hidden time car): hats on nearly everyone, no fifties fashions, long coats in 1871.
+    for (int year : {1926, 1871}) {
+        setDressYear(year);
+        int men = 0, hats = 0, modernish = 0, suits = 0, coatedSuits = 0, women = 0, womenHats = 0, longHair = 0;
+        for (const PedLook& l : dressedLooks(DressTier::Mild)) {
+            const CharacterLook& c = l.look;
+            if (c.wardrobe != "fifties_men" && c.wardrobe != "fifties_women")
+                continue;
+            modernish += wears(c, {"jeans", "plaid_shirt", "sport_shirt", "bobby_socks", "saddle_shoes", "full_skirt"}) && !wears(c, {"overalls"});
+            if (c.wardrobe == "fifties_men") {
+                ++men;
+                hats += c.hat != 0;
+                const bool suit = wears(c, {"tie"}) && wears(c, {"jacket"});
+                suits += suit;
+                coatedSuits += suit && wears(c, {"overcoat"});
+            } else {
+                ++women;
+                womenHats += c.hat != 0;
+                longHair += c.hairLength >= 0.4f;
+            }
+        }
+        const std::string y = std::to_string(year) + ": ";
+        std::printf("%d: %d men (%d hats), %d women (%d hats)\n", year, men, hats, women, womenHats);
+        check(modernish == 0, (y + "no jeans, sport shirts or bobby socks").c_str(), modernish);
+        check(men > 0 && hats * 10 >= men * 8, (y + "hats on nearly every man").c_str(), hats);
+        check(women > 0 && womenHats * 10 >= women * 7, (y + "and most women").c_str(), womenHats);
+        if (year == 1871) {
+            check(suits > 0 && coatedSuits == suits, "1871: a long coat over every suit", coatedSuits);
+            check(longHair * 10 >= women * 9, "1871: long hair, worn up", longHair);
+        }
     }
     setDressYear(0);
     check(dressedLooks(DressTier::Hot)[0].look.outfit == modern[0].look.outfit, "and home again, their own clothes");

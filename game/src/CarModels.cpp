@@ -3493,6 +3493,7 @@ void orientAll(MeshData& m) { fixWinding(m, 0); }
 } // namespace
 
 void addTimeCarToCatalogue() { g_timeCar = true; }
+bool everydayCar(const CarDesign& d) { return d.livery == Livery::None && d.madeFrom == 0 && d.slug != "aeon"; }
 
 int periodCarModel(int year, float r)
 {
