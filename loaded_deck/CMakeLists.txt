@@ -81,3 +81,14 @@ if(MSVC)
 else()
     target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
 endif()
+
+# Pool on a rolling deck: the table's physics, the rules and the other man's thinking.
+add_executable(LoadedDeckPoolChecks tests/PoolChecks.cpp src/ship/PoolSea.cpp src/ship/PoolMatch.cpp)
+target_link_libraries(LoadedDeckPoolChecks PRIVATE LoadedDeckCore)
+target_sources(LoadedDeck PRIVATE src/ship/Pool.h src/ship/PoolSea.cpp src/ship/PoolSea.h src/ship/PoolMatch.cpp src/ship/PoolMatch.h
+    src/ship/PoolTable.cpp src/ship/PoolThings.cpp)
+if(MSVC)
+    target_compile_options(LoadedDeckPoolChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckPoolChecks PRIVATE -Wall -Wextra)
+endif()
