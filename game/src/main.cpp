@@ -6418,65 +6418,68 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
-            if (frame == opt.poolDemoAt)
-                barPool.demo(sim, *places);
-            if (opt.poolAim != 0.0f && frame == opt.poolDemoAt + 2) {
-                sandbox::activities::PoolInput turn;
-                turn.aim = 1.0f;
-                barPool.update(sim, *places, turn, places->cash(), opt.poolAim / 1.1f);
+            {
+                redline::profile::Scope s("sim: bar and park games"); // pool, darts, shuffleboard, dice, cornhole, chess, golf, cages, karts, skating
+                if (frame == opt.poolDemoAt)
+                    barPool.demo(sim, *places);
+                if (opt.poolAim != 0.0f && frame == opt.poolDemoAt + 2) {
+                    sandbox::activities::PoolInput turn;
+                    turn.aim = 1.0f;
+                    barPool.update(sim, *places, turn, places->cash(), opt.poolAim / 1.1f);
+                }
+                if (barDarts.atBoard())
+                    poolIn = {}; // (one bar game at a time)
+                barPool.update(sim, *places, poolIn, places->cash(), step);
+                if (frame == opt.dartsDemoAt)
+                    barDarts.demo(sim, *places);
+                barDarts.update(sim, *places, barPool.atTable() ? sandbox::activities::DartsInput{} : dartsIn, places->cash(), step);
+                if (const int won = barDarts.takeCash())
+                    places->addCash(won);
+                if (frame == opt.shuffleDemoAt)
+                    barShuffle.demo(sim, *places);
+                barShuffle.update(sim, *places, barPool.atTable() || barDarts.atBoard() ? sandbox::activities::ShuffleInput{} : shuffleIn,
+                                  places->cash(), step);
+                if (const int won = barShuffle.takeCash())
+                    places->addCash(won);
+                if (frame == opt.barDiceDemoAt)
+                    barDice.demo(sim, *places);
+                barDice.update(sim, *places, barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() ? sandbox::activities::BarDiceInput{} : barDiceIn,
+                               places->cash(), step);
+                if (const int won = barDice.takeCash())
+                    places->addCash(won);
+                if (frame == opt.bagsDemoAt)
+                    barCornhole.demo(sim, *places);
+                barCornhole.update(sim, *places, bagsIn, places->cash(), step);
+                if (const int won = barCornhole.takeCash())
+                    places->addCash(won);
+                if (frame == opt.chessDemoAt)
+                    parkChess.demo(sim, *places);
+                parkChess.update(sim, *places, chessIn, places->cash(), step);
+                if (const int won = parkChess.takeCash())
+                    places->addCash(won);
+                if (frame == opt.golfDemoAt)
+                    golfRound.demo(sim, *places, int(opt.golfDemoHole));
+                golfRound.update(sim, *places, golfIn, places->cash(), step);
+                if (const int paid = golfRound.takeCash())
+                    places->addCash(paid);
+                if (frame == opt.cageDemoAt)
+                    battingCage.demo(sim, *places, int(opt.cageDemoCage));
+                battingCage.update(sim, *places, cageIn, places->cash(), step);
+                if (const int paid = battingCage.takeCash())
+                    places->addCash(paid);
+                if (frame == opt.kartDemoAt)
+                    raceway.demo(sim, *places, float(opt.kartDemoSeconds));
+                raceway.update(sim, *places, kartIn, places->cash(), step);
+                if (const int paid = raceway.takeCash())
+                    places->addCash(paid);
+                if (frame == opt.skateDemoAt)
+                    skate.demo(sim, *places, int(opt.skateDemoLine), 0.0f);
+                skate.update(sim, *places, skateIn, places->cash(), step);
+                if (const int paid = skate.takeCash())
+                    places->addCash(paid);
+                if (const int won = barPool.takeCash())
+                    places->addCash(won);
             }
-            if (barDarts.atBoard())
-                poolIn = {}; // (one bar game at a time)
-            barPool.update(sim, *places, poolIn, places->cash(), step);
-            if (frame == opt.dartsDemoAt)
-                barDarts.demo(sim, *places);
-            barDarts.update(sim, *places, barPool.atTable() ? sandbox::activities::DartsInput{} : dartsIn, places->cash(), step);
-            if (const int won = barDarts.takeCash())
-                places->addCash(won);
-            if (frame == opt.shuffleDemoAt)
-                barShuffle.demo(sim, *places);
-            barShuffle.update(sim, *places, barPool.atTable() || barDarts.atBoard() ? sandbox::activities::ShuffleInput{} : shuffleIn,
-                              places->cash(), step);
-            if (const int won = barShuffle.takeCash())
-                places->addCash(won);
-            if (frame == opt.barDiceDemoAt)
-                barDice.demo(sim, *places);
-            barDice.update(sim, *places, barPool.atTable() || barDarts.atBoard() || barShuffle.atBoard() ? sandbox::activities::BarDiceInput{} : barDiceIn,
-                           places->cash(), step);
-            if (const int won = barDice.takeCash())
-                places->addCash(won);
-            if (frame == opt.bagsDemoAt)
-                barCornhole.demo(sim, *places);
-            barCornhole.update(sim, *places, bagsIn, places->cash(), step);
-            if (const int won = barCornhole.takeCash())
-                places->addCash(won);
-            if (frame == opt.chessDemoAt)
-                parkChess.demo(sim, *places);
-            parkChess.update(sim, *places, chessIn, places->cash(), step);
-            if (const int won = parkChess.takeCash())
-                places->addCash(won);
-            if (frame == opt.golfDemoAt)
-                golfRound.demo(sim, *places, int(opt.golfDemoHole));
-            golfRound.update(sim, *places, golfIn, places->cash(), step);
-            if (const int paid = golfRound.takeCash())
-                places->addCash(paid);
-            if (frame == opt.cageDemoAt)
-                battingCage.demo(sim, *places, int(opt.cageDemoCage));
-            battingCage.update(sim, *places, cageIn, places->cash(), step);
-            if (const int paid = battingCage.takeCash())
-                places->addCash(paid);
-            if (frame == opt.kartDemoAt)
-                raceway.demo(sim, *places, float(opt.kartDemoSeconds));
-            raceway.update(sim, *places, kartIn, places->cash(), step);
-            if (const int paid = raceway.takeCash())
-                places->addCash(paid);
-            if (frame == opt.skateDemoAt)
-                skate.demo(sim, *places, int(opt.skateDemoLine), 0.0f);
-            skate.update(sim, *places, skateIn, places->cash(), step);
-            if (const int paid = skate.takeCash())
-                places->addCash(paid);
-            if (const int won = barPool.takeCash())
-                places->addCash(won);
             {
                 // Loose valuables: the loot physics, E to take, G to drop.
                 sandbox::valuables::LootInput lootIn;
@@ -6552,7 +6555,7 @@ int run(int argc, char** argv)
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
-            sim.services().setDispatchDesk(places->dispatchDesk(sim));
+            { redline::profile::Scope s("sim: dispatch desk"); sim.services().setDispatchDesk(places->dispatchDesk(sim)); }
             { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
             { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
             { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
@@ -6563,7 +6566,7 @@ int run(int argc, char** argv)
                 if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
                     lastSlowNote = now;
                     std::string what;
-                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                    for (const redline::profile::Section& s : redline::profile::thisFrame())
                         if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
                             what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
                     redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
