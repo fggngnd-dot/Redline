@@ -1,0 +1,242 @@
+#include "City.h"
+
+#include <redline/Log.h>
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+
+namespace deck::tokyo {
+
+namespace {
+struct Reader {
+    std::vector<char> d;
+    size_t at = 0;
+    bool ok = true;
+    template <class T> T get()
+    {
+        T v{};
+        if (at + sizeof(T) > d.size()) {
+            ok = false;
+            return v;
+        }
+        std::memcpy(&v, d.data() + at, sizeof(T));
+        at += sizeof(T);
+        return v;
+    }
+    glm::vec2 point()
+    {
+        const float x = get<float>(), z = get<float>();
+        return {x, z};
+    }
+    uint32_t section(const char* tag)
+    {
+        ok = ok && at + 4 <= d.size() && std::memcmp(d.data() + at, tag, 4) == 0;
+        at += 4;
+        return ok ? get<uint32_t>() : 0;
+    }
+};
+int cellOf(float v) { return int(std::floor(v / kChunk)); }
+} // namespace
+
+bool City::load(const std::string& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    Reader r;
+    r.d.assign(std::istreambuf_iterator<char>(in), {});
+    if (r.d.size() < 8 || std::memcmp(r.d.data(), "TKY1", 4) != 0) {
+        redline::log::error("No city: " + file);
+        return false;
+    }
+    r.at = 4;
+    minCell = glm::ivec2(1 << 20);
+    maxCell = -minCell;
+    for (uint32_t n = r.section("GRND"); n-- && r.ok;) {
+        const int x = r.get<int16_t>(), z = r.get<int16_t>();
+        const auto kind = r.get<uint8_t>();
+        const auto count = r.get<uint32_t>();
+        auto& g = m_cells[key(x, z)].ground[std::min<int>(kind, 2)];
+        for (uint32_t i = 0; i < count / 2 && r.ok; ++i)
+            g.push_back(r.point());
+        minCell = glm::min(minCell, glm::ivec2(x, z));
+        maxCell = glm::max(maxCell, glm::ivec2(x, z));
+    }
+    for (uint32_t n = r.section("EDGE"); n-- && r.ok;) {
+        Edge e;
+        e.a = r.point();
+        e.b = r.point();
+        e.kind = r.get<uint8_t>();
+        const glm::vec2 m = (e.a + e.b) * 0.5f;
+        m_cells[key(cellOf(m.x), cellOf(m.y))].edges.push_back(e);
+    }
+    for (uint32_t n = r.section("LOTS"); n-- && r.ok;) {
+        Lot l;
+        l.district = District(std::min<int>(r.get<uint8_t>(), 6));
+        l.kind = r.get<uint8_t>();
+        l.height = r.get<float>();
+        const int count = r.get<uint8_t>();
+        for (int i = 0; i < count; ++i) {
+            l.points.push_back(r.point());
+            l.street.push_back(r.get<float>());
+            l.middle += l.points.back() / float(count);
+        }
+        l.seed = uint32_t(lots.size()) * 2654435761u + 12345u;
+        m_cells[key(cellOf(l.middle.x), cellOf(l.middle.y))].lots.push_back(int(lots.size()));
+        lots.push_back(std::move(l));
+    }
+    for (uint32_t n = r.section("ROAD"); n-- && r.ok;) {
+        Road q;
+        q.cls = r.get<uint8_t>();
+        const int f = r.get<uint8_t>();
+        q.oneWay = f & 1;
+        q.tram = f & 2;
+        q.bridge = f & 4;
+        q.width = r.get<float>();
+        for (int i = r.get<uint8_t>(); i > 0; --i)
+            q.name += r.get<char>();
+        for (int i = r.get<uint16_t>(); i > 0; --i)
+            q.points.push_back(r.point());
+        roads.push_back(std::move(q));
+    }
+    for (uint32_t n = r.section("HIGH"); n-- && r.ok;) {
+        Raised q;
+        q.kind = r.get<uint8_t>();
+        q.width = r.get<float>();
+        for (int i = r.get<uint16_t>(); i > 0; --i)
+            q.points.push_back(r.point());
+        raised.push_back(std::move(q));
+    }
+    if (!r.ok) {
+        redline::log::error("The city file is cut short: " + file);
+        return false;
+    }
+    for (size_t i = 0; i < roads.size(); ++i)
+        for (size_t s = 0; s + 1 < roads[i].points.size(); ++s) {
+            const glm::vec2 m = (roads[i].points[s] + roads[i].points[s + 1]) * 0.5f;
+            m_cells[key(cellOf(m.x), cellOf(m.y))].roadPieces.push_back({int(i), int(s)});
+        }
+    for (size_t i = 0; i < raised.size(); ++i)
+        for (size_t s = 0; s + 1 < raised[i].points.size(); ++s) {
+            const glm::vec2 m = (raised[i].points[s] + raised[i].points[s + 1]) * 0.5f;
+            m_cells[key(cellOf(m.x), cellOf(m.y))].raisedPieces.push_back({int(i), int(s)});
+        }
+    placePosts();
+    return true;
+}
+
+const City::Cell* City::cell(redline::ChunkCoord c) const
+{
+    const auto it = m_cells.find(key(c.x, c.z));
+    return it == m_cells.end() ? nullptr : &it->second;
+}
+
+City::Near City::nearestRoad(glm::vec2 p, int maxClass) const
+{
+    Near best;
+    const int cx = cellOf(p.x), cz = cellOf(p.y);
+    for (int ring = 0; ring <= 6 && best.distance > float(ring - 1) * kChunk; ++ring)
+        for (int x = cx - ring; x <= cx + ring; ++x)
+            for (int z = cz - ring; z <= cz + ring; ++z) {
+                if (std::max(std::abs(x - cx), std::abs(z - cz)) != ring)
+                    continue;
+                const Cell* c = cell({x, z});
+                if (!c)
+                    continue;
+                for (auto [ri, s] : c->roadPieces) {
+                    const Road& r = roads[size_t(ri)];
+                    if (r.cls > maxClass)
+                        continue;
+                    const glm::vec2 a = r.points[size_t(s)], d = r.points[size_t(s) + 1] - a;
+                    const float l2 = std::max(glm::dot(d, d), 1e-6f), t = glm::clamp(glm::dot(p - a, d) / l2, 0.0f, 1.0f);
+                    const glm::vec2 q = a + d * t;
+                    const float dist = glm::length(p - q);
+                    if (dist < best.distance)
+                        best = {ri, s, q, d / std::sqrt(l2), dist};
+                }
+            }
+    return best;
+}
+
+bool City::overWater(glm::vec2 p) const
+{
+    const Cell* c = cell({cellOf(p.x), cellOf(p.y)});
+    if (!c)
+        return true;
+    auto side = [](glm::vec2 a, glm::vec2 b, glm::vec2 q) { return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); };
+    for (const auto& g : c->ground)
+        for (size_t i = 0; i + 2 < g.size(); i += 3) {
+            const float u = side(g[i], g[i + 1], p), v = side(g[i + 1], g[i + 2], p), w = side(g[i + 2], g[i], p);
+            if ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0))
+                return false;
+        }
+    return true;
+}
+
+void City::placePosts()
+{
+    // Avenue lamps down both sides of the wide streets; in the narrow ones,
+    // poles down one side carrying everything: power, telephones and a lamp.
+    for (size_t ri = 0; ri < roads.size(); ++ri) {
+        const Road& r = roads[ri];
+        if (r.cls == 6)
+            continue;
+        const bool avenue = r.cls <= 2 || r.width >= 9.0f;
+        const float every = avenue ? 26.0f : 29.0f;
+        float total = 0.0f, want = every * 0.5f;
+        int last = -1, n = 0;
+        for (size_t s = 0; s + 1 < r.points.size(); ++s) {
+            const glm::vec2 a = r.points[s], d = r.points[s + 1] - a;
+            const float l = glm::length(d);
+            if (l < 0.01f)
+                continue;
+            const glm::vec2 t = d / l, right{-t.y, t.x};
+            while (want < total + l) {
+                const glm::vec2 on = a + t * (want - total);
+                for (float side : {-1.0f, 1.0f}) {
+                    if (!avenue && side != (ri % 2 ? 1.0f : -1.0f))
+                        continue;
+                    if (r.oneWay && avenue && side > 0 && r.cls <= 2)
+                        continue; // the middle of a split avenue
+                    const glm::vec2 at = on + right * side * (r.width * 0.5f + (avenue ? 0.55f : 0.25f));
+                    // Not in a side street's mouth.
+                    bool clear = !overWater(at);
+                    for (int x = cellOf(at.x - 20); clear && x <= cellOf(at.x + 20); ++x)
+                        for (int z = cellOf(at.y - 20); clear && z <= cellOf(at.y + 20); ++z)
+                            if (const Cell* c = cell({x, z}))
+                                for (auto [oi, os] : c->roadPieces) {
+                                    if (oi == int(ri))
+                                        continue;
+                                    const Road& o = roads[size_t(oi)];
+                                    const glm::vec2 oa = o.points[size_t(os)], od = o.points[size_t(os) + 1] - oa;
+                                    const float u = glm::clamp(glm::dot(at - oa, od) / std::max(glm::dot(od, od), 1e-6f), 0.0f, 1.0f);
+                                    if (glm::length(at - oa - od * u) < o.width * 0.5f + 0.2f) {
+                                        clear = false;
+                                        break;
+                                    }
+                                }
+                    if (!clear) {
+                        if (!avenue) last = -1;
+                        continue;
+                    }
+                    Post p;
+                    p.at = at;
+                    p.toRoad = right * -side;
+                    p.along = t;
+                    p.kind = avenue ? 0 : (n % 3 == 1 ? 2 : 1);
+                    const int me = int(posts.size());
+                    if (!avenue) {
+                        if (last >= 0) posts[size_t(last)].next = me;
+                        last = me;
+                    }
+                    m_cells[key(cellOf(at.x), cellOf(at.y))].posts.push_back(me);
+                    posts.push_back(p);
+                }
+                ++n;
+                want += every;
+            }
+            total += l;
+        }
+    }
+}
+
+} // namespace deck::tokyo

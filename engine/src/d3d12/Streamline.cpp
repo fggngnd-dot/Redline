@@ -326,7 +326,8 @@ void start(ID3D12Device* device, IDXGIAdapter1* adapter, std::string& status)
     // swap chain's factory); every other call goes straight to Direct3D.
     // Over-the-air updates: the NVIDIA driver may bring a newer DLSS model.
     pref.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking |
-                 sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins;
+                 sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins |
+                 sl::PreferenceFlags::eUseFrameBasedResourceTagging; // slSetTagForFrame needs it
     pref.featuresToLoad = features;
     pref.numFeaturesToLoad = uint32_t(std::size(features));
     pref.engine = sl::EngineType::eCustom;
