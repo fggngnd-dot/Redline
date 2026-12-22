@@ -164,12 +164,13 @@ public:
         int s = nearestFree(from);
         if (s < 0)
             return false;
-        std::queue<int> q;
-        q.push(s);
+        // A flat vector as the queue (MSVC's std::deque allocates every 16 bytes, which made
+        // this flood several times slower on Windows), kept between floods.
+        m_queue.clear();
+        m_queue.push_back(s);
         m_seen[size_t(s)] = 1;
-        while (!q.empty()) {
-            const int c = q.front();
-            q.pop();
+        for (size_t head = 0; head < m_queue.size(); ++head) {
+            const int c = m_queue[head];
             const int i = c % m_nu, j = c / m_nu;
             const int nb[4][2] = {{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}};
             for (const auto& n : nb) {
@@ -178,7 +179,7 @@ public:
                 const int k = n[1] * m_nu + n[0];
                 if (m_free[size_t(k)] && !m_seen[size_t(k)]) {
                     m_seen[size_t(k)] = 1;
-                    q.push(k);
+                    m_queue.push_back(k);
                 }
             }
         }
@@ -195,6 +196,7 @@ private:
     Rect m_in;
     int m_nu = 1, m_nv = 1;
     std::vector<char> m_free, m_seen;
+    std::vector<int> m_queue;
     glm::vec2 centre(int i, int j) const { return {m_in.u0 + (float(i) + 0.5f) * kCell, m_in.v0 + (float(j) + 0.5f) * kCell}; }
     // The free cell nearest a point, within ~0.35 m (a door's sill or a piece's front).
     int nearestFree(glm::vec2 p) const
