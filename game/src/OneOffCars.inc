@@ -291,7 +291,7 @@
         d.paints = {glm::vec3(0.7176f, 0.7255f, 0.7412f)}; d.metallicShare = 1.0f;
         d.driverHips = {0.35f, 0.52f, -0.08f}; d.rearSeatZ = -0.86f; d.hasRearSeat = true;
         d.tailpipes = {glm::vec3(0.46f, 0.24f, -2.16f), glm::vec3(-0.46f, 0.24f, -2.16f)};
-        d.hinges = {{"door_front", {0.8583f, 0.6f, 0.7417f}, {0.1379f, -0.9196f, -0.3678f}, 62.0f}, {"door_rear", {0.8597f, 0.6f, -0.3333f}, {0.1379f, -0.9196f, -0.3678f}, 62.0f}, {"hood", {0.0f, 0.9563f, 0.8802f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.9519f, -1.72f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.35f, 0.91f, 0.2f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door_front", {0.8583f, 0.6f, 0.7417f}, {0.1379f, -0.9196f, -0.3678f}, 62.0f}, {"door_rear", {0.8597f, 0.6f, -0.3333f}, {-0.0741f, -0.9259f, -0.3704f}, 62.0f}, {"hood", {0.0f, 0.9563f, 0.8802f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.9519f, -1.72f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.35f, 0.91f, 0.2f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1180.0f; d.physics.engineTorque = 175.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 6500.0f; d.physics.shiftUpRpm = 6000.0f; d.physics.shiftDownRpm = 2700.0f;
         d.physics.finalDrive = 3.82f; d.physics.gearRatios = {3.58f, 2.02f, 1.35f, 0.98f, 0.69f}; d.physics.drive = DriveLayout::FrontWheel; d.sound = EngineSound::Inline4; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.51f; d.physics.centerOfMassForward = 0.24f; d.physics.frontSpringHz = 1.45f; d.physics.rearSpringHz = 1.5f; d.physics.brakeTorque = 2000.0f;
@@ -311,7 +311,7 @@
         d.paints = {glm::vec3(0.9098f, 0.9255f, 0.9373f)}; d.metallicShare = 1.0f;
         d.driverHips = {0.35f, 0.41f, -0.17f}; d.rearSeatZ = 0.0f; d.hasRearSeat = false;
         d.tailpipes = {};
-        d.hinges = {{"door", {0.8666f, 0.6f, 0.7171f}, {0.1455f, -0.9701f, -0.194f}, 62.0f}, {"hood", {0.0f, 0.8385f, 0.8597f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8363f, -1.8716f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.35f, 0.825f, 0.1f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.8666f, 0.6f, 0.7171f}, {-0.0782f, -0.9776f, -0.1955f}, 62.0f}, {"hood", {0.0f, 0.8385f, 0.8597f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8363f, -1.8716f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.35f, 0.825f, 0.1f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1400.0f; d.physics.engineTorque = 149.0f; d.physics.idleRpm = 0.0f; d.physics.redlineRpm = 13000.0f; d.physics.shiftUpRpm = 12600.0f; d.physics.shiftDownRpm = 100.0f;
         d.physics.finalDrive = 10.95f; d.physics.gearRatios = {1.0f}; d.physics.drive = DriveLayout::FrontWheel; d.sound = EngineSound::Electric; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.42f; d.physics.centerOfMassForward = 0.12f; d.physics.frontSpringHz = 1.45f; d.physics.rearSpringHz = 1.45f; d.physics.brakeTorque = 2000.0f;
@@ -565,13 +565,13 @@
         d.style = BodyStyle::SUV; d.twoDoors = false; d.convertible = false; d.bed = false;
         d.length = 4.62f; d.width = 1.84f; d.roofHeight = 1.7f; d.frontOverhang = 0.86f; d.wheelbase = 2.86f;
         d.wheelRadius = 0.32f; d.tyreWidth = 0.195f; d.rimRadius = 0.191f; d.frontTrack = 1.56f; d.rearTrack = 1.44f; d.rearWheelRadius = 0.32f;
-        d.clearance = 0.14f; d.bumperFront = 0.2452f; d.bumperRear = 0.2705f; d.beltFront = 0.9302f; d.beltRear = 1.0f;
-        d.noseHeight = 0.7113f; d.cowlHeight = 0.9516f; d.deckHeight = 1.02f; d.tailHeight = 1.02f;
-        d.windshieldBase = 0.8f; d.roofFront = 1.8f; d.roofBack = 3.7f; d.backlightBase = 4.56f; d.tumblehome = 0.95f;
+        d.clearance = 0.14f; d.bumperFront = 0.2452f; d.bumperRear = 0.2705f; d.beltFront = 0.8796f; d.beltRear = 1.0f;
+        d.noseHeight = 0.7113f; d.cowlHeight = 0.9005f; d.deckHeight = 1.02f; d.tailHeight = 1.02f;
+        d.windshieldBase = 0.58f; d.roofFront = 1.6f; d.roofBack = 3.7f; d.backlightBase = 4.56f; d.tumblehome = 0.95f;
         d.paints = {glm::vec3(0.7216f, 0.7412f, 0.7608f), glm::vec3(0.0549f, 0.0549f, 0.0627f), glm::vec3(0.9529f, 0.9529f, 0.9451f), glm::vec3(0.1059f, 0.2275f, 0.3608f), glm::vec3(0.1843f, 0.3098f, 0.2275f), glm::vec3(0.4902f, 0.0941f, 0.1255f), glm::vec3(0.6549f, 0.6706f, 0.6863f), glm::vec3(0.3529f, 0.3725f, 0.4f), glm::vec3(0.7843f, 0.7059f, 0.5412f)}; d.metallicShare = 1.0f;
         d.driverHips = {0.38f, 0.52f, -0.05f}; d.rearSeatZ = -0.75f; d.hasRearSeat = true;
         d.tailpipes = {};
-        d.hinges = {{"door_front", {0.9415f, 0.6f, 1.2226f}, {0.1285f, -0.9917f, -0.0f}, 62.0f}, {"door_rear", {0.8991f, 0.6f, -1.25f}, {0.0f, -1.0f, 0.0f}, 0.0f, {0.13f, 0.0f, -1.122f}}, {"hood", {0.0f, 0.9193f, 1.4737f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"steering", {0.38f, 0.98f, 0.3f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door_front", {0.9415f, 0.6f, 1.2269f}, {0.0f, -1.0f, 0.0f}, 62.0f}, {"door_rear", {0.8991f, 0.6f, -1.25f}, {0.0f, -1.0f, 0.0f}, 0.0f, {0.13f, 0.0f, -1.122f}}, {"hood", {0.0f, 0.8691f, 1.6924f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"steering", {0.38f, 0.98f, 0.3f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1900.0f; d.physics.engineTorque = 260.0f; d.physics.idleRpm = 0.0f; d.physics.redlineRpm = 11000.0f; d.physics.shiftUpRpm = 10600.0f; d.physics.shiftDownRpm = 100.0f;
         d.physics.finalDrive = 8.8f; d.physics.gearRatios = {1.0f}; d.physics.drive = DriveLayout::FrontWheel; d.sound = EngineSound::Electric; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.58f; d.physics.centerOfMassForward = 0.1f; d.physics.frontSpringHz = 1.4f; d.physics.rearSpringHz = 1.5f; d.physics.brakeTorque = 2400.0f;
@@ -591,7 +591,7 @@
         d.paints = {glm::vec3(0.102f, 0.2f, 0.3216f), glm::vec3(0.0431f, 0.0431f, 0.0471f), glm::vec3(0.9647f, 0.9647f, 0.9569f), glm::vec3(0.7216f, 0.7373f, 0.7529f), glm::vec3(0.2902f, 0.3137f, 0.3451f), glm::vec3(0.1647f, 0.2431f, 0.3373f), glm::vec3(0.5412f, 0.102f, 0.1176f), glm::vec3(0.3373f, 0.3765f, 0.4196f), glm::vec3(0.8078f, 0.8275f, 0.8392f)}; d.metallicShare = 1.0f;
         d.driverHips = {0.38f, 0.4f, -0.3f}; d.rearSeatZ = -1.28f; d.hasRearSeat = true;
         d.tailpipes = {};
-        d.hinges = {{"door_front", {0.984f, 0.6f, 1.1017f}, {-0.0741f, -0.9259f, 0.3704f}, 62.0f}, {"door_rear", {0.9833f, 0.6f, -0.5583f}, {0.2683f, -0.8944f, 0.3578f}, 62.0f}, {"hood", {0.0f, 0.8156f, 0.9685f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8736f, -2.0727f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.38f, 0.86f, 0.06f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door_front", {0.984f, 0.6f, 1.1017f}, {0.1455f, -0.9701f, 0.194f}, 62.0f}, {"door_rear", {0.9833f, 0.6f, -0.5583f}, {0.2822f, -0.9407f, 0.1881f}, 62.0f}, {"hood", {0.0f, 0.8156f, 0.9685f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.8736f, -2.0727f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.38f, 0.86f, 0.06f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 2150.0f; d.physics.engineTorque = 720.0f; d.physics.idleRpm = 0.0f; d.physics.redlineRpm = 16000.0f; d.physics.shiftUpRpm = 15500.0f; d.physics.shiftDownRpm = 100.0f;
         d.physics.finalDrive = 9.1f; d.physics.gearRatios = {1.0f}; d.physics.drive = DriveLayout::AllWheel; d.sound = EngineSound::Electric; d.cylinders = 4;
         d.physics.centerOfMassHeight = 0.46f; d.physics.centerOfMassForward = 0.0f; d.physics.frontSpringHz = 1.7f; d.physics.rearSpringHz = 1.75f; d.physics.brakeTorque = 3600.0f;
@@ -671,7 +671,7 @@
         d.paints = {glm::vec3(0.502f, 0.502f, 0.502f)}; d.metallicShare = 0.0f;
         d.driverHips = {0.32f, 0.335f, -0.16f}; d.rearSeatZ = 0.0f; d.hasRearSeat = false;
         d.tailpipes = {glm::vec3(0.3f, 0.24f, -1.96f), glm::vec3(-0.3f, 0.24f, -1.96f)};
-        d.hinges = {{"door", {0.8634f, 0.6f, 0.4238f}, {0.1379f, -0.9196f, 0.3678f}, 62.0f}, {"hood", {0.0f, 0.6763f, 0.2692f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"steering", {0.32f, 0.6f, 0.02f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.8634f, 0.6f, 0.4318f}, {0.0439f, -0.999f, -0.0f}, 62.0f}, {"hood", {0.0f, 0.6763f, 0.2692f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"steering", {0.32f, 0.6f, 0.02f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1150.0f; d.physics.engineTorque = 720.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 8800.0f; d.physics.shiftUpRpm = 8300.0f; d.physics.shiftDownRpm = 5000.0f;
         d.physics.finalDrive = 3.2f; d.physics.gearRatios = {3.08f, 2.19f, 1.68f, 1.35f, 1.12f, 0.96f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 12;
         d.physics.centerOfMassHeight = 0.36f; d.physics.centerOfMassForward = -0.14f; d.physics.frontSpringHz = 2.6f; d.physics.rearSpringHz = 2.7f; d.physics.brakeTorque = 4200.0f;
@@ -791,7 +791,7 @@
         d.paints = {glm::vec3(0.502f, 0.502f, 0.502f), glm::vec3(0.0471f, 0.0471f, 0.051f), glm::vec3(0.9608f, 0.9608f, 0.9529f), glm::vec3(0.6235f, 0.6431f, 0.6588f), glm::vec3(0.2353f, 0.2549f, 0.2824f), glm::vec3(0.1137f, 0.1843f, 0.2902f), glm::vec3(0.4314f, 0.0784f, 0.0863f), glm::vec3(0.851f, 0.8392f, 0.8f), glm::vec3(0.1686f, 0.1686f, 0.1804f)}; d.metallicShare = 0.0f;
         d.driverHips = {0.38f, 0.44f, -0.3f}; d.rearSeatZ = -1.0f; d.hasRearSeat = true;
         d.tailpipes = {glm::vec3(0.48f, 0.24f, -2.5f), glm::vec3(-0.48f, 0.24f, -2.5f)};
-        d.hinges = {{"door", {0.9597f, 0.6f, 0.6421f}, {-0.0782f, -0.9776f, -0.1955f}, 62.0f}, {"hood", {0.0f, 0.9471f, 0.7484f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.9517f, -1.5347f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.38f, 0.9f, 0.0f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
+        d.hinges = {{"door", {0.9597f, 0.6f, 0.6421f}, {0.0316f, -0.9995f, -0.0f}, 62.0f}, {"hood", {0.0f, 0.9471f, 0.7484f}, {-1.0f, 0.0f, 0.0f}, 52.0f}, {"trunk", {0.0f, 0.9517f, -1.5347f}, {1.0f, 0.0f, 0.0f}, 70.0f}, {"steering", {0.38f, 0.9f, 0.0f}, {0.0f, 0.5f, -0.866f}, 170.0f}};
         d.physics.mass = 1720.0f; d.physics.engineTorque = 529.0f; d.physics.idleRpm = 700.0f; d.physics.redlineRpm = 6000.0f; d.physics.shiftUpRpm = 5600.0f; d.physics.shiftDownRpm = 2400.0f;
         d.physics.finalDrive = 3.55f; d.physics.gearRatios = {3.66f, 2.43f, 1.69f, 1.32f, 1.0f, 0.65f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.52f; d.physics.centerOfMassForward = 0.06f; d.physics.frontSpringHz = 1.7f; d.physics.rearSpringHz = 1.75f; d.physics.brakeTorque = 3200.0f;
