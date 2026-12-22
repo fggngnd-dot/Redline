@@ -93,6 +93,7 @@ add_library(RedlineGame STATIC
     src/states/StateAtlas.cpp
     src/states/StateAtlas.h
     src/states/StateGround.cpp
+    src/states/StateStash.cpp
     src/states/StateGround.h
     src/coast/CoastFeatures.cpp
     src/coast/CoastHouses.cpp

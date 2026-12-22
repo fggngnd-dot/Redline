@@ -13,11 +13,20 @@
 //   * the ground is natural: no steps between neighbouring height samples
 //     except on the bluffs, and each state looks like itself (Misery's
 //     plateau stands high, Mittengan's mitten stays low, its dunes tall);
-//   * Kaskaw is untouched by any of it.
+//   * Kaskaw is untouched by any of it;
+//   * saving and loading across states: a save made in Misery names Misery
+//     and loads Teo back there, older saves load into Kaskaw, and the homes
+//     he owns in Kaskaw come back when he returns, while the cash he
+//     carries is never counted twice.
 //
 // Run RedlineStateChecks; it prints what happened and returns non-zero if any check failed.
 
+#include "Simulation.h"
 #include "World.h"
+#include "places/PlaceSystem.h"
+#include "states/StateStash.h"
+#include "story/SaveGame.h"
+#include "story/StoryState.h"
 #include "states/StateAtlas.h"
 #include "states/StateGround.h"
 
@@ -25,6 +34,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
@@ -64,6 +77,32 @@ std::shared_ptr<World> build(State s, double* seconds)
     auto w = std::make_shared<World>(ws);
     *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     return w;
+}
+
+int countLines(const std::vector<std::string>& lines, const char* prefix)
+{
+    int n = 0;
+    for (const std::string& l : lines)
+        n += l.rfind(prefix, 0) == 0;
+    return n;
+}
+
+std::vector<std::string> placeLines(const PlaceSystem& p)
+{
+    std::ostringstream f;
+    p.writeLines(f);
+    std::vector<std::string> out;
+    std::istringstream in(f.str());
+    for (std::string l; std::getline(in, l);)
+        out.push_back(l);
+    return out;
+}
+
+void stepFor(Simulation& sim, int frames)
+{
+    const SimInput none{};
+    for (int i = 0; i < frames; ++i)
+        sim.update(none, 1.0f / 60.0f);
 }
 
 } // namespace
@@ -206,6 +245,105 @@ int main()
                     check(w->island().heightAt(l) < kWaterLevel - 5.0f, std::string("deep water at the swap, seen from ") + std::string(states::info(w->state()).name),
                           w->island().heightAt(l));
                 }
+    }
+
+    std::printf("Saving and loading across states\n");
+    {
+        namespace fs = std::filesystem;
+        using namespace story;
+        const fs::path dir = fs::temp_directory_path() / "redline-state-save-checks";
+        fs::remove_all(dir);
+#if defined(_WIN32)
+        _putenv_s("REDLINE_SAVE_DIR", dir.string().c_str());
+#else
+        setenv("REDLINE_SAVE_DIR", dir.string().c_str(), 1);
+#endif
+        // Kaskaw: every home his, some cash on him.
+        Simulation sim(kaskaw);
+        sim.city().scheduledRuns = false;
+        sim.fight().ambient = false;
+        auto places = std::make_unique<PlaceSystem>(*kaskaw);
+        places->ownAllHomes();
+        places->addCash(4321);
+        const int cash = places->cash();
+        const int homes = countLines(placeLines(*places), "home ");
+        check(homes > 0, "Kaskaw homes owned before setting off", homes);
+        stepFor(sim, 10);
+
+        // Off to Misery, the way the game crosses: Kaskaw's lines kept, then the new state's places.
+        states::StateStash stash;
+        {
+            std::ostringstream f;
+            places->writeLines(f);
+            stash.keep(State::Kaskaw, f.str());
+        }
+        check(stash.lineCount(State::Kaskaw) > 0 && countLines(stash.take(State::Misery), "") == 0,
+              "Kaskaw's lines kept, nothing for Misery", double(stash.lineCount(State::Kaskaw)));
+        bool cashKept = false;
+        for (const std::string& l : stash.saveLines())
+            cashKept = cashKept || l.find(" cash ") != std::string::npos;
+        check(!cashKept, "the cash he carries isn't kept with the state", 0.0);
+        sim.enterState(misery, states::info(State::Misery).centre);
+        places = std::make_unique<PlaceSystem>(*misery);
+        places->addCash(cash - places->cash());
+        const glm::vec2 spot = misery->settlements().front().centre;
+        sim.dropPlayerAt(spot.x, spot.y, 0.0f);
+        stepFor(sim, 120); // (the simulation runs in the new state: nothing falls over)
+        const glm::vec3 saved = sim.player().feet();
+        check(misery->island().heightAt({saved.x, saved.z}) > kWaterLevel, "Teo standing on Misery's ground", saved.y);
+
+        StoryState story;
+        story.set("done.out", 1);
+        SaveExtras extras;
+        extras.place = "St. Lose";
+        extras.state = std::string(states::info(State::Misery).key);
+        extras.elsewhere = stash.saveLines();
+        check(writeSave(slotPath(3), sim, *places, story, extras), "saved in Misery", 0.0);
+        check(readStateKey(slotPath(3)) == "misery", "the save says Misery", 0.0);
+        check(readStateKey(slotPath(5)).empty(), "an empty slot names no state", 0.0);
+        {
+            // A save from before there were states: Kaskaw.
+            std::ifstream in(slotPath(3));
+            std::ofstream out(slotPath(4));
+            for (std::string l; std::getline(in, l);)
+                if (l.rfind("state ", 0) != 0 && l.rfind("elsewhere ", 0) != 0)
+                    out << l << "\n";
+        }
+        check(readStateKey(slotPath(4)) == "kaskaw", "an older save loads into Kaskaw", 0.0);
+
+        // A new session: the game starts in Kaskaw, sees the save is Misery's, crosses, then loads.
+        Simulation fresh(kaskaw);
+        fresh.city().scheduledRuns = false;
+        fresh.fight().ambient = false;
+        auto freshPlaces = std::make_unique<PlaceSystem>(*kaskaw);
+        const auto key = states::fromKey(readStateKey(slotPath(3)));
+        check(key && *key == State::Misery, "loading picks Misery first", 0.0);
+        fresh.enterState(misery, states::info(State::Misery).centre);
+        freshPlaces = std::make_unique<PlaceSystem>(*misery);
+        StoryState backStory;
+        SaveExtras back;
+        check(readSave(slotPath(3), fresh, *freshPlaces, backStory, back), "the Misery save loads", 0.0);
+        const float off = glm::distance(glm::vec2(fresh.player().feet().x, fresh.player().feet().z), glm::vec2(saved.x, saved.z));
+        check(off < 3.0f, "Teo back where he saved in Misery (m off)", off);
+        check(freshPlaces->cash() == cash, "his cash back, once", freshPlaces->cash());
+        check(back.state == "misery" && backStory.get("done.out") == 1, "the state and the story back", 0.0);
+        states::StateStash backStash;
+        backStash.readSaveLines(back.elsewhere, State::Misery);
+        check(backStash.lineCount(State::Kaskaw) == stash.lineCount(State::Kaskaw) && !backStash.has(State::Misery),
+              "Kaskaw's kept lines back, line for line", double(backStash.lineCount(State::Kaskaw)));
+        stepFor(fresh, 60);
+
+        // Home again: Kaskaw's homes are his.
+        fresh.enterState(kaskaw, states::info(State::Kaskaw).centre);
+        const int carried = freshPlaces->cash();
+        freshPlaces = std::make_unique<PlaceSystem>(*kaskaw);
+        freshPlaces->addCash(carried - freshPlaces->cash());
+        for (const std::string& l : backStash.take(State::Kaskaw))
+            freshPlaces->readLine(l);
+        check(countLines(placeLines(*freshPlaces), "home ") == homes, "every Kaskaw home his again", countLines(placeLines(*freshPlaces), "home "));
+        check(freshPlaces->cash() == cash, "and the same cash", freshPlaces->cash());
+        stepFor(fresh, 60);
+        fs::remove_all(dir);
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All state checks passed");

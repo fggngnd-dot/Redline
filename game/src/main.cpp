@@ -116,6 +116,7 @@
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
+#include "states/StateStash.h"
 #include "roads/RoadNetwork.h"
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
@@ -2861,7 +2862,7 @@ int run(int argc, char** argv, bool timeTravel)
     // The island state Teo is in (states/StateAtlas.h), and the places' save lines (homes, their
     // furniture and cars) of the states he isn't in, kept while he's away and written in every save.
     sandbox::states::State inState = world.world->state();
-    std::map<sandbox::states::State, std::vector<std::string>> stateStash;
+    sandbox::states::StateStash stateStash;
     bool crossing = false; // swapping states: the places come from the stash, not the save file
     auto makePlaces = [&] {
         if (places)
@@ -2983,9 +2984,7 @@ int run(int argc, char** argv, bool timeTravel)
         e.place = placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
         e.progress = storyProgress();
         e.state = std::string(sandbox::states::info(inState).key);
-        for (const auto& [st, lines] : stateStash)
-            for (const std::string& l : lines)
-                e.elsewhere.push_back(std::string(sandbox::states::info(st).key) + " " + l);
+        e.elsewhere = stateStash.saveLines();
         return e;
     };
     auto saveToSlot = [&](int slot) {
@@ -3479,21 +3478,14 @@ int run(int argc, char** argv, bool timeTravel)
         sim.memorials().save(f);
         sim.encounters().save(f);
         sim.life().changes().save(f);
-        std::vector<std::string>& lines = stateStash[inState];
-        lines.clear();
-        std::istringstream in(f.str());
-        for (std::string l; std::getline(in, l);)
-            if (!l.empty() && l.rfind("cash ", 0) != 0)
-                lines.push_back(l);
+        stateStash.keep(inState, f.str());
     };
     auto unstashState = [&] {
-        const auto it = stateStash.find(inState);
-        if (it == stateStash.end())
+        if (!stateStash.has(inState))
             return;
-        for (const std::string& l : it->second)
+        for (const std::string& l : stateStash.take(inState))
             if (!places->readLine(l) && places->loadExtra)
                 places->loadExtra(l);
-        stateStash.erase(it);
         sim.applyConstructionLots();
     };
     // Puts the game in state `next`: everything Teo has on him carries over; `d` moves a point from
@@ -3670,16 +3662,8 @@ int run(int argc, char** argv, bool timeTravel)
         sandbox::story::SaveExtras e;
         if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
             return false;
-        if (!tt) {
-            stateStash.clear();
-            for (const std::string& l : e.elsewhere) {
-                const size_t sp = l.find(' ');
-                if (sp == std::string::npos)
-                    continue;
-                if (const auto st = sandbox::states::fromKey(l.substr(0, sp)); st && *st != inState)
-                    stateStash[*st].push_back(l.substr(sp + 1));
-            }
-        }
+        if (!tt)
+            stateStash.readSaveLines(e.elsewhere, inState);
         sim.applyConstructionLots();
         if (tt)
             tt->placeCar(sim, sim.player().feet());
