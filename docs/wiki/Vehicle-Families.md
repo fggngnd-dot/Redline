@@ -158,7 +158,7 @@ One-off makers (a single car each): Lincolnshire (Ghost, 1966), Checkered Motors
 Pullmine Car Co. (Parlor, 1926), Pemberton Motor Company (Bespoke, 2019).
 
 ### Aeon (USA, 1985): one car, hidden
-**Hourglass**: the time car. Not on sale, not in traffic.
+**One** (AEON): the time car of Redline Time Travel (tools/cars/aeon). Not on sale, not in traffic.
 
 ### Work, city and army makes
 These mostly build one kind of vehicle. Their cues stay on every model they make:

@@ -1040,8 +1040,6 @@ Options parseOptions(int argc, char** argv)
             o.scissorDoors = true;
         } else if (!std::strcmp(argv[i], "--occupied-car") && i + 1 < argc) {
             o.occupiedCar = int(std::strtol(argv[++i], nullptr, 10));
-            if (!std::strcmp(argv[i], "time"))
-                o.occupiedCar = sandbox::findCarModel("Aeon Hourglass"); // the hidden time car
         } else if (!std::strcmp(argv[i], "--semi") && i + 1 < argc) {
             // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
             o.semi = int(std::strtol(argv[++i], nullptr, 10));

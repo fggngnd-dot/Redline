@@ -2,7 +2,7 @@
 """Checks that every car's wheels fit their arches, the way the game moves them.
 
     python3 tools/cars/check_wheels.py            # every car with a pack
-    python3 tools/cars/check_wheels.py aeon-hourglass
+    python3 tools/cars/check_wheels.py aeon
 
 Each tyre is a solid cylinder (the design's radius and width, at its track and axle) and is
 swept through every pose the game can give it: steered to full lock both ways, pushed up to
@@ -11,7 +11,9 @@ ends up inside the tyre is a clip: the deepest one must stay under CLIP_MM. At r
 top must also stay tucked under its fender: the outer face may stand no more than PROUD_MM
 past the arch lip above it (the lip is the body's widest point over the top 60 degrees of the
 tyre). Wheel sizes, travel, springs and lock come from tools/cars/designs/<slug>.json (the
-game writes them: RedlineSandbox --export-car-designs) or tools/cars/timecar/. Needs only numpy.
+game writes them: RedlineSandbox --export-car-designs) or, for a car built with its own wheels
+(the time travel game's AEON), the measurements its build wrote (assets/cars/<slug>/<slug>.json).
+Needs only numpy.
 """
 import json
 import math
@@ -30,17 +32,31 @@ PROUD_MM = 8.0
 # The game's defaults (redline::physics::VehicleSettings) and its suspension set-up (Vehicle.cpp).
 DEFAULT_TRAVEL, DEFAULT_LOCK, DEFAULT_HZ = 0.24, 34.0, 1.5
 MIN_LENGTH = 0.06
+# Cars built with their own wheels: the measurements come from the build's JSON, the ride from
+# the game's catalogue entry (CarModels.cpp).
+BUILT = {
+    "aeon": dict(suspensionTravel=0.14, frontSpringHz=2.3, rearSpringHz=2.4, maxSteerDegrees=30.0),
+}
 
 
 def designs():
     out = {}
-    for folder in (os.path.join(HERE, "designs"), os.path.join(HERE, "timecar")):
-        for name in sorted(os.listdir(folder)):
-            if name.endswith(".json"):
-                with open(os.path.join(folder, name)) as f:
-                    d = json.load(f)
-                if "frontAxleZ" in d:
-                    out[d["slug"]] = d
+    folder = os.path.join(HERE, "designs")
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".json"):
+            with open(os.path.join(folder, name)) as f:
+                d = json.load(f)
+            if "frontAxleZ" in d:
+                out[d["slug"]] = d
+    for slug, ride in BUILT.items():
+        path = os.path.join(REPO, "assets", "cars", slug, slug + ".json")
+        if os.path.exists(path):
+            with open(path) as f:
+                j = json.load(f)
+            out[slug] = dict(ride, slug=slug, frontAxleZ=j["frontAxleZ"], rearAxleZ=j["rearAxleZ"],
+                             frontTrack=j["frontTrack"], rearTrack=j["rearTrack"],
+                             wheelRadius=j["frontWheelRadius"], rearWheelRadius=j["rearWheelRadius"],
+                             tyreWidth=j["frontTyreWidth"], rearTyreWidth=j["rearTyreWidth"])
     return out
 
 

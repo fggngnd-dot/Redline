@@ -988,65 +988,6 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 6;
         list.push_back(d);
     }
-    // ---- Secrets (hidden: never in traffic, shops, jobs or collections) ----
-    { // The Aeon Hourglass: the time car (vehicles/TimeCar.h). A wedge two-seater, white upper
-      // skin over a dark lower body, a split canopy on a spine with gullwing halves, an
-      // hourglass device behind the seats. Its body is vvslov's own Blender build reworked into
-      // Redline's lines (tools/cars/timecar/import_time_car.py): 4.71 x 2.16 x 1.07 m, 2.76 m
-      // wheelbase, 700/756 mm tyres (one size here: the game's wheels share a radius).
-        CarDesign d;
-        d.make = "Aeon";
-        d.model = "Hourglass";
-        d.slug = "aeon-hourglass"; // its id for good (asset folder, saves), whatever it is called
-        d.hidden = true;
-        d.gullwing = true;
-        d.style = BodyStyle::Coupe;
-        // Wheels where the body's arches are (measured off the model: axles 1,485 mm ahead of and
-        // 1,275 mm behind its middle; the length here runs bumper to bumper about it), staggered
-        // like the document's (700 x 265 mm on 22 in fronts, 756 x 315 mm on 23 in rears). Its
-        // 1,850 / 1,810 mm tracks put the tyres 41 mm past the fender lips, a show car's stance:
-        // here they tuck under them (tools/cars/check_wheels.py; the tubs open round full lock and bump).
-        d.length = 4.71f; d.width = 2.156f; d.frontOverhang = 0.87f; d.wheelbase = 2.76f;
-        d.wheelRadius = 0.35f; d.rimRadius = 0.279f; d.tyreWidth = 0.265f; d.frontTrack = 1.765f; d.rearTrack = 1.745f;
-        d.rearWheelRadius = 0.378f; d.rearTyreWidth = 0.315f;
-        d.clearance = 0.096f; d.bumperFront = 0.09f; d.bumperRear = 0.16f; // the document's 66 mm, raised 30 mm (import_time_car.py RIDE_LIFT)
-        d.beltFront = 0.72f; d.beltRear = 0.80f; d.noseHeight = 0.48f; d.cowlHeight = 0.70f;
-        d.deckHeight = 0.92f; d.tailHeight = 0.84f; d.roofHeight = 1.065f;
-        d.windshieldBase = 1.25f; d.roofFront = 2.05f; d.roofBack = 2.55f; d.backlightBase = 3.90f;
-        d.tumblehome = 0.55f; d.planRoundness = 5.5f; d.noseRake = 0.32f; d.tailRake = 0.05f;
-        d.twoDoors = true;
-        d.grille = false;
-        d.spokes = 12;
-        d.rimColor = {0.62f, 0.63f, 0.66f};
-        d.rimRoughness = 0.2f;
-        d.redCalipers = false;
-        d.paints = {{0.92f, 0.92f, 0.91f}};
-        d.metallicShare = 0.0f;
-        d.physics.mass = 1690.0f;
-        d.physics.drive = DriveLayout::AllWheel;
-        d.physics.engineTorque = 1100.0f;     // motors at every wheel off the Stirling packs
-        d.physics.idleRpm = 300.0f;
-        d.physics.redlineRpm = 16000.0f;
-        d.physics.gearRatios = {1.0f};        // one speed
-        d.physics.finalDrive = 8.5f;
-        d.physics.shiftUpRpm = 17000.0f;
-        d.physics.shiftDownRpm = 100.0f;
-        d.physics.centerOfMassHeight = 0.36f;
-        d.physics.centerOfMassForward = -0.15f;
-        d.physics.frontGrip = 1.2f;
-        d.physics.rearGrip = 1.24f;
-        d.physics.frontalArea = 1.95f;
-        d.physics.dragCoefficient = 0.30f;
-        d.physics.suspensionTravel = 0.067f;  // short, stiff travel (35 mm of bump, what its wheel tubs clear): it rides on its hover rams
-        d.physics.frontSpringHz = 2.8f;
-        d.physics.rearSpringHz = 2.9f;
-        d.physics.antiRollStiffness = 42000.0f;
-        d.physics.brakeTorque = 4800.0f;
-        d.physics.maxSteerDegrees = 30.0f;
-        d.sound = EngineSound::Electric;
-        d.cylinders = 0;
-        list.push_back(d);
-    }
     if (g_timeCar) {
         // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
         // (4.67 x 2.18 x 1.03 m, 22 and 23 inch wheels), with a time machine and a reactor behind the
