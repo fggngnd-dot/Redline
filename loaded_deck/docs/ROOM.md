@@ -16,21 +16,6 @@ bell. Ashore, a soaked suit keeps you off the launch.
 | `src/tokyo/Outfitters.h` | The bathhouse in Tsukiji and the pawnshop in Shimbashi |
 | `tests/RoomChecks.cpp` | `LoadedDeckRoomChecks`: no window, no graphics card |
 
-## Putting it aboard
-
-`room-wiring.patch`, next to this file, is everything outside the files above and `CMakeLists.txt`:
-
-    git apply --3way loaded_deck/docs/room-wiring.patch
-
-`Aboard.cpp` has to call `Company::update` where it called `step`, so **this branch doesn't build
-until the patch is in**. Delete the patch once it is. What it does:
-
-- `People.h`, `People.cpp`: a person can turn and bow the head, move the arms over a stance, and report
-  where the right hand is, for the waitress's glass. Anyone who doesn't set these is drawn as before.
-- `Aboard.h`, `Aboard.cpp`: feeds the company your place and table, draws its prompts, sways the pointer
-  when you're drunk, and lets you look round the room from your seat while Q is held.
-- `main.cpp`: the two shops, the wet suit, the launch turning you away, and the picture options below.
-
 ## Keys
 
 | Key | Where | What |
