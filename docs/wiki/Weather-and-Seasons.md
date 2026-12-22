@@ -18,6 +18,15 @@
 - **Sound** from real recordings: rain by surface, on the car roof and at the window, storm wind,
   thunder arriving late by the distance.
 - Regional sky and haze, volumetric clouds and the northern lights.
+- **Clouds you can fly through** (`weather/CloudSky.h`, `engine/src/Clouds.cpp`): fair-weather heaps of
+  different heights with their own bases, decks, storm towers and cirrus, all real volumes. Some
+  sunsets lay heavy low banks round the island. Inside a cloud, its outer part opens into clear
+  rooms between dark and bright walls, and its heart is a white-out. Water beads on the lens (or
+  windscreen) and streaks back at speed, the air buffets you, and the world below goes dull under
+  the rush of air. Night clouds take the moon's light by its phase and height.
+- Cloud screenshot flags: `--clouds C`, `--cirrus A`, `--cloud-banks A` (evening banks),
+  `--into-cloud` (camera into the nearest cloud's edge), `--cloud-flight 0|1|2` (on a straight flight
+  through a big cloud: entering, deep inside, breaking out), `--lens-water A [S]` (water on the lens).
 
 ## Seasons
 
