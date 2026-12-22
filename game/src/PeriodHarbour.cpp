@@ -142,30 +142,76 @@ void yardThing(MeshBuilder& mb, const HarbourYardThing& y)
         }
         mb.box({-1.2f, 0.0f, h.z - 0.02f}, {1.2f, 2.2f, h.z + 0.04f}, wall * 0.55f, Material::Plain); // the doors
     } else {
-        const glm::vec3 pine{0.62f, 0.5f, 0.34f}, grey{0.42f, 0.4f, 0.36f};
+        // Sawn boards piled in courses, sticks laid across between them so the air gets through; each
+        // course its own length and colour, the board ends showing at both ends (paler, end grain), the
+        // top courses stepped in where the pile is being taken down.
+        const glm::vec3 pine{0.62f, 0.5f, 0.34f}, grey{0.42f, 0.4f, 0.36f}, endGrain{0.7f, 0.6f, 0.44f};
         const float weather = r.range(0.0f, 1.0f);
-        float y0 = 0.0f;
         mb.box({-h.x, 0.0f, -h.z}, {h.x, 0.25f, h.z}, glm::vec3(0.18f, 0.15f, 0.12f), Material::Plain); // the skids
-        y0 = 0.25f;
-        while (y0 < h.y * 2.0f) {
-            const float course = r.range(0.16f, 0.24f);
+        float y0 = 0.25f, wx = h.x;
+        const float top = h.y * 2.0f;
+        while (y0 < top) {
+            const float board = r.range(0.05f, 0.08f);
+            const int rows = int(r.range(2.0f, 4.0f)); // two or three boards thick
+            const float course = board * float(rows);
             const glm::vec3 c = glm::mix(pine, grey, std::clamp(weather + r.range(-0.15f, 0.15f), 0.0f, 1.0f)) * r.range(0.85f, 1.08f);
-            const float jag = r.range(-0.12f, 0.12f);
-            mb.box({-h.x + 0.04f, y0, -h.z + jag}, {h.x - 0.04f, y0 + course, h.z + jag + r.range(-0.2f, 0.2f)}, c, Material::Plain);
+            const float z0 = -h.z + r.range(-0.2f, 0.25f), z1 = h.z + r.range(-0.25f, 0.2f);
+            if (y0 > top * 0.7f && r.chance(0.35f))
+                wx = std::max(0.5f, wx - r.range(0.2f, 0.6f)); // stepped in at the top
+            mb.box({-wx + 0.02f, y0, z0 + 0.03f}, {wx - 0.02f, y0 + course, z1 - 0.03f}, c * 0.8f, Material::Plain);
+            // The board ends, each its own width, standing a little proud or short, a dark crack between.
+            for (const float end : {-1.0f, 1.0f}) {
+                const float ze = end < 0.0f ? z0 : z1;
+                for (int row = 0; row < rows; ++row)
+                for (float x = -wx + 0.02f; x < wx - 0.08f;) {
+                    const float bw = std::min(r.range(0.15f, 0.35f), wx - 0.02f - x);
+                    const float zz = ze + end * r.range(-0.02f, 0.06f);
+                    const glm::vec3 ec = glm::mix(glm::mix(endGrain, c, 0.45f), grey, std::clamp(weather * 0.8f + r.range(-0.1f, 0.2f), 0.0f, 1.0f)) *
+                                         r.range(0.82f, 1.0f);
+                    const float yb = y0 + float(row) * board;
+                    const glm::vec3 p0{x + 0.008f, yb + 0.005f, zz}, p1{x + bw - 0.008f, yb + board - 0.005f, zz};
+                    if (end > 0.0f)
+                        mb.quad({p0.x, p0.y, zz}, {p1.x, p0.y, zz}, {p1.x, p1.y, zz}, {p0.x, p1.y, zz}, ec, Material::Plain);
+                    else
+                        mb.quad({p1.x, p0.y, zz}, {p0.x, p0.y, zz}, {p0.x, p1.y, zz}, {p1.x, p1.y, zz}, ec, Material::Plain);
+                    if (std::abs(zz - ze) > 0.01f) // a board standing proud: its sides
+                        mb.box({p0.x, p0.y, std::min(zz, ze)}, {p1.x, p1.y, std::max(zz, ze)}, c, Material::Plain);
+                    x += bw;
+                }
+            }
             y0 += course;
-            for (const float z : {-h.z + 0.3f, 0.0f, h.z - 0.3f}) // the sticks
-                mb.box({-h.x, y0, z - 0.03f}, {h.x, y0 + 0.04f, z + 0.03f}, glm::vec3(0.28f, 0.22f, 0.15f), Material::Plain);
-            y0 += 0.04f;
+            for (const float z : {-h.z + 0.4f, 0.0f, h.z - 0.4f}) // the sticks
+                mb.box({-wx - 0.04f, y0, z - 0.03f}, {wx + 0.04f, y0 + 0.035f, z + 0.03f}, glm::vec3(0.28f, 0.22f, 0.15f), Material::Plain);
+            y0 += 0.035f;
         }
-        // A plank roof laid over the top to keep the rain off.
-        // (boards laid sloping, one end propped up, so the water runs off)
-        const glm::vec3 cover = glm::mix(pine, grey, 0.75f) * 0.62f;
-        const float lift = r.range(0.25f, 0.45f);
-        const glm::vec3 a{-h.x - 0.15f, y0 + 0.05f, -h.z - 0.3f}, b{h.x + 0.15f, y0 + 0.05f, -h.z - 0.3f}, c{h.x + 0.15f, y0 + 0.05f + lift, h.z + 0.3f},
-                        d{-h.x - 0.15f, y0 + 0.05f + lift, h.z + 0.3f};
-        mb.quad(a, d, c, b, cover, Material::Plain);
-        mb.quad(a, b, c, d, cover * 0.7f, Material::Plain);
-        mb.box({-h.x + 0.1f, y0, h.z - 0.3f}, {h.x - 0.1f, y0 + lift, h.z}, glm::vec3(0.28f, 0.22f, 0.15f), Material::Plain); // the prop
+        // Covered or not: loose planks laid sloping on props (the water runs off), gaps between them and the
+        // ends ragged; broad boards weighed down with a timber; or nothing, the top boards open to the sky.
+        const int lid = int(r.range(0.0f, 3.0f));
+        if (lid == 0) {
+            const float lift = r.range(0.25f, 0.45f);
+            for (float x = -wx - 0.15f; x < wx + 0.1f;) {
+                const float pw = r.range(0.2f, 0.32f);
+                const float za = -h.z - r.range(0.1f, 0.5f), zb = h.z + r.range(0.1f, 0.5f);
+                const glm::vec3 pc = glm::mix(pine, grey, 0.8f) * r.range(0.5f, 0.75f);
+                const float ya = y0 + 0.05f + lift * (za + h.z) / (2.0f * h.z), yb = y0 + 0.05f + lift * (zb + h.z) / (2.0f * h.z);
+                const glm::vec3 a{x, ya, za}, b2{x + pw - 0.03f, ya, za}, c2{x + pw - 0.03f, yb, zb}, d{x, yb, zb};
+                mb.quad(a, d, c2, b2, pc, Material::Plain);
+                mb.quad(a, b2, c2, d, pc * 0.7f, Material::Plain);
+                x += pw;
+            }
+            mb.box({-wx + 0.1f, y0, h.z - 0.3f}, {wx - 0.1f, y0 + lift, h.z}, glm::vec3(0.28f, 0.22f, 0.15f), Material::Plain); // the prop
+        } else if (lid == 1) {
+            mb.box({-wx - 0.1f, y0, -h.z - 0.15f}, {wx + 0.1f, y0 + 0.04f, h.z + 0.15f}, glm::mix(pine, grey, 0.9f) * 0.55f, Material::Plain);
+            for (const float z : {-h.z * 0.5f, h.z * 0.5f}) // timbers laid across to hold it down
+                mb.box({-wx - 0.2f, y0 + 0.04f, z - 0.1f}, {wx + 0.2f, y0 + 0.24f, z + 0.1f}, glm::vec3(0.3f, 0.24f, 0.17f), Material::Plain);
+        } else {
+            for (float x = -wx + 0.02f; x < wx - 0.08f;) { // the top course's boards, open
+                const float bw = std::min(r.range(0.12f, 0.3f), wx - 0.02f - x);
+                const glm::vec3 c = glm::mix(pine, grey, std::clamp(weather + r.range(-0.1f, 0.25f), 0.0f, 1.0f)) * r.range(0.8f, 1.05f);
+                mb.box({x + 0.01f, y0, -h.z + r.range(-0.15f, 0.2f)}, {x + bw - 0.01f, y0 + 0.05f, h.z + r.range(-0.2f, 0.15f)}, c, Material::Plain);
+                x += bw;
+            }
+        }
     }
     const glm::vec3 z(std::sin(y.yaw), 0, std::cos(y.yaw)), x(z.z, 0, -z.x);
     mb.transformFrom(first, glm::mat3(x, glm::vec3(0, 1, 0), z), {y.position.x, 0.0f, y.position.y});
