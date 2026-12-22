@@ -1,16 +1,16 @@
 diff --git a/loaded_deck/src/main.cpp b/loaded_deck/src/main.cpp
-index ff6986be..0f69275c 100644
+index 6178fd13..6ba994ee 100644
 --- a/loaded_deck/src/main.cpp
 +++ b/loaded_deck/src/main.cpp
-@@ -15,6 +15,7 @@
- #include "tokyo/Crowd.h"
+@@ -17,6 +17,7 @@
  #include "tokyo/Landmarks.h"
  #include "tokyo/Lender.h"
+ #include "tokyo/StreetMap.h"
 +#include "tokyo/StreetLife.h"
  #include "tokyo/Traffic.h"
  #include "tokyo/Wheel.h"
  
-@@ -135,6 +136,7 @@ int main(int argc, char** argv)
+@@ -145,6 +146,7 @@ int main(int argc, char** argv)
      deck::tokyo::Landmarks landmarks;
      if (!landmarks.load(textures))
          return 2;
@@ -18,18 +18,18 @@ index ff6986be..0f69275c 100644
      renderer.setTextures(textures.build(uint32_t(opt.textures)));
      kit.upload();
      streetKit.upload();
-@@ -171,6 +173,10 @@ int main(int argc, char** argv)
-     deck::tokyo::Traffic traffic(city, network, physics, 7);
-     deck::tokyo::Crowd crowd(city, network, 24);
-     deck::tokyo::Wheel wheel(garage, physics);
+@@ -184,6 +186,10 @@ int main(int argc, char** argv)
+     const deck::tokyo::StreetMap map(city);
+     bool mapOpen = false;
+     float mapZoom = 0.0f;
 +    deck::tokyo::StreetLife street(city, network, 64);
 +    if (!street.load())
 +        return 2;
 +    street.upload();
      const glm::vec3 van = traffic.yourVan(opt.at);
-     wheel.test = opt.gas;
-     if (opt.drive)
-@@ -202,8 +208,9 @@ int main(int argc, char** argv)
+     if (opt.shot.empty() || opt.begin) { // the night begins on the pavement, a few steps in front of it
+         const glm::quat q = traffic.van()->turn;
+@@ -225,8 +231,9 @@ int main(int argc, char** argv)
      // When the last launch goes: the wind decides, so it differs from night to night.
      deck::Timetable table;
      float lastBoat = 26.0f;
@@ -41,7 +41,7 @@ index ff6986be..0f69275c 100644
          const int last = tonight.last("launch_out");
          lastBoat = last >= 0 ? tonight.entries()[size_t(last)].start : 0.0f;
      } else
-@@ -283,6 +290,8 @@ int main(int argc, char** argv)
+@@ -317,6 +324,8 @@ int main(int argc, char** argv)
              if (over && !paused) { // the same night, from the top
                  night = deck::Night(uint64_t(std::time(nullptr)));
                  hour = opt.hour;
@@ -50,7 +50,7 @@ index ff6986be..0f69275c 100644
                  aboard = over = false;
                  ship.setBallast(0.0f);
                  if (wheel.driving())
-@@ -354,8 +363,12 @@ int main(int argc, char** argv)
+@@ -390,8 +399,12 @@ int main(int argc, char** argv)
                  inTheWay.push_back({{feet.x, feet.z}, {v.x, v.z}, atWheel ? wheel.size() + 0.3f : 0.35f});
                  for (const glm::vec2& p : crowd.inTheRoad())
                      inTheWay.push_back({p});
@@ -63,7 +63,7 @@ index ff6986be..0f69275c 100644
                  if (atWheel)
                      wheel.drive(dt, window, env.wetness);
                  else {
-@@ -404,6 +417,10 @@ int main(int argc, char** argv)
+@@ -440,6 +453,10 @@ int main(int argc, char** argv)
                          walker.park(feet);
                          hint.clear();
                      }
@@ -74,7 +74,7 @@ index ff6986be..0f69275c 100644
                  }
              }
          }
-@@ -422,6 +439,7 @@ int main(int argc, char** argv)
+@@ -458,6 +475,7 @@ int main(int argc, char** argv)
          trip.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
          if (!aboard) {
              crowd.draw(people, eye.at, eye.forward, seconds, instances, renderer.localLights, renderer.bonePalette);
@@ -82,7 +82,7 @@ index ff6986be..0f69275c 100644
              if (wheel.driving())
                  wheel.draw(people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
              traffic.draw(garage, people, eye.at, seconds, env.nightLights, instances, renderer.localLights, renderer.bonePalette);
-@@ -561,6 +579,7 @@ int main(int argc, char** argv)
+@@ -626,6 +644,7 @@ int main(int argc, char** argv)
          }
          std::snprintf(line, sizeof line, "%zu vehicles and %zu people about", traffic.moving(), crowd.size());
          redline::log::info(line);

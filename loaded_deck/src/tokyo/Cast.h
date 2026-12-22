@@ -47,7 +47,7 @@ struct Actor {
     float strike = 9.0f;  // the clappers: seconds since the last blow
     float lean = 0.0f;    // the bicycle, into a turn; + = left
     float steer = 0.0f;
-    bool empty = false;   // the rider's trays are gone
+    bool empty = false;   // what he carried is gone: the rider's trays, the drunk's sushi
     uint32_t seed = 0;
     // One moment on, metres covered at that many metres a second.
     void step(float dt, float metres, float mps);
@@ -62,9 +62,8 @@ public:
     static void registerTextures(redline::TextureLibrary& lib); // before TextureLibrary::build
     bool load();                                                // on all cores
     void upload();
-    void draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seconds, float night, float close = 13.0f) const;
+    void draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seconds, float night, float close = 9.0f) const;
     void dish(const Stage& s, const glm::vec3& at) const; // the cat's
-    void bunch(const Stage& s, const glm::vec3& at, const glm::mat3& turn) const; // flowers you bought
     void spill(const Stage& s, const glm::vec3& at, float yaw) const; // the noodles, all over the road
     // The furthest any hand was from what it should hold, metres, since the last ask (a check for the pictures).
     float worstMiss() const;

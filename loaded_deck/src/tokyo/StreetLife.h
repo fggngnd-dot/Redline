@@ -91,7 +91,7 @@ private:
     };
     struct Officer {
         Person who;
-        glm::vec2 post{0.0f};
+        float s = 0.0f, side = 0.0f; // along m_beat, and beside it
     };
     struct Stray {
         Beasts::Cat cat;
@@ -137,6 +137,7 @@ private:
     std::vector<Party> m_parties;
     std::vector<int> m_begun; // timetable entries already on the street, or done
     std::vector<Officer> m_police;
+    Way m_beat; // the way they come, from the kids' corner outward
     std::vector<std::pair<glm::vec3, float>> m_spills;
     std::vector<glm::vec2> m_inRoad;
     std::string m_offer;

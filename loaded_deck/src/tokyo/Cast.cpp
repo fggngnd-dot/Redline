@@ -289,6 +289,28 @@ void plant(World& w, const HumanoidRig& rig, bool left, glm::vec3 ankle, const g
     w[ft].rotation = foot;
 }
 
+// Standing recordings drift until the weight hangs beside the feet: bring the body
+// back over them and leave the feet where they are.
+void balance(World& w, const HumanoidRig& rig, float weight)
+{
+    const glm::vec3 foot[2] = {w[FootL].position, w[FootR].position}, knee[2] = {w[ShinL].position, w[ShinR].position}, hip[2] = {w[ThighL].position, w[ThighR].position};
+    const glm::quat sole[2] = {w[FootL].rotation, w[FootR].rotation};
+    const glm::vec3 mid = (foot[0] + foot[1]) * 0.5f + w[Pelvis].rotation * Z * 0.045f; // over the arches
+    glm::vec3 off = w[Chest].position - mid;
+    const float tall = off.y;
+    off.y = 0.0f;
+    const float far = glm::length(off), spare = far - 0.03f;
+    if (spare <= 0.0f || tall < 0.5f)
+        return;
+    const glm::quat q = about(-std::atan2(spare, tall) * weight, glm::normalize(glm::cross(Y, off)));
+    for (BoneTransform& b : w) {
+        b.position = mid + q * (b.position - mid);
+        b.rotation = glm::normalize(q * b.rotation);
+    }
+    for (int i = 0; i < 2; ++i)
+        plant(w, rig, i == 0, foot[i], sole[i], q * (knee[i] - (hip[i] + foot[i]) * 0.5f) + w[Pelvis].rotation * Z * 0.03f);
+}
+
 HumanoidPose poseOf(const Actor& a, float t)
 {
     const Gait gait = gaitOf(a.role);
@@ -701,7 +723,6 @@ float Cast::worstMiss() const
     return m;
 }
 void Cast::dish(const Stage& s, const glm::vec3& at) const { s.put(m_props[Dish].get(), at); }
-void Cast::bunch(const Stage& s, const glm::vec3& at, const glm::mat3& turn) const { s.put(m_props[Flowers].get(), at, turn); }
 
 namespace {
 void putBicycle(const Stage& s, const std::array<const redline::Mesh*, 5>& m, const glm::vec3& at, const glm::mat3& turn, float steer, float roll, float crank)
@@ -771,8 +792,11 @@ void Cast::draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seco
             const glm::vec3 g2 = B::head + about(a.steer, B::steerAxis()) * (B::grip * glm::vec3(-1, 1, 1) - B::head);
             h.reach(w, Side::Right, a.at + bike * g2, bike * glm::vec3(0, -1, 0.15f), bike * glm::vec3(-0.25f, -0.1f, 1.0f), bike * glm::vec3(-0.8f, -0.5f, -0.4f), Grip::Handle);
         }
-    } else
+    } else {
         rig.poseToWorld(pose, a.at, facing, w);
+        if (const float still = 1.0f - ease(a.speed / 0.5f); still > 0.01f && a.act != Act::Bow && a.last != Act::Bow)
+            balance(w, rig, still);
+    }
 
     // --- What they hold ---
     struct Held { Prop prop; glm::vec3 at; glm::mat3 turn; glm::vec4 params{0.0f}; };
@@ -918,8 +942,10 @@ void Cast::draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seco
             umbrella(Side::Left);
         break;
     case Role::DrunkOne: {
-        const glm::vec3 grip = carry(Side::Right, 0.27f, 0.08f);
-        put(Sushi, grip - glm::vec3(0, 0.012f, 0), turn * glm::mat3_cast(about(sway * 1.6f, X) * about(0.12f * std::sin(t * 1.1f), Z)));
+        if (!a.empty) {
+            const glm::vec3 grip = carry(Side::Right, 0.27f, 0.08f);
+            put(Sushi, grip - glm::vec3(0, 0.012f, 0), turn * glm::mat3_cast(about(sway * 1.6f, X) * about(0.12f * std::sin(t * 1.1f), Z)));
+        }
         if (a.act == Act::Perform || a.last == Act::Perform) { // conducting himself
             const float o = share(Act::Perform);
             h.reach(w, Side::Left, from({0.26f + 0.10f * std::sin(t * 1.9f), 1.38f + 0.10f * std::sin(t * 3.8f), 0.36f}), away({-0.4f, -0.3f, 1}), away({0.1f, 1, 0.2f}), away({0.8f, -0.8f, -0.2f}), Grip::Relaxed, o);
@@ -979,10 +1005,15 @@ void Cast::draw(const Stage& s, const Actor& a, const glm::vec3& eye, float seco
     if (near && b.light.inverseBind.size() == skin.inverseBind.size())
         i.shadowMesh = b.lightMesh.get();
     s.out->push_back(i);
+    // Past 40 m a strap or a paper bag is under a pixel; what shows is what is big, or lit.
+    const bool small = glm::distance(i.position, eye) < 40.0f;
     for (const Body::Worn& x : b.worn)
-        s.put(x.mesh.get(), w[size_t(x.bone)].position, glm::mat3_cast(w[size_t(x.bone)].rotation));
+        if (small)
+            s.put(x.mesh.get(), w[size_t(x.bone)].position, glm::mat3_cast(w[size_t(x.bone)].rotation));
+    auto big = [](Prop p) { return (p >= Trays && p <= Cranks) || p == Paper || p == Guitar || (p >= UmbrellaA && p <= UmbrellaD); };
     for (const Held& x : held)
-        s.put(m_props[x.prop].get(), x.at, x.turn, x.params);
+        if (small || big(x.prop))
+            s.put(m_props[x.prop].get(), x.at, x.turn, x.params);
 }
 
 } // namespace deck::tokyo
