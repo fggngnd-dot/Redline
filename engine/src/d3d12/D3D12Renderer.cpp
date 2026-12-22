@@ -1900,6 +1900,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     m_cloudsDrawn = volumetricClouds && m_cloudPso && m_cloudShape && m_cloudLight.resource;
     for (int i = 0; i < 7; ++i)
         constants[i] = glm::vec4(0.0f);
+    m_cloudShadowDrawn = false; // (turning clouds off at runtime must stop the shadow pass too)
     if (!m_cloudsDrawn)
         return;
     glm::vec2 range{0.0f};
