@@ -296,6 +296,8 @@ def settle(C, BV, BN):
     d, q = cKDTree(BV).query(V, k=4); out = ((V - BV[q[:, 0]]) * BN[q[:, 0]]).sum(1); l, f, o = arm(X); cap = smooth(l, -60, 10) * (1 - smooth(l, 190, 330)) * (1 - smooth(np.hypot(f, o), 85, 125)) * (np.abs(X[:, 0]) > 120)
     slim = (out - 6.0).clip(0, 40) * 0.80 * cap * (d[:, 0] < 60)
     slim = np.maximum(slim, (out - 13.0).clip(0, 40) * 0.45 * smooth(np.abs(X[:, 0]), 80, 130) * smooth(X[:, 1], 1040, 1130) * (1 - smooth(X[:, 1], 1330, 1420)) * ~slv * (d[:, 0] < 70))    # and the sides, so he has a waist
+    taper = smooth(l, 170, 300) * (1 - smooth(l, 488, 512)) * (np.hypot(f, o) < 135) * slv                                     # the sleeve narrows from the elbow to the cuff
+    slim = np.maximum(slim, (out - (12.0 - 5.0 * smooth(l, 300, 490))).clip(0, 45) * 0.68 * taper * (d[:, 0] < 70))
     for _ in range(6): slim = 0.4 * slim + 0.6 * (avg @ slim)
     V = V - unit(BN[q].mean(1)) * slim[:, None]; print("shoulders taken in %.1f mm at most" % slim.max())
     V[:, 0] += np.sign(X[:, 0]) * 13.0 * smooth(1300 - X[:, 1], 0, 280) * (1 - smooth(np.abs(X[:, 0]), 40, 130)) * (X[:, 2] > 0) * ~slv

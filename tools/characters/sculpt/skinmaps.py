@@ -137,8 +137,11 @@ def paint(P, R, N, pit, chart):
     onface = head * (1 - scalp)
     # pores seen as colour too: from a step away the light no longer finds them, the eye still does
     grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
-    c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
-    c = c * (1 + keep * 0.36 * (grain - 0.5))[:, None] * (1 + (keep * 0.13 * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = c * [0.985, 1.045, 1.13]                                                                    # less orange
+    ruddy = noise(Q, 11.0, 4, 104) - 0.5; vein = smooth(noise(Q, 60.0, 2, 105), 0.52, 0.80) * blood
+    c = c * (1 + (onface * keep)[:, None] * (0.13 * ruddy[:, None] * [0.25, -1.0, -1.1] + 0.12 * vein[:, None] * [0.10, -1.0, -0.9]))      # blood near the surface comes and goes
+    c = c * (1 - (0.30 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
+    c = c * (1 + keep * 0.36 * (grain - 0.5))[:, None] * (1 + (keep * (0.13 + 0.02 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     hgt = onface * (pore * (0.55 + 0.6 * blood) + 0.30 * tiny + 0.30 * net) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)
@@ -154,14 +157,14 @@ def paint(P, R, N, pit, chart):
     hgt -= 0.9 * fold; c = c * (1 - 0.09 * fold)[:, None]
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
-    hgt = hgt * (0.115 + 0.165 * onface) + 0.30 * nail - 0.22 * cuticle
+    hgt = hgt * (0.115 + 0.235 * onface) + 0.30 * nail - 0.22 * cuticle
     rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - 0.10 * lips + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
     edge = (1 - smooth(off, 13.0, 14.6)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
-    c = mix(c, (0.034, 0.021, 0.015), 0.94 * scalp ** 1.7)                                        # last, so no skin tone shows through the hair
+    c = mix(c, (0.034, 0.021, 0.015), (0.94 - 0.16 * m["side"] - 0.26 * m["burn"]) * scalp ** (1.7 + 1.1 * m["side"]))                                        # last, so no skin tone shows through the hair
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
     k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 1.9, 3.1)) * head
     c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
