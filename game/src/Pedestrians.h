@@ -616,6 +616,9 @@ private:
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);
+    // A shove or a step aside (out of a car's way, off a seat), cut short where it
+    // would put them into a post, bin or wall.
+    glm::vec2 clearShove(const Pedestrian& p, const glm::vec2& move) const;
     bool makeRagdoll(Pedestrian& p, const glm::vec3& velocity);
     void hitByCar(Pedestrian& p, const glm::vec3& carVelocity, const glm::vec2& side, float carSpeed);
     void recover(Pedestrian& p);

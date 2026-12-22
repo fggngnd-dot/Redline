@@ -1429,6 +1429,23 @@ void PedestrianSystem::blast(const glm::vec3& centre, float radius, float streng
     }
 }
 
+glm::vec2 PedestrianSystem::clearShove(const Pedestrian& p, const glm::vec2& move) const
+{
+    const float len = glm::length(move);
+    // (People under orders, crews and vendors at their carts keep their exact
+    // spots, as with the step sweep: a paletero walks right up against his cart.)
+    if (!avoidScenery || len < 1e-4f || p.keep || p.stationed || p.state == Pedestrian::State::Responding)
+        return move;
+    float f = 1.0f;
+    for (const float h : {kSceneryLow, kSceneryHigh}) {
+        const glm::vec3 from(p.position.x, p.position.y + h, p.position.z);
+        const float hit = m_physics.sphereCast(from, from + glm::vec3(move.x, 0.0f, move.y), kSceneryRadius - 0.04f);
+        if (hit > 1e-4f) // (already overlapping: let them out)
+            f = std::min(f, hit);
+    }
+    return move * std::max(0.0f, f - 0.02f / len);
+}
+
 void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
 {
     for (auto& p : m_people) {
@@ -1438,8 +1455,9 @@ void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
         const float len = glm::length(d);
         if (len < radius && len > 1e-3f) {
             d /= len;
-            p->position.x += d.x * (radius - len);
-            p->position.z += d.y * (radius - len);
+            const glm::vec2 move = clearShove(*p, d * (radius - len));
+            p->position.x += move.x;
+            p->position.z += move.y;
         }
     }
 }
@@ -1641,8 +1659,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (p.state == S::Responding && p.orders.action == Pedestrian::Action::Carry)
                 continue;
             const float out = car.halfWidth + 0.35f - std::abs(across);
-            p.position.x += right.x * (across >= 0.0f ? out : -out);
-            p.position.z += right.y * (across >= 0.0f ? out : -out);
+            const glm::vec2 move = clearShove(p, right * (across >= 0.0f ? out : -out));
+            p.position.x += move.x;
+            p.position.z += move.y;
         }
     }
 
@@ -1922,7 +1941,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     HumanoidPose up;
                     if (motion::standUpPose(1.0f, up)) {
                         const glm::vec2 f{std::sin(p.yaw), std::cos(p.yaw)}, r{f.y, -f.x};
-                        const glm::vec2 move = f * up.pelvisOffset.z - r * up.pelvisOffset.x;
+                        const glm::vec2 move = clearShove(p, f * up.pelvisOffset.z - r * up.pelvisOffset.x);
                         p.position.x += move.x;
                         p.position.z += move.y;
                     }
@@ -2330,6 +2349,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     const float f = m_physics.sphereCast(from, to, kSceneryRadius - 0.04f);
                     if (f > 1e-4f && f < 1.0f)
                         return true;
+                    if (f <= 1e-4f) {
+                        // Already brushing it: they may walk out or along it, never further in.
+                        const float g = m_physics.sphereCast(from, to, kSceneryRadius - 0.10f);
+                        if (g > 1e-4f && g < 1.0f)
+                            return true;
+                    }
                 }
                 return false;
             };
