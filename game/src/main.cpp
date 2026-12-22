@@ -9114,7 +9114,8 @@ int run(int argc, char** argv, bool timeTravel)
             vehicleMenu.drawHud(renderer, size, vmFrame);
         }
         if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
-            phoneView.updatePictures(renderer, phone);
+            if (!tt || !tt->paper.inHand()) // (they share the picture texture)
+                phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         if (!flying && !warming && !hideHud)
             gigs.hud.draw(renderer, size, 1.0f, phone.raise() > 0.05f, gigs.board, gigs.context(), gigs.live());

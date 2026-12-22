@@ -84,6 +84,7 @@ public:
     bool news() const { return m_changed != size_t(-1); }
 
     bool open() const { return m_open; }
+    bool inHand() const { return m_open || m_raise > 0.0f; } // on screen, or on its way up or down
     void setOpen(bool open);
     void turn(int by); // to another paper
     // Once a frame. Returns true when it has put its own picture in the renderer (the phone's has to go back).
