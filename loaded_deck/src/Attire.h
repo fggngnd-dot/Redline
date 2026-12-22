@@ -1,5 +1,5 @@
 #pragma once
-// What you stand up in. An hour in Wilda's rain and the club's launch won't
+// What you stand up in. A quarter of an hour in Wilda's rain and the club's launch won't
 // take you: dry off at the bathhouse, or hire a dinner jacket. docs/ROOM.md.
 #include "Core.h"
 

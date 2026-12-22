@@ -116,6 +116,18 @@ void room(uint64_t seed)
 // Everybody the house sends when you're winning: do they come, and go home again?
 void staff()
 {
+    {
+        const Floor f;
+        float near = 1e9f;
+        const auto door = [&](const std::vector<Floor::Slot>& all) {
+            for (const auto& s : all)
+                near = std::min(near, glm::distance(s.at, glm::vec2(10.45f, 0.0f)));
+        };
+        door(f.idling());
+        for (int i = 0; i < int(hall::spots().size()); ++i)
+            door(f.watching(i));
+        check(near > 1.0f, "nobody stops in the deck doorway (metres)", near);
+    }
     for (int table : {0, 1, 2}) {
         Company c(5);
         Ship ship(5);
@@ -141,7 +153,7 @@ void staff()
                 boss = t;
         }
         dealers = jobs(Company::Job::Relief)->who.seed != before;
-        check(drink > 0.0f && drink < 60.0f, "a whisky comes (seconds)", drink);
+        check(drink > 0.0f && drink < 75.0f, "a whisky comes (seconds)", drink);
         check(near < 2.2f, "to your elbow (metres)", near);
         check(boss > 0.0f && boss < 60.0f, "the pit boss comes (seconds)", boss);
         check(dealers == 1, "and the dealer is changed", dealers);

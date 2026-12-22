@@ -2,6 +2,7 @@
 
 #include "../Core.h"
 #include "../Layout.h"
+#include "Pool.h"
 
 #include <algorithm>
 #include <queue>
@@ -12,6 +13,8 @@ using hall::Thing;
 namespace {
 glm::vec2 flat(const glm::vec3& p) { return {p.x, p.z}; }
 float toYaw(glm::vec2 d) { return std::atan2(d.x, d.y); }
+// Nobody stops where you step in from the deck.
+bool doorway(glm::vec2 p) { return glm::distance(p, glm::vec2(pool::kDoorIn.x, pool::kDoorIn.z)) < 1.1f; }
 } // namespace
 
 Floor::Floor()
@@ -21,7 +24,7 @@ Floor::Floor()
     for (const glm::vec3& c : kHallColumns)
         m_discs.push_back({flat(c), 0.40f});
     for (const Spot& s : spots()) {
-        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway)
+        if (s.thing == Thing::CrewDoor || s.thing == Thing::Gangway || s.thing == Thing::DeckDoor || s.thing == Thing::Pool) // doors, and what's out on deck
             continue;
         const glm::vec2 h = std::abs(std::sin(s.yaw)) > 0.7f ? glm::vec2(s.half.z, s.half.x) : glm::vec2(s.half.x, s.half.z);
         m_boxes.push_back({flat(s.at) - h, flat(s.at) + h});
@@ -46,7 +49,7 @@ Floor::Floor()
         auto add = [&](float x, float z, glm::vec2 look, int row) {
             const glm::vec2 p = flat(s.at + turn * glm::vec3(x, 0, z));
             // Room for the elbows as well.
-            if (clear(p, kBody + 0.02f))
+            if (clear(p, kBody + 0.02f) && !doorway(p))
                 out.push_back({p, s.yaw + toYaw(look - glm::vec2(x, z)), row});
         };
         if (s.thing == Thing::Roulette || s.thing == Thing::Craps) {
@@ -82,7 +85,7 @@ Floor::Floor()
                               {3.4f, 9.3f, 2.6f},    {-6.0f, 8.0f, 2.2f},   {2.2f, 17.4f, 2.8f},  {-2.6f, 17.2f, 0.4f}, {8.9f, 6.4f, -2.0f}, {-8.8f, 6.0f, 1.2f}};
     for (const glm::vec3& m : more)
         m_idling.push_back({{m.x, m.y}, m.z, 0});
-    std::erase_if(m_idling, [&](const Slot& s) { return !clear(s.at, kBody + 0.05f); });
+    std::erase_if(m_idling, [&](const Slot& s) { return !clear(s.at, kBody + 0.05f) || doorway(s.at); });
 }
 
 bool Floor::clear(glm::vec2 p, float r) const

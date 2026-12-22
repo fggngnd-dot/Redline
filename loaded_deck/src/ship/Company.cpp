@@ -67,7 +67,7 @@ Company::Company(uint64_t seed) : m_waves(seed), m_rng(seed)
             break;
         case Thing::Craps:
             post(s, {0.0f, -1.08f}, 0.0f, Dress::Croupier, Stance::Deal, Job::Dealer);
-            post(s, {0.75f, -1.08f}, 0.0f, Dress::Croupier, Stance::Move, Job::Post);
+            post(s, {1.15f, -1.08f}, 0.0f, Dress::Croupier, Stance::Move, Job::Post);
             post(s, {1.10f, 1.12f}, kPi, Dress::SuitBrown, Stance::Move, Job::Regular);
             post(s, {1.80f, 1.10f}, kPi + 0.5f, Dress::SuitOld, Stance::Talk, Job::Regular);
             post(s, {-1.35f, 1.12f}, kPi - 0.2f, Dress::LadyTeal, Stance::Move, Job::Regular);
@@ -486,9 +486,19 @@ void Company::house(float dt, Night& night, const redline::Window* window)
     if (Body* girl = find(Job::Waitress)) {
         if (at >= 0 && m_since < 30.0f)
             m_drinkWait -= dt * (1.0f + 1.5f * std::max(0.0f, m_regard.buzz()));
-        if (!girl->watching && !girl->walking() && at >= 0 && m_drinkWait <= 0.0f && night.drunk < 0.55f && takeSlot(*girl, at, 0.90f, 2.1f)) {
-            girl->watching = true;
-            girl->goalYaw = toYaw(stage() - girl->goal);
+        if (!girl->watching && !girl->walking() && at >= 0 && m_drinkWait <= 0.0f && night.drunk < 0.55f) {
+            if (takeSlot(*girl, at, 0.90f, 2.1f)) {
+                girl->watching = true;
+                girl->goalYaw = toYaw(stage() - girl->goal);
+            } else { // no way through: whoever's nearest you steps aside for her
+                m_drinkWait = 2.0f;
+                Body* by = nullptr;
+                for (Body& o : m_bodies)
+                    if ((o.job == Job::Guest || o.job == Job::Regular) && !o.walking() && (!by || glm::distance(o.goal, stage()) < glm::distance(by->goal, stage())))
+                        by = &o;
+                if (by && glm::distance(by->goal, stage()) < 2.6f)
+                    wander(*by);
+            }
         }
         if (girl->watching && !girl->walking()) {
             if (m_offer < 0.0f)
@@ -629,10 +639,14 @@ void Company::bar(float dt, const Ship& ship, const redline::Window* window, Nig
 void Company::update(float dt, const You& you, const Ship& ship, const redline::Window* window, Night& night)
 {
     m_you = you;
+    if (you.feet.x > hall::kHalfX + 0.2f) { // out on deck, at the pool table: nobody in here can see you
+        m_you.at = -1;
+        m_you.below = true;
+    }
     const int won = night.won - m_won, lost = night.lost - m_lost;
     if (won > 0 || lost > 0)
         hear(won - lost, night);
-    m_regard.step(dt, you.at >= 0);
+    m_regard.step(dt, m_you.at >= 0);
     crowd(dt, night);
     house(dt, night, window);
     bar(dt, ship, window, night);
@@ -650,7 +664,7 @@ void Company::draw(const Stage& s, const People& people, const Kit& kit, const P
     const glm::vec2 you = flat(glm::transpose(s.turn) * (eye - s.at));
     int backing = 0;
     for (const Body& b : m_bodies) {
-        if (glm::distance(flat(b.who.at), you) < (b.job == Job::Post && m_you.at >= 0 ? 0.85f : 0.42f)) // you've taken their place
+        if (glm::distance(flat(b.who.at), you) < (m_you.at >= 0 ? 0.85f : 0.42f)) // you've taken their place, or they'd fill your view
             continue;
         people.draw(s, b.who, eye, seconds, down);
         if (b.job == Job::Waitress && b.watching)
