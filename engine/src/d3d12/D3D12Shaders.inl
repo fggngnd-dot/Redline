@@ -3094,6 +3094,23 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     return color - max(color - ambient, 0.0) * shade;
 }
 
+// Below the horizon where the world has run out (the sea stops at the far plane, but from
+// high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
+// under the same aerial perspective the scene's fog gives, instead of a flat pale band.
+float3 farSeaFill(float3 c, float3 dir, float3 cam)
+{
+    if (dir.y >= 0.0 || cam.y < 30.0) return c;
+    float dist = min(cam.y / max(-dir.y, 1e-4), 400000.0);
+    float F = 0.02 + 0.98 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+    float3 water = lerp(gSkyHorizon * 0.12 + gGroundBounce * 0.05, skyColor(float3(dir.x, -dir.y, dir.z)) * 0.9, F);
+    float k = gFogFalloff;
+    float amount = gFogDensity * exp(-k * cam.y) * dist;
+    if (abs(dir.y * dist * k) > 1e-4) amount *= (1.0 - exp(-k * dir.y * dist)) / (k * dir.y * dist);
+    float3 fog3 = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
+    float3 sea = lerp(water, skyColor(dir) * 0.95, fog3);
+    return lerp(c, sea, smoothstep(30.0, 120.0, cam.y));
+}
+
 float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
@@ -3101,7 +3118,7 @@ float4 CompositeScene(FullscreenOut i)
     if (depth <= 0.0) {
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
-        float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5);
+        float3 c = farSeaFill(volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5), dir, gCameraPos);
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);

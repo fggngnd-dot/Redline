@@ -2978,15 +2978,33 @@ in vec2 vNdc;
 uniform mat4 uInvViewProj;
 uniform vec3 uCameraPos;
 uniform float uTime;
+uniform float uFogDensity;
+uniform float uFogFalloff;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragSurface;
 layout(location = 2) out vec4 fragAmbient;
 layout(location = 3) out vec4 fragMotion;
+// Below the horizon where the world has run out (the sea stops at the far plane, but from
+// high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
+// under the same aerial perspective the scene's fog gives, instead of a flat pale band.
+vec3 farSeaFill(vec3 c, vec3 dir, vec3 cam)
+{
+    if (dir.y >= 0.0 || cam.y < 30.0) return c;
+    float dist = min(cam.y / max(-dir.y, 1e-4), 400000.0);
+    float F = 0.02 + 0.98 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+    vec3 water = mix(uSkyHorizon * 0.12 + uGroundBounce * 0.05, skyColor(vec3(dir.x, -dir.y, dir.z)) * 0.9, F);
+    float k = uFogFalloff;
+    float amount = uFogDensity * exp(-k * cam.y) * dist;
+    if (abs(dir.y * dist * k) > 1e-4) amount *= (1.0 - exp(-k * dir.y * dist)) / (k * dir.y * dist);
+    vec3 fog3 = 1.0 - exp(-amount * vec3(0.78, 0.95, 1.25));
+    vec3 sea = mix(water, skyColor(dir) * 0.95, fog3);
+    return mix(c, sea, smoothstep(30.0, 120.0, cam.y));
+}
 void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-    vec3 c = volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy);
+    vec3 c = farSeaFill(volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy), dir, uCameraPos);
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
     fragColor = vec4(c, 1.0);

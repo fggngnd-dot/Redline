@@ -1113,6 +1113,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             m_skyShader->set("uInvViewProj", glm::inverse(faceViewProj));
             m_skyShader->set("uCameraPos", camera.position);
             m_skyShader->set("uTime", env.time);
+            m_skyShader->set("uFogDensity", env.fogDensity);
+            m_skyShader->set("uFogFalloff", env.fogHeightFalloff);
             m_skyShader->set("uCloudPass", glm::vec4(0.0f)); // reflections keep the sky's own clouds
             glBindVertexArray(m_emptyVao);
             glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1163,6 +1165,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_skyShader->set("uInvViewProj", glm::inverse(viewProj));
     m_skyShader->set("uCameraPos", camera.position);
     m_skyShader->set("uTime", env.time);
+    m_skyShader->set("uFogDensity", env.fogDensity);
+    m_skyShader->set("uFogFalloff", env.fogHeightFalloff);
     m_skyShader->set("uCloudPass", glm::vec4(volumetricClouds ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
     glBindVertexArray(m_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
