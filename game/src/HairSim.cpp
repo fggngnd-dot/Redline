@@ -117,7 +117,7 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         const float flutter = 0.6f * std::sin(s.time * 13.0f + ph) + 0.4f * std::sin(s.time * 21.0f + 2.0f * ph);
         const glm::vec3 side(-weather.wind.z, 0.0f, weather.wind.x);
         const glm::vec3 wind = glm::mix(weather.wind, weather.wind * (0.35f + 1.1f * swell + 0.30f * flutter) + side * (0.45f * flutter)
-            + glm::vec3(0.0f, glm::length(weather.wind) * (0.35f + 0.75f * swell + 0.35f * flutter), 0.0f), rig.loose); // (air caught under a lock lifts it)
+            + glm::vec3(0.0f, glm::length(weather.wind) * (0.50f + 0.95f * swell + 0.35f * flutter), 0.0f), rig.loose); // (air caught under a lock lifts it)
         glm::vec3 x = s.tip[gi], xo = s.previous[gi];
         for (int k = 0; k < steps; ++k) {
             const glm::vec3 v = (x - xo) / h;

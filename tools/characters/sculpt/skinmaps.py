@@ -113,7 +113,7 @@ def paint(P, R, N, pit, chart):
     # pores seen as colour too: from a step away the light no longer finds them, the eye still does
     grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
     c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
-    c = c * (1 + keep * 0.34 * (grain - 0.5))[:, None] * (1 + (keep * 0.42 * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = c * (1 + keep * 0.28 * (grain - 0.5))[:, None] * (1 + (keep * 0.24 * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     hgt = onface * (pore * (0.55 + 0.6 * blood) + 0.30 * tiny + 0.30 * net) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)

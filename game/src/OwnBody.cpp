@@ -372,7 +372,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             pivots[size_t(g)] = centre + glm::vec3(std::sin(ang) * radii.x * 0.75f, radii.y * 0.55f, std::cos(ang) * radii.z * 0.75f);
             tips[size_t(g)] = w[size_t(g)] > 0.0f ? tips[size_t(g)] / w[size_t(g)] : pivots[size_t(g)] - glm::vec3(0.0f, 40.0f, 0.0f);
         }
-        mobility = std::clamp((length - 0.01f) / 0.10f, 0.45f, 1.0f);
+        mobility = std::clamp((length - 0.01f) / 0.10f, 0.68f, 1.0f);
     }
     if (moving)
         for (int g = 0; g < kHairGuides; ++g)

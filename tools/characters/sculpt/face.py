@@ -161,6 +161,7 @@ def teeth():
             q = np.sign(d) * np.abs(d) ** np.array([0.34, 0.38, 0.60]); taper = 1 - 0.16 * smooth(q[:, 1] * (1 if row == 0 else -1), -0.6, 1.0)                       # narrower at the gum
             y = y0 + (h - 8.4) / 2 * (0 if row == 0 else -1); V = np.array([x, y, z]) + g * (q[:, :1] * taper[:, None] * w * 0.515) + np.array([0, 1, 0]) * (q[:, 1:2] * h / 2) + n * (q[:, 2:] * 2.7 * (1 - 0.35 * (q[:, 1:2] * (-1 if row == 0 else 1)).clip(0)))
             root = smooth(q[:, 1] * (1 if row == 0 else -1), 0.2, 1.0)[:, None]; col = np.array([0.80, 0.765, 0.69]) * (1 - root) + np.array([0.74, 0.65, 0.53]) * root
+            col = col * (1 - 0.62 * smooth(np.abs(q[:, :1]), 0.84, 0.99)) * (0.90 + 0.05 * np.sin(7.3 * mid + 3 * row)) * (1 - 0.16 * smooth(mid, 6, 30))      # shade between teeth, and no two quite the same white
             for m in (1, -1): out.append((V * [m, 1, 1], T[:, ::m], col, row)); lean.append(np.tile(n * [m, 0, 1], (len(V), 1)))
         a = np.linspace(-1.45, 1.45, 40); up = 1 if row == 0 else -1; r = 8; b = np.linspace(0, 2 * np.pi, r, endpoint=False)                 # the gum
         ring = np.stack([np.column_stack([(rx + 2.4 * np.cos(k)) * np.sin(a), np.full(40, y0 + up * 6.6) + 3.6 * np.sin(k), z0 + (rz + 2.4 * np.cos(k)) * np.cos(a)]) for k in b], 1).reshape(-1, 3)
