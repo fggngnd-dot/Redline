@@ -69,6 +69,10 @@ foreach(_target LoadedDeckCore LoadedDeck LoadedDeckChecks LoadedDeckSignChecks 
     endif()
 endforeach()
 
+# Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
+add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
+target_link_libraries(LandmarkChecks PRIVATE Redline::Engine)
+
 # The same for cho-han, oicho-kabu and stud.
 add_executable(LoadedDeckHouseChecks tests/HouseChecks.cpp)
 target_link_libraries(LoadedDeckHouseChecks PRIVATE LoadedDeckCore)
@@ -78,6 +82,12 @@ else()
     target_compile_options(LoadedDeckHouseChecks PRIVATE -Wall -Wextra)
 endif()
 
-# Headless: does the engine read the landmarks (tools/blender/make_tokyo_landmarks.py) whole?
-add_executable(LandmarkChecks EXCLUDE_FROM_ALL tests/LandmarkChecks.cpp)
-target_link_libraries(LandmarkChecks PRIVATE Redline::Engine)
+# Pool on a rolling deck: the table's physics, the rules and the other man's thinking.
+add_executable(LoadedDeckPoolChecks tests/PoolChecks.cpp src/ship/PoolSea.cpp src/ship/PoolMatch.cpp)
+target_link_libraries(LoadedDeckPoolChecks PRIVATE LoadedDeckCore)
+target_sources(LoadedDeck PRIVATE src/ship/PoolSea.cpp src/ship/PoolSea.h src/ship/PoolMatch.cpp src/ship/PoolMatch.h)
+if(MSVC)
+    target_compile_options(LoadedDeckPoolChecks PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(LoadedDeckPoolChecks PRIVATE -Wall -Wextra)
+endif()
