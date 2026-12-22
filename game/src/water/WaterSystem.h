@@ -44,6 +44,7 @@ public:
     static constexpr float kOceanFetch = 400000.0f; // m: past the map's edge the sea runs on for ever
 
     WaterSystem(uint64_t seed, WaterGeography geo);
+    float stillLevel() const { return m_geo.stillLevel; }
 
     // The weather at the focus (the camera): wind over the water (m/s, x east,
     // y = world z) and storm severity 0..1. `focus` also moves the exposure grid.

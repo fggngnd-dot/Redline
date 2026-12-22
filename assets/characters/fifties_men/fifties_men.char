@@ -1,0 +1,20 @@
+# Redline wardrobe, made by tools/characters/period/build_period_clothes.py. Do not edit by hand.
+name fifties_men
+target fifties_men.target
+wardrobe top wardrobe_top_albedo.jpg wardrobe_top_normal.jpg wardrobe_top_arm.jpg
+wardrobe bottom wardrobe_bottom_albedo.jpg wardrobe_bottom_normal.jpg wardrobe_bottom_arm.jpg
+wardrobe small wardrobe_small_albedo.jpg wardrobe_small_normal.jpg wardrobe_small_arm.jpg
+garment socks socks.garment socks small
+garment oxfords oxfords.garment oxfords small
+garment shirt shirt.garment shirt top
+garment sport_shirt sport_shirt.garment sport_shirt top
+garment plaid_shirt plaid_shirt.garment plaid_shirt top
+garment tie tie.garment tie small
+garment trousers trousers.garment trousers bottom
+garment jeans jeans.garment jeans bottom
+garment overalls overalls.garment overalls bottom
+garment jacket jacket.garment jacket top
+garment overcoat overcoat.garment overcoat bottom
+garment fedora fedora.garment fedora small
+garment straw_hat straw_hat.garment straw_hat small
+garment cap cap.garment cap small

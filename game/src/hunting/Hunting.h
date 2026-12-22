@@ -2,7 +2,7 @@
 // Hunting: the calendar and its seasons, the licence, skinning what you
 // shoot and what the pelt is worth (a clean shot with the right gun makes
 // a perfect pelt; a car or a shotgun to a deer makes a poor one), selling
-// at Bass Ackwards Outdoor World and buying rifles, bows and ammo there,
+// at Ironback Outdoor World and buying rifles, bows and ammo there,
 // poaching and the game warden, the hunter's eye for reading tracks, and
 // the legendary animals.
 //
@@ -94,6 +94,10 @@ public:
 
     // The calendar.
     GameDate date() const;
+    // The calendar the rest of the game keeps (the season clock, which a
+    // past year can fix to its own date): the HUD, the phone and the hunting
+    // seasons follow it. 0..365 (0 = January 1st); -1 = the hunting clock's own.
+    void setCalendarDay(float dayOfYear) { m_calendarDay = dayOfYear; }
     // Is it legal to hunt this right now (with a licence)? `why` gets a reason if not.
     bool inSeason(wildlife::SpeciesId species, std::string* why = nullptr) const;
     std::string seasonsToday() const; // "Deer, elk, bear open"
@@ -129,6 +133,7 @@ public:
     void say(const std::string& text, bool important = false);
 
 private:
+    float m_calendarDay = -1.0f; // setCalendarDay
     void skinning(const HuntingInput& in, const HuntingContext& ctx, float dt);
     void store(const HuntingInput& in, const HuntingContext& ctx);
     void buy(int index, const HuntingContext& ctx);

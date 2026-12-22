@@ -7,7 +7,7 @@
 // multi-spoke alloy wheels on tyres with tread grooves.
 //
 // The brands are parodies, in keeping with the rest of the world
-// (Toyoyo, Hondon't, Dodgy, Fraud, Porch, BMV, Tezla).
+// (Hoshida, Sorano, Halden, Garland, Albrecht, Rhenwald, Voltaic).
 
 #include <redline/Mesh.h>
 #include <redline/physics/Vehicle.h>
@@ -27,19 +27,19 @@ enum class Livery {
     Ambulance,  // a box-bodied van: white, red stripe, light bar
     FireEngine, // fire-engine red, white stripe, equipment body, ladder, light bar
     // The city's own trucks (city/CityServices.h): amber beacons, not red and blue.
-    Garbage,    // Streets & Sanitization packer: white cab, blue packer body with the hopper at the back
+    Garbage,    // Streets & Sanitation packer: white cab, blue packer body with the hopper at the back
     Sweeper,    // a street sweeper: white with an orange band, hopper behind the cab, gutter brooms out front
-    TowTruck,   // Untied Road Towing's rollback: white cab, red stripe, a flatbed that carries a car
+    TowTruck,   // Calder Road Towing's rollback: white cab, red stripe, a flatbed that carries a car
     RoadCrew,   // Dept. of Transportation pothole truck: white cab, orange band, orange dump body with an asphalt hot box
-    AnimalControl, // Animal Scare & Control: a white box van with a green band and kennel doors down the sides
-    Utility,    // ComEdy Electric's bucket truck: white, a navy band, utility body, boom turret at the back
+    AnimalControl, // Animal Care & Control: a white box van with a green band and kennel doors down the sides
+    Utility,    // Lakeshore Electric's bucket truck: white, a navy band, utility body, boom turret at the back
     // The building contractors' trucks (city/ConstructionCrews.cpp): what rebuilds wrecked lots.
     DumpTruck,  // a red cab, a steel dump body (drawn by the game so it can tip)
     Mixer,      // a white cab, a ready-mix drum (drawn by the game so it can turn), the chute at the back
     BoomTruck,  // a white cab with a yellow band, a flatbed and a telescopic crane behind the cab
     // More of the city's vans (city/CoronerCrews.cpp, city/MailCarriers.cpp).
     Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
-    Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
+    Mail,       // the U.S. Mail delivery truck: white, a red and blue stripe low down the sides
     SchoolBus,  // a Type C school bus: school bus yellow, black rub rails, the stop arm and 8-way lights (drawn by the game)
     // The Kaskaw National Guard (six stars): olive drab, no light bars.
     Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
@@ -49,7 +49,7 @@ enum class Livery {
     DryVan,      // a 53 ft box trailer (general freight)
     Tanker,      // a fuel tanker: an oval aluminium barrel, part-filled loads slosh (physics/Coupling.h TankSlosh)
     Flatbed,     // a 48 ft flatbed carrying strapped lumber bundles
-    // Winter (S4): Streets & Sanitization's Snow Command.
+    // Winter (S4): Streets & Sanitation's Snow Command.
     SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
                 // a reversible plow blade out front (the spinner and the salt are drawn by the game)
     // Street vendors (city/StreetVendors.cpp).
@@ -81,7 +81,10 @@ inline bool heavyLivery(Livery l)
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
 struct CarDesign {
-    std::string make, model;
+    std::string make, model; // the names shown (plain made-up names: no puns on real makers)
+    // Its id for good: the asset folder (assets/cars/<slug>), saved collections, design exports. Set once
+    // from the name the model first had, so renaming a model never loses its files.
+    std::string slug;
     BodyStyle style = BodyStyle::Sedan;
 
     // Size (metres)
@@ -103,6 +106,9 @@ struct CarDesign {
     float planRoundness = 5.0f; // how square the corners are seen from above (bigger = squarer)
     float noseRake = 0.10f, tailRake = 0.06f; // how far the top of each end leans back (m)
     bool grille = true, chromeTrim = false, blackCladding = false, twoDoors = false, bed = false;
+    bool convertible = false;  // a folding roof (vehicles/VehicleControls.h: the Roof switch)
+    bool nitrous = false;      // a nitrous bottle fitted
+    float roofSeconds = 14.0f; // how long its roof takes to fold (soft tops ~12 s, folding hard tops ~20 s)
     int spokes = 5;
     glm::vec3 rimColor{0.72f, 0.73f, 0.75f};
     float rimRoughness = 0.22f;
@@ -126,10 +132,32 @@ struct CarDesign {
     bool duals = false;         // twin tyres on the driven/trailer axles
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
+    glm::vec3 rearHips{0.0f};   // and the back seat behind him, with driverHips (0: none)
+    glm::vec3 tailpipe{0.0f};   // the exhaust's tip on a modelled body, with driverHips (0: none)
+
+    // Period cars (tools/cars/period): the time travel game's town parks and drives them by the year.
+    int madeFrom = 0, madeTo = 0;  // model years it was sold in (0: one of today's cars)
+    float share = 1.0f;            // how many were sold a year, against the others
+    bool steelWheels = false;      // pressed steel wheels in the car's own colour, chrome hubcaps, drums, bias-ply tyres
+    Livery duty = Livery::None;    // Police or Ambulance: a period car in service. Its paint, lettering and equipment are its model's
+                                   // own, so `livery` stays None (which is what dresses today's service vehicles)
+    glm::vec3 beacon{0.0f};        // its one red roof beacon: the foot of the glass dome (car frame)
+    float whitewall = 0.0f;        // the tyres' white sidewall band (m wide)
+    glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
+// The time travel game's own car (AEON, tools/cars/aeon) goes on the end of the catalogue. Call it before
+// anything reads the catalogue; the crime game never does, so its list stays as it was.
+void addTimeCarToCatalogue();
+// Which car somebody in Springfield owned that year, by when each was made and how fast they wore out:
+// `r` in 0..1. -1: before any car the game has. Period cars until 1980; today's from then on, with a rare
+// old one kept running. The crime game's streets keep their own list (Cars.cpp, Traffic.cpp).
+int periodCarModel(int year, float r);
+// Marks the lamps on a car body's right side (-X) so each side's signals blink alone
+// (Lamp kind + 0.25; the car shaders read it). Done by buildCarModel; call it on any other car body.
+void markLampSides(redline::MeshData& mesh);
 
 // The body's shape in numbers, for the crash structure (vehicles/softbody):
 // cross-sections from tail to nose and where the panels part.
@@ -177,6 +205,7 @@ struct CarModelData {
     float crumpleStrength = 1.0f;
     float cabinStrength = 1.0f;
     glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
+    bool paintedWheels = false;          // its wheels are the car's own colour (drawn with its paint)
     std::vector<glm::vec3> seats;        // car frame: every seat's hips (0 = the driver's, 1 front passenger, then the back)
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
@@ -187,6 +216,7 @@ struct CarModelData {
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};
     float lightBarHalfWidth = 0.0f;
+    bool beacon = false;                 // not a bar but one turning red beacon (a 1940s or 50s car): lightBar is the foot of its dome
     // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
     bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
@@ -212,6 +242,10 @@ bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);
+// What it does for a living: its livery, or a period car's duty.
+Livery serviceOf(const CarDesign& design);
+// The car a service drove in a year (0: today): a period one before 1980 where there is one, else today's.
+int serviceCarModel(Livery service, int year);
 
 CarModelData buildCarModel(const CarDesign& design);
 // A semi-trailer (trailerLivery): panels, rails and running gear; buildCarModel calls it.

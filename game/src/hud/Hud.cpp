@@ -105,6 +105,17 @@ void gatherThreats(const Simulation& sim, glm::vec2 me, std::vector<Threat>& out
                 break;
             }
     }
+    // Anyone squaring up to Teo or swinging at him: yellow, like a witness.
+    if (sim.fightEnabled) {
+        std::vector<uint32_t> foes;
+        sim.fight().playerFoes(foes);
+        for (const uint32_t id : foes)
+            if (const Pedestrian* p = sim.pedestrians().find(id)) {
+                const glm::vec2 at(p->position.x, p->position.z);
+                if (near(at) && p->state != State::Down && p->state != State::Ragdoll)
+                    out.push_back({at, ThreatKind::Caller, 1.0f});
+            }
+    }
     // Anyone whose detection meter is filling for you (stealth): suspicious, so yellow.
     if (sim.stealthEnabled)
         for (const auto& [id, w] : sim.stealth().watchers()) {
@@ -191,7 +202,12 @@ void Hud::draw(const HudFrame& frame, redline::Renderer& renderer, glm::ivec2 si
         m_canvas.rect({0.0f, 0.0f}, {W, H}, Rgba{1.0f, 0.22f, 0.26f, 0.22f * std::min(blastFlash, 1.0f)});
     drawEdgeGlow(f, W, H, u, realTime);
     drawDamage(f, W, H, u, gameTime);
-    drawBars(f, u, realTime);
+    // Quiet: the bars come up while something's down (or going down) and slip away once he's well.
+    const bool wanting = f.health < 0.97f || (f.bodyBars && (f.stamina < 0.8f || (f.healthCore >= 0.0f && f.healthCore < 0.3f)));
+    m_barsHold = wanting ? 3.0f : std::max(0.0f, m_barsHold - dt);
+    m_barsUp = !f.quiet ? 1.0f : std::clamp(m_barsUp + (m_barsHold > 0.0f ? dt : -dt) * 3.0f, 0.0f, 1.0f);
+    if (m_barsUp > 0.5f)
+        drawBars(f, u, realTime);
     drawTopRight(f, W, u, realTime);
     drawCompass(f, W, u);
     if (f.dosimeter)
@@ -346,6 +362,8 @@ void Hud::drawTopRight(const HudFrame& f, float W, float u, float t)
             star(c, r * scale, blinkOff ? Rgba{1.0f, 0.3f, 0.25f, 0.35f} : Rgba{0.95f, 0.16f, 0.12f, 1.0f}, Rgba::black(0.7f), 2.2f * u);
             continue;
         }
+        if (!lit && f.quiet)
+            continue;
         if (!lit) {
             star(c, r, Rgba::black(0.3f), Rgba::white(0.78f), 1.8f * u);
             continue;
@@ -356,7 +374,10 @@ void Hud::drawTopRight(const HudFrame& f, float W, float u, float t)
         star(c, r * scale, fill, f.hot && !blinkOff ? Rgba{0.9f, 0.15f, 0.15f, 0.9f} : Rgba::black(0.6f), 2.2f * u);
     }
     // Cash under them.
-    m_canvas.shadowedText(money(f.cash), {W - 42.0f * u, 104.0f * u}, 40.0f * u, kCash, TextAlign::Right);
+    const float cashY = f.quiet && f.stars == 0 ? 62.0f : 104.0f; // (up where the stars would be)
+    m_canvas.shadowedText(money(f.cash), {W - 42.0f * u, cashY * u}, 40.0f * u, kCash, TextAlign::Right);
+    if (!f.cashNote.empty())
+        m_canvas.shadowedText(f.cashNote, {W - 42.0f * u, (cashY + 24.0f) * u}, 19.0f * u, Rgba::white(0.8f), TextAlign::Right);
 }
 
 void Hud::drawCompass(const HudFrame& f, float W, float u)
@@ -448,10 +469,11 @@ void Hud::drawEdgeGlow(const HudFrame& f, float W, float H, float u, float t)
     if (!any)
         return;
     const glm::vec2 screen(W, H), centre = screen * 0.5f;
-    // The police glow swaps red and blue like a light bar; the caller's yellow breathes.
+    // Police who aren't after you yet: a calm, steady blue. Once you're wanted the
+    // glow swaps red and blue like a light bar. The caller's yellow breathes.
     const float s = 0.5f + 0.5f * std::sin(t * 2.0f * kPi * 1.7f);
     const float swap = std::clamp((s - 0.5f) * 9.0f + 0.5f, 0.0f, 1.0f); // a quick swap, little purple in between
-    const Rgba cop = mix(kCopRed, kCopBlue, swap);
+    const Rgba cop = f.stars > 0 ? mix(kCopRed, kCopBlue, swap) : kCopBlue;
     const float breathe = 0.8f + 0.2f * std::sin(t * 4.0f);
     const float depthCop = 120.0f * u, depthCaller = 95.0f * u;
 

@@ -1,0 +1,72 @@
+# Rendering
+
+Two renderers sit behind one interface (`redline::Renderer`, `engine/include/redline/Renderer.h`):
+
+| | Direct3D 12 (main) | OpenGL 3.3 (fallback) |
+| --- | --- | --- |
+| Where | Windows | Windows (`--opengl`), Linux, macOS, CI shots |
+| Code | `engine/src/d3d12/` (HLSL in `D3D12Shaders.inl`) | `engine/src/gl/` (GLSL in `GLShaders.inl`, own GL loader in `GL.h`) |
+| Shaders | Shader Model 6 via DXC, baked at build time into `bin\cache\d3d12-shaders` | Program binaries cached |
+| Extras | DLSS, Frame Generation, Reflex, DXR ray-traced shading (experimental), async pipeline library | |
+
+`Graphics.h` opens the window with the best renderer that works: Direct3D 12 where it can, else
+OpenGL. `--d3d12`, `--opengl` and `--require-d3d12` force one. Both renderers draw the same world from
+the same data; a feature normally lands in both.
+
+## What it draws
+
+- **Physically based shading**: metal and roughness, PBR texture sets (colour, normal, and an "ARM"
+  map of ambient occlusion, roughness and metalness), from photo-scanned CC0 sets, mipmapped and
+  BC-compressed. Up to 256 texture sets in one array (`TextureLibrary::kMaxLayers`).
+- **Materials** as a number on every vertex (`Material` in `Mesh.h`): facade, window, glass, skin, hair strands, car paint with clear coat, metal, car glass, lamps,
+  signs, water, terrain (height-blended grass, rock and sand, triplanar rock on slopes), leaves, rain,
+  ice, eyes, gems, rock, fur, neon and more.
+- **Sun and sky**: cascaded shadow maps, a moving sun, sky and haze per region, volumetric clouds and
+  the northern lights, an HDR pipeline with auto exposure and a filmic tone curve with a per-weather
+  colour grade (`ColorGrade`).
+- **Local lights**: point and spot lights (street lamps, headlights, shop windows), the nearest few
+  dozen each frame, shaded like the sun. Distant lamps become light sprites.
+- **Neon** (`Neon.h`): real bent glass tubes lit by gas or phosphor, with flicker and dead letters,
+  streaking on wet roads.
+- **Reflections**: a scene probe (a cube map of the street round the camera) plus screen-space
+  reflections on Direct3D 12; wet streets with puddles.
+- **Ambient occlusion**: screen-space, or ray-traced on DXR cards (experimental).
+- **Post**: temporal anti-aliasing (or DLSS), motion blur, bloom, depth of field for cutscenes, lens
+  effects, film grain, colour-blind filters, and full-screen effects the body system drives (blur,
+  double vision, tint: `ScreenEffects`).
+- **Skinned meshes** on the GPU (people, animals), with crowd LODs.
+- **The 2D overlay** (`Overlay.h`): HUD, menus, map and phone are drawn as shapes and text into an
+  `OverlayCanvas` in pixels, then composited last.
+- **Blackouts** (`BlackoutArea`): districts whose power is out lose their street, window and sign
+  lights.
+
+## Getting it fast
+
+- **Instancing** of repeated meshes, **packed vertices** (40 bytes on the GPU), **LOD cross-fades**
+  (dithered) between detail levels.
+- **Culling**: frustum, CPU occlusion against big occluders, and **virtual-geometry clusters**
+  (`Clusters.h`): big static meshes cut into small pieces with bounds and normal cones, culled per
+  piece on the CPU or, by default, on the GPU in two passes.
+- **Shader and pipeline caches** (`DiskCache.h`, `ShaderBake.h`): every Direct3D 12 shader is compiled
+  at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
+- **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
+  NVIDIA Streamline, when the SDK was downloaded and the card supports it.
+
+More on budgets and measuring on [[Streaming and Performance|Streaming-and-Performance]].
+
+## Draw flags
+
+`MeshInstance::params.w` carries bit flags that change how a mesh is drawn (horizon meshes that ignore
+fog, see-through glass drawn last, soft smoke, on the city power grid, wild grass...). They are listed
+next to `MeshInstance` in `Renderer.h`: check there before adding one, since several systems share
+the bits.
+
+## Adding a rendering feature
+
+1. Put it behind the `Renderer` interface (a field, a setting or a draw flag), never behind a
+   game-specific call.
+2. Do it in both renderers if you can. If it is Direct3D 12 only, make the OpenGL path degrade
+   gracefully.
+3. Add a setting if it costs real time, and a dev-menu toggle so it can be compared live.
+4. Add a README shot (`tools/readme/shots/*.txt`) and say in the pull request what was not tried on a
+   real Windows GPU: CI only draws Direct3D 12 with the WARP software renderer.

@@ -3,16 +3,19 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 namespace sandbox {
 
-bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshData& skin,
-                 const std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
-                 std::vector<redline::Vertex>& skinned)
+namespace {
+
+// Steps every guide; turn[g] = how far guide g swung from where it hangs,
+// pivotW[g] = its pivot relative to `anchor`.
+void stepGuides(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshData& skin,
+                const std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
+                std::array<glm::quat, kClothGuides>& turn, std::array<glm::vec3, kClothGuides>& pivotW)
 {
-    if (!rig.valid())
-        return false;
     dt = std::clamp(dt, 0.0f, 0.1f);
     auto toWorld = [&](int bone, const glm::vec3& m) {
         const glm::mat4 x = boneMatrices[size_t(bone)] * skin.inverseBind[size_t(bone)];
@@ -33,8 +36,6 @@ bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshD
 
     const int steps = std::max(1, int(std::ceil(dt / (1.0f / 120.0f))));
     const float h = dt / float(steps);
-    std::array<glm::quat, kClothGuides> turn;
-    std::array<glm::vec3, kClothGuides> pivotW;
     for (int g = 0; g < rig.guides; ++g) {
         const size_t gi = size_t(g);
         const int bone = rig.parent[gi];
@@ -83,6 +84,19 @@ bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshD
         turn[gi] = glm::quat(restDir, to);
         pivotW[gi] = pivot - anchor; // skinned vertices are relative to the anchor
     }
+}
+
+} // namespace
+
+bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshData& skin,
+                 const std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
+                 std::vector<redline::Vertex>& skinned)
+{
+    if (!rig.valid())
+        return false;
+    std::array<glm::quat, kClothGuides> turn;
+    std::array<glm::vec3, kClothGuides> pivotW;
+    stepGuides(s, rig, skin, boneMatrices, anchor, dt, weather, turn, pivotW);
     // Bend the loose vertices.
     for (const ClothRig::Loose& l : rig.vertices) {
         if (l.vertex >= skinned.size())
@@ -94,6 +108,82 @@ bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshD
         v.normal = q * v.normal;
     }
     return true;
+}
+
+bool bakeClothBones(const ClothRig& rig, redline::SkinnedMeshData& skin, ClothBones& out)
+{
+    out = {};
+    if (!rig.valid())
+        return false;
+    const size_t first = skin.inverseBind.size();
+    std::vector<ClothBones::Bone> bones;
+    auto boneFor = [&](int guide, int base) -> int {
+        for (const ClothBones::Bone& b : bones)
+            if (b.guide == guide && b.base == base)
+                return b.index;
+        const size_t index = first + bones.size();
+        if (index > 255)
+            return -1;
+        bones.push_back({uint16_t(guide), uint16_t(base), uint16_t(index)});
+        return int(index);
+    };
+    std::vector<redline::SkinWeights> weights = skin.weights;
+    for (const ClothRig::Loose& l : rig.vertices) {
+        if (l.vertex >= weights.size() || l.guide >= rig.guides)
+            continue;
+        const float amount = std::clamp(l.amount, 0.0f, 1.0f);
+        redline::SkinWeights& w = weights[l.vertex];
+        // Its two strongest bones, each split between staying and swinging:
+        // exact at rest, and the swing blends as the CPU path turns it.
+        std::array<int, 4> order{0, 1, 2, 3};
+        std::sort(order.begin(), order.end(), [&](int a, int b) { return w.weight[size_t(a)] > w.weight[size_t(b)]; });
+        const int b1 = w.bone[size_t(order[0])], b2 = w.bone[size_t(order[1])];
+        float w1 = w.weight[size_t(order[0])], w2 = w.weight[size_t(order[1])];
+        const float sum = w1 + w2;
+        if (sum <= 1e-6f)
+            continue;
+        w1 /= sum;
+        w2 /= sum;
+        const int g1 = boneFor(l.guide, b1);
+        const int g2 = w2 > 1e-3f ? boneFor(l.guide, b2) : g1;
+        if (g1 < 0 || g2 < 0)
+            return false;
+        redline::SkinWeights n;
+        n.bone = {uint8_t(b1), uint8_t(b2), uint8_t(g1), uint8_t(g2)};
+        n.weight = {w1 * (1.0f - amount), w2 * (1.0f - amount), w1 * amount, w2 * amount};
+        w = n;
+    }
+    if (bones.empty())
+        return false;
+    skin.weights = std::move(weights);
+    for (const ClothBones::Bone& b : bones)
+        skin.inverseBind.push_back(skin.inverseBind[b.base]);
+    out.bones = std::move(bones);
+    return true;
+}
+
+void poseClothBones(ClothState& s, const ClothRig& rig, const ClothBones& cb, const redline::SkinnedMeshData& skin,
+                    std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
+                    bool simulate)
+{
+    if (!cb.valid())
+        return;
+    if (boneMatrices.size() < skin.inverseBind.size())
+        boneMatrices.resize(skin.inverseBind.size(), glm::mat4(1.0f));
+    if (!simulate || !rig.valid()) {
+        for (const ClothBones::Bone& b : cb.bones)
+            boneMatrices[b.index] = boneMatrices[b.base];
+        s.started = false; // back in range: start from rest, no snap from a stale swing
+        return;
+    }
+    std::array<glm::quat, kClothGuides> turn;
+    std::array<glm::vec3, kClothGuides> pivotW;
+    stepGuides(s, rig, skin, boneMatrices, anchor, dt, weather, turn, pivotW);
+    for (const ClothBones::Bone& b : cb.bones) {
+        const glm::vec3 p = pivotW[b.guide];
+        boneMatrices[b.index] = glm::translate(glm::mat4(1.0f), p) * glm::mat4_cast(turn[b.guide]) *
+                                glm::translate(glm::mat4(1.0f), -p) * boneMatrices[b.base];
+    }
 }
 
 } // namespace sandbox

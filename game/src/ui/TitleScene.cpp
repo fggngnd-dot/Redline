@@ -69,7 +69,7 @@ TitleScene::TitleScene(const World& w, bool bench) : m_world(&w), m_bench(bench)
                     spawn + side * 4.0f + glm::vec3(0.0f, 30.0f, 0.0f) + d * 40.0f, spawn + d * 260.0f + glm::vec3(0.0f, 40.0f, 0.0f),
                     spawn + d * 360.0f + glm::vec3(0.0f, 55.0f, 0.0f), 13.0f};
     }
-    const Shot cuffs{"The Handcuff", at(handcuff + glm::vec2(900.0f, 900.0f), 160.0f), at(handcuff + glm::vec2(700.0f, 1000.0f), 150.0f),
+    const Shot cuffs{"Streeter Tower", at(handcuff + glm::vec2(900.0f, 900.0f), 160.0f), at(handcuff + glm::vec2(700.0f, 1000.0f), 150.0f),
                      at(handcuff, 200.0f), at(handcuff + glm::vec2(-150.0f, 0.0f), 180.0f), 14.0f};
 
     if (bench) {
@@ -116,11 +116,11 @@ TitleScene::TitleScene(const World& w, bool bench) : m_world(&w), m_bench(bench)
     m_shots.push_back(shot(downtown, 6.0f, 22.0f));
     glm::vec2 p;
     if (findLandmark(w, LandmarkId::WrigglyField, p))
-        m_shots.push_back(around("Wriggly Field", p, 260.0f, 70.0f, 2.3f, 0.35f, 10.0f, 5.0f, 24.0f));
+        m_shots.push_back(around("Lakeview Field", p, 260.0f, 70.0f, 2.3f, 0.35f, 10.0f, 5.0f, 24.0f));
     if (findLandmark(w, LandmarkId::MarinaPity, p))
-        m_shots.push_back(around("Marina Pity", p, 210.0f, 45.0f, -0.6f, -0.3f, 40.0f, 5.0f, 30.0f));
+        m_shots.push_back(around("Marina Towers", p, 210.0f, 45.0f, -0.6f, -0.3f, 40.0f, 5.0f, 30.0f));
 
-    // 3. North: the Handcuff, then the cooling towers of Kaskaw Point.
+    // 3. North: Streeter Tower, then the cooling towers of Kaskaw Point.
     addCard("Up north");
     m_shots.push_back(shot(cuffs, 7.0f, 40.0f));
     if (findLandmark(w, LandmarkId::KaskawPoint, p))

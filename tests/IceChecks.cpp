@@ -87,6 +87,14 @@ IceGeography littleLake()
     return g;
 }
 
+// The little lake with a river 70 m wide running into it from the south.
+IceGeography riverLake()
+{
+    IceGeography g = littleLake();
+    g.inRiver = [](glm::vec2 p) { return std::abs(p.x) < 35.0f && p.y > 690.0f && p.y < 1900.0f; };
+    return g;
+}
+
 } // namespace
 
 int main()
@@ -234,6 +242,74 @@ int main()
         for (const LakeIce::Hole& h : held.holes())
             refrozen = std::max(refrozen, h.ice);
         check(holes >= 1 && (refrozen > 0.008f || held.holes().size() < holes), "a hole skins over again in a cold snap (m)", refrozen);
+    }
+
+    std::printf("The ice step is spread over frames (no hitch every 2 s)\n");
+    {
+        WeatherSystem wx(5);
+        wx.setDayOfYear(20.0f);
+        wx.frozen = false;
+        wx.timeScale = 60.0f;
+        LakeIce lake(littleLake(), 3);
+        lake.force(0.2f);
+        int fired = -1, done = -1;
+        for (int i = 0; i < 160 && done < 0; ++i) {
+            lake.step(1.0f / 60.0f, wx);
+            if (fired < 0 && lake.passUnderway())
+                fired = i;
+            else if (fired >= 0 && !lake.passUnderway())
+                done = i;
+        }
+        // The cells run a slice a frame: the pass that starts on one frame ends 7 frames later.
+        check(fired >= 0 && done - fired == 7, "a 2 s ice step runs over 8 frames, not in one (frames)", double(done - fired + 1));
+    }
+
+    std::printf("A river breaks up in the spring (S9)\n");
+    {
+        WeatherSystem wx(5);
+        wx.setDayOfYear(80.0f); // 21 March
+        wx.setRegime(Regime::Fair, true);
+        wx.frozen = false;
+        wx.timeScale = 60.0f;
+        // A cold snap holds it: no freshet, no break-up.
+        LakeIce cold(riverLake(), 3);
+        cold.force(0.3f);
+        cold.holdFreshet = 0.0f;
+        wx.pushAnomaly(-12.0f);
+        for (int i = 0; i < 400; ++i)
+            cold.step(2.0f, wx);
+        std::vector<LakeIce::RiverIce> near;
+        cold.riverIceNear({0.0f, 1300.0f}, 700.0f, near);
+        float floes = 0.0f;
+        for (const auto& r : near)
+            floes += r.floes;
+        check(cold.thicknessAt({0.0f, 1300.0f}) > 0.1f && floes < 0.5f, "in a cold March week the river ice holds (m)", cold.thicknessAt({0.0f, 1300.0f}));
+        // A thaw and the melt running off: the freshet.
+        wx.pushAnomaly(+22.0f);
+        LakeIce thaw(riverLake(), 3);
+        thaw.force(0.3f);
+        thaw.holdFreshet = 30.0f;
+        float maxRun = 0.0f, maxRise = 0.0f;
+        size_t jams = 0;
+        bool moving = false;
+        for (int i = 0; i < 1500; ++i) {
+            thaw.step(2.0f, wx);
+            thaw.riverIceNear({0.0f, 1300.0f}, 700.0f, near);
+            float run = 0.0f;
+            for (const auto& r : near) {
+                run += r.floes;
+                moving = moving || (r.speed > 0.5f && r.floes > 0.05f && r.down.y < -0.5f);
+            }
+            maxRun = std::max(maxRun, run);
+            jams = std::max(jams, thaw.jams().size());
+            maxRise = std::max(maxRise, thaw.jamRise({0.0f, 900.0f}));
+        }
+        check(thaw.riverFlow() > 1.5f, "the freshet quickens the river (m/s)", thaw.riverFlow());
+        check(maxRun > 0.5f, "the sheet breaks into floes (m of ice, summed)", maxRun);
+        check(moving, "the floes run downstream toward the lake", moving ? 1.0 : 0.0);
+        check(jams >= 1, "they jam against the lake ice at the mouth", double(jams));
+        check(maxRise > 0.2f, "and the jam backs the river up (m)", maxRise);
+        check(thaw.thicknessAt({0.0f, 1500.0f}) < 0.01f, "the river runs open behind it", thaw.thicknessAt({0.0f, 1500.0f}));
     }
 
     std::printf("Waves and boats\n");

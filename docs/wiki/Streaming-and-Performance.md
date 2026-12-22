@@ -1,0 +1,61 @@
+# Streaming and performance
+
+Kaskaw is 20 km across and only a small part of it is in memory at a time. The target is a steady
+frame rate on an **NVIDIA RTX 5060 with 8 GB**, with no hitches while driving fast through the city.
+
+## How the world streams
+
+- **Chunks.** The world is a grid of square chunks (156 m in the game: 128 x 128 of them). A chunk
+  generator (the game's `World`) turns a chunk's layout into meshes on **background threads**;
+  `WorldStreamer` (`engine/include/redline/WorldStreamer.h`) decides what to load, prefers what is in
+  front of the camera, and moves finished chunks to the GPU within a per-frame upload budget.
+- **Levels of detail.** Each chunk is built at several detail levels and split into layers (near
+  detail, mid, far); further chunks get coarser versions, and the switch is a dithered cross-fade
+  rather than a pop. Beyond about 2 km the city is drawn from **skyline tiles**, and a horizon mesh of
+  the whole island fills the rest out to the far plane.
+- **Collision** (`physics/CollisionStreamer.h`) is streamed separately and only near things that move
+  (the player, ragdolls, props, cars), in a much smaller radius than the graphics. Traffic and people
+  further away run as cheap "ghosts" with no physics.
+- **Preloading.** After a teleport or a cut, `WorldStreamer::preload` waits until everything round the
+  new spot is loaded. **F4** freezes streaming so you can fly up and see exactly what is loaded.
+
+## Caches
+
+Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
+shaders (baked at build time), the driver's pipeline library, OpenGL program binaries and every decoded
+and compressed texture set (about 1.3 GB at 2048 px). A first launch after a fresh clone builds them;
+later launches read them back (56 s down to 3 s on the test machine). Delete the folder any time, or
+set `REDLINE_NO_CACHE=1`.
+
+## Measuring
+
+| Tool | What it gives you |
+| --- | --- |
+| Title bar | FPS, chunks loaded, video memory, triangles |
+| Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
+| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. `--no-live-stats` turns it off |
+| Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
+| `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
+| Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
+| Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. `--cloud-quality 0-3` picks 48, 72 (default), 110 or 160 march steps |
+
+## Performance checks in CI
+
+Every pull request runs fixed benchmark scenes and compares them with `tools/perf/baseline.json`
+(`tools/perf/check_perf.py`, explained in [tools/perf/README.md](../../tools/perf/README.md)). The
+work counters (draw calls, triangles, shadow and probe triangles, uploads) are exactly repeatable, so
+they **fail** a pull request that grows them by more than 25% without updating the baseline; CPU
+times only warn, because CI machines are noisy. Real GPU timings come from players' PCs.
+
+Some checks time themselves (CPU budgets, streaming, parallel jobs) and run alone on the CI machine so
+a busy runner can't fail them. See [[Testing and CI|Testing-and-CI]].
+
+## Habits that keep it smooth
+
+- Build meshes once and reuse them; never upload in the middle of play if it can be done while
+  loading.
+- Put heavy simulation on worker threads and apply the results on a later step.
+- Give anything that scales with the scene a budget and a distance (how many crash solves start per
+  step, how many falling pieces, how many people get full detail).
+- When a pull request legitimately costs more, say so and update the baseline in the same pull
+  request.

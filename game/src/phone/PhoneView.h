@@ -14,6 +14,7 @@
 #include <redline/Window.h>
 
 #include <map>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -52,6 +53,9 @@ public:
     void padFeel(redline::Window& window, const Phone& phone, const PhoneOutput& out, float strength);
     // `hidden`: no HUD this frame (still keeps the ringtone going).
     void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Phone& phone, const PhoneContext& ctx, float uiScale = 1.0f);
+    // Draws an app another part of the game runs (hostedApp: the gig apps) into
+    // the screen: canvas, screen, the screen's top-left and size (pixels), UI scale, fade.
+    std::function<void(redline::OverlayCanvas&, Screen, glm::vec2, glm::vec2, float, float)> drawApp;
     // The words being said on a call (caption under the middle of the screen).
     void setCaption(const std::string& who, const std::string& text, float seconds);
 
@@ -63,6 +67,8 @@ public:
     // Keeps the renderer's picture image (the gallery's thumbnails and the photo
     // being viewed) in step with the phone. Cheap when nothing changed.
     void updatePictures(redline::Renderer& renderer, const Phone& phone);
+    // Something else has put its own picture in the renderer: the photos go back up when the phone is next looked at.
+    void picturesLost() { m_atlasReady = false; }
     static constexpr uint32_t kThumb = 160; // thumbnail size, pixels (square)
 
 private:
@@ -93,7 +99,7 @@ private:
     std::string m_viewFile;               // what the view area holds now
     uint32_t m_atlasVersion = 0;
     int m_firstThumb = 0;                 // gallery index (newest first) of slot 0
-    bool m_atlasReady = false;
+    bool m_atlasReady = false; // (also false when something else has used the picture texture: picturesLost)
 };
 
 } // namespace sandbox::phone

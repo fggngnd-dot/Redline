@@ -1,0 +1,49 @@
+# Animation and characters
+
+## Skeleton and clips (engine)
+
+| Header | What it does |
+| --- | --- |
+| `anim/Skeleton.h` | **Skeleton v2**: the 14 physics bones of `physics/Humanoid.h` plus 38 detail bones that only animation and drawing use (fingers, twist helpers, face), 52 in all, laid out like the Mixamo and MakeHuman game skeletons |
+| `anim/MotionClip.h` | Motion-captured movement (`.rmc` clips in `assets/motion/`), retargeted offline from the CMU Graphics Lab Motion Capture Database by `tools/mocap/` |
+| `anim/PoseBlend.h` | Putting poses together: layers with bone masks (arms texting over a walk), additive poses, inertialization (smooth hand-overs without crossfade mush) and two-bone IK (hands on a wheel, feet on the ground) |
+| `Skinning.h` | Skinned meshes whose vertices follow several bones by weight; skinned on the GPU in play, with an animation LOD for crowds |
+
+## Motion in the game
+
+- **Locomotion** from real mocap walk and run cycles, cut at the heel strike, with speed and stride
+  measured so feet don't slide.
+- **Street life**: benches, phones, coffee, smoking, arguments, buskers, workers, dogs, from 89 clips
+  (`game/src/motion/`, `Ambient.cpp`).
+- **Active ragdolls** (`motion/ActiveRagdoll`): a shoved, shot or hit body becomes physics with muscles
+  that still try to stay up, brace and protect the head, then gets up (`motion/GetUp`).
+- **Hands, climbing aboard, emotes**: grips, getting into boats and vehicles, the emote wheel.
+- **Fighting poses** (`fight/FightPose`), **gun poses** (`combat/WeaponPose`: arm IK on the weapon),
+  **stealth poses**, **wound poses**, **dice and gear poses**, each built on the same layers and IK.
+- **Hair** (`HairSim`): guide bones on springs that swing, catch the wind, soak in the rain and get
+  messy. **Clothes** (`ClothSim`) move with the body and the wind.
+- **The cinematic camera** (`game/src/camera/`): lenses, a camera operator's springs, cuts that keep
+  the 180-degree line, action beats that cut to a building coming down, camera shake by distance.
+
+## Characters
+
+- **Teo Marisol**, the one hero, is built in Blender headless by `tools/characters/build_character.py`
+  from `teo.json` on the MakeHuman / MPFB base: his own shape, face and body maps, hair groom,
+  wardrobe garments with their own atlases, and tattoos. The outputs are committed in
+  `assets/characters/teo/`, so the game never needs Blender. How to rebuild:
+  [tools/characters/README.md](../../tools/characters/README.md).
+- **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
+  and outfits; crowds get cheaper LODs far away.
+- **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real
+  1950s garments (`timetravel/PeriodClothes.cpp`): suits and fedoras, shirtwaist dresses, saddle shoes,
+  overalls, and overcoats in winter, chosen by age, work and weather. They are cut in code by
+  `tools/characters/period/`; the sources are in [SOURCES.md](../springfield/SOURCES.md).
+- **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police
+  read Teo (see [[Teo's Life|Teos-Life]]).
+
+## Rules
+
+- Mocap only from properly licensed sources (CMU's database here; licensed clips that may not be
+  redistributed are kept out of this public repository).
+- No AI-generated faces, bodies or textures. Faces and skin come from MakeHuman's CC0 data and our own
+  Blender work. See [[Assets and Sourcing|Assets-and-Sourcing]].

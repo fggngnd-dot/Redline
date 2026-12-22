@@ -315,8 +315,22 @@ int main()
         sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 10.0f, sim.player().yaw());
         run(sim, idle, 2.0f);
         sim.takeAttacks();
+        // (no police for this one: a unit turning up mid-fight, sooner or later depending on traffic,
+        // decides whether the hothead swings at all)
+        sim.setWanted(0);
+        sim.servicesEnabled = false;
         const bool picked = sim.pickFight(0);
         check(picked, "a hothead picks a fight", picked);
+        // Bring whoever picked it face to face: the walk over (round parked cars, through a crowd)
+        // takes a different time on every machine and isn't what this scene is about.
+        for (uint32_t who : sim.fight().fightingPlayer())
+            if (Pedestrian* q = sim.pedestrians().find(who)) {
+                const float yaw = sim.player().yaw();
+                q->position = sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 1.3f;
+                q->yaw = yaw + 3.14159265f;
+                q->velocity = glm::vec2(0.0f);
+                break;
+            }
         int melee = 0;
         float lowest = 100.0f;
         for (int i = 0; i < 60 * 20; ++i) {
@@ -329,6 +343,7 @@ int main()
         }
         check(melee > 0, "their blows reach Teo and show yellow damage arrows", melee);
         check(lowest < 100.0f, "and cost health", lowest);
+        sim.servicesEnabled = true;
     }
 
     // --- The body in a real fight: Teo's blows leave marks on their body, a miss costs his balance ---
@@ -599,6 +614,12 @@ int main()
             check(false, "the wrestler gets hold of him", 0);
         }
 
+        // The beatings above bring police (witnesses call 911 a little after, and the people now
+        // sitting in the traffic see more of it): Teo would be cuffed while choked out and released
+        // mid-way through the next hold, which ends it. These scenes are about the holds (the
+        // chokes and the Muay Thai plum after them), so no police for them.
+        sim.setWanted(0);
+        sim.servicesEnabled = false;
         // A BJJ black belt sinks a choke; nobody fights it: he's put to sleep.
         id = opponent(StyleId::Bjj);
         if (id && sim.fight().startHold(id, Hold::Choked)) {
@@ -610,7 +631,12 @@ int main()
             });
             check(slept && dark > 0.5f, "an unfought choke puts Teo to sleep (the edges go dark)", dark);
             check(sim.player().pinned, "and he lies there a while", sim.player().pinned);
-            run(sim, idle, 8.0f);
+            // Out cold on the street, the police called for the fight can walk up and
+            // book him (off to the station, far from anyone to fight): keep them away.
+            for (int i = 0; i < 8; ++i) {
+                sim.setWanted(0);
+                run(sim, idle, 1.0f);
+            }
             check(!sim.player().pinned, "then comes round", sim.player().pinned);
         } else {
             check(false, "the black belt gets the choke", 0);
@@ -641,6 +667,8 @@ int main()
             check(tiedUp, "a Muay Thai fighter grabs the plum by himself", stats.clinchesOnTeo - before);
         }
         calmFights(sim);
+        sim.setWanted(0);
+        sim.servicesEnabled = true;
         upAgain();
         sim.godMode = false;
         run(sim, idle, 2.0f);

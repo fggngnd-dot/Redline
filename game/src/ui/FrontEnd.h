@@ -119,6 +119,8 @@ private:
     void openSettings(int tab);
     void buildSettingsTab();
     void closeSettings();
+    void leaveSettings();
+    void applyDisplay();
     void confirm(const std::string& question, const std::string& detail, std::function<void()> yes);
     void startGame();
     void quitToTitle();
@@ -194,6 +196,7 @@ private:
     float m_creditsScroll = 0.0f;
 
     bool m_settingsChanged = true, m_displayChanged = false;
+    bool m_settingsDirty = false; // something changed since the settings screen opened
     bool m_quit = false;
     std::string m_location;
     std::string m_toast;

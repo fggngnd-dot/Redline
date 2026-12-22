@@ -34,11 +34,13 @@ struct GameSettings {
     bool antiAliasing = true;
     bool temporalAA = true; // replaces FXAA while on
     float filmGrain = 0.0f;
+    float filmHighlights = 1.0f;  // 0 .. 1: bright coloured lights run to white like film (Renderer::filmLook; 0 = the old per-channel curve)
     float motionBlur = 0.0f;      // 0 off (vvslov: off by default) .. 1 (how long the shutter stays open, in 60 fps frames)
     bool depthOfField = true;     // aiming focuses on the target and softens the background
     bool lensEffects = true;      // lens dirt, colour fringing, ghosts of bright lights
     bool rayTracing = false;      // ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 cards only)
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
+    int localExposure = 2;        // 0 off, 1 subtle, 2 normal, 3 strong: bright skies and dark streets both readable (Unreal-style local exposure)
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen
     int dlss = 2;                 // NVIDIA DLSS (RTX cards, Direct3D 12): 0 off, 1 DLAA, 2 Quality, 3 Balanced, 4 Performance, 5 Ultra Performance; replaces TAA + resolution scale where it runs
     int frameGeneration = 0;      // NVIDIA DLSS Frame Generation (RTX 40/50, Direct3D 12): 0 off, 1 2x, 2 3x, 3 4x (3x/4x: RTX 50)
@@ -51,11 +53,14 @@ struct GameSettings {
     float effectsVolume = 1.0f;
     float dialogueVolume = 1.0f;
     float radioVolume = 0.8f;
+    float stationsVolume = 0.75f; // the music radio: car radios, shops, boomboxes (radio/GameRadio)
     float interfaceVolume = 0.7f;
     bool monoAudio = false;
     float reverbAmount = 1.0f;  // how much the spaces ring (recorded tunnels, alleys, garages...)
     bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
     bool scoreInPlay = true;   // the adaptive score in chases and fights (music/GameMusic)
+    bool scoreOverRadio = false; // the score keeps playing (quieter) over a car radio that's on
+    bool exploreMusic = false; // pieces of score while just walking or driving round (off: the city, the radio, headphones)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;
@@ -70,6 +75,9 @@ struct GameSettings {
     // --- Gameplay ---
     bool hud = true;
     bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
+    bool mapFog = true;           // the pause map hides land Teo hasn't been near yet (map/MapFog.h)
+    int mapColours = 0;           // the pause map's colours: 0 day, 1 pale, 2 night (map/MapUi.h MapTheme)
+    bool map3dOpen = false;       // the pause map opens in 3D
     Units units = Units::Imperial;
     float cameraShake = 1.0f;     // weapon kick, impacts, blasts (camera/Trauma.h), cutscene camera sway
     int actionCameras = 2;        // 0 off, 1 rare, 2 on: short cinematic angles on big moments (camera/ActionBeats.h)

@@ -52,14 +52,18 @@ constexpr float kBermLength = 4.4f; // m, one segment (they overlap a little, en
 redline::MeshData buildBerm(uint32_t seed)
 {
     MeshBuilder mb;
-    constexpr int nx = 9, nz = 15;
+    constexpr int nx = 13, nz = 25;
     std::vector<uint32_t> idx(size_t(nx * nz));
     auto height = [&](float u, float v) {
-        // u -0.5..0.5 across, v 0..1 along.
-        const float across = std::max(0.0f, 1.0f - std::pow(std::abs(u) * 2.0f, 1.6f));
+        // u -0.5..0.5 across, v 0..1 along. Not a tube: a heap of thrown,
+        // broken snow, its crest wandering, chunks and clods standing out of it.
+        const float crest = 0.12f * (valueNoise(v * 3.0f, 1.5f, seed + 21u) - 0.5f);
+        const float a = std::abs(u - crest) * 2.0f / (1.0f + std::abs(crest));
+        const float across = std::max(0.0f, 1.0f - std::pow(std::min(a, 1.0f), 1.4f));
         const float ends = std::min(1.0f, std::min(v, 1.0f - v) * 5.0f + 0.25f);
-        const float lumps = 0.72f + 0.35f * valueNoise(v * 6.0f, u * 3.0f, seed) + 0.14f * valueNoise(v * 17.0f, u * 9.0f, seed + 5u);
-        return std::pow(across, 0.75f) * ends * lumps;
+        const float lumps = 0.66f + 0.38f * valueNoise(v * 7.0f, u * 3.0f, seed) + 0.2f * valueNoise(v * 19.0f, u * 8.0f, seed + 5u);
+        const float clods = 0.16f * std::pow(valueNoise(v * 31.0f, u * 13.0f, seed + 31u), 3.0f) * 3.0f;
+        return std::pow(across, 0.6f) * ends * lumps + clods * across;
     };
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {
@@ -73,11 +77,13 @@ redline::MeshData buildBerm(uint32_t seed)
             // Edges dip under the road a touch so the ridge sits in it, not on it.
             vx.position = glm::vec3(u, h - 0.04f, (v - 0.5f) * kBermLength);
             vx.normal = glm::normalize(glm::vec3(-dhu, 1.0f, -dhv));
-            // Tops whiter; the flanks dirty: road grime, salt-brown splash, the odd dark chunk.
-            const float grime = std::clamp(1.0f - h * 1.6f, 0.0f, 1.0f) * (0.6f + 0.4f * valueNoise(v * 12.0f, u * 4.0f, seed + 9u));
-            glm::vec3 c = glm::mix(glm::vec3(0.80f, 0.81f, 0.83f), glm::vec3(0.40f, 0.37f, 0.34f), grime);
-            if (hashF(i, j, seed + 13u) < 0.08f)
-                c *= 0.75f;
+            // White up top; the foot grey with road grime and salt-brown splash
+            // (the road side dirtier than the kerb side), the odd dark clod.
+            const float foot = std::clamp(1.0f - h * 2.6f, 0.0f, 1.0f);
+            const float grime = foot * (0.55f + 0.45f * valueNoise(v * 12.0f, u * 4.0f, seed + 9u)) * (u < 0.0f ? 1.0f : 0.7f);
+            glm::vec3 c = glm::mix(glm::vec3(0.86f, 0.87f, 0.9f), glm::vec3(0.42f, 0.39f, 0.35f), grime);
+            if (hashF(i, j, seed + 13u) < 0.06f)
+                c *= 0.72f;
             vx.color = c;
             vx.material = float(Material::Plain);
             vx.layer = -1.0f;
@@ -373,19 +379,31 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
                     const int item = dibsItem(s.id, cs.day());
                     if (item == 0 || snowRoute(w, {s.faceBx, s.faceBz, s.faceSide}))
                         continue;
-                    // Something's driven into the spot: the chair's knocked aside, on its back.
-                    bool knocked = false;
-                    for (const auto& car : sim.cars().cars())
-                        if (glm::length(glm::vec2(car->current.position.x - s.position.x, car->current.position.z - s.position.z)) < 2.2f)
+                    // The spot's own car still in it (parked before the chairs came out): no chair.
+                    // Someone else's car in it: the chair's been dragged out of the road and left on
+                    // its back on the sidewalk, never in the lane (they read as black slabs out there).
+                    bool owner = false, knocked = false;
+                    for (const auto& car : sim.cars().cars()) {
+                        if (glm::length(glm::vec2(car->current.position.x - s.position.x, car->current.position.z - s.position.z)) >= 2.2f)
+                            continue;
+                        if (car->slot == s.id && !car->driven)
+                            owner = true;
+                        else
                             knocked = true;
+                    }
+                    if (owner)
+                        continue;
                     const Mesh* mesh = item == 3 ? m_cone.get() : m_dibs[size_t(item - 1)].get();
                     const float jitter = (hashF(int(s.id & 0xffff), 1, 5u) - 0.5f) * 0.6f;
                     glm::mat3 r = yawOnly(s.yaw + jitter);
                     glm::vec3 at = s.position + glm::vec3(0.0f, 0.02f, 0.0f);
                     if (knocked) {
-                        const glm::vec3 side = r * glm::vec3(1.0f, 0.0f, 0.0f);
-                        r = r * glm::mat3_cast(glm::angleAxis(1.45f, glm::vec3(0, 0, 1)));
-                        at += side * 1.3f + glm::vec3(0.0f, 0.2f, 0.0f);
+                        const FaceGeometry g = faceGeometry(w, {s.faceBx, s.faceBz, s.faceSide});
+                        const float along = glm::dot(glm::vec2(s.position.x, s.position.z) - g.from, g.drive);
+                        const glm::vec2 kerb = g.kerb(along + 2.0f * (jitter + 0.3f), 0.55f);
+                        const float y = w.groundHeight(kerb) < -50.0f ? 0.0f : w.settings().kerbHeight;
+                        r = yawOnly(std::atan2(g.drive.x, g.drive.y) + jitter) * glm::mat3_cast(glm::angleAxis(-0.5f * kPi, glm::vec3(1, 0, 0)));
+                        at = glm::vec3(kerb.x, y + 0.21f, kerb.y);
                     }
                     out.push_back({mesh, r, at});
                 }

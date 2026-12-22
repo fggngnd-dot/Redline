@@ -8,16 +8,20 @@
 // own way. Milestone 2 brings the first, the Big Shoulders 25 centre
 // console; milestone 3 adds the rest of the roster.
 
+#include "water/BoatDeck.h"
 #include "water/BoatHull.h"
 
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
+
+#include <Jolt/Physics/Body/MassProperties.h>
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -89,6 +93,23 @@ struct BoatDesign {
     glm::vec3 stripeColour{0.06f, 0.16f, 0.32f};
     glm::vec3 bottomColour{0.55f, 0.08f, 0.07f};
     glm::vec3 deckColour{0.86f, 0.85f, 0.80f};
+    // --- Walking aboard (boats B1): the deck the player stands on, as the collision shape has it ---
+    // The open cockpit runs from cockpitAft to cockpitFore (fractions of the length, transom 0 .. stem 1)
+    // with its sole at deckY; outside it the hull is decked over at the gunwale.
+    float cockpitAft = 0.0f, cockpitFore = 1.0f;
+    float liner = 0.07f;                      // the cockpit walls' thickness inside the hull skin
+    // Solid things standing on the deck (hull frame, min and max corners): console, leaning post, seats,
+    // a cabin. The player walks round them, climbs onto the low ones.
+    struct Block {
+        glm::vec3 lo{0.0f}, hi{0.0f};
+    };
+    std::vector<Block> blocks;
+    // Where the helmsman ends up standing when they let go of the wheel (hull frame, feet on the sole).
+    glm::vec3 standAtHelm{0.0f, 0.0f, 0.0f};  // zero: worked out from helmSeat
+    // --- Ground tackle (boats B1) ---
+    float anchorMass = 8.0f;                  // kg: a fluke (sand) anchor sized for the boat
+    float rodeLength = 45.0f;                 // m of rode in the locker
+    float rodeWeight = 9.0f;                  // N/m in water: chain leader and line averaged
 };
 
 enum class BoatModel : int {
@@ -121,6 +142,21 @@ struct BoatHole {
     float area = 0.0f; // m²
 };
 
+// The anchor (boats B1): it falls, the rode pays out to about 5:1 of the depth, the chain
+// lies along the bottom and holds the boat by its weight (a catenary) and the anchor's set
+// in the bottom; pull harder than the bottom holds and it drags.
+struct BoatAnchor {
+    enum class State : int { Stowed, Falling, Down, Weighing };
+    State state = State::Stowed;
+    glm::vec3 at{0.0f};        // the anchor (world)
+    float rode = 0.0f;         // m paid out
+    float scope = 0.0f;        // m it should pay out to (5:1 of the depth plus the bow's height)
+    float set = 0.0f;          // 0 lying on the bottom .. 1 dug right in
+    float tension = 0.0f;      // N horizontal at the bow (last step)
+    float holding = 0.0f;      // N the bottom will take before it drags
+    bool dragging = false;
+};
+
 // What a round is, for the hole it leaves in a hull.
 enum class BoatRound : int { Handgun, Smg, Rifle, Shotgun, Arrow };
 
@@ -145,6 +181,7 @@ struct Boat {
     float propDepth = 0.0f;    // m below the surface (negative: out of the water, ventilating)
     float slamShake = 0.0f;    // decays: camera kick and the thump
     bool asleep = false;       // tied up far from anyone: held still, no water forces worked out
+    bool coarse = false;       // under way far from the player: cruises on a simple model, no hull sums (see kHullRange)
     // Damage (water milestone 4).
     std::vector<BoatHole> holes;
     float flood = 0.0f;        // m³ of water aboard
@@ -155,6 +192,15 @@ struct Boat {
     int collarChambers = 0x1f; // the five chambers, bit set = still up
     bool engineDrowned = false; // water over the engine: it stops and won't start again
     bool sunk = false;         // gone under: the whole gunwale below the surface
+    // Boats B1.
+    BoatAnchor anchor;
+    // Weights standing on it this step (people on deck: force world, at a point in the hull frame).
+    struct Load {
+        glm::vec3 force{0.0f}, at{0.0f};
+    };
+    std::vector<Load> loads;
+    bool aground = false;      // the hull is on the bottom (beached)
+    bool helmLeft = false;     // the helmsman got up with the engine running (it idles on, wheel as left)
 };
 
 class BoatSystem {
@@ -174,12 +220,20 @@ public:
     // Boats tied up or at anchor more than kAwakeRange from `focus` (the player) sleep where they are.
     void beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm::vec3 focus = glm::vec3(0.0f), bool useFocus = false);
     static constexpr float kAwakeRange = 300.0f;
+    // Boats under way further than this from the player skip the hull's water sums (a few
+    // ms each at 240 Hz) and cruise on a simple model instead: speed from the throttle,
+    // turns from the helm, riding at their waterline. Four traffic boats out on the lake
+    // cost ~20-30 ms a step on vvslov's PC (Sunday night playtest's slow motion).
+    static constexpr float kHullRange = 350.0f;
     // After it: positions and speeds for drawing and the driver.
     void afterPhysics(float dt);
 
     // The nearest boat whose hull comes within `reach` of `point`.
     Boat* nearest(const glm::vec3& point, float reach);
     Boat* find(JPH::BodyID body);
+    Boat* byId(uint32_t id) const;
+    // The gunwale grips for climbing aboard from the water (hull frame), per model.
+    const std::vector<BoatGrip>& grips(int model);
     const std::vector<std::unique_ptr<Boat>>& boats() const { return m_boats; }
     const BoatDesign& design(const Boat& b) const { return boatCatalogue()[size_t(b.model)]; }
 
@@ -192,6 +246,22 @@ public:
     // Let go: the boat drops its anchor where it is (no one aboard).
     void leave(Boat& b);
     void take(Boat& b); // someone at the helm: lines off, anchor up
+    // Boats B1: let go of the wheel but stay aboard: lines and anchor as they are, engine at idle.
+    void standUp(Boat& b);
+    // Tied up where it lies (bow and stern lines to its own spot).
+    void moor(Boat& b);
+    // The anchor: down (it falls to the bottom, the rode pays out) or up (weighed in).
+    void dropAnchor(Boat& b);
+    void raiseAnchor(Boat& b);
+    // The bottom's height under a point (world xz); the game sets it (the terrain). Below it: the lake bed.
+    std::function<float(glm::vec2)> seabed;
+    // What the bottom is made of at a point: holding power per kg of anchor (sand ~ 20 N/kg x g; mud
+    // less, weed and rock much less). Default: sand shallow, mud deep.
+    float holdingPerKg(glm::vec2 xz, float depth) const;
+    // Someone standing on the deck: their weight presses down there this step.
+    void addLoad(Boat& b, const glm::vec3& force, const glm::vec3& worldPoint);
+    // Where the helmsman stands when they get up from the wheel (world).
+    glm::vec3 standPosition(const Boat& b) const;
 
     // --- Damage (water milestone 4) ---
     // A round that struck the boat at `point` (world) flying along `dir`: a hole where it went into
@@ -207,9 +277,12 @@ public:
     float floodShare(const Boat& b) const { return b.capacity > 0.0f ? std::min(b.flood / b.capacity, 1.0f) : 0.0f; }
 
 private:
+    void cruise(Boat& b, const BoatDesign& d, WaterSystem& water, float dt);
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Boat>> m_boats;
     std::vector<JPH::RefConst<JPH::Shape>> m_shapes; // per model
+    std::vector<std::vector<BoatGrip>> m_grips;
+    std::vector<JPH::MassProperties> m_mass;         // per model: the solid hull's weight and inertia
     uint32_t m_nextId = 1;
     std::vector<WakeRing> m_wakeRings; // scratch: the rings reaching the boat being worked out
     HydroMemory m_floodScratch;        // scratch for the water inside
@@ -218,6 +291,7 @@ private:
     void flooding(Boat& b, const BoatDesign& d, const HullModel& hull, SeaSampler& sea, float dt, glm::vec3& force,
                   glm::vec3& forceAt);
     void addHole(Boat& b, const glm::vec3& at, float area);
+    void stepAnchor(Boat& b, WaterSystem& water, float dt);
 };
 
 } // namespace sandbox::water

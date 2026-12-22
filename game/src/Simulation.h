@@ -23,6 +23,7 @@
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
 #include "destruction/Spans.h"
+#include "destruction/Skyscrapers.h"
 #include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
@@ -32,9 +33,11 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "city/OpenHydrants.h"
 #include "weather/BodyCold.h"
 #include "weather/LakeIce.h"
 #include "weather/SnowTracks.h"
+#include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
@@ -49,6 +52,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include "life/Changes.h"
 #include <utility>
 #include <optional>
 #include <vector>
@@ -58,6 +62,9 @@ namespace sandbox {
 namespace memory {
 class MemoryStore;
 class Reputation;
+class RevengeDirector;
+class Memorials;
+struct Memorial;
 }
 namespace investigation {
 class Cases;
@@ -86,6 +93,11 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    // The vehicle's switches (vehicle menu, direct keys: vehicles/VehicleControls.h), worked this frame.
+    std::vector<vehicles::Command> vehicleCommands;
+    bool leaveRunning = false;   // a second press of exit just after getting out: the last car's engine stays on
+    bool duck = false;           // held: duck behind the wheel
+    bool flashHighBeams = false; // held: flash the high beams
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
@@ -121,8 +133,17 @@ public:
     explicit Simulation(std::shared_ptr<const World> world);
     ~Simulation();
 
-    // Runs as many fixed steps as `frameSeconds` covers.
+    // Runs as many fixed steps as `frameSeconds` covers (at most 5).
     void update(const SimInput& input, float frameSeconds);
+    // Wall-clock milliseconds the steps of one update may take before the rest
+    // are dropped (the game slows down a little instead of the frame rate falling
+    // into a spiral: slow steps -> long frames -> more steps per frame -> ...).
+    // 0 = no limit. The 12-20 playtest sat at 8 FPS for minutes because of that spiral.
+    float stepBudgetMs = 25.0f;
+    // Steps dropped to keep within the budget, since the start (live stats, logs).
+    uint64_t stepsDropped() const { return m_stepsDropped; }
+    // How long the last step took (ms, wall clock).
+    float lastStepMs() const { return m_lastStepMs; }
     // How far between the last two steps the frame is (0..1), for smooth drawing.
     float blend() const { return m_accumulator / kStep; }
 
@@ -172,6 +193,12 @@ public:
     CarSystem& cars() { return *m_cars; }
     const CarSystem& cars() const { return *m_cars; }
     const Car* playerCar() const { return m_playerCar; }
+    // The car the player last got out of (still where they left it), or nullptr.
+    const Car* lastCar() const;
+    // Ducked down behind the wheel (held): hard to see from outside, shots from the side hit the door.
+    bool playerDucking() const { return m_playerCar && m_ducking; }
+    // What the player's car's switches said since the last call (relay ticks, motors, "Stop first"): audio and HUD.
+    std::vector<vehicles::ControlEvent> takeVehicleEvents();
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
     // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
@@ -210,6 +237,27 @@ public:
     // His standing district by district, from what everyone remembers (memory/Social.h).
     const memory::Reputation& reputation() const { return *m_reputation; }
     const memory::MemoryStore& memory() const { return *m_memory; }
+    // Where people Teo killed are mourned (candles, flowers, a vigil): memory/Revenge.h. Saved.
+    memory::Memorials& memorials() { return *m_memorials; }
+    const memory::Memorials& memorials() const { return *m_memorials; }
+    // The clerk at `staffFeet` won't serve him (someone he wronged, or whose family he did).
+    bool refusesService(const glm::vec3& staffFeet) const;
+    // Tests and the dev menu: whoever most wants revenge comes for him now (ignoring the cooldown).
+    // False if nobody near enough wants to.
+    bool sendAvenger();
+    // Who's come after him right now (pedestrian ids), and how many tries so far.
+    const std::vector<uint32_t>& avengers() const { return m_avengerPeds; }
+    int revengeTries() const { return m_revengeTries; }
+    // Tests, the dev menu and screenshots: a memorial for a resident of the block at `at`, facing
+    // `yaw`, as though they died here yesterday; `vigil`: their family and friends gather now.
+    // Returns how many came (-1: nobody lives near enough to be mourned).
+    int stageMemorial(const glm::vec3& at, float yaw, bool vigil);
+    const std::vector<uint32_t>& mourners() const { return m_mourners; }
+    // Living city L12 (life/Changes.h): tests and the dev menu: `resident`'s funeral now (killed
+    // a week ago if they weren't dead), family and friends outside the church. Returns how
+    // many came (-1: no church to hold it at).
+    int holdFuneral(uint32_t resident);
+    const std::vector<uint32_t>& funeralGoers() const { return m_funeralGoers; }
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -235,6 +283,10 @@ public:
     bool wildlifeEnabled = true;
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
+    // The date in the time travel game, YYYYMMDD (0: today). What people carry, say and are used to.
+    int today = 0;
+    // The time car doing something nobody has seen a car do: people react and drivers stop.
+    void showOff(Shock kind, const glm::vec3& at, uint32_t source);
     // Since the last call: horns, and calls to the police.
     // Horns honked since the last call (each one is also a shocking event for the people near it).
     std::vector<HornEvent> takeHorns();
@@ -398,6 +450,9 @@ public:
     int knockPropsNear(float radius); // knocks over the street furniture round Teo as a car would (dev, --knock-props)
     std::vector<destruction::PropKnockEvent> takePropKnockEvents() { return std::exchange(m_propKnockEvents, {}); }
     const destruction::PropKnocks& propKnocks() const { return *m_propKnocks; }
+    // Summer S10: fire hydrants people have opened on a hot day.
+    city::OpenHydrants& openHydrants() { return *m_openHydrants; }
+    const city::OpenHydrants& openHydrants() const { return *m_openHydrants; }
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
@@ -411,6 +466,11 @@ public:
     const destruction::SpanSystem& spans() const { return *m_spans; }
     // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
     std::string bringDownNearestSpan(float reach, bool bridge);
+    // Whole towers coming down (destruction/Skyscrapers.h).
+    destruction::SkyscraperSystem& skyscrapers() { return *m_skyscrapers; }
+    const destruction::SkyscraperSystem& skyscrapers() const { return *m_skyscrapers; }
+    // The tower nearest the player: "whole", "corner", "side" or "slot" (see bringDownNearest).
+    std::string bringDownNearestSkyscraper(float reach, const std::string& how, int storey = -1);
     // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
     // then the city's response to the crater at `stage` (0 open .. 3 patched).
     std::string blowCraterAt(glm::vec2 p, float kg, int stage);
@@ -444,6 +504,9 @@ public:
     void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // The clouds you can fly through (weather/CloudSky.h): in cloud? can the spotter see the ground?
+    weather::CloudSky& clouds() { return m_clouds; }
+    const weather::CloudSky& clouds() const { return m_clouds; }
     // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
@@ -460,6 +523,8 @@ public:
     water::BoatSystem& boats() { return *m_boats; }
     const water::BoatSystem& boats() const { return *m_boats; }
     const water::Boat* playerBoat() const { return m_playerBoat; }
+    // Walking about on a boat's deck (boats B1), or climbing aboard one from the water.
+    const water::Boat* deckBoat() const { return m_boats->byId(m_deckBoatId); }
     // At the helm of this boat, wherever the player is.
     void putPlayerInBoat(water::Boat& boat);
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
@@ -502,7 +567,7 @@ public:
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
     static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
-    // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
+    // A bike within reach to take with F ("F: ride the Lake Cycle"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
     struct NumberedBikeEvent { uint64_t number = 0; bikes::BikeEvent event; };
@@ -594,6 +659,7 @@ private:
     int groundKindAt(glm::vec2 p) const;
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
+    void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
     weather::TrackGround trackGroundAt(const glm::vec3& p) const;
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
@@ -637,10 +703,14 @@ private:
     double m_lastGossip = -1.0;
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::unique_ptr<destruction::PropKnocks> m_propKnocks;
+    std::unique_ptr<city::OpenHydrants> m_openHydrants;
+    float m_hydrantTimer = 0.0f;
     void stepPropKnocks();
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::unique_ptr<destruction::SpanSystem> m_spans;
+    std::unique_ptr<destruction::SkyscraperSystem> m_skyscrapers;
+    float m_towerFireFeed = 0.0f; // seconds till tower fires next weaken the frames
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();
@@ -654,6 +724,7 @@ private:
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
+    weather::CloudSky m_clouds;
     std::unique_ptr<water::WaterSystem> m_water;
     std::unique_ptr<weather::LakeIce> m_ice;
     struct IceBody {
@@ -671,6 +742,9 @@ private:
     float m_coldWater = 0.0f;    // s in cold water (cold shock, then the cold taking hold)
     // Winter S6: Teo's body in the cold (weather/BodyCold.h).
     weather::ColdState m_cold;
+    int m_toldHeat = 0;     // summer S10: heat exhaustion / stroke told
+    float m_shadeCheck = 0.0f;
+    bool m_shaded = false;
     float m_shelterCheck = 0.0f;
     bool m_sheltered = false;
     int m_toldChill = 0;        // 1 cold, 2 shaking, 3 hypothermic
@@ -682,6 +756,10 @@ private:
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
+    // Boats B1: the boat whose deck the player is standing on, and the one they're climbing aboard (ids).
+    uint32_t m_deckBoatId = 0, m_climbBoatId = 0;
+    void stepDeck();
+    void standUpFromHelm();
     std::vector<water::Boat*> m_marina;
     struct BoatTraffic {
         water::Boat* boat = nullptr;
@@ -779,6 +857,22 @@ private:
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
     std::unique_ptr<investigation::Cases> m_cases;
+    std::unique_ptr<memory::RevengeDirector> m_revenge;
+    std::unique_ptr<memory::Memorials> m_memorials;
+    std::vector<uint32_t> m_avengerPeds, m_mourners;
+    uint32_t m_vigilFor = 0;      // the memorial's victim whose vigil is on (0 none)
+    float m_revengeTick = 0.0f, m_revengeLook = 0.0f;
+    int m_revengeTries = 0;
+    void stepRevenge();
+    int startVigil(memory::Memorial& m);
+    void stepLives(double now, const glm::vec3& feet);
+    int startFuneral(const life::LifeChanges::Funeral& f);
+    std::vector<uint32_t> m_funeralGoers;
+    uint32_t m_funeralFor = 0;
+    bool m_funeralForced = false;
+    float m_livesTick = 0.0f;
+    bool m_vigilForced = false; // (staged: stays till the dev/test moves on)
+    bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
@@ -842,9 +936,13 @@ private:
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
+    bool m_ducking = false;
+    std::vector<vehicles::ControlEvent> m_vehicleEvents; // the player's car (and the car left running)
     void postShocks();       // sirens, car fires and what the player is up to, as shocking events
     float groundUnder(glm::vec2 p) const;
     float m_accumulator = 0.0f;
+    uint64_t m_stepsDropped = 0;
+    float m_lastStepMs = 0.0f;
     uint32_t m_propCounter = 0;
 };
 

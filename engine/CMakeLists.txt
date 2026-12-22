@@ -1,5 +1,6 @@
 # The Redline engine: a reusable library that every Redline game links against.
 add_library(RedlineEngine STATIC
+    include/redline/Clouds.h
     include/redline/Clusters.h
     include/redline/FlyCamera.h
     include/redline/Font.h
@@ -7,6 +8,7 @@ add_library(RedlineEngine STATIC
     include/redline/DiskCache.h
     include/redline/Frustum.h
     include/redline/Graphics.h
+    include/redline/Photometry.h
     include/redline/Log.h
     include/redline/anim/MotionClip.h
     include/redline/anim/PoseBlend.h
@@ -26,6 +28,7 @@ add_library(RedlineEngine STATIC
     include/redline/Parallel.h
     include/redline/VideoMemoryBudget.h
     include/redline/RangeAllocator.h
+    src/Clouds.cpp
     src/Clusters.cpp
     src/Neon.cpp
     src/FlyCamera.cpp
@@ -36,6 +39,7 @@ add_library(RedlineEngine STATIC
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
+    src/Photometry.cpp
     src/Image.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
@@ -76,6 +80,8 @@ add_library(RedlineEngine STATIC
     src/audio/Reverb.cpp
     include/redline/Music.h
     src/audio/Music.cpp
+    include/redline/AudioStream.h
+    src/audio/AudioStream.cpp
     src/audio/miniaudio.c
     # OpenGL renderer (all platforms; the fallback on Windows)
     src/gl/GL.cpp
@@ -107,6 +113,7 @@ if(WIN32 AND REDLINE_D3D12)
         src/d3d12/D3D12Shaders.inl
         src/d3d12/GpuMemory.cpp
         src/d3d12/GpuMemory.h
+        src/d3d12/D3D12CloudShaders.inl
     )
     target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_D3D12)
     target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)

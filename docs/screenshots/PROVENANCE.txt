@@ -203,3 +203,7 @@ crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe
 valuables/banknotes.jpg | 8d9b4a45562bd860531d72d3f92b8ab7ff2fa05fbc1009944def02381dae50da | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 valuables/loot-closeup.jpg | f7ada899125581a5943e9e06b73e921f0e212bc72a68732c21904e8a5931e7aa | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831f56b186a423b | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
+map-pause-2d.jpg | f4368e46750157b4bd1e5a69da701c158ccb66be35c67320cb4bf1d94679bc6b | Redline engine screenshot (pause map, Linux OpenGL), added on branch claude/project-thread-rct57r (2026-12-20)
+map-pause-3d.jpg | 1cc3222170de6da6d3bbcfc3013348d8f6565fb02e4eb1b576bb52d40566fde1 | Redline engine screenshot (pause map, Linux OpenGL), added on branch claude/project-thread-rct57r (2026-12-20)
+memorial-vigil.jpg | 9a9d1d34afd1a65aa56649acc3134ac8090a43fb50a814fd1b27fef98fe19314 | Redline engine screenshot (L7 street memorial and vigil), added 2026-12-20
+funeral.jpg | 821c4239c09f90777248cd9fc5101f3172193ad540a58b83c4ec5d2bd6f74f13 | Redline engine screenshot (L12 funeral outside a church), added 2026-12-21

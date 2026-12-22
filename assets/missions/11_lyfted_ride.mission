@@ -1,4 +1,6 @@
-# Gig job: Lyfted rideshare (pause menu > JOBS).
+# Gig job: RideLine rideshare (Teo's phone > RideLine, or pause menu > JOBS).
+# The app pays the fare (gigs/GigBoard.h): distance, time and surge, and the
+# rider tips after by the stars they give (a smooth ride matters).
 #
 # A random fare at a random spot, a random destination, and one of four
 # kinds of passenger (roll.kind): the talker, the one running late (a timer,
@@ -7,13 +9,13 @@
 mission lyft_ride
 title "Pick up a fare"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "Strangers, small talk and five-star dreams."
 requires done.out
 repeatable
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -51,9 +53,7 @@ else
   say fare "Sorry, long day. Mind if I just close my eyes?"
 end
 reach dest in_car 10 stop
-cash 22
 if roll.kind == 2
-  cash_left 2
   timer stop
 end
 drop fare any at dest_door
@@ -63,6 +63,9 @@ elif roll.kind == 3
   say fare "Thanks. You never saw me. Or the package."
 else
   say fare "Thanks."
+end
+if roll.kind == 2
+  set gig.mood 1     # made the flight: five stars and a fat tip
 end
 wait_talk
 pass

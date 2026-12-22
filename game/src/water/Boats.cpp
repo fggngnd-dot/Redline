@@ -1,5 +1,7 @@
 #include "water/Boats.h"
 
+#include "water/BoatDeck.h"
+#include "water/BoatMeshes.h"
 #include "water/WaterSystem.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -221,6 +223,14 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.helmSeat = {0.0f, 1.28f, -0.55f};
             d.deckY = 0.62f;
             d.topSpeed = 20.0f;
+            // On deck (boats B1): the console (walkways either side), the leaning post and the cooler seat forward.
+            d.blocks = {{{-0.45f, 0.62f, -0.15f}, {0.45f, 1.72f, 0.85f}},
+                        {{-0.52f, 0.62f, -1.27f}, {0.52f, 1.62f, -0.85f}},
+                        {{-0.47f, 0.62f, 0.88f}, {0.47f, 1.17f, 1.47f}}};
+            d.standAtHelm = {0.0f, 0.62f, -0.5f};
+            d.anchorMass = 8.0f; // a 18 lb fluke anchor, 8 ft of chain, 150 ft of line
+            d.rodeLength = 45.0f;
+            d.rodeWeight = 9.0f;
         }
         {
             // Kaskaw Marine Unit RIB: the sheriff's 25 ft rigid inflatable, twin 150s.
@@ -449,21 +459,48 @@ const HullModel& boatHull(int model)
 BoatSystem::BoatSystem(redline::physics::PhysicsWorld& physics) : m_physics(physics)
 {
     for (size_t m = 0; m < boatCatalogue().size(); ++m) {
-        const HullModel& hull = boatHull(int(m));
-        JPH::Array<JPH::Vec3> pts;
-        for (const glm::vec3& p : hull.collisionPoints)
-            pts.push_back(toJolt(p));
-        JPH::ConvexHullShapeSettings hs(pts, 0.03f);
-        JPH::Shape::ShapeResult r = hs.Create();
-        JPH::RefConst<JPH::Shape> shape = r.Get();
-        // Put the weight where the boat carries it (the engine and fuel aft, low).
-        const glm::vec3 shapeCom = toGlm(shape->GetCenterOfMass());
-        JPH::OffsetCenterOfMassShapeSettings off(toJolt(boatCatalogue()[m].centreOfMass - shapeCom), shape);
-        m_shapes.push_back(off.Create().Get());
+        // Boats B1: a shape you can walk about inside (BoatDeck.h), weighed as the solid hull.
+        BoatShape bs = buildBoatShape(boatCatalogue()[m], boatHull(int(m)));
+        m_shapes.push_back(bs.shape);
+        m_mass.push_back(bs.mass);
     }
 }
 
 BoatSystem::~BoatSystem() { clear(); }
+
+Boat* BoatSystem::byId(uint32_t id) const
+{
+    if (id == 0)
+        return nullptr;
+    for (auto& b : m_boats)
+        if (b->id == id)
+            return b.get();
+    return nullptr;
+}
+
+const std::vector<BoatGrip>& BoatSystem::grips(int model)
+{
+    if (m_grips.empty()) {
+        for (size_t m = 0; m < boatCatalogue().size(); ++m) {
+            // Where it floats at rest (bisection on the displaced volume), for each grip's freeboard.
+            const BoatDesign& d = boatCatalogue()[m];
+            const HullModel& hull = boatHull(int(m));
+            FlatWater flat;
+            HydroMemory memory;
+            HullPose pose;
+            pose.centreOfMass = d.centreOfMass;
+            float lo = -0.5f, hi = hull.depth + 1.5f;
+            for (int i = 0; i < 30; ++i) {
+                const float mid = 0.5f * (lo + hi);
+                flat.level = mid;
+                memory.wetArea.clear();
+                (hullForces(hull, pose, flat, d.tuning, memory, 0.0f).displaced < d.mass / 1000.0f ? lo : hi) = mid;
+            }
+            m_grips.push_back(boatGrips(d, hull, 0.5f * (lo + hi)));
+        }
+    }
+    return m_grips[size_t(model)];
+}
 
 void BoatSystem::clear()
 {
@@ -487,8 +524,8 @@ Boat* BoatSystem::spawn(int model, const glm::vec3& position, float yaw)
     s.mAngularDamping = 0.0f;
     s.mAllowSleeping = false; // the waves never stop
     s.mMotionQuality = JPH::EMotionQuality::LinearCast;
-    s.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
-    s.mMassPropertiesOverride.mMass = d.mass;
+    s.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+    s.mMassPropertiesOverride = m_mass[size_t(model)];
     s.mUserData = uint64_t(d.mass * 1000.0f);
     b->body = m_physics.bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
     b->previous = b->current = {position, rot};
@@ -521,19 +558,195 @@ void BoatSystem::remove(Boat* boat)
 void BoatSystem::leave(Boat& b)
 {
     b.driven = false;
+    b.helmLeft = false;
     b.controls = {};
-    if (!b.moored) {
-        b.anchored = true;
-        const BoatDesign& d = design(b);
-        b.mooringBow = b.current.position + b.current.rotation * glm::vec3(0.0f, 0.0f, d.hull.length * 0.45f);
-    }
+    // Left out in the water: let the anchor go (lying alongside a dock it's tied up instead).
+    if (!b.moored && b.anchor.state == BoatAnchor::State::Stowed)
+        dropAnchor(b);
 }
 
 void BoatSystem::take(Boat& b)
 {
     b.driven = true;
+    b.helmLeft = false;
     b.moored = false;
-    b.anchored = false;
+    // Weigh the anchor if it's down (the helmsman hauls it in; you can motor up to it meanwhile).
+    if (b.anchor.state != BoatAnchor::State::Stowed)
+        raiseAnchor(b);
+}
+
+void BoatSystem::standUp(Boat& b)
+{
+    // Up from the wheel: the engine stays running at idle, the wheel stays where it was.
+    const float steer = b.controls.steer;
+    b.driven = false;
+    b.helmLeft = true;
+    b.controls = {};
+    b.controls.steer = steer;
+}
+
+void BoatSystem::moor(Boat& b)
+{
+    const BoatDesign& d = design(b);
+    b.moored = true;
+    b.mooringBow = b.current.position + b.current.rotation * glm::vec3(0.0f, 0.0f, d.hull.length * 0.4f);
+    b.mooringStern = b.current.position + b.current.rotation * glm::vec3(0.0f, 0.0f, -d.hull.length * 0.42f);
+}
+
+void BoatSystem::dropAnchor(Boat& b)
+{
+    BoatAnchor& a = b.anchor;
+    if (a.state == BoatAnchor::State::Falling || a.state == BoatAnchor::State::Down)
+        return;
+    const BoatDesign& d = design(b);
+    const HullModel& hull = boatHull(b.model);
+    if (a.state == BoatAnchor::State::Stowed) {
+        // Over the bow roller.
+        a.at = b.current.position + b.current.rotation * glm::vec3(0.0f, hull.sheerFore, d.hull.length * 0.47f);
+        a.rode = 0.0f;
+        a.set = 0.0f;
+    }
+    a.state = BoatAnchor::State::Falling;
+    a.dragging = false;
+    b.anchored = true;
+}
+
+void BoatSystem::raiseAnchor(Boat& b)
+{
+    if (b.anchor.state == BoatAnchor::State::Stowed)
+        return;
+    b.anchor.state = BoatAnchor::State::Weighing;
+}
+
+float BoatSystem::holdingPerKg(glm::vec2, float depth) const
+{
+    // A fluke anchor holds 15-30 times its weight set in hard sand, maybe 10 in soft mud
+    // (manufacturers' and Navy test figures, research doc). Shallow lake bed: sand; deep: mud.
+    const float sand = 22.0f, mud = 10.0f;
+    const float s = std::clamp((depth - 4.0f) / 8.0f, 0.0f, 1.0f);
+    return 9.81f * (sand + (mud - sand) * s);
+}
+
+void BoatSystem::addLoad(Boat& b, const glm::vec3& force, const glm::vec3& worldPoint)
+{
+    b.loads.push_back({force, glm::inverse(b.current.rotation) * (worldPoint - b.current.position)});
+}
+
+glm::vec3 BoatSystem::standPosition(const Boat& b) const
+{
+    const BoatDesign& d = design(b);
+    glm::vec3 local = d.standAtHelm;
+    if (local == glm::vec3(0.0f)) {
+        // Just behind the helm seat, feet on the sole.
+        const HullModel& hull = boatHull(b.model);
+        const float t = std::clamp((d.helmSeat.z - 0.55f) / d.hull.length + 0.5f, 0.0f, 1.0f);
+        local = {d.helmSeat.x, soleHeight(d, hull, t), d.helmSeat.z - 0.55f};
+    }
+    return b.current.position + b.current.rotation * (local + glm::vec3(0.0f, 0.03f, 0.0f));
+}
+
+namespace {
+
+// The rode as a catenary (chain lying on the bottom, then hanging up to the bow).
+// h the bow's height over the anchor, x the level distance, L the rode out, w its weight per metre.
+// Returns the level pull at the bow and the vertical one (down).
+glm::vec2 catenary(float h, float x, float L, float w, float stiffness)
+{
+    h = std::max(h, 0.1f);
+    if (L <= h || x <= L - h)
+        return {0.0f, w * std::min(L, h)}; // hanging straight down (or piled on the bottom)
+    auto span = [&](float s) {
+        const float a = (s * s - h * h) / (2.0f * h);
+        return a > 1e-5f ? a * std::asinh(s / a) : 0.0f;
+    };
+    const float full = (L - L) + span(L);
+    if (x >= full) {
+        // All of it off the bottom and stretching: the pull climbs steeply.
+        const float a = (L * L - h * h) / (2.0f * h);
+        return {w * a + stiffness * (x - full), w * L};
+    }
+    float lo = h, hi = L;
+    for (int i = 0; i < 24; ++i) {
+        const float s = 0.5f * (lo + hi);
+        ((L - s + span(s)) < x ? lo : hi) = s;
+    }
+    const float s = 0.5f * (lo + hi);
+    return {w * (s * s - h * h) / (2.0f * h), w * s};
+}
+
+} // namespace
+
+void BoatSystem::stepAnchor(Boat& b, WaterSystem& water, float dt)
+{
+    BoatAnchor& a = b.anchor;
+    if (a.state == BoatAnchor::State::Stowed) {
+        b.anchored = false;
+        return;
+    }
+    b.anchored = true;
+    const BoatDesign& d = design(b);
+    const HullModel& hull = boatHull(b.model);
+    const glm::vec3 bow = b.current.position + b.current.rotation * glm::vec3(0.0f, hull.sheerFore, d.hull.length * 0.47f);
+    const glm::vec2 axz(a.at.x, a.at.z);
+    const float bottom = seabed ? seabed(axz) : water.heightAt(axz) - 8.0f;
+    const float surface = water.heightAt({bow.x, bow.z});
+    const float depth = std::max(surface - bottom, 0.0f);
+    a.scope = std::min(d.rodeLength, 5.0f * (depth + std::max(bow.y - surface, 0.0f)) + 1.0f);
+    const float reach = glm::length(bow - a.at);
+    switch (a.state) {
+    case BoatAnchor::State::Falling: {
+        // Sinks at about 2 m/s, the rode running out behind it; on the bottom it lies there.
+        a.at.y -= 2.2f * dt;
+        a.rode = std::min(std::max(a.rode, reach), d.rodeLength);
+        if (a.at.y <= bottom) {
+            a.at.y = bottom;
+            a.state = BoatAnchor::State::Down;
+        } else if (a.rode >= d.rodeLength) {
+            a.at.y = std::max(a.at.y, bow.y - d.rodeLength); // too deep: hangs at the end of its rode
+        }
+        break;
+    }
+    case BoatAnchor::State::Down:
+        // Paying out to the scope while the boat falls back (it runs out as fast as she pulls it).
+        if (a.rode < a.scope)
+            a.rode = std::min(a.scope, std::max(a.rode + 0.4f * dt, std::min(reach, a.scope)));
+        break;
+    case BoatAnchor::State::Weighing:
+        // Hauled in hand over hand / on the windlass, about 0.5 m/s; straight up and down it breaks out.
+        a.rode = std::max(a.rode - 0.5f * dt, 0.0f);
+        if (a.rode <= depth + 0.6f) {
+            a.set = 0.0f;
+            a.at = bow - glm::vec3(0.0f, a.rode, 0.0f);
+            a.at.y = std::max(a.at.y, bottom);
+        }
+        if (a.rode <= 0.05f) {
+            a.state = BoatAnchor::State::Stowed;
+            a.rode = 0.0f;
+            a.tension = 0.0f;
+            b.anchored = false;
+        }
+        break;
+    default: break;
+    }
+    if (a.state == BoatAnchor::State::Down || a.state == BoatAnchor::State::Weighing) {
+        // The bottom's grip: set in, it holds many times its weight; lying loose only a little.
+        const float lying = std::max(a.rode - std::max(reach, 0.0f), 0.0f);
+        a.holding = holdingPerKg(axz, depth) * d.anchorMass * (0.2f + 0.8f * a.set) + 0.6f * d.rodeWeight * lying;
+        if (a.tension > a.holding) {
+            // Dragging: ploughing toward the boat, and it comes unstuck.
+            glm::vec2 to(bow.x - a.at.x, bow.z - a.at.z);
+            const float len = glm::length(to);
+            if (len > 1e-3f)
+                a.at += glm::vec3(to.x, 0.0f, to.y) / len * (0.35f * std::min(a.tension / a.holding - 1.0f, 1.0f) * dt + 0.02f * dt);
+            a.set = std::max(a.set - 0.3f * dt, 0.3f);
+            a.dragging = true;
+        } else {
+            // A steady pull digs it in (it sets in a boat length or so of pull).
+            a.set = std::min(a.set + dt * 0.4f * std::clamp(a.tension / std::max(a.holding, 1.0f), 0.05f, 1.0f), 1.0f);
+            a.dragging = false;
+        }
+        a.at.y = seabed ? seabed({a.at.x, a.at.z}) : a.at.y;
+    }
 }
 
 namespace {
@@ -625,7 +838,7 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
     }
 
     // --- Left alone: tied to the dock, or riding to an anchor ---
-    if (!b.driven && (b.moored || b.anchored)) {
+    if (!b.driven && b.moored) {
         auto line = [&](const glm::vec3& local, const glm::vec3& to, float slack, float share) {
             const glm::vec3 at = pose.position + R * local;
             glm::vec3 off = to - at;
@@ -642,10 +855,28 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
         if (b.moored) {
             line({0.0f, d.hull.depth, d.hull.length * 0.4f}, b.mooringBow, 0.15f, 0.5f);
             line({0.0f, d.hull.depth, -d.hull.length * 0.42f}, b.mooringStern, 0.15f, 0.5f);
-        } else {
-            line({0.0f, d.hull.depth, d.hull.length * 0.45f}, b.mooringBow, 6.0f, 0.6f); // scope of rode
         }
     }
+    // The anchor's rode, wherever it lies (even with someone at the helm, until it's weighed).
+    if (b.anchor.state != BoatAnchor::State::Stowed && b.anchor.state != BoatAnchor::State::Falling) {
+        const glm::vec3 bowLocal(0.0f, hull.sheerFore, d.hull.length * 0.47f);
+        const glm::vec3 bow = pose.position + R * bowLocal;
+        const glm::vec3 to = b.anchor.at - bow;
+        const glm::vec2 lvl(to.x, to.z);
+        const float x = glm::length(lvl);
+        const glm::vec2 pull = catenary(bow.y - b.anchor.at.y, x, b.anchor.rode, d.rodeWeight, d.mass * 2.0f);
+        const glm::vec3 dir = x > 1e-4f ? glm::vec3(lvl.x, 0.0f, lvl.y) / x : glm::vec3(0.0f);
+        // Chain dragged sideways through the water damps her sheering about.
+        const glm::vec3 v = pose.velocity + glm::cross(pose.angularVelocity, bow - pose.centreOfMass);
+        const float damp = pull.x > 0.0f ? d.mass * 0.25f * glm::dot(v, dir) : 0.0f;
+        const float level = std::clamp(pull.x - damp, 0.0f, d.mass * 8.0f);
+        push(dir * level + glm::vec3(0.0f, -pull.y, 0.0f), bow);
+        if (record)
+            b.anchor.tension = level;
+    }
+    // People standing on her: their weight where they stand.
+    for (const Boat::Load& l : b.loads)
+        push(l.force, pose.position + R * l.at);
     return out;
 }
 
@@ -674,15 +905,25 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         }
         if (sleep) {
             water.wakes().stop(b.id);
+            b.loads.clear();
             continue;
         }
+        stepAnchor(b, water, dt);
         // The other boats' wakes that reach this one (its own runs out behind it).
         water.wakes().ringsNear({b.current.position.x, b.current.position.z}, 0.5f * d.hull.length, b.id, water.clock(), m_wakeRings);
         sea.wakes = &m_wakeRings;
 
         // --- The helm: throttle lever, engine spool, the outboard swinging ---
-        if (!b.driven)
+        if (!b.driven) {
+            // Nobody at the wheel. Stood up from it with the engine running: the wheel stays where it
+            // was left and the engine idles in gear (she ticks over at a knot or two and slowly turns).
+            const float steer = b.controls.steer;
             b.controls = {};
+            if (b.helmLeft && !b.engineDrowned) {
+                b.controls.steer = steer;
+                b.controls.throttle = 0.05f;
+            }
+        }
         b.throttle = approach(b.throttle, std::clamp(b.controls.throttle, -1.0f, 1.0f), d.throttleRate * dt);
         b.engine += ((b.engineDrowned ? 0.0f : b.throttle) - b.engine) * (1.0f - std::exp(-dt / std::max(d.spoolTime, 0.05f)));
 
@@ -696,6 +937,19 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         const float lock = d.maxSteer * (1.0f - (1.0f - d.lockAtSpeed) * fast);
         b.steer = approach(b.steer, std::clamp(b.controls.steer, -1.0f, 1.0f) * lock, d.steerRate * dt);
 
+        // Far off and under way: the cheap cruise (no hull sums). The water forces come back
+        // well before anyone can see the hull work (kHullRange).
+        const bool coarse = useFocus && quiet && b.flood <= 0.0f && !b.sunk && glm::dot(off, off) > kHullRange * kHullRange;
+        if (coarse != b.coarse) {
+            b.coarse = coarse;
+            bi.SetGravityFactor(b.body, coarse ? 0.0f : 1.0f);
+        }
+        if (coarse) {
+            cruise(b, d, water, dt);
+            water.wakes().stop(b.id);
+            b.loads.clear();
+            continue;
+        }
         HullPose pose;
         pose.position = toGlm(bi.GetPosition(b.body));
         pose.rotation = glm::normalize(toGlm(bi.GetRotation(b.body)));
@@ -766,7 +1020,39 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         const glm::vec3 torque = glm::inverse(invInertiaWorld) * ((pose.angularVelocity - w0) / dt);
         bi.AddForce(b.body, toJolt(force));
         bi.AddTorque(b.body, toJolt(torque));
+        b.loads.clear();
     }
+}
+
+void BoatSystem::cruise(Boat& b, const BoatDesign& d, WaterSystem& water, float dt)
+{
+    // Speed: the engine's share of the boat's top speed (less astern), reached over a few seconds.
+    // Turns: the outboard's angle at that speed, about as tight as the hull model turns.
+    // Height: at its waterline on the still lake, level, its heading kept.
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 pos = toGlm(bi.GetPosition(b.body));
+    const glm::quat rot = glm::normalize(toGlm(bi.GetRotation(b.body)));
+    glm::vec3 fwd = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+    fwd.y = 0.0f;
+    fwd = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec3(0.0f, 0.0f, 1.0f);
+    const float share = b.engine >= 0.0f ? b.engine : b.engine * d.reverseShare;
+    const glm::vec3 v = toGlm(bi.GetLinearVelocity(b.body));
+    const glm::vec3 want = fwd * (share * d.topSpeed * 0.85f);
+    glm::vec3 flat(v.x, 0.0f, v.z);
+    flat += (want - flat) * std::min(dt / 3.0f, 1.0f);
+    const float speed = glm::dot(flat, fwd);
+    const float yawRate = std::clamp(-b.steer * speed / std::max(0.6f * d.hull.length, 2.0f), -0.6f, 0.6f); // (+ steer = right)
+    static std::vector<float> drafts; // (worked out once a model: it solves for the waterline)
+    if (drafts.size() <= size_t(b.model))
+        drafts.resize(size_t(b.model) + 1, -1.0f);
+    if (drafts[size_t(b.model)] < 0.0f)
+        drafts[size_t(b.model)] = boatRestWaterline(b.model);
+    const float y = water.stillLevel() - drafts[size_t(b.model)];
+    const glm::vec3 up = rot * glm::vec3(0.0f, 1.0f, 0.0f);
+    const glm::vec3 level = glm::cross(up, glm::vec3(0.0f, 1.0f, 0.0f)) * 2.0f; // righting, no roll or pitch kept
+    bi.SetLinearAndAngularVelocity(b.body, toJolt(glm::vec3(flat.x, (y - pos.y) / 0.5f, flat.z)),
+                                   toJolt(glm::vec3(level.x, yawRate, level.z)));
+    b.last.slam = 0.0f;
 }
 
 void BoatSystem::afterPhysics(float dt)

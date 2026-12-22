@@ -1,0 +1,66 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# An off-duty Crook County cop after a double shift. Small talk, shop talk,
+# and a moment where she looks at Teo a little too long. A smooth, legal
+# ride keeps it small talk.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_off_duty
+title "The off-duty cop"
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "A tired cop going home after a double shift."
+requires done.out
+repeatable
+weight 0.5
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice 6
+
+marker pickup random landmark type "Police" from teo within 200 2000 kerb
+marker spot near pickup 0 4
+marker dest random home from pickup within 700 2200 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "{dest}. And please, no talking about the job. Sixteen hours."
+say teo "Rough one?"
+say fare "Somebody stole an ice cream truck. Took us four hours. It was going eleven miles an hour."
+wait_talk
+objective "Take {fare} to {dest}"
+wait 12
+say fare "You look familiar. You ever been booked at the Crook County Jail?"
+choice cop "She's looking at you in the mirror." 8 1
+  option joke "Joke it off"
+  option honest "Tell the truth"
+if choice.cop == joke
+  say teo "Only for being too handsome."
+  say fare "Ha. Sure. Eyes on the road, handsome."
+else
+  say teo "Did four years. I'm out. Driving's honest work."
+  say fare "...Good for you. Seriously. Most guys come out and go right back to it."
+  set gig.mood 1
+end
+wait_talk
+reach dest in_car 10 stop
+if gig.comfort < 60
+  say fare "You know I could write you for at least three things back there."
+  set gig.mood -1
+end
+drop fare any at dest_door
+say fare "Stay out of trouble."
+wait_talk
+pass

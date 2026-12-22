@@ -23,6 +23,7 @@
 #include "Pedestrians.h"
 #include "Population.h"
 #include "Random.h"
+#include "timetravel/Era.h"
 #include "StreetProps.h"
 #include "Streets.h"
 #include "life/Life.h"
@@ -187,7 +188,7 @@ Prop PedestrianSystem::heldProp(const Pedestrian& p)
         const auto& info = motion::activityInfo(p.activity);
         const bool working = p.state == S::Responding && p.orders.action == Pedestrian::Action::Work; // a city crew's tool
         if (p.state == S::Idle || working || (info.walkable && calmState(p.state)))
-            if (info.prop != Prop::None)
+            if (info.prop != Prop::None && !(info.prop == Prop::Phone && p.onBoothPhone)) // (that phone's on its cord)
                 return info.prop;
     }
     return onFootCarry(p) ? p.carry : Prop::None;
@@ -259,9 +260,10 @@ bool PedestrianSystem::dressWalker(const World& w, Pedestrian& p, uint64_t seed)
     const bool green = bk == BlockKind::Park || bk == BlockKind::Shore;
     const float jogChance = (part == 0 || part == 2) ? (green ? 0.16f : 0.05f) : (part == 1 ? 0.025f : 0.008f);
     if (!look.older && rng.chance(jogChance)) {
-        p.jogger = true;
+        p.jogger = era::since(year(), era::kJogging);
         p.style = Gait::Normal;
-        p.walkSpeed = rng.range(2.6f, 3.2f);
+        if (p.jogger)
+            p.walkSpeed = rng.range(2.6f, 3.2f);
         return false;
     }
     // A dog on a lead.
@@ -355,6 +357,21 @@ Pedestrian& PedestrianSystem::addPerson(const World& w, glm::vec2 at, float yaw,
     return p;
 }
 
+Pedestrian& PedestrianSystem::spawnResident(const World& w, uint32_t resident, int look, glm::vec2 at, float yaw, bool stay)
+{
+    Pedestrian& p = addPerson(w, at, yaw, look, hashOf(resident, uint64_t(m_time * 10.0f), 0xAE57));
+    p.resident = resident;
+    p.memoryApplied = false;
+    if (stay) {
+        p.stationed = true;
+        p.post = p.position;
+        p.postYaw = yaw;
+    }
+    pose(p, 0.0f);
+    p.previousBones = p.bones;
+    return p;
+}
+
 void PedestrianSystem::pickPause(Pedestrian& p)
 {
     if (!ambient)
@@ -378,7 +395,8 @@ void PedestrianSystem::endActivity(Pedestrian& p, bool drop)
     if (drop && held != Prop::None) {
         // Dropped on the spot (a phone, a coffee...); bags and boxes too when they run.
         const bool tool = held == Prop::Broom || held == Prop::Mop || held == Prop::Rake || held == Prop::Squeegee ||
-                          held == Prop::Violin || held == Prop::DrumSticks || held == Prop::TrafficWand;
+                          held == Prop::Violin || held == Prop::DrumSticks || held == Prop::TrafficWand ||
+                          held == Prop::StopPaddle;
         if (!tool && m_dropped.size() < 48) {
             const BoneTransform& fore = p.bones[ForeArmR];
             DroppedProp d;
@@ -444,6 +462,21 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
     for (const auto& p : m_people)
         if (p->scene)
             ++inScenes;
+    // Everyone out on the street, whatever brought them. When a scene breaks up its
+    // people stay on as walkers, so counting only those in scenes let a fresh one
+    // start every few seconds: in one spot for ten minutes the street filled up past
+    // three hundred (Monday night playtest). Walkers and scenes share one ceiling.
+    auto onStreet = [&] {
+        int n = 0;
+        for (const auto& p : m_people)
+            n += !p->seatedIn && !p->stationed && !p->keep ? 1 : 0;
+        return n;
+    };
+    // (A fight or a shot scatters a scene: its people run off and stop counting as in one,
+    // which is when this matters most.)
+    const int ceiling = std::max(budget, int(float(maxPeople) * busy)) + 8;
+    if (onStreet() >= ceiling)
+        return;
     const int reach = int(range * 0.85f / w.pitch());
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     for (int attempt = 0; attempt < (initial ? 160 : 3) && inScenes < budget; ++attempt) {
@@ -476,6 +509,8 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
             for (const auto& p : m_people)
                 if (p->scene)
                     ++inScenes;
+            if (onStreet() >= ceiling)
+                break;
         }
     }
 }
@@ -642,12 +677,34 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
             Pedestrian& p = person(at, rng.range(0.0f, 6.28f));
             startActivity(p, Activity::Rake, longTime);
         } else if (part == 0 && rng.chance(0.25f)) {
-            // A crossing guard on a corner.
+            // A school crossing guard by a corner's crosswalk, STOP paddle in hand. Not on
+            // the corner itself: that's where the signal pole stands (TrafficLights.cpp puts it
+            // 1 m in from both kerbs), and the 12-20 playtest found a guard standing inside it.
+            // So: 0.7 m back from the kerb, 2.4 m along from the corner (beside the
+            // crosswalk's mouth), facing the street the children cross, and only where
+            // no street furniture (lamps, hydrants, boxes, benches) stands within 1 m.
             const int c = rng.range(0, 3);
-            const glm::vec2 corner = streets::sidewalkCorner(w, bx, bz, c, 1.0f);
+            const glm::vec2 corner = streets::sidewalkCorner(w, bx, bz, c, 0.7f);
             const glm::vec2 mid(w.origin().x + (float(bx) + 0.5f) * w.pitch(), w.origin().y + (float(bz) + 0.5f) * w.pitch());
-            Pedestrian& p = person(corner, yawToward(corner - mid));
-            startActivity(p, Activity::DirectTraffic, longTime);
+            const bool alongX = rng.chance(0.5f); // which of the corner's two crosswalks
+            const glm::vec2 inward = glm::sign(mid - corner);
+            glm::vec2 spot = corner, street = corner;
+            if (alongX) {
+                spot.x += inward.x * 1.7f;
+                street = {spot.x, spot.y - inward.y * 5.0f};
+            } else {
+                spot.y += inward.y * 1.7f;
+                street = {spot.x - inward.x * 5.0f, spot.y};
+            }
+            streetPropsForBlock(w, bx, bz, props);
+            bool clear = true;
+            for (const StreetProp& sp : props)
+                if (glm::length(flat(sp.position) - spot) < 1.0f)
+                    clear = false;
+            if (!clear)
+                return 0;
+            Pedestrian& p = person(spot, yawToward(street - spot));
+            startActivity(p, Activity::CrossingGuard, longTime);
         } else {
             // Sweeping the sidewalk in front of their door (or fixing something on the wall).
             const bool hammer = !shopDoor && rng.chance(0.25f);
@@ -671,6 +728,7 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
             while (acts < 3 && info.acts[acts] != Activity::None)
                 ++acts;
             startActivity(p, info.acts[rng.range(0, std::max(acts, 1) - 1)], longTime);
+            p.onBoothPhone = point.kind == PointKind::Payphone;
             if (n == 2 && info.seat < 0.0f)
                 face(p, at + out * 1.5f); // a little toward each other
         }
@@ -768,6 +826,21 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
     }
     m_scenes.push_back(std::move(scene));
     return s.id;
+}
+
+void PedestrianSystem::rightThingForTheYear(Pedestrian& p)
+{
+    if (today == 0 || era::filming(year()))
+        return; // (everything there is now)
+    const bool standing = p.state == Pedestrian::State::Idle;
+    if (p.activity == Activity::PhoneText && !era::texting(year()))
+        startActivity(p, standing ? Activity::Wait : Activity::None, p.activityFor);
+    else if (p.activity == Activity::PhoneCall && !era::mobileCalls(year()) && !(p.onBoothPhone && standing))
+        startActivity(p, standing ? Activity::Smoke : Activity::None, p.activityFor);
+    else if (p.activity == Activity::Water && !era::since(year(), era::kBottledWater))
+        startActivity(p, standing ? Activity::Wait : Activity::None, p.activityFor);
+    if (p.activity != Activity::PhoneCall && !p.toPoint)
+        p.onBoothPhone = false;
 }
 
 void PedestrianSystem::stepAmbient(const World& w, float dt)
@@ -1041,6 +1114,7 @@ void PedestrianSystem::lookForPoint(const World& w, Pedestrian& p)
         while (acts < 3 && info.acts[acts] != Activity::None)
             ++acts;
         p.pointAct = info.acts[rng.range(0, std::max(acts, 1) - 1)];
+        p.onBoothPhone = sp.kind == PointKind::Payphone;
         // Already busy with a coffee or the phone on a bench: they keep it.
         if (info.seat >= 0.0f && p.activity != Activity::None && motion::activityInfo(p.activity).walkable)
             p.pointAct = p.activity;

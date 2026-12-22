@@ -33,6 +33,8 @@ struct AirUnit;
 // flash in it), so walls pulse instead of strobing frame to frame, and in
 // daylight the sun drowns most of it, as it does in real life.
 glm::vec2 lightBarWash(float time, int unit, float darkness);
+// How far round a period car's beacon has turned (radians), each unit's its own.
+float beaconTurn(float time, int unit);
 
 // Peak brightness of one side's wash at night (LocalLight colour scale) and its reach (m).
 constexpr float kLightBarWashPower = 22.0f;
@@ -54,9 +56,12 @@ public:
     void message(const std::string& text, float time);
     // What was said on the police radio, for subtitles.
     void radioSubtitle(const std::string& who, const std::string& text, float time);
-    // On-screen text is optional: the radio is heard. With subtitles on, the
-    // radio's words, the call log and what the police know show on screen too.
+    // With subtitles on, the radio's words, the call log and what the police
+    // know show on screen.
     bool subtitles = false;
+    // The radio's own words always show while the dispatcher has no recorded
+    // voice (no synthetic voices: her calls are subtitles over real radio noise).
+    bool radioSubtitles = true;
     // 0 day .. 1 night (Environment::nightLights): how strongly the light bars
     // wash the walls around them (set each frame before draw).
     float darkness = 1.0f;
@@ -67,7 +72,7 @@ public:
 
 private:
     struct LightBar {
-        std::unique_ptr<redline::Mesh> leftOn, leftOff, rightOn, rightOff;
+        std::unique_ptr<redline::Mesh> leftOn, leftOff, rightOn, rightOff; // a beacon has only leftOn, its glowing glass, and rightOn, its turning beams
     };
     const LightBar& lightBar(const Simulation& sim, int model);
 

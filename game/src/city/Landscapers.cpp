@@ -12,6 +12,7 @@
 #include "CityServices.h"
 
 #include "../Random.h"
+#include "../weather/WeatherSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -64,6 +65,7 @@ enum YardStage {
     MowRamp = 120, MowRoll, MowLap, MowBack, MowLoad,   // the mower
     TrimWalk, TrimEdge, TrimBack,                       // the string trimmer
     BlowWait, BlowWalk, BlowBack,                       // the leaf blower
+    RakeLap, LawnBlow, BagUp,                           // autumn S11: the fall cleanup
     YardDone,
 };
 
@@ -124,6 +126,21 @@ void yardsOnBlock(const World& w, int bx, int bz, std::vector<Yard>& out)
     }
 }
 
+// Autumn S11: passes across the lawn from the back lot line to the front,
+// side to side, ~0.8 m in from the edges: the rake's and the lawn blower's
+// rows, driving the leaves toward the pile at the front.
+constexpr int kLawnRows = 10;
+glm::vec2 rowPoint(const Crew& c, int i)
+{
+    const int row = std::min(i, kLawnRows - 1);
+    const float t = 0.1f + 0.8f * float(row) / float(kLawnRows - 1); // back to front
+    const glm::vec2 left = glm::mix(c.lawnD, c.lawnA, t), right = glm::mix(c.lawnC, c.lawnB, t);
+    const glm::vec2 across = right - left;
+    const float len = glm::length(across);
+    const glm::vec2 in = len > 1.6f ? across / len * 0.8f : glm::vec2(0.0f);
+    return ((i % 2) == 0) ? left + in : right - in;
+}
+
 // The mower's lap: round the house, half a metre in from the lot's edges.
 glm::vec2 lapPoint(const Crew& c, int i)
 {
@@ -148,17 +165,36 @@ int CityServices::landscaperTool(const Crew& c, size_t i, bool* running)
             *running = s == TrimEdge;
         return 1;
     }
-    if (s >= BlowWait && s <= BlowBack) {
+    if ((s >= BlowWait && s <= BlowBack) || s == LawnBlow) {
         if (running)
-            *running = s == BlowWalk;
+            *running = s == BlowWalk || s == LawnBlow;
         return 2;
     }
+    if (s == RakeLap) {
+        if (running)
+            *running = true;
+        return 3;
+    }
     return 0;
+}
+
+void CityServices::watchLeaves(const CityInput& in)
+{
+    // Autumn S11: once the leaves are well down (from mid October to the first
+    // snow), crews do fall cleanups instead of mowing.
+    m_fallCleanup = false;
+    if (!in.weather)
+        return;
+    const weather::GroundWater& g = in.weather->groundAt(in.player);
+    const float day = in.weather->dayOfYear();
+    m_leafCover = g.leaves;
+    m_fallCleanup = day > 280.0f && day < 352.0f && g.leaves > 0.08f && in.weather->leavesOnTrees() < 0.85f && g.snowDepth < 0.02f;
 }
 
 void CityServices::landscapeDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
 {
     m_yardCooldown -= 1.0f; // (once a second)
+
     if (weekday(m_clock) >= 5 || m_hour < kYardFrom || m_hour > kYardTo - 0.5f || crewsOut(CrewKind::Landscaper) > 0 ||
         m_yardCooldown > 0.0f)
         return;
@@ -221,6 +257,16 @@ bool CityServices::startLandscapers(const World& w, TrafficSystem& traffic, int 
     c.lawnB = pick->corner[1];
     c.lawnC = pick->corner[2];
     c.lawnD = pick->corner[3];
+    c.fall = m_fallCleanup;
+    c.raked = 0.0f;
+    c.bags = 0;
+    {
+        // The pile goes on the lawn ~2 m in from the front, by the walk.
+        const glm::vec2 front = 0.5f * (pick->corner[0] + pick->corner[1]), back = 0.5f * (pick->corner[2] + pick->corner[3]);
+        const glm::vec2 inward = glm::length(back - front) > 1e-3f ? glm::normalize(back - front) : glm::vec2(0.0f);
+        c.pileAt = front + inward * 2.0f + (pick->corner[1] - pick->corner[0]) * 0.18f;
+        c.bagsWanted = std::clamp(int(std::round(2.0f + 9.0f * m_leafCover)), 2, 10);
+    }
     m_yardClaimed.insert(pick->id);
     a->orders.speedCap = 12.0f;
     a->orders.pullOver = 1.2f;
@@ -264,7 +310,9 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
         c.phaseTime += dt;
         if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && glm::length(flat(a->position) - 0.5f * (c.lawnA + c.lawnB)) < 40.0f)) {
             if (c.phaseTime > 300.0f) {
-                std::printf("[city] landscapers %u: never got to the yard, gave up\n", c.id);
+                std::printf("[city] landscapers %u: never got to the yard, gave up (at %.0f,%.0f speed %.1f, %.0f m from the yard)\n", c.id,
+                            double(a->position.x), double(a->position.z), double(a->speed),
+                            double(glm::length(flat(a->position) - 0.5f * (c.lawnA + c.lawnB))));
                 m_yardClaimed.erase(yardId);
                 c.phase = Crew::Phase::Leaving;
             }
@@ -276,7 +324,8 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
         c.mowerAt = onTrailer;
         c.mowerYaw = a->yaw + kPi;
         const ResponderLook looks[3] = {ResponderLook::Landscaper, ResponderLook::Landscaper2, ResponderLook::Landscaper};
-        const int stages[3] = {MowRamp, TrimWalk, BlowWait};
+        // In the fall: one rakes, one blows the lawn, one does the walks and waits to bag.
+        const int stages[3] = {c.fall ? RakeLap : MowRamp, c.fall ? LawnBlow : TrimWalk, BlowWait};
         for (int i = 0; i < 3; ++i) {
             const glm::vec2 left{f.y, -f.x};
             const glm::vec2 at = flat(a->position) + f * (a->halfLength - 1.6f - float(i) * 0.9f) - left * (a->halfWidth + 0.5f);
@@ -419,7 +468,7 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
             goTo(*p, flat(a->position) - f * (a->halfLength + 0.5f) - g.out * 1.5f, 1.2f, 0.6f);
             p->orders.hasFace = false;
             doing(*p, Pedestrian::Action::None);
-            if (c.mowed >= 1.0f) {
+            if ((c.fall ? c.raked : c.mowed) >= 1.0f) {
                 j.stage = BlowWalk;
                 j.time = 0.0f;
                 j.count = 0;
@@ -438,7 +487,51 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
             if (near(*p, to, 0.6f) || j.time > 45.0f) {
                 j.time = 0.0f;
                 if (++j.count > 2)
-                    j.stage = BlowBack;
+                    j.stage = c.fall && c.bags < c.bagsWanted ? BagUp : BlowBack;
+            }
+            break;
+        }
+        case RakeLap:
+        case LawnBlow: {
+            // Row by row from the back of the lot toward the pile. A rake is slow
+            // (long pulls toward you, ~0.35 m/s along the row); a blower walks it.
+            const bool rake = j.stage == RakeLap;
+            const glm::vec2 to = rowPoint(c, j.count);
+            goTo(*p, to, rake ? 0.35f : 0.6f, 0.4f);
+            // Both face the street: the leaves go toward the front.
+            faceTo(*p, flat(p->position) + glm::normalize(frontMid - 0.5f * (c.lawnC + c.lawnD) + glm::vec2(1e-4f)));
+            doing(*p, Pedestrian::Action::None, motion::Activity::Sweep);
+            if (near(*p, to, 0.6f) || j.time > 40.0f) {
+                j.time = 0.0f;
+                if (++j.count >= kLawnRows) {
+                    // The last rows go into the pile; the raker then bags it.
+                    j.stage = rake ? BagUp : BlowBack;
+                    j.count = 0;
+                }
+            }
+            break;
+        }
+        case BagUp: {
+            // Kraft paper lawn bags: fill at the pile, carry to the kerb, stand them in a row.
+            // About a minute a bag (hold it open, rake or scoop it in, fold the top).
+            const float along = glm::dot(frontMid - g.from, g.drive);
+            const glm::vec2 kerbSpot = g.kerb(along + 1.2f + 0.55f * float(c.bags), 0.45f);
+            const bool carrying = (j.count % 2) == 1;
+            const glm::vec2 to = carrying ? kerbSpot : c.pileAt + glm::vec2(0.6f, 0.0f);
+            goTo(*p, to, carrying ? 1.0f : 1.2f, 0.4f);
+            p->orders.hasFace = false;
+            doing(*p, carrying ? Pedestrian::Action::Carry : Pedestrian::Action::None,
+                  carrying ? motion::Activity::None : motion::Activity::Sweep);
+            const float fill = carrying ? 0.0f : 40.0f;
+            if ((near(*p, to, 0.6f) && j.time > fill) || j.time > fill + 60.0f) {
+                j.time = 0.0f;
+                if (carrying) {
+                    ++c.bags;
+                    m_leafBagsDirty = true;
+                }
+                ++j.count;
+                if (c.bags >= c.bagsWanted)
+                    j.stage = TrimBack;
             }
             break;
         }
@@ -461,9 +554,40 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
         if (j.stage != YardDone)
             allDone = false;
     }
-    if (allDone || c.phaseTime > 600.0f) {
+    if (c.fall) {
+        // How far along the lawn is: the rake's rows and the blower's, the rake counting more.
+        float rakeRows = 0.0f, blowRows = 0.0f;
+        bool raker = false, lawnBlower = false;
+        for (const Crew::Job& j : c.jobs) {
+            if (j.stage == RakeLap)
+                raker = true, rakeRows = float(j.count);
+            else if (j.stage == LawnBlow)
+                lawnBlower = true, blowRows = float(j.count);
+        }
+        const float r = raker ? rakeRows / kLawnRows : 1.0f, b = lawnBlower ? blowRows / kLawnRows : 1.0f;
+        c.raked = std::max(c.raked, std::min(r, b) * 0.999f + (r >= 1.0f && b >= 1.0f ? 0.001f : 0.0f));
+        if (!raker && !lawnBlower)
+            c.raked = 1.0f;
+        // The bags at the kerb, in the city's list (they stay when the crew drives off).
+        if (c.bags > 0) {
+            const float along = glm::dot(frontMid - g.from, g.drive);
+            auto it = std::find_if(m_leafBags.begin(), m_leafBags.end(), [&](const LeafBags& lb) { return lb.yard == yardId; });
+            if (it == m_leafBags.end()) {
+                m_leafBags.push_back({});
+                it = m_leafBags.end() - 1;
+            }
+            it->yard = yardId;
+            it->at = g.kerb(along + 1.2f, 0.45f);
+            it->along = g.drive;
+            it->count = c.bags;
+            it->day = m_day;
+            it->pile = c.raked * (1.0f - float(c.bags) / float(std::max(c.bagsWanted, 1)));
+            it->pileAt = c.pileAt;
+        }
+    }
+    if (allDone || c.phaseTime > (c.fall ? 1500.0f : 600.0f)) {
         if (!allDone)
-            std::printf("[city] landscapers %u: ten minutes on one yard, packing up\n", c.id);
+            std::printf("[city] landscapers %u: too long on one yard, packing up\n", c.id);
         for (uint32_t id : c.people)
             people.remove(id);
         c.people.clear();
