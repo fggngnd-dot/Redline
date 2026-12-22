@@ -153,7 +153,7 @@ struct Station {
 // Reserved in the plan for now; trains run in a later milestone.
 struct RailLine {
     std::string name;
-    std::string operatorName; // "Scamtrak" or "Constantly Tardy Authority"
+    std::string operatorName; // "Scamtrak" or "Shy Town Transit Authority"
     bool intercity = false;
     Route track;
     std::vector<Station> stations;

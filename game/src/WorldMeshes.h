@@ -39,7 +39,7 @@ struct BuildingBox {
     float y0 = 0.0f, y1 = 0.0f;
     bool farSide = false; // occluders: only its far walls hide things (see into it, not through it)
 };
-void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out, bool evenRemoved = false);
 
 // How tall a city lot's building is (floors) and whether it's a glass tower:
 // the same rolls the city builds it from.
@@ -93,6 +93,14 @@ struct WindowPane {
 // Every pane of the building on `lot` (houses, walk-ups, shops, towers;
 // nothing on yards, hand-built places or lots already gone). baseY = kerb height.
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out);
+
+// The building on `lot` exactly as the near city draws it (world positions,
+// no LOD), for destruction/Skyscrapers to cut into storeys and bays when it
+// comes down. Nothing for houses, yards, hand-built places. Safe from any thread.
+void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::MeshData& out);
+// Is the lot's building one building() draws (a city block's shop, flats,
+// offices or tower: not a house, yard, gas station or hand-built place)?
+bool framedBuilding(const BlockPlan& block, const Lot& lot);
 
 // One window bay of a building's facade, floor to ceiling: what a blast
 // blows out of a tower or a shop block that stays standing

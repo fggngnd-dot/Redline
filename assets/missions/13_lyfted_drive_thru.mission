@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # The rider asks to stop at a drive-thru on the way (a real ask, all the
 # time). Say yes and the wait time is on the fare, they're happy and there
@@ -11,13 +11,13 @@
 mission lyft_drive_thru
 title "The drive-thru detour"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb ""Real quick, can we hit a drive-thru?""
 requires done.out
 repeatable
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 

@@ -61,8 +61,8 @@ const std::vector<AppInfo>& apps()
         {"911", Screen::Emergency, 0xd8262c, "911"},
         {"Settings", Screen::Settings, 0x6d7480, "S"},
         {"DoorDosh", Screen::DoorDosh, 0xe8452c, "DD"},
-        {"Flex", Screen::Amazoom, 0xf0a020, "AZ"},
-        {"Lyfted", Screen::Lyfted, 0xe0187a, "Ly"},
+        {"ParcelRun", Screen::ParcelRun, 0xf0a020, "PR"},
+        {"RideLine", Screen::RideLine, 0xe0187a, "RL"},
     };
     return list;
 }
@@ -820,7 +820,7 @@ void Phone::showForTest(const std::string& name)
     } else if (name == "gallery")
         m_screen = Screen::Gallery;
     else if (name == "doordosh" || name == "amazoom" || name == "lyfted") {
-        m_screen = name == "doordosh" ? Screen::DoorDosh : name == "amazoom" ? Screen::Amazoom : Screen::Lyfted;
+        m_screen = name == "doordosh" ? Screen::DoorDosh : name == "amazoom" ? Screen::ParcelRun : Screen::RideLine;
         if (appOpened)
             appOpened(m_screen);
     }
