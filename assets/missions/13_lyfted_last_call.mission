@@ -1,4 +1,4 @@
-# Gig job: a Lyfted rider (Teo's phone > Lyfted, or pause menu > JOBS).
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
 #
 # Last call: a rider poured out of a tavern at closing, going home. Drive
 # smooth and they love you; take the corners hard and the back seat pays
@@ -11,13 +11,13 @@
 mission lyft_last_call
 title "Last call"
 kind job
-app "Lyfted"
-giver "Lyfted"
+app "RideLine"
+giver "RideLine"
 blurb "Closing time. Somebody has to drive them home."
 requires done.out and gig.night == 1
 repeatable
 
-cast app "Lyfted" voice 3
+cast app "RideLine" voice 3
 cast teo "Teo" voice 1
 cast fare random voice random
 
@@ -36,7 +36,7 @@ actor fare random at spot 0
 pickup fare any
 fail_if actor_dead fare "{fare} didn't make it. No fare."
 roll kind 3
-say fare "Heyyy. You're my Lyfted. You're my guy. {dest}. Please. Thank you. Please."
+say fare "Heyyy. You're my RideLine. You're my guy. {dest}. Please. Thank you. Please."
 objective "Take {fare} home to {dest}"
 if roll.kind == 1
   say fare "They turned the lights on. Who does that? Who turns the lights on?"
@@ -55,8 +55,8 @@ if gig.comfort < 70
   say fare "Oh no. Oh, no no. Pull over. Pull o-"
   say teo "Not in the car. Not in the- aw, man."
   wait_talk
-  set gig.fee 100       # Lyfted bills the rider for the cleaning; Teo gets it
-  log "Lyfted: a late rider was sick in the back. Cleaning fee charged."
+  set gig.fee 100       # RideLine bills the rider for the cleaning; Teo gets it
+  log "RideLine: a late rider was sick in the back. Cleaning fee charged."
   say app phone "Sorry about the mess! A cleaning fee has been added to {fare}'s fare."
 elif gig.comfort < 85
   say fare "Little bumpy, man. My stomach's doing a thing. Just... gentle. Gentle."

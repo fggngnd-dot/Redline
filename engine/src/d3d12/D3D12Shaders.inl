@@ -79,6 +79,13 @@ cbuffer FrameConstants : register(b0)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
+    float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
+    float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
+    float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
+    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
+    float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
+    float4 gCloudGlow;       // rgb the city's light on the cloud base at night
+    float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -108,10 +115,44 @@ Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
 Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
+// The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
+// transmittance through the cloud layer, g coarse coverage, b base (m), a top (m).
+// One cloud density for the ground, fog, reflections and sky light (Bauer 2019).
+Texture2D tCloudShadow : register(t15);
+
 SamplerState sLinear : register(s0);
 SamplerState sPoint : register(s1);
 SamplerComparisonState sShadow : register(s2);
 SamplerState sAniso : register(s3);
+
+float3 cloudShadowSun()
+{
+    float3 s = normalize(gSunDir);
+    return normalize(float3(s.x, max(s.y, 0.08), s.z)); // a low sun: the map can't follow its shadows across the island
+}
+// How much sunlight reaches world position p past the clouds (1 = clear sky).
+float cloudShadow(float3 p)
+{
+    if (gCloudShadowInfo.z <= 0.0) return 1.0;
+    float3 sd = cloudShadowSun();
+    float3 q = p + sd * ((gCloudShadowInfo.w - p.y) / sd.y);
+    float2 uv = (q.xz - gCloudShadowInfo.xy) / gCloudShadowInfo.z;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float T = tCloudShadow.SampleLevel(sLinear, uv, 0).r;
+    float edge = smoothstep(0.5, 0.45, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+    return lerp(1.0, T, edge);
+}
+// Coarse cloud density at world position p (0 clear .. ~1 in a solid deck): fog that agrees with the clouds.
+float cloudDensity(float3 p)
+{
+    if (gCloudShadowInfo.z <= 0.0) return 0.0;
+    float2 uv = (p.xz - gCloudShadowInfo.xy) / gCloudShadowInfo.z;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 0.0;
+    float4 c = tCloudShadow.SampleLevel(sLinear, uv, 0);
+    float h = (p.y - c.b) / max(c.a - c.b, 1.0);
+    return c.g * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+}
+
 
 // The clustered light grid (Renderer::LightGrid, root SRV t17): street
 // lamps, headlights, signs... Each cluster lists the lights that can reach
@@ -513,9 +554,12 @@ float3 starsAndAurora(float3 dir, float time)
     return c;
 }
 
-float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
+// flatClouds: the old thin cloud layer (scene probe faces; the main view
+// has the volumetric cloud pass instead, applyClouds in the composite).
+float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel, bool flatClouds = true)
 {
     float3 sky = skyColor(dir) + starsAndAurora(dir, time);
+    if (!flatClouds) return sky;
     if (dir.y < 0.01 || gCloudCover <= 0.001 || gCloudDensity <= 0.0) return sky;
     float bottom = cloudBottom(), top = cloudTop();
     float t0 = max((bottom - cam.y) / dir.y, 0.0);
@@ -2896,7 +2940,7 @@ LitOut LitPS(LitVSOut i)
         float viewDepth = dot(i.rel, gCameraForward);
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
         bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0) * contact;
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
@@ -3213,7 +3257,7 @@ float4 CompositeScene(FullscreenOut i)
     if (depth <= 0.0) {
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
-        float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy);
+        float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5);
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);
@@ -3313,7 +3357,7 @@ float3 volumetricLight(float3 dir, float reach, float2 pixel)
         prev = t;
         float3 rel = dir * t;
         float dens = gFogDensity * exp(-gFogFalloff * max(rel.y + gCameraPos.y, 0.0));
-        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd);
+        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd) * cloudShadow(rel + gCameraPos);
         if (gLightGrid.w > 0.5 && gVolume.y > 0.0) {
             uint2 cl = lightCluster(t * fwd, pixel);
             float3 halo = 0.0;
@@ -3335,6 +3379,10 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
         float dist = depth > 0.0 ? length(rel) : gVolume.z;
         c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy);
+    }
+    if (gCloudPass.x > 0.5) {
+        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
+        c = applyClouds(c, i.uv, depth > 0.0 ? length(relFromDepth(i.uv, depth)) : 0.0);
     }
     return c;
 }
