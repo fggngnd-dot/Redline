@@ -1,0 +1,30 @@
+# Loaded Deck's 1964 wardrobe, made by loaded_deck/tools/characters/make_deck64.py. A wardrobe
+# only: it has no skin of its own, so nobody is built from it, they only wear its clothes.
+# Do not edit by hand: change the patterns and rebuild (loaded_deck/docs/WARDROBE.md).
+name deck64
+target deck64.target
+wardrobe suits deck64_suits_albedo.jpg deck64_suits_normal.jpg deck64_suits_arm.jpg
+wardrobe coats deck64_coats_albedo.jpg deck64_coats_normal.jpg deck64_coats_arm.jpg
+wardrobe whites deck64_whites_albedo.jpg deck64_whites_normal.jpg deck64_whites_arm.jpg
+wardrobe ladies deck64_ladies_albedo.jpg deck64_ladies_normal.jpg deck64_ladies_arm.jpg
+wardrobe small deck64_small_albedo.jpg deck64_small_normal.jpg deck64_small_arm.jpg
+garment shirt shirt.garment
+garment tie tie.garment
+garment bowtie bowtie.garment
+garment trousers trousers.garment
+garment waistcoat waistcoat.garment
+garment jacket jacket.garment
+garment barman barman.garment
+garment student student.garment
+garment raincoat raincoat.garment
+garment workshirt workshirt.garment
+garment worktrousers worktrousers.garment
+garment shoes shoes.garment
+garment tabi tabi.garment
+garment fedora fedora.garment
+garment cap cap.garment
+garment blouse blouse.garment
+garment skirt skirt.garment
+garment dress dress.garment
+garment raincoat_w raincoat_w.garment
+garment pumps pumps.garment

@@ -130,7 +130,8 @@ def shoe(form, o):
             y = y - 0.011 * np.exp(-((xy[:, 0] - M(t_) + 0.36 * H_(np.minimum(t_, 0.8))) / 0.0034) ** 2) * sm(0.74, 0.86, t_) * sm(0, 0.5, v[i])
         G[i] = world(xy, y)
         aux[i] = np.stack([t_, xy[:, 0] - M(t_)], -1)
-    upper = Piece("upper", G[::-1], paint=o.get("paint", "leather"), thick=0.002, lining=4, aux=aux[::-1], shoe=o["kind"], length=Lg, throat=thr, round=2)
+    upper = Piece("upper", G[::-1], paint=o.get("paint", "leather"), thick=0.002, lining=4, aux=aux[::-1], shoe=o["kind"], length=Lg, throat=thr, round=2,
+                  frame=(c, ax, lat, z0), top_t=np.linspace(0, thr, 24), top_y=np.array([float(tline(t)) for t in np.linspace(0, thr, 24)]))
     out = [upper]
     # The welt and sole, then the heel.
     welt = o.get("welt", 0.0028)

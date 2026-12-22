@@ -165,7 +165,7 @@ def top(form, o):
     if lift:
         fr[:, :, 2] += lift * (1 - sm(0.0, 0.035, fr[:, :, 0])) * (1 - np.linspace(0, 1, ru + 1)[:, None])
         fr[0] = body[-1, :Kf + 1]
-    P = {"body": Piece("body", body[::-1], t=np.linspace(0, ya - o["hem"], rows + 1)),
+    P = {"body": Piece("body", body[::-1], t=np.linspace(0, ya - o["hem"], rows + 1), cols=(Kf, L)),
          "front": Piece("front", fr[::-1]), "back": Piece("back", bk[::-1], flip=True)}
     out = dict(P=P, ya=ya, kf=nk, kb=Kb - K, xarm=xarm, K=K, Kf=Kf, Kb=Kb, L=L, ru=ru, rows=rows, seam=seam, xs=xs)
     # --- the armhole, as a loop from the bottom (under the arm) forwards and over ---

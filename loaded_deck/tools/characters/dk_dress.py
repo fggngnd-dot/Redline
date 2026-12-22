@@ -314,7 +314,7 @@ def trousers(shop, name="trousers", wide=None, hem=0.036, crease=0.10, atlas="ta
 # ---------------------------------------------------------------- jackets
 
 def jacket(shop, name="jacket", under=("shirt", "trousers", "tie"), button_y=None, buttons=2, spacing=0.10, hem=None, cut=0.05, lapel_w=0.064, shawl=False,
-           ease=0.021, pocket=True, breast=True, atlas="tailored", who="m", pad=0.005, over=()):
+           ease=0.021, pocket=True, breast=True, atlas="tailored", who="m", pad=0.002, over=()):
     f = shop.form(who)
     hem = hem if hem is not None else f.sh[1] - 0.625
     yb = button_y if button_y is not None else f.waist + 0.025     # the top button: where the lapels start
@@ -325,10 +325,10 @@ def jacket(shop, name="jacket", under=("shirt", "trousers", "tie"), button_y=Non
         if y < low: return -0.019 + ((low - y) / max(low - hem, 1e-3)) ** 1.9 * cut
         if y < yb: return -0.019
         return -0.019 + (0.066 + 0.019) * min(1, (y - yb) / (top_y - yb)) ** 1.08
-    r = C.top(f, dict(hem=hem, ease=lambda y: ease + 0.004 * sm(f.hip[1] + 0.05, f.hip[1] - 0.1, y), ease_top=0.0135, hang=0.72, arm_drop=0.128,
-                      shoulder=0.012, pad=pad, neck_back=0.010, neck_w=0.066, edge=edge, lift=0.004,
+    r = C.top(f, dict(hem=hem, ease=lambda y: ease + 0.004 * sm(f.hip[1] + 0.05, f.hip[1] - 0.1, y), ease_top=0.0125, hang=0.72, arm_drop=0.128,
+                      shoulder=0.002, pad=pad, neck_back=0.010, neck_w=0.066, edge=edge, lift=0.004,
                       hem_dip=lambda t: 0.004 * np.cos(np.pi * t),
-                      sleeve=dict(end=-0.014, ease_top=0.0185, ease_end=0.020, taper=1.1, min=0.013, slack=1.0)))
+                      sleeve=dict(end=-0.014, ease_top=0.0150, ease_end=0.020, taper=1.1, min=0.013, slack=1.0)))
     for n, p in r["P"].items():
         p.lining = {"body": 5, "front": 3, "back": 1, "sleeve": 3}[n]
         p.thick = 0.0028
@@ -390,17 +390,18 @@ def jacket(shop, name="jacket", under=("shirt", "trousers", "tie"), button_y=Non
         for sd in (1, -1):
             c = lambda a, y: np.array([np.sin(a) * 0.17 * sd, y, 0.02 + np.cos(a) * 0.17])
             trims.append(T.patch(left, [c(0.52, yp + 0.004), c(1.28, yp - 0.002), c(1.29, yp - 0.052), c(0.50, yp - 0.046)], "flap" + ("" if sd > 0 else "R"),
-                                 d=out, lift=0.0032, rows=5, cols=9, sink_top=True, flip=sd < 0, stitch=[("b", 0.006), ("l", 0.006), ("r", 0.006)]))
+                                 d=out, lift=0.0042, rows=5, cols=9, sink_top=True, flip=sd < 0, stitch=[("b", 0.006), ("l", 0.006), ("r", 0.006)]))
     if breast:
-        yq = f.sh[1] - 0.115
-        trims.append(T.patch(left, [(0.082, yq + 0.006, 0), (0.158, yq + 0.018, 0), (0.158, yq - 0.004, 0), (0.082, yq - 0.016, 0)], "welt", lift=0.0026, rows=3, cols=7))
+        yq = f.sh[1] - 0.150
+        trims.append(T.patch(left, [(0.062, yq + 0.006, 0), (0.128, yq + 0.014, 0), (0.128, yq - 0.007, 0), (0.062, yq - 0.015, 0)], "welt", reach=0.3, lift=0.0042, rows=3, cols=7))
     for sd in (1, -1):                                 # four small buttons at each cuff
         sl = P["sleeve" + ("" if sd > 0 else "R")]
+        arm = T.Surface(D.Sewn([sl]))
         j = int(sl.P.shape[1] * 0.82)
         for k in range(3):
             i = sl.P.shape[0] - 2 - k
             a = sl.P[i, j] * (1 - 0) ; c0 = sl.P[i, :-1].mean(0)
-            trims.append(T.button(left, a, d=a - c0, r=0.0068, h=0.0026, name="cb%d%d" % (sd, k), lift=0.0008))
+            trims.append(T.button(arm, a, d=a - c0, r=0.0068, h=0.0026, name="cb%d%d" % (sd, k), lift=0.0008))
     return Garment(name, "bomber", who, pcs, trims, atlas)
 
 

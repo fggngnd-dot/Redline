@@ -166,6 +166,7 @@ int bones(const char* path)
 int worn(const char* list, const std::string& dir)
 {
     redline::TextureLibrary lib;
+    sandbox::addCharacterPack("deck64", "deck/characters/deck64");
     sandbox::registerHumanTextures(lib);
     const sandbox::CharacterPack* pack = sandbox::characterPack("deck64");
     if (!pack) {

@@ -105,9 +105,9 @@ def student(shop):
     """The black high-collared uniform: five brass buttons, a stiff collar with a white liner."""
     f = shop.form("m")
     hem = f.sh[1] - 0.60
-    r = C.top(f, dict(hem=hem, ease=lambda y: 0.021 + 0.004 * (1 - sm(f.hip[1] - 0.1, f.hip[1] + 0.05, y)), ease_top=0.0125, hang=0.75, arm_drop=0.128, shoulder=0.011,
-                      pad=0.004, neck_front=0.046, neck_back=0.002, neck_w=0.068, neck_pow=0.9,
-                      sleeve=dict(end=0.004, ease_top=0.018, ease_end=0.019, taper=1.1, min=0.013)))
+    r = C.top(f, dict(hem=hem, ease=lambda y: 0.021 + 0.004 * (1 - sm(f.hip[1] - 0.1, f.hip[1] + 0.05, y)), ease_top=0.0125, hang=0.75, arm_drop=0.128, shoulder=0.002,
+                      pad=0.002, neck_front=0.046, neck_back=0.002, neck_w=0.068, neck_pow=0.9,
+                      sleeve=dict(end=0.004, ease_top=0.015, ease_end=0.019, taper=1.1, min=0.013)))
     for n, p in r["P"].items():
         p.lining, p.thick = {"body": 3, "sleeve": 3}.get(n, 0), 0.0026
     pcs = pair(r["P"])
@@ -178,7 +178,7 @@ def workshirt(shop):
 
 def worktrousers(shop):
     """A labourer's wide cotton trousers, caught in at the shin."""
-    return trousers(shop, "worktrousers", wide=lambda v: np.interp(v, [0, .12, .4, .68, .86, 1], [.68, .70, .74, .68, .46, .30]), hem=0.165, crease=0, atlas="light")
+    return trousers(shop, "worktrousers", wide=lambda v: np.interp(v, [0, .12, .4, .68, .86, 1], [.68, .70, .74, .68, .46, .30]), hem=0.136, crease=0, atlas="light")
 
 
 # ---------------------------------------------------------------- the raincoats
@@ -190,8 +190,8 @@ def raincoat(shop, name="raincoat", who="m", under=("trousers", "jacket"), hem=0
     pinch = lambda y: np.exp(-((y - belt) / 0.045) ** 2)
     skirt = lambda y: 1 - sm(hem, belt, y)             # 0 at the belt .. 1 at the hem
     r = C.top(f, dict(hem=hem, step=0.0175, ease=lambda y: wide - 0.010 * pinch(y) + flare * skirt(y), ease_top=0.0235 if man else 0.017, hang=0.85,
-                      arm_drop=0.150, shoulder=0.020 if man else 0.012, pad=0.003, neck_front=0.056, neck_back=0.006, neck_w=0.084 if man else 0.070, neck_pow=0.9,
-                      sleeve=dict(end=0.012, ease_top=0.030 if man else 0.022, ease_end=0.034 if man else 0.026, taper=1.0, min=0.021 if man else 0.012)))
+                      arm_drop=0.150, shoulder=0.010 if man else 0.002, pad=0.002, neck_front=0.056, neck_back=0.006, neck_w=0.084 if man else 0.070, neck_pow=0.9,
+                      sleeve=dict(end=0.012, ease_top=0.025 if man else 0.018, ease_end=0.034 if man else 0.026, taper=1.0, min=0.021 if man else 0.012)))
     for n, p in r["P"].items():
         p.lining, p.thick = {"body": 4, "sleeve": 4}.get(n, 0), 0.0024
     r["P"]["body"].info["hem"] = 0.03
@@ -215,9 +215,16 @@ def raincoat(shop, name="raincoat", who="m", under=("trousers", "jacket"), hem=0
     path = T.neck_path(P, r["kf"], r["kb"])
     a, b = T.shirt_collar(f, left, path, stand=0.030, leaf=0.062, point=0.088, spread=0.074, off=0.020 if man else 0.013, flare=0.014, front_drop=0.010)
     a.thick = b.thick = 0.003
+    # Worn open at the throat: the stand stops where the leaves do, and never crosses the front.
+    front = b.P[..., 2] > 0.04
+    xf = np.abs(b.P[..., 0][front]).min()
+    keep = ~((a.P[..., 2] > 0.04) & (np.abs(a.P[..., 0]) < xf + 0.004)).any(0)
+    a.P, a.s, a.ok = a.P[:, keep], a.s[keep] - a.s[keep][0], a.ok[:, keep[:-1] & keep[1:]]
     clear(shop, [a, b], [u for u in list(under) + list(over) if u not in ("trousers", "skirt")])
     sg = -1 if man else 1                              # men button left over right, women right over left
-    placket = strip(left, 0.026 * sg * -1, 0.030 * sg, np.linspace(path[0, 1] - 0.002, hem + 0.002, 44), [0.0026, 0.0026, 0.0026, 0.0022, 0.0004], "placket", thick=0.0022,
+    foot = P["body"].P[-1]                             # the front hem hangs where the drape left it
+    foot = max(foot[(np.abs(foot[:, 0]) < 0.05) & (foot[:, 2] > 0), 1].max(), P["bodyR"].P[-1][np.abs(P["bodyR"].P[-1][:, 0]) < 0.05][:, 1].max()) + 0.002
+    placket = strip(left, 0.026 * sg * -1, 0.030 * sg, np.linspace(path[0, 1] - 0.002, foot, 44), [0.0026, 0.0026, 0.0026, 0.0022, 0.0004], "placket", thick=0.0022,
                     stitch=[("l", 0.034), ("r", 0.005)])
     trims = [a, a.mirror("cs"), b, b.mirror("cl"), placket]
     s2 = trunk_of(pcs, placket)
