@@ -40,6 +40,8 @@ bool shopYear(int year);
 // z: where the front is (world), which tells Commercial Street from downtown.
 const Shop& shopFor(SignKind kind, uint64_t seed, int year, float z);
 
+bool onCommercialStreet(float z);
+
 // Neon came in the 1930s; most of it was gone or turned to plastic by the end of the 1960s.
 bool neonYears(int year);
 

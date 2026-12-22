@@ -96,9 +96,11 @@ void addShopNames()
 
 bool shopYear(int year) { return year > 0 && year <= 1984; }
 
+bool onCommercialStreet(float z) { return z < -2150.0f && z > -2500.0f; } // the blocks either side of line -23
+
 const Shop& shopFor(SignKind kind, uint64_t seed, int year, float z)
 {
-    const Quarter here = z < -1800.0f && z > -3000.0f ? Quarter::Commercial : Quarter::Downtown;
+    const Quarter here = onCommercialStreet(z) ? Quarter::Commercial : Quarter::Downtown;
     // Everyone who could ever have this front, in an order of its own; the first one in business has it. So a
     // front changes hands only when a shop opens or closes.
     const Shop* best = nullptr;

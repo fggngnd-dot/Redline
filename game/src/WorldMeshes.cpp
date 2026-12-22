@@ -627,6 +627,12 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     default:
         break;
     }
+    // Before the malls, downtown Springfield and Commercial Street were shops at the pavement nearly all the way.
+    if (lot.year > 0 && lot.year < 1970 && (density >= 0.45f || springfield::onCommercialStreet(lot.z0))) {
+        const bool stock = info.use == Use::Warehouse || info.use == Use::Loft;
+        if (Random(hashOf(lot.seed, 1955)).chance(stock ? 0.75f : 0.92f))
+            f.storefront = 1;
+    }
     if (lot.front != Front::None) { // one of the square's own buildings, as it was
         const springfield::FrontLook own = springfield::frontLook(lot);
         f.tint = own.tint;
@@ -864,6 +870,21 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     }
     mb.texture = -1;
 }
+
+// The shops along a ground floor: one, or in the past a row of them eight metres or so wide, each with its own
+// window, door and name, the way a long building was let.
+int shopsAlong(const Side& s, const FacadeLook& f)
+{
+    return f.sign || f.storefront != 1 || f.year <= 0 || f.year >= 1970 ? 1 : std::max(1, int(std::round(s.length / 8.0f)));
+}
+Side shopPart(const Side& s, int part, int of)
+{
+    Side p = s;
+    p.length = s.length / float(of);
+    p.origin = s.at(p.length * float(part), 0.0f);
+    return p;
+}
+uint64_t shopSeed(uint64_t wall, int part) { return part == 0 ? wall : hashOf(wall, 0x5409, part); }
 
 // Bracketed cornice and parapet along the top of a wall.
 void cornice(MeshBuilder& mb, const Side& s, float roofY, const FacadeLook& f)
@@ -1477,7 +1498,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                 } else if (shopSide) {
                     // shopShell builds the shop's own walls and door at ground level.
                 } else if (front && f.storefront > 0) {
-                    storefront(mb, s, v, f, hashOf(lot.seed, 91, i));
+                    const int n = shopsAlong(s, f);
+                    for (int part = 0; part < n; ++part)
+                        storefront(mb, shopPart(s, part, n), v, f, shopSeed(hashOf(lot.seed, 91, i), part));
                 } else {
                     mb.texture = f.wall;
                     if (front)
@@ -2498,16 +2521,20 @@ void shopFronts(const BlockPlan& b, float baseY, std::vector<springfield::ShopFr
             const Side& s = sides[size_t(i)];
             if (shop ? i != lot.facing : !faces.street[size_t(i)] || f.storefront != 1 || (i == faces.garage && s.length > 7.5f))
                 continue;
-            springfield::ShopFront front;
-            front.origin = s.origin;
-            front.t = s.t;
-            front.n = s.n;
-            front.length = s.length;
-            front.height = t.y1 - t.y0;
-            front.kind = shop ? signKind(lot.shop) : SignKind::Street;
-            front.seed = shop ? lot.seed : hashOf(lot.seed, 91, i, 7); // as building() names them
-            front.named = f.sign != nullptr;
-            out.push_back(front);
+            const int n = shop ? 1 : shopsAlong(s, f);
+            for (int part = 0; part < n; ++part) {
+                const Side p = shopPart(s, part, n);
+                springfield::ShopFront front;
+                front.origin = p.origin;
+                front.t = p.t;
+                front.n = p.n;
+                front.length = p.length;
+                front.height = t.y1 - t.y0;
+                front.kind = shop ? signKind(lot.shop) : SignKind::Street;
+                front.seed = shop ? lot.seed : hashOf(shopSeed(hashOf(lot.seed, 91, i), part), 7); // as building() names them
+                front.named = f.sign != nullptr;
+                out.push_back(front);
+            }
         }
     }
 }
