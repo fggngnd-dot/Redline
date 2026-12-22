@@ -99,6 +99,7 @@ public:
     bool update(float dt, float mps, bool inCar);
     Phase phase() const { return m_phase; }
     float charge() const { return m_charge; } // 0..1
+    void setCharge(float c) { m_charge = c; }  // screenshots, tests
     // Burns the fuel and swaps the dates. False if it can't go.
     bool arrive();
 

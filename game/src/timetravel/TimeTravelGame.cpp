@@ -23,7 +23,7 @@ using redline::Rgba;
 namespace {
 constexpr float kCarryKg = 25.0f;       // an armful
 constexpr float kReach = 1.9f;          // to a bin
-constexpr float kLoadReach = 3.6f;      // from the car's middle: beside it
+constexpr float kLoadReach = 2.3f;      // to the fuel hatch, over the side
 constexpr float kTakeSeconds = 0.9f;
 
 // Phosphor colours of the three rows: where to, now, where from.
@@ -309,6 +309,9 @@ int TimeTravelGame::carModel()
 {
     const std::vector<CarDesign>& cars = carCatalogue();
     for (size_t i = 0; i < cars.size(); ++i)
+        if (cars[i].slug == "aeon")
+            return int(i);
+    for (size_t i = 0; i < cars.size(); ++i)
         if (cars[i].scissorDoors)
             return int(i);
     return 0;
@@ -322,6 +325,7 @@ void TimeTravelGame::load()
     const glm::vec3 half{d.width * 0.5f + 0.12f, d.roofHeight * 0.62f, d.length * 0.5f + 0.12f};
     for (uint64_t i = 0; i < 14; ++i)
         m_bolts.push_back(std::make_unique<redline::Mesh>(boltMesh(i, half)));
+    m_parts.load();
     m_plume = std::make_unique<redline::Mesh>(flameMesh({0.45f, 0.7f, 1.0f}, {0.1f, 0.2f, 0.75f}));
     m_core = std::make_unique<redline::Mesh>(flameMesh({1.0f, 1.0f, 1.0f}, {0.6f, 0.82f, 1.0f}));
     m_nozzle = std::make_unique<redline::Mesh>(nozzleMesh());
@@ -447,6 +451,13 @@ void TimeTravelGame::readKeypad(const redline::Window& window)
 void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
 {
     m_prompt.clear();
+    bool atHatch = false;
+    struct Lid { // it opens as he comes with something to put in, and shuts behind him
+        float& at;
+        const bool& open;
+        float dt;
+        ~Lid() { at = std::clamp(at + (open ? dt : -dt) / 0.7f, 0.0f, 1.0f); }
+    } lid{m_hatch, atHatch, dt};
     if (!held) {
         m_hold = 0.0f;
         m_holdDone = false;
@@ -461,7 +472,8 @@ void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
     float left = 0.0f;
     const Car* car = sim.cars().byId(carId);
     const bool full = circuits.fuel.trashKg() >= FuelBay::kHopperKg - 0.5f;
-    if ((m_carriedKg > 0.0f || m_carryingCore) && car && glm::distance(car->current.position, feet) < kLoadReach) {
+    if ((m_carriedKg > 0.0f || m_carryingCore) && car && glm::distance(glm::vec2(fuelPort(*car).x, fuelPort(*car).z), glm::vec2(feet.x, feet.z)) < kLoadReach) {
+        atHatch = true;
         if (m_carryingCore && circuits.fuel.coreJumps() + FuelBay::kJumpsPerCore > FuelBay::kMaxCoreJumps)
             m_prompt = "THE REACTOR HAS NO ROOM FOR ANOTHER CORE";
         else if (!m_carryingCore && full)
@@ -524,6 +536,36 @@ void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
         m_carriedKg -= circuits.fuel.loadTrash(m_carriedKg);
         playOneOf("city/prop_clatter", 3, 0.6f);
     }
+}
+
+glm::vec3 TimeTravelGame::fuelPort(const Car& car) const
+{
+    const TimeCarSpec& spec = timeCarSpec();
+    return car.current.position + car.current.rotation * (spec.length > 0.0f ? spec.fuelPort : glm::vec3(0.0f, 0.7f, -1.0f));
+}
+
+bool TimeTravelGame::drawParts(const Car& car, const glm::vec3& position, const glm::quat& rotation, const glm::vec4& paint, float blend,
+                               float distance, std::vector<redline::MeshInstance>& out) const
+{
+    if (!m_parts.ready())
+        return false;
+    TimeCarParts::Look look;
+    look.car = &car;
+    look.position = position;
+    look.rotation = rotation;
+    look.paint = paint;
+    look.wheels = car.wheels;
+    for (size_t i = 0; i < 4; ++i) // in the car's frame at the last step, carried to where it's drawn
+        look.wheels[i].position = position + rotation * (glm::conjugate(glm::slerp(car.previous.rotation, car.current.rotation, blend)) *
+                                                         (glm::mix(car.previousWheels[i].position, car.wheels[i].position, blend) -
+                                                          glm::mix(car.previous.position, car.current.position, blend)));
+    look.fold = hover.fold();
+    look.hatch = m_hatch * m_hatch * (3.0f - 2.0f * m_hatch);
+    look.distance = distance;
+    look.doors = {car.door[0], car.door[1]};
+    look.circuits = &circuits;
+    m_parts.draw(look, out);
+    return true;
 }
 
 bool TimeTravelGame::update(Simulation& sim, float dt, bool held)
@@ -590,9 +632,16 @@ void TimeTravelGame::draw(const Simulation& sim, std::vector<redline::MeshInstan
             }
         };
         const auto wheels = hover.foldWheels(c->wheels, c->current.rotation);
+        const TimeCarSpec& spec = timeCarSpec();
+        const bool own = m_parts.ready();
         const glm::mat3 down = r * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0, -1), glm::vec3(0, 1, 0)); // -Z to straight down
         for (size_t i = 0; i < 4; ++i) {
-            const glm::vec3 hub = where + body * (glm::conjugate(c->current.rotation) * (wheels[i].position - c->current.position));
+            const PartPose thruster = foldedHub(spec, i < 2, pose); // the hub's middle, wherever the fold has it
+            glm::vec3 centre = thruster.rotation * glm::vec3(0.5f * (i < 2 ? spec.frontTrack : spec.rearTrack), i < 2 ? spec.frontRadius : spec.rearRadius,
+                                                             i < 2 ? spec.frontAxleZ : spec.rearAxleZ) + thruster.offset;
+            if (i % 2)
+                centre.x = -centre.x;
+            const glm::vec3 hub = own ? where + r * centre : where + body * (glm::conjugate(c->current.rotation) * (wheels[i].position - c->current.position));
             const float on = hover.lift() * pose.swing;
             if (on > 0.05f) {
                 flame(hub - r[1] * 0.12f, down, 0.26f * on, 0.34f * on, i);
@@ -604,18 +653,21 @@ void TimeTravelGame::draw(const Simulation& sim, std::vector<redline::MeshInstan
             }
         }
         const CarDesign& d = carCatalogue()[size_t(c->model)];
-        const glm::vec3 mouth = where + r * glm::vec3(0.0f, d.roofHeight * 0.5f, -d.length * 0.5f - 0.24f + 0.4f * (1.0f - pose.booster));
-        if (pose.booster > 0.0f) {
+        const glm::vec3 mouth = where + r * (own ? spec.nozzle + spec.boosterStowed * (1.0f - pose.booster)
+                                                 : glm::vec3(0.0f, d.roofHeight * 0.5f, -d.length * 0.5f - 0.24f + 0.4f * (1.0f - pose.booster)));
+        if (!own && pose.booster > 0.0f) {
             redline::MeshInstance m;
             m.mesh = m_nozzle.get();
             m.rotation = r;
             m.position = mouth;
             out.push_back(m);
+        }
+        if (pose.booster > 0.3f) {
             const float push = pose.booster * (0.12f + 0.88f * hover.thrust());
             flame(mouth + r[2] * 0.06f, r, 0.33f * std::sqrt(push), 2.1f * push, 9);
             redline::LocalLight l;
             l.position = mouth - r[2] * 0.7f;
-            l.color = glm::vec3(0.5f, 0.7f, 1.0f) * (26.0f * push);
+            l.color = glm::vec3(0.5f, 0.7f, 1.0f) * (14.0f * push);
             l.radius = 13.0f;
             lights.push_back(l);
         }

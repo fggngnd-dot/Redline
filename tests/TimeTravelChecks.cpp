@@ -231,6 +231,7 @@ void there()
         const float v = 104.0f * kMetresPerSecondPerMph;
         sim.physics().bodies().SetLinearVelocity(out->vehicle->body(), redline::physics::toJolt(glm::vec3(std::sin(yaw), 0, std::cos(yaw)) * v));
         out->vehicle->rollWheelsAt(v);
+        out->vehicle->gearFor(v);
         out->vehicle->afterPhysics(); // moving already as he gets in: not a crash
         sim.putPlayerInCar(*out);
         SimInput in;
@@ -238,7 +239,7 @@ void there()
         for (int i = 0; i < 30; ++i)
             sim.update(in, Simulation::kStep);
         const Car* c = sim.playerCar();
-        check(c && c->vehicle->state().forwardSpeed > 0.8f * v, "still going at speed half a second on, m/s", c ? c->vehicle->state().forwardSpeed : 0.0);
+        check(c && c->vehicle->state().forwardSpeed > 0.97f * v, "still going at speed half a second on, m/s", c ? c->vehicle->state().forwardSpeed : 0.0);
         check(c && c->damage < 0.05f, "without hitting anything", c ? c->damage : 1.0);
         const float drop = c ? std::abs(c->current.position.y - at.y) : 99.0f;
         check(drop < 1.0f, "on the road, m up or down", drop);
@@ -338,11 +339,48 @@ void flight()
     check(car->damage <= damage + 0.001f, "without a scratch", car->damage);
 }
 
+// The car's own model: its measurements agree with its place in the catalogue, every part is in the
+// pack, and folding the wheels never puts one through the road.
+void model()
+{
+    std::printf("The time car's model\n");
+    const TimeCarSpec& s = timeCarSpec();
+    check(s.length > 4.0f, "its measurements are in assets", s.length);
+    const CarDesign& d = carCatalogue().back();
+    check(d.slug == "aeon", "it's last in the catalogue");
+    check(std::abs(d.length - s.length) < 0.01f && std::abs(d.width - s.width) < 0.01f && std::abs(d.roofHeight - s.height) < 0.01f, "the same size there");
+    check(std::abs(d.wheelbase - (s.frontAxleZ - s.rearAxleZ)) < 0.01f, "the same wheelbase", d.wheelbase);
+    const CarModelData m = buildCarModel(d);
+    check(m.body.indices.size() > 300000, "its own body", double(m.body.indices.size() / 3));
+    float lowest = 1e9f, flattest = 1.0f, out = 0.0f;
+    const float height = HoverDrive::kHoverHeight;
+    for (int i = 0; i <= 100; ++i) {
+        const FoldPose pose = foldPose(float(i) / 100.0f);
+        for (const bool front : {true, false}) {
+            const PartPose hub = foldedHub(s, front, pose);
+            const float r = front ? s.frontRadius : s.rearRadius, track = front ? s.frontTrack : s.rearTrack;
+            const glm::vec3 centre = hub.rotation * glm::vec3(0.5f * track, r, front ? s.frontAxleZ : s.rearAxleZ) + hub.offset;
+            const float tilt = std::abs((hub.rotation * glm::vec3(1, 0, 0)).y); // 1: lying flat
+            const float under = r * std::sqrt(std::max(1.0f - tilt * tilt, 0.0f)) + 0.5f * (front ? s.frontTyre : s.rearTyre) * tilt;
+            lowest = std::min(lowest, centre.y - under + height);
+            if (i == 100) {
+                flattest = std::min(flattest, tilt);
+                out = std::max(out, centre.x);
+            }
+        }
+    }
+    check(lowest > 0.05f, "the folding wheels clear the road from hover height", lowest);
+    check(flattest > 0.99f, "and end up lying flat", flattest);
+    check(out < 0.5f * s.width + 0.45f, "still beside the car", out);
+}
+
 } // namespace
 
 int main()
 {
+    addTimeCarToCatalogue();
     dates();
+    model();
     coils();
     cities();
     there();

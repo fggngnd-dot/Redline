@@ -12,6 +12,7 @@
 #include "World.h"
 #include "story/StoryState.h"
 #include "timetravel/HoverDrive.h"
+#include "timetravel/TimeCarParts.h"
 #include "timetravel/TimeCircuits.h"
 
 #include <redline/Audio.h>
@@ -54,7 +55,7 @@ public:
     // The dates, the fuel and what Teo is carrying, kept with the story's flags in a save.
     void save(story::StoryState& flags) const;
     void restore(const story::StoryState& flags);
-    static int carModel(); // the stand-in, until the car's own model is in
+    static int carModel(); // its own (AEON), or a supercar standing in where that isn't in the catalogue
 
     // Puts the time car at the kerb near `near`.
     void placeCar(Simulation& sim, const glm::vec3& near);
@@ -72,6 +73,11 @@ public:
     void draw(const Simulation& sim, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights) const;
     void drawHud(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 
+    // The car as it is this frame, without its body (main.cpp draws that like any car's). False: it has no
+    // model of its own here, so its wheels need drawing too.
+    bool drawParts(const Car& car, const glm::vec3& position, const glm::quat& rotation, const glm::vec4& paint, float blend,
+                   float distance, std::vector<redline::MeshInstance>& out) const;
+
     float carriedKg() const { return m_carriedKg; }
     bool carryingCore() const { return m_carryingCore; }
     const std::string& prompt() const { return m_prompt; }
@@ -87,6 +93,9 @@ private:
     redline::audio::AudioDevice* m_audio = nullptr;
     redline::OverlayCanvas m_canvas;
     bool m_ready = false;
+    TimeCarParts m_parts;
+    float m_hatch = 0.0f; // the fuel lid: up while he's loading it
+    glm::vec3 fuelPort(const Car& car) const; // where to stand to load it, world
     std::vector<std::unique_ptr<redline::Mesh>> m_bolts;
     std::unique_ptr<redline::Mesh> m_plume, m_core, m_nozzle; // flames 1 m long down -Z; the booster's bell
     std::shared_ptr<redline::audio::LoopVoice> m_burner, m_coils;

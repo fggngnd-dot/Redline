@@ -594,6 +594,7 @@ struct Options {
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
     long hoverAt = -1;     // --hover-at F: X pressed on that frame (up on the thrusters)
+    float hovering = -1.0f; // --hovering M: in the time car from the start, already hovering that high (metres)
     long climbAt = -1;     // --climb-at F: and climbing from that one
     std::string jumpTo;    // --jump-to D: Teo at the wheel at 104 mph, that date set (screenshots, testing)
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
@@ -1724,6 +1725,8 @@ Options parseOptions(int argc, char** argv)
             o.jumpTo = argv[++i];
         } else if (!std::strcmp(argv[i], "--hover-at") && i + 1 < argc) {
             o.hoverAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--hovering") && i + 1 < argc) {
+            o.hovering = std::max(std::strtof(argv[++i], nullptr), 0.0f);
         } else if (!std::strcmp(argv[i], "--climb-at") && i + 1 < argc) {
             o.climbAt = std::strtol(argv[++i], nullptr, 10);
         }
@@ -1907,8 +1910,10 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
 int run(int argc, char** argv, bool timeTravel)
 {
     Options opt = parseOptions(argc, argv);
-    if (timeTravel)
+    if (timeTravel) {
         opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
+        sandbox::addTimeCarToCatalogue();
+    }
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
         std::vector<sandbox::CarModelData> models;
@@ -3286,6 +3291,7 @@ int run(int argc, char** argv, bool timeTravel)
             sim.physics().bodies().SetLinearAndAngularVelocity(there->vehicle->body(), redline::physics::toJolt(v),
                                                                redline::physics::toJolt(glm::vec3(0.0f)));
             there->vehicle->rollWheelsAt(speed);
+            there->vehicle->gearFor(speed);
             there->vehicle->afterPhysics(); // it knows it's moving before he's in it: arriving isn't a crash
             sim.putPlayerInCar(*there);
         }
@@ -5072,10 +5078,17 @@ int run(int argc, char** argv, bool timeTravel)
                 jumpNow = false;
                 jumpInTime();
             }
-            if (frame == 2 && opt.hoverAt >= 0 && opt.jumpTo.empty()) {
+            if (frame == 2 && (opt.hoverAt >= 0 || opt.hovering >= 0.0f) && opt.jumpTo.empty()) {
                 tt->placeCar(sim, sim.player().feet());
-                if (sandbox::Car* car = sim.cars().byId(tt->carId))
+                if (sandbox::Car* car = sim.cars().byId(tt->carId)) {
+                    if (opt.hovering >= 0.0f) {
+                        const glm::vec3 up = car->current.position + glm::vec3(0.0f, opt.hovering, 0.0f);
+                        car->vehicle->teleport(up, car->current.rotation);
+                        car->vehicle->afterPhysics();
+                        tt->hover.setFlying(up.y);
+                    }
                     sim.putPlayerInCar(*car);
+                }
             }
             if (frame == 2 && !opt.jumpTo.empty()) {
                 for (char d : opt.jumpTo)
@@ -5088,10 +5101,12 @@ int run(int argc, char** argv, bool timeTravel)
                     const glm::vec3 v = car->current.rotation * glm::vec3(0, 0, 1) * (104.0f * sandbox::timetravel::kMetresPerSecondPerMph);
                     sim.physics().bodies().SetLinearVelocity(car->vehicle->body(), redline::physics::toJolt(v));
                     car->vehicle->rollWheelsAt(glm::length(v));
+                    car->vehicle->gearFor(glm::length(v));
                     car->vehicle->afterPhysics();
                     sim.putPlayerInCar(*car);
                 }
                 opt.throttle = 1.0f;
+                tt->circuits.setCharge(0.75f); // a quarter of a second at speed, not a long run-up
             }
         }
         if (!tt && window.wasKeyPressed(redline::Key::F3)) {
@@ -7924,6 +7939,20 @@ int run(int argc, char** argv, bool timeTravel)
             if (burnt > 0.0f) {
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
                                    burnt > 0.5f ? float(lights) : params.w);
+            }
+            if (tt && c->id == tt->carId) {
+                // The time car's own model: its doors, wheels, steering wheel, reactor and hover gear are separate parts.
+                const float dist = glm::length(pos - viewPos);
+                if (tt->drawParts(*c, pos, rot, params, blend, dist, instances)) {
+                    if (c->crash)
+                        bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
+                    auto none = c->wheels; // (drawCar still lights its lamps)
+                    for (auto& w : none)
+                        w.detached = true;
+                    drawCar(c->model, nullptr, pos, rot, params, &none, &none);
+                    drawCarSnow(c->model, pos, rot, c->snow, false);
+                    continue;
+                }
             }
             if (c->crash || c->anyDoorOpen()) {
                 const float dist = glm::length(pos - viewPos);

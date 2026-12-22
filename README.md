@@ -993,6 +993,13 @@ That makes a `Redline` folder in your current folder (usually
    the debugger, which freezes the game window whenever it stops (and Windows
    turns the F12 key into such a stop): use it only to chase a crash.
 
+**The time travel game** is a second program in the same project: pick
+**RedlineTimeTravel.exe** in that dropdown instead. Its car stands at the kerb
+outside where you start. **T** at the wheel opens the keypad (type a date, Enter
+primes it), and at 100 mph it goes. **X** lifts it off its wheels to hover and
+fly (Space up, Ctrl down). Out of the car, hold **T** by a bin or dumpster to
+take trash and by the car's fuel lid to load it.
+
 To get updates later: in Command Prompt, `cd Redline` then `git pull`, and
 press Ctrl+F5 again in Visual Studio.
 
