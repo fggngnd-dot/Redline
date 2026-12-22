@@ -1,6 +1,8 @@
 // Farwake: find a ship, leave the planet, keep going.
+#include "Fauna.h"
 #include "Flora.h"
 #include "Look.h"
+#include "Ships.h"
 
 #include <redline/Graphics.h>
 #include <redline/Log.h>
@@ -18,7 +20,7 @@ int main(int argc, char** argv)
     std::string shot;
     int frames = 240, width = 1600, height = 900, planet = -1, biome = -1;
     double lat = 10, lon = 20, alt = 3, yaw = 0, pitch = 0, hour = 0.15;
-    for (int i = 1; i + 1 < argc; i += 2) {
+    for (int i = 1; i + 1 < argc; ++i) {
         const std::string a = argv[i];
         const char* v = argv[i + 1];
         if (a == "--shot") shot = v;
@@ -39,6 +41,13 @@ int main(int argc, char** argv)
     if (renderer.dlssSupported)
         renderer.dlssMode = 0;
 
+    const std::vector<ShipType> ships = makeShips(look);
+    int showShip = -1, inside = -1;
+    glm::vec3 feet(0);
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (!std::strcmp(argv[i], "--ship")) showShip = std::atoi(argv[i + 1]);
+        if (!std::strcmp(argv[i], "--inside")) std::sscanf(argv[i + 1], "%d,%f,%f,%f", &inside, &feet.x, &feet.y, &feet.z);
+    }
     int start = 0;
     SystemAddress at = startingSystem(firstUniverse(), &start);
     if (biome >= 0) // look for one
@@ -65,6 +74,12 @@ int main(int argc, char** argv)
     }
     const Planet& home = system.planets[size_t(planet)];
     Flora flora(*globes[size_t(planet)], workers, look.ground);
+    Fauna fauna(*globes[size_t(planet)], universe);
+    for (const Beast& b : fauna.kinds())
+        redline::log::info("  " + b.name + ", legs " + std::to_string(b.legs) + ", hip " + std::to_string(b.size) + " m, temper " + std::to_string(int(b.temper)));
+    bool zoo = false;
+    for (int i = 1; i < argc; ++i)
+        zoo |= !std::strcmp(argv[i], "--zoo");
     const std::unordered_set<uint64_t> gone;
     // hour: 0 = the star overhead at this spot, 0.5 = midnight.
     const glm::dvec3 up = glm::normalize(glm::dvec3(std::cos(lat / 57.3) * std::cos(lon / 57.3), std::sin(lat / 57.3), std::cos(lat / 57.3) * std::sin(lon / 57.3)));
@@ -93,6 +108,53 @@ int main(int argc, char** argv)
         for (auto& g : globes)
             g->draw(world, frame, instances);
         flora.draw(world, frame, {3.0f, 1.5f}, gone, instances);
+        if (zoo && n == 1) { // one of each, in a row before the camera
+            fauna.animals().clear();
+            const glm::vec3 look0(std::sin(float(yaw / 57.3)), 0, -std::cos(float(yaw / 57.3))), side(-look0.z, 0, look0.x);
+            float x = -9;
+            for (size_t k = 0; k < fauna.kinds().size(); ++k) {
+                const Beast& b = fauna.kinds()[k];
+                Animal a;
+                a.kind = int(k);
+                a.id = k * 7 + 1;
+                a.at = globes[size_t(planet)]->onGround(frame.toWorld(look0 * (9.0f + b.size * 2.5f) + side * x)) - home.center;
+                a.goal = a.at;
+                a.ahead = frame.dirToWorld(glm::normalize(side * 1.0f - look0 * 0.4f));
+                a.up = up;
+                a.health = 1e6f;
+                a.think = 1e6f;
+                a.high = b.body == Body::Flyer ? 3.0f : 0.0f;
+                fauna.animals().push_back(a);
+                x += 2.0f + b.size * (b.length + 1.2f) + b.wing * b.size * 0.4f;
+            }
+        }
+        if (zoo)
+            for (Animal& a : fauna.animals()) {
+                a.pace = fauna.kinds()[size_t(a.kind)].speed;
+                a.stride += 1.0f / 90.0f;
+                a.up = up;
+            }
+        else
+            fauna.update(1.0f / 60.0f, world, true, 0.0f);
+        fauna.draw(world, frame, instances, renderer.bonePalette);
+        if (showShip >= 0) {
+            const ShipType& t = ships[size_t(showShip)];
+            const glm::vec3 at = inside >= 0 ? eye - feet : frame.toLocal(globes[size_t(planet)]->onGround(frame.toWorld({0, 0, -t.length * 0.85f - 4.0f}))) + glm::vec3(0, t.legs, 0);
+            const glm::mat3 turn = inside >= 0 ? glm::mat3(1.0f) : glm::mat3(glm::rotate(glm::mat4(1.0f), 2.45f, glm::vec3(0, 1, 0)));
+            redline::MeshInstance i;
+            i.rotation = turn;
+            i.position = at;
+            i.mesh = t.hullMesh.get();
+            i.params = glm::vec4(toLinear(t.paint), 0.0f);
+            instances.push_back(i);
+            i.mesh = t.gearMesh.get();
+            instances.push_back(i);
+            if (inside >= 0) {
+                i.mesh = t.inside.mesh.get();
+                i.params = glm::vec4(0.9f, 0.88f, 0.84f, 0.0f);
+                instances.push_back(i);
+            }
+        }
         const float y = float(yaw / 57.3), p = float(pitch / 57.3);
         const glm::vec3 fwd(std::sin(y) * std::cos(p), std::sin(p), -std::cos(y) * std::cos(p));
         const glm::ivec2 size = gfx.window->framebufferSize();
