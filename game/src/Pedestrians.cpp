@@ -684,7 +684,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     const int reach = std::max(1, int(range / w.pitch())); // (at least the blocks round the one Teo is on)
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
-    for (int attempt = 0; attempt < (initial ? 600 : packed ? 24 : 6) && onStreet() < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? (packed ? 3000 : 600) : packed ? 24 : 6) && onStreet() < target; ++attempt) {
         Random rng(hashOf(++m_rng, 4242));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))

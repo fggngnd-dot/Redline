@@ -5,6 +5,7 @@
 // from any thread while chunks are built.
 
 #include <redline/Textures.h>
+#include <glm/vec3.hpp>
 
 namespace sandbox {
 
@@ -39,6 +40,9 @@ const Surfaces& surfaces();
 // Dirt streets and plank sidewalks (before 1880)?
 bool unpavedIn(int year);
 int roadSurface(int year);
+// How dark a dirt street is drawn (times the mud photo): wet, trodden and full of dung, never sandy
+// (Lake Street in the late 1860s).
+inline constexpr glm::vec3 kMudStreetTone{0.25f, 0.235f, 0.22f};
 int sidewalkSurface(int year);
 
 } // namespace sandbox

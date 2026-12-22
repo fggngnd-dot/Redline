@@ -2433,12 +2433,16 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
             // The streets on the block's low sides (city streets are flat at y = 0).
             const glm::vec2 c = world.origin() + glm::vec2(float(bx), float(bz)) * pitch;
             mb.texture = roadSurface(s.year);
+            // (A dirt street: the same dark trodden mud as GroundMeshes, without the asphalt shader.)
+            const bool dirt = unpavedIn(s.year);
+            const glm::vec3 tone = dirt ? kMudStreetTone : glm::vec3(1.0f);
+            const Material road = dirt ? Material::Plain : Material::Asphalt;
             if (world.roadX(bx, bz) == RoadKind::Street)
-                mb.quadXZ(c.x + rw, c.y, c.x + pitch, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+                mb.quadXZ(c.x + rw, c.y, c.x + pitch, c.y + rw, 0.0f, tone, road);
             if (world.roadZ(bx, bz) == RoadKind::Street)
-                mb.quadXZ(c.x, c.y + rw, c.x + rw, c.y + pitch, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+                mb.quadXZ(c.x, c.y + rw, c.x + rw, c.y + pitch, 0.0f, tone, road);
             if (world.intersectionKind(bx, bz) == RoadKind::Street)
-                mb.quadXZ(c.x, c.y, c.x + rw, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+                mb.quadXZ(c.x, c.y, c.x + rw, c.y + rw, 0.0f, tone, road);
             mb.texture = sidewalkSurface(s.year);
             mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
             mb.texture = -1;
