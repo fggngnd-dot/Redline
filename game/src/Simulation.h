@@ -150,11 +150,12 @@ public:
 
     // A new world (e.g. a new seed): everything is dropped and the player
     // starts again at the world's spawn.
-    void setWorld(std::shared_ptr<const World> world);
+    // `spawn`: the player starts at the new world's spawn point (false: the caller puts him somewhere).
+    void setWorld(std::shared_ptr<const World> world, bool spawn = true);
     // Crossing a strait into another island state (states/StateAtlas.h): its world swapped in,
     // the sea, sky and ice carried on measured from its origin (`frame`: its centre in the atlas).
     // The caller puts the player (and their boat) back where they were, shifted into its frame.
-    void enterState(std::shared_ptr<const World> world, glm::dvec2 frame);
+    void enterState(std::shared_ptr<const World> world, glm::dvec2 frame, bool spawn = true);
     void spawnPlayer(const glm::vec3& feet, float yaw);
     // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
     // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).

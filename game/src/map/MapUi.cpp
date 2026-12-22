@@ -139,10 +139,13 @@ struct MapUi::Layout {
     }
 };
 
-MapUi::MapUi(const World& world) : m_world(world)
+MapUi::MapUi(const World& world) : MapUi(world, nullptr) {}
+
+MapUi::MapUi(const World& world, std::shared_ptr<const MapGeometry> geometry) : m_world(world), m_geometry(std::move(geometry))
 {
     const auto t0 = std::chrono::steady_clock::now();
-    m_geometry = std::make_unique<MapGeometry>(world);
+    if (!m_geometry)
+        m_geometry = std::make_shared<const MapGeometry>(world);
     m_places = std::make_unique<MapPlaces>(world);
     m_drawOrder.resize(m_places->all().size());
     for (size_t i = 0; i < m_drawOrder.size(); ++i)

@@ -515,14 +515,15 @@ weather::IceGeography Simulation::iceGeography() const
     return ig;
 }
 
-void Simulation::enterState(std::shared_ptr<const World> world, glm::dvec2 frame)
+void Simulation::enterState(std::shared_ptr<const World> world, glm::dvec2 frame, bool spawn)
 {
     const glm::vec2 shift = glm::vec2(states::info(m_world->state()).centre - states::info(world->state()).centre);
-    setWorld(std::move(world));
+    setWorld(std::move(world), spawn);
     // The ice belongs to the water it formed on: the new state's freezes from what the weather has been
     // doing, worked out on a worker (~3 s on the cloud's cores: a whole season over 160k cells) while
     // the old sheet is cleared away. The worker's geography holds the world itself, not this simulation.
-    m_ice->force(0.0f);
+    if (m_ice->built())
+        m_ice->force(0.0f); // (never laid out: nothing drawn to clear, and no need to build it now)
     m_iceSigns.clear();
     {
         std::shared_ptr<const World> w = m_world;
@@ -554,7 +555,7 @@ void Simulation::enterState(std::shared_ptr<const World> world, glm::dvec2 frame
     m_water->settle({here.wind.x, here.wind.z}, here.severity, m_player->feet());
 }
 
-void Simulation::setWorld(std::shared_ptr<const World> world)
+void Simulation::setWorld(std::shared_ptr<const World> world, bool spawn)
 {
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
@@ -620,6 +621,8 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_chunkRebuilds.clear();
     m_collision->reset(collisionGenerator(m_world));
     makeDestruction();
+    if (!spawn)
+        return; // (~50 ms: the spawn point's collision is built on the spot)
     glm::vec3 eye, look;
     m_world->findSpawn(eye, look);
     const glm::vec3 d = look - eye;

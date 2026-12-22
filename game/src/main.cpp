@@ -1798,6 +1798,7 @@ struct LoadedWorld {
     std::unique_ptr<redline::Mesh> horizon; // the whole island, coarse, out to the horizon
     std::unique_ptr<redline::Mesh> water;   // the sea, Lake Kaskaw and the rivers
     std::vector<std::unique_ptr<redline::Mesh>> skyline; // every town's buildings, simple, in tiles
+    std::shared_ptr<const sandbox::map::MapGeometry> map; // its map's shapes (built beside it), or null
 };
 
 // Blocks per side of one skyline tile (16 x 78 m = 1.25 km).
@@ -1809,6 +1810,7 @@ struct WorldData {
     std::shared_ptr<const sandbox::World> world;
     redline::MeshData horizon, water;
     std::vector<redline::MeshData> skyline;
+    std::shared_ptr<const sandbox::map::MapGeometry> map;
 };
 
 // `year`: WorldSettings::year. `known`: that world, if it was made before (only
@@ -1873,6 +1875,7 @@ LoadedWorld uploadWorld(const WorldData& data)
 {
     LoadedWorld w;
     w.world = data.world;
+    w.map = data.map;
     w.horizon = std::make_unique<redline::Mesh>(data.horizon);
     w.water = std::make_unique<redline::Mesh>(data.water);
     for (const redline::MeshData& d : data.skyline)
@@ -2949,7 +2952,7 @@ int run(int argc, char** argv, bool timeTravel)
             for (auto& t : towers)
                 t->step(s);
         };
-        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
+        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world, world.map);
         mapUi->loadFont();
         if (opt.hasWaypoint)
             mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
@@ -3441,7 +3444,11 @@ int run(int argc, char** argv, bool timeTravel)
                 b.west == inState ? std::optional(b.east) : b.east == inState ? std::optional(b.west) : std::nullopt;
             if (!other || std::abs(a.x - b.x) > kStateBuildReach || stateWorlds.count(*other) || stateBuilds.count(*other))
                 continue;
-            stateBuilds[*other] = std::async(std::launch::async, buildWorldData, town, seed, 0, nullptr, stateThreads, *other);
+            stateBuilds[*other] = std::async(std::launch::async, [&town, &seed, stateThreads, st = *other] {
+                WorldData d = buildWorldData(town, seed, 0, nullptr, stateThreads, st);
+                d.map = std::make_shared<const sandbox::map::MapGeometry>(*d.world); // ~0.17 s: off the crossing
+                return d;
+            });
         }
     };
     // The state's World, ready to swap in (waits for its build if it isn't done).
@@ -3490,7 +3497,8 @@ int run(int argc, char** argv, bool timeTravel)
     };
     // Puts the game in state `next`: everything Teo has on him carries over; `d` moves a point from
     // the old state's local metres to the new one's.
-    auto swapState = [&](sandbox::states::State next) {
+    // `carried`: the caller puts Teo where he should be in it (a crossing), so he isn't spawned first.
+    auto swapState = [&](sandbox::states::State next, bool carried = false) {
         const auto t0 = std::chrono::steady_clock::now();
         const sandbox::states::State from = inState;
         const int cash = places->cash();
@@ -3500,17 +3508,32 @@ int run(int argc, char** argv, bool timeTravel)
             missionVoice.stop();
             frontEnd.toast("MISSION FAILED: YOU LEFT " + std::string(sandbox::states::info(from).name));
         }
+        // Where the swap's time goes, for the log ("world 0.10 s, places 0.05 s ...").
+        std::string laps;
+        auto lapAt = std::chrono::steady_clock::now();
+        auto lap = [&](const char* what) {
+            const auto now = std::chrono::steady_clock::now();
+            char b[48];
+            std::snprintf(b, sizeof b, "%s%s %.3f", laps.empty() ? "" : ", ", what, std::chrono::duration<double>(now - lapAt).count());
+            laps += b;
+            lapAt = now;
+        };
         stashState();
+        lap("stash");
         LoadedWorld nextWorld = takeStateWorld(next);
         const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        lap("build wait");
+        world.map = mapUi->sharedGeometry(); // kept for coming back
         stateWorlds[from] = std::move(world);
         world = std::move(nextWorld);
         inState = next;
         travelling = true;
         crossing = true;
-        sim.enterState(world.world, sandbox::states::info(next).centre);
+        sim.enterState(world.world, sandbox::states::info(next).centre, !carried);
+        lap("simulation");
         frontEnd.setWorld(*world.world);
         benchPath = sandbox::ui::TitleScene(*world.world);
+        lap("menus");
         grass.clear();
         trees.clear();
         undergrowth.clear();
@@ -3519,7 +3542,9 @@ int run(int argc, char** argv, bool timeTravel)
         streetPropCache.clear();
         dressStreets(*world.world);
         hangSignals(*world.world);
+        lap("streets");
         streamer.reset(chunkGenerator(world.world));
+        lap("streamer");
         goreView.clear();
         destructionView.clear();
         fuelView.clear();
@@ -3529,18 +3554,20 @@ int run(int argc, char** argv, bool timeTravel)
         heroView.clear();
         spansView.clear();
         makePlaces();
+        lap("places");
         hookMissions();
         unstashState();
+        lap("missions + stash back");
         travelling = false;
         crossing = false;
         places->addCash(cash - places->cash());
         sim.changeHealth(health - sim.health());
         renderer.resetExposure = true;
         char msg[160];
-        std::snprintf(msg, sizeof msg, "Crossed from %s into %s, swapped in %.2f s (%.2f s of it waiting for its build)",
+        std::snprintf(msg, sizeof msg, "Crossed from %s into %s, swapped in %.2f s (%.2f s of it waiting for its build): ",
                       sandbox::states::info(from).name.data(), sandbox::states::info(next).name.data(),
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), waited);
-        redline::log::info(msg);
+        redline::log::info(msg + laps);
     };
     // Crossing: whatever Teo is in goes with him, at the same speed, shifted into the new frame.
     auto crossInto = [&](sandbox::states::State next) {
@@ -3571,12 +3598,17 @@ int run(int argc, char** argv, bool timeTravel)
         const glm::vec3 feet = sim.player().feet() + d;
         const float yaw = sim.player().yaw();
         const glm::vec3 cam = camera.position + d;
-        swapState(next);
+        swapState(next, true);
         camera.position = cam;
         follow.shift(d);
         chase.shift(d);
         lastFollowed += d;
+        const auto preloadT0 = std::chrono::steady_clock::now();
         streamer.preload(flying ? cam : feet, 500.0f);
+        char pre[80];
+        std::snprintf(pre, sizeof pre, "Crossing: preloaded round Teo in %.3f s",
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - preloadT0).count());
+        redline::log::info(pre);
         if (boat) {
             if (sandbox::water::Boat* nb = sim.boats().spawn(boat->b.model, boat->at, boat->yaw)) {
                 nb->throttle = boat->b.throttle;
@@ -3612,8 +3644,8 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.putPlayerInCar(*there);
                 chaseCar = there->id;
             }
-        } else if (!flying) {
-            sim.spawnPlayer(feet, yaw);
+        } else {
+            sim.spawnPlayer(feet, yaw); // (flying: he's carried along under the camera's old spot)
         }
         frontEnd.toast("WELCOME TO " + [&] {
             std::string n(sandbox::states::info(next).name);
@@ -3634,7 +3666,8 @@ int run(int argc, char** argv, bool timeTravel)
                 camera.position = {x, ground + 60.0f, z};
         }
         if (opt.statesReady) {
-            buildStates(flying ? camera.position : sim.player().feet());
+            buildStates(opt.stateAtGiven ? glm::vec3(opt.stateAt[0], 0.0f, opt.stateAt[1])
+                        : flying ? camera.position : sim.player().feet());
             for (auto& [st, build] : stateBuilds)
                 stateWorlds[st] = uploadWorld(build.get());
             stateBuilds.clear();
@@ -5469,7 +5502,17 @@ int run(int argc, char** argv, bool timeTravel)
             // The other states: upload each as its build finishes (its far view starts drawing).
             for (auto it = stateBuilds.begin(); it != stateBuilds.end();) {
                 if (it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                    stateWorlds[it->first] = uploadWorld(it->second.get());
+                    const auto upT0 = std::chrono::steady_clock::now();
+                    const WorldData data = it->second.get();
+                    double bytes = double(data.horizon.vertices.size() * sizeof(redline::Vertex) + data.horizon.indices.size() * 4);
+                    for (const redline::MeshData& d : data.skyline)
+                        bytes += double(d.vertices.size() * sizeof(redline::Vertex) + d.indices.size() * 4);
+                    stateWorlds[it->first] = uploadWorld(data);
+                    char up[160];
+                    std::snprintf(up, sizeof up, "%s's far view uploaded in %.3f s, %.1f MB of video memory (its build ran beside the game)",
+                                  sandbox::states::info(it->first).name.data(),
+                                  std::chrono::duration<double>(std::chrono::steady_clock::now() - upT0).count(), bytes / (1024.0 * 1024.0));
+                    redline::log::info(up);
                     it = stateBuilds.erase(it);
                 } else {
                     ++it;

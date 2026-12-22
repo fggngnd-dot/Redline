@@ -214,6 +214,8 @@ public:
     // Bumped whenever the ice changes enough to rebuild what's drawn and the
     // collision (chunks compare it against what they were built with).
     uint32_t version() const { return m_version; }
+    // Its cells have been laid out (they are on first use: ~1 s for a whole state).
+    bool built() const { return m_n != 0; }
     // Takes over from another sheet (a crossing's): every tile newer than anything it drew.
     void versionsPast(uint32_t v)
     {

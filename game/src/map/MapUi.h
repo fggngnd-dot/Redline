@@ -85,6 +85,9 @@ struct MapLive {
 class MapUi {
 public:
     MapUi(const World& world);
+    // With the world's map shapes already worked out (on a worker, beside the world: crossing
+    // into another island state builds them with it, so the crossing doesn't).
+    MapUi(const World& world, std::shared_ptr<const MapGeometry> geometry);
     ~MapUi();
 
     // The HUD font (the same as the rest of the HUD, so it shares its image).
@@ -119,6 +122,7 @@ public:
 
     const MapPlaces& places() const { return *m_places; }
     const MapGeometry& geometry() const { return *m_geometry; }
+    std::shared_ptr<const MapGeometry> sharedGeometry() const { return m_geometry; }
 
 private:
     struct Layout; // where the full map's panels are this frame
@@ -145,7 +149,7 @@ private:
                   float& y);
 
     const World& m_world;
-    std::unique_ptr<MapGeometry> m_geometry;
+    std::shared_ptr<const MapGeometry> m_geometry;
     std::unique_ptr<MapPlaces> m_places;
     std::vector<int> m_drawOrder; // places by priority (highest first)
     redline::OverlayCanvas m_canvas;
