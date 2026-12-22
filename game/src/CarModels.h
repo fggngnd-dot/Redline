@@ -132,6 +132,14 @@ struct CarDesign {
     bool duals = false;         // twin tyres on the driven/trailer axles
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
+    glm::vec3 rearHips{0.0f};   // and the back seat behind him, with driverHips (0: none)
+    glm::vec3 tailpipe{0.0f};   // the exhaust's tip on a modelled body, with driverHips (0: none)
+
+    // Period cars (tools/cars/period): the time travel game's town parks and drives them by the year.
+    int madeFrom = 0, madeTo = 0;  // model years it was sold in (0: one of today's cars)
+    float share = 1.0f;            // how many were sold a year, against the others
+    bool steelWheels = false;      // pressed steel wheels in the car's own colour, chrome hubcaps, drums, bias-ply tyres
+    float whitewall = 0.0f;        // the tyres' white sidewall band (m wide)
     glm::vec3 driverHips{0.0f}; // where he sits, if its own modelled cabin says so (0: worked out from the body's lines)
 };
 
@@ -140,6 +148,10 @@ const std::vector<CarDesign>& carCatalogue();
 // The time travel game's own car (AEON, tools/cars/aeon) goes on the end of the catalogue. Call it before
 // anything reads the catalogue; the crime game never does, so its list stays as it was.
 void addTimeCarToCatalogue();
+// Which car somebody in Springfield owned that year, by when each was made and how fast they wore out:
+// `r` in 0..1. -1: before any car the game has. Period cars until 1980; today's from then on, with a rare
+// old one kept running. The crime game's streets keep their own list (Cars.cpp, Traffic.cpp).
+int periodCarModel(int year, float r);
 // Marks the lamps on a car body's right side (-X) so each side's signals blink alone
 // (Lamp kind + 0.25; the car shaders read it). Done by buildCarModel; call it on any other car body.
 void markLampSides(redline::MeshData& mesh);
@@ -190,6 +202,7 @@ struct CarModelData {
     float crumpleStrength = 1.0f;
     float cabinStrength = 1.0f;
     glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
+    bool paintedWheels = false;          // its wheels are the car's own colour (drawn with its paint)
     std::vector<glm::vec3> seats;        // car frame: every seat's hips (0 = the driver's, 1 front passenger, then the back)
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)

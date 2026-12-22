@@ -252,11 +252,19 @@ void BreathSystem::draw(const redline::Mesh* puff, const glm::vec3& eye, std::ve
         // radius: its soft, wispy edge (alpha falls off as N.V squared) carries
         // little, and the slugs of one breath blend into one plume.
         const float size = p.radius * 5.0f;
+        // Never a white-out (Sunday night playtest: exhaust and breath covered the
+        // screen): a puff thins as the camera nears it and is gone before the lens
+        // is inside it, and even a thick one stays see-through.
+        const float edge = std::sqrt(glm::dot(d, d)) - size * 0.5f;
+        const float nearFade = smooth01(0.6f, 3.0f, edge);
+        const float alpha = std::min(p.opacity * 0.9f, 0.45f) * nearFade;
+        if (alpha < 0.004f)
+            continue;
         redline::MeshInstance m;
         m.mesh = puff;
         m.rotation = glm::mat3(size);
         m.position = p.pos;
-        m.params = glm::vec4(std::min(p.opacity * 1.6f, 0.9f), 1.0f, 0.0f, 288.0f); // y 1: a soft wisp
+        m.params = glm::vec4(alpha, 1.0f, 0.0f, 288.0f); // y 1: a soft wisp
         out.push_back(m);
     }
 }

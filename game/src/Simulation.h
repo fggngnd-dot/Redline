@@ -140,7 +140,7 @@ public:
     // are dropped (the game slows down a little instead of the frame rate falling
     // into a spiral: slow steps -> long frames -> more steps per frame -> ...).
     // 0 = no limit. The 12-20 playtest sat at 8 FPS for minutes because of that spiral.
-    float stepBudgetMs = 16.0f;
+    float stepBudgetMs = 25.0f;
     // Steps dropped to keep within the budget, since the start (live stats, logs).
     uint64_t stepsDropped() const { return m_stepsDropped; }
     // How long the last step took (ms, wall clock).

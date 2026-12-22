@@ -2,8 +2,12 @@
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
 #include <chrono>
+#include <optional>
 // A profiler section for one part of the step (shows in hitch logs and live stats).
 #define RL_SIM_SCOPE(name) redline::profile::Scope simSection_(name)
+// A section that isn't one block: started and ended by hand (std::optional holds the Scope).
+#define RL_SIM_SECTION_BEGIN(var, name) std::optional<redline::profile::Scope> var; var.emplace(name)
+#define RL_SIM_SECTION_END(var) var.reset()
 #include "life/Life.h"
 #include "memory/Memory.h"
 #include "memory/Social.h"
@@ -1953,6 +1957,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
     { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {
+        RL_SIM_SCOPE("sim: water");
         // The waves follow the weather over the water near the camera.
         const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
         const weather::WeatherHere here = m_weather->at(focus);
@@ -1980,11 +1985,10 @@ void Simulation::step(const SimInput& rawInput)
         m_fightGrab = true;  // grab, shove, slam (fight/)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
-    stepExcavatorRide(input);
-    stepExcavatorBodies();
-    lookAround(input);
+    { RL_SIM_SCOPE("sim: excavator"); stepExcavatorRide(input); stepExcavatorBodies(); }
+    { RL_SIM_SCOPE("sim: look around"); lookAround(input); }
     { RL_SIM_SCOPE("sim: power"); stepPower(input); }
-    stepBoatDamage();
+    { RL_SIM_SCOPE("sim: boat damage"); stepBoatDamage(); }
     { RL_SIM_SCOPE("sim: wildlife"); stepWildlife(input); }
     { RL_SIM_SCOPE("sim: ice step"); stepIce(input); }
     { RL_SIM_SCOPE("sim: road grip"); stepRoadGrip(); }
@@ -2001,7 +2005,7 @@ void Simulation::step(const SimInput& rawInput)
             if (c->id == m_cars->lastCarId)
                 c->controls.command(vehicles::Command::LeaveRunning);
     { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
-    stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet());
+    { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
     {
         // Collect what the switches did (sounds, the menu's notes): the player's car and the one they left.
@@ -2023,6 +2027,7 @@ void Simulation::step(const SimInput& rawInput)
         m_playerBoat->controls.steer = input.drive.steer;
     }
     {
+        RL_SIM_SCOPE("sim: boats before");
         const glm::vec3 me = m_playerBoat ? m_playerBoat->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet();
         stepBoatTraffic(me);
         m_boats->beforePhysics(*m_water, m_waterWind, kStep, me, true);
@@ -2059,13 +2064,13 @@ void Simulation::step(const SimInput& rawInput)
         mods.frozen = fx.frozen;
         m_combat->bodySpread = fx.extraSpread;
     }
-    stepBodyCold(); // after the body's own mods: the cold slows and shakes him on top
+    { RL_SIM_SCOPE("sim: body cold"); stepBodyCold(); } // after the body's own mods: the cold slows and shakes him on top
     if (m_sea) {
         m_player->water = m_sea.get();
         const glm::vec3 f = m_player->feet();
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
-    m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
+    { RL_SIM_SCOPE("sim: combat"); m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time)); }
     { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
         input.jump = false; // (jump while guarding slips instead)
@@ -2075,8 +2080,11 @@ void Simulation::step(const SimInput& rawInput)
         m_player->climbFrameVelocity = c->velocity;
     }
     { RL_SIM_SCOPE("sim: player"); m_player->step(input, kStep); }
-    m_combat->afterPlayer(*m_player, m_playerCar);
-    m_combat->dummies().beforePhysics(kStep);
+    {
+        RL_SIM_SCOPE("sim: combat");
+        m_combat->afterPlayer(*m_player, m_playerCar);
+        m_combat->dummies().beforePhysics(kStep);
+    }
     { RL_SIM_SCOPE("sim: body"); stepBody(input); }
 
     const glm::vec3 fwd(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
@@ -2102,6 +2110,7 @@ void Simulation::step(const SimInput& rawInput)
         playerSpeaks(input.antagonize);
 
     // Keep solid ground under the player, and ahead of a fast car.
+    RL_SIM_SECTION_BEGIN(collisionSection, "sim: collision");
     if (m_playerCar) {
         const glm::vec3 p = m_playerCar->current.position, v = m_playerCar->vehicle->state().velocity;
         m_collision->update({p, p + v * 1.5f});
@@ -2114,14 +2123,17 @@ void Simulation::step(const SimInput& rawInput)
     } else {
         m_collision->update({m_player->feet()});
     }
+    RL_SIM_SECTION_END(collisionSection);
 
-    if (beforePhysicsStep)
+    if (beforePhysicsStep) {
+        RL_SIM_SCOPE("sim: lifts"); // (main.cpp's hook: the towers' lifts)
         beforePhysicsStep(kStep);
+    }
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
-    m_player->afterPhysics();
+    { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }
-    m_combat->afterPhysics(*m_player);
+    { RL_SIM_SCOPE("sim: combat"); m_combat->afterPhysics(*m_player); }
     // Grenades, charges and rockets that went off: a blast sized by the charge
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
@@ -2132,6 +2144,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: bikes after"); stepBikesAfter(); }
     if (m_playerBoat)
         m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
+    RL_SIM_SECTION_BEGIN(deckSection, "sim: deck + swim");
     stepDeck();
     m_boatPrompt.clear();
     if (water::Boat* deck = m_boats->byId(m_deckBoatId)) {
@@ -2157,6 +2170,7 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
+    RL_SIM_SECTION_END(deckSection);
     { RL_SIM_SCOPE("sim: cars after"); m_cars->afterPhysics(kStep); }
     // The people in the traffic: in their seats where the cars went.
     {
@@ -2169,6 +2183,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     { RL_SIM_SCOPE("sim: snow tracks"); stepSnowTracks(); }
     { RL_SIM_SCOPE("sim: car snow"); stepCarSnow(); }
+    RL_SIM_SECTION_BEGIN(fireSection, "sim: car fires + player car");
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -2214,11 +2229,13 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCarVelocity = v;
         }
     }
+    RL_SIM_SECTION_END(fireSection);
     { RL_SIM_SCOPE("sim: parked cars"); m_cars->updateParked(*m_world, m_player->feet()); }
     { RL_SIM_SCOPE("sim: destruction"); stepDestruction(); }
     { RL_SIM_SCOPE("sim: construction"); stepConstruction(); }
     { RL_SIM_SCOPE("sim: reactor"); stepReactor(input); }
 
+    RL_SIM_SECTION_BEGIN(tailSection, "sim: law, calls, props");
     // Traffic law: how the player is driving (TrafficLaw.h). The police only
     // care if one of them sees it (services/TrafficStops.cpp).
     if (m_playerCar) {
@@ -2321,6 +2338,7 @@ void Simulation::step(const SimInput& rawInput)
         ++i;
     }
     ++m_propCounter;
+    RL_SIM_SECTION_END(tailSection);
 }
 
 // ---- Hand-to-hand fighting -------------------------------------------------------------
