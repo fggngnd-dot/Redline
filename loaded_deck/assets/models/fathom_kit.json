@@ -1,5 +1,5 @@
 {
- "about": "Loaded Deck, Fathom Club kit: sizes, pivots and printed positions, in metres in each prop's own frame (+Y up, +Z to the player). Written by loaded_deck/tools/blender/make_fathom_kit.py.",
+ "about": "Loaded Deck, Fathom Club kit: sizes, pivots and printed positions. Metres, each prop's own frame (+Y up, +Z to the player). Written by loaded_deck/tools/blender/make_fathom_kit.py.",
  "nodes": {
   "roulette_bowl": {
    "min": [
@@ -31,7 +31,7 @@
     0.246,
     0.2618
    ],
-   "triangles": 22724,
+   "triangles": 22876,
    "textures": [
     "roulette_rotor"
    ],
@@ -93,7 +93,7 @@
     0.87,
     0.6793
    ],
-   "triangles": 41446,
+   "triangles": 41983,
    "textures": [
     "roulette_table",
     "roulette_felt"
@@ -448,7 +448,7 @@
     1.0219,
     0.808
    ],
-   "triangles": 48978,
+   "triangles": 49466,
    "textures": [
     "craps_table",
     "craps_rail",
@@ -721,7 +721,7 @@
     0.8864,
     0.5788
    ],
-   "triangles": 33343,
+   "triangles": 33787,
    "textures": [
     "blackjack_table",
     "blackjack_felt"
@@ -1036,6 +1036,42 @@
    "pull_degrees": 70,
    "about": "positive turns about x bring the knob down toward the player"
   },
+  "slot_coin": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "the coin in the jar and the cup; lies flat, obverse up, its axis is y"
+  },
+  "slot_coin_worn": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "slot_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "the same, long in use"
+  },
   "slot_cabinet": {
    "min": [
     -0.243,
@@ -1044,10 +1080,10 @@
    ],
    "max": [
     0.243,
-    1.616,
+    1.667,
     0.2375
    ],
-   "triangles": 36633,
+   "triangles": 69868,
    "textures": [
     "slot_cabinet"
    ],
@@ -1078,24 +1114,62 @@
     0.8,
     0.18
    ],
+   "jar_lamp": {
+    "at": [
+     0,
+     0.997,
+     0.126
+    ],
+    "size": [
+     0.17,
+     0.008
+    ],
+    "colour": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "watts": 0.8,
+    "back": 15,
+    "about": "a small warm light inside the jar, pointing down and a little back: without it the coins sit in the dark"
+   },
    "coin_entry": [
     0.168,
     1.24,
     0.166
-   ]
+   ],
+   "window_lamp": {
+    "at": [
+     0,
+     0.955,
+     0.225
+    ],
+    "size": [
+     0.13,
+     0.05
+    ],
+    "colour": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "watts": 0.3,
+    "back": 90,
+    "about": "stands in for the lit tube round the coin window: a soft light straight back onto the coins"
+   }
   },
   "slot_cabinet.glow": {
    "min": [
     -0.2261,
     0.862,
-    0.1105
+    0.0905
    ],
    "max": [
     0.2261,
-    1.6085,
-    0.1213
+    1.6595,
+    0.1559
    ],
-   "triangles": 976,
+   "triangles": 1724,
    "textures": [
     "slot_cabinet"
    ],
@@ -1110,13 +1184,49 @@
    "max": [
     0.1072,
     1.2162,
-    0.1488
+    0.149
    ],
    "triangles": 464,
    "textures": [
     "slot_cabinet"
    ],
    "about": "the windows: draw see-through"
+  },
+  "pusher_coin": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "lies flat: its axis is y"
+  },
+  "pusher_coin_worn": {
+   "min": [
+    -0.0191,
+    -0.0012,
+    -0.0191
+   ],
+   "max": [
+    0.0191,
+    0.0012,
+    0.0191
+   ],
+   "triangles": 576,
+   "textures": [
+    "pusher_cabinet"
+   ],
+   "origin": "its middle",
+   "about": "the same, long in use: mix the two on the bed"
   },
   "pusher_cabinet": {
    "min": [
@@ -1129,7 +1239,7 @@
     1.8662,
     0.4115
    ],
-   "triangles": 27088,
+   "triangles": 32805,
    "textures": [
     "pusher_cabinet"
    ],
@@ -1164,7 +1274,26 @@
     0,
     0.55,
     0.3
-   ]
+   ],
+   "tray_lamp": {
+    "at": [
+     0,
+     0.64,
+     0.225
+    ],
+    "size": [
+     0.3,
+     0.01
+    ],
+    "colour": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "watts": 0.35,
+    "back": 0,
+    "about": "a small warm light under the roof of the payout mouth, pointing down"
+   }
   },
   "pusher_cabinet.shelf": {
    "min": [
@@ -1223,24 +1352,6 @@
    ],
    "about": "front, back and porthole panes: draw see-through"
   },
-  "pusher_coin": {
-   "min": [
-    -0.0191,
-    -0.0012,
-    -0.0191
-   ],
-   "max": [
-    0.0191,
-    0.0012,
-    0.0191
-   ],
-   "triangles": 448,
-   "textures": [
-    "pusher_cabinet"
-   ],
-   "origin": "its middle",
-   "about": "lies flat: its axis is y"
-  },
   "bar_counter": {
    "min": [
     -2.4108,
@@ -1252,7 +1363,7 @@
     1.0895,
     0.4057
    ],
-   "triangles": 68403,
+   "triangles": 68642,
    "textures": [
     "bar_counter"
    ],
@@ -1289,7 +1400,7 @@
     0.7626,
     0.205
    ],
-   "triangles": 16416,
+   "triangles": 16424,
    "textures": [
     "seats"
    ],
@@ -1307,7 +1418,7 @@
     0.81,
     0.245
    ],
-   "triangles": 9927,
+   "triangles": 9961,
    "textures": [
     "seats"
    ],
@@ -1325,7 +1436,7 @@
     0.0,
     0.5959
    ],
-   "triangles": 38572,
+   "triangles": 38580,
    "textures": [
     "chandelier"
    ],
@@ -1450,7 +1561,7 @@
     0.3055,
     0.0365
    ],
-   "triangles": 5210,
+   "triangles": 5220,
    "textures": [
     "glassware"
    ],
@@ -1488,7 +1599,7 @@
     0.236,
     0.0623
    ],
-   "triangles": 20001,
+   "triangles": 20433,
    "textures": [
     "clinometer"
    ],
@@ -1544,7 +1655,7 @@
     1.688,
     0.298
    ],
-   "triangles": 25518,
+   "triangles": 25616,
    "textures": [
     "deck_gear"
    ],
@@ -1618,7 +1729,7 @@
     2.0225,
     0.097
    ],
-   "triangles": 15638,
+   "triangles": 15676,
    "textures": [
     "watertight_door"
    ],
@@ -1647,7 +1758,7 @@
     0.1632,
     0.0136
    ],
-   "triangles": 5684,
+   "triangles": 5688,
    "textures": [
     "watertight_door"
    ],
@@ -1672,7 +1783,7 @@
     1.8,
     0.2495
    ],
-   "triangles": 30202,
+   "triangles": 30312,
    "textures": [
     "ballast_panel"
    ],

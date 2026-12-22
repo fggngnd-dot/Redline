@@ -205,7 +205,8 @@ def pack(nodes, name, size):
         out[p.src] = (p.flip, fs)
     lap = overlap(p2 for _, q in out.values() for p2 in q)
     if lap > 0.002:
-        raise RuntimeError(f"{name}: {lap * 100:.1f}% of the sheet is used twice")
+        worst = sorted(((overlap(out[p.src][1]), p.mat, len(p.f)) for p in parts), reverse=True)[:4]
+        raise RuntimeError(f"{name}: {lap * 100:.1f}% of the sheet is used twice; by part {worst}")
     print(f"[{name}] {len(parts)} parts, {area:.2f} m2, {math.sqrt(area / max(used, 1e-9)) / size * 1000:.2f} mm a texel, "
           f"{used * 100:.0f}% of the sheet used ({best[2]}), spans {res.min():.3f}..{res.max():.3f}", flush=True)
     bpy.data.objects.remove(o)
@@ -240,7 +241,9 @@ def cull(nodes, around, name):
                     continue
                 nn = nn / ln
                 mid = c.mean(axis=0)
-                for o in (mid, *(mid + (k - mid) * 0.85 for k in c)):
+                # Also right at the rim: a big face may show only as a sliver past the thing in front of it.
+                rim = [c[j] * (1 - t) + c[(j + 1) % len(c)] * t for j in range(len(c)) for t in (0.0, 0.25, 0.5, 0.75)]
+                for o in (mid, *(mid + (k - mid) * 0.85 for k in c), *(k + (mid - k) * min(0.5, 0.0012 / max(np.linalg.norm(mid - k), 1e-9)) for k in rim)):
                     o = o + nn * 0.0003
                     for r in d:
                         if r @ nn < 0:
@@ -437,7 +440,7 @@ def mesh_arrays(o):
     return P.astype(np.float32), N.astype(np.float32), uv[first].astype(np.float32), idx.astype(np.uint32)
 
 
-def write_gltf(path, parts, extras):
+def write_gltf(path, parts, extras, script="make_fathom_kit.py"):
     """parts: [(node, set, (P, N, UV, I))]. One material per set (a node may use two);
     every node sits at the origin."""
     blob = bytearray()
@@ -476,7 +479,7 @@ def write_gltf(path, parts, extras):
         mats.append({"name": s, "pbrMetallicRoughness": {"baseColorTexture": {"index": t}, "metallicRoughnessTexture": {"index": t + 1}},
                      "normalTexture": {"index": t + 2}, "occlusionTexture": {"index": t + 1}})
     binname = os.path.splitext(os.path.basename(path))[0] + ".bin"
-    g = {"asset": {"version": "2.0", "generator": "Loaded Deck make_fathom_kit.py"}, "scene": 0,
+    g = {"asset": {"version": "2.0", "generator": "Loaded Deck " + script}, "scene": 0,
          "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes, "materials": mats, "textures": textures,
          "images": images, "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
          "accessors": accs, "bufferViews": views, "buffers": [{"uri": binname, "byteLength": len(blob)}]}

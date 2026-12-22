@@ -1,7 +1,7 @@
 """Printed artwork for the Fathom Club kit: felt layouts, dials, labels, reel
 symbols. Drawn here from outlines and letters, then rendered flat to a picture.
 
-Letters come from four openly licensed typefaces (see fonts/, licence beside each).
+Letters come from openly licensed typefaces (see fonts/, licence beside each).
 """
 import math
 import os
@@ -14,7 +14,8 @@ from mathutils.geometry import tessellate_polygon
 from fk_geo import PI, TAU, arc, rad, rrect
 
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
-FILES = {"deco": "Limelight-Regular.ttf", "script": "Yellowtail-Regular.ttf", "sans": "BebasNeue-Regular.ttf", "fat": "AbrilFatface-Regular.ttf"}
+FILES = {"deco": "Limelight-Regular.ttf", "script": "Yellowtail-Regular.ttf", "sans": "BebasNeue-Regular.ttf", "fat": "AbrilFatface-Regular.ttf",
+         "jp": "ZenKakuGothicNew-Bold-subset.ttf", "jpfat": "DelaGothicOne-Regular-subset.ttf", "brush": "YujiBoku-Regular-subset.ttf"}  # the Japanese ones hold only the characters the kits use: subset_fonts.py
 ART = {}  # name -> (picture, foil picture or None, (x0, y0, x1, y1))
 _fonts, _glyphs = {}, {}
 
