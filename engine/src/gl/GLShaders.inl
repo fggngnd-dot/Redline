@@ -919,7 +919,8 @@ void main()
         toCam /= d;
         vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
         vec3 up = cross(toCam, right);
-        worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025);
+        // Stood a little in front of the lamp's glass, so the lamp head looks lit.
+        worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025) + toCam * min(0.35, d * 0.5);
         normal = toCam;
     } else if (int(aMaterial + 0.5) == 29) {
         // Neon glass: never thinner than ~1.5 pixels across (see the Direct3D 12 shader);
@@ -2152,9 +2153,13 @@ void main()
     } else if (vMaterial == MAT_EMISSIVE) {
         emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
     } else if (vMaterial == MAT_LIGHTSPRITE) {
+        // A hot core and a soft glow that fades to nothing at the rim, dithered (see the
+        // Direct3D 12 shader); faint at dusk, gone by day.
         float r = length(vUV);
-        if (r > 1.0 || uNightLights < 0.02) discard;
-        emissive = vAlbedo * (1.0 - r) * (1.0 - r) * 40.0 * uNightLights;
+        float on = clamp((uNightLights - 0.12) / 0.6, 0.0, 1.0);
+        float show = smoothstep(0.62, 0.22, r) * on * on; // solid over the glass, a soft rim, bloom beyond
+        if (r > 1.0 || show <= hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
+        emissive = vAlbedo * (0.8 + 22.0 * exp(-r * r * 45.0)) * (1.0 - r) * on;
         albedo = vec3(0.0);
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;

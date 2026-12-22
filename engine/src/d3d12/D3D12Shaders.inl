@@ -1095,7 +1095,9 @@ LitVSOut LitVS(VSIn i)
         float3 toCam = -o.rel / d;
         float3 right = normalize(cross(float3(0.0, 1.0, 0.0), toCam));
         float3 up = cross(toCam, right);
-        o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025);
+        // Stood a little in front of the lamp's glass, so the lamp head looks lit instead of
+        // showing dark against its own glow.
+        o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025) + toCam * min(0.35, d * 0.5);
         o.nrm = toCam;
     } else if ((uint)(i.mat + 0.5) == 29u) {
         // Neon glass: never thinner than ~1.5 pixels across, so a sign down the street
@@ -2295,9 +2297,15 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_EMISSIVE) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
     } else if (i.mat == MAT_LIGHTSPRITE) {
+        // A lamp seen as light: a small hot core where the bulb sits and a soft glow that
+        // reaches exactly nothing at the rim. Coverage is dithered (temporal AA smooths
+        // it), so the glow adds to what is behind it instead of standing in front as a flat
+        // disc. Faint at dusk, gone by day: the sky outshines a lamp.
         float r = length(i.uv);
-        if (r > 1.0 || gNightLights < 0.02) discard;
-        emissive = i.albedo * (1.0 - r) * (1.0 - r) * 40.0 * gNightLights;
+        float on = saturate((gNightLights - 0.12) / 0.6);
+        float show = smoothstep(0.62, 0.22, r) * on * on; // solid over the glass, a soft rim, bloom beyond
+        if (r > 1.0 || show <= hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
+        emissive = i.albedo * (0.8 + 22.0 * exp(-r * r * 45.0)) * (1.0 - r) * on;
         albedo = 0.0;
     } else if (i.mat == MAT_SKIN) {
         // Fine pores and blotchiness that a flat colour lacks.
