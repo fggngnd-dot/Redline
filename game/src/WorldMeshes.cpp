@@ -1600,6 +1600,7 @@ StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings:
     if (info.access == buildings::Access::BackGarage)
         s.garage = s.loading ? s.first : info.sideStreet;
     return s;
+}
 
 // The roof of a frame building in the wooden city (shytown::woodenLot): a pitched
 // roof of weathered shingles, its ridge running back from the street with the
