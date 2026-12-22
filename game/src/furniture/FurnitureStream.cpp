@@ -162,10 +162,14 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     opt.material = Material::Interior; // lit by the room's lights
     opt.vertexOcclusion = true;
     opt.materials["mirror_silver"] = Material::Metal; // silvered glass, whatever its part is called
-    if (look)
+    if (look) {
+        for (const MaterialSwap& s : look->swaps)
+            if (!s.sharedSet.empty())
+                opt.tints[s.material] = glm::vec3(1.0f); // the new wood in its own colour, not the old one's
         for (const MaterialSwap& s : look->swaps)
             if (s.tinted)
                 opt.tints[s.material] = toSrgb(s.tint);
+    }
     std::vector<std::string> names;
     std::vector<MeshData> meshes;
     std::string error;
@@ -180,9 +184,12 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
             for (const MaterialSwap& s : look->swaps)
                 if (!s.sharedSet.empty() && d.name == piece.id + "/" + s.material) {
                     const std::string base = piece.shared + "/" + s.sharedSet + "/" + s.sharedSet;
-                    d.albedo = base + "_color.png";
-                    d.normal = base + "_normal.png";
-                    d.arm = base + "_arm.png";
+                    // Woods and metals come as .png, cloths, paints and stones as .jpg.
+                    std::error_code ec;
+                    const char* ext = std::filesystem::exists(base + "_color.jpg", ec) ? ".jpg" : ".png";
+                    d.albedo = base + "_color" + ext;
+                    d.normal = base + "_normal" + ext;
+                    d.arm = base + "_arm" + ext;
                     d.normalStrength = d.roughness = d.metalness = 1.0f;
                 }
         e->keys.push_back(setKey(d));
