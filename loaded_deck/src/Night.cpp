@@ -62,8 +62,8 @@ redline::Environment lightAt(float hour, const Weather& w, float seconds)
     const glm::vec3 moon = glm::normalize(glm::vec3(0.55f, 0.6f, 0.35f));
     redline::Environment e = redline::Environment::forSun(sunAt(hour), moon);
     const float dark = glm::smoothstep(0.06f, -0.10f, sunAt(hour).y);
-    // Under this much cloud there is no moon to speak of.
-    e.sunIntensity *= glm::mix(0.35f, 0.12f, dark);
+    // Under this much cloud there is no moon at all: its shadows would cost 2.5 ms to show nothing.
+    e.sunIntensity *= glm::mix(0.35f, 0.0f, dark);
     e.nightLights = std::max(e.nightLights, glm::smoothstep(0.10f, -0.02f, sunAt(hour).y));
     // Rain cloud from edge to edge: the colour goes out of the sky.
     auto grey = [&](glm::vec3& c, float keep) {
