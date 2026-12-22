@@ -23,3 +23,5 @@ autumn-early-dark | Mid-November, a quarter to five: the sun already down, the s
 christmas-lights | Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman | --date 12-20 --hour 17.4 --fly-at 0 --camera -344 7 1185 0 -10
 green-river | The St. Patrick's parade Saturday: the river through the Loop dyed green | --date 03-13 --hour 14 --green-river 1 --fly-at 0 --camera 1250 70 -790 270 -22
 fireworks | The Fourth of July show over the lake, seen from the pier | --date 07-04 --hour 21.9 --fireworks 40 --fly-at 0 --camera 1560 14 -700 110 20
+clouds-shadows | Cloud shadows sweeping over the city: one shared cloud shadow map darkens the ground, the fog and the sky light | --fly-at 0 --camera 0 2600 3000 52 -12 --time 0
+clouds-night-glow | Night over Shy Town: the city's sodium and LED light glows on the cloud bases | --fly-at 0 --camera 700 120 1500 20 12 --time 3

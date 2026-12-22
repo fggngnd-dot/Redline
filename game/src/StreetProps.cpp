@@ -348,3 +348,40 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
 }
 
 } // namespace sandbox
+
+namespace sandbox {
+
+StreetLampFixture streetLampFixture(const World& world, glm::vec3 lampPosition)
+{
+    using redline::photometry::Fixture;
+    // Hash of the lamp's spot (lamps don't move): stable choice and seed.
+    const int ix = int(std::floor(lampPosition.x * 2.0f)), iz = int(std::floor(lampPosition.z * 2.0f));
+    unsigned h = unsigned(ix) * 73856093u ^ unsigned(iz) * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    const float u = float(h & 0xffffu) / 65535.0f;
+    const float v = float((h >> 16) & 0xffffu) / 65535.0f;
+    const District* d = world.districtAt({lampPosition.x, lampPosition.z});
+    Fixture f;
+    if (!d)
+        f = u < 0.7f ? Fixture::HpsPostTop70W : Fixture::LedPostTop4000K;
+    else
+        switch (d->kind) {
+        case DistrictKind::Downtown: f = u < 0.72f ? Fixture::LedPostTop4000K : Fixture::CeramicMetalHalide; break;
+        case DistrictKind::Midrise: f = u < 0.55f ? Fixture::LedPostTop3000K : Fixture::HpsPostTop70W; break;
+        case DistrictKind::Neighbour:
+            f = u < 0.80f ? Fixture::HpsPostTop70W : u < 0.97f ? Fixture::LedPostTop3000K : Fixture::MercuryVapour175W;
+            break;
+        case DistrictKind::Bungalow: f = u < 0.85f ? Fixture::HpsPostTop70W : Fixture::LedPostTop3000K; break;
+        case DistrictKind::Industrial:
+            f = u < 0.60f ? Fixture::HpsPostTop70W : u < 0.85f ? Fixture::MercuryVapour175W : Fixture::LowPressureSodium90W;
+            break;
+        default: f = Fixture::HpsPostTop70W; break;
+        }
+    // About one sodium lamp in 70 is at the end of its life and cycles.
+    const bool sodium = f == Fixture::HpsPostTop70W;
+    return {f, sodium && v < 0.014f, h};
+}
+
+} // namespace sandbox
