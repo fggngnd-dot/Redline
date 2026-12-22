@@ -487,7 +487,8 @@ bool Game::command(const std::string& words)
         if (!best)
             return false;
         const double d = glm::distance(best->at, m_shipAt);
-        m_shipAxes = axesFor(m_shipAxes[1], glm::normalize(best->at + (best->velocity - m_shipVelocity) * (d / 1400.0) - m_shipAt));
+        const dvec3 to = glm::normalize(best->at + (best->velocity - m_shipVelocity) * (d / 1500.0) - m_shipAt);
+        m_shipAxes = axesFor(glm::normalize(m_shipAxes[1] - to * glm::dot(m_shipAxes[1], to)), to);
         char t[120];
         std::snprintf(t, sizeof t, "farwake: pirate %.0f m off, its hull %.0f, my shield %.0f, bolts %zu", d, double(best->hull), double(m_ship.shield), m_bolts.size());
         redline::log::info(t);
