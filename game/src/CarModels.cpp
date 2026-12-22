@@ -260,6 +260,49 @@ void addPeriodCars(std::vector<CarDesign>& list)
     old.physics.brakeTorque = 1600.0f;
     list.push_back(old);
 
+    // The police's: the 1955 sedan with the 292 cu in V8 (188 hp) and short axle its maker's rivals sold as a
+    // police package, and before it the prewar shape. Black with white front doors and roof.
+    CarDesign patrol = sedan;
+    patrol.model = "Crestway Patrol";
+    patrol.slug = "garland-crestway-patrol";
+    patrol.duty = Livery::Police;
+    patrol.share = 0.0f; // not in everyday traffic
+    patrol.whitewall = 0.0f;
+    patrol.beacon = {0.0f, 1.545f, 0.5f * patrol.length - 2.72f};
+    patrol.paints = {{0.03f, 0.03f, 0.032f}};
+    patrol.metallicShare = 0.0f;
+    patrol.physics.mass = 1600.0f;
+    patrol.physics.engineTorque = 345.0f;
+    patrol.physics.redlineRpm = 5000.0f;
+    patrol.physics.shiftUpRpm = 4400.0f;
+    patrol.physics.finalDrive = 3.73f;
+    patrol.sound = EngineSound::V8;
+    patrol.cylinders = 8;
+    list.push_back(patrol);
+
+    CarDesign oldPatrol = old;
+    oldPatrol.model = "Fleetway Patrol";
+    oldPatrol.slug = "garland-fleetway-patrol";
+    oldPatrol.duty = Livery::Police;
+    oldPatrol.share = 0.0f;
+    oldPatrol.beacon = {0.0f, 1.672f, 0.5f * oldPatrol.length - 2.75f};
+    oldPatrol.paints = {{0.03f, 0.03f, 0.032f}};
+    oldPatrol.physics.mass = 1540.0f;
+    list.push_back(oldPatrol);
+
+    // The ambulance: the station wagon in white, as smaller towns bought them.
+    CarDesign ambulance = wagon;
+    ambulance.model = "Crestway Ambulance";
+    ambulance.slug = "garland-crestway-ambulance";
+    ambulance.duty = Livery::Ambulance;
+    ambulance.share = 0.0f;
+    ambulance.whitewall = 0.0f;
+    ambulance.beacon = {0.0f, 1.545f, 0.5f * ambulance.length - 2.40f};
+    ambulance.paints = {{0.86f, 0.86f, 0.83f}};
+    ambulance.metallicShare = 0.0f;
+    ambulance.physics.mass = 1700.0f;
+    list.push_back(ambulance);
+
     // A 1955 half-ton stepside pickup: 185.7 in on 114 in, tracks 60.5 and 61 in, the car's six.
     CarDesign truck = base;
     truck.make = "Garland";
@@ -4369,6 +4412,26 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+Livery serviceOf(const CarDesign& design) { return design.duty != Livery::None ? design.duty : design.livery; }
+
+int serviceCarModel(Livery service, int year)
+{
+    // The newest one on sale by then, or the oldest there is for the years before it.
+    int best = -1;
+    if (year > 0 && year < 1980) {
+        const auto& list = carCatalogue();
+        for (size_t i = 0; i < list.size(); ++i) {
+            if (list[i].duty != service)
+                continue;
+            const int from = list[i].madeFrom;
+            const int had = best < 0 ? 0 : list[size_t(best)].madeFrom;
+            if (best < 0 || (from <= year ? had > year || from > had : had > year && from < had))
+                best = int(i);
+        }
+    }
+    return best >= 0 ? best : carModelWithLivery(service);
+}
+
 CarSection CarShape::at(float z) const
 {
     if (sections.empty())
@@ -5096,6 +5159,10 @@ CarModelData buildCarModel(const CarDesign& d)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);
+    if (d.duty != Livery::None) {
+        out.hasLightBar = out.beacon = true;
+        out.lightBar = d.beacon;
+    }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
         markLampSides(*m);

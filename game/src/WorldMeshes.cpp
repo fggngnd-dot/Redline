@@ -16,6 +16,7 @@
 #include "GroundMeshes.h"
 #include "Landmarks.h"
 #include "Signs.h"
+#include "springfield/ShopSigns.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "wild/WildCountry.h"
@@ -270,6 +271,17 @@ Room shopRoom(const Lot& lot, float baseY)
     }
 }
 
+// The name over a shop: one of its year's own in Springfield's past, else one of the game's brands.
+const SignRef& shopSign(SignKind kind, uint64_t seed, int year, float z)
+{
+    if (springfield::shopYear(year))
+        if (const SignRef* s = signNamed(springfield::shopFor(kind, seed, year, z).brand.name))
+            return *s;
+    return signFor(kind, seed);
+}
+
+SignKind signKind(ShopKind k) { return k == ShopKind::Diner ? SignKind::Food : k == ShopKind::Clothing ? SignKind::Clothing : SignKind::Store; }
+
 glm::vec3 shopSignColor(ShopKind k)
 {
     switch (k) {
@@ -383,10 +395,10 @@ void shopShell(MeshBuilder& mb, const Lot& lot, float baseY, int wallTexture, co
            Material::Plain);
     {
         // The brand's name on the sign's face (lit at night by the sign shader).
-        const SignKind kind = lot.shop == ShopKind::Diner ? SignKind::Food : lot.shop == ShopKind::Clothing ? SignKind::Clothing : SignKind::Store;
+        const SignKind kind = signKind(lot.shop);
         const glm::vec2 c = room.at(room.width * 0.5f, -kWall - 0.26f);
         const glm::vec2 out = -room.vDir;
-        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, signFor(kind, lot.seed), kDoorW + 3.0f);
+        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, shopSign(kind, lot.seed, lot.year, c.y), kDoorW + 3.0f);
     }
 }
 
@@ -503,6 +515,7 @@ struct FacadeLook {
     bool cornice = true;
     bool fireEscape = false;
     int storefront = 0;     // 0 none, 1 glass, 2 roll-down shutters
+    int year = 0;           // the lot's: past years have shops of their own (springfield/ShopSigns.h)
     buildings::Room room = buildings::Room::Flat; // what's behind the windows
     bool blind = false;                 // no windows over the ground floor
     const char* sign = nullptr;         // over the shop windows (nullptr: any brand)
@@ -544,6 +557,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     default: f.style = Style::Concrete; break;
     }
     f.room = info.room;
+    f.year = lot.year;
     switch (f.style) {
     case Style::RedBrick: f.wall = s.brickRed; break;
     case Style::DarkBrick: f.wall = s.brickDark; break;
@@ -612,6 +626,12 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
         break;
     default:
         break;
+    }
+    // Before the malls, downtown Springfield and Commercial Street were shops at the pavement nearly all the way.
+    if (lot.year > 0 && lot.year < 1970 && (density >= 0.45f || springfield::onCommercialStreet(lot.z0))) {
+        const bool stock = info.use == Use::Warehouse || info.use == Use::Loft;
+        if (Random(hashOf(lot.seed, 1955)).chance(stock ? 0.75f : 0.92f))
+            f.storefront = 1;
     }
     if (lot.front != Front::None) { // one of the square's own buildings, as it was
         const springfield::FrontLook own = springfield::frontLook(lot);
@@ -797,7 +817,7 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     s.box(mb, u0, u1, v0 + 3.0f, v0 + 3.55f, -0.02f, 0.08f, band, Material::Plain);
     mb.texture = -1;
     const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
-    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, own ? *own : signFor(SignKind::Street, hashOf(seed, 7)), u1 - u0 - 0.4f);
+    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, own ? *own : shopSign(SignKind::Street, hashOf(seed, 7), f.year, s.origin.z), u1 - u0 - 0.4f);
     if (f.storefront == 2) { // closed for the day: roll-down shutter
         mb.texture = sf.shutter;
         s.rect(mb, u0, u1, v0, v0 + 3.0f, -0.1f, glm::vec3(rng.range(0.6f, 1.0f)), Material::Plain);
@@ -850,6 +870,21 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     }
     mb.texture = -1;
 }
+
+// The shops along a ground floor: one, or in the past a row of them eight metres or so wide, each with its own
+// window, door and name, the way a long building was let.
+int shopsAlong(const Side& s, const FacadeLook& f)
+{
+    return f.sign || f.storefront != 1 || f.year <= 0 || f.year >= 1970 ? 1 : std::max(1, int(std::round(s.length / 8.0f)));
+}
+Side shopPart(const Side& s, int part, int of)
+{
+    Side p = s;
+    p.length = s.length / float(of);
+    p.origin = s.at(p.length * float(part), 0.0f);
+    return p;
+}
+uint64_t shopSeed(uint64_t wall, int part) { return part == 0 ? wall : hashOf(wall, 0x5409, part); }
 
 // Bracketed cornice and parapet along the top of a wall.
 void cornice(MeshBuilder& mb, const Side& s, float roofY, const FacadeLook& f)
@@ -1361,6 +1396,29 @@ void garageFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, 
     mb.texture = -1;
 }
 
+// Which sides of a building face a street, and what its ground floor has on them.
+struct StreetSides {
+    std::array<bool, 4> street{};
+    int first = -1;  // the first one
+    int garage = -1; // the side with a garage door or loading bay
+    bool loading = false;
+};
+StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings::BuildingInfo& info)
+{
+    const float sw = 4.5f;
+    StreetSides s;
+    s.street[0] = lot.z0 < block.z0 + sw + 0.5f || (lot.open & 1);
+    s.street[1] = lot.z1 > block.z1 - sw - 0.5f || (lot.open & 2);
+    s.street[2] = lot.x0 < block.x0 + sw + 0.5f || (lot.open & 4);
+    s.street[3] = lot.x1 > block.x1 - sw - 0.5f || (lot.open & 8);
+    for (int i = 0; i < 4 && s.first < 0; ++i)
+        if (s.street[size_t(i)]) s.first = i;
+    s.loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
+    if (info.access == buildings::Access::BackGarage)
+        s.garage = s.loading ? s.first : info.sideStreet;
+    return s;
+}
+
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
     far = far || g_midDetail; // a few blocks away the window geometry is a few pixels: the shader paints it
@@ -1411,18 +1469,13 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     }
 
     // Which sides face a street (the block's edge), and which face neighbours.
-    const float sw = 4.5f;
-    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f || (lot.open & 1), lot.z1 > block.z1 - sw - 0.5f || (lot.open & 2), lot.x0 < block.x0 + sw + 0.5f || (lot.open & 4),
-                            lot.x1 > block.x1 - sw - 0.5f || (lot.open & 8)};
-    int firstStreet = -1;
-    for (int i = 0; i < 4 && firstStreet < 0; ++i)
-        if (street[i]) firstStreet = i;
+    const StreetSides faces = streetSides(lot, block, info);
+    const std::array<bool, 4>& street = faces.street;
+    const int firstStreet = faces.first;
     // The access tier shows on the outside: a garage door or loading bay where
     // you can drive in, a fire escape (and a roof door) where you can get up top.
-    int garageSide = -1;
-    const bool loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
-    if (info.access == buildings::Access::BackGarage)
-        garageSide = loading ? firstStreet : info.sideStreet;
+    const int garageSide = faces.garage;
+    const bool loading = faces.loading;
     const bool roofAccess = info.access == buildings::Access::RoofOnly;
     if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
         f.fireEscape = true;
@@ -1445,7 +1498,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                 } else if (shopSide) {
                     // shopShell builds the shop's own walls and door at ground level.
                 } else if (front && f.storefront > 0) {
-                    storefront(mb, s, v, f, hashOf(lot.seed, 91, i));
+                    const int n = shopsAlong(s, f);
+                    for (int part = 0; part < n; ++part)
+                        storefront(mb, shopPart(s, part, n), v, f, shopSeed(hashOf(lot.seed, 91, i), part));
                 } else {
                     mb.texture = f.wall;
                     if (front)
@@ -2444,6 +2499,44 @@ void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::
     building(mb, lot, block, baseY, block.density, false);
     g_midDetail = mid;
     out = std::move(mb.data());
+}
+
+void shopFronts(const BlockPlan& b, float baseY, std::vector<springfield::ShopFront>& out)
+{
+    if (b.kind != BlockKind::Urban)
+        return;
+    for (const Lot& lot : b.lots) {
+        if (lot.place != PlaceId::None || lot.utility || lot.house || lotRemoved(lot.seed) || isYardLot(b, lot))
+            continue;
+        const Massing m = massingFor(lot, baseY, b.density);
+        if (m.glass)
+            continue;
+        const buildings::BuildingInfo info = buildings::catalogEntry(b, lot);
+        const FacadeLook f = lookFor(lot, info, b.density);
+        const StreetSides faces = streetSides(lot, b, info);
+        const Massing::Tier& t = m.tiers.front();
+        const auto sides = sidesOf(t.min, t.max, baseY);
+        const bool shop = lot.shop != ShopKind::None;
+        for (int i = 0; i < 4; ++i) {
+            const Side& s = sides[size_t(i)];
+            if (shop ? i != lot.facing : !faces.street[size_t(i)] || f.storefront != 1 || (i == faces.garage && s.length > 7.5f))
+                continue;
+            const int n = shop ? 1 : shopsAlong(s, f);
+            for (int part = 0; part < n; ++part) {
+                const Side p = shopPart(s, part, n);
+                springfield::ShopFront front;
+                front.origin = p.origin;
+                front.t = p.t;
+                front.n = p.n;
+                front.length = p.length;
+                front.height = t.y1 - t.y0;
+                front.kind = shop ? signKind(lot.shop) : SignKind::Street;
+                front.seed = shop ? lot.seed : hashOf(shopSeed(hashOf(lot.seed, 91, i), part), 7); // as building() names them
+                front.named = f.sign != nullptr;
+                out.push_back(front);
+            }
+        }
+    }
 }
 
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)

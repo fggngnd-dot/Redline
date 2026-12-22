@@ -2,6 +2,7 @@
 # --camera X Y Z YAW PITCH (yaw 0 looks north, -Z; 90 looks east, +X).
 @section Shy Town by day
 street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12 --hour 12.5
+storefront-signs | Portly's Italian Beef from the street: every sign in Kaskaw is lettered in one font | --camera 476 2.4 -1213 -128 5 --hour 12.5
 downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8 --hour 12.5
 loop-golden-hour | The Loop at golden hour from over the lakefront | --time 1 --camera 1500 260 100 -54 -7
 wheelies-tower | Sentinel Tower over the Loop: nine bundled tubes stepping back at floors 50, 66 and 90, the twin antennas | --time 0 --camera -150 180 230 35 8

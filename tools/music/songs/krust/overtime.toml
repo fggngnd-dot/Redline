@@ -1,0 +1,48 @@
+# Third Shift Overtime: written by tools/music/songs/krust/overtime.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Third Shift Overtime"
+artist = "Forklift Certified"
+station = "krust"
+energy = 3
+
+[master]
+room = "garage"
+room_level = 0.45
+loudness = -14.0
+
+[track."Drums"]
+program = "karoryfer.big-rusty-drums/Programs/01-full.sfz"
+cc = { 4 = 0 }
+gain = 0.5
+room = 0.18
+compress = [-20.0, 3.0]
+
+[track."Bass"]
+program = "karoryfer.growlybass/growlybass_clean.sfz"
+amp = 1.5
+tone = 2500
+gain = -2.0
+compress = [-18.0, 4.0]
+
+[track."Rhythm L"]
+program = "karoryfer.black-and-green-guitars/Programs/08-black_staccato.sfz"
+amp = 14.0
+tone = 3200
+gain = -4.5
+pan = -0.85
+room = 0.08
+
+[track."Rhythm R"]
+program = "karoryfer.black-and-green-guitars/Programs/08-black_staccato.sfz"
+amp = 15.0
+tone = 3000
+gain = -4.5
+pan = 0.85
+room = 0.08
+
+[track."Lead"]
+program = "karoryfer.black-and-green-guitars/Programs/07-black_twang.sfz"
+amp = 16.0
+tone = 3600
+gain = -3.0
+room = 0.3

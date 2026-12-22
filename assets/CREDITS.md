@@ -102,6 +102,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Model | wooden_display_shelves_01 | [Poly Haven](https://polyhaven.com/a/wooden_display_shelves_01) | CC0 |
 | Model | plastic_crate_01 | [Poly Haven](https://polyhaven.com/a/plastic_crate_01) | CC0 |
 | Model | metal_toolbox | [Poly Haven](https://polyhaven.com/a/metal_toolbox) | CC0 |
+| Font | Oswald by Vernon Adams | [googlefonts/OswaldFont](https://github.com/googlefonts/OswaldFont) | SIL Open Font License 1.1 |
 | Font | Anton by Vernon Adams | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Archivo Black by Omnibus-Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Lobster by Pablo Impallari | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
