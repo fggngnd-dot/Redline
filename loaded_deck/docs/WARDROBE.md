@@ -110,7 +110,8 @@ for people about 4 m to 12 m away, between the full body and the `simplifyBody` 
 Most of what is left in the `_far` column is skin and hair, which these do not touch.
 Up close, a man's white shirt cuff shows below the raincoat sleeve where the full version
 shows the lining. They passed the same clipping check as the full versions.
-`tools/characters/people-middle.patch` adds the step to People.cpp.
+`tools/characters/people-middle.patch` adds the step to People.cpp and People.h. It compiles, but has
+not been run in the game yet.
 
 ## Where it comes from
 
