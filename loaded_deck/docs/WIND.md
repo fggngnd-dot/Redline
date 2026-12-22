@@ -27,7 +27,8 @@ takes down the nearest sign two seconds in.
   Walking into it slows you, and at 26 m/s you hardly move.
 - **Walkers** the same, bent into it. Umbrellas tip to windward; cloth ones turn inside out, oiled
   paper tears, and what is left ends up in the street. Later in the night few still carry one.
-- **Your car** is pushed on its side and turned a little off its line. Other traffic rocks on
+- **Your car** is pushed on its side and turned a little off its line. Your hands take up most of a
+  steady push, as a real driver's do; the gusts are yours to catch, worst on the open bridges. Other traffic rocks on
   its springs; scooters lean and wander.
 - **Loose things** become real bodies when a gust beats their weight: bins, crates, boards,
   baskets, bicycles on their stands.
@@ -53,7 +54,7 @@ takes down the nearest sign two seconds in.
 | Rusted bolts are why signs fall | Sapporo 2015, Tokyo 1979 | [Kanban Nagasaki's list of accidents](http://www.kanban-nagasaki.net/new/check/jiko.html) |
 | Sideways force on vehicles | grows evenly with the angle to 40 degrees, most near 60 | Barnard, Road Vehicle Aerodynamic Design |
 
-**Tuned, not measured:** how much of the wind each street keeps, the roller's strength and the
+**Tuned, not measured:** how much of a steady side wind the driver holds (85%), how much of the wind each street keeps, the roller's strength and the
 corner's, what an umbrella stands (9 to 17 m/s), the weight of a sign (24 kg to the square metre,
 34 on a roof), how many have rust and how much, how firmly wet paper sticks, and what each bin
 or bicycle stands. No wind reading for Tokyo that night was found; the hours in `Night.h` are the game's.

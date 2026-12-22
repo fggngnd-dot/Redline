@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -95,11 +96,11 @@ redline::MeshData wreckOf(const Hung& h, uint32_t seed)
     redline::MeshBuilder b;
     addSignBody(b, e, glm::mat4(1.0f));
     redline::MeshData m = std::move(b.data());
-    divide(m, std::clamp(glm::length(e.size) * 0.07f, 0.16f, 0.45f), 42000);
+    divide(m, std::clamp(glm::length(e.size) * 0.07f, 0.16f, 0.45f), 12000);
     for (neon::Sign s : placeSign(e, uint32_t((h.sign * kSignVariants + h.variant) * 7919 + 3), glm::mat4(1.0f))) {
         std::vector<neon::Tube> left;
         for (neon::Tube& t : s.tubes) {
-            if (rng.unit() < 0.62f || t.points.size() < 2)
+            if (rng.unit() < 0.62f + 0.22f * glm::smoothstep(4.0f, 20.0f, e.size.x * e.size.y) || t.points.size() < 2)
                 continue;
             t.state = neon::State::Dead;
             if (t.points.size() > 3 && rng.unit() < 0.7f) // snapped off part way
@@ -155,8 +156,8 @@ Tear::~Tear()
 {
     for (One& o : m_all)
         unsolid(o);
-    for (std::thread& t : m_crew)
-        t.join();
+    if (m_making.valid())
+        m_making.wait();
 }
 
 Tear::One Tear::make(const Hung& h, float) const
@@ -203,15 +204,39 @@ void Tear::again()
                             m_all.push_back(std::move(o));
 }
 
-void Tear::prepare(One& o)
+// The wrecks: the nearest one wanted is made next, one at a time, and goes to the graphics card
+// with a few frames between it and the last. Those far behind you are let go.
+void Tear::wrecks(float dt)
 {
-    if (o.wreck)
-        return;
-    o.wreck = std::make_shared<Wreck>();
-    m_crew.emplace_back([w = o.wreck, h = *o.hung, seed = o.seed] {
-        w->data = wreckOf(h, seed);
-        w->ready = true;
-    });
+    m_sent += dt;
+    One* next = nullptr;
+    float nearest = 320.0f;
+    for (One& o : m_all) {
+        if (!o.wanted)
+            continue;
+        const float far = glm::distance(centre(o), m_feet);
+        if (!o.wreck) {
+            if (far < nearest)
+                nearest = far, next = &o;
+        } else if (o.wreck->mesh) {
+            if (far > 500.0f)
+                o.wreck.reset();
+        } else if (o.wreck->ready && m_sent > 0.1f && pictures) {
+            const auto from = std::chrono::steady_clock::now();
+            o.wreck->mesh = std::make_unique<redline::Mesh>(o.wreck->data);
+            m_most = std::max(m_most, o.wreck->data.indices.size() / 3);
+            o.wreck->data = {};
+            m_sent = 0.0f;
+            m_slowSend = std::max(m_slowSend, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+        }
+    }
+    if (next && (!m_making.valid() || m_making.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+        next->wreck = std::make_shared<Wreck>();
+        m_making = std::async(std::launch::async, [w = next->wreck, h = *next->hung, seed = next->seed] {
+            w->data = wreckOf(h, seed);
+            w->ready = true;
+        });
+    }
 }
 
 void Tear::solid(One& o, bool awake)
@@ -458,12 +483,9 @@ void Tear::update(float dt, const glm::vec3& feet, const glm::vec3& eye, float h
     m_hour = hour;
     m_seconds = seconds;
     m_inTheWay.clear();
+    wrecks(dt);
     for (One& o : m_all) {
         const float far = glm::distance(centre(o), feet);
-        if (pictures && o.wreck && !o.wreck->mesh && o.wreck->ready && far < 420.0f) {
-            o.wreck->mesh = std::make_unique<redline::Mesh>(o.wreck->data);
-            o.wreck->data = {};
-        }
         if (far > kLive) {
             if (!o.body.IsInvalid() && far > kLive + 15.0f)
                 unsolid(o); // the ground under it is about to go; it keeps its place
@@ -620,13 +642,15 @@ std::string Tear::roll() const
         if (const float d = glm::distance(centre(o), m_feet); o.state != State::Up && d < nearest)
             nearest = d, one = &o;
     }
-    char line[240];
+    char line[320];
     int at = std::snprintf(line, sizeof line, "Signs: %d shaky, %d hanging, %d falling, %d down", n[0], n[1], n[2], n[3]);
     if (one) {
         const glm::vec3 c = centre(*one);
-        std::snprintf(line + at, sizeof line - size_t(at), "; nearest %s, %.0f kg, at %.1f %.1f %.1f, %.0f m off", signCatalogue()[size_t(one->hung->sign)].id.c_str(), double(one->mass), double(c.x),
+        at += std::snprintf(line + at, sizeof line - size_t(at), "; nearest %s, %.0f kg, at %.1f %.1f %.1f, %.0f m off", signCatalogue()[size_t(one->hung->sign)].id.c_str(), double(one->mass), double(c.x),
                       double(c.y), double(c.z), double(nearest));
     }
+    if (m_most)
+        std::snprintf(line + at, sizeof line - size_t(at), "; wrecks up to %zu triangles, %.1f ms to send", m_most, m_slowSend);
     return line;
 }
 

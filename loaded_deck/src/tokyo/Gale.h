@@ -43,7 +43,11 @@ public:
     void sound(Sound& s);
     std::string roll() const; // for the log
 
+    double slowest() const { return m_slowest; }
+
 private:
+    double m_slowest = 0.0;
+    glm::vec2 m_hands{0.0f}; // the side push and twist your driving already allows for
     struct Flying {
         Bit kind = Bit::News;
         aero::Flyer f;

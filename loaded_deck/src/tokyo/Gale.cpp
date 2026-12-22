@@ -5,6 +5,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 
 namespace deck::tokyo {
@@ -121,7 +122,9 @@ void Gale::update(float dt, const glm::vec3& feet, const glm::vec3& eye, float h
     }
     if ((m_knock -= dt) < 0.0f) {
         m_knock = 0.2f;
+        const auto from = std::chrono::steady_clock::now();
         knock(things);
+        m_slowest = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
         auto forget = [&](auto& map) { std::erase_if(map, [&](const auto& h) { return seconds - h.second.seen > 4.0f || h.second.seen > seconds; }); };
         forget(m_held);
         forget(m_rock);
@@ -183,7 +186,17 @@ void Gale::push(JPH::BodyID id, Model m)
     JPH::BodyInterface& b = m_physics.bodies();
     const Garage::Spec& s = Garage::spec(m);
     const glm::vec3 at = toGlm(JPH::Vec3(b.GetCenterOfMassPosition(id)));
-    const aero::Push p = aero::vehicle(m_wind.at(at + glm::vec3(0, 0.6f, 0)), toGlm(b.GetLinearVelocity(id)), glm::mat3_cast(toGlm(b.GetRotation(id))), s.size, 0.45f * s.size.x * s.size.y);
+    const glm::mat3 turn = glm::mat3_cast(toGlm(b.GetRotation(id)));
+    const glm::vec3 speed = toGlm(b.GetLinearVelocity(id));
+    aero::Push p = aero::vehicle(m_wind.at(at + glm::vec3(0, 0.6f, 0)), speed, turn, s.size, 0.45f * s.size.x * s.size.y);
+    // Anybody driving holds a few degrees into a steady wind without thinking, which keys can't do:
+    // hands take up most of it in under a second, and what's left to feel is the gusts. Standing
+    // still, the tyres hold it and it only rocks.
+    const glm::vec2 now{glm::dot(p.force, turn[0]), p.torque.y};
+    m_hands += (now - m_hands) * std::min(m_dt / 0.6f, 1.0f);
+    const glm::vec2 felt = (now - m_hands * 0.85f) * glm::smoothstep(0.5f, 5.0f, glm::length(speed));
+    p.force += turn[0] * (felt.x - now.x);
+    p.torque.y = felt.y;
     if (glm::length(p.force) < 15.0f)
         return;
     b.AddForce(id, toJolt(p.force));

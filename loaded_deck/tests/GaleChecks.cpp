@@ -53,7 +53,7 @@ int main()
     constexpr float dt = 1.0f / 60.0f;
     float seconds = 0.0f;
     using Clock = std::chrono::steady_clock;
-    double worst = 0.0, total = 0.0;
+    double worst = 0.0, total = 0.0, slow = 0.0;
     int steps = 0;
     auto run = [&](const glm::vec3& at, float hour, float lasts, auto&& each) {
         solid.preload(at, 160.0f);
@@ -61,6 +61,8 @@ int main()
             const auto from = Clock::now();
             gale.update(dt, at, at + glm::vec3(0, 1.6f, 0), hour + t / 300.0f, seconds, true, things);
             tear.update(dt, at, at + glm::vec3(0, 1.6f, 0), hour + t / 300.0f, seconds);
+            const double knocking = gale.slowest();
+            slow = std::max(slow, knocking);
             const double ms = std::chrono::duration<double, std::milli>(Clock::now() - from).count();
             worst = std::max(worst, ms), total += ms, ++steps;
             crowd.update(dt, at, hour, seconds, 0.6f);
@@ -71,13 +73,13 @@ int main()
     };
 
     std::puts("A few minutes of the night at Ginza and in Shimbashi");
-    for (const auto& [name, at] : {std::pair{"Ginza", glm::vec3(-13, 0.2f, 14)}, std::pair{"Shimbashi", glm::vec3(-520, 0.2f, 640)}})
+    for (const auto& [name, at] : {std::pair{"Ginza", glm::vec3(-13, 0.2f, 14)}, std::pair{"Shimbashi", glm::vec3(-520, 0.2f, 640)}, std::pair{"The pier", glm::vec3(772, 0.2f, 2206)}, std::pair{"On the way there", glm::vec3(1118, 0.2f, 1306)}})
         for (float hour : {19.0f, 23.0f, 26.0f, 29.0f}) {
-            worst = total = 0.0, steps = 0;
+            worst = total = slow = 0.0, steps = 0;
             gale.again();
             run(at, hour, 60.0f, [] { return true; });
-            std::printf("       %s, %02.0f:00: %s\n         %s\n         %zu people; %.2f ms a step, %.2f at the worst\n", name, double(std::fmod(hour, 24.0f)), gale.roll().c_str(), tear.roll().c_str(),
-                        crowd.size(), total / steps, worst);
+            std::printf("       %s, %02.0f:00: %s\n         %s\n         %zu people; %.2f ms a step, %.2f at the worst (%.2f of it looking for things to knock over)\n", name, double(std::fmod(hour, 24.0f)), gale.roll().c_str(), tear.roll().c_str(),
+                        crowd.size(), total / steps, worst, slow);
         }
 
     std::puts("Signs brought down");

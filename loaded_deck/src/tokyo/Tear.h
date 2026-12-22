@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 
 #include <atomic>
+#include <future>
 #include <memory>
 
 namespace deck::tokyo {
@@ -67,6 +68,7 @@ private:
         JPH::Ref<JPH::PointConstraint> joint;
         float jointHolds = 0.0f;
         std::shared_ptr<Wreck> wreck;
+        bool wanted = false;
     };
     One make(const Hung& h, float hour) const;
     void live(One& o, float dt);
@@ -76,7 +78,8 @@ private:
     void letGo(One& o);
     void smash(One& o, float hard);
     void lay(One& o); // where it would have ended up, unseen
-    void prepare(One& o);
+    void prepare(One& o) { o.wanted = true; }
+    void wrecks(float dt);
     void show(One& o);
     glm::vec3 centre(const One& o) const { return glm::vec3(o.now * glm::vec4(o.middle, 1.0f)); }
 
@@ -85,7 +88,10 @@ private:
     SignLights& m_signs;
     Gale& m_gale;
     std::vector<One> m_all; // only the ones that could go
-    std::vector<std::thread> m_crew;
+    std::future<void> m_making; // one wreck at a time, off to the side
+    float m_sent = 0.0f;        // since the last one went to the graphics card
+    double m_slowSend = 0.0;
+    size_t m_most = 0;
     std::vector<InTheWay> m_inTheWay;
     Rng m_rng{25};
     glm::vec3 m_feet{0.0f}, m_eye{0.0f};
