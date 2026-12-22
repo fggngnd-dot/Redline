@@ -37,6 +37,7 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/newspaper/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.json"
+     "${CMAKE_SOURCE_DIR}/assets/cars/*.gear"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.heights")
 foreach(_file ${REDLINE_REPO_ASSETS})
