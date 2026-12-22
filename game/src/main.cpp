@@ -598,6 +598,7 @@ struct Options {
     float hovering = -1.0f; // --hovering M: in the time car from the start, already hovering that high (metres)
     long climbAt = -1;     // --climb-at F: and climbing from that one
     std::string jumpTo;    // --jump-to D: Teo at the wheel at 104 mph, that date set (screenshots, testing)
+    std::string panel;  // --panel KEYS: the time car's dash panel, up close
     int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     bool minimap3d = false;
@@ -1726,6 +1727,8 @@ Options parseOptions(int argc, char** argv)
             o.jumpTo = argv[++i];
         } else if (!std::strcmp(argv[i], "--hover-at") && i + 1 < argc) {
             o.hoverAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--panel") && i + 1 < argc) { // sat in the time car with its panel up, this typed on it
+            o.panel = argv[++i];
         } else if (!std::strcmp(argv[i], "--hovering") && i + 1 < argc) {
             o.hovering = std::max(std::strtof(argv[++i], nullptr), 0.0f);
         } else if (!std::strcmp(argv[i], "--climb-at") && i + 1 < argc) {
@@ -5055,10 +5058,22 @@ int run(int argc, char** argv, bool timeTravel)
                     tt->openKeypad(false);
                 else if (!was && ttKey && atWheel && frontEnd.playing() && !frontEnd.dev().isOpen() && !window.inputSuspended())
                     tt->openKeypad(true);
-                else
+                else {
                     tt->readKeypad(window);
+                    if (was && window.rawPressed(redline::input::mouse(redline::MouseButton::Left))) {
+                        // Through the cursor, as the lens leaning over the panel sees it.
+                        const glm::vec2 at = window.cursorPosition(), whole(window.framebufferSize());
+                        const float tall = std::tan(glm::radians(dashCamera.fovY) * 0.5f);
+                        const glm::vec3 up = glm::cross(dashCamera.right(), dashCamera.forward());
+                        tt->clickPanel(sim, dashCamera.position,
+                                       glm::normalize(dashCamera.forward() + dashCamera.right() * (tall * (2.0f * at.x - whole.x) / whole.y) +
+                                                      up * (tall * (1.0f - 2.0f * at.y / whole.y))));
+                    }
+                }
                 if (tt->keypadOpen() != was) {
                     window.setInputSuspended(tt->keypadOpen() || frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(!tt->keypadOpen());
                     window.swallowPresses();
                 }
             }
@@ -5094,6 +5109,23 @@ int run(int argc, char** argv, bool timeTravel)
                         tt->hover.setFlying(up.y);
                     }
                     sim.putPlayerInCar(*car);
+                }
+            }
+            if (frame == 2 && !opt.panel.empty()) {
+                // E enters, C clears, A changes AM and PM, U and D scroll the log, L throws the handle, J jumps there and then.
+                tt->placeCar(sim, sim.player().feet());
+                if (sandbox::Car* car = sim.cars().byId(tt->carId))
+                    sim.putPlayerInCar(*car);
+                tt->openKeypad(true);
+                for (char k : opt.panel) {
+                    if (k == 'J') {
+                        tt->circuits.primed = true;
+                        tt->circuits.fuel.set(80.0f, 6);
+                        tt->circuits.arrive();
+                    } else {
+                        tt->tap(k == 'E' ? "key_enter" : k == 'C' ? "key_clear" : k == 'A' ? "key_ampm" : k == 'U' ? "key_up" : k == 'D' ? "key_down"
+                                : k == 'L' ? "lever_jump" : std::string("key_") + k);
+                    }
                 }
             }
             if (frame == 2 && !opt.jumpTo.empty()) {
@@ -7033,6 +7065,22 @@ int run(int argc, char** argv, bool timeTravel)
             dashNow = stopView.camera(sim, sim.blend(), dashPos, dashAt);
             dashCamera.position = dashPos;
             dashCamera.lookAt(dashAt);
+            dashCamera.fovY = 78.0f;
+            dashCamera.nearPlane = 0.08f;
+        }
+        if (tt)
+            renderer.lensEffects = settings.lensEffects && opt.lens && !tt->keypadOpen(); // no ghosts of the dates across the dates
+        // The time car's panel, from the driver's seat: the same lens, closer in.
+        bool panelNow = false;
+        if (tt && !flying && !shotCam && !titleShot && !dashNow) {
+            glm::vec3 eye, at;
+            panelNow = dashNow = tt->panelCamera(sim, eye, at);
+            if (panelNow) {
+                dashCamera.position = eye;
+                dashCamera.lookAt(at);
+                dashCamera.fovY = 58.0f;
+                dashCamera.nearPlane = 0.03f;
+            }
         }
         const bool freeCamera = flying || shotCam || titleShot;
         // In an excavator: over his shoulder as he climbs, blending (about a second, once he's at the
@@ -8844,7 +8892,7 @@ int run(int argc, char** argv, bool timeTravel)
                 fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
             }
         }
-        if (dashNow)
+        if (dashNow && !panelNow)
             stopView.screenEffects(renderer.screenEffects,
                                    std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
         huntingView.besideMinimap = mapUi->minimapShown();
@@ -8998,7 +9046,7 @@ int run(int argc, char** argv, bool timeTravel)
                              (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
         }
         if (tt && !warming)
-            tt->drawHud(sim, renderer, size, flying || hideHud || dashNow);
+            tt->drawHud(sim, renderer, size, flying || hideHud || (dashNow && !panelNow));
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;

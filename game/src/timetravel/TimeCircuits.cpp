@@ -117,8 +117,35 @@ void FuelBay::set(float trashKg, int coreJumps)
 
 void TimeCircuits::digit(int d)
 {
-    if (d >= 0 && d <= 9 && m_typed.size() < 12)
-        m_typed.push_back(char('0' + d));
+    if (d < 0 || d > 9 || m_typed.size() >= 12)
+        return;
+    m_pick = -1;
+    m_typed.push_back(char('0' + d));
+}
+
+void TimeCircuits::clearTyped()
+{
+    m_typed.clear();
+    m_half = m_pick = -1;
+}
+
+const Date* TimeCircuits::been(int row) const
+{
+    return row >= 0 && size_t(row) < history.size() ? &history[history.size() - 1 - size_t(row)] : nullptr;
+}
+
+void TimeCircuits::scrollLog(int rows)
+{
+    if (history.empty())
+        return;
+    m_typed.clear();
+    m_half = -1;
+    m_pick = std::clamp(m_pick + rows, -1, int(history.size()) - 1); // up past the newest lets go of it
+}
+
+int TimeCircuits::logTop(int rows) const
+{
+    return std::clamp(m_pick - rows + 1, 0, std::max(int(history.size()) - rows, 0));
 }
 
 void TimeCircuits::backspace()
@@ -129,14 +156,21 @@ void TimeCircuits::backspace()
 
 Entry TimeCircuits::enter()
 {
+    if (const Date* chosen = picked()) {
+        const Date d = *chosen;
+        clearTyped();
+        return setDestination(d) ? Entry::Set : Entry::Bad;
+    }
     if (m_typed.empty()) {
+        m_half = -1;
         if (!hasDestination)
             return Entry::None;
         primed = !primed;
         return Entry::Set;
     }
     const std::string t = m_typed;
-    m_typed.clear();
+    const int half = m_half;
+    clearTyped();
     if (t.size() != 8 && t.size() != 12)
         return Entry::Bad;
     auto number = [&](size_t at, size_t n) { return std::stoi(t.substr(at, n)); };
@@ -147,6 +181,8 @@ Entry TimeCircuits::enter()
     // No time typed: the same time of day as now.
     d.hour = t.size() == 12 ? number(8, 2) : present.hour;
     d.minute = t.size() == 12 ? number(10, 2) : present.minute;
+    if (t.size() == 12 && half >= 0 && d.hour >= 1 && d.hour <= 12)
+        d.hour = d.hour % 12 + 12 * half;
     return setDestination(d) ? Entry::Set : Entry::Bad;
 }
 
@@ -202,6 +238,10 @@ bool TimeCircuits::arrive()
         return false;
     departed = present;
     hasDeparted = true;
+    history.push_back(departed);
+    if (history.size() > kLogKept)
+        history.erase(history.begin());
+    clearTyped();
     present = destination;
     // Set for the way back: one less thing to type, but it takes a press of Enter to go.
     destination = departed;

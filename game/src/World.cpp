@@ -376,7 +376,7 @@ PlaceSite World::bestPlot(glm::vec2 want, float minWidth, float maxWidth, float 
                 if (!lotGrid(bx, bz, xs, zs, houses, industrial) || (industrial && !allowIndustrial))
                     continue;
                 const int nx = int(xs.size()) - 1, nz = int(zs.size()) - 1;
-                const float lotGap = houses ? 2.5f : 0.25f;
+                const float lotGap = houses && !m_springfield ? 2.5f : 0.25f;
                 for (int facing = 0; facing < 4; ++facing) {
                     const bool street = facing == 0 ? roadX(bx, bz) == RoadKind::Street
                                       : facing == 1 ? roadX(bx, bz + 1) == RoadKind::Street
@@ -395,7 +395,11 @@ PlaceSite World::bestPlot(glm::vec2 want, float minWidth, float maxWidth, float 
                             for (int deep = 1; deep <= nDeep; ++deep) {
                                 const float w = along[size_t(a1 + 1)] - along[size_t(a0)] - 2.0f * lotGap;
                                 const int d0 = fromLow ? 0 : nDeep - deep, d1 = fromLow ? deep - 1 : nDeep - 1;
-                                const float d = deepCuts[size_t(d1 + 1)] - deepCuts[size_t(d0)] - 2.0f * lotGap;
+                                float d = deepCuts[size_t(d1 + 1)] - deepCuts[size_t(d0)] - 2.0f * lotGap;
+                                // Springfield's lots run back half a block: a place takes the front, its yard the rest.
+                                const float nearer = deep > 1 ? std::abs(deepCuts[size_t(fromLow ? deep - 1 : nDeep - deep + 1)] - deepCuts[size_t(fromLow ? 0 : nDeep)]) - 2.0f * lotGap : 0.0f;
+                                const float yard = m_springfield && nearer < minDepth ? std::max(d - maxDepth, 0.0f) : 0.0f;
+                                d -= yard;
                                 if (w < minWidth || w > maxWidth || d < minDepth || d > maxDepth)
                                     continue;
                                 PlaceSite s;
@@ -411,6 +415,7 @@ PlaceSite World::bestPlot(glm::vec2 want, float minWidth, float maxWidth, float 
                                 s.x1 = xs[size_t(s.i1 + 1)] - lotGap;
                                 s.z0 = zs[size_t(s.j0)] + lotGap;
                                 s.z1 = zs[size_t(s.j1 + 1)] - lotGap;
+                                (facing == 0 ? s.z1 : facing == 1 ? s.z0 : facing == 2 ? s.x1 : s.x0) += fromLow ? -yard : yard;
                                 const glm::vec2 mid{(s.x0 + s.x1) * 0.5f, (s.z0 + s.z1) * 0.5f};
                                 const float score = glm::length(mid - want) + 3.0f * ((w - minWidth) + (d - minDepth));
                                 if (score < bestScore) {

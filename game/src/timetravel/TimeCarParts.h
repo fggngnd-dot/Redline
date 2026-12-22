@@ -8,6 +8,7 @@
 #include "Cars.h"
 #include "timetravel/HoverDrive.h"
 #include "timetravel/TimeCircuits.h"
+#include "timetravel/TimePanel.h"
 
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
@@ -39,6 +40,8 @@ struct TimeCarSpec {
     glm::vec3 boosterStowed{0.0f}, nozzle{0.0f};
     glm::vec3 driverHips{0.0f}, passengerHips{0.0f}, driverEye{0.0f}, fuelPort{0.0f};
     std::array<Display, 3> displays; // destination, present, departed
+    TimePanelSpec panel;
+    Hinge lever;                     // the priming handle (degrees 0: none)
     std::vector<glm::vec3> stacks;   // where the trash reactor smokes
 };
 bool readTimeCarSpec(const std::string& path, TimeCarSpec& spec);
@@ -67,16 +70,18 @@ public:
         float fold = 0.0f, hatch = 0.0f, distance = 0.0f;
         std::array<float, 2> doors{}; // left, right: 0 shut .. 1 up
         const TimeCircuits* circuits = nullptr;
+        float lever = 0.0f; // 0 back .. 1 thrown
     };
     void draw(const Look& look, std::vector<redline::MeshInstance>& out) const;
+    TimePanel panel; // the dates, the keypad, the log
+    // Does a line through the car (car frame) meet the priming handle?
+    bool leverAt(const glm::vec3& from, const glm::vec3& along) const;
 
 private:
     struct Part {
         std::unique_ptr<redline::Mesh> left, right; // right: mirrored (paired parts only)
     };
     std::map<std::string, Part> m_parts;
-    std::array<std::array<std::unique_ptr<redline::Mesh>, 10>, 3> m_digits; // a colour for each row
-    std::array<std::unique_ptr<redline::Mesh>, 3> m_colons;
     TimeCarSpec m_spec;
     bool m_ready = false;
 };

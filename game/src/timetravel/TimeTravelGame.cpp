@@ -27,7 +27,7 @@ constexpr float kLoadReach = 2.3f;      // to the fuel hatch, over the side
 constexpr float kTakeSeconds = 0.9f;
 
 // Phosphor colours of the three rows: where to, now, where from.
-const Rgba kTo{1.0f, 0.62f, 0.16f, 1.0f}, kNow{0.35f, 0.95f, 0.88f, 1.0f}, kFrom{0.86f, 0.88f, 0.95f, 1.0f};
+const Rgba kTo{1.0f, 0.22f, 0.16f, 1.0f}, kNow{0.30f, 1.0f, 0.42f, 1.0f}, kFrom{1.0f, 0.68f, 0.20f, 1.0f};
 
 float yawOf(const glm::quat& q)
 {
@@ -69,24 +69,36 @@ void segmentDigit(redline::OverlayCanvas& c, int digit, glm::vec2 at, glm::vec2 
     across(half, on & 64);
 }
 
-// "MM DD YYYY HH:MM" from up to 12 digits; missing ones dark.
-void dateRow(redline::OverlayCanvas& c, const std::string& digits, glm::vec2 at, float height, Rgba lit)
+// "NOV 05 1955 06:15 PM" in the dash's own order; what is dark stays dark.
+constexpr float kRowWide = 13.0f * 0.72f + 5.2f * 0.42f + 0.72f; // for a row 1 tall
+void dateRow(redline::OverlayCanvas& c, const DashRow& r, glm::vec2 at, float height, Rgba lit)
 {
     const glm::vec2 d{height * 0.56f, height};
     const float step = height * 0.72f, gap = height * 0.42f;
     float x = at.x;
-    for (int i = 0; i < 12; ++i) {
-        if (i == 2 || i == 4 || i == 8)
-            x += gap;
-        if (i == 10) {
-            const bool on = digits.size() > 9;
-            for (float y : {0.32f, 0.68f})
-                c.disc({x + gap * 0.3f, at.y + height * y}, height * 0.055f, lit.withAlpha(on ? 1.0f : 0.1f));
-            x += gap;
+    auto digits = [&](const std::string& text) {
+        for (char k : text) {
+            segmentDigit(c, k >= '0' && k <= '9' ? k - '0' : -1, {x, at.y}, d, lit);
+            x += step;
         }
-        segmentDigit(c, size_t(i) < digits.size() ? digits[size_t(i)] - '0' : -1, {x, at.y}, d, lit);
-        x += step;
-    }
+        x += gap;
+    };
+    c.setFont(0);
+    if (r.month[0] >= 'A') // letters, in the narrow face the signs use
+        c.text(r.month, {x, at.y + height}, height * 1.32f, lit);
+    else
+        for (size_t i = 0; i < 2; ++i)
+            segmentDigit(c, r.month[i] >= '0' && r.month[i] <= '9' ? r.month[i] - '0' : -1, {x + step * float(i), at.y}, d, lit);
+    x += step * 2.6f + gap;
+    digits(r.day);
+    digits(r.year);
+    digits(r.hour);
+    for (float y : {0.32f, 0.68f})
+        c.disc({x - gap * 0.75f, at.y + height * y}, height * 0.055f, lit.withAlpha(r.colon ? 1.0f : 0.1f));
+    digits(r.minute);
+    c.setFont(1);
+    c.text("AM", {x, at.y + height * 0.44f}, height * 0.5f, lit.withAlpha(r.half == 0 ? 1.0f : 0.12f));
+    c.text("PM", {x, at.y + height}, height * 0.5f, lit.withAlpha(r.half == 1 ? 1.0f : 0.12f));
 }
 
 // A flame 1 m long down -Z from a mouth 1 m across: bright and fat, then pinching out.
@@ -139,14 +151,7 @@ redline::MeshData nozzleMesh()
     return mb.data();
 }
 
-float dateRowWidth(float height) { return 12.0f * height * 0.72f + 4.0f * height * 0.42f; }
-
-std::string digitsOf(const Date& d)
-{
-    char s[40];
-    std::snprintf(s, sizeof s, "%02d%02d%04d%02d%02d", d.month, d.day, d.year, d.hour, d.minute);
-    return s;
-}
+float dateRowWidth(float height) { return kRowWide * height; }
 
 // One arc crawling over the car: a jagged line along an ellipsoid a hand's
 // width off the body, forking once or twice.
@@ -274,6 +279,9 @@ void TimeTravelGame::save(story::StoryState& flags) const
     date("tt.present", circuits.present, true);
     date("tt.destination", circuits.destination, circuits.hasDestination);
     date("tt.departed", circuits.departed, circuits.hasDeparted);
+    flags.set("tt.trips", int(circuits.history.size()));
+    for (size_t i = 0; i < circuits.history.size(); ++i)
+        date("tt.trip" + std::to_string(i), circuits.history[i], true);
     flags.set("tt.primed", circuits.primed ? 1 : 0);
     flags.set("tt.trash_g", int(circuits.fuel.trashKg() * 1000.0f));
     flags.set("tt.cores", circuits.fuel.coreJumps());
@@ -298,6 +306,11 @@ void TimeTravelGame::restore(const story::StoryState& flags)
     circuits.primed = circuits.hasDestination && flags.get("tt.primed") != 0;
     hover.reset();
     circuits.hasDeparted = date("tt.departed", circuits.departed);
+    for (int i = 0, n = std::clamp(flags.get("tt.trips"), 0, int(TimeCircuits::kLogKept)); i < n; ++i)
+        if (Date d; date("tt.trip" + std::to_string(i), d))
+            circuits.history.push_back(d);
+    if (circuits.history.empty() && circuits.hasDeparted) // saved before it kept a log
+        circuits.history.push_back(circuits.departed);
     circuits.fuel.set(float(flags.get("tt.trash_g")) * 0.001f, flags.get("tt.cores", FuelBay::kJumpsPerCore));
     m_carriedKg = float(flags.get("tt.carried_g")) * 0.001f;
     m_carryingCore = flags.get("tt.carried_core") != 0;
@@ -421,6 +434,47 @@ void TimeTravelGame::openKeypad(bool open)
     circuits.clearTyped();
 }
 
+void TimeTravelGame::tap(const std::string& key)
+{
+    m_parts.panel.press(key);
+    if (key.size() == 5 && key.back() >= '0' && key.back() <= '9') {
+        const int d = key.back() - '0';
+        circuits.digit(d);
+        play("ui/move", 0.55f, 0.94f + 0.02f * float(d));
+    } else if (key == "key_clear") {
+        circuits.clearTyped();
+        play("ui/back", 0.5f);
+    } else if (key == "key_ampm") {
+        circuits.toggleHalf();
+        play("ui/move", 0.55f, 0.85f);
+    } else if (key == "key_up" || key == "key_down") {
+        // Up is toward the newest at the top of the screen, down goes back through the older ones.
+        circuits.scrollLog(key == "key_up" ? -1 : 1);
+        play("ui/move", 0.45f, 1.2f);
+    } else if (key == "lever_jump") {
+        if (circuits.hasDestination) {
+            circuits.primed = !circuits.primed;
+            play("city/hydraulic", 0.5f, 1.4f);
+        } else {
+            m_parts.panel.showError();
+            play("ui/error", 0.5f);
+        }
+    } else if (key == "key_enter") {
+        const bool toggles = circuits.typed().empty() && !circuits.picked();
+        const Entry e = circuits.enter();
+        if (e == Entry::Bad) {
+            play("ui/error", 0.7f);
+            m_parts.panel.showError();
+            m_note = "NO SUCH DATE: MONTH, DAY AND YEAR, " + std::to_string(kFirstYear) + " TO " + std::to_string(kLastYear);
+            m_noteTime = 3.5f;
+        } else if (e == Entry::Set) {
+            play("ui/confirm", 0.8f);
+            if (toggles)
+                play("city/hydraulic", 0.5f, 1.4f); // the handle goes over with it
+        }
+    }
+}
+
 void TimeTravelGame::readKeypad(const redline::Window& window)
 {
     namespace in = redline::input;
@@ -428,24 +482,53 @@ void TimeTravelGame::readKeypad(const redline::Window& window)
     if (!m_keypad)
         return;
     for (int d = 0; d <= 9; ++d)
-        if (window.rawPressed(in::key(Key(int(Key::Num0) + d))) || window.rawPressed(320 + d)) { // the row, or the number pad
-            circuits.digit(d);
-            play("ui/move", 0.55f, 0.94f + 0.02f * float(d));
-        }
-    if (window.rawPressed(in::key(Key::Backspace)))
+        if (window.rawPressed(in::key(Key(int(Key::Num0) + d))) || window.rawPressed(320 + d)) // the row, or the number pad
+            tap("key_" + std::to_string(d));
+    if (window.rawPressed(in::key(Key::Backspace))) {
         circuits.backspace();
-    if (window.rawPressed(in::key(Key::Enter)) || window.rawPressed(335)) {
-        const Entry e = circuits.enter();
-        if (e == Entry::Bad) {
-            play("ui/error", 0.7f);
-            m_note = "NO SUCH DATE: MMDDYYYY, " + std::to_string(kFirstYear) + " TO " + std::to_string(kLastYear);
-            m_noteTime = 3.5f;
-        } else {
-            if (e == Entry::Set)
-                play("ui/confirm", 0.8f);
-            m_keypad = false;
+        play("ui/back", 0.4f);
+    }
+    if (window.rawPressed(in::key(Key::A)) || window.rawPressed(in::key(Key::P))) {
+        const int want = window.rawPressed(in::key(Key::P)) ? 1 : 0;
+        if (circuits.typedHalf() != want) {
+            if (circuits.typedHalf() < 0 && want == 0)
+                circuits.toggleHalf(); // (a first press is PM)
+            tap("key_ampm");
         }
     }
+    if (window.rawPressed(in::key(Key::Up)))
+        tap("key_up");
+    if (window.rawPressed(in::key(Key::Down)))
+        tap("key_down");
+    if (window.rawPressed(in::key(Key::Enter)) || window.rawPressed(335))
+        tap("key_enter");
+}
+
+bool TimeTravelGame::panelCamera(const Simulation& sim, glm::vec3& eye, glm::vec3& at) const
+{
+    const Car* car = sim.playerCar();
+    if (!m_parts.ready() || !car || car->id != carId || m_lean <= 0.0f || (!m_keypad && m_lean < 0.25f))
+        return false;
+    const TimeCarSpec& spec = timeCarSpec();
+    const float blend = sim.blend(), t = m_lean * m_lean * (3.0f - 2.0f * m_lean);
+    const glm::quat r = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+    const glm::vec3 p = glm::mix(car->previous.position, car->current.position, blend);
+    eye = p + r * glm::mix(spec.driverEye, spec.panel.eye, t);
+    at = p + r * glm::mix(spec.driverEye + glm::vec3(0.0f, -0.05f, 1.0f), spec.panel.target, t);
+    return true;
+}
+
+void TimeTravelGame::clickPanel(const Simulation& sim, const glm::vec3& from, const glm::vec3& along)
+{
+    const Car* car = sim.playerCar();
+    if (!m_keypad || !car || car->id != carId)
+        return;
+    const glm::quat back = glm::conjugate(car->current.rotation);
+    const glm::vec3 eye = back * (from - car->current.position), ray = back * along;
+    if (const TimePanelSpec::Key* k = m_parts.panel.keyAt(eye, ray))
+        tap(k->name);
+    else if (m_parts.leverAt(eye, ray))
+        tap("lever_jump");
 }
 
 void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
@@ -572,6 +655,7 @@ bool TimeTravelGame::drawParts(const Car& car, const glm::vec3& position, const 
     look.distance = distance;
     look.doors = {car.door[0], car.door[1]};
     look.circuits = &circuits;
+    look.lever = m_lever * m_lever * (3.0f - 2.0f * m_lever);
     m_parts.draw(look, out);
     return true;
 }
@@ -580,6 +664,9 @@ bool TimeTravelGame::update(Simulation& sim, float dt, bool held)
 {
     m_clock += dt;
     m_noteTime = std::max(m_noteTime - dt, 0.0f);
+    m_parts.panel.update(dt);
+    m_lean = std::clamp(m_lean + (m_keypad ? dt : -dt) / 0.45f, 0.0f, 1.0f);
+    m_lever = std::clamp(m_lever + (circuits.primed ? dt : -dt) / 0.3f, 0.0f, 1.0f);
     circuits.followClock(sim.body().clock());
     forage(sim, dt, held);
     const Car* car = sim.playerCar();
@@ -720,7 +807,21 @@ void TimeTravelGame::drawHud(const Simulation& sim, redline::Renderer& renderer,
     const float s = float(size.y) / 1080.0f;
     const glm::vec2 screen(size);
     const Car* car = sim.playerCar();
-    if (!hidden && car && car->id == carId) {
+    if (!hidden && car && car->id == carId && m_keypad && m_parts.ready()) {
+        // The panel itself is in front of him: only what the keys do, and what it wants.
+        const std::string help = "NUMBERS: MONTH  DAY  YEAR  HOUR  MIN     A / P: AM OR PM     ENTER: SET, OR PRIME     UP / DOWN: PAST TRIPS     T: DONE";
+        const glm::vec2 bar{screen.x, 54.0f * s};
+        c.rect({0.0f, screen.y - bar.y}, bar, Rgba{0.02f, 0.022f, 0.027f, 0.8f});
+        c.setFont(1);
+        c.text(help, {screen.x * 0.5f, screen.y - 19.0f * s}, 21.0f * s, Rgba::white(0.9f), redline::TextAlign::Center);
+        std::string say = m_noteTime > 0.0f ? m_note : std::string();
+        if (say.empty() && circuits.picked())
+            say = "TRIP " + std::to_string(int(circuits.history.size()) - circuits.pickedRow()) + ": LEFT " + dateText(*circuits.picked()) + ". ENTER GOES BACK THERE";
+        if (say.empty() && circuits.typed().empty() && circuits.hasDestination)
+            say = circuits.primed ? "PRIMED FOR " + dateText(circuits.destination) : dateText(circuits.destination) + " IS SET, NOT PRIMED";
+        if (!say.empty())
+            c.shadowedText(say, {screen.x * 0.5f, screen.y - bar.y - 16.0f * s}, 24.0f * s, m_noteTime > 0.0f ? kTo : Rgba::white(0.95f), redline::TextAlign::Center);
+    } else if (!hidden && car && car->id == carId) {
         const float row = 30.0f * s, pad = 16.0f * s, line = 50.0f * s;
         const float dates = dateRowWidth(row), side = 178.0f * s;
         const glm::vec2 box{dates + side + pad * 4.0f, line * 3.0f + pad * 1.6f};
@@ -731,20 +832,20 @@ void TimeTravelGame::drawHud(const Simulation& sim, redline::Renderer& renderer,
         const bool blink = std::fmod(m_clock, 0.8f) < 0.5f;
         struct Row {
             const char* label;
-            std::string digits;
+            DashRow row;
             Rgba lit;
         };
         const Row rows[] = {
             {typing ? "TYPE MM DD YYYY, THEN ENTER" : circuits.hasDestination && !circuits.primed ? "DESTINATION, NOT PRIMED" : "DESTINATION",
-             typing ? circuits.typed() : circuits.hasDestination ? digitsOf(circuits.destination) : std::string(), kTo},
-            {"PRESENT", digitsOf(circuits.present), kNow},
-            {"LAST DEPARTED", circuits.hasDeparted ? digitsOf(circuits.departed) : std::string(), kFrom},
+             destinationRow(circuits), kTo},
+            {"PRESENT", dashRow(circuits.present), kNow},
+            {"LAST DEPARTED", circuits.hasDeparted ? dashRow(circuits.departed) : DashRow{}, kFrom},
         };
         for (int i = 0; i < 3; ++i) {
             const float y = at.y + pad + line * float(i);
             c.setFont(1);
             c.text(rows[i].label, {at.x + pad, y + 9.0f * s}, 14.0f * s, rows[i].lit.withAlpha(typing && i == 0 && !blink ? 0.4f : 0.75f));
-            dateRow(c, rows[i].digits, {at.x + pad, y + 14.0f * s}, row, rows[i].lit);
+            dateRow(c, rows[i].row, {at.x + pad, y + 14.0f * s}, row, rows[i].lit);
         }
         // Speed, the coils and the fuel.
         const float x = at.x + pad * 3.0f + dates;

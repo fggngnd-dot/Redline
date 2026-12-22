@@ -90,6 +90,84 @@ void dates()
     check(c.present.day == 22 && c.present.hour == 0, "midnight turns the date", c.present.day);
 }
 
+void panel()
+{
+    std::printf("The dash panel\n");
+    TimeCircuits c;
+    c.present = {1985, 10, 26, 1, 21};
+    auto digits = [&](const char* text) {
+        for (; *text; ++text)
+            c.digit(*text - '0');
+    };
+    digits("1");
+    check(destinationRow(c).month == "1  ", "one figure of the month waits for the other");
+    digits("105195506");
+    check(destinationRow(c).month == "NOV" && destinationRow(c).year == "1955" && destinationRow(c).hour == "06" && destinationRow(c).minute == "  ",
+          "it spells the month as it is typed, the rest dark");
+    digits("15");
+    c.toggleHalf();
+    check(destinationRow(c).half == 1 && c.enter() == Entry::Set && c.destination == Date{1955, 11, 5, 18, 15}, "06:15 and PM is a quarter past six at night");
+    digits("110519551200");
+    c.toggleHalf();
+    c.toggleHalf();
+    check(c.enter() == Entry::Set && c.destination.hour == 0, "12:00 AM is midnight", c.destination.hour);
+    check(type(c, "110519551200") == Entry::Set && c.destination.hour == 12, "12:00 left alone is noon", c.destination.hour);
+    check(dateText({1955, 11, 5, 0, 5}) == "NOV 05 1955 12:05 AM" && dateText({2015, 10, 21, 16, 29}) == "OCT 21 2015 04:29 PM", "twelve-hour clock");
+
+    // Where it has been.
+    c.scrollLog(1);
+    check(c.pickedRow() == -1 && !c.been(0), "an empty log has nothing to pick");
+    const int years[] = {1955, 2015, 1885 + 30, 1972};
+    for (int y : years) {
+        c.fuel.set(FuelBay::kHopperKg, FuelBay::kMaxCoreJumps);
+        c.setDestination({y, 7, 4, 9, 30});
+        check(c.arrive(), "away to", y);
+    }
+    check(c.history.size() == 4 && c.been(0)->year == 1915 && c.been(3)->year == 1985 && *c.been(0) == c.departed, "every departure is in the log, the newest on top");
+    for (int i = 0; i < 9; ++i)
+        c.scrollLog(1);
+    check(c.pickedRow() == 3 && c.logTop(3) == 1 && destinationRow(c).year == "1985", "it scrolls to the first trip and stops", c.pickedRow());
+    check(c.enter() == Entry::Set && c.destination == Date{1985, 10, 26, 1, 21} && c.primed && c.pickedRow() == -1, "Enter goes back to the moment it left");
+    c.scrollLog(1);
+    c.digit(1);
+    check(c.pickedRow() == -1 && c.typed() == "1", "typing lets go of the log");
+    TimeTravelGame game(nullptr), back(nullptr);
+    game.circuits = c;
+    story::StoryState flags;
+    game.save(flags);
+    back.restore(flags);
+    check(back.circuits.history == c.history, "a saved game keeps the log", float(back.circuits.history.size()));
+    for (int i = 0; i < 100; ++i) {
+        c.fuel.set(FuelBay::kHopperKg, FuelBay::kMaxCoreJumps);
+        c.setDestination({1950 + i % 2 * 50, 1 + i % 12, 3, 9, 30});
+        c.arrive();
+    }
+    check(c.history.size() == TimeCircuits::kLogKept, "it keeps the newest and lets the oldest go", float(c.history.size()));
+
+    // Every window of the row laid out over a plain display stays on it.
+    const TimePanelSpec::Row row = TimePanelSpec::laidOut({0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 0.192f, 0.024f);
+    float end = -0.096f - 1e-5f;
+    bool fits = true;
+    for (const TimePanelSpec::Field* f : {&row.month, &row.day, &row.year, &row.hour, &row.minute}) {
+        fits = fits && f->centre.x - f->width * 0.5f >= end && f->height <= 0.024f;
+        end = f->centre.x + f->width * 0.5f;
+    }
+    check(fits && end <= 0.0961f, "the fields sit side by side inside the display", end);
+
+    // Keys under the mouse.
+    TimePanelSpec spec;
+    spec.keys = {{"key_1", {0, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.01f, 0.01f, 0.002f}, {"key_2", {0.015f, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.01f, 0.01f, 0.002f}};
+    TimePanel p;
+    p.lay(spec);
+    const TimePanelSpec::Key* hit = p.keyAt({0, 0, -0.3f}, glm::normalize(glm::vec3(0.015f, 0, 0.3f)));
+    check(hit && hit->name == "key_2" && !p.keyAt({0, 0, -0.3f}, {0, 1, 0}) && !p.keyAt({0, 0, 0.3f}, {0, 0, -1}), "a click finds the key it is over, from the front only");
+    p.press("key_2");
+    p.update(0.05f);
+    const float down = p.pressed("key_2");
+    p.update(0.5f);
+    check(down > 0.9f && p.pressed("key_2") < 0.01f && p.pressed("key_1") < 0.01f, "it goes down and comes back up", down);
+}
+
 void coils()
 {
     std::printf("Speed and fuel\n");
@@ -441,6 +519,7 @@ int main()
     addTimeCarToCatalogue();
     dates();
     model();
+    panel();
     coils();
     cities();
     springfieldMap();
