@@ -260,7 +260,7 @@ def bay(c, M):
             if o is not None:
                 box(B, o, h, PLS, None, .025); box(B, o + (0, h[1] * .1, 0), (h[0] + .004, .006, h[2] + .004), tone((.08, .08, .085)), None, .003)
                 for d in (-1, 1): box(B, o + (d * (h[0] + .006), h[1] * .1, 0), (.004, .012, .012), STEEL, None, .002)
-                tube(B, catmull([o + (h[0] * np.sign(-o[0]), 0, 0), o + (h[0] * np.sign(-o[0]) + np.sign(-o[0]) * .08, .02, -.02), (0, ey1 - .04, ez1 - .06)], 6), .040, PLS, 16)
+                q_ = catmull([o + (h[0] * np.sign(-o[0]), 0, 0), o + (h[0] * np.sign(-o[0]) + np.sign(-o[0]) * .08, .02, -.02), (0, ey1 - .04, ez1 - .06)], 6); q_[:, 1] = np.minimum(q_[:, 1], [roof(z_) - .05 for z_ in q_[:, 2]]); tube(B, q_, .040, PLS, 16)   # the duct stays under the shut bonnet
     # shock-tower caps on cars with coil fronts, where the tower top clears the tyre
     if yr >= 1960 and S.get("susp", "coil") != "leaf":
         xt = S["trf"] / 2 - S["tw"] / 2 - .02; yt = min(roof(zf), 2 * R + .30)
