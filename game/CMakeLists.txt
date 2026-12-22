@@ -59,11 +59,17 @@ add_library(RedlineGame STATIC
     src/acoustics/SceneAcoustics.cpp
     src/music/MusicDirector.cpp
     src/music/GameMusic.cpp
+    src/radio/Station.cpp
+    src/radio/RadioVoice.cpp
+    src/radio/GameRadio.cpp
     src/CarAudio.h
     src/WorldAudio.h
     src/acoustics/SceneAcoustics.h
     src/music/MusicDirector.h
     src/music/GameMusic.h
+    src/radio/Station.h
+    src/radio/RadioVoice.h
+    src/radio/GameRadio.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -116,6 +122,7 @@ add_library(RedlineGame STATIC
     src/springfield/Calendar.cpp
     src/springfield/Calendar.h
     src/springfield/Houses.cpp
+    src/springfield/ShopSigns.cpp
     src/springfield/Square.cpp
     src/springfield/Square.h
     src/springfield/StreetDressing.cpp

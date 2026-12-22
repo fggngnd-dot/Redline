@@ -3,6 +3,7 @@
 #include "../GroundMeshes.h"
 #include "../Random.h"
 #include "../Signs.h"
+#include "ShopSigns.h"
 #include "../Surfaces.h"
 #include "HouseSurfaces.h"
 #include "Springfield.h"
@@ -64,9 +65,6 @@ void nameOn(MeshBuilder& mb, const char* name, const Face& f, float u, float v, 
     }
     wallSign(mb, f.at(u, v, d), f.n, height, cut);
 }
-
-// Neon came to the square in the 1930s and most of it was gone by the plaza.
-bool neonYears(int year) { return year >= 1930 && year < 1968; }
 
 // Glass tube: a thin bar that glows (the shader lights it four times over by day and twelve by night).
 void tube(MeshBuilder& mb, const Face& f, float u0, float u1, float v0, float v1, float d, glm::vec3 c)

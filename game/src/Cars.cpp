@@ -269,7 +269,8 @@ vehicles::Capabilities carCapabilities(const CarDesign& d)
         c |= kConvertible;
     if (d.nitrous)
         c |= kNitrous;
-    if (d.livery == Livery::Police || d.livery == Livery::Ambulance || d.livery == Livery::FireEngine)
+    const Livery service = serviceOf(d);
+    if (service == Livery::Police || service == Livery::Ambulance || service == Livery::FireEngine)
         c |= kSiren;
     else if (cityLivery(d.livery))
         c |= kBeacons;

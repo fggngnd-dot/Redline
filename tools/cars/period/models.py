@@ -8,6 +8,7 @@ import copy
 import numpy as np
 
 from details import running_boards, stepside_bed
+from service import WHITE, fitted
 from shapes import CHROME, METAL, PAINT, PLAIN, STAINLESS, BODY, look, tone
 
 IVORY = tone((0.80, 0.77, 0.66))
@@ -297,4 +298,31 @@ HAULER = dict(
     name=("GARLAND", 1.085, 0.036), plate_front=(0.0, 0.555), plate_rear=(-0.40, 0.700, 0.115), exhaust=(0.60, 0.30),
     extras=stepside_bed(2.74, 4.60, 0.640, 0.700, 1.060, cloth(0.24, 0.16, 0.10)), clutch=True)
 
-MODELS = [CRESTWAY, CRESTWAY_COUPE, CRESTWAY_ESTATE, FORTYNINER, REGENT, FLEETWAY, HAULER]
+
+# ---------------------------------------------------------------------------------------------
+# The police's and the ambulance: the same cars, black with white front doors and roof, or white all over.
+
+PAINTER = "assets/fonts/archivoblack/ArchivoBlack-Regular.ttf"
+
+
+def white_doors(s0, s1):
+    return lambda s, x, y, up: np.where((s > s0) & (s < s1), 1, 0)
+
+
+CRESTWAY_PATROL = variant(
+    CRESTWAY, slug="garland-crestway-patrol", whitewalls=False, body=dict(crestway_body(), cuts=[1.86, 2.84]), tones=(white_doors(1.86, 2.84), [WHITE]),
+    cabin=dict(CRESTWAY["cabin"], roof_look=WHITE), ornament=dict(CRESTWAY["ornament"]), aerial=(1.35, -0.74),
+    extras=fitted(roof=(2.72, 1.545), siren_at=(0.62, 0.70), spot=(1.98, 0.83, 1.085), whip=(4.42, 0.70),
+                  words=[("POLICE", PAINTER, 2.35, 0.605, 0.115), ("CITY OF SPRINGFIELD", PAINTER, 2.35, 0.480, 0.036)]))
+
+FLEETWAY_PATROL = variant(
+    FLEETWAY, slug="garland-fleetway-patrol", body=dict(FLEETWAY["body"], cuts=[1.93, 2.81]), tones=(white_doors(1.93, 2.81), [WHITE]),
+    cabin=dict(FLEETWAY["cabin"], roof_look=WHITE),
+    extras=fitted([FLEETWAY["extras"]], roof=(2.75, 1.672), siren_at=(0.62, 0.62), spot=(2.06, 0.76, 1.20), whip=(4.25, 0.50),
+                  words=[("POLICE", PAINTER, 2.40, 0.770, 0.105), ("CITY OF SPRINGFIELD", PAINTER, 2.40, 0.655, 0.034)]))
+
+ESTATE_AMBULANCE = variant(
+    CRESTWAY_ESTATE, slug="garland-crestway-ambulance", whitewalls=False, cabin=dict(CRESTWAY_ESTATE["cabin"], roof_look=WHITE),
+    extras=fitted(roof=(2.40, 1.545), siren_at=(0.62, 0.70), whip=(1.45, 0.76), words=[("AMBULANCE", PAINTER, 2.62, 0.590, 0.100)]))
+
+MODELS = [CRESTWAY, CRESTWAY_COUPE, CRESTWAY_ESTATE, FORTYNINER, REGENT, FLEETWAY, HAULER, CRESTWAY_PATROL, FLEETWAY_PATROL, ESTATE_AMBULANCE]

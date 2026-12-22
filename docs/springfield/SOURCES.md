@@ -92,7 +92,7 @@ Guessed:
 
 ## The cars (1941 to 1979)
 
-Seven made-up cars, drawn to the published size, weight and engine of a common
+Seven made-up cars (and three in service dress), drawn to the published size, weight and engine of a common
 real one. No maker's name, badge, script or panel is copied. The builder and
 every measurement: `tools/cars/period/`. Which one you see is chance, weighted by
 what was sold and how old it would be (`periodCarModel`).
@@ -124,6 +124,18 @@ Guessed:
 - How fast cars wore out: half of a year's cars gone in 12 years.
 - The grip of 1950s cross-ply tyres, as four fifths of a modern one's.
 - The same maroon plate stays on the cars after 1955.
+- The police and the ambulance crews drive the year's cars too (`serviceCarModel`):
+  a black and white Fleetway up to 1954, a Crestway from 1955 with the size of engine
+  (292 cu in, 188 hp), 3.73 axle and plain black tyres of [Ford's 1955 police
+  package](https://1955-ford.com/1955-ford-police-and-emergency.html), and a white
+  Crestway estate as the ambulance. The one red light on the roof that turns, with
+  two lamps inside, is the [Beacon Ray of the time](https://elightbars.org/forums/threads/federal-signal-beacon-ray-history-models.96500);
+  police lights were [all red](https://www.oocities.org/motorcity/1489/lights.html) then.
+- **Guessed:** what Springfield's own police cars looked like. No photo of one from
+  the 1950s turned up, so the white doors and roof, the lettering and the fender
+  siren are what was common in the country. The siren's sound is a real fire
+  engine's, the nearest recording here to a wound-up mechanical one.
+- Still today's in 1955: fire engines, tow trucks and the city's work trucks.
 - Before 1941 the streets have no cars yet: that period is still to come.
   From 1980 they are the crime game's modern cars, with about one old one in a
   hundred.
@@ -215,3 +227,40 @@ Guessed:
 - The same clothes are worn in every year before 1966. The 1900s to 1930s need
   their own, which are still to come. So do soldiers and firefighters, who keep
   their modern uniforms.
+
+## The shops and their signs (to 1984)
+
+48 shops, each on the street only in its years (`game/src/springfield/ShopSigns.cpp`).
+Local names are real shops, long closed. National chains are parodies.
+
+| What | From |
+| --- | --- |
+| South Campbell in 1946, shop by shop: Osborn's Cafe, the Trail Cafe, the Pioneer Tavern, Arch's Tavern, Alexander's Tap Room, Peterson's, Burgin Fruit, Yencer, Wheeler, Powell's Harness, Rubenstein's, Schwab's, Ziman's, Sass, Squibb, Ike Martin, Blue's, Turner's, Hunter's and more | [the 1946 city directory, Springfield-Greene County Library](https://thelibrary.org/blogs/article.cfm?aid=3800) |
+| Commercial Street with dates: Bridger, Crank, Killingsworth's, Milton's, the Mademoiselle Shop, Ed V. Williams, Gammon, Davis, McCurdy, Harris, Conkling, Taylor's, Jones, Lee's, the Citizens Bank | [survey of the 200 block east](https://static1.squarespace.com/static/574889efcf80a1dfc9f00d7b/t/5751eeed40261dca79a1aa27/1464987373972/CStreet_200East.pdf) |
+| Keet & Rountree to 1934, Peer Hardware from 1945, Rogers & Baldwin to 1956, Ozark Camera in 1952 | [South, McDaniel and Patton historic district](https://mostateparks.com/sites/mostateparks/files/South-McDaniel-Patton%20Com%20HD.pdf) |
+| The Busy Bee and Turner's | [Campbell Avenue historic district](https://mostateparks.com/sites/mostateparks/files/Campbell%20Ave%20HD.pdf) |
+| Neon from 1923, at its height in the 1940s, plastic taking over after the war | [National Park Service, Preservation Brief 25](https://www.nps.gov/orgs/1739/upload/preservation-brief-25-signs.pdf) |
+| Two-faced metal boxes at right angles to the wall, outlined in tube; red and mercury blue the usual colours | [Los Angeles, Commercial Signs 1906 to 1980](https://planning.lacity.gov/odocument/03d09336-aa3e-416c-96b4-4368938aa9e9/CommercialSigns_1906-1980_0.pdf) |
+
+Guessed:
+
+- Which building each shop is in, and that one shop can be on more than one street.
+- The years a shop opened or closed, where a source has it in business in one year only.
+- What each sign said, its colours and size. No source describes a particular one.
+  "Quick Lunch" is an ordinary name of the time, not a shop we found.
+- Signs go on at 5 PM and off at 10:30, cafes and taverns at 1 AM.
+- Before 1970 nearly every downtown building has shops at the pavement, one every 8 m.
+
+## The radio
+
+| What | From |
+| --- | --- |
+| 560 AM on the air from Christmas Day 1933, with live country and string bands through the 1950s, records from 1959 | [KWTO](https://en.wikipedia.org/wiki/KWTO_(AM)) |
+| 1230 AM until 1941 and 1260 after, an NBC station | [KGBX, now KSGF](https://en.wikipedia.org/wiki/KSGF_(AM)) |
+| Why there is no real 1955 recording: US records first published from 1947 to 1956 are protected for 110 years | US Music Modernization Act, 2018 |
+| The recordings, band by band | [SPRINGFIELD-CREDITS.md](../../assets/sounds/stations/SPRINGFIELD-CREDITS.md) |
+
+Guessed or changed: the station names and what each one plays are made up. 1260 AM's start is set to 1932. The
+start years of 1340 (1947) and 1400 (1942) are from memory, not from a source we read. The bands are later ones
+playing in the style, not recordings from 1955. The switch from AM to FM happens in one year, 1975, and really took
+longer. Every car has a radio from 1932, though few did at first.
