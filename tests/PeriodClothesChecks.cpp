@@ -1,0 +1,130 @@
+// Headless checks for the clothes of the past (timetravel/PeriodClothes.h):
+//
+//   * both wardrobes of tools/characters/period/ load, every garment sound:
+//     finite, near the body, riding on real body vertices with whole weights;
+//   * in 1955 everyone wears real garments that exist in their wardrobe, shod
+//     and covered top and bottom, and the same person the same things twice;
+//   * the weather counts: coats in the cold, none in the heat;
+//   * today's crowd, and the crime game's, is dressed as it always was.
+
+#include "HumanDetail.h"
+#include "Pedestrians.h"
+#include "timetravel/PeriodClothes.h"
+
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace sandbox;
+
+namespace {
+
+int g_failed = 0;
+
+void check(bool ok, const char* what, double value = 0.0)
+{
+    std::printf("[%s] %s (%.4g)\n", ok ? " ok " : "FAIL", what, value);
+    if (!ok)
+        ++g_failed;
+}
+
+bool wears(const CharacterLook& c, std::initializer_list<const char*> any)
+{
+    for (const char* g : any)
+        if (std::find(c.outfit.begin(), c.outfit.end(), g) != c.outfit.end())
+            return true;
+    return false;
+}
+
+void wardrobe(const char* name, size_t garments)
+{
+    const CharacterPack* p = characterPack(name);
+    check(p != nullptr, name, p ? double(p->garments.size()) : 0.0);
+    if (!p)
+        return;
+    check(p->garments.size() == garments, "has all its garments", double(p->garments.size()));
+    int bad = 0, unpainted = 0;
+    size_t triangles = 0;
+    for (const Garment& g : p->garments) {
+        unpainted += g.layer < 0;
+        triangles += g.triangles.size();
+        bad += g.vertices.empty() || g.triangles.empty() || g.coveredBy.size() != g.triangles.size();
+        for (const GarmentVertex& v : g.vertices) {
+            const float sum = v.weight.x + v.weight.y + v.weight.z;
+            const bool finite = std::isfinite(v.position.x + v.position.y + v.position.z + v.normal.x + v.normal.y + v.normal.z + v.uv.x + v.uv.y);
+            bad += !finite || std::abs(sum - 1.0f) > 0.01f || std::abs(v.position.y) > 12.0f || std::abs(v.position.x) > 12.0f || std::abs(v.position.z) > 6.0f ||
+                   *std::min_element(v.body.begin(), v.body.end()) < 0 || v.loose < 0.0f || v.loose > 1.0f;
+        }
+        for (const auto& t : g.triangles)
+            bad += *std::max_element(t.begin(), t.end()) >= g.vertices.size();
+    }
+    check(bad == 0, "every garment is sound", bad);
+    check(unpainted == 0, "and has its cloth", unpainted);
+    check(triangles > 20000 && triangles < 400000, "triangles in the whole wardrobe", double(triangles));
+}
+
+} // namespace
+
+int main()
+{
+    // As the crime game has it: no wardrobes, whatever the year says.
+    setDressYear(0);
+    const std::vector<PedLook> modern = dressedLooks(DressTier::Hot);
+    check(!periodClothes(1955), "the crime game has no clothes of the past");
+
+    addPeriodWardrobes();
+    redline::TextureLibrary lib;
+    registerHumanTextures(lib);
+    wardrobe("fifties_men", 14);
+    wardrobe("fifties_women", 13);
+
+    check(periodClothes(1955) && periodClothes(1905) && !periodClothes(0) && !periodClothes(1966) && !periodClothes(2055), "worn before 1966 only");
+    const std::vector<PedLook> today = dressedLooks(DressTier::Hot);
+    int changed = 0;
+    for (size_t i = 0; i < today.size(); ++i)
+        changed += today[i].look.outfit != modern[i].look.outfit || today[i].look.wardrobe != modern[i].look.wardrobe;
+    check(today.size() == modern.size() && changed == 0, "today's crowd is dressed as it was", changed);
+
+    setDressYear(1955);
+    for (DressTier tier : {DressTier::Hot, DressTier::Warm, DressTier::Mild, DressTier::Cool, DressTier::Cold}) {
+        const std::vector<PedLook> then = dressedLooks(tier), again = dressedLooks(tier);
+        int painted = 0, missing = 0, bare = 0, coats = 0, dressed = 0, differ = 0, tints = 0;
+        std::set<std::vector<std::string>> outfits;
+        for (size_t i = 0; i < then.size(); ++i) {
+            const CharacterLook& c = then[i].look;
+            differ += c.outfit != again[i].look.outfit || c.outfitTint != again[i].look.outfitTint;
+            if (c.wardrobe != "fifties_men" && c.wardrobe != "fifties_women") {
+                ++painted; // soldiers and firefighters
+                continue;
+            }
+            ++dressed;
+            const CharacterPack* p = characterPack(c.wardrobe);
+            for (const std::string& g : c.outfit)
+                missing += !p || !p->garment(g);
+            tints += c.outfit.size() != c.outfitTint.size();
+            const bool top = wears(c, {"shirt", "sport_shirt", "plaid_shirt", "blouse", "dress", "dress_dots", "dress_gingham"});
+            const bool bottom = wears(c, {"trousers", "jeans", "overalls", "full_skirt", "straight_skirt", "dress", "dress_dots", "dress_gingham"});
+            const bool shod = wears(c, {"oxfords", "flats", "saddle_shoes"});
+            bare += !top || !bottom || !shod || (c.wardrobe == "fifties_women") != then[i].female;
+            coats += wears(c, {"overcoat"});
+            outfits.insert(c.outfit);
+        }
+        std::printf("Tier %d: %d dressed, %zu different outfits\n", int(tier), dressed, outfits.size());
+        check(painted == 5, "only the soldiers and firefighters keep their painted uniforms", painted);
+        check(missing == 0 && tints == 0, "every garment they wear is in the wardrobe", missing + tints);
+        check(bare == 0, "nobody is out without a top, a bottom or shoes", bare);
+        check(differ == 0, "and they wear the same things each time", differ);
+        check(tier >= DressTier::Cold ? coats == dressed : coats == 0, "overcoats when it is cold, and only then", coats);
+        check(outfits.size() >= 10, "many different outfits", double(outfits.size()));
+    }
+    setDressYear(0);
+    check(dressedLooks(DressTier::Hot)[0].look.outfit == modern[0].look.outfit, "and home again, their own clothes");
+
+    std::printf(g_failed ? "%d checks failed\n" : "All period clothes checks passed\n", g_failed);
+    return g_failed ? 1 : 0;
+}
