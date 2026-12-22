@@ -1006,6 +1006,17 @@ float D_GGX(float NdotH, float a)
     return a2 / (PI * d * d + 1e-7);
 }
 
+// Cloth sheen (Estevez & Kulla 2017, "Charlie" distribution, with Neubelt's
+// visibility): fibres standing off the weave catch light at grazing angles,
+// a soft rim instead of a plastic highlight.
+float D_Charlie(float NdotH, float r)
+{
+    float inv = 1.0 / max(r, 0.05);
+    float sin2 = max(1.0 - NdotH * NdotH, 0.0078125);
+    return (2.0 + inv) * pow(sin2, inv * 0.5) / (2.0 * PI);
+}
+float V_Neubelt(float NdotV, float NdotL) { return clamp(1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV)), 0.0, 1.0); }
+
 float V_SmithGGX(float NdotV, float NdotL, float a)
 {
     float a2 = a * a;
@@ -2102,7 +2113,10 @@ void main()
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
-        if (!textured) roughness = 0.48 + pores * 0.1;
+        // A baked gloss map read straight makes skin look oiled (Teo's averages
+        // 0.28): real skin is a soft sheen, 0.4 at the shiny T-zone and lips to
+        // ~0.65 on the cheeks and body (the second, sharper lobe is in skinScatter).
+        roughness = textured ? 0.4 + 0.25 * roughness + pores * 0.04 : 0.5 + pores * 0.1;
         f0s = 0.028;
         // Summer S10: sweat. In muggy heat skin glistens: a thin film over the
         // brow, cheeks and arms (patchy, beading on the pores), not a wet look.
@@ -2556,18 +2570,26 @@ void main()
     }
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = vMaterial == MAT_FOLIAGE || leaves || vMaterial == MAT_TERRAIN;
-    if (ownWet) {
+    // People: their own wetness (Teo, CharacterGrime) or, for the crowd, a
+    // share of the street's (umbrellas, awnings, coats shed it): never the
+    // ground's puddle mirror, which made clothes and skin look oiled.
+    bool person = ownWet || vNoSnow > 0.5;
+    if (person && !ownWet) wet *= 0.4;
+    // Clothes, shoes and bags are fabric and worn leather: matte, whatever the
+    // baked map says (no plastic sheen on a tee or a trainer).
+    if (person && vMaterial == MAT_PLAIN && !strands) roughness = max(roughness, 0.58);
+    if (person) {
         // On people: wet skin darkens a touch under a thin bright film; wet
         // cloth drinks the water and goes much darker, with only a soft sheen
         // (water fills the weave); hair is handled above; blood keeps its own.
         if (skinLit) {
             albedo *= mix(1.0, 0.86, wet);
-            roughness = mix(roughness, min(roughness, 0.17), wet);
+            roughness = mix(roughness, min(roughness, 0.3), wet); // a thin film, not a glaze
         } else if (!strands && vMaterial != MAT_EYE && vMaterial != MAT_BLOOD) {
             // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
             float bright = dot(albedo, vec3(0.333));
             albedo *= mix(1.0, mix(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
-            roughness = mix(roughness, min(roughness, 0.36), wet);
+            roughness = mix(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
         albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
@@ -2661,7 +2683,12 @@ void main()
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
             spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
-                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.45) * F * NdotL;
+                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.65) * F * NdotL;
+        }
+        if (person && vMaterial == MAT_PLAIN && !strands && metal < 0.5) {
+            // Fabric: a little of the broad highlight, the rest as sheen.
+            vec3 sheenCol = mix(albedo, vec3(1.0), 0.25) * 0.35;
+            spec = spec * 0.4 + sheenCol * D_Charlie(clamp(dot(N, H), 0.0, 1.0), 0.65) * V_Neubelt(NdotV, max(NdotL, 1e-4)) * NdotL;
         }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
