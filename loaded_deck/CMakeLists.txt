@@ -47,7 +47,7 @@ add_executable(LoadedDeck src/main.cpp src/Priority.cpp src/Priority.h src/Scrip
     src/tokyo/Landmarks.cpp src/tokyo/Landmarks.h src/tokyo/Lender.cpp src/tokyo/Lender.h src/tokyo/Crowd.cpp src/tokyo/Crowd.h src/tokyo/Wheel.cpp src/tokyo/Wheel.h
     src/tokyo/Garage.cpp src/tokyo/Garage.h src/tokyo/Traffic.cpp src/tokyo/Traffic.h
     src/Hud.cpp src/Hud.h src/People.cpp src/People.h
-    src/Attire.h src/tokyo/Outfitters.cpp src/tokyo/Outfitters.h src/ship/Floor.cpp src/ship/Floor.h src/ship/Regard.cpp src/ship/Regard.h
+    src/Attire.h src/tokyo/Outfitters.cpp src/tokyo/Outfitters.h src/tokyo/Happenings.cpp src/tokyo/Happenings.h src/ship/Floor.cpp src/ship/Floor.h src/ship/Regard.cpp src/ship/Regard.h
     src/ship/WaveBook.cpp src/ship/WaveBook.h src/ship/Gestures.cpp src/ship/Gestures.h
     src/ship/Company.cpp src/ship/Company.h src/ship/PumpRoom.cpp src/ship/PumpRoom.h
     src/ship/Aboard.cpp src/ship/Aboard.h src/ship/Games.h src/ship/Props.cpp
@@ -100,3 +100,6 @@ if(MSVC)
 else()
     target_compile_options(LoadedDeckPoolChecks PRIVATE -Wall -Wextra)
 endif()
+
+# The rooms ashore: cho-han under the railway, oicho-kabu over the lender's.
+target_sources(LoadedDeck PRIVATE src/rooms/CardRoom.cpp src/rooms/DiceDen.cpp src/rooms/Kneel.cpp src/rooms/Kneel.h src/rooms/Room.h src/rooms/Rooms.cpp src/rooms/Rooms.h)

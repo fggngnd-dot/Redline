@@ -24,6 +24,16 @@ void clap(Pose& p, float t, float how)
     to(p, ForeArmR, x(-1.30f) * z(in), how);
 }
 
+void brawl(Pose& p, float t, float how)
+{
+    // Left, right, wait: a swing takes a third of a second.
+    const float beat = std::fmod(t, 1.7f), l = std::exp(-40.0f * (beat - 0.35f) * (beat - 0.35f)), r = std::exp(-32.0f * (beat - 0.80f) * (beat - 0.80f));
+    to(p, UpperArmL, x(-0.75f - 0.70f * l) * z(0.10f), how);
+    to(p, UpperArmR, x(-0.70f - 0.75f * r) * z(-0.10f), how);
+    to(p, ForeArmL, x(-1.95f + 1.65f * l), how);
+    to(p, ForeArmR, x(-1.95f + 1.65f * r), how);
+}
+
 void cheer(Pose& p, float t, float how)
 {
     const float shake = 0.16f * std::sin(t * 11.0f);

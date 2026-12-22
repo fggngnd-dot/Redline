@@ -14,6 +14,7 @@ struct Scene {
     glm::vec3 eye{0.0f}, feet{0.0f};
     float hour = 18.0f, dt = 0.0f, walked = 0.0f; // metres walked so far
     bool aboard = false, running = false;
+    int room = -1; // rooms::Rooms::Which, when you're in one
     const Weather& weather;
     const Aboard& ship;
     const Trip& trip;
@@ -31,6 +32,7 @@ private:
     void streets(Sound& s, const Scene& n);
     void club(Sound& s, const Scene& n);
     void water(Sound& s, const Scene& n);
+    void indoors(Sound& s, const Scene& n);
     float m_step = 0.0f, m_flash = 0.0f, m_thunder = -1.0f, m_strike = 0.0f, m_look = 0.0f, m_roll = 0.0f;
     glm::vec3 m_rail{1e6f};
     uint32_t m_horn = 0;

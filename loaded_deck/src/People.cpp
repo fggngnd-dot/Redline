@@ -29,12 +29,12 @@ CharacterLook lookOf(Dress d, float& height)
     CharacterLook c;
     const bool lady = d == Dress::CroupierLady || d == Dress::LadyWine || d == Dress::LadyTeal || d == Dress::LadyIvory || d == Dress::OfficeLady || d == Dress::LadyCoat;
     const bool western = d == Dress::Barman || d == Dress::SuitGrey || d == Dress::SuitBrown || d == Dress::DinnerJacket || d == Dress::LadyTeal || d == Dress::Croupier || d == Dress::Guard;
-    const bool old = d == Dress::SuitOld || d == Dress::OldMan;
+    const bool old = d == Dress::SuitOld || d == Dress::OldMan || d == Dress::MatOld;
     c.body = lady ? std::vector<std::pair<std::string, float>>{{western ? "caucasian-female-young" : "asian-female-young", 1.0f}}
                   : old ? std::vector<std::pair<std::string, float>>{{"asian-male-young", 0.45f}, {"caucasian-male-old", 0.55f}}
                         : std::vector<std::pair<std::string, float>>{{western ? "caucasian-male-young" : "asian-male-young", 1.0f}};
     c.female = lady;
-    c.stubble = d == Dress::Labourer;
+    c.stubble = d == Dress::Labourer || d == Dress::MatWork || d == Dress::MatBare;
     c.skin = western ? glm::vec3(0.82f, 0.63f, 0.51f) : lady ? glm::vec3(0.87f, 0.70f, 0.56f) : glm::vec3(0.80f, 0.62f, 0.47f);
     c.hair = old ? glm::vec3(0.42f, 0.41f, 0.40f) : western && d != Dress::Croupier ? glm::vec3(0.26f, 0.17f, 0.10f) : glm::vec3(0.045f, 0.040f, 0.038f);
     c.hairLength = lady ? 0.45f : 0.0f; // set waves to the jaw; men short and oiled
@@ -73,6 +73,12 @@ CharacterLook lookOf(Dress d, float& height)
     case Dress::OfficeLady: coat({0.72f, 0.55f, 0.50f}, 0.95f); break;
     case Dress::LadyCoat: coat({0.55f, 0.11f, 0.12f}, 1.0f); break;
     case Dress::Student: suit({0.055f, 0.055f, 0.065f}); c.shirt = {0.06f, 0.06f, 0.07f}; break; // the high-collared black uniform
+    case Dress::MatBare: c.wearsJacket = false; c.pants = {0.10f, 0.10f, 0.11f}; break;
+    case Dress::MatShirt: c.wearsJacket = false; c.shirt = {0.30f, 0.23f, 0.17f}; c.pants = {0.30f, 0.29f, 0.27f}; break;
+    case Dress::MatWork: c.wearsJacket = false; c.shirt = {0.16f, 0.20f, 0.30f}; c.pants = {0.34f, 0.31f, 0.25f}; break;
+    case Dress::MatSuit: suit({0.12f, 0.13f, 0.17f}); break;
+    case Dress::MatGrey: suit({0.33f, 0.32f, 0.31f}); break;
+    case Dress::MatOld: suit({0.25f, 0.21f, 0.16f}); break;
     default: break;
     }
     // Real cloth where Redline's wardrobe has something close: a jacket cut
@@ -81,6 +87,14 @@ CharacterLook lookOf(Dress d, float& height)
         c.wardrobe = "teo";
         c.outfit = {"tee", "jeans", "trainers"};
         c.outfitTint = {c.shirt, glm::mix(glm::vec3(0.12f), c.pants, 0.5f), c.shoes};
+        if (d >= Dress::MatShirt) { // shoes stay at the step
+            c.outfit.pop_back();
+            c.outfitTint.pop_back();
+        }
+        if (d == Dress::MatBare) { // stripped to the waist, so nobody can say he hides dice
+            c.outfit = {"jeans"};
+            c.outfitTint = {glm::mix(glm::vec3(0.12f), c.pants, 0.5f)};
+        }
         if (c.wearsJacket) {
             c.outfit.push_back("bomber");
             c.outfitTint.push_back(glm::min(c.jacket * 2.2f, glm::vec3(1.0f)));
