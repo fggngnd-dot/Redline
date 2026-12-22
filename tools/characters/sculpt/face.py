@@ -89,8 +89,8 @@ def mouth(name, P):
     J = lower(P); x = np.abs(P[:, 0]); out = 1 - inside(P)
     lips = np.exp(-(((P[:, 1] + 64.5) / 13) ** 2)) * smooth(34 - x, 0, 14) * smooth(P[:, 2], 66, 80)
     if name == "mouth-closed":                                                                # the sculpt's lips stand a hair apart: this brings them together
-        d = P[:, 1] - lip_line(x); by = 0.47 * np.clip(1 - (x / 24.8) ** 6, 0, 1) * smooth(3.2 - np.abs(d), 0, 2.6) * smooth(P[:, 2], 70, 76) * (x < 26)
-        return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.04))[:, None] * [0, 1.0, 0]
+        d = P[:, 1] - lip_line(x); by = 0.95 * np.clip(1 - (x / 25.6) ** 8, 0, 1) * smooth(4.2 - np.abs(d), 0, 3.0) * smooth(P[:, 2], 70, 76) * (x < 26)
+        return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.22 * np.clip(1 - (x / 25.6) ** 8, 0, 1)))[:, None] * [0, 1.0, 0]
     if name == "mouth-open":                                                                 # the corners go half way: the lips draw an oval between them
         t = smooth(x, 3, 27) ** 1.5 * np.exp(-((P[:, 1] + 64.5) / 17) ** 2) * smooth(P[:, 2], 56, 76); J = J * (1 - t) + 0.46 * t * smooth(46 - x, 0, 20)
         return turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, 1.0, 0]
