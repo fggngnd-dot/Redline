@@ -94,6 +94,7 @@ private:
         int moving = -1; // index into Piece::moving
         redline::Bounds box;
         bool glass = false;
+        bool weave = false; // weave_...: an open mesh, seen through between its threads
     };
     // A piece in one variant.
     struct Entry {

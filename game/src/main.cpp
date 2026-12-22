@@ -439,6 +439,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
+//   --soft-colours             a gentler tone curve, to compare: strong colours keep all three channels
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --film-look F              film-style highlights 0..1 (0 = the old per-channel tone curve; default: the setting)
@@ -458,6 +459,8 @@ bool writeRadioDemo(const std::string& path)
 //   --indoor-key K             how bright rooms settle (default 0.24; the street at noon is 0.4)
 //   --furnish A,B:VARIANT      with --place-room: that home holds these catalogue pieces instead of its own
 //   --sit-on N                 with --furnish: Teo sits on the Nth piece (0 = the first)
+//   --furnish-file PATH        ... lay the home of --place-room out from this file (PlaceSystem::showLayout)
+//   --visit                    ... and start as Teo standing in it, instead of a camera
 //   --furniture-bench          show and hide the furniture by turns, log what it costs the GPU, then quit
 //   --furniture-shoot FOLDER   photograph each piece of --furniture-room from all round, log its GPU time, then quit
 //   --hidden                   no window on the screen (for pictures and tests)
@@ -709,6 +712,7 @@ struct Options {
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
+    bool softColours = false;          // --soft-colours
     float filmLook = -1.0f;            // --film-look F (0 old per-channel curve .. 1; below 0: the setting)
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
@@ -778,6 +782,8 @@ struct Options {
     float indoorKey = 0.24f;    // --indoor-key K
     std::vector<std::string> furnish; // --furnish A,B:VARIANT
     int sitOn = -1;                   // --sit-on N
+    std::string furnishFile;          // --furnish-file PATH (PlaceSystem::showLayout)
+    bool visit = false;               // --visit
     bool furnitureBench = false; // --furniture-bench
     std::string furnitureShoot; // --furniture-shoot FOLDER: photograph each piece there, then quit
     bool hiddenWindow = false;   // --hidden: no window on the screen (pictures, tests)
@@ -1119,6 +1125,8 @@ Options parseOptions(int argc, char** argv)
             o.autoExposure = false;
         } else if (!std::strcmp(argv[i], "--no-grade")) {
             o.grade = false;
+        } else if (!std::strcmp(argv[i], "--soft-colours")) {
+            o.softColours = true;
         } else if (!std::strcmp(argv[i], "--motion-blur") && i + 1 < argc) {
             o.motionBlur = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--film-look") && i + 1 < argc) {
@@ -1473,6 +1481,10 @@ Options parseOptions(int argc, char** argv)
             std::istringstream ids(argv[++i]);
             for (std::string id; std::getline(ids, id, ',');)
                 o.furnish.push_back(id);
+        } else if (!std::strcmp(argv[i], "--furnish-file") && i + 1 < argc) {
+            o.furnishFile = argv[++i];
+        } else if (!std::strcmp(argv[i], "--visit")) {
+            o.visit = true;
         } else if (!std::strcmp(argv[i], "--sit-on") && i + 1 < argc) {
             o.sitOn = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--furniture-bench")) {
@@ -4841,6 +4853,9 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.placeRoom >= 0 && opt.placeRoom < sandbox::kPlaceCount) {
         if (!opt.furnish.empty())
             places->showPieces(opt.placeRoom, opt.furnish);
+        glm::vec4 stand(0.0f);
+        if (!opt.furnishFile.empty())
+            stand = places->showLayout(opt.placeRoom, opt.furnishFile);
         if (opt.sitOn >= 0)
             places->showSeated(sim, opt.placeRoom, opt.sitOn);
         const redline::Bounds* best = nullptr;
@@ -4849,7 +4864,9 @@ int run(int argc, char** argv, bool timeTravel)
             if (!best || floor(r) > floor(*best))
                 best = &r;
         }
-        if (best) {
+        if (opt.visit && !opt.furnishFile.empty()) {
+            sim.spawnPlayer(glm::vec3(stand) + glm::vec3(0.0f, 0.05f, 0.0f), stand.w);
+        } else if (best) {
             flying = true;
             glm::vec3 lo = best->min, hi = best->max;
             if (!opt.furnish.empty()) // look into the room they were put in
@@ -9511,12 +9528,18 @@ int run(int argc, char** argv, bool timeTravel)
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
+            if (opt.softColours) { // to compare: strong colours keep all three channels
+                frameEnv.grade.contrast *= 0.866f;
+                frameEnv.grade.saturation *= 0.86f;
+                frameEnv.grade.sCurve *= 0.55f;
+                renderer.filmLook = 0.25f;
+            }
             if (!titleShot)
                 sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
             for (const auto& [at, file] : opt.screenshots) {
                 if (at == frame)
                     renderer.screenshotPath = file;
-                if (!opt.furnish.empty() && at >= frame && at < frame + 10)
+                if ((!opt.furnish.empty() || !opt.furnishFile.empty()) && at >= frame && at < frame + 10)
                     renderer.resetExposure = true; // a picture of the furniture: at its settled exposure
             }
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());

@@ -1090,6 +1090,68 @@ void PlaceSystem::showPieces(int place, const std::vector<std::string>& ids)
     }
 }
 
+glm::vec4 PlaceSystem::showLayout(int place, const std::string& file)
+{
+    if (place < 0 || place >= kPlaceCount || m_places[size_t(place)].design.floors.empty())
+        return glm::vec4(0.0f);
+    PlaceState& p = m_places[size_t(place)];
+    p.owned = true;
+    p.furniture.clear();
+    p.pieces.clear();
+    p.furnitureDirty = true;
+    const std::vector<FloorArea>& areas = p.design.floors;
+    for (size_t i = 0; i < areas.size(); ++i) {
+        std::ostringstream s;
+        s << "Floor area " << i << ": x " << areas[i].min.x << ".." << areas[i].max.x << " z " << areas[i].min.z << ".." << areas[i].max.z << " y " << areas[i].min.y << ".." << areas[i].max.y;
+        redline::log::info(s.str());
+    }
+    glm::vec4 stand{(areas[0].min.x + areas[0].max.x) * 0.5f, areas[0].min.y, (areas[0].min.z + areas[0].max.z) * 0.5f, 0.0f};
+    std::ifstream in(file);
+    if (!in)
+        redline::log::warn("No layout file " + file);
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream words(line);
+        std::string word, what;
+        size_t area = 0;
+        float x = 0.0f, z = 0.0f, degrees = 0.0f;
+        if (!(words >> word) || word[0] == '#')
+            continue;
+        const bool piece = word == "piece";
+        if (!(words >> area) || (piece && !(words >> what)) || !(words >> x >> z >> degrees) || area >= areas.size() || (!piece && word != "stand")) {
+            redline::log::warn("Layout: can't read \"" + line + "\"");
+            continue;
+        }
+        const FloorArea& a = areas[area];
+        const glm::vec3 at{(a.min.x + a.max.x) * 0.5f + x, a.min.y, (a.min.z + a.max.z) * 0.5f + z};
+        if (!piece) {
+            stand = glm::vec4(at, glm::radians(degrees));
+            continue;
+        }
+        const size_t colon = what.find(':');
+        const furniture::Piece* made = cataloguePiece(what.substr(0, colon));
+        if (!made) {
+            redline::log::warn("Layout: no piece called " + what);
+            continue;
+        }
+        HomePiece h;
+        h.id = made->id;
+        if (colon != std::string::npos)
+            h.variant = what.substr(colon + 1);
+        h.position = at;
+        h.yaw = glm::radians(degrees);
+        glm::vec3 lo, hi;
+        made->extent(lo, hi);
+        if (made->stands == furniture::Piece::Stands::Wall)
+            h.position.y += made->wallHeight;
+        else if (made->stands == furniture::Piece::Stands::Ceiling)
+            h.position.y = a.max.y - hi.y;
+        else if (made->stands == furniture::Piece::Stands::Top)
+            h.position.y = topAt(p, at.x, at.z, a.min.y);
+        p.pieces.push_back(h);
+    }
+    return stand;
+}
+
 void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput& in, const glm::vec3& me)
 {
     // Browse the shop's catalogue (pieces with a price).

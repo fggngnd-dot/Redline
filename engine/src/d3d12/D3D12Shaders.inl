@@ -3085,8 +3085,8 @@ LitOut LitPS(LitVSOut i)
         }
         if (indoors && i.mat != MAT_CARGLASS) {
             // Clear glass in a room: what is behind it, and the room on top of that. Darker glass lets less through.
-            float through = lerp(0.70, 0.95, saturate(luminance(albedo) * 1.15));
-            float shine = min(Fp * 1.8, 1.0) * lerp(0.5, 1.0, ao); // (its two faces; less of the room reaches under a table top)
+            float through = lerp(0.70, 0.97, saturate(luminance(albedo) * 1.15));
+            float shine = min(Fp * 1.5, 1.0) * lerp(0.5, 1.0, ao); // (its two faces; less of the room reaches under a table top)
             paneAlpha = 1.0 - through * (1.0 - shine);
             color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.3) * roomLight / max(paneAlpha, 0.02);
         }
@@ -3282,6 +3282,12 @@ float4 CompositeScene(FullscreenOut i)
                 float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
                 float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
                 float fade = edge * (1.0 - s / 40.0);
+                // A thing whose near side is all the screen has, met from behind (a stool's base under its seat): chrome
+                // shows the room instead of a wrong, hard-edged patch. A flat mirror keeps it: better its front than nothing.
+                if (inRoom) {
+                    float3 there = tSrc2.SampleLevel(sPoint, hitUV, 0).xyz;
+                    fade *= lerp(smoothstep(-0.15, 0.25, -dot(there, R)), 1.0, smoothstep(0.8, 0.88, weight));
+                }
                 float3 hitColor = tSrc0.SampleLevel(sLinear, hitUV, 0).rgb;
                 refl = lerp(refl, hitColor, fade);
                 break;

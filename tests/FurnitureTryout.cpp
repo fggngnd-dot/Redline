@@ -115,6 +115,7 @@ int main(int argc, char** argv)
         if (!wanted || (piece.moving.empty() && piece.seats.empty()))
             continue;
         ++pieces;
+        std::printf("  tried %s/%s\n", piece.group.c_str(), piece.id.c_str());
         glm::vec3 at = middle, lo, hi;
         piece.extent(lo, hi);
         at.y += piece.stands == Piece::Stands::Wall ? piece.wallHeight : piece.stands == Piece::Stands::Top ? 0.75f : 0.0f;

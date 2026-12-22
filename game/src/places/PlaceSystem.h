@@ -153,6 +153,9 @@ public:
     const furniture::Piece* cataloguePiece(const std::string& id) const;
     // For pictures: empties a home and stands these pieces ("id" or "id:variant") round its biggest room.
     void showPieces(int place, const std::vector<std::string>& ids);
+    // A home laid out by a file: `piece AREA ID[:VARIANT] X Z DEGREES`, metres from the middle of the place's floor
+    // area AREA, and `stand AREA X Z DEGREES`, where the player starts (returned with its angle; else the first area's middle).
+    glm::vec4 showLayout(int place, const std::string& file);
     // How high things stand at a point of a home's floor: a table's top, or the floor itself.
     // A chair that turns or rocks, a moment on. `push`: how hard its top is pushed round (radians/s^2).
     void moveChair(HomePiece& h, const furniture::Piece& piece, bool sat, float push, float dt) const;

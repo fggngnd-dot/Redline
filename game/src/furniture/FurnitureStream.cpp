@@ -208,14 +208,15 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     e->lods = has[1] && has[2] ? 3 : has[1] ? 2 : 1;
 
     // Everything fixed in one detail level is one mesh (one draw); moving parts and glass are their own.
-    auto partFor = [&](int lod, int moving, bool glass) -> PartMesh& {
+    auto partFor = [&](int lod, int moving, bool glass, bool weave) -> PartMesh& {
         for (PartMesh& p : e->parts)
-            if (p.lod == lod && p.moving == moving && p.glass == glass)
+            if (p.lod == lod && p.moving == moving && p.glass == glass && p.weave == weave)
                 return p;
         PartMesh& p = e->parts.emplace_back();
         p.lod = lod;
         p.moving = moving;
         p.glass = glass;
+        p.weave = weave;
         return p;
     };
     for (size_t i = 0; i < names.size(); ++i) {
@@ -246,7 +247,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
                 if (glass)
                     v.layer = -1.0f;
             }
-        PartMesh& to = partFor(role.lod, moving, glass);
+        PartMesh& to = partFor(role.lod, moving, glass, role.base.starts_with("weave_"));
         const auto base = uint32_t(to.data.vertices.size());
         to.data.vertices.insert(to.data.vertices.end(), m.vertices.begin(), m.vertices.end());
         for (uint32_t x : m.indices)
@@ -526,6 +527,8 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
             const float on = at.open && size_t(p.moving) < at.open->size() ? (*at.open)[size_t(p.moving)] : 0.0f;
             mi.params = {2.4f * on, 0.0f, 0.0f, 4194304.0f};
         }
+        if (p.weave)
+            mi.fade = 0.62f; // about two threads for every gap
         if (p.glass) {
             mi.params.w = 32.0f; // see-through
         } else if (p.lod >= 0) {

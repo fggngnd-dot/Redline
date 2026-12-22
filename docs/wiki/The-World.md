@@ -45,6 +45,9 @@ colours, bridges, river walls and a lakeshore.
 - **Buildings** are true-scale and detailed close up (fire escapes, cornices, shop interiors, roofs
   with water tanks), with the distance drawn from skyline tiles. Some have walkable floors and lifts
   (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
+- **Furnishing a home.** The home shop also sells hand-built furniture from `assets/furniture/`: pick a colour or finish, place
+  it, and it is saved with the home. E works the door, drawer, tap, lamp or television you look at, or sits you down.
+  Cushions give, desk chairs turn, rocking chairs rock, cinema seats tip up. How a piece is made: `docs/FURNITURE.md`.
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
