@@ -843,8 +843,7 @@ void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
         const float t = std::clamp((want - len[j]) / std::max(1e-4f, len[j + 1] - len[j]), 0.0f, 1.0f);
         const glm::vec2 p = glm::mix(line[j], line[j + 1], t);
         const glm::vec2 tan = glm::normalize(line[j + 1] - line[j]);
-        const glm::vec2 out{std::abs(p.x) < 1e-3f ? 0.0f : tan.y, -tan.x}; // in the arch's plane, away from its middle
-        const glm::vec2 outN = glm::dot(out, glm::vec2(p.x, p.y - 100.0f)) < 0.0f ? -out : out;
+        const glm::vec2 outN{-tan.y, tan.x}; // in the arch's plane, away from its middle (the same way all along)
         const float side = glm::mix(16.5f, 5.2f, glm::clamp(p.y / 192.0f, 0.0f, 1.0f));
         // Equilateral: one corner out of the arch's plane each way (south and north), the third
         // pointing away from the arch's middle, so each leg shows a flat face inside.
@@ -867,6 +866,73 @@ void riverArch(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
     }
 }
 
+// St. Lose's old courthouse: a Greek Revival cross of four wings round a rotunda, cream-painted
+// walls, a six-column portico at the end of each wing, and over the middle a drum ringed with
+// columns under a dark iron dome and a lantern, 58 m to the top (after the Old Courthouse in
+// St. Louis, 1839-1862: nps.gov/jeff, its dome raised in the 1860s; our own model).
+void oldCourthouse(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    lawn(mb, l.min + glm::vec2(3.0f), l.max - glm::vec2(3.0f), k + 0.02f);
+    const glm::vec3 cream{1.35f, 1.28f, 1.1f}, iron{0.16f, 0.21f, 0.2f}, roof{0.33f, 0.35f, 0.36f};
+    const float wing = 23.0f, half = 9.0f, wallTop = k + 17.0f;
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - wing, k, c.y - half}, {c.x + wing, wallTop, c.y + half}, cream, Material::Facade);
+    mb.box({c.x - half, k, c.y - wing}, {c.x + half, wallTop, c.y + wing}, cream, Material::Facade);
+    mb.box({c.x - 12.0f, k, c.y - 12.0f}, {c.x + 12.0f, wallTop + 1.0f, c.y + 12.0f}, cream, Material::Facade);
+    mb.box({c.x - wing - 0.5f, wallTop, c.y - half - 0.5f}, {c.x + wing + 0.5f, wallTop + 1.2f, c.y + half + 0.5f}, cream * 1.05f, Material::Plain);
+    mb.box({c.x - half - 0.5f, wallTop, c.y - wing - 0.5f}, {c.x + half + 0.5f, wallTop + 1.2f, c.y + wing + 0.5f}, cream * 1.05f, Material::Plain);
+    mb.texture = -1;
+    // Low pitched roofs on the wings, a portico of six columns and a pediment at each end.
+    const glm::vec3 dirs[4] = {kNorth, kSouth, kEast, kWest};
+    for (const glm::vec3& d : dirs) {
+        const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
+        const glm::vec3 end = glm::vec3(c.x, wallTop + 1.2f, c.y) + d * wing;
+        pediment(mb, end - r * (half + 0.5f), end + r * (half + 0.5f), 4.0f, wing - 12.0f, d, roof);
+        const glm::vec3 porch = glm::vec3(c.x, k, c.y) + d * (wing + 5.0f);
+        mb.texture = surfaces().limestone;
+        mb.box(glm::min(porch - r * (half + 1.0f) - d * 5.0f, porch + r * (half + 1.0f) + d * 1.0f) + glm::vec3(0, 0, 0),
+               glm::max(porch - r * (half + 1.0f) - d * 5.0f, porch + r * (half + 1.0f) + d * 1.0f) + glm::vec3(0, 1.2f, 0), cream, Material::Plain);
+        mb.texture = -1;
+        for (int i = 0; i < 6; ++i)
+            column(mb, porch + glm::vec3(0, 1.2f, 0) + r * (-half + 1.2f + float(i) * (2.0f * half - 2.4f) / 5.0f), 0.75f, wallTop - k - 1.2f, cream, far);
+        const glm::vec3 top = porch + glm::vec3(0, wallTop - k, 0);
+        mb.box(glm::min(top - r * (half + 0.6f) - d * 5.0f, top + r * (half + 0.6f) + d * 0.8f),
+               glm::max(top - r * (half + 0.6f) - d * 5.0f, top + r * (half + 0.6f) + d * 0.8f) + glm::vec3(0, 1.2f, 0), cream, Material::Plain);
+        pediment(mb, top + glm::vec3(0, 1.2f, 0) - r * (half + 0.6f) + d * 0.8f, top + glm::vec3(0, 1.2f, 0) + r * (half + 0.6f) + d * 0.8f, 4.0f,
+                 5.8f, d, cream);
+        if (!far)
+            for (int i = -1; i <= 1; ++i)
+                for (int f = 0; f < 2; ++f) { // tall windows either side of each wing
+                    for (float sd : {-1.0f, 1.0f}) {
+                        const glm::vec3 p = glm::vec3(c.x, k + 2.5f + float(f) * 7.0f, c.y) + d * (15.0f + float(i) * 3.2f) + r * sd * (half + 0.03f);
+                        const glm::vec3 o = r * sd;
+                        glm::vec3 q[4] = {p - d * 0.8f, p + d * 0.8f, p + d * 0.8f + glm::vec3(0, 4.5f, 0), p - d * 0.8f + glm::vec3(0, 4.5f, 0)};
+                        if (glm::dot(glm::cross(q[1] - q[0], q[2] - q[0]), o) < 0.0f)
+                            std::swap(q[1], q[3]);
+                        mb.quad(q[0], q[1], q[2], q[3], {0.06f, 0.07f, 0.08f}, Material::Glass);
+                    }
+                }
+    }
+    // The drum, its ring of columns, the dome and the lantern.
+    const glm::vec3 base{c.x, wallTop + 1.0f, c.y};
+    mb.texture = surfaces().limestone;
+    mb.cylinder(base, 10.5f, 13.0f, cream, Material::Facade, far ? 12 : 32);
+    mb.texture = -1;
+    for (int i = 0; i < (far ? 8 : 20); ++i) {
+        const float a = float(i) / float(far ? 8 : 20) * 2.0f * kPi;
+        column(mb, base + glm::vec3(std::cos(a) * 11.6f, 0.0f, std::sin(a) * 11.6f), 0.5f, 12.0f, cream, far);
+    }
+    mb.cylinder(base + glm::vec3(0, 12.0f, 0), 12.4f, 1.6f, cream, Material::Plain, far ? 12 : 32);
+    mb.cylinder(base + glm::vec3(0, 13.6f, 0), 10.8f, 3.0f, iron, Material::Metal, far ? 12 : 32);
+    mb.ellipsoid(base + glm::vec3(0, 16.6f, 0), {10.8f, 13.0f, 10.8f}, iron, Material::Metal, far ? 12 : 32, far ? 8 : 18);
+    const glm::vec3 lantern = base + glm::vec3(0, 29.4f, 0);
+    mb.cylinder(lantern, 2.6f, 5.0f, cream, Material::Plain, 12);
+    mb.ellipsoid(lantern + glm::vec3(0, 5.0f, 0), {2.8f, 2.4f, 2.8f}, iron, Material::Metal, 12, 8);
+    mb.cylinder(lantern + glm::vec3(0, 7.2f, 0), 0.15f, 2.0f, {0.8f, 0.65f, 0.25f}, Material::Metal, 6);
+}
+
 void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, bool far)
 {
     const float k = w.settings().kerbHeight;
@@ -887,6 +953,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     case LandmarkId::ShoulderField: shoulderField(mb, l, k, far); break;
     case LandmarkId::KaskawPoint: nuclear::buildPlant(mb, w, l, far); break;
     case LandmarkId::RiverArch: riverArch(mb, w, l, k, far); break;
+    case LandmarkId::OldCourthouse: oldCourthouse(mb, l, k, far); break;
     default: break;
     }
     mb.texture = -1;

@@ -169,6 +169,13 @@ void World::foundState()
             p.name = "The River Arch";
             p.centre = at + glm::vec2(-d.y, d.x) * (river->halfWidth + 95.0f);
             claimLandmark(p, {200.0f, 50.0f});
+            // The old courthouse up the hill from it, on the same axis (as in St. Louis, where the
+            // arch frames the Old Courthouse's dome from the river).
+            LandmarkPlacement ch;
+            ch.id = LandmarkId::OldCourthouse;
+            ch.name = "The Old Courthouse";
+            ch.centre = p.centre + glm::vec2(-d.y, d.x) * 240.0f;
+            claimLandmark(ch, {60.0f, 60.0f});
             break;
         }
     }

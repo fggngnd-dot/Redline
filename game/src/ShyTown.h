@@ -50,6 +50,7 @@ enum class LandmarkId {
     KaskawPoint,         // the nuclear plant: twin cooling towers, two domes, and Unit 0 (nuclear/Plant.h)
     MarinaPity,          // the Corncobs: two spiral parking towers on the river (buildings/MarinaPity.h)
     RiverArch,           // Misery: St. Lose's stainless steel arch on the levee (not in Kaskaw's list)
+    OldCourthouse,       // Misery: St. Lose's domed old courthouse on the arch's axis
     Count
 };
 
