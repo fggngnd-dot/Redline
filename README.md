@@ -103,10 +103,11 @@ Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, softw
 ### Playing
 
 <table>
-<tr><td width="50%"><img src="docs/screenshots/latest/map-city.jpg" alt="The full map over Shy Town"><br><sub>The full map over Shy Town</sub></td><td width="50%"><img src="docs/screenshots/latest/menu-main.jpg" alt="The main menu over Shy Town at dusk"><br><sub>The main menu over Shy Town at dusk</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/police-station.jpg" alt="The 1st District police station"><br><sub>The 1st District police station</sub></td><td width="50%"><img src="docs/screenshots/latest/phone-texts.jpg" alt="Texting on Teo's phone"><br><sub>Texting on Teo's phone</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/gear-wheel.jpg" alt="Teo's equipment: binoculars, flashlight, masks, break-in tools and more"><br><sub>Teo's equipment: binoculars, flashlight, masks, break-in tools and more</sub></td><td width="50%"><img src="docs/screenshots/latest/gear-binoculars.jpg" alt="Through Teo's binoculars: rangefinder, heading, tagging"><br><sub>Through Teo's binoculars: rangefinder, heading, tagging</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/metal-detector.jpg" alt="Sweeping a Lake Kaskaw beach with the metal detector"><br><sub>Sweeping a Lake Kaskaw beach with the metal detector</sub></td><td width="50%"><img src="docs/screenshots/latest/vehicle-menu.jpg" alt="The vehicle menu at night: switches across the top, the world slowed and blurred behind"><br><sub>The vehicle menu at night: switches across the top, the world slowed and blurred behind</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/map-city.jpg" alt="The full map over Shy Town"><br><sub>The full map over Shy Town</sub></td><td width="50%"><img src="docs/screenshots/latest/map-3d.jpg" alt="The pause map in 3D: every building rises at its real height"><br><sub>The pause map in 3D: every building rises at its real height</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/menu-main.jpg" alt="The main menu over Shy Town at dusk"><br><sub>The main menu over Shy Town at dusk</sub></td><td width="50%"><img src="docs/screenshots/latest/police-station.jpg" alt="The 1st District police station"><br><sub>The 1st District police station</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/phone-texts.jpg" alt="Texting on Teo's phone"><br><sub>Texting on Teo's phone</sub></td><td width="50%"><img src="docs/screenshots/latest/gear-wheel.jpg" alt="Teo's equipment: binoculars, flashlight, masks, break-in tools and more"><br><sub>Teo's equipment: binoculars, flashlight, masks, break-in tools and more</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/gear-binoculars.jpg" alt="Through Teo's binoculars: rangefinder, heading, tagging"><br><sub>Through Teo's binoculars: rangefinder, heading, tagging</sub></td><td width="50%"><img src="docs/screenshots/latest/metal-detector.jpg" alt="Sweeping a Lake Kaskaw beach with the metal detector"><br><sub>Sweeping a Lake Kaskaw beach with the metal detector</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/vehicle-menu.jpg" alt="The vehicle menu at night: switches across the top, the world slowed and blurred behind"><br><sub>The vehicle menu at night: switches across the top, the world slowed and blurred behind</sub></td></tr>
 </table>
 
 ### Side activities
@@ -1026,6 +1027,13 @@ outside where you start. **T** at the wheel opens the keypad (type a date, Enter
 primes it), and at 100 mph it goes. **X** lifts it off its wheels to hover and
 fly (Space up, Ctrl down). Out of the car, hold **T** by a bin or dumpster to
 take trash and by the car's fuel lid to load it.
+
+What you do in one year is there in every later one. On the public square in
+1955, hold **T** at the boot shop's door to shut off its sparking neon sign, or
+by the crate of free oak seedlings to take one and plant it; knock a building
+down and it is a parking lot from then on. **N** (on foot) takes out the
+newspaper you left home with, which rewrites itself as you go. Racks on the
+square sell the day's own paper.
 
 To get updates later: in Command Prompt, `cd Redline` then `git pull`, and
 press Ctrl+F5 again in Visual Studio.
