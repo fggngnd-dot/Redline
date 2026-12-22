@@ -7,3 +7,5 @@ time-panel | The time panel: destination, present and last departure, a keypad, 
 springfield-1955 | Springfield, Missouri in 1955: a cottage in the local sandstone, known as giraffe rock | --start-date 061519551000 --nopeople --fly-at 0 --camera 255.6 2.2 -2815.5 0 2 | time
 springfield-square | Springfield's square today: Heer's, the Landers Building and the plaza of 1970 | --start-date 061520241000 --nopeople --fly-at 0 --camera 9 7 9 -45 14 | time
 springfield-electric | The Electric Theater's neon on a night in 1955 | --start-date 061519551000 --nopeople --fly-at 0 --time 3 --no-lens --camera 27 2.4 -8 28 -3 | time
+springfield-phone-booth | A phone booth, an olive green mailbox and the four-way signal, Springfield in 1955 | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera 85.6 1.6 -4.0 149 3 | time
+springfield-stop-signs | Stop signs turned from yellow to red in 1954, and in 1955 a few old ones are still up | --start-date 061519551000 --nopeople --notraffic --fly-at 0 --camera -1.4 1.9 599.2 153 0 | time

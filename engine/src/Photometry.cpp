@@ -79,6 +79,7 @@ const FixtureInfo& fixtureInfo(Fixture f)
         put(Fixture::LowPressureSodium90W, "90 W low-pressure sodium", 10500.0f, {0.573f, 0.426f}, 1800.0f, 112.0f);
         put(Fixture::Incandescent60W, "60 W incandescent bulb", 800.0f, bb(2700.0f), 2700.0f, 60.0f);
         put(Fixture::FluorescentT8, "4 ft T8 fluorescent, cool white", 2600.0f, {0.373f, 0.385f}, 4100.0f, 32.0f);
+        put(Fixture::IncandescentPostTop, "4,000 lm incandescent in an opal globe", 3200.0f, bb(2800.0f), 2800.0f, 250.0f);
         return t;
     }();
     return kTable[size_t(std::clamp(int(f), 0, int(Fixture::Count) - 1))];

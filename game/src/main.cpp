@@ -2140,6 +2140,20 @@ int run(int argc, char** argv, bool timeTravel)
     for (int k = 0; k < int(sandbox::StreetPropKind::Count); ++k)
         streetPropFarMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::streetPropSimpleMesh(sandbox::StreetPropKind(k))));
     streetPropData = {};
+    // Springfield's past has its own (springfield/StreetDressing): set again whenever the year's town changes.
+    std::array<std::unique_ptr<redline::Mesh>, size_t(sandbox::StreetPropKind::Count)> periodPropMeshes, periodPropFarMeshes;
+    auto dressStreets = [&](const sandbox::World& w) {
+        for (int k = 0; k < int(sandbox::StreetPropKind::Count); ++k) {
+            redline::MeshData data;
+            const auto kind = sandbox::StreetPropKind(k);
+            periodPropMeshes[size_t(k)] = sandbox::streetPropMeshFor(w, kind, true, data) ? std::make_unique<redline::Mesh>(data) : nullptr;
+            periodPropFarMeshes[size_t(k)] = sandbox::streetPropMeshFor(w, kind, false, data) ? std::make_unique<redline::Mesh>(data) : nullptr;
+        }
+    };
+    auto streetPropMesh = [&](sandbox::StreetPropKind kind, bool near) -> const redline::Mesh* {
+        const auto& own = near ? periodPropMeshes : periodPropFarMeshes;
+        return own[size_t(kind)] ? own[size_t(kind)].get() : (near ? streetPropMeshes : streetPropFarMeshes)[size_t(kind)].get();
+    };
     // Street furniture of the blocks near the camera, worked out once per block.
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
     struct BlockExtras {
@@ -2371,12 +2385,17 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.licence)
         sim.hunting().giveLicence();
     // Traffic lights: the pole, and its lamps lit red, amber or green.
-    auto trafficLightPole = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightPole(*world.world));
-    const glm::vec3 trafficGlowPoint = sandbox::trafficLightGlowPoint(*world.world);
-    std::unique_ptr<redline::Mesh> trafficLightLamps[3];
-    for (int i = 0; i < 3; ++i)
-        trafficLightLamps[i] = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightLamps(
-            *world.world, i == 0 ? sandbox::Signal::Red : i == 1 ? sandbox::Signal::Yellow : sandbox::Signal::Green));
+    std::unique_ptr<redline::Mesh> trafficLightPole, trafficLightLamps[3];
+    glm::vec3 trafficGlowPoint(0.0f);
+    auto hangSignals = [&](const sandbox::World& w) {
+        trafficLightPole = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightPole(w));
+        trafficGlowPoint = sandbox::trafficLightGlowPoint(w);
+        for (int i = 0; i < 3; ++i)
+            trafficLightLamps[i] = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightLamps(
+                w, i == 0 ? sandbox::Signal::Red : i == 1 ? sandbox::Signal::Yellow : sandbox::Signal::Green));
+    };
+    hangSignals(*world.world);
+    dressStreets(*world.world);
     std::vector<sandbox::TrafficLightPlacement> trafficLights;
     std::string policeMessage;
     float policeMessageTime = 0.0f;
@@ -3258,6 +3277,8 @@ int run(int argc, char** argv, bool timeTravel)
             rocks.clear();
             clutter.clear();
             streetPropCache.clear();
+            dressStreets(*world.world);
+            hangSignals(*world.world);
         }
         if (newCity || newLeaves)
             streamer.reset(chunkGenerator(world.world));
@@ -8539,12 +8560,21 @@ int run(int argc, char** argv, bool timeTravel)
                             if (glm::dot(lamp.color, lamp.color) > 1e-4f)
                                 renderer.localLights.push_back(lamp);
                         }
+                        if (p.kind == sandbox::StreetPropKind::Payphone && night && periodPropMeshes[size_t(p.kind)] && glm::dot(d, d) < 90.0f * 90.0f) {
+                            // The tube in the ceiling of the glass booth, and its pool on the sidewalk.
+                            redline::LocalLight tube;
+                            tube.position = p.position + glm::vec3(0.0f, 1.8f, 0.0f);
+                            tube.radius = 5.0f;
+                            tube.color = redline::photometry::fixtureColor(redline::photometry::Fixture::FluorescentT8) * 0.35f *
+                                         sim.grid().power({p.position.x, p.position.z});
+                            renderer.localLights.push_back(tube);
+                        }
                         const float detail = sandbox::streetPropDetailDistance(p.kind);
                         const bool near = glm::dot(d, d) < detail * detail;
-                        instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position,
+                        instances.push_back({streetPropMesh(p.kind, near), rot, p.position,
                                              glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
                         if (near)
-                            instances.back().shadowMesh = streetPropFarMeshes[size_t(p.kind)].get(); // far cascades: the simple one
+                            instances.back().shadowMesh = streetPropMesh(p.kind, false); // far cascades: the simple one
                     }
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
@@ -8557,10 +8587,10 @@ int run(int argc, char** argv, bool timeTravel)
                     continue;
                 const float detail = sandbox::streetPropDetailDistance(k.prop.kind);
                 const bool near = glm::dot(d, d) < detail * detail;
-                instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(k.prop.kind)].get(), glm::mat3_cast(k.rotation),
+                instances.push_back({streetPropMesh(k.prop.kind, near), glm::mat3_cast(k.rotation),
                                      k.position, glm::vec4(0.0f)});
                 if (near)
-                    instances.back().shadowMesh = streetPropFarMeshes[size_t(k.prop.kind)].get();
+                    instances.back().shadowMesh = streetPropMesh(k.prop.kind, false);
             }
             // Ironback Outdoor's shop floor sounds and lights like an indoor room.
             const redline::Bounds storeRoom = sandbox::wild::wildCountry(w).storeRoom();

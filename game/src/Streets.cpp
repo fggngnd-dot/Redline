@@ -1,4 +1,5 @@
 #include "Streets.h"
+#include "springfield/StreetDressing.h"
 #include "GroundMeshes.h"
 #include "Random.h"
 
@@ -88,6 +89,8 @@ bool hasSignals(const World& w, int lx, int lz)
 {
     if (w.intersectionKind(lx, lz) != RoadKind::Street || armCount(w, lx, lz) < 3)
         return false;
+    if (w.springfield() && !springfield::signalsInYear(w.settings().year))
+        return false; // not invented yet
     // City junctions (a built-up block on a corner, busy enough) get lights;
     // quiet suburban corners are all-way stops.
     const glm::vec2 c = junctionCentre(w, lx, lz);

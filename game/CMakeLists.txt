@@ -116,6 +116,8 @@ add_library(RedlineGame STATIC
     src/springfield/Houses.cpp
     src/springfield/Square.cpp
     src/springfield/Square.h
+    src/springfield/StreetDressing.cpp
+    src/springfield/StreetDressing.h
     src/springfield/Houses.h
     src/springfield/HouseSurfaces.cpp
     src/springfield/HouseSurfaces.h

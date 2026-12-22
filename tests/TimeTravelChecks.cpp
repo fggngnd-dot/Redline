@@ -15,9 +15,11 @@
 #include "ShyTown.h"
 #include "Simulation.h"
 #include "StreetProps.h"
+#include "Streets.h"
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "springfield/Square.h"
+#include "springfield/StreetDressing.h"
 #include "springfield/Springfield.h"
 #include "story/StoryState.h"
 #include "timetravel/TimeTravelGame.h"
@@ -568,6 +570,97 @@ void springfieldMap()
     check(named[size_t(std::find(years.begin(), years.end(), 1953) - years.begin())][31] == 0 && named.back()[31] == 4, "cars on its corners in 1955, the plaza since 1970");
 }
 
+// The street furniture, the stop signs, the signals of each version of the town.
+void streetChecks()
+{
+    using K = StreetPropKind;
+    const int c = 100;
+    auto count = [&](int year) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(year)));
+        std::array<int, size_t(K::Count)> n{};
+        for (int z = c - 8; z < c + 8; ++z)
+            for (int x = c - 8; x < c + 8; ++x) {
+                std::vector<StreetProp> props;
+                streetPropsForBlock(w, x, z, props);
+                for (const StreetProp& p : props)
+                    ++n[size_t(p.kind)];
+            }
+        return n;
+    };
+    const auto fifties = count(1955), teens = count(1915), thirties = count(1935), now = count(2026);
+    auto of = [](const auto& n, K k) { return n[size_t(k)]; };
+    check(of(fifties, K::ParkingMeter) > 20 && of(fifties, K::Payphone) > 5 && of(fifties, K::Mailbox) > 5, "1955 has meters, phone booths and mailboxes",
+          of(fifties, K::ParkingMeter));
+    check(of(fifties, K::BikeRack) + of(fifties, K::Newsboxes) + of(fifties, K::Dumpster) + of(fifties, K::UtilityBox) == 0,
+          "and nothing from later on its sidewalks");
+    check(of(teens, K::ParkingMeter) + of(teens, K::Payphone) + of(teens, K::StopSign) + of(teens, K::StopSignYellow) == 0,
+          "1915 has none of them, nor stop signs");
+    check(of(now, K::StopSignYellow) == 0 && of(now, K::BikeRack) > 0 && of(now, K::Newsboxes) > 0, "today has today's street furniture");
+    check(of(now, K::Lamp) == of(fifties, K::Lamp), "the lamps stand where they always have", of(now, K::Lamp));
+
+    // Every stop sign stands on the right of a driver coming up to a junction without signals.
+    int red[2] = {}, yellow[2] = {}, wrong = 0;
+    for (int k = 0; k < 2; ++k) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(k == 0 ? 1935 : 1955)));
+        for (int z = c - 20; z < c + 20; ++z)
+            for (int x = c - 20; x < c + 20; ++x) {
+                std::vector<StreetProp> props;
+                streetPropsForBlock(w, x, z, props);
+                for (const StreetProp& p : props) {
+                    if (p.kind != K::StopSign && p.kind != K::StopSignYellow)
+                        continue;
+                    ++(p.kind == K::StopSign ? red : yellow)[k];
+                    const glm::vec2 at(p.position.x, p.position.z), travel(-std::sin(p.yaw), -std::cos(p.yaw)), onRight(-travel.y, travel.x);
+                    int lx = x, lz = z;
+                    float best = 1e9f;
+                    for (int j = 0; j < 4; ++j) {
+                        const float d = glm::length(streets::junctionCentre(w, x + j % 2, z + j / 2) - at);
+                        if (d < best) {
+                            best = d;
+                            lx = x + j % 2;
+                            lz = z + j / 2;
+                        }
+                    }
+                    const glm::vec2 to = streets::junctionCentre(w, lx, lz) - at;
+                    wrong += streets::hasSignals(w, lx, lz) || glm::dot(to, travel) < 5.0f || glm::dot(to, onRight) > -5.0f || best > 20.0f;
+                }
+            }
+    }
+    check(red[0] == 0 && yellow[0] > 100, "1935's stop signs are yellow", yellow[0]);
+    check(yellow[1] > 0 && red[1] > yellow[1], "1955's are mostly red, with some yellow ones left", red[1]);
+    check(wrong == 0, "each stop sign is on the driver's right, before a junction without signals", wrong);
+    int signals[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        const World w(WorldSettings::springfield(1987, worldEpoch(k == 0 ? 1915 : 1955)));
+        for (int z = c - 8; z <= c + 8; ++z)
+            for (int x = c - 8; x <= c + 8; ++x)
+                signals[k] += streets::hasSignals(w, x, z);
+    }
+    check(signals[0] == 0 && signals[1] > 5, "traffic signals in 1955, none in 1915", signals[1]);
+
+    // Every period model builds, stands on the ground and is a sensible size; the crime game asks for none.
+    int models = 0, bad = 0, borrowed = 0;
+    for (int year : springfield::changeYears())
+        for (int k = 0; k < int(K::Count); ++k)
+            for (bool detail : {true, false}) {
+                redline::MeshData mesh;
+                if (!springfield::periodStreetProp(K(k), worldEpoch(year), detail, mesh))
+                    continue;
+                ++models;
+                const glm::vec3 lo = mesh.bounds.min, hi = mesh.bounds.max;
+                bad += mesh.indices.empty() || std::abs(lo.y) > 0.05f || hi.y < 0.4f || hi.y > 4.0f || hi.x - lo.x > 2.5f || hi.z - lo.z > 1.2f;
+                for (const redline::Vertex& v : mesh.vertices)
+                    bad += !(std::abs(glm::length(v.normal) - 1.0f) < 0.01f);
+            }
+    const World island{WorldSettings{}};
+    for (int k = 0; k < int(K::Count); ++k) {
+        redline::MeshData mesh;
+        borrowed += streetPropMeshFor(island, K(k), true, mesh);
+    }
+    check(models > 60 && bad == 0, "the period models are whole", models);
+    check(borrowed == 0, "the crime game keeps its own");
+}
+
 } // namespace
 
 int main()
@@ -579,6 +672,7 @@ int main()
     coils();
     cities();
     springfieldMap();
+    streetChecks();
     there();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
