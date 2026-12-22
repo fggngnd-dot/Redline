@@ -8956,6 +8956,7 @@ int run(int argc, char** argv)
                     seasons.fixedMonth = settings.seasonMonth + 1;
                 }
                 wx.setDayOfYear(seasons.dayOfYear(sim.body().clock()));
+                sim.hunting().setCalendarDay(wx.dayOfYear()); // the HUD's date is the season's (and an era's)
                 if (stormPending) {
                     stormPending = false;
                     const glm::vec3 f = sim.player().feet();
