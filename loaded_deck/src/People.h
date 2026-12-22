@@ -18,6 +18,7 @@ enum class Dress {
     Croupier, CroupierLady, Barman, Guard,            // the house
     SuitGrey, SuitNavy, SuitBrown, SuitOld, DinnerJacket, LadyWine, LadyTeal, LadyIvory, // its guests
     Salaryman, SalarymanCoat, Officer, Labourer, OldMan, OfficeLady, LadyCoat, Student,  // ashore
+    MatShirt, MatWork, MatSuit, MatGrey, MatOld, MatBare, // on rush mats, so without their shoes
     Count
 };
 enum class Stance { Move, Deal, Sit, Talk, Serve };

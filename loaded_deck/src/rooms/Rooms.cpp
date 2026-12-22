@@ -138,7 +138,7 @@ glm::mat3 Swing::turn() const
 
 // --- Doors ---
 
-Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, const glm::vec3& lenderDoor, const glm::vec3& lenderOut, uint64_t seed) : m_people(people)
+Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, const glm::vec3& lenderDoor, const glm::vec3& lenderOut, uint64_t seed) : m_kit(kit), m_people(people)
 {
     m_doors[Cards] = {lenderDoor, lenderOut};
     // The den: whichever face of a railway pier near the arches has pavement in front of it.
@@ -177,8 +177,7 @@ Rooms::Rooms(const Kit& kit, const People& people, const tokyo::City& city, cons
     if (best > 1e8f)
         redline::log::error("The dice den has no pier to be in");
 
-    m_rooms[Den] = makeDiceDen(kit, seed);
-    m_rooms[Cards] = makeCardRoom(kit, seed);
+    restart(seed);
     for (int i = 0; i < 2; ++i) {
         redline::MeshBuilder b;
         m_rooms[i]->solid(b);
@@ -264,6 +263,16 @@ bool Rooms::use(const glm::vec3& feet, const redline::Window& w, Night& night)
 }
 
 // --- Inside ---
+
+void Rooms::restart(uint64_t seed)
+{
+    m_rooms[Den] = makeDiceDen(m_kit, seed);
+    m_rooms[Cards] = makeCardRoom(m_kit, seed);
+    m_purse = {};
+    m_in = -1;
+    m_sitting = m_leaving = false;
+    m_dark = 0.0f;
+}
 
 void Rooms::enter(Which w)
 {

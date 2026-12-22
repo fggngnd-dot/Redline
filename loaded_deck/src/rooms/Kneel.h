@@ -13,7 +13,6 @@ struct Kneeler {
     glm::vec3 hand[2]{};     // left, right: where it goes, in the stage's frame
     float reach[2]{};        // 0: resting on the thigh .. 1: at hand[]
 };
-// Needs Person::act (the club's gestures). Without it they are drawn sitting low instead.
 void drawKneeling(const People& people, const Stage& s, const Kneeler& k, const glm::vec3& eye, float seconds);
 
 } // namespace deck::rooms

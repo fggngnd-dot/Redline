@@ -37,6 +37,8 @@ public:
     // The den's own front, seen from the street.
     void drawDoors(const glm::vec3& eye, float hour, float seconds, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights, std::vector<glm::vec4>& bones) const;
 
+    void restart(uint64_t seed); // another night: back in the street, new hands
+
     // For pictures.
     void enter(Which w);
     void stand(const glm::vec3& feet, float yaw, float pitch); // in the room's frame
@@ -49,6 +51,7 @@ private:
     bool atWayOut() const;
     void buildFront();
 
+    const Kit& m_kit;
     const People& m_people;
     Door m_doors[2];
     std::unique_ptr<Room> m_rooms[2];

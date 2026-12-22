@@ -111,25 +111,14 @@ void kneelAct(HumanoidPose& p, float t, float)
     }
 }
 
-template <class P>
-bool act(P& p)
-{
-    if constexpr (requires { p.act; }) {
-        p.act = &kneelAct;
-        p.how = 1.0f;
-        return true;
-    } else
-        return false;
-}
 } // namespace
 
 void drawKneeling(const People& people, const Stage& s, const Kneeler& k, const glm::vec3& eye, float seconds)
 {
     Person p = k.person;
-    p.stance = Stance::Sit;
-    p.seat = 0.15f;
-    if (act(p))
-        p.stance = Stance::Move;
+    p.stance = Stance::Move;
+    p.act = &kneelAct;
+    p.how = 1.0f;
     g_now = &k;
     g_scale = people.height(p.dress) / 1.78f;
     people.draw(s, p, eye, seconds);
