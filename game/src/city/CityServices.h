@@ -690,6 +690,8 @@ public:
     bool sendVendor(const World& world, TrafficSystem& traffic, PedestrianSystem& people, VendorKind kind, glm::vec2 near);
     // Is it this vendor's time and weather? (hour 0..24, weekday 0 Monday, degrees C, rain mm/h.)
     static bool vendorOut(VendorKind kind, float hour, int weekday, float temperature, float rain);
+    // Did anyone sell this on the street in that year? (0 = today.)
+    static bool vendorInYear(VendorKind kind, int year);
     int vendorSales() const { return m_vendorSales; }   // to people on the street
     int playerPurchases() const { return m_playerPurchases; }
     int bellRings() const { return m_bellRings; }       // a paletero's bells (CityAudio)
@@ -699,7 +701,7 @@ public:
         const char* label = "";
         int price = 0;
     };
-    static std::vector<VendorItem> vendorMenu(VendorKind kind);
+    static std::vector<VendorItem> vendorMenu(VendorKind kind, int year = 0);
 
     // ---- The news ----
     // A live truck from one of the stations parks back from a big story (a building fire, shots

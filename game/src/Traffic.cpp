@@ -18,6 +18,7 @@ namespace sandbox {
 using namespace redline::physics;
 
 namespace {
+constexpr float kClearOverhead = 2.0f; // m under a flying car: higher than this it's nothing to drive round
 
 constexpr float kPi = 3.14159265f;
 constexpr float kComfortBrake = 2.6f;   // m/s², easing up to a stop line
@@ -723,6 +724,8 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
     for (const auto& car : m_cars.cars()) {
         TrafficObstacle o;
         const glm::vec3 p = car->current.position;
+        if (car->id == m_cars.playerCarId && p.y - w.groundHeight({p.x, p.z}) > kClearOverhead)
+            continue; // flying over them
         const glm::vec3 f = car->current.rotation * glm::vec3(0, 0, 1);
         const CarModelData& md = m_models[size_t(car->model)];
         o.position = {p.x, p.z};
@@ -982,8 +985,25 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         target = std::min(target, a.orders.speedCap);
     const float front = a.s + a.halfLength; // the front bumper, along the path
 
-    // Slow for the turn.
     const float roadLen = a.pathS[1];
+    // Something in the sky (or a car that wasn't there a moment ago). Never stopped in a junction.
+    if (spectacle.id && !a.unit && a.gawkedAt != spectacle.id && a.s < roadLen - 4.0f) {
+        const glm::vec2 to = glm::vec2(spectacle.at.x, spectacle.at.z) - pos;
+        const float away = glm::length(to);
+        if (away < spectacle.radius && (away < 15.0f || glm::dot(to, fwd) > 0.0f)) {
+            a.gawkedAt = spectacle.id;
+            Random look(hashOf(a.driverSeed, spectacle.id, 0x6A3C));
+            if (look.chance(spectacle.alarming ? 0.9f : 0.65f)) {
+                a.gawkFor = look.range(5.0f, spectacle.alarming ? 14.0f : 9.0f);
+                ++m_gawkers;
+            }
+        }
+    }
+    if (a.gawkFor > 0.0f) {
+        a.gawkFor -= dt;
+        target = std::min(target, a.driverSeed % 3u == 0u ? 2.2f : 0.0f); // one in three creeps past, the rest stop where they are
+    }
+    // Slow for the turn.
     if (a.next != a.heading && !a.deadEnd) {
         const float turnSpeed = (a.next == turnRight(a.heading) ? 4.6f : 6.2f) * (siren ? 1.25f : 1.0f) *
                                 std::sqrt(std::clamp(roadGrip, 0.3f, 1.0f)); // cornering grip goes as the square root

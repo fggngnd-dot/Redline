@@ -54,6 +54,8 @@ struct HudFrame {
     bool searching = false;                 // stars flash
     bool hot = false;                       // they can see you
     int cash = 0;
+    std::string cashNote;                   // a small line under it ("": none)
+    bool quiet = false;                     // the time travel game: no empty stars, and bars only when they've something to say
     std::vector<Threat> threats;
     std::vector<CompassMark> marks;
     bool metric = false;                    // distances on the compass
@@ -117,6 +119,8 @@ private:
     float m_hitFlash = 0.0f;
     int m_lastStars = 0;
     float m_starPop = 0.0f;      // a star just earned grows and settles
+    float m_barsUp = 0.0f;       // quiet: 0..1 shown, eased
+    float m_barsHold = 0.0f;     // and seconds they stay after the last change
 };
 
 } // namespace sandbox::hud

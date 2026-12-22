@@ -13,6 +13,7 @@
 #include "World.h"
 #include "encounters/EncounterUtil.h"
 #include "services/Services.h"
+#include "timetravel/Era.h"
 
 #include <redline/physics/Vehicle.h>
 
@@ -267,7 +268,7 @@ bool EncounterSystem::startLostTourist(Simulation& sim, Encounter& e, const Enco
     e.at = t->position;
     e.goal = (best->min + best->max) * 0.5f;
     e.reach = 0.5f * glm::length(best->max - best->min) + 30.0f; // how close counts as "there"
-    t->activity = motion::Activity::PhoneText; // the map's on the phone
+    t->activity = era::texting(sim.today / 10000) ? motion::Activity::PhoneText : motion::Activity::Listen; // the map's on the phone
     return true;
 }
 

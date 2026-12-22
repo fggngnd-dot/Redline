@@ -127,3 +127,37 @@ Guessed:
 - Before 1941 the streets have no cars yet: that period is still to come.
   From 1980 they are the crime game's modern cars, with about one old one in a
   hundred.
+
+## People, phones and money (by year)
+
+What people carry, say and pay in each year: `game/src/timetravel/Era.*`, and the
+bills in your pocket in `Purse.*`.
+
+Known:
+
+- Prices follow the [consumer price index](https://www.minneapolisfed.org/about-us/monetary-policy/inflation-calculator/consumer-price-index-1913-)
+  (annual averages; 2026 is an estimate). A 1955 dollar bought what about $12.40 does now.
+- The papers began saying "flying saucer" around
+  [June 26 1947](https://en.wikipedia.org/wiki/1947_flying_disc_craze). A Gallup
+  poll that August found about nine in ten Americans had heard of them.
+- The [Kelly, Kentucky "little men"](https://en.wikipedia.org/wiki/Kelly%E2%80%93Hopkinsville_encounter)
+  were in the papers from August 22 1955.
+- Car makers showed "dream cars" at [travelling shows](https://en.wikipedia.org/wiki/General_Motors_Motorama)
+  from 1949 to 1961, so in 1955 that is what a parked time car looks like.
+- The first 911 call in the United States was in 1968.
+- [About 62% of American adults had a mobile phone by late 2002, and 35% a smartphone by May 2011](https://www.pewresearch.org/internet/fact-sheet/mobile/).
+
+Guessed:
+
+- When phones became ordinary in the street here: calls from 1996, texting from
+  2003, filming from 2008. No survey we found covers Springfield, or asks that.
+- 911 reached Springfield on the national date, 1968. It was probably later.
+- Joggers from 1967, bottled water from 1990, the ice cream truck from 1956, TV
+  live trucks from 1975, a moving map in the car from 2002.
+- A paper dollar is taken from the year it says on. Designs also changed over
+  the years, and that isn't modelled.
+- How busy the square was: full sidewalks by day until 1970, when shopping
+  had moved to the malls.
+- How many people run, faint, point or stare. Every number is ours.
+- Whole dollars only: nothing costs less than one, so small things in 1955 are
+  still dearer than they were.
