@@ -157,6 +157,31 @@ int main()
         const Island& is = w->island();
         const std::string name(states::info(w->state()).name);
         std::printf("%s\n", name.c_str());
+        if (const char* dir = std::getenv("REDLINE_COUNTY_PPM")) {
+            // A picture of the counties (shaded by height, rivers blue) to look the borders over.
+            const int N = 500;
+            const float half0 = w->sizeMetres() * 0.5f;
+            std::FILE* f = std::fopen((std::string(dir) + "/" + name + "-counties.ppm").c_str(), "wb");
+            std::fprintf(f, "P6 %d %d 255\n", N, N);
+            const unsigned char pal[8][3] = {{230, 90, 90}, {90, 170, 230}, {120, 200, 110}, {230, 190, 80}, {180, 120, 220}, {90, 210, 200}, {240, 140, 200}, {160, 160, 160}};
+            for (int j = 0; j < N; ++j)
+                for (int i = 0; i < N; ++i) {
+                    const glm::vec2 p{-half0 + (i + 0.5f) * w->sizeMetres() / N, -half0 + (j + 0.5f) * w->sizeMetres() / N};
+                    unsigned char c[3] = {30, 60, 110};
+                    const float h = is.heightAt(p);
+                    if (h > kWaterLevel) {
+                        const int k = w->countyAt(p) & 7;
+                        const float shade = 0.6f + 0.4f * std::clamp(h / 400.0f, 0.0f, 1.0f);
+                        for (int q = 0; q < 3; ++q)
+                            c[q] = (unsigned char)(pal[k][q] * shade);
+                        const RiverInfo r = is.river(p);
+                        if (r.distance < r.halfWidth + 20.0f)
+                            c[0] = 20, c[1] = 40, c[2] = 200;
+                    }
+                    std::fwrite(c, 1, 3, f);
+                }
+            std::fclose(f);
+        }
         check(w->neighbourState() && is.ground() != nullptr && w->districts().empty(), name + " is its own ground, with none of Shy Town's districts", 0.0);
         double area = 0.0, edgeLand = 0.0;
         float top = -1e9f;
@@ -206,6 +231,23 @@ int main()
                 if (!q.raised && is.heightAt(q.p) < kWaterLevel - 0.5f && is.shoreDistance(q.p) < -15.0f)
                     ++wet;
         check(wet == 0, name + ": every road point on land or a bridge (points in the sea)", wet);
+        // Counties are the state's own, grown from their towns: every town stands in its own
+        // county (the name the map's corner shows there), and each county holds real land.
+        int homeless = 0;
+        for (const Settlement& t : w->settlements())
+            if (w->countyAt(t.centre) != t.county) {
+                std::printf("        %s is in %s, not %s\n", t.name.c_str(), w->counties()[size_t(w->countyAt(t.centre))].name.c_str(),
+                            w->counties()[size_t(t.county)].name.c_str());
+                ++homeless;
+            }
+        check(homeless == 0, name + ": every town inside its own county's border", homeless);
+        std::vector<double> countyLand(w->counties().size(), 0.0);
+        for (float y = -half; y < half; y += 200.0f)
+            for (float x = -half; x < half; x += 200.0f)
+                if (land(is, {x, y}))
+                    countyLand[size_t(w->countyAt({x, y}))] += 200.0 * 200.0;
+        check(*std::min_element(countyLand.begin(), countyLand.end()) > 12e6, name + ": every county has its own land (smallest, km2)",
+              *std::min_element(countyLand.begin(), countyLand.end()) / 1e6);
         if (w->state() == State::Misery) {
             check(top > 260.0f && top < 520.0f, "Misery: the plateau stands high (top, m)", top);
             const glm::vec2 heel{6400, 7600};

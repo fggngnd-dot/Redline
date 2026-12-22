@@ -14,6 +14,7 @@
 #include "springfield/Square.h"
 
 #include <algorithm>
+#include <queue>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -144,6 +145,7 @@ void World::foundState()
         m_counties.push_back({ground->counties()[k], seat});
     }
     m_island = std::make_unique<Island>(Island::OfState{}, m_s.seed, m_origin, sizeMetres(), std::move(ground), std::move(flats));
+    growStateCounties();
 
     // St. Lose's arch stands on the levee park, its legs along the right bank of the Big Muddy
     // across from the downtown streets' end, like the real one over the Mississippi.
@@ -1925,10 +1927,81 @@ void World::townLots(BlockPlan& b) const
     b.lots.swap(kept);
 }
 
+void World::growStateCounties()
+{
+    // Grow every county out from its towns at once (Dijkstra over a 100 m grid). A step costs its
+    // length, more again for the climb (so ridges part counties) and a lot to cross a river
+    // outside a town (so rivers do). Where two counties' growth meets is the border: like real
+    // county lines, which mostly follow rivers and divides, not a box round the middle.
+    m_countyN = int(std::ceil(sizeMetres() / m_countyCell));
+    const int n = m_countyN;
+    std::vector<float> h(size_t(n) * n), cost(size_t(n) * n, 1e30f);
+    std::vector<uint8_t> river(size_t(n) * n, 0);
+    m_countyGrid.assign(size_t(n) * n, 0);
+    auto at = [&](int x, int z) { return m_origin + (glm::vec2(x, z) + 0.5f) * m_countyCell; };
+    auto inTown = [&](glm::vec2 p) {
+        for (const Settlement& t : m_settlements)
+            if (glm::distance(p, t.centre) < t.radius * 1.1f)
+                return true;
+        return false;
+    };
+    for (int z = 0; z < n; ++z)
+        for (int x = 0; x < n; ++x) {
+            const glm::vec2 p = at(x, z);
+            h[size_t(z) * n + x] = std::max(m_island->heightAt(p), kWaterLevel);
+            const RiverInfo r = m_island->river(p);
+            river[size_t(z) * n + x] = r.distance < r.halfWidth + m_countyCell * 1.1f && !inTown(p);
+        }
+    using Item = std::pair<float, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    for (const Settlement& t : m_settlements) {
+        if (t.county < 0 || t.county >= int(m_counties.size()))
+            continue;
+        const int x = std::clamp(int((t.centre.x - m_origin.x) / m_countyCell), 0, n - 1);
+        const int z = std::clamp(int((t.centre.y - m_origin.y) / m_countyCell), 0, n - 1);
+        cost[size_t(z) * n + x] = 0.0f;
+        m_countyGrid[size_t(z) * n + x] = int8_t(t.county);
+        open.push({0.0f, z * n + x});
+    }
+    const int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dz[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    while (!open.empty()) {
+        const auto [c, i] = open.top();
+        open.pop();
+        if (c > cost[size_t(i)])
+            continue;
+        const int x = i % n, z = i / n;
+        for (int k = 0; k < 8; ++k) {
+            const int nx = x + dx[k], nz = z + dz[k];
+            if (nx < 0 || nz < 0 || nx >= n || nz >= n)
+                continue;
+            const size_t j = size_t(nz) * n + nx;
+            const float step = m_countyCell * (k < 4 ? 1.0f : 1.41421f);
+            const float climb = std::abs(h[j] - h[size_t(i)]);
+            // Open water parts counties too (an island off the coast is its own, or its nearest
+            // town's), and a river is a border unless a town spans it.
+            const bool wet = h[j] <= kWaterLevel + 0.05f;
+            const float add = step * (wet ? 6.0f : 1.0f) + climb * 18.0f + (river[j] && !river[size_t(i)] ? 4000.0f : 0.0f);
+            if (c + add < cost[j]) {
+                cost[j] = c + add;
+                m_countyGrid[j] = m_countyGrid[size_t(i)];
+                open.push({cost[j], int(j)});
+            }
+        }
+    }
+}
+
 int World::countyAt(glm::vec2 p) const
 {
     if (m_springfield)
         return 0;
+    if (!m_countyGrid.empty()) {
+        // A little wobble so the 100 m cells don't show as steps on the map.
+        const glm::vec2 q = p + glm::vec2(valueNoise(p / 90.0f, m_s.seed + 23) - 0.5f,
+                                          valueNoise(p / 90.0f, m_s.seed + 24) - 0.5f) * 70.0f;
+        const int x = std::clamp(int((q.x - m_origin.x) / m_countyCell), 0, m_countyN - 1);
+        const int z = std::clamp(int((q.y - m_origin.y) / m_countyCell), 0, m_countyN - 1);
+        return m_countyGrid[size_t(z) * m_countyN + x];
+    }
     const glm::vec2 m = shytown::toMap(p, m_origin);
     if (m.x > -60.0f && m.y > -60.0f && m.x < 1060.0f && m.y < 1460.0f)
         return 0; // Shy Town is all Crook County

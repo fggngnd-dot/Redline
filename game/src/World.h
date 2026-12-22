@@ -428,6 +428,12 @@ private:
     std::unique_ptr<springfield::Map> m_springfield;
     std::unique_ptr<Island> m_island;
     std::vector<County> m_counties;
+    // Neighbour states: each county's land, grown out from its towns over the ground so the
+    // borders fall along rivers and ridges (cells of m_countyCell metres, m_countyN per side).
+    std::vector<int8_t> m_countyGrid;
+    int m_countyN = 0;
+    float m_countyCell = 100.0f;
+    void growStateCounties();
     std::vector<Settlement> m_settlements;
     std::vector<LandmarkPlacement> m_landmarks;
     std::vector<BlockInfo> m_blocks;  // n x n

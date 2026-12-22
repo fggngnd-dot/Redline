@@ -42,7 +42,11 @@ aircraft have somewhere to go:
   **the Upper**. Its big city will be **Debtroit**.
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
-kept clear for it). A town settles on the nearest low, open, dry ground
+kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;
+six in Mittengan, the Upper being one). A county grows out from its towns over the ground, so its
+border falls where the climb or a river makes the going hard, along ridges and rivers, like real
+county lines (`World::growStateCounties`). The pause map draws county borders dashed, so they never
+read as roads, and the name in its corner is the county under the cursor. A town settles on the nearest low, open, dry ground
 to where the plan puts it (a valley floor, a river's bottoms, a coastal plain: `World::settleTown`),
 so the hills only ease down round its streets, never get cut. Town streets are laid on the same grid
 as Kaskaw's, but a town thins out at its edge into loose houses on their own yards, some of its blocks

@@ -876,12 +876,19 @@ void MapUi::drawCounties(MapPainter& p, const MapPalette& pal)
     // Thin at street level, clear when zoomed out.
     const float w = (v.scale > 0.8f * u ? 1.6f : 2.2f) * u;
     const Rgba col = pal.county.withAlpha(v.scale > 1.2f * u ? 0.55f : 1.0f);
+    const float dash = std::max(10.0f * u / std::max(v.scale, 1e-4f), 140.0f); // metres on, then off
     for (const MapGeometry::CountyLines& c : m_geometry->counties()) {
         if (c.max.x < mn.x || c.min.x > mx.x || c.max.y < mn.y || c.min.y > mx.y)
             continue;
         for (size_t i = 0; i + 1 < c.segments.size(); i += 2) {
             const glm::vec2 a = c.segments[i], b = c.segments[i + 1];
             if (std::max(a.x, b.x) < mn.x || std::min(a.x, b.x) > mx.x || std::max(a.y, b.y) < mn.y || std::min(a.y, b.y) > mx.y)
+                continue;
+            // Dashed, so a border never reads as a road (they're both white, and borders often
+            // run beside a river road). The phase runs along the line's own direction.
+            const glm::vec2 d = b - a, mid = (a + b) * 0.5f;
+            const float along = std::abs(d.x + d.y) > std::abs(d.x - d.y) ? mid.x + mid.y : mid.x - mid.y;
+            if (std::fmod(std::abs(along) * 0.7071f, dash * 2.0f) > dash)
                 continue;
             p.lineWorld(a, b, w, col);
         }
