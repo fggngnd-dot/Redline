@@ -549,6 +549,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_boats->clear();
     m_playerBike = nullptr;
     m_bikeDocks.clear();
+    m_bikeDockNoRoom.clear(); // the new world's blocks have their own kerbs
     m_bikes->clear();
     m_world = std::move(world);
     // The census is of this world's blocks (a new seed, or another era: era/Era.h).
