@@ -8381,7 +8381,8 @@ int run(int argc, char** argv, bool timeTravel)
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
-            towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights, std::clamp(environment.nightLights, 0.0f, 1.0f));
+            towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights,
+                                std::clamp(dayCycle ? lightNow.nightLights : environment.nightLights, 0.0f, 1.0f)); // the day cycle's own dusk
         collectionView.draw(*world.world, story, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);

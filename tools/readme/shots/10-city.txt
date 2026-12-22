@@ -6,13 +6,13 @@ downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8 
 loop-golden-hour | The Loop at golden hour from over the lakefront | --time 1 --camera 1500 260 100 -54 -7
 wheelies-tower | Sentinel Tower over the Loop: nine bundled tubes stepping back at floors 50, 66 and 90, the twin antennas | --time 0 --camera -150 180 230 35 8
 sentinel-base | Sentinel Tower's base: The Ledger's glass vault, the prairie roof garden, the white Wacker portal | --time 0 --camera 300 40 -420 30 20
-sentinel-atrium | Inside The Ledger: the food hall under the diagrid vault, globe lights, the oak stair, the opening down to the lower level | --time 0 --camera 388 12.5 -484 0 -22
-sentinel-lobby | The Wacker lobby gallery: 420 paper starlings over the lit grand stair | --time 0 --camera 380 6.2 -539 -90 -12
+sentinel-atrium | Inside The Ledger: oak soffits and downlights, the oak stair, glazed offices round the void, diners at the long tables | --time 0 --no-lens --player-at 395 -481 0 --camera 391 1.65 -483.7 318 6
+sentinel-lobby | The Wacker entrance: three lit flights through a dark steel frame under a cloud of 2,400 hanging discs | --time 0 --no-lens --player-at 352 -539 90 --camera 353.7 1.6 -539 90 6
 sentinel-museum | Two floors under the street: the Skydeck museum's SHY TOWN letters, a photo of the city in each, before the sky screen | --time 0 --no-probe --player-at 395 -498 0 --camera 394.0 -8.7 -495.2 197 3
 sentinel-museum-corridor | The Skydeck museum's architecture corridor: printed walls of the city, a teal counter of tower models, a bright skyline screen where it bends | --time 0 --no-probe --player-at 395 -498 0 --camera 405.6 -8.3 -507.6 176 -4
 sentinel-photo-stage | The museum's photo stage: the two antennas full size inside a panorama of Shy Town from 430 m that wraps floor to ceiling | --time 0 --no-probe --player-at 395 -498 0 --camera 375.8 -8.2 -518.1 236 -6
 sentinel-skydeck | Floor 103, the Skydeck: black open ceiling, dark piers, the transit map and the jump-photo wall, the city through the glass | --hour 15.5 --weather clear --no-probe --player-at 405 -541 0 --camera 405.6 414.2 -546.0 258 -14
-sentinel-skydeck-night | The Skydeck after dark: blue cove light along the glass, the city lit below | --time 3 --weather clear --no-probe --player-at 405 -541 0 --camera 405.5 414.0 -547.0 262 -6
+sentinel-skydeck-night | The Skydeck at dusk: blue cove light along the glass, coin telescopes, the city lighting up below | --hour 21.1 --weather clear --no-probe --no-lens --player-at 405 -541 0 --camera 405.5 414.0 -547.0 262 -6
 sentinel-ledge | The Ledge from outside: Teo standing in a glass box 412 m over the city | --hour 15.5 --weather clear --no-probe --player-at 362.1 -534.4 270 --player-from 414.5 --camera 359.4 415.2 -529.8 20 -11
 river-golden-hour | The Kessick River at golden hour: Marina Towers' corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
 navel-pier | Navel Pier and the Pier Wheel from the lake | --time 0 --camera 2050 45 -620 -68 -6

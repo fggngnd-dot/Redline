@@ -29,6 +29,7 @@ struct Surfaces {
     int grime = -1;      // weathering masks baked in Blender (tools/blender/bake_grime.py), read by the lit shaders
     // Sentinel Tower's Skydeck museum: frames the game drew of Shy Town, printed on its walls,
     // its panorama and its letters (tools/sentinel/make_museum_prints.py). UVs 0..1 over the sheet.
+    int oak = -1; // pale white oak planks (wood_floor, shared with the places' floors): the Sentinel's timber
     int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1;
 };
 

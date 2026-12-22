@@ -25,12 +25,22 @@ Sentinel.
 ## The base: The Ledger
 
 The three-storey annex wrapped round the tower's south and west sides (on the model of the 2017-22
-renovation): a curved glass vault over a 23 x 26 m atrium, a food hall of six kiosks with long oak
-tables under globe lights, an oak stair, offices and co-working on the upper floors, and a 2,800 m2
-prairie roof garden with oaks, gravel paths and benches. The Wacker Drive entrance is a white ribbed
-terracotta portal; inside, a grand stair with lit risers climbs to the reception gallery under
-Shy Town's own artwork, a flock of 420 paper starlings. The Jackson side has a steel wall of tilted
-tiles that shiver in the wind and the Skydeck's own entrance.
+renovation): a curved glass vault over a 23 x 26 m atrium; a polished grey concrete floor; warm oak
+soffits under the galleries set with downlights (real lamps, as in the museum); glazed offices round
+the void at levels 2 and 3 (the window shader's rooms behind floor-to-ceiling glass); a food hall of
+counters in the wall under the gallery and oak kiosks out on the floor, each with a quartz-topped
+counter, a lit glass case, lit menu boards and its kitchen line; a two-storey oak pavilion on the lower
+level with a stair to its upper counter; long oak tables, high tables with stools, cafe tables and
+planters; an oak stair with real treads, a solid side panel and a steel handrail; and a crowd on
+every level while you are near (`TowerLayout::visitors`: diners on the benches, queues at the
+counters, people at the rails). The oak is `Surfaces::oak` (the CC0 `wood_floor` set, shared with the
+places). Upstairs: offices and co-working, and a 2,800 m2 prairie roof garden with oaks, gravel paths
+and benches. The Wacker Drive entrance is a white ribbed terracotta portal; inside, three lit flights
+climb through a two-storey frame of dark steel (square columns, a deep cross-beam) between glass
+balustrades with brass-capped rails, the outer flights split by a centre rail, to a travertine wall
+under Shy Town's own sculpture: a cloud of some 2,400 hanging discs, graphite and mirror steel, with
+teal wayfinding totems and planters at the sides. The Jackson side has a steel wall of tilted tiles
+that shiver in the wind and the Skydeck's own entrance.
 
 ## Under the street
 
@@ -62,12 +72,16 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   each way, with real acceleration and jerk limits.
 - Sky lobbies at 33/34 and 66/67 for the office banks.
 - **Floor 103** as it looks since its 2021 refit: open black ceiling, dark piers with touchscreens,
-  a worn grey concrete-look floor, window viewers, a lit transit map and a backlit jump-for-the-camera
-  photo of the city, visitors. Real lamps: warm track spots; by day sunlight pooling along the glass
+  a worn, mottled grey concrete-look floor, coin telescopes (rounded heads on curved arms), a lit
+  transit map and a backlit jump-for-the-camera photo of the city, visitors. On this floor only, the
+  facade's light fins stop at slim mullions and the column covers go shallow, so the glass reads
+  wide and clear from inside. Real lamps: warm track spots; by day sunlight pooling along the glass
   (`TowerLayout::dayLamps`), after dark the blue cove light washing the piers and ceiling
-  (`TowerLayout::nightLamps`); `TowerView::draw` fades them with the time of day.
-- **The Ledge**: five glass boxes (3.2 x 1.31 m, 3.05 m high) off the west face, hung on 5.5 m beams;
-  you can walk out onto them.
+  (`TowerLayout::nightLamps`); `TowerView::draw` fades them with the time of day (the day cycle's own
+  light when it runs, so `--hour 21` without `--time` shows dusk with the cove light on).
+- **The Ledge**: five boxes of blue-green laminated glass (3.2 x 1.31 m, 3.05 m high) off the west
+  face, with slim brushed-steel angles along their edges, rows of bolt heads, and two slim beams
+  over the glass roof; you can walk out onto them.
 
 ## Checks
 

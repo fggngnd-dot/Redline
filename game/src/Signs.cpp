@@ -122,6 +122,10 @@ const Brand kBrands[] = {
     {"TACO TERMINAL", SignKind::Food, 0x0F5E4E, 0xF7D046, Face::Bold},
     {"NOODLE DISTRICT", SignKind::Food, 0x141414, 0xE94F37, Face::Tall},
     {"PRAIRIE BAKERY", SignKind::Food, 0x2B2118, 0xF3E3C3, Face::Serif},
+    {"RIVERSIDE RAMEN", SignKind::Food, 0x111111, 0xF2F2F2, Face::Tall, 0xD7263D},
+    {"SOUTH SIDE SMOKEHOUSE", SignKind::Food, 0x2A1A12, 0xF0B43C, Face::Wide},
+    {"LOOP DE LOOP DONUTS", SignKind::Food, 0xF4B6C2, 0x3A1F14, Face::Script},
+    {"GREEN LINE GREENS", SignKind::Food, 0x0F5E3A, 0xEFF5E6, Face::Wide},
     // Marina Towers (buildings/MarinaPity.cpp).
     {"MARINA TOWERS", SignKind::Landmark, 0xF3EFE6, 0x2B2B2B, Face::Wide, 0xD9A400},
     {"THE COLLECTION", SignKind::Landmark, 0x111111, 0xE2B13C, Face::Serif},
