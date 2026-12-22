@@ -126,7 +126,7 @@ public:
             h.disc({x + m_aim * 160.0f, 915.0f}, 6.0f, Hud::kCream);
         }
         h.chips(n.chip, n.cash);
-        h.keys({{"Click", "Bet"}, {"Right click", "Take down"}, {"Wheel", "Chip"}, {"Hold Space", "Throw"}, {"Mouse", "Aim"}, {"E", "Leave"}});
+        h.keys({{"Click", "Bet"}, {"Right click", "Take down"}, {"Wheel", "Chip"}, {"Hold Space", "Throw"}, {"Mouse", "Aim"}, {"Q", "Look round"}, {"E", "Leave"}});
     }
 
 private:

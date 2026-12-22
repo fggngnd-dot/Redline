@@ -1,0 +1,263 @@
+// Headless: an evening in the Fathom Club, played out by the clock. Nobody walks
+// through anybody or anything, nobody gets stuck, luck draws a crowd and bad
+// luck clears it, and the barman's book on the waves pays as it says.
+#include "../src/Attire.h"
+#include "../src/Night.h"
+#include "../src/Ship.h"
+#include "../src/ship/Company.h"
+#include "../src/ship/Games.h"
+
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+
+using namespace deck;
+
+namespace {
+int g_failed = 0;
+void check(bool ok, const char* what, double value = 0.0)
+{
+    std::printf("%s  %s (%.3f)\n", ok ? "ok  " : "FAIL", what, value);
+    g_failed += !ok;
+}
+
+// Your eye over a table: Table::seat().
+glm::vec3 seat(const hall::Spot& s)
+{
+    using hall::Thing;
+    const glm::vec3 eye = s.thing == Thing::Roulette ? glm::vec3(0.16f, 1.72f, 1.16f) : s.thing == Thing::Craps ? glm::vec3(-0.25f, 1.72f, 1.30f) : s.thing == Thing::Blackjack ? glm::vec3(0.0f, 1.42f, 1.02f) : glm::vec3(0.0f, 1.42f, 1.05f);
+    return s.at + yawed(s.yaw) * eye;
+}
+
+void room(uint64_t seed)
+{
+    Company c(seed);
+    Ship ship(seed);
+    Night night(seed);
+    Rng rng(seed * 31 + 7);
+    night.cash = 5000;
+    std::vector<int> tables;
+    for (size_t i = 0; i < hall::spots().size(); ++i)
+        if (const auto t = hall::spots()[i].thing; t == hall::Thing::Roulette || t == hall::Thing::Craps || t == hall::Thing::Blackjack || t == hall::Thing::Slot)
+            tables.push_back(int(i));
+    constexpr float dt = 1.0f / 30.0f;
+    float worst = 1e9f, inside = 0.0f, stuck = 0.0f, most = 0.0f, least = 1e9f, held = 0.0f;
+    std::string worstPair;
+    std::map<size_t, float> still;
+    Company::You you;
+    float crowdWin = 0.0f, crowdLoss = 0.0f, wanted = 0.0f;
+    int steps = 0;
+    for (float t = 0.0f; t < 2400.0f; t += dt, ++steps) { // eight of the night's hours
+        night.hour = 19.0f + t / 300.0f;
+        const int leg = int(t / 200.0f);
+        const float into = t - float(leg) * 200.0f;
+        const int table = tables[size_t(leg * 5 + int(seed)) % tables.size()];
+        const bool lucky = leg % 2 == 0;
+        if (into < 170.0f) {
+            you.at = table;
+            you.eye = seat(hall::spots()[size_t(table)]);
+            you.feet = you.eye - glm::vec3(0, 1.5f, 0);
+            if (steps % 360 == 0) // a bet settles every twelve seconds
+                night.collect((lucky ? rng.unit() < 0.85f : rng.unit() < 0.1f) ? 200 : 0, 100);
+        } else { // up, and off through the doors
+            you.at = -1;
+            you.feet = {0, 0, 18.6f};
+            you.eye = you.feet;
+        }
+        ship.setSea(3.0f);
+        ship.step(dt);
+        c.update(dt, you, ship, nullptr, night);
+        if (into > 90.0f && into < 170.0f) {
+            (lucky ? crowdWin : crowdLoss) += float(c.watching()) * dt / (6.0f * 80.0f);
+            most = std::max(most, float(c.watching()));
+            Regard r;
+            r.set(c.buzz(), 0);
+            const auto thing = hall::spots()[size_t(table)].thing;
+            wanted += lucky ? float(r.onlookers(thing == hall::Thing::Slot ? 4 : 8)) * dt / (6.0f * 80.0f) : 0.0f;
+        }
+        const auto& all = c.bodies();
+        for (size_t i = 0; i < all.size(); ++i) {
+            const glm::vec2 p{all[i].who.at.x, all[i].who.at.z};
+            if (all[i].walking()) {
+                if (!c.floor().clear(p, 0.20f) && glm::distance(p, all[i].home) > 0.5f)
+                    inside += dt;
+                still[i] = all[i].held > 0.0f || all[i].who.speed < 0.05f ? still[i] + dt : 0.0f;
+                if (still[i] > 12.0f && still[i] - dt <= 12.0f)
+                    std::printf("  stuck: %d (job %d) at %.2f %.2f for %.2f %.2f, leg %d of %d, speed %.2f, held %.2f, t %.0f, you %d\n", int(i), int(all[i].job), p.x, p.y, all[i].goal.x, all[i].goal.y,
+                                int(all[i].leg), int(all[i].way.size()), all[i].who.speed, all[i].held, t, you.at);
+                stuck = std::max(stuck, still[i]);
+            } else
+                still[i] = 0.0f;
+            if (!std::isfinite(p.x + p.y + all[i].who.yaw))
+                check(false, "somebody has come undone");
+            for (size_t j = i + 1; j < all.size(); ++j) {
+                const float d = glm::distance(p, {all[j].who.at.x, all[j].who.at.z});
+                if (d < worst && (all[i].walking() || all[j].walking() || t > 1.0f)) {
+                    worst = d;
+                    worstPair = std::to_string(int(all[i].job)) + " and " + std::to_string(int(all[j].job)) + " at " + std::to_string(p.x) + ", " + std::to_string(p.y) + " t " + std::to_string(t);
+                }
+                if (d < 0.42f)
+                    held += dt;
+            }
+        }
+        least = std::min(least, float(all.size()));
+    }
+    std::printf("Night %d: closest %s\n", int(seed), worstPair.c_str());
+    check(worst > 0.40f, "nobody walks through anybody (metres, closest pair)", worst);
+    check(held < 0.5f, "nor brushes shoulders for long (seconds under 0.42 m)", held);
+    check(inside < 0.2f, "nobody walks through the furniture (seconds)", inside);
+    check(stuck < 12.0f, "nobody stands stuck on the way (seconds)", stuck);
+    check(crowdWin > 2.0f && crowdWin > 0.7f * wanted, "a lucky run draws people, and they find room", crowdWin / wanted);
+    check(crowdLoss < crowdWin * 0.5f, "and a bad one loses them", crowdLoss);
+    check(most <= 10.0f, "never a mob", most);
+}
+
+// Everybody the house sends when you're winning: do they come, and go home again?
+void staff()
+{
+    {
+        const Floor f;
+        float near = 1e9f;
+        const auto door = [&](const std::vector<Floor::Slot>& all) {
+            for (const auto& s : all)
+                near = std::min(near, glm::distance(s.at, glm::vec2(10.45f, 0.0f)));
+        };
+        door(f.idling());
+        for (int i = 0; i < int(hall::spots().size()); ++i)
+            door(f.watching(i));
+        check(near > 1.0f, "nobody stops in the deck doorway (metres)", near);
+    }
+    for (int table : {0, 1, 2}) {
+        Company c(5);
+        Ship ship(5);
+        Night night(5);
+        night.cash = 5000;
+        c.hearOf(0.9f, 5);
+        const glm::vec3 eye = seat(hall::spots()[size_t(table)]);
+        Company::You you{eye - glm::vec3(0, 1.5f, 0), eye, 0.0f, table, false};
+        float drink = -1.0f, near = 1e9f, boss = -1.0f;
+        int dealers = 0;
+        const auto jobs = [&](Company::Job j) { return std::find_if(c.bodies().begin(), c.bodies().end(), [&](const auto& b) { return b.job == j; }); };
+        const uint32_t before = jobs(Company::Job::Relief)->who.seed;
+        for (float t = 0.0f; t < 200.0f; t += 1.0f / 30.0f) {
+            if (std::fmod(t, 10.0f) < 1.0f / 30.0f)
+                night.collect(300, 100);
+            c.update(1.0f / 30.0f, you, ship, nullptr, night);
+            if (c.offering() && drink < 0.0f) {
+                drink = t;
+                const auto& w = *jobs(Company::Job::Waitress);
+                near = glm::distance(glm::vec2(w.who.at.x, w.who.at.z), glm::vec2(eye.x, eye.z));
+            }
+            if (jobs(Company::Job::Boss)->watching && !jobs(Company::Job::Boss)->walking() && boss < 0.0f)
+                boss = t;
+        }
+        dealers = jobs(Company::Job::Relief)->who.seed != before;
+        check(drink > 0.0f && drink < 75.0f, "a whisky comes (seconds)", drink);
+        check(near < 2.2f, "to your elbow (metres)", near);
+        check(boss > 0.0f && boss < 60.0f, "the pit boss comes (seconds)", boss);
+        check(dealers == 1, "and the dealer is changed", dealers);
+        you.at = -1;
+        you.eye = you.feet = {0, 0, 18.6f};
+        for (float t = 0.0f; t < 90.0f; t += 1.0f / 30.0f)
+            c.update(1.0f / 30.0f, you, ship, nullptr, night);
+        float far = 0.0f;
+        for (const auto& b : c.bodies())
+            if (b.job != Company::Job::Guest && b.job != Company::Job::Regular)
+                far = std::max(far, glm::distance(glm::vec2(b.who.at.x, b.who.at.z), b.home));
+        for (const auto& b : c.bodies())
+            if (b.job != Company::Job::Guest && b.job != Company::Job::Regular && (glm::distance(glm::vec2(b.who.at.x, b.who.at.z), b.home) > 0.1f))
+                std::printf("  job %d at %.2f %.2f, home %.2f %.2f, goal %.2f %.2f, leg %d of %d, held %.2f\n", int(b.job), b.who.at.x, b.who.at.z, b.home.x, b.home.y, b.goal.x, b.goal.y, int(b.leg), int(b.way.size()), b.held);
+        check(far < 0.1f, "when you leave they're all back at their posts (metres off)", far);
+    }
+}
+
+void book()
+{
+    // Every mark at every bell for 150 nights, with nobody at the pumps.
+    double bets[3] = {}, back[3] = {}, chance[3] = {}, hit[3] = {};
+    for (uint64_t seed = 1; seed <= 150; ++seed) {
+        WaveBook b(seed);
+        while (!b.ready())
+            b.step(18.4f, 2.0f, 0.0f, 0.0f);
+        Ship ship(seed * 977);
+        ship.jumpSea(1.0f);
+        for (int i = 0; i < 60 * 30; ++i)
+            ship.step(1.0f / 30.0f);
+        constexpr float dt = 1.0f / 30.0f;
+        std::array<WaveBook::Mark, 3> marks{};
+        for (float hour = 18.45f; hour < 29.0f; hour += dt / 300.0f) {
+            ship.setSea(weatherAt(hour, hour * 300.0f).sea);
+            ship.step(dt);
+            const auto news = b.step(hour, ship.sea(), ship.roll(), 0.0f);
+            if (news == WaveBook::News::Closed)
+                marks = b.marks();
+            if (news == WaveBook::News::Settled && marks[0].degrees > 0.0f)
+                for (int m = 0; m < 3; ++m) {
+                    const auto& k = marks[size_t(m)];
+                    bets[m] += 1.0;
+                    chance[m] += k.chance;
+                    if (b.reached() >= k.degrees) {
+                        hit[m] += 1.0;
+                        back[m] += 1.0 + double(k.pays) / k.to;
+                    }
+                }
+        }
+    }
+    const char* names[] = {"the short mark", "the middle mark", "the long mark"};
+    for (int m = 0; m < 3; ++m) {
+        const double keeps = 1.0 - back[m] / bets[m];
+        std::printf("  %s: he reckons %.1f%%, it comes %.1f%% of %.0f\n", names[m], 100.0 * chance[m] / bets[m], 100.0 * hit[m] / bets[m], bets[m]);
+        check(keeps > 0.0 && keeps < 0.20, "he keeps a little of it, betting blind", keeps);
+    }
+
+    // With a tank flooded after he has turned the hands back, she leans past the mark, and he smells it.
+    WaveBook b(9);
+    while (!b.ready())
+        b.step(18.4f, 2.0f, 0.0f, 0.0f);
+    Ship ship(9);
+    ship.jumpSea(2.0f);
+    bool bet = false, settled = false;
+    for (float hour = 20.0f; hour < 20.52f && !settled; hour += 1.0f / 9000.0f) {
+        if (hour > 20.27f)
+            ship.pump(1.0f);
+        ship.step(1.0f / 30.0f);
+        settled = b.step(hour, ship.sea(), ship.roll(), ship.ballast()) == WaveBook::News::Settled;
+        if (!bet && b.stage() == WaveBook::Stage::Taking && b.refuses(1, 5).empty()) {
+            b.bet(1, 5);
+            bet = true;
+        }
+    }
+    check(bet && settled && b.paid() > 5, "the pumps win it", b.paid());
+    check(b.smelled(), "and he smells it", b.reached());
+}
+
+void clothes()
+{
+    Attire a;
+    for (int i = 0; i < 30; ++i)
+        a.step(1.0f, 26.0f);
+    check(a.welcome(), "half a minute in the rain is forgiven", a.wet);
+    for (int i = 0; i < 30; ++i)
+        a.step(1.0f, 26.0f);
+    check(!a.welcome(), "a minute isn't", a.wet);
+    a.jacket = true;
+    check(a.welcome(), "unless there's a jacket", a.wet);
+    check(unsteady(0.1f, 3.0f) == glm::vec2(0.0f), "one sip doesn't spoil your aim");
+    float far = 0.0f;
+    for (float t = 0.0f; t < 200.0f; t += 0.1f)
+        far = std::max(far, glm::length(unsteady(1.0f, t)));
+    check(far > 0.03f && far < 0.08f, "a skinful does", far);
+}
+} // namespace
+
+int main()
+{
+    clothes();
+    staff();
+    book();
+    for (uint64_t seed : {1964u, 3u, 11u})
+        room(seed);
+    std::printf(g_failed ? "%d failed\n" : "All good\n", g_failed);
+    return g_failed ? 1 : 0;
+}

@@ -36,9 +36,11 @@ public:
     glm::vec3 worldAt(const glm::vec3& p) const { return stage().world(p); }
 
     void sit(int table) { m_at = table; m_lean = 0.0f; }
+    void glance(glm::vec2 pointer) { m_glance = pointer; m_glancing = true; } // for pictures: Q held down
     void below(); // straight into the pump room
     void setBallast(float b) { m_ship.setBallast(b); }
     PumpRoom& pumps() { return m_pumps; }
+    Company& company() { return m_company; }
     void look(const glm::vec3& feet, float yaw, float pitch) { m_feet->teleport(feet); m_yaw = yaw; m_pitch = pitch; }
     bool isBelow() const { return m_below; }
     float walked() const { return m_bob; } // metres, all told
@@ -74,6 +76,9 @@ private:
     float m_list = 0.0f;       // how long she has leaned, for the bridge to notice
     bool m_levelling = false, m_warned = false;
     glm::vec2 m_window{1920, 1080};
+    glm::vec2 m_glance{0.0f}; // seated with Q held: where you look round the room
+    float m_round = 0.0f;     // 0 at the felt .. 1 round the room
+    bool m_glancing = false;
 };
 
 } // namespace deck

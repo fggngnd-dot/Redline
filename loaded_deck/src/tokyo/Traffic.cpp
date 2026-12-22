@@ -495,13 +495,14 @@ glm::vec3 Traffic::yourVan(const glm::vec3& near)
                 continue;
             bool free = true;
             for (const Parked& q : m_parked)
-                free = free && glm::distance(glm::vec2(q.at.x, q.at.z), at) > 6.0f;
-            for (int x = -1; x <= 1 && free; ++x) // lamps, poles and whatever else stands there
-                for (int z = -1; z <= 1 && free; ++z)
+                free = free && glm::distance(glm::vec2(q.at.x, q.at.z), at + t * 6.0f) > 11.0f;
+            for (int x = -3; x <= 3 && free; ++x) // lamps, poles and whatever else stands there
+                for (int z = -3; z <= 3 && free; ++z)
                     if (const City::Cell* c = m_city.cellFor(at + glm::vec2(float(x), float(z)) * 6.0f)) {
                         auto hits = [&](glm::vec2 q, float wide) {
                             const glm::vec2 r = q - at;
-                            return std::abs(glm::dot(r, left)) < size.x * 0.5f + wide && std::abs(glm::dot(r, t)) < size.y * 0.5f + wide + 0.4f;
+                            const float on = glm::dot(r, t), room = size.y * 0.5f + wide;
+                            return std::abs(glm::dot(r, left)) < size.x * 0.5f + wide && on > -room - 0.4f && on < room + 12.0f; // and a clear run ahead
                         };
                         for (int i : c->posts)
                             free = free && !hits(m_city.posts[size_t(i)].at, 0.35f);

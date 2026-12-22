@@ -151,7 +151,7 @@ public:
             h.text(t, {60.0f, 290.0f}, 25.0f, m_call >= 0 ? Hud::kGold : Hud::kCream);
         }
         h.chips(n.chip, n.cash);
-        h.keys({{"Click", "Bet"}, {"Right click", "Take back"}, {"Wheel", "Chip"}, {"Space", "Spin"}, {"R", "Same again"}, {"F / G", "Time ball / zero"}, {"E", "Leave"}});
+        h.keys({{"Click", "Bet"}, {"Right click", "Take back"}, {"Wheel", "Chip"}, {"Space", "Spin"}, {"R", "Same again"}, {"F / G", "Time ball / zero"}, {"Q", "Look round"}, {"E", "Leave"}});
     }
 
 private:

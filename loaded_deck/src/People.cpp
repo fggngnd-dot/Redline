@@ -234,11 +234,16 @@ void People::draw(const Stage& s, const Person& p, const glm::vec3& eye, float s
         if (p.umbrella)
             sandbox::holdUmbrella(pose, t);
     }
+    if (p.act)
+        p.act(pose, t, p.how);
+    if (p.glance != 0.0f || p.nod != 0.0f)
+        pose.local[Head] = about(p.glance, Y) * about(p.nod, X) * pose.local[Head];
     // Upright is against whatever's pulling them down, whichever way the deck lies.
     const glm::vec3 up = -glm::normalize(down);
     const glm::quat upright = glm::normalize(glm::quat(1.0f + up.y, glm::cross(Y, up)));
     std::array<BoneTransform, BoneCount> world;
     b.rig->poseToWorld(pose, p.at, upright * glm::angleAxis(p.yaw, Y), world);
+    p.hand = world[ForeArmR].position + world[ForeArmR].rotation * glm::vec3(0, -0.31f, 0);
     const glm::vec3 anchor = world[Pelvis].position;
     const glm::mat4 turn(s.turn);
     m_bones.assign(BoneCount, glm::mat4(1.0f));
