@@ -5146,6 +5146,8 @@ CarModelData buildCarModel(const CarDesign& d)
     }
     for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
+        if (out.oneOff)
+            shelterCabin(*m, out.shape);
         markLampSides(*m);
     }
     return out;

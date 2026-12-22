@@ -36,6 +36,9 @@ std::string oneOffPackPath(const std::string& slug, bool near);
 // measured sizes, seats and hinges on their catalogue entries (ReworkedCars.inc, written by fit.py).
 void applyReworkedCars(std::vector<CarDesign>& list);
 
+// Marks what is inside the cabin, so the dirt and rust of a neglected car stay outside (after addGrime).
+void shelterCabin(redline::MeshData& m, const CarShape& shape);
+
 // The light pack into the model (body, glass, far body, wheels, brakes), its seats and tailpipes. False if there is none.
 bool loadOneOffModel(const CarDesign& design, CarModelData& model);
 

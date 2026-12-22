@@ -2344,7 +2344,7 @@ void main()
         int carBits = int(max(vDrawParams.w, 0.0) + 0.5);
         float wear = float((carBits >> 22) & 3) / 3.0;
         float grime = float((carBits >> 13) & 7) / 7.0;
-        if (wear > 0.0 || grime > 0.0) {
+        if (vUV.y > -0.5 && (wear > 0.0 || grime > 0.0)) { // (-1: in the cabin, out of the weather)
             float n = valueNoise3(vLocalPos * 9.0);
             float pit = step(1.0 - 0.05 * wear, hash13(floor(vLocalPos * 420.0)));
             roughness = mix(roughness, 0.5, wear * (0.35 + 0.4 * n) + grime * 0.3);
@@ -2408,7 +2408,7 @@ void main()
     {
         int cb = int(max(vDrawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (vMaterial == MAT_PLAIN && cg > 0.0 && dot(albedo, vec3(0.333)) < 0.06) {
+        if (vMaterial == MAT_PLAIN && vUV.y > -0.5 && cg > 0.0 && dot(albedo, vec3(0.333)) < 0.06) {
             float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = mix(albedo, vec3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);

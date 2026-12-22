@@ -418,8 +418,8 @@ bool writeRadioDemo(const std::string& path)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1)
-//   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
-//   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
+//   --car-dirt F               ... that dirty (0 just washed .. 1 filthy); the --drive car, too
+//   --car-age N                ... that worn (0 showroom .. 3 rust bucket); the --drive car, too
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
@@ -4803,6 +4803,10 @@ int run(int argc, char** argv, bool timeTravel)
             }
         } else
             sim.spawnPlayerInCar(model, at, yaw);
+        if (sandbox::Car* c = sim.playerCar() ? sim.cars().byId(sim.playerCar()->id) : nullptr) {
+            c->dirt = opt.carDirt >= 0.0f ? opt.carDirt : c->dirt;
+            c->age = opt.carAge >= 0 ? opt.carAge : c->age;
+        }
         redline::log::info("--drive: model " + std::to_string(model) + " at " + std::to_string(at.x) + " " + std::to_string(at.y) + " " +
                            std::to_string(at.z) + " yaw " + std::to_string(yaw)); // (to aim --camera at it)
         flying = false;

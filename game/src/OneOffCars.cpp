@@ -156,6 +156,32 @@ int boomPieceNamed(const std::string& name)
     return -1;
 }
 
+// The cabin and trunk are out of the weather: seats, dash and door cards get no mud and no rust, however
+// neglected the paint is. (uv.y -1 on plain and metal surfaces says so to the shader; paint has its grime mask there.)
+void shelterCabin(MeshData& m, const CarShape& sh)
+{
+    if (sh.sections.empty())
+        return;
+    const float back = sh.bed ? sh.backlightZ : sh.sections.front().z + 0.15f;
+    for (redline::Vertex& v : m.vertices) {
+        const int mat = int(v.material + 0.5f);
+        const bool paint = mat == int(redline::Material::Paint);
+        if (!paint && mat != int(redline::Material::Plain) && mat != int(redline::Material::Metal))
+            continue;
+        const glm::vec3 p = v.position + m.origin;
+        if (p.z < back || p.z > sh.windshieldZ - 0.02f)
+            continue;
+        const CarSection s = sh.at(p.z);
+        if (p.y < s.bottom + 0.12f || p.y > s.top - 0.05f)
+            continue;
+        const float up = glm::clamp((p.y - s.belt) / std::max(s.top - s.belt, 0.05f), 0.0f, 1.0f);
+        const float inset = glm::mix(s.halfWidth, s.roofHalf, up) - std::abs(p.x);
+        const float out = v.normal.x * (p.x < 0.0f ? -1.0f : 1.0f);
+        if (inset > 0.14f || (inset > 0.02f && out < -0.2f)) // well inside, or the inner side of a door
+            v.uv.y = paint ? 0.0f : -1.0f;
+    }
+}
+
 bool loadOneOffModel(const CarDesign& d, CarModelData& out)
 {
     MeshData body, glass, mid, far, legs, wheel, wheelRear, wheelMid, wheelRearMid, wheelFar, wheelRearFar, brake, brakeRear;
@@ -267,6 +293,7 @@ void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
         }
         if (!p.glass) {
             addGrime(m, data.shape, data.physics.wheelRadius);
+            shelterCabin(m, data.shape);
             markLampSides(m);
         }
         p.mesh = std::make_unique<redline::Mesh>(m);
