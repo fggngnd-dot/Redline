@@ -1104,6 +1104,108 @@ void parkBench(MeshBuilder& mb, glm::vec2 at, glm::vec2 face, float k)
     mb.transformFrom(first, glm::mat3(glm::vec3(f.y, 0, -f.x), glm::vec3(0, 1, 0), glm::vec3(f.x, 0, f.y)), {at.x, k, at.y});
 }
 
+// A steel food cart under a striped umbrella, its middle at `at`, its counter facing `front`.
+void foodCart(MeshBuilder& mb, glm::vec2 at, glm::vec2 front, float k)
+{
+    const size_t first = mb.vertexCount();
+    const glm::vec3 steel{0.75f, 0.77f, 0.8f}, dark{0.12f, 0.12f, 0.13f}, red{0.85f, 0.14f, 0.12f}, cream{1.3f, 1.25f, 1.1f};
+    mb.box({-0.9f, 0.35f, -0.4f}, {0.9f, 1.0f, 0.4f}, steel, Material::Metal, false);           // the body
+    mb.box({-0.95f, 1.0f, -0.45f}, {0.95f, 1.04f, 0.45f}, steel * 1.1f, Material::Metal);        // the top
+    mb.box({-0.85f, 0.55f, 0.4f}, {0.85f, 0.8f, 0.42f}, red, Material::Plain);                  // a painted band
+    mb.box({-0.95f, 0.95f, 0.45f}, {0.95f, 0.98f, 0.62f}, steel, Material::Metal, false);        // the counter shelf
+    for (const float x : {-0.6f, 0.0f, 0.6f})                                                    // lids and a napkin box
+        mb.box({x - 0.22f, 1.04f, -0.25f}, {x + 0.22f, 1.12f, 0.15f}, steel * 0.9f, Material::Metal);
+    mb.box({0.55f, 1.04f, 0.2f}, {0.8f, 1.2f, 0.38f}, cream, Material::Plain);
+    mb.box({-0.95f, 0.85f, -0.6f}, {-0.9f, 0.9f, -0.4f}, dark, Material::Metal);                // the push bar's arms
+    mb.box({0.9f, 0.85f, -0.6f}, {0.95f, 0.9f, -0.4f}, dark, Material::Metal);
+    mb.box({-0.95f, 0.85f, -0.65f}, {0.95f, 0.9f, -0.6f}, dark, Material::Metal);
+    for (const float x : {-0.55f, 0.55f})                                                        // wheels and a stand
+        mb.ellipsoid({x, 0.3f, 0.0f}, {0.32f, 0.3f, 0.06f}, dark, Material::Plain, 12, 6);
+    mb.box({-0.05f, 0.0f, -0.05f}, {0.05f, 0.35f, 0.05f}, dark, Material::Metal);
+    // The umbrella: a pole and a canopy of red and cream panels.
+    mb.box({-0.03f, 1.04f, -0.03f}, {0.03f, 2.35f, 0.03f}, dark, Material::Metal);
+    const int n = 12;
+    for (int i = 0; i < n; ++i) {
+        const float a0 = 6.2831853f * float(i) / float(n), a1 = 6.2831853f * float(i + 1) / float(n);
+        const glm::vec3 tip{0.0f, 2.55f, 0.0f}, e0{std::cos(a0) * 1.25f, 2.15f, std::sin(a0) * 1.25f}, e1{std::cos(a1) * 1.25f, 2.15f, std::sin(a1) * 1.25f};
+        const glm::vec3 col = (i & 1) ? cream : red;
+        mb.triangle(tip, e1, e0, col, Material::Plain);
+        mb.triangle(tip, e0, e1, col * 0.8f, Material::Plain);
+    }
+    const glm::vec2 f = glm::normalize(front);
+    mb.transformFrom(first, glm::mat3(glm::vec3(f.y, 0, -f.x), glm::vec3(0, 1, 0), glm::vec3(f.x, 0, f.y)), {at.x, k, at.y});
+}
+
+// "The Assembler", Circus Park's bronze: a line worker of the 1910s in overalls and a cap, one
+// hand lifting a wrench high, the other resting on a gear wheel as tall as his hip, his weight on
+// one leg (original to Debtroit; its plinth carries the name). Feet at `foot`, facing +z.
+void assemblerStatue(MeshBuilder& mb, glm::vec3 foot, bool far)
+{
+    const glm::vec3 bz{0.3f, 0.34f, 0.27f}, dark = bz * 0.8f;
+    const int sg = far ? 6 : 12;
+    const glm::vec3 X(1, 0, 0), Z(0, 0, 1);
+    auto F = [&](float x, float y, float z) { return foot + glm::vec3(x, y, z) * 1.25f; }; // (a quarter over life size)
+    // Boots, legs in the overalls (the right one straight, the left a little forward and bent).
+    for (const float s : {-1.0f, 1.0f}) {
+        const float fwd = s < 0.0f ? 0.12f : 0.0f;
+        mb.ellipsoid(F(s * 0.12f, 0.06f, fwd + 0.06f), glm::vec3(0.07f, 0.06f, 0.14f) * 1.25f, dark, Material::Metal, sg, 6);
+        mb.loft({{F(s * 0.12f, 0.08f, fwd), 0.075f, 0.08f, bz}, {F(s * 0.115f, 0.48f, fwd * 0.6f + 0.02f), 0.085f, 0.09f, bz},
+                 {F(s * 0.11f, 0.9f, 0.0f), 0.105f, 0.11f, bz}},
+                X, Z, sg, Material::Metal);
+    }
+    // Hips and the overalls' bib, the torso in a work shirt, a little turned.
+    mb.loft({{F(0, 0.86f, 0), 0.21f, 0.13f, bz}, {F(0, 1.05f, 0.0f), 0.2f, 0.12f, bz}, {F(0, 1.3f, 0.01f), 0.21f, 0.12f, bz},
+             {F(0, 1.42f, 0.0f), 0.22f, 0.12f, bz}, {F(0, 1.5f, -0.01f), 0.12f, 0.09f, bz}},
+            X, Z, sg, Material::Metal);
+    mb.box(F(-0.12f, 1.0f, 0.1f), F(0.12f, 1.32f, 0.13f), dark, Material::Metal); // the bib
+    for (const float s : {-1.0f, 1.0f})                                            // braces over the shoulders
+        mb.box(F(s * 0.11f - 0.02f, 1.3f, 0.1f), F(s * 0.11f + 0.02f, 1.46f, 0.12f), dark, Material::Metal);
+    // Neck, head, the flat cap with its peak.
+    mb.loft({{F(0, 1.48f, 0), 0.05f, 0.05f, bz}, {F(0, 1.56f, 0.01f), 0.05f, 0.05f, bz}}, X, Z, 8, Material::Metal);
+    mb.ellipsoid(F(0, 1.65f, 0.02f), glm::vec3(0.085f, 0.11f, 0.1f) * 1.25f, bz, Material::Metal, sg, 8);
+    mb.ellipsoid(F(0, 1.74f, 0.0f), glm::vec3(0.1f, 0.04f, 0.11f) * 1.25f, dark, Material::Metal, sg, 6);
+    mb.box(F(-0.07f, 1.715f, 0.09f), F(0.07f, 1.73f, 0.17f), dark, Material::Metal);
+    // The right arm raised high, the wrench in its fist.
+    mb.loft({{F(0.22f, 1.42f, 0), 0.055f, 0.055f, bz}, {F(0.27f, 1.66f, 0.02f), 0.048f, 0.048f, bz}, {F(0.3f, 1.9f, 0.04f), 0.04f, 0.04f, bz},
+             {F(0.31f, 2.1f, 0.05f), 0.036f, 0.036f, bz}},
+            X, Z, 8, Material::Metal);
+    mb.ellipsoid(F(0.31f, 2.15f, 0.05f), glm::vec3(0.045f) * 1.25f, bz, Material::Metal, 8, 6);
+    mb.box(F(0.29f, 2.12f, 0.03f), F(0.33f, 2.5f, 0.07f), dark, Material::Metal);       // the handle
+    mb.box(F(0.25f, 2.5f, 0.03f), F(0.37f, 2.56f, 0.07f), dark, Material::Metal);       // the jaw
+    mb.box(F(0.25f, 2.56f, 0.03f), F(0.28f, 2.62f, 0.07f), dark, Material::Metal);
+    // The left arm down, the hand on the wheel's rim.
+    mb.loft({{F(-0.22f, 1.42f, 0), 0.055f, 0.055f, bz}, {F(-0.27f, 1.2f, 0.03f), 0.048f, 0.048f, bz}, {F(-0.31f, 0.98f, 0.06f), 0.04f, 0.04f, bz}},
+            X, Z, 8, Material::Metal);
+    mb.ellipsoid(F(-0.32f, 0.94f, 0.07f), glm::vec3(0.045f) * 1.25f, bz, Material::Metal, 8, 6);
+    // The gear wheel beside him, on its edge: a rim with teeth, spokes, a hub.
+    const glm::vec3 g = F(-0.52f, 0.46f, 0.0f);
+    const float R = 0.46f * 1.25f, t = 0.06f * 1.25f;
+    const int teeth = far ? 8 : 16;
+    for (int i = 0; i < teeth * 2; ++i) {
+        const float a0 = 6.2831853f * float(i) / float(teeth * 2), a1 = 6.2831853f * float(i + 1) / float(teeth * 2);
+        const float ro = (i & 1) ? R : R + 0.05f;
+        for (const float zz : {-t, t}) {
+            const glm::vec3 o0 = g + glm::vec3(0, std::sin(a0) * ro, std::cos(a0) * ro), o1 = g + glm::vec3(0, std::sin(a1) * ro, std::cos(a1) * ro);
+            const glm::vec3 i0 = g + glm::vec3(0, std::sin(a0) * (R - 0.08f), std::cos(a0) * (R - 0.08f)),
+                            i1 = g + glm::vec3(0, std::sin(a1) * (R - 0.08f), std::cos(a1) * (R - 0.08f));
+            quadFacing(mb, o0 + glm::vec3(zz, 0, 0), o1 + glm::vec3(zz, 0, 0), i1 + glm::vec3(zz, 0, 0), i0 + glm::vec3(zz, 0, 0), {zz, 0, 0}, dark, Material::Metal);
+        }
+        const glm::vec3 o0 = g + glm::vec3(0, std::sin(a0) * ro, std::cos(a0) * ro), o1 = g + glm::vec3(0, std::sin(a1) * ro, std::cos(a1) * ro);
+        const glm::vec3 out = glm::normalize(glm::vec3(0, std::sin((a0 + a1) * 0.5f), std::cos((a0 + a1) * 0.5f)));
+        quadFacing(mb, o0 + glm::vec3(-t, 0, 0), o1 + glm::vec3(-t, 0, 0), o1 + glm::vec3(t, 0, 0), o0 + glm::vec3(t, 0, 0), out, dark, Material::Metal);
+    }
+    for (int i = 0; i < 6; ++i) {
+        const float a = 6.2831853f * float(i) / 6.0f;
+        const glm::vec3 e = g + glm::vec3(0, std::sin(a), std::cos(a)) * (R - 0.08f);
+        const glm::vec3 lo = glm::min(g, e) - glm::vec3(t * 0.7f, 0.03f, 0.03f), hi = glm::max(g, e) + glm::vec3(t * 0.7f, 0.03f, 0.03f);
+        if (std::abs(std::sin(a)) < 0.2f || std::abs(std::cos(a)) < 0.2f)
+            mb.box(lo, hi, dark, Material::Metal);
+        else
+            mb.ellipsoid((g + e) * 0.5f, glm::vec3(t * 0.7f, std::abs(e.y - g.y) * 0.5f + 0.03f, std::abs(e.z - g.z) * 0.5f + 0.03f), dark, Material::Metal, 6, 4);
+    }
+    mb.ellipsoid(g, glm::vec3(t * 1.4f, 0.09f, 0.09f), bz, Material::Metal, 8, 6);
+}
+
 // A planted bed: a low stone kerb round dark soil, the bed full of flowers in a few colours with
 // some green between, `r` across (round) about `c`.
 void flowerBed(MeshBuilder& mb, glm::vec2 c, float r, float k, uint64_t seed, bool far)
@@ -1130,7 +1232,8 @@ void flowerBed(MeshBuilder& mb, glm::vec2 c, float r, float k, uint64_t seed, bo
     }
 }
 
-// A clipped hedge from a to b, about 1 m high: a dark green core under leaf cards.
+// A clipped hedge from a to b, about 1 m high: leaf cards packed over its whole surface, its
+// top a little uneven where the clippers missed, over a dark core so it never shows daylight.
 void hedge(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float k, uint64_t seed, bool far)
 {
     const float len = glm::distance(a, b);
@@ -1138,14 +1241,24 @@ void hedge(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float k, uint64_t seed, bo
         return;
     const glm::vec2 d = (b - a) / len, n(-d.y, d.x);
     const size_t first = mb.vertexCount();
-    mb.box({0.0f, 0.0f, -0.45f}, {len, 1.0f, 0.45f}, {0.1f, 0.2f, 0.08f}, Material::Foliage);
+    mb.box({0.1f, 0.0f, -0.36f}, {len - 0.1f, 0.88f, 0.36f}, {0.06f, 0.12f, 0.05f}, Material::Foliage);
     mb.transformFrom(first, glm::mat3(glm::vec3(d.x, 0, d.y), glm::vec3(0, 1, 0), glm::vec3(n.x, 0, n.y)), {a.x, k, a.y});
     if (far)
         return;
-    for (float t = 0.4f; t < len; t += 0.9f) {
+    Random rng(seed);
+    const glm::vec3 tint(0.55f, 0.75f, 0.45f);
+    for (float t = 0.3f; t < len - 0.2f; t += 0.55f) {
         const glm::vec2 p = a + d * t;
-        bush(mb, {p.x, k + 0.05f, p.y}, 0.55f, hashOf(seed, int(t * 10.0f)));
+        const float top = rng.range(0.42f, 0.56f);
+        leafMass(mb, {p.x, k + 0.02f, p.y}, {0.42f, top, 0.46f}, hashOf(seed, int(t * 10.0f)), 3, 0.32f, tint, 70.0f);
     }
+}
+
+float segDistance(glm::vec2 p, glm::vec2 a, glm::vec2 b)
+{
+    const glm::vec2 ab = b - a;
+    const float t = glm::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+    return glm::distance(p, a + ab * t);
 }
 
 // Where Circus Park's fountain stands and where its benches go (shared by the builder and the
@@ -1172,24 +1285,43 @@ void circusSpots(const World& w, const LandmarkPlacement& l, std::vector<ParkSpo
         }
         return false;
     };
-    // Round the fountain's plaza, facing the water.
+    // A food cart at the plaza's edge, off the walk from the corner: the vendor behind it looking
+    // out, room for two at its counter.
+    const glm::vec2 toCorner = glm::normalize(glm::vec2(o.x, l.max.y) - fountain);
+    const float ca = std::atan2(toCorner.y, toCorner.x) + (west ? -0.9f : 0.9f);
+    const glm::vec2 cd(std::cos(ca), std::sin(ca)), cs(-cd.y, cd.x);
+    out.push_back({fountain + cd * 11.4f, cd, ParkSpot::Use::Vendor});
+    for (const float side : {-0.7f, 0.7f})
+        out.push_back({fountain + cd * 14.3f + cs * side, -cd, ParkSpot::Use::Stand});
+    // Round the fountain's plaza, facing the water (not where the cart stands).
     for (int b = 0; b < 8; ++b) {
         const float a = 6.2831853f * (float(b) + 0.5f) / 8.0f;
         const glm::vec2 d(std::cos(a), std::sin(a)), at = fountain + d * 14.6f;
-        if (glm::distance(at, o) < R - 4.0f && inside(at, 5.0f) && !nearRadial(at))
-            out.push_back({at, -d, true});
+        if (glm::distance(at, o) < R - 4.0f && inside(at, 5.0f) && !nearRadial(at) && glm::dot(d, cd) < 0.85f)
+            out.push_back({at, -d, ParkSpot::Use::Seat});
     }
+    // Open lawn between the walks, for picnics and games.
+    const glm::vec2 corner(o.x + (west ? -3.0f : 3.0f), l.max.y - 3.0f);
+    for (float x = l.min.x + 12.0f; x < l.max.x - 12.0f; x += 15.0f)
+        for (float z = l.min.y + 12.0f; z < l.max.y - 12.0f; z += 15.0f) {
+            const glm::vec2 p(x, z);
+            const float r = glm::distance(p, o);
+            if (r > R - 12.0f || std::abs(r - 100.0f) < 8.0f || nearRadial(p) || nearRadial(p + glm::vec2(3, 0)) || nearRadial(p - glm::vec2(3, 0)) ||
+                glm::distance(p, fountain) < 30.0f || segDistance(p, corner, fountain) < 6.0f)
+                continue;
+            out.push_back({p, glm::vec2(1.0f, 0.0f), ParkSpot::Use::Lawn});
+        }
     // Along the ring walk, on its inner side, looking out across it.
     for (float a = 0.0f; a < 6.2831853f; a += 0.21f) {
         const glm::vec2 d(std::cos(a), std::sin(a)), at = o + d * 96.2f;
         if (inside(at, 6.0f) && !nearRadial(at) && glm::distance(at, fountain) > 20.0f)
-            out.push_back({at, d, true});
+            out.push_back({at, d, ParkSpot::Use::Seat});
     }
     // Standing at the basin's rim.
     for (int i = 0; i < 6; ++i) {
         const float a = 6.2831853f * float(i) / 6.0f + 0.3f;
         const glm::vec2 d(std::cos(a), std::sin(a));
-        out.push_back({fountain + d * (west ? 9.6f : 11.6f), -d, false});
+        out.push_back({fountain + d * (west ? 9.6f : 11.6f), -d, ParkSpot::Use::Stand});
     }
 }
 
@@ -1259,17 +1391,17 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
                 break;
             t1 += 1.0f;
         }
-        walkway(mb, o + d * 20.0f, o + d * t1, 4.0f, k);
+        walkway(mb, o + d * 20.0f, o + d * t1, 4.5f, k); // (drawn a little wider than onWalk, so no hairline of grass shows where two walks meet)
     }
-    walkway(mb, glm::vec2(o.x + (west ? -3.0f : 3.0f), l.max.y - 3.0f), fountain, 3.2f, k);
+    walkway(mb, glm::vec2(o.x + (west ? -3.0f : 3.0f), l.max.y - 3.0f), fountain, 3.7f, k);
     // Grass caught in a narrow strip between two walks near the fountain (where the ring walk
     // runs past the plaza beside another walk) is paved over, in half-metre cells.
     if (!far) {
         auto walked = [&](glm::vec2 p) { return onWalk(p) || std::abs(glm::distance(p, o) - R) < 2.5f; };
         mb.texture = surfaces().sidewalk;
         const float h = 0.25f;
-        for (float x = fountain.x - 45.0f; x < fountain.x + 45.0f; x += 2.0f * h)
-            for (float z = fountain.y - 45.0f; z < fountain.y + 45.0f; z += 2.0f * h) {
+        for (float x = fountain.x - 32.0f; x < fountain.x + 32.0f; x += 2.0f * h)
+            for (float z = fountain.y - 32.0f; z < fountain.y + 32.0f; z += 2.0f * h) {
                 const glm::vec2 p(x + h, z + h);
                 if (walked(p) || p.x < l.min.x + 4.0f || p.x > l.max.x - 4.0f || p.y < l.min.y + 4.0f || p.y > l.max.y - 4.0f)
                     continue;
@@ -1278,48 +1410,16 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
                     const float ang = 3.14159265f * float(a) / 4.0f;
                     const glm::vec2 d(std::cos(ang), std::sin(ang));
                     float plus = 9.0f, minus = 9.0f;
-                    for (float t = 0.5f; t <= 3.5f; t += 0.5f) {
+                    for (float t = 0.25f; t <= 5.0f; t += 0.25f) {
                         if (plus > 8.0f && walked(p + d * t)) plus = t;
                         if (minus > 8.0f && walked(p - d * t)) minus = t;
                     }
-                    narrow = plus + minus <= 4.0f;
+                    narrow = plus + minus <= 5.0f;
                 }
                 if (narrow)
                     mb.quadXZ(x, z, x + 2.0f * h, z + 2.0f * h, k + 0.055f, glm::vec3(1.0f), Material::Concrete);
             }
         mb.texture = -1;
-    }
-    // Where the corner walk meets an avenue walk at a narrow angle, pave the wedge between them
-    // (no thin sliver of grass where two walks run together).
-    {
-        const glm::vec2 ca(o.x + (west ? -3.0f : 3.0f), l.max.y - 3.0f), ce = glm::normalize(fountain - ca);
-        for (float b : bearings) {
-            const glm::vec2 d(std::sin(b), -std::cos(b));
-            const float den = ce.x * d.y - ce.y * d.x;
-            if (std::abs(den) < 1e-3f)
-                continue;
-            const glm::vec2 w0 = o - ca;
-            const float s = (w0.x * d.y - w0.y * d.x) / den; // along the corner walk
-            const glm::vec2 x = ca + ce * s;
-            const float cosA = std::abs(glm::dot(ce, d));
-            if (cosA < 0.82f || s < -20.0f || s > glm::distance(ca, fountain) + 20.0f)
-                continue; // (wide angles leave a proper lawn between)
-            const float half = std::acos(std::min(cosA, 0.9999f)) * 0.5f;
-            const float L = std::min(3.6f / std::max(std::sin(half), 0.05f), 40.0f);
-            for (const float dirA : {-1.0f, 1.0f}) {
-                const glm::vec2 ea = ce * dirA;
-                const glm::vec2 eb = glm::dot(d, ea) > 0.0f ? d : -d;
-                const glm::vec2 pa = x + ea * L, pb = x + eb * L;
-                auto in = [&](glm::vec2 p) { return p.x > l.min.x + 3.0f && p.x < l.max.x - 3.0f && p.y > l.min.y + 3.0f && p.y < l.max.y - 3.0f; };
-                if (!in(pa) || !in(pb))
-                    continue;
-                mb.texture = surfaces().sidewalk;
-                const glm::vec3 X{x.x, k + 0.055f, x.y}, A{pa.x, k + 0.055f, pa.y}, B{pb.x, k + 0.055f, pb.y};
-                mb.triangle(X, A, B, glm::vec3(1.0f), Material::Concrete);
-                mb.triangle(X, B, A, glm::vec3(1.0f), Material::Concrete);
-                mb.texture = -1;
-            }
-        }
     }
     mb.texture = surfaces().sidewalk;
     mb.cylinder({fountain.x, k + 0.02f, fountain.y}, 16.0f, 0.05f, glm::vec3(1.0f), Material::Concrete, far ? 16 : 40, false, true);
@@ -1347,15 +1447,44 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
     const glm::vec3 granite{0.62f, 0.58f, 0.56f}, stone{1.3f, 1.25f, 1.12f}, bronze{0.32f, 0.36f, 0.3f};
     const int fs = far ? 16 : 48;
     auto water = [&](glm::vec3 c, float r) { mb.texture = -1; mb.cylinder(c, r, 0.01f, glm::vec3(1.0f), Material::Water, fs, false, true); };
-    auto fall = [&](glm::vec3 c, float r, float h) { // streams of water falling from a bowl's lip
+    auto fall = [&](glm::vec3 c, float r, float h) {
+        // Thin streams spilling over a bowl's lip in an arc, broken here and there, each with a
+        // splash and rings spreading where it lands.
         if (far)
             return;
-        const int n = int(r * 7.0f);
+        Random wr(hashOf(0xF0A7, int(c.x), int(c.z), int(r * 10.0f)));
+        const glm::vec3 water(0.62f, 0.74f, 0.82f), foam(0.8f, 0.86f, 0.9f), ring(0.42f, 0.52f, 0.6f);
+        const int n = int(r * 9.0f);
         for (int j = 0; j < n; ++j) {
-            const float a = 6.2831853f * (float(j) + 0.5f) / float(n);
-            const glm::vec3 p = c + glm::vec3(std::cos(a) * r, 0.0f, std::sin(a) * r);
-            mb.cylinder(p, 0.035f, h, glm::vec3(0.9f, 0.95f, 1.0f), Material::Water, 5, false, false);
-            mb.ellipsoid(p + glm::vec3(0, 0.02f, 0), {0.16f, 0.05f, 0.16f}, glm::vec3(1.2f, 1.25f, 1.3f), Material::Plain, 6, 3); // the splash
+            const float a = 6.2831853f * (float(j) + wr.range(0.2f, 0.8f)) / float(n);
+            const glm::vec3 d(std::cos(a), 0.0f, std::sin(a)), side(-d.z, 0.0f, d.x);
+            const float reach = wr.range(0.25f, 0.45f), w = wr.range(0.018f, 0.032f);
+            auto P = [&](float t) { return c + d * (r + reach * t) + glm::vec3(0, h * (1.0f - t * t), 0); };
+            const int segs = 7;
+            for (int q = 0; q < segs; ++q) {
+                if (q > 1 && wr.chance(0.3f))
+                    continue; // (broken: a gap where the stream thins to drops)
+                const float t0 = float(q) / float(segs), t1 = float(q + 1) / float(segs) - (q > 2 ? wr.range(0.0f, 0.05f) : 0.0f);
+                const glm::vec3 a0 = P(t0), a1 = P(t1);
+                const float w0 = w * (1.0f - 0.35f * t0), w1 = w * (1.0f - 0.35f * t1);
+                for (const glm::vec3& across : {side, glm::normalize(glm::cross(a1 - a0, side))}) {
+                    mb.quad(a0 - across * w0, a0 + across * w0, a1 + across * w1, a1 - across * w1, water, Material::Water);
+                    mb.quad(a1 - across * w1, a1 + across * w1, a0 + across * w0, a0 - across * w0, water, Material::Water);
+                }
+                if (q > 2 && wr.chance(0.35f)) // a drop beside the stream
+                    mb.ellipsoid(glm::mix(a0, a1, 0.5f) + side * wr.range(-0.06f, 0.06f), glm::vec3(0.02f, 0.03f, 0.02f), water, Material::Water, 4, 3);
+            }
+            const glm::vec3 land = P(1.0f) + glm::vec3(0, 0.01f, 0);
+            mb.ellipsoid(land, {0.06f, 0.025f, 0.06f}, foam, Material::Plain, 6, 3);
+            for (const float rr : {0.16f + 0.1f * float(j % 3), 0.42f}) {
+                const int rs = 10;
+                for (int i = 0; i < rs; ++i) {
+                    const float b0 = 6.2831853f * float(i) / float(rs), b1 = 6.2831853f * float(i + 1) / float(rs);
+                    const glm::vec3 e0(std::cos(b0), 0, std::sin(b0)), e1(std::cos(b1), 0, std::sin(b1));
+                    mb.quad(land + e0 * rr, land + e1 * rr, land + e1 * (rr + 0.012f), land + e0 * (rr + 0.012f), ring, Material::Plain);
+                    mb.quad(land + e0 * (rr + 0.012f), land + e1 * (rr + 0.012f), land + e1 * rr, land + e0 * rr, ring, Material::Plain);
+                }
+            }
         }
     };
     if (west) {
@@ -1398,8 +1527,7 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
         mb.box(back + glm::vec3(-2.0f, 0.5f, -1.1f), back + glm::vec3(2.0f, 2.6f, 1.1f), granite, Material::Plain);
         mb.box(back + glm::vec3(-2.2f, 2.6f, -1.3f), back + glm::vec3(2.2f, 2.85f, 1.3f), granite * 1.05f, Material::Plain);
         mb.texture = -1;
-        mb.ellipsoid(back + glm::vec3(0, 3.9f, 0), {0.5f, 1.05f, 0.4f}, bronze, Material::Metal, 10, 8);
-        mb.ellipsoid(back + glm::vec3(0, 5.15f, 0), {0.22f, 0.26f, 0.22f}, bronze, Material::Metal, 8, 6);
+        assemblerStatue(mb, back + glm::vec3(0, 2.85f, 0), far);
     } else {
         // A broad granite basin, its water broken by a ring of low jets round a tall one.
         mb.texture = surfaces().concreteWall;
@@ -1412,8 +1540,8 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
         mb.cylinder(base, 1.6f, 0.9f, granite, Material::Plain, 20, false, true);
         mb.texture = -1;
         if (!far) {
-            const glm::vec3 jet(0.9f, 0.95f, 1.0f);
-            mb.cylinder(base + glm::vec3(0, 0.9f, 0), 0.2f, 7.6f, jet, Material::Water, 10, false, true);
+            const glm::vec3 jet(0.72f, 0.82f, 0.9f);
+            mb.cylinder(base + glm::vec3(0, 0.9f, 0), 0.12f, 7.6f, jet, Material::Water, 10, false, true);
             mb.ellipsoid(base + glm::vec3(0, 8.4f, 0), {0.7f, 0.5f, 0.7f}, jet, Material::Water, 10, 6);
             mb.cylinder(base + glm::vec3(0, 0.45f, 0), 1.9f, 0.35f, jet, Material::Water, 24, false, true); // the splash
             for (int j = 0; j < 12; ++j) {
@@ -1474,8 +1602,10 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
     std::vector<ParkSpot> spots;
     circusSpots(w, l, spots);
     for (const ParkSpot& sp : spots)
-        if (sp.seat)
+        if (sp.use == ParkSpot::Use::Seat)
             parkBench(mb, sp.at, sp.face, k);
+        else if (sp.use == ParkSpot::Use::Vendor)
+            foodCart(mb, sp.at + sp.face * 1.1f, sp.face, k);
     const glm::vec3 iron{0.08f, 0.09f, 0.09f};
     for (float a = 0.0f; a < 6.2831853f; a += 24.0f / 100.0f) {
         const glm::vec2 p = o + glm::vec2(std::cos(a), std::sin(a)) * 103.5f;
@@ -1509,12 +1639,6 @@ void archWindow(MeshBuilder& mb, glm::vec2 at, glm::vec2 n, float y0, float w, f
     }
 }
 
-float segDistance(glm::vec2 p, glm::vec2 a, glm::vec2 b)
-{
-    const glm::vec2 ab = b - a;
-    const float t = glm::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
-    return glm::distance(p, a + ab * t);
-}
 
 // Central Station's park: its walks, and the benches along the middle walk.
 struct StationPark {
@@ -1535,12 +1659,20 @@ StationPark stationPark(const LandmarkPlacement& l)
 void stationSpots(const LandmarkPlacement& l, std::vector<ParkSpot>& out)
 {
     const StationPark sp = stationPark(l);
+    // A food cart against the side of the middle walk, near the drive.
+    out.push_back({{sp.c.x + 2.6f, sp.z0 + 6.0f}, {-1.0f, 0.0f}, ParkSpot::Use::Vendor});
+    for (const float side : {-0.7f, 0.7f})
+        out.push_back({{sp.c.x - 0.4f, sp.z0 + 6.0f + side}, {1.0f, 0.0f}, ParkSpot::Use::Stand});
+    for (float x = sp.x0 + 10.0f; x < sp.x1 - 10.0f; x += 14.0f)
+        for (float z = sp.z0 + 9.0f; z < sp.z1 - 9.0f; z += 12.0f)
+            if (!sp.onWalk({x, z}, 5.0f))
+                out.push_back({{x, z}, {1.0f, 0.0f}, ParkSpot::Use::Lawn});
     for (float z = sp.z0 + 12.0f; z < sp.z1 - 6.0f; z += 9.0f)
         for (const float s : {-1.0f, 1.0f}) {
             const glm::vec2 at(sp.c.x + s * 4.0f, z);
             if (!sp.onWalk(at, -0.5f) && segDistance(at, {sp.x0, sp.z1 - 1.5f}, {sp.c.x, sp.z0 + 3.0f}) > 3.0f &&
                 segDistance(at, {sp.x1, sp.z1 - 1.5f}, {sp.c.x, sp.z0 + 3.0f}) > 3.0f)
-                out.push_back({at, {-s, 0.0f}, true});
+                out.push_back({at, {-s, 0.0f}, ParkSpot::Use::Seat});
         }
 }
 
@@ -1580,7 +1712,10 @@ void centralStation(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool f
         stationSpots(l, spots);
         if (!far)
             for (const ParkSpot& b : spots)
-                parkBench(mb, b.at, b.face, k);
+                if (b.use == ParkSpot::Use::Seat)
+                    parkBench(mb, b.at, b.face, k);
+                else if (b.use == ParkSpot::Use::Vendor)
+                    foodCart(mb, b.at + b.face * 1.1f, b.face, k);
         float run0 = sp.x0 + 1.0f;
         const float hz = sp.z1 - 1.2f;
         for (float x = sp.x0 + 1.0f; x <= sp.x1 - 1.0f; x += 1.0f) {
@@ -1642,23 +1777,26 @@ void centralStation(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool f
     mb.box({c.x - hx - 1.2f, k + 22.6f, z0 - 1.2f}, {c.x + hx + 1.2f, k + 23.4f, z1 + 3.6f}, stone * 1.06f, Material::Plain, false); // cornice
     mb.box({c.x - hx + 1.0f, k + 23.4f, z0 + 1.0f}, {c.x + hx - 1.0f, k + 27.0f, z1 + 0.5f}, stone, Material::Plain); // attic
     // Paired columns on pedestals between and beside the arches, standing 2.8 m proud.
+    // (Shafts, bases and capitals untextured, smooth, tinted to the limestone's own buff.)
+    const glm::vec3 bare{1.1f, 0.94f, 0.68f};
     for (int i = 0; i < 4; ++i) {
+        mb.texture = surfaces().limestone;
         const float x = c.x - 27.0f + float(i) * 18.0f;
         mb.box({x - 3.0f, k, z1}, {x + 3.0f, k + 2.2f, z1 + 3.0f}, stone * 0.95f, Material::Plain);
         for (const float dx : {-1.5f, 1.5f}) {
             const glm::vec3 cb{x + dx, k + 2.2f, z1 + 1.5f};
             if (far) {
-                mb.cylinder(cb, 0.78f, 17.4f, stone * 1.05f, Material::Plain, 6);
+                mb.cylinder(cb, 0.78f, 17.4f, bare, Material::Plain, 6);
                 continue;
             }
             mb.texture = -1;
-            mb.cylinder(cb, 1.0f, 0.25f, stone, Material::Plain, 20, false, true);                         // plinth disc
-            mb.cylinder(cb + glm::vec3(0, 0.25f, 0), 0.92f, 0.3f, stone * 1.04f, Material::Plain, 20, false, true); // torus
-            flutedShaft(mb, cb + glm::vec3(0, 0.55f, 0), 0.78f, 16.15f, stone * 1.05f, 12);
-            mb.cylinder(cb + glm::vec3(0, 16.7f, 0), 0.86f, 0.2f, stone * 1.06f, Material::Plain, 20, false, false); // necking
-            mb.loft({{cb + glm::vec3(0, 16.9f, 0), 0.82f, 0.82f, stone * 1.08f}, {cb + glm::vec3(0, 17.4f, 0), 1.2f, 1.2f, stone * 1.08f}},
+            mb.cylinder(cb, 1.0f, 0.25f, bare * 0.96f, Material::Plain, 20, false, true);                         // plinth disc
+            mb.cylinder(cb + glm::vec3(0, 0.25f, 0), 0.92f, 0.3f, bare, Material::Plain, 20, false, true); // torus
+            flutedShaft(mb, cb + glm::vec3(0, 0.55f, 0), 0.78f, 16.15f, bare * 1.03f, 12);
+            mb.cylinder(cb + glm::vec3(0, 16.7f, 0), 0.86f, 0.2f, bare * 1.05f, Material::Plain, 20, false, false); // necking
+            mb.loft({{cb + glm::vec3(0, 16.9f, 0), 0.82f, 0.82f, bare * 1.06f}, {cb + glm::vec3(0, 17.4f, 0), 1.2f, 1.2f, bare * 1.06f}},
                     {1, 0, 0}, {0, 0, 1}, 20, Material::Plain, false, false); // the bell
-            mb.box({x + dx - 1.05f, k + 19.6f, z1 + 0.45f}, {x + dx + 1.05f, k + 20.6f, z1 + 2.55f}, stone * 1.1f, Material::Plain, false); // abacus
+            mb.box({x + dx - 1.05f, k + 19.6f, z1 + 0.45f}, {x + dx + 1.05f, k + 20.6f, z1 + 2.55f}, bare * 1.06f, Material::Plain, false); // abacus
         }
     }
     mb.texture = -1;

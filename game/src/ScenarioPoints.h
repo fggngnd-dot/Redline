@@ -30,7 +30,9 @@ enum class PointKind : uint8_t {
     ShopWindow,   // looking in a shop window
     NightDoor,    // outside a diner or a corner store at night: smokes and beers
     LampPost,     // hanging round under a lamp late at night
-    Fountain,     // a while at a park fountain's rim, watching the water
+    Fountain,     // a while standing in a park: at a fountain's rim, at a food cart's counter
+    Lawn,         // open lawn in a park (picnics, games: Ambient's lawn scenes, never a Point scene)
+    Vendor,       // behind a park food cart's counter, serving
     Count
 };
 

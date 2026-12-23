@@ -10,11 +10,16 @@
 
 namespace sandbox {
 
-// A place in a landmark's grounds where someone sits (a bench: `at` is the seat's middle) or
-// stands a while (at a fountain's rim), facing `face`.
+// A place in a landmark's grounds where people spend a while, facing `face`.
 struct ParkSpot {
+    enum class Use : uint8_t {
+        Seat,   // a bench: `at` is the seat's middle
+        Stand,  // a while standing (a fountain's rim, at a food cart's counter)
+        Lawn,   // open lawn: a picnic, a game of catch, friends talking
+        Vendor, // behind a food cart's counter
+    };
     glm::vec2 at{0.0f}, face{0.0f, 1.0f};
-    bool seat = true;
+    Use use = Use::Seat;
 };
 // The spots of a landmark's grounds (none for most).
 void landmarkSpots(const World& world, const LandmarkPlacement& site, std::vector<ParkSpot>& out);

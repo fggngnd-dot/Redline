@@ -507,23 +507,28 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
             continue;
         if (glm::distance(c, glm::clamp(c, l.min, l.max)) > range - 10.0f)
             continue; // (none of it in reach)
-        // Until about half its spots are taken: every block of it a few times over at the
-        // start (or when it first comes in reach), then a few tries a call.
+        // Until about half its spots are taken (16 scenes at most), a good few tries a call, so
+        // it's busy when you walk up and not only a minute later.
         std::vector<ParkSpot> spots;
         landmarkSpots(w, l, spots);
         int here = 0;
         for (const auto& sc : m_scenes)
             if (sc->centre.x >= l.min.x && sc->centre.x <= l.max.x && sc->centre.y >= l.min.y && sc->centre.y <= l.max.y)
                 ++here;
-        if (here * 2 >= int(spots.size()))
+        if (here * 2 >= int(spots.size()) || here >= 16)
             continue;
         const int nb = (l.bx1 - l.bx0 + 1) * (l.bz1 - l.bz0 + 1);
-        for (int attempt = 0; attempt < (initial || here == 0 ? nb * 6 : 3); ++attempt) {
+        for (int attempt = 0; attempt < std::max(nb * 6, 40); ++attempt) {
             Random rng(hashOf(++m_rng, 0x9A4C5));
             const int cell = attempt < nb * 6 ? attempt % nb : rng.range(0, nb - 1);
             const int bx = l.bx0 + cell % (l.bx1 - l.bx0 + 1), bz = l.bz0 + cell / (l.bx1 - l.bx0 + 1);
-            if (w.blockKind(bx, bz) == BlockKind::Landmark)
-                makeScene(w, int(Kind::Point), bx, bz, rng.next() | (uint64_t(rng.next()) << 32), c);
+            if (w.blockKind(bx, bz) == BlockKind::Landmark) {
+                // Mostly someone at a bench, the fountain or the cart; else friends on the grass, a
+                // game of catch, a few standing talking.
+                const float r = rng.unit();
+                const Kind k = r < 0.5f ? Kind::Point : r < 0.72f ? Kind::Grass : r < 0.86f ? Kind::Play : Kind::Group;
+                makeScene(w, int(k), bx, bz, rng.next() | (uint64_t(rng.next()) << 32), c);
+            }
         }
     }
 }
@@ -532,7 +537,9 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
 {
     const Kind kind = Kind(std::clamp(kindIndex, 0, int(Kind::Count) - 1));
     // (A landmark's park has no sidewalk, but its benches and fountain have their visitors.)
-    if (!streets::hasSidewalk(w, bx, bz) && !(kind == Kind::Point && w.blockKind(bx, bz) == BlockKind::Landmark))
+    const bool onGrounds = w.blockKind(bx, bz) == BlockKind::Landmark;
+    if (!streets::hasSidewalk(w, bx, bz) &&
+        !(onGrounds && (kind == Kind::Point || kind == Kind::Play || kind == Kind::Grass || kind == Kind::Group)))
         return 0;
     Random rng(seed);
     const BlockPlan b = w.planBlock(bx, bz);
@@ -572,6 +579,16 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
             return 0;
         at = flat(bench.position);
         out = heading(bench.yaw);
+    } else if (onGrounds && (kind == Kind::Play || kind == Kind::Grass || kind == Kind::Group)) {
+        // A landmark park's open lawn (Circus Park, the station's lawn).
+        std::vector<glm::vec2> lawns;
+        for (const ScenarioPoint& sp : blockPoints(w, bx, bz))
+            if (sp.kind == PointKind::Lawn)
+                lawns.push_back(sp.at);
+        if (lawns.empty())
+            return 0;
+        at = lawns[size_t(rng.range(0, int(lawns.size()) - 1))] + glm::vec2(rng.range(-3.0f, 3.0f), rng.range(-3.0f, 3.0f));
+        out = heading(rng.range(0.0f, 6.28f));
     } else if ((kind == Kind::Play || kind == Kind::Grass) || (green && (kind == Kind::Worker || kind == Kind::Busker))) {
         if (!green)
             return 0;
@@ -832,6 +849,14 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
     }
     if (made.empty())
         return 0;
+    if (onGrounds && kind != Kind::Play) // (a dog along to the park now and then)
+        for (Pedestrian* p : made)
+            if (p->seatHeight < 0.0f && !p->dog && rng.chance(0.2f) && !(point.kind == PointKind::Vendor && kind == Kind::Point)) {
+                p->dog = true;
+                p->dogBuild = rng.range(0, 3);
+                p->dogPos = p->position + glm::vec3(std::sin(p->yaw), 0.0f, std::cos(p->yaw)) * 1.1f + glm::vec3(0.5f, 0.0f, 0.0f);
+                p->dogYaw = p->yaw + rng.range(-1.0f, 1.0f);
+            }
     for (Pedestrian* p : made) {
         p->state = Pedestrian::State::Idle;
         p->stateTime = 0.0f;

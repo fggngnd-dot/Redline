@@ -26,7 +26,9 @@ const PointInfo kPoints[] = {
     {"shop window", 9.0f, 21.0f, {Activity::Wait, Activity::Wait, Activity::PhoneText}, 6.0f, 14.0f, -1.0f, 1, 0.16f},
     {"outside at night", 19.0f, 3.0f, {Activity::Smoke, Activity::Beer, Activity::PhoneText}, 30.0f, 90.0f, -1.0f, 2, 0.18f},
     {"under the lamp", 21.0f, 4.0f, {Activity::Smoke, Activity::Beer, Activity::PhoneCall}, 25.0f, 80.0f, -1.0f, 1, 0.07f},
-    {"by the fountain", 7.0f, 22.0f, {Activity::Wait, Activity::PhoneText, Activity::Coffee}, 15.0f, 50.0f, -1.0f, 2, 0.2f},
+    {"in the park", 7.0f, 22.0f, {Activity::Wait, Activity::PhoneText, Activity::Coffee}, 15.0f, 50.0f, -1.0f, 2, 0.2f},
+    {"on the lawn", 8.0f, 20.0f, {Activity::SitGround, Activity::None, Activity::None}, 60.0f, 180.0f, 0.0f, 3, 0.0f},
+    {"at the cart", 10.0f, 20.0f, {Activity::Wait, Activity::Wait, Activity::PhoneText}, 600.0f, 1200.0f, -1.0f, 1, 0.0f},
 };
 static_assert(sizeof(kPoints) / sizeof(kPoints[0]) == size_t(PointKind::Count));
 
@@ -57,6 +59,8 @@ bool pointOpen(PointKind k, float hour, PopDistrict d)
     case PointKind::ShopWindow:
     case PointKind::NightDoor:
         return d != PopDistrict::Industrial;
+    case PointKind::Lawn:
+        return false; // (the lawn scenes pick these themselves)
     default:
         return true;
     }
@@ -77,10 +81,13 @@ void scenarioPointsForBlock(const World& w, int bx, int bz, std::vector<Scenario
                 if (sp.at.x < lo.x || sp.at.x >= hi.x || sp.at.y < lo.y || sp.at.y >= hi.y)
                     continue;
                 ScenarioPoint p;
-                p.kind = sp.seat ? PointKind::Bench : PointKind::Fountain;
-                p.at = sp.seat ? sp.at - sp.face * 0.06f : sp.at;
+                const bool seat = sp.use == ParkSpot::Use::Seat;
+                p.kind = seat ? PointKind::Bench
+                              : sp.use == ParkSpot::Use::Lawn ? PointKind::Lawn
+                              : sp.use == ParkSpot::Use::Vendor ? PointKind::Vendor : PointKind::Fountain;
+                p.at = seat ? sp.at - sp.face * 0.06f : sp.at;
                 p.face = sp.face;
-                p.spread = sp.seat ? 1.0f : 1.2f;
+                p.spread = seat ? 1.0f : sp.use == ParkSpot::Use::Stand ? 1.2f : 0.0f;
                 out.push_back(p);
             }
             break;
