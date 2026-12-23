@@ -61,6 +61,9 @@
 #include "ui/VehicleMenu.h"
 #include "timetravel/Era.h"
 #include "timetravel/PeriodClothes.h"
+#include "timetravel/TimeCarEgg.h"
+#include "PeriodHarbour.h"
+#include "PeriodTraffic.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
@@ -625,6 +628,7 @@ bool writeRadioDemo(const std::string& path)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
+    int year = 0;          // --year Y: the crime game's Shy Town as it stood that year (0 = today; ShyTown.h)
     std::string did;       // --did LIST: what he has already changed, "shop:19551105,tree:19551105,wreck.heers:19551105"
     bool paper = false;    // --paper: the newspaper held up
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
@@ -896,6 +900,7 @@ struct Options {
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
+    bool parked = true;
     bool people = true;
     bool life = true;
     int crimeScene = -1;
@@ -1285,6 +1290,8 @@ Options parseOptions(int argc, char** argv)
             o.weapon = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--notraffic")) {
             o.traffic = false;
+        } else if (!std::strcmp(argv[i], "--noparked")) {
+            o.parked = false;
         } else if (!std::strcmp(argv[i], "--nopeople")) {
             o.people = false;
         } else if (!std::strcmp(argv[i], "--no-life")) {
@@ -1879,6 +1886,8 @@ Options parseOptions(int argc, char** argv)
             o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--fireworks") && i + 1 < argc) {
             o.fireworks = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--year") && i + 1 < argc) {
+            o.year = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2026);
         } else if (!std::strcmp(argv[i], "--start-date") && i + 1 < argc) {
             o.startDate = argv[++i];
         } else if (!std::strcmp(argv[i], "--did") && i + 1 < argc) {
@@ -2081,10 +2090,11 @@ int run(int argc, char** argv, bool timeTravel)
     Options opt = parseOptions(argc, argv);
     if (timeTravel) {
         opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
-        sandbox::addTimeCarToCatalogue();
-        sandbox::addPeriodWardrobes();
         sandbox::springfield::addShopNames();
     }
+    // The crime game too: its hidden time car goes to old Shy Town (timetravel/TimeCarEgg.h).
+    sandbox::addTimeCarToCatalogue();
+    sandbox::addPeriodWardrobes();
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
         std::vector<sandbox::CarModelData> models;
@@ -2374,13 +2384,23 @@ int run(int argc, char** argv, bool timeTravel)
             if (!tt->deeds.record.read(opt.did, sandbox::timetravel::treeBed(sandbox::World(sandbox::WorldSettings::springfield(opt.seed, 1953)))))
                 redline::log::warn("--did: not all of '" + opt.did + "' makes sense (shop:19551105,tree:19551105,wreck.heers:19551105)");
     }
-    // The city now loaded: the year it was last rebuilt, and what he had changed by then.
-    using Era = std::pair<int, sandbox::springfield::Changes>;
-    auto eraOf = [&tt](const sandbox::timetravel::Date& d) { return Era(sandbox::timetravel::worldEpoch(d.year), tt->deeds.record.changes(d)); };
-    Era worldEra = tt ? eraOf(tt->circuits.present) : Era();
-    int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
     const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
+    // The city a date gets in this town (Shy Town's own past in the crime game: timetravel/TimeCarEgg.h).
+    auto epochOf = [town](int year) { return sandbox::timetravel::epochFor(town, year); };
+    // The city now loaded: the year it was last rebuilt, and what he had changed by then (Springfield's deeds;
+    // old Shy Town has none).
+    using Era = std::pair<int, sandbox::springfield::Changes>;
+    auto eraOf = [&tt, epochOf, town](const sandbox::timetravel::Date& d) {
+        return Era(epochOf(d.year), town == sandbox::Town::Springfield ? tt->deeds.record.changes(d) : sandbox::springfield::Changes());
+    };
+    Era worldEra = tt ? eraOf(tt->circuits.present) : Era(opt.year, {});
+    int worldYear = worldEra.first; // the city now loaded
+    sandbox::timetravel::TimeCarEgg timeCarEgg; // the crime game's hidden time car, until it wakes
+    sandbox::PeriodTraffic periodTraffic;       // old Shy Town's streetcars, motor cars and horses
+    sandbox::PeriodHarbour periodHarbour;       // and its lakefront before the fire: piers and schooners
     LoadedWorld world = makeWorld(town, seed, worldYear, worldEra.second);
+    periodTraffic.load();
+    periodHarbour.load();
     // Video memory: what may give some back when the card runs short (the
     // streamer's chunk cache first). Declared first so it outlives them.
     redline::VideoMemoryBudget vram;
@@ -2398,6 +2418,7 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.fall > 0.0f)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
+    sandbox::setParkedCarsShown(opt.parked);
     sim.blastAhead = opt.blastAhead;
     sim.blastSpot = opt.blastSpot;
     sim.blastChargeKg = opt.chargeKg;
@@ -2541,8 +2562,7 @@ int run(int argc, char** argv, bool timeTravel)
     // (After the date and weather are set, so they dress for them.)
     if (opt.people || !opt.lineup.empty()) {
         loading.stage("The people of Shy Town", 0.45f);
-        if (tt)
-            sandbox::setDressYear(world.world->settings().year);
+        sandbox::setDressYear(world.world->settings().year); // (0 today: their own clothes)
         crowd.load(sim.pedestrians(), dressTierNow());
         dressedDay = int(sim.weather().dayOfYear());
     }
@@ -3086,7 +3106,7 @@ int run(int argc, char** argv, bool timeTravel)
         sim.feuds().clear();
         if (!travelling)
             giveStarterGear();
-        if (tt)
+        if (timeTravel)
             places->savePath = "redline_timetravel_save.txt"; // never the crime game's file
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -3111,23 +3131,25 @@ int run(int argc, char** argv, bool timeTravel)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers, &tt, &sim](float s) {
+        sim.beforePhysicsStep = [&towers, &tt, &sim, &periodTraffic, &periodHarbour](float s) {
             if (tt)
                 tt->step(sim, s);
+            periodTraffic.step(sim.world(), sim.physics(), sim.player().focus(), double(sim.time()), s);
+            periodHarbour.setWorld(sim.world(), sim.physics());
             for (auto& t : towers)
                 t->step(s);
         };
         if (missions)
             missions->abandon(sim, story);
         missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
-        if (!tt) // the crime story stays in the crime game
+        if (!timeTravel && worldYear == 0) // the crime story stays in the crime game, and in its own day
             missions->load(redline::assetPath("missions"));
     };
     loading.stage("Places, shops and missions", 0.76f);
     makePlaces();
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
-        if (tt)
+        if (timeTravel)
             return tt->circuits.present.text();
         if (!missions)
             return "Free roam";
@@ -3603,11 +3625,48 @@ int run(int argc, char** argv, bool timeTravel)
         beginTimeTravel(false);
     }
 
+    // The crime game's time car wakes (Teo at its wheel, or a save made after he was) or goes back to sleep.
+    sandbox::weather::SeasonMode seasonsBefore = seasons.mode;
+    float dateBefore = opt.date;
+    auto wakeTimeCar = [&](uint32_t carId) {
+        namespace ttr = sandbox::timetravel;
+        seasonsBefore = seasons.mode;
+        dateBefore = opt.date;
+        ttr::setFirstYear(ttr::kShyTownFirstYear);
+        tt = std::make_unique<ttr::TimeTravelGame>(audio.get());
+        tt->load();
+        tt->circuits.present = ttr::todayAt(sim.weather().dayOfYear(), float(std::fmod(sim.body().clock(), 24.0)));
+        tt->home = tt->circuits.present;
+        tt->carId = carId;
+    };
+    auto sleepTimeCar = [&] {
+        if (!tt || timeTravel)
+            return;
+        if (worldYear != 0) {
+            tt->circuits.present = tt->home;
+            enterYear(Era(0, {}));
+        }
+        if (sandbox::Car* car = sim.cars().byId(tt->carId); car && car != sim.playerCar())
+            sim.cars().remove(car);
+        tt.reset();
+        timeCarEgg.reset();
+        sandbox::timetravel::setFirstYear(sandbox::timetravel::kFirstYear);
+        seasons.mode = seasonsBefore; // the calendar is the settings' again
+        opt.date = dateBefore;
+    };
     auto loadSlot = [&](int slot) {
-        if (tt) { // its year first: a save only says where in it Teo was
+        if (tt || !timeTravel) { // its year first: a save only says where in it Teo was
             sandbox::story::StoryState saved;
             if (!sandbox::story::readFlags(sandbox::story::slotPath(slot), saved))
                 return false;
+            if (!timeTravel && saved.get("tt.present_day") == 0)
+                sleepTimeCar(); // saved before the car woke
+            else if (!timeTravel && !tt)
+                wakeTimeCar(0);
+        }
+        if (tt) {
+            sandbox::story::StoryState saved;
+            sandbox::story::readFlags(sandbox::story::slotPath(slot), saved);
             tt->restore(saved);
             enterYear(eraOf(tt->circuits.present));
         }
@@ -3633,6 +3692,7 @@ int run(int argc, char** argv, bool timeTravel)
         story.clear();
         playSeconds = 0.0f;
         flying = false;
+        sleepTimeCar();
         if (tt) {
             beginTimeTravel(true);
             faceCameraBehindPlayer();
@@ -5578,6 +5638,10 @@ int run(int argc, char** argv, bool timeTravel)
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
+        if (!timeTravel && !tt && timeCarEgg.update(sim)) {
+            wakeTimeCar(timeCarEgg.carId);
+            frontEnd.toast("THE DASH WAKES UP. T: THE KEYPAD");
+        }
         if (tt) {
             // The city of the year that's set, ready before you get up to speed (on half the cores).
             const auto& c = tt->circuits;
@@ -8091,8 +8155,7 @@ int run(int argc, char** argv, bool timeTravel)
         };
 
         // A new day: the crowd dresses for it (winter S6).
-        if (tt)
-            sandbox::setDressYear(world.world->settings().year); // and for its year
+        sandbox::setDressYear(world.world->settings().year); // and for its year
         if (crowd.loaded() && (int(sim.weather().dayOfYear()) != dressedDay || sandbox::dressYear() != crowd.year())) {
             dressedDay = int(sim.weather().dayOfYear());
             const sandbox::DressTier t = dressTierNow();
@@ -8986,6 +9049,9 @@ int run(int argc, char** argv, bool timeTravel)
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
+        periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
+                           environment.nightLights > 0.5f, instances);
+        periodHarbour.draw(viewPos, double(sim.time()), instances);
         if (tt)
             tt->draw(sim, viewPos, instances, renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
@@ -9982,6 +10048,11 @@ int run(int argc, char** argv, bool timeTravel)
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
                     const float sunAbove = frameEnv.sunIntensity; // the light on the cloud tops, before the weather dims it
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
+                    // Before road crews sealed cracks with tar (1960s on) there were no glossy
+                    // tar seams to soften in the heat: the shader draws them above 0.3, so a past
+                    // year's road heat stops there (the mirage pools stay, a little weaker).
+                    if (const int y = world.world->settings().year; y != 0 && y < 1960)
+                        frameEnv.summer.x = std::min(frameEnv.summer.x, 0.3f);
                     if (!opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
                         char msg[220];
                         std::snprintf(msg, sizeof msg,
@@ -10187,9 +10258,15 @@ int run(int argc, char** argv, bool timeTravel)
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             {
                 // The radio stations: every station's broadcast moves on; your car, the shops and kiosks play it.
-                if (tt && tt->circuits.present.year != gameRadioYear) {
+                if (town == sandbox::Town::Springfield && tt && tt->circuits.present.year != gameRadioYear) {
                     gameRadioYear = tt->circuits.present.year;
                     gameRadio.setDial(sandbox::radio::RadioLibrary::shared().dial("springfield", gameRadioYear));
+                } else if (town == sandbox::Town::ShyTown && worldYear != gameRadioYear) {
+                    // Old Shy Town has nothing on the air: no station of today's dial plays in 1926 or 1871
+                    // (no stations are listed for "shytown", so its dial is empty: "Nothing on the air").
+                    gameRadioYear = worldYear;
+                    gameRadio.setDial(worldYear == 0 ? sandbox::radio::RadioLibrary::shared().dial("")
+                                                     : sandbox::radio::RadioLibrary::shared().dial("shytown", worldYear));
                 }
                 sandbox::radio::RadioInput rin;
                 const sandbox::Car* rc = sim.playerCar();

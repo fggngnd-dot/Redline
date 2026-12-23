@@ -97,7 +97,7 @@ def assemble(spec, level):
                         zp = car.L * 0.5 + 0.028
                 else:
                     zp = end * (car.L * 0.5 - deep)
-                D.plate(parts, (x, y, zp), (0, 0.0 if end > 0 else 0.04, end), 7 + sum(map(ord, spec["slug"])), level)
+                D.plate(parts, (x, y, zp), (0, 0.0 if end > 0 else 0.04, end), 7 + sum(map(ord, spec["slug"])), level, **spec.get("plate", {}))
         D.running_gear(parts, car, level)
         D.wheel_wells(parts, car)
         D.cabin(parts, car, level)
