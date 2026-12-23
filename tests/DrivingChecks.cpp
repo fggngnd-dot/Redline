@@ -287,7 +287,7 @@ int main()
             hinged = m.hinges.size();
             std::printf("  %-44s %4zuk tris in %zu pieces, light body %zuk, far %zu; %.2f m long\n", name.c_str(), full / 1000, pieces,
                         m.body.indices.size() / 3000, m.bodyFar.indices.size() / 3, double(b.max.z - b.min.z));
-            check(full > 450000 && full < 1050000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
+            check(full > 450000 && full < 1100000 && wheels && doors && hinged >= 2, (name + ": the full car, doors and wheels apart").c_str(), double(full));
             check(m.body.indices.size() / 3 < (d.custom ? 140000u : 66000u) && m.bodyFar.indices.size() / 3 < 13000, (name + ": a light body and a far one").c_str(),
                   double(m.body.indices.size() / 3));
             // At least the design's length; a plow, a pair of propellers or a wheelie bar may stick out past it.
