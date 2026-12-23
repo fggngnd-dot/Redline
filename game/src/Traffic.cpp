@@ -1192,6 +1192,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                     if (glm::dot(r, fwd) > 0.0f && glm::length(r) < 40.0f && glm::dot(q.velocity, fwd) < -1.0f &&
                         glm::dot(r, rightOf(fwd)) < -1.0f && glm::dot(r, rightOf(fwd)) > -6.0f)
                         oncoming = true;
+                    // Or something standing where we'd go (a truck parked on the other side of the street).
+                    if (glm::length(q.velocity) < 1.0f && glm::dot(r, fwd) > 0.0f && glm::dot(r, fwd) < alongMe + a.halfLength + q.halfLength + 4.0f &&
+                        std::abs(glm::dot(r, rightOf(fwd)) + 3.4f + a.swerve) < a.halfWidth + q.halfWidth + 0.2f)
+                        oncoming = true;
                 }
                 if (!oncoming)
                     a.overtake = 3.0f + alongMe / 6.0f;
