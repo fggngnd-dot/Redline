@@ -612,6 +612,7 @@ struct Options {
     bool hasView = false;
     float view[3] = {};
     int walk = 0;
+    int walkTurn = -1;
     long ragdollAt = -1;
     long blastAt = -1;
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
@@ -1001,6 +1002,8 @@ Options parseOptions(int argc, char** argv)
             o.hasView = true;
         } else if (!std::strcmp(argv[i], "--walk") && i + 1 < argc) {
             o.walk = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--walk-turn") && i + 1 < argc) { // with --walk: turn right at this frame
+            o.walkTurn = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
@@ -5149,7 +5152,10 @@ int run(int argc, char** argv)
         }
         if (opt.playerCam >= 0 && frame >= opt.playerCam) {
             // Screenshot helper: Teo up close (his face by default).
-            const float a = sim.player().yaw() + glm::radians(opt.playerCamAngle);
+            static float filmYaw = 0.0f; // (--walk-turn: the camera keeps its side of him, so the turn shows)
+            if (opt.walkTurn < 0 || frame < opt.walkTurn)
+                filmYaw = sim.player().yaw();
+            const float a = filmYaw + glm::radians(opt.playerCamAngle);
             const glm::vec3 feet = sim.player().feet();
             camera.position = feet + glm::vec3(std::sin(a) * opt.playerCamDistance, opt.playerCamHeight, std::cos(a) * opt.playerCamDistance);
             const glm::vec3 d = feet + glm::vec3(0.0f, opt.playerCamLook, 0.0f) - camera.position;
@@ -5982,7 +5988,7 @@ int run(int argc, char** argv)
             if (frame == opt.ragdollAt)
                 in.toggleRagdoll = true;
         } else if (opt.walk > 0 && opt.playerCam >= 0 && !driving) { // --walk filmed by --player-cam
-            in.move = {0.0f, 1.0f};
+            in.move = opt.walkTurn >= 0 && frame >= opt.walkTurn ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
             in.walk = opt.walk == 1;
             in.sprint = opt.walk >= 3;
         }

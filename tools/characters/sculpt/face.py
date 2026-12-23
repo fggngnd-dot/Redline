@@ -95,7 +95,7 @@ def mouth(name, P):
     if name == "mouth-corners-closed": return mouth("mouth-closed", P) * smooth(x, 18.5, 23.5)[:, None]        # what of that stays when the mouth opens
     if name == "mouth-open":                                                                 # the corners go half way: the lips draw an oval between them
         t = (1 - corner) * np.exp(-((P[:, 1] + 64.5) / 17) ** 2) * smooth(P[:, 2], 56, 76); J = J * (1 - t) + 0.46 * t * smooth(46 - x, 0, 20)
-        return turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, 1.0, 0]
+        return turn(P, 13.0) * J[:, None] + (lips * (1 - J) * out)[:, None] * [0, -0.8, 0]
     if name == "mouth-part-later": return (lips * corner * J)[:, None] * [0, -3.4, 0.5] + (lips * corner * (1 - J))[:, None] * [0, 1.4, 0.3]
     if name == "mouth-corner-puller":
         return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
@@ -156,7 +156,7 @@ def blob(n=14, m=9):
 def teeth():
     """Head-space vertices, normals, triangles, colours (sRGB), and which hang from the jaw."""
     fine, plain = blob(36, 19), blob(16, 9); out = []; lean = []
-    for row, wide, y0, tall, z0, rx, rz in ((0, (9.1, 6.7, 7.7, 7.2, 7.0, 10.0), -61.6, (11.8, 10.6, 11.9, 10.4, 9.6, 8.9), 63.5, 28.4, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 63.5, 26.3, 23.8)):
+    for row, wide, y0, tall, z0, rx, rz in ((0, (9.1, 6.7, 7.7, 7.2, 7.0, 10.0), -60.4, (11.8, 10.6, 11.9, 10.4, 9.6, 8.9), 63.5, 28.4, 26.5), (1, (5.4, 5.9, 6.8, 7.0, 7.1, 10.4), -69.4, (8.8, 8.8, 9.6, 8.4, 8.0, 7.6), 63.5, 26.3, 23.8)):
         t = np.linspace(0, np.pi / 2, 400); C = np.column_stack([rx * np.sin(t), z0 + rz * np.cos(t)]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; at = 0.0
         for w, h in zip(wide, tall):
             d, T = fine if at < 28 else plain
@@ -165,8 +165,8 @@ def teeth():
             y = y0 + (h - 8.4) / 2 * (0 if row == 0 else -1); V = np.array([x, y, z]) + g * (q[:, :1] * taper[:, None] * w * 0.545) + np.array([0, 1, 0]) * (q[:, 1:2] * h / 2) + n * (q[:, 2:] * 2.0 * (1 - 0.35 * (q[:, 1:2] * (-1 if row == 0 else 1)).clip(0)))
             k = [0.6, 1.0, 1.9, 1.6, 1.3, 1.1][list(wide).index(w)] * (1 if row == 0 else 0.7); tip = smooth(-q[:, 1] * (1 if row == 0 else -1), 0.1, 1.0)      # biting edges: corners rounded, the outer one more; the eye tooth comes to a point
             V[:, 1] += (1 if row == 0 else -1) * tip * k * np.abs(q[:, 0] + 0.12) ** 2.2
-            root = smooth(q[:, 1] * (1 if row == 0 else -1), 0.2, 1.0)[:, None]; col = np.array([0.73, 0.71, 0.655]) * (1 - root) + np.array([0.67, 0.60, 0.50]) * root
-            col = col * (1 - 0.42 * smooth(np.abs(q[:, :1]), 0.86, 0.99)) * (0.93 + 0.02 * np.sin(7.3 * mid + 3 * row)) * (1 - 0.55 * smooth(mid, 7, 32))      # shade between teeth, and no two quite the same white
+            root = smooth(q[:, 1] * (1 if row == 0 else -1), 0.2, 1.0)[:, None]; col = np.array([0.71, 0.665, 0.60]) * (1 - root) + np.array([0.63, 0.55, 0.45]) * root
+            col = col * (1 - 0.42 * smooth(np.abs(q[:, :1]), 0.86, 0.99)) * (0.93 + 0.02 * np.sin(7.3 * mid + 3 * row)) * (1 - 0.32 * smooth(mid, 9, 32))      # shade between teeth, and no two quite the same white
             col = col * [0.96, 0.955, 0.955] * (1 - (0.52 if row == 0 else 0.36) * smooth(q[:, 1] * (1 if row == 0 else -1), -0.55, 0.75))[:, None]                       # off-white, and in the lip's shade toward the gum
             for m in (1, -1): out.append((V * [m, 1, 1], T[:, ::m], col, row)); lean.append(np.tile(n * [m, 0, 1], (len(V), 1)))
         M = 160; a = np.linspace(-1.45, 1.45, M); along = np.interp(np.abs(a), t, s); joint = np.r_[0, np.cumsum(wide)]; gap = np.abs(along[:, None] - joint).min(1); up = 1 if row == 0 else -1; r = 8; b = np.linspace(0, 2 * np.pi, r, endpoint=False)                 # the gum

@@ -42,7 +42,7 @@ def masks(P):
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
     lips = smooth(np.minimum(up - y, y - lo), -1.8, 2.4) * (1 - 0.95 * smooth(x, 16, 25)) * (x < 26) * (z > 78)
     line = between(x, [(0, -46), (12, -47), (20, -50), (30, -58), (44, -50), (56, -36), (64, -20), (70, -10)])
-    beard = smooth(line - y, -4, 26) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
+    beard = smooth(line - y, -4, 26 - 15 * np.exp(-(x / 26) ** 2) * smooth(y, -76, -66)) * smooth(y, -150, -118) * smooth(z, -12, 2) * (1 - lips)
     beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
     beard *= np.where((y > -47) & (x < 22), 0, 1)
     eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
@@ -118,7 +118,7 @@ def scalp_hair(g, n, rng, points=12):
         along = unit(comb - g.N[hit] * (comb * g.N[hit]).sum(1, keepdims=True))
         d = unit(d * 0.62 + along * 0.42 + [0, -0.07, 0] + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
     t = np.linspace(0, 1, points)[None, :, None]
-    pull = 0.62 * inner[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
+    pull = (0.62 * inner * (1 - 0.55 * smooth(z, 30, 62)))[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
     pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
     return pts, 0.040
 
@@ -128,10 +128,10 @@ def brow_hair(g, n, rng, points=7):
     s, x = np.sign(P[:, 0]), np.abs(P[:, 0])
     out = smooth(x, 9, 24)
     above = (P[:, 1] - between(x, BROW)) / 4
-    d = np.column_stack([s * (0.25 + 0.85 * out), 1.0 - 0.95 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
+    d = np.column_stack([s * (0.62 + 0.48 * out), 0.55 - 0.50 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
     d = unit(d + rng.normal(size=(n, 3)) * 0.14)
     d = unit(d - N * (d * N).sum(1, keepdims=True))
-    ln = (7.4 * rng.normal(1, 0.16, n) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
+    ln = (7.4 * rng.normal(1, 0.16, n) * (0.68 + 0.32 * out) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
     pts = np.zeros((n, points, 3))
     for i in range(points):
         t = i / (points - 1)

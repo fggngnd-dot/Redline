@@ -121,7 +121,7 @@ def denim(k, X, info, uvmm, L):
     warp = noise(np.column_stack([u * 0.9, v * 0.012, u * 0]), 1.0, 3, 7); slub = noise(np.column_stack([u * 0.35, v * 0.02, u * 0]), 1.0, 2, 8)
     twill = np.sin((u + v) * 2 * np.pi / 1.9); fuzz = noise(Q, 70, 2, 9); big = noise(Q, 1.6, 4, 10)
     spot = lambda cx, cy, w, h_: np.exp(-(((ax - cx) / w) ** 2 + ((y - cy) / h_) ** 2))   # noqa: E731
-    wear = 0.16 + 0.62 * spot(104, 735, 46, 150) * (z > -8) + 0.55 * spot(104, 500, 42, 60) * (z > 0) + 0.42 * spot(78, 905, 52, 66) * (z < -20)
+    wear = 0.18 + 0.34 * spot(104, 735, 54, 165) * (z > -8) + 0.55 * spot(104, 500, 42, 60) * (z > 0) + 0.42 * spot(78, 905, 52, 66) * (z < -20)
     fan, rr = np.arctan2(y - 905, ax - 28), np.hypot(y - 905, ax - 28)
     whisker = np.maximum(np.cos(fan * 21) - 0.45, 0) * np.exp(-((rr - 62) / 34) ** 2) * (z > 10) * (np.abs(fan + 0.1) < 0.62)
     wear = np.clip(wear * (0.65 + 0.7 * big) + 0.30 * whisker + 0.06 * fold, 0, 1)

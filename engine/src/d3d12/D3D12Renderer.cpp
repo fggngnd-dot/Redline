@@ -50,7 +50,8 @@ constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
 constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
 constexpr DXGI_FORMAT kLocalLumFormat = DXGI_FORMAT_R16G16_FLOAT;   // local exposure: log2 brightness (edge-aware, plain blur)
-constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;     // screen motion since last frame (uv)
+constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16B16A16_FLOAT; // xy: screen motion since last frame (uv), z: inside a mouth
+constexpr DXGI_FORMAT kDlssMotionFormat = DXGI_FORMAT_R16G16_FLOAT;
 constexpr size_t kConstantBufferBytes = 128 * 1024;
 // A second copy of the frame constants for the passes after DLSS (sizes of
 // the window, not the render size), at this offset in the same buffer.
@@ -1388,7 +1389,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
     fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
     fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
-    fullscreen(dlssMotionPS, kMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
+    fullscreen(dlssMotionPS, kDlssMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
     fullscreen(stretchPS, kHdrFormat, false, m_stretchPso, "Stretch pipeline");
     {
         // Volumetric clouds: two targets (light + see-through, start / opaque distance).
@@ -2185,7 +2186,7 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     }
     colorTarget(m_ldr, kLdrFormat, m_postW, m_postH, RTV_LDR);
     // Motion vectors for DLSS and Frame Generation (render size).
-    colorTarget(m_dlssMotion, kMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
+    colorTarget(m_dlssMotion, kDlssMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
     // Frame Generation: the picture before the HUD, and the HUD's opacity (window size).
     m_frameGenTargets = streamline::frameGenLoaded();
     if (m_frameGenTargets) {

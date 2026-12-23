@@ -1160,6 +1160,8 @@ LitVSOut LitVS(VSIn i)
         // Stubble (uv.x under 0.32) leaves far views to the skin's own paint: a few left over would read as specks.
         // Brow hairs (just wider) stay, or his eyebrows vanish from two metres off.
         if (abs(i.uv.x) < 0.32) cover *= smoothstep(700.0, 1700.0, pxPerM);
+        // From a few metres off each hair ends at its own length: all ending together, locks showed as hard dark chunks.
+        if (abs(i.uv.x) >= 0.35) cover *= 1.0 - 0.55 * i.uv.y * i.uv.y * (1.0 - smoothstep(900.0, 2200.0, pxPerM));
         if (pick > cover * 1.6) drawn = 0.0;
         o.rel += W * (sign(i.uv.x) * drawn);
         uvOut.x = sign(i.uv.x); // -1..1 across, whatever the width
@@ -1677,7 +1679,7 @@ struct LitOut
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
 #endif
-    float2 motion : SV_Target3;  // screen motion since last frame (uv units)
+    float4 motion : SV_Target3;  // xy: screen motion since last frame (uv units); z: 1 = inside a mouth (TaaPS)
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
@@ -3062,7 +3064,7 @@ LitOut LitPS(LitVSOut i)
         float viewDepth = dot(i.rel, gCameraForward);
         // People (skin, eyes, hair, their clothes): a soft penumbra (see sunShadow).
         bool personShade = i.mat == MAT_SKIN || i.mat == MAT_EYE || i.mat == MAT_STRANDS || ownWet || i.noSnow > 0.5;
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 2.2) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth, personShade ? (i.mat == MAT_SKIN ? 3.0 : 3.6) : 0.0) * contact * cloudShadow(i.rel + gCameraPos);
         gemSun = shadow;
         // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
         if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
@@ -3304,7 +3306,9 @@ LitOut LitPS(LitVSOut i)
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
-    o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
+    // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
+    const float mouthInside = i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0 ? 1.0 : 0.0;
+    o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
     return o;
 }
 )HLSL";
@@ -4078,13 +4082,16 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     // Hair finer than a pixel: a 3x3 patch can land on nothing but hair, and the limit below would then pull the
     // remembered skin down to black, leaving dark clumps. A ring further out says what is really round here.
     float2 moved = tSrc3.Load(nearest).rg;
+    float mouth = tSrc3.Load(px).b; // a mouth that talks shows teeth, then none: what it was is no guide to what it is
     float apart = 0.0; // pixels a frame by which what is round here moves apart: something may just have been uncovered
     [unroll] for (int k = 0; k < 8; ++k) {
         const int2 ring[8] = {int2(-3, 0), int2(3, 0), int2(0, -3), int2(0, 3), int2(-2, -2), int2(2, -2), int2(-2, 2), int2(2, 2)};
         float3 s = taaYCoCg(taaSquash(tSrc0.Load(clamp(px + int3(ring[k], 0), int3(0, 0, 0), int3(int2(gScreenSize) - 1, 0))).rgb));
         m1 += s;
         m2 += s * s;
-        float2 there = tSrc3.Load(clamp(px + int3(ring[k], 0), int3(0, 0, 0), int3(int2(gScreenSize) - 1, 0))).rg;
+        float3 there3 = tSrc3.Load(clamp(px + int3(ring[k], 0), int3(0, 0, 0), int3(int2(gScreenSize) - 1, 0))).rgb;
+        float2 there = there3.rg;
+        mouth = max(mouth, there3.b);
         apart = max(apart, length((there - moved) * gScreenSize));
     }
     float3 wideMean = m1 / 17.0;
@@ -4107,8 +4114,9 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     // so thin hair doesn't clump. Not further off: there it left trails of heads and lampposts on the walls behind.
     float close = depth > 0.0 ? 1.0 - smoothstep(1.2, 2.2, gNearPlane / depth) : 0.0;
     close *= (1.0 - saturate((apart - 1.5) / 2.5)) * (1.0 - 0.6 * saturate((motion - 12.0) / 24.0));
+    close *= 1.0 - mouth;
     centre = lerp(centre, wideMean, close);
-    band = lerp(band, 2.25 * max(sigma, wideSigma), close);
+    band = lerp(band, 2.25 * max(sigma, wideSigma), close) * lerp(1.0, 0.55, mouth);
     float3 hi = centre + band;
     float3 history = taaYCoCg(taaSquash(taaHistory(prevUv)));
     float3 d = history - centre;
@@ -4116,7 +4124,7 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     float m = max(a.x, max(a.y, a.z));
     if (m > 1.0)
         history = centre + d / m;
-    float keep = lerp(0.95, 0.85, saturate(motion / 8.0));
+    float keep = lerp(0.95, 0.85, max(saturate(motion / 8.0), mouth));
     // Crisp: only what goes in is sharpened. Sharpening the settled picture feeds on itself, and grows.
     float3 fresh = taaSquash(current), soft = taaRgb(mean);
     fresh = max(fresh + 0.7 * (fresh - soft), 0.0);

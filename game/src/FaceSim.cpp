@@ -78,6 +78,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
 
     // Talking: about eight sounds a second, each with its own mouth, in phrases with a breath between them.
     if (in.talk > 0.0f) {
+        both("eyebrows-left-down", "eyebrows-right-down", in.talk * 0.24f); // attending to what he says: level brows, not worried ones
         const float beat = s.time * 8.0f + 0.7f * std::sin(s.time * 3.1f); // never quite regular
         const uint32_t sound = uint32_t(beat);
         const uint32_t word = sound / 14u; // a phrase, then two or three beats of quiet
@@ -99,7 +100,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
                 add("mouth-part-later", loud * 0.26f);
             }
         }
-        both("eyebrows-left-up", "eyebrows-right-up", in.talk * 0.45f * std::max(0.0f, drift(s.seed, 12, s.time * 1.6f) - 0.55f) * 2.0f); // stress on a word
+        both("eyebrows-left-up", "eyebrows-right-up", in.talk * 0.18f * std::max(0.0f, drift(s.seed, 12, s.time * 1.6f) - 0.55f) * 2.0f); // stress on a word
     }
 
     // A smile on purpose (for the camera): lips closed, mouth corners up and the cheeks lift into the eyes.
