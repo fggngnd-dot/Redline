@@ -949,7 +949,9 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 std::istringstream rs(row);
                 std::string k;
                 rs >> k;
-                if (k == "v") {
+                if (k == "shell") {
+                    pack.hairShell = true;
+                } else if (k == "v") {
                     HairCardVertex v;
                     rs >> v.position.x >> v.position.y >> v.position.z >> v.normal.x >> v.normal.y >> v.normal.z >> v.uv.x >> v.uv.y >>
                         v.kind >> v.anchor;
@@ -960,6 +962,10 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                         pack.hairTriangles.push_back(t);
                 }
             }
+        } else if (key == "haircolour") {
+            glm::vec3 c;
+            if (ls >> c.r >> c.g >> c.b)
+                pack.hairColour = c;
         } else if (key == "hairtex") {
             std::string albedo, normal, arm;
             ls >> albedo >> normal >> arm;
@@ -986,6 +992,24 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatColor = glm::vec3(0.5f);
             d.flatRoughness = 0.7f;
             wardrobeLayers.emplace_back(atlas, lib.add(d));
+        } else if (key == "micro") {
+            std::string normal, cavity, fineNormal, fineCavity;
+            ls >> normal >> cavity >> fineNormal >> fineCavity;
+            pack.microNormal = redline::assetPath(dir + normal);
+            pack.microCavity = redline::assetPath(dir + cavity);
+            if (!fineNormal.empty()) {
+                pack.microFineNormal = redline::assetPath(dir + fineNormal);
+                pack.microFineCavity = redline::assetPath(dir + fineCavity);
+            }
+        } else if (key == "browsoft") {
+            std::string tile, albedo;
+            if (ls >> tile >> albedo && tile == "face")
+                pack.faceAlbedoBrowSoft = redline::assetPath(dir + albedo);
+        } else if (key == "microrepeat") {
+            std::string tile;
+            float r = 0.0f;
+            if (ls >> tile >> r)
+                pack.microRepeat[tile] = r;
         } else if (key == "headisland") {
             ls >> pack.headMinY >> pack.headUV.x >> pack.headUV.y >> pack.headUV.z >> pack.headUV.w >> pack.tiles >> pack.margin;
         } else if (key == "layer") {
@@ -1000,6 +1024,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.normalStrength = 1.0f;
             d.flatColor = glm::vec3(0.62f, 0.45f, 0.36f);
             d.flatRoughness = 0.5f;
+            d.metalness = 0.0f; // skin has no metal: arm.b carries the micro-detail strength instead
             const int layer = lib.add(d);
             if (tile == "body")
                 pack.bodyLayer = layer;
@@ -1047,7 +1072,7 @@ const HumanTextures& humanTextures() { return g_textures; }
 
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo"};
+    static const std::vector<const char*> names{"teo", "heroine", "street"};
     return names;
 }
 

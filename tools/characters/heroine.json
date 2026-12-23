@@ -1,0 +1,131 @@
+{
+  "name": "heroine",
+  "about": "vvslov's Heroine from the GemProject (built by vvslov in MakeHuman/MPFB): young woman, about 1.76 m, dark brown blunt bob, hoodie over a crop top, tight jeans, ankle boots. Her body is the MakeHuman base mesh with these macro targets, fitted to her FBX to under 0.01 mm (tools/characters/import_fbx.py), with her lips brought to a natural size (the mouth targets, vvslov 12-21).",
+  "targets": {
+    "breast/female-young-averagemuscle-minweight-maxcup-averagefirmness": 0.0111,
+    "breast/female-young-averagemuscle-minweight-maxcup-maxfirmness": 0.0147,
+    "breast/female-young-maxmuscle-averageweight-averagecup-maxfirmness": 0.149,
+    "breast/female-young-minmuscle-averageweight-maxcup-averagefirmness": 0.0599,
+    "macrodetails/african-female-young": 0.0495,
+    "macrodetails/asian-female-young": 0.0495,
+    "macrodetails/caucasian-female-young": 0.8912,
+    "macrodetails/height/female-young-averagemuscle-averageweight-maxheight": 0.2145,
+    "macrodetails/proportions/female-young-averagemuscle-averageweight-idealproportions": 0.5168,
+    "macrodetails/proportions/female-young-averagemuscle-minweight-idealproportions": 0.0961,
+    "macrodetails/proportions/female-young-maxmuscle-averageweight-idealproportions": 0.0562,
+    "macrodetails/proportions/female-young-maxmuscle-minweight-idealproportions": 0.0105,
+    "macrodetails/universal-female-young-averagemuscle-minweight": 0.14,
+    "macrodetails/universal-female-young-maxmuscle-averageweight": 0.0819,
+    "macrodetails/universal-female-young-maxmuscle-minweight": 0.0152,
+    "mouth/mouth-scale-horiz-decr": 0.3,
+    "mouth/mouth-upperlip-volume-decr": 1.0,
+    "mouth/mouth-lowerlip-volume-decr": 0.9,
+    "mouth/mouth-cupidsbow-incr": 0.9,
+    "mouth/mouth-scale-depth-decr": 0.3,
+    "mouth/mouth-upperlip-height-decr": 0.35,
+    "mouth/mouth-lowerlip-height-decr": 0.4,
+    "mouth/mouth-scale-vert-decr": 0.3
+  },
+  "skin": {
+    "tone": [
+      0.6,
+      0.39,
+      0.3
+    ],
+    "redness": 0.45,
+    "freckles": 0.12,
+    "age": 0.15,
+    "seed": 2412,
+    "lips": [
+      0.93,
+      0.64,
+      0.64
+    ]
+  },
+  "beard": {
+    "stubble": 0.0,
+    "shadow": 0.0,
+    "colour": [
+      0.05,
+      0.035,
+      0.028
+    ]
+  },
+  "brows": {
+    "density": 1.0,
+    "colour": [
+      0.03,
+      0.02,
+      0.016
+    ],
+    "baked": 1.0
+  },
+  "moles": [
+    [
+      0.6,
+      -0.9
+    ]
+  ],
+  "source": {
+    "fbx": "Heroine.fbx",
+    "note": "C:\\\\Users\\\\tylrr\\\\GemProject\\\\Assets\\\\Emotes\\\\Heroine (vvslov's own; not in the repo)"
+  },
+  "wardrobe": [
+    {
+      "name": "tight_jeans",
+      "kind": "import",
+      "like": "jeans",
+      "mesh": "punkduck_female_tight_jeans",
+      "albedo": "punkduck_female_tight_jeans_tightjeans_tinted.png",
+      "normal": "tightjeans_normals.png",
+      "roughness": 0.82,
+      "atlas": "jeans",
+      "credit": "Mesh and textures: \"female tight jeans\" by punkduck (MakeHuman community, CC BY)"
+    },
+    {
+      "name": "crop_top",
+      "kind": "import",
+      "like": "tee",
+      "mesh": "punkduck_sleeveless_crop_top",
+      "albedo": "punkduck_sleeveless_crop_top_sleevelesscroptop_tinted.png",
+      "normal": "sleevelesscroptop_normals.png",
+      "roughness": 0.78,
+      "atlas": "croptop",
+      "credit": "Mesh and textures: \"sleeveless crop top\" by punkduck (MakeHuman community, CC BY)"
+    },
+    {
+      "name": "hoodie",
+      "kind": "import",
+      "like": "hoodie",
+      "mesh": "elvs_hooded_sweat_jacket1",
+      "albedo": "elvs_hooded_sweat_jacket1_hoodietex1_tinted.png",
+      "normal": "normalshoodie.png",
+      "roughness": 0.85,
+      "atlas": "hoodie",
+      "credit": "Mesh and textures: \"elvs hooded sweat jacket1\" by Elvaerwyn (MakeHuman community, CC BY)"
+    },
+    {
+      "name": "ankle_boots",
+      "kind": "import",
+      "like": "trainers",
+      "mesh": "toigo_ankle_boots_female",
+      "albedo": "BootsAnkle.png",
+      "normal": "BootsAnkle-norm.png",
+      "roughness": 0.6,
+      "atlas": "boots",
+      "credit": "Mesh and textures: \"ankle boots female\" by MargaretToigo (MakeHuman community, CC0)"
+    }
+  ],
+  "groom": {
+    "import": "toigo_blunt_bob",
+    "albedo": "toigo_blunt_bob_StrawberryBlondHair_tinted.png",
+    "normal": "BakedHairNORMAL.png",
+    "brow_cards": 320,
+    "colour": [
+      0.075,
+      0.052,
+      0.04
+    ],
+    "credit": "Hair mesh and textures: \"blunt bob\" by MargaretToigo (MakeHuman community, CC0)"
+  }
+}

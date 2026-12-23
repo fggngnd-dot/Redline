@@ -687,6 +687,7 @@ struct Options {
     float fall = 0.0f;
     int textureSize = 2048;
     bool runtimeBody = false;
+    std::string playerPack;     // --player-pack NAME: play as another character pack (e.g. heroine), wearing its whole wardrobe
     int drive = -1;
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
@@ -882,6 +883,7 @@ struct Options {
     std::vector<std::pair<int, int>> tattoos; // --tattoo DESIGN SPOT (repeatable): ink on him (body::tattooDesigns, body::BodySpot)
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
+    float playerCamFov = 0.0f; // --player-cam-fov: a long lens for face close-ups (0 = the usual)
     bool ambient = true;        // street life (Ambient.cpp)
     float hour = -1.0f;         // < 0: from the time of day
     int sceneKind = -1;
@@ -1055,6 +1057,8 @@ Options parseOptions(int argc, char** argv)
             o.props = false;
         } else if (!std::strcmp(argv[i], "--runtime-body")) {
             o.runtimeBody = true;
+        } else if (!std::strcmp(argv[i], "--player-pack") && i + 1 < argc) {
+            o.playerPack = argv[++i];
         } else if (!std::strcmp(argv[i], "--textures") && i + 1 < argc) {
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
@@ -1605,6 +1609,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--tattoo") && i + 2 < argc) {
             const int design = int(std::strtol(argv[++i], nullptr, 10));
             o.tattoos.push_back({design, int(std::strtol(argv[++i], nullptr, 10))});
+        } else if (!std::strcmp(argv[i], "--player-cam-fov") && i + 1 < argc) {
+            o.playerCamFov = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
             o.playerCam = std::strtol(argv[++i], nullptr, 10);
             o.playerCamDistance = std::strtof(argv[++i], nullptr);
@@ -2608,6 +2614,21 @@ int run(int argc, char** argv, bool timeTravel)
                 return false;
         return true;
     };
+    if (!opt.playerPack.empty()) {
+        if (const sandbox::CharacterPack* p = sandbox::characterPack(opt.playerPack); p && p->valid()) {
+            sandbox::CharacterLook look = sim.playerLook();
+            look.pack = p->name;
+            look.outfit.clear();
+            for (const sandbox::Garment& g : p->garments)
+                look.outfit.push_back(g.name);
+            if (p->hairColour)
+                look.hair = *p->hairColour;
+            look.groom = true;
+            sim.setPlayerLook(look);
+        } else {
+            redline::log::warn("--player-pack " + opt.playerPack + ": no such character pack");
+        }
+    }
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
         look.pack.clear();
@@ -5701,6 +5722,8 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::vec3 d = feet + glm::vec3(0.0f, opt.playerCamLook, 0.0f) - camera.position;
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            if (opt.playerCamFov > 0.0f)
+                camera.fovY = opt.playerCamFov;
             flying = true;
             shotCam = true;
         }

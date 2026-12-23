@@ -1,0 +1,26 @@
+# Redline character pack, made by tools/characters/build_character.py from heroine.json
+# Do not edit by hand: change the spec and rebuild.
+name heroine
+target heroine.target
+headisland 5.000 0.641249 0.148696 0.993515 0.817634 1 0.0040
+faceuv heroine.faceuv
+layer body body_albedo.jpg body_normal.jpg body_arm.jpg
+layer head0 head0_albedo.jpg head0_normal.jpg head0_arm.jpg
+layer face face_albedo.jpg face_normal.jpg face_arm.jpg
+browsoft face face_albedo_browsoft.jpg
+micro ../skin/skin_micro_normal.png ../skin/skin_micro_cavity.png ../skin/skin_micro_fine_normal.png ../skin/skin_micro_fine_cavity.png
+microrepeat body 75.3
+microrepeat head0 14.8
+microrepeat face 10.1
+expressions heroine.expr
+hair heroine.hair
+hairtex hair_albedo.jpg hair_normal.jpg hair_arm.jpg
+haircolour 0.0750 0.0520 0.0400
+garment tight_jeans tight_jeans.garment
+wardrobe jeans wardrobe_jeans_albedo.jpg wardrobe_jeans_normal.jpg wardrobe_jeans_arm.jpg
+garment crop_top crop_top.garment
+wardrobe croptop wardrobe_croptop_albedo.jpg wardrobe_croptop_normal.jpg wardrobe_croptop_arm.jpg
+garment hoodie hoodie.garment
+wardrobe hoodie wardrobe_hoodie_albedo.jpg wardrobe_hoodie_normal.jpg wardrobe_hoodie_arm.jpg
+garment ankle_boots ankle_boots.garment
+wardrobe boots wardrobe_boots_albedo.jpg wardrobe_boots_normal.jpg wardrobe_boots_arm.jpg

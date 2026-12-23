@@ -195,6 +195,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         return fail("assets/human/ files missing (re-run CMake configure to download them)");
     // A character built offline (tools/characters): its own shape and skin maps.
     const CharacterPack* pack = look.pack.empty() ? nullptr : characterPack(look.pack);
+    if (pack && !pack->valid())
+        pack = nullptr; // a wardrobe-only pack (e.g. street) has no skin to wear
     std::vector<std::pair<std::string, float>> targets;
     if (pack) {
         std::string text;
@@ -534,7 +536,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     // A pack's groom draws its own hairline: the scalp is painted only where
     // its hairs grow (within ~1 cm of a root), so no painted cap shows past it.
     std::vector<glm::vec3> groomRoots;
-    if (pack && look.groom && !pack->hair.empty())
+    if (pack && look.groom && !pack->hair.empty() && !pack->hairShell)
         for (size_t i = 0; i + 1 < pack->hair.size(); i += 2)
             if (pack->hair[i].kind <= 3 && pack->hair[i].uv.y <= 0.0f)
                 groomRoots.push_back((0.5f * (pack->hair[i].position + pack->hair[i + 1].position) - glm::vec3(0.0f, minY, 0.0f)) * scale);
@@ -547,6 +549,10 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const float d = std::sqrt(best);
         return 1.0f - std::clamp((d - 0.005f) / 0.008f, 0.0f, 1.0f);
     };
+    // A shell groom (an imported hair mesh, e.g. the Heroine's bob) covers the scalp itself, so
+    // its skin gets no painted scalp: the runtime bands below (still used to find where the hair
+    // sits) tinted her brows, lids and neck in hard-edged patches.
+    const bool shellGroom = pack && look.groom && pack->hairShell;
     auto hairField = [&](const glm::vec3& m) {
         if (!groomRoots.empty())
             return groomNear(m);
@@ -718,7 +724,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             // The pack's maps carry the skin tone; image rows run top-down (v flipped).
             const glm::vec2 uv = c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f);
             v.color = glm::vec3(1.0f);
-            if (mainBone(c.v) == Head)
+            if (mainBone(c.v) == Head && !shellGroom)
                 v.color = glm::mix(v.color, cloths[int(Cloth::Hair)].color, std::clamp(hairField(metres(c.v)) * 1.6f, 0.0f, 1.0f));
             glm::vec2 t = uv;
             if (tile == kFaceTile && faceCorner) {
@@ -1095,6 +1101,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const bool groomed = pack && look.groom && !pack->hair.empty();
         auto packHair = [&](float keep) {
             redline::MeshData m;
+            if (pack->hairShell)
+                keep = 1.0f; // one mesh: no cards to thin out
             const float shadeOf[4] = {0.62f, 0.8f, 1.0f, 1.0f};
             const float widen = 1.0f / std::sqrt(std::max(keep, 0.05f));
             std::vector<uint32_t> remap(pack->hair.size(), UINT32_MAX);
@@ -1104,7 +1112,9 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 const HairCardVertex& h = pack->hair[i];
                 if (h.kind > 3)
                     continue; // brows go on the face (below)
-                if (i % 2 == 0 && h.uv.y <= 0.0f) { // a card starts at a root pair
+                if (pack->hairShell) {
+                    kept = true;
+                } else if (i % 2 == 0 && h.uv.y <= 0.0f) { // a card starts at a root pair
                     ++card;
                     kept = keep >= 1.0f || float((card * 2654435761u) >> 8 & 0xFFFF) / 65535.0f < keep;
                 }

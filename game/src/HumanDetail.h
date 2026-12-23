@@ -17,6 +17,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <array>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -103,7 +104,18 @@ struct CharacterPack {
     std::vector<ExpressionUnit> expressions; // the face's blendshapes, if built
     std::vector<HairCardVertex> hair;        // the groom (scalp and brows), if built
     std::vector<std::array<uint32_t, 3>> hairTriangles;
+    bool hairShell = false;
+    std::optional<glm::vec3> hairColour; // the groom's own colour ("haircolour" in the .char), when it has one       // the hair is one mesh (imported, e.g. from MakeHuman), not cards in root pairs
     int hairLayer = -1;                      // its strand atlas
+    // Skin micro-detail (tools/characters/build_skin_micro.py): tiling 2.5 cm patches of skin
+    // surface for close-ups, in two kinds: "pore" skin (nose, cheeks, body) and "fine" skin (lids,
+    // around the eyes, lips). Each layer's arm.b blends them (1 = pore, 0 = fine); microRepeat is
+    // how many times the tile repeats across each layer's UV square ("body", "head0".., "face").
+    std::string microNormal, microCavity, microFineNormal, microFineCavity;
+    std::unordered_map<std::string, float> microRepeat;
+    // The face tile's colour map with only a soft shadow of the brows ("browsoft" in the .char),
+    // to use in place of the face layer's albedo when strand brows are drawn over it.
+    std::string faceAlbedoBrowSoft;
     const Garment* garment(const std::string& n) const
     {
         for (const Garment& g : garments)
