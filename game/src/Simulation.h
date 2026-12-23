@@ -249,6 +249,8 @@ public:
     // Who's come after him right now (pedestrian ids), and how many tries so far.
     const std::vector<uint32_t>& avengers() const { return m_avengerPeds; }
     int revengeTries() const { return m_revengeTries; }
+    // Off: nobody comes for Teo by themselves (checks that stage their own fights; the dev menu's trigger still works).
+    bool revengeEnabled = true;
     // Tests, the dev menu and screenshots: a memorial for a resident of the block at `at`, facing
     // `yaw`, as though they died here yesterday; `vigil`: their family and friends gather now.
     // Returns how many came (-1: nobody lives near enough to be mourned).
@@ -828,6 +830,7 @@ private:
     glm::vec3 m_waterFocus{0.0f};
     bool m_waterFocusSet = false;
     float m_hourOfDay = 12.0f;
+    float m_fightHealHour = -1.0f; // the hour fight bodies (cuts, swelling, ribs) last healed to
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;
     std::vector<std::pair<uint64_t, float>> m_ruinQuiet; // ruins seen quiet: since when (sim seconds)

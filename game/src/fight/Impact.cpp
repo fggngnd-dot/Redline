@@ -171,8 +171,32 @@ float FightBody::rockAt() const
            (0.85f + 0.15f * balance / 100.0f);
 }
 
+float FightBody::sight(int side) const
+{
+    const int i = std::clamp(side, 0, 1);
+    float s = 1.0f - std::clamp((swelling[i] - 0.5f) * 2.0f, 0.0f, 1.0f); // closing from half swollen, shut at 1
+    if (bleed[i] > 0.0f)
+        s *= 0.55f;
+    return std::max(0.05f, s);
+}
+
+float FightBody::breathing() const
+{
+    return (noseBroken() ? 0.8f : 1.0f) * (ribsCracked() ? 0.7f : 1.0f - 0.2f * std::min(1.0f, ribs));
+}
+
+int faceSide(MoveId move, bool attackerSouthpaw)
+{
+    const Limb l = moveInfo(move).limb;
+    const bool lead = l == Limb::LeadHand || l == Limb::LeadFoot || l == Limb::LeadKnee || l == Limb::LeadElbow;
+    const int s = lead ? 1 : 0;
+    return attackerSouthpaw ? 1 - s : s;
+}
+
 void FightBody::recover(float dt, bool feetSet)
 {
+    for (float& b : bleed)
+        b = std::max(0.0f, b - dt);
     balance = std::min(100.0f, balance + (feetSet ? 30.0f : 12.0f) * dt * legs());
     rocked = std::max(0.0f, rocked - dt);
     liver = std::max(0.0f, liver - 0.02f * dt);
@@ -197,8 +221,29 @@ void FightBody::heal(float hours)
         arm[i] = std::max(0.0f, arm[i] - 0.25f * h);
     }
     body = std::max(0.0f, body - 0.2f * h);
-    liver = 0.0f;
+    liver = std::max(0.0f, liver - 0.5f * h);
     concussion = std::max(0.0f, concussion - 0.04f * h);
+    for (int i = 0; i < 2; ++i) {
+        swelling[i] = std::max(0.0f, swelling[i] - 0.06f * h); // a shut eye opens in ~a day, the puffiness takes longer
+        cut[i] = std::max(0.0f, cut[i] - 0.04f * h);           // closes over about a day (and reopens easily till then)
+        if (h >= 0.25f)
+            bleed[i] = 0.0f; // (a real stretch of time: it's stopped)
+    }
+    // A break knits slowly back down to "sore", then the soreness goes quickly.
+    auto knit = [h](float& v, float slow, float fast) {
+        float left = h;
+        if (v > 1.0f) {
+            const float t = std::min(left, (v - 1.0f) / slow);
+            v -= t * slow;
+            left -= t;
+            if (left > 0.0f)
+                v = std::min(v, 0.999f);
+        }
+        v = std::max(0.0f, v - fast * left);
+    };
+    // (a break is set to 1.2 when it happens: the slow part takes ~4 weeks for a nose, ~5 for ribs)
+    knit(nose, 0.0003f, 0.05f);
+    knit(ribs, 0.00025f, 0.03f);
     gas = std::min(100.0f, gas + 60.0f * h);
 }
 
@@ -281,10 +326,48 @@ BlowResult takeBlow(FightBody& b, const StrikeIn& in, const StrikeForce& f, cons
             b.concussion = std::min(1.0f, b.concussion + 0.04f * x);
         }
         r.balanceLoss += x * 25.0f;
+        if (blocked < 0.5f) {
+            // The face: swelling round the eye on that side, splits over it, the nose.
+            const int side = std::clamp(at.side, 0, 1);
+            const bool cutting = in.move == MoveId::Elbow || in.move == MoveId::SpinningElbow || in.move == MoveId::Headbutt ||
+                                 in.move == MoveId::Overhand || in.move == MoveId::ClinchKnee || in.move == MoveId::FlyingKnee ||
+                                 mi.limb == Limb::Weapon;
+            const bool wasShut = b.swelling[side] >= 1.0f;
+            b.swelling[side] = std::min(1.3f, b.swelling[side] + eff / (mb.looping ? 9000.0f : 12000.0f));
+            r.eyeShut = !wasShut && b.swelling[side] >= 1.0f;
+            if (b.cut[side] > 0.0f && b.bleed[side] <= 0.0f && eff > 900.0f) {
+                r.cutReopened = true; // the scab goes
+                b.bleed[side] = 45.0f;
+                b.cut[side] = std::max(b.cut[side], 0.8f);
+            } else if (b.cut[side] <= 0.0f && ((cutting && eff > 1800.0f) || (b.swelling[side] > 0.6f && eff > 2200.0f))) {
+                r.cutOpened = true; // bone under thin skin, or skin stretched tight over a swelling
+                b.cut[side] = 1.0f;
+                b.bleed[side] = 60.0f;
+            }
+            const bool upTheMiddle = mb.straight || in.move == MoveId::Headbutt || in.move == MoveId::ClinchKnee ||
+                                     in.move == MoveId::FlyingKnee;
+            if (upTheMiddle && blocked < 0.3f && eff > 2300.0f) {
+                const bool was = b.noseBroken();
+                b.nose = std::min(1.2f, b.nose + eff / 5200.0f);
+                r.noseBroke = !was && b.noseBroken();
+                if (r.noseBroke)
+                    b.nose = 1.2f;
+                b.bleed[0] = std::max(b.bleed[0], r.noseBroke ? 20.0f : 0.0f);
+            }
+        }
         break;
     }
     case Target::Body: {
-        b.body += eff / 9000.0f;
+        // Cracked ribs: every body shot after lands like it's twice as hard.
+        const float pain = b.ribsCracked() ? 1.4f : 1.0f;
+        const bool was = b.ribsCracked();
+        b.ribs = std::min(1.2f, b.ribs + eff / (heavyLimb ? 17000.0f : 26000.0f));
+        r.ribsCracked = !was && b.ribsCracked();
+        if (r.ribsCracked)
+            b.ribs = 1.2f;
+        if (b.ribsCracked())
+            r.staminaLoss += eff / 300.0f;
+        b.body += eff * pain / 9000.0f;
         if (mb.liver && at.liverSide) {
             b.liver += eff / 4000.0f;
             if (b.liver >= 1.0f && b.foldIn < 0.0f) {
