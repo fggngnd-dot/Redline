@@ -3089,6 +3089,14 @@ LitOut LitPS(LitVSOut i)
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        if (strandRibbon) {
+            // Hair under the ceiling lights: the same lobes as in the sun (lit like plaster, a dark head went flat black).
+            float3 T = normalize(strandT), s1, s2;
+            float one = frac(sin(dot(i.rawColor, float3(269.5, 183.3, 246.1))) * 43758.5453);
+            float3 shine = hairLobes(T, V, Lc, albedo, 0.48, s1) + hairLobes(T, V, normalize(float3(-0.5, 0.8, -0.35)), albedo, 0.48, s2) * 0.7;
+            color = ((s1 + 0.7 * s2) * (0.55 + 0.75 * frac(one * 7.31)) + shine * i.strand * (0.15 + 1.1 * one * one)) * PI * 3.2 * ao * roomLight + emissive;
+            ambientPart = color * 0.5;
+        }
         if (i.mat == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
             color *= v;
@@ -3217,11 +3225,12 @@ LitOut LitPS(LitVSOut i)
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
         if (strandRibbon) {
             // The sky's sheen on hair runs along each strand (see the GL shader).
-            float3 sc;
+            float3 up, side;
             float3 T = normalize(strandT);
-            ambient += (hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, sc) * gSkyZenith +
-                        hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, sc) * gSkyHorizon * 0.5) *
-                       gAmbientIntensity * ao * 0.2 * i.strand;
+            float3 sheen = hairLobes(T, V, float3(0.0, 1.0, 0.0), albedo, 0.5, up) * gSkyZenith +
+                           hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, side) * gSkyHorizon * 0.5;
+            // ...and what gets in between the hairs comes out again in their own colour: without it dark hair in the shade was a black hole.
+            ambient += (sheen * 0.4 * i.strand + (up * gSkyZenith + side * gSkyHorizon) * 8.0) * gAmbientIntensity * ao;
         }
         // Lamps throw no shadow of him: one behind him lit the inner side of his lips and his tongue
         // straight through his head. Skin and teeth that deep get none of it.
@@ -3254,6 +3263,15 @@ LitOut LitPS(LitVSOut i)
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
+    if (indoors && i.mat == MAT_EYE) {
+        // Nothing else indoors mirrors the room, but an eye that catches no light looks dead: the ceiling's strip lights
+        // (a metre or so over his head, in rows) and the paler walls, bent small over the wet cornea.
+        float2 c = P.xz + R.xz / max(R.y, 0.08) * 1.1;
+        float2 strip = abs(frac(c / float2(2.2, 2.6)) - 0.5) * float2(2.2, 2.6);
+        float lamp = (1.0 - smoothstep(0.10, 0.24, strip.x)) * (1.0 - smoothstep(0.50, 0.75, strip.y)) * smoothstep(0.10, 0.35, R.y);
+        float wall = 0.35 * smoothstep(-0.5, 0.3, R.y);
+        color += roomLight * (24.0 * lamp + wall) * (f0s + (1.0 - f0s) * pow(1.0 - NdotV, 5.0) * 0.4) * smoothstep(0.35, 0.8, texAO);
+    }
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
     bool probeOn = false;
@@ -3374,6 +3392,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
         return 0.0;
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
     float3 albedo = ambientRaw / max(hemi, 1e-4);
+    // Indoors the ambient part is the room's lamps, not this sky: at night that made skin 'reflect' many times
+    // the light it got (orange sparks in the ears). Nothing gives back more than it gets.
+    albedo /= max(1.0, max(albedo.r, max(albedo.g, albedo.b)));
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));

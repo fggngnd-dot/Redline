@@ -41,6 +41,8 @@
   strand by strand, and garments. When a pose bunches his jacket up, folds rise across the cloth there
   and go as he straightens (`updateFolds` in `game/src/ClothSim.cpp`). His combed hair keeps its shape in a breeze; from about 5 m/s the wind gets under it and lifts it. His teeth and tongue carry how
   much light gets into the mouth, so nothing behind him lights them through his head.
+  Indoors, everyone's strand hair is lit by the ceiling lights strand by strand and eyes mirror those lights;
+  in the shade, light scattered between the hairs keeps dark hair its own colour.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police

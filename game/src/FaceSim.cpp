@@ -93,10 +93,13 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         both("eyebrows-left-down", "eyebrows-right-down", 0.03f * (1.0f - m.stress));
         // The word that matters: brows up, one a little more than the other, or drawn together; the cheeks lift, the
         // lower lids and nostrils go with them.
-        const float side = hash01(s.seed + 51u, uint32_t(m.word)), frown = hash01(s.seed + 61u, uint32_t(m.word)) < 0.35f ? 1.0f : 0.0f;
-        add("eyebrows-left-up", m.stress * (1.0f - frown) * (0.46f + 0.38f * side));
-        add("eyebrows-right-up", m.stress * (1.0f - frown) * (0.84f - 0.38f * side));
-        both("eyebrows-left-down", "eyebrows-right-down", m.stress * frown * 0.66f);
+        const float side = hash01(s.seed + 51u, uint32_t(m.word)), frown = hash01(s.seed + 61u, uint32_t(m.word)) < 0.22f ? 1.0f : 0.0f;
+        // Between those words the brows are never parked: they ride up and down a little with the thought.
+        const float ride = 0.30f * std::max(0.0f, drift(s.seed, 14, s.time * 0.8f) - 0.35f);
+        both("eyebrows-left-up", "eyebrows-right-up", ride * (1.0f - m.stress));
+        add("eyebrows-left-up", m.stress * (1.0f - frown) * (0.70f + 0.45f * side));
+        add("eyebrows-right-up", m.stress * (1.0f - frown) * (1.15f - 0.45f * side));
+        both("eyebrows-left-down", "eyebrows-right-down", m.stress * frown * 0.55f);
         both("eye-left-slit", "eye-right-slit", 0.02f + m.stress * (0.10f + 0.22f * frown));
         both("nose-left-dilatation", "nose-right-dilatation", 0.25f * m.stress);
         both("nose-left-elevation", "nose-right-elevation", 0.24f * m.raise + 0.18f * m.stress);

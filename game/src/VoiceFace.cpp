@@ -113,7 +113,7 @@ MouthShape SpeechTrack::at(float t) const
         if (oneOf(s.name, " f v "))
             tuck = std::max(tuck, here);
         if (jaw != 1.0f && s.loud > 0.75f)
-            if (const float now = (s.loud - 0.75f) * 4.0f * std::exp(-std::pow((t - 0.5f * (s.start + s.end)) / 0.12f, 2.0f)); now > stress) {
+            if (const float now = (s.loud - 0.75f) * 4.0f * std::exp(-std::pow((t - 0.5f * (s.start + s.end)) / 0.19f, 2.0f)); now > stress) {
                 stress = now;
                 word = count;
             }
