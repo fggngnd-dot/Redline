@@ -326,7 +326,10 @@ DWORD WINAPI writeCrash(void* param)
             STARTUPINFOW si{};
             si.cb = sizeof si;
             PROCESS_INFORMATION pi{};
-            if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
+                               nullptr, &si, &pi)) {
                 DWORD code = 1;
                 if (WaitForSingleObject(pi.hProcess, 120000) == WAIT_OBJECT_0)
                     GetExitCodeProcess(pi.hProcess, &code);
@@ -559,6 +562,11 @@ int runDumpHelper(int argc, char** argv)
 {
     if (argc < 6 || std::strcmp(argv[1], "--crash-dump-helper") != 0)
         return -1;
+    // Silent and on its own: no crash handlers here (a crash in the helper can't start
+    // another), and no Windows error dialog if it does crash. It opens no window (no
+    // console: CREATE_NO_WINDOW), loads nothing of the game, and ends as soon as the
+    // dump is written or can't be (the parent kills it after 2 minutes anyway).
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     const DWORD pid = static_cast<DWORD>(std::strtoul(argv[2], nullptr, 10));
     const DWORD tid = static_cast<DWORD>(std::strtoul(argv[3], nullptr, 10));
     const auto ep = static_cast<uintptr_t>(std::strtoull(argv[4], nullptr, 16));
