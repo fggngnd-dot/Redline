@@ -34,6 +34,7 @@ struct Placed {
     const std::vector<float>* open = nullptr; // per moving part, 0..1 (null = all shut)
     float rock = 0.0f;                        // a rocking chair: rocked back this far (radians)
     bool satOn = false;                       // do `open`'s cushions count (someone may be sitting)?
+    bool hideCloth = false;                   // leave out its loose bedding (cloth_ nodes): someone's asleep under covers of their own
 };
 
 struct StreamStats {
@@ -98,6 +99,7 @@ private:
         bool glass = false;
         bool floor = false; // the shade it throws on the floor (FloorShade.h)
         bool weave = false; // weave_...: an open mesh, seen through between its threads
+        bool cloth = false; // cloth_...: loose bedding, left out while someone sleeps in the bed
     };
     // A piece in one variant.
     struct Entry {

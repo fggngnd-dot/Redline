@@ -109,7 +109,7 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
                 glm::vec2 msize = pc.size;
                 const bool known = handBuiltMattress(pc.look, ma, mf, msize);
                 const glm::vec2 middle = known ? pc.at - x * ma + f * mf : pc.at;
-                const glm::vec2 pelvis = middle - f * 0.12f;
+                const glm::vec2 pelvis = middle - f * 0.16f; // feet (toes up) well under the covers, head on the pillows
                 const size_t first = out.size();
                 if (msize.x >= 1.25f) {
                     add(Spot::Kind::Bed, pc, pelvis - x * (msize.x * 0.24f), f, lie);

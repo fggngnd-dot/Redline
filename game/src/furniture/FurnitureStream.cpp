@@ -217,15 +217,16 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
     e->lods = has[1] && has[2] ? 3 : has[1] ? 2 : 1;
 
     // Everything fixed in one detail level is one mesh (one draw); moving parts and glass are their own.
-    auto partFor = [&](int lod, int moving, bool glass, bool weave) -> PartMesh& {
+    auto partFor = [&](int lod, int moving, bool glass, bool weave, bool cloth) -> PartMesh& {
         for (PartMesh& p : e->parts)
-            if (p.lod == lod && p.moving == moving && p.glass == glass && p.weave == weave)
+            if (p.lod == lod && p.moving == moving && p.glass == glass && p.weave == weave && p.cloth == cloth)
                 return p;
         PartMesh& p = e->parts.emplace_back();
         p.lod = lod;
         p.moving = moving;
         p.glass = glass;
         p.weave = weave;
+        p.cloth = cloth;
         return p;
     };
     for (size_t i = 0; i < names.size(); ++i) {
@@ -256,7 +257,7 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
                 if (glass)
                     v.layer = -1.0f;
             }
-        PartMesh& to = partFor(role.lod, moving, glass, role.base.starts_with("weave_"));
+        PartMesh& to = partFor(role.lod, moving, glass, role.base.starts_with("weave_"), role.base.starts_with("cloth_"));
         const auto base = uint32_t(to.data.vertices.size());
         to.data.vertices.insert(to.data.vertices.end(), m.vertices.begin(), m.vertices.end());
         for (uint32_t x : m.indices)
@@ -519,6 +520,8 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
     };
     for (const PartMesh& p : e.parts) {
         if (p.lod >= 0 && p.lod != lod && !(fade > 0.0f && p.lod == lod + 1))
+            continue;
+        if (p.cloth && at.hideCloth)
             continue;
         redline::MeshInstance mi;
         mi.mesh = p.mesh.get();

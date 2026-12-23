@@ -70,12 +70,17 @@ public:
         glm::mat3 basis{1.0f}; // the unit duvet (duvetMesh) turned and stretched to the bed
         glm::vec3 position{0.0f};
         int style = 0;         // which of the duvet covers (0 .. kDuvetStyles-1)
+        int shape = 0;         // who's under it (DuvetShape): the bodies it rises over
+        glm::vec3 bed{0.0f};   // the middle of the mattress
     };
+    // Who's under the covers: one down the middle of a single bed, or one or both sides of a double.
+    enum DuvetShape { Single = 0, Left, Right, Both, kDuvetShapes };
     std::vector<Duvet> duvets() const;
     static constexpr int kDuvetStyles = 4;
     // A duvet a metre square, draped: x across -0.5..0.5, z from the sleepers' chests (0)
-    // to the foot of the bed (1), falling over the mattress's sides and foot.
-    static redline::MeshData duvetMesh(int style);
+    // to the foot of the bed (1), falling over the mattress's sides and foot; y in metres, rising
+    // over the bodies under it (`shape`) in soft folds.
+    static redline::MeshData duvetMesh(int style, int shape);
 
     // Puts them in the world (spawning, moving on, letting go) and poses the sleepers;
     // call after the pedestrians' step every frame.

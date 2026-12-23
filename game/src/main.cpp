@@ -3275,7 +3275,8 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.life) {
             occupants = std::make_unique<sandbox::interiors::Occupants>();
             for (int s = 0; s < sandbox::interiors::Occupants::kDuvetStyles; ++s)
-                duvetMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::interiors::Occupants::duvetMesh(s)));
+                for (int k = 0; k < sandbox::interiors::Occupants::kDuvetShapes; ++k)
+                    duvetMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::interiors::Occupants::duvetMesh(s, k)));
         }
         lean = std::make_unique<sandbox::interiors::TheLean>(*world.world);
         if (lean->present()) {
@@ -9511,6 +9512,11 @@ int run(int argc, char** argv, bool timeTravel)
                 instances.push_back({it->second.get(), part.basis, part.position});
             }
         }
+        // Beds someone's asleep in: their covers are drawn below, so the bed's own throw and quilt are left out.
+        std::vector<glm::vec3> sleptIn;
+        if (occupants)
+            for (const auto& d : occupants->duvets())
+                sleptIn.push_back(d.bed);
         if (interiorSys && placesView)
             for (size_t i = 0; i < interiorSys->furniture().size(); ++i) {
                 const sandbox::Fitting& f = interiorSys->furniture()[i];
@@ -9523,6 +9529,8 @@ int run(int argc, char** argv, bool timeTravel)
                     // A hand-built piece (interiors/HandBuilt.h): its detail level by distance, streamed in.
                     hand.open = interiorSys->pieceOpen(i, furnitureStream.pieces()[size_t(hand.piece)].rest);
                     hand.satOn = true;
+                    for (const glm::vec3& b : sleptIn)
+                        hand.hideCloth = hand.hideCloth || (std::abs(b.y - f.position.y) < 1.5f && glm::length(glm::vec2(b.x - f.position.x, b.z - f.position.z)) < 0.6f);
                     const bool drew = furnitureStream.draw(hand, viewPos, instances);
                     if (static const bool handLog = std::getenv("REDLINE_HANDBUILT_LOG") != nullptr; handLog && glm::dot(d, d) < 36.0f)
                         std::printf("[hand-built] %s at %.2f %.2f %.2f up %.2f %.2f %.2f: %s\n", furnitureStream.pieces()[size_t(hand.piece)].id.c_str(),
@@ -9561,7 +9569,7 @@ int run(int argc, char** argv, bool timeTravel)
         if (occupants && !duvetMeshes.empty())
             for (const auto& d : occupants->duvets())
                 if (glm::length(d.position - viewPos) < 30.0f && !unseen(d.position))
-                    instances.push_back({duvetMeshes[size_t(d.style)].get(), d.basis, d.position});
+                    instances.push_back({duvetMeshes[size_t(d.style * sandbox::interiors::Occupants::kDuvetShapes + d.shape)].get(), d.basis, d.position});
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
