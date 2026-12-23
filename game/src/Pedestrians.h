@@ -524,6 +524,8 @@ public:
     const std::vector<DroppedProp>& dropped() const { return m_dropped; }
     // What someone is holding, and the scene kinds (for tests and the HUD).
     static motion::Prop heldProp(const Pedestrian& p);
+    // Seated, the legs placed by code: thighs over the seat, feet flat on the floor or on a stool's footring.
+    void seatedLegs(const Pedestrian& p, redline::physics::HumanoidPose& pose) const;
     static bool onFootCarry(const Pedestrian& p);
     struct AmbientStats {
         int scenes = 0, busy = 0, sitting = 0, withProps = 0, pairs = 0, dogs = 0, groups = 0, buskers = 0, workers = 0;
