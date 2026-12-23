@@ -188,6 +188,7 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/VoiceFace.cpp
     src/SkinDetail.cpp
     src/CharacterGrime.cpp
     src/Tattoos.cpp

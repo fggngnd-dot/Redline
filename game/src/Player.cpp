@@ -768,6 +768,21 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         if (speed < 0.3f)
             m_yaw = wrapAngle(m_yaw + wrapAngle(diceYaw - m_yaw) * std::min(1.0f, 7.0f * dt * diceStance.blend));
     }
+    // Saying something to somebody: the captured talkers' back and arms (if his hands are empty), over his own legs.
+    {
+        using namespace redline::physics;
+        const bool free = !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && phoneCamera == 0 && m_takedown <= 0.0f &&
+                          fightStance.mode == fight::Stance::Mode::Off && diceStance.mode == dice::DiceStance::Mode::Off;
+        m_say += ((saying && free ? 1.0f : 0.0f) - m_say) * std::min(1.0f, dt * 4.0f);
+        redline::physics::HumanoidPose talk;
+        if (m_say > 0.01f && motion::available() && motion::talking(m_time, 0u, talk)) {
+            const float arms = m_say * (1.0f - std::clamp(speed / 1.2f, 0.0f, 1.0f));
+            for (const int b : {UpperArmL, ForeArmL, UpperArmR, ForeArmR})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], talk.local[size_t(b)], arms * (b == UpperArmL || b == UpperArmR ? 0.24f : 0.50f)); // the capture throws its arms wide: a street conversation doesn't
+            for (const int b : {Spine, Chest, Head})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], talk.local[size_t(b)], 0.6f * arms);
+        }
+    }
     if (phoneRaise > 0.001f) {
         // The phone: the mocap clip's arms and head over whatever the legs are doing
         // (the hand-made pose if the clips aren't there).
@@ -814,7 +829,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.70f * m_atEase);
             if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
                 for (const int b : {ForeArmL, ForeArmR})
-                    pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.45f * m_atEase);
+                    pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], rest, 0.45f * m_atEase * (1.0f - m_say));
             // Nobody stands on both legs alike: the weight rests on one, that hip rides up, the other knee gives,
             // the spine leans back over it, and every ten seconds or so they change over. (+ = on the left leg)
             {
@@ -851,7 +866,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                     const glm::vec3 want = glm::inverse(now[size_t(b)].rotation) * (heading * glm::normalize(in)); // where forward is, seen from the forearm (it runs down its own -Y, thumb to +Z)
                     if (want.x * want.x + want.z * want.z > 0.09f) {
                         const float twist = std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f);
-                        pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.85f * m_atEase * twist, glm::vec3(0.0f, 1.0f, 0.0f)));
+                        pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.85f * m_atEase * (1.0f - m_say) * twist, glm::vec3(0.0f, 1.0f, 0.0f)));
                     }
                 }
             glm::vec3 shift = 0.5f * (was[FootL].position + was[FootR].position - now[FootL].position - now[FootR].position);
@@ -867,6 +882,21 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
                 for (const int b : {int(UpperArmL), int(UpperArmR)})
                     pose.local[size_t(b)] = glm::normalize(glm::angleAxis((b == UpperArmL ? -0.12f : 0.12f) * m_walkTall, glm::vec3(0.0f, 0.0f, 1.0f)) * pose.local[size_t(b)]);
+        }
+    }
+    if (m_say > 0.01f) {
+        // He faces who he's talking to: of the capture's turns and nods, a third is left.
+        using namespace redline::physics;
+        std::array<BoneTransform, BoneCount> at;
+        m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), at);
+        const glm::vec3 ahead(0.0f, 0.0f, 1.0f), now = at[Head].rotation * ahead;
+        if (now.z > -0.5f) {
+            const glm::vec3 to = glm::normalize(glm::mix(now, ahead, 0.68f * m_say));
+            glm::quat turned = glm::normalize(glm::quat(now, to) * at[Head].rotation);
+            // Held level too: a head tipped to one side all through a line looks sorry for itself.
+            const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), to));
+            turned = glm::slerp(turned, glm::normalize(glm::quat_cast(glm::mat3(side, glm::cross(to, side), to))), 0.7f * m_say);
+            pose.local[Head] = glm::normalize(glm::inverse(at[Chest].rotation) * turned);
         }
     }
     motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)

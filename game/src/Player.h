@@ -181,6 +181,7 @@ public:
     // Teo's phone (phone/Phone.h), set by the game each frame: how far it's up
     // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
     float phoneRaise = 0.0f;
+    bool saying = false; // speaking a recorded line to somebody in front of him: hands moving, eyes on them (set each frame)
     bool phoneAtEar = false;
     // The phone's camera app: 0 off, 1 rear camera (he faces phoneCameraYaw and holds it
     // up at the eye), 2 selfie (he faces phoneCameraYaw, his right arm out to phoneCameraAt,
@@ -252,6 +253,7 @@ private:
     glm::vec3 m_hideSpot{0.0f};
     float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
     float m_atEase = 0.0f; // 0..1: standing relaxed, limbs hanging straighter than the captured idles
+    float m_say = 0.0f;      // 0..1: eased `saying`
     float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down

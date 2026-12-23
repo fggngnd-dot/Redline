@@ -107,6 +107,9 @@ def mouth(name, P):
         d = lip_line(x) - P[:, 1]; return (lips * np.clip(d, -8, 8) * 0.17)[:, None] * [0, 1, 0] + (lips * out)[:, None] * [0, 0, -1.7]
     if name == "mouth-pursing":
         D = both(P, lambda q: pull(q, (27, -64, 88), (15, 13, 20), (-6.5, 0, 3.5))); D[:, 2] += 3.4 * lips * out; return D
+    if name == "mouth-lip-tuck":                                                             # f, v: the lower lip rolls in under the upper teeth, the upper lip lifts off them
+        return (lips * corner * J)[:, None] * [0, 2.6, -4.6] + (lips * corner * (1 - J))[:, None] * [0, 1.9, 0.5]
+    if name.startswith("mouth-tongue"): return np.zeros_like(P)                               # nothing of it shows on the skin: see inner()
     raise KeyError(name)
 
 
@@ -124,7 +127,7 @@ def nose(name, q):
 
 
 LID = {"closure": (1.0, 1.0), "slit": (0.32, 0.75), "opened-up": (-0.30, -0.10)}
-MOUTH = ["mouth-open", "mouth-part-later", "mouth-corner-puller", "mouth-elevation", "mouth-depression", "mouth-retraction", "mouth-upward-retraction", "mouth-compression", "mouth-pursing", "mouth-closed", "mouth-corners-closed"]
+MOUTH = ["mouth-open", "mouth-part-later", "mouth-corner-puller", "mouth-elevation", "mouth-depression", "mouth-retraction", "mouth-upward-retraction", "mouth-compression", "mouth-pursing", "mouth-closed", "mouth-corners-closed", "mouth-lip-tuck", "mouth-tongue-up", "mouth-tongue-out"]
 NAMES = MOUTH + ["nose-compression", "neck-platysma"] + ["%s-%s-%s" % (k, s, v) for k, vs in (("eyebrows", ("down", "inner-up", "up")), ("nose", ("dilatation", "elevation")), ("eye", tuple(LID))) for v in vs for s in ("left", "right")]
 
 
@@ -151,6 +154,20 @@ def blob(n=14, m=9):
     d = np.stack([np.cos(e) * np.cos(a), np.sin(e), np.cos(e) * np.sin(a)], -1).reshape(-1, 3); f = np.stack([q, np.roll(q, -1, 0), np.roll(np.roll(q, -1, 0), -1, 1), np.roll(q, -1, 1)], -1)[:, :-1].reshape(-1, 4)
     T = np.vstack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]]); c = np.cross(d[T[:, 1]] - d[T[:, 0]], d[T[:, 2]] - d[T[:, 0]])
     return d, T[:, ::-1] if (c * d[T].mean(1)).sum() < 0 else T
+
+
+TONGUE = 24 * 13                                                                              # its points: the last ones teeth() gives
+
+
+def inner(name, P, jaw):
+    """The same for the teeth, gums and tongue."""
+    D = np.zeros_like(P)
+    if name == "mouth-open": D = turn(P, 13.0) * jaw[:, None]
+    if name.startswith("mouth-tongue"):
+        q = P[-TONGUE:]; tip = smooth(q[:, 2], 56, 82)[:, None] * [[0, 6.4, 1.5]] if name == "mouth-tongue-up" else smooth(q[:, 2], 50, 80)[:, None] * [[0, 4.4, 12.5]]      # l, n, t, d: up behind the teeth. th: out between them
+        if name == "mouth-tongue-out": tip[:, 1] -= (q[:, 1] + 70.6) * 0.45 * smooth(q[:, 2], 62, 80)                       # and flat
+        D[-TONGUE:] = tip
+    return D
 
 
 def teeth():

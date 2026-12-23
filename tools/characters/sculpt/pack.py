@@ -203,7 +203,7 @@ def main():
         for u in face.NAMES:
             f.write(u.encode().ljust(32, b"\0")); rec = []
             for n, v0, P, k in spots:
-                D_ = (face.turn(P, 13.0) * tj[:, None] if u == "mouth-open" else np.zeros_like(P)) if n == "mouth" else face.move(u, P) * k[:, None] * (1 + eye_room(P, 1) + eye_room(P, -1))[:, None]      # bigger lids travel further
+                D_ = face.inner(u, P, tj) if n == "mouth" else face.move(u, P) * k[:, None] * (1 + eye_room(P, 1) + eye_room(P, -1))[:, None]      # bigger lids travel further
                 i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]; rec.append((i + v0, D_[i]))
             i, d = np.concatenate([r[0] for r in rec]), np.concatenate([r[1] for r in rec]); moved += len(i)
             f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + d.astype("<f4").tobytes())

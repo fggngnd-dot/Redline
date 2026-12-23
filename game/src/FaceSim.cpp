@@ -1,5 +1,7 @@
 #include "FaceSim.h"
 
+#include "VoiceFace.h"
+
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
@@ -77,7 +79,20 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     add("mouth-depression", f * 0.25f);
 
     // Talking: about eight sounds a second, each with its own mouth, in phrases with a breath between them.
-    if (in.talk > 0.0f) {
+    if (in.line) {
+        const MouthShape& m = *in.line;
+        add("mouth-open", m.open);
+        add("mouth-part-later", m.part);
+        add("mouth-retraction", m.wide);
+        add("mouth-elevation", m.raise);
+        add("mouth-pursing", m.purse);
+        add("mouth-compression", m.press);
+        add("mouth-lip-tuck", m.tuck);
+        add("mouth-tongue-up", m.tongueUp);
+        add("mouth-tongue-out", m.tongueOut);
+        both("eyebrows-left-down", "eyebrows-right-down", 0.16f * (1.0f - m.stress));
+        both("eyebrows-left-up", "eyebrows-right-up", 0.30f * m.stress); // the brows go up on the word that matters
+    } else if (in.talk > 0.0f) {
         both("eyebrows-left-down", "eyebrows-right-down", in.talk * 0.24f); // attending to what he says: level brows, not worried ones
         const float beat = s.time * 8.0f + 0.7f * std::sin(s.time * 3.1f); // never quite regular
         const uint32_t sound = uint32_t(beat);
@@ -116,7 +131,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     }
 
     // At rest: drifting brows, a half smile now and then.
-    const float calm = (1.0f - a) * (1.0f - f) * (1.0f - p) * (1.0f - s.puff);
+    const float calm = in.line ? 0.0f : (1.0f - a) * (1.0f - f) * (1.0f - p) * (1.0f - s.puff);
     if (calm > 0.0f) {
         const float smile = std::max(0.0f, drift(s.seed, 1, s.time * 0.07f) - 0.6f) * 2.0f;
         add("mouth-corner-puller", calm * smile * 0.6f);
@@ -129,7 +144,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     // Lips meet at rest (a sculpted head is modelled with them a hair apart) and part with anything that opens the mouth.
     if (const int shut = rig.find("mouth-closed"); shut >= 0) {
         float apart = in.out ? 1.0f : 0.0f;
-        for (const char* name : {"mouth-open", "mouth-part-later"})
+        for (const char* name : {"mouth-open", "mouth-part-later", "mouth-lip-tuck"})
             if (const int u = rig.find(name); u >= 0)
                 apart += target[size_t(u)] * 8.0f;
         target[size_t(shut)] = std::clamp(1.0f - apart, 0.0f, 1.0f);
@@ -173,7 +188,8 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         const float goal = std::clamp(target[u], 0.0f, 1.0f);
         const bool lid = rig.units[u].name.rfind("eye-", 0) == 0 && rig.units[u].name.find("closure") != std::string::npos;
         const bool speech = in.talk > 0.0f && rig.units[u].name.rfind("mouth-", 0) == 0;
-        const float rate = lid ? 60.0f : speech ? 20.0f : 6.0f; // blinks are instant, speech is quick, moods ease
+        const bool said = in.line && rig.units[u].name.rfind("mouth-", 0) == 0; // timed to the sound already: no easing on top
+        const float rate = lid || said ? 60.0f : speech ? 20.0f : 6.0f; // blinks are instant, speech is quick, moods ease
         s.weight[u] += (goal - s.weight[u]) * std::min(1.0f, dt * rate);
     }
 }

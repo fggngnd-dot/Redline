@@ -38,7 +38,7 @@ for n, spec in enumerate(a[2].split(";")):
     for part in spec.split(","):
         if "=" not in part: continue
         u, k = part.split("="); V += face.move(u, R) * float(k)
-        if u == "mouth-open": T += face.turn(tv, 13.0) * tj[:, None] * float(k)
+        T += face.inner(u, tv, tj) * float(k)
     shade(make("skin", P2(V + bend), F.astype(np.int32)), (0.55, 0.40, 0.33)); shade(make("teeth", P2(head.warp(T)), tt.astype(np.int32)), (0.8, 0.76, 0.68), 0.2)
     for e in ("eyel", "eyer"): shade(make(e, P2(H[e + "_v"]), H[e + "_f"].astype(np.int32)), (0.8, 0.8, 0.8), 0.1)
     r = math.radians(24); d = Vector((math.sin(r), -math.cos(r), 0.02)); c = Vector((0.1, 0, -0.25)); cam.location = c + d * 9; cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()

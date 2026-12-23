@@ -8,6 +8,7 @@
 #include <tuple>
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "VoiceFace.h"
 #include "HairSim.h"
 #include "HumanBody.h"
 #include "HairStrands.h"
@@ -255,6 +256,25 @@ int main()
             }
             check(blinks >= 3 && blinks <= 14, "he blinks on his own, 3-14 times in 20 s", blinks);
         }
+    }
+
+    // --- A recorded line on the face: the mouth each sound needs, when it is made ---
+    {
+        SpeechTrack line; // "my foot, too", as tools/voice/mouths.py would write it
+        check(line.parse("# my foot, too\n0.000 0.100 pau 0.00\n0.100 0.200 m 0.40\n0.200 0.400 ay 1.00\n0.400 0.500 f 0.20\n0.500 0.600 uh 0.60\n"
+                         "0.600 0.660 t 0.20\n0.660 0.900 uw 0.90\n0.900 1.200 pau 0.00\n") && line.sounds.size() == 8, "a .mouth file reads back", double(line.sounds.size()));
+        const MouthShape m = line.at(0.15f), ay = line.at(0.30f), f = line.at(0.45f), t = line.at(0.63f), uw = line.at(0.78f), after = line.at(1.15f);
+        check(m.open < 0.01f && m.part < 0.01f && m.press > 0.2f, "m: the lips are shut", m.open);
+        check(ay.open > 0.45f, "ay: the jaw is well open", ay.open);
+        check(f.tuck > 0.95f && f.open < 0.2f, "f: the lower lip is under the teeth", f.tuck);
+        check(uw.purse > 0.6f && uw.open < ay.open * 0.6f, "oo: small and round", uw.purse);
+        check(t.purse > 0.3f, "the t before an oo is round already", t.purse);
+        check(after.open < 0.05f && after.purse < 0.05f, "and it closes when he's done", after.open + after.purse);
+        float jump = 0.0f;
+        for (float s = 0.0f; s < 1.2f; s += 1.0f / 60.0f)
+            jump = std::max(jump, std::abs(line.at(s + 1.0f / 60.0f).open - line.at(s).open));
+        check(jump < 0.30f, "the jaw never snaps in one frame", jump);
+        check(TeoVoice::slotOf("I can't argue, and you know that.") == "i_cant_argue_and_you_know_that", "a line finds its take by its words", 1.0);
     }
 
     // --- C4: skin and eyes shade as themselves ---

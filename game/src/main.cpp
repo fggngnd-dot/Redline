@@ -128,6 +128,7 @@
 #include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
+#include "VoiceFace.h"
 #include "SkinDetail.h"
 #include "CharacterGrime.h"
 #include "Tattoos.h"
@@ -408,6 +409,7 @@ bool writeRadioDemo(const std::string& path)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
 //   --hair-strands N           real hairs grown through the player's groom (default 40000; 0 = the groom alone)
+//   --say "LINE"               he says a line there is a take of (assets/voice/teo; again for more, one after another)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
@@ -843,6 +845,7 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
+    std::vector<std::string> say; // --say: lines he says (assets/voice/teo)
     int hairStrands = 40000;    // --hair-strands N: Teo's real hairs grown through his groom (0 = the groom alone)
     bool skinDetail = true;     // --no-skin-detail: no expression wrinkles, blood flow or light through skin (before/after shots)
     std::string outfit;         // --outfit a,b,c | none: what Teo wears (his pack's garments)
@@ -1549,6 +1552,8 @@ Options parseOptions(int argc, char** argv)
             o.skinDetail = false;
         } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
             o.faceMood = argv[++i];
+        } else if (!std::strcmp(argv[i], "--say") && i + 1 < argc) {
+            o.say.push_back(argv[++i]);
         } else if (!std::strcmp(argv[i], "--outfit") && i + 1 < argc) {
             o.outfit = argv[++i];
         } else if (!std::strcmp(argv[i], "--grime-look") && i + 1 < argc) {
@@ -2699,6 +2704,7 @@ int run(int argc, char** argv)
     sandbox::story::MissionView missionView;
     missionView.loadFonts();
     sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
+    sandbox::TeoVoice teoVoice(opt.mute ? nullptr : audio.get()); // his own recorded lines, and the mouth that goes with them
     // TV reporters on the air near you (city/NewsCrews.cpp): the same voices, louder the closer you stand.
     sandbox::story::MissionVoice newsVoice(opt.mute ? nullptr : audio.get());
     uint32_t newsHeard = 0;
@@ -2915,7 +2921,7 @@ int run(int argc, char** argv)
                 places->spend(std::min(-d, places->cash()));
         };
         missions->autosave = [&] { autosave(); };
-        missions->speaking = [&] { return missionVoice.speaking(); };
+        missions->speaking = [&] { return missionVoice.speaking() || teoVoice.speaking(); };
         gigs.pay = [&](int d) { places->addCash(d); };
         gigs.hook(*missions, story, sim);
         missions->openBoard = [&](const sandbox::story::Mission& m) {
@@ -6089,11 +6095,13 @@ int run(int argc, char** argv)
                 sl.serial = ++phoneSerial;
                 redline::log::info("[phone] " + sl.who + ": " + sl.text);
                 if (!warming)
-                    missionVoice.say(sl);
+                    (l.who == "teo" && teoVoice.say(sl.text)) ? void() : missionVoice.say(sl);
                 phoneView.setCaption(sl.who, sl.text, sl.duration + 0.4f);
             }
-            if (po.stopVoice)
+            if (po.stopVoice) {
                 missionVoice.stop();
+                teoVoice.stop();
+            }
             if (po.call911) {
                 const sandbox::EmergencyServices::PhoneCallAnswer a = sim.phone911(po.call911);
                 phone.emergencyAnswer(a.operatorLine);
@@ -7329,6 +7337,8 @@ int run(int argc, char** argv)
                     face.fear = 0.0f;
                 }
                 face.out = pl.stayDown;
+                face.line = pl.stayDown ? nullptr : teoVoice.mouth();
+                sim.player().saying = teoVoice.speaking();
                 if (!opt.faceMood.empty()) {
                     const std::string& m = opt.faceMood;
                     face.pain = m == "pain" ? 1.0f : face.pain;
@@ -7343,7 +7353,7 @@ int run(int argc, char** argv)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
-                sandbox::applyGaze(playerGaze, playerFace, humanSkin, boneMatrices, face.out || (face.noBlink && face.talk <= 0.0f), dt, skinnedVertices);
+                sandbox::applyGaze(playerGaze, playerFace, humanSkin, boneMatrices, face.out || (face.noBlink && face.talk <= 0.0f && !face.line), dt, skinnedVertices);
             }
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
             {
@@ -8436,10 +8446,12 @@ int run(int argc, char** argv)
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
                 redline::log::info("[" + l.who + (l.phone ? ", phone" : "") + "] " + l.text);
                 if (!warming)
-                    missionVoice.say(l);
+                    (l.who == "Teo" && !l.phone && teoVoice.say(l.text)) ? void() : missionVoice.say(l);
             }
-            if (missions->failed() && !missionWasFailed)
+            if (missions->failed() && !missionWasFailed) {
                 missionVoice.stop();
+                teoVoice.stop();
+            }
             missionWasFailed = missions->failed();
             const std::string id = missions->current() ? missions->current()->id : "";
             if (id != missionShown) {
@@ -8450,6 +8462,13 @@ int run(int argc, char** argv)
                     missionVoice.stop();
             }
             missionVoice.update(float(dt));
+            if (!warming && !opt.say.empty() && (opt.frames < 0 || frame >= 90)) {
+                for (const std::string& l : opt.say)
+                    if (!teoVoice.say(l))
+                        redline::log::warn("No take of \"" + l + "\" (assets/voice/teo/" + sandbox::TeoVoice::slotOf(l) + ")");
+                opt.say.clear();
+            }
+            teoVoice.update(float(dt), opt.frames >= 0);
         }
         combatView.drawHud(renderer, size, sim, flying || warming || hideHud || dashNow,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
