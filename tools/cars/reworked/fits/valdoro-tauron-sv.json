@@ -10,7 +10,7 @@
  "tyreWidth": 0.2879,
  "frontTrack": 1.6594,
  "rearTrack": 1.645,
- "clearance": 0.2034,
+ "clearance": 0.2001,
  "bumperFront": 0.2179,
  "bumperRear": 0.4097,
  "beltFront": 1.1631,
@@ -128,9 +128,9 @@
   0.031
  ],
  "triangles": {
-  "LOD0": 925249,
-  "LOD1": 171386,
-  "LOD2": 43978,
+  "LOD0": 950327,
+  "LOD1": 177169,
+  "LOD2": 45814,
   "LOD3": 5627
  }
 }

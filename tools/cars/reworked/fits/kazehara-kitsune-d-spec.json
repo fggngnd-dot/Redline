@@ -1,7 +1,7 @@
 {
  "key": "kitsune",
  "length": 4.4721,
- "width": 2.0324,
+ "width": 2.0317,
  "roofHeight": 1.2689,
  "frontOverhang": 0.956,
  "wheelbase": 2.525,
@@ -23,7 +23,7 @@
  "roofFront": 2.0798,
  "roofBack": 3.1291,
  "backlightBase": 3.737,
- "tumblehome": 0.5383,
+ "tumblehome": 0.5385,
  "twoDoors": true,
  "driverHips": [
   0.342,
@@ -104,9 +104,9 @@
   0.957
  ],
  "triangles": {
-  "LOD0": 931969,
-  "LOD1": 175659,
-  "LOD2": 44197,
+  "LOD0": 948048,
+  "LOD1": 180231,
+  "LOD2": 45464,
   "LOD3": 5628
  }
 }

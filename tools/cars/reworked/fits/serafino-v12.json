@@ -1,7 +1,7 @@
 {
  "key": "serafino",
  "length": 4.5177,
- "width": 2.0504,
+ "width": 2.0511,
  "roofHeight": 1.1703,
  "frontOverhang": 0.8311,
  "wheelbase": 2.795,
@@ -10,7 +10,7 @@
  "tyreWidth": 0.2677,
  "frontTrack": 1.5873,
  "rearTrack": 1.6345,
- "clearance": 0.0949,
+ "clearance": 0.0948,
  "bumperFront": 0.1079,
  "bumperRear": 0.3391,
  "beltFront": 0.8849,
@@ -23,7 +23,7 @@
  "roofFront": 1.8801,
  "roofBack": 2.8394,
  "backlightBase": 3.6473,
- "tumblehome": 0.5911,
+ "tumblehome": 0.5906,
  "twoDoors": true,
  "driverHips": [
   0.368,
@@ -114,9 +114,9 @@
   0.271
  ],
  "triangles": {
-  "LOD0": 951101,
-  "LOD1": 174151,
-  "LOD2": 44783,
+  "LOD0": 983052,
+  "LOD1": 181267,
+  "LOD2": 46974,
   "LOD3": 5523
  }
 }

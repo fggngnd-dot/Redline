@@ -1,7 +1,7 @@
 {
  "key": "vesper",
  "length": 4.4999,
- "width": 2.0117,
+ "width": 2.0115,
  "roofHeight": 1.2747,
  "frontOverhang": 0.9122,
  "wheelbase": 2.705,
@@ -10,7 +10,7 @@
  "tyreWidth": 0.2778,
  "frontTrack": 1.4542,
  "rearTrack": 1.6146,
- "clearance": 0.0938,
+ "clearance": 0.0868,
  "bumperFront": 0.1079,
  "bumperRear": 0.308,
  "beltFront": 0.9472,
@@ -114,9 +114,9 @@
   0.11
  ],
  "triangles": {
-  "LOD0": 934399,
-  "LOD1": 175545,
-  "LOD2": 44248,
+  "LOD0": 952983,
+  "LOD1": 179728,
+  "LOD2": 45453,
   "LOD3": 5558
  }
 }

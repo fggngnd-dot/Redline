@@ -1,7 +1,7 @@
 {
  "key": "stormhawk",
  "length": 3.9714,
- "width": 1.848,
+ "width": 1.8474,
  "roofHeight": 1.0284,
  "frontOverhang": 0.8427,
  "wheelbase": 2.413,
@@ -114,9 +114,9 @@
   0.816
  ],
  "triangles": {
-  "LOD0": 949158,
-  "LOD1": 173197,
-  "LOD2": 45713,
+  "LOD0": 988217,
+  "LOD1": 182781,
+  "LOD2": 48571,
   "LOD3": 5560
  }
 }

@@ -1,7 +1,7 @@
 {
  "key": "ronin",
  "length": 4.5186,
- "width": 1.9645,
+ "width": 1.9643,
  "roofHeight": 1.2743,
  "frontOverhang": 0.9932,
  "wheelbase": 2.55,
@@ -23,7 +23,7 @@
  "roofFront": 2.1213,
  "roofBack": 3.1587,
  "backlightBase": 3.8569,
- "tumblehome": 0.6031,
+ "tumblehome": 0.6039,
  "twoDoors": true,
  "driverHips": [
   0.358,
@@ -104,9 +104,9 @@
   0.047
  ],
  "triangles": {
-  "LOD0": 933901,
-  "LOD1": 176093,
-  "LOD2": 43699,
-  "LOD3": 5627
+  "LOD0": 954561,
+  "LOD1": 180784,
+  "LOD2": 44937,
+  "LOD3": 5628
  }
 }

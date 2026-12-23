@@ -1,7 +1,7 @@
 {
  "key": "apex",
  "length": 4.6421,
- "width": 2.1739,
+ "width": 2.1713,
  "roofHeight": 1.2398,
  "frontOverhang": 1.0531,
  "wheelbase": 2.7,
@@ -23,7 +23,7 @@
  "roofFront": 2.2962,
  "roofBack": 3.3135,
  "backlightBase": 3.9718,
- "tumblehome": 0.5877,
+ "tumblehome": 0.5872,
  "twoDoors": true,
  "driverHips": [
   0.378,
@@ -99,9 +99,9 @@
   0.925
  ],
  "triangles": {
-  "LOD0": 947088,
-  "LOD1": 173321,
-  "LOD2": 46796,
+  "LOD0": 963142,
+  "LOD1": 176228,
+  "LOD2": 48199,
   "LOD3": 5627
  }
 }

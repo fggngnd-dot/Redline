@@ -1,7 +1,7 @@
 {
  "key": "coyle32",
  "length": 3.4526,
- "width": 1.6852,
+ "width": 1.6851,
  "roofHeight": 1.3576,
  "frontOverhang": 0.2972,
  "wheelbase": 2.69,
@@ -16,14 +16,14 @@
  "beltFront": 1.0776,
  "beltRear": 1.0976,
  "noseHeight": 1.0379,
- "cowlHeight": 1.0855,
+ "cowlHeight": 1.0958,
  "deckHeight": 1.1043,
  "tailHeight": 0.8932,
  "windshieldBase": 1.129,
  "roofFront": 1.2144,
  "roofBack": 2.2923,
  "backlightBase": 2.4303,
- "tumblehome": 0.6389,
+ "tumblehome": 0.639,
  "twoDoors": true,
  "driverHips": [
   0.245,
@@ -80,9 +80,9 @@
   0.039
  ],
  "triangles": {
-  "LOD0": 990109,
-  "LOD1": 174177,
-  "LOD2": 46269,
-  "LOD3": 5329
+  "LOD0": 1073503,
+  "LOD1": 177883,
+  "LOD2": 48226,
+  "LOD3": 5332
  }
 }

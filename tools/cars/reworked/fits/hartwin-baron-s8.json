@@ -16,14 +16,14 @@
  "beltFront": 1.0598,
  "beltRear": 1.0798,
  "noseHeight": 0.8051,
- "cowlHeight": 1.0407,
+ "cowlHeight": 1.0439,
  "deckHeight": 1.1553,
  "tailHeight": 1.0783,
  "windshieldBase": 1.2308,
  "roofFront": 1.9795,
  "roofBack": 3.3903,
  "backlightBase": 4.0282,
- "tumblehome": 0.5891,
+ "tumblehome": 0.5892,
  "twoDoors": false,
  "driverHips": [
   0.37,
@@ -128,9 +128,9 @@
   0.322
  ],
  "triangles": {
-  "LOD0": 944509,
-  "LOD1": 171765,
-  "LOD2": 44586,
-  "LOD3": 5560
+  "LOD0": 964808,
+  "LOD1": 176662,
+  "LOD2": 45839,
+  "LOD3": 5559
  }
 }

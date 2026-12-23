@@ -1,7 +1,7 @@
 {
  "key": "kestrel",
  "length": 4.419,
- "width": 2.0113,
+ "width": 2.0107,
  "roofHeight": 1.1672,
  "frontOverhang": 0.9601,
  "wheelbase": 2.62,
@@ -16,14 +16,14 @@
  "beltFront": 0.8876,
  "beltRear": 0.9076,
  "noseHeight": 0.4873,
- "cowlHeight": 0.888,
+ "cowlHeight": 0.8873,
  "deckHeight": 1.0374,
  "tailHeight": 0.8764,
  "windshieldBase": 1.3634,
  "roofFront": 2.0806,
  "roofBack": 2.8508,
  "backlightBase": 3.339,
- "tumblehome": 0.6451,
+ "tumblehome": 0.6447,
  "twoDoors": true,
  "driverHips": [
   0.372,
@@ -104,9 +104,9 @@
   0.063
  ],
  "triangles": {
-  "LOD0": 958274,
-  "LOD1": 177188,
-  "LOD2": 44584,
-  "LOD3": 5553
+  "LOD0": 986983,
+  "LOD1": 183281,
+  "LOD2": 46527,
+  "LOD3": 5551
  }
 }

@@ -10,7 +10,7 @@
  "tyreWidth": 0.2475,
  "frontTrack": 1.4547,
  "rearTrack": 1.565,
- "clearance": 0.1122,
+ "clearance": 0.1098,
  "bumperFront": 0.1189,
  "bumperRear": 0.2738,
  "beltFront": 0.9318,
@@ -23,7 +23,7 @@
  "roofFront": 2.0018,
  "roofBack": 2.9095,
  "backlightBase": 3.6274,
- "tumblehome": 0.5456,
+ "tumblehome": 0.5457,
  "twoDoors": true,
  "driverHips": [
   0.354,
@@ -105,9 +105,9 @@
   0.561
  ],
  "triangles": {
-  "LOD0": 944743,
-  "LOD1": 174466,
-  "LOD2": 44526,
-  "LOD3": 5627
+  "LOD0": 963730,
+  "LOD1": 176822,
+  "LOD2": 45260,
+  "LOD3": 5628
  }
 }

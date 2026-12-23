@@ -1,7 +1,7 @@
 {
  "key": "volpe",
  "length": 3.8479,
- "width": 1.8901,
+ "width": 1.8893,
  "roofHeight": 1.3669,
  "frontOverhang": 0.7279,
  "wheelbase": 2.48,
@@ -23,7 +23,7 @@
  "roofFront": 1.6839,
  "roofBack": 3.4673,
  "backlightBase": 3.6862,
- "tumblehome": 0.6275,
+ "tumblehome": 0.6276,
  "twoDoors": false,
  "driverHips": [
   0.332,
@@ -118,9 +118,9 @@
   0.102
  ],
  "triangles": {
-  "LOD0": 940947,
-  "LOD1": 176340,
-  "LOD2": 44327,
-  "LOD3": 5627
+  "LOD0": 969028,
+  "LOD1": 181051,
+  "LOD2": 45778,
+  "LOD3": 5628
  }
 }
