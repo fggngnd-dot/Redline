@@ -124,6 +124,11 @@ public:
     void blackoutZones(glm::vec2 near, size_t max, std::vector<BlackoutZone>& out) const;
     // Which substation feeds this point (-1: none).
     int feederOf(glm::vec2 p) const;
+    // Storm damage (weather/StormDamage): the streets a downed line or a
+    // struck transformer has cut off, on top of the substations' own dark
+    // areas. Replaced whole whenever they change.
+    void setLineOutages(std::vector<BlackoutZone> zones) { m_lineOutages = std::move(zones); }
+    const std::vector<BlackoutZone>& lineOutages() const { return m_lineOutages; }
 
     // Damage: a bullet landing at `point`, a blast.
     void bulletHit(const glm::vec3& point, float damage, float time);
@@ -173,6 +178,7 @@ private:
     int m_sequence = 0;
     bool m_unit0 = false;
     uint32_t m_crewUnits = 0;
+    std::vector<BlackoutZone> m_lineOutages;
 };
 
 } // namespace sandbox::power

@@ -41,6 +41,7 @@ Drawn on 2026-12-23 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/memorial-vigil.jpg" alt="A vigil at a street memorial: candles, flowers, a photo and balloons where someone died"><br><sub>A vigil at a street memorial: candles, flowers, a photo and balloons where someone died</sub></td><td width="50%"><img src="docs/screenshots/latest/funeral.jpg" alt="A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died"><br><sub>A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/feud-argument.jpg" alt="Neighbours falling out over a parking spot on a Shy Town sidewalk"><br><sub>Neighbours falling out over a parking spot on a Shy Town sidewalk</sub></td></tr>
 </table>
 
 ### Cars

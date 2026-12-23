@@ -39,6 +39,9 @@
 #include "weather/SnowTracks.h"
 #include "weather/CloudSky.h"
 #include "weather/WeatherSystem.h"
+#include "weather/StormDamage.h"
+#include "weather/Hail.h"
+#include "weather/Floods.h"
 #include "water/Boats.h"
 #include "bikes/Bikes.h"
 #include "water/WaterSystem.h"
@@ -528,6 +531,25 @@ public:
     void demoTracks(const glm::vec3& centre);
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // Storm damage (weather/StormDamage.h): trees, poles and wires the wind brings down.
+    weather::StormDamage& stormDamage() { return *m_storm; }
+    const weather::StormDamage& stormDamage() const { return *m_storm; }
+    // Flash floods (SD4): the water lying round the player.
+    weather::FloodField& floods() { return *m_floods; }
+    const weather::FloodField& floods() const { return *m_floods; }
+    // Cars whose engines drowned since the last call (sucked water in: hydrolock).
+    std::vector<uint32_t> takeDrownedEngines() { std::vector<uint32_t> v; v.swap(m_drownedEngines); return v; }
+    // How much of a car's cabin is full of water (0..1).
+    float carFlooded(uint32_t carId) const { const auto it = m_carFlooded.find(carId); return it == m_carFlooded.end() ? 0.0f : it->second; }
+    // What the storms did since the last call (sounds, sparks, messages).
+    std::vector<weather::StormEvent> takeStormEvents() { return std::exchange(m_stormEvents, {}); }
+    // Tornado touchdowns, warnings and sirens since the last call (the phone's alerts, the HUD, the sounds).
+    // Lightning: the player's key among strike targets (people are keyed by Pedestrian::id).
+    static constexpr uint64_t kPlayerStrikeKey = 0xFFFFFFFFFFull;
+    std::vector<weather::TornadoEvent> takeTornadoEvents() { return std::exchange(m_tornadoEvents, {}); }
+    bool stormDamageEnabled = true;
+    // Fallen trees lying across a road, as traffic sees them (stalled obstacles to go round).
+    void stormObstacles(std::vector<TrafficObstacle>& out) const;
     // The clouds you can fly through (weather/CloudSky.h): in cloud? can the spotter see the ground?
     weather::CloudSky& clouds() { return m_clouds; }
     const weather::CloudSky& clouds() const { return m_clouds; }
@@ -666,6 +688,35 @@ private:
     bool m_payphoneNear = false;
     float m_payphoneScan = 0.0f, m_payphoneBusyUntil = 0.0f;
     void stepPower(const SimInput& input);
+    // Storm damage (weather/StormDamageSim.cpp): falls, their colliders, dark streets, live wires.
+    void stepStormDamage();
+    std::unique_ptr<weather::StormDamage> m_storm;
+    std::vector<weather::StormEvent> m_stormEvents;
+    std::unordered_map<uint32_t, JPH::BodyID> m_stormBodies; // fallen trees and poles lying in the way
+    std::vector<std::pair<glm::vec2, glm::vec2>> m_stormRebuilds;
+    float m_stormRebuildIn = 0.0f;
+    uint32_t m_stormOutages = 0;
+    float m_stormShock = 0.0f;
+    std::vector<weather::TornadoEvent> m_tornadoEvents;
+    // Hail (SD3): stones owed to each car (fractions), the cars whose dents changed, the top of each car model.
+    std::unordered_map<uint32_t, float> m_hailAcc;
+    std::unordered_set<uint32_t> m_hailDirty;
+    std::vector<weather::CarTop> m_carTops;
+    float m_hailFlush = 0.0f, m_hailOnMe = 0.0f, m_hailShockIn = 0.0f, m_hailGlassIn = 0.0f, m_tornadoBuildIn = 0.0f;
+    uint32_t m_hailRng = 0x4A11u;
+    std::unique_ptr<weather::FloodField> m_floods;
+    std::unique_ptr<water::WaterSampler> m_floodWater; // the sea, or a flood's water where it is deeper
+    std::unordered_map<uint32_t, float> m_carFlooded;
+    std::unordered_map<uint64_t, glm::vec4> m_floodBlocks;
+    std::vector<uint32_t> m_drownedEngines;
+    std::unordered_set<uint32_t> m_hydrolocked; // cars whose engines drowned (for good)
+    float m_floodMessIn = 0.0f;
+    void stepFloods();
+    std::unordered_map<uint32_t, float> m_tornadoKnocked; // pedestrian id -> game time knocked down by the wind
+    float m_tornadoShockIn = 0.0f, m_tornadoHurt = 0.0f;
+    void stepTornadoes();
+    void stepLightning();
+    void stepHail();
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
     // Winter S2: the road under every car's tyres (wet, snow, slush, black

@@ -79,6 +79,9 @@ struct Cell {
     // thunderstorm life cycle, cumulus stage, mature, dissipating.
     float strength() const;
     bool line() const { return kind == CellKind::LakeBand || kind == CellKind::Front || kind == CellKind::SquallLine; }
+    // A supercell's main updraft: on its rear flank, right of its motion, under the rain-free base
+    // and wall cloud. Where its tornado forms; the heavy rain and hail fall ahead and left of it.
+    glm::vec2 updraft() const;
 };
 
 // The weather at one place.
@@ -89,6 +92,7 @@ struct WeatherHere {
     float cloudBase = 1500.0f;// m: where the cloud starts (drops in rain and fog)
     float rainRate = 0.0f;    // mm/h of RAIN at the ground (liquid only: snow is snowRate)
     float snowRate = 0.0f;    // mm/h of SNOW, as melted water (1 mm/h ~ 1-1.5 cm/h of fresh snow)
+    float hail = 0.0f;        // mm: the biggest hailstones falling here (0 none; 19+ dents cars, 44+ golf balls break windscreens)
     float snowFraction = 0.0f;// 0..1: how much of what falls here is snow (sleet in between)
     float temperature = 20.0f;// C, the air at head height
     float severity = 0.0f;    // 0..1: storm strength here (darkness, alerts)
@@ -119,6 +123,11 @@ struct GroundWater {
     float puddles = 0.0f; // 0 none .. 1 every low spot full
     float film = 0.0f;    // mm of water running over the road surface (the Gallaway film)
     float storage = 0.0f; // mm of rain held in the ground and drains (floods past ~20 mm)
+    // Wetness W5: how the water dries, by an evaporation model (Penman 1948) rather than a timer.
+    float porous = 0.0f;  // 0..1: water soaked into brick, concrete, wood and soil (darkest longest, dries in patches)
+    float glass = 0.0f;   // 0..1: drops standing on glass and car paint (rain, dew; evaporate after)
+    float humid = 0.7f;   // 0..1: the air's relative humidity here (near 1 in rain and fog, lowest on sunny afternoons)
+    float evap = 0.0f;    // mm/h: how fast open water dries here now (0 in rain; ~0.6 on a hot sunny breezy day)
     // Winter (S1): the snowpack on open ground and roofs, and what is on the roads.
     float snowWater = 0.0f;   // mm of water held in the snowpack (snow water equivalent)
     float snowDepth = 0.0f;   // m of snow on open ground
@@ -190,6 +199,8 @@ public:
     void step(float dt, float hourOfDay, glm::vec3 focus);
 
     WeatherHere at(glm::vec3 p) const;
+    // Hail everywhere of this size (mm) for tests and the dev menu; < 0 = the storms decide.
+    float hailOverride = -1.0f;
     // Shorthands for other systems (destruction's storm damage, NPCs, audio).
     float rainRateAt(glm::vec3 p) const { return at(p).rainRate; }
     float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }
@@ -201,6 +212,9 @@ public:
 
     // Lightning that flashed during the last step() (ground strikes and in-cloud).
     const std::vector<Flash>& lightningStrikes() const { return m_newFlashes; }
+    // A ground flash at p (dev menu, flags, checks): it comes out of the next step like any other
+    // (thunder, the strike's target and damage), strength 0.5..1.5.
+    void forceGroundFlash(glm::vec3 p, float strength = 1.0f);
     // How bright the lightning is right now, seen from `eye` (0 .. ~1.5):
     // flickers over a fraction of a second after each flash, fades with distance.
     float flashAt(glm::vec3 eye) const;
@@ -310,9 +324,17 @@ public:
     void setRegime(Regime r, bool instant);
     // A storm right here (dev menu "Storm on me", --storm-here): a mature cell over `p`.
     void spawnStorm(glm::vec2 p, CellKind kind = CellKind::Thunderstorm, float severity = 0.8f);
+    // A mature supercell placed so its updraft (where tornadoes form) is over p, moving with motion
+    // (or the steering wind if that's zero); returns its motion.
+    glm::vec2 spawnSupercellOver(glm::vec2 p, float severity = 0.95f, glm::vec2 motion = glm::vec2(0.0f));
     // Set the ground's water to what the current rain would leave after a
     // while (screenshots, a storm placed by hand, a loaded mission start).
     void settleGround();
+    // Wetness W5 (tests, screenshots, --drying H): as if a heavy shower ended
+    // `hours` ago (game hours, ending at hourNow) and everything has been
+    // drying since under the weather here now: puddles part-gone, damp rims,
+    // brick and soil still dark, a few drops left on the glass.
+    void dryAfterRain(float hours, float hourNow);
     // Run the weather forward (skip time): `seconds` of weather time, coarse steps.
     void advance(float seconds, float hourOfDay, glm::vec3 focus);
 
@@ -343,6 +365,7 @@ private:
     void stepLightning(float dt);
     void stepGround(float dt, float hour);
     void stepSnow(GroundWater& g, const WeatherHere& w, float urban, float dtw, float sun);
+    void stepDrying(GroundWater& g, const WeatherHere& w, float sunUp, float dtw, float mm);
     void stepAnomaly(float dtw);
     float urbanAt(glm::vec2 p) const;
     float coldFactor(float temperature) const;
@@ -377,12 +400,20 @@ private:
     std::vector<Cell> m_cells;
     std::vector<Flash> m_flashes;    // the last ~2 minutes (for thunder and flicker)
     std::vector<Flash> m_newFlashes; // this step
+    std::vector<Flash> m_forcedFlashes; // forceGroundFlash: out with the next step
     std::vector<GroundWater> m_ground;
 };
 
 // Water above the road's texture (mm) in rain of `rainRate` mm/h on a
 // two-lane road (Gallaway, 7.3 m drainage path, 2% cross slope, 1 mm texture).
 float roadFilmDepth(float rainRate);
+// Wetness W5: how fast open water evaporates (mm/h), Penman (1948), from the
+// air temperature (C), relative humidity (0..1), wind (m/s), sunshine on the
+// ground (W/m2) and cloud cover (longwave loss to the sky).
+float evaporationRate(float tempC, float humid, float wind, float sunWm2, float cloudCover);
+// The sun's power on level ground (W/m2) from its height (0..1, sin of the
+// elevation-ish) and the cloud cover (Kasten & Czeplak 1980).
+float sunIrradiance(float sunUp, float cloudCover);
 // How far you can see in rain alone (m): sigma = 0.16 R^0.74 per km (Shipley
 // et al. 1974), visibility = 3 / sigma. Infinite when dry.
 float rainVisibility(float rainRate);
