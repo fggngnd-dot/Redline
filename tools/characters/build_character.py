@@ -410,9 +410,11 @@ def main():
                 # Two brows, never one band: each starts over the inner corner of
                 # its eye (a clear gap over the nose, ~1.5 cm), is fullest at the
                 # head, arches a little past the pupil and thins to a fine tail
-                # just past the outer corner (real brows, about 1 cm tall).
+                # just past the outer corner (real brows, about 1 cm tall). "height": the
+                # brow's middle above the eye centres, in eye distances (0.35 ~ 2.2 cm: close
+                # over the eye, as real brows sit).
                 bx = hx * s
-                curve = 0.40 + 0.08 * np.exp(-((bx - 0.68) / 0.3) ** 2) - 0.14 * np.clip(bx - 0.88, 0, 1)
+                curve = spec["brows"].get("height", 0.35) + 0.08 * np.exp(-((bx - 0.68) / 0.3) ** 2) - 0.14 * np.clip(bx - 0.88, 0, 1)
                 thick = 0.075 - 0.04 * np.clip((bx - 0.25) / 0.75, 0, 1)
                 head_in = np.clip((bx - 0.12) / 0.1, 0, 1) ** 1.5
                 tail = np.clip((1.04 - bx) / 0.16, 0, 1)

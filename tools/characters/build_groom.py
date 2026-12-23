@@ -470,7 +470,7 @@ def main():
         return int(cand[np.argmax(S[cand, 2])])
 
     def brow_y(bx):
-        return 0.40 + 0.08 * math.exp(-((bx - 0.68) / 0.3) ** 2) - 0.14 * max(bx - 0.88, 0.0)
+        return spec["brows"].get("height", 0.35) + 0.08 * math.exp(-((bx - 0.68) / 0.3) ** 2) - 0.14 * max(bx - 0.88, 0.0)
 
     for eye, sgn in ((eyeL, 1.0), (eyeR, -1.0)):
         side = "left" if eye is eyeL else "right"
