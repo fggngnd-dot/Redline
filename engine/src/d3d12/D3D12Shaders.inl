@@ -3166,8 +3166,14 @@ LitOut LitPS(LitVSOut i)
 #endif
     LitOut o;
 #ifdef GLASSPASS
+    float3 comesThrough = paneThrough.x < 0.0 ? (1.0 - paneAlpha).xxx : paneThrough;
+#ifdef GLASSDIM // onto the ambient target and the surface target's reflection weight, which multiply by it
+    o.color = float4(saturate(comesThrough), 1.0);
+    o.through = float4(0.0, 0.0, 0.0, saturate(luminance(comesThrough)));
+#else
     o.color = float4(color * paneAlpha, 1.0);
-    o.through = float4(paneThrough.x < 0.0 ? (1.0 - paneAlpha).xxx : paneThrough, 1.0);
+    o.through = float4(comesThrough, 1.0);
+#endif
 #else
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
