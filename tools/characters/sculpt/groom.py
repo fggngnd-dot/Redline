@@ -105,7 +105,7 @@ def scalp_hair(g, n, rng, points=12):
     comb = unit(comb + (0.06 + 0.24 * locks)[:, None] * clump_wild + (0.22 - 0.12 * inner)[:, None] * wild)
     length = length * (1 - 0.45 * locks) + length[lead_of] * 0.45 * locks
     length = length * (1 + locks * (0.36 * rng.random(k)[who] - 0.18)) * (1 - (0.45 * (1 - inner) + 0.30 * inner * front) * rng.random(n))
-    length = length * (1 + 0.40 * front * smooth(x, 18, 48) * (1 - 0.6 * smooth(y, 84, 104)))             # enough over his left temple to cut to a line
+    length = length * (1 + 0.75 * front * smooth(x, 4, 40) * (1 - 0.4 * smooth(y, 88, 108)))             # enough over his left temple to cut to a line
     pts = np.zeros((n, points, 3)); pts[:, 0] = R - N * 0.4
     step = (length / (points - 1))[:, None]
     fringe = (1 - inner) * smooth(z, 40, 62); lift = lift * (1 - 0.72 * fringe)[:, None]                                 # the front edge lies flatter, so its hairs read as strands from the front
@@ -126,7 +126,7 @@ def scalp_hair(g, n, rng, points=12):
     return trim(pts, rng), 0.040
 
 
-CUTLINE = [(-90, 52), (-60, 60), (-25, 70), (6, 76), (18, 70), (30, 62), (42, 55), (56, 50), (90, 45)]      # how low the front may hang (mm over the eyes), by the angle round the head
+CUTLINE = [(-90, 52), (-60, 60), (-25, 70), (4, 74), (16, 64), (28, 54), (40, 46), (54, 42), (90, 38)]      # how low the front may hang (mm over the eyes), by the angle round the head
 
 
 def trim(pts, rng):
