@@ -312,7 +312,7 @@ def settle(C, BV, BN):
 def swing(X, slv):
     """How freely the jacket hangs, 0..1."""
     ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]
-    return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.30 * smooth(1120 - y, 0, 140)))
+    return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.42 * smooth(1170 - y, 0, 190)))
 
 
 def belt(V, F, N, W, cut):

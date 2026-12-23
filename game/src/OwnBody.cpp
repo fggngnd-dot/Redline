@@ -260,7 +260,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         // The zip is sewn to the jacket: it swings on the jacket's own guides, so its teeth never leave the edge.
         const bool zip = part.name == "metal/zip";
         const std::string garment = zip ? "cloth:bomber/bomber" : part.name;
-        const float stiffness = garment.find("bomber") != std::string::npos ? 0.65f : garment.find("jeans") != std::string::npos ? 0.75f : 0.3f;
+        const float stiffness = garment.find("bomber") != std::string::npos ? 0.45f : garment.find("jeans") != std::string::npos ? 0.75f : 0.3f;
         for (uint32_t i = 0; i < part.vertices; ++i) {
             const FileVertex& s = file->vertices[part.firstVertex + i];
             redline::Vertex v;

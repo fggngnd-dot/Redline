@@ -165,7 +165,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     }
     if (in.out)
         blink = 1.0f;
-    both("eye-left-closure", "eye-right-closure", blink);
+    both("eye-left-closure", "eye-right-closure", std::max(blink, 0.42f * s.lidsDown));
     if (in.out)
         add("mouth-open", 0.25f);
 
@@ -199,6 +199,77 @@ void applyFace(const FaceRig& rig, const FaceState& s, const redline::SkinnedMes
                     m += glm::mat3(boneMatrices[b] * skin.inverseBind[b]) * bw;
             }
             skinned[v].position += m * (d * w);
+        }
+    }
+}
+
+void applyGaze(GazeState& g, FaceState& face, const redline::SkinnedMeshData& skin, const std::vector<glm::mat4>& boneMatrices,
+               bool still, float dt, std::vector<redline::Vertex>& skinned)
+{
+    if (!g.started) {
+        g.started = true;
+        const auto& bind = skin.bindPose.vertices;
+        for (uint32_t i = 0; i < bind.size(); ++i)
+            if (int(bind[i].material + 0.5f) == int(redline::Material::Eye))
+                g.ball[bind[i].position.x > 0.0f ? 0 : 1].push_back(i);
+        for (size_t e = 0; e < 2; ++e) {
+            if (g.ball[e].empty())
+                continue;
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (const uint32_t i : g.ball[e]) {
+                lo = glm::min(lo, bind[i].position);
+                hi = glm::max(hi, bind[i].position);
+            }
+            const float r = 0.25f * (hi.x - lo.x + hi.y - lo.y);
+            g.centre[e] = {0.5f * (lo.x + hi.x), 0.5f * (lo.y + hi.y), lo.z + r}; // (the cornea stands proud in front)
+            if (hi.z - lo.z < 1.7f * r)                                           // only the front of a ball: measured from there
+                g.centre[e].z = hi.z - 1.08f * r;
+        }
+    }
+    if (g.ball[0].empty() || g.ball[1].empty())
+        return;
+    const size_t bone = skin.weights[g.ball[0][0]].bone[0];
+    if (bone >= boneMatrices.size() || bone >= skin.inverseBind.size())
+        return;
+    dt = std::clamp(dt, 0.0f, 0.1f);
+    const glm::mat4 m = boneMatrices[bone] * skin.inverseBind[bone];
+    glm::mat3 turn(m);
+    for (int k = 0; k < 3; ++k)
+        turn[k] = glm::normalize(turn[k]);
+    const glm::vec3 forward = turn[2];
+    if (dt > 0.0f) {
+        const glm::vec3 rate = (forward - g.lastForward) / dt;
+        g.turning += ((glm::length(rate) < 12.0f ? rate : glm::vec3(0.0f)) - g.turning) * std::min(1.0f, dt * 12.0f);
+    }
+    g.lastForward = forward;
+    // Where the held point is, seen from the head.
+    glm::vec3 at = glm::transpose(turn) * g.held;
+    float yaw = std::atan2(at.x, at.z), pitch = std::asin(std::clamp(at.y, -1.0f, 1.0f));
+    g.next -= dt;
+    if (g.next <= 0.0f || std::abs(yaw) > 0.40f || pitch > 0.24f || pitch < -0.34f) {
+        const float r1 = hash01(face.seed + 71u, g.glances), r2 = hash01(face.seed + 73u, g.glances), r3 = hash01(face.seed + 79u, g.glances);
+        ++g.glances;
+        const glm::vec3 ahead = glm::normalize(forward + glm::clamp(g.turning * 0.28f, glm::vec3(-0.35f), glm::vec3(0.35f)));
+        const float wide = r3 < 0.25f ? 0.20f : 0.05f; // mostly small shifts, now and then a look aside
+        const glm::vec3 there = glm::transpose(turn) * ahead;
+        const float y = std::clamp(std::atan2(there.x, there.z) + (r1 - 0.5f) * 2.0f * wide, -0.36f, 0.36f);
+        const float p = std::clamp(std::asin(std::clamp(there.y, -1.0f, 1.0f)) + (r2 - 0.5f) * wide, -0.28f, 0.18f);
+        g.held = turn * glm::vec3(std::sin(y) * std::cos(p), std::sin(p), std::cos(y) * std::cos(p));
+        g.next = 0.5f + 2.4f * hash01(face.seed + 83u, g.glances);
+        yaw = y;
+        pitch = p;
+    }
+    const glm::vec2 want = still ? glm::vec2(0.0f) : glm::vec2(yaw, pitch);
+    g.eye += (want - g.eye) * std::min(1.0f, dt * 45.0f); // a saccade is over in a few hundredths of a second
+    face.lidsDown = std::clamp(-g.eye.y / 0.34f, 0.0f, 1.0f);
+    const glm::mat3 in = turn * glm::mat3_cast(glm::angleAxis(g.eye.x, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(-g.eye.y, glm::vec3(1.0f, 0.0f, 0.0f))) * glm::transpose(turn);
+    for (size_t e = 0; e < 2; ++e) {
+        const glm::vec3 c = glm::vec3(m * glm::vec4(g.centre[e], 1.0f));
+        for (const uint32_t i : g.ball[e]) {
+            if (i >= skinned.size())
+                continue;
+            skinned[i].position = c + in * (skinned[i].position - c);
+            skinned[i].normal = in * skinned[i].normal;
         }
     }
 }

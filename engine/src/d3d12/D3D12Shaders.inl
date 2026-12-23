@@ -1152,7 +1152,9 @@ LitVSOut LitVS(VSIn i)
         float4 c0 = mul(gViewProj, float4(o.rel, 1.0)), c1 = mul(gViewProj, float4(o.rel + W * 0.001, 1.0));
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
         float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y); // |uv.x|: this strand's width (lashes finer)
-        float drawn = max(halfW, 0.5 * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
+        // Far off, scalp hairs are drawn finer still, so more of them stay: a few pixel-wide ones made hard dark chunks.
+        float finest = abs(i.uv.x) >= 0.35 ? lerp(0.34, 0.5, smoothstep(600.0, 1800.0, pxPerM)) : 0.5;
+        float drawn = max(halfW, finest * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
         // Thinner than a pixel: whole strands drop out (each by its own number, the
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
         float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, i.uv.y));
@@ -3394,7 +3396,12 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
         float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
         if (d <= 0.0) continue;
         float behind = c.w - gNearPlane / d;
-        if (behind > thick && behind < maxThick) { hit = 1.0; break; }
+        if (behind > thick && behind < maxThick) {
+            // At people's distance only what all but touches: an arm a hand's breadth off a thigh has its soft shadow
+            // from the shadow map already, and this one drew a hard ragged patch over it.
+            hit = max(1.0 - smoothstep(0.07, 0.16, reach * (k + jitter) / 8.0), saturate((dist - 10.0) / 15.0));
+            break;
+        }
     }
     float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * lerp(0.65, 0.85, nearK)
                  * smoothstep(0.9, 1.6, dist); // within arm's length (face close-ups) the depth buffer is too coarse a

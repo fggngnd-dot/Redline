@@ -245,6 +245,15 @@ def clear(V, F, under, gap=3.5, reach=45.0):
     return V
 
 
+def slim(V, F, body, gap=13.0):
+    """The shoulders and upper sleeves of a jacket taken in: draped with the arms out, they stood in humps once the arms came down."""
+    U, G = body; n = normals(U, G); d, i = cKDTree(U).query(V); out = ((V - U[i]) * n[i]).sum(1)
+    x, y = np.abs(V[:, 0]), V[:, 1]; up = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))                  # noqa: E731
+    m = up(x, 118, 190) * up(y, 1130, 1300)
+    by = 0.62 * m * np.maximum(out - gap, 0) * (d < 80)
+    return relax(V - n[i] * by[:, None], F, 1)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
@@ -259,6 +268,7 @@ def main():
         V, F = GARMENTS[n]["make"](b); print(n, len(V), "vertices", len(F), "triangles", flush=True)
         col = [solid] + shoes + ([(out[q + "_v"], out[q + "_f"], out[q + "_w"]) for q in ("tee", "jeans")] if n == "bomber" else [(out["jeans_v"], out["jeans_f"], out["jeans_w"])] if n == "tee" and "jeans_v" in out else [])
         W = weights(n, V, F, b.V, BW); X = settle(drape(n, V, F, W, col), F); out[n + "_w"] = W
+        if n == "bomber": X = slim(X, F, (b.V, b.T))
         X = clear(X, F, [(b.V, b.T)] + [(out[q + "_v"], out[q + "_f"]) for q in dict(tee=["jeans"], bomber=["jeans", "tee"]).get(n, []) if q + "_v" in out])
         out[n + "_cut"] = V; out[n + "_v"] = X; out[n + "_f"] = F
         np.savez(a[1], **out)

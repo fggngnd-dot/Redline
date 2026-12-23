@@ -2325,6 +2325,7 @@ int run(int argc, char** argv)
     sandbox::ClothState playerCloth;
     sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
     sandbox::FaceState playerFace;
+    sandbox::GazeState playerGaze;
     float playerFlush = 0.0f; // blood in his face (effort, anger, pain): SkinDetail.h
     redline::anim::HandGrips playerGrips;
     sandbox::ui::EmoteWheel emoteWheel;
@@ -7342,6 +7343,7 @@ int run(int argc, char** argv)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
+                sandbox::applyGaze(playerGaze, playerFace, humanSkin, boneMatrices, face.out || (face.noBlink && face.talk <= 0.0f), dt, skinnedVertices);
             }
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
             {

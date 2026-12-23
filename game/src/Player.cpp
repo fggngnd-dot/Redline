@@ -858,48 +858,15 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             shift.y = m_rig.restJoint(FootL).y - std::min(now[FootL].position.y, now[FootR].position.y);
             pose.pelvisOffset += glm::vec3(shift.x, shift.y, shift.z) * m_atEase;
         }
-        // Walking, the same: a knee that carries him comes out some 13 degrees too bent, and he walked in a crouch.
-        // The bend is eased off while the leg is near straight (a leg swinging through keeps its own), the ankle stays
-        // on its line from the hip, the foot keeps its angle to the ground, and the hips ride up by what the legs gained.
+        // Walking (motion::locomotion keeps the feet on the ground), arms hang nearer his sides than the capture's, whose shoulders were broader than his.
         const auto ramp = [](float x, float a, float b) { x = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
         const float pace = ramp(speed, 0.2f, 0.9f) * (1.0f - ramp(speed, 2.2f, 3.2f));
         const float tall = nowGrounded && !busy && !body.frozen && motion::available() ? pace * (1.0f - m_crouchBlend) * (1.0f - std::clamp(body.limp, 0.0f, 1.0f)) : 0.0f;
         m_walkTall += (tall - m_walkTall) * std::min(1.0f, dt * 6.0f);
         if (m_walkTall > 0.01f) {
-            std::array<BoneTransform, BoneCount> was, now;
-            const glm::quat level(1.0f, 0.0f, 0.0f, 0.0f);
-            m_rig.poseToWorld(pose, glm::vec3(0.0f), level, was);
-            for (const int thigh : {int(ThighL), int(ThighR)}) {
-                const int shin = thigh + 1, foot = thigh + 2;
-                glm::quat& T = pose.local[size_t(thigh)];
-                glm::quat& S = pose.local[size_t(shin)];
-                glm::quat& F = pose.local[size_t(foot)];
-                const float bend = 2.0f * std::acos(std::min(1.0f, std::abs(S.w)));
-                const float off = glm::radians(13.0f) * m_walkTall * (1.0f - ramp(bend, glm::radians(32.0f), glm::radians(60.0f)));
-                const float want = std::max(std::min(bend, glm::radians(3.0f)), bend - off);
-                if (bend < 1e-3f)
-                    continue;
-                const glm::vec3 down = m_rig.restJoint(Bone(shin)) - m_rig.restJoint(Bone(thigh)), on = m_rig.restJoint(Bone(foot)) - m_rig.restJoint(Bone(shin));
-                const glm::quat sole = T * S * F, straighter = glm::slerp(level, S.w < 0.0f ? -S : S, want / bend);
-                const glm::vec3 before = glm::normalize(T * (down + S * on)), after = glm::normalize(T * (down + straighter * on));
-                T = glm::normalize(glm::quat(after, before) * T);
-                S = glm::normalize(straighter);
-                F = glm::normalize(glm::inverse(T * S) * sole);
-            }
-            m_rig.poseToWorld(pose, glm::vec3(0.0f), level, now);
-            // Arms hang nearer his sides than the capture's, whose shoulders were broader than his.
             if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
                 for (const int b : {int(UpperArmL), int(UpperArmR)})
                     pose.local[size_t(b)] = glm::normalize(glm::angleAxis((b == UpperArmL ? -0.12f : 0.12f) * m_walkTall, glm::vec3(0.0f, 0.0f, 1.0f)) * pose.local[size_t(b)]);
-            // His soles come down to the ground: the capture's legs were longer, and he hovered some 5 cm over it.
-            // Whichever heel or ball of a foot is lowest carries him.
-            const float sole = m_rig.restJoint(FootL).y, size = m_rig.scale();
-            float low = 1.0f;
-            for (const int foot : {int(FootL), int(FootR)})
-                for (const float z : {-0.06f, 0.12f})
-                    low = std::min(low, (now[size_t(foot)].position + now[size_t(foot)].rotation * glm::vec3(0.0f, -sole, z * size)).y);
-            m_walkDrop += (std::clamp(low, -0.06f, 0.14f) - m_walkDrop) * std::min(1.0f, dt * (low < m_walkDrop ? 60.0f : 18.0f)); // (never into the ground)
-            pose.pelvisOffset.y -= m_walkDrop * m_walkTall;
         }
     }
     motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)

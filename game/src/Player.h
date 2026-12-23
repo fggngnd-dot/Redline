@@ -252,8 +252,7 @@ private:
     glm::vec3 m_hideSpot{0.0f};
     float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
     float m_atEase = 0.0f; // 0..1: standing relaxed, limbs hanging straighter than the captured idles
-    float m_walkDrop = 0.0f; // metres his soles would hover over the ground, walking
-    float m_walkTall = 0.0f; // 0..1: walking with his legs straightened to his own proportions
+    float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out
