@@ -29,9 +29,15 @@ struct BikeMeshes {
     glm::vec3 bottomBracket{0.0f};
     float crankLength = 0.17f;
     float pedalOffset = 0.09f; // how far out from the frame's centre each pedal sits (x)
+    // A police bike's lamps (fleet F3): two sets (red, blue) on the frame that flash in turn.
+    redline::MeshData beaconA, beaconB;
 };
 
 BikeMeshes bikeMeshes(int model);
+
+struct BikeDesign;
+// A motorbike, moped or dirt bike (fleet F3, MotoMeshes.cpp): bikeMeshes() hands engine bikes to it.
+BikeMeshes motoMeshes(const BikeDesign& d);
 
 // A share-bike dock (Simulation::BikeDock): one bay's post on its slice of base plate, drawn at every bay,
 // and the kiosk (pay screen, map board, solar roof) standing at the dock's low-x end. Dock frame: the bay's

@@ -232,6 +232,12 @@ SOUNDS = [
     # Fleet F2: e-scooters and e-bikes.
     ('bikes/ebike_motor', 'loop', [T(523601, 27.0, 32.0)]),
     ('scooters/motor', 'loop', [T(697379, 3.0, 6.0)]),
+    # Motorbikes (fleet F3): the starter catching (Suzuki Bandit 1250), an engine dying as the key goes off, a
+    # horn (Jawa and Simson klaxons), exhaust pops on the overrun (a big single passing).
+    ('motos/start', 'hit', [T(211667, 0.9, 2.7)]),
+    ('motos/stop', 'hit', [T(475815, 0.0, 2.4), T(475817, 0.0, 2.4)]),
+    ('motos/horn', 'hit', [T(378336, 0.85, 1.75), T(378336, 2.55, 3.4), T(378351, 0.4, 1.2), T(378351, 2.45, 3.3)]),
+    ('motos/backfire', 'hit', [T(705363, 10.56, 10.76), T(705363, 10.85, 11.12), T(705363, 11.88, 12.08)]),
     ('scooters/kick', 'hit', [T(461043, 0.0, 0.6)]),
     ('scooters/unlock', 'hit', [T(462934, 0.0, 2.6)]),
     ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
@@ -524,6 +530,35 @@ ENGINES = {
             for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
                            (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
             for load in (1, 0)],
+    },
+    # ---- Motorbikes (fleet F3). The Hayabusa's clean sweep from idle (its firing note tracked from 1,250 to
+    # ~6,300 rpm) is the grain source for every bike; each layout has its own real idle and borrows the four's
+    # grains retuned by how often it fires: a twin at N rpm fires like a four at N/2, a four-stroke single like a
+    # four at N/4, a two-stroke single like a four-stroke twin (N/2). (Like the cars' sixes.)
+    'moto_inline4': {  # Suzuki Hayabusa revved from idle (Heigh-hoo, CC0); Suzuki Bandit 1250 idling (Sclolex, CC0)
+        'idle': (211667, 7.0, 19.0, 1250),
+        'points': [('ramp', 49327, 7.6, 11.1, 1250, 1, 'start'), ('ramp', 49327, 7.6, 11.1, 1250, 0, 'start')],
+    },
+    'moto_twin': {  # Yamaha XSR700 (crossplane twin) at tickover (richwise, CC0)
+        'idle': (432304, 0.5, 10.0, 1250), 'borrow': ('moto_inline4', 0.5), 'points': [],
+    },
+    'moto_ltwin': {  # Ducati Monster 821 exhaust at idle (rsn267, CC0)
+        'idle': (501550, 1.0, 4.0, 1300), 'borrow': ('moto_inline4', 0.5), 'points': [],
+    },
+    'moto_vtwin': {  # Harley-Davidson Road King on aftermarket pipes, idling (valeriocn, CC0)
+        'idle': (869327, 9.0, 19.0, 950), 'borrow': ('moto_inline4', 0.5), 'points': [],
+    },
+    'moto_single': {  # Yamaha Tenere 250 enduro idling (Singular_Estudio, CC0)
+        'idle': (510231, 2.0, 22.0, 1700), 'borrow': ('moto_inline4', 0.25), 'points': [],
+    },
+    'moto_twostroke': {  # MZ ETZ 250 two-stroke idling (Silbad, CC BY 4.0)
+        'idle': (414263, 0.5, 7.5, 1500), 'borrow': ('moto_inline4', 0.5), 'points': [],
+    },
+    'moto_mini': {  # Honda Monkey 125 (jonatantevaniemi, CC0)
+        'idle': (773003, 0.6, 5.0, 1500), 'borrow': ('moto_inline4', 0.25), 'points': [],
+    },
+    'moto_scooter': {  # a 50-125 cc moped idling before it pulls away (ahnoj, CC0)
+        'idle': (127592, 0.3, 4.8, 1700), 'borrow': ('moto_inline4', 0.25), 'points': [],
     },
     'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
         'idle': None,

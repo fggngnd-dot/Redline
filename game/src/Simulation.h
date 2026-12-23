@@ -106,7 +106,9 @@ struct SimInput : PlayerInput {
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
-    bool bikeBell = false;               // on a bike: ring the bell (H)
+    bool bikeBell = false;               // on a bike: ring the bell (H); on a motorbike, the horn
+    bool bikeGearUp = false, bikeGearDown = false; // on a motorbike: C / Z change gear yourself (it shifts itself too)
+    bool bikeSiren = false;              // on a police bike: G turns the lights and siren on or off
     city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
 };
 
@@ -606,6 +608,7 @@ public:
         std::vector<int> bayModel;
         std::vector<bikes::Bike*> bayBike;
         bool corral = false;      // a scooter corral (painted box, lock-to rail) rather than a bike dock
+        bool motos = false;       // motorbikes parked along the kerb on their stands (F3): no rail, no box, take one with F
         float spacing = 0.8f;     // m between bays
         glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
@@ -859,8 +862,10 @@ private:
     void stepBikesBefore(const SimInput& input);
     void stepBikesAfter();
     void stepBikeRider(bool snap);
+    void stepMotoRider(Player::BikeRide& ride, bool snap);
     void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
+    float m_motoFootDown = 0.0f; // a motorbike rider's left foot: 0 on the peg .. 1 down on the road
     std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;

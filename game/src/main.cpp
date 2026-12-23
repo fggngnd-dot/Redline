@@ -779,6 +779,7 @@ struct Options {
     std::string bikeModel;
     bool bikeDocks = true;             // --no-bike-docks
     float bikeLean = 0.0f;             // --bike-lean F: hold the rider's weight back (-) or forward (+)
+    bool bikeSiren = false;            // --bike-siren: a police bike's lights and siren on from the start
     int bikeHopAt = -1;                // --bike-hop-at N: bunny hop at frame N
     long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
     float bikeCamDistance = 3.0f, bikeCamAngle = 90.0f, bikeCamHeight = 1.2f;
@@ -1588,6 +1589,8 @@ Options parseOptions(int argc, char** argv)
                 o.bikeModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--no-bike-docks")) {
             o.bikeDocks = false;
+        } else if (!std::strcmp(argv[i], "--bike-siren")) {
+            o.bikeSiren = true;
         } else if (!std::strcmp(argv[i], "--bike-lean") && i + 1 < argc) {
             o.bikeLean = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bike-cam") && i + 4 < argc) {
@@ -2800,7 +2803,7 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Bikes (bikes/): every moving part its own mesh, per model; and the share-bike dock's bay and kiosk.
     struct BikeMeshSet {
-        std::unique_ptr<redline::Mesh> frame, front, bars, rear, wheelFront, wheelRear, crank, pedal;
+        std::unique_ptr<redline::Mesh> frame, front, bars, rear, wheelFront, wheelRear, crank, pedal, beaconA, beaconB;
         sandbox::bikes::BikeMeshes parts; // pivots and axes (the mesh data inside is dropped after upload)
     };
     std::vector<BikeMeshSet> bikeMeshes;
@@ -2816,7 +2819,9 @@ int run(int argc, char** argv, bool timeTravel)
         set.wheelRear = up(bm.wheelRear);
         set.crank = up(bm.crank);
         set.pedal = up(bm.pedal);
-        bm.frame = bm.front = bm.bars = bm.rear = bm.wheelFront = bm.wheelRear = bm.crank = bm.pedal = {};
+        set.beaconA = up(bm.beaconA);
+        set.beaconB = up(bm.beaconB);
+        bm.frame = bm.front = bm.bars = bm.rear = bm.wheelFront = bm.wheelRear = bm.crank = bm.pedal = bm.beaconA = bm.beaconB = {};
         set.parts = std::move(bm);
         bikeMeshes.push_back(std::move(set));
     }
@@ -7110,6 +7115,9 @@ int run(int argc, char** argv, bool timeTravel)
             in.move = glm::vec2(0.0f);
             in.crouch = false;
             in.bikeBell = window.wasKeyPressed(redline::Key::H);
+            in.bikeGearUp = window.wasKeyPressed(redline::Key::C);
+            in.bikeGearDown = window.wasKeyPressed(redline::Key::Z);
+            in.bikeSiren = window.wasKeyPressed(redline::Key::G) || (frame == 1 && opt.bikeSiren);
         }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
         if (frame == opt.knockProps) {
@@ -8627,7 +8635,9 @@ int run(int argc, char** argv, bool timeTravel)
                 const BikeMeshSet& m = bikeMeshes[size_t(b.model)];
                 const sandbox::bikes::BikeMeshes& p = m.parts;
                 // Lamps: on whenever it's dark and someone's riding (share bikes' dynamo lamps); brake light when braking.
-                const int lamps = (dark && b.ridden ? 1 : 0) + (b.controls.brake > 0.1f || b.controls.rearBrake > 0.1f ? 2 : 0);
+                // A motorbike's lamps run with its engine (day-running), and its dash lights up (bit 4096).
+                const int lamps = ((dark && b.ridden) || b.engineOn ? 1 : 0) + (b.controls.brake > 0.1f || b.controls.rearBrake > 0.1f ? 2 : 0) +
+                                  (b.engineOn ? 4096 : 0);
                 // The frame's paint (the meshes are painted white and tinted per instance; the catalogue's colours are sRGB).
                 const glm::vec3 paint = glm::pow(glm::max(sim.bikes().design(b).frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
                 const glm::vec4 params(glm::max(paint, glm::vec3(0.002f)), float(lamps));
@@ -8662,6 +8672,16 @@ int run(int argc, char** argv, bool timeTravel)
                     const glm::quat q = glm::angleAxis(std::isfinite(swing) ? swing : 0.0f, glm::vec3(1, 0, 0));
                     put(m.rear, q, p.rearPivot - q * p.rearPivot);
                 }
+                if (m.beaconA && m.beaconB) {
+                    // Police lamps: red and blue in turn (about 2.5 flashes a second each) while the siren is on.
+                    const bool on = b.siren && b.engineOn;
+                    const bool phase = std::fmod(float(sim.time()) * 5.0f, 2.0f) < 1.0f;
+                    glm::vec4 lit = params, unlit = params;
+                    lit.w = float(int(params.w) | 4096);
+                    unlit.w = float(int(params.w) & ~4096);
+                    instances.push_back({m.beaconA.get(), r, pos, on && phase ? lit : unlit});
+                    instances.push_back({m.beaconB.get(), r, pos, on && !phase ? lit : unlit});
+                }
                 const glm::quat crank = glm::angleAxis(b.crank, glm::vec3(1, 0, 0));
                 put(m.crank, crank, p.bottomBracket);
                 const float L = p.crankLength, c = b.crank;
@@ -8675,7 +8695,8 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::mat3 r = glm::mat3_cast(q);
                 const glm::vec4 params(1.0f, 1.0f, 1.0f, dark ? 1.0f : 0.0f);
                 for (int bay = 0; bay < dock.bays; ++bay) {
-                    instances.push_back({dock.corral ? corralBay.get() : bikeDockBay.get(), r, dock.bayPosition(bay), params});
+                    if (!dock.motos)
+                        instances.push_back({dock.corral ? corralBay.get() : bikeDockBay.get(), r, dock.bayPosition(bay), params});
                     // A bike locked in the bay that isn't a physics body yet (the player is far off): drawn standing there.
                     const int model = size_t(bay) < dock.bayModel.size() ? dock.bayModel[size_t(bay)] : -1;
                     if (model < 0 || dock.bayBike[size_t(bay)])
@@ -8700,7 +8721,9 @@ int run(int argc, char** argv, bool timeTravel)
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(-m.parts.pedalOffset, -L, 0.0f));
                     put(m.pedal, m.parts.bottomBracket + glm::vec3(m.parts.pedalOffset, L, 0.0f));
                 }
-                if (dock.corral) {
+                if (dock.motos) {
+                    // (Nothing but the bikes themselves.)
+                } else if (dock.corral) {
                     // (The spaces follow one another along world X, whichever way the scooters face.)
                     instances.push_back({corralEnd.get(), r, dock.bayPosition(0) - glm::vec3(0.5f * dock.spacing, 0.0f, 0.0f), params});
                     instances.push_back({corralEnd.get(), r, dock.bayPosition(dock.bays - 1) + glm::vec3(0.5f * dock.spacing, 0.0f, 0.0f), params});
