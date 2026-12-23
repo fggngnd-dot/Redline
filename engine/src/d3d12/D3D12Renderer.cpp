@@ -928,7 +928,7 @@ std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
         return nullptr;
     auto p = std::make_unique<D3D12PreparedUpload>();
     p->layout = meshLayout(data, MeshUsage::Static); // (streamed chunk pieces are static)
-    p->indexCount = uint32_t(data.indices.size());
+    p->indexCount = uint32_t(data.drawnIndexCount());
     if (!m_memory->allocateStaging(p->layout.total, p->staging))
         return nullptr; // (the main thread tries the old way)
     p->buffer = m_memory->createBuffer(p->layout.total, p->block);
