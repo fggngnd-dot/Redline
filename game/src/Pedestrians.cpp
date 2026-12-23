@@ -1080,6 +1080,9 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
     // A gun shown at arm's length is one to grab, not to run from (fight/: brawlers wrestle it away).
     if (p.state == S::Fighting && d.kind == K::WeaponShown && dist < 2.5f)
         return;
+    // A shot going off between their own hands (wrestling for a gun, fight/): they don't let go of it.
+    if (p.state == S::Fighting && d.kind == K::Gunshot && dist < 1.5f)
+        return;
     if (p.state == S::Fighting)
         p.inFight = false;
     Random rng(hashOf(p.seed, d.incident, uint64_t(m_time * 7.0f)));
