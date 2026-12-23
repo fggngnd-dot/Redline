@@ -1,5 +1,6 @@
 #include "OwnBody.h"
 
+#include "ClothSim.h"
 #include "HairStrands.h"
 #include "HumanDetail.h"
 #include "SkinDetail.h"
@@ -307,6 +308,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 g->verts.emplace_back(base + i, l);
             }
         }
+        if (clothRig && layerName == "cloth:bomber")
+            findFolds(out.bindPose.vertices, base, part.vertices, *clothRig);
         for (uint32_t t = 0; t < part.triangles * 3; ++t)
             out.bindPose.indices.push_back(file->indices[size_t(part.firstTriangle) * 3 + t] - part.firstVertex + base);
     }

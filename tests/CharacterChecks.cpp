@@ -29,6 +29,7 @@
 #include <redline/anim/MotionClip.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <set>
@@ -47,8 +48,43 @@ void check(bool ok, const char* what, double value)
 
 } // namespace
 
+// The jacket's folds rise where the cloth is bunched up and nowhere else, and cost little.
+void foldChecks()
+{
+    using namespace sandbox;
+    std::vector<redline::Vertex> cloth; // half a metre of jacket, a vertex every 6 mm, one texture to 1.15 m
+    for (int y = 0; y < 84; ++y)
+        for (int x = 0; x < 84; ++x) {
+            redline::Vertex v;
+            v.position = {0.006f * float(x), 0.006f * float(y), 0.0f};
+            v.normal = {0.0f, 0.0f, 1.0f};
+            v.uv = {v.position.x / 1.15f, v.position.y / 1.15f};
+            v.material = float(redline::Material::Plain);
+            cloth.push_back(v);
+        }
+    ClothRig rig;
+    findFolds(cloth, 0, uint32_t(cloth.size()), rig);
+    check(rig.creased.size() == cloth.size(), "every part of a jacket can crease (vertices)", double(rig.creased.size()));
+    auto most = [&](const std::vector<redline::Vertex>& at) {
+        float top = -1.0f;
+        for (const redline::Vertex& v : at) top = std::max(top, redline::skindetail::decode(v.material).strain);
+        return top;
+    };
+    std::vector<redline::Vertex> flat = cloth, bent = cloth;
+    updateFolds(rig, flat);
+    for (redline::Vertex& v : bent) v.position.y *= 0.85f;
+    updateFolds(rig, bent);
+    check(std::abs(most(flat)) < 0.03f, "a jacket hanging straight has no folds", most(flat));
+    check(most(bent) > 0.7f, "squashed by 15% it folds deeply", most(bent));
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int k = 0; k < 200; ++k) updateFolds(rig, bent);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 200.0 * 45529.0 / double(cloth.size());
+    check(ms < 1.0, "folds for a whole jacket of Teo's size (ms a frame)", ms);
+}
+
 int main()
 {
+    foldChecks();
     using namespace sandbox;
     redline::TextureLibrary lib;
     registerHumanTextures(lib);

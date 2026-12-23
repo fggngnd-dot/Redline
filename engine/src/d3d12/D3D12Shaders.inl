@@ -1477,6 +1477,20 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
     return normalize(-tn.x * T * invmax + tn.y * B * invmax + tn.z * N);
 }
 
+// The folds of bunched cloth, 0 in a crease .. 1 on a ridge; m = metres on the fabric, folds running
+// across it (u), 3-4 cm apart, never straight and none going all the way round.
+float clothFold(float2 m)
+{
+    // (the noise's own grid is turned and bent out of line with the cloth: straight on, it showed as squares)
+    float2 t = float2(0.88 * m.x + 0.47 * m.y, 0.88 * m.y - 0.47 * m.x);
+    float wander = valueNoise(t * 9.0 + 3.7), sway = valueNoise(t.yx * 15.0 + 11.3);
+    float2 f = float2(m.x * 7.0 + 2.6 * wander, m.y * 27.0 + 5.5 * wander + 2.4 * sway + m.x * 6.0);
+    float n = valueNoise(float2(0.94 * f.x + 0.34 * f.y, 0.94 * f.y - 0.34 * f.x));
+    float fine = valueNoise(float2(m.x * 19.0 - 3.0 * wander + m.y * 21.0, m.y * 58.0 + 7.0 * sway));
+    float r = 1.0 - abs(2.0 * n - 1.0);
+    return saturate(0.82 * r * r * (3.0 - 2.0 * r) + 0.18 * fine);
+}
+
 // A room behind a window pane ("interior mapping"): the view ray is traced
 // into a box behind the glass, so you see walls, floor and ceiling with
 // real perspective, from any angle, at the cost of a few instructions.
@@ -3012,6 +3026,20 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
     }
 
+    // A jacket's folds: where the pose bunches the cloth up (ClothSim.cpp, updateFolds) ridges rise
+    // across it, and go again as he straightens. In the fabric's own metres, so they stay put on it.
+    if (person && textured && i.mat == MAT_PLAIN && i.skinDetail.x > 0.02) {
+        float deep = smoothstep(0.04, 0.85, i.skinDetail.x) * (1.0 - smoothstep(6.0, 14.0, length(i.rel)));
+        if (deep > 0.01) {
+            float2 m = i.uv * 1.15;
+            const float e = 0.0015;
+            float h0 = clothFold(m), hu = clothFold(m + float2(e, 0.0)), hv = clothFold(m + float2(0.0, e));
+            float3 bump = normalize(float3((h0 - hu) / e, (hv - h0) / e, 1.0 / max(0.0045 * deep, 1e-5)));
+            N = perturbNormal(N, P, i.uv, bump);
+            texAO *= 1.0 - 0.35 * deep * (1.0 - h0);
+        }
+    }
+
     // People are not walls: the darker foot of a building fell on them too, and
     // its on/off test (wall) drew outlines round every fold and cheek it crossed.
     bool body = person || skinLit || i.mat == MAT_EYE || i.mat == MAT_STRANDS;
@@ -3073,7 +3101,7 @@ LitOut LitPS(LitVSOut i)
         gemSun = shadow;
         // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
         if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
-        if (teeth) shadow *= smoothstep(0.15, 0.7, texAO); // his head is too close to itself to be in the sun's shadow map
+        if (teeth) shadow *= smoothstep(0.30, 0.7, texAO); // his head is too close to itself to be in the sun's shadow map
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);

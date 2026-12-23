@@ -50,6 +50,11 @@ struct ClothRig {
     std::array<float, kClothGuides> stiffness{};          // 0 limp .. 1 stiff (leather vs a cotton tee)
     struct Loose { uint32_t vertex; uint16_t guide; float amount; };
     std::vector<Loose> vertices; // skin vertices that swing, and how much
+    // Where a jacket bunches up: patches of cloth, each with a second point a few centimetres along the
+    // garment. The closer the pose brings the two, the deeper the folds between them (ClothSim.h, updateFolds).
+    struct Patch { uint32_t a, b; float rest; };
+    std::vector<Patch> patches;
+    std::vector<std::pair<uint32_t, uint32_t>> creased; // skin vertex, its patch
     bool valid() const { return guides > 0 && !vertices.empty(); }
 };
 
