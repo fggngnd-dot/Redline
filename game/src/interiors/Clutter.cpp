@@ -408,6 +408,19 @@ private:
         for (float t = a0 + 0.15f + sz.x * 0.5f; t <= a1 - 0.15f - sz.x * 0.5f + 1e-4f; t += 0.05f)
             ts.push_back(t);
         std::sort(ts.begin(), ts.end(), [&](float x, float y) { return std::abs(x - target) < std::abs(y - target); });
+        // The kit parts by this room (once, not per spot tried): their footprints, and
+        // whether they stand tall from the floor (fridges, showers).
+        struct KitNear { Rect r; bool tall; };
+        std::vector<KitNear> kitNear;
+        const Rect around{in.u0 - 1.5f, in.v0 - 1.5f, in.u1 + 1.5f, in.v1 + 1.5f};
+        for (const KitPart& kp : kit) {
+            if (kp.floor != room.floor)
+                continue;
+            const glm::vec3 ks = kitSize(kp.kit);
+            const Rect kr = footprint(kp.at, sideFront(kp.facing), {ks.x * kp.scaleX, ks.z});
+            if (overlaps(kr, around, 0.0f))
+                kitNear.push_back({kr, kp.y + ks.y > 1.3f && kp.y < 0.5f});
+        }
         for (float t : ts) {
             const float t0 = t - sz.x * 0.5f, t1 = t + sz.x * 0.5f;
             bool ok = true;
@@ -433,13 +446,10 @@ private:
                 bottom = std::max(bottom, h + (bed ? 0.12f : 0.22f));
             }
             const Rect wide = band(side, t0 - 0.25f, t1 + 0.25f, 0.95f);
-            for (const KitPart& kp : kit) {
-                if (kp.floor != room.floor)
-                    continue;
-                const Rect kr = footprint(kp.at, sideFront(kp.facing), {kitSize(kp.kit).x * kp.scaleX, kitSize(kp.kit).z});
-                if (overlaps(kr, strip, -0.01f))
+            for (const KitNear& k : kitNear) {
+                if (overlaps(k.r, strip, -0.01f))
                     ok = false; // kitchen walls are cabinets and tile
-                if (kp.y + kitSize(kp.kit).y > 1.3f && kp.y < 0.5f && overlaps(kr, wide, -0.01f))
+                if (k.tall && overlaps(k.r, wide, -0.01f))
                     ok = false; // not squeezed in beside a fridge or a tub's shower
             }
             for (const Rect& r : floorUsed)
