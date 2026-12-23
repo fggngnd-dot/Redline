@@ -3269,11 +3269,14 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
         return vec3(0.0);
     vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(N, T);
-    float n0 = hash12v(gl_FragCoord.xy + fract(uTime * 3.7) * 311.0);
-    float n1 = hash12v(gl_FragCoord.yx * 1.37 + fract(uTime * 2.3) * 191.0);
+    // Interleaved gradient noise, shifted every frame: neighbouring pixels take well spread rays,
+    // so the frame blending settles to a smooth result (white noise left grain on bright surfaces).
+    float n0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 37.31) * 0.618034 + fract(uTime * 3.7));
+    float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.yx + 19.0, vec2(0.06711056, 0.00583715))) + fract(uTime * 23.17) * 0.754878 + fract(uTime * 2.3));
     float reach = min(2.0 + dist * 0.05, 7.0);
     vec3 start = P + N * (0.03 + dist * 0.002);
     vec3 gathered = vec3(0.0);
+    float cap = 4.0 * max(dot(hemi, vec3(0.3333)), 0.02);
     const int kRays = 4, kSteps = 6;
     for (int r = 0; r < kRays; ++r) {
         // Cosine-weighted directions over the hemisphere.
@@ -3291,7 +3294,10 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
             if (sceneDist <= 0.0) continue;
             float behind = length(S - uCameraPos) - sceneDist;
             if (behind > 0.05 && behind < 1.5) {
-                gathered += texture(uScene, uv).rgb;
+                // Squash very bright hits (a sunlit table top seen by one ray in four): they made
+                // lone bright dots that the frame blending can't average away.
+                vec3 hit = texture(uScene, uv).rgb;
+                gathered += hit / (1.0 + max(hit.r, max(hit.g, hit.b)) / cap);
                 break;
             }
         }
@@ -3848,8 +3854,11 @@ void main()
     float motion = length((prevUv - vUv) / uTexel);
     float keep = mix(0.9, 0.8, clamp(motion / 8.0, 0.0, 1.0));
     vec3 result = mix(squash(current), fromYCoCg(history), keep);
-    // Blending frames softens a little: give back some of this frame's fine detail.
-    result = clamp(result + 0.25 * (squash(current) - fromYCoCg(mean)), vec3(0.0), vec3(0.999));
+    // Blending frames softens a little: give back some of this frame's fine detail, but only
+    // detail the history agrees with. Noise that changes every frame (the bounce light's rays)
+    // differs from the history, and giving it back would keep it on screen forever as grain.
+    float agree = 1.0 - smoothstep(0.015, 0.06, length(squash(current) - fromYCoCg(history)));
+    result = clamp(result + 0.25 * agree * (squash(current) - fromYCoCg(mean)), vec3(0.0), vec3(0.999));
     fragColor = vec4(unsquash(result), 1.0);
 }
 )GLSL";

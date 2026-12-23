@@ -227,6 +227,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
 
+# Residents' own feuds (living city L13): who's at odds with whom from the census ties, heat,
+# words or blows, cooling off and making up, saves, and feuds coming out in the street.
+add_executable(RedlineFeudChecks FeudChecks.cpp)
+target_link_libraries(RedlineFeudChecks PRIVATE RedlineGame)
+
 # Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
 # leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
 add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)
@@ -294,6 +299,22 @@ target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
 # things, every hold's grip, and the Blender kit's meshes.
 add_executable(RedlineGearChecks GearChecks.cpp)
 target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
+
+# Hitch-free streaming (perf Q1): the range allocator behind the geometry heaps,
+# the video memory budget, copies that haven't landed never drawn, the chunk
+# cache, the detailed reach under pressure, speed-aware prefetch.
+add_executable(RedlineStreamingChecks StreamingChecks.cpp)
+target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
+
+# The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
+add_executable(RedlineParallelChecks ParallelChecks.cpp)
+target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
+
+# CPU budgets per game system (perf round 2): busy scenes run headless, each
+# system's time per step held to tools/perf/sim_budget.json.
+add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
+target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
+
 # Random street events: every line has its voice slot and the recording script
 # lists them; the director's timing and odds; and each of the six events (purse
 # snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the
