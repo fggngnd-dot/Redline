@@ -155,6 +155,7 @@ struct Crew {
     uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
     std::vector<uint32_t> people; // pedestrian ids
     float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float jammed = 0.0f;          // seconds the truck's sat still on the way (stuck in traffic)
     float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
 
     // Garbage: the block it's working, its stops (carts grouped where the truck halts).
@@ -266,6 +267,7 @@ struct Crew {
     VendorKind vendor = VendorKind::Paletero;
     glm::vec2 cartAt{0.0f};
     float cartYaw = 0.0f;
+    bool cartInHand = false; // walkers: hands on the handle, pushing it (not walking back to it)
     std::vector<glm::vec2> route;
     size_t routeAt = 0;
     float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;

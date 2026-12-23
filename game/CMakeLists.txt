@@ -176,6 +176,7 @@ add_library(RedlineGame STATIC
     src/memory/Ties.cpp
     src/memory/Ties.h
     src/memory/Revenge.cpp
+    src/memory/Feuds.cpp
     src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h

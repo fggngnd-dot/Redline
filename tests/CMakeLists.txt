@@ -227,6 +227,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
 
+# Residents' own feuds (living city L13): who's at odds with whom from the census ties, heat,
+# words or blows, cooling off and making up, saves, and feuds coming out in the street.
+add_executable(RedlineFeudChecks FeudChecks.cpp)
+target_link_libraries(RedlineFeudChecks PRIVATE RedlineGame)
+
 # Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
 # leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
 add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)

@@ -679,10 +679,19 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
         }
     }
     if (c.phase == Crew::Phase::Driving) {
-        // (As the pothole crew: stuck close by for a long while, the officer walks from there.)
+        // (As the pothole crew: stuck close by for a long while, the officer walks from there.
+        // Sat in a jam a short walk off, they don't wait it out: the van's left in the lane with
+        // its lights going and they walk the rest.)
         c.phaseTime += dt;
-        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && owner && glm::length(flat(a->position) - flat(owner->position)) < 50.0f))
+        // Close by but going round and round (one-way streets, a turn it can't make, a closed
+        // lane) counts the same as sitting in a jam: a minute's walk off, they walk it.
+        const float ownerOff = owner ? glm::length(flat(a->position) - flat(owner->position)) : 1e9f;
+        c.jammed = a->speed < 1.5f || ownerOff < 60.0f ? c.jammed + dt : std::max(0.0f, c.jammed - dt * 0.5f); // (stop-and-go counts)
+        const bool jam = c.jammed > 40.0f && ownerOff < 60.0f;
+        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && ownerOff < 50.0f) && !jam)
             return;
+        std::printf("[city] %s %u: parked %.0f m from the dog after %.0f s (%s)\n", crewName(c.kind), c.id, double(ownerOff), double(c.phaseTime),
+                    a->arrived ? "there" : jam ? "close by but not getting there: walking it" : "stuck: walking it");
         a->hold = true;
         c.phase = Crew::Phase::Working;
         c.phaseTime = 0.0f;
