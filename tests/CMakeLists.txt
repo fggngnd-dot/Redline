@@ -147,6 +147,17 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+add_executable(RedlineStormDamageChecks StormDamageChecks.cpp)
+target_link_libraries(RedlineStormDamageChecks PRIVATE RedlineGame)
+add_executable(RedlineTornadoChecks TornadoChecks.cpp)
+target_link_libraries(RedlineTornadoChecks PRIVATE RedlineGame)
+add_executable(RedlineLightningChecks LightningChecks.cpp)
+target_link_libraries(RedlineLightningChecks PRIVATE RedlineGame)
+add_executable(RedlineHailChecks HailChecks.cpp)
+target_link_libraries(RedlineHailChecks PRIVATE RedlineGame)
+# Storm damage SD4: flash floods (the water grid, drains, pumps, sewers; cars, wading).
+add_executable(RedlineFloodChecks FloodChecks.cpp)
+target_link_libraries(RedlineFloodChecks PRIVATE RedlineGame)
 # Volumetric clouds C1: the noise, the density, light through cloud, the
 # game's weather map and the gameplay questions (in cloud, sight, visibility).
 add_executable(RedlineCloudChecks CloudChecks.cpp)
@@ -226,6 +237,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 # the revenge director, saves, memorials and vigils, avengers in the street, refused service.
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
+
+# Residents' own feuds (living city L13): who's at odds with whom from the census ties, heat,
+# words or blows, cooling off and making up, saves, and feuds coming out in the street.
+add_executable(RedlineFeudChecks FeudChecks.cpp)
+target_link_libraries(RedlineFeudChecks PRIVATE RedlineGame)
 
 # Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
 # leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.

@@ -129,6 +129,7 @@ struct FrameConstants {
     glm::vec4 rainFx;          // rain rate (mm/h), cloud base (m), puddles, road water film (mm)
     glm::vec4 snow;            // winter S1: snowfall (mm/h water), ground snow (m), fresh, snow share of what falls
     glm::vec4 winter;          // winter S1: road snow, slush, black ice, snow line (m)
+    glm::vec4 wetFx;           // wetness W5: porous soaked, drops on glass, evaporation (mm/h), humidity
     glm::vec4 season;          // winter S7: grass green, hoar frost, frozen puddles
     glm::vec4 summer;          // summer S10: road heat, shimmer, sweat, humidity haze
     glm::vec4 autumn;          // seasons S11: leaves on the ground, freshness, wet, falling
@@ -159,6 +160,7 @@ struct FrameConstants {
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
     glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
+    glm::vec4 twilight;        // Environment::twilight: set-sun horizon direction, warm band strength
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -2268,7 +2270,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     constants[1] = glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u));
     constants[2] = glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                              (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f);
-    constants[3] = glm::vec4(1.0f, (gameMap && m_cloudWeather) ? 1.0f : 0.0f, 0.0f, 0.0f);
+    constants[3] = glm::vec4(1.0f, (gameMap && m_cloudWeather) ? 1.0f : 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f); // z: gap scraps (high quality)
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
     // The cloud shadow map round the camera, snapped to whole texels (no crawling).
@@ -3154,6 +3156,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.sunColor = env.sunColor;
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
+    fc.twilight = env.twilight;
     fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;
@@ -3218,6 +3221,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
         fc.winter = env.winter;
+        fc.wetFx = env.wetFx;
         fc.season = env.season;
         fc.summer = env.summer;
         fc.autumn = env.autumn;

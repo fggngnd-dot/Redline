@@ -94,6 +94,9 @@ struct Environment {
     float cloudSun = -1.0f;
     // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
     // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    // Twilight (set by forSun): xyz the horizon direction the sun set toward, w how strong the
+    // warm band low over that horizon is (0 by day and in full night).
+    glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
     float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
@@ -105,6 +108,10 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // Wetness W5: x water soaked into porous things (brick, concrete, wood, soil) 0..1, y drops
+    // standing on glass and car paint 0..1, z evaporation (mm/h), w relative humidity 0..1.
+    // (Wind-driven rain on walls comes from rainFx.x and wind.)
+    glm::vec4 wetFx{0.0f, 0.0f, 0.0f, 0.7f};
     // Summer S10: x road heat 0..1 (mirage pools on sun-baked tarmac), y shimmer
     // 0..1 (the hot air boiling: less in wind), z sweat 0..1 (skin sheen), w humid haze.
     glm::vec4 summer{0.0f};
@@ -180,6 +187,9 @@ struct MeshInstance {
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
+    // 4096 with 1024: z also carries the snow on its branches (trees thread).
+    // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
+    // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.

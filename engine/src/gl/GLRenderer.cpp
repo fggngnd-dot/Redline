@@ -46,6 +46,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uSunColor", env.sunColor);
     s.set("uSunIntensity", env.sunIntensity);
     s.set("uSkyZenith", env.skyZenith);
+    s.set("uTwilight", env.twilight);
     s.set("uSkyHorizon", env.skyHorizon);
     s.set("uGroundBounce", env.groundBounce);
     s.set("uExposure", env.exposure);
@@ -56,6 +57,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uRainFx", env.rainFx);
     s.set("uSnow", env.snow);
     s.set("uWinter", env.winter);
+    s.set("uWetFx", env.wetFx);
     s.set("uSeason", env.season);
     s.set("uSummer", env.summer);
     s.set("uAutumn", env.autumn);
@@ -402,7 +404,7 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
     m_cloudShader->set("uFullSize", glm::vec2(viewportSize));
-    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f)); // z: gap scraps (high quality)
     drawFullscreen();
     glActiveTexture(GL_TEXTURE0);
     glViewport(0, 0, viewportSize.x, viewportSize.y);
@@ -1115,6 +1117,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             m_skyShader->set("uInvViewProj", glm::inverse(faceViewProj));
             m_skyShader->set("uCameraPos", camera.position);
             m_skyShader->set("uTime", env.time);
+            m_skyShader->set("uFogDensity", env.fogDensity);
+            m_skyShader->set("uFogFalloff", env.fogHeightFalloff);
             m_skyShader->set("uCloudPass", glm::vec4(0.0f)); // reflections keep the sky's own clouds
             glBindVertexArray(m_emptyVao);
             glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1165,6 +1169,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_skyShader->set("uInvViewProj", glm::inverse(viewProj));
     m_skyShader->set("uCameraPos", camera.position);
     m_skyShader->set("uTime", env.time);
+    m_skyShader->set("uFogDensity", env.fogDensity);
+    m_skyShader->set("uFogFalloff", env.fogHeightFalloff);
     m_skyShader->set("uCloudPass", glm::vec4(volumetricClouds ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
     glBindVertexArray(m_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);

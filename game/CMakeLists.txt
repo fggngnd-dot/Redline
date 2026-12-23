@@ -174,6 +174,7 @@ add_library(RedlineGame STATIC
     src/memory/Ties.cpp
     src/memory/Ties.h
     src/memory/Revenge.cpp
+    src/memory/Feuds.cpp
     src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
@@ -233,6 +234,16 @@ add_library(RedlineGame STATIC
     src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
+    src/weather/Felled.cpp
+    src/weather/StormDamage.cpp
+    src/weather/StormDamageSim.cpp
+    src/weather/Floods.cpp
+    src/weather/FloodSim.cpp
+    src/weather/FloodView.cpp
+    src/weather/StormDamageView.cpp
+    src/weather/Tornadoes.cpp
+    src/weather/Lightning.cpp
+    src/weather/Hail.cpp
     src/weather/WeatherSystem.h
     src/water/BoatDeck.cpp
     src/MeshPack.cpp
