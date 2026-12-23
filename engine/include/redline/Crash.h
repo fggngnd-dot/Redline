@@ -22,6 +22,13 @@ namespace redline::crash {
 // `folder` is where reports go. `dialog`: show a message box saying where the
 // report is (off on CI and with REDLINE_NO_CRASH_DIALOG=1).
 void install(const std::string& folder, bool dialog);
+
+// Windows: a crash writes its minidump from a second copy of the game started
+// with --crash-dump-helper <pid> <thread> <exception pointers> <file> (a
+// process can deadlock dumping itself). Call this first thing in main: in that
+// copy it writes the dump and returns the exit code (0 written, 2 only a lean
+// one, 1 failed); otherwise, and everywhere but Windows, -1.
+int runDumpHelper(int argc, char** argv);
 const std::string& folder();
 
 // A line for every report (graphics card, renderer, settings, where the

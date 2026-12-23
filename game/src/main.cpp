@@ -10150,6 +10150,9 @@ int run(int argc, char** argv, bool timeTravel)
 
 int redlineMain(int argc, char** argv, bool timeTravel)
 {
+    // A crash's helper copy of the game: write the crashed one's dump, nothing else.
+    if (const int dumped = redline::crash::runDumpHelper(argc, argv); dumped >= 0)
+        return dumped;
     if (timeTravel && !std::getenv("REDLINE_SAVE_DIR")) {
         // Its own slots, beside the crime game's.
         const std::string dir = (std::filesystem::path(sandbox::story::saveDirectory()).parent_path() / "saves-timetravel").string();
