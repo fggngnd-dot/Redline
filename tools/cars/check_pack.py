@@ -96,7 +96,28 @@ def check_mesh(name, m, fails):
     return dict(tris=len(T), verts=len(P))
 
 
+def check_pack3(path):
+    """An RLCARPK3 pack (the Collection's one-offs and the handed-over vehicles: tools/cars/oneoffs/pack.py,
+    tools/cars/newset/convert.py): read back with the new set's reader and held to its rules."""
+    sys.path.insert(0, os.path.join(REPO, "tools", "cars", "newset"))
+    from check import read, sane  # noqa: E402
+    try:
+        meshes = read(path)
+    except Exception as e:  # noqa: BLE001
+        return ["%s: unreadable (%s)" % (path, e)], {}
+    fails, stats = [], {}
+    if not meshes:
+        fails.append("no meshes")
+    for name, m in meshes.items():
+        fails += ["%s: %s" % (name, b) for b in sane(name, m)]
+        stats[name] = dict(tris=len(m["T"]), verts=len(m["P"]))
+    return fails, stats
+
+
 def check_pack(path):
+    with open(path, "rb") as f:
+        if f.read(8) == b"RLCARPK3":
+            return check_pack3(path)
     fails = []
     try:
         meshes = read_pack(path)
