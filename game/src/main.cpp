@@ -5290,7 +5290,8 @@ int run(int argc, char** argv, bool timeTravel)
         }
         for (size_t m = 0; m < sim.carModels().size(); ++m) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
-            if (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow)
+            // (One model asked for by number shows whatever it is: an old drawn truck too, for side-by-sides.)
+            if (opt.showOnly < 0 && (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
                 continue;
             if (opt.showOnly >= 0 && int(m) != opt.showOnly)
                 continue;

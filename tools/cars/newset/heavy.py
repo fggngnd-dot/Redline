@@ -115,18 +115,18 @@ def heavy_driver(name, m, r, poses):
     return "fixed", {}
 
 
-def pieces_of(r, g, poses, groups):
+def pieces_of(r, g, poses, groups, driver=None):
     from convert import owner
     index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
     out = []
     for name, m in r["moving"].items():
-        d = heavy_driver(name, m, r, poses)
+        d = (driver or heavy_driver)(name, m, r, poses)
         if d is None:
             continue
         word, extra = d
         k = index.get(name)
         parent = owner(g, g.parents.get(k), groups) if k is not None else ""
-        p = {"name": name, "parent": m.get("parent", parent), "pivot": m["pivot"], "axis": m["axis"], "driver": word}
+        p = {"name": name, "parent": m.get("parent", parent), "pivot": m["pivot"], "axis": m.get("axis", [0.0, 1.0, 0.0]), "driver": word}
         if "slide" in m:
             p["slide"] = m["slide"]
         else:
@@ -372,9 +372,13 @@ def tarp_and_load(r, near, pieces):
     return out
 
 
-def convert_heavy(src, out_root, slug=None):
+def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=None):
+    """prepare(spec), driver(name, m, r, poses), finish(r, pieces, full, index): the city service set's own
+    (service.py) on top of this one's."""
     key = os.path.basename(os.path.normpath(src))
     spec = json.load(open(os.path.join(src, key + ".json")))
+    if prepare:
+        prepare(spec)
     r = spec["redline"]
     poses = spec.get("poses", {})
     slug = slug or key
@@ -392,7 +396,7 @@ def convert_heavy(src, out_root, slug=None):
     lift_wheels = set(la.get("wheels", [])) if la else set()
     if la and "axle_bags" in index:
         groups |= {"axle_bags"}
-    pieces = body_jobs(r, pieces_of(r, full, poses, groups))
+    pieces = body_jobs(r, pieces_of(r, full, poses, groups, driver))
     pieces = mixer_jobs(r, pieces, poses, full.world, index)
     pieces = linked_jobs(r, pieces)
     if r.get("crane") and "boom_cable" in index:
@@ -401,7 +405,10 @@ def convert_heavy(src, out_root, slug=None):
     if la and "axle_bags" in index:
         pieces.append({"name": "axle_bags", "parent": "", "pivot": [float(v) for v in full.world[index["axle_bags"]][:3, 3]],
                        "axis": [1.0, 0.0, 0.0], "driver": "work:lift", "degrees": 0.0})
-    work = {p["name"] for p in pieces if p["driver"].startswith(("work:", "beam:")) or p["driver"] == "trunk"} | lift_wheels
+    if finish:
+        pieces = finish(r, pieces, full, index)
+    work = {p["name"] for p in pieces if p["driver"].startswith(("work:", "beam:")) or p["driver"] == "trunk" or p.get("track")
+            or p.get("cut")} | lift_wheels
 
     fw, bw = wheel_name(front, "L"), wheel_name(back if not tandem else r["axles"][[a["name"] for a in r["axles"]].index("R")], "L")
     if towed:
@@ -515,6 +522,9 @@ def write_heavy_parts(path, i):
         tab = " ".join(f(t) for t in p.get("table", []))
         L.append("piece %s %s %s %s %s %.5g %.5g %d %.5g%s" % (p["name"], p["parent"] or "-", p["driver"], f(p["pivot"]), f(p["axis"]),
                  p.get("degrees", 0.0), p.get("slide", 0.0), p.get("corner", -1), p.get("reach", 0.0), (" " + tab) if tab else ""))
+    for p in i["pieces"]:
+        if p.get("track"):
+            L.append("path %s %s" % (p["name"], " ".join(f(t) for t in p["track"])))
     for name, control, c, d, tab in i.get("stretches", []):
         L.append("stretch %s %s %s %s %s" % (name, control, f(c), f(d), " ".join(f(t) for t in tab)))
     open(path, "w").write("\n".join(L) + "\n")

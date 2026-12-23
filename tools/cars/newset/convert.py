@@ -30,7 +30,7 @@ from glb import Glb  # noqa: E402
 PLAIN, EMIT, PAINT, METAL, GLASS, LAMP = 0, 6, 11, 12, 13, 14
 
 LAMPS = {"lamp_head": 0, "lamp_work": 0, "lamp_tail": 1, "led_red": 1, "lamp_reverse": 2,
-         "lamp_signal": 3, "lamp_marker": 7}
+         "lamp_signal": 3, "lamp_marker": 8}
 # (lamp_marker: kind 8, see material_of.)
 # The LED strips round the headlamps: daytime running lights (Lamp kind 5), lit in their own colour whenever the
 # ignition's on.

@@ -305,7 +305,14 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
         glm::mat3 turn(1.0f);
         glm::vec3 shift(0.0f);
         const float deg = pieceAngle(data, q, pose);
-        if (q.driver == PieceDriver::Window) {
+        if (!q.track.empty()) {
+            // Along its track: the rows are equal steps of its control (with its table, if it has one).
+            const float f = std::clamp(slideShare(data, q, pose), 0.0f, 1.0f) * float(q.track.size() - 1);
+            const size_t a = std::min(size_t(f), q.track.size() - 1), b = std::min(a + 1, q.track.size() - 1);
+            const glm::vec4 row = glm::mix(q.track[a], q.track[b], f - float(a));
+            shift = glm::vec3(row);
+            turn = glm::mat3_cast(glm::angleAxis(glm::radians(row.w), glm::vec3(1.0f, 0.0f, 0.0f)));
+        } else if (q.driver == PieceDriver::Window) {
             shift = q.axis * (q.slide * std::clamp(pose.windows[size_t(q.which & 3)], 0.0f, 1.0f));
         } else if (q.driver == PieceDriver::Axle) {
             // A beam axle: up with its wheels' mean, tipped by their difference.

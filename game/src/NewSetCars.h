@@ -41,5 +41,10 @@ bool applyNewSetCar(CarDesign& d);
 // left out.
 void addSupercars(std::vector<CarDesign>& list);
 
+// vvslov's city service vehicles (tools/cars/newset/service.py, the city service handoff): vans, box trucks,
+// buses and city trucks. New entries appended after the supercars (so no model id moves), each started from the
+// closest old truck's handling and then given its own; one whose packs aren't in yet is left out.
+void addCityServiceVehicles(std::vector<CarDesign>& list);
+
 
 } // namespace sandbox

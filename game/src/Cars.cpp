@@ -1121,6 +1121,28 @@ std::vector<CrashEvent> CarSystem::takeCrashes()
     return out;
 }
 
+int commercialModelAt(float u, float chance)
+{
+    if (u >= chance)
+        return -1;
+    static const std::vector<int> vans = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].commercial && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (vans.empty())
+        return -1;
+    const int m = vans[std::min(size_t(u / chance * float(vans.size())), vans.size() - 1)];
+    if (!carpacks::ready(m)) {
+        carpacks::request(m);
+        return -1;
+    }
+    return m;
+}
+
 int exoticModelAt(const World& world, glm::vec2 p, float u, float chance)
 {
     if (u >= chance)

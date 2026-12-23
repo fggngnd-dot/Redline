@@ -28,7 +28,7 @@ enum class Material : uint32_t {
     CarGlass = 13,// tinted vehicle glass: dark, mirror-like
     Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator,
                   // 4 a dash display, 5 a daytime running light (both lit in the vertex colour with the ignition),
-                  // 7 a truck's clearance or marker lamp (lit in the vertex colour with the lights).
+                  // 7 a thin LED tail strip, 8 a truck's clearance or marker lamp (lit in the vertex colour with the lights).
                   // Lit by the instance's light switches (MeshInstance::params.w)
     Sign = 15,    // a printed or lit shop sign: its texture, glowing at night
     Water = 16,   // the lake, rivers and sea: moving waves that mirror the sky (and, in Direct3D 12, the city)

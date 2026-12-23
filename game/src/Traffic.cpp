@@ -630,6 +630,10 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
         if (!w.springfield())
             if (const int ex = exoticModelAt(w, p, rng.range(0.0f, 1.0f), 1.0f / 40.0f); ex >= 0)
                 a.model = ex;
+        // A van or truck at work (parcels, trades, a move, a box of stock): about one car in fourteen.
+        if (!w.springfield())
+            if (const int cm = commercialModelAt(rng.range(0.0f, 1.0f), 0.07f); cm >= 0)
+                a.model = cm;
         if (a.model < 0)
             return; // before the game's first car: the streets are empty
         a.paint = rng.next();

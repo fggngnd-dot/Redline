@@ -187,6 +187,7 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         return false;
     std::vector<std::string> parents;
     std::map<std::string, float> eases;
+    std::map<std::string, std::vector<glm::vec4>> tracks;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
     std::map<std::string, Stretch> stretches;
     std::string line;
@@ -251,6 +252,14 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             while (in >> t.x >> t.y)
                 st.table.push_back(t);
             stretches[name] = std::move(st);
+        } else if (key == "path") {
+            // path NAME  x y z deg  x y z deg ...: a piece moved along rows (shut to open, equal steps).
+            std::string name;
+            in >> name;
+            glm::vec4 r;
+            auto& rows = tracks[name];
+            while (in >> r.x >> r.y >> r.z >> r.w)
+                rows.push_back(r);
         } else if (key == "wheel" || key == "seat" || key == "point") {
             std::string name;
             in >> name;
@@ -283,6 +292,9 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
+    for (PiecePart& p : out.parts)
+        if (const auto it = tracks.find(p.name); it != tracks.end())
+            p.track = it->second;
     for (PiecePart& p : out.parts)
         if (const auto it = stretches.find(p.name); it != stretches.end()) {
             int which = 0;
@@ -396,6 +408,71 @@ void addSupercars(std::vector<CarDesign>& list)
         if (!applyNewSetCar(d))
             d.hidden = true;
         list.push_back(d);
+    }
+}
+
+void addCityServiceVehicles(std::vector<CarDesign>& list)
+{
+    // The old trucks each one starts from (their brakes, gearing and springs), by livery.
+    auto base = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return CarDesign{};
+    };
+    const CarDesign van = base(Livery::Ambulance), truck = base(Livery::Garbage);
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        bool big;          // a medium or heavy truck (the packer's running gear), not a van's
+        float torque;      // Nm at the crank
+        float redline;     // rpm
+        std::vector<float> gears;
+        float finalDrive;
+        float frontal;     // m2
+        bool commercial;   // seen in everyday traffic now and then
+        std::vector<glm::vec3> paints; // after the colour it was handed over in
+    };
+    static const glm::vec3 white{0.93f, 0.93f, 0.91f}, silver{0.70f, 0.72f, 0.74f}, grey{0.36f, 0.38f, 0.40f}, navy{0.07f, 0.12f, 0.24f};
+    // Group 1 (12-23): the vans and box trucks people pass every day.
+    static const Entry entries[] = {
+        // A 3.0 l V6 turbo diesel van (the Garrity 3500's 188 hp, 440 Nm), seven-speed automatic.
+        {"Garrity", "3500 Parcel", "garrity-3500-parcel", 2020, false, 440.0f, 4600.0f, {4.38f, 2.86f, 1.92f, 1.37f, 1.0f, 0.82f, 0.73f}, 3.92f, 6.4f, true, {white}},
+        // The Haulmate (Garland's full-size van): 3.5 l V6, 10-speed automatic.
+        {"Garland", "Haulmate Work Van", "garland-haulmate-work-van", 2021, false, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 3.73f, 6.6f, true, {white, silver}},
+        {"Garland", "Haulmate Passenger", "garland-haulmate-passenger", 2021, false, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 3.73f, 6.0f, true, {white, silver, navy}},
+        {"Garrity", "3500 Prisoner Transport", "garrity-3500-prisoner-transport", 2020, false, 440.0f, 4600.0f, {4.38f, 2.86f, 1.92f, 1.37f, 1.0f, 0.82f, 0.73f}, 3.92f, 6.4f, false, {}},
+        // The Garland G-650 (a 6.7 l V8 turbo diesel, 1,000 Nm, six-speed Allison) under a 26 ft box.
+        {"Garland", "G-650 Mover 26", "garland-g-650-mover-26", 2022, true, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 9.0f, true, {}},
+        // A cab-over 16 ft box truck: a 5.2 l four-cylinder diesel, 568 Nm, six-speed automatic.
+        {"Kazehara", "Hikari 16 Box Truck", "kazehara-hikari-16", 2021, true, 568.0f, 3200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 5.13f, 7.5f, true, {white, silver}},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d = e.big ? truck : van;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = e.commercial;
+        d.paints = e.paints;
+        d.metallicShare = 0.1f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.big && e.torque > 800.0f ? 8 : 6;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.88f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        // A van tops out by its gearing and drag (about 145 km/h); a box truck is governed like the fleet's.
+        if (!e.big)
+            d.physics.governedSpeed = 145.0f / 3.6f;
+        if (applyNewSetCar(d))
+            list.push_back(d);
     }
 }
 
