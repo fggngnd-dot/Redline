@@ -95,6 +95,7 @@ struct Environment {
     // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
     // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
     float cloudSkyDim = 1.0f;
+    float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
@@ -312,6 +313,22 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
+    // memory reserved in geometry heaps and given out of them, upload memory
+    // still waiting for its copy, copies sent but not landed, and frames that
+    // drew a mesh before its copy landed (the GPU waited: should stay 0).
+    float streamHeapMB = 0.0f;
+    float streamUsedMB = 0.0f;
+    float stagingMB = 0.0f;
+    uint32_t copiesInFlight = 0;
+    uint64_t copyWaits = 0;
+    // Direct3D 12 command recording (perf Q3): wall time from the first
+    // command to the last list closed, and how many lists the frame was sent
+    // as (the shadow cascades and the probe recorded on worker threads).
+    float recordMs = 0.0f;
+    uint32_t commandLists = 0;
+    bool parallelRecording = false;
+    bool asyncCompute = false; // the clusters' first culling pass ran on the compute queue
     // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
@@ -434,6 +451,24 @@ public:
     // A sudden change (teleport, new time of day, a cut): set true and the
     // next frame takes its exposure straight away instead of adapting.
     bool resetExposure = true;
+    // Local exposure (Unreal's bilateral local exposure): on top of the one
+    // exposure for the whole picture, each part of the screen gets its own.
+    // The scene's brightness is split into a smooth base (an edge-aware blur
+    // at 1/16 size, mixed with a plain wide blur by localBlurredBlend) and
+    // the detail on top; only the base's contrast is squeezed, around the
+    // global exposure's middle grey. Bright sky and lit signs come down, a
+    // dark alley or room comes up, but texture and highlights keep their
+    // punch. Contrast 1 = no change; lower = flatter (0.6-1 is sensible).
+    // Settings graphics.local_exposure picks a level (0 off .. 3 strong).
+    bool localExposure = true;
+    float localHighlightContrast = 0.8f;  // squeeze on parts brighter than middle grey
+    float localShadowContrast = 0.88f;    // ... and on parts darker than it
+    float localBlurredBlend = 0.4f;       // 0 = edge-aware base only, 1 = plain blur (fewer halos, more ringing)
+    float localDetailStrength = 1.0f;     // texture on top of the base (1 = as shot)
+    // The preset levels for Settings graphics.local_exposure (0 off, 1 subtle, 2 normal, 3 strong).
+    void setLocalExposureLevel(int level);
+    // Dev view: shows the base layer's local exposure as a heat map (blue = lifted, red = pulled down).
+    bool showLocalExposure = false;
     // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
@@ -467,6 +502,18 @@ public:
     // Lens dirt lit up by bright lights, slight colour fringing at the edges
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
+    // Film-style tone curve (0..1): bright saturated light runs to white like
+    // film (AgX-style inset/outset around the ColorGrade curve) instead of
+    // clipping per channel. 0 = the plain per-channel curve. Greys unchanged.
+    float filmLook = 1.0f;
+
+    // Debug views (dev menu DEBUG, --pbr-range). 1 = PBR range check: every
+    // surface painted by whether its base colour is physically plausible (red
+    // too dark, yellow only for man-made blacks, blue brighter than snow,
+    // magenta a metal too dark; the rest its own albedo in grey). While a view
+    // is on, auto exposure, bloom and lens effects pause so the colours read
+    // true; the settings come back when it is switched off.
+    int debugView = 0;
 
     // The scene probe (reflections, both renderers, while reflectionsEnabled):
     // a small cube of the world around the camera, six faces of kProbeSize
@@ -579,6 +626,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // True when this renderer keeps texture layer `cacheId` (TextureSetData::
+    // cacheIds) in a cache of its own and will load it itself: pass it to
+    // TextureLibrary::build so those pixels aren't read for nothing.
+    // Direct3D 12 with DirectStorage does; called from several threads.
+    virtual bool hasOwnTextureCache(const std::string& cacheId) const { (void)cacheId; return false; }
 
     // 2D on top of everything: triangles (three vertices each), drawn in
     // order with alpha blending after the frame is finished. The caller
@@ -660,6 +712,24 @@ public:
     const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
+    // While a debug view is on, pauses the post effects that would tint its
+    // flat colours (see debugView); the destructor puts them back.
+    struct DebugViewPause {
+        Renderer& r;
+        bool on, autoExposure, bloom, lens;
+        explicit DebugViewPause(Renderer& renderer)
+            : r(renderer), on(renderer.debugView != 0), autoExposure(renderer.autoExposure),
+              bloom(renderer.bloomEnabled), lens(renderer.lensEffects)
+        {
+            if (on) r.autoExposure = r.bloomEnabled = r.lensEffects = false;
+        }
+        ~DebugViewPause()
+        {
+            if (on) { r.autoExposure = autoExposure; r.bloomEnabled = bloom; r.lensEffects = lens; }
+        }
+        DebugViewPause(const DebugViewPause&) = delete;
+        DebugViewPause& operator=(const DebugViewPause&) = delete;
+    };
     clouds::CloudMap m_cloudMap;
     glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
     uint32_t m_cloudMapVersion = 0;

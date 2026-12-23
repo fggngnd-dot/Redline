@@ -1,4 +1,5 @@
 #include "HumanDetail.h"
+#include "timetravel/PeriodClothes.h"
 #include "Tattoos.h"
 #include "CharacterMeshes.h"
 #include "Random.h"
@@ -762,6 +763,63 @@ redline::TextureLayerDesc hairAtlas()
 HumanTextures g_textures;
 std::vector<CharacterPack> g_packs;
 
+// A garment as tools/characters/period/build_period_clothes.py writes it: "RLG1", the counts of vertices,
+// triangles and hidden faces and its bit, then those as packed little-endian records.
+bool readBinaryGarment(const std::string& data, Garment& g)
+{
+    uint32_t n[3] = {};
+    int32_t bit = 0;
+    constexpr size_t kHeader = 20, kVertex = 22, kTriangle = 10;
+    if (data.size() < kHeader)
+        return false;
+    std::memcpy(n, data.data() + 4, 12);
+    std::memcpy(&bit, data.data() + 16, 4);
+    if (bit < 0 || bit > 31 || n[0] > 65535 || n[1] > 1000000 || n[2] > 100000 ||
+        data.size() != kHeader + n[0] * kVertex + n[1] * kTriangle + n[2] * 2)
+        return false;
+    g.bit = bit;
+    const char* p = data.data() + kHeader;
+    g.vertices.resize(n[0]);
+    for (GarmentVertex& v : g.vertices) {
+        int16_t pos[3];
+        int8_t nrm[3];
+        uint8_t loose, w[2];
+        uint16_t uv[2], body[3];
+        std::memcpy(pos, p, 6);
+        std::memcpy(nrm, p + 6, 3);
+        std::memcpy(&loose, p + 9, 1);
+        std::memcpy(uv, p + 10, 4);
+        std::memcpy(body, p + 14, 6);
+        std::memcpy(w, p + 20, 2);
+        p += kVertex;
+        v.position = glm::vec3(pos[0], pos[1], pos[2]) / 1500.0f;
+        v.normal = glm::vec3(nrm[0], nrm[1], nrm[2]) / 127.0f;
+        v.loose = float(loose) / 255.0f;
+        v.uv = glm::vec2(uv[0], uv[1]) / 65535.0f;
+        v.body = {body[0], body[1], body[2]};
+        v.weight = {float(w[0]) / 255.0f, float(w[1]) / 255.0f, 0.0f};
+        v.weight.z = std::max(0.0f, 1.0f - v.weight.x - v.weight.y);
+    }
+    g.triangles.resize(n[1]);
+    g.coveredBy.resize(n[1]);
+    for (uint32_t i = 0; i < n[1]; ++i, p += kTriangle) {
+        uint16_t t[3];
+        std::memcpy(t, p, 6);
+        std::memcpy(&g.coveredBy[i], p + 6, 4);
+        if (t[0] >= n[0] || t[1] >= n[0] || t[2] >= n[0])
+            return false;
+        g.triangles[i] = {t[0], t[1], t[2]};
+    }
+    g.hides.resize(n[2]);
+    for (int& f : g.hides) {
+        uint16_t h;
+        std::memcpy(&h, p, 2);
+        p += 2;
+        f = h;
+    }
+    return !g.vertices.empty();
+}
+
 // Reads assets/characters/<name>/<name>.char and registers its maps.
 void registerPack(redline::TextureLibrary& lib, const std::string& name)
 {
@@ -811,6 +869,14 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             }
             Garment g;
             g.name = gname;
+            if (gtext.compare(0, 4, "RLG1") == 0) { // tools/characters/period: its kind and atlas are in the .char
+                ls >> g.kind >> g.atlas;
+                if (!readBinaryGarment(gtext, g))
+                    redline::log::warn("Character pack " + name + ": " + file + " is damaged");
+                else
+                    pack.garments.push_back(std::move(g));
+                continue;
+            }
             std::istringstream gs(gtext);
             std::string row;
             while (std::getline(gs, row)) {
@@ -987,13 +1053,9 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
         pack.hairTriangles.clear();
     }
     std::string probe;
-    if (!pack.valid() && !pack.garments.empty() && !pack.target.empty() && readText(pack.target, probe)) {
-        // A wardrobe-only pack (tools/characters/street.json): garments for other bodies, no skin.
-        redline::log::info("Character pack " + name + ": wardrobe only, " + std::to_string(pack.garments.size()) + " garments");
-        g_packs.push_back(std::move(pack));
-        return;
-    }
-    if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
+    // A wardrobe alone (no skin or face of its own) is worn by other bodies.
+    const bool wardrobeOnly = pack.bodyLayer < 0 && pack.headLayers.empty() && !pack.garments.empty();
+    if ((!pack.valid() && !wardrobeOnly) || pack.target.empty() || !readText(pack.target, probe)) {
         redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
         return;
     }
@@ -1051,6 +1113,9 @@ void registerHumanTextures(redline::TextureLibrary& lib)
     g_packs.clear();
     for (const char* name : characterPackNames())
         registerPack(lib, name);
+    if (periodWardrobes())
+        for (const char* name : {"fifties_men", "fifties_women"})
+            registerPack(lib, name);
     char msg[128];
     std::snprintf(msg, sizeof msg, "Skin and hair textures baked in %.1f s",
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

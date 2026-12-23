@@ -67,6 +67,8 @@ public:
     // Keeps the renderer's picture image (the gallery's thumbnails and the photo
     // being viewed) in step with the phone. Cheap when nothing changed.
     void updatePictures(redline::Renderer& renderer, const Phone& phone);
+    // Something else has put its own picture in the renderer: the photos go back up when the phone is next looked at.
+    void picturesLost() { m_atlasReady = false; }
     static constexpr uint32_t kThumb = 160; // thumbnail size, pixels (square)
 
 private:
@@ -97,7 +99,7 @@ private:
     std::string m_viewFile;               // what the view area holds now
     uint32_t m_atlasVersion = 0;
     int m_firstThumb = 0;                 // gallery index (newest first) of slot 0
-    bool m_atlasReady = false;
+    bool m_atlasReady = false; // (also false when something else has used the picture texture: picturesLost)
 };
 
 } // namespace sandbox::phone

@@ -1,7 +1,7 @@
 #pragma once
 // Mesh packs: meshes built offline (Blender, tools/cars and tools/boats) and committed, so a fresh clone
 // builds without Blender. The layout is the cars' RLCARPK2 one, with its own 8-byte magic per kind:
-//   magic[8], uint32 count (<= 16), then per mesh: uint32 nameLen, name, uint32 vcount, uint32 icount,
+//   magic[8], uint32 count (<= 24), then per mesh: uint32 nameLen, name, uint32 vcount, uint32 icount,
 //   uint32 packedBytes, and a zlib block of arrays: positions (float x3), normals (snorm16 x3),
 //   sRGB colours (unorm16 x3), materials (uint16), uvs (float x2), then the triangles (uint32 x3).
 

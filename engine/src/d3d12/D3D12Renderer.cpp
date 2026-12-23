@@ -6,6 +6,7 @@
 #include "redline/ShaderBake.h"
 #include "redline/Frustum.h"
 #include "redline/Log.h"
+#include "redline/Parallel.h"
 #include "redline/Window.h"
 
 #include <d3dcompiler.h>
@@ -22,6 +23,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -45,6 +48,7 @@ constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
 constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
 constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
+constexpr DXGI_FORMAT kLocalLumFormat = DXGI_FORMAT_R16G16_FLOAT;   // local exposure: log2 brightness (edge-aware, plain blur)
 constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;     // screen motion since last frame (uv)
 constexpr size_t kConstantBufferBytes = 128 * 1024;
 // A second copy of the frame constants for the passes after DLSS (sizes of
@@ -59,6 +63,7 @@ enum RtvSlot : uint32_t {
     RTV_MOTION, RTV_CAMERA_FX,
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
     RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION, RTV_UI_ALPHA,
+    RTV_LOCAL0, RTV_LOCAL1, // local exposure: 1/16 size brightness, blurred across then down
     RTV_CLOUD_LIGHT, RTV_CLOUD_DEPTH, // volumetric clouds (half size)
     RTV_CLOUD_SHADOW,                 // the cloud shadow map (clouds C2)
     RTV_COUNT
@@ -83,6 +88,9 @@ enum Table : uint32_t {
     T_PROBE_DOWN = 25, // + face * (kProbeMips - 1) + mip - 1: slot 9 = that face's level above (scene probe mips)
     T_DLSS_MOTION = 25 + 6 * (Renderer::kProbeMips - 1), // DLSS motion vectors: slot 1 depth, slot 2 motion
     T_DLSS_STRETCH,    // DLSS's stand-in: slot 0 the render-size composite
+    T_LOCAL_LUM,       // local exposure, 1: slot 0 composite
+    T_LOCAL_BLUR0,     // local exposure, 2 and 3: slot 0 = local brightness image 0 (+1: image 1)
+    T_LOCAL_BLUR1,
     T_CLOUDS,          // volumetric clouds: slot 1 depth, 10 weather map, 11 placement, 12 shape, 13 detail, 14 last frame
     T_COUNT,
 };
@@ -143,7 +151,7 @@ struct FrameConstants {
     glm::vec4 waveLook;
     glm::vec4 wakes[120];      // water milestone 3: boats' wakes
     glm::vec4 wakeInfo;
-    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), yzw spare
+    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w spare
     glm::vec4 cloudMapInfo; // volumetric clouds: weather map corner, size, 1 / cloud pass width
     glm::vec4 cloudSky;     // drift, sun above the clouds, frame number
     glm::vec4 cloudMarch;   // lowest base, highest top, steps, history usable
@@ -336,6 +344,8 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
 
 // Shader Model 6 through DXC when the card and the DLLs allow it (chooseShaderCompiler), else FXC / 5.0.
 bool g_useDxc = false;
+// The window being started: shaders compiled before it can draw keep it answering.
+Window* g_starting = nullptr;
 bool g_requireDxc = false; // REDLINE_REQUIRE_DXC=1: no quiet fallback (the Windows CI checks the DXC path)
 
 ComPtr<ID3DBlob> compileUncached(const std::string& source, const char* entry, const std::string& target,
@@ -373,6 +383,8 @@ ComPtr<ID3DBlob> compileUncached(const std::string& source, const char* entry, c
 ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
                                const D3D_SHADER_MACRO* defines = nullptr)
 {
+    if (g_starting)
+        g_starting->keepAnswering();
     std::string t = target;
     bool dxc = false;
 #ifdef REDLINE_HAS_DXC
@@ -479,7 +491,7 @@ struct ShaderSources {
 struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
-        *exposurePS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
+        *exposurePS, *localLumPS, *localBlurPS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS,
         *cloudPS, *cloudShadowPS;
 };
 
@@ -503,6 +515,8 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.tonemapPS = &b.add(src.post, "TonemapPS", "ps_5_0");
     s.luminancePS = &b.add(src.post, "LuminancePS", "ps_5_0");
     s.exposurePS = &b.add(src.post, "ExposurePS", "ps_5_0");
+    s.localLumPS = &b.add(src.post, "LocalLumPS", "ps_5_0");
+    s.localBlurPS = &b.add(src.post, "LocalBlurPS", "ps_5_0");
     s.dofPS = &b.add(src.post, "DofPS", "ps_5_0");
     s.motionBlurPS = &b.add(src.post, "MotionBlurPS", "ps_5_0");
     s.fxaaPS = &b.add(src.post, "FxaaPS", "ps_5_0");
@@ -663,6 +677,13 @@ D3D12Mesh::~D3D12Mesh()
     m_owner.retire(std::move(dynamicVertices));
     m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
+    if (copyValue != 0)
+        m_owner.retireGeometry(block, copyValue);
+}
+
+bool D3D12Mesh::resident() const
+{
+    return copyValue == 0 || m_owner.copyCompleted() >= copyValue;
 }
 
 void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
@@ -671,7 +692,7 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
         return;
     const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
     const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
-    packVertices(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
+    packVerticesParallel(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
     dirtySlot = m_owner.frameSlot();
     m_owner.markDirty(this);
 }
@@ -695,22 +716,76 @@ void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
         m_retired.push_back({m_lastSignaled + 1, std::move(resource)});
 }
 
+namespace {
+
+// Where everything sits in a mesh's one buffer: vertices, then indices,
+// then (skinned meshes) the bone weights, then (clustered static meshes,
+// virtual geometry G2) the clusters for the GPU culling pass, each 256-byte
+// aligned. The one place this layout is decided: the main-thread upload and
+// the streamed one both use it.
+struct MeshLayout {
+    uint64_t vbBytes = 0, ibOffset = 0, ibBytes = 0, skinOffset = 0, skinBytes = 0, clusterOffset = 0, clusterBytes = 0,
+             total = 0;
+    uint32_t clusterCount = 0;
+    bool skinned = false, gpuClusters = false;
+};
+
+MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
+{
+    MeshLayout l;
+    l.vbBytes = data.vertices.size() * sizeof(GpuVertex);
+    l.ibOffset = (l.vbBytes + 255) & ~uint64_t(255);
+    l.ibBytes = data.indices.size() * sizeof(uint32_t);
+    l.skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
+    l.skinOffset = (l.ibOffset + l.ibBytes + 255) & ~uint64_t(255);
+    l.skinBytes = l.skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
+    const uint64_t meshEnd = l.skinned ? l.skinOffset + l.skinBytes : l.ibOffset + l.ibBytes;
+    // Same rule as Mesh::clusters(): static, not skinned, has clusters.
+    const std::vector<Cluster>& clusters = data.clusters.clusters;
+    l.gpuClusters = usage == MeshUsage::Static && !l.skinned && !clusters.empty();
+    l.clusterOffset = (meshEnd + 255) & ~uint64_t(255);
+    l.clusterCount = l.gpuClusters ? uint32_t(clusters.size()) : 0;
+    l.clusterBytes = uint64_t(l.clusterCount) * sizeof(Cluster);
+    l.total = l.gpuClusters ? l.clusterOffset + l.clusterBytes : meshEnd;
+    return l;
+}
+
+// Packs the mesh into the GPU's layout at `out` (upload memory).
+void writeMesh(const MeshData& data, const MeshLayout& l, uint8_t* out)
+{
+    packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(out));
+    std::memcpy(out + l.ibOffset, data.indices.data(), size_t(l.ibBytes));
+    if (l.skinned)
+        std::memcpy(out + l.skinOffset, data.skin.data(), size_t(l.skinBytes));
+    if (l.gpuClusters)
+        std::memcpy(out + l.clusterOffset, data.clusters.clusters.data(), size_t(l.clusterBytes));
+}
+
+void meshViews(const MeshLayout& l, D3D12_GPU_VIRTUAL_ADDRESS base, D3D12_VERTEX_BUFFER_VIEW& vbv,
+               D3D12_INDEX_BUFFER_VIEW& ibv, D3D12_VERTEX_BUFFER_VIEW& skinView)
+{
+    vbv = {};
+    vbv.BufferLocation = base;
+    vbv.SizeInBytes = UINT(l.vbBytes);
+    vbv.StrideInBytes = sizeof(GpuVertex);
+    ibv = {};
+    ibv.BufferLocation = base + l.ibOffset;
+    ibv.SizeInBytes = UINT(l.ibBytes);
+    ibv.Format = DXGI_FORMAT_R32_UINT;
+    skinView = {};
+    if (l.skinned) {
+        skinView.BufferLocation = base + l.skinOffset;
+        skinView.SizeInBytes = UINT(l.skinBytes);
+        skinView.StrideInBytes = sizeof(SkinVertex);
+    }
+}
+
+} // namespace
+
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
-    const uint64_t vbBytes = data.vertices.size() * sizeof(GpuVertex);
-    const uint64_t ibOffset = (vbBytes + 255) & ~uint64_t(255);
-    const uint64_t ibBytes = data.indices.size() * sizeof(uint32_t);
-    const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
-    const uint64_t skinOffset = (ibOffset + ibBytes + 255) & ~uint64_t(255);
-    const uint64_t skinBytes = skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
-    const uint64_t meshEnd = skinned ? skinOffset + skinBytes : ibOffset + ibBytes;
-    // Virtual geometry G2: a clustered static mesh keeps its clusters in the
-    // same buffer, for the GPU culling pass (same rule as Mesh::clusters()).
-    const std::vector<Cluster>& clusters = data.clusters.clusters;
-    const bool gpuClusters = usage == MeshUsage::Static && !skinned && !clusters.empty();
-    const uint64_t clusterOffset = (meshEnd + 255) & ~uint64_t(255);
-    const uint64_t clusterBytes = gpuClusters ? clusters.size() * sizeof(Cluster) : 0;
-    const uint64_t total = gpuClusters ? clusterOffset + clusterBytes : meshEnd;
+    const MeshLayout layout = meshLayout(data, usage);
+    const uint64_t vbBytes = layout.vbBytes, total = layout.total;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -730,12 +805,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     uint8_t* mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
-    packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mapped));
-    std::memcpy(mapped + ibOffset, data.indices.data(), size_t(ibBytes));
-    if (skinned)
-        std::memcpy(mapped + skinOffset, data.skin.data(), size_t(skinBytes));
-    if (gpuClusters)
-        std::memcpy(mapped + clusterOffset, clusters.data(), size_t(clusterBytes));
+    writeMesh(data, layout, mapped);
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -743,27 +813,15 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     m_frames[m_frameIndex].staging.push_back(std::move(staging));
     m_pendingUploadBytes += size_t(total);
 
-    D3D12_VERTEX_BUFFER_VIEW vbv{};
-    vbv.BufferLocation = buffer->GetGPUVirtualAddress();
-    vbv.SizeInBytes = UINT(vbBytes);
-    vbv.StrideInBytes = sizeof(GpuVertex);
+    D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
-    ibv.BufferLocation = buffer->GetGPUVirtualAddress() + ibOffset;
-    ibv.SizeInBytes = UINT(ibBytes);
-    ibv.Format = DXGI_FORMAT_R32_UINT;
-
-    D3D12_VERTEX_BUFFER_VIEW skinView{};
-    if (skinned) {
-        skinView.BufferLocation = buffer->GetGPUVirtualAddress() + skinOffset;
-        skinView.SizeInBytes = UINT(skinBytes);
-        skinView.StrideInBytes = sizeof(SkinVertex);
-    }
+    meshViews(layout, buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
-    if (gpuClusters) {
-        mesh->clusterAddress = bufferAddress + clusterOffset;
-        mesh->clusterCount = uint32_t(clusters.size());
+    if (layout.gpuClusters) {
+        mesh->clusterAddress = bufferAddress + layout.clusterOffset;
+        mesh->clusterCount = layout.clusterCount;
     }
     if (usage == MeshUsage::Dynamic && vbBytes > 0) {
         // One copy of the vertices per frame in flight, in CPU-writable memory.
@@ -795,6 +853,194 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
 }
 
 // ---------------------------------------------------------------------------
+// Streamed uploads: packed on the streamer's workers, copied on the copy queue
+
+namespace {
+
+class D3D12PreparedUpload final : public PreparedUpload {
+public:
+    ~D3D12PreparedUpload() override
+    {
+        // Thrown away before finish() (the streamer moved on, or a new world):
+        // the GPU never saw these pieces.
+        if (memory) {
+            memory->freeStagingNow(staging);
+            buffer.Reset();
+            memory->freeGeometryNow(block);
+        }
+    }
+    std::shared_ptr<d3d12::GpuMemory> memory; // null once finished
+    ComPtr<ID3D12Resource> buffer;
+    d3d12::GeometryBlock block;
+    d3d12::StagingBlock staging;
+    MeshLayout layout;
+    uint32_t indexCount = 0;
+};
+
+// Copies recorded but not sent past this: send them (a preload records hundreds of MB at once).
+constexpr uint64_t kMaxCopyListBytes = 192ull << 20;
+
+} // namespace
+
+std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
+{
+    if (!m_memory || !m_copyQueue || data.indices.empty() || !data.skin.empty())
+        return nullptr;
+    auto p = std::make_unique<D3D12PreparedUpload>();
+    p->layout = meshLayout(data, MeshUsage::Static); // (streamed chunk pieces are static)
+    p->indexCount = uint32_t(data.indices.size());
+    if (!m_memory->allocateStaging(p->layout.total, p->staging))
+        return nullptr; // (the main thread tries the old way)
+    p->buffer = m_memory->createBuffer(p->layout.total, p->block);
+    if (!p->buffer) {
+        m_memory->freeStagingNow(p->staging);
+        return nullptr;
+    }
+    p->memory = m_memory;
+    // The slow part (~5-10 ms for a detailed chunk piece), off the main thread.
+    writeMesh(data, p->layout, p->staging.mapped);
+    return p;
+}
+
+std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> prepared)
+{
+    auto* p = dynamic_cast<D3D12PreparedUpload*>(prepared.get());
+    if (!p || !p->memory)
+        return nullptr;
+    openCopyList();
+    m_copyList->CopyBufferRegion(p->buffer.Get(), 0, p->staging.resource, p->staging.offset == RangeAllocator::kInvalid ? 0 : p->staging.offset,
+                                 p->layout.total);
+    const uint64_t value = m_copySignaled + 1; // what flushPrepared() will signal
+    m_copyListBytes += p->layout.total;
+    D3D12_VERTEX_BUFFER_VIEW vbv{}, skinView{};
+    D3D12_INDEX_BUFFER_VIEW ibv{};
+    meshViews(p->layout, p->buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
+    const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = p->buffer->GetGPUVirtualAddress();
+    auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(p->buffer), vbv, ibv, p->indexCount);
+    mesh->skinView = skinView;
+    if (p->layout.gpuClusters) { // an absolute address: G2 binds it as a root SRV
+        mesh->clusterAddress = bufferAddress + p->layout.clusterOffset;
+        mesh->clusterCount = p->layout.clusterCount;
+    }
+    mesh->block = p->block;
+    mesh->copyValue = value;
+    m_memory->retireStaging(std::move(p->staging), value);
+    p->memory.reset(); // the mesh owns the pieces now
+    if (m_copyListBytes > kMaxCopyListBytes)
+        flushPrepared();
+    return mesh;
+}
+
+void D3D12Renderer::createCopyQueue()
+{
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_COPY;
+    if (FAILED(m_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&m_copyQueue))) ||
+        FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_copyFence)))) {
+        m_copyQueue.Reset();
+        m_copyFence.Reset();
+        log::warn("No copy queue: streamed meshes are uploaded on the main thread");
+        return;
+    }
+    m_copyQueue->SetName(L"Redline streaming copy queue");
+    m_copyEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    m_copyAllocators.push_back({});
+    check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&m_copyAllocators[0].allocator)),
+          "Creating the copy allocator");
+    check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, m_copyAllocators[0].allocator.Get(), nullptr,
+                                      IID_PPV_ARGS(&m_copyList)),
+          "Creating the copy list");
+    m_copyList->SetName(L"Redline streamed meshes");
+    m_copyList->Close();
+    m_memory = std::make_shared<d3d12::GpuMemory>(m_device.Get());
+}
+
+uint64_t D3D12Renderer::copyCompleted() const
+{
+    return m_copyFence ? m_copyFence->GetCompletedValue() : ~uint64_t(0);
+}
+
+void D3D12Renderer::createComputeQueue()
+{
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
+    bool ok = SUCCEEDED(m_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&m_computeQueue))) &&
+              SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_computeFence))) &&
+              SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_gfxSyncFence)));
+    for (Frame& f : m_frames)
+        ok = ok && SUCCEEDED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COMPUTE, IID_PPV_ARGS(&f.computeAllocator)));
+    ok = ok && SUCCEEDED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COMPUTE, m_frames[0].computeAllocator.Get(),
+                                                     nullptr, IID_PPV_ARGS(&m_computeList)));
+    if (!ok) {
+        log::warn("Async compute: no compute queue; culling stays on the graphics queue");
+        m_computeQueue.Reset();
+        m_computeFence.Reset();
+        m_gfxSyncFence.Reset();
+        m_computeList.Reset();
+        for (Frame& f : m_frames)
+            f.computeAllocator.Reset();
+        return;
+    }
+    m_computeQueue->SetName(L"Redline async compute");
+    m_computeList->SetName(L"Redline async compute");
+    m_computeList->Close();
+}
+
+void D3D12Renderer::retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue)
+{
+    if (m_memory)
+        m_memory->retireGeometry(block, m_lastSignaled + 1, copyValue);
+}
+
+void D3D12Renderer::openCopyList()
+{
+    if (m_copyListOpen)
+        return;
+    // An allocator whose last list the copy queue has finished, or a new one.
+    const uint64_t done = copyCompleted();
+    size_t pick = m_copyAllocators.size();
+    for (size_t k = 0; k < m_copyAllocators.size(); ++k)
+        if (m_copyAllocators[k].fenceValue <= done) {
+            pick = k;
+            break;
+        }
+    if (pick == m_copyAllocators.size()) {
+        m_copyAllocators.push_back({});
+        check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&m_copyAllocators.back().allocator)),
+              "Creating a copy allocator");
+    }
+    check(m_copyAllocators[pick].allocator->Reset(), "Resetting a copy allocator");
+    check(m_copyList->Reset(m_copyAllocators[pick].allocator.Get(), nullptr), "Resetting the copy list");
+    m_copyAllocatorOpen = pick;
+    m_copyListOpen = true;
+}
+
+void D3D12Renderer::flushPrepared()
+{
+    if (!m_copyListOpen)
+        return;
+    check(m_copyList->Close(), "Closing the copy list");
+    ID3D12CommandList* lists[] = {m_copyList.Get()};
+    m_copyQueue->ExecuteCommandLists(1, lists);
+    ++m_copySignaled;
+    check(m_copyQueue->Signal(m_copyFence.Get(), m_copySignaled), "Signalling the copy fence");
+    m_copyAllocators[m_copyAllocatorOpen].fenceValue = m_copySignaled;
+    m_copyListOpen = false;
+    m_copyListBytes = 0;
+}
+
+void D3D12Renderer::waitForCopies()
+{
+    if (!m_copyFence)
+        return;
+    flushPrepared();
+    if (m_copyFence->GetCompletedValue() < m_copySignaled && m_copyEvent) {
+        if (SUCCEEDED(m_copyFence->SetEventOnCompletion(m_copySignaled, m_copyEvent)))
+            WaitForSingleObject(m_copyEvent, INFINITE);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Setup
 
 D3D12Renderer::D3D12Renderer(Window& window)
@@ -804,6 +1050,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     m_vsync = window.vsync();
     m_window = &window;
     shadowRadius = 0.0f;
+    g_starting = &window;
 
     createDevice();
 
@@ -811,12 +1058,32 @@ D3D12Renderer::D3D12Renderer(Window& window)
     if (!m_fenceEvent)
         throw std::runtime_error("CreateEvent failed");
     check(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "CreateFence");
+    if (!std::getenv("REDLINE_NO_COPY_QUEUE"))
+        createCopyQueue();
+    // Async compute and recording on worker threads pay off on a real card. On
+    // WARP (Microsoft's software renderer, the CI runners) the "GPU" is the same
+    // CPU cores: a second queue and extra recording threads only fight WARP's own
+    // rasterizer threads (Windows CI frames ran ~2.5x slower with them on), so
+    // they start off there. REDLINE_ASYNC_COMPUTE / REDLINE_PARALLEL_RECORD = 1 or 0
+    // force either way; the older REDLINE_NO_ASYNC_COMPUTE / REDLINE_NO_PARALLEL_RECORD
+    // still turn them off.
+    auto feature = [&](const char* name, const char* offName) {
+        if (const char* off = std::getenv(offName); off && *off && *off != '0')
+            return false;
+        if (const char* v = std::getenv(name); v && *v)
+            return *v != '0';
+        return !m_softwareAdapter;
+    };
+    if (feature("REDLINE_ASYNC_COMPUTE", "REDLINE_NO_ASYNC_COMPUTE"))
+        createComputeQueue();
 
     for (Frame& f : m_frames) {
         check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.allocator)),
               "CreateCommandAllocator");
         check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&f.uploadAllocator)),
               "CreateCommandAllocator");
+        for (ComPtr<ID3D12CommandAllocator>& a : f.recordAllocators)
+            check(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "CreateCommandAllocator");
         const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
         const D3D12_RESOURCE_DESC cb = bufferDesc(kConstantBufferBytes);
         check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &cb, D3D12_RESOURCE_STATE_GENERIC_READ,
@@ -829,6 +1096,19 @@ D3D12Renderer::D3D12Renderer(Window& window)
                                       IID_PPV_ARGS(&m_commandList)),
           "CreateCommandList");
     m_commandList->SetName(L"Redline frame");
+    for (uint32_t k = 0; k < kRecordLists; ++k) {
+        check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].recordAllocators[k].Get(), nullptr,
+                                          IID_PPV_ARGS(&m_recordLists[k])),
+              "CreateCommandList");
+        const std::wstring name = k == kRecordPre     ? L"Redline pre-pass"
+                                  : k == kRecordProbe ? L"Redline reflection probe"
+                                                      : L"Redline shadow cascade " + std::to_wstring(k - kRecordCascade0);
+        m_recordLists[k]->SetName(name.c_str());
+        m_recordLists[k]->Close();
+    }
+    m_parallelRecording = feature("REDLINE_PARALLEL_RECORD", "REDLINE_NO_PARALLEL_RECORD");
+    log::info(std::string("Direct3D 12: async compute ") + (m_computeQueue ? "on" : "off") + ", command lists recorded " +
+              (m_parallelRecording ? "on worker threads" : "on the main thread") + ", copy queue " + (m_copyQueue ? "on" : "off"));
     {
         // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
         D3D12_QUERY_HEAP_DESC qd{};
@@ -907,6 +1187,8 @@ D3D12Renderer::D3D12Renderer(Window& window)
 D3D12Renderer::~D3D12Renderer()
 {
     setMeshUploader(nullptr);
+    if (g_starting == m_window)
+        g_starting = nullptr;
     if (g_dredDevice == m_device.Get())
         g_dredDevice = nullptr;
     if (m_queue && m_fence) {
@@ -916,6 +1198,7 @@ D3D12Renderer::~D3D12Renderer()
             m_queue->ExecuteCommandLists(1, lists);
             m_uploadListOpen = false;
         }
+        waitForCopies();
         signalAndWait();
     }
     if (streamline::loaded()) {
@@ -929,6 +1212,8 @@ D3D12Renderer::~D3D12Renderer()
     m_retired.clear();
     if (m_fenceEvent)
         CloseHandle(m_fenceEvent);
+    if (m_copyEvent)
+        CloseHandle(m_copyEvent);
 }
 
 void D3D12Renderer::createDevice()
@@ -1003,6 +1288,7 @@ void D3D12Renderer::createDevice()
             warp->GetDesc1(&desc);
             m_adapter = warp;
             m_deviceName = toUtf8(desc.Description);
+            m_softwareAdapter = true;
             log::info("Graphics card: " + m_deviceName + " (software, WARP)");
         }
     }
@@ -1012,10 +1298,22 @@ void D3D12Renderer::createDevice()
     crash::note("Graphics card", m_deviceName);
     crash::note("Renderer", "Direct3D 12");
 
+    // DirectStorage: the texture cache straight into video memory (perf Q4).
+    {
+        std::string status;
+        m_storage = d3d12::DirectStorage::create(m_device.Get(), status);
+        if (m_storage && cache::enabled())
+            m_gpuTextureFolder = cache::folder("textures-d3d12");
+        log::info("DirectStorage: " + status);
+        crash::note("DirectStorage", status);
+    }
+
     // DLSS: on an NVIDIA card, load and start NVIDIA Streamline now (before
     // the swap chain, which it has to see). A no-op anywhere else.
     {
         std::string status;
+        if (m_window)
+            m_window->keepAnswering();
         streamline::start(m_device.Get(), m_adapter.Get(), status);
         dlssStatus = status;
         log::info("DLSS: " + status);
@@ -1193,6 +1491,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& tonemapPS = *sh.tonemapPS;
     const auto& luminancePS = *sh.luminancePS;
     const auto& exposurePS = *sh.exposurePS;
+    const auto& localLumPS = *sh.localLumPS;
+    const auto& localBlurPS = *sh.localBlurPS;
     const auto& dofPS = *sh.dofPS;
     const auto& motionBlurPS = *sh.motionBlurPS;
     const auto& fxaaPS = *sh.fxaaPS;
@@ -1313,6 +1613,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
     fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
     fullscreen(luminancePS, kLuminanceFormat, false, m_luminancePso, "Auto exposure pipeline");
+    fullscreen(localLumPS, kLocalLumFormat, false, m_localLumPso, "Local exposure pipeline");
+    fullscreen(localBlurPS, kLocalLumFormat, false, m_localBlurPso, "Local exposure pipeline");
     fullscreen(probeSkyPS, kHdrFormat, false, m_probeSkyPso, "Scene probe sky pipeline");
     fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
     fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
@@ -1701,6 +2003,14 @@ void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32
     const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
     check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, t.state, &clear, IID_PPV_ARGS(&t.resource)),
           "Creating a render target");
+    // On an 8 GB card under pressure, Windows should page streamed
+    // geometry out before a render target (which every frame touches).
+    ComPtr<ID3D12Device1> device1;
+    if (SUCCEEDED(m_device.As(&device1))) {
+        ID3D12Pageable* pageable = t.resource.Get();
+        const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
+        device1->SetResidencyPriority(1, &pageable, &high);
+    }
     t.width = w;
     t.height = h;
 }
@@ -1900,6 +2210,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     m_cloudsDrawn = volumetricClouds && m_cloudPso && m_cloudShape && m_cloudLight.resource;
     for (int i = 0; i < 7; ++i)
         constants[i] = glm::vec4(0.0f);
+    m_cloudShadowDrawn = false; // (turning clouds off at runtime must stop the shadow pass too)
     if (!m_cloudsDrawn)
         return;
     glm::vec2 range{0.0f};
@@ -1961,7 +2272,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
     // The cloud shadow map round the camera, snapped to whole texels (no crawling).
-    constants[5] = glm::vec4(env.cloudCityGlow, 0.0f);
+    constants[5] = glm::vec4(env.cloudCityGlow, env.cloudCirrus);
     m_cloudShadowDrawn = m_cloudShadowPso && m_cloudShadow.resource;
     if (m_cloudShadowDrawn) {
         const float texel = kCloudShadowArea / float(kCloudShadowSize);
@@ -2124,6 +2435,8 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
     colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
     colorTarget(m_luminance, kLuminanceFormat, 32, 16, RTV_LUMINANCE);
+    for (uint32_t i = 0; i < 2; ++i)
+        colorTarget(m_localLum[i], kLocalLumFormat, std::max((m_width + 15) / 16, 1u), std::max((m_height + 15) / 16, 1u), RTV_LOCAL0 + i);
     colorTarget(m_motion, kMotionFormat, m_width, m_height, RTV_MOTION);
     colorTarget(m_cameraFx, kHdrFormat, m_postW, m_postH, RTV_CAMERA_FX);
     {
@@ -2174,6 +2487,10 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_TONEMAP, 2, m_exposure.resource.Get(), kExposureFormat);
     writeSrv(T_LUMINANCE, 0, m_composite.resource.Get(), kHdrFormat);
     writeSrv(T_EXPOSURE, 0, m_luminance.resource.Get(), kLuminanceFormat);
+    writeSrv(T_TONEMAP, 7, m_localLum[0].resource.Get(), kLocalLumFormat); // tSrc3
+    writeSrv(T_LOCAL_LUM, 0, m_composite.resource.Get(), kHdrFormat);
+    writeSrv(T_LOCAL_BLUR0, 0, m_localLum[0].resource.Get(), kLocalLumFormat);
+    writeSrv(T_LOCAL_BLUR1, 0, m_localLum[1].resource.Get(), kLocalLumFormat);
     writeSrv(T_DOF, 0, m_composite.resource.Get(), kHdrFormat);
     writeSrv(T_DOF, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_MOTION_BLUR, 0, m_composite.resource.Get(), kHdrFormat);
@@ -2220,6 +2537,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_taaImages[0] = {};
     m_taaImages[1] = {};
     m_luminance = {};
+    m_localLum[0] = {};
+    m_localLum[1] = {};
     m_exposure = {};
     m_motion = {};
     m_cameraFx = {};
@@ -2254,6 +2573,174 @@ void D3D12Renderer::writeSurfaceTextureViews()
         }
 }
 
+// ---- The texture cache in the GPU's own layout (DirectStorage) -------------
+
+namespace {
+
+constexpr uint32_t kGpuTextureVersion = 1;
+constexpr uint32_t kCodecNone = 0, kCodecGDeflate = 1;
+
+// cache/textures-d3d12/<id>.rdtx: this header, then the three blobs.
+struct GpuTextureFile {
+    char magic[4];
+    uint32_t version;
+    uint32_t size, mips;
+    struct Part {
+        uint64_t offset;  // in the file
+        uint32_t stored;  // bytes in the file
+        uint32_t raw;     // after decompression: one array slice, all mips, in the copy layout
+        uint32_t codec;   // kCodecNone / kCodecGDeflate
+        uint32_t reserved;
+    } parts[3];           // albedo (BC1 sRGB), normal (BC5), arm (BC1)
+};
+static_assert(sizeof(GpuTextureFile) == 88, "the cache files' header");
+
+constexpr DXGI_FORMAT kSurfaceFormats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
+constexpr uint32_t kSurfaceBlockBytes[3] = {8, 16, 8};
+
+D3D12_RESOURCE_DESC surfaceDesc(uint32_t array, uint32_t size, uint32_t mips, uint32_t layers)
+{
+    D3D12_RESOURCE_DESC d{};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    d.Width = size;
+    d.Height = size;
+    d.DepthOrArraySize = UINT16(std::max(layers, 1u));
+    d.MipLevels = UINT16(mips);
+    d.Format = kSurfaceFormats[array];
+    d.SampleDesc.Count = 1;
+    d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    return d;
+}
+
+// One array slice's mips in the copy layout (every slice is laid out the same).
+struct SliceLayout {
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
+    std::vector<UINT> rows;
+    std::vector<UINT64> rowBytes;
+    uint64_t bytes = 0;
+};
+
+SliceLayout sliceLayout(ID3D12Device* device, uint32_t array, uint32_t size, uint32_t mips)
+{
+    SliceLayout l;
+    const D3D12_RESOURCE_DESC d = surfaceDesc(array, size, mips, 1);
+    l.footprints.resize(mips);
+    l.rows.resize(mips);
+    l.rowBytes.resize(mips);
+    device->GetCopyableFootprints(&d, 0, mips, 0, l.footprints.data(), l.rows.data(), l.rowBytes.data(), &l.bytes);
+    return l;
+}
+
+// Layer `layer` of array `array` from the library's tight mip chains into the copy layout at `out`.
+void packSlice(const TextureSetData& tex, uint32_t array, uint32_t layer, const SliceLayout& l, uint8_t* out, bool clear)
+{
+    const std::vector<uint8_t>& src = array == 0 ? tex.albedo : array == 1 ? tex.normal : tex.arm;
+    const uint32_t block = kSurfaceBlockBytes[array];
+    if (clear)
+        std::memset(out, 0, size_t(l.bytes));
+    size_t srcOffset = tex.layerBytes(block) * layer;
+    for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
+        const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& fp = l.footprints[mip];
+        const size_t srcRow = size_t(std::max(tex.size >> mip, 4u) / 4) * block;
+        for (UINT r = 0; r < l.rows[mip]; ++r)
+            std::memcpy(out + fp.Offset + size_t(r) * fp.Footprint.RowPitch, src.data() + srcOffset + size_t(r) * srcRow,
+                        std::min<size_t>(srcRow, size_t(l.rowBytes[mip])));
+        srcOffset += TextureSetData::mipBytes(tex.size, mip, block);
+    }
+}
+
+// Reads and checks a cache file's header: whole, ours, this size, the layout this device copies with.
+bool readGpuTextureHeader(ID3D12Device* device, const std::string& path, GpuTextureFile& h)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f || !f.read(reinterpret_cast<char*>(&h), sizeof h))
+        return false;
+    if (std::memcmp(h.magic, "RDTX", 4) != 0 || h.version != kGpuTextureVersion || h.size < 4 || h.size > 16384 ||
+        h.mips == 0 || h.mips > 16)
+        return false;
+    std::error_code ec;
+    const uint64_t fileBytes = std::filesystem::file_size(path, ec);
+    if (ec)
+        return false;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const GpuTextureFile::Part& p = h.parts[i];
+        if ((p.codec != kCodecNone && p.codec != kCodecGDeflate) || p.stored == 0 || p.offset < sizeof h ||
+            p.offset + p.stored > fileBytes || (p.codec == kCodecNone && p.stored != p.raw))
+            return false;
+        if (p.raw != sliceLayout(device, i, h.size, h.mips).bytes)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::string D3D12Renderer::gpuTexturePath(const std::string& cacheId) const
+{
+    return m_gpuTextureFolder + "/" + cacheId + ".rdtx";
+}
+
+bool D3D12Renderer::hasOwnTextureCache(const std::string& cacheId) const
+{
+    if (m_gpuTextureFolder.empty() || !m_storage || cacheId.empty())
+        return false;
+    GpuTextureFile h;
+    return readGpuTextureHeader(m_device.Get(), gpuTexturePath(cacheId), h);
+}
+
+void D3D12Renderer::writeGpuTextureCache(const TextureSetData& tex, const std::vector<uint32_t>& layers)
+{
+    if (m_gpuTextureFolder.empty() || !m_storage || layers.empty())
+        return;
+    const auto start = std::chrono::steady_clock::now();
+    SliceLayout layouts[3];
+    for (uint32_t i = 0; i < 3; ++i)
+        layouts[i] = sliceLayout(m_device.Get(), i, tex.size, tex.mipCount);
+    std::atomic<uint32_t> written{0};
+    std::atomic<uint64_t> rawBytes{0}, storedBytes{0};
+    parallelFor(layers.size(), 1, [&](size_t begin, size_t end, size_t) {
+        std::vector<uint8_t> raw, packed[3];
+        for (size_t k = begin; k < end; ++k) {
+            const uint32_t layer = layers[k];
+            const std::string path = gpuTexturePath(tex.cacheIds[layer]);
+            GpuTextureFile h{};
+            std::memcpy(h.magic, "RDTX", 4);
+            h.version = kGpuTextureVersion;
+            h.size = tex.size;
+            h.mips = tex.mipCount;
+            uint64_t offset = sizeof h;
+            for (uint32_t i = 0; i < 3; ++i) {
+                raw.resize(size_t(layouts[i].bytes));
+                packSlice(tex, i, layer, layouts[i], raw.data(), true);
+                GpuTextureFile::Part& p = h.parts[i];
+                p.raw = uint32_t(raw.size());
+                if (m_storage->compress(raw.data(), raw.size(), packed[i]) && packed[i].size() < raw.size()) {
+                    p.codec = kCodecGDeflate;
+                } else {
+                    packed[i] = raw;
+                    p.codec = kCodecNone;
+                }
+                p.stored = uint32_t(packed[i].size());
+                p.offset = offset;
+                offset += p.stored;
+                rawBytes += p.raw;
+                storedBytes += p.stored;
+            }
+            std::vector<uint8_t> file(static_cast<size_t>(offset));
+            std::memcpy(file.data(), &h, sizeof h);
+            for (uint32_t i = 0; i < 3; ++i)
+                std::memcpy(file.data() + h.parts[i].offset, packed[i].data(), packed[i].size());
+            if (cache::writeFileAtomic(path, file.data(), file.size()))
+                ++written;
+        }
+    });
+    char msg[200];
+    std::snprintf(msg, sizeof msg, "DirectStorage cache: %u texture sets saved (%.0f MB, GDeflate to %.0f MB) in %.1f s",
+                  written.load(), double(rawBytes.load()) / 1048576.0, double(storedBytes.load()) / 1048576.0,
+                  std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    log::info(msg);
+}
+
 void D3D12Renderer::setTextures(const TextureSetData& tex)
 {
     flushUploads();
@@ -2272,85 +2759,162 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         writeProbeViews();
     if (tex.empty())
         return;
+    const auto start = std::chrono::steady_clock::now();
+    const uint32_t mips = tex.mipCount;
 
-    const DXGI_FORMAT formats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
-    const std::vector<uint8_t>* sources[3] = {&tex.albedo, &tex.normal, &tex.arm};
-    const uint32_t blockBytes[3] = {8, 16, 8};
-    const uint32_t subresources = tex.mipCount * tex.layerCount;
+    // Where each layer comes from: the library's pixels (copied through an
+    // upload buffer, as always), or our own cache file read by DirectStorage.
+    std::vector<uint32_t> fromLibrary, fromStorage;
+    for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
+        const bool elsewhere = layer < tex.loadedElsewhere.size() && tex.loadedElsewhere[layer] && layer < tex.cacheIds.size();
+        (elsewhere ? fromStorage : fromLibrary).push_back(layer);
+    }
 
+    // The arrays start in COMMON: DirectStorage writes only into that state.
+    SliceLayout layouts[3];
     for (uint32_t i = 0; i < 3; ++i) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        d.Width = tex.size;
-        d.Height = tex.size;
-        d.DepthOrArraySize = UINT16(tex.layerCount);
-        d.MipLevels = UINT16(tex.mipCount);
-        d.Format = formats[i];
-        d.SampleDesc.Count = 1;
-        d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        const D3D12_RESOURCE_DESC d = surfaceDesc(i, tex.size, mips, tex.layerCount);
         const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
-        check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+        check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr,
                                                 IID_PPV_ARGS(&m_surfaceTextures[i])),
               "Creating a texture array");
-
-        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subresources);
-        std::vector<UINT> rows(subresources);
-        std::vector<UINT64> rowBytes(subresources);
+        layouts[i] = sliceLayout(m_device.Get(), i, tex.size, mips);
         UINT64 total = 0;
-        m_device->GetCopyableFootprints(&d, 0, subresources, 0, footprints.data(), rows.data(), rowBytes.data(), &total);
+        m_device->GetCopyableFootprints(&d, 0, mips * tex.layerCount, 0, nullptr, nullptr, nullptr, &total);
+        m_textureBytes += size_t(total);
+    }
 
-        ComPtr<ID3D12Resource> staging;
-        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
-        const D3D12_RESOURCE_DESC sd = bufferDesc(total);
-        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                nullptr, IID_PPV_ARGS(&staging)),
-              "Creating a texture upload buffer");
-        uint8_t* mapped = nullptr;
-        const D3D12_RANGE noRead{0, 0};
-        check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture upload buffer");
-        const size_t layerBytes = tex.layerBytes(blockBytes[i]);
-        for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
-            size_t srcOffset = layerBytes * layer;
-            for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
-                const uint32_t sub = mip + layer * tex.mipCount; // D3D12CalcSubresource
-                const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& fp = footprints[sub];
-                const size_t srcRow = size_t(std::max(tex.size >> mip, 4u) / 4) * blockBytes[i];
-                for (UINT r = 0; r < rows[sub]; ++r)
-                    std::memcpy(mapped + fp.Offset + size_t(r) * fp.Footprint.RowPitch,
-                                sources[i]->data() + srcOffset + size_t(r) * srcRow, std::min<size_t>(srcRow, size_t(rowBytes[sub])));
-                srcOffset += TextureSetData::mipBytes(tex.size, mip, blockBytes[i]);
+    // 1) DirectStorage: every cached layer's three slices, straight from disk
+    // into the arrays (GDeflate decompressed on the GPU). A layer whose file
+    // turns out unreadable is read back on the CPU below instead.
+    std::vector<uint32_t> readBack; // cached layers to unpack on the CPU (DirectStorage failed them)
+    std::vector<GpuTextureFile> headers(tex.layerCount);
+    uint64_t storageRead = 0;
+    uint32_t storageLayers = 0;
+    if (!fromStorage.empty()) {
+        std::vector<uint32_t> queued;
+        for (uint32_t layer : fromStorage) {
+            const std::string path = gpuTexturePath(tex.cacheIds[layer]);
+            GpuTextureFile& h = headers[layer];
+            bool ok = m_storage && readGpuTextureHeader(m_device.Get(), path, h) && h.size == tex.size && h.mips == mips;
+            for (uint32_t i = 0; ok && i < 3; ++i)
+                ok = m_storage->readSubresources(path, h.parts[i].offset, h.parts[i].stored, h.parts[i].raw,
+                                                 h.parts[i].codec == kCodecGDeflate, m_surfaceTextures[i].Get(), layer * mips, mips);
+            if (ok) {
+                queued.push_back(layer);
+                for (uint32_t i = 0; i < 3; ++i)
+                    storageRead += h.parts[i].stored;
+            } else {
+                readBack.push_back(layer); // (if the header itself is bad this fails too, and says so)
             }
         }
-        staging->Unmap(0, nullptr);
+        std::string why;
+        if (m_storage && !m_storage->finish(why)) {
+            log::warn("DirectStorage: " + why + "; reading those textures on the CPU instead");
+            readBack.insert(readBack.end(), queued.begin(), queued.end());
+            storageRead = 0;
+        } else {
+            storageLayers = uint32_t(queued.size());
+        }
+    }
+    const double storageSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+
+    // 2) Everything else through an upload buffer: one slot per layer, in the copy layout.
+    std::vector<uint32_t> lost; // cached layers that couldn't be read at all (shown blank; files removed)
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint64_t slot = (layouts[i].bytes + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1) &
+                              ~uint64_t(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1);
+        const size_t cpuLayers = fromLibrary.size() + readBack.size();
+        ComPtr<ID3D12Resource> staging;
+        if (cpuLayers > 0) {
+            const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+            const D3D12_RESOURCE_DESC sd = bufferDesc(slot * cpuLayers);
+            check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                    nullptr, IID_PPV_ARGS(&staging)),
+                  "Creating a texture upload buffer");
+            uint8_t* mapped = nullptr;
+            const D3D12_RANGE noRead{0, 0};
+            check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture upload buffer");
+            for (size_t k = 0; k < fromLibrary.size(); ++k)
+                packSlice(tex, i, fromLibrary[k], layouts[i], mapped + k * slot, false);
+            std::vector<uint8_t> file;
+            for (size_t k = 0; k < readBack.size(); ++k) {
+                const uint32_t layer = readBack[k];
+                const GpuTextureFile& h = headers[layer];
+                const GpuTextureFile::Part& p = h.parts[i];
+                uint8_t* dst = mapped + (fromLibrary.size() + k) * slot;
+                bool ok = h.version == kGpuTextureVersion && p.raw == layouts[i].bytes;
+                if (ok) {
+                    std::ifstream f(gpuTexturePath(tex.cacheIds[layer]), std::ios::binary);
+                    file.resize(p.stored);
+                    ok = f && f.seekg(std::streamoff(p.offset)) && f.read(reinterpret_cast<char*>(file.data()), std::streamsize(p.stored));
+                }
+                if (ok)
+                    ok = p.codec == kCodecNone ? (std::memcpy(dst, file.data(), p.raw), true)
+                                               : (m_storage && m_storage->decompress(file.data(), file.size(), dst, p.raw));
+                if (!ok) {
+                    std::memset(dst, 0, size_t(layouts[i].bytes));
+                    if (std::find(lost.begin(), lost.end(), layer) == lost.end())
+                        lost.push_back(layer);
+                }
+            }
+            staging->Unmap(0, nullptr);
+        }
 
         openUploadList();
-        for (uint32_t sub = 0; sub < subresources; ++sub) {
-            D3D12_TEXTURE_COPY_LOCATION dst{};
-            dst.pResource = m_surfaceTextures[i].Get();
-            dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            dst.SubresourceIndex = sub;
-            D3D12_TEXTURE_COPY_LOCATION src{};
-            src.pResource = staging.Get();
-            src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            src.PlacedFootprint = footprints[sub];
-            m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-        }
         D3D12_RESOURCE_BARRIER b{};
         b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b.Transition.pResource = m_surfaceTextures[i].Get();
         b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-        b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+        b.Transition.StateAfter = cpuLayers > 0 ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         m_uploadList->ResourceBarrier(1, &b);
-        m_frames[m_frameIndex].staging.push_back(std::move(staging));
+        if (cpuLayers > 0) {
+            for (size_t k = 0; k < cpuLayers; ++k) {
+                const uint32_t layer = k < fromLibrary.size() ? fromLibrary[k] : readBack[k - fromLibrary.size()];
+                for (uint32_t mip = 0; mip < mips; ++mip) {
+                    D3D12_TEXTURE_COPY_LOCATION dst{};
+                    dst.pResource = m_surfaceTextures[i].Get();
+                    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                    dst.SubresourceIndex = mip + layer * mips; // D3D12CalcSubresource
+                    D3D12_TEXTURE_COPY_LOCATION src{};
+                    src.pResource = staging.Get();
+                    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                    src.PlacedFootprint = layouts[i].footprints[mip];
+                    src.PlacedFootprint.Offset += k * slot;
+                    m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                }
+            }
+            b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+            b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            m_uploadList->ResourceBarrier(1, &b);
+            m_frames[m_frameIndex].staging.push_back(std::move(staging));
+        }
         flushUploads(); // one array at a time keeps the temporary memory small
-        m_textureBytes += size_t(total);
     }
     writeSurfaceTextureViews();
-    char msg[128];
-    std::snprintf(msg, sizeof msg, "Textures: %u sets at %ux%u, %.0f MB of video memory", tex.layerCount, tex.size,
-                  tex.size, double(m_textureBytes) / (1024.0 * 1024.0));
+    for (uint32_t layer : lost) {
+        std::error_code ec;
+        std::filesystem::remove(gpuTexturePath(tex.cacheIds[layer]), ec);
+    }
+    if (!lost.empty())
+        log::warn("DirectStorage cache: " + std::to_string(lost.size()) +
+                  " texture set(s) could not be read and show blank until the next start (their files were removed and get rebuilt)");
+
+    char msg[256];
+    std::snprintf(msg, sizeof msg,
+                  "Textures: %u sets at %ux%u, %.0f MB of video memory; %u by DirectStorage (%.0f MB read, %.2f s), %zu from the CPU",
+                  tex.layerCount, tex.size, tex.size, double(m_textureBytes) / (1024.0 * 1024.0), storageLayers,
+                  double(storageRead) / (1024.0 * 1024.0), storageSeconds, fromLibrary.size() + readBack.size());
     log::info(msg);
+
+    // 3) Sets that came from the library and aren't in our cache yet: save
+    // them for DirectStorage next time (once per set; a few seconds the first time).
+    std::vector<uint32_t> toSave;
+    for (uint32_t layer : fromLibrary)
+        if (layer < tex.cacheIds.size() && !tex.cacheIds[layer].empty() && !hasOwnTextureCache(tex.cacheIds[layer]))
+            toSave.push_back(layer);
+    writeGpuTextureCache(tex, toSave);
 }
 
 // ---------------------------------------------------------------------------
@@ -2376,6 +2940,8 @@ void D3D12Renderer::releaseCompleted()
 {
     const uint64_t done = m_fence->GetCompletedValue();
     std::erase_if(m_retired, [done](const Retired& r) { return r.fenceValue <= done; });
+    if (m_memory)
+        m_memory->collect(done, copyCompleted());
 }
 
 void D3D12Renderer::openUploadList()
@@ -2416,7 +2982,8 @@ void D3D12Renderer::transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_
 }
 
 void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target,
-                                   uint32_t table, uint32_t drawIndex, const float* params, const float* rows)
+                                   uint32_t table, uint32_t drawIndex, const float* params, const float* rows,
+                                   const glm::vec3* origin)
 {
     transition(cl, target, D3D12_RESOURCE_STATE_RENDER_TARGET);
     cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
@@ -2428,6 +2995,8 @@ void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12Pipeline
     cl->SetGraphicsRootDescriptorTable(2, tableGpu(table));
     DrawConstants dc{};
     dc.index = drawIndex;
+    if (origin)
+        dc.origin = *origin;
     if (params)
         dc.params = {params[0], params[1], params[2], params[3]};
     if (rows) {
@@ -2447,6 +3016,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    const DebugViewPause debugPause(*this);
     if (!m_pictureTexture) // the overlay's picture slot is never empty (a 1x1 white until a game sets pictures)
         setOverlayPictures(1, 1, {255, 255, 255, 255});
     // Reflex / Frame Generation pacing: the CPU starts building this frame.
@@ -2642,7 +3212,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
-        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), 0.0f, 0.0f, 0.0f};
+        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), 0.0f};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
@@ -2690,14 +3260,21 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
 
     // --- Record ---
+    // The frame goes to the GPU as several command lists, in this order: the
+    // pre-pass list (dynamic-mesh copies), one list per shadow cascade, the
+    // reflection probe's, then the main list (scene, post, HUD). The cascades
+    // and the probe are recorded on worker threads while this thread records
+    // the main list; `cl` is the list this thread is recording.
+    const auto recordStart = std::chrono::steady_clock::now();
     check(frame.allocator->Reset(), "Resetting the frame allocator");
-    ID3D12GraphicsCommandList* cl = m_commandList.Get();
-    check(cl->Reset(frame.allocator.Get(), nullptr), "Resetting the frame command list");
+    for (ComPtr<ID3D12CommandAllocator>& a : frame.recordAllocators)
+        check(a->Reset(), "Resetting a frame allocator");
+    ID3D12GraphicsCommandList* const mainList = m_commandList.Get();
+    ID3D12GraphicsCommandList* const preList = m_recordLists[kRecordPre].Get();
+    check(mainList->Reset(frame.allocator.Get(), nullptr), "Resetting the frame command list");
+    check(preList->Reset(frame.recordAllocators[kRecordPre].Get(), nullptr), "Resetting the pre-pass command list");
+    ID3D12GraphicsCommandList* cl = preList;
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
-    cl->SetDescriptorHeaps(1, heaps);
-    cl->SetGraphicsRootSignature(m_rootSignature.Get());
-    cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
-    cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     // --- What to draw: per pass, the visible draws grouped into instanced batches ---
     m_records.clear();
@@ -2866,7 +3443,6 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (!bonePalette.empty())
         std::memcpy(frame.bonesPtr, bonePalette.data(), bonePalette.size() * sizeof(glm::vec4));
     bonePalette.clear();
-    cl->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
     // The clustered light grid (always bound, like the bones).
     const size_t gridBytes = std::max<size_t>(m_lightGrid.rows.size(), 4) * sizeof(glm::uvec4);
     if (gridBytes > frame.lightGridBytes) {
@@ -2885,21 +3461,33 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     if (!m_lightGrid.rows.empty())
         std::memcpy(frame.lightGridPtr, m_lightGrid.rows.data(), m_lightGrid.rows.size() * sizeof(glm::uvec4));
-    cl->SetGraphicsRootShaderResourceView(4, frame.lightGrid->GetGPUVirtualAddress());
+
+    // What every list starts with (nothing carries over from one command list to the next).
+    auto bindFrame = [&](ID3D12GraphicsCommandList* l) {
+        l->SetDescriptorHeaps(1, heaps);
+        l->SetGraphicsRootSignature(m_rootSignature.Get());
+        l->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
+        l->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
+        l->SetGraphicsRootShaderResourceView(4, frame.lightGrid->GetGPUVirtualAddress());
+        l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    };
+    bindFrame(preList);
+    bindFrame(mainList);
 
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation = frame.instances->GetGPUVirtualAddress();
     instanceView.SizeInBytes = UINT(frame.instanceBytes);
     instanceView.StrideInBytes = sizeof(InstanceRecord);
 
-    auto passConstants = [&](uint32_t index) {
+    auto passConstants = [&](ID3D12GraphicsCommandList* cl, uint32_t index) {
         DrawConstants dc{};
         dc.index = index;
         cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
         cl->IASetVertexBuffers(1, 1, &instanceView);
     };
-    // Draws batches [begin, end); the skinned ones (after the rest) with the skinned pipeline.
-    auto drawBatches = [&](size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
+    // Draws batches [begin, end) into list `cl` (any thread: only reads the
+    // batches); the skinned ones (after the rest) with the skinned pipeline.
+    auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
         bool skinning = false;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
@@ -2927,15 +3515,22 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
     };
 
-    // GPU timestamps: one after each pass (named for the pass it ends).
-    auto stamp = [&](const char* name) {
+    // GPU timestamps: one after each pass (named for the pass it ends). Slots
+    // are numbered in GPU order, so a side list's stamps are reserved here, on
+    // this thread, and written by whoever records that list.
+    constexpr uint32_t kNoStamp = ~0u;
+    auto reserveStamp = [&](const char* name) -> uint32_t {
         uint32_t& n = m_timestampCount[m_frameIndex];
         if (!m_timestamps || n >= kMaxTimestamps)
-            return;
-        cl->EndQuery(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps + n);
+            return kNoStamp;
         m_timestampNames[m_frameIndex][n] = name;
-        ++n;
+        return n++;
     };
+    auto stampAt = [&](ID3D12GraphicsCommandList* l, uint32_t slot) {
+        if (slot != kNoStamp)
+            l->EndQuery(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps + slot);
+    };
+    auto stamp = [&](const char* name) { stampAt(cl, reserveStamp(name)); };
     stamp("start");
 
     // Dynamic meshes changed since last frame: into video memory, once, before any pass reads them.
@@ -2964,31 +3559,37 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     drawCloudShadow(cl);
     if (m_cloudShadowDrawn && m_cloudsDrawn)
         stamp("cloud shadows");
-    // 1) Shadows.
+    // 1) Shadows: each cascade on its own list (recorded on a worker).
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    {
+    const uint32_t shadowStamp = reserveStamp("shadows");
+    const uint32_t probeStamp = probeFaces.empty() ? kNoStamp : reserveStamp("reflection probe");
+    check(preList->Close(), "Closing the pre-pass command list");
+    auto recordCascade = [&](uint32_t c) {
+        ID3D12GraphicsCommandList* l = m_recordLists[kRecordCascade0 + c].Get();
+        check(l->Reset(frame.recordAllocators[kRecordCascade0 + c].Get(), nullptr), "Resetting a shadow command list");
+        bindFrame(l);
         const D3D12_VIEWPORT vp{0.0f, 0.0f, float(shadowSize), float(shadowSize), 0.0f, 1.0f};
         const D3D12_RECT sc{0, 0, LONG(shadowSize), LONG(shadowSize)};
-        cl->RSSetViewports(1, &vp);
-        cl->RSSetScissorRects(1, &sc);
-        cl->SetPipelineState(m_shadowPso.Get());
-        cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_SHADOW));
-        for (uint32_t c = 0; c < kCascades; ++c) {
-            const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHandle(DSV_SHADOW0 + c);
-            cl->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-            if (!shadowsEnabled)
-                continue;
-            cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            cl->SetPipelineState(m_shadowPso.Get());
-            passConstants(c);
-            drawBatches(cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
+        l->RSSetViewports(1, &vp);
+        l->RSSetScissorRects(1, &sc);
+        l->SetGraphicsRootDescriptorTable(2, tableGpu(T_SHADOW));
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHandle(DSV_SHADOW0 + c);
+        l->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        if (shadowsEnabled) {
+            l->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+            l->SetPipelineState(m_shadowPso.Get());
+            passConstants(l, c);
+            drawBatches(l, cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
         }
-    }
-    transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    stamp("shadows");
+        check(l->Close(), "Closing a shadow command list");
+    };
 
-    // 1b) Scene probe faces (reflections): sky, the scene, then the face's mips.
-    if (!probeFaces.empty()) {
+    // 1b) Scene probe faces (reflections): sky, the scene, then the face's mips. Its own list, after the cascades.
+    auto recordProbe = [&] {
+        ID3D12GraphicsCommandList* pl = m_recordLists[kRecordProbe].Get();
+        check(pl->Reset(frame.recordAllocators[kRecordProbe].Get(), nullptr), "Resetting the probe command list");
+        bindFrame(pl);
+        stampAt(pl, shadowStamp); // the cascades end here
         auto probeBarrier = [&](uint32_t face, uint32_t mip, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
             D3D12_RESOURCE_BARRIER b{};
             b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2996,29 +3597,29 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             b.Transition.Subresource = mip + face * uint32_t(kProbeMips);
             b.Transition.StateBefore = from;
             b.Transition.StateAfter = to;
-            cl->ResourceBarrier(1, &b);
+            pl->ResourceBarrier(1, &b);
         };
         const glm::mat4 probeProj = reversedInfiniteProjection(probeProjection(), 0.3f);
-        transition(cl, m_probeDepth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        transition(pl, m_probeDepth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         for (size_t k = 0; k < probeFaces.size(); ++k) {
             const uint32_t f = uint32_t(probeFaces[k]);
             for (uint32_t m = 0; m < uint32_t(kProbeMips); ++m)
                 probeBarrier(f, m, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
             const D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtvHandle(RTV_PROBE0 + f * kProbeMips);
-            cl->ClearDepthStencilView(m_probeDepth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
+            pl->ClearDepthStencilView(m_probeDepth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
             const D3D12_VIEWPORT vp{0.0f, 0.0f, float(kProbeSize), float(kProbeSize), 0.0f, 1.0f};
             const D3D12_RECT sc{0, 0, LONG(kProbeSize), LONG(kProbeSize)};
-            cl->RSSetViewports(1, &vp);
-            cl->RSSetScissorRects(1, &sc);
-            cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
+            pl->RSSetViewports(1, &vp);
+            pl->RSSetScissorRects(1, &sc);
+            pl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
             // The sky.
-            cl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-            cl->SetPipelineState(m_probeSkyPso.Get());
+            pl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+            pl->SetPipelineState(m_probeSkyPso.Get());
             DrawConstants dc{};
             dc.params = glm::vec4(kProbeFaces[f].forward, 0.0f);
             dc.rotationRows[0] = glm::vec4(kProbeFaces[f].up, 0.0f);
-            cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
-            cl->DrawInstanced(3, 1, 0, 0);
+            pl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+            pl->DrawInstanced(3, 1, 0, 0);
             // The scene: the face's view-projection (camera-relative), row by row, in the draw constants.
             const glm::mat4 vpm = probeProj * probeView(int(f));
             glm::vec4 rows[4];
@@ -3029,29 +3630,51 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             dc.rotationRows[0] = rows[1];
             dc.rotationRows[1] = rows[2];
             dc.rotationRows[2] = rows[3];
-            cl->OMSetRenderTargets(1, &rtv, FALSE, &m_probeDepth.rtv);
-            cl->SetPipelineState(m_probePso.Get());
-            cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
-            cl->IASetVertexBuffers(1, 1, &instanceView);
-            drawBatches(k == 0 ? probeBegin : probeEnds[k - 1], probeEnds[k], nullptr);
+            pl->OMSetRenderTargets(1, &rtv, FALSE, &m_probeDepth.rtv);
+            pl->SetPipelineState(m_probePso.Get());
+            pl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+            pl->IASetVertexBuffers(1, 1, &instanceView);
+            drawBatches(pl, k == 0 ? probeBegin : probeEnds[k - 1], probeEnds[k], nullptr);
             // Mips: each level from the one above.
-            cl->SetPipelineState(m_probeDownPso.Get());
+            pl->SetPipelineState(m_probeDownPso.Get());
             for (uint32_t m = 1; m < uint32_t(kProbeMips); ++m) {
                 probeBarrier(f, m - 1, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 const uint32_t size = uint32_t(kProbeSize) >> m;
                 const D3D12_VIEWPORT mvp{0.0f, 0.0f, float(size), float(size), 0.0f, 1.0f};
                 const D3D12_RECT msc{0, 0, LONG(size), LONG(size)};
-                cl->RSSetViewports(1, &mvp);
-                cl->RSSetScissorRects(1, &msc);
+                pl->RSSetViewports(1, &mvp);
+                pl->RSSetScissorRects(1, &msc);
                 const D3D12_CPU_DESCRIPTOR_HANDLE mrtv = rtvHandle(RTV_PROBE0 + f * kProbeMips + m);
-                cl->OMSetRenderTargets(1, &mrtv, FALSE, nullptr);
-                cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_PROBE_DOWN + f * (kProbeMips - 1) + m - 1));
-                cl->DrawInstanced(3, 1, 0, 0);
+                pl->OMSetRenderTargets(1, &mrtv, FALSE, nullptr);
+                pl->SetGraphicsRootDescriptorTable(2, tableGpu(T_PROBE_DOWN + f * (kProbeMips - 1) + m - 1));
+                pl->DrawInstanced(3, 1, 0, 0);
             }
             probeBarrier(f, uint32_t(kProbeMips) - 1, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
-        stamp("reflection probe");
+
+        stampAt(pl, probeStamp);
+        check(pl->Close(), "Closing the probe command list");
+    };
+
+    redline::TaskGroup sideLists;
+    for (uint32_t c = 0; c < kCascades; ++c) {
+        if (m_parallelRecording)
+            sideLists.run([&recordCascade, c] { recordCascade(c); });
+        else
+            recordCascade(c);
     }
+    if (!probeFaces.empty()) {
+        if (m_parallelRecording)
+            sideLists.run(recordProbe);
+        else
+            recordProbe();
+    }
+
+    // The main list, from here on. Its first commands run after the side lists'.
+    cl = mainList;
+    if (probeFaces.empty())
+        stampAt(cl, shadowStamp);
+    transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     // 2) Scene. Virtual geometry G2 first: the GPU culls the clusters of the
     // big static meshes (pass 1 against last frame's depth pyramid).
@@ -3104,7 +3727,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             cl->Dispatch((j.mesh->clusterCount + 63) / 64, 1, 1);
         }
     };
+    m_computeRecorded = false;
     if (gpuCull) {
+        // On the compute queue when there is one (async compute: it overlaps
+        // the shadow cascades on the GPU), else here in the main list. Pass 1
+        // only reads the clusters and last frame's pyramid (no textures), so
+        // everything it touches is a buffer the compute queue may use.
+        ID3D12GraphicsCommandList* const graphicsList = cl;
+        if (m_computeQueue) {
+            check(frame.computeAllocator->Reset(), "Resetting the compute allocator");
+            check(m_computeList->Reset(frame.computeAllocator.Get(), nullptr), "Resetting the compute command list");
+            m_computeList->SetDescriptorHeaps(1, heaps);
+            cl = m_computeList.Get(); // (the cull helpers record into `cl`)
+        }
         cullSetup();
         const uint32_t counters = kCullStatSlots + 3 * uint32_t(m_cullJobs.size());
         uint32_t c[20] = {counters};
@@ -3115,7 +3750,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         dispatchJobs(m_cullEarlyPso.Get());
         bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
         bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
-        stamp("cluster cull");
+        if (m_computeQueue) {
+            check(m_computeList->Close(), "Closing the compute command list");
+            m_computeRecorded = true;
+            cl = graphicsList;
+        } else {
+            stamp("cluster cull");
+        }
     }
     // The kept clusters' draws: countBase 0 = pass 1, m_cullJobs.size() = pass 2.
     auto drawCulledClusters = [&](uint32_t countBase) {
@@ -3149,8 +3790,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->RSSetScissorRects(1, &sc);
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
-        passConstants(0);
-        drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
+        passConstants(cl, 0);
+        drawBatches(cl, sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
         if (gpuCull) {
             // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
             drawCulledClusters(0);
@@ -3186,7 +3827,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(glassBegin, probeBegin, nullptr);
+            drawBatches(cl, glassBegin, probeBegin, nullptr);
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -3360,24 +4001,43 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     } else {
         resetExposure = true;
     }
+    // Local exposure: the scene's brightness at 1/16 size, blurred across then
+    // down (edge-aware in r, plain in g); TonemapPS reads it (tSrc3).
+    const bool local = localExposure || showLocalExposure;
+    if (local) {
+        drawFullscreen(cl, m_localLumPso.Get(), m_localLum[0], T_LOCAL_LUM);
+        transition(cl, m_localLum[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float across[4] = {1.0f / float(m_localLum[0].width), 0.0f, 0.0f, 0.0f};
+        drawFullscreen(cl, m_localBlurPso.Get(), m_localLum[1], T_LOCAL_BLUR0, 0, across);
+        transition(cl, m_localLum[1], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float down[4] = {0.0f, 1.0f / float(m_localLum[0].height), 0.0f, 0.0f};
+        drawFullscreen(cl, m_localBlurPso.Get(), m_localLum[0], T_LOCAL_BLUR1, 0, down);
+        stamp("local exposure");
+    }
+    transition(cl, m_localLum[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
     // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
     const ScreenEffects& fx = screenEffects;
     const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
     const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
-                              fx.tintAmount, fx.time, 0.0f, 0.0f, 0.0f};
+                              fx.tintAmount, fx.time,
+                              // Local exposure: highlight contrast (0 = off), shadow contrast, middle grey (log2)
+                              // when auto exposure is off. gMeshOrigin: blurred blend, detail strength, dev heat map.
+                              local ? std::max(localHighlightContrast, 0.01f) : 0.0f, localShadowContrast,
+                              std::log2(std::max(env.exposureKey, 1e-4f) / std::max(env.exposure * display.brightness, 1e-4f))};
+    const glm::vec3 localMore(localBlurredBlend, localDetailStrength, showLocalExposure ? 1.0f : 0.0f);
     if (upscale) { // tone map at the render size, then upscale + sharpen into the window
-        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows, &localMore);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         const float up[4] = {upscaleSharpness, 0.0f, 0.0f, 0.0f};
         drawFullscreen(cl, m_upscalePso.Get(), back, T_FXAA, 0, up);
     } else if (antiAliasing && !m_taa.active) { // temporal AA replaces FXAA
-        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows, &localMore);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_fxaaPso.Get(), back, T_FXAA);
     } else {
-        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
+        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows, &localMore); // same format as the LDR target
     }
     stamp("tonemap+AA");
     // A photo asked for: copy the finished world (no HUD yet) into a buffer the CPU can read.
@@ -3445,8 +4105,38 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
     check(cl->Close(), "Closing the frame command list");
+    sideLists.wait(); // (rethrows a worker's failure here, on the main thread)
+    m_recordMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - recordStart).count();
 
     // --- Submit: new meshes first, then the frame ---
+    // Streamed meshes go on the copy queue. The streamer only hands over
+    // ones whose copy has landed; anything else drawn this frame (a caller
+    // that doesn't check) makes the graphics queue wait for its copy on the
+    // GPU, never showing a half-copied buffer.
+    if (m_copyFence) {
+        flushPrepared();
+        const uint64_t copied = copyCompleted();
+        uint64_t need = 0;
+        auto note = [&](const Mesh* mesh) {
+            if (mesh && mesh->gpu()) {
+                const uint64_t v = static_cast<const D3D12Mesh*>(mesh->gpu())->copyValue;
+                if (v > copied)
+                    need = std::max(need, v);
+            }
+        };
+        for (const Mesh* mesh : meshes)
+            note(mesh);
+        for (const MeshInstance& inst : instances) {
+            note(inst.mesh);
+            note(inst.shadowMesh);
+        }
+        for (const Mesh* mesh : coarseMeshes)
+            note(mesh);
+        if (need > 0) {
+            m_queue->Wait(m_copyFence.Get(), need);
+            ++m_copyWaits;
+        }
+    }
     if (m_uploadListOpen) {
         check(m_uploadList->Close(), "Closing the upload list");
         ID3D12CommandList* uploads[] = {m_uploadList.Get()};
@@ -3454,8 +4144,34 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_uploadListOpen = false;
         m_pendingUploadBytes = 0;
     }
-    ID3D12CommandList* lists[] = {cl};
-    m_queue->ExecuteCommandLists(1, lists);
+    ID3D12CommandList* lists[kRecordLists + 1];
+    UINT listCount = 0;
+    lists[listCount++] = preList;
+    for (uint32_t c = 0; c < kCascades; ++c)
+        lists[listCount++] = m_recordLists[kRecordCascade0 + c].Get();
+    if (!probeFaces.empty())
+        lists[listCount++] = m_recordLists[kRecordProbe].Get();
+    if (m_computeRecorded) {
+        // Async compute: the compute queue starts once the graphics queue has
+        // done everything before this frame (last frame's depth pyramid, this
+        // frame's uploads, the wait for streamed copies) and runs beside the
+        // shadow lists; the main list waits for it.
+        check(m_queue->Signal(m_gfxSyncFence.Get(), ++m_gfxSyncSignaled), "Signalling the graphics sync fence");
+        // (The graphics queue's wait for streamed copies, above, comes before this signal: so it covers those.)
+        check(m_computeQueue->Wait(m_gfxSyncFence.Get(), m_gfxSyncSignaled), "Compute queue waiting for graphics");
+        ID3D12CommandList* compute[] = {m_computeList.Get()};
+        m_computeQueue->ExecuteCommandLists(1, compute);
+        check(m_computeQueue->Signal(m_computeFence.Get(), ++m_computeSignaled), "Signalling the compute fence");
+        m_queue->ExecuteCommandLists(listCount, lists);
+        check(m_queue->Wait(m_computeFence.Get(), m_computeSignaled), "Graphics queue waiting for compute");
+        ID3D12CommandList* rest[] = {mainList};
+        m_queue->ExecuteCommandLists(1, rest);
+        m_lastListCount = listCount + 2;
+    } else {
+        lists[listCount++] = mainList;
+        m_queue->ExecuteCommandLists(listCount, lists);
+        m_lastListCount = listCount;
+    }
     streamline::renderEnd();
 
     if (m_window)
@@ -3528,6 +4244,18 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
         }
     }
+    if (m_memory) {
+        const d3d12::GpuMemoryStats ms = m_memory->stats();
+        m_stats.streamHeapMB = float(ms.heapMB);
+        m_stats.streamUsedMB = float(ms.usedMB);
+        m_stats.stagingMB = float(ms.stagingMB);
+        m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
+        m_stats.copyWaits = m_copyWaits;
+    }
+    m_stats.recordMs = m_recordMs;
+    m_stats.commandLists = m_lastListCount;
+    m_stats.parallelRecording = m_parallelRecording && parallelWorkers() > 0;
+    m_stats.asyncCompute = m_computeRecorded;
 }
 
 // ---------------------------------------------------------------------------
@@ -3631,6 +4359,9 @@ HRESULT D3D12Renderer::createPipeline(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& 
     }
     if (m_pipelineLibrary)
         cache::count("d3d12-pipelines", false);
+    // A pipeline the cache didn't have can take a few hundred ms: keep the window answering between them.
+    if (m_window)
+        m_window->keepAnswering();
     const HRESULT hr = m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso));
     if (SUCCEEDED(hr)) {
         m_pipelinesMade.emplace_back(id, pso);

@@ -1,0 +1,52 @@
+# Salsa del Puente Levadizo: written by tools/music/songs/pachanga/salsa_puente.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Salsa del Puente Levadizo"
+artist = "Orquesta Aguacero"
+station = "pachanga"
+energy = 3
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -15.0
+
+[track."Percussion"]
+program = "@vcsl_latin"
+gain = -1.0
+room = 0.18
+width = 1.4
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/01-kit-sticks.sfz"
+cc = { 4 = 0 }
+gain = -8.0
+room = 0.15
+
+[track."Bass"]
+program = "@vsco_contrabass_pizz"
+gain = -2.0
+room = 0.05
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -3.0
+pan = -0.25
+room = 0.2
+
+[track."Trumpets"]
+program = "@vsco_trumpet_stac"
+gain = -3.0
+pan = 0.3
+room = 0.3
+
+[track."Trombones"]
+program = "@vsco_trombone_stac"
+gain = -6.0
+pan = -0.35
+room = 0.3
+
+[track."Flute"]
+program = "@vsco_flute"
+gain = -6.0
+pan = 0.1
+room = 0.3

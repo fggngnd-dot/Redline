@@ -78,13 +78,13 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w spare
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
     float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
-    float4 gCloudGlow;       // rgb the city's light on the cloud base at night
+    float4 gCloudGlow;       // rgb the city's light on the cloud base at night, a cirrus amount
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
@@ -242,6 +242,26 @@ float3 skyScatter(float c)
     float pR = 0.0596831 * (1.0 + c * c);
     float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
     return tauR * pR + tauM * pM;
+}
+
+// PBR range check (Renderer::debugView 1, like Unity's albedo validator and
+// Unreal's "PBR material check"): paints each surface by whether its base
+// colour is something a real material can have. Linear albedo luminance:
+//   < 0.012 (sRGB 30)        red: darker than charcoal, no real surface
+//   0.012 .. 0.032 (30..50)  yellow: only fresh tyres, coal, black paint
+//   > 0.90 (sRGB 243)        blue: brighter than fresh snow
+//   metal darker than 0.49   magenta: no real metal reflects that little
+// anything else shows as its own luminance in grey, so painted, dirty and
+// weathered surfaces read at a glance (concrete ~0.25, asphalt ~0.05).
+float3 pbrRangeColor(float3 albedo, float metal)
+{
+    float y = dot(albedo, float3(0.2126, 0.7152, 0.0722));
+    if (metal > 0.5)
+        return max(max(albedo.r, albedo.g), albedo.b) < 0.491 ? float3(1.0, 0.0, 1.0) : float3(0.75, 0.75, 0.8) * y;
+    if (y < 0.0122) return float3(1.0, 0.0, 0.0);
+    if (y < 0.0319) return float3(1.0, 0.85, 0.0);
+    if (y > 0.896) return float3(0.0, 0.35, 1.0);
+    return float3(y, y, y);
 }
 
 float3 skyColor(float3 dir)
@@ -603,18 +623,50 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel, bool flat
 }
 
 // Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
-float3 toneMapAndGrade(float3 c)
+// Film-style tone curve (Unreal 5.9 study U6; the AgX idea, Sobotka 2022):
+// before the curve, the colour is pulled a little toward the other primaries
+// ("inset"), the curve is applied per channel, then the inset is undone
+// ("outset"). Greys come out exactly as before (the matrices keep neutral
+// axis), but very bright saturated light (neon, sodium, tail lights, the sun
+// in a sunset) now runs to white the way film and the eye see it instead of
+// clipping to a flat, hue-skewed yellow / cyan / magenta. `film` 0 = the
+// plain per-channel curve, 1 = full. Matrices: the published AgX Rec.709
+// inset and its inverse (Wrensch 2023 "Minimal AgX").
+float3 filmCurve(float3 c, float4 curve, float film)
+{
+    const float3x3 inset = float3x3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                                    0.0784335999999992, 0.878468636469772, 0.0784336,
+                                    0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const float3x3 outset = float3x3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                                     -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                                     -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = max(c, 0.0);
+    c = lerp(c, mul(c, inset), film);
+    float a = curve.x, ad = curve.x * curve.y;
+    c = pow(c, a) / (pow(c, ad) * curve.z + curve.w);
+    c = lerp(c, mul(c, outset), film);
+    return saturate(c);
+}
+
+// The whole look, linear in, linear display-referred out (0..1 at the curve's
+// white): white balance, the film curve (ColorGrade::curve() for any white
+// point, so an HDR output can pass its own), saturation, tints, S-curve.
+float3 grade(float3 c, float4 curve)
 {
     c = max(c * gGradeBalance.rgb, 0.0); // white balance, before the curve like a camera
-    float a = gGradeCurve.x, ad = gGradeCurve.x * gGradeCurve.y;
-    c = saturate(pow(c, a) / (pow(c, ad) * gGradeCurve.z + gGradeCurve.w));
+    c = filmCurve(c, curve, gUpscale.z);
     float l = dot(c, float3(0.2126, 0.7152, 0.0722));
     c = lerp(l.xxx, c, gGradeBalance.w);
     c *= 1.0 + (gGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
     c *= 1.0 + (gGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = saturate(c);
     c = c * c * (3.0 - 2.0 * c) * gGradeShadows.w + c * (1.0 - gGradeShadows.w); // gentle S-curve
-    return pow(c, 1.0 / 2.2);
+    return c;
+}
+
+float3 toneMapAndGrade(float3 c)
+{
+    return pow(grade(c, gGradeCurve), 1.0 / 2.2);
 }
 
 float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
@@ -1026,13 +1078,14 @@ LitVSOut LitVS(VSIn i)
             float3 right = normalize(cross(float3(0.0, 1.0, 0.0), toCam) + float3(1e-4, 0.0, 0.0));
             float3 up = cross(toCam, right);
             float size = 0.016 + 0.012 * frac(ph) + d * 0.0016; // clumped flakes (2-3 cm, blurred by their fall), never under ~2 pixels
+            size *= smoothstep(0.5, 1.8, d); // none right on the lens (a flake an inch away fills the screen)
             o.rel = p + (right * i.uv.x + up * (i.uv.y * 2.0 - 1.0)) * size;
             uvOut = float2(i.uv.x, i.uv.y * 2.0 - 1.0 + 10.0); // y > 5 tells the pixel shader it's a flake
         } else {
             float3 dir = normalize(vel);
             float3 side = cross(dir, toCam);
             side = length(side) > 1e-4 ? normalize(side) : float3(1.0, 0.0, 0.0);
-            o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * i.uv.x;
+            o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * smoothstep(0.4, 1.4, d) * i.uv.x;
         }
         o.nrm = toCam;
         if (i.col.r >= gWind.z || (boxScale > 1.0 && (!flake || d < 16.0)))
@@ -2342,8 +2395,10 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_PAINT) {
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
-        float3 tint = any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        bool second = i.uv.x > 1.5;
+        float3 tint = !second && any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = second ? 0.0 : ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;
@@ -2947,6 +3002,14 @@ LitOut LitPS(LitVSOut i)
     float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
     color = lerp(color, skyColor(-V) * 0.95, fog3);
 
+#ifndef PROBE
+    // PBR range check: opaque surfaces become flat colours (no light or fog).
+    // Glass, water, lamps, signs, neon and the like keep their lit look: they
+    // are judged by eye. Car paint is a clear coat over coloured paint, so it
+    // is checked as paint, not as bare metal.
+    if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
+        color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
+#endif
     LitOut o;
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
@@ -2976,11 +3039,14 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
     float3 B = cross(N, T);
-    float n0 = hash12(pixel + frac(gTime * 3.7) * 311.0);
-    float n1 = hash12(pixel.yx * 1.37 + frac(gTime * 2.3) * 191.0);
+    // Interleaved gradient noise, shifted every frame: neighbours take well spread rays, so TAA
+    // settles smooth (white noise left grain on bright surfaces).
+    float n0 = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))) + frac(gTime * 37.31) * 0.618034 + frac(gTime * 3.7));
+    float n1 = frac(52.9829189 * frac(dot(pixel.yx + 19.0, float2(0.06711056, 0.00583715))) + frac(gTime * 23.17) * 0.754878 + frac(gTime * 2.3));
     float reach = min(2.0 + dist * 0.05, 7.0);
     float3 start = rel + N * (0.03 + dist * 0.002);
     float3 gathered = 0.0;
+    float cap = 4.0 * max(dot(hemi, 0.3333), 0.02);
     [loop] for (int r = 0; r < 4; ++r) {
         float u = frac(n0 + r * 0.25), v = frac(n1 + r * 0.618);
         float rr = sqrt(u), a = v * 6.2831853;
@@ -2996,7 +3062,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             if (dd <= 0.0) continue;
             float behind = c.w - gNearPlane / dd;
             if (behind > 0.05 && behind < 1.5) {
-                gathered += tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                // Squash very bright hits: lone bright dots that TAA can't average away.
+                float3 hit = tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                gathered += hit / (1.0 + max(hit.r, max(hit.g, hit.b)) / cap);
                 break;
             }
         }
@@ -3412,6 +3480,73 @@ float4 ExposurePS(FullscreenOut i) : SV_Target
     return float4(base * exp2(ev), avg, 0.0, 1.0);
 }
 
+// Local exposure, 1: log2 brightness of 16 x 16 pixel blocks (16 bilinear
+// taps each: a geometric mean). Written to r and g: r becomes the
+// edge-aware base, g the plain blur. t0 = HDR scene. See the OpenGL
+// kLocalLumFragment.
+float4 LocalLumPS(FullscreenOut i) : SV_Target
+{
+    float w, h;
+    tSrc0.GetDimensions(w, h);
+    float2 texel = 1.0 / float2(w, h);
+    float sum = 0.0;
+    [unroll] for (int y = 0; y < 4; ++y)
+        [unroll] for (int x = 0; x < 4; ++x) {
+            float3 c = tSrc0.SampleLevel(sLinear, i.uv + (float2(x, y) * 4.0 - 6.0) * texel, 0).rgb;
+            sum += log2(clamp(luminance(c), 1e-4, 6.0e4));
+        }
+    return float4(sum / 16.0, sum / 16.0, 0.0, 1.0);
+}
+
+// Local exposure, 2 and 3: a separable blur along gDrawParams.xy (one texel
+// in uv), across then down. r edge-aware (bilateral: a neighbour more than
+// about a stop away counts for little), g a plain Gaussian. t0 = the last
+// step's image. See the OpenGL kLocalBlurFragment.
+float4 LocalBlurPS(FullscreenOut i) : SV_Target
+{
+    float2 c = tSrc0.SampleLevel(sLinear, i.uv, 0).rg;
+    float sumR = c.r, wR = 1.0, sumG = c.g, wG = 1.0;
+    [unroll] for (int k = 1; k <= 7; ++k) {
+        float g = exp(-float(k * k) / (2.0 * 3.2 * 3.2));
+        [unroll] for (int s = -1; s <= 1; s += 2) {
+            float2 n = tSrc0.SampleLevel(sLinear, i.uv + gDrawParams.xy * float(k * s), 0).rg;
+            float d = n.r - c.r;
+            float wb = g * exp(-d * d / (2.0 * 0.9 * 0.9));
+            sumR += n.r * wb;
+            wR += wb;
+            sumG += n.g * g;
+            wG += g;
+        }
+    }
+    return float4(sumR / wR, sumG / wG, 0.0, 1.0);
+}
+
+// The local base brightness at uv: the four nearest low-res texels of tSrc3,
+// weighted by how close each is to this pixel's own brightness (a joint
+// bilateral upsample: no glow across a roofline). blend: 0 edge-aware .. 1 plain blur.
+float localBase(float2 uv, float here, float blend)
+{
+    float w, h;
+    tSrc3.GetDimensions(w, h);
+    float2 size = float2(w, h);
+    float2 p = uv * size - 0.5;
+    float2 f = frac(p);
+    int2 i0 = int2(floor(p));
+    float sum = 0.0, wsum = 0.0;
+    [unroll] for (int y = 0; y < 2; ++y)
+        [unroll] for (int x = 0; x < 2; ++x) {
+            int2 q = clamp(i0 + int2(x, y), int2(0, 0), int2(size) - 1);
+            float2 t = tSrc3.Load(int3(q, 0)).rg;
+            float b = lerp(t.r, t.g, blend);
+            float wb = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+            float d = b - here;
+            float wt = wb * (exp(-d * d / (2.0 * 1.2 * 1.2)) + 0.02);
+            sum += b * wt;
+            wsum += wt;
+        }
+    return sum / max(wsum, 1e-5);
+}
+
 float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
@@ -3455,7 +3590,22 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
                 c += lensDirtAndGhosts(i.uv, bloom);
         }
     }
+    // Local exposure (Renderer::localExposure): gMeshRot2.y highlight contrast
+    // (0 = off), .z shadow contrast, .w middle grey (log2) without auto
+    // exposure; gMeshOrigin x blurred blend, y detail strength, z heat map.
+    float localStops = 0.0;
+    if (gMeshRot2.y > 0.0) {
+        float mid = gGradeHighlights.w > 0.0 ? tSrc2.Load(int3(0, 0, 0)).g : gMeshRot2.w;
+        float here = log2(clamp(luminance(c), 1e-4, 6.0e4));
+        float base = localBase(i.uv, here, gMeshOrigin.x);
+        float e = base - mid;
+        float k = e > 0.0 ? gMeshRot2.y : gMeshRot2.z;
+        localStops = clamp(e * (k - 1.0), -3.0, 3.0) + (here - base) * (gMeshOrigin.y - 1.0);
+        c *= exp2(localStops);
+    }
     c *= gGradeHighlights.w > 0.0 ? tSrc2.Load(int3(0, 0, 0)).r : gExposure;
+    if (gMeshOrigin.z > 0.0) // dev view: blue = lifted, red = pulled down, grey = left alone
+        c = lerp(float3(0.18, 0.18, 0.18), localStops > 0.0 ? float3(0.1, 0.35, 1.0) : float3(1.0, 0.25, 0.1), min(abs(localStops), 1.0));
     // A gentle vignette, like a real camera lens.
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;
@@ -3636,7 +3786,9 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     float motion = length((prevUv - i.uv) * gScreenSize);
     float keep = lerp(0.9, 0.8, saturate(motion / 8.0));
     float3 result = lerp(taaSquash(current), taaRgb(history), keep);
-    result = clamp(result + 0.25 * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
+    // Give back only detail the history agrees with: per-frame noise (bounce rays) would stay as grain.
+    float agree = 1.0 - smoothstep(0.015, 0.06, length(taaSquash(current) - taaRgb(history)));
+    result = clamp(result + 0.25 * agree * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
     return float4(taaUnsquash(result), 1.0);
 }
 

@@ -30,6 +30,7 @@
 #include "../Random.h"
 #include "../ShyTown.h"
 #include "../body/Consumables.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -180,14 +181,24 @@ bool CityServices::vendorOut(VendorKind kind, float hour, int weekday, float tem
     }
 }
 
-std::vector<CityServices::VendorItem> CityServices::vendorMenu(VendorKind kind)
+bool CityServices::vendorInYear(VendorKind kind, int year)
+{
+    switch (kind) {
+    case VendorKind::HotDog: return true;                    // (a cart at lunch is as old as the frankfurter)
+    case VendorKind::IceCream: return era::since(year, 1956); // the soft-serve truck with a tune
+    case VendorKind::StreetWiser: return era::since(year, 1992);
+    default: return era::since(year, 1990);                  // paletas, elotes and tamales, this far from the border
+    }
+}
+
+std::vector<CityServices::VendorItem> CityServices::vendorMenu(VendorKind kind, int year)
 {
     using body::ItemId;
-    auto row = [](ItemId id, const char* label) {
+    auto row = [year](ItemId id, const char* label) {
         VendorItem v;
         v.item = int(id);
         v.label = label;
-        v.price = body::itemInfo(id).price;
+        v.price = era::price(body::itemInfo(id).price, year);
         return v;
     };
     switch (kind) {
@@ -224,7 +235,7 @@ void CityServices::vendorDirector(const World& w, const CityInput& in, TrafficSy
         m_vendorCooldown[k] -= 1.0f; // (once a second)
         const VendorKind kind = VendorKind(k);
         if (total >= kMaxVendors || out[k] > 0 || m_vendorCooldown[k] > 0.0f ||
-            !vendorOut(kind, m_hour, weekday(m_clock), in.temperature, in.rain))
+            !vendorInYear(kind, w.settings().year) || !vendorOut(kind, m_hour, weekday(m_clock), in.temperature, in.rain))
             continue;
         m_vendorCooldown[k] = 30.0f;
         // Is this a street they work, today? (Not every block has its paletero.)
@@ -455,6 +466,7 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
     }
     Pedestrian* p = people.find(c.people.front());
     Crew::Job& j = c.jobs.front();
+    c.cartInHand = false; // (until they're pushing it again, below)
     if (!working(p)) {
         c.selling = false; // (running, or down: the line breaks up)
         return;
@@ -463,10 +475,15 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
     const glm::vec2 pos = flat(p->position);
     const bool pushing = hasCart(c.vendor) && c.vendor != VendorKind::TamaleMan;
     // The cart (or cooler) goes ahead of whoever's pushing it.
+    // It goes the way they're walking: their body turns a beat behind their feet (a sidestep, a
+    // shove from the crowd, the turn at a corner), and the cart mustn't swing out sideways or
+    // end up behind them while it does.
     auto pushCart = [&](float reach) {
-        const glm::vec2 f = forwardOf(p->yaw);
-        c.cartAt = pos + f * reach;
-        c.cartYaw = p->yaw;
+        const glm::vec2 v = p->velocity;
+        const float yaw = glm::length(v) > 0.3f ? std::atan2(v.x, v.y) : p->yaw;
+        c.cartAt = pos + forwardOf(yaw) * reach;
+        c.cartYaw = yaw;
+        c.cartInHand = true;
     };
     auto walkTo = [&](glm::vec2 goal, float speed) {
         // Knocked off it (a scare, a shove, a car): back to the handle before going on, the
@@ -474,6 +491,7 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
         const float reach = c.vendor == VendorKind::TamaleMan ? 0.42f : 1.05f;
         const glm::vec2 handle = c.cartAt - forwardOf(c.cartYaw) * reach;
         if (glm::length(handle - pos) > 1.2f) {
+            c.cartInHand = false;
             goTo(*p, handle, std::min(speed, 1.2f), 0.3f);
             p->orders.hasFace = false;
             doing(*p, Pedestrian::Action::None);
@@ -978,7 +996,7 @@ void CityServices::vendorPlayer(const CityInput& in)
     }
     if (!best)
         return;
-    const auto menu = vendorMenu(best->vendor);
+    const auto menu = vendorMenu(best->vendor, m_world ? m_world->settings().year : 0);
     if (menu.empty())
         return;
     if (best->id != m_vendorPickCrew) {

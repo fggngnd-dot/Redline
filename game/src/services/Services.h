@@ -354,6 +354,8 @@ public:
     void officerRadio(const std::string& text, bool urgent);
     // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
     static std::string callsign(const ServiceUnit& u);
+    // The cars of the year the world is in (serviceCarModel). Only between worlds, when nobody is out in one.
+    void setCars(int policeModel, int ambulanceModel);
     int policeModel() const { return m_policeModel; }
     int ambulanceModel() const { return m_ambulanceModel; }
     int engineModel() const { return m_engineModel; }
@@ -577,6 +579,7 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
     int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
+    void findDetectiveModel();
     int m_detectiveModel = -1; // the patrol car's civilian twin (an unmarked car)
     float m_armyOnAirAt = -1e9f;
     WantedLevel m_wanted;

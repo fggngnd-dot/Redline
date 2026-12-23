@@ -102,6 +102,19 @@ In the game, `CharacterLook::pack` names the pack (`"teo"` for the player);
 `--runtime-body` turns it off to compare with the body made at startup.
 `RedlineCharacterChecks` checks a pack loads and lands on the right layers.
 
+## Clothes of the past
+
+    python3 tools/characters/period/build_period_clothes.py \
+        --assets out/build/unix-release/bin/assets
+
+No Blender window needed (`pip install bpy numpy pillow`; under a minute). Writes
+`assets/characters/fifties_men` and `fifties_women`: the time travel game's
+wardrobes for the years before 1966. Each garment is cut in code
+(`garments.py`) round the average of the game's people (`form.py`), so it fits
+all of them, and its `.garment` file is binary (`RLG1`). `--picture out.jpg
+--wear shirt,tie,trousers --view front,rear` draws an outfit on the form.
+`RedlinePeriodClothesChecks` checks both wardrobes and who wears what.
+
 Only CC0 MakeHuman/MPFB data is used. The MPFB plugin code (GPL) is only read
 for its data files, never shipped.
 
