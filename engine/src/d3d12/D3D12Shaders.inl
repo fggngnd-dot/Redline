@@ -1693,7 +1693,7 @@ struct LitOut
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
 #endif
-    float4 motion : SV_Target3;  // xy: screen motion since last frame (uv units); z: 1 = inside a mouth (TaaPS)
+    float4 motion : SV_Target3;  // xy: screen motion since last frame (uv units); z: 1 = inside a mouth, or an eye (TaaPS)
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
@@ -3349,7 +3349,8 @@ LitOut LitPS(LitVSOut i)
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
-    const float mouthInside = i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
+    // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.
+    const float mouthInside = i.mat == MAT_EYE ? 1.0 : i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
     return o;
 }
