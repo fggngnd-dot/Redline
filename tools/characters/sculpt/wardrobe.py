@@ -340,7 +340,18 @@ def settle(C, BV, BN):
     out = ((V - T[i[:, 0]]) * TN[i[:, 0]]).sum(1); lift = (16.0 - out).clip(0, 20) * front * (d[:, 0] < 60)
     for _ in range(12): lift = np.maximum(lift, 0.96 * (avg @ lift)) * ~slv
     k = 0.8 * front * (1 - near); W = W * (1 - k[:, None]) + C["tee_w"][i].mean(1) * k[:, None]; print("jacket fronts lifted %.1f mm at most" % lift.max())
-    C["bomber_v"], C["bomber_w"] = V + unit(TN[i].mean(1)) * lift[:, None], W; print("jacket moved out %.1f mm at most" % push.max())
+    V = V + unit(TN[i].mean(1)) * lift[:, None]
+    # the knitted band is elastic: it runs smooth round him, whatever the drape crumpled it into, and the cloth above eases into it
+    y = X[:, 1]; band = np.where(~slv & (y < 1000))[0]; mid = X[band].mean(0); t = np.arctan2(X[:, 0] - mid[0], mid[2] - X[:, 2]); up = (y - 975) / 25          # 0 at the middle of his back
+    ring = lambda m: np.column_stack([f * g for g in (np.ones(len(m)), up[m]) for f in [np.ones(len(m))] + [fn(k * t[m]) for k in range(1, 5) for fn in (np.sin, np.cos)]])       # noqa: E731
+    B = ring(band); fit = np.linalg.solve(B.T @ B + 0.02 * len(band) * 1e-2 * np.eye(B.shape[1]), B.T @ V[band]); m = np.where(~slv & (y < 1040))[0]
+    k = (1 - smooth(y[m], 994, 1034)) * smooth(np.pi - np.abs(t[m]), 0.10, 0.45); V[m] += (ring(m) @ fit - V[m]) * k[:, None]
+    d, i = cKDTree(J).query(V[m], k=6); out = ((V[m] - J[i[:, 0]]) * JN[i[:, 0]]).sum(1); V[m] += JN[i].mean(1) * [1, 0, 1] * ((9.0 - out).clip(0, 15) * (d[:, 0] < 60) * k)[:, None]
+    # between the shoulder blades the drape left a crease like half a ring: the upper back lies calmer
+    calm = V.copy()
+    for _ in range(40): calm = calm + 0.5 * (avg @ calm - calm)
+    k = 0.75 * smooth(-X[:, 2], 0, 40) * smooth(y, 1230, 1290) * (1 - smooth(y, 1450, 1490)) * (1 - smooth(np.abs(X[:, 0]), 120, 165)) * ~slv; V = V + (calm - V) * k[:, None]
+    C["bomber_v"], C["bomber_w"] = V, W; print("jacket moved out %.1f mm at most" % push.max())
 
 
 def swing(X, slv):

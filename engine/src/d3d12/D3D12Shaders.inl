@@ -1484,7 +1484,8 @@ float clothFold(float2 m)
     // Long waves across the cloth, bent by slow noise but never enough to close into rings, each fading out along its length.
     float2 t = float2(0.88 * m.x + 0.47 * m.y, 0.88 * m.y - 0.47 * m.x);
     float bend = valueNoise(t * 7.0 + 3.7), sway = valueNoise(t.yx * 13.0 + 11.3);
-    float phase = m.y * 17.0 + m.x * (9.0 * bend - 2.0) + 1.7 * bend + 0.6 * sway;
+    // (The bend never multiplies m.x: that wound the waves tighter the further along the texture they lay, into swirls on the sleeves.)
+    float phase = m.y * 17.0 + 2.5 * m.x + 1.7 * bend + 0.5 * sway;
     float wave = 0.5 + 0.5 * cos(6.2832 * phase);
     // Each crease starts, stops and stands as high as it likes: side by side and all alike, they were ribs.
     // (Which crease changes over in the trough between two, where there is nothing to see.)
@@ -3032,6 +3033,7 @@ LitOut LitPS(LitVSOut i)
     // across it, and go again as he straightens. In the fabric's own metres, so they stay put on it.
     if (person && textured && i.mat == MAT_PLAIN && i.skinDetail.x > 0.02) {
         float deep = smoothstep(0.10, 1.0, i.skinDetail.x) * (1.0 - smoothstep(6.0, 14.0, length(i.rel)));
+        deep *= 1.0 - smoothstep(0.82, 0.87, roughness); // (the knitted cuffs and band stretch, they don't crease)
         if (deep > 0.01) {
             float2 m = i.uv * 1.15;
             const float e = 0.0015;
@@ -3283,6 +3285,9 @@ LitOut LitPS(LitVSOut i)
         float3 rough = probeOn ? (roughness < 0.7 && !fabric ? probeSatin(R, roughness) : probeLookup(R, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
+        // Clothes: that is sky light too. Left out, contact shadows took it for sun and cut it off in hard-edged
+        // swirls wherever the cloth turned just past the light.
+        if (fabric && !indoors) ambientPart += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale;
         reflectWeight = 0.0;
     } else {
         color *= 1.0 - reflectWeight;
@@ -3367,8 +3372,9 @@ LitOut LitPS(LitVSOut i)
     LitOut o;
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
-    // (nothing indoors has a mirror weight: -1 there marks a person, for bounceLight)
-    o.surface = float4(N, indoors && body ? -1.0 : reflectWeight * (1.0 - fog));
+    // (nothing indoors has a mirror weight, nor has cloth: -1 marks a person indoors, for bounceLight, and -0.25 their clothes
+    // outdoors, for applyContactShadow)
+    o.surface = float4(N, indoors && body ? -1.0 : fabric && !pane ? -0.25 : reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
@@ -3432,7 +3438,7 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw, bool i
 // space catches the small shadows the shadow map is too coarse for (feet,
 // kerbs, props, window reveals). Only the direct light is darkened:
 // colour minus the ambient part (t7).
-float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, float2 pixel)
+float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, float2 pixel, bool cloth)
 {
     float3 L = normalize(gSunDir);
     float sunUp = saturate(gSunIntensity) * smoothstep(-0.02, 0.1, L.y);
@@ -3474,6 +3480,7 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
                  * smoothstep(0.9, 1.6, dist); // within arm's length (face close-ups) the depth buffer is too coarse a
                                               // guide: it cut ragged false shadows across necks; the sun shadow map's
                                               // soft penumbra (and virtual shadow maps on D3D12) shade those instead
+    if (cloth) shade *= smoothstep(0.05, 0.40, dot(N, L)); // where the sun only grazes someone's clothes the march hits the cloth itself: swirls
     return color - max(color - ambient, 0.0) * shade;
 }
 
@@ -3497,7 +3504,7 @@ float4 CompositeScene(FullscreenOut i)
         float3 rel = relFromDepth(i.uv, depth);
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
-        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
+        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, tSrc2.Load(px).w < -0.1);
         color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tSrc2.Load(px).w < -0.5);
     }
     float4 surf = tSrc2.Load(px);
