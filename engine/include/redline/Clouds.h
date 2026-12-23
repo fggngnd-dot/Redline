@@ -36,6 +36,7 @@ namespace redline::clouds {
 
 // Scales shared with the shaders (metres per texture repeat).
 constexpr float kPlacementTile = 16000.0f; // the heaps' placement map repeats every 16 km
+constexpr float kFieldScale = 2.4f;      // cloud fields are this many times the placement noise (big, merging masses)
 constexpr float kShapeTile = 1800.0f;      // the shape volume: 1.8 km (14 m a voxel)
 constexpr float kDetailTile = 290.0f;      // the detail volume: 290 m (9 m a voxel)
 constexpr float kExtinction = 0.045f;      // per metre at density 1: ~65 m of sight inside a cumulus

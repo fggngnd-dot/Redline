@@ -94,6 +94,9 @@ struct Environment {
     float cloudSun = -1.0f;
     // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
     // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    // Twilight (set by forSun): xyz the horizon direction the sun set toward, w how strong the
+    // warm band low over that horizon is (0 by day and in full night).
+    glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
     float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)

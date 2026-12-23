@@ -809,7 +809,8 @@ struct Options {
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f;
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
-    int cloudQuality = 1;          // --cloud-quality 0-3: march steps 48/72/110/160 // screenshots: force the northern lights / cloud cover
+    bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
+    int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
     glm::vec3 windVector{0.0f};
@@ -1251,6 +1252,8 @@ Options parseOptions(int argc, char** argv)
             o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
             o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--into-cloud")) {
+            o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
         } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
@@ -2923,7 +2926,6 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
     renderer.volumetricClouds = opt.volumetricClouds;
-    renderer.cloudQuality = opt.cloudQuality;
     renderer.debugView = opt.pbrRange ? 1 : 0;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -3350,6 +3352,7 @@ int run(int argc, char** argv, bool timeTravel)
         look.padDeadzone = settings.padDeadzone;
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
+        renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.shadowsEnabled = settings.shadows > 0;
         renderer.shadowDistance = shadowDistanceFor(settings.shadows);
         renderer.shadowRadius = shadowRadiusFor(settings.shadows);
@@ -6024,6 +6027,25 @@ int run(int argc, char** argv, bool timeTravel)
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
             camera.yaw = opt.cam[3];
             camera.pitch = opt.cam[4];
+        }
+        if (opt.intoCloud && flying && frame == 10) {
+            // --into-cloud: the nearest spot (to the camera) inside a cloud's outer part, for a shot from in it.
+            const glm::vec3 from = camera.position;
+            glm::vec3 best = from;
+            float bestD = 1e30f;
+            for (float y = 600.0f; y <= 5000.0f; y += 100.0f)
+                for (float dz = -6000.0f; dz <= 6000.0f; dz += 150.0f)
+                    for (float dx = -6000.0f; dx <= 6000.0f; dx += 150.0f) {
+                        const glm::vec3 p = glm::vec3(from.x + dx, y, from.z + dz);
+                        const float dist = glm::length(p - from);
+                        const float d = sim.clouds().densityAt(p);
+                        if (dist < bestD && d > 0.12f && d < 0.3f) { // in the cloud's outer part: gaps and lobes still show
+                            bestD = dist;
+                            best = p;
+                        }
+                    }
+            camera.position = best;
+            redline::log::info("Into cloud: camera at " + std::to_string(best.x) + " " + std::to_string(best.y) + " " + std::to_string(best.z));
         }
         if (frame == opt.flyAt && opt.hasOrbit && !opt.hasCamera) {
             flying = true;

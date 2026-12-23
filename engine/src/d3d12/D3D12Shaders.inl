@@ -83,10 +83,11 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
-    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound
+    float4 gCloudPass;       // x 1 = the cloud pass ran (the sky skips its flat layer), y 1 = the game's weather map is bound, z 1 = high cloud quality (gap scraps)
     float4 gCloudEnv;        // the camera's weather as one map texel (cover, type, base, water) when there is no map
     float4 gCloudGlow;       // rgb the city's light on the cloud base at night, a cirrus amount
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
+    float4 gTwilight;        // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -276,6 +277,17 @@ float3 skyColor(float3 dir)
     sky *= lerp(float3(1.0, 1.0, 1.0), shape, (1.0 - 0.8 * gCloudCover) * saturate(gSunIntensity));
     float s = max(dot(dir, sd), 0.0);
     sky += gSunColor * pow(s, 64.0) * 0.4 * min(gSunIntensity, 1.0); // the moon: a much smaller glow
+    // Twilight: a thin warm band low over where the sun set, and opposite it the pink
+    // Belt of Venus over the Earth's blue-grey shadow; the deep blue above is the zenith colour.
+    float dusky = gTwilight.w * (1.0 - 0.85 * gCloudCover); // hidden under an overcast
+    if (dusky > 0.0) {
+        float2 hz = normalize(dir.xz + float2(1e-5, 0.0));
+        float toward = dot(hz, gTwilight.xz);
+        float low = exp(-up * 14.0) * (1.0 - down);
+        sky += float3(1.0, 0.40, 0.12) * low * pow(max(toward, 0.0), 3.0) * dusky * 0.7;
+        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
+        sky += float3(0.42, 0.26, 0.34) * belt * dusky * 0.06;
+    }
     return sky;
 }
 
@@ -3283,6 +3295,23 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     return color - max(color - ambient, 0.0) * shade;
 }
 
+// Below the horizon where the world has run out (the sea stops at the far plane, but from
+// high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
+// under the same aerial perspective the scene's fog gives, instead of a flat pale band.
+float3 farSeaFill(float3 c, float3 dir, float3 cam)
+{
+    if (dir.y >= 0.0 || cam.y < 30.0) return c;
+    float dist = min(cam.y / max(-dir.y, 1e-4), 400000.0);
+    float F = 0.02 + 0.98 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+    float3 water = lerp(gSkyHorizon * 0.12 + gGroundBounce * 0.05, skyColor(float3(dir.x, -dir.y, dir.z)) * 0.9, F);
+    float k = gFogFalloff;
+    float amount = gFogDensity * exp(-k * cam.y) * dist;
+    if (abs(dir.y * dist * k) > 1e-4) amount *= (1.0 - exp(-k * dir.y * dist)) / (k * dir.y * dist);
+    float3 fog3 = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
+    float3 sea = lerp(water, skyColor(dir) * 0.95, fog3);
+    return lerp(c, sea, smoothstep(30.0, 120.0, cam.y));
+}
+
 float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
@@ -3290,7 +3319,7 @@ float4 CompositeScene(FullscreenOut i)
     if (depth <= 0.0) {
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
-        float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5);
+        float3 c = farSeaFill(volumetricSky(dir, gCameraPos, gTime, i.pos.xy, gCloudPass.x < 0.5), dir, gCameraPos);
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);
@@ -3503,7 +3532,13 @@ float3 lensDirtAndGhosts(float2 uv, float3 bloom)
     [unroll] for (int k = 0; k < 3; ++k) {
         float2 g = frac(mirrored + toCentre * (0.45 + 0.35 * k));
         float w = pow(1.0 - saturate(length(0.5 - g) / 0.7071), 6.0);
-        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb / 6.0;
+        // A ghost is an out-of-focus image of the bright lights: a wide blur (see GLShaders.inl).
+        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb;
+        [unroll] for (int j = 0; j < 8; ++j) {
+            float a = j * 0.7854 + k;
+            s = min(s, tSrc1.SampleLevel(sLinear, g + float2(cos(a), sin(a) * 1.78) * 0.045, 0).rgb); // dimmest tap: only wide sources ghost (see GLShaders.inl)
+        }
+        s /= 6.0;
         ghosts += max(s - 1.5, 0.0) * w * (k == 1 ? float3(0.5, 0.7, 1.0) : float3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;
