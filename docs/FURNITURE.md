@@ -106,7 +106,8 @@ short fade. A moving part may have `_LODn` endings too, or one mesh for all dist
 - Metal reflects the room. **Mirror-bright chrome needs roughness below 0.12 with metal 1**: it then reflects what is on
   screen as well. Rougher metal gets a blurred room.
 - **Mirrors:** name the mesh `glass_mirror...`, or give it the material name `mirror_silver`. No textures needed.
-- **Glass:** its own mesh, `glass_<something>`. All of it is drawn see-through, so keep frames out of that mesh.
+- **Glass:** its own mesh, `glass_<something>`. All of it is drawn see-through, so keep frames out of that mesh. Its base
+  colour is what comes through: (0.52, 0.74, 0.92) is a blue water bottle (Direct3D 12; the OpenGL fallback only darkens).
 - **Lamps and screens:** `glow_shade`, `glow_bulb`, `glow_screen`. Each becomes a light that E switches, without any line for
   it: 600 lumens at 2700 K for a shade or bulb, 250 at 7500 K for a screen. One switch works a lamp's shade and its bulbs.
   When the file names lamps with `lamp`, its other `glow_` parts (a sign, buttons, pixels) switch on with the nearest one and only
