@@ -1927,7 +1927,7 @@ LitOut LitPS(LitVSOut i)
         N = normalize(front * sqrt(1.0 - s * s) + B * s);
         // No hair runs dead straight: each strand tilts its own way and waves a little (see the GL shader).
         float own = frac(sin(dot(i.rawColor, float3(127.1, 311.7, 74.7))) * 43758.5453);
-        strandT = normalize(strandT + front * ((own - 0.5) * 0.35 + 0.12 * sin(i.uv.y * 23.0 + own * 40.0)));
+        strandT = normalize(strandT + front * ((own - 0.5) * 0.62 + 0.14 * sin(i.uv.y * 23.0 + own * 40.0)));
     }
     // Skin detail (HF1): a pack's skin reads its detail layer (the next layer):
     // wrinkle normals that show only where the face bunches up (Jimenez et al.,
@@ -2500,6 +2500,14 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(0.7, 0.42, wet); // wet hair clumps and shines
         f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
+        if (textured && normalize(i.nrm.xyz).y > 0.92) {
+            // A lawn: the grass photo is a leafy autumn brown, and tinting it alone came out neon.
+            // Coloured as the open country's grass is, seasons and all.
+            float lum = clamp(luminance(albedo) / 0.21, 0.45, 1.7), lush = valueNoise(P.xz * 0.07);
+            float3 summer = lerp(float3(0.11, 0.145, 0.045), float3(0.07, 0.13, 0.035), lush);
+            float3 straw = lerp(float3(0.21, 0.17, 0.10), float3(0.15, 0.14, 0.08), lush);
+            albedo = lerp(straw, summer, smoothstep(0.0, 1.0, gSeason.x)) * lum;
+        }
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
     } else if (i.mat == MAT_EMISSIVE) {
@@ -3125,6 +3133,10 @@ LitOut LitPS(LitVSOut i)
         if (strandRibbon) {
             float3 scatter;
             spec = hairLobes(normalize(strandT), V, L, albedo, lerp(0.48, 0.34, wet), scatter) * (1.0 + 0.8 * wet) * i.strand; // (short hairs lying on the skin: less glint)
+            // Each hair its own shine and depth: alike, a combed lock lit up as one flat sheet.
+            float one = frac(sin(dot(i.rawColor, float3(269.5, 183.3, 246.1))) * 43758.5453);
+            spec *= 0.15 + 1.1 * one * one;
+            scatter *= 0.55 + 0.75 * frac(one * 7.31);
             diffuse = scatter;
         }
         if (fur) {

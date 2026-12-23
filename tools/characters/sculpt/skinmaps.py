@@ -146,7 +146,8 @@ def paint(P, R, N, pit, chart):
     c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
     c = c * (1 + keep * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
-    hgt = onface * (pore * (0.42 + 0.58 * broad) + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
+    deep = 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
+    hgt = onface * (pore * (0.32 + 0.34 * broad) * deep + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
     hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
@@ -166,8 +167,9 @@ def paint(P, R, N, pit, chart):
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
-    edge = (1 - smooth(off, 13.0, 14.6)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
-    c = mix(c, (0.034, 0.021, 0.015), (0.94 - 0.16 * m["side"] - 0.26 * m["burn"]) * scalp ** (1.7 + 1.1 * m["side"]))                                        # last, so no skin tone shows through the hair
+    down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
+    c = mix(c, (0.060, 0.030, 0.024), 0.75 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
+    c = mix(c, (0.034, 0.021, 0.015), (0.94 - 0.16 * m["side"] - 0.26 * m["burn"]) * scalp ** (1.15 + 1.6 * m["side"]))                                        # last, so no skin tone shows through the hair
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
     k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 1.9, 3.1)) * head
     c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
@@ -207,6 +209,7 @@ def main():
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1))
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
             q = P + dr - [0, EYES, 0]; lid = (1 - smooth(np.abs(q[:, 0]), 18.0, 24.0)) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
+            eye = q * [1, 1, 1]; eye[:, 0] = np.abs(eye[:, 0]); ball = np.linalg.norm(eye - EYE, axis=1); shade = shade * (1 - 0.30 * (1 - smooth(ball, 13.6, 15.4)) * (q[:, 2] > 60))        # the lids' edges sit under brow and lash
             shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 1.4) ** 2), face.inside(q)))
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)

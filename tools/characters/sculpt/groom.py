@@ -140,12 +140,12 @@ def brow_hair(g, n, rng, points=7):
 
 def lash_hair(rng, points=8):
     out = []
-    for edge, n, ln, curl in ((head.UPPER, 150, 6.6, 0.8), (head.LOWER, 58, 3.1, -0.7)):
+    for edge, n, ln, curl in ((head.UPPER, 250, 6.6, 0.8), (head.LOWER, 58, 3.1, -0.7)):
         C = spline(edge, 20)
         for s in (1, -1):
             u = np.sort(rng.random(n)) * 0.86 + 0.09
             q = np.array([np.interp(u, np.linspace(0, 1, len(C)), C[:, c]) for c in (0, 1)]).T
-            r = np.array([head.lid(a, e + 0.8 * curl, 13.4) for a, e in q])
+            r = np.array([head.lid(a, e + 0.35 * curl, 13.25) for a, e in q])
             fwd = unit(r - head.EYE)
             fan = np.column_stack([np.sin(np.radians(q[:, 0])) * 0.9 + 0.12, np.zeros(n), np.zeros(n)])
             d0 = unit(fwd + fan + [0, -0.62 * curl, 0] + rng.normal(size=(n, 3)) * 0.10); L = (ln * rng.triangular(0.42, 1.0, 1.12, n) * (0.62 + 0.42 * u))[:, None]; bend = rng.normal(1.0, 0.16, n)[:, None]
@@ -155,7 +155,7 @@ def lash_hair(rng, points=8):
                 t = i / (points - 1)
                 pts[:, i] = r + d0 * L * t + np.array([0, 1.0, 0]) * curl * L * bend * (1.18 * t * t - 0.16 * t ** 4) - fwd * L * 0.16 * t * t * t + np.array([1.0, 0, 0]) * ((group - u) * 16 * t * 0.6)[:, None]
             out.append(head.warp((pts * [s, 1, 1]).reshape(-1, 3)).reshape(n, points, 3))
-    return np.concatenate(out), 0.045
+    return np.concatenate(out), 0.050
 
 
 def stubble(g, n, rng, points=2):
