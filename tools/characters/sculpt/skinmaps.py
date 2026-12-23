@@ -175,6 +175,8 @@ def paint(P, R, N, pit, chart):
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
     k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 2.3, 3.5)) * head
     beneath = smooth(-H[:, 1], 35.5, 38.5) * (1 - smooth(-H[:, 1], 43.0, 46.0)) * (1 - smooth(np.abs(H[:, 0]), 11, 15)) * smooth(H[:, 2], 92, 96) * head; hgt = hgt * (1 - 0.8 * beneath)         # under the nose the skin is smooth
+    q = np.abs(H - [0, 0, 0]); q[:, 1:] = H[:, 1:]; at, to = np.array([3.5, -40.5, 97.5]), np.array([10.5, -40.0, 95.5]); k = np.clip(((q - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]
+    paint.sill = (1 - smooth(np.linalg.norm(q - at - k * (to - at), axis=1), 2.4, 6.0)) * head; c = mix(c, (0.150, 0.062, 0.046), 0.45 * paint.sill)      # the nostrils' back sill, under the nose: the shadow map is too coarse to keep the sun off it
     c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
     seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (1 - smooth(np.abs(H[:, 0]), 21, 26)) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
     wet = face.inside(H) * head * (1 - smooth(np.abs(H[:, 0]), 20.5, 24.5) * (np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))) < 4.5)); c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
@@ -210,7 +212,7 @@ def main():
         hn, dr, pit = high.at(P, k.N)
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn); img = k.image(col)
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1))
-        shade = shade * (1 - 0.55 * paint.rim)                                                 # that rim is a ledge under the lashes: less sun reaches it
+        shade = shade * (1 - 0.55 * paint.rim) * (1 - 0.80 * paint.sill)                                                 # that rim is a ledge under the lashes: less sun reaches it
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
             q = P + dr - [0, EYES, 0]; lid = (1 - smooth(np.abs(q[:, 0]), 18.0, 24.0)) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
             eye = q * [1, 1, 1]; eye[:, 0] = np.abs(eye[:, 0]); ball = np.linalg.norm(eye - EYE, axis=1); shade = shade * (1 - 0.30 * (1 - smooth(ball, 13.6, 15.4)) * (q[:, 2] > 60))        # the lids' edges sit under brow and lash
