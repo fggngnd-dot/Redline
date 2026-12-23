@@ -113,6 +113,10 @@ Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0, bool fi
     best->state = Pedestrian::State::Idle;
     best->stateTime = 0.0f;
     best->velocity = glm::vec2(0.0f);
+    // A fresh mind too: a reaction still due from something they saw on the way (the scene
+    // before) would otherwise go off a moment later and send them running mid-scene.
+    best->reactIn = -1.0f;
+    best->fear = 0.0f;
     return best;
 }
 
@@ -446,6 +450,8 @@ int main()
     {
         // (whoever's picked may already be running from the punches before: the swing is on
         // someone else then)
+        calmFights(sim); // (a clean start: out of the last fight, breath back)
+        run(sim, idle, 1.0f);
         bool found = false, missed = false, saw = false;
         double witnessed = -1.0;
         uint32_t skip = 0;
@@ -456,6 +462,7 @@ int main()
                 break;
             const uint32_t id = p->id;
             skip = id;
+            clearAround(sim, id, 4.0f); // (the swing is at them, not at someone nearer)
             SimInput in;
             in.fight.strike = true;
             sim.update(in, Simulation::kStep);
@@ -682,9 +689,12 @@ int main()
         // Throw the same jab over and over and a trained man starts reading it.
         // (the street is live: if a car or a stranger takes them out of it, square up to someone else)
         before = sim.fight().stats().reads;
-        for (int attempt = 0; attempt < 4 && sim.fight().stats().reads == before; ++attempt) {
+        for (int attempt = 0; attempt < 6 && sim.fight().stats().reads == before; ++attempt) {
             id = opponent(StyleId::Kickboxing);
             for (int i = 0; id && i < 16 && sim.fight().stats().reads == before; ++i) {
+                // (a kickboxer fights back: if he's put Teo down, the next jab waits till he's up)
+                for (int w = 0; w < 60 * 5 && sim.player().state() != Player::State::OnFoot; ++w)
+                    sim.update(idle, Simulation::kStep);
                 const Pedestrian* q = sim.pedestrians().find(id);
                 if (!q || !q->inFight)
                     break;
