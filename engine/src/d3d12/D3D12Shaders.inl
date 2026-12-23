@@ -3367,7 +3367,8 @@ LitOut LitPS(LitVSOut i)
     LitOut o;
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
-    o.surface = float4(N, reflectWeight * (1.0 - fog));
+    // (nothing indoors has a mirror weight: -1 there marks a person, for bounceLight)
+    o.surface = float4(N, indoors && body ? -1.0 : reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
@@ -3385,7 +3386,7 @@ constexpr const char* kPost = R"HLSL(
 // pass): rays over the hemisphere march the screen and pick up the lit
 // colour of what they hit; the ambient target (t7 = albedo x sky light)
 // divided by the lit shader's hemisphere term gives the albedo.
-float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
+float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw, bool indoorBody)
 {
     float dist = length(rel);
     if (dist > 90.0 || gBounce.x <= 0.0)
@@ -3393,8 +3394,8 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
     float3 albedo = ambientRaw / max(hemi, 1e-4);
     // Indoors the ambient part is the room's lamps, not this sky: at night that made skin 'reflect' many times
-    // the light it got (orange sparks in the ears). Nothing gives back more than it gets.
-    albedo /= max(1.0, max(albedo.r, max(albedo.g, albedo.b)));
+    // the light it got (orange sparks in the ears). People give back no more than they get.
+    if (indoorBody) albedo /= max(1.0, max(albedo.r, max(albedo.g, albedo.b)));
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
@@ -3497,7 +3498,7 @@ float4 CompositeScene(FullscreenOut i)
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
         color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
-        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
+        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tSrc2.Load(px).w < -0.5);
     }
     float4 surf = tSrc2.Load(px);
     float weight = surf.w;
