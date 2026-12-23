@@ -64,13 +64,18 @@ function(redline_furniture_packs)
         list(GET _f 0 _name)
         list(GET _f 1 _sha)
         set(_zip "${_stamps}/${_name}")
-        execute_process(COMMAND "${REDLINE_GH}" release download "${REDLINE_FURNITURE_RELEASE}" --repo "${REDLINE_FURNITURE_REPO}"
-                                --pattern "${_name}" --dir "${_stamps}" --clobber
-                        RESULT_VARIABLE _bad OUTPUT_QUIET ERROR_VARIABLE _why TIMEOUT 1800)
-        set(_got "")
-        if(_bad EQUAL 0 AND EXISTS "${_zip}")
-            file(SHA256 "${_zip}" _got)
-        endif()
+        foreach(_try RANGE 1 3) # one dropped connection should not cost a pack
+            execute_process(COMMAND "${REDLINE_GH}" release download "${REDLINE_FURNITURE_RELEASE}" --repo "${REDLINE_FURNITURE_REPO}"
+                                    --pattern "${_name}" --dir "${_stamps}" --clobber
+                            RESULT_VARIABLE _bad OUTPUT_QUIET ERROR_VARIABLE _why TIMEOUT 1800)
+            set(_got "")
+            if(_bad EQUAL 0 AND EXISTS "${_zip}")
+                file(SHA256 "${_zip}" _got)
+            endif()
+            if(_got STREQUAL _sha)
+                break()
+            endif()
+        endforeach()
         if(_got STREQUAL _sha)
             file(ARCHIVE_EXTRACT INPUT "${_zip}" DESTINATION "${REDLINE_ASSET_DIR}")
             file(WRITE "${_zip}.ok" "Unpacked into bin/assets. Delete this file and configure again to fetch the pack again.\n")

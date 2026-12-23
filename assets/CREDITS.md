@@ -115,7 +115,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Cinzel by Natanael Gama, UnifrakturMaguntia by j. 'mach' wust, Herr Von Muellerhoff by Sudtipos (banknote and certificate lettering in assets/models/valuables; fetched by tools/valuables/make_valuables_art.py, not shipped as fonts) | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Banknote portraits (assets/models/valuables/paper.png) | The MakeHuman / MPFB base head (CC0) from vvslov's GemProject, re-dressed and rendered as clay in Blender, then line-engraved (tools/valuables/render_portraits.py); the founders are made up | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) via vvslov's GemProject | CC0 |
 | Gems (assets/models/valuables/gems.*) | 509 gem cuts, colours and facts made by vvslov for GemProject (converted by tools/gems/convert_gems.py) | vvslov | Own work |
-| Furniture (assets/furniture: 333 pieces) | Modelled for Redline in Blender from Python scripts; no outside models | vvslov | Own work |
+| Furniture (assets/furniture: 345 pieces) | Modelled for Redline in Blender from Python scripts; no outside models | vvslov | Own work |
 | Texture source (assets/furniture) | black_oak_veneer | [Poly Haven](https://polyhaven.com/a/black_oak_veneer) | CC0 |
 | Texture source (assets/furniture) | black_walnut_veneer_02 | [Poly Haven](https://polyhaven.com/a/black_walnut_veneer_02) | CC0 |
 | Texture source (assets/furniture) | cherry_veneer | [Poly Haven](https://polyhaven.com/a/cherry_veneer) | CC0 |
@@ -128,7 +128,6 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture source (assets/furniture) | sapele_veneer_02 | [Poly Haven](https://polyhaven.com/a/sapele_veneer_02) | CC0 |
 | Texture source (assets/furniture) | stretch_poplin | [Poly Haven](https://polyhaven.com/a/stretch_poplin) | CC0 |
 | Texture source (assets/furniture) | teak_veneer | [Poly Haven](https://polyhaven.com/a/teak_veneer) | CC0 |
-| Texture source (assets/furniture) | velour_velvet | [Poly Haven](https://polyhaven.com/a/velour_velvet) | CC0 |
 | Texture source (assets/furniture) | waffle_pique_cotton | [Poly Haven](https://polyhaven.com/a/waffle_pique_cotton) | CC0 |
 | Texture source (assets/furniture) | walnut_veneer_02 | [Poly Haven](https://polyhaven.com/a/walnut_veneer_02) | CC0 |
 | Texture source (assets/furniture) | white_maple_veneer | [Poly Haven](https://polyhaven.com/a/white_maple_veneer) | CC0 |
