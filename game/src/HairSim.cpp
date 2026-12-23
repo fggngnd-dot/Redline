@@ -73,6 +73,14 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         s.started = true;
     }
 
+    // The hair travels with the head: only what speeds the head up or slows it down, and the air it moves through, sets
+    // it swinging. (Held back by its whole speed over the ground, a steady walk alone combed short hair up on end.)
+    const glm::vec3 carried = headC - s.headPos, before = s.headVel;
+    for (int g = 0; g < rig.guides; ++g) {
+        s.tip[size_t(g)] += carried;
+        s.previous[size_t(g)] += carried;
+    }
+
     // How hard the head is being thrown about: running, fighting, falling.
     if (dt > 1e-4f) {
         const glm::vec3 vel = (headC - s.headPos) / dt;
@@ -86,6 +94,10 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
     }
     // Wet hair follows the rain at once, and dries over a few minutes.
     s.wet = weather.wetness > s.wet ? std::min(weather.wetness, s.wet + dt * 0.5f) : std::max(weather.wetness, s.wet - dt / 300.0f);
+
+    glm::vec3 thrown = dt > 1e-4f ? (before - s.headVel) / dt : glm::vec3(0.0f);
+    if (const float much = glm::length(thrown); much > 60.0f)
+        thrown *= 60.0f / much;
 
     // Long hair swings slowly and far; short hair is stiff and quick.
     const float longness = std::clamp((rig.length - 0.04f) / 0.3f, 0.0f, 1.0f);
@@ -128,7 +140,7 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         for (int k = 0; k < steps; ++k) {
             const glm::vec3 v = (x - xo) / h;
             glm::vec3 a = omega * omega * (rest - x) - 2.0f * damping * omega * v;
-            a += (wind - v) * drag; // the air: wind, and the drag of moving through it
+            a += thrown + (wind - s.headVel - v) * drag; // the air: wind, and the drag of moving through it
             a.y -= 9.81f * 0.35f * s.wet;   // water weighs it down
             const glm::vec3 nx = x + v * h + a * (h * h);
             xo = x;
