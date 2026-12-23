@@ -458,6 +458,7 @@ bool writeRadioDemo(const std::string& path)
 //   --handbrake-at N           pull the handbrake from frame N for a second
 //   --enter-at N               press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
+//   --interior-use NAME        start in the first building used as NAME ("hotel", "office"...), as --interior N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
 //   --settle S                 test runs: S seconds go by on the street before the fourth frame, with nothing drawn (much
 //                              faster than --warmup: only the simulation runs)
@@ -648,6 +649,7 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    std::string interiorUse; // --interior-use NAME: --interior of the first building used as NAME (buildings::useName: "hotel")
     int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
     std::string interiorUpkeep; // --interior-upkeep derelict|rundown|worn|kept|smart|luxury|burnt|empty: that building's condition, overridden
@@ -1080,6 +1082,8 @@ Options parseOptions(int argc, char** argv)
                 o.liftCall = std::atoi(argv[++i]);
             else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc)
                 o.interiorFloor = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--interior-use") && i + 1 < argc)
+                o.interiorUse = argv[++i];
             else if (!std::strcmp(argv[i], "--interior-upkeep") && i + 1 < argc)
                 o.interiorUpkeep = argv[++i];
             else
@@ -5186,6 +5190,15 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // Just inside a building with a real interior (or on one of its floors).
     float interiorCast = -1.0f;
+    if (!opt.interiorUse.empty())
+        for (int n = 0; n < 3000; ++n) {
+            sandbox::interiors::PlacedPlan pp;
+            if (sandbox::interiors::InteriorSystem::find(*world.world, n, pp) && opt.interiorUse == sandbox::buildings::useName(pp.info.use)) {
+                opt.interior = n;
+                redline::log::info("--interior-use " + opt.interiorUse + ": building " + std::to_string(n));
+                break;
+            }
+        }
     if (opt.interior >= 0) {
         sandbox::interiors::PlacedPlan pp;
         if (sandbox::interiors::InteriorSystem::find(*world.world, opt.interior, pp)) {
@@ -11067,6 +11080,12 @@ int run(int argc, char** argv, bool timeTravel)
                         long(frame), rs.drawCalls, rs.triangles / 1000, rs.shadowTriangles / 1000,
                         rs.cascadeTriangles[0] / 1000, rs.cascadeTriangles[1] / 1000, rs.cascadeTriangles[2] / 1000,
                         rs.cascadeTriangles[3] / 1000, rs.probeTriangles / 1000);
+            if (!furnitureStream.pieces().empty()) {
+                const auto fs = furnitureStream.stats();
+                std::printf("[frame] %ld: hand-built furniture: %d pieces on the card (%d loading), %.1f MB meshes, %d of %d texture layers, drawn %zu/%zu/%zu by detail level\n",
+                            long(frame), fs.pieces, fs.loading, double(fs.meshBytes) / 1048576.0, fs.layersUsed, fs.layers, fs.drawn[0],
+                            fs.drawn[1], fs.drawn[2]);
+            }
             if (rs.gpuClusterMeshes > 0) // virtual geometry G2 (counted by the GPU, a few frames late)
                 std::printf("[frame] %ld: GPU clusters: %zu meshes, %zu tested, %zu early + %zu late drawn, %zu off screen, %zu facing away, %zu hidden, %zuk tris\n",
                             long(frame), rs.gpuClusterMeshes, rs.gpuClustersTested, rs.gpuClustersEarly, rs.gpuClustersLate,

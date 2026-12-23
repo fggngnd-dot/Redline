@@ -55,7 +55,16 @@ colours, bridges, river walls and a lakeshore.
   locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
   luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
   power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
-  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
+  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-use hotel|offices|...`,
+  `--interior-upkeep luxury|rundown|burnt|...`.
+- **Hand-built pieces in generated rooms** (`interiors/HandBuilt.cpp`): with the private furniture packs
+  installed, about half the furniture in generated rooms is hand-built, picked by room, building, wealth
+  and trade: floor mattresses and crates in squats, laminate in motels, hotel sets in hotels, bunk and
+  race-car beds in children's rooms, four-posters and bombe chests in kept homes. The room layout is the
+  same either way; without the packs the built-in pieces stand in. People sit on each piece's own seats
+  (legs placed by code to the seat and the floor or a stool's footring), sleep under covers sized to its
+  mattress, and open their wardrobes and drawers now and then; E opens the door or drawer Teo looks at
+  (`interiors/PieceUse.cpp`).
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
