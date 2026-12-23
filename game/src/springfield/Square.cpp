@@ -3,6 +3,7 @@
 #include "../GroundMeshes.h"
 #include "../Random.h"
 #include "../Signs.h"
+#include "ShopSigns.h"
 #include "../Surfaces.h"
 #include "HouseSurfaces.h"
 #include "Springfield.h"
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
+#include <vector>
 
 namespace sandbox::springfield {
 
@@ -64,9 +66,6 @@ void nameOn(MeshBuilder& mb, const char* name, const Face& f, float u, float v, 
     wallSign(mb, f.at(u, v, d), f.n, height, cut);
 }
 
-// Neon came to the square in the 1930s and most of it was gone by the plaza.
-bool neonYears(int year) { return year >= 1930 && year < 1968; }
-
 // Glass tube: a thin bar that glows (the shader lights it four times over by day and twelve by night).
 void tube(MeshBuilder& mb, const Face& f, float u0, float u1, float v0, float v1, float d, glm::vec3 c)
 {
@@ -84,6 +83,82 @@ void tubeRing(MeshBuilder& mb, const Face& f, float u0, float u1, float v0, floa
 }
 
 const glm::vec3 kNeonRed{0.55f, 0.06f, 0.04f}, kNeonBlue{0.06f, 0.16f, 0.55f}, kNeonGreen{0.05f, 0.5f, 0.14f}, kNeonGold{0.55f, 0.32f, 0.05f};
+
+// A tube along a drawn line (metres along and up the wall), bent like the real ones: six-sided, a glow on every side.
+void tubeLine(MeshBuilder& mb, const Face& f, const std::vector<glm::vec2>& line, float d, float r, glm::vec3 c, bool closed, Material m)
+{
+    mb.texture = -1;
+    const size_t n = line.size();
+    for (size_t i = 0; i + (closed ? 0 : 1) < n; ++i) {
+        const glm::vec3 a = f.at(line[i].x, line[i].y, d), b = f.at(line[(i + 1) % n].x, line[(i + 1) % n].y, d);
+        const glm::vec3 along = glm::normalize(b - a), side = glm::cross(along, f.n);
+        for (int k = 0; k < 6; ++k) {
+            const float t0 = float(k) * 1.0471976f, t1 = float(k + 1) * 1.0471976f;
+            const glm::vec3 p = (side * std::cos(t0) + f.n * std::sin(t0)) * r, q = (side * std::cos(t1) + f.n * std::sin(t1)) * r;
+            mb.quad(a + p, b + p, b + q, a + q, c, m);
+        }
+    }
+}
+
+// The boot shop's sign, hung out over the pavement: a sheet metal box on brackets. Its glass is drawn apart
+// (bootNeon), because it flickers, goes out and comes back.
+constexpr float kBlade0 = 4.35f, kBlade1 = 7.15f, kBladeIn = 0.32f, kBladeOut = 1.72f, kBladeHalf = 0.13f;
+
+void bootBlade(MeshBuilder& mb, const Face& f)
+{
+    const float mid = f.len * 0.5f;
+    mb.texture = surfaces().metal;
+    f.box(mb, mid - kBladeHalf, mid + kBladeHalf, kBlade0, kBlade1, kBladeIn, kBladeOut, glm::vec3(0.08f, 0.16f, 0.10f));
+    for (float v : {kBlade0 + 0.35f, kBlade1 - 0.35f}) // the brackets it hangs on
+        f.box(mb, mid - 0.03f, mid + 0.03f, v - 0.03f, v + 0.03f, 0.0f, kBladeIn, glm::vec3(0.12f));
+    f.box(mb, mid - 0.02f, mid + 0.02f, kBlade1, kBlade1 + 0.04f, 0.0f, kBladeOut, glm::vec3(0.12f)); // the stay along the top
+    // The switch beside the door, and the pipe its wires go up in.
+    f.box(mb, 0.13f, 0.37f, 1.28f, 1.62f, 0.0f, 0.11f, glm::vec3(0.42f, 0.44f, 0.43f));
+    f.box(mb, 0.155f, 0.345f, 1.31f, 1.59f, 0.11f, 0.12f, glm::vec3(0.52f, 0.54f, 0.52f));
+    f.box(mb, 0.235f, 0.265f, 1.62f, 4.1f, 0.0f, 0.03f, glm::vec3(0.36f));
+    f.box(mb, 0.235f, mid, 4.07f, 4.1f, 0.0f, 0.03f, glm::vec3(0.36f));
+    f.box(mb, mid - 0.015f, mid + 0.015f, 4.07f, kBlade0 + 0.33f, 0.0f, 0.03f, glm::vec3(0.36f));
+    mb.texture = -1;
+}
+
+// After a fire: sheets of plywood over every opening, and soot up the wall above each.
+void boardedUp(MeshBuilder& mb, const Face& f, float roofV, uint64_t seed)
+{
+    const Surfaces& s = surfaces();
+    Random r(hashOf(seed, 0xF13E));
+    auto sheet = [&](float u0, float u1, float v0, float v1, float d) {
+        const float wide = 1.22f; // four feet
+        for (float u = u0; u < u1 - 0.05f; u += wide) {
+            const float e = std::min(u + wide, u1), lift = r.range(-0.03f, 0.03f);
+            mb.texture = s.wood;
+            f.box(mb, u + 0.006f, e - 0.006f, v0 + lift, v1 + lift, d, d + 0.02f, glm::vec3(0.80f, 0.66f, 0.46f) * r.range(0.82f, 1.05f));
+        }
+        mb.texture = -1;
+    };
+    auto soot = [&](float u0, float u1, float v, float h) {
+        const int n = 9;
+        std::vector<glm::vec2> top;
+        for (int i = 0; i <= n; ++i) {
+            const float t = float(i) / float(n), bow = std::sin(3.1415927f * t);
+            top.push_back({glm::mix(u0 - 0.1f, u1 + 0.1f, t), v + h * (0.25f + 0.75f * bow) * r.range(0.75f, 1.1f)});
+        }
+        mb.texture = s.plaster;
+        for (int i = 0; i < n; ++i) {
+            const glm::vec2 a = top[size_t(i)], b = top[size_t(i + 1)];
+            const float ma = v + (a.y - v) * 0.55f, mb2 = v + (b.y - v) * 0.55f;
+            mb.quad(f.at(a.x, v, 0.012f), f.at(b.x, v, 0.012f), f.at(b.x, mb2, 0.012f), f.at(a.x, ma, 0.012f), glm::vec3(0.045f), Material::Plain);
+            mb.quad(f.at(a.x, ma, 0.010f), f.at(b.x, mb2, 0.010f), f.at(b.x, b.y, 0.010f), f.at(a.x, a.y, 0.010f), glm::vec3(0.17f, 0.16f, 0.15f), Material::Plain);
+        }
+        mb.texture = -1;
+    };
+    sheet(0.42f, f.len - 0.42f, 0.05f, 2.98f, 0.03f);
+    soot(0.5f, f.len - 0.5f, 3.6f, 1.5f);
+    for (float v = 5.35f; v + 2.0f < roofV; v += 3.6f)
+        for (float u : {f.len * 0.25f, f.len * 0.75f}) {
+            sheet(u - 0.72f, u + 0.72f, v - 0.55f, v + 1.75f, 0.05f);
+            soot(u - 0.66f, u + 0.66f, v + 1.78f, 1.2f);
+        }
+}
 
 // A canvas awning along a shop front, striped.
 void awning(MeshBuilder& mb, const Face& f, float u0, float u1, float v, glm::vec3 a, glm::vec3 b)
@@ -266,7 +341,9 @@ FrontLook frontLook(const Lot& lot)
         f = {3, Facade::Plaster, {0.82f, 0.85f, 0.84f}, kWhiteTrim, kDarkFrame, {0.1f, 0.16f, 0.3f}, 2.2f, 1.1f, 2.0f, true, false, classic && year >= 1930 ? "WEAVER SHOE CO." : nullptr};
         break;
     case Front::WalkOver:
-        f = {3, Facade::Limestone, kPaleStone, {0.95f, 0.94f, 0.9f}, kDarkFrame, {0.08f, 0.16f, 0.1f}, 2.2f, 1.3f, 2.1f, true, false, classic ? "TREAD-OVER BOOT SHOP" : nullptr};
+        f = {3, Facade::Limestone, kPaleStone, {0.95f, 0.94f, 0.9f}, kDarkFrame, {0.08f, 0.16f, 0.1f}, 2.2f, 1.3f, 2.1f, true, false, lot.bootShop == BootShop::Kept || (classic && lot.bootShop != BootShop::Gone) ? "TREAD-OVER BOOT SHOP" : nullptr};
+        if (lot.bootShop == BootShop::Boarded)
+            f.tint *= 0.62f; // smoke
         break;
     case Front::LeviWolfe:
         f = {3, Facade::Plaster, kCream * 0.97f, kCream, kDarkFrame, {0.12f, 0.1f, 0.08f}, 3.2f, 2.5f, 2.2f, true, false, year < 1935 ? "LEVI-WOLFE CLOTHING" : nullptr};
@@ -290,12 +367,66 @@ FrontLook frontLook(const Lot& lot)
     return f;
 }
 
+namespace {
+struct FrontName {
+    const char *id, *title;
+};
+const std::array<FrontName, size_t(Front::Modern) + 1> kFrontNames{{
+    {"", ""}, {"heers", "Heer's"}, {"annex", "the Heer's annex"}, {"baker", "the Baker Block"}, {"landers", "the Landers Building"},
+    {"nathan", "the Nathan building"}, {"state", "the State Savings building"}, {"queen", "the old Queen City Bank"},
+    {"electric", "the Electric Theater"}, {"reps", "the Reps building"}, {"holland", "the Holland Building"},
+    {"dixie", "the Dixie building"}, {"weaver", "the Weaver building"}, {"bootshop", "the Tread-Over Boot Shop"},
+    {"levi", "the Levi-Wolfe building"}, {"newburied", "the Newburied store"}, {"woolyworth", "Woolyworth's"},
+    {"shirt", "the shirt shop"}, {"modern", "the south side offices"},
+}};
+} // namespace
+
+const char* frontTitle(Front f) { return size_t(f) < kFrontNames.size() ? kFrontNames[size_t(f)].title : ""; }
+const char* frontId(Front f) { return size_t(f) < kFrontNames.size() ? kFrontNames[size_t(f)].id : ""; }
+
+BootSignSpot bootSignSpot(const Lot& lot, float baseY)
+{
+    const Face f = faceOf({lot.x0, lot.z0, lot.x1, lot.z1}, lot.facing, baseY);
+    return {f.at(f.len * 0.5f, (kBlade0 + kBlade1) * 0.5f, (kBladeIn + kBladeOut) * 0.5f), f.at(f.len * 0.5f, kBlade0 + 0.33f, 0.05f), f.at(0.25f, 1.45f, 0.12f), f.n, f.t};
+}
+
+void bootNeon(MeshBuilder& mb, const Lot& lot, float baseY, bool lit)
+{
+    // The boot's outline, in a box one wide and one high, its toe out over the street.
+    static const std::vector<glm::vec2> kBoot{
+        {0.17f, 0.93f}, {0.36f, 0.90f}, {0.55f, 0.93f}, {0.545f, 0.72f}, {0.55f, 0.53f}, {0.60f, 0.43f}, {0.70f, 0.36f}, {0.83f, 0.31f},
+        {0.92f, 0.25f}, {0.945f, 0.18f}, {0.93f, 0.13f}, {0.52f, 0.13f}, {0.46f, 0.14f}, {0.41f, 0.12f}, {0.39f, 0.05f}, {0.17f, 0.05f},
+        {0.155f, 0.16f}, {0.18f, 0.30f}, {0.20f, 0.46f}, {0.18f, 0.70f}};
+    const Face f = faceOf({lot.x0, lot.z0, lot.x1, lot.z1}, lot.facing, baseY);
+    const float mid = f.len * 0.5f, v0 = kBlade0, v1 = kBlade1, d0 = kBladeIn, d1 = kBladeOut;
+    const glm::vec3 dead{0.62f, 0.60f, 0.55f}; // glass with nothing lit in it
+    for (float e : {-1.0f, 1.0f}) {
+        const Face side{f.at(mid + kBladeHalf * e, 0.0f, 0.0f), f.n, f.t * e, d1};
+        auto line = [&](const std::vector<glm::vec2>& pts, float r, glm::vec3 c, bool closed) {
+            tubeLine(mb, side, pts, 0.035f, r, lit ? c : dead, closed, lit ? Material::Emissive : Material::Plain);
+        };
+        std::vector<glm::vec2> boot = kBoot, ring;
+        for (glm::vec2& p : boot)
+            p = {d0 + 0.10f + p.x * (d1 - d0 - 0.18f), v0 + 0.32f + p.y * 1.85f};
+        line(boot, 0.022f, kNeonGold, true);
+        for (int corner = 0; corner < 4; ++corner) // round corners
+            for (int k = 0; k <= 4; ++k) {
+                const float a = 1.5707963f * (float(corner) + float(k) / 4.0f), r = 0.14f;
+                const glm::vec2 c{corner == 0 || corner == 3 ? d1 - 0.05f - r : d0 + 0.05f + r, corner < 2 ? v1 - 0.05f - r : v0 + 0.05f + r};
+                ring.push_back(c + glm::vec2(std::cos(a), std::sin(a)) * r);
+            }
+        line(ring, 0.018f, kNeonGreen, true);
+        for (int k = 0; k < 3; ++k) // laces
+            line({{boot[2].x - 0.34f, v0 + 1.42f + 0.2f * float(k)}, {boot[2].x - 0.05f, v0 + 1.50f + 0.2f * float(k)}}, 0.014f, kNeonRed, false);
+    }
+}
+
 bool onSquare(int bx, int bz)
 {
     return (bx == kSquareLine || bx == kSquareLine - 1) && (bz == kSquareLine || bz == kSquareLine - 1);
 }
 
-void squareLots(BlockPlan& b, float roadHalf, int year)
+void squareLots(BlockPlan& b, float roadHalf, int year, const Changes& changed)
 {
     const bool east = b.bx == kSquareLine, south = b.bz == kSquareLine;
     // The middle of the crossing, and everything below in metres east and south of it.
@@ -317,6 +448,13 @@ void squareLots(BlockPlan& b, float roadHalf, int year)
             if (open & (1 << i))
                 facing = i;
         l.facing = std::max(facing, 0);
+        if (front == Front::WalkOver)
+            l.bootShop = changed.bootShop;
+        if (front != Front::None && (changed.wrecked >> uint32_t(front) & 1u)) { // gone: paved, and let by the hour
+            b.parking.push_back({l.x0, l.z0, l.x1, l.z1});
+            l.front = Front::None;
+            l.utility = true;
+        }
         b.lots.push_back(l);
     };
     auto since = [&](int from, Front f) { return now >= from ? f : Front::None; };
@@ -412,10 +550,16 @@ void drawFront(MeshBuilder& mb, const Lot& lot, float baseY, float roofY, bool f
     const FrontLook look = frontLook(lot);
     const Face f = faceOf({lot.x0, lot.z0, lot.x1, lot.z1}, lot.facing, baseY);
     // Neon round the sign band, each shop its own colour.
-    if (look.sign && neonYears(lot.year) && lot.front != Front::Electric) {
+    const bool bootShop = lot.front == Front::WalkOver && look.sign != nullptr;
+    const bool lit = bootShop ? lot.bootShop == BootShop::Kept || (neonYears(lot.year) && lot.bootShop == BootShop::AsBuilt) : neonYears(lot.year);
+    if (look.sign && lit && lot.front != Front::Electric) {
         const std::array<glm::vec3, 4> colours{kNeonRed, kNeonBlue, kNeonGreen, kNeonGold};
         tubeRing(mb, f, 0.5f, f.len - 0.5f, 2.98f, 3.57f, 0.10f, colours[size_t(lot.front) % colours.size()]);
     }
+    if (bootShop && (lot.year == 0 || lot.year >= 1930))
+        bootBlade(mb, f);
+    if (lot.bootShop == BootShop::Boarded)
+        boardedUp(mb, f, roofY - baseY, lot.seed);
     switch (lot.front) {
     case Front::Holland:
     case Front::Landers:
@@ -435,13 +579,53 @@ void drawFront(MeshBuilder& mb, const Lot& lot, float baseY, float roofY, bool f
     case Front::Dixie:
     case Front::WalkOver:
     case Front::LeviWolfe:
-        if (lot.year != 0 && lot.year < 1965) {
+        if (((lot.year != 0 && lot.year < 1965) || lot.bootShop == BootShop::Kept) && lot.bootShop != BootShop::Boarded) {
             const bool green = lot.front == Front::WalkOver || lot.front == Front::Nathan;
             awning(mb, f, 0.5f, f.len - 0.5f, 2.95f, green ? glm::vec3(0.14f, 0.30f, 0.17f) : glm::vec3(0.55f, 0.14f, 0.12f), glm::vec3(0.88f, 0.85f, 0.76f));
         }
         break;
     default: break;
     }
+}
+
+void drawParkingBooth(MeshBuilder& mb, const Lot& lot, float k)
+{
+    const bool alongX = lot.x1 - lot.x0 >= lot.z1 - lot.z0;
+    if (std::min(lot.x1 - lot.x0, lot.z1 - lot.z0) < 12.0f)
+        return; // a gap between two shops: room for the cars and no more
+    // In two of its stalls, at the end by the square (parkedCarsForBlock leaves them empty).
+    const bool high = lot.facing == (alongX ? 3 : 1);
+    const float in = high ? -3.6f : 3.6f, past = high ? -1.9f : 1.9f;
+    const glm::vec2 c = alongX ? glm::vec2((high ? lot.x1 : lot.x0) + in, lot.z0 + 2.4f) : glm::vec2(lot.x0 + 2.4f, (high ? lot.z1 : lot.z0) + in);
+    const Surfaces& s = surfaces();
+    const float h = 0.95f;
+    const glm::vec4 r{c.x - h, c.y - h, c.x + h, c.y + h};
+    const glm::vec3 enamel{0.90f, 0.87f, 0.76f}, green{0.13f, 0.28f, 0.20f};
+    mb.texture = s.concrete;
+    mb.box({r.x - 0.25f, k, r.y - 0.25f}, {r.z + 0.25f, k + 0.14f, r.w + 0.25f}, glm::vec3(1.1f), Material::Concrete);
+    mb.texture = s.metal;
+    mb.box({r.x, k + 0.14f, r.y}, {r.z, k + 1.05f, r.w}, enamel, Material::Plain);
+    mb.box({r.x - 0.3f, k + 2.35f, r.y - 0.3f}, {r.z + 0.3f, k + 2.5f, r.w + 0.3f}, green, Material::Plain, false);
+    mb.texture = -1;
+    for (int side = 0; side < 4; ++side) {
+        const Face f = faceOf(r, side, k);
+        f.box(mb, 0.0f, 0.09f, 1.05f, 2.35f, -0.09f, 0.0f, enamel);
+        f.box(mb, f.len - 0.09f, f.len, 1.05f, 2.35f, -0.09f, 0.0f, enamel);
+        f.box(mb, f.len * 0.5f - 0.025f, f.len * 0.5f + 0.025f, 1.05f, 2.35f, -0.06f, -0.01f, enamel);
+        f.box(mb, 0.09f, f.len - 0.09f, 1.05f, 2.35f, -0.05f, -0.045f, glm::vec3(0.17f, 0.20f, 0.21f)); // glass, and dark inside
+        f.box(mb, 0.0f, f.len, 0.98f, 1.06f, 0.0f, 0.12f, green);
+    }
+    // The sign, over the cars.
+    const glm::vec2 p = c + (alongX ? glm::vec2(past * 0.75f, 0.0f) : glm::vec2(0.0f, past * 0.75f));
+    mb.texture = s.metal;
+    mb.cylinder({p.x, k, p.y}, 0.06f, 4.6f, glm::vec3(0.5f), Material::Plain, 12);
+    const glm::vec3 half = alongX ? glm::vec3(0.05f, 0.24f, 1.75f) : glm::vec3(1.75f, 0.24f, 0.05f);
+    const glm::vec3 at{p.x, k + 4.3f, p.y}, n = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+    mb.box(at - half, at + half, glm::vec3(0.85f, 0.66f, 0.12f), Material::Plain, false);
+    mb.texture = -1;
+    if (const SignRef* sign = signNamed("PARKING BY THE HOUR"))
+        for (float e : {-1.0f, 1.0f})
+            wallSign(mb, at + n * (0.055f * e), n * e, 0.42f, *sign);
 }
 
 void drawPlaza(MeshBuilder& mb, const BlockPlan& b, float k, bool far)

@@ -2,6 +2,7 @@
 #include "redline/Mesh.h"
 
 #include <array>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -59,6 +60,27 @@ struct StreamerSettings {
     // (buildClusters, redline/Clusters.h), so the renderer can skip the parts
     // of a chunk that are off screen, facing away or hidden.
     bool clusters = true;
+
+    // Speed-aware streaming: chunks are also loaded for where the camera
+    // will be this many seconds ahead at its present velocity (at most
+    // prefetchMaxMetres away), so driving fast or flying low finds the city
+    // already built. 0 = off.
+    float prefetchSeconds = 1.5f;
+    float prefetchMaxMetres = 450.0f;
+
+    // Chunk layers that leave their range are kept on the GPU for a while
+    // (most recently left first), so turning round or driving back shows
+    // them at once instead of building them again. With a video memory
+    // budget (useBudget) the cache takes what room there is, up to
+    // cacheMaxMegabytes, and is the first thing given back under pressure;
+    // without one it keeps to cacheMegabytesNoBudget.
+    float cacheMaxMegabytes = 1024.0f;
+    float cacheMegabytesNoBudget = 256.0f;
+
+    // Under video memory pressure (the cache already gone) the detailed
+    // level's reach is pulled in, down to this share of its setting, and let
+    // back out once there's room again.
+    float minDetailScale = 0.6f;
 };
 
 // Makes the geometry for one layer of one chunk. Runs on background threads,
@@ -79,7 +101,25 @@ struct StreamerStats {
     size_t readyToUpload = 0;  // built, waiting for the GPU
     float lastUpdateMs = 0.0f; // main-thread time of the last update()
     float worstUpdateMs = 0.0f;
+    float lastUploadMs = 0.0f; // the part of it spent handing finished chunks to the GPU
+    float worstUploadMs = 0.0f;
+    // Holes: chunks within the detailed level's reach with nothing drawn yet
+    // (the streamer fell behind). Now, frames that had any, and chunk-frames.
+    size_t holes = 0;
+    size_t holeFrames = 0;
+    size_t holeChunkFrames = 0;
+    size_t waitingForCopy = 0;   // layers built and handed over, waiting for their copy to land
+    size_t cachedLayers = 0;     // kept after leaving their range (StreamerSettings::cacheMaxMegabytes)
+    float cacheMegabytes = 0.0f;
+    float cacheLimitMegabytes = 0.0f;
+    size_t cacheHits = 0;        // layers brought back from the cache instead of built again, since start
+    size_t cacheDropped = 0;     // layers given up by the cache, since start
+    float detailScale = 1.0f;    // the detailed level's reach now, as a share of its setting
+    float speed = 0.0f;          // camera speed the prefetch works from (m/s)
+    float prefetchMetres = 0.0f; // how far ahead it looks
 };
+
+class VideoMemoryBudget;
 
 // Keeps the part of a big world around the camera loaded, and nothing else.
 //
@@ -94,12 +134,27 @@ public:
     WorldStreamer(const WorldStreamer&) = delete;
     WorldStreamer& operator=(const WorldStreamer&) = delete;
 
-    // cameraForward lets chunks in front of the camera load first.
-    void update(const glm::vec3& cameraPos, const glm::vec3& cameraForward);
+    // cameraForward lets chunks in front of the camera load first. dt is
+    // the time since the last update (for the camera's velocity: speed-aware
+    // prefetch); < 0 = measure it with the clock, 0 = paused.
+    void update(const glm::vec3& cameraPos, const glm::vec3& cameraForward, float dt = -1.0f);
+
+    // Video memory: the cache registers itself as the first thing to shrink,
+    // and the detailed level's reach follows the pressure. Null = none.
+    // The budget must outlive the streamer (or be unset first).
+    void useBudget(VideoMemoryBudget* budget);
+    // Where the prefetch is looking (the camera, when still).
+    const glm::vec3& predictedPosition() const { return m_predicted; }
+    // Frees cached layers, oldest first, until about `megabytes` are gone; returns MB freed.
+    double shrinkCache(double megabytes);
 
     // Blocks until everything within `radius` of `pos` is loaded at the right
     // detail (or until timeoutSeconds). Use it at startup / after teleporting.
     void preload(const glm::vec3& pos, float radius, float timeoutSeconds = 20.0f);
+    // Called over and over while preload() waits, with how much of the area
+    // is ready (0..1): the game draws its loading screen from it, so the
+    // window keeps answering while the area loads.
+    std::function<void(float)> whilePreloading;
 
     // Appends the meshes to draw this frame for a camera at cameraPos.
     // Chunks in a cross-fade (StreamerSettings::lodFadeBand) go to `fading`
@@ -125,12 +180,20 @@ public:
     void rebuildAll();
 
     StreamerStats stats() const;
+    // Cheap, every frame: main-thread time handing chunks to the GPU in the last update().
+    float lastUploadMs() const { return m_lastUploadMs; }
+    // Chunks within the detailed level's reach with nothing drawn, at the last update().
+    size_t holesNow() const { return m_holes; }
     const StreamerSettings& settings() const { return m_settings; }
-    // Changes how far one detail level reaches (takes effect as chunks are re-picked).
+    // Changes how far one detail level reaches (takes effect as chunks are
+    // re-picked). settings().lodRanges is the reach in effect, which under
+    // video memory pressure can be shorter for the detailed level.
     void setLodRange(int lod, float range)
     {
-        if (lod >= 0 && size_t(lod) < m_settings.lodRanges.size())
-            m_settings.lodRanges[size_t(lod)] = range;
+        if (lod >= 0 && size_t(lod) < m_baseLodRanges.size()) {
+            m_baseLodRanges[size_t(lod)] = range;
+            applyDetailScale();
+        }
     }
 
     // Height (world Y) of the ground the viewer stands on: height only starts
@@ -163,12 +226,23 @@ private:
         int layer = 0;
         uint64_t generation = 0;
         std::vector<MeshData> parts;
+        // Per part: its upload, prepared on the worker (null = do it all on the main thread).
+        std::vector<std::unique_ptr<PreparedUpload>> prepared;
     };
     using LayerMeshes = std::vector<std::unique_ptr<Mesh>>; // empty = not loaded
     struct LoadedChunk {
         std::array<LayerMeshes, kMaxLayers> layers;
         std::array<bool, kMaxLayers> loaded{};
+        // Handed to the GPU, waiting for their copies: they replace `layers`
+        // once every mesh is resident (until then the old ones stay drawn).
+        std::array<LayerMeshes, kMaxLayers> pending;
+        std::array<bool, kMaxLayers> hasPending{};
         bool any() const;
+    };
+    struct Cached {
+        LayerMeshes meshes;
+        uint64_t bytes = 0;
+        uint64_t lastUsed = 0; // update() count when it left its range
     };
 
     static uint64_t key(ChunkCoord c);
@@ -181,6 +255,16 @@ private:
     void scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& cameraForward);
     void uploadFinished(const glm::vec3& cameraPos, float budgetMs);
     void unloadFar(const glm::vec3& cameraPos);
+    void promoteResident();
+    void trackVelocity(const glm::vec3& cameraPos, float dt);
+    void applyBudget(float dt);
+    void applyDetailScale();
+    void trimCache(uint64_t limitBytes);
+    void countHoles(const glm::vec3& cameraPos);
+    // Distance that decides whether a chunk is wanted: to the camera or to
+    // where it is heading, whichever is nearer.
+    float needDistance(const glm::vec3& cameraPos, ChunkCoord c) const;
+    static uint64_t layerBytes(const LayerMeshes& meshes);
 
     StreamerSettings m_settings;
 
@@ -190,6 +274,22 @@ private:
     std::unordered_set<uint64_t> m_rebuild;            // job keys to build again (main thread)
     float m_worstUpdateMs = 0.0f;
     float m_lastUpdateMs = 0.0f;
+    float m_lastUploadMs = 0.0f, m_worstUploadMs = 0.0f;
+    std::vector<float> m_baseLodRanges;              // as set (setLodRange); m_settings.lodRanges = in effect
+    std::unordered_map<uint64_t, std::pair<uint64_t, int>> m_pendingKeys; // job key -> chunk key, layer (LoadedChunk::hasPending)
+    std::unordered_map<uint64_t, Cached> m_cache;    // job key -> layer that left its range
+    uint64_t m_cacheBytes = 0, m_cacheLimit = 0;
+    size_t m_cacheHits = 0, m_cacheDropped = 0;
+    uint64_t m_tick = 0;
+    size_t m_holes = 0, m_holeFrames = 0, m_holeChunkFrames = 0;
+    // Prefetch.
+    bool m_havePosition = false;
+    glm::vec3 m_lastPosition{0.0f}, m_velocity{0.0f}, m_predicted{0.0f};
+    std::chrono::steady_clock::time_point m_lastClock{};
+    // Video memory.
+    VideoMemoryBudget* m_budget = nullptr;
+    int m_budgetId = 0;
+    float m_detailScale = 1.0f;
 
     // Shared with the background threads; guarded by m_mutex.
     mutable std::mutex m_mutex;

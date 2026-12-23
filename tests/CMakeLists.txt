@@ -238,6 +238,11 @@ target_link_libraries(RedlineMemoryChecks PRIVATE RedlineGame)
 add_executable(RedlineRevengeChecks RevengeChecks.cpp)
 target_link_libraries(RedlineRevengeChecks PRIVATE RedlineGame)
 
+# Residents' own feuds (living city L13): who's at odds with whom from the census ties, heat,
+# words or blows, cooling off and making up, saves, and feuds coming out in the street.
+add_executable(RedlineFeudChecks FeudChecks.cpp)
+target_link_libraries(RedlineFeudChecks PRIVATE RedlineGame)
+
 # Lives that move on (living city L12): the city's turnover, the dead staying dead, funerals,
 # leaving town, quitting, the neighbourhood news, saves, and a funeral in the street.
 add_executable(RedlineLifeChangesChecks LifeChangesChecks.cpp)
@@ -273,6 +278,13 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # roof rules, the menu's tiles for each kind of car, keys, the switch sounds.
 add_executable(RedlineVehicleControlsChecks VehicleControlsChecks.cpp)
 target_link_libraries(RedlineVehicleControlsChecks PRIVATE RedlineGame)
+# The radio stations (radio R1): the format clock (IDs, ad breaks, no repeats,
+# DJ links before the post), streaming from disk, the car radio, the parked
+# car still playing, shop radios in 3D, the DJ ducking the record, and every
+# shipped station file present and licensed.
+add_executable(RedlineRadioChecks RadioChecks.cpp)
+target_link_libraries(RedlineRadioChecks PRIVATE RedlineGame)
+
 # Gig apps (DoorDosh, ParcelRun, RideLine): demand by hour, pay (base, peak,
 # surge, tips), offers that ping and run out, stars and tips from how a run
 # went, streaks and challenges, the low-rating pause, ride smoothness, saving.
@@ -298,6 +310,22 @@ target_link_libraries(RedlineExcavatorChecks PRIVATE RedlineGame)
 # things, every hold's grip, and the Blender kit's meshes.
 add_executable(RedlineGearChecks GearChecks.cpp)
 target_link_libraries(RedlineGearChecks PRIVATE RedlineGame)
+
+# Hitch-free streaming (perf Q1): the range allocator behind the geometry heaps,
+# the video memory budget, copies that haven't landed never drawn, the chunk
+# cache, the detailed reach under pressure, speed-aware prefetch.
+add_executable(RedlineStreamingChecks StreamingChecks.cpp)
+target_link_libraries(RedlineStreamingChecks PRIVATE RedlineEngine)
+
+# The engine's worker threads (redline/Parallel.h): parallelFor and TaskGroup.
+add_executable(RedlineParallelChecks ParallelChecks.cpp)
+target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
+
+# CPU budgets per game system (perf round 2): busy scenes run headless, each
+# system's time per step held to tools/perf/sim_budget.json.
+add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
+target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
+
 # Random street events: every line has its voice slot and the recording script
 # lists them; the director's timing and odds; and each of the six events (purse
 # snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the
@@ -309,11 +337,24 @@ target_link_libraries(RedlineEncounterChecks PRIVATE RedlineGame)
 # that comes out on the road at speed in 1955 and back again.
 add_executable(RedlineTimeTravelChecks TimeTravelChecks.cpp)
 target_link_libraries(RedlineTimeTravelChecks PRIVATE RedlineGame)
+# The right things for the year: 1955 takes the car in the air for a flying saucer, points, runs and
+# faints, with no phone in anybody's hand and no 2026 money in the till; today they film it.
+add_executable(RedlineEraChecks EraChecks.cpp)
+target_link_libraries(RedlineEraChecks PRIVATE RedlineGame)
+
+# What he changes in the past: the record of it, the town of every later year, and the newspaper that reports it.
+add_executable(RedlinePastChecks PastChecks.cpp)
+target_link_libraries(RedlinePastChecks PRIVATE RedlineGame)
 
 # The clothes of the past: both wardrobes load sound, and everyone in 1955 is
 # dressed from them for the weather, while today's crowd stays as it was.
 add_executable(RedlinePeriodClothesChecks PeriodClothesChecks.cpp)
 target_link_libraries(RedlinePeriodClothesChecks PRIVATE RedlineGame)
+
+# Springfield's shops of the past and their neon: who is open in which year,
+# and where the signs hang.
+add_executable(RedlineShopSignsChecks ShopSignsChecks.cpp)
+target_link_libraries(RedlineShopSignsChecks PRIVATE RedlineGame)
 
 # Real light fixtures (Unreal 5.9 study U6): blackbody/sodium/mercury colours,
 # white balance, lumens against measured street lighting, dying sodium cycle.

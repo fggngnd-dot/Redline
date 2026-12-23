@@ -62,13 +62,46 @@ void MapPainter::convexScreen(const glm::vec2* pts, int count, Rgba color)
         m_canvas.triangle(m_a[0], m_a[i], m_a[i + 1], color);
 }
 
+bool MapPainter::clipNear(glm::vec2& a, glm::vec2& b) const
+{
+    const float lim = m_view.nearAlong();
+    const float ra = m_view.along(a), rb = m_view.along(b);
+    if (ra >= lim && rb >= lim)
+        return true;
+    if (ra < lim && rb < lim)
+        return false;
+    const glm::vec2 cut = a + (b - a) * ((lim - ra) / (rb - ra));
+    (ra < lim ? a : b) = cut;
+    return true;
+}
+
 void MapPainter::convexWorld(const glm::vec2* pts, int count, Rgba color)
 {
-    glm::vec2 s[8];
+    glm::vec2 s[9];
     count = std::min(count, 8);
-    for (int i = 0; i < count; ++i)
-        s[i] = m_view.toScreen(pts[i]);
-    convexScreen(s, count, color);
+    const float lim = m_view.nearAlong();
+    bool behind = false;
+    for (int i = 0; i < count && !behind; ++i)
+        behind = m_view.along(pts[i]) < lim;
+    if (!behind) {
+        for (int i = 0; i < count; ++i)
+            s[i] = m_view.toScreen(pts[i]);
+        convexScreen(s, count, color);
+        return;
+    }
+    // Tilted, part of it behind the eye: cut it at the near line first.
+    int n = 0;
+    for (int i = 0; i < count; ++i) {
+        const glm::vec2 p = pts[i], q = pts[(i + 1) % count];
+        const float rp = m_view.along(p), rq = m_view.along(q);
+        if (rp >= lim)
+            s[n++] = p;
+        if ((rp >= lim) != (rq >= lim))
+            s[n++] = p + (q - p) * ((lim - rp) / (rq - rp));
+    }
+    for (int i = 0; i < n; ++i)
+        s[i] = m_view.toScreen(s[i]);
+    convexScreen(s, n, color);
 }
 
 void MapPainter::rectWorld(glm::vec2 mn, glm::vec2 mx, Rgba color)
@@ -91,7 +124,11 @@ void MapPainter::lineScreen(glm::vec2 a, glm::vec2 b, float w, Rgba color)
 
 void MapPainter::lineWorld(glm::vec2 a, glm::vec2 b, float w, Rgba color, bool roundEnds)
 {
+    if (!clipNear(a, b))
+        return;
     const glm::vec2 sa = m_view.toScreen(a), sb = m_view.toScreen(b);
+    if (m_view.perspective())
+        w *= m_view.scaleAt((a + b) * 0.5f) / m_view.scale; // thinner into the distance
     lineScreen(sa, sb, w, color);
     if (roundEnds && w > 3.0f) {
         discScreen(sa, w * 0.5f, color, 10);
@@ -103,9 +140,18 @@ void MapPainter::polylineWorld(const std::vector<glm::vec2>& pts, float w, Rgba 
 {
     if (pts.size() < 2)
         return;
+    if (m_view.perspective() && m_view.tilt > 1e-3f) {
+        // Tilted: segment by segment, cut where it passes behind the eye.
+        for (size_t i = 1; i < pts.size(); ++i)
+            lineWorld(pts[i - 1], pts[i], w, color, w > 2.5f);
+        return;
+    }
     glm::vec2 prev = m_view.toScreen(pts[0]);
+    const float w0 = w;
     for (size_t i = 1; i < pts.size(); ++i) {
         const glm::vec2 s = m_view.toScreen(pts[i]);
+        if (m_view.perspective())
+            w = w0 * m_view.scaleAt(pts[i]) / m_view.scale; // thinner into the distance
         lineScreen(prev, s, w, color);
         if (w > 2.5f && i + 1 < pts.size())
             discScreen(s, w * 0.5f, color, 8); // a round joint

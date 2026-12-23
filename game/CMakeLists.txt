@@ -59,11 +59,17 @@ add_library(RedlineGame STATIC
     src/acoustics/SceneAcoustics.cpp
     src/music/MusicDirector.cpp
     src/music/GameMusic.cpp
+    src/radio/Station.cpp
+    src/radio/RadioVoice.cpp
+    src/radio/GameRadio.cpp
     src/CarAudio.h
     src/WorldAudio.h
     src/acoustics/SceneAcoustics.h
     src/music/MusicDirector.h
     src/music/GameMusic.h
+    src/radio/Station.h
+    src/radio/RadioVoice.h
+    src/radio/GameRadio.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -113,7 +119,10 @@ add_library(RedlineGame STATIC
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
+    src/springfield/Calendar.cpp
+    src/springfield/Calendar.h
     src/springfield/Houses.cpp
+    src/springfield/ShopSigns.cpp
     src/springfield/Square.cpp
     src/springfield/Square.h
     src/springfield/StreetDressing.cpp
@@ -165,6 +174,7 @@ add_library(RedlineGame STATIC
     src/memory/Ties.cpp
     src/memory/Ties.h
     src/memory/Revenge.cpp
+    src/memory/Feuds.cpp
     src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
@@ -481,6 +491,8 @@ add_library(RedlineGame STATIC
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
     # The minimap and the full-screen map
+    src/map/MapFog.cpp
+    src/map/MapFog.h
     src/map/MapGeometry.cpp
     src/map/MapGeometry.h
     src/map/MapPainter.cpp
@@ -490,6 +502,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/map/MapScreen.cpp
+    src/map/MapStyle.h
     src/roads/LandRouter.cpp
     src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
@@ -514,6 +528,8 @@ add_library(RedlineGame STATIC
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
     src/ui/FrontEnd.cpp
+    src/ui/LoadingScreen.cpp
+    src/ui/LoadingScreen.h
     src/ui/FrontEnd.h
     src/ui/Logo.cpp
     src/ui/Logo.h
@@ -651,8 +667,12 @@ add_library(RedlineGame STATIC
     src/stealth/StealthView.cpp
     src/stealth/StealthView.h
     # The time travel game: dates, speed and fuel; the dash, the coils, looking for fuel
+    src/timetravel/Era.cpp
+    src/timetravel/Era.h
     src/timetravel/HoverDrive.cpp
     src/timetravel/HoverDrive.h
+    src/timetravel/Purse.cpp
+    src/timetravel/Purse.h
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
     src/timetravel/TimeCircuits.cpp
@@ -662,6 +682,15 @@ add_library(RedlineGame STATIC
     src/timetravel/TimeCircuits.h
     src/timetravel/TimeTravelGame.cpp
     src/timetravel/TimeTravelGame.h
+    # What he changed, kept from year to year: the record, what it does to the square, the paper that reports it
+    src/springfield/Changes.h
+    src/timetravel/Newspaper.cpp
+    src/timetravel/Newspaper.h
+    src/timetravel/NewsStories.cpp
+    src/timetravel/TownDeeds.cpp
+    src/timetravel/TownDeeds.h
+    src/timetravel/TownRecord.cpp
+    src/timetravel/TownRecord.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

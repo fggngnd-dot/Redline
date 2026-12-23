@@ -95,6 +95,7 @@ struct Environment {
     // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
     // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
     float cloudSkyDim = 1.0f;
+    float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
@@ -319,6 +320,22 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
+    // memory reserved in geometry heaps and given out of them, upload memory
+    // still waiting for its copy, copies sent but not landed, and frames that
+    // drew a mesh before its copy landed (the GPU waited: should stay 0).
+    float streamHeapMB = 0.0f;
+    float streamUsedMB = 0.0f;
+    float stagingMB = 0.0f;
+    uint32_t copiesInFlight = 0;
+    uint64_t copyWaits = 0;
+    // Direct3D 12 command recording (perf Q3): wall time from the first
+    // command to the last list closed, and how many lists the frame was sent
+    // as (the shadow cascades and the probe recorded on worker threads).
+    float recordMs = 0.0f;
+    uint32_t commandLists = 0;
+    bool parallelRecording = false;
+    bool asyncCompute = false; // the clusters' first culling pass ran on the compute queue
     // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
@@ -616,6 +633,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // True when this renderer keeps texture layer `cacheId` (TextureSetData::
+    // cacheIds) in a cache of its own and will load it itself: pass it to
+    // TextureLibrary::build so those pixels aren't read for nothing.
+    // Direct3D 12 with DirectStorage does; called from several threads.
+    virtual bool hasOwnTextureCache(const std::string& cacheId) const { (void)cacheId; return false; }
 
     // 2D on top of everything: triangles (three vertices each), drawn in
     // order with alpha blending after the frame is finished. The caller

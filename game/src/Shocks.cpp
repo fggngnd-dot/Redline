@@ -5,6 +5,8 @@
 #include "AmbientScene.h"
 #include "Pedestrians.h"
 #include "Random.h"
+#include "Streets.h"
+#include "timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,7 +49,7 @@ const char* pickLine(const char* const* lines, int count, Random& rng)
 
 uint32_t PedestrianSystem::shock(Shock kind, const glm::vec3& at, uint32_t source, bool byPlayer)
 {
-    const ShockInfo& info = shockInfo(kind);
+    const ShockInfo& info = shockInfo(kind, year());
     for (ShockingEvent& e : m_shocks)
         if (e.kind == kind && (source ? e.source == source : glm::length(e.position - at) < 4.0f)) {
             e.position = at;
@@ -106,6 +108,7 @@ void PedestrianSystem::stepShocks(const World& w, float dt)
                    m_shocks.end());
     if (m_shocks.empty())
         return;
+    watchShocks();
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
         if (p.role != Pedestrian::Role::Civilian || p.hidden || p.stationed || !onFootCalm(p.state) || p.fear > 0.5f ||
@@ -114,19 +117,24 @@ void PedestrianSystem::stepShocks(const World& w, float dt)
         // The most important event they can notice that they haven't already reacted to.
         const ShockingEvent* best = nullptr;
         float bestDist = 0.0f;
+        bool again = false;
         for (const ShockingEvent& e : m_shocks) {
-            if (e.source == p.id || std::find(p.shocksSeen.begin(), p.shocksSeen.end(), e.id) != p.shocksSeen.end())
+            const ShockInfo& info = shockInfo(e.kind, year());
+            const bool seen = std::find(p.shocksSeen.begin(), p.shocksSeen.end(), e.id) != p.shocksSeen.end();
+            if (e.source == p.id || (seen && !(info.keeps && m_time >= p.shockUntil)))
                 continue;
-            const ShockInfo& info = shockInfo(e.kind);
             if (m_time < p.shockUntil && info.priority <= p.shockPriority)
                 continue; // busy with something as big
             const float dist = glm::length(p.position - e.position);
-            if (dist > info.radius || (e.kind != Shock::Tornado && e.kind != Shock::Lightning && e.kind != Shock::Hail && std::abs(p.position.y - e.position.y) > 6.0f))
+            const bool inTheAir = e.kind == Shock::FlyingCar;
+            const bool fromAbove = e.kind == Shock::Tornado || e.kind == Shock::Lightning || e.kind == Shock::Hail; // seen and heard from any height
+            if (dist > info.radius || (!inTheAir && !fromAbove && std::abs(p.position.y - e.position.y) > 6.0f))
                 continue;
             // Seen (in front, or close), or loud enough to turn round for.
             const bool loud = e.kind == Shock::Crash || e.kind == Shock::Siren || e.kind == Shock::Horn ||
                               e.kind == Shock::CarFire || e.kind == Shock::Fight || e.kind == Shock::CarOnSidewalk ||
-                              e.kind == Shock::Tornado || e.kind == Shock::Lightning || e.kind == Shock::Hail;
+                              e.kind == Shock::Tornado || e.kind == Shock::Lightning || e.kind == Shock::Hail ||
+                              e.kind == Shock::OutOfNowhere || inTheAir;
             const glm::vec2 to = flat(e.position) - flat(p.position);
             const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
             if (!loud && dist > 7.0f && glm::dot(to / std::max(dist, 1e-3f), facing) < -0.2f)
@@ -135,19 +143,66 @@ void PedestrianSystem::stepShocks(const World& w, float dt)
                 (info.priority == shockInfo(best->kind).priority && dist < bestDist)) {
                 best = &e;
                 bestDist = dist;
+                again = seen;
             }
         }
         if (best)
-            reactToShock(w, p, *best, bestDist);
+            reactToShock(w, p, *best, bestDist, again);
     }
 }
 
-void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const ShockingEvent& e, float dist)
+void PedestrianSystem::watchShocks()
+{
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        using R = ShockReaction;
+        const R r = p.shockReaction;
+        const bool looking = r == R::Watch || r == R::Film || r == R::Point || (r == R::Approach && !p.toPoint);
+        if (p.state != Pedestrian::State::Idle || !looking || m_time >= p.shockUntil || !p.facePoint)
+            continue;
+        for (const ShockingEvent& e : m_shocks)
+            if (e.id == p.shockId && shockInfo(e.kind, year()).keeps) {
+                p.lookPoint = e.position + glm::vec3(0.0f, 0.5f, 0.0f);
+                p.lookWant = std::max(p.lookWant, 1.5f);
+                if (glm::length(flat(e.position) - flat(p.position)) > 1.5f) // (straight overhead: no spinning on the spot)
+                    p.faceTo = flat(e.position);
+                break;
+            }
+    }
+}
+
+void PedestrianSystem::faint(Pedestrian& p)
+{
+    // The knees go, and that's all: nobody hit them, and they come round.
+    if (!p.wounds.canStand() || p.wounds.dead)
+        return;
+    int out = 0;
+    for (const auto& o : m_people)
+        out += m_time < o->outColdUntil;
+    if (out >= 3)
+        return; // (a street full of people on the ground is a massacre, not a fright)
+    endActivity(p, true);
+    p.beforeStagger = Pedestrian::State::Fleeing;
+    if (!makeRagdoll(p, glm::vec3(p.velocity.x, 0.0f, p.velocity.y)))
+        return;
+    LocomotionState still = p.loco;
+    still.speed = 0.0f;
+    p.active->start(p.yaw, locomotionPose(still), uint32_t(p.seed));
+    p.active->collapse();
+    const float seconds = 9.0f + float((p.seed >> 9) % 8u);
+    p.active->setStayDown(seconds);
+    p.outColdUntil = m_time + seconds;
+    p.state = Pedestrian::State::Ragdoll;
+    p.stateTime = 0.0f;
+    p.stillTime = 0.0f;
+}
+
+void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const ShockingEvent& e, float dist, bool again)
 {
     using S = Pedestrian::State;
     using R = ShockReaction;
-    const ShockInfo& info = shockInfo(e.kind);
-    Random rng(hashOf(p.seed, e.id, 0x5A0C));
+    const ShockInfo& info = shockInfo(e.kind, year());
+    Random rng(again ? hashOf(p.seed, e.id, 0x5A0D, uint64_t(m_time * 4.0f)) : hashOf(p.seed, e.id, 0x5A0C));
     // Their own mix: nervous people back off, nosy ones stop and film, older people rarely film.
     float weight[size_t(R::Count)];
     for (size_t i = 0; i < size_t(R::Count); ++i)
@@ -167,13 +222,43 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
         weight[size_t(R::Film)] *= 0.3f;
     if (e.byPlayer && p.playerMood < -0.4f)
         weight[size_t(R::Comment)] *= 2.0f; // they've had words with you before
-    // In a scene (a bench, a group): a look or a remark, no more.
-    const bool settled = p.scene != 0 || p.seatHeight >= 0.0f || p.follow != 0;
+    if (e.kind == Shock::FlyingCar || e.kind == Shock::OutOfNowhere) {
+        // It's how near it is that frightens people. Down the street they stand and gape.
+        const float near = std::clamp((42.0f - dist) / 28.0f, 0.0f, 1.0f);
+        weight[size_t(R::Flee)] *= 0.25f + 1.1f * near;
+        weight[size_t(R::BackAway)] *= 0.2f + near;
+        weight[size_t(R::Faint)] *= near;
+    }
+    if (again) {
+        // Still there: they've done their running, and now they can't look away (or they've somewhere to be).
+        weight[size_t(R::Ignore)] = std::max(weight[size_t(R::Ignore)], 2.0f);
+        weight[size_t(R::Watch)] *= 1.4f;
+        weight[size_t(R::Glance)] += 1.0f;
+        weight[size_t(R::Flee)] *= 0.12f;
+        weight[size_t(R::BackAway)] *= 0.3f;
+        weight[size_t(R::Faint)] = 0.0f;
+    }
+    // In a scene (a bench, a group): a look or a remark, no more. (Unless it's something nobody sits through.)
+    const bool settled = info.priority < 7 && (p.scene != 0 || p.seatHeight >= 0.0f || p.follow != 0);
     if (settled)
         for (size_t i = 0; i < size_t(R::Count); ++i)
             if (R(i) != R::Ignore && R(i) != R::Glance && R(i) != R::Comment)
                 weight[i] = 0.0f;
-    if (dist < 2.5f || dist > 14.0f)
+    // Where they'd stop if they came over: on their own block, never out in the road.
+    const glm::vec2 fromIt = dist > 1e-3f ? flat(p.position) - flat(e.position) : glm::vec2(0.0f, 1.0f);
+    glm::vec2 closer = flat(e.position) + fromIt / std::max(glm::length(fromIt), 1e-3f) * info.standOff;
+    if (info.keeps) {
+        const int bx = w.blockX(p.position.x), bz = w.blockZ(p.position.z);
+        const glm::vec2 lo = w.blockMin(bx, bz) + 0.7f, hi = w.blockMin(bx, bz) + w.settings().blockSize - 0.7f;
+        const glm::vec2 here = flat(p.position);
+        if (streets::hasSidewalk(w, bx, bz) && here.x > lo.x && here.y > lo.y && here.x < hi.x && here.y < hi.y)
+            closer = glm::clamp(closer, lo, hi);
+        else
+            weight[size_t(R::Approach)] = 0.0f;
+        if (glm::length(here - closer) < 1.0f)
+            weight[size_t(R::Approach)] = 0.0f;
+    }
+    if (dist < info.standOff + 0.9f || dist > info.reach)
         weight[size_t(R::Approach)] = 0.0f; // right there already, or too far to walk over
     float total = 0.0f;
     for (float x : weight)
@@ -189,18 +274,30 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
     }
 
     p.shockId = e.id;
-    std::rotate(p.shocksSeen.rbegin(), p.shocksSeen.rbegin() + 1, p.shocksSeen.rend());
-    p.shocksSeen[0] = e.id;
+    if (std::find(p.shocksSeen.begin(), p.shocksSeen.end(), e.id) == p.shocksSeen.end()) {
+        std::rotate(p.shocksSeen.rbegin(), p.shocksSeen.rbegin() + 1, p.shocksSeen.rend());
+        p.shocksSeen[0] = e.id;
+    }
     p.shockPriority = info.priority;
     p.shockReaction = reaction;
     ++m_shockReactions[size_t(reaction)];
+    ++m_reactionsTo[size_t(e.kind)][size_t(reaction)];
     float busy = 3.0f;
-    const glm::vec2 at = flat(e.position), pos = flat(p.position);
+    const glm::vec2 at = flat(e.position);
+    // The words of their time, where it has any (timetravel/Era.h).
+    const auto remark = [&] {
+        if (const std::vector<const char*> own = era::lines(e.kind, today); !own.empty())
+            say(p, own[size_t(rng.range(0, int(own.size()) - 1))]);
+        else if (const char* line = pickLine(info.lines, 4, rng))
+            say(p, line);
+    };
     auto look = [&](float seconds) {
         p.lookPoint = e.position + glm::vec3(0.0f, 1.2f, 0.0f);
         p.lookWant = 1.0f + seconds; // > 1: held for a few seconds
     };
     auto stopAndFace = [&](Activity act, float seconds) {
+        if (p.scene || p.seatHeight >= 0.0f || p.follow)
+            endActivity(p, false); // up off the bench, out of the conversation
         if (p.pointKey)
             p.toPoint = false, p.pointKey = 0;
         p.state = S::Idle;
@@ -214,20 +311,33 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
     };
     switch (reaction) {
     case R::Ignore:
-        busy = 0.0f;
+        busy = info.keeps ? rng.range(3.0f, 6.0f) : 0.0f; // (still there in a moment: they may look up yet)
         break;
     case R::Glance:
         look(rng.range(1.0f, 2.5f));
         break;
     case R::Comment:
         look(2.0f);
-        if (const char* line = pickLine(info.lines, 4, rng))
-            say(p, line);
+        remark();
         break;
     case R::Watch:
         busy = rng.range(8.0f, 20.0f);
         stopAndFace(rng.chance(0.5f) ? Activity::Listen : Activity::Wait, busy);
         look(busy);
+        if (info.keeps && rng.chance(0.3f))
+            remark();
+        break;
+    case R::Point:
+        // An arm out at it (pose() raises it), and usually something to go with it.
+        busy = rng.range(5.0f, 11.0f);
+        stopAndFace(Activity::Listen, busy);
+        look(busy);
+        if (rng.chance(0.7f))
+            remark();
+        break;
+    case R::Faint:
+        busy = 20.0f;
+        faint(p);
         break;
     case R::Film:
         busy = rng.range(10.0f, 25.0f);
@@ -236,20 +346,20 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
         break;
     case R::Approach: {
         // Over for a closer look (or to help: someone hurt gets a call for an ambulance).
-        const glm::vec2 from = dist > 1e-3f ? (pos - at) / dist : glm::vec2(0.0f, 1.0f);
+        if (p.scene || p.seatHeight >= 0.0f || p.follow)
+            endActivity(p, false);
         p.state = S::Walking;
         p.stateTime = 0.0f;
         p.toPoint = true;
         p.pointKey = 0x80000000u | e.id;
-        p.pointAt = at + from * 1.6f;
+        p.pointAt = closer;
         p.pointYaw = yawToward(at - p.pointAt);
         p.pointSeat = -1.0f;
         p.pointStay = rng.range(8.0f, 16.0f);
-        p.pointAct = (e.kind == Shock::Injured || e.kind == Shock::DeadBody) ? Activity::PhoneCall : Activity::Listen;
+        p.pointAct = (e.kind == Shock::Injured || e.kind == Shock::DeadBody) && era::mobileCalls(year()) ? Activity::PhoneCall : Activity::Listen;
         busy = p.pointStay + dist / std::max(p.walkSpeed, 0.5f);
-        if (e.kind == Shock::Injured || e.kind == Shock::Strange)
-            if (const char* line = pickLine(info.lines, 4, rng))
-                say(p, line);
+        if (e.kind == Shock::Injured || e.kind == Shock::Strange || (info.keeps && rng.chance(0.4f)))
+            remark();
         break;
     }
     case R::BackAway:
@@ -267,10 +377,14 @@ void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const Shockin
         p.fear = std::max(p.fear, 0.6f);
         p.sinceScare = 0.0f;
         p.calmIn = 4.0f;
+        if (e.kind == Shock::FlyingCar || e.kind == Shock::OutOfNowhere)
+            p.panicHops = 2; // (everyone can see for themselves what they're running from: it doesn't spread)
         p.state = S::Fleeing;
         p.stateTime = 0.0f;
         chooseNext(w, p, &p.threat);
         busy = 8.0f;
+        if (info.priority >= 7 && rng.chance(0.5f))
+            remark();
         break;
     default:
         break;

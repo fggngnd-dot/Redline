@@ -6,6 +6,8 @@
 #include <redline/Textures.h>
 
 #include <cctype>
+#include <mutex>
+#include <vector>
 #include <sstream>
 
 #include <redline/MeshBuilder.h>
@@ -1092,6 +1094,20 @@ std::string boatDesignJson(int model)
     return o.str();
 }
 
-float boatRestWaterline(int model) { return restWaterline(boatCatalogue()[size_t(model)], boatHull(model)); }
+float boatRestWaterline(int model)
+{
+    // Solving for the waterline runs the hull sums dozens of times: boat traffic asked for it
+    // for every boat on every step (~1 ms a step headless, 5-8 ms a frame on vvslov's PC as
+    // "boats before"). It never changes for a model, so it's worked out once.
+    static std::mutex lock;
+    static std::vector<float> drafts;
+    std::lock_guard<std::mutex> hold(lock);
+    if (drafts.size() <= size_t(model))
+        drafts.resize(size_t(model) + 1, -1.0f);
+    float& d = drafts[size_t(model)];
+    if (d < 0.0f)
+        d = restWaterline(boatCatalogue()[size_t(model)], boatHull(model));
+    return d;
+}
 
 } // namespace sandbox::water
