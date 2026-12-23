@@ -20,6 +20,7 @@
 // drawn by AmbientView.
 
 #include "AmbientScene.h"
+#include "Landmarks.h"
 #include "Pedestrians.h"
 #include "Population.h"
 #include "Random.h"
@@ -467,7 +468,8 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
     for (int attempt = 0; attempt < (initial ? 160 : 3) && inScenes < budget; ++attempt) {
         Random rng(hashOf(++m_rng, 0x5CE4E5));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
-        if (!streets::hasSidewalk(w, bx, bz))
+        const bool grounds = w.blockKind(bx, bz) == BlockKind::Landmark; // (a park's benches and fountain)
+        if (!streets::hasSidewalk(w, bx, bz) && !grounds)
             continue;
         // What kind of scene, by place and hour (the population table).
         const glm::vec2 mid(w.origin().x + (float(bx) + 0.5f) * w.pitch(), w.origin().y + (float(bz) + 0.5f) * w.pitch());
@@ -489,6 +491,8 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
             r -= weight[k];
             kind = k;
         }
+        if (grounds)
+            kind = int(Kind::Point);
         if (makeScene(w, kind, bx, bz, rng.next() | (uint64_t(rng.next()) << 32), c)) {
             inScenes = 0;
             for (const auto& p : m_people)
@@ -496,13 +500,40 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
                     ++inScenes;
         }
     }
+    // A park's grounds in reach (Circus Park, the station lawn): its benches and fountain filled
+    // on purpose, since a random pick of blocks seldom lands on them.
+    for (const LandmarkPlacement& l : w.landmarks()) {
+        if (l.id != LandmarkId::CircusPark && l.id != LandmarkId::CentralStation)
+            continue;
+        if (glm::distance(c, glm::clamp(c, l.min, l.max)) > range - 10.0f)
+            continue; // (none of it in reach)
+        // Until about half its spots are taken: every block of it a few times over at the
+        // start (or when it first comes in reach), then a few tries a call.
+        std::vector<ParkSpot> spots;
+        landmarkSpots(w, l, spots);
+        int here = 0;
+        for (const auto& sc : m_scenes)
+            if (sc->centre.x >= l.min.x && sc->centre.x <= l.max.x && sc->centre.y >= l.min.y && sc->centre.y <= l.max.y)
+                ++here;
+        if (here * 2 >= int(spots.size()))
+            continue;
+        const int nb = (l.bx1 - l.bx0 + 1) * (l.bz1 - l.bz0 + 1);
+        for (int attempt = 0; attempt < (initial || here == 0 ? nb * 6 : 3); ++attempt) {
+            Random rng(hashOf(++m_rng, 0x9A4C5));
+            const int cell = attempt < nb * 6 ? attempt % nb : rng.range(0, nb - 1);
+            const int bx = l.bx0 + cell % (l.bx1 - l.bx0 + 1), bz = l.bz0 + cell / (l.bx1 - l.bx0 + 1);
+            if (w.blockKind(bx, bz) == BlockKind::Landmark)
+                makeScene(w, int(Kind::Point), bx, bz, rng.next() | (uint64_t(rng.next()) << 32), c);
+        }
+    }
 }
 
 uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int bz, uint64_t seed, glm::vec2 centre)
 {
-    if (!streets::hasSidewalk(w, bx, bz))
-        return 0;
     const Kind kind = Kind(std::clamp(kindIndex, 0, int(Kind::Count) - 1));
+    // (A landmark's park has no sidewalk, but its benches and fountain have their visitors.)
+    if (!streets::hasSidewalk(w, bx, bz) && !(kind == Kind::Point && w.blockKind(bx, bz) == BlockKind::Landmark))
+        return 0;
     Random rng(seed);
     const BlockPlan b = w.planBlock(bx, bz);
     const bool green = b.kind == BlockKind::Park || b.kind == BlockKind::Shore;
@@ -518,8 +549,9 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
         // Someone already at one of the block's scenario points (open at this hour).
         const PopDistrict pd = popDistrict(w, glm::vec2((b.x0 + b.x1) * 0.5f, (b.z0 + b.z1) * 0.5f));
         std::vector<const ScenarioPoint*> open;
+        const bool grounds = b.kind == BlockKind::Landmark; // (a park's benches have no street prop: taken here)
         for (const ScenarioPoint& sp : blockPoints(w, bx, bz))
-            if (sp.kind != PointKind::Bench && pointOpen(sp.kind, hour, pd) && pointUsers(sp.key) == 0) // (benches: Kind::Bench)
+            if ((sp.kind != PointKind::Bench || grounds) && pointOpen(sp.kind, hour, pd) && pointUsers(sp.key) == 0) // (benches: Kind::Bench)
                 open.push_back(&sp);
         if (open.empty())
             return 0;
@@ -561,8 +593,9 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
     const float d = glm::length(at - centre);
     if (d > range - 10.0f || d < 9.0f)
         return 0;
+    const float apart = b.kind == BlockKind::Landmark ? 4.0f : 9.0f; // (a park's benches stand closer)
     for (const auto& s : m_scenes)
-        if (glm::length(s->centre - at) < 9.0f)
+        if (glm::length(s->centre - at) < apart)
             return 0;
     for (const auto& o : m_people)
         if (glm::length(flat(o->position) - at) < 2.0f)

@@ -1,5 +1,6 @@
 #include "ScenarioPoints.h"
 
+#include "Landmarks.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "Streets.h"
@@ -25,6 +26,7 @@ const PointInfo kPoints[] = {
     {"shop window", 9.0f, 21.0f, {Activity::Wait, Activity::Wait, Activity::PhoneText}, 6.0f, 14.0f, -1.0f, 1, 0.16f},
     {"outside at night", 19.0f, 3.0f, {Activity::Smoke, Activity::Beer, Activity::PhoneText}, 30.0f, 90.0f, -1.0f, 2, 0.18f},
     {"under the lamp", 21.0f, 4.0f, {Activity::Smoke, Activity::Beer, Activity::PhoneCall}, 25.0f, 80.0f, -1.0f, 1, 0.07f},
+    {"by the fountain", 7.0f, 22.0f, {Activity::Wait, Activity::PhoneText, Activity::Coffee}, 15.0f, 50.0f, -1.0f, 2, 0.2f},
 };
 static_assert(sizeof(kPoints) / sizeof(kPoints[0]) == size_t(PointKind::Count));
 
@@ -62,9 +64,33 @@ bool pointOpen(PointKind k, float hour, PopDistrict d)
 
 void scenarioPointsForBlock(const World& w, int bx, int bz, std::vector<ScenarioPoint>& out)
 {
+    const size_t first = out.size();
+    if (w.blockKind(bx, bz) == BlockKind::Landmark) {
+        // A landmark's park: its benches and its fountain's rim, those inside this block.
+        const glm::vec2 lo = w.blockMin(bx, bz), hi = lo + glm::vec2(w.settings().blockSize);
+        for (const LandmarkPlacement& l : w.landmarks()) {
+            if (bx < l.bx0 || bx > l.bx1 || bz < l.bz0 || bz > l.bz1)
+                continue;
+            std::vector<ParkSpot> spots;
+            landmarkSpots(w, l, spots);
+            for (const ParkSpot& sp : spots) {
+                if (sp.at.x < lo.x || sp.at.x >= hi.x || sp.at.y < lo.y || sp.at.y >= hi.y)
+                    continue;
+                ScenarioPoint p;
+                p.kind = sp.seat ? PointKind::Bench : PointKind::Fountain;
+                p.at = sp.seat ? sp.at - sp.face * 0.06f : sp.at;
+                p.face = sp.face;
+                p.spread = sp.seat ? 1.0f : 1.2f;
+                out.push_back(p);
+            }
+            break;
+        }
+        for (size_t i = first; i < out.size(); ++i)
+            out[i].key = uint32_t(hashOf(uint64_t(uint32_t(legacyBlock(bx))), uint64_t(uint32_t(legacyBlock(bz))), uint64_t(i - first), 0x9017u)) | 1u;
+        return;
+    }
     if (!streets::hasSidewalk(w, bx, bz))
         return;
-    const size_t first = out.size();
     std::vector<StreetProp> props;
     streetPropsForBlock(w, bx, bz, props);
     const BlockPlan b = w.planBlock(bx, bz);

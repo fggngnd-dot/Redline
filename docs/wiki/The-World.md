@@ -68,6 +68,10 @@ aircraft have somewhere to go:
   fourth block, a two-car train waiting at each until the trains run (S7). Where an avenue takes a
   lot, what's left becomes a little lawn with trees or a car park, and half of Debtroit's empty
   works yards have gone back to meadow, with brick heaps and a chain-link fence (`vacantLot`).
+  Circus Park and the lawn before Central Station have flower beds, shrubs, clipped hedges and
+  slatted benches; people come to sit on the benches and stand at the fountains' rims (each
+  landmark's `landmarkSpots` become scenario points, `scenarioPointsForBlock`, and the crowd fills
+  about half of them while the park is in reach).
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

@@ -30,6 +30,7 @@ enum class PointKind : uint8_t {
     ShopWindow,   // looking in a shop window
     NightDoor,    // outside a diner or a corner store at night: smokes and beers
     LampPost,     // hanging round under a lamp late at night
+    Fountain,     // a while at a park fountain's rim, watching the water
     Count
 };
 
@@ -52,7 +53,8 @@ struct ScenarioPoint {
     uint32_t key = 0;     // the same point always has the same key
 };
 
-// The points of one city block (none for blocks without a sidewalk).
+// The points of one city block (none for blocks without a sidewalk), or of a landmark's park
+// (its benches and fountain).
 void scenarioPointsForBlock(const World& world, int bx, int bz, std::vector<ScenarioPoint>& out);
 // Whether the point is in use at this hour, in this kind of district.
 bool pointOpen(PointKind k, float hour, PopDistrict d);

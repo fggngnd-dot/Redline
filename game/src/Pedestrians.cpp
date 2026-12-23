@@ -572,8 +572,8 @@ float PedestrianSystem::groundY(const World& w, glm::vec2 p) const
     const glm::vec2 rel = p - w.origin();
     const int bx = int(std::floor(rel.x / pitch)), bz = int(std::floor(rel.y / pitch));
     const float fx = rel.x - float(bx) * pitch, fz = rel.y - float(bz) * pitch;
-    if (fx >= rw && fz >= rw && streets::hasSidewalk(w, bx, bz))
-        return w.settings().kerbHeight;
+    if (fx >= rw && fz >= rw && (streets::hasSidewalk(w, bx, bz) || w.blockKind(bx, bz) == BlockKind::Landmark))
+        return w.settings().kerbHeight; // (a landmark's grounds are paved or lawn at kerb height)
     return streets::roadHeight(w, p);
 }
 
