@@ -146,16 +146,29 @@ public:
     {
         m_nu = std::max(1, int(std::ceil(in.width() / kCell)));
         m_nv = std::max(1, int(std::ceil(in.depth() / kCell)));
-        m_free.assign(size_t(m_nu * m_nv), 1);
-        for (int j = 0; j < m_nv; ++j)
-            for (int i = 0; i < m_nu; ++i) {
-                const glm::vec2 c = centre(i, j);
-                bool ok = c.x > in.u0 + kBody && c.x < in.u1 - kBody && c.y > in.v0 + kBody && c.y < in.v1 - kBody;
-                for (const Rect& r : solids)
-                    if (ok && c.x > r.u0 - kBody && c.x < r.u1 + kBody && c.y > r.v0 - kBody && c.y < r.v1 + kBody)
-                        ok = false;
-                m_free[size_t(j * m_nu + i)] = ok ? 1 : 0;
-            }
+        m_free.assign(size_t(m_nu * m_nv), 0);
+        // Cells whose centres lie strictly inside the open interval (a, b) along one axis.
+        auto span = [&](float a, float b, float o, int n, int& lo, int& hi) {
+            lo = std::max(0, int(std::floor((a - o) / kCell - 0.5f)));
+            hi = std::min(n - 1, int(std::ceil((b - o) / kCell - 0.5f)));
+            while (lo <= hi && !(o + (float(lo) + 0.5f) * kCell > a)) ++lo;
+            while (hi >= lo && !(o + (float(hi) + 0.5f) * kCell < b)) --hi;
+        };
+        // The floor clear of the walls, then each solid stamped out (with a body's room
+        // round it): a stamp per solid, not a test per cell per solid (big offices have
+        // tens of thousands of cells and a hundred desks).
+        int i0, i1, j0, j1;
+        span(in.u0 + kBody, in.u1 - kBody, in.u0, m_nu, i0, i1);
+        span(in.v0 + kBody, in.v1 - kBody, in.v0, m_nv, j0, j1);
+        for (int j = j0; j <= j1; ++j)
+            std::fill(m_free.begin() + (j * m_nu + i0), m_free.begin() + (j * m_nu + i1 + 1), char(1));
+        for (const Rect& r : solids) {
+            span(r.u0 - kBody, r.u1 + kBody, in.u0, m_nu, i0, i1);
+            span(r.v0 - kBody, r.v1 + kBody, in.v0, m_nv, j0, j1);
+            for (int j = j0; j <= j1; ++j)
+                for (int i = i0; i <= i1; ++i)
+                    m_free[size_t(j * m_nu + i)] = 0;
+        }
     }
     // Floods from a point; false if it lands on a blocked cell.
     bool flood(glm::vec2 from)
