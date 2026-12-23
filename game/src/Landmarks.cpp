@@ -1017,6 +1017,37 @@ void oldCourthouse(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
 // Harbor Center: a ring of glass towers on the waterfront, after the Renaissance Center (1977):
 // a 73-floor cylinder 57 m across and 222 m to the roof, four 39-floor towers of 159 m round it,
 // all on a five-floor podium (31 m) with a glass winter garden opening onto the water.
+// A paved car park: stall lines in rows, a light pole per row. Rows run along x.
+void carPark(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, float k, bool far)
+{
+    mb.texture = surfaces().asphalt;
+    mb.quadXZ(lo.x, lo.y, hi.x, hi.y, k + 0.02f, glm::vec3(0.42f), Material::Asphalt);
+    mb.texture = -1;
+    if (far)
+        return;
+    const glm::vec3 paint{0.92f, 0.9f, 0.82f}, pole{0.3f, 0.31f, 0.32f};
+    // Two rows of stalls back to back per 16 m (5 m stalls, 6 m aisle).
+    for (float z = lo.y + 1.0f; z + 10.0f <= hi.y - 1.0f; z += 16.0f) {
+        for (float x = lo.x + 1.0f; x <= hi.x - 1.0f; x += 2.6f)
+            mb.quadXZ(x - 0.06f, z, x + 0.06f, z + 10.0f, k + 0.03f, paint, Material::Plain);
+        mb.quadXZ(lo.x + 1.0f, z + 4.94f, hi.x - 1.0f, z + 5.06f, k + 0.03f, paint, Material::Plain);
+        const float px = (lo.x + hi.x) * 0.5f;
+        mb.cylinder({px, k, z + 5.0f}, 0.1f, 8.0f, pole, Material::Metal, 6, false, true);
+        mb.box({px - 0.9f, k + 7.8f, z + 4.8f}, {px + 0.9f, k + 8.0f, z + 5.2f}, glm::vec3(1.3f), Material::Emissive);
+    }
+}
+
+// A paved walk with granite kerbs, `w` wide, from a to b.
+void walkway(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float w, float k)
+{
+    const glm::vec2 d = glm::normalize(b - a), n(-d.y, d.x);
+    mb.texture = surfaces().sidewalk;
+    auto P = [&](glm::vec2 p) { return glm::vec3(p.x, k + 0.06f, p.y); };
+    mb.quad(P(a - n * w * 0.5f), P(a + n * w * 0.5f), P(b + n * w * 0.5f), P(b - n * w * 0.5f), glm::vec3(1.0f), Material::Concrete);
+    mb.quad(P(b - n * w * 0.5f), P(b + n * w * 0.5f), P(a + n * w * 0.5f), P(a - n * w * 0.5f), glm::vec3(1.0f), Material::Concrete);
+    mb.texture = -1;
+}
+
 // Circus Park (Debtroit): the half-round park at the head of downtown, cut in two by Main Line
 // Avenue like the real Grand Circus Park by Woodward. Each half is its own landmark: lawns inside
 // the arc, a ring walk and walks out along the avenues' lines, a ring of shade trees at the rim,
@@ -1048,19 +1079,45 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
         const float t = glm::dot(p - corner, e);
         return t > 0.0f && t < glm::distance(fountain, corner) && std::abs(e.x * (p.y - corner.y) - e.y * (p.x - corner.x)) < 1.6f;
     };
-    const float cell = far ? 8.0f : 3.0f;
-    mb.texture = surfaces().grass;
-    const glm::vec3 green(kLawnTint[0], kLawnTint[1], kLawnTint[2]);
-    for (float z = l.min.y + 3.0f; z < l.max.y - 3.0f; z += cell)
-        for (float x = l.min.x + 3.0f; x < l.max.x - 3.0f; x += cell) {
-            const float x1 = std::min(x + cell, l.max.x - 3.0f), z1 = std::min(z + cell, l.max.y - 3.0f);
-            const glm::vec2 c((x + x1) * 0.5f, (z + z1) * 0.5f);
-            // (Inside the arc the park; outside it, in the corners, lawn planted with groves, the
-            // rim walk between them tracing the half circle.)
-            if (std::abs(glm::distance(c, o) - R) < 2.5f || (!far && onWalk(c)))
+    // Lawn over the whole of it, then the walks laid on top, smooth: the rim walk tracing the
+    // half circle, the ring walk, the walks out along the avenues and to the corner, and the
+    // fountain's round plaza.
+    lawn(mb, l.min + glm::vec2(3.0f), l.max - glm::vec2(3.0f), k + 0.03f);
+    (void)onWalk;
+    mb.texture = surfaces().sidewalk;
+    auto clip = [&](glm::vec2 p) { return glm::clamp(p, l.min + glm::vec2(3.0f), l.max - glm::vec2(3.0f)); };
+    auto ring = [&](float r0, float r1) {
+        const int n = far ? 24 : 96;
+        for (int i = 0; i < n; ++i) {
+            const float a0 = 6.2831853f * float(i) / float(n), a1 = 6.2831853f * float(i + 1) / float(n);
+            const glm::vec2 d0(std::cos(a0), std::sin(a0)), d1(std::cos(a1), std::sin(a1));
+            const glm::vec2 m = o + (d0 + d1) * 0.5f * (r0 + r1) * 0.5f;
+            if (m.x < l.min.x + 3.0f || m.x > l.max.x - 3.0f || m.y < l.min.y + 3.0f || m.y > l.max.y - 3.0f)
                 continue;
-            mb.quadXZ(x, z, x1, z1, k + 0.03f, green, Material::Foliage);
+            const glm::vec3 q[4] = {{clip(o + d0 * r0).x, k + 0.06f, clip(o + d0 * r0).y}, {clip(o + d0 * r1).x, k + 0.06f, clip(o + d0 * r1).y},
+                                    {clip(o + d1 * r1).x, k + 0.06f, clip(o + d1 * r1).y}, {clip(o + d1 * r0).x, k + 0.06f, clip(o + d1 * r0).y}};
+            mb.quad(q[0], q[1], q[2], q[3], glm::vec3(1.0f), Material::Concrete);
+            mb.quad(q[3], q[2], q[1], q[0], glm::vec3(1.0f), Material::Concrete);
         }
+    };
+    ring(R - 2.5f, R + 2.5f);
+    ring(97.5f, 102.5f);
+    mb.texture = -1;
+    for (float b : bearings) {
+        const glm::vec2 d(std::sin(b), -std::cos(b));
+        // From the ring walk out to where the line leaves the park.
+        float t1 = 102.0f;
+        while (t1 < 400.0f) {
+            const glm::vec2 q = o + d * (t1 + 1.0f);
+            if (q.x < l.min.x + 3.0f || q.x > l.max.x - 3.0f || q.y < l.min.y + 3.0f || q.y > l.max.y - 3.0f)
+                break;
+            t1 += 1.0f;
+        }
+        walkway(mb, o + d * 20.0f, o + d * t1, 4.0f, k);
+    }
+    walkway(mb, glm::vec2(o.x + (west ? -3.0f : 3.0f), l.max.y - 3.0f), fountain, 3.2f, k);
+    mb.texture = surfaces().sidewalk;
+    mb.cylinder({fountain.x, k + 0.02f, fountain.y}, 16.0f, 0.05f, glm::vec3(1.0f), Material::Concrete, far ? 16 : 40, false, true);
     mb.texture = -1;
     // Shade trees round the rim and along the ring walk.
     int i = 0;
@@ -1156,37 +1213,6 @@ void archWindow(MeshBuilder& mb, glm::vec2 at, glm::vec2 n, float y0, float w, f
             std::swap(t[1], t[2]);
         mb.triangle(t[0], t[1], t[2], glass, Material::Window);
     }
-}
-
-// A paved car park: stall lines in rows, a light pole per row. Rows run along x.
-void carPark(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, float k, bool far)
-{
-    mb.texture = surfaces().asphalt;
-    mb.quadXZ(lo.x, lo.y, hi.x, hi.y, k + 0.02f, glm::vec3(0.42f), Material::Asphalt);
-    mb.texture = -1;
-    if (far)
-        return;
-    const glm::vec3 paint{0.92f, 0.9f, 0.82f}, pole{0.3f, 0.31f, 0.32f};
-    // Two rows of stalls back to back per 16 m (5 m stalls, 6 m aisle).
-    for (float z = lo.y + 1.0f; z + 10.0f <= hi.y - 1.0f; z += 16.0f) {
-        for (float x = lo.x + 1.0f; x <= hi.x - 1.0f; x += 2.6f)
-            mb.quadXZ(x - 0.06f, z, x + 0.06f, z + 10.0f, k + 0.03f, paint, Material::Plain);
-        mb.quadXZ(lo.x + 1.0f, z + 4.94f, hi.x - 1.0f, z + 5.06f, k + 0.03f, paint, Material::Plain);
-        const float px = (lo.x + hi.x) * 0.5f;
-        mb.cylinder({px, k, z + 5.0f}, 0.1f, 8.0f, pole, Material::Metal, 6, false, true);
-        mb.box({px - 0.9f, k + 7.8f, z + 4.8f}, {px + 0.9f, k + 8.0f, z + 5.2f}, glm::vec3(1.3f), Material::Emissive);
-    }
-}
-
-// A paved walk with granite kerbs, `w` wide, from a to b.
-void walkway(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float w, float k)
-{
-    const glm::vec2 d = glm::normalize(b - a), n(-d.y, d.x);
-    mb.texture = surfaces().sidewalk;
-    auto P = [&](glm::vec2 p) { return glm::vec3(p.x, k + 0.06f, p.y); };
-    mb.quad(P(a - n * w * 0.5f), P(a + n * w * 0.5f), P(b + n * w * 0.5f), P(b - n * w * 0.5f), glm::vec3(1.0f), Material::Concrete);
-    mb.quad(P(b - n * w * 0.5f), P(b + n * w * 0.5f), P(a + n * w * 0.5f), P(a - n * w * 0.5f), glm::vec3(1.0f), Material::Concrete);
-    mb.texture = -1;
 }
 
 // Central Station (Debtroit), after the reference board's 1913 Beaux-Arts station: an office
