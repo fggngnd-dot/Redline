@@ -19,7 +19,7 @@ import groom
 from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals
 from groom import smooth
-from head import EYE
+from head import EYE, LOWER
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -167,11 +167,14 @@ def paint(P, R, N, pit, chart):
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
+    e = H * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
+    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 78, 90)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.200, 0.088, 0.066), 0.75 * rim)      # the outer half of the lower lid's rim, which faces the sky
     down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
-    c = mix(c, (0.060, 0.030, 0.024), 0.75 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
-    c = mix(c, (0.034, 0.021, 0.015), (0.94 - 0.16 * m["side"] - 0.26 * m["burn"]) * scalp ** (1.15 + 1.6 * m["side"]))                                        # last, so no skin tone shows through the hair
+    c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
+    c = mix(c, (0.022, 0.014, 0.010), (0.97 - 0.19 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 2.2 * m["side"]))                                        # last, so no skin tone shows through the hair
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
-    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 1.9, 3.1)) * head
+    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 2.3, 3.5)) * head
+    beneath = smooth(-H[:, 1], 35.5, 38.5) * (1 - smooth(-H[:, 1], 43.0, 46.0)) * (1 - smooth(np.abs(H[:, 0]), 11, 15)) * smooth(H[:, 2], 92, 96) * head; hgt = hgt * (1 - 0.8 * beneath)         # under the nose the skin is smooth
     c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
     seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (1 - smooth(np.abs(H[:, 0]), 21, 26)) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
     wet = face.inside(H) * head * (1 - smooth(np.abs(H[:, 0]), 20.5, 24.5) * (np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))) < 4.5)); c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
@@ -207,6 +210,7 @@ def main():
         hn, dr, pit = high.at(P, k.N)
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn); img = k.image(col)
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1))
+        shade = shade * (1 - 0.55 * paint.rim)                                                 # that rim is a ledge under the lashes: less sun reaches it
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
             q = P + dr - [0, EYES, 0]; lid = (1 - smooth(np.abs(q[:, 0]), 18.0, 24.0)) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
             eye = q * [1, 1, 1]; eye[:, 0] = np.abs(eye[:, 0]); ball = np.linalg.norm(eye - EYE, axis=1); shade = shade * (1 - 0.30 * (1 - smooth(ball, 13.6, 15.4)) * (q[:, 2] > 60))        # the lids' edges sit under brow and lash

@@ -4073,12 +4073,25 @@ float4 TaaPS(FullscreenOut i) : SV_Target
         }
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
+    // Hair finer than a pixel: a 3x3 patch can land on nothing but hair, and the limit below would then pull the
+    // remembered skin down to black, leaving dark clumps. A ring further out says what is really round here.
+    float2 moved = tSrc3.Load(nearest).rg;
+    float apart = 0.0; // pixels a frame by which what is round here moves apart: something may just have been uncovered
+    [unroll] for (int k = 0; k < 8; ++k) {
+        const int2 ring[8] = {int2(-3, 0), int2(3, 0), int2(0, -3), int2(0, 3), int2(-2, -2), int2(2, -2), int2(-2, 2), int2(2, 2)};
+        float3 s = taaYCoCg(taaSquash(tSrc0.Load(clamp(px + int3(ring[k], 0), int3(0, 0, 0), int3(int2(gScreenSize) - 1, 0))).rgb));
+        m1 += s;
+        m2 += s * s;
+        float2 there = tSrc3.Load(clamp(px + int3(ring[k], 0), int3(0, 0, 0), int3(int2(gScreenSize) - 1, 0))).rg;
+        apart = max(apart, length((there - moved) * gScreenSize));
+    }
+    float3 wideMean = m1 / 17.0;
+    float3 wideSigma = sqrt(max(m2 / 17.0 - wideMean * wideMean, 0.0));
 
     float depth = tSrc1.Load(px).r;
     float4 prev = depth > 0.0 ? mul(gPrevViewProj, float4(relFromDepth(i.uv, depth), 1.0))
                               : mul(gPrevViewProj, float4(normalize(relFromDepth(i.uv, 1.0)), 0.0));
     float2 prevUv = float2(prev.x / prev.w * 0.5 + 0.5, 0.5 - prev.y / prev.w * 0.5);
-    float2 moved = tSrc3.Load(nearest).rg;
     if (nearestDepth > 0.0 && any(moved != 0.0))
         prevUv = i.uv - moved;
     if (gDrawParams.x < 0.5 || prev.w <= 0.0 || any(prevUv < 0.0) || any(prevUv > 1.0))
@@ -4086,13 +4099,21 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     // Slow or still, the history is right to trust: a wide band keeps thin hair and wires from winking as the
     // sub-pixel shift hits and misses them. Faster, a tight one clears what was behind.
     float motion = length((prevUv - i.uv) * gScreenSize);
-    float3 hi = mean + lerp(2.25, 1.25, saturate(motion / 6.0)) * sigma;
+    float3 centre = mean;
+    float3 band = lerp(2.25, 1.25, saturate(motion / 6.0)) * sigma;
+    // A face close to the camera, moving all of a piece: the wide band however fast it goes, measured over the ring,
+    // so thin hair doesn't clump. Not further off: there it left trails of heads and lampposts on the walls behind.
+    float close = depth > 0.0 ? 1.0 - smoothstep(1.2, 2.2, gNearPlane / depth) : 0.0;
+    close *= (1.0 - saturate((apart - 1.5) / 2.5)) * (1.0 - 0.6 * saturate((motion - 12.0) / 24.0));
+    centre = lerp(centre, wideMean, close);
+    band = lerp(band, 2.25 * max(sigma, wideSigma), close);
+    float3 hi = centre + band;
     float3 history = taaYCoCg(taaSquash(taaHistory(prevUv)));
-    float3 d = history - mean;
-    float3 a = abs(d / max(hi - mean, 1e-5));
+    float3 d = history - centre;
+    float3 a = abs(d / max(hi - centre, 1e-5));
     float m = max(a.x, max(a.y, a.z));
     if (m > 1.0)
-        history = mean + d / m;
+        history = centre + d / m;
     float keep = lerp(0.95, 0.85, saturate(motion / 8.0));
     // Crisp: only what goes in is sharpened. Sharpening the settled picture feeds on itself, and grows.
     float3 fresh = taaSquash(current), soft = taaRgb(mean);

@@ -89,7 +89,7 @@ def scalp_hair(g, n, rng, points=12):
     near = np.exp(-(np.linalg.norm(R - CROWN, axis=1) / 26) ** 2)[:, None]
     comb = near * (0.5 * away + 0.9 * spin) + (1 - near) * (top[:, None] * [0.32, 0.0, 1.0] + (1 - top[:, None]) * [0.0, -1.0, 0.18])
     part = smooth(z, 45, 85) * top                                            # the front lifts and swings to his left
-    comb = comb + part[:, None] * [0.20, 0.90, -0.25]
+    comb = comb + (part * smooth(edge, 0.10, 0.75))[:, None] * [0.20, 0.90, -0.25] + (part * (1 - smooth(edge, 0.10, 0.75)))[:, None] * [0.55, 0.35, 0.10]
     comb = unit(comb - N * (comb * N).sum(1, keepdims=True))
     lift = (0.28 + 0.95 * part + 0.52 * top)[:, None]
     # clumps share a comb direction and length and are drawn to their middle hair
@@ -105,6 +105,7 @@ def scalp_hair(g, n, rng, points=12):
     length = length * (1 + inner * (0.36 * rng.random(k)[who] - 0.18)) * (1 - 0.45 * (1 - inner) * rng.random(n))
     pts = np.zeros((n, points, 3)); pts[:, 0] = R - N * 0.4
     step = (length / (points - 1))[:, None]
+    fringe = (1 - inner) * smooth(z, 40, 62); lift = lift * (1 - 0.72 * fringe)[:, None]                                 # the front edge lies flatter, so its hairs read as strands from the front
     d = unit(N * lift + comb * 0.55)
     for i in range(1, points):
         t = i / (points - 1)
@@ -140,7 +141,7 @@ def brow_hair(g, n, rng, points=7):
 
 def lash_hair(rng, points=8):
     out = []
-    for edge, n, ln, curl in ((head.UPPER, 250, 6.6, 0.8), (head.LOWER, 58, 3.1, -0.7)):
+    for edge, n, ln, curl in ((head.UPPER, 190, 6.4, 0.8), (head.LOWER, 58, 3.1, -0.7)):
         C = spline(edge, 20)
         for s in (1, -1):
             u = np.sort(rng.random(n)) * 0.86 + 0.09
@@ -155,7 +156,7 @@ def lash_hair(rng, points=8):
                 t = i / (points - 1)
                 pts[:, i] = r + d0 * L * t + np.array([0, 1.0, 0]) * curl * L * bend * (1.18 * t * t - 0.16 * t ** 4) - fwd * L * 0.16 * t * t * t + np.array([1.0, 0, 0]) * ((group - u) * 16 * t * 0.6)[:, None]
             out.append(head.warp((pts * [s, 1, 1]).reshape(-1, 3)).reshape(n, points, 3))
-    return np.concatenate(out), 0.050
+    return np.concatenate(out), 0.041
 
 
 def stubble(g, n, rng, points=2):
