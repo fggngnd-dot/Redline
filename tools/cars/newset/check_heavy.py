@@ -25,6 +25,7 @@ from check import read, sane, parts, rot, touches, REPO, pack_folder  # noqa: E4
 WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem)")
 DROOP = 0.09  # the files' droop on every axle
 CLIP_MM = 6.0
+STEER_BUMP = 0.05  # how far up a steered tyre is tried
 
 
 def axles_of(slug):
@@ -52,8 +53,11 @@ def tyre_sweep(P, ax, bump, rim):
             continue
         outboard = near[side * near[:, 0] > side * cx]
         lock = math.radians(ax["lock"])
-        for lift, pts in ((-DROOP, outboard), (0.0, near), (bump * 0.5, near), (bump, near)):
-            for a in (np.linspace(-lock, lock, 9) if lock > 0 and lift >= 0 else [0.0]):
+        # Steered lock to lock at rest and pushed up 5 cm (a wheel at full lock is rarely at full bump too: the
+        # handoff's own check, check_wheel_room.py, does the same); at full bump, within a third of the lock.
+        for lift, pts in ((-DROOP, outboard), (0.0, near), (min(bump, STEER_BUMP), near), (bump, near)):
+            reach = lock if lift <= STEER_BUMP else lock / 3.0
+            for a in (np.linspace(-reach, reach, 9) if lock > 0 and lift >= 0 else [0.0]):
                 q = pts - np.array([cx, R + lift, ax["z"]])
                 c, s_ = math.cos(a), math.sin(a)
                 x = q[:, 0] * c - q[:, 2] * s_
@@ -103,19 +107,33 @@ def main(argv):
             rel = P - pc["pivot"]
             axn = pc["axis"] / np.linalg.norm(pc["axis"])
             off = np.linalg.norm(rel - np.outer(rel @ axn, axn), axis=1)
-            P = P[off > 0.08] if pc["degrees"] else P
+            P = P[off > 0.08] if pc["degrees"] and "\ntrack %s " % nm not in open(os.path.join(folder, slug + ".parts")).read() else P
             if not len(P):
                 continue
             near_body = fixed[(fixed[:, 0] > P[:, 0].min() - 0.8) & (fixed[:, 0] < P[:, 0].max() + 0.8) &
                               (fixed[:, 2] > P[:, 2].min() - 0.8) & (fixed[:, 2] < P[:, 2].max() + 0.8)]
             worst = 0
-            slide = float(open(os.path.join(folder, slug + ".parts")).read().split("piece %s " % nm)[1].split()[9])
+            text = open(os.path.join(folder, slug + ".parts")).read()
+            slide = float(text.split("piece %s " % nm)[1].split()[9])
+            track = None
+            if "\ntrack %s " % nm in text:
+                v = [float(x) for x in text.split("\ntrack %s " % nm)[1].split("\n")[0].split()]
+                track = np.asarray(v).reshape(-1, 4)
             for k in range(2, 11):
-                if pc["degrees"]:
+                if track is not None:
+                    f = (len(track) - 1) * k / 10.0
+                    a = min(int(f), len(track) - 1)
+                    b = min(a + 1, len(track) - 1)
+                    row = track[a] + (track[b] - track[a]) * (f - a)
+                    Q = (P - pc["pivot"]) @ rot(np.array([1.0, 0.0, 0.0]), row[3]).T + pc["pivot"] + row[:3]
+                elif pc["degrees"]:
                     Q = (P - pc["pivot"]) @ rot(pc["axis"], pc["degrees"] * k / 10.0).T + pc["pivot"]
                 else:
                     Q = P + axn * slide * k / 10.0
                 worst = max(worst, touches(Q, near_body))
+            # (What already touches at rest and turns with it, a turret's or gun ring's bearing on its roof ring, a
+            # seal, isn't a clash: only what the swing adds counts.)
+            worst = max(0, worst - touches(P, near_body))
             swing.append("%s %d" % (nm, worst))
             if worst > 200:
                 problems.append("%s touches the body on its way (%d points within 4 mm)" % (nm, worst))
