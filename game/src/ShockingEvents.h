@@ -29,6 +29,9 @@ enum class Shock : uint8_t {
     Injured,       // someone hurt on the ground
     DeadBody,
     CarFire,
+    Tornado,       // a tornado in sight (most run for cover; some film it)
+    Lightning,     // lightning striking close by: a flash and a crack at once (people flinch, run for cover)
+    Hail,          // big hail coming down (people cover their heads and run for shelter)
     // The time car (timetravel/): what people make of each depends on the year (timetravel/Era.h).
     OddCar,        // standing there, like nothing on the road
     OutOfNowhere,  // a flash and a thunderclap, and it's there

@@ -16,7 +16,7 @@ How the engine and the game work, how to build them, every control, flag and che
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-23 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
@@ -41,6 +41,7 @@ Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/memorial-vigil.jpg" alt="A vigil at a street memorial: candles, flowers, a photo and balloons where someone died"><br><sub>A vigil at a street memorial: candles, flowers, a photo and balloons where someone died</sub></td><td width="50%"><img src="docs/screenshots/latest/funeral.jpg" alt="A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died"><br><sub>A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/feud-argument.jpg" alt="Neighbours falling out over a parking spot on a Shy Town sidewalk"><br><sub>Neighbours falling out over a parking spot on a Shy Town sidewalk</sub></td></tr>
 </table>
 
 ### Cars
@@ -81,7 +82,8 @@ Drawn on 2026-12-22 by the README shots job from the latest `main` (Linux, softw
 <tr><td width="50%"><img src="docs/screenshots/latest/summer-road-heat.jpg" alt="A hot July afternoon on a country road: the tarmac shimmering with mirage pools"><br><sub>A hot July afternoon on a country road: the tarmac shimmering with mirage pools</sub></td><td width="50%"><img src="docs/screenshots/latest/autumn-early-dark.jpg" alt="Mid-November, a quarter to five: the sun already down, the street lamps and windows on"><br><sub>Mid-November, a quarter to five: the sun already down, the street lamps and windows on</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/christmas-lights.jpg" alt="Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman"><br><sub>Five days before Christmas at dusk: lights along the eaves, wreaths, an inflatable snowman</sub></td><td width="50%"><img src="docs/screenshots/latest/green-river.jpg" alt="The St. Patrick's parade Saturday: the river through the Loop dyed green"><br><sub>The St. Patrick's parade Saturday: the river through the Loop dyed green</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/fireworks.jpg" alt="The Fourth of July show over the lake, seen from the pier"><br><sub>The Fourth of July show over the lake, seen from the pier</sub></td><td width="50%"><img src="docs/screenshots/latest/clouds-shadows.jpg" alt="Cloud shadows sweeping over the city: one shared cloud shadow map darkens the ground, the fog and the sky light"><br><sub>Cloud shadows sweeping over the city: one shared cloud shadow map darkens the ground, the fog and the sky light</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/clouds-night-glow.jpg" alt="Night over Shy Town: the city's sodium and LED light glows on the cloud bases"><br><sub>Night over Shy Town: the city's sodium and LED light glows on the cloud bases</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/clouds-night-glow.jpg" alt="Night over Shy Town: the city's sodium and LED light glows on the cloud bases"><br><sub>Night over Shy Town: the city's sodium and LED light glows on the cloud bases</sub></td><td width="50%"><img src="docs/screenshots/latest/clouds-cirrus.jpg" alt="Cirrus streaks at 9 km above the fair-weather cumulus: three cloud layers in one sky"><br><sub>Cirrus streaks at 9 km above the fair-weather cumulus: three cloud layers in one sky</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/clouds-stratocumulus-dusk.jpg" alt="A winter stratocumulus deck over Shy Town at dusk, rolls and cells lit from below by the setting sun"><br><sub>A winter stratocumulus deck over Shy Town at dusk, rolls and cells lit from below by the setting sun</sub></td></tr>
 </table>
 
 ### Fire and destruction
