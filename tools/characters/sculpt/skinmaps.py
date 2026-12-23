@@ -118,7 +118,7 @@ def paint(P, R, N, pit, chart):
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, (0.385, 0.150, 0.092), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
     c = mix(c, (0.22, 0.095, 0.075), 0.28 * under); c = mix(c, (0.24, 0.10, 0.070), 0.14 * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.50 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.070, 0.040, 0.029), 0.72 * brow)
+    c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.070, 0.040, 0.029), 0.72 * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
@@ -168,7 +168,7 @@ def paint(P, R, N, pit, chart):
     rough -= 0.22 * m["pink"]
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
     e = H * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
-    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 78, 90)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.200, 0.088, 0.066), 0.75 * rim)      # the outer half of the lower lid's rim, which faces the sky
+    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.200, 0.088, 0.066), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
     down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
     c = mix(c, (0.022, 0.014, 0.010), (0.97 - 0.07 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"])))                                        # last, so no skin tone shows through the hair
@@ -217,6 +217,8 @@ def main():
             q = P + dr - [0, EYES, 0]; lid = (1 - smooth(np.abs(q[:, 0]), 18.0, 24.0)) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
             eye = q * [1, 1, 1]; eye[:, 0] = np.abs(eye[:, 0]); ball = np.linalg.norm(eye - EYE, axis=1); shade = shade * (1 - 0.30 * (1 - smooth(ball, 13.6, 15.4)) * (q[:, 2] > 60))        # the lids' edges sit under brow and lash
             shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 1.4) ** 2), face.inside(q)))
+        h = P + dr - [0, EYES, 0]; deep = (np.abs(h[:, 0]) < 40) & (h[:, 2] > 45) & (h[:, 1] < -18) & (h[:, 1] > -92) if name == "face" else np.zeros(len(P), bool)
+        shade = np.where(deep, shade, np.maximum(shade, 0.48))                                 # under 0.45 the shader takes it for the inside of the mouth or a nostril: no crease of the ear, armpit or knuckle may go there
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)

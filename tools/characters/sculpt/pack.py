@@ -221,7 +221,7 @@ def main():
     im = look.iris_image(1024); px = np.empty(1024 * 1024 * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(1024, 1024, 4)[::-1, :, :3]
     from PIL import Image
     g = np.abs(np.arange(1024) + 0.5 - 512) / 230; rim = np.clip((np.hypot(g[None], g[:, None]) - 0.94) / 0.12, 0, 1)[..., None]
-    px = px * (np.array([0.42, 0.46, 0.55]) * (1 - rim) + np.array([0.60, 0.575, 0.555]) * rim)         # the game has no lid shadow or dish: the tones carry it
+    px = px * (np.array([0.42, 0.46, 0.55]) * (1 - rim) + np.array([0.53, 0.50, 0.48]) * rim)         # the game has no lid shadow or dish: the tones carry it
     far = np.hypot(g[None], g[:, None])[..., None]; px = px * (1 - np.clip((far - 1.05) / 0.85, 0, 1) * [0.38, 0.46, 0.48])     # the ball turns away into its corners
     srgb = np.where(px <= 0.0031308, px * 12.92, 1.055 * np.maximum(px, 1e-6) ** (1 / 2.4) - 0.055)
     for kind, arr in (("albedo", srgb), ("normal", np.full_like(px, 0.5) + [0, 0, 0.5]), ("arm", np.full_like(px, 0) + [1, 0.05, 0])):

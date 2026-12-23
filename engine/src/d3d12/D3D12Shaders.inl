@@ -1481,14 +1481,12 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 // across it (u), 3-4 cm apart, never straight and none going all the way round.
 float clothFold(float2 m)
 {
-    // (the noise's own grid is turned and bent out of line with the cloth: straight on, it showed as squares)
+    // Long waves across the cloth, bent by slow noise but never enough to close into rings, each fading out along its length.
     float2 t = float2(0.88 * m.x + 0.47 * m.y, 0.88 * m.y - 0.47 * m.x);
-    float wander = valueNoise(t * 9.0 + 3.7), sway = valueNoise(t.yx * 15.0 + 11.3);
-    float2 f = float2(m.x * 7.0 + 2.6 * wander, m.y * 27.0 + 5.5 * wander + 2.4 * sway + m.x * 6.0);
-    float n = valueNoise(float2(0.94 * f.x + 0.34 * f.y, 0.94 * f.y - 0.34 * f.x));
-    float fine = valueNoise(float2(m.x * 19.0 - 3.0 * wander + m.y * 21.0, m.y * 58.0 + 7.0 * sway));
-    float r = 1.0 - abs(2.0 * n - 1.0);
-    return saturate(0.82 * r * r * (3.0 - 2.0 * r) + 0.18 * fine);
+    float bend = valueNoise(t * 7.0 + 3.7), sway = valueNoise(t.yx * 13.0 + 11.3);
+    float wave = 0.5 + 0.5 * cos(6.2832 * (m.y * 17.0 + m.x * (9.0 * bend - 2.0) + 1.7 * bend + 0.6 * sway));
+    float there = smoothstep(0.42, 0.80, valueNoise(float2(t.x * 7.0, t.y * 11.0) + 23.1));
+    return saturate(wave * sqrt(wave) * there);
 }
 
 // A room behind a window pane ("interior mapping"): the view ray is traced
@@ -3034,7 +3032,7 @@ LitOut LitPS(LitVSOut i)
             float2 m = i.uv * 1.15;
             const float e = 0.0015;
             float h0 = clothFold(m), hu = clothFold(m + float2(e, 0.0)), hv = clothFold(m + float2(0.0, e));
-            float3 bump = normalize(float3((h0 - hu) / e, (hv - h0) / e, 1.0 / max(0.0045 * deep, 1e-5)));
+            float3 bump = normalize(float3((h0 - hu) / e, (hv - h0) / e, 1.0 / max(0.0036 * deep, 1e-5)));
             N = perturbNormal(N, P, i.uv, bump);
             texAO *= 1.0 - 0.35 * deep * (1.0 - h0);
         }
@@ -3338,6 +3336,12 @@ LitOut LitPS(LitVSOut i)
     if (gUpscale.y > 0.5 && gUpscale.y < 1.5 && i.mat != MAT_GLASS && i.mat != MAT_EMISSIVE && i.mat != MAT_WINDOW && i.mat != MAT_CARGLASS && i.mat != MAT_LAMP && i.mat != MAT_SIGN && i.mat != MAT_WATER && i.mat != MAT_LIGHTSPRITE && i.mat != MAT_RAIN && i.mat != MAT_EYE && i.mat != MAT_ICE && i.mat != MAT_GEM && i.mat != MAT_NEON)
         color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
 #endif
+    // The lining at the back of a mouth (and up a nostril): next to no light finds its way in there and out again.
+    if (i.mat == MAT_SKIN) {
+        const float lining = lerp(0.12, 1.0, smoothstep(0.34, 0.45, texAO));
+        color *= lining;
+        ambientPart *= lining;
+    }
     LitOut o;
     o.color = float4(color, paneAlpha);
 #ifndef PROBE

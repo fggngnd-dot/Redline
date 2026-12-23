@@ -24,7 +24,7 @@ def between(x, pts):
     return np.interp(x, p[:, 0], p[:, 1])
 
 
-HAIRLINE = [(-110, -58), (-80, -64), (-55, -52), (-34, -26), (-22, 6), (-14, 39), (-3, 37), (2, -4), (9, -13), (27, -12), (31, 2), (36, 12), (44, 29), (54, 49), (62, 63), (72, 66), (80, 70), (110, 71)]
+HAIRLINE = [(-110, -58), (-80, -64), (-55, -52), (-34, -26), (-22, 6), (-14, 39), (-3, 37), (2, -4), (9, -13), (27, -12), (31, 2), (36, 12), (44, 29), (54, 52), (62, 68), (72, 68), (80, 71), (110, 71)]
 
 
 def masks(P):
@@ -38,7 +38,7 @@ def masks(P):
     at = np.arange(-112.0, 114.0, 0.25); edge = np.column_stack([at, between(at, HAIRLINE)]); edge = np.vstack([edge[:-1] + k * np.diff(edge, axis=0) for k in np.linspace(0, 1, 24)])
     wave = low - between(z, HAIRLINE); far = cKDTree(edge).query(np.column_stack([z, y - wave]))[0] * np.sign(y - low)                   # mm in from the hairline, whichever way it runs
     side = smooth(z, -52, -24) * (1 - smooth(z, 66, 76)); scalp = smooth(far, -5 + side, 17 + 3 * side) * on_head; burn = smooth(z, -8, 8) * side * (1 - smooth(y, 8, 58)); roots = scalp ** (1 + 1.9 * side * (1 - 0.8 * smooth(y, 30, 62))) * (1 - 0.70 * burn)       # the temples thin out to single hairs
-    corner = smooth(z, 22, 38) * smooth(y, 16, 34) * on_head; roots = np.maximum(roots, corner * 0.80 * smooth(scalp, 0.03, 0.42))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
+    corner = smooth(z, 22, 38) * smooth(y, 16, 34) * on_head; roots = np.maximum(roots, corner * 0.55 * smooth(scalp, 0.05, 0.50))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
     up = between(x, [(0, -57.4), (5, -56.4), (12, -58.8), (19.5, -62.3), (25.5, -65.3)])
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
     lips = smooth(np.minimum(up - y, y - lo), -1.8, 2.4) * (1 - 0.95 * smooth(x, 16, 25)) * (x < 26) * (z > 78)
@@ -81,7 +81,7 @@ def scalp_hair(g, n, rng, points=12):
     R, N, P = g.scatter("roots", n, rng)
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
     top = smooth(y, 58, 90)                                                   # 0 on the faded sides, 1 on top
-    length = 5.5 + 9.0 * smooth(y, -30, 50) + 42 * top + 9 * top * smooth(z, 20, 80)
+    length = 5.5 + 9.0 * smooth(y, -30, 50) + 42 * top + 17 * top * smooth(z, 15, 75)
     length *= rng.normal(1.0, 0.10, n).clip(0.55, 1.3)
     edge = g.M["scalp"][g.tree.query(R)[1]]
     temple = smooth(z, -52, -24) * (1 - smooth(z, 66, 76)); length *= (0.45 - 0.20 * temple + (0.55 + 0.20 * temple) * smooth(edge, 0.3, 1.0)) * (1 - 0.45 * temple * (1 - smooth(y, 25, 62)))                            # fine short hairs at the hairline
@@ -119,7 +119,7 @@ def scalp_hair(g, n, rng, points=12):
         along = unit(comb - g.N[hit] * (comb * g.N[hit]).sum(1, keepdims=True))
         d = unit(d * 0.62 + along * 0.42 + [0, -0.07, 0] + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
     t = np.linspace(0, 1, points)[None, :, None]
-    pull = (0.62 * inner * (1 - 0.55 * smooth(z, 30, 62)))[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
+    pull = (0.62 * inner * (1 - 0.12 * smooth(z, 30, 62)))[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
     pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
     return pts, 0.040
 
@@ -129,10 +129,10 @@ def brow_hair(g, n, rng, points=7):
     s, x = np.sign(P[:, 0]), np.abs(P[:, 0])
     out = smooth(x, 9, 24)
     above = (P[:, 1] - between(x, BROW)) / 4
-    d = np.column_stack([s * (0.62 + 0.48 * out), 0.55 - 0.50 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
+    d = np.column_stack([s * (0.36 + 0.74 * out), 0.86 - 0.81 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
     d = unit(d + rng.normal(size=(n, 3)) * 0.14)
     d = unit(d - N * (d * N).sum(1, keepdims=True))
-    ln = (7.4 * rng.normal(1, 0.16, n) * (0.68 + 0.32 * out) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
+    ln = (7.4 * rng.normal(1, 0.16, n) * (0.88 + 0.12 * out) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
     pts = np.zeros((n, points, 3))
     for i in range(points):
         t = i / (points - 1)

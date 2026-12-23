@@ -89,13 +89,17 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
 
     // Long hair swings slowly and far; short hair is stiff and quick.
     const float longness = std::clamp((rig.length - 0.04f) / 0.3f, 0.0f, 1.0f);
-    const float freq = glm::mix(glm::mix(9.0f, 4.2f, rig.loose), 1.7f, longness) * (1.0f - 0.25f * s.wet);
+    const float freq = glm::mix(glm::mix(9.0f, 5.2f, rig.loose), 1.7f, longness) * (1.0f - 0.25f * s.wet);
     const float omega = 6.2831853f * freq;
     const float damping = glm::mix(glm::mix(glm::mix(0.6f, 0.30f, rig.loose), 0.16f, longness), 0.55f, s.wet); // long and dry: bouncy; wet: heavy
     const float drag = glm::mix(5.0f, 1.6f, s.wet) * glm::mix(0.5f, 1.0f, longness); // how much the air pushes it
     const int steps = std::max(1, int(std::ceil(dt / (1.0f / 120.0f))));
     const float h = dt / float(steps);
     s.time += dt;
+
+    // A combed head keeps its shape in an ordinary breeze: only a real wind gets under it and lifts it.
+    const float blow = glm::length(weather.wind), under = glm::smoothstep(5.0f, 12.0f, blow);
+    const float hold = glm::mix(1.0f, 0.30f + 0.70f * under, rig.loose * (1.0f - longness));
 
     for (int g = 0; g < rig.guides; ++g) {
         const size_t gi = size_t(g);
@@ -119,7 +123,7 @@ void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData
         const float flutter = 0.6f * std::sin(s.time * 13.0f + ph) + 0.4f * std::sin(s.time * 21.0f + 2.0f * ph);
         const glm::vec3 side(-weather.wind.z, 0.0f, weather.wind.x);
         const glm::vec3 wind = glm::mix(weather.wind, weather.wind * (0.35f + 1.1f * swell + 0.30f * flutter) + side * (0.45f * flutter)
-            + glm::vec3(0.0f, glm::length(weather.wind) * (0.50f + 0.95f * swell + 0.35f * flutter), 0.0f), rig.loose); // (air caught under a lock lifts it)
+            + glm::vec3(0.0f, blow * under * (0.50f + 0.95f * swell + 0.35f * flutter), 0.0f), rig.loose) * hold; // (air caught under a lock lifts it)
         glm::vec3 x = s.tip[gi], xo = s.previous[gi];
         for (int k = 0; k < steps; ++k) {
             const glm::vec3 v = (x - xo) / h;

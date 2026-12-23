@@ -39,7 +39,7 @@
 - **Teo's new body** (`--player-pack teo2`, beside the old one while it is refined) is sculpted from
   nothing in Python (`tools/characters/sculpt/`), with no base model: head, body, skin maps, hair grown
   strand by strand, and garments. When a pose bunches his jacket up, folds rise across the cloth there
-  and go as he straightens (`updateFolds` in `game/src/ClothSim.cpp`). His teeth and tongue carry how
+  and go as he straightens (`updateFolds` in `game/src/ClothSim.cpp`). His combed hair keeps its shape in a breeze; from about 5 m/s the wind gets under it and lifts it. His teeth and tongue carry how
   much light gets into the mouth, so nothing behind him lights them through his head.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.

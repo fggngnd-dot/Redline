@@ -90,14 +90,14 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         add("mouth-lip-tuck", m.tuck);
         add("mouth-tongue-up", m.tongueUp);
         add("mouth-tongue-out", m.tongueOut);
-        both("eyebrows-left-down", "eyebrows-right-down", 0.16f * (1.0f - m.stress));
+        both("eyebrows-left-down", "eyebrows-right-down", 0.03f * (1.0f - m.stress));
         // The word that matters: brows up, one a little more than the other, or drawn together; the cheeks lift, the
         // lower lids and nostrils go with them.
         const float side = hash01(s.seed + 51u, uint32_t(m.word)), frown = hash01(s.seed + 61u, uint32_t(m.word)) < 0.35f ? 1.0f : 0.0f;
         add("eyebrows-left-up", m.stress * (1.0f - frown) * (0.46f + 0.38f * side));
         add("eyebrows-right-up", m.stress * (1.0f - frown) * (0.84f - 0.38f * side));
         both("eyebrows-left-down", "eyebrows-right-down", m.stress * frown * 0.66f);
-        both("eye-left-slit", "eye-right-slit", 0.10f + m.stress * (0.10f + 0.22f * frown));
+        both("eye-left-slit", "eye-right-slit", 0.02f + m.stress * (0.10f + 0.22f * frown));
         both("nose-left-dilatation", "nose-right-dilatation", 0.25f * m.stress);
         both("nose-left-elevation", "nose-right-elevation", 0.24f * m.raise + 0.18f * m.stress);
         add("mouth-corner-puller", 0.12f * m.wide + 0.20f * m.stress * (1.0f - frown));
