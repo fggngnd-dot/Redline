@@ -203,6 +203,100 @@ motion::Gait pedGait(const Pedestrian& p)
         return G::Brisk;
     return G::Normal;
 }
+// Does the straight line from a to b pass through a box round the origin (half sizes `half`)?
+// `at`: how far along the line it goes in (0 to 1).
+bool crossesBox(const glm::vec2& a, const glm::vec2& b, const glm::vec2& half, float* at = nullptr)
+{
+    const glm::vec2 d = b - a;
+    float in = 0.0f, out = 1.0f;
+    for (int k = 0; k < 2; ++k) {
+        if (std::abs(d[k]) < 1e-5f) {
+            if (std::abs(a[k]) >= half[k])
+                return false;
+            continue;
+        }
+        const float t0 = (-half[k] - a[k]) / d[k], t1 = (half[k] - a[k]) / d[k];
+        in = std::max(in, std::min(t0, t1));
+        out = std::min(out, std::max(t0, t1));
+    }
+    if (in >= out)
+        return false;
+    if (at)
+        *at = in;
+    return true;
+}
+
+// Which way to walk from `pos` to reach `goal` with parked and stopped cars about: straight there,
+// or to the next corner of the first car in the way, by the shorter way round it.
+glm::vec2 roundCars(const std::vector<TrafficObstacle>& cars, const glm::vec2& pos, const glm::vec2& goal)
+{
+    constexpr float kClear = 0.25f, kCorner = 0.5f; // no nearer the bodywork than this; corners taken this wide
+    const TrafficObstacle* car = nullptr;
+    glm::vec2 from{0.0f}, to{0.0f}, half{0.0f};
+    float first = 2.0f;
+    for (const TrafficObstacle& c : cars) {
+        if (c.person || glm::length(c.velocity) > 1.0f || glm::dot(pos - c.position, pos - c.position) > 100.0f)
+            continue;
+        const glm::vec2 right = rightOf(c.forward);
+        const glm::vec2 a(glm::dot(pos - c.position, right), glm::dot(pos - c.position, c.forward));
+        const glm::vec2 b(glm::dot(goal - c.position, right), glm::dot(goal - c.position, c.forward));
+        const glm::vec2 body(c.halfWidth, c.halfLength);
+        // Sent right up to this car (a crew at their own truck), or already pressed against it: nothing to round.
+        const auto within = [&](const glm::vec2& q, float room) { return std::abs(q.x) < body.x + room && std::abs(q.y) < body.y + room; };
+        if (within(b, kClear) || within(a, 0.0f))
+            continue;
+        // (Standing close by it already, only the bodywork itself is in the way.)
+        const glm::vec2 h = body + (within(a, kClear) ? 0.0f : kClear);
+        float at = 0.0f;
+        if (crossesBox(a, b, h, &at) && at < first) {
+            first = at;
+            car = &c;
+            from = a;
+            to = b;
+            half = h;
+        }
+    }
+    if (!car)
+        return goal - pos;
+    const glm::vec2 body(car->halfWidth, car->halfLength);
+    const glm::vec2 wide = body + kCorner, tight = body + kClear;
+    const glm::vec2 corners[4] = {{wide.x, wide.y}, {wide.x, -wide.y}, {-wide.x, -wide.y}, {-wide.x, wide.y}};
+    // Parked bumper to bumper: no way through between them.
+    bool blocked[4] = {};
+    for (int i = 0; i < 4; ++i) {
+        const glm::vec2 q = car->position + rightOf(car->forward) * corners[i].x + car->forward * corners[i].y;
+        for (const TrafficObstacle& c : cars) {
+            const glm::vec2 rel = q - c.position;
+            blocked[i] |= &c != car && !c.person && std::abs(glm::dot(rel, rightOf(c.forward))) < c.halfWidth + 0.1f &&
+                          std::abs(glm::dot(rel, c.forward)) < c.halfLength + 0.1f;
+        }
+    }
+    float best = 1e9f;
+    glm::vec2 step = to - from;
+    for (int i = 0; i < 4; ++i) {
+        const float reach = glm::length(corners[i] - from);
+        if (reach < 0.15f || blocked[i] || crossesBox(from, corners[i], half))
+            continue; // (there already, no room, or round the back from here)
+        if (!crossesBox(corners[i], to, tight)) {
+            const float len = reach + glm::length(to - corners[i]);
+            if (len < best) {
+                best = len;
+                step = corners[i] - from;
+            }
+        }
+        for (const int j : {(i + 1) % 4, (i + 3) % 4}) {
+            if (blocked[j] || crossesBox(corners[j], to, tight))
+                continue;
+            const float len = reach + glm::length(corners[j] - corners[i]) + glm::length(to - corners[j]);
+            if (len < best) {
+                best = len;
+                step = corners[i] - from;
+            }
+        }
+    }
+    return rightOf(car->forward) * step.x + car->forward * step.y;
+}
+
 } // namespace
 
 // Trousers that aren't blue jeans: the jeans cut over-dyed toward their colour.
@@ -2153,32 +2247,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     // Slow down over the last metre or two.
                     const float v = std::min(o.speed * damage::mobility(p.wounds), 0.6f + (len - o.arriveWithin) * 1.6f);
                     want = d / len * v;
-                    // A car in the way: walk round it (along its side to the nearer end, then across).
-                    for (const TrafficObstacle& car : cars) {
-                        if (car.person || glm::length(car.velocity) > 1.0f)
-                            continue;
-                        const glm::vec2 rel = pos - car.position;
-                        if (glm::dot(rel, rel) > 100.0f)
-                            continue;
-                        const glm::vec2 right = rightOf(car.forward);
-                        const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
-                        const glm::vec2 grel = o.goal - car.position;
-                        const float gAlong = glm::dot(grel, car.forward), gAcross = glm::dot(grel, right);
-                        const float hw = car.halfWidth + 0.45f, hl = car.halfLength + 0.45f;
-                        const bool besideIt = std::abs(along) < hl && std::abs(across) < hw + 1.2f;
-                        const bool endOfIt = std::abs(across) < hw && std::abs(along) < hl + 1.2f;
-                        if (besideIt && std::abs(across) >= hw - 0.3f && across * gAcross < 0.0f) {
-                            // On one side, the goal's on the other: go round the end nearer the goal.
-                            const float end = (std::abs(gAlong) > 0.5f ? (gAlong > 0.0f ? 1.0f : -1.0f) : (along >= 0.0f ? 1.0f : -1.0f));
-                            want = car.forward * (end * v);
-                            break;
-                        }
-                        if (endOfIt && std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) {
-                            // At one end, the goal's past the other: step out to the side first.
-                            want = right * ((gAcross >= 0.0f || across >= 0.0f ? 1.0f : -1.0f) * v);
-                            break;
-                        }
-                    }
+                    // A car in the way: walk round it by its corners, the shorter way.
+                    const glm::vec2 step = roundCars(cars, pos, o.goal);
+                    want = step / std::max(glm::length(step), 1e-3f) * v;
                 }
             }
             if (o.hasFace && glm::length(want) < 0.8f) {
