@@ -70,7 +70,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
 }
 } // namespace
 
-GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(data.indices.size()))
+GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(data.drawnIndexCount()))
 {
     glGenVertexArrays(1, &m_vao);
     glGenBuffers(1, &m_vbo);
@@ -832,6 +832,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         ClusterPass shadowClusters;
         shadowClusters.view.frustum = lightFrustum;
         shadowClusters.view.ignoreNear = true;
+        setClusterLod(shadowClusters.view, camera.position, camera.projection, float(viewportSize.y));
         m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
         m_clusterPass = nullptr;
@@ -872,6 +873,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         mainClusters.view.camera = camera.position;
         mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
         mainClusters.main = true;
+        setClusterLod(mainClusters.view, camera.position, camera.projection, float(viewportSize.y));
         m_clusterPass = &mainClusters;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
         m_clusterPass = nullptr;

@@ -184,6 +184,39 @@ std::string hex(HRESULT hr)
 // ---- GPU crashes (device removed): DRED's report -------------------------
 
 ID3D12Device* g_dredDevice = nullptr; // the renderer's device, for the report
+// REDLINE_D3D12_DEBUG=1 (debug layer) or 2 (plus GPU-based validation): the
+// layer's messages, logged as they come and added to the GPU crash report.
+ComPtr<ID3D12InfoQueue> g_infoQueue;
+std::vector<std::string> g_debugMessages; // the last few, for the crash report
+
+// Logs (and keeps the last 64 of) the debug layer's new messages.
+void drainDebugMessages()
+{
+    if (!g_infoQueue)
+        return;
+    const UINT64 count = g_infoQueue->GetNumStoredMessages();
+    static int logged = 0;
+    for (UINT64 i = 0; i < count; ++i) {
+        SIZE_T bytes = 0;
+        if (FAILED(g_infoQueue->GetMessage(i, nullptr, &bytes)) || bytes == 0)
+            continue;
+        std::vector<char> buf(bytes);
+        auto* m = reinterpret_cast<D3D12_MESSAGE*>(buf.data());
+        if (FAILED(g_infoQueue->GetMessage(i, m, &bytes)))
+            continue;
+        const char* sev = m->Severity <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning";
+        std::string line = std::string("D3D12 ") + sev + " #" + std::to_string(int(m->ID)) + ": " +
+                           std::string(m->pDescription, m->DescriptionByteLength ? m->DescriptionByteLength - 1 : 0);
+        if (logged < 200) {
+            ++logged;
+            log::warn(line);
+        }
+        g_debugMessages.push_back(std::move(line));
+        if (g_debugMessages.size() > 64)
+            g_debugMessages.erase(g_debugMessages.begin());
+    }
+    g_infoQueue->ClearStoredMessages();
+}
 
 const char* breadcrumbOpName(D3D12_AUTO_BREADCRUMB_OP op)
 {
@@ -226,6 +259,13 @@ std::string dredReport(ID3D12Device* device)
     r += "=====================================================\n";
     const HRESULT reason = device->GetDeviceRemovedReason();
     r += "Reason: " + hex(reason) + " " + removedReasonName(reason) + "\n\n";
+    drainDebugMessages();
+    if (!g_debugMessages.empty()) {
+        r += "Debug layer messages (REDLINE_D3D12_DEBUG), newest last:\n";
+        for (const std::string& m : g_debugMessages)
+            r += "  " + m + "\n";
+        r += "\n";
+    }
     ComPtr<ID3D12DeviceRemovedExtendedData> dred;
     if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dred)))) {
         r += "DRED was not on (needs Windows 10 1903 or newer), so there are no breadcrumbs.\n";
@@ -817,7 +857,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     D3D12_INDEX_BUFFER_VIEW ibv{};
     meshViews(layout, buffer->GetGPUVirtualAddress(), vbv, ibv, skinView);
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
-    auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
+    auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.drawnIndexCount()));
     mesh->skinView = skinView;
     if (layout.gpuClusters) {
         mesh->clusterAddress = bufferAddress + layout.clusterOffset;
@@ -888,7 +928,7 @@ std::unique_ptr<PreparedUpload> D3D12Renderer::prepare(const MeshData& data)
         return nullptr;
     auto p = std::make_unique<D3D12PreparedUpload>();
     p->layout = meshLayout(data, MeshUsage::Static); // (streamed chunk pieces are static)
-    p->indexCount = uint32_t(data.indices.size());
+    p->indexCount = uint32_t(data.drawnIndexCount());
     if (!m_memory->allocateStaging(p->layout.total, p->staging))
         return nullptr; // (the main thread tries the old way)
     p->buffer = m_memory->createBuffer(p->layout.total, p->block);
@@ -1189,8 +1229,10 @@ D3D12Renderer::~D3D12Renderer()
     setMeshUploader(nullptr);
     if (g_starting == m_window)
         g_starting = nullptr;
-    if (g_dredDevice == m_device.Get())
+    if (g_dredDevice == m_device.Get()) {
         g_dredDevice = nullptr;
+        g_infoQueue.Reset();
+    }
     if (m_queue && m_fence) {
         if (m_uploadListOpen) {
             m_uploadList->Close();
@@ -1219,16 +1261,27 @@ D3D12Renderer::~D3D12Renderer()
 void D3D12Renderer::createDevice()
 {
     UINT factoryFlags = 0;
+    // Debug builds, or REDLINE_D3D12_DEBUG=1 (2 = also GPU-based validation, very
+    // slow): ask Direct3D to check every call (needs Windows' optional
+    // "Graphics Tools" feature; skipped with a note without it).
+    const char* debugEnv = std::getenv("REDLINE_D3D12_DEBUG");
+    int debugLevel = debugEnv && *debugEnv ? std::atoi(debugEnv) : 0;
 #if defined(_DEBUG)
-    // Debug builds: ask Direct3D to check every call (needs Windows' optional
-    // "Graphics Tools" feature; silently skipped without it).
-    ComPtr<ID3D12Debug> debug;
-    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
-        debug->EnableDebugLayer();
-        factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-        log::info("Direct3D 12 debug layer on");
-    }
+    debugLevel = std::max(debugLevel, 1);
 #endif
+    if (debugLevel > 0) {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
+            debug->EnableDebugLayer();
+            ComPtr<ID3D12Debug1> debug1;
+            if (debugLevel > 1 && SUCCEEDED(debug.As(&debug1)))
+                debug1->SetEnableGPUBasedValidation(TRUE);
+            factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+            log::info(debugLevel > 1 ? "Direct3D 12 debug layer on, with GPU-based validation" : "Direct3D 12 debug layer on");
+        } else {
+            log::warn("Direct3D 12 debug layer asked for but not installed (Windows optional feature \"Graphics Tools\")");
+        }
+    }
     if (FAILED(CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_factory))))
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_factory)), "CreateDXGIFactory2");
 
@@ -1295,6 +1348,10 @@ void D3D12Renderer::createDevice()
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
     g_dredDevice = m_device.Get();
+    if (SUCCEEDED(m_device.As(&g_infoQueue)))
+        log::info("Direct3D 12 debug messages go to the log");
+    else
+        g_infoQueue.Reset();
     crash::note("Graphics card", m_deviceName);
     crash::note("Renderer", "Direct3D 12");
 
@@ -3289,6 +3346,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         ClusterPass shadowClusters;
         shadowClusters.view.frustum = Frustum(fit.lightViewProj[c]);
         shadowClusters.view.ignoreNear = true;
+        setClusterLod(shadowClusters.view, camera.position, camera.projection, float(viewportSize.y));
         m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
         m_clusterPass = nullptr;
@@ -3335,6 +3393,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         mainClusters.view.camera = camera.position;
         mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
         mainClusters.main = true;
+        setClusterLod(mainClusters.view, camera.position, camera.projection, float(viewportSize.y));
+        m_cullLodScale = mainClusters.view.lod ? mainClusters.view.lodScale : 0.0f;
         // Virtual geometry G2: the graphics card culls them instead (two-pass Hi-Z, below).
         mainClusters.gpu = gpuCulling && clusterCulling && !wireframe && m_cullEarlyPso && m_drawIndexedSignature;
         m_clusterPass = &mainClusters;
@@ -3421,6 +3481,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_stats.gpuClustersLate = m_lastCullStats[5];
         m_stats.gpuClustersOccluded = m_lastCullStats[6];
         m_stats.gpuClusterTriangles = m_lastCullStats[7];
+        m_stats.gpuClustersOtherLevel = m_lastCullStats[8];
         m_stats.triangles += m_lastCullStats[7];
     } else {
         m_hizValid = false; // not built this frame: next frame's pass 1 must not trust it
@@ -3709,7 +3770,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
             const CullJob& j = m_cullJobs[k];
             const InstanceRecord& r = m_records[m_batches[j.batch].first];
-            uint32_t c[20] = {};
+            uint32_t c[kCullConstants] = {};
             std::memcpy(c, r.rows, sizeof r.rows);
             float scale = 0.0f;
             for (int col = 0; col < 3; ++col)
@@ -3722,7 +3783,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             c[17] = uint32_t(m_cullJobs.size());
             c[18] = (m_hizW & 0xFFFFu) | (m_hizH << 16);
             std::memcpy(&c[19], &scale, sizeof scale);
-            cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+            // Virtual geometry G3: detail levels for the camera (0 = off: the original triangles).
+            std::memcpy(&c[20], &m_cullLodScale, sizeof m_cullLodScale);
+            const float lodNear = 0.1f;
+            std::memcpy(&c[21], &lodNear, sizeof lodNear);
+            cl->SetComputeRoot32BitConstants(1, kCullConstants, c, 0);
             cl->SetComputeRootShaderResourceView(2, j.mesh->clusterAddress);
             cl->Dispatch((j.mesh->clusterCount + 63) / 64, 1, 1);
         }
@@ -3742,9 +3807,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
         cullSetup();
         const uint32_t counters = kCullStatSlots + 3 * uint32_t(m_cullJobs.size());
-        uint32_t c[20] = {counters};
+        uint32_t c[kCullConstants] = {counters};
         cl->SetPipelineState(m_cullClearPso.Get());
-        cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+        cl->SetComputeRoot32BitConstants(1, kCullConstants, c, 0);
         cl->Dispatch((counters + 63) / 64, 1, 1);
         uavBarrier(m_cullCounters.Get());
         dispatchJobs(m_cullEarlyPso.Get());
@@ -3804,9 +3869,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             for (bool first = true;; first = false) {
                 const uint32_t dstW = (srcW + 1) / 2, dstH = (srcH + 1) / 2;
                 const uint32_t dstOffset = first ? 0 : offset + srcW * srcH;
-                uint32_t c[20] = {srcW, srcH, offset, dstOffset};
+                uint32_t c[kCullConstants] = {srcW, srcH, offset, dstOffset};
                 cl->SetPipelineState(first ? m_hizFirstPso.Get() : m_hizDownPso.Get());
-                cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+                cl->SetComputeRoot32BitConstants(1, kCullConstants, c, 0);
                 cl->Dispatch((dstW + 7) / 8, (dstH + 7) / 8, 1);
                 uavBarrier(m_hiz.Get());
                 if (dstW == 1 && dstH == 1)
@@ -4172,6 +4237,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_queue->ExecuteCommandLists(listCount, lists);
         m_lastListCount = listCount;
     }
+    drainDebugMessages();
     streamline::renderEnd();
 
     if (m_window)
@@ -4465,7 +4531,7 @@ void D3D12Renderer::createGpuCulling()
         params[0].Descriptor.ShaderRegister = 0;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[1].Constants.ShaderRegister = 2;
-        params[1].Constants.Num32BitValues = 20;
+        params[1].Constants.Num32BitValues = kCullConstants;
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         params[2].Descriptor.ShaderRegister = 20;
         for (uint32_t u = 0; u < 4; ++u) {

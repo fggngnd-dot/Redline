@@ -60,6 +60,10 @@ struct StreamerSettings {
     // (buildClusters, redline/Clusters.h), so the renderer can skip the parts
     // of a chunk that are off screen, facing away or hidden.
     bool clusters = true;
+    // ...with their simpler detail levels (virtual geometry G3). Off saves the
+    // levels' index data (about a third more memory per clustered mesh) when
+    // the renderer won't use them (Renderer::clusterLod off from the start).
+    bool clusterLevels = true;
 
     // Speed-aware streaming: chunks are also loaded for where the camera
     // will be this many seconds ahead at its present velocity (at most

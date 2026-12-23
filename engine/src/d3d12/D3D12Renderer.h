@@ -22,6 +22,7 @@
 #define NOMINMAX
 #endif
 #include <d3d12.h>
+#include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
@@ -417,6 +418,8 @@ private:
     // Grows a default-heap UAV buffer to hold `bytes` (contents are dropped).
     void ensureUavBuffer(ComPtr<ID3D12Resource>& buffer, uint64_t& capacity, uint64_t bytes, const char* what);
     static constexpr uint32_t kCullStatSlots = 16; // gCounters' first slots (the shaders' STAT_*)
+    static constexpr uint32_t kCullConstants = 24; // root constants of the culling shaders (gC[6] in kCull)
+    float m_cullLodScale = 0.0f; // virtual geometry G3: this frame's ClusterView::lodScale (0 = original triangles only)
     ComPtr<ID3D12RootSignature> m_cullRootSignature;
     ComPtr<ID3D12PipelineState> m_cullEarlyPso, m_cullLatePso, m_cullClearPso, m_hizFirstPso, m_hizDownPso;
     ComPtr<ID3D12CommandSignature> m_drawIndexedSignature;

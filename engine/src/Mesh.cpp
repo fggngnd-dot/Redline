@@ -92,7 +92,7 @@ void MeshData::rebase(const glm::vec3& newOrigin)
 }
 
 Mesh::Mesh(const MeshData& data, MeshUsage usage)
-    : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
+    : m_indexCount(data.drawnIndexCount()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
@@ -106,7 +106,7 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
 }
 
 Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
-    : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
+    : m_indexCount(data.drawnIndexCount()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(!m_skinned ? data.clusters : ClusterSet{})
 {

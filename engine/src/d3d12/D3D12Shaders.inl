@@ -3988,11 +3988,14 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
 // never hides what shows. Pass 1 only guesses; pass 2 makes it exact: a
 // wrong guess costs a second draw, never a missing piece.
 constexpr const char* kCull = R"HLSL(
-struct ClusterGpu // redline::Cluster
+struct ClusterGpu // redline::Cluster (80 bytes)
 {
     float3 center; float radius;
     float3 coneAxis; float coneCutoff;
     uint firstIndex; uint indexCount;
+    float coarseError; float finerError; // G3 detail levels: metres (coarse 3e38 = simplest; finer < 0 = original)
+    float3 coarseCenter; float coarseRadius;
+    float3 finerCenter; float finerRadius;
 };
 StructuredBuffer<ClusterGpu> gClusters : register(t20); // root SRV: this mesh's clusters
 RWByteAddressBuffer gArgs : register(u0);     // indirect draws, 5 uints each (D3D12_DRAW_INDEXED_ARGUMENTS)
@@ -4001,12 +4004,12 @@ RWByteAddressBuffer gRetest : register(u2);   // clusters hidden in pass 1, per 
 RWStructuredBuffer<float> gHiz : register(u3); // the depth pyramid, level after level
 cbuffer CullConstants : register(b2)
 {
-    uint4 gC[5];
+    uint4 gC[6]; // D3D12Renderer::kCullConstants = 24
 };
 
 // Counter slots (D3D12Renderer::kCullStatSlots = 16 first).
 static const uint STAT_TESTED = 0, STAT_OFFSCREEN = 1, STAT_BACKFACE = 2, STAT_RETEST = 3,
-                  STAT_EARLY = 4, STAT_LATE = 5, STAT_OCCLUDED = 6, STAT_TRIANGLES = 7;
+                  STAT_EARLY = 4, STAT_LATE = 5, STAT_OCCLUDED = 6, STAT_TRIANGLES = 7, STAT_LOD = 8;
 static const uint kStatSlots = 16;
 
 void bump(uint slot, uint by)
@@ -4088,6 +4091,37 @@ PlacedCluster placeCluster(uint index)
     return p;
 }
 
+// A mesh-space point, camera-relative (like PlacedCluster::center).
+float3 placePoint(float3 v)
+{
+    float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+    return float3(dot(r0.xyz, v), dot(r1.xyz, v), dot(r2.xyz, v)) + float3(r0.w, r1.w, r2.w);
+}
+
+// Virtual geometry G3: is this cluster the detail level to draw here? Exactly
+// one level of each part passes (redline::cullClusters does the same on the
+// CPU): the coarser version would stray over a pixel, this one doesn't. The
+// camera is at 0; gC[5].x = pixels per metre of error at 1 m (0 = levels off:
+// the original triangles), gC[5].y = the near distance, gC[4].w = the copy's scale.
+bool rightLevel(ClusterGpu c)
+{
+    float lodScale = asfloat(gC[5].x);
+    if (lodScale <= 0.0)
+        return c.finerError < 0.0;
+    float s = asfloat(gC[4].w), lodNear = asfloat(gC[5].y);
+    if (c.coarseError < 1e30) {
+        float d = length(placePoint(c.coarseCenter)) - c.coarseRadius * s;
+        if (c.coarseError * s * lodScale <= max(d, lodNear))
+            return false; // the simpler version is sharp enough
+    }
+    if (c.finerError >= 0.0) {
+        float d = length(placePoint(c.finerCenter)) - c.finerRadius * s;
+        if (c.finerError * s * lodScale > max(d, lodNear))
+            return false; // too coarse here: its finer clusters are drawn
+    }
+    return true;
+}
+
 bool hidden(PlacedCluster p, float4x4 viewProj)
 {
     uint2 depthSize = uint2(gC[4].z & 0xFFFFu, gC[4].z >> 16);
@@ -4111,6 +4145,10 @@ void CullEarlyCS(uint3 id : SV_DispatchThreadID)
         return;
     PlacedCluster p = placeCluster(id.x);
     bump(STAT_TESTED, 1u);
+    if (!rightLevel(p.c)) {
+        bump(STAT_LOD, 1u);
+        return;
+    }
     // Off screen: outside a side of the (unjittered) view, or behind the near plane.
     float4x4 m = gViewProjNoJitter;
     float4 planes[5] = {m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] - m[2]};

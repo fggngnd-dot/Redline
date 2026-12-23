@@ -447,6 +447,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
+//   --no-cluster-lod           draw the original triangles everywhere (no detail levels; virtual geometry G3)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -716,6 +717,7 @@ struct Options {
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool pbrRange = false;             // --pbr-range: PBR range check debug view (Renderer::debugView 1)
     bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
+    bool clusterLod = true;            // --no-cluster-lod: the original triangles everywhere (virtual geometry G3; to compare)
     bool neonDemo = false;             // --neon-demo: a wall of neon signs ahead of the player (redline/Neon.h)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
@@ -1113,6 +1115,8 @@ Options parseOptions(int argc, char** argv)
             o.occlusion = false;
         } else if (!std::strcmp(argv[i], "--no-clusters")) {
             o.clusters = false;
+        } else if (!std::strcmp(argv[i], "--no-cluster-lod")) {
+            o.clusterLod = false;
         } else if (!std::strcmp(argv[i], "--pbr-range")) {
             o.pbrRange = true;
         } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
@@ -2309,7 +2313,9 @@ int run(int argc, char** argv, bool timeTravel)
     // Video memory: what may give some back when the card runs short (the
     // streamer's chunk cache first). Declared first so it outlives them.
     redline::VideoMemoryBudget vram;
-    redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
+    redline::StreamerSettings chunkSettings = streamerSettings(*world.world);
+    chunkSettings.clusterLevels = opt.clusterLod; // --no-cluster-lod: don't build (or keep) the detail levels at all
+    redline::WorldStreamer streamer(chunkSettings, chunkGenerator(world.world));
     streamer.useBudget(&vram);
     float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
@@ -2849,6 +2855,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.cloudQuality = opt.cloudQuality;
     renderer.debugView = opt.pbrRange ? 1 : 0;
     renderer.gpuCulling = opt.gpuCulling;
+    renderer.clusterLod = opt.clusterLod;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
@@ -4619,6 +4626,8 @@ int run(int argc, char** argv, bool timeTravel)
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
                           [&] { return renderer.clusterCulling; }, [&](bool v) { renderer.clusterCulling = v; });
+            dev.addToggle("STRESS TESTS", "Cluster detail levels", "Virtual geometry: far parts of big meshes drawn with simpler versions of themselves, never more than a pixel off. Turn off to compare (the original triangles everywhere).",
+                          [&] { return renderer.clusterLod; }, [&](bool v) { renderer.clusterLod = v; });
             dev.addToggle("STRESS TESTS", "GPU cluster culling", "Direct3D 12: the graphics card tests the clusters itself, against the real depth of the frame (two passes), and draws the kept ones without asking the CPU. Off = the CPU tests them.",
                           [&] { return renderer.gpuCulling; }, [&](bool v) { renderer.gpuCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
@@ -4705,18 +4714,18 @@ int run(int argc, char** argv, bool timeTravel)
                 out.push_back(v);
             }
             if (rs.clustersTested > 0) {
-                char v[160];
-                std::snprintf(v, sizeof v, "Clusters: %zu of %zu drawn in %zu runs (off screen %zu, facing away %zu, hidden %zu), %.0fk tris skipped (+%.0fk shadows)",
+                char v[200];
+                std::snprintf(v, sizeof v, "Clusters: %zu of %zu drawn in %zu runs (off screen %zu, facing away %zu, hidden %zu, other level %zu), %.0fk tris skipped (+%.0fk shadows)",
                               rs.clustersDrawn, rs.clustersTested, rs.clusterRanges, rs.clustersOffScreen, rs.clustersBackface,
-                              rs.clustersOccluded, double(rs.clusterTrianglesCulled) / 1000.0,
+                              rs.clustersOccluded, rs.clustersOtherLevel, double(rs.clusterTrianglesCulled) / 1000.0,
                               double(rs.clusterShadowTrianglesCulled) / 1000.0);
                 out.push_back(v);
             }
             if (rs.gpuClusterMeshes > 0) {
-                char v[200];
-                std::snprintf(v, sizeof v, "GPU clusters: %zu meshes, %zu of %zu drawn (%zu early + %zu late; off screen %zu, facing away %zu, hidden %zu), %.0fk tris",
+                char v[240];
+                std::snprintf(v, sizeof v, "GPU clusters: %zu meshes, %zu of %zu drawn (%zu early + %zu late; off screen %zu, facing away %zu, hidden %zu, other level %zu), %.0fk tris",
                               rs.gpuClusterMeshes, rs.gpuClustersEarly + rs.gpuClustersLate, rs.gpuClustersTested, rs.gpuClustersEarly,
-                              rs.gpuClustersLate, rs.gpuClustersOffScreen, rs.gpuClustersBackface, rs.gpuClustersOccluded,
+                              rs.gpuClustersLate, rs.gpuClustersOffScreen, rs.gpuClustersBackface, rs.gpuClustersOccluded, rs.gpuClustersOtherLevel,
                               double(rs.gpuClusterTriangles) / 1000.0);
                 out.push_back(v);
             }

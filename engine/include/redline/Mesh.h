@@ -151,7 +151,18 @@ struct Bounds {
 // mesh's index buffer, with a sphere round them and a cone holding all their
 // facing directions, so the renderer can skip the piece when it is off
 // screen, hidden, or turned away. Positions are like the mesh's vertices
-// (relative to MeshData::origin). 32 bytes.
+// (relative to MeshData::origin).
+//
+// Detail levels (milestone G3): a clustered mesh also holds simpler versions
+// of itself, cluster by cluster (meshoptimizer's cluster LOD DAG, the way
+// Nanite does it). Each cluster carries two spheres with an error in metres:
+// `coarse`, how far the simpler version that replaces this cluster's group
+// strays from it (huge for the simplest level: nothing replaces it), and
+// `finer`, how far this cluster strays from the more detailed clusters it
+// replaced (negative for the original triangles). A cluster is drawn where
+// the coarse error would show (over a pixel on screen) and its own error
+// would not, so exactly one version of every part of the mesh is drawn, with
+// no cracks between neighbours that picked different levels. 80 bytes.
 struct Cluster {
     glm::vec3 center{0.0f};
     float radius = 0.0f;
@@ -159,18 +170,35 @@ struct Cluster {
     float coneCutoff = 1.0f;              // cos of the cone's half angle; 1 or more = facing every way (never skipped as facing away)
     uint32_t firstIndex = 0;              // into the mesh's index buffer
     uint32_t indexCount = 0;              // 3 per triangle
+    float coarseError = 3.0e38f;          // metres; 3e38 = the simplest level
+    float finerError = -1.0f;             // metres; negative = the original triangles
+    glm::vec3 coarseCenter{0.0f};
+    float coarseRadius = 0.0f;
+    glm::vec3 finerCenter{0.0f};
+    float finerRadius = 0.0f;
 };
-static_assert(sizeof(Cluster) == 40, "the Direct3D 12 culling shader's cluster layout assumes 40 bytes");
+static_assert(sizeof(Cluster) == 80, "the Direct3D 12 culling shader's cluster layout assumes 80 bytes");
 // Neighbouring clusters under one sphere: one test skips (or keeps) them all.
+// With detail levels a group is the clusters simplified together, so they
+// share their coarse sphere and error (copied here for the group test).
 struct ClusterGroup {
     glm::vec3 center{0.0f};
     float radius = 0.0f;
     uint32_t firstCluster = 0;
     uint32_t clusterCount = 0;
+    float coarseError = 3.0e38f;
+    glm::vec3 coarseCenter{0.0f};
+    float coarseRadius = 0.0f;
+    uint32_t level = 0; // 0 = the original triangles
 };
 struct ClusterSet {
     std::vector<Cluster> clusters;
     std::vector<ClusterGroup> groups;
+    // Groups [0, baseGroups) hold the original triangles, which are indices
+    // [0, baseIndexCount) of the mesh; simpler levels follow (detail levels only).
+    uint32_t baseGroups = 0;
+    uint32_t baseIndexCount = 0;
+    bool lod() const { return baseGroups < groups.size(); }
     bool empty() const { return clusters.empty(); }
 };
 // A run of a mesh's index buffer to draw: indices [first, first + count).
@@ -195,7 +223,11 @@ struct MeshData {
     // Optional: the mesh cut into clusters (buildClusters in redline/Clusters.h,
     // which also reorders `indices` to match). Kept by the Mesh so the renderer
     // can draw only the pieces that show. Rebuild it after changing the indices.
+    // With detail levels, `indices` also holds the simpler levels after
+    // clusters.baseIndexCount: drawn whole, a mesh draws only that first part.
     ClusterSet clusters;
+    // The indices of the mesh drawn whole (all of them unless it has detail levels).
+    size_t drawnIndexCount() const { return clusters.baseIndexCount ? clusters.baseIndexCount : indices.size(); }
 
     // Re-expresses every vertex relative to a new origin (same world positions).
     void rebase(const glm::vec3& newOrigin);

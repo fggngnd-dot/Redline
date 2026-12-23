@@ -197,7 +197,7 @@ void WorldStreamer::workerLoop()
         result.parts = splitMesh(std::move(data), split, m_settings.chunkSize);
         if (m_settings.clusters)
             for (MeshData& part : result.parts)
-                buildClusters(part);
+                buildClusters(part, kClusterMinTriangles, m_settings.clusterLevels);
         // Pack each piece for the GPU and reserve its video memory here too
         // (Direct3D 12): the main thread then only records the copy.
         result.prepared.reserve(result.parts.size());

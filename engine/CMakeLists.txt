@@ -94,7 +94,9 @@ add_library(Redline::Engine ALIAS RedlineEngine)
 
 # meshoptimizer (MIT, Arseny Kapoulkine; v1.3 copied into third_party so a
 # fresh clone needs no download): cuts big meshes into clusters for virtual
-# geometry (redline/Clusters.h), and later their levels of detail.
+# geometry (redline/Clusters.h) and builds their detail levels (clusterlod.h,
+# with one small Redline addition marked "Redline addition": sloppy
+# simplification's error also counts the surface it drops).
 file(GLOB REDLINE_MESHOPT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer/*.cpp)
 add_library(meshoptimizer STATIC ${REDLINE_MESHOPT_SOURCES})
 target_include_directories(meshoptimizer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer)
