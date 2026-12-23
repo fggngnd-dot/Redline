@@ -1484,8 +1484,12 @@ float clothFold(float2 m)
     // Long waves across the cloth, bent by slow noise but never enough to close into rings, each fading out along its length.
     float2 t = float2(0.88 * m.x + 0.47 * m.y, 0.88 * m.y - 0.47 * m.x);
     float bend = valueNoise(t * 7.0 + 3.7), sway = valueNoise(t.yx * 13.0 + 11.3);
-    float wave = 0.5 + 0.5 * cos(6.2832 * (m.y * 17.0 + m.x * (9.0 * bend - 2.0) + 1.7 * bend + 0.6 * sway));
-    float there = smoothstep(0.42, 0.80, valueNoise(float2(t.x * 7.0, t.y * 11.0) + 23.1));
+    float phase = m.y * 17.0 + m.x * (9.0 * bend - 2.0) + 1.7 * bend + 0.6 * sway;
+    float wave = 0.5 + 0.5 * cos(6.2832 * phase);
+    // Each crease starts, stops and stands as high as it likes: side by side and all alike, they were ribs.
+    // (Which crease changes over in the trough between two, where there is nothing to see.)
+    float which = floor(phase + 0.5);
+    float there = smoothstep(0.46, 0.86, valueNoise(float2(t.x * 8.0 + which * 5.37, which * 2.71 + 23.1)));
     return saturate(wave * sqrt(wave) * there);
 }
 
@@ -3027,7 +3031,7 @@ LitOut LitPS(LitVSOut i)
     // A jacket's folds: where the pose bunches the cloth up (ClothSim.cpp, updateFolds) ridges rise
     // across it, and go again as he straightens. In the fabric's own metres, so they stay put on it.
     if (person && textured && i.mat == MAT_PLAIN && i.skinDetail.x > 0.02) {
-        float deep = smoothstep(0.04, 0.85, i.skinDetail.x) * (1.0 - smoothstep(6.0, 14.0, length(i.rel)));
+        float deep = smoothstep(0.10, 1.0, i.skinDetail.x) * (1.0 - smoothstep(6.0, 14.0, length(i.rel)));
         if (deep > 0.01) {
             float2 m = i.uv * 1.15;
             const float e = 0.0015;
