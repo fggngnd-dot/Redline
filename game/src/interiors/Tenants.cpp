@@ -113,6 +113,12 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
                 }
                 continue;
             }
+            if (home && handBuiltSeats(pc.look).empty() && handBuiltOpens(pc.look) && pc.size.y > 0.3f) {
+                // A wardrobe or a chest of drawers: stood at it, getting dressed or putting things away
+                // (PieceUse opens its doors and drawers for them now and then).
+                add(Spot::Kind::Stand, pc, pc.at + f * (pc.size.y * 0.5f + 0.45f), -f, -1.0f);
+                continue;
+            }
             const bool stool = like == FurnitureId::BarStool || like == FurnitureId::MetalStool;
             if (stool && !work)
                 continue;

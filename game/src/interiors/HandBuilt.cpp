@@ -306,6 +306,19 @@ float handBuiltLie(FurnitureId look)
     return st ? st->sit : 0.0f;
 }
 
+bool handBuiltOpens(FurnitureId look)
+{
+    const furniture::Stock* st = furniture::stockOf(look);
+    const auto* pieces = furniture::stockPieces();
+    if (!st || !pieces || size_t(st->piece) >= pieces->size())
+        return false;
+    for (const furniture::MovingPart& m : (*pieces)[size_t(st->piece)].moving)
+        if (m.lumens <= 0.0f && m.seat < 0 && m.tips < 0 && m.parent < 0 &&
+            (m.node.find("door") != std::string::npos || m.node.find("drawer") != std::string::npos))
+            return true;
+    return false;
+}
+
 int handBuiltRuleCount() { return int(rules().size()); }
 
 int handBuiltRulesMissing()

@@ -47,6 +47,8 @@ struct HandBuiltSeat {
 std::vector<HandBuiltSeat> handBuiltSeats(FurnitureId look);
 // The height someone lies at on a hand-built bed (its mattress top); 0: not known.
 float handBuiltLie(FurnitureId look);
+// Has it doors or drawers someone at home goes to (a wardrobe, a dresser, a cabinet; not a lamp or a cushion)?
+bool handBuiltOpens(FurnitureId look);
 
 // The rule list, for checks: how many rules name a piece that isn't installed (0 when all are).
 int handBuiltRulesMissing();

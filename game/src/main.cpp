@@ -171,6 +171,7 @@
 #include "buildings/CollectionView.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/Occupants.h"
+#include "interiors/PieceUse.h"
 #include "interiors/Wear.h"
 #include "interiors/TheLean.h"
 #include "power/PowerView.h"
@@ -3063,6 +3064,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Generated interiors: their doors swing, the room you're in is lit as indoors.
     std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
     std::unique_ptr<sandbox::interiors::Occupants> occupants; // the people at home and at work in them (I10b)
+    sandbox::interiors::PieceUse pieceUse; // the hand-built pieces' doors and drawers in them
     std::vector<std::unique_ptr<redline::Mesh>> duvetMeshes;  // the covers over whoever's asleep
     float occupantsRefresh = 0.0f;
     std::unique_ptr<sandbox::interiors::TheLean> lean; // Handcuff 94's tilting windows
@@ -7066,6 +7068,31 @@ int run(int argc, char** argv, bool timeTravel)
                     towerIn.interact = towerIn.interactHeld = false;
                     in.hunting.interact = in.hunting.interactHeld = false;
                 }
+            }
+        }
+        if (interiorSys && !furnitureStream.pieces().empty()) {
+            // The hand-built wardrobes, dressers and cabinets: E opens the door or drawer Teo looks at;
+            // the people at home go to theirs now and then.
+            sandbox::interiors::PieceUseInput pu;
+            pu.feet = sim.player().feet();
+            pu.viewPos = follow.position();
+            pu.viewDir = follow.forward();
+            pu.canUse = !flying && !driving && stealthView.extraPrompt.empty() && !sim.grid().keysTaken();
+            pu.interact = pu.canUse && (window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt);
+            pu.hour = std::fmod(sim.body().clock(), 24.0);
+            pu.dt = dt;
+            std::vector<sandbox::interiors::PieceUser> users;
+            if (occupants)
+                for (const auto& o : occupants->present())
+                    if (!o.asleep && o.kind == sandbox::interiors::Spot::Kind::Stand)
+                        users.push_back({o.id, o.feet, o.yaw});
+            pieceUse.update(*interiorSys, furnitureStream.pieces(), pu, users);
+            if (!pieceUse.prompt().empty())
+                stealthView.extraPrompt = pieceUse.prompt();
+            if (pieceUse.used()) {
+                placeIn.interact = placeIn.interactHeld = false;
+                towerIn.interact = towerIn.interactHeld = false;
+                in.hunting.interact = in.hunting.interactHeld = false;
             }
         }
         if (!flying && !driving && sim.grid().keysTaken()) {

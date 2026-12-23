@@ -89,6 +89,16 @@ int main(int argc, char** argv)
     const std::vector<Piece> catalogue = scanCatalogue(argv[1]);
     auto world = std::make_shared<const World>(WorldSettings{});
     Simulation sim(world);
+    // A quiet street and a fed Teo: the try-out runs for most of a game day, and a street fight, a car,
+    // or going that long without eating or drinking knocks him down mid-sofa, which reads as a seat he
+    // can't get up from.
+    sim.fightEnabled = false;
+    sim.revengeEnabled = false;
+    sim.trafficEnabled = false;
+    sim.pedestriansEnabled = false;
+    sim.servicesEnabled = false;
+    sim.bodyEnabled = false;
+    sim.godMode = true;
     PlaceSystem places(*world);
     places.setCatalogue(&catalogue);
     // The roomiest floor there is, so nothing is in the way.

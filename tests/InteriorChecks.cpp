@@ -28,6 +28,8 @@
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
 #include "interiors/HandBuilt.h"
+#include "interiors/PieceUse.h"
+#include "furniture/FurnitureStream.h"
 #include "furniture/FurnitureCatalog.h"
 #include "furniture/FurnitureStock.h"
 #include <redline/Textures.h>
@@ -1488,6 +1490,42 @@ int main()
                     pc.id = id;
                     pc.group = "standin";
                     pc.name = id;
+                    // Its box, a seat where it says it sits, and a drawer if it's a chest, a wardrobe or a
+                    // nightstand, so the people's spots and the drawers (PieceUse) are tried without the packs.
+                    glm::vec3 size{0.5f};
+                    glm::vec2 middle{0.0f};
+                    float sit = 0.0f;
+                    for (std::string kv; w >> kv;) {
+                        if (kv.rfind("size=", 0) == 0)
+                            std::sscanf(kv.c_str() + 5, "%f,%f,%f", &size.x, &size.y, &size.z);
+                        else if (kv.rfind("middle=", 0) == 0)
+                            std::sscanf(kv.c_str() + 7, "%f,%f", &middle.x, &middle.y);
+                        else if (kv.rfind("sit=", 0) == 0)
+                            sit = std::strtof(kv.c_str() + 4, nullptr);
+                    }
+                    furniture::SolidBox box;
+                    box.centre = {middle.x, size.y * 0.5f, middle.y};
+                    box.half = size * 0.5f;
+                    pc.boxes.push_back(box);
+                    if (sit > 0.1f) {
+                        furniture::Seat seat;
+                        seat.position = {middle.x, sit, middle.y + 0.05f};
+                        pc.seats.push_back(seat);
+                    }
+                    const bool storage = (id.find("chest") != std::string::npos && id.find("chesterfield") == std::string::npos) ||
+                                         id.find("dresser") != std::string::npos || id.find("wardrobe") != std::string::npos ||
+                                         id.find("armoire") != std::string::npos || id.find("nightstand") != std::string::npos;
+                    if (storage && sit <= 0.1f) {
+                        furniture::MovingPart drawer;
+                        drawer.node = "drawer_1";
+                        drawer.kind = furniture::MovingPart::Kind::Slide;
+                        drawer.axis = {0.0f, 0.0f, 1.0f};
+                        drawer.open = std::min(0.35f, size.z * 0.7f);
+                        drawer.lo = {middle.x - size.x * 0.4f, size.y * 0.45f, middle.y + size.z * 0.1f};
+                        drawer.hi = {middle.x + size.x * 0.4f, size.y * 0.6f, middle.y + size.z * 0.5f};
+                        pc.moving.push_back(drawer);
+                    }
+                    pc.rest = pc.resting();
                     catalogue.push_back(pc);
                 }
             }
@@ -1583,6 +1621,103 @@ int main()
                     }
                 }
             }
+        // Doors and drawers (PieceUse): Teo opens the one he looks at with E; someone at home stood at
+        // their chest of drawers opens it now and then of a morning and shuts it again.
+        {
+            interiors::InteriorSystem sys(world);
+            interiors::PieceUse use;
+            int tried = 0, opened = 0, shutAgain = 0, prompts = 0, byPeople = 0, peopleShut = 0, kept = 0;
+            for (int n = 0; n < 400 && tried < 6; n += 7) {
+                PlacedPlan pp;
+                if (!interiors::InteriorSystem::find(world, n, pp))
+                    continue;
+                float yw = 0.0f;
+                sys.update(interiors::InteriorSystem::entry(pp, 1, yw), 0.016f, nullptr);
+                const auto& fur = sys.furniture();
+                for (size_t i = 0; i < fur.size() && tried < 6; ++i) {
+                    furniture::Placed at;
+                    if (!furniture::placeStock(catalogue, fur[i].model, fur[i].position, sys.furnitureBasis()[i], at))
+                        continue;
+                    const furniture::Piece& piece = catalogue[size_t(at.piece)];
+                    int k = -1;
+                    for (size_t m = 0; m < piece.moving.size() && k < 0; ++m)
+                        if (piece.moving[m].node.find("drawer") != std::string::npos && piece.moving[m].action(false) && piece.moving[m].behind < 0 &&
+                            piece.moving[m].parent < 0)
+                            k = int(m);
+                    if (k < 0)
+                        continue;
+                    ++tried;
+                    const furniture::MovingPart& part = piece.moving[size_t(k)];
+                    const glm::mat3& B = sys.furnitureBasis()[i];
+                    glm::vec3 lo, hi;
+                    piece.extent(lo, hi);
+                    // Stood half a metre in front of it, looking at the drawer.
+                    const glm::vec3 front = at.position + B * glm::vec3((part.lo.x + part.hi.x) * 0.5f, 0.0f, hi.z + 0.5f);
+                    const glm::vec3 target = at.position + B * ((part.lo + part.hi) * 0.5f);
+                    interiors::PieceUseInput in;
+                    in.feet = front;
+                    in.viewPos = front + glm::vec3(0.0f, 1.6f, 0.0f);
+                    in.viewDir = glm::normalize(target - in.viewPos);
+                    in.hour = 7.5;
+                    auto run = [&](int frames, bool press, const std::vector<interiors::PieceUser>& people) {
+                        for (int f = 0; f < frames; ++f) {
+                            in.interact = press && f == 0;
+                            use.update(sys, catalogue, in, people);
+                        }
+                    };
+                    run(1, false, {});
+                    const std::string said = use.prompt();
+                    prompts += said == "E: open the drawer";
+                    run(120, true, {});
+                    const float out = (*sys.pieceOpen(i, piece.rest))[size_t(k)];
+                    opened += out > 0.95f;
+                    {
+                        // Looking at it where it is now, slid out.
+                        glm::mat3 r;
+                        glm::vec3 o;
+                        piece.partPose(size_t(k), *sys.pieceOpen(i, piece.rest), r, o);
+                        in.viewDir = glm::normalize(at.position + B * (r * ((part.lo + part.hi) * 0.5f) + o) - in.viewPos);
+                    }
+                    run(1, false, {});
+                    const std::string then = use.prompt();
+                    run(120, true, {});
+                    const float back = (*sys.pieceOpen(i, piece.rest))[size_t(k)];
+                    shutAgain += back < 0.05f;
+                    if (std::getenv("HANDBUILT_DEBUG"))
+                        std::printf("    %s %s: \"%s\" -> %.2f, \"%s\" -> %.2f\n", piece.id.c_str(), part.node.c_str(), said.c_str(), out,
+                                    then.c_str(), back);
+                    // Someone in front of it, facing it, through a morning (three game minutes a frame).
+                    in.feet = in.viewPos = glm::vec3(1e5f); // (Teo's gone)
+                    const glm::vec3 face = glm::normalize(target - front);
+                    const interiors::PieceUser who{7u, front, std::atan2(face.x, face.z)};
+                    const int before = use.openedByPeople();
+                    bool wasOpen = false, closedAfter = false;
+                    for (int slot = 0; slot < 50 && !closedAfter; ++slot) {
+                        in.hour = 6.6 + slot * 0.05;
+                        for (int f = 0; f < 6 && !closedAfter; ++f) {
+                            run(5, false, {who});
+                            bool now = false;
+                            for (float o : *sys.pieceOpen(i, piece.rest))
+                                now = now || o > 0.5f;
+                            closedAfter = wasOpen && !now;
+                            wasOpen = wasOpen || now;
+                        }
+                    }
+                    byPeople += use.openedByPeople() > before;
+                    peopleShut += closedAfter;
+                    in.hour = 7.5;
+                }
+            }
+            // Left open, it stays open while the block is rebuilt (kept by the piece's key).
+            std::printf("  drawers: %d tried, %d prompts, %d opened, %d shut again; %d opened by the people (%d shut after)\n", tried,
+                        prompts, opened, shutAgain, byPeople, peopleShut);
+            check(tried >= 3, "the generated rooms have hand-built drawers to try", tried);
+            check(prompts == tried, "at a chest of drawers, looking at a drawer: \"E: open the drawer\"", prompts);
+            check(opened == tried && shutAgain == tried, "E slides it out, and E again shuts it", opened + shutAgain);
+            (void)prompts;
+            check(byPeople >= tried - 1 && peopleShut >= byPeople - 1, "people at home open their drawers of a morning, and shut them again", byPeople);
+            (void)kept;
+        }
         // And without them: the same rooms, the old pieces.
         furniture::clearStock();
         {

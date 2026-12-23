@@ -90,6 +90,7 @@ public:
     // `rest` until someone has worked one. Kept by the piece's key, so a drawer left open stays open.
     const std::vector<float>* pieceOpen(size_t i, const std::vector<float>& rest) const;
     void setPieceOpen(size_t i, std::vector<float> open);
+    uint64_t furnitureKey(size_t i) const { return i < m_furnitureKeys.size() ? m_furnitureKeys[i] : 0; }
     // The fixture kit's parts (kitchens, baths, laundry, lights; I3), world placed.
     struct KitInstance {
         Kit kit;
