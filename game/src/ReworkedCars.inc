@@ -41,7 +41,7 @@ if (d.slug == "ashcombe-vesper-gt8") { // vesper
 }
 if (d.slug == "autoscar-xpeditious-packer") { // packer
     d.reworked = true; d.twoDoors = true;
-    d.length = 10.1838f; d.width = 2.5826f; d.roofHeight = 3.5029f; d.frontOverhang = 1.1358f; d.wheelbase = 5.4f; d.wheelRadius = 0.5089f;
+    d.length = 10.1838f; d.width = 2.5827f; d.roofHeight = 3.5029f; d.frontOverhang = 1.1358f; d.wheelbase = 5.4f; d.wheelRadius = 0.5089f;
     d.rearWheelRadius = 0.5089f; d.tyreWidth = 0.2741f; d.frontTrack = 1.95f; d.rearTrack = 2.15f; d.clearance = 0.3606f; d.bumperFront = 0.5399f;
     d.bumperRear = 0.5349f; d.beltFront = 1.7362f; d.beltRear = 1.7562f; d.noseHeight = 1.387f; d.cowlHeight = 1.7742f; d.deckHeight = 1.0235f;
     d.tailHeight = 1.0449f; d.windshieldBase = 1.7039f; d.roofFront = 2.139f; d.roofBack = 9.8281f; d.backlightBase = 9.8781f; d.tumblehome = 0.8625f;
@@ -56,7 +56,7 @@ if (d.slug == "autoscar-xpeditious-packer") { // packer
 }
 if (d.slug == "blue-bored-vision-school-bus") { // schoolbus
     d.reworked = true; d.twoDoors = true;
-    d.length = 11.726f; d.width = 2.4281f; d.roofHeight = 3.1044f; d.frontOverhang = 1.1228f; d.wheelbase = 6.1f; d.wheelRadius = 0.4897f;
+    d.length = 11.7261f; d.width = 2.4281f; d.roofHeight = 3.1044f; d.frontOverhang = 1.1228f; d.wheelbase = 6.1f; d.wheelRadius = 0.4897f;
     d.rearWheelRadius = 0.4897f; d.tyreWidth = 0.2504f; d.frontTrack = 2.035f; d.rearTrack = 2.06f; d.clearance = 0.1952f; d.bumperFront = 0.5197f;
     d.bumperRear = 0.4028f; d.beltFront = 0.6486f; d.beltRear = 0.6686f; d.noseHeight = 1.1513f; d.cowlHeight = 1.6721f; d.deckHeight = 2.8864f;
     d.tailHeight = 2.7156f; d.windshieldBase = 1.4545f; d.roofFront = 1.6396f; d.roofBack = 10.7314f; d.backlightBase = 11.5676f; d.tumblehome = 0.926f;
@@ -86,45 +86,45 @@ if (d.slug == "bmv-5-serious") { // r5
 }
 if (d.slug == "chevrolay-excess-3500-live-truck-eyewitless-7") { // livetruck
     d.reworked = true; d.twoDoors = true;
-    d.length = 6.5142f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
-    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1579f; d.bumperFront = 0.3512f;
-    d.bumperRear = 0.3279f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.5498f;
-    d.tailHeight = 2.3992f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8459f;
-    d.driverHips = {0.46f, 1.21f, 1.1733f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
+    d.length = 6.5347f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
+    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1612f; d.bumperFront = 0.3512f;
+    d.bumperRear = 0.328f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.5498f;
+    d.tailHeight = 2.371f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8463f;
+    d.driverHips = {0.46f, 1.21f, 1.1836f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {};
-    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0689f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6659f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7467f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6333f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
+    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0791f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6762f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7364f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6436f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
     if (d.paints.size() == 1) d.paints = {{0.945f, 0.949f, 0.953f}}; // (a livery's own colour; the rest are sold in several)
-    d.engineZ = 2.6333f;
+    d.engineZ = 2.6436f;
     d.physics.suspensionTravel = 0.16f;
     d.physics.maxSteerDegrees = 40.0f;
     d.physics.mass = 4600.0f;
 }
 if (d.slug == "chevrolay-excess-3500-live-truck-nbsee-5") { // livetruck
     d.reworked = true; d.twoDoors = true;
-    d.length = 6.5142f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
-    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1579f; d.bumperFront = 0.3512f;
-    d.bumperRear = 0.3279f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.5498f;
-    d.tailHeight = 2.3992f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8459f;
-    d.driverHips = {0.46f, 1.21f, 1.1733f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
+    d.length = 6.5347f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
+    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1612f; d.bumperFront = 0.3512f;
+    d.bumperRear = 0.328f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.5498f;
+    d.tailHeight = 2.371f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8463f;
+    d.driverHips = {0.46f, 1.21f, 1.1836f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {};
-    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0689f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6659f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7467f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6333f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
+    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0791f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6762f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7364f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6436f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
     if (d.paints.size() == 1) d.paints = {{0.945f, 0.949f, 0.953f}}; // (a livery's own colour; the rest are sold in several)
-    d.engineZ = 2.6333f;
+    d.engineZ = 2.6436f;
     d.physics.suspensionTravel = 0.16f;
     d.physics.maxSteerDegrees = 40.0f;
     d.physics.mass = 4600.0f;
 }
 if (d.slug == "chevrolay-excess-3500-live-truck-wgn-ope-9") { // livetruck
     d.reworked = true; d.twoDoors = true;
-    d.length = 6.5142f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
-    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1579f; d.bumperFront = 0.3512f;
-    d.bumperRear = 0.3279f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.5498f;
-    d.tailHeight = 2.3992f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8459f;
-    d.driverHips = {0.46f, 1.21f, 1.1733f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
+    d.length = 6.5347f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
+    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1612f; d.bumperFront = 0.3512f;
+    d.bumperRear = 0.328f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.5498f;
+    d.tailHeight = 2.371f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8463f;
+    d.driverHips = {0.46f, 1.21f, 1.1836f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {};
-    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0689f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6659f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7467f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6333f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
+    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0791f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6762f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7364f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6436f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
     if (d.paints.size() == 1) d.paints = {{0.945f, 0.949f, 0.953f}}; // (a livery's own colour; the rest are sold in several)
-    d.engineZ = 2.6333f;
+    d.engineZ = 2.6436f;
     d.physics.suspensionTravel = 0.16f;
     d.physics.maxSteerDegrees = 40.0f;
     d.physics.mass = 4600.0f;
@@ -146,15 +146,15 @@ if (d.slug == "chevrolay-excess-3500-removal-van") { // removal
 }
 if (d.slug == "chevrolay-excess-3500-sng-truck-faux-32") { // livetruck
     d.reworked = true; d.twoDoors = true;
-    d.length = 6.5142f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
-    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1579f; d.bumperFront = 0.3512f;
-    d.bumperRear = 0.3279f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.8395f;
-    d.tailHeight = 2.3992f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8459f;
-    d.driverHips = {0.46f, 1.21f, 1.1733f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
+    d.length = 6.5347f; d.width = 2.1694f; d.roofHeight = 2.5928f; d.frontOverhang = 1.0038f; d.wheelbase = 4.0f; d.wheelRadius = 0.3869f;
+    d.rearWheelRadius = 0.3869f; d.tyreWidth = 0.2298f; d.frontTrack = 1.75f; d.rearTrack = 1.73f; d.clearance = 0.1612f; d.bumperFront = 0.3512f;
+    d.bumperRear = 0.328f; d.beltFront = 1.4497f; d.beltRear = 1.4697f; d.noseHeight = 1.1439f; d.cowlHeight = 1.4282f; d.deckHeight = 2.8395f;
+    d.tailHeight = 2.371f; d.windshieldBase = 0.7049f; d.roofFront = 1.5793f; d.roofBack = 2.3785f; d.backlightBase = 2.7285f; d.tumblehome = 0.8463f;
+    d.driverHips = {0.46f, 1.21f, 1.1836f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {};
-    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0689f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6659f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7467f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6333f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
+    d.hinges = {{"door_front", {1.0032f, 1.18f, 2.0791f}, {0.0f, -1.0f, 0.0f}, 68.0f, 0.0f}, {"hood", {-0.0f, 1.2638f, 2.6762f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3869f, -1.7364f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.46f, 1.42f, 1.6436f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
     if (d.paints.size() == 1) d.paints = {{0.945f, 0.949f, 0.953f}}; // (a livery's own colour; the rest are sold in several)
-    d.engineZ = 2.6333f;
+    d.engineZ = 2.6436f;
     d.physics.suspensionTravel = 0.16f;
     d.physics.maxSteerDegrees = 40.0f;
     d.physics.mass = 4600.0f;
@@ -659,14 +659,14 @@ if (d.slug == "minato-zephyr-r") { // zephyr
 if (d.slug == "mister-melty-soft-serve-step-van") { // melty
     d.reworked = true; d.twoDoors = true;
     d.length = 6.1312f; d.width = 2.2717f; d.roofHeight = 2.5112f; d.frontOverhang = 0.77f; d.wheelbase = 3.8f; d.wheelRadius = 0.3719f;
-    d.rearWheelRadius = 0.3719f; d.tyreWidth = 0.2189f; d.frontTrack = 1.915f; d.rearTrack = 1.915f; d.clearance = 0.3297f; d.bumperFront = 0.3992f;
+    d.rearWheelRadius = 0.3719f; d.tyreWidth = 0.2189f; d.frontTrack = 1.915f; d.rearTrack = 1.915f; d.clearance = 0.3295f; d.bumperFront = 0.3992f;
     d.bumperRear = 0.3194f; d.beltFront = 1.3834f; d.beltRear = 1.4034f; d.noseHeight = 1.1847f; d.cowlHeight = 1.3912f; d.deckHeight = 3.0213f;
     d.tailHeight = 2.3579f; d.windshieldBase = 0.4415f; d.roofFront = 0.7143f; d.roofBack = 2.0452f; d.backlightBase = 2.3952f; d.tumblehome = 0.9185f;
     d.driverHips = {0.44f, 1.2092f, 1.2955f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {};
     d.hinges = {{"hood", {-0.0f, 1.2109f, 2.7472f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3711f, -1.5044f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {0.44f, 1.4792f, 1.7556f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
     if (d.paints.size() == 1) d.paints = {{0.969f, 0.941f, 0.875f}}; // (a livery's own colour; the rest are sold in several)
-    d.engineZ = 2.5955f;
+    d.engineZ = 2.5655f;
     d.physics.suspensionTravel = 0.15f;
     d.physics.maxSteerDegrees = 42.0f;
     d.physics.mass = 4900.0f;
@@ -713,14 +713,14 @@ if (d.slug == "nordlund-kodiak-4x4") { // kodiak
 if (d.slug == "oshgosh-next-gen-delay-vehicle") { // mailtruck
     d.reworked = true; d.twoDoors = true;
     d.length = 5.7916f; d.width = 2.2285f; d.roofHeight = 2.8706f; d.frontOverhang = 0.7959f; d.wheelbase = 3.5f; d.wheelRadius = 0.3719f;
-    d.rearWheelRadius = 0.3719f; d.tyreWidth = 0.2189f; d.frontTrack = 1.915f; d.rearTrack = 1.915f; d.clearance = 0.2924f; d.bumperFront = 0.3489f;
+    d.rearWheelRadius = 0.3719f; d.tyreWidth = 0.2189f; d.frontTrack = 1.915f; d.rearTrack = 1.915f; d.clearance = 0.2923f; d.bumperFront = 0.3489f;
     d.bumperRear = 0.2991f; d.beltFront = 1.2229f; d.beltRear = 1.2429f; d.noseHeight = 0.9706f; d.cowlHeight = 1.2392f; d.deckHeight = 2.7913f;
     d.tailHeight = 2.785f; d.windshieldBase = 0.8278f; d.roofFront = 1.3667f; d.roofBack = 5.6209f; d.backlightBase = 5.6709f; d.tumblehome = 0.8838f;
     d.driverHips = {-0.44f, 1.1392f, 1.0598f}; d.hasRearSeat = false; d.rearSeatZ = 0.0f;
     d.tailpipes = {};
     d.hinges = {{"hood", {-0.0f, 1.0309f, 2.355f}, {-1.0f, 0.0f, 0.0f}, 55.0f, 0.0f}, {"part_axle_solid", {0.0f, 0.3711f, -1.4001f}, {0.0f, 0.0f, 1.0f}, 0.0f, 0.0f}, {"steering", {-0.44f, 1.3592f, 1.4999f}, {0.0f, 0.4067f, -0.9135f}, 170.0f, 0.0f}};
     if (d.paints.size() == 1) d.paints = {{0.957f, 0.961f, 0.961f}}; // (a livery's own colour; the rest are sold in several)
-    d.engineZ = 2.4298f;
+    d.engineZ = 2.4098f;
     d.physics.suspensionTravel = 0.15f;
     d.physics.maxSteerDegrees = 42.0f;
     d.physics.mass = 2750.0f;

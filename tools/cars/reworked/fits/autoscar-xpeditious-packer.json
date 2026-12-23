@@ -1,7 +1,7 @@
 {
  "key": "packer",
  "length": 10.1838,
- "width": 2.5826,
+ "width": 2.5827,
  "roofHeight": 3.5029,
  "frontOverhang": 1.1358,
  "wheelbase": 5.4,
@@ -114,9 +114,9 @@
   0.204
  ],
  "triangles": {
-  "LOD0": 890581,
-  "LOD1": 150689,
-  "LOD2": 41597,
-  "LOD3": 4807
+  "LOD0": 890363,
+  "LOD1": 152750,
+  "LOD2": 40211,
+  "LOD3": 4830
  }
 }

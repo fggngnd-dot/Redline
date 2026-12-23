@@ -10,7 +10,7 @@
  "tyreWidth": 0.2189,
  "frontTrack": 1.915,
  "rearTrack": 1.915,
- "clearance": 0.3297,
+ "clearance": 0.3295,
  "bumperFront": 0.3992,
  "bumperRear": 0.3194,
  "beltFront": 1.3834,
@@ -74,7 +74,7 @@
  "suspensionTravel": 0.15,
  "maxSteerDegrees": 42,
  "mass": 4900,
- "engineZ": 2.5955,
+ "engineZ": 2.5655,
  "tailpipes": [],
  "paint": [
   0.969,
@@ -82,9 +82,9 @@
   0.875
  ],
  "triangles": {
-  "LOD0": 898315,
-  "LOD1": 153467,
-  "LOD2": 43803,
-  "LOD3": 4719
+  "LOD0": 898434,
+  "LOD1": 152770,
+  "LOD2": 42263,
+  "LOD3": 4797
  }
 }

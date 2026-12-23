@@ -1,6 +1,6 @@
 {
  "key": "livetruck",
- "length": 6.5142,
+ "length": 6.5347,
  "width": 2.1694,
  "roofHeight": 2.5928,
  "frontOverhang": 1.0038,
@@ -10,32 +10,32 @@
  "tyreWidth": 0.2298,
  "frontTrack": 1.75,
  "rearTrack": 1.73,
- "clearance": 0.1579,
+ "clearance": 0.1612,
  "bumperFront": 0.3512,
- "bumperRear": 0.3279,
+ "bumperRear": 0.328,
  "beltFront": 1.4497,
  "beltRear": 1.4697,
  "noseHeight": 1.1439,
  "cowlHeight": 1.4282,
  "deckHeight": 2.5498,
- "tailHeight": 2.3992,
+ "tailHeight": 2.371,
  "windshieldBase": 0.7049,
  "roofFront": 1.5793,
  "roofBack": 2.3785,
  "backlightBase": 2.7285,
- "tumblehome": 0.8459,
+ "tumblehome": 0.8463,
  "twoDoors": true,
  "driverHips": [
   0.46,
   1.209981015920639,
-  1.1733000923887618
+  1.1836000231729205
  ],
  "hinges": {
   "door_front": {
    "pivot": [
     1.0032,
     1.18,
-    2.0689
+    2.0791
    ],
    "axis": [
     0.0,
@@ -48,7 +48,7 @@
    "pivot": [
     -0.0,
     1.2638,
-    2.6659
+    2.6762
    ],
    "axis": [
     -1.0,
@@ -61,7 +61,7 @@
    "pivot": [
     0.0,
     0.3869,
-    -1.7467
+    -1.7364
    ],
    "axis": [
     0.0,
@@ -74,7 +74,7 @@
    "pivot": [
     0.45999988473450404,
     1.4199809730052948,
-    1.633316707473667
+    1.643597008970106
    ],
    "axis": [
     0.0,
@@ -87,7 +87,7 @@
  "suspensionTravel": 0.16,
  "maxSteerDegrees": 40,
  "mass": 4600,
- "engineZ": 2.6333,
+ "engineZ": 2.6436,
  "tailpipes": [],
  "paint": [
   0.945,
@@ -95,9 +95,9 @@
   0.953
  ],
  "triangles": {
-  "LOD0": 783179,
-  "LOD1": 146553,
-  "LOD2": 34312,
-  "LOD3": 3261
+  "LOD0": 761019,
+  "LOD1": 145436,
+  "LOD2": 34321,
+  "LOD3": 3356
  }
 }
