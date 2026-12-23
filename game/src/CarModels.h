@@ -12,6 +12,7 @@
 #include <redline/Mesh.h>
 #include <redline/physics/Vehicle.h>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <string>
 #include <vector>
@@ -80,6 +81,44 @@ inline bool heavyLivery(Livery l)
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
+// A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
+// the way it turns and how far it opens. Left-hand side; the right is its mirror image.
+struct PieceHinge {
+    std::string piece;
+    glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
+    float degrees = 60.0f;
+};
+
+// A piece of a car handed over whole (tools/cars/newset/convert.py, <slug>.parts): what moves it,
+// about which pivot and axis, how far, and the piece it rides on.
+enum class PieceDriver : uint8_t {
+    Fixed, Door, Window, Hood, Trunk, Steer, Needle, Pedal, Gear, Flap, Spoiler, Wiper, WiperHinge, WiperClip, Arm, Axle, PopUp,
+    // The heavy trucks and trailers (tools/cars/newset/heavy.py):
+    SteerSlide, // a drag link or tie rod: slides with the steering (its whole travel at full lock)
+    Spin,       // turns round and round: which 0 = with the engine (a fan), 1 = with the drive (prop shafts)
+    Beam,       // a trailer's trailing arm: follows the mean rise of physics wheel pair `which` (0 front, 2 back)
+    Work        // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+};
+struct PiecePart {
+    std::string name;
+    int parent = -1;              // index in the list, -1 = the car itself
+    PieceDriver driver = PieceDriver::Fixed;
+    int which = 0;                // the door or window (0..3), the needle (0 speed, 1 tach), the pedal (0 throttle, 1 brake), the arm's wheel (0..3), the axle (0 front, 2 rear)
+    glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
+    float degrees = 0.0f;         // how far it turns at full travel
+    float slide = 0.0f;           // or how far it slides along the axis (windows), metres
+    float reach = 0.0f;           // an arm: from its pivot out to the wheel's centre (signed: + lifts with + turn)
+    std::vector<glm::vec2> table; // a wiper's arm or blade: (the sweep's degrees, its own degrees)
+    // A piece that stretches (a tarp paying off its roll, a heap of gravel filling the body): along stretchDir (its
+    // own frame, before it turns), by the table (job control stretchControl's 0..1, how many times its length).
+    int stretchControl = -1;
+    glm::vec3 stretchDir{0.0f}, stretchCentre{0.0f}; // (the point it stretches from, car frame at rest)
+    std::vector<glm::vec2> stretch;
+    float ease = 0.0f;            // a door that swings up: how far it first moves out sideways (+x, metres), over the first 18%
+    // Door, Hood, Trunk and Work pieces with a table: (the control's 0..1, the share of this piece's travel), so a
+    // lock rod turns out before its door swings, a ram's stages follow the body they lift.
+};
+
 struct CarDesign {
     std::string make, model; // the names shown (plain made-up names: no puns on real makers)
     // Its id for good: the asset folder (assets/cars/<slug>), saved collections, design exports. Set once
@@ -135,8 +174,35 @@ struct CarDesign {
     float couplingHeight = 1.22f;
     float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
     bool duals = false;         // twin tyres on the driven/trailer axles
+    // The Collection's one-off cars (OneOffCars.h): never in traffic, on the kerb or on a repo list.
+    bool oneOff = false;
+    // A car handed over whole (vvslov's new set: tools/cars/newset): its packs are the one-offs' kind (the full
+    // car piece by piece up close), with every piece's motion in assets/cars/<slug>/<slug>.parts. Still an
+    // everyday car: traffic, parking, shops and jobs as before.
+    bool piecePack = false;
+    // A supercar or hypercar (vvslov's supercars: NewSetCars.h addSupercars): rare in traffic, and only seen
+    // driving through the wealthy districts (The Mile, The Ring, Gold Shore, Linden Park, Beverly Chills).
+    bool exotic = false;
+    // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
+    // copy too is read when one is about to appear (CarPacks.h).
+    bool heavyPack = false;
+    bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
+    int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
+    bool hasRearSeat = false;
+    float rearSeatZ = 0.0f;
+    std::vector<glm::vec3> tailpipes;
+    std::vector<PieceHinge> hinges;
     float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
     float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
+    // A truck that carries its load in a body of its own (a dump truck's gravel): with it out, the truck's centre of
+    // mass (as physics.centerOfMassHeight/Forward); and the load's own centre (the same frame). cargoMass is the load.
+    float emptyComHeight = 0.0f, emptyComForward = 0.0f, loadComHeight = 0.0f, loadComForward = 0.0f;
+    // Where a body's load leaves it (a dump body's floor at the tailgate, a mixer's chute lip): a point of piece
+    // pourPiece (car frame at rest), what it is (1 gravel, 2 wet concrete) and how much (m3) fills it.
+    int pourKind = 0;
+    std::string pourPiece;
+    glm::vec3 pourPoint{0.0f};
+    float pourVolume = 0.0f;
     glm::vec3 rearHips{0.0f};   // and the back seat behind him, with driverHips (0: none)
     glm::vec3 tailpipe{0.0f};   // the exhaust's tip on a modelled body, with driverHips (0: none)
 
@@ -199,9 +265,22 @@ struct CarModelData {
     redline::MeshData body, bodyFar;     // near (detailed, with the cabin inside) and far (simple, opaque glass) versions
     redline::MeshData bodyMid;           // Blender-built cars only: a lighter near body (no cabin details) past ~15 m
     bool modelled = false;               // body, glass and far body come from a Blender-built pack (loadCarPack)
+    // A supercar's light copy (its pack's body, glass, mid and far bodies, wheels) is read only when one is about
+    // to appear and let go when none is around (CarPacks.h): until then these meshes are empty. packVersion counts
+    // each time they come or go, for the renderer's copies.
+    bool lazyPack = false;
+    int packVersion = 0;
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
+    // One-off cars (OneOffCars.h): the light model above, and where the full one is read from when you're near.
+    bool oneOff = false;
+    std::string nearPack;
+    std::vector<PieceHinge> hinges;
+    std::vector<PiecePart> parts;      // a handed-over car's pieces (CarDesign::piecePack); empty for the one-offs
+    float steerLockDegrees = 34.0f;    // (its steering wheel turns lock to lock with the road wheels)
+    redline::MeshData wheelRear, wheelRearFar, caliperRear; // back wheels of their own (empty: same as the front)
+    float rearWheelRadius = 0.0f;
     // A hurt tyre (physics TyreCondition): the bare rim on its own (spins), and
     // the tyre gone flat, its sidewall folded and bulging at the bottom (drawn
     // without the spin: the flat spot stays where the road is).
@@ -225,6 +304,10 @@ struct CarModelData {
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};
     float lightBarHalfWidth = 0.0f;
+    // A handed-over car's own beacons (NewSetCars.h: the box round each group of its red and blue lamps, car
+    // frame): where the game flashes them in place of a roof bar. red: the left-hand (red) lamps, else blue.
+    struct Beacon { glm::vec3 lo, hi; bool red; };
+    std::vector<Beacon> beacons;
     bool beacon = false;                 // not a bar but one turning red beacon (a 1940s or 50s car): lightBar is the foot of its dome
     // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
@@ -235,6 +318,15 @@ struct CarModelData {
     bool duals = false;
     float tankFill = 0.0f, tankLoad = 0.0f, tankWidth = 0.0f;
     glm::vec3 tankCentre{0.0f};
+    // vvslov's heavy trucks and trailers (NewSetCars.h, `heavy` in their .parts):
+    bool heavy = false;
+    bool twinWheels = false;             // a twin wheel is one piece with both tyres: drawn once per side, not split
+    bool frontBrakes = true, rearBrakes = true; // which physics pairs have a brake/knuckle piece to draw
+    std::vector<std::string> workNames;  // the job controls its Work pieces follow (Car::work, same order)
+    // Work pieces cut out of the light bodies (lpN:<piece> in the light pack), posed at every distance:
+    // level 1 goes with the body, 2 with the mid body, 3 with the far one.
+    struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };
+    std::vector<LightPiece> lightPieces;
 };
 
 // Blender-built cars (tools/cars/build_car.py): a model's folder name under assets/cars/
@@ -258,9 +350,14 @@ Livery serviceOf(const CarDesign& design);
 // The car a service drove in a year (0: today): a period one before 1980 where there is one, else today's.
 int serviceCarModel(Livery service, int year);
 
-CarModelData buildCarModel(const CarDesign& design);
+// lazyPacks: leave a supercar's meshes to be read when one is about to appear (CarPacks.h); the game does,
+// the checks read everything at once.
+CarModelData buildCarModel(const CarDesign& design, bool lazyPacks = false);
+// The meshes of a car whose light copy is read on demand (CarModelData::lazyPack), as buildCarModel would have made
+// them: body, glass, mid and far bodies, wheels and their hurt-tyre halves, brakes. Safe on a worker thread.
+bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& out);
 // A semi-trailer (trailerLivery): panels, rails and running gear; buildCarModel calls it.
-CarModelData buildTrailerModel(const CarDesign& design);
+CarModelData buildTrailerModel(const CarDesign& design, bool lazyPacks = false);
 
 // One of the model's paint colours (linear, ready for MeshInstance::params)
 // and whether it is metallic.

@@ -893,8 +893,14 @@ void model()
     std::printf("The time car's model\n");
     const TimeCarSpec& s = timeCarSpec();
     check(s.length > 4.0f, "its measurements are in assets", s.length);
-    const CarDesign& d = carCatalogue().back();
-    check(d.slug == "aeon", "it's last in the catalogue");
+    // (Not last any more: vvslov's supercars and the new line come after it. Found by its slug, as the game does.)
+    const auto& cat = carCatalogue();
+    size_t at = cat.size() - 1;
+    for (size_t i = 0; i < cat.size(); ++i)
+        if (cat[i].slug == "aeon")
+            at = i;
+    const CarDesign& d = cat[at];
+    check(d.slug == "aeon", "it's in the catalogue");
     check(std::abs(d.length - s.length) < 0.01f && std::abs(d.width - s.width) < 0.01f && std::abs(d.roofHeight - s.height) < 0.01f, "the same size there");
     check(std::abs(d.wheelbase - (s.frontAxleZ - s.rearAxleZ)) < 0.01f, "the same wheelbase", d.wheelbase);
     const CarModelData m = buildCarModel(d);

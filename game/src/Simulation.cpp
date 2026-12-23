@@ -1,4 +1,6 @@
 #include "Simulation.h"
+
+#include "CarPacks.h"
 #include "PeriodTraffic.h"
 #include "weather/Felled.h"
 #include "weather/CarSnow.h"
@@ -349,7 +351,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 {
     m_physics = std::make_unique<PhysicsWorld>();
     for (const CarDesign& d : carCatalogue())
-        m_carModels.push_back(buildCarModel(d));
+        m_carModels.push_back(buildCarModel(d, true));
+    carpacks::attach(&m_carModels); // the supercars' meshes come and go (CarPacks.h)
+    carpacks::waitForReads(deterministic); // same game every run: no racing the worker
     fitBuiltInTyres(m_carModels);
     {
         // Tyres and tuning from the handling file, when there is one.
@@ -477,6 +481,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 
 Simulation::~Simulation()
 {
+    carpacks::detach(&m_carModels);
     m_playerCar = nullptr;
     m_playerBoat = nullptr;
     m_deckBoatId = m_climbBoatId = 0;
@@ -2012,6 +2017,22 @@ void Simulation::step(const SimInput& rawInput)
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
+    {
+        // The supercars' light copies: kept while a car of the model is about (CarPacks.h).
+        std::vector<bool> inUse(m_carModels.size(), false);
+        for (const auto& c : m_cars->cars())
+            if (c->model >= 0 && size_t(c->model) < inUse.size())
+                inUse[size_t(c->model)] = true;
+        // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
+        // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
+        // that isn't read on demand.)
+        for (const auto& a : m_traffic->agents())
+            if (a->model >= 0 && size_t(a->model) < inUse.size() && !inUse[size_t(a->model)]) {
+                inUse[size_t(a->model)] = true;
+                carpacks::request(a->model);
+            }
+        carpacks::update(inUse, kStep);
+    }
     { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
     { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {

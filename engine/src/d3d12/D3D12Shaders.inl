@@ -2533,14 +2533,22 @@ LitOut LitPS(LitVSOut i)
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        // uv.x -1 - flake: a fixed colour (a police car's white doors), not tinted either, with its own flake.
         bool second = i.uv.x > 1.5;
-        float3 tint = !second && any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = second ? 0.0 : ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        bool fixedPaint = i.uv.x < -0.5;
+        float3 tint = (!second && !fixedPaint && any(drawParams.rgb > 0.0)) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = second ? 0.0 : fixedPaint ? saturate(-1.0 - i.uv.x) : (((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x));
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        if (i.uv.y < -0.5) { // a skin's inner face: body colour in a thin satin coat, no flake (see the GL twin)
+            flake = 0.0;
+            metal = 0.0;
+            roughness = 0.38;
+            mirror = 0.08;
+        }
         // Road grime, mud wash and wear (see the GL twin): uv.y where grime collects, draw flags
         // bits 13-15 how dirty, bits 22-23 how worn; all in the car's own frame.
         uint carBits = (uint)(max(drawParams.w, 0.0) + 0.5);
@@ -2645,10 +2653,12 @@ LitOut LitPS(LitVSOut i)
             metal = 0.9;
             emissive = float3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1u) ? 10.0 : 0.0));
         } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking; blinks when it signals
-            albedo = float3(0.42, 0.01, 0.01);
+            // Off, a red lens still reads ruby by day: the chrome reflector behind it throws the daylight back.
+            albedo = float3(0.78, 0.035, 0.03);
+            mirror = 0.25;
             float brake = ((bits & 2u) && !sigOn) ? 7.0 : 0.0;
             float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
-            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 1.8 : 0.0));
+            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 3.0 : 0.0));
         } else if (i.uv.x < 2.5) { // reversing light
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
@@ -2656,6 +2666,20 @@ LitOut LitPS(LitVSOut i)
         } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
             emissive = float3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else if (i.uv.x >= 6.75 && i.uv.x < 7.75) { // a thin LED tail strip: kind 1, brighter per area (GL comment)
+            albedo = float3(0.78, 0.035, 0.03);
+            mirror = 0.25;
+            float brake = ((bits & 2u) && !sigOn) ? 14.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 14.0 : 0.0) : 0.0;
+            emissive = float3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1u) ? 4.5 : 0.0));
+        } else if (i.uv.x >= 4.75 && i.uv.x < 5.75) { // a headlamp that's also the running light: lit with the ignition, brighter with the lights
+            emissive = albedo * (highBeam ? 15.0 : (bits & 1u) ? 10.0 : (bits & 4096u) ? 7.0 : 0.0);
+            albedo = float3(0.22, 0.22, 0.22) + albedo * 0.5;
+            metal = 0.3;
+        } else if (i.uv.x >= 7.75 && i.uv.x < 8.75) { // a truck's clearance / marker lamp (kind 8): its own colour, lit with the lights
+            emissive = albedo * ((bits & 1u) ? 6.0 : 0.0);
+            albedo = albedo * 0.6;
+            metal = 0.0;
         } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
             emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
             albedo = float3(0.006, 0.007, 0.008);
@@ -3188,8 +3212,10 @@ LitOut LitPS(LitVSOut i)
             // Tinted car glass: lets about 60% of the light through face-on, as real side glass
             // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
             // open door, shows through it darkened; it turns to a mirror toward grazing angles.
+            // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
+            // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
             color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.5, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
-            paneAlpha = clamp(0.36 + 0.62 * Fp, 0.0, 0.98);
+            paneAlpha = clamp((i.uv.x > 2.5 ? 0.58 : 0.36) + (i.uv.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
         reflectWeight = 0.0;
     }

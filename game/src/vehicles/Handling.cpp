@@ -98,7 +98,16 @@ const Field kFields[] = {
     {"shift_down_rpm", &VehicleSettings::shiftDownRpm},
     {"shift_time", &VehicleSettings::shiftTime},
     {"drag_coefficient", &VehicleSettings::dragCoefficient},
+    {"downforce_area", &VehicleSettings::downforceArea},
+    {"downforce_front", &VehicleSettings::downforceFront},
+    {"diff_lock", &VehicleSettings::diffLock},
+    {"launch_rpm", &VehicleSettings::launchRpm},
+    {"extra_droop", &VehicleSettings::extraDroop},
+    {"lift_front", &VehicleSettings::liftFront},
+    {"lift_rear", &VehicleSettings::liftRear},
+    {"lift_kmh", &VehicleSettings::liftKmh},
     {"frontal_area", &VehicleSettings::frontalArea},
+    {"governed_speed", &VehicleSettings::governedSpeed}, // m/s
 };
 
 std::string trim(const std::string& s)

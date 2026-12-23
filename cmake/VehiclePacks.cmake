@@ -1,0 +1,131 @@
+# Fetches the handed-over vehicles (assets/vehicles.txt) into bin/assets/vehicles/<slug>/.
+#
+# vvslov's vehicles (the new line of cars, the supercars, the heavy trucks, and every
+# vehicle after them) live in the private repository Redline-Vehicles, one zip per vehicle
+# in its folder packs/ (its GAME-PACKS.md lists them). They are fetched with YOUR OWN GitHub sign-in through GitHub's
+# command line tool, the same way as the furniture (cmake/FurniturePacks.cmake). Nothing
+# secret is kept here. Once per computer:
+#
+#   winget install --id GitHub.cli
+#   gh auth login
+#
+# then configure again. Without the tool, a sign-in or access, the game builds and runs
+# just the same: each vehicle falls back to the car the repository has under its name
+# (assets/cars/<slug>/), and the vehicles that are new altogether (the supercars) are left
+# out of the catalogue.
+#
+# CI sets REDLINE_REQUIRE_VEHICLE_PACKS=1 (with GH_TOKEN from the repository secret
+# REDLINE_PACKS_TOKEN) on Redline's own branches: there a missing pack stops the configure
+# step, so the checks never run quietly on the old cars.
+#
+# assets/vehicles.txt has one pack a line: <file> <sha256> <bytes>, the file named
+# vehicle-<slug>-<first 8 of its sha256>.zip, so a rebuilt vehicle is a new file and older
+# versions of the game still find theirs. tools/vehicles/make_packs.py writes the zips and
+# their lines; docs/wiki/Vehicles.md says how a vehicle goes in.
+#
+# Working on the packs themselves: -DREDLINE_VEHICLE_PACKS_DIR=<folder of <slug>/ folders>
+# copies them in instead (no download).
+option(REDLINE_DOWNLOAD_VEHICLES "Fetch the handed-over vehicles (needs a GitHub sign-in with access)" ON)
+set(REDLINE_VEHICLES_REPO "fggngnd-dot/Redline-Vehicles" CACHE STRING "The private repository the vehicle packs are in")
+set(REDLINE_VEHICLES_REF "claude/project-thread-rv331b" CACHE STRING "The branch (or commit) of it whose packs/ folder holds the packs")
+set(REDLINE_VEHICLE_PACKS_DIR "" CACHE PATH "A local folder of vehicle packs (<slug>/) to use instead of downloading them")
+
+function(redline_vehicle_packs)
+    set(_required "$ENV{REDLINE_REQUIRE_VEHICLE_PACKS}")
+    if(_required STREQUAL "1")
+        set(_level FATAL_ERROR)
+    else()
+        set(_level STATUS)
+    endif()
+    set(_dest "${REDLINE_ASSET_DIR}/vehicles")
+    if(REDLINE_VEHICLE_PACKS_DIR)
+        file(GLOB _dirs LIST_DIRECTORIES true "${REDLINE_VEHICLE_PACKS_DIR}/*")
+        foreach(_dir IN LISTS _dirs)
+            if(IS_DIRECTORY "${_dir}")
+                get_filename_component(_slug "${_dir}" NAME)
+                file(GLOB _files "${_dir}/*")
+                foreach(_file IN LISTS _files)
+                    get_filename_component(_name "${_file}" NAME)
+                    configure_file("${_file}" "${_dest}/${_slug}/${_name}" COPYONLY)
+                endforeach()
+            endif()
+        endforeach()
+        message(STATUS "Redline: vehicle packs copied from ${REDLINE_VEHICLE_PACKS_DIR}")
+        return()
+    endif()
+    set(_list "${CMAKE_SOURCE_DIR}/assets/vehicles.txt")
+    if(NOT REDLINE_DOWNLOAD_VEHICLES OR NOT EXISTS "${_list}")
+        return()
+    endif()
+    set(_stamps "${REDLINE_ASSET_DIR}/packs")
+    file(STRINGS "${_list}" _lines REGEX "^[^#]")
+    set(_missing "")
+    foreach(_line IN LISTS _lines)
+        string(REPLACE " " ";" _f "${_line}")
+        list(GET _f 0 _name)
+        if(NOT EXISTS "${_stamps}/${_name}.ok")
+            list(APPEND _missing "${_line}")
+        endif()
+    endforeach()
+    list(LENGTH _missing _count)
+    if(_count EQUAL 0)
+        return()
+    endif()
+
+    set(_how "The game builds and runs without them, with the repository's own cars. To get them: install GitHub's tool "
+             "(winget install --id GitHub.cli), sign in with an account that has access (gh auth login), configure again.")
+    find_program(REDLINE_GH gh HINTS "$ENV{ProgramFiles}/GitHub CLI" DOC "GitHub's command line tool")
+    if(NOT REDLINE_GH)
+        message(${_level} "Redline: the handed-over vehicles are private and GitHub's command line tool isn't installed. ${_how}")
+        return()
+    endif()
+    set(ENV{GH_PROMPT_DISABLED} 1) # never stop the build to ask something
+    execute_process(COMMAND "${REDLINE_GH}" api "repos/${REDLINE_VEHICLES_REPO}/contents/GAME-PACKS.md?ref=${REDLINE_VEHICLES_REF}" --silent
+                    RESULT_VARIABLE _no OUTPUT_QUIET ERROR_VARIABLE _why TIMEOUT 60)
+    if(NOT _no EQUAL 0)
+        message(${_level} "Redline: the handed-over vehicles are private and this computer isn't signed in to GitHub with access "
+                          "to them (or is offline): ${_why} ${_how}")
+        return()
+    endif()
+
+    message(STATUS "Redline: downloading ${_count} vehicle pack(s) (first time only)...")
+    file(MAKE_DIRECTORY "${_stamps}")
+    set(_failed "")
+    foreach(_line IN LISTS _missing)
+        string(REPLACE " " ";" _f "${_line}")
+        list(GET _f 0 _name)
+        list(GET _f 1 _sha)
+        set(_zip "${_stamps}/${_name}")
+        foreach(_try RANGE 1 3) # one dropped connection should not cost a pack
+            execute_process(COMMAND "${REDLINE_GH}" api -H "Accept: application/vnd.github.raw"
+                                    "repos/${REDLINE_VEHICLES_REPO}/contents/packs/${_name}?ref=${REDLINE_VEHICLES_REF}"
+                            OUTPUT_FILE "${_zip}" RESULT_VARIABLE _bad ERROR_VARIABLE _why TIMEOUT 1800)
+            set(_got "")
+            if(_bad EQUAL 0 AND EXISTS "${_zip}")
+                file(SHA256 "${_zip}" _got)
+            endif()
+            if(_got STREQUAL _sha)
+                break()
+            endif()
+        endforeach()
+        if(_got STREQUAL _sha)
+            # vehicle-<slug>-<sha8>.zip holds vehicles/<slug>/: an older version's files go first.
+            string(REGEX REPLACE "^vehicle-(.*)-[0-9a-f]+\\.zip$" "\\1" _slug "${_name}")
+            file(REMOVE_RECURSE "${_dest}/${_slug}")
+            file(ARCHIVE_EXTRACT INPUT "${_zip}" DESTINATION "${REDLINE_ASSET_DIR}")
+            file(WRITE "${_zip}.ok" "Unpacked into bin/assets/vehicles. Delete this file and configure again to fetch the pack again.\n")
+        else()
+            list(APPEND _failed "${_name}")
+            message(WARNING "Redline: could not download ${_name} (${_why})")
+        endif()
+        file(REMOVE "${_zip}")
+    endforeach()
+    if(NOT _failed)
+        message(STATUS "Redline: all handed-over vehicles downloaded")
+    else()
+        list(LENGTH _failed _n)
+        message(${_level} "Redline: ${_n} vehicle pack(s) missing (${_failed}): those vehicles fall back to the repository's cars. "
+                          "Configure again to retry.")
+    endif()
+endfunction()
+redline_vehicle_packs()

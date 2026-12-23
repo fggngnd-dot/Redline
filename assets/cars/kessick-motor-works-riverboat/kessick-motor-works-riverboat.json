@@ -1,0 +1,188 @@
+{
+ "id": "riverboat",
+ "name": "Riverboat",
+ "maker": "Kessick Motor Works",
+ "year": 1962,
+ "slug": "kessick-motor-works-riverboat",
+ "length": 4.36,
+ "width": 1.57,
+ "height": 1.5,
+ "wheelbase": 2.13,
+ "frontOverhang": 1.06,
+ "frontTrack": 1.24,
+ "rearTrack": 1.26,
+ "wheelRadius": 0.318,
+ "rearWheelRadius": 0.318,
+ "rimRadius": 0.17,
+ "tyreWidth": 0.165,
+ "rearTyreWidth": 0.165,
+ "clearance": 0.25,
+ "box": [
+  [
+   -0.8254,
+   0.192,
+   -2.22
+  ],
+  [
+   0.8254,
+   1.6943,
+   2.14
+  ]
+ ],
+ "driverHips": [
+  0.31,
+  0.58,
+  -0.05
+ ],
+ "steeringWheel": [
+  0.31,
+  0.885,
+  0.2
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.7598857688903808,
+    0.6,
+    0.6200000000000001
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.8865637909654562,
+    0.9200000000000002
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.8738576466400414,
+    -1.2599999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.31,
+    0.885,
+    0.2
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5746173009677582,
+   -1.52
+  ],
+  "exhaust": [
+   0.0,
+   0.35,
+   0.5700000000000001
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.37,
+    1.462419033050537
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.37,
+    -1.7642393112182617
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.645,
+    0.27,
+    0.5820000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.645,
+    0.27,
+    0.5820000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.645,
+    0.27,
+    -0.47199999999999975
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.645,
+    0.27,
+    -0.47199999999999975
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 252697,
+   "glass": 13324,
+   "engine": 7078,
+   "exhaust": 4176,
+   "door_left": 12532,
+   "door_right": 12532,
+   "hood": 25128,
+   "trunk": 38176,
+   "steering": 4145,
+   "wheel_front": 36874,
+   "wheel_rear": 36874,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58110,
+   "glass": 2940,
+   "far": 4188,
+   "wheel_front": 4954,
+   "wheel_front_far": 696,
+   "wheel_rear": 4954,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 523028,
+ "movingParts": 15
+}

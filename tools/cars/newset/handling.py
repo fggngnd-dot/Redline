@@ -1,0 +1,331 @@
+"""Driving numbers for vvslov's handed-over cars, from each real car the model follows (research/cars.md in
+the handoff), written into assets/handling/handling.txt (the game reads it live: game/src/vehicles/Handling.h).
+
+    python3 tools/cars/newset/handling.py [--write] [--table out.md]
+
+Each car's section is replaced whole. Suspension travel is the bump the handed-over file measured (how far the
+wheel can rise before it would touch its arch) plus the spring's sag under the car (physics/Vehicle.cpp), so every
+wheel uses its whole arch and no more. Engine torque is the real figure at the crank; the gearbox and final drive
+are the real car's. Old cars of 1948-55 run on narrow bias-ply tyres (less grip), soft springs with weak dampers
+and barely any anti-roll bar (they wallow, lean and dive), and drum brakes (they stop long).
+"""
+import argparse
+import math
+import os
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FILE = os.path.join(HERE, "..", "..", "..", "assets", "handling", "handling.txt")
+
+TEN = "4.70 2.99 2.15 1.80 1.52 1.28 1.00 0.85 0.69 0.64"  # the ten-speed in the trucks and the SUV
+
+# section name: (what it follows, bump m, lock deg, values). The bump is what the car's own arches allow
+# (tools/cars/newset/check.py --fit: the tyre steered lock to lock and pushed up clips nothing), not the
+# handed-over file's travel figure, which is the whole travel.
+CARS = {
+    "Hoshida Serene": ("2018 mid-size saloon, 2.5 four, eight-speed", 0.06, 32, dict(extra_droop=-0.04, 
+        tyre="street", drive="front", mass=1520, center_of_mass_height=0.53, center_of_mass_forward=0.28,
+        front_spring_hz=1.45, rear_spring_hz=1.6, damping=0.38, anti_roll=17000, rear_anti_roll_share=0.55,
+        front_grip=1, rear_grip=1, brake_torque=2300, handbrake_torque=3200, engine_torque=250, idle_rpm=700,
+        redline_rpm=6800, reverse_ratio=-4.4, final_drive=2.8, shift_up_rpm=6300, shift_down_rpm=2400, shift_time=0.25,
+        drag_coefficient=0.28, frontal_area=2.28, gears="5.519 3.184 2.05 1.492 1.235 1.0 0.801 0.673")),
+    "Sorano Pace": ("2019 compact hatchback, 2.5 four, six-speed", 0.065, 32, dict(extra_droop=-0.025, 
+        tyre="street", drive="front", mass=1398, center_of_mass_height=0.51, center_of_mass_forward=0.25,
+        front_spring_hz=1.55, rear_spring_hz=1.7, damping=0.42, anti_roll=18000, rear_anti_roll_share=0.6,
+        front_grip=1, rear_grip=1, brake_torque=2200, handbrake_torque=3200, engine_torque=252, idle_rpm=700,
+        redline_rpm=6500, reverse_ratio=-3.89, final_drive=4.09, shift_up_rpm=6100, shift_down_rpm=2400, shift_time=0.25,
+        drag_coefficient=0.29, frontal_area=2.2, gears="3.552 2.022 1.452 1.0 0.708 0.599")),
+    "Halden Brawler": ("big rear-drive muscle saloon, 6.4 V8, eight-speed", 0.06, 31, dict(extra_droop=-0.02, 
+        tyre="performance", drive="rear", mass=1935, center_of_mass_height=0.54, center_of_mass_forward=0.12,
+        front_spring_hz=1.75, rear_spring_hz=1.9, damping=0.42, anti_roll=26000, rear_anti_roll_share=0.55,
+        front_grip=1, rear_grip=0.97, brake_torque=3300, handbrake_torque=3600, engine_torque=637, idle_rpm=650,
+        redline_rpm=6400, reverse_ratio=-3.3, final_drive=3.09, shift_up_rpm=6000, shift_down_rpm=2600, shift_time=0.2,
+        drag_coefficient=0.34, frontal_area=2.35, gears="4.71 3.14 2.1 1.67 1.29 1.0 0.84 0.67")),
+    "Halden Brawler Pursuit": ("the Brawler with the police package: heavier, stiffer, bigger brakes", 0.06, 31, dict(extra_droop=-0.01, 
+        tyre="performance", drive="rear", mass=2065, center_of_mass_height=0.56, center_of_mass_forward=0.1,
+        front_spring_hz=1.8, rear_spring_hz=1.95, damping=0.46, anti_roll=30000, rear_anti_roll_share=0.55,
+        front_grip=1.03, rear_grip=1.0, brake_torque=3700, handbrake_torque=3600, engine_torque=637, idle_rpm=650,
+        redline_rpm=6400, reverse_ratio=-3.3, final_drive=3.09, shift_up_rpm=6000, shift_down_rpm=2600, shift_time=0.2,
+        drag_coefficient=0.36, frontal_area=2.6, gears="4.71 3.14 2.1 1.67 1.29 1.0 0.84 0.67")),
+    "Garland Trailmaster": ("2020 three-row SUV, 3.3 V6, ten-speed", 0.065, 32, dict(extra_droop=0.05, 
+        tyre="street", drive="rear", mass=2010, center_of_mass_height=0.68, center_of_mass_forward=0.18,
+        front_spring_hz=1.35, rear_spring_hz=1.5, damping=0.4, anti_roll=20000, rear_anti_roll_share=0.55,
+        front_grip=0.98, rear_grip=0.98, brake_torque=2700, handbrake_torque=3400, engine_torque=353, idle_rpm=650,
+        redline_rpm=6500, reverse_ratio=-4.87, final_drive=3.58, shift_up_rpm=6000, shift_down_rpm=2300, shift_time=0.22,
+        drag_coefficient=0.33, frontal_area=2.9, gears=TEN)),
+    "Garland G-1500": ("2020 crew-cab pickup, 5.3 V8, ten-speed, four-wheel drive, live rear axle", 0.07, 32, dict(extra_droop=0.05, 
+        tyre="truck", drive="all", mass=2220, center_of_mass_height=0.78, center_of_mass_forward=0.35,
+        front_spring_hz=1.3, rear_spring_hz=1.45, damping=0.38, anti_roll=16000, rear_anti_roll_share=0.4,
+        front_grip=1, rear_grip=1, brake_torque=3200, handbrake_torque=3800, engine_torque=556, idle_rpm=600,
+        redline_rpm=6000, reverse_ratio=-4.87, final_drive=3.55, shift_up_rpm=5600, shift_down_rpm=2200, shift_time=0.25,
+        drag_coefficient=0.48, frontal_area=3.4, gears=TEN)),
+    "Albrecht 920 Kestrel": ("rear-engined sports car, 3.0 twin-turbo flat six, eight-speed twin-clutch", 0.049, 31, dict(extra_droop=0.035, 
+        tyre="performance", drive="rear", mass=1515, center_of_mass_height=0.44, center_of_mass_forward=-0.28,
+        front_spring_hz=2.3, rear_spring_hz=2.6, damping=0.48, anti_roll=32000, rear_anti_roll_share=0.8,
+        front_grip=1.06, rear_grip=1.08, brake_torque=3600, handbrake_torque=3400, engine_torque=450, idle_rpm=750,
+        redline_rpm=7500, reverse_ratio=-3.4, final_drive=3.31, shift_up_rpm=7200, shift_down_rpm=3500, shift_time=0.08,
+        drag_coefficient=0.29, frontal_area=2.05, gears="4.89 3.17 2.15 1.56 1.18 0.94 0.76 0.61")),
+    "Rhenwald R5": ("executive sports saloon, 3.0 turbo straight six, eight-speed", 0.065, 32, dict(extra_droop=-0.005, 
+        tyre="performance", drive="rear", mass=1705, center_of_mass_height=0.52, center_of_mass_forward=0.05,
+        front_spring_hz=1.6, rear_spring_hz=1.8, damping=0.42, anti_roll=24000, rear_anti_roll_share=0.6,
+        front_grip=1.02, rear_grip=1.02, brake_torque=3000, handbrake_torque=3400, engine_torque=450, idle_rpm=650,
+        redline_rpm=7000, reverse_ratio=-3.46, final_drive=2.81, shift_up_rpm=6600, shift_down_rpm=2600, shift_time=0.15,
+        drag_coefficient=0.27, frontal_area=2.3, gears="5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64")),
+    "Voltaic Lumen": ("electric saloon, two motors, one speed, battery in the floor", 0.065, 32, dict(extra_droop=0.0, 
+        tyre="performance", drive="all", mass=1844, center_of_mass_height=0.45, center_of_mass_forward=0.04,
+        front_spring_hz=1.8, rear_spring_hz=2.0, damping=0.45, anti_roll=24000, rear_anti_roll_share=0.6,
+        front_grip=1.02, rear_grip=1.02, brake_torque=3000, handbrake_torque=3200, engine_torque=510, idle_rpm=300,
+        redline_rpm=16000, reverse_ratio=-1.0, final_drive=9.0, shift_up_rpm=17000, shift_down_rpm=100, shift_time=0.0,
+        drag_coefficient=0.23, frontal_area=2.22, gears="1.0")),
+    "Varenna Fulmine": ("mid-engined V12 supercar (follows the 2011 Aventador LP 700-4): 6.5 V12, seven-speed, all-wheel drive", 0.052, 31, dict(extra_droop=0.005, 
+        tyre="performance", drive="all", mass=1680, center_of_mass_height=0.42, center_of_mass_forward=-0.15,
+        front_spring_hz=2.6, rear_spring_hz=2.9, damping=0.52, anti_roll=40000, rear_anti_roll_share=0.65,
+        front_grip=1.12, rear_grip=1.15, brake_torque=4600, handbrake_torque=3600, engine_torque=690, idle_rpm=900,
+        redline_rpm=8500, reverse_ratio=-3.0, final_drive=2.87, shift_up_rpm=8300, shift_down_rpm=4500, shift_time=0.06,
+        drag_coefficient=0.33, frontal_area=2.0, diff_lock=1.2, launch_rpm=4500, lift_front=0.04, lift_kmh=50, gears="3.909 2.438 1.81 1.458 1.185 0.967 0.844")),
+    "Garland G-1500 Ridgeback": ("the G-1500 lifted on long-travel springs and 35-inch mud tyres", 0.06, 32, dict(extra_droop=0.05, 
+        tyre="mud", drive="all", mass=2540, center_of_mass_height=0.9, center_of_mass_forward=0.3,
+        front_spring_hz=1.15, rear_spring_hz=1.2, damping=0.35, anti_roll=15000, rear_anti_roll_share=0.4,
+        front_grip=0.92, rear_grip=0.9, brake_torque=3400, handbrake_torque=3800, engine_torque=556, idle_rpm=600,
+        redline_rpm=6000, reverse_ratio=-4.87, final_drive=4.1, shift_up_rpm=5400, shift_down_rpm=2200, shift_time=0.25,
+        drag_coefficient=0.52, frontal_area=3.7, gears=TEN)),
+    # The supercars (handoff research/sizes_vs_real_cars.md names the real car each follows). Downforce is
+    # Cl*A (m2): the real car's quoted downforce at its quoted speed, F = 0.5 * 1.225 * ClA * v^2.
+    "Sovrano W16": ("2006 W16 hypercar (follows the Veyron 16.4): 8.0 quad-turbo W16, seven-speed twin-clutch, all-wheel drive", 0.05, 30, dict(extra_droop=0.0, 
+        tyre="performance", drive="all", mass=1888, center_of_mass_height=0.45, center_of_mass_forward=-0.12,
+        front_spring_hz=2.3, rear_spring_hz=2.5, damping=0.5, anti_roll=42000, rear_anti_roll_share=0.55,
+        front_grip=1.12, rear_grip=1.15, brake_torque=5200, handbrake_torque=3600, engine_torque=1250, idle_rpm=900,
+        redline_rpm=6600, reverse_ratio=-2.9, final_drive=2.73, shift_up_rpm=6300, shift_down_rpm=3600, shift_time=0.1,
+        drag_coefficient=0.36, frontal_area=2.07, downforce_area=0.35, downforce_front=0.4, diff_lock=1.15, launch_rpm=3500, lift_front=0.035, lift_rear=0.035, lift_kmh=50,
+        gears="3.18 2.26 1.68 1.29 1.06 0.88 0.78")),
+    "Lancet R": ("2019 track-bred road car (follows the Senna): 4.0 twin-turbo V8, seven-speed twin-clutch, 800 kg of downforce at 250 km/h", 0.05, 30, dict(extra_droop=0.01, 
+        tyre="performance", drive="rear", mass=1309, center_of_mass_height=0.40, center_of_mass_forward=-0.22,
+        front_spring_hz=2.9, rear_spring_hz=3.1, damping=0.55, anti_roll=46000, rear_anti_roll_share=0.6,
+        front_grip=1.26, rear_grip=1.32, brake_torque=4800, handbrake_torque=3600, engine_torque=800, idle_rpm=1000,
+        redline_rpm=8250, reverse_ratio=-3.3, final_drive=3.9, shift_up_rpm=8100, shift_down_rpm=4500, shift_time=0.06,
+        drag_coefficient=0.45, frontal_area=2.1, downforce_area=2.66, downforce_front=0.42, diff_lock=1.15, launch_rpm=4000, lift_front=0.04, lift_rear=0.04, lift_kmh=50,
+        gears="3.98 2.61 1.91 1.48 1.16 0.91 0.69")),
+    "Halcyon Seraph": ("2022 V12 hybrid hypercar (follows the Valkyrie): 6.5 V12 to 11,100 rpm with a motor, seven-speed, about 1,000 kg of downforce at 240 km/h", 0.05, 26, dict(extra_droop=0.02, 
+        tyre="performance", drive="rear", mass=1355, center_of_mass_height=0.36, center_of_mass_forward=-0.24,
+        front_spring_hz=3.2, rear_spring_hz=3.4, damping=0.58, anti_roll=50000, rear_anti_roll_share=0.6,
+        front_grip=1.18, rear_grip=1.22, brake_torque=5000, handbrake_torque=3600, engine_torque=900, idle_rpm=1100,
+        redline_rpm=11100, reverse_ratio=-3.2, final_drive=3.5, shift_up_rpm=10900, shift_down_rpm=6000, shift_time=0.05,
+        drag_coefficient=0.56, frontal_area=1.95, downforce_area=3.6, downforce_front=0.42, diff_lock=1.15, launch_rpm=5500, lift_front=0.045, lift_rear=0.035, lift_kmh=50,
+        gears="3.2 2.3 1.8 1.45 1.2 1.0 0.85")),
+    # Group 1 of the other 21 (12-23). Engines, mass, gearing, balance and aero follow the real class each was sized on.
+    "Valdoro Umbra V12": ("2024 V12 hybrid flagship (follows the Revuelto): 6.5 V12 to 9,500 rpm with three motors, eight-speed twin-clutch, all-wheel drive", 0.05, 30, dict(extra_droop=-0.01,
+        tyre="performance", drive="all", mass=1880, center_of_mass_height=0.43, center_of_mass_forward=-0.14,
+        front_spring_hz=2.2, rear_spring_hz=2.4, damping=0.5, anti_roll=42000, rear_anti_roll_share=0.55,
+        front_grip=1.12, rear_grip=1.15, brake_torque=5200, handbrake_torque=3600, engine_torque=950, idle_rpm=1000,
+        redline_rpm=9500, reverse_ratio=-3.0, final_drive=3.3, shift_up_rpm=9300, shift_down_rpm=5000, shift_time=0.06,
+        drag_coefficient=0.43, frontal_area=2.05, downforce_area=0.5, downforce_front=0.42, diff_lock=1.2, launch_rpm=4000, lift_front=0.045, lift_rear=0.035, lift_kmh=40,
+        gears="3.54 2.43 1.85 1.48 1.22 1.02 0.86 0.73")),
+    "Redfield Stormhawk GTX": ("2017 twin-turbo V6 supercar (follows the second Ford GT): 3.5 V6, seven-speed twin-clutch, raised ride height below 40 km/h", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="rear", mass=1450, center_of_mass_height=0.41, center_of_mass_forward=-0.2,
+        front_spring_hz=2.6, rear_spring_hz=2.8, damping=0.55, anti_roll=44000, rear_anti_roll_share=0.6,
+        front_grip=1.15, rear_grip=1.2, brake_torque=4600, handbrake_torque=3600, engine_torque=746, idle_rpm=900,
+        redline_rpm=7000, reverse_ratio=-3.1, final_drive=4.08, shift_up_rpm=6800, shift_down_rpm=4000, shift_time=0.07,
+        drag_coefficient=0.31, frontal_area=2.0, downforce_area=1.0, downforce_front=0.4, diff_lock=1.2, launch_rpm=3500, lift_front=0.05, lift_rear=0.05, lift_kmh=40,
+        gears="3.27 2.13 1.55 1.2 0.97 0.79 0.66")),
+    "Falke H8 Spyder": ("2014 open V8 hybrid (follows the 918 Spyder): 4.6 V8 to 9,150 rpm with two motors, seven-speed twin-clutch, all-wheel drive", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="all", mass=1675, center_of_mass_height=0.4, center_of_mass_forward=-0.16,
+        front_spring_hz=2.4, rear_spring_hz=2.6, damping=0.52, anti_roll=42000, rear_anti_roll_share=0.55,
+        front_grip=1.15, rear_grip=1.18, brake_torque=5000, handbrake_torque=3600, engine_torque=900, idle_rpm=1000,
+        redline_rpm=9150, reverse_ratio=-3.0, final_drive=3.7, shift_up_rpm=8900, shift_down_rpm=5000, shift_time=0.06,
+        drag_coefficient=0.44, frontal_area=1.95, downforce_area=0.6, downforce_front=0.4, diff_lock=1.15, launch_rpm=3800, lift_front=0.035, lift_kmh=40,
+        gears="3.91 2.38 1.74 1.35 1.07 0.86 0.71")),
+    "Vargr V8": ("2021 twin-turbo V8 megacar (follows the Jesko Attack): 5.0 V8 to 8,500 rpm, nine-speed multi-clutch, 1,000 kg of downforce at 275 km/h", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="rear", mass=1600, center_of_mass_height=0.4, center_of_mass_forward=-0.18,
+        front_spring_hz=2.6, rear_spring_hz=2.8, damping=0.55, anti_roll=46000, rear_anti_roll_share=0.6,
+        front_grip=1.2, rear_grip=1.26, brake_torque=5200, handbrake_torque=3600, engine_torque=1300, idle_rpm=1000,
+        redline_rpm=8500, reverse_ratio=-3.0, final_drive=2.85, shift_up_rpm=8300, shift_down_rpm=4500, shift_time=0.04,
+        drag_coefficient=0.6, frontal_area=2.05, downforce_area=2.74, downforce_front=0.42, diff_lock=1.15, launch_rpm=4000, lift_front=0.04, lift_rear=0.04, lift_kmh=50,
+        gears="3.6 2.65 2.05 1.65 1.37 1.16 1.0 0.87 0.76")),
+    "Serafino Lama": ("2022 V12 with a blade tail (follows the Daytona SP3): 6.5 V12 to 9,500 rpm, seven-speed twin-clutch, nose lift", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="rear", mass=1590, center_of_mass_height=0.41, center_of_mass_forward=-0.16,
+        front_spring_hz=2.5, rear_spring_hz=2.7, damping=0.54, anti_roll=44000, rear_anti_roll_share=0.58,
+        front_grip=1.17, rear_grip=1.22, brake_torque=5000, handbrake_torque=3600, engine_torque=697, idle_rpm=1000,
+        redline_rpm=9500, reverse_ratio=-3.1, final_drive=4.3, shift_up_rpm=9300, shift_down_rpm=5200, shift_time=0.05,
+        drag_coefficient=0.37, frontal_area=1.95, downforce_area=1.2, downforce_front=0.42, diff_lock=1.15, launch_rpm=4500, lift_front=0.04, lift_kmh=40,
+        gears="3.1 2.2 1.68 1.33 1.07 0.89 0.74")),
+    # Group 2 (12-23).
+    "Redfield Stormhawk 05": ("2005 supercharged V8 (follows the first Ford GT): 5.4 V8, six-speed manual (launch_rpm stands for a held-revs clutch start); the nose lift is ours (the real car has none: its splitter would scrape a driveway)", 0.05, 30, dict(extra_droop=0,
+        tyre="performance", drive="rear", mass=1520, center_of_mass_height=0.43, center_of_mass_forward=-0.18,
+        front_spring_hz=2.2, rear_spring_hz=2.4, damping=0.5, anti_roll=38000, rear_anti_roll_share=0.58,
+        front_grip=1.1, rear_grip=1.17, brake_torque=4200, handbrake_torque=3600, engine_torque=740, idle_rpm=900,
+        redline_rpm=6500, reverse_ratio=-3.0, final_drive=3.36, shift_up_rpm=6300, shift_down_rpm=3500, shift_time=0.18,
+        drag_coefficient=0.33, frontal_area=1.85, downforce_area=0.3, downforce_front=0.4, diff_lock=1.25, launch_rpm=4500, lift_front=0.035, lift_kmh=40,
+        gears="2.61 1.71 1.23 0.94 0.77 0.63")),
+    "Valdoro Kestrel Terra": ("2023 lifted V10 on all-terrain tyres (follows the Huracan Sterrato): 5.2 V10 to 8,500 rpm, seven-speed twin-clutch, all-wheel drive, held to about 255 km/h by a short top gear (the real car is held to 260 by its all-terrain tyres)", 0.05, 30, dict(extra_droop=-0.04,
+        tyre="street", drive="all", mass=1560, center_of_mass_height=0.47, center_of_mass_forward=-0.12,
+        front_spring_hz=1.8, rear_spring_hz=2.0, damping=0.45, anti_roll=32000, rear_anti_roll_share=0.55,
+        front_grip=1.08, rear_grip=1.1, brake_torque=4400, handbrake_torque=3800, engine_torque=560, idle_rpm=950,
+        redline_rpm=8500, reverse_ratio=-2.8, final_drive=4.06, shift_up_rpm=8300, shift_down_rpm=4500, shift_time=0.07,
+        drag_coefficient=0.42, frontal_area=2.2, downforce_area=0.25, downforce_front=0.4, diff_lock=1.3, launch_rpm=4000,
+        gears="3.13 2.59 1.96 1.55 1.3 1.16 1.08")),
+    "Serafino Aperta": ("2021 open speedster with no windscreen (follows the Elva): 4.0 twin-turbo V8, seven-speed twin-clutch, an air curtain in place of glass", 0.05, 30, dict(extra_droop=0.01,
+        tyre="performance", drive="rear", mass=1350, center_of_mass_height=0.38, center_of_mass_forward=-0.2,
+        front_spring_hz=2.6, rear_spring_hz=2.8, damping=0.54, anti_roll=44000, rear_anti_roll_share=0.6,
+        front_grip=1.18, rear_grip=1.24, brake_torque=4800, handbrake_torque=3600, engine_torque=800, idle_rpm=1000,
+        redline_rpm=8200, reverse_ratio=-3.0, final_drive=3.31, shift_up_rpm=8000, shift_down_rpm=4500, shift_time=0.05,
+        drag_coefficient=0.42, frontal_area=1.85, downforce_area=0.6, downforce_front=0.4, diff_lock=1.15, launch_rpm=4000, lift_front=0.04, lift_kmh=40,
+        gears="3.98 2.61 1.91 1.48 1.16 0.91 0.69")),
+    "Voltra E-Two": ("2027 electric hypercar (follows the Evija): four motors, 2,000 PS, one speed, battery behind the seats", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="all", mass=1680, center_of_mass_height=0.4, center_of_mass_forward=-0.08,
+        front_spring_hz=2.5, rear_spring_hz=2.7, damping=0.54, anti_roll=44000, rear_anti_roll_share=0.55,
+        front_grip=1.18, rear_grip=1.22, brake_torque=5200, handbrake_torque=3600, engine_torque=1700, idle_rpm=300,
+        redline_rpm=16000, reverse_ratio=-1.0, final_drive=6.2, shift_up_rpm=17000, shift_down_rpm=100, shift_time=0.0,
+        drag_coefficient=0.38, frontal_area=1.95, downforce_area=1.4, downforce_front=0.42, lift_front=0.04, lift_kmh=40,
+        gears="1.0")),
+    "Falke One": ("2023 road car with a race engine (follows the AMG One): 1.6 turbo V6 to 11,000 rpm with four motors, seven-speed automated manual, all-wheel drive", 0.05, 30, dict(extra_droop=0.01,
+        tyre="performance", drive="all", mass=1695, center_of_mass_height=0.39, center_of_mass_forward=-0.14,
+        front_spring_hz=2.8, rear_spring_hz=3.0, damping=0.56, anti_roll=48000, rear_anti_roll_share=0.58,
+        front_grip=1.22, rear_grip=1.26, brake_torque=5400, handbrake_torque=3600, engine_torque=800, idle_rpm=1200,
+        redline_rpm=11000, reverse_ratio=-3.0, final_drive=3.5, shift_up_rpm=10800, shift_down_rpm=6500, shift_time=0.08,
+        drag_coefficient=0.45, frontal_area=2.0, downforce_area=2.0, downforce_front=0.42, diff_lock=1.15, launch_rpm=4500, lift_front=0.04, lift_rear=0.035, lift_kmh=40,
+        gears="3.6 2.5 1.88 1.48 1.2 1.0 0.86")),
+    # Group 3 (12-23). The three cars of the 1990s keep bulb tails, no launch control and no lift.
+    "Halcyon Grace": ("1992 twin-turbo V6 grand tourer (follows the XJ220): 3.5 V6, five-speed manual, rear-wheel drive; the small nose lift is ours (its chin met a driveway)", 0.05, 30, dict(extra_droop=-0.01,
+        tyre="performance", drive="rear", mass=1470, center_of_mass_height=0.44, center_of_mass_forward=-0.16,
+        front_spring_hz=1.9, rear_spring_hz=2.1, damping=0.55, anti_roll=32000, rear_anti_roll_share=0.55,
+        front_grip=1.04, rear_grip=1.08, brake_torque=3800, handbrake_torque=3600, engine_torque=720, idle_rpm=850,
+        redline_rpm=7200, reverse_ratio=-2.9, final_drive=2.88, shift_up_rpm=7000, shift_down_rpm=3800, shift_time=0.22,
+        drag_coefficient=0.34, frontal_area=1.9, downforce_area=0.2, downforce_front=0.4, diff_lock=1.25, lift_front=0.025, lift_kmh=40,
+        gears="2.9 1.86 1.38 1.1 0.87")),
+    "Halcyon Turbine": ("2011 electric concept with two micro gas turbines charging it (follows the C-X75): four motors, one speed, all-wheel drive", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="all", mass=1350, center_of_mass_height=0.4, center_of_mass_forward=-0.06,
+        front_spring_hz=2.4, rear_spring_hz=2.6, damping=0.52, anti_roll=40000, rear_anti_roll_share=0.55,
+        front_grip=1.12, rear_grip=1.16, brake_torque=4600, handbrake_torque=3600, engine_torque=1600, idle_rpm=300,
+        redline_rpm=16000, reverse_ratio=-1.0, final_drive=6.8, shift_up_rpm=17000, shift_down_rpm=100, shift_time=0.0,
+        drag_coefficient=0.36, frontal_area=1.95, downforce_area=0.4, downforce_front=0.4, lift_front=0.04, lift_kmh=40,
+        gears="1.0")),
+    "Vargr Longtail": ("2023 low-drag top-speed version of the V8 (follows the Jesko Absolut): 5.0 twin-turbo V8, nine-speed multi-clutch, no big wing", 0.05, 30, dict(extra_droop=0,
+        tyre="performance", drive="rear", mass=1500, center_of_mass_height=0.4, center_of_mass_forward=-0.18,
+        front_spring_hz=2.5, rear_spring_hz=2.7, damping=0.54, anti_roll=44000, rear_anti_roll_share=0.6,
+        front_grip=1.18, rear_grip=1.24, brake_torque=5200, handbrake_torque=3600, engine_torque=1300, idle_rpm=1000,
+        redline_rpm=8500, reverse_ratio=-3.0, final_drive=2.6, shift_up_rpm=8300, shift_down_rpm=4500, shift_time=0.04,
+        drag_coefficient=0.3, frontal_area=1.95, downforce_area=0.5, downforce_front=0.42, diff_lock=1.15, launch_rpm=4000, lift_front=0.04, lift_rear=0.04, lift_kmh=50,
+        gears="3.6 2.65 2.05 1.65 1.37 1.16 1.0 0.84 0.7")),
+    "Lancet LT": ("1997 long-tail V12 endurance racer made road-legal (follows the F1 GTR Longtail): 6.0 V12, six-speed sequential, 1,000 kg; it rides up 6 cm front and 4 cm rear below 40 km/h (ours: at its race height it can't take a driveway)", 0.05, 30, dict(extra_droop=0.015,
+        tyre="performance", drive="rear", mass=1000, center_of_mass_height=0.36, center_of_mass_forward=-0.18,
+        front_spring_hz=3.2, rear_spring_hz=3.4, damping=0.58, anti_roll=48000, rear_anti_roll_share=0.6,
+        front_grip=1.24, rear_grip=1.3, brake_torque=4400, handbrake_torque=3200, engine_torque=650, idle_rpm=1100,
+        redline_rpm=7500, reverse_ratio=-3.0, final_drive=2.9, shift_up_rpm=7300, shift_down_rpm=4500, shift_time=0.08,
+        drag_coefficient=0.4, frontal_area=1.85, downforce_area=1.6, downforce_front=0.42, diff_lock=1.3, lift_front=0.06, lift_rear=0.04, lift_kmh=40,
+        gears="3.23 2.19 1.71 1.39 1.16 0.93")),
+    "Minato Hayate N6": ("1991 aluminium mid-engine V6 (follows the first NSX): 3.0 V6 to 8,000 rpm, five-speed manual, pop-up lamps", 0.05, 30, dict(extra_droop=-0.03,
+        tyre="performance", drive="rear", mass=1365, center_of_mass_height=0.44, center_of_mass_forward=-0.16,
+        front_spring_hz=1.8, rear_spring_hz=2.0, damping=0.45, anti_roll=28000, rear_anti_roll_share=0.55,
+        front_grip=1.0, rear_grip=1.04, brake_torque=3300, handbrake_torque=3400, engine_torque=320, idle_rpm=800,
+        redline_rpm=8000, reverse_ratio=-2.9, final_drive=4.06, shift_up_rpm=7800, shift_down_rpm=3800, shift_time=0.25,
+        drag_coefficient=0.3, frontal_area=1.8, diff_lock=1.2,
+        gears="3.07 1.73 1.23 0.97 0.77")),
+    # Group 4 (12-23): the period cars and racers. None has launch control; the racers sit at race height.
+    "Sovrano Type A": ("1937 supercharged straight-eight coupe (follows the Type 57SC Atlantic): 3.3 straight eight, four-speed manual, drum brakes, leaf springs", 0.05, 26, dict(extra_droop=-0.065,
+        tyre="street", drive="rear", mass=1250, center_of_mass_height=0.55, center_of_mass_forward=0.05,
+        front_spring_hz=1.5, rear_spring_hz=1.6, damping=0.3, anti_roll=9000, rear_anti_roll_share=0.45,
+        front_grip=0.78, rear_grip=0.8, brake_torque=1700, handbrake_torque=2200, engine_torque=290, idle_rpm=600,
+        redline_rpm=5000, reverse_ratio=-3.5, final_drive=3.9, shift_up_rpm=4700, shift_down_rpm=1800, shift_time=0.5,
+        drag_coefficient=0.42, frontal_area=1.9,
+        gears="2.9 1.85 1.3 1.0")),
+    "Falke K12": ("1970 flat-12 endurance racer made road-legal (follows the 917 K): 4.9 flat twelve, five-speed manual, 800 kg", 0.05, 30, dict(extra_droop=0.015,
+        tyre="performance", drive="rear", mass=830, center_of_mass_height=0.36, center_of_mass_forward=-0.18,
+        front_spring_hz=2.8, rear_spring_hz=3.0, damping=0.55, anti_roll=40000, rear_anti_roll_share=0.6,
+        front_grip=1.1, rear_grip=1.16, brake_torque=3600, handbrake_torque=3000, engine_torque=570, idle_rpm=1100,
+        redline_rpm=8400, reverse_ratio=-3.0, final_drive=2.9, shift_up_rpm=8200, shift_down_rpm=5000, shift_time=0.2,
+        drag_coefficient=0.38, frontal_area=1.65, downforce_area=0.4, downforce_front=0.4, diff_lock=1.3, lift_front=0.05, lift_rear=0.04, lift_kmh=40,
+        gears="2.5 1.71 1.32 1.08 0.9")),
+    "Falke C86": ("1986 ground-effect endurance racer made road-legal (follows the 962 C): 3.0 turbo flat six, five-speed manual, venturi floor", 0.05, 30, dict(extra_droop=0.01,
+        tyre="performance", drive="rear", mass=900, center_of_mass_height=0.34, center_of_mass_forward=-0.18,
+        front_spring_hz=3.2, rear_spring_hz=3.4, damping=0.58, anti_roll=48000, rear_anti_roll_share=0.6,
+        front_grip=1.22, rear_grip=1.28, brake_torque=4200, handbrake_torque=3000, engine_torque=650, idle_rpm=1100,
+        redline_rpm=8200, reverse_ratio=-3.0, final_drive=3.0, shift_up_rpm=8000, shift_down_rpm=5000, shift_time=0.18,
+        drag_coefficient=0.38, frontal_area=1.8, downforce_area=2.4, downforce_front=0.42, diff_lock=1.3, lift_front=0.06, lift_rear=0.05, lift_kmh=40,
+        gears="2.4 1.65 1.29 1.06 0.88")),
+    "Minato Hayate R4": ("1992 four-rotor open prototype made road-legal (follows the 787 B): 2.6 four-rotor to 9,000 rpm, five-speed manual", 0.05, 30, dict(extra_droop=0.005,
+        tyre="performance", drive="rear", mass=880, center_of_mass_height=0.34, center_of_mass_forward=-0.16,
+        front_spring_hz=2.8, rear_spring_hz=3.0, damping=0.57, anti_roll=46000, rear_anti_roll_share=0.6,
+        front_grip=1.2, rear_grip=1.26, brake_torque=4000, handbrake_torque=3000, engine_torque=608, idle_rpm=1500,
+        redline_rpm=9000, reverse_ratio=-3.0, final_drive=3.1, shift_up_rpm=8800, shift_down_rpm=6000, shift_time=0.18,
+        drag_coefficient=0.42, frontal_area=1.75, downforce_area=2.0, downforce_front=0.42, diff_lock=1.3, lift_front=0.07, lift_rear=0.05, lift_kmh=40,
+        gears="2.5 1.75 1.36 1.1 0.92")),
+    "Lancet S1": ("1977 wedge sports car (follows the first Esprit): 2.0 four, five-speed manual, pop-up lamps, glass-fibre body", 0.05, 30, dict(extra_droop=-0.02,
+        tyre="street", drive="rear", mass=1000, center_of_mass_height=0.45, center_of_mass_forward=-0.12,
+        front_spring_hz=1.7, rear_spring_hz=1.9, damping=0.42, anti_roll=22000, rear_anti_roll_share=0.5,
+        front_grip=0.95, rear_grip=0.98, brake_torque=2600, handbrake_torque=3000, engine_torque=190, idle_rpm=850,
+        redline_rpm=6500, reverse_ratio=-3.2, final_drive=4.38, shift_up_rpm=6300, shift_down_rpm=3000, shift_time=0.3,
+        drag_coefficient=0.34, frontal_area=1.7,
+        gears="2.92 1.94 1.36 0.97 0.76")),
+    "Serafino 67 P": ("2020s revival of a 1960s prototype (follows the P72): 5.0 supercharged V8, six-speed manual, carbon tub", 0.047, 30, dict(extra_droop=0.01,
+        tyre="performance", drive="rear", mass=1400, center_of_mass_height=0.4, center_of_mass_forward=-0.18,
+        front_spring_hz=2.4, rear_spring_hz=2.6, damping=0.52, anti_roll=40000, rear_anti_roll_share=0.58,
+        front_grip=1.14, rear_grip=1.2, brake_torque=4600, handbrake_torque=3600, engine_torque=820, idle_rpm=900,
+        redline_rpm=7500, reverse_ratio=-3.0, final_drive=3.4, shift_up_rpm=7300, shift_down_rpm=4000, shift_time=0.18,
+        drag_coefficient=0.33, frontal_area=1.9, downforce_area=0.5, downforce_front=0.4, diff_lock=1.2, lift_front=0.04, lift_kmh=40,
+        gears="2.97 2.07 1.43 1.0 0.84 0.56")),
+}
+
+
+def sag(hz):
+    return 9.81 / ((2 * math.pi * hz) ** 2)
+
+
+def section(name, bump, lock, v):
+    # Travel = bump + the softer end's sag, so both axles keep their full bump travel at rest (with the stiffer
+    # end's sag, the softer one sat that much nearer its stop: a pickup's front had 2 cm left).
+    travel = bump + sag(min(v["front_spring_hz"], v["rear_spring_hz"]))
+    order = ["tyre", "drive", "mass", "center_of_mass_height", "center_of_mass_forward"]
+    out = ["[car %s]" % name] + ["%s = %s" % (k, v[k]) for k in order]
+    out.append("suspension_travel = %.3f" % travel)
+    for k in ("front_spring_hz", "rear_spring_hz", "damping", "anti_roll", "rear_anti_roll_share"):
+        out.append("%s = %s" % (k, v[k]))
+    out.append("max_steer_degrees = %s" % lock)
+    for k in ("front_grip", "rear_grip", "brake_torque", "handbrake_torque", "engine_torque", "idle_rpm", "redline_rpm",
+              "reverse_ratio", "final_drive", "shift_up_rpm", "shift_down_rpm", "shift_time", "drag_coefficient", "frontal_area"):
+        out.append("%s = %s" % (k, v[k]))
+    # How far each car's wheels hang past the spring's free length on the damper (VehicleSettings::extraDroop):
+    # up to 5 cm, as much as its arches leave room for; negative = a droop strap short of it (check.py --fit-droop).
+    out.append("extra_droop = %s" % v.get("extra_droop", 0.0))
+    # Optional keys (only the cars that have them): downforce, locking differential, launch control.
+    for k in ("downforce_area", "downforce_front", "diff_lock", "launch_rpm", "lift_front", "lift_rear", "lift_kmh"):
+        if k in v:
+            out.append("%s = %s" % (k, v[k]))
+    out += ["crumple_strength = 1", "cabin_strength = 1", "gears = " + v["gears"]]
+    return "\n".join(out) + "\n"
+
+
+def write(path, only=None):
+    text = open(path).read()
+    for name, (_, bump, lock, v) in CARS.items():
+        if only and name not in only:
+            continue
+        new = section(name, bump, lock, v)
+        pat = re.compile(r"^\[car %s\]\n(?:(?!\[).*\n?)*" % re.escape(name), re.M)
+        if pat.search(text):
+            text = pat.sub(lambda m: new + "\n", text, count=1)
+        else:
+            text = text.rstrip("\n") + "\n\n" + new
+    open(path, "w").write(text)
+
+
+def table(path, results=None):
+    rows = ["| Car | Follows | Mass kg | Drive | Torque Nm | Springs Hz f/r | Damping | Travel mm | Lock deg | Tyre |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
+    for name, (what, bump, lock, v) in CARS.items():
+        travel = bump + sag(min(v["front_spring_hz"], v["rear_spring_hz"]))
+        rows.append("| %s | %s | %d | %s | %d | %.2f / %.2f | %.2f | %d (bump %d) | %d | %s |" % (
+            name, what, v["mass"], v["drive"], v["engine_torque"], v["front_spring_hz"], v["rear_spring_hz"], v["damping"],
+            round(travel * 1000), round(bump * 1000), lock, v["tyre"]))
+    open(path, "w").write("\n".join(rows) + "\n" + (results or ""))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--table")
+    ap.add_argument("--cars", nargs="*", help="only these sections (the cars whose packs are in)")
+    a = ap.parse_args()
+    if a.write:
+        write(FILE, a.cars)
+    if a.table:
+        table(a.table)
