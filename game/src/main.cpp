@@ -223,6 +223,7 @@
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
 #include <redline/VideoMemoryBudget.h>
+#include <redline/ProcessMemory.h>
 #include "map/MapFog.h"
 #include "map/MapUi.h"
 #include "hud/Hud.h"
@@ -2384,6 +2385,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Video memory: what may give some back when the card runs short (the
     // streamer's chunk cache first). Declared first so it outlives them.
     redline::VideoMemoryBudget vram;
+    double peakGpuMB = 0.0; // the most video memory the renderer reported in one frame (for the exit report)
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
     streamer.useBudget(&vram);
     float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
@@ -8078,6 +8080,7 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const redline::RenderStats& rs = renderer.stats();
                 vram.update(rs.gpuMemoryMB, rs.gpuBudgetMB);
+                peakGpuMB = std::max(peakGpuMB, double(rs.gpuMemoryMB));
             }
             streamer.update(viewPos, viewFwd, dt);
             uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
@@ -10495,6 +10498,18 @@ int run(int argc, char** argv, bool timeTravel)
                   frame, worstFrameMs, slowFrames, double(st.worstUpdateMs), st.chunksLoaded, double(st.gpuMegabytes),
                   placeName(*world.world, flying ? camera.position : sim.player().feet()).c_str());
     redline::log::info(report);
+    // What the session cost in memory: CI prints it for every scene, so a feature's cost shows.
+    {
+        const redline::ProcessMemory pm = redline::processMemory();
+        if (peakGpuMB > 0.0)
+            std::snprintf(report, sizeof report,
+                          "Memory: RAM peak %.0f MB (%.0f MB at exit, %.0f MB committed). Video memory peak %.0f MB of a %.0f MB budget",
+                          pm.peakRamMB, pm.ramMB, pm.committedMB, peakGpuMB, double(renderer.stats().gpuBudgetMB));
+        else
+            std::snprintf(report, sizeof report, "Memory: RAM peak %.0f MB (%.0f MB at exit, %.0f MB committed). Video memory not reported",
+                          pm.peakRamMB, pm.ramMB, pm.committedMB);
+        redline::log::info(report);
+    }
     // How long the background threads spent building chunks (what baking them would save).
     static const char* const kLayerNames[] = {"detailed", "mid", "far", "interiors"};
     for (size_t l = 0; l < 4; ++l)
