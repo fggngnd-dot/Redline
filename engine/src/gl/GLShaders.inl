@@ -9,6 +9,7 @@ uniform vec3 uSunDir;      // toward the sun
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform vec3 uSkyZenith;
+uniform vec4 uTwilight;   // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
@@ -213,6 +214,17 @@ vec3 skyColor(vec3 dir)
     sky *= mix(vec3(1.0), shape, (1.0 - 0.8 * uCloudCover) * clamp(uSunIntensity, 0.0, 1.0));
     float s = max(dot(dir, sd), 0.0);
     sky += uSunColor * pow(s, 64.0) * 0.4 * min(uSunIntensity, 1.0); // the moon: a much smaller glow
+    // Twilight: a thin warm band low over where the sun set, and opposite it the pink
+    // Belt of Venus over the Earth's blue-grey shadow; the deep blue above is the zenith colour.
+    float dusky = uTwilight.w * (1.0 - 0.85 * uCloudCover); // hidden under an overcast
+    if (dusky > 0.0) {
+        vec2 hz = normalize(dir.xz + vec2(1e-5, 0.0));
+        float toward = dot(hz, uTwilight.xz);
+        float low = exp(-up * 14.0) * (1.0 - down);
+        sky += vec3(1.0, 0.40, 0.12) * low * pow(max(toward, 0.0), 3.0) * dusky * 0.7;
+        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
+        sky += vec3(0.42, 0.26, 0.34) * belt * dusky * 0.06;
+    }
     return sky;
 }
 
@@ -3196,15 +3208,33 @@ in vec2 vNdc;
 uniform mat4 uInvViewProj;
 uniform vec3 uCameraPos;
 uniform float uTime;
+uniform float uFogDensity;
+uniform float uFogFalloff;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragSurface;
 layout(location = 2) out vec4 fragAmbient;
 layout(location = 3) out vec4 fragMotion;
+// Below the horizon where the world has run out (the sea stops at the far plane, but from
+// high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
+// under the same aerial perspective the scene's fog gives, instead of a flat pale band.
+vec3 farSeaFill(vec3 c, vec3 dir, vec3 cam)
+{
+    if (dir.y >= 0.0 || cam.y < 30.0) return c;
+    float dist = min(cam.y / max(-dir.y, 1e-4), 400000.0);
+    float F = 0.02 + 0.98 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+    vec3 water = mix(uSkyHorizon * 0.12 + uGroundBounce * 0.05, skyColor(vec3(dir.x, -dir.y, dir.z)) * 0.9, F);
+    float k = uFogFalloff;
+    float amount = uFogDensity * exp(-k * cam.y) * dist;
+    if (abs(dir.y * dist * k) > 1e-4) amount *= (1.0 - exp(-k * dir.y * dist)) / (k * dir.y * dist);
+    vec3 fog3 = 1.0 - exp(-amount * vec3(0.78, 0.95, 1.25));
+    vec3 sea = mix(water, skyColor(dir) * 0.95, fog3);
+    return mix(c, sea, smoothstep(30.0, 120.0, cam.y));
+}
 void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-    vec3 c = volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy);
+    vec3 c = farSeaFill(volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy), dir, uCameraPos);
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
     fragColor = vec4(c, 1.0);
@@ -3641,7 +3671,16 @@ vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
     for (int k = 0; k < 3; ++k) {
         vec2 g = fract(mirrored + toCentre * (0.45 + 0.35 * float(k)));
         float w = pow(1.0 - clamp(length(0.5 - g) / 0.7071, 0.0, 1.0), 6.0);
-        vec3 s = texture(uBloom, g).rgb / 6.0;
+        // A ghost is an out-of-focus image of a big bright source (the sun, a headlight up
+        // close). Taking the dimmest of 9 taps across a disc keeps only sources wider than
+        // the disc: a city's carpet of street lamps (bright dots with dark between) makes
+        // no ghost at all, instead of a mirrored map of orange speckles on the sky.
+        vec3 s = texture(uBloom, g).rgb;
+        for (int j = 0; j < 8; ++j) {
+            float a = float(j) * 0.7854 + float(k);
+            s = min(s, texture(uBloom, g + vec2(cos(a), sin(a) * 1.78) * 0.045).rgb);
+        }
+        s /= 6.0;
         ghosts += max(s - 1.5, vec3(0.0)) * w * (k == 1 ? vec3(0.5, 0.7, 1.0) : vec3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;

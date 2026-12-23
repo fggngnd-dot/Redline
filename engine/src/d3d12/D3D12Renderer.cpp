@@ -160,6 +160,7 @@ struct FrameConstants {
     glm::vec4 cloudEnv;     // the camera's weather as one texel (no map)
     glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
+    glm::vec4 twilight;        // Environment::twilight: set-sun horizon direction, warm band strength
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -2269,7 +2270,7 @@ void D3D12Renderer::prepareClouds(const Environment& env, const glm::vec3& camer
     constants[1] = glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u));
     constants[2] = glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                              (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f);
-    constants[3] = glm::vec4(1.0f, (gameMap && m_cloudWeather) ? 1.0f : 0.0f, 0.0f, 0.0f);
+    constants[3] = glm::vec4(1.0f, (gameMap && m_cloudWeather) ? 1.0f : 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f); // z: gap scraps (high quality)
     if (!map.rgba.empty())
         constants[4] = glm::vec4(map.rgba[0], map.rgba[1], map.rgba[2], map.rgba[3]) / 255.0f;
     // The cloud shadow map round the camera, snapped to whole texels (no crawling).
@@ -3155,6 +3156,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.sunColor = env.sunColor;
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
+    fc.twilight = env.twilight;
     fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;
