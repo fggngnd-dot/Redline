@@ -535,7 +535,7 @@ void elJunction(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
 // Debtroit's loop (World::layDebtroitLoop): one track on a concrete box girder down the street's
 // middle, on concrete bents at the kerbs every 16 m, with a parapet each side; now and then a
 // glass-walled station at the girder's side, a stair and lift tower down to the sidewalk.
-constexpr float kGuideFoot = 7.0f, kGuideDeck = 8.2f;
+constexpr float kGuideFoot = 7.0f, kGuideDeck = 8.2f, kGuideColumn = 5.9f;
 const glm::vec3 kGuideConcrete{0.74f, 0.73f, 0.7f};
 
 void guidewayStrip(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, int axis, bool far, bool station)
@@ -546,9 +546,10 @@ void guidewayStrip(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, int axis, bool f
     mb.texture = sf.concreteWall;
     for (int k = 0; k < World::kElBents; ++k) {
         const float a = elBentAt(a0, k);
-        for (const float c : {-kElColumnInset, kElColumnInset})
+        // (In the parking lane, which the loop's streets give up: the sidewalks stay clear.)
+        for (const float c : {-kGuideColumn, kGuideColumn})
             f.box(mb, a - 0.4f, a + 0.4f, c - 0.4f, c + 0.4f, 0.0f, kGuideFoot, kGuideConcrete * 0.95f, Material::Concrete);
-        f.box(mb, a - 0.6f, a + 0.6f, -kElColumnInset - 0.5f, kElColumnInset + 0.5f, kGuideFoot - 0.9f, kGuideFoot, kGuideConcrete,
+        f.box(mb, a - 0.6f, a + 0.6f, -kGuideColumn - 0.5f, kGuideColumn + 0.5f, kGuideFoot - 0.9f, kGuideFoot, kGuideConcrete,
               Material::Concrete);
     }
     // The box girder and its parapets.
@@ -582,26 +583,30 @@ void guidewayStrip(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, int axis, bool f
     }
     // The stair and lift tower down to the sidewalk at one end.
     mb.texture = sf.concreteWall;
-    f.box(mb, p0, p0 + 4.5f, 6.2f, 8.6f, 0.0f, pf + 4.0f, kGuideConcrete * 0.97f, Material::Concrete);
+    f.box(mb, p0, p0 + 4.5f, 4.9f, 6.9f, 0.0f, kGuideFoot, kGuideConcrete * 0.97f, Material::Concrete); // (in the parking lane)
     mb.texture = -1;
-    if (!far)
-        f.box(mb, p0 + 1.2f, p0 + 3.3f, 8.6f, 8.65f, 0.0f, 2.4f, {0.15f, 0.16f, 0.17f}, Material::Plain); // its door
+    if (!far) {
+        f.box(mb, p0 + 1.2f, p0 + 3.3f, 6.9f, 6.95f, 0.0f, 2.4f, {0.15f, 0.16f, 0.17f}, Material::Plain); // its door, onto the kerb
+        // A train of two cars waiting at the platform (the loop's trains run with the rails, S7).
+        const glm::vec3 body{0.86f, 0.88f, 0.9f}, stripe{0.12f, 0.32f, 0.62f}, glassC{0.25f, 0.3f, 0.34f};
+        const float t0 = (p0 + p1) * 0.5f - 12.4f;
+        for (int car = 0; car < 2; ++car) {
+            const float c0 = t0 + float(car) * 12.4f + 0.2f, c1 = c0 + 12.0f;
+            f.box(mb, c0, c1, -1.3f, 1.3f, kGuideDeck + 0.5f, kGuideDeck + 3.6f, body, Material::Plain);
+            f.box(mb, c0 + 0.1f, c1 - 0.1f, -1.32f, 1.32f, kGuideDeck + 2.0f, kGuideDeck + 3.0f, glassC, Material::Glass);
+            f.box(mb, c0, c1, -1.33f, 1.33f, kGuideDeck + 1.3f, kGuideDeck + 1.6f, stripe, Material::Plain);
+            f.box(mb, c0 + 0.5f, c1 - 0.5f, -1.1f, 1.1f, kGuideDeck + 0.2f, kGuideDeck + 0.5f, {0.15f, 0.15f, 0.16f}, Material::Metal); // bogies
+            for (const float d : {c0 + 4.0f, c1 - 5.5f}) // doors
+                f.box(mb, d, d + 1.5f, 1.31f, 1.34f, kGuideDeck + 0.6f, kGuideDeck + 3.0f, body * 0.8f, Material::Plain);
+        }
+    }
 }
 
 void guidewayJunction(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int bx, int bz)
 {
     const glm::vec2 c = (lo + hi) * 0.5f;
     mb.texture = surfaces().concreteWall;
-    // A bent each way at the corner columns, then the girder from the middle out to each side that has it.
-    for (const float sx : {-1.0f, 1.0f})
-        for (const float sz : {-1.0f, 1.0f}) {
-            const glm::vec2 p = c + glm::vec2(sx, sz) * kElColumnInset;
-            mb.box({p.x - 0.45f, 0.0f, p.y - 0.45f}, {p.x + 0.45f, kGuideFoot, p.y + 0.45f}, kGuideConcrete * 0.95f, Material::Concrete);
-        }
-    for (const float s : {-1.0f, 1.0f}) {
-        mb.box({c.x - kElColumnInset - 0.5f, kGuideFoot - 0.9f, c.y + s * kElColumnInset - 0.6f},
-               {c.x + kElColumnInset + 0.5f, kGuideFoot, c.y + s * kElColumnInset + 0.6f}, kGuideConcrete, Material::Concrete);
-    }
+    // No columns in the crossing: the girder spans it from the bents either side (30 m).
     const bool dirs[4] = {w.elX(bx - 1, bz), w.elX(bx, bz), w.elZ(bx, bz - 1), w.elZ(bx, bz)}; // -X +X -Z +Z
     mb.box({c.x - 1.9f, kGuideFoot, c.y - 1.9f}, {c.x + 1.9f, kGuideDeck, c.y + 1.9f}, kGuideConcrete, Material::Concrete);
     for (int d = 0; d < 4; ++d) {
@@ -1067,8 +1072,10 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             if (p.axis < 0)
                 guidewayJunction(mb, w, p.lo, p.hi, bx, bz);
             else {
-                const bool straight = p.axis == 0 ? (w.elX(bx - 1, bz) && w.elX(bx + 1, bz)) : (w.elZ(bx, bz - 1) && w.elZ(bx, bz + 1));
-                guidewayStrip(mb, p.lo, p.hi, p.axis, far, straight && hashOf(s.seed, 1987, legacyBlock(bx), legacyBlock(bz), p.axis) % 3 == 0);
+                // A station every fourth block along the loop (the real one: 13 in 4.7 km).
+                const glm::ivec4 L = w.loopLines();
+                const int along = p.axis == 0 ? bx - L.x : bz - L.y;
+                guidewayStrip(mb, p.lo, p.hi, p.axis, far, along % 4 == 2);
             }
         } else if (p.el) {
             if (p.axis < 0)

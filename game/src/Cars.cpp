@@ -82,6 +82,9 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                                  : (world.isUrban(bx, bz) || world.isUrban(bx - 1, bz));
         if (!street || !town)
             return;
+        // No parking under Debtroit's loop: its columns stand in the parking lane.
+        if (s.state == states::State::Mittengan && (alongX ? world.elX(bx, bz) : world.elZ(bx, bz)))
+            return;
         Random rng(hashOf(s.seed, 77, legacyBlock(bx), legacyBlock(bz), which));
         const float centre = (alongX ? cz : cx) + rw * 0.5f;
         const float a0 = (alongX ? cx : cz) + rw, a1 = (alongX ? cx : cz) + pitch;

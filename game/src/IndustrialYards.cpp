@@ -379,6 +379,56 @@ void industrialYard(MeshBuilder& mb, const BlockPlan& b, const Lot& lot, float k
     (void)b;
 }
 
+void vacantLot(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forCollision)
+{
+    Random rng(hashOf(lot.seed, 0x7a90));
+    const float x0 = lot.x0, z0 = lot.z0, x1 = lot.x1, z1 = lot.z1;
+    if (!forCollision) {
+        // Meadow: a dry, sun-faded green over the old ground, with a worn path across.
+        mb.texture = surfaces().grass;
+        const glm::vec3 meadow = glm::vec3(0.62f, 0.66f, 0.38f) * rng.range(0.9f, 1.05f);
+        mb.quadXZ(x0, z0, x1, z1, k + 0.03f, meadow, Material::Foliage);
+        mb.texture = surfaces().sand;
+        const bool alongX = (x1 - x0) >= (z1 - z0);
+        const float at = alongX ? rng.range(z0 + 4.0f, z1 - 4.0f) : rng.range(x0 + 4.0f, x1 - 4.0f);
+        if (alongX)
+            mb.quadXZ(x0, at - 0.5f, x1, at + 0.5f, k + 0.04f, glm::vec3(0.45f, 0.4f, 0.32f), Material::Concrete);
+        else
+            mb.quadXZ(at - 0.5f, z0, at + 0.5f, z1, k + 0.04f, glm::vec3(0.45f, 0.4f, 0.32f), Material::Concrete);
+        mb.texture = -1;
+        if (!far) {
+            // Tall grass and weeds all over, thicker toward the edges.
+            const int tufts = int((x1 - x0) * (z1 - z0) / 2.5f);
+            for (int i = 0; i < tufts; ++i) {
+                const glm::vec3 p{rng.range(x0 + 0.3f, x1 - 0.3f), k + 0.03f, rng.range(z0 + 0.3f, z1 - 0.3f)};
+                const float edge = std::min(std::min(p.x - x0, x1 - p.x), std::min(p.z - z0, z1 - p.z));
+                if (std::abs((alongX ? p.z : p.x) - at) < 0.8f || !rng.chance(edge < 3.0f ? 0.9f : 0.55f))
+                    continue;
+                const float roll = rng.unit();
+                const int pic = roll < 0.2f ? 3 : roll < 0.55f ? 1 : roll < 0.65f ? 2 : 0;
+                grassTuft(mb, p, rng.next(), pic, rng.range(0.5f, pic == 3 ? 1.3f : 1.0f), 3);
+            }
+        }
+    }
+    // Brick heaps where the building stood.
+    const int heaps = rng.range(1, 3);
+    for (int i = 0; i < heaps; ++i) {
+        const float r = rng.range(1.6f, 3.2f);
+        if (x1 - x0 < 2.0f * r + 4.0f || z1 - z0 < 2.0f * r + 4.0f)
+            break;
+        rubble(mb, {rng.range(x0 + r + 2.0f, x1 - r - 2.0f), k, rng.range(z0 + r + 2.0f, z1 - r - 2.0f)}, r, rng, forCollision);
+    }
+    // A chain-link fence round it, a gap where people cut through.
+    const float in = 0.3f;
+    const glm::vec3 c00{x0 + in, k, z0 + in}, c10{x1 - in, k, z0 + in}, c11{x1 - in, k, z1 - in}, c01{x0 + in, k, z1 - in};
+    Random fr(hashOf(lot.seed, 0x7a91));
+    const float gap = rng.range(2.0f, std::max(2.5f, (x1 - x0) - 6.0f));
+    fenceRun(mb, c00, c10, gap, gap + 3.0f, false, fr, far, forCollision);
+    fenceRun(mb, c11, c01, 0.0f, 0.0f, false, fr, far, forCollision);
+    fenceRun(mb, c01, c00, 0.0f, 0.0f, false, fr, far, forCollision);
+    fenceRun(mb, c10, c11, 0.0f, 0.0f, false, fr, far, forCollision);
+}
+
 namespace {
 
 void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forCollision)

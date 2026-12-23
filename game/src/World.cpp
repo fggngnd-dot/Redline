@@ -225,7 +225,7 @@ void World::placeDebtroitLandmarks()
         {LandmarkId::SpireCenter, "Spire Center", blockCentre(core + glm::vec2(1.0f * p, -2.0f * p)), {60.0f, 60.0f}},
         {LandmarkId::GildedBuilding, "Gilded Building", blockCentre(upper + glm::vec2(1.0f * p, 0.0f)), {60.0f, 60.0f}},
         // Out west in the old station quarter, the station faces the water down its own drive.
-        {LandmarkId::CentralStation, "Central Station", blockCentre(front + glm::vec2(-17.0f * p, -4.0f * p)) + glm::vec2(39.0f, 0.0f), {150.0f, 140.0f}},
+        {LandmarkId::CentralStation, "Central Station", blockCentre(front + glm::vec2(-17.0f * p, -4.0f * p)) + glm::vec2(39.0f, 0.0f), {150.0f, 230.0f}},
         // Out east, the market quarter's sheds.
         {LandmarkId::MarketSheds, "Market Sheds", blockCentre(front + glm::vec2(11.0f * p, -19.0f * p)) + glm::vec2(39.0f, 39.0f), {150.0f, 150.0f}},
         // The two stadiums east of Main Line Avenue between the circus and downtown.
@@ -2061,8 +2061,24 @@ BlockPlan World::planBlock(int bx, int bz) const
             for (int i = 0; i <= nu && !under; ++i)
                 for (int j = 0; j <= nv && !under; ++j)
                     under = m_roads->onAvenue({glm::mix(lot.x0, lot.x1, float(i) / float(nu)), glm::mix(lot.z0, lot.z1, float(j) / float(nv))}, 2.5f);
-            if (!under)
+            if (!under) {
                 kept.push_back(lot);
+                continue;
+            }
+            // What's left of the lot beside the avenue: a little lawn with trees (like the real
+            // city's small triangle parks between the diagonals), or a car park.
+            if (lot.x1 - lot.x0 < 8.0f || lot.z1 - lot.z0 < 8.0f)
+                continue;
+            Random own(hashOf(lot.seed, 0xA7E));
+            if (own.chance(0.55f)) {
+                b.yards.push_back({lot.x0, lot.z0, lot.x1, lot.z1});
+                for (int t = 0; t < 6; ++t) {
+                    const glm::vec2 q{own.range(lot.x0 + 3.0f, lot.x1 - 3.0f), own.range(lot.z0 + 3.0f, lot.z1 - 3.0f)};
+                    if (!m_roads->onAvenue(q, 4.0f))
+                        b.yardTrees.push_back(q);
+                }
+            } else
+                b.parking.push_back({lot.x0 + 0.5f, lot.z0 + 0.5f, lot.x1 - 0.5f, lot.z1 - 0.5f});
         }
         b.lots.swap(kept);
     }

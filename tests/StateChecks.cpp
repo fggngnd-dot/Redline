@@ -477,7 +477,14 @@ int main()
                     open += mitt->roadZ(x, z) != RoadKind::None ? 1 : 0;
                 }
             const int want = 2 * ((L.z - L.x) + (L.w - L.y));
-            std::printf("    loop lines x %d..%d z %d..%d: %d strips, %.0f m\n", L.x, L.z, L.y, L.w, strips, double(want) * double(mitt->pitch()));
+            const glm::vec2 lo = mitt->origin() + glm::vec2(L.x, L.y) * mitt->pitch() + glm::vec2(mitt->roadWidth() * 0.5f);
+            const glm::vec2 hi = mitt->origin() + glm::vec2(L.z, L.w) * mitt->pitch() + glm::vec2(mitt->roadWidth() * 0.5f);
+            std::printf("    loop lines x %d..%d z %d..%d (streets x %.0f..%.0f, z %.0f..%.0f): %d strips, %.0f m\n", L.x, L.z, L.y, L.w, lo.x, hi.x, lo.y,
+                        hi.y, strips, double(want) * double(mitt->pitch()));
+            for (int z = L.y; z < L.w; ++z)
+                if ((z - L.y) % 4 == 2)
+                    std::printf("      station on the west side: strip z %.0f..%.0f\n", mitt->origin().y + float(z) * mitt->pitch() + mitt->roadWidth(),
+                                mitt->origin().y + float(z + 1) * mitt->pitch());
             check(want > 0 && strips == want && open == want && double(want) * double(mitt->pitch()) >= 2500.0,
                   "Debtroit: the elevated loop runs all the way round downtown on open streets (m)", double(strips) * double(mitt->pitch()));
         }

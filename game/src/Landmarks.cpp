@@ -1055,7 +1055,9 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
         for (float x = l.min.x + 3.0f; x < l.max.x - 3.0f; x += cell) {
             const float x1 = std::min(x + cell, l.max.x - 3.0f), z1 = std::min(z + cell, l.max.y - 3.0f);
             const glm::vec2 c((x + x1) * 0.5f, (z + z1) * 0.5f);
-            if (glm::distance(c, o) > R || (!far && onWalk(c)))
+            // (Inside the arc the park; outside it, in the corners, lawn planted with groves, the
+            // rim walk between them tracing the half circle.)
+            if (std::abs(glm::distance(c, o) - R) < 2.5f || (!far && onWalk(c)))
                 continue;
             mb.quadXZ(x, z, x1, z1, k + 0.03f, green, Material::Foliage);
         }
@@ -1071,6 +1073,13 @@ void circusPark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, flo
                 continue;
             parkTree(mb, {p.x, k, p.y}, hashOf(1806, i), far);
         }
+    // Groves in the corners outside the arc.
+    for (int g = 0; g < 40; ++g) {
+        const glm::vec2 p{l.min.x + 6.0f + float(hashOf(1807, g) % 1000) / 1000.0f * (l.max.x - l.min.x - 12.0f),
+                          l.min.y + 6.0f + float(hashOf(1808, g) % 1000) / 1000.0f * (l.max.y - l.min.y - 12.0f)};
+        if (glm::distance(p, o) > R + 7.0f)
+            parkTree(mb, {p.x, k, p.y}, hashOf(1809, g), far);
+    }
     // The fountain.
     const glm::vec3 base{fountain.x, k, fountain.y};
     const glm::vec3 granite{0.62f, 0.58f, 0.56f}, stone{1.3f, 1.25f, 1.12f}, bronze{0.32f, 0.36f, 0.3f};
@@ -1149,54 +1158,164 @@ void archWindow(MeshBuilder& mb, glm::vec2 at, glm::vec2 n, float y0, float w, f
     }
 }
 
-// Central Station (Debtroit), after the reference board's 1913 Beaux-Arts station: a three-storey
-// waiting hall of pale stone fronted by three great arched windows between paired columns, and
-// behind it an 18-storey office tower, its top under a deep cornice; a lawn and drive before it.
+// A paved car park: stall lines in rows, a light pole per row. Rows run along x.
+void carPark(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, float k, bool far)
+{
+    mb.texture = surfaces().asphalt;
+    mb.quadXZ(lo.x, lo.y, hi.x, hi.y, k + 0.02f, glm::vec3(0.42f), Material::Asphalt);
+    mb.texture = -1;
+    if (far)
+        return;
+    const glm::vec3 paint{0.92f, 0.9f, 0.82f}, pole{0.3f, 0.31f, 0.32f};
+    // Two rows of stalls back to back per 16 m (5 m stalls, 6 m aisle).
+    for (float z = lo.y + 1.0f; z + 10.0f <= hi.y - 1.0f; z += 16.0f) {
+        for (float x = lo.x + 1.0f; x <= hi.x - 1.0f; x += 2.6f)
+            mb.quadXZ(x - 0.06f, z, x + 0.06f, z + 10.0f, k + 0.03f, paint, Material::Plain);
+        mb.quadXZ(lo.x + 1.0f, z + 4.94f, hi.x - 1.0f, z + 5.06f, k + 0.03f, paint, Material::Plain);
+        const float px = (lo.x + hi.x) * 0.5f;
+        mb.cylinder({px, k, z + 5.0f}, 0.1f, 8.0f, pole, Material::Metal, 6, false, true);
+        mb.box({px - 0.9f, k + 7.8f, z + 4.8f}, {px + 0.9f, k + 8.0f, z + 5.2f}, glm::vec3(1.3f), Material::Emissive);
+    }
+}
+
+// A paved walk with granite kerbs, `w` wide, from a to b.
+void walkway(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float w, float k)
+{
+    const glm::vec2 d = glm::normalize(b - a), n(-d.y, d.x);
+    mb.texture = surfaces().sidewalk;
+    auto P = [&](glm::vec2 p) { return glm::vec3(p.x, k + 0.06f, p.y); };
+    mb.quad(P(a - n * w * 0.5f), P(a + n * w * 0.5f), P(b + n * w * 0.5f), P(b - n * w * 0.5f), glm::vec3(1.0f), Material::Concrete);
+    mb.quad(P(b - n * w * 0.5f), P(b + n * w * 0.5f), P(a + n * w * 0.5f), P(a - n * w * 0.5f), glm::vec3(1.0f), Material::Concrete);
+    mb.texture = -1;
+}
+
+// Central Station (Debtroit), after the reference board's 1913 Beaux-Arts station: an office
+// tower of 18 storeys, its ends standing forward as pavilions, its windows set back between stone
+// piers, under a deep cornice and an attic stepped back; before it the waiting hall of pale stone,
+// three great arched windows of glass and iron between paired columns; lower wings either side;
+// a park with walks and trees in front and a car park beside it.
 void centralStation(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
 {
     plaza(mb, l.min, l.max, k);
     const glm::vec2 c = (l.min + l.max) * 0.5f;
-    const glm::vec3 stone{1.38f, 1.3f, 1.14f}, brick{0.92f, 0.84f, 0.74f}, roof{0.25f, 0.26f, 0.27f};
-    // The lawn in front (south, toward the water and the avenue).
-    lawn(mb, {l.min.x + 6.0f, c.y + 34.0f}, {l.max.x - 6.0f, l.max.y - 6.0f}, k + 0.02f);
-    for (int i = 0; i < 10; ++i)
-        parkTree(mb, {l.min.x + 14.0f + float(i) * (l.max.x - l.min.x - 28.0f) / 9.0f, k, l.max.y - 12.0f}, hashOf(1913, i), far);
-    // The waiting hall: 70 x 30 m, 24 m high.
+    const glm::vec3 stone{1.32f, 1.25f, 1.1f}, brick{1.12f, 0.98f, 0.8f}, roof{0.25f, 0.26f, 0.27f}, dark{0.16f, 0.15f, 0.14f};
+    // The park in front (south): lawn quarters cut by walks, trees round it.
+    const float parkZ0 = c.y + 38.0f, parkZ1 = l.max.y - 4.0f;
+    lawn(mb, {l.min.x + 4.0f, parkZ0}, {l.max.x - 4.0f, parkZ1}, k + 0.02f);
+    walkway(mb, {c.x, parkZ0}, {c.x, parkZ1}, 6.0f, k);
+    walkway(mb, {l.min.x + 4.0f, parkZ1 - 1.5f}, {c.x, parkZ0 + 3.0f}, 3.0f, k);
+    walkway(mb, {l.max.x - 4.0f, parkZ1 - 1.5f}, {c.x, parkZ0 + 3.0f}, 3.0f, k);
+    for (int i = 0; i < 12; ++i) {
+        const float x = l.min.x + 10.0f + float(i) * (l.max.x - l.min.x - 20.0f) / 11.0f;
+        if (std::abs(x - c.x) > 6.0f)
+            parkTree(mb, {x, k, parkZ1 - 5.0f}, hashOf(1913, i), far);
+    }
+    // The car park to the west of the station, the drive and taxi rank before the hall.
+    carPark(mb, {l.min.x + 4.0f, l.min.y + 4.0f}, {c.x - 52.0f, c.y + 34.0f}, k, far);
+    mb.texture = surfaces().asphalt;
+    mb.quadXZ(c.x - 48.0f, c.y + 31.0f, c.x + 48.0f, parkZ0, k + 0.02f, glm::vec3(0.4f), Material::Asphalt);
+    mb.texture = -1;
+
+    // The waiting hall: 70 x 28 m, 24 m high, with a deep entablature and attic.
     const float hx = 35.0f, z0 = c.y + 2.0f, z1 = c.y + 30.0f;
     mb.texture = surfaces().limestone;
-    mb.box({c.x - hx, k, z0}, {c.x + hx, k + 24.0f, z1}, stone, Material::Plain);
-    mb.box({c.x - hx - 0.6f, k + 24.0f, z0 - 0.6f}, {c.x + hx + 0.6f, k + 25.6f, z1 + 0.6f}, stone * 1.04f, Material::Plain); // cornice
-    mb.box({c.x - hx + 1.0f, k + 25.6f, z0 + 1.0f}, {c.x + hx - 1.0f, k + 27.0f, z1 - 1.0f}, stone, Material::Plain);
-    // Paired columns and the three arches on the front.
+    mb.box({c.x - hx, k, z0}, {c.x + hx, k + 1.4f, z1 + 1.2f}, stone * 0.92f, Material::Plain); // plinth
+    // The hall's body stands back 1.2 m; its front wall is piers between the arch openings and
+    // spandrels over them, so the arches are real openings onto the glass.
+    mb.box({c.x - hx, k, z0}, {c.x + hx, k + 24.0f, z1 - 1.2f}, stone, Material::Plain);
+    {
+        const float zf = z1 - 1.2f;
+        const float piers[5][2] = {{-hx, -23.5f}, {-12.5f, -5.5f}, {5.5f, 12.5f}, {23.5f, hx}, {0, 0}};
+        for (int i = 0; i < 4; ++i)
+            mb.box({c.x + piers[i][0], k, zf}, {c.x + piers[i][1], k + 24.0f, z1}, stone, Material::Plain);
+        for (int i = 0; i < 3; ++i) {
+            const float x = c.x - 18.0f + float(i) * 18.0f, spring = k + 2.4f + 17.0f - 5.5f;
+            mb.box({x - 5.5f, k + 19.4f, zf}, {x + 5.5f, k + 24.0f, z1}, stone, Material::Plain); // over the crown
+            // The spandrels: stepped to follow the arch's curve.
+            for (int st = 0; st < 6; ++st) {
+                const float y0 = spring + 5.5f * float(st) / 6.0f, y1 = spring + 5.5f * float(st + 1) / 6.0f;
+                const float half = 5.5f * std::sqrt(std::max(0.0f, 1.0f - std::pow(float(st + 1) / 6.0f, 2.0f)));
+                for (const float sg : {-1.0f, 1.0f})
+                    mb.box({std::min(x + sg * half, x + sg * 5.5f), y0, zf}, {std::max(x + sg * half, x + sg * 5.5f), y1, z1}, stone, Material::Plain);
+            }
+            // The sill under each opening.
+            mb.box({x - 5.5f, k, zf}, {x + 5.5f, k + 2.4f, z1}, stone * 0.95f, Material::Plain);
+        }
+    }
+    mb.box({c.x - hx - 0.8f, k + 20.6f, z0 - 0.8f}, {c.x + hx + 0.8f, k + 22.6f, z1 + 3.2f}, stone * 1.04f, Material::Plain); // entablature
+    mb.box({c.x - hx - 1.2f, k + 22.6f, z0 - 1.2f}, {c.x + hx + 1.2f, k + 23.4f, z1 + 3.6f}, stone * 1.06f, Material::Plain); // cornice
+    mb.box({c.x - hx + 1.0f, k + 23.4f, z0 + 1.0f}, {c.x + hx - 1.0f, k + 27.0f, z1 + 0.5f}, stone, Material::Plain); // attic
+    // Paired columns on pedestals between and beside the arches, standing 2.8 m proud.
     for (int i = 0; i < 4; ++i) {
         const float x = c.x - 27.0f + float(i) * 18.0f;
-        for (const float dx : {-1.4f, 1.4f})
-            mb.cylinder({x + dx, k + 1.2f, z1 + 1.4f}, 0.75f, 19.5f, stone * 1.05f, Material::Plain, far ? 6 : 12);
-        mb.box({x - 2.6f, k, z1}, {x + 2.6f, k + 1.2f, z1 + 2.8f}, stone, Material::Plain);
+        mb.box({x - 3.0f, k, z1}, {x + 3.0f, k + 2.2f, z1 + 3.0f}, stone * 0.95f, Material::Plain);
+        for (const float dx : {-1.5f, 1.5f}) {
+            mb.cylinder({x + dx, k + 2.2f, z1 + 1.5f}, 0.78f, 17.4f, stone * 1.05f, Material::Plain, far ? 6 : 14);
+            if (!far)
+                mb.box({x + dx - 1.0f, k + 19.6f, z1 + 0.5f}, {x + dx + 1.0f, k + 20.6f, z1 + 2.5f}, stone * 1.08f, Material::Plain); // capital
+        }
     }
-    mb.box({c.x - hx, k + 20.7f, z1}, {c.x + hx, k + 22.4f, z1 + 2.8f}, stone, Material::Plain); // entablature
     mb.texture = -1;
-    for (int i = 0; i < 3; ++i)
-        archWindow(mb, {c.x - 18.0f + float(i) * 18.0f, z1}, {0.0f, 1.0f}, k + 3.0f, 11.0f, 16.5f, far ? 4 : 10);
-    // The doors under the arches.
-    for (int i = 0; i < 3; ++i)
-        mb.box({c.x - 18.0f + float(i) * 18.0f - 2.5f, k, z1 - 0.1f}, {c.x - 18.0f + float(i) * 18.0f + 2.5f, k + 3.0f, z1 + 0.15f},
-               {0.12f, 0.1f, 0.08f}, Material::Plain);
+    // The three arches: recessed 1.2 m into the wall, glass in an iron grid.
+    for (int i = 0; i < 3; ++i) {
+        const float x = c.x - 18.0f + float(i) * 18.0f;
+        archWindow(mb, {x, z1 - 1.2f}, {0.0f, 1.0f}, k + 2.4f, 11.0f, 17.0f, far ? 4 : 12);
+        if (!far) {
+            // Mullions and transoms of iron over the glass.
+            for (float u = -4.4f; u <= 4.41f; u += 2.2f) {
+                const float r = 5.5f, top = k + 2.4f + 17.0f - r + std::sqrt(std::max(0.0f, r * r - u * u));
+                mb.box({x + u - 0.07f, k + 2.4f, z1 - 1.12f}, {x + u + 0.07f, top, z1 - 1.0f}, dark, Material::Metal);
+            }
+            for (float y = k + 5.4f; y < k + 2.4f + 17.0f - 5.5f; y += 3.0f)
+                mb.box({x - 5.5f, y - 0.07f, z1 - 1.12f}, {x + 5.5f, y + 0.07f, z1 - 1.0f}, dark, Material::Metal);
+            mb.box({x - 5.5f, k + 13.9f - 0.12f, z1 - 1.12f}, {x + 5.5f, k + 13.9f + 0.12f, z1 - 0.98f}, dark, Material::Metal); // springing bar
+            // The doors under it, bronze, and a lamp each side.
+            mb.box({x - 3.0f, k + 0.0f, z1 - 0.9f}, {x + 3.0f, k + 4.2f, z1 - 0.8f}, {0.28f, 0.2f, 0.12f}, Material::Metal);
+            for (const float s : {-4.6f, 4.6f})
+                mb.ellipsoid({x + s, k + 4.6f, z1 + 0.3f}, {0.35f, 0.5f, 0.35f}, glm::vec3(1.6f, 1.45f, 1.1f), Material::Emissive, 8, 6);
+        }
+    }
     // Side arches along the hall's ends.
     for (const float s : {-1.0f, 1.0f})
         for (int i = 0; i < 2; ++i)
             archWindow(mb, {c.x + s * hx, z0 + 8.0f + float(i) * 12.0f}, {s, 0.0f}, k + 5.0f, 6.0f, 12.0f, far ? 4 : 8);
-    // The office tower behind: 18 storeys (~70 m), 72 x 20 m, brick over a stone base.
-    const float tz0 = c.y - 26.0f, tz1 = c.y + 2.0f;
+    // The wings either side: four storeys of brick over a stone ground floor.
+    for (const float s : {-1.0f, 1.0f}) {
+        const float xa = c.x + s * hx, xb = c.x + s * (hx + 16.0f);
+        mb.texture = surfaces().limestone;
+        mb.box({std::min(xa, xb), k, z0 - 4.0f}, {std::max(xa, xb), k + 5.0f, z1 - 4.0f}, stone, Material::Facade);
+        mb.texture = surfaces().limestone;
+        mb.box({std::min(xa, xb), k + 5.0f, z0 - 4.0f}, {std::max(xa, xb), k + 17.0f, z1 - 4.0f}, brick, Material::Facade);
+        mb.texture = surfaces().limestone;
+        mb.box({std::min(xa, xb) - 0.6f, k + 17.0f, z0 - 4.6f}, {std::max(xa, xb) + 0.6f, k + 18.2f, z1 - 3.4f}, stone * 1.04f, Material::Plain);
+    }
+    // The office tower behind: 18 storeys, 76 x 22 m; its end bays stand 1.5 m forward.
+    const float tz0 = c.y - 24.0f, tz1 = c.y + 2.0f, tx = 38.0f;
     mb.texture = surfaces().limestone;
-    mb.box({c.x - 36.0f, k, tz0}, {c.x + 36.0f, k + 12.0f, tz1}, stone, Material::Facade);
-    mb.texture = surfaces().brickYellow;
-    mb.box({c.x - 36.0f, k + 12.0f, tz0}, {c.x + 36.0f, k + 62.0f, tz1}, brick, Material::Facade);
+    mb.box({c.x - tx, k, tz0}, {c.x + tx, k + 12.0f, tz1}, stone, Material::Facade);
     mb.texture = surfaces().limestone;
-    mb.box({c.x - 36.0f, k + 62.0f, tz0}, {c.x + 36.0f, k + 68.0f, tz1}, stone, Material::Facade);
-    mb.box({c.x - 37.2f, k + 68.0f, tz0 - 1.2f}, {c.x + 37.2f, k + 69.6f, tz1 + 1.2f}, stone * 1.04f, Material::Plain);
+    mb.box({c.x - tx + 1.0f, k + 12.0f, tz0 + 1.0f}, {c.x + tx - 1.0f, k + 60.0f, tz1 - 1.0f}, brick, Material::Facade); // (recessed)
+    for (const float s : {-1.0f, 1.0f}) // the end pavilions
+        mb.box({std::min(c.x + s * tx, c.x + s * (tx - 11.0f)) - 0.5f, k + 12.0f, tz0 - 0.5f},
+               {std::max(c.x + s * tx, c.x + s * (tx - 11.0f)) + 0.5f, k + 60.0f, tz1 + 0.5f}, brick * 1.02f, Material::Facade);
+    // Stone piers between the window bays, standing proud of the recessed brick.
+    mb.texture = surfaces().limestone;
+    if (!far)
+        for (float x = c.x - tx + 11.0f; x <= c.x + tx - 11.0f + 0.01f; x += 4.5f)
+            for (const float z : {tz0 + 1.0f, tz1 - 1.0f}) {
+                const float out = z < c.y - 10.0f ? -0.6f : 0.6f;
+                mb.box({x - 0.45f, k + 12.0f, std::min(z, z + out)}, {x + 0.45f, k + 60.0f, std::max(z, z + out)}, stone * 0.98f, Material::Plain);
+            }
+    // Bands at the 4th and 16th floors, the deep cornice, then the attic stepped back.
+    for (const float y : {k + 12.0f, k + 52.0f})
+        mb.box({c.x - tx - 0.8f, y, tz0 - 0.8f}, {c.x + tx + 0.8f, y + 0.9f, tz1 + 0.8f}, stone * 1.04f, Material::Plain);
+    mb.box({c.x - tx, k + 60.0f, tz0}, {c.x + tx, k + 64.0f, tz1}, stone, Material::Facade);
+    mb.box({c.x - tx - 0.6f, k + 62.6f, tz0 - 0.6f}, {c.x + tx + 0.6f, k + 63.4f, tz1 + 0.6f}, stone * 1.02f, Material::Plain); // dentil band
+    mb.box({c.x - tx - 1.6f, k + 63.4f, tz0 - 1.6f}, {c.x + tx + 1.6f, k + 65.8f, tz1 + 1.6f}, stone * 1.06f, Material::Plain);
+    mb.box({c.x - tx + 3.0f, k + 65.8f, tz0 + 3.0f}, {c.x + tx - 3.0f, k + 69.0f, tz1 - 3.0f}, stone, Material::Facade);
+    mb.box({c.x - tx + 2.6f, k + 69.0f, tz0 + 2.6f}, {c.x + tx - 2.6f, k + 69.6f, tz1 - 2.6f}, stone * 1.04f, Material::Plain);
     mb.texture = surfaces().roofGravel;
-    mb.box({c.x - 35.5f, k + 69.6f, tz0 + 0.5f}, {c.x + 35.5f, k + 70.2f, tz1 - 0.5f}, roof, Material::Plain);
+    mb.box({c.x - tx + 3.2f, k + 69.6f, tz0 + 3.2f}, {c.x + tx - 3.2f, k + 70.0f, tz1 - 3.2f}, roof, Material::Plain);
     // A train shed behind it, low and long, over the platforms.
     mb.texture = surfaces().metal;
     for (int i = 0; i < 4; ++i) {
@@ -1213,6 +1332,8 @@ void centralStation(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool f
 // The Market Sheds (Debtroit), after the reference board's open-air market of 1891 onward: rows
 // of long open sheds on steel posts under pitched roofs, each gable end painted its own colour
 // with its number, market stalls under them and a brick market hall along the street.
+const glm::vec3 kPalletish{0.5f, 0.38f, 0.25f};
+
 void marketSheds(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
 {
     plaza(mb, l.min, l.max, k);
@@ -1252,6 +1373,39 @@ void marketSheds(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
             mb.box({xa - 1.2f, eave - 1.6f, z - 0.15f}, {xb + 1.2f, eave - 0.4f, z + 0.15f}, paint, Material::Plain);
         }
     }
+    // Car parks either side of the sheds, trees between them and the sheds.
+    {
+        const float xa = x0 - 4.0f, xb = x0 + float(sheds) * (wide + gap) - gap + 4.0f;
+        const float pz0 = l.min.y + 26.0f, pz1 = l.max.y - 4.0f;
+        if (xa - (l.min.x + 4.0f) > 12.0f)
+            carPark(mb, {l.min.x + 4.0f, pz0}, {xa - 3.0f, pz1}, k, far);
+        if ((l.max.x - 4.0f) - xb > 12.0f)
+            carPark(mb, {xb + 3.0f, pz0}, {l.max.x - 4.0f, pz1}, k, far);
+        for (float z = pz0 + 4.0f; z < pz1; z += 11.0f)
+            for (const float x : {xa - 1.5f, xb + 1.5f})
+                parkTree(mb, {x, k, z}, hashOf(1891, int(x), int(z)), far);
+    }
+    // Pop-up stalls under striped tents in the aisles between the sheds.
+    if (!far)
+        for (int s = 0; s + 1 < sheds; ++s) {
+            const float xm = x0 + float(s) * (wide + gap) + wide + gap * 0.5f;
+            for (float z = c.y - len * 0.5f + 14.0f; z < c.y + len * 0.5f; z += 9.0f) {
+                const glm::vec3 col = canvas[hashOf(1892, s, int(z)) % 3];
+                for (const float side : {-1.0f, 1.0f}) {
+                    const float cx = xm + side * 4.0f;
+                    for (const float dx : {-1.4f, 1.4f})
+                        for (const float dz : {-1.4f, 1.4f})
+                            mb.box({cx + dx - 0.04f, k, z + dz - 0.04f}, {cx + dx + 0.04f, k + 2.2f, z + dz + 0.04f}, steel, Material::Metal);
+                    const glm::vec3 top{cx, k + 3.0f, z};
+                    const glm::vec3 q[4] = {{cx - 1.6f, k + 2.2f, z - 1.6f}, {cx + 1.6f, k + 2.2f, z - 1.6f}, {cx + 1.6f, k + 2.2f, z + 1.6f}, {cx - 1.6f, k + 2.2f, z + 1.6f}};
+                    for (int e = 0; e < 4; ++e) {
+                        mb.triangle(q[e], top, q[(e + 1) % 4], col * ((e & 1) ? 1.0f : 0.85f), Material::Plain);
+                        mb.triangle(q[e], q[(e + 1) % 4], top, col * 0.7f, Material::Plain);
+                    }
+                    mb.box({cx - 1.2f, k, z - 0.5f}, {cx + 1.2f, k + 0.9f, z + 0.5f}, kPalletish, Material::Plain); // the table
+                }
+            }
+        }
     // The old market hall of brick along the north street.
     mb.texture = surfaces().brickRed;
     mb.box({c.x - 40.0f, k, l.min.y + 4.0f}, {c.x + 40.0f, k + 9.0f, l.min.y + 22.0f}, {1.0f, 0.78f, 0.62f}, Material::Facade);
@@ -1409,6 +1563,61 @@ void domeStadium(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
     mb.texture = surfaces().limestone;
     mb.box({c.x - hx - 0.5f, k + 31.0f, c.y - hz + 3.5f}, {c.x - hx + 26.5f, k + 32.4f, c.y + hz - 3.5f}, {1.3f, 1.24f, 1.1f}, Material::Plain);
     mb.texture = -1;
+    // Ribs over the barrel every 12 m, and the steel trusses showing at the barrel's ends.
+    const glm::vec3 rib{0.62f, 0.64f, 0.66f};
+    for (float z = c.y - hz + 6.0f; z <= c.y + hz - 5.9f; z += 12.0f)
+        for (int i = 0; i < segs; ++i) {
+            const float u0 = float(i) / float(segs), u1 = float(i + 1) / float(segs);
+            const float x0 = c.x - hx + 26.0f + u0 * (hx * 2.0f - 26.0f), x1 = c.x - hx + 26.0f + u1 * (hx * 2.0f - 26.0f);
+            const float y0 = k + wall + 16.0f * std::sin(u0 * 3.14159f), y1 = k + wall + 16.0f * std::sin(u1 * 3.14159f);
+            mb.quad({x0, y0 + 0.5f, z - 0.4f}, {x0, y0 + 0.5f, z + 0.4f}, {x1, y1 + 0.5f, z + 0.4f}, {x1, y1 + 0.5f, z - 0.4f}, rib, Material::Metal);
+            mb.quad({x0, y0, z - 0.4f}, {x0, y0 + 0.5f, z - 0.4f}, {x1, y1 + 0.5f, z - 0.4f}, {x1, y1, z - 0.4f}, rib * 0.8f, Material::Metal);
+            mb.quad({x1, y1, z + 0.4f}, {x1, y1 + 0.5f, z + 0.4f}, {x0, y0 + 0.5f, z + 0.4f}, {x0, y0, z + 0.4f}, rib * 0.8f, Material::Metal);
+        }
+    if (!far)
+        for (const float s : {-1.0f, 1.0f}) {
+            // Diagonal truss members across each gable, a hand's width proud of it.
+            const float z = c.y + s * (hz + 1.3f);
+            const float span = hx * 2.0f - 26.0f;
+            for (int i = 0; i < 10; ++i) {
+                const float u0 = float(i) / 10.0f, u1 = float(i + 1) / 10.0f;
+                const float xa = c.x - hx + 26.0f + u0 * span, xb = c.x - hx + 26.0f + u1 * span;
+                const float ya = k + wall + 16.0f * std::sin(u0 * 3.14159f), yb = k + wall + 16.0f * std::sin(u1 * 3.14159f);
+                const float lo = k + wall - 1.0f;
+                mb.box({xa - 0.2f, lo, z - 0.2f}, {xa + 0.2f, ya, z + 0.2f}, rib * 0.7f, Material::Metal);
+                const glm::vec3 a{xa, (i & 1) ? lo : ya, z}, e{xb, (i & 1) ? yb : lo, z};
+                const glm::vec3 d = glm::normalize(e - a), side = glm::normalize(glm::cross(d, glm::vec3(0, 0, 1))) * 0.18f;
+                mb.quad(a - side, e - side, e + side, a + side, rib * 0.7f, Material::Metal);
+                mb.quad(a + side, e + side, e - side, a - side, rib * 0.7f, Material::Metal);
+            }
+        }
+    // Entrances: a glass pavilion under a canopy at the middle of each end and on the east side,
+    // with a lit name band over it.
+    const glm::vec3 band{1.6f, 1.3f, 0.6f};
+    for (const float s : {-1.0f, 1.0f}) {
+        const float z = c.y + s * hz;
+        mb.box({c.x - 16.0f, k, std::min(z, z + s * 8.0f)}, {c.x + 16.0f, k + 7.0f, std::max(z, z + s * 8.0f)}, glass, Material::Glass);
+        mb.box({c.x - 19.0f, k + 7.0f, std::min(z, z + s * 11.0f)}, {c.x + 19.0f, k + 7.8f, std::max(z, z + s * 11.0f)}, silver, Material::Metal);
+        mb.box({c.x - 14.0f, k + 9.0f, std::min(z + s * 0.1f, z + s * 0.4f)}, {c.x + 14.0f, k + 11.5f, std::max(z + s * 0.1f, z + s * 0.4f)}, band,
+               Material::Emissive);
+    }
+    mb.box({c.x + hx, k, c.y - 14.0f}, {c.x + hx + 8.0f, k + 7.0f, c.y + 14.0f}, glass, Material::Glass);
+    mb.box({c.x + hx, k + 7.0f, c.y - 17.0f}, {c.x + hx + 11.0f, k + 7.8f, c.y + 17.0f}, silver, Material::Metal);
+    mb.box({c.x + hx + 0.1f, k + 9.0f, c.y - 12.0f}, {c.x + hx + 0.4f, k + 11.5f, c.y + 12.0f}, band, Material::Emissive);
+    // The warehouse's windows and its old painted name band (letters left off), its loading doors.
+    mb.box({c.x - hx - 0.15f, k + 26.0f, c.y - 50.0f}, {c.x - hx, k + 28.5f, c.y + 50.0f}, {0.92f, 0.88f, 0.78f}, Material::Plain);
+    if (!far)
+        for (float z = c.y - hz + 14.0f; z < c.y + hz - 12.0f; z += 14.0f)
+            mb.box({c.x - hx - 0.12f, k, z}, {c.x - hx, k + 4.5f, z + 5.0f}, {0.24f, 0.26f, 0.27f}, Material::Metal);
+    // Car parks at the north and south of the lot, trees along their edges.
+    const float gapN = (c.y - hz - 11.0f) - (l.min.y + 4.0f), gapS = (l.max.y - 4.0f) - (c.y + hz + 11.0f);
+    if (gapN > 12.0f)
+        carPark(mb, {l.min.x + 4.0f, l.min.y + 4.0f}, {c.x - 22.0f, c.y - hz - 11.0f}, k, far);
+    if (gapS > 12.0f)
+        carPark(mb, {l.min.x + 4.0f, c.y + hz + 11.0f}, {c.x - 22.0f, l.max.y - 4.0f}, k, far);
+    for (int i = 0; i < 8; ++i)
+        for (const float z : {l.min.y + 3.0f, l.max.y - 3.0f})
+            parkTree(mb, {c.x + 26.0f + float(i) * (l.max.x - 6.0f - c.x - 26.0f) / 7.0f, k, z}, hashOf(2002, i, int(z)), far);
 }
 
 void harborCenter(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)

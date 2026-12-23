@@ -63,8 +63,11 @@ aircraft have somewhere to go:
   Ballpark** and the covered **Harbor Dome**, an old brick warehouse kept in its side. Round
   downtown runs **the Loop**, a one-way elevated line on a concrete guideway over the streets
   (about 2.6 km, the longest rectangle of open streets round the core; glass-walled stations now
-  and then; `World::layDebtroitLoop`, drawn by `guidewayStrip` in `GroundMeshes.cpp`). Its cars
-  come with the trains (S7).
+  and then; `World::layDebtroitLoop`, drawn by `guidewayStrip` in `GroundMeshes.cpp`). Its columns
+  stand in the parking lane, so nobody parks under it and the sidewalks stay clear; a station every
+  fourth block, a two-car train waiting at each until the trains run (S7). Where an avenue takes a
+  lot, what's left becomes a little lawn with trees or a car park, and half of Debtroit's empty
+  works yards have gone back to meadow, with brick heaps and a chain-link fence (`vacantLot`).
 
 Each has its own **towns** (seven in Misery, eight in Mittengan; Debtroit comes later and has land
 kept clear for it) and its own **counties** (five in Misery, with Riverfront County round St. Lose;

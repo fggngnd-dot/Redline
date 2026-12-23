@@ -1704,8 +1704,13 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             coast::coastHouse(mb, b, lot, k, far);
         else if (lot.house)
             house(mb, lot, k, far);
-        else if (isYardLot(b, lot))
-            industrialYard(mb, b, lot, k, far, g_buildingCollision);
+        else if (isYardLot(b, lot)) {
+            // In Debtroit half the empty works lots have gone back to meadow.
+            if (s.state == states::State::Mittengan && hashOf(lot.seed, 0x7a92) % 2 == 0)
+                vacantLot(mb, lot, k, far, g_buildingCollision);
+            else
+                industrialYard(mb, b, lot, k, far, g_buildingCollision);
+        }
         else
             building(mb, lot, b, k, b.density, far);
     }
