@@ -106,7 +106,15 @@ def mouth(name, P):
     if name == "mouth-compression":
         d = lip_line(x) - P[:, 1]; return (lips * np.clip(d, -8, 8) * 0.17)[:, None] * [0, 1, 0] + (lips * out)[:, None] * [0, 0, -1.7]
     if name == "mouth-pursing":
-        D = both(P, lambda q: pull(q, (27, -64, 88), (15, 13, 20), (-6.5, 0, 3.5))); D[:, 2] += 3.4 * lips * out; return D
+        # oo, w: the ring of muscle draws in. The whole mouth narrows (not just its corners), the lips roll out and stand
+        # forward, and what gap there is gathers into a small round hole in the middle.
+        d = P[:, 1] - lip_line(x); wide = np.exp(-(((P[:, 1] + 64.5) / 15) ** 2)) * smooth(54 - x, 0, 30) * smooth(P[:, 2], 62, 80)
+        D = np.zeros_like(P); D[:, 0] = -np.sign(P[:, 0]) * wide * 9.0 * smooth(x, 0, 30) * np.where(x > 27, np.clip(1.6 - x / 45, 0, 1), 1)
+        near = np.exp(-(x / 17) ** 2); D[:, 2] = wide * (2.2 + 4.2 * near * smooth(P[:, 2], 72, 88))
+        lip = np.exp(-(d / 9) ** 2) * smooth(P[:, 2], 72, 80); side = np.sign(d)
+        D[:, 1] += side * lip * (np.where(d < 0, 0.1, 1.4) * np.clip(1 - (x / 15) ** 2, 0, 1) ** 0.6 - 0.8 * smooth(x, 12, 18) * smooth(27 - x, 0, 5) + 0.9 * near * smooth(np.abs(d), 1.5, 7))
+        D[:, 1] -= 0.75 * lip * (lip_line(x) - lip_line(10.0)) * smooth(16 - x, 0, 8)                 # the bow of the lips straightens out
+        return D
     if name == "mouth-lip-tuck":                                                             # f, v: the lower lip rolls in under the upper teeth, the upper lip lifts off them
         return (lips * corner * J)[:, None] * [0, 2.6, -4.6] + (lips * corner * (1 - J))[:, None] * [0, 1.9, 0.5]
     if name.startswith("mouth-tongue"): return np.zeros_like(P)                               # nothing of it shows on the skin: see inner()
