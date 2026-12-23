@@ -84,6 +84,7 @@ public:
     // The title backdrop is on screen: film it with titleScene() instead of the game camera.
     bool showsTitle() const { return !m_inGame || m_screen == Screen::Intro; }
     const TitleScene& titleScene() const { return *m_title; }
+    TitleScene& titleScene() { return *m_title; }
 
     // Settings were changed: apply them (all at once; cheap ones every time).
     bool takeSettingsChanged();

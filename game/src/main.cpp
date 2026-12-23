@@ -125,6 +125,8 @@
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "WorldMeshes.h"
+#include "WorldStreaming.h"
+#include "redline/StreamRequests.h"
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "HolidayDecor.h"
@@ -608,6 +610,8 @@ bool writeRadioDemo(const std::string& path)
 //   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
 //   --choose N                 answer mission choices with option N (0: wait at the choice, for screenshots)
 //   --skip-menu                straight into the game (test runs with --frames, --pause-at, --camera... skip it anyway)
+//   --title-at SECONDS         with --menu title/main: the title montage from that moment (0 to ~91 s)
+//   --srl-out FILE             write the title montage's streaming request list (.srl; tools/srl/draw_srl.py draws it)
 //   --menu SCREEN              screenshots of the front end: intro, title, main, settings, pause, credits, dev
 //   --settings-tab N           with --menu settings: which tab (0 display .. 6 accessibility)
 //   --menu-row N               with --menu: move the selection down N rows
@@ -736,6 +740,8 @@ struct Options {
     float settle = 0.0f; // --settle S: seconds simulated before the fourth frame
     long warmup = 0;
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
+    std::string srlOut;                // --srl-out FILE: the title montage's streaming request list
+    float titleAt = -1.0f;             // --title-at SECONDS: the title montage from there
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
@@ -1842,6 +1848,10 @@ Options parseOptions(int argc, char** argv)
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--skip-menu")) {
             o.skipMenu = true;
+        } else if (!std::strcmp(argv[i], "--title-at") && i + 1 < argc) {
+            o.titleAt = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--srl-out") && i + 1 < argc) {
+            o.srlOut = argv[++i];
         } else if (!std::strcmp(argv[i], "--menu") && i + 1 < argc) {
             o.menu = argv[++i];
         } else if (!std::strcmp(argv[i], "--settings-tab") && i + 1 < argc) {
@@ -2015,7 +2025,7 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 }
 
 // How far the streamed chunks reach (their simple far layer). The horizon mesh takes over beyond.
-constexpr float kFarDetailRange = 2000.0f;
+constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
@@ -2023,25 +2033,7 @@ constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the li
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
 
-redline::StreamerSettings streamerSettings(const sandbox::World& w)
-{
-    redline::StreamerSettings s;
-    s.chunkSize = w.chunkSize();
-    s.origin = w.origin();
-    s.minChunk = {0, 0};
-    s.maxChunk = {w.settings().chunksPerSide - 1, w.settings().chunksPerSide - 1};
-    // Full detail up close (World detail setting, 110-260 m), then the streets with simple
-    // buildings, then simple shapes; the horizon mesh beyond.
-    s.lodRanges = {200.0f, 450.0f, kFarDetailRange};
-    s.extraLayerRanges = {150.0f};   // shop interiors
-    // Close up, each chunk in 4 x 4 pieces (39 m, half a block) and 2 x 2 a few blocks
-    // off, so what's off screen or behind buildings is skipped in smaller bits.
-    s.layerSplit = {4, 2, 1, 4};
-    s.lodFadeBand = 30.0f; // cross-fade over the last 30 m of each level's range
-    s.unloadMargin = 80.0f;
-    s.uploadBudgetMs = 2.0f;
-    return s;
-}
+redline::StreamerSettings streamerSettings(const sandbox::World& w) { return sandbox::worldStreamerSettings(w); }
 
 // The catalogue's trailer for a pick (0 dry van, 1 tanker, 2 flatbed).
 int semiTrailerModel(int pick)
@@ -3443,7 +3435,15 @@ int run(int argc, char** argv, bool timeTravel)
         float time = 0.0f;
         std::vector<float> frames;
     } bench;
-    sandbox::ui::TitleScene benchPath(*world.world);
+    sandbox::ui::TitleScene benchPath(*world.world, true);
+    // The title montage's streaming request list and its player (see the title block in the loop).
+    struct TitleList {
+        const sandbox::ui::TitleScene* scene = nullptr;
+        redline::srl::Sequence sequence;
+        redline::srl::Player player;
+        bool firstReady = false, saved = false;
+        float fov = 70.0f;
+    } titleList;
     int devTrailerPick = 0;
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
@@ -5328,6 +5328,8 @@ int run(int argc, char** argv, bool timeTravel)
     if (!opt.menu.empty()) {
         // Screenshots of the front end.
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
+        if (opt.titleAt >= 0.0f)
+            frontEnd.titleScene().seek(opt.titleAt);
     }
 
     // Frames slower than this are logged with their CPU breakdown and any
@@ -5418,12 +5420,49 @@ int run(int argc, char** argv, bool timeTravel)
             applySettings();
         const bool titleShot = frontEnd.showsTitle();
         if (titleShot) {
-            // The title backdrop: the live city filmed by the title camera.
-            camera.position = frontEnd.titleScene().position();
-            camera.lookAt(frontEnd.titleScene().target());
-            if (frontEnd.titleScene().cut())
+            // The title backdrop: the live world filmed as a montage that cuts all
+            // over Kaskaw. Its streaming request list (redline/StreamRequests.h)
+            // loads each place before its cut: no waiting at the cuts.
+            sandbox::ui::TitleScene& title = frontEnd.titleScene();
+            if (titleList.scene != &title) {
+                titleList.scene = &title;
+                titleList.sequence = title.sequence();
+                redline::srl::derive(titleList.sequence, streamer);
+                titleList.player.start(&titleList.sequence);
+                char msg[200];
+                std::snprintf(msg, sizeof msg, "Title montage: %zu shots over %.0f s, %zu chunk layers, longest cut %.1f km",
+                              titleList.sequence.shots.size(), double(titleList.sequence.length()), titleList.sequence.distinctLayers(),
+                              double(titleList.sequence.longestCut() / 1000.0f));
+                redline::log::info(msg);
+                if (!opt.srlOut.empty()) {
+                    if (redline::srl::saveFile(opt.srlOut, titleList.sequence))
+                        redline::log::info("Title montage's streaming request list written to " + opt.srlOut);
+                    else
+                        redline::log::warn("Couldn't write " + opt.srlOut);
+                }
+            }
+            if (title.wrapped())
+                titleList.player.start(&titleList.sequence);
+            if (!titleList.saved)
+                titleList.saved = true, titleList.fov = camera.fovY;
+            camera.position = title.position();
+            camera.lookAt(title.target());
+            if (title.fovY() > 0.0f)
+                camera.fovY = title.fovY();
+            streamer.groundLevel = title.groundLevel();
+            titleList.player.update(streamer, title.clock());
+            // A card whose place still isn't in waits a moment (up to 3 s).
+            title.setHold(titleList.player.hold(streamer, title.clock(), float(dt)));
+            // The very first shot (the game just started): load it before showing anything.
+            if (!titleList.firstReady) {
+                titleList.firstReady = true;
                 streamer.preload(camera.position, 450.0f);
+            }
         } else if (wasTitle) {
+            titleList.player.stop(streamer);
+            if (titleList.saved)
+                camera.fovY = titleList.fov, titleList.saved = false;
+            streamer.groundLevel = 0.0f;
             streamer.preload(flying ? camera.position : sim.player().focus(), 400.0f);
             faceCameraBehindPlayer();
         }
@@ -5708,7 +5747,8 @@ int run(int argc, char** argv, bool timeTravel)
         if (!tt && window.wasKeyPressed(redline::Key::F3)) {
             world = makeWorld(town, ++seed);
             frontEnd.setWorld(*world.world);
-            benchPath = sandbox::ui::TitleScene(*world.world);
+            benchPath = sandbox::ui::TitleScene(*world.world, true);
+            titleList.scene = nullptr; // a new world: the montage's list is made again
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             neonSigns.removeChunk(kStreetNeon);
@@ -8134,6 +8174,8 @@ int run(int argc, char** argv, bool timeTravel)
                     ground = feet.y;
                 if (sandbox::buildings::upInBuilding(*world.world, viewPos))
                     ground = std::max(ground, viewPos.y - 2.0f);
+                if (titleShot)
+                    ground = frontEnd.titleScene().groundLevel(); // a shot from a mountain top: the valley below
                 streamer.groundLevel = ground;
             }
             // Last frame's video memory numbers (Direct3D 12; unknown on OpenGL).
