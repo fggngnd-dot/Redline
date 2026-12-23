@@ -1193,6 +1193,76 @@ int main()
             check(occ.inWorld() <= int(occ.present().size()), "people who went out are out of the room", occ.inWorld());
             occ.clear(peds);
             check(occ.inWorld() == 0, "clear takes everyone out", occ.inWorld());
+            // Sitting at home of an evening and on a tavern's stools: legs a real person could
+            // have (the seated legs are placed by code, PedestrianSystem::seatedLegs): knees bent
+            // between straight and fully folded, the foot at a real angle to the shin, ankles off
+            // the floor, and a stool-sitter's feet up on its footring rather than dangling to the floor.
+            {
+                using namespace redline::physics;
+                int seated = 0, bad = 0, stools = 0;
+                float worstKnee = 180.0f, worstAnkle = 90.0f, lowest = 1.0f;
+                auto deg = [](glm::vec3 a, glm::vec3 b) {
+                    return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f)));
+                };
+                glm::vec3 barAt{0.0f};
+                for (int n = 0; n < 900 && barAt == glm::vec3(0.0f); ++n) {
+                    PlacedPlan pp;
+                    if (!interiors::InteriorSystem::find(*simWorld, n, pp))
+                        continue;
+                    for (size_t u = 0; u < pp.plan.units.size(); ++u)
+                        if (pp.plan.units[u].kind == interiors::UnitKind::Shop &&
+                            interiors::businessFor(pp.plan, int(u)) == interiors::Business::Tavern) {
+                            float yw = 0.0f;
+                            barAt = interiors::InteriorSystem::entry(pp, 0, yw);
+                            break;
+                        }
+                }
+                const std::pair<glm::vec3, double> visits[] = {{homeAt, 24.0 + 20.5}, {barAt, 48.0 + 21.0}};
+                for (const auto& [where, clock] : visits) {
+                    at(where, clock);
+                    occ.sync(peds);
+                    sim.spawnPlayer(where + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+                    for (int i = 0; i < 40; ++i) {
+                        sim.update(SimInput{}, Simulation::kStep);
+                        occ.refresh(sys, L, where);
+                        occ.sync(peds);
+                    }
+                    for (const auto& q : occ.present()) {
+                        const uint32_t id = occ.pedestrianOf(q.id);
+                        for (const auto& p : peds.people()) {
+                            if (p->id != id || p->seatHeight < 0.3f || p->state != Pedestrian::State::Idle)
+                                continue;
+                            ++seated;
+                            const bool stool = p->seatHeight > 0.65f;
+                            stools += stool;
+                            bool wrong = false;
+                            for (int sd = 0; sd < 2; ++sd) {
+                                const int th = sd ? ThighR : ThighL, sh = sd ? ShinR : ShinL, ft = sd ? FootR : FootL;
+                                const glm::vec3 hip = p->bones[size_t(th)].position, knee = p->bones[size_t(sh)].position,
+                                                ankle = p->bones[size_t(ft)].position;
+                                const glm::vec3 toe = p->bones[size_t(ft)].rotation * humanoidBone(ft).boneDirection;
+                                const float k = deg(hip - knee, ankle - knee), an = deg(knee - ankle, toe);
+                                const float up = ankle.y - p->position.y;
+                                worstKnee = std::min(worstKnee, k);
+                                worstAnkle = std::abs(an - 90.0f) > std::abs(worstAnkle - 90.0f) ? an : worstAnkle;
+                                lowest = std::min(lowest, up);
+                                wrong |= k < 45.0f || k > 178.0f || an < 55.0f || an > 125.0f || up < 0.03f;
+                                wrong |= stool && up < 0.2f; // on a stool the feet go on the ring
+                                wrong |= knee.y < p->position.y + 0.15f;
+                            }
+                            bad += wrong;
+                            if (wrong && std::getenv("HANDBUILT_DEBUG"))
+                                std::printf("    wrong legs: seat %.2f m at %.1f %.1f %.1f\n", p->seatHeight, p->position.x, p->position.y, p->position.z);
+                        }
+                    }
+                    occ.clear(peds);
+                }
+                std::printf("  %d sitting (%d on stools); tightest knee %.0f deg, worst ankle %.0f deg, lowest ankle %.2f m up\n", seated,
+                            stools, worstKnee, worstAnkle, lowest);
+                check(seated >= 3 && bad == 0,
+                      "everyone sitting at home or at the bar has real legs: knees and ankles bend as far as real ones, feet on the floor or the stool's ring (wrong)",
+                      bad);
+            }
             Simulation::deterministic = false;
         }
     }
