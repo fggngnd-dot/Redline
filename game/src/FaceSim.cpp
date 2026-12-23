@@ -87,16 +87,16 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
             if (r < 0.24f) { // m, b, p: the lips meet
                 add("mouth-compression", loud * 0.25f);
             } else if (r < 0.50f) { // ah
-                add("mouth-open", loud * 0.42f);
+                add("mouth-open", loud * 0.58f);
             } else if (r < 0.68f) { // ee, s: narrow and wide
-                add("mouth-open", loud * 0.10f);
+                add("mouth-open", loud * 0.17f);
                 add("mouth-retraction", loud * 0.28f);
                 add("mouth-elevation", loud * 0.30f);
             } else if (r < 0.86f) { // oh, oo: round
-                add("mouth-open", loud * 0.22f);
+                add("mouth-open", loud * 0.32f);
                 add("mouth-pursing", loud * 0.55f);
             } else { // f, v, t: barely parted
-                add("mouth-part-later", loud * 0.18f);
+                add("mouth-part-later", loud * 0.26f);
             }
         }
         both("eyebrows-left-up", "eyebrows-right-up", in.talk * 0.45f * std::max(0.0f, drift(s.seed, 12, s.time * 1.6f) - 0.55f) * 2.0f); // stress on a word

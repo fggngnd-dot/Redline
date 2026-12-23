@@ -1157,8 +1157,9 @@ LitVSOut LitVS(VSIn i)
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
         float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, i.uv.y));
         float pick = frac(sin(dot(i.col.rgb, float3(127.1, 311.7, 74.7))) * 43758.5453);
-        // Stubble and brow hairs (uv.x under 0.35) leave far views to the skin's own paint: a few left over would read as specks.
-        if (abs(i.uv.x) < 0.35) cover *= smoothstep(700.0, 1700.0, pxPerM);
+        // Stubble (uv.x under 0.32) leaves far views to the skin's own paint: a few left over would read as specks.
+        // Brow hairs (just wider) stay, or his eyebrows vanish from two metres off.
+        if (abs(i.uv.x) < 0.32) cover *= smoothstep(700.0, 1700.0, pxPerM);
         if (pick > cover * 1.6) drawn = 0.0;
         o.rel += W * (sign(i.uv.x) * drawn);
         uvOut.x = sign(i.uv.x); // -1..1 across, whatever the width
@@ -3373,7 +3374,8 @@ float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, fl
     float thick = lerp(0.004, 0.02, nearK);
     // ...and only something within a few centimetres of the ray blocks it up close:
     // hair or a hand well in front of a neck on screen isn't between it and the sun.
-    float maxThick = lerp(0.06, 0.6, nearK);
+    // A shoe is 10 cm across, not 60: thicker than that and it shaded a hard-edged slab of road behind itself.
+    float maxThick = lerp(0.06, 0.10, nearK) + 0.5 * saturate((dist - 5.0) / 25.0);
     // Up close the steps stay put (no jitter): a jittered march left a ragged,
     // speckled edge where a jaw shades the neck.
     float jitter = dist < 3.0 ? 0.5 : hash12(pixel + frac(gTime * 5.3) * 517.0);

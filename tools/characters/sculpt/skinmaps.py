@@ -118,7 +118,7 @@ def paint(P, R, N, pit, chart):
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, (0.385, 0.150, 0.092), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
     c = mix(c, (0.22, 0.095, 0.075), 0.28 * under); c = mix(c, (0.24, 0.10, 0.070), 0.14 * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.50 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.105, 0.057, 0.039), 0.54 * brow)
+    c = mix(c, (0.180, 0.104, 0.078), 0.50 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.070, 0.040, 0.029), 0.72 * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
