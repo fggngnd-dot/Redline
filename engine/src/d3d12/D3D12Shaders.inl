@@ -78,7 +78,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w spare
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), y debug view (1 PBR range), z film curve 0..1, w the first spare texture layer
     float4 gCloudMapInfo;    // volumetric clouds (Clouds.h): xy weather map corner (world X/Z), z its size (m), w 1 / cloud pass width
     float4 gCloudSky;        // xy cloud drift (m), z the sun above the clouds, w frame number
     float4 gCloudMarch;      // x lowest base, y highest top (m), z steps, w 1 = last frame's clouds can be reused
@@ -113,6 +113,11 @@ Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
+// The spare layers (from layer gUpscale.w on: textures loaded while the game runs), in arrays of their own.
+// Only a mesh's own texture can be one, so only the main surface lookup and the shadows' cut-outs ask.
+Texture2DArray tSpareAlbedo : register(t10);
+Texture2DArray tSpareNormal : register(t11);
+Texture2DArray tSpareArm : register(t14);
 Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
 // The cloud shadow map (clouds C2), slot 15 of every table: r the sun's
@@ -1071,9 +1076,13 @@ ShadowVSOut ShadowVS(VSIn i)
 // Leaves cast shadows with their gaps: cut out where the outline says so.
 void ShadowPS(ShadowVSOut i)
 {
-    if (i.cutout >= 0 && gIndoorInfo.y > 0.5 &&
-        tArm.Sample(sAniso, float3(i.uv * gLayers[i.cutout].uvScale, i.cutout)).r < 0.5)
-        discard;
+    if (i.cutout >= 0 && gIndoorInfo.y > 0.5) {
+        float2 uv = i.uv * gLayers[i.cutout].uvScale;
+        float shape;
+        [branch] if (i.cutout >= int(gUpscale.w)) shape = tSpareArm.Sample(sAniso, float3(uv, i.cutout - int(gUpscale.w))).r;
+        else shape = tArm.Sample(sAniso, float3(uv, i.cutout)).r;
+        if (shape < 0.5) discard;
+    }
 }
 
 struct LitVSOut
@@ -1852,14 +1861,23 @@ LitOut LitPS(LitVSOut i)
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
-        float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
+        float3 a, arm; // a: BC1 sRGB, already linear here
+        float2 nxy;
+        [branch] if (i.layer >= int(gUpscale.w)) {
+            float3 tc = float3(tuv, i.layer - int(gUpscale.w));
+            a = tSpareAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+            nxy = tSpareNormal.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
+            arm = tSpareArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        } else {
+            float3 tc = float3(tuv, i.layer);
+            a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+            nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
+            arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
+        }
         albedo *= a;
-        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);

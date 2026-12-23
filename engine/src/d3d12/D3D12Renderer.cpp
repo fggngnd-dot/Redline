@@ -148,7 +148,7 @@ struct FrameConstants {
     glm::vec4 waveLook;
     glm::vec4 wakes[120];      // water milestone 3: boats' wakes
     glm::vec4 wakeInfo;
-    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w spare
+    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w the first spare texture layer
     glm::vec4 cloudMapInfo; // volumetric clouds: weather map corner, size, 1 / cloud pass width
     glm::vec4 cloudSky;     // drift, sun above the clouds, frame number
     glm::vec4 cloudMarch;   // lowest base, highest top, steps, history usable
@@ -2271,6 +2271,13 @@ void D3D12Renderer::writeSurfaceTextureViews()
             writeSrv(T_SHADOW, 4 + i, m_surfaceTextures[i].Get(), formats[i],
                      uint32_t(m_surfaceTextures[i]->GetDesc().DepthOrArraySize));
         }
+    const uint32_t slots[3] = {10, 11, 14}; // (the cloud passes' slots, in their own table)
+    for (uint32_t i = 0; i < 3; ++i) {
+        ID3D12Resource* spare = m_spareTextures[i].Get();
+        const uint32_t layers = spare ? uint32_t(spare->GetDesc().DepthOrArraySize) : 1u;
+        writeSrv(T_LIT, slots[i], spare, formats[i], layers);
+        writeSrv(T_SHADOW, slots[i], spare, formats[i], layers);
+    }
 }
 
 void D3D12Renderer::setTextures(const TextureSetData& tex)
@@ -2279,6 +2286,9 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     signalAndWait(); // nothing may still be drawing with the old textures
     for (auto& t : m_surfaceTextures)
         t.Reset();
+    for (auto& t : m_spareTextures)
+        t.Reset();
+    m_firstSpareLayer = tex.layerCount;
     m_layerParams = tex.params;
     m_layerParams.resize(tex.layerCount + tex.spareLayers);
     m_textureBytes = 0;
@@ -2303,7 +2313,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         d.Width = tex.size;
         d.Height = tex.size;
-        d.DepthOrArraySize = UINT16(tex.layerCount + tex.spareLayers);
+        d.DepthOrArraySize = UINT16(tex.layerCount);
         d.MipLevels = UINT16(tex.mipCount);
         d.Format = formats[i];
         d.SampleDesc.Count = 1;
@@ -2312,6 +2322,13 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                 IID_PPV_ARGS(&m_surfaceTextures[i])),
               "Creating a texture array");
+        if (tex.spareLayers > 0) {
+            D3D12_RESOURCE_DESC spare = d;
+            spare.DepthOrArraySize = UINT16(tex.spareLayers);
+            check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &spare, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                    nullptr, IID_PPV_ARGS(&m_spareTextures[i])),
+                  "Creating the spare texture layers");
+        }
 
         std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subresources);
         std::vector<UINT> rows(subresources);
@@ -2377,19 +2394,23 @@ bool D3D12Renderer::updateTextureLayer(uint32_t layer, const TextureSetData& one
 {
     if (!m_surfaceTextures[0] || one.layerCount != 1 || layer >= m_layerParams.size())
         return false;
-    const D3D12_RESOURCE_DESC have = m_surfaceTextures[0]->GetDesc();
+    const bool spare = layer >= m_firstSpareLayer; // (they have arrays of their own)
+    const auto& textures = spare ? m_spareTextures : m_surfaceTextures;
+    if (!textures[0])
+        return false;
+    const D3D12_RESOURCE_DESC have = textures[0]->GetDesc();
     if (have.Width != one.size || have.MipLevels != one.mipCount)
         return false;
     const std::vector<uint8_t>* sources[3] = {&one.albedo, &one.normal, &one.arm};
     const uint32_t blockBytes[3] = {8, 16, 8};
-    const UINT first = layer * one.mipCount;
+    const UINT first = (spare ? layer - m_firstSpareLayer : layer) * one.mipCount;
     // All three maps' mips go through one upload buffer.
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(size_t(one.mipCount) * 3);
     std::vector<UINT> rows(footprints.size());
     std::vector<UINT64> rowBytes(footprints.size());
     UINT64 total = 0;
     for (uint32_t i = 0; i < 3; ++i) {
-        const D3D12_RESOURCE_DESC d = m_surfaceTextures[i]->GetDesc();
+        const D3D12_RESOURCE_DESC d = textures[i]->GetDesc();
         const size_t at = size_t(i) * one.mipCount;
         UINT64 bytes = 0;
         m_device->GetCopyableFootprints(&d, first, one.mipCount, total, &footprints[at], &rows[at], &rowBytes[at], &bytes);
@@ -2423,7 +2444,7 @@ bool D3D12Renderer::updateTextureLayer(uint32_t layer, const TextureSetData& one
     std::vector<D3D12_RESOURCE_BARRIER> barriers(footprints.size());
     for (size_t s = 0; s < footprints.size(); ++s) {
         barriers[s].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barriers[s].Transition.pResource = m_surfaceTextures[s / one.mipCount].Get();
+        barriers[s].Transition.pResource = textures[s / one.mipCount].Get();
         barriers[s].Transition.Subresource = first + UINT(s % one.mipCount);
         barriers[s].Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         barriers[s].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
@@ -2740,7 +2761,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
                 mipBias = std::strtof(mb, nullptr);
         }
-        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), 0.0f};
+        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), float(debugView), std::clamp(filmLook, 0.0f, 1.0f), float(m_firstSpareLayer)};
         prepareClouds(env, camPos, &fc.cloudMapInfo);
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
