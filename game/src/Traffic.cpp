@@ -626,6 +626,10 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
             continue;
         a.id = m_nextId++;
         a.model = w.springfield() ? periodCarModel(w.settings().year, rng.range(0.0f, 1.0f)) : pickTrafficModel(rng);
+        // A supercar now and then, through the wealthy districts only.
+        if (!w.springfield())
+            if (const int ex = exoticModelAt(w, p, rng.range(0.0f, 1.0f), 1.0f / 40.0f); ex >= 0)
+                a.model = ex;
         if (a.model < 0)
             return; // before the game's first car: the streets are empty
         a.paint = rng.next();

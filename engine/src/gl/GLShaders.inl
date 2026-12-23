@@ -2406,14 +2406,26 @@ void main()
         f0s = 0.046;
     } else if (vMaterial == MAT_PAINT) {
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        // uv.x -1 - flake: a fixed colour under the same clear coat (a police car's white doors), which the
+        // car's own paint colour doesn't tint either, with its own flake.
         bool second = vUV.x > 1.5;
-        vec3 tint = !second && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
-        float flake = second ? 0.0 : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        bool fixedPaint = vUV.x < -0.5;
+        vec3 tint = !second && !fixedPaint && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
+        float flake = second ? 0.0 : fixedPaint ? clamp(-1.0 - vUV.x, 0.0, 1.0) : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        if (vUV.y < -0.5) {
+            // uv.y -1: the inner face of a door or lid skin (its shut face and inner panel), painted body
+            // colour in a thin satin coat with no flake: the full clear coat, facing the dark cabin and road,
+            // mirrored them as patchy black.
+            flake = 0.0;
+            metal = 0.0;
+            roughness = 0.38;
+            mirror = 0.08;
+        }
         // Road grime: where it collects on this body (vUV.y, CarModels addGrime: low down, behind
         // the wheels, in the creases) times how dirty the car is (draw flags bits 13-15), broken
         // up like splashes dried on; it dulls the clear coat and hides the flake. Past ~4 of 7 a
@@ -2530,10 +2542,12 @@ void main()
             emissive = vec3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1) != 0 ? 10.0 : 0.0));
         } else if (vUV.x < 1.5) {
             // A US-style combined lamp: while it signals, that side blinks bright and dark (the brake light gives way).
-            albedo = vec3(0.42, 0.01, 0.01);
+            // Off, a red lens still reads ruby by day: the chrome reflector behind it throws the daylight back.
+            albedo = vec3(0.78, 0.035, 0.03);
+            mirror = 0.25;
             float brake = (bits & 2) != 0 && !sigOn ? 7.0 : 0.0;
             float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
-            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 1.8 : 0.0));
+            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 3.0 : 0.0));
         } else if (vUV.x < 2.5) {
             albedo = vec3(0.72, 0.72, 0.74);
             metal = 0.8;
@@ -2541,6 +2555,29 @@ void main()
         } else if (vUV.x < 3.5) {
             albedo = vec3(0.8, 0.36, 0.02);
             emissive = vec3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else if (vUV.x >= 6.75 && vUV.x < 7.75) {
+            // A thin LED tail strip (kind 7: a hypercar's 1-2 cm light blade): the same lamp as kind 1, but
+            // an LED strip that thin is far brighter per area than a bulb behind a big lens, so it still
+            // reads as lit from down the street. (Running, it burned out to white at
+            // 10, its bloom over the body: 4.5 still reads lit, and the brakes stand well above it.)
+            albedo = vec3(0.78, 0.035, 0.03);
+            mirror = 0.25;
+            float brake = (bits & 2) != 0 && !sigOn ? 14.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 14.0 : 0.0) : 0.0;
+            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 4.5 : 0.0));
+        } else if (vUV.x >= 4.75 && vUV.x < 5.75) {
+            // A headlamp that is also the daytime running light (kind 5: an LED outline, a modern
+            // headlamp's rings): lit in its own colour whenever the ignition is on (flag 4096), brighter
+            // with the headlights and the high beams.
+            albedo = vec3(0.22) + vAlbedo * 0.5;
+            metal = 0.3;
+            emissive = vAlbedo * (highBeam ? 15.0 : (bits & 1) != 0 ? 10.0 : (bits & 4096) != 0 ? 7.0 : 0.0);
+        } else if (vUV.x >= 7.75 && vUV.x < 8.75) {
+            // A truck's clearance and marker lamps (kind 8): amber up front and along the sides, red at the back, lit
+            // in their own colour whenever the lights are on.
+            albedo = vAlbedo * 0.6;
+            metal = 0.0;
+            emissive = vAlbedo * ((bits & 1) != 0 ? 6.0 : 0.0);
         } else {
             // A dashboard display (gauge faces, the infotainment screen): black glass, lit in
             // its own colours while the ignition is on (flag 4096).
@@ -3087,8 +3124,10 @@ void main()
             // Tinted car glass: lets about 60% of the light through face-on, as real side glass
             // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
             // open door, shows through it darkened; it turns to a mirror toward grazing angles.
+            // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
+            // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
             color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
-            paneAlpha = clamp(0.36 + 0.62 * Fp, 0.0, 0.98);
+            paneAlpha = clamp((vUV.x > 2.5 ? 0.58 : 0.36) + (vUV.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
     }
 
