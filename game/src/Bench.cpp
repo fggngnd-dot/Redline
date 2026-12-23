@@ -55,6 +55,16 @@ void Bench::uploads(uint32_t meshes, uint64_t bytes)
     m_uploadedBytes += bytes;
 }
 
+void Bench::streaming(size_t holes, float uploadMs)
+{
+    if (!active() || !m_measuring)
+        return;
+    if (holes > 0)
+        ++m_holeFrames;
+    m_holesMax = std::max(m_holesMax, holes);
+    m_uploadWorstMs = std::max(m_uploadWorstMs, uploadMs);
+}
+
 void Bench::frame(const redline::RenderStats& stats, size_t submitted)
 {
     if (!active() || !m_measuring)
@@ -80,6 +90,7 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_probeFaces += double(stats.probeFaces);
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
+    m_copyWaits = stats.copyWaits;
     ++m_samples;
     if (stats.renderWidth > 0) {
         char u[96];
@@ -197,6 +208,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     std::snprintf(line, sizeof line, "First-use work while measuring: %llu meshes uploaded (%.1f MB)\n",
                   static_cast<unsigned long long>(m_uploadedMeshes), double(m_uploadedBytes) / (1024.0 * 1024.0));
     out += line;
+    std::snprintf(line, sizeof line, "Streaming: %zu frames with holes near the camera (at most %zu chunks), worst chunk upload %.2f ms%s\n",
+                  m_holeFrames, m_holesMax, double(m_uploadWorstMs), m_copyWaits ? ", GPU waited on a copy" : "");
+    out += line;
     if (!m_hitches.empty()) {
         std::vector<Hitch> worst = m_hitches;
         std::sort(worst.begin(), worst.end(), [](const Hitch& a, const Hitch& b) { return a.ms > b.ms; });
@@ -239,6 +253,8 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
                      over(33.4f), over(50.0f), over(100.0f), stutterShare);
         std::fprintf(f, "  \"meshes_uploaded\": %llu,\n  \"upload_mb\": %.2f,\n",
                      static_cast<unsigned long long>(m_uploadedMeshes), double(m_uploadedBytes) / (1024.0 * 1024.0));
+        std::fprintf(f, "  \"stream_hole_frames\": %zu,\n  \"stream_holes_max\": %zu,\n  \"stream_upload_worst_ms\": %.3f,\n  \"copy_waits\": %llu,\n",
+                     m_holeFrames, m_holesMax, double(m_uploadWorstMs), static_cast<unsigned long long>(m_copyWaits));
         std::fprintf(f, "  \"submitted\": %.1f,\n  \"drawn\": %.1f,\n  \"culled\": %.1f,\n  \"draw_calls\": %.1f,\n  \"batches\": %.1f,\n",
                      m_submitted / s, m_drawn / s, m_culled / s, m_draws / s, m_batches / s);
         std::fprintf(f, "  \"triangles\": %.0f,\n  \"shadow_triangles\": %.0f,\n  \"occluded\": %.1f,\n  \"probe_triangles\": %.0f,\n",

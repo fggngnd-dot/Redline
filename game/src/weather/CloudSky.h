@@ -50,6 +50,8 @@ public:
     float visibility(glm::vec3 a, glm::vec3 b) const;
     // How much direct sun reaches p through the clouds (0..1), sunDir toward the sun.
     float sunVisibility(glm::vec3 p, glm::vec3 sunDir) const;
+    // 0..1 cirrus at ~9 km from the time (s), the nearest storms' strength (0..1) and the cover overhead.
+    static float cirrusAmount(float time, float storms, float coverHere);
     // Metres of sight inside the cloud at p (how far a pilot sees; 1e9 in clear air).
     float sightDistance(glm::vec3 p) const;
     // The lowest cloud base and highest top over the island (m).

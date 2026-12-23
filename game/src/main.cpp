@@ -112,6 +112,7 @@
 #include "memory/Social.h"
 #include "investigation/Cases.h"
 #include "memory/Revenge.h"
+#include "memory/Feuds.h"
 #include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
@@ -226,6 +227,7 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include <redline/VideoMemoryBudget.h>
 #include "map/MapFog.h"
 #include "map/MapUi.h"
 #include "hud/Hud.h"
@@ -521,6 +523,7 @@ bool writeRadioDemo(const std::string& path)
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --memorial F               at frame F a street memorial 2.5 m ahead of Teo (candles, flowers, balloons) and a vigil
 //   --funeral F                at frame F a funeral outside the church nearest Teo's block; Teo moved to watch it
+//   --feud F                   at frame F the two residents nearest Teo fall out over a parking spot (words); --feud-blows F: it comes to fists
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
 //                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
@@ -786,7 +789,9 @@ struct Options {
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
-    float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
+    float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f;
+    bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    int cloudQuality = 1;          // --cloud-quality 0-3: march steps 48/72/110/160 // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
     glm::vec3 windVector{0.0f};
@@ -877,6 +882,8 @@ struct Options {
     int crimeScene = -1;
     int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
     int funeral = -1;  // frame: a funeral at the church nearest Teo's block, Teo across the street
+    int feud = -1;     // frame: two residents near Teo fall out (memory/Feuds.h)
+    bool feudBlows = false;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -1239,6 +1246,12 @@ Options parseOptions(int argc, char** argv)
             o.aurora = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
             o.cloudCover = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
+            o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-clouds")) {
+            o.volumetricClouds = false;
+        } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
+            o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
@@ -1276,6 +1289,9 @@ Options parseOptions(int argc, char** argv)
             o.memorial = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--funeral") && i + 1 < argc) {
             o.funeral = std::atoi(argv[++i]);
+        } else if ((!std::strcmp(argv[i], "--feud") || !std::strcmp(argv[i], "--feud-blows")) && i + 1 < argc) {
+            o.feudBlows = !std::strcmp(argv[i], "--feud-blows");
+            o.feud = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -2212,10 +2228,14 @@ int run(int argc, char** argv, bool timeTravel)
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
     auto clutterKitData = sandbox::interiors::loadClutterKit(textureLibrary);  // and one for the clutter
+    // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
+    const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
+        return renderer.hasOwnTextureCache(id);
+    };
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
-        renderer.setTextures(textureLibrary.build(size));
+        renderer.setTextures(textureLibrary.build(size, ownTextureCache));
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -2355,7 +2375,12 @@ int run(int argc, char** argv, bool timeTravel)
             sandbox::interiors::setConditionOverride(pp.lotSeed, c);
         }
     }
+    // Video memory: what may give some back when the card runs short (the
+    // streamer's chunk cache first). Declared first so it outlives them.
+    redline::VideoMemoryBudget vram;
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
+    streamer.useBudget(&vram);
+    float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
     loading.stage("The city, the lake and the weather", 0.32f);
     // --- The simulation: physics, the player, props ---
@@ -2898,6 +2923,8 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
+    renderer.volumetricClouds = opt.volumetricClouds;
+    renderer.cloudQuality = opt.cloudQuality;
     renderer.debugView = opt.pbrRange ? 1 : 0;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -3034,6 +3061,7 @@ int run(int argc, char** argv, bool timeTravel)
             sim.memorials().save(f);         // candles and flowers where people died
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
+            sim.feuds().save(f);             // residents' own feuds: how each has gone (memory/Feuds.h)
         };
         places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](const std::string& line) {
             if (mapUi && mapUi->fog().loadLine(line))
@@ -3046,7 +3074,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
                 sim.skyscrapers().loadLine(line) ||
                 sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
-                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line))
+                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line) || sim.feuds().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -3071,6 +3099,7 @@ int run(int argc, char** argv, bool timeTravel)
         sim.cases().clear();
         sim.memorials().clear();
         sim.life().changes().clear();
+        sim.feuds().clear();
         if (!travelling)
             giveStarterGear();
         if (tt)
@@ -3380,10 +3409,10 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
             if (appliedTextures >= 0) {
                 const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px));
+                renderer.setTextures(textureLibrary.build(px, ownTextureCache));
                 redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality))));
+                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality)), ownTextureCache));
             }
             appliedTextures = settings.textureQuality;
         }
@@ -4176,6 +4205,27 @@ int run(int argc, char** argv, bool timeTravel)
                 if (!id || sim.holdFuneral(id) < 0)
                     frontEnd.dev().notify("Nobody from here to bury (no homes on this block)");
             });
+            dev.addButton("WORLD", "Feuds round here", "Who out on the street near you is at odds with whom, over what, and how hot it is.", [&] {
+                const double now = sim.body().clock();
+                const auto& census = sim.life().census();
+                std::string s;
+                int n = 0;
+                for (const auto& pp : sim.pedestrians().people())
+                    if (pp->resident && glm::length(pp->position - sim.player().feet()) < 120.0f)
+                        for (const auto& fd : sim.feuds().feudsOf(pp->resident, now)) {
+                            if (n++ >= 8)
+                                break;
+                            char buf[200];
+                            std::snprintf(buf, sizeof buf, "%s vs %s: %s, heat %.2f%s\n", census.resident(fd.a).name().c_str(), census.resident(fd.b).name().c_str(),
+                                          sandbox::memory::feudCauseName(fd.cause), double(fd.heat), fd.settled ? " (made up)" : "");
+                            s += buf;
+                        }
+                frontEnd.dev().notify(n ? s : std::string("Nobody out here is feuding with anyone else out here"));
+            });
+            dev.addButton("WORLD", "Start an argument here", "The two residents nearest you fall out over a parking spot: words across the sidewalk.",
+                          [&] { if (!sim.stageFeud(false)) frontEnd.dev().notify("Not two residents out near you"); });
+            dev.addButton("WORLD", "Start a feud fight here", "The two residents nearest you have it out over money they owe: it comes to fists.",
+                          [&] { if (!sim.stageFeud(true)) frontEnd.dev().notify("Not two residents out near you"); });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
@@ -4659,6 +4709,10 @@ int run(int argc, char** argv, bool timeTravel)
             });
             dev.addToggle("STRESS TESTS", "Instanced drawing", "Draws every copy of a mesh in one call. Turn off to compare draw calls and frame time.",
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
+            dev.addToggle("STRESS TESTS", "Volumetric clouds", "The ray-marched 3D clouds and their shadow map. Off = the old flat cloud layer (to compare frame times).",
+                          [&] { return renderer.volumetricClouds; }, [&](bool v) { renderer.volumetricClouds = v; });
+            dev.addToggle("STRESS TESTS", "Clouds: high quality", "More march steps through the clouds (110 vs 72): smoother edges, costs more GPU time.",
+                          [&] { return renderer.cloudQuality >= 2; }, [&](bool v) { renderer.cloudQuality = v ? 2 : 1; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
@@ -4770,8 +4824,27 @@ int run(int argc, char** argv, bool timeTravel)
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
-                char v[96];
-                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
+                char v[200];
+                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB (target %.0f): streamed geometry %.0f of %.0f MB in heaps, %.0f MB uploading, %u copies in flight%s",
+                              double(rs.gpuMemoryMB), double(rs.gpuBudgetMB), vram.targetMB(), double(rs.streamUsedMB),
+                              double(rs.streamHeapMB), double(rs.stagingMB), rs.copiesInFlight,
+                              rs.copyWaits > 0 ? " (GPU waited on a copy)" : "");
+                out.push_back(v);
+            }
+            if (rs.commandLists > 0) {
+                char v[160];
+                std::snprintf(v, sizeof v, "Command recording: %.2f ms into %u lists (%s)%s", double(rs.recordMs), rs.commandLists,
+                              rs.parallelRecording ? "shadows + probe on workers" : "one thread",
+                              rs.asyncCompute ? ", cluster culling on async compute" : "");
+                out.push_back(v);
+            }
+            {
+                char v[220];
+                std::snprintf(v, sizeof v, "Streaming: %zu holes now (%zu frames had some), upload %.1f ms (worst %.1f), %zu waiting for copies, "
+                              "cache %zu layers %.0f / %.0f MB (%zu hits), detail reach %.0f%%, %.0f km/h looking %.0f m ahead",
+                              st.holes, st.holeFrames, double(st.lastUploadMs), double(st.worstUploadMs), st.waitingForCopy,
+                              st.cachedLayers, double(st.cacheMegabytes), double(st.cacheLimitMegabytes), st.cacheHits,
+                              double(st.detailScale) * 100.0, double(st.speed) * 3.6, double(st.prefetchMetres));
                 out.push_back(v);
             }
             if (bench.running) {
@@ -5229,6 +5302,7 @@ int run(int argc, char** argv, bool timeTravel)
         secondUploads.meshes += frameUploads.meshes;
         secondUploads.bytes += frameUploads.bytes;
         benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        benchReport.streaming(streamer.holesNow(), streamer.lastUploadMs());
         const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
         const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
         if (liveHitch || benchHitch) {
@@ -7154,6 +7228,8 @@ int run(int argc, char** argv, bool timeTravel)
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
             }
+            if (frame == opt.feud && !sim.stageFeud(opt.feudBlows))
+                std::printf("--feud: not two residents near Teo\n");
             if (frame == opt.funeral) {
                 const glm::vec3 me = sim.player().feet();
                 const uint32_t id = sim.life().census().residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
@@ -7957,9 +8033,23 @@ int run(int argc, char** argv, bool timeTravel)
                     ground = std::max(ground, viewPos.y - 2.0f);
                 streamer.groundLevel = ground;
             }
-            streamer.update(viewPos, viewFwd);
+            // Last frame's video memory numbers (Direct3D 12; unknown on OpenGL).
+            {
+                const redline::RenderStats& rs = renderer.stats();
+                vram.update(rs.gpuMemoryMB, rs.gpuBudgetMB);
+            }
+            streamer.update(viewPos, viewFwd, dt);
+            uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
         }
         const auto drawListStart = redline::profile::Clock::now();
+        // Where the draw list's time goes, stretch by stretch ("dl: ..." in
+        // the profiler; each covers the code since the last lap).
+        auto lapStart = drawListStart;
+        auto drawLap = [&lapStart](const char* name) {
+            const auto now = redline::profile::Clock::now();
+            redline::profile::add(name, std::chrono::duration<double, std::milli>(now - lapStart).count());
+            lapStart = now;
+        };
 
         // A new day: the crowd dresses for it (winter S6).
         if (tt)
@@ -8026,6 +8116,7 @@ int run(int argc, char** argv, bool timeTravel)
                 instances.push_back(mi);
             }
         }
+        drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
@@ -8077,6 +8168,7 @@ int run(int argc, char** argv, bool timeTravel)
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
+            drawLap("dl: Teo: grips");
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
@@ -8107,15 +8199,19 @@ int run(int argc, char** argv, bool timeTravel)
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }
+            drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
+            drawLap("dl: Teo: hair");
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            drawLap("dl: Teo: skinning");
             // His clothes swing, settle and blow about (jacket fronts, hems).
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            drawLap("dl: Teo: cloth");
             // His face: blinks, breath, effort, pain, anger, fear.
             if (playerFaceRig.valid()) {
                 const sandbox::Player& pl = sim.player();
@@ -8148,6 +8244,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
+            drawLap("dl: Teo: face");
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
             {
                 sandbox::Player& pl = sim.player();
@@ -8197,8 +8294,10 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 playerGrime.paint(skinnedVertices);
             }
+            drawLap("dl: Teo: grime");
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            drawLap("dl: Teo: pack + upload");
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
@@ -8222,12 +8321,14 @@ int run(int argc, char** argv, bool timeTravel)
                 instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
             }
         }
+        drawLap("dl: Teo (skin, hair, cloth, face, grime)");
         if (barrierMesh)
             instances.push_back({barrierMesh.get(), glm::mat3(1.0f), barrierAt});
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
+        drawLap("dl: props");
         // --- Boats: the hull, and the outboard turned by the helm ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
@@ -8240,6 +8341,7 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
+        drawLap("dl: boats");
         // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,
         // cranks and level pedals; and the share-bike docks ---
         {
@@ -8336,6 +8438,7 @@ int run(int argc, char** argv, bool timeTravel)
                 }
             }
         }
+        drawLap("dl: bikes");
         // --- Cars ---
         const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(night); // traffic switches on at dusk; the player's car follows its own switch (Auto, On, Off)
@@ -8659,6 +8762,7 @@ int run(int argc, char** argv, bool timeTravel)
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
+        drawLap("dl: cars + ghosts");
         // People.
         crowd.hairClock = environment.time;
         crowd.hairWetness = environment.wetness;
@@ -8674,6 +8778,7 @@ int run(int argc, char** argv, bool timeTravel)
             crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         }
+        drawLap("dl: people");
         // Traffic lights.
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
@@ -8697,6 +8802,7 @@ int run(int argc, char** argv, bool timeTravel)
                 renderer.localLights.push_back(glow);
             }
         }
+        drawLap("dl: traffic lights");
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         {
             redline::profile::Scope combatScope("draw list: combat");
@@ -8826,6 +8932,7 @@ int run(int argc, char** argv, bool timeTravel)
         }
         if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near (before any is drawn this frame)
             doorLeafMeshes.clear();
+        drawLap("dl: combat, snow, ice, gore, destruction");
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
@@ -8960,6 +9067,7 @@ int run(int argc, char** argv, bool timeTravel)
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);
         fightView.draw(sim, blend, viewPos, instances);
+        drawLap("dl: places, services, city, animals");
         // Districts with the power out: their windows, signs and street lamps go dark.
         {
             std::vector<sandbox::power::BlackoutZone> zones;
@@ -9166,6 +9274,7 @@ int run(int argc, char** argv, bool timeTravel)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        drawLap("dl: blackouts, indoors, lamps");
         {
             // Neon signs: glass tubes and the line lights they throw on walls, wet streets and cars.
             if (opt.neonDemo && !neonDemoPlaced) {
@@ -9200,6 +9309,7 @@ int run(int argc, char** argv, bool timeTravel)
                 nc.meshDistance = 220.0f; // a whole downtown of them: past this the glass is thinner than a pixel
             neonSigns.draw(nc, instances, renderer.localLights);
         }
+        drawLap("dl: neon");
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);
@@ -9258,6 +9368,7 @@ int run(int argc, char** argv, bool timeTravel)
                 std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
+        drawLap("dl: grass + trees");
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             {
@@ -9360,6 +9471,7 @@ int run(int argc, char** argv, bool timeTravel)
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
         const bool hideHud = !settings.hud || opt.noHud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        drawLap("dl: clutter + rest");
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -9453,6 +9565,7 @@ int run(int argc, char** argv, bool timeTravel)
             redline::log::info(std::string("street event: ") + sandbox::encounters::kindInfo(e.kind).name + ", " +
                                sandbox::encounters::outcomeName(e.outcome) + (e.text.empty() ? std::string() : " (" + e.text + ")"));
         }
+        drawLap("dl: dialogue, wallet");
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -9679,6 +9792,7 @@ int run(int argc, char** argv, bool timeTravel)
                     window.rumble(1.0f * settings.vibrationStrength, 0.8f * settings.vibrationStrength, 0.45f);
             }
         }
+        drawLap("dl: HUD");
         // The minimap (or, while it's open, the full map), on top of the rest of the HUD.
         {
             sandbox::map::MapLive live;
@@ -9925,6 +10039,8 @@ int run(int argc, char** argv, bool timeTravel)
                         sim.clouds().clear(renderer);
                     else
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                    if (opt.cirrus >= 0.0f)
+                        frameEnv.cloudCirrus = opt.cirrus; // --cirrus A
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }
@@ -9983,6 +10099,7 @@ int run(int argc, char** argv, bool timeTravel)
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;
+            drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling) {
@@ -10268,6 +10385,14 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::TrafficStats ts = sim.traffic().stats();
             w.chunks = st.chunksLoaded;
             w.chunkMegabytes = float(st.gpuMegabytes);
+            w.streamHoles = st.holes;
+            w.streamHoleFrames = st.holeFrames;
+            w.streamUploadWorstMs = uploadWorstThisSecond;
+            uploadWorstThisSecond = 0.0f;
+            w.streamWaitingCopies = st.waitingForCopy;
+            w.streamCacheMB = st.cacheMegabytes;
+            w.streamDetailScale = st.detailScale;
+            w.speedKmh = st.speed * 3.6f;
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;

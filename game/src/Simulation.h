@@ -65,6 +65,7 @@ class Reputation;
 class RevengeDirector;
 class Memorials;
 struct Memorial;
+class FeudBook;
 }
 namespace investigation {
 class Cases;
@@ -258,6 +259,24 @@ public:
     // many came (-1: no church to hold it at).
     int holdFuneral(uint32_t resident);
     const std::vector<uint32_t>& funeralGoers() const { return m_funeralGoers; }
+    // Living city L13 (memory/Feuds.h): residents' own feuds (neighbours, exes, family, work).
+    // When two who are at odds meet in the street, it comes out: words, or blows. Saved.
+    memory::FeudBook& feuds() { return *m_feuds; }
+    const memory::FeudBook& feuds() const { return *m_feuds; }
+    // A feud coming out right now (pedestrian ids, 0 none) and how it's going.
+    struct FeudScene {
+        uint32_t a = 0, b = 0;        // who started it, and who they went for
+        uint32_t ra = 0, rb = 0;      // their resident ids
+        int kind = 0;                 // memory::Clash
+        int stage = 0;                // 0 walking over, 1 having it out, 2 over
+        float time = 0.0f;
+        int lines = 0;
+    };
+    const FeudScene& feudScene() const { return m_feudScene; }
+    int feudClashes() const { return m_feudClashes; }
+    // Tests and the dev menu: the two residents nearest Teo who are out in the street fall out
+    // now (`blows`: it comes to fists). False if there aren't two residents about.
+    bool stageFeud(bool blows);
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -862,6 +881,12 @@ private:
     std::unique_ptr<investigation::Cases> m_cases;
     std::unique_ptr<memory::RevengeDirector> m_revenge;
     std::unique_ptr<memory::Memorials> m_memorials;
+    std::unique_ptr<memory::FeudBook> m_feuds;
+    FeudScene m_feudScene;
+    int m_feudClashes = 0;
+    float m_feudLook = 0.0f;
+    void stepFeuds(double now, const glm::vec3& feet);
+    bool startFeudScene(Pedestrian& a, Pedestrian& b, int kind);
     std::vector<uint32_t> m_avengerPeds, m_mourners;
     uint32_t m_vigilFor = 0;      // the memorial's victim whose vigil is on (0 none)
     float m_revengeTick = 0.0f, m_revengeLook = 0.0f;
