@@ -90,7 +90,11 @@ MouthShape SpeechTrack::at(float t) const
     constexpr std::array<float, Parts> kBefore{0.050f, 0.045f, 0.060f, 0.050f, 0.085f, 0.040f, 0.040f}, kAfter{0.050f, 0.045f, 0.050f, 0.050f, 0.055f, 0.030f, 0.030f};
     std::array<float, Parts> sum{}, weight{};
     float shut = 0.0f, tuck = 0.0f, stress = 0.0f;
+    int word = 0, count = 0;
+    bool pause = false;
     for (const Sound& s : sounds) {
+        ++count;
+        pause = pause || (s.name == "pau" && s.end - s.start > 0.06f && t >= s.start && t < s.end);
         if (s.end < t - 0.4f || s.start > t + 0.4f)
             continue;
         const Pose& p = poseOf(s.name);
@@ -109,7 +113,10 @@ MouthShape SpeechTrack::at(float t) const
         if (oneOf(s.name, " f v "))
             tuck = std::max(tuck, here);
         if (jaw != 1.0f && s.loud > 0.75f)
-            stress = std::max(stress, (s.loud - 0.75f) * 4.0f * std::exp(-std::pow((t - 0.5f * (s.start + s.end)) / 0.12f, 2.0f)));
+            if (const float now = (s.loud - 0.75f) * 4.0f * std::exp(-std::pow((t - 0.5f * (s.start + s.end)) / 0.12f, 2.0f)); now > stress) {
+                stress = now;
+                word = count;
+            }
     }
     std::array<float, Parts> v{};
     for (size_t k = 0; k < Parts; ++k)
@@ -126,6 +133,8 @@ MouthShape SpeechTrack::at(float t) const
     m.tongueUp = v[TongueUp] * apart;
     m.tongueOut = v[TongueOut] * apart;
     m.stress = std::clamp(stress, 0.0f, 1.0f);
+    m.word = word;
+    m.pause = pause;
     return m;
 }
 

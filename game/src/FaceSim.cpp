@@ -91,7 +91,19 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
         add("mouth-tongue-up", m.tongueUp);
         add("mouth-tongue-out", m.tongueOut);
         both("eyebrows-left-down", "eyebrows-right-down", 0.16f * (1.0f - m.stress));
-        both("eyebrows-left-up", "eyebrows-right-up", 0.30f * m.stress); // the brows go up on the word that matters
+        // The word that matters: brows up, one a little more than the other, or drawn together; the cheeks lift, the
+        // lower lids and nostrils go with them.
+        const float side = hash01(s.seed + 51u, uint32_t(m.word)), frown = hash01(s.seed + 61u, uint32_t(m.word)) < 0.35f ? 1.0f : 0.0f;
+        add("eyebrows-left-up", m.stress * (1.0f - frown) * (0.26f + 0.30f * side));
+        add("eyebrows-right-up", m.stress * (1.0f - frown) * (0.56f - 0.30f * side));
+        both("eyebrows-left-down", "eyebrows-right-down", m.stress * frown * 0.40f);
+        both("eye-left-slit", "eye-right-slit", 0.10f + m.stress * (0.10f + 0.22f * frown));
+        both("nose-left-dilatation", "nose-right-dilatation", 0.25f * m.stress);
+        both("nose-left-elevation", "nose-right-elevation", 0.22f * m.raise + 0.12f * m.stress);
+        add("mouth-corner-puller", 0.10f * m.wide + 0.10f * m.stress * (1.0f - frown));
+        add("neck-platysma", 0.22f * m.stress + 0.10f * m.open);
+        if (m.pause && s.blinkT < 0.0f && !in.noBlink && s.nextBlink < 2.2f) // people blink where they'd put a comma
+            s.nextBlink = 0.0f;
     } else if (in.talk > 0.0f) {
         both("eyebrows-left-down", "eyebrows-right-down", in.talk * 0.24f); // attending to what he says: level brows, not worried ones
         const float beat = s.time * 8.0f + 0.7f * std::sin(s.time * 3.1f); // never quite regular

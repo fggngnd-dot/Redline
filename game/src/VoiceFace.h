@@ -23,7 +23,9 @@ namespace sandbox {
 
 struct MouthShape {
     float open = 0.0f, part = 0.0f, wide = 0.0f, raise = 0.0f, purse = 0.0f, press = 0.0f, tuck = 0.0f, tongueUp = 0.0f, tongueOut = 0.0f;
-    float stress = 0.0f; // 0..1: a loud vowel (the brows go with it)
+    float stress = 0.0f; // 0..1: a loud vowel (brows, cheeks and a small nod go with it)
+    int word = 0;        // which loud vowel it is: no two get quite the same face
+    bool pause = false;  // between phrases: when people blink
 };
 
 struct SpeechTrack {

@@ -3015,6 +3015,9 @@ LitOut LitPS(LitVSOut i)
     // People are not walls: the darker foot of a building fell on them too, and
     // its on/off test (wall) drew outlines round every fold and cheek it crossed.
     bool body = person || skinLit || i.mat == MAT_EYE || i.mat == MAT_STRANDS;
+    // Teeth, gums and tongue carry how much light gets in to them (pack.py: u = -9, v = the share).
+    const bool teeth = i.mat == MAT_PLAIN && person && i.layer < 0.0 && abs(i.uv.x + 9.0) < 0.01;
+    if (teeth) texAO = saturate(i.uv.y);
     float ao = texAO * (wall && !body && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     // (for the ground: people near a car keep their own shade)
     float contact = body ? 1.0 : groundOcclusion(i.rel, N);
@@ -3070,6 +3073,7 @@ LitOut LitPS(LitVSOut i)
         gemSun = shadow;
         // The deepest creases (shut lips, nostrils, eye corners) are finer than the shadow map: the baked shade keeps the sun out.
         if (i.mat == MAT_SKIN) shadow *= smoothstep(0.08, 0.40, (texAO - 0.2) / 0.8);
+        if (teeth) shadow *= smoothstep(0.15, 0.7, texAO); // his head is too close to itself to be in the sun's shadow map
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
@@ -3173,7 +3177,7 @@ LitOut LitPS(LitVSOut i)
             float through = saturate(0.3 - NdotLraw);
             float3 tr = skinTransmittance(lerp(2.6, 0.55, skinThin)) * skinThin * 0.15; // (an ear glows, it is not a lamp)
             float farSide = sunShadowAt(i.rel - normalize(i.nrm) * 0.012, viewDepth);
-            direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * saturate(1.4 * ao);
+            direct += diffuseColor * tr * through * radiance / PI * shadow * farSide * saturate(1.4 * ao) * smoothstep(0.24, 0.5, texAO); // (never on the inner side of a lip)
         }
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
@@ -3189,7 +3193,10 @@ LitOut LitPS(LitVSOut i)
                         hairLobes(T, V, normalize(float3(V.x, 0.3, V.z)), albedo, 0.5, sc) * gSkyHorizon * 0.5) *
                        gAmbientIntensity * ao * 0.2 * i.strand;
         }
-        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
+        // Lamps throw no shadow of him: one behind him lit the inner side of his lips and his tongue
+        // straight through his head. Skin and teeth that deep get none of it.
+        const float reach = i.mat == MAT_SKIN ? smoothstep(0.24, 0.5, texAO) : teeth ? texAO : 1.0;
+        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3 * reach;
         ambientPart = ambient;
     }
 
@@ -3203,6 +3210,7 @@ LitOut LitPS(LitVSOut i)
     // road stood on denim and nylon as if they were polished metal).
     bool fabric = person && i.mat == MAT_PLAIN && !strands && metal < 0.5;
     if (fabric) envSpec3 *= 0.30;
+    if (i.mat == MAT_SKIN) envSpec3 *= smoothstep(0.2, 0.5, texAO); // no street mirrored inside a mouth
     if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
@@ -3309,7 +3317,7 @@ LitOut LitPS(LitVSOut i)
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
-    const float mouthInside = i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0 ? 1.0 : 0.0;
+    const float mouthInside = i.mat == MAT_SKIN ? 1.0 - smoothstep(0.24, 0.34, texAO) : teeth || (i.mat == MAT_PLAIN && i.noSnow > 0.5 && i.layer < 0.0) ? 1.0 : 0.0;
     o.motion = float4((i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5), mouthInside, 1.0);
     return o;
 }

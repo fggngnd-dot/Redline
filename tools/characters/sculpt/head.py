@@ -274,6 +274,28 @@ def mouth_cut(d, ax):
     return d
 
 
+def settle(P):
+    """Evens out the skin beside the chin. The dip under the lower lip belongs to the middle of the face; the sculpt's ran on
+    out to the jaw, 8 mm deep with the chin standing over it, and in the sun it was a dark patch beside the mouth."""
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; Z0, top, n = 22.0, -50, 55; th, r = np.degrees(np.arctan2(x, z - Z0)), np.hypot(x, z - Z0)
+    i = np.where((y > top - n) & (y < top) & (th < 80) & (z > Z0))[0]; a, c = (top - y[i]).astype(int), th[i].astype(int)      # the face unrolled: a row each mm down, a column each degree round
+    M = np.zeros((n, 80)); np.maximum.at(M, (a, c), r[i]); D = np.zeros_like(M)
+    for q in range(80):                                                        # down each column: a string pulled tight from the cheek to the jaw
+        col = M[:, q]; hull = []
+        for k in np.where(col > 0)[0]:
+            while len(hull) > 1 and (col[hull[-1]] - col[hull[-2]]) * (k - hull[-2]) <= (col[k] - col[hull[-2]]) * (hull[-1] - hull[-2]): hull.pop()
+            hull.append(k)
+        if hull: D[:, q] = np.where(col > 0, np.interp(np.arange(n), hull, col[hull]) - col, 0)
+    ramp = lambda v, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((v - lo) / (hi - lo), 0, 1))                       # noqa: E731
+    q = np.arange(80.0); down = top - np.arange(float(n))[:, None]
+    D = gaussian_filter(D * (0.22 + 0.78 * ramp(q, 9, 24)) * (1 - ramp(q, 40, 60)) * ramp(down, -103, -95), (3.0, 3.5), mode="nearest")      # little of it in the middle, where the dip is his own, and none under the jaw
+    d = 0.72 * map_coordinates(D, [top - y[i] - 0.5, th[i] - 0.5], order=1, mode="nearest") * ramp(r[i], M[a, c] - 6, M[a, c] - 3)      # (the skin, not the mouth behind it)
+    d *= 1 - ramp(y[i] + 0.25 * np.maximum(th[i] - 16, 0), -79, -66) * (1 - ramp(th[i], 24, 46))                                                            # the lips stay as they are
+    Q = P.copy(); s = 1 + d / np.maximum(r[i], 1); Q[i, 0] *= s; Q[i, 2] = Z0 + (P[i, 2] - Z0) * s; print("filled beside the chin: up to %.1f mm" % d.max())
+    return Q
+
+
 def main(out, h=0.8, lo=(-100, -195, -112), hi=(100, 124, 134)):
     t0 = time.time()
     d, ax = grid(lo, hi, h)
@@ -283,7 +305,7 @@ def main(out, h=0.8, lo=(-100, -195, -112), hi=(100, 124, 134)):
     d = mouth_cut(caruncle(lid_cut(d, ax, lo, h, ui, li), ax), ax)
     d[:, 0, :] = np.maximum(d[:, 0, :], 1.0)
     V, F = surface(d, lo, h)
-    P = creases(relax(V, F), F)
+    P = creases(settle(relax(V, F)), F)
     V = warp(P)
     # eyeballs: a globe with the cornea's bulge
     n, m = 96, 64

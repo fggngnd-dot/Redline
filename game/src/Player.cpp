@@ -779,6 +779,17 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             const float arms = m_say * (1.0f - std::clamp(speed / 1.2f, 0.0f, 1.0f));
             for (const int b : {UpperArmL, ForeArmL, UpperArmR, ForeArmR})
                 pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], talk.local[size_t(b)], arms * (b == UpperArmL || b == UpperArmR ? 0.24f : 0.50f)); // the capture throws its arms wide: a street conversation doesn't
+            // Elbows stay near his ribs, however wide the capture's went.
+            for (const int b : {UpperArmL, UpperArmR}) {
+                const float out = b == UpperArmL ? 1.0f : -1.0f;
+                const glm::vec3 along = pose.local[size_t(b)] * glm::vec3(0.0f, -1.0f, 0.0f);
+                const float wide = along.x * out, most = 0.17f; // ten degrees
+                if (wide > most && along.y < 0.0f) {
+                    const float kept = most + 0.25f * (wide - most);
+                    const glm::vec3 in = glm::normalize(glm::vec3(kept * out, along.y, along.z));
+                    pose.local[size_t(b)] = glm::normalize(glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(along, in), arms) * pose.local[size_t(b)]);
+                }
+            }
             for (const int b : {Spine, Chest, Head})
                 pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], talk.local[size_t(b)], 0.6f * arms);
         }
@@ -896,6 +907,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             // Held level too: a head tipped to one side all through a line looks sorry for itself.
             const glm::vec3 side = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), to));
             turned = glm::slerp(turned, glm::normalize(glm::quat_cast(glm::mat3(side, glm::cross(to, side), to))), 0.7f * m_say);
+            m_nod += (sayStress - m_nod) * std::min(1.0f, dt * 9.0f);
+            turned = turned * glm::angleAxis(0.075f * m_nod * m_say, glm::vec3(1.0f, 0.0f, 0.0f)); // down on the word that matters
             pose.local[Head] = glm::normalize(glm::inverse(at[Chest].rotation) * turned);
         }
     }

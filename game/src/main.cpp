@@ -7339,6 +7339,7 @@ int run(int argc, char** argv)
                 face.out = pl.stayDown;
                 face.line = pl.stayDown ? nullptr : teoVoice.mouth();
                 sim.player().saying = teoVoice.speaking();
+                sim.player().sayStress = face.line ? face.line->stress : 0.0f;
                 if (!opt.faceMood.empty()) {
                     const std::string& m = opt.faceMood;
                     face.pain = m == "pain" ? 1.0f : face.pain;
