@@ -97,7 +97,10 @@ enum class PieceDriver : uint8_t {
     SteerSlide, // a drag link or tie rod: slides with the steering (its whole travel at full lock)
     Spin,       // turns round and round: which 0 = with the engine (a fan), 1 = with the drive (prop shafts)
     Beam,       // a trailer's trailing arm: follows the mean rise of physics wheel pair `which` (0 front, 2 back)
-    Work        // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+    Work,       // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+    Aim,        // a ram's barrel or rod: turns on its own pin to point at its partner's pin (part `which`), wherever
+                // the parts they're pinned to have gone
+    Level       // hangs level about its axis however its parents turn (a bucket truck's bucket)
 };
 struct PiecePart {
     std::string name;

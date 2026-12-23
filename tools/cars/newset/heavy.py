@@ -211,7 +211,7 @@ def linked_jobs(r, pieces):
             by[guard].update(driver="hood", table=[[0, 0], [0.35, down], [1, down]])
             by["hood"]["table"] = [[0, 0], [0.35, 0], [1, 1]]
     # A work truck's tailgate (not a tipping body's, which hangs plumb): the trunk switch.
-    if "tailgate" in by and not r.get("hoist") and by["tailgate"]["driver"].startswith("work:"):
+    if "tailgate" in by and not r.get("hoist") and not r.get("own_jobs") and by["tailgate"]["driver"].startswith("work:"):
         by["tailgate"].update(driver="trunk", table=[])
     if "ram" in by and "ram_extension" in by:
         ram = by["ram"]
@@ -407,7 +407,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
                        "axis": [1.0, 0.0, 0.0], "driver": "work:lift", "degrees": 0.0})
     if finish:
         pieces = finish(r, pieces, full, index)
-    work = {p["name"] for p in pieces if p["driver"].startswith(("work:", "beam:")) or p["driver"] == "trunk" or p.get("track")
+    work = {p["name"] for p in pieces if p["driver"].startswith(("work:", "beam:", "aim:")) or p["driver"] == "level" or p["driver"] == "trunk" or p.get("track")
             or p.get("cut")} | lift_wheels
 
     fw, bw = wheel_name(front, "L"), wheel_name(back if not tandem else r["axles"][[a["name"] for a in r["axles"]].index("R")], "L")

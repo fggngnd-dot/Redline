@@ -23,6 +23,7 @@ struct NewSetSpec {
     std::vector<PiecePart> parts;
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
+    bool rearSteer = false;            // steered by the back wheels (a street sweeper)
     bool heavy = false, towed = false; // a truck or trailer; a trailer (no steer axle: its two axles are the pairs)
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)

@@ -672,6 +672,22 @@ void CarSystem::stepWork(Car& c, float dt)
             c.work[k] = c.work[k] + rpm / 60.0f * dt;
             c.work[k] -= std::floor(c.work[k]);
             continue;
+        } else if (name.rfind("spin_", 0) == 0) {
+            // Brooms, augers, a spinner, a winch drum, a siren's rotor (their turn, 0..1 wrapped): as fast as the
+            // crew runs them (revolutions a minute; a still's --heavy-work sets the turn itself).
+            const auto job = c.jobs.find(name);
+            const float rpm = job != c.jobs.end() ? job->second : 0.0f;
+            if (fixed) {
+                const std::string list = fixed;
+                const size_t at = list.find(name + "=");
+                if (at != std::string::npos && (at == 0 || list[at - 1] == ',')) {
+                    c.work[k] = std::strtof(list.c_str() + at + name.size() + 1, nullptr);
+                    continue;
+                }
+            }
+            c.work[k] = c.work[k] + rpm / 60.0f * dt;
+            c.work[k] -= std::floor(c.work[k]);
+            continue;
         } else if (name == "lift") {
             // A pusher axle: down under a load, up when it's empty (and the tyres spared).
             const int f = workIndex(md, "fill");

@@ -37,6 +37,10 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
         which = std::atoi(word.c_str() + 5) >= 2 ? 2 : 0;
         return PieceDriver::Beam;
     }
+    if (word == "level")
+        return PieceDriver::Level;
+    if (word.rfind("aim:", 0) == 0)
+        return PieceDriver::Aim; // (its partner is looked up by name once every piece is read)
     if (word.rfind("work:", 0) == 0) {
         const std::string name = word.substr(5);
         const auto it = std::find(work.begin(), work.end(), name);
@@ -185,7 +189,7 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     std::ifstream f(vehicleAssetPath(slug + "/" + slug + ".parts"));
     if (!f)
         return false;
-    std::vector<std::string> parents;
+    std::vector<std::string> parents, aims;
     std::map<std::string, float> eases;
     std::map<std::string, std::vector<glm::vec4>> tracks;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
@@ -219,6 +223,8 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.drive;
         else if (key == "heavy")
             out.heavy = true;
+        else if (key == "rear_steer")
+            out.rearSteer = true;
         else if (key == "towed")
             out.towed = true;
         else if (key == "load")
@@ -282,13 +288,20 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
                 p.table.push_back(t);
             out.parts.push_back(std::move(p));
             parents.push_back(parent);
+            aims.push_back(driver.rfind("aim:", 0) == 0 ? driver.substr(4) : std::string());
         }
     }
-    // Parents by index (a parent is listed before or after its children: look it up by name).
+    // Parents by index (a parent is listed before or after its children: look it up by name), and rams' partners.
     for (size_t i = 0; i < out.parts.size(); ++i)
-        for (size_t k = 0; k < out.parts.size(); ++k)
+        for (size_t k = 0; k < out.parts.size(); ++k) {
             if (parents[i] != "-" && out.parts[k].name == parents[i])
                 out.parts[i].parent = int(k);
+            if (!aims[i].empty() && out.parts[k].name == aims[i])
+                out.parts[i].which = int(k);
+        }
+    for (size_t i = 0; i < out.parts.size(); ++i)
+        if (out.parts[i].driver == PieceDriver::Aim && (aims[i].empty() || out.parts[i].which == int(i) || out.parts[aims[i].empty() ? i : size_t(out.parts[i].which)].name != aims[i]))
+            out.parts[i].driver = PieceDriver::Fixed; // (no partner by that name: it stays put)
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
@@ -507,6 +520,7 @@ bool applyNewSetCar(CarDesign& d)
         d.rearTyreWidth = s.rearTyreWidth;
     }
     d.physics.maxSteerDegrees = s.lock;
+    d.physics.rearSteer = s.rearSteer;
     if (s.travel > 0.0f) {
         // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
         // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.

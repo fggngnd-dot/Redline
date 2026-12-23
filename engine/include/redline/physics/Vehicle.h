@@ -90,6 +90,9 @@ struct VehicleSettings {
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
+    // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
+    // runs straight, the back pair turns the other way for the same turn.
+    bool rearSteer = false;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel

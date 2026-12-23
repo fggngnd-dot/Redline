@@ -382,6 +382,23 @@ def follow_nose(g, prims, material, top, proud):
     return out
 
 
+# Pieces left out of the packs altogether, with everything under them (service.py: a news truck's other stations'
+# liveries, the mast on the satellite truck, the dish on the live trucks).
+DROP = set()
+
+
+def dropped(g, i, strip=""):
+    k = i
+    while k is not None:
+        nm = g.j["nodes"][k].get("name", "")
+        if strip and nm.endswith(strip):
+            nm = nm[: -len(strip)]
+        if nm in DROP:
+            return True
+        k = g.parents.get(k)
+    return False
+
+
 def collect(g, groups, strip="", only=None):
     """{piece: (solid Mesh, glass Mesh)} for every mesh node of g."""
     looks = [look(g.material(i)) for i in range(len(g.j["materials"]))]
@@ -398,6 +415,8 @@ def collect(g, groups, strip="", only=None):
     index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
     for name, w, prims in g.nodes():
         if only and not name.endswith(only):
+            continue
+        if DROP and dropped(g, index[name], strip):
             continue
         piece = owner(g, index[name], groups, strip)
         solid, glass = out.setdefault(piece, (Mesh(), Mesh()))

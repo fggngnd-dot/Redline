@@ -63,6 +63,15 @@ float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, co
 constexpr float kPi = 3.14159265f;
 constexpr float kAirDensity = 1.225f; // kg/m³
 
+// A wheel's steering lock (radians; Jolt turns every wheel by its own lock times the input): the front pair's, or
+// on a rear-steered machine the back pair's, turned the other way so the same input turns the same way.
+float steerLimit(const VehicleSettings& s, bool front)
+{
+    if (s.trailer || front == s.rearSteer)
+        return 0.0f;
+    return s.maxSteerDegrees * kPi / 180.0f * (front ? 1.0f : -1.0f);
+}
+
 // The body's collision shape: a convex hull around the outline, with the
 // centre of mass moved down and forward to where the heavy parts are.
 JPH::RefConst<JPH::Shape> makeBodyShape(const VehicleSettings& s)
@@ -190,7 +199,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             m_rearTarget = m_rearLevel = restLength;
         w->mRadius = radius;
         w->mWidth = width;
-        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mMaxSteerAngle = steerLimit(s, front);
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
         w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque; // a trailer's spring brakes hold every axle
         // A ~20 kg wheel and tyre on a car; a heavy truck's are far heavier (a 22.5 in steel wheel and
@@ -781,7 +790,7 @@ void Vehicle::retune(const VehicleSettings& in)
             continue;
         const bool front = i < 2;
         setSpring(*w, s, front);
-        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mMaxSteerAngle = steerLimit(s, front);
         if (!m_detached[size_t(i)]) {
             w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f);
             w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque;
@@ -851,9 +860,9 @@ void Vehicle::applyDrivetrain()
     if (diffs.size() == 1)
         diffs.front().mEngineTorqueRatio = 1.0f;
     // A bent rack: less lock either way (a trailer has none).
-    for (int i = 0; i < 2 && !m_settings.trailer; ++i)
+    for (int i = 0; i < 4 && !m_settings.trailer; ++i)
         if (JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)])
-            w->mMaxSteerAngle = m_settings.maxSteerDegrees * kPi / 180.0f * std::clamp(d.steering, 0.2f, 1.0f);
+            w->mMaxSteerAngle = steerLimit(m_settings, i < 2) * std::clamp(d.steering, 0.2f, 1.0f);
 }
 
 void Vehicle::setEnginePower(float fraction)

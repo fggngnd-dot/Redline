@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 from check import read, sane, parts, rot, touches, REPO  # noqa: E402
 
 # Pieces that ride with the wheels or the steering, so never count against a tyre.
-WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem)")
+WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem|steer_rear)")
 DROOP = 0.09  # the files' droop on every axle
 CLIP_MM = 6.0
 STEER_BUMP = 0.05  # how far up a steered tyre is tried
