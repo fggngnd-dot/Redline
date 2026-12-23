@@ -101,9 +101,11 @@ def scalp_hair(g, n, rng, points=12):
     wild = unit(rng.normal(size=(n, 3)))
     clump_wild = unit(rng.normal(size=(k, 3)))[who]
     inner = smooth(edge, 0.35, 0.95)                                          # at the hairline each hair goes its own way: no clumps to end in teeth
-    comb = unit(comb + (0.06 + 0.24 * inner)[:, None] * clump_wild + (0.22 - 0.12 * inner)[:, None] * wild)
-    length = length * (1 - 0.45 * inner) + length[lead_of] * 0.45 * inner
-    length = length * (1 + inner * (0.36 * rng.random(k)[who] - 0.18)) * (1 - 0.45 * (1 - inner) * rng.random(n))
+    front = smooth(y, 30, 66) * smooth(z, -20, 25); locks = inner * (1 - 0.75 * front)       # the front is one sweep: few locks in it, or it ends in teeth on the forehead
+    comb = unit(comb + (0.06 + 0.24 * locks)[:, None] * clump_wild + (0.22 - 0.12 * inner)[:, None] * wild)
+    length = length * (1 - 0.45 * locks) + length[lead_of] * 0.45 * locks
+    length = length * (1 + locks * (0.36 * rng.random(k)[who] - 0.18)) * (1 - (0.45 * (1 - inner) + 0.30 * inner * front) * rng.random(n))
+    length = length * (1 + 0.40 * front * smooth(x, 18, 48) * (1 - 0.6 * smooth(y, 84, 104)))             # enough over his left temple to cut to a line
     pts = np.zeros((n, points, 3)); pts[:, 0] = R - N * 0.4
     step = (length / (points - 1))[:, None]
     fringe = (1 - inner) * smooth(z, 40, 62); lift = lift * (1 - 0.72 * fringe)[:, None]                                 # the front edge lies flatter, so its hairs read as strands from the front
@@ -119,9 +121,23 @@ def scalp_hair(g, n, rng, points=12):
         along = unit(comb - g.N[hit] * (comb * g.N[hit]).sum(1, keepdims=True))
         d = unit(d * 0.62 + along * 0.42 + [0, -0.07, 0] + 0.05 * wild * np.sin(9 * t + 6 * far)[:, None])
     t = np.linspace(0, 1, points)[None, :, None]
-    pull = (0.62 * inner * (1 - 0.12 * smooth(z, 30, 62)))[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
+    pull = (0.62 * inner * (1 - 0.62 * front))[:, None, None] * smooth(t, 0.12, 1.0) * smooth(length, 15, 32)[:, None, None] * (rng.random(n) > 0.06)[:, None, None]
     pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
-    return pts, 0.040
+    return trim(pts, rng), 0.040
+
+
+CUTLINE = [(-90, 52), (-60, 60), (-25, 70), (6, 76), (18, 70), (30, 62), (42, 55), (56, 50), (90, 45)]      # how low the front may hang (mm over the eyes), by the angle round the head
+
+
+def trim(pts, rng):
+    """The barber's last pass: hair that hangs over the forehead is cut to one line, feathered, so it has no wedges in it."""
+    n, m = pts.shape[:2]; tip = pts[:, -1]; root = pts[:, 0]
+    line = between(np.degrees(np.arctan2(tip[:, 0], tip[:, 2])), CUTLINE) + rng.normal(0, 4.6, n) - 13 * rng.random(n) ** 4
+    line = np.where((tip[:, 2] > 12) & (root[:, 1] > line + 6), line, -1e3)
+    under = pts[..., 1] < line[:, None]; i = np.where(under.any(1), under.argmax(1), m - 1); r = np.arange(n); j = np.maximum(i - 1, 0)
+    ya, yb = pts[r, j, 1], pts[r, i, 1]; end = np.where(under.any(1), j + np.clip((ya - line) / np.maximum(ya - yb, 1e-6), 0, 1), m - 1)
+    at = np.linspace(0, 1, m)[None] * np.maximum(end, 1.5)[:, None]; k = np.minimum(at.astype(int), m - 2); f = (at - k)[..., None]
+    return pts[r[:, None], k] * (1 - f) + pts[r[:, None], k + 1] * f
 
 
 def brow_hair(g, n, rng, points=7):

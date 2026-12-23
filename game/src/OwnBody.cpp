@@ -400,9 +400,15 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (uint32_t i = 0; i < n; ++i) {
             const uint32_t k = uint32_t(uint64_t(i) * h.hairs / n);
             const glm::vec3* p = &h.position[size_t(k) * h.points];
-            // Which lock this hair is in (about 11 mm across): each follows the guides its own way, so they part and settle one by one.
-            const glm::vec3 cell = glm::floor(p[0] / 11.0f);
-            const float own = glm::fract(std::sin(glm::dot(cell, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.55f);
+            // Each part of the head follows the guides a little its own way, changing smoothly from one place to the next:
+            // in steps, neighbouring locks swung apart and a combed fringe split into teeth.
+            const glm::vec3 at = p[0] / 24.0f, cell = glm::floor(at), in = at - cell, ease = in * in * (3.0f - 2.0f * in);
+            float own = 0.0f;
+            for (int c = 0; c < 8; ++c) {
+                const glm::vec3 corner(float(c & 1), float((c >> 1) & 1), float(c >> 2));
+                const glm::vec3 by = glm::mix(1.0f - ease, ease, corner);
+                own += by.x * by.y * by.z * glm::fract(std::sin(glm::dot(cell + corner, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.55f);
+            }
             const float strand = glm::fract(float(k) * 0.61803f);
             const size_t first = to.bindPose.vertices.size();
             addRibbon(to.bindPose, p, int(h.points), h.colour[k], width);
@@ -410,12 +416,12 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 redline::SkinWeights w = h.weights[k];
                 if (swings && moving) {
                     const float t = to.bindPose.vertices[v].uv.y;
-                    const float follow = mobility * (0.50f + 0.80f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
+                    const float follow = mobility * (0.60f + 0.60f * own + 0.25f * strand) * t * t * (3.0f - 2.0f * t) * std::clamp(glm::length(p[h.points - 1] - p[0]) / 30.0f, 0.0f, 1.0f);
                     int a, b;
                     float f;
                     sectorOf(p[0], a, b, f);
                     w.bone = {uint8_t(Head), uint8_t(firstGuide + a), uint8_t(firstGuide + b), 0};
-                    f = std::clamp(f + 0.7f * (own - 0.5f), 0.0f, 1.0f);
+                    f = std::clamp(f + 0.4f * (own - 0.5f), 0.0f, 1.0f);
                     w.weight = {1.0f - follow, follow * (1.0f - f), follow * f, 0.0f};
                 }
                 to.weights.push_back(w);
