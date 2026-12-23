@@ -1,9 +1,15 @@
 @section Cars
 showroom | The car models lined up along a Shy Town kerb | --showroom --camera 1120 4 -545 -116 -7 --hour 12.5 | at=20
+collection-show | The Collection's one-off cars at a street car show: 24 of them, 1926 to 2019, each modelled in Blender at over 500,000 triangles | --one-offs --notraffic --nopeople --hour 15.5 --camera 984 2.3 -543.5 -128 -9 | at=8
+collection-open | The same show with every door, hood and trunk open on its own hinge, engines and cabins inside | --one-offs --open-up --notraffic --nopeople --hour 14 --camera 1003.5 2.0 -541.5 -122 -10 | at=8
 chase-cam | Driving, chase camera | --drive 2 --throttle 0.5 --hour 12.5 | at=60
 crash-demo | Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street | --crash-demo 5 --camera 1012 3.5 -530 -61 -12 --hour 12.5 | at=60
 weathered-car | An old, mud-washed car: faded roof, rust blooming at the arches, drip streaks and caked tyres | --notraffic --nopeople --player-at -50 0.2 -20 --occupied-car 1 --car-age 3 --car-dirt 0.8 --camera -47.2 0.9 10.9 -60 -8 --hour 12.5 | at=12
+lifted-pickup | The G-1500 Ridgeback desert runner: long-travel lift, 35-inch mud-terrain tyres, flares, a plate winch bumper and an LED bar | --notraffic --nopeople --player-at -50 0.2 -20 --occupied-car 36 --car-age 0 --car-dirt 0.25 --camera -45.2 1.3 5.6 -125 -5 --hour 12.5 | at=12
 boat-center-console | The Big Shoulders 25 centre console (modelled in Blender) at the helm off Navel Pier | --boat 5 --time 1 | at=40
 bike-ride | Riding a Lake Cycle share bike through Shy Town | --bike 0 --throttle 0.5 --bike-cam 170 2.6 -90 1.2 --hour 12.5 | at=180
 scooter-ride | On a Verde Gen 4 rental e-scooter, stood on the deck | --bike 8 --throttle 0.6 --bike-cam 170 2.4 -90 1.1 --hour 12.5 | at=200
 scooter-corral | A sidewalk scooter corral: Skip and Verde rentals parked along the kerb by their lock-to rail | --camera 1062.6 2.6 -535.8 185 -26 --hour 12.5 | at=140
+supercar-evening | The Sovrano W16 hypercar under Shy Town's street lamps at dusk, lamps lit: one of vvslov's handed-over supercars | --new-set --show-only 61 --show-paint 0 --show-lights --car-age 0 --car-dirt 0 --time 3 --notraffic --nopeople --camera 967.16 0.95 -540.63 -132 -4 | at=6
+dump-truck | vvslov's Ironhead Quarry Dump tipping its load: the body up on its telescopic ram, the tailgate hanging plumb, stone pouring out over the floor's end into a heap on the road | --drive 17 --heavy-work hoist=1,tarp=0 --settle 4 --notraffic --nopeople --camera 977 2.2 -547 160 -6 --hour 12.5 | at=30
+semi-night | vvslov's Overland 590 at night, every clearance and marker lamp lit with its headlights | --drive 25 --semi 0 --engine-on --notraffic --camera 994 4.0 -539.5 -115 -10 --hour 23 | at=30

@@ -24,6 +24,7 @@ add_library(RedlineEngine STATIC
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
+    include/redline/StreamRequests.h
     include/redline/Parallel.h
     include/redline/VideoMemoryBudget.h
     include/redline/RangeAllocator.h
@@ -51,6 +52,7 @@ add_library(RedlineEngine STATIC
     src/Textures.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
+    src/StreamRequests.cpp
     src/Parallel.cpp
     src/VideoMemoryBudget.cpp
     src/ProcessMemory.cpp

@@ -1,0 +1,190 @@
+{
+ "id": "marcade-flyer",
+ "name": "Marcade Flyer",
+ "maker": "Holloway Coachworks",
+ "year": 1964,
+ "slug": "holloway-coachworks-marcade-flyer",
+ "length": 4.12,
+ "width": 1.62,
+ "height": 1.16,
+ "wheelbase": 2.3,
+ "frontOverhang": 0.86,
+ "frontTrack": 1.33,
+ "rearTrack": 1.32,
+ "wheelRadius": 0.318,
+ "rearWheelRadius": 0.318,
+ "rimRadius": 0.198,
+ "tyreWidth": 0.185,
+ "rearTyreWidth": 0.215,
+ "clearance": 0.12,
+ "box": [
+  [
+   -0.8143,
+   0.12,
+   -2.0645
+  ],
+  [
+   0.8143,
+   1.1549,
+   2.0545
+  ]
+ ],
+ "driverHips": [
+  0.3,
+  0.35,
+  -0.33
+ ],
+ "steeringWheel": [
+  0.3,
+  0.715,
+  -0.04
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.7015363979339599,
+    0.6,
+    0.3800000000000001
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.58,
+    1.6600000000000001
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.7541756709063318,
+    -1.7399999999999998
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.3,
+    0.715,
+    -0.04
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.4270696994424044,
+   0.96
+  ],
+  "exhaust": [
+   0.0,
+   0.22,
+   0.6500000000000001
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.24,
+    1.8598670959472656
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.24,
+    1.8598675727844238
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.67,
+    0.13999999999999999,
+    0.6620000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.67,
+    0.13999999999999999,
+    0.6620000000000001
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.67,
+    0.13999999999999999,
+    -0.5619999999999996
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.67,
+    0.13999999999999999,
+    -0.5619999999999996
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 316835,
+   "glass": 21848,
+   "engine": 16094,
+   "exhaust": 3728,
+   "door_left": 33681,
+   "door_right": 33681,
+   "glass_door_left": 4512,
+   "glass_door_right": 4512,
+   "hood": 27736,
+   "trunk": 28226,
+   "steering": 3182,
+   "wheel_front": 34934,
+   "wheel_rear": 34934,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57972,
+   "glass": 10356,
+   "far": 3784,
+   "wheel_front": 3636,
+   "wheel_front_far": 698,
+   "wheel_rear": 3636,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 646507,
+ "movingParts": 17
+}

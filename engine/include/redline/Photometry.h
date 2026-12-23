@@ -54,6 +54,7 @@ enum class Fixture {
     Incandescent60W,      // porch / bare bulb, 2,700 K
     FluorescentT8,        // shop and office tubes, 4,100 K cool white
     IncandescentPostTop,  // the street lamp before mercury: a 4,000-lumen series bulb in an opal globe
+    GasFlatFlame,         // before electric street light (to the 1880s): a coal-gas flat flame in a glazed lantern
     Count
 };
 

@@ -332,7 +332,9 @@ int main()
         services.record().clear();
         services.standDown();
         run(sim, 2.0f, brakeInput);
-        startAt(4.0f);
+        // Behind the car left from the stop above (at 8 m): a car length and a bit back, so a full-size
+        // saloon (the Serene is 4.9 m) starts clear of it, not with its nose in that car's boot.
+        startAt(1.5f);
         services.requestTrafficStop(false);
         run(sim, 2.5f, brakeInput);
         check(services.trafficStop().active(), "lit up again", int(services.trafficStop().phase));

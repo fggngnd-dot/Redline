@@ -46,12 +46,18 @@ struct ParkedSlot {
 
 // Parked cars along the roads on the low-X and low-Z sides of a block.
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
+// Every spot along those kerbs, whatever the year, the filter or the settings say (old Shy Town's own parked cars).
+void kerbSlotsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
 
 // Who decides a slot stays empty today (city/CityServices.h: on street
 // cleaning day people move their cars, apart from the odd one who forgot).
 // Return false to leave the slot empty. nullptr: every slot is used.
 using ParkingFilter = bool (*)(const void* context, const ParkedSlot& slot);
 void setParkingFilter(ParkingFilter filter, const void* context);
+// Leaves every kerb empty (--noparked, for shots of the past until period cars exist).
+void setParkedCarsShown(bool shown);
+// One spot of kerb no parked car takes (the hidden time car's: timetravel/TimeCarEgg.h). A radius of 0 frees it.
+void keepKerbClear(const glm::vec3& at, float radius);
 
 // A dent: where the body was hit (car frame), which way it was pushed, how deep and how wide.
 struct Dent {
@@ -133,7 +139,38 @@ struct Car {
     std::shared_ptr<Hitch> hitch;
     std::unique_ptr<redline::physics::TankSlosh> slosh; // a tanker's part-filled load
     bool isTrailer() const { return hitch && hitch->trailer == id; }
+    // Heavy trucks and trailers (CarModelData::workNames): each job control's place (0..1; a fifth wheel's rock
+    // -1..1) and where it's going, and how far the engine fan and the prop shafts have turned (degrees, drawn).
+    std::array<float, 8> work{}, workTarget{};
+    // Job controls the game drives by name (a site crew tipping its dump body: "hoist", "fill"), over the defaults.
+    std::unordered_map<std::string, float> jobs;
+    bool dumped = false, workStarted = false; // its body tipped empty; job controls placed once
+    float loadCarried = 1.0f; // the share of its body's load the physics has on board (a dump truck's)
+    float engineTurn = 0.0f, driveTurn = 0.0f, wheelTurn = 0.0f;
+    // Its load leaving it this step (CarDesign::pourKind): m3 a second (0 = not pouring), where it leaves (world),
+    // the way it's moving as it goes, and for a mixer the line it runs down (drum mouth, chute hinges, lip).
+    float pourRate = 0.0f;
+    glm::vec3 pourAt{0.0f}, pourVelocity{0.0f};
+    std::array<glm::vec3, 3> pourPath{};
+    float lastFill = -1.0f;
 };
+
+// What a truck tipped or poured on the road: a heap of stone (a cone at its angle of repose, solid: cars climb it
+// or stop) or a spread of wet concrete. It stays a while (a crew or the next truck shovels it up).
+struct LoadHeap {
+    glm::vec3 at{0.0f};     // the middle of its foot
+    float volume = 0.0f;    // m3
+    int kind = 1;           // 1 stone, 2 concrete
+    float age = 0.0f;       // seconds since anything was last added
+    float bodyVolume = 0.0f; // the size its solid body was made at (0 = none yet)
+    JPH::BodyID body;
+    float radius() const;
+    float height() const;
+    static constexpr float kStays = 900.0f; // fifteen minutes
+};
+
+// Job controls set on every heavy truck at once, "hoist=0.8,tarp=0" (--heavy-work; or REDLINE_HEAVY_WORK): stills.
+std::string& heavyWorkOverride();
 
 // What a car model has to switch and work (siren, tailgate, roof...), for its VehicleControls.
 vehicles::Capabilities carCapabilities(const CarDesign& design);
@@ -166,6 +203,7 @@ public:
 
     // Spawns and tidies away parked cars around `centre` (the player).
     void updateParked(const World& world, const glm::vec3& centre);
+    bool parkedCars = true; // false: none of the street's own (the car show, --one-offs)
     void clear();
 
     Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
@@ -174,6 +212,9 @@ public:
     Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // Drops the kingpin out of the fifth wheel (the trailer stands on its landing gear).
     void uncouple(Car& car);
+    // A heavy truck's or trailer's job pieces, once a step: landing legs down when it stands alone, the fifth
+    // wheel rocking with the trailer, the rest easing to their targets.
+    void stepWork(Car& car, float dt);
     // The other half of a rig: the trailer behind a tractor, the tractor in front of a trailer (null: none).
     Car* coupledTo(const Car& car);
     void remove(Car* car);
@@ -196,7 +237,7 @@ public:
 
     const std::vector<std::unique_ptr<Car>>& cars() const { return m_cars; }
     // Slots currently stood in by a real car (or left empty because it was driven off).
-    bool slotTaken(uint64_t slot) const { return m_slots.count(slot) != 0; }
+    bool slotTaken(uint64_t slot) const { return !parkedCars || m_slots.count(slot) != 0; }
     std::vector<CrashEvent> takeCrashes();
     // The crashes of the last physics step only (for people who see them).
     const std::vector<CrashEvent>& stepCrashes() const { return m_stepCrashes; }
@@ -230,10 +271,14 @@ public:
         float damage = 0.0f;
     };
     const RememberedCar& rememberedLastCar() const { return m_remembered; }
+    const std::vector<LoadHeap>& heaps() const { return m_heaps; }
     void forgetLastCar() { m_remembered.active = false; lastCarId = 0; }
 
 private:
     void addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& worldDirection, float speed);
+    void pour(Car& car, float volume, float dt);
+    void stepHeaps(float dt);
+    std::vector<LoadHeap> m_heaps;
 
     redline::physics::PhysicsWorld& m_physics;
     const std::vector<CarModelData>& m_models;
@@ -261,5 +306,10 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
 
 // How a person sits in a car seat (hands on the wheel).
 redline::physics::HumanoidPose seatedPose();
+
+// The supercars on the street: only in the wealthy districts (The Mile, The Ring, Gold Shore, Linden Park,
+// Beverly Chills), and rare there. Returns an exotic model at p for a draw u (0..1) that falls under chance,
+// else -1. Traffic asks with 1 in 40, parked cars with 1 in 150.
+int exoticModelAt(const World& world, glm::vec2 p, float u, float chance);
 
 } // namespace sandbox

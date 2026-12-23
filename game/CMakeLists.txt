@@ -55,6 +55,11 @@ add_library(RedlineGame STATIC
     src/motion/Motion.cpp
     src/motion/Motion.h
     src/CarAudio.cpp
+    src/OneOffCars.cpp
+    src/NewSetCars.cpp
+    src/CarPacks.cpp
+    src/CarPacks.h
+    src/OneOffCars.h
     src/WorldAudio.cpp
     src/acoustics/SceneAcoustics.cpp
     src/music/MusicDirector.cpp
@@ -92,6 +97,11 @@ add_library(RedlineGame STATIC
     src/Props.h
     src/Random.h
     src/GroundMeshes.cpp
+    src/PeriodStreets.cpp
+    src/PeriodHarbour.cpp
+    src/PeriodHarbour.h
+    src/PeriodTraffic.cpp
+    src/PeriodTraffic.h
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp
@@ -285,6 +295,8 @@ add_library(RedlineGame STATIC
     src/WorldMeshes.cpp
     src/WorldMeshes.h
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
+    src/vehicles/HeavyLoadView.cpp
+    src/vehicles/HeavyLoadView.h
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
     src/vehicles/VehicleControls.cpp
@@ -675,6 +687,8 @@ add_library(RedlineGame STATIC
     src/timetravel/Purse.h
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
+    src/timetravel/TimeCarEgg.cpp
+    src/timetravel/TimeCarEgg.h
     src/timetravel/TimeCircuits.cpp
     src/timetravel/PeriodClothes.cpp
     src/timetravel/TimePanel.cpp

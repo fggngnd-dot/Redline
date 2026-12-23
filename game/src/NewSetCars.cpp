@@ -1,0 +1,459 @@
+#include "NewSetCars.h"
+
+#include <cstring>
+
+#include "OneOffCars.h"
+
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+namespace sandbox {
+
+namespace {
+
+glm::vec3 read3(std::istringstream& in)
+{
+    glm::vec3 v{0.0f};
+    in >> v.x >> v.y >> v.z;
+    return v;
+}
+
+PieceDriver driverOf(const std::string& word, int& which, std::vector<std::string>& work)
+{
+    which = 0;
+    // The heavy trucks' drivers (heavy.py).
+    if (word == "steerslide")
+        return PieceDriver::SteerSlide;
+    if (word == "spin:engine" || word == "spin:drive" || word == "spin:wheel") {
+        which = word == "spin:drive" ? 1 : word == "spin:wheel" ? 2 : 0;
+        return PieceDriver::Spin;
+    }
+    if (word.rfind("beam:", 0) == 0) {
+        which = std::atoi(word.c_str() + 5) >= 2 ? 2 : 0;
+        return PieceDriver::Beam;
+    }
+    if (word.rfind("work:", 0) == 0) {
+        const std::string name = word.substr(5);
+        const auto it = std::find(work.begin(), work.end(), name);
+        which = int(it - work.begin());
+        if (it == work.end())
+            work.push_back(name);
+        return PieceDriver::Work;
+    }
+    if (word.rfind("door", 0) == 0 && word.size() == 5) {
+        which = word[4] - '0';
+        return PieceDriver::Door;
+    }
+    if (word.rfind("window", 0) == 0 && word.size() == 7) {
+        which = word[6] - '0';
+        return PieceDriver::Window;
+    }
+    if (word == "hood")
+        return PieceDriver::Hood;
+    if (word == "popup")
+        return PieceDriver::PopUp;
+    if (word == "trunk")
+        return PieceDriver::Trunk;
+    if (word == "steer")
+        return PieceDriver::Steer;
+    if (word == "needle:speed" || word == "needle:tach") {
+        which = word == "needle:tach" ? 1 : 0;
+        return PieceDriver::Needle;
+    }
+    if (word == "pedal:throttle" || word == "pedal:brake") {
+        which = word == "pedal:brake" ? 1 : 0;
+        return PieceDriver::Pedal;
+    }
+    if (word == "gear")
+        return PieceDriver::Gear;
+    if (word == "flap")
+        return PieceDriver::Flap;
+    if (word == "spoiler")
+        return PieceDriver::Spoiler;
+    if (word == "wiper")
+        return PieceDriver::Wiper;
+    if (word == "wiper:hinge")
+        return PieceDriver::WiperHinge;
+    if (word == "wiper:clip")
+        return PieceDriver::WiperClip;
+    if (word.rfind("wheel:arm", 0) == 0)
+        return PieceDriver::Arm;
+    if (word.rfind("wheel:axle", 0) == 0) {
+        which = word.find("front") != std::string::npos ? 0 : 2;
+        return PieceDriver::Axle;
+    }
+    return PieceDriver::Fixed;
+}
+
+// A heavy truck or trailer (heavy.py): the rig's coupling, a tandem drawn as two axles, a trailer's load.
+void applyHeavy(CarDesign& d, const NewSetSpec& s)
+{
+    auto point = [&](const char* name, glm::vec3& at) {
+        const auto it = s.points.find(name);
+        if (it == s.points.end())
+            return false;
+        at = it->second;
+        return true;
+    };
+    if (s.mass > 0.0f && !s.towed)
+        d.physics.mass = s.mass;
+    d.tandemSpread = s.tandem;
+    glm::vec3 at;
+    if (point("fifth_wheel_kingpin", at)) {
+        // The tractor: the kingpin's place on the fifth wheel's plate.
+        d.fifthWheelZ = at.z;
+        d.couplingHeight = at.y;
+    }
+    if (!s.towed) {
+        // A heavy truck's clutch (a twin-plate 15.5 in): firm enough to put a 15 litre's torque into 30 t without
+        // sitting on the governor while it slips. (Jolt's clutch strength grows with what it has to move.)
+        // (A tractor's: for the 80,000 lb gross it pulls, not the bobtail.)
+        const float pulls = s.points.count("fifth_wheel_kingpin") ? 36300.0f : d.physics.mass + s.load;
+        d.physics.clutchStrength = std::max(d.physics.clutchStrength, 3.0f * pulls / 1000.0f);
+        // Fleet trucks leave the factory governed at 105-115 km/h (a tuned one can lift it in the shop).
+        if (d.physics.governedSpeed <= 0.0f)
+            d.physics.governedSpeed = 110.0f / 3.6f;
+        // A truck with a body full of its own (a dump truck's gravel): carried loaded, its weight high over the
+        // tandem; the empty truck's centre of mass is the one it was designed with.
+        // (Its load's centre: the heap's piece, or a mixer's drum.)
+        auto it = std::find_if(s.parts.begin(), s.parts.end(), [](const PiecePart& p) { return p.name == "load"; });
+        if (it == s.parts.end())
+            it = std::find_if(s.parts.begin(), s.parts.end(), [](const PiecePart& p) { return p.name == "drum"; });
+        if (s.load > 0.0f && it != s.parts.end()) {
+            const float empty = d.physics.mass, mass = empty + s.load;
+            d.cargoMass = s.load;
+            d.emptyComHeight = d.physics.centerOfMassHeight;
+            d.emptyComForward = d.physics.centerOfMassForward;
+            d.loadComHeight = it->pivot.y - (it->name == "load" ? 0.25f : 0.15f); // (a heap's pivot is its top middle)
+            d.loadComForward = it->pivot.z - d.physics.axleCenter;
+            d.physics.mass = mass;
+            d.physics.centerOfMassHeight = (empty * d.emptyComHeight + s.load * d.loadComHeight) / mass;
+            d.physics.centerOfMassForward = (empty * d.emptyComForward + s.load * d.loadComForward) / mass;
+            // Where it pours from: a mixer's chute lip; a dump body's floor at its tailgate (the heap's foot).
+            // (Loose crushed stone about 1.6 t/m3; wet concrete 2.4.)
+            auto piece = [&](const char* n) {
+                return std::find_if(s.parts.begin(), s.parts.end(), [&](const PiecePart& p) { return p.name == n; });
+            };
+            if (point("chute_end", at) && piece("chute_2") != s.parts.end()) {
+                d.pourKind = 2;
+                d.pourPiece = "chute_2";
+                d.pourPoint = at;
+                d.pourVolume = s.load / 2400.0f;
+            } else if (it->name == "load" && it->parent >= 0) {
+                // (The body the heap rides in: a dump body, a chip body.)
+                const auto gate = piece("tailgate");
+                d.pourKind = 1;
+                d.pourPiece = s.parts[size_t(it->parent)].name;
+                d.pourPoint = glm::vec3(0.0f, it->stretchCentre.y, gate != s.parts.end() ? gate->pivot.z : -0.5f * s.size.x);
+                d.pourVolume = s.load / 1600.0f;
+            }
+        }
+        return;
+    }
+    // A trailer: its "front" and "rear" physics axles are its tandem's two; the kingpin rides on the tractor.
+    if (point("kingpin", at)) {
+        d.fifthWheelZ = at.z;
+        d.couplingHeight = at.y;
+        d.frontOverhang = 0.5f * s.size.x - at.z; // (how far back the kingpin is from the nose: buildTrailerModel)
+    }
+    d.wheelbase = s.frontAxleZ - s.rearAxleZ;
+    d.physics.axleCenter = 0.5f * (s.frontAxleZ + s.rearAxleZ);
+    // Its load: a van or flatbed full (80,000 lb gross with the tractor), a tanker as part full as its slosh.
+    const float load = d.tankFill > 0.0f ? s.load * d.tankFill : s.load;
+    d.cargoMass = load;
+    d.physics.mass = s.mass + load;
+    float loadZ = 0.0f;
+    if (point("load_floor", at) || point("slosh_centre", at))
+        loadZ = at.z;
+    const float emptyZ = 0.5f * (d.fifthWheelZ + d.physics.axleCenter); // a bare trailer's weight sits between its ends
+    const float comZ = (s.mass * emptyZ + load * loadZ) / std::max(d.physics.mass, 1.0f);
+    d.physics.centerOfMassForward = comZ - d.physics.axleCenter;
+    // The tandem's springs carry only its share (the kingpin takes the rest), by levers about the kingpin.
+    const float share = std::clamp((d.fifthWheelZ - comZ) / std::max(d.fifthWheelZ - d.physics.axleCenter, 0.5f), 0.2f, 1.0f);
+    d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * share * 0.25f;
+}
+
+} // namespace
+
+bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
+{
+    std::ifstream f(vehicleAssetPath(slug + "/" + slug + ".parts"));
+    if (!f)
+        return false;
+    std::vector<std::string> parents;
+    std::map<std::string, float> eases;
+    struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
+    std::map<std::string, Stretch> stretches;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream in(line);
+        std::string key;
+        in >> key;
+        if (key == "size")
+            out.size = read3(in);
+        else if (key == "wheelbase")
+            in >> out.wheelbase;
+        else if (key == "axles")
+            in >> out.frontAxleZ >> out.rearAxleZ;
+        else if (key == "track")
+            in >> out.frontTrack >> out.rearTrack;
+        else if (key == "tyre")
+            in >> out.tyreRadius >> out.tyreWidth >> out.rimRadius;
+        else if (key == "tyre_rear")
+            in >> out.rearTyreRadius >> out.rearTyreWidth >> out.rearRimRadius;
+        else if (key == "lock")
+            in >> out.lock;
+        else if (key == "travel")
+            in >> out.travel;
+        else if (key == "mass")
+            in >> out.mass;
+        else if (key == "drive")
+            in >> out.drive;
+        else if (key == "heavy")
+            out.heavy = true;
+        else if (key == "towed")
+            out.towed = true;
+        else if (key == "load")
+            in >> out.load;
+        else if (key == "tandem")
+            in >> out.tandem;
+        else if (key == "paint")
+            out.paint = read3(in);
+        else if (key == "beacon") {
+            std::string colour;
+            in >> colour;
+            CarModelData::Beacon b;
+            b.red = colour == "red";
+            b.lo = read3(in);
+            b.hi = read3(in);
+            out.beacons.push_back(b);
+        }
+        else if (key == "ease") {
+            std::string name;
+            float v = 0.0f;
+            in >> name >> v;
+            eases[name] = v;
+        } else if (key == "stretch") {
+            // stretch NAME CONTROL cx cy cz dx dy dz  c0 s0 c1 s1 ...: a tarp, a heap of load (from its centre).
+            std::string name;
+            Stretch st;
+            in >> name >> st.control;
+            st.centre = read3(in);
+            st.dir = read3(in);
+            glm::vec2 t;
+            while (in >> t.x >> t.y)
+                st.table.push_back(t);
+            stretches[name] = std::move(st);
+        } else if (key == "wheel" || key == "seat" || key == "point") {
+            std::string name;
+            in >> name;
+            (key == "wheel" ? out.wheels : key == "seat" ? out.seats : out.points)[name] = read3(in);
+        } else if (key == "piece") {
+            PiecePart p;
+            std::string parent, driver;
+            int corner = -1;
+            in >> p.name >> parent >> driver;
+            p.pivot = read3(in);
+            p.axis = read3(in);
+            in >> p.degrees >> p.slide >> corner >> p.reach;
+            const float len = std::sqrt(p.axis.x * p.axis.x + p.axis.y * p.axis.y + p.axis.z * p.axis.z);
+            p.axis = len > 1e-6f ? p.axis / len : glm::vec3(0.0f, 1.0f, 0.0f);
+            p.driver = driverOf(driver, p.which, out.workNames);
+            if (p.driver == PieceDriver::Arm)
+                p.which = corner;
+            glm::vec2 t;
+            while (in >> t.x >> t.y)
+                p.table.push_back(t);
+            out.parts.push_back(std::move(p));
+            parents.push_back(parent);
+        }
+    }
+    // Parents by index (a parent is listed before or after its children: look it up by name).
+    for (size_t i = 0; i < out.parts.size(); ++i)
+        for (size_t k = 0; k < out.parts.size(); ++k)
+            if (parents[i] != "-" && out.parts[k].name == parents[i])
+                out.parts[i].parent = int(k);
+    for (PiecePart& p : out.parts)
+        if (const auto it = eases.find(p.name); it != eases.end())
+            p.ease = it->second;
+    for (PiecePart& p : out.parts)
+        if (const auto it = stretches.find(p.name); it != stretches.end()) {
+            int which = 0;
+            driverOf("work:" + it->second.control, which, out.workNames);
+            p.stretchControl = which;
+            const float len = glm::length(it->second.dir);
+            p.stretchDir = len > 1e-6f ? it->second.dir / len : glm::vec3(0.0f, 1.0f, 0.0f);
+            p.stretch = it->second.table;
+            p.stretchCentre = it->second.centre;
+        }
+    // A mixer's load has no piece of its own to follow it (the drum hides it), but it empties all the same.
+    if (std::any_of(out.parts.begin(), out.parts.end(), [](const PiecePart& p) { return p.name == "drum"; })) {
+        int which = 0;
+        driverOf("work:fill", which, out.workNames);
+    }
+    return out.size.x > 0.0f && !out.parts.empty();
+}
+
+void addSupercars(std::vector<CarDesign>& list)
+{
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        EngineSound sound;
+        int cylinders;
+        redline::physics::DriveLayout drive;
+        bool upDoors; // doors that swing up (dihedral, butterfly, scissor), not out
+        std::vector<glm::vec3> paints;
+    };
+    // The handed-over colour goes first (applyNewSetCar); then the colours each make is known for (the handoff's
+    // families: Sovrano two-tones and deep reds, Lancet's plain bare-carbon greys and racing colours, Halcyon's
+    // silver-blue house colour).
+    static const Entry entries[] = {
+        {"Sovrano", "W16", "sovrano-w16", 2006, EngineSound::V8, 16, redline::physics::DriveLayout::AllWheel, false,
+         {{0.06f, 0.07f, 0.09f}, {0.52f, 0.05f, 0.06f}, {0.70f, 0.72f, 0.74f}, {0.06f, 0.14f, 0.34f}, {0.93f, 0.93f, 0.91f}}},
+        {"Lancet", "R", "lancet-r", 2019, EngineSound::V8, 8, redline::physics::DriveLayout::RearWheel, true,
+         {{0.93f, 0.48f, 0.04f}, {0.11f, 0.12f, 0.13f}, {0.93f, 0.93f, 0.91f}, {0.05f, 0.22f, 0.55f}, {0.62f, 0.03f, 0.04f}}},
+        {"Halcyon", "Seraph", "halcyon-seraph", 2022, EngineSound::V8, 12, redline::physics::DriveLayout::RearWheel, true,
+         {{0.05f, 0.25f, 0.20f}, {0.10f, 0.10f, 0.11f}, {0.93f, 0.93f, 0.91f}, {0.68f, 0.70f, 0.72f}, {0.55f, 0.06f, 0.05f}}},
+        // Group 1 of the other 21 (12-23). Valdoro: loud wedge colours; Redfield: racing blue and white stripes'
+        // whites, liquid silver; Falke: silvers and racing white; Vargr: white, carbon, orange; Serafino: reds, yellow.
+        {"Valdoro", "Umbra V12", "valdoro-umbra-v12", 2024, EngineSound::V8, 12, redline::physics::DriveLayout::AllWheel, true,
+         {{0.38f, 0.62f, 0.06f}, {0.08f, 0.08f, 0.09f}, {0.93f, 0.93f, 0.91f}, {0.05f, 0.18f, 0.48f}, {0.70f, 0.72f, 0.74f}}},
+        {"Redfield", "Stormhawk GTX", "redfield-stormhawk-gtx", 2017, EngineSound::V6, 6, redline::physics::DriveLayout::RearWheel, true,
+         {{0.05f, 0.16f, 0.45f}, {0.93f, 0.93f, 0.91f}, {0.55f, 0.04f, 0.04f}, {0.09f, 0.09f, 0.10f}, {0.93f, 0.48f, 0.04f}}},
+        {"Falke", "H8 Spyder", "falke-h8-spyder", 2014, EngineSound::V8, 8, redline::physics::DriveLayout::AllWheel, false,
+         {{0.70f, 0.72f, 0.74f}, {0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.48f, 0.05f, 0.06f}, {0.20f, 0.30f, 0.42f}}},
+        {"Vargr", "V8", "vargr-v8", 2021, EngineSound::V8, 8, redline::physics::DriveLayout::RearWheel, true,
+         {{0.10f, 0.10f, 0.11f}, {0.93f, 0.48f, 0.04f}, {0.05f, 0.22f, 0.55f}, {0.55f, 0.05f, 0.05f}, {0.70f, 0.72f, 0.74f}}},
+        {"Serafino", "Lama", "serafino-lama", 2022, EngineSound::V8, 12, redline::physics::DriveLayout::RearWheel, true,
+         {{0.93f, 0.75f, 0.05f}, {0.08f, 0.08f, 0.09f}, {0.93f, 0.93f, 0.91f}, {0.06f, 0.14f, 0.34f}, {0.70f, 0.72f, 0.74f}}},
+        // Group 2. Voltra (new make, electric): deep metallic blues, white, bare-carbon grey.
+        {"Redfield", "Stormhawk 05", "redfield-stormhawk-05", 2005, EngineSound::V8, 8, redline::physics::DriveLayout::RearWheel, false,
+         {{0.05f, 0.16f, 0.45f}, {0.55f, 0.04f, 0.04f}, {0.93f, 0.93f, 0.91f}, {0.93f, 0.62f, 0.05f}, {0.09f, 0.09f, 0.10f}}},
+        {"Valdoro", "Kestrel Terra", "valdoro-kestrel-terra", 2023, EngineSound::V8, 10, redline::physics::DriveLayout::AllWheel, false,
+         {{0.38f, 0.62f, 0.06f}, {0.93f, 0.48f, 0.04f}, {0.36f, 0.40f, 0.30f}, {0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}}},
+        {"Serafino", "Aperta", "serafino-aperta", 2021, EngineSound::V8, 8, redline::physics::DriveLayout::RearWheel, true,
+         {{0.62f, 0.03f, 0.04f}, {0.93f, 0.48f, 0.04f}, {0.08f, 0.08f, 0.09f}, {0.93f, 0.93f, 0.91f}, {0.70f, 0.72f, 0.74f}}},
+        {"Voltra", "E-Two", "voltra-e-two", 2027, EngineSound::Electric, 0, redline::physics::DriveLayout::AllWheel, true,
+         {{0.04f, 0.12f, 0.36f}, {0.93f, 0.93f, 0.91f}, {0.22f, 0.23f, 0.25f}, {0.05f, 0.40f, 0.42f}, {0.08f, 0.08f, 0.09f}}},
+        {"Falke", "One", "falke-one", 2023, EngineSound::V6, 6, redline::physics::DriveLayout::AllWheel, true,
+         {{0.70f, 0.72f, 0.74f}, {0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.20f, 0.30f, 0.42f}, {0.48f, 0.05f, 0.06f}}},
+        // Group 3. Minato (new make): championship white, red, silver, black.
+        {"Halcyon", "Grace", "halcyon-grace", 1992, EngineSound::V6, 6, redline::physics::DriveLayout::RearWheel, false,
+         {{0.68f, 0.70f, 0.72f}, {0.05f, 0.25f, 0.20f}, {0.20f, 0.24f, 0.32f}, {0.10f, 0.10f, 0.11f}, {0.55f, 0.06f, 0.05f}}},
+        {"Halcyon", "Turbine", "halcyon-turbine", 2011, EngineSound::Electric, 0, redline::physics::DriveLayout::AllWheel, true,
+         {{0.68f, 0.70f, 0.72f}, {0.93f, 0.48f, 0.04f}, {0.10f, 0.10f, 0.11f}, {0.05f, 0.25f, 0.20f}, {0.93f, 0.93f, 0.91f}}},
+        {"Vargr", "Longtail", "vargr-longtail", 2023, EngineSound::V8, 8, redline::physics::DriveLayout::RearWheel, true,
+         {{0.93f, 0.93f, 0.91f}, {0.10f, 0.10f, 0.11f}, {0.70f, 0.72f, 0.74f}, {0.05f, 0.22f, 0.55f}, {0.93f, 0.48f, 0.04f}}},
+        {"Lancet", "LT", "lancet-lt", 1997, EngineSound::V8, 12, redline::physics::DriveLayout::RearWheel, true,
+         {{0.93f, 0.48f, 0.04f}, {0.11f, 0.12f, 0.13f}, {0.93f, 0.93f, 0.91f}, {0.05f, 0.22f, 0.55f}, {0.62f, 0.03f, 0.04f}}},
+        {"Minato", "Hayate N6", "minato-hayate-n6", 1991, EngineSound::V6, 6, redline::physics::DriveLayout::RearWheel, false,
+         {{0.93f, 0.93f, 0.91f}, {0.62f, 0.03f, 0.04f}, {0.70f, 0.72f, 0.74f}, {0.08f, 0.08f, 0.09f}, {0.93f, 0.75f, 0.05f}}},
+        // Group 4: the period cars and racers. (No rotary or flat-twelve engine sound yet: the nearest the game has.)
+        {"Sovrano", "Type A", "sovrano-type-a", 1937, EngineSound::Inline6, 8, redline::physics::DriveLayout::RearWheel, false,
+         {{0.06f, 0.14f, 0.34f}, {0.06f, 0.07f, 0.09f}, {0.52f, 0.05f, 0.06f}, {0.70f, 0.72f, 0.74f}, {0.93f, 0.93f, 0.91f}}},
+        {"Falke", "K12", "falke-k12", 1970, EngineSound::Flat6, 12, redline::physics::DriveLayout::RearWheel, false,
+         {{0.93f, 0.93f, 0.91f}, {0.93f, 0.48f, 0.04f}, {0.20f, 0.30f, 0.42f}, {0.48f, 0.05f, 0.06f}, {0.70f, 0.72f, 0.74f}}},
+        {"Falke", "C86", "falke-c86", 1986, EngineSound::Flat6, 6, redline::physics::DriveLayout::RearWheel, false,
+         {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.70f, 0.72f, 0.74f}, {0.05f, 0.18f, 0.48f}, {0.48f, 0.05f, 0.06f}}},
+        {"Minato", "Hayate R4", "minato-hayate-r4", 1992, EngineSound::Inline4, 4, redline::physics::DriveLayout::RearWheel, false,
+         {{0.05f, 0.40f, 0.42f}, {0.93f, 0.48f, 0.04f}, {0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.03f, 0.04f}}},
+        {"Lancet", "S1", "lancet-s1", 1977, EngineSound::Inline4, 4, redline::physics::DriveLayout::RearWheel, false,
+         {{0.93f, 0.93f, 0.91f}, {0.05f, 0.22f, 0.55f}, {0.93f, 0.75f, 0.05f}, {0.11f, 0.12f, 0.13f}, {0.62f, 0.03f, 0.04f}}},
+        {"Serafino", "67 P", "serafino-67-p", 2020, EngineSound::V8, 8, redline::physics::DriveLayout::RearWheel, false,
+         {{0.62f, 0.03f, 0.04f}, {0.70f, 0.72f, 0.74f}, {0.06f, 0.14f, 0.34f}, {0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}}},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = BodyStyle::Coupe;
+        d.twoDoors = true;
+        d.hasRearSeat = false;
+        d.scissorDoors = e.upDoors;
+        d.exotic = true;
+        // No glass at all: the Aperta (an air curtain where the windscreen would be) and the open Hayate R4.
+        d.openCockpit = std::strcmp(e.slug, "serafino-aperta") == 0 || std::strcmp(e.slug, "minato-hayate-r4") == 0;
+        d.sound = e.sound;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        d.paints = e.paints;
+        d.metallicShare = 0.8f;
+        d.redCalipers = true;
+        // Without its pack (a clone with no access to Redline-Vehicles: cmake/VehiclePacks.cmake) it stays in the
+        // list, so every number after it holds, but nothing spawns, sells or shows it.
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        list.push_back(d);
+    }
+}
+
+bool applyNewSetCar(CarDesign& d)
+{
+    NewSetSpec s;
+    if (!readNewSetSpec(d.slug, s) || !redline::fileExists(oneOffPackPath(d.slug, false)))
+        return false;
+    d.piecePack = true;
+    d.physics.axleLoadSprings = true; // springs rated for each axle's share (VehicleSettings::axleLoadSprings)
+    if (s.paint.x >= 0.0f) {
+        // The colour vvslov handed it over in: a liveried car's (the police car's black) is its only paint; any
+        // other car gets it first in its list, with the city's usual colours after it.
+        // (A highway tractor's fleets and owner-operators paint it every colour: its blue goes first among them.)
+        if (d.livery != Livery::None && d.livery != Livery::SemiTractor)
+            d.paints = {s.paint};
+        else
+            d.paints.insert(d.paints.begin(), s.paint);
+    }
+    d.length = s.size.x;
+    d.width = s.size.y;
+    d.roofHeight = s.size.z;
+    d.wheelbase = s.wheelbase;
+    d.frontOverhang = 0.5f * s.size.x - s.frontAxleZ;
+    d.frontTrack = s.frontTrack;
+    d.rearTrack = s.rearTrack;
+    d.wheelRadius = s.tyreRadius;
+    d.tyreWidth = s.tyreWidth;
+    d.rimRadius = s.rimRadius;
+    if (s.rearTyreRadius > 0.0f && std::abs(s.rearTyreRadius - s.tyreRadius) > 0.003f) {
+        d.rearWheelRadius = s.rearTyreRadius;
+        d.rearTyreWidth = s.rearTyreWidth;
+    }
+    d.physics.maxSteerDegrees = s.lock;
+    if (s.travel > 0.0f) {
+        // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
+        // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.
+        const float hz = std::max(d.physics.frontSpringHz, d.physics.rearSpringHz); // (the stiffer axle: the softer one rises less)
+        const float sag = 9.81f / ((6.2831853f * hz) * (6.2831853f * hz));
+        d.physics.suspensionTravel = s.travel + sag;
+    }
+    const auto drv = s.seats.find("seat_driver");
+    if (drv != s.seats.end())
+        d.driverHips = drv->second;
+    d.hasRearSeat = false;
+    for (const auto& [name, at] : s.seats)
+        if (name.rfind("seat_rear", 0) == 0) {
+            d.hasRearSeat = true;
+            d.rearSeatZ = at.z;
+        }
+    d.tailpipes.clear();
+    for (const auto& [name, at] : s.points)
+        if (name.rfind("exhaust_tip", 0) == 0)
+            d.tailpipes.push_back(at);
+    d.heavyPack = s.heavy;
+    if (s.heavy)
+        applyHeavy(d, s);
+    return true;
+}
+
+} // namespace sandbox

@@ -353,7 +353,7 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
         }
     for (bikes::Bike* b : gone)
         m_bikes->remove(b);
-    if (!bikeDocksEnabled)
+    if (!bikeDocksEnabled || m_world->settings().year != 0) // share bikes and scooters are today's
         return;
 
     // New docks: on the low-Z sidewalk of one city block in four with a street along it.

@@ -1,0 +1,126 @@
+#pragma once
+// The one-off cars of The Collection (buildings/Collection.h), modelled in Blender from Python scripts
+// (tools/cars/oneoffs): 500,000 to 870,000 triangles each, every door, lid, wheel and the steering wheel
+// a separate piece on its own hinge.
+//
+// Each has two packs in assets/cars/<slug>/:
+//   <slug>.carpack       light: a ~58k body with its cabin, glass, a far body, light wheels. Always loaded;
+//                        what's drawn past ~14 m, what casts the shadow and what crashes bend.
+//   <slug>.near.carpack  the full car, piece by piece. Read on a worker thread when you come near one, and
+//                        let go once you've been away from it a while (OneOffDetail). At most eight are held,
+//                        so 24 of them cost next to nothing until you're standing beside one.
+
+#include "CarModels.h"
+
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+
+#include <array>
+#include <future>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace sandbox {
+
+// Their catalogue entries, after everything else in the catalogue (OneOffCars.inc, written by catalogue.py).
+void addOneOffCars(std::vector<CarDesign>& list);
+
+// An RLCARPK3 pack (tools/cars/oneoffs/pack.py has the layout). Empty if missing or damaged.
+std::vector<std::pair<std::string, redline::MeshData>> readOneOffPack(const std::string& path);
+std::string oneOffPackPath(const std::string& slug, bool near);
+// A file of a car's folder ("<slug>/<slug>.parts"): from assets/vehicles/ where it is there (the handed-over
+// vehicles, downloaded from Redline-Vehicles by cmake/VehiclePacks.cmake), else from assets/cars/ in the repo.
+std::string vehicleAssetPath(const std::string& rel);
+
+// The light pack into the model (body, glass, far body, wheels, brakes), its seats and tailpipes. False if there is none.
+bool loadOneOffModel(const CarDesign& design, CarModelData& model);
+// The same, but leaves the meshes to be read later (CarPacks.h): false if the car has no pack.
+bool lazyOneOffModel(const CarDesign& design, CarModelData& model);
+
+// How far each hinged piece stands open (0 shut .. 1 wide).
+struct OneOffPose {
+    std::array<float, 4> doors{}; // front left, front right, rear left, rear right
+    float hood = 0.0f, trunk = 0.0f;
+    float steer = 0.0f; // the front wheels' angle, radians, + left
+    // The handed-over cars' other pieces (CarModelData::parts), each 0..1 of its travel unless said:
+    std::array<float, 4> windows{};      // down
+    std::array<float, 4> travel{};       // each wheel above its resting height, metres (the arms follow)
+    std::array<float, 2> needles{};      // speedometer, rev counter
+    std::array<float, 2> pedals{};       // throttle, brake
+    float gear = 0.0f;                   // the lever, 0 Park .. 0.35 Reverse .. 0.65 Neutral .. 1 Drive
+    float wiper = 0.0f;                  // the wipers' sweep
+    float spoiler = 0.0f, flap = 0.0f;
+    float popup = 0.0f;                  // pop-up headlamps: 0 down .. 1 up
+    // The heavy trucks and trailers:
+    std::array<float, 8> work{};         // their job controls (CarModelData::workNames), 0..1 (-1..1 for a fifth wheel's rock)
+    float engineTurn = 0.0f;             // degrees the engine has turned (a fan), wrapped
+    float driveTurn = 0.0f;              // degrees the prop shafts have turned, wrapped
+    float wheelTurn = 0.0f;              // degrees the road wheels have turned (a lift axle's own), wrapped
+};
+
+// Where each of a handed-over car's pieces stands for this pose, in the car's frame: turn[i] then shift[i]
+// (a point p of piece i goes to turn[i] * p + shift[i]). Parents first.
+void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<glm::mat3>& turn, std::vector<glm::vec3>& shift);
+
+// The full-detail cars that are near enough to matter, as meshes.
+class OneOffDetail {
+public:
+    ~OneOffDetail();
+    // Once a frame, before any car is drawn: finishes loads, lets go of cars nobody has been near for a while.
+    void beginFrame(double now);
+    // Load on the spot, when the next frame begins, instead of on a worker (screenshots, checks).
+    bool waitForLoads = false;
+
+    struct Wheels {
+        const redline::Mesh* wheel[2]{}; // front, rear
+        const redline::Mesh* brake[2]{};
+    };
+    // Within kLoad: starts reading it. Within kShow: draws the full body at this place, every hinged piece where
+    // the pose has it. False when it's too far or isn't loaded yet (the light one draws). shadow: the light body, which casts this car's shadow.
+    static constexpr float kLoad = 35.0f, kShow = 15.0f;
+    // vvslov's handed-over cars carry far more (~750k triangles each, the whole cabin, engine bay and running
+    // gear): measured in a street with the police on us, three of them within 15 m came to 2.2 M of the 4.4 M car
+    // triangles. Their full model shows only this close (the player's own car from the chase camera, the one
+    // you stand beside); the 110k light body takes over beyond, and it already has the cabin.
+    static constexpr float kLoadPieces = 20.0f, kShowPieces = 9.0f;
+    static constexpr size_t kMost = 8; // only the nearest few are ever held (~30 MB each on the card)
+    bool draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
+              const redline::Mesh* shadow, std::vector<redline::MeshInstance>& out);
+    // Its wheels and brakes, if it is loaded (null pointers if not).
+    Wheels wheels(int model) const;
+    // How many cars' full meshes are held just now.
+    size_t loaded() const;
+
+private:
+    using Pack = std::vector<std::pair<std::string, redline::MeshData>>;
+    struct Piece {
+        std::unique_ptr<redline::Mesh> mesh;
+        bool glass = false;
+        int door = -1; // 0..3; 4 hood, 5 trunk, 6 the steering wheel; -1 fixed
+        int part = -1; // a handed-over car's piece (CarModelData::parts): moved by its driver instead
+        glm::vec3 pivot{0.0f}, axis{0.0f, 1.0f, 0.0f};
+        float degrees = 0.0f;
+    };
+    struct Entry {
+        std::future<Pack> loading;
+        Pack waiting; // read, not all on the card yet: a piece or two a frame, so no hitch
+        std::vector<Piece> pieces;
+        std::unique_ptr<redline::Mesh> wheel[2], brake[2];
+        bool ready = false, failed = false;
+        double used = 0.0;
+    };
+    void upload(Entry& e, const CarModelData& data, bool all);
+    std::unordered_map<int, Entry> m_cars;
+    struct Wanted {
+        const CarModelData* data = nullptr;
+        float dist = 0.0f;
+    };
+    std::unordered_map<int, Wanted> m_wanted; // the models near enough this frame
+    std::unordered_map<int, const CarModelData*> m_data;
+    double m_now = 0.0;
+};
+
+} // namespace sandbox

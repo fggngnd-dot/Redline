@@ -155,6 +155,17 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     const glm::vec3 right = cityLivery(livery) ? amber : livery == Livery::Police ? blue : red;
     auto lens = [&](bool left, const glm::vec3& colour, bool on) {
         MeshBuilder mb;
+        if (!md.beacons.empty()) {
+            // A handed-over car's own beacons: a glowing block on each lamp of this side's colour while it
+            // flashes; switched off, the car's own red and blue lamps show (a sliver hidden inside them).
+            for (const auto& b : md.beacons)
+                if (b.red == left) {
+                    const glm::vec3 c = 0.5f * (b.lo + b.hi);
+                    const glm::vec3 e = on ? 0.5f * (b.hi - b.lo) + 0.006f : glm::vec3(0.002f);
+                    mb.box(c - e, c + e, on ? colour : colour * 0.35f, on ? Material::Emissive : Material::Plain);
+                }
+            return upload(mb.data());
+        }
         const float hw = md.lightBarHalfWidth, y = md.lightBar.y, z = md.lightBar.z;
         // The car's +X is its left.
         const float x0 = left ? 0.04f : -hw, x1 = left ? hw : -0.04f;
