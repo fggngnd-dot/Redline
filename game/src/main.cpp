@@ -371,6 +371,7 @@ bool writeRadioDemo(const std::string& path)
 
 // Optional command-line flags, handy for screenshots and testing:
 //   --camera x y z yaw pitch   start the camera here
+//   --fov DEG                  ... with this lens, degrees top to bottom (38 = about 60 across at 16:9)
 //   --frames N                 quit after N frames
 //   --seed N                   world seed
 //   --autopilot S              fly straight ahead at S metres per second
@@ -649,6 +650,7 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    float camFov = -1.0f;    // --fov DEG: the --camera lens, degrees top to bottom (default 70)
     std::string interiorUse; // --interior-use NAME: --interior of the first building used as NAME (buildings::useName: "hotel")
     int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
     int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
@@ -1084,6 +1086,8 @@ Options parseOptions(int argc, char** argv)
                 o.interiorFloor = std::atoi(argv[++i]);
             else if (!std::strcmp(argv[i], "--interior-use") && i + 1 < argc)
                 o.interiorUse = argv[++i];
+            else if (!std::strcmp(argv[i], "--fov") && i + 1 < argc)
+                o.camFov = std::strtof(argv[++i], nullptr);
             else if (!std::strcmp(argv[i], "--interior-upkeep") && i + 1 < argc)
                 o.interiorUpkeep = argv[++i];
             else
@@ -3493,6 +3497,8 @@ int run(int argc, char** argv, bool timeTravel)
         camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
         camera.yaw = opt.cam[3];
         camera.pitch = opt.cam[4];
+        if (opt.camFov > 0.0f)
+            camera.fovY = opt.camFov;
     }
     if (opt.hasView) {
         follow.yaw = opt.view[0];
@@ -5241,11 +5247,12 @@ int run(int argc, char** argv, bool timeTravel)
                 if (pc.floor != std::max(0, opt.interiorFloor))
                     continue;
                 const glm::vec3 w = pp.frame.P(pc.at.x, pc.at.y, pp.plan.floorY(pc.floor));
-                std::snprintf(where, sizeof where, "    %-12s %-26s at %.1f %.1f %.1f",
+                std::snprintf(where, sizeof where, "    %-12s %-26s at %.1f %.1f %.1f%s%s",
                               sandbox::interiors::roomName(pp.plan.rooms[size_t(pc.room)].kind),
                               pc.fixture == sandbox::interiors::Fixture::None ? sandbox::furnitureInfo(pc.model).name
                                                                               : sandbox::interiors::fixtureName(pc.fixture),
-                              double(w.x), double(w.y), double(w.z));
+                              double(w.x), double(w.y), double(w.z), pc.look != sandbox::FurnitureId::Count ? "  as " : "",
+                              pc.look != sandbox::FurnitureId::Count ? sandbox::furnitureInfo(pc.look).name : "");
                 redline::log::info(where);
             }
             for (const sandbox::interiors::Door& d : pp.plan.doors)
@@ -5278,7 +5285,7 @@ int run(int argc, char** argv, bool timeTravel)
                     at = p->position + front * opt.poiDistance;
                 }
                 yawDeg = glm::degrees(std::atan2(-front.x, front.y)); // look back at it
-                char where[160];
+                char where[240];
                 std::snprintf(where, sizeof where, "Starting by %s (at %.0f %.0f, facing %.0f degrees, ground %.1f m)",
                               p->name.c_str(), double(p->position.x), double(p->position.y), double(glm::degrees(p->yaw)),
                               double(world.world->groundHeight(p->position)));
@@ -9468,6 +9475,10 @@ int run(int argc, char** argv, bool timeTravel)
             std::printf("[redline] Portals: %s, %d rooms seen (%d portals tested), outside %s, %zu wall occluders\n",
                         interiorSys->viewInside() ? "camera inside" : "camera not in a room", pv.roomsSeen, pv.portalsTested,
                         pv.outside ? "visible" : "hidden", walls.size());
+            if (std::getenv("REDLINE_OCCLUDER_LOG"))
+                for (const auto& b : walls)
+                    std::printf("[redline]   wall occluder %.2f %.2f %.2f .. %.2f %.2f %.2f%s\n", double(b.min.x), double(b.min.y), double(b.min.z),
+                                double(b.max.x), double(b.max.y), double(b.max.z), b.farSide ? " (far side)" : "");
         }
         static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr; // compare with it off
         const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
@@ -9512,7 +9523,11 @@ int run(int argc, char** argv, bool timeTravel)
                     // A hand-built piece (interiors/HandBuilt.h): its detail level by distance, streamed in.
                     hand.open = interiorSys->pieceOpen(i, furnitureStream.pieces()[size_t(hand.piece)].rest);
                     hand.satOn = true;
-                    furnitureStream.draw(hand, viewPos, instances);
+                    const bool drew = furnitureStream.draw(hand, viewPos, instances);
+                    if (static const bool handLog = std::getenv("REDLINE_HANDBUILT_LOG") != nullptr; handLog && glm::dot(d, d) < 36.0f)
+                        std::printf("[hand-built] %s at %.2f %.2f %.2f up %.2f %.2f %.2f: %s\n", furnitureStream.pieces()[size_t(hand.piece)].id.c_str(),
+                                    double(hand.position.x), double(hand.position.y), double(hand.position.z), double(basis[1].x), double(basis[1].y),
+                                    double(basis[1].z), drew ? "drawn" : "not ready");
                     if (glm::dot(d, d) < 25.0f * 25.0f)
                         sandbox::furniture::addLamps(furnitureStream.pieces()[size_t(hand.piece)], hand, renderer.localLights);
                     if (glm::dot(d, d) < 15.0f * 15.0f)

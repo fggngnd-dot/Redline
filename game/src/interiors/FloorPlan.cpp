@@ -885,13 +885,58 @@ public:
         const float bw = std::min(1.9f, entry.width() * 0.5f);
         bath.u1 = entry.u0 + bw;
         hall.u0 = bath.u1;
+        // A deep building would leave one bedroom 15 m long: past about 8 m the room becomes a suite,
+        // the bedroom on the windows and a sitting room between it and the entry (with a dressing room
+        // off it if there's still depth to spare). Lines on the bay grid, as the entry's.
+        Rect sitting{}, dressing{};
+        bool suite = false, closet = false;
+        if (bed.depth() > 8.0f) {
+            const float bedD = bv * std::max(1.0f, std::round(5.2f / bv));
+            sitting = bed;
+            if (front) { bed.v0 = bed.v1 - bedD; sitting.v1 = bed.v0; }
+            else { bed.v1 = bed.v0 + bedD; sitting.v0 = bed.v1; }
+            suite = sitting.depth() >= 2.4f;
+            if (!suite) {
+                bed = r; // (put back as it was)
+                if (front) bed.v1 = entry.v0; else bed.v0 = entry.v1;
+            } else if (sitting.depth() > 7.6f) {
+                // The part by the entry: a dressing room the width of the bath, the rest still sitting room.
+                const float dd = bv * std::max(1.0f, std::round((sitting.depth() - 5.2f) / bv));
+                dressing = sitting;
+                if (front) { dressing.v0 = dressing.v1 - dd; } else { dressing.v1 = dressing.v0 + dd; }
+                dressing.u1 = std::min(dressing.u1, dressing.u0 + std::max(bw, 1.9f));
+                closet = dressing.depth() >= 1.2f && sitting.width() - dressing.width() >= 2.4f;
+            }
+        }
         const int h = room(f, hall, RoomKind::Hall, u);
         const int b = room(f, bath, RoomKind::Bath, u);
-        const int bd = room(f, bed, RoomKind::HotelRoom, u);
         const int d = connect(corr, h, DoorKind::Unit, 0.5f);
         if (d >= 0) p.units[size_t(u)].door = p.doors[size_t(d)].centre();
         connect(h, b, DoorKind::Interior);
-        connect(h, bd, DoorKind::Cased, 0.5f);
+        if (!suite) {
+            const int bd = room(f, bed, RoomKind::HotelRoom, u);
+            connect(h, bd, DoorKind::Cased, 0.5f);
+            return;
+        }
+        int sit;
+        if (closet) {
+            // The sitting room wraps the dressing room: two rects, the beside part and the rest.
+            Rect beside = dressing, rest = sitting;
+            beside.u0 = dressing.u1;
+            beside.u1 = sitting.u1;
+            if (front) rest.v1 = dressing.v0; else rest.v0 = dressing.v1;
+            const int dr = room(f, dressing, RoomKind::Closet, u);
+            sit = room(f, rest, RoomKind::Living, u);
+            const int by = room(f, beside, RoomKind::Hall, u);
+            connect(h, by, DoorKind::Cased, 0.5f);
+            connect(by, sit, DoorKind::Cased, 0.5f);
+            connect(by, dr, DoorKind::Interior);
+        } else {
+            sit = room(f, sitting, RoomKind::Living, u);
+            connect(h, sit, DoorKind::Cased, 0.5f);
+        }
+        const int bd = room(f, bed, RoomKind::HotelRoom, u);
+        connect(sit, bd, DoorKind::Interior, 0.5f);
     }
 
     void lofts()

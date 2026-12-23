@@ -275,9 +275,9 @@ Palette paletteFor(const PlacedPlan& pp, int unit)
     p.metal = {s.metal, {0.55f, 0.56f, 0.58f}, Material::Interior};
     // I11b: the finishes follow the upkeep. Luxury: parquet, stained wood trim, stone in the
     // kitchen. Run down: tired floors, grubby carpet. Burnt: everything charred dark.
-    if (cond.upkeep >= Upkeep::Smart && !cond.burnt) {
-        // Fresh, smooth paint: a skim coat with no patches (the plaster texture is mottled,
-        // which reads as old). beige_wall's mean albedo differs from white_plaster's, so
+    if (cond.upkeep >= Upkeep::Worn && !cond.burnt) {
+        // Smooth paint: a skim coat with no patches (the plaster texture is mottled and
+        // stained, which reads as old: only run-down and derelict places keep it). beige_wall's mean albedo differs from white_plaster's, so
         // the tint is rescaled to keep the same colours.
         if (e.beigeWall >= 0) {
             const glm::vec3 rescale{0.9f, 0.967f, 1.02f};
