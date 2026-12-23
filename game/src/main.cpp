@@ -59,7 +59,11 @@
 #include "WorldAudio.h"
 #include "music/GameMusic.h"
 #include "ui/VehicleMenu.h"
+#include "timetravel/Era.h"
 #include "timetravel/PeriodClothes.h"
+#include "timetravel/TimeCarEgg.h"
+#include "PeriodHarbour.h"
+#include "PeriodTraffic.h"
 #include "timetravel/TimeTravelGame.h"
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
@@ -84,6 +88,7 @@
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
+#include "ui/LoadingScreen.h"
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
@@ -110,6 +115,7 @@
 #include "memory/Social.h"
 #include "investigation/Cases.h"
 #include "memory/Revenge.h"
+#include "memory/Feuds.h"
 #include "investigation/SceneView.h"
 #include "Population.h"
 #include "vehicles/Handling.h"
@@ -119,6 +125,8 @@
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "WorldMeshes.h"
+#include "WorldStreaming.h"
+#include "redline/StreamRequests.h"
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "HolidayDecor.h"
@@ -127,6 +135,8 @@
 #include "weather/Holidays.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
+#include "weather/StormDamageView.h"
+#include "weather/FloodView.h"
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
 #include "trees/Undergrowth.h"
@@ -217,6 +227,8 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include <redline/VideoMemoryBudget.h>
+#include "map/MapFog.h"
 #include "map/MapUi.h"
 #include "hud/Hud.h"
 #include "story/MissionView.h"
@@ -260,6 +272,7 @@
 #include <utility>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
@@ -363,12 +376,24 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
+//   --drying H                 a heavy shower ended H hours ago: everything drying since (puddles, damp brick, drops on glass)
 //   --rain R                   falling rain, 0..1 (wets the streets; ripples in the puddles), whatever the weather
 //   --weather NAME             start in this weather: fair, overcast, showery, rainy, thunderstorms,
 //                              squall, fog, lake, tropical (screenshots without it: fair, held still)
 //   --storm-here               a mature thunderstorm over the player at the start (--supercell-here: a supercell)
 //   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
 //   --weather-skip S           run the weather S seconds forward before the first frame
+//   --gust X Z SPEED [R]       storm damage: a downburst of SPEED m/s at world X Z (radius R m, default 220) for three minutes
+//   --fell-tree FRAME          storm damage: at FRAME the nearest tree to the player comes down (lands at once)
+//   --fell-pole FRAME          storm damage: at FRAME the nearest utility pole comes down with its wires (lands at once)
+//   --tornado X Z EF [SECS]    a tornado (EF 0-5) touches down at world X Z under a supercell, warned for, lasting SECS
+//   --hail MM                  hail of MM mm (19 quarters, 44 golf balls, 70 baseballs) everywhere, whatever the weather
+//   --flood [MM]               a flash flood: the sewers this full (ground storage, default 110 mm) under a cloudburst
+//   --flood-cut-pumps          ... and the expressway trench pumps lose power
+//   --strike X Z [KA]          a lightning flash comes down at world X Z (peak current KA, default rolled): it finds the
+//                              tallest thing in reach; with --screenshot-at it strikes the frame before the first shot
+//                              (default: as long as its rating's track), moving east-north-east
+//   --sirens                   sound the outdoor warning sirens from the start (the monthly test)
 //   --month M                  the month the weather plays to, 1..12 (default: the season setting;
 //                              screenshots: July)
 //   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
@@ -418,7 +443,7 @@ bool writeRadioDemo(const std::string& path)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
-//   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
+//   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket)
@@ -430,12 +455,15 @@ bool writeRadioDemo(const std::string& path)
 //   --enter-at N               press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
+//   --settle S                 test runs: S seconds go by on the street before the fourth frame, with nothing drawn (much
+//                              faster than --warmup: only the simulation runs)
 //   --bench FILE               benchmark: after the warm-up, time every frame and write a report to FILE
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
 //   --no-probe                 reflections show only the sky (no scene probe; to compare)
+//   --no-bounce                screen-space bounce light off (to compare its grain)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
@@ -510,6 +538,7 @@ bool writeRadioDemo(const std::string& path)
 //   --crime-scene F            at frame F a shooting 2 m ahead of Teo, gone quiet: tape, evidence tents, detectives
 //   --memorial F               at frame F a street memorial 2.5 m ahead of Teo (candles, flowers, balloons) and a vigil
 //   --funeral F                at frame F a funeral outside the church nearest Teo's block; Teo moved to watch it
+//   --feud F                   at frame F the two residents nearest Teo fall out over a parking spot (words); --feud-blows F: it comes to fists
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
 //   --loot-demo N              at frame N, a spread of valuables (gems, bullion, coins, jewelry, cash, papers) on the ground
 //                              in front of Teo, settling under the loot physics; --loot-demo-kind ID puts down one kind only
@@ -583,6 +612,8 @@ bool writeRadioDemo(const std::string& path)
 //   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
 //   --choose N                 answer mission choices with option N (0: wait at the choice, for screenshots)
 //   --skip-menu                straight into the game (test runs with --frames, --pause-at, --camera... skip it anyway)
+//   --title-at SECONDS         with --menu title/main: the title montage from that moment (0 to ~91 s)
+//   --srl-out FILE             write the title montage's streaming request list (.srl; tools/srl/draw_srl.py draws it)
 //   --menu SCREEN              screenshots of the front end: intro, title, main, settings, pause, credits, dev
 //   --settings-tab N           with --menu settings: which tab (0 display .. 6 accessibility)
 //   --menu-row N               with --menu: move the selection down N rows
@@ -603,6 +634,9 @@ bool writeRadioDemo(const std::string& path)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
+    int year = 0;          // --year Y: the crime game's Shy Town as it stood that year (0 = today; ShyTown.h)
+    std::string did;       // --did LIST: what he has already changed, "shop:19551105,tree:19551105,wreck.heers:19551105"
+    bool paper = false;    // --paper: the newspaper held up
     std::string startDate; // --start-date D: the game begins on that day, in that year's city
     long hoverAt = -1;     // --hover-at F: X pressed on that frame (up on the thrusters)
     float hovering = -1.0f; // --hovering M: in the time car from the start, already hovering that high (metres)
@@ -657,6 +691,18 @@ struct Options {
     float meltdownSpeed = 12.0f; // --meltdown-speed S: how much faster than real the reactor runs
     float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
+    long fellTreeAt = -1;      // --fell-tree FRAME (storm damage)
+    long fellPoleAt = -1;      // --fell-pole FRAME
+    bool gust = false;         // --gust X Z SPEED [R]
+    bool tornado = false;      // --tornado X Z EF [SECS]
+    float tornadoAt[4] = {0.0f, 0.0f, 2.0f, -1.0f};
+    bool strike = false;       // --strike X Z [KA]
+    float hail = -1.0f;        // --hail MM
+    float flood = -1.0f;       // --flood [STORAGE]: sewers this full (mm of ground storage) and a cloudburst
+    bool floodNoPumps = false; // --flood-cut-pumps: the trench pump stations lose power
+    float strikeAt[3] = {0.0f, 0.0f, -1.0f};
+    bool sirens = false;       // --sirens
+    float gustAt[4] = {0.0f, 0.0f, 45.0f, 220.0f};
     long fellAt = -1;          // --fell-trees FRAME: bring down the trees 45 m ahead of the view (falling across it)
     long towerFireAt = -1;      // --tower-fire FRAME STOREY: the nearest framed building catches on that storey (+ --hero-skip S)
     int towerFireFloor = 2;
@@ -666,6 +712,12 @@ struct Options {
     long mapAt = -1;           // --map-at: open the full map at this frame
     bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
     float mapView[3] = {};
+    bool map3d = false;        // --map-3d: open it tilted
+    bool mapNoFog = false;     // --map-no-fog: the whole map, no fog of war
+    bool mapReveal = false;    // --map-reveal: clear the fog everywhere (it stays drawn)
+    int mapTheme = -1;         // --map-theme 0..2: Day, Pale, Night
+    float mapYaw = 0.0f;       // --map-yaw RADIANS: the 3D view turned
+    int mapTab = 0;            // --map-tab N: open on a page (0 MAP, 1 BRIEF)
     bool hasMapCursor = false; // --map-cursor X Y (screen pixels, for screenshots)
     float mapCursor[2] = {};
     bool hasWaypoint = false;  // --waypoint X Z (world metres)
@@ -688,12 +740,16 @@ struct Options {
     int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
     int tyresState = 0;
     long enterAt = -1;
+    float settle = 0.0f; // --settle S: seconds simulated before the fourth frame
     long warmup = 0;
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
+    std::string srlOut;                // --srl-out FILE: the title montage's streaming request list
+    float titleAt = -1.0f;             // --title-at SECONDS: the title montage from there
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool probe = true;                 // --no-probe: reflections of the sky only
+    bool bounce = true;                // --no-bounce: screen-space bounce light off
     bool clutter = true;               // --no-clutter: no street litter or wind-blown paper
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
@@ -709,6 +765,7 @@ struct Options {
     bool volumetrics = true;           // --no-volumetrics
     bool grime = true;                 // --no-grime
     float rain = 0.0f;                 // --rain R (0..1)
+    float drying = -1.0f;              // --drying H: a heavy shower ended H hours ago (wetness W5)
     std::string weather;               // --weather NAME
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
     float seaWind = -1.0f;             // --sea WIND [FROM]
@@ -763,7 +820,10 @@ struct Options {
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
-    float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
+    float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f;
+    bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
+    int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
     glm::vec3 windVector{0.0f};
@@ -849,11 +909,14 @@ struct Options {
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
+    bool parked = true;
     bool people = true;
     bool life = true;
     int crimeScene = -1;
     int memorial = -1; // frame: a memorial 2.5 m ahead with a vigil round it
     int funeral = -1;  // frame: a funeral at the church nearest Teo's block, Teo across the street
+    int feud = -1;     // frame: two residents near Teo fall out (memory/Feuds.h)
+    bool feudBlows = false;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     std::string faceMood;       // --face: hold this expression
@@ -1004,6 +1067,8 @@ Options parseOptions(int argc, char** argv)
             o.timeGiven = true;
         } else if (!std::strcmp(argv[i], "--wet")) {
             o.wet = true;
+        } else if (!std::strcmp(argv[i], "--drying") && i + 1 < argc) {
+            o.drying = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--wind") && i + 2 < argc) {
             o.wind = true;
             o.windVector.x = std::strtof(argv[++i], nullptr);
@@ -1088,6 +1153,8 @@ Options parseOptions(int argc, char** argv)
             o.clutter = false;
         } else if (!std::strcmp(argv[i], "--no-probe")) {
             o.probe = false;
+        } else if (!std::strcmp(argv[i], "--no-bounce")) {
+            o.bounce = false;
         } else if (!std::strcmp(argv[i], "--no-live-stats")) {
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
@@ -1155,6 +1222,8 @@ Options parseOptions(int argc, char** argv)
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
             o.benchLabel = argv[++i];
+        } else if (!std::strcmp(argv[i], "--settle") && i + 1 < argc) {
+            o.settle = float(std::atof(argv[++i]));
         } else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) {
             o.warmup = std::strtol(argv[++i], nullptr, 10);
         } else {
@@ -1198,6 +1267,14 @@ Options parseOptions(int argc, char** argv)
             o.aurora = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
             o.cloudCover = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
+            o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--into-cloud")) {
+            o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--no-clouds")) {
+            o.volumetricClouds = false;
+        } else if (!std::strcmp(argv[i], "--cloud-quality") && i + 1 < argc) {
+            o.cloudQuality = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 3);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
@@ -1225,6 +1302,8 @@ Options parseOptions(int argc, char** argv)
             o.weapon = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--notraffic")) {
             o.traffic = false;
+        } else if (!std::strcmp(argv[i], "--noparked")) {
+            o.parked = false;
         } else if (!std::strcmp(argv[i], "--nopeople")) {
             o.people = false;
         } else if (!std::strcmp(argv[i], "--no-life")) {
@@ -1235,6 +1314,9 @@ Options parseOptions(int argc, char** argv)
             o.memorial = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--funeral") && i + 1 < argc) {
             o.funeral = std::atoi(argv[++i]);
+        } else if ((!std::strcmp(argv[i], "--feud") || !std::strcmp(argv[i], "--feud-blows")) && i + 1 < argc) {
+            o.feudBlows = !std::strcmp(argv[i], "--feud-blows");
+            o.feud = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--pistol")) {
             o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
@@ -1292,6 +1374,18 @@ Options parseOptions(int argc, char** argv)
             o.hasMapView = true;
             for (float& v : o.mapView)
                 v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--map-3d")) {
+            o.map3d = true;
+        } else if (!std::strcmp(argv[i], "--map-no-fog")) {
+            o.mapNoFog = true;
+        } else if (!std::strcmp(argv[i], "--map-reveal")) {
+            o.mapReveal = true;
+        } else if (!std::strcmp(argv[i], "--map-theme") && i + 1 < argc) {
+            o.mapTheme = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--map-tab") && i + 1 < argc) {
+            o.mapTab = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--map-yaw") && i + 1 < argc) {
+            o.mapYaw = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--map-cursor") && i + 2 < argc) {
             o.hasMapCursor = true;
             for (float& v : o.mapCursor)
@@ -1484,6 +1578,40 @@ Options parseOptions(int argc, char** argv)
             o.weatherFreeze = true;
         } else if (!std::strcmp(argv[i], "--weather-skip") && i + 1 < argc) {
             o.weatherSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--gust") && i + 3 < argc) {
+            o.gust = true;
+            o.gustAt[0] = std::strtof(argv[++i], nullptr);
+            o.gustAt[1] = std::strtof(argv[++i], nullptr);
+            o.gustAt[2] = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.gustAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--tornado") && i + 3 < argc) {
+            o.tornado = true;
+            o.tornadoAt[0] = std::strtof(argv[++i], nullptr);
+            o.tornadoAt[1] = std::strtof(argv[++i], nullptr);
+            o.tornadoAt[2] = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.tornadoAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--flood")) {
+            o.flood = 110.0f;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.flood = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--flood-cut-pumps")) {
+            o.floodNoPumps = true;
+        } else if (!std::strcmp(argv[i], "--hail") && i + 1 < argc) {
+            o.hail = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--strike") && i + 2 < argc) {
+            o.strike = true;
+            o.strikeAt[0] = std::strtof(argv[++i], nullptr);
+            o.strikeAt[1] = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.strikeAt[2] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--sirens")) {
+            o.sirens = true;
+        } else if (!std::strcmp(argv[i], "--fell-tree") && i + 1 < argc) {
+            o.fellTreeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fell-pole") && i + 1 < argc) {
+            o.fellPoleAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--month") && i + 1 < argc) {
             o.month = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--date") && i + 1 < argc) {
@@ -1580,7 +1708,13 @@ Options parseOptions(int argc, char** argv)
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
             o.pedCamAngle = std::strtof(argv[++i], nullptr);
             o.pedCamHeight = std::strtof(argv[++i], nullptr);
-        } else if (!std::strcmp(argv[i], "--wanted") && i + 1 < argc) {
+        } else {
+            matched = false;
+        }
+        // Split into a few chains: MSVC allows at most 128 nested blocks (C1061), and every "else if" nests one.
+        if (matched)
+            continue;
+        if (!std::strcmp(argv[i], "--wanted") && i + 1 < argc) {
             o.wanted = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--gear-all")) {
             o.gearAll = true;
@@ -1722,6 +1856,10 @@ Options parseOptions(int argc, char** argv)
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--skip-menu")) {
             o.skipMenu = true;
+        } else if (!std::strcmp(argv[i], "--title-at") && i + 1 < argc) {
+            o.titleAt = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--srl-out") && i + 1 < argc) {
+            o.srlOut = argv[++i];
         } else if (!std::strcmp(argv[i], "--menu") && i + 1 < argc) {
             o.menu = argv[++i];
         } else if (!std::strcmp(argv[i], "--settings-tab") && i + 1 < argc) {
@@ -1766,8 +1904,14 @@ Options parseOptions(int argc, char** argv)
             o.greenRiver = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--fireworks") && i + 1 < argc) {
             o.fireworks = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--year") && i + 1 < argc) {
+            o.year = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2026);
         } else if (!std::strcmp(argv[i], "--start-date") && i + 1 < argc) {
             o.startDate = argv[++i];
+        } else if (!std::strcmp(argv[i], "--did") && i + 1 < argc) {
+            o.did = argv[++i];
+        } else if (!std::strcmp(argv[i], "--paper")) {
+            o.paper = true;
         } else if (!std::strcmp(argv[i], "--jump-to") && i + 1 < argc) {
             o.jumpTo = argv[++i];
         } else if (!std::strcmp(argv[i], "--hover-at") && i + 1 < argc) {
@@ -1804,7 +1948,8 @@ struct WorldData {
 
 // `year`: WorldSettings::year. `known`: that world, if it was made before (only
 // its meshes are built again). `threads`: 0 = every core.
-WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::shared_ptr<const sandbox::World> known, unsigned threads)
+WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, const sandbox::springfield::Changes& changed, std::shared_ptr<const sandbox::World> known,
+                         unsigned threads)
 {
     WorldData w;
     const unsigned n = threads ? threads : std::max(1u, std::thread::hardware_concurrency());
@@ -1814,7 +1959,7 @@ WorldData buildWorldData(sandbox::Town town, uint64_t seed, int year, std::share
         settings.seed = seed;
         settings.year = year;
         if (town == sandbox::Town::Springfield)
-            settings = sandbox::WorldSettings::springfield(seed, year);
+            settings = sandbox::WorldSettings::springfield(seed, year, changed);
         w.world = known ? std::move(known) : std::make_shared<const sandbox::World>(settings);
         w.horizon = sandbox::buildHorizonTerrain(*w.world);
         w.water = sandbox::buildWaterPlane(*w.world);
@@ -1868,9 +2013,9 @@ LoadedWorld uploadWorld(const WorldData& data)
     return w;
 }
 
-LoadedWorld makeWorld(sandbox::Town town, uint64_t seed, int year = 0)
+LoadedWorld makeWorld(sandbox::Town town, uint64_t seed, int year = 0, const sandbox::springfield::Changes& changed = {})
 {
-    LoadedWorld w = uploadWorld(buildWorldData(town, seed, year, nullptr, 0));
+    LoadedWorld w = uploadWorld(buildWorldData(town, seed, year, changed, nullptr, 0));
     const auto& wd = *w.world;
     std::string summary = "World seed " + std::to_string(seed) + ": " + std::to_string(int(wd.sizeMetres())) +
                           " m across (" + std::to_string(int(wd.sizeMetres() * wd.sizeMetres() / 1e6f)) + " km²), " +
@@ -1888,7 +2033,7 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 }
 
 // How far the streamed chunks reach (their simple far layer). The horizon mesh takes over beyond.
-constexpr float kFarDetailRange = 2000.0f;
+constexpr float kFarDetailRange = sandbox::kFarDetailRange;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
 constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
@@ -1896,25 +2041,7 @@ constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the li
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
 
-redline::StreamerSettings streamerSettings(const sandbox::World& w)
-{
-    redline::StreamerSettings s;
-    s.chunkSize = w.chunkSize();
-    s.origin = w.origin();
-    s.minChunk = {0, 0};
-    s.maxChunk = {w.settings().chunksPerSide - 1, w.settings().chunksPerSide - 1};
-    // Full detail up close (World detail setting, 110-260 m), then the streets with simple
-    // buildings, then simple shapes; the horizon mesh beyond.
-    s.lodRanges = {200.0f, 450.0f, kFarDetailRange};
-    s.extraLayerRanges = {150.0f};   // shop interiors
-    // Close up, each chunk in 4 x 4 pieces (39 m, half a block) and 2 x 2 a few blocks
-    // off, so what's off screen or behind buildings is skipped in smaller bits.
-    s.layerSplit = {4, 2, 1, 4};
-    s.lodFadeBand = 30.0f; // cross-fade over the last 30 m of each level's range
-    s.unloadMargin = 80.0f;
-    s.uploadBudgetMs = 2.0f;
-    return s;
-}
+redline::StreamerSettings streamerSettings(const sandbox::World& w) { return sandbox::worldStreamerSettings(w); }
 
 // The catalogue's trailer for a pick (0 dry van, 1 tanker, 2 flatbed).
 int semiTrailerModel(int pick)
@@ -1963,10 +2090,11 @@ int run(int argc, char** argv, bool timeTravel)
     Options opt = parseOptions(argc, argv);
     if (timeTravel) {
         opt.freshGame = true; // its games are in their own save slots, never the crime game's free-roam file
-        sandbox::addTimeCarToCatalogue();
-        sandbox::addPeriodWardrobes();
         sandbox::springfield::addShopNames();
     }
+    // The crime game too: its hidden time car goes to old Shy Town (timetravel/TimeCarEgg.h).
+    sandbox::addTimeCarToCatalogue();
+    sandbox::addPeriodWardrobes();
     if (!opt.writeHandling.empty()) {
         // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
         std::vector<sandbox::CarModelData> models;
@@ -1985,7 +2113,7 @@ int run(int argc, char** argv, bool timeTravel)
         // Every everyday car's measurements for the Blender car builder (tools/cars/build_car.py).
         int n = 0;
         for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
-            if (d.livery != sandbox::Livery::None)
+            if (d.livery != sandbox::Livery::None || d.hidden)
                 continue;
             const std::string path = opt.exportCarDesigns + "/" + sandbox::carSlug(d) + ".json";
             std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -2085,6 +2213,12 @@ int run(int argc, char** argv, bool timeTravel)
     redline::Graphics graphics = redline::createGraphics({.title = timeTravel ? "Redline Time Travel" : "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
+    // The loading screen, from the first moment: the start takes a while
+    // (textures, the island, the people, the cars, the streets around Teo),
+    // and a window that shows nothing reads as a game that won't start.
+    // (Test runs skip it: their frames are counted, and a software renderer takes seconds a frame.)
+    sandbox::ui::LoadingScreen loading(window, renderer, !testRun);
+    loading.stage("Starting up", 0.02f);
     const char* apiName = redline::graphicsApiName(renderer.api());
     // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).
     sandbox::LiveStats liveStats;
@@ -2118,6 +2252,8 @@ int run(int argc, char** argv, bool timeTravel)
         environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
         environment.fogEnd = 0.0f;        // no fade-out at the edge of the streamed chunks: the horizon mesh carries on beyond
         environment.wetness = wet ? 1.0f : 0.0f;
+        environment.wetFx = glm::vec4(wet ? 1.0f : 0.0f, wet ? 0.7f : 0.0f, 0.0f, wet ? 0.95f : 0.7f);
+        environment.rainFx.z = wet ? 0.6f : 0.0f; // puddles in the low spots
         renderer.resetExposure = true; // a new time of day: no slow fade into it
     };
     applyEnvironment();
@@ -2126,6 +2262,7 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Photo-scanned surface textures (downloaded at configure time; see
     // assets/CREDITS.md). They must be registered before any chunk is built.
+    loading.stage("Textures, trees and skin", 0.05f);
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
     if (timeTravel)
@@ -2147,10 +2284,14 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
+    const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
+        return renderer.hasOwnTextureCache(id);
+    };
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
-        renderer.setTextures(textureLibrary.build(size));
+        renderer.setTextures(textureLibrary.build(size, ownTextureCache));
         char msg[160];
         std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
                       textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
@@ -2207,6 +2348,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::Fireworks fireworks;  // seasons S12: the lakefront shows and the neighbourhoods' own
     sandbox::weather::FireworksView fireworksView;
 
+    loading.stage("Building Kaskaw", 0.22f);
     uint64_t seed = opt.seed;
     // The time travel game's dash, coils and fuel (null: the crime game).
     std::unique_ptr<sandbox::timetravel::TimeTravelGame> tt;
@@ -2236,11 +2378,37 @@ int run(int argc, char** argv, bool timeTravel)
         }
         opt.date = tt->circuits.present.dayOfYear(); // the weather keeps this date, not the computer's
     }
-    int worldYear = tt ? sandbox::timetravel::worldEpoch(tt->circuits.present.year) : 0; // the city now loaded
+    if (tt) {
+        tt->begin(tt->circuits.present);
+        if (!opt.did.empty()) // the square's planting bed: World isn't built yet, so by the map's own numbers
+            if (!tt->deeds.record.read(opt.did, sandbox::timetravel::treeBed(sandbox::World(sandbox::WorldSettings::springfield(opt.seed, 1953)))))
+                redline::log::warn("--did: not all of '" + opt.did + "' makes sense (shop:19551105,tree:19551105,wreck.heers:19551105)");
+    }
     const sandbox::Town town = tt ? sandbox::Town::Springfield : sandbox::Town::ShyTown;
-    LoadedWorld world = makeWorld(town, seed, worldYear);
+    // The city a date gets in this town (Shy Town's own past in the crime game: timetravel/TimeCarEgg.h).
+    auto epochOf = [town](int year) { return sandbox::timetravel::epochFor(town, year); };
+    // The city now loaded: the year it was last rebuilt, and what he had changed by then (Springfield's deeds;
+    // old Shy Town has none).
+    using Era = std::pair<int, sandbox::springfield::Changes>;
+    auto eraOf = [&tt, epochOf, town](const sandbox::timetravel::Date& d) {
+        return Era(epochOf(d.year), town == sandbox::Town::Springfield ? tt->deeds.record.changes(d) : sandbox::springfield::Changes());
+    };
+    Era worldEra = tt ? eraOf(tt->circuits.present) : Era(opt.year, {});
+    int worldYear = worldEra.first; // the city now loaded
+    sandbox::timetravel::TimeCarEgg timeCarEgg; // the crime game's hidden time car, until it wakes
+    sandbox::PeriodTraffic periodTraffic;       // old Shy Town's streetcars, motor cars and horses
+    sandbox::PeriodHarbour periodHarbour;       // and its lakefront before the fire: piers and schooners
+    LoadedWorld world = makeWorld(town, seed, worldYear, worldEra.second);
+    periodTraffic.load();
+    periodHarbour.load();
+    // Video memory: what may give some back when the card runs short (the
+    // streamer's chunk cache first). Declared first so it outlives them.
+    redline::VideoMemoryBudget vram;
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
+    streamer.useBudget(&vram);
+    float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
+    loading.stage("The city, the lake and the weather", 0.32f);
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
@@ -2250,6 +2418,7 @@ int run(int argc, char** argv, bool timeTravel)
     if (opt.fall > 0.0f)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
+    sandbox::setParkedCarsShown(opt.parked);
     sim.blastAhead = opt.blastAhead;
     sim.blastSpot = opt.blastSpot;
     sim.blastChargeKg = opt.chargeKg;
@@ -2279,6 +2448,9 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::weather::BreathSystem breath;         // winter S6: breath and exhaust you can see in the cold
     std::unique_ptr<redline::Mesh> breathPuffMesh;
     sandbox::destruction::DestructionView destructionView;
+    sandbox::weather::StormDamageView stormView; // trees, poles and wires a storm brought down
+    sandbox::weather::FloodView floodView;       // flash floods (SD4)
+    std::unordered_set<uint32_t> weaAlerted;      // tornado warnings this phone has already alerted for
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
@@ -2349,6 +2521,8 @@ int run(int argc, char** argv, bool timeTravel)
             wx.frozen = true;
         if (!opt.weather.empty())
             wx.settleGround();
+        if (opt.drying >= 0.0f)
+            wx.dryAfterRain(opt.drying, opt.hour >= 0.0f ? opt.hour : peopleHour());
         // Snow on the ground: --snow, or for a new game in winter, what a typical
         // winter day would have lying (a saved game brings its own back).
         if (opt.snow >= 0.0f)
@@ -2387,11 +2561,12 @@ int run(int argc, char** argv, bool timeTravel)
     }
     // (After the date and weather are set, so they dress for them.)
     if (opt.people || !opt.lineup.empty()) {
-        if (tt)
-            sandbox::setDressYear(world.world->settings().year);
+        loading.stage("The people of Shy Town", 0.45f);
+        sandbox::setDressYear(world.world->settings().year); // (0 today: their own clothes)
         crowd.load(sim.pedestrians(), dressTierNow());
         dressedDay = int(sim.weather().dayOfYear());
     }
+    loading.stage("Teo, his gear and the HUD", 0.6f);
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
     if (seaPending) {
@@ -2634,6 +2809,7 @@ int run(int argc, char** argv, bool timeTravel)
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
     };
     std::vector<CarMeshes> carMeshes;
+    loading.stage("The cars", 0.7f);
     {
         const auto t0 = std::chrono::steady_clock::now();
         size_t triangles = 0;
@@ -2769,6 +2945,7 @@ int run(int argc, char** argv, bool timeTravel)
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
+    renderer.volumetricClouds = opt.volumetricClouds;
     renderer.debugView = opt.pbrRange ? 1 : 0;
     renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
@@ -2869,10 +3046,19 @@ int run(int argc, char** argv, bool timeTravel)
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
+        // The map comes first: its fog of war (what Teo has explored) is in the save.
+        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
+        mapUi->loadFont();
+        if (opt.hasWaypoint)
+            mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
+        if (opt.mapReveal)
+            mapUi->fog().revealAll();
         // The body is saved in the same file as the places.
         if (!travelling)
             loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi](std::ostream& f) {
+            if (mapUi)
+                mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
             gigs.board.save(f);              // the gig apps: ratings, earnings, streaks
             for (const std::string& l : gearSys.kit().save())
@@ -2889,20 +3075,24 @@ int run(int argc, char** argv, bool timeTravel)
             sim.spans().save(f);             // bridge decks and El spans brought down
             sim.skyscrapers().save(f);       // towers brought down, whole or in part
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            sim.stormDamage().save(f);       // trees down, poles snapped, wires on the ground, stumps
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
             sim.memorials().save(f);         // candles and flowers where people died
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
+            sim.feuds().save(f);             // residents' own feuds: how each has gone (memory/Feuds.h)
         };
-        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi](const std::string& line) {
+            if (mapUi && mapUi->fog().loadLine(line))
+                return;
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
-                sim.skyscrapers().loadLine(line) ||
+                sim.skyscrapers().loadLine(line) || sim.stormDamage().loadLine(line) ||
                 sim.weather().loadLine(line) || sim.memory().loadLine(line) || sim.cases().loadLine(line) || sim.encounters().loadLine(line) ||
-                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line))
+                sim.memorials().loadLine(line) || sim.life().changes().loadLine(line) || sim.feuds().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2913,9 +3103,10 @@ int run(int argc, char** argv, bool timeTravel)
         sim.cases().clear();
         sim.memorials().clear();
         sim.life().changes().clear();
+        sim.feuds().clear();
         if (!travelling)
             giveStarterGear();
-        if (tt)
+        if (timeTravel)
             places->savePath = "redline_timetravel_save.txt"; // never the crime game's file
         if (opt.gearAll)
             gearSys.kit().giveAll();
@@ -2940,26 +3131,25 @@ int run(int argc, char** argv, bool timeTravel)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers, &tt, &sim](float s) {
+        sim.beforePhysicsStep = [&towers, &tt, &sim, &periodTraffic, &periodHarbour](float s) {
             if (tt)
                 tt->step(sim, s);
+            periodTraffic.step(sim.world(), sim.physics(), sim.player().focus(), double(sim.time()), s);
+            periodHarbour.setWorld(sim.world(), sim.physics());
             for (auto& t : towers)
                 t->step(s);
         };
-        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
-        mapUi->loadFont();
-        if (opt.hasWaypoint)
-            mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
         if (missions)
             missions->abandon(sim, story);
         missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
-        if (!tt) // the crime story stays in the crime game
+        if (!timeTravel && worldYear == 0) // the crime story stays in the crime game, and in its own day
             missions->load(redline::assetPath("missions"));
     };
+    loading.stage("Places, shops and missions", 0.76f);
     makePlaces();
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
-        if (tt)
+        if (timeTravel)
             return tt->circuits.present.text();
         if (!missions)
             return "Free roam";
@@ -2983,8 +3173,10 @@ int run(int argc, char** argv, bool timeTravel)
         return e;
     };
     auto saveToSlot = [&](int slot) {
-        if (tt)
+        if (tt) {
+            tt->purse.settle(places->cash());
             tt->save(story);
+        }
         return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
     };
     auto autosave = [&] {
@@ -3184,6 +3376,7 @@ int run(int argc, char** argv, bool timeTravel)
         look.padDeadzone = settings.padDeadzone;
         window.setLook(look);
         streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
+        renderer.cloudQuality = opt.cloudQuality >= 0 ? opt.cloudQuality : std::clamp(settings.clouds, 0, 2);
         renderer.shadowsEnabled = settings.shadows > 0;
         renderer.shadowDistance = shadowDistanceFor(settings.shadows);
         renderer.shadowRadius = shadowRadiusFor(settings.shadows);
@@ -3221,10 +3414,10 @@ int run(int argc, char** argv, bool timeTravel)
         if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
             if (appliedTextures >= 0) {
                 const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
-                renderer.setTextures(textureLibrary.build(px));
+                renderer.setTextures(textureLibrary.build(px, ownTextureCache));
                 redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
             } else if (settings.textureQuality < 2) {
-                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality))));
+                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality)), ownTextureCache));
             }
             appliedTextures = settings.textureQuality;
         }
@@ -3235,6 +3428,8 @@ int run(int argc, char** argv, bool timeTravel)
     };
     applySettings();
     renderer.sceneProbe = opt.probe;
+    if (!opt.bounce)
+        renderer.bounceLight = 0.0f;
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
@@ -3250,7 +3445,15 @@ int run(int argc, char** argv, bool timeTravel)
         float time = 0.0f;
         std::vector<float> frames;
     } bench;
-    sandbox::ui::TitleScene benchPath(*world.world);
+    sandbox::ui::TitleScene benchPath(*world.world, true);
+    // The title montage's streaming request list and its player (see the title block in the loop).
+    struct TitleList {
+        const sandbox::ui::TitleScene* scene = nullptr;
+        redline::srl::Sequence sequence;
+        redline::srl::Player player;
+        bool firstReady = false, saved = false;
+        float fov = 70.0f;
+    } titleList;
     int devTrailerPick = 0;
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
@@ -3267,33 +3470,37 @@ int run(int argc, char** argv, bool timeTravel)
     };
     // Saving, loading and the story from the menus.
     // --- Time travel: another year's city, swapped in under the car ---
-    std::map<int, std::shared_ptr<const sandbox::World>> eras; // kept: layouts worked out once are filed under the world's address
+    std::map<Era, std::shared_ptr<const sandbox::World>> eras; // kept: layouts worked out once are filed under the world's address
     std::future<WorldData> eraBuild;                           // the destination's city, made while you drive
-    int eraBuilding = -1;
+    Era eraBuilding{-1, {}};
     const bool encountersWanted = sim.encountersEnabled;
-    eras[worldYear] = world.world;
-    auto buildEra = [&](int year, unsigned threads) {
-        const auto it = eras.find(year);
-        return buildWorldData(town, seed, year, it != eras.end() ? it->second : nullptr, threads);
+    bool paperWasUp = false, paperShown = false; // the newspaper has the keys
+    eras[worldEra] = world.world;
+    auto buildEra = [&](const Era& era, unsigned threads) {
+        const auto it = eras.find(era);
+        return buildWorldData(town, seed, era.first, era.second, it != eras.end() ? it->second : nullptr, threads);
     };
-    // Puts the simulation in `year`'s city (0 and up: WorldSettings::year). Teo keeps his body, gear, cash and loot.
-    auto enterYear = [&](int year) {
+    // Puts the simulation in that era's city (its year: WorldSettings::year, 0 and up). Teo keeps his body, gear and loot,
+    // and the cash that had been printed by then (timetravel/Purse.h: whoever changes the year settles the purse first).
+    auto enterYear = [&](const Era& era) {
+        const int year = era.first;
         const auto t0 = std::chrono::steady_clock::now();
-        const bool newCity = year != worldYear;
-        const int cash = places->cash();
+        const bool newCity = era != worldEra;
+        const int cash = tt->purse.travel(tt->circuits.present.year); // the bills that are good there
         const float health = sim.health();
         if (newCity) {
             WorldData data;
             if (eraBuild.valid()) {
                 data = eraBuild.get(); // (waits for it, if it isn't done)
-                if (eraBuilding != year)
-                    data = buildEra(year, 0);
+                if (eraBuilding != era)
+                    data = buildEra(era, 0);
             } else {
-                data = buildEra(year, 0);
+                data = buildEra(era, 0);
             }
-            eras[year] = data.world;
+            eras[era] = data.world;
             world = uploadWorld(data);
             worldYear = year;
+            worldEra = era;
         }
         // The season first: the chunks are built with their street trees in it.
         sandbox::weather::WeatherSystem& wx = sim.weather();
@@ -3304,6 +3511,7 @@ int run(int argc, char** argv, bool timeTravel)
         const bool newLeaves = sandbox::streetTreePhase(wx.month()) != sandbox::streetTreePhase(sandbox::streetTreeMonth());
         sandbox::setStreetTreeMonth(wx.month());
         travelling = true;
+        tt->deeds.leave(sim);
         sim.setWorld(world.world);
         if (newCity) {
             frontEnd.setWorld(*world.world);
@@ -3341,6 +3549,7 @@ int run(int argc, char** argv, bool timeTravel)
         wx.settleLeaves(opt.leaves);
         sim.lakeIce().settle(wx);
         renderer.resetExposure = true;
+        tt->enterTown(sim);
         lastLightHour = -100.0f;
         dressedDay = -1; // the crowd dresses for the new day
         char msg[160];
@@ -3352,6 +3561,7 @@ int run(int argc, char** argv, bool timeTravel)
     // The jump itself: everything about the car carries over, and so does its speed.
     auto jumpInTime = [&] {
         const sandbox::Car* car = sim.playerCar();
+        tt->purse.settle(places->cash());
         if (!car || !tt->circuits.arrive())
             return;
         const glm::vec3 from = car->current.position;
@@ -3363,14 +3573,14 @@ int run(int argc, char** argv, bool timeTravel)
         const float dirt = car->dirt, damage = car->damage;
         const std::vector<sandbox::Dent> dents = car->dents;
         const bool lights = car->headlights;
-        const int before = worldYear;
+        const Era before = worldEra;
         const bool aloft = tt->hover.flying();
         const float rising = car->vehicle->state().velocity.y;
         // The clock only runs forwards: tomorrow at that hour if it's already past it today.
         const auto& date = tt->circuits.present;
         const double hour = double(date.hour) + double(date.minute) / 60.0;
         const double days = std::floor(sim.body().clock() / 24.0);
-        enterYear(sandbox::timetravel::worldEpoch(date.year));
+        enterYear(eraOf(date));
         sim.body().setClock((days + 1.0) * 24.0 + hour);
         glm::vec3 at = sandbox::timetravel::arrivalSpot(*world.world, from, yaw);
         if (aloft)
@@ -3399,7 +3609,7 @@ int run(int argc, char** argv, bool timeTravel)
             there->vehicle->afterPhysics(); // it knows it's moving before he's in it: arriving isn't a crash
             sim.putPlayerInCar(*there);
         }
-        tt->arrived(worldYear != before);
+        tt->arrived(worldEra != before);
     };
     // A new game: today, a full reactor, and the car at the kerb outside.
     auto beginTimeTravel = [&](bool fresh) {
@@ -3407,25 +3617,68 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::timetravel::Date start = tt->home;
             tt->circuits = {};
             tt->circuits.present = start;
-            enterYear(sandbox::timetravel::worldEpoch(start.year));
+            tt->begin(start);
+            enterYear(eraOf(start));
         }
+        places->addCash(tt->purse.begin(tt->circuits.present.year) - places->cash());
+        tt->saucerDay = 0;
+        sim.body().setClock(double(tt->circuits.present.hour) + double(tt->circuits.present.minute) / 60.0); // (a new Teo wakes at 8)
         tt->placeCar(sim, sim.player().feet());
     };
     if (tt) {
         tt->setAudio(audio.get());
         tt->load();
         tt->home = tt->circuits.present;
+        tt->flags = [&story](const std::string& key) { return story.get(key); };
+        tt->enterTown(sim);
         sim.encountersEnabled = encountersWanted && worldYear == 0;
         beginTimeTravel(false);
     }
 
+    // The crime game's time car wakes (Teo at its wheel, or a save made after he was) or goes back to sleep.
+    sandbox::weather::SeasonMode seasonsBefore = seasons.mode;
+    float dateBefore = opt.date;
+    auto wakeTimeCar = [&](uint32_t carId) {
+        namespace ttr = sandbox::timetravel;
+        seasonsBefore = seasons.mode;
+        dateBefore = opt.date;
+        ttr::setFirstYear(ttr::kShyTownFirstYear);
+        tt = std::make_unique<ttr::TimeTravelGame>(audio.get());
+        tt->load();
+        tt->circuits.present = ttr::todayAt(sim.weather().dayOfYear(), float(std::fmod(sim.body().clock(), 24.0)));
+        tt->home = tt->circuits.present;
+        tt->carId = carId;
+    };
+    auto sleepTimeCar = [&] {
+        if (!tt || timeTravel)
+            return;
+        if (worldYear != 0) {
+            tt->circuits.present = tt->home;
+            enterYear(Era(0, {}));
+        }
+        if (sandbox::Car* car = sim.cars().byId(tt->carId); car && car != sim.playerCar())
+            sim.cars().remove(car);
+        tt.reset();
+        timeCarEgg.reset();
+        sandbox::timetravel::setFirstYear(sandbox::timetravel::kFirstYear);
+        seasons.mode = seasonsBefore; // the calendar is the settings' again
+        opt.date = dateBefore;
+    };
     auto loadSlot = [&](int slot) {
-        if (tt) { // its year first: a save only says where in it Teo was
+        if (tt || !timeTravel) { // its year first: a save only says where in it Teo was
             sandbox::story::StoryState saved;
             if (!sandbox::story::readFlags(sandbox::story::slotPath(slot), saved))
                 return false;
+            if (!timeTravel && saved.get("tt.present_day") == 0)
+                sleepTimeCar(); // saved before the car woke
+            else if (!timeTravel && !tt)
+                wakeTimeCar(0);
+        }
+        if (tt) {
+            sandbox::story::StoryState saved;
+            sandbox::story::readFlags(sandbox::story::slotPath(slot), saved);
             tt->restore(saved);
-            enterYear(sandbox::timetravel::worldEpoch(tt->circuits.present.year));
+            enterYear(eraOf(tt->circuits.present));
         }
         missions->abandon(sim, story);
         missionVoice.stop();
@@ -3449,6 +3702,7 @@ int run(int argc, char** argv, bool timeTravel)
         story.clear();
         playSeconds = 0.0f;
         flying = false;
+        sleepTimeCar();
         if (tt) {
             beginTimeTravel(true);
             faceCameraBehindPlayer();
@@ -3815,6 +4069,14 @@ int run(int argc, char** argv, bool timeTravel)
                                   sim.weather().setRegime(sandbox::weather::Regime(v), true);
                                   sim.weather().settleGround();
                               });
+                dev.addButton("WORLD", "Reveal the whole map", "Clears the pause map's fog of war everywhere (saved with the game).", [&] {
+                    if (mapUi)
+                        mapUi->fog().revealAll();
+                });
+                dev.addButton("WORLD", "Hide the map again", "Puts the fog of war back over everything but where you stand.", [&] {
+                    if (mapUi)
+                        mapUi->fog().clear();
+                });
                 dev.addButton("WORLD", "Thunderstorm on me", "A mature thunderstorm right overhead: heavy rain, lightning, a gust front.", [&] {
                     const glm::vec3 f = sim.player().feet();
                     sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Thunderstorm, 0.8f);
@@ -3996,6 +4258,27 @@ int run(int argc, char** argv, bool timeTravel)
                 if (!id || sim.holdFuneral(id) < 0)
                     frontEnd.dev().notify("Nobody from here to bury (no homes on this block)");
             });
+            dev.addButton("WORLD", "Feuds round here", "Who out on the street near you is at odds with whom, over what, and how hot it is.", [&] {
+                const double now = sim.body().clock();
+                const auto& census = sim.life().census();
+                std::string s;
+                int n = 0;
+                for (const auto& pp : sim.pedestrians().people())
+                    if (pp->resident && glm::length(pp->position - sim.player().feet()) < 120.0f)
+                        for (const auto& fd : sim.feuds().feudsOf(pp->resident, now)) {
+                            if (n++ >= 8)
+                                break;
+                            char buf[200];
+                            std::snprintf(buf, sizeof buf, "%s vs %s: %s, heat %.2f%s\n", census.resident(fd.a).name().c_str(), census.resident(fd.b).name().c_str(),
+                                          sandbox::memory::feudCauseName(fd.cause), double(fd.heat), fd.settled ? " (made up)" : "");
+                            s += buf;
+                        }
+                frontEnd.dev().notify(n ? s : std::string("Nobody out here is feuding with anyone else out here"));
+            });
+            dev.addButton("WORLD", "Start an argument here", "The two residents nearest you fall out over a parking spot: words across the sidewalk.",
+                          [&] { if (!sim.stageFeud(false)) frontEnd.dev().notify("Not two residents out near you"); });
+            dev.addButton("WORLD", "Start a feud fight here", "The two residents nearest you have it out over money they owe: it comes to fists.",
+                          [&] { if (!sim.stageFeud(true)) frontEnd.dev().notify("Not two residents out near you"); });
             dev.addButton("WORLD", "Close my cases", "Every case on Teo closed (the detectives give up).", [&] { sim.cases().closeAll(); });
             dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
                           [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
@@ -4050,6 +4333,92 @@ int run(int argc, char** argv, bool timeTravel)
                                   frontEnd.dev().notify("Building coming down");
                               else
                                   frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
+                          });
+            dev.addButton("WORLD", "Blow down the nearest tree",
+                          "The nearest street, park or wild tree (within 60 m) gives way and falls away from you, as a storm "
+                          "gust would take it: across a road it blocks traffic, across the wires it brings them down.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              frontEnd.dev().notify(sim.stormDamage().fellNearestTree(me, 60.0f) ? "Timber!" : "No tree within 60 m");
+                          });
+            dev.addButton("WORLD", "Bring down the nearest power pole",
+                          "The nearest utility pole (within 120 m) snaps at the ground line: its wires come down live, arcing, "
+                          "and the streets it feeds go dark until the line crew comes.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              frontEnd.dev().notify(sim.stormDamage().fellNearestPole(me, 120.0f) ? "Pole down: wires live on the ground"
+                                                                                                  : "No utility pole within 120 m");
+                          });
+            dev.addButton("WORLD", "Downburst on me (50 m/s, 3 min)",
+                          "A storm's downburst right here: 50 m/s (110 mph) straight-line winds for three minutes over 250 m. "
+                          "Most trees near its middle come down, a few poles too.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              sandbox::weather::ForcedGust g;
+                              g.centre = {me.x, me.z};
+                              g.radius = 250.0f;
+                              g.speed = 50.0f;
+                              const glm::vec3 w = sim.weather().windAt(me);
+                              g.dir = glm::length(glm::vec2(w.x, w.z)) > 0.5f ? glm::normalize(glm::vec2(w.x, w.z)) : glm::vec2(1.0f, 0.0f);
+                              sim.stormDamage().addGust(g);
+                              frontEnd.dev().notify("Downburst: 50 m/s for three minutes");
+                          });
+            dev.addButton("WORLD", "Tornado touches down 700 m west of me (EF2)",
+                          "A supercell builds overhead, the warning goes out (phone alert, sirens) and an EF2 tornado drops "
+                          "700 m to the west, heading east-north-east toward you at 30 mph.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              const glm::vec2 at(me.x - 700.0f, me.z + 200.0f);
+                              sim.weather().spawnSupercellOver(at, 0.95f, glm::vec2(13.0f, -4.0f));
+                              sim.stormDamage().tornadoes().spawn(at, 2, glm::vec2(13.0f, -4.0f), true);
+                              frontEnd.dev().notify("Tornado on the ground: EF2, 700 m west");
+                          });
+            dev.addChoice("WORLD", "Hail", "Hail everywhere, whatever the weather: cars dent, windscreens crack, people run for cover.",
+                          {"The storms decide", "Peas (10 mm)", "Quarters (25 mm)", "Golf balls (44 mm)", "Baseballs (70 mm)"},
+                          [&] {
+                              const float h = sim.weather().hailOverride;
+                              return h < 0.0f ? 0 : h < 15.0f ? 1 : h < 35.0f ? 2 : h < 60.0f ? 3 : 4;
+                          },
+                          [&](int v) {
+                              static const float sizes[] = {-1.0f, 10.0f, 25.0f, 44.0f, 70.0f};
+                              sim.weather().hailOverride = sizes[std::clamp(v, 0, 4)];
+                          });
+            dev.addChoice("WORLD", "Flash flood",
+                          "The sewers this full under a cloudburst: streets fill kerb to kerb, the sunk expressway "
+                          "becomes a lake, manhole lids lift. Cars that drive in drown their engines.",
+                          {"The storms decide", "Sewers full (60 mm)", "Overwhelmed (90 mm)", "Hundred-year storm (130 mm)", "+ pumps lose power"},
+                          [&] {
+                              const float s = sim.floods().storageOverride;
+                              return s < 0.0f ? 0 : s < 75.0f ? 1 : s < 110.0f ? 2 : sim.floods().pumpsPowered ? 3 : 4;
+                          },
+                          [&](int v) {
+                              static const float full[] = {-1.0f, 60.0f, 90.0f, 130.0f, 130.0f};
+                              sandbox::weather::FloodField& F = sim.floods();
+                              F.storageOverride = full[std::clamp(v, 0, 4)];
+                              F.rainOverride = v == 0 ? -1.0f : 90.0f;
+                              if (v == 4)
+                                  F.pumpsPowered = [](glm::vec2) { return false; };
+                              else
+                                  F.pumpsPowered = [&sim](glm::vec2 p) { return sim.grid().powered(p); };
+                          });
+            dev.addButton("WORLD", "Lightning strikes near me",
+                          "A ground flash comes down 40-150 m away: it takes the tallest thing in reach (a tree, a pole, a roof, "
+                          "maybe you). Trees split or burn, transformers blow, houses can catch.", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              static uint32_t roll = 0x51f15e;
+                              roll = roll * 1664525u + 1013904223u;
+                              const float a = float(roll >> 8 & 1023u) * (6.2832f / 1024.0f), d = 40.0f + float(roll >> 20 & 127u) * 0.86f;
+                              sim.weather().forceGroundFlash(me + glm::vec3(std::cos(a) * d, 0.0f, std::sin(a) * d), 1.0f);
+                              frontEnd.dev().notify("Lightning!");
+                          });
+            dev.addButton("WORLD", "Tornado warning here (radar-indicated)",
+                          "A supercell with rotation overhead and a tornado warning for it: phones alert, sirens sound. "
+                          "Whether it drops a tornado is up to the storm (about three in ten do).", [&] {
+                              const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              sim.weather().spawnStorm(glm::vec2(me.x - 2500.0f, me.z), sandbox::weather::CellKind::Supercell, 0.9f);
+                              sim.stormDamage().tornadoes().warn(glm::vec2(me.x - 2500.0f, me.z), glm::vec2(13.0f, -4.0f));
+                              frontEnd.dev().notify("Tornado warning issued");
+                          });
+            dev.addButton("WORLD", "Sound the tornado sirens (test)", "Every outdoor warning siren in the city, three minutes, like the monthly test.",
+                          [&] {
+                              sim.stormDamage().tornadoes().soundSirens(-1, sandbox::weather::TornadoSystem::kSirenSeconds, true);
+                              frontEnd.dev().notify("Sirens sounding");
                           });
             dev.addButton("WORLD", "Set the nearest building on fire",
                           "A fire starts in the nearest room of the nearest house or walk-up (within 40 m). It grows room by room; "
@@ -4479,6 +4848,10 @@ int run(int argc, char** argv, bool timeTravel)
             });
             dev.addToggle("STRESS TESTS", "Instanced drawing", "Draws every copy of a mesh in one call. Turn off to compare draw calls and frame time.",
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
+            dev.addToggle("STRESS TESTS", "Volumetric clouds", "The ray-marched 3D clouds and their shadow map. Off = the old flat cloud layer (to compare frame times).",
+                          [&] { return renderer.volumetricClouds; }, [&](bool v) { renderer.volumetricClouds = v; });
+            dev.addToggle("STRESS TESTS", "Clouds: high quality", "More march steps through the clouds (110 vs 72): smoother edges, costs more GPU time.",
+                          [&] { return renderer.cloudQuality >= 2; }, [&](bool v) { renderer.cloudQuality = v ? 2 : 1; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
@@ -4505,6 +4878,7 @@ int run(int argc, char** argv, bool timeTravel)
                     bodyShops->forgetStaff();
                 goreView.clear();
                 destructionView.clear();
+                stormView.clear();
                 fuelView.clear();
                 explosionFx.clear();
                 nuclearView.clear();
@@ -4590,8 +4964,27 @@ int run(int argc, char** argv, bool timeTravel)
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
-                char v[96];
-                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
+                char v[200];
+                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB (target %.0f): streamed geometry %.0f of %.0f MB in heaps, %.0f MB uploading, %u copies in flight%s",
+                              double(rs.gpuMemoryMB), double(rs.gpuBudgetMB), vram.targetMB(), double(rs.streamUsedMB),
+                              double(rs.streamHeapMB), double(rs.stagingMB), rs.copiesInFlight,
+                              rs.copyWaits > 0 ? " (GPU waited on a copy)" : "");
+                out.push_back(v);
+            }
+            if (rs.commandLists > 0) {
+                char v[160];
+                std::snprintf(v, sizeof v, "Command recording: %.2f ms into %u lists (%s)%s", double(rs.recordMs), rs.commandLists,
+                              rs.parallelRecording ? "shadows + probe on workers" : "one thread",
+                              rs.asyncCompute ? ", cluster culling on async compute" : "");
+                out.push_back(v);
+            }
+            {
+                char v[220];
+                std::snprintf(v, sizeof v, "Streaming: %zu holes now (%zu frames had some), upload %.1f ms (worst %.1f), %zu waiting for copies, "
+                              "cache %zu layers %.0f / %.0f MB (%zu hits), detail reach %.0f%%, %.0f km/h looking %.0f m ahead",
+                              st.holes, st.holeFrames, double(st.lastUploadMs), double(st.worstUploadMs), st.waitingForCopy,
+                              st.cachedLayers, double(st.cacheMegabytes), double(st.cacheLimitMegabytes), st.cacheHits,
+                              double(st.detailScale) * 100.0, double(st.speed) * 3.6, double(st.prefetchMetres));
                 out.push_back(v);
             }
             if (bench.running) {
@@ -4912,7 +5305,12 @@ int run(int argc, char** argv, bool timeTravel)
 
     // Load what's around the camera before the first frame (only at startup
     // and when teleporting; moving around never waits).
+    loading.stage("The streets around you", 0.82f);
+    streamer.whilePreloading = [&loading](float ready) { loading.during(ready, 0.99f); };
     streamer.preload(flying ? camera.position : sim.player().focus(), 500.0f);
+    streamer.whilePreloading = nullptr; // later preloads (teleports, saves) are short and mid-game
+    loading.stage("Ready", 1.0f);
+    loading.finish();
 
     redline::log::info("Click in the window to look around. WASD to move, Shift to sprint, Space to jump, R to ragdoll, "
                        "V for the fly camera, Esc to release the mouse. Hunting: E to skin and trade, hold C for the hunter's eye.");
@@ -4942,6 +5340,8 @@ int run(int argc, char** argv, bool timeTravel)
     if (!opt.menu.empty()) {
         // Screenshots of the front end.
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
+        if (opt.titleAt >= 0.0f)
+            frontEnd.titleScene().seek(opt.titleAt);
     }
 
     // Frames slower than this are logged with their CPU breakdown and any
@@ -4979,6 +5379,7 @@ int run(int argc, char** argv, bool timeTravel)
         secondUploads.meshes += frameUploads.meshes;
         secondUploads.bytes += frameUploads.bytes;
         benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        benchReport.streaming(streamer.holesNow(), streamer.lastUploadMs());
         const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
         const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
         if (liveHitch || benchHitch) {
@@ -5031,12 +5432,49 @@ int run(int argc, char** argv, bool timeTravel)
             applySettings();
         const bool titleShot = frontEnd.showsTitle();
         if (titleShot) {
-            // The title backdrop: the live city filmed by the title camera.
-            camera.position = frontEnd.titleScene().position();
-            camera.lookAt(frontEnd.titleScene().target());
-            if (frontEnd.titleScene().cut())
+            // The title backdrop: the live world filmed as a montage that cuts all
+            // over Kaskaw. Its streaming request list (redline/StreamRequests.h)
+            // loads each place before its cut: no waiting at the cuts.
+            sandbox::ui::TitleScene& title = frontEnd.titleScene();
+            if (titleList.scene != &title) {
+                titleList.scene = &title;
+                titleList.sequence = title.sequence();
+                redline::srl::derive(titleList.sequence, streamer);
+                titleList.player.start(&titleList.sequence);
+                char msg[200];
+                std::snprintf(msg, sizeof msg, "Title montage: %zu shots over %.0f s, %zu chunk layers, longest cut %.1f km",
+                              titleList.sequence.shots.size(), double(titleList.sequence.length()), titleList.sequence.distinctLayers(),
+                              double(titleList.sequence.longestCut() / 1000.0f));
+                redline::log::info(msg);
+                if (!opt.srlOut.empty()) {
+                    if (redline::srl::saveFile(opt.srlOut, titleList.sequence))
+                        redline::log::info("Title montage's streaming request list written to " + opt.srlOut);
+                    else
+                        redline::log::warn("Couldn't write " + opt.srlOut);
+                }
+            }
+            if (title.wrapped())
+                titleList.player.start(&titleList.sequence);
+            if (!titleList.saved)
+                titleList.saved = true, titleList.fov = camera.fovY;
+            camera.position = title.position();
+            camera.lookAt(title.target());
+            if (title.fovY() > 0.0f)
+                camera.fovY = title.fovY();
+            streamer.groundLevel = title.groundLevel();
+            titleList.player.update(streamer, title.clock());
+            // A card whose place still isn't in waits a moment (up to 3 s).
+            title.setHold(titleList.player.hold(streamer, title.clock(), float(dt)));
+            // The very first shot (the game just started): load it before showing anything.
+            if (!titleList.firstReady) {
+                titleList.firstReady = true;
                 streamer.preload(camera.position, 450.0f);
+            }
         } else if (wasTitle) {
+            titleList.player.stop(streamer);
+            if (titleList.saved)
+                camera.fovY = titleList.fov, titleList.saved = false;
+            streamer.groundLevel = 0.0f;
             streamer.preload(flying ? camera.position : sim.player().focus(), 400.0f);
             faceCameraBehindPlayer();
         }
@@ -5122,9 +5560,15 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 sandbox::map::MapLive here;
                 here.player = {at.x, at.z};
+                mapUi->setFogShown(settings.mapFog && !opt.mapNoFog);
+                mapUi->setTheme(sandbox::map::MapTheme(std::clamp(opt.mapTheme >= 0 ? opt.mapTheme : settings.mapColours, 0, 2)));
+                mapUi->setOpen3d(settings.map3dOpen);
                 mapUi->open(here);
                 if (opt.hasMapView && frame == opt.mapAt)
                     mapUi->setView({opt.mapView[0], opt.mapView[1]}, opt.mapView[2]);
+                if (frame == opt.mapAt && opt.map3d)
+                    mapUi->set3d(true);
+                mapUi->setTab(frame == opt.mapAt ? opt.mapTab : 0);
                 window.setCursorCaptured(false);
                 window.setInputSuspended(true); // the game sees nothing while the map is up
             }
@@ -5221,19 +5665,40 @@ int run(int argc, char** argv, bool timeTravel)
                     window.swallowPresses();
                 }
             }
-            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen() || (tt && tt->keypadOpen())); // Esc closes the map, not into the pause menu
+            // The newspaper: N on foot, and again (or Esc) to put it away. Left and right turn to the others he carries.
+            if (tt && !tt->keypadOpen()) {
+                using redline::Key;
+                const bool was = tt->paper.open();
+                const bool nKey = window.rawPressed(key(Key::N));
+                if (was && (nKey || window.rawPressed(key(Key::Escape)) || !frontEnd.playing() || sim.playerCar()))
+                    tt->paper.setOpen(false);
+                else if (was)
+                    tt->paper.turn(int(window.rawPressed(key(Key::Right))) - int(window.rawPressed(key(Key::Left))));
+                else if (nKey && !sim.playerCar() && !flying && frontEnd.playing() && !frontEnd.dev().isOpen() && !window.inputSuspended() && !mapUi->isOpen())
+                    tt->paper.setOpen(true);
+                if (tt->paper.open() != paperWasUp) {
+                    paperWasUp = tt->paper.open();
+                    window.setInputSuspended(paperWasUp || frontEnd.dev().isOpen());
+                    window.swallowPresses();
+                }
+            }
+            frontEnd.setGameOverlay(mapUi->isOpen() || bountyView.isOpen() || repoView.isOpen() || (tt && (tt->keypadOpen() || tt->paper.open()))); // Esc closes the map, not into the pause menu
         }
         const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
+        if (!timeTravel && !tt && timeCarEgg.update(sim)) {
+            wakeTimeCar(timeCarEgg.carId);
+            frontEnd.toast("THE DASH WAKES UP. T: THE KEYPAD");
+        }
         if (tt) {
             // The city of the year that's set, ready before you get up to speed (on half the cores).
             const auto& c = tt->circuits;
-            const int want = c.hasDestination ? sandbox::timetravel::worldEpoch(c.destination.year) : worldYear;
+            const Era want = c.hasDestination ? eraOf(c.destination) : worldEra;
             const bool busy = eraBuild.valid() && eraBuild.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
-            if (want != worldYear && !busy && (!eraBuild.valid() || eraBuilding != want)) {
+            if (want != worldEra && !busy && (!eraBuild.valid() || eraBuilding != want)) {
                 if (eraBuild.valid())
                     eraBuild.get();
                 eraBuilding = want;
@@ -5294,7 +5759,8 @@ int run(int argc, char** argv, bool timeTravel)
         if (!tt && window.wasKeyPressed(redline::Key::F3)) {
             world = makeWorld(town, ++seed);
             frontEnd.setWorld(*world.world);
-            benchPath = sandbox::ui::TitleScene(*world.world);
+            benchPath = sandbox::ui::TitleScene(*world.world, true);
+            titleList.scene = nullptr; // a new world: the montage's list is made again
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             neonSigns.removeChunk(kStreetNeon);
@@ -5306,7 +5772,7 @@ int run(int argc, char** argv, bool timeTravel)
             sim.setWorld(world.world);
             makePlaces();
             hookMissions();
-            if (opt.props)
+            if (opt.props && !world.world->springfield())
                 sim.spawnPlayground();
             goToSpawn();
             faceCameraBehindPlayer();
@@ -5677,6 +6143,25 @@ int run(int argc, char** argv, bool timeTravel)
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
             camera.yaw = opt.cam[3];
             camera.pitch = opt.cam[4];
+        }
+        if (opt.intoCloud && flying && frame == 10) {
+            // --into-cloud: the nearest spot (to the camera) inside a cloud's outer part, for a shot from in it.
+            const glm::vec3 from = camera.position;
+            glm::vec3 best = from;
+            float bestD = 1e30f;
+            for (float y = 600.0f; y <= 5000.0f; y += 100.0f)
+                for (float dz = -6000.0f; dz <= 6000.0f; dz += 150.0f)
+                    for (float dx = -6000.0f; dx <= 6000.0f; dx += 150.0f) {
+                        const glm::vec3 p = glm::vec3(from.x + dx, y, from.z + dz);
+                        const float dist = glm::length(p - from);
+                        const float d = sim.clouds().densityAt(p);
+                        if (dist < bestD && d > 0.12f && d < 0.3f) { // in the cloud's outer part: gaps and lobes still show
+                            bestD = dist;
+                            best = p;
+                        }
+                    }
+            camera.position = best;
+            redline::log::info("Into cloud: camera at " + std::to_string(best.x) + " " + std::to_string(best.y) + " " + std::to_string(best.z));
         }
         if (frame == opt.flyAt && opt.hasOrbit && !opt.hasCamera) {
             flying = true;
@@ -6373,7 +6858,16 @@ int run(int argc, char** argv, bool timeTravel)
                 window, !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open());
             // The camera app keeps the mouse (left click is the shutter, the wheel zooms): it doesn't put the phone away.
             const bool cameraOpen = phone.inCamera() && onFootNow;
-            pin.forceAway = (!cameraOpen && (window.isMouseDown(redline::MouseButton::Right) ||
+            // A phone's no use before there were masts for it to find: it stays in his pocket.
+            const bool phoneless = tt && !sandbox::era::filming(tt->circuits.present.year);
+            if (phoneless) {
+                if (pin.toggle && !phone.out())
+                    serviceView.message("No signal in " + std::to_string(tt->circuits.present.year), float(sim.time()));
+                pin = {};
+                phoneCtx.signal = 0;
+                phoneCtx.busy = true; // nobody rings
+            }
+            pin.forceAway = phoneless || (!cameraOpen && (window.isMouseDown(redline::MouseButton::Right) ||
                                              window.isMouseDown(redline::MouseButton::Left))) ||
                             combatView.wheelOpen();
             if (!cameraOpen) {
@@ -6798,6 +7292,8 @@ int run(int argc, char** argv, bool timeTravel)
                 const float yaw = sim.player().yaw();
                 sim.stageCrimeScene(sim.player().feet() + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 2.0f);
             }
+            if (frame == opt.feud && !sim.stageFeud(opt.feudBlows))
+                std::printf("--feud: not two residents near Teo\n");
             if (frame == opt.funeral) {
                 const glm::vec3 me = sim.player().feet();
                 const uint32_t id = sim.life().census().residentOn(world.world->blockX(me.x), world.world->blockZ(me.z), 1);
@@ -6842,6 +7338,18 @@ int run(int argc, char** argv, bool timeTravel)
             }
             if (tt)
                 in.combat.spawnDummies = false; // T is the time car's key here
+            if (frame == 3 && opt.settle > 0.0f) {
+                sim.pedestrians().clear(); // (a crowd of its own round wherever Teo has been put)
+                for (float t = 0.0f; t < opt.settle; t += sandbox::Simulation::kStep)
+                    sim.update({}, sandbox::Simulation::kStep);
+                sim.pedestrians().takeBarks(); // (said by now)
+                const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                int near = 0;
+                for (const auto& p : sim.pedestrians().people())
+                    if (!p->hidden && !p->seatedIn && glm::length(p->position - me) < 40.0f)
+                        redline::log::info("Settled " + std::to_string(++near) + ": " + sandbox::shockReactionName(p->shockReaction) + " at " +
+                                           std::to_string(int(p->position.x)) + " " + std::to_string(int(p->position.z)));
+            }
             sim.update(in, step);
             { redline::profile::Scope s("sim: places"); places->update(sim, placeIn, step); }
             if (frame == opt.poolDemoAt)
@@ -6980,7 +7488,7 @@ int run(int argc, char** argv, bool timeTravel)
                 for (const std::string& line : said)
                     frontEnd.toast(line);
             }
-            sim.services().setDispatchDesk(places->dispatchDesk(sim));
+            { redline::profile::Scope s("sim: dispatch desk"); sim.services().setDispatchDesk(places->dispatchDesk(sim)); }
             { redline::profile::Scope s("sim: body shops"); bodyShops->update(sim, *places, shopIn, step); }
             { redline::profile::Scope s("sim: body view"); bodyView.update(sim, pocketIn, dt * speed); }
             { redline::profile::Scope s("sim: missions"); missions->update(sim, story, missionIn, step); }
@@ -6991,7 +7499,7 @@ int run(int argc, char** argv, bool timeTravel)
                 if (sim.stepsDropped() > droppedBefore && now - lastSlowNote > 10.0) {
                     lastSlowNote = now;
                     std::string what;
-                    for (const redline::profile::Section& s : redline::profile::lastFrame())
+                    for (const redline::profile::Section& s : redline::profile::thisFrame())
                         if (s.ms >= 1.0f && std::string(s.name).rfind("sim: ", 0) == 0)
                             what += (what.empty() ? "" : ", ") + std::string(s.name + 5) + " " + std::to_string(int(s.ms + 0.5f));
                     redline::log::warn("Simulation over its time budget (last step " + std::to_string(int(sim.lastStepMs() + 0.5f)) +
@@ -7005,6 +7513,8 @@ int run(int argc, char** argv, bool timeTravel)
             if (tt) {
                 if (tt->update(sim, step, !flying && window.isKeyDown(redline::Key::T)))
                     jumpNow = true;
+                if (tt->saucerDay && !story.has("tt.did.saucer"))
+                    story.set("tt.did.saucer", tt->saucerDay);
                 opt.date = seasons.fixedDay = tt->circuits.present.dayOfYear(); // past midnight it's the next day
             }
         }
@@ -7105,6 +7615,76 @@ int run(int argc, char** argv, bool timeTravel)
             if (sim.setNearestPumpOnFire(150.0f) < 0)
                 redline::log::warn("--pump-fire: no gas station within 150 m");
         }
+        if (frame == 0 && opt.gust) {
+            sandbox::weather::ForcedGust g;
+            g.centre = {opt.gustAt[0], opt.gustAt[1]};
+            g.speed = opt.gustAt[2];
+            g.radius = opt.gustAt[3];
+            const glm::vec3 w = sim.weather().windAt(glm::vec3(g.centre.x, 10.0f, g.centre.y));
+            g.dir = glm::length(glm::vec2(w.x, w.z)) > 0.5f ? glm::normalize(glm::vec2(w.x, w.z)) : glm::vec2(1.0f, 0.0f);
+            sim.stormDamage().addGust(g);
+        }
+        if (frame == 0 && opt.tornado) {
+            const glm::vec2 at(opt.tornadoAt[0], opt.tornadoAt[1]);
+            const glm::vec2 motion = sim.weather().spawnSupercellOver(at, 0.95f, glm::vec2(13.0f, -4.0f));
+            sim.stormDamage().tornadoes().spawn(at, int(opt.tornadoAt[2]), motion, true, opt.tornadoAt[3]);
+            if (opt.screenshots.size() > 0)
+                sim.stormDamage().tornadoes().age(40.0f); // screenshots: already on the ground, funnel down
+        }
+        if (opt.strike && frame == (opt.screenshots.empty() ? 30 : std::max(opt.screenshots.front().first - 1, 0L))) {
+            const glm::vec3 p(opt.strikeAt[0], 0.0f, opt.strikeAt[1]);
+            const sandbox::weather::Strike& s = sim.stormDamage().strikeAt(sim.weather(), p, opt.strikeAt[2]);
+            static const char* const kinds[] = {"the ground", "a tree", "a power pole", "a roof", "a tower", "a car", "a person", "the water"};
+            char msg[200];
+            std::snprintf(msg, sizeof msg, "Lightning: %.0f kA, %d strokes, hit %s at %.1f %.1f %.1f%s%s%s", s.peakKA, s.strokes,
+                          kinds[std::min(int(s.kind), 7)], s.at.x, s.at.y, s.at.z, s.fire ? ", set it burning" : "",
+                          s.split ? ", split it" : "", s.transformer ? ", blew the transformer" : "");
+            redline::log::info(msg);
+        }
+        if (frame == 0 && opt.flood >= 0.0f) {
+            sim.floods().storageOverride = opt.flood;
+            sim.floods().rainOverride = 90.0f;
+            if (opt.floodNoPumps)
+                sim.floods().pumpsPowered = [](glm::vec2) { return false; };
+        }
+        if (opt.flood >= 0.0f && !opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
+            glm::vec2 at(0.0f);
+            const float deep = sim.floods().deepest(&at);
+            const glm::vec3 me = sim.player().feet();
+            char msg[200];
+            std::snprintf(msg, sizeof msg, "Flood: %.0f m3 lying, deepest %.2f m at %.0f %.0f, %.2f m at the player, %zu manholes surging, %d corners wet",
+                          sim.floods().volume(), deep, at.x, at.y, sim.floods().depthAt({me.x, me.z}), sim.floods().geysers().size(),
+                          floodView.wetCorners());
+            redline::log::info(msg);
+        }
+        for (const uint32_t id : sim.takeDrownedEngines()) {
+            char msg[96];
+            std::snprintf(msg, sizeof msg, "Flood: car %u sucked water into its engine (hydrolocked)", id);
+            redline::log::info(msg);
+        }
+        if (frame == 0 && opt.hail >= 0.0f) {
+            sim.weather().hailOverride = opt.hail;
+            if (!opt.screenshots.empty())
+                stormView.setHailCover(0.55f, opt.hail); // screenshots: it's been hailing a while
+        }
+        if (frame == 0 && opt.sirens)
+            sim.stormDamage().tornadoes().soundSirens(-1, sandbox::weather::TornadoSystem::kSirenSeconds, true);
+        if (frame == opt.fellTreeAt || frame == opt.fellPoleAt) {
+            const glm::vec3 me = sim.player().feet();
+            const bool ok = frame == opt.fellTreeAt ? sim.stormDamage().fellNearestTree(me, 120.0f)
+                                                    : sim.stormDamage().fellNearestPole(me, 200.0f);
+            if (!ok)
+                redline::log::warn(frame == opt.fellTreeAt ? "--fell-tree: no tree within 120 m" : "--fell-pole: no pole within 200 m");
+            sim.stormDamage().settle();
+            if (ok) {
+                const sandbox::weather::Downed& d = sim.stormDamage().downed().back();
+                char msg[200];
+                std::snprintf(msg, sizeof msg, "Storm damage: %s at %.1f %.1f %.1f down toward %.2f %.2f, lying at %.0f deg%s",
+                              d.kind == sandbox::weather::DownKind::Pole ? "pole" : "tree", d.base.x, d.base.y, d.base.z, d.dir.x, d.dir.y,
+                              glm::degrees(d.angle), d.onRoad ? " across the road" : "");
+                redline::log::info(msg);
+            }
+        }
         if (frame == opt.houseFireAt) {
             sim.destruction().fireTimeScale = opt.fireTimeScale;
             if (!sim.setNearestBuildingOnFire(60.0f))
@@ -7125,6 +7705,35 @@ int run(int argc, char** argv, bool timeTravel)
             streamer.rebuild(c);
         const std::vector<sandbox::destruction::DestructionEvent> destructionEvents = sim.destruction().takeEvents();
         destructionView.addEvents(destructionEvents);
+        const std::vector<sandbox::weather::StormEvent> stormEvents = sim.takeStormEvents();
+        stormView.addEvents(stormEvents);
+        const std::vector<sandbox::weather::TornadoEvent> tornadoEvents = sim.takeTornadoEvents();
+        {
+            // Wireless Emergency Alerts: a phone in a warning's polygon gets it once (and again if it's
+            // upgraded to a confirmed tornado), including on driving into one later.
+            const glm::vec3 me = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+            for (const sandbox::weather::TornadoEvent& e : tornadoEvents) {
+                using TK = sandbox::weather::TornadoEvent::Kind;
+                if (e.kind == TK::WarningUpgraded)
+                    weaAlerted.erase(e.id);
+                if (e.kind == TK::Warning || e.kind == TK::WarningUpgraded || e.kind == TK::Touchdown || e.kind == TK::Lifted) {
+                    char msg[160];
+                    std::snprintf(msg, sizeof msg, "Tornado: %s %u at %.0f %.0f%s",
+                                  e.kind == TK::Warning ? "warning" : e.kind == TK::WarningUpgraded ? "warning upgraded to observed"
+                                  : e.kind == TK::Touchdown ? "touchdown" : "lifted", e.id, e.position.x, e.position.z,
+                                  e.kind == TK::Touchdown ? (" EF" + std::to_string(int(e.strength))).c_str() : "");
+                    redline::log::info(msg);
+                }
+            }
+            for (const sandbox::weather::TornadoWarning* w : sim.stormDamage().tornadoes().warningsAt(glm::vec2(me.x, me.z))) {
+                if (weaAlerted.count(w->id) || !sim.stormDamage().tornadoes().clockKnown())
+                    continue;
+                weaAlerted.insert(w->id);
+                phone.notify("Emergency Alert", w->alertText());
+                worldAudio.phoneAlert();
+                redline::log::info("Emergency alert: " + w->alertText());
+            }
+        }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
@@ -7531,6 +8140,37 @@ int run(int argc, char** argv, bool timeTravel)
                     if (glm::distance(e.event.position, viewPos) < 120.0f)
                         combatView.tyreEvent(e.event);
             destructionView.update(paused ? 0.0f : dt, opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time));
+            {
+                const glm::vec2 w = sim.stormDamage().windAt(sim.weather(), viewPos);
+                stormView.update(paused ? 0.0f : dt, glm::vec3(w.x, 0.0f, w.y));
+            }
+            floodView.update(sim.floods(), paused ? 0.0f : dt);
+            if (!paused && dt > 0.0f && sim.floods().active()) {
+                const sandbox::weather::FloodField& F = sim.floods();
+                // Surcharged sewers pushing water up out of the manholes.
+                for (const sandbox::weather::FloodGeyser& g : F.geysers())
+                    if (glm::distance(glm::vec2(viewPos.x, viewPos.z), g.at) < 140.0f)
+                        combatView.manholeSurge(glm::vec3(g.at.x, F.levelAt(g.at), g.at.y), g.strength, dt);
+                // Cars pushing through it: a bow wave off the front, sheets off the sides.
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    const float speed = glm::length(glm::vec2(vs.velocity.x, vs.velocity.z));
+                    if (speed < 2.0f || glm::distance(vs.position, viewPos) > 80.0f)
+                        continue;
+                    const glm::vec3 fwd = c->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const glm::vec3 nose = vs.position + fwd * 2.2f;
+                    const float d = F.depthAt({nose.x, nose.z});
+                    if (d < 0.06f)
+                        continue;
+                    static float acc = 0.0f;
+                    acc += dt * 14.0f;
+                    if (acc >= 1.0f) {
+                        acc -= std::floor(acc);
+                        combatView.waterSplash(glm::vec3(nose.x, F.levelAt({nose.x, nose.z}), nose.z), vs.velocity * 0.6f,
+                                               std::min(3.0f, d * speed * 0.35f));
+                    }
+                }
+            }
             if (chasing)
                 chase.kick(kick.x, kick.y);
             else
@@ -7548,15 +8188,30 @@ int run(int argc, char** argv, bool timeTravel)
                     ground = feet.y;
                 if (sandbox::buildings::upInBuilding(*world.world, viewPos))
                     ground = std::max(ground, viewPos.y - 2.0f);
+                if (titleShot)
+                    ground = frontEnd.titleScene().groundLevel(); // a shot from a mountain top: the valley below
                 streamer.groundLevel = ground;
             }
-            streamer.update(viewPos, viewFwd);
+            // Last frame's video memory numbers (Direct3D 12; unknown on OpenGL).
+            {
+                const redline::RenderStats& rs = renderer.stats();
+                vram.update(rs.gpuMemoryMB, rs.gpuBudgetMB);
+            }
+            streamer.update(viewPos, viewFwd, dt);
+            uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
         }
         const auto drawListStart = redline::profile::Clock::now();
+        // Where the draw list's time goes, stretch by stretch ("dl: ..." in
+        // the profiler; each covers the code since the last lap).
+        auto lapStart = drawListStart;
+        auto drawLap = [&lapStart](const char* name) {
+            const auto now = redline::profile::Clock::now();
+            redline::profile::add(name, std::chrono::duration<double, std::milli>(now - lapStart).count());
+            lapStart = now;
+        };
 
         // A new day: the crowd dresses for it (winter S6).
-        if (tt)
-            sandbox::setDressYear(world.world->settings().year); // and for its year
+        sandbox::setDressYear(world.world->settings().year); // and for its year
         if (crowd.loaded() && (int(sim.weather().dayOfYear()) != dressedDay || sandbox::dressYear() != crowd.year())) {
             dressedDay = int(sim.weather().dayOfYear());
             const sandbox::DressTier t = dressTierNow();
@@ -7619,6 +8274,7 @@ int run(int argc, char** argv, bool timeTravel)
                 instances.push_back(mi);
             }
         }
+        drawLap("dl: chunks, sky, water");
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
@@ -7670,6 +8326,7 @@ int run(int argc, char** argv, bool timeTravel)
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
+            drawLap("dl: Teo: grips");
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             // The phone in his right hand.
@@ -7700,15 +8357,19 @@ int run(int argc, char** argv, bool timeTravel)
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }
+            drawLap("dl: Teo: hands, phone, gear");
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
+            drawLap("dl: Teo: hair");
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            drawLap("dl: Teo: skinning");
             // His clothes swing, settle and blow about (jacket fronts, hems).
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            drawLap("dl: Teo: cloth");
             // His face: blinks, breath, effort, pain, anger, fear.
             if (playerFaceRig.valid()) {
                 const sandbox::Player& pl = sim.player();
@@ -7741,6 +8402,7 @@ int run(int argc, char** argv, bool timeTravel)
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
             }
+            drawLap("dl: Teo: face");
             // Rain, sweat, dirt and blood on him (C6), then his tattoos on top of the skin.
             {
                 sandbox::Player& pl = sim.player();
@@ -7790,8 +8452,10 @@ int run(int argc, char** argv, bool timeTravel)
                 }
                 playerGrime.paint(skinnedVertices);
             }
+            drawLap("dl: Teo: grime");
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            drawLap("dl: Teo: pack + upload");
             {
                 const std::vector<sandbox::body::Tattoo> worn = wornTattoos();
                 if (!sameTattoos(worn, playerTattoos.worn)) {
@@ -7815,12 +8479,14 @@ int run(int argc, char** argv, bool timeTravel)
                 instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
             }
         }
+        drawLap("dl: Teo (skin, hair, cloth, face, grime)");
         if (barrierMesh)
             instances.push_back({barrierMesh.get(), glm::mat3(1.0f), barrierAt});
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
+        drawLap("dl: props");
         // --- Boats: the hull, and the outboard turned by the helm ---
         for (const auto& b : sim.boats().boats()) {
             const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
@@ -7833,6 +8499,7 @@ int run(int argc, char** argv, bool timeTravel)
             const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
             instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
+        drawLap("dl: boats");
         // --- Bikes: frame, fork and bars turned by the steering, rear end swinging with the suspension, wheels,
         // cranks and level pedals; and the share-bike docks ---
         {
@@ -7929,6 +8596,7 @@ int run(int argc, char** argv, bool timeTravel)
                 }
             }
         }
+        drawLap("dl: bikes");
         // --- Cars ---
         const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);
         sim.setNight(night); // traffic switches on at dusk; the player's car follows its own switch (Auto, On, Off)
@@ -8080,6 +8748,11 @@ int run(int argc, char** argv, bool timeTravel)
                 if (wheels && (*wheels)[size_t(i)].detached)
                     continue; // torn off in a crash: it's lying in the road
                 const bool left = (i % 2) == 0;
+                // Staggered wheels: the rear tyre drawn at its own size (the mesh is the front one).
+                const bool rearAxle = i >= 2;
+                const float sizeR = rearAxle && md.physics.rearWheelRadius > 0.0f ? md.physics.rearWheelRadius / md.physics.wheelRadius : 1.0f;
+                const float sizeW = rearAxle && md.physics.rearWheelWidth > 0.0f ? md.physics.rearWheelWidth / md.physics.wheelWidth : 1.0f;
+                const glm::mat3 wheelSize(glm::scale(glm::mat4(1.0f), glm::vec3(sizeW, sizeR, sizeR)));
                 glm::vec3 wp;
                 glm::quat steering;
                 float spin = 0.0f;
@@ -8092,7 +8765,7 @@ int run(int argc, char** argv, bool timeTravel)
                 } else {
                     const bool front = i < 2;
                     const float track = front ? md.physics.frontTrack : md.physics.rearTrack;
-                    const glm::vec3 local{(left ? 0.5f : -0.5f) * track, md.physics.wheelRadius,
+                    const glm::vec3 local{(left ? 0.5f : -0.5f) * track, md.physics.wheelRadius * sizeR,
                                           md.physics.axleCenter + (front ? 0.5f : -0.5f) * md.physics.wheelbase};
                     wp = pos + rot * local;
                     steering = rot;
@@ -8125,10 +8798,10 @@ int run(int argc, char** argv, bool timeTravel)
                                   (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
                 const bool bare = tyre.condition == TyreCondition::Rim;
                 if ((down || bare) && cm.wheelRim) {
-                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
+                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ) * wheelSize, wp, wheelParams});
                     if (down && cm.tyreFlat) {
                         // The shredding tyre thins as its rubber goes.
-                        glm::mat3 r = glm::mat3_cast(steering * flip);
+                        glm::mat3 r = glm::mat3_cast(steering * flip) * wheelSize;
                         if (tyre.condition == TyreCondition::Shredding) {
                             const float k = 1.0f - 0.35f * std::clamp(tyre.wear, 0.0f, 1.0f);
                             r = r * glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, k)));
@@ -8136,7 +8809,7 @@ int run(int argc, char** argv, bool timeTravel)
                         instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp, wheelParams});
                     }
                 } else {
-                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
+                    instances.push_back({(wheelNear ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ) * wheelSize, wp, wheelParams});
                     if (wheelNear) {
                         // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
                         // wheel (same outline) casts it, in every cascade.
@@ -8145,7 +8818,7 @@ int run(int argc, char** argv, bool timeTravel)
                     }
                 }
                 if (wheelNear && sp == 0)
-                    instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
+                    instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip) * wheelSize, wp});
                 }
             }
         };
@@ -8252,6 +8925,7 @@ int run(int argc, char** argv, bool timeTravel)
             const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
+        drawLap("dl: cars + ghosts");
         // People.
         crowd.hairClock = environment.time;
         crowd.hairWetness = environment.wetness;
@@ -8267,6 +8941,7 @@ int run(int argc, char** argv, bool timeTravel)
             crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         }
+        drawLap("dl: people");
         // Traffic lights.
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
@@ -8290,6 +8965,7 @@ int run(int argc, char** argv, bool timeTravel)
                 renderer.localLights.push_back(glow);
             }
         }
+        drawLap("dl: traffic lights");
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         {
             redline::profile::Scope combatScope("draw list: combat");
@@ -8417,6 +9093,7 @@ int run(int argc, char** argv, bool timeTravel)
             spansView.draw(sim.spans(), viewPos, instances);
             skyscraperView.draw(sim.skyscrapers(), viewPos, instances);
         }
+        drawLap("dl: combat, snow, ice, gore, destruction");
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
@@ -8434,8 +9111,11 @@ int run(int argc, char** argv, bool timeTravel)
         explosionFx.step(float(sim.time()));
         explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
         mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
+        periodTraffic.draw(*world.world, viewPos, double(sim.time()) + double(blend) * double(sandbox::Simulation::kStep),
+                           environment.nightLights > 0.5f, instances);
+        periodHarbour.draw(viewPos, double(sim.time()), instances);
         if (tt)
-            tt->draw(sim, instances, renderer.localLights);
+            tt->draw(sim, viewPos, instances, renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
         sceneView.draw(sim, viewPos, float(sim.time()), instances);
@@ -8469,6 +9149,7 @@ int run(int argc, char** argv, bool timeTravel)
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);
         fightView.draw(sim, blend, viewPos, instances);
+        drawLap("dl: places, services, city, animals");
         // Districts with the power out: their windows, signs and street lamps go dark.
         {
             std::vector<sandbox::power::BlackoutZone> zones;
@@ -8668,6 +9349,7 @@ int run(int argc, char** argv, bool timeTravel)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        drawLap("dl: blackouts, indoors, lamps");
         {
             // Neon signs: glass tubes and the line lights they throw on walls, wet streets and cars.
             if (opt.neonDemo && !neonDemoPlaced) {
@@ -8702,6 +9384,7 @@ int run(int argc, char** argv, bool timeTravel)
                 nc.meshDistance = 220.0f; // a whole downtown of them: past this the glass is thinner than a pixel
             neonSigns.draw(nc, instances, renderer.localLights);
         }
+        drawLap("dl: neon");
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
         grass.draw(instances, viewPos, environment.time, forcedWind);
@@ -8724,6 +9407,37 @@ int run(int argc, char** argv, bool timeTravel)
                     movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
+            stormView.draw(sim.stormDamage(), trees.library(), viewPos, instances, &renderer.localLights);
+            stormView.drawTornadoes(sim.stormDamage().tornadoes(), viewPos, sim.weather().at(viewPos).cloudBase, instances);
+            stormView.drawLightning(sim.stormDamage(), viewPos, dt, instances, &renderer.localLights);
+            {
+                // Hail round the camera. The ground it lands on: the terrain, up on the kerb inside a city block.
+                const sandbox::World& W = *world.world;
+                static std::unordered_map<uint64_t, glm::vec4> blockRects; // inner rect of urban blocks (x0, z0, x1, z1)
+                if (blockRects.size() > 256)
+                    blockRects.clear();
+                const auto hailGround = [&](glm::vec2 p) {
+                    float h = W.groundHeight(p);
+                    const int bx = W.blockX(p.x), bz = W.blockZ(p.y);
+                    const uint64_t key = (uint64_t(uint32_t(bx)) << 32) | uint32_t(bz);
+                    auto it = blockRects.find(key);
+                    if (it == blockRects.end()) {
+                        glm::vec4 r(1e9f, 1e9f, -1e9f, -1e9f);
+                        if (W.blockKind(bx, bz) == sandbox::BlockKind::Urban) {
+                            const sandbox::BlockPlan plan = W.planBlock(bx, bz);
+                            r = glm::vec4(plan.x0, plan.z0, plan.x1, plan.z1);
+                        }
+                        it = blockRects.emplace(key, r).first;
+                    }
+                    const glm::vec4& r = it->second;
+                    if (p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w)
+                        h += W.settings().kerbHeight;
+                    return h;
+                };
+                const sandbox::weather::WeatherHere hereWx = sim.weather().at(viewPos);
+                stormView.drawHail(hereWx.hail, hereWx.temperature, viewPos, paused ? 0.0f : dt, hailGround, instances);
+                floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
+            }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
             undergrowth.draw(viewPos, instances, environment.time, forcedWind);
@@ -8760,6 +9474,7 @@ int run(int argc, char** argv, bool timeTravel)
                 std::printf("rocks: %zu blocks, %zu rocks, %zu drawn (%zu crags), %zu cliff faces\n", rs.blocks, rs.rocks, rs.drawn, rs.crags, rs.cliffs);
             }
         }
+        drawLap("dl: grass + trees");
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             {
@@ -8862,6 +9577,7 @@ int run(int argc, char** argv, bool timeTravel)
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
         const bool hideHud = !settings.hud || opt.noHud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f || phoneCamNow;
+        drawLap("dl: clutter + rest");
         // The cast's lines: out loud, in order (made ahead of time as a mission starts).
         {
             for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
@@ -8882,6 +9598,7 @@ int run(int argc, char** argv, bool timeTravel)
             }
             missionVoice.update(float(dt));
         }
+        combatView.quiet = bodyView.quiet = tt != nullptr;
         combatView.drawHud(renderer, size, sim, flying || warming || hideHud || dashNow,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         {
@@ -8890,11 +9607,13 @@ int run(int argc, char** argv, bool timeTravel)
             gearView.drawHud(gearSys, renderer, size, view.projection * view.view, follow.position(), heading,
                              flying || warming || hideHud || dashNow);
         }
-        for (const std::string& m : sim.takeMessages()) {
+        for (const std::string& today : sim.takeMessages()) {
+            const std::string m = tt ? sandbox::era::said(today.c_str(), tt->circuits.present.year) : today;
             serviceView.message(m, float(sim.time()));
             if (m.rfind("Wasted: taken to", 0) == 0 && places->cash() > 0) {
-                // Waking up at the hospital costs: a tenth of the wallet, $100 to $1,500.
-                const int bill = std::min(places->cash(), std::clamp(places->cash() / 10, 100, 1500));
+                // Waking up at the hospital costs: a tenth of the wallet, $100 to $1,500 (as money is today).
+                const int year = world.world->settings().year;
+                const int bill = std::min(places->cash(), std::clamp(places->cash() / 10, sandbox::era::price(100, year), sandbox::era::price(1500, year)));
                 places->spend(bill);
                 serviceView.message("Hospital bill: $" + std::to_string(bill), float(sim.time()));
             }
@@ -8952,6 +9671,7 @@ int run(int argc, char** argv, bool timeTravel)
             redline::log::info(std::string("street event: ") + sandbox::encounters::kindInfo(e.kind).name + ", " +
                                sandbox::encounters::outcomeName(e.outcome) + (e.text.empty() ? std::string() : " (" + e.text + ")"));
         }
+        drawLap("dl: dialogue, wallet");
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -8991,11 +9711,16 @@ int run(int argc, char** argv, bool timeTravel)
             hf.hot = hudWanted.hot(sim.time());
             hf.searching = hudWanted.searching(sim.time());
             hf.cash = places->cash();
+            if (tt) {
+                hf.quiet = true;
+                if (const int later = tt->purse.fromLater(); later > 0)
+                    hf.cashNote = "$" + std::to_string(later) + " MORE IN BILLS NOT PRINTED YET";
+            }
             hf.doseRate = sim.radiationRate();
             hf.dose = sim.radiationDose();
             hf.dosimeter = hf.doseRate > 1.0e-6f || hf.dose > 1.0e-4f || (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
             hf.metric = settings.units == sandbox::ui::Units::Metric;
-            if (sim.servicesEnabled || sim.stealthEnabled)
+            if ((sim.servicesEnabled || sim.stealthEnabled) && !tt)
                 sandbox::hud::gatherThreats(sim, hf.me, hf.threats);
             if (mapUi->hasWaypoint())
                 hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
@@ -9097,7 +9822,8 @@ int run(int argc, char** argv, bool timeTravel)
         if (!flying && !warming && !hideHud && !vehicleMenu.open()) // (the menu shows the song itself)
             gameRadio.drawHud(renderer, size);
         if (!flying && !warming && (!hideHud || (phoneCamNow && frontEnd.playing()))) {
-            phoneView.updatePictures(renderer, phone);
+            if (!tt || !tt->paper.inHand()) // (they share the picture texture)
+                phoneView.updatePictures(renderer, phone);
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         if (!flying && !warming && !hideHud)
             gigs.hud.draw(renderer, size, 1.0f, phone.raise() > 0.05f, gigs.board, gigs.context(), gigs.live());
@@ -9105,7 +9831,7 @@ int run(int argc, char** argv, bool timeTravel)
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
-                            (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
+                            (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled || tt); // (nobody to hide from in the time game)
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         if (vehicleMenu.open() || combatView.wheelOpen()) {
             // Behind the menu the world goes soft and dark at the edges, as fast as it slows.
@@ -9172,6 +9898,7 @@ int run(int argc, char** argv, bool timeTravel)
                     window.rumble(1.0f * settings.vibrationStrength, 0.8f * settings.vibrationStrength, 0.45f);
             }
         }
+        drawLap("dl: HUD");
         // The minimap (or, while it's open, the full map), on top of the rest of the HUD.
         {
             sandbox::map::MapLive live;
@@ -9266,18 +9993,63 @@ int run(int argc, char** argv, bool timeTravel)
                 mapIn.zoom = down(Key::E, Key::E) - down(Key::Q, Key::Q);
                 mapIn.waypointKey = window.rawPressed(key(Key::Enter));
                 mapIn.clearKey = window.rawPressed(key(Key::Backspace));
+                mapIn.rightDown = window.rawDown(redline::input::mouse(redline::MouseButton::Right));
+                mapIn.view3dKey = window.rawPressed(key(Key::V));
+                mapIn.recentreKey = window.rawPressed(key(Key::C));
+                mapIn.markerKey = window.rawPressed(key(Key::X));
+                mapIn.tabKey = window.rawPressed(key(Key::Tab));
+            }
+            // The pause map's frame: the clock, cash, the mission you're on.
+            live.hour = float(std::fmod(sim.body().clock(), 24.0));
+            live.cash = places->cash();
+            {
+                // The map's BRIEF page: each new mission line, hint and objective, as it comes up.
+                static uint32_t briefSerial = 0;
+                static std::string briefObjective, briefHint;
+                if (const auto* line = missions->line(); line && line->serial != briefSerial) {
+                    briefSerial = line->serial;
+                    mapUi->addBrief(sandbox::map::BriefKind::Dialogue, line->who, line->text, live.hour);
+                }
+                if (missions->objective() != briefObjective) {
+                    briefObjective = missions->objective();
+                    mapUi->addBrief(sandbox::map::BriefKind::Objective, missions->current() ? missions->current()->title : "",
+                                    briefObjective, live.hour);
+                }
+                if (missions->hint() != briefHint) {
+                    briefHint = missions->hint();
+                    mapUi->addBrief(sandbox::map::BriefKind::Help, "", briefHint, live.hour);
+                }
+            }
+            if (const auto* m = missions->current()) {
+                live.missionTitle = m->title;
+                live.missionGiver = m->giver;
+                live.objective = missions->objective();
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
-            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
+            if (mapOpen && opt.mapAt >= 0 && frame >= opt.mapAt && frame < opt.mapAt + 4) {
+                if (opt.mapYaw != 0.0f)
+                    mapUi->setYaw(opt.mapYaw);
+                mapUi->settle(); // screenshots: the tilt and the rise where they end up
+            }
+            const bool noSatnav = tt && !mapOpen && !sandbox::era::satnav(tt->circuits.present.year); // M still unfolds the map
+            mapUi->draw(renderer.overlay, size, live, noSatnav || (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
         // Brandt's board over everything else on screen (it has the input while it's up).
         bountyView.draw(renderer, size, 1.0f, bounty, places->cash(), story.get("standing.bail"), float(dt));
         repoView.draw(renderer, size, 1.0f, repoBoard, story.get("jobs.repo"), float(dt));
-        {
+        if (!mapOpen) { // (the pause map covers the screen: no cutscene bars, markers or subtitles over it)
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
-                             (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
+                             (flying && !shotCam) || warming || !frontEnd.playing() || titleShot || mapOpen);
         }
+        if (tt && opt.paper && !warming && !paperShown) {
+            paperShown = true;
+            tt->paper.setOpen(true);
+            tt->paper.update(renderer, 0.0f);
+            tt->paper.finish();
+        }
+        if (tt && tt->paper.update(renderer, float(dt)))
+            phoneView.picturesLost();
         if (tt && !warming)
             tt->drawHud(sim, renderer, size, flying || hideHud || (dashNow && !panelNow));
         fightView.drawCurtain(sim, renderer, size, "SPACE");
@@ -9344,6 +10116,19 @@ int run(int argc, char** argv, bool timeTravel)
                     const sandbox::weather::WeatherHere here = wx.at(viewPos);
                     const float sunAbove = frameEnv.sunIntensity; // the light on the cloud tops, before the weather dims it
                     sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
+                    // Before road crews sealed cracks with tar (1960s on) there were no glossy
+                    // tar seams to soften in the heat: the shader draws them above 0.3, so a past
+                    // year's road heat stops there (the mirage pools stay, a little weaker).
+                    if (const int y = world.world->settings().year; y != 0 && y < 1960)
+                        frameEnv.summer.x = std::min(frameEnv.summer.x, 0.3f);
+                    if (!opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
+                        char msg[220];
+                        std::snprintf(msg, sizeof msg,
+                                      "Wetness: rain %.1f mm/h, surfaces %.2f, puddles %.2f, soaked in %.2f, drops on glass %.2f, drying %.2f mm/h, humidity %.0f%%",
+                                      here.rainRate, frameEnv.wetness, frameEnv.rainFx.z, frameEnv.wetFx.x, frameEnv.wetFx.y, frameEnv.wetFx.z,
+                                      frameEnv.wetFx.w * 100.0f);
+                        redline::log::info(msg);
+                    }
                     frameEnv.autumn.w = wx.leafFall();
                     {
                         // Seasons S12: the main stem dyed green for the St. Patrick's parade
@@ -9373,6 +10158,8 @@ int run(int argc, char** argv, bool timeTravel)
                         sim.clouds().clear(renderer);
                     else
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                    if (opt.cirrus >= 0.0f)
+                        frameEnv.cloudCirrus = opt.cirrus; // --cirrus A
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
                 }
@@ -9431,6 +10218,7 @@ int run(int argc, char** argv, bool timeTravel)
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;
+            drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling)
@@ -9538,9 +10326,15 @@ int run(int argc, char** argv, bool timeTravel)
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             {
                 // The radio stations: every station's broadcast moves on; your car, the shops and kiosks play it.
-                if (tt && tt->circuits.present.year != gameRadioYear) {
+                if (town == sandbox::Town::Springfield && tt && tt->circuits.present.year != gameRadioYear) {
                     gameRadioYear = tt->circuits.present.year;
                     gameRadio.setDial(sandbox::radio::RadioLibrary::shared().dial("springfield", gameRadioYear));
+                } else if (town == sandbox::Town::ShyTown && worldYear != gameRadioYear) {
+                    // Old Shy Town has nothing on the air: no station of today's dial plays in 1926 or 1871
+                    // (no stations are listed for "shytown", so its dial is empty: "Nothing on the air").
+                    gameRadioYear = worldYear;
+                    gameRadio.setDial(worldYear == 0 ? sandbox::radio::RadioLibrary::shared().dial("")
+                                                     : sandbox::radio::RadioLibrary::shared().dial("shytown", worldYear));
                 }
                 sandbox::radio::RadioInput rin;
                 const sandbox::Car* rc = sim.playerCar();
@@ -9647,6 +10441,8 @@ int run(int argc, char** argv, bool timeTravel)
             for (const sandbox::destruction::PropKnockEvent& e : sim.takePropKnockEvents())
                 crumbles.push_back({8, e.position, e.speed, false});
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
+            worldAudio.stormDamage(stormEvents, viewPos, right);
+            worldAudio.tornadoEvents(tornadoEvents, viewPos, right);
             std::vector<sandbox::fuel::FuelEvent> fuelEvents = sim.takeFuelEvents();
             for (const sandbox::fuel::FuelEvent& e : fuelEvents) {
                 using FK = sandbox::fuel::FuelEvent::Kind;
@@ -9704,6 +10500,14 @@ int run(int argc, char** argv, bool timeTravel)
             const sandbox::TrafficStats ts = sim.traffic().stats();
             w.chunks = st.chunksLoaded;
             w.chunkMegabytes = float(st.gpuMegabytes);
+            w.streamHoles = st.holes;
+            w.streamHoleFrames = st.holeFrames;
+            w.streamUploadWorstMs = uploadWorstThisSecond;
+            uploadWorstThisSecond = 0.0f;
+            w.streamWaitingCopies = st.waitingForCopy;
+            w.streamCacheMB = st.cacheMegabytes;
+            w.streamDetailScale = st.detailScale;
+            w.speedKmh = st.speed * 3.6f;
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;
@@ -9849,6 +10653,9 @@ int run(int argc, char** argv, bool timeTravel)
 
 int redlineMain(int argc, char** argv, bool timeTravel)
 {
+    // A crash's helper copy of the game: write the crashed one's dump, nothing else.
+    if (const int dumped = redline::crash::runDumpHelper(argc, argv); dumped >= 0)
+        return dumped;
     if (timeTravel && !std::getenv("REDLINE_SAVE_DIR")) {
         // Its own slots, beside the crime game's.
         const std::string dir = (std::filesystem::path(sandbox::story::saveDirectory()).parent_path() / "saves-timetravel").string();

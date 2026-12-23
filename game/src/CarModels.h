@@ -90,8 +90,13 @@ struct CarDesign {
     // Size (metres)
     float length = 4.88f, width = 1.84f;
     bool scissorDoors = false; // doors that swing up and forward from the A-pillar (supercars), not out
+    bool mudTyres = false;     // mud-terrain tyres: big open lugs (lifted off-roaders)
+    bool hidden = false;       // a secret (the time car): never in traffic, shops, jobs, collections or exports
+    bool gullwing = false;     // doors hinged on the roof's spine, swinging up
     float frontOverhang = 0.95f, wheelbase = 2.83f;
     float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
+    // Staggered wheels (bigger, wider at the back, as on many supercars): 0 = the same as the front.
+    float rearWheelRadius = 0.0f, rearTyreWidth = 0.0f;
     float frontTrack = 1.58f, rearTrack = 1.58f;
 
     // Body lines. Heights above the ground; "from front" distances along the car.
@@ -148,9 +153,13 @@ struct CarDesign {
 
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
-// The time travel game's own car (AEON, tools/cars/aeon) goes on the end of the catalogue. Call it before
-// anything reads the catalogue; the crime game never does, so its list stays as it was.
+// The time travel game's own car (AEON, tools/cars/aeon) and Springfield's period cars go on the end of the
+// catalogue. Call it before anything reads the catalogue. The crime game calls it too (its hidden time car,
+// timetravel/TimeCarEgg.h): what comes before them keeps its place, and everydayCar() keeps them out of its
+// jobs and missions.
 void addTimeCarToCatalogue();
+// A car anyone in today's city might own: no service livery, not one of the period cars, not the time car.
+bool everydayCar(const CarDesign& d);
 // Which car somebody in Springfield owned that year, by when each was made and how fast they wore out:
 // `r` in 0..1. -1: before any car the game has. Period cars until 1980; today's from then on, with a rare
 // old one kept running. The crime game's streets keep their own list (Cars.cpp, Traffic.cpp).
@@ -233,6 +242,8 @@ struct CarModelData {
 // shut lines, seats), so that the modelled body lines up with the crash structure and the drivers.
 // RedlineSandbox --export-car-designs DIR writes them.
 std::string carSlug(const CarDesign& design);
+// The catalogue index of a model by its "Make Model" name, or -1.
+int findCarModel(const std::string& makeAndModel);
 std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.

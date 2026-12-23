@@ -37,6 +37,7 @@ set `REDLINE_NO_CACHE=1`.
 | Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
+| Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |
 
 ## Performance checks in CI
 

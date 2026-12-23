@@ -2,9 +2,12 @@
 #include <redline/Textures.h>
 
 #include "timetravel/PeriodClothes.h"
+#include "PeriodTraffic.h"
 #include "life/Life.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
+#include "springfield/Springfield.h"
+#include "timetravel/Era.h"
 #include "Random.h"
 #include "damage/WoundPoses.h"
 #include "gore/GoreSettings.h"
@@ -667,12 +670,18 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     float people = populationAt(w, c).people;
     if (life)
         people = glm::mix(people, life->crowdAt(c) * 1.15f, lifeBlend);
+    // The square was where Springfield shopped until the malls came (the first in 1970): full sidewalks by day.
+    if (w.springfield() && w.settings().year != 0 && w.settings().year < 1970 && hour > 8.0f && hour < 21.0f) {
+        const glm::vec2 blocks = glm::abs(glm::vec2(float(w.blockX(c.x)), float(w.blockZ(c.y))) - (float(springfield::kSquareLine) - 0.5f));
+        if (std::max(blocks.x, blocks.y) < 3.0f)
+            people = std::max(people * 1.6f, 0.9f);
+    }
     std::vector<uint32_t> activeResidents;
     if (life)
         for (const auto& o : m_people)
             if (o->resident)
                 activeResidents.push_back(o->resident);
-    const float busy = std::clamp(w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
+    const float busy = std::clamp((w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f)) * crowdBoost, 0.04f, 1.0f);
     const int target = std::max(2, int(float(maxPeople) * busy));
     // (People sitting in the traffic don't count: they come with their cars.)
     int seated = 0;
@@ -681,10 +690,10 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     auto onStreet = [&] { return int(m_people.size()) - seated; };
     if (onStreet() >= target)
         return;
-    const int reach = int(range / w.pitch());
+    const int reach = std::max(1, int(range / w.pitch())); // (at least the blocks round the one Teo is on)
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     const auto& looks = pedLooks();
-    for (int attempt = 0; attempt < (initial ? 600 : 6) && onStreet() < target; ++attempt) {
+    for (int attempt = 0; attempt < (initial ? (packed ? 3000 : 600) : packed ? 24 : 6) && onStreet() < target; ++attempt) {
         Random rng(hashOf(++m_rng, 4242));
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))
@@ -699,9 +708,16 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         p.corner = rng.chance(0.5f) ? (p.fromCorner + 1) % 4 : (p.fromCorner + 3) % 4;
         const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, p.fromCorner, p.inset);
         const glm::vec2 b = streets::sidewalkCorner(w, bx, bz, p.corner, p.inset);
-        const glm::vec2 at = glm::mix(a, b, rng.range(0.05f, 0.95f));
+        float along = rng.range(0.05f, 0.95f);
+        if (packed && rng.chance(0.45f)) { // thickest near the corners, where the streets cross
+            const float k = 0.05f + 0.3f * rng.unit() * rng.unit();
+            along = rng.chance(0.5f) ? k : 1.0f - k;
+        }
+        const glm::vec2 at = glm::mix(a, b, along);
         const float dist = glm::length(at - c);
         if (dist > range - 8.0f || dist < (initial ? 6.0f : 40.0f))
+            continue;
+        if (packed && !rng.chance(std::clamp(1.35f - dist / range, 0.3f, 1.0f))) // and thicker the nearer Teo
             continue;
         bool clear = true;
         for (const auto& o : m_people)
@@ -756,7 +772,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
                 p.carry = motion::Prop::None;
                 friendAlong = false;
             }
-            p.jogger = doing == Doing::Jog;
+            p.jogger = doing == Doing::Jog && era::since(year(), era::kJogging);
             // Commuters to work, school or home mostly walk alone; people heading out to lunch, a
             // drink, dinner, church or the game often go with someone.
             const Doing to = walker.where.next;
@@ -1071,6 +1087,9 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         return;
     // A gun shown at arm's length is one to grab, not to run from (fight/: brawlers wrestle it away).
     if (p.state == S::Fighting && d.kind == K::WeaponShown && dist < 2.5f)
+        return;
+    // A shot going off between their own hands (wrestling for a gun, fight/): they don't let go of it.
+    if (p.state == S::Fighting && d.kind == K::Gunshot && dist < 1.5f)
         return;
     if (p.state == S::Fighting)
         p.inFight = false;
@@ -1552,6 +1571,64 @@ void PedestrianSystem::recover(Pedestrian& p)
     }
 }
 
+void PedestrianSystem::startCall(const World& w, Pedestrian& p)
+{
+    p.toBooth = false;
+    if (era::mobileCalls(year()) || p.stationed)
+        return; // a phone in their pocket, or one on the counter
+    // The nearest booth, if there's one in sight; else a phone in the nearest house or shop.
+    const glm::vec2 here{p.position.x, p.position.z};
+    const int bx = w.blockX(here.x), bz = w.blockZ(here.y);
+    float best = 70.0f;
+    const auto taken = [&](glm::vec2 booth) { // (one receiver to a booth)
+        return std::any_of(m_people.begin(), m_people.end(), [&](const auto& o) {
+            return o.get() != &p && ((o->state == Pedestrian::State::CallingPolice && glm::length(o->boothAt - booth) < 1.0f) ||
+                                     (o->onBoothPhone && glm::length(glm::vec2(o->position.x, o->position.z) - booth) < 1.5f));
+        });
+    };
+    for (int k = -1; k <= 1; ++k)
+        for (int j = -1; j <= 1; ++j)
+            for (const ScenarioPoint& at : blockPoints(w, bx + k, bz + j))
+                if (at.kind == PointKind::Payphone && glm::length(at.at - here) < best && !taken(at.at)) {
+                    best = glm::length(at.at - here);
+                    p.boothAt = at.at;
+                    p.toBooth = true;
+                }
+    if (p.toBooth)
+        return;
+    p.called = true; // (it goes in from step(), a while from now)
+    p.callAt = m_time + 25.0f + float(p.seed % 20u);
+    p.state = Pedestrian::State::Walking;
+    p.stateTime = 0.0f;
+}
+
+void PedestrianSystem::placeCall(Pedestrian& p)
+{
+    p.called = true;
+    p.callAt = 0.0f;
+    if (p.witnessed) {
+        bool found = false;
+        for (PoliceCall& call : m_calls)
+            if (call.incident == p.witnessed) {
+                ++call.callers;
+                call.distance = std::min(call.distance, p.witnessedSaw ? p.witnessedFrom : 60.0f);
+                call.saw = call.saw || p.witnessedSaw;
+                found = true;
+            }
+        const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
+                            m_reportedIncidents.end();
+        if (!found) {
+            PoliceCall call{p.witnessed, m_time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind,
+                            p.witnessedSaw ? p.witnessedFrom : 60.0f, p.witnessedSaw};
+            if (before)
+                call.callers = 2; // another caller about a reported incident
+            m_calls.push_back(call);
+            if (!before)
+                m_reportedIncidents.push_back(p.witnessed);
+        }
+    }
+}
+
 void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::vector<TrafficObstacle>& cars,
                             const std::vector<Disturbance>& disturbances, float time, float dt)
 {
@@ -1582,6 +1659,28 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             continue;
         }
         ++i;
+    }
+    // Too many bodies: a long fight leaves everyone it knocks down lying near the player for
+    // good (the ambulances never get through at six stars), and each one costs a pose, a draw
+    // and the look-around checks every step. Keep the nearest maxBodies; the furthest go first.
+    {
+        std::vector<std::pair<float, uint32_t>> bodies;
+        for (const auto& pp : m_people) {
+            const Pedestrian& p = *pp;
+            if (p.state == S::Down && !p.stationed && !p.keep && !p.unit && !p.ragdoll && !p.seatedIn)
+                bodies.push_back({glm::length(glm::vec2(p.position.x, p.position.z) - c), p.id});
+        }
+        if (int(bodies.size()) > maxBodies) {
+            std::sort(bodies.begin(), bodies.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            bodies.resize(bodies.size() - size_t(std::max(0, maxBodies)));
+            for (const auto& [d, gone] : bodies) {
+                for (auto& o : m_people)
+                    if (o->follow == gone)
+                        o->follow = 0;
+                remove(gone);
+            }
+            m_bodiesCleared += int(bodies.size());
+        }
     }
     // Umbrellas: up when it rains (for those who brought one), down when it stops; a few
     // people a second, so they don't all go up on the same frame.
@@ -1701,6 +1800,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.previousShown = p.shown;
         p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
+        if (p.callAt > 0.0f && time > p.callAt)
+            placeCall(p);
         // Someone on a job (a crew worker, a street vendor) back to walking or standing about after
         // a scare: the scare keeps fading. Without this, one knocked over who got up and walked on
         // stayed "just scared" for good and never went back to the job.
@@ -1915,7 +2016,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             faceYaw = yawToward(t - pos);
             faceSet = true;
             bool go = streets::walkSignal(w, p.crossLx, p.crossLz, p.crossRoadAlongX, time);
-            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz)) {
+            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz) && !periodStreetLife(w)) {
                 // No lights: wait for a gap in the traffic.
                 const glm::vec2 mid = (pos + t) * 0.5f;
                 for (const TrafficObstacle& car : cars)
@@ -2023,31 +2124,24 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             }
             break;
         case S::CallingPolice:
+            if (p.stateTime <= dt * 1.5f)
+                startCall(w, p);
+            if (p.state != S::CallingPolice)
+                break; // off to find a phone indoors
+            if (p.toBooth) {
+                const glm::vec2 to = p.boothAt - pos;
+                const float dist = glm::length(to);
+                if (dist > 0.7f && p.stateTime < 40.0f) {
+                    want = to / dist * p.walkSpeed * 2.3f;
+                    break;
+                }
+                p.toBooth = false; // receiver up
+                p.stateTime = dt * 2.0f;
+            }
             faceYaw = yawToward(glm::vec2(p.witnessedWhere.x, p.witnessedWhere.z) - pos);
             faceSet = true;
             if (p.stateTime > 6.0f + float(p.seed % 5)) {
-                p.called = true;
-                if (p.witnessed) {
-                    bool found = false;
-                    for (PoliceCall& call : m_calls)
-                        if (call.incident == p.witnessed) {
-                            ++call.callers;
-                            call.distance = std::min(call.distance, p.witnessedSaw ? p.witnessedFrom : 60.0f);
-                            call.saw = call.saw || p.witnessedSaw;
-                            found = true;
-                        }
-                    const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
-                                        m_reportedIncidents.end();
-                    if (!found) {
-                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind,
-                                        p.witnessedSaw ? p.witnessedFrom : 60.0f, p.witnessedSaw};
-                        if (before)
-                            call.callers = 2; // another caller about a reported incident
-                        m_calls.push_back(call);
-                        if (!before)
-                            m_reportedIncidents.push_back(p.witnessed);
-                    }
-                }
+                placeCall(p);
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
             }
@@ -2379,6 +2473,7 @@ bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const Huma
 void PedestrianSystem::pose(Pedestrian& p, float dt)
 {
     using S = Pedestrian::State;
+    rightThingForTheYear(p);
     // Animation LOD: far away, work the pose out only every few steps and
     // slide the last one along with them in between (nobody can tell at that distance).
     if (animationLod && m_hasViewPoint && p.posed && p.recoverBlend >= 1.0f) {
@@ -2400,7 +2495,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     case S::Idle:
         if (ambient && (p.activity != motion::Activity::None || p.seatHeight >= 0.0f || p.rising > 0.0f))
             ambientPose(p, pose, dt);
-        else if (p.seed % 3 != 0 && !p.stationed)
+        else if (p.seed % 3 != 0 && !p.stationed && era::texting(year()))
             phoneInHands(pose);
         break;
     case S::Walking:
@@ -2409,7 +2504,8 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         ambientPose(p, pose, dt);
         break;
     case S::CallingPolice:
-        phoneToEar(pose);
+        if (!p.toBooth)
+            phoneToEar(pose);
         break;
     case S::Cowering:
         pose = blendPoses(pose, cowerPose(p.loco.time), std::clamp(p.stateTime / 0.45f, 0.0f, 1.0f));
@@ -2494,9 +2590,25 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         float rel = yaw - p.yaw;
         while (rel > kPi) rel -= 2.0f * kPi;
         while (rel < -kPi) rel += 2.0f * kPi;
-        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), -0.35f, 0.45f);
+        const float up = m_time < p.shockUntil ? -0.8f : -0.35f; // (heads right back for something in the sky)
+        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), up, 0.45f);
         if (std::abs(rel) < 2.0f)
             motion::lookAt(pose, rel, pitch, p.lookWeight * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
+    }
+    {
+        // Pointing: the arm goes out, comes down after a few seconds, and goes out again.
+        const bool out = p.shockReaction == ShockReaction::Point && p.state == S::Idle && p.facePoint && m_time < p.shockUntil &&
+                         std::fmod(p.stateTime, 6.5f) < 4.6f;
+        p.pointing = std::clamp(p.pointing + (out ? dt : -dt) / 0.35f, 0.0f, 1.0f);
+        if (p.pointing > 0.0f) {
+            const glm::vec3 to = p.lookPoint - (p.position + glm::vec3(0.0f, 1.4f, 0.0f));
+            HumanoidPose arm = pose;
+            aimRightArm(arm, std::clamp(std::atan2(to.y, std::max(0.5f, glm::length(glm::vec2(to.x, to.z)))), -0.4f, 1.2f));
+            for (int b : {int(UpperArmR), int(ForeArmR)}) {
+                const float k = p.pointing * p.pointing * (3.0f - 2.0f * p.pointing);
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], arm.local[size_t(b)], k);
+            }
+        }
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
@@ -2632,6 +2744,8 @@ void PedestrianSystem::afterPhysics()
         }
         if (p.active && p.active->mode() == Mode::Balancing)
             continue; // still fighting for their balance
+        if (m_time < p.outColdUntil && !p.wounds.hurt())
+            continue; // fainted
         const bool dead = p.active && p.active->dead();
         const bool settled = p.active ? (p.active->readyToGetUp() || (dead && p.stillTime > 1.0f) ||
                                          (p.stillTime > 1.0f && p.stateTime > 6.0f) || p.stateTime > 12.0f)

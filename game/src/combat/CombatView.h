@@ -42,6 +42,7 @@ public:
     // The renderer's bone palette: range dummies are bent on the GPU (CPU skinning when null).
     std::vector<glm::vec4>* bonePalette = nullptr;
     ~CombatView();
+    bool quiet = false; // the time travel game: empty hands need no label
 
     // Bakes the HUD font into the renderer's overlay image (once).
     void loadHud(redline::Renderer& renderer);
@@ -79,6 +80,9 @@ public:
     // column of water about 8-10 m straight up out of the stub, breaking up
     // into drops that rain back over a few metres round it. Call each frame.
     void hydrantGeyser(const glm::vec3& stub, float dt);
+    // A surcharged sewer pushing up out of a manhole (storm floods): a boiling dome of
+    // brown water, strength 0..1 (a bulge .. a fountain over a metre high).
+    void manholeSurge(const glm::vec3& hole, float strength, float dt);
     // Summer S10: a hydrant people have opened. Wide open, its 2.5-inch side
     // outlet throws a thick jet out over the street (`out`, flat); with a
     // water department spray cap, a fine fan of drops arching a few metres.

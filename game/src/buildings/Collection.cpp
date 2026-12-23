@@ -172,7 +172,7 @@ int catalogueIndex(const std::string& slug)
 {
     const auto& cat = carCatalogue();
     for (size_t i = 0; i < cat.size(); ++i)
-        if (slugOf(cat[i]) == slug)
+        if (slugOf(cat[i]) == slug && !cat[i].hidden)
             return int(i);
     return -1;
 }
@@ -258,6 +258,8 @@ int CollectionSystem::nearBay(const glm::vec3& p) const
 {
     int best = -1;
     float bestD = 4.5f;
+    if (!marinaPlacement(m_world))
+        return best;
     for (size_t i = 0; i < m_bays.size(); ++i) {
         if (std::abs(p.y - m_bays[i].y) > 2.4f)
             continue;

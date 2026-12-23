@@ -7,6 +7,7 @@
 #include "../ShyTown.h"
 #include "../Streets.h"
 #include "../map/MapPlaces.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1092,7 +1093,7 @@ bool CityServices::sendParkingAide(const World& w, PedestrianSystem& people, glm
 
 void CityServices::ticket(const World& w, const Car& car, bool playerCar, const char* why, int amount)
 {
-    (void)w;
+    amount = era::price(amount, w.settings().year);
     m_tickets[car.id] = m_day;
     ++m_ticketsWritten;
     if (playerCar) {
@@ -1356,7 +1357,7 @@ void CityServices::stepImpound(const World& w, const CityInput& in, CarSystem& c
             return;
         }
         const ImpoundedCar& ic = m_impounded[pick];
-        const int fee = kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed);
+        const int fee = era::price(kTowFee + kStoragePerDay * std::max(0, m_day - ic.dayTowed), w.settings().year);
         const CarDesign& d = carCatalogue()[size_t(ic.model)];
         m_prompt = "E: pay $" + std::to_string(fee) + " and get your " + d.make + " " + d.model + " back";
         if (in.cash < fee)
@@ -1421,7 +1422,7 @@ void CityServices::checkPlayerCar(const World& w, const CityInput& in, TrafficSy
             m_impounded.push_back({rem.model, rem.paint, rem.damage, lot, m_day});
             CityEvent t;
             t.kind = CityEvent::Kind::Ticket;
-            t.amount = remSwept ? kStreetCleaningTicket : kSnowBanTicket;
+            t.amount = era::price(remSwept ? kStreetCleaningTicket : kSnowBanTicket, w.settings().year);
             t.position = rem.position;
             t.text = std::string("Parking ticket: ") +
                      (remSwept ? "street cleaning" : remBan == SnowBan::Overnight ? "winter overnight parking ban" : "2-inch snow route ban") +

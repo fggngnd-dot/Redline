@@ -120,7 +120,11 @@ def compare(name, base, cur, fail_on_cpu=False):
             v = "ok"
         change = f"{(r - 1) * 100:+.0f}%" if b > 0 else "new"
         rows.append((f"cpu: {sec}", f"{b:.2f} ms", f"{c:.2f} ms", change, verdict(v)))
-    bt, ct = sum(bs.values()), sum(cs.values())
+    # Laps inside other sections ("dl: ..." in the draw list, "sim: ..." in
+    # the simulation) are shown above but not added again into the total.
+    def top(sections):
+        return sum(v for k, v in sections.items() if not k.startswith(("dl: ", "sim: ")))
+    bt, ct = top(bs), top(cs)
     if bt > 0:
         r = ct / bt
         v = ("FAIL" if fail_on_cpu else "warn") if r > CPU_TOTAL_FAIL and ct - bt > CPU_FAIL_MS else "warn" if r > CPU_TOTAL_WARN and ct - bt > CPU_WARN_MS else "ok"

@@ -92,6 +92,11 @@ add_library(RedlineGame STATIC
     src/Props.h
     src/Random.h
     src/GroundMeshes.cpp
+    src/PeriodStreets.cpp
+    src/PeriodHarbour.cpp
+    src/PeriodHarbour.h
+    src/PeriodTraffic.cpp
+    src/PeriodTraffic.h
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp
@@ -122,6 +127,8 @@ add_library(RedlineGame STATIC
     src/buildings/TowerDraw.h
     src/Landmarks.h
     src/ShyTown.cpp
+    src/springfield/Calendar.cpp
+    src/springfield/Calendar.h
     src/springfield/Houses.cpp
     src/springfield/ShopSigns.cpp
     src/springfield/Square.cpp
@@ -175,6 +182,7 @@ add_library(RedlineGame STATIC
     src/memory/Ties.cpp
     src/memory/Ties.h
     src/memory/Revenge.cpp
+    src/memory/Feuds.cpp
     src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
@@ -234,6 +242,16 @@ add_library(RedlineGame STATIC
     src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
+    src/weather/Felled.cpp
+    src/weather/StormDamage.cpp
+    src/weather/StormDamageSim.cpp
+    src/weather/Floods.cpp
+    src/weather/FloodSim.cpp
+    src/weather/FloodView.cpp
+    src/weather/StormDamageView.cpp
+    src/weather/Tornadoes.cpp
+    src/weather/Lightning.cpp
+    src/weather/Hail.cpp
     src/weather/WeatherSystem.h
     src/water/BoatDeck.cpp
     src/MeshPack.cpp
@@ -481,6 +499,8 @@ add_library(RedlineGame STATIC
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
     # The minimap and the full-screen map
+    src/map/MapFog.cpp
+    src/map/MapFog.h
     src/map/MapGeometry.cpp
     src/map/MapGeometry.h
     src/map/MapPainter.cpp
@@ -490,6 +510,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/map/MapScreen.cpp
+    src/map/MapStyle.h
     src/roads/LandRouter.cpp
     src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
@@ -514,6 +536,8 @@ add_library(RedlineGame STATIC
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
     src/ui/FrontEnd.cpp
+    src/ui/LoadingScreen.cpp
+    src/ui/LoadingScreen.h
     src/ui/FrontEnd.h
     src/ui/Logo.cpp
     src/ui/Logo.h
@@ -651,10 +675,16 @@ add_library(RedlineGame STATIC
     src/stealth/StealthView.cpp
     src/stealth/StealthView.h
     # The time travel game: dates, speed and fuel; the dash, the coils, looking for fuel
+    src/timetravel/Era.cpp
+    src/timetravel/Era.h
     src/timetravel/HoverDrive.cpp
     src/timetravel/HoverDrive.h
+    src/timetravel/Purse.cpp
+    src/timetravel/Purse.h
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
+    src/timetravel/TimeCarEgg.cpp
+    src/timetravel/TimeCarEgg.h
     src/timetravel/TimeCircuits.cpp
     src/timetravel/PeriodClothes.cpp
     src/timetravel/TimePanel.cpp
@@ -662,6 +692,15 @@ add_library(RedlineGame STATIC
     src/timetravel/TimeCircuits.h
     src/timetravel/TimeTravelGame.cpp
     src/timetravel/TimeTravelGame.h
+    # What he changed, kept from year to year: the record, what it does to the square, the paper that reports it
+    src/springfield/Changes.h
+    src/timetravel/Newspaper.cpp
+    src/timetravel/Newspaper.h
+    src/timetravel/NewsStories.cpp
+    src/timetravel/TownDeeds.cpp
+    src/timetravel/TownDeeds.h
+    src/timetravel/TownRecord.cpp
+    src/timetravel/TownRecord.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

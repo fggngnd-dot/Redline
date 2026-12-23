@@ -25,6 +25,7 @@ matches the game.
 | **K** | On foot | The nearest person collapses (an ambulance comes): a test key |
 | **U** | In a car | Tap: the next radio station. Hold: the vehicle menu, with every station on its Radio page |
 | **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
+| **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
 | **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
 
 ## Function keys (testing)

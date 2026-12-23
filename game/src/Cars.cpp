@@ -1,10 +1,13 @@
 #include "Cars.h"
+#include "PeriodTraffic.h"
 #include "Random.h"
+#include "springfield/Square.h"
 #include "vehicles/softbody/CrashSystem.h"
 
 #include <redline/Log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -60,7 +63,17 @@ int pickModel(Random& rng)
 namespace {
 ParkingFilter g_parkingFilter = nullptr;
 const void* g_parkingContext = nullptr;
+bool g_parkedShown = true;
 } // namespace
+
+void setParkedCarsShown(bool shown) { g_parkedShown = shown; }
+static std::atomic<float> g_clearX{0.0f}, g_clearZ{0.0f}, g_clearRadius{0.0f};
+void keepKerbClear(const glm::vec3& at, float radius)
+{
+    g_clearX = at.x;
+    g_clearZ = at.z;
+    g_clearRadius = radius;
+}
 
 void setParkingFilter(ParkingFilter filter, const void* context)
 {
@@ -68,7 +81,27 @@ void setParkingFilter(ParkingFilter filter, const void* context)
     g_parkingContext = context;
 }
 
+namespace {
+void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out, bool any);
+} // namespace
+
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
+{
+    const WorldSettings& s = world.settings();
+    // Nobody in town owned a motor car before about 1900: the kerbs stay clear. Old Shy Town's kerbs
+    // have their own period cars (PeriodTraffic.h).
+    if (!g_parkedShown || (s.year > 0 && s.year < 1900) || periodStreetLife(world))
+        return;
+    kerbSlots(world, bx, bz, out, false);
+}
+
+void kerbSlotsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
+{
+    kerbSlots(world, bx, bz, out, true);
+}
+
+namespace {
+void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out, bool any)
 {
     const WorldSettings& s = world.settings();
     const float rw = world.roadWidth(), pitch = world.pitch();
@@ -127,7 +160,9 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                     slot.faceBz = bz;
                     slot.faceSide = c > 0.0f ? 2 : 3;
                 }
-                if (g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
+                if (const float r = g_clearRadius; !any && r > 0.0f && glm::length(glm::vec2(slot.position.x - g_clearX, slot.position.z - g_clearZ)) < r)
+                    continue;
+                if (!any && g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);
             }
@@ -136,7 +171,42 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
         road(true, 0);
     if (world.roadAlongZ(bx, bz))
         road(false, 1);
+    // Where a landmark of Springfield's square was knocked down, the lot that took its place, about two thirds full.
+    if (!world.springfield() || !springfield::onSquare(bx, bz))
+        return;
+    const BlockPlan plan = world.planBlock(bx, bz);
+    for (const Lot& lot : plan.lots) {
+        if (!lot.utility)
+            continue;
+        const bool alongX = lot.x1 - lot.x0 >= lot.z1 - lot.z0; // the stalls as WorldMeshes paints them
+        const float u0 = (alongX ? lot.x0 : lot.z0) + 1.0f, u1 = (alongX ? lot.x1 : lot.z1) - 1.0f;
+        const float v0 = (alongX ? lot.z0 : lot.x0) + 0.6f, v1 = (alongX ? lot.z1 : lot.x1) - 0.6f;
+        const bool boothHigh = lot.facing == (alongX ? 3 : 1); // the attendant's booth is at the square's end
+        Random rng(hashOf(lot.seed, 0xCA2));
+        int index = 0;
+        for (float u = u0; u + 2.7f < u1; u += 2.7f)
+            for (int row = 0; row < 2; ++row, ++index) {
+                const bool taken = rng.chance(0.64f), noseIn = rng.chance(0.8f);
+                const float off = rng.range(-0.15f, 0.15f), deep = rng.range(-0.25f, 0.25f), turn = rng.range(-0.035f, 0.035f), pick = rng.unit();
+                const uint32_t paint = rng.next();
+                if (!taken || v1 - v0 <= 11.5f + 5.5f * float(row) || (row == 0 && (boothHigh ? u + 2.7f > u1 - 4.4f : index < 4)))
+                    continue;
+                ParkedSlot slot;
+                slot.id = hashOf(lot.seed, 79, index) | 1u;
+                const float across = (row == 0 ? v0 + 2.75f : v1 - 2.75f) + deep, along = u + 1.4f + off;
+                slot.position = alongX ? glm::vec3(along, s.kerbHeight, across) : glm::vec3(across, s.kerbHeight, along);
+                const bool low = (row == 0) == noseIn; // nose toward the low side
+                slot.yaw = (alongX ? (low ? kPi : 0.0f) : (low ? -kPi * 0.5f : kPi * 0.5f)) + turn;
+                slot.model = periodCarModel(s.year, pick);
+                slot.paint = paint;
+                slot.faceBx = bx;
+                slot.faceBz = bz;
+                if (slot.model >= 0)
+                    out.push_back(slot);
+            }
+    }
 }
+} // namespace
 
 redline::physics::HumanoidPose seatedPose()
 {

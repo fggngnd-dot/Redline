@@ -566,6 +566,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("DETAIL"));
         items.push_back(custom(choice("Texture quality", "Size of surface textures (Low 512, Medium 1024, High 2048 pixels). Changing it rebuilds them: a few seconds.", &s.textureQuality, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("World detail", "How far buildings keep every window frame and ledge modelled: Low 100 m, Medium 130 m, High 160 m, Ultra 220 m. Further out the windows are painted on (much faster).", &s.worldDetail, {"Low", "Medium", "High", "Ultra"})));
+        items.push_back(custom(choice("Clouds", "The 3D clouds you can fly through. Low is quickest (coarser edges, a little grain), Medium is the usual look, High is smoothest with extra wisps; on an 8 GB card Medium is the safe choice.", &s.clouds, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
         items.push_back(custom(toggle("Ray-traced shading (experimental)", "Ambient occlusion from real rays against the world nearby: correct shade under cars and in doorways, even for things off screen. Direct3D 12 with a ray tracing card (RTX, RX 6000 or newer) only; costs frame rate.", &s.rayTracing)));
@@ -687,6 +688,9 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("SCREEN"));
         items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
         items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
+        items.push_back(withReset(toggle("Map fog", "The pause map keeps land you haven't been near yet under a dark fog. Off: the whole state from the start.", &s.mapFog), true));
+        items.push_back(withReset(choice("Map colours", "The pause map's look: a bright street map, a paler one, or deep violet for night owls.", &s.mapColours, {"Day", "Pale", "Night"}), 0));
+        items.push_back(withReset(toggle("Open map in 3D", "The pause map opens tilted, with every building standing at its real height. V switches it on the map.", &s.map3dOpen), false));
         {
             int units = s.units == Units::Metric ? 0 : 1;
             MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});
@@ -773,9 +777,11 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
         m_frozenTime = introTime;
         m_stingPlayed = true;
     } else if (menu == "title") {
+        m_inGame = false; // (--skip-menu put us in the game: the backdrop is the title montage)
         go(Screen::Title);
         m_time = 2.0f;
     } else if (menu == "main") {
+        m_inGame = false;
         go(Screen::MainMenu);
         m_mainSel = size_t(std::clamp(1 + row, 0, int(m_mainEntries.size()) - 1));
     } else if (menu == "settings") {

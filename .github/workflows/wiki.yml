@@ -1,7 +1,8 @@
 # Builds Redline's GitHub wiki (https://github.com/fggngnd-dot/redline/wiki)
 # from docs/wiki/ and the code (tools/wiki/build_wiki.py) and pushes it.
 # Runs on every push to main, every six hours (so the work-in-progress page
-# follows the open pull requests), and by hand. Edits made on the wiki
+# follows the open pull requests and the vehicle catalogue picks up new
+# vehicles), and by hand. Edits made on the wiki
 # website are overwritten: edit docs/wiki/ instead (docs/wiki/README.md).
 name: Wiki
 
@@ -29,6 +30,9 @@ jobs:
       - name: Build the wiki pages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read access to the private vehicle repository, for the vehicle
+          # catalogue: only pictures and facts are copied out (build_wiki.py).
+          VEHICLES_TOKEN: ${{ secrets.REDLINE_PACKS_TOKEN }}
         run: python3 tools/wiki/build_wiki.py "$RUNNER_TEMP/wiki-new"
 
       - name: Push them to the wiki

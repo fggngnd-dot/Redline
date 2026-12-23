@@ -80,6 +80,9 @@ const FixtureInfo& fixtureInfo(Fixture f)
         put(Fixture::Incandescent60W, "60 W incandescent bulb", 800.0f, bb(2700.0f), 2700.0f, 60.0f);
         put(Fixture::FluorescentT8, "4 ft T8 fluorescent, cool white", 2600.0f, {0.373f, 0.385f}, 4100.0f, 32.0f);
         put(Fixture::IncandescentPostTop, "4,000 lm incandescent in an opal globe", 3200.0f, bb(2800.0f), 2800.0f, 250.0f);
+        // A flat-flame (batwing) coal-gas burner gave about 16 candlepower (~200 lm) at
+        // ~1,900 K; the lantern's glass and its soot keep ~80% of it. No watts: it burns gas.
+        put(Fixture::GasFlatFlame, "1870s coal-gas flat flame in a lantern", 160.0f, bb(1900.0f), 1900.0f, 0.0f);
         return t;
     }();
     return kTable[size_t(std::clamp(int(f), 0, int(Fixture::Count) - 1))];

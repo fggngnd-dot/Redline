@@ -19,6 +19,7 @@ struct Brand {
     uint32_t bg, fg; // 0xRRGGBB, sRGB
     Face face; // used only when SignFont.h picks no single sign font
     uint32_t stripe = 0; // optional coloured band along the bottom
+    int from = 0, until = 0; // a past year's shop: hangs in years [from, until) only (0: today's streets)
 };
 
 // Parodies only: the names and colours nod at the real brands, the
@@ -158,12 +159,92 @@ const Brand kBrands[] = {
     {"J. C. PENNILESS", SignKind::Landmark, 0x15151A, 0xF4C84A, Face::Bold},
     {"DIXIE FROCK SHOP", SignKind::Landmark, 0x661A33, 0xF7E7EA, Face::Script},
     {"WEAVER SHOE CO.", SignKind::Landmark, 0x1A294D, 0xF4F1E8, Face::Bold},
+    {"PARKING BY THE HOUR", SignKind::Landmark, 0xF2C230, 0x141414, Face::Wide}, // where a landmark was (springfield/Square.cpp)
+    {"FREE RED OAK SEEDLINGS", SignKind::Landmark, 0xE8DFC4, 0x1E3A22, Face::Serif}, // on the state nursery's crate (timetravel/TownDeeds.cpp)
     {"TREAD-OVER BOOT SHOP", SignKind::Landmark, 0x14291A, 0xE9D9A6, Face::Serif},
     {"LEVI-WOLFE CLOTHING", SignKind::Landmark, 0x1F1A14, 0xEADFC4, Face::Serif},
     {"J. J. NEWBURIED CO.", SignKind::Landmark, 0x9C1512, 0xF8D25A, Face::Bold},
     {"F. W. WOOLYWORTH CO.", SignKind::Landmark, 0xA31612, 0xF6CF5B, Face::Wide},
     {"NOTIONAL SHIRT SHOPS", SignKind::Landmark, 0x1A336B, 0xFFFFFF, Face::Wide},
     {"NO QUESTIONS ASKED", SignKind::Landmark, 0x2B2B2B, 0xC9C2B0, Face::Tall},
+
+    // Shy Town in the 1920s (from 1885 to the 1950s, the time car): independent shops under
+    // painted boards and gilt lettering on black, the trade and the owner's
+    // name (made-up people); chain stores were few. Food keeps its puns.
+    {"Halloran's Drug Store", SignKind::Store, 0x111111, 0xD9B45A, Face::Serif, 0, 1885, 1960},
+    {"KOWALCZYK GROCERY", SignKind::Store, 0x1F3A2A, 0xF0E6CC, Face::Tall, 0, 1885, 1960},
+    {"Lindqvist Delicatessen", SignKind::Store, 0xEDE3C8, 0x5A1A14, Face::Script, 0, 1885, 1960},
+    {"DOLAN & SONS HARDWARE", SignKind::Store, 0x5A1A14, 0xF0E6CC, Face::Wide, 0, 1885, 1960},
+    {"5 AND 10 CENT STORE", SignKind::Store, 0x8C1C13, 0xE8C766, Face::Tall, 0, 1885, 1960},
+    {"CIGARS - TOBACCO", SignKind::Store, 0x111111, 0xE8DCC0, Face::Tall, 0, 1885, 1960},
+    {"Vitale Bros. Fruit", SignKind::Store, 0x2B4A2E, 0xF3E9CF, Face::Serif, 0, 1885, 1960},
+    {"LUNCH ROOM", SignKind::Food, 0xF0E6CC, 0x111111, Face::Tall, 0x8C1C13, 1885, 1960},
+    {"Papadakis Candies & Ice Cream", SignKind::Food, 0x2F1B12, 0xF3D9A4, Face::Script, 0, 1885, 1960},
+    {"KELLY'S CHOP HOUSE", SignKind::Food, 0x111111, 0xD9B45A, Face::Wide, 0, 1885, 1960},
+    {"SODA FOUNTAIN", SignKind::Food, 0xF2F2EA, 0x1C4E80, Face::Tall, 0x8C1C13, 1885, 1960},
+    {"Moe's Oysters & Chowder", SignKind::Food, 0x16324F, 0xF0E6CC, Face::Serif, 0, 1885, 1960},
+    {"Weiss Haberdashery", SignKind::Clothing, 0x111111, 0xD9B45A, Face::Script, 0, 1885, 1960},
+    {"MILLINERY - HATS", SignKind::Clothing, 0x4A2B3A, 0xF0E6CC, Face::Wide, 0, 1885, 1960},
+    {"Rosen Fine Furs", SignKind::Clothing, 0x1A1A1A, 0xEDE3C8, Face::Serif, 0, 1885, 1960},
+    {"SHOES SHINED - REPAIRED", SignKind::Clothing, 0xF0E6CC, 0x3B2416, Face::Tall, 0, 1885, 1960},
+    {"BARBER SHOP", SignKind::Street, 0xF2F2EA, 0x8C1C13, Face::Tall, 0x1C4E80, 1885, 1960},
+    {"LOANS - PAWNBROKER", SignKind::Street, 0x111111, 0xD9B45A, Face::Tall, 0, 1885, 1960},
+    {"TELEGRAPH OFFICE", SignKind::Street, 0xE8C766, 0x111111, Face::Wide, 0, 1885, 1960},
+    {"BILLIARDS - BOWLING", SignKind::Street, 0x1F3A2A, 0xF0E6CC, Face::Wide, 0, 1885, 1960},
+    {"ROOMS BY THE WEEK", SignKind::Street, 0xEDE3C8, 0x3B2416, Face::Tall, 0, 1885, 1960},
+    {"Brannigan Savings Bank", SignKind::Street, 0x1E2530, 0xD9C58A, Face::Serif, 0, 1885, 1960},
+    {"DANCING NIGHTLY", SignKind::Street, 0x1A1410, 0xE7C77B, Face::Tall, 0, 1885, 1960},
+    {"GARAGE - GASOLINE - OIL", SignKind::Street, 0xF0E6CC, 0x8C1C13, Face::Tall, 0, 1885, 1960},
+    {"Novak Undertaking Parlor", SignKind::Street, 0x111111, 0xBFBFBF, Face::Serif, 0, 1885, 1960},
+    // Shy Town in the gaslight years (before 1885), October 1871: lettered boards, black on cream, signwriters' serifs.
+    {"DRY GOODS", SignKind::Store, 0xEDE3C8, 0x111111, Face::Serif, 0, 1, 1885},
+    {"GROCERIES & PROVISIONS", SignKind::Store, 0xEDE3C8, 0x111111, Face::Tall, 0, 1, 1885},
+    {"HARDWARE & STOVES", SignKind::Store, 0x111111, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"O'Rourke - Druggist", SignKind::Store, 0xEDE3C8, 0x2B1A12, Face::Serif, 0, 1, 1885},
+    {"OYSTER SALOON", SignKind::Food, 0x2B1A12, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"Bakery - Muller", SignKind::Food, 0xEDE3C8, 0x5A1A14, Face::Serif, 0, 1, 1885},
+    {"LAGER BEER HALL", SignKind::Food, 0x1F3A2A, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"TAILOR", SignKind::Clothing, 0xEDE3C8, 0x111111, Face::Serif, 0, 1, 1885},
+    {"BOOTS & SHOES", SignKind::Clothing, 0x111111, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"LIVERY & FEED STABLE", SignKind::Street, 0xEDE3C8, 0x5A1A14, Face::Tall, 0, 1, 1885},
+    {"HARNESS MAKER", SignKind::Street, 0x111111, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"PHOTOGRAPH GALLERY", SignKind::Street, 0xEDE3C8, 0x111111, Face::Tall, 0, 1, 1885},
+    {"SALOON", SignKind::Street, 0x5A1A14, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"LUMBER & SHINGLES", SignKind::Street, 0xEDE3C8, 0x2B1A12, Face::Tall, 0, 1, 1885},
+    // More of the business blocks' trades, painted across the fronts and on the roof boards (Lake and Clark
+    // Streets' stereographs, 1860s): wholesale houses, merchants' names, a dozen trades to a block.
+    {"WHOLESALE DRY GOODS", SignKind::Store, 0x111111, 0xEDE3C8, Face::Wide, 0, 1, 1885},
+    {"Hartigan & Co. Crockery", SignKind::Store, 0xEDE3C8, 0x16324F, Face::Serif, 0, 1, 1885},
+    {"CARPETS & OIL CLOTHS", SignKind::Store, 0x5A1A14, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"Brandt Bros. Jewelers", SignKind::Store, 0x111111, 0xD9B45A, Face::Serif, 0, 1, 1885},
+    {"BOOKS & STATIONERY", SignKind::Store, 0xEDE3C8, 0x111111, Face::Tall, 0, 1, 1885},
+    {"Kessler Pianos & Organs", SignKind::Store, 0x1F3A2A, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"GUNS & SPORTING GOODS", SignKind::Store, 0xEDE3C8, 0x5A1A14, Face::Wide, 0, 1, 1885},
+    {"Fenwick & Ames Wholesale Grocers", SignKind::Store, 0x111111, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"CHINA, GLASS & QUEENSWARE", SignKind::Store, 0xEDE3C8, 0x2B1A12, Face::Tall, 0, 1, 1885},
+    {"TRUNKS & VALISES", SignKind::Store, 0x2B1A12, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"WALL PAPER & WINDOW SHADES", SignKind::Store, 0xEDE3C8, 0x1F3A2A, Face::Tall, 0, 1, 1885},
+    {"COFFEE & SPICE MILLS", SignKind::Food, 0x5A1A14, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"Schaefer's Restaurant", SignKind::Food, 0xEDE3C8, 0x111111, Face::Serif, 0, 1, 1885},
+    {"CONFECTIONERY", SignKind::Food, 0xEDE3C8, 0x5A1A14, Face::Serif, 0, 1, 1885},
+    {"WINES & LIQUORS", SignKind::Food, 0x111111, 0xD9B45A, Face::Tall, 0, 1, 1885},
+    {"HATS, CAPS & FURS", SignKind::Clothing, 0xEDE3C8, 0x111111, Face::Wide, 0, 1, 1885},
+    {"Gallagher Clothier", SignKind::Clothing, 0x16324F, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"MILLINERY & STRAW GOODS", SignKind::Clothing, 0xEDE3C8, 0x5A1A14, Face::Tall, 0, 1, 1885},
+    {"GENTS' FURNISHING GOODS", SignKind::Clothing, 0x111111, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"Lowe & Dunn Boots", SignKind::Clothing, 0xEDE3C8, 0x2B1A12, Face::Serif, 0, 1, 1885},
+    {"COMMISSION MERCHANTS", SignKind::Street, 0xEDE3C8, 0x111111, Face::Wide, 0, 1, 1885},
+    {"Thayer & Webb Bankers", SignKind::Street, 0x111111, 0xD9B45A, Face::Serif, 0, 1, 1885},
+    {"FIRE & MARINE INSURANCE", SignKind::Street, 0xEDE3C8, 0x16324F, Face::Tall, 0, 1, 1885},
+    {"STEAM PRINTING HOUSE", SignKind::Street, 0x111111, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"J. Doyle Attorney at Law", SignKind::Street, 0xEDE3C8, 0x111111, Face::Serif, 0, 1, 1885},
+    {"BILLIARD HALL", SignKind::Street, 0x1F3A2A, 0xEDE3C8, Face::Wide, 0, 1, 1885},
+    {"MARSH HOUSE HOTEL", SignKind::Street, 0xEDE3C8, 0x5A1A14, Face::Wide, 0, 1, 1885},
+    {"DENTAL ROOMS", SignKind::Street, 0x111111, 0xEDE3C8, Face::Tall, 0, 1, 1885},
+    {"SEWING MACHINES", SignKind::Street, 0xEDE3C8, 0x2B1A12, Face::Tall, 0, 1, 1885},
+    {"Pruitt Wagon Works", SignKind::Street, 0x5A1A14, 0xEDE3C8, Face::Serif, 0, 1, 1885},
+    {"TELEGRAPH & EXPRESS", SignKind::Street, 0xEDE3C8, 0x111111, Face::Wide, 0, 1, 1885},
+    {"REAL ESTATE & LOANS", SignKind::Street, 0x16324F, 0xEDE3C8, Face::Tall, 0, 1, 1885},
 };
 constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
 
@@ -277,16 +358,44 @@ void registerSigns(redline::TextureLibrary& library)
     for (auto& v : g_byKind)
         v.clear();
     for (int i = 0; i < kBrandCount; ++i)
-        g_byKind[size_t(allBrands()[i].kind)].push_back(i);
+        if (allBrands()[i].from == 0) // a past year's shops hang only in their years (signFor)
+            g_byKind[size_t(allBrands()[i].kind)].push_back(i);
 }
 
-const SignRef& signFor(SignKind kind, uint64_t seed)
+namespace {
+// A past year's own brand for this kind of shop (an index into kBrands), or -1.
+int periodBrand(SignKind kind, uint64_t seed, int year)
+{
+    if (year == 0)
+        return -1;
+    int n = 0;
+    for (int i = 0; i < kFixedBrands; ++i)
+        n += kBrands[i].kind == kind && kBrands[i].from != 0 && year >= kBrands[i].from && year < kBrands[i].until;
+    if (n == 0)
+        return -1;
+    int pick = int(seed % uint64_t(n));
+    for (int i = 0; i < kFixedBrands; ++i)
+        if (kBrands[i].kind == kind && kBrands[i].from != 0 && year >= kBrands[i].from && year < kBrands[i].until && pick-- == 0)
+            return i;
+    return -1;
+}
+} // namespace
+
+const SignRef& signFor(SignKind kind, uint64_t seed, int year)
 {
     static const SignRef none;
+    if (const int i = periodBrand(kind, seed, year); i >= 0) // a past year: its own shops
+        return size_t(i) < g_signs.size() ? g_signs[size_t(i)] : none;
     const auto& list = g_byKind[size_t(kind)];
     if (list.empty())
         return none;
     return g_signs[size_t(list[size_t(seed % list.size())])];
+}
+
+const char* periodShopName(SignKind kind, uint64_t seed, int year)
+{
+    const int i = periodBrand(kind, seed, year);
+    return i >= 0 ? kBrands[i].name : nullptr;
 }
 
 const SignRef* signNamed(const std::string& name)

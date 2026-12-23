@@ -12,6 +12,7 @@
 #include "Island.h"
 #include "ShyTown.h"
 #include "places/PlaceCatalog.h"
+#include "springfield/Changes.h"
 
 #include <atomic>
 #include <cmath>
@@ -41,13 +42,14 @@ class Map;
 enum class Town : uint8_t { ShyTown, Springfield };
 
 struct WorldSettings {
-    static WorldSettings springfield(uint64_t seed, int year); // its own size of block and map
-    // Tells apart worlds that caches keep things for: the map, the seed and the year.
-    std::pair<uint64_t, int> key() const { return {seed, year + int(town) * 100000}; }
+    static WorldSettings springfield(uint64_t seed, int year, const springfield::Changes& changed = {}); // its own size of block and map
+    // Tells apart worlds that caches keep things for: the map, the seed, the year and what was changed.
+    std::pair<uint64_t, int> key() const { return {seed ^ changed.mark(), year + int(town) * 100000}; }
 
     uint64_t seed = 1987;
     Town town = Town::ShyTown;
     int year = 0;              // 0 = today. An earlier year leaves out what wasn't built yet (time travel)
+    springfield::Changes changed; // Springfield: what the player did to it in earlier years
     int chunksPerSide = 128;   // 128 chunks x 156 m = 20 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
     float blockSize = 64.0f;   // metres, kerb to kerb
@@ -116,7 +118,9 @@ struct Lot {
     bool garageInside = false; // in the front of the house
     bool driveRight = false;   // its drive is on the right, seen from the street
     Front front = Front::None; // one of the square's own buildings
+    bool springfield = false;  // in Springfield (its own shops of the year)
     uint8_t open = 0;          // sides on the square, besides those on the block's edge (bit = as facing)
+    springfield::BootShop bootShop = springfield::BootShop::AsBuilt; // Front::WalkOver: what became of it
 };
 
 // A detached garage in a back yard, at the end of its drive.

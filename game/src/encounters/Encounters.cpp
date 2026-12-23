@@ -18,6 +18,7 @@
 #include "fight/FightSystem.h"
 #include "memory/Memory.h"
 #include "services/Services.h"
+#include "timetravel/Era.h"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -187,8 +188,9 @@ void EncounterSystem::say(Simulation& sim, Encounter& e, uint32_t who, const cha
         return;
     Spoken s;
     s.who = who;
-    s.text = l->text;
-    s.slot = slotId(e.kind, cueName, number);
+    s.text = era::said(l->text, sim.today / 10000);
+    if (s.text == l->text)
+        s.slot = slotId(e.kind, cueName, number); // (the recording is of today's words)
     s.time = m_now;
     s.shout = shout;
     s.position = e.at;
@@ -1311,13 +1313,14 @@ void EncounterSystem::stepBreakdown(Simulation& sim, Encounter& e, const Encount
                 e.held = 0.0f;
             }
         } else if (in.onFoot && dist < 2.4f) {
-            setPrompt("", "Take their phone");
+            const bool phone = era::mobileCalls(sim.today / 10000);
+            setPrompt("", phone ? "Take their phone" : "Take their billfold");
             if (m_holdProgress >= 1.0f && !m_holdUsed) {
                 m_holdUsed = true;
                 Random rng(mixHash(m_seed, e.id * 7u));
                 say(sim, e, d->id, "driver", "robbed", true);
-                teoCrime(sim, e, d->position, "a man stole a stranded driver's phone");
-                finish(sim, e, Outcome::Exploited, "Took their phone", 60 + 10 * rng.range(0, 8));
+                teoCrime(sim, e, d->position, phone ? "a man stole a stranded driver's phone" : "a man robbed a stranded driver");
+                finish(sim, e, Outcome::Exploited, phone ? "Took their phone" : "Took their billfold", 60 + 10 * rng.range(0, 8));
                 return;
             }
         }

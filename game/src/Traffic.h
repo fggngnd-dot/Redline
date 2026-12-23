@@ -101,6 +101,8 @@ struct TrafficAgent {
     float speedFactor = 1.0f;     // how close to the limit they drive
     float gap = 2.2f;             // metres they leave to the car ahead when stopped
     float distraction = 0.0f;     // > 0: looking at their phone (not watching the car ahead)
+    float gawkFor = 0.0f;         // seconds left staring at something (TrafficSystem::spectacle)
+    uint32_t gawkedAt = 0;        // ... which one: nobody stops twice for the same thing
     float stoppedAt = 0.0f;       // seconds stopped at the stop line (all-way stops)
     float blockedTime = 0.0f;     // seconds held up by someone who isn't moving
     float wedgedTime = 0.0f;      // an emergency vehicle not moving with nothing in its way (stuck after a crash)
@@ -202,6 +204,17 @@ public:
     // drivers slow down and brake gently on a slippery road. Empty: always dry.
     std::function<float(glm::vec2)> gripAt;
 
+    // Something nobody drives past: a car in the air. Those near it slow to a crawl or stop dead
+    // and stare, then drive on. Set again every step it's there (id 0: nothing).
+    struct Spectacle {
+        uint32_t id = 0;
+        glm::vec3 at{0.0f};
+        float radius = 0.0f;
+        bool alarming = false; // before anyone had seen such a thing: most stop
+    };
+    Spectacle spectacle;
+    int gawkers() const { return m_gawkers; } // drivers who have stopped or slowed for one so far
+
     // How many cars there should be around a point at most (scaled by how busy the streets are).
     int maxCars = 110;
     float ghostRange = 400.0f;    // ghosts further than this from the player are removed
@@ -229,6 +242,7 @@ private:
     std::vector<TrafficObstacle> m_obstacles;
     std::vector<HornEvent> m_horns;
     TrafficStats m_stats;
+    int m_gawkers = 0;
     uint32_t m_nextId = 1;
     uint32_t m_rng = 12345;
     bool m_started = false;

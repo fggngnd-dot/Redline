@@ -36,7 +36,7 @@ From a terminal instead ("Developer PowerShell for VS", in the `Redline` folder)
 
 ```
 cmake --preset x64-release
-cmake --build out/build/x64-release
+cmake --build out/build/x64-release      # or: cmake --build --preset x64-release
 out\build\x64-release\bin\RedlineSandbox.exe
 ```
 

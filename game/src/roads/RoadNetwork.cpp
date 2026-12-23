@@ -1,3 +1,4 @@
+#include "ShyTown.h"
 #include "RoadNetwork.h"
 #include "../springfield/Springfield.h"
 #include "LandRouter.h"
@@ -261,7 +262,21 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
                 spec.metres.push_back(world.settlements().front().centre + p);
             m_plan.push_back(std::move(spec));
         }
-    for (const RouteSpec& spec : world.springfield() ? m_plan : plan())
+    // Shy Town in a past year has only the roads built by then (ShyTown.h).
+    const int year = world.settings().year;
+    auto builtBy = [year](RouteKind k) {
+        switch (k) {
+        case RouteKind::Expressway: return shytown::expresswaysIn(year);
+        case RouteKind::Tollway: return shytown::tollwaysIn(year);
+        case RouteKind::Parkway: return shytown::parkwayIn(year);
+        default: return shytown::highwaysIn(year);
+        }
+    };
+    if (!world.springfield())
+        m_plan = plan();
+    if (!world.springfield() && year != 0)
+        m_plan.erase(std::remove_if(m_plan.begin(), m_plan.end(), [&](const RouteSpec& s) { return !builtBy(s.kind); }), m_plan.end());
+    for (const RouteSpec& spec : m_plan)
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;
             buildRoute(spec, built);

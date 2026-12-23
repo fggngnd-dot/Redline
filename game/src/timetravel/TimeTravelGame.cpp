@@ -10,6 +10,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <glm/geometric.hpp>
@@ -268,31 +269,56 @@ glm::vec3 arrivalSpot(const World& w, const glm::vec3& from, float& yaw)
     return best;
 }
 
-TimeTravelGame::TimeTravelGame(redline::audio::AudioDevice* audio) : m_audio(audio) {}
+TimeTravelGame::TimeTravelGame(redline::audio::AudioDevice* audio) : m_audio(audio)
+{
+    deeds.sound = [this](DeedSound s, float gain) {
+        switch (s) {
+        case DeedSound::Spark: playOneOf("power/spark", 3, gain); break;
+        case DeedSound::Switch: playOneOf("gear/switch", 3, gain); break;
+        case DeedSound::Dig: playOneOf("gear/dig_soil", 4, gain); break;
+        case DeedSound::Leaves:
+        case DeedSound::Paper: playOneOf("loot/paper", 3, gain); break;
+        }
+    };
+}
 
-void TimeTravelGame::save(story::StoryState& flags) const
+void TimeTravelGame::begin(const Date& start)
+{
+    deeds.record.clear();
+    deeds.restore(story::StoryState());
+    paper.clear();
+    paper.take(start);
+    paper.refresh(deeds.record, flags);
+    m_bulletin.clear();
+    m_bulletinTime = 0.0f;
+}
+
+void TimeTravelGame::save(story::StoryState& out) const
 {
     auto date = [&](const std::string& key, const Date& d, bool set) {
-        flags.set(key + "_day", set ? d.year * 10000 + d.month * 100 + d.day : 0);
-        flags.set(key + "_time", d.hour * 60 + d.minute);
+        out.set(key + "_day", set ? d.year * 10000 + d.month * 100 + d.day : 0);
+        out.set(key + "_time", d.hour * 60 + d.minute);
     };
     date("tt.present", circuits.present, true);
     date("tt.destination", circuits.destination, circuits.hasDestination);
     date("tt.departed", circuits.departed, circuits.hasDeparted);
-    flags.set("tt.trips", int(circuits.history.size()));
+    out.set("tt.trips", int(circuits.history.size()));
     for (size_t i = 0; i < circuits.history.size(); ++i)
         date("tt.trip" + std::to_string(i), circuits.history[i], true);
-    flags.set("tt.primed", circuits.primed ? 1 : 0);
-    flags.set("tt.trash_g", int(circuits.fuel.trashKg() * 1000.0f));
-    flags.set("tt.cores", circuits.fuel.coreJumps());
-    flags.set("tt.carried_g", int(m_carriedKg * 1000.0f));
-    flags.set("tt.carried_core", m_carryingCore ? 1 : 0);
+    out.set("tt.primed", circuits.primed ? 1 : 0);
+    out.set("tt.trash_g", int(circuits.fuel.trashKg() * 1000.0f));
+    out.set("tt.cores", circuits.fuel.coreJumps());
+    out.set("tt.carried_g", int(m_carriedKg * 1000.0f));
+    out.set("tt.carried_core", m_carryingCore ? 1 : 0);
+    purse.save(out);
+    deeds.save(out);
+    paper.save(out);
 }
 
-void TimeTravelGame::restore(const story::StoryState& flags)
+void TimeTravelGame::restore(const story::StoryState& saved)
 {
     auto date = [&](const std::string& key, Date& d) {
-        const int day = flags.get(key + "_day"), time = std::clamp(flags.get(key + "_time"), 0, 24 * 60 - 1);
+        const int day = saved.get(key + "_day"), time = std::clamp(saved.get(key + "_time"), 0, 24 * 60 - 1);
         const Date read{day / 10000, day / 100 % 100, day % 100, time / 60, time % 60};
         if (!read.valid())
             return false;
@@ -303,19 +329,26 @@ void TimeTravelGame::restore(const story::StoryState& flags)
     if (!date("tt.present", circuits.present))
         circuits.present = home;
     circuits.hasDestination = date("tt.destination", circuits.destination);
-    circuits.primed = circuits.hasDestination && flags.get("tt.primed") != 0;
+    circuits.primed = circuits.hasDestination && saved.get("tt.primed") != 0;
     hover.reset();
     circuits.hasDeparted = date("tt.departed", circuits.departed);
-    for (int i = 0, n = std::clamp(flags.get("tt.trips"), 0, int(TimeCircuits::kLogKept)); i < n; ++i)
+    for (int i = 0, n = std::clamp(saved.get("tt.trips"), 0, int(TimeCircuits::kLogKept)); i < n; ++i)
         if (Date d; date("tt.trip" + std::to_string(i), d))
             circuits.history.push_back(d);
     if (circuits.history.empty() && circuits.hasDeparted) // saved before it kept a log
         circuits.history.push_back(circuits.departed);
-    circuits.fuel.set(float(flags.get("tt.trash_g")) * 0.001f, flags.get("tt.cores", FuelBay::kJumpsPerCore));
-    m_carriedKg = float(flags.get("tt.carried_g")) * 0.001f;
-    m_carryingCore = flags.get("tt.carried_core") != 0;
+    circuits.fuel.set(float(saved.get("tt.trash_g")) * 0.001f, saved.get("tt.cores", FuelBay::kJumpsPerCore));
+    m_carriedKg = float(saved.get("tt.carried_g")) * 0.001f;
+    m_carryingCore = saved.get("tt.carried_core") != 0;
+    purse.restore(saved, circuits.present.year);
+    saucerDay = saved.get("tt.did.saucer");
     m_taken.clear();
     m_keypad = false;
+    deeds.restore(saved);
+    paper.restore(saved);
+    if (paper.papers().empty()) // saved before there were any
+        paper.take(home);
+    paper.refresh(deeds.record, flags);
 }
 
 int TimeTravelGame::carModel()
@@ -339,6 +372,8 @@ void TimeTravelGame::load()
     for (uint64_t i = 0; i < 14; ++i)
         m_bolts.push_back(std::make_unique<redline::Mesh>(boltMesh(i, half)));
     m_parts.load();
+    paper.load();
+    deeds.drawing = true;
     m_plume = std::make_unique<redline::Mesh>(flameMesh({0.45f, 0.7f, 1.0f}, {0.1f, 0.2f, 0.75f}));
     m_core = std::make_unique<redline::Mesh>(flameMesh({1.0f, 1.0f, 1.0f}, {0.6f, 0.82f, 1.0f}));
     m_nozzle = std::make_unique<redline::Mesh>(nozzleMesh());
@@ -374,9 +409,37 @@ void TimeTravelGame::step(Simulation& sim, float dt)
 {
     const Car* car = sim.cars().byId(carId);
     const bool driving = car && sim.playerCar() == car;
+    sim.today = today();
+    beSeen(sim, car, dt);
     if (!driving && hover.mode() != HoverDrive::Mode::Wheels && hover.mode() != HoverDrive::Mode::Landing)
         hover.toggle(); // nobody in it: it sets itself down
     hover.step(sim.physics(), sim.world(), car, driving ? hoverInput : HoverInput{}, dt);
+}
+
+void TimeTravelGame::beSeen(Simulation& sim, const Car* car, float dt)
+{
+    m_arriving = std::max(m_arriving - dt, 0.0f);
+    if (!car)
+        return;
+    constexpr uint32_t kCarSource = 0x7FFFFE00u;
+    const glm::vec3 at = car->current.position;
+    if (m_arriving > 0.0f)
+        sim.showOff(Shock::OutOfNowhere, at, kCarSource | uint32_t(circuits.history.size() & 0xFF));
+    const PedestrianSystem& people = sim.pedestrians();
+    int gapers = 0;
+    for (ShockReaction r : {ShockReaction::Watch, ShockReaction::Comment, ShockReaction::BackAway, ShockReaction::Flee, ShockReaction::Point, ShockReaction::Faint})
+        gapers += people.shockReactions(Shock::FlyingCar, r);
+    if (hover.lift() > 0.3f && hover.height() > 0.3f) {
+        sim.showOff(Shock::FlyingCar, at, kCarSource);
+        // Between the papers finding the word and a man on the moon.
+        constexpr int kEnough = 5;
+        if (saucerDay == 0 && sim.today >= 19470626 && sim.today < 19690720 && gapers - m_gapersBefore >= kEnough)
+            saucerDay = sim.today;
+    } else {
+        m_gapersBefore = gapers;
+        if (glm::length(car->vehicle->state().velocity) < 9.0f)
+            sim.showOff(Shock::OddCar, at, kCarSource);
+    }
 }
 
 void TimeTravelGame::sounds(const Car* car, float dt)
@@ -407,8 +470,15 @@ void TimeTravelGame::sounds(const Car* car, float dt)
     }
 }
 
+int TimeTravelGame::today() const
+{
+    const Date& d = circuits.present;
+    return d.year * 10000 + d.month * 100 + d.day;
+}
+
 void TimeTravelGame::placeCar(Simulation& sim, const glm::vec3& near)
 {
+    sim.today = today();
     // The kerb lane of the road beside them, a few steps along.
     const World& w = sim.world();
     float yaw = glm::half_pi<float>();
@@ -465,7 +535,7 @@ void TimeTravelGame::tap(const std::string& key)
         if (e == Entry::Bad) {
             play("ui/error", 0.7f);
             m_parts.panel.showError();
-            m_note = "NO SUCH DATE: MONTH, DAY AND YEAR, " + std::to_string(kFirstYear) + " TO " + std::to_string(kLastYear);
+            m_note = "NO SUCH DATE: MONTH, DAY AND YEAR, " + std::to_string(firstYear()) + " TO " + std::to_string(kLastYear);
             m_noteTime = 3.5f;
         } else if (e == Entry::Set) {
             play("ui/confirm", 0.8f);
@@ -550,7 +620,8 @@ void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
     const glm::vec3 feet = sim.player().feet();
     const World& w = sim.world();
 
-    enum class Act { None, Load, Take, Core } act = Act::None;
+    enum class Act { None, Load, Take, Core, Deed } act = Act::None;
+    DeedAct deed = DeedAct::None;
     uint64_t bin = 0;
     float left = 0.0f;
     const Car* car = sim.cars().byId(carId);
@@ -565,6 +636,8 @@ void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
             act = Act::Load;
             m_prompt = m_carryingCore ? "HOLD T: LOAD THE CORE" : "HOLD T: LOAD THE TRASH";
         }
+    } else if (deed = deeds.offer(sim, circuits.present, m_prompt); deed != DeedAct::None) {
+        act = Act::Deed;
     } else if (!m_carryingCore) {
         const int bx = w.blockX(feet.x), bz = w.blockZ(feet.z);
         std::vector<StreetProp> props;
@@ -612,7 +685,18 @@ void TimeTravelGame::forage(Simulation& sim, float dt, bool held)
         return;
     m_hold = 0.0f;
     m_holdDone = true;
-    if (act == Act::Take) {
+    if (act == Act::Deed) {
+        deeds.act(deed, sim, circuits.present);
+        if (deed == DeedAct::TakePaper) {
+            paper.take(circuits.present);
+            paper.refresh(deeds.record, flags);
+            paper.setOpen(true);
+        } else if (deed != DeedAct::TakeSeedling) {
+            m_readAgain = 0.0f;
+            m_bulletin = deed == DeedAct::SwitchOff ? "THE SIGN IS OFF. NOTHING BURNS DOWN TONIGHT." : "PLANTED. COME BACK IN SEVENTY YEARS.";
+            m_bulletinTime = 7.0f;
+        }
+    } else if (act == Act::Take) {
         const float kg = std::min(left, kCarryKg - m_carriedKg);
         m_taken[bin] += kg;
         m_carriedKg += kg;
@@ -669,6 +753,21 @@ bool TimeTravelGame::update(Simulation& sim, float dt, bool held)
     m_lever = std::clamp(m_lever + (circuits.primed ? dt : -dt) / 0.3f, 0.0f, 1.0f);
     circuits.followClock(sim.body().clock());
     forage(sim, dt, held);
+    m_bulletinTime = std::max(m_bulletinTime - dt, 0.0f);
+    if (deeds.update(sim, circuits.present, dt)) {
+        std::string what = deeds.takeNews();
+        for (char& c : what)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        m_bulletin = "YOU HAVE BROUGHT DOWN " + what + ".";
+        m_bulletinTime = 7.0f;
+        m_readAgain = 0.0f;
+    }
+    m_readAgain -= dt; // (events and sightings change it too, so it looks every couple of seconds)
+    if (m_readAgain <= 0.0f && !paper.open()) {
+        m_readAgain = 2.0f;
+        if (paper.refresh(deeds.record, flags))
+            deeds.sound(DeedSound::Paper, 0.7f);
+    }
     const Car* car = sim.playerCar();
     const bool inCar = car && car->id == carId;
     if (m_keypad && !inCar)
@@ -696,12 +795,13 @@ void TimeTravelGame::arrived(bool newCity)
 {
     m_flash = 1.0f;
     m_keypad = false;
+    m_arriving = 1.5f;
     if (newCity || circuits.hasDeparted)
         m_taken.clear(); // other bins, or the same ones on another day
     playOneOf("weather/thunder_near", 6, 0.8f);
 }
 
-void TimeTravelGame::draw(const Simulation& sim, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights) const
+void TimeTravelGame::draw(const Simulation& sim, const glm::vec3& eye, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>& lights) const
 {
     const Car* c = nullptr; // (it draws and lands with nobody in it too)
     for (const auto& each : sim.cars().cars())
@@ -767,6 +867,7 @@ void TimeTravelGame::draw(const Simulation& sim, std::vector<redline::MeshInstan
             lights.push_back(l);
         }
     }
+    deeds.draw(sim, eye, out, lights);
     // The coils charging, and the last of it crackling off after an arrival.
     const float q = std::max(circuits.charge(), m_flash * 0.8f);
     const Car* car = sim.playerCar();
@@ -913,6 +1014,21 @@ void TimeTravelGame::drawHud(const Simulation& sim, redline::Renderer& renderer,
         if (text[0])
             c.shadowedText(text, mid + glm::vec2(0.0f, 44.0f * s), 20.0f * s, kTo, redline::TextAlign::Center);
     }
+    if (!hidden && !m_keypad) {
+        // What he has just done, and the page in his pocket putting itself right.
+        c.setFont(1);
+        float y = 92.0f * s;
+        if (m_bulletinTime > 0.0f) {
+            c.shadowedText(m_bulletin, {screen.x * 0.5f, y}, 30.0f * s, Rgba::white(std::min(m_bulletinTime, 1.0f)), redline::TextAlign::Center);
+            y += 40.0f * s;
+        }
+        if (paper.news() && !paper.open()) {
+            const float beat = 0.72f + 0.28f * std::sin(m_clock * 4.2f);
+            c.shadowedText(car ? "THE PAPER IN YOUR POCKET IS CHANGING     N, ON FOOT: READ IT" : "THE PAPER IN YOUR POCKET IS CHANGING     N: READ IT",
+                           {screen.x * 0.5f, y}, 23.0f * s, kFrom.withAlpha(beat), redline::TextAlign::Center);
+        }
+    }
+    paper.draw(c, size);
     if (m_flash > 0.0f) {
         const float a = m_flash >= 1.0f ? 1.0f : m_flash * m_flash;
         c.rect({0.0f, 0.0f}, screen, Rgba{0.93f, 0.97f, 1.0f, a});

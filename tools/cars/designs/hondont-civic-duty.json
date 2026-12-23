@@ -7,6 +7,7 @@
   "length": 4.4000, "width": 1.8000, "wheelbase": 2.7000,
   "frontAxleZ": 1.3000, "rearAxleZ": -1.4000, "archRadius": 0.3750,
   "wheelRadius": 0.3200, "tyreWidth": 0.2150, "frontTrack": 1.5500, "rearTrack": 1.5600,
+  "suspensionTravel": 0.2400, "frontSpringHz": 1.4500, "rearSpringHz": 1.5500, "maxSteerDegrees": 34.0000,
   "clearance": 0.1400, "bumperFront": 0.2400, "bumperRear": 0.3000, "beltFront": 0.9000, "beltRear": 1.0000,
   "noseHeight": 0.7000, "cowlHeight": 0.9500, "deckHeight": 1.0000, "tailHeight": 0.9800, "roofHeight": 1.4300,
   "tumblehome": 0.7400, "planRoundness": 4.5000, "noseRake": 0.1400, "tailRake": 0.1200, "spokes": 10,

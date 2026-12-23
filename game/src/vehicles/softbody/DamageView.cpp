@@ -378,13 +378,23 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         cm.shattered.assign(st.parts.size(), false);
     }
     const int variants[2] = {near ? 0 : 2, near ? 1 : -1};
+    // Due a re-bend this frame (all its variants together, so the glass keeps up with the body)?
+    const bool due = (time - cm.bentAt >= kBendEvery || time < cm.bentAt) && m_bendSpentMs < kBendBudgetMs;
+    bool bent = false;
     for (int v : variants) {
         if (v < 0)
             continue;
         build(car.model, v);
-        if (cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion || !cm.shell[v].mesh)
+        const bool stale = cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion;
+        // (No mesh yet can't wait; otherwise the last shape stands a frame or two longer.)
+        if (!cm.shell[v].mesh || (stale && due)) {
             bend(car, cm, v);
+            m_bendSpentMs += m_lastBendMs;
+            bent = true;
+        }
     }
+    if (bent)
+        cm.bentAt = time;
     const glm::mat3 r = glm::mat3_cast(rot);
     const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
     const int body = near ? 0 : 2;
@@ -507,6 +517,7 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
 
 void DamageView::endFrame()
 {
+    m_bendSpentMs = 0.0f;
     for (auto it = m_cars.begin(); it != m_cars.end();) {
         if (!it->second.seen) {
             it = m_cars.erase(it);
