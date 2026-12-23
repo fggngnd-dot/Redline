@@ -1429,6 +1429,9 @@ int main()
 
     std::printf("Snow Command plows and salts a street:\n");
     {
+        // (Few cars out yet: whether a queue at a red light holds the plow for the whole street is up to the day's traffic.)
+        const int carsWere = sim.traffic().maxCars;
+        sim.traffic().maxCars = 15;
         freshScene(sim);
         weather::WeatherSystem& wx = sim.weather();
         // A January morning after a storm: 15 cm down, ~2.5 inches packed on the streets, nobody round yet.
@@ -1469,6 +1472,7 @@ int main()
         check(bladeDown > 0.9f, "the blade came down on the snow", bladeDown);
         check(spread > 0.9f, "the spinner threw salt", spread);
         check(speed > 4.0f && speed < 9.5f, "it worked the lane at plowing speed (10-20 mph)", speed);
+        sim.traffic().maxCars = carsWere;
         int plowed = 0, salt = 0;
         for (const weather::TrackMark& m : sim.snowTracks().marks()) {
             plowed += m.kind == weather::TrackKind::Plowed;

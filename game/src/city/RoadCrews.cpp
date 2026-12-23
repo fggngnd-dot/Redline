@@ -616,7 +616,7 @@ bool CityServices::sendAnimalControl(const World& w, TrafficSystem& traffic, Ped
     const glm::vec2 dog = flat(owner->dogPos);
     Face f;
     glm::vec2 target = dog;
-    if (faceAt(w, dog, f, 30.0f)) {
+    if (faceAt(w, dog, f, 40.0f)) { // (as far as the middle of a big block: with no street to stop on, the van circled for ever)
         const FaceGeometry g = faceGeometry(w, f);
         target = g.lane(std::clamp(glm::dot(dog - g.from, g.drive), 6.0f, g.length() - 6.0f));
     }
