@@ -338,10 +338,12 @@ void TimeCarParts::draw(const Look& look, std::vector<redline::MeshInstance>& ou
             }
             return p;
         };
-        // Suspension: how far the wheel is off its place in the model (the physics has one size of wheel, the car two).
+        // Suspension: how far the wheel is off its place in the model (each axle's own size of wheel).
         const glm::vec3 local = glm::transpose(car) * (ws.position - look.position);
         const float down = (1.0f - pose.swing);
-        const float bump = (local.y - look.car->vehicle->settings().wheelRadius) * down;
+        const redline::physics::VehicleSettings& vs = look.car->vehicle->settings();
+        const float physicsRadius = !front && vs.rearWheelRadius > 0.0f ? vs.rearWheelRadius : vs.wheelRadius;
+        const float bump = (local.y - physicsRadius) * down;
         const glm::mat3 steer = glm::mat3_cast(glm::angleAxis((right ? -1.0f : 1.0f) * ws.steerAngle * down, glm::vec3(0, 1, 0)));
         const glm::mat3 spin = glm::mat3_cast(glm::angleAxis(ws.spinAngle, glm::vec3(1, 0, 0)));
         PartPose wheel;

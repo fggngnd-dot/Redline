@@ -4,7 +4,7 @@ from kit import *
 from shell import FR, RR
 from lower import DK, DK2, BLK, TI, ALU, STEEL, GOLD, CHR, WHT, YEL, RED, TIME
 
-XF, XR = .925, .905             # wheel centres from the middle (half tracks)
+XF, XR = .8825, .8725           # wheel centres from the middle (half tracks: lower.HUBX)
 TWF, TWR = .265, .315
 RUB = look(PLAIN, (.055, .055, .058)); RUB2 = look(PLAIN, (.040, .040, .042)); LETTER = look(PLAIN, (.62, .62, .60))
 SATIN = look(METAL, (.66, .66, .67), .30); DARK = look(METAL, (.13, .135, .145), .38); IRON = look(METAL, (.38, .38, .39), .42)

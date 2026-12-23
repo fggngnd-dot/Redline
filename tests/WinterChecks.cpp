@@ -315,18 +315,25 @@ void drivingChecks()
             in.steer = 1.0f;
             in.throttle = 0.35f;
             float best = 0.0f;
+            glm::vec3 lastFwd = pad.car->state().rotation * glm::vec3(0, 0, 1);
             for (int i = 0; i < 60 * 25; ++i) {
                 pad.step(in);
                 const auto& st = pad.car->state();
+                const glm::vec3 fwd = st.rotation * glm::vec3(0, 0, 1);
+                const float yawRate = std::atan2(glm::cross(lastFwd, fwd).y, glm::dot(lastFwd, fwd)) * 60.0f;
+                lastFwd = fwd;
                 if (i > 60 * 10) {
+                    // Lateral acceleration v * yaw rate: a slide that runs wide on snow can be
+                    // quicker round a bigger circle, but it never pulls as many g.
                     const float v = glm::length(st.velocity);
-                    best = std::max(best, v);
+                    best = std::max(best, v * std::abs(yawRate) / 9.81f);
                 }
             }
             return best;
         };
         const float vDry = cornerG(dryW), vSnow = cornerG(surfaceOf(packed));
-        check(vSnow < vDry * 0.85f, "round a tight circle on full throttle-ish: slower on snow (speed ratio)", vSnow / std::max(vDry, 0.01f));
+        std::printf("    skidpad: dry %.2f g, packed snow %.2f g\n", vDry, vSnow);
+        check(vSnow < vDry * 0.85f, "round a tight circle on full throttle-ish: far less grip on snow (lateral g ratio)", vSnow / std::max(vDry, 0.01f));
     }
 
     std::printf("Winter S2: drivers\n");

@@ -276,9 +276,17 @@ def rear(skin, fine=True):
 
 
 # --- hover gear. Left side; wheels-down pose, in car position ---
-SLIDE = .200
-PIV = {True: np.array([.660, .195, FZ]), False: np.array([.640, .175, RZ])}
-HUBX = {True: .925, False: .905}
+# The body rides RIDE_LIFT higher on its wheels than the concept's 66 mm (build_time_car.py lifts
+# every body part by it after the build; the hover hinges here are body parts, so they go up too),
+# and the wheels sit 42.5 mm further in than its 1,850 / 1,810 mm tracks, which put the tyres'
+# outer faces 38 mm (front) and 27 mm (rear) past the fender lips: here they tuck under them and
+# clear the body at full lock and full bump (tools/cars/check_wheels.py aeon).
+RIDE_LIFT = .030
+PIV = {True: np.array([.660, .195 + RIDE_LIFT, FZ]), False: np.array([.640, .175 + RIDE_LIFT, RZ])}
+HUBX = {True: .8825, False: .8725}
+# How far each wheel slides out before it swings flat. The rear goes 50 mm further than the front:
+# raised and tucked in, its 315 mm tyre would otherwise fold up against the floor beside the sill.
+SLIDE = {True: .200, False: .250}
 
 
 def hover_slide(front=True, fine=True):

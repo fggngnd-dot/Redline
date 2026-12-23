@@ -244,9 +244,9 @@ def save_blend(path, M, F):
 def facts(skin, disp, ax):
     hz = float(skin.top_y([0.], [-.412])[0]) + .003  # above the lid's front edge, so all of it lifts away
     c = lambda f: np.array([HUBX[f], FR if f else RR, FZ if f else RZ])
-    thr = {n: hover.about(Part().raw([c(f) + (.075, 0, 0)], [(1, 0, 0)], [(0, 0, 0)], PNT), PIV[f], (0, 0, -1), hover.SWING).arrays()[0][0] + (SLIDE, 0, 0) for f, n in ((True, "front"), (False, "rear"))}
+    thr = {n: hover.about(Part().raw([c(f) + (.075, 0, 0)], [(1, 0, 0)], [(0, 0, 0)], PNT), PIV[f], (0, 0, -1), hover.SWING).arrays()[0][0] + (SLIDE[f], 0, 0) for f, n in ((True, "front"), (False, "rear"))}
     r = lambda v: [round(float(x), 4) for x in v]
-    hv = {n: dict(pivot=r(PIV[f]), axis=[0, 0, -1], degrees=hover.SWING, slideOut=SLIDE) for f, n in ((True, "front"), (False, "rear"))}
+    hv = {n: dict(pivot=r(PIV[f]), axis=[0, 0, -1], degrees=hover.SWING, slideOut=SLIDE[f]) for f, n in ((True, "front"), (False, "rear"))}
     hv |= dict(plate=dict(pivot=r(PLATE_H), axis=[-1, 0, 0], degrees=hover.PLATE_DEG, slide=[0, 0, 0]), booster=dict(stowed=r(BOO_IN), nozzle=r(BOO_C)), thrusters={k: r(v) for k, v in thr.items()},
                minLift=.35, liftBeforeSwing=True, timing=dict(seconds=1.6, slideOut=[0, .25], swing=[.20, .85], plate=[0, .45], booster=[.40, 1.0]))
     pi = M_INFO["panel"]
@@ -255,6 +255,38 @@ def facts(skin, disp, ax):
                 hinges=dict(door_left=dict(pivot=r(PIVD), axis=[0, 0, 1], openDegrees=DOOR_DEG), door_right=dict(pivot=r(PIVD * (-1, 1, 1)), axis=[0, 0, -1], openDegrees=DOOR_DEG),
                             fuel_hatch=dict(pivot=[0, round(hz, 4), -.408], axis=[1, 0, 0], openDegrees=HATCH_DEG), steering=dict(pivot=r(STEER), axis=r(ax), openDegrees=170), lever_jump=pi["lever"]), panel=pi["panel"],
                 driverHips=r(HIPS), passengerHips=r(HIPS * (-1, 1, 1)), driverEye=r(EYE), fuelPort=[0, .75, -.745], displays=disp, exhausts=[], trashStacks=[[.070, .885, -1.67], [-.070, .885, -1.67]], hover=hv)
+
+
+# Parts that ride with the wheels (or were built from the lifted hover hinges): everything else is
+# the body and goes up by RIDE_LIFT (lower.py).
+ON_WHEELS = ("wheel_", "caliper", "hover_arm_", "hover_slide_")
+
+
+def lift_facts(F):
+    """The measurements in time-car.json follow the body up by RIDE_LIFT: every point on it (hinges,
+    panel, seats, eyes, displays, ports), not directions, sizes or the hover hinges (already up)."""
+    up = lambda v: [v[0], round(v[1] + RIDE_LIFT, 4), v[2]]
+    points = ("pivot", "centre", "eye", "target", "nozzle")
+    def walk(x, skip=False):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in points and not skip and isinstance(v, list) and len(v) == 3:
+                    x[k] = up(v)
+                elif k in ("front", "rear") and isinstance(v, dict) and "slideOut" in v:
+                    continue
+                elif k == "thrusters":
+                    continue
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(F)
+    for k in ("driverHips", "passengerHips", "driverEye", "fuelPort"):
+        F[k] = up(F[k])
+    F["trashStacks"] = [up(v) for v in F["trashStacks"]]
+    F["clearance"] = round(F["clearance"] + RIDE_LIFT, 4)
+    F["height"] = round(F["height"] + RIDE_LIFT, 4)
 
 
 def main():
@@ -270,6 +302,7 @@ def main():
             out[k] = shade(M[k], bake_ao(raw[k], [raw[o] for o in occ.get(k, [])], a.samples, .30 if k in ("body", "door_left") else .12)); print("  shaded %-18s %6d triangles  %.0f s" % (k, M[k].tris(), time.time() - t), flush=True)
         out["door_right"] = out["door_left"].mirrored(); out["door_right"].name = "door_right"; M = out; B = shade(B, bake_ao(B, [], a.samples, .30))
     M["mid"] = decimate(B, 60000) if B.tris() > 66000 else B; M["far"] = decimate(FA_, 3800); order = ["body", "glass", "mid", "far"]; M = {k: M[k] for k in order + [k for k in M if k not in order]}
+    M = {k: (v if k.startswith(ON_WHEELS) else v.moved(t=(0, RIDE_LIFT, 0))) for k, v in M.items()}; lift_facts(F)
     M = {k: clean(v) for k, v in M.items()}; write_pack(os.path.join(a.out, "time-car.carpack"), list(M.items())); F["meshes"] = {k: v.tris() for k, v in M.items()}
     save_blend(os.path.join(a.out, "time-car.blend"), M, F)
     json.dump(F, open(os.path.join(a.out, "time-car.json"), "w"), indent=1); print(json.dumps(F["meshes"])); print({k: F[k] for k in ("length", "width", "height")}, "%.0f s" % (time.time() - t))
