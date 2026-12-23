@@ -3039,11 +3039,14 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
     float3 B = cross(N, T);
-    float n0 = hash12(pixel + frac(gTime * 3.7) * 311.0);
-    float n1 = hash12(pixel.yx * 1.37 + frac(gTime * 2.3) * 191.0);
+    // Interleaved gradient noise, shifted every frame: neighbours take well spread rays, so TAA
+    // settles smooth (white noise left grain on bright surfaces).
+    float n0 = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))) + frac(gTime * 37.31) * 0.618034 + frac(gTime * 3.7));
+    float n1 = frac(52.9829189 * frac(dot(pixel.yx + 19.0, float2(0.06711056, 0.00583715))) + frac(gTime * 23.17) * 0.754878 + frac(gTime * 2.3));
     float reach = min(2.0 + dist * 0.05, 7.0);
     float3 start = rel + N * (0.03 + dist * 0.002);
     float3 gathered = 0.0;
+    float cap = 4.0 * max(dot(hemi, 0.3333), 0.02);
     [loop] for (int r = 0; r < 4; ++r) {
         float u = frac(n0 + r * 0.25), v = frac(n1 + r * 0.618);
         float rr = sqrt(u), a = v * 6.2831853;
@@ -3059,7 +3062,9 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
             if (dd <= 0.0) continue;
             float behind = c.w - gNearPlane / dd;
             if (behind > 0.05 && behind < 1.5) {
-                gathered += tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                // Squash very bright hits: lone bright dots that TAA can't average away.
+                float3 hit = tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                gathered += hit / (1.0 + max(hit.r, max(hit.g, hit.b)) / cap);
                 break;
             }
         }
@@ -3781,7 +3786,9 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     float motion = length((prevUv - i.uv) * gScreenSize);
     float keep = lerp(0.9, 0.8, saturate(motion / 8.0));
     float3 result = lerp(taaSquash(current), taaRgb(history), keep);
-    result = clamp(result + 0.25 * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
+    // Give back only detail the history agrees with: per-frame noise (bounce rays) would stay as grain.
+    float agree = 1.0 - smoothstep(0.015, 0.06, length(taaSquash(current) - taaRgb(history)));
+    result = clamp(result + 0.25 * agree * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
     return float4(taaUnsquash(result), 1.0);
 }
 

@@ -442,6 +442,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
 //   --no-probe                 reflections show only the sky (no scene probe; to compare)
+//   --no-bounce                screen-space bounce light off (to compare its grain)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
@@ -709,6 +710,7 @@ struct Options {
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool probe = true;                 // --no-probe: reflections of the sky only
+    bool bounce = true;                // --no-bounce: screen-space bounce light off
     bool clutter = true;               // --no-clutter: no street litter or wind-blown paper
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
@@ -1105,6 +1107,8 @@ Options parseOptions(int argc, char** argv)
             o.clutter = false;
         } else if (!std::strcmp(argv[i], "--no-probe")) {
             o.probe = false;
+        } else if (!std::strcmp(argv[i], "--no-bounce")) {
+            o.bounce = false;
         } else if (!std::strcmp(argv[i], "--no-live-stats")) {
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
@@ -3326,6 +3330,8 @@ int run(int argc, char** argv, bool timeTravel)
     };
     applySettings();
     renderer.sceneProbe = opt.probe;
+    if (!opt.bounce)
+        renderer.bounceLight = 0.0f;
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
