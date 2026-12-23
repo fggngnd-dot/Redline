@@ -1,4 +1,6 @@
 #include "Simulation.h"
+#include "PeriodTraffic.h"
+#include "weather/Felled.h"
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
 #include <chrono>
@@ -394,6 +396,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, serviceCarModel(Livery::Police, m_world->settings().year),
                                                      serviceCarModel(Livery::Ambulance, m_world->settings().year), carModelWithLivery(Livery::FireEngine));
+    m_services->setYear(m_world->settings().year);
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
@@ -495,6 +498,7 @@ Simulation::~Simulation()
     m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
+    m_propKnocks.reset(); // its loose props are physics bodies: before the physics world goes
     m_destruction.reset();
     m_construction.reset();
     m_fuel.reset();
@@ -562,6 +566,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_bikes->clear();
     m_world = std::move(world);
     m_services->setCars(serviceCarModel(Livery::Police, m_world->settings().year), serviceCarModel(Livery::Ambulance, m_world->settings().year));
+    m_services->setYear(m_world->settings().year);
     // The census is of this world's blocks (a new seed, or another year).
     if (m_peds)
         m_peds->life = nullptr;
@@ -1291,12 +1296,18 @@ void Simulation::spawnPlayground()
     for (int row = 0; row < 3; ++row)
         for (int i = 0; i < 3 - row; ++i)
             spawnProp(PropKind::Crate, at(-3.0f + (float(i) - (2 - row) * 0.5f) * 0.62f, 2.0f, c * 0.5f + float(row) * c + 0.01f), yaw);
-    // A line of traffic cones.
-    for (int i = 0; i < 5; ++i)
-        spawnProp(PropKind::TrafficCone, at(1.6f, 1.5f + float(i) * 1.2f, 0.36f), yaw);
+    // A line of traffic cones (before rubber cones, about 1950: barrels).
+    const int year = m_world->settings().year;
+    for (int i = 0; i < 5; ++i) {
+        if (year == 0 || year >= 1950)
+            spawnProp(PropKind::TrafficCone, at(1.6f, 1.5f + float(i) * 1.2f, 0.36f), yaw);
+        else if (i % 2 == 0)
+            spawnProp(PropKind::Barrel, at(1.6f, 1.5f + float(i) * 1.2f, 0.45f), yaw + 0.4f * float(i));
+    }
     spawnProp(PropKind::Barrel, at(2.8f, 3.0f, 0.45f), yaw);
     spawnProp(PropKind::Barrel, at(3.4f, 3.4f, 0.45f), yaw + 0.7f);
-    spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);
+    if (year == 0 || year >= 1965) // a moulded plastic can with a domed lid: none on the street before then
+        spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);
     for (int i = 0; i < 3; ++i)
         spawnProp(PropKind::CardboardBox, at(0.2f + float(i) * 0.55f, 3.6f, 0.19f + 0.0f), yaw + 0.3f * float(i));
     spawnProp(PropKind::CardboardBox, at(0.45f, 3.6f, 0.19f + 0.37f), yaw + 0.5f);
@@ -1583,6 +1594,23 @@ void Simulation::lookAround(const SimInput& input)
                         break;
                     }
     }
+    // Old Shy Town's streetcars, wagons and motor cars (PeriodTraffic.h): people walk round them, and wait
+    // for them at the crossings, like any other car.
+    if (periodStreetLife(*m_world)) {
+        m_scratchMovers.clear();
+        periodMovers(*m_world, {centre.x, centre.z}, 90.0f, double(m_time), m_scratchMovers);
+        for (const PeriodMover& m : m_scratchMovers) {
+            float ahead = 0.0f;
+            const glm::vec3 half = periodHalfExtents(m.kind, &ahead);
+            TrafficObstacle o;
+            o.forward = {std::sin(m.yaw), std::cos(m.yaw)};
+            o.position = glm::vec2(m.position.x, m.position.z) + o.forward * ahead;
+            o.velocity = o.forward * m.speed;
+            o.halfLength = half.z;
+            o.halfWidth = half.x;
+            m_scratchCars.push_back(o);
+        }
+    }
     m_peds->today = today;
     if (pedestriansEnabled)
         { RL_SIM_SCOPE("sim: shocks"); postShocks(); }
@@ -1599,6 +1627,8 @@ void Simulation::lookAround(const SimInput& input)
         me.player = true;
         m_scratchObstacles.push_back(me);
     }
+    // Trees and poles a storm left across the road: drivers go round, or wait.
+    stormObstacles(m_scratchObstacles);
     // Blast craters in the road: drivers go round them too.
     if (m_destruction)
         for (const destruction::CraterSystem::Hole& h : m_destruction->craters().roadHoles()) {
@@ -1620,12 +1650,19 @@ void Simulation::lookAround(const SimInput& input)
         m_scratchObstacles.push_back(o);
     }
 
-    if (trafficEnabled)
+    if (trafficEnabled && !periodStreetLife(*m_world)) // old Shy Town's traffic is its own (PeriodTraffic.h)
         { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
     else
         m_traffic->clear();
     m_traffic->spectacle = {}; // (shown again next step, if it's still there)
     if (pedestriansEnabled) {
+        // Before the motor age took the streets, a downtown corner was packed on foot: 1920s photos of the
+        // Loop show sidewalks full kerb to wall at the busy hours (PeriodTraffic.h has the rest of the street).
+        const bool walkingCity = periodStreetLife(*m_world);
+        m_peds->maxPeople = walkingCity ? 300 : 120;
+        m_peds->range = walkingCity ? 75.0f : 130.0f; // the same crowd kept closer in: a full sidewalk round Teo, not a thin one far off
+        m_peds->crowdBoost = !walkingCity ? 1.0f : m_world->settings().year < 1900 ? 2.8f : 3.6f;
+        m_peds->packed = walkingCity;
         if (lifeEnabled) {
             // The residents' clock: today (from the body clock) at the hour the street is set to.
             const double today = std::floor(m_body->clock() / 24.0) * 24.0;
@@ -1667,7 +1704,9 @@ void Simulation::lookAround(const SimInput& input)
 
 void Simulation::stepCity(const SimInput& input)
 {
-    m_city->enabled = cityEnabled;
+    // Today's city crews (garbage and tow trucks, sweepers, street-paper sellers, school buses...) have no place
+    // in old Shy Town, whose street life is its own (PeriodTraffic, Pedestrians).
+    m_city->enabled = cityEnabled && !periodStreetLife(*m_world);
     city::CityInput in;
     in.clock = m_body->clock();
     in.player = m_playerCar ? m_playerCar->current.position : m_player->feet();
@@ -2007,6 +2046,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: excavator"); stepExcavatorRide(input); stepExcavatorBodies(); }
     { RL_SIM_SCOPE("sim: look around"); lookAround(input); }
     { RL_SIM_SCOPE("sim: power"); stepPower(input); }
+    { RL_SIM_SCOPE("sim: storm damage"); stepStormDamage(); }
     { RL_SIM_SCOPE("sim: boat damage"); stepBoatDamage(); }
     { RL_SIM_SCOPE("sim: wildlife"); stepWildlife(input); }
     { RL_SIM_SCOPE("sim: ice step"); stepIce(input); }
@@ -2089,6 +2129,7 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 f = m_player->feet();
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
+    { RL_SIM_SCOPE("sim: floods"); stepFloods(); } // after the body's mods (wading slows on top) and the sea (floods float a swimmer too)
     { RL_SIM_SCOPE("sim: combat"); m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time)); }
     { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
@@ -2872,6 +2913,18 @@ void Simulation::makeDestruction()
     m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
+    for (const auto& [id, body] : m_stormBodies)
+        m_physics->removeAndDestroy(body);
+    m_stormBodies.clear();
+    m_stormEvents.clear();
+    m_stormRebuilds.clear();
+    clearFelled();
+    m_storm = std::make_unique<weather::StormDamage>(m_world);
+    if (m_floods)
+        m_floods->clear();
+    m_carFlooded.clear();
+    m_hydrolocked.clear();
+    m_stormOutages = 0;
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
     m_skyscrapers = std::make_unique<destruction::SkyscraperSystem>(*m_physics, m_world);

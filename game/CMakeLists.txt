@@ -92,6 +92,11 @@ add_library(RedlineGame STATIC
     src/Props.h
     src/Random.h
     src/GroundMeshes.cpp
+    src/PeriodStreets.cpp
+    src/PeriodHarbour.cpp
+    src/PeriodHarbour.h
+    src/PeriodTraffic.cpp
+    src/PeriodTraffic.h
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp
@@ -234,6 +239,16 @@ add_library(RedlineGame STATIC
     src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
+    src/weather/Felled.cpp
+    src/weather/StormDamage.cpp
+    src/weather/StormDamageSim.cpp
+    src/weather/Floods.cpp
+    src/weather/FloodSim.cpp
+    src/weather/FloodView.cpp
+    src/weather/StormDamageView.cpp
+    src/weather/Tornadoes.cpp
+    src/weather/Lightning.cpp
+    src/weather/Hail.cpp
     src/weather/WeatherSystem.h
     src/water/BoatDeck.cpp
     src/MeshPack.cpp
@@ -665,6 +680,8 @@ add_library(RedlineGame STATIC
     src/timetravel/Purse.h
     src/timetravel/TimeCarParts.cpp
     src/timetravel/TimeCarParts.h
+    src/timetravel/TimeCarEgg.cpp
+    src/timetravel/TimeCarEgg.h
     src/timetravel/TimeCircuits.cpp
     src/timetravel/PeriodClothes.cpp
     src/timetravel/TimePanel.cpp

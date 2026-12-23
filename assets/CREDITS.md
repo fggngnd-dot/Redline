@@ -7,7 +7,7 @@ change and redistribute, with no credit required. We credit the makers anyway, w
 The sign fonts are under the **SIL Open Font License**, which also allows use in a commercial game;
 each font's licence (OFL.txt) is downloaded next to it.
 
-They are not stored in this repository: CMake downloads them (about 273 MB) into
+They are not stored in this repository: CMake downloads them (about 286 MB) into
 `out/build/<preset>/bin/assets` the first time you configure, from copies pinned to exact commits and
 checked against SHA-256 sums. Poly Haven files come from the
 [zuujis-cc0](https://github.com/zuujis-cc0) GitHub mirrors of [Poly Haven](https://polyhaven.com)
@@ -51,6 +51,12 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | poly_wool_herringbone | [Poly Haven](https://polyhaven.com/a/poly_wool_herringbone) | CC0 |
 | Texture | bark_brown_02 | [Poly Haven](https://polyhaven.com/a/bark_brown_02) | CC0 |
 | Texture | pine_bark | [Poly Haven](https://polyhaven.com/a/pine_bark) | CC0 |
+| Texture | weathered_plank_siding | [Poly Haven](https://polyhaven.com/a/weathered_plank_siding) | CC0 |
+| Texture | weathered_planks | [Poly Haven](https://polyhaven.com/a/weathered_planks) | CC0 |
+| Texture | cobblestone_pavement | [Poly Haven](https://polyhaven.com/a/cobblestone_pavement) | CC0 |
+| Texture | brown_mud_dry | [Poly Haven](https://polyhaven.com/a/brown_mud_dry) | CC0 |
+| Texture | brown_mud_03 | [Poly Haven](https://polyhaven.com/a/brown_mud_03) | CC0 |
+| Texture | sandstone_blocks_05 | [Poly Haven](https://polyhaven.com/a/sandstone_blocks_05) | CC0 |
 | Model | fire_hydrant | [Poly Haven](https://polyhaven.com/a/fire_hydrant) | CC0 |
 | Model | street_lamp_01 | [Poly Haven](https://polyhaven.com/a/street_lamp_01) | CC0 |
 | Model | street_lamp_02 | [Poly Haven](https://polyhaven.com/a/street_lamp_02) | CC0 |

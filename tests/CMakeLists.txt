@@ -147,6 +147,17 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+add_executable(RedlineStormDamageChecks StormDamageChecks.cpp)
+target_link_libraries(RedlineStormDamageChecks PRIVATE RedlineGame)
+add_executable(RedlineTornadoChecks TornadoChecks.cpp)
+target_link_libraries(RedlineTornadoChecks PRIVATE RedlineGame)
+add_executable(RedlineLightningChecks LightningChecks.cpp)
+target_link_libraries(RedlineLightningChecks PRIVATE RedlineGame)
+add_executable(RedlineHailChecks HailChecks.cpp)
+target_link_libraries(RedlineHailChecks PRIVATE RedlineGame)
+# Storm damage SD4: flash floods (the water grid, drains, pumps, sewers; cars, wading).
+add_executable(RedlineFloodChecks FloodChecks.cpp)
+target_link_libraries(RedlineFloodChecks PRIVATE RedlineGame)
 # Volumetric clouds C1: the noise, the density, light through cloud, the
 # game's weather map and the gameplay questions (in cloud, sight, visibility).
 add_executable(RedlineCloudChecks CloudChecks.cpp)

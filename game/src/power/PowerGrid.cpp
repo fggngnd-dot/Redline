@@ -114,6 +114,9 @@ float PowerGrid::power(glm::vec2 p) const
             continue;
         dark = std::max(dark, level(s, m_time));
     }
+    for (const BlackoutZone& z : m_lineOutages)
+        if (p.x >= z.min.x && p.y >= z.min.y && p.x <= z.max.x && p.y <= z.max.y)
+            dark = std::max(dark, z.level);
     return 1.0f - dark;
 }
 
@@ -134,6 +137,9 @@ void PowerGrid::blackoutZones(glm::vec2 near, size_t max, std::vector<BlackoutZo
             continue;
         out.push_back({s.areaMin, s.areaMax, l});
     }
+    for (const BlackoutZone& z : m_lineOutages)
+        if (z.level > 0.001f)
+            out.push_back(z);
     auto distance = [&](const BlackoutZone& z) {
         const glm::vec2 c = glm::clamp(near, z.min, z.max);
         return glm::length(c - near);

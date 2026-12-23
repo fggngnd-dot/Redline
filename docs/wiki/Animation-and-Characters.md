@@ -37,7 +37,10 @@
 - **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real
   1950s garments (`timetravel/PeriodClothes.cpp`): suits and fedoras, shirtwaist dresses, saddle shoes,
   overalls, and overcoats in winter, chosen by age, work and weather. They are cut in code by
-  `tools/characters/period/`; the sources are in [SOURCES.md](../springfield/SOURCES.md).
+  `tools/characters/period/`; the sources are in [SOURCES.md](../springfield/SOURCES.md). The crime
+  game's old Shy Town dresses the same way, by its own years: in the 1920s nearly every man in a hat
+  (fedora, cap or bowler) and no fifties girls' fashions; in 1871 no prints, overcoats and mantles
+  over suits, and women's hair worn long.
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police
   read Teo (see [[Teo's Life|Teos-Life]]).
 

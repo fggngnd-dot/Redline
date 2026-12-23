@@ -639,6 +639,10 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         }
         return glm::length(from - scene) * 1.35f / 12.5f; // city blocks, at city speed
     };
+    // What the year has (setYear): the gaslight city's police are patrolmen on foot, with no dogs or Guard to call.
+    if (kind == UnitKind::Police && ((k9 && (policeOnFoot() || !hasDogCarsInYear())) || (army && policeOnFoot())))
+        return nullptr;
+    const bool onFoot = kind == UnitKind::Police && policeOnFoot();
     const float prepare = army ? 6.0f : kind == UnitKind::Police ? 2.0f : 5.0f; // getting to the vehicle (soldiers mount up)
     const auto& all = services::stations(w);
     int bestStation = -1;
@@ -665,7 +669,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
     }
     // A crew on its way home from another call, if that's quicker.
     ServiceUnit* reuse = nullptr;
-    if (m_traffic)
+    if (m_traffic && !onFoot)
         for (auto& up : m_units) {
             ServiceUnit& o = *up;
             if (o.kind != kind || o.k9 != k9 || o.army != army || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
@@ -700,6 +704,11 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
             if (other->station == bestStation && other->phase == ServiceUnit::Phase::Dispatched)
                 fresh->spawnIn = std::max(fresh->spawnIn, other->spawnIn + 5.0f);
         fresh->phase = ServiceUnit::Phase::Dispatched;
+        if (onFoot) {
+            // The patrolman on the nearest beat hears the rattle and comes running: about half the drive's time.
+            fresh->onFoot = true;
+            fresh->spawnIn = std::clamp(best * 0.5f, 5.0f, 25.0f);
+        }
         m_units.push_back(std::move(fresh));
         u = m_units.back().get();
     }
@@ -794,6 +803,38 @@ glm::vec2 EmergencyServices::stagingPoint(const World& w, glm::vec2 scene, glm::
     const glm::vec2 rel = p - w.origin() - glm::vec2(rw * 0.5f);
     const int lx = int(std::round(rel.x / pitch)), lz = int(std::round(rel.y / pitch));
     return streets::junctionCentre(w, lx, lz) + glm::vec2(pitch * 0.5f, 0.0f);
+}
+
+void EmergencyServices::footOut(const World& w, PedestrianSystem& people, ServiceUnit& u)
+{
+    // Two patrolmen off the nearest beat, coming at a run from round the corner, the way the station is.
+    const glm::vec2 dir = glm::normalize(u.spawnAt - u.scene + glm::vec2(1e-3f, 0.0f));
+    const float reach = std::min(85.0f, glm::length(u.spawnAt - u.scene));
+    const glm::vec2 from = u.scene + dir * std::max(reach, 40.0f);
+    const float yaw = std::atan2(-dir.x, -dir.y);
+    for (int i = 0; i < 2; ++i) {
+        const glm::vec2 side(-dir.y, dir.x);
+        const glm::vec2 at = from + side * (float(i) - 0.5f) * 1.2f + dir * float(i) * 1.5f;
+        const glm::vec3 feet{at.x, people.groundHeight(w, at), at.y};
+        Pedestrian* p = people.spawnResponder(w, Pedestrian::Role::Officer,
+                                              responderLook(i == 0 ? ResponderLook::OfficerMale : ResponderLook::OfficerMale2), feet, yaw, u.id);
+        p->state = Pedestrian::State::Responding;
+        p->stateTime = 0.0f;
+        p->orders = {};
+        p->orders.hasGoal = true;
+        p->orders.goal = u.scene;
+        p->orders.speed = 4.2f;
+        p->orders.arriveWithin = 4.0f;
+        p->previousBones = p->bones;
+        u.crew.push_back(p->id);
+        CrewState& cs = m_crew[p->id];
+        cs = {};
+        cs.slot = i;
+    }
+    u.crewOut = true;
+    u.phase = ServiceUnit::Phase::OnScene;
+    u.phaseTime = 0.0f;
+    u.siren = false;
 }
 
 void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u)
@@ -1268,13 +1309,16 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
                     u.staging = stagingPoint(w, u.scene, u.spawnAt);
                     u.staged = false;
                 }
-                spawnVehicle(w, traffic, u);
+                if (u.onFoot)
+                    footOut(w, people, u);
+                else
+                    spawnVehicle(w, traffic, u);
                 if (u.phase == ServiceUnit::Phase::Dispatched)
                     u.spawnIn = 2.0f; // no road there: try again shortly
             }
             continue;
         }
-        if (!traffic.findAgent(u.agent)) {
+        if (!u.onFoot && !traffic.findAgent(u.agent)) {
             // Its vehicle is gone (a ghost that drove off the island's edge, a reset): start over.
             u.phase = ServiceUnit::Phase::Returning;
             u.agent = 0;
@@ -1339,7 +1383,14 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     for (size_t i = 0; i < m_units.size();) {
         ServiceUnit& u = *m_units[i];
         bool remove = false;
-        if (u.phase == ServiceUnit::Phase::Returning && !u.crewOut) {
+        if (u.onFoot && u.phase == ServiceUnit::Phase::Returning) {
+            // Walked off their beat: gone once nobody's near enough to see them go (or after a while anyway).
+            bool near = false;
+            for (uint32_t id : u.crew)
+                if (const Pedestrian* p = people.find(id))
+                    near |= flatDistance(p->position, player.feet) < 70.0f;
+            remove = (u.phaseTime > 20.0f && !near) || u.phaseTime > 150.0f;
+        } else if (u.phase == ServiceUnit::Phase::Returning && !u.crewOut) {
             // Back at the station (it pulls into the garage), its vehicle gone, or hopelessly
             // stuck somewhere nobody can see.
             TrafficAgent* a = traffic.findAgent(u.agent);
@@ -1383,7 +1434,14 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     const bool manhunt = u.incident == 0;
     Incident* inc = manhunt ? nullptr : incident(u.incident);
     const bool hot = m_wanted.hot(time);
-    const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
+    // On foot (setYear): no car; "the car" is wherever the first of them stands.
+    glm::vec3 carPos = u.onFoot ? glm::vec3(u.scene.x, 0.0f, u.scene.y) : a->car ? a->car->current.position : a->position;
+    if (u.onFoot)
+        for (uint32_t id : u.crew)
+            if (const Pedestrian* p = people.find(id)) {
+                carPos = p->position;
+                break;
+            }
     const float toPlayer = flatDistance(carPos, player.feet);
 
     // Officer down: a partner pulls them to cover first (and nobody leaves until that's done).
@@ -1392,6 +1450,26 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     // The manhunt is over (or this was a report that's done): back to the car and away.
     const bool finished = rescuer == 0 &&
                           (manhunt ? !m_wanted.active() && !(u.phase == P::Blocking && m_block.staged) : (inc == nullptr || inc->closed || (u.phaseTime > (u.detective ? u.canvassFor : 60.0f) && u.phase == P::OnScene)));
+    if (finished && u.phase != P::Returning && u.onFoot) {
+        // Back to the beat: they walk off the way they came.
+        if (inc)
+            inc->closed = true;
+        u.phase = P::Returning;
+        u.phaseTime = 0.0f;
+        u.siren = u.lights = false;
+        const glm::vec2 away = u.scene + glm::normalize(u.spawnAt - u.scene + glm::vec2(1e-3f, 0.0f)) * 150.0f;
+        for (uint32_t id : u.crew)
+            if (Pedestrian* p = people.find(id)) {
+                p->orders = {};
+                p->orders.hasGoal = true;
+                p->orders.goal = away;
+                p->orders.speed = 1.4f;
+                p->orders.arriveWithin = 3.0f;
+            }
+        return;
+    }
+    if (u.phase == P::Returning && u.onFoot)
+        return;
     if (finished && u.phase != P::Returning) {
         if (!u.crewOut || crewAboard(traffic, people, u, false)) {
             if (inc && inc->type == Incident::Type::Hoax && !inc->closed)
@@ -1532,7 +1610,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     }
     case P::OnScene: {
         // The suspect drove off while we were out: back in and after them.
-        if (manhunt && hot && player.car && (toPlayer > 25.0f || (toPlayer > 10.0f && glm::length(xz(player.velocity)) > 5.0f))) {
+        if (!u.onFoot && manhunt && hot && player.car && (toPlayer > 25.0f || (toPlayer > 10.0f && glm::length(xz(player.velocity)) > 5.0f))) {
             if (crewAboard(traffic, people, u, true)) {
                 a->hold = false;
                 u.phase = P::Pursuit;

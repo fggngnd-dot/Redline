@@ -104,7 +104,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
     };
 
     // ---- Up and down again ----
-    const bool wantedUp = airSupport && m_wanted.active() && m_wanted.stars() >= (a.army ? WantedLevel::kArmyStars : 3);
+    const bool wantedUp = airSupport && hasAirInYear() && m_wanted.active() && m_wanted.stars() >= (a.army ? WantedLevel::kArmyStars : 3);
     switch (a.phase) {
     case P::Parked:
         a.rotor = std::max(0.0f, a.rotor - dt / 25.0f);
@@ -147,7 +147,7 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
         break;
     case P::OnStation:
         a.fuel -= dt;
-        if (!airSupport || !m_wanted.active() || windy || a.fuel <= 0.0f) {
+        if (!airSupport || !hasAirInYear() || !m_wanted.active() || windy || a.fuel <= 0.0f) {
             go(P::Returning);
             a.nextAt = time + AirUnit::kRefuel;
             if (m_wanted.active())

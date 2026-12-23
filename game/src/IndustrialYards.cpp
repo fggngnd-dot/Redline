@@ -361,6 +361,10 @@ bool isYardLot(const BlockPlan& b, const Lot& lot)
 {
     if (b.style != DistrictKind::Industrial || lot.shop != ShopKind::None || lot.place != PlaceId::None || lot.utility || lot.house)
         return false;
+    // Chain link, pallets and stacked yards are post-war: in an earlier year
+    // (lot.year, 0 = today) the lot holds a building like its neighbours.
+    if (lot.year != 0 && lot.year < 1950)
+        return false;
     Random rng(hashOf(lot.seed, 0x7a8d));
     return rng.chance(0.4f);
 }
