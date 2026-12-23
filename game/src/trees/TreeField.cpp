@@ -1,4 +1,5 @@
 #include "trees/TreeField.h"
+#include "weather/Felled.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
@@ -452,6 +453,8 @@ void TreeField::storm(const glm::vec3& view, float time, float dt, const glm::ve
         std::vector<int> down;
         for (size_t i = 0; i < b.spots.size(); ++i) {
             const TreeSpot& s = b.spots[i];
+            if (anyFelled() && felled(FelledKind::Tree, treeKey(s.base)))
+                continue; // the storm (weather/StormDamage) already has it down
             const float tall = std::clamp((s.height - 8.0f) / 18.0f, 0.1f, 1.0f);
             const float roots = isConifer(s.species) ? 1.4f : 1.0f; // spruce and pine: shallow roots
             const float chance = 1.0f - std::exp(-step * 9e-6f * pressure * tall * roots);
@@ -640,8 +643,17 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
         const glm::vec2 c = (b.lo + b.hi) * 0.5f;
         const glm::vec3 wind = localWindAt({c.x, b.spots.front().base.y + 8.0f, c.y}, time, forcedWind);
         m_stats.shaking += b.shakes.size();
+        // Trees a storm blew down are drawn lying where they fell (weather/StormDamageView):
+        // a block with any down draws its trees one by one, leaving those out.
+        bool anyDown = false;
+        if (anyFelled())
+            for (const TreeSpot& s : b.spots)
+                if (felled(FelledKind::Tree, treeKey(s.base))) {
+                    anyDown = true;
+                    break;
+                }
         const float blockLoad = boughSnowLoad(std::max(b.boughSnow, 0.0f));
-        if (nearest >= kMergedFrom && b.merged) {
+        if (nearest >= kMergedFrom && b.merged && !anyDown) {
             redline::MeshInstance mi{b.merged.get(), glm::mat3(1.0f), glm::vec3(0.0f),
                                      glm::vec4(wind.x, wind.z, packGustSnow(wind.y, blockLoad * 0.8f), 1024.0f + 4096.0f)};
             mi.fade = chunkFade;
@@ -650,6 +662,8 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             continue;
         }
         for (const TreeSpot& s : b.spots) {
+            if (anyDown && felled(FelledKind::Tree, treeKey(s.base)))
+                continue;
             const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
             LodPick pick = pickLod(d);
             if (chunkFade != 0.0f)

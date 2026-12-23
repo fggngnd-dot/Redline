@@ -25,6 +25,9 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
+#include "DirectStorage.h"
+#include "GpuMemory.h"
+
 #include <array>
 #include <unordered_map>
 #include <cstdint>
@@ -45,6 +48,8 @@ public:
               const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
     ~D3D12Mesh() override;
     void updateVertices(const Vertex* vertices, size_t count) override;
+    // Streamed meshes: false until the copy queue has copied its data in.
+    bool resident() const override;
 
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
@@ -68,6 +73,11 @@ public:
     uint64_t vertexBytes = 0;
     uint32_t dirtySlot = 0; // the frame slot written last
 
+    // Streamed meshes (D3D12Renderer::prepare/finish): where the buffer sits
+    // in the geometry heaps, and the copy-fence value its copy signals.
+    d3d12::GeometryBlock block;
+    uint64_t copyValue = 0; // 0 = uploaded the old way (on the graphics queue)
+
 private:
     D3D12Renderer& m_owner;
     ComPtr<ID3D12Resource> m_buffer;
@@ -80,8 +90,15 @@ public:
     ~D3D12Renderer() override;
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
+    // Streamed uploads (WorldStreamer): prepare() on a worker packs the mesh
+    // into upload memory and places its buffer in a geometry heap; finish()
+    // on the main thread only records the copy on the copy queue.
+    std::unique_ptr<PreparedUpload> prepare(const MeshData& data) override;
+    std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload> prepared) override;
+    void flushPrepared() override;
     void setTextures(const TextureSetData& textures) override;
     bool updateTextureLayer(uint32_t layer, const TextureSetData& one) override;
+    bool hasOwnTextureCache(const std::string& cacheId) const override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
@@ -102,12 +119,21 @@ public:
     void forgetDynamic(D3D12Mesh* mesh);
     // Called by D3D12Mesh: drops its ray tracing structure (look step 15).
     void forgetBlas(const D3D12Mesh* mesh);
+    // Called by D3D12Mesh: the copy queue's progress, and freeing a streamed mesh's heap range.
+    uint64_t copyCompleted() const;
+    void retireGeometry(const d3d12::GeometryBlock& block, uint64_t copyValue);
 
 private:
 public:
     static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
 private:
     static constexpr uint32_t kCascades = 4;
+    // Command lists recorded beside the main one each frame: the pre-pass list
+    // (dynamic-mesh copies), one per shadow cascade, and the reflection probe's.
+    // The cascades and the probe are recorded on worker threads while the main
+    // thread records the scene (multithreaded recording, perf Q3).
+    static constexpr uint32_t kRecordPre = 0, kRecordCascade0 = 1, kRecordProbe = 1 + kCascades,
+                              kRecordLists = 2 + kCascades;
     static constexpr uint32_t kBloomLevels = 6;
     static constexpr uint32_t kTableSize = 16;   // shader-resource slots per pass (10-14: clouds)
 
@@ -120,6 +146,8 @@ private:
 
     struct Frame {
         ComPtr<ID3D12CommandAllocator> allocator;
+        std::array<ComPtr<ID3D12CommandAllocator>, kRecordLists> recordAllocators; // one per extra list
+        ComPtr<ID3D12CommandAllocator> computeAllocator;                         // async compute (when on)
         ComPtr<ID3D12CommandAllocator> uploadAllocator;
         ComPtr<ID3D12Resource> constants; // upload heap, mapped for its whole life
         uint8_t* constantsPtr = nullptr;
@@ -198,6 +226,11 @@ private:
     void releaseCompleted();
     void openUploadList();
     void flushUploads();
+    // The copy queue (streamed meshes).
+    void createCopyQueue();
+    void createComputeQueue();
+    void openCopyList();
+    void waitForCopies();
 
     void transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_RESOURCE_STATES to);
     // rows: 12 more floats (the draw constants' rotation rows), for passes that need them.
@@ -207,11 +240,12 @@ private:
 
     std::string m_deviceName;
     bool m_vsync = true;
-    const Window* m_window = nullptr; // vsync can change in the settings
+    Window* m_window = nullptr; // vsync can change in the settings
     bool m_tearingSupported = false;
 
     ComPtr<IDXGIFactory4> m_factory;
     ComPtr<IDXGIAdapter1> m_adapter;
+    bool m_softwareAdapter = false; // WARP: async compute and parallel recording start off
     ComPtr<ID3D12Device> m_device;
     ComPtr<ID3D12CommandQueue> m_queue;
     ComPtr<IDXGISwapChain3> m_swapChain;
@@ -220,11 +254,56 @@ private:
     uint64_t m_lastSignaled = 0;
 
     ComPtr<ID3D12GraphicsCommandList> m_commandList;
+    std::array<ComPtr<ID3D12GraphicsCommandList>, kRecordLists> m_recordLists; // closed between frames
+    float m_recordMs = 0.0f;
+    uint32_t m_lastListCount = 0;
+    bool m_parallelRecording = true; // REDLINE_NO_PARALLEL_RECORD=1: the side lists are recorded in turn on the main thread
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
     bool m_uploadListOpen = false;
     size_t m_pendingUploadBytes = 0;
     std::array<Frame, kFrames> m_frames;
     uint32_t m_frameIndex = 0;
+
+    // Streaming: a copy queue next to the graphics one, so a chunk's 20-odd
+    // MB cross PCIe while frames keep drawing; the streamer draws a mesh
+    // only once its copy has landed (D3D12Mesh::resident).
+    std::shared_ptr<d3d12::GpuMemory> m_memory; // shared with prepared uploads still on the workers
+    ComPtr<ID3D12CommandQueue> m_copyQueue;
+    ComPtr<ID3D12Fence> m_copyFence;
+    void* m_copyEvent = nullptr;
+    uint64_t m_copySignaled = 0;
+    ComPtr<ID3D12GraphicsCommandList> m_copyList;
+    struct CopyAllocator {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        uint64_t fenceValue = 0; // copy-fence value that frees it
+    };
+    std::vector<CopyAllocator> m_copyAllocators;
+
+    // Async compute (perf Q3): a compute queue beside the graphics one. The
+    // clusters' first culling pass (virtual geometry G2) runs there while the
+    // graphics queue draws the shadow cascades; the graphics queue waits for
+    // it just before the scene. m_gfxSync marks "the graphics queue got this
+    // far" (everything before this frame's lists: last frame's depth pyramid,
+    // this frame's uploads) for the compute queue to wait on. Separate from
+    // m_fence, whose values mean "a frame is done". REDLINE_NO_ASYNC_COMPUTE=1
+    // keeps the culling on the graphics queue.
+    // DirectStorage (perf Q4): the texture cache straight into video memory.
+    // Each texture set has a file in cache/textures-d3d12 holding its three
+    // array slices as GDeflate blobs in the GPU's copy layout.
+    std::unique_ptr<d3d12::DirectStorage> m_storage;
+    std::string m_gpuTextureFolder; // empty: no own texture cache
+    std::string gpuTexturePath(const std::string& cacheId) const;
+    void writeGpuTextureCache(const TextureSetData& tex, const std::vector<uint32_t>& layers);
+
+    ComPtr<ID3D12CommandQueue> m_computeQueue;
+    ComPtr<ID3D12Fence> m_computeFence, m_gfxSyncFence;
+    uint64_t m_computeSignaled = 0, m_gfxSyncSignaled = 0;
+    ComPtr<ID3D12GraphicsCommandList> m_computeList;
+    bool m_computeRecorded = false; // this frame has work in m_computeList
+    size_t m_copyAllocatorOpen = 0;
+    bool m_copyListOpen = false;
+    uint64_t m_copyListBytes = 0;
+    uint64_t m_copyWaits = 0; // frames that drew a mesh still being copied (the graphics queue waited)
 
     ComPtr<ID3D12DescriptorHeap> m_rtvHeap, m_dsvHeap, m_srvHeap;
     uint32_t m_rtvSize = 0, m_dsvSize = 0, m_srvSize = 0;

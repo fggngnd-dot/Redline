@@ -1080,6 +1080,9 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
     // A gun shown at arm's length is one to grab, not to run from (fight/: brawlers wrestle it away).
     if (p.state == S::Fighting && d.kind == K::WeaponShown && dist < 2.5f)
         return;
+    // A shot going off between their own hands (wrestling for a gun, fight/): they don't let go of it.
+    if (p.state == S::Fighting && d.kind == K::Gunshot && dist < 1.5f)
+        return;
     if (p.state == S::Fighting)
         p.inFight = false;
     Random rng(hashOf(p.seed, d.incident, uint64_t(m_time * 7.0f)));
@@ -1648,6 +1651,28 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             continue;
         }
         ++i;
+    }
+    // Too many bodies: a long fight leaves everyone it knocks down lying near the player for
+    // good (the ambulances never get through at six stars), and each one costs a pose, a draw
+    // and the look-around checks every step. Keep the nearest maxBodies; the furthest go first.
+    {
+        std::vector<std::pair<float, uint32_t>> bodies;
+        for (const auto& pp : m_people) {
+            const Pedestrian& p = *pp;
+            if (p.state == S::Down && !p.stationed && !p.keep && !p.unit && !p.ragdoll && !p.seatedIn)
+                bodies.push_back({glm::length(glm::vec2(p.position.x, p.position.z) - c), p.id});
+        }
+        if (int(bodies.size()) > maxBodies) {
+            std::sort(bodies.begin(), bodies.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            bodies.resize(bodies.size() - size_t(std::max(0, maxBodies)));
+            for (const auto& [d, gone] : bodies) {
+                for (auto& o : m_people)
+                    if (o->follow == gone)
+                        o->follow = 0;
+                remove(gone);
+            }
+            m_bodiesCleared += int(bodies.size());
+        }
     }
     // Umbrellas: up when it rains (for those who brought one), down when it stops; a few
     // people a second, so they don't all go up on the same frame.

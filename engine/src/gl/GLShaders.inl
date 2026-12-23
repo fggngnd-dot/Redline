@@ -70,6 +70,7 @@ float cloudDensity(vec3 p)
 // snow (~0.5 mm/h) leaves ~1.5 km. Fitted: 0.0035 S^0.82 per metre.
 uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
 uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
+uniform vec4 uWetFx;  // wetness W5: x porous things soaked 0..1, y drops on glass and paint 0..1, z evaporation mm/h, w humidity
 uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
 uniform vec4 uGreenRiver; // seasons S12: x the green river 0..1, y its half width (m)
 uniform vec4 uGreenSeg;   // seasons S12: the dyed stretch, from xy to zw (world x,z)
@@ -140,8 +141,14 @@ vec3 lightAt(int li, vec3 P, out vec3 L, out float d2)
 // Light `li` scattered toward the eye by the air along the ray o + dir * s,
 // a <= s <= b: the 1 / distance^2 integral in closed form (no noise), with
 // the light's reach and cone taken where the ray passes closest.
+// A room's lamp (LocalLight cosInner below -4): it lights indoor surfaces only,
+// and the street's lights only outdoor ones (walls don't stop local lights).
+bool indoorLamp(int li) { return gridRow(li * 3 + 2).w < -4.0; }
+
 vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
 {
+    if (indoorLamp(li))
+        return vec3(0.0); // no glow in the street's haze from a lamp behind a wall
     vec4 Pr = gridRow(li * 3);
     vec4 C = gridRow(li * 3 + 1);
     if (C.w < -2.5)
@@ -673,6 +680,87 @@ vec2 rainRipples(vec2 p, float time)
     return g;
 }
 
+// Wetness W5: water standing on glass and car paint, worked out in the pane's
+// own coordinates (metres, y up the glass: drops run down -y), so it stays put
+// on a moving car. Beads, each its own size, shrinking as they evaporate; and
+// while rain keeps feeding them on steep glass, runnels: a drop at a time
+// sliding down in fits and starts (it stops where it meets a dry patch, then
+// grows heavy enough to go on), wiping a clean track through the beads above
+// it. Returns the tilt the water gives the surface (xy, in the pane's side and
+// up directions) and how much of the point is water (z).
+vec3 paneDrops(vec2 q, float amount, float running, float steep, float time, float cell)
+{
+    vec3 r = vec3(0.0);
+    float wiped = 0.0;
+    if (running > 0.0 && steep > 0.3) {
+        float laneW = cell * 4.5;
+        float lane = floor(q.x / laneW);
+        float hl = hash12(vec2(lane, 19.3));
+        if (hl < running * steep) {
+            float period = 1.1 + 0.9 * hash12(vec2(lane, 8.1));
+            float speed = (0.04 + 0.22 * hash12(vec2(lane, 4.4))) * steep;
+            float t = time * speed / period + hl * 13.0;
+            float go = t + 0.11 * sin(t * 12.566 + hl * 9.0); // stop and go
+            float y = (1.0 - fract(go)) * period;
+            float yl = mod(q.y + hl * 3.7, period);
+            float xc = (lane + 0.5) * laneW + cell * 0.7 * sin(q.y * 6.0 + hl * 20.0);
+            vec2 d = vec2((q.x - xc) / (cell * 0.5), (yl - y) / (cell * 0.75));
+            float l = length(d);
+            if (l < 1.0) {
+                r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
+                r.z = 1.0;
+            }
+            float above = yl - y;
+            if (above > 0.0 && above < 0.5 * period && abs(q.x - xc) < cell * 0.32) {
+                wiped = 1.0;
+                r.z = max(r.z, 0.5); // the track stays wet, smooth
+            }
+        }
+    }
+    for (int k = 0; k < 2; ++k) {
+        float cs = cell * (k == 0 ? 1.0 : 0.55);
+        vec2 g = q / cs + float(k) * vec2(0.31, 0.57);
+        vec2 c = floor(g);
+        vec2 f = fract(g) - 0.5;
+        float h = hash12(c + float(k) * 41.0);
+        if (h > amount * (k == 0 ? 0.8 : 0.6) || wiped > 0.5) continue;
+        vec2 o = (vec2(hash12(c + 3.1), hash12(c + 7.7)) - 0.5) * 0.45;
+        float rad = (0.14 + 0.3 * hash12(c + 1.3)) * (0.45 + 0.55 * amount);
+        vec2 d = (f - o) / rad;
+        d.y *= mix(1.0, 0.8, steep); // drops on steep glass sag into teardrops
+        float l = length(d);
+        if (l < 1.0 && r.z < 0.99) {
+            r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
+            r.z = 1.0;
+        }
+    }
+    return r;
+}
+
+// The frame of a pane (or panel) for paneDrops: coordinates in the mesh's own
+// space (pos, normal, up) and the matching world directions for the tilt.
+vec3 waterOnPane(vec3 objPos, vec3 objN, vec3 objUp, vec3 N, float amount, float running, float time, float cell, float dist,
+                 out float cover)
+{
+    cover = 0.0;
+    float fadeOut = 1.0 - smoothstep(cell * 500.0, cell * 900.0, dist); // beads too small to see further off shimmer
+    if (amount < 0.01 || fadeOut <= 0.0) return N;
+    float upness = dot(objN, objUp);
+    float steep = 1.0 - abs(upness);
+    vec3 tO = objUp - objN * upness;
+    vec3 tW = vec3(0.0, 1.0, 0.0) - N * N.y;
+    if (dot(tO, tO) < 0.01) { // flat: any direction will do, the same in both spaces
+        tO = abs(objN.x) < 0.9 ? cross(objN, vec3(1.0, 0.0, 0.0)) : cross(objN, vec3(0.0, 0.0, 1.0));
+        tW = abs(N.x) < 0.9 ? cross(N, vec3(1.0, 0.0, 0.0)) : cross(N, vec3(0.0, 0.0, 1.0));
+    }
+    tO = normalize(tO);
+    tW = normalize(tW);
+    vec3 sO = cross(tO, objN), sW = cross(tW, N);
+    vec3 d = paneDrops(vec2(dot(objPos, sO), dot(objPos, tO)), amount, running, steep, time, cell);
+    cover = d.z * fadeOut;
+    return normalize(N + (sW * d.x + tW * d.y) * 0.45 * fadeOut);
+}
+
 // Lake and sea waves (water milestone 1): the game's own wave function
 // (game/src/water/Waves.cpp displacement()), evaluated the same way here so a
 // boat rides exactly the wave you see. uWaves: direction, k, amplitude, phase
@@ -837,6 +925,9 @@ flat out vec4 vDrawParams;
 flat out float vFade;
 flat out float vNoSnow;
 out float vOwnWet; // > 0: a character's own wetness (rain, sweat, fresh blood), 0.002 = dry
+out vec3 vObjPos;    // wetness W5: the point in the mesh's own space (drops stay on a moving car's glass)
+out vec3 vObjNormal;
+flat out vec3 vObjUp; // world up, in the mesh's own space
 uniform vec3 uSpriteCamera; // the camera, for light sprites // MeshInstance::fade (dithered detail-level cross-fade)
 out vec4 vCurClip;  // unjittered, this frame (motion vectors)
 out vec4 vPrevClip; // where this point was on last frame's screen
@@ -949,6 +1040,9 @@ void main()
     vUV = uvOut;
     vNoSnow = float(uSkinned); // people (skinned) don't wear the ground's snow
     vOwnWet = aNormal.w;
+    vObjPos = position;
+    vObjNormal = modelNormal;
+    vObjUp = aInst1.xyz;
     vMaterial = int(aMaterial + 0.5);
     vLayer = int(floor(aLayer + 0.5));
     // Push the lookup point slightly off the surface to avoid "shadow acne".
@@ -1015,6 +1109,9 @@ flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
 in float vOwnWet;         // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
+in vec3 vObjPos;          // wetness W5: the mesh's own space (see paneDrops)
+in vec3 vObjNormal;
+flat in vec3 vObjUp;
 const float PI = 3.14159265;
 
 // The scene probe (Renderer::sceneProbe): six square faces of the world
@@ -1090,6 +1187,7 @@ bool gInRoom = false;
 vec3 gRoomLo = vec3(0.0), gRoomHi = vec3(0.0);
 bool lightReaches(int li, vec3 P)
 {
+    if (indoorLamp(li)) return true; // a room's own ceiling lamp (only ever asked for indoors)
     float mark = gridRow(li * 3 + 1).w;
     bool lamp = mark < -2.1 && mark > -2.4;
     if (lamp != gInRoom) return false;
@@ -1097,7 +1195,7 @@ bool lightReaches(int li, vec3 P)
     return !lamp || (all(greaterThan(to, gRoomLo - 0.05)) && all(lessThan(to, gRoomHi + 0.05)));
 }
 
-vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+vec3 localLightsOf(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV, bool indoor)
 {
     vec3 sum = vec3(0.0);
     if (uLightGridInfo.w < 0.5)
@@ -1105,6 +1203,8 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
     ivec2 cl = lightCluster(dot(P - uCameraPos, uViewForward), gl_FragCoord.xy);
     for (int k = 0; k < cl.y; ++k) {
         int li = int(gridUint(cl.x + k, int(uLightGridInfo.y)));
+        if (indoorLamp(li) != indoor)
+            continue;
         vec3 L;
         float d2;
         if (!lightReaches(li, P)) continue;
@@ -1125,6 +1225,10 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         sum += (diffuseColor / PI * (1.0 - F) * NdotL + spec * NdotLs) * radiance;
     }
     return sum;
+}
+vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+{
+    return localLightsOf(P, N, V, diffuseColor, f0, a, NdotV, false);
 }
 
 // An eyeball's colour at e (across, up; in eyeball radii, seen from the
@@ -1647,6 +1751,14 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    // A window with a real room behind it (interiors/: room code + 8): close up
+    // the glass steps aside and you see the room itself; further off the
+    // shader's room stands in for it.
+    float windowSeed = vRawColor.r;
+    if (vMaterial == MAT_WINDOW && windowSeed >= 8.0) {
+        if (length(uCameraPos - P) < 105.0) discard;
+        windowSeed -= 8.0;
+    }
     if (vFade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         ivec2 q = ivec2(gl_FragCoord.xy) & 3;
@@ -1800,7 +1912,7 @@ void main()
         emissive += vec3(1.0, 0.8, 0.6) * w * (1.0 - detail) * uNightLights * 0.1; // far away: the average glow
     } else if (vMaterial == MAT_WINDOW) {
         float lit;
-        vec3 room = fakeRoom(P, V, N, vUV, vRawColor.r, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
+        vec3 room = fakeRoom(P, V, N, vUV, windowSeed, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
         albedo = vec3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;
@@ -1823,6 +1935,41 @@ void main()
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * mix(0.3, 2.4, uNightLights);
         roughness = 0.3;
+    } else if (vMaterial == MAT_WATER && (int(max(vDrawParams.w, 0.0) + 0.5) & 16384) != 0) {
+        // Flood water (storm damage SD4): shallow, brown with silt and running. Colour r
+        // = silt (0 clear .. 1 thick brown), g = depth (m, to 1); uv = the flow (m/s).
+        float silt = clamp(vRawColor.r, 0.0, 1.0);
+        float deep = clamp(vRawColor.g, 0.0, 1.0);
+        vec2 flow = vUV;
+        float spd = length(flow);
+        float d = length(uCameraPos - P);
+        float fade = 1.0 / (1.0 + d * 0.012);
+        // Ripples carried along by the current: two copies a half cycle apart, each
+        // dragged downstream and faded out before it has gone far (a flow map).
+        float ph1 = fract(uTime * 0.35), ph2 = fract(uTime * 0.35 + 0.5);
+        float w1 = 1.0 - abs(ph1 * 2.0 - 1.0);
+        vec2 g1 = waveGrad(P.xz * 0.8 - flow * ph1 * 2.2);
+        vec2 g2 = waveGrad(P.xz * 0.8 - flow * ph2 * 2.2 + 13.7);
+        vec2 g = mix(g2, g1, w1) * (0.06 + 0.22 * min(spd, 2.5)) +
+                 waveGrad(P.xz * 0.21 + vec2(uTime * 0.04, -uTime * 0.03)) * 0.05;
+        // Standing waves and boils where it runs fast and deep.
+        g += waveGrad(P.xz * 2.3 - flow * uTime * 0.6) * 0.12 * smoothstep(1.0, 3.0, spd) * fade;
+        N = normalize(vec3(-g.x * fade, 1.0, -g.y * fade));
+        // Floodwater is opaque with what it carries: a few cm reads dark (the wet road under
+        // a skin of silt), from ~25 cm it's the khaki-brown of a river in spate.
+        vec3 mud = mix(vec3(0.085, 0.075, 0.055), vec3(0.230, 0.170, 0.095), silt);
+        albedo = mix(vec3(0.040, 0.037, 0.032), mud, smoothstep(0.03, 0.25, deep));
+        // Foam and scum in streaks along the current (stretched with it), denser in fast water.
+        vec2 dir = spd > 0.05 ? flow / spd : vec2(1.0, 0.0);
+        vec2 fq = vec2(dot(P.xz, dir) - uTime * spd * 0.9, dot(P.xz, vec2(-dir.y, dir.x)));
+        float streak = valueNoise(vec2(fq.x * 0.35, fq.y * 2.6)) * 0.65 + valueNoise(fq * vec2(1.3, 6.0)) * 0.35;
+        float foam = smoothstep(0.62, 0.82, streak) * smoothstep(0.5, 2.2, spd) * (0.4 + 0.6 * silt);
+        albedo = mix(albedo, vec3(0.42, 0.38, 0.31), foam * 0.8);
+        roughness = mix(0.03 + 0.04 * min(spd, 2.0), 0.6, foam);
+        metal = 0.0;
+        f0s = 0.02;
+        mirror = 0.45 * (1.0 - foam); // muddy water: the sky's glare at a low angle, not a lake's mirror
+        textured = false;
     } else if (vMaterial == MAT_NEON) {
         // A neon tube (redline/Neon.h); see the Direct3D 12 shader.
         float code = vUV.x;
@@ -2148,10 +2295,24 @@ void main()
         } else {
             albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08);
         }
-        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + uWetness * 0.25 + uRainFx.z * 0.08) * uWetness;
+        // Wetness W5: puddles lie in the road's real low spots. Its relief (mm below
+        // the crown): broad dips and sags, wheel-worn hollows, small pits. The
+        // water level (puddles 0..1 = 0..9 mm over the deepest) fills them from
+        // the bottom up; as it evaporates the level falls and every puddle shrinks
+        // toward its own deepest point, leaving a dark damp rim where it stood.
+        // Only on level road: water runs off a slope.
+        float relief = valueNoise(P.xz * 0.27) * 0.5 + valueNoise(P.xz * 0.83 + 5.7) * 0.32 + valueNoise(P.xz * 3.1) * 0.18;
+        float lowMM = smoothstep(0.42, 0.92, relief) * 9.0;
+        float level = clamp(uRainFx.z, 0.0, 1.0) * 9.0 * smoothstep(0.975, 0.996, Ngeo.y);
+        float waterMM = lowMM - 9.0 + level;
+        float puddle = smoothstep(0.0, 0.5, waterMM) * step(0.02, level);
+        float damp = smoothstep(-2.5, 0.0, waterMM) * step(0.02, level);
+        wet = max(wet, max(puddle, damp * 0.85));
         // In a downpour the whole road runs with a film of water (Gallaway: ~0.8 mm at 50 mm/h).
         float film = smoothstep(0.08, 0.9, uRainFx.w) * uWetness;
         puddle = max(puddle, film * (0.25 + 0.3 * valueNoise(P.xz * 0.6)));
+        // Deeper water hides the road under it: darker, a cleaner mirror.
+        albedo *= mix(1.0, 0.75, smoothstep(0.5, 4.0, waterMM) * puddle);
         mirror = max(mirror, puddle * 0.9);
         roughness = mix(roughness, 0.02, puddle);
         N = normalize(mix(N, vec3(0, 1, 0), puddle));
@@ -2729,9 +2890,80 @@ void main()
             roughness = mix(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
-        albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
-        roughness = mix(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
-        mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+        // Wetness W5: every material wets and dries its own way.
+        bool sealed = vMaterial == MAT_PAINT || vMaterial == MAT_METAL || vMaterial == MAT_CARGLASS || vMaterial == MAT_GLASS ||
+                      vMaterial == MAT_WINDOW || vMaterial == MAT_LAMP || vMaterial == MAT_SIGN || vMaterial == MAT_EMISSIVE ||
+                      vMaterial == MAT_WATER || vMaterial == MAT_ICE || vMaterial == MAT_BLOOD || vMaterial == MAT_RAIN || vMaterial == MAT_NEON || pane;
+        bool sheltered = any(greaterThan(indoorLight(P), vec3(0.0)));
+        float soak = sheltered ? 0.0 : clamp(uWetFx.x, 0.0, 1.0);
+        float dist = length(uCameraPos - P);
+        if (sealed) {
+            // Glass, paint and metal take no water in: they stay their colour, a
+            // touch glossier, with drops standing on them (paneDrops) until they dry.
+            float amount = sheltered ? 0.0 : clamp(max(uWetFx.y, smoothstep(0.1, 1.5, uRainFx.x)), 0.0, 1.0);
+            bool glassy = vMaterial == MAT_CARGLASS || vMaterial == MAT_GLASS || vMaterial == MAT_WINDOW;
+            if (wall && vMaterial != MAT_CARGLASS && vMaterial != MAT_PAINT) {
+                // Building glass and metal: rain only reaches the side the wind drives it at.
+                float drive = clamp(-dot(N.xz, uWind.xy) / 6.5, 0.0, 1.0);
+                amount *= 0.15 + 0.85 * drive;
+            }
+            if ((glassy || vMaterial == MAT_PAINT) && amount > 0.01 && dot(N, V) > 0.0) {
+                float running = smoothstep(0.3, 4.0, uRainFx.x) * (sheltered ? 0.0 : 1.0);
+                float cover;
+                vec3 Nd = waterOnPane(vObjPos, normalize(vObjNormal), normalize(vObjUp), N, amount * (vMaterial == MAT_PAINT ? 0.85 : 1.0),
+                                      running, uTime, vMaterial == MAT_PAINT ? 0.009 : 0.014, dist, cover);
+                N = Nd;
+                roughness = mix(roughness, 0.03, cover);
+                if (vMaterial == MAT_PAINT) mirror = max(mirror, cover * 0.4);
+                // Far off, the drops are only a haze that blurs the reflection.
+                roughness = mix(roughness, max(roughness, 0.14), amount * smoothstep(5.0, 14.0, dist) * (glassy ? 1.0 : 0.4));
+            }
+            if (vMaterial == MAT_METAL) roughness = mix(roughness, roughness * 0.6, max(wet, amount));
+        } else {
+            float surf;
+            if (wall) {
+                // Wind-driven rain: drops fall at ~6 m/s, so a 6 m/s wind drives them in at 45
+                // degrees onto the walls facing it; the lee walls stay dry. Water gathers at the
+                // top and down from ledges and sills in streaks; soaked brick keeps the pattern
+                // for hours after.
+                float drive = clamp(-dot(N.xz, uWind.xy) / 6.5, 0.0, 1.0);
+                float streak = valueNoise(vec2(across * 2.3, P.y * 0.12)) * 0.6 + valueNoise(vec2(across * 9.0, P.y * 0.7)) * 0.4;
+                float rainNow = sheltered ? 0.0 : smoothstep(0.2, 8.0, uRainFx.x) * (0.12 + 0.88 * drive);
+                surf = clamp(max(rainNow, soak * (0.2 + 0.8 * drive)) * (0.45 + 0.75 * streak) - 0.05, 0.0, 1.0);
+                if (plant) surf *= 0.6;
+            } else {
+                // Drying out: the high points of the surface's grain dry first, the hollows last.
+                float hi = valueNoise(P.xz * 1.7) * 0.55 + valueNoise(P.xz * 7.3) * 0.3 + valueNoise(P.xz * 0.23) * 0.15;
+                surf = smoothstep(hi - 0.12, hi + 0.12, wet * 1.3 - 0.15);
+                if (vMaterial == MAT_ASPHALT) surf = max(surf, wet > 0.99 ? 1.0 : 0.0);
+            }
+            if (sheltered) surf = 0.0;
+            // What soaked in: concrete dries in blotches with its joints darkest, soil and
+            // brick stay dark for hours; asphalt takes little in.
+            float inside = soak;
+            if (vMaterial == MAT_CONCRETE) {
+                vec2 tile = fract(P.xz / 2.0);
+                float joint = (!wall && (min(tile.x, 1.0 - tile.x) < 0.02 || min(tile.y, 1.0 - tile.y) < 0.02)) ? 1.0 : 0.0;
+                inside = soak * max(smoothstep(0.25, 0.75, valueNoise(P.xz * 0.8) * 0.7 + soak * 0.5), joint);
+            } else if (vMaterial == MAT_ASPHALT) {
+                inside = soak * 0.3;
+            } else if (vMaterial == MAT_TERRAIN || vMaterial == MAT_ROCK || vMaterial == MAT_FACADE || vMaterial == MAT_PLAIN) {
+                inside = soak * smoothstep(0.2, 0.6, valueNoise(P.xz * 0.5 + P.y * 0.3) * 0.6 + soak * 0.6);
+            }
+            if (wall) inside = 0.0; // (the walls' own soaking is in surf)
+            float dark = max(surf, inside * 0.85);
+            // How much darker each gets wet (Lekner & Dorf 1988: water in the pores
+            // traps light by total internal reflection; dark grain darkens most).
+            float k = vMaterial == MAT_ASPHALT ? 0.55 : vMaterial == MAT_CONCRETE ? 0.64 : vMaterial == MAT_FACADE ? 0.6 :
+                      vMaterial == MAT_TERRAIN ? 0.7 : (leaves || vMaterial == MAT_FOLIAGE) ? 0.85 : vMaterial == MAT_ROCK ? 0.62 : 0.68;
+            albedo *= mix(1.0, k, dark);
+            // Only standing water shines; soaked-in water just darkens.
+            float gloss = surf * (wall ? 0.6 : 1.0);
+            float rWet = vMaterial == MAT_ASPHALT ? 0.12 : vMaterial == MAT_CONCRETE ? 0.3 : plant ? 0.45 : wall ? 0.4 : 0.22;
+            roughness = mix(roughness, min(roughness, rWet), gloss);
+            mirror = max(mirror, gloss * (wall ? 0.0 : (plant ? 0.03 : vMaterial == MAT_ASPHALT ? 0.25 : 0.1)));
+            wet = gloss;
+        }
     }
 
     float ao = texAO * ((wall && vMaterial != MAT_WINDOW) ? mix(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
@@ -2762,8 +2994,11 @@ void main()
     }
     vec3 color;
     vec3 ambientPart = vec3(0.0);
-    vec3 roomLight = indoorLight(P); // a known room: its own light, whatever stands in it
-    if (vMaterial == MAT_INTERIOR && !any(greaterThan(roomLight, vec3(0.0)))) roomLight = vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid);
+    // A room the game lights (its volume's colour: warm in homes, cooler in offices), else
+    // indoor surfaces' standard light, dimmed in a blackout.
+    vec3 roomLight = indoorLight(P);
+    if (vMaterial == MAT_INTERIOR && !any(greaterThan(roomLight, vec3(0.0))))
+        roomLight = vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) * mix(1.0, 0.2, uNightLights); // seen from the dark street: not a glare
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     if (indoors) {
@@ -2783,7 +3018,9 @@ void main()
         gRoomLo = roomLo;
         gRoomHi = roomHi;
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 0.15 + shine) * roomLight + emissive +
-                localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
+                localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao; // the furniture's own lamps, in this room
+        // The room's own ceiling lamps: pools of light under each fitting, falling off to the corners.
+        color += localLightsOf(P, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
         ambientPart = (diffuseColor * lightAmount * ao + shine * 0.6) * roomLight * 0.78;
         if (vMaterial == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
@@ -3352,11 +3589,14 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
         return vec3(0.0);
     vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(N, T);
-    float n0 = hash12v(gl_FragCoord.xy + fract(uTime * 3.7) * 311.0);
-    float n1 = hash12v(gl_FragCoord.yx * 1.37 + fract(uTime * 2.3) * 191.0);
+    // Interleaved gradient noise, shifted every frame: neighbouring pixels take well spread rays,
+    // so the frame blending settles to a smooth result (white noise left grain on bright surfaces).
+    float n0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 37.31) * 0.618034 + fract(uTime * 3.7));
+    float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.yx + 19.0, vec2(0.06711056, 0.00583715))) + fract(uTime * 23.17) * 0.754878 + fract(uTime * 2.3));
     float reach = min(2.0 + dist * 0.05, 7.0);
     vec3 start = P + N * (0.03 + dist * 0.002);
     vec3 gathered = vec3(0.0);
+    float cap = 4.0 * max(dot(hemi, vec3(0.3333)), 0.02);
     const int kRays = 4, kSteps = 6;
     for (int r = 0; r < kRays; ++r) {
         // Cosine-weighted directions over the hemisphere.
@@ -3374,7 +3614,10 @@ vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
             if (sceneDist <= 0.0) continue;
             float behind = length(S - uCameraPos) - sceneDist;
             if (behind > 0.05 && behind < 1.5) {
-                gathered += texture(uScene, uv).rgb;
+                // Squash very bright hits (a sunlit table top seen by one ray in four): they made
+                // lone bright dots that the frame blending can't average away.
+                vec3 hit = texture(uScene, uv).rgb;
+                gathered += hit / (1.0 + max(hit.r, max(hit.g, hit.b)) / cap);
                 break;
             }
         }
@@ -3922,8 +4165,11 @@ void main()
     float motion = length((prevUv - vUv) / uTexel);
     float keep = mix(0.9, 0.8, clamp(motion / 8.0, 0.0, 1.0));
     vec3 result = mix(squash(current), fromYCoCg(history), keep);
-    // Blending frames softens a little: give back some of this frame's fine detail.
-    result = clamp(result + 0.25 * (squash(current) - fromYCoCg(mean)), vec3(0.0), vec3(0.999));
+    // Blending frames softens a little: give back some of this frame's fine detail, but only
+    // detail the history agrees with. Noise that changes every frame (the bounce light's rays)
+    // differs from the history, and giving it back would keep it on screen forever as grain.
+    float agree = 1.0 - smoothstep(0.015, 0.06, length(squash(current) - fromYCoCg(history)));
+    result = clamp(result + 0.25 * agree * (squash(current) - fromYCoCg(mean)), vec3(0.0), vec3(0.999));
     fragColor = vec4(unsquash(result), 1.0);
 }
 )GLSL";

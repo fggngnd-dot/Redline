@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
 #include <string>
@@ -271,7 +272,9 @@ int main()
     {
         int bx = 0, bz = 0;
         const glm::vec3 me = sim.player().feet();
-        findHouseBlock(w, {me.x, me.z}, bx, bz);
+        // NEWS_SHIFT=N (a soak): this scene on the Nth house block after the usual one, to try it on other streets.
+        const char* shift = std::getenv("NEWS_SHIFT");
+        findHouseBlock(w, {me.x, me.z}, bx, bz, shift ? std::atoi(shift) : 0);
         const glm::vec2 corner = w.blockMin(bx, bz) + glm::vec2(1.2f);
         sim.dropPlayerAt(corner.x, corner.y, 0.0f);
         run(sim, 2.0f);
@@ -286,7 +289,28 @@ int main()
                 return true;
             if (!shoved && v->liveShots == 1 && v->liveTime < 0.0f)
                 if (const TrafficAgent* a = sim.traffic().findAgent(v->agent); a && a->car) {
-                    // As a crash leaves it: along the kerb and up on the sidewalk, on the mark.
+                    // Between shots the reporter waits a step or two from the mark. Dropping the truck on top of
+                    // them would knock them down and end the crew's day, which is another scene (a crash into
+                    // the crew). So first everyone standing where the truck will land steps back onto the
+                    // sidewalk, away from the road, and then the truck lands on the mark as a crash leaves it.
+                    const glm::vec2 truckAt{a->car->current.position.x, a->car->current.position.z};
+                    const glm::vec2 kerbTo = v->reporterSpot - truckAt;
+                    const glm::vec2 along = glm::length(v->reporterSpot - v->cameraSpot) > 0.1f
+                                                ? glm::normalize(v->reporterSpot - v->cameraSpot)
+                                                : glm::vec2(1.0f, 0.0f);
+                    glm::vec2 away{-along.y, along.x};
+                    if (glm::dot(away, kerbTo) < 0.0f)
+                        away = -away;
+                    const float clear = a->halfLength + 1.2f;
+                    for (uint32_t pid : v->people)
+                        if (Pedestrian* p = sim.pedestrians().find(pid)) {
+                            const glm::vec2 at{p->position.x, p->position.z};
+                            const glm::vec2 rel = at - v->reporterSpot;
+                            if (std::fabs(glm::dot(rel, along)) < clear && std::fabs(glm::dot(rel, away)) < 1.9f) {
+                                const glm::vec2 to = at + away * (2.0f - glm::dot(rel, away));
+                                p->position = {to.x, p->position.y, to.y};
+                            }
+                        }
                     a->car->vehicle->teleport({v->reporterSpot.x, a->car->current.position.y + 0.2f, v->reporterSpot.y},
                                               a->car->current.rotation);
                     shoved = true;

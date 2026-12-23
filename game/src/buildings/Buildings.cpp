@@ -1,4 +1,5 @@
 #include "buildings/Buildings.h"
+#include "buildings/ClassicTowers.h"
 
 #include "buildings/MarinaPity.h"
 
@@ -13,6 +14,9 @@ std::vector<const TowerLayout*> liftBuildings(const World& world)
         out.push_back(&wheeliesLayout(world));
     if (marinaPlacement(world))
         out.push_back(&marinaLayout(world));
+    for (LandmarkId id : {LandmarkId::HandcuffTower, LandmarkId::TribulationTower, LandmarkId::WrigglyBuilding})
+        if (classicPlacement(world, id))
+            out.push_back(&classicLayout(world, id));
     return out;
 }
 
@@ -32,6 +36,8 @@ void buildBuildingInteriors(redline::MeshBuilder& mb, const World& world, const 
         buildWheeliesInteriors(mb, world, site);
     else if (site.id == LandmarkId::MarinaPity)
         buildMarinaInteriors(mb, world, site);
+    else if (isClassicTower(site.id))
+        buildClassicStoreys(mb, world, site);
 }
 
 void buildingColliders(const World& world, int chunkX, int chunkZ, std::vector<redline::Bounds>& out)
@@ -44,6 +50,8 @@ void buildingColliders(const World& world, int chunkX, int chunkZ, std::vector<r
             wheeliesColliders(world, out);
         else if (l.id == LandmarkId::MarinaPity)
             marinaColliders(world, out);
+        else if (isClassicTower(l.id))
+            classicColliders(world, l.id, out);
     }
 }
 
