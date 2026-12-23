@@ -8,6 +8,7 @@
  "wheelRadius": 0.3869,
  "rearWheelRadius": 0.3869,
  "tyreWidth": 0.2298,
+ "rearTyreWidth": 0.2298,
  "frontTrack": 1.75,
  "rearTrack": 1.73,
  "clearance": 0.1555,
@@ -95,10 +96,9 @@
   0.153
  ],
  "triangles": {
-  "LOD0": 904585,
+  "LOD0": 898332,
   "LOD1": 155263,
   "LOD2": 47886,
   "LOD3": 4900
- },
- "rearTyreWidth": 0.22975078225135803
+ }
 }

@@ -1,13 +1,14 @@
 {
  "key": "melty",
  "length": 6.1312,
- "width": 2.2717,
+ "width": 2.2715,
  "roofHeight": 2.5112,
  "frontOverhang": 0.77,
  "wheelbase": 3.8,
  "wheelRadius": 0.3719,
  "rearWheelRadius": 0.3719,
  "tyreWidth": 0.2189,
+ "rearTyreWidth": 0.2188,
  "frontTrack": 1.915,
  "rearTrack": 1.915,
  "clearance": 0.3295,
@@ -23,7 +24,7 @@
  "roofFront": 0.7143,
  "roofBack": 2.0452,
  "backlightBase": 2.3952,
- "tumblehome": 0.9185,
+ "tumblehome": 0.9186,
  "twoDoors": true,
  "driverHips": [
   0.44,
@@ -82,10 +83,9 @@
   0.875
  ],
  "triangles": {
-  "LOD0": 898434,
+  "LOD0": 892498,
   "LOD1": 152770,
   "LOD2": 42263,
   "LOD3": 4797
- },
- "rearTyreWidth": 0.21883761882781982
+ }
 }

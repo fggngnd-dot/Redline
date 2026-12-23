@@ -61,7 +61,8 @@ def views(parts, rays, seats=(), seed=1):
 
 
 def face_out(pieces, rays=120000, seats=(), double=True):
-    """Turns or doubles what needs it in pieces {name: (origin, [(P, N, T, material), ...])}, in place. {what: triangles}"""
+    """Turns or doubles what needs it in pieces {name: (origin, [(P, N, T, material), ...])}, in place. {what: triangles}
+    A material with "from" in it gets there which old corner each new one is a copy of."""
     parts = [(P, T, n + "/" + m["name"], n, i) for n, (_, pr) in pieces.items() for i, (P, _, T, m) in enumerate(pr) if len(T)]
     front, back = views(parts, rays, seats); at = 0; did = {}
     for P, T, _, n, i in parts:
@@ -80,7 +81,9 @@ def face_out(pieces, rays=120000, seats=(), double=True):
             # Turned and doubled triangles get corners of their own, so that no other keeps a wrong normal. The second
             # side stands 1 mm off the first: in the same place, each shades the other and the paint bakes blotchy.
             own, inv = np.unique(T2[turn], return_inverse=True); P2, N2 = [P, P[own]], [N, -N[own]]; T2[turn] = inv.reshape(-1, 3) + len(P)
-            allP, allN = np.concatenate(P2), np.concatenate(N2); own, inv = np.unique(T2[both], return_inverse=True)
+            allP, allN = np.concatenate(P2), np.concatenate(N2); source = np.r_[np.arange(len(P)), own]; own, inv = np.unique(T2[both], return_inverse=True)
+            if "from" in m:
+                m["from"] = np.r_[source, source[own]]
             pieces[n][1][i] = (np.concatenate([allP, allP[own] - 0.001 * allN[own]]), np.concatenate([allN, -allN[own]]), np.concatenate([T2, inv.reshape(-1, 3)[:, ::-1] + len(allP)]), m)
             for w, c in (("turned ", turn), ("doubled ", both)):
                 if c.any():

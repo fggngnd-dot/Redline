@@ -272,7 +272,7 @@ Visual Studio it:
 1. configures exactly like Visual Studio does (`x64-release` preset) from a fresh clone, downloading the textures and voices;
 2. builds everything with MSVC;
 3. runs every `Redline*Checks.exe` test program (physics, driving, traffic, services, wildlife, map, body, motion, crashes, stealth, gore, HUD);
-4. starts the game on Direct3D 12 with Microsoft's software renderer (WARP, since the cloud machine has no graphics card) and saves screenshots of a few scenes: download them from the run's **windows-frames-1** and **windows-frames-2** artifacts.
+4. starts the game on Direct3D 12 with Microsoft's software renderer (WARP, since the cloud machine has no graphics card) and saves screenshots of a few scenes: download them from the run's **windows-frames-1**, **windows-frames-2** and **windows-frames-3** artifacts.
 
 A Linux job builds and runs the same tests with GCC.
 

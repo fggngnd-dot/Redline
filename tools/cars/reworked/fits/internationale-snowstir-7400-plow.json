@@ -1,13 +1,14 @@
 {
  "key": "plow",
  "length": 8.2574,
- "width": 2.3951,
+ "width": 2.3919,
  "roofHeight": 2.3379,
  "frontOverhang": 2.0757,
  "wheelbase": 4.1,
  "wheelRadius": 0.5089,
  "rearWheelRadius": 0.5089,
  "tyreWidth": 0.2741,
+ "rearTyreWidth": 0.0,
  "frontTrack": 1.95,
  "rearTrack": 2.15,
  "clearance": 0.3188,
@@ -23,7 +24,7 @@
  "roofFront": 3.0789,
  "roofBack": 3.7889,
  "backlightBase": 4.1389,
- "tumblehome": 0.6441,
+ "tumblehome": 0.6449,
  "twoDoors": true,
  "driverHips": [
   0.46,
@@ -108,10 +109,9 @@
   0.0
  ],
  "triangles": {
-  "LOD0": 900978,
+  "LOD0": 897475,
   "LOD1": 154771,
   "LOD2": 43646,
   "LOD3": 4946
- },
- "rearTyreWidth": 0.0
+ }
 }

@@ -1,13 +1,14 @@
 {
  "key": "rollback",
  "length": 8.9358,
- "width": 2.3949,
+ "width": 2.3915,
  "roofHeight": 2.3379,
  "frontOverhang": 1.1358,
  "wheelbase": 5.2,
  "wheelRadius": 0.5089,
  "rearWheelRadius": 0.5089,
  "tyreWidth": 0.2741,
+ "rearTyreWidth": 0.0,
  "frontTrack": 1.95,
  "rearTrack": 2.15,
  "clearance": 0.3606,
@@ -23,7 +24,7 @@
  "roofFront": 2.139,
  "roofBack": 2.8491,
  "backlightBase": 3.1991,
- "tumblehome": 0.6438,
+ "tumblehome": 0.6447,
  "twoDoors": true,
  "driverHips": [
   0.46,
@@ -170,10 +171,9 @@
   0.114
  ],
  "triangles": {
-  "LOD0": 904804,
+  "LOD0": 901136,
   "LOD1": 154749,
   "LOD2": 46213,
   "LOD3": 5150
- },
- "rearTyreWidth": 0.0
+ }
 }

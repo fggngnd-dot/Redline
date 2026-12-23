@@ -321,10 +321,11 @@ def main():
     def shaded(parts, dist):
         if not a.measure:
             fresh()
+            parts = {k: pack.single(v) for k, v in parts.items()}
         solid = {k: v for k, v in parts.items() if not k.startswith("glass")}
         if a.measure:
             return parts
-        ao = pack.bake(solid, a.samples, dist)
+        ao = pack.even(solid, pack.bake(solid, a.samples, dist))
         return {k: pack.clean(pack.shade(v, ao[k]) if k in ao else v) for k, v in parts.items()}
 
     print("baking", flush=True)

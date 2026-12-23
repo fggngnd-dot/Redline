@@ -43,6 +43,21 @@ def clean(part):
     used, inv = np.unique(T, return_inverse=True); o = Part(part.name); o.ch = [(P[used], N[used], C[used], M[used], U[used], inv.reshape(-1, 3))]; return o
 
 
+def face_out(parts, seats):
+    """Turns what was built inside out to face whoever sees it, from outside and from the seats (tools/cars/reworked/facing.py). {name: part}"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "reworked")); import facing
+    A = {k: p.arrays() for k, p in parts.items()}; pieces = {}
+    for k, (P, N, C, M, U, T) in A.items():
+        clear = M[T[:, 0]] == GLASS; pieces[k] = (None, [(P, N, T[w], {"name": n, "from": np.arange(len(P))}) for n, w in (("solid", ~clear), ("glass", clear)) if w.any()])
+    glass = {k: [q for q in pr if q[3]["name"] == "glass"] for k, (_, pr) in pieces.items()}  # built right: an outer face, and an inner one that faces the cabin
+    for _, pr in pieces.values(): pr[:] = [q for q in pr if q[3]["name"] != "glass"]
+    did = facing.face_out(pieces, seats=seats); out = {}
+    for k, (_, prims) in pieces.items():
+        prims = prims + glass[k]; o = out[k] = Part(parts[k].name); _, _, C, M, U, _ = A[k]
+        for P, N, T, m in prims: used, inv = np.unique(T, return_inverse=True); f = m["from"][used]; o.ch.append((P[used], N[used], C[f], M[f], U[f], inv.reshape(-1, 3)))
+    print("  faced:", did, flush=True); return out
+
+
 def _bare(P, T, name):
     me = bpy.data.meshes.new(name); me.vertices.add(len(P)); me.vertices.foreach_set("co", (P @ TO_BL.T).astype(np.float32).ravel()); me.loops.add(T.size); me.loops.foreach_set("vertex_index", T.astype(np.int32).ravel())
     me.polygons.add(len(T)); me.polygons.foreach_set("loop_start", np.arange(0, T.size, 3, dtype=np.int32)); me.update(calc_edges=True); ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob); return ob
@@ -58,6 +73,39 @@ def bake(parts, samples=32, dist=.30, others=()):
     bpy.context.view_layer.objects.active = ob; bpy.ops.object.bake(type="AO", target="VERTEX_COLORS"); v = np.zeros(len(P) * 4, np.float32); me.color_attributes["AO"].data.foreach_get("color", v); v = v.reshape(-1, 4)[:, 0].copy()
     for o in [ob] + oc: q = o.data; bpy.data.objects.remove(o, do_unlink=True); bpy.data.meshes.remove(q)
     return {k: v[off[i]:off[i + 1]] for i, k in enumerate(arr)}
+
+
+def single(part):
+    """Drops a triangle that lies exactly on another of the same look, facing the same way: a panel built twice shades itself blotchy."""
+    P, N, C, M, U, T = part.arrays()
+    if not len(T): return part
+    _, at = np.unique(np.round(P, 4), axis=0, return_inverse=True); t = at.reshape(-1)[T]; first = t.argmin(1)[:, None]; t = np.take_along_axis(t, (first + np.arange(3)) % 3, 1)
+    _, keep = np.unique(np.c_[t, M[T[:, 0]], np.round(C[T[:, 0]] * 255).astype(int)], axis=0, return_index=True)
+    if len(keep) == len(T): return part
+    print("  %s: dropped %d triangles built twice" % (part.name, len(T) - len(keep)), flush=True); used, inv = np.unique(T[np.sort(keep)], return_inverse=True)
+    o = Part(part.name); o.ch = [(P[used], N[used], C[used], M[used], U[used], inv.reshape(-1, 3))]; return o
+
+
+def even(parts, ao, near=.025):
+    """Evens the baked shadows on paint, in place. A corner tucked under another panel (a fender behind its arch lip) is dark, and drags
+    the visible paint beside it dark with it: it takes the shade of its open neighbours. Then the bake's grain is averaged out, not its edges."""
+    from mathutils.bvhtree import BVHTree
+    from scipy.spatial import cKDTree
+    arr = {k: p.arrays() for k, p in parts.items()}; off = np.cumsum([0] + [len(a[0]) for a in arr.values()]); V = np.concatenate([a[0] for a in arr.values()]).astype(float)
+    tree = BVHTree.FromPolygons(V.tolist(), np.concatenate([a[5] + o for a, o in zip(arr.values(), off)]).tolist(), all_triangles=True)
+    for k, (P, N, C, M, U, T) in arr.items():
+        w = np.flatnonzero(M == PAINT)
+        if len(w) < 8: continue
+        p, n, v = P[w].astype(float), N[w].astype(float), ao[k][w].astype(float)
+        under = np.array([tree.ray_cast((a + .001 * b).tolist(), b.tolist(), near)[0] is not None for a, b in zip(p, n)]); free = np.flatnonzero(~under)
+        def mean(at, reach, count, straight, apart):  # of the open paint round each corner that faces the same way
+            d, i = cKDTree(p[free]).query(p[at], count, distance_upper_bound=reach); ok = np.isfinite(d); j = free[np.where(ok, i, 0)]
+            ok &= (np.einsum("ijk,ik->ij", n[j], n[at]) > straight) & (np.abs(v[j] - v[at][:, None]) < apart); g = ok * np.exp(-(np.where(ok, d, 0) / (.5 * reach)) ** 2)
+            return np.where(g.sum(1) > 0, (g * v[j]).sum(1) / np.maximum(g.sum(1), 1e-9), v[at])
+        if len(free) and under.any(): u = np.flatnonzero(under); v[u] = np.maximum(v[u], mean(u, .15, 24, .8, 9))
+        if len(free): v = mean(np.arange(len(w)), .05, 32, .85, .3)
+        ao[k][w] = v
+    return ao
 
 
 def shade(part, ao, k=.66):

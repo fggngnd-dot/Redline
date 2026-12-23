@@ -1,13 +1,14 @@
 {
  "key": "buckettruck",
  "length": 9.4939,
- "width": 2.4998,
+ "width": 2.4999,
  "roofHeight": 2.3379,
  "frontOverhang": 1.1369,
  "wheelbase": 5.3,
  "wheelRadius": 0.5089,
  "rearWheelRadius": 0.5089,
  "tyreWidth": 0.2741,
+ "rearTyreWidth": 0.0,
  "frontTrack": 1.95,
  "rearTrack": 2.15,
  "clearance": 0.3613,
@@ -158,10 +159,9 @@
   "legSlide": 0.482
  },
  "triangles": {
-  "LOD0": 901512,
+  "LOD0": 898146,
   "LOD1": 151435,
   "LOD2": 40792,
   "LOD3": 4651
- },
- "rearTyreWidth": 0.0
+ }
 }
