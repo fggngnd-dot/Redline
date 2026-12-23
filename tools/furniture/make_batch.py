@@ -171,6 +171,24 @@ if problems:
     print("Not ready:\n  " + "\n  ".join(problems))
     sys.exit(1)
 
+def write_stock(folder):
+    """What the game may furnish with by itself (furniture/FurnitureStock.h)."""
+    with open(f"{folder}/stock-{batch}.txt", "w", encoding="utf8", newline="\n") as f:
+        f.write("# Written by tools/furniture/make_batch.py from the models. What the game may furnish with by itself; the format:\n"
+                "# furniture/FurnitureStock.cpp. Pieces not listed are still sold in the furniture shop.\n")
+        for p in pieces:
+            if p["use"] == "-":
+                continue
+            f.write(f"stock {p['id']} like={p['like']} use={p['use']} category={p['category']} looks={p['looks']} "
+                    f"size={p['size'][0]:.3f},{p['size'][1]:.3f},{p['size'][2]:.3f} middle={p['middle'][0]:.3f},{p['middle'][1]:.3f} "
+                    f"kilos={p['mass']:g} made={p['made']}" + (f" sit={max(p['seats']):.3f}" if p["seats"] else "") + (f" top={p['top']:.3f}" if p["top"] else "") + "\n")
+
+
+batch = os.path.splitext(os.path.basename(LIST))[0]
+if "--stock-only" in sys.argv: # to try other uses without packing it all again
+    write_stock(OUT)
+    sys.exit(0)
+
 def put(source, to):
     """Copies a file; a .png texture becomes a .jpg, and a model's list of textures follows."""
     if source.endswith(".png"):
@@ -186,7 +204,6 @@ def put(source, to):
         shutil.copyfile(source, to)
 
 
-batch = os.path.splitext(os.path.basename(LIST))[0]
 # Write it all, from nothing.
 shutil.rmtree(f"{OUT}/assets/furniture", ignore_errors=True)
 root = f"{OUT}/assets/furniture"
@@ -202,15 +219,7 @@ for s in shared:
         put(f"{CATALOGUE}/_shared/{s}/{f}", f"{root}/_shared/{s}/{f}")
 for a, _, fs in os.walk(root):
     total += sum(os.path.getsize(f"{a}/{f}") for f in fs)
-with open(f"{root}/stock-{batch}.txt", "w", encoding="utf8", newline="\n") as f:
-    f.write("# Written by tools/furniture/make_batch.py from the models. What the game may furnish with by itself; the format:\n"
-            "# furniture/FurnitureStock.cpp. Pieces not listed are still sold in the furniture shop.\n")
-    for p in pieces:
-        if p["use"] == "-":
-            continue
-        f.write(f"stock {p['id']} like={p['like']} use={p['use']} category={p['category']} looks={p['looks']} "
-                f"size={p['size'][0]:.3f},{p['size'][1]:.3f},{p['size'][2]:.3f} middle={p['middle'][0]:.3f},{p['middle'][1]:.3f} "
-                f"kilos={p['mass']:g} made={p['made']}" + (f" sit={max(p['seats']):.3f}" if p["seats"] else "") + (f" top={p['top']:.3f}" if p["top"] else "") + "\n")
+write_stock(root)
 # The packs, named by their content: a set that didn't change is the same file in every batch, a changed one is a new file.
 os.makedirs(f"{OUT}/packs", exist_ok=True)
 for old in glob.glob(f"{OUT}/packs/*"):

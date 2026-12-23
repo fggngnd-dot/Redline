@@ -1,5 +1,5 @@
 # The sixth batch: music, games, lighting and decor.
-# Sold in the furniture shop and placed by hand: rooms don't pick these by themselves yet (use = -). Read by make_batch.py.
+# Sold in the furniture shop and placed by hand: rooms pick the ones with a `use` too. Read by make_batch.py.
 # piece                         like          use            category  looks   made        kilos (- = as the piece says)
 acoustic_guitar_natural         decor         -              decor     -       wood        3
 electric_guitar_sunburst        decor         -              decor     -       wood        5
