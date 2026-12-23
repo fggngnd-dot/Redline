@@ -319,7 +319,8 @@ size_t Simulation::dropUploadedCarMeshes(int model)
         return 0;
     CarModelData& m = m_carModels[size_t(model)];
     size_t freed = 0;
-    for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.caliper, &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
+    for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.wheelRear, &m.wheelRearFar, &m.caliper, &m.caliperRear,
+                              &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
         freed += d->vertices.capacity() * sizeof(redline::Vertex) + d->indices.capacity() * sizeof(uint32_t) +
                  d->skin.capacity() * sizeof(redline::SkinVertex);
         *d = redline::MeshData{};

@@ -8765,6 +8765,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (carMeshVersions[m] != sim.carModels()[m].packVersion) {
                 carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
                 carMeshVersions[m] = sim.carModels()[m].packVersion;
+                sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
             }
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
