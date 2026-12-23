@@ -171,6 +171,7 @@ def inner(name, P, jaw):
     """The same for the teeth, gums and tongue."""
     D = np.zeros_like(P)
     if name == "mouth-open": D = turn(P, 13.0) * jaw[:, None]
+    if name == "mouth-pursing": D = jaw[:, None] * [0, -2.6, -1.6]                               # rounded lips stand up in front of the lower teeth
     if name.startswith("mouth-tongue"):
         q = P[-TONGUE:]; tip = smooth(q[:, 2], 56, 82)[:, None] * [[0, 6.4, 1.5]] if name == "mouth-tongue-up" else smooth(q[:, 2], 50, 80)[:, None] * [[0, 4.4, 12.5]]      # l, n, t, d: up behind the teeth. th: out between them
         if name == "mouth-tongue-out": tip[:, 1] -= (q[:, 1] + 70.6) * 0.45 * smooth(q[:, 2], 62, 80)                       # and flat
@@ -192,7 +193,7 @@ def teeth():
             V[:, 1] += (1 if row == 0 else -1) * tip * k * np.abs(q[:, 0] + 0.12) ** 2.2
             root = smooth(q[:, 1] * (1 if row == 0 else -1), 0.2, 1.0)[:, None]; col = np.array([0.71, 0.665, 0.60]) * (1 - root) + np.array([0.63, 0.55, 0.45]) * root
             col = col * (1 - 0.42 * smooth(np.abs(q[:, :1]), 0.86, 0.99)) * (0.93 + 0.02 * np.sin(7.3 * mid + 3 * row)) * (1 - 0.32 * smooth(mid, 9, 32))      # shade between teeth, and no two quite the same white
-            col = col * [0.96, 0.955, 0.955] * (1 - (0.52 if row == 0 else 0.36) * smooth(q[:, 1] * (1 if row == 0 else -1), -0.55, 0.75))[:, None]                       # off-white, and in the lip's shade toward the gum
+            col = col * [0.96, 0.955, 0.955] * (1 - (0.52 if row == 0 else 0.55) * smooth(q[:, 1] * (1 if row == 0 else -1), -0.55, 0.75))[:, None]                       # off-white, and in the lip's shade toward the gum
             for m in (1, -1): out.append((V * [m, 1, 1], T[:, ::m], col, row)); lean.append(np.tile(n * [m, 0, 1], (len(V), 1)))
         M = 160; a = np.linspace(-1.45, 1.45, M); along = np.interp(np.abs(a), t, s); joint = np.r_[0, np.cumsum(wide)]; gap = np.abs(along[:, None] - joint).min(1); up = 1 if row == 0 else -1; r = 8; b = np.linspace(0, 2 * np.pi, r, endpoint=False)                 # the gum
         ring = np.stack([np.column_stack([(rx + 3.0 * np.cos(k)) * np.sin(a), y0 + up * (4.9 - 1.7 * np.exp(-(gap / 1.5) ** 2) * (up * np.sin(k) < 0.1)) + 3.6 * np.sin(k), z0 + (rz + 3.0 * np.cos(k)) * np.cos(a)]) for k in b], 1).reshape(-1, 3)

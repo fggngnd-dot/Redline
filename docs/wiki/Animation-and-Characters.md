@@ -43,6 +43,8 @@
   much light gets into the mouth, so nothing behind him lights them through his head.
   Indoors, everyone's strand hair is lit by the ceiling lights strand by strand and eyes mirror those lights;
   in the shade, light scattered between the hairs keeps dark hair its own colour.
+  His jeans carry worn creases (`creases` in `tools/characters/sculpt/wardrobe.py`): hip whiskers, honeycombs behind
+  the knee and folds stacked over the shoe, raised in the cloth and faded along their ridges.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police

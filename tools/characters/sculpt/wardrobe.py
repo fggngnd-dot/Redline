@@ -115,6 +115,39 @@ def tee_cloth(k, X, info, uvmm, L):
     return c, h, 0.88 - 0.05 * fuzz, 0.0
 
 
+def creases(P, seed=11):
+    """The folds a pair of jeans keeps from being worn, as height in mm. Each is a curved line on the leg, by the angle round it
+    (0 front, 90 outer side, 180 back, 270 inner side) and the height; no two alike, and the legs don't match."""
+    rng = np.random.default_rng(seed); out = np.zeros(len(P), np.float32); y = P[:, 1]; ys = np.arange(40.0, 1040.0, 20.0)
+    for s in (1, -1):
+        leg = np.where(P[:, 0] * s > 0)[0]; Q = P[leg] * [s, 1, 1]; mid = []
+        for q in ys:
+            m = np.abs(Q[:, 1] - q) < 15; mid.append([(Q[m, a].min() + Q[m, a].max()) / 2 for a in (0, 2)] + [np.ptp(Q[m, 2]) / 2] if m.sum() > 30 else [np.nan] * 3)
+        mid = np.array(mid); ok = ~np.isnan(mid[:, 0]); cx, cz, R = (np.interp(Q[:, 1], ys[ok], mid[ok, a]) for a in range(3))
+        ang = np.degrees(np.arctan2(Q[:, 0] - cx, Q[:, 2] - cz)) % 360; got = []
+        j = lambda w: rng.uniform(-w, w)                                                   # noqa: E731
+        for i in range(6): got.append((-62 + j(8), 856 + 9 * i + j(5), 38 + 5 * i + j(16), 880 + 22 * i + j(9), 8 + j(6), 5.5 + j(1.5), 1.9 + j(0.6)))        # whiskers, out from the fly
+        for i in range(4): got.append((-78 + j(8), 838 - 22 * i + j(6), 2 - 8 * i + j(16), 792 - 42 * i + j(14), -10 + j(8), 8 + j(2), 2.9 + j(0.7)))      # pulled down from the crotch
+        for i in range(3): got.append((128 + j(10), 838 - 20 * i + j(6), 238 + j(12), 846 - 22 * i + j(7), -16 + j(6), 7 + j(2), 1.9 + j(0.5)))                # under the seat
+        for i in range(8):                                                                    # behind the knee: they cross into a honeycomb
+            up = 13 * (-1) ** i; got.append((112 + j(14), 566 - 19 * i + up + j(5), 246 + j(14), 566 - 19 * i - up + j(5), -7 + j(7), 5.5 + j(1.5), 2.5 + j(0.6)))
+        for i in range(5):                                                                    # from there round to the front, below the kneecap
+            a = 1 if i % 2 else -1; got.append((a * (105 + j(10)), 535 - 24 * i + j(8), a * (28 + j(14)), 478 - 26 * i + j(12), 6 + j(6), 7.5 + j(2), 1.9 + j(0.5)))
+        for i in range(5): got.append((rng.uniform(0, 360), 400 - 32 * i + j(12), None, 330 - 34 * i + j(14), j(10), 12 + j(3), 3.1 + j(0.8)))                  # long slack ones on the shin
+        for i in range(5): got.append((rng.uniform(-60, 200), 740 - 34 * i + j(12), None, 690 - 34 * i + j(14), j(8), 12 + j(3), 2.4 + j(0.7)))                  # and a few on the thigh
+        for i in range(11):                                                                   # stacked over the shoe, half round, now from one side, now the other
+            a = 180 * (i % 2) + j(35); got.append((a - 85 + j(20), 246 - 15.5 * i + j(4), a + 85 + j(20), 240 - 15.5 * i + j(6), -9 + j(6), 6.5 + j(1.5), 2.9 + j(0.7)))
+        for a0, y0, a1, y1, bow, wide, tall in got:
+            a1 = a0 + rng.choice([-1, 1]) * rng.uniform(50, 95) if a1 is None else a1; t = np.linspace(0, 1, 40); wob = 2.2 * np.sin(t * rng.uniform(5, 11) + rng.uniform(0, 6))
+            la = a0 + (a1 - a0) * t; ly = y0 + (y1 - y0) * t + bow * 4 * t * (1 - t) + wob; am = (a0 + a1) / 2
+            near = np.where((Q[:, 1] > ly.min() - 3.5 * wide) & (Q[:, 1] < ly.max() + 3.5 * wide))[0]; da = (ang[near] - am + 180) % 360 - 180
+            keep = np.abs(da) < abs(a1 - a0) / 2 + 30; near, da = near[keep], da[keep]; k = np.pi / 180 * np.median(R[near]) if len(near) else 1.0
+            line = np.column_stack([(la - am) * k, ly]); fine = np.linspace(0, 39, 400); line = np.column_stack([np.interp(fine, np.arange(40), line[:, a]) for a in (0, 1)])
+            d, i = cKDTree(line).query(np.column_stack([da * k, Q[near, 1]]), workers=-1); along = i / 399; end = np.clip(np.minimum(along, 1 - along) / 0.38, 0, 1) ** 0.8
+            w = wide * (0.7 + 0.5 * end); out[leg[near]] += (tall * end * (np.exp(-(d / w) ** 2) - 0.42 * np.exp(-(d / (2.3 * w)) ** 2))).astype(np.float32)
+    return out
+
+
 def denim(k, X, info, uvmm, L):
     P, n = k.of(X), len(k.t); Q = P * 0.01; u, v = uvmm.T; ax, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; FAR = 1e3
     fold = k.of(info["ridge"])                                                          # + where the drape stands proud: that is where denim wears
@@ -124,7 +157,8 @@ def denim(k, X, info, uvmm, L):
     wear = 0.18 + 0.34 * spot(104, 735, 54, 165) * (z > -8) + 0.55 * spot(104, 500, 42, 60) * (z > 0) + 0.42 * spot(78, 905, 52, 66) * (z < -20)
     fan, rr = np.arctan2(y - 905, ax - 28), np.hypot(y - 905, ax - 28)
     whisker = np.maximum(np.cos(fan * 21) - 0.45, 0) * np.exp(-((rr - 62) / 34) ** 2) * (z > 10) * (np.abs(fan + 0.1) < 0.62)
-    wear = np.clip(wear * (0.65 + 0.7 * big) + 0.30 * whisker + 0.06 * fold, 0, 1)
+    worn = creases(P); high = np.clip(worn / 1.6, 0, 1); low = np.clip(-worn / 0.9, 0, 1)
+    wear = np.clip(wear * (0.65 + 0.7 * big) + 0.12 * whisker + 0.06 * fold + 0.20 * high * (0.6 + 0.8 * fuzz) - 0.12 * low, 0, 1)
     edge = groove(L.r, 2.2) + 0.55 * groove(L.s - 1.2, 1.6) * (0.4 + 0.6 * noise(Q, 9, 2, 11))
     # pockets, yoke and fly as distances, so stitching and thickness follow their outlines
     a, b = ax - 80, y - 895; b = b + 14 * (1 - np.abs(a) / 70).clip(0) * (b < 0)
@@ -139,9 +173,9 @@ def denim(k, X, info, uvmm, L):
     c = deep + (pale - deep) * t[:, None]; c = mix(c, (0.290, 0.135, 0.040), 0.88 * st)
     c *= (1 - 0.35 * groove(pocket - 0.8, 0.9) - 0.30 * groove(L.s, 0.7) - 0.25 * groove(hip, 0.8) - 0.25 * groove(yoke, 0.8))[:, None]
     c = mix(c, (0.09, 0.075, 0.055), 0.22 * smooth(150 - y, 0, 110) * big)                 # street dirt at the hem
-    hem = y < 300; c *= (1 - 0.40 * band * groove(L.r - 41, 0.9))[:, None]
+    hem = y < 300; c *= (1 - 0.40 * band * groove(L.r - 41, 0.9))[:, None] * (1 - 0.20 * low)[:, None]
     h = band * (0.9 * (1 - smooth(L.r, 40, 41)) - 0.5 * groove(L.r - 41, 0.9)) + 0.05 * twill + 0.04 * warp + 0.08 * fuzz + 0.16 * st + 0.55 * (1 - smooth(pocket, -0.6, 0.6)) + 0.35 * (1 - smooth(L.s, 10.5, 11.5)) - 0.7 * groove(L.s, 0.9)
-    h += hem * (0.55 * (1 - smooth(L.r, 14.5, 15.5)) + 0.25 * np.sin(L.ra * 0.55) * groove(L.r - 8, 5)) - 0.5 * groove(hip, 1.0) - 0.4 * groove(yoke, 1.0)
+    h += hem * (0.55 * (1 - smooth(L.r, 14.5, 15.5)) + 0.25 * np.sin(L.ra * 0.55) * groove(L.r - 8, 5)) - 0.5 * groove(hip, 1.0) - 0.4 * groove(yoke, 1.0) + worn
     return c, h, 0.80 + 0.06 * fuzz, 0.0
 
 
@@ -266,7 +300,7 @@ def settle(C, BV, BN):
     """The draped cloth tidied before anything is baked from it: broad folds in the denim, the tee held behind the jacket's hem."""
     V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
     for _ in range(10): soft = soft + 0.5 * (avg @ soft - soft)
-    V = straight(V + (soft - V) * (0.75 * (1 - edge))[:, None]); d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
+    V = straight(V + (soft - V) * (0.75 * (1 - edge))[:, None]); V = V + normals(V, F) * (0.9 * creases(C["jeans_cut"]) * (1 - edge))[:, None]; d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
     V = V + BN[i] * ((3.0 - out).clip(0, 12) * (d < 25))[:, None]                                  # never into the leg
     # the waist is sewn to a band, so it runs level and smooth: its edge follows a few slow waves, and the cloth just below goes with it
     r = np.unique(rims(F)); r = r[C["jeans_cut"][r][:, 1] > 850]; mid = V[r].mean(0); t = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2])
