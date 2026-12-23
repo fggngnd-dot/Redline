@@ -169,6 +169,10 @@ struct BikeDesign {
     float barWidth = 0.58f;                 // grip to grip
     glm::vec3 bottomBracket{0.0f, 0.28f, 0.0f}; // the crank axle
     bool share = false;    // a dock share bike: unlocks with the phone
+    // vvslov's handed-over models (Round 1, BikePacks.h): the pack's slug. Empty = drawn in code (BikeMeshes).
+    std::string pack;
+    std::string year;      // "2026", for the menus
+    int stand = 0;         // what holds it up parked: 0 side stand, 1 centre stand, 2 none (three or four wheels)
     // Looks.
     glm::vec3 frameColour{0.1f, 0.4f, 0.75f};
     glm::vec3 accentColour{0.9f, 0.9f, 0.9f};
