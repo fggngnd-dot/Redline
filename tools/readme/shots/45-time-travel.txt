@@ -19,3 +19,12 @@ past-newspaper | The paper from home, rewriting itself around what you did in 19
 springfield-1950s-clothes | Dressed for 1955: suits and fedoras, shirtwaist dresses, saddle shoes and overalls | --start-date 061519551000 --hour 10.5 --nopeople --notraffic --player-at 0.9 27.5 220 --lineup 4,3,12,5,10,29,2 3.6 1.35 | time
 springfield-1950s-neon | Dusk on a downtown street in 1955: real Springfield shops, and bent glass neon over the pavement | --start-date 061519552030 --hour 20.6 --nopeople --no-lens --fly-at 0 --camera 60 1.8 9 90 7 | time
 springfield-1950s-police | A 1955 patrol car answering a call: black and white, a chrome siren and one red beacon that turns | --start-date 061519552100 --hour 21 --time 1 --no-lens --no-hud --wanted 2 --service-cam 4 0 4.6 38 1.6 | time, at=30
+@section Old Shy Town (the crime game's hidden time car)
+shy-town-1926 | Shy Town in 1926: streetcars under the trolley wire, a delivery truck at the kerb, the men in hats | --year 1926 --hour 17.5 --clock 100 --player-at -306.8 173.6 -22 --camera -309 2.0 168 -22 -3 | at=38
+shy-town-1871 | The same corner in 1871, before the fire: clapboard fronts, plank walks and a dirt street of wagons and buggies | --year 1871 --hour 16 --clock 120 --player-at -306.8 173.6 -22 --camera -309 2.0 168 -22 -3 | at=38
+shy-town-1871-river | 1871: lake schooners moored along both banks of the river at its timber docks | --year 1871 --hour 15 --clock 100 --camera 1520 7 -806 268 -5
+shy-town-1871-harbour | 1871: the harbour piers and their light at the river's mouth, seen from the lake | --year 1871 --hour 16.5 --clock 100 --camera 1880 12 -700 290 -5
+shy-town-1926-crowd | Five o'clock in 1926: both sidewalks full, hats and cloches, shop goods out on the walk | --year 1926 --hour 17 --clock 100 --player-at 436 -2402 90 --camera 401 1.9 -2412 10 -3 | at=38
+shy-town-1871-crowd | Noon in 1871: floor-length skirts on the plank walks, a wagon at the kerb and carts on the dirt street | --year 1871 --hour 12 --clock 100 --player-at 436 -2402 90 --camera 401 1.9 -2412 10 -3 | at=38
+shy-town-1871-core | Noon in 1871 downtown, before the fire: brick and stone fronts with cast-iron shopfronts over a dark mud street | --year 1871 --hour 12 --clock 100 --player-at 628 -548 0 --camera 627 1.9 -545 172 2 | at=58
+shy-town-1926-downtown | Five o'clock downtown in 1926: full sidewalks and cars queued nose to tail up to the crossing | --year 1926 --hour 17 --clock 100 --player-at 628 -548 0 --camera 627 1.9 -545 172 2 | at=58

@@ -204,9 +204,13 @@ struct CarDesign {
 
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
-// The time travel game's own car (AEON, tools/cars/aeon) goes on the end of the catalogue. Call it before
-// anything reads the catalogue; the crime game never does, so its list stays as it was.
+// The time travel game's own car (AEON, tools/cars/aeon) and Springfield's period cars go on the end of the
+// catalogue. Call it before anything reads the catalogue. The crime game calls it too (its hidden time car,
+// timetravel/TimeCarEgg.h): what comes before them keeps its place, and everydayCar() keeps them out of its
+// jobs and missions.
 void addTimeCarToCatalogue();
+// A car anyone in today's city might own: no service livery, not one of the period cars, not a one-off or custom car, not the time car.
+bool everydayCar(const CarDesign& d);
 // Which car somebody in Springfield owned that year, by when each was made and how fast they wore out:
 // `r` in 0..1. -1: before any car the game has. Period cars until 1980; today's from then on, with a rare
 // old one kept running. The crime game's streets keep their own list (Cars.cpp, Traffic.cpp).

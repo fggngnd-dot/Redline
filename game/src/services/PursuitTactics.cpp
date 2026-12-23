@@ -451,7 +451,7 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             m_block.active = true;
             m_block.at = p;
             m_block.units.clear();
-            m_block.spikes = !army;
+            m_block.spikes = !army && hasSpikesInYear();
             m_block.army = army;
             m_block.orderedAt = time;
             m_block.awaySince = -1.0f;
@@ -643,7 +643,7 @@ bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, c
 {
     const glm::vec2 fwd = player.car ? forwardOf(player.car->current.rotation) : glm::vec2(player.aimDirection.x, player.aimDirection.z);
     const pursuit::BlockPoint p = pursuit::blockPoint(w, xz(player.feet), fwd * 10.0f, blocks);
-    if (!p.found || m_block.active)
+    if (!p.found || m_block.active || policeOnFoot()) // (no cars to block a street with before 1881)
         return false;
     m_block.active = true;
     m_block.staged = true;

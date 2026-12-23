@@ -14,6 +14,13 @@
 
 #include "ShyTown.h"
 #include "Simulation.h"
+#include "Pedestrians.h"
+#include "services/Services.h"
+#include "city/CityServices.h"
+#include "PeriodHarbour.h"
+#include "PeriodStreets.h"
+#include "PeriodTraffic.h"
+#include "Signs.h"
 #include "StreetProps.h"
 #include "Streets.h"
 #include "World.h"
@@ -22,6 +29,7 @@
 #include "springfield/StreetDressing.h"
 #include "springfield/Springfield.h"
 #include "story/StoryState.h"
+#include "timetravel/TimeCarEgg.h"
 #include "timetravel/TimeTravelGame.h"
 
 #include <vector>
@@ -30,6 +38,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
@@ -353,6 +362,435 @@ void letGo()
     for (int i = 0; i < 240; ++i)
         sim.update(in, Simulation::kStep);
     check(std::isfinite(sim.weather().at(sim.player().feet()).rainRate), "and again on the way home");
+}
+
+// Shy Town in 1926 and in 1871 (the crime game's hidden time car): the heights, roads and L of their day.
+void oldShyTown()
+{
+    std::printf("Shy Town in 1926 and 1871\n");
+    {
+        // 1871: the business core in brick and stone, the outer wards in wood.
+        int coreWood = 0, edgeWood = 0;
+        for (uint64_t seed = 1; seed <= 2000; ++seed) {
+            coreWood += shytown::woodenLot(1871, seed, 0.9f);
+            edgeWood += shytown::woodenLot(1871, seed, 0.3f);
+        }
+        check(coreWood < 200 && edgeWood > 1600, "1871: wood in the core under 10%, on the edges over 80% (core x10000 + edge)",
+              coreWood * 10000.0 + edgeWood);
+        check(shytown::businessCore(1871, 0.9f) && !shytown::businessCore(1926, 0.9f), "the business core is 1871's alone");
+    }
+    using roads::RouteKind;
+    auto count = [](const World& w, RouteKind k) {
+        return std::count_if(w.roads().routes().begin(), w.roads().routes().end(), [&](const roads::Route& r) { return r.spec.kind == k; });
+    };
+    auto elBlocks = [](const World& w) {
+        int n = 0;
+        for (int z = 0; z < w.blocksPerSide(); ++z)
+            for (int x = 0; x < w.blocksPerSide(); ++x)
+                n += w.elX(x, z) || w.elZ(x, z);
+        return n;
+    };
+    const auto now = shyTown(0), twenties = shyTown(1926), fire = shyTown(1871);
+    const Tallest a = survey(*twenties), b = survey(*fire);
+    long towers = 0, capped = 0;
+    for (int z = 0; z < twenties->blocksPerSide(); ++z)
+        for (int x = 0; x < twenties->blocksPerSide(); ++x)
+            for (const Lot& l : twenties->planBlock(x, z).lots) {
+                towers += l.maxFloors >= 30;
+                capped += l.maxFloors > 0 && l.maxFloors <= 23;
+                if (l.year != 1926)
+                    return check(false, "every 1926 lot knows its year", l.year);
+            }
+    check(a.floors >= 30 && a.floors <= 40, "1926: the odd tower over the cornice, floors", a.floors);
+    check(towers > 0 && towers * 8 < capped, "and only on a few lots", double(towers));
+    check(b.floors > 0 && b.floors <= 7, "1871: nothing over seven storeys", b.floors);
+    check(count(*now, RouteKind::Expressway) > 0, "today has its expressways", double(count(*now, RouteKind::Expressway)));
+    check(count(*twenties, RouteKind::Expressway) == 0 && count(*twenties, RouteKind::Tollway) == 0, "1926 has none (the first opened in 1951)");
+    check(count(*twenties, RouteKind::Parkway) == count(*now, RouteKind::Parkway), "but has the lakefront drive", double(count(*twenties, RouteKind::Parkway)));
+    check(fire->roads().routes().empty(), "1871: no state roads either", double(fire->roads().routes().size()));
+    check(elBlocks(*twenties) == elBlocks(*now) && elBlocks(*now) > 0, "the L in 1926 (from 1892)", double(elBlocks(*twenties)));
+    check(elBlocks(*fire) == 0, "none in 1871");
+
+    // The street: what each year had (the same rules as Springfield's past, springfield/StreetDressing.cpp).
+    auto street = [](const World& w, int& signals, int& modern, int& props) {
+        signals = modern = props = 0;
+        const int c = w.blocksPerSide() / 2;
+        for (int z = c - 12; z < c + 12; ++z)
+            for (int x = c - 12; x < c + 12; ++x) {
+                signals += streets::hasSignals(w, x, z);
+                std::vector<StreetProp> list;
+                streetPropsForBlock(w, x, z, list);
+                for (const StreetProp& p : list) {
+                    ++props;
+                    using K = StreetPropKind;
+                    modern += p.kind == K::ParkingMeter || p.kind == K::Payphone || p.kind == K::Dumpster || p.kind == K::Newsboxes ||
+                              p.kind == K::UtilityBox || p.kind == K::BikeRack || p.kind == K::StopSign;
+                }
+            }
+    };
+    int sNow, mNow, pNow, s26, m26, p26, s71, m71, p71;
+    street(*now, sNow, mNow, pNow);
+    street(*twenties, s26, m26, p26);
+    street(*fire, s71, m71, p71);
+    check(mNow > 0, "today's downtown has meters, payphones, newspaper boxes", mNow);
+    check(m26 == 0 && p26 > 0, "1926 has none of them", m26);
+    check(s26 > 0 && s71 == 0, "signals in 1926 (from 1924), none in 1871", s26);
+    const glm::vec3 lamp(10.0f, kStreetLampLightHeight, 10.0f);
+    using redline::photometry::Fixture;
+    check(streetLampFixture(*fire, lamp).fixture == Fixture::GasFlatFlame, "1871's street lamps burn gas");
+    check(streetLampFixture(*twenties, lamp).fixture == Fixture::IncandescentPostTop, "1926's are electric globes");
+    redline::MeshData lantern;
+    long wooden = 0, lots71 = 0, woodenNow = 0;
+    for (int z = 0; z < fire->blocksPerSide(); z += 3)
+        for (int x = 0; x < fire->blocksPerSide(); x += 3) {
+            for (const Lot& l : fire->planBlock(x, z).lots) {
+                ++lots71;
+                wooden += shytown::woodenLot(l.year, l.seed, fire->density(glm::vec2((l.x0 + l.x1) * 0.5f, (l.z0 + l.z1) * 0.5f)));
+            }
+            for (const Lot& l : now->planBlock(x, z).lots)
+                woodenNow += shytown::woodenLot(l.year, l.seed, 0.5f);
+        }
+    check(wooden * 2 > lots71 && wooden < lots71, "1871: most of the city is wood, not all of it", double(wooden) / double(std::max(1L, lots71)));
+    check(woodenNow == 0 && !shytown::woodenCity(1926), "and none after the fire limits");
+    check(streetPropMeshFor(*fire, StreetPropKind::Lamp, true, lantern) && !lantern.indices.empty(), "a lantern on its post", double(lantern.indices.size() / 3));
+    redline::MeshData plug;
+    check(streetPropMeshFor(*fire, StreetPropKind::Hydrant, true, plug) && !plug.indices.empty(), "and a post hydrant at the kerb",
+          double(plug.indices.size() / 3));
+
+    // Streetcars: rails from the horse cars (1859) to the last car (1958), wire from the 1890s.
+    auto lines = [](const World& w) {
+        int n = 0;
+        for (int i = 0; i < w.blocksPerSide(); ++i)
+            n += streetcarLine(w, true, i) + streetcarLine(w, false, i);
+        return n;
+    };
+    const int lines26 = lines(*twenties), lines71 = lines(*fire);
+    check(lines26 > 20, "1926: streetcar lines down the streets", lines26);
+    check(lines71 > 0 && lines71 < lines26, "1871: fewer, horse-car rails", lines71);
+    check(lines(*now) == 0, "none today", lines(*now));
+    check(trolleyWireIn(1926) && !trolleyWireIn(1871) && !trolleyWireIn(0), "trolley wire in 1926 only", 0);
+    // The wooden city: shoulder-to-shoulder 25-30 ft fronts, plank walks raised over the mud.
+    std::vector<float> fronts;
+    for (int z = 0; z < fire->blocksPerSide(); z += 7)
+        for (int x = 0; x < fire->blocksPerSide(); x += 7)
+            for (const Lot& l : fire->planBlock(x, z).lots)
+                fronts.push_back(std::min(l.x1 - l.x0, l.z1 - l.z0));
+    std::sort(fronts.begin(), fronts.end());
+    const float median = fronts.empty() ? 0.0f : fronts[fronts.size() / 2];
+    check(median > 6.5f && median < 10.5f, "1871: lots about 25-30 ft wide, m", median);
+    check(fire->settings().kerbHeight > now->settings().kerbHeight, "1871: the walks stand higher, m", fire->settings().kerbHeight);
+    // Period shop names: none of today's chains on a 1926 or 1871 shop.
+    const char *old = periodShopName(SignKind::Store, 7, 1926), *older = periodShopName(SignKind::Store, 7, 1871);
+    check(old && older && std::string(old) != older && !periodShopName(SignKind::Store, 7, 0), "each year letters its own shops", 0);
+}
+
+// Old Shy Town's own traffic: streetcars on the rails, period cars and horses, nothing overlapping, all on the road.
+// The gaslight city's police: patrolmen running in on foot, no cars, no dogs, no helicopter; in 1926 the
+// squad car, with no helicopter or spike strips yet.
+void beatPolice()
+{
+    std::printf("Old Shy Town's police\n");
+    Simulation::deterministic = true;
+    for (const int year : {1871, 1926}) {
+        Simulation sim(shyTown(year));
+        sim.city().newsCrews = false;
+        for (float t = 0.0f; t < 8.0f; t += Simulation::kStep)
+            sim.update({}, Simulation::kStep);
+        const glm::vec3 feet = sim.player().feet();
+        sim.reportPlayer(2);
+        int onFoot = 0, withCars = 0;
+        float closest = 1e9f;
+        for (float t = 0.0f; t < 90.0f; t += Simulation::kStep) {
+            sim.update({}, Simulation::kStep);
+            for (const auto& u : sim.services().units()) {
+                if (u->kind != UnitKind::Police)
+                    continue;
+                onFoot = std::max(onFoot, u->onFoot ? int(u->crew.size()) : 0);
+                withCars += u->agent != 0 ? 1 : 0;
+                if (u->onFoot)
+                    for (uint32_t id : u->crew)
+                        if (const Pedestrian* p = sim.pedestrians().find(id))
+                            closest = std::min(closest, glm::length(glm::vec2(p->position.x - feet.x, p->position.z - feet.z)));
+            }
+        }
+        if (year == 1871) {
+            check(onFoot > 0 && withCars == 0, "1871: patrolmen on foot, no police cars (on foot x1000 + car-steps)", onFoot * 1000.0 + withCars);
+            check(closest < 12.0f, "1871: they run all the way in to the scene, m", closest);
+            check(!sim.services().hasAirInYear() && sim.services().policeOnFoot(), "1871: no helicopter, police on foot");
+        } else {
+            check(onFoot == 0 && withCars > 0, "1926: squad cars, nobody on foot (on foot x1000 + car-steps)", onFoot * 1000.0 + withCars);
+            check(!sim.services().hasAirInYear() && !sim.services().hasSpikesInYear(), "1926: no helicopter or spike strips yet");
+        }
+    }
+    Simulation::deterministic = false;
+}
+
+void harbour()
+{
+    std::printf("The lakefront before the fire\n");
+    const auto now = shyTown(0), twenties = shyTown(1926), fire = shyTown(1871);
+    check(!planHarbour(*now).valid() && !planHarbour(*twenties).valid(), "no timber harbour today or in 1926");
+    const Harbour h = planHarbour(*fire);
+    check(h.valid(), "1871 has its piers", double(h.piers.size()));
+    check(!has(*fire, LandmarkId::NavelPier), "and no Navel Pier yet (so no marina of today's boats)");
+    const Island& isle = fire->island();
+    auto wet = [&](glm::vec2 p) { return isle.heightAt(p) < kWaterLevel - 0.8f; };
+    int lights = 0, dryEnds = 0, wetStarts = 0, inLots = 0;
+    for (const HarbourPier& p : h.piers) {
+        lights += p.light;
+        dryEnds += !wet(p.to - glm::normalize(p.to - p.from) * 2.0f);
+        wetStarts += wet(p.from);
+        // Its shore end comes off the land, not out of a building.
+        for (float t = 0.0f; t < 1.0f; t += 0.02f) {
+            const glm::vec2 q = glm::mix(p.from, p.to, t);
+            const int bx = fire->blockX(q.x), bz = fire->blockZ(q.y);
+            for (const Lot& l : fire->planBlock(bx, bz).lots)
+                inLots += q.x > l.x0 && q.x < l.x1 && q.y > l.z0 && q.y < l.z1 && !wet(q);
+        }
+    }
+    check(h.piers.size() >= 4, "the river piers and wharves along the shore", double(h.piers.size()));
+    check(lights == 1, "a lighthouse on the end of the north pier", lights);
+    check(dryEnds == 0 && wetStarts == 0, "each runs from the shore out into open water", dryEnds + wetStarts);
+    check(inLots == 0, "none starts inside a building lot", inLots);
+    int moored = 0, sailing = 0, aground = 0, foul = 0;
+    for (size_t i = 0; i < h.ships.size(); ++i) {
+        const HarbourShip& a = h.ships[i];
+        (a.underSail ? sailing : moored)++;
+        for (double t : {0.0, 300.0, 900.0, 1700.0, 2500.0}) {
+            const glm::vec2 p = shipAt(a, t, nullptr);
+            aground += !wet(p) || !wet(p + glm::vec2(std::sin(a.yaw), std::cos(a.yaw)) * 18.0f) ||
+                       !wet(p - glm::vec2(std::sin(a.yaw), std::cos(a.yaw)) * 18.0f);
+        }
+        if (a.underSail)
+            continue;
+        for (size_t j = i + 1; j < h.ships.size(); ++j)
+            foul += !h.ships[j].underSail && glm::length(h.ships[j].position - a.position) < 40.0f &&
+                    std::abs(glm::dot(h.ships[j].position - a.position, glm::vec2(std::sin(a.yaw), std::cos(a.yaw)))) < 38.0f &&
+                    std::abs(glm::dot(h.ships[j].position - a.position, glm::vec2(std::cos(a.yaw), -std::sin(a.yaw)))) < 8.0f;
+        for (const HarbourPier& p : h.piers) { // the hull clear of the pier's planking
+            const glm::vec2 d = glm::normalize(p.to - p.from), n(-d.y, d.x);
+            const float along = glm::dot(a.position - p.from, d), across = std::abs(glm::dot(a.position - p.from, n));
+            foul += along > -18.0f && along < glm::length(p.to - p.from) + 18.0f && across < p.halfWidth + 4.0f &&
+                    std::abs(glm::dot(glm::vec2(std::sin(a.yaw), std::cos(a.yaw)), n)) < 0.3f; // alongside, too close
+        }
+    }
+    check(moored >= 8 && sailing >= 2, "schooners moored and at anchor, a few under sail", moored);
+    check(aground == 0, "every one afloat, the sailing ones the whole way", aground);
+    check(foul == 0, "none foul of another or of a pier", foul);
+    int yardWet = 0, yardInLot = 0, yardOnRoad = 0;
+    for (const HarbourYardThing& y : h.yards) {
+        const glm::vec2 z(std::sin(y.yaw), std::cos(y.yaw)), x(z.y, -z.x);
+        for (const float u : {-1.0f, 1.0f})
+            for (const float v : {-1.0f, 1.0f}) {
+                const glm::vec2 c = y.position + x * (u * y.halfSize.x) + z * (v * y.halfSize.z);
+                yardWet += isle.heightAt(c) < -0.4f;
+                const BlockPlan bp = fire->planBlock(fire->blockX(c.x), fire->blockZ(c.y));
+                yardOnRoad += c.x < bp.x0 || c.x > bp.x1 || c.y < bp.z0 || c.y > bp.z1;
+                for (const Lot& l : bp.lots)
+                    yardInLot += c.x > l.x0 && c.x < l.x1 && c.y > l.z0 && c.y < l.z1;
+            }
+    }
+    int elevators = 0, warehouses = 0, cars = 0;
+    for (const HarbourBuilding& b : h.buildings) {
+        elevators += b.kind == HarbourBuildingKind::Elevator;
+        warehouses += b.kind == HarbourBuildingKind::Warehouse;
+        cars += b.kind == HarbourBuildingKind::FreightCar;
+        const glm::vec2 z(std::sin(b.yaw), std::cos(b.yaw)), x(z.y, -z.x);
+        for (const float u : {-1.0f, 0.0f, 1.0f})
+            for (const float v : {-1.0f, 0.0f, 1.0f}) {
+                const glm::vec2 c = b.position + x * (u * b.halfSize.x) + z * (v * b.halfSize.z);
+                yardWet += isle.heightAt(c) < -0.4f;
+                const BlockPlan bp = fire->planBlock(fire->blockX(c.x), fire->blockZ(c.y));
+                yardOnRoad += c.x < bp.x0 || c.x > bp.x1 || c.y < bp.z0 || c.y > bp.z1;
+                for (const Lot& l : bp.lots)
+                    yardInLot += c.x > l.x0 && c.x < l.x1 && c.y > l.z0 && c.y < l.z1;
+            }
+    }
+    check(warehouses >= 6 && elevators >= 2 && cars >= 4 && !h.sidings.empty(), "warehouses, grain elevators and freight cars on sidings", warehouses);
+    check(h.yards.size() > 40, "lumber yards along the river banks", double(h.yards.size()));
+    check(yardWet == 0 && yardInLot == 0 && yardOnRoad == 0, "on dry bank, off the streets and out of the lots", yardWet + yardInLot + yardOnRoad);
+    float y0 = 0.0f, y1 = 0.0f;
+    for (const HarbourShip& a : h.ships)
+        if (a.underSail) {
+            const glm::vec2 p0 = shipAt(a, 10.0, &y0), p1 = shipAt(a, 70.0, &y1);
+            check(std::abs(glm::length(p1 - p0) - 156.0f) < 1.0f, "under sail at about five knots", glm::length(p1 - p0));
+            break;
+        }
+    std::printf("    mouth %.0f %.0f, %zu piers, %zu ships\n", double(h.mouth.x), double(h.mouth.y), h.piers.size(), h.ships.size());
+}
+
+void streetLife()
+{
+    std::printf("Streetcars, motor cars and horses\n");
+    const auto now = shyTown(0), twenties = shyTown(1926), fire = shyTown(1871);
+    check(!periodStreetLife(*now) && periodStreetLife(*twenties) && periodStreetLife(*fire) && !periodStreetLife(*city(worldEpoch(1955))),
+          "only old Shy Town has it");
+    glm::vec3 spawn, look;
+    twenties->findSpawn(spawn, look);
+    const glm::vec2 c(spawn.x, spawn.z);
+    std::vector<PeriodMover> m;
+    periodMovers(*now, c, 400.0f, 100.0, m);
+    check(m.empty(), "none today", double(m.size()));
+    {
+        const auto posts = trafficPosts(*twenties, c, 2000.0f);
+        int inCar = 0;
+        for (double t : {3.0, 19.5, 40.0}) {
+            periodMovers(*twenties, c, 2000.0f, t, m);
+            for (const PeriodMover& a : m)
+                for (const glm::vec2 p : posts) { // the stand (0.4 m) clear of every body going by
+                    float fwd = 0.0f;
+                    const glm::vec3 h = periodHalfExtents(a.kind, &fwd);
+                    const glm::vec2 d = p - glm::vec2(a.position.x, a.position.z), ax(std::sin(a.yaw), std::cos(a.yaw)), side(ax.y, -ax.x);
+                    inCar += std::abs(glm::dot(d, ax) - fwd) < h.z + 0.4f && std::abs(glm::dot(d, side)) < h.x + 0.4f;
+                }
+        }
+        std::printf("    first post %.0f %.0f\n", posts.empty() ? 0.0 : double(posts[0].x), posts.empty() ? 0.0 : double(posts[0].y));
+        check(posts.size() >= 3 && trafficPosts(*fire, c, 2000.0f).empty() && trafficPosts(*now, c, 2000.0f).empty(),
+              "1926: officers directing traffic at the busy crossings (none in 1871 or today)", double(posts.size()));
+        check(inCar == 0, "and nothing drives through one", inCar);
+    }
+    for (const auto& w : {twenties, fire}) {
+        const int year = w->settings().year;
+        std::array<int, size_t(PeriodKind::Count)> kinds{};
+        int moving = 0, parked = 0, clash = 0, offRoad = 0, offRail = 0;
+        double worst = 1e9;
+        for (double t : {3.0, 11.0, 19.5, 26.0, 40.0, 77.7}) {
+            periodMovers(*w, c, 400.0f, t, m);
+            for (size_t i = 0; i < m.size(); ++i) {
+                const PeriodMover& a = m[i];
+                ++kinds[size_t(a.kind)];
+                (a.parked ? parked : moving)++;
+                // On a road: not inside any lot of the block it's over.
+                const int bx = w->blockX(a.position.x), bz = w->blockZ(a.position.z);
+                for (const Lot& l : w->planBlock(bx, bz).lots)
+                    offRoad += a.position.x > l.x0 && a.position.x < l.x1 && a.position.z > l.z0 && a.position.z < l.z1;
+                const bool rail = a.kind == PeriodKind::Streetcar || a.kind == PeriodKind::HorseCar;
+                if (rail) {
+                    const bool alongX = std::abs(std::sin(a.yaw)) > 0.7f;
+                    offRail += !streetcarLine(*w, alongX, alongX ? w->blockZ(a.position.z + 1.7f) : w->blockX(a.position.x + 1.7f));
+                }
+                // Nothing in another's box (horse included).
+                float fa = 0.0f, fb = 0.0f;
+                const glm::vec3 ha = periodHalfExtents(a.kind, &fa);
+                const glm::vec3 pa = a.position + glm::vec3(std::sin(a.yaw), 0, std::cos(a.yaw)) * fa;
+                for (size_t j = i + 1; j < m.size(); ++j) {
+                    const PeriodMover& b = m[j];
+                    const glm::vec3 hb = periodHalfExtents(b.kind, &fb);
+                    const glm::vec3 pb = b.position + glm::vec3(std::sin(b.yaw), 0, std::cos(b.yaw)) * fb;
+                    const float d = glm::length(glm::vec2(pa.x - pb.x, pa.z - pb.z));
+                    worst = std::min(worst, double(d));
+                    // Their footprints overlap (separating axes of two turned rectangles)?
+                    const glm::vec2 axes[4] = {{std::sin(a.yaw), std::cos(a.yaw)}, {std::cos(a.yaw), -std::sin(a.yaw)},
+                                               {std::sin(b.yaw), std::cos(b.yaw)}, {std::cos(b.yaw), -std::sin(b.yaw)}};
+                    auto reach = [&](const glm::vec3& h, float yaw, glm::vec2 n) {
+                        return h.z * std::abs(glm::dot(n, glm::vec2(std::sin(yaw), std::cos(yaw)))) +
+                               h.x * std::abs(glm::dot(n, glm::vec2(std::cos(yaw), -std::sin(yaw))));
+                    };
+                    bool apart = false;
+                    for (const glm::vec2& n : axes)
+                        apart = apart || std::abs(glm::dot(n, glm::vec2(pa.x - pb.x, pa.z - pb.z))) > reach(ha, a.yaw, n) + reach(hb, b.yaw, n);
+                    clash += !apart;
+                }
+            }
+        }
+        const std::string y = std::to_string(year) + ": ";
+        check(moving > 60, y + "traffic on the streets", moving);
+        check(clash == 0, y + "nobody in anybody else's place (closest, m)", worst);
+        check(offRoad == 0, y + "all on the road, none in a building", offRoad);
+        check(offRail == 0, y + "the cars on the rails only on car lines", offRail);
+        if (year == 1926) {
+            check(kinds[size_t(PeriodKind::Streetcar)] > 5 && kinds[size_t(PeriodKind::HorseCar)] == 0, "1926: electric streetcars", kinds[size_t(PeriodKind::Streetcar)]);
+            check(kinds[size_t(PeriodKind::Tourer)] + kinds[size_t(PeriodKind::Sedan)] > kinds[size_t(PeriodKind::Wagon)] * 2 && kinds[size_t(PeriodKind::Wagon)] > 0,
+                  "motor cars, and still a few wagons", kinds[size_t(PeriodKind::Wagon)]);
+            check(parked > 40, "1926: period cars parked at the kerbs", parked);
+            check(kinds[size_t(PeriodKind::Mounted)] > 0, "1926: mounted police among the traffic", kinds[size_t(PeriodKind::Mounted)]);
+            std::vector<ParkedSlot> today;
+            for (int z = w->blockZ(c.y) - 3; z <= w->blockZ(c.y) + 3; ++z)
+                for (int x = w->blockX(c.x) - 3; x <= w->blockX(c.x) + 3; ++x)
+                    parkedCarsForBlock(*w, x, z, today);
+            check(today.empty(), "and none of today's", double(today.size()));
+        } else {
+            check(kinds[size_t(PeriodKind::HorseCar)] > 2 && kinds[size_t(PeriodKind::Streetcar)] == 0, "1871: horse cars on the rails", kinds[size_t(PeriodKind::HorseCar)]);
+            const int motors = kinds[size_t(PeriodKind::Tourer)] + kinds[size_t(PeriodKind::Sedan)] + kinds[size_t(PeriodKind::Truck)];
+            check(motors == 0 && parked == 0, "no motor car anywhere", motors + parked);
+            check(kinds[size_t(PeriodKind::Mounted)] == 0, "1871: no mounted squad yet (it rode from 1906)", kinds[size_t(PeriodKind::Mounted)]);
+            check(kinds[size_t(PeriodKind::Wagon)] > 10 && kinds[size_t(PeriodKind::Carriage)] > 5, "wagons and buggies", kinds[size_t(PeriodKind::Carriage)]);
+        }
+    }
+    // They move: the same street a few seconds on is somewhere else, and back at rest by the cycle's end.
+    periodMovers(*twenties, c, 300.0f, 5.0, m);
+    std::vector<PeriodMover> later;
+    periodMovers(*twenties, c, 300.0f, 9.0, later);
+    int moved = 0;
+    for (const PeriodMover& a : m)
+        for (const PeriodMover& b : later)
+            moved += a.id == b.id && !a.parked && glm::distance(a.position, b.position) > 5.0f;
+    check(moved > 10, "they go along their streets", moved);
+}
+
+// The crime game's easter egg: the time car asleep in a river alley, and the old Shy Towns it goes to.
+void egg()
+{
+    std::printf("The hidden time car\n");
+    check(shyTownEpoch(1871) == 1871 && shyTownEpoch(1865) == 1871, "the 1860s get the wooden city", shyTownEpoch(1865));
+    check(shyTownEpoch(1872) == 1926 && shyTownEpoch(1926) == 1926 && shyTownEpoch(1955) == 1926, "after the fire, the 1926 city", shyTownEpoch(1955));
+    check(shyTownEpoch(1960) == 0 && shyTownEpoch(2026) == 0, "and today's from 1960", shyTownEpoch(1960));
+    check(epochFor(Town::Springfield, 1955) == worldEpoch(1955), "Springfield keeps its own years");
+    check(!Date{1871, 10, 8, 21, 0}.valid(), "the keypad stops at 1900 in Springfield");
+    setFirstYear(kShyTownFirstYear);
+    check(Date{1871, 10, 8, 21, 0}.valid() && !Date{1859, 12, 31, 12, 0}.valid(), "and at 1860 with the egg");
+    setFirstYear(kFirstYear);
+    glm::vec3 none;
+    float noYaw = 0.0f;
+    check(!hidingPlace(*city(0), none, noYaw), "no hiding place in Springfield");
+
+    const auto now = shyTown(0);
+    glm::vec3 at;
+    float yaw = 0.0f;
+    check(hidingPlace(*now, at, yaw), "a hiding place in Shy Town");
+    const int bx = now->blockX(at.x), bz = now->blockZ(at.z);
+    check(now->roadX(bx, bz) == RoadKind::Street, "at the kerb of a street");
+    // Fuel for the way home: something to look through on the 1871 streets round it.
+    const auto fire = shyTown(1871);
+    int bins = 0;
+    std::vector<StreetProp> props;
+    for (int z = bz - 3; z <= bz + 3; ++z)
+        for (int x = bx - 3; x <= bx + 3; ++x) {
+            props.clear();
+            streetPropsForBlock(*fire, x, z, props);
+            for (const StreetProp& p : props)
+                bins += trashIn(p.kind) > 0.0f;
+        }
+    check(bins > 0, "1871: bins to fill the hopper near it", bins);
+
+    Simulation sim(now);
+    sim.trafficEnabled = sim.pedestriansEnabled = false;
+    TimeCarEgg egg;
+    const glm::vec3 start = sim.player().feet();
+    const bool near = glm::distance(glm::vec2(start.x, start.z), glm::vec2(at.x, at.z)) < TimeCarEgg::kParkWithin;
+    check(!egg.update(sim) && (egg.carId != 0) == near, "parked only once Teo is near", glm::distance(start, at));
+    sim.spawnPlayer(at + glm::vec3(4.0f, 0.5f, 4.0f), 0.0f);
+    egg.update(sim);
+    Car* car = sim.cars().byId(egg.carId);
+    check(car && car->model == TimeTravelGame::carModel(), "the time car waits there");
+    if (!car)
+        return;
+    const float off = glm::distance(glm::vec2(car->current.position.x, car->current.position.z), glm::vec2(at.x, at.z));
+    check(off < 0.5f, "at the spot, m", off);
+    std::vector<ParkedSlot> slots;
+    for (int z = bz - 1; z <= bz + 1; ++z)
+        for (int x = bx - 1; x <= bx + 1; ++x)
+            parkedCarsForBlock(*now, x, z, slots);
+    float nearest = 1e9f;
+    for (const ParkedSlot& p : slots)
+        nearest = std::min(nearest, glm::distance(glm::vec2(p.position.x, p.position.z), glm::vec2(at.x, at.z)));
+    check(nearest > 4.0f, "no parked car in its place, m", nearest);
+    for (int i = 0; i < 60; ++i)
+        sim.update(SimInput{}, Simulation::kStep);
+    check(car->damage < 0.02f && std::abs(car->current.position.y - at.y) < 0.6f, "standing at the kerb, m", car->current.position.y - at.y);
+    check(!egg.update(sim), "asleep until he's at the wheel");
+    sim.putPlayerInCar(*car);
+    check(egg.update(sim), "and it wakes when he is");
 }
 
 // Up on the thrusters, out over the city and back down on its wheels.
@@ -708,13 +1146,14 @@ void carChecks()
             inside &= std::abs(s.x) < 0.5f * d.width - 0.25f && s.y > 0.5f && s.y < d.roofHeight - 0.8f && std::abs(s.z) < 0.35f * d.length;
         seated += inside;
     }
-    check(period == 10, "ten period cars", period);
+    check(period == 11, "eleven period cars", period);
 
     // The police and the ambulance drive the year's cars too.
     auto fleet = [&](Livery service, int year) { return list[size_t(serviceCarModel(service, year))].slug; };
     check(fleet(Livery::Police, 1949) == "garland-fleetway-patrol" && fleet(Livery::Police, 1955) == "garland-crestway-patrol" &&
               fleet(Livery::Ambulance, 1955) == "garland-crestway-ambulance",
           "a black and white patrol car of the year, and an ambulance");
+    check(fleet(Livery::Police, 1926) == "halden-eight-police", "old Shy Town's squad car in 1926");
     check(serviceCarModel(Livery::Police, 0) == carModelWithLivery(Livery::Police) && serviceCarModel(Livery::Police, 1995) == carModelWithLivery(Livery::Police) &&
               serviceCarModel(Livery::FireEngine, 1955) == carModelWithLivery(Livery::FireEngine),
           "today's in today's town, and today's where there is no old one yet");
@@ -724,10 +1163,10 @@ void carChecks()
             continue;
         ++onDuty;
         const CarModelData m = buildCarModel(d);
-        beacons += m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
+        beacons += d.madeFrom < 1930 ? !m.beacon : m.hasLightBar && m.beacon && std::abs(m.lightBar.y - d.roofHeight) < 0.05f;
         sirens += carControls(d).has(vehicles::kSiren);
     }
-    check(onDuty == 3 && beacons == 3 && sirens == 3, "each with a red beacon on its roof and a siren", beacons);
+    check(onDuty == 4 && beacons == 4 && sirens == 4, "each with a red beacon on its roof (none yet in 1926) and a siren", beacons);
     check(whole == period, "each with its own Blender-built body, glass and light copies", whole);
     check(worst < 0.12f, "as long, wide and tall as the drawing says", worst);
     check(seated == period, "with room for heads on every seat", seated);
@@ -787,6 +1226,11 @@ int main()
     carChecks();
     there();
     letGo();
+    oldShyTown();
+    streetLife();
+    harbour();
+    beatPolice();
+    egg();
     flight();
     std::printf(g_failures ? "%d checks failed\n" : "All time travel checks passed\n", g_failures);
     return g_failures ? 1 : 0;

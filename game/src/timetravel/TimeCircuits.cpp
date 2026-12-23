@@ -10,7 +10,11 @@ namespace sandbox::timetravel {
 
 namespace {
 bool leap(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
+int g_firstYear = kFirstYear;
 } // namespace
+
+int firstYear() { return g_firstYear; }
+void setFirstYear(int year) { g_firstYear = std::clamp(year, 1, kLastYear); }
 
 int daysInMonth(int year, int month)
 {
@@ -22,7 +26,7 @@ int daysInMonth(int year, int month)
 
 bool Date::valid() const
 {
-    return year >= kFirstYear && year <= kLastYear && day >= 1 && day <= daysInMonth(year, month) && hour >= 0 && hour < 24 &&
+    return year >= g_firstYear && year <= kLastYear && day >= 1 && day <= daysInMonth(year, month) && hour >= 0 && hour < 24 &&
            minute >= 0 && minute < 60;
 }
 

@@ -46,12 +46,18 @@ struct ParkedSlot {
 
 // Parked cars along the roads on the low-X and low-Z sides of a block.
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
+// Every spot along those kerbs, whatever the year, the filter or the settings say (old Shy Town's own parked cars).
+void kerbSlotsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
 
 // Who decides a slot stays empty today (city/CityServices.h: on street
 // cleaning day people move their cars, apart from the odd one who forgot).
 // Return false to leave the slot empty. nullptr: every slot is used.
 using ParkingFilter = bool (*)(const void* context, const ParkedSlot& slot);
 void setParkingFilter(ParkingFilter filter, const void* context);
+// Leaves every kerb empty (--noparked, for shots of the past until period cars exist).
+void setParkedCarsShown(bool shown);
+// One spot of kerb no parked car takes (the hidden time car's: timetravel/TimeCarEgg.h). A radius of 0 frees it.
+void keepKerbClear(const glm::vec3& at, float radius);
 
 // A dent: where the body was hit (car frame), which way it was pushed, how deep and how wide.
 struct Dent {
