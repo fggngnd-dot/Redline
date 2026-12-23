@@ -1,4 +1,6 @@
 #include "CarModels.h"
+#include "OneOffCars.h"
+#include "NewSetCars.h"
 #include "MeshPack.h"
 
 #include <redline/MeshBuilder.h>
@@ -616,7 +618,8 @@ std::vector<CarDesign> makeCatalogue()
     { // An electric sedan: no grille, one gear, instant torque.
         CarDesign d;
         d.make = "Voltaic";
-        d.model = "Arc";
+        // vvslov's handed-over saloon (NewSetCars.h). Not "Arc": the Collection's 2024 Voltaic is the Arc 2024.
+        d.model = "Lumen";
         d.style = BodyStyle::Sedan;
         d.length = 4.72f; d.width = 1.85f; d.frontOverhang = 0.86f; d.wheelbase = 2.88f;
         d.wheelRadius = 0.34f; d.rimRadius = 0.24f; d.tyreWidth = 0.235f; d.frontTrack = 1.58f; d.rearTrack = 1.58f;
@@ -1132,21 +1135,21 @@ std::vector<CarDesign> makeCatalogue()
         return d;
     };
     { // A 53 ft dry van, loaded with general freight (pallets to the roof: the centre of mass sits high).
-        CarDesign d = trailer("Lakeland", "53 Dry Van", Livery::DryVan, 16.15f, 0.91f, 3.10f, 6800.0f, 16000.0f, 2.05f);
+        CarDesign d = trailer("Tollgate", "Longbox 53", Livery::DryVan, 16.15f, 0.91f, 3.10f, 6800.0f, 16000.0f, 2.05f);
         d.paints = {{0.95f, 0.95f, 0.94f}, {0.95f, 0.95f, 0.94f}, {0.80f, 0.81f, 0.82f}, {0.62f, 0.05f, 0.04f}, {0.06f, 0.14f, 0.40f}};
         d.physics.centerOfMassForward = 0.55f - d.physics.axleCenter; // the load a little ahead of the middle
         d.slug = "great-drain-everlast-53-dry-van"; // its id for good (asset folder, saves), whatever it is called
         list.push_back(d);
     }
     { // A 9,000 gallon gasoline tanker, part full (a delivery's worth gone): the load sloshes.
-        CarDesign d = trailer("Crestline", "9200 Tanker", Livery::Tanker, 12.80f, 0.91f, 1.55f, 4800.0f, 15200.0f, 1.82f);
+        CarDesign d = trailer("Tollgate", "Vessel 9000", Livery::Tanker, 12.80f, 0.91f, 1.55f, 4800.0f, 15200.0f, 1.82f);
         d.tankFill = 0.6f;
         d.physics.centerOfMassForward = 0.2f - d.physics.axleCenter;
         d.slug = "heil-mary-petrolia-9200-tanker"; // its id for good (asset folder, saves), whatever it is called
         list.push_back(d);
     }
     { // A 48 ft flatbed: lumber bundles stacked two high, strapped down.
-        CarDesign d = trailer("Rowan", "48 Flatbed", Livery::Flatbed, 14.63f, 0.91f, 1.70f, 4700.0f, 18000.0f, 2.00f);
+        CarDesign d = trailer("Tollgate", "Plank 48", Livery::Flatbed, 14.63f, 0.91f, 1.70f, 4700.0f, 18000.0f, 2.00f);
         d.paints = {{0.10f, 0.10f, 0.11f}};
         d.physics.centerOfMassForward = 0.3f - d.physics.axleCenter;
         d.slug = "fontainebleh-revoltin-48-flatbed"; // its id for good (asset folder, saves), whatever it is called
@@ -1353,6 +1356,12 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 0;
         list.push_back(d);
     }
+    // vvslov's new set, handed over whole (NewSetCars.h): where a car's packs are in, its body, sizes and
+    // seats are the handed-over car's.
+    for (CarDesign& d : list)
+        applyNewSetCar(d);
+    addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
+    addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
     return list;
 }
 
@@ -5016,7 +5025,75 @@ void liftTractorDeck(MeshData& m, const CarDesign& d)
 
 } // namespace
 
-CarModelData buildTrailerModel(const CarDesign& d)
+// A Blender-built or handed-over body (assets/cars/<slug>/): its light pack, where the full one is read from, its
+// pieces, beacons and seats. buildCarModel and buildTrailerModel both use it.
+static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
+{
+    if (lazy ? lazyOneOffModel(d, out) : loadOneOffModel(d, out)) {
+        if (!lazy) {
+            splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+            splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+        }
+        out.nearPack = oneOffPackPath(d.slug, true);
+        out.hinges = d.hinges;
+        if (d.piecePack) {
+            NewSetSpec spec;
+            if (readNewSetSpec(d.slug, spec)) {
+                out.parts = std::move(spec.parts);
+                out.workNames = spec.workNames;
+                if (spec.heavy) {
+                    // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
+                    out.heavy = true;
+                    out.twinWheels = true;
+                    out.frontBrakes = !spec.towed;
+                    out.rearBrakes = false;
+                }
+            }
+            // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
+            for (auto& lp : out.lightPieces)
+                for (size_t k = 0; k < out.parts.size(); ++k)
+                    if (lp.part < 0 && out.parts[k].name == lp.name)
+                        lp.part = int(k);
+            // Its beacons (a police car's grille and rear-window lights): the game flashes them.
+            out.beacons = spec.beacons;
+            if (out.beacons.empty())
+                for (const auto& [name, at] : spec.points)
+                    if (name.rfind("light_beacon_", 0) == 0)
+                        out.beacons.push_back({at - glm::vec3(0.035f), at + glm::vec3(0.035f), name.find("_red") != std::string::npos});
+            if (!out.beacons.empty()) {
+                // The wash on the street comes from the highest lamps (the roof bar, where there is one).
+                glm::vec3 mid(0.0f);
+                float half = 0.1f, top = -1.0f;
+                for (const auto& b : out.beacons)
+                    top = std::max(top, b.hi.y);
+                int n = 0;
+                for (const auto& b : out.beacons)
+                    if (b.hi.y > top - 0.1f) {
+                        mid += 0.5f * (b.lo + b.hi);
+                        half = std::max(half, std::max(std::abs(b.lo.x), std::abs(b.hi.x)));
+                        ++n;
+                    }
+                mid /= float(std::max(n, 1));
+                out.hasLightBar = true;
+                out.lightBar = mid;
+                out.lightBarHalfWidth = half;
+            }
+            out.steerLockDegrees = d.physics.maxSteerDegrees;
+            // Everyone who rides: the handed-over car's own seats.
+            if (!spec.seats.empty()) {
+                out.seats.clear();
+                for (const char* k : {"seat_driver", "seat_front", "seat_passenger", "seat_rear_L", "seat_rear_R", "seat_rear_C"}) {
+                    const auto it = spec.seats.find(k);
+                    if (it != spec.seats.end())
+                        out.seats.push_back(it->second);
+                }
+                out.driverSeat = out.seats.front();
+            }
+        }
+    }
+}
+
+CarModelData buildTrailerModel(const CarDesign& d, bool lazyPacks)
 {
     CarModelData out;
     out.trailer = true;
@@ -5093,13 +5170,27 @@ CarModelData buildTrailerModel(const CarDesign& d)
     out.center = {0.0f, top * 0.5f, 0.0f};
     out.driverSeat = {0.0f, floorY, half};
     out.driverDoor = {hw + 0.55f, 0.0f, half - 1.0f};
+    if (d.piecePack) {
+        // vvslov's trailers (heavy.py): the handed-over body and its moving pieces; the box above stays its
+        // collision hull, landing gear and crash shape. (No one sits in a trailer: keep its own "seat".)
+        const glm::vec3 seat = out.driverSeat, door = out.driverDoor;
+        loadPiecePackModel(d, out, d.heavyPack && lazyPacks);
+        if (out.lazyPack)
+            // (Its light copy comes in with the first trailer on the road; until then nothing of it is drawn.)
+            for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar, &out.glass})
+                *m = redline::MeshData{};
+        out.driverSeat = seat;
+        out.driverDoor = door;
+        out.seats.clear();
+        out.exhausts.clear();
+    }
     return out;
 }
 
-CarModelData buildCarModel(const CarDesign& d)
+CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
 {
     if (trailerLivery(d.livery))
-        return buildTrailerModel(d);
+        return buildTrailerModel(d, lazyPacks);
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
@@ -5270,8 +5361,13 @@ CarModelData buildCarModel(const CarDesign& d)
     }
     out.paintedWheels = d.steelWheels;
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
-    if (d.livery == Livery::None)
+    if (d.oneOff || d.piecePack) {
+        // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
+        // about to appear (CarPacks.h).
+        loadPiecePackModel(d, out, (d.exotic || d.heavyPack) && lazyPacks);
+    } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
+    }
     if (d.duty != Livery::None && d.beacon != glm::vec3(0.0f)) { // (1926's squad car had a bell, no lamp)
         out.hasLightBar = out.beacon = true;
         out.lightBar = d.beacon;
@@ -5281,6 +5377,21 @@ CarModelData buildCarModel(const CarDesign& d)
         markLampSides(*m);
     }
     return out;
+}
+
+bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& out)
+{
+    if (!loadOneOffModel(d, out))
+        return false;
+    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+    if (trailerLivery(d.livery))
+        return true; // (a trailer's body takes no road grime: buildTrailerModel)
+    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
+        addGrime(*m, shape, d.wheelRadius);
+        markLampSides(*m);
+    }
+    return true;
 }
 
 void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)

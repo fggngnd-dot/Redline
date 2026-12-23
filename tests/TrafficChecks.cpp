@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include "Simulation.h"
+#include "CarPacks.h"
 
 #include <set>
 #include "World.h"
@@ -409,6 +410,37 @@ int main()
         SimInput away;
         away.combat.select = int(sandbox::combat::WeaponId::Fists);
         sim.update(away, Simulation::kStep);
+    }
+
+    {
+        // A supercar's light copy (CarPacks.h) is read in the background when asked for, and let go a minute
+        // after the last car of it has gone.
+        std::printf("\nSupercar light copies, read on demand:\n");
+        int lazyModel = -1;
+        for (size_t m = 0; m < sim.carModels().size() && lazyModel < 0; ++m)
+            if (sim.carModels()[m].lazyPack && !carpacks::ready(int(m)))
+                lazyModel = int(m);
+        check(lazyModel >= 0, "a supercar not read at start", double(lazyModel));
+        if (lazyModel >= 0) {
+            carpacks::request(lazyModel);
+            int waited = 0;
+            while (!carpacks::ready(lazyModel) && waited < 10 * 60) {
+                sim.update(idle, Simulation::kStep);
+                ++waited;
+            }
+            const CarModelData& md = sim.carModels()[size_t(lazyModel)];
+            check(carpacks::ready(lazyModel) && !md.body.empty() && !md.bodyFar.empty() && !md.wheel.empty(),
+                  "read in the background, meshes in (seconds)", waited / 60.0);
+            bool seen = false;
+            for (int i = 0; i < 70 * 60; ++i) {
+                sim.update(idle, Simulation::kStep);
+                for (const auto& a : sim.traffic().agents())
+                    seen = seen || a->model == lazyModel;
+                for (const auto& c : sim.cars().cars())
+                    seen = seen || c->model == lazyModel;
+            }
+            check(seen || (!carpacks::ready(lazyModel) && md.body.empty()), "let go once no car of it is about", double(seen));
+        }
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", g_failures);

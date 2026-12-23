@@ -1557,6 +1557,8 @@ void CityView::drawSites(const Simulation& sim, float blend, const glm::vec3& vi
         const Livery livery = carCatalogue()[size_t(ag->model)].livery;
         if (livery != Livery::DumpTruck && livery != Livery::Mixer && livery != Livery::BoomTruck)
             continue;
+        if (carCatalogue()[size_t(ag->model)].piecePack)
+            continue; // (a handed-over model: its own body, drum and crane move with the car's job controls)
         glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
         glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
         if (ag->car) {

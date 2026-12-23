@@ -141,6 +141,11 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     vc.mUp = JPH::Vec3::sAxisY();
     vc.mForward = JPH::Vec3::sAxisZ();
     vc.mMaxPitchRollAngle = std::clamp(s.maxPitchRollDegrees, 5.0f, 180.0f) * kPi / 180.0f; // 180: cars can roll over
+    if (s.axleLoadSprings && s.frontWheelLoad <= 0.0f && s.rearWheelLoad <= 0.0f && s.wheelbase > 0.5f && !s.trailer) {
+        const float front = std::clamp(0.5f + s.centerOfMassForward / s.wheelbase, 0.2f, 0.8f);
+        m_settings.frontWheelLoad = s.mass * front * 0.5f;
+        m_settings.rearWheelLoad = s.mass * (1.0f - front) * 0.5f;
+    }
     const float minLength = 0.06f;
     const float maxLength = minLength + s.suspensionTravel;
     for (int i = 0; i < 4; ++i) {
@@ -150,6 +155,14 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // sits at the right height (centre at y = radius) when parked.
         const float sag = 9.81f / ((2.0f * kPi * hz) * (2.0f * kPi * hz));
         const float restLength = std::clamp(maxLength - sag, minLength + 0.02f, maxLength - 0.01f);
+        // Springs rated per axle (axleLoadSprings): the travel is the bump plus the softer axle's sag, so the
+        // stiffer axle (less sag) would have more bump than its arch was fitted for; its stop comes down to match.
+        float axleMin = minLength;
+        if (s.axleLoadSprings) {
+            const float softHz = std::min(s.frontSpringHz, s.rearSpringHz);
+            const float softSag = 9.81f / ((2.0f * kPi * softHz) * (2.0f * kPi * softHz));
+            axleMin = std::clamp(minLength + (softSag - sag), minLength, restLength - 0.01f);
+        }
         const float track = front ? s.frontTrack : s.rearTrack;
         const float radius = !front && s.rearWheelRadius > 0.0f ? s.rearWheelRadius : s.wheelRadius;
         const float width = !front && s.rearWheelWidth > 0.0f ? s.rearWheelWidth : s.wheelWidth;
@@ -160,9 +173,19 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         w->mSteeringAxis = JPH::Vec3(0, 1, 0);
         w->mWheelUp = JPH::Vec3(0, 1, 0);
         w->mWheelForward = JPH::Vec3(0, 0, 1);
-        w->mSuspensionMinLength = minLength;
+        w->mSuspensionMinLength = axleMin;
         w->mSuspensionMaxLength = maxLength;
         setSpring(*w, s, front);
+        if (s.extraDroop != 0.0f && !(!front && s.rearAirRide)) {
+            // Longer travel below, the spring as it was at every length it pushes at: a negative preload
+            // the length of the extra, so it pushes nothing over that last stretch (Jolt's suspension
+            // only ever pushes). Jolt asserts a wheel's preload isn't negative when it builds the wheel, so
+            // it is set after (as the air ride sets its own). A negative extra is a droop strap: the wheel
+            // stops short of the spring's free length (where a tight arch leaves no more room), the spring
+            // preloaded by the same so the car still sits at its height; never past 3 cm below rest.
+            const float extra = std::max(s.extraDroop, -(maxLength - restLength - 0.03f));
+            w->mSuspensionMaxLength = maxLength + extra; // the preload goes on once the constraint is built (below)
+        }
         if (!front && s.rearAirRide)
             m_rearTarget = m_rearLevel = restLength;
         w->mRadius = radius;
@@ -177,6 +200,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         const float wheelMass = std::max(s.wheelMass, s.mass / 120.0f);
         w->mInertia = 0.5f * wheelMass * radius * radius;
         m_wheelSettings[size_t(i)] = w.GetPtr();
+        m_baseMaxLength[size_t(i)] = w->mSuspensionMaxLength;
+        m_freeLength[size_t(i)] = maxLength;
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
         m_fullRadius[size_t(i)] = radius;
         w->mAngularDamping = 0.25f; // rolling resistance
@@ -220,7 +245,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         d.mLeftWheel = l;
         d.mRightWheel = r;
         d.mDifferentialRatio = s.finalDrive;
-        d.mLimitedSlipRatio = 1.4f;
+        d.mLimitedSlipRatio = std::max(1.01f, s.diffLock);
         d.mEngineTorqueRatio = share;
         cs->mDifferentials.push_back(d);
     };
@@ -234,12 +259,16 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         axle(2, 3, 0.6f);
         break;
     }
-    cs->mDifferentialLimitedSlipRatio = 1.4f;
+    cs->mDifferentialLimitedSlipRatio = std::max(1.01f, s.diffLock);
     vc.mController = cs;
 
     JPH::BodyLockWrite lock(m_world.system().GetBodyLockInterface(), m_body);
     m_constraint = new JPH::VehicleConstraint(lock.GetBody(), vc);
     m_controller = static_cast<JPH::WheeledVehicleController*>(m_constraint->GetController());
+    if (s.extraDroop != 0.0f)
+        for (int i = 0; i < 4; ++i)
+            if ((i < 2 || !s.rearAirRide) && m_wheelSettings[size_t(i)])
+                m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_freeLength[size_t(i)] - m_baseMaxLength[size_t(i)];
     // Tyre grip per axle, and a handbrake that lets the rear step out (for drifts and handbrake turns).
     m_controller->SetTireMaxImpulseCallback([this](JPH::uint wheel, float& outLong, float& outLat, float suspension,
                                                    float longFriction, float latFriction, float longSlip, float latSlip, float dt) {
@@ -672,6 +701,31 @@ void Vehicle::setHull(const std::vector<glm::vec3>& points)
     m_world.bodies().SetShape(m_body, shape, false, JPH::EActivation::Activate);
 }
 
+void Vehicle::setLoad(float mass, float centerOfMassHeight, float centerOfMassForward)
+{
+    if (mass <= 0.0f)
+        return;
+    VehicleSettings s = m_settings;
+    s.mass = mass;
+    s.centerOfMassHeight = centerOfMassHeight;
+    s.centerOfMassForward = centerOfMassForward;
+    JPH::RefConst<JPH::Shape> shape = makeBodyShape(s);
+    if (!shape)
+        return;
+    JPH::BodyInterface& bi = m_world.bodies();
+    bi.SetShape(m_body, shape, false, JPH::EActivation::Activate);
+    {
+        JPH::BodyLockWrite lock(m_world.system().GetBodyLockInterface(), m_body);
+        if (lock.Succeeded()) {
+            JPH::MassProperties mp = shape->GetMassProperties();
+            mp.ScaleToMass(mass);
+            lock.GetBody().GetMotionProperties()->SetMassProperties(JPH::EAllowedDOFs::All, mp);
+            lock.GetBody().SetUserData(uint64_t(mass * 1000.0f));
+        }
+    }
+    m_settings = s;
+}
+
 void Vehicle::retune(const VehicleSettings& in)
 {
     VehicleSettings s = in;
@@ -956,6 +1010,34 @@ void Vehicle::levelAirRide(float dt)
     m_world.bodies().ActivateBody(m_body);
 }
 
+void Vehicle::moveLift(float dt)
+{
+    const float most = std::max(m_settings.liftFront, m_settings.liftRear);
+    if (most <= 0.0f || dt <= 0.0f)
+        return;
+    const float kmh = std::abs(m_state.forwardSpeed) * 3.6f;
+    float target = m_lift;
+    if (kmh > m_settings.liftKmh)
+        target = 0.0f;                 // up to speed: down to its own height
+    else if (kmh > 1.0f && kmh < m_settings.liftKmh - 10.0f)
+        target = 1.0f;                 // creeping about town: up
+    const float step = 0.015f / most * dt; // ~1.5 cm a second
+    const float lift = m_lift + std::clamp(target - m_lift, -step, step);
+    if (lift == m_lift)
+        return;
+    m_lift = lift;
+    for (int i = 0; i < 4; ++i) {
+        if (i >= 2 && m_settings.rearAirRide)
+            continue;
+        // The whole travel moves down with the lift (the body rides that much higher on the same spring and
+        // damper), so the wheel hangs as far below the lifted body as below the lowered one.
+        const float up = (i < 2 ? m_settings.liftFront : m_settings.liftRear) * m_lift;
+        m_wheelSettings[size_t(i)]->mSuspensionMaxLength = m_baseMaxLength[size_t(i)] + up;
+        m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_freeLength[size_t(i)] - m_baseMaxLength[size_t(i)];
+    }
+    m_world.bodies().ActivateBody(m_body);
+}
+
 void Vehicle::park()
 {
     m_parked = true;
@@ -1005,6 +1087,7 @@ void Vehicle::drive(const DriverInput& in, float dt)
     updateTyres(m_lastDt);
     applyAntiRollBars();
     levelAirRide(m_lastDt);
+    moveLift(m_lastDt);
 
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
     // about a fifth of a second and centre a little quicker. Less lock at
@@ -1017,7 +1100,13 @@ void Vehicle::drive(const DriverInput& in, float dt)
     // One pedal for "go" and one for "stop": the brake key reverses once
     // the car has stopped, like most driving games.
     float forward = 0.0f, brake = 0.0f;
-    if (in.throttle > 0.0f && in.brake > 0.0f) {
+    // Launch control: both pedals floored at a standstill hold the car on its brakes with the revs up.
+    const bool launch = m_settings.launchRpm > 0.0f && in.throttle > 0.5f && in.brake > 0.5f && std::abs(speed) < 0.5f &&
+                        m_direction >= 0.0f && !in.handbrake;
+    if (launch) {
+        m_launchHeld = true;
+        brake = 1.0f;
+    } else if (in.throttle > 0.0f && in.brake > 0.0f) {
         forward = in.throttle; // both held: burnout (brake holds the front wheels)
         brake = 0.0f;
     } else if (in.throttle > 0.0f) {
@@ -1077,13 +1166,40 @@ void Vehicle::drive(const DriverInput& in, float dt)
                     hold += m_gripForce[size_t(i)];
         const float ratio = std::abs(m_controller->GetTransmission().GetCurrentRatio()) * m_settings.finalDrive;
         const float full = m_controller->GetEngine().GetTorque(1.0f) * ratio / std::max(m_settings.wheelRadius, 0.1f);
+        // The engine doesn't only push the car: in the low gears much of its torque goes into spinning itself
+        // (and the driven wheels) up as the car gathers speed. To put `hold` down at the road while the car
+        // accelerates at hold / mass, it has to make that much more: the crank's inertia seen at the road
+        // through the gearing (I (ratio / r)^2, ~500 kg on a supercar in first) and the driven wheels' (I / r^2).
+        // Asking for `hold` alone left the tyres at 60% of their grip in first gear.
+        if (hold > 0.0f && m_settings.mass > 0.0f) {
+            const float r = std::max(m_settings.wheelRadius, 0.1f);
+            const float k = ratio / r;
+            float spin = m_controller->GetEngine().mInertia * k * k;
+            for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+                for (int i : {d.mLeftWheel, d.mRightWheel})
+                    if (i >= 0 && i < 4)
+                        spin += static_cast<const JPH::WheelSettingsWV*>(m_constraint->GetWheel(JPH::uint(i))->GetSettings())->mInertia / (r * r);
+            hold *= 1.0f + spin / m_settings.mass;
+        }
         if (hold > 0.0f && full > 1.0f && std::isfinite(full) && std::isfinite(hold))
             forward *= std::clamp(hold / full, 0.3f, 1.0f);
     }
+    if (!launch)
+        m_launchHeld = false; // the brake's off: the clutch goes in on the held revs, traction control on watch
+    if (forward > 0.0f && m_settings.governedSpeed > 0.0f)
+        forward *= std::clamp((m_settings.governedSpeed - speed) / (3.0f / 3.6f), 0.0f, 1.0f);
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
         brake = 0.3f;
     m_controller->SetDriverInput(forward, m_steer, brake, handbrake);
+    if (launch) {
+        // Revs held at the launch speed, clutch open, first gear in.
+        JPH::VehicleTransmission& t = m_controller->GetTransmission();
+        t.Set(1, 0.0f);
+        JPH::VehicleEngine& e = m_controller->GetEngine();
+        const float rpm = e.GetCurrentRPM();
+        e.SetCurrentRPM(rpm + (std::min(m_settings.launchRpm, m_settings.redlineRpm) - rpm) * std::clamp(dt * 6.0f, 0.0f, 1.0f));
+    }
     m_state.throttle = std::abs(forward);
     // Torque reaction: what the engine turns the crank with, it twists its own block (and the body
     // it's mounted in) back the other way. A longitudinal engine rolls the car (blip the throttle
@@ -1107,6 +1223,19 @@ void Vehicle::drive(const DriverInput& in, float dt)
     if (vv > 1.0f) {
         const glm::vec3 drag = -v * (0.5f * kAirDensity * m_settings.dragCoefficient * m_settings.frontalArea * vv);
         bi.AddForce(m_body, toJolt(drag));
+        // Downforce, split over the two axles so it presses each pair of tyres by its share.
+        if (m_settings.downforceArea > 0.0f) {
+            const float f = 0.5f * kAirDensity * m_settings.downforceArea * vv * vv;
+            const glm::quat rot = toGlm(bi.GetRotation(m_body));
+            const glm::vec3 at = toGlm(JPH::Vec3(bi.GetPosition(m_body)));
+            const glm::vec3 down = rot * glm::vec3(0.0f, -1.0f, 0.0f);
+            const float front = std::clamp(m_settings.downforceFront, 0.0f, 1.0f);
+            for (int axle = 0; axle < 2; ++axle) {
+                const float z = m_settings.axleCenter + (axle == 0 ? 0.5f : -0.5f) * m_settings.wheelbase;
+                const glm::vec3 p = at + rot * glm::vec3(0.0f, 0.0f, z);
+                bi.AddForce(m_body, toJolt(down * (f * (axle == 0 ? front : 1.0f - front))), JPH::RVec3(toJolt(p)));
+            }
+        }
     }
 }
 

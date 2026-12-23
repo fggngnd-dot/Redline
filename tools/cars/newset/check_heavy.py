@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""check.py for the heavy trucks and trailers (heavy.py makes their packs): the same pack sanity, then
+
+  - every real axle's tyres (twins as two tyres), steered lock to lock on a steer axle, from full droop (against
+    the arch outboard of the tyre only) up to full bump, against the full body with everything shut. Only the
+    tyre's rubber counts (between the rim and the tread): hubs, drums and axle ends live inside the rim.
+  - every door, lid and job piece swung or slid through its travel against the body (points within ~4 mm,
+    away from its own hinge line).
+
+    python3 tools/cars/newset/check_heavy.py freightlurker-roadhog-590 great-drain-everlast-53-dry-van ...
+Needs only numpy.
+"""
+import math
+import os
+import re
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from check import read, sane, parts, rot, touches, REPO, pack_folder  # noqa: E402
+
+# Pieces that ride with the wheels or the steering, so never count against a tyre.
+WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem)")
+DROOP = 0.09  # the files' droop on every axle
+CLIP_MM = 6.0
+
+
+def axles_of(slug):
+    out = []
+    for line in open(os.path.join(pack_folder(slug), slug + ".parts")):
+        w = line.split()
+        if w and w[0] == "axle":
+            name = w[1]
+            z, track, R, width, twin, spacing, lock = map(float, w[2:9])
+            lift = int(w[10])
+            out.append(dict(name=name, z=z, track=track, R=R, w=width, twin=bool(int(twin)), spacing=spacing, lock=lock, lift=lift))
+    return out
+
+
+def tyre_sweep(P, ax, bump, rim):
+    """Deepest point (mm) of P inside this axle's tyres, and a note."""
+    worst, note = 0.0, ""
+    R, w = ax["R"], ax["w"]
+    rubber_in = rim + 0.03
+    for side in (1.0, -1.0):
+        cx = side * ax["track"] * 0.5
+        span = (ax["spacing"] + w) if ax["twin"] else w
+        near = P[(np.abs(P[:, 0] - cx) < span + R) & (np.abs(P[:, 2] - ax["z"]) < 1.6 * R) & (P[:, 1] < 2.0 * R + bump + 0.05)]
+        if not len(near):
+            continue
+        outboard = near[side * near[:, 0] > side * cx]
+        lock = math.radians(ax["lock"])
+        for lift, pts in ((-DROOP, outboard), (0.0, near), (bump * 0.5, near), (bump, near)):
+            for a in (np.linspace(-lock, lock, 9) if lock > 0 and lift >= 0 else [0.0]):
+                q = pts - np.array([cx, R + lift, ax["z"]])
+                c, s_ = math.cos(a), math.sin(a)
+                x = q[:, 0] * c - q[:, 2] * s_
+                z = q[:, 0] * s_ + q[:, 2] * c
+                rad = np.hypot(q[:, 1], z)
+                band = (rad < R) & (rad > rubber_in)
+                for off in ((-ax["spacing"] * 0.5, ax["spacing"] * 0.5) if ax["twin"] else (0.0,)):
+                    inside = band & (np.abs(x - off) < w * 0.5)
+                    if np.any(inside):
+                        depth = np.minimum(R - rad[inside], w * 0.5 - np.abs(x[inside] - off)).max() * 1000
+                        if depth > worst:
+                            worst = depth
+                            note = "axle %s %s clips %.0f mm (steer %.0f, lift %.0f mm)" % (
+                                ax["name"], "left" if side > 0 else "right", depth, math.degrees(a), lift * 1000)
+    return worst, note
+
+
+def main(argv):
+    bad = 0
+    for slug in argv:
+        folder = pack_folder(slug)
+        near, light = read(os.path.join(folder, slug + ".near.carpack")), read(os.path.join(folder, slug + ".carpack"))
+        problems = []
+        for which, pack in (("near", near), ("light", light)):
+            for nm, m in pack.items():
+                problems += ["%s %s: %s" % (which, nm, b) for b in sane(nm, m)]
+        spec = parts(slug)
+        bump = spec["travel"][0]
+        rim = spec["tyre"][2]
+        body = np.concatenate([m["P"] for nm, m in near.items() if not WITH_WHEEL.match(nm)])
+        clips = []
+        deepest = 0.0
+        for ax in axles_of(slug):
+            d, note = tyre_sweep(body, ax, bump, rim)
+            deepest = max(deepest, d)
+            if d > CLIP_MM:
+                clips.append(note)
+        problems += clips
+        # Doors, lids and job pieces, through their travel.
+        fixed = near["body"]["P"]
+        swing = []
+        for nm, pc in spec["pieces"].items():
+            if not re.match(r"^(door\d|hood|trunk|work:.*)$", pc["driver"]) or nm not in near or pc["driver"] == "work:fifth":
+                continue
+            P = near[nm]["P"]
+            P = P[:: max(1, len(P) // 30000)]
+            rel = P - pc["pivot"]
+            axn = pc["axis"] / np.linalg.norm(pc["axis"])
+            off = np.linalg.norm(rel - np.outer(rel @ axn, axn), axis=1)
+            P = P[off > 0.08] if pc["degrees"] else P
+            if not len(P):
+                continue
+            near_body = fixed[(fixed[:, 0] > P[:, 0].min() - 0.8) & (fixed[:, 0] < P[:, 0].max() + 0.8) &
+                              (fixed[:, 2] > P[:, 2].min() - 0.8) & (fixed[:, 2] < P[:, 2].max() + 0.8)]
+            worst = 0
+            slide = float(open(os.path.join(folder, slug + ".parts")).read().split("piece %s " % nm)[1].split()[9])
+            for k in range(2, 11):
+                if pc["degrees"]:
+                    Q = (P - pc["pivot"]) @ rot(pc["axis"], pc["degrees"] * k / 10.0).T + pc["pivot"]
+                else:
+                    Q = P + axn * slide * k / 10.0
+                worst = max(worst, touches(Q, near_body))
+            swing.append("%s %d" % (nm, worst))
+            if worst > 200:
+                problems.append("%s touches the body on its way (%d points within 4 mm)" % (nm, worst))
+        tris = sum(len(m["T"]) for m in near.values())
+        ok = not problems
+        print("%-34s %s  %d triangles near; tyres: deepest %.0f mm; swing touches: %s" % (
+            slug, "ok  " if ok else "FAIL", tris, deepest, ", ".join(swing)))
+        for p in problems[:10]:
+            print("    " + p)
+        bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
