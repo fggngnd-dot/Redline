@@ -2815,10 +2815,12 @@ int run(int argc, char** argv, bool timeTravel)
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
             carMeshes.push_back(std::move(cm));
         }
-        char msg[160];
-        std::snprintf(msg, sizeof msg, "Cars: %zu models, about %zuk triangles each up close, ready in %.2f s",
+        // On the card now: the RAM copies of the parts nothing else reads go.
+        const size_t freed = sim.dropUploadedCarMeshes();
+        char msg[200];
+        std::snprintf(msg, sizeof msg, "Cars: %zu models, about %zuk triangles each up close, ready in %.2f s (%zu MB of mesh copies freed)",
                       carMeshes.size(), triangles / carMeshes.size() / 1000,
-                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), freed >> 20);
         redline::log::info(msg);
     }
     // Winter look: snow on the cars and the banks the plows throw against parked ones.

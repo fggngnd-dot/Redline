@@ -310,6 +310,18 @@ bool Simulation::reloadHandling(const std::string& path, std::string* report)
 
 // The player's car took damage past the bodywork: say so once per kind, and
 // turn the cabin caving in around the driver into injuries.
+size_t Simulation::dropUploadedCarMeshes()
+{
+    size_t freed = 0;
+    for (CarModelData& m : m_carModels)
+        for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.caliper, &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
+            freed += d->vertices.capacity() * sizeof(redline::Vertex) + d->indices.capacity() * sizeof(uint32_t) +
+                     d->skin.capacity() * sizeof(redline::SkinVertex);
+            *d = redline::MeshData{};
+        }
+    return freed;
+}
+
 void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 {
     const softbody::CarCrash& c = *car.crash;

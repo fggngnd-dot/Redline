@@ -190,6 +190,11 @@ public:
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    // Frees the RAM copies of the car meshes that only the graphics card needs once
+    // they're uploaded: wheels, rims, flat tyres, calipers and the lighter near body
+    // (about 10 MB a car). Keeps body, glass and bodyFar (dents and snow caps are
+    // built from them). Returns the bytes freed.
+    size_t dropUploadedCarMeshes();
     // Reads the handling file (vehicles/Handling.h) into the models and
     // retunes every car in the world. Returns false if it couldn't be read;
     // `report` gets any problems in it, one per line. Done once at start-up.
