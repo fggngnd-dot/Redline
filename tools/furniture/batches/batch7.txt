@@ -50,7 +50,7 @@ classroom_ply_chair             chair         cafe_chair       seating   012    
 crescent_boucle_sofa            sofa          big_sofa         seating   45      upholstery  -
 curved_velvet_tuxedo_sofa       sofa          big_sofa         seating   45      upholstery  -
 diner_counter_stool             bar_stool     diner_stool      seating   012345  upholstery  -
-enamel_barber_chair             armchair      barber_chair     seating   012345  upholstery  -
+enamel_barber_chair             modern_armchair barber_chair     seating   012345  upholstery  -
 fainting_chaise_longue          decor         -              seating   -       upholstery  -
 fan_back_rattan_armchair        armchair      armchair         seating   234     upholstery  -
 feather_sectional               sofa          big_sofa         seating   345     upholstery  -

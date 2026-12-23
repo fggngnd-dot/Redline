@@ -24,7 +24,8 @@ FurnitureId builtIn(const std::string& name)
         {"chair", FurnitureId::WoodenChair},   {"bed", FurnitureId::Bed},               {"nightstand", FurnitureId::Nightstand},
         {"dresser", FurnitureId::Dresser},     {"sideboard", FurnitureId::Sideboard},   {"cabinet", FurnitureId::VintageCabinet},
         {"bookshelf", FurnitureId::Bookshelf}, {"side_table", FurnitureId::SideTable},  {"bar_stool", FurnitureId::BarStool},
-        {"desk", FurnitureId::OfficeDesk},     {"workbench", FurnitureId::IndustrialTable}, {"tool_chest", FurnitureId::ToolChest}, {"shelves", FurnitureId::SteelShelves},
+        {"desk", FurnitureId::OfficeDesk},     {"workbench", FurnitureId::IndustrialTable}, {"tool_chest", FurnitureId::ToolChest}, {"modern_armchair", FurnitureId::ModernArmChair},
+        {"shelves", FurnitureId::SteelShelves},
         {"stool", FurnitureId::MetalStool},      {"ottoman", FurnitureId::Ottoman},
         {"decor", FurnitureId::CardboardBox},
     };

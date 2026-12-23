@@ -190,6 +190,13 @@ conditions it suits (0 derelict to 5 luxury), what it's made of and its weight. 
 size, the middle of the footprint, the height of the flat top things stand on, the height people sit at, names, prices,
 colours, texture sources. It stops and says so if a file is missing, a texture has no source or anything came from outside.
 
+What rooms ask for, by `use`: `bed`, `hotel_bed`, `nightstand`, `hotel_nightstand`, `dresser`, `cabinet` (bedroom),
+`living_cabinet`, `sofa`, `big_sofa`, `armchair`, `hotel_armchair`, `visitor_chair`, `barber_chair`, `coffee_table`,
+`side_table`, `ottoman`, `bookshelf`, `sideboard`, `dining_table`, `round_table`, `cafe_table`, `diner_table`,
+`dining_chair`, `cafe_chair`, `diner_chair`, `porch_chair`, `bar_stool`, `diner_stool`, `desk`, `boss_desk`, `desk_chair`,
+`boss_chair`, `office_shelves`, `shelves`, `workshop_shelves`, `workshop_stool`, `workbench`. A use nobody asks for is
+harmless: the piece just stays in the shop. `make_batch.py ... --stock-only` writes only the list, to try other uses.
+
 Textures delivered as .png become fine .jpg on the way.
 
 **The furniture is private.** This repository is public, so no model, texture or pack goes into it (`.gitignore` refuses
