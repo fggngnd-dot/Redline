@@ -27,6 +27,11 @@
 #include "interiors/Clutter.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
+#include "interiors/HandBuilt.h"
+#include "furniture/FurnitureCatalog.h"
+#include "furniture/FurnitureStock.h"
+#include <redline/Textures.h>
+#include <fstream>
 #include "interiors/Interiors.h"
 #include "interiors/InteriorSystem.h"
 #include "interiors/InteriorPieces.h"
@@ -1387,6 +1392,163 @@ int main()
         check(noOrigin == 0, "every fire has a room it started in", noOrigin);
         check(burntNoSoot == 0, "every room of a burnt building is sooted", burntNoSoot);
         check(vacantHomes == 0, "empty flats have nobody in them", vacantHomes);
+    }
+    // --- Hand-built pieces (vvslov's seating and bedroom sets) in the generated rooms ---
+    {
+        std::printf("Hand-built pieces:\n");
+        // The real catalogue if this computer has the private packs; else stand-ins with the same names and sizes
+        // (stock-rooms.txt), so the rules are tried everywhere, CI included.
+        std::vector<furniture::Piece> catalogue = furniture::scanCatalogue(redline::assetPath("furniture"));
+        const bool real = !catalogue.empty();
+        std::string lines;
+        {
+            std::ifstream f(redline::assetPath("furniture-stock") + "/stock-rooms.txt");
+            std::stringstream ss;
+            ss << f.rdbuf();
+            lines = ss.str();
+        }
+        if (!real) {
+            std::istringstream in(lines);
+            std::string line;
+            while (std::getline(in, line)) {
+                std::istringstream w(line);
+                std::string word, id;
+                if (w >> word >> id && word == "stock") {
+                    furniture::Piece pc;
+                    pc.id = id;
+                    pc.group = "standin";
+                    pc.name = id;
+                    catalogue.push_back(pc);
+                }
+            }
+        }
+        furniture::clearStock();
+        std::vector<std::string> problems;
+        int added = real ? furniture::addStock(catalogue, redline::assetPath("furniture"), problems) : 0;
+        added += furniture::addStockText(catalogue, lines, problems);
+        std::printf("  %s: %d pieces stocked, %zu colours, %d problems; %d of %d rules have no piece\n",
+                    real ? "the packs" : "stand-ins", added, furniture::stock().size(), int(problems.size()),
+                    interiors::handBuiltRulesMissing(), interiors::handBuiltRuleCount());
+        for (size_t i = 0; i < problems.size() && i < 5; ++i)
+            std::printf("    %s\n", problems[i].c_str());
+        check(added >= 90 && problems.empty(), "the generated rooms' stock list reads", added);
+        check(interiors::handBuiltRulesMissing() <= (real ? 0 : 19), "every placement rule names a stocked piece",
+              interiors::handBuiltRulesMissing());
+
+        auto nameOf = [](FurnitureId id) {
+            const std::string& f = furnitureInfo(id).file;
+            return f.substr(f.find_last_of('/') + 1);
+        };
+        int tried = 0, fails = 0, shown = 0, models = 0, wrongPlace = 0, sameCount = 0, notSame = 0;
+        std::map<std::string, int> used;
+        std::map<std::string, std::pair<int, int>> kinds;
+        for (int bz = 30; bz < n && tried < 260; ++bz)
+            for (int bx = 30; bx < n && tried < 260; ++bx) {
+                if (world.blockKind(bx, bz) != BlockKind::Urban)
+                    continue;
+                const BlockPlan block = world.planBlock(bx, bz);
+                for (const Lot& lot : block.lots) {
+                    const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+                    if (info.access != buildings::Access::Interior || !plannable(info.use))
+                        continue;
+                    PlacedPlan pp;
+                    if (!planForLot(block, lot, kerb, pp))
+                        continue;
+                    ++tried;
+                    const std::vector<Piece> pieces = furnishPlan(pp.plan, lot.seed);
+                    const std::vector<std::string> errs = checkFurnishing(pp.plan, pieces);
+                    if (!errs.empty()) {
+                        ++fails;
+                        if (g_verbose)
+                            for (const auto& e : errs)
+                                std::printf("    block %d,%d: %s\n", bx, bz, e.c_str());
+                    }
+                    {
+                        const std::vector<Piece> again = furnishPlan(pp.plan, lot.seed);
+                        bool same = again.size() == pieces.size();
+                        for (size_t i = 0; same && i < pieces.size(); ++i)
+                            same = again[i].model == pieces[i].model && again[i].look == pieces[i].look && again[i].at == pieces[i].at;
+                        if (!same) {
+                            ++notSame;
+                            if (std::getenv("HANDBUILT_DEBUG"))
+                                for (size_t i = 0; i < std::min(again.size(), pieces.size()); ++i)
+                                    if (again[i].model != pieces[i].model || again[i].look != pieces[i].look || again[i].at != pieces[i].at) {
+                                        std::printf("    differs at %zu of %zu/%zu: %s/%d vs %s/%d room %d\n", i, pieces.size(), again.size(),
+                                                    furnitureInfo(pieces[i].model).name, int(pieces[i].look), furnitureInfo(again[i].model).name,
+                                                    int(again[i].look), pieces[i].room);
+                                        break;
+                                    }
+                        }
+                    }
+                    if (std::getenv("HANDBUILT_DEBUG"))
+                        for (const Piece& pc : pieces)
+                            if (pc.fixture == Fixture::None) {
+                                auto& k = kinds[std::string(furnitureInfo(pc.model).name) + " in " + roomName(pp.plan.rooms[size_t(pc.room)].kind)];
+                                ++k.first;
+                                k.second += pc.look != FurnitureId::Count;
+                            }
+                    for (const Piece& pc : pieces) {
+                        if (pc.fixture != Fixture::None)
+                            continue;
+                        ++models;
+                        if (pc.look == FurnitureId::Count)
+                            continue;
+                        ++shown;
+                        const std::string name = nameOf(pc.look);
+                        ++used[name];
+                        const Room& room = pp.plan.rooms[size_t(pc.room)];
+                        const Condition c = unitCondition(pp.plan, room.unit);
+                        // Where the rules say it may go.
+                        const bool kidsBed = name == "bed_bunk_pine" || name == "bed_race_car" || name == "bed_kid_rail" || name == "toychest_shapes";
+                        bool bad = (kidsBed && (room.kind != RoomKind::Bedroom || !householdFor(pp.plan, room.unit).kids)) ||
+                                   (name == "bed_floor_mattress" && c.upkeep > Upkeep::Worn) ||
+                                   ((name == "bed_motel_spread" || name == "bed_hotel_white") && room.kind != RoomKind::HotelRoom) ||
+                                   (name == "bed_mahogany_fourposter" && c.upkeep < Upkeep::Kept) ||
+                                   (name == "diner_counter_stool" && room.kind != RoomKind::ShopFloor);
+                        if (bad) {
+                            ++wrongPlace;
+                            if (g_verbose || std::getenv("HANDBUILT_DEBUG"))
+                                std::printf("    %s in a %s (%s)\n", name.c_str(), roomName(room.kind), interiors::upkeepName(c.upkeep));
+                        }
+                    }
+                }
+            }
+        // And without them: the same rooms, the old pieces.
+        furniture::clearStock();
+        {
+            int left = 0, looked = 0;
+            for (int bz = 30; bz < n && looked < 40; ++bz)
+                for (int bx = 30; bx < n && looked < 40; ++bx) {
+                    if (world.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan block = world.planBlock(bx, bz);
+                    for (const Lot& lot : block.lots) {
+                        PlacedPlan pp;
+                        const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
+                        if (info.access != buildings::Access::Interior || !plannable(info.use) || !planForLot(block, lot, kerb, pp))
+                            continue;
+                        ++looked;
+                        for (const Piece& pc : furnishPlan(pp.plan, lot.seed))
+                            left += pc.look != FurnitureId::Count ? 1 : 0;
+                    }
+                }
+            sameCount = left;
+        }
+        std::printf("  %d buildings: %d of %d pieces hand-built, %zu different pieces used\n", tried, shown, models, used.size());
+        if (std::getenv("HANDBUILT_DEBUG"))
+            for (const auto& k : kinds)
+                std::printf("    %-40s %5d %5d\n", k.first.c_str(), k.second.first, k.second.second);
+        if (g_verbose)
+            for (const auto& u : used)
+                std::printf("    %s %d\n", u.first.c_str(), u.second);
+        check(tried > 200, "a few hundred buildings furnished with them", tried);
+        check(fails == 0, "with them in, every room still keeps doors, windows and paths clear", fails);
+        check(notSame == 0, "and comes out the same every time", notSame);
+        check(shown * 100 >= models * 35, "over a third of the furniture is hand-built", models ? 100.0 * shown / models : 0.0);
+        check(used.size() >= 60, "most of the pieces turn up somewhere", double(used.size()));
+        check(wrongPlace == 0, "kids' beds in children's rooms, mattresses in poor homes and squats, hotel beds in hotels, four-posters in kept homes",
+              wrongPlace);
+        check(sameCount == 0, "without the packs the rooms keep the built-in pieces", sameCount);
     }
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;

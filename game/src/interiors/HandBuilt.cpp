@@ -42,7 +42,7 @@ enum Where : uint32_t {
 
 struct Rule {
     const char* piece;
-    std::initializer_list<F> instead; // the built-in kinds it stands in for
+    std::vector<F> instead; // the built-in kinds it stands in for
     uint32_t where;
     int lo, hi; // upkeep, 0 derelict .. 5 luxury
 };
@@ -264,7 +264,7 @@ FurnitureId handBuiltFor(FurnitureId builtIn, const RoomContext& where, uint64_t
             continue;
         // Not much bigger than what the room was laid out round (rooms that fit today still fit).
         const glm::vec3 size = furnitureInfo(s[in.first].id).size;
-        if (size.x > std::max(own.x * 1.2f, own.x + 0.25f) || size.z > std::max(own.z * 1.2f, own.z + 0.25f))
+        if (size.x > std::max(own.x * 1.3f, own.x + 0.35f) || size.z > std::max(own.z * 1.3f, own.z + 0.35f))
             continue;
         fit.push_back(r);
     }
