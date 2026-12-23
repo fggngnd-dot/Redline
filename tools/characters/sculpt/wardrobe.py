@@ -159,8 +159,8 @@ def slack(P, seed=5):
         end = np.clip(np.minimum(i, 199 - i) / 80, 0, 1); end = end * end * (3 - 2 * end); w = wide * (0.7 + 0.4 * end); out[who] += tall * end * (np.exp(-(d / w) ** 2) - 0.40 * np.exp(-(d / (2.2 * w)) ** 2))
     back = np.where(~slv & (P[:, 2] < 0))[0]
     for s in (1, -1):
-        for i in range(4): draw(back, P[:, 0], P[:, 1], s * (118 - 14 * i + j(8)), 1372 - 34 * i + j(14), s * (72 - 34 * i + j(14)), 1175 - 28 * i + j(18), s * j(14), 16 + j(3), 5.0 + j(1.0))
-        for i in range(2): draw(back, P[:, 0], P[:, 1], s * (150 + j(6)), 1290 - 90 * i + j(12), s * (88 + j(12)), 1150 - 60 * i + j(14), s * j(10), 15 + j(3), 4.4 + j(0.9))
+        for i in range(4): draw(back, P[:, 0], P[:, 1], s * (118 - 14 * i + j(8)), 1372 - 34 * i + j(14), s * (72 - 34 * i + j(14)), 1175 - 28 * i + j(18), s * j(14), 18 + j(3), 3.9 + j(0.8))
+        for i in range(2): draw(back, P[:, 0], P[:, 1], s * (150 + j(6)), 1290 - 90 * i + j(12), s * (88 + j(12)), 1150 - 60 * i + j(14), s * j(10), 17 + j(3), 3.6 + j(0.7))
     for who, n in ((back, 9), (np.where(~slv & (P[:, 2] >= 0))[0], 8)):                              # the cloth blouses over the band in short upright gathers
         for i in range(n):
             x = -168 + 336 * (i + 0.5) / n + j(12)
@@ -208,10 +208,10 @@ def nylon(k, X, info, uvmm, L):
     slv = on_sleeve(P); X_ = k.of(X);       # texel by texel, so the edge of the knit is a clean line
     collar = ~slv & (X_[:, 1] > np.interp(X_[:, 2], [0, 66], [1534, 1478])); knit = collar | (slv & (arm(X_)[0] > 508)) | (~slv & (X_[:, 1] < 995))
     fuzz = noise(Q, 70, 2, 12); big = noise(Q, 2.0, 3, 13)
-    c = row(n, (0.040, 0.047, 0.030)) * (0.90 + 0.20 * big)[:, None]; c = mix(c, (0.085, 0.090, 0.062), 0.35 * np.clip(k.of(info["ridge"]), 0, 1))
+    c = row(n, (0.040, 0.047, 0.030)) * (0.90 + 0.20 * big)[:, None]; c = mix(c, (0.085, 0.090, 0.062), np.where(slv, 0.12, 0.30) * np.clip(k.of(info["ridge"]), 0, 1))
     thread = noise(np.column_stack([u * 1.1, v * 0.10, u * 0]), 1.0, 2, 15) + noise(np.column_stack([u * 0.10, v * 1.1, u * 0]), 1.0, 2, 16) - 1; c *= (1 + 0.16 * thread)[:, None]; rough = 0.70 + 0.08 * big + 0.03 * thread
     pucker = noise(np.column_stack([L.sa * 0.14, L.s * 0.035, L.sa * 0]), 1.0, 2, 14) - 0.5                       # seams draw the cloth up
-    h = 0.05 * thread + 0.03 * fuzz + 1.2 * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
+    h = 0.05 * thread + 0.03 * fuzz + 0.7 * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
     # welt pockets on the fronts, a zipped one on the left sleeve
     a, b = ax - 128, y - 1105; a, b = a * 0.90 + b * 0.43, -a * 0.43 + b * 0.90; welt = np.maximum(np.abs(a) - 9, np.abs(b) - 72) + FAR * ((z < 0) | slv)
     right = FAR * (P[:, 0] < 172); zipd = np.maximum(np.abs(f - 26) - 4.5, np.abs(l - 150) - 62) + right; patch = np.maximum(np.abs(f - 8) - 40, np.abs(l - 150) - 74) + right
@@ -375,7 +375,7 @@ def settle(C, BV, BN):
     # the cloth lies calmer, and hangs in the folds a jacket really has
     calm = V.copy(); edge = np.zeros(len(V)); edge[np.unique(rims(C["bomber_f"]))] = 1
     for _ in range(60): calm = calm + 0.5 * (avg @ calm - calm) * (1 - edge)[:, None]
-    behind = smooth(-X[:, 2], -50, 10); k = np.where(slv, 0.55 * smooth(l, 200, 280) * (1 - smooth(l, 470, 500)), 0.88 * behind * smooth(y, 1000, 1030) * (1 - smooth(y, 1440, 1490)) * (1 - 0.6 * smooth(np.abs(X[:, 0]), 150, 180) * smooth(y, 1230, 1330)))
+    behind = smooth(-X[:, 2], -50, 10); k = np.where(slv, 0.90 * smooth(l, 200, 280) * (1 - smooth(l, 470, 500)), 0.88 * behind * smooth(y, 1000, 1030) * (1 - smooth(y, 1440, 1490)) * (1 - 0.6 * smooth(np.abs(X[:, 0]), 150, 180) * smooth(y, 1230, 1330)))
     k = np.maximum(k, 0.75 * ~slv * (1 - behind) * smooth(y, 1000, 1025) * (1 - smooth(y, 1090, 1160)) * smooth(np.abs(X[:, 0]), 50, 90))      # and the crumple over the band in front
     V = V + (calm - V) * k[:, None]; hang = slack(X) * (1 - edge) * smooth(np.where(slv, 520 - l, y - 996), 0, 14)
     d, i = cKDTree(T).query(V, k=6); out = ((V - T[i[:, 0]]) * TN[i[:, 0]]).sum(1); V = V + TN[i].mean(1) * ((6.0 - out).clip(0, 12) * np.maximum(behind, y < 1160) * ~slv * (d[:, 0] < 40))[:, None]          # never into the shirt

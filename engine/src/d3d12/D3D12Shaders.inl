@@ -392,6 +392,16 @@ float3 probeSatin(float3 R, float roughness)
                                                 probeLookup(normalize(R + B * w), lod) + probeLookup(normalize(R - B * w), lod));
 }
 
+// The surroundings as cloth takes them: a broad wash, the middle of each face weighed by how far R turns to it. One look into a
+// small level drew the edges between faces and texels as pale lines down a smooth sleeve.
+float3 probeCloth(float3 R)
+{
+    float3 w = R * R, sum = 0.0;
+    [unroll] for (int k = 0; k < 3; ++k)
+        sum += w[k] * tProbe.SampleLevel(sLinear, float3(0.5, 0.5, float(k * 2 + (R[k] > 0.0 ? 0 : 1))), 16.0).rgb;
+    return sum;
+}
+
 // What a mirror sees in direction R when the screen doesn't show it.
 float3 skyReflection(float3 R)
 {
@@ -3282,7 +3292,7 @@ LitOut LitPS(LitVSOut i)
     bool probeOn = gProbeOn > 0.5;
 #endif
     if (!deferReflection) {
-        float3 rough = probeOn ? (roughness < 0.7 && !fabric ? probeSatin(R, roughness) : probeLookup(R, 4.0))
+        float3 rough = probeOn ? (fabric ? probeCloth(R) : roughness < 0.7 ? probeSatin(R, roughness) : probeLookup(R, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
         // Clothes: that is sky light too. Left out, contact shadows took it for sun and cut it off in hard-edged
