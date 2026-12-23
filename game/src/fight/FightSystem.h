@@ -163,6 +163,8 @@ public:
     // Teo's body this fight (balance, chin, liver, legs), and anyone else's (nullptr if they've never been hit).
     const FightBody& playerBody() const { return m_bodies.at(0); }
     const FightBody* bodyOf(uint32_t pedId) const;
+    // Tests: a fresh body for someone (no marks, balance or wind lost from an earlier fight).
+    void forgetBody(uint32_t pedId) { m_bodies.erase(pedId); }
     FightBody& bodyFor(uint32_t pedId); // creates one (chin from who they are)
     // Game time passes away from fights (sleep, a skip): bodies heal.
     void heal(float hours);
