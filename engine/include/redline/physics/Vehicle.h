@@ -315,6 +315,7 @@ private:
     std::vector<JPH::VehicleDifferentialSettings> m_baseDifferentials; // as built (one per driven axle)
     float m_baseTorque = 0.0f;
     float m_peakLongitudinal = 1.15f; // top of the longitudinal tyre curve (anti-lock brakes hold the tyre there)
+    float m_clutch = 12.0f; // the clutch when engaged, wear and damage included (let go while braking at idle)
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
