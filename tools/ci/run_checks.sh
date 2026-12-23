@@ -13,7 +13,7 @@ set -u
 # list as the Windows job's $alone).
 alone="RedlineAcousticsChecks RedlineSimBudgetChecks RedlineRoadChecks RedlineClusterChecks RedlineTreeChecks
 RedlineParallelChecks RedlineStreamingChecks RedlineCrashChecks RedlineCityServicesChecks RedlineDestructionChecks
-RedlineStreamRequestChecks RedlineTitleMontageChecks"
+RedlineStreamRequestChecks RedlineTitleMontageChecks RedlineFightChecks"
 # The slowest checks on the runner (seconds, main 12-22): started first.
 slow="RedlineMissionChecks RedlineEncounterChecks RedlineBoatChecks RedlineDiceChecks RedlineServicesChecks
 RedlineAmbientChecks RedlineNewsCrewChecks RedlinePursuitChecks"

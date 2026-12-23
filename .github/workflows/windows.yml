@@ -86,7 +86,8 @@ jobs:
           # measured 28 ms on main beside the other checks.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
-                     "RedlineCityServicesChecks", "RedlineDestructionChecks", "RedlineStreamRequestChecks", "RedlineTitleMontageChecks")
+                     "RedlineCityServicesChecks", "RedlineDestructionChecks", "RedlineStreamRequestChecks", "RedlineTitleMontageChecks",
+                     "RedlineFightChecks")
           $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
