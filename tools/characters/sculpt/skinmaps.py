@@ -133,7 +133,10 @@ def paint(P, R, N, pit, chart):
     # pores and the net of fine lines between them, in mm of height
     w = Q + 0.012 * (np.column_stack([noise(Q, 30.0, 2, 20 + k) for k in range(3)]) - 0.5)
     p1, _ = cells(w, 105.0, 30); p2, _ = cells(w, 230.0, 40); _, net = cells(w, 150.0, 50); _, wide = cells(w, 62.0, 60)
-    pore = smooth(p1, 0.10, 0.42); tiny = smooth(p2, 0.0, 0.5); net = smooth(net, 0.0, 0.12); wide = smooth(wide, 0.0, 0.10)
+    # pores: wide on the nose and the cheeks beside it, hardly there round the eyes
+    hx, hy = np.abs(H[:, 0]), H[:, 1]; broad = np.clip(np.exp(-(hx / 15) ** 2 - ((hy + 28) / 19) ** 2) + 0.85 * np.exp(-((hx - 29) / 14) ** 2 - ((hy + 32) / 15) ** 2), 0, 1) * (H[:, 2] > 50) * head
+    thin = np.clip(1.25 * np.exp(-((hx - 31) / 21) ** 2 - ((hy + 2) / 13) ** 2), 0, 1) * (H[:, 2] > 45) * head; p0, _ = cells(w, 68.0, 31); p3, _ = cells(w, 175.0, 32)
+    pore = smooth(p1, 0.10, 0.42); pore = pore + (smooth(p0, 0.08, 0.40) - pore) * smooth(broad, 0.25, 0.75); pore = pore + (0.6 + 0.4 * smooth(p3, 0.1, 0.45) - pore) * smooth(thin, 0.2, 0.7); tiny = smooth(p2, 0.0, 0.5); net = smooth(net, 0.0, 0.12); wide = smooth(wide, 0.0, 0.10)
     onface = head * (1 - scalp)
     # pores seen as colour too: from a step away the light no longer finds them, the eye still does
     grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
@@ -143,18 +146,18 @@ def paint(P, R, N, pit, chart):
     c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
     c = c * (1 + keep * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
-    hgt = onface * (pore * (0.55 + 0.6 * blood) + 0.30 * tiny + 0.30 * net) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
+    hgt = onface * (pore * (0.42 + 0.58 * broad) + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail)
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
-    hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail)
+    hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
     hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + 4.5 * veins                                      # the knuckles' folds, the veins over the back of the hand
     c = mix(c, c * [0.62, 0.50, 0.48], 0.75 * folds); c = mix(c, c * [0.80, 0.95, 1.12], 0.55 * veins)
     # the forehead's own lines: shallow, broken, never quite level
     wave = H[:, 1] + 2.2 * np.sin(H[:, 0] / 19.0) + 5.0 * (noise(Q, 3.0, 2, 111) - 0.5) - 0.0022 * H[:, 0] ** 2
     fold = np.zeros(n)
-    for at, deep in ((33.0, 0.7), (41.5, 1.0), (50.0, 0.8), (58.0, 0.5)): fold = np.maximum(fold, deep * np.exp(-((wave - at) / 0.55) ** 2))
-    fold *= onface * (H[:, 2] > 55) * (1 - smooth(np.abs(H[:, 0]), 30, 46)) * smooth(noise(Q, 6.0, 2, 112), 0.25, 0.6)
-    hgt -= 0.9 * fold; c = c * (1 - 0.09 * fold)[:, None]
+    for at, deep in ((33.0, 0.7), (41.5, 1.0), (50.0, 0.8), (58.0, 0.5)): fold = np.maximum(fold, deep * (0.8 * np.exp(-((wave - at) / 2.3) ** 2) + 0.2 * np.exp(-((wave - at) / 0.9) ** 2)))
+    fold *= onface * (H[:, 2] > 55) * (1 - smooth(np.abs(H[:, 0]), 30, 46)) * smooth(noise(Q, 4.0, 2, 112), 0.15, 0.65)
+    hgt -= 2.1 * fold; c = c * (1 - 0.045 * fold)[:, None]
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
     hgt = hgt * (0.115 + 0.235 * onface) + 0.30 * nail - 0.22 * cuticle
@@ -203,7 +206,7 @@ def main():
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn); img = k.image(col)
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1))
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
-            q = P + dr - [0, EYES, 0]; lid = (np.abs(q[:, 0]) < 26.5) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
+            q = P + dr - [0, EYES, 0]; lid = (1 - smooth(np.abs(q[:, 0]), 18.0, 24.0)) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
             shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 1.4) ** 2), face.inside(q)))
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)

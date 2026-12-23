@@ -1152,7 +1152,7 @@ LitVSOut LitVS(VSIn i)
         float4 c0 = mul(gViewProj, float4(o.rel, 1.0)), c1 = mul(gViewProj, float4(o.rel + W * 0.001, 1.0));
         float pxPerM = length((c1.xy / max(c1.w, 1e-5) - c0.xy / max(c0.w, 1e-5)) * 0.5 * gScreenSize) * 1000.0;
         float halfW = 0.00011 * abs(i.uv.x) * (1.0 - 0.55 * i.uv.y); // |uv.x|: this strand's width (lashes finer)
-        float drawn = max(halfW, 0.5 / max(pxPerM, 1e-3));
+        float drawn = max(halfW, 0.5 * (1.0 - 0.45 * i.uv.y) / max(pxPerM, 1e-3)); // still thinning to the tip
         // Thinner than a pixel: whole strands drop out (each by its own number, the
         // shade it was given) so the ones left keep the hair's coverage, as unbroken lines.
         float cover = halfW / drawn * (1.0 - 0.7 * smoothstep(0.85, 1.0, i.uv.y));
@@ -1457,6 +1457,8 @@ float2 envBRDF(float NdotV, float roughness)
 // Bends the surface normal by a normal map, building the tangent frame from
 // screen-space derivatives (no tangents needed in the vertices).
 // Normal maps use the OpenGL convention (green = up = toward smaller v).
+// ddy runs down the screen here (up it in GL), which turns both crosses round:
+// without the minus signs every dent is lit as a bump.
 float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 {
     float3 dp1 = ddx(p), dp2 = ddy(p);
@@ -1467,7 +1469,7 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
     float m = max(dot(T, T), dot(B, B));
     if (m < 1e-20) return N;
     float invmax = rsqrt(m);
-    return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+    return normalize(-tn.x * T * invmax + tn.y * B * invmax + tn.z * N);
 }
 
 // A room behind a window pane ("interior mapping"): the view ray is traced
@@ -4059,7 +4061,6 @@ float4 TaaPS(FullscreenOut i) : SV_Target
         }
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
-    float3 hi = mean + 1.25 * sigma;
 
     float depth = tSrc1.Load(px).r;
     float4 prev = depth > 0.0 ? mul(gPrevViewProj, float4(relFromDepth(i.uv, depth), 1.0))
@@ -4070,16 +4071,21 @@ float4 TaaPS(FullscreenOut i) : SV_Target
         prevUv = i.uv - moved;
     if (gDrawParams.x < 0.5 || prev.w <= 0.0 || any(prevUv < 0.0) || any(prevUv > 1.0))
         return float4(current, 1.0);
+    // Slow or still, the history is right to trust: a wide band keeps thin hair and wires from winking as the
+    // sub-pixel shift hits and misses them. Faster, a tight one clears what was behind.
+    float motion = length((prevUv - i.uv) * gScreenSize);
+    float3 hi = mean + lerp(2.25, 1.25, saturate(motion / 6.0)) * sigma;
     float3 history = taaYCoCg(taaSquash(taaHistory(prevUv)));
     float3 d = history - mean;
     float3 a = abs(d / max(hi - mean, 1e-5));
     float m = max(a.x, max(a.y, a.z));
     if (m > 1.0)
         history = mean + d / m;
-    float motion = length((prevUv - i.uv) * gScreenSize);
-    float keep = lerp(0.9, 0.8, saturate(motion / 8.0));
-    float3 result = lerp(taaSquash(current), taaRgb(history), keep);
-    result = clamp(result + 0.25 * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
+    float keep = lerp(0.95, 0.85, saturate(motion / 8.0));
+    // Crisp: only what goes in is sharpened. Sharpening the settled picture feeds on itself, and grows.
+    float3 fresh = taaSquash(current), soft = taaRgb(mean);
+    fresh = max(fresh + 0.7 * (fresh - soft), 0.0);
+    float3 result = clamp(lerp(fresh, taaRgb(history), keep), 0.0, 0.99);
     return float4(taaUnsquash(result), 1.0);
 }
 
