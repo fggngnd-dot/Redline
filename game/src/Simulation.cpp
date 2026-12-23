@@ -353,6 +353,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d, true));
     carpacks::attach(&m_carModels); // the supercars' meshes come and go (CarPacks.h)
+    carpacks::waitForReads(deterministic); // same game every run: no racing the worker
     fitBuiltInTyres(m_carModels);
     {
         // Tyres and tuning from the handling file, when there is one.
