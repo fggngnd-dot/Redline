@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "weather/Felled.h"
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
 #include <chrono>
@@ -495,6 +496,7 @@ Simulation::~Simulation()
     m_skyscrapers.reset();
     m_spans.reset();
     m_heroes.reset();
+    m_propKnocks.reset(); // its loose props are physics bodies: before the physics world goes
     m_destruction.reset();
     m_construction.reset();
     m_fuel.reset();
@@ -1599,6 +1601,8 @@ void Simulation::lookAround(const SimInput& input)
         me.player = true;
         m_scratchObstacles.push_back(me);
     }
+    // Trees and poles a storm left across the road: drivers go round, or wait.
+    stormObstacles(m_scratchObstacles);
     // Blast craters in the road: drivers go round them too.
     if (m_destruction)
         for (const destruction::CraterSystem::Hole& h : m_destruction->craters().roadHoles()) {
@@ -2007,6 +2011,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: excavator"); stepExcavatorRide(input); stepExcavatorBodies(); }
     { RL_SIM_SCOPE("sim: look around"); lookAround(input); }
     { RL_SIM_SCOPE("sim: power"); stepPower(input); }
+    { RL_SIM_SCOPE("sim: storm damage"); stepStormDamage(); }
     { RL_SIM_SCOPE("sim: boat damage"); stepBoatDamage(); }
     { RL_SIM_SCOPE("sim: wildlife"); stepWildlife(input); }
     { RL_SIM_SCOPE("sim: ice step"); stepIce(input); }
@@ -2089,6 +2094,7 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 f = m_player->feet();
         m_player->swimBottom = m_world->groundHeight({f.x, f.z});
     }
+    { RL_SIM_SCOPE("sim: floods"); stepFloods(); } // after the body's mods (wading slows on top) and the sea (floods float a swimmer too)
     { RL_SIM_SCOPE("sim: combat"); m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time)); }
     { RL_SIM_SCOPE("sim: fight"); stepFight(input, m_fightGrab, false); }
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
@@ -2872,6 +2878,18 @@ void Simulation::makeDestruction()
     m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
+    for (const auto& [id, body] : m_stormBodies)
+        m_physics->removeAndDestroy(body);
+    m_stormBodies.clear();
+    m_stormEvents.clear();
+    m_stormRebuilds.clear();
+    clearFelled();
+    m_storm = std::make_unique<weather::StormDamage>(m_world);
+    if (m_floods)
+        m_floods->clear();
+    m_carFlooded.clear();
+    m_hydrolocked.clear();
+    m_stormOutages = 0;
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
     m_skyscrapers = std::make_unique<destruction::SkyscraperSystem>(*m_physics, m_world);

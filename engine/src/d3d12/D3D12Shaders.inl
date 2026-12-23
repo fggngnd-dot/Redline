@@ -56,6 +56,7 @@ cbuffer FrameConstants : register(b0)
     float4 gRainFx;          // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w road water film (mm)
     float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
     float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
+    float4 gWetFx;           // wetness W5: x porous things soaked 0..1, y drops on glass and paint 0..1, z evaporation mm/h, w humidity
     float4 gSeason;          // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1, w mud 0..1 (spring S9)
     float4 gSummer;          // summer S10: x road heat (mirage) 0..1, y shimmer 0..1, z sweat/heat 0..1, w humidity haze 0..1
     float4 gAutumn;          // seasons S11: x fallen leaves 0..1, y how fresh their colour 0..1, z wet 0..1, w falling now 0..1
@@ -812,6 +813,81 @@ float2 rainRipples(float2 p, float time)
     return g;
 }
 
+// Wetness W5: water standing on glass and car paint (see the OpenGL copy,
+// paneDrops): beads, and runnels sliding down steep glass while it rains.
+// Returns the tilt in the pane's side/up directions (xy) and the water cover (z).
+float wrapMod(float x, float y) { return x - y * floor(x / y); }
+float3 paneDrops(float2 q, float amount, float running, float steep, float time, float cell)
+{
+    float3 r = 0.0;
+    float wiped = 0.0;
+    if (running > 0.0 && steep > 0.3) {
+        float laneW = cell * 4.5;
+        float lane = floor(q.x / laneW);
+        float hl = hash12(float2(lane, 19.3));
+        if (hl < running * steep) {
+            float period = 1.1 + 0.9 * hash12(float2(lane, 8.1));
+            float speed = (0.04 + 0.22 * hash12(float2(lane, 4.4))) * steep;
+            float t = time * speed / period + hl * 13.0;
+            float go = t + 0.11 * sin(t * 12.566 + hl * 9.0);
+            float y = (1.0 - frac(go)) * period;
+            float yl = wrapMod(q.y + hl * 3.7, period);
+            float xc = (lane + 0.5) * laneW + cell * 0.7 * sin(q.y * 6.0 + hl * 20.0);
+            float2 d = float2((q.x - xc) / (cell * 0.5), (yl - y) / (cell * 0.75));
+            float l = length(d);
+            if (l < 1.0) {
+                r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
+                r.z = 1.0;
+            }
+            float above = yl - y;
+            if (above > 0.0 && above < 0.5 * period && abs(q.x - xc) < cell * 0.32) {
+                wiped = 1.0;
+                r.z = max(r.z, 0.5);
+            }
+        }
+    }
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float cs = cell * (k == 0 ? 1.0 : 0.55);
+        float2 g = q / cs + float(k) * float2(0.31, 0.57);
+        float2 c = floor(g);
+        float2 f = frac(g) - 0.5;
+        float h = hash12(c + float(k) * 41.0);
+        float2 o = (float2(hash12(c + 3.1), hash12(c + 7.7)) - 0.5) * 0.45;
+        float rad = (0.14 + 0.3 * hash12(c + 1.3)) * (0.45 + 0.55 * amount);
+        float2 d = (f - o) / rad;
+        d.y *= lerp(1.0, 0.8, steep);
+        float l = length(d);
+        bool here = h <= amount * (k == 0 ? 0.8 : 0.6) && wiped < 0.5;
+        if (here && l < 1.0 && r.z < 0.99) {
+            r.xy = d * 1.1 / max(sqrt(1.0 - l * l), 0.35);
+            r.z = 1.0;
+        }
+    }
+    return r;
+}
+
+float3 waterOnPane(float3 objPos, float3 objN, float3 objUp, float3 N, float amount, float running, float time, float cell, float dist,
+                   out float cover)
+{
+    cover = 0.0;
+    float fadeOut = 1.0 - smoothstep(cell * 500.0, cell * 900.0, dist);
+    if (amount < 0.01 || fadeOut <= 0.0) return N;
+    float upness = dot(objN, objUp);
+    float steep = 1.0 - abs(upness);
+    float3 tO = objUp - objN * upness;
+    float3 tW = float3(0.0, 1.0, 0.0) - N * N.y;
+    if (dot(tO, tO) < 0.01) {
+        tO = abs(objN.x) < 0.9 ? cross(objN, float3(1.0, 0.0, 0.0)) : cross(objN, float3(0.0, 0.0, 1.0));
+        tW = abs(N.x) < 0.9 ? cross(N, float3(1.0, 0.0, 0.0)) : cross(N, float3(0.0, 0.0, 1.0));
+    }
+    tO = normalize(tO);
+    tW = normalize(tW);
+    float3 sO = cross(tO, objN), sW = cross(tW, N);
+    float3 d = paneDrops(float2(dot(objPos, sO), dot(objPos, tO)), amount, running, steep, time, cell);
+    cover = d.z * fadeOut;
+    return normalize(N + (sW * d.x + tW * d.y) * 0.45 * fadeOut);
+}
+
 // Lake and sea waves (water milestone 1): the game's own wave function
 // (game/src/water/Waves.cpp displacement()), evaluated the same way here so a
 // boat rides exactly the wave you see. gWaves: direction, k, amplitude, phase
@@ -1018,6 +1094,9 @@ struct LitVSOut
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
     nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
     float ownWet : OWNWET;      // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
+    float3 objPos : OBJPOS;     // wetness W5: the point in the mesh's own space (drops stay on a moving car's glass)
+    float3 objNrm : OBJNORMAL;
+    nointerpolation float3 objUp : OBJUP; // world up, in the mesh's own space
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -1035,6 +1114,9 @@ LitVSOut LitVS(VSIn i)
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm.xyz);
     o.ownWet = i.nrm.w;
+    o.objPos = i.pos;
+    o.objNrm = i.nrm.xyz;
+    o.objUp = i.inst1.xyz;
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
@@ -1886,6 +1968,40 @@ LitOut LitPS(LitVSOut i)
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
         roughness = 0.3;
+    } else if (i.mat == MAT_WATER && (drawFlags(drawParams) & 16384u) != 0u) {
+        // Flood water (storm damage SD4): shallow, brown with silt and running. Colour r
+        // = silt (0 clear .. 1 thick brown), g = depth (m, to 1); uv = the flow (m/s).
+        float silt = saturate(i.rawColor.r);
+        float deep = saturate(i.rawColor.g);
+        float2 flow = i.uv;
+        float spd = length(flow);
+        float fade = 1.0 / (1.0 + dist * 0.012);
+        // Ripples carried along by the current: two copies a half cycle apart, each
+        // dragged downstream and faded out before it has gone far (a flow map).
+        float ph1 = frac(gTime * 0.35), ph2 = frac(gTime * 0.35 + 0.5);
+        float w1 = 1.0 - abs(ph1 * 2.0 - 1.0);
+        float2 g1 = waveGrad(P.xz * 0.8 - flow * ph1 * 2.2);
+        float2 g2 = waveGrad(P.xz * 0.8 - flow * ph2 * 2.2 + 13.7);
+        float2 g = lerp(g2, g1, w1) * (0.06 + 0.22 * min(spd, 2.5)) +
+                   waveGrad(P.xz * 0.21 + float2(gTime * 0.04, -gTime * 0.03)) * 0.05;
+        // Standing waves and boils where it runs fast and deep.
+        g += waveGrad(P.xz * 2.3 - flow * gTime * 0.6) * 0.12 * smoothstep(1.0, 3.0, spd) * fade;
+        N = normalize(float3(-g.x * fade, 1.0, -g.y * fade));
+        // Floodwater is opaque with what it carries: a few cm reads dark (the wet road under
+        // a skin of silt), from ~25 cm it's the khaki-brown of a river in spate.
+        float3 mud = lerp(float3(0.085, 0.075, 0.055), float3(0.230, 0.170, 0.095), silt);
+        albedo = lerp(float3(0.040, 0.037, 0.032), mud, smoothstep(0.03, 0.25, deep));
+        // Foam and scum in streaks along the current (stretched with it), denser in fast water.
+        float2 dir = spd > 0.05 ? flow / spd : float2(1.0, 0.0);
+        float2 fq = float2(dot(P.xz, dir) - gTime * spd * 0.9, dot(P.xz, float2(-dir.y, dir.x)));
+        float streak = valueNoise(float2(fq.x * 0.35, fq.y * 2.6)) * 0.65 + valueNoise(fq * float2(1.3, 6.0)) * 0.35;
+        float foam = smoothstep(0.62, 0.82, streak) * smoothstep(0.5, 2.2, spd) * (0.4 + 0.6 * silt);
+        albedo = lerp(albedo, float3(0.42, 0.38, 0.31), foam * 0.8);
+        roughness = lerp(0.03 + 0.04 * min(spd, 2.0), 0.6, foam);
+        metal = 0.0;
+        f0s = 0.02;
+        mirror = 0.45 * (1.0 - foam); // muddy water: the sky's glare at a low angle, not a lake's mirror
+        textured = false;
     } else if (i.mat == MAT_NEON) {
         // A neon tube (redline/Neon.h): the gas glows through the glass. Off, clear glass
         // (neon, argon) shows clear and a phosphor coat shows its chalky white; the
@@ -2205,11 +2321,20 @@ LitOut LitPS(LitVSOut i)
         } else {
             albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08); // large patches of newer and older tarmac
         }
-        // Puddles: low spots of a large-scale noise fill with water first.
-        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + gWetness * 0.25 + gRainFx.z * 0.08) * gWetness;
+        // Wetness W5: puddles in the road's real low spots (see the OpenGL copy):
+        // the water level fills the relief from the deepest up and falls as it
+        // evaporates, each puddle shrinking to its own deepest point inside a damp rim.
+        float relief = valueNoise(P.xz * 0.27) * 0.5 + valueNoise(P.xz * 0.83 + 5.7) * 0.32 + valueNoise(P.xz * 3.1) * 0.18;
+        float lowMM = smoothstep(0.42, 0.92, relief) * 9.0;
+        float level = saturate(gRainFx.z) * 9.0 * smoothstep(0.975, 0.996, normalize(i.nrm).y);
+        float waterMM = lowMM - 9.0 + level;
+        float puddle = smoothstep(0.0, 0.5, waterMM) * step(0.02, level);
+        float damp = smoothstep(-2.5, 0.0, waterMM) * step(0.02, level);
+        wet = max(wet, max(puddle, damp * 0.85));
         // In a downpour the whole road runs with a film of water (Gallaway: ~0.8 mm at 50 mm/h).
         float film = smoothstep(0.08, 0.9, gRainFx.w) * gWetness;
         puddle = max(puddle, film * (0.25 + 0.3 * valueNoise(P.xz * 0.6)));
+        albedo *= lerp(1.0, 0.75, smoothstep(0.5, 4.0, waterMM) * puddle);
         mirror = max(mirror, puddle * 0.9);
         roughness = lerp(roughness, 0.02, puddle);
         N = normalize(lerp(N, float3(0, 1, 0), puddle));
@@ -2761,9 +2886,65 @@ LitOut LitPS(LitVSOut i)
             roughness = lerp(roughness, max(roughness * 0.85, 0.55), wet); // water fills the weave: no gloss
         }
     } else {
-        albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
-        roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
-        mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+        // Wetness W5: every material wets and dries its own way (see the OpenGL copy).
+        bool sealed = i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_CARGLASS || i.mat == MAT_GLASS ||
+                      i.mat == MAT_WINDOW || i.mat == MAT_LAMP || i.mat == MAT_SIGN || i.mat == MAT_EMISSIVE ||
+                      i.mat == MAT_WATER || i.mat == MAT_ICE || i.mat == MAT_BLOOD || i.mat == MAT_RAIN || i.mat == MAT_NEON || pane;
+        bool sheltered = any(indoorLight(i.rel) > 0.0);
+        float soak = sheltered ? 0.0 : saturate(gWetFx.x);
+        if (sealed) {
+            float amount = sheltered ? 0.0 : saturate(max(gWetFx.y, smoothstep(0.1, 1.5, gRainFx.x)));
+            bool glassy = i.mat == MAT_CARGLASS || i.mat == MAT_GLASS || i.mat == MAT_WINDOW;
+            if (wall && i.mat != MAT_CARGLASS && i.mat != MAT_PAINT) {
+                float drive = saturate(-dot(N.xz, gWind.xy) / 6.5);
+                amount *= 0.15 + 0.85 * drive;
+            }
+            if ((glassy || i.mat == MAT_PAINT) && amount > 0.01 && dot(N, V) > 0.0) {
+                float running = smoothstep(0.3, 4.0, gRainFx.x) * (sheltered ? 0.0 : 1.0);
+                float cover;
+                float3 Nd = waterOnPane(i.objPos, normalize(i.objNrm), normalize(i.objUp), N, amount * (i.mat == MAT_PAINT ? 0.85 : 1.0),
+                                        running, gTime, i.mat == MAT_PAINT ? 0.009 : 0.014, dist, cover);
+                N = Nd;
+                roughness = lerp(roughness, 0.03, cover);
+                if (i.mat == MAT_PAINT) mirror = max(mirror, cover * 0.4);
+                roughness = lerp(roughness, max(roughness, 0.14), amount * smoothstep(5.0, 14.0, dist) * (glassy ? 1.0 : 0.4));
+            }
+            if (i.mat == MAT_METAL) roughness = lerp(roughness, roughness * 0.6, max(wet, amount));
+        } else {
+            float surf;
+            if (wall) {
+                float drive = saturate(-dot(N.xz, gWind.xy) / 6.5);
+                float streak = valueNoise(float2(across * 2.3, P.y * 0.12)) * 0.6 + valueNoise(float2(across * 9.0, P.y * 0.7)) * 0.4;
+                float rainNow = sheltered ? 0.0 : smoothstep(0.2, 8.0, gRainFx.x) * (0.12 + 0.88 * drive);
+                surf = saturate(max(rainNow, soak * (0.2 + 0.8 * drive)) * (0.45 + 0.75 * streak) - 0.05);
+                if (plant) surf *= 0.6;
+            } else {
+                float hi = valueNoise(P.xz * 1.7) * 0.55 + valueNoise(P.xz * 7.3) * 0.3 + valueNoise(P.xz * 0.23) * 0.15;
+                surf = smoothstep(hi - 0.12, hi + 0.12, wet * 1.3 - 0.15);
+                if (i.mat == MAT_ASPHALT) surf = max(surf, wet > 0.99 ? 1.0 : 0.0);
+            }
+            if (sheltered) surf = 0.0;
+            float inside = soak;
+            if (i.mat == MAT_CONCRETE) {
+                float2 tile = frac(P.xz / 2.0);
+                float joint = (!wall && (min(tile.x, 1.0 - tile.x) < 0.02 || min(tile.y, 1.0 - tile.y) < 0.02)) ? 1.0 : 0.0;
+                inside = soak * max(smoothstep(0.25, 0.75, valueNoise(P.xz * 0.8) * 0.7 + soak * 0.5), joint);
+            } else if (i.mat == MAT_ASPHALT) {
+                inside = soak * 0.3;
+            } else if (i.mat == MAT_TERRAIN || i.mat == MAT_ROCK || i.mat == MAT_FACADE || i.mat == MAT_PLAIN) {
+                inside = soak * smoothstep(0.2, 0.6, valueNoise(P.xz * 0.5 + P.y * 0.3) * 0.6 + soak * 0.6);
+            }
+            if (wall) inside = 0.0;
+            float dark = max(surf, inside * 0.85);
+            float k = i.mat == MAT_ASPHALT ? 0.55 : i.mat == MAT_CONCRETE ? 0.64 : i.mat == MAT_FACADE ? 0.6 :
+                      i.mat == MAT_TERRAIN ? 0.7 : (leaves || i.mat == MAT_FOLIAGE) ? 0.85 : i.mat == MAT_ROCK ? 0.62 : 0.68;
+            albedo *= lerp(1.0, k, dark);
+            float gloss = surf * (wall ? 0.6 : 1.0);
+            float rWet = i.mat == MAT_ASPHALT ? 0.12 : i.mat == MAT_CONCRETE ? 0.3 : plant ? 0.45 : wall ? 0.4 : 0.22;
+            roughness = lerp(roughness, min(roughness, rWet), gloss);
+            mirror = max(mirror, gloss * (wall ? 0.0 : (plant ? 0.03 : i.mat == MAT_ASPHALT ? 0.25 : 0.1)));
+            wet = gloss;
+        }
     }
 
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);

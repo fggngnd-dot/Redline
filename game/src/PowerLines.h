@@ -38,7 +38,18 @@ struct PoleSite {
     glm::vec2 toRoad{0.0f}; // across, from the pole toward the road
     bool street = false;    // a city street (else a country road)
     bool transformer = false;
+    // The wires (storm damage): the span from this pole on to the next one,
+    // and the one coming in from the pole before, where they exist.
+    bool hasNext = false;
+    uint64_t nextId = 0;
+    glm::vec3 nextBase{0.0f}, nextTop{0.0f};
+    bool hasPrev = false;
+    uint64_t prevId = 0;
 };
+// The points the three power lines and the cable hang from on a pole (as
+// powerLinesForBlock builds them): [0], [1] the crossarm's ends, [2] the
+// pole-top pin, [3] the cable clamp lower down.
+void poleAttachPoints(const glm::vec3& base, const glm::vec3& along, glm::vec3 out[4]);
 void polesForBlock(const World& world, int bx, int bz, std::vector<PoleSite>& out);
 
 } // namespace sandbox
