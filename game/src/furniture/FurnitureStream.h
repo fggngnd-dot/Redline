@@ -94,6 +94,7 @@ private:
         int lod = -1;
         int moving = -1; // index into Piece::moving
         redline::Bounds box;
+        float glow = 1.0f; // a glow_ part: how much brighter it is lit than its own colour
         bool glass = false;
         bool floor = false; // the shade it throws on the floor (FloorShade.h)
         bool weave = false; // weave_...: an open mesh, seen through between its threads

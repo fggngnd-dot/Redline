@@ -109,6 +109,8 @@ short fade. A moving part may have `_LODn` endings too, or one mesh for all dist
 - **Glass:** its own mesh, `glass_<something>`. All of it is drawn see-through, so keep frames out of that mesh.
 - **Lamps and screens:** `glow_shade`, `glow_bulb`, `glow_screen`. Each becomes a light that E switches, without any line for
   it: 600 lumens at 2700 K for a shade or bulb, 250 at 7500 K for a screen. One switch works a lamp's shade and its bulbs.
+  When the file names lamps with `lamp`, its other `glow_` parts (a sign, buttons, pixels) switch on with the nearest one and only
+  glow. A dark base colour with a bright emissive factor looks dark when off and bright when on.
 - **Open weave** (a mesh chair's back): its own mesh, `weave_<something>`, drawn with gaps between the threads.
   Add `parent weave_back recline_back` if it rides on a moving part.
 - Mottling and grain read stronger in the game than in Blender. The recliner's leather (cork), the diner table's red top

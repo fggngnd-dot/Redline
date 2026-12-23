@@ -531,6 +531,12 @@ std::vector<Piece> scanCatalogue(const std::string& root)
                 std::vector<std::string> names;
                 std::vector<redline::Bounds> boxes;
                 redline::gltfNodeBounds(p.gltf, names, boxes);
+                // The lamps its file names. Its other glowing parts (a machine's sign, buttons, pixels) go on with the nearest
+                // of them and only glow: a light each would flood the room.
+                std::vector<size_t> named;
+                for (size_t k = 0; k < p.moving.size(); ++k)
+                    if (p.moving[k].lumens > 0.0f)
+                        named.push_back(k);
                 // Every shade, bulb and screen can be switched, whether the file has a `lamp` line for it or not.
                 for (size_t i = 0; i < boxes.size(); ++i)
                     if (const NodeRole role = nodeRole(names[i], p.id); role.surface == NodeRole::Surface::Glow && role.lod <= 0) {
@@ -543,19 +549,29 @@ std::vector<Piece> scanCatalogue(const std::string& root)
                         }
                         if (m->lumens <= 0.0f) {
                             const bool screen = role.base.find("screen") != std::string::npos;
+                            const glm::vec3 size = boxes[i].max - boxes[i].min;
                             m->pivot = (boxes[i].min + boxes[i].max) * 0.5f + glm::vec3(0.0f, 0.0f, screen ? 0.15f : 0.0f);
-                            m->lumens = screen ? 250.0f : 600.0f;
+                            if (!named.empty()) {
+                                m->lumens = 1.0f;
+                                if (m->with < 0)
+                                    m->with = int(*std::min_element(named.begin(), named.end(), [&](size_t a, size_t b) {
+                                        return glm::length(p.moving[a].pivot - m->pivot) < glm::length(p.moving[b].pivot - m->pivot);
+                                    }));
+                                continue;
+                            }
+                            // (under 35 mm across: a pilot light, not a lamp)
+                            m->lumens = screen ? 250.0f : std::max({size.x, size.y, size.z}) < 0.035f ? 1.0f : 600.0f;
                             m->kelvin = screen ? 7500.0f : 2700.0f;
                         }
                     }
                 // One switch works a lamp's shade and bulbs; under a shade, the light is the shade's.
                 int lead = -1;
                 for (size_t k = 0; k < p.moving.size(); ++k)
-                    if (p.moving[k].lumens > 0.0f && p.moving[k].node.find("screen") == std::string::npos &&
+                    if (p.moving[k].lumens > 0.0f && p.moving[k].with < 0 && p.moving[k].node.find("screen") == std::string::npos &&
                         (lead < 0 || (p.moving[k].node.find("shade") != std::string::npos && p.moving[size_t(lead)].node.find("shade") == std::string::npos)))
                         lead = int(k);
                 for (size_t k = 0; lead >= 0 && k < p.moving.size(); ++k)
-                    if (MovingPart& m = p.moving[k]; int(k) != lead && m.lumens > 0.0f && m.node.find("screen") == std::string::npos) {
+                    if (MovingPart& m = p.moving[k]; int(k) != lead && m.with < 0 && m.lumens > 0.0f && m.node.find("screen") == std::string::npos) {
                         m.with = lead;
                         if (m.node.find("bulb") != std::string::npos && p.moving[size_t(lead)].node.find("shade") != std::string::npos)
                             m.lumens = 1.0f;

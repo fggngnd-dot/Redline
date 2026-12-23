@@ -261,6 +261,8 @@ std::unique_ptr<FurnitureStream::Entry> FurnitureStream::load(const Piece& piece
         to.data.vertices.insert(to.data.vertices.end(), m.vertices.begin(), m.vertices.end());
         for (uint32_t x : m.indices)
             to.data.indices.push_back(base + x);
+        if (role.surface == NodeRole::Surface::Glow)
+            to.glow = std::max(to.glow, m.glow);
         for (redline::Bounds* b : {&to.data.bounds, role.lod <= 0 ? &e->bounds : nullptr})
             if (b) {
                 b->include(m.bounds.min);
@@ -472,7 +474,7 @@ void addLamps(const Piece& piece, const Placed& at, std::vector<redline::LocalLi
     for (size_t k = 0; k < piece.moving.size(); ++k) {
         const MovingPart& p = piece.moving[k];
         const float on = p.lumens > 0.0f && at.open && k < at.open->size() ? (*at.open)[k] : 0.0f;
-        if (on < 0.01f)
+        if (on < 0.01f || p.lumens <= 1.0f) // (1: it only glows, the light comes from the part it follows)
             continue;
         glm::mat3 r;
         glm::vec3 o;
@@ -560,7 +562,7 @@ bool FurnitureStream::draw(const Placed& at, const glm::vec3& viewPos, std::vect
         if (p.moving >= 0 && m_pieces[size_t(at.piece)].moving[size_t(p.moving)].lumens > 0.0f) {
             // A shade or a screen: as bright as it is switched on (flag 4194304: params.x times its own colour).
             const float on = at.open && size_t(p.moving) < at.open->size() ? (*at.open)[size_t(p.moving)] : 0.0f;
-            mi.params = {2.4f * on, 0.0f, 0.0f, 4194304.0f};
+            mi.params = {2.4f * p.glow * on, 0.0f, 0.0f, 4194304.0f};
         }
         if (p.weave)
             mi.fade = 0.62f; // about two threads for every gap

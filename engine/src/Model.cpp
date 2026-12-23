@@ -80,6 +80,7 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
     // One texture set per material.
     std::vector<int> layerOf(data->materials_count, -1);
     std::vector<glm::vec3> tintOf(data->materials_count, glm::vec3(1.0f));
+    std::vector<float> glowOf(data->materials_count, 1.0f);
     std::vector<Material> shadingOf(data->materials_count, opt.material);
     for (size_t m = 0; m < data->materials_count; ++m) {
         const cgltf_material& mat = data->materials[m];
@@ -95,6 +96,9 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
             d.flatRoughness = pbr.roughness_factor;
             const float* c = pbr.base_color_factor;
             tintOf[m] = {linearToSrgb(c[0]), linearToSrgb(c[1]), linearToSrgb(c[2])};
+            const float *e = mat.emissive_factor, plain = std::max({c[0], c[1], c[2]});
+            if (d.albedo.empty() && plain > 1e-4f)
+                glowOf[m] = std::clamp(std::max({e[0], e[1], e[2]}) / plain, 1.0f, 12.0f);
             if (d.albedo.empty()) { // colour only: keep it in the vertices
                 d.flatColor = glm::vec3(1.0f);
             }
@@ -143,6 +147,9 @@ bool loadParts(const std::string& path, TextureLibrary& textures, std::vector<Me
             const size_t matIndex = prim.material ? size_t(prim.material - data->materials) : size_t(-1);
             const float layer = matIndex < layerOf.size() ? float(layerOf[matIndex]) : -1.0f;
             const glm::vec3 tint = matIndex < tintOf.size() ? tintOf[matIndex] : glm::vec3(0.8f);
+
+            if (matIndex < glowOf.size())
+                result.glow = std::max(result.glow, glowOf[matIndex]);
 
             const auto base = uint32_t(result.vertices.size());
             for (size_t v = 0; v < pos->count; ++v) {
