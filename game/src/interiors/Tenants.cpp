@@ -104,12 +104,23 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
                 if (!home)
                     continue;
                 const float lie = handBuiltLie(pc.look) > 0.1f ? handBuiltLie(pc.look) : 0.52f;
-                const glm::vec2 pelvis = pc.at - f * 0.12f;
-                if (pc.size.x >= 1.3f) {
-                    add(Spot::Kind::Bed, pc, pelvis - x * (pc.size.x * 0.22f), f, lie);
-                    add(Spot::Kind::Bed, pc, pelvis + x * (pc.size.x * 0.22f), f, lie);
+                // On the mattress, between the head and foot boards; the covers (Occupants::duvets) fit it.
+                float ma = 0.0f, mf = 0.0f;
+                glm::vec2 msize = pc.size;
+                const bool known = handBuiltMattress(pc.look, ma, mf, msize);
+                const glm::vec2 middle = known ? pc.at - x * ma + f * mf : pc.at;
+                const glm::vec2 pelvis = middle - f * 0.12f;
+                const size_t first = out.size();
+                if (msize.x >= 1.25f) {
+                    add(Spot::Kind::Bed, pc, pelvis - x * (msize.x * 0.24f), f, lie);
+                    add(Spot::Kind::Bed, pc, pelvis + x * (msize.x * 0.24f), f, lie);
                 } else {
                     add(Spot::Kind::Bed, pc, pelvis, f, lie);
+                }
+                for (size_t k = first; k < out.size(); ++k) {
+                    out[k].piece = middle;
+                    // The covers hang a little over the mattress's sides, over the bed's own quilt.
+                    out[k].pieceSize = known ? glm::vec2(msize.x + 0.16f, msize.y) : msize;
                 }
                 continue;
             }

@@ -49,6 +49,9 @@ std::vector<HandBuiltSeat> handBuiltSeats(FurnitureId look);
 float handBuiltLie(FurnitureId look);
 // Has it doors or drawers someone at home goes to (a wardrobe, a dresser, a cabinet; not a lamp or a cushion)?
 bool handBuiltOpens(FurnitureId look);
+// A hand-built bed's mattress (its widest solid box): its middle from the footprint's middle (across, forward,
+// as HandBuiltSeat) and its size across and long. False: not known.
+bool handBuiltMattress(FurnitureId look, float& across, float& forward, glm::vec2& size);
 
 // The rule list, for checks: how many rules name a piece that isn't installed (0 when all are).
 int handBuiltRulesMissing();

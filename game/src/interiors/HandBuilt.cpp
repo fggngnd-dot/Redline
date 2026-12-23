@@ -319,6 +319,24 @@ bool handBuiltOpens(FurnitureId look)
     return false;
 }
 
+bool handBuiltMattress(FurnitureId look, float& across, float& forward, glm::vec2& size)
+{
+    const furniture::Stock* st = furniture::stockOf(look);
+    const auto* pieces = furniture::stockPieces();
+    if (!st || !pieces || size_t(st->piece) >= pieces->size())
+        return false;
+    const furniture::SolidBox* best = nullptr;
+    for (const furniture::SolidBox& b : (*pieces)[size_t(st->piece)].boxes)
+        if (b.centre.y - b.half.y < 0.6f && (!best || b.half.x * b.half.z > best->half.x * best->half.z))
+            best = &b;
+    if (!best || best->half.x < 0.3f || best->half.z < 0.6f)
+        return false;
+    across = best->centre.x - st->middleX;
+    forward = best->centre.z - st->middleZ;
+    size = {best->half.x * 2.0f, best->half.z * 2.0f};
+    return true;
+}
+
 int handBuiltRuleCount() { return int(rules().size()); }
 
 int handBuiltRulesMissing()
