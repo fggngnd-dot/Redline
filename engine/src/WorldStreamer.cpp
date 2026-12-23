@@ -1,5 +1,6 @@
 #include "redline/WorldStreamer.h"
 #include "redline/Clusters.h"
+#include "redline/Frustum.h"
 #include "redline/Profiler.h"
 #include "redline/Log.h"
 #include "redline/VideoMemoryBudget.h"
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <stdexcept>
 #include <string>
 
@@ -434,6 +436,7 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
     };
     std::vector<Restore> restores;
     std::vector<Job> jobs;
+    std::unordered_set<uint64_t> seen; // job keys the camera pass looked at (only kept with requests)
     std::lock_guard lock(m_mutex);
     for (int z = std::min(here.z, ahead.z) - reach; z <= std::max(here.z, ahead.z) + reach; ++z)
         for (int x = std::min(here.x, ahead.x) - reach; x <= std::max(here.x, ahead.x) + reach; ++x) {
@@ -461,6 +464,8 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
                 if (dn >= layerRange(l))
                     continue;
                 const uint64_t jk = jobKey(c, l);
+                if (!m_requested.empty())
+                    seen.insert(jk); // (the request pass below leaves it to this one)
                 const bool again = !m_rebuild.empty() && m_rebuild.count(jk) != 0;
                 if (m_inFlight.count(jk))
                     continue; // (a rebuild waits for the build in flight to land)
@@ -483,9 +488,27 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
                 float priority = base;
                 if (l == lods - 1) priority *= 0.4f;
                 else if (l >= lods) priority += 40.0f;
+                if (const auto r = m_requested.find(jk); r != m_requested.end())
+                    priority = std::min(priority, requestPriority(r->second));
                 jobs.push_back({c, l, priority});
             }
         }
+
+    // Requested ahead of time (setRequests), wherever they are: the next
+    // shot of a cutscene across town, where a teleport will land.
+    for (const auto& [jk, deadline] : m_requested) {
+        if (seen.count(jk) || m_inFlight.count(jk))
+            continue;
+        const RequestedLayer& rl = m_requestedLayers.at(jk);
+        const auto found = m_loaded.find(key(rl.chunk));
+        if (found != m_loaded.end() && (found->second.loaded[size_t(rl.layer)] || found->second.hasPending[size_t(rl.layer)]))
+            continue;
+        if (m_cache.count(jk)) {
+            restores.push_back({rl.chunk, rl.layer});
+            continue;
+        }
+        jobs.push_back({rl.chunk, rl.layer, requestPriority(deadline)});
+    }
 
     // Best job last, so workers can pop_back.
     std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.priority > b.priority; });
@@ -506,6 +529,127 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
         m_cache.erase(it);
         ++m_cacheHits;
     }
+}
+
+float WorldStreamer::requestPriority(float deadline)
+{
+    // In the same units as the camera's own jobs (metres away): a layer
+    // needed right now counts as one 30 m away, one needed in 4 s as one
+    // ~510 m away, so what's round the camera still comes first.
+    return 30.0f + std::max(0.0f, deadline) * 120.0f;
+}
+
+void WorldStreamer::setRequests(std::vector<StreamRequest> requests)
+{
+    m_requested.clear();
+    m_requestedLayers.clear();
+    const int layers = layerCount();
+    for (const StreamRequest& r : requests) {
+        if (!inWorld(r.chunk) || r.layer < 0 || r.layer >= layers)
+            continue;
+        const uint64_t jk = jobKey(r.chunk, r.layer);
+        const auto [it, fresh] = m_requested.try_emplace(jk, r.deadline);
+        if (!fresh)
+            it->second = std::min(it->second, r.deadline);
+        m_requestedLayers[jk] = {r.chunk, r.layer};
+    }
+    m_requestList = std::move(requests);
+}
+
+RequestStats WorldStreamer::requestStats(const std::vector<StreamRequest>& requests) const
+{
+    RequestStats st;
+    std::unordered_set<uint64_t> counted;
+    const int layers = layerCount();
+    std::lock_guard lock(m_mutex);
+    for (const StreamRequest& r : requests) {
+        if (!inWorld(r.chunk) || r.layer < 0 || r.layer >= layers)
+            continue;
+        const uint64_t jk = jobKey(r.chunk, r.layer);
+        if (!counted.insert(jk).second)
+            continue;
+        ++st.requested;
+        const auto it = m_loaded.find(key(r.chunk));
+        if (it != m_loaded.end() && it->second.loaded[size_t(r.layer)])
+            ++st.loaded;
+        else if (m_inFlight.count(jk) || (it != m_loaded.end() && it->second.hasPending[size_t(r.layer)]))
+            ++st.building;
+    }
+    return st;
+}
+
+float WorldStreamer::readiness(const std::vector<StreamRequest>& requests) const
+{
+    const RequestStats st = requestStats(requests);
+    return st.requested == 0 ? 1.0f : float(st.loaded) / float(st.requested);
+}
+
+void WorldStreamer::wantedFrom(const StreamView& view, float deadline, std::vector<StreamRequest>& out, float around) const
+{
+    const int lods = int(m_settings.lodRanges.size());
+    const int layers = layerCount();
+    if (lods == 0)
+        return;
+    float maxRange = 0.0f;
+    for (int l = 0; l < layers; ++l)
+        maxRange = std::max(maxRange, layerRange(l));
+
+    // The camera's view volume, out to the farthest level (a little wider
+    // than the lens: the operator's sway, shadows and reflections of what's
+    // just off screen).
+    glm::vec3 fwd = view.forward;
+    if (glm::length(fwd) < 1e-5f)
+        fwd = {0.0f, 0.0f, -1.0f};
+    fwd = glm::normalize(fwd);
+    const glm::vec3 up = std::abs(fwd.y) > 0.98f ? glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+    const float fov = glm::radians(std::clamp(view.fovYDegrees * 1.25f + 6.0f, 10.0f, 170.0f));
+    const glm::mat4 proj = glm::perspective(fov, std::max(0.1f, view.aspect) * 1.1f, 0.5f, maxRange + 200.0f);
+    const Frustum frustum(proj * glm::lookAt(view.position, view.position + fwd, up));
+
+    // distanceToChunk with the view's own ground level.
+    auto distanceTo = [&](ChunkCoord c) {
+        const float x0 = m_settings.origin.x + float(c.x) * m_settings.chunkSize;
+        const float z0 = m_settings.origin.y + float(c.z) * m_settings.chunkSize;
+        const float dx = std::max({x0 - view.position.x, 0.0f, view.position.x - (x0 + m_settings.chunkSize)});
+        const float dz = std::max({z0 - view.position.z, 0.0f, view.position.z - (z0 + m_settings.chunkSize)});
+        const float dy = std::max(0.0f, std::abs(view.position.y - view.groundLevel) - 60.0f);
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    };
+    const float roundCamera = std::max(around, m_settings.chunkSize * 0.75f);
+    const ChunkCoord centre = chunkAt(view.position);
+    const int reach = int(std::ceil(maxRange / m_settings.chunkSize)) + 1;
+    for (int z = centre.z - reach; z <= centre.z + reach; ++z)
+        for (int x = centre.x - reach; x <= centre.x + reach; ++x) {
+            const ChunkCoord c{x, z};
+            if (!inWorld(c))
+                continue;
+            const float d = distanceTo(c);
+            if (d >= maxRange)
+                continue;
+            if (d > roundCamera) {
+                // Ground to the tops of the tallest towers (and a hill under them).
+                Bounds box;
+                box.min = {m_settings.origin.x + float(x) * m_settings.chunkSize, view.groundLevel - 80.0f,
+                           m_settings.origin.y + float(z) * m_settings.chunkSize};
+                box.max = box.min + glm::vec3(m_settings.chunkSize, 680.0f, m_settings.chunkSize);
+                if (!frustum.intersects(box))
+                    continue;
+            }
+            // The level collectMeshes would pick, and the next one in its cross-fade band.
+            int want = lods - 1;
+            for (int l = 0; l < lods; ++l)
+                if (d < m_settings.lodRanges[size_t(l)]) {
+                    want = l;
+                    break;
+                }
+            if (d < m_settings.lodRanges.back() + m_settings.unloadMargin)
+                out.push_back({c, want, deadline});
+            if (m_settings.lodFadeBand > 0.0f && want + 1 < lods && d > m_settings.lodRanges[size_t(want)] - m_settings.lodFadeBand)
+                out.push_back({c, want + 1, deadline});
+            for (int l = lods; l < layers; ++l)
+                if (d < layerRange(l))
+                    out.push_back({c, l, deadline});
+        }
 }
 
 void WorldStreamer::rebuild(ChunkCoord c)
@@ -554,7 +698,7 @@ void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)
         const uint64_t jk = jobKey(r.chunk, r.layer);
         done.push_back(jk);
         const float d = needDistance(cameraPos, r.chunk);
-        if (d > layerRange(r.layer) + m_settings.unloadMargin)
+        if (d > layerRange(r.layer) + m_settings.unloadMargin && !isRequested(jk))
             continue; // we've moved away while it was being built (its prepared uploads are given back)
         LoadedChunk& slot = m_loaded[key(r.chunk)];
         m_coords[key(r.chunk)] = r.chunk;
@@ -608,6 +752,8 @@ void WorldStreamer::unloadFar(const glm::vec3& cameraPos)
                 continue;
             const size_t li = size_t(l);
             const uint64_t jk = jobKey(c, l);
+            if (isRequested(jk))
+                continue; // asked for ahead of time: stays while it's on the list
             if (slot.hasPending[li]) {
                 slot.pending[li].clear();
                 slot.hasPending[li] = false;
@@ -827,6 +973,9 @@ void WorldStreamer::reset(ChunkGenerator generator)
     m_cache.clear();
     m_cacheBytes = 0;
     m_havePosition = false;
+    m_requested.clear();
+    m_requestedLayers.clear();
+    m_requestList.clear();
 }
 
 StreamerStats WorldStreamer::stats() const

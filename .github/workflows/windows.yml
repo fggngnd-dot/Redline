@@ -86,7 +86,8 @@ jobs:
           # measured 28 ms on main beside the other checks.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
-                     "RedlineCityServicesChecks", "RedlineDestructionChecks")
+                     "RedlineCityServicesChecks", "RedlineDestructionChecks", "RedlineStreamRequestChecks", "RedlineTitleMontageChecks",
+                     "RedlineFightChecks")
           $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
@@ -294,20 +295,11 @@ jobs:
       - name: Build
         run: cmake --build out/build/unix-release
       - name: Headless checks
+        # Timing-sensitive checks alone, then the rest one per core (the
+        # runner has 4): about 50 minutes one by one, ~15-20 this way.
         run: |
           cd out/build/unix-release/bin
-          failed=""
-          for t in $(ls Redline*Checks | sort); do
-            echo "::group::$t"
-            start=$(date +%s)
-            code=0
-            ./$t < /dev/null > $t.log 2>&1 || code=$?
-            cat $t.log
-            echo "::endgroup::"
-            echo "$t: exit $code in $(( $(date +%s) - start )) s"
-            if [ $code -ne 0 ]; then failed="$failed $t"; echo "::error::$t failed (exit $code)"; fi
-          done
-          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+          bash "$GITHUB_WORKSPACE/tools/ci/run_checks.sh"
       - name: Frame-time regression check (benchmark scenes vs tools/perf/baseline.json)
         if: ${{ always() }}
         run: |
