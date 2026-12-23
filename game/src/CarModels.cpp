@@ -1362,6 +1362,7 @@ std::vector<CarDesign> makeCatalogue()
         applyNewSetCar(d);
     addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    addCityCars(list);   // vvslov's city service cars (NewSetCars.h): after the supercars
     return list;
 }
 

@@ -456,4 +456,36 @@ bool applyNewSetCar(CarDesign& d)
     return true;
 }
 
+void addCityCars(std::vector<CarDesign>& list)
+{
+    struct Entry { const char* make; const char* model; const char* slug; const char* base; int year; bool police; };
+    static const Entry entries[] = {
+        // (Each starts from the everyday car it is built on, for its engine, sound and colours; its own files then
+        // give it its size, axles, seats and pieces.)
+        {"Checkered", "Metro Cab", "checkered-metro-cab", "toyoyo-calmly", 1978, false},
+        {"Hoshida", "Serene Hybrid Cab", "hoshida-serene-hybrid-cab", "toyoyo-calmly", 0, false},
+        {"Hoshida", "Haven Access Cab", "hoshida-haven-access-cab", "toyoyo-calmly", 0, false},
+        {"Garland", "Trailmaster Pursuit", "garland-trailmaster-pursuit", "fraud-exploiter", 0, true},
+        // (From the realistic set: a modern limousine that shares its name with the 1954 Regent Sovereign.)
+        {"Regent", "Sovereign Limousine", "regent-sovereign-limousine", "regent-sovereign", 2024, false},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        for (const CarDesign& b : list)
+            if (b.slug == e.base)
+                d = b;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        if (e.year)
+            d.year = e.year;
+        d.piecePack = false;
+        if (e.police)
+            d.duty = Livery::Police;
+        d.hidden = true; // (until vvslov picks: see NewSetCars.h)
+        applyNewSetCar(d);
+        list.push_back(d);
+    }
+}
+
 } // namespace sandbox

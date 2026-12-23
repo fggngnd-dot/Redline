@@ -40,6 +40,10 @@ bool applyNewSetCar(CarDesign& d);
 // Collection, so no model id moves. Each needs its packs in assets/cars/<slug>; one whose packs aren't in yet is
 // left out.
 void addSupercars(std::vector<CarDesign>& list);
+// vvslov's city service cars (city-service-models-1: the Checkered Metro Cab, the Serene and Haven cabs, the
+// Trailmaster Pursuit): after the supercars. Held out of traffic (hidden) until vvslov has picked between each and
+// the car already in the game it overlaps; the car show and the dev menu still show them.
+void addCityCars(std::vector<CarDesign>& list);
 
 
 } // namespace sandbox
