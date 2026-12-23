@@ -2874,6 +2874,7 @@ LitOut LitPS(LitVSOut i)
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(i.rel, N);
     ao *= contact;
+    float tubeRough = roughness; // for a room's chrome: a thin tube keeps its streaks until it is a few pixels wide
     // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
     // swings within a pixel (ripples, rain rings, window reveals, far-off
     // bumps) the highlight is spread over the pixel instead of flashing as one
@@ -2882,7 +2883,9 @@ LitOut LitPS(LitVSOut i)
         float3 dNx = ddx(N), dNy = ddy(N);
         float kernel = min(0.5 * (dot(dNx, dNx) + dot(dNy, dNy)), 0.18);
         float a2 = roughness * roughness * roughness * roughness;
-        roughness = sqrt(sqrt(saturate(a2 + kernel)));
+        float wide = sqrt(sqrt(saturate(a2 + kernel)));
+        tubeRough = lerp(roughness, wide, smoothstep(0.010, 0.035, kernel));
+        roughness = wide;
     }
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
@@ -2914,6 +2917,9 @@ LitOut LitPS(LitVSOut i)
         // The room in its shine: a glint on lacquer and leather, and all there is to see of bare metal.
         float3 roomLo, roomHi;
         roomAround(i.rel, roomLo, roomHi);
+#ifndef PROBE
+        if (metal > 0.9 && gReflections > 0.0) roughness = tubeRough; // (temporal AA smooths what the mirror pass adds)
+#endif
         float2 roomBrdf = envBRDF(NdotV, roughness);
         float3 shine = roomReflection(reflect(-V, N), roughness, roomLo, roomHi) * (f0 * roomBrdf.x + roomBrdf.y);
         shine *= saturate(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao); // creases don't gleam (Lagarde 2014)
