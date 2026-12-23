@@ -1319,7 +1319,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             const Rgba magCol = combat.magazine(id) == 0 ? accent : Rgba::white();
             m_hud.shadowedText(mag, {right - wSpare - 10.0f * s, base}, 58.0f * s, magCol, TextAlign::Right);
         }
-        m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
+        if (!quiet || w.cls != WeaponClass::None)
+            m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
                            TextAlign::Right);
         if (combat.reloading()) {
             const float bw = 200.0f * s, bh = 5.0f * s;

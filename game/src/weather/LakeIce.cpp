@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <thread>
+#include <vector>
 
 namespace sandbox::weather {
 
@@ -232,6 +234,7 @@ int LakeIce::index(glm::vec2 p) const
 
 void LakeIce::build()
 {
+    m_slice = -1;
     m_n = int(std::ceil(m_geo.size / kCell));
     m_cells.assign(size_t(m_n) * size_t(m_n), Cell{});
     for (int z = 0; z < m_n; ++z)
@@ -649,28 +652,73 @@ void LakeIce::sampleAir(const WeatherSystem& wx)
 void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float cold, bool useWeather, float windIn, float snowIn)
 {
     (void)wx;
-    const float sun = sunOnWater(day);
+    CellPass pass;
+    pass.dtw = dtw;
+    pass.day = day;
+    pass.cold = cold;
+    pass.useWeather = useWeather;
+    pass.wind = windIn;
+    pass.snow = snowIn;
+    beginCells();
+    // Each cell reads only last step's neighbours (m_prevH) and writes only itself, so the
+    // cells split across threads freely. settle() runs this ~220 times over the whole sheet
+    // at start-up in winter: 5.5 s on one core here, much more on vvslov's PC.
+    const size_t n = m_waterCells.size();
+    const size_t threads = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8);
+    if (threads < 2 || n < 4096) {
+        cellRange(pass, 0, n);
+    } else {
+        std::vector<std::vector<float>> tiles(threads, std::vector<float>(m_tileChange.size(), 0.0f));
+        std::vector<float> changed(threads, 0.0f);
+        std::vector<std::thread> pool;
+        for (size_t t = 1; t < threads; ++t)
+            pool.emplace_back([&, t] { cellRange(pass, n * t / threads, n * (t + 1) / threads, tiles[t].data(), &changed[t]); });
+        cellRange(pass, 0, n / threads, tiles[0].data(), &changed[0]);
+        for (std::thread& th : pool)
+            th.join();
+        for (size_t t = 0; t < threads; ++t) { // (in a fixed order: the same sums every run)
+            for (size_t k = 0; k < m_tileChange.size(); ++k)
+                m_tileChange[k] += tiles[t][k];
+            m_changed += changed[t];
+        }
+    }
+    finishCells();
+}
+
+void LakeIce::beginCells()
+{
     // Neighbours read last step's ice (-1 = land).
     m_prevH.resize(m_cells.size());
     for (size_t i = 0; i < m_cells.size(); ++i)
         m_prevH[i] = m_cells[i].kind == Land ? -1.0f : m_cells[i].h;
+}
+
+void LakeIce::cellRange(const CellPass& pass, size_t begin, size_t end, float* tileChange, float* changedOut)
+{
+    if (!tileChange)
+        tileChange = m_tileChange.data();
+    if (!changedOut)
+        changedOut = &m_changed;
+    const float sun = sunOnWater(pass.day);
+    end = std::min(end, m_waterCells.size());
     float changed = 0.0f;
     bool flipped = false;
-    for (const int idx : m_waterCells) {
+    for (size_t k = begin; k < end; ++k) {
+            const int idx = m_waterCells[k];
             const int x = idx % m_n, z = idx / m_n;
             Cell& cell = m_cells[size_t(idx)];
             const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
             float air, wind, snow;
-            if (useWeather) {
+            if (pass.useWeather) {
                 const int ax = std::clamp(int((p.x - m_geo.origin.x) / m_geo.size * kAir), 0, kAir - 1);
                 const int az = std::clamp(int((p.y - m_geo.origin.y) / m_geo.size * kAir), 0, kAir - 1);
-                air = m_air[az * kAir + ax] + cold;
+                air = m_air[az * kAir + ax] + pass.cold;
                 wind = glm::length(m_wind[az * kAir + ax]);
                 snow = m_snowRate[az * kAir + ax];
             } else {
-                air = cold; // settle passes the whole air temperature in `cold`
-                wind = windIn;
-                snow = snowIn;
+                air = pass.cold; // settle passes the whole air temperature in `cold`
+                wind = pass.wind;
+                snow = pass.snow;
             }
             CellState c;
             c.tw = cell.tw;
@@ -703,7 +751,7 @@ void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float col
             const float h0 = c.h;
             const bool solid0 = h0 > kSolid;
             // Long steps in pieces (the open water's cooling is explicit).
-            float left = dtw;
+            float left = pass.dtw;
             while (left > 0.0f) {
                 const float d = std::min(left, 6.0f * 3600.0f);
                 physics(c, d, air, wind, snow, sun);
@@ -720,9 +768,14 @@ void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float col
             changed += delta;
             flipped = flipped || (solid0 != (c.h > kSolid));
             const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
-            m_tileChange[size_t(tile)] += delta;
+            tileChange[size_t(tile)] += delta;
         }
-    m_changed += changed;
+    (void)flipped;
+    *changedOut += changed;
+}
+
+void LakeIce::finishCells()
+{
     // Tiles whose ice has changed enough since they were last stamped get the new version.
     bool any = false;
     for (const float c : m_tileChange)
@@ -800,6 +853,17 @@ void LakeIce::step(float dt, const WeatherSystem& wx)
     // The holes freeze over (and the ice fisherman's stay open while in use).
     for (Hole& h : m_holes)
         h.age += wx.frozen ? 0.0f : dt * wx.timeScale;
+    // A pass under way: the next slice of the sheet this frame, the rest after the last one.
+    if (m_slice >= 0) {
+        const size_t n = m_waterCells.size();
+        cellRange(m_pass, n * size_t(m_slice) / kSlices, n * size_t(m_slice + 1) / kSlices);
+        if (++m_slice >= kSlices) {
+            m_slice = -1;
+            finishCells();
+            finishStep(m_pass.dtw);
+        }
+        return;
+    }
     if (m_timer < 2.0f)
         return;
     m_timer = 0.0f;
@@ -819,7 +883,17 @@ void LakeIce::step(float dt, const WeatherSystem& wx)
         for (Cell& c : m_cells)
             c.tw = std::max(coldest + 4.0f, c.kind == Sea ? -1.8f : 0.0f); // roughly where the season has it
     }
-    stepCells(dtw, wx, wx.dayOfYear(), 0.0f, true, 0.0f, 0.0f);
+    m_pass = CellPass{};
+    m_pass.dtw = dtw;
+    m_pass.day = wx.dayOfYear();
+    beginCells();
+    const size_t n = m_waterCells.size();
+    cellRange(m_pass, 0, n / kSlices);
+    m_slice = 1;
+}
+
+void LakeIce::finishStep(float dtw)
+{
     stepRivers(dtw);
     glm::vec2 wind(0.0f);
     for (const glm::vec2& w : m_wind)
@@ -864,6 +938,7 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
 {
     // A season from 1 September, a day at a time, on the normals with the
     // usual run of cold snaps and thaws (a slow random wander, ~4.5 C).
+    m_slice = -1; // (a pass under way is overtaken by the whole season)
     const float today = wx.dayOfYear();
     const float start = 243.0f;
     float end = today;

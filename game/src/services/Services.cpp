@@ -60,16 +60,32 @@ EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, in
     m_armyTruckModel = truck >= 0 && truck < int(models.size()) ? truck : policeModel;
     m_armyApcModel = apc >= 0 && apc < int(models.size()) ? apc : m_armyTruckModel;
     m_armyAir.army = true;
+    findDetectiveModel();
+}
+
+void EmergencyServices::setCars(int policeModel, int ambulanceModel)
+{
+    m_policeModel = policeModel;
+    m_ambulanceModel = ambulanceModel;
+    findDetectiveModel();
+}
+
+void EmergencyServices::findDetectiveModel()
+{
     // Detectives drive the patrol car's civilian twin: the same body, no light bar, no livery.
-    m_detectiveModel = policeModel;
+    m_detectiveModel = m_policeModel;
     const auto& designs = carCatalogue();
-    if (policeModel >= 0 && size_t(policeModel) < designs.size())
-        for (size_t i = 0; i < designs.size() && i < models.size(); ++i)
-            if (designs[i].livery == Livery::None && designs[i].make == designs[size_t(policeModel)].make &&
-                designs[i].style == designs[size_t(policeModel)].style) {
-                m_detectiveModel = int(i);
-                break;
-            }
+    if (m_policeModel < 0 || size_t(m_policeModel) >= designs.size())
+        return;
+    const CarDesign& patrol = designs[size_t(m_policeModel)];
+    for (size_t i = 0; i < designs.size() && i < m_models.size(); ++i) {
+        const CarDesign& d = designs[i];
+        if (d.livery == Livery::None && d.duty == Livery::None && d.make == patrol.make && d.style == patrol.style &&
+            d.madeFrom == patrol.madeFrom && d.twoDoors == patrol.twoDoors) {
+            m_detectiveModel = int(i);
+            break;
+        }
+    }
 }
 
 int EmergencyServices::modelOf(const ServiceUnit& u) const
@@ -1454,7 +1470,10 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         }
         const bool closeEnough = manhunt && hot && !player.car && toPlayer < 30.0f;
         if (a->arrived || closeEnough || (u.phaseTime > 8.0f && glm::length(goal - xz(carPos)) < 14.0f && a->speed < 1.0f) ||
-            (glm::length(goal - xz(carPos)) < 50.0f && u.stoppedFor > 10.0f)) {
+            (glm::length(goal - xz(carPos)) < 50.0f && u.stoppedFor > 10.0f) ||
+            // Detectives aren't in a hurry or under lights: wedged in traffic or a fender-bender a
+            // few blocks off, they park where they are and walk the rest.
+            (u.detective && u.stoppedFor > 25.0f && glm::length(goal - xz(carPos)) < 250.0f)) {
             a->hold = true;
             u.phase = P::OnScene;
             u.phaseTime = 0.0f;

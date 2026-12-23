@@ -102,6 +102,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Model | wooden_display_shelves_01 | [Poly Haven](https://polyhaven.com/a/wooden_display_shelves_01) | CC0 |
 | Model | plastic_crate_01 | [Poly Haven](https://polyhaven.com/a/plastic_crate_01) | CC0 |
 | Model | metal_toolbox | [Poly Haven](https://polyhaven.com/a/metal_toolbox) | CC0 |
+| Font | Oswald by Vernon Adams | [googlefonts/OswaldFont](https://github.com/googlefonts/OswaldFont) | SIL Open Font License 1.1 |
 | Font | Anton by Vernon Adams | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Archivo Black by Omnibus-Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Lobster by Pablo Impallari | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
@@ -109,12 +110,19 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Bebas Neue by Dharma Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Barlow by Jeremy Tribby | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | UnifrakturCook by j. 'mach' wust | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Old Standard TT by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Old Standard TT Bold by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Old Standard TT Italic by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | PT Serif by ParaType | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | PT Serif Bold by ParaType | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | PT Serif Italic by ParaType | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | [MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |
 | Character packs (assets/characters) | Shape targets (face, body, ears), the 34 facial expression units, region masks and the unwrapped-face UV layout used to build Teo in Blender (tools/characters) | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) | CC0 (assets; the plugin code is GPL and is not shipped) |
 | Font | Cinzel by Natanael Gama, UnifrakturMaguntia by j. 'mach' wust, Herr Von Muellerhoff by Sudtipos (banknote and certificate lettering in assets/models/valuables; fetched by tools/valuables/make_valuables_art.py, not shipped as fonts) | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Banknote portraits (assets/models/valuables/paper.png) | The MakeHuman / MPFB base head (CC0) from vvslov's GemProject, re-dressed and rendered as clay in Blender, then line-engraved (tools/valuables/render_portraits.py); the founders are made up | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) via vvslov's GemProject | CC0 |
 | Gems (assets/models/valuables/gems.*) | 509 gem cuts, colours and facts made by vvslov for GemProject (converted by tools/gems/convert_gems.py) | vvslov | Own work |
-| Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather) painted into Teo's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |
+| Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather, bi_stretch nylon twill) painted into Teo's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |
 
 ## Motion capture
 

@@ -12,6 +12,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "timetravel/PeriodClothes.h"
+
 namespace sandbox {
 
 using namespace redline::physics;
@@ -21,17 +23,21 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
     const auto t0 = std::chrono::steady_clock::now();
     m_looks.clear();
     m_tier = tier;
+    m_year = dressYear();
     size_t full = 0, light = 0;
+    int clothed = 0;
     for (const PedLook& l : dressedLooks(tier)) {
         Look look;
         std::string error;
         const HumanoidRig& rig = people.rig(l.rig);
         redline::SkinnedMeshData lightHair;
-        if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair)) {
+        if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair, &look.cloth)) {
             redline::log::warn("People not loaded: " + error);
             m_looks.clear();
             return false;
         }
+        if (bakeClothBones(look.cloth, look.full, look.clothBones))
+            ++clothed;
         look.light = simplifyBody(look.full, rig.height(), 0.045f);
         appendSkinned(look.light, lightHair);
         full += look.full.bindPose.indices.size() / 3;
@@ -39,8 +45,8 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
         m_looks.push_back(std::move(look));
     }
     char msg[200];
-    std::snprintf(msg, sizeof msg, "People: %zu looks, %zuk triangles up close, %zuk further away, ready in %.1f s",
-                  m_looks.size(), full / m_looks.size() / 1000, light / m_looks.size() / 1000,
+    std::snprintf(msg, sizeof msg, "People: %zu looks (%d with moving clothes), %zuk triangles up close, %zuk further away, ready in %.1f s",
+                  m_looks.size(), clothed, full / m_looks.size() / 1000, light / m_looks.size() / 1000,
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     redline::log::info(msg);
     return true;
@@ -98,6 +104,10 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
         const glm::vec3 head = feet + turn * rig.restJoint(Head);
         updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},
                    hashOf(0x11e, i), &hands);
+        if (m_lineupCloth.size() != looks.size())
+            m_lineupCloth.assign(looks.size(), ClothState{});
+        poseClothBones(m_lineupCloth[i], look.cloth, look.clothBones, skin, bones, anchor, dt,
+                       {hairWind ? *hairWind : windAt(head, hairClock), hairWetness}, clothSim);
         redline::Bounds bounds;
         std::vector<redline::Vertex> verts;
         redline::skinVertices(skin, bones, verts, bounds);
@@ -160,6 +170,15 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         else
             restHair(skin, m_bones, handsPtr);
     };
+    // Clothes: the guides step for the people near enough to see them swing.
+    auto simulateCloth = [&](Slot& slot, const Look& look, const redline::SkinnedMeshData& skin, const glm::vec3& anchor,
+                             float dist, const glm::vec3& chest, float dt) {
+        if (!look.clothBones.valid())
+            return;
+        const bool near = clothSim && dist < clothDistance;
+        poseClothBones(slot.cloth, look.cloth, look.clothBones, skin, m_bones, anchor, dt,
+                       {hairWind ? *hairWind : windAt(chest, hairClock), hairWetness}, near);
+    };
     m_bones.resize(BoneCount);
     int detailedUsed = 0;
     for (const Item& it : items) {
@@ -190,7 +209,9 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                 const BoneTransform t = at(b);
                 m_bones[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
+            const float clothDt = slot.hairClock < 0.0f ? 0.0f : hairClock - slot.hairClock; // (before the hair moves the clock on)
             simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position, &p.hands);
+            simulateCloth(slot, look, skin, anchor, it.dist, at(Chest).position, clothDt);
             redline::MeshInstance inst{gpuMesh.get(), glm::mat3(1.0f), anchor};
             inst.bones = redline::appendBonePalette(skin, m_bones, *bonePalette);
             inst.bounds = redline::poseBounds(m_bones, anchor, 0.45f);
@@ -219,7 +240,9 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                 const BoneTransform t = at(b);
                 m_bones[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
+            const float clothDt = slot.hairClock < 0.0f ? 0.0f : hairClock - slot.hairClock; // (before the hair moves the clock on)
             simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position, &p.hands);
+            simulateCloth(slot, look, skin, anchor, it.dist, at(Chest).position, clothDt);
             redline::Bounds bounds;
             redline::skinVertices(skin, m_bones, m_vertices, bounds);
             if (wounded) {

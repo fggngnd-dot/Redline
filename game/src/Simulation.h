@@ -23,6 +23,7 @@
 #include "construction/Construction.h"
 #include "destruction/HeroSystem.h"
 #include "destruction/Spans.h"
+#include "destruction/Skyscrapers.h"
 #include "destruction/PropKnocks.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
@@ -55,6 +56,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include "life/Changes.h"
 #include <utility>
 #include <optional>
 #include <vector>
@@ -64,6 +66,10 @@ namespace sandbox {
 namespace memory {
 class MemoryStore;
 class Reputation;
+class RevengeDirector;
+class Memorials;
+struct Memorial;
+class FeudBook;
 }
 namespace investigation {
 class Cases;
@@ -138,7 +144,7 @@ public:
     // are dropped (the game slows down a little instead of the frame rate falling
     // into a spiral: slow steps -> long frames -> more steps per frame -> ...).
     // 0 = no limit. The 12-20 playtest sat at 8 FPS for minutes because of that spiral.
-    float stepBudgetMs = 16.0f;
+    float stepBudgetMs = 25.0f;
     // Steps dropped to keep within the budget, since the start (live stats, logs).
     uint64_t stepsDropped() const { return m_stepsDropped; }
     // How long the last step took (ms, wall clock).
@@ -236,6 +242,47 @@ public:
     // His standing district by district, from what everyone remembers (memory/Social.h).
     const memory::Reputation& reputation() const { return *m_reputation; }
     const memory::MemoryStore& memory() const { return *m_memory; }
+    // Where people Teo killed are mourned (candles, flowers, a vigil): memory/Revenge.h. Saved.
+    memory::Memorials& memorials() { return *m_memorials; }
+    const memory::Memorials& memorials() const { return *m_memorials; }
+    // The clerk at `staffFeet` won't serve him (someone he wronged, or whose family he did).
+    bool refusesService(const glm::vec3& staffFeet) const;
+    // Tests and the dev menu: whoever most wants revenge comes for him now (ignoring the cooldown).
+    // False if nobody near enough wants to.
+    bool sendAvenger();
+    // Who's come after him right now (pedestrian ids), and how many tries so far.
+    const std::vector<uint32_t>& avengers() const { return m_avengerPeds; }
+    int revengeTries() const { return m_revengeTries; }
+    // Off: nobody comes for Teo by themselves (checks that stage their own fights; the dev menu's trigger still works).
+    bool revengeEnabled = true;
+    // Tests, the dev menu and screenshots: a memorial for a resident of the block at `at`, facing
+    // `yaw`, as though they died here yesterday; `vigil`: their family and friends gather now.
+    // Returns how many came (-1: nobody lives near enough to be mourned).
+    int stageMemorial(const glm::vec3& at, float yaw, bool vigil);
+    const std::vector<uint32_t>& mourners() const { return m_mourners; }
+    // Living city L12 (life/Changes.h): tests and the dev menu: `resident`'s funeral now (killed
+    // a week ago if they weren't dead), family and friends outside the church. Returns how
+    // many came (-1: no church to hold it at).
+    int holdFuneral(uint32_t resident);
+    const std::vector<uint32_t>& funeralGoers() const { return m_funeralGoers; }
+    // Living city L13 (memory/Feuds.h): residents' own feuds (neighbours, exes, family, work).
+    // When two who are at odds meet in the street, it comes out: words, or blows. Saved.
+    memory::FeudBook& feuds() { return *m_feuds; }
+    const memory::FeudBook& feuds() const { return *m_feuds; }
+    // A feud coming out right now (pedestrian ids, 0 none) and how it's going.
+    struct FeudScene {
+        uint32_t a = 0, b = 0;        // who started it, and who they went for
+        uint32_t ra = 0, rb = 0;      // their resident ids
+        int kind = 0;                 // memory::Clash
+        int stage = 0;                // 0 walking over, 1 having it out, 2 over
+        float time = 0.0f;
+        int lines = 0;
+    };
+    const FeudScene& feudScene() const { return m_feudScene; }
+    int feudClashes() const { return m_feudClashes; }
+    // Tests and the dev menu: the two residents nearest Teo who are out in the street fall out
+    // now (`blows`: it comes to fists). False if there aren't two residents about.
+    bool stageFeud(bool blows);
     // The detectives' case files on Teo's crimes (investigation/Cases.h): saved with the game.
     investigation::Cases& cases() { return *m_cases; }
     const investigation::Cases& cases() const { return *m_cases; }
@@ -261,6 +308,10 @@ public:
     bool wildlifeEnabled = true;
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
+    // The date in the time travel game, YYYYMMDD (0: today). What people carry, say and are used to.
+    int today = 0;
+    // The time car doing something nobody has seen a car do: people react and drivers stop.
+    void showOff(Shock kind, const glm::vec3& at, uint32_t source);
     // Since the last call: horns, and calls to the police.
     // Horns honked since the last call (each one is also a shocking event for the people near it).
     std::vector<HornEvent> takeHorns();
@@ -440,6 +491,11 @@ public:
     const destruction::SpanSystem& spans() const { return *m_spans; }
     // Dev menu / --span-collapse: bring down the nearest bridge deck (bridge) or El bent within `reach` m. What, or empty.
     std::string bringDownNearestSpan(float reach, bool bridge);
+    // Whole towers coming down (destruction/Skyscrapers.h).
+    destruction::SkyscraperSystem& skyscrapers() { return *m_skyscrapers; }
+    const destruction::SkyscraperSystem& skyscrapers() const { return *m_skyscrapers; }
+    // The tower nearest the player: "whole", "corner", "side" or "slot" (see bringDownNearest).
+    std::string bringDownNearestSkyscraper(float reach, const std::string& how, int storey = -1);
     // Dev / screenshots: a high-explosive charge of `kg` on the ground at p,
     // then the city's response to the crater at `stage` (0 open .. 3 patched).
     std::string blowCraterAt(glm::vec2 p, float kg, int stage);
@@ -728,6 +784,8 @@ private:
     std::vector<destruction::PropKnockEvent> m_propKnockEvents;
     std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::unique_ptr<destruction::SpanSystem> m_spans;
+    std::unique_ptr<destruction::SkyscraperSystem> m_skyscrapers;
+    float m_towerFireFeed = 0.0f; // seconds till tower fires next weaken the frames
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();
@@ -826,6 +884,7 @@ private:
     glm::vec3 m_waterFocus{0.0f};
     bool m_waterFocusSet = false;
     float m_hourOfDay = 12.0f;
+    float m_fightHealHour = -1.0f; // the hour fight bodies (cuts, swelling, ribs) last healed to
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;
     std::vector<std::pair<uint64_t, float>> m_ruinQuiet; // ruins seen quiet: since when (sim seconds)
@@ -874,6 +933,28 @@ private:
     std::unique_ptr<memory::MemoryStore> m_memory;
     std::unique_ptr<memory::Reputation> m_reputation;
     std::unique_ptr<investigation::Cases> m_cases;
+    std::unique_ptr<memory::RevengeDirector> m_revenge;
+    std::unique_ptr<memory::Memorials> m_memorials;
+    std::unique_ptr<memory::FeudBook> m_feuds;
+    FeudScene m_feudScene;
+    int m_feudClashes = 0;
+    float m_feudLook = 0.0f;
+    void stepFeuds(double now, const glm::vec3& feet);
+    bool startFeudScene(Pedestrian& a, Pedestrian& b, int kind);
+    std::vector<uint32_t> m_avengerPeds, m_mourners;
+    uint32_t m_vigilFor = 0;      // the memorial's victim whose vigil is on (0 none)
+    float m_revengeTick = 0.0f, m_revengeLook = 0.0f;
+    int m_revengeTries = 0;
+    void stepRevenge();
+    int startVigil(memory::Memorial& m);
+    void stepLives(double now, const glm::vec3& feet);
+    int startFuneral(const life::LifeChanges::Funeral& f);
+    std::vector<uint32_t> m_funeralGoers;
+    uint32_t m_funeralFor = 0;
+    bool m_funeralForced = false;
+    float m_livesTick = 0.0f;
+    bool m_vigilForced = false; // (staged: stays till the dev/test moves on)
+    bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;

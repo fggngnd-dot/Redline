@@ -52,7 +52,7 @@ jobs:
       - name: Configure
         run: cmake --preset unix-release
       - name: Build
-        run: cmake --build out/build/unix-release --target RedlineSandbox
+        run: cmake --build out/build/unix-release --target RedlineSandbox RedlineTimeTravel
       - name: Draw this shard's shots
         run: |
           rm -rf docs/screenshots/latest && mkdir -p docs/screenshots/latest

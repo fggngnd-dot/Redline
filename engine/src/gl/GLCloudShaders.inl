@@ -30,6 +30,7 @@ uniform vec4 uCloudMapInfo; // xy: the map's corner (world X/Z), z: its size (m)
 uniform vec4 uCloudSky;     // xy: drift (m), z: the sun above the clouds, w: frame number
 uniform vec4 uCloudMarch;   // x: lowest base, y: highest top, z: steps, w: 1 = last frame's result can be used
 uniform vec2 uFullSize;     // the full-size picture (pixels)
+uniform vec4 uCloudGlow;    // rgb: the city's light on the cloud base at night (Environment::cloudCityGlow), a: cirrus amount
 layout(location = 0) out vec4 outLight; // rgb: light toward the camera, a: how much shows through
 layout(location = 1) out vec4 outDepth; // x: where the cloud starts (m), y: where it is mostly opaque
 
@@ -61,15 +62,18 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float cb = smoothstep(0.7, 1.0, type);
     float pattern = mix(pl.g, pl.r, heaped);
     float coverHere = clamp(cover + (pl.b - 0.5) * 0.45 * (1.0 - cover), 0.0, 1.0);
-    float cov = clamp((pattern - 1.0 + coverHere) / 0.5, 0.0, 1.0);
+    float cov = clamp((pattern - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
     cov = max(cov, smoothstep(0.85, 1.0, cover));
     cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
     float hTop = mix(1.0, mix(0.2, 1.0, pow(cov, 1.3) * (0.55 + 0.45 * pl.b)), heaped * (1.0 - cb));
-    float profile = smoothstep(0.0, mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
+    float rag = smoothstep(0.3, 0.75, pl.b) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
+    float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
     float anvil = cb * smoothstep(0.8, 0.9, h) * (1.0 - smoothstep(0.95, 1.0, h)) * 0.95;
-    float field = max(cov * profile, anvil);
+    // Rounded sides: near the base and top only each cloud's middle (high cover) is left: domes, not columns.
+    float rounded = profile > 0.0 ? clamp((cov - (1.0 - profile) * 0.8) / max(1.0 - (1.0 - profile) * 0.8, 1e-3), 0.0, 1.0) : 0.0;
+    float field = max(mix(cov * profile, rounded, heaped), anvil);
     if (field <= 0.0) return 0.0;
-    vec4 s = textureLod(uCloudShape, vec3(q.x, p.y - uTime * 0.9, q.y) / kShapeTile, lod);
+    vec4 s = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y - uTime * 0.9, q.y + uCloudSky.y * 0.35) / kShapeTile, lod);
     float billow = s.r * 0.3 + s.g * 0.3 + s.b * 0.25 + s.a * 0.15;
     float edge = (1.0 - billow) * 0.9;
     return clamp(remapC(field, edge, edge + 0.25, 0.0, 1.0), 0.0, 1.0);
@@ -86,6 +90,20 @@ float cloudDetailOn(float d, vec3 p, float h, vec4 w, float lod)
 }
 float cloudScale(vec4 w) { return mix(0.55, 1.0, smoothstep(0.25, 0.5, w.g)) * (1.0 + 1.2 * w.a); }
 
+// How much of the column over xz the clouds cover (before the height profile): the shadow map's g.
+float cloudColumnCover(vec2 xz, out vec4 w)
+{
+    w = cloudWeather(xz);
+    if (w.r < 0.01) return 0.0;
+    vec4 pl = textureLod(uCloudPlace, (xz - uCloudSky.xy) / kPlacementTile, 0.0);
+    float heaped = smoothstep(0.25, 0.5, w.g);
+    float cb = smoothstep(0.7, 1.0, w.g);
+    float coverHere = clamp(w.r + (pl.b - 0.5) * 0.45 * (1.0 - w.r), 0.0, 1.0);
+    float cov = clamp((mix(pl.g, pl.r, heaped) - 1.0 + coverHere) / mix(0.85, 0.5, heaped), 0.0, 1.0);
+    cov = max(cov, smoothstep(0.85, 1.0, w.r));
+    return max(cov, cb * smoothstep(0.3, 0.8, w.r));
+}
+
 // Everything density() on the CPU gives (for the light march toward the sun: no detail).
 float cloudDensityAt(vec3 p, float lod, bool detail)
 {
@@ -101,6 +119,56 @@ float hgPhase(float c, float g) // Henyey-Greenstein, times 4 pi (1 = the same e
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);
 }
 
+// Cirrus (clouds C3): thin ice streaks at ~9 km, far above the cumulus, drawn as one
+// layer over the sky. The streaks stretch along the wind aloft (west to east), with
+// fibres across them; the sun's 22-degree halo shows in it.
+const float kCirrusHeight = 9000.0;
+vec4 cirrusLayer(vec3 cam, vec3 dir, vec3 sun, vec3 skyTop, float cosA)
+{
+    float amount = uCloudGlow.w;
+    if (amount <= 0.0 || dir.y < 0.015 || cam.y > kCirrusHeight - 200.0) return vec4(0.0);
+    float tc = (kCirrusHeight - cam.y) / dir.y;
+    vec2 xz = cam.xz + dir.xz * tc - uCloudSky.xy * 1.6; // faster aloft
+    // Patches: whole regions of streaks with blue sky between (cirrus is never an even sheet).
+    float patchy = textureLod(uCloudShape, vec3(xz.x / 60000.0, 0.13, xz.y / 42000.0), 0.0).r;
+    float bend = textureLod(uCloudShape, vec3(xz.x / 34000.0, 0.81, xz.y / 34000.0), 0.0).g;
+    xz.y += (bend - 0.5) * 2600.0; // the streaks curve (hooked "mares' tails")
+    float streak = textureLod(uCloudShape, vec3(xz.x / 17000.0, 0.63, xz.y / 2600.0), 0.0).g;
+    float fibre = textureLod(uCloudDetail, vec3(xz.x / 2600.0, 0.5, xz.y / 240.0), 0.0).r;
+    float mask = smoothstep(0.62 - amount * 0.32, 0.8 - amount * 0.25, patchy);
+    float d = max(smoothstep(0.45, 0.85, streak * 0.7 + fibre * 0.3), 0.35 * smoothstep(0.3, 0.9, streak)) * mask * smoothstep(0.015, 0.12, dir.y);
+    float a = d * 0.42;
+    float ang = acos(clamp(cosA, -1.0, 1.0));
+    // 22-degree halo: reddish inner edge, white outward.
+    vec3 halo = vec3(1.0, 0.8, 0.65) * exp(-pow((ang - 0.384) / 0.010, 2.0)) + vec3(0.8, 0.85, 1.0) * exp(-pow((ang - 0.40) / 0.02, 2.0)) * 0.5;
+    vec3 col = sun * (0.3 + 0.08 * hgPhase(cosA, 0.6) + 0.35 * halo) + skyTop * 0.75;
+    return vec4(col * a, a);
+}
+
+#ifdef CLOUD_SHADOW
+// The cloud shadow map (clouds C2): for each texel, the sun's transmittance
+// from the lowest cloud base up through the layer toward the sun; plus the
+// coverage, base and top there (see cloudShadow / cloudDensity in kCommon).
+uniform vec4 uShadowArea; // xy: the map's corner (world X/Z), z: its size (m)
+void main()
+{
+    vec2 xz = uShadowArea.xy + vUv * uShadowArea.z;
+    vec3 sd = cloudShadowSun();
+    float lo = uCloudMarch.x, hi = uCloudMarch.y;
+    float len = min((hi - lo) / sd.y, 30000.0);
+    const int kSteps = 24;
+    float dt = len / float(kSteps);
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float od = 0.0;
+    for (int i = 0; i < kSteps; ++i)
+        od += cloudDensityAt(vec3(xz.x, lo, xz.y) + sd * ((float(i) + jitter) * dt), 1.5, false) * dt;
+    vec4 w;
+    float cov = cloudColumnCover(xz, w);
+    float base = cloudBaseOf(w);
+    outLight = vec4(exp(-od * kExtinction), cov * cloudScale(w), base, base + cloudThickOf(w));
+    outDepth = vec4(0.0);
+}
+#else
 void main()
 {
     ivec2 hp = ivec2(gl_FragCoord.xy);
@@ -203,8 +271,18 @@ void main()
                 float powder = 1.0 - 0.6 * exp(-sigma * 60.0 - od * 0.5);
                 // Rain-laden storm cloud soaks up light (blue-grey, never green: tornadoes do that, elsewhere).
                 vec3 albedo = mix(vec3(1.0), vec3(0.55, 0.59, 0.66), clamp(w.a * 1.2, 0.0, 1.0) * (1.0 - 0.5 * h));
-                vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.45, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
-                vec3 S = albedo * (sun * lum * powder * 0.9 + amb);
+                vec3 amb = mix(skyLow, skyTop, clamp(h * 1.3, 0.0, 1.0)) * mix(0.3, 1.0, h) * (1.0 - 0.5 * w.a) * 0.5;
+                // Seen from above with the sun behind you: the glory's coloured rings round the
+                // anti-solar point (first red ring ~4 degrees out, red outside, fading by the third)
+                // and the pale fogbow ~40 degrees out (droplets scattering back).
+                // Only the sunlit skin of fair cloud shows them (single scattering).
+                float anti = acos(clamp(-cosA, -1.0, 1.0));
+                vec3 glory = (0.5 + 0.5 * cos(6.2832 * (anti / 0.075 + vec3(0.0, 0.33, 0.67)))) * exp(-anti / 0.09) * 1.2
+                           + vec3(1.0, 0.95, 0.9) * exp(-pow((anti - 0.70) / 0.035, 2.0)) * 0.35;
+                glory *= exp(-od * 1.5) * (1.0 - w.a);
+                // At night the city's lights glow on the cloud's underside (orange sodium and white LED).
+                vec3 glow = uCloudGlow.rgb * (1.0 - h) * (1.0 - h);
+                vec3 S = albedo * (sun * (lum + glory) * powder * 0.9 + amb + glow);
                 // Lightning flickering inside a storm.
                 S += vec3(0.75, 0.8, 1.0) * uStorm.w * 5.0 * w.a;
                 float stepT = exp(-sigma * dt);
@@ -222,12 +300,18 @@ void main()
     // Far clouds fade into the haze (and rain) toward the horizon.
     float haze = exp(-front * (0.000032 + rainSigma()));
     L = mix((1.0 - T) * skyColor(dir), L, haze);
+    float cloudT = T;
+    if (sky) {
+        vec4 ci = cirrusLayer(cam, dir, sun, skyTop, cosA);
+        L += T * ci.rgb;
+        T *= 1.0 - ci.a;
+    }
 
     vec4 current = vec4(L, T);
     // Smooth over frames: find where this was last frame.
     vec4 result = current;
     if (uCloudMarch.w > 0.5) {
-        float rep = T < 0.98 ? mix(front, back, 0.3) : (sky ? 1.0e6 : limit);
+        float rep = cloudT < 0.98 ? mix(front, back, 0.3) : (sky ? (T < 0.99 ? kCirrusHeight / max(dir.y, 0.02) : 1.0e6) : limit);
         vec4 prev = uPrevViewProj * vec4(cam + dir * min(rep, 1.0e6), 1.0);
         if (prev.w > 0.0) {
             vec2 puv = prev.xy / prev.w * 0.5 + 0.5;
@@ -240,6 +324,7 @@ void main()
     outLight = result;
     outDepth = vec4(front, back, 0.0, 1.0);
 }
+#endif
 )GLSL";
 
 } // namespace redline::shaders

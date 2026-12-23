@@ -149,7 +149,8 @@ SOUNDS = [
     ('phone/pocket', 'hit', [T(476804, 4.4, 5.7), T(476804, 9.9, 10.8)]),  # out of / into the pocket
     ('phone/lock', 'hit', [T(457458)]),                        # the side button
     ('phone/shutter', 'hit', [T(61059)]),                      # a real camera's shutter
-    ('music/menu_theme', 'music', [T(58493, 0.4, 29.6)]),
+    # music/menu_theme is no longer built here: it is a 64 s loop of tools/music/songs/southside/corner_store
+    # (bars 5-28 of the render, 10.667 s to 74.667 s at 90 bpm, -4 dB; see assets/sounds/CREDITS.md).
     # Police radio
     ('radio/key_up', 'hit', [T(522164, 0.0, 0.30)]),
     ('radio/squelch_tail', 'hit', [T(760245), T(47646), T(524205, 0.0, 0.40)]),

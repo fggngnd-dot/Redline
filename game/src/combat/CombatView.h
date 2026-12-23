@@ -43,6 +43,7 @@ public:
     // The renderer's bone palette: range dummies are bent on the GPU (CPU skinning when null).
     std::vector<glm::vec4>* bonePalette = nullptr;
     ~CombatView();
+    bool quiet = false; // the time travel game: empty hands need no label
 
     // Bakes the HUD font into the renderer's overlay image (once).
     void loadHud(redline::Renderer& renderer);

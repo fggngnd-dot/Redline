@@ -244,6 +244,7 @@ struct TrafficStop {
     float speedWhenLit = 0.0f;
     float stillFor = 0.0f;
     float cuffing = 0.0f;       // seconds the officer has been cuffing
+    float cuffTrying = 0.0f;    // seconds an officer has been trying to get to him to cuff him
     glm::vec3 carAt{0.0f};      // where the player's car is (kept when he gets out)
     glm::quat carRot{1.0f, 0.0f, 0.0f, 0.0f};
     int carModel = 0;
@@ -356,6 +357,8 @@ public:
     void officerRadio(const std::string& text, bool urgent);
     // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
     static std::string callsign(const ServiceUnit& u);
+    // The cars of the year the world is in (serviceCarModel). Only between worlds, when nobody is out in one.
+    void setCars(int policeModel, int ambulanceModel);
     int policeModel() const { return m_policeModel; }
     int ambulanceModel() const { return m_ambulanceModel; }
     int engineModel() const { return m_engineModel; }
@@ -472,6 +475,7 @@ public:
         int slot = 0;             // which side of the patient / which door
         bool inCover = false;     // (a wounded officer) already pulled behind the car
         float doorFor = 0.0f;     // (boxed in) seconds spent getting to this door without reaching it
+        glm::vec3 doorCar{1e9f};  // (boxed in) where the car stood when this officer was sent to the door
     };
 
 private:
@@ -578,6 +582,7 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
     int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
+    void findDetectiveModel();
     int m_detectiveModel = -1; // the patrol car's civilian twin (an unmarked car)
     float m_armyOnAirAt = -1e9f;
     WantedLevel m_wanted;

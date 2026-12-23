@@ -155,6 +155,7 @@ struct Crew {
     uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
     std::vector<uint32_t> people; // pedestrian ids
     float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float jammed = 0.0f;          // seconds the truck's sat still on the way (stuck in traffic)
     float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
 
     // Garbage: the block it's working, its stops (carts grouped where the truck halts).
@@ -266,6 +267,7 @@ struct Crew {
     VendorKind vendor = VendorKind::Paletero;
     glm::vec2 cartAt{0.0f};
     float cartYaw = 0.0f;
+    bool cartInHand = false; // walkers: hands on the handle, pushing it (not walking back to it)
     std::vector<glm::vec2> route;
     size_t routeAt = 0;
     float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;
@@ -308,6 +310,8 @@ struct Crew {
     glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
     float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
     int liveShots = 0, brollAt = 0;
+    float markBlocked = 0.0f; // seconds the reporter's been kept off the mark with everything else ready
+    int markMoves = 0;        // how often they've picked a new spot since the last live shot
     bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
     bool playerOnAir = false; // the player's walked into this live shot
 };
@@ -690,6 +694,8 @@ public:
     bool sendVendor(const World& world, TrafficSystem& traffic, PedestrianSystem& people, VendorKind kind, glm::vec2 near);
     // Is it this vendor's time and weather? (hour 0..24, weekday 0 Monday, degrees C, rain mm/h.)
     static bool vendorOut(VendorKind kind, float hour, int weekday, float temperature, float rain);
+    // Did anyone sell this on the street in that year? (0 = today.)
+    static bool vendorInYear(VendorKind kind, int year);
     int vendorSales() const { return m_vendorSales; }   // to people on the street
     int playerPurchases() const { return m_playerPurchases; }
     int bellRings() const { return m_bellRings; }       // a paletero's bells (CityAudio)
@@ -699,7 +705,7 @@ public:
         const char* label = "";
         int price = 0;
     };
-    static std::vector<VendorItem> vendorMenu(VendorKind kind);
+    static std::vector<VendorItem> vendorMenu(VendorKind kind, int year = 0);
 
     // ---- The news ----
     // A live truck from one of the stations parks back from a big story (a building fire, shots
