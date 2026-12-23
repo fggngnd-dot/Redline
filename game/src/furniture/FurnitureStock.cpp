@@ -15,6 +15,7 @@ namespace sandbox::furniture {
 namespace {
 
 std::vector<Stock> g_stock; // in the order of their ids
+const std::vector<Piece>* g_pieces = nullptr;
 
 FurnitureId builtIn(const std::string& name)
 {
@@ -55,6 +56,9 @@ std::string spaced(std::string s)
 // stock PIECE like=bed use=bed category=beds looks=345 size=W,H,D middle=X,Z kilos=K made=wood sit=H top=H
 int addStockText(const std::vector<Piece>& pieces, const std::string& text, std::vector<std::string>& problems)
 {
+    if (pieces.empty())
+        return 0; // no hand-built furniture installed (a build without the packs): nothing to say about every line
+    g_pieces = &pieces;
     std::istringstream lines(text);
     std::string line;
     int added = 0;
@@ -154,10 +158,12 @@ int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::v
 void clearStock()
 {
     g_stock.clear();
+    g_pieces = nullptr;
     clearAddedFurniture();
 }
 
 const std::vector<Stock>& stock() { return g_stock; }
+const std::vector<Piece>* stockPieces() { return g_pieces; }
 
 const Stock* stockOf(FurnitureId id)
 {

@@ -1,4 +1,5 @@
 #include "interiors/Clutter.h"
+#include "interiors/HandBuilt.h"
 #include "interiors/Business.h"
 
 #include "Random.h"
@@ -245,7 +246,9 @@ private:
         for (size_t i = 0; i < pieces.size(); ++i) {
             const Piece& pc = pieces[i];
             if (pc.fixture == Fixture::None) {
-                const float h = furnitureSize(pc.model).y;
+                const float h = topOf(pc.model, pc.look);
+                if (h <= 0.0f)
+                    continue; // a hand-built piece with no flat top
                 switch (pc.model) {
                 case FurnitureId::CoffeeTable:
                 case FurnitureId::ModernCoffeeTable:
@@ -439,7 +442,7 @@ private:
                 const Piece& pc = pieces[size_t(i)];
                 if (!pc.solid() || pieceTucks(pc) || !overlaps(pc.rect(), strip, -0.01f))
                     continue;
-                const float h = pc.fixture == Fixture::None ? furnitureSize(pc.model).y : pc.height;
+                const float h = pc.fixture == Fixture::None ? furnitureSize(pc.shown()).y : pc.height;
                 const bool bed = pc.fixture == Fixture::None && pc.model == FurnitureId::Bed; // over the headboard is fine
                 if (!overFurniture || (h > 1.3f && !bed))
                     ok = false;
@@ -1594,7 +1597,7 @@ std::vector<std::string> checkClutter(const FloorPlan& plan, const std::vector<P
             if (m == Mount::Surface) {
                 if (a.on >= 0) {
                     const Piece& pc = pieces[size_t(a.on)];
-                    const float topK = pc.fixture == Fixture::None ? furnitureSize(pc.model).y
+                    const float topK = pc.fixture == Fixture::None ? topOf(pc.model, pc.look)
                                        : pc.fixture == Fixture::TvStand ? kTvStandTop
                                                                         : pc.height;
                     if (!inside(r, pc.rect(), 0.02f))

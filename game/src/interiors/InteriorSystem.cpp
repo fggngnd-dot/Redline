@@ -292,7 +292,7 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
                 if (pc.fixture != Fixture::None)
                     continue;
                 const glm::vec3 w = fr.dir(pc.front().x, pc.front().y);
-                bc.furniture.push_back({pc.model, fr.P(pc.at.x, pc.at.y, p.floorY(pc.floor)), std::atan2(w.x, w.z)});
+                bc.furniture.push_back({pc.shown(), fr.P(pc.at.x, pc.at.y, p.floorY(pc.floor)), std::atan2(w.x, w.z)});
             }
             const glm::vec3 du = fr.dir(1.0f, 0.0f), dv = fr.dir(0.0f, 1.0f);
             const std::vector<KitPart> kit = buildingKit(p, pieces);
@@ -1304,6 +1304,20 @@ bool InteriorSystem::unpowered(const glm::vec3& p) const
         return u.vacant || u.burnt;
     }
     return false;
+}
+
+const std::vector<float>* InteriorSystem::pieceOpen(size_t i, const std::vector<float>& rest) const
+{
+    if (i < m_furnitureKeys.size())
+        if (auto it = m_pieceOpen.find(m_furnitureKeys[i]); it != m_pieceOpen.end() && it->second.size() == rest.size())
+            return &it->second;
+    return &rest;
+}
+
+void InteriorSystem::setPieceOpen(size_t i, std::vector<float> open)
+{
+    if (i < m_furnitureKeys.size())
+        m_pieceOpen[m_furnitureKeys[i]] = std::move(open);
 }
 
 } // namespace sandbox::interiors

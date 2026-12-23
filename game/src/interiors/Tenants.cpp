@@ -1,4 +1,5 @@
 #include "Tenants.h"
+#include "HandBuilt.h"
 
 #include "../Random.h"
 
@@ -96,6 +97,38 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
         if (!home && !work)
             continue; // hotel rooms: guests, not residents (later)
         const glm::vec2 f = pc.front(), x = across(f);
+        if (pc.fixture == Fixture::None && pc.look != FurnitureId::Count) {
+            // A hand-built piece: its own seats and mattress height, from its parts file.
+            const FurnitureId like = pc.model;
+            if (like == FurnitureId::Bed) {
+                if (!home)
+                    continue;
+                const float lie = handBuiltLie(pc.look) > 0.1f ? handBuiltLie(pc.look) : 0.52f;
+                const glm::vec2 pelvis = pc.at - f * 0.12f;
+                if (pc.size.x >= 1.3f) {
+                    add(Spot::Kind::Bed, pc, pelvis - x * (pc.size.x * 0.22f), f, lie);
+                    add(Spot::Kind::Bed, pc, pelvis + x * (pc.size.x * 0.22f), f, lie);
+                } else {
+                    add(Spot::Kind::Bed, pc, pelvis, f, lie);
+                }
+                continue;
+            }
+            const bool stool = like == FurnitureId::BarStool || like == FurnitureId::MetalStool;
+            if (stool && !work)
+                continue;
+            bool atDesk = false;
+            for (const Piece* d : desks)
+                if (d->room == pc.room && glm::length(d->at - pc.at) < 1.25f)
+                    atDesk = true;
+            for (const HandBuiltSeat& seat : handBuiltSeats(pc.look)) {
+                // (The model's +x is to the left of its front as you face it: -across.)
+                const float c = std::cos(seat.yaw), sn = std::sin(seat.yaw);
+                const glm::vec2 face = f * c - x * sn;
+                add(atDesk && work ? Spot::Kind::Desk : Spot::Kind::Seat, pc, pc.at - x * seat.across + f * seat.forward, face,
+                    seat.height);
+            }
+            continue;
+        }
         if (pc.fixture == Fixture::None) {
             switch (pc.model) {
             case FurnitureId::Bed: {

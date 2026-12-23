@@ -2386,8 +2386,10 @@ int run(int argc, char** argv, bool timeTravel)
     {
         // The ones the game may furnish with by itself join the catalogue before the world is laid out.
         std::vector<std::string> problems;
-        const int added = sandbox::furniture::addStock(
+        int added = sandbox::furniture::addStock(
             furnitureStream.pieces(), opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder, problems);
+        // And the rest of the seating and bedroom pieces, for the generated rooms (interiors/HandBuilt.h).
+        added += sandbox::furniture::addStock(furnitureStream.pieces(), redline::assetPath("furniture-stock"), problems);
         for (const std::string& p : problems)
             redline::log::warn("Furniture stock: " + p);
         if (added > 0)
@@ -2411,6 +2413,7 @@ int run(int argc, char** argv, bool timeTravel)
         redline::log::info(msg);
     }
 
+    std::vector<redline::GroundOccluder> interiorShade; // the shade the generated rooms' hand-built pieces throw (added each frame)
     std::vector<std::unique_ptr<redline::Mesh>> streetPropMeshes;
     std::vector<std::unique_ptr<redline::Mesh>> streetPropFarMeshes;
     for (const redline::MeshData& d : streetPropData)
@@ -9463,8 +9466,21 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec3 d = f.position - viewPos;
                 if (glm::dot(d, d) > 32.0f * 32.0f || unseen(f.position))
                     continue;
+                const glm::mat3& basis = interiorSys->furnitureBasis()[i];
+                sandbox::furniture::Placed hand;
+                if (sandbox::furniture::placeStock(furnitureStream.pieces(), f.model, f.position, basis, hand)) {
+                    // A hand-built piece (interiors/HandBuilt.h): its detail level by distance, streamed in.
+                    hand.open = interiorSys->pieceOpen(i, furnitureStream.pieces()[size_t(hand.piece)].rest);
+                    hand.satOn = true;
+                    furnitureStream.draw(hand, viewPos, instances);
+                    if (glm::dot(d, d) < 25.0f * 25.0f)
+                        sandbox::furniture::addLamps(furnitureStream.pieces()[size_t(hand.piece)], hand, renderer.localLights);
+                    if (glm::dot(d, d) < 15.0f * 15.0f)
+                        sandbox::furniture::addContactShade(furnitureStream.pieces()[size_t(hand.piece)], hand, interiorShade);
+                    continue;
+                }
                 if (const redline::Mesh* m = placesView->furnitureMesh(int(f.model)))
-                    instances.push_back({m, interiorSys->furnitureBasis()[i], f.position}); // knocked-over pieces lie as they fell
+                    instances.push_back({m, basis, f.position}); // knocked-over pieces lie as they fell
             }
         if (interiorSys)
             for (const auto& f : interiorSys->fixtures()) {
@@ -9549,6 +9565,8 @@ int run(int argc, char** argv, bool timeTravel)
 
         renderer.indoorVolumes.clear();
         placesView->shadePieces(*places, furnitureStream, viewPos, renderer.groundOccluders);
+        renderer.groundOccluders.insert(renderer.groundOccluders.end(), interiorShade.begin(), interiorShade.end());
+        interiorShade.clear();
         if (furnitureRoom)
             furnitureRoom->light(furnitureStream, renderer);
         {

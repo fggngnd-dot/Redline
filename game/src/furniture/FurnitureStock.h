@@ -38,6 +38,8 @@ int addStockText(const std::vector<Piece>& pieces, const std::string& text, std:
 void clearStock(); // tests
 
 const std::vector<Stock>& stock();
+// The catalogue the stock was read against (what Stock::piece counts into); null before addStock or after clearStock.
+const std::vector<Piece>* stockPieces();
 const Stock* stockOf(FurnitureId id); // null for the built-in pieces
 
 // A piece for `use` that suits a home in condition `look`, the same for the same seed; `otherwise` if there is none.

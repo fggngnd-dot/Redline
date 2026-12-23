@@ -1,5 +1,7 @@
 #include "interiors/Furnish.h"
 #include "interiors/Business.h"
+#include "interiors/Clutter.h"
+#include "interiors/HandBuilt.h"
 
 #include "Random.h"
 
@@ -240,7 +242,8 @@ struct WindowSpan {
 class Layout {
 public:
     Layout(const FloorPlan& plan, int ri, uint64_t seed)
-        : p(plan), index(ri), room(plan.rooms[size_t(ri)]), in(innerRect(plan, room.r)), rng(hashOf(seed, 0xF0, ri))
+        : p(plan), index(ri), room(plan.rooms[size_t(ri)]), in(innerRect(plan, room.r)), rng(hashOf(seed, 0xF0, ri)),
+          lookSeed(hashOf(seed, 0x100C, ri))
     {
         const float e = 0.03f;
         // Doors: their opening and a metre in front of it stay clear.
@@ -290,6 +293,47 @@ public:
     const Room& room;
     Rect in;
     mutable Random rng;
+    uint64_t lookSeed = 0;
+    mutable uint64_t made = 0;
+    mutable bool haveContext = false;
+    mutable RoomContext where;
+
+    // What the room is, for the hand-built pieces.
+    const RoomContext& context() const
+    {
+        if (haveContext)
+            return where;
+        haveContext = true;
+        where.room = room.kind;
+        where.use = p.use;
+        const Condition c = unitCondition(p, room.unit);
+        where.upkeep = c.upkeep;
+        where.shop = room.kind == RoomKind::ShopFloor;
+        if (where.shop)
+            where.trade = businessFor(p, room.unit);
+        using U = buildings::Use;
+        const bool home = p.use != U::Office && p.use != U::OfficeTower && p.use != U::Hotel && p.use != U::Warehouse;
+        if (room.unit >= 0 && home && !where.shop) {
+            const Household h = householdFor(p, room.unit);
+            where.squat = h.squat;
+            // The household's own means move it a step either way (never out of a derelict building).
+            int u = int(c.upkeep);
+            if (c.upkeep != Upkeep::Derelict && !h.squat)
+                u += h.wealth > 0.78f ? 1 : h.wealth < 0.22f ? -1 : 0;
+            where.upkeep = Upkeep(std::clamp(u, int(Upkeep::Rundown), int(Upkeep::Luxury)));
+            if (c.upkeep == Upkeep::Derelict)
+                where.upkeep = Upkeep::Derelict;
+            // A family's second bedroom (and any after it) is the children's.
+            if (h.kids && room.kind == RoomKind::Bedroom) {
+                int before = 0;
+                for (int i = 0; i < index; ++i)
+                    before += p.rooms[size_t(i)].unit == room.unit && p.rooms[size_t(i)].kind == RoomKind::Bedroom &&
+                              p.rooms[size_t(i)].floor == room.floor;
+                where.kids = before >= 1;
+            }
+        }
+        return where;
+    }
     std::vector<Rect> doorZones, tallZones, lowZones;
     std::vector<glm::vec2> doorPoints;
     std::vector<WindowSpan> windows;
@@ -330,7 +374,10 @@ public:
     {
         Piece pc;
         pc.model = m;
-        const glm::vec3 sz = furnitureSize(m);
+        // A hand-built piece in its place, if one suits the room (none installed: the built-in one).
+        // Its own seed, never the layout's: with or without them, every room is laid out the same.
+        pc.look = handBuiltFor(m, context(), hashOf(lookSeed, ++made, int(m)));
+        const glm::vec3 sz = furnitureSize(pc.shown());
         pc.size = {sz.x, sz.z};
         pc.height = sz.y;
         return pc;

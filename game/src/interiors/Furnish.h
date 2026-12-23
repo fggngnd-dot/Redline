@@ -60,6 +60,11 @@ struct Piece {
     float height = 0.0f;
     int facing = 0;        // which way its front faces in the plan: 0 +v, 1 -v, 2 +u, 3 -u
     uint64_t seed = 0;     // its own look (colours, what's on the shelves)
+    // The hand-built piece standing here instead of `model` (interiors/HandBuilt.h), or Count: none
+    // installed. Everything that asks what the piece is goes by `model`; what is drawn, its size and
+    // where it is solid, by shown().
+    FurnitureId look = FurnitureId::Count;
+    FurnitureId shown() const { return look != FurnitureId::Count ? look : model; }
     bool solid() const { return fixture != Fixture::Rug; }
     Rect rect() const;     // its footprint in the plan
     glm::vec2 front() const; // unit vector out of its front (plan)

@@ -1,0 +1,95 @@
+# Written by tools/furniture/make_batch.py from the models. What the game may furnish with by itself; the format:
+# furniture/FurnitureStock.cpp. Pieces not listed are still sold in the furniture shop.
+stock airport_tandem_bench like=decor use=rooms category=seating looks=012345 size=2.390,0.874,0.612 middle=0.000,0.000 kilos=74 made=upholstery sit=0.445
+stock armoire_cherry_crown like=cabinet use=rooms category=storage looks=012345 size=1.280,2.066,0.722 middle=0.000,0.011 kilos=125 made=wood
+stock barrel_swivel_chair like=armchair use=rooms category=seating looks=012345 size=0.872,0.757,0.815 middle=0.000,0.000 kilos=27 made=upholstery sit=0.446
+stock bed_bunk_pine like=bed use=rooms category=beds looks=012345 size=1.371,1.680,2.062 middle=-0.146,0.000 kilos=90 made=wood sit=0.472
+stock bed_canopy_steel like=bed use=rooms category=beds looks=012345 size=1.854,2.065,2.188 middle=-0.001,-0.001 kilos=62 made=metal sit=0.534
+stock bed_floor_mattress like=bed use=rooms category=beds looks=012345 size=1.847,0.468,2.064 middle=0.124,-0.023 kilos=24 made=upholstery sit=0.178
+stock bed_kid_rail like=bed use=rooms category=beds looks=012345 size=1.009,0.814,1.874 middle=-0.018,0.000 kilos=38 made=wood sit=0.490
+stock bed_leather_curve like=bed use=rooms category=beds looks=012345 size=2.052,0.875,2.404 middle=0.093,0.011 kilos=98 made=upholstery sit=0.443
+stock bed_mahogany_fourposter like=bed use=rooms category=beds looks=012345 size=1.906,2.320,2.236 middle=0.000,0.000 kilos=120 made=wood sit=0.591
+stock bed_race_car like=bed use=rooms category=beds looks=012345 size=1.238,0.913,2.749 middle=0.000,0.070 kilos=60 made=wood sit=0.368
+stock bed_rattan_hoop like=bed use=rooms category=beds looks=012345 size=1.737,1.340,2.201 middle=-0.003,-0.007 kilos=55 made=wood sit=0.554
+stock bed_round_velvet like=bed use=rooms category=beds looks=012345 size=2.742,1.007,2.556 middle=0.000,-0.154 kilos=130 made=upholstery sit=0.535
+stock bed_velvet_wing like=bed use=rooms category=beds looks=012345 size=2.420,1.429,2.436 middle=0.030,0.035 kilos=105 made=upholstery sit=0.630
+stock bench_storage_tufted like=decor use=rooms category=seating looks=012345 size=1.300,0.505,0.464 middle=0.000,-0.001 kilos=20 made=upholstery sit=0.480
+stock bentwood_bistro_chair like=chair use=rooms category=seating looks=012345 size=0.434,0.928,0.547 middle=0.000,0.000 kilos=3.6 made=upholstery sit=0.457
+stock bolstered_gaming_chair like=chair use=rooms category=seating looks=012345 size=0.736,1.299,0.779 middle=0.000,0.000 kilos=21 made=upholstery sit=0.478
+stock buttoned_storage_ottoman like=decor use=rooms category=seating looks=012345 size=0.747,0.474,0.757 middle=0.000,0.000 kilos=12 made=upholstery sit=0.469
+stock camelback_scroll_sofa like=sofa use=rooms category=seating looks=012345 size=2.192,0.922,0.942 middle=0.000,0.000 kilos=58 made=upholstery sit=0.509
+stock cantilever_leather_chair like=chair use=rooms category=seating looks=012345 size=0.485,0.875,0.605 middle=0.000,0.000 kilos=7 made=upholstery sit=0.463
+stock canvas_camp_chair like=armchair use=rooms category=seating looks=012345 size=0.742,0.918,0.598 middle=0.000,0.000 kilos=3.4 made=upholstery sit=0.341
+stock canvas_director_chair like=chair use=rooms category=seating looks=012345 size=0.588,0.884,0.500 middle=0.000,0.000 kilos=5 made=upholstery sit=0.435
+stock carved_gilt_armchair like=armchair use=rooms category=seating looks=012345 size=0.737,1.182,0.699 middle=0.000,0.000 kilos=17 made=upholstery sit=0.505
+stock cast_iron_park_bench like=decor use=rooms category=seating looks=012345 size=1.550,0.858,0.738 middle=0.000,0.000 kilos=46 made=upholstery sit=0.463
+stock cedar_adirondack_chair like=armchair use=rooms category=seating looks=012345 size=0.766,1.015,1.012 middle=0.000,0.000 kilos=16 made=upholstery sit=0.264
+stock chair_kid_ash like=chair use=rooms category=seating looks=012345 size=0.330,0.578,0.348 middle=0.000,-0.014 kilos=3 made=wood sit=0.320
+stock channel_back_bar_stool like=bar_stool use=rooms category=seating looks=012345 size=0.504,0.987,0.494 middle=0.000,0.000 kilos=8 made=upholstery sit=0.801
+stock chest_blanket_painted like=cabinet use=rooms category=storage looks=012345 size=1.186,0.517,0.557 middle=0.000,0.010 kilos=26 made=wood sit=0.520
+stock chest_campaign_teak like=dresser use=rooms category=storage looks=012345 size=0.957,1.119,0.473 middle=0.000,0.001 kilos=42 made=wood top=1.119
+stock chesterfield_sofa like=sofa use=rooms category=seating looks=012345 size=2.234,0.769,0.989 middle=0.000,0.000 kilos=78 made=upholstery sit=0.480
+stock chrome_cradle_leather_sofa like=sofa use=rooms category=seating looks=012345 size=2.021,0.869,0.858 middle=0.000,0.000 kilos=58 made=upholstery sit=0.466
+stock classroom_ply_chair like=chair use=rooms category=seating looks=012345 size=0.441,0.813,0.519 middle=0.000,0.000 kilos=5.2 made=upholstery sit=0.442
+stock crescent_boucle_sofa like=sofa use=rooms category=seating looks=012345 size=2.708,0.855,1.223 middle=0.000,0.000 kilos=68 made=upholstery sit=0.454
+stock curved_velvet_tuxedo_sofa like=sofa use=rooms category=seating looks=012345 size=2.466,0.875,1.086 middle=0.000,0.000 kilos=66 made=upholstery sit=0.481
+stock desk_hotel_minibar like=desk use=rooms category=tables looks=012345 size=1.420,0.853,0.596 middle=0.000,0.008 kilos=55 made=wood top=0.775
+stock desk_kid_paper like=desk use=rooms category=tables looks=012345 size=0.920,0.736,0.540 middle=0.000,0.000 kilos=16 made=wood top=0.572
+stock diner_counter_stool like=bar_stool use=rooms category=seating looks=012345 size=0.410,0.748,0.410 middle=0.000,0.000 kilos=13 made=upholstery sit=0.750
+stock dresser_bombe_french like=dresser use=rooms category=storage looks=012345 size=1.209,0.880,0.623 middle=0.000,0.023 kilos=58 made=wood top=0.880
+stock dresser_flatpack_worn like=dresser use=rooms category=storage looks=012345 size=0.810,0.980,0.507 middle=-0.002,0.011 kilos=34 made=wood top=0.980
+stock dresser_lacquer_wave like=dresser use=rooms category=storage looks=012345 size=1.312,0.860,0.489 middle=0.000,-0.005 kilos=52 made=wood top=0.860
+stock dresser_tallboy_teak like=dresser use=rooms category=storage looks=012345 size=0.862,1.240,0.458 middle=0.000,0.001 kilos=44 made=wood top=1.240
+stock dresser_walnut_six like=dresser use=rooms category=storage looks=012345 size=1.520,1.540,0.514 middle=0.000,0.017 kilos=62 made=wood top=0.820
+stock enamel_barber_chair like=armchair use=rooms category=seating looks=012345 size=0.719,1.218,1.038 middle=0.000,0.000 kilos=88 made=upholstery sit=0.567
+stock fainting_chaise_longue like=sofa use=rooms category=seating looks=012345 size=2.021,0.905,0.786 middle=0.000,0.000 kilos=34 made=upholstery sit=0.513
+stock fan_back_rattan_armchair like=armchair use=rooms category=seating looks=012345 size=0.788,1.151,0.768 middle=0.000,0.000 kilos=7.5 made=upholstery sit=0.498
+stock feather_sectional like=sofa use=rooms category=seating looks=012345 size=3.193,0.925,1.771 middle=0.000,0.000 kilos=112 made=upholstery sit=0.482
+stock garage_truck_bench like=decor use=rooms category=seating looks=012345 size=1.400,0.883,0.718 middle=0.000,0.000 kilos=38 made=upholstery sit=0.450
+stock headboard_hotel_wall like=decor use=rooms category=beds looks=012345 size=3.100,1.240,0.361 middle=0.000,0.181 kilos=60 made=wood
+stock hooded_egg_chair like=armchair use=rooms category=seating looks=012345 size=0.880,1.189,0.830 middle=0.000,0.000 kilos=24 made=upholstery sit=0.499
+stock ladderback_rush_chair like=chair use=rooms category=seating looks=012345 size=0.564,1.096,0.580 middle=0.000,0.000 kilos=4.6 made=upholstery sit=0.445
+stock loop_sling_armchair like=armchair use=rooms category=seating looks=012345 size=0.742,0.846,0.833 middle=0.000,0.000 kilos=17 made=upholstery sit=0.474
+stock low_platform_sofa like=sofa use=rooms category=seating looks=012345 size=2.550,0.789,0.916 middle=0.000,0.000 kilos=46 made=upholstery sit=0.376
+stock mirror_arch_leaning like=decor use=rooms category=decor looks=012345 size=0.839,1.854,0.579 middle=0.000,-0.120 kilos=19 made=glass
+stock mirror_cheval_oval like=decor use=rooms category=decor looks=012345 size=0.768,1.686,0.560 middle=0.000,0.000 kilos=15 made=glass
+stock mirror_wall_sunburst like=decor use=rooms category=decor looks=012345 size=0.921,0.933,0.041 middle=0.002,0.019 kilos=6 made=glass
+stock modular_corduroy_pit like=sofa use=rooms category=seating looks=012345 size=2.650,0.856,1.795 middle=0.000,0.000 kilos=140 made=upholstery sit=0.430
+stock motel_clamshell_chair like=armchair use=rooms category=seating looks=012345 size=0.745,0.891,0.658 middle=0.000,0.000 kilos=9 made=upholstery sit=0.373
+stock moulded_shell_chair like=chair use=rooms category=seating looks=012345 size=0.564,0.780,0.526 middle=0.000,0.000 kilos=5.1 made=upholstery sit=0.431
+stock nailhead_wingback_chair like=armchair use=rooms category=seating looks=012345 size=0.816,1.138,0.861 middle=0.000,0.000 kilos=31 made=upholstery sit=0.472
+stock nightstand_crate_stack like=nightstand use=rooms category=storage looks=012345 size=0.514,0.672,0.381 middle=0.000,-0.004 kilos=9 made=wood top=0.605
+stock nightstand_farmhouse_cream like=nightstand use=rooms category=storage looks=012345 size=0.512,0.661,0.435 middle=0.000,0.000 kilos=14 made=wood top=0.661
+stock nightstand_fluted_drum like=nightstand use=rooms category=storage looks=012345 size=0.502,0.516,0.502 middle=0.000,0.000 kilos=18 made=wood top=0.516
+stock nightstand_locker_steel like=nightstand use=rooms category=storage looks=012345 size=0.425,0.620,0.426 middle=0.000,0.013 kilos=15 made=metal top=0.620
+stock nightstand_motel_laminate like=nightstand use=rooms category=storage looks=012345 size=0.546,0.561,0.445 middle=0.000,0.011 kilos=13 made=wood top=0.561
+stock nightstand_walnut_waterfall like=nightstand use=rooms category=storage looks=012345 size=0.500,0.560,0.432 middle=0.000,0.016 kilos=16 made=wood top=0.560
+stock oak_church_pew like=decor use=rooms category=seating looks=012345 size=1.803,1.007,0.551 middle=0.000,0.000 kilos=54 made=upholstery sit=0.452
+stock oil_drum_tub_chair like=armchair use=rooms category=seating looks=012345 size=0.604,0.823,0.604 middle=0.000,0.000 kilos=17 made=upholstery sit=0.480
+stock paddle_arm_lounge_chair like=armchair use=rooms category=seating looks=012345 size=0.798,0.917,0.924 middle=0.000,0.000 kilos=14 made=upholstery sit=0.475
+stock porch_rocking_chair like=armchair use=rooms category=seating looks=012345 size=0.670,1.148,0.965 middle=0.000,0.000 kilos=9 made=upholstery sit=0.438
+stock pull_out_sleeper_sofa like=sofa use=rooms category=seating looks=012345 size=2.246,0.911,0.982 middle=0.000,0.000 kilos=88 made=upholstery sit=0.490
+stock rack_luggage_strap like=decor use=rooms category=storage looks=012345 size=0.640,0.519,0.466 middle=0.000,0.000 kilos=3 made=wood
+stock rail_clothes_pipe like=cabinet use=rooms category=storage looks=012345 size=1.300,1.652,0.566 middle=-0.000,-0.001 kilos=22 made=metal
+stock rec_room_plaid_couch like=sofa use=rooms category=seating looks=012345 size=2.092,0.896,0.939 middle=0.000,0.000 kilos=52 made=upholstery sit=0.448
+stock saddlebag_leather_sofa like=sofa use=rooms category=seating looks=012345 size=2.260,0.774,0.987 middle=0.000,0.000 kilos=62 made=upholstery sit=0.445
+stock salvaged_coupe_seat like=armchair use=rooms category=seating looks=012345 size=0.599,0.975,0.742 middle=0.000,0.000 kilos=26 made=upholstery sit=0.444
+stock scallop_velvet_loveseat like=sofa use=rooms category=seating looks=012345 size=1.631,0.904,0.937 middle=0.000,0.000 kilos=39 made=upholstery sit=0.454
+stock slatted_pine_futon like=sofa use=rooms category=seating looks=012345 size=2.076,1.008,0.940 middle=0.000,0.000 kilos=48 made=upholstery sit=0.549
+stock slatted_terrace_chair like=chair use=rooms category=seating looks=012345 size=0.408,0.843,0.484 middle=0.000,0.000 kilos=5.1 made=upholstery sit=0.459
+stock slumped_bean_bag like=armchair use=rooms category=seating looks=012345 size=1.010,0.722,0.930 middle=0.000,0.000 kilos=5 made=upholstery sit=0.266
+stock stacking_garden_chair like=chair use=rooms category=seating looks=012345 size=0.598,0.850,0.648 middle=0.000,0.000 kilos=2.4 made=upholstery sit=0.417
+stock steel_cradle_daybed like=sofa use=rooms category=seating looks=012345 size=0.770,0.717,1.919 middle=0.000,0.000 kilos=41 made=upholstery sit=0.430
+stock steel_folding_chair like=chair use=rooms category=seating looks=012345 size=0.468,0.819,0.526 middle=0.000,0.000 kilos=4.8 made=upholstery sit=0.448
+stock stool_velvet_drum like=decor use=rooms category=seating looks=012345 size=0.446,0.456,0.446 middle=-0.000,0.000 kilos=9 made=upholstery sit=0.460
+stock suitcase_ribbed like=decor use=rooms category=decor looks=012345 size=0.629,0.221,0.428 middle=0.014,0.013 kilos=4 made=plastic
+stock thrift_store_couch like=sofa use=rooms category=seating looks=012345 size=2.251,0.911,0.962 middle=0.000,0.000 kilos=55 made=upholstery sit=0.461
+stock tip_up_cinema_row like=decor use=rooms category=seating looks=012345 size=1.738,0.912,0.642 middle=0.000,0.000 kilos=62 made=upholstery sit=0.490
+stock tire_stack_stool like=bar_stool use=rooms category=seating looks=012345 size=0.604,0.505,0.602 middle=0.000,0.000 kilos=24 made=upholstery sit=0.491
+stock toychest_shapes like=cabinet use=rooms category=storage looks=012345 size=0.912,0.520,0.478 middle=0.000,-0.004 kilos=18 made=wood sit=0.520
+stock tractor_seat_stool like=bar_stool use=rooms category=garage looks=012345 size=0.450,0.716,0.412 middle=0.000,0.000 kilos=9 made=metal sit=0.643
+stock vanity_bulb_glam like=dresser use=rooms category=storage looks=012345 size=1.200,1.520,0.502 middle=0.000,0.006 kilos=48 made=wood top=0.760
+stock vanity_deco_moon like=dresser use=rooms category=storage looks=012345 size=1.324,1.542,0.484 middle=0.000,0.000 kilos=52 made=wood top=0.646
+stock wardrobe_canvas_zip like=cabinet use=rooms category=storage looks=012345 size=1.038,1.665,0.557 middle=-0.000,0.040 kilos=8 made=metal
+stock wardrobe_mirror_white like=cabinet use=rooms category=storage looks=012345 size=1.588,2.143,0.636 middle=0.000,0.004 kilos=95 made=wood
+stock worn_leather_recliner like=armchair use=rooms category=seating looks=012345 size=0.975,1.043,0.974 middle=0.000,0.000 kilos=41 made=upholstery sit=0.467

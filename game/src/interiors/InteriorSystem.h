@@ -26,6 +26,7 @@
 #include <string>
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox {
@@ -85,6 +86,10 @@ public:
     const std::vector<Fitting>& furniture() const { return m_furniture; }
     // Each one's frame (its yaw, or however it was left after being knocked about; I10a).
     const std::vector<glm::mat3>& furnitureBasis() const { return m_furnitureBasis; }
+    // A hand-built piece's moving parts (furniture()[i], furniture/FurnitureCatalog.h): how far open each is,
+    // `rest` until someone has worked one. Kept by the piece's key, so a drawer left open stays open.
+    const std::vector<float>* pieceOpen(size_t i, const std::vector<float>& rest) const;
+    void setPieceOpen(size_t i, std::vector<float> open);
     // The fixture kit's parts (kitchens, baths, laundry, lights; I3), world placed.
     struct KitInstance {
         Kit kit;
@@ -233,6 +238,7 @@ private:
     std::vector<DoorLeaf> m_doors;
     std::vector<Fitting> m_furniture;
     std::vector<uint64_t> m_furnitureKeys;
+    std::unordered_map<uint64_t, std::vector<float>> m_pieceOpen;
     std::vector<glm::mat3> m_furnitureBasis;
     std::vector<KitInstance> m_fixtures;
     std::set<uint64_t> m_brokenPieces;
