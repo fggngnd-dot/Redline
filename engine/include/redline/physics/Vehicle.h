@@ -53,6 +53,7 @@ struct VehicleSettings {
     float frontTrack = 1.58f, rearTrack = 1.58f; // centre of left tyre to centre of right tyre
     float wheelRadius = 0.33f;
     float wheelWidth = 0.22f;
+    float rearWheelRadius = 0.0f, rearWheelWidth = 0.0f; // staggered rear wheels; 0 = the same as the front
     float wheelMass = 20.0f;              // kg per wheel and tyre (a truck's dual pair: ~200)
     float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down
@@ -96,6 +97,7 @@ struct VehicleSettings {
     // the back; the nose rides on a tractor's fifth wheel (physics/Coupling.h),
     // and its air brakes follow the tractor's pedal (Vehicle::tow).
     bool trailer = false;
+    bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
 
     // Tyres: grip (friction coefficient) against slip, as points of a curve.
     // Longitudinal: x = slip ratio (0 rolling .. 1 locked or spinning);
@@ -104,6 +106,10 @@ struct VehicleSettings {
     std::vector<glm::vec2> longitudinalGrip, lateralGrip;
     static std::vector<glm::vec2> defaultLongitudinalGrip();
     static std::vector<glm::vec2> defaultLateralGrip();
+    // Pacejka's Magic Formula, y = D sin(C atan(Bx - E(Bx - atan Bx))), sampled into a curve
+    // from 0 to xMax (dense near the peak, where it bends): B stiffness, C shape, D peak grip,
+    // E how it falls off past the peak.
+    static std::vector<glm::vec2> magicFormula(float B, float C, float D, float E, float xMax, int samples = 40);
 };
 
 // Crash damage that reaches the drivetrain and steering (game/src/vehicles/softbody).
@@ -180,6 +186,7 @@ struct VehicleState {
     float rpm = 0.0f;
     int gear = 0;              // -1 reverse, 0 neutral, 1.. forward gears
     float throttle = 0.0f;     // what the engine is actually being asked for (0..1)
+    float engineTorque = 0.0f; // Nm the engine makes at the crank now (its block feels the same twist back)
     bool braking = false;
     bool reversing = false;
     int wheelsOnGround = 0;
@@ -316,6 +323,12 @@ private:
     float m_baseTorque = 0.0f;
     float m_peakLongitudinal = 1.15f; // top of the longitudinal tyre curve (anti-lock brakes hold the tyre there)
     float m_clutch = 12.0f; // the clutch when engaged, wear and damage included (let go while braking at idle)
+    float m_peakLongSlip = 0.1f;      // the slip ratio at that peak
+    float m_peakLateral = 1.14f;      // top of the lateral curve, and the slip angle (degrees) it's at
+    float m_peakLatSlip = 6.0f;
+    float m_upshiftWait = 0.0f;
+    std::array<float, 4> m_driveFriction{}; // tyre grip at the slip the engine turned each wheel to this step
+    std::array<float, 4> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up

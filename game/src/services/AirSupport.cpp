@@ -183,7 +183,10 @@ void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const
         }
         // Already following them, or working out whether that's them.
         // (The gunship's crew is on Air One's frequency: when Air One has them, so do they.)
-        const bool following = time - a.lastSaw < 2.5f || (a.army && m_air.eyesOn);
+        // A car they've been following and lost for a moment (under a bridge, behind a tower) is
+        // the same car when it comes out: the crew knows its colour and roof, so it's picked up at
+        // once, not identified from scratch. Someone on foot blends back in sooner.
+        const bool following = time - a.lastSaw < (player.car ? 15.0f : 2.5f) || (a.army && m_air.eyesOn);
         const bool lit = glm::length(me - xz(a.lightAim)) < AirUnit::kLightRadius;
         const float vis = player.car ? 1.0f : std::clamp(player.visibility, 0.2f, 1.2f);
         // Outside the beam: headlights give a car away, one running dark is as hard as someone on foot.

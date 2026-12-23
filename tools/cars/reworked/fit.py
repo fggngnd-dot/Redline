@@ -103,9 +103,10 @@ def measure(key, info, pieces, near, shift):
     hinges["steering"] = dict(pivot=[float(v) for v in at["steering_wheel"]], axis=[float(v) for v in column], openDegrees=170.0)
     wheel = near["wheel_front"].arrays()[0]; rear = near["wheel_rear"].arrays()[0]
     radius = lambda Q: float(np.hypot(Q[:, 1], Q[:, 2]).max())
+    tread = lambda Q: float(np.ptp(Q[np.hypot(Q[:, 1], Q[:, 2]) > .9 * radius(Q)][:, 0]))
     sw = at["steering_wheel"]
     f = dict(key=key, length=L, width=W, roofHeight=H, frontOverhang=front(fz), wheelbase=fz - rz, wheelRadius=radius(wheel), rearWheelRadius=radius(rear),
-             tyreWidth=float(np.ptp(wheel[np.hypot(wheel[:, 1], wheel[:, 2]) > .9 * radius(wheel)][:, 0])),
+             tyreWidth=tread(wheel), rearTyreWidth=tread(rear) if tread(rear) < 1.6 * tread(wheel) else 0.0,  # (0: a truck's twin tyres)
              frontTrack=2 * abs(float(at["wheel_FL"][0])), rearTrack=2 * abs(float(at["wheel_RL"][0])),
              clearance=max(.08, low(rz + .5, fz - .5)), bumperFront=low(L / 2 - .12, L / 2), bumperRear=low(-L / 2, -L / 2 + .12),
              beltFront=belt, beltRear=belt + .02, noseHeight=top(L / 2 - .12), cowlHeight=top(ws), deckHeight=top(max(bb - .08, -L / 2 + .15)), tailHeight=max(top(-L / 2 + .12), .5 * top(max(bb - .08, -L / 2 + .15))),
@@ -172,7 +173,7 @@ def v3(v):
     return "{" + ", ".join(fl(x) for x in v) + "}"
 
 
-SIZES = ("length", "width", "roofHeight", "frontOverhang", "wheelbase", "wheelRadius", "rearWheelRadius", "tyreWidth", "frontTrack", "rearTrack", "clearance", "bumperFront", "bumperRear",
+SIZES = ("length", "width", "roofHeight", "frontOverhang", "wheelbase", "wheelRadius", "rearWheelRadius", "tyreWidth", "rearTyreWidth", "frontTrack", "rearTrack", "clearance", "bumperFront", "bumperRear",
          "beltFront", "beltRear", "noseHeight", "cowlHeight", "deckHeight", "tailHeight", "windshieldBase", "roofFront", "roofBack", "backlightBase", "tumblehome")
 
 

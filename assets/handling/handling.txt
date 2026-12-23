@@ -5,6 +5,10 @@
 #
 # Tyres: grip against slip. longitudinal = slip ratio : grip (0 rolling, 1 locked or spinning);
 # lateral = slip angle in degrees : grip. Grip peaks at a little slip, then falls off as it slides.
+# Or as Pacejka's Magic Formula, y = D sin(C atan(Bx - E(Bx - atan Bx))): longitudinal_pacejka /
+# lateral_pacejka = B C D E (B stiffness, C shape, D peak grip, E fall-off past the peak).
+# Grip is shared between braking/driving and cornering (the friction ellipse), and falls a
+# little per newton as a tyre is loaded (weight transfer costs grip).
 # Units: mass kg, torque Nm (brakes per wheel), springs as a bounce frequency (Hz), damping 0..1
 # of critical, anti_roll N/m (the front bar; rear_anti_roll_share = the rear bar as a share of it),
 # frontal_area m2. drive = front, rear or all.
@@ -12,17 +16,25 @@
 # cabin_strength (how well the cabin keeps its shape around the driver) multiply the built-in
 # structure: 1 = as built, 2 = twice as stiff. They apply to cars that haven't crashed yet.
 
+[tyre mud]
+longitudinal_pacejka = 8.652 1.312 0.9921 -1.969
+lateral_pacejka = 0.1226 1.492 0.9651 -0.9245
+
+[tyre semi]
+longitudinal_pacejka = 12.71 1.415 0.8661 -0.5442
+lateral_pacejka = 0.1709 1.512 0.846 -0.7487
+
 [tyre performance]
-longitudinal = 0:0  0.07:1.25  0.2:1.08  1:0.92
-lateral = 0:0  4.5:1.22  10:1.06  25:0.82  90:0.72
+longitudinal_pacejka = 13.47 1.496 1.265 -2.384
+lateral_pacejka = 0.1944 1.626 1.236 -1.936
 
 [tyre street]
-longitudinal = 0:0  0.08:1.15  0.25:1.05  1:0.95
-lateral = 0:0  5:1.12  12:1  30:0.82  90:0.75
+longitudinal_pacejka = 13.67 1.417 1.168 -1.55
+lateral_pacejka = 0.1919 1.569 1.138 -1.402
 
 [tyre truck]
-longitudinal = 0:0  0.1:1.05  0.3:1  1:0.93
-lateral = 0:0  6.5:1.02  15:0.97  35:0.84  90:0.78
+longitudinal_pacejka = 10.49 1.36 1.076 -2.038
+lateral_pacejka = 0.1663 1.499 1.041 -0.8357
 
 [car Hoshida Serene]
 tyre = street

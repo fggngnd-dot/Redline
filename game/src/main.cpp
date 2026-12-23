@@ -444,7 +444,7 @@ bool writeRadioDemo(const std::string& path)
 //   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
-//   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
+//   --occupied-car M|time           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1)
 //   --car-dirt F               ... that dirty (0 just washed .. 1 filthy); the --drive car, too
 //   --car-age N                ... that worn (0 showroom .. 3 rust bucket); the --drive car, too
@@ -2122,7 +2122,7 @@ int run(int argc, char** argv, bool timeTravel)
         // Every everyday car's measurements for the Blender car builder (tools/cars/build_car.py).
         int n = 0;
         for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
-            if (d.livery != sandbox::Livery::None || d.oneOff)
+            if (d.livery != sandbox::Livery::None || d.oneOff || d.hidden)
                 continue;
             const std::string path = opt.exportCarDesigns + "/" + sandbox::carSlug(d) + ".json";
             std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -8872,6 +8872,11 @@ int run(int argc, char** argv, bool timeTravel)
                 if (wheels && (*wheels)[size_t(i)].detached)
                     continue; // torn off in a crash: it's lying in the road
                 const bool left = (i % 2) == 0;
+                // Staggered wheels: the rear tyre drawn at its own size (the mesh is the front one).
+                const bool rearAxle = i >= 2;
+                const float sizeR = rearAxle && md.physics.rearWheelRadius > 0.0f ? md.physics.rearWheelRadius / md.physics.wheelRadius : 1.0f;
+                const float sizeW = rearAxle && md.physics.rearWheelWidth > 0.0f ? md.physics.rearWheelWidth / md.physics.wheelWidth : 1.0f;
+                const glm::mat3 wheelSize(glm::scale(glm::mat4(1.0f), glm::vec3(sizeW, sizeR, sizeR)));
                 glm::vec3 wp;
                 glm::quat steering;
                 float spin = 0.0f;
@@ -8884,7 +8889,7 @@ int run(int argc, char** argv, bool timeTravel)
                 } else {
                     const bool front = i < 2;
                     const float track = front ? md.physics.frontTrack : md.physics.rearTrack;
-                    const glm::vec3 local{(left ? 0.5f : -0.5f) * track, md.physics.wheelRadius,
+                    const glm::vec3 local{(left ? 0.5f : -0.5f) * track, md.physics.wheelRadius * sizeR,
                                           md.physics.axleCenter + (front ? 0.5f : -0.5f) * md.physics.wheelbase};
                     wp = pos + rot * local;
                     steering = rot;
@@ -8904,8 +8909,7 @@ int run(int argc, char** argv, bool timeTravel)
                     wheelMesh = full.wheel[own] ? full.wheel[own] : wheelMesh;
                     brakeMesh = full.brake[own] ? full.brake[own] : brakeMesh;
                 }
-                if (axle && md.rearWheelRadius > 0.0f)
-                    wp += rot * glm::vec3(0.0f, md.rearWheelRadius - md.physics.wheelRadius, 0.0f);
+                const glm::mat3 ownSize = axle && cm.wheelRear ? glm::mat3(1.0f) : wheelSize; // (a back wheel of its own is modelled at its size)
                 // Semis (vehicle V2): a tractor's rear physics axle stands for its tandem (drawn as
                 // two axles), and the drive and trailer axles run twin tyres (duals).
                 const bool driveOrTrailer = md.trailer || (md.tractor && i >= 2);
@@ -8932,10 +8936,10 @@ int run(int argc, char** argv, bool timeTravel)
                                   (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
                 const bool bare = tyre.condition == TyreCondition::Rim;
                 if ((down || bare) && cm.wheelRim) {
-                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
+                    instances.push_back({(wheelNear ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ) * wheelSize, wp, wheelParams});
                     if (down && cm.tyreFlat) {
                         // The shredding tyre thins as its rubber goes.
-                        glm::mat3 r = glm::mat3_cast(steering * flip);
+                        glm::mat3 r = glm::mat3_cast(steering * flip) * wheelSize;
                         if (tyre.condition == TyreCondition::Shredding) {
                             const float k = 1.0f - 0.35f * std::clamp(tyre.wear, 0.0f, 1.0f);
                             r = r * glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, k)));
@@ -8943,7 +8947,7 @@ int run(int argc, char** argv, bool timeTravel)
                         instances.push_back({(wheelNear ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp, wheelParams});
                     }
                 } else {
-                    instances.push_back({wheelMesh, glm::mat3_cast(steering * flip * spinQ), wp, wheelParams});
+                    instances.push_back({wheelMesh, glm::mat3_cast(steering * flip * spinQ) * ownSize, wp, wheelParams});
                     if (wheelNear) {
                         // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
                         // wheel (same outline) casts it, in every cascade.
@@ -8952,7 +8956,7 @@ int run(int argc, char** argv, bool timeTravel)
                     }
                 }
                 if (wheelNear && sp == 0 && brakeMesh)
-                    instances.push_back({brakeMesh, glm::mat3_cast(steering * flip), wp});
+                    instances.push_back({brakeMesh, glm::mat3_cast(steering * flip) * ownSize, wp});
                 }
             }
         };

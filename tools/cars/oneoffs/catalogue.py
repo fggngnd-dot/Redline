@@ -55,7 +55,7 @@ def entry(i, S, paint, metal, J):
         d.make = "{S["maker"]}"; d.model = "{S["name"]}"; d.slug = "{S["game"]}"; d.year = {S["year"]}; d.oneOff = true;
         d.style = BodyStyle::{m[19]}; d.twoDoors = {str(nd < 2).lower()}; d.convertible = false; d.bed = {str(i == "stockyard-bull").lower()};
         d.length = {fl(L)}; d.width = {fl(W)}; d.roofHeight = {fl(S["H"])}; d.frontOverhang = {fl(S["foh"])}; d.wheelbase = {fl(S["wb"])};
-        d.wheelRadius = {fl(S["R"])}; d.tyreWidth = {fl(S["tw"])}; d.rimRadius = {fl(S["rim"])}; d.frontTrack = {fl(S["trf"])}; d.rearTrack = {fl(S["trr"])}; d.rearWheelRadius = {fl(S.get("Rr", S["R"]))};
+        d.wheelRadius = {fl(S["R"])}; d.tyreWidth = {fl(S["tw"])}; d.rimRadius = {fl(S["rim"])}; d.frontTrack = {fl(S["trf"])}; d.rearTrack = {fl(S["trr"])}; d.rearWheelRadius = {fl(S.get("Rr", S["R"]))}; d.rearTyreWidth = {fl(S.get("twr", S["tw"]))};
         d.clearance = {fl(S["clr"])}; d.bumperFront = {fl(y(c.yb, .10))}; d.bumperRear = {fl(y(c.yb, L - .10))}; d.beltFront = {fl(min(y(c.ys, f0), y(c.yc, f0)))}; d.beltRear = {fl(min(y(c.ys, r0), y(c.yc, r0)))};
         d.noseHeight = {fl(y(c.yc, .12))}; d.cowlHeight = {fl(y(c.yc, f0))}; d.deckHeight = {fl(y(c.yc, r0))}; d.tailHeight = {fl(y(c.yc, L - .12))};
         d.windshieldBase = {fl(f0)}; d.roofFront = {fl(f1)}; d.roofBack = {fl(max(r1, f1 + .30))}; d.backlightBase = {fl(max(r0, r1 + .05))}; d.tumblehome = {fl(min(.95, g["hw"][1] / g["hw"][0]))};

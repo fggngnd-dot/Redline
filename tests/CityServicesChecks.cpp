@@ -558,14 +558,20 @@ int main()
             const int thumps = g_audio->potholeThumps();
             SimInput in;
             in.drive.throttle = 0.45f;
+            // Watched every step: the jolt is over in a few tenths of a second, and run() only
+            // asks its done() twice a second.
             float worst = 0.0f;
-            const float took = run(sim, 12.0f, [&] {
-                if (const Car* car = sim.playerCar()) {
-                    worst = std::max(worst, std::abs(car->vehicle->state().velocity.y));
-                    return glm::dot(glm::vec2(car->current.position.x, car->current.position.z) - h.at, g.drive) > 8.0f;
-                }
-                return true;
-            }, in);
+            const float from = sim.time();
+            for (int i = 0; i < 12 * 60; ++i) {
+                run(sim, 1.5f / 60.0f, {}, in); // one step
+                const Car* car = sim.playerCar();
+                if (!car)
+                    break;
+                worst = std::max(worst, std::abs(car->vehicle->state().velocity.y));
+                if (glm::dot(glm::vec2(car->current.position.x, car->current.position.z) - h.at, g.drive) > 8.0f)
+                    break;
+            }
+            const float took = sim.time() - from;
             check(sim.potholeHits() > hits, "a wheel dropped into it", took);
             check(g_audio->potholeThumps() > thumps, "with a thump through the car (recorded)", g_audio->potholeThumps() - thumps);
             // (A jolt, not a leap: one corner drops into the hole and the springs and the anti-roll

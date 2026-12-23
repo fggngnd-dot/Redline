@@ -1259,6 +1259,52 @@ std::vector<CarDesign> makeCatalogue()
             list.push_back(d);
         }
     }
+    // ---- The roster, part 2 (vehicle V5): appended so no model id moves ----
+    { // The F-1500 built for the dunes: a factory off-road pickup. Long-travel suspension lifts it
+      // ~15 cm, 35-inch mud-terrain tyres on a track 12 cm wider each side, black fender flares
+      // over them, a steel winch bumper, rock sliders, an LED bar over the windscreen and a sport
+      // bar in the bed. Measurements from the class (about 5.9 x 2.2 x 2.0 m, ~2,600 kg, a
+      // twin-turbo V6 at ~610 Nm, ten-speed, four-wheel drive).
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.slug == "fraud-f-1500")
+                d = e;
+        d.model = d.model + " Ridgeback";
+        d.slug = "fraud-f-1500-ridgeback"; // its id for good (asset folder, saves), whatever it is called
+        const float lift = 0.15f;
+        d.width = 2.20f;
+        d.wheelRadius = 0.445f; d.rimRadius = 0.215f; d.tyreWidth = 0.315f; d.frontTrack = 1.86f; d.rearTrack = 1.86f;
+        d.clearance += lift; d.bumperFront += lift; d.bumperRear += lift;
+        d.beltFront += lift; d.beltRear += lift; d.noseHeight += lift; d.cowlHeight += lift;
+        d.deckHeight += lift; d.tailHeight += lift; d.roofHeight += lift;
+        d.mudTyres = true;
+        d.chromeTrim = false; // black-out trim
+        d.spokes = 6;
+        d.rimColor = {0.06f, 0.06f, 0.065f};
+        d.rimRoughness = 0.45f;
+        d.paints = {{0.08f, 0.09f, 0.10f}, {0.86f, 0.86f, 0.84f}, {0.55f, 0.36f, 0.08f}, {0.20f, 0.30f, 0.44f},
+                    {0.42f, 0.44f, 0.40f}, {0.56f, 0.07f, 0.05f}};
+        d.metallicShare = 0.35f;
+        d.physics.mass = 2620.0f;
+        d.physics.drive = DriveLayout::AllWheel;
+        d.physics.engineTorque = 700.0f;      // the twin-turbo V6's 610 Nm, through a low first gear
+        d.physics.redlineRpm = 6000.0f;
+        d.physics.shiftUpRpm = 5400.0f;
+        d.physics.finalDrive = 4.1f;
+        d.physics.centerOfMassHeight = 0.86f; // up on the lift: it rolls over sooner than the stock truck
+        d.physics.frontalArea = 3.6f;
+        d.physics.dragCoefficient = 0.50f;
+        d.physics.suspensionTravel = 0.42f;   // long-travel: droops a wheel into every hole
+        d.physics.frontSpringHz = 1.05f;
+        d.physics.rearSpringHz = 1.2f;
+        d.physics.antiRollStiffness = 16000.0f;
+        d.physics.frontGrip = 0.92f;          // big blocks squirm on tarmac
+        d.physics.rearGrip = 0.9f;
+        d.physics.brakeTorque = 3400.0f;
+        d.sound = EngineSound::V6;
+        d.cylinders = 6;
+        list.push_back(d);
+    }
     CarDesign supercar; // the time car starts from it, as it's drawn here
     for (const CarDesign& e : list)
         if (e.scissorDoors)
@@ -1294,14 +1340,18 @@ std::vector<CarDesign> makeCatalogue()
         d.model = "One";
         d.slug = "aeon";
         d.length = 4.644f; d.width = 2.156f; d.frontOverhang = 0.837f; d.wheelbase = 2.76f;
-        d.wheelRadius = 0.364f; d.rimRadius = 0.29f; d.tyreWidth = 0.29f; d.frontTrack = 1.85f; d.rearTrack = 1.81f;
-        d.clearance = 0.066f; d.bumperFront = 0.10f; d.bumperRear = 0.20f;
-        d.beltFront = 0.70f; d.beltRear = 0.76f; d.noseHeight = 0.42f; d.cowlHeight = 0.70f;
-        d.deckHeight = 0.88f; d.tailHeight = 0.80f; d.roofHeight = 1.035f;
+        // Staggered wheels as on its model (700 x 265 mm front, 756 x 315 mm rear), tucked 42.5 mm a side
+        // under the fender lips, and the body 30 mm up on them (tools/cars/aeon/lower.py RIDE_LIFT):
+        // the concept's tracks and 66 mm left the tyres standing proud and hitting the arches on a bump.
+        d.wheelRadius = 0.35f; d.rimRadius = 0.279f; d.tyreWidth = 0.265f; d.frontTrack = 1.765f; d.rearTrack = 1.745f;
+        d.rearWheelRadius = 0.378f; d.rearTyreWidth = 0.315f;
+        d.clearance = 0.096f; d.bumperFront = 0.13f; d.bumperRear = 0.23f;
+        d.beltFront = 0.73f; d.beltRear = 0.79f; d.noseHeight = 0.45f; d.cowlHeight = 0.73f;
+        d.deckHeight = 0.91f; d.tailHeight = 0.83f; d.roofHeight = 1.065f;
         d.windshieldBase = 1.15f; d.roofFront = 2.05f; d.roofBack = 2.75f; d.backlightBase = 3.85f;
         d.paints = {{0.86f, 0.87f, 0.88f}};
         d.metallicShare = 0.0f;
-        d.driverHips = {0.365f, 0.262f, 0.07f};
+        d.driverHips = {0.365f, 0.292f, 0.07f};
         d.physics.mass = 1650.0f;             // the reactor weighs what a battery pack would
         d.physics.engineTorque = 950.0f;      // two motors, one on each axle
         d.physics.idleRpm = 0.0f;
@@ -1315,6 +1365,11 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.centerOfMassForward = -0.12f;
         d.physics.dragCoefficient = 0.28f;
         d.physics.frontalArea = 1.85f;
+        // Short, stiff travel: 35 mm of bump, what its wheel tubs clear at full lock (check_wheels.py aeon).
+        d.physics.suspensionTravel = 0.067f;
+        d.physics.frontSpringHz = 2.8f;
+        d.physics.rearSpringHz = 2.9f;
+        d.physics.maxSteerDegrees = 30.0f;
         d.sound = EngineSound::Electric;
         d.cylinders = 0;
         list.push_back(d);
@@ -1975,7 +2030,7 @@ void fixWinding(MeshData& m, size_t firstIndex)
 // split by circumferential grooves, cut across by lateral grooves and fine sipes. Each pattern
 // is built here as solid blocks (top, walls) over a groove floor, with the pitch lengths varied
 // the way tyre makers sequence them (so the tread doesn't hum at one note).
-enum class TreadPattern { Street, Performance, AllTerrain, Rib };
+enum class TreadPattern { Street, Performance, AllTerrain, Rib, MudTerrain };
 
 namespace {
 struct TreadRib {
@@ -2024,6 +2079,8 @@ TreadPattern treadFor(const CarDesign& d)
         return TreadPattern::Rib;
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
                                 d.livery == Livery::Mail;
+    if (d.mudTyres)
+        return TreadPattern::MudTerrain;
     if (d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe)
         return TreadPattern::Performance;
     if ((d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck)
@@ -2060,6 +2117,13 @@ void addTread(redline::MeshBuilder& mb, TreadPattern pattern, float R, float x0,
                 {-0.46f, -0.06f, 0.0090f, 0.50f, -0.30f, 0.0f, 1, -0.3f},
                 {0.06f, 0.46f, 0.0090f, 0.00f, 0.30f, 0.0f, 1, 0.3f},
                 {0.58f, 1.00f, 0.0110f, 0.50f, -0.18f, 0.0f, 1, -0.1f}};
+        break;
+    case TreadPattern::MudTerrain: // big staggered lugs with voids as wide as the blocks, stepped shoulder scoops
+        pitch = 0.072f;
+        ribs = {{-1.00f, -0.52f, 0.0300f, 0.00f, 0.25f, 0.0f, 0, 0.0f},
+                {-0.40f, -0.04f, 0.0260f, 0.50f, -0.55f, 0.0f, 0, 0.0f},
+                {0.04f, 0.40f, 0.0260f, 0.00f, 0.55f, 0.0f, 0, 0.0f},
+                {0.52f, 1.00f, 0.0300f, 0.50f, -0.25f, 0.0f, 0, 0.0f}};
         break;
     case TreadPattern::Rib: // highway truck tyre: straight ribs with sipes, no lateral grooves
         pitch = 0.028f;
@@ -2446,6 +2510,7 @@ void addSidewallLettering(redline::MeshBuilder& mb, const CarDesign& d, TreadPat
     switch (pattern) {
     case TreadPattern::Performance: maker = "GRIPLOCK"; line = "SUPERSTICK MAX"; break;
     case TreadPattern::AllTerrain: maker = "MUDSLINGER"; line = "ALL TERRAIN M+S"; break;
+    case TreadPattern::MudTerrain: maker = "MUDSLINGER"; line = "BOGHOG M/T  LT  3-PLY"; break;
     case TreadPattern::Rib: maker = "HAULWELL"; line = "LONGHAUL REGIONAL"; break;
     default: break;
     }
@@ -3420,14 +3485,14 @@ void addDoorHandles(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuil
 void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, const BodyDresser& dress,
                  uint32_t seed)
 {
-    static const glm::vec3 kTrims[] = {{0.040f, 0.040f, 0.044f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
+    static const glm::vec3 kTrims[] = {{0.052f, 0.052f, 0.056f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
     int pick = int(seed % 3u);
     if ((d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe) && (seed / 3u) % 3u == 0u)
         pick = 3;
     if (d.livery != Livery::None)
         pick = 0;
     const glm::vec3 trim = kTrims[pick];
-    const glm::vec3 dark{0.03f, 0.03f, 0.033f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.025f, 0.025f, 0.027f};
+    const glm::vec3 dark{0.045f, 0.045f, 0.048f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.04f, 0.04f, 0.042f};
 
     // Lining: a coarser copy of the body, 2.5 cm inside it, facing in, with holes where the glass is.
     const int seg[SegCount] = {3, 1, 3, 3, 5, 5};
@@ -3532,7 +3597,7 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
             const float a = 2.0f * kPi * float(k) / 12.0f;
             torus.push_back({0.016f * std::cos(a), 0.185f + 0.016f * std::sin(a)});
         }
-        revolve(wb, torus, 40, {0.03f, 0.03f, 0.032f}, Material::Plain, 0.0f);
+        revolve(wb, torus, 40, {0.045f, 0.045f, 0.048f}, Material::Plain, 0.0f);
         fixWinding(wb.data(), 0);
         // Spokes along the wheel's own plane (x = 0 in wheel space: the plane is y-z there).
         wb.box({-0.012f, -0.012f, -0.18f}, {0.012f, 0.012f, 0.18f}, {0.05f, 0.05f, 0.055f}, Material::Plain, false);
@@ -5096,7 +5161,8 @@ CarModelData buildCarModel(const CarDesign& d)
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
                                 d.livery == Livery::Coroner || d.livery == Livery::Mail || d.livery == Livery::IceCream ||
                                 d.livery == Livery::NewsVan;
-    out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
+    out.tyre = d.mudTyres ? "mud"
+               : d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
     // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.
@@ -5145,7 +5211,12 @@ CarModelData buildCarModel(const CarDesign& d)
             gm.indices = keep;
         }
         paintLivery(mb.data(), d);
+        const size_t cabinFrom = mb.data().vertices.size();
         addInterior(mb, d, b, fine, seed);
+        // The cabin's plain surfaces: uv.y = -1 keeps the shaders' road mud off them.
+        for (size_t i = cabinFrom; i < mb.data().vertices.size(); ++i)
+            if (int(mb.data().vertices[i].material + 0.5f) == int(redline::Material::Plain))
+                mb.data().vertices[i].uv.y = -1.0f;
         if (d.livery == Livery::SemiTractor)
             liftTractorDeck(mb.data(), d);
         addEmergencyKit(mb, d, out, false);
@@ -5218,6 +5289,8 @@ CarModelData buildCarModel(const CarDesign& d)
     ps.rearTrack = d.rearTrack;
     ps.wheelRadius = d.wheelRadius;
     ps.wheelWidth = d.tyreWidth;
+    ps.rearWheelRadius = d.rearWheelRadius;
+    ps.rearWheelWidth = d.rearTyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
     if (d.livery == Livery::SemiTractor) {
@@ -5307,6 +5380,15 @@ void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
 
 // --- Blender-built cars (tools/cars/build_car.py) ---
 
+int findCarModel(const std::string& makeAndModel)
+{
+    const auto& list = carCatalogue();
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].make + " " + list[i].model == makeAndModel)
+            return int(i);
+    return -1;
+}
+
 std::string carSlug(const CarDesign& d)
 {
     if (!d.slug.empty())
@@ -5344,6 +5426,12 @@ std::string carDesignJson(const CarDesign& d)
     o << "  \"frontAxleZ\": " << b.frontAxleZ() << ", \"rearAxleZ\": " << b.rearAxleZ() << ", \"archRadius\": " << b.archRadius() << ",\n";
     o << "  \"wheelRadius\": " << d.wheelRadius << ", \"tyreWidth\": " << d.tyreWidth << ", \"frontTrack\": " << d.frontTrack
       << ", \"rearTrack\": " << d.rearTrack << ",\n";
+    // How far the wheels move (tools/cars/check_wheels.py sweeps them through it).
+    o << "  \"suspensionTravel\": " << d.physics.suspensionTravel << ", \"frontSpringHz\": " << d.physics.frontSpringHz
+      << ", \"rearSpringHz\": " << d.physics.rearSpringHz << ", \"maxSteerDegrees\": " << d.physics.maxSteerDegrees << ",\n";
+    if (d.rearWheelRadius > 0.0f)
+        o << "  \"rearWheelRadius\": " << d.rearWheelRadius << ", \"rearTyreWidth\": "
+          << (d.rearTyreWidth > 0.0f ? d.rearTyreWidth : d.tyreWidth) << ",\n";
     o << "  \"clearance\": " << d.clearance << ", \"bumperFront\": " << d.bumperFront << ", \"bumperRear\": " << d.bumperRear
       << ", \"beltFront\": " << d.beltFront << ", \"beltRear\": " << d.beltRear << ",\n";
     o << "  \"noseHeight\": " << d.noseHeight << ", \"cowlHeight\": " << d.cowlHeight << ", \"deckHeight\": " << d.deckHeight

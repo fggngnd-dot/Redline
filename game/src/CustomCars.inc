@@ -260,6 +260,6 @@
         d.physics.mass = 1200.0f; d.physics.engineTorque = 570.0f; d.physics.idleRpm = 800.0f; d.physics.redlineRpm = 6600.0f; d.physics.shiftUpRpm = 6200.0f; d.physics.shiftDownRpm = 3000.0f;
         d.physics.finalDrive = 2.77f; d.physics.gearRatios = {2.22f, 1.43f, 1.19f, 1.0f}; d.physics.drive = DriveLayout::RearWheel; d.sound = EngineSound::V8; d.cylinders = 8;
         d.physics.centerOfMassHeight = 0.38f; d.physics.centerOfMassForward = -0.14f; d.physics.frontSpringHz = 1.9f; d.physics.rearSpringHz = 2.0f; d.physics.brakeTorque = 2700.0f;
-        d.physics.dragCoefficient = 0.35f; d.physics.frontalArea = 1.7f; d.physics.frontGrip = 0.97f; d.physics.rearGrip = 1.03f; d.physics.suspensionTravel = 0.1121f;
+        d.physics.dragCoefficient = 0.38f; d.physics.frontalArea = 1.7f; d.physics.frontGrip = 0.97f; d.physics.rearGrip = 1.03f; d.physics.suspensionTravel = 0.1121f;
         list.push_back(std::move(d));
     }

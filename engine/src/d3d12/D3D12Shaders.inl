@@ -2672,7 +2672,7 @@ LitOut LitPS(LitVSOut i)
     {
         int cb = int(max(drawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (i.mat == MAT_PLAIN && i.uv.y > -0.5 && cg > 0.0 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) {
+        if (i.mat == MAT_PLAIN && cg > 0.0 && i.uv.y > -0.5 && dot(albedo, float3(0.333, 0.333, 0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(i.local * 11.0) * 0.6 + valueNoise3(i.local * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = lerp(albedo, float3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -3183,9 +3183,11 @@ LitOut LitPS(LitVSOut i)
         color = lerp(color * 0.35, refl, saturate((Fp * 1.2 + 0.2) * reflScale));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
-            // Tinted car glass: the cabin shows through, darkened.
-            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
-            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+            // Tinted car glass: lets about 60% of the light through face-on, as real side glass
+            // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
+            // open door, shows through it darkened; it turns to a mirror toward grazing angles.
+            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.5, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
+            paneAlpha = clamp(0.36 + 0.62 * Fp, 0.0, 0.98);
         }
         reflectWeight = 0.0;
     }

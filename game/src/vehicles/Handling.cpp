@@ -18,25 +18,46 @@ namespace {
 
 struct Tyre {
     std::vector<glm::vec2> longitudinal, lateral;
+    // Set when the curve comes from Pacejka's Magic Formula (B C D E): written back that way.
+    glm::vec4 longMF{0.0f}, latMF{0.0f};
 };
 
-// The tyres every build knows (the file may change them or add more).
+Tyre magicTyre(const glm::vec4& lon, const glm::vec4& lat)
+{
+    Tyre t;
+    t.longMF = lon;
+    t.latMF = lat;
+    t.longitudinal = VehicleSettings::magicFormula(lon.x, lon.y, lon.z, lon.w, 1.0f);
+    t.lateral = VehicleSettings::magicFormula(lat.x, lat.y, lat.z, lat.w, 90.0f);
+    return t;
+}
+
+// The tyres every build knows (the file may change them or add more). Pacejka Magic Formula
+// coefficients (B stiffness, C shape, D peak grip, E fall-off), longitudinal against slip ratio,
+// lateral against slip angle in degrees.
 std::map<std::string, Tyre> builtInTyres()
 {
     std::map<std::string, Tyre> t;
-    t["street"] = {VehicleSettings::defaultLongitudinalGrip(), VehicleSettings::defaultLateralGrip()};
+    // All-season touring: peaks ~10% slip / ~6 degrees at about 1.15.
+    t["street"] = magicTyre({13.67f, 1.417f, 1.168f, -1.55f}, {0.1919f, 1.569f, 1.138f, -1.402f});
     // Low-profile performance tyres: more grip at the peak, a sharper fall-off past it.
-    t["performance"] = {{{0.0f, 0.0f}, {0.07f, 1.25f}, {0.2f, 1.08f}, {1.0f, 0.92f}},
-                        {{0.0f, 0.0f}, {4.5f, 1.22f}, {10.0f, 1.06f}, {25.0f, 0.82f}, {90.0f, 0.72f}}};
+    t["performance"] = magicTyre({13.47f, 1.496f, 1.265f, -2.384f}, {0.1944f, 1.626f, 1.236f, -1.936f});
     // Truck and SUV all-season tyres: tall sidewalls, a soft, forgiving peak.
-    t["truck"] = {{{0.0f, 0.0f}, {0.1f, 1.05f}, {0.3f, 1.0f}, {1.0f, 0.93f}},
-                  {{0.0f, 0.0f}, {6.5f, 1.02f}, {15.0f, 0.97f}, {35.0f, 0.84f}, {90.0f, 0.78f}}};
+    t["truck"] = magicTyre({10.49f, 1.36f, 1.076f, -2.038f}, {0.1663f, 1.499f, 1.041f, -0.8357f});
     // Heavy truck tyres (11R22.5 and the like): stiff, hard-wearing compounds with much less grip
-    // than a car's, about 0.8 at the peak on dry asphalt. That's why a rig slides or tips long
+    // than a car's, about 0.85 at the peak on dry asphalt. That's why a rig slides or tips long
     // before a car would.
-    t["semi"] = {{{0.0f, 0.0f}, {0.1f, 0.85f}, {0.3f, 0.8f}, {1.0f, 0.72f}},
-                 {{0.0f, 0.0f}, {6.0f, 0.82f}, {15.0f, 0.78f}, {35.0f, 0.68f}, {90.0f, 0.62f}}};
+    t["semi"] = magicTyre({12.71f, 1.415f, 0.8661f, -0.5442f}, {0.1709f, 1.512f, 0.846f, -0.7487f});
+    // Mud-terrain tyres (lifted off-roaders): big blocks squirm on tarmac, a late, low peak that
+    // hardly falls away.
+    t["mud"] = magicTyre({8.652f, 1.312f, 0.9921f, -1.969f}, {0.1226f, 1.492f, 0.9651f, -0.9245f});
     return t;
+}
+
+bool parseFour(const std::string& s, glm::vec4& out)
+{
+    std::istringstream in(s);
+    return bool(in >> out.x >> out.y >> out.z >> out.w) && out.z > 0.0f;
 }
 
 // Every number in a car section: its key, and where it lives in VehicleSettings.
@@ -212,12 +233,28 @@ bool applyHandling(const std::string& text, std::vector<CarModelData>& models, s
             const std::string key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
             if (tyre) {
                 std::vector<glm::vec2> c;
+                glm::vec4 mf;
+                if (key == "longitudinal_pacejka" || key == "lateral_pacejka") {
+                    if (!parseFour(value, mf)) {
+                        problem(lineNo, "a Magic Formula is four numbers: B C D E (D, the peak grip, above 0)");
+                    } else if (key == "longitudinal_pacejka") {
+                        tyre->longMF = mf;
+                        tyre->longitudinal = VehicleSettings::magicFormula(mf.x, mf.y, mf.z, mf.w, 1.0f);
+                        readAnything = true;
+                    } else {
+                        tyre->latMF = mf;
+                        tyre->lateral = VehicleSettings::magicFormula(mf.x, mf.y, mf.z, mf.w, 90.0f);
+                        readAnything = true;
+                    }
+                    continue;
+                }
                 if (key != "longitudinal" && key != "lateral")
-                    problem(lineNo, "a tyre has 'longitudinal' and 'lateral' curves, not '" + key + "'");
+                    problem(lineNo, "a tyre has 'longitudinal' and 'lateral' curves (or '_pacejka' B C D E), not '" + key + "'");
                 else if (!parseCurve(value, c))
                     problem(lineNo, "bad curve (slip:grip pairs, slip growing, at least two)");
                 else {
                     (key == "longitudinal" ? tyre->longitudinal : tyre->lateral) = c;
+                    (key == "longitudinal" ? tyre->longMF : tyre->latMF) = glm::vec4(0.0f);
                     readAnything = true;
                 }
                 continue;
@@ -296,6 +333,10 @@ std::string writeHandling(const std::vector<CarModelData>& models)
         "#\n"
         "# Tyres: grip against slip. longitudinal = slip ratio : grip (0 rolling, 1 locked or spinning);\n"
         "# lateral = slip angle in degrees : grip. Grip peaks at a little slip, then falls off as it slides.\n"
+        "# Or as Pacejka's Magic Formula, y = D sin(C atan(Bx - E(Bx - atan Bx))): longitudinal_pacejka /\n"
+        "# lateral_pacejka = B C D E (B stiffness, C shape, D peak grip, E fall-off past the peak).\n"
+        "# Grip is shared between braking/driving and cornering (the friction ellipse), and falls a\n"
+        "# little per newton as a tyre is loaded (weight transfer costs grip).\n"
         "# Units: mass kg, torque Nm (brakes per wheel), springs as a bounce frequency (Hz), damping 0..1\n"
         "# of critical, anti_roll N/m (the front bar; rear_anti_roll_share = the rear bar as a share of it),\n"
         "# frontal_area m2. drive = front, rear or all.\n"
@@ -305,8 +346,18 @@ std::string writeHandling(const std::vector<CarModelData>& models)
     char buf[160];
     for (const auto& [name, t] : builtInTyres()) {
         out += "[tyre " + name + "]\n";
-        out += "longitudinal = " + curveText(t.longitudinal) + "\n";
-        out += "lateral = " + curveText(t.lateral) + "\n\n";
+        if (t.longMF.z > 0.0f) {
+            std::snprintf(buf, sizeof buf, "longitudinal_pacejka = %g %g %g %g\n", t.longMF.x, t.longMF.y, t.longMF.z, t.longMF.w);
+            out += buf;
+        } else {
+            out += "longitudinal = " + curveText(t.longitudinal) + "\n";
+        }
+        if (t.latMF.z > 0.0f) {
+            std::snprintf(buf, sizeof buf, "lateral_pacejka = %g %g %g %g\n\n", t.latMF.x, t.latMF.y, t.latMF.z, t.latMF.w);
+            out += buf;
+        } else {
+            out += "lateral = " + curveText(t.lateral) + "\n\n";
+        }
     }
     for (size_t i = 0; i < models.size(); ++i) {
         const VehicleSettings& s = models[i].physics;

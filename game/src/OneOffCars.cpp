@@ -316,7 +316,6 @@ bool loadOneOffModel(const CarDesign& d, CarModelData& out)
     out.wheelRearFar = std::move(wheelRearFar);
     out.caliper = std::move(brake);
     out.caliperRear = std::move(brakeRear);
-    out.rearWheelRadius = d.rearWheelRadius;
     out.modelled = out.oneOff = true;
     if (out.trailer)
         return true; // nobody sits in one, and it has no exhaust

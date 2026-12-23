@@ -1,0 +1,137 @@
+{
+ "key": "ridgeback",
+ "length": 6.0446,
+ "width": 2.2013,
+ "roofHeight": 1.9858,
+ "frontOverhang": 1.0959,
+ "wheelbase": 3.68,
+ "wheelRadius": 0.4363,
+ "rearWheelRadius": 0.4363,
+ "tyreWidth": 0.3206,
+ "frontTrack": 1.813,
+ "rearTrack": 1.813,
+ "clearance": 0.4231,
+ "bumperFront": 0.651,
+ "bumperRear": 0.5728,
+ "beltFront": 1.4317,
+ "beltRear": 1.4517,
+ "noseHeight": 1.3011,
+ "cowlHeight": 1.3011,
+ "deckHeight": 1.497,
+ "tailHeight": 1.4824,
+ "windshieldBase": 0.1456,
+ "roofFront": 0.1499,
+ "roofBack": 3.9509,
+ "backlightBase": 4.0896,
+ "tumblehome": 0.6332,
+ "twoDoors": false,
+ "driverHips": [
+  0.42,
+  1.0249150037765502,
+  0.09650005902710587
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9975,
+    0.4999,
+    1.215
+   ],
+   "axis": [
+    -0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 68.0
+  },
+  "door_rear": {
+   "pivot": [
+    0.9881,
+    0.4999,
+    0.1029
+   ],
+   "axis": [
+    -0.0,
+    -1.0,
+    -0.0
+   ],
+   "openDegrees": 66.0
+  },
+  "hood": {
+   "pivot": [
+    -0.0,
+    1.5348,
+    1.4239
+   ],
+   "axis": [
+    -1.0,
+    -0.0,
+    -0.0
+   ],
+   "openDegrees": 55.0
+  },
+  "trunk": {
+   "pivot": [
+    0.0,
+    1.0144,
+    -2.9598
+   ],
+   "axis": [
+    -1.0,
+    -0.0,
+    -0.0
+   ],
+   "openDegrees": 90.0
+  },
+  "part_axle_solid": {
+   "pivot": [
+    0.0,
+    0.4363,
+    -1.7535
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "openDegrees": 0.0
+  },
+  "steering": {
+   "pivot": [
+    0.41999993899359567,
+    1.269914984703064,
+    0.7764589004116546
+   ],
+   "axis": [
+    -0.0,
+    0.4067229520237924,
+    -0.913551553168759
+   ],
+   "openDegrees": 170.0
+  }
+ },
+ "suspensionTravel": 0.165,
+ "maxSteerDegrees": 32,
+ "mass": 2540,
+ "rearSeatZ": -0.7485,
+ "engineZ": 1.7065,
+ "tailpipes": [
+  [
+   -0.8775,
+   0.552,
+   -2.6356
+  ]
+ ],
+ "paint": [
+  0.659,
+  0.573,
+  0.416
+ ],
+ "triangles": {
+  "LOD0": 902275,
+  "LOD1": 173701,
+  "LOD2": 50189,
+  "LOD3": 4672
+ },
+ "rearTyreWidth": 0.32058143615722656
+}

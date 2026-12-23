@@ -130,8 +130,13 @@ struct CarDesign {
     // Size (metres)
     float length = 4.88f, width = 1.84f;
     bool scissorDoors = false; // doors that swing up and forward from the A-pillar (supercars), not out
+    bool mudTyres = false;     // mud-terrain tyres: big open lugs (lifted off-roaders)
+    bool hidden = false;       // a secret (the time car): never in traffic, shops, jobs, collections or exports
+    bool gullwing = false;     // doors hinged on the roof's spine, swinging up
     float frontOverhang = 0.95f, wheelbase = 2.83f;
     float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
+    // Staggered wheels (bigger, wider at the back, as on many supercars): 0 = the same as the front.
+    float rearWheelRadius = 0.0f, rearTyreWidth = 0.0f;
     float frontTrack = 1.58f, rearTrack = 1.58f;
 
     // Body lines. Heights above the ground; "from front" distances along the car.
@@ -179,7 +184,6 @@ struct CarDesign {
     float engineZ = 0.0f; // the middle of a front engine in the model (0: worked out from the axle)
     BoomFit boom;         // a line truck: where its boom hinges
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
-    float rearWheelRadius = 0.0f;   // where the back wheels are a different size
     glm::vec3 driverHips{0.0f};     // its modelled seats
     bool hasRearSeat = false;
     float rearSeatZ = 0.0f;
@@ -281,7 +285,6 @@ struct CarModelData {
     std::vector<LightGear> gearPieces; // the light model's: what is seen working from down the street
     redline::MeshData legs; // reworked trailers: the landing legs, wound up (they slide down to stand the trailer on)
     redline::MeshData wheelRear, wheelRearFar, caliperRear; // back wheels of their own (empty: same as the front)
-    float rearWheelRadius = 0.0f;
     // A hurt tyre (physics TyreCondition): the bare rim on its own (spins), and
     // the tyre gone flat, its sidewall folded and bulging at the bottom (drawn
     // without the spin: the flat spot stays where the road is).
@@ -323,6 +326,8 @@ struct CarModelData {
 // shut lines, seats), so that the modelled body lines up with the crash structure and the drivers.
 // RedlineSandbox --export-car-designs DIR writes them.
 std::string carSlug(const CarDesign& design);
+// The catalogue index of a model by its "Make Model" name, or -1.
+int findCarModel(const std::string& makeAndModel);
 std::string carDesignJson(const CarDesign& design);
 // Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
 // there is none (the lofted body stays). buildCarModel calls it for every everyday car.

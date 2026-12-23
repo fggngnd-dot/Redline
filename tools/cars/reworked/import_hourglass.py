@@ -4,7 +4,8 @@
 
 MODELS_DIR holds hourglass.glb and hourglass_lods.glb. It was rebuilt on the first car's own measurements, so every hinge,
 key and display stays where assets/cars/aeon/aeon.json has it (checked here); the hood, which the first one couldn't open,
-is added. Writes assets/cars/aeon/aeon.carpack with the parts the game moves (game/src/timetravel/TimeCarParts.cpp).
+is added. The model sits as low as the show car: its body goes up by RIDE_LIFT (tools/cars/aeon/lower.py) and its wheels in
+under the fenders to the game's tracks, and the hover arms are drawn out between the two. Writes assets/cars/aeon/aeon.carpack with the parts the game moves (game/src/timetravel/TimeCarParts.cpp).
 """
 import argparse
 import json
@@ -25,6 +26,7 @@ from import_vehicle import EMIT, GLASS, LAMPS, look_of, pick, srgb  # noqa: E402
 PARTS = {"door_front_L": "door_left", "door_front_R": "door_right", "engine_lid": "fuel_hatch", "steering_wheel": "steering", "hood": "hood",
          "reactor_core": "reactor_core", "reactor_trash": "reactor_trash", "plate_panel": "plate_panel", "booster": "booster", "lever_jump": "lever_jump",
          "hover_arm_FL": "hover_arm_front", "hover_arm_RL": "hover_arm_rear", "hover_slide_FL": "hover_slide_front", "hover_slide_RL": "hover_slide_rear"}
+RIDE_LIFT = 0.030  # as tools/cars/aeon/lower.py
 HUBS = {"wheel_FL": "wheel_front", "wheel_RL": "wheel_rear", "knuckle_FL": "caliper", "knuckle_RL": "caliper_rear"}  # drawn about the wheel's middle
 RIGHT = ("hover_arm_FR", "hover_arm_RR", "hover_slide_FR", "hover_slide_RR", "wheel_FR", "wheel_RR", "knuckle_FR", "knuckle_RR")  # (the left ones, mirrored)
 APART = ("reactor_core", "plate_panel", "booster") + RIGHT + tuple(HUBS) + tuple(k for k in PARTS if k.startswith("hover"))  # not on the light bodies
@@ -57,14 +59,22 @@ def main():
     sheet = json.load(open(os.path.join(a.folder, "hourglass.json")))["redline"]
 
     # The game's car has its own middle, a couple of millimetres from this one's.
-    shift = np.array([0.0, 0.0, spec["frontAxleZ"] - full.nodes["wheel_FL"][0][2]])
+    shift = np.array([0.0, RIDE_LIFT, spec["frontAxleZ"] - full.nodes["wheel_FL"][0][2]])
     for n, h in (("door_front_L", "door_left"), ("engine_lid", "fuel_hatch"), ("steering_wheel", "steering"), ("lever_jump", "lever_jump")):
         off = np.abs(np.array(sheet["moving"][n]["pivot"]) + shift - spec["hinges"][h]["pivot"]).max()
         if off > 0.001:
             sys.exit("%s hinges %.1f mm from where the game has it" % (n, off * 1000))
     for k, w in (("frontTrack", "wheel_FL"), ("rearTrack", "wheel_RL")):
-        if abs(2 * full.nodes[w][0][0] - spec[k]) > 0.002:
+        if not -0.001 < full.nodes[w][0][0] - spec[k] / 2 < 0.045:
             sys.exit("the wheels are not where the game has them")
+
+    def arm(P, end):
+        """A hover arm's points: its hinge goes up with the body, its hub end in with the wheel."""
+        front = end == "hover_arm_front"
+        hinge, hub = spec["hover"]["front" if front else "rear"]["pivot"][0], full.nodes["wheel_FL" if front else "wheel_RL"][0][0]
+        t = np.clip((P[:, 0] - hinge) / (hub - hinge), 0.0, None)
+        tuck = hub - spec["frontTrack" if front else "rearTrack"] / 2
+        return P + shift - np.c_[tuck * t, RIDE_LIFT * np.minimum(t, 1.0), 0.0 * t]
 
     def rides_on(n, on):
         while n is not None and n not in on:
@@ -99,7 +109,7 @@ def main():
                     name = "door_glass_" + to[5:] if to.startswith("door_") else "glass"
                 if whole:
                     name = "body"
-                out.setdefault(name, Part(name)).raw(P + move, N, T, (mat, col, u, 0.0))
+                out.setdefault(name, Part(name)).raw(arm(P, name) if name.startswith("hover_arm") else P + move, N, T, (mat, col, u, 0.0))
         return out
 
     def shaded(parts, dist, others=()):

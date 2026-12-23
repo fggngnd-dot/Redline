@@ -9,29 +9,15 @@ split into byte planes, then deflated.
   f32x3 box size, u32 packed size, deflated [pos u16 x|y|z, normal u16 a|b, colour u8 r|g|b,
   material u8, uv u32(f32 bits) u|v, index u32], each stream difference coded and byte planed.
 """
-import copy, os, struct, zlib
+import copy, os, struct, sys, zlib
 from render import *
 from kit import *
 
 
-def _planes(a, kind):
-    a = np.asarray(a).astype(kind); d = np.diff(a, prepend=np.zeros(1, a.dtype)).astype(kind)  # wraps, on purpose
-    n = d.dtype.itemsize; return d.view(np.uint8).reshape(-1, n).T.tobytes()
-
-
-def _oct(N):
-    n = N / np.maximum(np.abs(N).sum(1, keepdims=True), 1e-9); x, y = n[:, 0].copy(), n[:, 1].copy(); s = lambda v: np.where(v >= 0, 1., -1.); b = n[:, 2] < 0
-    u, v = np.where(b, (1 - np.abs(y)) * s(x), x), np.where(b, (1 - np.abs(x)) * s(y), y); return [np.round((np.clip(q, -1, 1) * .5 + .5) * 65535).astype(np.uint16) for q in (u, v)]
-
-
 def write(path, meshes):
-    with open(path, "wb") as f:
-        f.write(b"RLCARPK3" + struct.pack("<I", len(meshes)))
-        for name, part in meshes.items():
-            P, N, C, M, U, T = part.arrays(); lo = P.min(0).astype("<f4"); ex = np.maximum(P.max(0) - lo, 1e-6).astype("<f4"); Q = np.clip(np.round((P - lo) / ex * 65535), 0, 65535)
-            raw = b"".join([_planes(Q[:, k], "<u2") for k in range(3)] + [_planes(o, "<u2") for o in _oct(N)] + [_planes(np.round(np.clip(C[:, k], 0, 1) * 255), "u1") for k in range(3)]
-                           + [_planes(M, "u1")] + [_planes(U[:, k].astype("<f4").view("<u4"), "<u4") for k in range(2)] + [_planes(T.ravel(), "<u4")])
-            z = zlib.compress(raw, 9); b = name.encode(); f.write(struct.pack("<I", len(b)) + b + struct.pack("<II", len(P), T.size) + lo.tobytes() + ex.tobytes() + struct.pack("<I", len(z)) + z)
+    """(In tools/cars/repair_pack.py, which mends each mesh on the way: closed-up triangles, faces shaded from behind.)"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); from repair_pack import write_small_pack
+    write_small_pack(path, {k: dict(zip(("P", "N", "C", "M", "UV", "T"), p.arrays())) for k, p in meshes.items()})
 
 
 def read(path):

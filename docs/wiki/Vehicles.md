@@ -2,6 +2,8 @@
 
 ![Driving, chase camera](../screenshots/latest/chase-cam.jpg)
 
+Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Catalogue|Vehicle-Catalogue]]. This page is about how they drive and break.
+
 ## Cars
 
 - **Models built in code** (`game/src/CarModels.cpp`) at true size from each model's body sections:
@@ -20,10 +22,10 @@
   outside the game in Blender from Python scripts at about 860,000 triangles, brought in by the reworked vehicles' importer and
   loaded the same way. `tools/cars/custom/catalogue.py` holds their names and driving numbers (estimates, near the class of car
   each is sized on). They are in the game's list but nobody drives them in the city yet: `--custom-cars` holds a car show of
-  them and `--drive 60` to `83` puts you in one.
+  them and `--drive 61` to `84` puts you in one.
 - **Reworked vehicles** (`tools/cars/reworked/`): everyday cars and trailers getting full Blender models in place
   of the ones built in code, at the same detail as The Collection and loaded the same way. In so far: the Hoshida
-  Serene, Sorano Pace, Garland Trailmaster and G-1500, Halden Brawler, Rhenwald R5, Voltaic Arc, Albrecht 920 Kestrel, the Halden
+  Serene, Sorano Pace, Garland Trailmaster, G-1500 and G-1500 Ridgeback, Halden Brawler, Rhenwald R5, Voltaic Arc, Albrecht 920 Kestrel, the Halden
   Brawler Pursuit police car (its roof bar's own lamps flash), the Varenna Fulmine (its doors swing up), the Garland G-650 rollback,
   the ComEdy bucket truck, the Overland 590 sleeper tractor and its box trailer, tanker and flatbed, and the city's
   working trucks and vans: school bus, street sweeper, snow plow, pothole patcher, refuse packer, fire pumper, ambulance,
@@ -113,7 +115,12 @@ way round and refuses a vehicle whose tyres still face inward. Then run `Redline
 2. Add its handling section to `assets/handling/handling.txt`.
 3. `RedlineDrivingChecks` drives every model on a test track (0-100, top speed, brakes, grip) and
    `RedlineCrashChecks` crashes every model into a wall: both must pass.
-4. Give it a plain, made-up make and model name (no real brands, no puns). See [[Contributing]].
+   `tools/cars/check_pack.py` reads every built pack back, and `tools/cars/check_wheels.py` sweeps
+   each tyre through full steering lock, full bump and full droop: no tyre may touch its body, and
+   its top must tuck under the fender lip. Rear wheels may be bigger than the fronts
+   (`CarDesign::rearWheelRadius`/`rearTyreWidth`, staggered like many supercars).
+4. Give it a plain, made-up make and model name (no real brands, no puns), as one generation of a
+   family in [[Vehicle Families|Vehicle-Families]]. See [[Contributing]].
 5. Add a README shot.
 
 The standard for cars is as close to real life as possible: real depth and style, see-through grilles

@@ -183,11 +183,13 @@ int main()
             std::printf("  %-24s body %6zu tris, mid %6zu, far %5zu; %.2f x %.2f x %.2f m\n", name.c_str(), m.body.indices.size() / 3,
                         m.bodyMid.indices.size() / 3, m.bodyFar.indices.size() / 3, double(b.max.x - b.min.x), double(b.max.y),
                         double(b.max.z - b.min.z));
-            check(std::abs((b.max.z - b.min.z) - d.length) < 0.08f, (name + ": the modelled body is the design's length (m)").c_str(),
+            // Off-road builds wear a winch bumper, a steel rear bumper and a roof light bar past the stock body.
+            const float kitLength = d.mudTyres ? 0.5f : 0.0f, kitHeight = d.mudTyres ? 0.3f : 0.0f;
+            check(std::abs((b.max.z - b.min.z) - d.length - kitLength * 0.5f) < 0.08f + kitLength * 0.5f, (name + ": the modelled body is the design's length (m)").c_str(),
                   double(b.max.z - b.min.z));
             check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f, (name + ": as wide, mirrors out (m)").c_str(),
                   double(b.max.x));
-            check(b.max.y < d.roofHeight + 0.1f && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
+            check(b.max.y < d.roofHeight + 0.1f + kitHeight && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
             check(!m.glass.empty() && m.bodyFar.indices.size() / 3 < 12000 && m.bodyMid.indices.size() < m.body.indices.size(),
                   (name + ": glass, a lighter mid body and a far body under 12k triangles").c_str(), double(m.bodyFar.indices.size() / 3));
             bool seated = true;
@@ -351,7 +353,7 @@ int main()
             if (truck) {
                 check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
                 check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
-            } else if (vintage || (d.oneOff && d.style == sandbox::BodyStyle::SUV)) {
+            } else if (vintage || (d.oneOff && !d.custom && d.style == sandbox::BodyStyle::SUV)) { // (The Collection's vans; the custom SUV is a modern fast one)
                 check(zeroTo100 > 4.5f && zeroTo100 < 48.0f, name + ": 0-100 km/h in a believable time for its day", zeroTo100);
                 check(top > 100.0f && top < 290.0f, name + ": believable top speed for its day", top);
             } else {
@@ -380,7 +382,8 @@ int main()
             for (int i = 0; i < 60 * 10 && r.kmh() > 0.5f; ++i)
                 r.step(in);
             stopping = glm::length(r.car->state().position - from);
-            check(stopping > 25.0f && stopping < (truck || vintage ? 75.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
+            // A lifted pickup on mud-terrain tyres needs a few metres more (real ones test ~48-52 m).
+            check(stopping > 25.0f && stopping < (truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
         float cornerG = 0.0f;
