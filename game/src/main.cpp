@@ -9350,6 +9350,8 @@ int run(int argc, char** argv, bool timeTravel)
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
+        if (collection)
+            collectionView.drawBackLots(*world.world, *collection, sim, story, sim.player().feet(), instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.

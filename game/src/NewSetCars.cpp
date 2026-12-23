@@ -466,8 +466,9 @@ void addCityCars(std::vector<CarDesign>& list)
         {"Hoshida", "Serene Hybrid Cab", "hoshida-serene-hybrid-cab", "toyoyo-calmly", 0, false},
         {"Hoshida", "Haven Access Cab", "hoshida-haven-access-cab", "toyoyo-calmly", 0, false},
         {"Garland", "Trailmaster Pursuit", "garland-trailmaster-pursuit", "fraud-exploiter", 0, true},
-        // (From the realistic set: a modern limousine that shares its name with the 1954 Regent Sovereign.)
-        {"Regent", "Sovereign Limousine", "regent-sovereign-limousine", "regent-sovereign", 2024, false},
+        // From the realistic set: a modern limousine, handed over as "Regent Sovereign" and renamed (vvslov's pick
+        // 12-23: the 1954 car keeps that name).
+        {"Regent", "Laureate", "regent-laureate", "regent-sovereign", 2018, false},
     };
     for (const Entry& e : entries) {
         CarDesign d;
@@ -482,8 +483,72 @@ void addCityCars(std::vector<CarDesign>& list)
         d.piecePack = false;
         if (e.police)
             d.duty = Livery::Police;
-        d.hidden = true; // (until vvslov picks: see NewSetCars.h)
-        applyNewSetCar(d);
+        // Without its pack (no access to Redline-Vehicles) it stays in the list, so every number after it holds.
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        list.push_back(d);
+    }
+}
+
+void addRealisticCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        BodyStyle style;
+        EngineSound sound;
+        int cylinders;
+        DriveLayout drive;
+        bool twoDoors, rearSeat, exotic;
+    };
+    // (Years from the handoff's badges; engines from the class each car was sized from. No V10 or V12 sound yet:
+    // the V8's, with its own cylinder count.)
+    static const Entry entries[] = {
+        {"Ashcombe", "Vesper GT8", "ashcombe-vesper-gt8", 2014, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
+        {"Valdoro", "Kestrel V10", "valdoro-kestrel-v10", 2012, BodyStyle::Coupe, EngineSound::V8, 10, DriveLayout::RearWheel, true, false, true},
+        {"Falke", "6R", "falke-6r", 2022, BodyStyle::Coupe, EngineSound::Flat6, 6, DriveLayout::RearWheel, true, true, false},
+        {"Kazehara", "Ronin GTR-6", "kazehara-ronin-gtr-6", 1995, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false},
+        {"Redfield", "Mustero 68", "redfield-mustero-68", 1968, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
+        {"Harlan", "Hexen WB", "harlan-hexen-wb", 2016, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
+        {"Montresca", "Volpe HF4", "montresca-volpe-hf4", 1988, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::AllWheel, false, true, false},
+        {"Hartwin", "Baron S8", "hartwin-baron-s8", 2020, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Voltra", "E-One", "voltra-e-one", 2022, BodyStyle::Coupe, EngineSound::Electric, 0, DriveLayout::AllWheel, true, false, true},
+        {"Serafino", "V12", "serafino-v12", 2014, BodyStyle::Coupe, EngineSound::V8, 12, DriveLayout::RearWheel, true, false, true},
+        {"Redfield", "Dustwolf R", "redfield-dustwolf-r", 2020, BodyStyle::Pickup, EngineSound::V6, 6, DriveLayout::AllWheel, false, true, false},
+        {"Nordlund", "Kodiak 4x4", "nordlund-kodiak-4x4", 2019, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Valdoro", "Tauron SV", "valdoro-tauron-sv", 2022, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Corliss", "La Reina 64", "corliss-la-reina-64", 1964, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false},
+        {"Redfield", "Coyle 32", "redfield-coyle-32", 1932, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
+        {"Kazehara", "Kitsune D-Spec", "kazehara-kitsune-d-spec", 1998, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, false, false},
+        {"Minato", "Pixel 660", "minato-pixel-660", 1995, BodyStyle::Coupe, EngineSound::Inline4, 3, DriveLayout::RearWheel, true, false, false},
+        {"Minato", "Zephyr R", "minato-zephyr-r", 2015, BodyStyle::Coupe, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, false, false},
+        {"Valdoro", "Cuneo 512", "valdoro-cuneo-512", 1985, BodyStyle::Coupe, EngineSound::V8, 12, DriveLayout::RearWheel, true, false, true},
+        {"Nordlund", "Boreal RS Estate", "nordlund-boreal-rs-estate", 2020, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::AllWheel, false, true, false},
+        {"Harlan", "Nomad Boogie", "harlan-nomad-boogie", 1976, BodyStyle::SUV, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false},
+        {"Ashcombe", "Apex GT3-R", "ashcombe-apex-gt3-r", 2016, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
+        {"Redfield", "Stormhawk 66", "redfield-stormhawk-66", 1966, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = e.style;
+        d.twoDoors = e.twoDoors;
+        d.hasRearSeat = e.rearSeat;
+        d.exotic = e.exotic;
+        d.sound = e.sound;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        // The handed-over colour first (applyNewSetCar), then plain everyday colours.
+        d.paints = {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.64f, 0.66f}, {0.05f, 0.16f, 0.40f}, {0.48f, 0.05f, 0.06f}};
+        d.metallicShare = 0.6f;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
         list.push_back(d);
     }
 }

@@ -19,6 +19,18 @@ FILE = os.path.join(HERE, "..", "..", "..", "assets", "handling", "handling.txt"
 
 TEN = "4.70 2.99 2.15 1.80 1.52 1.28 1.00 0.85 0.69 0.64"  # the ten-speed in the trucks and the SUV
 
+def R(tyre, drive, mass, cmh, cmf, fhz, rhz, damping, anti_roll, rear_share, fgrip, rgrip, brake, torque, idle, redline,
+      reverse, final, up, down, shift, cd, area, gears, **extra):
+    """One car's values in the table's usual order (the later sections use this to stay short)."""
+    v = dict(tyre=tyre, drive=drive, mass=mass, center_of_mass_height=cmh, center_of_mass_forward=cmf, front_spring_hz=fhz,
+             rear_spring_hz=rhz, damping=damping, anti_roll=anti_roll, rear_anti_roll_share=rear_share, front_grip=fgrip,
+             rear_grip=rgrip, brake_torque=brake, handbrake_torque=3400, engine_torque=torque, idle_rpm=idle, redline_rpm=redline,
+             reverse_ratio=reverse, final_drive=final, shift_up_rpm=up, shift_down_rpm=down, shift_time=shift,
+             drag_coefficient=cd, frontal_area=area, gears=gears)
+    v.update(extra)
+    return v
+
+
 # section name: (what it follows, bump m, lock deg, values). The bump is what the car's own arches allow
 # (tools/cars/newset/check.py --fit: the tyre steered lock to lock and pushed up clips nothing), not the
 # handed-over file's travel figure, which is the whole travel.
@@ -263,6 +275,92 @@ CARS = {
         redline_rpm=7500, reverse_ratio=-3.0, final_drive=3.4, shift_up_rpm=7300, shift_down_rpm=4000, shift_time=0.18,
         drag_coefficient=0.33, frontal_area=1.9, downforce_area=0.5, downforce_front=0.4, diff_lock=1.2, lift_front=0.04, lift_kmh=40,
         gears="2.97 2.07 1.43 1.0 0.84 0.56")),
+    # vvslov's city service cars (city-service-models-1, Round 1) and the realistic set (first-24-cars), 12-23. Each
+    # follows the real class its size came from (the handoff's research/sizes_vs_real_cars.md).
+    "Checkered Metro Cab": ("1978 purpose-built cab (follows the Checker A11): 5.0 V8, three-speed automatic, live rear axle, built for 300,000 miles", 0.04, 34, R(
+        "street", "rear", 1700, 0.58, 0.12, 1.05, 1.2, 0.28, 9000, 0.4, 0.92, 0.92, 2000, 325, 600, 4400, -2.07, 2.73, 4000, 1800, 0.35,
+        0.47, 2.4, "2.52 1.52 1.0", extra_droop=0.05)),
+    "Hoshida Serene Hybrid Cab": ("2018 mid-size hybrid saloon on taxi duty (follows the Camry Hybrid): 2.5 four and two motors, e-CVT, heavy-duty springs", 0.06, 32, R(
+        "street", "front", 1640, 0.54, 0.26, 1.5, 1.65, 0.4, 17000, 0.55, 1, 1, 2300, 320, 700, 5700, -3.0, 3.54, 5200, 2000, 0.0,
+        0.28, 2.28, "1.8 1.3 1.0 0.8 0.6", extra_droop=-0.005)),
+    "Hoshida Haven Access Cab": ("wheelchair-access minivan cab (follows a lowered-floor Sienna/Grand Caravan conversion): 2.5 hybrid four, e-CVT, ramp in a dropped floor", 0.055, 24, R(
+        "street", "front", 2130, 0.62, 0.2, 1.4, 1.55, 0.4, 16000, 0.5, 0.97, 0.97, 2600, 320, 700, 5700, -3.0, 3.54, 5200, 2000, 0.0,
+        0.31, 2.95, "1.8 1.3 1.0 0.8 0.6", extra_droop=-0.055)),
+    "Garland Trailmaster Pursuit": ("2020 police utility (follows the Explorer-based Police Interceptor Utility): 3.0 twin-turbo V6, ten-speed, all-wheel drive, police springs and brakes", 0.06, 32, R(
+        "street", "all", 2150, 0.66, 0.16, 1.55, 1.7, 0.44, 26000, 0.55, 1.02, 1.02, 3300, 515, 650, 6500, -4.87, 3.73, 6100, 2600, 0.2,
+        0.34, 2.95, TEN, extra_droop=0.05)),
+    "Regent Laureate": ("2018 long-wheelbase luxury limousine (follows the Phantom VIII): 6.75 twin-turbo V12, eight-speed, air springs, all-wheel steer", 0.045, 31, R(
+        "street", "rear", 2560, 0.6, 0.06, 1.1, 1.2, 0.42, 22000, 0.5, 0.98, 0.98, 3600, 900, 600, 5600, -3.7, 2.81, 5200, 1800, 0.2,
+        0.32, 2.75, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", extra_droop=-0.16)),
+    "Ashcombe Vesper GT8": ("2014 front-engine grand tourer (follows the V8 Vantage): 4.7 V8, six-speed, rear transaxle", 0.05, 31, R(
+        "performance", "rear", 1630, 0.46, 0.04, 1.8, 2.0, 0.45, 30000, 0.55, 1.05, 1.07, 3600, 490, 750, 7300, -2.9, 3.91, 7000, 3200, 0.16,
+        0.34, 2.0, "3.13 2.03 1.44 1.1 0.87 0.69", extra_droop=-0.035)),
+    "Valdoro Kestrel V10": ("2012 mid-engine supercar (follows the Huracan's class): 5.2 V10, seven-speed twin-clutch, rear drive", 0.05, 30, R(
+        "performance", "rear", 1450, 0.43, -0.15, 2.2, 2.4, 0.5, 36000, 0.58, 1.1, 1.14, 4400, 540, 900, 8500, -2.9, 3.35, 8300, 4200, 0.1,
+        0.35, 1.95, "3.13 2.59 1.96 1.55 1.24 1.0 0.8", diff_lock=1.1, launch_rpm=4000, extra_droop=-0.015)),
+    "Falke 6R": ("2022 rear-engine sports car (follows the 992 911 Carrera S): 3.0 twin-turbo flat six, eight-speed twin-clutch, 2+2", 0.05, 31, R(
+        "performance", "rear", 1515, 0.45, -0.22, 2.0, 2.2, 0.48, 34000, 0.6, 1.08, 1.12, 4200, 530, 800, 7500, -3.4, 3.3, 7200, 3400, 0.1,
+        0.29, 2.0, "4.89 3.17 2.27 1.75 1.4 1.15 0.96 0.78", diff_lock=1.1, launch_rpm=5000, extra_droop=-0.025)),
+    "Kazehara Ronin GTR-6": ("1995 turbo coupe (follows the A80 Supra Turbo): 3.0 twin-turbo straight six, six-speed manual", 0.05, 31, R(
+        "performance", "rear", 1570, 0.47, 0.08, 1.7, 1.9, 0.42, 26000, 0.55, 1.03, 1.05, 3400, 431, 750, 6800, -3.8, 3.27, 6500, 3000, 0.28,
+        0.32, 1.95, "3.83 2.36 1.69 1.31 1.0 0.79", extra_droop=-0.04)),
+    "Redfield Mustero 68": ("1968 fastback (follows the '68 Mustang GT 390): 6.4 V8, four-speed manual, live rear axle, leaf springs, drum rear brakes", 0.03, 31, R(
+        "street", "rear", 1480, 0.52, 0.1, 1.2, 1.3, 0.3, 14000, 0.4, 0.9, 0.9, 2400, 576, 650, 5200, -2.8, 3.25, 4900, 2000, 0.4,
+        0.45, 1.95, "2.78 1.93 1.36 1.0", extra_droop=-0.1)),
+    "Harlan Hexen WB": ("2016 widebody muscle coupe (follows the Challenger Hellcat Widebody): 6.2 supercharged V8, eight-speed", 0.05, 31, R(
+        "performance", "rear", 2020, 0.53, 0.14, 1.7, 1.85, 0.42, 28000, 0.55, 1.04, 1.06, 4000, 880, 700, 6200, -3.0, 2.62, 5900, 2600, 0.2,
+        0.38, 2.25, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", diff_lock=1.1, launch_rpm=2200, extra_droop=-0.04)),
+    "Montresca Volpe HF4": ("1988 rally homologation hatch (follows the Delta Integrale): 2.0 turbo four, five-speed, all-wheel drive", 0.05, 31, R(
+        "performance", "all", 1300, 0.5, 0.22, 1.7, 1.85, 0.42, 22000, 0.5, 1.02, 1.02, 3000, 314, 850, 6500, -3.5, 3.11, 6200, 3200, 0.28,
+        0.36, 2.05, "3.5 2.18 1.52 1.08 0.86", extra_droop=-0.02)),
+    "Hartwin Baron S8": ("2020 super saloon (follows the F90 M5): 4.4 twin-turbo V8, eight-speed, all-wheel drive", 0.05, 32, R(
+        "performance", "all", 1940, 0.52, 0.12, 1.75, 1.95, 0.45, 30000, 0.55, 1.06, 1.08, 4300, 750, 650, 7200, -3.7, 3.15, 6800, 2800, 0.15,
+        0.31, 2.3, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", launch_rpm=3000, extra_droop=-0.12)),
+    "Voltra E-One": ("2022 electric hypercar (follows the Nevera): four motors, one-speed, torque vectoring", 0.05, 30, R(
+        "performance", "all", 2300, 0.42, 0.0, 2.2, 2.4, 0.52, 40000, 0.55, 1.12, 1.14, 5400, 1600, 300, 16000, -1.0, 6.0, 17000, 100, 0.0,
+        0.3, 2.0, "1.0", downforce_area=0.3, downforce_front=0.45, extra_droop=-0.015)),
+    "Serafino V12": ("2014 V12 hypercar (follows the Huayra): 6.0 twin-turbo V12, seven-speed single-clutch, active flaps", 0.05, 30, R(
+        "performance", "rear", 1350, 0.42, -0.14, 2.3, 2.5, 0.5, 40000, 0.58, 1.12, 1.16, 4800, 1000, 900, 6500, -2.9, 3.5, 6300, 3600, 0.12,
+        0.31, 1.95, "2.85 2.15 1.6 1.3 1.06 0.89 0.75", downforce_area=0.35, downforce_front=0.4, diff_lock=1.15, launch_rpm=3500, extra_droop=-0.01)),
+    "Redfield Dustwolf R": ("2020 desert pickup (follows the F-150 Raptor): 3.5 twin-turbo V6, ten-speed, four-wheel drive, long-travel dampers", 0.05, 30, R(
+        "mud", "all", 2600, 0.8, 0.3, 1.1, 1.25, 0.36, 14000, 0.4, 0.94, 0.94, 3100, 691, 650, 6000, -4.87, 4.1, 5700, 2300, 0.22,
+        0.5, 3.4, TEN, extra_droop=0.05, diff_lock=1.3)),
+    "Nordlund Kodiak 4x4": ("2019 boxy off-roader (follows the G63): 4.0 twin-turbo V8, nine-speed, three locking diffs", 0.05, 31, R(
+        "street", "all", 2560, 0.78, 0.2, 1.45, 1.6, 0.42, 22000, 0.5, 0.98, 0.98, 3600, 850, 650, 6200, -4.8, 3.42, 5900, 2400, 0.18,
+        0.54, 3.25, "5.35 3.24 2.25 1.64 1.21 1.0 0.87 0.72 0.6", extra_droop=0.05, diff_lock=1.4)),
+    "Valdoro Tauron SV": ("2022 super SUV (follows the Urus): 4.0 twin-turbo V8, eight-speed, all-wheel drive, air springs", 0.05, 31, R(
+        "performance", "all", 2200, 0.6, 0.18, 1.6, 1.75, 0.46, 34000, 0.55, 1.06, 1.08, 4600, 850, 700, 6800, -3.3, 3.2, 6500, 2800, 0.15,
+        0.34, 2.8, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", launch_rpm=3000, extra_droop=0.03)),
+    "Corliss La Reina 64": ("1964 full-size hardtop on hydraulics (follows the '64 Impala SS lowrider): 5.4 V8, two-speed automatic, coil-spring live axle", 0.05, 31, R(
+        "street", "rear", 1660, 0.53, 0.12, 0.95, 1.05, 0.26, 9000, 0.4, 0.86, 0.86, 2200, 488, 600, 4800, -1.82, 3.08, 4300, 1700, 0.45,
+        0.47, 2.25, "1.82 1.0", extra_droop=0.05)),
+    "Redfield Coyle 32": ("1932 three-window hot rod (follows a '32 Ford with a small-block): 5.7 V8, three-speed manual, transverse-leaf axles, drum brakes", 0.05, 33, R(
+        "street", "rear", 1050, 0.55, 0.15, 1.3, 1.4, 0.3, 6000, 0.4, 0.88, 0.9, 1700, 520, 700, 5800, -2.8, 3.55, 5400, 2200, 0.45,
+        0.6, 1.7, "2.64 1.61 1.0", extra_droop=0.05)),
+    "Kazehara Kitsune D-Spec": ("1998 drift coupe (follows the S15 Silvia Spec-R): 2.0 turbo four, six-speed manual, welded diff", 0.05, 31, R(
+        "performance", "rear", 1250, 0.46, 0.08, 1.9, 2.1, 0.46, 26000, 0.6, 1.04, 0.98, 3100, 275, 800, 7200, -3.4, 4.08, 7000, 3500, 0.25,
+        0.29, 1.9, "3.32 1.9 1.31 1.0 0.84 0.7", diff_lock=1.5, extra_droop=-0.025)),
+    "Minato Pixel 660": ("1995 tiny mid-engine coupe (follows the AZ-1): 0.66 turbo three, five-speed manual, gull-wing kei car", 0.04, 32, R(
+        "street", "rear", 720, 0.4, -0.08, 1.8, 2.0, 0.42, 9000, 0.55, 1.0, 1.02, 1500, 85, 950, 9000, -4.0, 5.38, 8500, 4500, 0.22,
+        0.35, 1.35, "3.64 2.24 1.48 1.0 0.73", extra_droop=0.05)),
+    "Minato Zephyr R": ("2015 open roadster (follows the ND MX-5 2.0): 2.0 four, six-speed manual", 0.05, 31, R(
+        "street", "rear", 1060, 0.43, 0.06, 1.75, 1.9, 0.4, 16000, 0.5, 1.0, 1.02, 2500, 205, 800, 7500, -3.75, 2.87, 7200, 3200, 0.22,
+        0.33, 1.75, "5.09 2.99 2.03 1.54 1.18 1.0", extra_droop=-0.015)),
+    "Valdoro Cuneo 512": ("1985 wedge supercar (follows the Countach LP5000 QV): 5.2 V12, five-speed dog-leg manual", 0.05, 30, R(
+        "performance", "rear", 1490, 0.43, -0.1, 1.9, 2.1, 0.45, 30000, 0.58, 1.04, 1.08, 3600, 500, 950, 7500, -2.6, 4.09, 7200, 4000, 0.35,
+        0.42, 1.85, "2.23 1.5 1.06 0.86 0.71", extra_droop=-0.025)),
+    "Nordlund Boreal RS Estate": ("2020 fast estate (follows the RS6 Avant C8): 4.0 twin-turbo V8, eight-speed, all-wheel drive", 0.05, 31, R(
+        "performance", "all", 2075, 0.53, 0.14, 1.7, 1.9, 0.45, 30000, 0.55, 1.05, 1.06, 4400, 800, 650, 6800, -3.3, 3.08, 6500, 2700, 0.15,
+        0.33, 2.4, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", launch_rpm=3000, extra_droop=-0.04)),
+    "Harlan Nomad Boogie": ("1976 custom short van (follows the B-series Tradesman): 5.9 V8, three-speed automatic, leaf-sprung live axle", 0.03, 31, R(
+        "street", "rear", 1900, 0.75, 0.2, 1.1, 1.25, 0.3, 9000, 0.35, 0.88, 0.88, 2400, 400, 600, 4400, -2.2, 3.55, 4000, 1600, 0.45,
+        0.5, 3.4, "2.45 1.45 1.0", extra_droop=0.05)),
+    "Ashcombe Apex GT3-R": ("2016 GT3 race car, road-registered (follows the AMG GT3): 6.2 V8, six-speed sequential, big wing and splitter", 0.045, 29, R(
+        "performance", "rear", 1300, 0.4, -0.04, 2.8, 3.0, 0.56, 50000, 0.58, 1.18, 1.22, 5000, 650, 1100, 7400, -2.9, 3.6, 7200, 4200, 0.06,
+        0.4, 1.95, "2.85 2.05 1.6 1.32 1.13 0.98", downforce_area=0.8, downforce_front=0.42, diff_lock=1.25, extra_droop=-0.12)),
+    "Redfield Stormhawk 66": ("1966 endurance racer (follows the GT40 Mk II): 7.0 V8, four-speed manual transaxle", 0.05, 30, R(
+        "performance", "rear", 1100, 0.4, -0.12, 2.0, 2.2, 0.46, 24000, 0.58, 1.06, 1.1, 3400, 640, 900, 6500, -2.6, 3.33, 6200, 3600, 0.35,
+        0.38, 1.7, "2.42 1.47 1.09 0.84", downforce_area=0.15, downforce_front=0.4, extra_droop=-0.02)),
 }
 
 

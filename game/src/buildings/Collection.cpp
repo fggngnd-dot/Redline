@@ -4,6 +4,7 @@
 #include "Cars.h"
 #include "ShyTown.h"
 #include "Simulation.h"
+#include "IndustrialYards.h"
 #include "buildings/MarinaPity.h"
 #include "story/StoryState.h"
 
@@ -121,6 +122,7 @@ std::vector<OneOff> makeCollection()
     for (const Row& r : rows) {
         OneOff o{r.id, r.plaque, r.name, r.maker, r.year, r.story, r.slug, rgb(r.paint), r.metallic, {r.mx, r.my},
                  2 + k / 2, (k % 2) ? 12 : 4};
+        o.backLot = std::string(r.id) == "tangle-taxi"; // (OneOff::backLot)
         out.push_back(o);
         ++k;
     }
@@ -197,8 +199,42 @@ glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* fac
     return bay - out * 3.05f + side * 1.55f + glm::vec3(0.0f, 1.05f, 0.0f);
 }
 
+bool collectionBackLot(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
+{
+    if (!car.backLot)
+        return false;
+    // The nearest industrial block to the hideout with an open yard whose gate opens onto one of its streets.
+    const glm::vec2 p = world.fromDraft(car.hideout);
+    const int bx0 = world.blockX(p.x), bz0 = world.blockZ(p.y);
+    for (int r = 0; r <= 8; ++r)
+        for (int dz = -r; dz <= r; ++dz)
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dz)) != r || !world.isUrban(bx0 + dx, bz0 + dz))
+                    continue;
+                const BlockPlan b = world.planBlock(bx0 + dx, bz0 + dz);
+                if (b.style != DistrictKind::Industrial)
+                    continue;
+                for (const Lot& lot : b.lots) {
+                    glm::vec2 c;
+                    int side = 0;
+                    if (!isYardLot(b, lot) || !yardGateBay(lot, c, yaw, side))
+                        continue;
+                    const float edge = 4.5f + 0.5f; // the sidewalk (Catalog.cpp's street test)
+                    const bool street = side == 0 ? lot.z0 < b.z0 + edge : side == 1 ? lot.z1 > b.z1 - edge
+                                        : side == 2 ? lot.x0 < b.x0 + edge : lot.x1 > b.x1 - edge;
+                    if (!street)
+                        continue;
+                    at = {c.x, world.groundHeight(c) + 0.1f, c.y};
+                    return true;
+                }
+            }
+    return false;
+}
+
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw)
 {
+    if (collectionBackLot(world, car, at, yaw))
+        return true;
     const glm::vec2 p = world.fromDraft(car.hideout);
     const int bx0 = world.blockX(p.x), bz0 = world.blockZ(p.y);
     const float kerbSide = world.roadWidth() * 0.5f - 1.25f;

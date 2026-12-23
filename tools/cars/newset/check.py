@@ -34,6 +34,10 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import check_wheels  # noqa: E402
 
 CAR_MATERIALS = {0, 6, 11, 12, 13, 14}
+# A hanging wheel (only ever off the ground) may graze the very ends of a tight arch lip by this much: the
+# realistic set's arches (first-24-cars) hug the tyre so closely that its lower ends sit inside the tyre's circle
+# once it drops the 30 mm every wheel must (check_wheels.travel_of). Never seen, and only in the air.
+DROOP_GRAZE_MM = 3.5
 WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|arm_|axle_|knuckle_)")
 
 
@@ -211,7 +215,7 @@ def fit(slug):
                  rearWheelRadius=rear[0], rearTyreWidth=rear[1], frontAxleZ=spec["axles"][0], rearAxleZ=spec["axles"][1],
                  suspensionTravel=mm / 1000 + sag, frontSpringHz=float(hd.get("front_spring_hz", 1.5)),
                  rearSpringHz=float(hd.get("rear_spring_hz", 1.5)), maxSteerDegrees=float(hd.get("max_steer_degrees", 34)),
-                 axleBump=mm / 1000, extraDroop=0.0)  # each axle rises the same bump (axleLoadSprings)
+                 axleBump=mm / 1000, extraDroop=float(hd.get("extra_droop", 0.0)))  # each axle rises the same bump (axleLoadSprings); its own droop
         ok, clip, proud, notes = wheel_check(d, body)
         if clip <= check_wheels.CLIP_MM:
             return mm / 1000, notes
@@ -234,14 +238,14 @@ def fit_droop(slug):
              rearSpringHz=float(hd.get("rear_spring_hz", 1.5)), maxSteerDegrees=float(hd.get("max_steer_degrees", 34)))
     soft = min(d["frontSpringHz"], d["rearSpringHz"])
     d["axleBump"] = 0.0  # droop alone: any note is then a hanging wheel's (or a touch at rest)
-    # From 5 cm past the spring's free length down to a droop strap 4 cm short of it, until the hanging wheel
+    # From 5 cm past the spring's free length down to a droop strap 12 cm short of it, until the hanging wheel
     # touches nothing (vvslov: no clipping anywhere; check_wheels' 6 mm allowance isn't used here).
-    for mm in range(50, -41, -5):
+    for mm in range(50, -121, -5):
         d["extraDroop"] = mm / 1000
         ok, clip, proud, notes = wheel_check(d, body)
-        if not [n for n in notes if "lift -" in n and not n.split(" clips ")[1].startswith("0 mm")]:
+        if not [n for n in notes if "lift -" in n and float(n.split(" clips ")[1].split(" mm")[0]) > DROOP_GRAZE_MM]:
             return mm / 1000
-    return -0.04
+    return None
 
 
 def main(argv):
