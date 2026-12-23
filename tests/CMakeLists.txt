@@ -326,6 +326,17 @@ target_link_libraries(RedlineParallelChecks PRIVATE RedlineEngine)
 add_executable(RedlineSimBudgetChecks SimBudgetChecks.cpp)
 target_link_libraries(RedlineSimBudgetChecks PRIVATE RedlineGame)
 
+# Streaming request lists (research doc "How Rockstar cuts across the map
+# instantly"): what a camera needs, far chunks loaded ahead by deadline, the
+# .srl file, recording, playing a montage of cross-map cuts, drift.
+add_executable(RedlineStreamRequestChecks StreamRequestChecks.cpp)
+target_link_libraries(RedlineStreamRequestChecks PRIVATE RedlineEngine)
+
+# The title montage on the real island: shots all over Kaskaw, cameras above
+# the ground, and every cut landing with its place loaded (stand-in builder as
+# slow as the real one), its streaming request list stable.
+add_executable(RedlineTitleMontageChecks TitleMontageChecks.cpp)
+target_link_libraries(RedlineTitleMontageChecks PRIVATE RedlineGame)
 # Random street events: every line has its voice slot and the recording script
 # lists them; the director's timing and odds; and each of the six events (purse
 # snatch, mugging, carjacking, collapse, breakdown, foot chase) played to the

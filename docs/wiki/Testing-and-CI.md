@@ -25,7 +25,9 @@ out\build\x64-release\bin\RedlineMapChecks.exe
 ```
 
 CI runs them four at a time, longest first; the ones that time themselves (CPU budgets, streaming,
-parallel jobs) run alone afterwards so a busy runner can't fail them.
+parallel jobs) run alone so a busy runner can't fail them. On Linux, `tools/ci/run_checks.sh` does
+this (run it from the build's `bin` folder; `JOBS=N` sets how many at once). Put a check that measures
+time or fails under load in the "alone" list of both `run_checks.sh` and the Windows job.
 
 Good checks:
 
