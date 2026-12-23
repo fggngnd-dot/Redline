@@ -132,10 +132,13 @@ void NeonRoom::frameWhole()
 {
     // From low at the front three-quarter, far enough that the whole vehicle fits with room round it.
     const float radius = std::sqrt(m_half.x * m_half.x + m_half.z * m_half.z + 0.25f * m_half.y * m_half.y);
-    m_want.target = glm::vec3(0.0f, std::max(m_center.y * 0.82f, 0.45f), m_center.z);
-    m_want.distance = std::max(radius / std::tan(m_fovY * 0.5f) * 1.05f, 4.2f);
+    // A long truck is shot closer and lower, the way a truck is photographed: it fills the frame
+    // and towers over the lens (its rear axles may run near the edge; the cab is what's on show).
+    const float longness = glm::smoothstep(3.2f, 5.5f, m_half.z); // 0 for a car, 1 for a tractor unit and up
+    m_want.target = glm::vec3(0.0f, std::max(m_center.y * glm::mix(0.82f, 0.62f, longness), 0.45f), m_center.z);
+    m_want.distance = std::max(radius / std::tan(m_fovY * 0.5f) * glm::mix(1.05f, 0.80f, longness), 4.2f);
     m_want.yaw = kRestYaw;
-    m_want.pitch = kRestPitch;
+    m_want.pitch = glm::mix(kRestPitch, 0.03f, longness);
 }
 
 void NeonRoom::orbit(float yaw, float pitch)
@@ -283,8 +286,10 @@ void NeonRoom::build()
         // there's no line where the floor meets them.
         auto floorShade = [&](float u, float v) {
             const glm::vec2 at(-X + 2.0f * X * u, Zf + (Zb - Zf) * v);
-            const float r = glm::length(at * glm::vec2(1.0f, 1.15f)) / s;
-            return glm::mix(glm::vec3(0.25f, 0.28f, 0.36f), glm::vec3(0.012f, 0.014f, 0.030f), glm::smoothstep(6.0f, 34.0f, r));
+            // Behind the vehicle it darkens sooner (toward the tunnel's far end), so the floor reads
+            // as a pool of light round the vehicle rather than a flat grey sheet.
+            const float r = glm::length(at * glm::vec2(1.0f, at.y < 0.0f ? 3.0f : 0.8f)) / s;
+            return glm::mix(glm::vec3(0.21f, 0.235f, 0.31f), glm::vec3(0.010f, 0.012f, 0.026f), glm::smoothstep(2.5f, 14.0f, r));
         };
         gridQuad(b, o + glm::vec3(-X, 0.0f, Zf), {2.0f * X, 0, 0}, {0, 0, Zb - Zf}, {0, 1, 0}, 48, Material::Paint, floorShade, 2.0f);
         m_floor = std::make_unique<Mesh>(b.data());
@@ -362,7 +367,7 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
         l.cosOuter = 0.45f; // a wide, soft-edged cone (a big diffuser)
         l.cosInner = 0.88f;
         const float d = glm::length(aim - at);
-        l.radius = d * 2.6f;
+        l.radius = d * 1.7f; // dies away past the vehicle: the floor behind stays dark
         l.color = glm::vec3(1.0f, 0.98f, 0.96f) * strength * d * d;
         lights.push_back(l);
     };
@@ -396,12 +401,12 @@ void NeonRoom::draw(float time, std::vector<MeshInstance>& instances, std::vecto
     lights.push_back(under);
     LocalLight cool;
     cool.position = o + glm::vec3(-4.5f, 1.0f, 2.5f) * s;
-    cool.radius = 11.0f * s;
+    cool.radius = 7.5f * s;
     cool.color = mintColor() * 3.5f * s;
     lights.push_back(cool);
     LocalLight warm;
     warm.position = o + glm::vec3(4.0f, 0.8f, -0.5f) * s;
-    warm.radius = 11.0f * s;
+    warm.radius = 7.5f * s;
     warm.color = pinkColor() * 2.5f * s;
     lights.push_back(warm);
     m_lastLights = lights.size() - firstLight;
@@ -423,7 +428,7 @@ Environment NeonRoom::environment(const Environment& base) const
     // overhead, falling to the room's navy dark at the horizon. The floor, seen low, mirrors the
     // dark, so it fades away from the camera.
     e.skyZenith = glm::vec3(0.06f, 0.062f, 0.072f);
-    e.skyHorizon = glm::vec3(0.005f, 0.007f, 0.016f);
+    e.skyHorizon = glm::vec3(0.002f, 0.003f, 0.008f);
     e.groundBounce = glm::vec3(0.03f, 0.03f, 0.04f);
     e.ambientIntensity = 0.5f;
     e.fogDensity = 0.0f;
