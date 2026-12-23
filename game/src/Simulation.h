@@ -193,8 +193,10 @@ public:
     // Frees the RAM copies of the car meshes that only the graphics card needs once
     // they're uploaded: wheels, rims, flat tyres, calipers and the lighter near body
     // (about 10 MB a car). Keeps body, glass and bodyFar (dents and snow caps are
-    // built from them). Returns the bytes freed.
+    // built from them). Returns the bytes freed. The one-model form is for a model
+    // uploaded later (loaded on first spawn); out of range does nothing.
     size_t dropUploadedCarMeshes();
+    size_t dropUploadedCarMeshes(int model);
     // Reads the handling file (vehicles/Handling.h) into the models and
     // retunes every car in the world. Returns false if it couldn't be read;
     // `report` gets any problems in it, one per line. Done once at start-up.

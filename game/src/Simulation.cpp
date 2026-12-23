@@ -310,15 +310,25 @@ bool Simulation::reloadHandling(const std::string& path, std::string* report)
 
 // The player's car took damage past the bodywork: say so once per kind, and
 // turn the cabin caving in around the driver into injuries.
+size_t Simulation::dropUploadedCarMeshes(int model)
+{
+    if (model < 0 || size_t(model) >= m_carModels.size())
+        return 0;
+    CarModelData& m = m_carModels[size_t(model)];
+    size_t freed = 0;
+    for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.caliper, &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
+        freed += d->vertices.capacity() * sizeof(redline::Vertex) + d->indices.capacity() * sizeof(uint32_t) +
+                 d->skin.capacity() * sizeof(redline::SkinVertex);
+        *d = redline::MeshData{};
+    }
+    return freed;
+}
+
 size_t Simulation::dropUploadedCarMeshes()
 {
     size_t freed = 0;
-    for (CarModelData& m : m_carModels)
-        for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.caliper, &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
-            freed += d->vertices.capacity() * sizeof(redline::Vertex) + d->indices.capacity() * sizeof(uint32_t) +
-                     d->skin.capacity() * sizeof(redline::SkinVertex);
-            *d = redline::MeshData{};
-        }
+    for (int i = 0; i < int(m_carModels.size()); ++i)
+        freed += dropUploadedCarMeshes(i);
     return freed;
 }
 
