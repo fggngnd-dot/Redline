@@ -642,7 +642,7 @@ int main()
                     return false;
             return true;
         };
-        run(sim, 400.0f, allHome);
+        run(sim, 900.0f, allHome); // (a real crash nearby has to be cleared first: a squad on the corner is there in 0 s)
         // Payphones stand on the corners.
         int phones = 0;
         std::vector<glm::vec3> phoneAt;
@@ -674,7 +674,7 @@ int main()
         run(sim, 1.0f);
         const float usual = firstEta();
         sim.services().standDown();
-        run(sim, 400.0f, allHome);
+        run(sim, 900.0f, allHome);
         // Now three calls from payphones a few blocks off first.
         const int freeBefore = sim.services().freeUnits(*world, UnitKind::Police);
         while (phoneAt.size() < 3) // (not enough phones near: any corner will do)
