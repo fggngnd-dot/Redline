@@ -1048,7 +1048,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                     if (c->kind == CrewKind::Pothole && c->pothole == h.id)
                         fill = c->patch;
                 if (cs.potholeOpen(w, h) && fill < 1.0f) {
-                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 1.0f, 0.0f),
+                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 0.0f, 0.0f),
                                                                                          glm::vec3(0.0f, 1.0f, 0.0f),
                                                                                          glm::vec3(0.0f, 0.0f, h.radius * 0.8f)),
                                    glm::vec3(h.at.x, y, h.at.y)});
