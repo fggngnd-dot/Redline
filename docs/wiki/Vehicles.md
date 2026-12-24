@@ -161,6 +161,9 @@ trailing arms and camber links swing with their own wheel, a sport quad's swinga
 axle, and the engines use the motorbikes' recordings. `RedlineDrivingChecks` judges them by their own
 class (`CarDesign::powersport`): 0-80 km/h, a top speed between a utility quad's and a touring trike's,
 a steady half-g bend without lifting a wheel. A quad rolls well before a car would, as real ones do.
+Like a real three-wheeler's stability system, roll-over mitigation (`VehicleSettings::lateralLimitG`: the trike
+0.5 g, the quads 0.7 g) holds the bars to a turn they can take at the speed they're going, so a full-key
+lane change at 110 km/h on a dry road neither tips nor spins them; the driving checks try exactly that.
 
 ## Boats
 
