@@ -65,6 +65,14 @@ colours, bridges, river walls and a lakeshore.
   (legs placed by code to the seat and the floor or a stool's footring), sleep under covers sized to its
   mattress, and open their wardrobes and drawers now and then; E opens the door or drawer Teo looks at
   (`interiors/PieceUse.cpp`).
+- **One style per home** (`HandBuilt.cpp` `styleFor`): each flat, and each hotel, office or warehouse as a
+  whole, rolls one style (classic, glam, mid-century, modern, rustic or industrial) weighted by its use and
+  upkeep, so a room looks furnished by one person. Pieces of that style come first, then near ones
+  (classic with glam or rustic, modern with mid-century or industrial...). Run-down homes mix half the time.
+  Hotel rooms get the TV across from the bed, a wardrobe or luggage rack, a lamp and a lounge chair;
+  windows in hotel rooms and most kept living rooms and bedrooms get curtains on a rod (sill length over
+  a radiator). Some workshops are motor workshops: bays with jobs on stands, jacks, tool chests and benches.
+  Decor follows the household (an arcade cabinet for a gamer, a piano for a musician, an aquarium for pets).
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
