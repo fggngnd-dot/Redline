@@ -17,6 +17,7 @@
 #include <algorithm>
 #include "Simulation.h"
 #include "CarPacks.h"
+#include "Streets.h"
 
 #include <set>
 #include "World.h"
@@ -54,6 +55,39 @@ int main()
     auto world = std::make_shared<const World>(settings);
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
+
+    std::printf("Squeezing past a jam, and going round on the other side:\n");
+    {
+        // A car 4.6 m long and 1.9 m wide heading +z; the lane to overtake in is 3.4 m to the other side.
+        const glm::vec2 pos{0.0f, 0.0f}, fwd{0.0f, 1.0f};
+        const glm::vec2 over = -rightOf(fwd) * 3.4f;
+        TrafficObstacle car;
+        car.halfLength = 2.3f;
+        car.halfWidth = 0.95f;
+        car.forward = fwd;
+        car.position = {0.0f, 10.0f};
+        check(closeInFront(pos, fwd, 2.3f, 0.95f, car), "a car 5 m off the nose: ease through at a walk", 1);
+        car.position = {0.0f, 20.0f};
+        check(!closeInFront(pos, fwd, 2.3f, 0.95f, car), "one 15 m off: no need yet", 0);
+        car.position = {0.0f, -8.0f};
+        check(!closeInFront(pos, fwd, 2.3f, 0.95f, car), "one behind: none", 0);
+        car.position = {3.4f, 8.0f};
+        check(!closeInFront(pos, fwd, 2.3f, 0.95f, car), "one in the next lane: none", 0);
+        car.forward = {1.0f, 0.0f}; // across the road, nose to the kerb
+        car.position = {2.6f, 8.0f};
+        check(closeInFront(pos, fwd, 2.3f, 0.95f, car), "one sideways, its tail across my lane: ease", 1);
+        car.forward = fwd;
+        car.position = pos + over + fwd * 12.0f;
+        car.velocity = {};
+        check(standsInTheOtherLane(pos, fwd, 0.95f, 0.0f, 20.0f, car), "a truck parked in the other lane blocks going round", 1);
+        car.velocity = -fwd * 8.0f;
+        check(!standsInTheOtherLane(pos, fwd, 0.95f, 0.0f, 20.0f, car), "(a moving one is oncoming traffic, seen on its own)", 0);
+        car.velocity = {};
+        car.position = pos + over + fwd * 40.0f;
+        check(!standsInTheOtherLane(pos, fwd, 0.95f, 0.0f, 20.0f, car), "one parked well past the gap doesn't", 0);
+        car.position = pos + fwd * 12.0f;
+        check(!standsInTheOtherLane(pos, fwd, 0.95f, 0.0f, 20.0f, car), "nor one in my own lane", 0);
+    }
 
     std::printf("Traffic and people downtown, 120 s of game time:\n");
     SimInput idle;
