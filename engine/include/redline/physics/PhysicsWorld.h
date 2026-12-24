@@ -118,10 +118,10 @@ public:
     float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly = true) const;
 
     // Collisions since the last call where something heavier than
-    // `impactMinMass` (a car) hit anything at more than impactMinSpeed.
+    // `impactMinMass` (a car or a quad) hit anything at more than impactMinSpeed.
     // Cleared by the call. For crash damage and crash sounds.
     std::vector<Impact> takeImpacts();
-    float impactMinMass = 300.0f;  // kg
+    float impactMinMass = 200.0f;  // kg (a sport quad with its rider is ~270)
     float impactMinSpeed = 1.5f;   // m/s
 
     // Optional: may two bodies touch at `point`? Asked from Jolt's worker

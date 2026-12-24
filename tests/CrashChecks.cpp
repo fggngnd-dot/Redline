@@ -199,7 +199,12 @@ int main()
                     double(cabin * 100.0f), double(c.engineHealth), wheelsOn, partsIn(c, PartState::Loose),
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
         const bool heavy = heavyLivery(cat[m].livery);
-        if (heavy) {
+        if (cat[m].powersport) {
+            // A quad, the trike or the side-by-side: a bumper, a rack and a tube frame up front, no cabin round the rider
+            // (who is thrown off: Simulation's crash ejection). The frame bends back a hand's width or more.
+            check(crush > 0.08f && crush < 0.7f, name + ": 56 km/h into a wall bends the front 8-70 cm", crush);
+            check(cabin < 0.3f, name + ": the frame under the seat mostly holds", cabin);
+        } else if (heavy) {
             check(crush > 0.06f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
         } else {

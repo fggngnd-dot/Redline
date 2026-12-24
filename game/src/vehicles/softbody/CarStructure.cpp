@@ -58,6 +58,8 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
     CarStructure st;
     st.model = design.make + " " + design.model;
     const CarShape& sh = model.shape;
+    if (sh.sections.empty())
+        return st; // a placeholder number (NewSetCars.h addSmallVehicles): no body, never on the road
     Lattice& L = st.lattice;
     const float carMass = model.physics.mass;
     // Crush depth goes with weight over strength: heavier cars are built stronger.
