@@ -50,6 +50,8 @@ void addCityCars(std::vector<CarDesign>& list);
 // cars. Original designs sized from real classes. The supercars and racers among them are exotic (rare, only in
 // the rich districts); the rest are everyday traffic.
 void addRealisticCars(std::vector<CarDesign>& list);
+// vvslov's true-to-life cars, group 1 (tools/cars/newset/handover.py + convert.py): catalogue numbers 133-152.
+void addTrueToLifeCars(std::vector<CarDesign>& list);
 
 
 } // namespace sandbox

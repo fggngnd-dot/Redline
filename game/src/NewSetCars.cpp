@@ -596,4 +596,95 @@ void addRealisticCars(std::vector<CarDesign>& list)
     }
 }
 
+// A catalogue number held for a block that hasn't landed yet: a hidden copy of entry 0 that is never spawned
+// (slug "reserved", the checks skip it). Numbers are positions, so a block that lands early pads up to its start.
+static CarDesign reservedEntry(const std::vector<CarDesign>& list)
+{
+    CarDesign r = list.front();
+    r.slug = "reserved";
+    r.model = "Reserved";
+    r.hidden = true;
+    r.share = 0.0f;
+    r.duty = Livery::None;
+    return r;
+}
+
+// Puts a design at catalogue number `at`: over a held number if one is there, else at the end once the list is
+// padded up to it.
+static void putAt(std::vector<CarDesign>& list, size_t at, const CarDesign& d)
+{
+    while (list.size() < at)
+        list.push_back(reservedEntry(list));
+    if (list.size() == at)
+        list.push_back(d);
+    else if (list[at].slug == "reserved")
+        list[at] = d;
+    else
+        list.push_back(d); // (taken: never happens while blocks keep to redline-car-numbers.md)
+}
+
+void addTrueToLifeCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        BodyStyle style;
+        EngineSound sound;
+        int cylinders;
+        DriveLayout drive;
+        bool twoDoors, rearSeat, exotic;
+        VehicleClass vehicleClass;
+    };
+    // vvslov's true-to-life cars, group 1 (each follows one real car closely; made-up makes and names), catalogue
+    // numbers 133-152. Engines from the handoff's table; no flat-four, flat-twelve or rotary sound yet: the nearest
+    // one we have, with the car's own cylinder count (a rotor counted as a cylinder).
+    static const Entry entries[] = {
+        {"Hartwin", "Baron 3S", "hartwin-baron-3s", 1988, BodyStyle::Sedan, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Sports},
+        {"Minato", "Hayate RE-T", "minato-hayate-re-t", 1995, BodyStyle::Coupe, EngineSound::Inline4, 2, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Kazehara", "Suzaku 240", "kazehara-suzaku-240", 1970, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+        {"Kazehara", "Kitsune 86", "kazehara-kitsune-86", 1986, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Sports},
+        {"Kazehara", "Tanuki 22", "kazehara-tanuki-22", 1998, BodyStyle::Coupe, EngineSound::Flat6, 4, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Pembrey", "Wren", "pembrey-wren", 1965, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::FrontWheel, true, true, false, VehicleClass::Classic},
+        {"Lindau", "Eins", "lindau-eins", 1963, BodyStyle::Coupe, EngineSound::Flat6, 4, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Redfield", "Marshal", "redfield-marshal", 2008, BodyStyle::Sedan, EngineSound::V8, 8, DriveLayout::RearWheel, false, true, false, VehicleClass::Sedan},
+        {"Boreal", "Kort", "boreal-kort", 1984, BodyStyle::Coupe, EngineSound::Inline6, 5, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Corliss", "La Reina 57", "corliss-la-reina-57", 1957, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Corliss", "Argent", "corliss-argent", 1981, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Sports},
+        {"Falke", "F2", "falke-f2", 1967, BodyStyle::Coupe, EngineSound::Flat6, 6, DriveLayout::RearWheel, true, true, false, VehicleClass::Classic},
+        {"Kazehara", "Ronin GTR-6", "kazehara-ronin-gtr-6-89", 1989, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::AllWheel, true, true, false, VehicleClass::Sports},
+        {"Corliss", "Rampart Turbo", "corliss-rampart-turbo", 1987, BodyStyle::Coupe, EngineSound::V6, 6, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Corliss", "Bastille", "corliss-bastille", 1969, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Harlan", "Hexen 440", "harlan-hexen-440", 1970, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, true, false, VehicleClass::Muscle},
+        {"Corliss", "Halyard", "corliss-halyard", 1963, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+        {"Valdoro", "Falcata", "valdoro-falcata", 1987, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true, VehicleClass::Supercar},
+        {"Valdoro", "Branchia", "valdoro-branchia", 1984, BodyStyle::Coupe, EngineSound::Flat6, 12, DriveLayout::RearWheel, true, false, true, VehicleClass::Supercar},
+        {"Ashcombe", "Vesper Six", "ashcombe-vesper-six", 1961, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false, VehicleClass::Classic},
+    };
+    size_t at = 133;
+    for (const Entry& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = e.style;
+        d.twoDoors = e.twoDoors;
+        d.hasRearSeat = e.rearSeat;
+        d.exotic = e.exotic;
+        d.sound = e.sound;
+        d.cylinders = e.cylinders;
+        d.physics.drive = e.drive;
+        d.vehicleClass = e.vehicleClass;
+        // The handed-over colour first (applyNewSetCar), then plain colours of their day.
+        d.paints = {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.64f, 0.66f}, {0.05f, 0.16f, 0.40f}, {0.48f, 0.05f, 0.06f}};
+        d.metallicShare = e.year < 1975 ? 0.2f : 0.6f;
+        if (!applyNewSetCar(d))
+            d.hidden = true; // (stays in the list, so every number after it holds)
+        putAt(list, at++, d);
+    }
+}
+
 } // namespace sandbox

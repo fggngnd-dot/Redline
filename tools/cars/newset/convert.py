@@ -266,6 +266,10 @@ MAKE_FROM_SLUG = {"vesper", "kestrel", "mustero68", "hexen", "volpe", "baron", "
                   "coyle32", "kitsune", "pixel", "zephyr", "cuneo", "boreal", "nomad", "apex", "stormhawk"}
 
 
+# vvslov's true-to-life cars (handover.py puts them in as t1<key>: some of their keys are taken by earlier cars).
+TRUE_TO_LIFE = ("t1",)
+
+
 # The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
 # measure to a light bar, a boom or a roof box, which the size should keep.)
 ROOF_FROM_BODY = {"crestway", "crestcoupe", "crestestate", "fleetway", "hauler", "halden", "regent"}
@@ -476,6 +480,17 @@ def collect(g, groups, strip="", only=None):
                         solid.add(P, N, T[keep], METAL, tint, 0.15)
                 continue
             mat, col, u = looks[m] if m >= 0 else (PLAIN, (0.5, 0.5, 0.5), 0.0)
+            if m >= 0 and names[m] == "led_white" and key.startswith(TRUE_TO_LIFE) and len(T):
+                # The true-to-life set's bulbs carry no job (one white LED stuff for head, reverse and dash lamps):
+                # in front of the front axle a headlamp, behind the rear one a reversing lamp, the rest as they are.
+                z = P[T].mean(1)[:, 2]
+                front, rear = max(a[2] for a in ARCHES), min(a[2] for a in ARCHES)
+                for keep, kind in ((z > front - 0.2, 0.0), (z < rear + 0.2, 2.0)):
+                    if keep.any():
+                        solid.add(P, N, T[keep], LAMP, (1.0, 0.97, 0.92), kind)
+                T = T[(z <= front - 0.2) & (z >= rear + 0.2)]
+                if not len(T):
+                    continue
             if mat == LAMP and u == 1.0 and key in LED_TAILS and "lens_red" not in names:
                 u = 7.0  # an LED tail with no red cover over it (the E-Two's light rings): the lamp itself is the LED
             if m >= 0 and piece.startswith("door_") and names[m] in DOOR_INNER.get(key, ()):
@@ -686,6 +701,86 @@ def clear_hanging(body, drop, margin):
         print("  moved %d body points clear of the hanging tyres" % moved)
 
 
+# Body points a steered front tyre would brush going up through its bump (car key: margin, m). The Tanuki 22's
+# arch was drawn tight round the tyre: its rear lip sat 5-7 mm inside the tyre at 20 degrees of lock.
+STEER_CLEAR = {k: 0.006 for k in ("t1tanuki", "t1lindau", "t1hayate", "t1wren", "t1baron3s", "t1ramp", "t1hal", "t1fal",
+                                   "t1bra", "t1ves")}
+
+
+def clear_steered(body, bump, lock, margin):
+    """Moves the body points that a tyre (a front one steered lock to lock), from rest up to full bump, would pass through
+    out along the wheel's own radius, clear of the tread by margin (they are the arch lip and liner)."""
+    moved = 0
+    for x, y, z, R, hw in ARCHES:
+        steers = np.radians(np.linspace(-lock, lock, 17)) if z > max(a[2] for a in ARCHES) - 0.01 else [0.0]
+        for P in body.P:
+            for a in steers:  # (the rear wheels don't steer)
+                c, s = np.cos(a), np.sin(a)
+                for lift in np.linspace(0.0, bump, 6):
+                    q = P - np.array([x, y + lift, z])
+                    across = q[:, 0] * c - q[:, 2] * s
+                    along = q[:, 0] * s + q[:, 2] * c
+                    r = np.hypot(q[:, 1], along)
+                    hit = (np.abs(across) < hw + margin) & (r < R + margin) & (r > 0.6 * R)
+                    if hit.any():
+                        k = (R + margin) / r[hit]
+                        q2 = q[hit]
+                        al2, y2 = along[hit] * k, q2[:, 1] * k
+                        ac2 = across[hit]
+                        P[hit, 0] = x + ac2 * c + al2 * s
+                        P[hit, 1] = y + lift + y2
+                        P[hit, 2] = z - ac2 * s + al2 * c
+                        moved += int(hit.sum())
+    if moved:
+        print("  moved %d body points clear of the steered tyres" % moved)
+
+
+# Hoods and trunks whose swing brushes hidden inner metal near the hinge (car keys). The true-to-life files model
+# the inner panels under a lid to within a few millimetres of its skin ("closed bonnet touches hidden inner metal
+# along its edges"), so the first 15 degrees of opening scraped them.
+LID_CLEAR = ("t1baron3s", "t1kitsune86", "t1ronin", "t1ramp")
+
+
+def clear_lids(near, moving, margin=0.006, drop=0.008):
+    """Lowers the body points that a hood or trunk passes on its way open (within margin of its swept skin, the
+    hinge line left out as check.py does), when they lie under the closed lid where nobody sees them."""
+    body = near[""][0]
+    cell = margin
+    code = lambda K: (K[:, 0] * 73856093) ^ (K[:, 1] * 19349663) ^ (K[:, 2] * 83492791)  # noqa: E731
+    moved = 0
+    for name, m in moving.items():
+        if not name.startswith(("hood", "trunk")) or name not in near or not near[name][0].P:
+            continue
+        L = np.unique(np.concatenate(near[name][0].P), axis=0)
+        piv = np.asarray(m["pivot"], float); ax = np.asarray(m["axis"], float); ax /= np.linalg.norm(ax)
+        rel = L - piv
+        L = L[np.linalg.norm(rel - np.outer(rel @ ax, ax), axis=1) > 0.08]
+        lo, hi = L.min(0), L.max(0)
+        swept = []
+        for k in range(1, 11):
+            t = np.radians(float(m.get("open", 0.0)) * k / 10.0)
+            K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+            R = np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
+            swept.append((L - piv) @ R.T + piv)
+        have = np.unique(code(np.floor(np.concatenate(swept) / cell).astype(np.int64)))
+        for P in body.P:
+            under = (P[:, 0] > lo[0] + 0.01) & (P[:, 0] < hi[0] - 0.01) & (P[:, 2] > lo[2] + 0.01) & (P[:, 2] < hi[2] - 0.01) & (P[:, 1] < hi[1])
+            for _ in range(4):
+                km = np.floor(P / cell).astype(np.int64)
+                hit = np.zeros(len(P), bool)
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for dz in (-1, 0, 1):
+                            hit |= np.isin(code(km + np.array([dx, dy, dz])), have)
+                hit &= under
+                if not hit.any():
+                    break
+                P[hit, 1] -= drop
+                moved += int(hit.sum())
+    if moved:
+        print("  lowered %d hidden points under the lids clear of their swing" % moved)
+
+
 def two_sided(a):
     P, N, C, M, U, T = a
     # The inner face of a painted skin is the door's shut face and inner panel: painted body colour on the real
@@ -722,6 +817,10 @@ def convert(src, out_root, slug=None):
     lock = float(r.get("steer_lock") or 34.0)
     if key in HANG_CLEAR:
         clear_hanging(near[""][0], *HANG_CLEAR[key])
+    if key in LID_CLEAR:
+        clear_lids(near, r["moving"])
+    if key in STEER_CLEAR:
+        clear_steered(near[""][0], bump, lock, STEER_CLEAR[key])
     arch = liners(bump, lock)
     plate = Mesh()
     if not any(full.material(i)["name"] == "plate" for i in range(len(full.j["materials"]))):
@@ -785,7 +884,8 @@ def convert(src, out_root, slug=None):
     def named(name, key, slug):
         name = RENAMED.get(name, name)
         make = slug.split("-")[0].title()
-        return make + " " + name if key in MAKE_FROM_SLUG and not name.lower().startswith(make.lower()) else name
+        bare = key in MAKE_FROM_SLUG or key.startswith(TRUE_TO_LIFE)
+        return make + " " + name if bare and not name.lower().startswith(make.lower()) else name
 
     def sized(size, key, body):
         P = body.arrays()[0]

@@ -1427,6 +1427,7 @@ std::vector<CarDesign> makeCatalogue()
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
     addCityCars(list);   // vvslov's city service cars (NewSetCars.h): after the supercars
     addRealisticCars(list); // vvslov's realistic set (NewSetCars.h): after the city cars
+    addTrueToLifeCars(list); // vvslov's true-to-life cars (NewSetCars.h): numbers 133-152
     return list;
 }
 
