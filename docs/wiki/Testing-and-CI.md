@@ -1,0 +1,64 @@
+# Testing and CI
+
+Redline is built so that most of it can be checked with no graphics card and no person at the
+keyboard. Every pull request is built and tested on a fresh Windows machine exactly the way Visual
+Studio builds it, and on Linux.
+
+## The workflows
+
+| Workflow | When | What it does |
+| --- | --- | --- |
+| **Build and test** (`.github/workflows/windows.yml`) | Every pull request and every push to `main` | **Windows**: configure with the `x64-release` preset from a fresh clone (downloading assets, DXC and Streamline), build with MSVC, run every headless check, draw Direct3D 12 frames with Windows' software renderer (WARP) and upload them as the `windows-d3d12-frames` artifact, crash on purpose and check the crash report and minidump. **Linux**: build with GCC, run every check, run the frame-time regression check, check crash reports |
+| **README pictures** (`readme-check.yml`) | Pull requests touching the README, `docs/` or the shot tools | `tools/readme/check_images.py`: only the game's own renders, nothing from reference footage or other games, no AI image metadata |
+| **README shots** (`readme-shots.yml`) | Daily, on shot-list changes, or by hand | Draws every shot in `tools/readme/shots/*.txt` from `main` and rewrites the README gallery |
+| **Wiki** (`wiki.yml`) | Pushes to `main`, every six hours, or by hand | Builds this wiki from `docs/wiki/` and the code, and pushes it |
+
+## Headless checks
+
+Each `tests/*Checks.cpp` is its own program (`Redline<Name>Checks`) that builds a piece of the game
+with no window, plays it forward and checks the outcome, exiting non-zero on failure. The full list,
+with what each one covers, is on [[Headless Checks|Headless-Checks]].
+
+```
+cmake --build out/build/x64-release --target RedlineMapChecks
+out\build\x64-release\bin\RedlineMapChecks.exe
+```
+
+CI runs them four at a time, longest first; the ones that time themselves (CPU budgets, streaming,
+parallel jobs) run alone so a busy runner can't fail them. On Linux, `tools/ci/run_checks.sh` does
+this (run it from the build's `bin` folder; `JOBS=N` sets how many at once). Put a check that measures
+time or fails under load in the "alone" list of both `run_checks.sh` and the Windows job.
+
+Good checks:
+
+- **Test behaviour, not code.** "A garbage truck empties every cart on the block and moves on", "the
+  dice come out fair over 24,000 throws", "a walk-up holds when one wall goes and falls when the
+  ground floor does".
+- **Deterministic.** Seeded, so a failure reproduces. Many check that the same input gives the same
+  result twice.
+- **Real numbers.** Compare against real-world data where there is some (0-100 times, air absorption
+  tables, blast curves).
+- **Never skip or loosen a check to get green.** If one is flaky, fix the flakiness (and say so in the
+  pull request).
+
+## Frames and performance
+
+- **D3D12 frames on WARP** catch shader and pipeline breakage before anyone opens Visual Studio. WARP is
+  slow (seconds a frame), so keep scenes short.
+- **Frame-time regression check** (`tools/perf/check_perf.py` against `tools/perf/baseline.json`):
+  exactly repeatable work counters fail above +25%; CPU times only warn. See
+  [[Streaming and Performance|Streaming-and-Performance]].
+
+## What CI can't tell you
+
+Real speed on a real GPU, how the NVIDIA driver behaves, DLSS, sound through real speakers, gamepads,
+and how it feels. Every pull request lists what is **untested on Windows** so it can be tried on the
+real PC (an RTX 5060), using the checklist in [docs/WINDOWS.md](../WINDOWS.md).
+
+## Running things locally in the cloud or on Linux
+
+- Build with the `unix-release` preset (`-DGLFW_BUILD_WAYLAND=OFF` on headless machines).
+- Screenshots without a GPU: run under Xvfb with `LIBGL_ALWAYS_SOFTWARE=1` and
+  `--screenshot-at N file.bmp` (or `--pause-at N`), with `--warmup` to let streaming settle.
+- If GitHub archive downloads are blocked, configure with
+  `-DFETCHCONTENT_SOURCE_DIR_JOLTPHYSICS=<a git clone of JoltPhysics v5.7.0>`.

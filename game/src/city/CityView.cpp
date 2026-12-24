@@ -997,7 +997,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             }
         }
 
-    // Orange signs along the sides of the street swept today or tomorrow.
+    // Orange signs along the sides of the street swept today or tomorrow (today's city only).
+    if (w.settings().year == 0)
     for (int bz = w.blockZ(eye.y - signDistance); bz <= w.blockZ(eye.y + signDistance); ++bz)
         for (int bx = w.blockX(eye.x - signDistance); bx <= w.blockX(eye.x + signDistance); ++bx) {
             if (w.blockKind(bx, bz) != BlockKind::Urban)
@@ -1048,7 +1049,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                     if (c->kind == CrewKind::Pothole && c->pothole == h.id)
                         fill = c->patch;
                 if (cs.potholeOpen(w, h) && fill < 1.0f) {
-                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 1.0f, 0.0f),
+                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 0.0f, 0.0f),
                                                                                          glm::vec3(0.0f, 1.0f, 0.0f),
                                                                                          glm::vec3(0.0f, 0.0f, h.radius * 0.8f)),
                                    glm::vec3(h.at.x, y, h.at.y)});
@@ -1425,6 +1426,22 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
             out.push_back(t);
         }
     }
+    // Rollbacks Teo drives (a repo job's `winch`): the car on the deck.
+    for (const auto& car : sim.cars().cars()) {
+        if (car->deckModel < 0 || car->deckModel >= int(carCatalogue().size()) || car->model < 0 ||
+            car->model >= int(carCatalogue().size()))
+            continue;
+        const CarDesign& truck = carCatalogue()[size_t(car->model)];
+        const CarDesign& d = carCatalogue()[size_t(car->deckModel)];
+        const float deckMid = 0.5f * (truck.length * 0.5f - truck.backlightBase - 0.2f) + 0.5f * (-truck.length * 0.5f);
+        Towed t;
+        t.model = car->deckModel;
+        t.paint = car->deckPaint;
+        t.rotation = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+        t.position = glm::mix(car->previous.position, car->current.position, blend) +
+                     t.rotation * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+        out.push_back(t);
+    }
     return out;
 }
 
@@ -1540,6 +1557,8 @@ void CityView::drawSites(const Simulation& sim, float blend, const glm::vec3& vi
         const Livery livery = carCatalogue()[size_t(ag->model)].livery;
         if (livery != Livery::DumpTruck && livery != Livery::Mixer && livery != Livery::BoomTruck)
             continue;
+        if (carCatalogue()[size_t(ag->model)].piecePack)
+            continue; // (a handed-over model: its own body, drum and crane move with the car's job controls)
         glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
         glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
         if (ag->car) {

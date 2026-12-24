@@ -1,4 +1,5 @@
 #include "GroundMeshes.h"
+#include "PeriodStreets.h"
 #include "trees/Coast.h"
 #include "Foliage.h"
 #include "Random.h"
@@ -45,6 +46,8 @@ float noise2(glm::vec2 p, uint64_t seed)
 
 bool inCity(const World& w, glm::vec2 p)
 {
+    if (w.springfield())
+        return w.districtAt(p) != nullptr;
     const glm::vec2 m = shytown::toMap(p, w.origin());
     return m.x > -40.0f && m.y > -40.0f && m.x < 1040.0f && m.y < 1440.0f;
 }
@@ -147,11 +150,34 @@ struct RoadFrame {
     glm::vec2 at(float a, float c) const { return alongX ? glm::vec2(a, centre + c) : glm::vec2(centre + c, a); }
 };
 
+// The first year Shy Town's streets got painted lines (centre lines with the 1935 national manual).
+constexpr int kShyTownPaint = 1935;
+
 // Lane markings and crosswalks for one road between two intersections, at height y.
 void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool town, const WorldSettings& s, float y)
 {
     const float half = s.laneWidth * 2.0f;
     const float side = f.alongX ? 1.0f : -1.0f; // traffic drives on the right
+    if (s.year != 0 && s.year < 1970) { // any town in a past year
+        // Before the 1971 manual centre lines were white, and a crossing was two
+        // plain lines (springfield/SOURCES.md). Before the 1920s, no paint at all.
+        if (s.year < 1924)
+            return;
+        // Shy Town's downtown streets carried streetcar tracks down the middle until the
+        // 1950s: no centre line or painted crossings there before the 1930s.
+        if (s.town != Town::Springfield && s.year < kShyTownPaint)
+            return;
+        f.rect(mb, a0 + 4.5f, a1 - 4.5f, -0.065f, 0.065f, y, kMarkingWhite, Material::Plain);
+        if (!town)
+            return;
+        for (float at : {0.6f, 3.2f}) {
+            f.rect(mb, a0 + at, a0 + at + 0.15f, -half + 0.3f, half - 0.3f, y, kMarkingWhite, Material::Plain);
+            f.rect(mb, a1 - at - 0.15f, a1 - at, -half + 0.3f, half - 0.3f, y, kMarkingWhite, Material::Plain);
+        }
+        f.rect(mb, a1 - 4.6f, a1 - 4.3f, side * 0.3f, side * half, y, kMarkingWhite, Material::Plain);
+        f.rect(mb, a0 + 4.3f, a0 + 4.6f, -side * 0.3f, -side * half, y, kMarkingWhite, Material::Plain);
+        return;
+    }
     f.rect(mb, a0 + 4.5f, a1 - 4.5f, 0.08f, 0.2f, y, kMarkingYellow, Material::Plain);
     f.rect(mb, a0 + 4.5f, a1 - 4.5f, -0.2f, -0.08f, y, kMarkingYellow, Material::Plain);
     for (float a = a0 + 6.0f; a + 3.0f < a1 - 5.0f; a += 9.0f) {
@@ -216,6 +242,12 @@ void drapedRoad(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int
         return;
     const RoadFrame f{axis == 0, axis == 0 ? (lo.y + hi.y) * 0.5f : (lo.x + hi.x) * 0.5f};
     const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
+    const int year = w.settings().year;
+    if (year != 0 && year < 1970) {
+        if (year >= (w.springfield() ? 1924 : kShyTownPaint))
+            drapedPaint(mb, w, f, a0, a1, -0.065f, 0.065f, kMarkingWhite);
+        return; // edge lines came later too
+    }
     drapedPaint(mb, w, f, a0, a1, 0.08f, 0.2f, kMarkingYellow);
     drapedPaint(mb, w, f, a0, a1, -0.2f, -0.08f, kMarkingYellow);
     const float edge = w.roadWidth() * 0.5f - 0.5f;
@@ -254,8 +286,8 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
         if (!far)
             riverWalls(mb, w, lo, hi, deck - 1.7f, false);
     }
-    // Deck: asphalt on a concrete slab, steel girders underneath.
-    mb.texture = sf.asphalt;
+    // Deck: asphalt on a concrete slab, steel girders underneath (planks on a wooden bridge in 1871).
+    mb.texture = w.settings().year != 0 && w.settings().year < 1880 ? sf.planks : sf.asphalt;
     mb.quadXZ(lo.x, lo.y, hi.x, hi.y, deck, glm::vec3(1.0f), Material::Asphalt);
     mb.texture = sf.concrete;
     mb.box({lo.x, deck - 0.8f, lo.y}, {hi.x, deck - 0.02f, hi.y}, glm::vec3(0.85f), Material::Concrete, false);
@@ -408,7 +440,7 @@ void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int ax
         if (bentsDown)
             continue; // (no name boards or stairs on a station that's half gone)
         // The station's name boards hang under the canopy, facing the tracks and the street.
-        if (const SignRef* sign = signNamed("Constantly Tardy Authority")) {
+        if (const SignRef* sign = signNamed("Shy Town Transit Authority")) {
             for (float a : {glm::mix(p0, p1, 0.3f), glm::mix(p0, p1, 0.7f)}) {
                 const glm::vec2 c = f.at(a, s * 7.02f);
                 const glm::vec3 out = f.alongX ? glm::vec3(0, 0, s) : glm::vec3(s, 0, 0);
@@ -590,6 +622,7 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
 {
     const Island& isl = w.island();
     const Surfaces& sf = surfaces();
+    const bool timber = timberDocksIn(w.settings().year) && !w.springfield();
     for (const Island::River& r : isl.rivers()) {
         if (!r.walled)
             continue;
@@ -647,9 +680,21 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
                     if (!keep && runStart >= 0) {
                         const glm::vec2 q0 = p0 + d * glm::mix(t0, t1, float(runStart) / float(steps));
                         const glm::vec2 q1 = p0 + d * glm::mix(t0, t1, float(s) / float(steps));
-                        mb.texture = sf.concreteWall;
-                        orientedBox(mb, q0, q1, 0.3f, -5.5f, top, glm::vec3(0.82f, 0.8f, 0.76f), Material::Concrete);
-                        if (rail) {
+                        if (timber) {
+                            // Planked dock face on piles, a heavy timber cap along the top, the pile heads proud of it.
+                            mb.texture = -1;
+                            orientedBox(mb, q0, q1, 0.3f, -5.5f, top - 0.2f, glm::vec3(0.2f, 0.16f, 0.12f), Material::Plain);
+                            orientedBox(mb, q0, q1, 0.4f, top - 0.2f, top + 0.05f, glm::vec3(0.3f, 0.25f, 0.19f), Material::Plain);
+                            const float runLen = glm::length(q1 - q0);
+                            for (float u = 1.0f; u < runLen; u += 3.0f) {
+                                const glm::vec2 c = q0 + (q1 - q0) * (u / runLen) - n * side * 0.45f;
+                                mb.cylinder({c.x, -3.0f, c.y}, 0.17f, top + 0.35f + 3.0f, glm::vec3(0.17f, 0.13f, 0.1f), Material::Plain, 7);
+                            }
+                        } else {
+                            mb.texture = sf.concreteWall;
+                            orientedBox(mb, q0, q1, 0.3f, -5.5f, top, glm::vec3(0.82f, 0.8f, 0.76f), Material::Concrete);
+                        }
+                        if (rail && !timber) {
                             const glm::vec2 inward = -n * side * 0.1f;
                             railing(mb, q0 + inward, q1 + inward, top, 1.0f, {0.12f, 0.13f, 0.13f});
                         }
@@ -786,8 +831,14 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             continue;
         switch (p.kind) {
         case RoadKind::Street: {
-            mb.texture = sf.asphalt;
-            mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+            mb.texture = roadSurface(w.settings().year);
+            // A dirt street isn't asphalt: no tar seams or road-film puddles from the asphalt shader.
+            const bool dirt = unpavedIn(w.settings().year);
+            // Before the 1960s' grey aggregate wore through, a past year's asphalt was darker, fresher bitumen.
+            // A dirt street was dark: wet, trodden and full of dung, never sandy (Lake Street, late 1860s).
+            const glm::vec3 tone = dirt ? kMudStreetTone
+                                 : w.settings().year != 0 && w.settings().year < 1960 ? glm::vec3(0.62f, 0.61f, 0.6f) : glm::vec3(1.0f);
+            mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, tone, dirt ? Material::Plain : Material::Asphalt);
             mb.texture = -1;
             // Over water (where a street crosses a river bend) or over an
             // expressway's trench: a slab underneath.
@@ -807,6 +858,17 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             if (!far && p.axis >= 0) {
                 const RoadFrame f{p.axis == 0, p.axis == 0 ? mid.y : mid.x};
                 roadMarkings(mb, f, p.axis == 0 ? p.lo.x : p.lo.y, p.axis == 0 ? p.hi.x : p.hi.y, true, s, 0.03f);
+            }
+            // A past year's streetcar line: rails down the middle, trolley wire overhead.
+            if (!far && !p.el) {
+                if (p.axis >= 0 && streetcarLine(w, p.axis == 0, p.axis == 0 ? bz : bx))
+                    streetcarStreet(mb, w, p.axis == 0, p.axis == 0 ? mid.y : mid.x, p.axis == 0 ? p.lo.x : p.lo.y,
+                                    p.axis == 0 ? p.hi.x : p.hi.y, 0.0f, true, hashOf(s.seed, 0x5c43, legacyBlock(bx), legacyBlock(bz), p.axis));
+                if (p.axis < 0)
+                    for (const bool alongX : {true, false})
+                        if (streetcarLine(w, alongX, alongX ? bz : bx))
+                            streetcarStreet(mb, w, alongX, alongX ? mid.y : mid.x, alongX ? p.lo.x : p.lo.y, alongX ? p.hi.x : p.hi.y,
+                                            0.0f, false, 0);
             }
             break;
         }
@@ -847,9 +909,11 @@ redline::MeshData buildHorizonTerrain(const World& w)
     // The whole island on a 64 m grid. Each corner is lowered by how far the
     // coarse surface could poke above the real ground near it, so close up
     // the detailed ground always covers it.
+    // Inland, the land goes on past the map's edge into the haze.
     const float cell = 64.0f;
-    const int n = int(w.sizeMetres() / cell);
-    const glm::vec2 o = w.origin();
+    const int past = w.island().inland() ? 110 : 0;
+    const int n = int(w.sizeMetres() / cell) + past * 2;
+    const glm::vec2 o = w.origin() - glm::vec2(float(past) * cell);
     const Island& isl = w.island();
     std::vector<float> h(size_t(n + 1) * size_t(n + 1)), drop(size_t(n + 1) * size_t(n + 1), 0.5f);
     for (int j = 0; j <= n; ++j)
@@ -943,6 +1007,8 @@ redline::MeshData buildWavePatch()
 redline::MeshData buildWaterPlane(const World& w)
 {
     MeshBuilder mb;
+    if (w.island().inland())
+        return mb.data(); // no sea
     const glm::vec2 c = w.origin() + glm::vec2(w.sizeMetres() * 0.5f);
     const float r = 60000.0f;
     // A grid rather than one quad, so the far edge isn't one enormous triangle,

@@ -63,7 +63,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
     ap.add_argument("--mpfb", required=True)
-    ap.add_argument("--textures", required=True, help="folder with the Poly Haven fabric textures (cotton_jersey, denim_fabric, brown_leather)")
+    ap.add_argument("--textures", required=True, help="folder with the Poly Haven fabric textures (cotton_jersey, denim_fabric, brown_leather, bi_stretch)")
     ap.add_argument("--weights", required=True, help="MakeHuman default_weights.mhw")
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, default=2048)
@@ -724,12 +724,16 @@ def main():
             alb *= (1 - 0.08 * st)[:, None]
             rough[:] = 0.88
         elif kind == "bomber":
-            ph = triplanar(photos["brown_leather"], pos, nrm, 0.35)
+            # A matte nylon-twill flight jacket (MA-1 cut), not shiny leather:
+            # the weave of a real polyester photo (Poly Haven bi_stretch, CC0),
+            # faded on the ridges and at the seams from wear.
+            ph = triplanar(photos["bi_stretch"], pos, nrm, 0.09)
             lum = ph.mean(axis=-1, keepdims=True)
             rel = lum / max(float(lum.mean()), 1e-3)
-            alb = colour * (0.75 + 0.35 * rel)
-            height += (lum[:, 0] - lum.mean()) * 0.0012
-            rough = (0.42 + 0.25 * np.clip(rel[:, 0] - 0.7, 0, 1)).astype(np.float32)
+            fade = np.clip(0.5 + 0.5 * np.sin(x * 37.0 + y * 23.0) * np.sin(z * 31.0 - y * 17.0), 0, 1)[:, None]
+            alb = colour * (0.82 + 0.22 * rel) * (1.0 + 0.1 * fade)
+            height += (lum[:, 0] - lum.mean()) * 0.0005
+            rough = (0.74 + 0.1 * np.clip(rel[:, 0] - 0.8, 0, 1)).astype(np.float32)
             # Creased wear: lighter, rougher on the ridges of the folds (from the curvature-ish height of the photo).
             ribs = rib > 0.5
             knit = 0.0004 * np.sin(2 * np.pi * bs / 0.004)
@@ -767,10 +771,10 @@ def main():
                 st = np.maximum(st, np.where(on, stitches(np.abs(perp) - 0.0075, t), 0))
             height += 0.0002 * st
             alb *= (1 - 0.25 * st)[:, None]
-            # The lining: an orange quilted flight-jacket lining.
+            # The lining: a dark charcoal quilted lining (matte, like the shell).
             quilt = 0.0006 * (np.abs(np.sin(2 * np.pi * (x + y) / 0.07)) + np.abs(np.sin(2 * np.pi * (x - y) / 0.07)))
-            alb = np.where(inner[:, None], np.array([0.75, 0.22, 0.03]) ** 1.0, alb)
-            rough = np.where(inner, 0.45, rough)
+            alb = np.where(inner[:, None], np.array([0.055, 0.055, 0.06]) * (1 + 3 * quilt)[:, None], alb)
+            rough = np.where(inner, 0.72, rough)
             height = np.where(inner, -quilt, height)
             metal = np.where(inner, 0, metal)
         elif kind == "jeans":
@@ -843,9 +847,13 @@ def main():
             lum = ph.mean(axis=-1, keepdims=True)
             rel = lum / max(float(lum.mean()), 1e-3)
             t, a = T["shoe_t"][m], T["shoe_a"][m]
-            alb = colour * (0.93 + 0.07 * rel)
-            height += (lum[:, 0] - lum.mean()) * 0.0004
-            rough = np.full(n, 0.55, np.float32)
+            # Off-white grained leather, worn: grain from the photo, a little
+            # street grime toward the sole, creases across the toe where it flexes.
+            grime = np.clip(1.0 - (y - 0.01) / 0.05, 0, 1)
+            crease = (t > 0.68) & (t < 0.82) & (np.sin(2 * np.pi * t / 0.025 + a * 3.0) > 0.7)
+            alb = colour * (0.8 + 0.2 * rel) * (1.0 - 0.12 * grime)[:, None] * np.where(crease, 0.9, 1.0)[:, None]
+            height += (lum[:, 0] - lum.mean()) * 0.0007 - np.where(crease, 0.0004, 0)
+            rough = np.full(n, 0.62, np.float32)
             upper = sole < 0.5
             topc = np.minimum(a, 1 - a)        # 0 on top .. 0.5 underneath
             # Toe cap seam and perforations.
@@ -882,7 +890,7 @@ def main():
             alb = np.tile(colour, (n, 1))
         return np.clip(alb, 0, 1), np.clip(rough, 0.05, 1), height, metal
 
-    photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather")}
+    photos = {k: load_photo(k) for k in ("cotton_jersey", "denim_fabric", "brown_leather", "bi_stretch")}
 
     def bake_atlas(aname, members):
         size = args.size

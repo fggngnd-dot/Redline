@@ -400,6 +400,38 @@ void CombatView::hydrantGeyser(const glm::vec3& stub, float dt)
     }
 }
 
+void CombatView::manholeSurge(const glm::vec3& hole, float strength, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // A column h high leaves at sqrt(2 g h): 0.3 m at 2.4 m/s, 1.5 m at 5.4 m/s. Wide
+    // and lumpy (the lid's gone, the water comes up the whole 60 cm hole), brown with
+    // what it's carried up, falling back on the water round it.
+    const float h = 0.25f + 1.3f * std::clamp(strength, 0.0f, 1.0f);
+    const float v0 = std::sqrt(2.0f * 9.81f * h);
+    float n = (120.0f + 260.0f * strength) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        const glm::vec3 side = randomDir();
+        const glm::vec2 s2 = glm::normalize(glm::vec2(side.x, side.z) + glm::vec2(1e-4f, 0.0f));
+        const float r = 0.28f * std::sqrt(random());
+        Particle q;
+        q.position = hole + glm::vec3(s2.x * r, 0.02f, s2.y * r);
+        q.velocity = glm::vec3(s2.x, 0.0f, s2.y) * (0.4f + 1.4f * random() * (r / 0.28f)) + glm::vec3(0.0f, v0 * (0.55f + 0.45f * random()), 0.0f);
+        q.color = glm::mix(glm::vec3(0.36f, 0.30f, 0.22f), glm::vec3(0.70f, 0.70f, 0.66f), 0.35f * random());
+        q.size = 0.02f + 0.03f * random();
+        q.grow = 0.04f;
+        q.stretch = 0.03f;
+        q.maxLife = 0.6f + 0.8f * random();
+        q.gravity = 9.81f;
+        q.drag = 0.6f;
+        q.floor = hole.y;
+        m_particles.push_back(q);
+    }
+}
+
 void CombatView::hydrantOpen(const glm::vec3& base, const glm::vec3& out, bool sprayCap, float dt)
 {
     if (dt <= 0.0f)
@@ -1237,7 +1269,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             const Rgba magCol = combat.magazine(id) == 0 ? accent : Rgba::white();
             m_hud.shadowedText(mag, {right - wSpare - 10.0f * s, base}, 58.0f * s, magCol, TextAlign::Right);
         }
-        m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
+        if (!quiet || w.cls != WeaponClass::None)
+            m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
                            TextAlign::Right);
         if (combat.reloading()) {
             const float bw = 200.0f * s, bh = 5.0f * s;

@@ -8,7 +8,9 @@
 #include <redline/Log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <future>
 #include <cstdio>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -16,6 +18,15 @@
 #include <sstream>
 
 namespace sandbox::destruction {
+
+// Panes for a front's lots, built on a worker in the front's order.
+struct PanePrefetch {
+    std::vector<std::vector<WindowPane>> panes; // by target
+    std::vector<char> wanted;                   // not cached when the blast went off
+    std::atomic<size_t> ready{0};               // targets [0, ready) are built
+    std::atomic<bool> cancelled{false};
+    std::future<void> job;
+};
 
 namespace {
 
@@ -37,7 +48,17 @@ float paneArea(const WindowPane& p) { return glm::length(p.corner[1] - p.corner[
 } // namespace
 
 GlassSystem::GlassSystem(std::shared_ptr<const World> world) : m_world(std::move(world)) {}
-GlassSystem::~GlassSystem() = default;
+GlassSystem::~GlassSystem() { cancel(m_fronts); }
+
+void GlassSystem::cancel(std::deque<Front>& fronts)
+{
+    for (Front& f : fronts)
+        if (f.prefetch)
+            f.prefetch->cancelled = true;
+    for (Front& f : fronts)
+        if (f.prefetch && f.prefetch->job.valid())
+            f.prefetch->job.wait();
+}
 
 float GlassSystem::strengthOf(const WindowPane& p, uint64_t lotSeed, size_t index)
 {
@@ -77,14 +98,21 @@ LotGlass* GlassSystem::lotGlass(int bx, int bz, int lot)
         it->second->lastUsed = m_clock;
         return it->second.get();
     }
+    std::vector<WindowPane> panes;
+    windowPanes(plan, l, w.settings().kerbHeight, panes);
+    return addLot(bx, bz, lot, l, std::move(panes));
+}
+
+LotGlass* GlassSystem::addLot(int bx, int bz, int lot, const Lot& l, std::vector<WindowPane> panes)
+{
     evict(); // (before adding: the new one must survive)
     auto g = std::make_unique<LotGlass>();
     g->bx = bx;
     g->bz = bz;
     g->lot = lot;
     g->seed = l.seed;
-    g->ground = w.settings().kerbHeight;
-    windowPanes(plan, l, g->ground, g->panes);
+    g->ground = m_world->settings().kerbHeight;
+    g->panes = std::move(panes);
     g->state.assign(g->panes.size(), PaneState::Intact);
     glm::vec3 c(0.0f);
     for (const WindowPane& p : g->panes)
@@ -112,7 +140,7 @@ void GlassSystem::evict()
 
 void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
 {
-    if (tntKg <= 0.0f)
+    if (tntKg <= 0.0f || !fakeRoomsBreak)
         return;
     // Out past this even a face-on big pane holds (reflection doubles it at most).
     float reach = rangeForKpa(tntKg, kWeakest * 0.5f);
@@ -134,16 +162,46 @@ void GlassSystem::blast(const glm::vec3& centre, float tntKg, float maxReach)
                 const Lot& l = plan.lots[i];
                 const float d = rectDistance(p, {l.x0, l.z0}, {l.x1, l.z1});
                 if (d <= reach)
-                    f.targets.push_back({d, bx, bz, int(i)});
+                    f.targets.push_back({d, bx, bz, int(i), l.seed});
             }
         }
     std::sort(f.targets.begin(), f.targets.end(), [](const Front::Target& a, const Front::Target& b) { return a.distance < b.distance; });
-    if (!f.targets.empty())
-        m_fronts.push_back(std::move(f));
+    if (f.targets.empty())
+        return;
+    auto pre = std::make_shared<PanePrefetch>();
+    pre->panes.resize(f.targets.size());
+    pre->wanted.resize(f.targets.size());
+    bool any = false;
+    for (size_t i = 0; i < f.targets.size(); ++i) {
+        pre->wanted[i] = m_lots.count(f.targets[i].seed) == 0;
+        any = any || pre->wanted[i];
+    }
+    if (any && m_background) {
+        std::shared_ptr<const World> world = m_world;
+        std::vector<Front::Target> targets = f.targets;
+        PanePrefetch* raw = pre.get();
+        pre->job = std::async(std::launch::async, [world, targets = std::move(targets), raw] {
+            const float kerb = world->settings().kerbHeight;
+            for (size_t i = 0; i < targets.size(); ++i) {
+                if (raw->cancelled.load(std::memory_order_relaxed))
+                    return;
+                if (raw->wanted[i]) {
+                    const BlockPlan plan = world->planBlock(targets[i].bx, targets[i].bz);
+                    if (size_t(targets[i].lot) < plan.lots.size())
+                        windowPanes(plan, plan.lots[size_t(targets[i].lot)], kerb, raw->panes[i]);
+                }
+                raw->ready.store(i + 1, std::memory_order_release);
+            }
+        });
+        f.prefetch = std::move(pre);
+    }
+    m_fronts.push_back(std::move(f));
 }
 
 int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& from)
 {
+    if (!fakeRoomsBreak)
+        return 0; // (painted rooms: the pane stays)
     const World& w = *m_world;
     const glm::vec2 p{point.x, point.z};
     const float reach = radius + 0.6f;
@@ -202,6 +260,8 @@ int GlassSystem::strike(const glm::vec3& point, float radius, const glm::vec3& f
 
 void GlassSystem::breakLot(LotGlass& g, const glm::vec3& centre, float tntKg)
 {
+    if (!fakeRoomsBreak)
+        return;
     GlassBreak b;
     b.from = centre;
     glm::vec3 sum(0.0f);
@@ -234,9 +294,26 @@ void GlassSystem::step(float dt, const glm::vec3& viewer)
         for (Front& f : m_fronts) {
             f.elapsed += dt;
             const float reached = f.elapsed * kSoundSpeed + 2.0f;
+            const size_t ready = f.prefetch ? f.prefetch->ready.load(std::memory_order_acquire) : f.targets.size();
             while (f.next < f.targets.size() && f.targets[f.next].distance <= reached) {
-                const Front::Target& t = f.targets[f.next++];
-                if (LotGlass* g = lotGlass(t.bx, t.bz, t.lot))
+                const size_t i = f.next;
+                const Front::Target& t = f.targets[i];
+                LotGlass* g = nullptr;
+                auto cached = m_lots.find(t.seed);
+                if (cached != m_lots.end()) {
+                    g = cached->second.get();
+                    g->lastUsed = m_clock;
+                } else if (f.prefetch && f.prefetch->wanted[i]) { // (built on the worker)
+                    if (i >= ready)
+                        break; // its panes are still being built: a moment late, nobody can tell
+                    const BlockPlan plan = m_world->planBlock(t.bx, t.bz);
+                    if (size_t(t.lot) < plan.lots.size())
+                        g = addLot(t.bx, t.bz, t.lot, plan.lots[size_t(t.lot)], std::move(f.prefetch->panes[i]));
+                } else {
+                    g = lotGlass(t.bx, t.bz, t.lot); // built here: no worker, or cached at the blast and dropped since
+                }
+                ++f.next;
+                if (g)
                     breakLot(*g, f.centre, f.tntKg);
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
                 if (ms > kBudgetMs)
@@ -319,6 +396,7 @@ void GlassSystem::setGone(uint64_t lotSeed, const glm::vec3& inside, int pane, b
 
 void GlassSystem::clear()
 {
+    cancel(m_fronts);
     m_lots.clear();
     m_fronts.clear();
     m_breaks.clear();

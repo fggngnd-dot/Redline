@@ -57,6 +57,8 @@ public:
     void knockDown(const glm::vec3& push);
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
     bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
+    // Lying there: get up as soon as he's still enough (as the get-up key does), e.g. once he's out from under someone.
+    void getUpSoon() { m_wantsUp = true; }
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);
@@ -99,6 +101,10 @@ public:
     // with where the seat is) and the walking capsule waits out of the way.
     void enterCar();
     void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // Held in a pose the game builds itself (a kart's laid-back seat, a skateboard stance): call every
+    // step after enterCar(), with where the feet go and which way the body faces. exitCar() lets go.
+    void holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation);
+    float hipHeight() const; // the pelvis joint's height above the feet standing at rest (m)
     // While "in" (enterCar): the body in any pose, its pelvis at `pelvis` (climbing into a cab).
     void placePosed(const redline::physics::HumanoidPose& pose, const glm::vec3& pelvis, const glm::quat& rotation);
     const redline::physics::HumanoidRig& rig() const { return m_rig; }

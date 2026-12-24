@@ -2,14 +2,14 @@
 // Shy Town's city services: the crews that keep the city running, out on
 // the streets around the player like the police and the paramedics.
 //
-//   * Streets & Sanitization garbage trucks work their weekly routes from
+//   * Streets & Sanitation garbage trucks work their weekly routes from
 //     5 AM: a driver and two laborers riding the back step, who hop off at
 //     each stop, wheel the black carts from the kerb to the truck, hook them
 //     on the tipper, and wheel them back empty.
 //   * Street sweepers brush the kerb lane of each side of a street on its
 //     day (orange "no parking" signs the day before). The Dept. of
 //     Fine-ance's parking aides walk the block writing $60 tickets, and
-//     Untied Road Towing hauls the cars still there off to the city impound,
+//     Calder Road Towing hauls the cars still there off to the city impound,
 //     yours included: pay the tow and storage at the impound to get it back.
 //   * Snow Command (winter S4): when it snows, Streets & San's plow-spreaders
 //     work the streets round the clock, salting ahead of the snow and
@@ -56,17 +56,17 @@ struct GroundWater;
 namespace sandbox::city {
 
 enum class CrewKind : uint8_t {
-    Garbage,     // Streets & Sanitization packer + two laborers
+    Garbage,     // Streets & Sanitation packer + two laborers
     Sweeper,     // a street sweeper on its route
     ParkingAide, // writing tickets on foot along a sweeping-day block
-    Tow,         // Untied Road Towing's rollback, after one car
+    Tow,         // Calder Road Towing's rollback, after one car
     Pothole,     // Dept. of Transportation: a hot-patch truck and two workers, cones and a flagger
-    AnimalControl, // Animal Scare & Control: a kennel van and an officer, for a dog left on its own
-    LineCrew,    // ComEdy Electric: a bucket truck, a lineman up the pole and a groundman
-    Rodent,      // Bureau of Rodent Relations: a pickup and a baiter, for a block with rats
+    AnimalControl, // Animal Care & Control: a kennel van and an officer, for a dog left on its own
+    LineCrew,    // Lakeshore Electric: a bucket truck, a lineman up the pole and a groundman
+    Rodent,      // Bureau of Rodent Control: a pickup and a baiter, for a block with rats
     Construction, // a building site's trucks and trades: dump truck, mixer, boom truck, builders' pickup
     Coroner,     // the Crook County Medical Examiner: a removal van and two investigators, for a body
-    Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
+    Mail,        // the U.S. Mail: a delivery truck and its carrier, walking a block's houses
     SchoolBus,   // a yellow school bus on its morning or afternoon run: stop arm out at each stop
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
@@ -88,13 +88,13 @@ const char* vendorName(VendorKind k);
 
 // The city's TV news (city/NewsCrews.cpp): four stations, each with live trucks; one helicopter.
 enum class NewsStation : uint8_t {
-    Wgnope9,     // WGN-ope Channel 9 (the station on the map): navy and white, a red pinstripe
-    Eyewitless7, // Eyewitless News 7: white, a big red 7 on a blue tile
-    NBSee5,      // NBSee 5: white, a fan of six coloured stripes, a gold 5
-    Faux32,      // FAUX 32: black over red, the white numerals; a satellite truck (no mast)
+    Wgnope9,     // Channel 9 Shy Town (the station on the map): navy and white, a red pinstripe
+    Eyewitless7, // Action News 7: white, a big red 7 on a blue tile
+    NBSee5,      // News 5: white, a fan of six coloured stripes, a gold 5
+    Faux32,      // KTV 32: black over red, the white numerals; a satellite truck (no mast)
     Count
 };
-const char* stationName(NewsStation s); // "WGN-ope Channel 9"
+const char* stationName(NewsStation s); // "Channel 9 Shy Town"
 const char* stationShort(NewsStation s); // "Channel 9"
 
 // Something newsworthy, as the game hands it over every step (Simulation::stepCity): an open
@@ -155,6 +155,7 @@ struct Crew {
     uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
     std::vector<uint32_t> people; // pedestrian ids
     float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float jammed = 0.0f;          // seconds the truck's sat still on the way (stuck in traffic)
     float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
 
     // Garbage: the block it's working, its stops (carts grouped where the truck halts).
@@ -266,6 +267,7 @@ struct Crew {
     VendorKind vendor = VendorKind::Paletero;
     glm::vec2 cartAt{0.0f};
     float cartYaw = 0.0f;
+    bool cartInHand = false; // walkers: hands on the handle, pushing it (not walking back to it)
     std::vector<glm::vec2> route;
     size_t routeAt = 0;
     float pause = 0.0f, nextCustomer = 0.0f, serving = 0.0f, closeAt = 0.0f;
@@ -308,6 +310,8 @@ struct Crew {
     glm::vec2 cameraSpot{0.0f}, reporterSpot{0.0f};
     float liveTime = -1.0f, nextLive = 0.0f, storyOver = -1.0f;
     int liveShots = 0, brollAt = 0;
+    float markBlocked = 0.0f; // seconds the reporter's been kept off the mark with everything else ready
+    int markMoves = 0;        // how often they've picked a new spot since the last live shot
     bool tripod = false; // the camera's up on its sticks (else on the shoulder or in the truck)
     bool playerOnAir = false; // the player's walked into this live shot
 };
@@ -485,7 +489,7 @@ public:
     const CartLive* cartLive(uint64_t id) const;
     bool ticketed(uint32_t carId) const { return m_tickets.count(carId) != 0; }
     bool swept(const World& world, const Face& f) const; // swept today already
-    // The impound prompt ("E: pay $175 and take your Toyoyo Calmly"), or empty.
+    // The impound prompt ("E: pay $175 and take your Hoshida Serene"), or empty.
     const std::string& prompt() const { return m_prompt; }
     bool keysTaken() const { return !m_prompt.empty(); }
     const std::vector<ImpoundedCar>& impounded() const { return m_impounded; }
@@ -545,7 +549,7 @@ public:
     // A line crew to the nearest street pole to `near` (booked or not). False if none in reach.
     bool sendLineCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
     int lineJobsDone() const { return m_lineJobsDone; }
-    // ---- Rats and the Bureau of Rodent Relations ----
+    // ---- Rats and the Bureau of Rodent Control ----
     // The rat burrows on a block (beside its garbage carts) and how ratty it is (0..1).
     const std::vector<glm::vec2>& ratBurrows(const World& w, int bx, int bz) const;
     float rattiness(const World& w, int bx, int bz) const;
@@ -652,6 +656,20 @@ public:
     int plowPasses() const { return m_plowPasses; } // faces plowed by a truck you could see
     int saltPasses() const { return m_saltPasses; }
     float plowMetres() const { return m_plowMetres; }
+    // Teo at the wheel of a Snow Command truck (gigs J6, the snow route job): the blade is down
+    // whenever he's moving along a lane with snow on it, so the street he drives gets plowed,
+    // bermed and salted the same as the city's own trucks do it. Counted per face: a face is
+    // done once he's taken the blade down most of its length in one go.
+    int playerFacesPlowed() const { return m_playerFaces; }
+    float playerPlowMetres() const { return m_playerPlowMetres; }
+    bool playerBladeDown() const { return m_playerBlade; }
+    // Teo at the wheel of a Mister Melty truck (gigs J6, the ice cream route): the tune plays off
+    // the roof speaker while he cruises slowly and for a bit after he stops; parked at a kerb, the
+    // window's open and whoever's walking by comes over, lines up and buys (the same line and
+    // serving as the city's own trucks). Counted for the job: sold, and the takings in dollars.
+    const Crew* playerIceCream() const { return m_iceCream.get(); }
+    int playerIceCreamSold() const { return m_iceCreamSold; }
+    int playerIceCreamTakings() const { return m_iceCreamTakings; }
     // ---- Snow bans and dibs (winter S4b; city/SnowBans.cpp) ----
     // Which ban, if any, is on for this face right now.
     SnowBan banNow(const World& world, const Face& f) const;
@@ -676,6 +694,8 @@ public:
     bool sendVendor(const World& world, TrafficSystem& traffic, PedestrianSystem& people, VendorKind kind, glm::vec2 near);
     // Is it this vendor's time and weather? (hour 0..24, weekday 0 Monday, degrees C, rain mm/h.)
     static bool vendorOut(VendorKind kind, float hour, int weekday, float temperature, float rain);
+    // Did anyone sell this on the street in that year? (0 = today.)
+    static bool vendorInYear(VendorKind kind, int year);
     int vendorSales() const { return m_vendorSales; }   // to people on the street
     int playerPurchases() const { return m_playerPurchases; }
     int bellRings() const { return m_bellRings; }       // a paletero's bells (CityAudio)
@@ -685,7 +705,7 @@ public:
         const char* label = "";
         int price = 0;
     };
-    static std::vector<VendorItem> vendorMenu(VendorKind kind);
+    static std::vector<VendorItem> vendorMenu(VendorKind kind, int year = 0);
 
     // ---- The news ----
     // A live truck from one of the stations parks back from a big story (a building fire, shots
@@ -815,6 +835,15 @@ private:
     std::unordered_set<uint64_t> m_plowClaimed;
     const weather::WeatherSystem* m_weather = nullptr;
     int m_plowPasses = 0, m_saltPasses = 0;
+    void playerPlow(const World& w, const CityInput& in, float dt);
+    void playerIceCreamStep(const World& w, const CityInput& in, PedestrianSystem* people, float dt);
+    std::unique_ptr<Crew> m_iceCream; // the player's truck (not in m_crews: nobody else drives it)
+    int m_iceCreamSold = 0, m_iceCreamTakings = 0;
+    int m_playerFaces = 0;
+    float m_playerPlowMetres = 0.0f;
+    bool m_playerBlade = false;
+    uint64_t m_playerFace = 0;    // the face the blade's on now
+    float m_playerFaceFrom = 0.0f, m_playerFaceTo = 0.0f; // metres along it this pass
     float m_plowMetres = 0.0f, m_plowCooldown = 0.0f;
     // Snow bans and dibs.
     float m_dayOfYear = 196.0f;

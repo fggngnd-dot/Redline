@@ -55,15 +55,26 @@ add_library(RedlineGame STATIC
     src/motion/Motion.cpp
     src/motion/Motion.h
     src/CarAudio.cpp
+    src/OneOffCars.cpp
+    src/NewSetCars.cpp
+    src/CarPacks.cpp
+    src/CarPacks.h
+    src/OneOffCars.h
     src/WorldAudio.cpp
     src/acoustics/SceneAcoustics.cpp
     src/music/MusicDirector.cpp
     src/music/GameMusic.cpp
+    src/radio/Station.cpp
+    src/radio/RadioVoice.cpp
+    src/radio/GameRadio.cpp
     src/CarAudio.h
     src/WorldAudio.h
     src/acoustics/SceneAcoustics.h
     src/music/MusicDirector.h
     src/music/GameMusic.h
+    src/radio/Station.h
+    src/radio/RadioVoice.h
+    src/radio/GameRadio.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -86,6 +97,11 @@ add_library(RedlineGame STATIC
     src/Props.h
     src/Random.h
     src/GroundMeshes.cpp
+    src/PeriodStreets.cpp
+    src/PeriodHarbour.cpp
+    src/PeriodHarbour.h
+    src/PeriodTraffic.cpp
+    src/PeriodTraffic.h
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp
@@ -113,6 +129,19 @@ add_library(RedlineGame STATIC
     src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
+    src/springfield/Calendar.cpp
+    src/springfield/Calendar.h
+    src/springfield/Houses.cpp
+    src/springfield/ShopSigns.cpp
+    src/springfield/Square.cpp
+    src/springfield/Square.h
+    src/springfield/StreetDressing.cpp
+    src/springfield/StreetDressing.h
+    src/springfield/Houses.h
+    src/springfield/HouseSurfaces.cpp
+    src/springfield/HouseSurfaces.h
+    src/springfield/Springfield.cpp
+    src/springfield/Springfield.h
     src/ShyTown.h
     src/Signs.cpp
     src/NeonDemo.cpp
@@ -123,6 +152,8 @@ add_library(RedlineGame STATIC
     src/Streets.cpp
     src/Streets.h
     src/StreetProps.cpp
+    src/CityGlow.cpp
+    src/CityGlow.h
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp
@@ -150,11 +181,18 @@ add_library(RedlineGame STATIC
     src/memory/Memory.h
     src/memory/Social.cpp
     src/memory/Social.h
+    src/memory/Ties.cpp
+    src/memory/Ties.h
+    src/memory/Revenge.cpp
+    src/memory/Feuds.cpp
+    src/memory/Revenge.h
     src/investigation/Cases.cpp
     src/investigation/Cases.h
     src/investigation/SceneView.cpp
     src/investigation/SceneView.h
     src/life/Census.cpp
+    src/life/Changes.cpp
+    src/life/Changes.h
     src/life/Census.h
     src/life/Life.cpp
     src/life/Life.h
@@ -196,6 +234,7 @@ add_library(RedlineGame STATIC
     src/weather/FireworksView.cpp
     src/weather/FireworksView.h
     src/weather/WeatherSystem.cpp
+    src/weather/CloudSky.cpp
     src/weather/Seasons.cpp
     src/weather/RoadGrip.cpp
     src/weather/IceMesh.cpp
@@ -205,6 +244,16 @@ add_library(RedlineGame STATIC
     src/weather/LakeIceView.cpp
     src/weather/SnowTracks.cpp
     src/weather/SnowTrackView.cpp
+    src/weather/Felled.cpp
+    src/weather/StormDamage.cpp
+    src/weather/StormDamageSim.cpp
+    src/weather/Floods.cpp
+    src/weather/FloodSim.cpp
+    src/weather/FloodView.cpp
+    src/weather/StormDamageView.cpp
+    src/weather/Tornadoes.cpp
+    src/weather/Lightning.cpp
+    src/weather/Hail.cpp
     src/weather/WeatherSystem.h
     src/water/BoatDeck.cpp
     src/MeshPack.cpp
@@ -248,8 +297,16 @@ add_library(RedlineGame STATIC
     src/WorldMeshes.cpp
     src/WorldMeshes.h
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
+    src/vehicles/HeavyLoadView.cpp
+    src/vehicles/HeavyLoadView.h
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/VehicleControls.cpp
+    src/vehicles/VehicleControls.h
+    src/vehicles/VehicleAudio.cpp
+    src/vehicles/VehicleAudio.h
+    src/vehicles/VehicleInput.cpp
+    src/vehicles/VehicleInput.h
     src/vehicles/Occupants.cpp
     src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
@@ -359,10 +416,13 @@ add_library(RedlineGame STATIC
     src/destruction/GlassSystem.cpp
     src/destruction/PropKnocks.cpp
     src/destruction/Spans.cpp
+    src/destruction/Skyscrapers.cpp
+    src/destruction/SkyscrapersView.cpp
     src/destruction/Craters.cpp
     src/destruction/Facades.cpp
     src/destruction/TowerFire.cpp
     src/destruction/Spans.h
+    src/destruction/Skyscrapers.h
     src/destruction/Craters.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp
@@ -404,6 +464,18 @@ add_library(RedlineGame STATIC
     src/damage/WoundPoses.h
     src/damage/Wounds.cpp
     src/damage/Wounds.h
+    src/gigs/GigApps.cpp
+    src/gigs/GigApps.h
+    src/gigs/GigBoard.cpp
+    src/gigs/GigBoard.h
+    src/gigs/GigJobs.cpp
+    src/gigs/GigJobs.h
+    src/gigs/GigRide.cpp
+    src/gigs/GigSession.cpp
+    src/gigs/Bounty.cpp
+    src/gigs/Repo.cpp
+    src/gigs/GigSession.h
+    src/gigs/GigRide.h
     src/gore/BodyGore.cpp
     src/gore/BodyGore.h
     src/gore/GoreDemo.cpp
@@ -433,6 +505,8 @@ add_library(RedlineGame STATIC
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
     # The minimap and the full-screen map
+    src/map/MapFog.cpp
+    src/map/MapFog.h
     src/map/MapGeometry.cpp
     src/map/MapGeometry.h
     src/map/MapPainter.cpp
@@ -442,6 +516,8 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/map/MapScreen.cpp
+    src/map/MapStyle.h
     src/roads/LandRouter.cpp
     src/roads/LandRouter.h
     src/roads/RoadMeshes.cpp
@@ -460,10 +536,14 @@ add_library(RedlineGame STATIC
     src/ui/Captions.h
     src/ui/Controls.cpp
     src/ui/EmoteWheel.cpp
+    src/ui/VehicleMenu.cpp
+    src/ui/VehicleMenu.h
     src/ui/Controls.h
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
     src/ui/FrontEnd.cpp
+    src/ui/LoadingScreen.cpp
+    src/ui/LoadingScreen.h
     src/ui/FrontEnd.h
     src/ui/Logo.cpp
     src/ui/Logo.h
@@ -537,6 +617,38 @@ add_library(RedlineGame STATIC
     src/dice/DiceTable.h
     src/dice/DiceTrouble.cpp
     src/dice/DiceView.cpp
+    src/activities/PoolPhysics.cpp
+    src/activities/EightBall.cpp
+    src/activities/Pool.cpp
+    src/activities/PoolView.cpp
+    src/activities/PoolAudio.cpp
+    src/activities/Darts.cpp
+    src/activities/BarDarts.cpp
+    src/activities/Shuffleboard.cpp
+    src/activities/BarShuffle.cpp
+    src/activities/ShuffleView.cpp
+    src/activities/BarDice.cpp
+    src/activities/BarDiceView.cpp
+    src/activities/Sites.cpp
+    src/activities/Cornhole.cpp
+    src/activities/BarCornhole.cpp
+    src/activities/CornholeView.cpp
+    src/activities/Chess.cpp
+    src/activities/ParkChess.cpp
+    src/activities/ChessView.cpp
+    src/activities/MiniGolf.cpp
+    src/activities/GolfRound.cpp
+    src/activities/GolfView.cpp
+    src/activities/Batting.cpp
+    src/activities/BattingCage.cpp
+    src/activities/Karts.cpp
+    src/activities/Raceway.cpp
+    src/activities/KartView.cpp
+    src/activities/Skate.cpp
+    src/activities/SkateSession.cpp
+    src/activities/SkateView.cpp
+    src/activities/CageView.cpp
+    src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp
     src/dice/DicePhysics.h
@@ -546,6 +658,8 @@ add_library(RedlineGame STATIC
     src/encounters/EncounterLines.cpp
     src/encounters/EncounterLines.h
     src/encounters/EncounterSim.cpp
+    src/encounters/EncounterUtil.h
+    src/encounters/EncountersMore.cpp
     src/encounters/EncounterView.cpp
     src/encounters/EncounterView.h
     src/encounters/EncounterAudio.cpp
@@ -566,15 +680,48 @@ add_library(RedlineGame STATIC
     src/stealth/StealthPoses.h
     src/stealth/StealthView.cpp
     src/stealth/StealthView.h
+    # The time travel game: dates, speed and fuel; the dash, the coils, looking for fuel
+    src/timetravel/Era.cpp
+    src/timetravel/Era.h
+    src/timetravel/HoverDrive.cpp
+    src/timetravel/HoverDrive.h
+    src/timetravel/Purse.cpp
+    src/timetravel/Purse.h
+    src/timetravel/TimeCarParts.cpp
+    src/timetravel/TimeCarParts.h
+    src/timetravel/TimeCarEgg.cpp
+    src/timetravel/TimeCarEgg.h
+    src/timetravel/TimeCircuits.cpp
+    src/timetravel/PeriodClothes.cpp
+    src/timetravel/TimePanel.cpp
+    src/timetravel/TimePanel.h
+    src/timetravel/TimeCircuits.h
+    src/timetravel/TimeTravelGame.cpp
+    src/timetravel/TimeTravelGame.h
+    # What he changed, kept from year to year: the record, what it does to the square, the paper that reports it
+    src/springfield/Changes.h
+    src/timetravel/Newspaper.cpp
+    src/timetravel/Newspaper.h
+    src/timetravel/NewsStories.cpp
+    src/timetravel/TownDeeds.cpp
+    src/timetravel/TownDeeds.h
+    src/timetravel/TownRecord.cpp
+    src/timetravel/TownRecord.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
-add_executable(RedlineSandbox src/main.cpp)
-target_link_libraries(RedlineSandbox PRIVATE RedlineGame)
+# main.cpp is the whole program for both games, compiled once.
+add_library(RedlineMain OBJECT src/main.cpp src/RedlineMain.h)
+target_link_libraries(RedlineMain PUBLIC RedlineGame)
+add_executable(RedlineSandbox src/programs/RedlineSandbox.cpp)
+target_link_libraries(RedlineSandbox PRIVATE RedlineMain)
+# The time travel game: the same engine, city, cars and physics, in any year.
+add_executable(RedlineTimeTravel src/programs/RedlineTimeTravel.cpp)
+target_link_libraries(RedlineTimeTravel PRIVATE RedlineMain)
 
-foreach(_target RedlineGame RedlineSandbox)
+foreach(_target RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
     else()

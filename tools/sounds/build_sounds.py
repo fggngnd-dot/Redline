@@ -42,6 +42,29 @@ class T:
 #       pop, clap or sweep recorded in a space; the direct sound is taken out,
 #       the reflections and tail kept, stereo, max 3 s; the game levels the energy)
 SOUNDS = [
+    # The driver's switches (vehicles/VehicleControls.h, vehicle controls VC1). The flasher relay ticking
+    # and tocking under a real dash (hazards on, 88 a minute), the hazard button, a central lock,
+    # a key fob's chirp, power windows (motor and end stop), a trunk's latch and slam (from inside),
+    # a hood, the key, a starter cranking (a VW Beetle and a Volvo 245), an engine catching, one
+    # failing to (the Volvo's starter clacking), an engine switched off.
+    ('vehicle/relay_on', 'hit', [T(315731, 1.67, 1.88), T(315731, 2.36, 2.56), T(315731, 3.04, 3.24), T(315731, 3.72, 3.92)]),
+    ('vehicle/relay_off', 'hit', [T(315731, 2.03, 2.22), T(315731, 2.70, 2.90), T(315731, 3.38, 3.58), T(315731, 4.06, 4.26)]),
+    ('vehicle/switch', 'hit', [T(879619, 0.17, 0.42), T(879619, 1.36, 1.56), T(879619, 2.49, 2.75), T(879619, 3.73, 3.96)]),
+    ('vehicle/hazard_button', 'hit', [T(315731, 0.60, 1.00)]),
+    ('vehicle/lock', 'hit', [T(609175, 0.04, 0.36)]),
+    ('vehicle/unlock', 'hit', [T(479883, 0.24, 0.80)]),
+    ('vehicle/fob_chirp', 'hit', [T(151359, 9.06, 9.50), T(151359, 11.27, 11.70)]),
+    ('vehicle/window_motor', 'loop', [T(818301, 1.05, 2.60), T(818301, 6.05, 7.90)]),
+    ('vehicle/window_stop', 'hit', [T(818301, 2.93, 3.32), T(818301, 8.27, 8.78), T(31460, 3.60, 4.08)]),
+    ('vehicle/trunk_open', 'hit', [T(397685, 0.55, 1.45), T(397685, 5.40, 6.35), T(397685, 10.74, 11.62)]),
+    ('vehicle/trunk_close', 'hit', [T(397685, 3.70, 4.55), T(397685, 9.10, 9.95), T(397685, 13.72, 14.55)]),
+    ('vehicle/hood_open', 'hit', [T(643124, 0.0, 0.9)]),
+    ('vehicle/hood_close', 'hit', [T(643124, 2.90, 3.95)]),
+    ('vehicle/key', 'hit', [T(629313, 0.80, 1.20), T(629313, 1.95, 2.35)]),
+    ('vehicle/crank', 'loop', [T(579213, 0.28, 1.50), T(322974, 25.48, 27.30)]),
+    ('vehicle/catch', 'hit', [T(629313, 6.20, 8.70)]),
+    ('vehicle/crank_fail', 'hit', [T(322974, 17.62, 19.05)]),
+    ('vehicle/engine_off', 'hit', [T(384412, 0.0, 1.45)]),
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
     ('guns/smg', 'shot', [T(427598, 0.0), T(828786, 0.0, db=-1, rate=1.06)]),
@@ -126,7 +149,8 @@ SOUNDS = [
     ('phone/pocket', 'hit', [T(476804, 4.4, 5.7), T(476804, 9.9, 10.8)]),  # out of / into the pocket
     ('phone/lock', 'hit', [T(457458)]),                        # the side button
     ('phone/shutter', 'hit', [T(61059)]),                      # a real camera's shutter
-    ('music/menu_theme', 'music', [T(58493, 0.4, 29.6)]),
+    # music/menu_theme is no longer built here: it is a 64 s loop of tools/music/songs/southside/corner_store
+    # (bars 5-28 of the render, 10.667 s to 74.667 s at 90 bpm, -4 dB; see assets/sounds/CREDITS.md).
     # Police radio
     ('radio/key_up', 'hit', [T(522164, 0.0, 0.30)]),
     ('radio/squelch_tail', 'hit', [T(760245), T(47646), T(524205, 0.0, 0.40)]),
@@ -160,6 +184,32 @@ SOUNDS = [
     ('weather/rain_roof', 'amb', [T(592996, 2.0, 34.0)]),
     ('weather/rain_window', 'amb', [T(158689, 10.0, 42.0)]),
     ('weather/wind_storm', 'amb', [T(656680, 60.0, 100.0)]),
+    # Storm damage (SD1): a trunk splitting as the wind takes it, and the tree crashing down
+    # (real felled and fallen trees in Oregon forests and on a farm).
+    ('weather/tree_crack', 'hit', [T(867699, 0.0, 1.45), T(867720, 0.7, 2.1), T(869103, 2.3, 4.1)]),
+    ('weather/tree_fall', 'hit', [T(494071, 0.2, 6.5), T(867699, 2.8, 5.0), T(867720, 3.1, 6.0), T(869103, 6.6, 9.5),
+                                  T(139952, 0.0, 4.5)]),
+    # Tornadoes (storm damage SD2): Illinois outdoor warning sirens (a monthly test in Streamwood, an American
+    # Signal siren turning), a city full of them going off in a real warning (Tulsa), one winding down
+    # (Atlanta), a phone's real emergency alert tone, a real small tornado rushing past (South Africa,
+    # just before the hail) and a freight train's rumble (the roar survivors describe, heard up close).
+    ('weather/siren_near', 'loop', [T(121532, 128.0, 168.0)]),
+    ('weather/siren_far', 'loop', [T(825481, 40.0, 80.0)]),
+    ('weather/siren_winddown', 'hit', [T(118754, 0.0, 30.0)]),
+    ('weather/phone_alert', 'hit', [T(490001, 0.0, 5.1)]),
+    ('weather/tornado_rush', 'loop', [T(331129, 1121.5, 1135.5)]),
+    ('weather/tornado_roar', 'loop', [T(830061, 6.0, 40.0)]),
+    ('weather/hail_car', 'loop', [T(594271, 6.0, 42.0)]),      # hail on a car's roof and windscreen (wipers going)
+    ('weather/hail_ground', 'loop', [T(851610, 38.0, 68.0)]),  # a hailstorm outside: stones on roofs, cars, the street
+    ('weather/hail_window', 'loop', [T(516087, 8.0, 34.0)]),   # rain and hail against a window (heard indoors)
+    # Flash floods (storm damage SD4): a flooded street pouring into a storm drain (Roland R-05 on the
+    # sidewalk), a river in flood after a cloudburst, rain water running down a gutter (LA), water
+    # surging out under a manhole cover, and a car driving through a burst water main (London).
+    ('weather/flood_street', 'loop', [T(258187, 60.0, 100.0)]),
+    ('weather/flood_torrent', 'loop', [T(436576, 0.3, 9.7)]),
+    ('weather/flood_gutter', 'loop', [T(467181, 2.0, 40.0)]),
+    ('weather/manhole_surge', 'loop', [T(583301, 5.0, 45.0)]),
+    ('weather/flood_car_splash', 'hit', [T(381698, 2.8, 8.0)]),
     ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),

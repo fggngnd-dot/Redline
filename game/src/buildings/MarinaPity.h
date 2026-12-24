@@ -1,5 +1,5 @@
 #pragma once
-// Marina Pity ("the Corncobs"): two round towers on the north bank of the
+// Marina Towers ("the Corncobs"): two round towers on the north bank of the
 // Kessick River, inspired by Chicago's corncob towers but Shy Town's own
 // (vvslov 12-19: no apartments; the towers are all parking for the city's
 // one-off cars, a walkway joins them in the middle, and a huge penthouse

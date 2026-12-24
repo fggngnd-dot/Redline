@@ -698,6 +698,7 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
             m_engine = std::make_shared<EngineVoice>(engineTable(d.sound), d.sound == EngineSound::Electric, ++m_seed);
             m_engine->redline = d.physics.redlineRpm;
             m_device.add(m_engine);
+            m_engineLevel = car->controls.engineRunning() ? 1.0f : 0.0f;
         }
         m_engineCar = id;
         m_airArmed = false;
@@ -717,7 +718,12 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         }
         m_engine->rpm = s.rpm;
         m_engine->load = s.throttle;
-        m_engine->volume = 0.9f * std::min(1.0f, distanceGain(car->current.position) * 1.5f);
+        // The engine only sounds while it runs (VehicleControls): it fires up
+        // fast when the starter catches and dies away as the key comes out.
+        const bool running = car->controls.engineRunning();
+        const float rate = running ? 7.0f : 2.5f;
+        m_engineLevel = running ? std::min(1.0f, m_engineLevel + rate * dt) : std::max(0.0f, m_engineLevel - rate * dt);
+        m_engine->volume = 0.9f * m_engineLevel * std::min(1.0f, distanceGain(car->current.position) * 1.5f);
         m_engine->pan = panOf(car->current.position) * 0.4f;
 
         float skid = 0.0f;
@@ -865,7 +871,7 @@ bool renderCarAudioDemo(const std::string& path)
         }
     };
     for (const CarDesign& d : carCatalogue()) {
-        if (d.make == "Hondon't" || d.make == "BMV")
+        if (d.make == "Sorano" || d.make == "Rhenwald")
             continue; // same sound as another model; keep the file short
         auto engine = std::make_shared<EngineVoice>(engineTable(d.sound), d.sound == EngineSound::Electric, 11u);
         engine->redline = d.physics.redlineRpm;

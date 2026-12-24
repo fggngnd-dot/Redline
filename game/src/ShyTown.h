@@ -38,11 +38,11 @@ enum class LandmarkId {
     HandcuffTower,       // tapering black tower with X braces and two masts
     WrigglyBuilding,     // white terracotta clock tower on the river
     TribulationTower,    // gothic newspaper tower with flying buttresses
-    WashingtomeLibrary,  // Harold Washingtome Library: red granite and brick, green roof owls
+    WashingtomeLibrary,  // Shy Town Central Library: red granite and brick, green roof owls
     TheLegume,           // the mirror-polished bean sculpture in Millennial Park
     CourtlandFountain,   // pink marble wedding-cake fountain in Grant-ed Park
-    NavelPier,           // the pier: halls, the Navel Gazer Ferris wheel
-    FieldMuseum,         // Field Museum of Natural Hysteria: white marble, columns
+    NavelPier,           // the pier: halls, the Pier Wheel Ferris wheel
+    FieldMuseum,         // Shy Town Museum of Natural History: white marble, columns
     SheddingAquarium,    // octagonal dome on the lake
     AddledPlanetarium,   // copper dome on the point
     WrigglyField,        // the ballpark: brick, ivy, the red marquee
@@ -59,7 +59,7 @@ struct LandmarkSite {
     glm::vec2 size;  // footprint, metres (X, Z): which blocks it takes
 };
 
-// An El line (Constantly Tardy Authority), as a path in map units. The
+// An El line (Shy Town Transit Authority), as a path in map units. The
 // tracks follow the street grid, so the path is snapped to it.
 struct ElLine {
     const char* name;
@@ -74,6 +74,28 @@ constexpr float kMapWidth = 1000.0f, kMapHeight = 1400.0f;
 
 const std::vector<District>& districts();
 const std::vector<LandmarkSite>& landmarks();
+// The year each one opened (its real model's: sources in ShyTown.cpp). World
+// leaves out what isn't there yet when WorldSettings::year is in the past.
+int landmarkYear(LandmarkId id);
+// Shy Town in a past year (WorldSettings::year; 0 = today, which has everything).
+// What was built by then, after its real model (sources in ShyTown.cpp).
+bool elIn(int year);           // the L: 1892 on
+bool expresswaysIn(int year);  // limited access roads: 1951 on (tollways 1958)
+bool tollwaysIn(int year);
+bool parkwayIn(int year);      // the lakefront drive, a boulevard from the 1880s
+bool highwaysIn(int year);     // paved state roads between towns: 1910s on
+// The building code's limit on a lot's height, in storeys (0 = none), and
+// whether the lot may put an occupied tower above it. `seed` picks which lots.
+int heightLimitFloors(int year, uint64_t seed);
+// The 1923 zoning: tall buildings step back above the cornice line.
+bool setbacksIn(int year);
+// Before the fire limits of 1872 most of the city was built of wood (WorldMeshes: clapboard walls).
+bool woodenCity(int year);
+// Whether this lot is one of the wooden ones in such a year (`density`: the block's, 0..1).
+bool woodenLot(int year, uint64_t lotSeed, float density);
+// The wooden city's business core (density 0.7 and up): masonry blocks of four and five storeys, cast-iron
+// shopfronts and painted signs on the roofs.
+bool businessCore(int year, float density);
 const std::vector<ElLine>& elLines();
 // City parks (ellipses: centre and radii, map units).
 struct Park { glm::vec2 centre, radii; };

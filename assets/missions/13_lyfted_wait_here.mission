@@ -1,0 +1,79 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# A rider asks Teo to wait outside a currency exchange "two minutes". They
+# come back running, with a bag, and an alarm going. Drive them or dump them:
+# the first is a wanted level and a fat cash tip, the second a one-star review.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_wait_here
+title ""Wait here, two minutes""
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "A quick stop at a currency exchange. What could go wrong?"
+requires done.out
+repeatable
+weight 0.35
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker shop random rob type "Currency exchange" from pickup within 300 1200 kerb
+marker shop_door near shop 0 6
+marker dest random home from shop within 900 2400 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}. One stop on the way."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Hey. Quick stop at {shop} first. I just gotta grab something. Two minutes."
+objective "Stop at {shop}"
+reach shop in_car 10 stop
+say fare "Keep it running. Ha. Kidding. Kind of. Two minutes."
+drop fare any at shop_door
+wait_talk
+objective "Wait for {fare}"
+wait 14
+say teo "Two minutes, huh."
+wait 6
+say fare "GO GO GO! Open the door! Why is the door locked? OPEN THE DOOR!"
+wanted 2
+choice getaway "{fare} is running back with a bag. The alarm's going." 6 2
+  option drive "Let them in and drive"
+  option leave "Lock the doors and pull away"
+if choice.getaway == drive
+  pickup fare any
+  say fare "Drive! Drive drive drive. Okay. You're doing great. You're a natural."
+  say teo "A natural what?"
+  say fare "Don't ask questions you don't want answered, my guy."
+  objective "Lose the cops"
+  lose_cops
+  objective "Take {fare} to {dest}"
+  reach dest in_car 10 stop
+  drop fare any at dest_door
+  say fare "Five stars. And this is for your trouble. We never met."
+  set gig.cash_tip 150
+  set gig.mood 1
+  log "RideLine: drove a rider away from a currency exchange with the alarm going."
+  wait_talk
+  pass
+end
+say teo "Nope. Not today."
+say app phone "Your rider has left a review: one star. 'ABANDONED ME.'"
+set gig.mood -2
+objective "Lose the cops"
+lose_cops
+wait_talk
+pass

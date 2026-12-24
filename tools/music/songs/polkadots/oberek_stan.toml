@@ -1,0 +1,40 @@
+# Oberek for Uncle Stan: written by tools/music/songs/polkadots/oberek_stan.py (an original Redline song).
+# Change the notes in the .mid (any DAW), the mix here, then: python tools/music/redline_band.py render THIS.toml
+title = "Oberek for Uncle Stan"
+artist = "The Wawel Street Wanderers"
+station = "polkadots"
+energy = 3
+
+[master]
+room = "room"
+room_level = 0.5
+loudness = -15.0
+
+[track."Drums"]
+program = "karoryfer.unruly-drums/Programs/01-kit-sticks.sfz"
+cc = { 4 = 0 }
+gain = -5.0
+room = 0.15
+
+[track."Tuba"]
+program = "@vsco_tuba_stac"
+gain = -2.0
+room = 0.15
+
+[track."Piano"]
+program = "SplendidGrandPiano/Splendid Grand Piano.sfz"
+gain = -6.0
+pan = 0.3
+room = 0.2
+
+[track."Violin"]
+program = "@vsco_violin_solo"
+gain = -1.5
+pan = -0.2
+room = 0.25
+
+[track."Clarinet"]
+program = "@vsco_clarinet"
+gain = -5.0
+pan = 0.25
+room = 0.25

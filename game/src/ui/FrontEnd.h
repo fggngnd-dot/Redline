@@ -84,6 +84,7 @@ public:
     // The title backdrop is on screen: film it with titleScene() instead of the game camera.
     bool showsTitle() const { return !m_inGame || m_screen == Screen::Intro; }
     const TitleScene& titleScene() const { return *m_title; }
+    TitleScene& titleScene() { return *m_title; }
 
     // Settings were changed: apply them (all at once; cheap ones every time).
     bool takeSettingsChanged();
@@ -118,6 +119,8 @@ private:
     void openSettings(int tab);
     void buildSettingsTab();
     void closeSettings();
+    void leaveSettings();
+    void applyDisplay();
     void confirm(const std::string& question, const std::string& detail, std::function<void()> yes);
     void startGame();
     void quitToTitle();
@@ -193,6 +196,7 @@ private:
     float m_creditsScroll = 0.0f;
 
     bool m_settingsChanged = true, m_displayChanged = false;
+    bool m_settingsDirty = false; // something changed since the settings screen opened
     bool m_quit = false;
     std::string m_location;
     std::string m_toast;

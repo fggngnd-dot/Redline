@@ -21,11 +21,14 @@ enum class Material : uint32_t {
     Window = 8,   // a real window pane: glass with a lit room behind it ("interior mapping")
     Skin = 9,     // people's skin: soft light that bleeds through (subsurface look)
     Hair = 10,    // hair: dark, with a sheen running along the strands
-    Paint = 11,   // car paint under a clear coat. uv.x = metallic flake (0 solid .. 1 metallic; or
+    Paint = 11,   // car paint under a clear coat. uv.x = metallic flake (0 solid .. 1 metallic, -1 - flake = a fixed colour the instance doesn't tint; or
                   // per instance). Multiplied by the instance's paint colour (MeshInstance::params)
+                  // unless uv.x is 2: a two-tone's second colour, the same on every one
     Metal = 12,   // bare metal: chrome, alloy wheels, brake discs. uv.x = roughness (0 = 0.25)
     CarGlass = 13,// tinted vehicle glass: dark, mirror-like
-    Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator.
+    Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator,
+                  // 4 a dash display, 5 a daytime running light (both lit in the vertex colour with the ignition),
+                  // 7 a truck's clearance or marker lamp (lit in the vertex colour with the lights).
                   // Lit by the instance's light switches (MeshInstance::params.w)
     Sign = 15,    // a printed or lit shop sign: its texture, glowing at night
     Water = 16,   // the lake, rivers and sea: moving waves that mirror the sky (and, in Direct3D 12, the city)
@@ -126,6 +129,9 @@ struct GpuVertex {
 };
 static_assert(sizeof(GpuVertex) == 40, "the renderers' vertex layouts assume 40 bytes");
 void packVertices(const Vertex* in, size_t count, GpuVertex* out);
+// The same, in pieces on the worker pool (redline/Parallel.h): for big meshes
+// re-packed every frame on the main thread (Teo, crumpled cars).
+void packVerticesParallel(const Vertex* in, size_t count, GpuVertex* out);
 
 // Which bones move a vertex of a skinned mesh, and how much (GPU skinning).
 // Weights are 0..255 and add up to 255. 8 bytes.
@@ -205,6 +211,18 @@ public:
     virtual ~GpuMesh() = default;
     // Dynamic meshes only: replaces every vertex (same count; the triangles stay).
     virtual void updateVertices(const Vertex* vertices, size_t count) = 0;
+    // False while its data is still on the way to video memory (a streamed
+    // upload on the copy queue): drawing it now would show garbage. Callers
+    // that stream keep drawing what they had until this turns true.
+    virtual bool resident() const { return true; }
+};
+
+// The part of an upload that can run on any thread (packing the vertices
+// into the GPU's format, writing them into upload memory, reserving video
+// memory), made by MeshUploader::prepare. Only its renderer looks inside.
+class PreparedUpload {
+public:
+    virtual ~PreparedUpload() = default;
 };
 
 // Static meshes are uploaded once. Dynamic ones (skinned characters) get new
@@ -216,12 +234,29 @@ class MeshUploader {
 public:
     virtual ~MeshUploader() = default;
     virtual std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) = 0;
+    // Static meshes only, from ANY thread (the world streamer's workers):
+    // everything but the last step. Null = not supported (OpenGL), then the
+    // whole upload happens on the main thread as before.
+    virtual std::unique_ptr<PreparedUpload> prepare(const MeshData&) { return nullptr; }
+    // Main thread: the last step. The copy may still be in flight
+    // (GpuMesh::resident() says when it has landed).
+    virtual std::unique_ptr<GpuMesh> finish(std::unique_ptr<PreparedUpload>) { return nullptr; }
+    // Main thread: sends the copies finish() recorded so far to the GPU
+    // (else they go with the next frame).
+    virtual void flushPrepared() {}
 };
 
 // The renderer calls this when it starts (and with nullptr when it stops).
 // Every Mesh made after that goes to it. Meshes must be made and destroyed
 // on the main thread, while the renderer exists.
 void setMeshUploader(MeshUploader* uploader);
+
+// Runs MeshUploader::prepare on the current uploader, from any thread
+// (null if there is none or it can't). setMeshUploader waits for calls in
+// progress, so the renderer can't go away under one.
+std::unique_ptr<PreparedUpload> prepareMeshUpload(const MeshData& data);
+// Main thread: MeshUploader::flushPrepared on the current uploader.
+void flushMeshUploads();
 
 // Meshes put on the graphics card since the last call, and how big they were:
 // the hitch detector names first-use work with it (a mesh built and uploaded
@@ -236,6 +271,9 @@ UploadCounters takeUploadCounters();
 class Mesh {
 public:
     explicit Mesh(const MeshData& data, MeshUsage usage = MeshUsage::Static);
+    // A static mesh whose upload was prepared on another thread
+    // (prepareMeshUpload of the same data; null = upload it here as usual).
+    Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared);
     ~Mesh();
     // Dynamic meshes: new positions for every vertex (same count), and the new world bounds.
     void updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds);
@@ -243,6 +281,8 @@ public:
     Mesh& operator=(const Mesh&) = delete;
 
     const GpuMesh* gpu() const { return m_gpu.get(); }
+    // Its data has reached video memory (always, except just after a streamed upload).
+    bool resident() const { return !m_gpu || m_gpu->resident(); }
     const Bounds& bounds() const { return m_bounds; }
     const glm::vec3& origin() const { return m_origin; }
     size_t vertexCount() const { return m_vertexCount; }

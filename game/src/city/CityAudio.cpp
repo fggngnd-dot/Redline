@@ -519,6 +519,9 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         }
         m_bellCount = sim.city().bellRings();
     }
+    // Teo's own truck (gigs J6): the speaker's right over his head, so no muffle.
+    if (const Crew* mine = sim.city().playerIceCream(); mine && mine->tune && sim.playerCar())
+        consider(tune, 0.45f, sim.playerCar()->current.position + glm::vec3(0.0f, 2.6f, 0.0f), 260.0f);
     loop(m_tune, tune.gain * muffle, tune.at, listener, right, 260.0f, dt);
     loop(m_generator, generator.gain * muffle, generator.at, listener, right, 70.0f, dt);
     loop(m_exEngine, exEngine.gain * muffle, exEngine.at, listener, right, 170.0f, dt);

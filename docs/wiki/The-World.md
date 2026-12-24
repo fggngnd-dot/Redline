@@ -1,0 +1,127 @@
+# The world
+
+![The skyline at night across Lake Kaskaw](../screenshots/latest/night-skyline.jpg)
+
+Redline takes place in the **State of Kaskaw**, a whole state on its own big island, inspired by
+Chicago and Illinois but always its own place. Everything is at true real-world scale: a city block,
+a lane, a door, a mountain.
+
+## The island
+
+- **20 km across** (128 x 128 chunks of 156 m: `chunksPerSide` in `game/src/World.h`), with open sea
+  round it. The island's heights, coast, rivers and lakes come from `game/src/Island.cpp` and
+  `IslandShape.cpp`.
+- **Six counties**, each with a county seat: **Crook County** (Shy Town), **Lark**, **Carver**,
+  **Ironwood**, **Briar** and **Saltmarsh** (`kCountyNames` in `game/src/World.cpp`).
+- **Towns**: Wrenfield, Millbrook, Cedar Falls, Pike's Landing, Fairhaven, Garnet, Redwater, Port
+  Halcyon and Sable Creek on the main island, and Deadbolt, Kitty Squawk and Dam Fine on islands off
+  the coast. The towns up in the mountains sit in valleys of their own that open to the low country.
+- **The Ironback Mountains** in the west (snowy tops, tarns, an abandoned mine, hunting country), wild
+  woods and hiking trails (`game/src/wild/`), farmland, prairie and marsh.
+- **The coast**: sea cliffs and bluffs, sea arches and a sea cave you can take a boat into, beaches,
+  keys and barrier islands (`game/src/coast/`).
+- **Lake Kaskaw**, the great lake Shy Town sits on, one shared sea for boats, swimming, waves and
+  winter ice.
+- **Kaskaw Point Nuclear Generating Station** on the Saltmarsh shore, whose cooling towers can fall and
+  whose sealed Unit 0 can melt down (`game/src/nuclear/`).
+- **Roads**: expressways, tollways and highways that follow the land as it lies, with ramps and
+  interchanges, routed by a search that keeps every road within its grade (`game/src/roads/`).
+  **Shift+F5** jumps to the next one.
+
+## Shy Town
+
+![A Shy Town street at noon](../screenshots/latest/street-noon.jpg)
+
+Shy Town is the big city on the lake: its downtown is **The Ring** (the Loop), inside the El loop,
+cut by the **Kessick River**. It is built from the Shy Town map draft (`game/src/ShyTown.cpp`): 37
+districts (The Ring, Rivermark, The Mile, Gold Shore, Lantern Quarter, La Villita, Pilsner, Stockyards,
+Bronze Hill, Southfield, Steel Harbor, West Gate, Wicker Row, Beverly Chills and more), blocks 64 m across with 14 m streets, El lines in their
+colours, bridges, river walls and a lakeshore.
+
+- **Landmarks**: Sentinel Tower (the tallest), Streeter Tower, Herald Tower, the Clocktower Building,
+  the Board of Trade, Union Station, Marina Towers ("the corncobs"), Navel Pier with its wheel, the
+  museum campus (the Field Museum, the aquarium and the Shy Town Planetarium), Millennial Park, the
+  ballparks and arenas. Pemberton Tower belongs to the story's villain.
+- **Buildings** are true-scale and detailed close up (fire escapes, cornices, shop interiors, roofs
+  with water tanks), with the distance drawn from skyline tiles. Some have walkable floors and lifts
+  (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
+- **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
+  unique full interiors, each with its own layout, products and exterior.
+- **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
+  its streets, windows, signs and traffic lights go dark until a crew fixes it.
+- **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
+  rob tiers and a GPS route over the real streets (`game/src/map/`).
+
+## Springfield, Missouri
+
+The time travel game (`RedlineTimeTravel`) has a town of its own: Springfield, on its real street grid,
+rebuilt for the year you are in (`game/src/springfield/`).
+
+- **Houses, the public square, street furniture, signals and road paint** all follow the year.
+- **Shops** (`ShopSigns.cpp`): until 1984 the streets have 48 shops of their own, most of them real and long
+  closed, each only in the years it was open. Commercial Street has its own. Before 1970 a long downtown
+  building is a row of them.
+- **Neon** (`redline/Neon.h`): from 1930 to 1967 many hang a two-faced sign of bent glass over the pavement,
+  lit from 5 PM to 10:30, cafes and taverns to 1 AM.
+- **Radio**: the dial follows the year. Nothing but static before 1932, four AM stations in 1955, FM ones from
+  1975. In a car, tap U for the next station or hold U for the Radio page. The stations are the `sgf_*` folders in
+  `assets/sounds/stations`, written by `tools/music/springfield.py` (do not edit them by hand).
+- What is known and what is guessed: [SOURCES.md](../springfield/SOURCES.md).
+
+## Shy Town in other years
+
+`WorldSettings::year` builds the city as it stood in a past year (0 is today, with everything). The time
+travel game uses it for Springfield; the crime game's hidden time car goes to Shy Town in 1926 and 1871
+(start there with `--year 1926` or `--year 1871`). The rules follow the real city Shy Town is based on,
+with sources in `game/src/ShyTown.cpp`:
+
+| What | Rule |
+|---|---|
+| Landmarks | each appears from its real model's opening year (`shytown::landmarkYear`) |
+| Heights | about 4-7 storeys before 1885; 10-15 from the 1893 limit; from 1923 a 22-storey cornice line with the odd occupied tower of 30-40; 45 from 1930; no limit from 1969 |
+| Setbacks | from the 1923 zoning to 1956, every building of 14 storeys or more steps back above its cornice |
+| Glass | no glass curtain walls before 1957 |
+| Wood | before 1872 most buildings are clapboard (wood frame, three storeys at most) on 25-30 ft lots, shoulder to shoulder, except the business core (density 0.7 and up, `shytown::businessCore`): there they are 4-5 storey brick and stone fronts with cornices, cast-iron shopfronts and painted roof signs, and no iron fire escapes before 1880; the streets are dark trodden mud (`kMudStreetTone` over Poly Haven's brown_mud_03) and the plank sidewalks stand higher on timber kerbs, with hitching posts and wagons left at the kerb |
+| Street lamps | gas lanterns before 1885, then incandescent globes, mercury from 1960, sodium from 1980 |
+| The street | signals, meters, payphones, mailboxes and the rest by year, the same rules as Springfield's past (`springfield/StreetDressing.cpp`); no painted lines before 1935 (`GroundMeshes.cpp`); no parked cars before 1900; tall cast-iron post hydrants before 1900; no litter baskets, benches or letter boxes before 1885; no tar-sealed cracks, spray tags or gum before their years (`Decals.cpp`) |
+| Streetcars | rails down about one street in three from 1859 (horse cars; one in six, 1871) to 1958, with trolley wire on span wires from 1893 (`PeriodStreets.cpp`) |
+| Shops | canvas awnings, hanging signs on brackets and dressed display windows before 1960; each era letters its own independent shops, no chains (`Signs.cpp`) |
+| Soot | before 1955 the coal city's brick and stone are darker, flat roofs are black tar, and roofs carry chimneys and water tanks instead of air conditioning |
+| Yards | no chain-link industrial yards before 1950, and no substation yards or gas forecourts before 1960 (Shy Town; Springfield keeps its own) |
+| The L | from 1892 |
+| Roads | the lakefront drive from 1880, state highways from 1918, expressways from 1951, tollways from 1958 |
+
+| People | busier sidewalks than today's city (up to 300 people, filled in at once on arrival, thickest near Teo and at the corners: `PedestrianSystem::packed`); 1926: men in hats, drop-waist dresses and cloche hats, police in tunics with a peaked cap and star; 1871: floor-length skirts and bodices, police in double-breasted frock coats and tall helmets (`timetravel/PeriodClothes.cpp`) |
+| The river in 1871 | lumber yards with board-end stacks, warehouses, grain elevators, sidings with freight cars and mud along the banks (`PeriodHarbour.cpp`) |
+| Traffic | no modern cars or parked cars; streetcars, 1920s motor cars and trucks, horse wagons and buggies run on a timetable instead (`PeriodTraffic.cpp`); downtown each block holds a jam, six cars or four teams nose to tail up to the crossing and streetcars in pairs |
+| Radio and city | the car radio is silent in the past (no stations yet); no street trash containers before 1965; today's city crews (garbage and tow trucks, paper sellers, school buses) stay home |
+| The harbour | before 1885: timber piers at the river's mouth with a light on the north one, wharves on the lake shore, schooners moored along the river and at anchor, lumber yards on the open river banks, and planked dock faces on piles instead of river walls (`PeriodHarbour.cpp`) |
+
+**The hidden time car.** In the crime game AEON stands parked at a kerb by the river, under the L
+(`timetravel/TimeCarEgg.cpp`). Sitting at its wheel wakes its keypad: from then on it jumps like the
+time travel game's car, between today and Shy Town in 1860-1871 (the wooden city before the fire) or
+1872-1959 (the 1926 city). Missions and story saves stay in today's city.
+
+The checks are in `tests/TimeTravelChecks.cpp` ("Shy Town in 1926 and 1871", "Streetcars, motor cars
+and horses", "The lakefront before the fire", "The hidden time car").
+
+## Names
+
+The house naming rule (vvslov, December 2026):
+
+- **Puns and parodies only** for food, snacks, drinks, pharmacies, ads and commercials, and for cities,
+  towns and places (Shy Town, Crook County, Navel Pier, Portly's, 7-Elevated, Drunkin' Donuts,
+  Wallgreed). Radio station names keep their puns too.
+- **Everything else gets a plain, made-up name**: cars, guns, banks, gas stations, gear, apps, TV
+  channels, landmarks and buildings, people. No real brands, and no puns on real people's names.
+- Code identifiers (enum values, file names like `WheeliesTower.cpp`) may still carry older names; what
+  the player sees follows the rule.
+
+## Changing the world
+
+- Map size: `chunksPerSide` in `game/src/World.h`. Districts and places come from the map draft;
+  `tools/make_map_places.py` regenerates `game/src/map/MapPlaceData.cpp` from it.
+- **Natural terrain**: no carved cut-outs in mountains for towns; the land stays natural, and the map
+  grows if something needs room.
+- Every map or district change is mirrored in the "Kaskaw and Shy Town map" design page kept with the
+  project.

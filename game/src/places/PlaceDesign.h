@@ -57,6 +57,16 @@ enum class SpotKind {
     GarageBay,   // a car parked here (inside the garage / on the pad) is kept
     Decorate,    // furniture mode for a home you own
     RadioRack,   // the police radio's equipment: rip it out and dispatch goes off the air
+    PoolTable,   // a pool table's centre on the floor, facing along its length (activities/Pool.h)
+    Dartboard,   // the oche in front of a dart board, facing it
+    Shuffleboard,// a table shuffleboard's centre on the floor, facing along its length (activities/BarShuffle.h)
+    BarDice,     // a stool's place at a bar, facing the counter: bar dice with the bartender (activities/BarDice.h)
+    Cornhole,    // a bags lane's middle on the ground, facing along it (activities/BarCornhole.h)
+    BattingCage, // a batting cage's home plate, facing the pitching machine; index = which cage (speed) (activities/BattingCage.h)
+    MiniGolf,    // Bogey Bay mini golf: 0 the booth, 1 the course's corner, 2 a metre along its x, 3 a metre along its y (activities/GolfRound.h)
+    ChessTable,  // a park chess table's centre on the ground, facing from Teo's stool to the hustler's; index = which hustler (activities/ParkChess.h)
+    KartTrack,   // Lead Foot Raceway: 0 the booth, 1 the track's origin, 2 a metre along its x, 3 a metre along its y (activities/Raceway.h)
+    SkatePark,   // Grindhouse skate plaza: 0 Wheel Bite's window, 1 the plaza's origin, 2 a metre along its x, 3 a metre along its y (activities/SkateSession.h)
 };
 
 struct Spot {
@@ -74,6 +84,7 @@ struct StaffPost {
     int look = 0;          // index into pedLooks()
     int guards = -1;       // the Register / TellerDrawer spot index they hand over at gunpoint (-1: a customer)
     int duty = 0;          // 1: a 911 dispatcher at a radio console (the police HQ)
+    float seat = -1.0f;    // >= 0: sits on a seat this high (a stool, a bench) instead of standing
 };
 
 // A box of floor a home owner may put furniture in (world, axis-aligned).

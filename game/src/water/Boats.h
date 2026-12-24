@@ -144,7 +144,7 @@ enum class BoatModel : int {
     WaterTaxi,        // Shy Town water taxi
     OreDog,           // harbour tug
     Brannigan,        // fireboat Cornelius Brannigan
-    WaveRunaround3,   // touring jet ski (B2)
+    Wavecrest3,   // touring jet ski (B2)
     StandUp,          // stand-up jet ski (B2)
     Count
 };
@@ -211,6 +211,7 @@ struct Boat {
     float propDepth = 0.0f;    // m below the surface (negative: out of the water, ventilating)
     float slamShake = 0.0f;    // decays: camera kick and the thump
     bool asleep = false;       // tied up far from anyone: held still, no water forces worked out
+    bool coarse = false;       // under way far from the player: cruises on a simple model, no hull sums (see kHullRange)
     // Damage (water milestone 4).
     std::vector<BoatHole> holes;
     float flood = 0.0f;        // m³ of water aboard
@@ -249,6 +250,11 @@ public:
     // Boats tied up or at anchor more than kAwakeRange from `focus` (the player) sleep where they are.
     void beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm::vec3 focus = glm::vec3(0.0f), bool useFocus = false);
     static constexpr float kAwakeRange = 300.0f;
+    // Boats under way further than this from the player skip the hull's water sums (a few
+    // ms each at 240 Hz) and cruise on a simple model instead: speed from the throttle,
+    // turns from the helm, riding at their waterline. Four traffic boats out on the lake
+    // cost ~20-30 ms a step on vvslov's PC (Sunday night playtest's slow motion).
+    static constexpr float kHullRange = 350.0f;
     // After it: positions and speeds for drawing and the driver.
     void afterPhysics(float dt);
 
@@ -301,6 +307,7 @@ public:
     float floodShare(const Boat& b) const { return b.capacity > 0.0f ? std::min(b.flood / b.capacity, 1.0f) : 0.0f; }
 
 private:
+    void cruise(Boat& b, const BoatDesign& d, WaterSystem& water, float dt);
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Boat>> m_boats;
     std::vector<JPH::RefConst<JPH::Shape>> m_shapes; // per model

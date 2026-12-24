@@ -354,7 +354,7 @@ void plazaDressing(const Ctx& c, bool far)
         for (float x = 4.0f; x < std::abs(xb) - 18.0f; x += 7.0f)
             boxL(c, {s * x - 1.0f, 0.012f, z - 0.12f}, {s * x + 1.0f, 0.02f, z + 0.12f}, glm::vec3(0.92f), Material::Plain);
     }
-    signAt(c, "MARINA PITY", {0.0f, 6.0f, kCob[0].y - 12.0f}, {0, 0, -1}, 1.6f);
+    signAt(c, "MARINA TOWERS", {0.0f, 6.0f, kCob[0].y - 12.0f}, {0, 0, -1}, 1.6f);
     signAt(c, "THE COLLECTION", {kCob[0].x + 3.0f, 3.4f, kCob[0].y + kShaftHalf + 0.04f}, {0, 0, 1}, 0.5f);
     signAt(c, "THE COLLECTION", {kCob[1].x - 3.0f, 3.4f, kCob[1].y + kShaftHalf + 0.04f}, {0, 0, 1}, 0.5f);
     // Trees along the river side.

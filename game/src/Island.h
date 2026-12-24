@@ -54,6 +54,14 @@ public:
     // `origin` is the world's low corner, `size` its width (metres).
     Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea> flat);
 
+    // Inland country: no sea, lakes or mountains of its own, just `height` at every point.
+    struct Inland {
+        explicit Inland(std::function<float(glm::vec2)> h) : height(std::move(h)) {}
+        std::function<float(glm::vec2)> height;
+    };
+    Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land);
+    bool inland() const { return m_inland; }
+
     // Ground height (metres; street level is 0, water is at kWaterLevel).
     float heightAt(glm::vec2 p) const;
     // The slope there, as the ground's normal.
@@ -156,6 +164,8 @@ private:
     void placeTarns();
     void runStreams();
 
+    void bakeHeights(const std::function<float(glm::vec2)>& height);
+    bool m_inland = false;
     uint64_t m_seed;
     glm::vec2 m_origin;
     float m_size;

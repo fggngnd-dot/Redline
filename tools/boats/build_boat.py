@@ -1282,8 +1282,8 @@ def wave_weasel(b):
     jet_nozzle(b)
 
 
-def waverunaround_3(b):
-    """WaveRunaround 3 (Yamahaha): the touring ski. A longer hood with a glovebox, a deeper saddle with a
+def wavecrest_3(b):
+    """Wavecrest 3 (Harborline): the touring ski. A longer hood with a glovebox, a deeper saddle with a
     backrest for the driver, a fold-down boarding step, and a rear rack rail round the swim platform."""
     jet_lines(b)
     b.add_skin()
@@ -1306,7 +1306,7 @@ def waverunaround_3(b):
 
 
 def stand_up(b):
-    """Stand-Up (Kawasucky): the solo stand-up ski. A narrow hull, the rider's tray from the hood back to the
+    """Stand-Up (Northport): the solo stand-up ski. A narrow hull, the rider's tray from the hood back to the
     stern, and the handlepole hinged on the bow, swinging up and down with the rider."""
     jet_lines(b, hood_t=0.46)
     b.add_skin()
@@ -1333,7 +1333,7 @@ def stand_up(b):
     jet_nozzle(b, 0.85)
 
 
-BOATS = {"big-shoulders-25": big_shoulders, "wave-weasel": wave_weasel, "waverunaround-3": waverunaround_3, "stand-up": stand_up}
+BOATS = {"big-shoulders-25": big_shoulders, "wave-weasel": wave_weasel, "wavecrest-3": wavecrest_3, "stand-up": stand_up}
 
 
 def build(design_path, out_root, samples, preview=None):

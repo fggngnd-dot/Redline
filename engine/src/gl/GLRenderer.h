@@ -56,6 +56,31 @@ private:
     glm::mat4 computeLightViewProj(const Environment& env) const;
     void drawOverlay(glm::ivec2 viewportSize);
     void createProbe();
+    // Volumetric clouds (clouds C1): the noise textures, the weather map and the half-size targets.
+    void createCloudTextures();
+    void uploadCloudMap(const clouds::CloudMap& map);
+    void createCloudTargets(glm::ivec2 fullSize);
+    void releaseCloudTargets();
+    void drawClouds(const Environment& env, const CameraView& camera, const glm::mat4& viewProj, glm::ivec2 viewportSize);
+    // The cloud shadow map (clouds C2): before the shadow pass, every frame.
+    void drawCloudShadow(const Environment& env, const CameraView& camera);
+    void uploadFrameCloudMap(const Environment& env, clouds::CloudMap const*& map, glm::vec2& range);
+    std::unique_ptr<Shader> m_cloudShadowShader;
+    GLuint m_cloudShadowTex = 0, m_cloudShadowFbo = 0;
+    std::unique_ptr<Shader> m_cloudShader;
+    GLuint m_cloudPlace = 0, m_cloudShape = 0, m_cloudDetail = 0, m_cloudWeather = 0;
+    uint32_t m_cloudWeatherVersion = ~0u;
+    glm::vec2 m_cloudFrameRange{0.0f};
+    glm::vec4 m_cloudMapInfo{0.0f};
+    struct CloudTarget {
+        GLuint fbo = 0, light = 0, depth = 0;
+        int width = 0, height = 0;
+    } m_cloudTargets[2];
+    int m_cloudCurrent = 0;          // which target this frame wrote (the composite reads it)
+    bool m_cloudHistoryValid = false;
+    bool m_cloudsDrawn = false;      // the cloud pass ran this frame
+    uint32_t m_cloudFrame = 0;
+    glm::vec3 m_cloudLastCamera{0.0f};
 
     std::unique_ptr<Shader> m_litShader;
     std::unique_ptr<Shader> m_probeShader; // the lit shader built with PROBE (draws the scene probe)
@@ -64,7 +89,7 @@ private:
     std::unique_ptr<Shader> m_skyShader;
     // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
     std::unique_ptr<Shader> m_ssaoShader, m_ssaoBlurShader, m_resolveShader, m_bloomDownShader, m_bloomUpShader,
-        m_tonemapShader, m_fxaaShader, m_upscaleShader, m_luminanceShader, m_exposureShader, m_taaShader,
+        m_tonemapShader, m_fxaaShader, m_upscaleShader, m_luminanceShader, m_exposureShader, m_localLumShader, m_localBlurShader, m_taaShader,
         m_dofShader, m_motionBlurShader;
     struct Target {
         GLuint fbo = 0, texture = 0;
@@ -75,6 +100,7 @@ private:
     Target m_taaTargets[2]; // temporal AA: this frame's result and last frame's (Renderer::m_taa.history)
     Target m_cameraFx[2]; // depth of field / motion blur results (ping-pong)
     Target m_luminance, m_exposure; // auto exposure: 32x16 patch brightness, 1x1 eased exposure
+    Target m_localLum[2];           // local exposure: log2 brightness at 1/16 size (r edge-aware, g plain blur)
     float m_exposureClock = 0.0f;   // Environment::time at the last exposure update
     static constexpr int kBloomLevels = 6;
     Target m_bloom[kBloomLevels];

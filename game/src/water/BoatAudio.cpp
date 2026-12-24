@@ -84,7 +84,7 @@ BoatEngineSound BoatAudio::engineSound(int model, bool aboard)
     const BoatModel m = BoatModel(model);
     if (m == BoatModel::PaddleDuck)
         return BoatEngineSound::None;
-    if (m == BoatModel::WaveWeasel || m == BoatModel::WaveRunaround3 || m == BoatModel::StandUp)
+    if (m == BoatModel::WaveWeasel || m == BoatModel::Wavecrest3 || m == BoatModel::StandUp)
         return BoatEngineSound::JetSki;
     if (boatCatalogue()[size_t(model)].inboard)
         return BoatEngineSound::Diesel;

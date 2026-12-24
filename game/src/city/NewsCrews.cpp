@@ -25,13 +25,14 @@
 //    helicopter, and circles. For a police chase it finds the police
 //    helicopter and stays up out of its way; a city's stations often share one
 //    ("pool") helicopter, as here. Police watch the live pictures too.
-// The stations are the game's own: WGN-ope Channel 9 (on the map), Eyewitless
-// News 7, NBSee 5 and FAUX 32.
+// The stations are the game's own: Channel 9 Shy Town (on the map), Action 7
+// News 7, News 5 and KTV 32.
 
 #include "CityServices.h"
 
 #include "../Random.h"
 #include "../services/Places.h"
+#include "../timetravel/Era.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,7 +52,7 @@ constexpr float kMastHeight = 12.8f;    // 42 ft, roof to the dish
 constexpr float kMastRate = 1.0f / 50.0f; // full height in 50 s
 constexpr float kLiveShot = 48.0f;      // seconds on the air
 constexpr float kBetweenShots = 80.0f;
-// The receive site: the dish on top of Wheelie's Tower (MapPlaceData).
+// The receive site: the dish on top of Sentinel Tower (MapPlaceData).
 constexpr glm::vec2 kReceiveSite{577.0f, 625.0f};
 
 glm::vec2 flat(const glm::vec3& p) { return {p.x, p.z}; }
@@ -105,10 +106,10 @@ bool blastStory(const std::string& s) { return s.find("explosion") != std::strin
 const char* stationName(NewsStation s)
 {
     switch (s) {
-    case NewsStation::Wgnope9: return "WGN-ope Channel 9";
-    case NewsStation::Eyewitless7: return "Eyewitless News 7";
-    case NewsStation::NBSee5: return "NBSee 5";
-    case NewsStation::Faux32: return "FAUX 32";
+    case NewsStation::Wgnope9: return "Channel 9 Shy Town";
+    case NewsStation::Eyewitless7: return "Action News 7";
+    case NewsStation::NBSee5: return "News 5";
+    case NewsStation::Faux32: return "KTV 32";
     default: return "the news";
     }
 }
@@ -117,9 +118,9 @@ const char* stationShort(NewsStation s)
 {
     switch (s) {
     case NewsStation::Wgnope9: return "Channel 9";
-    case NewsStation::Eyewitless7: return "Eyewitless 7";
-    case NewsStation::NBSee5: return "NBSee 5";
-    case NewsStation::Faux32: return "FAUX 32";
+    case NewsStation::Eyewitless7: return "Action 7";
+    case NewsStation::NBSee5: return "News 5";
+    case NewsStation::Faux32: return "KTV 32";
     default: return "the news";
     }
 }
@@ -129,6 +130,8 @@ const char* stationShort(NewsStation s)
 void CityServices::newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
 {
     // (Once a second.)
+    if (!era::since(w.settings().year, era::kLiveTrucks))
+        return; // a man with a notebook, and it's in tomorrow's paper
     const glm::vec2 me = flat(in.player);
     m_wantedFor = in.wantedStars >= 3 ? m_wantedFor + 1.0f : 0.0f;
     m_newsCooldown = std::max(0.0f, m_newsCooldown - 1.0f);
@@ -438,8 +441,36 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
     if (c.slot != PackUp) {
         c.nextLive -= dt;
         const bool ready = cameraUp && linked && reporter && near(*reporter, c.reporterSpot, 0.8f);
-        if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
+        // Something on the mark (a crash shoved the truck up the kerb, a wreck came to rest there)? They
+        // can see it's no good: further along the sidewalk, one way then the other, clear of the truck.
+        const bool keptOff = c.liveTime < 0.0f && c.nextLive <= 0.0f && cameraUp && linked && reporter && !ready &&
+                             near(*reporter, c.reporterSpot, 12.0f);
+        c.markBlocked = keptOff ? c.markBlocked + dt : 0.0f;
+        if (c.markBlocked > 20.0f) {
+            c.markBlocked = 0.0f;
+            glm::vec2 by{0.0f};
+            for (int tries = 0; tries < 4; ++tries) {
+                ++c.markMoves; // (7 m on, 7 m back from where they first stood, 14 m on...)
+                by = toReporter * (7.0f * float(c.markMoves) * (c.markMoves % 2 ? 1.0f : -1.0f));
+                const float clear = a->halfLength + 1.5f;
+                if (glm::length(c.reporterSpot + by - truck) > clear && glm::length(c.cameraSpot + by - truck) > clear)
+                    break;
+            }
+            c.reporterSpot += by;
+            c.cameraSpot += by;
+            c.tripod = false;
+            for (size_t i = 0; i < c.people.size(); ++i)
+                if (Pedestrian* p = people.find(c.people[i]); working(p)) {
+                    const bool talks = c.jobs[i].stage >= ToMark;
+                    c.jobs[i].stage = talks ? ToMark : BackToSticks;
+                    c.jobs[i].time = 0.0f;
+                    if (!talks)
+                        p->carry = motion::Prop::NewsCamera;
+                }
+            std::printf("[city] %s %u: something's on their mark, they set up further along\n", crewName(c.kind), c.id);
+        } else if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
             c.liveTime = 0.0f;
+            c.markMoves = 0;
             ++c.liveShots;
             ++m_liveShots;
             if (c.liveShots == 1) {
@@ -785,6 +816,8 @@ void CityServices::newsOnlookers(const World& w, Crew& c, PedestrianSystem& peop
 
 void CityServices::sendNewsChopper(const glm::vec3& story, const std::string& what, bool chase, int station)
 {
+    if (m_world && !era::since(m_world->settings().year, era::kLiveTrucks))
+        return;
     NewsChopper& h = m_chopper;
     if (station < 0)
         station = int(hashOf(uint64_t(h.sorties), uint64_t(story.x), 0xC0C7) % uint32_t(NewsStation::Count));

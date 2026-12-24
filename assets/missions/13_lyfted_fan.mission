@@ -1,0 +1,62 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# A rider who's sure they saw Teo on WGUN Channel 9. Deny it, or lean into
+# it: a fan with a phone is a fan with a camera, and a post is a sighting
+# (phone + detectives threads: CityEvents and case files).
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_fan
+title ""Hey, aren't you...?""
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "A rider who swears they saw Teo on the news."
+requires done.out
+repeatable
+weight 0.4
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random home from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random activity from pickup within 700 2200 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "{dest}, thanks. ...Wait. Wait wait wait. Turn around. Look at me."
+say teo "I'm driving."
+say fare "You're the guy! From Channel 9! The thing on the news!"
+wait_talk
+choice fame "The rider thinks you're famous." 10 1
+  option deny "Never seen that guy"
+  option own "Own it"
+if choice.fame == deny
+  say teo "Get that a lot. I've got one of those faces."
+  say fare "Huh. Yeah. Nah, that guy was taller."
+else
+  say teo "Can't confirm, can't deny."
+  say fare "OH MY GOD. Can I get a selfie? I'm posting this. Nobody's gonna believe me."
+  set gig.mood 2
+  set gig.cash_tip 25
+  log "RideLine: a rider recognised Teo from the news and posted a selfie with him."
+end
+objective "Take {fare} to {dest}"
+wait_talk
+reach dest in_car 10 stop
+drop fare any at dest_door
+say fare "Best ride ever."
+wait_talk
+pass

@@ -7,6 +7,10 @@
 
 namespace sandbox {
 
+namespace springfield {
+struct ShopFront;
+}
+
 // Streaming layers for each chunk of the world.
 enum ChunkLayer : int {
     LayerDetailed = 0,  // close up: everything (road markings, lamps, shop fronts)
@@ -30,6 +34,10 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
 
 redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ);
 
+// The block's shop fronts that are open for business, as its buildings draw them, for the neon that
+// hangs on them (springfield/ShopSigns.h). baseY = kerb height.
+void shopFronts(const BlockPlan& block, float baseY, std::vector<springfield::ShopFront>& out);
+
 // The simple shape of one lot's building, the same boxes the city draws
 // (the main block, then any stepped-back upper parts): heights in metres
 // above the ground. Houses are one low box; yards and hand-built places
@@ -39,7 +47,7 @@ struct BuildingBox {
     float y0 = 0.0f, y1 = 0.0f;
     bool farSide = false; // occluders: only its far walls hide things (see into it, not through it)
 };
-void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out, bool evenRemoved = false);
 
 // How tall a city lot's building is (floors) and whether it's a glass tower:
 // the same rolls the city builds it from.
@@ -94,6 +102,14 @@ struct WindowPane {
 // nothing on yards, hand-built places or lots already gone). baseY = kerb height.
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out);
 
+// The building on `lot` exactly as the near city draws it (world positions,
+// no LOD), for destruction/Skyscrapers to cut into storeys and bays when it
+// comes down. Nothing for houses, yards, hand-built places. Safe from any thread.
+void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::MeshData& out);
+// Is the lot's building one building() draws (a city block's shop, flats,
+// offices or tower: not a house, yard, gas station or hand-built place)?
+bool framedBuilding(const BlockPlan& block, const Lot& lot);
+
 // One window bay of a building's facade, floor to ceiling: what a blast
 // blows out of a tower or a shop block that stays standing
 // (destruction/Facades). Built from the window panes, so every pane has its
@@ -124,5 +140,16 @@ void setLotRemoved(uint64_t lotSeed, bool removed);
 bool lotRemoved(uint64_t lotSeed);
 bool anyLotsRemoved();
 void clearRemovedLots();
+
+// A street, park or lakefront tree the city bakes into its chunks (storm
+// damage reads these to blow them down: weather/StormDamage).
+struct StreetTreeSite {
+    glm::vec3 base{0.0f};  // where the trunk meets the ground
+    uint64_t seed = 0;     // broadleafTree's seed: the same tree, built again lying down
+    float size = 1.0f;     // broadleafTree's size
+    uint64_t key = 0;      // treeKey(base)
+};
+// The near-detail street trees of block (bx, bz), exactly as its chunk builds them.
+void streetTreesForBlock(const World& world, int bx, int bz, std::vector<StreetTreeSite>& out);
 
 } // namespace sandbox
