@@ -11,6 +11,9 @@
 #include "../game/src/Cars.h"
 #include "../game/src/vehicles/softbody/CrashSystem.h"
 #include "../game/src/vehicles/softbody/DamageView.h"
+#include <tuple>
+#include <set>
+#include <map>
 
 #include <redline/Mesh.h>
 
@@ -720,6 +723,65 @@ int main()
                 site.cars->clear();
             }
             check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
+        }
+        // Each separate bit of a car's mesh (trim, a hinge, a handle, a mirror, a badge) goes with one piece:
+        // nothing hangs half off a panel that came off. (vvslov 12-24: "things stay attached to the cars
+        // irregularly like a trim piece going over a door or a hinge".)
+        {
+            Site site(game);
+            size_t checked = 0, splitBits = 0, made = 0, moved = 0;
+            std::string worst;
+            for (size_t m = 0; m < cat.size(); ++m) {
+                const CarStructure& st = site.cars->crashes().structure(int(m));
+                const redline::MeshData& body = game[m].body;
+                if (st.parts.empty() || body.indices.empty())
+                    continue;
+                ++checked;
+                PieceStats stats;
+                const std::vector<int> piece = pieceOfTriangles(st, game[m].shape, body, false, &stats);
+                made += stats.bitsMadeWhole;
+                moved += stats.trianglesMoved;
+                // The bits, found again here: corners shared by position (to the half millimetre).
+                std::map<std::tuple<int, int, int>, int> corner;
+                std::vector<int> up;
+                auto find = [&](int i) { while (up[size_t(i)] != i) i = up[size_t(i)] = up[size_t(up[size_t(i)])]; return i; };
+                std::vector<int> at(body.vertices.size());
+                for (size_t v = 0; v < body.vertices.size(); ++v) {
+                    const glm::vec3 q = glm::round(body.vertices[v].position * 2000.0f);
+                    auto [it, fresh] = corner.try_emplace({int(q.x), int(q.y), int(q.z)}, int(up.size()));
+                    if (fresh)
+                        up.push_back(int(up.size()));
+                    at[v] = it->second;
+                }
+                for (size_t i = 0; i + 2 < body.indices.size(); i += 3)
+                    for (int k = 1; k < 3; ++k) {
+                        const int a = find(at[body.indices[i]]), b = find(at[body.indices[i + size_t(k)]]);
+                        up[size_t(std::max(a, b))] = std::min(a, b);
+                    }
+                std::map<int, std::pair<glm::vec3, glm::vec3>> box;
+                std::map<int, std::set<int>> pieces;
+                for (size_t t = 0; t < piece.size(); ++t) {
+                    const int r = find(at[body.indices[t * 3]]);
+                    auto& b = box.try_emplace(r, glm::vec3(1e9f), glm::vec3(-1e9f)).first->second;
+                    for (int k = 0; k < 3; ++k) {
+                        const glm::vec3 p = body.vertices[body.indices[t * 3 + size_t(k)]].position;
+                        b.first = glm::min(b.first, p);
+                        b.second = glm::max(b.second, p);
+                    }
+                    pieces[r].insert(piece[t]);
+                }
+                size_t here = 0;
+                for (const auto& [r, set] : pieces)
+                    if (set.size() > 1 && glm::length(box[r].second - box[r].first) < 0.6f)
+                        ++here;
+                splitBits += here;
+                if (here)
+                    worst += "\n    " + cat[m].make + " " + cat[m].model + ": " + std::to_string(here) + " small bits split";
+            }
+            std::printf("    %zu bits of trim, hinges and fittings now go whole with one piece (%zu triangles moved)\n", made, moved);
+            check(checked > 0 && splitBits == 0,
+                  "no small bit of a car (trim, hinge, handle, mirror) is split between a panel and the body (" + std::to_string(checked) + " models)" + worst,
+                  double(splitBits));
         }
         carpacks::detach(&game);
         redline::setMeshUploader(nullptr);
