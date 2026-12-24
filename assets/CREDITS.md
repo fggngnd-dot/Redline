@@ -116,6 +116,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Bebas Neue by Dharma Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Barlow by Jeremy Tribby | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Permanent Marker by Font Diner | [Google Fonts](https://fonts.google.com) | Apache License 2.0 |
 | Font | UnifrakturCook by j. 'mach' wust | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Old Standard TT by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Old Standard TT Bold by Alexey Kryukov | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |

@@ -1464,7 +1464,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_tonemapShader->set("uFxA", glm::vec4(fx.blur, fx.doubleVision, fx.wobble, fx.vignette));
         m_tonemapShader->set("uFxB", glm::vec4(fx.desaturate, fx.hueShift, fx.pulse, fx.blackout));
         m_tonemapShader->set("uFxC", glm::vec4(fx.tint, fx.tintAmount));
-        m_tonemapShader->set("uFxD", glm::vec4(fx.time, 0.0f, 0.0f, 0.0f));
+        m_tonemapShader->set("uFxD", glm::vec4(fx.time, fx.fringe, fx.flash, fx.backdrop));
     }
     drawFullscreen();
     if (fxaa) {
