@@ -1,7 +1,8 @@
 #pragma once
 // What people wear in the past: real garments of about 1941 to 1965 (tools/characters/period/), chosen for
-// each person by their age, how they dress, the work they do and the weather. The crime game never uses
-// them, and in the time travel game they go on whoever is on the street of a past year.
+// each person by their age, how they dress, the work they do and the weather. They go on whoever is on the
+// street of a past year: in the time travel game, and in the crime game's old Shy Town (its 1926 and 1871
+// wear what of them fits those years: PeriodClothes.cpp).
 
 #include "Pedestrians.h"
 

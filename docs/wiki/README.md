@@ -26,3 +26,27 @@ overwritten by the next run, so make them here.
   rule), update the page in the same pull request.
 
 Build it locally: `python3 tools/wiki/build_wiki.py /tmp/redline-wiki --offline`.
+
+## Catalogues
+
+The wiki is public, so it also shows what the private asset repositories hold,
+as pictures and facts only: never a model file, a download link, a pack or file
+name, a hash, a token, or the real cars a model was sized from.
+
+- **Vehicles** (Vehicle Catalogue and one Catalogue-* page per class) are read
+  from the vehicle repository's roster (`CATALOG.md` and each model's `.json`)
+  on its `main` branch, with the workflow's `VEHICLES_TOKEN` (the
+  `REDLINE_PACKS_TOKEN` secret). A vehicle added there shows up within six
+  hours, marked "in the game" once Redline's `main` has it (`assets/vehicles.txt`
+  or `assets/cars/`) and "coming soon" before. Its thumbnail render is copied
+  into the wiki's own `vehicles/` folder. The build stops, and the wiki stays
+  as it was, if a page would name a real make or model. Without the token the
+  pages say the catalogue wasn't built.
+- **Furniture** (Furniture Catalogue, Furniture-Seating, Furniture-Bedroom) is
+  built from `tools/wiki/furniture.json` and the small renders in
+  `docs/screenshots/furniture/`. Add a hand-over with
+  `python3 tools/wiki/import_furniture.py seating|bedroom FOLDER`, which also
+  declares the pictures in `docs/screenshots/PROVENANCE.txt`.
+
+To see the vehicle pages locally, set `VEHICLES_TOKEN` to a token that can read
+the vehicle repository.

@@ -9,6 +9,7 @@ uniform vec3 uSunDir;      // toward the sun
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform vec3 uSkyZenith;
+uniform vec4 uTwilight;   // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
@@ -219,6 +220,17 @@ vec3 skyColor(vec3 dir)
     sky *= mix(vec3(1.0), shape, (1.0 - 0.8 * uCloudCover) * clamp(uSunIntensity, 0.0, 1.0));
     float s = max(dot(dir, sd), 0.0);
     sky += uSunColor * pow(s, 64.0) * 0.4 * min(uSunIntensity, 1.0); // the moon: a much smaller glow
+    // Twilight: a thin warm band low over where the sun set, and opposite it the pink
+    // Belt of Venus over the Earth's blue-grey shadow; the deep blue above is the zenith colour.
+    float dusky = uTwilight.w * (1.0 - 0.85 * uCloudCover); // hidden under an overcast
+    if (dusky > 0.0) {
+        vec2 hz = normalize(dir.xz + vec2(1e-5, 0.0));
+        float toward = dot(hz, uTwilight.xz);
+        float low = exp(-up * 14.0) * (1.0 - down);
+        sky += vec3(1.0, 0.40, 0.12) * low * pow(max(toward, 0.0), 3.0) * dusky * 0.7;
+        float belt = exp(-pow((up - 0.05) / 0.045, 2.0)) * pow(max(-toward, 0.0), 2.0);
+        sky += vec3(0.42, 0.26, 0.34) * belt * dusky * 0.06;
+    }
     return sky;
 }
 
@@ -2414,14 +2426,26 @@ void main()
         f0s = 0.046;
     } else if (vMaterial == MAT_PAINT) {
         // uv.x of 2 is a second colour (a two-tone's roof): the body's own, whatever the car is painted.
+        // uv.x -1 - flake: a fixed colour under the same clear coat (a police car's white doors), which the
+        // car's own paint colour doesn't tint either, with its own flake.
         bool second = vUV.x > 1.5;
-        vec3 tint = !second && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
-        float flake = second ? 0.0 : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        bool fixedPaint = vUV.x < -0.5;
+        vec3 tint = !second && !fixedPaint && any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
+        float flake = second ? 0.0 : fixedPaint ? clamp(-1.0 - vUV.x, 0.0, 1.0) : (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        if (vUV.y < -0.5) {
+            // uv.y -1: the inner face of a door or lid skin (its shut face and inner panel), painted body
+            // colour in a thin satin coat with no flake: the full clear coat, facing the dark cabin and road,
+            // mirrored them as patchy black.
+            flake = 0.0;
+            metal = 0.0;
+            roughness = 0.38;
+            mirror = 0.08;
+        }
         // Road grime: where it collects on this body (vUV.y, CarModels addGrime: low down, behind
         // the wheels, in the creases) times how dirty the car is (draw flags bits 13-15), broken
         // up like splashes dried on; it dulls the clear coat and hides the flake. Past ~4 of 7 a
@@ -2538,10 +2562,12 @@ void main()
             emissive = vec3(1.0, 0.95, 0.86) * (highBeam ? 15.0 : ((bits & 1) != 0 ? 10.0 : 0.0));
         } else if (vUV.x < 1.5) {
             // A US-style combined lamp: while it signals, that side blinks bright and dark (the brake light gives way).
-            albedo = vec3(0.42, 0.01, 0.01);
+            // Off, a red lens still reads ruby by day: the chrome reflector behind it throws the daylight back.
+            albedo = vec3(0.78, 0.035, 0.03);
+            mirror = 0.25;
             float brake = (bits & 2) != 0 && !sigOn ? 7.0 : 0.0;
             float signal = sigOn ? (sigLit ? 8.0 : 0.0) : 0.0;
-            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 1.8 : 0.0));
+            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 3.0 : 0.0));
         } else if (vUV.x < 2.5) {
             albedo = vec3(0.72, 0.72, 0.74);
             metal = 0.8;
@@ -2549,6 +2575,29 @@ void main()
         } else if (vUV.x < 3.5) {
             albedo = vec3(0.8, 0.36, 0.02);
             emissive = vec3(1.0, 0.45, 0.04) * (sigLit ? 9.0 : 0.0);
+        } else if (vUV.x >= 6.75 && vUV.x < 7.75) {
+            // A thin LED tail strip (kind 7: a hypercar's 1-2 cm light blade): the same lamp as kind 1, but
+            // an LED strip that thin is far brighter per area than a bulb behind a big lens, so it still
+            // reads as lit from down the street. (Running, it burned out to white at
+            // 10, its bloom over the body: 4.5 still reads lit, and the brakes stand well above it.)
+            albedo = vec3(0.78, 0.035, 0.03);
+            mirror = 0.25;
+            float brake = (bits & 2) != 0 && !sigOn ? 14.0 : 0.0;
+            float signal = sigOn ? (sigLit ? 14.0 : 0.0) : 0.0;
+            emissive = vec3(1.0, 0.03, 0.015) * (max(brake, signal) + ((bits & 1) != 0 ? 4.5 : 0.0));
+        } else if (vUV.x >= 4.75 && vUV.x < 5.75) {
+            // A headlamp that is also the daytime running light (kind 5: an LED outline, a modern
+            // headlamp's rings): lit in its own colour whenever the ignition is on (flag 4096), brighter
+            // with the headlights and the high beams.
+            albedo = vec3(0.22) + vAlbedo * 0.5;
+            metal = 0.3;
+            emissive = vAlbedo * (highBeam ? 15.0 : (bits & 1) != 0 ? 10.0 : (bits & 4096) != 0 ? 7.0 : 0.0);
+        } else if (vUV.x >= 7.75 && vUV.x < 8.75) {
+            // A truck's clearance and marker lamps (kind 8): amber up front and along the sides, red at the back, lit
+            // in their own colour whenever the lights are on.
+            albedo = vAlbedo * 0.6;
+            metal = 0.0;
+            emissive = vAlbedo * ((bits & 1) != 0 ? 6.0 : 0.0);
         } else {
             // A dashboard display (gauge faces, the infotainment screen): black glass, lit in
             // its own colours while the ignition is on (flag 4096).
@@ -2564,7 +2613,7 @@ void main()
     {
         int cb = int(max(vDrawParams.w, 0.0) + 0.5);
         float cg = float((cb >> 13) & 7) / 7.0;
-        if (vMaterial == MAT_PLAIN && cg > 0.0 && dot(albedo, vec3(0.333)) < 0.06) {
+        if (vMaterial == MAT_PLAIN && cg > 0.0 && vUV.y > -0.5 && dot(albedo, vec3(0.333)) < 0.06) { // uv.y -1 = inside the cabin
             float mn = valueNoise3(vLocalPos * 11.0) * 0.6 + valueNoise3(vLocalPos * 47.0) * 0.4;
             float caked = smoothstep(0.45, 0.8, mn + cg * 0.45 - 0.15) * cg;
             albedo = mix(albedo, vec3(0.2, 0.17, 0.13) * (0.8 + 0.4 * mn), caked * 0.9);
@@ -2905,11 +2954,13 @@ void main()
     }
     vec3 color;
     vec3 ambientPart = vec3(0.0);
-    // A room the game lights (its volume's colour: warm in homes, cooler in offices), else
-    // indoor surfaces' standard light, dimmed in a blackout.
-    vec3 roomLight = indoorLight(P);
-    if (vMaterial == MAT_INTERIOR && !any(greaterThan(roomLight, vec3(0.0))))
-        roomLight = vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) * mix(1.0, 0.2, uNightLights); // seen from the dark street: not a glare
+    // Interior surfaces take the room's own light where the game has given the room one (a
+    // dim museum, a bright food hall, warm in homes, cooler in offices), else the standard
+    // warm ceiling light, dimmed in a blackout (seen from the dark street: not a glare).
+    vec3 volumeLight = indoorLight(P);
+    vec3 roomLight = vMaterial == MAT_INTERIOR ? (any(greaterThan(volumeLight, vec3(0.0))) ? volumeLight * 1.05
+                                                  : vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) * mix(1.0, 0.2, uNightLights))
+                                               : volumeLight;
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     if (indoors) {
@@ -3098,9 +3149,13 @@ void main()
         color = mix(color * 0.35, refl, clamp((Fp * 1.2 + 0.2) * uReflect, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (vMaterial == MAT_CARGLASS) {
-            // Tinted car glass: the cabin shows through, darkened.
-            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
-            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+            // Tinted car glass: lets about 60% of the light through face-on, as real side glass
+            // does (front sides ~70%, a windscreen ~75%), so the cabin, or the street behind an
+            // open door, shows through it darkened; it turns to a mirror toward grazing angles.
+            // uv.x 3 marks a supercar's deeper tint (the handed-over packs: tools/cars/newset):
+            // ~40% through, or from the rear quarter, two clear panes in line read as an empty frame.
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.5, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
+            paneAlpha = clamp((vUV.x > 2.5 ? 0.58 : 0.36) + (vUV.x > 2.5 ? 0.4 : 0.62) * Fp, 0.0, 0.98);
         }
     }
 
@@ -3218,15 +3273,33 @@ in vec2 vNdc;
 uniform mat4 uInvViewProj;
 uniform vec3 uCameraPos;
 uniform float uTime;
+uniform float uFogDensity;
+uniform float uFogFalloff;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragSurface;
 layout(location = 2) out vec4 fragAmbient;
 layout(location = 3) out vec4 fragMotion;
+// Below the horizon where the world has run out (the sea stops at the far plane, but from
+// high up the true horizon is far beyond it), carry on the sea: the sky reflected off water,
+// under the same aerial perspective the scene's fog gives, instead of a flat pale band.
+vec3 farSeaFill(vec3 c, vec3 dir, vec3 cam)
+{
+    if (dir.y >= 0.0 || cam.y < 30.0) return c;
+    float dist = min(cam.y / max(-dir.y, 1e-4), 400000.0);
+    float F = 0.02 + 0.98 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+    vec3 water = mix(uSkyHorizon * 0.12 + uGroundBounce * 0.05, skyColor(vec3(dir.x, -dir.y, dir.z)) * 0.9, F);
+    float k = uFogFalloff;
+    float amount = uFogDensity * exp(-k * cam.y) * dist;
+    if (abs(dir.y * dist * k) > 1e-4) amount *= (1.0 - exp(-k * dir.y * dist)) / (k * dir.y * dist);
+    vec3 fog3 = 1.0 - exp(-amount * vec3(0.78, 0.95, 1.25));
+    vec3 sea = mix(water, skyColor(dir) * 0.95, fog3);
+    return mix(c, sea, smoothstep(30.0, 120.0, cam.y));
+}
 void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-    vec3 c = volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy);
+    vec3 c = farSeaFill(volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy), dir, uCameraPos);
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
     fragColor = vec4(c, 1.0);
@@ -3663,7 +3736,16 @@ vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
     for (int k = 0; k < 3; ++k) {
         vec2 g = fract(mirrored + toCentre * (0.45 + 0.35 * float(k)));
         float w = pow(1.0 - clamp(length(0.5 - g) / 0.7071, 0.0, 1.0), 6.0);
-        vec3 s = texture(uBloom, g).rgb / 6.0;
+        // A ghost is an out-of-focus image of a big bright source (the sun, a headlight up
+        // close). Taking the dimmest of 9 taps across a disc keeps only sources wider than
+        // the disc: a city's carpet of street lamps (bright dots with dark between) makes
+        // no ghost at all, instead of a mirrored map of orange speckles on the sky.
+        vec3 s = texture(uBloom, g).rgb;
+        for (int j = 0; j < 8; ++j) {
+            float a = float(j) * 0.7854 + float(k);
+            s = min(s, texture(uBloom, g + vec2(cos(a), sin(a) * 1.78) * 0.045).rgb);
+        }
+        s /= 6.0;
         ghosts += max(s - 1.5, vec3(0.0)) * w * (k == 1 ? vec3(0.5, 0.7, 1.0) : vec3(1.0, 0.7, 0.45));
     }
     return c + ghosts * 0.04;

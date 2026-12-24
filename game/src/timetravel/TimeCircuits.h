@@ -27,6 +27,10 @@ constexpr float kJumpMph = 100.0f;
 constexpr float kChargeSeconds = 1.6f; // held at speed before it goes
 constexpr int kNuclearAge = 1960;
 constexpr int kFirstYear = 1900, kLastYear = 2099; // what the world can stand in for so far
+// The earliest year the keypad takes: kFirstYear, unless the car is in a town
+// that goes back further (Shy Town to 1860: timetravel/TimeCarEgg.h).
+int firstYear();
+void setFirstYear(int year);
 
 struct Date {
     int year = 2026, month = 1, day = 1, hour = 8, minute = 0;

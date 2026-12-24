@@ -299,8 +299,18 @@ int main()
             return !c || c->phase == Crew::Phase::Leaving || c->bx != tbx || c->bz != tbz;
         });
         const Crew* after = crewById(city, crewId);
-        check(!after || after->phase == Crew::Phase::Leaving || after->bx != tbx || after->bz != tbz,
-              "then the truck moved on (the next block due, or back to the yard)", took);
+        const bool movedOn = !after || after->phase == Crew::Phase::Leaving || after->bx != tbx || after->bz != tbz;
+        if (!movedOn) {
+            // What's holding it, for the log: where it is on its round, and each laborer.
+            std::printf("    still on block %d,%d: phase %d, stop %zu of %zu, at a stop %d, %.1f s there, waited %.1f s\n", after->bx,
+                        after->bz, int(after->phase), after->stop, after->stops.size(), int(after->atStop), double(after->phaseTime),
+                        double(after->waitTime));
+            for (size_t i = 0; i < after->people.size() && i < after->jobs.size(); ++i)
+                if (const Pedestrian* p = sim.pedestrians().find(after->people[i]))
+                    std::printf("    laborer %zu: step %d for %.1f s, state %d, scared %.1f s ago, at %.1f %.1f\n", i, int(after->jobs[i].step),
+                                double(after->jobs[i].time), int(p->state), double(p->sinceScare), double(p->position.x), double(p->position.z));
+        }
+        check(movedOn, "then the truck moved on (the next block due, or back to the yard)", took);
         run(sim, 30.0f);
     }
 
@@ -558,14 +568,20 @@ int main()
             const int thumps = g_audio->potholeThumps();
             SimInput in;
             in.drive.throttle = 0.45f;
+            // Watched every step: the jolt is over in a few tenths of a second, and run() only
+            // asks its done() twice a second.
             float worst = 0.0f;
-            const float took = run(sim, 12.0f, [&] {
-                if (const Car* car = sim.playerCar()) {
-                    worst = std::max(worst, std::abs(car->vehicle->state().velocity.y));
-                    return glm::dot(glm::vec2(car->current.position.x, car->current.position.z) - h.at, g.drive) > 8.0f;
-                }
-                return true;
-            }, in);
+            const float from = sim.time();
+            for (int i = 0; i < 12 * 60; ++i) {
+                run(sim, 1.5f / 60.0f, {}, in); // one step
+                const Car* car = sim.playerCar();
+                if (!car)
+                    break;
+                worst = std::max(worst, std::abs(car->vehicle->state().velocity.y));
+                if (glm::dot(glm::vec2(car->current.position.x, car->current.position.z) - h.at, g.drive) > 8.0f)
+                    break;
+            }
+            const float took = sim.time() - from;
             check(sim.potholeHits() > hits, "a wheel dropped into it", took);
             check(g_audio->potholeThumps() > thumps, "with a thump through the car (recorded)", g_audio->potholeThumps() - thumps);
             // (A jolt, not a leap: one corner drops into the hole and the springs and the anti-roll
@@ -896,6 +912,7 @@ int main()
         sites.speed = 150.0f; // (the stages' own working hours go by fast; the crews don't)
         int maxStage = site ? int(site->stage) : 0;
         bool crewedSeen = false, hammering = false, atSpot = false, kneeling = false, dumpTruck = false, fillTipped = false;
+        float heapSeen = 0.0f, heapSolid = 0.0f;
         bool mixerCame = false, chuteOut = false, excavatorDug = false;
         int maxLoads = 0, stagesSeen = 0, lastStage = -1;
         const int needsBefore = city.siteNeedsMet(), forcedBefore = city.siteNeedsForced(), poursBefore = city.sitePours();
@@ -933,6 +950,12 @@ int main()
                         maxLoads = std::max(maxLoads, c->loads);
                     fillTipped |= c->loaded && c->tip >= 0.9f;
                 }
+                for (const LoadHeap& h : sim.cars().heaps())
+                    if (h.kind == 1) {
+                        heapSeen = std::max(heapSeen, h.volume);
+                        if (!h.body.IsInvalid())
+                            heapSolid = std::max(heapSolid, h.volume);
+                    }
                 if (c->bring == construction::Pour && livery == Livery::Mixer && c->phase == Crew::Phase::Working) {
                     mixerCame = true;
                     chuteOut |= c->chute >= 1.0f;
@@ -962,6 +985,11 @@ int main()
         check(city.sitePours() > poursBefore, "the footings poured", city.sitePours() - poursBefore);
         check(g_mixer > 0.2f, "the drum heard turning (recorded)", g_mixer);
         check(fillTipped, "a dump truck tipped fill for the yard", fillTipped);
+        // (vvslov's dump truck pours it out over the tail: a heap on the ground, solid once the truck's clear of it.)
+        if (heapSeen > 0.0f || std::getenv("CITY_HEAP")) {
+            check(heapSeen > 3.0f, "the fill lies in a heap where it was tipped (m3)", heapSeen);
+            check(heapSolid > 3.0f, "and the heap is solid once the truck has pulled off it (m3)", heapSolid);
+        }
         check(stagesSeen >= 6, "stage after stage", stagesSeen);
         check(!after || after->stage == Stage::Done, "the house was built again (stages)", maxStage);
         check(city.siteNeedsMet() - needsBefore >= 8, "every need met by a real crew", city.siteNeedsMet() - needsBefore);

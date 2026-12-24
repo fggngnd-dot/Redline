@@ -1,4 +1,7 @@
 #include "Simulation.h"
+
+#include "CarPacks.h"
+#include "PeriodTraffic.h"
 #include "weather/Felled.h"
 #include "weather/CarSnow.h"
 #include <redline/Profiler.h>
@@ -347,8 +350,14 @@ void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
+    // Made here, not on the first step: the HUD, the flood view and the sounds read it
+    // every frame, and the title montage draws frames before the world has stepped once
+    // (12-23: a crash at start-up reading the field through a null pointer).
+    m_floods = std::make_unique<weather::FloodField>();
     for (const CarDesign& d : carCatalogue())
-        m_carModels.push_back(buildCarModel(d));
+        m_carModels.push_back(buildCarModel(d, true));
+    carpacks::attach(&m_carModels); // the supercars' meshes come and go (CarPacks.h)
+    carpacks::waitForReads(deterministic); // same game every run: no racing the worker
     fitBuiltInTyres(m_carModels);
     {
         // Tyres and tuning from the handling file, when there is one.
@@ -395,6 +404,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, serviceCarModel(Livery::Police, m_world->settings().year),
                                                      serviceCarModel(Livery::Ambulance, m_world->settings().year), carModelWithLivery(Livery::FireEngine));
+    m_services->setYear(m_world->settings().year);
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
@@ -475,6 +485,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 
 Simulation::~Simulation()
 {
+    carpacks::detach(&m_carModels);
     m_playerCar = nullptr;
     m_playerBoat = nullptr;
     m_deckBoatId = m_climbBoatId = 0;
@@ -564,6 +575,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_bikes->clear();
     m_world = std::move(world);
     m_services->setCars(serviceCarModel(Livery::Police, m_world->settings().year), serviceCarModel(Livery::Ambulance, m_world->settings().year));
+    m_services->setYear(m_world->settings().year);
     // The census is of this world's blocks (a new seed, or another year).
     if (m_peds)
         m_peds->life = nullptr;
@@ -674,7 +686,7 @@ void Simulation::dropPlayerAt(float x, float z, float yaw, float castFrom)
 {
     float ground = m_world->groundHeight({x, z});
     // Out in the lake: onto the nearest dry land instead (on foot; swimming starts from the shore).
-    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->roads().dryBelowSea({x, z})) {
+    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->dugBelowSea({x, z})) {
         const glm::vec3 land = m_world->nearestDryLand({x, z});
         x = land.x;
         z = land.z;
@@ -1293,12 +1305,18 @@ void Simulation::spawnPlayground()
     for (int row = 0; row < 3; ++row)
         for (int i = 0; i < 3 - row; ++i)
             spawnProp(PropKind::Crate, at(-3.0f + (float(i) - (2 - row) * 0.5f) * 0.62f, 2.0f, c * 0.5f + float(row) * c + 0.01f), yaw);
-    // A line of traffic cones.
-    for (int i = 0; i < 5; ++i)
-        spawnProp(PropKind::TrafficCone, at(1.6f, 1.5f + float(i) * 1.2f, 0.36f), yaw);
+    // A line of traffic cones (before rubber cones, about 1950: barrels).
+    const int year = m_world->settings().year;
+    for (int i = 0; i < 5; ++i) {
+        if (year == 0 || year >= 1950)
+            spawnProp(PropKind::TrafficCone, at(1.6f, 1.5f + float(i) * 1.2f, 0.36f), yaw);
+        else if (i % 2 == 0)
+            spawnProp(PropKind::Barrel, at(1.6f, 1.5f + float(i) * 1.2f, 0.45f), yaw + 0.4f * float(i));
+    }
     spawnProp(PropKind::Barrel, at(2.8f, 3.0f, 0.45f), yaw);
     spawnProp(PropKind::Barrel, at(3.4f, 3.4f, 0.45f), yaw + 0.7f);
-    spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);
+    if (year == 0 || year >= 1965) // a moulded plastic can with a domed lid: none on the street before then
+        spawnProp(PropKind::TrashCan, at(-1.6f, 4.5f, 0.48f), yaw);
     for (int i = 0; i < 3; ++i)
         spawnProp(PropKind::CardboardBox, at(0.2f + float(i) * 0.55f, 3.6f, 0.19f + 0.0f), yaw + 0.3f * float(i));
     spawnProp(PropKind::CardboardBox, at(0.45f, 3.6f, 0.19f + 0.37f), yaw + 0.5f);
@@ -1594,6 +1612,23 @@ void Simulation::lookAround(const SimInput& input)
                         break;
                     }
     }
+    // Old Shy Town's streetcars, wagons and motor cars (PeriodTraffic.h): people walk round them, and wait
+    // for them at the crossings, like any other car.
+    if (periodStreetLife(*m_world)) {
+        m_scratchMovers.clear();
+        periodMovers(*m_world, {centre.x, centre.z}, 90.0f, double(m_time), m_scratchMovers);
+        for (const PeriodMover& m : m_scratchMovers) {
+            float ahead = 0.0f;
+            const glm::vec3 half = periodHalfExtents(m.kind, &ahead);
+            TrafficObstacle o;
+            o.forward = {std::sin(m.yaw), std::cos(m.yaw)};
+            o.position = glm::vec2(m.position.x, m.position.z) + o.forward * ahead;
+            o.velocity = o.forward * m.speed;
+            o.halfLength = half.z;
+            o.halfWidth = half.x;
+            m_scratchCars.push_back(o);
+        }
+    }
     m_peds->today = today;
     if (pedestriansEnabled)
         { RL_SIM_SCOPE("sim: shocks"); postShocks(); }
@@ -1633,12 +1668,19 @@ void Simulation::lookAround(const SimInput& input)
         m_scratchObstacles.push_back(o);
     }
 
-    if (trafficEnabled)
+    if (trafficEnabled && !periodStreetLife(*m_world)) // old Shy Town's traffic is its own (PeriodTraffic.h)
         { RL_SIM_SCOPE("sim: traffic"); m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep); }
     else
         m_traffic->clear();
     m_traffic->spectacle = {}; // (shown again next step, if it's still there)
     if (pedestriansEnabled) {
+        // Before the motor age took the streets, a downtown corner was packed on foot: 1920s photos of the
+        // Loop show sidewalks full kerb to wall at the busy hours (PeriodTraffic.h has the rest of the street).
+        const bool walkingCity = periodStreetLife(*m_world);
+        m_peds->maxPeople = walkingCity ? 300 : 120;
+        m_peds->range = walkingCity ? 75.0f : 130.0f; // the same crowd kept closer in: a full sidewalk round Teo, not a thin one far off
+        m_peds->crowdBoost = !walkingCity ? 1.0f : m_world->settings().year < 1900 ? 2.8f : 3.6f;
+        m_peds->packed = walkingCity;
         if (lifeEnabled) {
             // The residents' clock: today (from the body clock) at the hour the street is set to.
             const double today = std::floor(m_body->clock() / 24.0) * 24.0;
@@ -1680,7 +1722,9 @@ void Simulation::lookAround(const SimInput& input)
 
 void Simulation::stepCity(const SimInput& input)
 {
-    m_city->enabled = cityEnabled;
+    // Today's city crews (garbage and tow trucks, sweepers, street-paper sellers, school buses...) have no place
+    // in old Shy Town, whose street life is its own (PeriodTraffic, Pedestrians).
+    m_city->enabled = cityEnabled && !periodStreetLife(*m_world);
     city::CityInput in;
     in.clock = m_body->clock();
     in.player = m_playerCar ? m_playerCar->current.position : m_player->feet();
@@ -1986,6 +2030,22 @@ void Simulation::step(const SimInput& rawInput)
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
+    {
+        // The supercars' light copies: kept while a car of the model is about (CarPacks.h).
+        std::vector<bool> inUse(m_carModels.size(), false);
+        for (const auto& c : m_cars->cars())
+            if (c->model >= 0 && size_t(c->model) < inUse.size())
+                inUse[size_t(c->model)] = true;
+        // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
+        // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
+        // that isn't read on demand.)
+        for (const auto& a : m_traffic->agents())
+            if (a->model >= 0 && size_t(a->model) < inUse.size() && !inUse[size_t(a->model)]) {
+                inUse[size_t(a->model)] = true;
+                carpacks::request(a->model);
+            }
+        carpacks::update(inUse, kStep);
+    }
     { RL_SIM_SCOPE("sim: weather"); m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f)); }
     { RL_SIM_SCOPE("sim: ice"); m_ice->step(kStep, *m_weather); }
     {
@@ -2194,10 +2254,11 @@ void Simulation::step(const SimInput& rawInput)
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
     if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
-        // Fell through the world before its collision loaded: back to the nearest dry land.
+        // Fell through the world before its collision loaded: back to the nearest dry land. (Where
+        // the ground is dug out, an expressway trench or a basement, only well below its floor.)
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - 4.0f) {
+        if (f.y < ground - (m_world->dugBelowSea({f.x, f.z}) ? 14.0f : 4.0f)) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -2666,7 +2727,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         float level = kWaterLevel;
         const bool inland = m_world->island().inlandWater(at, &level);
         ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
-                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->roads().dryBelowSea(at)));
+                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->dugBelowSea(at)));
         ps.wind = m_wildlife->wind();
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
@@ -3755,7 +3816,7 @@ void Simulation::stepSwimming(const SimInput& input)
     const float ground = m_world->groundHeight(xz);
     const float surface = m_water->heightAt(xz);
     // Lake or sea here (not a dry expressway trench below lake level).
-    const bool wet = ground < surface - 0.05f && !m_world->roads().dryBelowSea(xz);
+    const bool wet = ground < surface - 0.05f && !m_world->dugBelowSea(xz);
     const float deep = surface - ground;
     using S = Player::State;
     switch (m_player->state()) {

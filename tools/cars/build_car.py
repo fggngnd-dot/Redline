@@ -51,6 +51,7 @@ except ImportError:  # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)  # check_pack.py beside this file
 
 # Material ids (engine/include/redline/Mesh.h)
 PLAIN, PAINT, METAL, CARGLASS, LAMP = 0, 11, 12, 13, 14
@@ -484,6 +485,25 @@ def station_list(design, step, features):
     return np.array(out)
 
 
+# Shut lines, as real panels are cut and hemmed: a 3.8 mm gap (production cars run 3-5 mm),
+# each panel's edge rolled under on a ~2.5 mm radius (the hem), so a thin bright line of
+# reflection runs along every edge, and a dark 9 mm deep slot between them.
+GAP_HALF = 0.0019
+GAP_ROLL = 0.0025
+GAP_DEPTH = 0.009
+GAP_ROWS = (0.0015, GAP_HALF + 0.0004, GAP_HALF + 0.001, GAP_HALF + 0.0017, GAP_HALF + GAP_ROLL, 0.008, 0.014)
+
+
+def gap_push(dz):
+    """How far (m) the skin is drawn in at distance dz from a shut line's centre."""
+    if dz < GAP_HALF:
+        return GAP_DEPTH
+    t = GAP_HALF + GAP_ROLL - dz
+    if t <= 0.0:
+        return 0.0
+    return GAP_ROLL - math.sqrt(max(GAP_ROLL * GAP_ROLL - t * t, 0.0))
+
+
 class Body:
     """The shell as a grid of stations x ring points, with per-quad looks."""
 
@@ -494,13 +514,13 @@ class Body:
         d = design.d
         self.d = d
         self.prof = Profile(design, style, counts)
-        gap = 0.0035 if fine else 0.0
         self.seams = [d["doorFrontZ"], d["doorMiddleZ"]] + ([] if d["twoDoors"] else [d["doorRearZ"]])
         self.lids = [d["hoodRearZ"]] + ([d["trunkFrontZ"]] if d["trunkLid"] or d["style"] in ("hatchback", "suv") else [])
         feats = []
         if fine:
+            # Rows across every shut line for the cut and its rolled edges (see cut_gaps).
             for z in self.seams + self.lids:
-                feats += [z - 0.012, z - gap, z - 0.0018, z + 0.0018, z + gap, z + 0.012]
+                feats += [z + sg * o for sg in (-1.0, 1.0) for o in GAP_ROWS]
         for key in ("windshieldZ", "roofFrontZ", "roofBackZ", "backlightZ"):
             feats.append(d[key])
         for az in (d["frontAxleZ"], d["rearAxleZ"]):
@@ -531,12 +551,29 @@ class Body:
         for j in range(H, ring):
             m = ring - j
             self.seg[j], self.u[j] = self.prof.params[m - 1]
+        self.fair(pos)
         self.pos = pos
         self.base = pos.copy()
         self.nrm = self.normals(pos)
         if fine:
             self.cut_gaps()
             self.nrm = self.normals(self.pos)
+
+    def fair(self, pos, sigma=0.03):
+        """Fairs the skin along the car: each ring point's x and y are blurred over ~3 cm of z,
+        so the sections' small steps don't break the reflections running down the body (a
+        class-A surface keeps its highlight lines continuous). z stays put, so every shut line
+        and feature row stays exactly where it was drawn. The tips are left alone."""
+        z = self.z
+        S = len(z)
+        if S < 5:
+            return
+        src = pos[:, :, :2].copy()
+        for i in range(2, S - 2):
+            w = np.exp(-0.5 * ((z - z[i]) / sigma) ** 2)
+            w[w < 1e-3] = 0.0
+            w /= w.sum()
+            pos[i, :, :2] = np.tensordot(w, src, axes=(0, 0))
 
     def end_shape(self, z, x, y):
         """How far each point of a station near the nose or tail is drawn back (m, along z): the
@@ -583,7 +620,7 @@ class Body:
     def cut_gaps(self):
         """Pushes the shut lines into grooves: the door seams, the hood's and trunk's edges."""
         d = self.d
-        depth, roll = 0.0055, 0.0006
+        depth = GAP_DEPTH
         S, R = self.pos.shape[0], self.ring
         hs = self.style["hoodSeam"]
         door_lo, door_hi = d["doorRearZ"] - 0.004, d["doorFrontZ"] + 0.004
@@ -593,22 +630,14 @@ class Body:
                 push = 0.0
                 if self.in_door_band(j, i):
                     for sz in self.seams:
-                        dz = abs(z - sz)
-                        if dz < 0.0019:
-                            push = max(push, depth)
-                        elif dz < 0.0121 and dz > 0.003:
-                            push = max(push, roll * (1 - (dz - 0.0035) / 0.0086))
+                        push = max(push, gap_push(abs(z - sz)))
                 # Door bottoms along the rocker.
                 if self.seg[j] == SEG_LOWER and door_lo < z < door_hi:
                     if 0.0 < self.u[j] < 0.006:
                         push = max(push, depth)
                 if self.seg[j] == SEG_TOP and self.secs[i][4] < 0.5:
                     for lz in self.lids:
-                        dz = abs(z - lz)
-                        if dz < 0.0019:
-                            push = max(push, depth)
-                        elif 0.003 < dz < 0.0121:
-                            push = max(push, roll)
+                        push = max(push, gap_push(abs(z - lz)))
                     onLid = z > d["hoodRearZ"] or z < d["trunkFrontZ"]
                     if onLid and abs(self.u[j] - hs) < 0.005:
                         push = max(push, depth)
@@ -630,8 +659,8 @@ class Body:
             return L_UNDER
         if self.fine:
             jj = (j + 1) % self.ring
-            pushed = min(self.pushed[i, j], self.pushed[i + 1, j], self.pushed[i, jj], self.pushed[i + 1, jj])
-            if pushed > 0.004:
+            pushed = max(self.pushed[i, j], self.pushed[i + 1, j], self.pushed[i, jj], self.pushed[i + 1, jj])
+            if pushed > GAP_DEPTH * 0.6:  # the cut's walls and floor (the rolled lips stay paint)
                 return L_GAP
         cabinHere = cabin > 0.5 and d["backlightZ"] + 0.01 < zc < d["windshieldZ"] - 0.01
         if sg == SEG_GREEN and cabinHere:
@@ -1847,20 +1876,30 @@ def add_wipers(part, design):
         tube(part, [p0, p1], 0.006, L_TRIM, sides=6)
 
 
+def wheel_bump(d, front):
+    """How far (m) a wheel can rise from rest: the game's suspension (Vehicle.cpp) from the
+    design's travel and spring rate (see check_wheels.travel_of)."""
+    import check_wheels
+    return check_wheels.travel_of(d, front)[0]
+
+
 def add_arch_liners(part, design, fine):
-    """Black wheel wells: a half drum over each wheel, inside the arch."""
+    """Black wheel wells: a drum over each wheel, inside the arch, as deep as the wheel can rise
+    (a real wheelhouse runs well up inside the fender: the tyre at full bump still clears it by
+    the same gap it shows under the arch at rest)."""
     d = design.d
     R = d["archRadius"] - 0.01
     W = design.W
     n = 28 if fine else 10
-    for az in (d["frontAxleZ"], d["rearAxleZ"]):
+    for az, front in ((d["frontAxleZ"], True), (d["rearAxleZ"], False)):
+        rise = wheel_bump(d, front)
         for sx in (1.0, -1.0):
             x0, x1 = sx * (W - 0.36), sx * (W - 0.02)
             pos = np.zeros((2, n + 1, 3))
             nrm = np.zeros_like(pos)
             for k in range(n + 1):
                 a = math.pi * k / n
-                yz = np.array([d["wheelRadius"] + R * math.sin(a), az + R * math.cos(a)])
+                yz = np.array([d["wheelRadius"] + (R + rise) * math.sin(a), az + R * math.cos(a)])
                 for r, x in enumerate((x0, x1)):
                     pos[r, k] = (x, yz[0], yz[1])
                     nrm[r, k] = (0, -math.sin(a), -math.cos(a))
@@ -1916,6 +1955,151 @@ def add_extras(part, surf, design, style):
 def _side_x(surf, y, z, side):
     p, _ = surf.hit(np.array([side * 3.0, y, z]), np.array([-side, 0.0, 0.0]))
     return None if p is None else float(p[0])
+
+
+L_STEEL = look(PLAIN, (0.032, 0.032, 0.034))           # textured black powder coat
+L_SHACKLE = look(PAINT, (0.62, 0.04, 0.03))            # red D-rings
+L_WINCH_ROPE = look(PLAIN, (0.22, 0.2, 0.17))          # synthetic rope on the drum
+
+
+def add_offroad(part, surf, design, style):
+    """An off-roader's kit (style "offroad"): black fender flares over the arches, a steel winch
+    bumper with red shackles, a rear steel bumper, rock sliders under the doors, an LED light bar
+    over the windscreen, a sport bar in the bed."""
+    kit = style.get("offroad")
+    if not kit:
+        return
+    d = design.d
+    W = design.W
+    L = design.L
+    # --- Fender flares: a wide black lip following each arch, standing out from the body.
+    flare = kit.get("flares", 0.0)
+    if flare > 0.0:
+        R = d["archRadius"]
+        for az in (d["frontAxleZ"], d["rearAxleZ"]):
+            for side in (1.0, -1.0):
+                n = 22
+                for k in range(n):
+                    a0, a1 = math.pi * (0.02 + 0.96 * k / n), math.pi * (0.02 + 0.96 * (k + 1) / n)
+                    am = 0.5 * (a0 + a1)
+                    rad = np.array([0.0, math.sin(am), math.cos(am)])
+                    tan = np.array([0.0, math.cos(am), -math.sin(am)])
+                    c = np.array([0.0, d["wheelRadius"], az]) + rad * (R + 0.045)
+                    x = _side_x(surf, c[1], c[2], side)
+                    if x is None:
+                        x = side * W
+                    seg = R * (a1 - a0) * 0.5 + 0.004
+                    B = np.column_stack([np.array([1.0, 0.0, 0.0]), rad, tan])
+                    # the lip: out past the body, rounded over by a second thinner step
+                    flat_box(part, (x + side * (flare * 0.5 - 0.01), c[1], c[2]), B, (flare * 0.5 + 0.01, 0.05, seg), L_CLAD)
+                    flat_box(part, (x + side * (flare - 0.005), c[1] - rad[1] * 0.06, c[2] - rad[2] * 0.06), B,
+                             (0.008, 0.02, seg), L_CLAD)
+                    # bolts along the flare every few segments
+                    if k % 4 == 2:
+                        bp = np.array([x + side * (flare + 0.005), c[1] + rad[1] * 0.02, c[2] + rad[2] * 0.02])
+                        superquadric(part, bp, (0.006, 0.006, 0.006), look(METAL, (0.3, 0.3, 0.32), 0.4), e1=0.6, e2=0.6, nu=6, nv=4)
+    # --- Front winch bumper.
+    if kit.get("winchBumper"):
+        zf = L * 0.5 + 0.02
+        y0, y1 = d["bumperFront"] - 0.2, d["bumperFront"] + 0.08
+        hw = W * 0.96
+        X = np.array([1.0, 0.0, 0.0]); Y = np.array([0.0, 1.0, 0.0]); Z = np.array([0.0, 0.0, 1.0])
+        B = np.column_stack([X, Y, Z])
+        flat_box(part, (0.0, 0.5 * (y0 + y1), zf), B, (hw, 0.5 * (y1 - y0), 0.09), L_STEEL)
+        # plate bumper faces: a top plate raked back, a skid plate tucked up under the nose (approach angle)
+        for (yy, ang, depth) in ((y1, 0.35, 0.11), (y0, -0.62, 0.16)):
+            Yt = np.array([0.0, math.cos(ang), -math.sin(ang)])
+            Zt = np.array([0.0, math.sin(ang), math.cos(ang)])
+            Bt = np.column_stack([X, Yt, Zt])
+            off = depth * 0.5 * (1 if ang > 0 else -1)
+            flat_box(part, (0.0, yy + off * 0.4, zf - 0.03 + (0.0 if ang > 0 else -0.04)), Bt, (hw - 0.06, 0.006, depth), L_STEEL)
+        # a centre hoop over the winch: two uprights and a bent tube, welded to the top plate
+        hoop_y = y1 + 0.27
+        hp = [np.array([-0.34, y1, zf + 0.02]), np.array([-0.32, hoop_y - 0.05, zf + 0.0]),
+              np.array([-0.26, hoop_y, zf - 0.02]), np.array([0.26, hoop_y, zf - 0.02]),
+              np.array([0.32, hoop_y - 0.05, zf + 0.0]), np.array([0.34, y1, zf + 0.02])]
+        tube(part, hp, 0.022, L_STEEL, sides=12)
+        # angled wings swept back at the ends
+        for side in (1.0, -1.0):
+            wing = norm(np.array([side * 0.55, 0.0, -1.0]))
+            Bw = np.column_stack([np.cross(Y, wing) * side, Y, wing])
+            flat_box(part, (side * (hw + 0.04), 0.5 * (y0 + y1) + 0.05, zf - 0.12), Bw, (0.05, 0.5 * (y1 - y0) - 0.06, 0.14), L_STEEL)
+            # D-ring shackles on tabs
+            tab = np.array([side * 0.42, y1 - 0.06, zf + 0.1])
+            flat_box(part, tab, B, (0.012, 0.045, 0.03), L_STEEL)
+            pts = [tab + np.array([0.0, 0.05 * math.cos(t), 0.04 + 0.045 * math.sin(t)]) for t in np.linspace(-math.pi * 0.5, math.pi * 1.5, 13)]
+            tube(part, pts, 0.011, L_SHACKLE, sides=8, caps=False)
+            # skid lights: small round LED pods in the bumper face
+            lp = np.array([side * 0.62, 0.5 * (y0 + y1), zf + 0.092])
+            tube(part, [lp, lp + Z * 0.025], 0.045, L_STEEL, sides=16)
+            tube(part, [lp + Z * 0.024, lp + Z * 0.028], 0.038, lamp_look(0), sides=16)
+        # the winch: a drum across the recess in the middle, the fairlead plate and the hook
+        cy = 0.5 * (y0 + y1)
+        flat_box(part, (0.0, cy, zf + 0.02), B, (0.27, 0.085, 0.085), look(PLAIN, (0.01, 0.01, 0.011)))  # recess
+        tube(part, [np.array([-0.24, cy, zf + 0.03]), np.array([0.24, cy, zf + 0.03])], 0.06, L_STEEL, sides=18)
+        tube(part, [np.array([-0.15, cy, zf + 0.03]), np.array([0.15, cy, zf + 0.03])], 0.066, L_WINCH_ROPE, sides=18)
+        flat_box(part, (0.0, cy, zf + 0.1), B, (0.13, 0.05, 0.008), look(METAL, (0.62, 0.63, 0.65), 0.3))  # hawse fairlead
+        hook = [np.array([0.0, cy + 0.03 * math.cos(t), zf + 0.13 + 0.03 * math.sin(t)]) for t in np.linspace(0.3, 5.5, 10)]
+        tube(part, hook, 0.008, L_SHACKLE, sides=8)
+    # --- Rear steel bumper.
+    if kit.get("rearBumper"):
+        zr = -L * 0.5 - 0.02
+        y = d["bumperRear"] - 0.06
+        B = np.eye(3)
+        flat_box(part, (0.0, y, zr), B, (W * 0.95, 0.09, 0.07), L_STEEL)
+        flat_box(part, (0.0, y + 0.095, zr + 0.01), B, (W * 0.9, 0.006, 0.06), look(PLAIN, (0.02, 0.02, 0.022)))  # step pad
+        flat_box(part, (0.0, y - 0.04, zr - 0.09), B, (0.05, 0.05, 0.05), L_STEEL)  # hitch receiver
+        for side in (1.0, -1.0):
+            tab = np.array([side * 0.55, y - 0.05, zr - 0.08])
+            pts = [tab + np.array([0.0, 0.045 * math.cos(t), -0.04 * math.sin(t)]) for t in np.linspace(-math.pi * 0.5, math.pi * 1.5, 13)]
+            tube(part, pts, 0.01, L_SHACKLE, sides=8, caps=False)
+    # --- Rock sliders: a steel tube under each door on three legs.
+    if kit.get("rockSliders"):
+        z0 = d["frontAxleZ"] - d["archRadius"] - 0.08
+        z1 = d["rearAxleZ"] + d["archRadius"] + 0.08
+        y = d["clearance"] + 0.05
+        for side in (1.0, -1.0):
+            x = _side_x(surf, d["clearance"] + 0.14, 0.5 * (z0 + z1), side)
+            x = (x if x is not None else side * W) + side * 0.05
+            tube(part, [np.array([x, y, z0]), np.array([x, y, z1])], 0.035, L_STEEL, sides=12)
+            tube(part, [np.array([x - side * 0.03, y + 0.045, z0]), np.array([x - side * 0.03, y + 0.045, z1])], 0.02, L_STEEL, sides=10)
+            for z in np.linspace(z0 + 0.15, z1 - 0.15, 3):
+                tube(part, [np.array([x, y, z]), np.array([x - side * 0.2, y + 0.06, z])], 0.022, L_STEEL, sides=8)
+    # --- LED light bar over the windscreen: a housing on two brackets, a row of cells behind a lens.
+    if kit.get("lightBar"):
+        z = d["roofFrontZ"] - 0.06
+        sec = design.at(z)
+        y = sec[3] + 0.07
+        span = min(sec[5] * 0.95, 0.7)
+        B = np.eye(3)
+        flat_box(part, (0.0, y, z), B, (span, 0.045, 0.05), L_STEEL)
+        flat_box(part, (0.0, y, z + 0.051), B, (span - 0.01, 0.034, 0.002), L_LENS)
+        n = 20
+        for k in range(n):
+            xc = -span + 0.02 + (2 * span - 0.04) * (k + 0.5) / n
+            superquadric(part, (xc, y, z + 0.044), (0.024, 0.026, 0.005), L_REFLECTOR, e1=0.5, e2=0.5, nu=8, nv=4)
+            superquadric(part, (xc, y, z + 0.048), (0.009, 0.009, 0.003), lamp_look(0), e1=0.6, e2=0.6, nu=8, nv=4)
+        for side in (1.0, -1.0):
+            p0 = np.array([side * (span - 0.08), y - 0.04, z])
+            p1 = np.array([side * (span - 0.06), sec[3] + 0.005, z - 0.12])
+            tube(part, [p0, p1], 0.012, L_STEEL, sides=8)
+    # --- Sport bar in the bed: a hoop just behind the cab with two braces.
+    if kit.get("sportBar") and d["bed"]:
+        zb = d["backlightZ"] - 0.25
+        sec = design.at(zb)
+        y0 = sec[2] - 0.02
+        y1 = y0 + 0.42
+        hw = W * 0.78
+        hoop = [np.array([-hw, y0, zb]), np.array([-hw, y1 - 0.08, zb]), np.array([-hw + 0.08, y1, zb]),
+                np.array([hw - 0.08, y1, zb]), np.array([hw, y1 - 0.08, zb]), np.array([hw, y0, zb])]
+        tube(part, hoop, 0.035, L_STEEL, sides=14)
+        for side in (1.0, -1.0):
+            tube(part, [np.array([side * hw, y1 - 0.1, zb]), np.array([side * hw, y0, zb - 0.55])], 0.028, L_STEEL, sides=12)
+        # two round lamps on top of the hoop, aimed forward
+        for side in (1.0, -1.0):
+            lp = np.array([side * 0.35, y1 + 0.07, zb])
+            tube(part, [lp - np.array([0, 0, 0.04]), lp + np.array([0, 0, 0.03])], 0.06, L_STEEL, sides=16)
+            tube(part, [lp + np.array([0, 0, 0.029]), lp + np.array([0, 0, 0.034])], 0.052, lamp_look(0), sides=16)
 
 
 def add_aero(part, surf, design, style):
@@ -2172,7 +2356,7 @@ def add_cockpit(part, design, style, trim, fine):
     d = design.d
     W = design.W
     stitch = tuple(min(1.0, 0.25 + 1.6 * v) for v in trim)
-    dark = (0.03, 0.03, 0.033)
+    dark = (0.05, 0.05, 0.053)  # black plastic: real ones sit ~sRGB 55-60, not darker
     L_T = look(PLAIN, trim)
     L_D = look(PLAIN, dark)
     L_SOFT = look(PLAIN, tuple(0.8 * v + 0.01 for v in dark))
@@ -2430,16 +2614,26 @@ def add_cockpit(part, design, style, trim, fine):
         flat_box(part, bk + np.array([0.0, 0.035, 0.0]), np.eye(3), (0.01, 0.008, 0.014), look(PLAIN, (0.4, 0.03, 0.02)))
 
 
-TRIMS = {"dark": (0.04, 0.04, 0.044), "grey": (0.14, 0.14, 0.15), "tan": (0.36, 0.27, 0.18), "red": (0.30, 0.05, 0.04)}
+TRIMS = {"dark": (0.052, 0.052, 0.056), "grey": (0.14, 0.14, 0.15), "tan": (0.36, 0.27, 0.18), "red": (0.30, 0.05, 0.04)}
 
 
 def add_cabin(part, design, style, body_lowres, fine):
+    """The cabin seen through the glass. Its plain surfaces carry uv.y = -1 so the game's road
+    dirt (caked mud on dark plastic) stays on the outside of the car."""
+    n0 = part.count()
+    _add_cabin(part, design, style, body_lowres, fine)
+    for i in range(n0, part.count()):
+        if part.m[i] == PLAIN:
+            part.uv[i] = (part.uv[i][0], -1.0)
+
+
+def _add_cabin(part, design, style, body_lowres, fine):
     d = design.d
     W = design.W
     trim = TRIMS.get(style["interior"], TRIMS["dark"])
-    dark = (0.03, 0.03, 0.033)
+    dark = (0.05, 0.05, 0.053)  # black plastic: real ones sit ~sRGB 55-60, not darker
     headliner = (0.42, 0.41, 0.38)
-    carpet = (0.025, 0.025, 0.027)
+    carpet = (0.04, 0.04, 0.042)
     L_T = look(PLAIN, trim)
     L_D = look(PLAIN, dark)
 
@@ -2548,7 +2742,7 @@ def add_cabin(part, design, style, body_lowres, fine):
             c = np.array([0.37 + dx, y + 0.1, zWB - 0.33])
             fwd = norm(np.array([0, 0.25, 1.0]))
             B = np.column_stack([np.array([1.0, 0, 0]), np.cross(fwd, np.array([1.0, 0, 0])), fwd])
-            superquadric(part, c, (0.055, 0.055, 0.004), look(PLAIN, (0.01, 0.01, 0.012)), basis=B, e1=1, e2=1, nu=20,
+            superquadric(part, c, (0.055, 0.055, 0.004), look(PLAIN, (0.04, 0.04, 0.044)), basis=B, e1=1, e2=1, nu=20,
                          nv=4)
             tube(part, [c + B[:, 0] * 0.055 * math.cos(k * math.pi / 10) + B[:, 1] * 0.055 * math.sin(k * math.pi / 10)
                         - fwd * 0.004 for k in range(21)], 0.003, L_CHROME, sides=5, caps=False)
@@ -2558,7 +2752,7 @@ def add_cabin(part, design, style, body_lowres, fine):
         c = np.array([0.0, y + 0.13, zWB - 0.3])
         box(part, c - np.array([0.13, 0.065, 0.008]), c + np.array([0.13, 0.065, 0.0]), look(CARGLASS, (0.01, 0.012, 0.016)))
         for x in (-W + 0.22, -0.2, 0.2, W - 0.22):
-            box(part, (x - 0.06, y - 0.02, zWB - 0.345), (x + 0.06, y + 0.025, zWB - 0.33), look(PLAIN, (0.01, 0.01, 0.01)))
+            box(part, (x - 0.06, y - 0.02, zWB - 0.345), (x + 0.06, y + 0.025, zWB - 0.33), look(PLAIN, (0.04, 0.04, 0.04)))
             box(part, (x - 0.062, y - 0.022, zWB - 0.34), (x + 0.062, y - 0.016, zWB - 0.325), L_CHROME)
     # Centre console with the shifter and the armrest.
     box(part, (-0.11, floorY, seatZ - 0.15), (0.11, hipY + 0.04, zWB - 0.3), L_D)
@@ -2592,7 +2786,7 @@ def add_cabin(part, design, style, body_lowres, fine):
     for k in range(37 if fine else 13):
         a = 2 * math.pi * k / (36 if fine else 12)
         rim.append(c + (right * math.cos(a) + upW * math.sin(a)) * 0.185)
-    tube(part, rim, 0.017, look(PLAIN, (0.03, 0.03, 0.032)), sides=10 if fine else 5, caps=False)
+    tube(part, rim, 0.017, look(PLAIN, (0.045, 0.045, 0.048)), sides=10 if fine else 5, caps=False)
     for a in (0.0, math.pi, -math.pi / 2):
         tube(part, [c, c + (right * math.cos(a) + upW * math.sin(a)) * 0.175], 0.012, look(PLAIN, (0.05, 0.05, 0.055)),
              sides=6)
@@ -2651,6 +2845,9 @@ def bake_ao(part, occluders, samples, distance=0.6):
     return ao
 
 
+CABIN_FLOOR = 0.046  # linear luminance; x0.7 shading stays above the PBR range check's 0.0319
+
+
 def apply_ao(part, ao, strength=1.0):
     P, N, C, M, UV, T = part.arrays()
     out = []
@@ -2658,6 +2855,19 @@ def apply_ao(part, ao, strength=1.0):
         a = 1.0 - strength * (1.0 - float(ao[k]))
         if part.m[k] == LAMP:
             a = 1.0
+        elif part.uv[k][1] == -1.0:
+            # The cabin: the bake counts the roof, doors and glass round it as occluders, and the
+            # game shades the inside again with its own shadows and light. Keep only the contact
+            # shading, or the albedo ends far below any real trim (the PBR range check's red).
+            a = 0.7 + 0.3 * a
+            # and nothing in there darker than real black plastic or cloth (~sRGB 60): stitching,
+            # seams and grain painted darker read through the game's own shadowing instead.
+            c = part.c[k]
+            y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            if 0.0 < y < CABIN_FLOOR:
+                lift = CABIN_FLOOR / y
+                out.append((c[0] * lift * a, c[1] * lift * a, c[2] * lift * a))
+                continue
         elif part.m[k] in (METAL, CARGLASS):
             a = 0.35 + 0.65 * a
             if tuple(part.c[k]) in STACK_COLOURS or tuple(part.c[k]) in LAMP_INNER_COLOURS:
@@ -2689,6 +2899,12 @@ def write_pack(path, meshes):
         f.write(struct.pack("<I", len(meshes)))
         for name, part in meshes:
             P, N, C, M, UV, T = part.arrays()
+            # Zero-area triangles (where a ring closes to a point at the nose and tail, or a strip
+            # folds flat) cost the GPU and shade nothing: drop them.
+            if len(T):
+                tri = np.asarray(T, np.int64).reshape(-1, 3)
+                area2 = np.linalg.norm(np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]]), axis=1)
+                T = tri[area2 >= 1e-12].reshape(-1)
             raw = b"".join([
                 P.astype("<f4").tobytes(),
                 np.round(np.clip(norm(N), -1, 1) * 32767).astype("<i2").tobytes(),
@@ -2749,6 +2965,7 @@ def build(design_path, out_root, samples, style_path=None):
     add_exhaust(details, design)
     add_extras(details, surf, design, style)
     add_aero(details, surf, design, style)
+    add_offroad(details, surf, design, style)
     cabin_shell = Body(design, style, LOD1["step"], LOD1["counts"], fine=False)
     cabin = Part("cabin")
     add_cabin(cabin, design, style, cabin_shell, True)
@@ -2805,6 +3022,13 @@ def build(design_path, out_root, samples, style_path=None):
     # The mid body draws with the near glass (main.cpp): the glass mesh stays the detailed one.
     write_pack(out, [("body", body), ("glass", glass), ("mid", mid), ("far", far)])
     print("  wrote", os.path.relpath(out, REPO), "(%.1f MB)" % (os.path.getsize(out) / 1e6))
+    # Read the file back and check it as the game will use it (check_pack.py).
+    import check_pack
+    fails, _ = check_pack.check_pack(out)
+    for f in fails:
+        print("  CHECK FAILED:", f)
+    if fails:
+        raise SystemExit("the built pack failed its read-back check")
     return out
 
 

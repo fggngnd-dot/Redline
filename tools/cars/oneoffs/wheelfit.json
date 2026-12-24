@@ -1,0 +1,98 @@
+{
+ "blew-island": {
+  "maxSteerDegrees": 22,
+  "suspensionTravel": 0.189
+ },
+ "corner-kid": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.119
+ },
+ "fireball": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.198
+ },
+ "gilt-coast": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.275
+ },
+ "hustle-street": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.196
+ },
+ "ironside": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.188
+ },
+ "lakefront-special": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.275
+ },
+ "last-run": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.158
+ },
+ "lincoln-ghost": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.265
+ },
+ "magnificent": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.265
+ },
+ "marcade-flyer": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.121
+ },
+ "millennial": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.157
+ },
+ "night-mayor": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.207
+ },
+ "northern-ghost": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.158
+ },
+ "orifice-courier": {
+  "maxSteerDegrees": 30,
+  "suspensionTravel": 0.147
+ },
+ "pemberton-bespoke": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.086
+ },
+ "pullmine-parlor": {
+  "maxSteerDegrees": 26,
+  "suspensionTravel": 0.177
+ },
+ "riverboat": {
+  "maxSteerDegrees": 26,
+  "suspensionTravel": 0.186
+ },
+ "snowbird": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.163
+ },
+ "south-shoar": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.136
+ },
+ "stockyard-bull": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.207
+ },
+ "tangle-taxi": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.223
+ },
+ "ward-boss": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.265
+ },
+ "widowmaker": {
+  "maxSteerDegrees": 34,
+  "suspensionTravel": 0.143
+ }
+}

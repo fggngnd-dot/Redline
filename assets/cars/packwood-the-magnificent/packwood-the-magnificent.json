@@ -1,0 +1,203 @@
+{
+ "id": "magnificent",
+ "name": "The Magnificent",
+ "maker": "Packwood",
+ "year": 1953,
+ "slug": "packwood-the-magnificent",
+ "length": 5.6,
+ "width": 2.03,
+ "height": 1.49,
+ "wheelbase": 3.2,
+ "frontOverhang": 0.95,
+ "frontTrack": 1.5,
+ "rearTrack": 1.6,
+ "wheelRadius": 0.362,
+ "rearWheelRadius": 0.362,
+ "rimRadius": 0.2,
+ "tyreWidth": 0.2,
+ "rearTyreWidth": 0.2,
+ "clearance": 0.18,
+ "box": [
+  [
+   -1.1119,
+   0.1775,
+   -2.7272
+  ],
+  [
+   1.1119,
+   1.4785,
+   2.7945
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.56,
+  -0.05
+ ],
+ "steeringWheel": [
+  0.4,
+  0.98,
+  0.28
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9466469097137451,
+    0.6,
+    0.6799999999999997
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    1.0249222326278686,
+    0.6,
+    -1.2800000000000002
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    1.0149993021540913,
+    0.8399999999999999
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.9262911172417605,
+    -2.0
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.4,
+    0.98,
+    0.28
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.5917134085274651,
+   1.64
+  ],
+  "exhaust": [
+   0.0,
+   0.28,
+   1.2999999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.35000000000000003,
+    2.574721336364746
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.35000000000000003,
+    2.5747203826904297
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.8749999999999999,
+    0.19999999999999998,
+    1.268
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.8749999999999999,
+    0.19999999999999998,
+    1.268
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.8749999999999999,
+    0.19999999999999998,
+    -0.7680000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.8749999999999999,
+    0.19999999999999998,
+    -0.7680000000000003
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 222667,
+   "glass": 10028,
+   "engine": 12974,
+   "exhaust": 4624,
+   "door_front_left": 14626,
+   "door_front_right": 14626,
+   "door_rear_left": 13221,
+   "door_rear_right": 13221,
+   "hood": 41964,
+   "trunk": 25898,
+   "steering": 4152,
+   "wheel_front": 37957,
+   "wheel_rear": 37957,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 58457,
+   "glass": 4004,
+   "far": 4641,
+   "wheel_front": 4276,
+   "wheel_front_far": 697,
+   "wheel_rear": 4276,
+   "wheel_rear_far": 697,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 535573,
+ "movingParts": 17
+}

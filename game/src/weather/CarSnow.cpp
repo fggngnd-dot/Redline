@@ -340,6 +340,8 @@ const redline::Mesh* CarSnowMeshes::cap(int model, float depth)
 {
     if (depth < 0.012f || model < 0 || !m_models || size_t(model) >= m_models->size())
         return nullptr;
+    if ((*m_models)[size_t(model)].bodyFar.empty())
+        return nullptr; // (a supercar whose meshes aren't in yet: no cap to cache)
     int step = 0;
     for (int k = 1; k < int(kCarSnowSteps.size()); ++k)
         if (std::abs(kCarSnowSteps[size_t(k)] - depth) < std::abs(kCarSnowSteps[size_t(step)] - depth))
