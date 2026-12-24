@@ -66,7 +66,8 @@ To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
 | Tab | Useful things in it |
 | --- | --- |
 | **TELEPORT** | Any town, landmark or wild-country place; back to the start; fly camera here |
-| **SPAWN** | Cars (and put me in one), animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
+| **VEHICLES** | Every vehicle, one list per class (Compacts, Sedans & wagons, Sports cars, Muscle, Supercars, Classics, SUVs & off-road, Pickups, Emergency, Taxis & buses, City & service, Construction & work, Military, Semi trucks, Trailers, The Collection, Special...), each with its own spawn button; put me in the last pick on the road; drive a semi with a trailer; bicycles and scooters; boats off Navel Pier |
+| **SPAWN** | Animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
 | **PLAYER** | God mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal, HUD test pattern, test hits |
 | **STORY** | Start any mission, new story, give up, autoplay a mission, reload mission files, forget story flags, autosave |
 | **WORLD** | Time of day and time scale, weather (thunderstorm on me, supercell...), wet streets, traffic / people / wildlife, blackouts and substations, neon wall here, freeze streaming |

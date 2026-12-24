@@ -88,6 +88,7 @@ cbuffer FrameConstants : register(b0)
     float4 gCloudGlow;       // rgb the city's light on the cloud base at night, a cirrus amount
     float4 gCloudShadowInfo; // cloud shadow map (clouds C2): xy corner (world X/Z), z size (m; 0 = none), w the plane it is drawn at (m)
     float4 gTwilight;        // xyz the horizon direction the sun set toward, w the warm band's strength (blue hour)
+    float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -3800,11 +3801,35 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
     float t = gMeshRot2.x;
+    float3 fxD = gScreenFx.xyz; // fringe, flash, backdrop
     float3 c;
-    if (any(fxA != 0.0) || any(fxB != 0.0) || fxC.w > 0.0) {
+    if (any(fxA != 0.0) || any(fxB != 0.0) || fxC.w > 0.0 || any(fxD != 0.0)) {
         float2 uv = i.uv + fxA.z * 0.012 * float2(sin(t * 0.9 + i.uv.y * 6.0), cos(t * 0.7 + i.uv.x * 5.0));
         float2 px = gInvScreenSize;
         c = sceneAt(uv);
+        // Backdrop: a heavy blur behind a menu (two rings of taps, about 20 px at 1080p).
+        if (fxD.z > 0.0) {
+            float r = fxD.z * 20.0 / (gInvScreenSize.y * 1080.0);
+            float3 sum = c;
+            [unroll] for (int k = 0; k < 12; ++k) {
+                float a = k * 0.5235988;
+                float2 o = float2(cos(a), sin(a)) * px;
+                sum += sceneAt(uv + o * r) + sceneAt(uv + float2(-o.y, o.x) * r * 0.5);
+            }
+            c = sum / 25.0;
+        }
+        // Fringe: red and blue pulled apart and the picture smeared out from the centre.
+        if (fxD.x > 0.0) {
+            float2 dir = uv - 0.5;
+            float3 sum = 0.0;
+            [unroll] for (int k = 0; k < 6; ++k) {
+                float s = 1.0 - fxD.x * 0.045 * k / 5.0;
+                float2 u2 = 0.5 + dir * s;
+                float2 ca = dir * fxD.x * 0.018;
+                sum += float3(sceneAt(u2 - ca).r, sceneAt(u2).g, sceneAt(u2 + ca).b);
+            }
+            c = lerp(c, sum / 6.0, min(fxD.x * 2.0, 1.0));
+        }
         if (fxA.x > 0.0) {
             // Three rings of taps, 6 px wide per unit at 1080p (~3.3 = the 20 px behind the vehicle menu).
             float r = fxA.x * 6.0 * (1.0 / gInvScreenSize.y) / 1080.0;
@@ -3859,7 +3884,7 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;
     c = toneMapAndGrade(c);
-    if (fxA.w > 0.0 || any(fxB != 0.0) || fxC.w > 0.0) {
+    if (fxA.w > 0.0 || any(fxB != 0.0) || fxC.w > 0.0 || fxD.y > 0.0) {
         float edge = smoothstep(0.12, 0.55, length(d * float2(1.3, 1.0)));
         c = lerp(c, c * fxC.rgb, fxC.w);
         float l = luminance(c);
@@ -3872,6 +3897,8 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         c *= 1.0 - fxA.w * edge * 0.85;
         float beat = pow(max(sin(t * 7.5), 0.0), 8.0) + 0.6 * pow(max(sin(t * 7.5 - 0.9), 0.0), 8.0);
         c = lerp(c, float3(0.45, 0.0, 0.02), fxB.z * edge * (0.35 + 0.45 * beat));
+        // Flash: blown out toward a pale cyan-white (screen blend), stronger in the middle.
+        c = 1.0 - (1.0 - c) * (1.0 - fxD.y * float3(0.7, 0.97, 1.0) * (1.0 - 0.35 * edge));
         c *= 1.0 - fxB.w;
         c = saturate(c);
     }
