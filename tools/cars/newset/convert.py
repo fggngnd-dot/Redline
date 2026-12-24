@@ -257,8 +257,13 @@ RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
 # 25 cm thick with their trim, and the quarter panel behind them stands 3 cm prouder than the door skin, so on the
 # file's 12.5 cm step their trim ran through the quarter all the way back (check.py: 404 points); 20 cm clears it (29).
 SLIDE_OUT = {"accesscab": {"door_rear": 0.2}}
-# Handed-over sizes that are off from the model (m wide): the Fleetway's sheet gave 1.6, its body is 1.87 over the fenders.
-WIDTH_FIX = {"fleetway": 1.868}
+# Handed-over sizes that are off from the model (m): the Fleetway's sheet gave 1.6 wide, its body is 1.87 over the
+# fenders; the Coyle 32's gave 3.48 long, its body is 3.63 nose to tail (and 1.87 over its rear tyres).
+SIZE_FIX = {"fleetway": (None, 1.868), "coyle32": (3.635, 1.87)}
+# The first 24 cars' sheets name them without their make ("Vesper GT8"): the game names a car "Make Model", the make
+# being its slug's first word.
+MAKE_FROM_SLUG = {"vesper", "kestrel", "mustero68", "hexen", "volpe", "baron", "dustwolf", "kodiak", "tauron", "reina",
+                  "coyle32", "kitsune", "pixel", "zephyr", "cuneo", "boreal", "nomad", "apex", "stormhawk"}
 
 
 # The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
@@ -408,6 +413,31 @@ def follow_nose(g, prims, material, top, proud):
     return out
 
 
+_FACED = {}
+
+
+def faced(g, only):
+    """g.nodes() with every inside-out shell turned to face whoever sees it (facing.py: sight lines from all round
+    the car and from its seats), and every sheet seen from both sides doubled there. The game draws a triangle's
+    front only, so a headliner seen from behind is a hole over the driver's head. (The swinging panels are doubled
+    all over after this, in collect.) REDLINE_NO_FACING=1 skips it."""
+    nodes = [(n, w, prims) for n, w, prims in g.nodes() if not only or n.endswith(only)]
+    if os.environ.get("REDLINE_NO_FACING") == "1":
+        return nodes
+    if (g.path, only) not in _FACED:
+        import facing
+        sheet = os.path.join(os.path.dirname(g.path), os.path.basename(g.path).split(".")[0].replace("_lods", "") + ".json")
+        seats = list(json.load(open(sheet)).get("redline", {}).get("seats", {}).values()) if os.path.exists(sheet) else []
+        keys = [n if [m for m, _, _ in nodes].count(n) == 1 else "%s#%d" % (n, k) for k, (n, _, _) in enumerate(nodes)]
+        pieces = {keys[k]: (w[:3, 3], [(P, N, T, {"name": g.material(m)["name"] if m >= 0 else "", "m": m}) for P, N, T, m in prims])
+                  for k, (n, w, prims) in enumerate(nodes)}
+        did = facing.face_out(pieces, seats=[s["pos"] if isinstance(s, dict) else s for s in seats], whole=TWO_SIDED)
+        if did:
+            print("  faced %s%s:" % (os.path.basename(g.path), " " + only if only else ""), did, flush=True)
+        _FACED[(g.path, only)] = [(n, w, [(P, N, T, mt["m"]) for P, N, T, mt in pieces[keys[k]][1]]) for k, (n, w, _) in enumerate(nodes)]
+    return _FACED[(g.path, only)]
+
+
 def collect(g, groups, strip="", only=None):
     """{piece: (solid Mesh, glass Mesh)} for every mesh node of g."""
     looks = [look(g.material(i)) for i in range(len(g.j["materials"]))]
@@ -422,9 +452,7 @@ def collect(g, groups, strip="", only=None):
             looks[i] = (PAINT, tuple(srgb(mt["color"][:3])), -1.0 - float(np.clip((mt["metal"] or 0.0) / 0.75, 0, 1)))
     out = {}
     index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
-    for name, w, prims in g.nodes():
-        if only and not name.endswith(only):
-            continue
+    for name, w, prims in faced(g, only):
         piece = owner(g, index[name], groups, strip)
         solid, glass = out.setdefault(piece, (Mesh(), Mesh()))
         if key in NOSE_SPLITTER and name.split("_LOD")[0] == "body":
@@ -754,12 +782,18 @@ def convert(src, out_root, slug=None):
     # alone), no mass.
     tyre_f = r.get("tyre") or r["tyre_front"]
     bump = r["suspension_travel"] if "suspension_travel" in r else r["suspension_bump"]
+    def named(name, key, slug):
+        name = RENAMED.get(name, name)
+        make = slug.split("-")[0].title()
+        return make + " " + name if key in MAKE_FROM_SLUG and not name.lower().startswith(make.lower()) else name
+
     def sized(size, key, body):
         P = body.arrays()[0]
-        return [size[0], WIDTH_FIX.get(key, size[1]), roof_of(P, size[2]) if key in ROOF_FROM_BODY else size[2]]
+        fix = SIZE_FIX.get(key, (None, None))
+        return [fix[0] or size[0], fix[1] or size[1], roof_of(P, size[2]) if key in ROOF_FROM_BODY else size[2]]
 
     info = {
-        "source": key, "name": RENAMED_SLUG.get(slug) or RENAMED.get(spec.get("name"), spec.get("name")), "game_id": r.get("game_id", -1), "size": sized(r["size"], key, body1),
+        "source": key, "name": RENAMED_SLUG.get(slug) or named(spec.get("name"), key, slug), "game_id": r.get("game_id", -1), "size": sized(r["size"], key, body1),
         "wheelbase": r["wheelbase"], "front_axle_z": r["front_axle_z"], "rear_axle_z": r["rear_axle_z"],
         "track_front": r["track_front"], "track_rear": r["track_rear"], "tyre": tyre_f, "tyre_rear": r.get("tyre_rear"),
         "wheel_centres": {c: [round(float(v), 4) for v in centre[c]] for c in CORNERS},
