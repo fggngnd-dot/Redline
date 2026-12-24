@@ -17,6 +17,10 @@
 #include "World.h"
 #include "damage/Scene.h"
 #include "damage/Wounds.h"
+#include "ClothSim.h"
+#include "HumanBody.h"
+#include "HumanDetail.h"
+#include "gore/BodyGore.h"
 #include "gore/GoreDemo.h"
 #include "gore/GoreSettings.h"
 #include "motion/ActiveRagdoll.h"
@@ -464,6 +468,104 @@ int main()
         check(staggers <= 6, "most hits only made him flinch", staggers);
         check(onFeet / t > 0.75f, "he stayed on his feet (able to shoot back or run) most of the time", onFeet / t * 100.0f);
         check(longestDown < 4.0f, "and was never pinned down by the hits", longestDown);
+    }
+
+
+    std::printf("A limb comes off a dressed body cleanly (moving clothes included):\n");
+    {
+        // Teo in jeans, a tee and a bomber, with the moving-clothes bones baked
+        // in as the crowd has them. Cut off the left shin and the right forearm,
+        // move those pieces a metre and a half away and skin it: no triangle
+        // that is kept may stretch (the 12-23 tower playtest showed sleeves and
+        // jeans drawn as long tubes from the body to the flying limb).
+        redline::TextureLibrary lib;
+        registerHumanTextures(lib); // (the garments' fabric layers: without them nothing is worn)
+        redline::SkinnedMeshData body;
+        ClothRig clothRig;
+        ClothBones clothBones;
+        std::string error;
+        bool loaded = false, baked = false;
+        // The first of Shy Town's people whose clothes move (most do).
+        for (size_t i = 0; i < pedLooks().size() && !baked; ++i) {
+            body = {};
+            const redline::physics::HumanoidRig rig(1.60f + 0.07f * float(pedLooks()[i].rig), 72.0f);
+            loaded = loadHumanBody(rig, pedLooks()[i].look, body, &error, nullptr, nullptr, &clothRig);
+            baked = loaded && bakeClothBones(clothRig, body, clothBones);
+        }
+        if (!loaded)
+            std::printf("    %s\n", error.c_str());
+        check(loaded && baked, "dressed body loads with moving-clothes bones", double(clothBones.bones.size()));
+        if (loaded && baked) {
+            Pedestrian p;
+            p.wounds.severed = uint16_t((1u << ShinL) | (1u << ForeArmR));
+            const redline::Bounds& bb = body.bindPose.bounds;
+            const float tall = bb.max.y - bb.min.y;
+            const glm::vec3 away(tall * 0.85f, tall * 0.2f, 0.0f); // ~1.5 m in a 1.8 m body's units
+            auto pose = [&](const redline::SkinnedMeshData& skin) {
+                std::vector<glm::mat4> m(skin.inverseBind.size());
+                for (size_t b = 0; b < m.size(); ++b) {
+                    m[b] = glm::inverse(skin.inverseBind[b]);
+                    if (b < size_t(redline::anim::kSkeletonBones)) {
+                        const int c = redline::anim::coreBoneOf(int(b));
+                        if (damage::isBelow(c, ShinL) || damage::isBelow(c, ForeArmR))
+                            m[b] = glm::translate(glm::mat4(1.0f), away) * m[b];
+                    }
+                }
+                for (const ClothBones::Bone& cb : clothBones.bones)
+                    m[cb.index] = m[cb.base]; // the clothes at rest ride their body bones
+                return m;
+            };
+            auto worstStretch = [&](const redline::SkinnedMeshData& skin, int& moved) {
+                std::vector<redline::Vertex> v;
+                redline::Bounds bounds;
+                redline::skinVertices(skin, pose(skin), v, bounds);
+                float worst = 0.0f;
+                const auto& idx = skin.bindPose.indices;
+                const auto& rest = skin.bindPose.vertices;
+                for (size_t t = 0; t + 2 < idx.size(); t += 3)
+                    for (int e = 0; e < 3; ++e) {
+                        const uint32_t a = idx[t + size_t(e)], b = idx[t + size_t((e + 1) % 3)];
+                        const float grow = glm::length(v[a].position - v[b].position) - glm::length(rest[a].position - rest[b].position);
+                        worst = std::max(worst, grow);
+                    }
+                moved = 0;
+                for (size_t i = 0; i < v.size(); ++i)
+                    moved += glm::length(v[i].position - rest[i].position) > glm::length(away) * 0.5f ? 1 : 0;
+                return worst / tall * 1.8f; // metres on a 1.8 m person
+            };
+            redline::SkinnedMeshData cut;
+            gore::BodyGore::cutBody(p, body, &clothBones, cut);
+            int moved = 0;
+            const float stretch = worstStretch(cut, moved);
+            check(stretch < 0.03f, "no kept triangle stretches more than 3 cm (metres)", stretch);
+            check(moved > 200, "the shin and forearm (with their sleeve and jeans) did come away (vertices)", moved);
+            check(cut.bindPose.indices.size() < body.bindPose.indices.size(), "triangles across the cuts were removed",
+                  double(body.bindPose.indices.size() - cut.bindPose.indices.size()) / 3.0);
+            // One limb, then a second: the same cut skin is re-cut in place, so
+            // the crowd must see the key change and make its mesh again (on the
+            // tower floor it kept the first cut's triangles: long stretched tubes).
+            gore::BodyGore bg;
+            Pedestrian q;
+            q.wounds.severed = uint16_t(1u << ShinL);
+            const redline::SkinnedMeshData* first = &bg.skinFor(q, body, true, &clothBones);
+            const size_t firstTris = first->bindPose.indices.size();
+            const uint32_t firstKey = gore::BodyGore::cutKey(q);
+            const std::vector<uint32_t> firstIndices = first->bindPose.indices;
+            q.wounds.severed = p.wounds.severed;
+            const redline::SkinnedMeshData* second = &bg.skinFor(q, body, true, &clothBones);
+            check(second == first && second->bindPose.indices.size() < firstTris && gore::BodyGore::cutKey(q) != firstKey,
+                  "a second limb re-cuts the skin with fewer triangles and a new cut key (triangles)",
+                  double(firstTris - second->bindPose.indices.size()) / 3.0);
+            int movedTwice = 0;
+            check(worstStretch(*second, movedTwice) < 0.03f && movedTwice == moved, "and that re-cut skin is as clean as one cut at once",
+                  movedTwice);
+            redline::SkinnedMeshData stale = *second;
+            stale.bindPose.indices = firstIndices; // what the crowd drew before: the first cut's triangles
+            int movedStale = 0;
+            const float staleStretch = worstStretch(stale, movedStale);
+            std::printf("    (drawn with the first cut's triangles, as before the fix: worst stretch %.2f m)\n", double(staleStretch));
+            check(staleStretch > 0.5f, "which is what stretched the arm on the tower floor", staleStretch);
+        }
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All checks passed");
