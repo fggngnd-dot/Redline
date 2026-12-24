@@ -3415,13 +3415,22 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const size_t probeBegin = m_batches.size();
     std::vector<int> probeFaces;
     planProbeFaces(camPos, probeFaces);
+    static const bool probeClusterCulling = std::getenv("REDLINE_NO_PROBE_CLUSTERS") == nullptr; // to compare
     if (wireframe)
         probeFaces.clear();
     std::vector<size_t> probeEnds;
     for (int f : probeFaces) {
         m_picked.clear();
         pickProbeDraws(f, camPos, m_picked);
+        // Clusters: only the pieces of a mesh inside this face's 90-degree view. Without
+        // this, the chunks round the camera (which every face sees a corner of) were
+        // drawn whole into all six faces: 18.9 ms for 1.7 M triangles on vvslov's RTX.
+        ClusterPass probeClusters;
+        probeClusters.view.frustum = Frustum(probeProjection() * glm::translate(probeView(f), -camPos));
+        probeClusters.probe = true;
+        m_clusterPass = probeClusterCulling ? &probeClusters : nullptr;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+        m_clusterPass = nullptr;
         probeEnds.push_back(m_batches.size());
     }
     // Upload the records (grow this frame's buffer if needed: the GPU finished with this frame slot before render()).

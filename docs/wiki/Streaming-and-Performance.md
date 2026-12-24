@@ -33,6 +33,13 @@ The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two thi
   of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
   frame.
 
+## Reflection probe
+
+Reflections come from a small cube (128 x 128 a face) drawn round the camera, one face a frame. Each
+face draws only the clusters of a mesh inside its own 90-degree view, and skips anything under 8 of
+its pixels. `REDLINE_PROBE_MIN_PIXELS=N` changes that size, and `REDLINE_NO_PROBE_CLUSTERS=1` draws
+meshes whole, to compare. `--no-probe` turns the probe off, leaving reflections of the sky only.
+
 ## Caches
 
 Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
