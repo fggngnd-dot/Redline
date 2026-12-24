@@ -19,6 +19,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -159,7 +160,13 @@ int partsIn(const CarCrash& c, PartState s)
 // Meshes without a graphics card: each one remembers how many triangles it was made with.
 class CountingGpu final : public redline::GpuMesh {
 public:
-    CountingGpu(size_t t, bool fx) : triangles(t), effect(fx) {}
+    CountingGpu(size_t t, bool fx) : triangles(t), effect(fx)
+    {
+        s_live += t;
+        s_peak = std::max(s_peak, s_live);
+    }
+    ~CountingGpu() override { s_live -= triangles; }
+    static inline size_t s_live = 0, s_peak = 0; // triangles held on the "graphics card" now, and at most
     void updateVertices(const redline::Vertex*, size_t) override {}
     size_t triangles;
     bool effect; // made before any car crashed: the damage view's engine block, steam, smoke and puddle
@@ -720,6 +727,75 @@ int main()
                 site.cars->clear();
             }
             check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
+        }
+        carpacks::detach(&game);
+        redline::setMeshUploader(nullptr);
+    }
+
+    // A pile of the new heavy trucks blown up at once. (vvslov 12-24: blowing up about eight of the new
+    // supercars closed the game.) Ten of them side by side go up together, every panel and piece flies,
+    // and the damage view cuts and draws every wreck; then the same again, to see nothing piles up.
+    std::printf("\nA pile of heavy trucks blown up at once:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game;
+        for (const CarDesign& d : cat)
+            game.push_back(buildCarModel(d, true));
+        carpacks::attach(&game);
+        std::vector<int> heavy;
+        for (size_t m = 0; m < cat.size() && heavy.size() < 10; ++m)
+            if (cat[m].heavyPack && !cat[m].hidden && !game[m].body.indices.empty() && cat[m].length < 14.0f)
+                heavy.push_back(int(m));
+        check(heavy.size() >= 8, "eight or more heavy trucks to blow up", double(heavy.size()));
+        {
+            Site site(game);
+            DamageView view(game, site.cars->crashes());
+            uploader.effects = false;
+            size_t afterFirst = 0;
+            float worstMs = 0.0f;
+            bool drewAll = true;
+            for (int round = 0; round < 2; ++round) {
+                std::vector<Car*> pile;
+                for (size_t i = 0; i < heavy.size(); ++i)
+                    pile.push_back(site.cars->spawn(heavy[i], uint32_t(i), {-200.0f + float(i % 5) * 4.5f, 0.3f, 120.0f + float(i / 5) * 16.0f}, 0.0f));
+                site.steps(pile.front(), 30);
+                const glm::vec3 middle{-191.0f, 1.0f, 128.0f};
+                for (Car* c : pile)
+                    site.cars->crashes().blast(*c, c->current.position + glm::vec3(0.0f, 0.4f, 0.0f), 9.0f, 16.0f, true);
+                for (Car* c : pile)
+                    site.cars->crashes().blast(*c, middle, 18.0f, 10.0f, false);
+                for (int i = 0; i < 120; ++i) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    site.step(pile.front());
+                    if (i % 4 == 0) {
+                        std::vector<redline::MeshInstance> out;
+                        for (Car* c : pile)
+                            view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, middle + glm::vec3(0, 6, 30), 1.0f, out);
+                        view.endFrame();
+                        drewAll = drewAll && !out.empty();
+                    }
+                    worstMs = std::max(worstMs, float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
+                }
+                site.cars->finishCrashes();
+                int wrecked = 0;
+                for (Car* c : pile)
+                    wrecked += c->crash && partsIn(*c->crash, PartState::Gone) >= 2 ? 1 : 0;
+                std::printf("  round %d: %d of %zu blown apart, %zu pieces on the ground, %.1f M triangles held (peak %.1f M), worst step %.0f ms\n",
+                            round + 1, wrecked, pile.size(), site.cars->crashes().debris().size(), double(CountingGpu::s_live) / 1e6,
+                            double(CountingGpu::s_peak) / 1e6, double(worstMs));
+                if (round == 0) {
+                    check(wrecked >= int(pile.size()) - 1, "every truck in the pile blows apart", wrecked);
+                    check(drewAll, "every wreck is drawn while it burns", drewAll);
+                }
+                site.cars->clear();
+                view.endFrame();
+                if (round == 0)
+                    afterFirst = CountingGpu::s_live;
+            }
+            check(CountingGpu::s_live <= afterFirst + afterFirst / 4, "a second pile holds no more than the first (M triangles)",
+                  double(CountingGpu::s_live) / 1e6);
+            check(worstMs < 4000.0f, "no step stalls (worst ms)", worstMs);
         }
         carpacks::detach(&game);
         redline::setMeshUploader(nullptr);
