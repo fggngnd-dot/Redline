@@ -889,10 +889,37 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         const float pace = ramp(speed, 0.2f, 0.9f) * (1.0f - ramp(speed, 2.2f, 3.2f));
         const float tall = nowGrounded && !busy && !body.frozen && motion::available() ? pace * (1.0f - m_crouchBlend) * (1.0f - std::clamp(body.limp, 0.0f, 1.0f)) : 0.0f;
         m_walkTall += (tall - m_walkTall) * std::min(1.0f, dt * 6.0f);
-        if (m_walkTall > 0.01f) {
-            if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
-                for (const int b : {int(UpperArmL), int(UpperArmR)})
-                    pose.local[size_t(b)] = glm::normalize(glm::angleAxis((b == UpperArmL ? -0.12f : 0.12f) * m_walkTall, glm::vec3(0.0f, 0.0f, 1.0f)) * pose.local[size_t(b)]);
+        if (m_walkTall > 0.01f && !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0) {
+            const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f), Z(0.0f, 0.0f, 1.0f);
+            // The captured strolls carry the forearms ahead of the body all the way round, elbows bent. Loose arms swing from
+            // the shoulder: a little ahead, well behind, each with the other side's leg, and the elbow only softly bent.
+            const auto ahead = [&](int thigh) { const glm::vec3 d = pose.local[size_t(thigh)] * glm::vec3(0.0f, -1.0f, 0.0f); return std::atan2(d.z, -d.y); };
+            const float legs = std::clamp(ahead(ThighR) - ahead(ThighL), -1.2f, 1.2f), loose = m_walkTall * (1.0f - m_say); // + = the right leg is ahead
+            for (const bool left : {true, false}) {
+                glm::quat& upper = pose.local[left ? UpperArmL : UpperArmR];
+                glm::quat& fore = pose.local[left ? ForeArmL : ForeArmR];
+                const float back = 0.07f - 0.05f * (left ? legs : -legs);
+                upper = glm::normalize(glm::angleAxis((left ? -0.12f : 0.12f) * m_walkTall, Z) * glm::angleAxis(back * loose, X) * upper);
+                fore = glm::normalize(glm::slerp(fore, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.35f * loose));
+            }
+            // A hand never passes through his hip: where it would swing in too close, the whole arm hangs that much wider.
+            std::array<BoneTransform, BoneCount> now;
+            m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), now);
+            const glm::quat hips = now[Pelvis].rotation;
+            for (const bool left : {true, false}) {
+                const BoneTransform& f = now[left ? ForeArmL : ForeArmR];
+                const glm::vec3 hand = glm::inverse(hips) * (f.position + f.rotation * glm::vec3(0.0f, -0.34f, 0.0f) - now[Pelvis].position);
+                const float close = 0.262f - (left ? hand.x : -hand.x), wider = 0.5f * (close + std::sqrt(close * close + 0.0009f)); // (eased, so it never snaps)
+                glm::quat& upper = pose.local[left ? UpperArmL : UpperArmR];
+                upper = glm::normalize(glm::angleAxis((left ? 1.0f : -1.0f) * loose * std::min(wider / 0.6f, 0.35f), Z) * upper);
+            }
+            m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), now);
+            // Thumbs forward and a little in, as when he stands; half of the capture's own turn stays.
+            for (const int b : {ForeArmL, ForeArmR}) {
+                const glm::vec3 want = glm::inverse(now[size_t(b)].rotation) * glm::normalize(glm::vec3(b == ForeArmL ? -0.35f : 0.35f, 0.0f, 1.0f));
+                if (want.x * want.x + want.z * want.z > 0.09f)
+                    pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.5f * loose * std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f), Y));
+            }
         }
     }
     if (m_say > 0.01f) {
