@@ -331,6 +331,12 @@ def even_line(P, wide, closed=False):
     return P + (Q - P) * smooth(np.minimum(s, s[-1] - s), 0, 10)[:, None], s
 
 
+def finer(V, T, N, W):
+    """The skin round the neck with a point in the middle of every edge too: between its corners a big flat triangle came up through the collar."""
+    t = T[(np.abs(V[T, 1] - 1530) < 90).all(1) & (np.abs(V[T, 0]) < 160).all(1)]; e = np.unique(np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0)
+    return np.vstack([V, V[e].mean(1)]), np.vstack([N, unit(N[e].sum(1))]), np.vstack([W, W[e].mean(1)])
+
+
 def collar(C, BV, BN, BW, name="bomber", gap=5.5, deep=42):
     """A knitted collar is elastic: its edge is one smooth line that hugs his neck, never in it, and it goes where the skin under it goes."""
     V, F, X = C[name + "_v"], C[name + "_f"], C[name + "_cut"]; W = C[name + "_w"].astype(float); r = neckline(X, F); closed = name == "tee"; tree = cKDTree(BV); _, avg = ridge(V, F, normals(V, F), 1)
@@ -600,7 +606,7 @@ def main():
     a = sys.argv[sys.argv.index("--") + 1:]; size = int(a[4]) if len(a) > 4 else 2048; t0 = time.time(); b = BONES.index
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G, C, K = np.load(a[0]), np.load(a[1]), np.load(a[2]); BV, BT = G["v"], G["t"]; BN = normals(BV, BT)
-    C = {k: C[k] for k in C.files}; settle(C, BV, BN); jacket = "bomber_v" in C; jacket and edges(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, BV, BN, BW, "tee", 1.8, 26); jacket and collar(C, BV, BN, BW)
+    C = {k: C[k] for k in C.files}; settle(C, BV, BN); jacket = "bomber_v" in C; jacket and edges(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, *(finer(BV, BT, np.load(a[0].replace(".npz", "-normals.npy")).astype(float), BW) if WOMAN else (BV, BN, BW)), "tee", 3.0 if WOMAN else 1.8, 26); jacket and collar(C, BV, BN, BW)
     folder = a[3].replace(".npz", ""); os.makedirs(folder, exist_ok=True); out = dict(names=[], textures=[], folder=os.path.basename(folder))
     # ---- trainers: a light mesh, its detail baked from the sculpt
     sv, sf = K["shoe_v"], K["shoe_f"]; o = make("shoe", sv, sf); reduce(o, 15000, 0.35 + 0.4 * smooth(sv[:, 1], 28, 40)); V, T = arrays(o); bpy.data.objects.remove(o)

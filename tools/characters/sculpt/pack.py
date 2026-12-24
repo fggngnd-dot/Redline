@@ -163,9 +163,9 @@ def main():
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"], G["chart"]; H = np.load(a[0]); D = np.load(a[1])
     J = joints(); M = bind(J); W = weigh(V, T, J, D); N = normals(V, T); np.save(a[2].replace(".npz", "-weights.npy"), W.astype(np.float32))
+    if WOMAN: own = sewn(V, N, (H["head_v"], H["head_f"]), (D["body_v"], D["body_f"]), EYES, EYES - 149); np.save(a[2].replace(".npz", "-normals.npy"), own.astype(np.float32))      # her collar is laid on these
     if os.environ.get("WEIGHTS_ONLY"): return
-    V = neck(V); N = normals(V, T)
-    if WOMAN: N = sewn(V, N, (H["head_v"], H["head_f"]), (D["body_v"], D["body_f"]), EYES, EYES - 149)
+    V = neck(V); N = own if WOMAN else normals(V, T)
     parts, vs, ts = [], [], []; nv = 0
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
 
