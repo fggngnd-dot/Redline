@@ -334,6 +334,22 @@ def collar(C, BV, BN, BW, name="bomber", gap=5.5, deep=42):
     C[name + "_v"], C[name + "_w"] = V, W / W.sum(1, keepdims=True)
 
 
+def edges(C, BV, BN):
+    """The jacket's other edges: each cuff a smooth elastic ring that turns with the wrist as one piece, each front one long even line, stiff with its zip."""
+    V, F, X, W = C["bomber_v"], C["bomber_f"], C["bomber_cut"], C["bomber_w"].astype(float); l, f, o = arm(X); slv = on_sleeve(X); tree = cKDTree(BV); was = V.copy()
+    for s in (1, -1):
+        m = np.where(slv & (X[:, 0] * s > 0) & (l > 484))[0]; t, up = np.arctan2(f[m], o[m]), (l[m] - 535) / 30; k = smooth(l[m], 486, 512)[:, None]; core = l[m] > 506
+        ring = np.column_stack([a * h for a in (np.ones(len(m)), up) for h in [np.ones(len(m))] + [g(n * t) for n in (1, 2, 3) for g in (np.sin, np.cos)]])
+        fit = ring @ np.linalg.lstsq(ring[core], V[m][core], rcond=None)[0]; line = np.column_stack([np.ones(len(m)), up]); w = (line @ np.linalg.lstsq(line[core], W[m][core], rcond=None)[0]).clip(0)
+        d, q = tree.query(fit, k=6); n = unit(BN[q].mean(1)); out = ((fit - BV[q].mean(1)) * n).sum(1); gap = (3.0 - out[d[:, 0] < 40]).max(initial=0)          # wide enough for his wrist all round
+        c = line @ np.linalg.lstsq(line[core], fit[core], rcond=None)[0]; r = fit - c; fit = fit + unit(r) * min(gap, 8.0); V[m] += (fit - V[m]) * k; W[m] += (w / w.sum(1, keepdims=True) - W[m]) * k; print("cuff opened %.1f mm" % min(gap, 8.0))
+    e = np.unique(rims(F)); e = e[(np.abs(X[e, 0]) < 60) & (X[e, 2] > 0) & (X[e, 1] < 1500)]
+    for s in (1, -1):
+        q = e[X[e, 0] * s > 0]; q = q[np.argsort(-X[q, 1])]; L, at = even_line(V[q], 38.0); g = np.exp(-0.5 * ((at[:, None] - at) / 25.0) ** 2); S = (g / g.sum(1, keepdims=True)) @ W[q]
+        near = np.where(~slv & (X[:, 0] * s > 0) & (X[:, 2] > 0) & (np.abs(X[:, 0]) < 130))[0]; d, i = cKDTree(X[q]).query(X[near]); k = np.exp(-(d / 24) ** 2)[:, None]; V[near] += (L - V[q])[i] * k; W[near] += (S[i] - W[near]) * k
+    print("jacket edges moved %.1f mm at most" % np.linalg.norm(V - was, axis=1).max()); C["bomber_v"], C["bomber_w"] = V, W / W.sum(1, keepdims=True)
+
+
 def lining(V, F, UV, thick, reach):
     """Turns the cloth in at its open edges: a rim as thick as the cloth, and its inner side as far in as can be seen."""
     N = normals(V, F); r = rims(F); far = cKDTree(V[np.unique(r)]).query(V)[0]; m = (far[F] < reach).all(1); T = F[m][:, ::-1]
@@ -469,8 +485,8 @@ def settle(C, BV, BN):
 
 def swing(X, slv):
     """How freely the jacket hangs, 0..1."""
-    ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]
-    return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.42 * smooth(1170 - y, 0, 190)))
+    ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]; side = smooth(np.abs(z) - 14, 0, 75)       # the fronts and the back swing apart: where they meet, at his sides, the cloth stays put or it would tear
+    return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.42 * side * smooth(1170 - y, 0, 190)))
 
 
 def belt(V, F, N, W, cut):
@@ -516,7 +532,7 @@ def main():
     a = sys.argv[sys.argv.index("--") + 1:]; size = int(a[4]) if len(a) > 4 else 2048; t0 = time.time(); b = BONES.index
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G, C, K = np.load(a[0]), np.load(a[1]), np.load(a[2]); BV, BT = G["v"], G["t"]; BN = normals(BV, BT)
-    C = {k: C[k] for k in C.files}; settle(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, BV, BN, BW, "tee", 1.8, 26); collar(C, BV, BN, BW)
+    C = {k: C[k] for k in C.files}; settle(C, BV, BN); edges(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, BV, BN, BW, "tee", 1.8, 26); collar(C, BV, BN, BW)
     folder = a[3].replace(".npz", ""); os.makedirs(folder, exist_ok=True); out = dict(names=[], textures=[], folder=os.path.basename(folder))
     # ---- trainers: a light mesh, its detail baked from the sculpt
     sv, sf = K["shoe_v"], K["shoe_f"]; o = make("shoe", sv, sf); reduce(o, 15000, 0.35 + 0.4 * smooth(sv[:, 1], 28, 40)); V, T = arrays(o); bpy.data.objects.remove(o)
