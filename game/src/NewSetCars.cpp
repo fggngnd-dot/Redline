@@ -627,6 +627,10 @@ void addSmallVehicles(std::vector<CarDesign>& list)
         // A small engine's crank and flywheel (a twin-cylinder trike's heavier, the side-by-side's four heavier still).
         p.engineInertia = e.doors ? 0.10f : e.cylinders >= 2 && e.mass > 400.0f ? 0.08f : 0.035f;
         d.powersport = true;
+        // A rider sat on a quad tips it near 0.7 g (narrow track, the rider high on it), as dry tyres can pull:
+        // the bars are held to that at speed, the trike's tighter still (below).
+        if (!e.doors)
+            p.lateralLimitG = 0.7f;
         // The trike is a motorcycle's class (one front wheel, bars, a rider astride); the quads and the
         // side-by-side are their own.
         d.vehicleClass = e.doors || std::string(e.model).find("Triad") == std::string::npos ? VehicleClass::Quad
@@ -638,10 +642,10 @@ void addSmallVehicles(std::vector<CarDesign>& list)
         // A trike's front pair stands at its one wheel: a hair apart, so the physics has two contact points.
         if (d.frontTrack < 0.1f) {
             d.frontTrack = 0.04f;
-            // Its one front wheel steers through a motorbike's bars: at highway speed a rider moves them a few
-            // degrees, not to the lock, or the trike tips onto its outside wheel and swaps ends.
-            p.steerFadeSpeed = 12.0f;
-            p.steerFadePower = 2.0f;
+            // A delta trike tips at about 0.6 g (its tipping line runs from the front tyre to the outside rear one,
+            // with 0.5 m of centre of mass above it), under what dry tyres hold: like real three-wheelers' stability
+            // systems, the bars are held to a turn that pulls 0.5 g, so a flick at highway speed can't roll it.
+            p.lateralLimitG = 0.5f;
         }
         list.push_back(d);
     }

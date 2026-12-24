@@ -475,6 +475,12 @@ int main()
             check(snowFloored < 15.0f, name + ": floored round a bend on packed snow, no spin (deg)", snowFloored);
             check(wetLane < 12.0f, name + ": lane change at 110 on a wet road stays in line (deg)", wetLane);
             check(snowLane < 14.0f, name + ": lane change at 70 on packed snow stays in line (deg)", snowLane);
+            // A quad, the trike and the side-by-side tip long before dry tyres let go: a keyboard flick at highway
+            // speed (or its top speed, if it can't reach it) must neither roll them nor swap their ends.
+            if (d.powersport) {
+                const float dryLane = slideAt(1.0f, 110.0f, 0.3f, 4.0f, 1);
+                check(dryLane < 12.0f, name + ": lane change at 110 on a dry road stays in line, on its wheels (deg)", dryLane);
+            }
         }
         if (std::getenv("REDLINE_SLIDE")) {
             auto slide = [&](float grip, float kmh, float throttle, float seconds, int pattern = 0) { return slideAt(grip, kmh, throttle, seconds, pattern); };
