@@ -2964,6 +2964,17 @@ void main()
             ambientPart *= v;
         }
         mirror = 0.0;
+#ifndef PROBE
+        // Polished stone indoors (a lobby's honed floor, a granite top): the room in it, from the
+        // scene probe (taken at the camera, so near the eye it is the room itself), strongest at
+        // a grazing angle. Rougher surfaces keep only the lamps' highlights.
+        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && uProbeOn != 0) {
+            float Fp = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
+            float w = clamp((0.08 + 0.9 * Fp) * (1.0 - roughness / 0.2) * uReflect, 0.0, 0.75);
+            color = mix(color, probeLookup(reflect(-V, N), 1.0), w);
+            ambientPart *= 1.0 - w;
+        }
+#endif
     } else {
         shadow = sunShadow() * contact * cloudShadow(P);
         float NdotLraw = dot(N, L);

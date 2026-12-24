@@ -34,8 +34,9 @@ struct Surfaces {
     // Sentinel Tower's Skydeck museum: frames the game drew of Shy Town, printed on its walls,
     // its panorama and its letters (tools/sentinel/make_museum_prints.py). UVs 0..1 over the sheet.
     int polished = -1; // polished grey concrete, soft clouds and a low sheen (made in code, Surfaces.cpp)
+    int travertine = -1, marbleWhite = -1, graniteBlack = -1; // made in code (Surfaces.cpp): polished stones
     int oak = -1; // pale white oak planks (wood_floor, shared with the places' floors): the Sentinel's timber
-    int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1;
+    int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1, sentinelLounge = -1;
 };
 
 // Adds every surface texture set to the library (call once, at startup).

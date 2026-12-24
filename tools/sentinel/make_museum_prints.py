@@ -12,6 +12,8 @@ three small sheets the game paints onto the exhibits per vertex
   assets/textures/sentinel/prints.jpg    eight landscape prints for the walls
   assets/textures/sentinel/sky.jpg       a summer sky (the sky panel behind the letters)
   assets/textures/sentinel/down.jpg      the city straight down (the photo stage's floor)
+  assets/textures/sentinel/lounge.jpg    a wide view east over the Loop from 190 m, in two
+                                         halves (top row = west half), for the Wacker lounge
 Each sheet is square (the size of a texture layer); pictures are stretched into it and the
 game's UVs stretch them back.
 
@@ -38,6 +40,10 @@ SHOTS = {  # name: RedlineSandbox arguments (cameras: x y z yaw pitch)
     'o': '--time 3 --no-lens --camera 2100 95 -500 -83 3',         # the skyline at night
     'w': '--time 0 --no-lens --camera 1550 130 300 -16 -19',       # the museum campus
     'n': '--time 3 --no-lens --camera 1500 250 0 -55 -8',          # downtown at night, from the air
+    # The lounge print: two frames side by side, turned by one frame's width (51 degrees across
+    # at 30 down), from 190 m over the tower's shoulder, near enough that the Loop is drawn in full.
+    'lounge_l': '--no-lens --hour 15 --clouds 0.35 --player-at 480 -560 90 --camera 440 190 -560 64.5 -9 --camera-fov 30',
+    'lounge_r': '--no-lens --hour 15 --clouds 0.35 --player-at 480 -560 90 --camera 440 190 -560 115.5 -9 --camera-fov 30',
 }
 SHEET = 2048  # the game's texture layers are square (2048 by default): each sheet fills one
 
@@ -69,11 +75,23 @@ def main():
     os.makedirs(work, exist_ok=True)
     dest = os.path.join(repo, 'assets', 'textures', 'sentinel')
     os.makedirs(dest, exist_ok=True)
-    im = {k: render(bindir, k, a, work) for k, a in SHOTS.items()}
+    only = sys.argv[2] if len(sys.argv) > 2 else None  # e.g. "lounge": only that sheet
+    im = {k: render(bindir, k, a, work) for k, a in SHOTS.items() if not only or k.startswith(only)}
 
     # Printed film is a little brighter and richer than the frame on screen.
     def film(img):
         return ImageEnhance.Brightness(ImageEnhance.Color(img).enhance(1.25)).enhance(1.08)
+
+    # The lounge print (6 m by 1.6 m): each half a 15 : 8 band of its frame, a 2048 by 1024 row.
+    if 'lounge_l' in im:
+        sheet = Image.new('RGB', (SHEET, SHEET))
+        for row, k in enumerate(('lounge_l', 'lounge_r')):
+            half = ImageEnhance.Contrast(im[k].filter(ImageFilter.UnsharpMask(1.5, 60, 2))).enhance(1.1)
+            sheet.paste(film(crop(half, 0.5, 0.5, 1.0, 15 / 8)).resize((SHEET, SHEET // 2), Image.LANCZOS), (0, row * (SHEET // 2)))
+        sheet.save(os.path.join(dest, 'lounge.jpg'), quality=92)
+    if only:
+        print('wrote', dest)
+        return
 
     # The sky panel: the summer sky looking up, clear of the tower in the frame (2 : 1).
     film(crop(im['sky'], 0.33, 0.45, 0.66, 2.0)).resize((SHEET, SHEET), Image.LANCZOS).save(os.path.join(dest, 'sky.jpg'), quality=90)
