@@ -92,7 +92,9 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
     st.ringCount = rings;
     std::vector<std::array<uint16_t, RingSize>> ring(static_cast<size_t>(rings));
     std::vector<float> ringZ(static_cast<size_t>(rings));
-    const float frontCrushZ = sh.hoodRearZ - 0.05f;
+    // A cab-over (a kei truck, a van with its windscreen at the bumper) has no hood, but its front panel, bumper and
+    // footwell still fold before the cabin does: at least 30 cm of crumple zone at the nose.
+    const float frontCrushZ = std::min(sh.hoodRearZ - 0.05f, zNose - 0.30f);
     const float rearCrushZ = std::min(sh.rearAxleZ + 0.25f, sh.backlightZ);
     std::vector<bool> cabinRing(static_cast<size_t>(rings));
     for (int i = 0; i < rings; ++i) {

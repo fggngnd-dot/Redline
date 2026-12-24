@@ -163,6 +163,11 @@ static void oneOffFrame(const CarDesign& d, CarModelData& out)
         for (float x : {h.x, -h.x})
             out.seats.push_back({x, h.y + 0.01f, d.rearSeatZ});
     out.exhausts = d.tailpipes;
+    // A light car from before the crash-test era (a 1970s hatch, a kei truck) had thin-gauge crumple zones. The built-in
+    // structure never builds a car weaker than a 900 kg one (CarStructure: strength floor 0.6), so without this an
+    // 800 kg Collection car folds less than a family saloon.
+    if (d.physics.mass < 900.0f && d.year < 2000)
+        out.crumpleStrength *= 0.6f;
 }
 
 bool lazyOneOffModel(const CarDesign& d, CarModelData& out)
