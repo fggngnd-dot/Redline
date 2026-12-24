@@ -1,6 +1,7 @@
 #include "NewSetCars.h"
 
 #include <cstring>
+#include <utility>
 
 #include "OneOffCars.h"
 
@@ -495,6 +496,8 @@ void addCityCars(std::vector<CarDesign>& list)
         if (e.year)
             d.year = e.year;
         d.piecePack = false;
+        // (A copy keeps its source's class: set it again. Cabs are Transit, the patrol SUV Emergency, the limousine Luxury.)
+        d.vehicleClass = e.police ? VehicleClass::Emergency : d.slug == "regent-laureate" ? VehicleClass::Luxury : VehicleClass::Transit;
         if (e.police)
             d.duty = Livery::Police;
         if (d.slug == "regent-laureate") { // a V12 (no V12 sound yet: the V8's, with its own cylinder count)
@@ -563,6 +566,22 @@ void addRealisticCars(std::vector<CarDesign>& list)
         d.sound = e.sound;
         d.cylinders = e.cylinders;
         d.physics.drive = e.drive;
+        // Its class in the dev menu (project files redline/vehicles/vehicle-classes.md). The ones flagged exotic
+        // (the lazy supercar packs) sit with the supercars, whatever their age.
+        static const std::pair<const char*, VehicleClass> classes[] = {
+            {"falke-6r", VehicleClass::Sports}, {"kazehara-ronin-gtr-6", VehicleClass::Sports},
+            {"montresca-volpe-hf4", VehicleClass::Sports}, {"kazehara-kitsune-d-spec", VehicleClass::Sports},
+            {"minato-zephyr-r", VehicleClass::Sports}, {"redfield-mustero-68", VehicleClass::Muscle},
+            {"harlan-hexen-wb", VehicleClass::Muscle}, {"hartwin-baron-s8", VehicleClass::Sedan},
+            {"nordlund-boreal-rs-estate", VehicleClass::Sedan}, {"minato-pixel-660", VehicleClass::Compact},
+            {"redfield-dustwolf-r", VehicleClass::Pickup}, {"nordlund-kodiak-4x4", VehicleClass::OffRoad},
+            {"valdoro-tauron-sv", VehicleClass::OffRoad}, {"corliss-la-reina-64", VehicleClass::Classic},
+            {"redfield-coyle-32", VehicleClass::Classic}, {"harlan-nomad-boogie", VehicleClass::Van},
+        };
+        d.vehicleClass = e.exotic ? VehicleClass::Supercar : VehicleClass::None;
+        for (const auto& [slug, c] : classes)
+            if (d.slug == slug)
+                d.vehicleClass = c;
         // The handed-over colour first (applyNewSetCar), then plain everyday colours.
         d.paints = {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.64f, 0.66f}, {0.05f, 0.16f, 0.40f}, {0.48f, 0.05f, 0.06f}};
         d.metallicShare = 0.6f;
