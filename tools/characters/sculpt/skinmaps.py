@@ -154,7 +154,7 @@ def paint(P, R, N, pit, chart):
     hgt = onface * (pore * (0.32 + 0.34 * broad) * deep + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail) * far * T(1.0, 0.62)                                              # finer skin
     hgt += lips * T(2.4, 0.90) * noise(Q * [T(110, 150) / 14, T(1.0, 1.6), 12 / 14], 14.0, 3, 70)                   # the creases across the lips: his deep, hers fine
-    hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
+    hgt += T(1.6, 1.6 * (1 - 0.65 * onface * close)) * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
     hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + T(4.5, 1.2) * veins                                      # the knuckles' folds, the veins over the back of the hand
     c = mix(c, c * [0.62, 0.50, 0.48], 0.75 * folds); c = mix(c, c * [0.80, 0.95, 1.12], T(0.55, 0.25) * veins)
     # the forehead's own lines: shallow, broken, never quite level
