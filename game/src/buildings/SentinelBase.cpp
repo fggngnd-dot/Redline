@@ -1977,6 +1977,105 @@ void museum(const Ctx& c, const Plan& p)
         lamp(c, {(tx0 + tx1) * 0.5f, y + 0.4f, (iz0 + iz1) * 0.5f}, glm::vec3(0.15f, 0.65f, 0.75f) * 2.2f, 4.0f, {}, 0.0f, {(tx1 - tx0) * 0.45f, 0.0f, 0.0f});
         glowLine({tx0, (iz0 + iz1) * 0.5f}, {tx1, (iz0 + iz1) * 0.5f}, glm::vec3(0.05f, 0.3f, 0.35f), 3.0f);
     }
+    // 5c. Characters: a corner of the city's comedy clubs, the stage where its famous improv
+    //     troupes started: a low black stage before a wall of old red brick, a stool and a mic in
+    //     a single warm spot, a row of marquee bulbs over it, the club's name in script.
+    {
+        const float x0 = -32.5f, x1 = -24.0f, z0 = 5.0f, z1 = 16.0f;
+        const glm::vec3 black{0.025f};
+        boxL(c, {x0, y, z0}, {x0 + 0.25f, top, z1}, black, Material::Interior); // the room's walls
+        boxL(c, {x0, y, z1}, {x1, top, z1 + 0.25f}, black, Material::Interior);
+        boxL(c, {x1, y, z1 - 3.0f}, {x1 + 0.25f, top, z1 + 0.25f}, black, Material::Interior);
+        c.mb.texture = sf.brickRed;
+        boxL(c, {x0 + 0.25f, y, z0 + 1.5f}, {x0 + 0.45f, y + 3.6f, z1 - 1.5f}, glm::vec3(0.55f, 0.42f, 0.36f), Material::Interior);
+        c.mb.texture = -1;
+        boxL(c, {x0 + 0.45f, y, z0 + 2.0f}, {x0 + 3.6f, y + 0.45f, z1 - 2.0f}, glm::vec3(0.04f), Material::Interior); // the stage
+        boxL(c, {x0 + 3.6f, y, z0 + 2.0f}, {x0 + 3.62f, y + 0.45f, z1 - 2.0f}, glm::vec3(0.6f, 0.45f, 0.2f), Material::Metal); // its nosing
+        const float sx = x0 + 2.0f, sz = (z0 + z1) * 0.5f, sy = y + 0.45f;
+        c.mb.cylinder(c.P(sx, sy, sz + 0.5f), 0.18f, 0.03f, glm::vec3(0.05f), Material::Metal, 12); // the stool
+        c.mb.cylinder(c.P(sx, sy, sz + 0.5f), 0.02f, 0.72f, glm::vec3(0.6f), Material::Metal, 6);
+        c.mb.cylinder(c.P(sx, sy + 0.72f, sz + 0.5f), 0.19f, 0.05f, glm::vec3(0.3f, 0.06f, 0.05f), Material::Interior, 14);
+        c.mb.cylinder(c.P(sx + 0.6f, sy, sz - 0.3f), 0.14f, 0.02f, glm::vec3(0.05f), Material::Metal, 10); // the mic stand
+        c.mb.cylinder(c.P(sx + 0.6f, sy, sz - 0.3f), 0.012f, 1.5f, glm::vec3(0.1f), Material::Metal, 6);
+        c.mb.ellipsoid(c.P(sx + 0.6f, sy + 1.55f, sz - 0.3f), glm::vec3(0.03f, 0.05f, 0.03f), glm::vec3(0.06f), Material::Metal, 8, 6);
+        for (float z = z0 + 2.2f; z < z1 - 2.0f; z += 0.3f) // marquee bulbs on a black bar over the brick
+            c.mb.ellipsoid(c.P(x0 + 0.55f, y + 3.75f, z), glm::vec3(0.04f), glm::vec3(1.0f, 0.82f, 0.5f) * 1.6f, Material::Emissive, 8, 6);
+        boxL(c, {x0 + 0.25f, y + 3.65f, z0 + 2.0f}, {x0 + 0.5f, y + 3.85f, z1 - 2.0f}, black, Material::Interior, false);
+        signAt(c, "THE LATE SHIFT", {x0 + 0.46f, y + 2.9f, sz}, {1, 0, 0}, 0.4f, 4.0f);
+        lamp(c, {sx + 1.2f, top - 0.3f, sz}, glm::vec3(1.0f, 0.8f, 0.55f) * 6.0f, 4.0f, glm::normalize(glm::vec3(-0.5f, -1.0f, 0.0f)), 35.0f);
+        lamp(c, {x0 + 0.8f, y + 3.4f, sz}, glm::vec3(1.0f, 0.6f, 0.4f) * 1.5f, 4.0f, {}, 0.0f, {0.0f, 0.0f, 3.0f}); // the bulbs' glow on the brick
+        glowLine({sx, sz - 1.0f}, {sx, sz + 1.0f}, glm::vec3(0.25f, 0.18f, 0.1f), 1.6f);
+    }
+    // 5d. Streetscapes: a block of the city's own street built at full size to stand in for a
+    //     photo: a greystone and two brick three-flats with their stoops, a street lamp, and the
+    //     end of a ballpark's ivy wall with its hand-turned scoreboard numbers.
+    {
+        const float zf = 5.3f, x0 = -23.0f; // the fronts' line (facing south, +Z), and the block's west end
+        auto flat = [&](float xa, float w, int tex, const glm::vec3& col) {
+            c.mb.texture = tex;
+            boxL(c, {xa, y, zf - 0.4f}, {xa + w, top - 0.2f, zf}, col, Material::Interior);
+            c.mb.texture = -1;
+            for (int fl = 0; fl < 2; ++fl) // windows, dark glass in pale stone frames
+                for (int k = 0; k < 2; ++k) {
+                    const float wx = xa + 0.6f + float(k) * (w - 1.9f), wy = y + 1.2f + float(fl) * 1.55f;
+                    boxL(c, {wx - 0.08f, wy - 0.08f, zf}, {wx + 0.78f, wy + 1.18f, zf + 0.04f}, glm::vec3(0.6f, 0.58f, 0.54f), Material::Interior);
+                    boxL(c, {wx, wy, zf + 0.04f}, {wx + 0.7f, wy + 1.1f, zf + 0.05f}, glm::vec3(0.16f, 0.14f, 0.1f), Material::Emissive);
+                }
+            boxL(c, {xa + w * 0.5f - 0.5f, y, zf}, {xa + w * 0.5f + 0.5f, y + 2.2f, zf + 0.03f}, glm::vec3(0.15f, 0.08f, 0.05f), Material::Interior); // door
+            for (int st = 0; st < 3; ++st) // the stoop
+                boxL(c, {xa + w * 0.5f - 0.8f, y, zf + float(st) * 0.0f}, {xa + w * 0.5f + 0.8f, y + 0.18f * float(3 - st), zf + 0.35f * float(st + 1)},
+                     glm::vec3(0.5f, 0.49f, 0.46f), Material::Interior);
+            boxL(c, {xa, top - 0.6f, zf}, {xa + w, top - 0.35f, zf + 0.25f}, col * 0.8f, Material::Interior); // cornice
+        };
+        flat(x0, 3.4f, sf.limestone, glm::vec3(0.58f, 0.57f, 0.55f));
+        flat(x0 + 3.4f, 3.2f, sf.brickRed, glm::vec3(0.6f, 0.45f, 0.38f));
+        flat(x0 + 6.6f, 3.2f, sf.brickYellow, glm::vec3(0.66f, 0.58f, 0.45f));
+        // The street lamp at the kerb.
+        c.mb.cylinder(c.P(x0 + 3.4f, y, zf + 2.4f), 0.07f, 3.6f, glm::vec3(0.05f, 0.07f, 0.06f), Material::Metal, 8);
+        c.mb.ellipsoid(c.P(x0 + 3.4f, y + 3.75f, zf + 2.4f), glm::vec3(0.16f, 0.22f, 0.16f), glm::vec3(1.0f, 0.85f, 0.6f) * 1.4f, Material::Emissive, 10, 8);
+        lamp(c, {x0 + 3.4f, y + 3.5f, zf + 2.4f}, glm::vec3(1.0f, 0.82f, 0.55f) * 3.0f, 5.0f);
+        // The ballpark wall: brick under green ivy, the scoreboard's dark green with white numbers.
+        const float bx = x0 + 9.9f, bw = 3.3f;
+        c.mb.texture = sf.brickRed;
+        boxL(c, {bx, y, zf - 0.4f}, {bx + bw, y + 3.4f, zf}, glm::vec3(0.5f, 0.38f, 0.32f), Material::Interior);
+        c.mb.texture = -1;
+        for (int k = 0; k < 9; ++k)
+            bush(c.mb, c.P(bx + 0.2f + float(k) * 0.37f, y + 0.4f + 0.25f * float(k % 3), zf + 0.05f), 0.5f, 0x1A7ull + uint64_t(k));
+        boxL(c, {bx + 0.3f, y + 2.0f, zf + 0.02f}, {bx + bw - 0.3f, top - 0.2f, zf + 0.12f}, glm::vec3(0.04f, 0.16f, 0.1f), Material::Interior);
+        for (int r = 0; r < 3; ++r)
+            for (int k = 0; k < 7; ++k)
+                if ((r * 7 + k) % 3 != 1)
+                    boxL(c, {bx + 0.5f + float(k) * 0.34f, y + 2.25f + float(r) * 0.55f, zf + 0.12f}, {bx + 0.72f + float(k) * 0.34f, y + 2.6f + float(r) * 0.55f, zf + 0.13f},
+                         glm::vec3(0.85f), Material::Interior);
+        // The sidewalk: a strip of concrete flags before the fronts.
+        floorQuad(c, x0, zf, bx + bw, zf + 2.8f, y + 0.01f, glm::vec3(0.38f, 0.38f, 0.37f), Material::Interior);
+        lamp(c, {x0 + 6.5f, top - 0.4f, zf + 3.0f}, glm::vec3(1.0f, 0.95f, 0.88f) * 3.0f, 7.0f, glm::normalize(glm::vec3(0.0f, -0.8f, -1.0f)), 80.0f,
+             {5.0f, 0.0f, 0.0f});
+    }
+    // 5e. The urban playground: the city in soft blocks for children to climb, on a bright floor
+    //     of its street grid, at the end of the walk.
+    {
+        const float x0 = 0.5f, x1 = 10.5f, z0 = 15.5f, z1 = 26.5f;
+        floorQuad(c, x0, z0, x1, z1, y + 0.01f, glm::vec3(0.12f, 0.2f, 0.45f), Material::Interior);
+        for (float x = x0 + 1.0f; x < x1; x += 2.0f) // the grid's streets in yellow
+            floorQuad(c, x, z0, x + 0.18f, z1, y + 0.012f, glm::vec3(0.7f, 0.6f, 0.15f), Material::Interior);
+        for (float z = z0 + 1.0f; z < z1; z += 2.0f)
+            floorQuad(c, x0, z, x1, z + 0.18f, y + 0.012f, glm::vec3(0.7f, 0.6f, 0.15f), Material::Interior);
+        const glm::vec3 soft[4] = {{0.75f, 0.2f, 0.15f}, {0.15f, 0.55f, 0.3f}, {0.9f, 0.75f, 0.2f}, {0.85f, 0.85f, 0.88f}};
+        int k = 0;
+        for (float x = x0 + 1.4f; x < x1 - 1.0f; x += 2.0f)
+            for (float z = z0 + 1.4f; z < z1 - 1.0f; z += 2.0f, ++k) {
+                if ((k * 7) % 5 == 0)
+                    continue; // an open square here and there to run through
+                const float h = 0.3f + 0.25f * float((k * 3) % 4) + ((k % 11 == 4) ? 1.0f : 0.0f); // and one tall tower to climb
+                boxL(c, {x, y, z}, {x + 1.4f, y + h, z + 1.4f}, soft[k % 4] * 0.85f, Material::Interior);
+                boxL(c, {x + 0.05f, y + h, z + 0.05f}, {x + 1.35f, y + h + 0.03f, z + 1.35f}, soft[k % 4], Material::Interior); // its rounded top
+            }
+        // Its sign on a slim black board hung from the ceiling over the play floor's north edge.
+        boxL(c, {x0 + 2.0f, top - 1.3f, z1 - 0.1f}, {x1 - 2.0f, top - 0.5f, z1}, glm::vec3(0.03f), Material::Interior);
+        signAt(c, "PLAY SHY TOWN", {(x0 + x1) * 0.5f, top - 0.9f, z1 - 0.11f}, {0, 0, -1}, 0.45f, 5.0f);
+        lamp(c, {(x0 + x1) * 0.5f, top - 0.4f, (z0 + z1) * 0.5f}, glm::vec3(1.0f, 0.95f, 0.88f) * 3.5f, 8.0f, {0.0f, -1.0f, 0.0f}, 130.0f, {4.0f, 0.0f, 4.0f});
+    }
     // 6. The theatre: a dark room, a screen, five tiers of benches.
     {
         const float x0 = p.ll2.x0, x1 = -15.0f, z0 = p.ll2.z0, z1 = 4.0f;

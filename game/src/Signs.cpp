@@ -106,6 +106,8 @@ const Brand kBrands[] = {
     {"THE GREAT FIRE", SignKind::Landmark, 0x2B1A12, 0xF0C27A, Face::Serif},
     {"BLUES ON THE SOUTH SIDE", SignKind::Landmark, 0x0F2240, 0xE8E3D3, Face::Script},
     {"THE RIVER RUNS BACKWARD", SignKind::Landmark, 0x061A2A, 0xBFE8F2, Face::Serif},
+    {"THE LATE SHIFT", SignKind::Landmark, 0x14080A, 0xF2D37A, Face::Script},
+    {"PLAY SHY TOWN", SignKind::Landmark, 0x1B3A8C, 0xFFE14D, Face::Wide},
     {"THE TALLEST IN THE WORLD", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Tall},
     {"BUILT HIGHER", SignKind::Landmark, 0x0B3B40, 0xF2F2F2, Face::Wide},
     // The Skydeck museum's case captions (buildings/SentinelBase.cpp): white on the green panels.
