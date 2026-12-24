@@ -1264,7 +1264,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.antiRollStiffness = 42000.0f;
         d.physics.brakeTorque = 4600.0f;      // carbon-ceramic discs
         d.physics.maxSteerDegrees = 30.0f;
-        d.sound = EngineSound::V8;            // (a real V12 recording is on the sound list)
+        d.sound = EngineSound::V8;            // (becomes the real V12 recording at the end of makeCatalogue)
         d.cylinders = 12;
         d.slug = "lambo-not-revulto"; // its id for good (asset folder, saves), whatever it is called
         d.vehicleClass = VehicleClass::Supercar;
@@ -1408,6 +1408,16 @@ std::vector<CarDesign> makeCatalogue()
         applyNewSetCar(d);
     addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    // Ten- and twelve-cylinder cars (and the W16 and flat-twelves, nearest a V12) play their own real V10
+    // and V12 recordings rather than a V8's.
+    for (CarDesign& d : list) {
+        if (d.sound != EngineSound::V8 && d.sound != EngineSound::Flat6)
+            continue;
+        if (d.cylinders == 10)
+            d.sound = EngineSound::V10;
+        else if (d.cylinders >= 12)
+            d.sound = EngineSound::V12;
+    }
     return list;
 }
 

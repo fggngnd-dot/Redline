@@ -491,39 +491,101 @@ SOUNDS = [
 # label); 'ramp' = a smooth rev, its RPM followed from how far the harmonics
 # move (tools/sounds/build_sounds.py: ramp_ratio), anchored by the label.
 ENGINES = {
-    'inline4': {  # Mercedes-Benz 190E 2.3-16V on a dyno, mic behind the exhaust (Chippy569, CC0)
-        'idle': (162515, 0.5, 7.5, 900),
+    'inline4': {  # Mercedes-Benz 190E 2.3-16V on a dyno (Chippy569, CC0), one car throughout: its idle, a
+                  # full-throttle sweep from idle (4062 mic), a long deceleration sweep back down off the
+                  # throttle (D6 mic), and steady takes at 2,500 and 6,500 rpm on and off the throttle for the
+                  # top end. Revs from its firing pulses (two a turn: rpm = Hz x 30; in the 4062 sweep the
+                  # sweeps the followed line is the second firing harmonic, rpm = Hz x 15, checked against
+                  # the harmonic spacing at 1.2, 2, 3 and 4 s, and in the short D6 sweep, 2,200 to 7,000
+                  # rpm, at 1, 1.5, 2 and 2.2 s). The two mics are EQ'd toward the idle's tone.
+        'idle': (162515, 0.5, 7.5, 1000),
+        'match': 1.0,
+        'match_limit': 14,
         'points': [
-            ('steady', 162506, 0.1, 1.8, 900, 1), ('steady', 162509, 0.2, 4.6, 2500, 1), ('steady', 162512, 0.1, 1.5, 6500, 1),
-            ('steady', 162515, 0.5, 7.5, 900, 0), ('steady', 162518, 0.2, 3.8, 2500, 0), ('steady', 162521, 0.1, 1.8, 6500, 0),
+            ('track', 162499, 0.8, 4.2, 60, 15, 1), ('track', 162501, 0.4, 2.3, 150, 15, 1),
+            ('track', 162504, 0.2, 6.4, 105, 30, 0),
+            ('steady', 162509, 0.2, 4.6, 2500, 1), ('steady', 162512, 0.1, 1.5, 6500, 1),
+            ('steady', 162518, 0.2, 3.8, 2500, 0),
         ]},
-    'v8': {  # Chrysler V8 idle at the tailpipe (lonemonk); hot-rod V8 revved idle->6000 (lonemonk);
-             # Chevrolet V8 on a dyno pull (Ears68, CC0)
+    'v8': {  # Chrysler V8 idle at the tailpipe (lonemonk, kept: it is the idle people liked); everything off
+             # idle is one car, a 1953 Studebaker with an over-bored Chevrolet 350 and a bumpy cam revved slowly
+             # from idle to ~5,600 rpm and let fall back (lonemonk), EQ'd toward the Chrysler idle's tone so
+             # the two sound like one engine. Revs read off its spectrum: the line followed from 13.5 s is the
+             # 5th half-order (rpm = Hz x 24, checked against the harmonic spacing at 15, 20, 25 and 31 s);
+             # before 10.4 s it is the 8.5th (rpm = Hz x 14.1).
+        'body': (7, -4, 1.8, 0.75),
         'idle': (240671, 6.0, 16.0, 780),
-        'points': [('ramp', 238847, 2.0, 32.0, 6000, 0, 'end'), ('ramp', 177185, 10.0, 63.0, 6400, 1, 'end'),
-                   ('ramp', 238847, 2.0, 12.0, 2600, 1, 'end')],
+        'match': 1.0,
+        'match_limit': 14,
+        'denoise': {238847: (0.1, 1.2)},
+        'points': [('track', 238847, 3.5, 10.4, 93, 14.1, 1), ('track', 238847, 13.5, 32.4, 102, 24, 1),
+                   ('track', 238847, 32.3, 34.6, 236, 24, 'auto')],
     },
-    # The six-cylinders: their own real idle, and (until real constant-RPM recordings of a
-    # six are added) the Mercedes four's dyno recordings retuned: a six fires 1.5x as
-    # often per turn, so at N rpm it sounds like the four at 1.5 N.
-    'v6': {  # Honda 3.2 V6 VTEC idling at the exhaust (EvanBoyerman)
-        'idle': (754777, 2.0, 12.0, 750), 'borrow': ('inline4', 1.5), 'points': [],
+    # The six-cylinders: each its own car where real recordings of it driving exist.
+    'v6': {  # Honda 3.2 V6 VTEC (EvanBoyerman, one car): its idle, then driven hard up through the gears and
+             # left to coast down a long way off the throttle, and pulling away slowly through two gears and
+             # coasting (mixed engine and exhaust mics). Revs are read against its idle: the line that is
+             # strongest at idle (69 Hz at 700 rpm, rpm = Hz x 10.1) is followed through the gentle takes and
+             # the coast, which ends on the idle's own pattern of lines; in the hard pulls the followed line
+             # is half that one (rpm = Hz x 20).
+        'body': (4, -2, 1.3, 0.6),
+        'idle': (754777, 2.0, 12.0, 700),
+        'match': 0.7,
+        'points': [('track', 754775, 6.2, 11.0, 77, 20, 1), ('track', 754775, 11.7, 15.5, 123, 20, 1),
+                   ('track', 754775, 16.3, 22.0, 151, 20, 1), ('track', 754775, 58.2, 77.0, 104, 10.1, 0),
+                   ],
     },
-    'flat6': {  # Porsche 911 idle (mharo, CC0)
-        'idle': (55727, 0.2, 2.8, 900), 'borrow': ('inline4', 1.5), 'points': [],
+    'flat6': {  # Porsche flat six (victormalloy, CC0, one car): its idle, and blipped hard again and again at
+                # the tailpipe, each blip up on the throttle and back down off it. Revs from its firing pulses
+                # (three a turn: rpm = Hz x 20).
+        'body': (5, -3, 1.4, 0.65),
+        'idle': (113216, 3.0, 14.0, 1180),
+        'match': 0.7,
+        'gap': 0.15,  # its blips are windy: fewer, longer changeovers are smoother
+        'points': [('track', 113214, 0.4, 29.0, 60, 20, 'auto')],
     },
-    'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
-        'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
+    'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios). No licensed recording of a straight
+                  # six driving through its revs has been found yet, so off idle it plays the Honda V6's
+                  # grains as they are: a six fires three times a turn however its cylinders are laid out.
+        'idle': (768641, 4.5, 8.5, 700), 'borrow': ('v6', 1.0), 'points': [],
+        'denoise': {768641: (10.0, 11.4)},  # after the engine is switched off
+        'idle_match': (754775, 58.2, 77.0, 0.8),  # toward the Honda's coast, which ends at idle
     },
-    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light,
-                 # 1,200 to 1,900 rpm in its low gear (kyles, CC0). Firing frequencies measured: rpm = Hz x 20.
+    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light through
+                 # its low gear and on into the next (kyles, CC0), EQ'd toward the idle's tone. Revs from its
+                 # firing pulses (three a turn: rpm = Hz x 20; it idles at 32-35 Hz). Its pulls serve off the
+                 # throttle too, played quieter.
+        'body': (6, -3, 2.0, 0.8),
         'idle': (637916, 2.0, 12.0, 700),
+        'match': 0.7,
+        'gap': 0.15,  # a narrow rev range: fewer windows, fewer changeovers
         'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
-            # The pull-away, cut every 0.2 s at the rpm its firing frequency gives (0.5 s FFT windows).
-            ('steady', 451935, t, t + 0.3, rpm, load)
-            for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
-                           (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
-            for load in (1, 0)],
+            ('track', 451935, a, e, f0, 20, load) for a, e, f0 in ((3.1, 5.6, 55), (6.0, 9.5, 89)) for load in (1, 0)],
+    },
+    'v10': {  # Audi R8 V10 (Jonas_Jocys): idling, held at steady revs, and revved and let fall back to idle,
+              # one car and one take throughout. Revs from its bank pulses (each bank of five fires 2.5
+              # times a turn): rpm = Hz x 24. Falling revs = off the throttle.
+        'body': (6, -4, 1.5, 0.7),
+        'idle': (457733, 8.2, 11.4, 840),
+        'match': 0.6,
+        'points': [('track', 457733, 8.5, 54.2, 36, 24, 'auto'), ('track', 457733, 53.6, 56.4, 176, 24, 'auto'),
+                   ('track', 457733, 86.6, 89.6, 157, 24, 'auto'), ('track', 457733, 120.9, 125.3, 104, 24, 'auto')],
+    },
+    'v12': {  # Aston Martin DB9 V12 idling, then pulling away hard through two gears on a track, and flying
+              # by (tall.alex).
+               # Bank pulses (each bank of six fires 3 times a turn): rpm = Hz x 20. The pulls serve
+               # on and off the throttle (off plays quieter).
+        'body': (9, -3, 1.6, 0.75),
+        'idle': (73748, 12.5, 18.4, 660),
+        'match': 0.7,
+        # Each pull's lowest strong line followed through the recording (k = rpm per Hz = 20, from the
+        # 33 Hz bank pulse at its 660 rpm idle; its harmonics sit on whole multiples of that line all the
+        # way up). The same takes serve off the throttle, played quieter, so coasting is the same car.
+        'points': [('track', 73748, a, e, f0, 20, load) for a, e, f0 in (
+            (18.6, 21.6, 45), (22.1, 25.2, 110), (25.9, 30.8, 110)) for load in (1, 0)] + [
+            # The same car flat out past the mic (73747): its bank pulses hold at 222 Hz going away, which at
+            # ~180 km/h (Doppler x0.87) is about 5,000 rpm.
+            ('steady', 73747, a, a + 0.3, 5000, load) for a in (5.6, 6.0, 6.4, 6.8, 7.2, 7.6, 8.0, 8.4, 8.8) for load in (1, 0)],
     },
     'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
         'idle': None,
@@ -835,15 +897,157 @@ def ramp_ratio(x, hop=0.02, k=5):
     return r, hop
 
 
+def follow_line(x, a, e, f0, hop=0.02, n=8192, tol=0.08):
+    """Follow one harmonic line of an engine through a recording, from f0 Hz at `a` s to `e` s: each
+    20 ms the strongest peak within 8% of the last one (zero-padded FFT, parabolic peak). Stops where
+    the line breaks off (a jump, or it fades under the noise). Returns times, Hz and level (dB)."""
+    N = 1 << 16
+    f = np.fft.rfftfreq(N, 1 / SR); w = np.hanning(n); cur = f0
+    T, F, P = [], [], []
+    t = a
+    while t < e:
+        i = int(t * SR) - n // 2
+        if i < 0 or i + n > len(x):
+            t += hop; continue
+        S = np.abs(np.fft.rfft(x[i:i + n] * w, N))
+        m = np.where((f > cur * (1 - tol)) & (f < cur * (1 + tol)) & (f > 15) & (f < 4000))[0]
+        if len(m) < 3:
+            break
+        k = m[int(np.argmax(S[m]))]
+        fk = f[k]
+        if 0 < k < len(S) - 1:
+            y0, y1, y2 = np.log(S[k - 1:k + 2] + 1e-12); d = y0 - 2 * y1 + y2
+            if d < 0:
+                fk = f[k] + float(np.clip(0.5 * (y0 - y2) / d, -0.5, 0.5)) * (f[1] - f[0])
+        T.append(t); F.append(fk); P.append(20 * np.log10(S[k] + 1e-12)); cur = fk; t += hop
+    return np.array(T), np.array(F), np.array(P)
+
+
+def track_points(x, a, e, f0, k, load_mode, win=0.4, step=0.05, wobble=0.2):
+    """Windows cut along a followed line: rpm = k x the line's Hz. A window may sweep (up to `wobble`)
+    because flatten() takes the slide out of it; it is kept only where the line stands above the noise.
+    load_mode: 1 or 0 for every window, 'auto' = falling revs are off the throttle (overrun), the rest on.
+    Returns rows (start, end, rpm, load) and the followed line (T, F) for flatten()."""
+    T, F, P = follow_line(x, a, e, f0)
+    rows = []
+    if len(T) < 4:
+        return rows, (T, F)
+    floor = np.percentile(P, 90) - 18
+    for w in sorted({win, win * 0.6, win * 0.35, 0.14}, reverse=True):  # long windows where the revs allow, shorter in fast sweeps
+        t = a
+        while t + w <= e:
+            m = (T >= t) & (T <= t + w)
+            if m.sum() >= 5 and P[m].min() > floor and T[m][-1] - T[m][0] >= w * 0.8:
+                fr = F[m]
+                d = np.abs(np.diff(x[int(t * SR):int((t + w) * SR)]))
+                pops = d.max() > 20 * (np.median(d) + 1e-9)  # a backfire, a knock on the mic: no grains from it
+                if fr.max() / fr.min() <= 1 + wobble and not pops:
+                    slope = (fr[-1] - fr[0]) / fr.mean() / w  # per second
+                    which = load_mode if load_mode in (0, 1) else (0 if slope < -0.3 else 1)
+                    rows.append((t, t + w, float(k * np.exp(np.mean(np.log(fr)))), which))
+            t += step
+    return rows, (T, F)
+
+
+def flatten(x, t0, t1, line):
+    """The window t0-t1 replayed at one steady pitch (the window's mean), by reading it faster where
+    the engine was slower and slower where it was faster: a rev sweep becomes a held note, real sound
+    throughout, so a grain cut from it never slides. Time stretches with it."""
+    T, F = line
+    m = (T >= t0 - 0.05) & (T <= t1 + 0.05)
+    tt, ff = T[m], F[m]
+    ref = np.exp(np.mean(np.log(ff[(tt >= t0) & (tt <= t1)])))
+    out = []
+    p = t0 * SR
+    end = t1 * SR
+    while p < end and len(out) < int(3 * (t1 - t0) * SR):
+        out.append(p)
+        p += ref / np.interp(p / SR, tt, ff)
+    pos = np.array(out)
+    i = pos.astype(int); frac = pos - i
+    return x[i] * (1 - frac) + x[np.minimum(i + 1, len(x) - 1)] * frac
+
+
+def thin(rows, gap=0.1):
+    """Few, long windows per load: the longest windows first, each one kept only if no kept window is
+    within `gap` of its rpm (10%). Every changeover from one window to the next as the revs sweep is
+    a blend of two takes that never quite match, heard as a flutter when they come many times a
+    second; a long window also wraps less often. Short windows only fill revs nothing longer covers."""
+    out = []
+    for which in (1, 0):
+        kept = []
+        for r in sorted((r for r in rows if r[3] == which), key=lambda r: -(r[1] - r[0])):
+            if all(abs(np.log(r[2] / k[2])) >= np.log(1 + gap) for k in kept):
+                kept.append(r)
+        out += sorted(kept, key=lambda r: r[2])
+    return out
+
+
+def envelope(x, n=8192):
+    """Long-term spectrum in dB on a third-octave grid (40 Hz - 12.8 kHz), for matching tone."""
+    hop = n // 2
+    S = np.zeros(n // 2 + 1)
+    for i in range(0, max(1, len(x) - n), hop):
+        S += np.abs(np.fft.rfft(x[i:i + n] * np.hanning(n))) ** 2
+    f = np.fft.rfftfreq(n, 1 / SR)
+    centres = 40 * 2 ** (np.arange(26) / 3)
+    env = np.array([10 * np.log10(S[(f >= c / 2 ** (1 / 6)) & (f < c * 2 ** (1 / 6))].mean() + 1e-12) for c in centres])
+    return centres, env
+
+
+def denoise(x, noise, amount=1.5, floor=0.15, n=4096):
+    """Spectral subtraction: the steady hiss of a quiet take (its profile measured from `noise`, a stretch
+    with no engine or only a faint one) taken out of every frame, never below `floor` of the frame."""
+    hop = n // 4; w = np.hanning(n)
+    prof = np.zeros(n // 2 + 1); cnt = 0
+    for i in range(0, len(noise) - n, hop):
+        prof += np.abs(np.fft.rfft(noise[i:i + n] * w)); cnt += 1
+    prof /= max(cnt, 1)
+    out = np.zeros(len(x) + n); norm = np.zeros(len(x) + n)
+    xp = np.concatenate([x, np.zeros(n)])
+    for i in range(0, len(x), hop):
+        X = np.fft.rfft(xp[i:i + n] * w)
+        mag = np.abs(X)
+        g = np.maximum(1 - amount * prof / (mag + 1e-12), floor)
+        out[i:i + n] += np.fft.irfft(X * g, n) * w; norm[i:i + n] += w * w
+    return out[:len(x)] / np.maximum(norm[:len(x)], 1e-6)
+
+
+def match_tone(x, target, strength=0.7, limit=9.0):
+    """EQ a recording toward another's tone (third-octave long-term spectra, smooth, +-limit dB), so an
+    engine's idle, pulling and coasting layers sound like one engine. Zero-phase, by FFT over the take."""
+    c, ex = envelope(x)
+    _, et = target
+    d = (et - et.mean()) - (ex - ex.mean())
+    d = np.convolve(np.pad(d, 1, mode='edge'), np.ones(3) / 3, 'valid')
+    d = np.clip(d * strength, -limit, limit)
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    g = np.interp(np.log2(np.maximum(f, 20)), np.log2(c), d)
+    return np.fft.irfft(X * 10 ** (g / 20), len(x))
+
+
+
 def build_engine(name, spec, cache):
     pieces, rows = [], []
     pos = 0
     win = 0.16
+    tone = None
     if spec['idle']:
         fs, a, b, rpm = spec['idle']
-        x = load(fs, cache)[int(a * SR):int(b * SR)]
-        x = highpass(x, 20.0)
+        x = highpass(load(fs, cache), 20.0)
+        if fs in spec.get('denoise', {}):  # hiss profile from a stretch of the same take with no engine
+            na, nb = spec['denoise'][fs]
+            x = denoise(x, x[int(na * SR):int(nb * SR)])
+        x = x[int(a * SR):int(b * SR)]
+        if spec.get('idle_match'):  # an idle EQ'd toward the take its revs borrow, so the two join
+            rfs, ra, rb, strength = spec['idle_match']
+            ref = highpass(load(rfs, cache), 20.0)[int(ra * SR):int(rb * SR)]
+            x = match_tone(x, envelope(ref), strength, 14)
         write(f'engines/{name}_idle', level(make_loop(x, 0.3), 'loop'))
+        if spec.get('match'):  # the other takes are EQ'd toward the idle's tone
+            tone = envelope(x)
+    sources = {}  # each take loaded (and tone-matched) once
     if spec.get('borrow'):
         src, ratio = spec['borrow']
         with open(os.path.join(OUT, 'engines', f'{name}.txt'), 'w') as f:
@@ -851,6 +1055,23 @@ def build_engine(name, spec, cache):
             f.write(f"idle {spec['idle'][3]}\nborrow {src} {ratio}\n")
         return [(0, 0, spec['idle'][3], 0)]
     for p in spec['points']:
+        if p[0] == 'track':  # ('track', fs, a, e, f0 Hz at a, rpm per Hz, load 1/0/'auto')
+            _, fs, a, b, f0, k, load_mode = p
+            if fs not in sources:
+                src = highpass(load(fs, cache), 20.0)
+                if fs in spec.get('denoise', {}):  # (start, end) of a stretch that is only hiss
+                    na, nb = spec['denoise'][fs]
+                    src = denoise(src, src[int(na * SR):int(nb * SR)])
+                if tone is not None and fs != spec['idle'][0]:
+                    src = match_tone(src, tone, spec['match'], spec.get('match_limit', 9))
+                sources[fs] = src
+            src = sources[fs]
+            found, line = track_points(src, a, b, f0, k, load_mode, win=float(os.environ.get('ENGINE_WIN', spec.get('win', 0.8))), wobble=float(os.environ.get('ENGINE_WOBBLE', spec.get('wobble', 0.2))))
+            for (t0, t1, rpm, lf) in thin(found, float(os.environ.get('ENGINE_GAP', spec.get('gap', 0.1)))):
+                seg = flatten(src, t0, t1, line)
+                rows.append((pos / SR, len(seg) / SR, rpm, lf))
+                pieces.append(seg); pos += len(seg)
+            continue
         mode, fs, a, b, rpm, loadflag = p[:6]
         x = load(fs, cache)[int(a * SR):int(b * SR)]
         x = highpass(x, 20.0)
@@ -874,19 +1095,30 @@ def build_engine(name, spec, cache):
             rows.append((pos / SR, len(seg) / SR, float(r[j] * scale), loadflag))
             pieces.append(seg); pos += len(seg)
             grid *= 1.06
+    # Where one load's recordings stop short of the other's, borrow the other's windows (same audio)
+    # rather than pitch one window up too far.
+    for which in (1, 0):
+        mine = [r[2] for r in rows if r[3] == which]
+        if not mine:
+            continue
+        lo, hi = min(mine), max(mine)
+        rows += [(st, ln, rpm, which) for (st, ln, rpm, lf) in list(rows)
+                 if lf != which and (rpm > hi * 1.03 or rpm < lo / 1.03)]
     allx = np.concatenate(pieces)
     allx = allx * (10 ** (-3 / 20) / (np.abs(allx).max() + 1e-12))
     # level each point to the same loudness, so the crossfades don't pump
-    for (st, ln, rpm, lf) in rows:
+    for (st, ln) in sorted({(r[0], r[1]) for r in rows}):
         s0, s1 = int(st * SR), int((st + ln) * SR)
         rms = np.sqrt(np.mean(allx[s0:s1] ** 2)) + 1e-9
-        allx[s0:s1] *= min(0.12 / rms, 8.0)
+        allx[s0:s1] *= min(0.12 / rms, 16.0)
     allx = np.clip(allx, -1, 1)
     write(f'engines/{name}', allx)
     with open(os.path.join(OUT, 'engines', f'{name}.txt'), 'w') as f:
         f.write(f'# {name}: grain windows in engines/{name}.flac. start_s length_s rpm load(1 on, 0 off)\n')
         if spec['idle']:
             f.write(f"idle {spec['idle'][3]}\n")
+        if spec.get('body'):  # low dB, high dB, drive, idle loudness (CarAudio's weight for big engines)
+            f.write('body ' + ' '.join(f'{v:g}' for v in spec['body']) + '\n')
         for st, ln, rpm, lf in sorted(rows, key=lambda r: (r[3], r[2])):
             f.write(f'point {st:.4f} {ln:.4f} {rpm:.0f} {lf}\n')
     return rows

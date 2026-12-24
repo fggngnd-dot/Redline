@@ -313,6 +313,29 @@ bool Simulation::reloadHandling(const std::string& path, std::string* report)
 
 // The player's car took damage past the bodywork: say so once per kind, and
 // turn the cabin caving in around the driver into injuries.
+size_t Simulation::dropUploadedCarMeshes(int model)
+{
+    if (model < 0 || size_t(model) >= m_carModels.size())
+        return 0;
+    CarModelData& m = m_carModels[size_t(model)];
+    size_t freed = 0;
+    for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.wheelRear, &m.wheelRearFar, &m.caliper, &m.caliperRear,
+                              &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
+        freed += d->vertices.capacity() * sizeof(redline::Vertex) + d->indices.capacity() * sizeof(uint32_t) +
+                 d->skin.capacity() * sizeof(redline::SkinVertex);
+        *d = redline::MeshData{};
+    }
+    return freed;
+}
+
+size_t Simulation::dropUploadedCarMeshes()
+{
+    size_t freed = 0;
+    for (int i = 0; i < int(m_carModels.size()); ++i)
+        freed += dropUploadedCarMeshes(i);
+    return freed;
+}
+
 void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 {
     const softbody::CarCrash& c = *car.crash;
@@ -2027,6 +2050,10 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->model >= 0 && size_t(c->model) < inUse.size())
                 inUse[size_t(c->model)] = true;
+        // A torn-off wheel or panel still lying about keeps its model's light copy too (the wheel is drawn with it).
+        for (const softbody::Debris& d : m_cars->crashes().debris())
+            if (d.model >= 0 && size_t(d.model) < inUse.size())
+                inUse[size_t(d.model)] = true;
         // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
         // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
         // that isn't read on demand.)

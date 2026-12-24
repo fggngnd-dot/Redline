@@ -731,7 +731,18 @@ struct MeshLayout {
              total = 0;
     uint32_t clusterCount = 0;
     bool skinned = false, gpuClusters = false;
+    bool shadowCutout = true; // D3D12Mesh::shadowCutout
 };
+
+// Does any vertex belong to a leaf or hair card with an outline texture (the
+// shadow pixel shader cuts those out; nothing else needs a pixel shader there)?
+bool hasShadowCutout(const MeshData& data)
+{
+    for (const Vertex& v : data.vertices)
+        if (v.material > 17.5f && v.material < 19.5f && v.layer > -0.5f)
+            return true;
+    return false;
+}
 
 MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
 {
@@ -750,6 +761,8 @@ MeshLayout meshLayout(const MeshData& data, MeshUsage usage)
     l.clusterCount = l.gpuClusters ? uint32_t(clusters.size()) : 0;
     l.clusterBytes = uint64_t(l.clusterCount) * sizeof(Cluster);
     l.total = l.gpuClusters ? l.clusterOffset + l.clusterBytes : meshEnd;
+    // Dynamic meshes (CPU-skinned people, crumpled cars) may be rewritten with anything: keep the cut-out shader.
+    l.shadowCutout = usage == MeshUsage::Dynamic || hasShadowCutout(data);
     return l;
 }
 
@@ -822,6 +835,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
+    mesh->shadowCutout = layout.shadowCutout;
     if (layout.gpuClusters) {
         mesh->clusterAddress = bufferAddress + layout.clusterOffset;
         mesh->clusterCount = layout.clusterCount;
@@ -921,6 +935,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::finish(std::unique_ptr<PreparedUpload> p
     const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = p->buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(p->buffer), vbv, ibv, p->indexCount);
     mesh->skinView = skinView;
+    mesh->shadowCutout = p->layout.shadowCutout;
     if (p->layout.gpuClusters) { // an absolute address: G2 binds it as a root SRV
         mesh->clusterAddress = bufferAddress + p->layout.clusterOffset;
         mesh->clusterCount = p->layout.clusterCount;
@@ -1531,6 +1546,13 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         d.NumRenderTargets = 0;
         make(d, m_shadowPso, "Shadow pipeline");
+        // Solid casters (no leaf or hair cards): no pixel shader. Depth-only
+        // drawing keeps early depth testing and the fast depth-only path;
+        // with ShadowPS (which may discard) every pixel of every caster was
+        // shaded, and the big flat sides of towers fill whole cascades.
+        d.PS = {};
+        make(d, m_shadowOpaquePso, "Solid shadow pipeline");
+        d.PS = bytecode(shadowPS);
         d.VS = bytecode(shadowSkinnedVS);
         d.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
         make(d, m_shadowSkinnedPso, "Skinned shadow pipeline");
@@ -3077,6 +3099,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         flushUploads();
         signalAndWait();
         createShadowMaps();
+        for (bool& kept : m_cascadeKept)
+            kept = false; // new, empty maps
     }
     if (uint32_t(viewportSize.x) != m_width || uint32_t(viewportSize.y) != m_height ||
         uint32_t(displaySize.x) != m_displayW || uint32_t(displaySize.y) != m_displayH || dlss != m_postAtDisplay) {
@@ -3134,7 +3158,39 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // --- Shadow cascades ---
     const uint32_t shadowSize = m_shadowMap.width;
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
-    const CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
+    CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
+    // Far cascades kept between redraws (m_cascadeKept): they use the light
+    // matrix they were drawn with. REDLINE_SHADOW_EVERY_FRAME=1 redraws all four every frame.
+    static const bool everyFrame = std::getenv("REDLINE_SHADOW_EVERY_FRAME") != nullptr;
+    static const bool noSolidShadows = std::getenv("REDLINE_NO_SOLID_SHADOWS") != nullptr; // ShadowPS on every caster
+    bool drawCascade[kCascades];
+    {
+        static constexpr uint32_t kEvery[kCascades] = {1, 1, 2, 4};
+        static constexpr uint32_t kPhase[kCascades] = {0, 0, 1, 2}; // cascades 2 and 3 never on the same frame
+        const glm::vec3 sunNow = glm::normalize(env.sunDirection);
+        const bool sunTurned = glm::dot(sunNow, m_cascadeSun) < 0.99999f; // ~0.26 degrees
+        ++m_cascadeFrame;
+        for (uint32_t c = 0; c < kCascades; ++c) {
+            bool draw = everyFrame || !shadowsEnabled || !m_cascadeKept[c] || sunTurned ||
+                        (m_cascadeFrame % kEvery[c]) == kPhase[c];
+            if (!draw) {
+                // Moved by more than 1% of its width, or resized (field of view, shadow distance): redraw now.
+                const glm::mat4& was = m_cascadeDrawnWith[c];
+                const glm::mat4& now = fit.lightViewProj[c];
+                draw = std::abs(now[0][0] - was[0][0]) > 1e-5f * std::abs(was[0][0]) ||
+                       std::abs(now[3][0] - was[3][0]) > 0.02f || std::abs(now[3][1] - was[3][1]) > 0.02f ||
+                       std::abs(now[3][2] - was[3][2]) > 0.02f;
+            }
+            drawCascade[c] = draw;
+            if (draw)
+                m_cascadeDrawnWith[c] = fit.lightViewProj[c];
+            else
+                fit.lightViewProj[c] = m_cascadeDrawnWith[c];
+            m_cascadeKept[c] = shadowsEnabled;
+        }
+        if (shadowsEnabled && sunTurned) // (every cascade was redrawn for it)
+            m_cascadeSun = sunNow;
+    }
     const float* splits = fit.splits;
     const glm::mat4* lightViewProj = fit.lightViewProj;
     const float* cascadeTexel = fit.texel;
@@ -3288,7 +3344,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     size_t cascadeBatches[kCascades + 1] = {};
     for (uint32_t c = 0; c < kCascades; ++c) {
         cascadeBatches[c] = m_batches.size();
-        if (!shadowsEnabled)
+        if (!shadowsEnabled || !drawCascade[c])
             continue;
         pickCascadeCasters(fit, c, m_picked);
         // Clusters: only the pieces inside this cascade's box cast (shadows have no back faces to skip).
@@ -3493,8 +3549,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     };
     // Draws batches [begin, end) into list `cl` (any thread: only reads the
     // batches); the skinned ones (after the rest) with the skinned pipeline.
-    auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
+    // Shadow cascades pass solidPso: meshes without leaf or hair cards switch to it from the bound (cut-out) pipeline.
+    auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso,
+                           ID3D12PipelineState* solidPso = nullptr, ID3D12PipelineState* cutoutPso = nullptr) {
         bool skinning = false;
+        ID3D12PipelineState* bound = cutoutPso;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
             if (batch.gpuClusters)
@@ -3505,6 +3564,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                     continue;
                 skinning = true;
                 cl->SetPipelineState(skinnedPso);
+            }
+            if (!skinning && solidPso && cutoutPso) {
+                ID3D12PipelineState* want = gm->shadowCutout ? cutoutPso : solidPso;
+                if (want != bound) {
+                    cl->SetPipelineState(want);
+                    bound = want;
+                }
             }
             if (skinning)
                 cl->IASetVertexBuffers(2, 1, &gm->skinView);
@@ -3580,12 +3646,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         l->RSSetScissorRects(1, &sc);
         l->SetGraphicsRootDescriptorTable(2, tableGpu(T_SHADOW));
         const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHandle(DSV_SHADOW0 + c);
-        l->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-        if (shadowsEnabled) {
+        if (!shadowsEnabled || drawCascade[c])
+            l->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        if (shadowsEnabled && drawCascade[c]) { // (a kept cascade still holds what it drew)
             l->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
             l->SetPipelineState(m_shadowPso.Get());
             passConstants(l, c);
-            drawBatches(l, cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
+            drawBatches(l, cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get(),
+                        noSolidShadows ? nullptr : m_shadowOpaquePso.Get(), m_shadowPso.Get());
         }
         check(l->Close(), "Closing a shadow command list");
     };
@@ -4249,11 +4317,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.gpuMemoryMB = float(double(info.CurrentUsage) / (1024.0 * 1024.0));
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
         }
+        DXGI_QUERY_VIDEO_MEMORY_INFO system{};
+        if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))
+            m_stats.gpuSystemMemoryMB = float(double(system.CurrentUsage) / (1024.0 * 1024.0));
     }
     if (m_memory) {
         const d3d12::GpuMemoryStats ms = m_memory->stats();
         m_stats.streamHeapMB = float(ms.heapMB);
         m_stats.streamUsedMB = float(ms.usedMB);
+        m_stats.streamDedicatedMB = float(ms.dedicatedMB);
         m_stats.stagingMB = float(ms.stagingMB);
         m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
         m_stats.copyWaits = m_copyWaits;
