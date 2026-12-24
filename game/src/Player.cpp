@@ -20,6 +20,7 @@ using namespace redline::physics;
 namespace {
 
 constexpr float kPi = 3.14159265f;
+constexpr float kStrideHeight = 1.78f; // the height of the rig the captured strides fit (HumanoidRig)
 
 // Movement, tuned to feel like a person rather than a floating camera.
 constexpr float kWalkSpeed = 1.5f;     // m/s, a stroll
@@ -748,6 +749,9 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         if (advance > 0.0f && everyday > 0.0f)
             advance = 1.0f / glm::mix(1.0f / advance, 1.0f / everyday, kLadySteady);
     }
+    // Shorter legs sweep less ground at a run than the capture's: quicker steps, or her feet slip forward under her. (The walk is already in step.)
+    if (const float legs = m_rig.height() / kStrideHeight; legs < 0.99f && !m_crouched)
+        advance *= glm::mix(1.0f, 1.0f / legs, std::clamp((speed - 2.0f) / 1.0f, 0.0f, 1.0f));
     m_loco.phase = std::fmod(m_loco.phase + advance, 2.0f * kPi);
     m_loco.grounded = nowGrounded;
     m_loco.verticalSpeed = actual.y;
