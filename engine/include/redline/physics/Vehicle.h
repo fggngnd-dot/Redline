@@ -379,6 +379,8 @@ private:
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
+    void engineBraking(); // off the throttle in gear: the crank's drag on the wheels
+    bool m_rollingOn = false; // driven until now: left to roll on (park) rather than braked
     bool m_gearDown = false;
     // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).
     float m_rearLevel = 0.0f, m_rearPreload = 0.0f, m_levelClock = 0.0f, m_rearTarget = 0.0f;
