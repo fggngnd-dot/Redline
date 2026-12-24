@@ -20,6 +20,7 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals
 from groom import smooth
 from head import EYE, LOWER, UPPER
+from person import WOMAN
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -85,8 +86,9 @@ def paint(P, R, N, pit, chart):
     m = groom.masks(H); m = {k: np.asarray(v * (head > 0), np.float32) for k, v in m.items()}
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
     big, mid, fine = noise(Q, 2.2, 3, 1), noise(Q, 9.0, 4, 2), noise(Q, 45.0, 3, 3)
-    c = mix(np.tile(np.float32([0.316, 0.170, 0.106]), (n, 1)), (0.362, 0.204, 0.130), smooth(big, 0.3, 0.7))
-    c = mix(c, (0.325, 0.162, 0.098), (0.55 - 0.25 * (head > 0)) * smooth(mid, 0.35, 0.75))
+    T = (lambda his, hers: hers if WOMAN else his)                                                      # her colour beside his: lighter, warm, rosier lips
+    c = mix(np.tile(np.float32(T([0.316, 0.170, 0.106], [0.385, 0.218, 0.146])), (n, 1)), T((0.362, 0.204, 0.130), (0.405, 0.234, 0.158)), smooth(big, 0.3, 0.7))
+    c = mix(c, T((0.325, 0.162, 0.098), (0.392, 0.210, 0.138)), (0.55 - 0.25 * (head > 0)) * smooth(mid, 0.35, 0.75))
     # the rest of the body: joints redder and darker, palms and soles pale and pink
     x, y = np.abs(P[:, 0]), P[:, 1]
     along = (x - B.SHOULDER[0]) * B.U[0] + (y - B.SHOULDER[1]) * B.U[1]; out = (x - B.SHOULDER[0]) * B.N[0] + (y - B.SHOULDER[1]) * B.N[1]
@@ -94,21 +96,21 @@ def paint(P, R, N, pit, chart):
     back = (N * side) @ B.N                                                                   # + the back of the arm, - the palm
     onarm = smooth(along, 40, 90) * (x > 190) * (y < 1500)
     rough = np.zeros(n)
-    c = mix(c, (0.300, 0.140, 0.080), 0.40 * onarm * smooth(along, 230, 420) * smooth(back, -0.4, 0.6))     # sun on the forearms
+    c = mix(c, T((0.300, 0.140, 0.080), (0.365, 0.192, 0.120)), 0.40 * onarm * smooth(along, 230, 420) * smooth(back, -0.4, 0.6))     # sun on the forearms
     knuck = np.zeros(n)
     for k, q in B.JOINTS.items():
         if k[-1] != "4" and k != "f1-1": knuck = np.maximum(knuck, np.exp(-((np.linalg.norm(A - q, axis=1) - 7) / 5.5).clip(0) ** 2))
     knuck *= smooth(back, 0.1, 0.8) * onarm
     folds, veins = hands(A, back, onarm)
-    c = mix(c, (0.335, 0.120, 0.070), 0.55 * knuck)
+    c = mix(c, T((0.335, 0.120, 0.070), (0.395, 0.178, 0.116)), T(0.55, 0.40) * knuck)
     palm = onarm * smooth(along, 550, 575) * smooth(-back, 0.05, 0.55)
-    c = mix(c, (0.470, 0.235, 0.160), 0.75 * palm); c = mix(c, (0.46, 0.165, 0.110), 0.35 * palm * smooth(mid, 0.35, 0.75))
+    c = mix(c, T((0.470, 0.235, 0.160), (0.54, 0.31, 0.23)), 0.75 * palm); c = mix(c, T((0.46, 0.165, 0.110), (0.52, 0.23, 0.17)), 0.35 * palm * smooth(mid, 0.35, 0.75))
     elbow = np.exp(-(np.linalg.norm(A - (B.SHOULDER + B.U * 302 - B.Z * 31), axis=1) / 24) ** 2)
     knee = np.exp(-(np.linalg.norm(A - [100, 508, 45], axis=1) / 34) ** 2)
-    c = mix(c, (0.255, 0.105, 0.062), 0.55 * np.clip(elbow + knee, 0, 1))
+    c = mix(c, T((0.255, 0.105, 0.062), (0.390, 0.200, 0.135)), 0.55 * np.clip(elbow + knee, 0, 1))
     nip = np.linalg.norm(A - [74, 1326, 100], axis=1)
-    c = mix(c, (0.215, 0.080, 0.055), 0.8 * (1 - smooth(nip + 2.5 * mid, 10, 15)))
-    sole = smooth(-N[:, 1], 0.3, 0.8) * (y < 40); c = mix(c, (0.47, 0.25, 0.17), 0.7 * sole)
+    c = mix(c, (0.215, 0.080, 0.055), T(0.8, 0.0) * (1 - smooth(nip + 2.5 * mid, 10, 15)))
+    sole = smooth(-N[:, 1], 0.3, 0.8) * (y < 40); c = mix(c, T((0.47, 0.25, 0.17), (0.54, 0.32, 0.24)), 0.7 * sole)
     nail, cuticle, tip = np.zeros(n), np.zeros(n), np.zeros(n)
     for q, ax, r in B.NAILS:
         l = (A - q) @ np.linalg.inv(np.asarray(ax)).T / np.asarray(r)
@@ -116,19 +118,19 @@ def paint(P, R, N, pit, chart):
         cuticle = np.maximum(cuticle, np.exp(-((rr - 1.02) / 0.10) ** 2) * on); tip = np.maximum(tip, smooth(l[:, 0], 0.62, 0.74) * (rr < 0.98) * on)      # the skin's edge round it, the pale free end
     # the face
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
-    c = mix(c, (0.385, 0.150, 0.092), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
-    c = mix(c, (0.22, 0.095, 0.075), 0.28 * under); c = mix(c, (0.24, 0.10, 0.070), 0.14 * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, (0.070, 0.040, 0.029), 0.72 * brow)
+    c = mix(c, T((0.385, 0.150, 0.092), (0.430, 0.190, 0.130)), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
+    c = mix(c, T((0.22, 0.095, 0.075), (0.29, 0.148, 0.112)), 0.28 * under); c = mix(c, T((0.24, 0.10, 0.070), (0.31, 0.155, 0.108)), T(0.14, 0.35) * eye)
+    c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, T((0.070, 0.040, 0.029), (0.115, 0.066, 0.046)), T(0.72, 0.78) * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
         spots = np.maximum(spots, (1 - smooth(a, 0.05, 0.13)) * smooth(own, 0.42, 0.80))
-    c = mix(c, (0.20, 0.085, 0.045), (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
-    a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), 0.85 * mole)
-    lipc = mix(np.tile(np.float32([0.262, 0.112, 0.084]), (n, 1)), (0.312, 0.140, 0.104), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
-    c = mix(c, (0.330, 0.120, 0.098), 0.85 * m["pink"]); paint.pink = m["pink"]
-    c = mix(c, (0.46, 0.27, 0.17), 0.16 * smooth(fine, 0.3, 0.7))
-    c = mix(c, (0.56, 0.315, 0.245), 0.9 * nail); c = mix(c, (0.62, 0.47, 0.37), 0.75 * tip); c = mix(c, c * [0.50, 0.36, 0.33], 0.7 * cuticle)
+    c = mix(c, (0.20, 0.085, 0.045), T(1.0, 0.55) * (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
+    a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), T(0.85, 0.0) * mole)
+    lipc = mix(np.tile(np.float32(T([0.262, 0.112, 0.084], [0.375, 0.128, 0.110])), (n, 1)), T((0.312, 0.140, 0.104), (0.425, 0.165, 0.140)), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
+    c = mix(c, T((0.330, 0.120, 0.098), (0.42, 0.185, 0.155)), 0.85 * m["pink"]); paint.pink = m["pink"]
+    c = mix(c, T((0.46, 0.27, 0.17), (0.46, 0.285, 0.195)), 0.16 * smooth(fine, 0.3, 0.7))
+    c = mix(c, T((0.56, 0.315, 0.245), (0.60, 0.34, 0.29)), 0.9 * nail); c = mix(c, (0.62, 0.47, 0.37), 0.75 * tip); c = mix(c, c * [0.50, 0.36, 0.33], 0.7 * cuticle)
     c = mix(c, c * [0.60, 0.42, 0.38], np.clip(pit / 1.1, 0, 1) * 0.55)                                 # blood shows where skin folds
     # pores and the net of fine lines between them, in mm of height
     w = Q + 0.012 * (np.column_stack([noise(Q, 30.0, 2, 20 + k) for k in range(3)]) - 0.5)
@@ -143,23 +145,23 @@ def paint(P, R, N, pit, chart):
     c = c * [0.985, 1.045, 1.13]                                                                    # less orange
     ruddy = noise(Q, 11.0, 4, 104) - 0.5; vein = smooth(noise(Q, 60.0, 2, 105), 0.52, 0.80) * blood
     c = c * (1 + (onface * keep)[:, None] * (0.07 * ruddy[:, None] * [0.25, -1.0, -1.1] + 0.12 * vein[:, None] * [0.10, -1.0, -0.9]))      # blood near the surface comes and goes
-    c = c * (1 - (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
-    c = c * (1 + keep * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
-    c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
+    c = c * (1 - T(1.0, 0.55) * (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
+    c = c * (1 + keep * T(1.0, 0.5) * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * T(1.0, 0.4) * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = mix(c, T((0.330, 0.205, 0.120), (0.405, 0.248, 0.160)), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     deep = 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
     # the face's sheet holds far finer marks than the neck's: they die away before the two meet, or a ragged step runs under the jaw
     close = smooth(H[:, 1] + 0.45 * np.clip(H[:, 2] - 50, 0, None), -113, -84); far = 1 - head * (1 - close) * 0.92
     hgt = onface * (pore * (0.32 + 0.34 * broad) * deep + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
-    hgt *= (1 - lips) * (1 - nail) * far
+    hgt *= (1 - lips) * (1 - nail) * far * T(1.0, 0.62)                                              # finer skin
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
     hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
-    hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + 4.5 * veins                                      # the knuckles' folds, the veins over the back of the hand
-    c = mix(c, c * [0.62, 0.50, 0.48], 0.75 * folds); c = mix(c, c * [0.80, 0.95, 1.12], 0.55 * veins)
+    hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + T(4.5, 1.2) * veins                                      # the knuckles' folds, the veins over the back of the hand
+    c = mix(c, c * [0.62, 0.50, 0.48], 0.75 * folds); c = mix(c, c * [0.80, 0.95, 1.12], T(0.55, 0.25) * veins)
     # the forehead's own lines: shallow, broken, never quite level
     wave = H[:, 1] + 2.2 * np.sin(H[:, 0] / 19.0) + 5.0 * (noise(Q, 3.0, 2, 111) - 0.5) - 0.0022 * H[:, 0] ** 2
     fold = np.zeros(n)
     for at, deep in ((33.0, 0.7), (41.5, 1.0), (50.0, 0.8), (58.0, 0.5)): fold = np.maximum(fold, deep * (0.8 * np.exp(-((wave - at) / 2.3) ** 2) + 0.2 * np.exp(-((wave - at) / 0.9) ** 2)))
-    fold *= onface * (H[:, 2] > 55) * (1 - smooth(np.abs(H[:, 0]), 30, 46)) * smooth(noise(Q, 4.0, 2, 112), 0.15, 0.65)
+    fold *= T(1.0, 0.0) * onface * (H[:, 2] > 55) * (1 - smooth(np.abs(H[:, 0]), 30, 46)) * smooth(noise(Q, 4.0, 2, 112), 0.15, 0.65)
     hgt -= 2.1 * fold; c = c * (1 - 0.045 * fold)[:, None]
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
@@ -170,17 +172,17 @@ def paint(P, R, N, pit, chart):
     rough -= 0.22 * m["pink"]
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
     e = H * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
-    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.205, 0.124, 0.100), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
-    down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.220, 0.130, 0.106), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
+    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, T((0.205, 0.124, 0.100), (0.225, 0.135, 0.108)), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
+    down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, T((0.220, 0.130, 0.106), (0.235, 0.138, 0.112)), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
     c = mix(c, (0.013, 0.008, 0.006), (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
-    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 2.3, 3.5)) * head
+    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), T(2.3, 1.7), T(3.5, 2.7))) * head
     beneath = smooth(-H[:, 1], 35.5, 38.5) * (1 - smooth(-H[:, 1], 43.0, 46.0)) * (1 - smooth(np.abs(H[:, 0]), 11, 15)) * smooth(H[:, 2], 92, 96) * head; hgt = hgt * (1 - 0.8 * beneath)         # under the nose the skin is smooth
     q = np.abs(H - [0, 0, 0]); q[:, 1:] = H[:, 1:]; at, to = np.array([3.5, -40.5, 97.5]), np.array([10.5, -40.0, 95.5]); k = np.clip(((q - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]
-    paint.sill = (1 - smooth(np.linalg.norm(q - at - k * (to - at), axis=1), 2.4, 6.0)) * head; c = mix(c, (0.150, 0.062, 0.046), 0.45 * paint.sill)      # the nostrils' back sill, under the nose: the shadow map is too coarse to keep the sun off it
-    c = mix(c, (0.045, 0.018, 0.014), 0.90 * hole); rough = rough * (1 - hole) + 0.85 * hole
+    paint.sill = (1 - smooth(np.linalg.norm(q - at - k * (to - at), axis=1), 2.4, 6.0)) * head; c = mix(c, (0.150, 0.062, 0.046), T(0.45, 0.22) * paint.sill)      # the nostrils' back sill, under the nose: the shadow map is too coarse to keep the sun off it
+    c = mix(c, T((0.045, 0.018, 0.014), (0.115, 0.046, 0.036)), T(0.90, 0.75) * hole); rough = rough * (1 - hole) + 0.85 * hole
     seam = np.exp(-((H[:, 1] - face.lip_line(np.abs(H[:, 0]))) / 0.7) ** 2) * (1 - smooth(np.abs(H[:, 0]), 21, 26)) * (H[:, 2] > 70) * head     # where the lips meet no light gets in: dark and dull
     wet = face.inside(H) * head * (1 - smooth(np.abs(H[:, 0]), 20.5, 24.5) * (np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))) < 4.5)); c = mix(c, (0.200, 0.050, 0.042), wet); hgt = hgt * (1 - wet) + 0.1 * wet * mid; rough = rough * (1 - wet) + 0.42 * wet
     c = mix(c, (0.050, 0.018, 0.015), 0.62 * seam * (1 - 0.85 * smooth(np.abs(H[:, 0]), 14, 24))); rough = rough * (1 - seam) + 0.90 * seam
@@ -223,7 +225,7 @@ def main():
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn)
         if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
         fall = np.clip(k.of(cast), 0, 1) * (1 - paint.cover) if name in ("face", "scalp") else np.zeros(len(P)); col = col * (1 - fall[:, None] * [0.47, 0.48, 0.485])
-        if name == "face": col = col * (1 - 0.62 * (smooth(dim, 0.12, 0.62) * smooth(P[:, 2], 30, 50) * smooth(P[:, 0], 6, 28))[:, None])                 # in the notch over his left temple no sun gets in: without this, skin glares through the gap (all along the front it drew a straight line)
+        if name == "face" and not WOMAN: col = col * (1 - 0.62 * (smooth(dim, 0.12, 0.62) * smooth(P[:, 2], 30, 50) * smooth(P[:, 0], 6, 28))[:, None])                 # in the notch over his left temple no sun gets in: without this, skin glares through the gap (all along the front it drew a straight line)
         img = k.image(col)
         shade = k.of(ao) * (1 - 0.35 * fall) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1)) * (1 - 0.65 * paint.cover)
         shade = shade * (1 - 0.55 * paint.rim) * (1 - 0.80 * paint.sill)                                                 # that rim is a ledge under the lashes: less sun reaches it
@@ -245,8 +247,8 @@ def main():
             shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
-            strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)
-            strokes(img, idx, tree, lift(hairs["scalp"][0][:, [0, 1, 2]]), (0.026, 0.016, 0.011), 0.22, size)
+            if "stubble" in hairs: strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)
+            strokes(img, idx, tree, lift(hairs["scalp"][0][:, [0, 1] if WOMAN else [0, 1, 2]]), (0.026, 0.016, 0.011), 0.22, size)
             strokes(img, idx, tree, lift(hairs["brow"][0][:, :3]), (0.035, 0.021, 0.014), 0.22, size)
         k.write(a[3], name, img, tn, shade, rough)
         print("%-6s %.0f s, tilt mean %.2f, ao %.2f..%.2f" % (name, time.time() - t0, np.degrees(np.arccos(tn[:, 2])).mean(), shade.min(), shade.max()), flush=True)

@@ -259,6 +259,7 @@ private:
     float m_nod = 0.0f;      // eased `sayStress`
     float m_say = 0.0f;      // 0..1: eased `saying`
     float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
+    float m_hipSway = 0.0f, m_legsWere = 0.0f; // a slighter build's walk: the hip over the standing leg rides up
     float m_jogging = 0.0f;  // 0..1: running with empty hands
     float m_turnSpeed = 0.0f; // rad/s: how fast he is coming round to the way he's going
     float m_turnLeft = 0.0f;  // radians still to go (his head leads)

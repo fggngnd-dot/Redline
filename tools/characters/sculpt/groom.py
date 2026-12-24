@@ -12,7 +12,7 @@ from field import normals, spline
 from person import WOMAN
 
 BROW = [(8, 13.0), (18, 14.3), (30, 15.6), (40, 15.5), (54, 11.4)]          # x, height of its middle
-if WOMAN: BROW = [(8, 14.6), (18, 17.0), (29, 19.2), (38, 19.6), (46, 17.6), (55, 13.4)]      # finer, higher, arched past the middle
+if WOMAN: BROW = [(8, 15.2), (18, 16.8), (29, 18.4), (38, 18.8), (46, 17.2), (55, 13.6)]      # finer, higher, arched past the middle
 CROWN = np.array([-10.0, 106.0, -52.0])
 
 
@@ -153,7 +153,7 @@ def long_hair(g, n, rng, points=18):
     between the guides on their own side of the parting, gather into locks and wave with them."""
     k = 1100; R, N, P = g.scatter("roots", n, rng); R[:k], N[:k], P[:k] = R[:k], N[:k], P[:k]
     line = lambda q: q[:, 0] - PART * smooth(q[:, 2], -70, -20) + 2.0 * np.sin(q[:, 2] / 9.0)           # noqa: E731  (the parting runs from the brow to the crown and is lost behind it)
-    side = np.where(line(P) > 0, 1.0, -1.0); behind = smooth(-P[:, 2], 30, 75)
+    side = np.where(line(P) + rng.normal(0, 1.5, n).clip(-3, 3) > 0, 1.0, -1.0); behind = smooth(-P[:, 2], 30, 75)
     r, nn, s, b = R[:k], N[:k], side[:k], behind[:k]
     drop = -150 + 7 * rng.normal(size=k) + 16 * smooth(r[:, 2], 20, 70) + 22 * (rng.random(k) < 0.35) * rng.random(k)                              # where it is cut: a touch shorter round the face
     M = 96; h = 4.0; path = np.zeros((k, M, 3)); path[:, 0] = r; near_part = np.exp(-(np.abs(line(P[:k])) / 14) ** 2) * smooth(r[:, 1], 40, 80)
@@ -239,12 +239,12 @@ def brow_hair(g, n, rng, points=7):
     for i in range(points):
         t = i / (points - 1)
         pts[:, i] = R - N * 0.3 + d * ln * t + N * (0.3 + 1.5 * np.sin(np.pi * t * 0.62)) - np.array([0, 1.0, 0]) * t * t * ln * 0.12
-    return pts, 0.036
+    return pts, 0.029 if WOMAN else 0.036
 
 
 def lash_hair(rng, points=8):
     out = []
-    for edge, n, ln, curl in (((head.UPPER, 230, 7.6, 0.95), (head.LOWER, 66, 3.3, -0.7)) if WOMAN else ((head.UPPER, 190, 6.4, 0.8), (head.LOWER, 58, 3.1, -0.7))):
+    for edge, n, ln, curl in (((head.UPPER, 230, 6.6, 0.95), (head.LOWER, 66, 3.3, -0.7)) if WOMAN else ((head.UPPER, 190, 6.4, 0.8), (head.LOWER, 58, 3.1, -0.7))):
         C = spline(edge, 20)
         for s in (1, -1):
             u = np.sort(rng.random(n)) * 0.86 + 0.09
@@ -274,5 +274,5 @@ def stubble(g, n, rng, points=2):
 def grow(P, V, F, seed=1983, scalp=80000):
     rng = np.random.default_rng(seed)
     g = Ground(P, V, F, masks(P))
-    if WOMAN: return dict(scalp=long_hair(g, min(scalp, 55000), rng), brow=brow_hair(g, 1050, rng), lash=lash_hair(rng)), g
+    if WOMAN: return dict(scalp=long_hair(g, min(scalp, 55000), rng), brow=brow_hair(g, 1700, rng), lash=lash_hair(rng)), g
     return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g

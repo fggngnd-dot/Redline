@@ -2146,7 +2146,8 @@ int run(int argc, char** argv)
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
 
     // --- The simulation: physics, the player, props ---
-    sandbox::Simulation sim(world.world);
+    const sandbox::CharacterBuild build = sandbox::characterBuild(opt.playerPack);
+    sandbox::Simulation sim(world.world, build.height, build.mass, build.shoulders);
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
     sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
     if (opt.props)

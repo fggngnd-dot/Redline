@@ -335,7 +335,8 @@ void Simulation::noteCarDamage(Car& car, bool hurtDriver)
     }
 }
 
-Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
+Simulation::Simulation(std::shared_ptr<const World> world, float playerHeight, float playerMass, float playerShoulders)
+    : m_world(std::move(world)), m_rig(playerHeight, playerMass, playerShoulders)
 {
     m_physics = std::make_unique<PhysicsWorld>();
     for (const CarDesign& d : carCatalogue())

@@ -124,6 +124,12 @@ struct CharacterPack {
 const CharacterPack* characterPack(const std::string& name);
 // The packs the game looks for in assets/characters/.
 const std::vector<const char*>& characterPackNames();
+// How big the person in a pack is ("build" in the .char: height in metres, weight in kg, shoulder width against the
+// reference rig's). Reads the file itself, so it works before the packs are registered.
+struct CharacterBuild {
+    float height = 1.78f, mass = 75.0f, shoulders = 1.0f;
+};
+CharacterBuild characterBuild(const std::string& name);
 
 // What the hair grows on, in metres, model space (feet at y = 0, facing +Z).
 struct Scalp {

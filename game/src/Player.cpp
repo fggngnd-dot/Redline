@@ -926,6 +926,19 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 upper = glm::normalize(glm::angleAxis((left ? -0.12f : 0.12f) * m_walkTall, Z) * glm::angleAxis(back * loose, X) * upper);
                 fore = glm::normalize(glm::slerp(fore, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.35f * loose));
             }
+            // On a slighter build the walk shows in the hips: the one over the standing leg rides up, and the spine evens it out.
+            if (const float slight = std::clamp((1.0f - m_rig.shoulders()) / 0.08f, 0.0f, 1.0f); slight > 0.0f) {
+                const float rate = dt > 0.0f ? std::clamp((legs - m_legsWere) / dt / 3.0f, -1.0f, 1.0f) : 0.0f; // + = the left leg carries
+                m_legsWere = legs;
+                m_hipSway += (rate - m_hipSway) * std::min(1.0f, dt * 12.0f);
+                const float roll = 0.060f * m_hipSway * slight * m_walkTall;
+                const auto before = [&](int b, float a) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, Z) * pose.local[size_t(b)]); };
+                pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
+                before(ThighL, -roll);
+                before(ThighR, -roll);
+                before(Spine, -1.25f * roll);
+                before(Head, 0.25f * roll);
+            }
             // A hand never passes through his hip: where it would swing in too close, the whole arm hangs that much wider.
             std::array<BoneTransform, BoneCount> now;
             m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), now);
@@ -945,6 +958,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                     pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.5f * loose * std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f), Y));
             }
         }
+        // Narrower shoulders over wider hips: the elbows rest in at the waist and the forearms angle out past the hips.
+        if (const float slight = std::clamp((1.0f - m_rig.shoulders()) / 0.08f, 0.0f, 1.0f) * std::max(m_atEase, m_walkTall) * (1.0f - m_say);
+            slight > 0.01f && !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0)
+            for (const bool left : {true, false}) {
+                const glm::vec3 Z(0.0f, 0.0f, left ? 1.0f : -1.0f);
+                glm::quat& upper = pose.local[left ? UpperArmL : UpperArmR];
+                glm::quat& fore = pose.local[left ? ForeArmL : ForeArmR];
+                upper = glm::normalize(glm::angleAxis(-0.105f * slight, Z) * upper);
+                fore = glm::normalize(glm::angleAxis(0.150f * slight, glm::inverse(upper) * Z) * fore);
+            }
         // Running with empty hands: the captured arms fold their hands together over the belly, palms down. His stay
         // each on its own side, and the thumbs come up.
         const bool empty = !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0;

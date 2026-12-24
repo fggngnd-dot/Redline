@@ -26,6 +26,9 @@ from field import Sculpt, normals
 from gamemesh import make
 from groom import smooth
 from head import EYE, eye_room, warp
+from person import HEIGHT, NAME, WOMAN
+
+PACK = "teo2" if NAME == "teo" else NAME
 
 EYES = B.EYES
 K = 1.78 / 1.80 / 1000                                          # mm of sculpt -> metres of the 1.78 m rig
@@ -65,6 +68,7 @@ def bind(J):
             if nxt in RIG:                                      # the rig's own bone length
                 want = np.linalg.norm(np.array(RIG[nxt]) - RIG[n[:-1] + "L"]); k = want / (d.length * K)
                 S = Matrix.Diagonal((K, K * k, K, 1)); print("%-9s length x %.3f" % (n, k))
+        if WOMAN and n == "Head": R = Matrix.Rotation(math.radians(4.5), 4, "X")      # the captured poses carry the chin high; hers is level
         M[n] = S @ R @ T(-J[n])
     par = dict(Spine1="Spine", Neck="Head", ClavL="Chest", ClavR="Chest", HandL="ForeArmL", HandR="ForeArmR", ToeL="FootL", ToeR="FootR")
     for n in DETAIL:
@@ -147,6 +151,7 @@ def eyeball(side):
 
 def neck(P):
     """A stronger neck, 106 mm to 112 mm across: skin, hair and collar all move by the same smooth field; the jaw and chin stay."""
+    if WOMAN: return np.array(P, float)
     y = P[..., 1] - EYES; z = P[..., 2]; s = groom.smooth
     w = s(-y, 60, 100) * (1 - s(-y, 128, 185)) * (1 - s(z, 38, 64) * (1 - s(-y, 112, 130))) * (1 - s(np.abs(P[..., 0]), 85, 130))
     Q = np.array(P, float); Q[..., 0] = P[..., 0] * (1 + 0.06 * w); Q[..., 2] = -14 + (z + 14) * (1 + 0.03 * w)
@@ -158,6 +163,7 @@ def main():
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"], G["chart"]; H = np.load(a[0]); D = np.load(a[1])
     J = joints(); M = bind(J); W = weigh(V, T, J, D); N = normals(V, T); np.save(a[2].replace(".npz", "-weights.npy"), W.astype(np.float32))
+    if os.environ.get("WEIGHTS_ONLY"): return
     V = neck(V); N = normals(V, T)
     parts, vs, ts = [], [], []; nv = 0
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
@@ -176,7 +182,7 @@ def main():
         if not m.any(): continue
         v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t)
     for s in (1, -1):
-        v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.33, 0.20, 0.11))
+        v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.30, 0.27, 0.13) if WOMAN else (0.33, 0.20, 0.11))
     tv, tn, tt, tc, tj = face.teeth(); deep = np.clip((tv[:, 2] - 56) / 36, 0, 1); shade = (0.08 + 0.62 * deep * deep * (3 - 2 * deep)) * np.where(tc[:, 1] < 0.6 * tc[:, 0], 0.4, 1.0)      # how much of the street reaches in: the shader knows it by u = -9
     add("mouth", warp(tv) + [0, EYES, 0], tn, np.column_stack([np.full(len(tv), -9.0), shade]), np.tile(head, (len(tv), 1)), tt, tc)
     if cl is not None:
@@ -185,13 +191,13 @@ def main():
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
-    for nm, tone, vary in (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
+    for nm, tone, vary in (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.105, 0.072, 0.053), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3))) * (groom.scalp_hair.tone if nm == "scalp" else 1)
         P = neck(P); bi, bw = four(W[tree.query(P[:, 0])[1]])
         sets.append((nm, P, shade.clip(0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
     os.makedirs(a[4], exist_ok=True); vs = np.concatenate(vs); ts = np.concatenate(ts)
-    with open(os.path.join(a[4], "teo2.body"), "wb") as f:
+    with open(os.path.join(a[4], PACK + ".body"), "wb") as f:
         f.write(b"RLB2" + struct.pack("<5I", len(BONES), len(vs), len(ts), len(parts), len(sets)))
         for n in BONES: f.write(np.array(M[n], "<f4")[:3].tobytes())
         for n, v0, nn, t0, nt in parts: f.write(n.encode().ljust(32, b"\0") + struct.pack("<4I", v0, nn, t0, nt))
@@ -217,7 +223,8 @@ def main():
                 h = flat((P - [0, EYES, 0]).reshape(-1, 3)); D_ = face.move_hair(u, nm, h.reshape(P.shape)).reshape(-1, 3) * (1 + eye_room(h, 1) + eye_room(h, -1))[:, None]; i = np.where(np.linalg.norm(D_, axis=1) > 0.03)[0]
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
-    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name teo2", "body teo2.body", "haircolour 0.150 0.104 0.076"]
+    lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
+    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0]))
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))
@@ -235,8 +242,8 @@ def main():
         for t in cl["textures"]:
             fs = ["%s_%s.jpg" % (t, k) for k in ("albedo", "normal", "arm")]; lines.append("cloth %s %s" % (t, " ".join(fs)))
             for q in fs: shutil.copy(os.path.join(os.path.dirname(a[5]), str(cl["folder"]), q), os.path.join(a[4], q))
-    open(os.path.join(a[4], "teo2.char"), "w", newline="\n").write("\n".join(lines) + "\n")
-    print("written", os.path.getsize(os.path.join(a[4], "teo2.body")) >> 10, "KB")
+    open(os.path.join(a[4], PACK + ".char"), "w", newline="\n").write("\n".join(lines) + "\n")
+    print("written", os.path.getsize(os.path.join(a[4], PACK + ".body")) >> 10, "KB")
 
 
 if __name__ == "__main__": main()

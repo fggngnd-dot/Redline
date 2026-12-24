@@ -1025,8 +1025,25 @@ const HumanTextures& humanTextures() { return g_textures; }
 
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo", "teo2", "heroine", "street"};
+    static const std::vector<const char*> names{"teo", "teo2", "heroine", "street", "mara"};
     return names;
+}
+
+CharacterBuild characterBuild(const std::string& name)
+{
+    CharacterBuild b;
+    std::string text;
+    if (name.empty() || !readText("characters/" + name + "/" + name + ".char", text))
+        return b;
+    std::istringstream in(text);
+    std::string line, key;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        CharacterBuild r;
+        if (ls >> key && key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)
+            b = r;
+    }
+    return b;
 }
 
 const CharacterPack* characterPack(const std::string& name)

@@ -55,14 +55,20 @@ const HumanoidBoneInfo& humanoidBone(int bone);
 // characters can share it.
 class HumanoidRig {
 public:
-    explicit HumanoidRig(float heightMetres = 1.78f, float massKg = 75.0f);
+    // `shoulders`: how wide apart the shoulder joints sit, relative to the reference (a slighter build: about 0.92).
+    explicit HumanoidRig(float heightMetres = 1.78f, float massKg = 75.0f, float shoulders = 1.0f);
 
     float height() const { return m_height; }
     float scale() const { return m_scale; } // relative to the 1.78 m reference
     float mass() const { return m_mass; }
+    float shoulders() const { return m_shoulders; } // width of the shoulder joints relative to the reference
     // Rest-pose joint position in model space (feet on the ground at the origin).
     glm::vec3 restJoint(int bone) const { return m_restJoints[size_t(bone)]; }
-    glm::vec3 restOffset(int bone) const { return humanoidBone(bone).offset * m_scale; }
+    glm::vec3 restOffset(int bone) const
+    {
+        const glm::vec3 o = humanoidBone(bone).offset * m_scale;
+        return bone == UpperArmL || bone == UpperArmR ? glm::vec3(o.x * m_shoulders, o.y, o.z) : o;
+    }
     float boneLength(int bone) const { return humanoidBone(bone).length * m_scale; }
     // This person's mass of one body part (kg).
     float boneMass(int bone) const;
@@ -77,7 +83,7 @@ public:
     const JPH::RagdollSettings* ragdollSettings() const { return m_ragdoll.GetPtr(); }
 
 private:
-    float m_height, m_scale, m_mass;
+    float m_height, m_scale, m_mass, m_shoulders;
     std::array<glm::vec3, BoneCount> m_restJoints{};
     JPH::Ref<JPH::Skeleton> m_skeleton;
     JPH::Ref<JPH::RagdollSettings> m_ragdoll;

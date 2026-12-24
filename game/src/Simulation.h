@@ -130,7 +130,8 @@ public:
     // in step with the game (not on background threads as it's ready), so every
     // run plays out exactly the same.
     static inline bool deterministic = false;
-    explicit Simulation(std::shared_ptr<const World> world);
+    // The player's size: height in metres, weight in kg, shoulder width against the reference rig's.
+    explicit Simulation(std::shared_ptr<const World> world, float playerHeight = 1.78f, float playerMass = 75.0f, float playerShoulders = 1.0f);
     ~Simulation();
 
     // Runs as many fixed steps as `frameSeconds` covers (at most 5).
