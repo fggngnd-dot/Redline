@@ -8412,7 +8412,9 @@ int run(int argc, char** argv, bool timeTravel)
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
-        if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
+        // On a quad, the trike or in the open side-by-side there's no glass: the rider is drawn as on a bike.
+        const bool ridingInOpen = sim.playerCar() && sandbox::carCatalogue()[size_t(sim.playerCar()->model)].powersport;
+        if ((sim.playerCar() && !ridingInOpen) || sim.player().state() == sandbox::Player::State::Hidden) {
             // Behind tinted glass, or down in a dumpster: nothing to draw (he dries off and cools down).
             if (humanMesh) {
                 const glm::vec3 at = bones[redline::physics::Head].at(blend).position;
