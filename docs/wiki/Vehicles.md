@@ -161,7 +161,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   cabin cage, panels on hinges and latches that pop, hang or tear off, wheels knocked out of line or
   torn off, a split radiator that overheats the engine, snapped drive shafts, leaking fuel that can
   catch, glass that crazes and falls out. A crash takes about 1 ms on a worker thread. See
-  [[Physics]].
+  [[Physics]]. Each panel is cut from the car's own mesh (`softbody::pieceOfTriangles`): every triangle is sorted
+  by where it sits, then each separate bit of mesh goes whole with the piece that holds most of it. That covers
+  trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
+  that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
+  `RedlineCrashChecks` checks every model for small bits split between pieces.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls

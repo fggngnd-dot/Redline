@@ -55,6 +55,7 @@ add_library(RedlineEngine STATIC
     src/StreamRequests.cpp
     src/Parallel.cpp
     src/VideoMemoryBudget.cpp
+    src/ProcessMemory.cpp
     # Physics (Jolt): bodies, collision streaming, characters, ragdolls
     include/redline/physics/CharacterController.h
     include/redline/physics/Coupling.h

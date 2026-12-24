@@ -4317,11 +4317,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.gpuMemoryMB = float(double(info.CurrentUsage) / (1024.0 * 1024.0));
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
         }
+        DXGI_QUERY_VIDEO_MEMORY_INFO system{};
+        if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &system)))
+            m_stats.gpuSystemMemoryMB = float(double(system.CurrentUsage) / (1024.0 * 1024.0));
     }
     if (m_memory) {
         const d3d12::GpuMemoryStats ms = m_memory->stats();
         m_stats.streamHeapMB = float(ms.heapMB);
         m_stats.streamUsedMB = float(ms.usedMB);
+        m_stats.streamDedicatedMB = float(ms.dedicatedMB);
         m_stats.stagingMB = float(ms.stagingMB);
         m_stats.copiesInFlight = uint32_t(m_copySignaled - std::min(m_copySignaled, copyCompleted()));
         m_stats.copyWaits = m_copyWaits;

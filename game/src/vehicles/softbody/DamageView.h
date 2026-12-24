@@ -24,6 +24,18 @@
 
 namespace sandbox::softbody {
 
+// Which piece each triangle of a car's mesh is drawn with: -1 the shell, else the part (CarStructure::parts).
+// The mesh is sorted by where each triangle sits (CarStructure::partOf), then piece by piece: each separate
+// bit of mesh (a trim strip, a hinge, a handle, a mirror, a badge, a panel cut from the skin) goes whole with
+// whatever holds most of it, so nothing stays half on the car and half on a panel that came off. (vvslov
+// 12-24: "a trim piece going over a door or a hinge", "the vehicles need to come apart cleaner".) A big
+// stretch of skin that runs past a panel's edges (a body built as one skin) is still cut triangle by triangle.
+struct PieceStats {
+    size_t bitsMadeWhole = 0, trianglesMoved = 0;
+};
+std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape, const redline::MeshData& mesh, bool glass,
+                                  PieceStats* stats = nullptr);
+
 class DamageView {
 public:
     DamageView(const std::vector<CarModelData>& models, const CrashSystem& crashes);
