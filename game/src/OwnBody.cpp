@@ -288,7 +288,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             out.weights.push_back(w);
             if (clothRig && (cloth || zip) && s.loose > 0.02f) {
                 const int core = redline::anim::coreBoneOf(w.bone[0]);
-                const bool torso = core == Pelvis || core == Spine || core == Chest;
+                const bool thigh = core == ThighL || core == ThighR;
+                const bool torso = core == Pelvis || core == Spine || core == Chest || (thigh && garment.find("bomber") != std::string::npos); // (a jacket's hem rides on his thighs, but it is still the jacket)
                 const int sector = torso ? (v.position.z < 0.0f ? 2 : v.position.x > 0.0f ? 0 : 1) : 0;
                 const int bone = torso ? int(Spine) : core;
                 auto g = std::find_if(guides.begin(), guides.end(),

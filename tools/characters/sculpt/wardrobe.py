@@ -347,6 +347,10 @@ def edges(C, BV, BN):
     for s in (1, -1):
         q = e[X[e, 0] * s > 0]; q = q[np.argsort(-X[q, 1])]; L, at = even_line(V[q], 38.0); g = np.exp(-0.5 * ((at[:, None] - at) / 25.0) ** 2); S = (g / g.sum(1, keepdims=True)) @ W[q]
         near = np.where(~slv & (X[:, 0] * s > 0) & (X[:, 2] > 0) & (np.abs(X[:, 0]) < 130))[0]; d, i = cKDTree(X[q]).query(X[near]); k = np.exp(-(d / 24) ** 2)[:, None]; V[near] += (L - V[q])[i] * k; W[near] += (S[i] - W[near]) * k
+    # the band sits on his hips: it goes with them (and a little with the thighs), or they would push out through it when he runs
+    m = np.where(~slv & (X[:, 1] < 1130))[0]; J, JW = C["jeans_v"].astype(float), C["jeans_w"].astype(float).copy()
+    d, i = cKDTree(J).query(V[m], k=160); g = np.exp(-((d - d[:, :1]) / 30.0) ** 2); g /= g.sum(1, keepdims=True)
+    low = (1 - smooth(X[m, 1], 985, 1130))[:, None]; W[m] += ((JW[i] * g[..., None]).sum(1) - W[m]) * 0.9 * low
     print("jacket edges moved %.1f mm at most" % np.linalg.norm(V - was, axis=1).max()); C["bomber_v"], C["bomber_w"] = V, W / W.sum(1, keepdims=True)
 
 
@@ -486,7 +490,7 @@ def settle(C, BV, BN):
 def swing(X, slv):
     """How freely the jacket hangs, 0..1."""
     ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]; side = smooth(np.abs(z) - 14, 0, 75)       # the fronts and the back swing apart: where they meet, at his sides, the cloth stays put or it would tear
-    return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.42 * side * smooth(1170 - y, 0, 190)))
+    return np.where(slv, 0, np.maximum(0.75 * smooth(110 - ax, 0, 90) * (z > 0) * smooth(1420 - y, 0, 300), 0.28 * side * smooth(1170 - y, 0, 190)))
 
 
 def belt(V, F, N, W, cut):

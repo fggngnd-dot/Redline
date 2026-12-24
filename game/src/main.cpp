@@ -7251,6 +7251,8 @@ int run(int argc, char** argv)
             {
                 const sandbox::Player& pl = sim.player();
                 sandbox::motion::GripPair g;
+                if (pl.jogging() > 0.5f)
+                    g = {redline::anim::Grip::Cup, redline::anim::Grip::Cup}; // a runner's hands, loosely closed
                 if (sim.combat().current() != sandbox::combat::WeaponId::Fists)
                     g = sandbox::motion::gripsForWeapon(int(sim.combat().current()));
                 else if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)

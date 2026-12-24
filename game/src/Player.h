@@ -147,6 +147,7 @@ public:
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones() const { return m_bones; }
     glm::vec3 feet() const;
     glm::vec3 velocity() const;
+    float jogging() const { return m_jogging; } // 0..1: running with empty hands (they close loosely)
     float yaw() const { return m_yaw; }
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
@@ -257,6 +258,7 @@ private:
     float m_nod = 0.0f;      // eased `sayStress`
     float m_say = 0.0f;      // 0..1: eased `saying`
     float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
+    float m_jogging = 0.0f;  // 0..1: running with empty hands
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out

@@ -921,6 +921,31 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                     pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.5f * loose * std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f), Y));
             }
         }
+        // Running with empty hands: the captured arms fold their hands together over the belly, palms down. His stay
+        // each on its own side, and the thumbs come up.
+        const bool empty = !weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0;
+        const float run = nowGrounded && empty && !busy && !body.frozen && motion::available() ? ramp(speed, 2.2f, 3.2f) * (1.0f - m_crouchBlend) * (1.0f - std::clamp(body.limp, 0.0f, 1.0f)) : 0.0f;
+        m_jogging += (run - m_jogging) * std::min(1.0f, dt * 6.0f);
+        if (m_jogging > 0.01f && empty) {
+            const float w = m_jogging * (1.0f - m_say);
+            const glm::vec3 Y(0.0f, 1.0f, 0.0f);
+            std::array<BoneTransform, BoneCount> now;
+            m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), now);
+            for (const bool left : {true, false}) {
+                const float s = left ? 1.0f : -1.0f;
+                const BoneTransform& f = now[left ? ForeArmL : ForeArmR];
+                const glm::vec3 hand = glm::inverse(now[Chest].rotation) * (f.position + f.rotation * glm::vec3(0.0f, -0.34f, 0.0f) - now[Chest].position);
+                const float close = 0.165f - s * hand.x, out = 0.5f * (close + std::sqrt(close * close + 0.0016f));
+                glm::quat& upper = pose.local[left ? UpperArmL : UpperArmR];
+                upper = glm::normalize(glm::angleAxis(s * w * std::min(out / 0.36f, 0.7f), Y) * upper);
+            }
+            m_rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), now);
+            for (const int b : {ForeArmL, ForeArmR}) {
+                const glm::vec3 want = glm::inverse(now[size_t(b)].rotation) * glm::normalize(glm::vec3(b == ForeArmL ? -0.45f : 0.45f, 1.0f, 0.2f));
+                if (want.x * want.x + want.z * want.z > 0.09f)
+                    pose.local[size_t(b)] = glm::normalize(pose.local[size_t(b)] * glm::angleAxis(0.75f * w * std::clamp(std::atan2(want.x, want.z), -1.9f, 1.9f), Y));
+            }
+        }
     }
     if (m_say > 0.01f) {
         // He faces who he's talking to: of the capture's turns and nods, a third is left.
