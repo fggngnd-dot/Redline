@@ -121,6 +121,10 @@ private:
         bool glow = false;
         bool bounce = false;
         float floor = -1e9f;
+        // >= 0: a puff of smoke, dust or mist, drawn as a soft see-through
+        // wisp (renderer smoke flag) in m_smokeMeshes[smoke]'s colour instead of
+        // a solid square (12-23 tower playtest: shotgun smoke as grey boxes).
+        int smoke = -1;
     };
     struct Decal {
         glm::vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
@@ -187,6 +191,15 @@ private:
     std::vector<Particle> m_particles;
     std::unique_ptr<redline::Mesh> m_particleMesh;
     redline::MeshData m_particleData;
+    // Soft puffs, one small sphere mesh per puff colour (made when first drawn).
+    struct SmokeColour {
+        glm::vec3 colour{0.5f};
+        std::unique_ptr<redline::Mesh> mesh;
+    };
+    std::vector<SmokeColour> m_smokeMeshes;
+    int smokeColour(const glm::vec3& colour);
+    float m_lastMuzzlePuff = -1.0f;
+    static constexpr size_t kMaxSmokePuffs = 160; // drawn per frame (each is a blended draw)
     std::deque<Decal> m_decals;
     std::unique_ptr<redline::Mesh> m_decalMesh;
     glm::vec3 m_decalAnchor{0.0f};
