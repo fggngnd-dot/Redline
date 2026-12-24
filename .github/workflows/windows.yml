@@ -203,6 +203,9 @@ jobs:
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
               $failed += $r.name
               Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
+              # A graphics-card crash: show its DRED report (last commands the GPU ran, the page it faulted on).
+              Get-ChildItem "crashes\gpu-crash-*.txt" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+                Select-Object -Last 1 | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -First 200 }
             }
           }
           Pop-Location
