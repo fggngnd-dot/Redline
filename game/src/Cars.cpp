@@ -339,6 +339,15 @@ vehicles::Capabilities carCapabilities(const CarDesign& d)
         d.livery == Livery::Mixer || d.livery == Livery::SchoolBus || armyLivery(d.livery) || d.livery == Livery::Coroner ||
         d.livery == Livery::Mail || d.livery == Livery::AnimalControl || d.livery == Livery::SnowPlow || d.livery == Livery::Sweeper)
         c &= ~(kTrunk | kTailgate);
+    // A quad, the trike or the side-by-side: no windows, hood, dome light, locks or trunk lid. The touring trike
+    // keeps its trunk, signals and cruise control; the quads and the side-by-side have none of those.
+    if (d.powersport) {
+        c &= ~(kWindows | kHood | kInteriorLight | kLocks | kTrunk | kTailgate);
+        if (d.frontTrack < 0.1f)
+            c |= kTrunk;
+        else
+            c &= ~(kSignals | kCruise);
+    }
     return c;
 }
 
