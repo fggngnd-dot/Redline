@@ -248,7 +248,8 @@ HumanoidPose lyingPose()
     p.local[ThighR] = rotZ(0.035f);
     p.local[FootL] = rotX(0.35f);
     p.local[FootR] = rotX(0.35f);
-    p.local[Head] = rotX(-0.1f);
+    // Head lifted forward a little, as on a pillow.
+    p.local[Head] = rotX(0.22f);
     return p;
 }
 

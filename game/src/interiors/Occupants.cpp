@@ -436,8 +436,8 @@ std::vector<Occupants::Duvet> Occupants::duvets() const
         // The sleepers face the foot of the bed: the duvet runs from their chests to there.
         const glm::vec3 f(std::sin(p.yaw), 0.0f, std::cos(p.yaw)), x(f.z, 0.0f, -f.x);
         const float len = p.bedSize.y;
-        // Pulled up to just under the arms: about 0.42 m above the hips.
-        const float chest = std::clamp(glm::dot(p.feet - p.bed, f) - 0.42f, -len * 0.5f + 0.3f, -len * 0.5f + 0.7f);
+        // Pulled up to just under the arms: about 0.38 m above the hips.
+        const float chest = std::clamp(glm::dot(p.feet - p.bed, f) - 0.38f, -len * 0.5f + 0.3f, -len * 0.5f + 0.7f);
         d.basis = glm::mat3(x * (p.bedSize.x - 0.06f), glm::vec3(0.0f, 1.0f, 0.0f), f * (len * 0.5f - chest));
         d.position = p.bed + f * chest + glm::vec3(0.0f, 0.005f, 0.0f);
         d.style = int(hashOf(uint64_t(p.id / 4u), 0xD07Eull) % uint64_t(kDuvetStyles));
@@ -482,7 +482,8 @@ redline::MeshData Occupants::duvetMesh(int style, int shape)
         struct K { float z, h, w; };
         // (A body lies about a quarter of a metre deep at the chest with the arms at its sides, the pelvis
         // 0.11 m over the mattress: the cover clears it and drapes off.)
-        static const K keys[] = {{0.0f, 0.32f, 0.36f}, {0.18f, 0.33f, 0.36f}, {0.42f, 0.3f, 0.34f}, {0.62f, 0.27f, 0.26f},
+        // (The top edge folds down over the shoulders, so the face on the pillow stays clear.)
+        static const K keys[] = {{0.0f, 0.17f, 0.3f}, {0.1f, 0.27f, 0.35f}, {0.24f, 0.31f, 0.36f}, {0.42f, 0.3f, 0.34f}, {0.62f, 0.27f, 0.26f},
                                  {0.9f, 0.24f, 0.23f}, {1.1f, 0.22f, 0.22f}, {1.36f, 0.38f, 0.26f}, {1.46f, 0.24f, 0.28f}, {1.5f, 0.0f, 0.3f}};
         if (zm <= keys[0].z)
             return glm::vec2(keys[0].h, keys[0].w);
@@ -510,15 +511,26 @@ redline::MeshData Occupants::duvetMesh(int style, int shape)
         }
         const float xm = u * W, edge = std::clamp((edgeX - std::abs(u)) * W / 0.12f, 0.0f, 1.0f);
         const float foot = std::clamp((1.0f - v) * L / 0.1f, 0.0f, 1.0f), head = std::clamp(v * L / 0.15f, 0.0f, 1.0f);
-        // Folds: long soft ridges running off the bodies to the sides, finer creases over the legs.
-        const float folds = 0.011f * std::sin(xm * 7.0f + zm * 4.0f + float(style)) + 0.008f * std::sin(-xm * 5.0f + zm * 9.0f + 1.7f) +
-                            0.005f * std::sin(xm * 15.0f + zm * 2.5f + 0.6f * float(style)) + 0.004f * std::sin(zm * 21.0f - xm * 3.0f);
+        // Folds: long soft ridges running off the bodies to the sides, finer creases over the legs,
+        // and sharp-crested wrinkles (a crease is a ridge, not a wave) where the cover lies slack.
+        const float sp = float(style) * 1.37f + float(shape) * 0.71f;
+        auto crease = [](float a) { const float c = 1.0f - std::abs(std::sin(a)); return c * c * c - 0.25f; };
+        float folds = 0.014f * std::sin(xm * 7.0f + zm * 4.0f + sp) + 0.009f * std::sin(-xm * 5.0f + zm * 9.0f + 1.7f) +
+                      0.005f * std::sin(xm * 15.0f + zm * 2.5f + 0.6f * sp) + 0.004f * std::sin(zm * 21.0f - xm * 3.0f);
+        const float slack = 1.0f - std::clamp(rise / 0.12f, 0.0f, 1.0f) * 0.6f;
+        folds += slack * (0.016f * crease(xm * 6.3f - zm * 3.1f + sp) + 0.011f * crease(xm * 3.7f + zm * 7.9f + 2.3f + sp) +
+                          0.007f * crease(xm * 13.0f + zm * 11.0f - sp));
+        // Bunching where the cover pulls over a body: short creases fanning off its flanks.
+        for (int b = 0; b < bodies; ++b) {
+            const float dx = (u - centres[b]) * W, t = std::abs(dx) / hw.y;
+            folds += 0.012f * std::exp(-std::pow(t - 1.05f, 2.0f) * 10.0f) * crease(zm * 17.0f + dx * 9.0f + sp) * std::min(1.0f, hw.x * 5.0f);
+        }
         return 0.04f + rise + folds * head * (0.4f + 0.6f * edge) * foot;
     };
     // Across: the top, rounding over the mattress's edge, hanging down the side.
     std::vector<float> us;
-    for (int i = 0; i <= 30; ++i)
-        us.push_back(-edgeX + 2.0f * edgeX * float(i) / 30.0f);
+    for (int i = 0; i <= 64; ++i)
+        us.push_back(-edgeX + 2.0f * edgeX * float(i) / 64.0f);
     const float hangX[] = {0.475f, 0.49f, 0.5f, 0.507f, 0.512f, 0.515f};
     const float hangY[] = {-0.01f, -0.04f, -0.08f, -0.13f, -0.19f, -0.25f};
     for (int i = 0; i < 6; ++i) {
@@ -527,8 +539,8 @@ redline::MeshData Occupants::duvetMesh(int style, int shape)
     }
     // Along: the turned-down top, the length of the bed, rounding over the foot.
     std::vector<float> vs;
-    for (int j = 0; j <= 36; ++j)
-        vs.push_back(0.97f * float(j) / 36.0f);
+    for (int j = 0; j <= 72; ++j)
+        vs.push_back(0.97f * float(j) / 72.0f);
     const float hangZ[] = {0.985f, 0.997f, 1.004f, 1.009f, 1.012f};
     const float hangZY[] = {-0.02f, -0.06f, -0.12f, -0.18f, -0.24f};
     for (float z : hangZ)
@@ -540,8 +552,8 @@ redline::MeshData Occupants::duvetMesh(int style, int shape)
             y += hangY[5 - i];
         else if (i >= nu - 6)
             y += hangY[i - (nu - 6)];
-        if (j > 36)
-            y += hangZY[j - 37];
+        if (j > 72)
+            y += hangZY[j - 73];
         return y;
     };
     auto P = [&](int i, int j) {

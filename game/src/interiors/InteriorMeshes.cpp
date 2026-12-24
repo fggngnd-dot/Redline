@@ -1106,9 +1106,24 @@ public:
             else box(l0, l1, hinge, hinge + th, y0 + 0.01f, y0 + d.height - 0.01f, leaf);
             // Knob.
             const float kn = into * (w - 0.07f);
-            const Finish brass{-1, {0.85f, 0.68f, 0.3f}, Material::Interior};
-            if (d.alongU) box(hinge - 0.03f, hinge + th + 0.03f, face + kn - 0.025f, face + kn + 0.025f, y0 + 0.93f, y0 + 0.98f, brass);
-            else box(face + kn - 0.025f, face + kn + 0.025f, hinge - 0.03f, hinge + th + 0.03f, y0 + 0.93f, y0 + 0.98f, brass);
+            // Knobs, one each face: a round rose on the leaf, a neck, a turned ball (aged brass).
+            if (!col) {
+                const glm::vec3 brass(0.62f, 0.49f, 0.29f);
+                const float ky = y0 + 0.955f;
+                auto at = [&](float t, float n) { return d.alongU ? P(t, n, ky) : P(n, t, ky); };
+                const glm::vec3 across = glm::normalize(at(hinge + 1.0f, face + kn) - at(hinge, face + kn));
+                const glm::vec3 sideA = glm::normalize(glm::cross(across, glm::vec3(0.0f, 1.0f, 0.0f))), sideB(0.0f, 1.0f, 0.0f);
+                for (float side : {-1.0f, 1.0f}) {
+                    const glm::vec3 o = at(side < 0.0f ? hinge : hinge + th, face + kn), out = across * side;
+                    static const float prof[][2] = {{0.0f, 0.0f},     {0.0f, 0.027f},   {0.004f, 0.028f}, {0.008f, 0.024f},
+                                                    {0.011f, 0.01f},  {0.03f, 0.008f},  {0.038f, 0.017f}, {0.046f, 0.025f},
+                                                    {0.056f, 0.027f}, {0.066f, 0.022f}, {0.072f, 0.012f}, {0.074f, 0.0f}};
+                    std::vector<redline::LoftRing> rings;
+                    for (const auto& r : prof)
+                        rings.push_back({o + out * r[0], r[1], r[1], brass});
+                    mb.loft(rings, sideA, sideB, 14, Material::Interior, false, false);
+                }
+            }
             break;
         }
         case DoorKind::Lift: {
