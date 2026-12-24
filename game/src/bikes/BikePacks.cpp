@@ -73,6 +73,8 @@ std::unique_ptr<BikePackInfo> readInfo(const std::string& slug)
             std::string n;
             s >> n;
             info->points[n] = v3(s);
+        } else if (what == "paint") {
+            info->paint = v3(s);
         } else if (what == "triangles") {
             for (int& t : info->triangles)
                 s >> t;

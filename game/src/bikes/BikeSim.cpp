@@ -3,6 +3,7 @@
 // the city's sidewalks. (Members of Simulation, kept here with the bike code.)
 
 #include "Simulation.h"
+#include "bikes/BikePacks.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "city/CitySchedule.h"
@@ -534,12 +535,23 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
                 const uint64_t bh = hashOf(h, bay);
                 if (bh % 10 < (corral || motos ? 3u : 4u))
                     continue;
-                if (motos) { // any road motorbike or dirt bike but the police's
-                    static const int kParked[] = {int(bikes::BikeModel::WaspaPrimadonna), int(bikes::BikeModel::RoninRWan), int(bikes::BikeModel::KaboomiZinja),
-                                                  int(bikes::BikeModel::BologneseMonstrosity), int(bikes::BikeModel::HogwashRoadBaron),
-                                                  int(bikes::BikeModel::BavariaRT), int(bikes::BikeModel::DirtsuCRUgh), int(bikes::BikeModel::KtnExcess),
-                                                  int(bikes::BikeModel::DirtsuGromish), int(bikes::BikeModel::ZerroVolt)};
-                    dock.bayModel[size_t(bay)] = kParked[(bh >> 12) % (sizeof kParked / sizeof kParked[0])];
+                if (motos) {
+                    // vvslov's motorbikes where their packs are here (the dirt bikes don't park on city streets),
+                    // else the drawn ones; never the police's.
+                    static const std::vector<int> kParked = [] {
+                        std::vector<int> v;
+                        const auto& cat = bikes::bikeCatalogue();
+                        for (int m = int(bikes::BikeModel::NightjarV4); m < int(bikes::BikeModel::Count); ++m)
+                            if (cat[size_t(m)].kind != bikes::BikeKind::DirtBike && bikes::bikeAvailable(cat[size_t(m)]))
+                                v.push_back(m);
+                        if (v.empty())
+                            v = {int(bikes::BikeModel::WaspaPrimadonna), int(bikes::BikeModel::RoninRWan), int(bikes::BikeModel::KaboomiZinja),
+                                 int(bikes::BikeModel::BologneseMonstrosity), int(bikes::BikeModel::HogwashRoadBaron),
+                                 int(bikes::BikeModel::BavariaRT), int(bikes::BikeModel::DirtsuCRUgh), int(bikes::BikeModel::KtnExcess),
+                                 int(bikes::BikeModel::DirtsuGromish), int(bikes::BikeModel::ZerroVolt)};
+                        return v;
+                    }();
+                    dock.bayModel[size_t(bay)] = kParked[size_t((bh >> 12) % kParked.size())];
                 } else if (corral) // the two fleets, about half each
                     dock.bayModel[size_t(bay)] = int(bh >> 12) % 2 == 0 ? int(bikes::BikeModel::BurdOne) : int(bikes::BikeModel::LameGen4);
                 else

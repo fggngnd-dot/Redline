@@ -18,6 +18,7 @@
 #include "bikes/BikeAudio.h"
 #include "bikes/BikeMeshes.h"
 #include "CarAudio.h"
+#include "bikes/BikePacks.h"
 #include "bikes/Bikes.h"
 
 #include <redline/Audio.h>
@@ -536,6 +537,52 @@ int main()
         check(displayName(bikeCatalogue()[size_t(BikeModel::BurdOne)]) == "Skip One" &&
                   displayName(bikeCatalogue()[size_t(BikeModel::DivvyUp)]) == "Lake Cycle",
               "riders call them by maker and model (\"Skip One\", \"Lake Cycle\")", 1.0);
+    }
+
+    // --- vvslov's Round 1 motorbikes: each one flat out against its real class's figures ---
+    {
+        std::printf("Round 1 motorbikes\n");
+        struct Want {
+            BikeModel m;
+            float t100Lo, t100Hi; // 0-100 km/h, s (0 = not checked)
+            float topLo, topHi;   // km/h
+        };
+        const Want wants[] = {
+            {BikeModel::NightjarV4, 2.8f, 3.8f, 262.0f, 272.0f},  {BikeModel::Nightjar900, 3.4f, 4.9f, 190.0f, 228.0f},
+            {BikeModel::PeregrineV4R, 2.7f, 3.6f, 288.0f, 300.0f}, {BikeModel::Rondine150, 0.0f, 0.0f, 86.0f, 106.0f},
+            {BikeModel::Arashi750, 4.5f, 6.6f, 175.0f, 200.0f},   {BikeModel::Arashi750Cafe, 4.4f, 6.4f, 180.0f, 207.0f},
+            {BikeModel::Arashi1000R, 2.8f, 3.8f, 285.0f, 300.0f}, {BikeModel::ArashiE, 2.9f, 4.1f, 195.0f, 201.0f},
+            {BikeModel::Tsubame1350, 2.7f, 3.8f, 285.0f, 300.0f}, {BikeModel::Reise750, 6.0f, 9.5f, 155.0f, 182.0f},
+            {BikeModel::Reise1300X, 3.0f, 4.3f, 210.0f, 235.0f},  {BikeModel::SM700, 3.6f, 5.3f, 180.0f, 210.0f},
+            {BikeModel::MX250, 4.0f, 8.0f, 105.0f, 140.0f},       {BikeModel::MX450, 3.8f, 6.5f, 130.0f, 182.0f},
+            {BikeModel::Drifter, 6.5f, 11.5f, 135.0f, 162.0f},    {BikeModel::Longhorn, 6.5f, 11.5f, 135.0f, 165.0f},
+            {BikeModel::Highwayman, 7.0f, 12.5f, 135.0f, 160.0f}, {BikeModel::HighwaymanST, 3.9f, 5.6f, 175.0f, 200.0f},
+            {BikeModel::Nightfall1250, 3.3f, 4.7f, 190.0f, 215.0f},
+        };
+        for (const Want& w : wants) {
+            const BikeDesign& d = bikeCatalogue()[size_t(w.m)];
+            const std::string n = displayName(d);
+            if (const BikePackInfo* p = bikePackInfo(d)) {
+                // The pack is here: the physics rides on the model's own sizes.
+                check(std::abs(d.wheelbase - p->wheelbase) < 0.002f && std::abs(d.frontRadius - p->wheelRadius[0]) < 0.002f &&
+                          std::abs(d.rearRadius - p->wheelRadius[1]) < 0.002f,
+                      n + ": rides on its model's wheelbase and wheels (m)", double(d.wheelbase));
+                check(d.saddle.y > 0.6f && d.saddle.y < 1.15f && d.grips.y > 0.75f && d.grips.y < 1.6f && d.barWidth > 0.5f && d.barWidth < 1.0f,
+                      n + ": seat and bars where the model has them (m)", double(d.saddle.y));
+            }
+            const FlatOut r = flatOut(int(w.m), 75.0f);
+            if (w.t100Hi > 0.0f)
+                check(r.t100 >= w.t100Lo && r.t100 <= w.t100Hi, n + ": 0-100 km/h flat out (s)", double(r.t100));
+            check(r.top >= w.topLo && r.top <= w.topHi, n + ": tops out where the real one does (km/h)", double(r.top));
+            check(!r.thrown, n + ": and the rider stays on", double(r.maxPitch * 57.3f));
+            // (a cruiser's tall top gears are overdrives: the air stops it a gear or two short of them)
+            if (d.gearRatios.size() > 1)
+                check(r.shifts >= int(d.gearRatios.size()) - (d.frame == FrameStyle::Cruiser ? 3 : 2), n + ": up through the gears", double(r.shifts));
+        }
+    }
+    if (std::getenv("BIKE_ROUND1")) { // (only the section above: tuning)
+        std::printf("%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);
+        return g_failures ? 1 : 0;
     }
 
     // --- Engines (F3): flat-out runs against each class's real figures ---

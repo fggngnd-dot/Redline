@@ -148,6 +148,11 @@ def convert(src, key, out_root, slug):
         lines.append(f"piece {name} {v3(np.asarray(m['pivot']) + [0, 0, shift])} {v3(m['axis'])} {lo:.4f} {hi:.4f}")
     for name, p in r.get("points", {}).items():
         lines.append(f"point {name} {v3(np.asarray(p) + [0, 0, shift])}")
+    for i in range(len(near.j["materials"])):
+        mt = near.material(i)
+        if mt["name"] == "paint":
+            lines.append("paint " + v3(car.srgb(mt["color"][:3])))  # the colour it was handed over in (sRGB)
+            break
     lines.append("triangles " + " ".join(str(tris[k]) for k in sorted(tris)))
     open(os.path.join(folder, slug + ".bike"), "w").write("\n".join(lines) + "\n")
     return tris

@@ -80,6 +80,7 @@
 #include "ChaseCamera.h"
 #include "bikes/BikeAudio.h"
 #include "bikes/BikeMeshes.h"
+#include "bikes/BikePackView.h"
 #include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
@@ -2825,6 +2826,7 @@ int run(int argc, char** argv, bool timeTravel)
         set.parts = std::move(bm);
         bikeMeshes.push_back(std::move(set));
     }
+    sandbox::bikes::BikePackView bikePacks; // vvslov's handed-over motorbikes, read as they come near
     std::unique_ptr<redline::Mesh> bikeDockBay, bikeDockKiosk, corralBay, corralEnd;
     {
         const sandbox::bikes::BikeDockMeshes dm = sandbox::bikes::bikeDockMeshes();
@@ -8642,6 +8644,24 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec3 paint = glm::pow(glm::max(sim.bikes().design(b).frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
                 const glm::vec4 params(glm::max(paint, glm::vec3(0.002f)), float(lamps));
                 const glm::mat3 r = glm::mat3_cast(rot);
+                if (!sim.bikes().design(b).pack.empty()) {
+                    // One of vvslov's models: every piece moved as on the real bike.
+                    sandbox::bikes::BikePackPose pose;
+                    pose.steer = b.wheels[0].steer;
+                    pose.wheelsKnown = true;
+                    for (int w = 0; w < 2; ++w) {
+                        pose.axle[w] = invNow * (b.wheels[size_t(w)].centre - b.current.position);
+                        pose.wheel[w] = invNow * b.wheels[size_t(w)].rotation;
+                    }
+                    pose.frontBrake = b.controls.brake;
+                    pose.rearBrake = std::max(b.controls.brake * 0.5f, b.controls.rearBrake);
+                    pose.clutch = 1.0f - b.clutch;
+                    pose.throttle = b.throttle;
+                    pose.gearLever = b.shifting > 0.0f ? 1.0f : 0.0f;
+                    pose.standDown = b.parked && !b.ridden;
+                    if (bikePacks.draw(instances, b.model, pos, rot, pose, params, std::sqrt(glm::dot(pos - viewPos, pos - viewPos))))
+                        continue;
+                }
                 auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::quat& local, const glm::vec3& at) {
                     if (mesh)
                         instances.push_back({mesh.get(), glm::mat3_cast(rot * local), pos + rot * at, params});
@@ -8706,6 +8726,12 @@ int run(int argc, char** argv, bool timeTravel)
                     const glm::vec3 paint = glm::pow(glm::max(d.frameColour, glm::vec3(0.0f)), glm::vec3(2.2f));
                     const glm::vec4 bp(glm::max(paint, glm::vec3(0.002f)), 0.0f);
                     const glm::vec3 at = dock.bayPosition(bay);
+                    if (!d.pack.empty()) {
+                        sandbox::bikes::BikePackPose pose;
+                        pose.standDown = true;
+                        if (bikePacks.draw(instances, model, at, q, pose, bp, std::sqrt(glm::dot(at - viewPos, at - viewPos))))
+                            continue;
+                    }
                     auto put = [&](const std::unique_ptr<redline::Mesh>& mesh, const glm::vec3& local) {
                         if (mesh)
                             instances.push_back({mesh.get(), r, at + q * local, bp});
@@ -8732,6 +8758,7 @@ int run(int argc, char** argv, bool timeTravel)
                 }
             }
         }
+        bikePacks.update(dt);
         drawLap("dl: bikes");
         // --- Cars ---
         const bool night = dayCycle ? lightNow.nightLights > 0.5f : timeOfDay >= int(TimeOfDay::Dusk);

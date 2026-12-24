@@ -264,6 +264,11 @@ add_library(RedlineGame STATIC
     src/bikes/MotoMeshes.cpp
     src/bikes/BikeMeshKit.h
     src/bikes/BikeMeshes.cpp
+    src/bikes/BikePacks.cpp
+    src/bikes/BikeRoster.cpp
+    src/bikes/BikePackView.cpp
+    src/bikes/BikePackView.h
+    src/bikes/BikePacks.h
     src/bikes/BikeMeshes.h
     src/bikes/BikeSim.cpp
     src/bikes/Bikes.cpp

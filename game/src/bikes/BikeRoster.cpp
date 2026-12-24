@@ -1,0 +1,988 @@
+// vvslov's Round 1 motorbikes (bikes-models-*.zip): nineteen two-wheelers from six makes, each drawn from its
+// pack (BikePacks.h) and ridden on the same physics, gearbox and sound as the drawn ones (Bikes.cpp, F3).
+//
+// The handoff's research (research/vehicles.md) names the real class each one was proportioned on; the engine,
+// gearbox, mass and brake figures below are that class's published ones (makers' sheets, motorcyclespecs.co.za,
+// cyclechaos.com), so each rides like what it's modelled on. Wheelbase, wheel sizes, rake, seat, bars and pegs
+// come from the model itself where its pack is there (fromPack), so the bike on the road is the one drawn.
+
+#include "bikes/BikePacks.h"
+#include "bikes/Bikes.h"
+
+#include <glm/geometric.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace sandbox::bikes {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+BikeDesign moto(const char* name, const char* maker, const char* year, const char* style, FrameStyle frame, BikeKind kind,
+                const char* pack)
+{
+    BikeDesign d;
+    d.name = name;
+    d.maker = maker;
+    d.year = year;
+    d.style = style;
+    d.frame = frame;
+    d.kind = kind;
+    d.pack = pack;
+    d.riderMass = 80.0f; // rider in boots, jacket and helmet
+    d.rolling = 0.016f;
+    d.damping = 0.5f;
+    d.gears = {1.0f};
+    d.crankTorqueMax = 0.0f;
+    d.cruisePower = d.sprintPower = 0.0f;
+    d.pillion = true;
+    return d;
+}
+
+float tyre(float rimInches, float widthMm, float aspect) { return 0.5f * rimInches * 0.0254f + widthMm * 0.001f * aspect; }
+// An old inch-sized tyre ("3.25-19"): section height about equal to its width.
+float inchTyre(float rimInches, float sectionInches) { return 0.5f * rimInches * 0.0254f + 0.92f * sectionInches * 0.0254f; }
+
+void front(BikeDesign& d, float rim, float radius, float width)
+{
+    d.frontRimInches = rim;
+    d.frontRadius = radius;
+    d.frontTyreWidth = width;
+}
+void rear(BikeDesign& d, float rim, float radius, float width)
+{
+    d.rearRimInches = rim;
+    d.rearRadius = radius;
+    d.tyreWidth = width;
+}
+
+// The model's own sizes: wheelbase, wheels, rake (from its steering axis), the seat, bars, pegs and paint.
+void fromPack(BikeDesign& d)
+{
+    const BikePackInfo* p = bikePackInfo(d);
+    if (!p)
+        return;
+    d.wheelbase = p->wheelbase;
+    d.frontRadius = p->wheelRadius[0];
+    d.rearRadius = p->wheelRadius[1];
+    d.frontTyreWidth = p->wheelWidth[0];
+    d.tyreWidth = p->wheelWidth[1];
+    if (const BikePackPiece* s = p->piece("steering")) {
+        const glm::vec3 a = glm::normalize(s->axis);
+        d.rakeDegrees = std::atan2(-a.z, a.y) * 180.0f / kPi;
+        d.maxSteerDegrees = std::max(std::abs(s->hi), std::abs(s->lo));
+    }
+    // The rider's hips sit a little above and behind the seat's top at its lowest point.
+    if (p->seat != glm::vec3(0.0f))
+        d.saddle = p->seat + glm::vec3(0.0f, 0.07f, -0.02f);
+    const BikePackPiece* l = p->piece("brake_lever");
+    const BikePackPiece* r = p->piece("clutch_lever");
+    const BikePackPiece* t = p->piece("throttle");
+    if (t && r) {
+        // The grips: the throttle's sleeve on the right, the clutch lever's perch on the left.
+        const glm::vec3 g = 0.5f * (t->pivot + glm::vec3(-t->pivot.x, t->pivot.y, t->pivot.z));
+        d.grips = g;
+        d.barWidth = 2.0f * std::abs(t->pivot.x) + 0.06f;
+    } else if (l && r) {
+        d.grips = 0.5f * (l->pivot + r->pivot) - glm::vec3(0.0f, 0.0f, 0.04f);
+        d.barWidth = std::abs(l->pivot.x - r->pivot.x) + 0.1f;
+    }
+    if (const BikePackPiece* f = p->piece("footpeg_L"))
+        d.pegs = {std::abs(f->pivot.x), f->pivot.y, f->pivot.z};
+    if (p->paint.x >= 0.0f)
+        d.frameColour = p->paint;
+}
+
+} // namespace
+
+void addRoundOneBikes(std::vector<BikeDesign>& c)
+{
+    // -- Montresca: the Italian make (V4s and the air-cooled twins before them; the scooter of 1961). --
+    {
+        // Nightjar V4: the V4 streetfighter (class: 1,103 cc 90 degree V4, 153 kW at 12,750, 123 Nm at 11,500,
+        // 199 kg wet, 1,496 mm, 24.5 deg / 99 mm, 120/70 and 200/60-17, 330/245 mm discs, 15/42 on 520 chain).
+        BikeDesign d = moto("Nightjar V4", "Montresca", "2026", "V4 streetfighter", FrameStyle::Naked, BikeKind::Motorbike,
+                            "montresca-nightjar-v4");
+        d.engine = EngineLayout::VTwin; // (a V4 on the twin-pulse firing order: it sounds like its twin)
+        d.cylinders = 4;
+        d.displacement = 1103.0f;
+        d.mass = 199.0f;
+        d.wheelbase = 1.496f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 200.0f, 0.6f), 0.200f);
+        d.rakeDegrees = 24.5f;
+        d.trail = 0.099f;
+        d.comHeight = 0.72f;
+        d.comForward = 0.02f;
+        d.bikeComHeight = 0.57f;
+        d.frontTravel = 0.12f;
+        d.rearTravel = 0.13f;
+        d.maxSteerDegrees = 28.0f;
+        d.maxLeanDegrees = 55.0f;
+        d.frontBrakeTorque = 1150.0f;
+        d.rearBrakeTorque = 300.0f;
+        d.tyreGrip = 1.3f;
+        d.dragArea = 0.58f; // bolt upright behind a wide bar
+        d.torqueCurve = {{1300, 50.0f}, {3000, 78.0f}, {5000, 95.0f}, {7000, 106.0f}, {9000, 116.0f}, {10500, 121.0f},
+                         {11500, 123.0f}, {12750, 115.0f}, {13500, 104.0f}, {14200, 90.0f}};
+        d.idleRpm = 1300.0f;
+        d.redlineRpm = 14000.0f;
+        d.limiterRpm = 14500.0f;
+        d.gearRatios = {38.0f / 14.0f, 36.0f / 17.0f, 33.0f / 19.0f, 32.0f / 21.0f, 30.0f / 22.0f, 30.0f / 24.0f};
+        d.primaryRatio = 80.0f / 45.0f;
+        d.finalRatio = 42.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 7500.0f;
+        d.engineBraking = 24.0f;
+        d.shiftTime = 0.06f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.speedLimiter = 270.0f / 3.6f;
+        d.saddle = {0.0f, 0.92f, -0.16f};
+        d.grips = {0.0f, 1.03f, 0.38f};
+        d.barWidth = 0.80f;
+        d.pegs = {0.17f, 0.40f, -0.24f};
+        d.frameColour = {0.72f, 0.06f, 0.05f};
+        c.push_back(d);
+    }
+    {
+        // Nightjar 900: the 1994 naked twin (class: 904 cc air- and oil-cooled 90 degree L-twin, two valves, 54 kW
+        // at 7,000, 79 Nm at 6,000, 205 kg wet, 1,430 mm, 120/70 and 170/60-17, 320/220 mm, six speeds, 15/39 on 520).
+        BikeDesign d = moto("Nightjar 900", "Montresca", "1994", "naked twin", FrameStyle::Naked, BikeKind::Motorbike,
+                            "montresca-nightjar-900");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 2;
+        d.displacement = 904.0f;
+        d.mass = 205.0f;
+        d.wheelbase = 1.430f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 170.0f, 0.6f), 0.170f);
+        d.rakeDegrees = 23.0f;
+        d.trail = 0.104f;
+        d.comHeight = 0.73f;
+        d.comForward = 0.0f;
+        d.bikeComHeight = 0.55f;
+        d.frontTravel = 0.12f;
+        d.rearTravel = 0.14f;
+        d.maxSteerDegrees = 30.0f;
+        d.maxLeanDegrees = 50.0f;
+        d.frontBrakeTorque = 850.0f; // twin 320 mm discs, four-pot calipers of the day
+        d.rearBrakeTorque = 260.0f;
+        d.tyreGrip = 1.15f;
+        d.dragArea = 0.58f;
+        d.torqueCurve = {{1100, 48.0f}, {2000, 60.0f}, {3000, 68.0f}, {4000, 74.0f}, {5000, 77.0f}, {6000, 79.0f},
+                         {7000, 74.0f}, {8000, 64.0f}, {8800, 52.0f}};
+        d.idleRpm = 1100.0f;
+        d.redlineRpm = 8500.0f;
+        d.limiterRpm = 9000.0f;
+        d.gearRatios = {37.0f / 15.0f, 30.0f / 17.0f, 27.0f / 20.0f, 24.0f / 22.0f, 23.0f / 24.0f, 24.0f / 28.0f};
+        d.primaryRatio = 2.0f;
+        d.finalRatio = 39.0f / 15.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 4500.0f;
+        d.engineBraking = 30.0f; // two big pistons, no slipper clutch
+        d.shiftTime = 0.25f;
+        d.saddle = {0.0f, 0.86f, -0.14f};
+        d.grips = {0.0f, 1.02f, 0.36f};
+        d.barWidth = 0.72f;
+        d.pegs = {0.17f, 0.37f, -0.20f};
+        d.frameColour = {0.7f, 0.07f, 0.05f};
+        c.push_back(d);
+    }
+    {
+        // Peregrine V4 R: the V4 superbike (class: 998 cc 90 degree V4 revving to 16,500, 160 kW at 15,500, 112 Nm at
+        // 11,500, 193 kg wet, 1,471 mm, 24.5 deg / 100 mm, 120/70 and 200/60-17, 330/245 mm, 16/43 on 520).
+        BikeDesign d = moto("Peregrine V4 R", "Montresca", "2026", "V4 superbike", FrameStyle::Supersport, BikeKind::Motorbike,
+                            "montresca-peregrine-v4-r");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 4;
+        d.displacement = 998.0f;
+        d.mass = 193.0f;
+        d.wheelbase = 1.471f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 200.0f, 0.6f), 0.200f);
+        d.rakeDegrees = 24.5f;
+        d.trail = 0.100f;
+        d.comHeight = 0.70f;
+        d.comForward = 0.04f;
+        d.bikeComHeight = 0.57f;
+        d.frontTravel = 0.12f;
+        d.rearTravel = 0.13f;
+        d.maxSteerDegrees = 24.0f;
+        d.maxLeanDegrees = 58.0f;
+        d.frontBrakeTorque = 1200.0f;
+        d.rearBrakeTorque = 300.0f;
+        d.tyreGrip = 1.35f; // slicks-in-all-but-name road tyres
+        d.dragArea = 0.40f; // sat up behind the screen; tucked (Shift) ~0.28
+        d.torqueCurve = {{1300, 38.0f}, {3000, 58.0f}, {5000, 78.0f}, {7000, 92.0f}, {9000, 104.0f}, {11500, 112.0f},
+                         {13000, 110.0f}, {15500, 98.6f}, {16200, 88.0f}, {16700, 72.0f}};
+        d.idleRpm = 1300.0f;
+        d.redlineRpm = 16000.0f;
+        d.limiterRpm = 16500.0f;
+        d.gearRatios = {38.0f / 14.0f, 36.0f / 17.0f, 33.0f / 19.0f, 32.0f / 21.0f, 30.0f / 22.0f, 30.0f / 24.0f};
+        d.primaryRatio = 80.0f / 45.0f;
+        d.finalRatio = 43.0f / 16.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 9500.0f;
+        d.engineBraking = 20.0f; // slipper clutch and engine-brake control
+        d.shiftTime = 0.05f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.speedLimiter = 299.0f / 3.6f;
+        d.saddle = {0.0f, 0.93f, -0.16f};
+        d.grips = {0.0f, 0.88f, 0.45f};
+        d.barWidth = 0.58f;
+        d.pegs = {0.20f, 0.38f, -0.25f};
+        d.frameColour = {0.75f, 0.04f, 0.04f};
+        c.push_back(d);
+    }
+    {
+        // Rondine 150: the 1961 pressed-steel scooter (class: 145.5 cc two-stroke single, 6.2 kW at 7,500, 9.8 Nm,
+        // 4 speeds on the left grip, 3.50-10 tyres, drums, 1,180 mm, ~104 kg wet, 100 km/h flat out).
+        BikeDesign d = moto("Rondine 150", "Montresca", "1961", "scooter", FrameStyle::StepThrough, BikeKind::Moped,
+                            "montresca-rondine-150");
+        d.engine = EngineLayout::TwoStroke;
+        d.cylinders = 1;
+        d.displacement = 145.5f;
+        d.mass = 104.0f;
+        d.wheelbase = 1.180f;
+        front(d, 10.0f, inchTyre(10.0f, 3.5f), 0.089f);
+        rear(d, 10.0f, inchTyre(10.0f, 3.5f), 0.089f);
+        d.rakeDegrees = 30.0f;
+        d.trail = 0.075f;
+        d.comHeight = 0.72f;
+        d.comForward = -0.18f; // the engine hangs off the right of the rear wheel
+        d.bikeComHeight = 0.36f;
+        d.frontTravel = 0.07f;
+        d.rearTravel = 0.07f;
+        d.maxSteerDegrees = 36.0f;
+        d.maxLeanDegrees = 38.0f; // the floorboards and the engine case touch down first
+        d.frontBrakeTorque = 190.0f; // 150 mm drums
+        d.rearBrakeTorque = 170.0f;
+        d.tyreGrip = 0.9f;
+        d.dragArea = 0.62f;
+        d.torqueCurve = {{1400, 4.5f}, {2500, 6.5f}, {4000, 8.6f}, {5500, 9.6f}, {6200, 9.8f}, {7000, 9.0f}, {7500, 7.9f},
+                         {8200, 5.5f}};
+        d.idleRpm = 1400.0f;
+        d.redlineRpm = 7800.0f;
+        d.limiterRpm = 8400.0f; // (no limiter then: it stops pulling)
+        d.gearRatios = {2.9f, 1.83f, 1.27f, 0.97f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 6.3f; // the engine drives the wheel through its own gears: no chain
+        d.driveEfficiency = 0.88f;
+        d.launchRpm = 4000.0f;
+        d.engineBraking = 1.5f;
+        d.shiftTime = 0.45f; // twist the left grip
+        d.saddle = {0.0f, 0.86f, -0.20f};
+        d.grips = {0.0f, 1.02f, 0.40f};
+        d.barWidth = 0.66f;
+        d.pegs = {0.12f, 0.20f, 0.12f}; // feet flat on the floorboard
+        d.stand = 1;                    // a centre stand
+        d.frameColour = {0.62f, 0.78f, 0.74f};
+        c.push_back(d);
+    }
+    // -- Kazehara: the Japanese make (inline fours from 1972 on, the hyperbike, the electric). --
+    {
+        // Arashi 750: the 1972 four (class: 736 cc air-cooled SOHC inline four, 50 kW at 8,000, 60 Nm at 7,000,
+        // 235 kg wet, 1,453 mm, 27 deg / 95 mm, 3.25-19 and 4.00-18, one 296 mm disc and a 179 mm drum, 5 speeds).
+        BikeDesign d = moto("Arashi 750", "Kazehara", "1972", "air-cooled four", FrameStyle::Naked, BikeKind::Motorbike,
+                            "kazehara-arashi-750");
+        d.engine = EngineLayout::InlineFour;
+        d.cylinders = 4;
+        d.displacement = 736.0f;
+        d.mass = 235.0f;
+        d.wheelbase = 1.453f;
+        front(d, 19.0f, inchTyre(19.0f, 3.25f), 0.083f);
+        rear(d, 18.0f, inchTyre(18.0f, 4.0f), 0.102f);
+        d.rakeDegrees = 27.0f;
+        d.trail = 0.095f;
+        d.comHeight = 0.78f;
+        d.comForward = -0.02f;
+        d.bikeComHeight = 0.60f;
+        d.frontTravel = 0.14f;
+        d.rearTravel = 0.08f;
+        d.maxSteerDegrees = 38.0f;
+        d.maxLeanDegrees = 42.0f; // the centre stand and the pipes scrape
+        d.frontBrakeTorque = 520.0f;
+        d.rearBrakeTorque = 260.0f;
+        d.tyreGrip = 0.95f;
+        d.dragArea = 0.62f;
+        d.torqueCurve = {{950, 34.0f}, {2000, 44.0f}, {3000, 50.0f}, {4500, 55.0f}, {6000, 59.0f}, {7000, 60.0f},
+                         {8000, 58.0f}, {8800, 52.0f}, {9300, 45.0f}};
+        d.idleRpm = 950.0f;
+        d.redlineRpm = 8500.0f;
+        d.limiterRpm = 9300.0f;
+        d.gearRatios = {2.5f, 1.708f, 1.333f, 1.097f, 0.939f};
+        d.primaryRatio = 1.985f;
+        d.finalRatio = 48.0f / 18.0f;
+        d.driveEfficiency = 0.91f;
+        d.launchRpm = 3500.0f;
+        d.engineBraking = 20.0f;
+        d.shiftTime = 0.3f;
+        d.saddle = {0.0f, 0.88f, -0.18f};
+        d.grips = {0.0f, 1.08f, 0.36f};
+        d.barWidth = 0.78f;
+        d.pegs = {0.18f, 0.33f, -0.10f};
+        d.stand = 1;
+        d.frameColour = {0.55f, 0.08f, 0.06f};
+        c.push_back(d);
+    }
+    {
+        // Arashi 750 Cafe: the 1976 factory cafe racer on the same four (twin discs, clip-ons, rearsets, 4-into-1:
+        // a few more kW at the top, ~225 kg).
+        BikeDesign d = moto("Arashi 750 Cafe", "Kazehara", "1976", "cafe racer", FrameStyle::Naked, BikeKind::Motorbike,
+                            "kazehara-arashi-750-cafe");
+        d.engine = EngineLayout::InlineFour;
+        d.cylinders = 4;
+        d.displacement = 736.0f;
+        d.mass = 225.0f;
+        d.wheelbase = 1.453f;
+        front(d, 19.0f, inchTyre(19.0f, 3.25f), 0.083f);
+        rear(d, 18.0f, inchTyre(18.0f, 4.0f), 0.102f);
+        d.rakeDegrees = 27.0f;
+        d.trail = 0.095f;
+        d.comHeight = 0.74f;
+        d.comForward = 0.03f;
+        d.bikeComHeight = 0.58f;
+        d.frontTravel = 0.14f;
+        d.rearTravel = 0.08f;
+        d.maxSteerDegrees = 30.0f; // clip-ons hit the tank
+        d.maxLeanDegrees = 45.0f;
+        d.frontBrakeTorque = 780.0f; // twin 296 mm discs
+        d.rearBrakeTorque = 260.0f;
+        d.tyreGrip = 1.0f;
+        d.dragArea = 0.50f;
+        d.torqueCurve = {{950, 33.0f}, {2000, 42.0f}, {3000, 49.0f}, {4500, 55.0f}, {6000, 60.0f}, {7000, 61.5f},
+                         {8000, 61.0f}, {8800, 56.0f}, {9400, 48.0f}};
+        d.idleRpm = 950.0f;
+        d.redlineRpm = 8800.0f;
+        d.limiterRpm = 9500.0f;
+        d.gearRatios = {2.5f, 1.708f, 1.333f, 1.097f, 0.939f};
+        d.primaryRatio = 1.985f;
+        d.finalRatio = 48.0f / 18.0f;
+        d.driveEfficiency = 0.91f;
+        d.launchRpm = 3800.0f;
+        d.engineBraking = 20.0f;
+        d.shiftTime = 0.3f;
+        d.saddle = {0.0f, 0.86f, -0.16f};
+        d.grips = {0.0f, 0.88f, 0.40f};
+        d.barWidth = 0.62f;
+        d.pegs = {0.17f, 0.38f, -0.22f};
+        d.pillion = false; // a single seat with a hump
+        d.stand = 1;
+        d.frameColour = {0.82f, 0.62f, 0.12f};
+        c.push_back(d);
+    }
+    {
+        // Arashi 1000R: the inline-four superbike (class: 999 cc, 149 kW at 13,200, 117.6 Nm at 10,800, 203 kg wet,
+        // 1,420 mm, 23.2 deg / 95 mm, 120/70 and 190/55-17, 320/220 mm, 17/45 on 525).
+        BikeDesign d = moto("Arashi 1000R", "Kazehara", "2026", "superbike", FrameStyle::Supersport, BikeKind::Motorbike,
+                            "kazehara-arashi-1000r");
+        d.engine = EngineLayout::InlineFour;
+        d.cylinders = 4;
+        d.displacement = 999.0f;
+        d.mass = 203.0f;
+        d.wheelbase = 1.420f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 190.0f, 0.55f), 0.190f);
+        d.rakeDegrees = 23.2f;
+        d.trail = 0.095f;
+        d.comHeight = 0.70f;
+        d.comForward = 0.03f;
+        d.bikeComHeight = 0.57f;
+        d.frontTravel = 0.12f;
+        d.rearTravel = 0.13f;
+        d.maxSteerDegrees = 25.0f;
+        d.maxLeanDegrees = 56.0f;
+        d.frontBrakeTorque = 1100.0f;
+        d.rearBrakeTorque = 300.0f;
+        d.tyreGrip = 1.3f;
+        d.dragArea = 0.42f;
+        d.torqueCurve = {{1300, 40.0f}, {3000, 60.0f}, {5000, 78.0f}, {7000, 92.0f}, {9000, 108.0f}, {10800, 117.6f},
+                         {12000, 113.0f}, {13200, 108.0f}, {13800, 98.0f}, {14200, 84.0f}};
+        d.idleRpm = 1300.0f;
+        d.redlineRpm = 13500.0f;
+        d.limiterRpm = 14000.0f;
+        d.gearRatios = {2.562f, 2.052f, 1.714f, 1.5f, 1.36f, 1.269f};
+        d.primaryRatio = 1.652f;
+        d.finalRatio = 45.0f / 17.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 9000.0f;
+        d.engineBraking = 22.0f;
+        d.shiftTime = 0.06f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.speedLimiter = 299.0f / 3.6f;
+        d.saddle = {0.0f, 0.91f, -0.15f};
+        d.grips = {0.0f, 0.86f, 0.42f};
+        d.barWidth = 0.64f;
+        d.pegs = {0.18f, 0.41f, -0.26f};
+        d.frameColour = {0.08f, 0.22f, 0.62f};
+        c.push_back(d);
+    }
+    {
+        // Arashi E: the electric naked (class: 82 kW peak, 190 Nm from standstill, 17.3 kWh in the frame, 220 kg,
+        // one belt ratio, 200 km/h, regen on a shut throttle).
+        BikeDesign d = moto("Arashi E", "Kazehara", "2027", "electric naked", FrameStyle::ElectricNaked, BikeKind::Motorbike,
+                            "kazehara-arashi-e");
+        d.engine = EngineLayout::Electric;
+        d.mass = 220.0f;
+        d.wheelbase = 1.450f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 180.0f, 0.55f), 0.180f);
+        d.rakeDegrees = 24.5f;
+        d.trail = 0.094f;
+        d.comHeight = 0.71f;
+        d.comForward = 0.0f;
+        d.bikeComHeight = 0.55f;
+        d.frontTravel = 0.12f;
+        d.rearTravel = 0.14f;
+        d.maxSteerDegrees = 31.0f;
+        d.maxLeanDegrees = 52.0f;
+        d.frontBrakeTorque = 980.0f;
+        d.rearBrakeTorque = 300.0f;
+        d.tyreGrip = 1.25f;
+        d.dragArea = 0.55f;
+        d.torqueCurve = {{0, 190.0f}, {4100, 190.0f}, {5000, 156.6f}, {6000, 130.5f}, {7000, 111.9f}, {7600, 103.0f}, {7900, 60.0f}};
+        d.idleRpm = 0.0f;
+        d.redlineRpm = 7600.0f;
+        d.limiterRpm = 7800.0f;
+        d.gearRatios = {1.0f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 90.0f / 20.0f;
+        d.driveEfficiency = 0.93f;
+        d.engineBraking = 40.0f; // regen
+        d.abs = true;
+        d.wheelieControl = true;
+        d.beltDrive = true;
+        d.batteryWh = 17300.0f;
+        d.speedLimiter = 200.0f / 3.6f;
+        d.saddle = {0.0f, 0.86f, -0.15f};
+        d.grips = {0.0f, 1.02f, 0.36f};
+        d.barWidth = 0.76f;
+        d.pegs = {0.16f, 0.37f, -0.18f};
+        d.frameColour = {0.9f, 0.9f, 0.92f};
+        c.push_back(d);
+    }
+    {
+        // Tsubame 1350: the hyperbike (class: 1,340 cc inline four, 140 kW at 9,700, 150 Nm at 7,000, 264 kg wet,
+        // 1,480 mm, 23 deg / 90 mm, 120/70 and 190/50-17, 320/260 mm, 299 km/h limited).
+        BikeDesign d = moto("Tsubame 1350", "Kazehara", "2022", "hyperbike", FrameStyle::Supersport, BikeKind::Motorbike,
+                            "kazehara-tsubame-1350");
+        d.engine = EngineLayout::InlineFour;
+        d.cylinders = 4;
+        d.displacement = 1340.0f;
+        d.mass = 264.0f;
+        d.wheelbase = 1.480f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 190.0f, 0.5f), 0.190f);
+        d.rakeDegrees = 23.0f;
+        d.trail = 0.090f;
+        d.comHeight = 0.69f;
+        d.comForward = 0.02f;
+        d.bikeComHeight = 0.55f;
+        d.frontTravel = 0.12f;
+        d.rearTravel = 0.12f;
+        d.maxSteerDegrees = 27.0f;
+        d.maxLeanDegrees = 52.0f;
+        d.frontBrakeTorque = 1150.0f;
+        d.rearBrakeTorque = 330.0f;
+        d.tyreGrip = 1.25f;
+        d.dragArea = 0.38f; // the slipperiest shape on the road
+        d.torqueCurve = {{1100, 70.0f}, {2000, 90.0f}, {3000, 108.0f}, {4000, 120.0f}, {5000, 133.0f}, {6000, 144.0f},
+                         {7000, 150.0f}, {8000, 146.0f}, {9700, 137.8f}, {10500, 120.0f}, {11000, 100.0f}};
+        d.idleRpm = 1100.0f;
+        d.redlineRpm = 10500.0f;
+        d.limiterRpm = 11000.0f;
+        d.gearRatios = {2.615f, 1.937f, 1.526f, 1.285f, 1.136f, 1.043f};
+        d.primaryRatio = 1.596f;
+        d.finalRatio = 40.0f / 17.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 4500.0f;
+        d.engineBraking = 26.0f;
+        d.shiftTime = 0.07f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.speedLimiter = 299.0f / 3.6f;
+        d.saddle = {0.0f, 0.86f, -0.18f};
+        d.grips = {0.0f, 0.92f, 0.42f};
+        d.barWidth = 0.66f;
+        d.pegs = {0.18f, 0.38f, -0.24f};
+        d.frameColour = {0.12f, 0.13f, 0.15f};
+        c.push_back(d);
+    }
+    // -- Hartwin: the German make (flat twins, shaft drive). --
+    {
+        // Reise 750: the 1973 boxer tourer (class: 745 cc air-cooled flat twin, 37 kW at 6,200, 54 Nm at 5,000,
+        // 210 kg wet, 1,435 mm, 62 deg head angle / 85 mm, 3.25-19 and 4.00-18, 200 mm drums, 4 speeds, shaft).
+        BikeDesign d = moto("Reise 750", "Hartwin", "1973", "boxer tourer", FrameStyle::Naked, BikeKind::Motorbike,
+                            "hartwin-reise-750");
+        d.engine = EngineLayout::Boxer;
+        d.cylinders = 2;
+        d.displacement = 745.0f;
+        d.mass = 210.0f;
+        d.wheelbase = 1.435f;
+        front(d, 19.0f, inchTyre(19.0f, 3.25f), 0.083f);
+        rear(d, 18.0f, inchTyre(18.0f, 4.0f), 0.102f);
+        d.rakeDegrees = 28.0f;
+        d.trail = 0.085f;
+        d.comHeight = 0.72f; // the cylinders sit low
+        d.comForward = -0.02f;
+        d.bikeComHeight = 0.52f;
+        d.frontTravel = 0.21f;
+        d.rearTravel = 0.125f;
+        d.maxSteerDegrees = 40.0f;
+        d.maxLeanDegrees = 40.0f; // the cylinder heads
+        d.frontBrakeTorque = 380.0f;
+        d.rearBrakeTorque = 240.0f;
+        d.tyreGrip = 0.95f;
+        d.dragArea = 0.62f;
+        d.torqueCurve = {{900, 36.0f}, {2000, 45.0f}, {3000, 50.0f}, {4000, 53.0f}, {5000, 54.0f}, {6000, 52.0f},
+                         {6800, 46.0f}, {7300, 38.0f}};
+        d.idleRpm = 900.0f;
+        d.redlineRpm = 7000.0f;
+        d.limiterRpm = 7600.0f;
+        d.gearRatios = {3.896f, 2.578f, 1.875f, 1.5f};
+        d.primaryRatio = 1.0f;
+        d.finalRatio = 3.36f;
+        d.driveEfficiency = 0.89f;
+        d.shaftDrive = true;
+        d.launchRpm = 3000.0f;
+        d.engineBraking = 18.0f;
+        d.shiftTime = 0.4f; // a slow, clunky box
+        d.saddle = {0.0f, 0.88f, -0.18f};
+        d.grips = {0.0f, 1.08f, 0.36f};
+        d.barWidth = 0.78f;
+        d.pegs = {0.20f, 0.33f, -0.08f};
+        d.stand = 1;
+        d.frameColour = {0.08f, 0.08f, 0.09f};
+        c.push_back(d);
+    }
+    {
+        // Reise 1300 X: the adventure boxer (class: 1,300 cc flat twin, 107 kW at 7,750, 149 Nm at 6,500, 237 kg wet,
+        // 1,519 mm, 63.8 deg / 112 mm, 120/70-19 and 170/60-17, 310/285 mm, wishbone fork, shaft drive).
+        BikeDesign d = moto("Reise 1300 X", "Hartwin", "2026", "adventure boxer", FrameStyle::Tourer, BikeKind::Motorbike,
+                            "hartwin-reise-1300-x");
+        d.engine = EngineLayout::Boxer;
+        d.cylinders = 2;
+        d.displacement = 1300.0f;
+        d.mass = 237.0f;
+        d.wheelbase = 1.519f;
+        front(d, 19.0f, tyre(19.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 170.0f, 0.6f), 0.170f);
+        d.rakeDegrees = 26.2f;
+        d.trail = 0.112f;
+        d.comHeight = 0.78f;
+        d.comForward = -0.01f;
+        d.bikeComHeight = 0.58f;
+        d.frontTravel = 0.19f;
+        d.rearTravel = 0.20f;
+        d.maxSteerDegrees = 38.0f;
+        d.maxLeanDegrees = 48.0f;
+        d.frontBrakeTorque = 1000.0f;
+        d.rearBrakeTorque = 360.0f;
+        d.tyreGrip = 1.1f;
+        d.dragArea = 0.70f;
+        d.torqueCurve = {{1000, 90.0f}, {2000, 112.0f}, {3000, 128.0f}, {4000, 136.0f}, {5000, 142.0f}, {6500, 149.0f},
+                         {7750, 136.0f}, {8700, 115.0f}, {9200, 95.0f}};
+        d.idleRpm = 1000.0f;
+        d.redlineRpm = 9000.0f;
+        d.limiterRpm = 9300.0f;
+        d.gearRatios = {2.438f, 1.714f, 1.296f, 1.059f, 0.906f, 0.794f};
+        d.primaryRatio = 1.65f;
+        d.finalRatio = 2.91f;
+        d.driveEfficiency = 0.9f;
+        d.shaftDrive = true;
+        d.launchRpm = 3500.0f;
+        d.engineBraking = 32.0f;
+        d.shiftTime = 0.08f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.saddle = {0.0f, 0.93f, -0.20f};
+        d.grips = {0.0f, 1.16f, 0.30f};
+        d.barWidth = 0.92f;
+        d.pegs = {0.20f, 0.42f, -0.14f};
+        d.frameColour = {0.85f, 0.86f, 0.88f};
+        c.push_back(d);
+    }
+    // -- Stelvar: the Austrian make (dirt and supermoto singles). --
+    {
+        // SM 700: the road supermoto (class: 690 cc single, 55 kW at 8,000, 73.5 Nm at 6,500, 160 kg wet, 1,475 mm,
+        // 63.6 deg / 108 mm, 17 in wheels, 320/240 mm, 250 mm travel, a quickshifter and cornering ABS).
+        BikeDesign d = moto("SM 700", "Stelvar", "2025", "supermoto", FrameStyle::Enduro, BikeKind::Motorbike, "stelvar-sm-700");
+        d.engine = EngineLayout::Single;
+        d.cylinders = 1;
+        d.displacement = 690.0f;
+        d.mass = 160.0f;
+        d.wheelbase = 1.475f;
+        front(d, 17.0f, tyre(17.0f, 120.0f, 0.7f), 0.120f);
+        rear(d, 17.0f, tyre(17.0f, 160.0f, 0.6f), 0.160f);
+        d.rakeDegrees = 26.4f;
+        d.trail = 0.108f;
+        d.comHeight = 0.80f;
+        d.comForward = -0.02f;
+        d.bikeComHeight = 0.60f;
+        d.frontTravel = 0.215f;
+        d.rearTravel = 0.24f;
+        d.maxSteerDegrees = 38.0f;
+        d.maxLeanDegrees = 52.0f;
+        d.frontBrakeTorque = 880.0f;
+        d.rearBrakeTorque = 330.0f;
+        d.tyreGrip = 1.2f;
+        d.dragArea = 0.62f;
+        d.torqueCurve = {{1600, 45.0f}, {3000, 58.0f}, {4500, 67.0f}, {6500, 73.5f}, {7500, 70.0f}, {8000, 67.0f},
+                         {8800, 56.0f}, {9200, 45.0f}};
+        d.idleRpm = 1600.0f;
+        d.redlineRpm = 8800.0f;
+        d.limiterRpm = 9200.0f;
+        d.gearRatios = {2.462f, 1.75f, 1.36f, 1.087f, 0.92f, 0.808f};
+        d.primaryRatio = 79.0f / 36.0f;
+        d.finalRatio = 40.0f / 16.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 4500.0f;
+        d.engineBraking = 26.0f; // a big single's thump-thump-thump on a shut throttle (slipper clutch)
+        d.shiftTime = 0.07f;
+        d.quickshifter = true;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.saddle = {0.0f, 0.96f, -0.14f};
+        d.grips = {0.0f, 1.16f, 0.30f};
+        d.barWidth = 0.80f;
+        d.pegs = {0.17f, 0.43f, -0.10f};
+        d.pillion = false;
+        d.frameColour = {0.95f, 0.45f, 0.05f};
+        c.push_back(d);
+    }
+    {
+        // MX 250: the 1978 motocrosser (class: 246 cc reed-valve two-stroke, 28 kW at 8,500, 32 Nm at 7,500, 108 kg,
+        // 1,430 mm, 3.00-21 and 4.50-18 knobblies, drums, 279/254 mm travel, kick start).
+        BikeDesign d = moto("MX 250", "Stelvar", "1978", "motocross", FrameStyle::Motocross, BikeKind::DirtBike, "stelvar-mx-250");
+        d.engine = EngineLayout::TwoStroke;
+        d.cylinders = 1;
+        d.displacement = 246.0f;
+        d.mass = 108.0f;
+        d.wheelbase = 1.430f;
+        front(d, 21.0f, inchTyre(21.0f, 3.0f), 0.076f);
+        rear(d, 18.0f, inchTyre(18.0f, 4.5f), 0.114f);
+        d.rakeDegrees = 29.0f;
+        d.trail = 0.12f;
+        d.comHeight = 0.88f;
+        d.comForward = -0.04f;
+        d.bikeComHeight = 0.62f;
+        d.frontTravel = 0.279f;
+        d.rearTravel = 0.254f;
+        d.maxSteerDegrees = 40.0f;
+        d.maxLeanDegrees = 50.0f;
+        d.frontBrakeTorque = 330.0f; // drums
+        d.rearBrakeTorque = 260.0f;
+        d.tyreGrip = 1.0f;
+        d.dragArea = 0.62f;
+        d.torqueCurve = {{1500, 9.0f}, {3500, 15.0f}, {5500, 22.0f}, {6500, 28.0f}, {7500, 32.0f}, {8500, 31.0f},
+                         {9200, 26.0f}, {9800, 18.0f}};
+        d.idleRpm = 1500.0f;
+        d.redlineRpm = 9500.0f;
+        d.limiterRpm = 10000.0f;
+        d.gearRatios = {2.333f, 1.733f, 1.375f, 1.13f, 0.954f};
+        d.primaryRatio = 3.217f;
+        d.finalRatio = 49.0f / 13.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 7000.0f;
+        d.engineBraking = 4.0f; // a two-stroke barely holds back
+        d.shiftTime = 0.2f;
+        d.knobbly = true;
+        d.saddle = {0.0f, 1.00f, -0.10f};
+        d.grips = {0.0f, 1.18f, 0.32f};
+        d.barWidth = 0.84f;
+        d.pegs = {0.17f, 0.42f, -0.08f};
+        d.pillion = false;
+        d.stand = 2; // no stand: it leans on whatever's there (drawn upright)
+        d.frameColour = {0.95f, 0.95f, 0.92f};
+        c.push_back(d);
+    }
+    {
+        // MX 450: the four-stroke motocrosser (class: 450 cc single, 47 kW at 9,500, 50 Nm at 7,000, 106 kg ready to
+        // ride, 1,485 mm, 80/100-21 and 110/90-19, 260/220 mm, 310/300 mm travel, launch and traction control).
+        BikeDesign d = moto("MX 450", "Stelvar", "2026", "motocross", FrameStyle::Motocross, BikeKind::DirtBike, "stelvar-mx-450");
+        d.engine = EngineLayout::Single;
+        d.cylinders = 1;
+        d.displacement = 450.0f;
+        d.mass = 106.0f;
+        d.wheelbase = 1.485f;
+        front(d, 21.0f, tyre(21.0f, 80.0f, 1.0f), 0.080f);
+        rear(d, 19.0f, tyre(19.0f, 110.0f, 0.9f), 0.110f);
+        d.rakeDegrees = 26.5f;
+        d.trail = 0.115f;
+        d.comHeight = 0.90f;
+        d.comForward = -0.03f;
+        d.bikeComHeight = 0.64f;
+        d.frontTravel = 0.31f;
+        d.rearTravel = 0.30f;
+        d.maxSteerDegrees = 42.0f;
+        d.maxLeanDegrees = 52.0f;
+        d.frontBrakeTorque = 600.0f;
+        d.rearBrakeTorque = 330.0f;
+        d.tyreGrip = 1.05f;
+        d.dragArea = 0.62f;
+        d.torqueCurve = {{1900, 30.0f}, {3500, 38.0f}, {5000, 45.0f}, {7000, 50.0f}, {8500, 49.0f}, {9500, 47.3f},
+                         {11000, 40.0f}, {12500, 31.0f}, {13400, 24.0f}};
+        d.idleRpm = 1900.0f;
+        d.redlineRpm = 13000.0f;
+        d.limiterRpm = 13400.0f;
+        d.gearRatios = {2.0f, 1.588f, 1.316f, 1.118f, 0.96f};
+        d.primaryRatio = 76.0f / 31.0f;
+        d.finalRatio = 48.0f / 13.0f;
+        d.driveEfficiency = 0.92f;
+        d.launchRpm = 8000.0f;
+        d.engineBraking = 14.0f;
+        d.shiftTime = 0.15f;
+        d.wheelieControl = true; // the traction control map
+        d.knobbly = true;
+        d.saddle = {0.0f, 1.02f, -0.10f};
+        d.grips = {0.0f, 1.20f, 0.32f};
+        d.barWidth = 0.81f;
+        d.pegs = {0.17f, 0.44f, -0.08f};
+        d.pillion = false;
+        d.stand = 2;
+        d.frameColour = {0.95f, 0.45f, 0.05f};
+        c.push_back(d);
+    }
+    // -- Ironwake: the American make (V-twins from 1948 on, the chopper, the baggers). --
+    {
+        // Drifter: the 1948 springer bobber (class: 1,200 cc overhead-valve 45 degree V-twin, 37 kW at 4,800, 95 Nm at
+        // 3,000, ~255 kg, 1,510 mm, 5.00-16 tyres, rigid rear, drums, hand shift and foot clutch, 4 speeds).
+        BikeDesign d = moto("Drifter", "Ironwake", "1948", "bobber", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-drifter");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 2;
+        d.displacement = 1200.0f;
+        d.mass = 255.0f;
+        d.wheelbase = 1.510f;
+        front(d, 16.0f, inchTyre(16.0f, 5.0f), 0.127f);
+        rear(d, 16.0f, inchTyre(16.0f, 5.0f), 0.127f);
+        d.rakeDegrees = 29.0f;
+        d.trail = 0.11f;
+        d.comHeight = 0.72f;
+        d.comForward = -0.04f;
+        d.bikeComHeight = 0.52f;
+        d.frontTravel = 0.06f; // the springer's short swing
+        d.rearTravel = 0.02f;  // a rigid frame: the tyre and the sprung saddle
+        d.maxSteerDegrees = 40.0f;
+        d.maxLeanDegrees = 32.0f; // the footboards drag early
+        d.frontBrakeTorque = 260.0f;
+        d.rearBrakeTorque = 340.0f;
+        d.tyreGrip = 0.9f;
+        d.dragArea = 0.70f;
+        d.torqueCurve = {{800, 60.0f}, {1500, 78.0f}, {2200, 88.0f}, {3000, 95.0f}, {3800, 92.0f}, {4500, 84.0f},
+                         {4800, 77.0f}, {5300, 62.0f}};
+        d.idleRpm = 800.0f;
+        d.redlineRpm = 5000.0f;
+        d.limiterRpm = 5400.0f;
+        d.gearRatios = {3.0f, 1.82f, 1.23f, 1.0f};
+        d.primaryRatio = 37.0f / 22.0f;
+        d.finalRatio = 51.0f / 23.0f;
+        d.driveEfficiency = 0.9f;
+        d.launchRpm = 1800.0f;
+        d.engineBraking = 30.0f;
+        d.shiftTime = 0.7f; // the hand lever by the tank, foot on the clutch rocker
+        d.saddle = {0.0f, 0.80f, -0.22f};
+        d.grips = {0.0f, 1.04f, 0.38f};
+        d.barWidth = 0.80f;
+        d.pegs = {0.22f, 0.28f, 0.10f}; // footboards, forward
+        d.pillion = false;
+        d.frameColour = {0.10f, 0.11f, 0.10f};
+        c.push_back(d);
+    }
+    {
+        // Longhorn: the 1971 long-fork chopper (1,200 cc V-twin, ~45 kW, 100 Nm; rigid, 40 deg rake, 1,730 mm, a skinny
+        // 21 in front with next to no brake, 5.00-16 rear, ape hangers, 4 speeds).
+        BikeDesign d = moto("Longhorn", "Ironwake", "1971", "chopper", FrameStyle::Cruiser, BikeKind::Motorbike, "ironwake-longhorn");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 2;
+        d.displacement = 1200.0f;
+        d.mass = 240.0f;
+        d.wheelbase = 1.730f;
+        front(d, 21.0f, inchTyre(21.0f, 2.75f), 0.070f);
+        rear(d, 16.0f, inchTyre(16.0f, 5.0f), 0.127f);
+        d.rakeDegrees = 40.0f;
+        d.trail = 0.16f; // slow to turn in, it flops at walking pace
+        d.comHeight = 0.74f;
+        d.comForward = -0.10f;
+        d.bikeComHeight = 0.52f;
+        d.frontTravel = 0.10f;
+        d.rearTravel = 0.02f;
+        d.maxSteerDegrees = 30.0f;
+        d.maxLeanDegrees = 34.0f;
+        d.frontBrakeTorque = 120.0f; // a spool hub: the old builders' "brakes slow you down"
+        d.rearBrakeTorque = 360.0f;
+        d.tyreGrip = 0.9f;
+        d.dragArea = 0.78f; // arms up on the apes
+        d.torqueCurve = {{800, 65.0f}, {1500, 84.0f}, {2400, 96.0f}, {3200, 100.0f}, {4000, 95.0f}, {4800, 84.0f},
+                         {5400, 72.0f}, {5800, 58.0f}};
+        d.idleRpm = 800.0f;
+        d.redlineRpm = 5400.0f;
+        d.limiterRpm = 5800.0f;
+        d.gearRatios = {3.0f, 1.82f, 1.23f, 1.0f};
+        d.primaryRatio = 37.0f / 22.0f;
+        d.finalRatio = 51.0f / 23.0f;
+        d.driveEfficiency = 0.9f;
+        d.launchRpm = 2000.0f;
+        d.engineBraking = 30.0f;
+        d.shiftTime = 0.45f;
+        d.saddle = {0.0f, 0.76f, -0.30f};
+        d.grips = {0.0f, 1.45f, 0.34f};
+        d.barWidth = 0.86f;
+        d.pegs = {0.20f, 0.36f, 0.36f}; // forward controls
+        d.frameColour = {0.62f, 0.12f, 0.55f};
+        c.push_back(d);
+    }
+    {
+        // Highwayman: the 1965 dresser (class: 1,200 cc electric-start touring V-twin, 45 kW at 5,400, 98 Nm at 3,200,
+        // ~355 kg dressed, 1,524 mm, 5.10-16, drums, twin shocks, floorboards, hard bags, 4 speeds).
+        BikeDesign d = moto("Highwayman", "Ironwake", "1965", "dresser", FrameStyle::Cruiser, BikeKind::Motorbike,
+                            "ironwake-highwayman");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 2;
+        d.displacement = 1200.0f;
+        d.mass = 355.0f;
+        d.wheelbase = 1.524f;
+        front(d, 16.0f, inchTyre(16.0f, 5.1f), 0.130f);
+        rear(d, 16.0f, inchTyre(16.0f, 5.1f), 0.130f);
+        d.rakeDegrees = 29.0f;
+        d.trail = 0.15f;
+        d.comHeight = 0.74f;
+        d.comForward = -0.06f;
+        d.bikeComHeight = 0.56f;
+        d.frontTravel = 0.10f;
+        d.rearTravel = 0.075f;
+        d.maxSteerDegrees = 40.0f;
+        d.maxLeanDegrees = 30.0f;
+        d.frontBrakeTorque = 300.0f;
+        d.rearBrakeTorque = 380.0f;
+        d.tyreGrip = 0.9f;
+        d.dragArea = 0.80f; // the fairing, the bags, the crash bars
+        d.panniers = true;
+        d.torqueCurve = {{800, 64.0f}, {1500, 82.0f}, {2400, 94.0f}, {3200, 98.0f}, {4000, 94.0f}, {4800, 86.0f},
+                         {5400, 79.0f}, {5800, 64.0f}};
+        d.idleRpm = 800.0f;
+        d.redlineRpm = 5400.0f;
+        d.limiterRpm = 5800.0f;
+        d.gearRatios = {3.0f, 1.82f, 1.23f, 1.0f};
+        d.primaryRatio = 37.0f / 22.0f;
+        d.finalRatio = 51.0f / 22.0f;
+        d.driveEfficiency = 0.9f;
+        d.launchRpm = 1800.0f;
+        d.engineBraking = 30.0f;
+        d.shiftTime = 0.45f;
+        d.saddle = {0.0f, 0.82f, -0.24f};
+        d.grips = {0.0f, 1.10f, 0.34f};
+        d.barWidth = 0.86f;
+        d.pegs = {0.22f, 0.34f, 0.10f}; // floorboards
+        d.frameColour = {0.08f, 0.28f, 0.22f};
+        c.push_back(d);
+    }
+    {
+        // Highwayman ST: the performance bagger (class: 1,923 cc 45 degree V-twin, 79 kW at 5,020, 176 Nm at 3,500,
+        // 380 kg, 1,625 mm, 26 deg / 173 mm, 130/60-19 and 180/55-18, 6 speeds, belt drive).
+        BikeDesign d = moto("Highwayman ST", "Ironwake", "2026", "bagger", FrameStyle::Cruiser, BikeKind::Motorbike,
+                            "ironwake-highwayman-st");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 2;
+        d.displacement = 1923.0f;
+        d.mass = 380.0f;
+        d.wheelbase = 1.625f;
+        front(d, 19.0f, tyre(19.0f, 130.0f, 0.6f), 0.130f);
+        rear(d, 18.0f, tyre(18.0f, 180.0f, 0.55f), 0.180f);
+        d.rakeDegrees = 26.0f;
+        d.trail = 0.173f;
+        d.comHeight = 0.72f;
+        d.comForward = -0.06f;
+        d.bikeComHeight = 0.56f;
+        d.frontTravel = 0.117f;
+        d.rearTravel = 0.076f;
+        d.maxSteerDegrees = 36.0f;
+        d.maxLeanDegrees = 32.0f;
+        d.frontBrakeTorque = 1000.0f;
+        d.rearBrakeTorque = 450.0f;
+        d.tyreGrip = 1.05f;
+        d.dragArea = 0.75f;
+        d.panniers = true;
+        d.torqueCurve = {{850, 120.0f}, {1500, 145.0f}, {2500, 166.0f}, {3500, 176.0f}, {4200, 172.0f}, {5020, 150.0f},
+                         {5600, 128.0f}, {6000, 105.0f}};
+        d.idleRpm = 850.0f;
+        d.redlineRpm = 5600.0f;
+        d.limiterRpm = 6000.0f;
+        d.gearRatios = {3.34f, 2.31f, 1.72f, 1.39f, 1.18f, 1.0f};
+        d.primaryRatio = 34.0f / 22.0f;
+        d.finalRatio = 68.0f / 32.0f;
+        d.driveEfficiency = 0.93f;
+        d.beltDrive = true;
+        d.launchRpm = 1800.0f;
+        d.engineBraking = 40.0f;
+        d.shiftTime = 0.3f; // the famous clunk
+        d.abs = true;
+        d.saddle = {0.0f, 0.78f, -0.26f};
+        d.grips = {0.0f, 1.08f, 0.30f};
+        d.barWidth = 0.86f;
+        d.pegs = {0.22f, 0.32f, 0.12f};
+        d.frameColour = {0.06f, 0.06f, 0.07f};
+        c.push_back(d);
+    }
+    {
+        // Nightfall 1250: the performance cruiser (class: 1,252 cc liquid-cooled 60 degree V-twin, 90 kW at 7,500,
+        // 127 Nm at 6,000, 228 kg, 1,520 mm, 30 deg / 148 mm, 160/70-17 and 180/70-16, one disc, belt drive).
+        BikeDesign d = moto("Nightfall 1250", "Ironwake", "2026", "sport cruiser", FrameStyle::Cruiser, BikeKind::Motorbike,
+                            "ironwake-nightfall-1250");
+        d.engine = EngineLayout::VTwin;
+        d.cylinders = 2;
+        d.displacement = 1252.0f;
+        d.mass = 228.0f;
+        d.wheelbase = 1.520f;
+        front(d, 17.0f, tyre(17.0f, 160.0f, 0.7f), 0.160f);
+        rear(d, 16.0f, tyre(16.0f, 180.0f, 0.7f), 0.180f);
+        d.rakeDegrees = 30.0f;
+        d.trail = 0.148f;
+        d.comHeight = 0.70f;
+        d.comForward = -0.04f;
+        d.bikeComHeight = 0.52f;
+        d.frontTravel = 0.092f;
+        d.rearTravel = 0.051f;
+        d.maxSteerDegrees = 33.0f;
+        d.maxLeanDegrees = 34.0f;
+        d.frontBrakeTorque = 720.0f;
+        d.rearBrakeTorque = 320.0f;
+        d.tyreGrip = 1.1f;
+        d.dragArea = 0.66f;
+        d.torqueCurve = {{1000, 82.0f}, {2000, 100.0f}, {3000, 110.0f}, {4000, 116.0f}, {5000, 122.0f}, {6000, 127.0f},
+                         {7500, 114.0f}, {8500, 95.0f}, {9500, 70.0f}};
+        d.idleRpm = 1000.0f;
+        d.redlineRpm = 9000.0f;
+        d.limiterRpm = 9500.0f;
+        d.gearRatios = {2.71f, 1.86f, 1.43f, 1.17f, 1.0f, 0.88f};
+        d.primaryRatio = 1.5f;
+        d.finalRatio = 2.75f;
+        d.driveEfficiency = 0.93f;
+        d.beltDrive = true;
+        d.launchRpm = 3200.0f;
+        d.engineBraking = 32.0f;
+        d.shiftTime = 0.15f;
+        d.abs = true;
+        d.wheelieControl = true;
+        d.saddle = {0.0f, 0.78f, -0.22f};
+        d.grips = {0.0f, 1.02f, 0.34f};
+        d.barWidth = 0.80f;
+        d.pegs = {0.20f, 0.36f, 0.22f}; // forward controls
+        d.pillion = false;
+        d.frameColour = {0.10f, 0.10f, 0.11f};
+        c.push_back(d);
+    }
+    for (size_t k = c.size() - 19; k < c.size(); ++k)
+        fromPack(c[k]);
+}
+
+} // namespace sandbox::bikes

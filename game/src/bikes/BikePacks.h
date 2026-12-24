@@ -42,6 +42,7 @@ struct BikePackInfo {
     glm::vec3 wheelCentre[2]{}; // front, rear (at rest)
     float wheelRadius[2]{}, wheelWidth[2]{};
     glm::vec3 seat{0.0f};
+    glm::vec3 paint{-1.0f}; // the colour it was handed over in (sRGB; x < 0: none given)
     std::map<std::string, BikePackPiece> pieces;
     std::map<std::string, glm::vec3> points; // exhaust_tip_N, light_head_L, light_tail, engine...
     int triangles[4]{};

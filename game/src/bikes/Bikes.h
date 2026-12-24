@@ -205,9 +205,31 @@ enum class BikeModel : int {
     KtnExcess,        // 300 cc two-stroke enduro, plated
     DirtsuGromish,    // 125 cc mini bike
     ZerroVolt,        // electric naked
+    // vvslov's Round 1 models (BikeRoster.cpp, drawn from packs: BikePacks.h).
+    NightjarV4,       // Montresca Nightjar V4, 2026 V4 streetfighter
+    Nightjar900,      // Montresca Nightjar 900, 1994 air-cooled L-twin naked
+    PeregrineV4R,     // Montresca Peregrine V4 R, 2026 V4 superbike
+    Rondine150,       // Montresca Rondine 150, 1961 two-stroke scooter
+    Arashi750,        // Kazehara Arashi 750, 1972 air-cooled four
+    Arashi750Cafe,    // Kazehara Arashi 750 Cafe, 1976 factory cafe racer
+    Arashi1000R,      // Kazehara Arashi 1000R, 2026 inline-four superbike
+    ArashiE,          // Kazehara Arashi E, 2027 electric naked
+    Tsubame1350,      // Kazehara Tsubame 1350, 2022 hyperbike
+    Reise750,         // Hartwin Reise 750, 1973 boxer tourer
+    Reise1300X,       // Hartwin Reise 1300 X, 2026 boxer adventure bike
+    SM700,            // Stelvar SM 700, 2025 road supermoto
+    MX250,            // Stelvar MX 250, 1978 two-stroke motocrosser
+    MX450,            // Stelvar MX 450, 2026 four-stroke motocrosser
+    Drifter,          // Ironwake Drifter, 1948 springer V-twin bobber
+    Longhorn,         // Ironwake Longhorn, 1971 long-fork chopper
+    Highwayman,       // Ironwake Highwayman, 1965 V-twin dresser
+    HighwaymanST,     // Ironwake Highwayman ST, 2026 performance bagger
+    Nightfall1250,    // Ironwake Nightfall 1250, 2026 performance cruiser
     Count
 };
 const std::vector<BikeDesign>& bikeCatalogue();
+// vvslov's Round 1 motorbikes, appended to the catalogue in BikeModel order (BikeRoster.cpp).
+void addRoundOneBikes(std::vector<BikeDesign>& c);
 
 struct BikeControls {
     float pedal = 0.0f;    // 0..1: W / right trigger (pedal or throttle)
