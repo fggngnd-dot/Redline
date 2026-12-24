@@ -36,11 +36,75 @@ Rgba soundColor(Captions::Sound k)
 }
 } // namespace
 
+namespace {
+float readingTime(const std::string& text) { return std::clamp(float(text.size()) / 15.0f + 1.0f, 2.0f, 12.0f); }
+} // namespace
+
+void Captions::push(Line l)
+{
+    m_lines.push_back(std::move(l));
+    // Over the limit: a sound caption goes before anything said.
+    while (m_lines.size() > kMaxLines) {
+        auto it = std::find_if(m_lines.begin(), m_lines.end(), [](const Line& x) { return x.sound; });
+        if (it == m_lines.end() || it == m_lines.end() - 1)
+            it = m_lines.begin();
+        m_lines.erase(it);
+    }
+}
+
 void Captions::subtitle(const std::string& speaker, const std::string& text, float seconds, Rgba color)
 {
-    m_lines.push_back({speaker, text, color, seconds, false, Sound::Other});
-    while (m_lines.size() > 3)
-        m_lines.pop_front();
+    if (text.empty())
+        return;
+    if (seconds <= 0.0f)
+        seconds = readingTime(text);
+    for (Line& l : m_lines)
+        if (!l.sound && l.speaker == speaker && l.text == text) {
+            l.timeLeft = std::max(l.timeLeft, seconds);
+            return;
+        }
+    Line l;
+    l.speaker = speaker;
+    l.text = text;
+    l.color = color;
+    l.timeLeft = seconds;
+    push(std::move(l));
+}
+
+void Captions::queued(int channel, const std::string& speaker, const std::string& text, float seconds, Rgba color)
+{
+    if (text.empty())
+        return;
+    if (seconds <= 0.0f)
+        seconds = readingTime(text);
+    float after = 0.0f;
+    for (const Line& l : m_lines)
+        if (l.channel == channel)
+            after = std::max(after, l.timeLeft);
+    for (const Line& l : m_waiting)
+        if (l.channel == channel)
+            after = std::max(after, l.wait + l.timeLeft);
+    Line l;
+    l.speaker = speaker;
+    l.text = text;
+    l.color = color;
+    l.timeLeft = seconds;
+    l.channel = channel;
+    l.wait = after;
+    if (after <= 0.0f)
+        push(std::move(l));
+    else
+        m_waiting.push_back(std::move(l));
+    while (m_waiting.size() > 12)
+        m_waiting.pop_front();
+}
+
+std::vector<std::pair<std::string, std::string>> Captions::showing() const
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const Line& l : m_lines)
+        out.emplace_back(l.speaker, l.text);
+    return out;
 }
 
 void Captions::sound(Sound kind, const glm::vec3& position, const std::string& label)
@@ -66,9 +130,7 @@ void Captions::sound(Sound kind, const glm::vec3& position, const std::string& l
     l.sound = true;
     l.kind = kind;
     l.color = soundColor(kind);
-    m_lines.push_back(l);
-    while (m_lines.size() > 3)
-        m_lines.pop_front();
+    push(l);
 }
 
 void Captions::update(float dt, const glm::vec3& listener, const glm::vec3& forward)
@@ -76,10 +138,19 @@ void Captions::update(float dt, const glm::vec3& listener, const glm::vec3& forw
     m_listener = listener;
     if (glm::length(glm::vec2(forward.x, forward.z)) > 1e-3f)
         m_forward = forward;
-    for (Line& l : m_lines)
+    for (Line& l : m_lines) {
         l.timeLeft -= dt;
-    while (!m_lines.empty() && m_lines.front().timeLeft <= 0.0f)
-        m_lines.pop_front();
+        l.age += dt;
+    }
+    for (auto it = m_waiting.begin(); it != m_waiting.end();) {
+        it->wait -= dt;
+        if (it->wait <= 0.0f) {
+            push(*it);
+            it = m_waiting.erase(it);
+        } else {
+            ++it;
+        }
+    }
     m_lines.erase(std::remove_if(m_lines.begin(), m_lines.end(), [](const Line& l) { return l.timeLeft <= 0.0f; }), m_lines.end());
     for (Cue& c : m_cues)
         c.timeLeft -= dt;
@@ -89,6 +160,7 @@ void Captions::update(float dt, const glm::vec3& listener, const glm::vec3& forw
 void Captions::clear()
 {
     m_lines.clear();
+    m_waiting.clear();
     m_cues.clear();
 }
 
@@ -135,28 +207,46 @@ void Captions::draw(redline::OverlayCanvas& c, glm::ivec2 screen, const GameSett
             c.triangle(tip, centre + d * (r + 11.0f * scale) + n * 9.0f * scale, centre + d * (r + 11.0f * scale) - n * 9.0f * scale, col);
         }
     }
-    // Subtitles, newest at the bottom.
+    // Subtitles, newest at the bottom; a long line wraps onto more rows.
     static const float sizes[4] = {24.0f, 30.0f, 38.0f, 48.0f};
     const float px = sizes[std::clamp(st.subtitleSize, 0, 3)] * scale; // scale = screen height / 1080 x UI scale
-    const float lineH = px * 1.35f;
+    const float lineH = px * 1.3f;
     float y = size.y * 0.86f;
+    if (bottomLimit > 0.0f)
+        y = std::min(y, bottomLimit);
     c.setFont(st.readableFont ? theme::kReadableFont : theme::kTextFont);
+    const float maxWidth = size.x * 0.6f;
     for (auto it = m_lines.rbegin(); it != m_lines.rend(); ++it) {
         const Line& l = *it;
-        if (l.sound ? !st.soundCaptions : !st.subtitles)
+        if (l.sound ? !st.soundCaptions : !(st.subtitles || forceSubtitles))
             continue;
-        const float fade = std::min(1.0f, l.timeLeft / 0.4f);
-        std::string speaker = (!l.sound && st.speakerNames && !l.speaker.empty()) ? l.speaker + ": " : "";
-        const float sw = c.textWidth(speaker, px), tw = c.textWidth(l.text, px);
-        const float total = sw + tw;
-        const float x = size.x * 0.5f - total * 0.5f;
-        if (st.subtitleBackground > 0.0f)
-            c.rect({x - px * 0.45f, y - px * 1.0f}, {total + px * 0.9f, lineH}, Rgba::black(st.subtitleBackground * fade));
-        if (!speaker.empty())
-            c.shadowedText(speaker, {x, y}, px, (st.speakerColors ? l.color : theme::text()).withAlpha(fade));
+        const float fade = std::min({1.0f, l.timeLeft / 0.4f, 0.25f + l.age / 0.2f});
+        const std::string speaker = (!l.sound && st.speakerNames && !l.speaker.empty()) ? l.speaker + ": " : "";
+        const float sw = c.textWidth(speaker, px);
+        // The first row leaves room for the speaker's label.
+        std::vector<std::string> rows = wrap(l.text, maxWidth - sw, [&](const std::string& r) { return c.textWidth(r, px); });
+        if (rows.size() > 1) { // later rows may use the whole width: re-wrap what's after the first
+            std::string rest;
+            for (size_t i = 1; i < rows.size(); ++i)
+                rest += (i > 1 ? " " : "") + rows[i];
+            std::vector<std::string> more = wrap(rest, maxWidth, [&](const std::string& r) { return c.textWidth(r, px); });
+            rows.resize(1);
+            rows.insert(rows.end(), more.begin(), more.end());
+        }
         const Rgba body = l.sound ? (st.speakerColors ? l.color : theme::text()).withAlpha(0.95f * fade) : theme::text(fade);
-        c.shadowedText(l.text, {x + sw, y}, px, body);
-        y -= lineH + px * 0.15f;
+        // Bottom row first, going up.
+        for (size_t r = rows.size(); r-- > 0;) {
+            const bool first = r == 0;
+            const float tw = c.textWidth(rows[r], px) + (first ? sw : 0.0f);
+            const float x = size.x * 0.5f - tw * 0.5f;
+            if (st.subtitleBackground > 0.0f)
+                c.rect({x - px * 0.45f, y - px * 1.0f}, {tw + px * 0.9f, lineH}, Rgba::black(st.subtitleBackground * fade));
+            if (first && !speaker.empty())
+                c.shadowedText(speaker, {x, y}, px, (st.speakerColors ? l.color : theme::text()).withAlpha(fade));
+            c.shadowedText(rows[r], {x + (first ? sw : 0.0f), y}, px, body);
+            y -= lineH;
+        }
+        y -= px * 0.2f;
     }
     c.setFont(theme::kTitleFont);
 }

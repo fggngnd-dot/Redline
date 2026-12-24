@@ -21,6 +21,38 @@ namespace sandbox {
 
 enum class BodyStyle { Sedan, Hatchback, Muscle, SUV, Pickup, Coupe };
 
+// What kind of vehicle it is, the way a player would look for it: the dev menu's VEHICLES tab has a list for
+// each (tests/VehicleClassChecks.cpp fails when a catalogue entry has none). Set it on every new CarDesign.
+// Bikes/scooters and boats have their own catalogues (bikes/Bikes.h, water/Boats.h) and their own lists.
+enum class VehicleClass {
+    None,          // not set yet: the check fails
+    Compact,       // small hatchbacks and city cars
+    Sedan,         // sedans and wagons
+    Sports,        // sports cars, coupes and race cars
+    Muscle,        // muscle cars
+    Supercar,      // supercars and hypercars
+    Classic,       // old cars (about 1975 and before), the time travel game's period cars
+    Luxury,        // limousines, luxury saloons and luxury SUVs
+    OffRoad,       // SUVs and off-roaders
+    Pickup,        // pickups
+    Van,           // vans and minibuses
+    Emergency,     // police, ambulances, fire engines
+    Transit,       // taxis and buses
+    CityService,   // the city's trucks and vans (garbage, sweepers, tows, mail, news, ice cream...)
+    Work,          // construction and work trucks (dump, mixer, boom, box trucks)
+    Military,      // the National Guard's trucks, carriers and tanks
+    SemiTractor,   // semi tractors
+    Trailer,       // what they pull
+    Collection,    // The Collection's one-offs (OneOffCars.h)
+    Motorcycle,    // motorbikes, trikes, mopeds
+    Quad,          // quads and side-by-sides
+    Aircraft,      // planes and helicopters
+    Special,       // the time car, show trucks, anything else
+    Count
+};
+// Its name in menus ("Sedans & wagons"); "" for None.
+const char* vehicleClassName(VehicleClass c);
+
 // The paint scheme of an emergency vehicle (painted into the body itself).
 enum class Livery {
     None,
@@ -127,6 +159,7 @@ struct CarDesign {
     // from the name the model first had, so renaming a model never loses its files.
     std::string slug;
     BodyStyle style = BodyStyle::Sedan;
+    VehicleClass vehicleClass = VehicleClass::None; // which dev menu list it's on (set on every entry)
 
     // Size (metres)
     float length = 4.88f, width = 1.84f;

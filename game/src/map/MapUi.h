@@ -173,6 +173,18 @@ public:
     // The minimap's right edge (pixels at 1080p): other HUD at the bottom left goes beside it.
     static constexpr float kMinimapRight = 366.0f;
 
+    // The street you're on and the district / town / county (looked up a few times a second).
+    const std::string& here() const { return m_here; }
+    const std::string& hereArea() const { return m_hereArea; }
+    // The always-on location tab above the minimap. Off while the HUD's
+    // pop-up pills show the street and district instead (hud/Popups.h).
+    bool locationTab = true;
+    // The route the satnav reads out: the mission's while one is up, else the waypoint's (null: none).
+    const GpsRoute* guidance() const
+    {
+        return m_missionRoute.active() ? &m_missionRoute : (m_hasWaypoint && m_route.active()) ? &m_route : nullptr;
+    }
+
     // Where a point is, as the map's footer says it ("Michigain Ave & Madcap St, The Ring").
     static std::string describe(const World& world, glm::vec2 p);
 
