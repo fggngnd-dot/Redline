@@ -373,6 +373,10 @@ void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
+    // Made here, not on the first step: the HUD, the flood view and the sounds read it
+    // every frame, and the title montage draws frames before the world has stepped once
+    // (12-23: a crash at start-up reading the field through a null pointer).
+    m_floods = std::make_unique<weather::FloodField>();
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d, true));
     carpacks::attach(&m_carModels); // the supercars' meshes come and go (CarPacks.h)
@@ -705,7 +709,7 @@ void Simulation::dropPlayerAt(float x, float z, float yaw, float castFrom)
 {
     float ground = m_world->groundHeight({x, z});
     // Out in the lake: onto the nearest dry land instead (on foot; swimming starts from the shore).
-    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->roads().dryBelowSea({x, z})) {
+    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->dugBelowSea({x, z})) {
         const glm::vec3 land = m_world->nearestDryLand({x, z});
         x = land.x;
         z = land.z;
@@ -2046,6 +2050,10 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->model >= 0 && size_t(c->model) < inUse.size())
                 inUse[size_t(c->model)] = true;
+        // A torn-off wheel or panel still lying about keeps its model's light copy too (the wheel is drawn with it).
+        for (const softbody::Debris& d : m_cars->crashes().debris())
+            if (d.model >= 0 && size_t(d.model) < inUse.size())
+                inUse[size_t(d.model)] = true;
         // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
         // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
         // that isn't read on demand.)
@@ -2264,10 +2272,11 @@ void Simulation::step(const SimInput& rawInput)
     if (!m_playerCar && !m_playerBoat && !m_playerBike)
         stepSwimming(input);
     if (!m_playerCar && !m_playerBoat && !m_playerBike && !m_player->swimming()) {
-        // Fell through the world before its collision loaded: back to the nearest dry land.
+        // Fell through the world before its collision loaded: back to the nearest dry land. (Where
+        // the ground is dug out, an expressway trench or a basement, only well below its floor.)
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - 4.0f) {
+        if (f.y < ground - (m_world->dugBelowSea({f.x, f.z}) ? 14.0f : 4.0f)) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -2736,7 +2745,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         float level = kWaterLevel;
         const bool inland = m_world->island().inlandWater(at, &level);
         ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
-                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->roads().dryBelowSea(at)));
+                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->dugBelowSea(at)));
         ps.wind = m_wildlife->wind();
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
@@ -3590,6 +3599,19 @@ void Simulation::stepBody(const SimInput& input)
     a.aiming = m_combat->aiming();
     a.wantedStars = m_services->wanted().stars();
     a.ragdoll = m_player->state() == Player::State::Ragdoll;
+    a.swimming = m_player->swimming();
+    if (m_playerBike) {
+        // Pedalling a bicycle (or an e-bike) is cardio; a scooter or motorbike isn't.
+        const bikes::BikeKind k = m_bikes->design(*m_playerBike).kind;
+        a.cycling = k == bikes::BikeKind::Bicycle || k == bikes::BikeKind::EBike;
+        a.speed = glm::length(glm::vec2(m_playerBike->velocity.x, m_playerBike->velocity.z));
+    }
+    {
+        // Blows landed: the fight's hit streak going up (it resets on a miss or a pause).
+        const int streak = m_fight->hitStreak();
+        a.blowsLanded = streak > m_bodyStreak ? streak - m_bodyStreak : 0;
+        m_bodyStreak = streak;
+    }
     for (const combat::Gunshot& g : m_combat->noise().recent)
         if (g.time > m_bodyShotsUpTo) {
             a.firedShot = true;
@@ -3825,7 +3847,7 @@ void Simulation::stepSwimming(const SimInput& input)
     const float ground = m_world->groundHeight(xz);
     const float surface = m_water->heightAt(xz);
     // Lake or sea here (not a dry expressway trench below lake level).
-    const bool wet = ground < surface - 0.05f && !m_world->roads().dryBelowSea(xz);
+    const bool wet = ground < surface - 0.05f && !m_world->dugBelowSea(xz);
     const float deep = surface - ground;
     using S = Player::State;
     switch (m_player->state()) {

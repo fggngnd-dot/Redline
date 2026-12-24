@@ -6,6 +6,8 @@ add_library(RedlineGame STATIC
     # Story: missions from data files, the story's flags, saving and loading
     # Cinematic camera: a virtual operator on a real rig with a real lens
     src/camera/ActionBeats.cpp
+    src/camera/CameraHandoff.cpp
+    src/camera/CameraHandoff.h
     src/camera/ActionBeats.h
     src/camera/CinematicCamera.cpp
     src/camera/CinematicCamera.h
@@ -127,6 +129,9 @@ add_library(RedlineGame STATIC
     src/buildings/TowerView.h
     src/buildings/WheeliesTower.cpp
     src/buildings/WheeliesTower.h
+    src/buildings/SentinelBase.cpp
+    src/buildings/SentinelBase.h
+    src/buildings/TowerDraw.h
     src/Landmarks.h
     src/ShyTown.cpp
     src/springfield/Calendar.cpp
@@ -524,7 +529,15 @@ add_library(RedlineGame STATIC
     src/roads/RoadNetwork.h
     src/roads/RoadPlan.cpp
     src/map/MapUi.cpp
+    src/hud/DeathScreen.cpp
+    src/hud/DeathScreen.h
+    src/hud/WeaponGrid.cpp
+    src/hud/WeaponGrid.h
     src/hud/Hud.cpp
+    src/hud/Popups.cpp
+    src/hud/Popups.h
+    src/hud/ScreenMoments.cpp
+    src/hud/ScreenMoments.h
     src/hud/Hud.h
     src/hud/HudLogic.cpp
     src/hud/HudLogic.h
@@ -562,6 +575,8 @@ add_library(RedlineGame STATIC
     src/body/BodyShops.h
     src/body/BodyView.cpp
     src/body/BodyView.h
+    src/body/Workouts.cpp
+    src/body/Workouts.h
     src/body/Consumables.cpp
     src/body/Consumables.h
     # The city's crews: garbage trucks, street sweepers, parking aides, tow trucks, the impound.

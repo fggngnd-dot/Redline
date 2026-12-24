@@ -375,3 +375,9 @@ target_link_libraries(RedlinePhotometryChecks PRIVATE RedlineEngine)
 # The island's night sky glow grid (for the clouds): lamps by fixture + windows.
 add_executable(RedlineCityGlowChecks CityGlowChecks.cpp)
 target_link_libraries(RedlineCityGlowChecks PRIVATE RedlineGame)
+
+# Every vehicle has a class (CarDesign::vehicleClass): the dev menu's SPAWN lists are sorted by it.
+add_executable(RedlineVehicleClassChecks VehicleClassChecks.cpp ../game/src/OneOffCars.cpp ../game/src/NewSetCars.cpp ../game/src/CarModels.cpp ../game/src/MeshPack.cpp
+    ../game/src/vehicles/Handling.cpp)
+target_link_libraries(RedlineVehicleClassChecks PRIVATE Redline::Engine)
+target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

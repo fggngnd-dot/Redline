@@ -10,6 +10,7 @@
 #include "../game/src/CarModels.h"
 #include "../game/src/OneOffCars.h"
 #include "../game/src/vehicles/Handling.h"
+#include "../game/src/vehicles/Wipers.h"
 
 #include <redline/physics/Coupling.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -413,6 +414,56 @@ int main()
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
                       r.car->state().wheelsOnGround);
+        }
+        // Keyboard driving: the keys are all-or-nothing, so a player corners with full throttle and
+        // full lock. Peak sideslip (degrees between where the car points and where it goes). Stability
+        // control has to keep these small; REDLINE_SLIDE=1 prints the whole table.
+        auto slideAt = [&](float grip, float kmh, float throttle, float seconds, int pattern) {
+                Run r(s);
+                r.park(30);
+                WheelSurface surf;
+                surf.grip = grip;
+                for (int w = 0; w < 4; ++w)
+                    r.car->setWheelSurface(w, surf);
+                DriverInput in;
+                in.throttle = 1.0f;
+                for (int i = 0; i < 60 * 60 && r.kmh() < kmh; ++i)
+                    r.step(in);
+                in.throttle = throttle;
+                in.steer = 1.0f;
+                float beta = 0.0f;
+                for (int i = 0; i < int(seconds * 60.0f); ++i) {
+                    if (pattern == 1) // lane change: left, right, straight
+                        in.steer = i < 48 ? 1.0f : i < 96 ? -1.0f : 0.0f;
+                    if (pattern == 2) { // brake hard into a bend
+                        in.throttle = 0.0f;
+                        in.brake = 1.0f;
+                        if (r.kmh() < 5.0f)
+                            break;
+                    }
+                    r.step(in);
+                    const glm::vec3 v = r.car->state().velocity, f = r.car->state().rotation * glm::vec3(0, 0, 1);
+                    const glm::vec2 fv{v.x, v.z}, ff{f.x, f.z};
+                    if (glm::length(fv) > 8.5f) // (slower, a tight turn's angle is geometry, not a slide)
+                        beta = std::max(beta, glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(fv), glm::normalize(ff)), -1.0f, 1.0f))));
+                }
+                return beta;
+            };
+        {
+            const float snowFloored = slideAt(0.3f, 40.0f, 1.0f, 3.0f, 0), wetLane = slideAt(0.72f, 110.0f, 0.3f, 4.0f, 1),
+                        snowLane = slideAt(0.3f, 70.0f, 0.3f, 4.0f, 1);
+            check(snowFloored < 15.0f, name + ": floored round a bend on packed snow, no spin (deg)", snowFloored);
+            check(wetLane < 12.0f, name + ": lane change at 110 on a wet road stays in line (deg)", wetLane);
+            check(snowLane < 14.0f, name + ": lane change at 70 on packed snow stays in line (deg)", snowLane);
+        }
+        if (std::getenv("REDLINE_SLIDE")) {
+            auto slide = [&](float grip, float kmh, float throttle, float seconds, int pattern = 0) { return slideAt(grip, kmh, throttle, seconds, pattern); };
+            std::printf("    slide %-26s dry: 50 floored %4.0f  90 lift %4.0f | snow: 40 floored %4.0f  60 lift %4.0f\n", name.c_str(),
+                        double(slide(1.0f, 50.0f, 1.0f, 3.0f)), double(slide(1.0f, 90.0f, 0.0f, 2.0f)),
+                        double(slide(0.3f, 40.0f, 1.0f, 3.0f)), double(slide(0.3f, 60.0f, 0.0f, 2.0f)));
+            std::printf("    slide2 %-26s dry: lane change 110 %4.0f brake+turn 80 %4.0f | wet: lane change 110 %4.0f | snow: lane change 70 %4.0f brake+turn 50 %4.0f\n", name.c_str(),
+                        double(slide(1.0f, 110.0f, 0.3f, 4.0f, 1)), double(slide(1.0f, 80.0f, 0.0f, 3.0f, 2)), double(slide(0.72f, 110.0f, 0.3f, 4.0f, 1)),
+                        double(slide(0.3f, 70.0f, 0.3f, 4.0f, 1)), double(slide(0.3f, 50.0f, 0.0f, 3.0f, 2)));
         }
         std::printf("%-26s %8.1f %8.0f %8.1f %9.2f %8.0f %8.1f\n", name.c_str(), double(zeroTo100), double(top),
                     double(stopping), double(cornerG), double(drift), double(ride * 100.0f));
@@ -1049,6 +1100,44 @@ int main()
                 std::printf("    %s: worst pitch %.1f deg\n", at.c_str(), double(worstPitch));
             }
         }
+    }
+
+    // Wipers (vehicles/Wipers.h): parked in the dry, 65 strokes a minute in heavy rain, one now and then in a
+    // drizzle, and switched off halfway they finish the stroke and park without jumping.
+    {
+        sandbox::Wipers w;
+        float most = 0.0f;
+        for (int i = 0; i < 600; ++i)
+            most = std::max(most, w.step(true, 0.0f, 1.0f / 60.0f));
+        check(most == 0.0f, "wipers stay parked in the dry", most);
+        auto strokesIn = [&](float rain, int frames) {
+            int strokes = 0;
+            float was = 0.0f;
+            bool up = false;
+            for (int i = 0; i < frames; ++i) {
+                const float at = w.step(true, rain, 1.0f / 60.0f);
+                if (up && at < was)
+                    ++strokes;
+                up = at > was;
+                was = at;
+            }
+            return strokes;
+        };
+        const int heavy = strokesIn(12.0f, 3600);
+        check(heavy >= 63 && heavy <= 67, "65 strokes a minute in heavy rain", heavy);
+        const int drizzle = strokesIn(0.8f, 3600);
+        check(drizzle >= 13 && drizzle <= 17, "one stroke every 4 s in a drizzle", drizzle);
+        float was = 0.0f;
+        for (int i = 0; i < 600 && was < 0.4f; ++i) // into the middle of a stroke
+            was = w.step(true, 12.0f, 1.0f / 60.0f);
+        const float midway = was;
+        float jump = 0.0f;
+        for (int i = 0; i < 120; ++i) {
+            const float at = w.step(false, 12.0f, 1.0f / 60.0f);
+            jump = std::max(jump, std::abs(at - was));
+            was = at;
+        }
+        check(midway >= 0.4f && was == 0.0f && jump < 0.1f, "switched off halfway, they finish the stroke and park", jump);
     }
 
     std::printf("\n%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);

@@ -8,6 +8,9 @@
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
+#include <atomic>
+#include <unordered_set>
+#include "redline/Log.h"
 
 namespace redline {
 
@@ -23,6 +26,40 @@ std::shared_mutex& uploaderLock()
 }
 
 UploadCounters g_uploads; // main thread only, like every Mesh
+
+namespace {
+std::mutex& liveLock()
+{
+    static std::mutex m;
+    return m;
+}
+std::unordered_set<const Mesh*>& liveMeshes()
+{
+    static std::unordered_set<const Mesh*> s;
+    return s;
+}
+std::atomic<uint64_t> g_drawnAfterFree{0};
+void addLive(const Mesh* m)
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    liveMeshes().insert(m);
+}
+} // namespace
+
+bool meshAlive(const Mesh* mesh)
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    return liveMeshes().count(mesh) != 0;
+}
+
+uint64_t meshesDrawnAfterFree() { return g_drawnAfterFree.load(); }
+
+void noteMeshDrawnAfterFree()
+{
+    if (g_drawnAfterFree.fetch_add(1) == 0)
+        log::error("A mesh was drawn after it had been destroyed (a pointer kept past its life): the draw was skipped. "
+                   "Report this with redline.log.");
+}
 
 void setMeshUploader(MeshUploader* uploader)
 {
@@ -96,6 +133,7 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(usage == MeshUsage::Static && !m_skinned ? data.clusters : ClusterSet{})
 {
+    addLive(this);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty()) {
@@ -110,6 +148,7 @@ Mesh::Mesh(const MeshData& data, std::unique_ptr<PreparedUpload> prepared)
       m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size()),
       m_clusters(!m_skinned ? data.clusters : ClusterSet{})
 {
+    addLive(this);
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (data.indices.empty())
@@ -129,6 +168,10 @@ void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bou
     m_bounds = bounds;
 }
 
-Mesh::~Mesh() = default;
+Mesh::~Mesh()
+{
+    std::lock_guard<std::mutex> l(liveLock());
+    liveMeshes().erase(this);
+}
 
 } // namespace redline

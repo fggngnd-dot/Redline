@@ -18,6 +18,7 @@
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
+#include "buildings/SentinelBase.h"
 #include "buildings/MarinaPity.h"
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
@@ -122,17 +123,15 @@ int main()
         return 1;
     const TowerLayout& L = wheeliesLayout(w);
     const glm::vec2 size = site->max - site->min;
+    std::printf("  (tower centre %.1f %.1f, street %.2f)\n", L.frame.centre.x, L.frame.centre.y, L.frame.base);
     check(size.x > kHalfBase * 2.0f + 30.0f && size.y > kHalfBase * 2.0f + 30.0f, "the site holds the base and a plaza (m)", size.x);
     check(tubeFloors(1, 1) == kTopFloor && tubeFloors(1, 0) == kTopFloor, "the twin top tubes reach floor 108", tubeFloors(1, 1));
-    int heights[9], distinct = 0;
-    for (int i = 0; i < 9; ++i) {
-        heights[i] = tubeFloors(i / 3, i % 3);
-        bool seen = false;
-        for (int k = 0; k < i; ++k)
-            seen = seen || heights[k] == heights[i];
-        distinct += seen ? 0 : 1;
-    }
-    check(distinct >= 5, "its own stepped silhouette: tubes stop at many heights", distinct);
+    // The real bundled tube's setbacks: NW + SE stop at 50, NE + SW at 66, N, E, S at 90.
+    const int real[3][3] = {{50, 90, 66}, {108, 108, 90}, {66, 90, 50}};
+    int match = 0;
+    for (int i = 0; i < 9; ++i)
+        match += tubeFloors(i / 3, i % 3) == real[i / 3][i % 3] ? 1 : 0;
+    check(match == 9, "the real tower's setbacks: 50, 66, 90, 108", match);
     check(L.banks.size() == 4 && L.shafts.size() == 6, "four lift banks, six cars", double(L.shafts.size()));
     check(L.ledge.size() == 5, "five Ledge boxes", double(L.ledge.size()));
     const float deck = L.frame.floorY(103);
@@ -145,6 +144,9 @@ int main()
     check(glass > 40, "window glass is solid", glass);
     check(towerFloorAt(w, {L.frame.centre.x, deck + 0.1f, L.frame.centre.y}) == 103, "floor lookup: the Skydeck", 103);
     check(towerFloorAt(w, {L.frame.centre.x + 200.0f, 1.0f, L.frame.centre.y}) == 0, "floor lookup: outside", 0);
+    const glm::vec3 lift = L.frame.local(-5.1f, kLL2 + 0.1f, 0.5f);
+    check(towerFloorAt(w, lift) == kFloorLL2, "floor lookup: the Skydeck experience, two levels down", towerFloorAt(w, lift));
+    check(L.banks[0].floors.front() == kFloorLL2, "the Skydeck express starts underground", L.banks[0].floors.front());
 
     // --- Riding up ---
     std::printf("Riding the Skydeck express:\n");

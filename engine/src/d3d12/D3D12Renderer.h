@@ -59,6 +59,10 @@ public:
     // each) in video memory, after its indices; 0 = not clustered.
     D3D12_GPU_VIRTUAL_ADDRESS clusterAddress = 0;
     uint32_t clusterCount = 0;
+    // Has leaf or hair cards (Material::Leaves/Strands) whose outline cuts holes in its
+    // shadow: drawn into the cascades with the pixel shader that cuts them. Everything
+    // else casts with no pixel shader at all (depth only, the GPU's fast path).
+    bool shadowCutout = true;
 
     // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
     // vertices into shared memory, one copy per frame in flight, and each
@@ -313,6 +317,7 @@ private:
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_dlssMotionPso; // DLSS: full motion vectors (the sky too), pointing at last frame
     ComPtr<ID3D12PipelineState> m_stretchPso;    // DLSS's stand-in: a plain stretch (emulated or failed)
+    ComPtr<ID3D12PipelineState> m_shadowOpaquePso; // solid casters: depth only, no pixel shader
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
@@ -448,6 +453,14 @@ private:
     void uploadOverlayTexture(ComPtr<ID3D12Resource>& texture, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba,
                               const char* what);
     int m_allocatedShadowSize = 0;
+    // Far cascades are redrawn every 2nd (cascade 2) and 4th (cascade 3) frame
+    // and kept, with the light matrix they were drawn with, in between: the
+    // world they show is still and 0.13-0.54 m a pixel. Redrawn at once when
+    // the camera moves them more than a little, the sun turns or the map resizes.
+    glm::mat4 m_cascadeDrawnWith[kCascades]{};
+    glm::vec3 m_cascadeSun{0.0f};
+    bool m_cascadeKept[kCascades] = {};
+    uint64_t m_cascadeFrame = 0;
     uint32_t m_width = 0, m_height = 0;               // render size (every scene target)
     uint32_t m_displayW = 0, m_displayH = 0;          // window size (back buffers)
 
