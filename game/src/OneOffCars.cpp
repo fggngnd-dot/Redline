@@ -28,7 +28,10 @@ using redline::Vertex;
 void addOneOffCars(std::vector<CarDesign>& list)
 {
     using redline::physics::DriveLayout;
+    const size_t first = list.size();
 #include "OneOffCars.inc"
+    for (size_t i = first; i < list.size(); ++i)
+        list[i].vehicleClass = VehicleClass::Collection; // all of them on The Collection's own dev menu list
 }
 
 std::string vehicleAssetPath(const std::string& rel)
