@@ -784,6 +784,7 @@ protected:
         ClusterView view;
         bool main = false;
         bool gpu = false; // the renderer culls this pass's clusters on the GPU (DrawBatch::gpuClusters)
+        bool probe = false; // a scene-probe face: culled triangles come off RenderStats::probeTriangles
     };
     const ClusterPass* m_clusterPass = nullptr;
     std::vector<IndexRange> m_ranges; // emptied by gatherDraws
