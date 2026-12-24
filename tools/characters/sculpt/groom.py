@@ -131,16 +131,18 @@ def scalp_hair(g, n, rng, points=12):
     big = (inner * smooth(length, 18, 36) * (1 - 0.7 * fan) * smooth(np.linalg.norm(R - CROWN, axis=1), 34, 64) * (1 - 0.85 * temple * (1 - smooth(y, 70, 92))) * (1 - 0.65 * smooth(z, 46, 70) * (1 - smooth(edge, 0.8, 1.0))) * (1 - 0.5 * part))[:, None, None] * smooth(t, 0.25, 1.0)      # not where the front starts, or they part over bare skin
     pts = pts + 0.60 * big * (pts[lead] + 0.55 * (R - R[lead])[:, None, :] - pts) + big * (N * (2.6 * rng.random(b)[of] - 0.7)[:, None])[:, None, :] * np.sin(np.pi * np.clip(t, 0, 0.92))
     scalp_hair.tone = (1 + 0.19 * rng.normal(size=b).clip(-1.6, 1.6)[of] * inner + 0.09 * rng.normal(size=k).clip(-1.6, 1.6)[who])[:, None]          # one lock is a shade lighter than the next
-    return trim(pts, rng), 0.040
+    return trim(pts, rng, rng.normal(0, 1, b).clip(-1.5, 1.5)[of]), 0.040
 
 
 CUTLINE = [(-90, 52), (-60, 60), (-34, 66), (-10, 67), (8, 65), (24, 62), (40, 57), (54, 50), (90, 38)]      # how low the front may hang (mm over the eyes), by the angle round the head
 
 
-def trim(pts, rng):
-    """The barber's last pass: hair that hangs over the forehead is cut to one line, feathered, so it has no wedges in it."""
+def trim(pts, rng, lock):
+    """The barber's last pass: hair that hangs over the forehead is point-cut to a line that wanders, each lock ending a little
+    higher or lower than the next, and feathered, so it has neither wedges nor a ruler's edge in it."""
     n, m = pts.shape[:2]; tip = pts[:, -1]; root = pts[:, 0]
-    line = between(np.degrees(np.arctan2(tip[:, 0], tip[:, 2])), CUTLINE) + rng.normal(0, 6.5, n) - 14 * rng.random(n) ** 3
+    a = np.degrees(np.arctan2(tip[:, 0], tip[:, 2])); wander = 3.6 * np.sin(a / 6.1 + 0.8) + 2.8 * np.sin(a / 3.7 + 2.1) + 2.0 * np.sin(a / 2.3 + 4.0)
+    line = between(a, CUTLINE) + 1.5 + (wander + 3.2 * lock) * smooth(90 - np.abs(a), 0, 40) + rng.normal(0, 7.0, n) - 18 * rng.random(n) ** 3
     line = np.where((tip[:, 2] > 12) & (root[:, 1] > line + 6), line, -1e3)
     under = pts[..., 1] < line[:, None]; i = np.where(under.any(1), under.argmax(1), m - 1); r = np.arange(n); j = np.maximum(i - 1, 0)
     ya, yb = pts[r, j, 1], pts[r, i, 1]; end = np.where(under.any(1), j + np.clip((ya - line) / np.maximum(ya - yb, 1e-6), 0, 1), m - 1)
