@@ -3391,6 +3391,8 @@ LitOut LitPS(LitVSOut i)
     // (nothing indoors has a mirror weight, nor has cloth: -1 marks a person indoors, for bounceLight, and -0.25 their clothes
     // outdoors, for applyContactShadow)
     o.surface = float4(N, indoors && body ? -1.0 : fabric && !pane ? -0.25 : reflectWeight * (1.0 - fog));
+    // -0.05: skin that asked for no contact shadows up close (params.w = -1)
+    if (i.mat == MAT_SKIN && o.surface.w >= 0.0 && o.surface.w <= 0.002 && drawParams.w < -0.5) o.surface.w = -0.05;
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
@@ -3520,7 +3522,9 @@ float4 CompositeScene(FullscreenOut i)
         float3 rel = relFromDepth(i.uv, depth);
         float3 Nc = normalize(tSrc2.Load(px).xyz);
         float3 ambientRaw = tSrc3.Load(px).rgb;
-        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, tSrc2.Load(px).w < -0.1);
+        const float mark = tSrc2.Load(px).w;
+        const float3 touched = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy, mark < -0.1);
+        color = mark < -0.02 && mark > -0.1 ? lerp(color, touched, smoothstep(4.0, 8.0, length(rel))) : touched;
         color += bounceLight(rel, Nc, i.pos.xy, ambientRaw, tSrc2.Load(px).w < -0.5);
     }
     float4 surf = tSrc2.Load(px);

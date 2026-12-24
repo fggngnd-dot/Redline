@@ -7421,6 +7421,8 @@ int run(int argc, char** argv)
                 humanMesh->trackMotion(); // his skin and clothes stay sharp as they move
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+            if (!build.skinContact)
+                instances.back().params.w = -1.0f; // see MeshInstance::params
             if (playerStrandMesh) {
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
                 redline::MeshInstance strandsInst{playerStrandMesh.get(), glm::mat3(1.0f), anchor};

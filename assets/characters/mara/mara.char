@@ -5,6 +5,7 @@ body mara.body
 haircolour 0.150 0.108 0.081
 build 1.70 59 0.890
 walk lady
+contact_shadow off
 skin face face_albedo.jpg face_normal.jpg face_arm.jpg
 skin scalp scalp_albedo.jpg scalp_normal.jpg scalp_arm.jpg
 skin body body_albedo.jpg body_normal.jpg body_arm.jpg

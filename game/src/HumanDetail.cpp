@@ -1045,6 +1045,8 @@ CharacterBuild characterBuild(const std::string& name)
             continue;
         if (key == "walk" && ls >> style)
             b.ladyWalk = style == "lady";
+        else if (key == "contact_shadow" && ls >> style)
+            b.skinContact = style != "off";
         else if (key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)
             b = r;
     }
