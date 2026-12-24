@@ -702,7 +702,9 @@ void CityServices::stepGarbage(const World& w, Crew& c, TrafficSystem& traffic, 
                 goTo(*p, spot, 1.8f, 0.35f);
                 p->orders.hasFace = false;
                 p->orders.action = Pedestrian::Action::None;
-                if (glm::length(flat(p->position) - spot) < 0.5f) {
+                // (Wedged a step short, against the hopper or a parked car: they climb on from there.)
+                const float off = glm::length(flat(p->position) - spot);
+                if (off < 0.5f || (off < 2.5f && c.waitTime > 8.0f)) {
                     c.jobs[i].step = Crew::Job::Step::Riding;
                     c.jobs[i].time = 0.0f;
                 }
@@ -785,7 +787,8 @@ void CityServices::stepGarbage(const World& w, Crew& c, TrafficSystem& traffic, 
                 goTo(p, spot, 1.6f, 0.35f);
                 p.orders.hasFace = false;
                 p.orders.action = Pedestrian::Action::None;
-                if (glm::length(flat(p.position) - spot) < 0.5f) {
+                const float off = glm::length(flat(p.position) - spot);
+                if (off < 0.5f || (off < 2.5f && j.time > 8.0f)) { // (wedged a step short: they climb on from there)
                     j.step = S::Riding;
                     j.time = 0.0f;
                 } else {

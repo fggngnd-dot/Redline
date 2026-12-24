@@ -298,6 +298,23 @@ int main()
         check(g_packer > 0.2f, "the packer blade grinds the load in", g_packer);
         took = run(sim, 60.0f, [&] {
             const Crew* c = crewById(city, crewId);
+            if (std::getenv("GARBAGE_DEBUG") && c) {
+                static int n = 0;
+                if (++n % 120 == 0) {
+                    std::vector<sandbox::wildlife::RoadAnimal> ra;
+                    sim.wildlife().roadObstacles(ra);
+                    std::printf("    stop %zu/%zu atStop %d phase %d lost %.1f people %zu roadAnimals %zu\n", c->stop, c->stops.size(),
+                                int(c->atStop), int(c->phase), double(c->lostCrew), c->people.size(), ra.size());
+                    for (size_t i = 0; i < c->jobs.size(); ++i) {
+                        const sandbox::Pedestrian* p = sim.pedestrians().find(c->people[i]);
+                        std::printf("      job %zu step %d cart %llu time %.1f state %d pos %.1f %.1f\n", i, int(c->jobs[i].step),
+                                    (unsigned long long)c->jobs[i].cart, double(c->jobs[i].time), p ? int(p->state) : -1,
+                                    p ? double(p->position.x) : 0.0, p ? double(p->position.z) : 0.0);
+                    }
+                    for (const auto& r : ra)
+                        std::printf("      animal at %.1f %.1f\n", double(r.position.x), double(r.position.y));
+                }
+            }
             return !c || c->phase == Crew::Phase::Leaving || c->bx != tbx || c->bz != tbz;
         });
         const Crew* after = crewById(city, crewId);
