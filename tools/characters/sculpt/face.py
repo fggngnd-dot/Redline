@@ -91,7 +91,11 @@ def mouth(name, P):
     corner = np.clip(1 - (x / 26.0) ** 2, 0, 1) ** 0.75                                       # an open mouth is an oval: it closes to nothing, roundly, at the corners
     if name == "mouth-closed":                                                                # the sculpt's lips stand a hair apart: this brings them together
         d = P[:, 1] - lip_line(x); by = 0.95 * np.clip((26.6 - x) / 1.4, 0, 1) * smooth(4.2 - np.abs(d), 0, 3.0) * smooth(P[:, 2], 70, 76) * (x < 26)
-        return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.22 * np.clip(1 - (x / 25.6) ** 8, 0, 1)))[:, None] * [0, 1.0, 0]
+        # at rest they also settle back against the teeth, a touch thinner, with the corners drawn out: lips that only meet stand out in a pout
+        rest = lips * np.exp(-(d / 11) ** 2) * smooth(25 - x, 0, 13) * out
+        settle = (rest * np.where(d < 0, 2.9, 2.3))[:, None] * [0, 0, -1.0] + (rest * np.clip(d, -7, 7) * 0.22)[:, None] * [0, -1.0, 0]
+        settle += both(P, lambda q: pull(q, (27, -64, 88), (14, 9, 20), (2.7, 0.7, -1.5)))
+        return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.22 * np.clip(1 - (x / 25.6) ** 8, 0, 1)))[:, None] * [0, 1.0, 0] + settle
     if name == "mouth-corners-closed": return mouth("mouth-closed", P) * smooth(x, 18.5, 23.5)[:, None]        # what of that stays when the mouth opens
     if name == "mouth-open":                                                                 # the corners go half way: the lips draw an oval between them
         t = (1 - corner) * np.exp(-((P[:, 1] + 64.5) / 17) ** 2) * smooth(P[:, 2], 56, 76); J = J * (1 - t) + 0.46 * t * smooth(46 - x, 0, 20)
