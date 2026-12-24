@@ -1930,6 +1930,53 @@ void museum(const Ctx& c, const Plan& p)
         boxL(c, {3.8f, y + 0.4f, p.ll2.z0 + 0.05f}, {9.2f, top - 0.5f, p.ll2.z0 + 0.25f}, glm::vec3(0.12f, 0.22f, 0.6f), Material::Emissive);
         signAt(c, "BLUES ON THE SOUTH SIDE", {6.5f, top - 1.0f, p.ll2.z0 + 0.3f}, {0, 0, 1}, 0.4f);
     }
+    // 5b. Origins: a dark tunnel you walk through over the river. Under a glass walk the water
+    //     glows blue-green, its ripples moving as bands of light along the walls, the bridges'
+    //     leaves standing up in silhouette against them; the sign tells how the city turned its
+    //     river round to run away from the lake (as the real exhibit's opening room tells it).
+    {
+        const float tx0 = -13.6f, tx1 = -2.4f, tz0 = -10.6f, tz1 = -6.2f, wt = 0.3f, th = 3.1f;
+        const glm::vec3 black{0.02f, 0.022f, 0.026f};
+        boxL(c, {tx0, y, tz0}, {tx1, y + th, tz0 + wt}, black, Material::Interior);
+        boxL(c, {tx0, y, tz1 - wt}, {tx1, y + th, tz1}, black, Material::Interior);
+        boxL(c, {tx0, y + th, tz0}, {tx1, y + th + 0.15f, tz1}, black, Material::Interior, false);
+        // The river under the walk: a sunken glowing channel, the glass over it, the walk's edges.
+        const float iz0 = tz0 + wt, iz1 = tz1 - wt;
+        floorQuad(c, tx0, iz0, tx1, iz1, y + 0.004f, glm::vec3(0.008f, 0.07f, 0.09f), Material::Emissive);
+        for (float x = tx0 + 0.2f; x < tx1 - 0.3f; x += 0.18f) { // ripples: short pale streaks drifting across
+            const float zc = (iz0 + iz1) * 0.5f + 1.1f * std::sin(x * 1.7f) * std::cos(x * 0.6f);
+            const float len = 0.25f + 0.35f * (0.5f + 0.5f * std::sin(x * 5.3f));
+            floorQuad(c, x, zc - len * 0.5f, x + 0.05f, zc + len * 0.5f, y + 0.006f, glm::vec3(0.25f, 0.6f, 0.62f), Material::Emissive);
+        }
+        for (float z : {iz0, iz1 - 0.12f})
+            boxL(c, {tx0, y, z}, {tx1, y + 0.03f, z + 0.12f}, glm::vec3(0.06f), Material::Metal);
+        // The walls: bands of light swaying like water's reflection, the bridges' raised leaves dark
+        // in front of them.
+        for (int side = 0; side < 2; ++side) {
+            const float wz = side ? iz1 - 0.01f : iz0 + 0.01f;
+            for (int band = 0; band < 6; ++band)
+                for (float x = tx0 + 0.1f; x < tx1 - 0.2f; x += 0.3f) {
+                    const float h = y + 0.5f + float(band) * 0.42f + 0.12f * std::sin(x * 2.1f + float(band) * 1.3f + float(side));
+                    const float a = std::min(wz, wz + (side ? -0.005f : 0.005f)), b = std::max(wz, wz + (side ? -0.005f : 0.005f));
+                    boxL(c, {x, h, a}, {x + 0.28f, h + 0.05f + 0.04f * std::sin(x * 3.7f + float(band)), b},
+                         glm::vec3(0.12f, 0.45f, 0.55f) * (0.5f + 0.1f * float(band)), Material::Emissive);
+                }
+            for (float bx : {-11.0f, -6.5f}) { // a bascule bridge's two leaves, raised
+                const float a = std::min(wz, wz + (side ? -0.02f : 0.02f)), b = std::max(wz, wz + (side ? -0.02f : 0.02f));
+                boxL(c, {bx - 1.2f, y + 0.4f, a}, {bx - 0.95f, y + 2.6f, b}, black, Material::Interior);
+                boxL(c, {bx + 0.95f, y + 0.4f, a}, {bx + 1.2f, y + 2.6f, b}, black, Material::Interior);
+                for (float hh = 0.7f; hh < 2.5f; hh += 0.45f) // the leaves' trusses
+                    for (float sx : {-1.0f, 1.0f}) { // a strut out from each leaf toward the middle
+                        const float xa = bx + sx * 1.2f, xb = bx + sx * 0.7f;
+                        boxL(c, {std::min(xa, xb), y + hh, a}, {std::max(xa, xb), y + hh + 0.04f, b}, black, Material::Interior);
+                    }
+                boxL(c, {bx - 2.4f, y + 0.35f, a}, {bx + 2.4f, y + 0.45f, b}, black, Material::Interior); // the bank's line
+            }
+        }
+        signAt(c, "THE RIVER RUNS BACKWARD", {tx1 + 0.01f, y + th - 0.5f, (tz0 + tz1) * 0.5f}, {1, 0, 0}, 0.28f, 3.8f);
+        lamp(c, {(tx0 + tx1) * 0.5f, y + 0.4f, (iz0 + iz1) * 0.5f}, glm::vec3(0.15f, 0.65f, 0.75f) * 2.2f, 4.0f, {}, 0.0f, {(tx1 - tx0) * 0.45f, 0.0f, 0.0f});
+        glowLine({tx0, (iz0 + iz1) * 0.5f}, {tx1, (iz0 + iz1) * 0.5f}, glm::vec3(0.05f, 0.3f, 0.35f), 3.0f);
+    }
     // 6. The theatre: a dark room, a screen, five tiers of benches.
     {
         const float x0 = p.ll2.x0, x1 = -15.0f, z0 = p.ll2.z0, z1 = 4.0f;
