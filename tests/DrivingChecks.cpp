@@ -170,7 +170,7 @@ int main()
         int modelled = 0, everyday = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
-            if (d.livery != sandbox::Livery::None || d.oneOff)
+            if (d.livery != sandbox::Livery::None || d.oneOff || d.heavyPack || d.slug == "reserved") // (a handed-over truck or van: the Trucks section; a number kept free)
                 continue;
             ++everyday;
             const sandbox::CarModelData& m = models[mi];
@@ -256,7 +256,9 @@ int main()
         if (sandbox::trailerLivery(d.livery))
             continue; // no engine: trailers are driven behind a tractor below (Semis)
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
-        const bool truck = sandbox::heavyLivery(d.livery);
+        // (A box truck, a mover, a parcel van or a refuse loader is a truck whatever its paint: vvslov's heavy trucks
+        // and vans are heavyPack.)
+        const bool truck = sandbox::heavyLivery(d.livery) || d.heavyPack;
         // An old car (its real top speed and brakes: a 1926 tourer did 110 km/h, on two-inch drums).
         // (A period racer among the supercars, the 1970 flat-12 endurance car, is as quick as its real one: it's
         // judged as a supercar, not by its day.)

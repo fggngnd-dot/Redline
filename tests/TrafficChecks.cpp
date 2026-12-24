@@ -55,6 +55,27 @@ int main()
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
 
+    std::printf("Squeezing past a jam:\n");
+    {
+        // A car 4.6 m long and 1.9 m wide heading +z.
+        const glm::vec2 pos{0.0f, 0.0f}, fwd{0.0f, 1.0f};
+        TrafficObstacle car;
+        car.halfLength = 2.3f;
+        car.halfWidth = 0.95f;
+        car.forward = fwd;
+        car.position = {0.0f, 10.0f};
+        check(closeInFront(pos, fwd, 2.3f, 0.95f, car), "a car 5 m off the nose: ease through at a walk", 1);
+        car.position = {0.0f, 20.0f};
+        check(!closeInFront(pos, fwd, 2.3f, 0.95f, car), "one 15 m off: no need yet", 0);
+        car.position = {0.0f, -8.0f};
+        check(!closeInFront(pos, fwd, 2.3f, 0.95f, car), "one behind: none", 0);
+        car.position = {3.4f, 8.0f};
+        check(!closeInFront(pos, fwd, 2.3f, 0.95f, car), "one in the next lane: none", 0);
+        car.forward = {1.0f, 0.0f}; // across the road, nose to the kerb
+        car.position = {2.6f, 8.0f};
+        check(closeInFront(pos, fwd, 2.3f, 0.95f, car), "one sideways, its tail across my lane: ease", 1);
+    }
+
     std::printf("Traffic and people downtown, 120 s of game time:\n");
     SimInput idle;
     int maxPhysics = 0, maxGhosts = 0, maxPeople = 0, maxStoppedAtLights = 0, maxCrossing = 0, maxWaiting = 0;
@@ -170,7 +191,7 @@ int main()
     check(maxCrossing >= 1, "people crossing at crosswalks", maxCrossing);
     int belowGround = 0;
     for (const auto& p : sim.pedestrians().people())
-        if (p->position.y < -0.5f)
+        if (p->position.y < -0.5f && p->state != Pedestrian::State::Seated) // (someone in a low car sits with their feet below the kerb)
             ++belowGround;
     check(belowGround == 0, "people under the street", belowGround);
     check(seconds / 120.0 < 0.5, "simulation cost: seconds per game second", seconds / 120.0);

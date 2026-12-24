@@ -60,6 +60,9 @@ EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, in
     m_armyTruckModel = truck >= 0 && truck < int(models.size()) ? truck : policeModel;
     m_armyApcModel = apc >= 0 && apc < int(models.size()) ? apc : m_armyTruckModel;
     m_armyAir.army = true;
+    for (size_t i = 0; i < carCatalogue().size() && i < models.size(); ++i)
+        if (carCatalogue()[i].aerialLadder)
+            m_ladderModel = int(i);
     findDetectiveModel();
 }
 
@@ -94,6 +97,8 @@ int EmergencyServices::modelOf(const ServiceUnit& u) const
         return u.id % 3 == 0 ? m_armyApcModel : m_armyTruckModel; // one armoured car to two trucks
     if (u.detective)
         return m_detectiveModel;
+    if (u.ladder && m_ladderModel >= 0)
+        return m_ladderModel;
     return u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
 }
 
@@ -188,7 +193,7 @@ std::string EmergencyServices::callsign(const ServiceUnit& u)
     switch (u.kind) {
     case UnitKind::Police: return (u.army ? "Guard " : u.k9 ? "K9 " : "Squad ") + std::to_string(10 + u.id);
     case UnitKind::Ambulance: return "Medic " + std::to_string(u.id);
-    case UnitKind::FireEngine: return "Engine " + std::to_string(u.id);
+    case UnitKind::FireEngine: return (u.ladder ? "Truck " : "Engine ") + std::to_string(u.id);
     }
     return "Unit " + std::to_string(u.id);
 }
@@ -672,7 +677,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
     if (m_traffic && !onFoot)
         for (auto& up : m_units) {
             ServiceUnit& o = *up;
-            if (o.kind != kind || o.k9 != k9 || o.army != army || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
+            if (o.kind != kind || o.k9 != k9 || o.army != army || o.ladder != m_sendLadder || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
                 continue;
             const TrafficAgent* a = m_traffic->findAgent(o.agent);
             if (!a || a->mode != TrafficAgent::Mode::Driving)
@@ -694,6 +699,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         fresh->station = bestStation;
         fresh->k9 = k9;
         fresh->army = army;
+        fresh->ladder = m_sendLadder;
         const Station& home = all[size_t(bestStation)];
         fresh->home = home.bay;
         fresh->homeName = home.name;
@@ -1371,6 +1377,14 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
             break;
         case UnitKind::Ambulance: ambulance(w, traffic, people, player, u, time, dt, out); break;
         case UnitKind::FireEngine: fireEngine(w, traffic, people, cars, u, time, dt, out); break;
+        }
+        if (TrafficAgent* a = traffic.findAgent(u.agent); a && a->car && u.kind != UnitKind::Police) {
+            const glm::vec3* target = nullptr;
+            if (const Incident* inc = incident(u.incident); inc && inc->structureFire)
+                for (const StructureFire& f : m_structureFires)
+                    if (f.id == inc->structureFire && f.burning)
+                        target = &f.hottest;
+            workParts(u, *a, target);
         }
         if (TrafficAgent* a = traffic.findAgent(u.agent)) {
             a->orders.siren = u.siren && u.phase != ServiceUnit::Phase::OnScene && u.phase != ServiceUnit::Phase::Staging &&
@@ -2566,8 +2580,17 @@ void EmergencyServices::updateStructureFires(const World& w, PedestrianSystem& p
                 ++engines;
         const int want = std::min(maxStructureEngines, f.alarm);
         std::string sent;
+        bool ladderOut = false;
+        for (const auto& u : m_units)
+            ladderOut |= u->ladder && u->incident == inc->id && u->phase != ServiceUnit::Phase::Returning;
         for (int k = engines; k < want; ++k) {
+            // A building (not a house): the second company sent is the truck company with its aerial.
+            m_sendLadder = m_ladderModel >= 0 && !f.house && !ladderOut && k >= 1;
             ServiceUnit* u = dispatch(w, UnitKind::FireEngine, xz(f.position), inc->id, true, time);
+            m_sendLadder = false;
+            if (!u && !ladderOut && k >= 1 && !f.house)
+                u = dispatch(w, UnitKind::FireEngine, xz(f.position), inc->id, true, time); // (no truck free: an engine)
+            ladderOut |= u && u->ladder;
             if (!u)
                 break;
             sent += (sent.empty() ? "" : ", ") + callsign(*u) + " from " + u->homeName;
@@ -3246,6 +3269,60 @@ ServiceUnit* EmergencyServices::sendDetectives(const World& w, const glm::vec3& 
     u->siren = false;
     u->lights = false;
     return u;
+}
+
+} // namespace sandbox
+
+namespace sandbox {
+
+// A unit's vehicle with working parts of its own (vvslov's handed-over models, tools/cars/newset/service.py): its job
+// controls follow what the crew is doing. (Cars.cpp moves each at its own pace and in a safe order: the outriggers
+// down before the ladder leaves its bed, the ladder in before they come up; an old drawn truck has no controls.)
+void EmergencyServices::workParts(const ServiceUnit& u, TrafficAgent& a, const glm::vec3* target)
+{
+    auto& jobs = a.car->jobs;
+    const bool onScene = u.phase == ServiceUnit::Phase::OnScene;
+    if (u.kind == UnitKind::Ambulance) {
+        // The cot out of the back while the crew are out with it.
+        jobs["cot"] = onScene && u.stretcherOut ? 1.0f : 0.0f;
+        return;
+    }
+    // The engine: the pump panel open and the pump in gear while it's working a fire, the hose lines off the bed.
+    jobs["pump"] = onScene ? 1.0f : 0.0f;
+    jobs["hoses"] = onScene && u.crewOut ? 1.0f : 0.0f;
+    jobs["spin_siren"] = u.siren && u.phase == ServiceUnit::Phase::Driving ? 1800.0f : 0.0f; // (a mechanical siren winds up to ~2,000 rpm)
+    if (!u.ladder)
+        return;
+    // The aerial at a building fire: outriggers set, then the turntable turned to the worst room's windows, the
+    // ladder raised to them and run out to reach, the waterway's monitor on the fire (a ladder pipe attack).
+    const bool set = onScene && target;
+    jobs["outriggers"] = set ? 1.0f : 0.0f;
+    if (!set) {
+        jobs["reach"] = 0.0f;
+        jobs["monitor"] = 0.0f;
+        jobs["monitor_tip"] = 0.0f;
+        jobs["boom"] = 0.0f;
+        jobs["slew"] = 0.0f;
+        return;
+    }
+    const glm::vec2 f{std::sin(a.yaw), std::cos(a.yaw)}, left{f.y, -f.x}; // (+X is a vehicle's left)
+    // The turntable sits 4 m behind the middle, its ladder's heel about 3 m up.
+    const glm::vec3 table = a.car->current.position + glm::vec3(-f.x * 4.0f, 3.0f, -f.y * 4.0f);
+    const glm::vec3 to = *target - table;
+    const glm::vec2 flatTo{to.x, to.z};
+    const float across = std::max(glm::length(flatTo), 1.0f);
+    const float turn = std::atan2(glm::dot(flatTo, left), glm::dot(flatTo, f));
+    jobs["slew"] = std::clamp(turn / 3.14159265f, -1.0f, 1.0f);
+    // Raised (0-77 degrees) to look at the windows from a few metres short of them; its three fly sections out for
+    // the rest (the bed section is about 10.7 m, 7.35 m more for each fly).
+    const float stand = std::max(across - 3.0f, 1.0f);
+    const float angle = std::atan2(to.y, stand);
+    jobs["boom"] = std::clamp(angle / glm::radians(77.0f), 0.0f, 1.0f);
+    const float length = std::sqrt(stand * stand + to.y * to.y);
+    jobs["reach"] = std::clamp((length - 10.7f) / (3.0f * 7.35f), 0.0f, 1.0f);
+    // The nozzle brought back down to level (it tips with the ladder), a little down at the window.
+    jobs["monitor_tip"] = std::clamp(-(angle + glm::radians(10.0f)) / glm::radians(45.0f), -1.0f, 1.0f);
+    jobs["monitor"] = 0.0f;
 }
 
 } // namespace sandbox
