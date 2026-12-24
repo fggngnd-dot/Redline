@@ -519,11 +519,13 @@ def belt(V, F, N, W, cut):
         P = (path[:, None] + rad * (s[:, None] * np.cos(k)[None, :, None] + u[:, None] * np.sin(k)[None, :, None])).reshape(-1, 3); n = len(path); q = np.arange(n * 8).reshape(n, 8); nx = np.roll(q, -1, 0) if closed else q[1:]; q = q if closed else q[:-1]
         f = np.stack([q, nx, np.roll(nx, -1, 1), np.roll(q, -1, 1)], -1).reshape(-1, 4); f = np.vstack([f[:, [0, 1, 2]], f[:, [0, 2, 3]]]); c = path.repeat(8, 0)
         fn = np.cross(P[f[:, 1]] - P[f[:, 0]], P[f[:, 2]] - P[f[:, 0]]); return P, np.where((fn * (P[f].mean(1) - c[f[:, 0]])).sum(1)[:, None] > 0, f, f[:, ::-1])
-    leather_, denim_, steel = (0.21, 0.135, 0.09), (0.27, 0.34, 0.46), (0.62, 0.60, 0.56); R0 = hi[M // 2] + 0.0; a = lambda mm: mm / R0                    # noqa: E731
+    leather_, denim_, steel = (0.21, 0.135, 0.09), (0.235, 0.275, 0.345), (0.62, 0.60, 0.56); R0 = hi[M // 2] + 0.0; a = lambda mm: mm / R0                    # noqa: E731
     got = [("belt", *strap(T, 16.5, 3.2, 1.6, closed=True), leather_, ""), ("tongue", *strap(np.linspace(a(-6), a(92), 40), 16.0, 2.8, 4.8), (0.225, 0.145, 0.095), ""), ("keeper", *strap(np.linspace(a(44), a(53), 5), 18.5, 2.0, 7.4), leather_, "")]
     k = np.linspace(0, 2 * np.pi, 48, endpoint=False); sq = lambda q: np.sign(q) * np.abs(q) ** 0.42                                                                       # noqa: E731
     got.append(("buckle", *rod(at(a(20.5 * sq(np.cos(k))), 20 + 21.5 * sq(np.sin(k)), 8.6), 2.1, True), steel, "metal")); got.append(("prong", *rod(at(a(np.linspace(-20, 21, 12)), 20.0, 9.0 + 1.6 * np.sin(np.linspace(0, np.pi, 12))), 1.6, False), steel, "metal"))
     for j, t in enumerate((-0.62, 0.72, -1.75, 1.75, np.pi)): got.append(("loop%d" % j, *strap(t + np.linspace(a(-5.5), a(5.5), 5), 23.5, 1.8, 4.6), denim_, ""))
+    for j, t in enumerate((-0.62, 0.72, -1.75, 1.75, np.pi)):                                    # their two rows of orange thread
+        for i, c in enumerate((-3.5, 3.5)): got.append(("thread%d%d" % (j, i), *strap(t + np.linspace(a(c - 0.45), a(c + 0.45), 2), 22.5, 0.35, 6.45), (0.60, 0.40, 0.20), ""))
     tree = cKDTree(V); w0 = lambda P: W[tree.query(np.array(P))[1]]                                                                                                          # noqa: E731
     return [(n, P, f, w0(P), c, l) for n, P, f, c, l in got]
 
