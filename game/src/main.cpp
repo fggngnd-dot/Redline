@@ -890,7 +890,6 @@ struct Options {
     bool furnitureBench = false; // --furniture-bench
     std::string furnitureShoot; // --furniture-shoot FOLDER: photograph each piece there, then quit
     bool hiddenWindow = false;   // --hidden: no window on the screen (pictures, tests)
-    float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f;
     bool oneOffRow = false; // --one-offs: a car show, only The Collection's cars
     bool oneOffOpen = false; // --open-up: with every door, hood and trunk open
     float openDoors = -1.0f; // --open-doors F: the car show's doors this far open (0..1), lids shut
