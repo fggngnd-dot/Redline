@@ -1240,7 +1240,7 @@ void foodHall(const Ctx& c, const Plan& p)
 // lifts, and the murmuration hanging over it all.
 void wackerLobby(const Ctx& c)
 {
-    const Surfaces& sf = surfaces();
+    const glm::vec3 kTravertineSmooth{0.64f, 0.61f, 0.55f}; // as the Franklin lobby's and the core's
     for (const auto& f : kFlights)
         stairRun(c, {false, kGalleryX0, -1.0f, f[0], f[1], kGalleryY, 0.0f, Run::Lit});
     // The two-storey frame of dark steel the flights rise through (as the real tower's Wacker
@@ -1299,12 +1299,12 @@ void wackerLobby(const Ctx& c)
     for (float z : {-4.575f, 4.575f})
         flightRail(z, false);
     // The travertine wall the flights climb toward, behind the gallery.
-    c.mb.texture = sf.limestone;
-    boxL(c, {kGalleryX1 + 0.05f, kGalleryY, -11.2f}, {kGalleryX1 + 0.4f, 7.3f, 5.7f}, kTravertine * 1.05f, Material::Interior);
-    boxL(c, {kGalleryX1 + 0.05f, kGalleryY + 2.6f, 5.7f}, {kGalleryX1 + 0.4f, 7.3f, 11.2f}, kTravertine * 1.05f, Material::Interior);
+    c.mb.texture = -1; // smooth travertine (the limestone texture reads as rough blocks)
+    boxL(c, {kGalleryX1 + 0.05f, kGalleryY, -11.2f}, {kGalleryX1 + 0.4f, 7.3f, 5.7f}, kTravertineSmooth, Material::Interior);
+    boxL(c, {kGalleryX1 + 0.05f, kGalleryY + 2.6f, 5.7f}, {kGalleryX1 + 0.4f, 7.3f, 11.2f}, kTravertineSmooth, Material::Interior);
     // And a travertine screen close behind the middle flight's top, as in the real lobby, where
     // the stair climbs straight at the stone (the lifts are round behind it).
-    boxL(c, {kGalleryX0 + 4.0f, kGalleryY, -3.8f}, {kGalleryX0 + 4.45f, 7.3f, 3.8f}, kTravertine * 1.08f, Material::Interior);
+    boxL(c, {kGalleryX0 + 4.0f, kGalleryY, -3.8f}, {kGalleryX0 + 4.45f, 7.3f, 3.8f}, kTravertineSmooth * 1.02f, Material::Interior);
     c.mb.texture = -1;
     // Wayfinding totems at the stair's foot, either side (teal panels, white lines of text).
     // (slim and upright, pale sea-green, in the outer bays just inside the line of the columns)
@@ -1326,10 +1326,37 @@ void wackerLobby(const Ctx& c)
     // Escalators from the gallery down to the lift lobby.
     stairRun(c, {false, g.x1, 1.0f, 6.0f, 10.2f, kGalleryY, 0.0f, Run::Escalator});
     // Reception desk (south), lounge (north) against the travertine.
-    c.mb.texture = sf.marble;
-    boxL(c, {-20.0f, kGalleryY, 5.0f}, {-18.8f, kGalleryY + 1.1f, 9.0f}, kTravertine * 0.8f, Material::Interior);
-    boxL(c, {kGalleryX1 + 0.05f, kGalleryY, -10.8f}, {kGalleryX1 + 0.3f, 7.3f, -7.0f}, kTravertine, Material::Interior);
     c.mb.texture = -1;
+    boxL(c, {-20.0f, kGalleryY, 5.0f}, {-18.8f, kGalleryY + 1.1f, 9.0f}, kTravertineSmooth * 0.9f, Material::Interior);
+    boxL(c, {kGalleryX1 + 0.05f, kGalleryY, -10.8f}, {kGalleryX1 + 0.3f, 7.3f, -7.0f}, kTravertineSmooth, Material::Interior);
+    c.mb.texture = -1;
+    // The tenants' lounge on the gallery's north side (as the 2017 refit's): a rug under the
+    // chairs, a stretched, softly lit ceiling over its east half, and a drape of fine metal chain
+    // hung from a ceiling track, closing the lounge off from the stair's top with a shimmer you
+    // half see through.
+    {
+        const float rx0 = -23.4f, rx1 = -16.8f, rz0 = -10.4f, rz1 = -4.0f, ry = kGalleryY + 0.008f;
+        floorQuad(c, rx0, rz0, rx1, rz1, ry, glm::vec3(0.16f, 0.17f, 0.19f), Material::Interior);
+        floorQuad(c, rx0 + 0.25f, rz0 + 0.25f, rx1 - 0.25f, rz1 - 0.25f, ry + 0.002f, glm::vec3(0.28f, 0.29f, 0.31f), Material::Interior);
+        for (float x = rx0 + 0.9f; x < rx1 - 0.6f; x += 1.1f) // a faint woven stripe
+            floorQuad(c, x, rz0 + 0.25f, x + 0.05f, rz1 - 0.25f, ry + 0.003f, glm::vec3(0.22f, 0.23f, 0.25f), Material::Interior);
+        // The stretched ceiling: one taut lit membrane in a slim dark frame.
+        const float cx0 = -19.7f, cx1 = -14.3f, cz0 = -11.0f, cz1 = -4.2f, cy = 7.3f - 0.25f;
+        boxL(c, {cx0 - 0.06f, cy - 0.02f, cz0 - 0.06f}, {cx1 + 0.06f, cy + 0.25f, cz1 + 0.06f}, glm::vec3(0.06f), Material::Interior, false);
+        boxL(c, {cx0, cy - 0.03f, cz0}, {cx1, cy - 0.02f, cz1}, glm::vec3(1.0f, 0.97f, 0.9f) * 0.85f, Material::Emissive, false);
+        addLamp(c, {(cx0 + cx1) * 0.5f, cy - 0.3f, (cz0 + cz1) * 0.5f}, glm::vec3(1.0f, 0.93f, 0.82f) * 3.0f, 6.5f, {0.0f, -1.0f, 0.0f}, 150.0f,
+                {(cx1 - cx0) * 0.4f, 0.0f, (cz1 - cz0) * 0.4f});
+        // The chain drape along z ~ -3.9: strands 4 cm apart in soft folds, from a black track.
+        const float dz = -3.9f, top = 7.25f, foot = kGalleryY + 0.06f, dx0 = -19.6f, dx1 = -14.4f;
+        boxL(c, {dx0 - 0.05f, top - 0.06f, dz - 0.22f}, {dx1 + 0.05f, top + 0.05f, dz + 0.22f}, glm::vec3(0.04f), Material::Interior, false);
+        const glm::vec3 chain{0.66f, 0.62f, 0.54f}; // lit as paint: metal ignores the lamps and reads black
+        for (float x = dx0; x < dx1; x += 0.04f) {
+            const float fold = 0.14f * std::sin(x * 4.1f) + 0.05f * std::sin(x * 11.3f + 0.7f);
+            const float z = dz + fold;
+            const float shade = 0.85f + 0.3f * std::cos(x * 4.1f); // the folds' faces turned to the light or away
+            boxL(c, {x, foot, z - 0.006f}, {x + 0.012f, top - 0.06f, z + 0.006f}, chain * shade, Material::Interior, false);
+        }
+    }
     // The cloud: some 4,000 polished discs on fine wires under the ceiling over the stair's top,
     // dark graphite and mirror steel, packed into one thick curved mass that swells down lowest
     // over the middle flight and rolls up toward the sides (the real lobby's own sculpture, done

@@ -1220,6 +1220,39 @@ void skydeckDressing(const Ctx& c)
     }
     boxL(c, {4.0f, y + 2.85f, 0.9f}, {4.035f, y + 2.95f, 2.2f}, glm::vec3(0.8f), Material::Emissive); // its title
     printPicture(c, "panorama.jpg", {4.02f, y + 0.2f, -0.5f}, {0.0f, 0.0f, -3.6f}, {0.0f, 3.1f, 0.0f}, {0.3f, 0.0f}, {0.62f, 0.95f}, 0.26f);
+    // The wall's other face, toward the express lifts' doors: a sequin wall, thousands of loose
+    // metal discs each hung at its own tilt, catching the lamps as you walk past. Gold below a
+    // skyline running along it, silver sky above (our own pattern).
+    {
+        const float wx = 3.6f, step = 0.06f, half = 0.026f;
+        auto hash = [](float a, float b) {
+            const float n = std::sin(a * 127.1f + b * 311.7f) * 43758.5453f;
+            return n - std::floor(n);
+        };
+        auto skyline = [](float z) { // building tops along the wall, 1.0 - 2.4 m up
+            const float b = std::floor(z / 0.42f);
+            const float n = std::sin(b * 91.7f) * 1531.3f;
+            const float r = n - std::floor(n);
+            return 1.0f + 1.4f * r * r + (std::abs(z + 0.8f) < 0.25f ? 0.9f : 0.0f); // and one tall one with its masts
+        };
+        boxL(c, {wx - 0.02f, y + 0.1f, -4.45f}, {wx, y + 3.35f, 4.45f}, glm::vec3(0.03f), Material::Interior);
+        for (float z = -4.4f; z < 4.4f; z += step)
+            for (float h = 0.16f; h < 3.3f; h += step) {
+                const float zz = z + (int(h / step) % 2 ? step * 0.5f : 0.0f); // rows offset, as scales
+                const float r0 = hash(zz, h), r1 = hash(h, zz);
+                const glm::vec3 n = glm::normalize(glm::vec3(-1.0f, (r0 - 0.5f) * 0.9f, (r1 - 0.5f) * 0.9f));
+                const glm::vec3 u = glm::normalize(glm::cross(n, glm::vec3(0, 1, 0))), v = glm::cross(u, n);
+                const glm::vec3 o{wx - 0.03f, y + h, zz};
+                const bool gold = h < skyline(zz);
+                const float shine = 0.55f + 0.6f * r0 * r1;
+                const glm::vec3 col = (gold ? glm::vec3(0.72f, 0.55f, 0.26f) : glm::vec3(0.7f, 0.72f, 0.75f)) * shine;
+                const glm::vec3 a = o - u * half - v * half, b = o + u * half - v * half, d = o + u * half + v * half, e = o - u * half + v * half;
+                quadFacing(c.mb, c.P(a.x, a.y, a.z), c.P(b.x, b.y, b.z), c.P(d.x, d.y, d.z), c.P(e.x, e.y, e.z), n, col, Material::Interior);
+            }
+        // Grazing light down its face from the ceiling, so the discs flash in turn.
+        for (float z : {-3.0f, 0.0f, 3.0f})
+            addLamp(c, {wx - 1.2f, ceil - 0.4f, z}, glm::vec3(1.0f, 0.92f, 0.8f) * 3.0f, 5.0f, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), 70.0f);
+    }
 }
 
 void upperDressing(const Ctx& c)
