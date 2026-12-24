@@ -3,6 +3,9 @@
 #include "Random.h"
 #include "furniture/FurnitureStock.h"
 
+#include <redline/Model.h>
+#include <redline/Textures.h>
+
 #include <algorithm>
 #include <initializer_list>
 #include <map>
@@ -156,8 +159,74 @@ const std::vector<Rule>& rules()
         {"tractor_seat_stool", {F::MetalStool, F::BarStool}, Workshop, 0, 5},
         {"tire_stack_stool", {F::MetalStool}, Workshop | Squat, 0, 3},
         // Footstools.
-        {"buttoned_storage_ottoman", {F::Ottoman}, Home | Boutique, 3, 5},
+        {"buttoned_storage_ottoman", {F::Ottoman}, Home | Boutique | Hotel, 3, 5},
         {"stool_velvet_drum", {F::Ottoman}, Home | Boutique, 3, 5},
+        // Tables, storage and dining (batches 7 and 8): by the built-in kind each stands in for.
+        {"bombe_commode", {F::Dresser}, Home, 4, 5},
+        {"brass_glass_coffee_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 4, 5},
+        {"cherry_china_cabinet", {F::VintageCabinet, F::Sideboard}, Home | Lounge, 3, 5},
+        {"library_bookcase_green", {F::Bookshelf}, Home | Boss | Loft, 4, 5},
+        {"marble_tray_side_table", {F::SideTable}, Home, 3, 5},
+        {"pipe_plank_shelf", {F::Bookshelf}, Home | Boss | Loft, 2, 4},
+        {"red_tool_chest", {F::ToolChest}, Workshop, 0, 5},
+        {"tansu_step_chest", {F::VintageCabinet, F::Sideboard}, Home | Lounge, 3, 5},
+        {"japandi_dining_table_oak", {F::DiningTable}, Home, 2, 5},
+        {"modern_dining_table_four_smoked", {F::DiningTable}, Home, 2, 4},
+        {"modern_dining_table_six_smoked", {F::DiningTable}, Home, 3, 5},
+        {"modern_dining_chair_navy", {F::DiningChair, F::WoodenChair}, Home, 2, 5},
+        {"modern_dining_chair_rust", {F::DiningChair, F::WoodenChair}, Home, 2, 5},
+        {"modern_dining_chair_sand", {F::DiningChair, F::WoodenChair}, Home, 2, 5},
+        {"diner_table_teal", {F::RoundTable}, Diner, 0, 5},
+        {"wire_shelf_rack", {F::SteelShelves}, Workshop | Breakroom, 0, 5},
+        {"partners_executive_desk", {F::OfficeDesk}, Boss, 3, 5},
+        {"flatpack_desk_chipped", {F::OfficeDesk}, Office | Loft | Motel, 0, 3},
+        {"modern_dining_table_four_oak", {F::DiningTable}, Home, 2, 4},
+        {"modern_dining_table_six_oak", {F::DiningTable}, Home, 3, 5},
+        {"modern_dining_chair_grey", {F::DiningChair, F::WoodenChair}, Home, 2, 5},
+        {"fluted_stone_table_bianco", {F::RoundTable}, Home | Cafe, 4, 5},
+        {"office_bench_desk", {F::OfficeDesk}, Office, 2, 5},
+        {"campaign_secretary", {F::Dresser}, Home, 3, 5},
+        {"spindle_dining_chair_walnut", {F::DiningChair, F::WoodenChair}, Home, 3, 5},
+        {"chrome_diner_chair_red", {F::DiningChair, F::WoodenChair}, Diner, 0, 5},
+        {"bistro_cafe_table", {F::RoundTable}, Cafe | Tavern | Diner | Home, 0, 5},
+        {"diner_stool_red", {F::BarStool, F::MetalStool}, Diner, 0, 5},
+        {"deco_dining_table_walnut", {F::DiningTable}, Home, 4, 5},
+        {"trestle_dining_table_oak", {F::DiningTable}, Home, 2, 4},
+        {"diner_table_red", {F::RoundTable}, Diner, 0, 5},
+        {"balloon_back_chair_burgundy", {F::DiningChair, F::WoodenChair}, Home, 3, 5},
+        {"deco_dining_chair_emerald", {F::DiningChair, F::WoodenChair}, Home, 4, 5},
+        {"ladderback_rush_chair_blue", {F::DiningChair, F::WoodenChair}, Home, 1, 3},
+        {"saddle_counter_stool_walnut", {F::BarStool}, Tavern | Lounge | Home, 3, 5},
+        {"diner_stool_cream", {F::BarStool, F::MetalStool}, Diner, 0, 5},
+        {"diner_stool_teal", {F::BarStool, F::MetalStool}, Diner, 0, 5},
+        {"apothecary_chest", {F::Sideboard, F::VintageCabinet}, Home, 2, 5},
+        {"barn_door_console", {F::Sideboard, F::VintageCabinet}, Home, 1, 4},
+        {"barrister_bookcase", {F::Bookshelf}, Home | Boss | Loft, 3, 5},
+        {"cane_record_cabinet", {F::Sideboard, F::VintageCabinet}, Home, 2, 5},
+        {"deco_drinks_cabinet", {F::VintageCabinet, F::Sideboard}, Home | Lounge | Boss, 4, 5},
+        {"diamond_wine_rack", {F::VintageCabinet}, Home | Lounge | Tavern, 4, 5},
+        {"leaning_ladder_shelf", {F::Bookshelf}, Home | Boss | Loft, 2, 4},
+        {"reeded_walnut_sideboard", {F::Sideboard, F::VintageCabinet}, Home, 3, 5},
+        {"steamer_trunk_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 1, 3},
+        {"chrome_glass_etagere", {F::Bookshelf}, Home | Boss | Loft, 4, 5},
+        {"milk_crate_shelf", {F::Bookshelf}, Squat | Home, 0, 1},
+        {"parts_bin_rack", {F::SteelShelves}, Workshop, 0, 5},
+        {"rivet_garage_shelving", {F::SteelShelves}, Workshop | Breakroom, 0, 5},
+        {"steel_filing_cabinet", {F::SteelShelves, F::Bookshelf}, Office | Boss, 0, 5},
+        {"wire_rack_shelving", {F::SteelShelves}, Workshop | Breakroom, 0, 5},
+        {"cable_spool_table", {F::CoffeeTable, F::IndustrialTable}, Squat | Home | Loft, 0, 2},
+        {"deco_waterfall_console", {F::Sideboard, F::VintageCabinet}, Home, 4, 5},
+        {"factory_cart_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 2, 4},
+        {"farmhouse_coffee_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 2, 4},
+        {"hairpin_writing_desk", {F::OfficeDesk}, Office | Loft | Hotel, 2, 4},
+        {"live_edge_slab_table", {F::DiningTable}, Home, 3, 5},
+        {"pallet_coffee_table", {F::CoffeeTable, F::IndustrialTable}, Squat | Home | Loft, 0, 2},
+        {"sawhorse_door_desk", {F::OfficeDesk}, Office | Loft | Workshop, 0, 2},
+        {"standing_desk_electric", {F::OfficeDesk}, Office | Loft, 3, 5},
+        {"teak_nesting_tables", {F::SideTable}, Home, 2, 5},
+        {"eighties_smoked_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 3, 5},
+        {"folding_banquet_table", {F::DiningTable}, Breakroom | Meeting | Home, 0, 1},
+        {"travertine_plinth_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 4, 5},
     };
     return list;
 }
@@ -335,6 +404,122 @@ bool handBuiltMattress(FurnitureId look, float& across, float& forward, glm::vec
     forward = best->centre.z - st->middleZ;
     size = {best->half.x * 2.0f, best->half.z * 2.0f};
     return true;
+}
+
+namespace {
+
+// The shelves of one piece, from its finest detail level's fixed parts.
+std::vector<HandBuiltShelf> findShelves(const furniture::Piece& piece, float middleX, float middleZ)
+{
+    std::vector<HandBuiltShelf> out;
+    redline::TextureLibrary sets; // only collected, never built
+    std::vector<std::string> names;
+    std::vector<redline::MeshData> meshes;
+    if (!redline::loadGltfParts(piece.gltf, sets, names, meshes))
+        return out;
+    auto moving = [&](const std::string& n) {
+        for (const furniture::MovingPart& m : piece.moving)
+            if (n == m.node || n.starts_with(m.node + "_"))
+                return true;
+        return false;
+    };
+    // Flat upward faces, by height (1 cm steps): how much area, and over what footprint.
+    struct Level { float area = 0.0f; glm::vec2 lo{1e9f}, hi{-1e9f}; };
+    std::map<int, Level> levels;
+    redline::Bounds all;
+    struct Cover { float y0, y1, x0, x1; bool glass; };
+    std::vector<Cover> doors; // what hangs in front: solid doors hide the shelves behind them
+    for (size_t i = 0; i < meshes.size(); ++i) {
+        const std::string& n = names[i];
+        if (n.find("_LOD1") != std::string::npos || n.find("_LOD2") != std::string::npos || n.starts_with("glow_") ||
+            n.starts_with("cloth_"))
+            continue;
+        const redline::MeshData& m = meshes[i];
+        if (moving(n)) {
+            if (!m.vertices.empty() && n.find("door") != std::string::npos)
+                doors.push_back({m.bounds.min.y, m.bounds.max.y, m.bounds.min.x, m.bounds.max.x, n.find("glass") != std::string::npos});
+            continue;
+        }
+        for (const redline::Vertex& v : m.vertices)
+            all.include(v.position);
+        for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+            const glm::vec3 a = m.vertices[m.indices[t]].position, b = m.vertices[m.indices[t + 1]].position,
+                            c = m.vertices[m.indices[t + 2]].position;
+            const glm::vec3 n3 = glm::cross(b - a, c - a);
+            const float len = glm::length(n3);
+            if (len < 1e-8f || n3.y / len < 0.97f)
+                continue;
+            Level& l = levels[int(std::floor((a.y + b.y + c.y) / 3.0f * 100.0f))];
+            l.area += len * 0.5f;
+            for (const glm::vec3& q : {a, b, c}) {
+                l.lo = glm::min(l.lo, glm::vec2(q.x, q.z));
+                l.hi = glm::max(l.hi, glm::vec2(q.x, q.z));
+            }
+        }
+    }
+    if (all.max.y - all.min.y < 0.5f)
+        return out; // too low for shelves under the top
+    const float footprint = (all.max.x - all.min.x) * (all.max.z - all.min.z);
+    // Merge neighbouring centimetres into one board each (its top).
+    struct Board { float y; Level l; };
+    std::vector<Board> boards;
+    for (const auto& [cm, l] : levels) {
+        if (!boards.empty() && float(cm) * 0.01f - boards.back().y < 0.025f) {
+            Board& b = boards.back();
+            b.y = float(cm) * 0.01f + 0.005f;
+            b.l.area += l.area;
+            b.l.lo = glm::min(b.l.lo, l.lo);
+            b.l.hi = glm::max(b.l.hi, l.hi);
+            continue;
+        }
+        boards.push_back({float(cm) * 0.01f + 0.005f, l});
+    }
+    std::vector<Board> shelves;
+    for (const Board& b : boards)
+        if (b.l.area > 0.22f * footprint && b.l.hi.x - b.l.lo.x > 0.25f && b.l.hi.y - b.l.lo.y > 0.15f)
+            shelves.push_back(b);
+    for (size_t k = 0; k + 1 < shelves.size(); ++k) { // the top board has nothing over it but the room
+        const Board& b = shelves[k];
+        const float headroom = shelves[k + 1].y - b.y - 0.02f;
+        if (b.y < all.min.y + 0.12f || headroom < 0.17f)
+            continue;
+        bool hidden = false;
+        for (const Cover& d : doors)
+            hidden = hidden || (!d.glass && d.y0 < b.y + 0.1f && d.y1 > b.y + 0.1f && d.x1 - d.x0 > 0.3f * (b.l.hi.x - b.l.lo.x));
+        if (hidden)
+            continue;
+        HandBuiltShelf s;
+        s.height = b.y - all.min.y;
+        s.across = (b.l.lo.x + b.l.hi.x) * 0.5f - middleX;
+        s.forward = (b.l.lo.y + b.l.hi.y) * 0.5f - middleZ;
+        s.width = b.l.hi.x - b.l.lo.x;
+        s.depth = b.l.hi.y - b.l.lo.y;
+        s.headroom = headroom;
+        out.push_back(s);
+    }
+    return out;
+}
+
+std::mutex g_shelfMutex;
+std::map<std::string, std::vector<HandBuiltShelf>> g_shelves;
+
+} // namespace
+
+std::vector<HandBuiltShelf> handBuiltShelves(FurnitureId look)
+{
+    const furniture::Stock* st = furniture::stockOf(look);
+    const auto* pieces = furniture::stockPieces();
+    if (!st || !pieces || size_t(st->piece) >= pieces->size())
+        return {};
+    const furniture::Piece& piece = (*pieces)[size_t(st->piece)];
+    {
+        std::lock_guard lock(g_shelfMutex);
+        if (auto it = g_shelves.find(piece.id); it != g_shelves.end())
+            return it->second;
+    }
+    std::vector<HandBuiltShelf> found = findShelves(piece, st->middleX, st->middleZ);
+    std::lock_guard lock(g_shelfMutex);
+    return g_shelves.emplace(piece.id, std::move(found)).first->second;
 }
 
 int handBuiltRuleCount() { return int(rules().size()); }

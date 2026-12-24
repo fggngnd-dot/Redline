@@ -1308,6 +1308,20 @@ void PedestrianSystem::ambientPose(Pedestrian& p, HumanoidPose& pose, float dt)
                     motion::sitAt(base, seed, p.seatHeight, scale, act);
                 if (!info.seated && p.activity != Activity::None)
                     motion::layerActivity(p.activity, p.activityTime, seed, act, 1.0f);
+                if (p.seatPose == 1 || p.seatPose == 2) {
+                    // How they hold themselves (Pedestrian::seatPose), over the clip's slouch; the head kept level.
+                    auto rx = [](float a) { return glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)); };
+                    const float sway = 0.03f * std::sin(p.activityTime * 0.7f + float(p.id % 13u));
+                    if (p.seatPose == 1) { // back against the cushions, at ease
+                        act.local[Spine] = rx(-0.26f + sway) * act.local[Spine];
+                        act.local[Chest] = rx(-0.12f) * act.local[Chest];
+                        act.local[Head] = rx(0.3f) * act.local[Head];
+                    } else { // sat up
+                        act.local[Spine] = rx(-0.15f + sway) * act.local[Spine];
+                        act.local[Chest] = rx(-0.06f) * act.local[Chest];
+                        act.local[Head] = rx(0.16f) * act.local[Head];
+                    }
+                }
                 seatedLegs(p, act);
                 pose = act;
             }

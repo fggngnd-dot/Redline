@@ -49,6 +49,7 @@ public:
         float yaw = 0.0f;
         Spot::Kind kind = Spot::Kind::Stand;
         float seat = -1.0f;
+        bool lounge = false;   // on a sofa or an armchair (sat back), not a chair at a table (sat up)
         int look = 0;
         bool asleep = false;
         bool together = false; // sitting with someone else in the room (they talk)

@@ -78,6 +78,15 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
         s.customer = s.unit >= 0 && plan.units[size_t(s.unit)].kind == UnitKind::Shop && k == Spot::Kind::Seat;
         s.piece = pc.at;
         s.pieceSize = pc.size;
+        switch (pc.model) {
+        case FurnitureId::Sofa:
+        case FurnitureId::SofaChesterfield:
+        case FurnitureId::SofaSectional:
+        case FurnitureId::ArmChair:
+        case FurnitureId::ModernArmChair:
+        case FurnitureId::LoungeChair: s.lounge = k == Spot::Kind::Seat; break;
+        default: break;
+        }
         out.push_back(s);
     };
     // Desks, to tell a desk chair from a dining chair.

@@ -53,6 +53,15 @@ bool handBuiltOpens(FurnitureId look);
 // as HandBuiltSeat) and its size across and long. False: not known.
 bool handBuiltMattress(FurnitureId look, float& across, float& forward, glm::vec2& size);
 
+// A hand-built piece's open shelves (a bookcase's, an etagere's; not the top, not behind solid doors), found
+// from its model's flat upward faces: each one's height, its middle from the footprint's middle (across,
+// forward, as HandBuiltSeat), its size across and deep, and the headroom over it. Read from the model the
+// first time a piece is asked for (a few milliseconds), then kept. Empty: none, or not installed.
+struct HandBuiltShelf {
+    float height = 0.0f, across = 0.0f, forward = 0.0f, width = 0.0f, depth = 0.0f, headroom = 0.0f;
+};
+std::vector<HandBuiltShelf> handBuiltShelves(FurnitureId look);
+
 // The rule list, for checks: how many rules name a piece that isn't installed (0 when all are).
 int handBuiltRulesMissing();
 int handBuiltRuleCount();

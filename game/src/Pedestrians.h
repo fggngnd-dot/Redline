@@ -320,6 +320,8 @@ struct Pedestrian {
     uint32_t follow = 0;         // walking along beside this person (friends, a couple)
     float followSide = 0.75f;    // metres to the side of them (+ = their right)
     float seatHeight = -1.0f;    // sitting: the seat's top above their feet (< 0: not sitting)
+    uint8_t seatPose = 0;        // sitting, how they hold themselves over the clip: 0 as it is, 1 sat back in a
+                                 // sofa or an armchair against its back, 2 sat up straight at a table or a desk
     float sitBlend = 0.0f;       // 0 standing .. 1 down on the seat
     float rising = 0.0f;         // seconds left of getting up from a seat
     glm::vec2 faceTo{0.0f};      // Idle in a scene: the point they face

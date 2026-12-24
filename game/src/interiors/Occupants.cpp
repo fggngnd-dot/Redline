@@ -201,6 +201,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.lounge = s.spot.lounge;
                 p.look = r.look;
                 p.asleep = asleep;
                 p.bed = s.piece;
@@ -231,6 +232,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.lounge = s.spot.lounge;
                 p.look = r.look;
                 p.what = "on shift at " + (s.place.empty() ? std::string(life::occupationName(r.job)) : s.place);
                 m_present.push_back(p);
@@ -251,6 +253,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.lounge = s.spot.lounge;
                 p.look = standInLook(h);
                 p.what = "minding " + (s.place.empty() ? std::string("the shop") : s.place);
                 m_present.push_back(p);
@@ -288,6 +291,7 @@ void Occupants::refresh(const InteriorSystem& interiors, const life::LifeSystem&
                 p.yaw = s.yaw;
                 p.kind = s.spot.kind;
                 p.seat = s.spot.seat;
+                p.lounge = s.spot.lounge;
                 p.look = standInLook(h >> 8);
                 p.customer = true;
                 p.business = s.business;
@@ -373,6 +377,8 @@ void Occupants::sync(PedestrianSystem& people)
         if (q.seat >= 0.0f && !q.asleep) {
             p->seatHeight = q.seat;
             p->sitBlend = 1.0f;
+            // Back in a sofa or an armchair; up at a table or a desk (stools and bar seats as the clip has them).
+            p->seatPose = q.lounge ? 1 : q.kind == Spot::Kind::Desk || (q.kind == Spot::Kind::Seat && q.seat >= 0.44f && q.seat < 0.55f) ? 2 : 0;
         }
         if (a != motion::Activity::None && (q.seat < 0.0f || motion::activityInfo(a).seated || motion::activityInfo(a).walkable)) {
             p->activity = a;
@@ -474,8 +480,10 @@ redline::MeshData Occupants::duvetMesh(int style, int shape)
     // toes standing up, then the foot of the mattress.
     auto bodyHigh = [&](float zm) {
         struct K { float z, h, w; };
-        static const K keys[] = {{0.0f, 0.17f, 0.25f}, {0.18f, 0.18f, 0.25f}, {0.42f, 0.16f, 0.23f}, {0.62f, 0.13f, 0.17f},
-                                 {0.9f, 0.11f, 0.15f}, {1.15f, 0.09f, 0.13f}, {1.33f, 0.17f, 0.15f}, {1.43f, 0.08f, 0.2f}, {1.5f, 0.0f, 0.25f}};
+        // (A body lies about a quarter of a metre deep at the chest with the arms at its sides, the pelvis
+        // 0.11 m over the mattress: the cover clears it and drapes off.)
+        static const K keys[] = {{0.0f, 0.32f, 0.36f}, {0.18f, 0.33f, 0.36f}, {0.42f, 0.3f, 0.34f}, {0.62f, 0.27f, 0.26f},
+                                 {0.9f, 0.24f, 0.23f}, {1.1f, 0.22f, 0.22f}, {1.36f, 0.38f, 0.26f}, {1.46f, 0.24f, 0.28f}, {1.5f, 0.0f, 0.3f}};
         if (zm <= keys[0].z)
             return glm::vec2(keys[0].h, keys[0].w);
         for (size_t i = 1; i < std::size(keys); ++i)
@@ -494,7 +502,7 @@ redline::MeshData Occupants::duvetMesh(int style, int shape)
         float rise = 0.0f;
         for (int b = 0; b < bodies; ++b) {
             const float t = std::abs(u - centres[b]) * W / hw.y;
-            float g = std::exp(-std::pow(t, 2.4f));
+            float g = std::exp(-std::pow(t, 3.0f));
             // A shallow groove between the legs.
             if (zm > 0.55f && zm < 1.3f)
                 g -= 0.12f * std::exp(-t * t * 40.0f) * std::sin((zm - 0.55f) / 0.75f * 3.14159f);

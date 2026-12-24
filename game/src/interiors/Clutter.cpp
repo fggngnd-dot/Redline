@@ -157,7 +157,7 @@ bool isHome(buildings::Use u)
 
 // A top things can stand on: a table, a desk, a run of counter.
 struct Surface {
-    enum Kind : uint8_t { Coffee, Dining, Night, Side, Dresser, Desk, Counter, Range, TvTop, Vanity, Washer };
+    enum Kind : uint8_t { Coffee, Dining, Night, Side, Dresser, Desk, Counter, Range, TvTop, Vanity, Washer, Shelf };
     Kind kind;
     int room, floor;
     int on;            // piece index, or -(10 + kit index)
@@ -266,6 +266,23 @@ private:
                 case FurnitureId::Ottoman: addPiece(int(i), Surface::Side, h, 0.08f); break;
                 default: break;
                 }
+                // A hand-built bookcase's or etagere's open shelves (under its top).
+                if (pc.look != FurnitureId::Count)
+                    for (const HandBuiltShelf& sh : handBuiltShelves(pc.look)) {
+                        Surface s;
+                        s.kind = Surface::Shelf;
+                        s.room = pc.room;
+                        s.floor = pc.floor;
+                        s.on = int(i);
+                        s.f = pc.front();
+                        s.c = pc.at + glm::vec2(s.f.y, -s.f.x) * sh.across + s.f * sh.forward;
+                        s.w = sh.width - 0.04f;
+                        s.d = sh.depth - 0.02f;
+                        s.y = sh.height;
+                        s.clearance = sh.headroom;
+                        if (s.w > 0.15f && s.d > 0.1f)
+                            surfaces.push_back(s);
+                    }
             } else if (pc.fixture == Fixture::Counter) {
                 addPiece(int(i), Surface::Counter, pc.height, 0.04f);
                 Surface& s = surfaces.back();
@@ -707,6 +724,29 @@ private:
         case RoomKind::Warehouse: storage(); break;
         case RoomKind::ShopFloor: shop(); break;
         default: break;
+        }
+        shelves();
+    }
+
+    // Open shelves: books in rows along them (binders in offices, boxes in workshops), now and then a
+    // stack lying flat, a frame, a plant or a candle in a gap; fuller where someone reads.
+    void shelves()
+    {
+        const Room& room = p.rooms[size_t(ri)];
+        const bool office = room.kind == RoomKind::OpenOffice || room.kind == RoomKind::Office || room.kind == RoomKind::BackOffice ||
+                            room.kind == RoomKind::Meeting;
+        const bool store = room.kind == RoomKind::Workshop || room.kind == RoomKind::Warehouse || room.kind == RoomKind::StockRoom;
+        const float full = office || store ? 0.8f : std::clamp(0.45f + (hh->reader ? 0.4f : 0.0f) + 0.15f * hh->tidy, 0.3f, 0.95f);
+        for (Surface* s : surfacesIn(ri, {Surface::Shelf})) {
+            const int rows = std::max(1, int(s->w / 0.3f));
+            for (int k = 0; k < rows; ++k) {
+                if (!rng.chance(full))
+                    continue;
+                Prop pr = store ? Prop::CardboardBoxes : office ? (rng.chance(0.7f) ? Prop::BindersRow : Prop::BooksRow) : Prop::BooksRow;
+                if (!store && !office && rng.chance(0.12f))
+                    pr = rng.chance(0.5f) ? Prop::BookStack : rng.chance(0.5f) ? Prop::PictureFrame : rng.chance(0.5f) ? Prop::DeskPlant : Prop::Candles;
+                scatter(*s, pr, pr == Prop::BooksRow || pr == Prop::BindersRow ? Back : Anywhere, pr == Prop::BooksRow ? 0.02f : 0.25f);
+            }
         }
     }
 
