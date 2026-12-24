@@ -118,10 +118,12 @@ std::shared_ptr<EngineTable> loadTable(const std::string& name, int depth = 0)
     return table;
 }
 
-// Plays overlapping grains (short Hann-windowed slices) from one window of an
-// engine recording, retuned by `rate`. Grains overlap by half, which sums back
-// to a steady level; each starts at a random place in its window, so a short
-// window never repeats audibly.
+// Plays overlapping grains (Hann-windowed slices, half overlapped) from one window of an engine
+// recording, retuned by `rate`. Each grain carries on from where the last one was reading, so
+// overlapping grains hold the same stretch of sound in step and sum back to the recording itself;
+// only when the reading reaches the window's end does a grain jump back to a random place in it
+// (one smooth crossfade, never a repeating pattern). Random starts on every grain made the grains
+// beat against each other: the engine sounded choppy.
 struct GrainStream {
     struct Grain {
         double pos = 0.0, rate = 1.0;
@@ -131,17 +133,25 @@ struct GrainStream {
     std::array<Grain, 4> grains{};
     int untilNext = 0;
     uint32_t rng = 1;
+    const EngineTable::Point* last = nullptr;
+    double next = 0.0; // where the next grain reads from, in clip frames
 
     float run(const redline::audio::Clip& clip, const EngineTable::Point* point, double rate, float gain, float sr)
     {
         if (--untilNext <= 0 && point && gain > 1e-4f) {
-            const int length = int(std::min(0.07, point->length * 0.6) * sr);
+            const int length = int(std::min(0.1, point->length * 0.5) * sr);
             untilNext = std::max(length / 2, 8);
             for (Grain& g : grains)
                 if (g.age >= g.length) {
-                    const double span = point->length * clip.rate - double(length) * rate * clip.rate / sr;
-                    g.pos = point->start * clip.rate + std::max(0.0, span) * double(unit(rng));
-                    g.rate = rate * clip.rate / sr;
+                    const double step = rate * clip.rate / sr; // clip frames per output sample
+                    const double from = point->start * clip.rate;
+                    const double span = point->length * clip.rate - double(length) * step;
+                    if (point != last || next < from || next > from + std::max(0.0, span))
+                        next = from + std::max(0.0, span) * double(unit(rng));
+                    last = point;
+                    g.pos = next;
+                    next += double(untilNext) * step;
+                    g.rate = step;
                     g.age = 0;
                     g.length = length;
                     g.gain = gain;
@@ -239,7 +249,7 @@ public:
             m_cut += (cut - m_cut) * smooth;
             m_doppler += (dop - m_doppler) * smooth * 0.25f;
             m_rpm += (rpm.load(std::memory_order_relaxed) - m_rpm) * smooth;
-            m_load += (load.load(std::memory_order_relaxed) - m_load) * smooth * 0.4f;
+            m_load += (load.load(std::memory_order_relaxed) - m_load) * smooth * 0.15f; // ~0.15 s, as a throttle
             m_vol += (volume.load(std::memory_order_relaxed) - m_vol) * smooth;
             m_pan += (pan.load(std::memory_order_relaxed) - m_pan) * smooth;
             if (--m_untilPick <= 0) { // re-pick the windows every few ms (cheap, and smooth enough)
@@ -251,9 +261,17 @@ public:
                 const redline::audio::Clip& clip = *m_table->grains;
                 const float look = std::max(m_rpm, 100.0f) * m_table->retune;
                 const float lOn = std::sqrt(std::clamp(m_load, 0.0f, 1.0f));
-                const float lOff = std::sqrt(1.0f - std::clamp(m_load, 0.0f, 1.0f)) * 0.6f; // coasting: quieter
+                const float lOff = std::sqrt(1.0f - std::clamp(m_load, 0.0f, 1.0f)) * 0.8f; // coasting: quieter
                 const EngineTable::Point* pts[4] = {m_on[0], m_on[1], m_off[0], m_off[1]};
-                const float w[4] = {m_onW[0] * lOn, m_onW[1] * lOn, m_offW[0] * lOff, m_offW[1] * lOff};
+                float w[4] = {m_onW[0] * lOn, m_onW[1] * lOn, m_offW[0] * lOff, m_offW[1] * lOff};
+                // A window keeps the stream that is already playing it as the revs move past it (the
+                // lower point of one pair is the upper one of the next): switching streams would make
+                // both jump at once, a stutter every few percent of a rev sweep.
+                for (int pair = 0; pair < 4; pair += 2)
+                    if (m_streams[pair].last == pts[pair + 1] || m_streams[pair + 1].last == pts[pair]) {
+                        std::swap(pts[pair], pts[pair + 1]);
+                        std::swap(w[pair], w[pair + 1]);
+                    }
                 float grains = 0.0f;
                 for (int i = 0; i < 4; ++i)
                     if (pts[i])
@@ -275,7 +293,7 @@ public:
             // louder with revs and throttle.
             const float rev = std::clamp(m_rpm / std::max(redline.load(std::memory_order_relaxed), 1000.0f), 0.0f, 1.1f);
             const float floor = m_table->idleLoud;
-            s *= (floor + (1.0f - floor) * rev) * (0.7f + 0.3f * std::clamp(m_load, 0.0f, 1.0f));
+            s *= (floor + (1.0f - floor) * rev) * (0.8f + 0.2f * std::clamp(m_load, 0.0f, 1.0f));
             if (m_body) {
                 // The chest of a big engine: lift the lows, ease the top, then a soft clip (tanh) that
                 // rounds the loudest pulses into growl. Unity gain for quiet passages.
@@ -912,6 +930,15 @@ bool renderCarAudioDemo(const std::string& path)
         engine->volume = 0.9f;
         mixer.add(engine);
         const float idle = d.physics.idleRpm, top = d.physics.shiftUpRpm;
+        if (std::getenv("REDLINE_AUDIO_DEMO_CARS")) { // idle, one long pull through the revs, a long lift-off
+            run(3.0f, [&](float) { engine->rpm = idle; engine->load = 0.0f; });
+            run(7.0f, [&](float u) { engine->rpm = idle + (top - idle) * u; engine->load = 1.0f; });
+            run(7.0f, [&](float u) { engine->rpm = top - (top - idle) * u; engine->load = 0.0f; });
+            run(2.0f, [&](float) { engine->rpm = idle; engine->load = 0.0f; });
+            mixer.remove(engine.get());
+            run(0.6f, [](float) {});
+            continue;
+        }
         run(1.5f, [&](float) { engine->rpm = idle; engine->load = 0.0f; });
         for (int gear = 0; gear < 3; ++gear)
             run(1.6f + 0.5f * float(gear), [&](float u) {
