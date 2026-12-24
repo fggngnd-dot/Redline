@@ -225,6 +225,10 @@ struct CarDesign {
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;
+    // Its light copy is read when one is about to appear, like a supercar's (CarPacks.h): the later handed-over
+    // blocks (true-to-life, luxury), whose 40 light copies would add about 0.6 GB of memory and 0.45 GB of video
+    // memory at start, for cars that are each only a small share of traffic.
+    bool lazyLight = false;
     bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
     bool hasRearSeat = false;

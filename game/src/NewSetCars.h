@@ -52,6 +52,8 @@ void addCityCars(std::vector<CarDesign>& list);
 void addRealisticCars(std::vector<CarDesign>& list);
 // vvslov's true-to-life cars, group 1 (tools/cars/newset/handover.py + convert.py): catalogue numbers 133-152.
 void addTrueToLifeCars(std::vector<CarDesign>& list);
+// vvslov's luxury pack: 20 saloons, limousines, tourers, SUVs and a van, catalogue numbers 220-239.
+void addLuxuryCars(std::vector<CarDesign>& list);
 
 
 } // namespace sandbox

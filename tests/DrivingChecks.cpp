@@ -154,7 +154,21 @@ int main()
     for (const sandbox::CarDesign& d : sandbox::carCatalogue())
         models.push_back(sandbox::buildCarModel(d));
     sandbox::fitBuiltInTyres(models);
-    const std::vector<sandbox::CarModelData> builtIn = models;
+    // (The driving values only: each car's meshes stay with `models`. Whole copies of 165 cars' packs, three of them
+    // in the handling checks below, ran a 15 GB machine out of memory.)
+    const auto drivingOnly = [](const std::vector<sandbox::CarModelData>& from) {
+        std::vector<sandbox::CarModelData> to;
+        to.reserve(from.size());
+        for (const sandbox::CarModelData& m : from) {
+            to.push_back(m);
+            sandbox::CarModelData& c = to.back();
+            for (redline::MeshData* mesh : {&c.body, &c.bodyFar, &c.bodyMid, &c.glass, &c.wheel, &c.wheelFar, &c.caliper, &c.wheelRear,
+                                            &c.wheelRearFar, &c.caliperRear, &c.wheelRim, &c.wheelRimFar, &c.tyreFlat, &c.tyreFlatFar})
+                *mesh = redline::MeshData{};
+        }
+        return to;
+    };
+    const std::vector<sandbox::CarModelData> builtIn = drivingOnly(models);
     std::string handlingText;
     if (const std::string path = sandbox::handlingPath(); !path.empty()) {
         std::ifstream f(path, std::ios::binary);
@@ -172,8 +186,8 @@ int main()
         int modelled = 0, everyday = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
-            if (d.livery != sandbox::Livery::None || d.oneOff)
-                continue;
+            if (d.livery != sandbox::Livery::None || d.oneOff || d.slug == "reserved")
+                continue; // (a placeholder holding a later block's catalogue number is no car: NewSetCars.cpp)
             ++everyday;
             const sandbox::CarModelData& m = models[mi];
             if (!m.modelled)

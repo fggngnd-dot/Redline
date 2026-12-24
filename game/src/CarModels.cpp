@@ -1428,6 +1428,7 @@ std::vector<CarDesign> makeCatalogue()
     addCityCars(list);   // vvslov's city service cars (NewSetCars.h): after the supercars
     addRealisticCars(list); // vvslov's realistic set (NewSetCars.h): after the city cars
     addTrueToLifeCars(list); // vvslov's true-to-life cars (NewSetCars.h): numbers 133-152
+    addLuxuryCars(list);     // vvslov's luxury pack (NewSetCars.h): numbers 220-239
     return list;
 }
 
@@ -5467,7 +5468,7 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (d.oneOff || d.piecePack) {
         // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
         // about to appear (CarPacks.h).
-        loadPiecePackModel(d, out, (d.exotic || d.heavyPack) && lazyPacks);
+        loadPiecePackModel(d, out, (d.exotic || d.heavyPack || d.lazyLight) && lazyPacks);
     } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
     }
@@ -5479,6 +5480,13 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         addGrime(*m, out.shape, d.wheelRadius);
         markLampSides(*m);
     }
+    // A held catalogue number (NewSetCars.cpp reservedEntry) is never drawn: no meshes, so its 70-odd copies cost
+    // nothing on the GPU (they took about 2 GB with the software renderer).
+    if (d.slug == "reserved")
+        for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar, &out.glass, &out.wheel, &out.wheelFar, &out.caliper,
+                                     &out.wheelRear, &out.wheelRearFar, &out.caliperRear, &out.wheelRim, &out.wheelRimFar, &out.tyreFlat,
+                                     &out.tyreFlatFar})
+            *m = redline::MeshData{};
     return out;
 }
 

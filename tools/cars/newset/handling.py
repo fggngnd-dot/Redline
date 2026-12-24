@@ -386,6 +386,50 @@ CARS = {
         "street", "rear", 2000, 0.6, 0.1, 0.95, 1.1, 0.24, 9000, 0.35, 0.84, 0.84, 2000, 447, 500, 4600, -3.82, 3.36, 4200, 1500, 0.5,
         0.5, 2.5, "3.82 2.63 1.45 1.0", extra_droop=0.05)),
     # vvslov's true-to-life cars, group 1 (12-24): the real cars' figures; bump and lock from check.py --fit.
+    # vvslov's luxury pack (12-24, catalogue 220-239): the real cars' figures; bump and lock from check.py --fit. Their
+    # soft springs would let a wheel hang 15-25 cm into the arch liner: extra_droop keeps the hang to 7 cm. The two
+    # 1930s cars ride their stiff leaf springs (1.4 Hz) and the slammed Shirane stiffer still, so none lifts a wheel cornering
+    # (less where a skirt sits low beside the tyre: the slammed Shirane's lips hang below its hubs, 1 cm).
+    "Regent Sovereign I": ("1931 coachbuilt limousine (follows the Phantom II): 7.7 overhead-valve straight six, four-speed, beam axles on leaf springs", 0.07, 30, R(
+        "street", "rear", 2500, 0.75, 0.05, 1.4, 1.5, 0.38, 14000, 0.5, 0.8, 0.8, 1500, 400, 400, 3000, -4.2, 3.9, 2700, 1000, 0.8, 0.65, 3.1, "3.45 2.06 1.4 1.0", extra_droop=-0.057)),
+    "Corliss Grand Eight": ("1932 grand tourer (follows the Duesenberg Model J): 6.9 twin-cam straight eight, three-speed, leaf springs", 0.07, 30, R(
+        "street", "rear", 2400, 0.72, 0.06, 1.4, 1.5, 0.38, 14000, 0.5, 0.82, 0.82, 1500, 580, 450, 4200, -3.8, 3.8, 3900, 1300, 0.8, 0.62, 2.9, "2.5 1.5 1.0", extra_droop=-0.057)),
+    "Regent Merrow": ("1956 luxury saloon (follows the Silver Cloud I): 4.9 straight six, four-speed automatic", 0.07, 30, R(
+        "street", "rear", 1880, 0.62, 0.08, 1.05, 1.15, 0.38, 9000, 0.4, 0.86, 0.86, 1900, 340, 450, 4200, -4.1, 3.42, 3900, 1500, 0.5, 0.5, 2.5, "3.82 2.63 1.45 1.0", extra_droop=-0.155)),
+    "Corliss Imperatrice": ("1959 finned convertible (follows the Eldorado Biarritz): 6.4 V8, three carburettors, four-speed automatic, air springs", 0.07, 30, R(
+        "street", "rear", 2300, 0.58, 0.08, 1.2, 1.3, 0.38, 12000, 0.35, 0.86, 0.86, 2000, 590, 500, 4800, -3.8, 2.94, 4400, 1500, 0.5, 0.52, 2.6, "3.97 2.55 1.55 1.0", extra_droop=-0.103)),
+    "Regent Sovereign V": ("1962 state limousine (follows the Phantom V): 6.2 V8, four-speed automatic, drum brakes with a servo", 0.07, 30, R(
+        "street", "rear", 2600, 0.66, 0.06, 1.0, 1.1, 0.38, 9000, 0.4, 0.84, 0.84, 2100, 450, 450, 4500, -4.1, 3.89, 4200, 1500, 0.5, 0.55, 3.0, "3.82 2.63 1.45 1.0", extra_droop=-0.178)),
+    "Hartwin Kanzler 63": ("1963 state saloon (follows the 600 W100): 6.3 V8, four-speed automatic, air springs", 0.05, 30, R(
+        "street", "rear", 2500, 0.62, 0.06, 1.1, 1.2, 0.42, 14000, 0.45, 0.9, 0.9, 2400, 500, 550, 5000, -5.1, 3.23, 4600, 1700, 0.45, 0.46, 2.7, "3.98 2.46 1.58 1.0", extra_droop=-0.135)),
+    "Ashcombe Merrivale": ("1986 long low saloon (follows the Double Six): 5.3 V12, three-speed automatic, independent rear", 0.07, 30, R(
+        "street", "rear", 1900, 0.52, 0.06, 1.15, 1.25, 0.4, 16000, 0.45, 0.94, 0.94, 2300, 400, 650, 6000, -2.09, 2.88, 5500, 1800, 0.4, 0.4, 2.2, "2.48 1.48 1.0", extra_droop=-0.118)),
+    "Kazehara Shirane": ("1991 VIP-style executive saloon (after the Legend and the Century, with our own V8): 4.0 V8, four-speed automatic", 0.07, 30, R(
+        "street", "rear", 1700, 0.53, 0.06, 1.6, 1.7, 0.42, 26000, 0.45, 0.96, 0.96, 2400, 360, 650, 6200, -2.21, 3.73, 5800, 1900, 0.35, 0.32, 2.2, "2.53 1.53 1.0 0.71", extra_droop=-0.087)),
+    "Corliss Grand Avenue": ("1998 stretch limousine (follows a 120 in Town Car stretch): 4.6 V8, four-speed automatic, heavy-duty springs", 0.05, 30, R(
+        "street", "rear", 3000, 0.62, 0.0, 1.0, 1.1, 0.42, 12000, 0.45, 0.88, 0.88, 2600, 380, 600, 5200, -2.32, 3.55, 4600, 1600, 0.4, 0.38, 2.5, "2.84 1.55 1.0 0.7", extra_droop=-0.178)),
+    "Regent Marquise": ("2006 four-seat convertible (follows the Continental GTC): 6.0 twin-turbo W12, six-speed automatic, all-wheel drive", 0.05, 30, R(
+        "performance", "all", 2495, 0.5, 0.12, 1.5, 1.6, 0.45, 24000, 0.5, 1.0, 1.0, 3600, 650, 650, 6200, -3.4, 3.08, 5900, 2200, 0.25, 0.34, 2.3, "4.17 2.34 1.52 1.14 0.87 0.69", extra_droop=-0.04)),
+    "Montresca Senatore": ("2016 performance saloon (follows the Quattroporte GTS): 3.8 twin-turbo V8, eight-speed automatic", 0.05, 30, R(
+        "performance", "rear", 1900, 0.5, 0.04, 1.6, 1.7, 0.45, 24000, 0.55, 1.02, 1.04, 3400, 710, 700, 6800, -3.3, 2.65, 6500, 2400, 0.2, 0.31, 2.3, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", extra_droop=-0.027)),
+    "Kazehara Miyabi": ("2018 chauffeur saloon (follows the Century G60): 5.0 V8 hybrid, CVT-style automatic, air springs", 0.05, 30, R(
+        "street", "rear", 2370, 0.55, 0.05, 1.2, 1.3, 0.45, 16000, 0.45, 0.94, 0.94, 2800, 510, 600, 5800, -3.3, 2.94, 5200, 1800, 0.2, 0.3, 2.5, "3.54 2.06 1.4 1.0 0.71 0.59", extra_droop=-0.103)),
+    "Ashcombe Moorland II": ("2020 long-wheelbase luxury 4x4 (follows the Range Rover L405 LWB): 5.0 supercharged V8, eight-speed automatic, air springs", 0.05, 30, R(
+        "street", "all", 2500, 0.68, 0.08, 1.3, 1.4, 0.45, 20000, 0.5, 0.96, 0.96, 3400, 625, 650, 6500, -3.3, 3.73, 6000, 2200, 0.2, 0.36, 3.1, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", diff_lock=1.1, extra_droop=-0.077)),
+    "Regent Highmoor": ("2022 luxury SUV (follows the Cullinan): 6.75 twin-turbo V12, eight-speed automatic, all-wheel drive, air springs", 0.05, 30, R(
+        "street", "all", 2660, 0.7, 0.06, 1.2, 1.3, 0.5, 22000, 0.5, 0.96, 0.96, 3800, 850, 600, 5500, -3.7, 3.15, 5200, 1800, 0.2, 0.37, 3.3, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", extra_droop=-0.103)),
+    "Regent Tidewater": ("2023 boat-tail convertible (follows the Boat Tail): 6.75 twin-turbo V12, eight-speed automatic", 0.05, 30, R(
+        "street", "rear", 2700, 0.55, 0.04, 1.15, 1.25, 0.5, 22000, 0.5, 0.96, 0.96, 3700, 850, 600, 5500, -3.7, 2.81, 5200, 1800, 0.2, 0.36, 2.6, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", extra_droop=-0.118)),
+    "Corliss Paramount": ("2023 long luxury SUV (follows the Escalade ESV): 6.2 V8, ten-speed automatic, all-wheel drive, magnetic dampers", 0.05, 30, R(
+        "street", "all", 2750, 0.75, 0.06, 1.25, 1.35, 0.45, 20000, 0.5, 0.94, 0.94, 3600, 624, 600, 5800, -4.87, 3.23, 5500, 1800, 0.2, 0.39, 3.5, "4.7 2.99 2.15 1.8 1.52 1.28 1.0 0.85 0.69 0.64", extra_droop=-0.089)),
+    "Regent Nocturne": ("2024 electric fastback coupe (follows the Spectre): two motors, one speed, 102 kWh battery in the floor", 0.05, 30, R(
+        "street", "all", 2975, 0.48, 0.02, 1.25, 1.35, 0.5, 24000, 0.55, 0.98, 0.98, 4000, 900, 300, 15000, -1.0, 8.0, 16000, 100, 0.0, 0.25, 2.5, "1.0", extra_droop=-0.104)),
+    "Hartwin Kanzler S12": ("2024 V12 chauffeur saloon (follows the Maybach S 680): 6.0 twin-turbo V12, nine-speed automatic, all-wheel drive", 0.05, 30, R(
+        "street", "all", 2350, 0.55, 0.06, 1.3, 1.4, 0.5, 22000, 0.5, 0.98, 0.98, 3800, 900, 600, 6000, -4.8, 2.47, 5500, 1800, 0.2, 0.27, 2.5, "5.5 3.33 2.31 1.66 1.21 1.0 0.86 0.72 0.6", extra_droop=-0.077)),
+    "Hartwin Salon": ("2024 executive van (follows the V-Class extra long): 2.0 turbodiesel four, nine-speed automatic", 0.05, 30, R(
+        "street", "rear", 2500, 0.75, 0.1, 1.4, 1.5, 0.45, 16000, 0.45, 0.92, 0.92, 2800, 500, 700, 4600, -4.8, 3.27, 4200, 1500, 0.25, 0.33, 3.4, "5.35 3.24 2.25 1.64 1.21 1.0 0.86 0.72 0.6", extra_droop=-0.057)),
+    "Voltra Lumen": ("2025 electric saloon (follows the Air Grand Touring): two motors, one speed, 117 kWh battery in the floor", 0.05, 30, R(
+        "performance", "all", 2360, 0.45, 0.0, 1.5, 1.6, 0.48, 26000, 0.55, 1.02, 1.02, 3800, 1200, 300, 16000, -1.0, 9.0, 17000, 100, 0.0, 0.2, 2.3, "1.0", extra_droop=-0.07)),
     "Hartwin Baron 3S": ("1988 homologation saloon (follows the E30 M3): 2.3 sixteen-valve four, five-speed dogleg manual", 0.05, 30, R(
         "performance", "rear", 1200, 0.48, 0.05, 1.6, 1.75, 0.42, 22000, 0.5, 1.02, 1.04, 2800, 240, 850, 7250, -3.7, 4.1, 6900, 3200, 0.3, 0.33, 1.9, "3.72 2.40 1.77 1.26 1.00", extra_droop=-0.04)),
     "Minato Hayate RE-T": ("1995 rotary sports coupe (follows the FD RX-7): 1.3 twin-rotor, sequential twin turbos, five-speed", 0.05, 30, R(
@@ -404,23 +448,23 @@ CARS = {
         "street", "rear", 1900, 0.56, 0.1, 1.35, 1.45, 0.4, 18000, 0.45, 0.96, 0.96, 3000, 407, 600, 5500, -2.3, 3.55, 5200, 2000, 0.3, 0.34, 2.4, "2.84 1.55 1.00 0.70", extra_droop=-0.04)),
     "Boreal Kort": ("1984 short rally coupe (follows the Sport Quattro): 2.1 turbo five, five-speed, four-wheel drive", 0.05, 30, R(
         "performance", "all", 1300, 0.5, 0.25, 1.7, 1.8, 0.45, 24000, 0.5, 1.03, 1.03, 3200, 480, 900, 7000, -3.5, 3.88, 6800, 3500, 0.3, 0.38, 1.95, "3.60 2.11 1.46 1.07 0.87", diff_lock=1.1, extra_droop=-0.04)),
-    "Corliss La Reina 57": ("1957 hardtop coupe (follows the '57 Bel Air fuelie): 4.6 fuel-injected V8, three-speed manual, drum brakes", 0.05, 30, R(
+    "Corliss La Reina 57": ("1957 hardtop coupe (follows the '57 Bel Air fuelie): 4.6 fuel-injected V8, three-speed manual, drum brakes", 0.06, 30, R(
         "street", "rear", 1550, 0.55, 0.1, 1.1, 1.2, 0.3, 10000, 0.4, 0.88, 0.88, 1800, 393, 600, 5200, -2.26, 3.55, 4900, 2000, 0.4, 0.5, 2.2, "2.21 1.32 1.00", extra_droop=-0.04)),
     "Corliss Argent": ("1981 stainless gullwing coupe (follows the DeLorean): 2.85 V6 behind the rear axle, five-speed", 0.05, 30, R(
         "street", "rear", 1230, 0.48, -0.2, 1.35, 1.45, 0.4, 14000, 0.55, 0.96, 0.98, 2600, 207, 800, 5500, -3.5, 3.44, 5200, 2200, 0.35, 0.34, 1.9, "3.36 2.06 1.38 1.06 0.82", extra_droop=-0.04)),
-    "Falke F2": ("1967 rear-engine coupe (follows the short-wheelbase 911 S): 2.0 air-cooled flat six, five-speed", 0.04, 30, R(
-        "street", "rear", 1030, 0.47, -0.25, 1.5, 1.65, 0.4, 12000, 0.55, 0.95, 0.97, 2400, 179, 900, 7300, -3.33, 4.43, 7000, 3500, 0.35, 0.38, 1.7, "3.09 1.78 1.22 0.93 0.76", extra_droop=-0.04)),
+    "Falke F2": ("1967 rear-engine coupe (follows the short-wheelbase 911 S): 2.0 air-cooled flat six, five-speed", 0.06, 30, R(
+        "street", "rear", 1030, 0.47, -0.25, 1.5, 1.65, 0.4, 12000, 0.55, 0.95, 0.97, 2400, 179, 900, 7300, -3.33, 4.43, 7000, 3500, 0.35, 0.38, 1.7, "3.09 1.78 1.22 0.93 0.76", extra_droop=-0.07)),
     "Kazehara Ronin GTR-6": ("1989 four-wheel-drive coupe (follows the R32 Skyline GT-R): 2.6 twin-turbo straight six, five-speed", 0.05, 30, R(
         "performance", "all", 1430, 0.5, 0.15, 1.8, 1.95, 0.45, 28000, 0.55, 1.05, 1.06, 3600, 353, 800, 8000, -3.38, 4.11, 7700, 3500, 0.28, 0.34, 1.95, "3.21 1.93 1.30 1.00 0.75", diff_lock=1.1, extra_droop=-0.04)),
     "Corliss Rampart Turbo": ("1987 turbo coupe (follows the Regal Grand National): 3.8 turbo V6 with intercooler, four-speed automatic", 0.05, 30, R(
         "street", "rear", 1600, 0.55, 0.1, 1.3, 1.4, 0.38, 16000, 0.45, 0.95, 0.95, 2600, 481, 650, 5000, -2.29, 3.42, 4700, 2000, 0.35, 0.4, 2.1, "2.74 1.57 1.00 0.67", extra_droop=-0.04)),
     "Corliss Bastille": ("1969 muscle coupe (follows the Camaro SS 396): 6.5 big-block V8, four-barrel, three-speed automatic", 0.05, 30, R(
         "street", "rear", 1600, 0.53, 0.1, 1.25, 1.35, 0.38, 14000, 0.4, 0.92, 0.92, 2300, 563, 650, 5500, -2.08, 3.55, 5200, 2000, 0.4, 0.42, 2.0, "2.48 1.48 1.00", extra_droop=-0.04)),
-    "Harlan Hexen 440": ("1970 muscle coupe (follows the Challenger R/T 440): 7.2 V8, three two-barrels, three-speed automatic", 0.04, 30, R(
+    "Harlan Hexen 440": ("1970 muscle coupe (follows the Challenger R/T 440): 7.2 V8, three two-barrels, three-speed automatic", 0.06, 30, R(
         "street", "rear", 1750, 0.54, 0.12, 1.25, 1.35, 0.38, 14000, 0.4, 0.92, 0.92, 2400, 664, 650, 5600, -2.2, 3.54, 5300, 2000, 0.4, 0.45, 2.1, "2.45 1.45 1.00", extra_droop=-0.04)),
     "Corliss Halyard": ("1963 split-window coupe (follows the Sting Ray): 5.4 V8, four-speed manual, independent rear", 0.05, 30, R(
         "street", "rear", 1430, 0.48, 0.03, 1.4, 1.5, 0.38, 14000, 0.45, 0.95, 0.96, 2300, 474, 650, 6200, -2.26, 3.7, 5900, 2400, 0.4, 0.4, 1.85, "2.20 1.64 1.27 1.00", extra_droop=-0.04)),
-    "Valdoro Falcata": ("1987 mid-engine supercar (follows the F40): 2.9 twin-turbo V8, five-speed manual, no driver aids", 0.03, 30, R(
+    "Valdoro Falcata": ("1987 mid-engine supercar (follows the F40): 2.9 twin-turbo V8, five-speed manual, no driver aids", 0.06, 30, R(
         "performance", "rear", 1250, 0.42, -0.15, 2.2, 2.4, 0.5, 34000, 0.58, 1.1, 1.14, 4200, 577, 900, 7750, -2.9, 2.73, 7500, 4000, 0.25, 0.34, 1.8, "2.73 1.93 1.43 1.11 0.88", diff_lock=1.1, extra_droop=-0.04)),
     "Valdoro Branchia": ("1984 mid-engine flat twelve (follows the Testarossa): 4.9 flat twelve, five-speed manual", 0.05, 30, R(
         "performance", "rear", 1550, 0.45, -0.12, 1.9, 2.1, 0.48, 30000, 0.55, 1.06, 1.1, 3600, 490, 850, 6800, -2.9, 3.21, 6500, 3500, 0.3, 0.36, 1.9, "3.14 2.08 1.54 1.17 0.88", extra_droop=-0.04)),

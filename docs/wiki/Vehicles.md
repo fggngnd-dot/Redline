@@ -95,6 +95,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
   model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
   panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
+- **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
+  limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
+  van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
+  Regent Laureate and the Voltaic Lumen, which stay.
+- **Loading**: the true-to-life and luxury cars' light copies are read when one is about to appear, as the
+  supercars' are (`CarDesign::lazyLight`), and a catalogue number held for a later block (slug `reserved`)
+  carries no meshes, so 40 more cars add almost nothing to start-up memory.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).

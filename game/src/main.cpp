@@ -846,6 +846,7 @@ struct Options {
     float openDoors = -1.0f; // --open-doors F: the car show's doors this far open (0..1), lids shut
     bool newSetRow = false;  // --new-set: the same show, of vvslov's handed-over cars (NewSetCars.h)
     int showOnly = -1;       // --show-only N: the car show holds only catalogue model N, out in the open
+    std::string showSlug;    // --show-slug S: the same, for the model with that slug (numbers move with the time car)
     int showPaint = -1;      // --show-paint N: the car show's cars in paint pick N
     glm::vec3 showColour{-1.0f}; // --show-colour R G B (sRGB 0..1): the car show's cars in this paint
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
@@ -1322,6 +1323,8 @@ Options parseOptions(int argc, char** argv)
             o.showLights = true;
         } else if (!std::strcmp(argv[i], "--show-only") && i + 1 < argc) {
             o.showOnly = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--show-slug") && i + 1 < argc) {
+            o.showSlug = argv[++i];
         } else if (!std::strcmp(argv[i], "--show-colour") && i + 3 < argc) {
             o.showColour.r = std::strtof(argv[++i], nullptr);
             o.showColour.g = std::strtof(argv[++i], nullptr);
@@ -5411,19 +5414,23 @@ int run(int argc, char** argv, bool timeTravel)
             if (opt.drive < 0)
                 sim.cars().clear();
         }
+        int showOnly = opt.showOnly;
+        for (size_t m = 0; m < sandbox::carCatalogue().size() && !opt.showSlug.empty(); ++m)
+            if (sandbox::carCatalogue()[m].slug == opt.showSlug)
+                showOnly = int(m);
         for (size_t m = 0; m < sim.carModels().size(); ++m) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
             // (--show-only N shows model N whatever row it belongs to: a Collection car beside a handed-over one.)
-            if (opt.showOnly >= 0 ? int(m) != opt.showOnly : (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
+            if (showOnly >= 0 ? int(m) != showOnly : (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
                 continue;
             if (opt.oneOffRow) {
                 // A car show: backed up to the kerb at an angle, noses to the street.
                 const float z = kerb - 1.7f;
                 const redline::physics::RayHit hit = sim.physics().castRay({x, 3.0f, z}, {x, -1.0f, z});
-                const float zAt = opt.showOnly >= 0 ? kerb - 5.0f : z; // a lone car stands out in the road
+                const float zAt = showOnly >= 0 ? kerb - 5.0f : z; // a lone car stands out in the road
                 const redline::physics::RayHit hitAt = sim.physics().castRay({x, 3.0f, zAt}, {x, -1.0f, zAt});
                 if (sandbox::Car* car = sim.cars().spawn(int(m), uint32_t(std::max(opt.showPaint, 0)), {x, hitAt.hit ? hitAt.point.y + 0.03f : 0.05f, zAt},
-                                                         yaw + (opt.showOnly >= 0 ? 0.0f : 0.95f))) {
+                                                         yaw + (showOnly >= 0 ? 0.0f : 0.95f))) {
                     car->keep = true;
                     std::printf("car show: model %zu, %s %s at %.1f %.1f\n", m, d.make.c_str(), d.model.c_str(), double(x), double(zAt));
                     car->headlights = opt.showLights;

@@ -245,7 +245,11 @@ RENAMED = {"Voltaic Arc": "Voltaic Lumen", "Umbra V12": "Valdoro Umbra V12", "St
 # back to 92; the S1's (268) 10 mm in and 20 mm back to 92.
 HINGE_MOVES = {"ridgeback": {"door_front": (-0.015, 0.0, -0.015)}, "h8": {"door_front": (0.015, 0.0, -0.01)},
                "terra": {"door_front": (0.02, 0.0, -0.02)}, "hayate": {"door_front": (0.01, 0.0, -0.025)},
-               "c86": {"door_front": (0.015, 0.0, -0.01)}, "lancet77": {"door_front": (-0.01, 0.0, -0.02)}}
+               "c86": {"door_front": (0.015, 0.0, -0.01)}, "lancet77": {"door_front": (-0.01, 0.0, -0.02)},
+               # The luxury pack's tailgates wrap over into the roof, but their hinge lines sit 28-38 cm below that
+               # top edge, so the top swung forward through the roof: the hinge goes up under the top edge.
+               "lxsalon": {"trunk": (0.0, 0.307, 0.0)}, "lxmoorland2": {"trunk": (0.0, 0.273, 0.0)},
+               "lxparamount": {"trunk": (0.0, 0.373, 0.0)}}
 # Up-swinging doors given an ease-out the files leave at 0 (metres, out from the body): the handoff's own door check
 # finds the Seraph's lower door edge grazing its sill at about 15 percent open; easing the door out
 # first (30 mm) leaves only its hidden hinge arms passing into their slots.
@@ -503,6 +507,41 @@ def collect(g, groups, strip="", only=None):
     return out
 
 
+FAR_LIMIT = 11500  # triangles in a far body (DrivingChecks: under 12k)
+
+
+def thinned_far(a, limit=FAR_LIMIT):
+    """A far body brought under limit triangles by merging nearby corners (vertex clustering, a coarser grid each
+    try). Seen from 150 m and more, so the shape holds; corners merge only within one material and one facing
+    (a sheet's two sides stay apart)."""
+    P, N, C, M, U, T = a
+    if len(T) <= limit:
+        return a
+    side = np.argmax(np.abs(N), axis=1) * 2 + (N[np.arange(len(N)), np.argmax(np.abs(N), axis=1)] > 0)
+    lo = P.min(0)
+    cell = 0.01
+    while True:
+        K = np.floor((P - lo) / cell).astype(np.int64)
+        key = ((K[:, 0] * 4096 + K[:, 1]) * 4096 + K[:, 2]) * 4096 + M.astype(np.int64) * 8 + side
+        _, first, inv = np.unique(key, return_index=True, return_inverse=True)
+        T2 = inv[T]
+        T2 = T2[(T2[:, 0] != T2[:, 1]) & (T2[:, 1] != T2[:, 2]) & (T2[:, 0] != T2[:, 2])]
+        _, keep = np.unique(np.sort(T2, axis=1), axis=0, return_index=True)
+        T2 = T2[np.sort(keep)]
+        if len(T2) <= limit:
+            break
+        cell *= 1.25
+    n = len(first)
+    P2 = np.zeros((n, 3)); np.add.at(P2, inv, P); P2 /= np.bincount(inv, minlength=n)[:, None]
+    N2 = np.zeros((n, 3)); np.add.at(N2, inv, N); N2 /= np.maximum(np.linalg.norm(N2, axis=1), 1e-9)[:, None]
+    # A merged triangle can come out wound against its corners' normals (the game would cull its front): turn it.
+    fn = np.cross(P2[T2[:, 1]] - P2[T2[:, 0]], P2[T2[:, 2]] - P2[T2[:, 0]])
+    back = np.einsum("ij,ij->i", fn, N2[T2[:, 0]] + N2[T2[:, 1]] + N2[T2[:, 2]]) < 0
+    T2[back] = T2[back][:, ::-1]
+    print("  far body %d -> %d triangles (corners merged within %.0f mm)" % (len(T), len(T2), cell * 1000))
+    return (P2, N2, C[first], M[first], U[first], T2)
+
+
 def opaque(mesh):
     """Glass made solid and dark (far bodies: it casts the car's shadow)."""
     o = Mesh()
@@ -681,10 +720,12 @@ TWO_SIDED = ("door_", "hood", "trunk", "rear_wing", "spoiler", "engine_cover", "
 
 # Body corners a hanging wheel's tyre would brush (car key: how far the wheel hangs below rest, m; the margin, m).
 # The Serene's rear arch lip had a corner 3 mm inside the tyre's outer edge with the wheel hanging; it moves out.
-HANG_CLEAR = {"serene": (0.06, 0.006)}
+# The Shirane's low side skirts reach 4 cm in over the tyre's outer edge below its hubs: a third figure, how far in
+# from the tyre's outer face points move out (1.5 cm when not given).
+HANG_CLEAR = {"serene": (0.06, 0.006), "lxshirane": (0.035, 0.006, 0.045)}
 
 
-def clear_hanging(body, drop, margin):
+def clear_hanging(body, drop, margin, band=0.015):
     """Moves the body points that a tyre hanging up to drop below rest would touch outboard of it (they lie
     by the tyre's outer face: the arch lip), clear by margin."""
     moved = 0
@@ -693,7 +734,7 @@ def clear_hanging(body, drop, margin):
         for P in body.P:
             for d in np.linspace(0.0, drop, 13):
                 q = P - np.array([x, y - d, z])
-                hit = (side * q[:, 0] > hw - 0.015) & (side * q[:, 0] < hw + margin) & (np.hypot(q[:, 1], q[:, 2]) < R + margin)
+                hit = (side * q[:, 0] > hw - band) & (side * q[:, 0] < hw + margin) & (np.hypot(q[:, 1], q[:, 2]) < R + margin)
                 if hit.any():
                     P[hit, 0] = x + side * (hw + margin)
                     moved += int(hit.sum())
@@ -701,15 +742,24 @@ def clear_hanging(body, drop, margin):
         print("  moved %d body points clear of the hanging tyres" % moved)
 
 
-# Body points a steered front tyre would brush going up through its bump (car key: margin, m). The Tanuki 22's
-# arch was drawn tight round the tyre: its rear lip sat 5-7 mm inside the tyre at 20 degrees of lock.
-STEER_CLEAR = {k: 0.006 for k in ("t1tanuki", "t1lindau", "t1hayate", "t1wren", "t1baron3s", "t1ramp", "t1hal", "t1fal",
-                                   "t1bra", "t1ves")}
+# Body points a tyre would brush, steered and going up through its bump (car key: margin, bump m or None for the
+# file's own). The true-to-life files draw some arches tight round the tyre (the Tanuki 22's rear lip sat 5-7 mm
+# inside it at 20 degrees of lock); the low ones (F2, Falcata, Hexen, La Reina) also get room for 6 cm of bump,
+# which a 9 cm parking-lot bump needs.
+STEER_CLEAR = {k: (0.006, None) for k in ("t1tanuki", "t1lindau", "t1hayate", "t1wren", "t1baron3s", "t1ramp", "t1hal",
+                                          "t1bra", "t1ves")}
+STEER_CLEAR.update({k: (0.006, 0.06) for k in ("t1f2", "t1fal", "t1hexen", "t1reina")})
+# The luxury pack's older and softer cars: their liners sit 5 cm over the tyres, and a parking-lot bump needs 7.
+STEER_CLEAR.update({k: (0.006, 0.07) for k in ("lxsovereign1", "lxgrandeight", "lxmerrow", "lximperatrice", "lxsovereign5",
+                                                "lxmerrivale", "lxshirane")})
+# Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
+STEER_PIECES = {"t1fal": ("hood", "trunk")}
 
 
 def clear_steered(body, bump, lock, margin):
     """Moves the body points that a tyre (a front one steered lock to lock), from rest up to full bump, would pass
-    through out along the wheel's own radius, clear of the tread by margin (they are the arch lip and liner)."""
+    through to the nearer of its tread (out along the wheel's own radius) or its sidewall, clear by margin. Only
+    points within 4 cm of getting out move: the arch lip and the wheelhouse walls, never the suspension inside."""
     moved = 0
     front = max(a[2] for a in ARCHES) - 0.01
     for x, y, z, R, hw in ARCHES:
@@ -719,23 +769,29 @@ def clear_steered(body, bump, lock, margin):
                 before = moved
                 for a in steers:
                     c, s = np.cos(a), np.sin(a)
-                    for lift in np.linspace(0.0, bump, 6):
+                    for lift in np.linspace(0.0, bump, 7):
                         q = P - np.array([x, y + lift, z])
                         across = q[:, 0] * c - q[:, 2] * s
                         along = q[:, 0] * s + q[:, 2] * c
                         r = np.hypot(q[:, 1], along)
-                        hit = (np.abs(across) < hw + margin) & (r < R + margin) & (r > R - 0.03)  # (the lip: deeper in is suspension)
-                        if hit.any():
-                            k = (R + margin) / r[hit]
-                            al, up, ac = along[hit] * k, q[hit, 1] * k, across[hit]
-                            P[hit, 0] = x + ac * c + al * s
-                            P[hit, 1] = y + lift + up
-                            P[hit, 2] = z - ac * s + al * c
-                            moved += int(hit.sum())
+                        out_r = R + margin - r                  # how far to the tread
+                        out_s = hw + margin - np.abs(across)    # how far to the sidewall
+                        hit = (out_r > 0) & (out_s > 0) & (np.minimum(out_r, out_s) < 0.04) & (r > 0.5 * R)
+                        if not hit.any():
+                            continue
+                        al, up, ac = along[hit], q[hit, 1], across[hit]
+                        radial = out_r[hit] <= out_s[hit]
+                        k = np.where(radial, (R + margin) / r[hit], 1.0)
+                        al, up = al * k, up * k
+                        ac = np.where(radial, ac, np.sign(ac + 1e-9) * (hw + margin))
+                        P[hit, 0] = x + ac * c + al * s
+                        P[hit, 1] = y + lift + up
+                        P[hit, 2] = z - ac * s + al * c
+                        moved += int(hit.sum())
                 if moved == before:
                     break
     if moved:
-        print("  moved %d body points clear of the steered tyres" % moved)
+        print("  moved %d body points clear of the tyres" % moved)
 
 
 # Hoods and trunks whose swing brushes hidden inner metal near the hinge (car keys). The true-to-life files model
@@ -823,7 +879,9 @@ def convert(src, out_root, slug=None):
     if key in LID_CLEAR:
         clear_lids(near, r["moving"])
     if key in STEER_CLEAR:
-        clear_steered(near[""][0], bump, lock, STEER_CLEAR[key])
+        margin, room = STEER_CLEAR[key]
+        for piece in ("",) + STEER_PIECES.get(key, ()):
+            clear_steered(near[piece][0], room or bump, lock, margin)
     arch = liners(bump, lock)
     plate = Mesh()
     if not any(full.material(i)["name"] == "plate" for i in range(len(full.j["materials"]))):
@@ -863,7 +921,8 @@ def convert(src, out_root, slug=None):
     if glass1.P:
         light.append(("glass", glass1.arrays()))
     light.append(("mid", mid.arrays()))
-    light.append(("far", far.arrays()))
+    far_arrays = thinned_far(far.arrays())
+    light.append(("far", far_arrays))
 
     def wheel(level, c):
         if "wheel_" + c in lod[level]:
@@ -902,7 +961,7 @@ def convert(src, out_root, slug=None):
         "wheel_centres": {c: [round(float(v), 4) for v in centre[c]] for c in CORNERS},
         "steer_lock": r["steer_lock"], "suspension_travel": bump, "mass_kg": r.get("mass_kg", 0), "drive": r["drive"],
         "paint": paint_colour(full), "beacons": beacons_of(full), "seats": r["seats"], "points": r["points"], "pieces": parts_json(r, full, groups, key),
-        "triangles": {"near": int(near_tris), "light": int(body1.triangles() + glass1.triangles()), "mid": int(mid.triangles()), "far": int(far.triangles())},
+        "triangles": {"near": int(near_tris), "light": int(body1.triangles() + glass1.triangles()), "mid": int(mid.triangles()), "far": int(len(far_arrays[5]))},
     }
     write_parts(os.path.join(out, slug + ".parts"), info)
     return info

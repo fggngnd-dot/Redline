@@ -688,8 +688,8 @@ int main()
             std::string wrong;
             for (size_t m = 0; m < cat.size(); ++m) {
                 const std::string name = cat[m].make + " " + cat[m].model;
-                if (only && name.find(only) == std::string::npos)
-                    continue;
+                if ((only && name.find(only) == std::string::npos) || cat[m].slug == "reserved")
+                    continue; // (a held catalogue number is no car: NewSetCars.cpp)
                 Car* car = wallCrash(site, int(m), 56.0f);
                 site.cars->finishCrashes();
                 if (!car->crash) {
