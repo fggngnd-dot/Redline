@@ -323,12 +323,17 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // The game's graphics memory Windows keeps in system RAM instead (Direct3D 12, DXGI's
+    // non-local segment): it grows when the card is over-committed and Windows demotes
+    // resources, and anything drawn from there is read over PCIe (much slower).
+    float gpuSystemMemoryMB = 0.0f;
     // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
     // memory reserved in geometry heaps and given out of them, upload memory
     // still waiting for its copy, copies sent but not landed, and frames that
     // drew a mesh before its copy landed (the GPU waited: should stay 0).
     float streamHeapMB = 0.0f;
     float streamUsedMB = 0.0f;
+    float streamDedicatedMB = 0.0f; // the part of streamUsedMB in resources of their own (too big for a heap)
     float stagingMB = 0.0f;
     uint32_t copiesInFlight = 0;
     uint64_t copyWaits = 0;

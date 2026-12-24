@@ -90,6 +90,9 @@ struct VehicleSettings {
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
+    // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
+    // runs straight, the back pair turns the other way for the same turn.
+    bool rearSteer = false;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel
@@ -342,10 +345,15 @@ private:
     std::array<TyreState, 4> m_tyres{};
     std::array<float, 4> m_fullRadius{};    // the tyre's radius when inflated
     std::array<float, 4> m_tripCooldown{};
+    std::array<glm::vec3, 4> m_edges{};
+    std::array<float, 4> m_squash{}; // how far each sidewall gives over a step's corner (the wheel tester) // the step corner each tyre met head on this step (the wheel tester; 0 = none)
     std::vector<TyreEvent> m_tyreEvents;
     bool m_bulletproof = false;
     float m_lastDt = 1.0f / 60.0f;
+    std::vector<Scrape> m_scrapes; // (scratch for applyScrapes)
     float rimRadius() const;
+    // Before each step: the floor's push back off the ledges it slid over (PhysicsWorld::setSoftUnderside).
+    void applyScrapes();
     void burst(int wheel);
     // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
     void updateTyres(float dt);

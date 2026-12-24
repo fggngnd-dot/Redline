@@ -19,10 +19,10 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from check import read, sane, parts, rot, touches, REPO, pack_folder  # noqa: E402
+from check import read, sane, parts, rot, touches, REPO  # noqa: E402
 
 # Pieces that ride with the wheels or the steering, so never count against a tyre.
-WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem)")
+WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|knuckle_|drag_link|tie_rod|arm_tie_rod|arm_drag_link|suspension_|lift_axle|axle_bags|tandem|steer_rear|arm_tie)")
 DROOP = 0.09  # the files' droop on every axle
 CLIP_MM = 6.0
 STEER_BUMP = 0.05  # how far up a steered tyre is tried
@@ -30,7 +30,7 @@ STEER_BUMP = 0.05  # how far up a steered tyre is tried
 
 def axles_of(slug):
     out = []
-    for line in open(os.path.join(pack_folder(slug), slug + ".parts")):
+    for line in open(os.path.join(REPO, "assets", "cars", slug, slug + ".parts")):
         w = line.split()
         if w and w[0] == "axle":
             name = w[1]
@@ -78,7 +78,7 @@ def tyre_sweep(P, ax, bump, rim):
 def main(argv):
     bad = 0
     for slug in argv:
-        folder = pack_folder(slug)
+        folder = os.path.join(REPO, "assets", "cars", slug)
         near, light = read(os.path.join(folder, slug + ".near.carpack")), read(os.path.join(folder, slug + ".carpack"))
         problems = []
         for which, pack in (("near", near), ("light", light)):
@@ -107,7 +107,7 @@ def main(argv):
             rel = P - pc["pivot"]
             axn = pc["axis"] / np.linalg.norm(pc["axis"])
             off = np.linalg.norm(rel - np.outer(rel @ axn, axn), axis=1)
-            P = P[off > 0.08] if pc["degrees"] and "\ntrack %s " % nm not in open(os.path.join(folder, slug + ".parts")).read() else P
+            P = P[off > 0.08] if pc["degrees"] and "\npath %s " % nm not in open(os.path.join(folder, slug + ".parts")).read() else P
             if not len(P):
                 continue
             near_body = fixed[(fixed[:, 0] > P[:, 0].min() - 0.8) & (fixed[:, 0] < P[:, 0].max() + 0.8) &
@@ -116,8 +116,8 @@ def main(argv):
             text = open(os.path.join(folder, slug + ".parts")).read()
             slide = float(text.split("piece %s " % nm)[1].split()[9])
             track = None
-            if "\ntrack %s " % nm in text:
-                v = [float(x) for x in text.split("\ntrack %s " % nm)[1].split("\n")[0].split()]
+            if "\npath %s " % nm in text:
+                v = [float(x) for x in text.split("\npath %s " % nm)[1].split("\n")[0].split()]
                 track = np.asarray(v).reshape(-1, 4)
             for k in range(2, 11):
                 if track is not None:

@@ -62,7 +62,9 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   ceiling with round ducts and track lights, lit by real lamps: the museum code calls `lamp()` for
   each spot, light panel and glowing print, and those lights (`TowerLayout::lamps`, sent to
   `Renderer::localLights` by `TowerView::draw` within 70 m) now light interior rooms too, over the
-  room's own light colour (`TowerRoom::light`, here a dim blue-grey). The SHY TOWN letters
+  room's own light colour (`TowerRoom::light`, here a dim blue-grey). Each floor's tubes are joined into as few room boxes as cover them, and
+  each lift car is a room of its own while it moves, so the renderer's short list of indoor rooms
+  never drops the one you stand in. The SHY TOWN letters
   (modelled in Blender, `tools/blender/make_sentinel_letters.py`), each with a photo of the city on
   its face inside a white rim of light, in a black box frame with rounded corners and a red edge
   light, before a sky screen as wide as the sign, under a ceiling of wide glowing panels; an

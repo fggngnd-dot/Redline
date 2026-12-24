@@ -1087,6 +1087,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                 }
                 // On the back of the board behind the cab (CarModels: RoadCrew kit), facing back down the road.
                 const CarDesign& d = carCatalogue()[size_t(ag->model)];
+                if (d.piecePack)
+                    continue; // (a handed-over patch truck raises its own arrow board)
                 const float z = d.length * 0.5f - d.backlightBase - 0.2f - 0.13f;
                 out.push_back({m_arrow.get(), glm::mat3_cast(rot) * yawMat(kPi), pos + rot * glm::vec3(0.0f, 2.75f, z)});
             }
@@ -1116,6 +1118,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
         for (const auto& ag : sim.traffic().agents()) {
             if (ag->model < 0 || carCatalogue()[size_t(ag->model)].livery != Livery::Utility)
                 continue;
+            if (carCatalogue()[size_t(ag->model)].piecePack)
+                continue; // (a handed-over bucket truck: its own turret, booms, bucket and legs, on its job controls)
             glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
             glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
             if (ag->car) {
@@ -1242,6 +1246,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
         const glm::mat3 r = glm::mat3_cast(rot);
         const bool brushing = c->phase == Crew::Phase::Working;
         for (float sx : {-1.0f, 1.0f}) {
+            if (d.piecePack)
+                break; // (a handed-over sweeper's own brooms come down and spin)
             const glm::vec3 hub = pos + rot * glm::vec3(sx * (d.width * 0.5f + 0.05f), 0.05f, d.length * 0.5f + 0.05f);
             const float spin = brushing ? time * 9.0f * sx : 0.0f;
             out.push_back({m_broom.get(), r * yawMat(spin), hub + glm::vec3(0.0f, brushing ? 0.0f : 0.25f, 0.0f)});
@@ -1298,6 +1304,8 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
                     }
             // The stop arm on the driver's side (+X), under the driver's window: folded flat
             // along the side pointing back, out square to the bus while stopped.
+            if (d.piecePack)
+                continue; // (a handed-over bus swings out its own stop arm and crossing arm)
             const glm::vec3 hinge{hw + 0.03f, 1.75f, zF - 1.25f};
             const glm::mat3 arm = r * glm::mat3_cast(glm::angleAxis((1.0f - c->stopArm) * kPi * 0.5f, glm::vec3(0, 1, 0)));
             out.push_back({m_stopArm.get(), arm, pos + rot * hinge});

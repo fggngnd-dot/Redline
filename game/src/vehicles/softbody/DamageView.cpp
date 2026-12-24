@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/matrix.hpp>
@@ -105,6 +106,182 @@ DamageView::~DamageView()
         m_prewarm.join();
 }
 
+namespace {
+
+struct Islands {
+    std::vector<uint32_t> parent;
+    uint32_t find(uint32_t i)
+    {
+        while (parent[i] != i)
+            i = parent[i] = parent[parent[i]];
+        return i;
+    }
+    void join(uint32_t a, uint32_t b)
+    {
+        a = find(a);
+        b = find(b);
+        if (a != b)
+            parent[std::max(a, b)] = std::min(a, b);
+    }
+};
+
+// Where a part's panel is, along the car (and to which side), with a little room: a bit of mesh lying
+// wholly inside it may go with it.
+bool insideZone(const PartDef& p, const glm::vec3& lo, const glm::vec3& hi)
+{
+    constexpr float kRoom = 0.05f;
+    switch (p.kind) {
+    case PartKind::BumperFront:
+        return lo.z > p.zMin - kRoom;
+    case PartKind::BumperRear:
+        return hi.z < p.zMax + kRoom;
+    case PartKind::DoorFrontLeft:
+    case PartKind::DoorFrontRight:
+    case PartKind::DoorRearLeft:
+    case PartKind::DoorRearRight:
+        if ((p.side > 0 ? lo.x : -hi.x) < 0.2f)
+            return false;
+        [[fallthrough]];
+    default:
+        return lo.z > p.zMin - kRoom && hi.z < p.zMax + kRoom;
+    }
+}
+
+} // namespace
+
+std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape, const MeshData& src, bool glass, PieceStats* stats)
+{
+    const size_t triangles = src.indices.size() / 3;
+    std::vector<int> pieceOf(triangles, -1);
+    std::vector<float> area(triangles, 0.0f);
+    for (size_t t = 0; t < triangles; ++t) {
+        const size_t i = t * 3;
+        const Vertex& a = src.vertices[src.indices[i]];
+        const Vertex& b = src.vertices[src.indices[i + 1]];
+        const Vertex& c = src.vertices[src.indices[i + 2]];
+        const glm::vec3 centre = (a.position + b.position + c.position) / 3.0f + src.origin;
+        glm::vec3 n = a.normal + b.normal + c.normal;
+        n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
+        area[t] = 0.5f * glm::length(glm::cross(b.position - a.position, c.position - a.position));
+        int part = st.partOf(shape, centre, n, glass);
+        if (part >= 0) {
+            // A door takes only triangles wholly inside its span: a long sliver of the sill whose
+            // middle happens to fall in it would swing out with the door like a blade.
+            const PartDef& def = st.parts[size_t(part)];
+            if (def.side != 0)
+                for (const Vertex* v : {&a, &b, &c}) {
+                    const float z = v->position.z + src.origin.z;
+                    if (z < def.zMin - 0.01f || z > def.zMax + 0.01f) {
+                        part = -1;
+                        break;
+                    }
+                }
+        }
+        pieceOf[t] = part;
+    }
+    if (st.parts.empty() || triangles == 0)
+        return pieceOf;
+
+    // The separate bits of mesh: triangles that share a corner (by position: the mesh splits its vertices
+    // at hard edges, which would cut a trim strip into its faces). Kept cheap (a flat hash, then arrays): it
+    // runs for every model at start-up, on one thread beside the game.
+    const size_t nv = src.vertices.size();
+    size_t cap = 16;
+    while (cap < nv * 2)
+        cap <<= 1;
+    std::vector<uint64_t> slotKey(cap, ~0ull);
+    std::vector<uint32_t> slotSpot(cap);
+    std::vector<uint32_t> spot(nv);
+    uint32_t spots = 0;
+    for (size_t v = 0; v < nv; ++v) {
+        const glm::vec3 q = glm::round(src.vertices[v].position * 2000.0f); // 0.5 mm
+        const uint64_t k = (uint64_t(uint32_t(int32_t(q.x)) & 0x1fffffu) << 42) | (uint64_t(uint32_t(int32_t(q.y)) & 0x1fffffu) << 21) |
+                           uint64_t(uint32_t(int32_t(q.z)) & 0x1fffffu);
+        size_t h = size_t((k * 0x9E3779B97F4A7C15ull) >> 20) & (cap - 1);
+        while (slotKey[h] != ~0ull && slotKey[h] != k)
+            h = (h + 1) & (cap - 1);
+        if (slotKey[h] == ~0ull) {
+            slotKey[h] = k;
+            slotSpot[h] = spots++;
+        }
+        spot[v] = slotSpot[h];
+    }
+    Islands is;
+    is.parent.resize(spots);
+    for (uint32_t i = 0; i < spots; ++i)
+        is.parent[i] = i;
+    for (size_t i = 0; i + 2 < src.indices.size(); i += 3) {
+        is.join(spot[src.indices[i]], spot[src.indices[i + 1]]);
+        is.join(spot[src.indices[i]], spot[src.indices[i + 2]]);
+    }
+    // Which bits are cut between pieces.
+    std::vector<uint32_t> bitOf(triangles);
+    std::vector<int> firstPiece(spots, -2);
+    std::vector<int> slot(spots, -1); // a mixed bit's place in `mixed`
+    for (size_t t = 0; t < triangles; ++t) {
+        const uint32_t r = is.find(spot[src.indices[t * 3]]);
+        bitOf[t] = r;
+        if (firstPiece[r] == -2)
+            firstPiece[r] = pieceOf[t];
+        else if (firstPiece[r] != pieceOf[t])
+            slot[r] = 0;
+    }
+    const size_t pieces = st.parts.size() + 1;
+    struct Mixed {
+        glm::vec3 lo{1e9f}, hi{-1e9f};
+        float total = 0.0f;
+    };
+    std::vector<Mixed> mixed;
+    std::vector<float> share; // pieces per mixed bit
+    for (uint32_t r = 0; r < spots; ++r)
+        if (slot[r] == 0) {
+            slot[r] = int(mixed.size());
+            mixed.emplace_back();
+        }
+    if (mixed.empty())
+        return pieceOf;
+    share.assign(mixed.size() * pieces, 0.0f);
+    for (size_t t = 0; t < triangles; ++t) {
+        const int m = slot[bitOf[t]];
+        if (m < 0)
+            continue;
+        Mixed& bit = mixed[size_t(m)];
+        for (int k = 0; k < 3; ++k) {
+            const glm::vec3 p = src.vertices[src.indices[t * 3 + size_t(k)]].position + src.origin;
+            bit.lo = glm::min(bit.lo, p);
+            bit.hi = glm::max(bit.hi, p);
+        }
+        share[size_t(m) * pieces + size_t(pieceOf[t] + 1)] += area[t] + 1e-9f;
+        bit.total += area[t] + 1e-9f;
+    }
+    constexpr float kSmall = 0.6f; // m across: trim, hinges, handles, mirrors, badges, lamps
+    constexpr float kMost = 0.6f;  // a big bit goes whole to a part holding this much of it, inside its zone
+    std::vector<int> wholeTo(mixed.size(), -2);
+    for (size_t m = 0; m < mixed.size(); ++m) {
+        const float* sh = &share[m * pieces];
+        size_t best = 0;
+        for (size_t p = 1; p < pieces; ++p)
+            if (sh[p] > sh[best])
+                best = p;
+        const Mixed& bit = mixed[m];
+        if (glm::length(bit.hi - bit.lo) < kSmall ||
+            (best > 0 && sh[best] >= kMost * bit.total && insideZone(st.parts[best - 1], bit.lo, bit.hi))) {
+            wholeTo[m] = int(best) - 1;
+            if (stats)
+                ++stats->bitsMadeWhole;
+        }
+    }
+    for (size_t t = 0; t < triangles; ++t) {
+        const int m = slot[bitOf[t]];
+        if (m >= 0 && wholeTo[size_t(m)] != -2 && pieceOf[t] != wholeTo[size_t(m)]) {
+            pieceOf[t] = wholeTo[size_t(m)];
+            if (stats)
+                ++stats->trianglesMoved;
+        }
+    }
+    return pieceOf;
+}
+
 void DamageView::build(int model, int variant, bool parallel)
 {
     std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
@@ -130,28 +307,10 @@ void DamageView::build(int model, int variant, bool parallel)
     // Sort every triangle into the shell or a part.
     const size_t pieces = st.parts.size() + 1;
     std::vector<std::vector<uint32_t>> tris(pieces);
-    for (size_t i = 0; i + 2 < src.indices.size(); i += 3) {
-        const Vertex& a = src.vertices[src.indices[i]];
-        const Vertex& b = src.vertices[src.indices[i + 1]];
-        const Vertex& c = src.vertices[src.indices[i + 2]];
-        const glm::vec3 centre = (a.position + b.position + c.position) / 3.0f + src.origin;
-        glm::vec3 n = a.normal + b.normal + c.normal;
-        n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
-        int part = st.partOf(md.shape, centre, n, glass);
-        if (part >= 0) {
-            // A door takes only triangles wholly inside its span: a long sliver of the sill whose
-            // middle happens to fall in it would swing out with the door like a blade.
-            const PartDef& def = st.parts[size_t(part)];
-            if (def.side != 0)
-                for (const Vertex* v : {&a, &b, &c}) {
-                    const float z = v->position.z + src.origin.z;
-                    if (z < def.zMin - 0.01f || z > def.zMax + 0.01f) {
-                        part = -1;
-                        break;
-                    }
-                }
-        }
-        tris[size_t(part + 1)].push_back(uint32_t(i));
+    {
+        const std::vector<int> pieceOf = pieceOfTriangles(st, md.shape, src, glass);
+        for (size_t t = 0; t < pieceOf.size(); ++t)
+            tris[size_t(pieceOf[t] + 1)].push_back(uint32_t(t * 3));
     }
     std::vector<int32_t> remap(src.vertices.size(), -1);
     for (size_t p = 0; p < pieces; ++p) {

@@ -56,7 +56,10 @@ acted out by real people, trucks and cars.
 `game/src/city/`: garbage trucks on weekly routes from 5 AM (the crew hops off and wheels the carts),
 street sweepers on their days with parking aides writing tickets and tow trucks taking cars to the
 impound (yours too: pay to get it back), snow plows and salt spreaders in winter, pothole crews, line
-trucks with booms on the power lines, open hydrants in a heat wave.
+trucks with booms on the power lines, open hydrants in a heat wave, and city buses
+(`city/CityBuses.cpp`) from 5 AM to 1 AM: at each stop the bus kneels, opens both doors, flips its ramp out at
+about one stop in six, then closes up, rises and pulls away. A bus that can't reach a stop in four minutes skips it.
+Fire departments send their aerial ladder truck as the second company to a building fire (not a house).
 
 No floating icons or caution symbols over people: awareness is a glow at the screen edge (see
 [[Police, Crime and Combat|Police-Crime-and-Combat]]).

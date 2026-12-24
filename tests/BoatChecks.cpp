@@ -19,6 +19,7 @@
 #include "water/Boats.h"
 #include "water/Swimmer.h"
 #include "water/WaterSystem.h"
+#include "water/Waves.h"
 
 #include <redline/Audio.h>
 #include <redline/SoundBank.h>
@@ -903,6 +904,103 @@ void gameChecks()
 
 } // namespace
 
+
+// The 12-23 playtest: driving past Navel Pier, 250 m from its seven moored boats, the simulation
+// spent 30 ms a step in the boats (all seven woke up and ran their full hull sums at 240 Hz).
+// Moored boats the player isn't near have to cost next to nothing, and still bob on the swell.
+void costChecks()
+{
+    std::printf("Moored boats cost\n");
+    if (std::getenv("COST_DEBUG") != nullptr)
+        for (int m = 0; m < int(BoatModel::Count); ++m)
+            std::printf("    %s: %zu hull corners, %.1f x %.1f m\n", boatCatalogue()[size_t(m)].name.c_str(), boatHull(m).vertices.size(),
+                        boatCatalogue()[size_t(m)].hull.length, overallBeam(boatCatalogue()[size_t(m)].hull));
+    Pond p(6.0f); // a fresh breeze: a real swell running
+    const BoatModel lineUp[] = {BoatModel::Muskrat14, BoatModel::WaveWeasel, BoatModel::BigShoulders25, BoatModel::Largemouth20,
+                                BoatModel::LazySusan22, BoatModel::MarineUnitRib, BoatModel::GoldCoast42};
+    std::vector<Boat*> moored;
+    float x = 0.0f;
+    for (BoatModel m : lineUp) {
+        const BoatDesign& d = boatCatalogue()[size_t(m)];
+        x += 0.5f * overallBeam(d.hull) + 2.0f;
+        Boat* b = p.boats.spawn(int(m), {x, -0.5f, 0.0f}, 0.0f);
+        x += 0.5f * overallBeam(d.hull) + 2.0f;
+        moored.push_back(b);
+    }
+    p.run(4.0f); // settle them on the water (no focus: everything awake)
+    if (std::getenv("COST_DEBUG")) {
+        const Surface& sf = p.water.surface();
+        for (int i = 0; i < sf.count; ++i)
+            std::printf("    wave %d: %.1f m long, %.3f m high\n", i, 6.2832f / sf.waves[size_t(i)].k, sf.waves[size_t(i)].amp);
+    }
+    for (Boat* b : moored)
+        p.boats.moor(*b);
+    // The cost is counted in wave sums (one pass over every wave), not timed: a busy CI runner
+    // can make any step slow, but it can't change how much sea a step reads. The clock is
+    // printed alongside for people reading the log.
+    struct Cost {
+        float sums = 0.0f;  // wave sums a step, on average
+        float worst = 0.0f; // the most in any one step (after the first few)
+        float ms = 0.0f;    // wall clock a step (printed, never checked)
+    };
+    auto timed = [&](glm::vec3 focus, float seconds, float& heave) {
+        const int steps = std::max(1, int(seconds / kDt + 0.5f));
+        Cost c;
+        double total = 0.0, sums = 0.0;
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < steps; ++i) {
+            p.water.step(kDt, p.wind, 0.0f, focus);
+            const std::uint64_t s0 = waveSums();
+            const auto t0 = std::chrono::steady_clock::now();
+            p.boats.beforePhysics(p.water, p.wind, kDt, focus, true);
+            total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const float n = float(waveSums() - s0);
+            p.physics.step(kDt);
+            p.boats.afterPhysics(kDt);
+            sums += n;
+            if (i > 10 || steps == 1)
+                c.worst = std::max(c.worst, n);
+            lo = std::min(lo, moored[2]->current.position.y);
+            hi = std::max(hi, moored[2]->current.position.y);
+        }
+        heave = hi - lo;
+        c.sums = float(sums / steps);
+        c.ms = float(total / steps);
+        return c;
+    };
+    float heave = 0.0f;
+    const Cost near = timed({x * 0.5f, 0.0f, 40.0f}, 4.0f, heave);
+    std::printf("    40 m off: %.0f wave sums a step (worst %.0f), %.2f ms here; the centre console heaves %.2f m\n", near.sums,
+                near.worst, near.ms, heave);
+    const Cost far = timed({x * 0.5f, 0.0f, 250.0f}, 6.0f, heave);
+    std::printf("    250 m off: %.0f wave sums a step (worst %.0f), %.2f ms here; the centre console heaves %.2f m\n", far.sums,
+                far.worst, far.ms, heave);
+    // Before the fix the seven read the sea ~86,000 times a step (22-30 ms), both 40 m and
+    // 250 m off; the grid under each hull reads it ~13,500 times up close and riding the swell ~140 far off.
+    check(near.sums < 30000.0f, "seven moored boats 40 m off, all on their full hull sums: a small grid of the sea each (wave sums a step, was ~86,000)",
+          near.sums);
+    check(far.sums < 1000.0f, "seven moored boats 250 m from the player: next to no sea read a step (wave sums)", far.sums);
+    check(far.worst < 2000.0f, "and never a heavy step (worst, wave sums)", far.worst);
+    check(heave > 0.02f, "they still bob on the swell (m of heave)", heave);
+    float drift = 0.0f;
+    for (Boat* b : moored)
+        drift = std::max(drift, glm::length(glm::vec2(0.5f * (b->mooringBow + b->mooringStern).x, 0.5f * (b->mooringBow + b->mooringStern).z) -
+                                            glm::vec2(b->current.position.x, b->current.position.z)));
+    check(drift < 1.0f, "and stay at their moorings (m off, worst)", drift);
+    float tilt = 0.0f;
+    for (Boat* b : moored)
+        tilt = std::max(tilt, std::acos(std::clamp((b->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)) * 57.3f);
+    check(tilt < 15.0f, "upright (worst tilt, degrees)", tilt);
+    // Back near them: the full hull sums take over without a jolt.
+    float worstTilt = 0.0f;
+    for (int i = 0; i < 180; ++i) {
+        timed({x * 0.5f, 0.0f, 40.0f}, kDt, heave);
+        for (Boat* b : moored)
+            worstTilt = std::max(worstTilt, std::acos(std::clamp((b->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)) * 57.3f);
+    }
+    check(worstTilt < 15.0f, "walking back up to them, they take over the full sums without a jolt (worst tilt, degrees)", worstTilt);
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 2 && std::string(argv[1]) == "export") {
@@ -923,6 +1021,11 @@ int main(int argc, char** argv)
     }
     if (argc > 1 && std::string(argv[1]) == "game") {
         gameChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
+    if (argc > 1 && std::string(argv[1]) == "cost") {
+        costChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
     }
@@ -1235,6 +1338,7 @@ int main(int argc, char** argv)
         check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
     }
 
+    costChecks();
     deckChecks();
     gameChecks();
     wakeChecks();

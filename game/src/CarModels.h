@@ -111,7 +111,7 @@ inline bool heavyLivery(Livery l)
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
-enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel, V10, V12 };
 
 // A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
 // the way it turns and how far it opens. Left-hand side; the right is its mirror image.
@@ -129,7 +129,10 @@ enum class PieceDriver : uint8_t {
     SteerSlide, // a drag link or tie rod: slides with the steering (its whole travel at full lock)
     Spin,       // turns round and round: which 0 = with the engine (a fan), 1 = with the drive (prop shafts)
     Beam,       // a trailer's trailing arm: follows the mean rise of physics wheel pair `which` (0 front, 2 back)
-    Work        // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+    Work,       // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+    Aim,        // a ram's barrel or rod: turns on its own pin to point at its partner's pin (part `which`), wherever
+                // the parts they're pinned to have gone
+    Level       // hangs level about its axis however its parents turn (a bucket truck's bucket)
 };
 struct PiecePart {
     std::string name;
@@ -150,6 +153,10 @@ struct PiecePart {
     // A sliding piece's track (car frame offsets from where it sits shut, the first 0): a sliding door steps out
     // before it runs back along the body. It follows the track by distance; empty = straight along the axis.
     std::vector<glm::vec3> path;
+    // A piece moved by a track instead (a roll-up door's slats, a sliding door's pop-out then slide, a ram that
+    // follows what it lifts): rows in equal steps of its control from shut to open, each a move (x, y, z metres,
+    // car frame) and a turn about +x through the pivot (degrees). The city service set's files give them.
+    std::vector<glm::vec4> track;
     // Door, Hood, Trunk and Work pieces with a table: (the control's 0..1, the share of this piece's travel), so a
     // lock rod turns out before its door swings, a ram's stages follow the body they lift.
 };
@@ -229,6 +236,12 @@ struct CarDesign {
     // blocks (true-to-life, luxury), whose 40 light copies would add about 0.6 GB of memory and 0.45 GB of video
     // memory at start, for cars that are each only a small share of traffic.
     bool lazyLight = false;
+    // A van or truck that works the city's streets (vvslov's city service set: NewSetCars.h addCityServiceVehicles):
+    // now and then one in everyday traffic (parcel vans, trades vans, box trucks, movers, buses).
+    bool commercial = false;
+    // A city transit bus (city/CityBuses.cpp): on its route, stopping at the kerb, kneeling, doors open.
+    bool transitBus = false;
+    bool aerialLadder = false; // a fire department's aerial ladder truck (EmergencyServices sends it to building fires)
     bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
     bool hasRearSeat = false;
@@ -366,6 +379,7 @@ struct CarModelData {
     bool twinWheels = false;             // a twin wheel is one piece with both tyres: drawn once per side, not split
     bool frontBrakes = true, rearBrakes = true; // which physics pairs have a brake/knuckle piece to draw
     std::vector<std::string> workNames;  // the job controls its Work pieces follow (Car::work, same order)
+    float kneel = 0.0f;                  // a bus: how far its front kerb-side corner comes down on its "kneel" control (m)
     // Work pieces cut out of the light bodies (lpN:<piece> in the light pack), posed at every distance:
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };

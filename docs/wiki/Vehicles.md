@@ -75,6 +75,33 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Heavy trucks are governed at 110 km/h like fleet trucks (`governed_speed` in the handling file, m/s;
   0 = none), and spawn clean (no chrome pitting). `--engine-on` starts the `--drive` car's engine and
   puts its lights on, for night stills.
+- **City service vehicles and the city's own trucks** (vvslov's Round 1 sets, converted by
+  `tools/cars/newset/service.py`, which builds on `heavy.py`; checked by `check_heavy.py`). The 14 Redline service
+  trucks replace the old drawn ones under the same numbers and names: ambulance, pumper, packer, sweeper, rollback,
+  patcher, bucket truck, kennel van, removal van, mail truck, school bus, plow, ice cream van and the news live
+  trucks (one per station). New ones take catalogue numbers 170-219 (and 240-279 for the next sets); numbers up to
+  170 that no set has filled yet are hidden placeholders, and a vehicle whose pack is missing keeps its number the
+  same way. So far: 170-175 the Garrity 3500 Parcel and Prisoner Transport vans, the Garland Haulmate work and
+  passenger vans, the G-650 Mover 26 box truck with its liftgate and the Kazehara Hikari 16 cab-over; 176 the
+  Prairie Coach Metroline 40 city bus; 177 the Hollis Sidewinder 28 side loader; 178 the Hollis Overhand 28 front
+  loader; 179 the Halberd Skyline 107 aerial ladder truck.
+  `service.py`'s tables say what each truck's parts do. `JOBS` puts each piece on a job control, with a table where
+  one control runs a sequence: the side loader's `cart` cycle reaches out, grips, lifts and empties a cart; the
+  front loader's `bin` cycle lays its forks flat, lifts the bin over the cab and tips it; `pack` and `eject` run
+  the packers. `PATCH` fills in moves a file leaves unmeasured (the ladder's three 7.35 m fly sections, 107 ft
+  in all). `REST` moves a piece's resting place (the plow's stowed wing rests 7 degrees out, clear of its back
+  tyre). `TUCK` moves small loose chassis parts out of the steered tyres' way (the city bus's air spring brackets,
+  so it keeps its full 42 degree lock). `LOCK` and `BUMP` cap the lock and bump where the tyres would otherwise
+  touch. Tandems get a third axle.
+  Other piece drivers: `aim:` (a ram's barrel and rod point at each other's pins), `level` (a bucket stays level),
+  `spin_*` job controls (turn round and round at the rpm a crew sets), and `kneel` (`.parts` `kneel 0.1`: the
+  bus lets its front kerb corner down on its suspension). `rear_steer 1` steers the back axle (the sweeper,
+  `VehicleSettings::rearSteer`).
+  Crews drive these parts (`CityServices::workParts`, `EmergencyServices::workParts`): the packer's tippers and
+  blade, the sweeper's brooms, the rollback's bed and winch, the patcher's augers, the line crew's outriggers and
+  booms, the plow's blade, wing and spreader, the school bus's stop arm, the ice cream van's counter, the news
+  masts aimed at the story, the city bus's kneel, doors and ramp, the pumper's pump and hoses, the ambulance's
+  cot, and the aerial at building fires (outriggers set, ladder raised and run out to the worst room's windows).
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **vvslov's everyday cars** (the first 24, `addRealisticCars` in `game/src/NewSetCars.cpp`): 23 cars from the
@@ -152,6 +179,18 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `RedlineDrivingChecks` drives every handed-over car over a 7.5 cm speed hump at 30 km/h, a 9 cm
   parking-lot bump at 8 km/h and a 15 cm driveway kerb cut at 8 km/h: the wheels stay down, the springs
   don't slam their stops, and the drawn underbody never touches (`tools/cars/newset/underbody.py`).
+- **Kerb strikes** (`physics/Vehicle.cpp`, `PhysicsWorld::setSoftUnderside`): hitting a kerb fast gives a
+  hard jolt or a small hop, never a launch. Before this, an 18 cm kerb at 180 km/h threw cars 4-8 m into
+  the air (vvslov's playtest at the Sentinel Tower plaza). Three things caused it, and each is fixed:
+  - A tyre meeting a kerb's corner was pushed along the corner's slanted normal, against a rigid bump
+    stop. Now the wheel tester spots corners and pushes along the kerb's top. The climb reaches the
+    spring at no more than 2.5 m/s, and the sidewall gives first. A wheel that gets past a hollow kerb's
+    face and under its top looks again from 30 cm higher.
+  - The body's floor met the kerb's edge like a ski ramp. Now a low floor sliding over a ledge is a
+    scrape: Jolt lets it through, and the car pushes back with the force its floor could take, plus drag.
+  - Crash damage pulled the body down into the kerb. Now a crushed floor's shift is sideways only.
+  A tyre struck square at more than 16 m/s pinches and leaks, and at more than 25 m/s it bursts.
+  `RedlineDrivingChecks` runs six kinds of car into an 18 cm kerb at 180 km/h, square and at 30 degrees.
 - **The handling file** (`assets/handling/handling.txt`): every car's engine, gears, brakes, springs,
   grip, drag, tyres and crash strength as plain text. Edit and save it while the game runs and every
   car of that model drives with the change within a second.
@@ -159,7 +198,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   cabin cage, panels on hinges and latches that pop, hang or tear off, wheels knocked out of line or
   torn off, a split radiator that overheats the engine, snapped drive shafts, leaking fuel that can
   catch, glass that crazes and falls out. A crash takes about 1 ms on a worker thread. See
-  [[Physics]].
+  [[Physics]]. Each panel is cut from the car's own mesh (`softbody::pieceOfTriangles`): every triangle is sorted
+  by where it sits, then each separate bit of mesh goes whole with the piece that holds most of it. That covers
+  trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
+  that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
+  `RedlineCrashChecks` checks every model for small bits split between pieces.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls

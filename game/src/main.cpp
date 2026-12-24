@@ -237,6 +237,7 @@
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
 #include <redline/VideoMemoryBudget.h>
+#include <redline/ProcessMemory.h>
 #include "map/MapFog.h"
 #include "map/MapUi.h"
 #include "hud/Hud.h"
@@ -2474,6 +2475,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Video memory: what may give some back when the card runs short (the
     // streamer's chunk cache first). Declared first so it outlives them.
     redline::VideoMemoryBudget vram;
+    double peakGpuMB = 0.0; // the most video memory the renderer reported in one frame (for the exit report)
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
     streamer.useBudget(&vram);
     float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
@@ -2925,10 +2927,12 @@ int run(int argc, char** argv, bool timeTravel)
             carMeshes.push_back(makeCarMeshes(m));
             carMeshVersions.push_back(m.packVersion);
         }
-        char msg[160];
-        std::snprintf(msg, sizeof msg, "Cars: %zu models, about %zuk triangles each up close, ready in %.2f s",
+        // On the card now: the RAM copies of the parts nothing else reads go.
+        const size_t freed = sim.dropUploadedCarMeshes();
+        char msg[200];
+        std::snprintf(msg, sizeof msg, "Cars: %zu models, about %zuk triangles each up close, ready in %.2f s (%zu MB of mesh copies freed)",
                       carMeshes.size(), triangles / carMeshes.size() / 1000,
-                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), freed >> 20);
         redline::log::info(msg);
     }
     // The Collection's cars in full detail, read in as you come near one (OneOffCars.h).
@@ -3234,6 +3238,13 @@ int run(int argc, char** argv, bool timeTravel)
                 *towers.back(), [&placesView](int id) { return placesView ? placesView->furnitureMesh(id) : nullptr; }));
             towerViews.back()->loadHud();
         }
+        // Indoors (the towers' floors, the places' rooms): no snow prints there, no rain.
+        sim.indoorsAt = [&towers, &places](const glm::vec3& p) {
+            for (const auto& t : towers)
+                if (t->inRoom(p))
+                    return true;
+            return places && places->inRoom(p);
+        };
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
@@ -3372,9 +3383,10 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    // (Torn-off wheels are drawn with their model's wheel mesh, looked up every frame: a supercar's
+    // meshes are made again when its pack is read in or let go, so a pointer kept from start-up
+    // would point at a freed mesh. That crashed vvslov's game on 12-23 when a Kestrel Terra lost a wheel.)
     std::vector<const redline::Mesh*> debrisWheels;
-    for (const CarMeshes& cm : carMeshes)
-        debrisWheels.push_back(cm.wheel.get());
     // The police radio: her calls as subtitles over real radio key-up, static and squelch (no synthetic voices).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
@@ -5420,8 +5432,10 @@ int run(int argc, char** argv, bool timeTravel)
                 showOnly = int(m);
         for (size_t m = 0; m < sim.carModels().size(); ++m) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
-            // (--show-only N shows model N whatever row it belongs to: a Collection car beside a handed-over one.)
-            if (showOnly >= 0 ? int(m) != showOnly : (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
+            // (One model asked for by number shows whatever it is: an old drawn truck too, for side-by-sides.)
+            if (showOnly < 0 && (opt.newSetRow ? !d.piecePack : d.oneOff != opt.oneOffRow))
+                continue;
+            if (showOnly >= 0 && int(m) != showOnly)
                 continue;
             if (opt.oneOffRow) {
                 // A car show: backed up to the kerb at an angle, noses to the street.
@@ -8567,6 +8581,7 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const redline::RenderStats& rs = renderer.stats();
                 vram.update(rs.gpuMemoryMB, rs.gpuBudgetMB);
+                peakGpuMB = std::max(peakGpuMB, double(rs.gpuMemoryMB));
             }
             streamer.update(viewPos, viewFwd, dt);
             uploadWorstThisSecond = std::max(uploadWorstThisSecond, streamer.lastUploadMs());
@@ -9020,6 +9035,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (carMeshVersions[m] != sim.carModels()[m].packVersion) {
                 carMeshes[m] = makeCarMeshes(sim.carModels()[m]);
                 carMeshVersions[m] = sim.carModels()[m].packVersion;
+                sim.dropUploadedCarMeshes(int(m)); // on the card now: its RAM copies of the draw-only parts go
             }
         // A heavy truck's pose for its work pieces (set by the car loop for the car being drawn; null: at rest).
         const sandbox::OneOffPose* heavyPose = nullptr;
@@ -9426,6 +9442,9 @@ int run(int argc, char** argv, bool timeTravel)
         // Panels, wheels and fuel left in the road; then forget cars no longer drawn.
         {
             redline::profile::Scope debrisScope("draw list: debris");
+            debrisWheels.clear();
+            for (const CarMeshes& cm : carMeshes)
+                debrisWheels.push_back(cm.wheel && cm.wheel->triangleCount() > 0 ? cm.wheel.get() : nullptr);
             damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances);
         }
         damageView.endFrame();
@@ -11286,6 +11305,18 @@ int run(int argc, char** argv, bool timeTravel)
                   frame, worstFrameMs, slowFrames, double(st.worstUpdateMs), st.chunksLoaded, double(st.gpuMegabytes),
                   placeName(*world.world, flying ? camera.position : sim.player().feet()).c_str());
     redline::log::info(report);
+    // What the session cost in memory: CI prints it for every scene, so a feature's cost shows.
+    {
+        const redline::ProcessMemory pm = redline::processMemory();
+        if (peakGpuMB > 0.0)
+            std::snprintf(report, sizeof report,
+                          "Memory: RAM peak %.0f MB (%.0f MB at exit, %.0f MB committed). Video memory peak %.0f MB of a %.0f MB budget",
+                          pm.peakRamMB, pm.ramMB, pm.committedMB, peakGpuMB, double(renderer.stats().gpuBudgetMB));
+        else
+            std::snprintf(report, sizeof report, "Memory: RAM peak %.0f MB (%.0f MB at exit, %.0f MB committed). Video memory not reported",
+                          pm.peakRamMB, pm.ramMB, pm.committedMB);
+        redline::log::info(report);
+    }
     // How long the background threads spent building chunks (what baking them would save).
     static const char* const kLayerNames[] = {"detailed", "mid", "far", "interiors"};
     for (size_t l = 0; l < 4; ++l)

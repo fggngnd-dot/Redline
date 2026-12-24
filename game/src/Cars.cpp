@@ -672,6 +672,22 @@ void CarSystem::stepWork(Car& c, float dt)
             c.work[k] = c.work[k] + rpm / 60.0f * dt;
             c.work[k] -= std::floor(c.work[k]);
             continue;
+        } else if (name.rfind("spin_", 0) == 0) {
+            // Brooms, augers, a spinner, a winch drum, a siren's rotor (their turn, 0..1 wrapped): as fast as the
+            // crew runs them (revolutions a minute; a still's --heavy-work sets the turn itself).
+            const auto job = c.jobs.find(name);
+            const float rpm = job != c.jobs.end() ? job->second : 0.0f;
+            if (fixed) {
+                const std::string list = fixed;
+                const size_t at = list.find(name + "=");
+                if (at != std::string::npos && (at == 0 || list[at - 1] == ',')) {
+                    c.work[k] = std::strtof(list.c_str() + at + name.size() + 1, nullptr);
+                    continue;
+                }
+            }
+            c.work[k] = c.work[k] + rpm / 60.0f * dt;
+            c.work[k] -= std::floor(c.work[k]);
+            continue;
         } else if (name == "lift") {
             // A pusher axle: down under a load, up when it's empty (and the tyres spared).
             const int f = workIndex(md, "fill");
@@ -735,9 +751,21 @@ void CarSystem::stepWork(Car& c, float dt)
                 rate = 1000.0f; // (a still: there at once)
             }
         }
+        if (name == "pack")
+            rate = 1000.0f; // (a garbage truck's packing cycle: its crew runs the stroke, 1 is back at rest like 0)
         c.work[k] += std::clamp(target - c.work[k], -rate * dt, rate * dt);
         if (!c.workStarted)
             c.work[k] = target; // (a new truck: as it is, not winding there)
+    }
+    // A bus kneeling at a stop: its front kerb-side (right) corner let down on its air bag, the body lowered by
+    // raising where that wheel's spring meets it. (Not on a crashed bus: its wheel mounts are bent already.)
+    if (const int kn = workIndex(md, "kneel"); kn >= 0 && md.kneel > 0.0f && !c.crash && c.vehicle) {
+        const float down = md.kneel * c.work[size_t(kn)];
+        if (std::abs(down - c.kneeled) > 0.002f || (down == 0.0f && c.kneeled != 0.0f)) {
+            c.vehicle->setWheelAlignment(1, glm::vec3(0.0f, down, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.vehicle->setWheelAlignment(0, glm::vec3(0.0f, down * 0.35f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.kneeled = down;
+        }
     }
     // What left the body this step goes out over the tail (or down the chute) and onto the road.
     c.pourRate = 0.0f;
@@ -1119,6 +1147,28 @@ std::vector<CrashEvent> CarSystem::takeCrashes()
     std::vector<CrashEvent> out;
     out.swap(m_crashes);
     return out;
+}
+
+int commercialModelAt(float u, float chance)
+{
+    if (u >= chance)
+        return -1;
+    static const std::vector<int> vans = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].commercial && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (vans.empty())
+        return -1;
+    const int m = vans[std::min(size_t(u / chance * float(vans.size())), vans.size() - 1)];
+    if (!carpacks::ready(m)) {
+        carpacks::request(m);
+        return -1;
+    }
+    return m;
 }
 
 int exoticModelAt(const World& world, glm::vec2 p, float u, float chance)

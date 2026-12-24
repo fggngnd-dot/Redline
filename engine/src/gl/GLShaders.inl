@@ -2272,6 +2272,10 @@ void main()
             roughness = mix(roughness, 0.25, tar);
         }
     } else if (vMaterial == MAT_RAIN) {
+        // The box of drops goes with the camera: none of it falls inside a lit room (a tower's
+        // floor, a place), however near the glass.
+        if (any(greaterThan(indoorLight(P), vec3(0.0))))
+            discard;
         albedo = vUV.y > 5.0 ? vec3(0.9, 0.92, 0.95) : vec3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = vUV.y > 5.0 ? 0.9 : 0.2;
         textured = false;
@@ -2955,7 +2959,7 @@ void main()
         // the floor and walls over that even light.
         color += localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         if (vMaterial == MAT_INTERIOR) {
-            float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+            float v = 0.9 + 0.15 * valueNoise(vUV * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
             ambientPart *= v;
         }
