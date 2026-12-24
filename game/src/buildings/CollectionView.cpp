@@ -1,6 +1,8 @@
 #include "buildings/CollectionView.h"
 
 #include "CarModels.h"
+#include "Cars.h"
+#include "Simulation.h"
 #include "buildings/MarinaPity.h"
 #include "story/StoryState.h"
 
@@ -86,6 +88,56 @@ void CollectionView::draw(const World& world, const story::StoryState& story, co
         inst.position = at;
         out.push_back(inst);
     }
+}
+
+void CollectionView::drawBackLots(const World& world, const CollectionSystem& system, const Simulation& sim,
+                                  const story::StoryState& story, const glm::vec3& playerFeet, std::vector<redline::MeshInstance>& out)
+{
+    const auto& list = collection();
+    for (size_t i = 0; i < list.size(); ++i) {
+        const OneOff& c = list[i];
+        if (!c.backLot || collectionFound(story, c) || m_uncovered[c.id])
+            continue;
+        const uint32_t id = system.wildCar(i);
+        const int model = collectionModel(c);
+        glm::vec3 at;
+        float yaw = 0.0f;
+        if (!id || model < 0 || !collectionBackLot(world, c, at, yaw))
+            continue;
+        const Car* car = nullptr;
+        for (const auto& k : sim.cars().cars())
+            if (k->id == id)
+                car = k.get();
+        if (!car)
+            continue;
+        const glm::vec2 moved = glm::vec2(car->current.position.x - at.x, car->current.position.z - at.z);
+        const glm::vec2 near = glm::vec2(playerFeet.x - at.x, playerFeet.z - at.z);
+        if (glm::length(moved) > 0.6f || glm::length(near) < kUncoverRange || sim.playerCar() == car) {
+            m_uncovered[c.id] = true; // (pulled off: it stays off)
+            continue;
+        }
+        redline::MeshInstance inst;
+        inst.mesh = bigCover(model);
+        inst.rotation = glm::mat3(glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+        inst.position = {at.x, at.y - 0.1f, at.z};
+        out.push_back(inst);
+    }
+}
+
+const redline::Mesh* CollectionView::bigCover(int model)
+{
+    auto it = m_bigCovers.find(model);
+    if (it != m_bigCovers.end())
+        return it->second.get();
+    CarDesign d = carCatalogue()[size_t(model)];
+    d.length *= 1.05f;
+    d.width *= 1.12f;
+    for (float* h : {&d.tailHeight, &d.deckHeight, &d.roofHeight, &d.cowlHeight, &d.noseHeight})
+        *h *= 1.05f;
+    auto mesh = std::make_unique<redline::Mesh>(coverMesh(d));
+    const redline::Mesh* out = mesh.get();
+    m_bigCovers[model] = std::move(mesh);
+    return out;
 }
 
 void CollectionView::drawHud(const CollectionSystem& system, const story::StoryState& story, const glm::vec3& playerFeet,

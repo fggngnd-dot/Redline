@@ -45,6 +45,10 @@ struct OneOff {
     bool metallic;
     glm::vec2 hideout;   // map units: roughly where in Shy Town it waits to be found
     int turn, bay;       // its bay in the east cob
+    // Waits under a dust cover in the gateway of a fenced yard in an old industrial block (out of sight of the
+    // streets), not at a kerb: the Tangle Taxi, the one checkered cab of its kind (vvslov, 12-23: the Metro Cab
+    // is the everyday cab, this is the rarity). Its own shut cab garage is for the buildings thread later.
+    bool backLot = false;
 };
 
 // Every one-off, in plaque order.
@@ -67,6 +71,8 @@ glm::vec3 collectionPlaque(const World& world, const OneOff& car, glm::vec3* fac
 // Where it waits to be found: a kerb spot on a street near its hideout (road
 // level), and its yaw. False if there's no street near (shouldn't happen).
 bool collectionHideout(const World& world, const OneOff& car, glm::vec3& at, float& yaw);
+// A back-lot car's yard gateway near its hideout (OneOff::backLot), or false.
+bool collectionBackLot(const World& world, const OneOff& car, glm::vec3& at, float& yaw);
 // Inside Marina Towers' site (where a delivered car counts).
 bool inMarinaPity(const World& world, const glm::vec3& p);
 

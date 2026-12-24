@@ -1362,6 +1362,8 @@ std::vector<CarDesign> makeCatalogue()
         applyNewSetCar(d);
     addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    addCityCars(list);   // vvslov's city service cars (NewSetCars.h): after the supercars
+    addRealisticCars(list); // vvslov's realistic set (NewSetCars.h): after the city cars
     return list;
 }
 
@@ -3606,7 +3608,11 @@ void orientAll(MeshData& m) { fixWinding(m, 0); }
 } // namespace
 
 void addTimeCarToCatalogue() { g_timeCar = true; }
-bool everydayCar(const CarDesign& d) { return d.livery == Livery::None && d.madeFrom == 0 && d.slug != "aeon"; }
+bool everydayCar(const CarDesign& d)
+{
+    // (duty: a modern car in service, such as the Trailmaster Pursuit, isn't for sale or civilian traffic either.)
+    return d.livery == Livery::None && d.duty == Livery::None && d.madeFrom == 0 && d.slug != "aeon";
+}
 
 int periodCarModel(int year, float r)
 {
