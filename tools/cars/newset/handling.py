@@ -278,7 +278,7 @@ CARS = {
     # vvslov's city service cars (city-service-models-1, Round 1) and the realistic set (first-24-cars), 12-23. Each
     # follows the real class its size came from (the handoff's research/sizes_vs_real_cars.md).
     "Checkered Metro Cab": ("1978 purpose-built cab (follows the Checker A11): 5.0 V8, three-speed automatic, live rear axle, built for 300,000 miles", 0.04, 34, R(
-        "street", "rear", 1700, 0.58, 0.12, 1.05, 1.2, 0.28, 9000, 0.4, 0.92, 0.92, 2000, 325, 600, 4400, -2.07, 2.73, 4000, 1800, 0.35,
+        "street", "rear", 1700, 0.58, 0.12, 1.3, 1.45, 0.4, 9000, 0.4, 0.92, 0.92, 2000, 325, 600, 4400, -2.07, 2.73, 4000, 1800, 0.35,
         0.47, 2.4, "2.52 1.52 1.0", extra_droop=0.05)),
     "Hoshida Serene Hybrid Cab": ("2018 mid-size hybrid saloon on taxi duty (follows the Camry Hybrid): 2.5 four and two motors, e-CVT, heavy-duty springs", 0.06, 32, R(
         "street", "front", 1640, 0.54, 0.26, 1.5, 1.65, 0.4, 17000, 0.55, 1, 1, 2300, 320, 700, 5700, -3.0, 3.54, 5200, 2000, 0.0,
@@ -290,7 +290,7 @@ CARS = {
         "street", "all", 2150, 0.66, 0.16, 1.55, 1.7, 0.44, 26000, 0.55, 1.02, 1.02, 3300, 515, 650, 6500, -4.87, 3.73, 6100, 2600, 0.2,
         0.34, 2.95, TEN, extra_droop=0.05)),
     "Regent Laureate": ("2018 long-wheelbase luxury limousine (follows the Phantom VIII): 6.75 twin-turbo V12, eight-speed, air springs, all-wheel steer", 0.045, 31, R(
-        "street", "rear", 2560, 0.6, 0.06, 1.1, 1.2, 0.42, 22000, 0.5, 0.98, 0.98, 3600, 900, 600, 5600, -3.7, 2.81, 5200, 1800, 0.2,
+        "street", "rear", 2560, 0.6, 0.06, 1.1, 1.2, 0.55, 22000, 0.5, 0.98, 0.98, 3600, 900, 600, 5600, -3.7, 2.81, 5200, 1800, 0.2,
         0.32, 2.75, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", extra_droop=-0.16)),
     "Ashcombe Vesper GT8": ("2014 front-engine grand tourer (follows the V8 Vantage): 4.7 V8, six-speed, rear transaxle", 0.05, 31, R(
         "performance", "rear", 1630, 0.46, 0.04, 1.8, 2.0, 0.45, 30000, 0.55, 1.05, 1.07, 3600, 490, 750, 7300, -2.9, 3.91, 7000, 3200, 0.16,
@@ -304,15 +304,15 @@ CARS = {
     "Kazehara Ronin GTR-6": ("1995 turbo coupe (follows the A80 Supra Turbo): 3.0 twin-turbo straight six, six-speed manual", 0.05, 31, R(
         "performance", "rear", 1570, 0.47, 0.08, 1.7, 1.9, 0.42, 26000, 0.55, 1.03, 1.05, 3400, 431, 750, 6800, -3.8, 3.27, 6500, 3000, 0.28,
         0.32, 1.95, "3.83 2.36 1.69 1.31 1.0 0.79", extra_droop=-0.04)),
-    "Redfield Mustero 68": ("1968 fastback (follows the '68 Mustang GT 390): 6.4 V8, four-speed manual, live rear axle, leaf springs, drum rear brakes", 0.03, 31, R(
-        "street", "rear", 1480, 0.52, 0.1, 1.2, 1.3, 0.3, 14000, 0.4, 0.9, 0.9, 2400, 576, 650, 5200, -2.8, 3.25, 4900, 2000, 0.4,
-        0.45, 1.95, "2.78 1.93 1.36 1.0", extra_droop=-0.1)),
+    "Redfield Mustero 68": ("1968 fastback (follows the '68 Mustang GT 390): 6.4 V8, four-speed manual, live rear axle, leaf springs, drum rear brakes", 0.04, 31, R(
+        "street", "rear", 1480, 0.52, 0.1, 1.2, 1.3, 0.5, 14000, 0.4, 0.9, 0.9, 2400, 576, 650, 5200, -2.8, 3.25, 4900, 2000, 0.4,
+        0.45, 1.95, "2.78 1.93 1.36 1.0", extra_droop=-0.09)),
     "Harlan Hexen WB": ("2016 widebody muscle coupe (follows the Challenger Hellcat Widebody): 6.2 supercharged V8, eight-speed", 0.05, 31, R(
         "performance", "rear", 2020, 0.53, 0.14, 1.7, 1.85, 0.42, 28000, 0.55, 1.04, 1.06, 4000, 880, 700, 6200, -3.0, 2.62, 5900, 2600, 0.2,
         0.38, 2.25, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", diff_lock=1.1, launch_rpm=2200, extra_droop=-0.04)),
     "Montresca Volpe HF4": ("1988 rally homologation hatch (follows the Delta Integrale): 2.0 turbo four, five-speed, all-wheel drive", 0.05, 31, R(
-        "performance", "all", 1300, 0.5, 0.22, 1.7, 1.85, 0.42, 22000, 0.5, 1.02, 1.02, 3000, 314, 850, 6500, -3.5, 3.11, 6200, 3200, 0.28,
-        0.36, 2.05, "3.5 2.18 1.52 1.08 0.86", extra_droop=-0.02)),
+        "performance", "all", 1300, 0.5, 0.22, 1.5, 1.65, 0.42, 22000, 0.5, 1.02, 1.02, 3000, 314, 850, 6500, -3.5, 3.11, 6200, 3200, 0.28,
+        0.36, 2.05, "3.5 2.18 1.52 1.08 0.86", extra_droop=-0.04)),
     "Hartwin Baron S8": ("2020 super saloon (follows the F90 M5): 4.4 twin-turbo V8, eight-speed, all-wheel drive", 0.05, 32, R(
         "performance", "all", 1940, 0.52, 0.12, 1.75, 1.95, 0.45, 30000, 0.55, 1.06, 1.08, 4300, 750, 650, 7200, -3.7, 3.15, 6800, 2800, 0.15,
         0.31, 2.3, "5.0 3.2 2.14 1.72 1.31 1.0 0.82 0.64", launch_rpm=3000, extra_droop=-0.12)),
@@ -332,7 +332,7 @@ CARS = {
         "performance", "all", 2200, 0.6, 0.18, 1.6, 1.75, 0.46, 34000, 0.55, 1.06, 1.08, 4600, 850, 700, 6800, -3.3, 3.2, 6500, 2800, 0.15,
         0.34, 2.8, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", launch_rpm=3000, extra_droop=0.03)),
     "Corliss La Reina 64": ("1964 full-size hardtop on hydraulics (follows the '64 Impala SS lowrider): 5.4 V8, two-speed automatic, coil-spring live axle", 0.05, 31, R(
-        "street", "rear", 1660, 0.53, 0.12, 0.95, 1.05, 0.26, 9000, 0.4, 0.86, 0.86, 2200, 488, 600, 4800, -1.82, 3.08, 4300, 1700, 0.45,
+        "street", "rear", 1660, 0.53, 0.12, 1.05, 1.15, 0.26, 9000, 0.4, 0.86, 0.86, 2200, 488, 600, 4800, -1.82, 3.08, 4300, 1700, 0.45,
         0.47, 2.25, "1.82 1.0", extra_droop=0.05)),
     "Redfield Coyle 32": ("1932 three-window hot rod (follows a '32 Ford with a small-block): 5.7 V8, three-speed manual, transverse-leaf axles, drum brakes", 0.05, 33, R(
         "street", "rear", 1050, 0.55, 0.15, 1.3, 1.4, 0.3, 6000, 0.4, 0.88, 0.9, 1700, 520, 700, 5800, -2.8, 3.55, 5400, 2200, 0.45,
@@ -341,7 +341,7 @@ CARS = {
         "performance", "rear", 1250, 0.46, 0.08, 1.9, 2.1, 0.46, 26000, 0.6, 1.04, 0.98, 3100, 275, 800, 7200, -3.4, 4.08, 7000, 3500, 0.25,
         0.29, 1.9, "3.32 1.9 1.31 1.0 0.84 0.7", diff_lock=1.5, extra_droop=-0.025)),
     "Minato Pixel 660": ("1995 tiny mid-engine coupe (follows the AZ-1): 0.66 turbo three, five-speed manual, gull-wing kei car", 0.04, 32, R(
-        "street", "rear", 720, 0.4, -0.08, 1.8, 2.0, 0.42, 9000, 0.55, 1.0, 1.02, 1500, 85, 950, 9000, -4.0, 5.38, 8500, 4500, 0.22,
+        "street", "rear", 720, 0.4, -0.08, 1.8, 2.0, 0.42, 9000, 0.55, 1.0, 1.02, 1500, 100, 950, 9000, -4.0, 5.38, 8500, 4500, 0.22,
         0.35, 1.35, "3.64 2.24 1.48 1.0 0.73", extra_droop=0.05)),
     "Minato Zephyr R": ("2015 open roadster (follows the ND MX-5 2.0): 2.0 four, six-speed manual", 0.05, 31, R(
         "street", "rear", 1060, 0.43, 0.06, 1.75, 1.9, 0.4, 16000, 0.5, 1.0, 1.02, 2500, 205, 800, 7500, -3.75, 2.87, 7200, 3200, 0.22,
@@ -352,7 +352,7 @@ CARS = {
     "Nordlund Boreal RS Estate": ("2020 fast estate (follows the RS6 Avant C8): 4.0 twin-turbo V8, eight-speed, all-wheel drive", 0.05, 31, R(
         "performance", "all", 2075, 0.53, 0.14, 1.7, 1.9, 0.45, 30000, 0.55, 1.05, 1.06, 4400, 800, 650, 6800, -3.3, 3.08, 6500, 2700, 0.15,
         0.33, 2.4, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", launch_rpm=3000, extra_droop=-0.04)),
-    "Harlan Nomad Boogie": ("1976 custom short van (follows the B-series Tradesman): 5.9 V8, three-speed automatic, leaf-sprung live axle", 0.03, 31, R(
+    "Harlan Nomad Boogie": ("1976 custom short van (follows the B-series Tradesman): 5.9 V8, three-speed automatic, leaf-sprung live axle", 0.05, 31, R(
         "street", "rear", 1900, 0.75, 0.2, 1.1, 1.25, 0.3, 9000, 0.35, 0.88, 0.88, 2400, 400, 600, 4400, -2.2, 3.55, 4000, 1600, 0.45,
         0.5, 3.4, "2.45 1.45 1.0", extra_droop=0.05)),
     "Ashcombe Apex GT3-R": ("2016 GT3 race car, road-registered (follows the AMG GT3): 6.2 V8, six-speed sequential, big wing and splitter", 0.045, 29, R(
