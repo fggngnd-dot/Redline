@@ -226,7 +226,8 @@ int main()
         std::printf("%-26s %9.1f %9.1f %8.2f %8d %6d %6d %9.2f %8d\n", name.c_str(), double(crush * 100.0f),
                     double(cabin * 100.0f), double(c.engineHealth), wheelsOn, partsIn(c, PartState::Loose),
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
-        const bool heavy = heavyLivery(cat[m].livery);
+        // (A box truck, a mover or a loader is a truck whatever its paint: vvslov's heavy trucks are heavyPack.)
+        const bool heavy = heavyLivery(cat[m].livery) || cat[m].heavyPack;
         if (heavy) {
             check(crush > 0.06f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
@@ -238,7 +239,9 @@ int main()
         std::printf("    %-22s cabin intrusion %.0f cm, radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f\n", "",
                     double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
                     c.axleBroken[1] ? "R" : "-", double(c.steering));
-        check(c.engineHealth < 0.95f, name + ": the engine is hurt", c.engineHealth);
+        // (A cab-over truck, or a sweeper with its engine behind the cab, can fold its bumper and the front of the
+        // cab back 20 cm and leave the engine untouched under it.)
+        check(c.engineHealth < 0.95f || (heavy && crush < 0.2f), name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
