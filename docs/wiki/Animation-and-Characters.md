@@ -25,7 +25,7 @@
   through the groom (guides traced from the scalp, clumped children, uneven ends), drawn as
   camera-facing ribbons a few hairs wide and lit with Marschner's three lobes (glint, light through,
   coloured second highlight); lashes and brows are strands too and blink and frown with the face.
-  `--hair-strands N` sets how many (0 = the groom alone). **Clothes** (`ClothSim`) move with the body and the wind.
+  `--hair-strands N` sets how many (0 = the groom alone). Teo's own hair (`groom.py`) gathers in small and finger-wide locks, each its own shade; `hairview.py` draws it alone in a minute. **Clothes** (`ClothSim`) move with the body and the wind.
 - **The cinematic camera** (`game/src/camera/`): lenses, a camera operator's springs, cuts that keep
   the 180-degree line, action beats that cut to a building coming down, camera shake by distance.
 

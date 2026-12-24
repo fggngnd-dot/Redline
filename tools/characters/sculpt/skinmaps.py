@@ -171,7 +171,7 @@ def paint(P, R, N, pit, chart):
     rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.200, 0.088, 0.066), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
     down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
-    c = mix(c, (0.022, 0.014, 0.010), (0.97 - 0.07 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
+    c = mix(c, (0.013, 0.008, 0.006), (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
     k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), 2.3, 3.5)) * head
@@ -209,6 +209,7 @@ def main():
     lift = lambda q: q + [0, EYES, 0]                                                                  # noqa: E731
     os.makedirs(a[3], exist_ok=True)
     for ci, name in enumerate(CHARTS):
+        if name not in os.environ.get("CHARTS", name).split(","): continue                          # CHARTS=face,scalp paints only those
         m = C == ci; k = Chart(V, T[m], UV[m], Nv, size); P = k.P
         hn, dr, pit = high.at(P, k.N)
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn); img = k.image(col)
