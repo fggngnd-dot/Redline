@@ -132,7 +132,7 @@ std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& 
         return out;
     char magic[8];
     uint32_t count = 0;
-    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 160) {
+    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 512) { // (a ladder truck with all its lockers: 216)
         redline::log::warn("Car pack " + path + " is not an RLCARPK3 pack");
         return out;
     }

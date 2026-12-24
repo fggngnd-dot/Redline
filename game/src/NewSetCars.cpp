@@ -549,6 +549,49 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
         d.physics.governedSpeed = 105.0f / 3.6f;
         add(d);
     }
+    // Group 2: the private haulers' refuse trucks (seen on their rounds in everyday traffic) and the fire
+    // department's aerial (EmergencyServices sends it to building fires with the engines).
+    struct Truck {
+        Entry e;
+        Livery livery;  // the old truck it starts from (and keeps, for the aerial: the fire department's)
+        int cylinders;
+        float governed; // km/h
+    };
+    static const Truck trucks[] = {
+        // An automated side loader on a 28 yd body: a 8.9 l six (350 hp, 1,360 Nm), a six-speed refuse Allison.
+        {{"Hollis", "Sidewinder 28", "hollis-sidewinder-28", 2023, true, 1360.0f, 2200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 6.14f, 8.6f, true, {white, grey}},
+         Livery::Garbage, 6, 105.0f},
+        // A front loader for the dumpsters behind shops and flats: a 11.9 l six (450 hp, 2,030 Nm).
+        {{"Hollis", "Overhand 28", "hollis-overhand-28", 2023, true, 2030.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 5.57f, 8.8f, true, {white, grey}},
+         Livery::Garbage, 6, 105.0f},
+        // A 107 ft rear-mount aerial on a custom cab: a 11.9 l six (500 hp, 2,300 Nm), a six-speed Allison.
+        {{"Halberd", "Skyline 107", "halberd-skyline-107", 2022, true, 2300.0f, 2100.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.29f, 8.2f, false, {}},
+         Livery::FireEngine, 6, 113.0f},
+    };
+    for (const Truck& t : trucks) {
+        const Entry& e = t.e;
+        CarDesign d = base(t.livery);
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = t.livery == Livery::FireEngine ? Livery::FireEngine : Livery::None;
+        d.aerialLadder = t.livery == Livery::FireEngine;
+        d.commercial = e.commercial;
+        if (!e.paints.empty())
+            d.paints = e.paints;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = t.cylinders;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = t.governed / 3.6f;
+        add(d);
+    }
 }
 
 bool applyNewSetCar(CarDesign& d)

@@ -198,6 +198,7 @@ struct CarDesign {
     bool commercial = false;
     // A city transit bus (city/CityBuses.cpp): on its route, stopping at the kerb, kneeling, doors open.
     bool transitBus = false;
+    bool aerialLadder = false; // a fire department's aerial ladder truck (EmergencyServices sends it to building fires)
     bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
     bool hasRearSeat = false;
