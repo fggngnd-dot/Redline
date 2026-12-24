@@ -128,7 +128,9 @@ bool planForLot(const BlockPlan& block, const Lot& lot, float baseY, PlacedPlan&
     const bool homes = info.use == buildings::Use::TwoFlat || info.use == buildings::Use::Greystone ||
                        info.use == buildings::Use::Walkup || info.use == buildings::Use::MixedUse ||
                        info.use == buildings::Use::Apartments;
-    const float maxD = homes ? 22.0f : 34.0f, maxW = homes ? 18.5f : 40.0f;
+    // Hotels: rooms both sides of a corridor, about 8 m deep each (a deeper cut left 16 m bedrooms).
+    const bool hotel = info.use == buildings::Use::Hotel;
+    const float maxD = homes ? 22.0f : hotel ? 20.5f : 34.0f, maxW = homes ? 18.5f : 40.0f;
     auto cut = [&](int side, float len, float max, float& full, float& size) {
         if (len <= max + 0.5f)
             return false;

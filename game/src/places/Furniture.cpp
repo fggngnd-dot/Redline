@@ -41,7 +41,9 @@ const std::vector<FurnitureInfo>& table()
         add(F::DiningTable, "Farmhouse dining table", "dining_table", {"dining_table"}, C::Tables, 1180, {2.2f, 0.9f, 1.4f});
         add(F::DiningChair, "Dining chair", "dining_chair_02", {}, C::Seating, 180, {0.45f, 0.97f, 0.58f});
         add(F::RoundTable, "Round bistro table", "round_wooden_table_01", {}, C::Tables, 390, {1.0f, 0.75f, 1.0f});
-        add(F::WoodenChair, "Kitchen chair", "WoodenChair_01", {}, C::Seating, 95, {0.45f, 0.9f, 0.45f});
+        // (WoodenChair_01 is a 2.3 m gothic hall chair: scaled down to a kitchen chair it came out a
+        // quarter metre across. The plain wooden dining chair stands in for it.)
+        add(F::WoodenChair, "Kitchen chair", "dining_chair_02", {}, C::Seating, 95, {0.45f, 0.97f, 0.58f});
         add(F::Bed, "Carved queen bed", "GothicBed_01", {}, C::Beds, 2600, {1.5f, 1.5f, 2.05f});
         add(F::Nightstand, "Nightstand", "ClassicNightstand_01", {}, C::Beds, 240, {0.57f, 0.7f, 0.42f});
         add(F::Dresser, "Six-drawer dresser", "drawer_cabinet", {}, C::Storage, 720, {1.14f, 1.88f, 0.5f});

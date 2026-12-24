@@ -646,11 +646,6 @@ public:
             const glm::vec2 c = b.at - f * (b.size.y * 0.5f - ns.size.y * 0.5f) + along * sgn * (b.size.x * 0.5f + 0.08f + ns.size.x * 0.5f);
             at(ns, c, b.facing);
         }
-        if (hotel) {
-            // A luggage bench across the foot of the bed.
-            Piece bench = make(FurnitureId::Ottoman);
-            at(bench, b.at + f * (b.size.y * 0.5f + bench.size.y * 0.5f + 0.08f), b.facing);
-        }
         Piece rug = make(Fixture::Rug, b.size.x + 0.9f, 1.3f, 0.012f);
         at(rug, b.at + f * (b.size.y * 0.5f - 0.2f), b.facing);
         if (hotel) {
@@ -675,6 +670,11 @@ public:
                     }
                     break;
                 }
+            }
+            {
+                // A luggage bench across the foot of the bed (after the desk: its chair matters more).
+                Piece bench = make(FurnitureId::Ottoman);
+                at(bench, b.at + f * (b.size.y * 0.5f + bench.size.y * 0.5f + 0.08f), b.facing);
             }
             corner(make(FurnitureId::LoungeChair));
             if (width() * depth() > 24.0f) {

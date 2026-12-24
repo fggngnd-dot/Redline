@@ -31,7 +31,7 @@ enum class FurnitureId : int {
     DiningTable,    // dining_table
     DiningChair,    // dining_chair_02
     RoundTable,     // round_wooden_table_01
-    WoodenChair,    // WoodenChair_01
+    WoodenChair,    // dining_chair_02 too (WoodenChair_01 is a 2.3 m hall chair)
     Bed,            // GothicBed_01
     Nightstand,     // ClassicNightstand_01
     Dresser,        // drawer_cabinet
