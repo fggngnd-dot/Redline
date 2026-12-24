@@ -558,8 +558,9 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
         float governed; // km/h
     };
     static const Truck trucks[] = {
-        // An automated side loader on a 28 yd body: a 8.9 l six (350 hp, 1,360 Nm), a six-speed refuse Allison.
-        {{"Hollis", "Sidewinder 28", "hollis-sidewinder-28", 2023, true, 1360.0f, 2200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 6.14f, 8.6f, true, {white, grey}},
+        // An automated side loader on a 28 yd body: a 8.9 l six (380 hp, 1,695 Nm: a 17 t loader needs it to hold 100
+        // km/h; the 350 hp rating topped out at 98), a six-speed refuse Allison.
+        {{"Hollis", "Sidewinder 28", "hollis-sidewinder-28", 2023, true, 1695.0f, 2200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 6.14f, 8.6f, true, {white, grey}},
          Livery::Garbage, 6, 105.0f},
         // A front loader for the dumpsters behind shops and flats: a 11.9 l six (450 hp, 2,030 Nm).
         {{"Hollis", "Overhand 28", "hollis-overhand-28", 2023, true, 2030.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 5.57f, 8.8f, true, {white, grey}},

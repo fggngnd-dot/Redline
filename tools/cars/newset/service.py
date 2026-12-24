@@ -15,6 +15,7 @@ What is different from the heavy set, and handled here (heavy.py does the packs)
 No Blender needed. The files stand nose +Z, up +Y, left +X, on the ground: the game's frame.
 """
 import argparse
+import re
 import json
 import os
 import sys
@@ -290,7 +291,7 @@ def prepare(spec, key="", slug=None):
     rear_t = REAR_TYRE.get(key, t)
     rear_steer = r.get("steer_axle") == "rear"
     drive = r.get("drive", "rear")
-    bump = BUMP.get(key, 0.5 * float(r.get("suspension_travel", 0.16)))
+    bump = BUMP.get(key, 0.5 * float(r.get("suspension_travel", 0.16))) + BODY_LIFT.get(key, 0.0)
     base = {"tyre_radius": t["radius"], "tyre_width": t["width"], "rim_radius": t["rim_radius"], "bump": bump,
             "droop": bump, "liftable": False, "wheel_centre_height": t["radius"]}
     twin = bool(t.get("rear_twin"))
@@ -363,6 +364,14 @@ REST = {"plow": [("wing_plow", 7.0), ("wing_arm_1", 7.0 / 40.0 * 20.6), ("wing_a
 # the tyres' way past 27 degrees; tucked in on the frame they clear the file's 42.
 TUCK = {k: [((0.66, 0.58, 3.76), (0.82, 0.74, 3.88), 0.11), ((0.70, 0.52, 4.03), (0.78, 0.60, 4.11), 0.09),
             ((0.64, 0.27, 4.05), (0.88, 0.58, 5.69), 0.09)] for k in ("citybus", "articbus")}
+# The loaders' lifted bodies (BODY_LIFT) bring the foot of the tandem's front hanger bracket (on the frame, ahead of the
+# leading axle) 8 mm into its twin tyres' tread: the bracket goes 1.5 cm forward on the frame, clear of it.
+TUCK["sideloader"] = [((0.55, 0.455, -1.17), (1.07, 0.905, -0.455), (0.0, 0.0, 0.015))]
+TUCK["frontloader"] = [((0.55, 0.455, -1.375), (1.07, 0.905, -0.66), (0.0, 0.0, 0.015))]
+# The step van's front leaf springs, their plates and the steering arms over the axle are in its body: they stay on
+# the axle when the body goes up (moved down as much first), so the springs still sit on it and the steering arm
+# stays out of the tyre's way at lock.
+TUCK["melty"] = [((0.36, 0.43, 2.09), (0.92, 0.59, 2.50), (0.0, -0.03, 0.0))]
 
 
 def tuck(g, boxes, node="body"):
@@ -404,17 +413,47 @@ def tuck(g, boxes, node="body"):
                     for c in np.unique(lab[inside]):
                         sel = lab == c
                         if inside[sel].all():
-                            move[sel, 0] = -side * dx
+                            if isinstance(dx, tuple):  # (a move of its own: x out from the middle, y, z)
+                                move[sel] = [side * dx[0], dx[1], dx[2]]
+                            else:
+                                move[sel, 0] = -side * dx
             if move.any():
                 done[ia] = (P + move - off) @ inv_rot.T
     g._acc = lambda i: done[i] if i in done else orig(i)
     return len(done)
 
 
+# The body lifted off its axles (m, BODY_LIFT): where a file's arches hug the tyres, so tightly that the half of its own
+# suspension travel the tyres may rise (its BUMP) is less than the truck needs over a parking-lot bump. The body,
+# its pieces, seats and lamps go up; the wheels, knuckles and axles stay. The arches clear the tyres by as much more,
+# and the tyres may rise that much further. (City bus: 5 cm at the back, the twin tyres' outer arch lips; loaders:
+# 5 cm at the tandem. Each now rises 9 cm, a real truck's jounce.)
+BODY_LIFT = {"citybus": 0.04, "articbus": 0.04, "sideloader": 0.045, "frontloader": 0.045, "cabover": 0.03, "melty": 0.03}
+_AXLE_SIDE = re.compile(r"^(wheel_|knuckle_|axle_|arm_tie|brake_|tie_rod|drag_link)")
+
+
+def lift_body(r, gs, dy):
+    """Raises everything but the wheels and what they hang on by `dy` (in the files and in the file's notes)."""
+    for g in gs:
+        for i, node in enumerate(g.j["nodes"]):
+            if i in g.world and not _AXLE_SIDE.match(re.sub(r"_LOD\d+$", "", node.get("name", ""))):
+                g.world[i] = g.world[i].copy()
+                g.world[i][1, 3] += dy
+    for name, m in r["moving"].items():
+        if not _AXLE_SIDE.match(name) and "pivot" in m:
+            m["pivot"] = [m["pivot"][0], m["pivot"][1] + dy, m["pivot"][2]]
+    for table in ("seats", "points"):
+        for name, at in r.get(table, {}).items():
+            if isinstance(at, list) and len(at) == 3:
+                at[1] += dy
+    r["size"][2] = float(r["size"][2]) + dy
+
+
 def rest_for(key):
     moves = REST.get(key, [])
     boxes = TUCK.get(key)
-    if not moves and not boxes:
+    dy = BODY_LIFT.get(key, 0.0)
+    if not moves and not boxes and not dy:
         return None
 
     def rest(r, full, lods):
@@ -460,6 +499,9 @@ def rest_for(key):
                 q["pivot"] = [float(v) for v in (T[:3, :3] @ np.asarray(q["pivot"], float) + T[:3, 3])]
                 if "axis" in q:
                     q["axis"] = [float(v) for v in T[:3, :3] @ np.asarray(q["axis"], float)]
+
+        if dy:
+            lift_body(r, (full, lods), dy)  # (after the tucks and rests: their boxes and pivots are the file's)
 
     return rest
 
