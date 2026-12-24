@@ -192,7 +192,8 @@ jobs:
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
-            if (-not $p.WaitForExit(1500000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
+            # 40 min a scene (thunderstorm-country took 20-25+ min on a busy WARP runner, past the old 25)
+            if (-not $p.WaitForExit(2400000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
             Get-Content "$shots\$($r.name).log", "$shots\$($r.name).err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
             Write-Host "::endgroup::"
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
