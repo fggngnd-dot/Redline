@@ -30,7 +30,7 @@ from glb import Glb  # noqa: E402
 PLAIN, EMIT, PAINT, METAL, GLASS, LAMP = 0, 6, 11, 12, 13, 14
 
 LAMPS = {"lamp_head": 0, "lamp_work": 0, "lamp_tail": 1, "led_red": 1, "lamp_reverse": 2,
-         "lamp_signal": 3, "lamp_marker": 7}
+         "lamp_signal": 3, "lamp_marker": 8}
 # (lamp_marker: kind 8, see material_of.)
 # The LED strips round the headlamps: daytime running lights (Lamp kind 5), lit in their own colour whenever the
 # ignition's on.
@@ -438,6 +438,23 @@ def faced(g, only):
     return _FACED[(g.path, only)]
 
 
+# Pieces left out of the packs altogether, with everything under them (service.py: a news truck's other stations'
+# liveries, the mast on the satellite truck, the dish on the live trucks).
+DROP = set()
+
+
+def dropped(g, i, strip=""):
+    k = i
+    while k is not None:
+        nm = g.j["nodes"][k].get("name", "")
+        if strip and nm.endswith(strip):
+            nm = nm[: -len(strip)]
+        if nm in DROP:
+            return True
+        k = g.parents.get(k)
+    return False
+
+
 def collect(g, groups, strip="", only=None):
     """{piece: (solid Mesh, glass Mesh)} for every mesh node of g."""
     looks = [look(g.material(i)) for i in range(len(g.j["materials"]))]
@@ -453,6 +470,8 @@ def collect(g, groups, strip="", only=None):
     out = {}
     index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
     for name, w, prims in faced(g, only):
+        if DROP and dropped(g, index[name], strip):
+            continue
         piece = owner(g, index[name], groups, strip)
         solid, glass = out.setdefault(piece, (Mesh(), Mesh()))
         if key in NOSE_SPLITTER and name.split("_LOD")[0] == "body":

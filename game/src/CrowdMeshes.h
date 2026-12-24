@@ -87,6 +87,7 @@ private:
         bool seen = false;
         bool still = false; // lying still: skinned once, kept
         const redline::SkinnedMeshData* skin = nullptr; // what the mesh was made from
+        uint32_t cutKey = 0; // ...and which limbs were off then (BodyGore::cutKey)
         uint64_t goreStamp = 0;
         HairState hair;
         float hairClock = -1.0f;

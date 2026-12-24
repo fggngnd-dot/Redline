@@ -9,6 +9,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <mutex>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -1281,7 +1282,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.antiRollStiffness = 42000.0f;
         d.physics.brakeTorque = 4600.0f;      // carbon-ceramic discs
         d.physics.maxSteerDegrees = 30.0f;
-        d.sound = EngineSound::V8;            // (a real V12 recording is on the sound list)
+        d.sound = EngineSound::V8;            // (becomes the real V12 recording at the end of makeCatalogue)
         d.cylinders = 12;
         d.slug = "lambo-not-revulto"; // its id for good (asset folder, saves), whatever it is called
         d.vehicleClass = VehicleClass::Supercar;
@@ -1427,6 +1428,17 @@ std::vector<CarDesign> makeCatalogue()
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
     addCityCars(list);   // vvslov's city service cars (NewSetCars.h): after the supercars
     addRealisticCars(list); // vvslov's realistic set (NewSetCars.h): after the city cars
+    // Ten- and twelve-cylinder cars (and the W16 and flat-twelves, nearest a V12) play their own real V10
+    // and V12 recordings rather than a V8's.
+    for (CarDesign& d : list) {
+        if (d.sound != EngineSound::V8 && d.sound != EngineSound::Flat6)
+            continue;
+        if (d.cylinders == 10)
+            d.sound = EngineSound::V10;
+        else if (d.cylinders >= 12)
+            d.sound = EngineSound::V12;
+    }
+    addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): after the supercars
     return list;
 }
 
@@ -5141,6 +5153,7 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
             if (readNewSetSpec(d.slug, spec)) {
                 out.parts = std::move(spec.parts);
                 out.workNames = spec.workNames;
+                out.kneel = spec.kneel;
                 if (spec.heavy) {
                     // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
                     out.heavy = true;
@@ -5289,6 +5302,26 @@ CarModelData buildTrailerModel(const CarDesign& d, bool lazyPacks)
 
 CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
 {
+    // A hidden placeholder holding a catalogue number for a set still to land (NewSetCars addCityServiceVehicles):
+    // never spawned or shown, so no meshes. (Built in full, the 73 of them were 14 M triangles of model 0 on
+    // the graphics card: enough on a 16 GB Windows runner's software renderer to lose the device.)
+    if (d.slug == "reserved") {
+        // Its frame (shape, physics, seats) is model 0's, built once; only the meshes are dropped.
+        static std::mutex lock;
+        static std::unique_ptr<CarModelData> frame;
+        std::lock_guard<std::mutex> held(lock);
+        if (!frame) {
+            CarDesign whole = d;
+            whole.slug = "reserved-frame";
+            frame = std::make_unique<CarModelData>(buildCarModel(whole, lazyPacks));
+            for (redline::MeshData* m : {&frame->body, &frame->bodyFar, &frame->bodyMid, &frame->glass, &frame->wheel, &frame->wheelFar,
+                                         &frame->caliper, &frame->wheelRear, &frame->wheelRearFar, &frame->caliperRear, &frame->wheelRim,
+                                         &frame->wheelRimFar, &frame->tyreFlat, &frame->tyreFlatFar})
+                *m = {};
+            frame->lightPieces.clear();
+        }
+        return *frame;
+    }
     if (trailerLivery(d.livery))
         return buildTrailerModel(d, lazyPacks);
     CarModelData out;

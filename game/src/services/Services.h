@@ -135,6 +135,7 @@ struct ServiceUnit {
     float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
     int station = -1;            // where it's based (index into services::stations)
     bool k9 = false;             // a dog handler's car (with the dog in the back)
+    bool ladder = false;         // a fire department's aerial ladder truck (building fires: sent with the second engine)
     bool army = false;           // the National Guard (six stars): soldiers with rifles, a troop truck or armoured car
     bool trap = false;           // on patrol: parked by a corner with the radar on (a speed trap)
     float trapFor = 0.0f;        // seconds left sitting there
@@ -591,6 +592,10 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
     int m_policeSuvModel = -1; // the Trailmaster Pursuit beside the patrol sedan (findDetectiveModel), or -1
+    int m_ladderModel = -1;      // the aerial (CarDesign::aerialLadder), when the game has one
+    bool m_sendLadder = false;   // (dispatch: the unit sent is the aerial)
+    // A unit's vehicle with working parts of its own (tools/cars/newset/service.py): its job controls follow the crew.
+    void workParts(const ServiceUnit& u, TrafficAgent& a, const glm::vec3* target);
     int m_year = 0;
     int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
     void findDetectiveModel();
