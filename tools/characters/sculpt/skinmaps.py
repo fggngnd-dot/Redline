@@ -19,7 +19,7 @@ import groom
 from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals
 from groom import smooth
-from head import EYE, LOWER
+from head import EYE, LOWER, UPPER
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -226,6 +226,14 @@ def main():
             shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 1.4) ** 2), face.inside(q)))
         h = P + dr - [0, EYES, 0]; deep = (np.abs(h[:, 0]) < 40) & (h[:, 2] > 45) & (h[:, 1] < -18) & (h[:, 1] > -92) if name == "face" else np.zeros(len(P), bool)
         shade = np.where(deep, shade, np.maximum(shade, 0.48))                                 # under 0.45 the shader takes it for the inside of the mouth or a nostril: no crease of the ear, armpit or knuckle may go there
+        if name == "face":
+            # the lids' rims: the surface near the eyeball that doesn't face away from it. They sit in the shade of the nose, brow and lashes, which the
+            # sun's shadow map (7 cm a pixel) can't show, so the paint keeps half the sun off; 0.25 stays above what the shader takes for the inside of the mouth
+            e = q * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; far = np.linalg.norm(e, axis=1); nn = k.N * np.column_stack([np.where(q[:, 0] < 0, -1, 1), np.ones(len(q)), np.ones(len(q))])
+            ledge = (1 - smooth((nn * e).sum(1) / np.maximum(far, 1e-6), 0.45, 0.80)) * (1 - smooth(far, 17.0, 19.5)) * (q[:, 2] > 60)
+            az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
+            ledge = ledge * smooth(el - np.interp(az, *np.transpose(LOWER)), -13, -7) * (1 - smooth(el - np.interp(az, *np.transpose(UPPER)), 6, 11)); print("lid rims: %.2f %% of the face" % (100 * ledge.mean()))
+            shade = shade * (1 - ledge) + 0.25 * ledge; col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)
