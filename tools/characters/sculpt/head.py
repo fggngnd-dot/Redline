@@ -236,6 +236,7 @@ def lid_cut(d, ax, lo, h, ui, li):
         gap = np.minimum(top - el, el - bot) * np.pi / 180 * 13.0            # mm inside the opening, + is open
         ends = np.minimum(az - ui[0, 0], ui[-1, 0] - az) * np.pi / 180 * 13.0
         gap = np.minimum(gap, ends)
+        gap = np.minimum(gap, 4.2 * np.clip((x + 15.2) / 8.0, 0, None) ** 0.85 - np.abs(y + 1.9) - 0.6 * (x < -15.2))      # the inner corner narrows to a point, where the side of the nose would end it square
         gap = np.where(z < 0, -10, gap)
         cut = np.maximum(np.maximum(-gap, EYE_R - 4 - r), r - 17.5)                                # negative in the opening
         shell = r - (EYE_R + 0.15)                                           # the eyeball's own room
@@ -247,7 +248,7 @@ def lid_cut(d, ax, lo, h, ui, li):
     return d
 
 
-CARUNCLE = [(lid(-56, -7.5, 12.4), 2.1), (lid(-48, -7.0, 12.1), 1.4)]          # the pink bead in the inner corner, and the fold beside it
+CARUNCLE = [(lid(-66, -7.8, 15.9), 2.0), (lid(-61, -7.0, 14.8), 2.3), (lid(-58, -3.0, 14.2), 1.8), (lid(-56, -8.0, 13.7), 2.3), (lid(-52, -2.0, 12.9), 1.7), (lid(-51, -7.0, 12.6), 2.0), (lid(-46, -3.0, 11.6), 1.3), (lid(-46, -10.5, 11.6), 1.3)]     # the pink flesh that fills the inner corner up to the lids, and the fold where it meets the eye
 
 
 def caruncle(d, ax):
@@ -256,7 +257,7 @@ def caruncle(d, ax):
         for s in (1, -1):
             g = [np.where(np.abs(A - c) < r + 3)[0] for A, c in zip((X, Y, Z), at * [s, 1, 1])]; x, y, z = np.meshgrid(*[A[i] for A, i in zip((X, Y, Z), g)], indexing="ij")
             q = np.sqrt((x - at[0] * s) ** 2 + (y - at[1]) ** 2 + (z - at[2]) ** 2) - r; g = np.ix_(*g); a = d[g]
-            h = np.maximum(1.2 - np.abs(a - q), 0) / 1.2; d[g] = np.minimum(a, q) - h ** 3 * 0.2
+            h = np.maximum(1.8 - np.abs(a - q), 0) / 1.8; d[g] = np.minimum(a, q) - h ** 3 * 0.3
     return d
 
 

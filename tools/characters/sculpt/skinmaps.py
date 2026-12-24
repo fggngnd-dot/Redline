@@ -126,7 +126,7 @@ def paint(P, R, N, pit, chart):
     c = mix(c, (0.20, 0.085, 0.045), (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
     a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), 0.85 * mole)
     lipc = mix(np.tile(np.float32([0.262, 0.112, 0.084]), (n, 1)), (0.312, 0.140, 0.104), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
-    c = mix(c, (0.400, 0.175, 0.135), 0.8 * m["pink"])
+    c = mix(c, (0.330, 0.120, 0.098), 0.85 * m["pink"]); paint.pink = m["pink"]
     c = mix(c, (0.46, 0.27, 0.17), 0.16 * smooth(fine, 0.3, 0.7))
     c = mix(c, (0.56, 0.315, 0.245), 0.9 * nail); c = mix(c, (0.62, 0.47, 0.37), 0.75 * tip); c = mix(c, c * [0.50, 0.36, 0.33], 0.7 * cuticle)
     c = mix(c, c * [0.60, 0.42, 0.38], np.clip(pit / 1.1, 0, 1) * 0.55)                                 # blood shows where skin folds
@@ -232,8 +232,10 @@ def main():
             e = q * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; far = np.linalg.norm(e, axis=1); nn = k.N * np.column_stack([np.where(q[:, 0] < 0, -1, 1), np.ones(len(q)), np.ones(len(q))])
             ledge = (1 - smooth((nn * e).sum(1) / np.maximum(far, 1e-6), 0.45, 0.80)) * (1 - smooth(far, 17.0, 19.5)) * (q[:, 2] > 60)
             az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
-            ledge = ledge * smooth(el - np.interp(az, *np.transpose(LOWER)), -13, -7) * (1 - smooth(el - np.interp(az, *np.transpose(UPPER)), 6, 11)); print("lid rims: %.2f %% of the face" % (100 * ledge.mean()))
-            shade = shade * (1 - ledge) + 0.25 * ledge; col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
+            ledge = ledge * smooth(el - np.interp(az, *np.transpose(LOWER)), -13, -7) * (1 - smooth(el - np.interp(az, *np.transpose(UPPER)), 6, 11))
+            nose = 1 - smooth(az, -50, -38); ledge = ledge * (1 - nose * smooth(far, 14.6, 16.4)) * (1 - paint.pink)      # at the inner corner the cheek comes that near the eye too: only the rim itself there
+            print("lid rims: %.2f %% of the face" % (100 * ledge.mean()))
+            shade = shade * (1 - ledge) + 0.25 * ledge; shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)
