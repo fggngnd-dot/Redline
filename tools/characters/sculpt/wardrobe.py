@@ -233,7 +233,7 @@ def denim(k, X, info, uvmm, L):
     whisker = np.maximum(np.cos(fan * 21) - 0.45, 0) * np.exp(-((rr - 62) / 34) ** 2) * (z > 10) * (np.abs(fan + 0.1) < 0.62)
     worn = creases(P); high = np.clip(worn / 1.6, 0, 1); low = np.clip(-worn / 0.9, 0, 1)
     wear = np.clip(wear * (0.65 + 0.7 * big) + 0.12 * whisker + 0.06 * fold + 0.20 * high * (0.6 + 0.8 * fuzz) - 0.12 * low, 0, 1)
-    edge = groove(L.r, 2.2) + 0.55 * groove(L.s - 1.2, 1.6) * (0.4 + 0.6 * noise(Q, 9, 2, 11))
+    edge = groove(L.r, 2.2) * (1 - WOMAN * (y > 900)) + 0.55 * groove(L.s - 1.2, 1.6) * (0.4 + 0.6 * noise(Q, 9, 2, 11))
     # pockets, yoke and fly as distances, so stitching and thickness follow their outlines
     a, b = ax - 80, y - 895; b = b + 14 * (1 - np.abs(a) / 70).clip(0) * (b < 0)
     pocket = np.maximum(np.abs(a) - 70, np.abs(b) - 76) + FAR * (z > -20); yoke = np.abs(y - 1000 + 0.16 * (158 - ax)) + FAR * (z > -20)
@@ -433,6 +433,23 @@ def straight(V):
     return V
 
 
+def knit_smooth(C, BV, BN):
+    """A close knit stretches flat where a woven shirt would crease: her top lies in broad even curves over the body, and each cuff is one round band."""
+    V, F, X, W = C["tee_v"].astype(float), C["tee_f"], C["tee_cut"], C["tee_w"].astype(float); _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1
+    slv = on_sleeve(X); l, f, o = arm(X); tree = cKDTree(BV); was = V.copy()
+    for _ in range(3):
+        for _ in range(18): V = V + 0.5 * (avg @ V - V) * (0.92 * (1 - edge))[:, None]
+        d, q = tree.query(V, k=6); n = unit(BN[q].mean(1)); out = ((V - BV[q].mean(1)) * n).sum(1); push = (3.6 - out).clip(0, 25) * (d[:, 0] < 40)
+        for _ in range(4): push = np.maximum(push, 0.9 * (avg @ push))
+        V = V + n * push[:, None]
+    for s in (1, -1):
+        m = np.where(slv & (X[:, 0] * s > 0) & (l > 505))[0]; t, up = np.arctan2(f[m], o[m]), (l[m] - 535) / 20; k = smooth(l[m], 507, 530)[:, None]
+        ring = np.column_stack([a * h for a in (np.ones(len(m)), up) for h in [np.ones(len(m))] + [g(n_ * t) for n_ in (1, 2, 3) for g in (np.sin, np.cos)]])
+        fit = ring @ np.linalg.lstsq(ring, V[m], rcond=None)[0]; d, q = tree.query(fit, k=6); n = unit(BN[q].mean(1)); out = ((fit - BV[q].mean(1)) * n).sum(1); V[m] += (fit + n * (3.0 - out).clip(0, 8)[:, None] - V[m]) * k
+        line = np.column_stack([np.ones(len(m)), up]); w = (line @ np.linalg.lstsq(line, W[m], rcond=None)[0]).clip(0); W[m] += (w / w.sum(1, keepdims=True) - W[m]) * k
+    print("top smoothed %.1f mm at most" % np.linalg.norm(V - was, axis=1).max()); return V, W
+
+
 def settle(C, BV, BN):
     """The draped cloth tidied before anything is baked from it: broad folds in the denim, the tee held behind the jacket's hem."""
     V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
@@ -461,7 +478,7 @@ def settle(C, BV, BN):
     def follow(W, k):
         W = W.astype(float).copy(); s = (W[:, legs] * k[:, None]).sum(1); W[:, legs] *= 1 - k[:, None]; W[:, hip] += s; return W
     C["jeans_w"] = follow(C["jeans_w"], smooth(lower(C["jeans_v"][:, 1]), 925, 985)); C["tee_w"] = follow(C["tee_w"], tuck)
-    if not open_: return
+    if not open_: C["tee_v"], C["tee_w"] = knit_smooth(C, BV, BN); return
     V, X = C["bomber_v"].astype(float), C["bomber_cut"]; slv = on_sleeve(X); W = follow(C["bomber_w"], np.where(slv, 0.0, 1.0)); d, i = cKDTree(J).query(V, k=6)
     near = (1 - smooth(V[:, 1], top + 5, top + 90)) * ~slv; W = W * (1 - near[:, None]) + follow(C["jeans_w"], np.ones(len(J)))[i].mean(1) * near[:, None]
     # and its band hangs clear of the belt
@@ -570,7 +587,7 @@ def main():
     print("trainers %.0f s, %d triangles each" % (time.time() - t0, len(T)), flush=True)
     # ---- cloth
     cover = {}
-    for name, fabric, thick, reach, inner in (("jeans", denim, 1.5, 40, (0.75, 0.78, 0.82)), ("tee", rib_knit, 1.3, 30, (0.85, 0.85, 0.85))) if WOMAN else (("jeans", denim, 1.6, 40, (0.75, 0.78, 0.82)), ("tee", tee_cloth, 1.1, 30, (0.95, 0.95, 0.95)), ("bomber", nylon, 3.4, 330, (1.0, 0.9, 0.8))):
+    for name, fabric, thick, reach, inner in (("jeans", denim, 1.5, 40, (0.45, 0.48, 0.54)), ("tee", rib_knit, 1.3, 30, (0.85, 0.85, 0.85))) if WOMAN else (("jeans", denim, 1.6, 40, (0.75, 0.78, 0.82)), ("tee", tee_cloth, 1.1, 30, (0.95, 0.95, 0.95)), ("bomber", nylon, 3.4, 330, (1.0, 0.9, 0.8))):
         V, F, X = C[name + "_v"].astype(float), C[name + "_f"], C[name + "_cut"]; W = C[name + "_w"]
         N = normals(V, F); lab, up = pieces(name, X, F); lab, pa, pb = clean(lab, F); UV = unwrap(X, F, lab, up)
         e, d = X[F[:, 1:]] - X[F[:, :1]], UV[:, 1:] - UV[:, :1]; ratio = np.sqrt(np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1).sum() / np.abs(np.linalg.det(d)).sum())     # mm across the whole texture

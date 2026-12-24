@@ -22,7 +22,7 @@ EYES = 1684.0                          # the head's own zero, above the floor
 U = np.array([0.643, -0.766, 0.0])     # down the arm
 N = np.array([0.766, 0.643, 0.0])      # out of the arm's outer side (the back of the hand)
 Z = np.array([0.0, 0.0, 1.0])          # forward (the thumb side)
-SHOULDER = np.array([171.0, 1443.0, -24.0] if WOMAN else [184.0, 1441.0, -22.0])
+SHOULDER = np.array([165.0, 1441.0, -24.0] if WOMAN else [184.0, 1441.0, -22.0])
 WRIST = 565.0
 NAILS, JOINTS = [], {}                 # filled by hand() and muscles(): (middle, axes, radii); finger joints by name
 
@@ -65,7 +65,7 @@ class Slim:
     def plane(self, *a, **k): self.s.plane(*a, **k)
 
 
-ARM = ([-40, 0, 90, 200, 300, 380, 500, 570], [0.92, 0.94, 0.95, 0.96, 0.98, 0.98, 1.03, 1.02])      # how much thinner than his, down the arm
+ARM = ([-40, 0, 90, 200, 300, 380, 500, 570], [0.84, 0.85, 0.86, 0.87, 0.89, 0.91, 0.98, 1.00])      # how much thinner than his, down the arm
 LEG = ([0, 70, 200, 330, 420, 505, 600, 760, 900], [0.97, 1.02, 1.05, 1.08, 1.08, 1.06, 1.07, 1.13, 1.14])      # and up the leg: only the thighs are fuller
 
 
