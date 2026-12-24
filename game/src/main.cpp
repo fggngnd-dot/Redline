@@ -68,6 +68,7 @@
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
+#include "vehicles/Wipers.h"
 #include "radio/GameRadio.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/CarSnow.h"
@@ -8986,8 +8987,17 @@ int run(int argc, char** argv, bool timeTravel)
         redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
             kv.second.seen = false;
-        // How hard it's raining where the camera is (the wipers of the cars near it).
-        const float wiperRain = sim.weather().at(viewPos).rainRate;
+        // How hard it's raining (or snowing, as melted water) where the camera is: the wipers of the cars near it.
+        const sandbox::weather::WeatherHere wiperAir = sim.weather().at(viewPos);
+        const float wiperRain = wiperAir.rainRate + wiperAir.snowRate;
+        // Each car's wipers keep their own stroke: switched off they finish it and park, in a drizzle they
+        // wipe now and then (vehicles/Wipers.h).
+        static std::unordered_map<uint32_t, sandbox::Wipers> carWipers;
+        static double wipersAt = sim.time();
+        const float wiperDt = float(std::clamp(sim.time() - wipersAt, 0.0, 0.1));
+        wipersAt = sim.time();
+        if (carWipers.size() > 256)
+            carWipers.clear();
         const size_t carInstancesFrom = instances.size();
         for (const auto& c : sim.cars().cars()) {
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
@@ -9059,12 +9069,9 @@ int run(int argc, char** argv, bool timeTravel)
                     pose.pedals[0] = c->driven || c->traffic ? std::clamp(vs.throttle, 0.0f, 1.0f) : 0.0f;
                     pose.pedals[1] = vs.braking ? std::clamp(c->vehicle->brakeInput(), 0.3f, 1.0f) : 0.0f;
                     pose.gear = !live || (!c->driven && !c->traffic) ? 0.0f : vs.gear > 0 ? 1.0f : vs.gear < 0 ? 0.35f : 0.65f;
-                    // The wipers run in the rain while the engine does: about 45 sweeps a minute, more in a downpour.
-                    if (live && wiperRain > 0.3f) {
-                        const float rate = wiperRain > 4.0f ? 1.0f : 0.72f;
-                        const float t = std::fmod(float(sim.time()) * rate + float(c->id % 7) * 0.13f, 1.0f);
-                        pose.wiper = 0.5f - 0.5f * std::cos(6.2831853f * std::min(t / 0.8f, 1.0f));
-                    }
+                    // The wipers run in the rain while the engine does: 45 sweeps a minute, 65 in a downpour, one
+                    // now and then in a drizzle.
+                    pose.wiper = carWipers[c->id].step(live, wiperRain, wiperDt);
                     // Spoilers rise past ~90 km/h and drop below ~60. Braking hard from speed they stand
                     // right up as an air brake.
                     pose.spoiler = std::clamp((kmh - 60.0f) / 30.0f, 0.0f, 1.0f);
