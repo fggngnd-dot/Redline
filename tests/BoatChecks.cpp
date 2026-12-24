@@ -903,6 +903,86 @@ void gameChecks()
 
 } // namespace
 
+
+// The 12-23 playtest: driving past Navel Pier, 250 m from its seven moored boats, the simulation
+// spent 30 ms a step in the boats (all seven woke up and ran their full hull sums at 240 Hz).
+// Moored boats the player isn't near have to cost next to nothing, and still bob on the swell.
+void costChecks()
+{
+    std::printf("Moored boats cost\n");
+    if (std::getenv("COST_DEBUG") != nullptr)
+        for (int m = 0; m < int(BoatModel::Count); ++m)
+            std::printf("    %s: %zu hull corners, %.1f x %.1f m\n", boatCatalogue()[size_t(m)].name.c_str(), boatHull(m).vertices.size(),
+                        boatCatalogue()[size_t(m)].hull.length, overallBeam(boatCatalogue()[size_t(m)].hull));
+    Pond p(6.0f); // a fresh breeze: a real swell running
+    const BoatModel lineUp[] = {BoatModel::Muskrat14, BoatModel::WaveWeasel, BoatModel::BigShoulders25, BoatModel::Largemouth20,
+                                BoatModel::LazySusan22, BoatModel::MarineUnitRib, BoatModel::GoldCoast42};
+    std::vector<Boat*> moored;
+    float x = 0.0f;
+    for (BoatModel m : lineUp) {
+        const BoatDesign& d = boatCatalogue()[size_t(m)];
+        x += 0.5f * overallBeam(d.hull) + 2.0f;
+        Boat* b = p.boats.spawn(int(m), {x, -0.5f, 0.0f}, 0.0f);
+        x += 0.5f * overallBeam(d.hull) + 2.0f;
+        moored.push_back(b);
+    }
+    p.run(4.0f); // settle them on the water (no focus: everything awake)
+    if (std::getenv("COST_DEBUG")) {
+        const Surface& sf = p.water.surface();
+        for (int i = 0; i < sf.count; ++i)
+            std::printf("    wave %d: %.1f m long, %.3f m high\n", i, 6.2832f / sf.waves[size_t(i)].k, sf.waves[size_t(i)].amp);
+    }
+    for (Boat* b : moored)
+        p.boats.moor(*b);
+    auto timed = [&](glm::vec3 focus, float seconds, float& worst, float& heave) {
+        const int steps = int(seconds / kDt + 0.5f);
+        double total = 0.0;
+        worst = 0.0f;
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < steps; ++i) {
+            p.water.step(kDt, p.wind, 0.0f, focus);
+            const auto t0 = std::chrono::steady_clock::now();
+            p.boats.beforePhysics(p.water, p.wind, kDt, focus, true);
+            const float ms = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            p.physics.step(kDt);
+            p.boats.afterPhysics(kDt);
+            total += ms;
+            if (i > 10)
+                worst = std::max(worst, ms);
+            lo = std::min(lo, moored[2]->current.position.y);
+            hi = std::max(hi, moored[2]->current.position.y);
+        }
+        heave = hi - lo;
+        return float(total / steps);
+    };
+    float worst = 0.0f, heave = 0.0f;
+    const float near = timed({x * 0.5f, 0.0f, 40.0f}, 4.0f, worst, heave);
+    std::printf("    40 m off: %.2f ms a step (worst %.2f), the centre console heaves %.2f m\n", near, worst, heave);
+    const float far = timed({x * 0.5f, 0.0f, 250.0f}, 6.0f, worst, heave);
+    std::printf("    250 m off: %.2f ms a step (worst %.2f), the centre console heaves %.2f m\n", far, worst, heave);
+    check(near < 12.0f, "seven moored boats 40 m off, all on their full hull sums: well under a step's budget (ms, was 22)", near);
+    check(far < 0.5f, "seven moored boats 250 m from the player: next to no time a step (ms)", far);
+    check(worst < 1.5f, "and never a slow step (worst, ms)", worst);
+    check(heave > 0.02f, "they still bob on the swell (m of heave)", heave);
+    float drift = 0.0f;
+    for (Boat* b : moored)
+        drift = std::max(drift, glm::length(glm::vec2(0.5f * (b->mooringBow + b->mooringStern).x, 0.5f * (b->mooringBow + b->mooringStern).z) -
+                                            glm::vec2(b->current.position.x, b->current.position.z)));
+    check(drift < 1.0f, "and stay at their moorings (m off, worst)", drift);
+    float tilt = 0.0f;
+    for (Boat* b : moored)
+        tilt = std::max(tilt, std::acos(std::clamp((b->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)) * 57.3f);
+    check(tilt < 15.0f, "upright (worst tilt, degrees)", tilt);
+    // Back near them: the full hull sums take over without a jolt.
+    float worstTilt = 0.0f;
+    for (int i = 0; i < 180; ++i) {
+        timed({x * 0.5f, 0.0f, 40.0f}, kDt, worst, heave);
+        for (Boat* b : moored)
+            worstTilt = std::max(worstTilt, std::acos(std::clamp((b->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)) * 57.3f);
+    }
+    check(worstTilt < 15.0f, "walking back up to them, they take over the full sums without a jolt (worst tilt, degrees)", worstTilt);
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 2 && std::string(argv[1]) == "export") {
@@ -923,6 +1003,11 @@ int main(int argc, char** argv)
     }
     if (argc > 1 && std::string(argv[1]) == "game") {
         gameChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
+    if (argc > 1 && std::string(argv[1]) == "cost") {
+        costChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
     }
@@ -1235,6 +1320,7 @@ int main(int argc, char** argv)
         check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
     }
 
+    costChecks();
     deckChecks();
     gameChecks();
     wakeChecks();

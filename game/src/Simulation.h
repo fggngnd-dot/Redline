@@ -536,6 +536,8 @@ public:
     weather::StormDamage& stormDamage() { return *m_storm; }
     const weather::StormDamage& stormDamage() const { return *m_storm; }
     // Flash floods (SD4): the water lying round the player.
+    // (made on the first step: a game that starts paused, e.g. --menu pause, has none yet)
+    bool hasFloods() const { return m_floods != nullptr; }
     weather::FloodField& floods() { return *m_floods; }
     const weather::FloodField& floods() const { return *m_floods; }
     // Cars whose engines drowned since the last call (sucked water in: hydrolock).
@@ -1011,6 +1013,7 @@ private:
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
+    int m_bodyStreak = 0;          // fight hit streak already counted toward strength training
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     // What the player has been told about their car's crash damage (so each warning comes once).

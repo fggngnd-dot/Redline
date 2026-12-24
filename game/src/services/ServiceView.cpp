@@ -549,6 +549,8 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
 void ServiceView::message(const std::string& text, float time)
 {
     if (text == "BUSTED" || text == "WASTED") {
+        if (!banners)
+            return;
         m_banner = text;
         m_bannerTime = time;
         return;
@@ -610,7 +612,7 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
     }
 
     // Subtitles, bottom centre: the line being said, wrapped.
-    if (subtitles || radioSubtitles) {
+    if ((subtitles || radioSubtitles) && drawSubtitles) {
         const Subtitle* now = nullptr;
         for (const Subtitle& sub : m_subs)
             if (time >= sub.time && time < sub.time + sub.duration)
