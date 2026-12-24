@@ -45,5 +45,7 @@ private:
 
 // The sheet over a car: the car's outline (nose, hood, cabin, trunk) draped to the ground.
 redline::MeshData coverMesh(const CarDesign& design);
+// A dust sheet fitted over a modelled car's body (its vertices, car frame).
+redline::MeshData fittedCoverMesh(const redline::MeshData& body);
 
 } // namespace sandbox::buildings
