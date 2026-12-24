@@ -56,6 +56,7 @@ public:
 
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
+    motion::Gait stroll = motion::Gait::Normal; // the walk of whoever is being played (motion/Motion.h)
     bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
     bool pinned = false;   // held down (someone on top of him in a fight: fight/FightSystem.h): no getting up
     // A hit the body may stagger from and catch itself (a shove, a punch, a

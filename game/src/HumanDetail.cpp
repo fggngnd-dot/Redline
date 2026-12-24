@@ -1039,8 +1039,13 @@ CharacterBuild characterBuild(const std::string& name)
     std::string line, key;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
-        CharacterBuild r;
-        if (ls >> key && key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)
+        CharacterBuild r = b;
+        std::string style;
+        if (!(ls >> key))
+            continue;
+        if (key == "walk" && ls >> style)
+            b.ladyWalk = style == "lady";
+        else if (key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)
             b = r;
     }
     return b;

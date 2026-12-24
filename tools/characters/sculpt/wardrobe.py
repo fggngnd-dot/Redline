@@ -478,7 +478,9 @@ def settle(C, BV, BN):
     def follow(W, k):
         W = W.astype(float).copy(); s = (W[:, legs] * k[:, None]).sum(1); W[:, legs] *= 1 - k[:, None]; W[:, hip] += s; return W
     C["jeans_w"] = follow(C["jeans_w"], smooth(lower(C["jeans_v"][:, 1]), 925, 985)); C["tee_w"] = follow(C["tee_w"], tuck)
-    if not open_: C["tee_v"], C["tee_w"] = knit_smooth(C, BV, BN); return
+    if not open_:
+        V, C["tee_w"] = knit_smooth(C, BV, BN); d, i = cKDTree(J).query(V, k=5); jn = unit(JN[i].mean(1)); inn = ((J[i] - V[:, None]) * JN[i]).sum(2).min(1)      # smoothing brought some of the tucked part back up to the denim
+        C["tee_v"] = V - jn * ((5.0 - inn).clip(0, 30) * (1 - smooth(V[:, 1], top - 16, top - 4)) * (tuck > 0) * (d[:, 0] < 60))[:, None]; return
     V, X = C["bomber_v"].astype(float), C["bomber_cut"]; slv = on_sleeve(X); W = follow(C["bomber_w"], np.where(slv, 0.0, 1.0)); d, i = cKDTree(J).query(V, k=6)
     near = (1 - smooth(V[:, 1], top + 5, top + 90)) * ~slv; W = W * (1 - near[:, None]) + follow(C["jeans_w"], np.ones(len(J)))[i].mean(1) * near[:, None]
     # and its band hangs clear of the belt
@@ -538,6 +540,7 @@ def belt(V, F, N, W, cut):
     hi, lo = reach(6), reach(34)
 
     def at(t, drop, out):
+        drop = np.asarray(drop, float) - (5.0 if WOMAN else 0.0)                           # hers sits on the waistband's very edge
         t = np.asarray(t, float); w = (t + np.pi) % (2 * np.pi) - np.pi; f = lambda q: np.interp(w, np.r_[T, np.pi], np.r_[q, q[0]])             # noqa: E731
         R = f(hi) + (f(lo) - f(hi)) * (np.asarray(drop) - 6) / 28 + out
         return np.stack([mid[0] + np.sin(t) * R, f(top) - drop, mid[2] + np.cos(t) * R], -1)
@@ -558,8 +561,8 @@ def belt(V, F, N, W, cut):
     got = [("belt", *strap(T, 16.5, 3.2, 1.6, closed=True), leather_, ""), ("tongue", *strap(np.linspace(a(-6), a(92), 40), 16.0, 2.8, 4.8), (0.225, 0.145, 0.095), ""), ("keeper", *strap(np.linspace(a(44), a(53), 5), 18.5, 2.0, 7.4), leather_, "")]
     k = np.linspace(0, 2 * np.pi, 48, endpoint=False); sq = lambda q: np.sign(q) * np.abs(q) ** 0.42                                                                       # noqa: E731
     got.append(("buckle", *rod(at(a(20.5 * sq(np.cos(k))), 20 + 21.5 * sq(np.sin(k)), 8.6), 2.1, True), steel, "metal")); got.append(("prong", *rod(at(a(np.linspace(-20, 21, 12)), 20.0, 9.0 + 1.6 * np.sin(np.linspace(0, np.pi, 12))), 1.6, False), steel, "metal"))
-    for j, t in enumerate((-0.62, 0.72, -1.75, 1.75, np.pi)): got.append(("loop%d" % j, *strap(t + np.linspace(a(-5.5), a(5.5), 5), 23.5, 1.8, 4.6), denim_, ""))
-    for j, t in enumerate((-0.62, 0.72, -1.75, 1.75, np.pi)):                                    # their two rows of orange thread
+    for j, t in enumerate((-0.62, 1.02 if WOMAN else 0.72, -1.75, 1.75, np.pi)): got.append(("loop%d" % j, *strap(t + np.linspace(a(-5.5), a(5.5), 5), 23.5, 1.8, 4.6), denim_, ""))
+    for j, t in enumerate((-0.62, 1.02 if WOMAN else 0.72, -1.75, 1.75, np.pi)):                                    # their two rows of orange thread
         for i, c in enumerate((-3.5, 3.5)): got.append(("thread%d%d" % (j, i), *strap(t + np.linspace(a(c - 0.45), a(c + 0.45), 2), 22.5, 0.35, 6.45), (0.60, 0.40, 0.20), ""))
     tree = cKDTree(V); w0 = lambda P: W[tree.query(np.array(P))[1]]                                                                                                          # noqa: E731
     return [(n, P, f, w0(P), c, l) for n, P, f, c, l in got]

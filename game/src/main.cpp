@@ -2148,6 +2148,7 @@ int run(int argc, char** argv)
     // --- The simulation: physics, the player, props ---
     const sandbox::CharacterBuild build = sandbox::characterBuild(opt.playerPack);
     sandbox::Simulation sim(world.world, build.height, build.mass, build.shoulders);
+    sim.player().stroll = build.ladyWalk ? sandbox::motion::Gait::Lady : sandbox::motion::Gait::Normal;
     sim.destruction().glass().buildInBackground(true); // a big blast's panes never stall a frame
     sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
     if (opt.props)

@@ -737,7 +737,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // How the walk looks: a limp, drunk weaving, or the everyday walk.
     // Crouched (stealth): the motion-captured crouch walk.
     const motion::Gait upright = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
-                               : body.stagger > 0.4f ? motion::Gait::Drunk : motion::Gait::Normal;
+                               : body.stagger > 0.4f ? motion::Gait::Drunk : stroll;
     m_loco.gait = m_crouched ? motion::Gait::Crouch : upright;
     m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed, m_loco), 2.0f * kPi);
     m_loco.grounded = nowGrounded;
@@ -757,6 +757,14 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = locomotionPose(low);
         else
             pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+        if (stroll == motion::Gait::Lady && up.gait == stroll && m_crouchBlend < 0.99f && motion::available()) {
+            // The woman captured strutted, one arm flung wide: the legs, hips and back are hers, the arms mostly the everyday walk's (same phase).
+            LocomotionState plain = up;
+            plain.gait = motion::Gait::Normal;
+            const redline::physics::HumanoidPose calm = locomotionPose(plain);
+            for (const int b : {redline::physics::UpperArmL, redline::physics::ForeArmL, redline::physics::UpperArmR, redline::physics::ForeArmR})
+                pose.local[size_t(b)] = glm::slerp(pose.local[size_t(b)], calm.local[size_t(b)], 0.85f * (1.0f - m_crouchBlend));
+        }
         m_settle.halflife = 0.13f;
         m_settle.update(pose, dt);
         // Coming round, he looks where he's going first, and his shoulders follow his head.
@@ -931,7 +939,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 const float rate = dt > 0.0f ? std::clamp((legs - m_legsWere) / dt / 3.0f, -1.0f, 1.0f) : 0.0f; // + = the left leg carries
                 m_legsWere = legs;
                 m_hipSway += (rate - m_hipSway) * std::min(1.0f, dt * 12.0f);
-                const float roll = 0.060f * m_hipSway * slight * m_walkTall;
+                const float roll = (stroll == motion::Gait::Lady ? 0.025f : 0.060f) * m_hipSway * slight * m_walkTall; // (the captured woman's hips move by themselves)
                 const auto before = [&](int b, float a) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, Z) * pose.local[size_t(b)]); };
                 pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
                 before(ThighL, -roll);

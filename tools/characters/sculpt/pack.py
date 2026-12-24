@@ -224,7 +224,7 @@ def main():
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
     lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
-    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0]))
+    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0])); lines.append("walk lady")
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))

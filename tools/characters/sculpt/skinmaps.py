@@ -178,7 +178,7 @@ def paint(P, R, N, pit, chart):
     c = mix(c, (0.013, 0.008, 0.006), (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
-    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), T(2.3, 1.7), T(3.5, 2.7))) * head
+    k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), T(2.3, 1.7), T(3.5, 2.7))) * head; paint.hole = hole
     beneath = smooth(-H[:, 1], 35.5, 38.5) * (1 - smooth(-H[:, 1], 43.0, 46.0)) * (1 - smooth(np.abs(H[:, 0]), 11, 15)) * smooth(H[:, 2], 92, 96) * head; hgt = hgt * (1 - 0.8 * beneath)         # under the nose the skin is smooth
     q = np.abs(H - [0, 0, 0]); q[:, 1:] = H[:, 1:]; at, to = np.array([3.5, -40.5, 97.5]), np.array([10.5, -40.0, 95.5]); k = np.clip(((q - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]
     paint.sill = (1 - smooth(np.linalg.norm(q - at - k * (to - at), axis=1), 2.4, 6.0)) * head; c = mix(c, (0.150, 0.062, 0.046), T(0.45, 0.22) * paint.sill)      # the nostrils' back sill, under the nose: the shadow map is too coarse to keep the sun off it
@@ -228,11 +228,14 @@ def main():
         if name == "face" and not WOMAN: col = col * (1 - 0.62 * (smooth(dim, 0.12, 0.62) * smooth(P[:, 2], 30, 50) * smooth(P[:, 0], 6, 28))[:, None])                 # in the notch over his left temple no sun gets in: without this, skin glares through the gap (all along the front it drew a straight line)
         img = k.image(col)
         shade = k.of(ao) * (1 - 0.35 * fall) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1)) * (1 - 0.65 * paint.cover)
-        shade = shade * (1 - 0.55 * paint.rim) * (1 - 0.80 * paint.sill)                                                 # that rim is a ledge under the lashes: less sun reaches it
+        shade = shade * (1 - 0.55 * paint.rim) * (1 - (0.30 if WOMAN else 0.80) * paint.sill)                                                 # that rim is a ledge under the lashes: less sun reaches it
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
             q = P + dr - [0, EYES, 0]; lid = (1 - smooth(np.abs(q[:, 0]), 18.0, 24.0)) * (q[:, 2] > 60) * (np.abs(q[:, 1] + 65) < 12)
             eye = q * [1, 1, 1]; eye[:, 0] = np.abs(eye[:, 0]); ball = np.linalg.norm(eye - EYE, axis=1); shade = shade * (1 - 0.30 * (1 - smooth(ball, 13.6, 15.4)) * (q[:, 2] > 60))        # the lids' edges sit under brow and lash
             shade = shade * (1 - 0.97 * lid * np.maximum(np.exp(-((q[:, 1] - face.lip_line(np.abs(q[:, 0]))) / 1.4) ** 2), face.inside(q)))
+        if name == "face" and WOMAN:                                                           # her nostrils: soft shade that deepens into the hole, never the shader's flat black, and none of it round the wings
+            low = (np.abs(q[:, 0]) < 22) & (q[:, 2] > 76) & (q[:, 1] < -24) & (q[:, 1] > -50); up = smooth(0.62 - shade, 0.0, 0.42) * low * (1 - smooth(np.abs(q[:, 0]), 10.5, 13.0)); up = np.maximum(up, paint.hole * low)
+            shade = np.where(low, np.maximum(shade, 0.60 - 0.12 * up), shade); col = col * (1 - 0.90 * up[:, None] * [0.92, 0.97, 0.98])
         h = P + dr - [0, EYES, 0]; deep = (np.abs(h[:, 0]) < 40) & (h[:, 2] > 45) & (h[:, 1] < -18) & (h[:, 1] > -92) if name == "face" else np.zeros(len(P), bool)
         shade = np.where(deep, shade, np.maximum(shade, 0.48))                                 # under 0.45 the shader takes it for the inside of the mouth or a nostril: no crease of the ear, armpit or knuckle may go there
         if name == "face":

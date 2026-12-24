@@ -128,6 +128,7 @@ const std::vector<const char*>& characterPackNames();
 // reference rig's). Reads the file itself, so it works before the packs are registered.
 struct CharacterBuild {
     float height = 1.78f, mass = 75.0f, shoulders = 1.0f;
+    bool ladyWalk = false; // "walk lady": strolls with the captured woman's walk
 };
 CharacterBuild characterBuild(const std::string& name);
 

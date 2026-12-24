@@ -48,7 +48,8 @@
   His jacket hangs in drawn folds too (`slack`, same file); its knitted band runs smooth round him, and the moving folds leave knitted cuffs and bands alone.
 - **Mara** (`--player-pack mara`) is the second character from the same scripts, run with `REDLINE_PERSON=mara`
   (`person.py`). Her sizes come from a survey of 85 women her height and age. She stands 1.70 m with narrower
-  shoulders than the reference rig: the `build` line in her `.char` file (height, weight, shoulder width) sizes the player's rig.
+  shoulders than the reference rig: the `build` line in her `.char` file (height, weight, shoulder width) sizes the player's rig. A `walk lady` line in
+  her `.char` gives her the captured woman's steps and hips (`walk_lady`), with the arms of the everyday walk.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police
