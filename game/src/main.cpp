@@ -8445,8 +8445,9 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec2 w = sim.stormDamage().windAt(sim.weather(), viewPos);
                 stormView.update(paused ? 0.0f : dt, glm::vec3(w.x, 0.0f, w.y));
             }
-            floodView.update(sim.floods(), paused ? 0.0f : dt);
-            if (!paused && dt > 0.0f && sim.floods().active()) {
+            if (sim.hasFloods())
+                floodView.update(sim.floods(), paused ? 0.0f : dt);
+            if (!paused && dt > 0.0f && sim.hasFloods() && sim.floods().active()) {
                 const sandbox::weather::FloodField& F = sim.floods();
                 // Surcharged sewers pushing water up out of the manholes.
                 for (const sandbox::weather::FloodGeyser& g : F.geysers())
@@ -9871,7 +9872,8 @@ int run(int argc, char** argv, bool timeTravel)
                 };
                 const sandbox::weather::WeatherHere hereWx = sim.weather().at(viewPos);
                 stormView.drawHail(hereWx.hail, hereWx.temperature, viewPos, paused ? 0.0f : dt, hailGround, instances);
-                floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
+                if (sim.hasFloods())
+                    floodView.draw(sim.floods(), sim.stormDamage().messes(), viewPos, instances);
             }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
