@@ -141,13 +141,13 @@ const std::vector<Rule>& rules()
         {"steel_folding_chair", {F::WoodenChair, F::DiningChair}, Squat | Laundry | Workshop, 0, 2},
         {"ladderback_rush_chair", {F::DiningChair, F::WoodenChair}, Home, 1, 3},
         {"bentwood_bistro_chair", {F::WoodenChair, F::DiningChair}, Tavern | Diner | Cafe | Home, 1, 4},
-        {"crescent_ply_cafe_chair", {F::WoodenChair, F::DiningChair}, Cafe | Diner | Home | Barber, 2, 4},
+        {"crescent_ply_cafe_chair", {F::WoodenChair, F::DiningChair}, Cafe | Diner | Home | Barber | Motel, 2, 4},
         {"stacking_banquet_chair", {F::WoodenChair}, Breakroom | Meeting | Laundry, 0, 5},
         {"classroom_ply_chair", {F::WoodenChair}, Breakroom | Kids | Barber, 0, 4},
         {"moulded_shell_chair", {F::DiningChair, F::WoodenChair}, Home | Breakroom, 3, 5},
         {"cantilever_leather_chair", {F::DiningChair, F::WoodenChair}, Home | Meeting, 4, 5},
         {"canvas_director_chair", {F::WoodenChair}, Loft | Workshop, 0, 5},
-        {"mesh_task_chair", {F::WoodenChair}, Office | Hotel, 0, 5},
+        {"mesh_task_chair", {F::WoodenChair}, Office | Hotel | Motel, 0, 5},
         {"boardroom_swivel_chair", {F::WoodenChair}, Boss | Meeting, 0, 5},
         {"bolstered_gaming_chair", {F::WoodenChair}, Kids, 2, 5},
         {"chair_kid_ash", {F::WoodenChair}, Kids, 0, 5},
@@ -323,7 +323,9 @@ FurnitureId handBuiltFor(FurnitureId builtIn, const RoomContext& where, uint64_t
     const Lookup& l = lookup();
     const auto& s = furniture::stock();
     const int upkeep = int(where.upkeep);
-    const glm::vec3 own = furnitureSize(builtIn);
+    // The size the layout plans for: the catalogue's, or the model's if bigger (a few built-in models
+    // come out smaller than the piece they stand for, like the kitchen chair at a quarter metre across).
+    const glm::vec3 own = glm::max(furnitureSize(builtIn), furnitureInfo(builtIn).size);
     std::vector<size_t> fit;
     for (size_t r = 0; r < rules().size(); ++r) {
         const Rule& rule = rules()[r];

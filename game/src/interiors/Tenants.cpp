@@ -150,8 +150,11 @@ std::vector<Spot> planSpots(const FloorPlan& plan, const std::vector<Piece>& pie
                 // (The model's +x is to the left of its front as you face it: -across.)
                 const float c = std::cos(seat.yaw), sn = std::sin(seat.yaw);
                 const glm::vec2 face = f * c - x * sn;
-                add(atDesk && work ? Spot::Kind::Desk : Spot::Kind::Seat, pc, pc.at - x * seat.across + f * seat.forward, face,
-                    seat.height);
+                // In a sofa or an armchair, sat well back against it (the model's seat point is the cushion's middle).
+                const bool deep = like == FurnitureId::Sofa || like == FurnitureId::SofaChesterfield || like == FurnitureId::SofaSectional ||
+                                  like == FurnitureId::ArmChair || like == FurnitureId::ModernArmChair || like == FurnitureId::LoungeChair;
+                add(atDesk && work ? Spot::Kind::Desk : Spot::Kind::Seat, pc, pc.at - x * seat.across + f * seat.forward - face * (deep ? 0.07f : 0.0f),
+                    face, seat.height);
             }
             continue;
         }

@@ -646,14 +646,14 @@ public:
             const glm::vec2 c = b.at - f * (b.size.y * 0.5f - ns.size.y * 0.5f) + along * sgn * (b.size.x * 0.5f + 0.08f + ns.size.x * 0.5f);
             at(ns, c, b.facing);
         }
+        if (hotel) {
+            // A luggage bench across the foot of the bed.
+            Piece bench = make(FurnitureId::Ottoman);
+            at(bench, b.at + f * (b.size.y * 0.5f + bench.size.y * 0.5f + 0.08f), b.facing);
+        }
         Piece rug = make(Fixture::Rug, b.size.x + 0.9f, 1.3f, 0.012f);
         at(rug, b.at + f * (b.size.y * 0.5f - 0.2f), b.facing);
         if (hotel) {
-            // A luggage bench across the foot of the bed.
-            {
-                Piece bench = make(FurnitureId::Ottoman);
-                at(bench, b.at + f * (b.size.y * 0.5f + bench.size.y * 0.5f + 0.08f), b.facing);
-            }
             for (int s : wallsFor(1.0f, false, bedSide)) {
                 if (wall(make(Fixture::TvStand, 1.2f, 0.42f, 0.55f), s, 0.5f))
                     break;
@@ -663,8 +663,16 @@ public:
                 if (wall(desk, s, rng.range(0.2f, 0.8f))) {
                     const Piece& d = out.back();
                     // The desk chair pulled in to the desk, its seat's front edge under the desk's.
-                    const Piece chair = make(FurnitureId::WoodenChair);
-                    at(chair, d.at + d.front() * (d.size.y * 0.5f + chair.size.y * 0.5f - 0.14f), opposite(d.facing));
+                    Piece chair = make(FurnitureId::WoodenChair);
+                    for (int tries = 0; tries < 2; ++tries) {
+                        if (at(chair, d.at + d.front() * (d.size.y * 0.5f + chair.size.y * 0.5f - 0.14f), opposite(d.facing)))
+                            break;
+                        // No room for the hand-built chair: the plain one.
+                        chair.look = FurnitureId::Count;
+                        const glm::vec3 sz = furnitureSize(chair.model);
+                        chair.size = {sz.x, sz.z};
+                        chair.height = sz.y;
+                    }
                     break;
                 }
             }

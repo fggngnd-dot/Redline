@@ -166,6 +166,7 @@ struct Surface {
     float w, d;        // across its front, front to back
     float y;           // its top above the floor
     float clearance;   // headroom over it (wall cabinets)
+    bool bottles = false; // a wine rack's shelf: bottles, not books
     std::vector<Rect> used;
     glm::vec2 local(float x, float z) const // x across (+ right), z from the middle (+ toward the front)
     {
@@ -280,6 +281,7 @@ private:
                         s.d = sh.depth - 0.02f;
                         s.y = sh.height;
                         s.clearance = sh.headroom;
+                        s.bottles = furnitureInfo(pc.look).file.find("wine") != std::string::npos;
                         if (s.w > 0.15f && s.d > 0.1f)
                             surfaces.push_back(s);
                     }
@@ -739,6 +741,12 @@ private:
         const float full = office || store ? 0.8f : std::clamp(0.45f + (hh->reader ? 0.4f : 0.0f) + 0.15f * hh->tidy, 0.3f, 0.95f);
         for (Surface* s : surfacesIn(ri, {Surface::Shelf})) {
             const int rows = std::max(1, int(s->w / 0.3f));
+            if (s->bottles) { // laid in the rack's bays
+                for (int k = 0; k < rows * 2; ++k)
+                    if (rng.chance(full))
+                        scatter(*s, Prop::WineBottle, Anywhere, 0.1f);
+                continue;
+            }
             for (int k = 0; k < rows; ++k) {
                 if (!rng.chance(full))
                     continue;
