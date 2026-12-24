@@ -97,6 +97,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   the throttle together, and the engine holds at the launch rpm; let go of the brake to launch. Traction
   control holds each driven wheel near its best slip and counts the engine's and wheels' spinning weight.
   Cars without it still do a throttle-and-brake burnout.
+- **Stability control**: when a car's tail steps out past a few degrees (more at low speed), it turns
+  the car back straight and eases the throttle, as real stability control does by braking one wheel.
+  Powerful cars no longer spin on snow under full throttle, and a fast lane change on a wet or snowy road
+  stays in line. The handbrake switches it off for that moment, so handbrake turns and drifts still work.
+  Trailers and cars with fewer than three wheels on the ground are left alone.
 - **Nose lift** (`lift_front`, `lift_rear`, `lift_kmh`): low supercars raise their body 3.5 to 4.5 cm
   below 50 km/h, slowly, as the real ones do for kerbs and speed bumps, and lower it again above.
 - **Suspension travel** is fitted to each car's own arches, so a tyre never goes through the body at

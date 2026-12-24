@@ -777,12 +777,15 @@ void CityServices::stepGarbage(const World& w, Crew& c, TrafficSystem& traffic, 
             if (j.step == S::Riding) {
                 ride(i, p);
             } else {
-                // Walking back to the step.
+                // Walking back to the step. (Every other step gives up in the end, and so does this one: someone
+                // who can't get within half a metre of it in 20 s, round a car parked tight behind the truck or a
+                // crowd at a street fight, climbs on from where they are. Before, the truck sat there two and a half
+                // minutes.)
                 const glm::vec2 spot = stepSpot(i);
                 goTo(p, spot, 1.6f, 0.35f);
                 p.orders.hasFace = false;
                 p.orders.action = Pedestrian::Action::None;
-                if (glm::length(flat(p.position) - spot) < 0.5f) {
+                if (glm::length(flat(p.position) - spot) < 0.5f || j.time > 20.0f) {
                     j.step = S::Riding;
                     j.time = 0.0f;
                 } else {
