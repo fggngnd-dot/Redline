@@ -54,11 +54,11 @@ def read(path):
 def merge(name, parts): o = Part(name); [o.ext(p) for p in parts]; return o
 
 
-def face_out(M, seats, rays=60000, seed=1):
+def face_out(M, seats, rays=60000, seed=1, double_reach=.06):
     """The game draws only the front of a triangle, Blender's renders draw both: a shell built inside out (a strip, a
     bracket, a seat back) shows from here and is see-through in the game. Sight lines go in from all round, from under
-    the car and from the seats; every shell (welded surface of one chunk) seen mostly from behind is turned round, in
-    place. Glass is left alone. {name: triangles turned}"""
+    the car and from the seats; where a shell (welded surface of one chunk) is seen from behind it is given a back of its
+    own, in place. Glass is left alone. {name: triangles added}"""
     from mathutils.bvhtree import BVHTree
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -81,10 +81,15 @@ def face_out(M, seats, rays=60000, seed=1):
         P, N, C, Mm, U, _ = M[k].ch[j]; _, same = np.unique(np.round(P, 5), axis=0, return_inverse=True); t = same.reshape(-1)[T]; nv = int(t.max()) + 1
         _, lab = connected_components(coo_matrix((np.ones(len(t) * 2), (np.r_[t[:, 0], t[:, 1]], np.r_[t[:, 1], t[:, 2]])), (nv, nv)), directed=False)
         who = np.unique(lab[t[:, 0]], return_inverse=True)[1].reshape(-1); ks = int(who.max()) + 1; F_, B_ = np.bincount(who, f, ks), np.bincount(who, b, ks)
-        turn = ((B_ >= 3) & (B_ > 2 * F_))[who]
-        # a sheet seen from both sides (a panel's inner face through the glass, a bracket): the triangles seen from
-        # behind get a second side of their own 1 mm off the first, so it isn't see-through from either
-        both = (~turn) & (b > 0) & ((np.minimum(F_, B_) >= 3)[who])
+        # A shell is never turned round, only given a back: turning one changes which side the clipping checks
+        # (check_swing.depth) take for its inside. The triangles of a shell seen from behind get a second side of
+        # their own 1 mm behind the first, so the sheet shows from both sides and reads as a thin slab, not a solid.
+        turn = np.zeros(len(T), bool)
+        seen = (b > 0) & ((B_ >= 3)[who]); both = np.zeros(len(T), bool)
+        if seen.any():   # every triangle of the shell within 6 cm of one seen from behind (the rays only sample it)
+            from scipy.spatial import cKDTree
+            ctr = P[T].mean(1); d_, j_ = cKDTree(ctr[seen]).query(ctr, distance_upper_bound=max(double_reach, 1e-6)); same_shell = np.isfinite(d_)
+            both[same_shell] = who[np.flatnonzero(seen)[j_[same_shell]]] == who[same_shell]
         if turn.any() or both.any():
             T2 = T.copy(); T2[turn] = T[turn][:, ::-1]; vs = np.unique(T[turn]); N2 = N.copy(); N2[vs] = -N[vs]   # (a shell's corners are its own: only its triangles use them)
             if both.any():
