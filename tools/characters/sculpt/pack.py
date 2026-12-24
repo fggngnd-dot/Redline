@@ -26,7 +26,7 @@ from field import Sculpt, normals, sewn
 from gamemesh import make
 from groom import smooth
 from head import EYE, eye_room, warp
-from person import HEIGHT, NAME, WOMAN
+from person import FACE_E, HEIGHT, NAME, WOMAN
 
 PACK = "teo2" if NAME == "teo" else NAME
 
@@ -158,6 +158,23 @@ def neck(P):
     return Q
 
 
+def shoulders(V, N, W):
+    """Her shoulders fall away from the neck and the deltoid is less full. Skin and clothes move by one field, laid on her with
+    the arms hanging, which is how she is seen: right with the arms out, they stood square and padded once the arms came down."""
+    V, N, s = np.array(V, float), np.array(N, float), groom.smooth; side = np.where(V[:, 0] < 0, -1.0, 1.0); turn = np.radians(-38.0) * side
+    w = sum(W[:, i] for i, n in enumerate(BONES) if n[:-1] in ("UpperArm", "ForeArm", "Hand") or (n[0] == "f" and n[-1] in "LR"))
+    c, q = 1 - w + w * np.cos(turn), w * np.sin(turn); A = np.stack([np.stack([c, -q], -1), np.stack([q, c], -1)], -2); back = np.linalg.inv(A)      # the blend the game makes, in the plane of the arms
+
+    def field(P):
+        R = P[:, :2] - np.column_stack([side * B.SHOULDER[0], np.full(len(P), B.SHOULDER[1] + 10)])
+        h = np.einsum("nij,nj->ni", A, R) - R + P[:, :2]; x, y = np.abs(h[:, 0]), h[:, 1]
+        g = np.column_stack([-side * 9.0 * s(x, 135, 200) * s(y, 1290, 1420), -17.0 * s(x, 100, 180) * s(y, 1350, 1470)]) * (y > 1200)[:, None]
+        return np.column_stack([np.einsum("nij,nj->ni", back, g), np.zeros(len(P))])
+    M = np.stack([(field(V + e) - field(V - e)) / 2.0 for e in np.eye(3)], -1) + np.eye(3)
+    n = np.einsum("nji,nj->ni", np.linalg.inv(M), N)
+    return V + field(V), n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
 def main():
     a = sys.argv[sys.argv.index("--") + 1:]
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
@@ -172,6 +189,7 @@ def main():
     def add(name, V, N, uv, W, T, col=(1, 1, 1), loose=0.0):
         nonlocal nv
         bi, bw = four(W); n = len(V)
+        if FACE_E: V, N = shoulders(V, N, W)
         rec = np.zeros(n, np.dtype([("p", "<f4", 3), ("n", "<f4", 3), ("uv", "<f4", 2), ("c", "<f4", 3), ("loose", "<f4"), ("b", "u1", 4), ("w", "<f4", 4)]))
         rec["p"], rec["n"], rec["uv"], rec["c"], rec["loose"], rec["b"], rec["w"] = V, N, uv, col, loose, bi, bw
         parts.append((name, nv, n, sum(len(t) for t in ts), len(T))); vs.append(rec); ts.append((T + nv).astype("<u4")); nv += n
@@ -192,11 +210,11 @@ def main():
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
-    for nm, tone, vary in (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.130, 0.091, 0.068), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
+    for nm, tone, vary in (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.130, 0.091, 0.068), 0.15), ("lash", (0.007, 0.006, 0.006) if FACE_E else (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3))) * (groom.scalp_hair.tone if nm == "scalp" else 1)
         P = neck(P); bi, bw = four(W[tree.query(P[:, 0])[1]])
-        sets.append((nm, P, shade.clip(0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
+        sets.append((nm, P, shade.clip(0.004 if FACE_E else 0.01, 1), bi, bw, rad)); print("%-8s %6d hairs, %d points each" % (nm, k, P.shape[1]))
     os.makedirs(a[4], exist_ok=True); vs = np.concatenate(vs); ts = np.concatenate(ts)
     with open(os.path.join(a[4], PACK + ".body"), "wb") as f:
         f.write(b"RLB2" + struct.pack("<5I", len(BONES), len(vs), len(ts), len(parts), len(sets)))
@@ -225,7 +243,7 @@ def main():
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
     lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
-    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0])); lines.append("walk lady"); lines.append("contact_shadow off")
+    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0])); lines.append("walk lady"); lines.append("contact_shadow off"); FACE_E and lines.append("lids 0.16")
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))
@@ -235,6 +253,7 @@ def main():
     g = np.abs(np.arange(1024) + 0.5 - 512) / 230; rim = np.clip((np.hypot(g[None], g[:, None]) - 0.94) / 0.12, 0, 1)[..., None]
     px = px * (np.array([0.42, 0.46, 0.55]) * (1 - rim) + np.array([0.53, 0.50, 0.48]) * rim)         # the game has no lid shadow or dish: the tones carry it
     far = np.hypot(g[None], g[:, None])[..., None]; px = px * (1 - np.clip((far - 1.05) / 0.85, 0, 1) * [0.38, 0.46, 0.48])     # the ball turns away into its corners
+    if FACE_E: up = ((512 - np.arange(1024) - 0.5) / 230)[:, None, None]; px = px * (1 - rim * [0.14, 0.16, 0.20]) * (1 - np.array([0.42, 0.45, 0.45]) * groom.smooth(up, 0.15, 0.75))      # a softer white, and the upper lid's shade across the top
     srgb = np.where(px <= 0.0031308, px * 12.92, 1.055 * np.maximum(px, 1e-6) ** (1 / 2.4) - 0.055)
     for kind, arr in (("albedo", srgb), ("normal", np.full_like(px, 0.5) + [0, 0, 0.5]), ("arm", np.full_like(px, 0) + [1, 0.05, 0])):
         Image.fromarray((arr.clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(a[4], "eye_%s.jpg" % kind), quality=95, subsampling=0)

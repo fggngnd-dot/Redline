@@ -25,7 +25,7 @@ from field import normals
 from gamemesh import arrays, make, reduce, unwrap
 from groom import smooth
 from pack import BONES, RIG, K, bind, joints
-from person import WOMAN
+from person import FACE_E, WOMAN
 
 
 def row(n, c):
@@ -260,7 +260,7 @@ def nylon(k, X, info, uvmm, L):
     slv = on_sleeve(P); X_ = k.of(X);       # texel by texel, so the edge of the knit is a clean line
     collar = ~slv & (X_[:, 1] > np.interp(X_[:, 2], [0, 66], [1534, 1478])); knit = collar | (slv & (arm(X_)[0] > 508)) | (~slv & (X_[:, 1] < 995))
     fuzz = noise(Q, 70, 2, 12); big = noise(Q, 2.0, 3, 13)
-    T = lambda his, hers: hers if WOMAN else his                                         # olive for him, a warm black for her        # noqa: E731
+    K_ = 0.36 if FACE_E else 1.0; T = lambda his, hers: tuple(K_ * q * t for q, t in zip(hers, (0.92, 0.97, 1.08) if FACE_E else (1, 1, 1))) if WOMAN else his                                         # olive for him, a warm black for her        # noqa: E731
     c = row(n, T((0.040, 0.047, 0.030), (0.026, 0.024, 0.026))) * (0.90 + 0.20 * big)[:, None]; c = mix(c, T((0.085, 0.090, 0.062), (0.066, 0.062, 0.065)), np.where(slv, 0.12, 0.30) * np.clip(k.of(info["ridge"]), 0, 1))
     thread = noise(np.column_stack([u * 1.1, v * 0.10, u * 0]), 1.0, 2, 15) + noise(np.column_stack([u * 0.10, v * 1.1, u * 0]), 1.0, 2, 16) - 1; c *= (1 + 0.16 * thread)[:, None]; rough = 0.70 + 0.08 * big + 0.03 * thread
     pucker = noise(np.column_stack([L.sa * 0.14, L.s * 0.035, L.sa * 0]), 1.0, 2, 14) - 0.5                       # seams draw the cloth up
@@ -279,7 +279,7 @@ def nylon(k, X, info, uvmm, L):
     d, i = cKDTree(info["neck"][0]).query(P); across = np.where(collar, info["neck"][1][i], np.where(slv, np.arctan2(f, o) * 31, u)); rib = np.cos(across * 2 * np.pi / 3.3); rib = np.sign(rib) * np.abs(rib) ** 0.6; loops = np.sin(v * 2 * np.pi / 1.3)
     c = np.where(knit[:, None], np.float32(T((0.026, 0.031, 0.020), (0.021, 0.019, 0.021))) * (0.80 + 0.32 * rib + 0.10 * loops + 0.22 * (fuzz - 0.5))[:, None], c)
     h = np.where(knit, 0.55 * rib + 0.06 * loops + 0.10 * fuzz - 0.6 * groove(L.s, 1.2), h)
-    return c, h, np.where(knit, 0.90, rough), metal
+    return c, h, np.where(knit, 0.90, rough + (0.12 * (metal < 0.1) if FACE_E else 0)), metal
 
 
 def leather(k):
@@ -525,7 +525,7 @@ def settle(C, BV, BN):
     V = V + JN[i].mean(1) * [1, 0, 1] * push[:, None]
     # the shoulders and upper sleeves lie close, with a third of the air the drape left under them; the fronts part a little more toward the belt
     d, q = cKDTree(BV).query(V, k=4); out = ((V - BV[q[:, 0]]) * BN[q[:, 0]]).sum(1); l, f, o = arm(X); cap = smooth(l, -60, 10) * (1 - smooth(l, 190, 330)) * (1 - smooth(np.hypot(f, o), 85, 125)) * (np.abs(X[:, 0]) > 120)
-    slim = (out - 6.0).clip(0, 40) * 0.80 * cap * (d[:, 0] < 60)
+    slim = (out - (3.5 if FACE_E else 6.0)).clip(0, 40) * (0.92 if FACE_E else 0.80) * cap * (d[:, 0] < 60)
     slim = np.maximum(slim, (out - 13.0).clip(0, 40) * 0.45 * smooth(np.abs(X[:, 0]), 80, 130) * smooth(X[:, 1], 1040, 1130) * (1 - smooth(X[:, 1], 1330, 1420)) * ~slv * (d[:, 0] < 70))    # and the sides, so he has a waist
     taper = smooth(l, 170, 300) * (1 - smooth(l, 488, 512)) * (np.hypot(f, o) < 135) * slv                                     # the sleeve narrows from the elbow to the cuff
     slim = np.maximum(slim, (out - (12.0 - 5.0 * smooth(l, 300, 490))).clip(0, 45) * 0.68 * taper * (d[:, 0] < 70))

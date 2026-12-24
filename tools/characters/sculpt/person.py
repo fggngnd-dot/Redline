@@ -13,7 +13,7 @@ import os
 
 NAME = os.environ.get("REDLINE_PERSON", "teo")
 WOMAN = NAME == "mara"
-FACE = os.environ.get("MARA_FACE", "D") if WOMAN else ""       # her face, saved step by step: A the first, B quieter lips and a finer nose tip, C a level mouth and rested eyes, D the one in the game
-FACE_B, FACE_C, FACE_D = FACE in ("B", "C", "D"), FACE in ("C", "D"), FACE == "D"
+FACE = os.environ.get("MARA_FACE", "E") if WOMAN else ""       # her face, saved step by step: A the first, B quieter lips and a finer nose tip, C a level mouth and rested eyes, D a slimmer jaw and lips and fuller hair, E the one in the game: rested lids, livelier skin, a black jacket
+FACE_B, FACE_C, FACE_D, FACE_E = (WOMAN and FACE >= k for k in "BCDE")
 HEIGHT = 1.70 if WOMAN else 1.80
 REAL = HEIGHT / 1.80                                            # units -> real millimetres

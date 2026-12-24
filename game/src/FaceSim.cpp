@@ -195,7 +195,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
     }
     if (in.out)
         blink = 1.0f;
-    both("eye-left-closure", "eye-right-closure", std::max(blink, 0.42f * s.lidsDown));
+    both("eye-left-closure", "eye-right-closure", std::max(blink, std::min(1.0f, in.lids + 0.42f * s.lidsDown)));
     if (in.out)
         add("mouth-open", 0.25f);
 

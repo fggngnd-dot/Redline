@@ -20,7 +20,7 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
-from person import FACE_C, FACE_D, WOMAN
+from person import FACE_C, FACE_D, FACE_E, WOMAN
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -121,6 +121,13 @@ def paint(P, R, N, pit, chart):
     c = mix(c, T((0.385, 0.150, 0.092), (0.430, 0.190, 0.130)), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
     c = mix(c, T((0.22, 0.095, 0.075), (0.29, 0.148, 0.112)), (0.12 if FACE_C else 0.28) * under); c = mix(c, T((0.24, 0.10, 0.070), (0.31, 0.155, 0.108)), T(0.14, 0.20 if FACE_C else 0.35) * eye)
     c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, T((0.070, 0.040, 0.029), (0.115, 0.066, 0.046)), T(0.72, 0.66) * brow)
+    if FACE_E:                                                                             # no face is one tone: blood in the cheeks, nose, chin and ears, cooler where the skin is thin round the mouth and eyes
+        ax, hy, hz = np.abs(H[:, 0]), H[:, 1], H[:, 2]; front = head * smooth(hz, 20, 50); blot = 0.80 + 0.40 * smooth(mid, 0.2, 0.8)
+        flush = 0.40 * np.exp(-((ax - 36) / 19) ** 2 - ((hy + 31 - 0.25 * (ax - 36)) / 15) ** 2) + 0.46 * np.exp(-(ax / 14) ** 2 - ((hy + 33) / 8) ** 2) * (hz > 88) + 0.20 * np.exp(-(ax / 14) ** 2 - ((hy + 94) / 9) ** 2)
+        c = mix(c, (0.435, 0.158, 0.112), np.clip(flush * blot, 0, 1) * front)
+        cool = 0.75 * np.exp(-((ax / 27) ** 2 + ((hy + 65) / 15) ** 2) ** 2) * (1 - lips) * (hz > 60) + 0.85 * np.exp(-((ax - 32) / 19) ** 2 - ((hy + 4) / 13) ** 2) * (hz > 55) + 0.35 * smooth(-hy, 78, 100) * (1 - smooth(-hy, 108, 125))
+        c = mix(c, c * np.float32([0.84, 0.93, 1.02]), np.clip(cool, 0, 1) * front)
+        c = mix(c, (0.285, 0.142, 0.110), 0.42 * np.exp(-((ax - 32) / 15) ** 4 - ((hy - 5.5) / 4.2) ** 2) * front)                # the upper lids: thin, a shade darker than the brow above them
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)

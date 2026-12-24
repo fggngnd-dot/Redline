@@ -129,6 +129,7 @@ const std::vector<const char*>& characterPackNames();
 struct CharacterBuild {
     float height = 1.78f, mass = 75.0f, shoulders = 1.0f;
     bool ladyWalk = false; // "walk lady": strolls with the captured "graceful lady" walk
+    float lids = 0.0f; // "lids 0.16": how far the upper lids rest down, 0 open as sculpted .. 1 shut
     bool skinContact = true; // "contact_shadow off": no screen-space contact shadows on this person's skin up close
 };
 CharacterBuild characterBuild(const std::string& name);
