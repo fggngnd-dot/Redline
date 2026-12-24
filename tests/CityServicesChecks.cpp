@@ -1334,7 +1334,10 @@ int main()
         for (const CarDesign& d : carCatalogue())
             haveBus |= d.transitBus;
         check(sent || !haveBus, "a bus on its route", sent);
-        bool newBus = false, kneeled = false, doorsOpen = false, leaving = false;
+        bool newBus = false, kneeled = false, doorsOpen = false, leaving = false, pushed = false;
+        glm::vec3 pushedAt{0.0f};
+        size_t pushedStop = 0;
+        float rolled = 0.0f;
         uint32_t crewId = 0;
         const float took = run(sim, 900.0f, [&] {
             const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Transit);
@@ -1345,6 +1348,18 @@ int main()
             if (!bus)
                 return false;
             newBus |= bus->model >= 0 && carCatalogue()[size_t(bus->model)].transitBus;
+            // At its first stop, someone backs into it: knocked rolling backwards, the held bus stands on what
+            // stops it (rolling back, its brake pedal would be reverse) and stays at the stop.
+            if (c->phase == Crew::Phase::Working && bus->car && bus->car->vehicle && !pushed) {
+                pushed = true;
+                pushedAt = bus->car->current.position;
+                const glm::vec3 back{-std::sin(bus->yaw) * 2.5f, 0.0f, -std::cos(bus->yaw) * 2.5f};
+                sim.physics().bodies().SetLinearVelocity(bus->car->vehicle->body(), JPH::Vec3(back.x, back.y, back.z));
+            }
+            if (pushed && c->phase == Crew::Phase::Working && bus->car && c->busAt == pushedStop)
+                rolled = std::max(rolled, glm::length(bus->car->current.position - pushedAt));
+            if (!pushed)
+                pushedStop = c->busAt;
             kneeled |= c->kneel > 0.95f;
             doorsOpen |= c->kneel > 0.95f && c->doors > 0.95f;
             leaving |= c->phase == Crew::Phase::Leaving;
@@ -1355,6 +1370,8 @@ int main()
             check(kneeled && doorsOpen, "stopped: kneeled, doors open", kneeled && doorsOpen);
             check(city.transitStopsMade() > stops, "stops made", city.transitStopsMade() - stops);
             check(leaving, "doors shut, up and away", took);
+            // (A bus far from the player is driven without a physics body and can't be pushed: nothing to check.)
+            check(!pushed || rolled < 3.0f, "knocked backwards at a stop, it stays put (m)", rolled);
         }
     }
 
