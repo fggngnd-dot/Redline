@@ -58,6 +58,9 @@ private:
         std::vector<Piece> shell;              // [near body, near glass, far body]
         std::vector<std::vector<Piece>> parts; // [part][near body, near glass, far body]
         bool built[3] = {false, false, false};
+        // The model's packVersion each variant was cut from: a supercar's or heavy truck's light copy is read
+        // only when one is about (CarPacks.h), so its pieces are cut again once the real mesh is in.
+        int version[3] = {-1, -1, -1};
     };
     struct Bent {
         std::unique_ptr<redline::Mesh> mesh;
@@ -67,6 +70,7 @@ private:
     struct CarMeshes {
         uint32_t shapeVersion[3] = {0, 0, 0};
         uint32_t dentVersion[3] = {0, 0, 0};
+        int splitVersion[3] = {-1, -1, -1};    // the Split::version its meshes were bent from
         Bent shell[3];
         std::vector<std::array<Bent, 3>> parts;
         std::vector<bool> shattered;           // per part: its window has gone
@@ -98,6 +102,7 @@ private:
     struct RestMeshes {
         std::unique_ptr<redline::Mesh> shell[3];
         std::vector<std::array<std::unique_ptr<redline::Mesh>, 3>> parts;
+        int version[3] = {-1, -1, -1}; // the Split::version they were uploaded from
     };
     std::vector<RestMeshes> m_rest;
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
