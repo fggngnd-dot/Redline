@@ -1,4 +1,5 @@
 #include "Surfaces.h"
+#include "interiors/Wear.h"
 
 #include <algorithm>
 #include <cmath>
@@ -226,6 +227,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.blossoms = lib.add(blossomAtlas());
     s.grassCards = lib.add(grassAtlas());
     s.decals = lib.add(decalAtlas());
+    s.interiorWear = lib.add(interiors::wearAtlas()); // damp, cracks, leaks, soot (interiors/Wear.h)
     s.snowTracks = lib.add(weather::snowTrackAtlas());
     s.blastMarks = lib.add(destruction::blastMarksAtlas());
     {

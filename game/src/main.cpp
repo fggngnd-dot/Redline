@@ -166,6 +166,9 @@
 #include "wild/WildCountry.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
+#include "interiors/Business.h"
+#include "interiors/FixtureKit.h"
+#include "interiors/Furnish.h"
 #include "places/PlaceArt.h"
 #include "places/PlaceDesign.h"
 #include "places/PlaceSystem.h"
@@ -177,6 +180,10 @@
 #include "buildings/TowerView.h"
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
+#include "interiors/InteriorSystem.h"
+#include "interiors/Occupants.h"
+#include "interiors/Wear.h"
+#include "interiors/TheLean.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
 #include "stealth/StealthView.h"
@@ -652,6 +659,11 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    int interior = -1;       // --interior N: start just inside the N-th building with a real interior (from the Loop out)
+    int interiorFloor = 0;   // --interior-floor F: ... on its F-th floor's stair landing
+    std::string interiorUpkeep; // --interior-upkeep derelict|rundown|worn|kept|smart|luxury|burnt|empty: that building's condition, overridden
+    int leanAt = -1;         // --lean-at N: Handcuff 94's Lean tips out at frame N (screenshots)
+    int liftCall = -1;       // --lift-call F: the lifts round you come to stop F and hold their doors open (screenshots)
     // The time travel game (RedlineTimeTravel): a date as typed on the dash, MMDDYYYY or MMDDYYYYHHMM.
     int year = 0;          // --year Y: the crime game's Shy Town as it stood that year (0 = today; ShyTown.h)
     std::string did;       // --did LIST: what he has already changed, "shop:19551105,tree:19551105,wreck.heers:19551105"
@@ -1074,6 +1086,25 @@ Options parseOptions(int argc, char** argv)
 {
     Options o;
     for (int i = 1; i < argc; ++i) {
+        // The interiors' flags, ahead of the main chain: MSVC refuses an else-if chain
+        // nested past 128 blocks (C1061), so new groups of flags go in their own block.
+        {
+            bool interiorFlag = true;
+            if (!std::strcmp(argv[i], "--interior") && i + 1 < argc)
+                o.interior = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--lean-at") && i + 1 < argc)
+                o.leanAt = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--lift-call") && i + 1 < argc)
+                o.liftCall = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--interior-floor") && i + 1 < argc)
+                o.interiorFloor = std::atoi(argv[++i]);
+            else if (!std::strcmp(argv[i], "--interior-upkeep") && i + 1 < argc)
+                o.interiorUpkeep = argv[++i];
+            else
+                interiorFlag = false;
+            if (interiorFlag)
+                continue;
+        }
         bool matched = true;
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
@@ -2352,6 +2383,8 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    auto interiorKitData = sandbox::interiors::loadFixtureKit(textureLibrary); // one texture set for the whole kit
+    auto clutterKitData = sandbox::interiors::loadClutterKit(textureLibrary);  // and one for the clutter
     // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
     const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
         return renderer.hasOwnTextureCache(id);
@@ -2374,6 +2407,31 @@ int run(int argc, char** argv, bool timeTravel)
     for (int k = 0; k < int(sandbox::StreetPropKind::Count); ++k)
         streetPropFarMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::streetPropSimpleMesh(sandbox::StreetPropKind(k))));
     streetPropData = {};
+    // Lights switched off (I10b: lamps by day, and round people asleep): the glowing
+    // parts as plain shades and bulbs. Null for pieces with nothing that glows.
+    auto switchedOff = [](const redline::MeshData& d) -> std::unique_ptr<redline::Mesh> {
+        redline::MeshData off = d;
+        bool any = false;
+        for (redline::Vertex& v : off.vertices)
+            if (int(v.material + 0.5f) == int(redline::Material::Emissive)) {
+                v.material = float(redline::Material::Interior);
+                v.color = glm::min(v.color, glm::vec3(1.0f)) * 0.82f;
+                any = true;
+            }
+        return any ? std::make_unique<redline::Mesh>(off) : nullptr;
+    };
+    std::vector<std::unique_ptr<redline::Mesh>> interiorKitMeshes, interiorKitMeshesOff;
+    for (const redline::MeshData& d : interiorKitData) {
+        interiorKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
+        interiorKitMeshesOff.push_back(switchedOff(d));
+    }
+    interiorKitData = {};
+    std::vector<std::unique_ptr<redline::Mesh>> clutterKitMeshes, clutterKitMeshesOff;
+    for (const redline::MeshData& d : clutterKitData) {
+        clutterKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
+        clutterKitMeshesOff.push_back(switchedOff(d));
+    }
+    clutterKitData = {};
     // Springfield's past has its own (springfield/StreetDressing): set again whenever the year's town changes.
     std::array<std::unique_ptr<redline::Mesh>, size_t(sandbox::StreetPropKind::Count)> periodPropMeshes, periodPropFarMeshes;
     auto dressStreets = [&](const sandbox::World& w) {
@@ -2467,6 +2525,21 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::PeriodTraffic periodTraffic;       // old Shy Town's streetcars, motor cars and horses
     sandbox::PeriodHarbour periodHarbour;       // and its lakefront before the fire: piers and schooners
     LoadedWorld world = makeWorld(town, seed, worldYear, worldEra.second);
+    if (opt.interior >= 0 && !opt.interiorUpkeep.empty()) {
+        // Before anything is built: the --interior building in the condition asked for.
+        sandbox::interiors::PlacedPlan pp;
+        if (sandbox::interiors::InteriorSystem::find(*world.world, opt.interior, pp)) {
+            using sandbox::interiors::Upkeep;
+            sandbox::interiors::Condition c;
+            const std::string& u = opt.interiorUpkeep;
+            c.upkeep = u == "derelict" || u == "burnt" ? Upkeep::Derelict : u == "rundown" ? Upkeep::Rundown : u == "worn" ? Upkeep::Worn
+                     : u == "smart" ? Upkeep::Smart : u == "luxury" ? Upkeep::Luxury : Upkeep::Kept;
+            c.grime = std::clamp(0.95f - 0.19f * float(int(c.upkeep)), 0.0f, 1.0f);
+            c.burnt = u == "burnt";
+            c.vacant = u == "burnt" || u == "derelict" || u == "empty";
+            sandbox::interiors::setConditionOverride(pp.lotSeed, c);
+        }
+    }
     periodTraffic.load();
     periodHarbour.load();
     // Video memory: what may give some back when the card runs short (the
@@ -3009,6 +3082,15 @@ int run(int argc, char** argv, bool timeTravel)
     // The Collection: one-off cars in Marina Towers' east cob, and where each waits to be found.
     std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
     sandbox::buildings::CollectionView collectionView;
+    // Generated interiors: their doors swing, the room you're in is lit as indoors.
+    std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
+    std::unique_ptr<sandbox::interiors::Occupants> occupants; // the people at home and at work in them (I10b)
+    std::vector<std::unique_ptr<redline::Mesh>> duvetMeshes;  // the covers over whoever's asleep
+    float occupantsRefresh = 0.0f;
+    std::unique_ptr<sandbox::interiors::TheLean> lean; // Handcuff 94's tilting windows
+    std::unique_ptr<redline::Mesh> leanFrame, leanGlass;
+    std::map<uint64_t, std::unique_ptr<redline::Mesh>> doorLeafMeshes;
+    std::map<uint64_t, std::unique_ptr<redline::Mesh>> liftMeshes; // lift cars and door panels, by shape
     collectionView.loadHud();
     auto towerKeysTaken = [&towers] {
         for (const auto& t : towers)
@@ -3163,7 +3245,7 @@ int run(int argc, char** argv, bool timeTravel)
         // The body is saved in the same file as the places.
         if (!travelling)
             loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](std::ostream& f) {
             if (mapUi)
                 mapUi->fog().save(f);         // the map's fog of war
             phone.save(f);                   // Teo's phone: texts, settings
@@ -3183,6 +3265,8 @@ int run(int argc, char** argv, bool timeTravel)
             sim.skyscrapers().save(f);       // towers brought down, whole or in part
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
             sim.stormDamage().save(f);       // trees down, poles snapped, wires on the ground, stumps
+            if (interiorSys)
+                interiorSys->save(f);        // what you've pocketed from people's homes
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
             sim.memorials().save(f);         // candles and flowers where people died
@@ -3190,10 +3274,12 @@ int run(int argc, char** argv, bool timeTravel)
             sim.life().changes().save(f);    // the dead, the leavers, funerals (life/Changes.h)
             sim.feuds().save(f);             // residents' own feuds: how each has gone (memory/Feuds.h)
         };
-        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &gigs, &gearSys, &loot, &mapUi, &interiorSys](const std::string& line) {
             if (mapUi && mapUi->fog().loadLine(line))
                 return;
             if (phone.loadLine(line) || gigs.board.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
+                return;
+            if (interiorSys && interiorSys->loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -3206,6 +3292,20 @@ int run(int argc, char** argv, bool timeTravel)
         };
         if (!travelling)
             sim.body() = sandbox::body::Body();
+        interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world); // before the save loads
+        interiorSys->streamInBackground(true); // furnishing the next blocks never stalls a frame
+        interiorSys->setPhysics(&sim.physics()); // shut doors are solid
+        if (opt.life) {
+            occupants = std::make_unique<sandbox::interiors::Occupants>();
+            for (int s = 0; s < sandbox::interiors::Occupants::kDuvetStyles; ++s)
+                duvetMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::interiors::Occupants::duvetMesh(s)));
+        }
+        lean = std::make_unique<sandbox::interiors::TheLean>(*world.world);
+        if (lean->present()) {
+            lean->setPhysics(&sim.physics());
+            leanFrame = std::make_unique<redline::Mesh>(sandbox::interiors::TheLean::frameMesh(lean->unitWidth(), lean->unitHeight()));
+            leanGlass = std::make_unique<redline::Mesh>(sandbox::interiors::TheLean::glassMesh(lean->unitWidth(), lean->unitHeight()));
+        }
         sim.memory().clear();
         sim.cases().clear();
         sim.memorials().clear();
@@ -3245,13 +3345,17 @@ int run(int argc, char** argv, bool timeTravel)
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
-        sim.beforePhysicsStep = [&towers, &tt, &sim, &periodTraffic, &periodHarbour](float s) {
+        sim.beforePhysicsStep = [&towers, &interiorSys, &lean, &tt, &sim, &periodTraffic, &periodHarbour](float s) {
             if (tt)
                 tt->step(sim, s);
             periodTraffic.step(sim.world(), sim.physics(), sim.player().focus(), double(sim.time()), s);
             periodHarbour.setWorld(sim.world(), sim.physics());
             for (auto& t : towers)
                 t->step(s);
+            if (lean)
+                lean->step(s);
+            if (interiorSys)
+                interiorSys->lifts().step(s, sim.player().feet()); // the generated buildings' lifts
         };
         if (missions)
             missions->abandon(sim, story);
@@ -5257,6 +5361,71 @@ int run(int argc, char** argv, bool timeTravel)
         opt.playerAt[2] = glm::degrees(std::atan2(gate.x - from.x, -(gate.z - from.z)));
         redline::log::info(std::string("Starting by substation ") + st.def->name + " (" + st.def->district + ")");
     }
+    // Just inside a building with a real interior (or on one of its floors).
+    float interiorCast = -1.0f;
+    if (opt.interior >= 0) {
+        sandbox::interiors::PlacedPlan pp;
+        if (sandbox::interiors::InteriorSystem::find(*world.world, opt.interior, pp)) {
+            float yaw = 0.0f;
+            const glm::vec3 at = sandbox::interiors::InteriorSystem::entry(pp, opt.interiorFloor, yaw);
+            opt.hasPlayerAt = true;
+            opt.playerAt[0] = at.x;
+            opt.playerAt[1] = at.z;
+            opt.playerAt[2] = yaw;
+            interiorCast = at.y + 1.5f;
+            char where[200];
+            std::snprintf(where, sizeof where, "Starting in a %s (%d floors planned, %zu rooms, %zu flats/units) at %.1f %.1f %.1f",
+                          sandbox::buildings::useName(pp.info.use), pp.plan.floors, pp.plan.rooms.size(), pp.plan.units.size(),
+                          double(at.x), double(at.y), double(at.z));
+            redline::log::info(where);
+            {
+                const sandbox::interiors::Condition& c = pp.plan.condition;
+                std::snprintf(where, sizeof where, "  upkeep %s, grime %.2f%s%s", sandbox::interiors::upkeepName(c.upkeep),
+                              double(c.grime), c.burnt ? ", burnt out" : "", c.vacant ? ", empty" : "");
+                redline::log::info(where);
+                const int fire = sandbox::interiors::fireOrigin(pp.plan);
+                if (fire >= 0)
+                    redline::log::info("  the fire started in room " + std::to_string(fire) + " on floor " +
+                                       std::to_string(pp.plan.rooms[size_t(fire)].floor));
+            }
+            // Its rooms, for placing a screenshot camera (--camera x y z yaw pitch).
+            for (const sandbox::interiors::Room& r : pp.plan.rooms) {
+                const glm::vec2 c = r.r.centre();
+                const glm::vec3 w = pp.frame.P(c.x, c.y, pp.plan.floorY(r.floor));
+                std::snprintf(where, sizeof where, "  floor %d %-12s %.1f x %.1f m at %.1f %.1f %.1f (room %d)", r.floor,
+                              sandbox::interiors::roomName(r.kind), double(r.r.width()), double(r.r.depth()), double(w.x),
+                              double(w.y), double(w.z), int(&r - pp.plan.rooms.data()));
+                redline::log::info(where);
+                if (r.kind == sandbox::interiors::RoomKind::ShopFloor)
+                    redline::log::info("    " + sandbox::interiors::businessName(pp.plan, r.unit) + ", a " +
+                                       sandbox::interiors::businessKind(sandbox::interiors::businessFor(pp.plan, r.unit)));
+            }
+            // What's in the floor asked for (the camera wants to see it).
+            for (const sandbox::interiors::Piece& pc : sandbox::interiors::furnishPlan(pp.plan, pp.lotSeed)) {
+                if (pc.floor != std::max(0, opt.interiorFloor))
+                    continue;
+                const glm::vec3 w = pp.frame.P(pc.at.x, pc.at.y, pp.plan.floorY(pc.floor));
+                std::snprintf(where, sizeof where, "    %-12s %-26s at %.1f %.1f %.1f",
+                              sandbox::interiors::roomName(pp.plan.rooms[size_t(pc.room)].kind),
+                              pc.fixture == sandbox::interiors::Fixture::None ? sandbox::furnitureInfo(pc.model).name
+                                                                              : sandbox::interiors::fixtureName(pc.fixture),
+                              double(w.x), double(w.y), double(w.z));
+                redline::log::info(where);
+            }
+            for (const sandbox::interiors::Door& d : pp.plan.doors)
+                if (d.kind == sandbox::interiors::DoorKind::Lift && d.floor == std::max(0, opt.interiorFloor)) {
+                    const glm::vec3 w = pp.frame.P(d.centre().x, d.centre().y, pp.plan.floorY(d.floor));
+                    std::snprintf(where, sizeof where, "    lift doors at %.1f %.1f %.1f", double(w.x), double(w.y), double(w.z));
+                    redline::log::info(where);
+                }
+            const glm::vec3 in = pp.frame.dir(0.0f, 1.0f), along = pp.frame.dir(1.0f, 0.0f);
+            std::snprintf(where, sizeof where, "  front faces %.0f %.0f; along the front %.0f %.0f", double(-in.x), double(-in.z),
+                          double(along.x), double(along.z));
+            redline::log::info(where);
+        } else {
+            redline::log::info("--interior: no such building");
+        }
+    }
     // Out in the wild country: by one of its places, or anywhere.
     if (opt.poi >= 0 || opt.hasPlayerAt) {
         glm::vec2 at(opt.playerAt[0], opt.playerAt[1]);
@@ -5283,6 +5452,8 @@ int run(int argc, char** argv, bool timeTravel)
         float castFrom = 1500.0f;
         if (opt.poi == 0 && opt.poiDistance < 0.0f)
             castFrom = sandbox::wild::wildCountry(*world.world).storeCounter().y + 1.5f; // under the store's roof
+        if (interiorCast > 0.0f)
+            castFrom = interiorCast; // under the floor above
         if (opt.playerFrom > 0.0f)
             castFrom = opt.playerFrom; // under a roof: inside a building, on the Ledge
         if (opt.swim)
@@ -7110,6 +7281,80 @@ int run(int argc, char** argv, bool timeTravel)
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
         }
+        // Something in a home you could pocket (I4c): a wallet on the nightstand, a watch, a roll of cash.
+        stealthView.extraPrompt.clear();
+        if (interiorSys && !flying && !driving && !sim.grid().keysTaken() && sim.payphonePrompt().empty()) {
+            const float yaw = follow.yawRadians();
+            // The generated buildings' lifts: call one at a landing, pick a floor inside.
+            sandbox::interiors::LiftInput liftIn;
+            liftIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            liftIn.browse = towerIn.browse;
+            interiorSys->lifts().update(sim.player().feet(), liftIn);
+            if (lean)
+                lean->update(sim.player().feet(), liftIn.interact);
+            if (lean && !lean->prompt().empty()) {
+                stealthView.extraPrompt = lean->prompt();
+                if (liftIn.interact) {
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            } else if (!interiorSys->lifts().prompt().empty()) {
+                stealthView.extraPrompt = interiorSys->lifts().prompt();
+                if (liftIn.interact || liftIn.browse) {
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    towerIn.browse = 0;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            } else if (const auto* lp = interiorSys->lootAt(sim.player().feet(), glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)))) {
+                stealthView.extraPrompt = std::string("E: take ") + sandbox::interiors::propName(lp->prop);
+                if (window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt) {
+                    const auto got = interiorSys->take(*lp);
+                    std::string line = std::string("Took ") + sandbox::interiors::propName(got.prop);
+                    switch (sandbox::interiors::propLoot(got.prop)) {
+                    case sandbox::interiors::Loot::Pills:
+                        sim.body().stock(sandbox::body::ItemId::Painkillers, got.count);
+                        line += " (" + std::to_string(got.count) + " painkillers)";
+                        break;
+                    case sandbox::interiors::Loot::Beer:
+                        sim.body().stock(sandbox::body::ItemId::Beer, got.count);
+                        break;
+                    default:
+                        if (got.value > 0) {
+                            places->addCash(got.value);
+                            line += "  +$" + std::to_string(got.value);
+                        }
+                        break;
+                    }
+                    frontEnd.toast(line);
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            } else if (const auto* door = interiorSys->lockedDoorAt(sim.player().feet(),
+                                                                    glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)))) {
+                // A locked door (closed shop, a flat nobody's home in, the hotel's keycard rooms):
+                // kick it in. Every kick is loud; the one that gives is a crime people call in.
+                stealthView.extraPrompt = (door->sign.empty() ? std::string("Locked") : door->sign) + "   E: kick it in";
+                if (window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt) {
+                    const auto k = interiorSys->kick(*door);
+                    in.fight.kick = true; // Teo puts his foot to it
+                    sandbox::Disturbance noise;
+                    noise.kind = sandbox::Disturbance::Kind::Panic;
+                    noise.position = k.at;
+                    noise.radius = k.broke ? 22.0f : 8.0f;
+                    noise.crime = k.broke;
+                    noise.what = k.home ? "someone kicking in an apartment door" : "someone breaking into a building";
+                    noise.stars = 1;
+                    sim.disturb(noise);
+                    frontEnd.toast(k.broke ? "The door gives" : "Thud. The frame holds");
+                    placeIn.interact = placeIn.interactHeld = false;
+                    towerIn.interact = towerIn.interactHeld = false;
+                    in.hunting.interact = in.hunting.interactHeld = false;
+                }
+            }
+        }
         if (!flying && !driving && sim.grid().keysTaken()) {
             in.power.interact = placeIn.interact || window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             in.power.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
@@ -7787,6 +8032,45 @@ int run(int argc, char** argv, bool timeTravel)
                     t->update(sim.player(), towerIn, step);
                     t->updateVisitors(sim);
                 }
+            }
+            if (interiorSys) {
+                interiorSys->setHour(float(std::fmod(sim.body().clock(), 24.0))); // the HUD's clock
+                // People walking about open doors too (unlocked ones; they don't carry your keys).
+                static std::vector<glm::vec3> walkers;
+                walkers.clear();
+                // Flying the dev camera: the rooms round the camera, not round Teo left behind.
+                const glm::vec3 pf = flying ? camera.position - glm::vec3(0.0f, 1.6f, 0.0f) : sim.player().feet();
+                for (const auto& person : sim.pedestrians().people()) {
+                    if (person->stationed)
+                        continue; // staff and people at home stay put (they open nothing)
+                    const glm::vec3 d = person->position - pf;
+                    if (d.x * d.x + d.z * d.z < 40.0f * 40.0f && walkers.size() < 64)
+                        walkers.push_back(person->position);
+                }
+                interiorSys->update(pf, step, &walkers);
+                // Who's home, asleep or on shift in the rooms round you (I10b).
+                if (occupants) {
+                    if (sim.pedestriansEnabled) {
+                        occupantsRefresh -= step;
+                        if (occupantsRefresh <= 0.0f) {
+                            occupantsRefresh = occupants->refreshEvery;
+                            occupants->refresh(*interiorSys, sim.life(), pf);
+                            interiorSys->setSleepers(occupants->sleepers()); // lights out round the beds
+                        }
+                        occupants->sync(sim.pedestrians());
+                        if (opt.interior >= 0 && frame == 6)
+                            for (const auto& o : occupants->present())
+                                std::printf("[redline] Occupant: %s at %.2f %.2f %.2f yaw %.0f (%s)\n", o.what.c_str(), o.feet.x,
+                                            o.feet.y, o.feet.z, glm::degrees(o.yaw),
+                                            sandbox::interiors::spotKindName(o.kind));
+                    } else if (occupants->inWorld() > 0) {
+                        occupants->clear(sim.pedestrians());
+                    }
+                }
+                if (opt.liftCall >= 0 && frame == 2)
+                    interiorSys->lifts().callAll(opt.liftCall, true);
+                if (lean && opt.leanAt >= 0 && frame == opt.leanAt)
+                    lean->start();
             }
             if (collection) {
                 redline::profile::Scope s("sim: collection");
@@ -9622,6 +9906,8 @@ int run(int argc, char** argv, bool timeTravel)
             spansView.draw(sim.spans(), viewPos, instances);
             skyscraperView.draw(sim.skyscrapers(), viewPos, instances);
         }
+        if (doorLeafMeshes.size() > 3000) // wandered far: rebuild what's near (before any is drawn this frame)
+            doorLeafMeshes.clear();
         drawLap("dl: combat, snow, ice, gore, destruction");
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -9630,6 +9916,89 @@ int run(int argc, char** argv, bool timeTravel)
             towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights,
                                 std::clamp(dayCycle ? lightNow.nightLights : environment.nightLights, 0.0f, 1.0f)); // the day cycle's own dusk
         collectionView.draw(*world.world, story, viewPos, instances);
+        // Rooms and portals: inside one of the generated buildings, only the rooms seen
+        // through its doors, stair wells and windows are drawn (and the street only where a
+        // window shows it: the walls go into the occlusion buffer below).
+        if (interiorSys)
+            interiorSys->see(view.position, view.projection * view.view);
+        if (interiorSys && opt.interior >= 0 && frame == 7) {
+            int holding = 0;
+            for (const auto& v : renderer.indoorVolumes)
+                holding += glm::all(glm::greaterThanEqual(viewPos, v.box.min)) && glm::all(glm::lessThanEqual(viewPos, v.box.max)) ? 1 : 0;
+            std::printf("[redline] Indoor volumes: %zu, %d round the camera; player in %s floor %d\n", renderer.indoorVolumes.size(), holding,
+                        interiorSys->inside() ? "a building" : "nothing", interiorSys->floor());
+            const auto& pv = interiorSys->view();
+            std::vector<redline::OccluderBox> walls;
+            interiorSys->viewOccluders(view.position, 64, walls);
+            std::printf("[redline] Portals: %s, %d rooms seen (%d portals tested), outside %s, %zu wall occluders\n",
+                        interiorSys->viewInside() ? "camera inside" : "camera not in a room", pv.roomsSeen, pv.portalsTested,
+                        pv.outside ? "visible" : "hidden", walls.size());
+        }
+        static const bool noPortals = std::getenv("REDLINE_NO_PORTALS") != nullptr; // compare with it off
+        const auto unseen = [&](const glm::vec3& p) { return !noPortals && interiorSys && interiorSys->hiddenFromView(p); };
+        if (interiorSys)
+            for (const sandbox::interiors::DoorLeaf& leaf : interiorSys->doors()) {
+                const glm::vec3 d = leaf.hinge - viewPos;
+                if (glm::dot(d, d) > 55.0f * 55.0f || unseen(leaf.centre()))
+                    continue;
+                const uint64_t key = leaf.look ^ (uint64_t(leaf.width * 1000.0f) << 40) ^ (uint64_t(leaf.height * 1000.0f) << 52) ^
+                                     (uint64_t(leaf.kind) << 36) ^ (leaf.outer ? 1ull << 35 : 0ull);
+                auto it = doorLeafMeshes.find(key);
+                if (it == doorLeafMeshes.end())
+                    it = doorLeafMeshes.emplace(key, std::make_unique<redline::Mesh>(sandbox::interiors::doorLeafMesh(leaf))).first;
+                instances.push_back({it->second.get(), leaf.rotation(), leaf.hinge});
+            }
+        if (lean && leanFrame)
+            for (const auto& pose : lean->poses())
+                if (glm::length(pose.pivot - viewPos) < 120.0f) {
+                    instances.push_back({leanFrame.get(), pose.basis, pose.pivot});
+                    instances.push_back({leanGlass.get(), pose.basis, pose.pivot, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)});
+                }
+        if (interiorSys) {
+            // The lifts: their cars riding the shafts, car and landing doors sliding.
+            std::vector<sandbox::interiors::LiftPart> liftParts;
+            interiorSys->lifts().parts(viewPos, 45.0f, liftParts);
+            for (const auto& part : liftParts) {
+                auto it = liftMeshes.find(part.key);
+                if (it == liftMeshes.end())
+                    it = liftMeshes.emplace(part.key, std::make_unique<redline::Mesh>(sandbox::interiors::liftPartMesh(part))).first;
+                instances.push_back({it->second.get(), part.basis, part.position});
+            }
+        }
+        if (interiorSys && placesView)
+            for (size_t i = 0; i < interiorSys->furniture().size(); ++i) {
+                const sandbox::Fitting& f = interiorSys->furniture()[i];
+                const glm::vec3 d = f.position - viewPos;
+                if (glm::dot(d, d) > 32.0f * 32.0f || unseen(f.position))
+                    continue;
+                if (const redline::Mesh* m = placesView->furnitureMesh(int(f.model)))
+                    instances.push_back({m, interiorSys->furnitureBasis()[i], f.position}); // knocked-over pieces lie as they fell
+            }
+        if (interiorSys)
+            for (const auto& f : interiorSys->fixtures()) {
+                const glm::vec3 d = f.position - viewPos;
+                if (glm::dot(d, d) > 32.0f * 32.0f || unseen(f.position + glm::vec3(0.0f, 0.3f, 0.0f)))
+                    continue;
+                const redline::Mesh* off = interiorKitMeshesOff[size_t(f.kit)].get();
+                const bool lightsOut = off && interiorSys->lightsOut(f.position - glm::vec3(0.0f, 0.3f, 0.0f));
+                instances.push_back({lightsOut ? off : interiorKitMeshes[size_t(f.kit)].get(), f.basis, f.position});
+            }
+        if (interiorSys)
+            for (const auto& pr : interiorSys->props()) {
+                // Small things: only near, and on floors you could see into.
+                const glm::vec3 d = pr.position - viewPos;
+                if (d.x * d.x + d.z * d.z > 18.0f * 18.0f || std::abs(d.y) > 7.0f || unseen(pr.position + glm::vec3(0.0f, 0.05f, 0.0f)))
+                    continue;
+                // Lamps come on at dusk, and go out round anyone asleep.
+                const redline::Mesh* off = clutterKitMeshesOff[size_t(pr.prop)].get();
+                const bool lightsOut = off && (environment.nightLights < 0.05f || interiorSys->lightsOut(pr.position + glm::vec3(0.0f, 0.05f, 0.0f)));
+                instances.push_back({lightsOut ? off : clutterKitMeshes[size_t(pr.prop)].get(), pr.basis, pr.position});
+            }
+        // The covers pulled up over people asleep in their beds.
+        if (occupants && !duvetMeshes.empty())
+            for (const auto& d : occupants->duvets())
+                if (glm::length(d.position - viewPos) < 30.0f && !unseen(d.position))
+                    instances.push_back({duvetMeshes[size_t(d.style)].get(), d.basis, d.position});
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
@@ -9697,6 +10066,19 @@ int run(int argc, char** argv, bool timeTravel)
             std::vector<glm::vec3> roomLights; // the towers' rooms bring their own light (a dim museum, a bright hall)
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms, &roomLights); // Sentinel Tower's floors (lit day and night)
+            if (interiorSys) {
+                // The generated interior you're in: each room in its building's light colour,
+                // and the lamps of the fittings round you as real lights.
+                std::vector<sandbox::interiors::InteriorSystem::LitRoom> rooms;
+                interiorSys->roomLighting(viewPos, 40.0f, std::clamp(environment.nightLights, 0.0f, 1.0f), rooms,
+                                          renderer.localLights);
+                for (const auto& r : rooms) {
+                    const glm::vec3 c = (r.box.min + r.box.max) * 0.5f;
+                    const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
+                    if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2)
+                        renderer.indoorVolumes.push_back({r.box, r.light * power});
+                }
+            }
             places->litRooms(viewPos, 70.0f, placeRooms);
             for (size_t k = 0; k < placeRooms.size(); ++k)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
@@ -10857,8 +11239,13 @@ int run(int argc, char** argv, bool timeTravel)
             drawLap("dl: map, menus");
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
-            if (renderer.occlusionCulling)
+            if (renderer.occlusionCulling) {
                 cityOccluders.collect(*world.world, streamer, view.position, renderer.occluders);
+                // Indoors: the walls, floor and ceiling round the rooms in view hide the street,
+                // the next buildings and the floors above and below (windows and open doors left clear).
+                if (interiorSys && interiorSys->viewInside() && !std::getenv("REDLINE_NO_PORTALS"))
+                    interiorSys->viewOccluders(view.position, 64, renderer.occluders);
+            }
             // Depth of field: aiming on foot focuses on what's under the crosshair and softens the
             // background a little (scopes keep their own look); --dof forces it for screenshots.
             {
@@ -10900,6 +11287,13 @@ int run(int argc, char** argv, bool timeTravel)
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
             renderer.render(drawList, instances, view, frameEnv, size);
+            if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
+                const redline::RenderStats& rs = renderer.stats();
+                std::printf("[redline] Render: %.0fk tris in %zu meshes, %zu culled, %zu occluded (%.0fk tris), clusters %zu of %zu drawn "
+                            "(%zu occluded), %zu occluders\n",
+                            double(rs.triangles) / 1000.0, rs.meshesDrawn, rs.meshesCulled, rs.meshesOccluded,
+                            double(rs.trianglesOccluded) / 1000.0, rs.clustersDrawn, rs.clustersTested, rs.clustersOccluded, rs.occluders);
+            }
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
             // A photo was taken this frame: into the gallery, and onto the disk (in the background).
             static uint64_t photosSaved = 0;

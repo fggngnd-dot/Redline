@@ -332,6 +332,9 @@ public:
     uint32_t openIncident() { return newIncident(); }
     // A crime reported straight to the police (a bank's silent alarm).
     void reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what);
+    // Something the game noticed that people nearby react to next step (a door being
+    // kicked in). A crime gets an incident (and the player's description) of its own.
+    void disturb(Disturbance d);
 
     // The emergency services: police, ambulances, fire engines (services/Services.h).
     EmergencyServices& services() { return *m_services; }

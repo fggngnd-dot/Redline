@@ -10,7 +10,7 @@
 namespace sandbox {
 
 // The grass photo is leafy and autumn-brown: multiply by this for a green lawn.
-inline constexpr float kLawnTint[3] = {0.55f, 0.95f, 0.42f};
+inline constexpr float kLawnTint[3] = {0.3f, 0.5f, 0.38f};
 
 struct Surfaces {
     int asphalt = -1, sidewalk = -1, concrete = -1;
@@ -28,6 +28,7 @@ struct Surfaces {
     int blossoms = -1; // spring S9: flowering street trees (Foliage.cpp)
     int grassCards = -1; // wild grass and wildflowers (the atlas drawn in Grass.cpp)
     int decals = -1;     // street decals (the atlas drawn in Decals.cpp)
+    int interiorWear = -1; // marks of use, damp and fire inside the generated buildings (interiors/Wear.cpp)
     int snowTracks = -1; // tyre tracks and footprints in the snow (weather/SnowTracks.cpp)
     int blastMarks = -1; // soot, spalling, fragment pocks, cracks (destruction/BlastMarks.cpp)
     int grime = -1;      // weathering masks baked in Blender (tools/blender/bake_grime.py), read by the lit shaders

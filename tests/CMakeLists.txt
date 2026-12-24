@@ -221,6 +221,13 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
 
+# Generated interiors (interiors/): every Interior-tier building in Shy Town
+# gets a floor plan that passes the building rules (stairs, doors, a window in
+# every habitable room, every room reachable, flats complete), its windows line
+# up with the facade, the geometry builds, and the block census adds up.
+add_executable(RedlineInteriorChecks InteriorChecks.cpp)
+target_link_libraries(RedlineInteriorChecks PRIVATE RedlineGame)
+
 # The living city (life/): the census of residents and jobs, day plans that
 # follow the hour-by-hour working day, weekends, nights out to closing time,
 # game days, beaches by season, crowds by block and hour, and the people on
