@@ -3149,7 +3149,9 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    if (indoors) reflectWeight = 0.0;
+    // Indoors only polished stone keeps its reflections (a lobby's honed floor shows the lamps
+    // and the people on it); everything else indoors has none.
+    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
