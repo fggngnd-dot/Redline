@@ -47,6 +47,10 @@ struct EngineTable {
     std::vector<Point> onLoad, offLoad; // sorted by rpm
     float idleRpm = 800.0f;
     float retune = 1.0f; // a borrowed table: look up rpm * retune
+    // Weight for big engines ("body" line): the recordings are cut and levelled to one loudness, which
+    // thins a big V8's or a diesel's chest out. Boost below ~170 Hz, soften the fizz above ~3 kHz, a
+    // little tube-like saturation for the growl, and how loud it still is at idle (0.55 = a small four).
+    float lowDb = 0.0f, highDb = 0.0f, drive = 0.0f, idleLoud = 0.55f;
     bool valid() const { return grains && (!onLoad.empty() || !offLoad.empty()); }
 };
 // Loads assets/sounds/engines/<name>.txt (+ .flac). Cached; never null.

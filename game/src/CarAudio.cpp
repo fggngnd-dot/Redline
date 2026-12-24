@@ -10,6 +10,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -68,6 +70,8 @@ const char* engineName(EngineSound s)
     case EngineSound::Inline6: return "inline6";
     case EngineSound::Electric: return "electric";
     case EngineSound::Diesel: return "diesel";
+    case EngineSound::V10: return "v10";
+    case EngineSound::V12: return "v12";
     }
     return "inline4";
 }
@@ -98,6 +102,8 @@ std::shared_ptr<EngineTable> loadTable(const std::string& name, int depth = 0)
             table->onLoad = src->onLoad;
             table->offLoad = src->offLoad;
             table->retune = retune;
+        } else if (word == "body") {
+            in >> table->lowDb >> table->highDb >> table->drive >> table->idleLoud;
         } else if (word == "point") {
             EngineTable::Point p;
             int load = 1;
@@ -113,46 +119,65 @@ std::shared_ptr<EngineTable> loadTable(const std::string& name, int depth = 0)
     return table;
 }
 
-// Plays overlapping grains (short Hann-windowed slices) from one window of an
-// engine recording, retuned by `rate`. Grains overlap by half, which sums back
-// to a steady level; each starts at a random place in its window, so a short
-// window never repeats audibly.
+// Plays overlapping grains (Hann-windowed slices, half overlapped) from one window of an engine
+// recording, retuned by `rate`. Each grain carries on from where the last one was reading, so
+// overlapping grains hold the same stretch of sound in step and sum back to the recording itself;
+// only when the reading reaches the window's end does a grain jump back to a random place in it
+// (one smooth crossfade, never a repeating pattern). Random starts on every grain made the grains
+// beat against each other: the engine sounded choppy.
 struct GrainStream {
+    // Overlapping windows (Hann, half overlap) that read the take one after another, so together they play
+    // it straight through. All of a stream's windows read at the same, current rate: one that kept the rate
+    // it started with would drift against its neighbour as the revs change, and the two would cancel and
+    // add in turn (a flutter at the window rate). At the end of the take's window the stream steps back a
+    // whole number of engine cycles (two turns), so the firing pulses carry on in time instead of restarting
+    // somewhere random.
     struct Grain {
-        double pos = 0.0, rate = 1.0;
+        double pos = 0.0;
         int age = 0, length = 0;
-        float gain = 0.0f;
     };
     std::array<Grain, 4> grains{};
     int untilNext = 0;
     uint32_t rng = 1;
+    const EngineTable::Point* last = nullptr;
+    double next = 0.0; // where the next grain reads from, in clip frames
 
     float run(const redline::audio::Clip& clip, const EngineTable::Point* point, double rate, float gain, float sr)
     {
+        const double step = rate * clip.rate / sr; // clip frames per output sample
         if (--untilNext <= 0 && point && gain > 1e-4f) {
-            const int length = int(std::min(0.07, point->length * 0.6) * sr);
+            const int length = int(std::min(0.12, point->length * 0.5) * sr);
             untilNext = std::max(length / 2, 8);
             for (Grain& g : grains)
                 if (g.age >= g.length) {
-                    const double span = point->length * clip.rate - double(length) * rate * clip.rate / sr;
-                    g.pos = point->start * clip.rate + std::max(0.0, span) * double(unit(rng));
-                    g.rate = rate * clip.rate / sr;
+                    const double from = point->start * clip.rate;
+                    const double read = double(length) * step; // clip frames this grain reads
+                    const double span = std::max(0.0, point->length * clip.rate - read);
+                    if (point != last || next < from) {
+                        next = from + span * double(unit(rng));
+                    } else if (next > from + span) {
+                        const double cycle = 120.0 / double(std::max(point->rpm, 100.0f)) * clip.rate;
+                        const double back = cycle * std::max(1.0, std::floor((next - from) / cycle));
+                        next = next - back >= from ? next - back : from + span * double(unit(rng));
+                    }
+                    last = point;
+                    g.pos = next;
                     g.age = 0;
                     g.length = length;
-                    g.gain = gain;
                     break;
                 }
         }
+        next += step; // the next window starts where this one is reading then: the two play the same sound
         float out = 0.0f;
         for (Grain& g : grains) {
             if (g.age >= g.length)
                 continue;
             const float w = 0.5f - 0.5f * std::cos(2.0f * kPi * float(g.age) / float(g.length));
-            out += clip.mono(g.pos) * w * g.gain;
-            g.pos += g.rate;
+            out += clip.mono(g.pos) * w;
+            g.pos += step;
             ++g.age;
         }
-        return out;
+        return out * gain;
     }
 };
 
@@ -179,6 +204,7 @@ void bracket(const std::vector<EngineTable::Point>& pts, float rpm, const Engine
         ++i;
     a = &pts[i - 1];
     b = &pts[i];
+    // Across the whole gap (a quick handover between two takes was rougher: tested 12-24).
     const float x = std::log(rpm / a->rpm) / std::log(std::max(b->rpm / a->rpm, 1.0001f));
     wa = std::cos(x * kPi * 0.5f);
     wb = std::sin(x * kPi * 0.5f);
@@ -231,6 +257,10 @@ public:
         for (int i = 0; i < 4; ++i)
             m_streams[i].rng = seed * 2654435761u + uint32_t(i) * 97u + 1u;
         m_idleRate = m_table->idle ? double(m_table->idle->rate) : 48000.0;
+        m_body = m_table->lowDb != 0.0f || m_table->highDb != 0.0f || m_table->drive > 0.0f;
+        m_lowGain = std::pow(10.0f, m_table->lowDb / 20.0f);
+        m_highGain = std::pow(10.0f, m_table->highDb / 20.0f);
+        m_drive = m_table->drive;
     }
 
     void render(float* out, int frames, float sr) override
@@ -247,7 +277,7 @@ public:
             m_cut += (cut - m_cut) * smooth;
             m_doppler += (dop - m_doppler) * smooth * 0.25f;
             m_rpm += (rpm.load(std::memory_order_relaxed) - m_rpm) * smooth;
-            m_load += (load.load(std::memory_order_relaxed) - m_load) * smooth * 0.4f;
+            m_load += (load.load(std::memory_order_relaxed) - m_load) * smooth * 0.15f; // ~0.15 s, as a throttle
             m_vol += (volume.load(std::memory_order_relaxed) - m_vol) * smooth;
             m_pan += (pan.load(std::memory_order_relaxed) - m_pan) * smooth;
             if (--m_untilPick <= 0) { // re-pick the windows every few ms (cheap, and smooth enough)
@@ -259,9 +289,17 @@ public:
                 const redline::audio::Clip& clip = *m_table->grains;
                 const float look = std::max(m_rpm, 100.0f) * m_table->retune;
                 const float lOn = std::sqrt(std::clamp(m_load, 0.0f, 1.0f));
-                const float lOff = std::sqrt(1.0f - std::clamp(m_load, 0.0f, 1.0f)) * 0.6f; // coasting: quieter
+                const float lOff = std::sqrt(1.0f - std::clamp(m_load, 0.0f, 1.0f)) * 0.8f; // coasting: quieter
                 const EngineTable::Point* pts[4] = {m_on[0], m_on[1], m_off[0], m_off[1]};
-                const float w[4] = {m_onW[0] * lOn, m_onW[1] * lOn, m_offW[0] * lOff, m_offW[1] * lOff};
+                float w[4] = {m_onW[0] * lOn, m_onW[1] * lOn, m_offW[0] * lOff, m_offW[1] * lOff};
+                // A window keeps the stream that is already playing it as the revs move past it (the
+                // lower point of one pair is the upper one of the next): switching streams would make
+                // both jump at once, a stutter every few percent of a rev sweep.
+                for (int pair = 0; pair < 4; pair += 2)
+                    if (m_streams[pair].last == pts[pair + 1] || m_streams[pair + 1].last == pts[pair]) {
+                        std::swap(pts[pair], pts[pair + 1]);
+                        std::swap(w[pair], w[pair + 1]);
+                    }
                 float grains = 0.0f;
                 for (int i = 0; i < 4; ++i)
                     if (pts[i])
@@ -282,7 +320,17 @@ public:
             // The recordings are levelled to one loudness; a real engine gets
             // louder with revs and throttle.
             const float rev = std::clamp(m_rpm / std::max(redline.load(std::memory_order_relaxed), 1000.0f), 0.0f, 1.1f);
-            s *= (0.55f + 0.45f * rev) * (0.7f + 0.3f * std::clamp(m_load, 0.0f, 1.0f));
+            const float floor = m_table->idleLoud;
+            s *= (floor + (1.0f - floor) * rev) * (0.8f + 0.2f * std::clamp(m_load, 0.0f, 1.0f));
+            if (m_body) {
+                // The chest of a big engine: lift the lows, ease the top, then a soft clip (tanh) that
+                // rounds the loudest pulses into growl. Unity gain for quiet passages.
+                m_lowLp += (s - m_lowLp) * (1.0f - std::exp(-6.2831853f * 170.0f / sr));
+                m_highLp += (s - m_highLp) * (1.0f - std::exp(-6.2831853f * 3000.0f / sr));
+                s += m_lowLp * (m_lowGain - 1.0f) + (s - m_highLp) * (m_highGain - 1.0f);
+                if (m_drive > 0.0f)
+                    s = std::tanh(s * m_drive) / m_drive;
+            }
             if (m_cut < 19000.0f) { // far off or behind a wall: the air and the bricks take the top off
                 m_lp += (s - m_lp) * (1.0f - std::exp(-6.2831853f * m_cut / sr));
                 s = m_lp;
@@ -331,6 +379,8 @@ private:
     float m_onW[2] = {0, 0}, m_offW[2] = {0, 0};
     float m_rpm = 800.0f, m_load = 0.0f, m_vol = 0.0f, m_pan = 0.0f, m_idleMix = 1.0f;
     float m_cut = 20000.0f, m_doppler = 1.0f, m_lp = 0.0f;
+    bool m_body = false;
+    float m_lowGain = 1.0f, m_highGain = 1.0f, m_drive = 0.0f, m_lowLp = 0.0f, m_highLp = 0.0f;
     redline::audio::SpatialPanner m_panner;
     int m_untilPick = 0;
     double m_idlePos = 0.0, m_idleRate = 48000.0;
@@ -906,14 +956,53 @@ bool renderCarAudioDemo(const std::string& path)
             all.insert(all.end(), block.begin(), block.end());
         }
     };
-    for (const CarDesign& d : carCatalogue()) {
-        if (d.make == "Sorano" || d.make == "Rhenwald")
-            continue; // same sound as another model; keep the file short
+    // REDLINE_AUDIO_DEMO_CARS=slug,slug,... plays only those cars, in that order (before/after clips);
+    // an entry @v6 (any engine sound's name) plays the first car with that engine.
+    std::vector<const CarDesign*> cars;
+    if (const char* only = std::getenv("REDLINE_AUDIO_DEMO_CARS")) {
+        std::istringstream list(only);
+        std::string slug;
+        while (std::getline(list, slug, ','))
+            for (const CarDesign& d : carCatalogue())
+                if (d.slug == slug || (slug.size() > 1 && slug[0] == '@' && slug.substr(1) == engineName(d.sound))) {
+                    std::printf("[redline] audio demo: %s (%s, idle %.0f, up to %.0f rpm)\n", d.slug.c_str(),
+                                engineName(d.sound), d.physics.idleRpm, d.physics.shiftUpRpm);
+                    cars.push_back(&d);
+                    break;
+                }
+    } else {
+        for (const CarDesign& d : carCatalogue())
+            if (d.make != "Sorano" && d.make != "Rhenwald") // same sound as another model; keep the file short
+                cars.push_back(&d);
+    }
+    for (const CarDesign* car : cars) {
+        const CarDesign& d = *car;
         auto engine = std::make_shared<EngineVoice>(engineTableOf(d), d.sound == EngineSound::Electric, 11u);
         engine->redline = d.physics.redlineRpm;
         engine->volume = 0.9f;
         mixer.add(engine);
         const float idle = d.physics.idleRpm, top = d.physics.shiftUpRpm;
+        if (const char* ramps = std::getenv("REDLINE_AUDIO_DEMO_RAMPS")) { // from:to:seconds:load,... (tuning)
+            std::istringstream list(ramps);
+            std::string r;
+            while (std::getline(list, r, ',')) {
+                float a = idle, b = idle, sec = 1.0f, load = 1.0f;
+                std::sscanf(r.c_str(), "%f:%f:%f:%f", &a, &b, &sec, &load);
+                run(sec, [&](float u) { engine->rpm = a + (b - a) * u; engine->load = load; });
+            }
+            mixer.remove(engine.get());
+            run(0.6f, [](float) {});
+            continue;
+        }
+        if (std::getenv("REDLINE_AUDIO_DEMO_CARS")) { // idle, one long pull through the revs, a long lift-off
+            run(3.0f, [&](float) { engine->rpm = idle; engine->load = 0.0f; });
+            run(7.0f, [&](float u) { engine->rpm = idle + (top - idle) * u; engine->load = 1.0f; });
+            run(7.0f, [&](float u) { engine->rpm = top - (top - idle) * u; engine->load = 0.0f; });
+            run(2.0f, [&](float) { engine->rpm = idle; engine->load = 0.0f; });
+            mixer.remove(engine.get());
+            run(0.6f, [](float) {});
+            continue;
+        }
         run(1.5f, [&](float) { engine->rpm = idle; engine->load = 0.0f; });
         for (int gear = 0; gear < 3; ++gear)
             run(1.6f + 0.5f * float(gear), [&](float u) {

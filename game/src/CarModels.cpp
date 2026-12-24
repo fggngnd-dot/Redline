@@ -125,6 +125,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     sedan.physics.mass = 1500.0f;
     sedan.physics.engineTorque = 240.0f;
     sedan.physics.finalDrive = 3.55f;
+    sedan.vehicleClass = VehicleClass::Classic;
     list.push_back(sedan);
 
     // The two-door hardtop with the 265 V8 (162 hp, 257 lb-ft) and a two-speed automatic.
@@ -147,6 +148,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     coupe.physics.finalDrive = 3.36f;
     coupe.sound = EngineSound::V8;
     coupe.cylinders = 8;
+    coupe.vehicleClass = VehicleClass::Classic;
     list.push_back(coupe);
 
     // The station wagon: 197.1 in long.
@@ -162,6 +164,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     wagon.rearHips.z = -0.967f;
     wagon.tailpipe.z = -2.23f;
     wagon.physics.mass = 1580.0f;
+    wagon.vehicleClass = VehicleClass::Classic;
     list.push_back(wagon);
 
     // A 1949-51 slab-sided sedan: 196.8 x 72.8 x 63.1 in on 114 in, a 239 cu in flathead V8 (100 hp).
@@ -193,6 +196,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     slab.physics.finalDrive = 3.73f;
     slab.sound = EngineSound::V8;
     slab.cylinders = 8;
+    slab.vehicleClass = VehicleClass::Classic;
     list.push_back(slab);
 
     // A 1954 luxury sedan: 216.4 x 79.8 x 62.1 in on 129 in, a 331 cu in V8 (230 hp, 330 lb-ft), four-speed automatic.
@@ -229,6 +233,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     grand.physics.brakeTorque = 2200.0f;
     grand.sound = EngineSound::V8;
     grand.cylinders = 8;
+    grand.vehicleClass = VehicleClass::Classic;
     list.push_back(grand);
 
     // A 1941-48 four-door with separate fenders: 197.8 in on 116 in, 3,155 lb, a 216 cu in six (90 hp).
@@ -260,6 +265,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     old.physics.dragCoefficient = 0.55f;
     old.physics.centerOfMassHeight = 0.60f;
     old.physics.brakeTorque = 1600.0f;
+    old.vehicleClass = VehicleClass::Classic;
     list.push_back(old);
 
     // The police's: the 1955 sedan with the 292 cu in V8 (188 hp) and short axle its maker's rivals sold as a
@@ -280,6 +286,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     patrol.physics.finalDrive = 3.73f;
     patrol.sound = EngineSound::V8;
     patrol.cylinders = 8;
+    patrol.vehicleClass = VehicleClass::Emergency;
     list.push_back(patrol);
 
     CarDesign oldPatrol = old;
@@ -290,6 +297,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     oldPatrol.beacon = {0.0f, 1.672f, 0.5f * oldPatrol.length - 2.75f};
     oldPatrol.paints = {{0.03f, 0.03f, 0.032f}};
     oldPatrol.physics.mass = 1540.0f;
+    oldPatrol.vehicleClass = VehicleClass::Emergency;
     list.push_back(oldPatrol);
 
     // The ambulance: the station wagon in white, as smaller towns bought them.
@@ -303,6 +311,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     ambulance.paints = {{0.86f, 0.86f, 0.83f}};
     ambulance.metallicShare = 0.0f;
     ambulance.physics.mass = 1700.0f;
+    ambulance.vehicleClass = VehicleClass::Emergency;
     list.push_back(ambulance);
 
     // A 1955 half-ton stepside pickup: 185.7 in on 114 in, tracks 60.5 and 61 in, the car's six.
@@ -338,6 +347,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     truck.physics.centerOfMassForward = 0.28f;
     truck.physics.frontSpringHz = 1.35f; // leaves at both ends
     truck.physics.rearSpringHz = 1.65f;
+    truck.vehicleClass = VehicleClass::Classic;
     list.push_back(truck);
 
     // Old Shy Town's squad car (timetravel/TimeCarEgg.h): a 1926 five-passenger sedan as the police bought them,
@@ -377,6 +387,7 @@ void addPeriodCars(std::vector<CarDesign>& list)
     squad.physics.centerOfMassHeight = 0.72f;
     squad.physics.brakeTorque = 1100.0f; // drums on all four wheels, new that year
     squad.cylinders = 8;
+    squad.vehicleClass = VehicleClass::Emergency;
     list.push_back(squad);
 }
 
@@ -401,6 +412,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::Inline4;
         d.cylinders = 4;
         d.slug = "toyoyo-calmly"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sedan;
         list.push_back(d);
     }
     { // A small hatchback.
@@ -429,6 +441,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 2.1f;
         d.sound = EngineSound::Inline4;
         d.slug = "hondont-civic-duty"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Compact;
         list.push_back(d);
     }
     { // A big American muscle sedan with a V8.
@@ -462,6 +475,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V8;
         d.cylinders = 8;
         d.slug = "dodgy-chargeback"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Muscle;
         list.push_back(d);
     }
     { // A full-size SUV (the city's police use it too, one day).
@@ -497,6 +511,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V6;
         d.cylinders = 6;
         d.slug = "fraud-exploiter"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::OffRoad;
         list.push_back(d);
     }
     { // A full-size pickup truck.
@@ -538,6 +553,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V8;
         d.cylinders = 8;
         d.slug = "fraud-f-1500"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Pickup;
         list.push_back(d);
     }
     { // A rear-engined sports coupe.
@@ -582,6 +598,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::Flat6;
         d.cylinders = 6;
         d.slug = "porch-912-carrion"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sports;
         list.push_back(d);
     }
     { // A German-style luxury sedan.
@@ -613,6 +630,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::Inline6;
         d.cylinders = 6;
         d.slug = "bmv-5-serious"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sedan;
         list.push_back(d);
     }
     { // An electric sedan: no grille, one gear, instant torque.
@@ -650,6 +668,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::Electric;
         d.cylinders = 0;
         d.slug = "tezla-model-ex"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sedan;
         list.push_back(d);
     }
 
@@ -668,6 +687,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontGrip = 1.05f;
         d.physics.rearGrip = 1.02f;
         d.slug = "dodgy-chargeback-pursuit"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Emergency;
         list.push_back(d);
     }
     { // The ambulance: a box-bodied van (the box is the van's tall greenhouse, painted over behind the cab).
@@ -709,6 +729,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V8;
         d.cylinders = 8;
         d.slug = "fraud-econo-lie-ambulance"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Emergency;
         list.push_back(d);
     }
     { // The fire engine: a cab-forward pumper with an equipment body and a ladder on top.
@@ -757,6 +778,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V8;
         d.cylinders = 6;
         d.slug = "pierced-arrogant-xt-pumper"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Emergency;
         list.push_back(d);
     }
 
@@ -781,6 +803,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.brakeTorque = 19000.0f;
         d.physics.handbrakeTorque = 21000.0f;
         d.slug = "autoscar-xpeditious-packer"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // A street sweeper: short, tall, slow, brooms out front and a hopper behind the cab.
@@ -809,6 +832,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V6;
         d.cylinders = 6;
         d.slug = "elgone-pelicant-sweeper"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // Calder Road Towing's rollback: a medium-duty conventional cab and a flatbed.
@@ -856,6 +880,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::V8;
         d.cylinders = 8;
         d.slug = "fraud-f-650-rollback"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     const CarDesign rollback = list.back();
@@ -869,6 +894,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
         d.slug = "internationale-workstir-patcher"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // Lakeshore Electric's line truck: the same medium-duty cab with a utility body (tool
@@ -882,6 +908,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
         d.slug = "fraud-f-750-halt-tek-bucket"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // Animal Care & Control: a box van, kennel compartments down both sides of the box.
@@ -896,6 +923,7 @@ std::vector<CarDesign> makeCatalogue()
         d.roofBack = 6.25f; d.backlightBase = 6.36f;
         d.physics.mass = 4200.0f;
         d.slug = "fraud-econo-lie-kennel-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     // The building contractors' trucks (city/ConstructionCrews.cpp): the same medium-duty chassis
@@ -909,6 +937,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = true;
         d.physics.mass = 9600.0f;
         d.slug = "mack-n-cheese-granite-dump"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Work;
         list.push_back(d);
     }
     { // A ready-mix concrete truck: the drum turning all the way from the plant.
@@ -919,6 +948,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
         d.slug = "mcneilus-bueller-bridgemaster-mixer"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Work;
         list.push_back(d);
     }
     { // A boom truck: a telescopic crane on a turret behind the cab, a flatbed for the load.
@@ -929,6 +959,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
         d.slug = "mani-tex-mex-40124-boom-truck"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Work;
         list.push_back(d);
     }
     { // The Crook County Medical Examiner's removal van: the kennel van's box van (the same chassis
@@ -941,6 +972,7 @@ std::vector<CarDesign> makeCatalogue()
         d.model = "3500 Removal Van";
         d.livery = Livery::Coroner;
         d.slug = "chevrolay-excess-3500-removal-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // The U.S. Mail's delivery truck: a tall, short box van, the carrier's seat on
@@ -956,6 +988,7 @@ std::vector<CarDesign> makeCatalogue()
         d.roofHeight = 2.55f;
         d.roofBack = 5.45f; d.backlightBase = 5.56f;
         d.slug = "oshgosh-next-gen-delay-vehicle"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // A conventional (Type C) school bus: the medium-duty cab's hood and windshield with the
@@ -967,6 +1000,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
         d.slug = "blue-bored-vision-school-bus"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Transit;
         list.push_back(d);
     }
     // ---- The Kaskaw National Guard (six stars only; after everything else so no model id moves) ----
@@ -988,6 +1022,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.drive = DriveLayout::AllWheel;
         d.sound = EngineSound::V8;
         d.slug = "am-general-ly-hum-drum-troop-carrier"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Military;
         list.push_back(d);
     }
     { // An armoured car: a short, tall, slab-sided box on a heavy 4x4 chassis, slit windows,
@@ -1018,6 +1053,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 6.2f;
         d.physics.dragCoefficient = 0.8f;
         d.slug = "lenco-motive-barecat-armoured-car"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Military;
         list.push_back(d);
     }
 
@@ -1086,6 +1122,7 @@ std::vector<CarDesign> makeCatalogue()
         d.sound = EngineSound::Diesel;         // a real big-rig six (sounds/engines/diesel)
         d.cylinders = 6;
         d.slug = "freightlurker-roadhog-590"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::SemiTractor;
         list.push_back(d);
     }
     // The trailers: a box of panels, rails and running gear (buildTrailerModel), not a lofted body.
@@ -1139,6 +1176,7 @@ std::vector<CarDesign> makeCatalogue()
         d.paints = {{0.95f, 0.95f, 0.94f}, {0.95f, 0.95f, 0.94f}, {0.80f, 0.81f, 0.82f}, {0.62f, 0.05f, 0.04f}, {0.06f, 0.14f, 0.40f}};
         d.physics.centerOfMassForward = 0.55f - d.physics.axleCenter; // the load a little ahead of the middle
         d.slug = "great-drain-everlast-53-dry-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Trailer;
         list.push_back(d);
     }
     { // A 9,000 gallon gasoline tanker, part full (a delivery's worth gone): the load sloshes.
@@ -1146,6 +1184,7 @@ std::vector<CarDesign> makeCatalogue()
         d.tankFill = 0.6f;
         d.physics.centerOfMassForward = 0.2f - d.physics.axleCenter;
         d.slug = "heil-mary-petrolia-9200-tanker"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Trailer;
         list.push_back(d);
     }
     { // A 48 ft flatbed: lumber bundles stacked two high, strapped down.
@@ -1153,6 +1192,7 @@ std::vector<CarDesign> makeCatalogue()
         d.paints = {{0.10f, 0.10f, 0.11f}};
         d.physics.centerOfMassForward = 0.3f - d.physics.axleCenter;
         d.slug = "fontainebleh-revoltin-48-flatbed"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Trailer;
         list.push_back(d);
     }
     // A trailer's springs carry only the tandem's share of its weight (the kingpin takes the rest):
@@ -1174,6 +1214,7 @@ std::vector<CarDesign> makeCatalogue()
         d.chromeTrim = false;
         d.physics.mass = 9600.0f; // a full salt box and the blade (the handling file has the same figure)
         d.slug = "internationale-snowstir-7400-plow"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     // ---- The roster (vehicle V5), after everything else so no model id moves ----
@@ -1223,9 +1264,10 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.antiRollStiffness = 42000.0f;
         d.physics.brakeTorque = 4600.0f;      // carbon-ceramic discs
         d.physics.maxSteerDegrees = 30.0f;
-        d.sound = EngineSound::V8;            // (a real V12 recording is on the sound list)
+        d.sound = EngineSound::V8;            // (becomes the real V12 recording at the end of makeCatalogue)
         d.cylinders = 12;
         d.slug = "lambo-not-revulto"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Supercar;
         list.push_back(d);
     }
     // ---- Street vendors (after everything else so no model id moves) ----
@@ -1239,6 +1281,7 @@ std::vector<CarDesign> makeCatalogue()
         d.model = "Soft-Serve Step Van";
         d.livery = Livery::IceCream;
         d.slug = "mister-melty-soft-serve-step-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     // ---- TV news live trucks (city/NewsCrews.cpp), one per station ----
@@ -1259,6 +1302,7 @@ std::vector<CarDesign> makeCatalogue()
             d.livery = Livery::NewsVan;
             d.liveryVariant = i;
             d.slug = slugs[i];
+            d.vehicleClass = VehicleClass::CityService;
             list.push_back(d);
         }
     }
@@ -1306,6 +1350,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.brakeTorque = 3400.0f;
         d.sound = EngineSound::V6;
         d.cylinders = 6;
+        d.vehicleClass = VehicleClass::Pickup;
         list.push_back(d);
     }
     if (g_timeCar) {
@@ -1354,6 +1399,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.maxSteerDegrees = 30.0f;
         d.sound = EngineSound::Electric;
         d.cylinders = 0;
+        d.vehicleClass = VehicleClass::Special;
         list.push_back(d);
     }
     // vvslov's new set, handed over whole (NewSetCars.h): where a car's packs are in, its body, sizes and
@@ -1362,6 +1408,16 @@ std::vector<CarDesign> makeCatalogue()
         applyNewSetCar(d);
     addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    // Ten- and twelve-cylinder cars (and the W16 and flat-twelves, nearest a V12) play their own real V10
+    // and V12 recordings rather than a V8's.
+    for (CarDesign& d : list) {
+        if (d.sound != EngineSound::V8 && d.sound != EngineSound::Flat6)
+            continue;
+        if (d.cylinders == 10)
+            d.sound = EngineSound::V10;
+        else if (d.cylinders >= 12)
+            d.sound = EngineSound::V12;
+    }
     addSmallVehicles(list); // vvslov's trike, quads and side-by-side (NewSetCars.h): numbers 165-169
     return list;
 }
@@ -3658,6 +3714,37 @@ int periodCarModel(int year, float r)
         at -= weight[i];
     }
     return last;
+}
+
+const char* vehicleClassName(VehicleClass c)
+{
+    switch (c) {
+    case VehicleClass::None: return "";
+    case VehicleClass::Compact: return "Compacts";
+    case VehicleClass::Sedan: return "Sedans & wagons";
+    case VehicleClass::Sports: return "Sports cars";
+    case VehicleClass::Muscle: return "Muscle";
+    case VehicleClass::Supercar: return "Supercars";
+    case VehicleClass::Classic: return "Classics";
+    case VehicleClass::Luxury: return "Luxury";
+    case VehicleClass::OffRoad: return "SUVs & off-road";
+    case VehicleClass::Pickup: return "Pickups";
+    case VehicleClass::Van: return "Vans";
+    case VehicleClass::Emergency: return "Emergency";
+    case VehicleClass::Transit: return "Taxis & buses";
+    case VehicleClass::CityService: return "City & service";
+    case VehicleClass::Work: return "Construction & work";
+    case VehicleClass::Military: return "Military";
+    case VehicleClass::SemiTractor: return "Semi trucks";
+    case VehicleClass::Trailer: return "Trailers";
+    case VehicleClass::Collection: return "The Collection";
+    case VehicleClass::Motorcycle: return "Motorcycles";
+    case VehicleClass::Quad: return "Quads & side-by-sides";
+    case VehicleClass::Aircraft: return "Aircraft";
+    case VehicleClass::Special: return "Special";
+    case VehicleClass::Count: break;
+    }
+    return "";
 }
 
 const std::vector<CarDesign>& carCatalogue()

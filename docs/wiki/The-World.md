@@ -38,7 +38,7 @@ districts (The Ring, Rivermark, The Mile, Gold Shore, Lantern Quarter, La Villit
 Bronze Hill, Southfield, Steel Harbor, West Gate, Wicker Row, Beverly Chills and more), blocks 64 m across with 14 m streets, El lines in their
 colours, bridges, river walls and a lakeshore.
 
-- **Landmarks**: Sentinel Tower (the tallest), Streeter Tower, Herald Tower, the Clocktower Building,
+- **Landmarks**: [[Sentinel Tower|Sentinel-Tower]] (the tallest, built 1:1 with its real model), Streeter Tower, Herald Tower, the Clocktower Building,
   the Board of Trade, Union Station, Marina Towers ("the corncobs"), Navel Pier with its wheel, the
   museum campus (the Field Museum, the aquarium and the Shy Town Planetarium), Millennial Park, the
   ballparks and arenas. Pemberton Tower belongs to the story's villain.

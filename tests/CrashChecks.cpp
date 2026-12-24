@@ -7,8 +7,12 @@
 // check failed. REDLINE_CAR=text runs only the models whose name contains it.
 
 #include "../game/src/CarModels.h"
+#include "../game/src/CarPacks.h"
 #include "../game/src/Cars.h"
 #include "../game/src/vehicles/softbody/CrashSystem.h"
+#include "../game/src/vehicles/softbody/DamageView.h"
+
+#include <redline/Mesh.h>
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -60,7 +64,7 @@ void holdPedals(struct Site& site, Car* car, float throttle, float brake, float 
 struct Site {
     PhysicsWorld world;
     std::unique_ptr<CarSystem> cars;
-    Site()
+    explicit Site(const std::vector<CarModelData>& with = models())
     {
         JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(500, 1, 500));
         world.addStatic(floor.GetPtr(), {0, -1, 0});
@@ -68,7 +72,7 @@ struct Site {
         world.addStatic(wall.GetPtr(), {1, 2, 0});
         JPH::RefConst<JPH::Shape> post = new JPH::BoxShape(JPH::Vec3(0.09f, 4, 0.09f));
         world.addStatic(post.GetPtr(), {-100, 4, 0});
-        cars = std::make_unique<CarSystem>(world, models());
+        cars = std::make_unique<CarSystem>(world, with);
     }
     void step(Car* driven)
     {
@@ -151,6 +155,23 @@ int partsIn(const CarCrash& c, PartState s)
         n += p == s ? 1 : 0;
     return n;
 }
+
+// Meshes without a graphics card: each one remembers how many triangles it was made with.
+class CountingGpu final : public redline::GpuMesh {
+public:
+    CountingGpu(size_t t, bool fx) : triangles(t), effect(fx) {}
+    void updateVertices(const redline::Vertex*, size_t) override {}
+    size_t triangles;
+    bool effect; // made before any car crashed: the damage view's engine block, steam, smoke and puddle
+};
+class CountingUploader final : public redline::MeshUploader {
+public:
+    std::unique_ptr<redline::GpuMesh> upload(const redline::MeshData& d, redline::MeshUsage) override
+    {
+        return std::make_unique<CountingGpu>(d.indices.size() / 3, effects);
+    }
+    bool effects = true;
+};
 
 // Into the wall, nose first, at `kmh`. Returns the car (still in the site).
 Car* wallCrash(Site& site, int model, float kmh)
@@ -650,6 +671,63 @@ int main()
                             cat[size_t(c->model)].model.c_str(), double(c->current.position.x),
                             double(c->vehicle->state().forwardSpeed * 3.6f));
         check(site.cars->crashes().crashesSolved() >= 20, "every car's crash was solved", site.cars->crashes().crashesSolved());
+    }
+
+    // Every model, crashed, keeps its own body: the damaged shell and panels the game draws are cut from that
+    // model's own light copy, every triangle of it, and nothing else. (vvslov 12-23: crashed new cars turned
+    // into another car's body.) The models are the game's own: supercars and heavy trucks read their light copy
+    // only when one appears (CarPacks.h), after the damage view has started cutting pieces at start-up.
+    std::printf("\nCrashed bodies:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game;
+        for (const CarDesign& d : cat)
+            game.push_back(buildCarModel(d, true));
+        carpacks::attach(&game);
+        {
+            Site site(game);
+            DamageView view(game, site.cars->crashes());
+            uploader.effects = false;
+            int kept = 0, tried = 0;
+            std::string wrong;
+            for (size_t m = 0; m < cat.size(); ++m) {
+                const std::string name = cat[m].make + " " + cat[m].model;
+                if (only && name.find(only) == std::string::npos)
+                    continue;
+                Car* car = wallCrash(site, int(m), 56.0f);
+                site.cars->finishCrashes();
+                if (!car->crash) {
+                    site.cars->clear();
+                    continue;
+                }
+                ++tried;
+                std::vector<redline::MeshInstance> out;
+                const glm::vec3 at = car->current.position;
+                view.drawBody(*car, at, car->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, at + glm::vec3(0, 2, 6), 1.0f, out);
+                view.endFrame();
+                size_t drawn = 0;
+                for (const redline::MeshInstance& in : out)
+                    if (in.mesh && in.params.w != 32.0f) // (the glass: its own copy)
+                        if (const auto* g = dynamic_cast<const CountingGpu*>(in.mesh->gpu()); g && !g->effect)
+                            drawn += g->triangles;
+                // (A loose panel that has come off is no longer drawn on the car.)
+                size_t gone = 0;
+                const CarCrash& c = *car->crash;
+                const size_t own = game[m].body.indices.size() / 3;
+                for (size_t p = 0; p < c.view().parts.size(); ++p)
+                    if (c.view().parts[p] == PartState::Gone)
+                        gone = 1;
+                const bool ok = own > 0 && (gone ? drawn <= own && drawn > own / 2 : drawn == own);
+                kept += ok ? 1 : 0;
+                if (!ok)
+                    wrong += "\n    " + name + ": drew " + std::to_string(drawn) + " of its own " + std::to_string(own) + " triangles";
+                site.cars->clear();
+            }
+            check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
+        }
+        carpacks::detach(&game);
+        redline::setMeshUploader(nullptr);
     }
 
     std::printf("\n%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);

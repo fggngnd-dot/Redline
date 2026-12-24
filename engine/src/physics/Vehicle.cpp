@@ -239,7 +239,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mTransmission.mSwitchTime = s.shiftTime;
     cs->mTransmission.mClutchReleaseTime = 0.25f;
     cs->mTransmission.mSwitchLatency = 0.4f;
-    cs->mTransmission.mClutchStrength = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
+    m_clutch = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
+    cs->mTransmission.mClutchStrength = m_clutch;
     auto axle = [&](int l, int r, float share) {
         JPH::VehicleDifferentialSettings d;
         d.mLeftWheel = l;
@@ -830,7 +831,8 @@ void Vehicle::applyDrivetrain()
     // A cooked clutch slips: the engine flares, the car barely pulls.
     const bool noDrive = driveLost();
     const float clutch = m_settings.clutchStrength > 0.0f ? m_settings.clutchStrength : 12.0f;
-    t.mClutchStrength = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
+    m_clutch = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
+    t.mClutchStrength = m_clutch;
     // Broken shafts: only the axles still joined to the gearbox are driven
     // (their shares of the torque scaled back up to the whole of it).
     auto& diffs = m_controller->GetDifferentials();
@@ -1149,6 +1151,14 @@ void Vehicle::drive(const DriverInput& in, float dt)
             m_upshiftWait = 0.0f;
         }
     }
+    // Braking down to idle: the converter lets go (or the driver dips the clutch) before the engine
+    // stalls. Left engaged, an engine that can't turn slower than idle pushes the driven wheels on
+    // against the brakes, and a stop from 50 km/h came out 3 m longer just after a shift.
+    // Lighter braking keeps its engine braking.
+    {
+        const bool stalling = brake > 0.0f && m_controller->GetEngine().GetCurrentRPM() < 1.15f * m_settings.idleRpm;
+        m_controller->GetTransmission().mClutchStrength = stalling ? 0.0f : m_clutch;
+    }
     float handbrake = in.handbrake ? 1.0f : 0.0f;
     if (handbrake > 0.0f && forward > 0.0f)
         forward *= 0.4f; // clutch in a bit while yanking the handbrake
@@ -1188,6 +1198,48 @@ void Vehicle::drive(const DriverInput& in, float dt)
         m_launchHeld = false; // the brake's off: the clutch goes in on the held revs, traction control on watch
     if (forward > 0.0f && m_settings.governedSpeed > 0.0f)
         forward *= std::clamp((m_settings.governedSpeed - speed) / (3.0f / 3.6f), 0.0f, 1.0f);
+    // Stability control, as every car since 2012 has: once the car slides sideways past what a
+    // gripping tyre allows (a few degrees between where it points and where it goes), it brakes
+    // the wheel that swings the nose back and eases the engine off. Here that wheel's yaw moment
+    // goes straight onto the body, bounded by what braking one wheel on this road could give.
+    // Off with the handbrake (drifts and handbrake turns are the driver's), below ~30 km/h, in
+    // reverse and in the air.
+    {
+        const glm::quat rot = toGlm(bi.GetRotation(m_body));
+        const glm::vec3 local = glm::inverse(rot) * toGlm(bi.GetLinearVelocity(m_body));
+        const float beta = local.z > 1.0f ? std::atan2(local.x, local.z) : 0.0f;
+        const float betaRate = (beta - m_lastBeta) / m_lastDt;
+        m_lastBeta = beta;
+        int down = 0;
+        float road = 0.0f;
+        for (int i = 0; i < 4; ++i)
+            if (m_constraint->GetWheel(JPH::uint(i))->HasContact()) {
+                ++down;
+                road += m_surface[size_t(i)].grip;
+            }
+        if (m_settings.stabilityControl && handbrake == 0.0f && local.z > 8.0f && down >= 3 && !m_settings.trailer) {
+            road /= float(down);
+            // A tight turn at town speeds runs at a bigger angle without sliding: allow more there.
+            const float allowed = glm::radians(3.5f + 8.0f * std::clamp((16.0f - local.z) / 8.0f, 0.0f, 1.0f));
+            const float excess = std::abs(beta) - allowed;
+            if (excess > 0.0f) {
+                const float side = beta > 0.0f ? 1.0f : -1.0f;
+                const float L = std::max(m_settings.wheelbase, 1.0f), W = std::max(m_settings.frontTrack, 1.0f);
+                const float izz = m_settings.mass * (L * L + W * W) / 12.0f * 1.5f;
+                const float growing = std::max(betaRate * side, 0.0f);
+                const float want = izz * (25.0f * excess + 6.0f * growing);
+                const float most = 0.3f * m_settings.mass * 9.81f * road * W;
+                bi.AddTorque(m_body, toJolt(rot * glm::vec3(0.0f, side * std::min(want, most), 0.0f)));
+                if (forward > 0.0f)
+                    forward *= std::clamp(1.0f - excess / glm::radians(6.0f), 0.3f, 1.0f);
+                m_state.stability = true;
+            } else {
+                m_state.stability = false;
+            }
+        } else {
+            m_state.stability = false;
+        }
+    }
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
         brake = 0.3f;

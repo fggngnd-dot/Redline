@@ -16,6 +16,7 @@
 
 **The game**
 - [[The World|The-World]]
+- [[Sentinel Tower|Sentinel-Tower]]
 - [[Game Systems|Game-Systems]]
 - [[Vehicles]]
   - [[Vehicle Families|Vehicle-Families]]

@@ -389,6 +389,7 @@ void addSupercars(std::vector<CarDesign>& list)
         d.hasRearSeat = false;
         d.scissorDoors = e.upDoors;
         d.exotic = true;
+        d.vehicleClass = VehicleClass::Supercar;
         // No glass at all: the Aperta (an air curtain where the windscreen would be) and the open Hayate R4.
         d.openCockpit = std::strcmp(e.slug, "serafino-aperta") == 0 || std::strcmp(e.slug, "minato-hayate-r4") == 0;
         d.sound = e.sound;
@@ -520,7 +521,8 @@ void addSmallVehicles(std::vector<CarDesign>& list)
         CarDesign p;
         p.make = "Reserved";
         p.model = std::to_string(list.size());
-        p.slug = "reserved-" + p.model;
+        p.slug = "reserved"; // (the class check and the dev menu pass these over)
+        p.vehicleClass = VehicleClass::Special;
         p.hidden = true;
         p.placeholder = true;
         list.push_back(p);
@@ -625,6 +627,10 @@ void addSmallVehicles(std::vector<CarDesign>& list)
         // A small engine's crank and flywheel (a twin-cylinder trike's heavier, the side-by-side's four heavier still).
         p.engineInertia = e.doors ? 0.10f : e.cylinders >= 2 && e.mass > 400.0f ? 0.08f : 0.035f;
         d.powersport = true;
+        // The trike is a motorcycle's class (one front wheel, bars, a rider astride); the quads and the
+        // side-by-side are their own.
+        d.vehicleClass = e.doors || std::string(e.model).find("Triad") == std::string::npos ? VehicleClass::Quad
+                                                                                             : VehicleClass::Motorcycle;
         p.antiRollStiffness = e.doors ? 9000.0f : 1500.0f; // (a quad's only roll stiffness is its springs and the rider)
         // Without its pack (a clone with no access to Redline-Vehicles) it keeps its number but never appears.
         if (!applyNewSetCar(d))
