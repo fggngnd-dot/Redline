@@ -131,6 +131,8 @@ struct CharacterBuild {
     bool ladyWalk = false; // "walk lady": strolls with the captured "graceful lady" walk
     float lids = 0.0f; // "lids 0.16": how far the upper lids rest down, 0 open as sculpted .. 1 shut
     float content = 0.0f; // "content 0.16": how far the corners of the mouth are up at rest, 0 .. 0.5
+    float looseHands = 0.0f; // "loose_hands 0.4": how much further than the plain relaxed hand the fingers curl when they hold nothing
+    bool clearHem = false; // "clear_hem on": the jacket's hem is kept outside the trousers as the hips move (ClothSim.h, findHem)
     bool skinContact = true; // "contact_shadow off": no screen-space contact shadows on this person's skin up close
 };
 CharacterBuild characterBuild(const std::string& name);

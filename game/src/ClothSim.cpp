@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <redline/anim/Skeleton.h>
 #include <unordered_map>
 
 namespace sandbox {
@@ -142,6 +143,81 @@ void findFolds(const std::vector<redline::Vertex>& bindPose, uint32_t first, uin
         if (const auto p = patchOf.find(cells[key(c.x, c.y)]); p != patchOf.end())
             rig.creased.emplace_back(i, p->second);
     }
+}
+
+void findHem(const redline::SkinnedMeshData& skin, const std::vector<std::pair<uint32_t, uint32_t>>& jacket,
+             const std::vector<std::pair<uint32_t, uint32_t>>& zip, const std::vector<std::pair<uint32_t, uint32_t>>& inner, ClothRig& rig)
+{
+    using namespace redline::physics;
+    const std::vector<redline::Vertex>& at = skin.bindPose.vertices;
+    const float unit = glm::length(glm::vec3(skin.inverseBind[Head][0])); // metres per unit of the bind pose
+    std::vector<uint32_t> under;
+    for (const auto& [first, count] : inner)
+        for (uint32_t i = first; i < first + count; ++i)
+            if (at[i].position.y * unit > 0.78f)
+                under.push_back(i);
+    if (under.empty())
+        return;
+    const auto nearest = [&](const glm::vec3& p, const std::vector<uint32_t>& among, float& d2) {
+        uint32_t best = among.front();
+        d2 = 1e18f;
+        for (const uint32_t u : among) {
+            const glm::vec3 d = at[u].position - p;
+            if (const float l = glm::dot(d, d); l < d2) {
+                d2 = l;
+                best = u;
+            }
+        }
+        return best;
+    };
+    std::vector<uint32_t> moved;
+    for (const auto& [first, count] : jacket)
+        for (uint32_t i = first; i < first + count; ++i) {
+            const int core = redline::anim::coreBoneOf(skin.weights[i].bone[0]);
+            const bool front = at[i].position.z > 0.0f && at[i].position.y * unit < 1.40f; // over the shirt: only the open fronts, which swing
+            if ((at[i].position.y * unit > 1.08f && !front) || core == UpperArmL || core == UpperArmR || core == ForeArmL || core == ForeArmR)
+                continue;
+            for (const float lower : {0.0f, 0.035f}) { // what lies under it, and what a leg swinging back brings up to it
+                const glm::vec3 p = at[i].position - glm::vec3(0.0f, lower / unit, 0.0f);
+                if (lower > 0.0f && at[i].position.y * unit > 1.08f)
+                    continue;
+                float d2;
+                const uint32_t best = nearest(p, under, d2);
+                if (d2 * unit * unit > 0.06f * 0.06f)
+                    continue;
+                const float out = glm::dot(at[i].position - at[best].position, at[best].normal) * unit;
+                rig.hem.push_back({i, best, lower > 0.0f ? out - 0.010f : std::min(out, 0.007f)});
+                if (moved.empty() || moved.back() != i)
+                    moved.push_back(i);
+            }
+        }
+    if (moved.empty())
+        return;
+    for (const auto& [first, count] : zip)
+        for (uint32_t i = first; i < first + count; ++i) {
+            float d2;
+            const uint32_t edge = nearest(at[i].position, moved, d2);
+            if (d2 * unit * unit < 0.02f * 0.02f)
+                rig.sewn.emplace_back(i, edge);
+        }
+}
+
+void keepHem(const ClothRig& rig, std::vector<redline::Vertex>& skinned)
+{
+    if (rig.hem.empty())
+        return;
+    static thread_local std::vector<glm::vec3> was;
+    was.resize(rig.sewn.size());
+    for (size_t k = 0; k < was.size(); ++k)
+        was[k] = skinned[rig.sewn[k].second].position;
+    for (const ClothRig::Hem& h : rig.hem) {
+        const redline::Vertex& u = skinned[h.under];
+        const float sunk = h.out - glm::dot(skinned[h.vertex].position - u.position, u.normal);
+        if (sunk > 0.0f)
+            skinned[h.vertex].position += u.normal * std::min(sunk, 0.08f);
+    }
+    for (size_t k = 0; k < was.size(); ++k)
+        skinned[rig.sewn[k].first].position += skinned[rig.sewn[k].second].position - was[k];
 }
 
 void updateFolds(const ClothRig& rig, std::vector<redline::Vertex>& skinned)

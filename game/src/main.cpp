@@ -7287,8 +7287,19 @@ int run(int argc, char** argv)
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
-            const redline::anim::DetailPose playerHands =
+            redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
+            if (build.looseHands > 0.0f) { // empty hands: a softer curl than the plain relaxed one, closing further as the pace picks up
+                const redline::anim::DetailRig& hands = humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig();
+                const glm::vec3 v = sim.player().velocity();
+                const float hurry = std::clamp((glm::length(glm::vec2(v.x, v.z)) - 1.8f) / 1.4f, 0.0f, 1.0f);
+                for (const redline::anim::Side s : {redline::anim::Side::Left, redline::anim::Side::Right})
+                    if (const redline::anim::GripState& g = playerGrips.hand(s); g.to == redline::anim::Grip::Relaxed) {
+                        redline::anim::HandPose soft = redline::anim::gripPose(redline::anim::Grip::Handle, s, hands);
+                        soft.hand = playerHands.hand(s).hand;
+                        redline::anim::blendHand(playerHands.hand(s), soft, std::min(g.t, 1.0f) * glm::mix(build.looseHands, 0.80f, hurry));
+                    }
+            }
             // The phone in his right hand.
             if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists && !phoneCamNow) {
                 std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
@@ -7326,6 +7337,7 @@ int run(int argc, char** argv)
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            sandbox::keepHem(playerClothRig, skinnedVertices);
             sandbox::updateFolds(playerClothRig, skinnedVertices);
             // His face: blinks, breath, effort, pain, anger, fear.
             if (playerFaceRig.valid()) {

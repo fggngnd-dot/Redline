@@ -1051,6 +1051,10 @@ CharacterBuild characterBuild(const std::string& name)
             b.lids = r.lids;
         else if (key == "content" && ls >> r.content && r.content >= 0.0f && r.content < 0.5f)
             b.content = r.content;
+        else if (key == "loose_hands" && ls >> r.looseHands && r.looseHands >= 0.0f && r.looseHands <= 1.0f)
+            b.looseHands = r.looseHands;
+        else if (key == "clear_hem" && ls >> style)
+            b.clearHem = style == "on";
         else if (key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)
             b = r;
     }

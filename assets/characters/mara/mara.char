@@ -8,6 +8,8 @@ walk lady
 contact_shadow off
 lids 0.16
 content 0.16
+loose_hands 0.30
+clear_hem on
 skin face face_albedo.jpg face_normal.jpg face_arm.jpg
 skin scalp scalp_albedo.jpg scalp_normal.jpg scalp_arm.jpg
 skin body body_albedo.jpg body_normal.jpg body_arm.jpg

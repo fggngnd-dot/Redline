@@ -25,7 +25,7 @@ from field import normals
 from gamemesh import arrays, make, reduce, unwrap
 from groom import smooth
 from pack import BONES, RIG, K, bind, joints
-from person import FACE_E, WOMAN
+from person import FACE_E, FACE_F, WOMAN
 
 
 def row(n, c):
@@ -265,7 +265,7 @@ def nylon(k, X, info, uvmm, L):
     thread = noise(np.column_stack([u * 1.1, v * 0.10, u * 0]), 1.0, 2, 15) + noise(np.column_stack([u * 0.10, v * 1.1, u * 0]), 1.0, 2, 16) - 1; c *= (1 + 0.16 * thread)[:, None]; rough = 0.70 + 0.08 * big + 0.03 * thread
     pucker = noise(np.column_stack([L.sa * 0.14, L.s * 0.035, L.sa * 0]), 1.0, 2, 14) - 0.5                       # seams draw the cloth up
     worn = crumple(P) * (1 - knit); high, low = np.clip(worn / 2.2, 0, 1), np.clip(-worn / 1.0, 0, 1); c = mix(c, T((0.092, 0.098, 0.066), (0.072, 0.067, 0.070)), 0.30 * high * (0.6 + 0.8 * fuzz)); c *= (1 - 0.24 * low)[:, None]; rough = rough - 0.08
-    h = 0.75 * worn + 0.05 * thread + 0.03 * fuzz + 0.7 * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
+    h = 0.75 * worn + 0.05 * thread + 0.03 * fuzz + (0.22 if FACE_F else 0.7) * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
     # welt pockets on the fronts, a zipped one on the left sleeve
     a, b = ax - 128, y - 1105; a, b = a * 0.90 + b * 0.43, -a * 0.43 + b * 0.90; welt = np.maximum(np.abs(a) - 9, np.abs(b) - 72) + FAR * ((z < 0) | slv)
     right = FAR * (P[:, 0] < 172); zipd = np.maximum(np.abs(f - 26) - 4.5, np.abs(l - 150) - 62) + right; patch = np.maximum(np.abs(f - 8) - 40, np.abs(l - 150) - 74) + right
