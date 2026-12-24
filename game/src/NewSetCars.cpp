@@ -457,6 +457,17 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
     while (list.size() < kFirst)
         list.push_back(placeholder());
     auto add = [&](CarDesign& d) {
+        // Its list in the dev menu (copied from an old truck, it carries that one's: set it again).
+        static const std::pair<const char*, VehicleClass> classes[] = {
+            {"garrity-3500-parcel", VehicleClass::Van},           {"garland-haulmate-work-van", VehicleClass::Van},
+            {"garland-haulmate-passenger", VehicleClass::Van},    {"garrity-3500-prisoner-transport", VehicleClass::Emergency},
+            {"garland-g-650-mover-26", VehicleClass::Work},       {"kazehara-hikari-16", VehicleClass::Work},
+            {"prairie-coach-metroline-40", VehicleClass::Transit}, {"hollis-sidewinder-28", VehicleClass::CityService},
+            {"hollis-overhand-28", VehicleClass::CityService},    {"halberd-skyline-107", VehicleClass::Emergency},
+        };
+        for (const auto& [slug, cls] : classes)
+            if (d.slug == slug)
+                d.vehicleClass = cls;
         if (applyNewSetCar(d))
             list.push_back(d);
         else
