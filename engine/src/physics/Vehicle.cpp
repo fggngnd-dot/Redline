@@ -74,7 +74,8 @@ public:
         // below: the car would drop into the kerb. So look again from a little higher: a top that
         // the wheel has got under is a step it has run onto.
         bool under = false;
-        if (wheel < 4) {
+        const JPH::Vec3 v = vc.GetVehicleBody()->GetPointVelocity(origin);
+        if (wheel < 4 && (m_behind[wheel] || (v - v.Dot(direction.Normalized()) * direction.Normalized()).LengthSq() > kSlow * kSlow)) {
             JPH::Body* b2 = nullptr;
             JPH::SubShapeID s2;
             JPH::RVec3 p2;
@@ -114,6 +115,7 @@ private:
     static constexpr float kStep = 0.05f;     // m: the road coming up this much in one step, unexplained, is a step
     static constexpr float kLookUp = 0.3f;    // m: how far above its usual start a wheel looks for a step it has run under
     static constexpr float kClimb = 2.5f;     // m/s: how fast a step can shove a wheel up into its arch
+    static constexpr float kSlow = 6.0f;      // m/s (about 22 km/h): slower than this a step is left to Jolt
     void onStep(const JPH::VehicleConstraint& vc, JPH::uint wheel, JPH::RVec3Arg origin, JPH::Vec3Arg direction, const JPH::Body& body,
                 const JPH::SubShapeID& sub, JPH::RVec3Arg position, JPH::Vec3& normal, float& length) const
     {
@@ -123,16 +125,23 @@ private:
         const float dt = std::clamp(m_dt, 1e-4f, 0.1f);
         const float descend = std::max(0.0f, vc.GetVehicleBody()->GetPointVelocity(origin).Dot(-up));
         const bool level = face.Dot(up) > kCorner;
+        JPH::Vec3 along = vc.GetVehicleBody()->GetPointVelocity(origin);
+        along -= along.Dot(up) * up;
+        // Slow, a tyre rolls up a kerb or a parking bump on its own: Jolt's contact is right then.
+        const bool fast = along.LengthSq() > kSlow * kSlow;
+        if (!fast && !m_behind[wheel]) {
+            m_last[wheel] = length;
+            m_had[wheel] = true;
+            return;
+        }
         if (normal.Dot(face) < kCorner && normal.Dot(up) < kCorner) {
             m_edges[wheel] = toGlm(normal); // on the corner
             normal = level ? face : up;
             m_behind[wheel] = true;
         } else if (m_had[wheel] && level && m_last[wheel] - length - descend * dt > kStep) {
             m_behind[wheel] = true; // already on the top of it: the road came up all at once
-            JPH::Vec3 v = vc.GetVehicleBody()->GetPointVelocity(origin);
-            v -= v.Dot(up) * up;
-            if (v.LengthSq() > 1.0f)
-                m_edges[wheel] = toGlm((up - v.Normalized()).Normalized()); // (a corner facing the way it came from)
+            if (along.LengthSq() > 1.0f)
+                m_edges[wheel] = toGlm((up - along.Normalized()).Normalized()); // (a corner facing the way it came from)
         }
         if (m_behind[wheel]) {
             const float road = length; // where the road really is
