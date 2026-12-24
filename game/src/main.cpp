@@ -3517,7 +3517,8 @@ int run(int argc, char** argv, bool timeTravel)
     } titleList;
     int devTrailerPick = 0;
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
-    int devExotic = 0; // dev menu: which supercar
+    std::vector<int> devClassPick;       // dev menu VEHICLES: the pick on each class's list (by VehicleClass)
+    int devBikePick = 0, devBoatPick = 0; // and on the bikes' and boats' lists
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
     auto playerAhead = [&](float d) {
         const float y = sim.player().yaw();
@@ -3930,58 +3931,105 @@ int run(int argc, char** argv, bool timeTravel)
         }
         // Spawning.
         {
-            std::vector<std::string> cars;
-            for (const sandbox::CarDesign& d : sandbox::carCatalogue())
-                cars.push_back(d.make + " " + d.model);
-            dev.addHeader("SPAWN", "VEHICLES");
-            dev.addChoice("SPAWN", "Car", "", cars, [&] { return devCarModel; }, [&](int v) { devCarModel = v; });
-            dev.addButton("SPAWN", "Spawn it in front of me", "", [&, cars] {
-                const glm::vec3 at = playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f);
-                const int model = devCarModel % int(sim.carModels().size());
+            // VEHICLES: a list for each class (CarDesign::vehicleClass, tests/VehicleClassChecks.cpp), then
+            // bikes and scooters, boats, and the semi's trailer. Hidden entries (packs missing, placeholders) stay off.
+            const auto& cat = sandbox::carCatalogue();
+            auto vehicleName = [&cat](int m) { return cat[size_t(m)].make + " " + cat[size_t(m)].model; };
+            auto spawnVehicle = [&, vehicleName](int model) {
+                devCarModel = model;
                 if (sim.carModels()[size_t(model)].tractor) // a tractor comes with a trailer on
                     sim.spawnRig(model, semiTrailerModel(devTrailerPick), uint32_t(std::rand()), playerAhead(14.0f), sim.player().yaw() + 1.5708f);
                 else
-                    sim.cars().spawn(model, uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
-                frontEnd.dev().notify("Spawned a " + cars[size_t(devCarModel) % cars.size()]);
-            });
-            // vvslov's supercars on their own list (they're in the long one above too, near its end).
-            std::vector<std::string> exoticNames;
-            std::vector<int> exoticModels;
-            for (size_t m = 0; m < sandbox::carCatalogue().size(); ++m)
-                if (sandbox::carCatalogue()[m].exotic) {
-                    exoticNames.push_back(sandbox::carCatalogue()[m].make + " " + sandbox::carCatalogue()[m].model);
-                    exoticModels.push_back(int(m));
-                }
-            if (!exoticModels.empty()) {
-                dev.addChoice("SPAWN", "Supercar", "vvslov's supercars. In traffic they're rare and only in the wealthy districts.", exoticNames,
-                              [&] { return devExotic; }, [&](int v) { devExotic = v; });
-                dev.addButton("SPAWN", "Spawn the supercar in front of me", "", [&, exoticNames, exoticModels] {
-                    const size_t k = size_t(devExotic) % exoticModels.size();
-                    sim.cars().spawn(exoticModels[k], uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
-                    frontEnd.dev().notify("Spawned a " + exoticNames[k]);
-                });
-            }
-            dev.addChoice("SPAWN", "Semi's trailer", "What a tractor pulls when it's spawned.", {"53 ft dry van", "Fuel tanker (part full)", "Flatbed (lumber)"},
-                          [&] { return devTrailerPick; }, [&](int v) { devTrailerPick = v; });
-            dev.addButton("SPAWN", "Drive a semi from here", "A tractor and the trailer above, in the nearest lane.", [&] {
-                float yaw = 0.0f;
-                const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
-                sim.spawnPlayerInRig(sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), semiTrailerModel(devTrailerPick), at, yaw);
-                flying = false;
-            });
-            dev.addButton("SPAWN", "Drop the trailer", "Pulls the fifth wheel's release: the trailer stands on its landing gear.", [&] {
-                const sandbox::Car* pc = sim.playerCar();
-                if (sandbox::Car* c = pc ? sim.cars().byId(pc->id) : nullptr; c && c->hitch) {
-                    sim.cars().uncouple(*c);
-                    frontEnd.dev().notify("Trailer dropped");
-                }
-            });
-            dev.addButton("SPAWN", "Put me in it, on the road", "Drops you at the wheel in the nearest lane.", [&] {
+                    sim.cars().spawn(model, uint32_t(std::rand()), playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f), sim.player().yaw() + 1.5708f);
+                frontEnd.dev().notify("Spawned a " + vehicleName(model));
+            };
+            dev.addHeader("VEHICLES", "ANY CLASS");
+            dev.addButton("VEHICLES", "Put me in it, on the road", "The last vehicle picked or spawned below, at the wheel in the nearest lane.", [&] {
                 float yaw = 0.0f;
                 const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
                 sim.spawnPlayerInCar(devCarModel % int(sim.carModels().size()), at, yaw);
                 flying = false;
             });
+            devClassPick.assign(size_t(sandbox::VehicleClass::Count), 0);
+            for (int c = 1; c < int(sandbox::VehicleClass::Count); ++c) {
+                std::vector<int> models;
+                std::vector<std::string> names;
+                for (size_t m = 0; m < cat.size(); ++m)
+                    if (int(cat[m].vehicleClass) == c && !cat[m].hidden && cat[m].slug != "reserved") {
+                        models.push_back(int(m));
+                        names.push_back(vehicleName(int(m)));
+                    }
+                if (models.empty())
+                    continue;
+                const std::string name = sandbox::vehicleClassName(sandbox::VehicleClass(c));
+                std::string upper = name;
+                for (char& ch : upper)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                dev.addHeader("VEHICLES", upper + " (" + std::to_string(models.size()) + ")");
+                dev.addChoice("VEHICLES", name, "", names, [&, c] { return devClassPick[size_t(c)]; },
+                              [&, c, models](int v) {
+                                  devClassPick[size_t(c)] = v;
+                                  devCarModel = models[size_t(v) % models.size()];
+                              });
+                dev.addButton("VEHICLES", "Spawn in front of me: " + name, "", [&, c, models, spawnVehicle] {
+                    spawnVehicle(models[size_t(devClassPick[size_t(c)]) % models.size()]);
+                });
+                if (c == int(sandbox::VehicleClass::SemiTractor)) {
+                    dev.addChoice("VEHICLES", "Semi's trailer", "What a tractor pulls when it's spawned.", {"53 ft dry van", "Fuel tanker (part full)", "Flatbed (lumber)"},
+                                  [&] { return devTrailerPick; }, [&](int v) { devTrailerPick = v; });
+                    dev.addButton("VEHICLES", "Drive a semi from here", "A tractor and the trailer above, in the nearest lane.", [&] {
+                        float yaw = 0.0f;
+                        const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+                        sim.spawnPlayerInRig(sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), semiTrailerModel(devTrailerPick), at, yaw);
+                        flying = false;
+                    });
+                    dev.addButton("VEHICLES", "Drop the trailer", "Pulls the fifth wheel's release: the trailer stands on its landing gear.", [&] {
+                        const sandbox::Car* pc = sim.playerCar();
+                        if (sandbox::Car* car = pc ? sim.cars().byId(pc->id) : nullptr; car && car->hitch) {
+                            sim.cars().uncouple(*car);
+                            frontEnd.dev().notify("Trailer dropped");
+                        }
+                    });
+                }
+            }
+            {
+                const auto& bikes = sandbox::bikes::bikeCatalogue();
+                std::vector<std::string> names;
+                for (const auto& d : bikes)
+                    names.push_back(sandbox::bikes::displayName(d) + " (" + d.style + ")");
+                if (!names.empty()) {
+                    dev.addHeader("VEHICLES", "BICYCLES & SCOOTERS (" + std::to_string(names.size()) + ")");
+                    dev.addChoice("VEHICLES", "Bicycles & scooters", "", names, [&] { return devBikePick; }, [&](int v) { devBikePick = v; });
+                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names] {
+                        const int model = devBikePick % int(names.size());
+                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(model)) {
+                            sim.putPlayerOnBike(*b);
+                            flying = false;
+                            frontEnd.dev().notify("On a " + names[size_t(model)]);
+                        }
+                    });
+                }
+            }
+            {
+                const auto& boats = sandbox::water::boatCatalogue();
+                std::vector<std::string> names;
+                for (const auto& d : boats)
+                    names.push_back(d.name + " (" + d.style + ")");
+                if (!names.empty()) {
+                    dev.addHeader("VEHICLES", "BOATS (" + std::to_string(names.size()) + ")");
+                    dev.addChoice("VEHICLES", "Boats", "", names, [&] { return devBoatPick; }, [&](int v) { devBoatPick = v; });
+                    dev.addButton("VEHICLES", "Take it out off Navel Pier", "The boat above in open water off the pier's end, you at the helm.", [&, names] {
+                        const int model = devBoatPick % int(names.size());
+                        if (sandbox::water::Boat* b = sim.boatOffPier(model)) {
+                            sim.putPlayerInBoat(*b);
+                            flying = false;
+                            frontEnd.dev().notify("At the helm of the " + names[size_t(model)]);
+                        } else {
+                            frontEnd.dev().notify("No Navel Pier on this map");
+                        }
+                    });
+                }
+            }
             dev.addHeader("SPAWN", "WEAPONS");
             dev.addButton("SPAWN", "Every weapon, full ammo", "", [&] {
                 for (int w = 0; w < sandbox::combat::kWeaponCount; ++w) {
