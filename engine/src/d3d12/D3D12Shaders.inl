@@ -3262,6 +3262,9 @@ LitOut LitPS(LitVSOut i)
     bool fabric = person && i.mat == MAT_PLAIN && !strands && metal < 0.5;
     if (fabric) envSpec3 *= 0.30;
     if (i.mat == MAT_SKIN) envSpec3 *= smoothstep(0.2, 0.5, texAO); // no street mirrored inside a mouth
+    // Skin seen edge-on: the fine hairs and pores standing on it break the reflection up, and what it would mirror there is
+    // mostly his own neck and ear. Left whole, the bright street drew pale streaks down his jaw and neck.
+    if (i.mat == MAT_SKIN) envSpec3 *= 1.0 - 0.82 * smoothstep(0.45, 0.88, 1.0 - NdotV);
     if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
