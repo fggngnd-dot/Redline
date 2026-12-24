@@ -18,6 +18,11 @@ if(MSVC)
         string(REPLACE "/Ob1" "/Ob2" CMAKE_${lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
     endforeach()
 endif()
+# main.cpp (the sandbox's options, start-up and frame loop) has outgrown the 65,279 sections an
+# MSVC object file may hold (C1128); /bigobj lifts that limit (GCC and Clang have none).
+if(MSVC)
+    add_compile_options(/bigobj)
+endif()
 
 # Put every .exe and .dll in one folder so things just run.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
