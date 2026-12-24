@@ -3324,9 +3324,10 @@ int run(int argc, char** argv, bool timeTravel)
         for (const sandbox::CarModelData& m : sim.carModels())
             const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    // (Torn-off wheels are drawn with their model's wheel mesh, looked up every frame: a supercar's
+    // meshes are made again when its pack is read in or let go, so a pointer kept from start-up
+    // would point at a freed mesh. That crashed vvslov's game on 12-23 when a Kestrel Terra lost a wheel.)
     std::vector<const redline::Mesh*> debrisWheels;
-    for (const CarMeshes& cm : carMeshes)
-        debrisWheels.push_back(cm.wheel.get());
     // The police radio: her calls as subtitles over real radio key-up, static and squelch (no synthetic voices).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
@@ -9174,6 +9175,9 @@ int run(int argc, char** argv, bool timeTravel)
         // Panels, wheels and fuel left in the road; then forget cars no longer drawn.
         {
             redline::profile::Scope debrisScope("draw list: debris");
+            debrisWheels.clear();
+            for (const CarMeshes& cm : carMeshes)
+                debrisWheels.push_back(cm.wheel && cm.wheel->triangleCount() > 0 ? cm.wheel.get() : nullptr);
             damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances);
         }
         damageView.endFrame();
