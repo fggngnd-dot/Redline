@@ -464,6 +464,15 @@ int main()
             const bool sent = city.sendTowTruck(w, sim.traffic(), sim.pedestrians(), *mine, true);
             check(sent, "a tow truck came for it", sent);
             const float took = run(sim, 300.0f, [] { return heardEvent(CityEvent::Kind::Towed); });
+            if (!heardEvent(CityEvent::Kind::Towed))
+                for (const auto& cp : city.crews())
+                    if (const Crew& c = *cp; c.kind == CrewKind::Tow) {
+                        const TrafficAgent* a = sim.traffic().findAgent(c.agent);
+                        std::printf("    (tow truck: phase %d for %.0f s, loaded %d, hook %.1f, at %.1f %.1f, %.1f km/h, dest %.0f %.0f, arrived %d)\n",
+                                    int(c.phase), double(c.phaseTime), int(c.loaded), double(c.hook), a ? double(a->position.x) : 0.0,
+                                    a ? double(a->position.z) : 0.0, a ? double(a->speed * 3.6f) : 0.0, a ? double(a->orders.destination.x) : 0.0,
+                                    a ? double(a->orders.destination.y) : 0.0, a ? int(a->arrived) : -1);
+                    }
             check(heardEvent(CityEvent::Kind::Towed), "you heard where it was towed", took);
             check(city.impounded().size() == 1, "it's in the impound", double(city.impounded().size()));
             if (!city.impounded().empty()) {

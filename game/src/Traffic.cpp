@@ -863,13 +863,6 @@ bool closeInFront(glm::vec2 pos, glm::vec2 fwd, float halfLength, float halfWidt
            std::abs(glm::dot(r, rightOf(fwd))) < halfWidth + c * seen.halfWidth + sn * seen.halfLength + 0.4f;
 }
 
-bool standsInTheOtherLane(glm::vec2 pos, glm::vec2 fwd, float halfWidth, float swerve, float reach, const TrafficObstacle& q)
-{
-    const glm::vec2 r = q.position - pos;
-    return glm::length(q.velocity) < 1.0f && glm::dot(r, fwd) > 0.0f && glm::dot(r, fwd) < reach + q.halfLength &&
-           std::abs(glm::dot(r, rightOf(fwd)) + 3.4f + swerve) < halfWidth + q.halfWidth + 0.2f;
-}
-
 void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<TrafficObstacle>& obstacles, float time,
                           float dt)
 {
@@ -1221,9 +1214,6 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                     const glm::vec2 r = q.position - pos;
                     if (glm::dot(r, fwd) > 0.0f && glm::length(r) < 40.0f && glm::dot(q.velocity, fwd) < -1.0f &&
                         glm::dot(r, rightOf(fwd)) < -1.0f && glm::dot(r, rightOf(fwd)) > -6.0f)
-                        oncoming = true;
-                    // Or something standing where we'd go (a truck parked on the other side of the street).
-                    if (standsInTheOtherLane(pos, fwd, a.halfWidth, a.swerve, alongMe + a.halfLength + 4.0f, q))
                         oncoming = true;
                 }
                 if (!oncoming)

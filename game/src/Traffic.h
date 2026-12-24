@@ -44,9 +44,6 @@ struct TrafficObstacle {
 // A car at `pos` facing `fwd` (half sizes `halfLength`, `halfWidth`) squeezing past a jam: is `seen`
 // close in front of it, in its way (within 9 m of its nose)? A physics car slows to a walk then.
 bool closeInFront(glm::vec2 pos, glm::vec2 fwd, float halfLength, float halfWidth, const TrafficObstacle& seen);
-// Going round something stopped in its lane on the other side of the road (3.4 m over, plus any
-// `swerve` it's already making): does `q`, standing there within `reach` metres ahead, block the way?
-bool standsInTheOtherLane(glm::vec2 pos, glm::vec2 fwd, float halfWidth, float swerve, float reach, const TrafficObstacle& q);
 
 // The quickest way to one junction from every other junction on the island
 // (Dijkstra over the street grid, by drive time at the speed limits), so
