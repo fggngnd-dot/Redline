@@ -11,7 +11,7 @@ import numpy as np
 import head
 from field import normals, spline
 from groom import between, smooth
-from person import WOMAN
+from person import FACE_B, WOMAN
 
 HINGE = np.array([0.0, -20.0, 4.0])                                     # the jaw's axis, just before the ear holes
 
@@ -95,9 +95,10 @@ def mouth(name, P):
         # at rest they also settle back against the teeth, a touch thinner, with the corners drawn out: lips that only meet stand out in a pout
         rest = lips * np.exp(-(d / 11) ** 2) * smooth(25 - x, 0, 13) * out
         settle = (rest * np.where(d < 0, 2.9, 2.3))[:, None] * [0, 0, -1.0] + (rest * np.clip(d, -7, 7) * 0.22)[:, None] * [0, -1.0, 0]
-        settle += both(P, lambda q: pull(q, (27, -64, 88), (14, 9, 20), (2.0, 0.7, -2.3)) + pull(q, (35.5, -62, 80), (6.5, 10, 14), (0, 0, 2.0)))
+        if FACE_B: settle += both(P, lambda q: pull(q, (27, -64, 88), (16, 11, 22), (1.6, 0.9, -1.0)))       # what follows was fitted to Teo's cheeks: on hers it raised a pad past the corners
+        else: settle += both(P, lambda q: pull(q, (27, -64, 88), (14, 9, 20), (2.0, 0.7, -2.3)) + pull(q, (35.5, -62, 80), (6.5, 10, 14), (0, 0, 2.0)))
         # one even slope from the corner to the cheek (fitted, under 2 mm): the hollow there caught a hard shadow in side light
-        for ex, ey, dz in ((26, -61, -0.7), (26, -68, -0.4), (31, -54, 0.45), (31, -61, 0.3), (31, -68, 1.1), (31, -75, 0.5), (36, -61, -0.4), (36, -68, -0.45), (41, -75, -0.4)):
+        for ex, ey, dz in () if FACE_B else ((26, -61, -0.7), (26, -68, -0.4), (31, -54, 0.45), (31, -61, 0.3), (31, -68, 1.1), (31, -75, 0.5), (36, -61, -0.4), (36, -68, -0.45), (41, -75, -0.4)):
             settle += both(P, lambda q: pull(q, (ex, ey, 92 - (ex - 24) * 0.95), (5.5, 6.5, 16), (0, 0, dz)))
         return (-np.sign(d) * np.minimum(by, np.abs(d) + 0.22 * np.clip(1 - (x / 25.6) ** 8, 0, 1)))[:, None] * [0, 1.0, 0] + settle
     if name == "mouth-corners-closed":                                                        # what of that stays when the mouth opens

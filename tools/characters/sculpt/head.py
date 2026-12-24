@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from person import WOMAN
+from person import FACE_B, WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, spline, surface
 
 EYE = np.array([31.7, 0.0, 76.0])     # eyeball centre
@@ -197,12 +197,24 @@ HER = [  # soft pushes, as in FACES: her upper lip and chin are shorter than the
 ]
 
 
+HER_B = [  # MARA_FACE=B, the one in the game (A is her first face): quieter lips on a flatter mouth, a finer nose tip
+    ((0, -71, 98), (21, 6, 15), (0, 1.7, -2.3)), ((0, -59, 99), (21, 6, 15), (0, 0, -1.0)),          # the lips stand less far out, the lower a little behind the upper
+    ((0, -78.5, 94), (17, 5, 14), (0, 0, 1.2)),                                                        # and the dip under them is shallower
+    ((19, -53, 91), (10, 9, 14), (0, 0, -1.6)),                                                        # no pad beside the philtrum
+    ((25, -57, 88), (8, 9, 14), (0, 0, -0.9)),                                                         # the slope from lip to cheek has no shelf
+    ((9.8, -39.5, 99), (4.6, 4.5, 8), (-0.7, 1.7, 0)), ((0, -37, 106), (4.5, 5, 8), (0, -0.2, 0)),     # the wings' rims arch up and round off: the nose was cut straight across underneath
+    ((9.5, -26.5, 103), (5, 6, 7), (-0.8, 0, -0.2)),                                                 # a dip between the tip and the wing
+]
+
+
 def another(V):
     out = V.copy()
     if WOMAN:
-        for at, reach, move in HER:
+        for at, reach, move in HER + HER_B * FACE_B:
             for s in ((1,) if at[0] == 0 else (1, -1)):
                 q = (V - np.array(at) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1])
+        if FACE_B:                                                              # the tip was as wide in front as at the wings: it now tapers
+            t = np.clip((V[:, 2] - 97) / 16, 0, 1); out[:, 0] -= V[:, 0] * 0.24 * t * t * (3 - 2 * t) * np.exp(-((V[:, 1] + 31) / 11) ** 2)
         return out
     for at, reach, move in FACES[os.environ.get("TEO_FACE", "A")]:
         for s in ((1,) if at[0] == 0 else (1, -1)):
