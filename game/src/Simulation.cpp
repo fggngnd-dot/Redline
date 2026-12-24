@@ -350,6 +350,10 @@ void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
+    // Made here, not on the first step: the HUD, the flood view and the sounds read it
+    // every frame, and the title montage draws frames before the world has stepped once
+    // (12-23: a crash at start-up reading the field through a null pointer).
+    m_floods = std::make_unique<weather::FloodField>();
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d, true));
     carpacks::attach(&m_carModels); // the supercars' meshes come and go (CarPacks.h)
