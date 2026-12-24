@@ -221,3 +221,17 @@ class Skin:
 
     def done(self):
         return self.V + self.N * self.move[:, None]
+
+
+def sewn(V, N, head, body, eyes, at, reach=13.0):
+    """Where the head is sewn to the body the band's few long triangles lean, and on the slope of a shoulder their
+    smooth normals ended up 15 to 50 degrees off the skin's own. The skin's light takes red from the smooth normal and
+    blue from the painted one, so that patch glowed red. Near the join the normals come from the sculpts instead."""
+    from scipy.spatial import cKDTree
+    m = np.abs(V[:, 1] - at) < reach; g = np.zeros((m.sum(), 3)); total = np.zeros((m.sum(), 1))
+    for v, f in (head, body):
+        v = v + [0, eyes, 0]; n = normals(v, f); k = np.abs(v[:, 1] - at) < reach + 12
+        d, i = cKDTree(v[k]).query(V[m], k=6); w = 1 / (d + 0.3) ** 2; g += (n[k][i] * w[..., None]).sum(1); total += w.sum(1, keepdims=True)
+    t = np.clip((reach - np.abs(V[m, 1] - at)) / (reach * 0.4), 0, 1)[:, None]; g = N[m] * (1 - t) + g / total * t
+    N = np.array(N); N[m] = g / np.linalg.norm(g, axis=1, keepdims=True)
+    return N

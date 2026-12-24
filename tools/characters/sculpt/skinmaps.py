@@ -17,7 +17,7 @@ import body as B
 import face
 import groom
 from bake import Chart, cells, mix, noise, occlusion, unit
-from field import Sculpt, normals
+from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
 from person import WOMAN
@@ -206,7 +206,9 @@ def main():
     a = sys.argv[1:]; size = int(a[4]) if len(a) > 4 else 2048
     t0 = time.time(); s = Sculpt(); B.muscles(s); HAND, _ = B.hand(s)                                            # nails and joints
     G = np.load(a[2]); V, T, UV, C = G["v"], G["t"], G["uv"].astype(np.float64), G["chart"]
-    Nv = normals(V, T); high = High(a[0], a[1]); print("sculpt read %.0f s" % (time.time() - t0))
+    Nv = normals(V, T)
+    if WOMAN: H, D = np.load(a[0]), np.load(a[1]); Nv = sewn(V, Nv, (H["head_v"], H["head_f"]), (D["body_v"], D["body_f"]), EYES, EYES - 149)
+    high = High(a[0], a[1]); print("sculpt read %.0f s" % (time.time() - t0))
     aofile = a[2].replace(".npz", "-ao.npy")
     if os.path.exists(aofile) and len(np.load(aofile)) == len(V): ao = np.load(aofile)
     else: ao = occlusion(V, T, Nv); np.save(aofile, ao); print("occlusion %.0f s" % (time.time() - t0))
@@ -243,12 +245,12 @@ def main():
             # the lids' rims: the surface near the eyeball that doesn't face away from it. They sit in the shade of the nose, brow and lashes, which the
             # sun's shadow map (7 cm a pixel) can't show, so the paint keeps half the sun off; 0.25 stays above what the shader takes for the inside of the mouth
             e = q * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; far = np.linalg.norm(e, axis=1); nn = k.N * np.column_stack([np.where(q[:, 0] < 0, -1, 1), np.ones(len(q)), np.ones(len(q))])
-            ledge = (1 - smooth((nn * e).sum(1) / np.maximum(far, 1e-6), 0.45, 0.80)) * (1 - smooth(far, 17.0, 19.5)) * (q[:, 2] > 60)
+            ledge = (1 - smooth((nn * e).sum(1) / np.maximum(far, 1e-6), *((0.62, 0.93) if WOMAN else (0.45, 0.80)))) * (1 - smooth(far, *((18.3, 21.0) if WOMAN else (17.0, 19.5)))) * (q[:, 2] > 60)      # hers reaches over the rim's outer edge, which the sun picked out between the lashes
             az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
             ledge = ledge * smooth(el - np.interp(az, *np.transpose(LOWER)), -13, -7) * (1 - smooth(el - np.interp(az, *np.transpose(UPPER)), 6, 11))
             nose = 1 - smooth(az, -50, -38); ledge = ledge * (1 - nose * smooth(far, 14.6, 16.4)) * (1 - paint.pink)      # at the inner corner the cheek comes that near the eye too: only the rim itself there
             print("lid rims: %.2f %% of the face" % (100 * ledge.mean()))
-            shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + (-0.18 if WOMAN else 0.35) * ledge)[:, None]; img = k.image(col)
+            shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + (-0.25 if WOMAN else 0.35) * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             if "stubble" in hairs: strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)

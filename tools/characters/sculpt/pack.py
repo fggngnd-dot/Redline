@@ -22,7 +22,7 @@ from scipy.spatial import cKDTree
 import body as B
 import face
 import groom
-from field import Sculpt, normals
+from field import Sculpt, normals, sewn
 from gamemesh import make
 from groom import smooth
 from head import EYE, eye_room, warp
@@ -165,6 +165,7 @@ def main():
     J = joints(); M = bind(J); W = weigh(V, T, J, D); N = normals(V, T); np.save(a[2].replace(".npz", "-weights.npy"), W.astype(np.float32))
     if os.environ.get("WEIGHTS_ONLY"): return
     V = neck(V); N = normals(V, T)
+    if WOMAN: N = sewn(V, N, (H["head_v"], H["head_f"]), (D["body_v"], D["body_f"]), EYES, EYES - 149)
     parts, vs, ts = [], [], []; nv = 0
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
 
