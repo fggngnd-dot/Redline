@@ -66,6 +66,33 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Heavy trucks are governed at 110 km/h like fleet trucks (`governed_speed` in the handling file, m/s;
   0 = none), and spawn clean (no chrome pitting). `--engine-on` starts the `--drive` car's engine and
   puts its lights on, for night stills.
+- **City service vehicles and the city's own trucks** (vvslov's Round 1 sets, converted by
+  `tools/cars/newset/service.py`, which builds on `heavy.py`; checked by `check_heavy.py`). The 14 Redline service
+  trucks replace the old drawn ones under the same numbers and names: ambulance, pumper, packer, sweeper, rollback,
+  patcher, bucket truck, kennel van, removal van, mail truck, school bus, plow, ice cream van and the news live
+  trucks (one per station). New ones take catalogue numbers 170-219 (and 240-279 for the next sets); numbers up to
+  170 that no set has filled yet are hidden placeholders, and a vehicle whose pack is missing keeps its number the
+  same way. So far: 170-175 the Garrity 3500 Parcel and Prisoner Transport vans, the Garland Haulmate work and
+  passenger vans, the G-650 Mover 26 box truck with its liftgate and the Kazehara Hikari 16 cab-over; 176 the
+  Prairie Coach Metroline 40 city bus; 177 the Hollis Sidewinder 28 side loader; 178 the Hollis Overhand 28 front
+  loader; 179 the Halberd Skyline 107 aerial ladder truck.
+  `service.py`'s tables say what each truck's parts do. `JOBS` puts each piece on a job control, with a table where
+  one control runs a sequence: the side loader's `cart` cycle reaches out, grips, lifts and empties a cart; the
+  front loader's `bin` cycle lays its forks flat, lifts the bin over the cab and tips it; `pack` and `eject` run
+  the packers. `PATCH` fills in moves a file leaves unmeasured (the ladder's three 7.35 m fly sections, 107 ft
+  in all). `REST` moves a piece's resting place (the plow's stowed wing rests 7 degrees out, clear of its back
+  tyre). `TUCK` moves small loose chassis parts out of the steered tyres' way (the city bus's air spring brackets,
+  so it keeps its full 42 degree lock). `LOCK` and `BUMP` cap the lock and bump where the tyres would otherwise
+  touch. Tandems get a third axle.
+  Other piece drivers: `aim:` (a ram's barrel and rod point at each other's pins), `level` (a bucket stays level),
+  `spin_*` job controls (turn round and round at the rpm a crew sets), and `kneel` (`.parts` `kneel 0.1`: the
+  bus lets its front kerb corner down on its suspension). `rear_steer 1` steers the back axle (the sweeper,
+  `VehicleSettings::rearSteer`).
+  Crews drive these parts (`CityServices::workParts`, `EmergencyServices::workParts`): the packer's tippers and
+  blade, the sweeper's brooms, the rollback's bed and winch, the patcher's augers, the line crew's outriggers and
+  booms, the plow's blade, wing and spreader, the school bus's stop arm, the ice cream van's counter, the news
+  masts aimed at the story, the city bus's kneel, doors and ramp, the pumper's pump and hoses, the ambulance's
+  cot, and the aerial at building fires (outriggers set, ladder raised and run out to the worst room's windows).
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
