@@ -564,6 +564,12 @@ public:
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
     bool sheltered() const { return m_sheltered; }
+    // Is this spot indoors (a building's room the game knows: the towers' floors, the places)?
+    // Set by the game (main.cpp); with none, only a roof overhead counts (coveredAt).
+    std::function<bool(const glm::vec3&)> indoorsAt;
+    // Under cover: indoors, or a roof, a bridge, an awning overhead. No rain or snow reaches it,
+    // and nothing prints in snow there (footprints, a body's shape, tyres).
+    bool coveredAt(const glm::vec3& p) const;
     weather::LakeIce& lakeIce() { return *m_ice; }
     const weather::LakeIce& lakeIce() const { return *m_ice; }
     // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
@@ -742,7 +748,7 @@ private:
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
     void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
-    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    weather::TrackGround trackGroundAt(const glm::vec3& p, bool roofCheck = true) const; // (roofCheck false: indoors only, for the many tyres)
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
     std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at

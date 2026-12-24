@@ -3235,6 +3235,13 @@ int run(int argc, char** argv, bool timeTravel)
                 *towers.back(), [&placesView](int id) { return placesView ? placesView->furnitureMesh(id) : nullptr; }));
             towerViews.back()->loadHud();
         }
+        // Indoors (the towers' floors, the places' rooms): no snow prints there, no rain.
+        sim.indoorsAt = [&towers, &places](const glm::vec3& p) {
+            for (const auto& t : towers)
+                if (t->inRoom(p))
+                    return true;
+            return places && places->inRoom(p);
+        };
         collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
         for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
             story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
