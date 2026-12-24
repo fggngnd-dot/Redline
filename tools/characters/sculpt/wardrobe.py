@@ -494,6 +494,17 @@ def over_shoes(C, K):
     C["jeans_v"] = V + unit(N[i].mean(1) * [1, 0, 1] + 1e-9) * push[:, None]; print("jeans moved off the shoes %.1f mm at most, %d points" % (push.max(), (push > 0.5).sum()))
 
 
+def tuck(out, deep=3.8):
+    """The laces stay under the trouser legs: where one comes up through the denim, or nearly, it is pressed back below it, with room for the ankle to bend."""
+    J = out["jeans"]; on = (J["col"] > 0.99).all(1); V, N = J["v"][on], J["n"][on]; tree = cKDTree(V)              # (the turned-in side is tinted)
+    for q in ("laces.L", "laces.R"):
+        P = out[q]["v"].astype(float); was = P.copy()
+        for _ in range(3):
+            d, i = tree.query(P, k=6); w = 1 / (d + 1.0); w = (w / w.sum(1, keepdims=True))[..., None]; n = unit((N[i] * w).sum(1)); off = P - (V[i] * w).sum(1); up = (off * n).sum(1)
+            side = np.linalg.norm(off - n * up[:, None], axis=1); P -= n * ((up + deep).clip(0, 40) * (1 - smooth(side, 5, 9)))[:, None]
+        out[q] = dict(out[q], v=P.astype(out[q]["v"].dtype), n=normals(P, out[q]["t"])); print(q, "pressed under the jeans %.1f mm at most, %d of %d points" % (np.linalg.norm(P - was, axis=1).max(), (np.linalg.norm(P - was, axis=1) > 0.1).sum(), len(P)))
+
+
 def settle(C, BV, BN):
     """The draped cloth tidied before anything is baked from it: broad folds in the denim, the tee held behind the jacket's hem."""
     V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
@@ -666,7 +677,7 @@ def main():
     hid = (BV[:, 1] < 120) & (np.abs(BV[:, 0]) < 200)
     for q in cover: hid |= under(BV, BN, cover[q], 30)
     hid &= BV[:, 1] < np.where((np.abs(BV[:, 0]) < 95) & (BV[:, 2] > -30), 1375 if WOMAN else 1420, 1495 if WOMAN else 1520)              # the neckline shows skin
-    out["hidden"] = hid[BT].all(1)
+    tuck(out); out["hidden"] = hid[BT].all(1)
     if not jacket: g = out["tee"]; m = ~(g["v"][:, 1] < C["waist"] - 45)[g["t"]].all(1); g["t"] = g["t"][m]              # tucked away in the jeans
     for q, over, margin in (("tee", "bomber", 34),) if jacket else ():
         g = out[q]; h = under(g["v"], g["n"], cover[over], margin)
@@ -677,4 +688,15 @@ def main():
     print("skin left out: %d of %d triangles, %.0f s" % (out["hidden"].sum(), len(BT), time.time() - t0)); np.savez(a[3], **out)
 
 
-if __name__ == "__main__": main()
+def relace(old, shoes, new):
+    """Finished clothes with new laces from the shoes' file and nothing else touched."""
+    C = np.load(old, allow_pickle=True); K = np.load(shoes); out = {k: C[k].item() if C[k].ndim == 0 and C[k].dtype == object else C[k] for k in C.files}
+    for s, nm in ((1, "L"), (-1, "R")):
+        P = K["lace_v"] * [s, 1, 1]; t = K["lace_f"][:, ::s]; w = np.zeros((len(P), len(BONES))); toe = smooth(P[:, 2], 100, 142); w[:, BONES.index("Toe" + nm)] = toe; w[:, BONES.index("Foot" + nm)] = 1 - toe
+        out["laces." + nm] = put(P, normals(P, t), np.zeros((len(t), 3, 2)), w, t, (0.86, 0.85, 0.81), np.zeros(len(P)), "")
+    tuck(out); np.savez(new, **out)
+
+
+if __name__ == "__main__":
+    if "--relace" in sys.argv: relace(*sys.argv[sys.argv.index("--relace") + 1:])
+    else: main()
