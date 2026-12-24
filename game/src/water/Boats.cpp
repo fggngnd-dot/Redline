@@ -766,7 +766,7 @@ struct Loads {
     glm::vec3 force{0.0f}, torque{0.0f};
 };
 
-Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullPose& pose, SeaSampler& sea, glm::vec2 wind,
+Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullPose& pose, WaterSampler& sea, glm::vec2 wind,
                 float h, bool record)
 {
     const glm::mat3 R = glm::mat3_cast(pose.rotation);
@@ -886,6 +886,7 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
 {
     JPH::BodyInterface& bi = m_physics.bodies();
     SeaSampler sea(water);
+    SeaPatch patch(sea);
     const glm::vec3 gravity = m_physics.gravity();
     for (auto& bp : m_boats) {
         Boat& b = *bp;
@@ -904,6 +905,19 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
             bi.SetLinearAndAngularVelocity(b.body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
         }
         if (sleep) {
+            water.wakes().stop(b.id);
+            b.loads.clear();
+            continue;
+        }
+        // Tied up or anchored with nobody near: ride the swell on a few samples, no hull sums.
+        const bool riding = useFocus && quiet && !b.driven && !b.sunk && b.flood <= 0.0f && !b.helmLeft && (b.moored || b.anchored) &&
+                            glm::dot(off, off) > kRideRange * kRideRange;
+        if (riding != b.riding) {
+            b.riding = riding;
+            bi.SetGravityFactor(b.body, riding ? 0.0f : 1.0f);
+        }
+        if (riding) {
+            ride(b, d, water, dt);
             water.wakes().stop(b.id);
             b.loads.clear();
             continue;
@@ -975,8 +989,15 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         // Chines and strakes shed vortices as the hull rolls: damping about the keel line.
         const float rollInertia = 1.0f / std::max(invInertiaLocal[2][2], 1e-9f);
         const float rollCritical = 2.0f * std::sqrt(d.mass * 9.81f * 0.3f * overallBeam(d.hull) * rollInertia);
+        // The sea under the hull, sampled once for all the substeps (see SeaPatch).
+        {
+            const glm::vec3 fwd = R0 * glm::vec3(0.0f, 0.0f, 1.0f);
+            const float margin = 0.6f + glm::length(pose.velocity) * dt;
+            patch.build({pose.centreOfMass.x, pose.centreOfMass.z}, {fwd.x, fwd.z}, 0.5f * d.hull.length + margin,
+                          0.5f * overallBeam(d.hull) + margin);
+        }
         for (int k = 0; k < kSubsteps; ++k) {
-            Loads l = boatLoads(b, d, hull, pose, sea, wind, h, k == 0);
+            Loads l = boatLoads(b, d, hull, pose, patch, wind, h, k == 0);
             if (b.flood > 0.0f) {
                 const glm::vec3 f = pose.rotation * floodLocal;
                 l.force += f;
@@ -1052,6 +1073,43 @@ void BoatSystem::cruise(Boat& b, const BoatDesign& d, WaterSystem& water, float 
     const glm::vec3 level = glm::cross(up, glm::vec3(0.0f, 1.0f, 0.0f)) * 2.0f; // righting, no roll or pitch kept
     bi.SetLinearAndAngularVelocity(b.body, toJolt(glm::vec3(flat.x, (y - pos.y) / 0.5f, flat.z)),
                                    toJolt(glm::vec3(level.x, yawRate, level.z)));
+    b.last.slam = 0.0f;
+}
+
+void BoatSystem::ride(Boat& b, const BoatDesign& d, WaterSystem& water, float dt)
+{
+    // Where the hull would float at rest, lifted, pitched and rolled with the sea under it, reached
+    // over a fraction of a second (a hull doesn't follow every ripple). Held where it lies on its lines.
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 pos = toGlm(bi.GetPosition(b.body));
+    const glm::quat rot = glm::normalize(toGlm(bi.GetRotation(b.body)));
+    glm::vec3 fwd = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+    fwd.y = 0.0f;
+    fwd = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 side(fwd.z, 0.0f, -fwd.x);
+    static std::vector<float> drafts; // (worked out once a model: it solves for the waterline)
+    if (drafts.size() <= size_t(b.model))
+        drafts.resize(size_t(b.model) + 1, -1.0f);
+    if (drafts[size_t(b.model)] < 0.0f)
+        drafts[size_t(b.model)] = boatRestWaterline(b.model);
+    const float L = 0.35f * d.hull.length, B = 0.35f * overallBeam(d.hull);
+    auto sea = [&](const glm::vec3& p) { return water.heightAt({p.x, p.z}); };
+    const float bow = sea(pos + fwd * L), stern = sea(pos - fwd * L);
+    const float port = sea(pos + side * B), starboard = sea(pos - side * B);
+    const float y = 0.25f * (bow + stern + port + starboard) - drafts[size_t(b.model)];
+    const float pitch = std::atan2(bow - stern, 2.0f * L);  // bow up: +
+    const float roll = std::atan2(port - starboard, 2.0f * B); // port side up: +
+    const float yaw = std::atan2(fwd.x, fwd.z);
+    const glm::quat want = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(-pitch, glm::vec3(1, 0, 0)) * glm::angleAxis(roll, glm::vec3(0, 0, 1));
+    glm::quat delta = want * glm::inverse(rot);
+    if (delta.w < 0.0f)
+        delta = -delta;
+    const float angle = 2.0f * std::acos(std::clamp(delta.w, -1.0f, 1.0f));
+    const glm::vec3 axis = angle > 1e-5f ? glm::vec3(delta.x, delta.y, delta.z) / std::sin(0.5f * angle) : glm::vec3(0.0f);
+    constexpr float kFollow = 0.35f; // s
+    const glm::vec3 v = toGlm(bi.GetLinearVelocity(b.body));
+    const float settle = std::exp(-dt / 0.5f); // its lines take up any way it had
+    bi.SetLinearAndAngularVelocity(b.body, toJolt(glm::vec3(v.x * settle, (y - pos.y) / kFollow, v.z * settle)), toJolt(axis * (angle / kFollow)));
     b.last.slam = 0.0f;
 }
 

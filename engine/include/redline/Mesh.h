@@ -267,6 +267,15 @@ struct UploadCounters {
 };
 UploadCounters takeUploadCounters();
 
+// True while `mesh` is a Mesh that exists (any thread). The renderer skips a
+// draw of a mesh that has been destroyed (a pointer kept past its mesh's life)
+// and logs it, instead of reading freed memory; meshesDrawnAfterFree() counts
+// those (checks and CI fail on it).
+class Mesh;
+bool meshAlive(const Mesh* mesh);
+uint64_t meshesDrawnAfterFree();
+void noteMeshDrawnAfterFree();
+
 // Geometry stored on the GPU, ready to draw.
 class Mesh {
 public:

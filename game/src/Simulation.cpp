@@ -2027,6 +2027,10 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->model >= 0 && size_t(c->model) < inUse.size())
                 inUse[size_t(c->model)] = true;
+        // A torn-off wheel or panel still lying about keeps its model's light copy too (the wheel is drawn with it).
+        for (const softbody::Debris& d : m_cars->crashes().debris())
+            if (d.model >= 0 && size_t(d.model) < inUse.size())
+                inUse[size_t(d.model)] = true;
         // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
         // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
         // that isn't read on demand.)
