@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from person import FACE_B, WOMAN
+from person import FACE_B, FACE_C, WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, spline, surface
 
 EYE = np.array([31.7, 0.0, 76.0])     # eyeball centre
@@ -197,7 +197,7 @@ HER = [  # soft pushes, as in FACES: her upper lip and chin are shorter than the
 ]
 
 
-HER_B = [  # MARA_FACE=B, the one in the game (A is her first face): quieter lips on a flatter mouth, a finer nose tip
+HER_B = [  # MARA_FACE=B (A is her first face): quieter lips on a flatter mouth, a finer nose tip
     ((0, -71, 98), (21, 6, 15), (0, 1.7, -2.3)), ((0, -59, 99), (21, 6, 15), (0, 0, -1.0)),          # the lips stand less far out, the lower a little behind the upper
     ((0, -78.5, 94), (17, 5, 14), (0, 0, 1.2)),                                                        # and the dip under them is shallower
     ((19, -53, 91), (10, 9, 14), (0, 0, -1.6)),                                                        # no pad beside the philtrum
@@ -207,10 +207,19 @@ HER_B = [  # MARA_FACE=B, the one in the game (A is her first face): quieter lip
 ]
 
 
+HER_C = [  # MARA_FACE=C, on top of B
+    ((0, -64, 96), (18, 13, 20), (0, 0, -1.7)), ((25, -69, 85), (6, 6, 12), (0, 0, 1.5)),              # the mouth sits back, and the lower lip runs out into the cheek where it broke off
+    ((0, -55.5, 99), (17, 5, 14), (0, 0, -0.6)), ((0, -73, 96), (17, 4, 14), (0, 0.9, -0.5)),        # no roll above the upper lip, a slimmer lower one
+    ((0, -65, 97), (5, 4, 12), (0, 0.7, 0)), ((25, -65, 84), (9, 8, 16), (0, -0.6, 0.0)), ((0, -77, 92), (22, 5, 16), (0, 0, 1.0)),                                                         # level corners, no smirk
+    ((12.5, -22, 100), (4, 6, 6), (-1.7, 0, 0)), ((9.5, -26.5, 103), (5, 6, 7), (0.5, 0, 0.1)), ((0, -27, 114), (8, 6, 9), (0, 0, -0.9)),      # the nose was widest above its wings, which set the tip off like a block
+    ((30, -15, 86), (13, 5.5, 12), (0, 0, 1.4)),                                                       # half the hollow under the eye
+]
+
+
 def another(V):
     out = V.copy()
     if WOMAN:
-        for at, reach, move in HER + HER_B * FACE_B:
+        for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C:
             for s in ((1,) if at[0] == 0 else (1, -1)):
                 q = (V - np.array(at) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1])
         if FACE_B:                                                              # the tip was as wide in front as at the wings: it now tapers
@@ -244,7 +253,7 @@ def warp(V):
         out += (V - EYE * [s, 1, 1]) * [1, 1, 0.35] * eye_room(V, s)[:, None]
     out[:, 0] += face * (0.6 * low * np.exp(-(x / 22) ** 2) + 0.9 * np.exp(-((y + 100) / 22) ** 2))         # nose and chin off line
     out[:, 1] += face * (0.5 * np.exp(-((y - 16) / 11) ** 2) * np.tanh(x / 14)                               # one brow higher
-                         - 0.25 * np.exp(-((y + 65) / 9) ** 2) * np.tanh(x / 12)                              # mouth tilts
+                         - 0.25 * (not FACE_C) * np.exp(-((y + 65) / 9) ** 2) * np.tanh(x / 12)                              # mouth tilts
                          + 0.5 * np.exp(-(y / 9) ** 2) * np.tanh(x / 14))
     out[:, 0] += 0.8 * np.exp(-((y + 70) / 30) ** 2) * np.exp(-((x - 58) / 18) ** 2)                         # left jaw a touch wider
     return out

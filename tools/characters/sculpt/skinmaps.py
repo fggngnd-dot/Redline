@@ -20,7 +20,7 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
-from person import WOMAN
+from person import FACE_C, WOMAN
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -119,7 +119,7 @@ def paint(P, R, N, pit, chart):
     # the face
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, T((0.385, 0.150, 0.092), (0.430, 0.190, 0.130)), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
-    c = mix(c, T((0.22, 0.095, 0.075), (0.29, 0.148, 0.112)), 0.28 * under); c = mix(c, T((0.24, 0.10, 0.070), (0.31, 0.155, 0.108)), T(0.14, 0.35) * eye)
+    c = mix(c, T((0.22, 0.095, 0.075), (0.29, 0.148, 0.112)), (0.12 if FACE_C else 0.28) * under); c = mix(c, T((0.24, 0.10, 0.070), (0.31, 0.155, 0.108)), T(0.14, 0.20 if FACE_C else 0.35) * eye)
     c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, T((0.070, 0.040, 0.029), (0.115, 0.066, 0.046)), T(0.72, 0.66) * brow)
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
