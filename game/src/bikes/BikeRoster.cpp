@@ -75,8 +75,10 @@ void fromPack(BikeDesign& d)
         d.maxSteerDegrees = std::max(std::abs(s->hi), std::abs(s->lo));
     }
     // The model's rider point is where the hips go (about 9 cm over the seat's top, as the drawn bikes have it).
+    // A scooter's point sits at the front of its long bench, where the knees would hit the legshield: its rider
+    // sits a hand's width further back (its height is the model's).
     if (p->seat != glm::vec3(0.0f))
-        d.saddle = p->seat;
+        d.saddle = d.frame == FrameStyle::StepThrough ? glm::vec3(0.0f, p->seat.y, std::min(p->seat.z, d.saddle.z)) : p->seat;
     const BikePackPiece* l = p->piece("brake_lever");
     const BikePackPiece* r = p->piece("clutch_lever");
     const BikePackPiece* t = p->piece("throttle");
@@ -280,7 +282,7 @@ void addRoundOneBikes(std::vector<BikeDesign>& c)
         d.saddle = {0.0f, 0.86f, -0.20f};
         d.grips = {0.0f, 1.02f, 0.40f};
         d.barWidth = 0.66f;
-        d.pegs = {0.12f, 0.20f, 0.12f}; // feet flat on the floorboard
+        d.pegs = {0.12f, 0.20f, 0.06f}; // feet flat on the floorboard, heels near the bench
         d.stand = 1;                    // a centre stand
         d.frameColour = {0.62f, 0.78f, 0.74f};
         c.push_back(d);
