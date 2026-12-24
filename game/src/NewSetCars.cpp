@@ -792,7 +792,7 @@ void addSmallVehicles(std::vector<CarDesign>& list)
          0.95f, 0.85f, 2.2f, 2.4f, 460.0f, 6.0f, 40.0f, false},
         {"Tarrock", "Packhorse 570", "tarrock-packhorse-570", 2025, "moto_single", EngineSound::Inline4, 1, DriveLayout::AllWheel,
          411.0f, 48.0f, 1250.0f, 6800.0f, 6300.0f, 4200.0f, 0.04f, {3.4f, 2.6f, 2.0f, 1.6f, 1.3f, 1.1f, 1.0f}, 8.2f, 0.62f, 0.0f,
-         1.05f, 1.0f, 1.7f, 1.8f, 520.0f, 9.0f, 3.0f, false},
+         1.05f, 1.0f, 1.7f, 1.8f, 380.0f, 9.0f, 3.0f, false},
         {"Tarrock", "Sidewinder Turbo", "tarrock-sidewinder-turbo", 2026, "", EngineSound::Inline4, 4, DriveLayout::AllWheel,
          995.0f, 200.0f, 1100.0f, 8500.0f, 8000.0f, 5200.0f, 0.04f, {3.2f, 2.4f, 1.8f, 1.4f, 1.15f, 1.0f}, 10.0f, 0.62f, -0.1f,
          0.9f, 2.4f, 1.35f, 1.45f, 1100.0f, 18.0f, 3.0f, true},
