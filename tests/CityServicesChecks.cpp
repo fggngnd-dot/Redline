@@ -254,6 +254,46 @@ int main()
     // Their own scenes send one.
     city.scheduledRuns = false;
 
+    std::printf("A firefighter walks round a parked car:\n");
+    {
+        // A car parked across the way to where she's sent: she goes round it by a corner, never through it.
+        const glm::vec3 me = sim.player().feet();
+        const glm::vec3 at = me + glm::vec3(8.0f, 0.5f, 0.0f);
+        Car* parked = sim.cars().spawn(0, 0x808080u, at, 0.0f);
+        run(sim, 1.0f);
+        Pedestrian* m = sim.pedestrians().spawnResponder(w, Pedestrian::Role::Firefighter, 0, me + glm::vec3(4.0f, 0.0f, 0.0f), 0.0f, 0);
+        check(parked && m, "a parked car and someone to walk round it", parked && m);
+        if (parked && m) {
+            const uint32_t id = m->id;
+            const glm::vec2 goal{me.x + 12.0f, me.z};
+            const float hw = 0.5f * carCatalogue()[0].width - 0.1f, hl = 0.5f * carCatalogue()[0].length - 0.1f;
+            float inside = 0.0f;
+            bool there = false;
+            const float took = run(sim, 30.0f, [&] {
+                Pedestrian* q = sim.pedestrians().find(id);
+                if (!q)
+                    return true;
+                q->orders.hasGoal = true;
+                q->orders.goal = goal;
+                q->orders.speed = 1.6f;
+                q->orders.arriveWithin = 0.5f;
+                const glm::vec3 c = parked->current.position;
+                const float dx = std::abs(q->position.x - c.x), dz = std::abs(q->position.z - c.z);
+                if (dx < hw && dz < hl)
+                    inside = std::max(inside, std::min(hw - dx, hl - dz));
+                there = glm::length(glm::vec2(q->position.x, q->position.z) - goal) < 0.8f;
+                return there;
+            });
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                std::printf("    (she ended %.1f m from it at %.1f %.1f; the car at %.1f %.1f, %.1f m from where it was parked)\n",
+                            double(glm::length(glm::vec2(q->position.x, q->position.z) - goal)), double(q->position.x), double(q->position.z),
+                            double(parked->current.position.x), double(parked->current.position.z), double(glm::length(parked->current.position - at)));
+            check(there, "she gets there", took);
+            check(inside == 0.0f, "never inside the car's body (m)", inside);
+            sim.pedestrians().remove(id);
+        }
+    }
+
     std::printf("A garbage truck works a block:\n");
     {
         int bx = 0, bz = 0;

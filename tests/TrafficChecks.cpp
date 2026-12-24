@@ -204,7 +204,7 @@ int main()
     check(maxCrossing >= 1, "people crossing at crosswalks", maxCrossing);
     int belowGround = 0;
     for (const auto& p : sim.pedestrians().people())
-        if (p->position.y < -0.5f)
+        if (p->position.y < -0.5f && p->state != Pedestrian::State::Seated) // (someone in a low car sits with their feet below the kerb)
             ++belowGround;
     check(belowGround == 0, "people under the street", belowGround);
     check(seconds / 120.0 < 0.5, "simulation cost: seconds per game second", seconds / 120.0);
