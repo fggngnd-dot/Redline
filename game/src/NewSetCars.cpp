@@ -479,8 +479,9 @@ void addCityCars(std::vector<CarDesign>& list)
         {"Hoshida", "Haven Access Cab", "hoshida-haven-access-cab", "toyoyo-calmly", 0, false},
         {"Garland", "Trailmaster Pursuit", "garland-trailmaster-pursuit", "fraud-exploiter", 0, true},
         // From the realistic set: a modern limousine, handed over as "Regent Sovereign" and renamed (vvslov's pick
-        // 12-23: the 1954 car keeps that name).
-        {"Regent", "Laureate", "regent-laureate", "regent-sovereign", 2018, false},
+        // 12-23: the 1954 car keeps that name). Built on the modern saloon, not the 1954 car: that one is only in the
+        // list with the time car, so the limo came out different in the game and in the checks.
+        {"Regent", "Laureate", "regent-laureate", "toyoyo-calmly", 2018, false},
     };
     for (const Entry& e : entries) {
         CarDesign d;
@@ -495,6 +496,11 @@ void addCityCars(std::vector<CarDesign>& list)
         d.piecePack = false;
         if (e.police)
             d.duty = Livery::Police;
+        if (d.slug == "regent-laureate") { // a V12 (no V12 sound yet: the V8's, with its own cylinder count)
+            d.sound = EngineSound::V8;
+            d.cylinders = 12;
+            d.style = BodyStyle::Sedan;
+        }
         // Without its pack (no access to Redline-Vehicles) it stays in the list, so every number after it holds.
         if (!applyNewSetCar(d))
             d.hidden = true;

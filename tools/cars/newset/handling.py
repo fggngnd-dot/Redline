@@ -361,6 +361,30 @@ CARS = {
     "Redfield Stormhawk 66": ("1966 endurance racer (follows the GT40 Mk II): 7.0 V8, four-speed manual transaxle", 0.05, 30, R(
         "performance", "rear", 1100, 0.4, -0.12, 2.0, 2.2, 0.46, 24000, 0.58, 1.06, 1.1, 3400, 640, 900, 6500, -2.6, 3.33, 6200, 3600, 0.35,
         0.38, 1.7, "2.42 1.47 1.09 0.84", downforce_area=0.15, downforce_front=0.4, extra_droop=-0.02)),
+    # vvslov's seven period cars (redline-cars-models-2/3, 12-22; their game files came again in the "redline-49"
+    # package 12-24). They replace the period cars in place (same slugs). Bias-ply tyres, drum brakes, soft coil or leaf
+    # springs and little damping, so they wallow, lean and stop long (the coordinator's 12-22 brief).
+    "Garland Crestway": ("1955 four-door sedan (follows the '55 Bel Air sedan): 4.3 V8, two-speed automatic, drum brakes", 0.06, 31, R(
+        "street", "rear", 1460, 0.58, 0.1, 1.05, 1.2, 0.27, 7000, 0.35, 0.84, 0.84, 1700, 350, 550, 4800, -1.82, 3.55, 4300, 1600, 0.55,
+        0.5, 2.3, "1.82 1.0", extra_droop=0.05)),
+    "Garland Crestway Sport Coupe": ("1955 two-door hardtop (follows the '55 Bel Air Sport Coupe with the four-barrel): 4.3 V8, three-speed manual", 0.06, 31, R(
+        "street", "rear", 1500, 0.56, 0.1, 1.05, 1.2, 0.26, 8000, 0.35, 0.85, 0.85, 1700, 380, 550, 5000, -2.94, 3.7, 4600, 1700, 0.45,
+        0.48, 2.25, "2.94 1.68 1.0", extra_droop=0.05)),
+    "Garland Crestway Estate": ("1955 four-door wagon (follows the '55 Bel Air Beauville wagon): 4.3 V8, two-speed automatic, leaf rear", 0.06, 31, R(
+        "street", "rear", 1590, 0.6, 0.06, 1.08, 1.25, 0.27, 7000, 0.35, 0.84, 0.84, 1700, 350, 550, 4800, -1.82, 3.7, 4300, 1600, 0.55,
+        0.5, 2.35, "1.82 1.0", extra_droop=0.05)),
+    "Garland Fleetway": ("1948 fastback sedan (follows the Fleetmaster/Fleetline): 3.5 straight six, three-speed column manual, knee-action front", 0.06, 33, R(
+        "street", "rear", 1460, 0.6, 0.1, 0.95, 1.1, 0.22, 5000, 0.35, 0.8, 0.8, 1500, 236, 450, 3800, -2.94, 4.11, 3500, 1300, 0.6,
+        0.52, 2.35, "2.94 1.68 1.0", extra_droop=0.05)),
+    "Garland Hauler": ("1955 half-ton pickup (follows the 3100): 3.9 straight six, four-speed manual, beam axle on leaves front and rear", 0.06, 33, R(
+        "street", "rear", 1480, 0.66, 0.2, 1.15, 1.35, 0.26, 6000, 0.35, 0.82, 0.82, 1600, 270, 450, 3900, -7.06, 4.11, 3600, 1300, 0.6,
+        0.55, 2.7, "7.06 3.58 1.71 1.0", extra_droop=0.05)),
+    "Halden Custom": ("1949 four-door sedan (follows the '49 Custom Fordor): 3.9 flathead V8, three-speed manual with overdrive, slab sides", 0.07, 34, R(
+        "street", "rear", 1470, 0.58, 0.1, 1.0, 1.15, 0.24, 6000, 0.35, 0.82, 0.82, 1600, 265, 450, 3800, -2.82, 3.73, 3500, 1300, 0.55,
+        0.5, 2.3, "2.82 1.6 1.0 0.7", extra_droop=0.05)),
+    "Regent Sovereign": ("1954 full-size luxury sedan (follows the Series 62): 5.4 V8, four-speed automatic, power brakes", 0.06, 32, R(
+        "street", "rear", 2000, 0.6, 0.1, 0.95, 1.1, 0.24, 9000, 0.35, 0.84, 0.84, 2000, 447, 500, 4600, -3.82, 3.36, 4200, 1500, 0.5,
+        0.5, 2.5, "3.82 2.63 1.45 1.0", extra_droop=0.05)),
 }
 
 

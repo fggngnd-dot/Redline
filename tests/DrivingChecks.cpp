@@ -144,6 +144,8 @@ struct Run {
 
 int main()
 {
+    // The catalogue the game drives: with the time car and the period cars it brings (main.cpp adds them at start).
+    sandbox::addTimeCarToCatalogue();
     // REDLINE_CAR=text: only the models whose name contains it.
     const char* only = std::getenv("REDLINE_CAR");
     // The cars as the game has them: built-in values, their tyres, then the handling file.
@@ -191,7 +193,10 @@ int main()
             // hypercar's mirrors on stalks inside its body line. So its body reaches that width, to the centimetre.)
             check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - (d.mudTyres || d.piecePack ? 0.01f : 0.0f), (name + ": as wide, mirrors out (m)").c_str(),
                   double(b.max.x));
-            check(b.max.y < d.roofHeight + 0.1f + kitHeight && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
+            // (A car of the past carries its aerial: a whip on the fender, a service car's radio whip up to a metre over
+            // the roof.)
+            const float aerial = d.duty != sandbox::Livery::None ? 1.0f : d.madeFrom > 0 ? 0.3f : 0.0f;
+            check(b.max.y < d.roofHeight + 0.1f + kitHeight + aerial && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
             check((!m.glass.empty() || d.openCockpit) && m.bodyFar.indices.size() / 3 < 12000 && m.bodyMid.indices.size() < m.body.indices.size(),
                   (name + ": glass, a lighter mid body and a far body under 12k triangles").c_str(), double(m.bodyFar.indices.size() / 3));
             bool seated = true;
@@ -259,7 +264,9 @@ int main()
         // An old car (its real top speed and brakes: a 1926 tourer did 110 km/h, on two-inch drums).
         // (A period racer among the supercars, the 1970 flat-12 endurance car, is as quick as its real one: it's
         // judged as a supercar, not by its day.)
-        const bool vintage = d.year > 0 && d.year < 1975 && !(d.exotic && d.year > 1960);
+        // (The time travel town's period cars give their day as the years they were sold in.)
+        const int dayOf = d.year > 0 ? d.year : d.madeFrom;
+        const bool vintage = dayOf > 0 && dayOf < 1975 && !(d.exotic && dayOf > 1960);
 
         // Sits on its wheels: body at its design height, wheels inside the arches.
         float ride = 0.0f;

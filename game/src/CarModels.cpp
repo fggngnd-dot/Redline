@@ -280,6 +280,10 @@ void addPeriodCars(std::vector<CarDesign>& list)
     patrol.physics.finalDrive = 3.73f;
     patrol.sound = EngineSound::V8;
     patrol.cylinders = 8;
+    // Its body (assets/cars/garland-crestway-patrol) is drawn 5.084 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    patrol.frontOverhang += 0.5f * (5.084f - patrol.length);
+    patrol.length = 5.084f;
     list.push_back(patrol);
 
     CarDesign oldPatrol = old;
@@ -290,6 +294,11 @@ void addPeriodCars(std::vector<CarDesign>& list)
     oldPatrol.beacon = {0.0f, 1.672f, 0.5f * oldPatrol.length - 2.75f};
     oldPatrol.paints = {{0.03f, 0.03f, 0.032f}};
     oldPatrol.physics.mass = 1540.0f;
+    // Its body (assets/cars/garland-fleetway-patrol) is drawn 5.122 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    oldPatrol.frontOverhang += 0.5f * (5.122f - oldPatrol.length);
+    oldPatrol.length = 5.122f;
+    oldPatrol.width = 1.845f; // its body, 1.85 m over the fenders at the widest point
     list.push_back(oldPatrol);
 
     // The ambulance: the station wagon in white, as smaller towns bought them.
@@ -303,6 +312,10 @@ void addPeriodCars(std::vector<CarDesign>& list)
     ambulance.paints = {{0.86f, 0.86f, 0.83f}};
     ambulance.metallicShare = 0.0f;
     ambulance.physics.mass = 1700.0f;
+    // Its body (assets/cars/garland-crestway-ambulance) is drawn 5.122 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    ambulance.frontOverhang += 0.5f * (5.122f - ambulance.length);
+    ambulance.length = 5.122f;
     list.push_back(ambulance);
 
     // A 1955 half-ton stepside pickup: 185.7 in on 114 in, tracks 60.5 and 61 in, the car's six.
@@ -377,6 +390,10 @@ void addPeriodCars(std::vector<CarDesign>& list)
     squad.physics.centerOfMassHeight = 0.72f;
     squad.physics.brakeTorque = 1100.0f; // drums on all four wheels, new that year
     squad.cylinders = 8;
+    // Its body (assets/cars/halden-eight-police) is drawn 4.662 m long, with its bumpers: the design's length follows it, its axles
+    // where they were.
+    squad.frontOverhang += 0.5f * (4.662f - squad.length);
+    squad.length = 4.662f;
     list.push_back(squad);
 }
 
@@ -5521,13 +5538,20 @@ std::string carDesignJson(const CarDesign& d)
 
 bool loadCarPack(const std::string& slug, CarModelData& out)
 {
-    // The shared mesh pack reader (MeshPack.h): RLCARPK2 for cars.
-    const std::string path = redline::assetPath("cars/" + slug + "/" + slug + ".carpack");
-    if (!redline::fileExists(path))
-        return false;
+    // The shared mesh pack reader (MeshPack.h): RLCARPK2 for cars. A pack out of Redline-Vehicles first (the rebuilt
+    // time car, vvslov's Hourglass); a handed-over car's light pack there is the piece packs' kind (RLCARPK3, read by
+    // NewSetCars), so then the one in assets/cars.
     MeshData body, glass, mid, far;
-    for (auto& [name, m] : meshpack::readMeshPack(path, "RLCARPK2"))
-        (name == "body" ? body : name == "glass" ? glass : name == "mid" ? mid : name == "far" ? far : m) = std::move(m);
+    for (const std::string& path : {vehicleAssetPath(slug + "/" + slug + ".carpack"), redline::assetPath("cars/" + slug + "/" + slug + ".carpack")}) {
+        char magic[8] = {};
+        if (!std::ifstream(path, std::ios::binary).read(magic, 8) || std::memcmp(magic, "RLCARPK2", 8) != 0)
+            continue;
+        body = glass = mid = far = MeshData();
+        for (auto& [name, m] : meshpack::readMeshPack(path, "RLCARPK2"))
+            (name == "body" ? body : name == "glass" ? glass : name == "mid" ? mid : name == "far" ? far : m) = std::move(m);
+        if (!body.empty() && !far.empty())
+            break;
+    }
     if (body.empty() || far.empty())
         return false;
     out.body = std::move(body);

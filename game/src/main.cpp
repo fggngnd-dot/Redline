@@ -9028,7 +9028,7 @@ int run(int argc, char** argv, bool timeTravel)
             if (tt && c->id == tt->carId) {
                 // The time car's own model: its doors, wheels, steering wheel, reactor and hover gear are separate parts.
                 const float dist = glm::length(pos - viewPos);
-                if (tt->drawParts(*c, pos, rot, params, blend, dist, instances)) {
+                if (tt->drawParts(*c, pos, rot, params, blend, dist, instances, opt.oneOffOpen)) {
                     if (c->crash)
                         bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                     auto none = c->wheels; // (drawCar still lights its lamps)

@@ -257,6 +257,25 @@ RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
 # 25 cm thick with their trim, and the quarter panel behind them stands 3 cm prouder than the door skin, so on the
 # file's 12.5 cm step their trim ran through the quarter all the way back (check.py: 404 points); 20 cm clears it (29).
 SLIDE_OUT = {"accesscab": {"door_rear": 0.2}}
+# Handed-over sizes that are off from the model (m wide): the Fleetway's sheet gave 1.6, its body is 1.87 over the fenders.
+WIDTH_FIX = {"fleetway": 1.868}
+
+
+# The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
+# measure to a light bar, a boom or a roof box, which the size should keep.)
+ROOF_FROM_BODY = {"crestway", "crestcoupe", "crestestate", "fleetway", "hauler", "halden", "regent"}
+
+
+def roof_of(P, given):
+    """The roof's height: the highest point with the body's breadth under it, not a fender aerial's tip (a 1950s car's
+    size sheet measured to that: 17 cm over the roof). `given` when nothing thin stands above the roof."""
+    y = np.sort(P[:, 1])[::-1]
+    for top in y[:: max(1, len(y) // 4000)]:
+        up = P[P[:, 1] >= top]
+        if np.ptp(up[:, 0]) > 0.4:
+            return round(float(top), 3) if given - top > 0.02 else given
+    return given
+
 # Second colours modelled as their own skin laid over the paint, under a material name that isn't paint (the
 # Sovrano's cream front is "blue_plastic"): they get the clear coat as a fixed second paint, and stand 1.5 mm
 # proud along their normals, as the files' own render has them (flush, the paint under their edge broke through
@@ -735,8 +754,12 @@ def convert(src, out_root, slug=None):
     # alone), no mass.
     tyre_f = r.get("tyre") or r["tyre_front"]
     bump = r["suspension_travel"] if "suspension_travel" in r else r["suspension_bump"]
+    def sized(size, key, body):
+        P = body.arrays()[0]
+        return [size[0], WIDTH_FIX.get(key, size[1]), roof_of(P, size[2]) if key in ROOF_FROM_BODY else size[2]]
+
     info = {
-        "source": key, "name": RENAMED_SLUG.get(slug) or RENAMED.get(spec.get("name"), spec.get("name")), "game_id": r.get("game_id", -1), "size": r["size"],
+        "source": key, "name": RENAMED_SLUG.get(slug) or RENAMED.get(spec.get("name"), spec.get("name")), "game_id": r.get("game_id", -1), "size": sized(r["size"], key, body1),
         "wheelbase": r["wheelbase"], "front_axle_z": r["front_axle_z"], "rear_axle_z": r["rear_axle_z"],
         "track_front": r["track_front"], "track_rear": r["track_rear"], "tyre": tyre_f, "tyre_rear": r.get("tyre_rear"),
         "wheel_centres": {c: [round(float(v), 4) for v in centre[c]] for c in CORNERS},
