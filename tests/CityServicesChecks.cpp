@@ -299,8 +299,18 @@ int main()
             return !c || c->phase == Crew::Phase::Leaving || c->bx != tbx || c->bz != tbz;
         });
         const Crew* after = crewById(city, crewId);
-        check(!after || after->phase == Crew::Phase::Leaving || after->bx != tbx || after->bz != tbz,
-              "then the truck moved on (the next block due, or back to the yard)", took);
+        const bool movedOn = !after || after->phase == Crew::Phase::Leaving || after->bx != tbx || after->bz != tbz;
+        if (!movedOn) {
+            // What's holding it, for the log: where it is on its round, and each laborer.
+            std::printf("    still on block %d,%d: phase %d, stop %zu of %zu, at a stop %d, %.1f s there, waited %.1f s\n", after->bx,
+                        after->bz, int(after->phase), after->stop, after->stops.size(), int(after->atStop), double(after->phaseTime),
+                        double(after->waitTime));
+            for (size_t i = 0; i < after->people.size() && i < after->jobs.size(); ++i)
+                if (const Pedestrian* p = sim.pedestrians().find(after->people[i]))
+                    std::printf("    laborer %zu: step %d for %.1f s, state %d, scared %.1f s ago, at %.1f %.1f\n", i, int(after->jobs[i].step),
+                                double(after->jobs[i].time), int(p->state), double(p->sinceScare), double(p->position.x), double(p->position.z));
+        }
+        check(movedOn, "then the truck moved on (the next block due, or back to the yard)", took);
         run(sim, 30.0f);
     }
 
