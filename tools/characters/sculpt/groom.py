@@ -9,7 +9,7 @@ from scipy.spatial import cKDTree
 
 import head
 from field import normals, spline
-from person import WOMAN
+from person import FACE_D, WOMAN
 
 BROW = [(8, 13.0), (18, 14.3), (30, 15.6), (40, 15.5), (54, 11.4)]          # x, height of its middle
 if WOMAN: BROW = [(8, 15.2), (18, 16.8), (29, 18.4), (38, 18.8), (46, 17.2), (55, 13.6)]      # finer, higher, arched past the middle
@@ -29,6 +29,11 @@ def between(x, pts):
 HAIRLINE = [(-110, -58), (-80, -64), (-55, -52), (-34, -26), (-22, 6), (-14, 39), (-3, 37), (2, -4), (9, -13), (27, -12), (31, 2), (36, 12), (44, 29), (54, 52), (62, 68), (72, 68), (80, 71), (110, 71)]
 
 if WOMAN: HAIRLINE = [(-110, -66), (-80, -72), (-55, -58), (-34, -26), (-22, 6), (-14, 36), (-3, 32), (2, -2), (9, -6), (24, 0), (31, 10), (38, 22), (47, 38), (56, 53), (64, 63), (72, 65), (80, 66), (110, 66)]
+
+
+def hem(scalp, y, z):
+    """The front edge of her hair, 0..1: the first finger's breadth behind the forehead."""
+    return (1 - smooth(scalp, 0.7, 1.0)) * smooth(z, 18, 42) * smooth(y, 20, 48)
 
 
 def masks(P):
@@ -52,6 +57,7 @@ def masks(P):
     beard *= np.where((y > -47) & (x < 22), 0, 1)
     if WOMAN:
         beard = np.zeros(len(P)); roots = scalp * (1 - 0.5 * burn)
+        if FACE_D: roots = roots * (1 + 3.2 * hem(scalp, y, z) + 0.9 * smooth(z, 0, 40) * smooth(y, 25, 55)) + 0.12 * smooth(scalp, 0.10, 0.3) * hem(scalp, y, z)      # more, finer hairs where the hair starts over the forehead
         up = between(x, [(0, -56.0), (5, -54.9), (12, -57.6), (19.5, -61.8), (25.5, -65.3)]); lo = between(x, [(0, -75.6), (7, -75.4), (13.5, -73.0), (19, -69.9), (25.5, -66.0)])
         lips = smooth(np.minimum(up - y, y - lo), -1.4, 1.8) * (1 - 0.95 * smooth(x, 18, 25.5)) * (x < 26) * (z > 76)
     eye = np.exp(-(((x - 31) / 18) ** 2 + ((y + 1) / 13) ** 2)) * (z > 50)
@@ -153,7 +159,7 @@ def parting(P):
 
 def parted(P):
     """The bare line of the parting, 0..1: a hair's breadth of skin from the forehead to the crown, where it closes."""
-    return np.exp(-(parting(P) / 0.95) ** 2) * smooth(P[:, 1], 52, 74) * smooth(P[:, 2], -45, 5)
+    return np.exp(-(parting(P) / (0.60 if FACE_D else 0.95)) ** 2) * smooth(P[:, 1], 52, 74) * smooth(P[:, 2], -45, 5)
 
 
 def long_hair(g, n, rng, points=18):
@@ -162,9 +168,11 @@ def long_hair(g, n, rng, points=18):
     A thousand guide hairs are let down first, each step falling, held off the head by the hair under it; the rest grow
     between the guides on their own side of the parting, gather into locks and wave with them."""
     k = 1100; R, N, P = g.scatter("roots", n, rng); R[:k], N[:k], P[:k] = R[:k], N[:k], P[:k]
-    line = parting; near = np.where((np.abs(line(P)) < 1.0) & (parted(P) > 0.4))[0]                      # no root stands in the line itself: those move to its edge
-    if len(near): away = np.where(line(P[near]) > 0, 1, -1) * (1.0 + 2.5 * rng.random(len(near))); R[near, 0] += away; P[near, 0] += away; i = g.tree.query(R[near])[1]; R[near] -= N[near] * ((R[near] - g.V[i]) * N[near]).sum(1, keepdims=True)
+    line = parting; bare = (0.45 + 0.5 * rng.random(n)) if FACE_D else 1.0; near = np.where((np.abs(line(P)) < bare) & (np.exp(-(line(P) / 0.95) ** 2) * smooth(P[:, 1], 52, 74) * smooth(P[:, 2], -45, 5) > 0.4))[0]                      # no root stands in the line itself: those move to its edge
+    if len(near): away = np.where(line(P[near]) > 0, 1, -1) * ((0.5 if FACE_D else 1.0) + 2.5 * rng.random(len(near))); R[near, 0] += away; P[near, 0] += away; i = g.tree.query(R[near])[1]; R[near] -= N[near] * ((R[near] - g.V[i]) * N[near]).sum(1, keepdims=True)
     side = np.where(line(P) + rng.normal(0, 0.5, n).clip(-1, 1) * (1 + 3 * (1 - smooth(P[:, 2], -45, 5))) > 0, 1.0, -1.0); behind = smooth(-P[:, 2], 30, 75)
+    fringe = hem(g.M["scalp"][g.tree.query(R)[1]], P[:, 1], P[:, 2]) if FACE_D else np.zeros(n)
+    if FACE_D: cross = (np.arange(n) >= k) & (np.abs(line(P)) < 3.0) & (rng.random(n) < 0.26); side[cross] *= -1                   # a few hairs fall across the parting, so it is no ruled line
     r, nn, s, b = R[:k], N[:k], side[:k], behind[:k]
     drop = -152 + 11 * rng.normal(size=k) + 16 * smooth(r[:, 2], 20, 70) + 34 * (rng.random(k) < 0.45) * rng.random(k)                              # where it is cut: a touch shorter round the face
     M = 96; h = 4.0; path = np.zeros((k, M, 3)); path[:, 0] = r; near_part = np.exp(-(np.abs(line(P[:k])) / 14) ** 2) * smooth(r[:, 1], 40, 80)
@@ -200,12 +208,15 @@ def long_hair(g, n, rng, points=18):
     for sg in (1.0, -1.0):
         m = np.where(side == sg)[0]; c = np.where(side[a] == sg)[0]; who[m] = c[cKDTree(R[a[c]]).query(R[m])[1]]; c = np.where(side[b_] == sg)[0]; of[m] = c[cKDTree(R[b_[c]]).query(R[m] + rng.normal(0, 2.0, (len(m), 3)))[1]]
     stray = rng.random(n) < 0.05; hold = np.where(stray, 0.15, 1.0)[:, None, None]
+    if FACE_D: loose = np.maximum(fringe, 0.80 * smooth(R[:, 2], 5, 45) * smooth(R[:, 1], 25, 55)); hold = hold * (1 - 0.88 * loose)[:, None, None]      # the front lies as one sheet: drawn into locks at the root it hung over the forehead in strings
     pts = pts + 0.42 * hold * free * (pts[b_[of]] + 0.62 * (R - R[b_[of]])[:, None] - pts); pts = pts + 0.55 * hold * smooth(t, 0.1, 1.0)[None, :, None] * (pts[a[who]] + 0.40 * (R - R[a[who]])[:, None] - pts)
     s_mm = u[..., 0] * length[:, None]; ph = 6.283 * rng.random(big)[of]; wl = (74 + 16 * rng.random(big))[of]; am = smooth(s_mm, 55, 200) * (6.0 + 6.0 * rng.random(big)[of])[:, None]
     wave = am * np.sin(6.283 * s_mm / wl[:, None] + ph[:, None] + 0.25 * rng.normal(size=(n, 1))); turn = am * np.cos(6.283 * s_mm / wl[:, None] + ph[:, None])
     around = unit(pts * [1, 0, 1]); pts = pts + wave[..., None] * np.stack([-around[..., 2], 0 * around[..., 0], around[..., 0]], -1) + 0.55 * turn[..., None] * around
-    wild = rng.normal(size=(n, 3)); pts = pts + (np.where(stray, 7.0, 1.5)[:, None, None] * free ** 2) * wild[:, None] * np.sin(2.2 * u + rng.random((n, 1, 1)) * 2)
-    trim = 1 - np.where(rng.random(n) < 0.6, 0.30, 0.07) * rng.random(n) ** 1.3; at = np.clip(t[None] * trim[:, None] * (points - 1), 0, points - 1.001); j = at.astype(int); f = (at - j)[..., None]; i = np.arange(n)[:, None]
+    wild = rng.normal(size=(n, 3)); pts = pts + (np.where(stray, 7.0, (1.5 + 3.0 * loose) if FACE_D else 1.5)[:, None, None] * (free if FACE_D else free ** 2)) * wild[:, None] * np.sin(2.2 * u + rng.random((n, 1, 1)) * 2)
+    trim = 1 - np.where(rng.random(n) < 0.6, 0.30, 0.07) * rng.random(n) ** 1.3
+    if FACE_D: baby = (rng.random(n) < 0.55 * fringe) | ((g.M["scalp"][g.tree.query(R)[1]] < 0.38) & (fringe > 0.3)); trim = np.where(baby, 0.06 + 0.26 * rng.random(n) ** 1.4, trim)                  # and starts with short new hairs, not with a row of long ones
+    at = np.clip(t[None] * trim[:, None] * (points - 1), 0, points - 1.001); j = at.astype(int); f = (at - j)[..., None]; i = np.arange(n)[:, None]
     pts = pts[i, j] * (1 - f) + pts[i, j + 1] * f
     q = pts[:, 1:].reshape(-1, 3); hit = g.tree.query(q, workers=-1)[1]; near = np.linalg.norm(q - g.V[hit], axis=1) < 25; up = ((q - g.V[hit]) * g.N[hit]).sum(1); q = q + g.N[hit] * (np.clip(0.9 - up, 0, 12) * near)[:, None]
     pts[:, 1:] = q.reshape(n, points - 1, 3); pts[:, 0] = R - N * 0.4
@@ -243,14 +254,15 @@ def brow_hair(g, n, rng, points=7):
     out = smooth(x, 5, 18) if WOMAN else smooth(x, 9, 24)
     above = (P[:, 1] - between(x, BROW)) / 4
     d = np.column_stack([s * (0.36 + 0.74 * out), 0.86 - 0.81 * out - 0.45 * above - 0.35 * smooth(x, 32, 48), -0.25 * out])
-    d = unit(d + rng.normal(size=(n, 3)) * 0.14)
+    tail = smooth(x, 34, 50) if FACE_D else 0 * x
+    d = unit(d + rng.normal(size=(n, 3)) * (0.14 - 0.07 * tail)[:, None])
     d = unit(d - N * (d * N).sum(1, keepdims=True))
-    ln = ((5.2 if WOMAN else 7.4) * rng.normal(1, 0.16, n) * (0.88 + 0.12 * out) * (1 - 0.35 * smooth(x, 38, 52)))[:, None]
+    ln = ((5.2 if WOMAN else 7.4) * rng.normal(1, 0.16, n) * (0.88 + 0.12 * out) * (1 - 0.35 * smooth(x, 38, 52)) * (1 - 0.28 * tail))[:, None]
     pts = np.zeros((n, points, 3))
     for i in range(points):
         t = i / (points - 1)
         pts[:, i] = R - N * 0.3 + d * ln * t + N * (0.3 + 1.5 * np.sin(np.pi * t * 0.62)) - np.array([0, 1.0, 0]) * t * t * ln * 0.12
-    return pts, 0.024 if WOMAN else 0.036
+    return pts, (0.017 if FACE_D else 0.024) if WOMAN else 0.036
 
 
 def lash_hair(rng, points=8):
@@ -285,5 +297,5 @@ def stubble(g, n, rng, points=2):
 def grow(P, V, F, seed=1983, scalp=80000):
     rng = np.random.default_rng(seed)
     g = Ground(P, V, F, masks(P))
-    if WOMAN: return dict(scalp=long_hair(g, min(scalp, 55000), rng), brow=brow_hair(g, 2100, rng), lash=lash_hair(rng)), g
+    if WOMAN: return dict(scalp=long_hair(g, min(scalp, 55000), rng), brow=brow_hair(g, 4000 if FACE_D else 2100, rng), lash=lash_hair(rng)), g
     return dict(scalp=scalp_hair(g, scalp, rng), brow=brow_hair(g, 1500, rng), lash=lash_hair(rng), stubble=stubble(g, 15000, rng)), g

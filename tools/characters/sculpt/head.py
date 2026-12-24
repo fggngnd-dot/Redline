@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from person import FACE_B, FACE_C, WOMAN
+from person import FACE_B, FACE_C, FACE_D, WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, spline, surface
 
 EYE = np.array([31.7, 0.0, 76.0])     # eyeball centre
@@ -216,10 +216,16 @@ HER_C = [  # MARA_FACE=C, on top of B
 ]
 
 
+HER_D = [  # MARA_FACE=D, on top of C: at the mouth her jaw was 100 mm wide, three quarters of her cheekbones; it is 94 now, nearer the seven tenths usual in women
+    ((48, -65, 26), (28, 30, 48), (-3.2, 0.6, 0)), ((24, -92, 76), (13, 14, 20), (-1.6, 0.4, 0)),
+    ((0, -73, 96), (19, 4.5, 14), (0, 1.0, -0.6)), ((0, -56.5, 98), (18, 4, 14), (0, -0.4, -0.2)),        # slimmer lips, mostly the lower
+]
+
+
 def another(V):
     out = V.copy()
     if WOMAN:
-        for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C:
+        for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C + HER_D * FACE_D:
             for s in ((1,) if at[0] == 0 else (1, -1)):
                 q = (V - np.array(at) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1])
         if FACE_B:                                                              # the tip was as wide in front as at the wings: it now tapers

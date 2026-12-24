@@ -20,7 +20,7 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
-from person import FACE_C, WOMAN
+from person import FACE_C, FACE_D, WOMAN
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -177,7 +177,7 @@ def paint(P, R, N, pit, chart):
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
     c = mix(c, (0.013, 0.008, 0.006), (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
-    paint.part = groom.parted(H) * head if WOMAN else np.zeros(n); c = mix(c, (0.270, 0.156, 0.112), 0.34 * paint.part); paint.cover = paint.cover * (1 - 0.50 * paint.part)      # skin shows along her parting
+    paint.part = groom.parted(H) * head if WOMAN else np.zeros(n); c = mix(c, (0.270, 0.156, 0.112), (0.14 if FACE_D else 0.34) * paint.part); paint.cover = paint.cover * (1 - (0.15 if FACE_D else 0.50) * paint.part)      # skin shows along her parting
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark
     k = np.clip(((hole - at) @ (to - at)) / ((to - at) @ (to - at)), 0, 1)[:, None]; hole = (1 - smooth(np.linalg.norm(hole - at - k * (to - at), axis=1), T(2.3, 1.7), T(3.5, 2.7))) * head; paint.hole = hole
     beneath = smooth(-H[:, 1], 35.5, 38.5) * (1 - smooth(-H[:, 1], 43.0, 46.0)) * (1 - smooth(np.abs(H[:, 0]), 11, 15)) * smooth(H[:, 2], 92, 96) * head; hgt = hgt * (1 - 0.8 * beneath)         # under the nose the skin is smooth
