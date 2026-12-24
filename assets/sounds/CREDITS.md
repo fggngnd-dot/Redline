@@ -150,21 +150,23 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/diesel | [truck engine semi trailer idle deep close.flac](https://freesound.org/people/kyles/sounds/637916/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/diesel | [truck mack transport semi trailer idle at red light and pull away slow long diesel rev.flac](https://freesound.org/people/kyles/sounds/451935/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [20_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162512/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [21_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162515/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [21_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162518/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/inline4 | [21_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162521/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [Acceleration Sweep - 4062.wav](https://freesound.org/people/Chippy569/sounds/162499/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [17_ShortSweep_D6.wav](https://freesound.org/people/Chippy569/sounds/162501/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [17_MedSweep_D6.wav](https://freesound.org/people/Chippy569/sounds/162504/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline6 | [Toyota Altezza Lexus IS200 1G-FE from idle to accelerate to idle and turn off](https://freesound.org/people/qopsinonstudios/sounds/768641/) | qopsinonstudios | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v6 | [Sports Car Idling - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754777/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v6 | [Sports Car Accelerating/Speeding Up Fast - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754775/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v8 | [1953 Studebaker Idle up to 6000rpm](https://freesound.org/people/lonemonk/sounds/238847/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| engines/v8 | [DR0000_0011DynoRunUp1250HPChevV8engine.mp3](https://freesound.org/people/Ears68/sounds/177185/) | Ears68 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/v8 | [Chrysler Start and Idle (Exhaust perspective)](https://freesound.org/people/lonemonk/sounds/240671/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v10 | [Audi R8 Idling Reving Backfire.wav](https://freesound.org/people/Jonas_Jocys/sounds/457733/) | Jonas_Jocys | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v12 | [aston pull away.wav](https://freesound.org/people/tall.alex/sounds/73748/) | tall.alex | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | engines/v12 | [Aston fly by.wav](https://freesound.org/people/tall.alex/sounds/73747/) | tall.alex | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| engines/flat6 | [Porsche idle.aif](https://freesound.org/people/victormalloy/sounds/113216/) | victormalloy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/flat6 | [Porsche Exhaust.aif](https://freesound.org/people/victormalloy/sounds/113214/) | victormalloy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/bat_hit | [Bat Hit Against Wall.wav](https://freesound.org/people/Kane53126/sounds/257929/) | Kane53126 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/big_whoosh | [Stick-Swoosh Whoosh ](https://freesound.org/people/Hitrison/sounds/216675/) | Hitrison | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fight/knife | [Knife Stab.wav](https://freesound.org/people/Mixedupmoviestuff/sounds/179222/) | Mixedupmoviestuff | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

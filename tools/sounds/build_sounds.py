@@ -499,12 +499,13 @@ ENGINES = {
                   # the harmonic spacing at 1.2, 2, 3 and 4 s, and in the short D6 sweep, 2,200 to 7,000
                   # rpm, at 1, 1.5, 2 and 2.2 s). The two mics are EQ'd toward the idle's tone.
         'idle': (162515, 0.5, 7.5, 1000),
-        'match': 0.8,
+        'match': 1.0,
+        'match_limit': 14,
         'points': [
             ('track', 162499, 0.8, 4.2, 60, 15, 1), ('track', 162501, 0.4, 2.3, 150, 15, 1),
             ('track', 162504, 0.2, 6.4, 105, 30, 0),
             ('steady', 162509, 0.2, 4.6, 2500, 1), ('steady', 162512, 0.1, 1.5, 6500, 1),
-            ('steady', 162518, 0.2, 3.8, 2500, 0), ('steady', 162521, 0.1, 1.8, 6500, 0),
+            ('steady', 162518, 0.2, 3.8, 2500, 0),
         ]},
     'v8': {  # Chrysler V8 idle at the tailpipe (lonemonk, kept: it is the idle people liked); everything off
              # idle is one car, a 1953 Studebaker with an over-bored Chevrolet 350 and a bumpy cam revved slowly
@@ -534,22 +535,30 @@ ENGINES = {
                    ('track', 754775, 16.3, 22.0, 151, 20, 1), ('track', 754775, 58.2, 77.0, 104, 10.1, 0),
                    ],
     },
-    'flat6': {  # Porsche 911 idle (mharo, CC0)
-        'idle': (55727, 0.2, 2.8, 900), 'borrow': ('inline4', 1.5), 'points': [],
+    'flat6': {  # Porsche flat six (victormalloy, CC0, one car): its idle, and blipped hard again and again at
+                # the tailpipe, each blip up on the throttle and back down off it. Revs from its firing pulses
+                # (three a turn: rpm = Hz x 20).
+        'body': (5, -3, 1.4, 0.65),
+        'idle': (113216, 3.0, 14.0, 1180),
+        'match': 0.7,
+        'points': [('track', 113214, 0.4, 29.0, 60, 20, 'auto')],
     },
-    'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
-        'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
+    'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios). No licensed recording of a straight
+                  # six driving through its revs has been found yet, so off idle it plays the Honda V6's
+                  # grains as they are: a six fires three times a turn however its cylinders are laid out.
+        'idle': (768641, 4.5, 8.5, 700), 'borrow': ('v6', 1.0), 'points': [],
+        'denoise': {768641: (10.0, 11.4)},  # after the engine is switched off
+        'idle_match': (754775, 58.2, 77.0, 0.8),  # toward the Honda's coast, which ends at idle
     },
-    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light,
-                 # 1,200 to 1,900 rpm in its low gear (kyles, CC0). Firing frequencies measured: rpm = Hz x 20.
+    'diesel': {  # A big-rig six: Mack idling close (kyles, CC0); a Mack pulling away from a light through
+                 # its low gear and on into the next (kyles, CC0), EQ'd toward the idle's tone. Revs from its
+                 # firing pulses (three a turn: rpm = Hz x 20; it idles at 32-35 Hz). Its pulls serve off the
+                 # throttle too, played quieter.
         'body': (6, -3, 2.0, 0.8),
         'idle': (637916, 2.0, 12.0, 700),
+        'match': 0.7,
         'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
-            # The pull-away, cut every 0.2 s at the rpm its firing frequency gives (0.5 s FFT windows).
-            ('steady', 451935, t, t + 0.3, rpm, load)
-            for t, rpm in ((3.2, 1070), (3.4, 1140), (3.6, 1180), (3.8, 1240), (4.0, 1310), (4.2, 1360), (4.4, 1440),
-                           (4.6, 1490), (4.8, 1580), (5.0, 1670), (5.2, 1760), (5.4, 1900), (5.6, 1940))
-            for load in (1, 0)],
+            ('track', 451935, a, e, f0, 20, load) for a, e, f0 in ((3.1, 5.6, 55), (6.0, 9.5, 89)) for load in (1, 0)],
     },
     'v10': {  # Audi R8 V10 (Jonas_Jocys): idling, held at steady revs, and revved and let fall back to idle,
               # one car and one take throughout. Revs from its bank pulses (each bank of five fires 2.5
@@ -1023,8 +1032,15 @@ def build_engine(name, spec, cache):
     tone = None
     if spec['idle']:
         fs, a, b, rpm = spec['idle']
-        x = load(fs, cache)[int(a * SR):int(b * SR)]
-        x = highpass(x, 20.0)
+        x = highpass(load(fs, cache), 20.0)
+        if fs in spec.get('denoise', {}):  # hiss profile from a stretch of the same take with no engine
+            na, nb = spec['denoise'][fs]
+            x = denoise(x, x[int(na * SR):int(nb * SR)])
+        x = x[int(a * SR):int(b * SR)]
+        if spec.get('idle_match'):  # an idle EQ'd toward the take its revs borrow, so the two join
+            rfs, ra, rb, strength = spec['idle_match']
+            ref = highpass(load(rfs, cache), 20.0)[int(ra * SR):int(rb * SR)]
+            x = match_tone(x, envelope(ref), strength, 14)
         write(f'engines/{name}_idle', level(make_loop(x, 0.3), 'loop'))
         if spec.get('match'):  # the other takes are EQ'd toward the idle's tone
             tone = envelope(x)
