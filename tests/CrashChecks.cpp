@@ -712,6 +712,8 @@ int main()
                 const std::string name = cat[m].make + " " + cat[m].model;
                 if (only && name.find(only) == std::string::npos)
                     continue;
+                if (cat[m].slug == "reserved")
+                    continue; // a number held for a set still to land: nothing to crash
                 Car* car = wallCrash(site, int(m), 56.0f);
                 site.cars->finishCrashes();
                 if (!car->crash) {
