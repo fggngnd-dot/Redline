@@ -327,11 +327,12 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
-    for (PiecePart& p : out.parts)
+    for (PiecePart& p : out.parts) {
         if (const auto it = paths.find(p.name); it != paths.end() && it->second.size() >= 2)
             p.path = it->second;
         if (const auto it = tracks.find(p.name); it != tracks.end())
             p.track = it->second;
+    }
     for (PiecePart& p : out.parts)
         if (const auto it = stretches.find(p.name); it != stretches.end()) {
             int which = 0;
