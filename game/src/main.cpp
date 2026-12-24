@@ -2397,8 +2397,8 @@ int run(int argc, char** argv, bool timeTravel)
         std::vector<std::string> problems;
         int added = sandbox::furniture::addStock(
             furnitureStream.pieces(), opt.furnitureFolder.empty() ? redline::assetPath("furniture") : opt.furnitureFolder, problems);
-        // And the rest of the seating and bedroom pieces, for the generated rooms (interiors/HandBuilt.h).
-        added += sandbox::furniture::addStock(furnitureStream.pieces(), redline::assetPath("furniture-stock"), problems);
+        // And any seating and bedroom pieces the packs' own lists leave out, for the generated rooms (interiors/HandBuilt.h).
+        added += sandbox::furniture::addStock(furnitureStream.pieces(), redline::assetPath("furniture-stock"), problems, true);
         for (const std::string& p : problems)
             redline::log::warn("Furniture stock: " + p);
         if (added > 0)

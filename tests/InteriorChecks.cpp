@@ -1533,7 +1533,7 @@ int main()
         furniture::clearStock();
         std::vector<std::string> problems;
         int added = real ? furniture::addStock(catalogue, redline::assetPath("furniture"), problems) : 0;
-        added += furniture::addStockText(catalogue, lines, problems);
+        added += furniture::addStockText(catalogue, lines, problems, true);
         std::printf("  %s: %d pieces stocked, %zu colours, %d problems; %d of %d rules have no piece\n",
                     real ? "the packs" : "stand-ins", added, furniture::stock().size(), int(problems.size()),
                     interiors::handBuiltRulesMissing(), interiors::handBuiltRuleCount());

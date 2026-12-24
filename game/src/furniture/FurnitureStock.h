@@ -33,8 +33,9 @@ struct Stock {
 
 // Reads the list and adds its pieces to the furniture catalogue; returns how many (0: no list, nothing changes).
 // Lines it can't use are named in `problems`. Call once, before the world is built.
-int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::vector<std::string>& problems);
-int addStockText(const std::vector<Piece>& pieces, const std::string& text, std::vector<std::string>& problems);
+// `fillGaps`: a list that only adds what the lists before it left out (a piece already listed is passed over, not a problem).
+int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::vector<std::string>& problems, bool fillGaps = false);
+int addStockText(const std::vector<Piece>& pieces, const std::string& text, std::vector<std::string>& problems, bool fillGaps = false);
 void clearStock(); // tests
 
 const std::vector<Stock>& stock();

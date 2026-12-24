@@ -677,6 +677,17 @@ public:
                 }
             }
             corner(make(FurnitureId::LoungeChair));
+            if (width() * depth() > 24.0f) {
+                // A big room (a deep building's, a corner's): a sitting corner, a sofa and a low table.
+                for (int s : wallsFor(2.0f, false, bedSide)) {
+                    if (!wall(make(FurnitureId::Sofa), s, rng.range(0.3f, 0.7f)))
+                        continue;
+                    const Piece so = out.back();
+                    Piece table = make(FurnitureId::CoffeeTable);
+                    at(table, so.at + so.front() * (so.size.y * 0.5f + 0.45f + table.size.y * 0.5f), so.facing);
+                    break;
+                }
+            }
             return;
         }
         for (int s : wallsFor(1.0f, false, bedSide))

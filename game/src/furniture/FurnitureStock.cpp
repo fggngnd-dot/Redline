@@ -56,7 +56,7 @@ std::string spaced(std::string s)
 } // namespace
 
 // stock PIECE like=bed use=bed category=beds looks=345 size=W,H,D middle=X,Z kilos=K made=wood sit=H top=H
-int addStockText(const std::vector<Piece>& pieces, const std::string& text, std::vector<std::string>& problems)
+int addStockText(const std::vector<Piece>& pieces, const std::string& text, std::vector<std::string>& problems, bool fillGaps)
 {
     if (pieces.empty())
         return 0; // no hand-built furniture installed (a build without the packs): nothing to say about every line
@@ -118,7 +118,8 @@ int addStockText(const std::vector<Piece>& pieces, const std::string& text, std:
             continue;
         }
         if (std::any_of(g_stock.begin(), g_stock.end(), [&](const Stock& o) { return o.piece == s.piece; })) {
-            problems.push_back("listed twice: " + id);
+            if (!fillGaps)
+                problems.push_back("listed twice: " + id);
             continue;
         }
         const Piece& p = pieces[size_t(s.piece)];
@@ -139,7 +140,7 @@ int addStockText(const std::vector<Piece>& pieces, const std::string& text, std:
     return added;
 }
 
-int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::vector<std::string>& problems)
+int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::vector<std::string>& problems, bool fillGaps)
 {
     std::vector<std::filesystem::path> lists;
     std::error_code none;
@@ -152,7 +153,7 @@ int addStock(const std::vector<Piece>& pieces, const std::string& folder, std::v
         std::ifstream f(path);
         std::stringstream s;
         s << f.rdbuf();
-        added += addStockText(pieces, s.str(), problems);
+        added += addStockText(pieces, s.str(), problems, fillGaps);
     }
     return added;
 }

@@ -49,9 +49,9 @@ void PieceUse::update(InteriorSystem& sys, const std::vector<furniture::Piece>& 
     const auto& bases = sys.furnitureBasis();
     glm::vec3 look{in.viewDir.x, 0.0f, in.viewDir.z};
     look = glm::length(look) > 1e-3f ? glm::normalize(look) : glm::vec3(0.0f, 0.0f, -1.0f);
-    int best = -1;
-    float bestAway = 1.3f;
-    furniture::Placed bestAt;
+    // The pieces he's at and looking towards, nearest first: the first whose door or drawer he's looking at.
+    struct Near { float away; int i; furniture::Placed at; };
+    std::vector<Near> around;
     for (size_t i = 0; i < furniture.size(); ++i) {
         // Near the player (he may be about to look at it, or left it open), or someone at home is at it.
         auto within = [&](const glm::vec3& p, float r) {
@@ -149,22 +149,30 @@ void PieceUse::update(InteriorSystem& sys, const std::vector<furniture::Piece>& 
         const float away = glm::length(glm::vec2(local.x - closest.x, local.z - closest.z));
         const glm::vec3 to = at.position + bases[i] * ((lo + hi) * 0.5f) - in.feet;
         const glm::vec3 flat{to.x, 0.0f, to.z};
-        if (away < bestAway && (glm::length(flat) < 0.1f || glm::dot(glm::normalize(flat), look) > 0.3f)) {
-            bestAway = away;
-            best = int(i);
-            bestAt = at;
+        if (away < 1.3f && (glm::length(flat) < 0.1f || glm::dot(glm::normalize(flat), look) > 0.3f))
+            around.push_back({away, int(i), at});
+    }
+    std::sort(around.begin(), around.end(), [](const Near& a, const Near& b) { return a.away < b.away; });
+    const glm::vec3 eye = glm::distance(in.viewPos, in.feet) < 8.0f ? in.viewPos : in.feet + glm::vec3(0.0f, 1.6f, 0.0f);
+    int best = -1, part = -1;
+    furniture::Placed bestAt;
+    for (const Near& n : around) {
+        if (n.away > around.front().away + 0.6f)
+            break; // (not one a step further off behind the one he's at)
+        const furniture::Piece& piece = pieces[size_t(n.at.piece)];
+        const glm::mat3 back = glm::transpose(bases[size_t(n.i)]);
+        part = piece.partAt(back * (eye - n.at.position), back * in.viewDir, *sys.pieceOpen(size_t(n.i), piece.rest), piece.seats.empty());
+        if (part >= 0) {
+            best = n.i;
+            bestAt = n.at;
+            break;
         }
     }
     if (best < 0)
         return;
     const furniture::Piece& piece = pieces[size_t(bestAt.piece)];
-    const glm::mat3 back = glm::transpose(bases[size_t(best)]);
-    const glm::vec3 eye = glm::distance(in.viewPos, in.feet) < 8.0f ? in.viewPos : in.feet + glm::vec3(0.0f, 1.6f, 0.0f);
     const uint64_t key = sys.furnitureKey(size_t(best));
     const std::vector<float>& open = *sys.pieceOpen(size_t(best), piece.rest);
-    const int part = piece.partAt(back * (eye - bestAt.position), back * in.viewDir, open, piece.seats.empty());
-    if (part < 0)
-        return;
     State& st = m_states[key];
     if (st.open.size() != piece.moving.size()) {
         st.open = open;
