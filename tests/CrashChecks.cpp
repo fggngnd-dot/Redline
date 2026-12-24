@@ -729,7 +729,8 @@ int main()
         // irregularly like a trim piece going over a door or a hinge".)
         {
             Site site(game);
-            size_t checked = 0, splitBits = 0, made = 0, moved = 0;
+            size_t checked = 0, splitBits = 0, made = 0, moved = 0, cutTris = 0;
+            double cutMs = 0.0;
             std::string worst;
             for (size_t m = 0; m < cat.size(); ++m) {
                 const CarStructure& st = site.cars->crashes().structure(int(m));
@@ -738,7 +739,10 @@ int main()
                     continue;
                 ++checked;
                 PieceStats stats;
+                const auto t0 = std::chrono::steady_clock::now();
                 const std::vector<int> piece = pieceOfTriangles(st, game[m].shape, body, false, &stats);
+                cutMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                cutTris += piece.size();
                 made += stats.bitsMadeWhole;
                 moved += stats.trianglesMoved;
                 // The bits, found again here: corners shared by position (to the half millimetre).
@@ -778,7 +782,8 @@ int main()
                 if (here)
                     worst += "\n    " + cat[m].make + " " + cat[m].model + ": " + std::to_string(here) + " small bits split";
             }
-            std::printf("    %zu bits of trim, hinges and fittings now go whole with one piece (%zu triangles moved)\n", made, moved);
+            std::printf("    %zu bits of trim, hinges and fittings now go whole with one piece (%zu triangles moved); cutting %zu triangles took %.0f ms\n",
+                        made, moved, cutTris, cutMs);
             check(checked > 0 && splitBits == 0,
                   "no small bit of a car (trim, hinge, handle, mirror) is split between a panel and the body (" + std::to_string(checked) + " models)" + worst,
                   double(splitBits));

@@ -183,77 +183,102 @@ std::vector<int> pieceOfTriangles(const CarStructure& st, const CarShape& shape,
         return pieceOf;
 
     // The separate bits of mesh: triangles that share a corner (by position: the mesh splits its vertices
-    // at hard edges, which would cut a trim strip into its faces).
-    std::unordered_map<uint64_t, uint32_t> weld;
-    weld.reserve(src.vertices.size());
-    std::vector<uint32_t> spot(src.vertices.size());
-    for (size_t v = 0; v < src.vertices.size(); ++v) {
+    // at hard edges, which would cut a trim strip into its faces). Kept cheap (a flat hash, then arrays): it
+    // runs for every model at start-up, on one thread beside the game.
+    const size_t nv = src.vertices.size();
+    size_t cap = 16;
+    while (cap < nv * 2)
+        cap <<= 1;
+    std::vector<uint64_t> slotKey(cap, ~0ull);
+    std::vector<uint32_t> slotSpot(cap);
+    std::vector<uint32_t> spot(nv);
+    uint32_t spots = 0;
+    for (size_t v = 0; v < nv; ++v) {
         const glm::vec3 q = glm::round(src.vertices[v].position * 2000.0f); // 0.5 mm
         const uint64_t k = (uint64_t(uint32_t(int32_t(q.x)) & 0x1fffffu) << 42) | (uint64_t(uint32_t(int32_t(q.y)) & 0x1fffffu) << 21) |
                            uint64_t(uint32_t(int32_t(q.z)) & 0x1fffffu);
-        spot[v] = weld.try_emplace(k, uint32_t(weld.size())).first->second;
+        size_t h = size_t((k * 0x9E3779B97F4A7C15ull) >> 20) & (cap - 1);
+        while (slotKey[h] != ~0ull && slotKey[h] != k)
+            h = (h + 1) & (cap - 1);
+        if (slotKey[h] == ~0ull) {
+            slotKey[h] = k;
+            slotSpot[h] = spots++;
+        }
+        spot[v] = slotSpot[h];
     }
     Islands is;
-    is.parent.resize(weld.size());
-    for (uint32_t i = 0; i < is.parent.size(); ++i)
+    is.parent.resize(spots);
+    for (uint32_t i = 0; i < spots; ++i)
         is.parent[i] = i;
     for (size_t i = 0; i + 2 < src.indices.size(); i += 3) {
         is.join(spot[src.indices[i]], spot[src.indices[i + 1]]);
         is.join(spot[src.indices[i]], spot[src.indices[i + 2]]);
     }
-    struct Bit {
-        glm::vec3 lo{1e9f}, hi{-1e9f};
-        std::vector<float> share; // area per piece (0 = the shell)
-        float total = 0.0f;
-        int first = -2;           // the piece of its first triangle
-        bool mixed = false;       // it has triangles in more than one piece
-    };
-    std::unordered_map<uint32_t, Bit> bits;
-    const size_t pieces = st.parts.size() + 1;
+    // Which bits are cut between pieces.
     std::vector<uint32_t> bitOf(triangles);
+    std::vector<int> firstPiece(spots, -2);
+    std::vector<int> slot(spots, -1); // a mixed bit's place in `mixed`
     for (size_t t = 0; t < triangles; ++t) {
-        const uint32_t root = is.find(spot[src.indices[t * 3]]);
-        bitOf[t] = root;
-        Bit& bit = bits[root];
-        if (bit.share.empty())
-            bit.share.assign(pieces, 0.0f);
+        const uint32_t r = is.find(spot[src.indices[t * 3]]);
+        bitOf[t] = r;
+        if (firstPiece[r] == -2)
+            firstPiece[r] = pieceOf[t];
+        else if (firstPiece[r] != pieceOf[t])
+            slot[r] = 0;
+    }
+    const size_t pieces = st.parts.size() + 1;
+    struct Mixed {
+        glm::vec3 lo{1e9f}, hi{-1e9f};
+        float total = 0.0f;
+    };
+    std::vector<Mixed> mixed;
+    std::vector<float> share; // pieces per mixed bit
+    for (uint32_t r = 0; r < spots; ++r)
+        if (slot[r] == 0) {
+            slot[r] = int(mixed.size());
+            mixed.emplace_back();
+        }
+    if (mixed.empty())
+        return pieceOf;
+    share.assign(mixed.size() * pieces, 0.0f);
+    for (size_t t = 0; t < triangles; ++t) {
+        const int m = slot[bitOf[t]];
+        if (m < 0)
+            continue;
+        Mixed& bit = mixed[size_t(m)];
         for (int k = 0; k < 3; ++k) {
             const glm::vec3 p = src.vertices[src.indices[t * 3 + size_t(k)]].position + src.origin;
             bit.lo = glm::min(bit.lo, p);
             bit.hi = glm::max(bit.hi, p);
         }
-        const float w = area[t] + 1e-9f;
-        bit.share[size_t(pieceOf[t] + 1)] += w;
-        bit.total += w;
-        if (bit.first == -2)
-            bit.first = pieceOf[t];
-        bit.mixed |= bit.first != pieceOf[t];
+        share[size_t(m) * pieces + size_t(pieceOf[t] + 1)] += area[t] + 1e-9f;
+        bit.total += area[t] + 1e-9f;
     }
-    constexpr float kSmall = 0.6f;  // m across: trim, hinges, handles, mirrors, badges, lamps
-    constexpr float kMost = 0.6f;   // a big bit goes whole to a part holding this much of it, inside its zone
-    std::unordered_map<uint32_t, int> wholeTo;
-    for (auto& [root, bit] : bits) {
+    constexpr float kSmall = 0.6f; // m across: trim, hinges, handles, mirrors, badges, lamps
+    constexpr float kMost = 0.6f;  // a big bit goes whole to a part holding this much of it, inside its zone
+    std::vector<int> wholeTo(mixed.size(), -2);
+    for (size_t m = 0; m < mixed.size(); ++m) {
+        const float* sh = &share[m * pieces];
         size_t best = 0;
         for (size_t p = 1; p < pieces; ++p)
-            if (bit.share[p] > bit.share[best])
+            if (sh[p] > sh[best])
                 best = p;
-        if (!bit.mixed)
-            continue;
-        const bool small = glm::length(bit.hi - bit.lo) < kSmall;
-        if (small)
-            wholeTo[root] = int(best) - 1;
-        else if (best > 0 && bit.share[best] >= kMost * bit.total && insideZone(st.parts[best - 1], bit.lo, bit.hi))
-            wholeTo[root] = int(best) - 1;
+        const Mixed& bit = mixed[m];
+        if (glm::length(bit.hi - bit.lo) < kSmall ||
+            (best > 0 && sh[best] >= kMost * bit.total && insideZone(st.parts[best - 1], bit.lo, bit.hi))) {
+            wholeTo[m] = int(best) - 1;
+            if (stats)
+                ++stats->bitsMadeWhole;
+        }
     }
-    if (stats)
-        stats->bitsMadeWhole += wholeTo.size();
-    if (!wholeTo.empty())
-        for (size_t t = 0; t < triangles; ++t)
-            if (const auto it = wholeTo.find(bitOf[t]); it != wholeTo.end() && pieceOf[t] != it->second) {
-                pieceOf[t] = it->second;
-                if (stats)
-                    ++stats->trianglesMoved;
-            }
+    for (size_t t = 0; t < triangles; ++t) {
+        const int m = slot[bitOf[t]];
+        if (m >= 0 && wholeTo[size_t(m)] != -2 && pieceOf[t] != wholeTo[size_t(m)]) {
+            pieceOf[t] = wholeTo[size_t(m)];
+            if (stats)
+                ++stats->trianglesMoved;
+        }
+    }
     return pieceOf;
 }
 
