@@ -87,6 +87,9 @@ float elevation(const Surface& s, glm::vec2 xz, float exposure, float ahead = 0.
 glm::vec3 orbitalVelocity(const Surface& s, glm::vec2 xz, float exposure, float ahead = 0.0f);
 // The significant height the surface holds now, on fully exposed water.
 float surfaceHs(const Surface& s);
+// How many wave sums (one pass over every wave) this thread has run so far: the
+// real cost of reading the sea, which checks can count without timing a busy CPU.
+std::uint64_t waveSums();
 
 // The living sea: slots that grow, fade and are reborn as the wind changes.
 class WaveSlots {

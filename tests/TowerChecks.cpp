@@ -154,6 +154,14 @@ int main()
     Simulation sim(world);
     TowerSystem tower(w, sim.physics(), &L);
     sim.beforePhysicsStep = [&tower](float s) { tower.step(s); };
+    // Indoors (no snow falls, no prints in it): the Skydeck and the lobby are, the plaza is not.
+    sim.indoorsAt = [&tower](const glm::vec3& p) { return tower.inRoom(p); };
+    {
+        const glm::vec3 deckFloor{L.frame.centre.x, deck + 0.05f, L.frame.centre.y};
+        check(tower.inRoom(deckFloor), "indoors: standing on the Skydeck's floor", 1);
+        check(!tower.inRoom({L.frame.centre.x + 200.0f, 0.1f, L.frame.centre.y}), "not indoors: the street", 0);
+        check(sim.coveredAt(deckFloor), "no snow to print on the Skydeck's floor", 1);
+    }
     const int sky = tower.shaftOf(0, 0);
     check(sky >= 0, "the Skydeck express has its car", sky);
     tower.placeCarAt(sky, 0);

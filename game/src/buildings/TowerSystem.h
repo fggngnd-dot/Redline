@@ -78,6 +78,8 @@ public:
 
     // Rooms with their lights on near a point (nearest first), for the renderer.
     // `colours` (if given) gets each room's own light, in step with `out`.
+    // Is p inside one of the layout's rooms (a floor you can walk)?
+    bool inRoom(const glm::vec3& p) const;
     void litRooms(const glm::vec3& near, float reach, std::vector<redline::Bounds>& out, std::vector<glm::vec3>* colours = nullptr) const;
 
     // The layout's visitors: in their places while the player is within ~70 m, gone past ~110 m.

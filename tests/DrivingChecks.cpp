@@ -623,6 +623,89 @@ int main()
         check(fast.second > 0 && fast.first > 90.0f, "sliding sideways into a kerb at 55 km/h trips it into a roll (worst roll, degrees)",
               fast.first);
     }
+    // Head on into a kerb at speed (vvslov's playtest, 12-24: a Valdoro Kestrel Terra at 180 km/h met
+    // the 18 cm kerb where a street ends and flew 8 m up into Sentinel Tower). The floor's edge and
+    // the tyres on the kerb's corner made a ski jump of it. Now it's a hard jolt: the car mounts the
+    // kerb on its springs and loses some speed, and fast enough the tyre pinches or bursts.
+    {
+        struct Kerbed {
+            PhysicsWorld world;
+            Kerbed(float height)
+            {
+                JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(400, 1, 400));
+                world.addStatic(floor.GetPtr(), {0, -1, 0});
+                JPH::RefConst<JPH::Shape> kerb = new JPH::BoxShape(JPH::Vec3(40, height * 0.5f, 60)); // a sidewalk, its face at z = 100
+                world.addStatic(kerb.GetPtr(), {0, height * 0.5f, 160});
+            }
+        };
+        struct Hit {
+            float hop = 0.0f, rise = 0.0f, tilt = 0.0f, after = 0.0f;
+            bool struck = false;
+        };
+        auto intoKerb = [&](const VehicleSettings& s, float kmh, float height, float angleDeg) {
+            Kerbed k(height);
+            const float yaw = glm::radians(angleDeg);
+            const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
+            Vehicle car(k.world, s, glm::vec3(0.0f, 0.05f, 100.0f) - fwd * 40.0f, glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+            for (int i = 0; i < 40; ++i) {
+                car.park();
+                k.world.step(kStep);
+                car.afterPhysics();
+            }
+            k.world.bodies().SetLinearVelocity(car.body(), toJolt(fwd * (kmh / 3.6f)));
+            car.rollWheelsAt(kmh / 3.6f);
+            car.gearFor(kmh / 3.6f);
+            Hit h;
+            for (int i = 0; i < 60 * 3; ++i) {
+                car.drive(DriverInput{}, kStep);
+                k.world.step(kStep);
+                car.afterPhysics();
+                const VehicleState& st = car.state();
+                for (const TyreEvent& e : car.takeTyreEvents())
+                    h.struck = h.struck || e.kind == TyreEventKind::KerbTrip;
+                if (st.position.z > 100.0f) {
+                    h.hop = std::max(h.hop, st.position.y - height);
+                    h.rise = std::max(h.rise, st.velocity.y);
+                    h.tilt = std::max(h.tilt, rollOf(car));
+                }
+            }
+            h.after = glm::length(car.state().velocity) * 3.6f;
+            return h;
+        };
+        const char* const cars[] = {"Hoshida Serene", "Albrecht 920 Kestrel", "Varenna Fulmine", "Garland G-1500", "Garland Haulmate Ambulance",
+                                    "Valdoro Kestrel Terra"};
+        float worstHop = 0.0f, worstRise = 0.0f, worstTilt = 0.0f, slowest = 1e9f;
+        int struck = 0, tried = 0;
+        for (const char* name : cars) {
+            const int mi = sandbox::findCarModel(name);
+            if (mi < 0)
+                continue;
+            const sandbox::CarModelData m = sandbox::buildCarModel(sandbox::carCatalogue()[size_t(mi)]);
+            for (float angle : {0.0f, 30.0f}) {
+                const Hit h = intoKerb(m.physics, 180.0f, 0.18f, angle);
+                std::printf("    %s at 180 km/h, %.0f degrees off square: hop %.2f m, up %.1f m/s, tilt %.0f, %.0f km/h after\n", name,
+                            double(angle), double(h.hop), double(h.rise), double(h.tilt), double(h.after));
+                worstHop = std::max(worstHop, h.hop);
+                worstRise = std::max(worstRise, h.rise);
+                worstTilt = std::max(worstTilt, h.tilt);
+                slowest = std::min(slowest, h.after);
+                struck += h.struck ? 1 : 0;
+                ++tried;
+            }
+        }
+        check(tried >= 10, "kerb strike: cars tried (an everyday car, low sports cars, a pickup, a van, a new-line car)", tried);
+        check(worstHop < 0.5f, "an 18 cm kerb hit head on at 180 km/h is a jolt or a small hop, not a launch (worst hop over it, m)", worstHop);
+        check(worstRise < 3.0f, "... the kerb throws no car up faster than 3 m/s (worst, m/s)", worstRise);
+        check(worstTilt < 30.0f, "... every car stays on its wheels (worst tilt, degrees)", worstTilt);
+        check(slowest > 90.0f && slowest < 175.0f, "... and loses speed to the hit without stopping dead (slowest after, km/h)", slowest);
+        check(struck == tried, "... and every tyre that hit the corner felt it (kerb strikes)", struck);
+        const int serene = sandbox::findCarModel("Hoshida Serene");
+        if (serene >= 0) {
+            const sandbox::CarModelData m = sandbox::buildCarModel(sandbox::carCatalogue()[size_t(serene)]);
+            const Hit slow = intoKerb(m.physics, 15.0f, 0.18f, 0.0f);
+            check(slow.hop < 0.1f && slow.tilt < 12.0f, "mounting the same kerb at 15 km/h is just a bump up onto it (hop, m)", slow.hop);
+        }
+    }
     {
         // Untripped: a hard turn on flat road at speed slides; it doesn't roll.
         Run r(sedan.physics);

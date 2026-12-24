@@ -342,22 +342,53 @@ void TowerSystem::updateVisitors(Simulation& sim)
     }
 }
 
+bool TowerSystem::inRoom(const glm::vec3& p) const
+{
+    if (!present())
+        return false;
+    for (const Shaft& s : m_shafts) { // riding a lift car
+        const glm::vec3 r = p - cabFloor(s);
+        if (std::abs(r.x) < m_layout->cabWidth * 0.5f && std::abs(r.z) < m_layout->cabDepth * 0.5f && r.y > -0.3f &&
+            r.y < m_layout->cabHeight)
+            return true;
+    }
+    for (const TowerRoom& r : m_layout->rooms) // (a little below the floor too: feet stand on it)
+        if (p.x >= r.box.min.x && p.x <= r.box.max.x && p.z >= r.box.min.z && p.z <= r.box.max.z && p.y >= r.box.min.y - 0.3f &&
+            p.y <= r.box.max.y)
+            return true;
+    return false;
+}
+
 void TowerSystem::litRooms(const glm::vec3& near, float reach, std::vector<redline::Bounds>& out, std::vector<glm::vec3>* colours) const
 {
     if (!present())
         return;
-    std::vector<std::pair<float, const TowerRoom*>> list;
-    for (const TowerRoom& r : m_layout->rooms) {
+    // The lift cars first: a car between floors is in no room, and without one it was lit as
+    // if out in the sun, the sun's shadow map (far too coarse for a closed shaft) drawing big
+    // squares of light that crawled over its floor and walls on the way up.
+    const TowerLayout& L = *m_layout;
+    std::vector<std::pair<float, TowerRoom>> list;
+    for (const Shaft& s : m_shafts) {
+        TowerRoom car;
+        const glm::vec3 f = cabFloor(s);
+        car.box.include(f - glm::vec3(L.cabWidth * 0.5f + 0.1f, 0.15f, L.cabDepth * 0.5f + 0.1f));
+        car.box.include(f + glm::vec3(L.cabWidth * 0.5f + 0.1f, L.cabHeight + 0.1f, L.cabDepth * 0.5f + 0.1f));
+        car.light = {0.95f, 0.86f, 0.72f};
+        const float d = glm::length(glm::clamp(near, car.box.min, car.box.max) - near);
+        if (d < std::min(reach, 25.0f))
+            list.push_back({d - 1000.0f, car}); // ahead of the floors it passes
+    }
+    for (const TowerRoom& r : L.rooms) {
         const glm::vec3 c = glm::clamp(near, r.box.min, r.box.max);
         const float d = glm::length(c - near);
         if (d < reach)
-            list.push_back({d, &r});
+            list.push_back({d, r});
     }
     std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& e : list) {
-        out.push_back(e.second->box);
+        out.push_back(e.second.box);
         if (colours)
-            colours->push_back(e.second->light);
+            colours->push_back(e.second.light);
     }
 }
 

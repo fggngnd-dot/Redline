@@ -243,19 +243,49 @@ TowerLayout makeLayout(const World& world)
         sp.centre = F.centre + glm::vec2(s.x, s.z + s.side * 0.13f);
         L.shafts.push_back(sp);
     }
-    // Rooms (lit).
-    for (const FloorPlan& p : plans())
-        for (const glm::ivec2& t : p.tubes) {
+    // Rooms (lit): each floor's tubes in as few boxes as cover them (runs along a row, rows
+    // with the same run joined). One box per tube was 9 to a floor, and the renderer takes only
+    // the nearest few: walking about, rooms dropped out and came back, and the columns and
+    // floors at their edges flicked between room light and the sun's.
+    for (const FloorPlan& p : plans()) {
+        std::vector<glm::ivec3> runs; // (r0, q0, q1), then r1 in a second list
+        std::vector<int> rowEnd;
+        for (int r = 0; r < 3; ++r) {
+            std::vector<int> qs;
+            for (const glm::ivec2& t : p.tubes)
+                if (t.x == r)
+                    qs.push_back(t.y);
+            std::sort(qs.begin(), qs.end());
+            for (size_t i = 0; i < qs.size();) {
+                size_t j = i;
+                while (j + 1 < qs.size() && qs[j + 1] == qs[j] + 1)
+                    ++j;
+                bool joined = false;
+                for (size_t k = 0; k < runs.size(); ++k)
+                    if (rowEnd[k] == r - 1 && runs[k].y == qs[i] && runs[k].z == qs[j]) {
+                        rowEnd[k] = r;
+                        joined = true;
+                        break;
+                    }
+                if (!joined) {
+                    runs.push_back({r, qs[i], qs[j]});
+                    rowEnd.push_back(r);
+                }
+                i = j + 1;
+            }
+        }
+        for (size_t k = 0; k < runs.size(); ++k) {
             TowerRoom room;
-            const glm::vec2 lo = tubeMin(t.x, t.y);
+            const glm::vec2 lo = tubeMin(runs[k].x, runs[k].y), hi = tubeMin(rowEnd[k], runs[k].z) + glm::vec2(kTube);
             room.box.include(F.local(lo.x, slabY(p.floor), lo.y));
-            room.box.include(F.local(lo.x + kTube, slabY(p.floor) + p.ceil, lo.y + kTube));
+            room.box.include(F.local(hi.x, slabY(p.floor) + p.ceil, hi.y));
             room.daylit = p.windows;
             room.name = towerFloorName(p.floor);
             if (p.floor == 103)
                 room.light = {0.34f, 0.34f, 0.37f}; // dim: its windows, spots, screens and cove light light it
             L.rooms.push_back(room);
         }
+    }
     // The Ledge.
     for (float zc : kLedgeZ) {
         LedgeBox b;
