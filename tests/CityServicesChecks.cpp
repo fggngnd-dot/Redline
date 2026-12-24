@@ -1583,15 +1583,44 @@ int main()
         const Crew* crew = crewOf(city, CrewKind::SnowPlow);
         const uint32_t crewId = crew ? crew->id : 0;
         const Face face = crew ? crew->face : Face{};
-        float bladeDown = 0.0f, spread = 0.0f, speed = 0.0f;
+        float bladeDown = 0.0f, spread = 0.0f, speed = 0.0f, traceAt = 0.0f, simTime = 0.0f;
+        std::string trace; // what held it back, printed if it never got up to plowing speed
         const float took = run(sim, 300.0f, [&] {
+            simTime += 1.0f / 60.0f;
             const Crew* c = crewById(city, crewId);
             if (c && c->phase == Crew::Phase::Working) {
                 bladeDown = std::max(bladeDown, c->blade);
                 spread = std::max(spread, c->spread);
-                if (c->phaseTime > 6.0f)
-                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                if (const TrafficAgent* a = sim.traffic().findAgent(c->agent)) {
+                    if (c->phaseTime > 6.0f)
                         speed = std::max(speed, a->speed);
+                    if (simTime >= traceAt) {
+                        traceAt = simTime + 2.0f;
+                        const glm::vec2 p{a->position.x, a->position.z}, f{std::sin(a->yaw), std::cos(a->yaw)};
+                        char line[320];
+                        std::snprintf(line, sizeof line, "    %.0f s working %.1f s: %.2f m/s, cap %.1f, squeeze %.1f, %s, blocked %.1f s",
+                                      double(simTime), double(c->phaseTime), double(a->speed), double(a->orders.speedCap),
+                                      double(a->squeeze), a->car ? "physics" : "ghost", double(a->blockedTime));
+                        trace += line;
+                        float nearest = 1e9f;
+                        int nearestModel = -1;
+                        for (const auto& o : sim.traffic().agents()) {
+                            const glm::vec2 r = glm::vec2(o->position.x, o->position.z) - p;
+                            if (o.get() != a && glm::dot(r, f) > 0.0f && glm::dot(r, f) < nearest &&
+                                std::abs(r.x * f.y - r.y * f.x) < 2.5f) {
+                                nearest = glm::dot(r, f);
+                                nearestModel = o->model;
+                            }
+                        }
+                        if (nearestModel >= 0)
+                            std::snprintf(line, sizeof line, "; car ahead %.1f m (%s)", double(nearest),
+                                          carCatalogue()[size_t(nearestModel)].model.c_str());
+                        else
+                            std::snprintf(line, sizeof line, "; nothing ahead");
+                        trace += line;
+                        trace += "\n";
+                    }
+                }
             }
             // Done with its first face (a second truck may finish one of its own first).
             const FaceWinter* fw = city.faceWinter(face);
@@ -1602,6 +1631,8 @@ int main()
         check(bladeDown > 0.9f, "the blade came down on the snow", bladeDown);
         check(spread > 0.9f, "the spinner threw salt", spread);
         check(speed > 4.0f && speed < 9.5f, "it worked the lane at plowing speed (10-20 mph)", speed);
+        if (!(speed > 4.0f && speed < 9.5f))
+            std::printf("%s", trace.c_str());
         int plowed = 0, salt = 0;
         for (const weather::TrackMark& m : sim.snowTracks().marks()) {
             plowed += m.kind == weather::TrackKind::Plowed;
