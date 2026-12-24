@@ -2909,7 +2909,8 @@ void registerPlaceSurfaces(redline::TextureLibrary& lib)
     e.kitchenWood = add("kitchen_wood", 1.2f, {0.62f, 0.5f, 0.36f}, 0.5f);
     e.granite = add("granite_tile", 1.2f, {0.35f, 0.35f, 0.36f}, 0.3f);
     e.marble = add("marble_01", 2.4f, {0.85f, 0.84f, 0.8f}, 0.2f);
-    e.bathTile = add("large_grey_tiles", 1.2f, {0.8f, 0.8f, 0.8f}, 0.3f);
+    e.bathTile = add("large_grey_tiles", 0.7f, // smaller: bathroom-sized tiles, not flagstones
+                      {0.8f, 0.8f, 0.8f}, 0.3f);
     e.beigeWall = add("beige_wall_001", 2.5f, {0.8f, 0.74f, 0.64f}, 0.85f);
     e.panelWood = add("dark_paneled_wood", 2.0f, {0.3f, 0.2f, 0.13f}, 0.5f);
     e.garageFloor = add("concrete_floor_painted", 3.0f, {0.55f, 0.55f, 0.55f}, 0.6f);
