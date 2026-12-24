@@ -44,10 +44,10 @@ walking through with trays and coffee, people at the rails). The oak is `Surface
 places). Upstairs: offices and co-working, and a 2,800 m2 prairie roof garden with oaks, gravel paths
 and benches. The Wacker Drive entrance is open across the west tube's whole face, five bays between
 the tube's black columns, under a black spandrel with the tower's name, up two broad granite steps.
-Inside, a cross beam spans all five bays with a row of windows over it; three flights whose risers
+Inside, a cross beam spans all five bays with a row of windows over it; three flights of dark granite treads whose risers
 glow as even panels climb the middle bays between glass balustrades with brass-capped rails (the
-outer flights split by a centre rail) to a travertine wall under Shy Town's own sculpture, a cloud of
-some 3,200 hanging discs shading from graphite to white; the outer bays have planters on the
+outer flights split by a centre rail) to a travertine wall (its outer bays dark grey panels in black frames with a lit slot at the head) under Shy Town's own sculpture, a cloud of
+some 6,000 hanging discs (about 13 m by 5 m, 2 m deep) shading from graphite to white; the outer bays have planters on the
 gallery's edge and slim, pale sea-green wayfinding totems. Street lights wash the steel at night.
 The Franklin Street entrance in the east tube is the tenants' everyday way in: stone piers and an
 air-curtain header at the doors, a travertine security desk with its screens, a line of ten speed
@@ -86,11 +86,15 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   before old brick; a full-size street to pose on (a greystone and two brick three-flats with their
   stoops, a street lamp, a ballpark's ivy wall and scoreboard); and a playground of soft blocks on
   the street grid. Floor 103 has a sequin wall of loose gold and silver discs facing the express
-  lifts. Visitors stand about taking pictures while you
+  lifts. The museum floor is polished concrete (`Surfaces::polished`) with saw cuts every 4.5 m,
+  the exhibits' light and the track lights' pools baked into its vertices, paler down the
+  visitors' route and darker along the walls. Visitors stand about taking pictures while you
   are near (`TowerLayout::visitors`, spawned by `TowerSystem::updateVisitors`).
 - Every picture in the museum is a frame the game drew of Shy Town
   (`tools/sentinel/make_museum_prints.py` renders and cuts them into `assets/textures/sentinel/`),
-  never a photo or a generated image. They are textures on `Material::Sign` (backlit film).
+  never a photo or a generated image. The Wacker lounge's 6 m print is its own sheet
+  (`lounge.jpg`: two frames from 190 m east of the tower, one per row; `make_museum_prints.py BIN lounge`
+  remakes only it). They are textures on `Material::Sign` (backlit film).
 
 ## Lifts and the Skydeck
 

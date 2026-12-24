@@ -232,8 +232,8 @@ void stairRun(const Ctx& c, const Run& r)
     } else if (r.kind == Run::Timber) {
         step = kOak;
         tex = -1;
-    } else if (r.kind == Run::Lit) { // smooth pale stone, honed
-        step = glm::vec3(0.34f, 0.335f, 0.33f);
+    } else if (r.kind == Run::Lit) { // dark honed granite treads over lit risers, as the real stair
+        step = glm::vec3(0.11f, 0.11f, 0.115f);
         tex = -1;
     }
     const float soffit = r.yFoot - 0.25f;
@@ -256,7 +256,7 @@ void stairRun(const Ctx& c, const Run& r)
         c.mb.texture = -1;
         if (r.kind == Run::Lit)
             box(std::min(far, far + r.dir * 0.006f), std::max(far, far + r.dir * 0.006f), yTop - rise + 0.015f, yTop - 0.035f,
-                r.a0 + 0.04f, r.a1 - 0.04f, glm::vec3(0.17f, 0.165f, 0.155f), Material::Emissive); // each riser a soft, even panel of light
+                r.a0 + 0.04f, r.a1 - 0.04f, glm::vec3(0.95f, 0.93f, 0.88f) * 0.32f, Material::Emissive); // each riser a bright, even panel of light
         if (r.kind == Run::Escalator) // the comb lines on each step
             for (float a = r.a0 + 0.1f; a < r.a1 - 0.05f; a += 0.08f)
                 box(std::min(far, near), std::max(far, near), yTop, yTop + 0.005f, a, a + 0.02f, step * 0.6f, Material::Metal);
@@ -1305,8 +1305,25 @@ void wackerLobby(const Ctx& c)
     c.mb.texture = -1;
     boxL(c, {kGalleryX1 + 0.05f, kGalleryY, -11.2f}, {kGalleryX1 + 0.4f, 7.3f, 5.7f}, kTravertineSmooth * 0.6f, Material::Interior);
     boxL(c, {kGalleryX1 + 0.05f, kGalleryY + 2.6f, 5.7f}, {kGalleryX1 + 0.4f, 7.3f, 11.2f}, kTravertineSmooth * 0.6f, Material::Interior);
-    stonePanels(c, {kGalleryX1 + 0.05f, 5.7f}, {kGalleryX1 + 0.05f, -11.2f}, kGalleryY, 7.3f, {-1, 0, 0}, travSlab, sf.travertine, 1.22f, 1.63f, 41u);
-    stonePanels(c, {kGalleryX1 + 0.05f, 11.2f}, {kGalleryX1 + 0.05f, 5.7f}, kGalleryY + 2.6f, 7.3f, {-1, 0, 0}, travSlab, sf.travertine, 1.22f, 1.57f, 42u);
+    // Travertine across the middle three bays; the outer bays dark grey panels in black steel
+    // frames with a lit slot at the head (as the real lobby's side bays).
+    stonePanels(c, {kGalleryX1 + 0.05f, 5.7f}, {kGalleryX1 + 0.05f, -6.9f}, kGalleryY, 7.3f, {-1, 0, 0}, travSlab, sf.travertine, 1.26f, 1.63f, 41u);
+    auto darkBay = [&](float za, float zb, float y0) {
+        const float wx = kGalleryX1 + 0.05f, lo = std::min(za, zb), hi = std::max(za, zb);
+        wallQuad(c, {wx, hi}, {wx, lo}, y0, 7.3f, {-1, 0, 0}, glm::vec3(0.075f, 0.078f, 0.085f), Material::Interior, 0.004f);
+        const int cols = std::max(1, int(std::round((hi - lo) / 1.5f)));
+        for (int k = 0; k <= cols; ++k) { // mullions
+            const float z = lo + (hi - lo) * float(k) / float(cols);
+            boxL(c, {wx - 0.05f, y0, z - 0.03f}, {wx, 7.3f, z + 0.03f}, glm::vec3(0.025f), Material::Interior);
+        }
+        for (float y = y0 + 1.1f; y < 7.2f; y += 1.6f) // transoms
+            boxL(c, {wx - 0.05f, y - 0.03f, lo}, {wx, y + 0.03f, hi}, glm::vec3(0.025f), Material::Interior);
+        boxL(c, {wx - 0.09f, 7.12f, lo}, {wx - 0.05f, 7.18f, hi}, glm::vec3(1.0f, 0.93f, 0.82f) * 1.2f, Material::Emissive, false); // the slot
+        addLamp(c, {wx - 0.5f, 6.9f, (lo + hi) * 0.5f}, glm::vec3(1.0f, 0.9f, 0.75f) * 2.0f, 4.0f, glm::normalize(glm::vec3(0.3f, -1.0f, 0.0f)), 80.0f,
+                {0.0f, 0.0f, (hi - lo) * 0.4f});
+    };
+    darkBay(-6.9f, -11.2f, kGalleryY);
+    darkBay(5.7f, 11.2f, kGalleryY + 2.6f);
     // And a travertine screen close behind the middle flight's top, as in the real lobby, where
     // the stair climbs straight at the stone (the lifts are round behind it).
     boxL(c, {kGalleryX0 + 4.0f, kGalleryY, -3.8f}, {kGalleryX0 + 4.45f, 7.3f, 3.8f}, kTravertineSmooth * 0.6f, Material::Interior);
@@ -1327,7 +1344,9 @@ void wackerLobby(const Ctx& c)
         for (float z = -3.2f; z < 3.2f; z += 0.8f) // its seat cushions in charcoal wool, a seam between
             boxL(c, {bx + 0.08f, kGalleryY + 0.45f, z + 0.01f}, {bx + 0.53f, kGalleryY + 0.53f, z + 0.79f}, glm::vec3(0.12f, 0.12f, 0.13f), Material::Interior);
         boxL(c, {bx, kGalleryY + 1.25f, -3.08f}, {bx + 0.03f, kGalleryY + 2.98f, 3.08f}, glm::vec3(0.03f), Material::Interior); // its black frame
-        printPicture(c, "panorama.jpg", {bx + 0.035f, kGalleryY + 1.32f, 3.0f}, {0.0f, 0.0f, -6.0f}, {0.0f, 1.6f, 0.0f}, {0.05f, 0.1f}, {0.55f, 0.6f}, 0.2f);
+        // The print: the Loop from 190 m, made at full size for this wall (lounge.jpg, two halves).
+        printPicture(c, "lounge.jpg", {bx + 0.035f, kGalleryY + 1.32f, 3.0f}, {0.0f, 0.0f, -3.0f}, {0.0f, 1.6f, 0.0f}, {0.0f, 0.0f}, {1.0f, 0.5f}, 0.2f);
+        printPicture(c, "lounge.jpg", {bx + 0.035f, kGalleryY + 1.32f, 0.0f}, {0.0f, 0.0f, -3.0f}, {0.0f, 1.6f, 0.0f}, {0.0f, 0.5f}, {1.0f, 1.0f}, 0.2f);
         boxL(c, {bx, kGalleryY + 3.1f, -2.6f}, {bx + 0.18f, kGalleryY + 3.16f, 2.6f}, glm::vec3(0.45f, 0.35f, 0.2f), Material::Metal); // picture light
         addLamp(c, {bx + 0.25f, kGalleryY + 3.1f, 0.0f}, glm::vec3(1.0f, 0.88f, 0.7f) * 2.5f, 3.0f, glm::normalize(glm::vec3(-0.4f, -1.0f, 0.0f)), 80.0f, {0.0f, 0.0f, 2.5f});
     }
@@ -1360,7 +1379,7 @@ void wackerLobby(const Ctx& c)
     boxL(c, {-20.08f, kGalleryY + 1.1f, 4.95f}, {-18.75f, kGalleryY + 1.15f, 9.05f}, glm::vec3(1.0f), Material::Interior);
     c.mb.texture = -1;
     boxL(c, {kGalleryX1 + 0.05f, kGalleryY, -10.8f}, {kGalleryX1 + 0.3f, 7.3f, -7.0f}, kTravertineSmooth * 0.6f, Material::Interior);
-    stonePanels(c, {kGalleryX1 + 0.05f, -7.0f}, {kGalleryX1 + 0.05f, -10.8f}, kGalleryY, 7.3f, {-1, 0, 0}, travSlab, sf.travertine, 1.27f, 1.63f, 47u, 0.006f);
+    wallQuad(c, {kGalleryX1 + 0.05f, -7.0f}, {kGalleryX1 + 0.05f, -10.8f}, kGalleryY, 7.3f, {-1, 0, 0}, glm::vec3(0.075f, 0.078f, 0.085f), Material::Interior, 0.006f);
     c.mb.texture = -1;
     // The tenants' lounge on the gallery's north side (as the 2017 refit's): a rug under the
     // chairs, a stretched, softly lit ceiling over its east half, and a drape of fine metal chain
@@ -1394,15 +1413,17 @@ void wackerLobby(const Ctx& c)
     // over the middle flight and rolls up toward the sides (the real lobby's own sculpture, done
     // our own way). Each disc a flat octagon on its wire, at its own turn.
     Random rng(0x57A41196ull);
-    const float x0 = kGalleryX0 - 0.8f, x1 = kGalleryX0 + 4.2f, top = 7.15f, zr = 5.2f;
+    // (About the real one's size: some 13 m by 5 m in plan, over the middle flight and out over
+    // the inner bays, a 2 m deep mass.)
+    const float x0 = kGalleryX0 - 4.5f, x1 = kGalleryX0 + 4.2f, top = 7.15f, zr = 6.6f;
     int made = 0;
-    for (int tries = 0; tries < 20000 && made < 3200; ++tries) {
+    for (int tries = 0; tries < 40000 && made < 6000; ++tries) {
         const float x = rng.range(x0, x1), z = rng.range(-zr, zr);
         const float u = (x - x0) / (x1 - x0), w = z / zr;
         // The underside: a long belly sagging 1.6 m in the middle, a ripple along it, tucked up at
         // the ends and the edges; the mass is 0.5-0.9 m thick above it.
-        const float belly = 0.85f * (1.0f - w * w) * std::sin(kPi * std::clamp(u * 1.1f, 0.0f, 1.0f)) * (0.8f + 0.2f * std::sin(z * 0.9f + u * 3.0f));
-        const float under = top - 0.35f - belly, thick = 0.5f + 0.4f * (1.0f - w * w);
+        const float belly = 1.5f * (1.0f - w * w) * std::sin(kPi * std::clamp(u * 1.05f, 0.0f, 1.0f)) * (0.8f + 0.2f * std::sin(z * 0.9f + u * 3.0f));
+        const float under = top - 0.35f - belly, thick = 0.6f + 0.7f * (1.0f - w * w);
         const glm::vec3 m{x, rng.range(under, std::min(top - 0.25f, under + thick)), z};
         ++made;
         const float r = rng.range(0.11f, 0.17f), yaw = rng.range(0.0f, kPi);
@@ -1460,6 +1481,7 @@ const Picture& picture(const char* name)
                       : n == "letters.jpg"  ? sf.sentinelLetters
                       : n == "sky.jpg"      ? sf.sentinelSky
                       : n == "down.jpg"     ? sf.sentinelDown
+                      : n == "lounge.jpg"   ? sf.sentinelLounge
                                             : -1;
     static std::mutex m;
     static std::unordered_map<std::string, Picture> cache;
@@ -2340,8 +2362,20 @@ void museum(const Ctx& c, const Plan& p)
     // each glow fades out to its radius (squared), the pools of the track lights warm and small.
     for (float z = p.ll2.z0 + 3.0f; z < p.ll2.z1 - 2.0f; z += 6.0f)
         for (float x = p.ll2.x0 + 3.0f; x < p.ll2.x1 - 2.0f; x += 5.0f)
-            glows.push_back({{x, z}, glm::vec3(0.035f, 0.03f, 0.024f), 1.4f});
-    const glm::vec3 resin{0.34f, 0.36f, 0.39f}; // pale grey, as the real museum's: the lamps' light shows on it
+            glows.push_back({{x, z}, glm::vec3(0.2f, 0.16f, 0.11f), 2.2f}); // the track lights' pools
+    // Polished, ground concrete (the aggregate shows as soft clouds; a low sheen picks up the
+    // screens and lamps), a little paler and duller down the walking lines where feet have worn
+    // the polish, darker along the walls, with saw-cut joints every 4.5 m.
+    const glm::vec3 resin{0.52f, 0.505f, 0.49f};
+    auto wear = [&](glm::vec2 q) {
+        const uint32_t h = (uint32_t(int(std::floor(q.x * 0.7f)) * 73856093) ^ uint32_t(int(std::floor(q.y * 0.7f)) * 19349663)) * 2654435761u;
+        const float mottle = 0.94f + 0.12f * float(h >> 24) / 255.0f; // patches poured and ground a shade apart
+        const float walls = std::min({q.x - p.ll2.x0, p.ll2.x1 - q.x, q.y - p.ll2.z0, p.ll2.z1 - q.y});
+        const float edge = 0.82f + 0.18f * std::clamp(walls / 1.4f, 0.0f, 1.0f);
+        // The visitors' route: down the middle from the escalators, round the rooms.
+        const float path = std::exp(-std::pow((q.x + 6.0f) / 3.2f, 2.0f)) + 0.6f * std::exp(-std::pow((q.y - 4.5f) / 2.5f, 2.0f));
+        return mottle * edge * (1.0f + 0.07f * std::min(path, 1.0f));
+    };
     const float cell = 0.5f;
     const int nx = std::max(1, int(std::ceil((p.ll2.x1 - p.ll2.x0) / cell))), nz = std::max(1, int(std::ceil((p.ll2.z1 - p.ll2.z0) / cell)));
     const uint32_t base = uint32_t(c.mb.data().vertices.size());
@@ -2349,7 +2383,7 @@ void museum(const Ctx& c, const Plan& p)
     for (int j = 0; j <= nz; ++j)
         for (int i = 0; i <= nx; ++i) {
             const glm::vec2 q{std::min(p.ll2.x0 + float(i) * cell, p.ll2.x1), std::min(p.ll2.z0 + float(j) * cell, p.ll2.z1)};
-            glm::vec3 col = resin;
+            glm::vec3 col = resin * wear(q);
             for (const Glow& g : glows) {
                 const glm::vec2 d = q - g.at;
                 const float dd = glm::dot(d, d);
@@ -2361,8 +2395,10 @@ void museum(const Ctx& c, const Plan& p)
             redline::Vertex v;
             v.position = c.P(q.x, y, q.y);
             v.normal = up;
-            v.color = glm::min(col, glm::vec3(0.6f));
+            v.color = glm::min(col, glm::vec3(0.85f));
             v.material = float(Material::Interior);
+            v.uv = glm::vec2(q.x, -q.y);
+            v.layer = float(sf.polished);
             c.mb.vertex(v);
         }
     for (int j = 0; j < nz; ++j)
@@ -2371,6 +2407,11 @@ void museum(const Ctx& c, const Plan& p)
             c.mb.addTriangle(a, e, b);
             c.mb.addTriangle(a, d, e);
         }
+    // The saw cuts: 4 mm dark lines in a 4.5 m grid.
+    for (float x = p.ll2.x0 + 4.5f; x < p.ll2.x1 - 0.5f; x += 4.5f)
+        floorQuad(c, x - 0.004f, p.ll2.z0, x + 0.004f, p.ll2.z1, y + 0.002f, glm::vec3(0.08f), Material::Interior);
+    for (float z = p.ll2.z0 + 4.5f; z < p.ll2.z1 - 0.5f; z += 4.5f)
+        floorQuad(c, p.ll2.x0, z - 0.004f, p.ll2.x1, z + 0.004f, y + 0.002f, glm::vec3(0.08f), Material::Interior);
 }
 
 void addFit(TowerLayout& L, FurnitureId id, float x, float y, float z, float yaw)

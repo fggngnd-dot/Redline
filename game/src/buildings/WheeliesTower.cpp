@@ -1095,8 +1095,15 @@ void franklinLobby(const Ctx& c)
              Material::Emissive, false);
     for (float x = kTube * 0.5f + 1.524f; x < east; x += 3.048f) // reveals between the panels
         boxL(c, {x - 0.006f, ceil - 0.004f, -mid}, {x + 0.006f, ceil - 0.001f, mid}, glm::vec3(0.55f), Material::Interior, false);
-    boxL(c, {16.6f, ceil - 0.08f, -5.4f}, {19.4f, ceil - 0.02f, 5.4f}, glm::vec3(1.0f, 0.97f, 0.9f) * 0.9f, Material::Emissive, false);
-    boxL(c, {16.55f, ceil - 0.1f, -5.45f}, {19.45f, ceil - 0.08f, 5.45f}, dark, Material::Interior, false);
+    // The lit panel over the gates: a dropped diffuser in a slim dark frame (the frame a ring round
+    // its edge, the diffuser crossed by the thin bars that carry it).
+    boxL(c, {16.6f, ceil - 0.09f, -5.4f}, {19.4f, ceil - 0.02f, 5.4f}, glm::vec3(1.0f, 0.97f, 0.9f) * 0.9f, Material::Emissive, false);
+    boxL(c, {16.5f, ceil - 0.1f, -5.5f}, {16.6f, ceil - 0.02f, 5.5f}, dark, Material::Interior, false);
+    boxL(c, {19.4f, ceil - 0.1f, -5.5f}, {19.5f, ceil - 0.02f, 5.5f}, dark, Material::Interior, false);
+    boxL(c, {16.6f, ceil - 0.1f, -5.5f}, {19.4f, ceil - 0.02f, -5.4f}, dark, Material::Interior, false);
+    boxL(c, {16.6f, ceil - 0.1f, 5.4f}, {19.4f, ceil - 0.02f, 5.5f}, dark, Material::Interior, false);
+    for (float z = -5.4f + 1.2f; z < 5.35f; z += 1.2f)
+        boxL(c, {16.6f, ceil - 0.096f, z - 0.012f}, {19.4f, ceil - 0.09f, z + 0.012f}, dark, Material::Interior, false);
     for (float x = 14.0f; x < east - 1.5f; x += 4.0f)
         for (float z = -mid + 4.5f; z < mid - 2.0f; z += 4.57f) {
             c.mb.cylinder(c.P(x, ceil - 0.012f, z), 0.13f, 0.01f, glm::vec3(0.75f), Material::Interior, 16, true, true); // trim ring
