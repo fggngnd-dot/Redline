@@ -23,6 +23,10 @@ hardware drum machines count as real.
 - **Engines** are played from short grains of real engines recorded at known revs and load,
   crossfaded and retuned to the exact rpm, with each car's own idle underneath. The nearest cars in
   traffic each play their own model's sound.
+  Sounds: inline four, V6, flat six, inline six, V8, V10 (an Audi R8), V12 (an Aston Martin DB9; also
+  used for the W16 and flat twelves), big-rig diesel and electric. Big engines get weight on top of the
+  recording (a `body` line in `assets/sounds/engines/<name>.txt`: low boost, softened top, a little
+  saturation, and how loud they stay at idle), so a V8 or a diesel rumbles instead of buzzing.
 - **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
   bullet impacts by surface.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone

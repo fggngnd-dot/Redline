@@ -162,6 +162,9 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | engines/v8 | [1953 Studebaker Idle up to 6000rpm](https://freesound.org/people/lonemonk/sounds/238847/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v8 | [DR0000_0011DynoRunUp1250HPChevV8engine.mp3](https://freesound.org/people/Ears68/sounds/177185/) | Ears68 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/v8 | [Chrysler Start and Idle (Exhaust perspective)](https://freesound.org/people/lonemonk/sounds/240671/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v10 | [Audi R8 Idling Reving Backfire.wav](https://freesound.org/people/Jonas_Jocys/sounds/457733/) | Jonas_Jocys | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v12 | [aston pull away.wav](https://freesound.org/people/tall.alex/sounds/73748/) | tall.alex | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| engines/v12 | [Aston fly by.wav](https://freesound.org/people/tall.alex/sounds/73747/) | tall.alex | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | fight/bat_hit | [Bat Hit Against Wall.wav](https://freesound.org/people/Kane53126/sounds/257929/) | Kane53126 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/big_whoosh | [Stick-Swoosh Whoosh ](https://freesound.org/people/Hitrison/sounds/216675/) | Hitrison | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fight/knife | [Knife Stab.wav](https://freesound.org/people/Mixedupmoviestuff/sounds/179222/) | Mixedupmoviestuff | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

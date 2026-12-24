@@ -1,5 +1,6 @@
 # v8: grain windows in engines/v8.flac. start_s length_s rpm load(1 on, 0 off)
 idle 780
+body 7 -4 1.8 0.75
 point 0.0000 0.1600 1993 0
 point 0.1600 0.1600 2113 0
 point 0.3200 0.1600 2243 0

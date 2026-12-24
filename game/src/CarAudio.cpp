@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -68,6 +69,8 @@ const char* engineName(EngineSound s)
     case EngineSound::Inline6: return "inline6";
     case EngineSound::Electric: return "electric";
     case EngineSound::Diesel: return "diesel";
+    case EngineSound::V10: return "v10";
+    case EngineSound::V12: return "v12";
     }
     return "inline4";
 }
@@ -98,6 +101,8 @@ std::shared_ptr<EngineTable> loadTable(const std::string& name, int depth = 0)
             table->onLoad = src->onLoad;
             table->offLoad = src->offLoad;
             table->retune = retune;
+        } else if (word == "body") {
+            in >> table->lowDb >> table->highDb >> table->drive >> table->idleLoud;
         } else if (word == "point") {
             EngineTable::Point p;
             int load = 1;
@@ -214,6 +219,10 @@ public:
         for (int i = 0; i < 4; ++i)
             m_streams[i].rng = seed * 2654435761u + uint32_t(i) * 97u + 1u;
         m_idleRate = m_table->idle ? double(m_table->idle->rate) : 48000.0;
+        m_body = m_table->lowDb != 0.0f || m_table->highDb != 0.0f || m_table->drive > 0.0f;
+        m_lowGain = std::pow(10.0f, m_table->lowDb / 20.0f);
+        m_highGain = std::pow(10.0f, m_table->highDb / 20.0f);
+        m_drive = m_table->drive;
     }
 
     void render(float* out, int frames, float sr) override
@@ -265,7 +274,17 @@ public:
             // The recordings are levelled to one loudness; a real engine gets
             // louder with revs and throttle.
             const float rev = std::clamp(m_rpm / std::max(redline.load(std::memory_order_relaxed), 1000.0f), 0.0f, 1.1f);
-            s *= (0.55f + 0.45f * rev) * (0.7f + 0.3f * std::clamp(m_load, 0.0f, 1.0f));
+            const float floor = m_table->idleLoud;
+            s *= (floor + (1.0f - floor) * rev) * (0.7f + 0.3f * std::clamp(m_load, 0.0f, 1.0f));
+            if (m_body) {
+                // The chest of a big engine: lift the lows, ease the top, then a soft clip (tanh) that
+                // rounds the loudest pulses into growl. Unity gain for quiet passages.
+                m_lowLp += (s - m_lowLp) * (1.0f - std::exp(-6.2831853f * 170.0f / sr));
+                m_highLp += (s - m_highLp) * (1.0f - std::exp(-6.2831853f * 3000.0f / sr));
+                s += m_lowLp * (m_lowGain - 1.0f) + (s - m_highLp) * (m_highGain - 1.0f);
+                if (m_drive > 0.0f)
+                    s = std::tanh(s * m_drive) / m_drive;
+            }
             if (m_cut < 19000.0f) { // far off or behind a wall: the air and the bricks take the top off
                 m_lp += (s - m_lp) * (1.0f - std::exp(-6.2831853f * m_cut / sr));
                 s = m_lp;
@@ -314,6 +333,8 @@ private:
     float m_onW[2] = {0, 0}, m_offW[2] = {0, 0};
     float m_rpm = 800.0f, m_load = 0.0f, m_vol = 0.0f, m_pan = 0.0f, m_idleMix = 1.0f;
     float m_cut = 20000.0f, m_doppler = 1.0f, m_lp = 0.0f;
+    bool m_body = false;
+    float m_lowGain = 1.0f, m_highGain = 1.0f, m_drive = 0.0f, m_lowLp = 0.0f, m_highLp = 0.0f;
     redline::audio::SpatialPanner m_panner;
     int m_untilPick = 0;
     double m_idlePos = 0.0, m_idleRate = 48000.0;
@@ -870,9 +891,22 @@ bool renderCarAudioDemo(const std::string& path)
             all.insert(all.end(), block.begin(), block.end());
         }
     };
-    for (const CarDesign& d : carCatalogue()) {
-        if (d.make == "Sorano" || d.make == "Rhenwald")
-            continue; // same sound as another model; keep the file short
+    // REDLINE_AUDIO_DEMO_CARS=slug,slug,... plays only those cars, in that order (before/after clips).
+    std::vector<const CarDesign*> cars;
+    if (const char* only = std::getenv("REDLINE_AUDIO_DEMO_CARS")) {
+        std::istringstream list(only);
+        std::string slug;
+        while (std::getline(list, slug, ','))
+            for (const CarDesign& d : carCatalogue())
+                if (d.slug == slug)
+                    cars.push_back(&d);
+    } else {
+        for (const CarDesign& d : carCatalogue())
+            if (d.make != "Sorano" && d.make != "Rhenwald") // same sound as another model; keep the file short
+                cars.push_back(&d);
+    }
+    for (const CarDesign* car : cars) {
+        const CarDesign& d = *car;
         auto engine = std::make_shared<EngineVoice>(engineTable(d.sound), d.sound == EngineSound::Electric, 11u);
         engine->redline = d.physics.redlineRpm;
         engine->volume = 0.9f;

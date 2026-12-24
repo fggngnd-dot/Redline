@@ -1,5 +1,6 @@
 # diesel: grain windows in engines/diesel.flac. start_s length_s rpm load(1 on, 0 off)
 idle 700
+body 6 -3 2 0.8
 point 0.0000 4.0000 700 0
 point 4.3000 0.3000 1070 0
 point 4.9000 0.3000 1140 0

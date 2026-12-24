@@ -79,7 +79,7 @@ inline bool heavyLivery(Livery l)
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
-enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel, V10, V12 };
 
 // A hinged piece of a modelled car: which piece ("door_front", "hood", "steering"), a point on its hinge,
 // the way it turns and how far it opens. Left-hand side; the right is its mirror image.
