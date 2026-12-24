@@ -252,7 +252,9 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     case Gait::Gallop: off[0] = 0.52f; off[1] = 0.62f; off[2] = 0.0f; off[3] = 0.1f; duty = 0.38f; amp = 0.72f; ref = s.runSpeed * 0.7f; break;
     case Gait::Bound: off[0] = 0.5f; off[1] = 0.56f; off[2] = 0.0f; off[3] = 0.02f; duty = 0.34f; amp = 0.8f; ref = s.runSpeed * 0.6f; break;
     }
-    const float moving = smooth01(m.speed / std::max(0.2f, s.walkSpeed * 0.5f));
+    // Turning on the spot still takes steps (W3): the legs walk round the turn.
+    const float pivot = smooth01(std::abs(m.turn) / 1.2f) * (1.0f - m.rest);
+    const float moving = std::max(smooth01(m.speed / std::max(0.2f, s.walkSpeed * 0.5f)), pivot * 0.55f);
     amp *= moving * std::clamp(0.55f + 0.45f * m.speed / std::max(ref, 0.1f), 0.0f, 1.15f);
     const glm::vec3 X(1, 0, 0), Y(0, 1, 0);
     auto rx = [&](float a) { return glm::angleAxis(a, X); };
@@ -345,6 +347,28 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
         }
     }
 
+    // Bedded down (W3): the body sinks to the ground on folded legs. Deer and their kind
+    // fold the forelegs under the chest and tuck the hind legs alongside; the head stays
+    // up, chewing the cud and watching.
+    if (m.rest > 0.0f && !s.sprawl && !s.hopper) {
+        const float r = smooth01(m.rest);
+        const float drop = std::max(0.0f, sk.joint(Pelvis).y - sk.radius(Chest) * 1.15f);
+        out.rootOffset.y -= drop * r;
+        for (int b : {FrontUpperL, FrontUpperR}) {
+            out.local[size_t(b)] = glm::slerp(out.local[size_t(b)], rx(-0.55f), r);
+            out.local[size_t(b + 1)] = glm::slerp(out.local[size_t(b + 1)], rx(2.55f), r);
+            out.local[size_t(b + 2)] = glm::slerp(out.local[size_t(b + 2)], rx(0.6f), r);
+        }
+        for (int b : {HindUpperL, HindUpperR}) {
+            const float side = b == HindUpperL ? 1.0f : -1.0f;
+            out.local[size_t(b)] = glm::slerp(out.local[size_t(b)],
+                                             rx(-1.05f) * glm::angleAxis(0.25f * side, glm::vec3(0, 0, 1)), r);
+            out.local[size_t(b + 1)] = glm::slerp(out.local[size_t(b + 1)], rx(2.3f), r);
+            out.local[size_t(b + 2)] = glm::slerp(out.local[size_t(b + 2)], rx(-1.7f), r);
+        }
+        out.local[Pelvis] = glm::slerp(out.local[Pelvis], glm::angleAxis(0.06f, glm::vec3(0, 0, 1)), r);
+    }
+
     // Neck and head: grazing, alert, looking round, bobbing with the walk.
     float neck = 0.0f, head = 0.0f;
     // Tall necks browse rather than reach the grass; lizards barely dip their heads.
@@ -365,7 +389,29 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     const float glance = std::sin(m.time * 0.37f) * std::sin(m.time * 0.23f + 1.0f) * 0.45f * idle;
     neck += m.lunge * -0.25f;
     head += m.lunge * -0.45f + std::sin(m.time * 7.0f) * 0.02f * m.graze;
-    const float yaw = std::clamp(m.headYaw + glance, -1.4f, 1.4f);
+    // Lying down, the neck rises a little and the jaw works.
+    neck -= 0.2f * m.rest;
+    head += 0.1f * m.rest + std::sin(m.time * 5.5f) * 0.015f * m.rest;
+    float yaw = std::clamp(m.headYaw + glance, -1.4f, 1.4f);
+    // Sparring (W4): head low and tucked so the antlers or horns meet the rival's, twisting and
+    // heaving as they shove, the front end braced low.
+    if (m.spar > 0.0f) {
+        neck += m.spar * (0.62f * reach + 0.07f * std::sin(m.time * 3.1f));
+        head += m.spar * 0.42f;
+        yaw += m.spar * 0.3f * std::sin(m.time * 1.7f) * std::sin(m.time * 0.9f + 0.5f);
+        out.local[Chest] = rx(0.08f * m.spar) * out.local[Chest];
+    }
+    // A shake: of the head at the flies, or when wet the whole coat, front to back.
+    if (m.shake > 0.0f) {
+        const float w = std::sin(m.time * 24.0f) * m.shake;
+        yaw += w * 0.35f;
+        const glm::vec3 Z(0, 0, 1);
+        if (m.wet > 0.3f) {
+            out.local[Chest] = glm::angleAxis(w * 0.22f, Z) * out.local[Chest];
+            out.local[Pelvis] = glm::angleAxis(-std::sin(m.time * 24.0f - 1.2f) * m.shake * 0.16f, Z) * out.local[Pelvis];
+        }
+        head += std::abs(w) * 0.05f;
+    }
     out.local[Neck] = glm::angleAxis(yaw * 0.6f, Y) * rx(neck);
     out.local[Head] = glm::angleAxis(yaw * 0.4f, Y) * rx(head);
 
@@ -435,6 +481,95 @@ void animalSkinMatrices(const AnimalSkeleton& /*skeleton*/, const AnimalBones& b
         m[3] = glm::vec4(t.position - anchor, 1.0f);
         out[size_t(b)] = m;
     }
+}
+
+namespace {
+
+// Bend a two-bone chain (root -> mid -> end) so the end reaches `target`, keeping the
+// joint bending the way it already does. Rotates bones[a] and bones[a + 1]; moves
+// bones[a + 1] and bones[a + 2] (whose own rotation is kept, so a hoof stays as it was).
+void twoBoneReach(AnimalBones& bones, int a, glm::vec3 target)
+{
+    BoneTransform &b0 = bones[size_t(a)], &b1 = bones[size_t(a + 1)], &b2 = bones[size_t(a + 2)];
+    const glm::vec3 R = b0.position, M = b1.position, A = b2.position;
+    const float l1 = glm::length(M - R), l2 = glm::length(A - M);
+    if (l1 < 1e-4f || l2 < 1e-4f)
+        return;
+    glm::vec3 toT = target - R;
+    float d = glm::length(toT);
+    const float dmax = (l1 + l2) * 0.995f, dmin = std::abs(l1 - l2) + 1e-3f;
+    if (d < 1e-4f)
+        return;
+    const glm::vec3 dir = toT / d;
+    d = std::clamp(d, dmin, dmax);
+    // The bend: the mid joint's current offset from the root-end line.
+    const glm::vec3 oldDir = glm::normalize(A - R);
+    glm::vec3 pole = (M - R) - oldDir * glm::dot(M - R, oldDir);
+    pole -= dir * glm::dot(pole, dir);
+    if (glm::length(pole) < 1e-5f)
+        return;
+    pole = glm::normalize(pole);
+    const float x = (l1 * l1 - l2 * l2 + d * d) / (2.0f * d);
+    const float y = std::sqrt(std::max(0.0f, l1 * l1 - x * x));
+    const glm::vec3 M2 = R + dir * x + pole * y;
+    const glm::vec3 A2 = R + dir * d;
+    auto turn = [](const glm::vec3& from, const glm::vec3& to) {
+        const glm::vec3 f = glm::normalize(from), t = glm::normalize(to);
+        const float c = glm::dot(f, t);
+        if (c > 0.99999f)
+            return glm::quat(1, 0, 0, 0);
+        glm::vec3 ax = glm::cross(f, t);
+        if (glm::length(ax) < 1e-6f)
+            return glm::quat(1, 0, 0, 0);
+        return glm::angleAxis(std::acos(std::clamp(c, -1.0f, 1.0f)), glm::normalize(ax));
+    };
+    const glm::quat q0 = turn(M - R, M2 - R);
+    b0.rotation = glm::normalize(q0 * b0.rotation);
+    const glm::vec3 lowerNow = q0 * (A - M);
+    const glm::quat q1 = turn(lowerNow, A2 - M2);
+    b1.rotation = glm::normalize(q1 * q0 * b1.rotation);
+    b1.position = M2;
+    b2.position = A2;
+}
+
+} // namespace
+
+float plantFeet(const AnimalSkeleton& sk, const glm::vec3& feet, const glm::quat& facing,
+                const std::function<float(float, float)>& ground, AnimalBones& bones)
+{
+    const SpeciesInfo& s = sk.info();
+    if (s.sprawl || s.hopper)
+        return 0.0f; // lizards and kangaroos keep their own stance
+    // The plane the body was posed on: through `feet`, tilted with the body.
+    const glm::vec3 n = facing * glm::vec3(0, 1, 0);
+    if (n.y < 0.3f)
+        return 0.0f;
+    auto planeY = [&](float x, float z) { return feet.y - (n.x * (x - feet.x) + n.z * (z - feet.z)) / n.y; };
+    const int uppers[4] = {FrontUpperL, FrontUpperR, HindUpperL, HindUpperR};
+    float lower = 0.0f;
+    glm::vec3 targets[4];
+    float legLen[4];
+    for (int i = 0; i < 4; ++i) {
+        const int u = uppers[i];
+        const BoneTransform& foot = bones[size_t(u + 2)];
+        const glm::vec3 toe = foot.position + foot.rotation * (sk.end(u + 2) - sk.joint(u + 2));
+        legLen[i] = glm::length(sk.joint(u + 1) - sk.joint(u)) + glm::length(sk.joint(u + 2) - sk.joint(u + 1));
+        float dy = ground(toe.x, toe.z) - planeY(toe.x, toe.z);
+        dy = std::clamp(dy, -legLen[i] * 0.35f, legLen[i] * 0.45f);
+        targets[i] = foot.position + glm::vec3(0.0f, dy, 0.0f);
+        // A foot that has to reach further down than the leg allows lowers the body.
+        const float reach = glm::length(targets[i] - bones[size_t(u)].position);
+        lower = std::max(lower, reach - legLen[i] * 0.99f);
+    }
+    lower = std::min(lower, sk.height() * 0.15f);
+    if (lower > 0.0f)
+        for (BoneTransform& b : bones)
+            b.position.y -= lower;
+    for (int i = 0; i < 4; ++i) {
+        const int u = uppers[i];
+        twoBoneReach(bones, u, targets[i]);
+    }
+    return lower;
 }
 
 int raycastAnimal(const AnimalSkeleton& sk, const AnimalBones& bones, const glm::vec3& from, const glm::vec3& dir,
@@ -584,7 +719,8 @@ private:
         for (int u : {HindUpperL, HindUpperR})
             leg(u, false);
         const bool male = m_sk.look().male;
-        if (m_s.horns != Horns::None && (male || m_s.hornsOnFemales))
+        const bool cast = (m_s.horns == Horns::Antlers || m_s.horns == Horns::Palmate) && m_sk.look().antlerGrowth < 0.04f;
+        if (m_s.horns != Horns::None && (male || m_s.hornsOnFemales) && m_sk.look().young < 0.25f && !cast)
             for (float side : {1.0f, -1.0f})
                 horn(side, male);
         if (m_s.tusks != Tusks::None && (m_s.tusks != Tusks::Elephant || male || m_detailed))
@@ -1241,7 +1377,8 @@ private:
         sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const float hl = glm::length(h1 - h0);
-        const float sc = m_s.hornScale * (male ? 1.0f : 0.55f) * k;
+        const float sc = m_s.hornScale * (male ? 1.0f : 0.55f) * k *
+                         (m_s.horns == Horns::Palmate ? 0.25f + 0.75f * std::clamp(m_sk.look().antlerGrowth, 0.0f, 1.0f) : 1.0f);
         const glm::vec3 col = m_s.hornColour;
         const glm::vec3 up(0, 1, 0), out(side, 0, 0), fwd(0, 0, 1);
         const glm::vec3 top = h0 + hd * (headR * 0.15f) + a * (side * m_skullW * 0.45f) + b * (m_skullH * 0.85f);
@@ -1347,8 +1484,11 @@ private:
         sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const glm::vec3 base = h0 + hd * (headR * 0.15f) + a * (side * headR * 0.45f) + b * (headR * 0.85f);
-        const float L = elk ? 1.15f * k : 0.55f * k;
-        const float r0 = elk ? 0.03f * k : 0.017f * k;
+        // W4: through the summer they're still growing, thick and blunt in their velvet.
+        const float growth = std::clamp(m_sk.look().antlerGrowth, 0.05f, 1.0f);
+        const bool velvet = m_sk.look().velvet;
+        const float L = (elk ? 1.15f * k : 0.55f * k) * (0.2f + 0.8f * growth);
+        const float r0 = (elk ? 0.03f * k : 0.017f * k) * (velvet ? 1.3f : 1.0f);
         const glm::vec3 up(0, 1, 0), out = glm::vec3(side, 0, 0), fwd(0, 0, 1);
         std::vector<glm::vec3> beam;
         const int steps = 7;
@@ -1362,7 +1502,8 @@ private:
                             fwd * (0.65f * t * t)) * L;
             beam.push_back(p);
         }
-        const glm::vec3 bone(0.72f, 0.64f, 0.5f);
+        const glm::vec3 bone = velvet ? glm::vec3(0.36f, 0.29f, 0.22f) : glm::vec3(0.72f, 0.64f, 0.5f);
+        const float tipKeep = velvet ? 0.75f : 0.35f; // velvet tips are round knobs, not points
         auto tubeOld = [&](const std::vector<glm::vec3>& pts, float rStart, float rEnd) {
             std::vector<LoftRing> rings;
             for (size_t i = 0; i < pts.size(); ++i) {
@@ -1376,9 +1517,10 @@ private:
             m_mb.loft(rings, sa, sb, seg(7, 4), Material::Plain);
         };
         begin();
-        tubeOld(beam, r0, r0 * 0.35f);
+        tubeOld(beam, r0, r0 * tipKeep);
         Random rng(m_sk.look().seed * 7u + (side > 0 ? 1u : 2u));
-        const int points = std::max(1, m_sk.look().antlerPoints - 1);
+        // Tines come in as the beam grows: a spike in May, the full rack by August.
+        const int points = int(std::round(float(std::max(1, m_sk.look().antlerPoints - 1)) * std::clamp((growth - 0.25f) / 0.6f, 0.0f, 1.0f)));
         for (int i = 0; i < points; ++i) {
             const float t = glm::mix(elk ? 0.12f : 0.25f, 0.85f, float(i) / float(std::max(points - 1, 1)));
             const float ft = t * float(steps);
@@ -1388,7 +1530,7 @@ private:
             glm::vec3 dir = glm::normalize(up * 1.0f + fwd * (elk ? 0.55f : 0.15f) + out * (0.1f * rng.range(-1.0f, 1.0f)));
             if (elk && i == 0)
                 dir = glm::normalize(fwd * 1.0f + up * 0.35f); // the brow tine points forward
-            tubeOld({p, p + dir * (tl * 0.5f) + out * (tl * 0.05f), p + dir * tl}, r0 * 0.65f, r0 * 0.18f);
+            tubeOld({p, p + dir * (tl * 0.5f) + out * (tl * 0.05f), p + dir * tl}, r0 * 0.65f, r0 * (velvet ? 0.5f : 0.18f));
         }
         end(Part::Antler, {Head});
     }
@@ -1525,6 +1667,57 @@ private:
     }
 
     // ---- Colour ----
+    // A young one's own markings (W4): a fawn's or elk calf's rows of white spots down the back and
+    // flanks, a wild piglet's pale stripes nose to tail, a cougar kitten's dark spots. They fade
+    // as it grows (look.young falls toward 0).
+    glm::vec3 babyMarks(const PartRange& part, const glm::vec3& p, const glm::vec3& n, glm::vec3 col) const
+    {
+        const float young = m_sk.look().young;
+        if (young < 0.12f || (part.part != Part::Body && part.part != Part::Neck))
+            return col;
+        const SpeciesId id = m_sk.look().species;
+        const float k = m_sk.size();
+        const float fade = std::clamp((young - 0.12f) / 0.25f, 0.0f, 1.0f);
+        if (id == SpeciesId::Whitetail || id == SpeciesId::MuleDeer || id == SpeciesId::Elk) {
+            // Spots in loose rows either side of the spine, thinning out down the flanks.
+            if (n.y < -0.15f || part.part == Part::Neck)
+                return col;
+            const float row = 0.045f * k, along = 0.05f * k;
+            const float side = std::abs(p.x);
+            const float r = side / row;
+            const int ri = int(std::floor(r));
+            if (ri > 5)
+                return col;
+            const float off = (ri & 1) ? 0.5f : 0.0f;
+            const float a = p.z / along + off + 0.3f * std::sin(float(ri) * 1.7f);
+            const float du = (a - std::floor(a) - 0.5f) * along, dv = (r - float(ri) - 0.5f) * row;
+            const float rad = 0.012f * k * (1.0f - 0.08f * float(ri));
+            const uint32_t h = uint32_t(ri * 131 + int(std::floor(a)) * 977 + 7);
+            if ((h * 2654435761u >> 29) == 0u)
+                return col; // a gap in the row
+            if (du * du + dv * dv < rad * rad)
+                return glm::mix(col, glm::vec3(0.93f, 0.9f, 0.84f), 0.9f * fade);
+            return col;
+        }
+        if (id == SpeciesId::Boar) {
+            // Watermelon stripes: pale bands along the body.
+            if (n.y < -0.3f)
+                return col;
+            const float u = (p.y + std::abs(p.x) * 0.7f) / (0.035f * k);
+            if (u - std::floor(u) < 0.38f)
+                return glm::mix(col, glm::vec3(0.78f, 0.62f, 0.42f), 0.75f * fade);
+            return col;
+        }
+        if (id == SpeciesId::Cougar || id == SpeciesId::Bobcat || id == SpeciesId::Lynx) {
+            float d1, d2;
+            uint32_t cid;
+            cells(p, 0.05f * k, 4242u, d1, d2, cid);
+            if (d1 < 0.28f)
+                return glm::mix(col, glm::vec3(0.12f, 0.09f, 0.07f), 0.7f * fade);
+        }
+        return col;
+    }
+
     // Stripes, spots, rosettes and patches: worked out from where the vertex sits on the bind pose.
     glm::vec3 pattern(const PartRange& part, const glm::vec3& p, const glm::vec3& n, glm::vec3 col) const
     {
@@ -1817,6 +2010,7 @@ private:
         case Part::Quill: col = v.color; break;
         }
         col = pattern(part, p, n, col);
+        col = babyMarks(part, p, n, col);
         const AnimalLook& look = m_sk.look();
         if (part.part != Part::Eye && part.part != Part::Nose && part.part != Part::Hoof && part.part != Part::Antler &&
             part.part != Part::Tusk && part.part != Part::Quill) {

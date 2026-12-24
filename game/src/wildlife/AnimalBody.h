@@ -16,6 +16,7 @@
 #include <redline/physics/Humanoid.h>
 
 #include <array>
+#include <functional>
 #include <string>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -47,6 +48,9 @@ struct AnimalLook {
     bool albino = false;         // a white coat (the Kessick Ghost)
     int antlerPoints = 4;        // tines per side, for antlered males
     uint32_t seed = 1;
+    float young = 0.0f;          // W4: 0 grown .. a fawn, cub or piglet (no antlers yet, baby markings)
+    float antlerGrowth = 1.0f;   // W4: 0 cast .. 1 full grown (antlers regrow every summer)
+    bool velvet = false;         // W4: still growing, in their velvet skin
 };
 
 class AnimalSkeleton {
@@ -84,6 +88,10 @@ struct AnimalMotion {
     float lunge = 0.0f;   // 0..1 an attack: a bite or a swipe
     float rear = 0.0f;    // 0..1 standing up on the hind legs (bears)
     float time = 0.0f;    // seconds, for idle movement
+    float rest = 0.0f;    // 0 standing .. 1 bedded down, legs folded under (W3)
+    float shake = 0.0f;   // 0..1 a shake of the head (flies) or, wet, the whole body
+    float wet = 0.0f;     // a shake throws the whole coat about when wet
+    float spar = 0.0f;    // 0..1 head down, braced: antlers locked with a rival (W4)
 };
 
 struct AnimalPose {
@@ -101,6 +109,15 @@ void deathPose(const AnimalSkeleton& skeleton, float side, AnimalPose& out);
 // its heading and tilt to the ground's slope.
 void poseToWorld(const AnimalSkeleton& skeleton, const AnimalPose& pose, const glm::vec3& feet, const glm::quat& facing,
                  AnimalBones& out);
+
+// Feet on the ground (wildlife W3): after poseToWorld, each leg is bent (two-bone IK on
+// its upper and lower bones) so its foot meets the real ground under it, not the flat
+// plane the body was tilted to: a hoof up on a rock, one down in a rut. Steps keep their
+// lift; reach is capped so a leg never stretches past straight. `ground` gives the
+// height at a point (x, z). Returns how far the body was lowered so the lowest foot
+// still reaches (metres, >= 0).
+float plantFeet(const AnimalSkeleton& skeleton, const glm::vec3& feet, const glm::quat& facing,
+                const std::function<float(float, float)>& ground, AnimalBones& bones);
 
 // The skinned body. `detailed`: the near version (about 6-9k triangles), else a light one for distance.
 redline::SkinnedMeshData buildAnimalMesh(const AnimalSkeleton& skeleton, bool detailed);

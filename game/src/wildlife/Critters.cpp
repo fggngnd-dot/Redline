@@ -16,6 +16,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Crow);
         b.name = "American crow";
+        b.legLength = 0.07f; // perching legs (W9: shown up close)
         b.size = 0.42f;
         b.body = b.belly = b.head = b.wing = b.wingTip = b.tail = vec3(0.05f, 0.05f, 0.06f);
         b.beakColour = b.legColour = vec3(0.04f);
@@ -37,6 +38,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Hawk);
         b.name = "Red-tailed hawk";
+        b.legLength = 0.085f; // perching legs (W9: shown up close)
         b.size = 0.5f;
         b.body = b.head = vec3(0.36f, 0.24f, 0.15f); b.belly = vec3(0.85f, 0.8f, 0.7f); b.wing = vec3(0.38f, 0.26f, 0.16f);
         b.wingTip = vec3(0.18f, 0.12f, 0.08f); b.tail = vec3(0.7f, 0.3f, 0.15f); b.beakColour = vec3(0.15f); b.legColour = vec3(0.8f, 0.7f, 0.2f);
@@ -47,6 +49,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::BaldEagle);
         b.name = "Bald eagle";
+        b.legLength = 0.12f; // perching legs (W9: shown up close)
         b.size = 0.8f;
         b.body = b.wing = vec3(0.2f, 0.13f, 0.08f); b.belly = vec3(0.22f, 0.15f, 0.09f); b.head = b.tail = vec3(0.96f, 0.95f, 0.92f);
         b.wingTip = vec3(0.12f, 0.08f, 0.05f); b.beakColour = b.legColour = vec3(0.92f, 0.75f, 0.15f);
@@ -57,6 +60,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Vulture);
         b.name = "Turkey vulture";
+        b.legLength = 0.09f; // perching legs (W9: shown up close)
         b.size = 0.7f;
         b.body = b.wing = b.belly = b.tail = vec3(0.1f, 0.08f, 0.07f); b.head = vec3(0.7f, 0.2f, 0.18f);
         b.wingTip = vec3(0.55f, 0.53f, 0.5f); b.beakColour = vec3(0.9f, 0.88f, 0.8f); b.legColour = vec3(0.7f, 0.6f, 0.55f);
@@ -128,6 +132,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Owl);
         b.name = "Great horned owl";
+        b.legLength = 0.065f; // perching legs (W9: shown up close)
         b.size = 0.5f;
         b.body = b.wing = b.head = vec3(0.4f, 0.32f, 0.22f); b.belly = vec3(0.7f, 0.62f, 0.5f);
         b.wingTip = vec3(0.25f, 0.2f, 0.14f); b.tail = vec3(0.35f, 0.28f, 0.2f);
@@ -149,6 +154,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Parakeet);
         b.name = "Monk parakeet"; // the real escaped parrots of Chicago's south side
+        b.legLength = 0.025f; // perching legs (W9: shown up close)
         b.size = 0.28f;
         b.body = b.wing = b.tail = vec3(0.35f, 0.7f, 0.25f); b.belly = b.head = vec3(0.75f, 0.78f, 0.72f);
         b.wingTip = vec3(0.2f, 0.35f, 0.6f); b.beakColour = vec3(0.9f, 0.75f, 0.6f); b.legColour = vec3(0.5f);
@@ -159,6 +165,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Cardinal);
         b.name = "Northern cardinal";
+        b.legLength = 0.026f; // perching legs (W9: shown up close)
         b.size = 0.22f;
         b.body = b.belly = b.head = b.wing = b.tail = vec3(0.8f, 0.1f, 0.08f); b.wingTip = vec3(0.6f, 0.08f, 0.06f);
         b.beakColour = vec3(0.95f, 0.5f, 0.3f); b.legColour = vec3(0.4f);
@@ -169,6 +176,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Macaw);
         b.name = "Scarlet macaw";
+        b.legLength = 0.045f; // perching legs (W9: shown up close)
         b.size = 0.45f;
         b.body = b.head = b.belly = vec3(0.85f, 0.1f, 0.07f); b.wing = vec3(0.95f, 0.8f, 0.1f); b.wingTip = vec3(0.1f, 0.3f, 0.8f);
         b.tail = vec3(0.85f, 0.1f, 0.07f); b.beakColour = vec3(0.9f, 0.88f, 0.82f); b.legColour = vec3(0.3f);
@@ -199,6 +207,7 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
     {
         BirdInfo& b = at(BirdKind::Condor);
         b.name = "Andean condor";
+        b.legLength = 0.15f; // perching legs (W9: shown up close)
         b.size = 1.0f;
         b.body = b.belly = b.tail = vec3(0.06f); b.head = vec3(0.55f, 0.35f, 0.3f);
         b.wing = vec3(0.08f); b.wingTip = vec3(0.85f, 0.85f, 0.82f); b.beakColour = vec3(0.75f, 0.7f, 0.6f); b.legColour = vec3(0.5f);
@@ -226,6 +235,106 @@ std::array<BirdInfo, kBirdKindCount> buildBirds()
         b.span = 0.55f; b.chord = 0.3f; b.flockMin = 3; b.flockMax = 7; b.cruise = 17.0f; b.flapRate = 0.0f;
         b.ground = true; b.flightless = true; b.forest = 0.0f; b.open = 1.0f; b.weight = 0.6f; b.exotic = true;
         b.value = 160; b.food = true;
+    }
+    // W9: songbirds round the woods' edges and yards (all protected: the Migratory Bird
+    // Treaty Act covers them, as it does every native bird here but game birds), and the
+    // birds that fish.
+    {
+        BirdInfo& b = at(BirdKind::Robin);
+        b.name = "American robin";
+        b.size = 0.24f;
+        b.body = b.wing = vec3(0.36f, 0.33f, 0.3f); b.belly = vec3(0.78f, 0.4f, 0.16f); b.head = vec3(0.1f, 0.1f, 0.1f);
+        b.wingTip = vec3(0.24f, 0.23f, 0.22f); b.tail = vec3(0.14f, 0.14f, 0.14f);
+        b.beakColour = vec3(0.92f, 0.75f, 0.2f); b.legColour = vec3(0.4f, 0.33f, 0.28f);
+        b.beakLength = 0.018f; b.neck = 0.012f; b.legLength = 0.035f; b.tailLength = 0.1f; b.span = 0.17f; b.chord = 0.07f;
+        b.flockMin = 1; b.flockMax = 5; b.cruise = 10.0f; b.flapRate = 12.0f; b.ground = true;
+        b.forest = 0.5f; b.open = 1.0f; b.wet = 0.2f; b.weight = 0.9f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::BlueJay);
+        b.name = "Blue jay";
+        b.size = 0.27f;
+        b.body = b.head = vec3(0.42f, 0.55f, 0.82f); b.belly = vec3(0.9f, 0.9f, 0.92f); b.wing = vec3(0.3f, 0.48f, 0.85f);
+        b.wingTip = vec3(0.2f, 0.36f, 0.78f); b.tail = vec3(0.28f, 0.45f, 0.82f);
+        b.beakColour = vec3(0.05f); b.legColour = vec3(0.1f);
+        b.beakLength = 0.024f; b.neck = 0.012f; b.legLength = 0.035f; b.tailLength = 0.12f; b.crest = true; b.span = 0.2f; b.chord = 0.08f;
+        b.flockMin = 1; b.flockMax = 4; b.cruise = 9.0f; b.flapRate = 9.0f;
+        b.forest = 1.0f; b.open = 0.3f; b.weight = 0.6f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Chickadee);
+        b.name = "Black-capped chickadee";
+        b.size = 0.13f;
+        b.body = b.wing = vec3(0.55f, 0.55f, 0.53f); b.belly = vec3(0.92f, 0.88f, 0.8f); b.head = vec3(0.04f);
+        b.wingTip = vec3(0.38f, 0.38f, 0.37f); b.tail = vec3(0.42f, 0.42f, 0.41f);
+        b.beakColour = vec3(0.05f); b.legColour = vec3(0.3f, 0.32f, 0.36f);
+        b.beakLength = 0.008f; b.neck = 0.006f; b.legLength = 0.018f; b.tailLength = 0.065f; b.span = 0.1f; b.chord = 0.045f;
+        b.flockMin = 3; b.flockMax = 9; b.cruise = 7.0f; b.flapRate = 18.0f;
+        b.forest = 1.0f; b.open = 0.2f; b.weight = 0.8f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Blackbird);
+        b.name = "Red-winged blackbird";
+        b.size = 0.22f;
+        b.body = b.belly = b.head = b.wing = b.wingTip = b.tail = vec3(0.03f, 0.03f, 0.035f);
+        b.beakColour = vec3(0.04f); b.legColour = vec3(0.08f);
+        b.beakLength = 0.02f; b.neck = 0.01f; b.legLength = 0.03f; b.tailLength = 0.09f; b.span = 0.18f; b.chord = 0.07f;
+        b.flockMin = 4; b.flockMax = 20; b.cruise = 11.0f; b.flapRate = 13.0f;
+        b.forest = 0.1f; b.open = 0.8f; b.wet = 1.2f; b.weight = 0.8f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Loon);
+        b.name = "Common loon";
+        b.size = 0.8f;
+        b.body = b.wing = vec3(0.04f, 0.045f, 0.05f); b.belly = vec3(0.95f, 0.95f, 0.94f); b.head = vec3(0.03f, 0.06f, 0.05f);
+        b.wingTip = vec3(0.05f); b.tail = vec3(0.05f);
+        b.beakColour = vec3(0.05f); b.legColour = vec3(0.08f);
+        b.beak = Beak::Spear; b.beakLength = 0.08f; b.neck = 0.14f; b.legLength = 0.08f; b.tailLength = 0.06f; b.span = 0.62f; b.chord = 0.18f;
+        b.flockMin = 1; b.flockMax = 2; b.cruise = 18.0f; b.flapRate = 4.5f; b.water = true;
+        b.forest = 0.0f; b.open = 0.3f; b.wet = 1.0f; b.weight = 0.35f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Egret);
+        b.name = "Great egret";
+        b.size = 0.5f;
+        b.body = b.belly = b.head = b.wing = b.wingTip = b.tail = vec3(0.97f, 0.97f, 0.95f);
+        b.beakColour = vec3(0.95f, 0.78f, 0.15f); b.legColour = vec3(0.05f);
+        b.beak = Beak::Spear; b.beakLength = 0.11f; b.neck = 0.45f; b.legLength = 0.52f; b.span = 0.8f; b.chord = 0.27f;
+        b.flockMin = 1; b.flockMax = 3; b.cruise = 9.0f; b.flapRate = 2.2f; b.wader = true; b.water = true;
+        b.forest = 0.1f; b.open = 0.5f; b.wet = 1.0f; b.weight = 0.4f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Cormorant);
+        b.name = "Double-crested cormorant";
+        b.size = 0.7f;
+        b.body = b.belly = b.wing = b.tail = vec3(0.06f, 0.06f, 0.05f); b.head = vec3(0.05f);
+        b.wingTip = vec3(0.04f); b.beakColour = vec3(0.3f, 0.27f, 0.22f); b.legColour = vec3(0.05f);
+        b.beak = Beak::Hook; b.beakLength = 0.06f; b.neck = 0.18f; b.legLength = 0.07f; b.tailLength = 0.15f; b.span = 0.6f; b.chord = 0.2f;
+        b.flockMin = 2; b.flockMax = 9; b.cruise = 14.0f; b.flapRate = 4.0f; b.water = true;
+        b.forest = 0.0f; b.open = 0.4f; b.wet = 1.0f; b.weight = 0.5f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Osprey);
+        b.name = "Osprey";
+        b.size = 0.56f;
+        b.body = b.wing = vec3(0.26f, 0.19f, 0.13f); b.belly = vec3(0.94f, 0.93f, 0.9f); b.head = vec3(0.94f, 0.93f, 0.9f);
+        b.wingTip = vec3(0.16f, 0.12f, 0.08f); b.tail = vec3(0.32f, 0.25f, 0.18f);
+        b.beakColour = vec3(0.08f); b.legColour = vec3(0.72f, 0.75f, 0.78f);
+        b.beak = Beak::Hook; b.beakLength = 0.04f; b.neck = 0.05f; b.legLength = 0.08f; b.span = 0.8f; b.chord = 0.24f;
+        b.flockMin = 1; b.flockMax = 1; b.cruise = 11.0f; b.flapRate = 2.6f; b.soars = true;
+        b.forest = 0.2f; b.open = 0.5f; b.wet = 1.3f; b.weight = 0.35f; b.value = 0; b.protectedBird = true;
+    }
+    {
+        BirdInfo& b = at(BirdKind::Kingfisher);
+        b.name = "Belted kingfisher";
+        b.size = 0.3f;
+        b.body = b.head = b.wing = vec3(0.36f, 0.48f, 0.6f); b.belly = vec3(0.94f, 0.94f, 0.92f);
+        b.wingTip = vec3(0.12f, 0.15f, 0.2f); b.tail = vec3(0.3f, 0.4f, 0.5f);
+        b.beakColour = vec3(0.08f); b.legColour = vec3(0.25f);
+        b.beak = Beak::Spear; b.beakLength = 0.06f; b.neck = 0.015f; b.legLength = 0.015f; b.tailLength = 0.08f; b.crest = true;
+        b.span = 0.25f; b.chord = 0.09f;
+        b.flockMin = 1; b.flockMax = 1; b.cruise = 12.0f; b.flapRate = 10.0f;
+        b.forest = 0.4f; b.open = 0.3f; b.wet = 1.4f; b.weight = 0.35f; b.value = 0; b.protectedBird = true;
     }
     for (int k = 0; k < kBirdKindCount; ++k)
         t[size_t(k)].kind = BirdKind(k);

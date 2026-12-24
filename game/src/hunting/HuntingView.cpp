@@ -3,6 +3,7 @@
 #include "Simulation.h"
 #include "combat/Combat.h"
 #include "wild/WildCountry.h"
+#include "wildlife/Species.h"
 
 #include <redline/Log.h>
 #include <redline/Textures.h>
@@ -47,8 +48,8 @@ HuntingInput HuntingView::readInput(const redline::Window& window, const Hunting
     in.interactHeld = window.isKeyDown(Key::E);
     in.sense = window.isKeyDown(Key::C);
     if (hunting.storeOpen()) {
-        const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8};
-        for (int i = 0; i < 8; ++i)
+        const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9};
+        for (int i = 0; i < 9; ++i)
             if (window.wasKeyPressed(numbers[i]))
                 in.menuPick = i;
         in.menuClose = window.wasKeyPressed(Key::Backspace);
@@ -103,6 +104,39 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             char pelts[48];
             std::snprintf(pelts, sizeof pelts, "%d pelts ($%d)", int(h.pelts().size()), h.peltsValue());
             m_hud.shadowedText(pelts, {screen.x - 42.0f * s, (top + 48.0f) * s}, 20.0f * s, kHunter, TextAlign::Right);
+        }
+    }
+
+    // --- Fishing (W8): the cast's power, then the fight: line tension against the break,
+    // the drag's setting, the fish's fight left, and how much line is out ---
+    {
+        const Fishing& f = h.fishing();
+        const glm::vec2 base(centre.x, screen.y - 210.0f * s);
+        const float bw = 360.0f * s, bh = 10.0f * s;
+        auto bar = [&](float y, const char* label, float value, Rgba col, float mark) {
+            const glm::vec2 p(base.x - bw * 0.5f, base.y + y);
+            m_hud.shadowedText(label, p - glm::vec2(0.0f, 6.0f * s), 15.0f * s, Rgba::white(0.8f));
+            m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
+            m_hud.rect(p, {bw * std::clamp(value, 0.0f, 1.0f), bh}, col);
+            if (mark > 0.0f)
+                m_hud.rect(p + glm::vec2(bw * std::min(mark, 1.0f) - 1.0f * s, -3.0f * s), {2.0f * s, bh + 6.0f * s}, Rgba::white(0.9f));
+        };
+        if (f.state() == RodState::Loading)
+            bar(0.0f, "CAST", f.load(), Rgba{0.95f, 0.85f, 0.45f, 0.95f}, 0.0f);
+        if (f.state() == RodState::Hooked) {
+            const float t = f.tension() / std::max(f.strength(), 1.0f);
+            const Rgba tc = t > 0.8f ? Rgba{0.95f, 0.25f, 0.2f, 0.95f} : t > 0.5f ? Rgba{0.95f, 0.75f, 0.3f, 0.95f} : Rgba{0.5f, 0.9f, 0.5f, 0.95f};
+            bar(0.0f, f.dragSinging() ? "LINE  -  DRAG RUNNING" : "LINE", t, tc, f.dragSetting() / std::max(f.strength(), 1.0f));
+            bar(34.0f * s, "FISH", f.fishStamina(), Rgba{0.55f, 0.75f, 0.95f, 0.95f}, 0.0f);
+            char out[32];
+            std::snprintf(out, sizeof out, "%.0f M OUT", double(f.lineOut()));
+            m_hud.shadowedText(out, {base.x + bw * 0.5f, base.y - 6.0f * s}, 15.0f * s, Rgba::white(0.8f), TextAlign::Right);
+        }
+        if (!f.creel.empty()) {
+            char creel[48];
+            std::snprintf(creel, sizeof creel, "%d fish in the creel ($%d)", int(f.creel.size()), f.creelValue());
+            m_hud.shadowedText(creel, {screen.x - 42.0f * s, (sim.services().wanted().active() ? 308.0f : 222.0f) * s}, 20.0f * s,
+                               kHunter, TextAlign::Right);
         }
     }
 
@@ -167,8 +201,12 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             const Rgba col = legal ? kHunter : Rgba{1.0f, 0.45f, 0.4f, 1.0f};
             // Above the animal (not over it): a tick down to it, the name, then the law.
             m_hud.line(p - glm::vec2(0.0f, 4.0f * s), p - glm::vec2(0.0f, 16.0f * s), 1.5f * s, col.withAlpha(0.7f));
-            char sub[96];
-            std::snprintf(sub, sizeof sub, "%.0f M  -  %s", double(d), legal ? "IN SEASON" : why.c_str());
+            char sub[128];
+            // How fine an animal (W7: 1-3 stars, caps what its hide fetches).
+            char grade[24] = "";
+            if (a.legendary < 0 && a.state != wildlife::AnimalState::Dead)
+                std::snprintf(grade, sizeof grade, "  -  %d STAR%s", a.grade, a.grade == 1 ? "" : "S");
+            std::snprintf(sub, sizeof sub, "%.0f M  -  %s%s", double(d), legal ? "IN SEASON" : why.c_str(), grade);
             m_hud.shadowedText(sub, p - glm::vec2(0.0f, 20.0f * s), 13.0f * s, col.withAlpha(0.8f), TextAlign::Center);
             m_hud.shadowedText(name, p - glm::vec2(0.0f, 36.0f * s), 18.0f * s, col, TextAlign::Center);
         }
@@ -229,12 +267,23 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             std::string blurb = it.blurb;
             bool dim = false;
             switch (i) {
-            case 0:
-                price = h.peltsValue();
-                blurb = h.pelts().empty() ? "Nothing to sell"
-                                          : std::to_string(h.pelts().size()) + " pelts; poached ones go half price";
-                dim = h.pelts().empty();
+            case 0: {
+                // Pelts you carry, and whole carcasses out front (W7).
+                const Hunting::CarcassOffer& co = h.carcassOffer();
+                const size_t fish = h.fishing().creel.size();
+                price = h.peltsValue() + co.value + h.fishing().creelValue();
+                name = co.count > 0 || fish > 0 ? "Sell your take" : name;
+                std::string what;
+                if (!h.pelts().empty())
+                    what = std::to_string(h.pelts().size()) + (h.pelts().size() == 1 ? " pelt" : " pelts");
+                if (co.count > 0)
+                    what += (what.empty() ? "" : ", ") + std::to_string(co.count) + (co.count == 1 ? " whole carcass" : " whole carcasses");
+                if (fish > 0)
+                    what += (what.empty() ? "" : ", ") + std::to_string(fish) + " fish";
+                blurb = what.empty() ? "Nothing to sell" : what + "; poached go half price";
+                dim = h.pelts().empty() && co.count == 0 && fish == 0;
                 break;
+            }
             case 1: dim = h.licence(); break;
             case 2: dim = c.owned(combat::WeaponId::HuntingRifle); break;
             case 3: dim = !c.owned(combat::WeaponId::HuntingRifle); break;
@@ -244,6 +293,7 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
                 price = h.fine();
                 dim = h.fine() <= 0;
                 break;
+            case 8: dim = h.fishing().owned; break;
             default: break;
             }
             const float a = dim ? 0.45f : 1.0f;
@@ -262,6 +312,50 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
                 m_hud.text("FREE", {left + w - 22.0f * s, y + 22.0f * s}, 22.0f * s, Rgba::white(0.7f * a), TextAlign::Right);
             }
         }
+        // Earl's price board (W7): what a hide fetches by grade, and the meat on top when you
+        // bring the animal in whole and fresh (more if it's been field dressed).
+        std::vector<wildlife::SpeciesId> board;
+        for (int k = 0; k < wildlife::kSpeciesCount; ++k) {
+            const wildlife::SpeciesInfo& sp = wildlife::species(wildlife::SpeciesId(k));
+            if (!sp.exotic && sp.gameClass >= 1 && sp.peltValue >= 20)
+                board.push_back(wildlife::SpeciesId(k));
+        }
+        std::sort(board.begin(), board.end(), [](wildlife::SpeciesId x, wildlife::SpeciesId y) {
+            return wildlife::species(x).peltValue > wildlife::species(y).peltValue;
+        });
+        if (board.size() > 16)
+            board.resize(16);
+        const float bw = 470.0f * s, bRow = 25.0f * s;
+        const float bh = float(board.size()) * bRow + 104.0f * s;
+        const float bl = left - bw - 18.0f * s, bt = centre.y - bh * 0.5f;
+        m_hud.rect({bl, bt}, {bw, bh}, Rgba{0.10f, 0.08f, 0.05f, 0.82f});
+        m_hud.rect({bl, bt}, {bw, 4.0f * s}, Rgba{0.55f, 0.42f, 0.22f, 1.0f});
+        m_hud.shadowedText("EARL'S PRICES", {bl + 18.0f * s, bt + 36.0f * s}, 26.0f * s, Rgba{0.95f, 0.85f, 0.6f, 1.0f});
+        const float c3 = bl + bw - 222.0f * s, c2 = bl + bw - 154.0f * s, c1 = bl + bw - 86.0f * s, cm = bl + bw - 18.0f * s;
+        const float hy = bt + 64.0f * s;
+        const Rgba head = Rgba::white(0.55f);
+        m_hud.text("3 STAR HIDE", {c3, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("2 STAR", {c2, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("1 STAR", {c1, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("WHOLE: MEAT", {cm, hy}, 14.0f * s, head, TextAlign::Right);
+        for (size_t k = 0; k < board.size(); ++k) {
+            const wildlife::SpeciesInfo& sp = wildlife::species(board[k]);
+            const float y = hy + 26.0f * s + float(k) * bRow;
+            if (k % 2 == 0)
+                m_hud.rect({bl + 10.0f * s, y - 18.0f * s}, {bw - 20.0f * s, bRow}, Rgba::white(0.04f));
+            m_hud.text(sp.name, {bl + 18.0f * s, y}, 17.0f * s, Rgba::white(0.9f));
+            char v[16];
+            const float mult[3] = {1.0f, 0.6f, 0.25f};
+            const float col[3] = {c3, c2, c1};
+            for (int g = 0; g < 3; ++g) {
+                std::snprintf(v, sizeof v, "$%d", int(std::lround(float(sp.peltValue) * mult[g])));
+                m_hud.text(v, {col[g], y}, 17.0f * s, g == 0 ? Rgba{0.6f, 0.9f, 0.55f, 1.0f} : Rgba::white(0.8f), TextAlign::Right);
+            }
+            std::snprintf(v, sizeof v, "$%d", sp.meatValue);
+            m_hud.text(v, {cm, y}, 17.0f * s, Rgba{0.95f, 0.75f, 0.55f, 1.0f}, TextAlign::Right);
+        }
+        m_hud.text("Whole and fresh, the meat comes too: dressed pays 15% more", {bl + 18.0f * s, bt + bh - 14.0f * s}, 13.0f * s,
+                   Rgba::white(0.5f));
     }
     (void)m_ready;
 }

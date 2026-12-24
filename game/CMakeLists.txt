@@ -486,13 +486,21 @@ add_library(RedlineGame STATIC
     src/wild/WildCountry.cpp
     src/wild/WildCountry.h
     src/hunting/Hunting.cpp
+    src/hunting/Fishing.cpp
+    src/hunting/FishingView.cpp
     src/hunting/Hunting.h
     src/hunting/HuntingView.cpp
     src/hunting/HuntingView.h
     src/wildlife/AnimalBody.cpp
     src/wildlife/AnimalPack.cpp
+    src/wildlife/Rhythms.cpp
+    src/wildlife/Ecology.cpp
+    src/wildlife/Roadside.cpp
+    src/wildlife/Fish.cpp
     src/wildlife/AnimalBody.h
     src/wildlife/AnimalMeshes.cpp
+    src/wildlife/BirdParts.cpp
+    src/wildlife/BirdParts.h
     src/wildlife/AnimalMeshes.h
     src/wildlife/AnimalRagdoll.cpp
     src/wildlife/AnimalRagdoll.h

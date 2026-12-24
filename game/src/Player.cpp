@@ -608,14 +608,16 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         amount = 0.0f;
     }
     // The phone's camera turns him like aiming does: toward what he shoots (or away from the lens).
-    const bool aiming = weaponHold.aiming || phoneCamera != 0 || gearAim;
-    const float faceYaw = weaponHold.aiming || gearAim ? aimYaw : phoneCameraYaw;
+    const bool aiming = weaponHold.aiming || phoneCamera != 0 || gearAim || rodHold;
+    const float faceYaw = weaponHold.aiming || gearAim ? aimYaw : rodHold ? rodYaw : phoneCameraYaw;
     float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
     maxSpeed *= body.speed;
     if (m_flinch > 0.0f)
         maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
+    if (burden > 0.0f)
+        maxSpeed *= 1.0f - 0.6f * std::min(burden, 1.0f); // dragging a deer out of the woods (hunting W7)
     if (aiming)
         maxSpeed = std::min(maxSpeed, kAimMoveSpeed * std::min(body.speed, 1.0f)); // careful steps with a weapon up
     glm::vec3 target = wish * maxSpeed;
@@ -796,6 +798,10 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     if (m_cameraMode != 0)
         motion::applyPhoneCamera(m_cameraMode, selfiePose, m_time, phoneCameraAt, m_rig, pose, m_controller.position(),
                                  yawRotation(m_yaw), m_cameraBlend);
+    // A fishing rod (W8): the hands ease onto the reel over a fifth of a second.
+    m_rodBlend = std::clamp(m_rodBlend + (rodHold ? dt : -dt) / 0.2f, 0.0f, 1.0f);
+    if (m_rodBlend > 0.0f)
+        motion::applyRodHold(m_rig, pose, m_controller.position(), yawRotation(m_yaw), rodReelHand, rodCrankHand, m_rodBlend);
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {

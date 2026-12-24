@@ -435,6 +435,8 @@ public:
     const city::CityServices& city() const { return *m_city; }
     std::vector<city::CityEvent> takeCityEvents() { std::vector<city::CityEvent> o; o.swap(m_cityEvents); return o; }
     bool cityEnabled = true;
+    // The equipment wheel's say on the fishing rod (FishingInput::gearRod): main sets it each frame.
+    int gearRod = -1;
     // Street dice (dice/DiceSystem.h): the games on the corners, and Teo's place in one.
     dice::DiceSystem& dice() { return *m_dice; }
     const dice::DiceSystem& dice() const { return *m_dice; }
@@ -991,6 +993,7 @@ private:
     uint32_t m_arrestCarId = 0; // the car Teo was busted in or beside
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
+    bool m_rodUpWas = false; // the right mouse last step (fishing W8: lifting the rod)
     float m_wokeAt = -100.0f;
     bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;

@@ -274,4 +274,22 @@ void applyPhoneCamera(int mode, int gesture, float time, const glm::vec3& phoneA
     }
 }
 
+void applyRodHold(const HumanoidRig& rig, HumanoidPose& pose, const glm::vec3& feet, const glm::quat& facing,
+                  const glm::vec3& reelHand, const glm::vec3& crankHand, float weight)
+{
+    if (weight <= 0.0f)
+        return;
+    const float w = smooth(weight);
+    const glm::vec3 fwd = facing * glm::vec3(0, 0, 1), left = facing * glm::vec3(1, 0, 0), up(0, 1, 0);
+    const redline::anim::DetailRig detail = redline::anim::defaultDetailRig().scaled(rig.scale());
+    std::array<BoneTransform, BoneCount> world;
+    rig.poseToWorld(pose, feet, facing, world);
+    // Eyes on the line: the head down and forward a little.
+    pose.local[Head] = glm::slerp(pose.local[Head], pose.local[Head] * glm::angleAxis(0.12f, glm::vec3(1, 0, 0)), w);
+    redline::anim::solveArmIK(rig, pose, feet, facing, Side::Right, reelHand, world[UpperArmR].position - left * 0.35f - up * 0.6f + fwd * 0.1f,
+                              w, detail);
+    redline::anim::solveArmIK(rig, pose, feet, facing, Side::Left, crankHand, world[UpperArmL].position + left * 0.3f - up * 0.6f + fwd * 0.15f,
+                              w, detail);
+}
+
 } // namespace sandbox::motion

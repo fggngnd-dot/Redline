@@ -268,6 +268,9 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
     m_workZones.clear();
     m_dogsClaimed.clear();
     m_dogAlone.clear();
+    m_carcassesClaimed.clear();
+    m_carcassSeen.clear();
+    m_carcassMoves.clear();
     m_poleJobsClaimed.clear();
     m_ratBlocksClaimed.clear();
     m_rats.clear();

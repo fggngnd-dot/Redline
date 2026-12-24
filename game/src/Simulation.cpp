@@ -1644,6 +1644,22 @@ void Simulation::lookAround(const SimInput& input)
             o.stalled = true;
             m_scratchObstacles.push_back(o);
         }
+    // Animals standing in the road (wildlife W6): a driver who's seen it brakes for it, as for
+    // someone on foot (a deer frozen in the lights, a moose that won't move).
+    if (wildlifeEnabled) {
+        std::vector<wildlife::RoadAnimal> inRoad;
+        m_wildlife->roadObstacles(inRoad);
+        for (const wildlife::RoadAnimal& r : inRoad) {
+            TrafficObstacle o;
+            o.position = r.position;
+            o.velocity = r.velocity;
+            o.forward = r.forward;
+            o.halfLength = r.halfLength;
+            o.halfWidth = r.halfWidth;
+            o.person = true;
+            m_scratchObstacles.push_back(o);
+        }
+    }
     // Lanes a city crew has coned off: drivers go round, as round a stalled car.
     for (const city::WorkZone& z : m_city->workZones()) {
         TrafficObstacle o;
@@ -1763,8 +1779,21 @@ void Simulation::stepCity(const SimInput& input)
         in.wantedAt = wanted.lastKnown();
         in.policeSeeYou = wanted.active() && wanted.sinceSeen(m_time) < 3.0f;
     }
+    // Roadkill lying near the player, for animal control (wildlife W6).
+    if (wildlifeEnabled) {
+        std::vector<wildlife::RoadCarcass> dead;
+        m_wildlife->roadCarcasses(*m_world, in.player, 400.0f, dead);
+        for (const wildlife::RoadCarcass& d : dead)
+            in.carcasses.push_back({d.id, d.position, d.kg});
+    }
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
+    for (const city::CarcassMove& mv : m_city->takeCarcassMoves()) {
+        if (mv.loaded)
+            m_wildlife->removeCarcass(mv.id);
+        else
+            m_wildlife->dragCarcass(*m_world, mv.id, mv.to);
+    }
     for (city::CityEvent& e : m_city->takeEvents()) {
         // The news's live pictures show the police where you are (a sighting, as if an officer saw you).
         if (e.kind == city::CityEvent::Kind::Footage && servicesEnabled && m_services && m_services->wanted().active()) {
@@ -1977,6 +2006,13 @@ void Simulation::stepWildlife(const SimInput& input)
     in.playerDown = m_player->state() == Player::State::Ragdoll || m_player->state() == Player::State::GettingUp;
     in.noise = &m_combat->noise();
     in.cars = m_cars.get();
+    // The clock and the season (wildlife W4).
+    in.hour = m_hourOfDay;
+    if (m_weather) {
+        in.dayOfYear = m_weather->dayOfYear();
+        in.airC = m_weather->at(in.player).temperature;
+        in.snowDepth = m_weather->snowAt(in.player).depth;
+    }
     m_wildlife->step(*m_world, in, kStep);
 
     // Bites and swipes.
@@ -2009,7 +2045,43 @@ void Simulation::stepWildlife(const SimInput& input)
     ctx.playerYaw = m_player->yaw();
     ctx.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
     ctx.time = m_time;
+    if (m_weather)
+        ctx.dayOfYear = m_weather->dayOfYear(); // one calendar for the whole game (hunting W7)
+    // Truck beds near the player, for hauling carcasses (hunting W7). The bed's floor from the
+    // design's sizes: its top at deckHeight above the ground, from the back window to the tail.
+    for (const auto& car : m_cars->cars()) {
+        const glm::vec3 cp = car->current.position;
+        if (glm::length(glm::vec2(cp.x - ctx.player.x, cp.z - ctx.player.z)) > 25.0f || car.get() == m_playerCar)
+            continue;
+        const CarDesign& d = carCatalogue()[size_t(car->model)];
+        if (!d.bed)
+            continue;
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        const float groundY = md.center.y - md.halfExtents.y - d.clearance;
+        const float frontZ = md.center.z + md.halfExtents.z;
+        const float bedFront = frontZ - d.backlightBase - 0.1f, bedBack = frontZ - d.length + 0.08f;
+        hunting::TruckBed b;
+        b.car = car->id;
+        b.carPosition = cp;
+        b.carRotation = car->current.rotation;
+        b.centre = cp + b.carRotation * glm::vec3(0.0f, groundY + d.deckHeight, 0.5f * (bedFront + bedBack));
+        b.tail = cp + b.carRotation * glm::vec3(0.0f, groundY, bedBack - 0.9f);
+        b.length = std::max(0.8f, bedFront - bedBack);
+        b.width = d.width * 0.82f;
+        ctx.beds.push_back(b);
+    }
     m_hunting->step(input.hunting, ctx, m_wildlife->takeDeaths(), kStep);
+    m_player->burden = m_hunting->burden();
+    // The fish round the player, and the lure among them (W8).
+    {
+        const hunting::Fishing& rod = m_hunting->fishing();
+        m_wildlife->fishes().enabled = m_wildlife->enabled;
+        m_wildlife->fishes().step(*m_world, m_player->feet(), m_hourOfDay, m_weather ? m_weather->dayOfYear() : -1.0f, rod.lure(), kStep);
+        m_player->rodHold = rod.active() && ctx.onFoot;
+        m_player->rodYaw = rod.facing();
+        m_player->rodReelHand = rod.reelHand();
+        m_player->rodCrankHand = rod.gripHand();
+    }
 }
 
 void Simulation::step(const SimInput& rawInput)
@@ -2050,6 +2122,34 @@ void Simulation::step(const SimInput& rawInput)
         input.combat.cameraDir = rawInput.combat.cameraDir;
     }
     { RL_SIM_SCOPE("sim: dice input"); readDice(input); } // in a dice game the keys are for the game
+    {
+        // The rod (W8): with it out the mouse is for casting, reeling and lifting the rod, R lets
+        // a fish go and the wheel changes lures; from the cast on, you stand and fish.
+        hunting::FishingInput& fi = input.hunting.fishing;
+        fi.toggle = fi.toggle || input.hunting.interact;
+        if (fi.gearRod < 0)
+            fi.gearRod = gearRod;
+        if (glm::length(input.combat.cameraDir) > 0.01f)
+            fi.aim = glm::normalize(input.combat.cameraDir);
+        const bool rawUp = input.combat.aim;
+        if (m_hunting->fishing().active() && !m_playerCar) {
+            fi.castHeld = fi.castHeld || input.combat.fire;
+            fi.rodUpHeld = fi.rodUpHeld || input.combat.aim;
+            fi.rodUpPressed = fi.rodUpPressed || (input.combat.aim && !m_rodUpWas);
+            fi.release = fi.release || input.combat.reload;
+            fi.lureStep = fi.lureStep != 0 ? fi.lureStep : input.combat.cycle;
+            const glm::vec3 camPos = input.combat.cameraPos, camDir = input.combat.cameraDir;
+            input.combat = combat::CombatInput{};
+            input.combat.cameraPos = camPos;
+            input.combat.cameraDir = camDir;
+            input.fight = fight::FightInput{};
+            if (m_hunting->fishing().pinned()) {
+                input.move = glm::vec2(0.0f);
+                input.sprint = input.jump = false;
+            }
+        }
+        m_rodUpWas = rawUp;
+    }
     for (Moving& m : m_playerBones)
         m.previous = m.current;
     for (Prop& p : m_props)
@@ -2253,6 +2353,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     RL_SIM_SECTION_END(deckSection);
     { RL_SIM_SCOPE("sim: cars after"); m_cars->afterPhysics(kStep); }
+    m_wildlife->followCars(*m_cars); // carcasses in truck beds ride with the truck (hunting W7)
     // The people in the traffic: in their seats where the cars went.
     {
         RL_SIM_SCOPE("sim: occupants");

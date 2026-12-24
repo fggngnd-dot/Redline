@@ -71,6 +71,8 @@ public:
     bool shot(const motion::Hit& hit, bool knocks);
     // Seconds left of the brief slow-down from the last flinch (0 = none).
     float flinch() const { return m_flinch; }
+    // Dragging something heavy (a carcass: hunting W7), 0 = nothing .. 1 = all he can shift.
+    float burden = 0.0f;
     // Where he's been hit since the game last looked (blood on his clothes, bruises:
     // CharacterGrime). The game empties it. point = zero: the bone's middle.
     struct HitMark {
@@ -182,6 +184,11 @@ public:
     motion::EmotePlay emote;
     // Teo's phone (phone/Phone.h), set by the game each frame: how far it's up
     // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
+    // A fishing rod in his hands (hunting W8), set by the game each step: he faces rodYaw,
+    // the right hand on the reel seat, the left on the crank (world points).
+    bool rodHold = false;
+    float rodYaw = 0.0f;
+    glm::vec3 rodReelHand{0.0f}, rodCrankHand{0.0f};
     float phoneRaise = 0.0f;
     bool phoneAtEar = false;
     // The phone's camera app: 0 off, 1 rear camera (he faces phoneCameraYaw and holds it
@@ -240,6 +247,7 @@ private:
     State m_state = State::OnFoot;
     float m_yaw = 0.0f;               // facing, radians (0 = facing +Z)
     float m_cameraBlend = 0.0f;       // how far into the phone-camera hold (0..1)
+    float m_rodBlend = 0.0f;          // how far into holding a fishing rod (0..1)
     int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;

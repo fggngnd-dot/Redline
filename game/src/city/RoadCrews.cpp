@@ -65,6 +65,8 @@ enum ConeStage { SetCones, Flag, PickUp, ConeBoard, ConeDone };
 enum PatchStage { WaitCones = 10, ToHotBox, Load, Carry, Rake, Tamp, PatchBoard, PatchDone };
 // ... and the animal control officer's.
 enum DogStage { ToDog = 20, Calm, Lead, Load2, DogBoard, DogDone };
+// ... and when it's roadkill they've come for (wildlife W6).
+enum CarcassStage { ToCarcass = 30, Gloves, DragIt, LoadIt, CarcassBoard };
 
 } // namespace
 
@@ -596,6 +598,15 @@ void CityServices::animalDirector(const World& w, const CityInput& in, TrafficSy
         alone[id] = (it == m_dogAlone.end() ? 0.0f : it->second) + 1.0f; // (once a second)
     }
     m_dogAlone.swap(alone);
+    // Roadkill (wildlife W6): something dead lying in the road a while, someone calls it in.
+    std::unordered_map<uint32_t, float> seen;
+    for (const CarcassLead& l : in.carcasses) {
+        if (m_carcassesClaimed.count(l.id) || glm::length(flat(l.position) - me) > crewRange)
+            continue;
+        auto it = m_carcassSeen.find(l.id);
+        seen[l.id] = (it == m_carcassSeen.end() ? 0.0f : it->second) + 1.0f;
+    }
+    m_carcassSeen.swap(seen);
     // One van at a time, but a van heading home without the dog (its officer hurt, or scared
     // off) doesn't stop the next call: the dog's still sitting there.
     for (const auto& c : m_crews)
@@ -606,6 +617,196 @@ void CityServices::animalDirector(const World& w, const CityInput& in, TrafficSy
             sendAnimalControl(w, traffic, people, id);
             return;
         }
+    // Dead animal pickup runs by day (and the expressways' crews too: the night's kills
+    // are found in the morning).
+    const double hour = std::fmod(in.clock, 24.0);
+    if (hour < 6.0 || hour > 21.0)
+        return;
+    for (const CarcassLead& l : in.carcasses)
+        if (auto it = m_carcassSeen.find(l.id); it != m_carcassSeen.end() && it->second > carcassWait) {
+            if (sendCarcassPickup(w, traffic, l))
+                return;
+            m_carcassesClaimed.insert(l.id); // can't be reached by the van: leave it to the crows
+        }
+}
+
+bool CityServices::sendCarcassPickup(const World& w, TrafficSystem& traffic, const CarcassLead& lead)
+{
+    if (m_animalModel < 0 || m_carcassesClaimed.count(lead.id))
+        return false;
+    const glm::vec2 at = flat(lead.position);
+    Face f;
+    glm::vec2 target = at;
+    if (!faceAt(w, at, f, 30.0f))
+        return false; // (the van works the grid's roads)
+    const FaceGeometry g = faceGeometry(w, f);
+    // Pull up a few metres short of it, so the officer drags it back to the van's tail.
+    target = g.lane(std::clamp(glm::dot(at - g.from, g.drive) + 7.0f, 6.0f, g.length() - 6.0f));
+    glm::vec2 away = target - flat(m_player);
+    if (glm::length(away) < 1.0f)
+        away = {1.0f, 0.0f};
+    const glm::vec2 from = target + glm::normalize(away) * 160.0f;
+    Crew& c = newCrew(CrewKind::AnimalControl);
+    TrafficAgent* a = traffic.spawnService(w, m_animalModel, 0, from, target, kCityUnitBase | c.id);
+    if (!a) {
+        m_crews.pop_back();
+        return false;
+    }
+    c.agent = a->id;
+    c.carcass = lead.id;
+    c.carcassAt = lead.position;
+    c.carcassKg = lead.kg;
+    m_carcassesClaimed.insert(lead.id);
+    a->lightsOn = true;
+    a->orders.speedCap = 13.0f;
+    a->orders.pullOver = 1.2f;
+    a->orders.stopShort = 2.0f;
+    traffic.setDestination(w, *a, target, true);
+    return true;
+}
+
+std::vector<CarcassMove> CityServices::takeCarcassMoves()
+{
+    std::vector<CarcassMove> out;
+    out.swap(m_carcassMoves);
+    return out;
+}
+
+void CityServices::stepCarcassPickup(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt)
+{
+    TrafficAgent* a = truckOf(traffic, c);
+    auto leave = [&]() {
+        for (uint32_t id : c.people)
+            people.remove(id);
+        c.people.clear();
+        c.jobs.clear();
+        c.phase = Crew::Phase::Leaving;
+    };
+    if (!a) {
+        for (uint32_t id : c.people)
+            if (Pedestrian* p = people.find(id); p && p->state == Pedestrian::State::Responding) {
+                p->keep = false;
+                p->state = Pedestrian::State::Walking;
+                p->orders = {};
+            }
+        c.people.clear();
+        c.phase = Crew::Phase::Leaving;
+        return;
+    }
+    if (c.phase == Crew::Phase::Leaving) {
+        a->hold = false;
+        a->orders.active = false;
+        a->lightsOn = false;
+        return;
+    }
+    if (c.phase == Crew::Phase::Driving) {
+        c.phaseTime += dt;
+        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && glm::length(flat(a->position) - flat(c.carcassAt)) < 50.0f))
+            return;
+        if (c.phaseTime > 300.0f && glm::length(flat(a->position) - flat(c.carcassAt)) > 50.0f) {
+            c.phase = Crew::Phase::Leaving;
+            return;
+        }
+        a->hold = true;
+        c.phase = Crew::Phase::Working;
+        c.phaseTime = 0.0f;
+        const glm::vec2 f = forwardOf(a->yaw), right{f.y, -f.x};
+        const glm::vec2 at = flat(a->position) + f * (a->halfLength - 1.3f) + right * (a->halfWidth + 0.5f);
+        if (Pedestrian* p = people.spawnResponder(w, Pedestrian::Role::Civilian, responderLook(ResponderLook::AnimalControl),
+                                                  glm::vec3(at.x, 0.0f, at.y), a->yaw, kCityUnitBase | c.id)) {
+            c.people.push_back(p->id);
+            c.jobs.push_back({});
+            c.jobs.back().stage = ToCarcass;
+        } else {
+            c.phase = Crew::Phase::Leaving;
+        }
+        return;
+    }
+    c.phaseTime += dt;
+    const size_t onJob = tendCrew(c, people, flat(a->position));
+    c.lostCrew = onJob ? 0.0f : c.lostCrew + dt;
+    if (c.people.empty() || c.lostCrew > 45.0f || c.phaseTime > 240.0f) {
+        leave();
+        return;
+    }
+    Pedestrian* p = people.find(c.people.front());
+    Crew::Job& j = c.jobs.front();
+    if (!working(p))
+        return; // scared off for now: the carcass isn't going anywhere
+    j.time += dt;
+    const glm::vec2 f = forwardOf(a->yaw), right{f.y, -f.x};
+    const glm::vec2 tail = flat(a->position) - f * (a->halfLength + 1.0f);
+    const glm::vec2 door = flat(a->position) + f * (a->halfLength - 1.3f) + right * (a->halfWidth + 0.5f);
+    const glm::vec2 body = flat(c.carcassAt);
+    switch (j.stage) {
+    case ToCarcass: {
+        // Round the back of the van, then over to it.
+        const glm::vec2 stand = body + glm::normalize(tail - body + glm::vec2(0.001f, 0.0f)) * 0.9f;
+        goTo(*p, stand, 1.4f, 0.5f);
+        faceTo(*p, body);
+        doing(*p, Pedestrian::Action::None);
+        if (near(*p, stand, 0.7f) || (j.time > 60.0f && near(*p, body, 3.0f))) {
+            j.stage = Gloves;
+            j.time = 0.0f;
+        }
+        break;
+    }
+    case Gloves:
+        // A look at it, gloves on, a hand on the legs.
+        p->orders.hasGoal = false;
+        faceTo(*p, body);
+        doing(*p, Pedestrian::Action::Kneel);
+        if (j.time > 4.0f) {
+            j.stage = DragIt;
+            j.time = 0.0f;
+        }
+        break;
+    case DragIt: {
+        // Backwards to the van's tail, the carcass sliding along behind by its legs.
+        const float slow = c.carcassKg > 40.0f ? 0.6f : c.carcassKg > 12.0f ? 0.9f : 1.2f;
+        goTo(*p, tail, slow, 0.5f);
+        faceTo(*p, body);
+        doing(*p, Pedestrian::Action::Drag);
+        const glm::vec2 me = flat(p->position);
+        const glm::vec2 toBody = body - me;
+        const float d = glm::length(toBody);
+        if (d > 1.0f) {
+            const glm::vec2 to = me + toBody / d * 1.0f;
+            c.carcassAt = glm::vec3(to.x, c.carcassAt.y, to.y);
+            m_carcassMoves.push_back({c.carcass, c.carcassAt, false});
+        }
+        if (near(*p, tail, 0.7f) || (j.time > 60.0f && near(*p, tail, 4.0f))) {
+            j.stage = LoadIt;
+            j.time = 0.0f;
+        }
+        break;
+    }
+    case LoadIt:
+        // Up into the bed of the van (a deer's a heave).
+        p->orders.hasGoal = false;
+        faceTo(*p, flat(a->position));
+        doing(*p, Pedestrian::Action::Kneel);
+        if (j.time > (c.carcassKg > 40.0f ? 4.0f : 2.0f)) {
+            m_carcassMoves.push_back({c.carcass, c.carcassAt, true});
+            ++m_carcassesTaken;
+            CityEvent e;
+            e.kind = CityEvent::Kind::Message;
+            e.position = a->position;
+            e.text = "Animal Scare & Control picked up a dead animal off the road";
+            m_events.push_back(e);
+            j.stage = CarcassBoard;
+            j.time = 0.0f;
+        }
+        break;
+    case CarcassBoard:
+        doing(*p, Pedestrian::Action::None);
+        p->orders.hasFace = false;
+        goTo(*p, door, 1.4f, 0.5f);
+        if (near(*p, door, 0.7f) || j.time > 30.0f)
+            leave();
+        break;
+    default: break;
+    }
 }
 
 bool CityServices::sendAnimalControl(const World& w, TrafficSystem& traffic, PedestrianSystem& people, uint32_t ownerId)
@@ -643,6 +844,10 @@ bool CityServices::sendAnimalControl(const World& w, TrafficSystem& traffic, Ped
 
 void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt)
 {
+    if (c.carcass) {
+        stepCarcassPickup(w, c, traffic, people, dt);
+        return;
+    }
     TrafficAgent* a = truckOf(traffic, c);
     Pedestrian* owner = people.find(c.dogOwner);
     auto letGo = [&]() {

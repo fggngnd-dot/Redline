@@ -319,11 +319,16 @@ def render_preview(skin, g, path):
     for o in list(scene.collection.objects):
         if o != skin:
             o.hide_render = True
-    h = g["size"]
+    # Frame by the skin itself (an elk is half again a whitetail's size).
+    ys = [v.co.y for v in skin.data.vertices]
+    h = (max(ys) - min(ys)) / 1.25
     # The game is Y-up, Blender Z-up: turn the skin for the pictures only.
     skin.rotation_euler = (math.pi / 2, 0.0, 0.0)
     bpy.context.view_layer.update()
-    centre = Vector((0.0, -0.1 * h, 0.72 * h))
+    xs = [v.co.x for v in skin.data.vertices]
+    zs = [v.co.z for v in skin.data.vertices]
+    # Turned into Blender's frame: game z (forward) -> -y, game y (up) -> z.
+    centre = Vector(((max(xs) + min(xs)) / 2, -(max(zs) + min(zs)) / 2, (max(ys) + min(ys)) / 2))
     cam_data = bpy.data.cameras.new("cam")
     cam_data.lens = 40
     cam = bpy.data.objects.new("cam", cam_data)
@@ -551,6 +556,8 @@ def build_sdf(g, out_dir, target_tris, voxel, preview=None):
     lo = np.min([pr.bounds()[0] for pr in prims], axis=0)
     hi = np.max([pr.bounds()[1] for pr in prims], axis=0)
     v = voxel * s
+    # Big animals: keep the grid to ~24M cells (memory), at most a few mm coarser.
+    v = max(v, float(np.prod(hi - lo) / 24e6) ** (1.0 / 3.0))
     f, lab, labels = anatomy.field(prims, lo, hi, v)
     verts, faces, _, _ = marching_cubes(f, 0.0, spacing=(v, v, v))
     verts += lo

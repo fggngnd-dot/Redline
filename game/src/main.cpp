@@ -98,6 +98,7 @@
 #include "weather/Breath.h"
 #include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
+#include "hunting/FishingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
@@ -158,6 +159,7 @@
 #include "ui/FrontEnd.h"
 #include "ui/Settings.h"
 #include "wild/WildCountry.h"
+#include "wildlife/Roadside.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
 #include "places/PlaceArt.h"
@@ -611,6 +613,10 @@ bool writeRadioDemo(const std::string& path)
 //   --store-pick-at N K        at the counter: pick menu line K (1-8) at frame N
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
+//   --bed                      with --pose: bedded down (W3)
+//   --carcasses D              frame 1: five dead deer in a row D m ahead, fresh, eaten, bloated, dried, bones (W5)
+//   --spar S D                 frame 1: two males of species S squared up, antlers locked, D m ahead (W4)
+//   --fish-scene K             frame 1: Teo fishing from the nearest shore: 0 fish in the shallows, 1 a bass on, 2 landed (W8)
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 //   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
 //   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
@@ -946,6 +952,7 @@ struct Options {
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
     long animalCam = -1;        // from this frame, the fly camera frames the nearest animal (screenshots)
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
+    int birdCam = -2;           // --bird-cam K: the animal camera frames the nearest landed bird of kind K (-1 any)
     int wanted = 0;
     long carFireAt = -1;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
@@ -1028,7 +1035,12 @@ struct Options {
     long storePickAt = -1;
     int storePick = 0;
     bool licence = false;
-    bool pose = false;
+    bool pose = false, bed = false;
+    int spar = -1; // wildlife W4: two rutting males of species N squared up, posed
+    float sparDistance = 12.0f;
+    float carcasses = -1.0f; // wildlife W5: a row of deer carcasses at each stage, this far ahead
+    int roadScene = -1;      // wildlife W6: 0 deer in the headlights, 1 roadkill on the shoulder, 2 a raccoon in town
+    int fishScene = -1;      // wildlife W8: 0 fish in the shallows, 1 a bass on the line, 2 a landed bass
     bool lookAtAnimal = false;
     bool skipMenu = false;
     std::string menu;
@@ -1312,6 +1324,15 @@ Options parseOptions(int argc, char** argv)
             o.crashDemo = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--mute")) {
             o.mute = true;
+        } else if (!std::strcmp(argv[i], "--carcasses") && i + 1 < argc) { // W5: fresh..bones in a row, D m ahead
+            o.carcasses = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--road-scene") && i + 1 < argc) { // W6 (0 headlights, 1 roadkill, 2 town)
+            o.roadScene = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--fish-scene") && i + 1 < argc) { // W8 (0 shallows, 1 fish on, 2 landed)
+            o.fishScene = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
+            o.spar = int(std::strtol(argv[++i], nullptr, 10));
+            o.sparDistance = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
         } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
@@ -1734,6 +1755,8 @@ Options parseOptions(int argc, char** argv)
             o.animalCamDistance = std::strtof(argv[++i], nullptr);
             o.animalCamAngle = std::strtof(argv[++i], nullptr);
             o.animalCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--bird-cam") && i + 1 < argc) {
+            o.birdCam = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -1881,6 +1904,8 @@ Options parseOptions(int argc, char** argv)
             o.licence = true;
         } else if (!std::strcmp(argv[i], "--pose")) {
             o.pose = true;
+        } else if (!std::strcmp(argv[i], "--bed")) { // with --pose: the animals are bedded down (wildlife W3)
+            o.pose = o.bed = true;
         } else if (!std::strcmp(argv[i], "--look-at-animal")) {
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--skip-menu")) {
@@ -2611,6 +2636,7 @@ int run(int argc, char** argv, bool timeTravel)
     // Random street events (encounters/Encounters.h).
     sim.encountersEnabled = !opt.noEncounters && !std::getenv("REDLINE_NO_ENCOUNTERS");
     sandbox::wildlife::AnimalMeshes animalMeshes;
+    sandbox::hunting::FishingView fishingView;
     sandbox::hunting::HuntingView huntingView;
     huntingView.loadHud();
     huntingView.showDate = !timeTravel;
@@ -6071,14 +6097,72 @@ int run(int argc, char** argv, bool timeTravel)
             // `angle` degrees round from its nose (0 = head on, 90 = its left side).
             const sandbox::wildlife::Animal* best = nullptr;
             float bestD = 1e30f;
+            // REDLINE_ANIMAL_CAM_YOUNG=S: frame a young one of species S (a fawn, a cub) (W4).
+            // REDLINE_ANIMAL_CAM_DEAD=1: frame the middle of the dead animals (W5 carcass rows).
+            static const bool deadCam = std::getenv("REDLINE_ANIMAL_CAM_DEAD") != nullptr;
+            if (deadCam) {
+                glm::vec3 sum(0.0f);
+                int n = 0;
+                for (const auto& a : sim.wildlife().animals())
+                    if (a->state == sandbox::wildlife::AnimalState::Dead) {
+                        sum += a->position;
+                        ++n;
+                    }
+                if (n > 0) {
+                    const glm::vec3 mid = sum / float(n);
+                    glm::vec3 toPlayer = sim.player().feet() - mid;
+                    toPlayer.y = 0.0f;
+                    toPlayer = glm::length(toPlayer) > 0.1f ? glm::normalize(toPlayer) : glm::vec3(0, 0, 1);
+                    const float a = glm::radians(opt.animalCamAngle);
+                    const glm::vec3 dir(toPlayer.x * std::cos(a) - toPlayer.z * std::sin(a), 0.0f,
+                                        toPlayer.x * std::sin(a) + toPlayer.z * std::cos(a));
+                    camera.position = mid + dir * opt.animalCamDistance + glm::vec3(0.0f, opt.animalCamHeight, 0.0f);
+                    const glm::vec3 d = mid - camera.position;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                }
+            }
+            // --bird-cam K (or REDLINE_ANIMAL_CAM_BIRD=K): the nearest landed bird instead (W9 close-ups);
+            // K = -1 any kind, else only birds of kind K.
+            static const char* birdCamEnv = std::getenv("REDLINE_ANIMAL_CAM_BIRD");
+            static const bool birdCam = birdCamEnv != nullptr || opt.birdCam >= -1;
+            static const int birdCamKind = opt.birdCam >= -1 ? opt.birdCam
+                : birdCamEnv && birdCamEnv[0] != '\0' && birdCamEnv[0] != '-' ? std::atoi(birdCamEnv) : -1;
+            if (birdCam) {
+                const sandbox::wildlife::Bird* nb = nullptr;
+                float nd = 1e30f;
+                for (const auto& b : sim.wildlife().birds()) {
+                    const float d = glm::length(b.position - sim.player().feet());
+                    if (!b.dead && b.landed && d < nd && (birdCamKind < 0 || int(b.kind) == birdCamKind)) {
+                        nd = d;
+                        nb = &b;
+                    }
+                }
+                if (nb) {
+                    const sandbox::wildlife::BirdInfo& bi = sandbox::wildlife::birdInfo(nb->kind);
+                    const glm::vec3 mid = nb->position + glm::vec3(0.0f, bi.size * 0.15f, 0.0f);
+                    const float a = nb->yaw + glm::radians(opt.animalCamAngle);
+                    camera.position = mid + glm::vec3(std::sin(a) * opt.animalCamDistance, opt.animalCamHeight, std::cos(a) * opt.animalCamDistance);
+                    const glm::vec3 d = mid - camera.position;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                    shotCam = true;
+                }
+            }
+            static const char* youngEnv = std::getenv("REDLINE_ANIMAL_CAM_YOUNG");
+            static const int youngOf = youngEnv ? std::atoi(youngEnv) : -1;
             for (const auto& a : sim.wildlife().animals()) {
                 const float d = glm::length(a->position - sim.player().feet());
+                if (youngOf >= 0 && (a->mother == 0 || int(a->species) != youngOf))
+                    continue;
                 if (a->state != sandbox::wildlife::AnimalState::Dead && d < bestD) {
                     bestD = d;
                     best = a.get();
                 }
             }
-            if (best) {
+            if (best && !deadCam && !birdCam) {
                 const glm::vec3 chest = best->bones[sandbox::wildlife::Chest].position;
                 const glm::vec3 pelvis = best->bones[sandbox::wildlife::Pelvis].position;
                 const glm::vec3 mid = glm::mix(chest, pelvis, 0.35f);
@@ -6864,24 +6948,157 @@ int run(int argc, char** argv, bool timeTravel)
                 const float py = sim.player().yaw();
                 const glm::vec2 fwd(std::sin(py), std::cos(py));
                 const glm::vec2 me(feet.x, feet.z);
+                // The wildlife's season before anything is spawned (antlers, fawns, who's denned up: W4).
+                sim.wildlife().setSeason(sim.hourOfDay(), sim.weather().dayOfYear(), sim.weather().at(feet).temperature,
+                                         sim.weather().snowAt(feet).depth);
                 if (opt.animals > 0.0f)
                     sim.wildlife().spawnShowcase(*world.world, feet + glm::vec3(fwd.x, 0.0f, fwd.y) * opt.animals,
                                                  std::atan2(-fwd.x, -fwd.y), opt.animalsPage);
                 if (opt.snakeKind >= 0)
                     sim.wildlife().spawnSnake(*world.world, sandbox::wildlife::SnakeKind(opt.snakeKind % sandbox::wildlife::kSnakeKindCount),
                                               me + fwd * opt.snakeDistance, std::atan2(-fwd.x, -fwd.y) + 1.2f);
-                if (opt.birdKind >= 0)
+                if (opt.birdKind >= 0 && opt.fishScene < 0) // (the fish scene puts them on its water)
                     sim.wildlife().spawnFlock(*world.world, sandbox::wildlife::BirdKind(opt.birdKind % sandbox::wildlife::kBirdKindCount),
                                               me + fwd * opt.birdDistance, std::max(opt.birdCount, 1), true);
                 if (opt.herdSpecies >= 0)
                     sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(opt.herdSpecies % sandbox::wildlife::kSpeciesCount),
                                               me + fwd * opt.herdDistance, std::max(opt.herdCount, 1));
+                if (opt.carcasses > 0.0f) {
+                    // Fresh, eaten by coyotes, bloated, dried out, bare bones (W5).
+                    const float hours[] = {2.0f, 14.0f, 40.0f, 420.0f, 1100.0f};
+                    const float eaten[] = {0.0f, 0.55f, 0.0f, 0.3f, 0.6f};
+                    const glm::vec2 mid = me + fwd * opt.carcasses, side(fwd.y, -fwd.x);
+                    const float keep = sim.wildlife().ragdollRange;
+                    sim.wildlife().ragdollRange = 0.0f; // lie down where they stand, no tumbling
+                    for (int k = 0; k < 5; ++k) {
+                        const uint32_t id = sim.wildlife().spawn(*world.world, sandbox::wildlife::SpeciesId::Whitetail,
+                                                                 mid + side * (float(k) - 2.0f) * 2.3f, std::atan2(fwd.x, fwd.y), k == 3);
+                        if (auto* x = sim.wildlife().find(id)) {
+                            sim.wildlife().hurt(*x, sandbox::wildlife::Chest, 500.0f, glm::vec3(0.0f), x->position,
+                                                sandbox::combat::WeaponClass::Rifle, false);
+                            x->decay = hours[k];
+                            x->eaten = eaten[k];
+                            // REDLINE_CARCASS_DRESSED=1: every one field dressed (W7).
+                            x->dressed = std::getenv("REDLINE_CARCASS_DRESSED") != nullptr;
+                        }
+                    }
+                    sim.wildlife().ragdollRange = keep;
+                    sim.wildlife().scavengers = false;
+                }
+                if (opt.roadScene >= 0) {
+                    // Wildlife W6 for the camera: the nearest road to the player.
+                    using namespace sandbox::wildlife;
+                    const sandbox::World& ww = *world.world;
+                    if (opt.roadScene == 2) {
+                        // A built-up Shy Town street near the player: a raccoon and a possum on the parkway.
+                        const int cbx = ww.blockX(me.x), cbz = ww.blockZ(me.y);
+                        bool found = false;
+                        for (int r = 0; r < 80 && !found; ++r)
+                            for (int dz = -r; dz <= r && !found; ++dz)
+                                for (int dx = -r; dx <= r && !found; ++dx) {
+                                    if (std::max(std::abs(dx), std::abs(dz)) != r)
+                                        continue;
+                                    const int bx = cbx + dx, bz = cbz + dz;
+                                    if (bx < 1 || bz < 1 || bx >= ww.blocksPerSide() - 1 || bz >= ww.blocksPerSide() - 1)
+                                        continue;
+                                    const glm::vec2 c = ww.blockMin(bx, bz) + glm::vec2(ww.settings().blockSize * 0.5f);
+                                    const float d = ww.density(c);
+                                    if (ww.blockKind(bx, bz) != sandbox::BlockKind::Urban || d < 0.25f || d > 0.6f || ww.roadX(bx, bz) != sandbox::RoadKind::Street)
+                                        continue;
+                                    // Stand on the street's far kerb looking back at the parkway.
+                                    const glm::vec2 park = ww.blockMin(bx, bz) + glm::vec2(ww.settings().blockSize * 0.5f, 2.2f);
+                                    const glm::vec2 stand = park - glm::vec2(0.0f, 13.0f);
+                                    sim.dropPlayerAt(stand.x, stand.y, 0.0f);
+                                    const uint32_t coon = sim.wildlife().spawn(ww, SpeciesId::Raccoon, park + glm::vec2(-1.2f, 0.0f), 1.9f, true);
+                                    const uint32_t pos = sim.wildlife().spawn(ww, SpeciesId::Opossum, park + glm::vec2(1.6f, 0.6f), -2.2f, false);
+                                    for (uint32_t id : {coon, pos})
+                                        if (Animal* x = sim.wildlife().find(id)) {
+                                            x->urban = true;
+                                            x->posing = true;
+                                            x->state = id == coon ? AnimalState::Alert : AnimalState::Graze;
+                                            x->threat = glm::vec3(stand.x, 0.0f, stand.y);
+                                        }
+                                    found = true;
+                                }
+                    } else {
+                        const RoadSpot road = nearestRoad(ww, me, 800.0f);
+                        if (road.found) {
+                            const glm::vec2 side(road.along.y, -road.along.x);
+                            const float yaw = std::atan2(road.along.x, road.along.y);
+                            if (opt.roadScene == 0) {
+                                // A doe and her yearling frozen in the lane, 30 m ahead of the player's car.
+                                const glm::vec2 carAt = road.point - side * 1.9f;
+                                if (sandbox::Car* car = sim.cars().spawn(0, 7u, glm::vec3(carAt.x, ww.groundHeight(carAt) + 0.8f, carAt.y), yaw)) {
+                                    sim.putPlayerInCar(*car);
+                                    const glm::vec2 deerAt = carAt + road.along * 17.0f;
+                                    const uint32_t doe = sim.wildlife().spawn(ww, SpeciesId::Whitetail, deerAt + side * 0.6f, yaw + 3.1416f - 0.5f, false);
+                                    const uint32_t kid = sim.wildlife().spawn(ww, SpeciesId::Whitetail, deerAt + side * 3.2f + road.along * 2.5f,
+                                                                              yaw + 3.1416f + 0.9f, true);
+                                    for (uint32_t id : {doe, kid})
+                                        if (Animal* x = sim.wildlife().find(id)) {
+                                            x->posing = true;
+                                            x->state = AnimalState::Freeze;
+                                            x->threat = car->current.position;
+                                        }
+                                }
+                            } else {
+                                // What the night left on the shoulder: a deer, a raccoon, a possum.
+                                const glm::vec2 at = road.point + road.along * 25.0f;
+                                sim.wildlife().spawnCarcass(ww, SpeciesId::Whitetail, at + side * (road.halfWidth + 0.8f), yaw + 0.4f, 8.0f, 0.0f, true);
+                                sim.wildlife().spawnCarcass(ww, SpeciesId::Raccoon, at + side * (road.halfWidth - 1.8f) + road.along * 6.0f, yaw - 1.2f, 30.0f, 0.2f, true);
+                                sim.wildlife().spawnCarcass(ww, SpeciesId::Opossum, at - side * 1.2f - road.along * 5.0f, yaw + 2.0f, 4.0f, 0.0f, true);
+                                sim.dropPlayerAt(at.x + side.x * (road.halfWidth + 4.0f), at.y + side.y * (road.halfWidth + 4.0f), yaw);
+                                sim.wildlife().scavengers = false;
+                            }
+                        }
+                    }
+                    sim.wildlife().roadkill = false;
+                }
+                if (opt.fishScene >= 0) {
+                    glm::vec2 shore, out;
+                    if (sandbox::wildlife::findShore(*world.world, me, shore, out)) {
+                        sim.dropPlayerAt(shore.x, shore.y, std::atan2(out.x, out.y));
+                        sim.hunting().fishing().stage(opt.fishScene, *world.world, sim.wildlife().fishes(), sim.player().feet(), out);
+                        gearSys.kit().give(sandbox::gear::GearId::FishingRod); // (the rod in his hands on the gear wheel too)
+                        gearSys.kit().select(sandbox::gear::GearId::FishingRod);
+                        if (opt.birdKind >= 0) // --birds with --fish-scene: the flock on the water (or the beach: negative distance)
+                            sim.wildlife().spawnFlock(*world.world, sandbox::wildlife::BirdKind(opt.birdKind % sandbox::wildlife::kBirdKindCount),
+                                                      shore + out * opt.birdDistance, std::max(opt.birdCount, 1), true);
+                        char msg[128];
+                        std::snprintf(msg, sizeof msg, "Fish scene %d at (%.0f, %.0f) facing the water", opt.fishScene, double(shore.x),
+                                      double(shore.y));
+                        redline::log::info(msg);
+                    }
+                }
+                if (opt.spar >= 0) {
+                    using sandbox::wildlife::AnimalState;
+                    const auto sp = sandbox::wildlife::SpeciesId(opt.spar % sandbox::wildlife::kSpeciesCount);
+                    const glm::vec2 mid = me + fwd * opt.sparDistance, side(fwd.y, -fwd.x);
+                    const uint32_t a = sim.wildlife().spawn(*world.world, sp, mid + side, std::atan2(-side.x, -side.y), true);
+                    const uint32_t b = sim.wildlife().spawn(*world.world, sp, mid - side, std::atan2(side.x, side.y), true);
+                    for (uint32_t id : {a, b})
+                        if (auto* x = sim.wildlife().find(id)) {
+                            // Foreheads together, at the gap the skeletons call for.
+                            const float g = sandbox::wildlife::WildlifeSystem::sparGap(sim.wildlife().build(x->build).skeleton);
+                            const glm::vec2 at = mid + side * (id == a ? 0.5f : -0.5f) * g;
+                            x->position = glm::vec3(at.x, world.world->groundHeight(at), at.y);
+                            x->state = AnimalState::Spar;
+                            x->rival = id == a ? b : a;
+                            x->posing = true;
+                            x->motion.spar = 1.0f;
+                        }
+                }
                 if (opt.legend >= 0)
                     sim.wildlife().spawnLegendary(*world.world, opt.legend % sandbox::wildlife::kLegendaryCount,
                                                   me + fwd * opt.legendDistance);
                 if (opt.pose)
-                    for (const auto& a : sim.wildlife().animals())
+                    for (const auto& a : sim.wildlife().animals()) {
                         a->posing = true;
+                        if (opt.bed) {
+                            a->state = sandbox::wildlife::AnimalState::Rest;
+                            a->motion.rest = 1.0f;
+                        }
+                    }
             }
         }
         // The auto pound's gate: E pays the fees and gets your car back.
@@ -7175,6 +7392,16 @@ int run(int argc, char** argv, bool timeTravel)
             using namespace sandbox::gear;
             sandbox::Player& pl = sim.player();
             GearKit& kit = gearSys.kit();
+            {
+                // The fishing rod (wildlife W8) is one thing in both places: bought at Earl's it goes on
+                // the wheel; on the wheel, Earl's rod and tackle are yours. Out exactly while it's held.
+                sandbox::hunting::Fishing& rod = sim.hunting().fishing();
+                if (rod.owned && !kit.owns(GearId::FishingRod))
+                    kit.give(GearId::FishingRod);
+                if (kit.owns(GearId::FishingRod))
+                    rod.owned = true;
+                sim.gearRod = kit.owns(GearId::FishingRod) ? (kit.held() == GearId::FishingRod ? 1 : 0) : -1;
+            }
             // (--player-cam films Teo with the fly camera: his gear still works for the screenshot.)
             const bool onFootG = (!flying || opt.playerCam >= 0) && !driving && !boating && pl.state() == sandbox::Player::State::OnFoot;
             const bool allowedG = !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open() &&
@@ -8467,6 +8694,8 @@ int run(int argc, char** argv, bool timeTravel)
                     h.forwardModel = d * (facing * h.forwardModel);
                     h.upModel = d * (facing * h.upModel);
                 }
+                if (sim.hunting().fishing().rodOut())
+                    h.posed = false; // the fishing system draws the rod it casts (no second rod from the gear props)
                 gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
                               float(sim.time()), instances, renderer.localLights);
             }
@@ -9396,6 +9625,9 @@ int run(int argc, char** argv, bool timeTravel)
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
                                 sim.hunting().senseOn(), instances);
+        // Fish under the water, and the rod, line and lure (W8).
+        fishingView.draw(sim.wildlife().fishes(), sim.hunting().fishing(), float(sim.time()), blend, viewPos,
+                         redline::Frustum(view.projection * view.view), instances);
         // Substation yards (sparks, burning transformers), dumpsters, security cameras.
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);

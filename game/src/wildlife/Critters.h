@@ -24,6 +24,8 @@ enum class BirdKind : uint8_t {
     BaldEagle, Vulture, Mallard, Heron, Crane, Turkey, Pheasant, Owl, Gull, Parakeet, Cardinal,
     // Big Ernie's escapees.
     Macaw, Flamingo, Pelican, Condor, Peafowl, Ostrich,
+    // Up close (W9): the songbirds at the edges, the water birds and the fishers.
+    Robin, BlueJay, Chickadee, Blackbird, Loon, Egret, Cormorant, Osprey, Kingfisher,
     Count
 };
 constexpr int kBirdKindCount = int(BirdKind::Count);

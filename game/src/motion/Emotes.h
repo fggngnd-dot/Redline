@@ -59,6 +59,10 @@ GripPair emoteGrips(Emote e, float time);
 // mode 2: a selfie, the right arm out to `phoneAt` (world, where the game puts
 // the camera) and the free left hand doing `gesture` (phone::SelfiePose: 0 smile,
 // 1 peace, 2 thumbs up, 3 point, 4 tough, 5 wave), with the head turned to the lens.
+// Holding a fishing rod (wildlife W8): the right hand round the reel seat at `reelHand`, the
+// left on the reel's crank at `crankHand` (world), elbows down and in. `weight` 0..1.
+void applyRodHold(const redline::physics::HumanoidRig& rig, redline::physics::HumanoidPose& pose, const glm::vec3& feet,
+                  const glm::quat& facing, const glm::vec3& reelHand, const glm::vec3& crankHand, float weight);
 void applyPhoneCamera(int mode, int gesture, float time, const glm::vec3& phoneAt, const redline::physics::HumanoidRig& rig,
                       redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& facing, float weight);
 GripPair phoneCameraGrips(int mode, int gesture);
