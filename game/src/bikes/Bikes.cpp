@@ -483,9 +483,9 @@ std::vector<BikeDesign> buildCatalogue()
     };
     auto tyre = [](float rimInches, float widthMm, float aspect) { return 0.5f * rimInches * 0.0254f + widthMm * 0.001f * aspect; };
     {
-        // Waspa Primadonna: the classic Italian-style 125 scooter. Pressed-steel monocoque, 11/12 in wheels,
+        // Aurelia Lucca 125: the classic Italian-style 125 scooter. Pressed-steel monocoque, 11/12 in wheels,
         // air-cooled single on a swinging engine unit, CVT. 7.8 kW at 7700, 10.4 Nm at 6500, ~125 kg wet.
-        BikeDesign d = moto("Primadonna 125", "Waspa", "scooter", FrameStyle::StepThrough, BikeKind::Moped);
+        BikeDesign d = moto("Lucca 125", "Aurelia", "scooter", FrameStyle::StepThrough, BikeKind::Moped);
         d.engine = EngineLayout::Single;
         d.cylinders = 1;
         d.displacement = 124.0f;
@@ -533,10 +533,10 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Ronin R-Wan: the litre superbike. Crossplane inline-four, 146 kW at 13,500, 112 Nm at 11,500,
+        // Takara Raiden 1000: the litre superbike. Crossplane inline-four, 146 kW at 13,500, 112 Nm at 11,500,
         // 203 kg wet, 1405 mm wheelbase, 24 deg / 102 mm, 6-speed with a quickshifter, launch, wheelie and
         // traction control, the 299 km/h gentleman's limit.
-        BikeDesign d = moto("R-Wan", "Ronin", "superbike", FrameStyle::Supersport, BikeKind::Motorbike);
+        BikeDesign d = moto("Raiden 1000", "Takara", "superbike", FrameStyle::Supersport, BikeKind::Motorbike);
         d.engine = EngineLayout::InlineFour;
         d.cylinders = 4;
         d.displacement = 998.0f;
@@ -587,10 +587,10 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Kaboomi Zinja 400: the A2 starter sportbike. Parallel twin, 36 kW at 10,000, 38 Nm at 8000,
+        // Takara Tora 400: the A2 starter sportbike. Parallel twin, 36 kW at 10,000, 38 Nm at 8000,
         // 166 kg wet, 1370 mm, 24.7 deg / 92 mm; 6-speed 2.929 / 2.056 / 1.619 / 1.333 / 1.154 / 1.037,
         // primary 2.219, final 41/14.
-        BikeDesign d = moto("Zinja 400", "Kaboomi", "sport bike", FrameStyle::Supersport, BikeKind::Motorbike);
+        BikeDesign d = moto("Tora 400", "Takara", "sport bike", FrameStyle::Supersport, BikeKind::Motorbike);
         d.engine = EngineLayout::ParallelTwin;
         d.cylinders = 2;
         d.displacement = 399.0f;
@@ -638,9 +638,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Bolognese Monstrosity: the naked Italian. 937 cc 11-degree L-twin, 82 kW at 9250, 93 Nm at 6500,
+        // Ravelli Bestia 937: the naked Italian. 937 cc 11-degree L-twin, 82 kW at 9250, 93 Nm at 6500,
         // 188 kg wet, 1474 mm, 24 deg / 93 mm; quickshifter up and down, cornering ABS, wheelie control.
-        BikeDesign d = moto("Monstrosity 937", "Bolognese", "naked", FrameStyle::Naked, BikeKind::Motorbike);
+        BikeDesign d = moto("Bestia 937", "Ravelli", "naked", FrameStyle::Naked, BikeKind::Motorbike);
         d.engine = EngineLayout::VTwin;
         d.cylinders = 2;
         d.displacement = 937.0f;
@@ -690,10 +690,10 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Hogwash Road Baron: the big American bagger. 1868 cc 45-degree pushrod V-twin, ~160 Nm at 3000,
+        // Bancroft Prairie 1868: the big American bagger. 1868 cc 45-degree pushrod V-twin, ~160 Nm at 3000,
         // 70 kW at 5000, 375 kg, 1625 mm, 29 deg / 170 mm, floorboards that scrape at ~31 deg, a belt drive,
         // 6-speed (overall 9.6 in first to 2.875 in sixth).
-        BikeDesign d = moto("Road Baron", "Hogwash", "bagger", FrameStyle::Cruiser, BikeKind::Motorbike);
+        BikeDesign d = moto("Prairie 1868", "Bancroft", "bagger", FrameStyle::Cruiser, BikeKind::Motorbike);
         d.engine = EngineLayout::VTwin;
         d.cylinders = 2;
         d.displacement = 1868.0f;
@@ -743,9 +743,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Bavaria RT: the long-distance tourer. 1254 cc boxer with variable cam timing, 100 kW at 7750,
+        // Hartmann Alpen T 1250: the long-distance tourer. 1254 cc boxer with variable cam timing, 100 kW at 7750,
         // 143 Nm at 6250, 279 kg, 1485 mm, 116 mm trail, shaft drive, a tall screen, cases and a top box.
-        BikeDesign d = moto("RT 1250", "Bavaria", "tourer", FrameStyle::Tourer, BikeKind::Motorbike);
+        BikeDesign d = moto("Alpen T 1250", "Hartmann", "tourer", FrameStyle::Tourer, BikeKind::Motorbike);
         d.engine = EngineLayout::Boxer;
         d.cylinders = 2;
         d.displacement = 1254.0f;
@@ -808,9 +808,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Dirtsu CR-Ugh 450: a motocross bike. 450 cc single, 39 kW at 9100, 48 Nm at 6600 (rear-wheel dyno),
+        // Takara MX 450: a motocross bike. 450 cc single, 39 kW at 9100, 48 Nm at 6600 (rear-wheel dyno),
         // ~111 kg ready to ride, 1480 mm, 27 deg / 114 mm, 310 mm of travel each end, 5-speed, no lights.
-        BikeDesign d = moto("CR-Ugh 450", "Dirtsu", "motocross", FrameStyle::Motocross, BikeKind::DirtBike);
+        BikeDesign d = moto("MX 450", "Takara", "motocross", FrameStyle::Motocross, BikeKind::DirtBike);
         d.engine = EngineLayout::Single;
         d.cylinders = 1;
         d.displacement = 450.0f;
@@ -858,9 +858,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // KTN Excess 300: a two-stroke enduro plated for the road. Little low down, then it comes on the pipe
+        // Volkmar Enduro 300: a two-stroke enduro plated for the road. Little low down, then it comes on the pipe
         // at ~6000 and screams to 9500; ~35 kW, ~112 kg with fuel, 6-speed, lights, mirrors, a plate.
-        BikeDesign d = moto("Excess 300", "KTN", "enduro", FrameStyle::Enduro, BikeKind::DirtBike);
+        BikeDesign d = moto("Enduro 300", "Volkmar", "enduro", FrameStyle::Enduro, BikeKind::DirtBike);
         d.engine = EngineLayout::TwoStroke;
         d.cylinders = 1;
         d.displacement = 293.0f;
@@ -908,9 +908,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Dirtsu Grom-ish: the 125 cc mini bike. Air-cooled single, 7.2 kW at 7250, 10.8 Nm at 5500, 103 kg,
+        // Takara Pup 125: the 125 cc mini bike. Air-cooled single, 7.2 kW at 7250, 10.8 Nm at 5500, 103 kg,
         // 1200 mm, 25 deg / 84 mm, 12 in wheels, 5-speed, chain 15/38.
-        BikeDesign d = moto("Grom-ish 125", "Dirtsu", "mini bike", FrameStyle::MiniBike, BikeKind::Motorbike);
+        BikeDesign d = moto("Pup 125", "Takara", "mini bike", FrameStyle::MiniBike, BikeKind::Motorbike);
         d.engine = EngineLayout::Single;
         d.cylinders = 1;
         d.displacement = 124.0f;
@@ -957,9 +957,9 @@ std::vector<BikeDesign> buildCatalogue()
         c.push_back(d);
     }
     {
-        // Zerro Volt: the electric naked. A 190 Nm motor (flat to ~4100 rpm, then 82 kW of constant power),
+        // Ampere SR Volt: the electric naked. A 190 Nm motor (flat to ~4100 rpm, then 82 kW of constant power),
         // one belt ratio (90/20), 17.3 kWh, 226 kg, regen on a closed throttle, silent but for the whine.
-        BikeDesign d = moto("Volt SR", "Zerro", "electric naked", FrameStyle::ElectricNaked, BikeKind::Motorbike);
+        BikeDesign d = moto("SR Volt", "Ampere", "electric naked", FrameStyle::ElectricNaked, BikeKind::Motorbike);
         d.engine = EngineLayout::Electric;
         d.mass = 226.0f;
         d.wheelbase = 1.45f;

@@ -74,9 +74,9 @@ void fromPack(BikeDesign& d)
         d.rakeDegrees = std::atan2(-a.z, a.y) * 180.0f / kPi;
         d.maxSteerDegrees = std::max(std::abs(s->hi), std::abs(s->lo));
     }
-    // The rider's hips sit a little above and behind the seat's top at its lowest point.
+    // The model's rider point is where the hips go (about 9 cm over the seat's top, as the drawn bikes have it).
     if (p->seat != glm::vec3(0.0f))
-        d.saddle = p->seat + glm::vec3(0.0f, 0.07f, -0.02f);
+        d.saddle = p->seat;
     const BikePackPiece* l = p->piece("brake_lever");
     const BikePackPiece* r = p->piece("clutch_lever");
     const BikePackPiece* t = p->piece("throttle");

@@ -1479,7 +1479,7 @@ void chassis(MeshBuilder& mb, const BikeDesign& d, const Layout& L)
         bodyLoft(mb, {{z0 + 0.25f, y0 - 0.0f, 0.08f * wide, 0.008f}, {z0 + 0.14f, y0 + (tourer ? 0.14f : 0.06f), 0.13f * wide, 0.01f},
                       {z0 + 0.04f, y0 + (tourer ? 0.3f : 0.12f), 0.14f * wide, 0.008f}},
                  glm::vec3(0.25f, 0.27f, 0.3f), Material::CarGlass, 20);
-        // Headlamps in the nose: twin slim LED units (the R-Wan's slit DRLs over the projector in the intake).
+        // Headlamps in the nose: twin slim LED units (the Raiden's slit DRLs over the projector in the intake).
         for (int s = -1; s <= 1; s += 2) {
             lens(mb, glm::vec3(float(s) * (tourer ? 0.12f : 0.075f), y0 - 0.1f, z0 + (tourer ? 0.32f : 0.3f)), glm::vec3(tourer ? 0.07f : 0.05f, 0, 0),
                  glm::vec3(0, 0.018f, 0.0f), glm::vec3(0, -0.006f, 0.02f), 0.0f, glm::vec3(1.0f));

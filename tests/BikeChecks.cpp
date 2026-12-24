@@ -613,11 +613,11 @@ int main()
                 check(r.shifts >= int(bikeCatalogue()[size_t(w.m)].gearRatios.size()) - 2, n + ": up through the gears", double(r.shifts));
         }
         const FlatOut grom = flatOut(int(BikeModel::DirtsuGromish), 60.0f);
-        check(grom.t60 > 4.5f && grom.t60 < 7.5f, "Grom-ish 125: 0-60 km/h in 4.5-7.5 s", double(grom.t60));
-        check(grom.top > 85.0f && grom.top < 102.0f, "Grom-ish 125: tops out at 85-102 km/h", double(grom.top));
+        check(grom.t60 > 4.5f && grom.t60 < 7.5f, "Takara Pup 125: 0-60 km/h in 4.5-7.5 s", double(grom.t60));
+        check(grom.top > 85.0f && grom.top < 102.0f, "Takara Pup 125: tops out at 85-102 km/h", double(grom.top));
         const FlatOut waspa = flatOut(int(BikeModel::WaspaPrimadonna), 60.0f, 0.0f, false);
-        check(waspa.t50 > 3.8f && waspa.t50 < 7.0f, "Primadonna 125: 0-50 km/h in 3.8-7 s (twist and go)", double(waspa.t50));
-        check(waspa.top > 80.0f && waspa.top < 99.0f, "Primadonna 125: tops out at 80-99 km/h", double(waspa.top));
+        check(waspa.t50 > 3.8f && waspa.t50 < 7.0f, "Aurelia Lucca 125: 0-50 km/h in 3.8-7 s (twist and go)", double(waspa.t50));
+        check(waspa.top > 80.0f && waspa.top < 99.0f, "Aurelia Lucca 125: tops out at 80-99 km/h", double(waspa.top));
         check(waspa.rpmAt40 > 6300.0f && waspa.rpmAt40 < 8200.0f, "the CVT holds the engine near its best revs pulling away (rpm at 40 km/h)",
               double(waspa.rpmAt40));
     }
@@ -659,10 +659,10 @@ int main()
         float g = 0.0f;
         bool abs = false, stayed = false;
         stop(BikeModel::RoninRWan, g, abs, stayed);
-        check(g > 0.85f && g < 1.2f, "Ronin R-Wan full brakes from 100 km/h: 0.85-1.2 g", double(g));
+        check(g > 0.85f && g < 1.2f, "Takara Raiden 1000 full brakes from 100 km/h: 0.85-1.2 g", double(g));
         check(stayed, "and the rider stays aboard", double(stayed));
         stop(BikeModel::HogwashRoadBaron, g, abs, stayed);
-        check(g > 0.7f && g < 1.05f && stayed, "Hogwash Road Baron: 0.7-1.05 g", double(g));
+        check(g > 0.7f && g < 1.05f && stayed, "Bancroft Prairie 1868: 0.7-1.05 g", double(g));
     }
     {
         // Rolling off the throttle at 100 km/h: engine braking slows a big twin noticeably; the electric one's
