@@ -399,6 +399,101 @@ void CombatView::hydrantGeyser(const glm::vec3& stub, float dt)
     }
 }
 
+void CombatView::manholeSurge(const glm::vec3& hole, float strength, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // A column h high leaves at sqrt(2 g h): 0.3 m at 2.4 m/s, 1.5 m at 5.4 m/s. Wide
+    // and lumpy (the lid's gone, the water comes up the whole 60 cm hole), brown with
+    // what it's carried up, falling back on the water round it.
+    const float h = 0.25f + 1.3f * std::clamp(strength, 0.0f, 1.0f);
+    const float v0 = std::sqrt(2.0f * 9.81f * h);
+    float n = (120.0f + 260.0f * strength) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        const glm::vec3 side = randomDir();
+        const glm::vec2 s2 = glm::normalize(glm::vec2(side.x, side.z) + glm::vec2(1e-4f, 0.0f));
+        const float r = 0.28f * std::sqrt(random());
+        Particle q;
+        q.position = hole + glm::vec3(s2.x * r, 0.02f, s2.y * r);
+        q.velocity = glm::vec3(s2.x, 0.0f, s2.y) * (0.4f + 1.4f * random() * (r / 0.28f)) + glm::vec3(0.0f, v0 * (0.55f + 0.45f * random()), 0.0f);
+        q.color = glm::mix(glm::vec3(0.36f, 0.30f, 0.22f), glm::vec3(0.70f, 0.70f, 0.66f), 0.35f * random());
+        q.size = 0.02f + 0.03f * random();
+        q.grow = 0.04f;
+        q.stretch = 0.03f;
+        q.maxLife = 0.6f + 0.8f * random();
+        q.gravity = 9.81f;
+        q.drag = 0.6f;
+        q.floor = hole.y;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::hydrantOpen(const glm::vec3& base, const glm::vec3& out, bool sprayCap, float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    // The side outlet sits ~0.45 m up. Wide open on a 4-5 bar main the water
+    // leaves at ~12-15 m/s once the hose threads and the cap's chain have
+    // broken it up, a rope of water bending down to hit the road 6-9 m out and
+    // splash on across it; a spray cap (a slotted disc) turns it into a wide,
+    // upward fan of small drops at ~7 m/s.
+    const glm::vec3 side(-out.z, 0.0f, out.x);
+    const glm::vec3 nozzle = base + glm::vec3(0.0f, 0.45f, 0.0f) + out * 0.18f;
+    float n = (sprayCap ? 260.0f : 380.0f) * dt;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.position = nozzle + randomDir() * 0.03f;
+        if (sprayCap) {
+            const float fan = (random() - 0.5f) * 2.1f; // ~120 degrees wide
+            const glm::vec3 dir = glm::normalize(out * std::cos(fan) + side * std::sin(fan) + glm::vec3(0.0f, 0.55f + 0.35f * random(), 0.0f));
+            q.velocity = dir * (5.5f + 2.5f * random());
+            q.size = 0.008f + 0.01f * random();
+            q.stretch = 0.03f;
+            q.drag = 1.1f;
+        } else {
+            const bool core = random() < 0.6f;
+            const glm::vec3 wob = randomDir() * (core ? 0.25f : 1.4f);
+            q.velocity = out * (core ? 12.0f + 1.5f * random() : 7.0f + 5.0f * random()) + glm::vec3(0.0f, 1.4f, 0.0f) + wob;
+            q.size = core ? 0.022f + 0.016f * random() : 0.012f + 0.014f * random();
+            q.stretch = 0.05f;
+            q.drag = core ? 0.25f : 0.9f;
+        }
+        q.color = glm::vec3(0.82f, 0.86f, 0.89f) * (0.9f + 0.12f * random());
+        q.grow = 0.02f;
+        q.maxLife = 1.4f + 0.6f * random();
+        q.gravity = 9.81f;
+        q.floor = base.y + 0.02f;
+        m_particles.push_back(q);
+    }
+    // Where the jet comes down: water sheeting and bouncing off the road.
+    if (!sprayCap) {
+        float m = 90.0f * dt;
+        while (m > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+            if (m < 1.0f && random() > m)
+                break;
+            m -= 1.0f;
+            Particle q;
+            q.position = base + out * (6.5f + 2.5f * random()) + side * (random() - 0.5f) * 1.2f + glm::vec3(0.0f, 0.03f, 0.0f);
+            q.velocity = out * (2.0f + 3.0f * random()) + side * (random() - 0.5f) * 3.0f + glm::vec3(0.0f, 1.0f + 1.5f * random(), 0.0f);
+            q.color = glm::vec3(0.84f, 0.88f, 0.9f);
+            q.size = 0.012f + 0.012f * random();
+            q.stretch = 0.02f;
+            q.grow = 0.02f;
+            q.maxLife = 0.6f + 0.5f * random();
+            q.gravity = 9.81f;
+            q.drag = 0.9f;
+            q.floor = base.y;
+            m_particles.push_back(q);
+        }
+    }
+}
+
 void CombatView::waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength)
 {
     const int n = int(std::clamp(strength, 0.1f, 4.0f) * 90.0f);
@@ -1154,7 +1249,8 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             const Rgba magCol = combat.magazine(id) == 0 ? accent : Rgba::white();
             m_hud.shadowedText(mag, {right - wSpare - 10.0f * s, base}, 58.0f * s, magCol, TextAlign::Right);
         }
-        m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
+        if (!quiet || w.cls != WeaponClass::None)
+            m_hud.shadowedText(w.name, {right, base - (usesAmmo(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
                            TextAlign::Right);
         if (combat.reloading()) {
             const float bw = 200.0f * s, bh = 5.0f * s;

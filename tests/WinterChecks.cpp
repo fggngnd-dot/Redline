@@ -28,6 +28,8 @@
 #include "weather/SnowTracks.h"
 #include "weather/Seasons.h"
 #include "weather/WeatherSystem.h"
+#include "weather/SunPath.h"
+#include "weather/Holidays.h"
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -38,6 +40,11 @@
 #include <memory>
 #include <sstream>
 
+#include "weather/Fireworks.h"
+#include "weather/CarSnow.h"
+#include "Animation.h"
+#include "weather/FlagCloth.h"
+#include "PorchFlags.h"
 #include <cmath>
 #include <cstdio>
 #include <glm/glm.hpp>
@@ -308,18 +315,25 @@ void drivingChecks()
             in.steer = 1.0f;
             in.throttle = 0.35f;
             float best = 0.0f;
+            glm::vec3 lastFwd = pad.car->state().rotation * glm::vec3(0, 0, 1);
             for (int i = 0; i < 60 * 25; ++i) {
                 pad.step(in);
                 const auto& st = pad.car->state();
+                const glm::vec3 fwd = st.rotation * glm::vec3(0, 0, 1);
+                const float yawRate = std::atan2(glm::cross(lastFwd, fwd).y, glm::dot(lastFwd, fwd)) * 60.0f;
+                lastFwd = fwd;
                 if (i > 60 * 10) {
+                    // Lateral acceleration v * yaw rate: a slide that runs wide on snow can be
+                    // quicker round a bigger circle, but it never pulls as many g.
                     const float v = glm::length(st.velocity);
-                    best = std::max(best, v);
+                    best = std::max(best, v * std::abs(yawRate) / 9.81f);
                 }
             }
             return best;
         };
         const float vDry = cornerG(dryW), vSnow = cornerG(surfaceOf(packed));
-        check(vSnow < vDry * 0.85f, "round a tight circle on full throttle-ish: slower on snow (speed ratio)", vSnow / std::max(vDry, 0.01f));
+        std::printf("    skidpad: dry %.2f g, packed snow %.2f g\n", vDry, vSnow);
+        check(vSnow < vDry * 0.85f, "round a tight circle on full throttle-ish: far less grip on snow (lateral g ratio)", vSnow / std::max(vDry, 0.01f));
     }
 
     std::printf("Winter S2: drivers\n");
@@ -675,6 +689,7 @@ int main()
         const WeatherHere h = b.at(kCountry);
         check(glm::length(glm::vec2(h.wind.x, h.wind.z)) > 8.0f, "a blizzard's gale (m/s)", glm::length(glm::vec2(h.wind.x, h.wind.z)));
         check(h.snowRate > 0.3f, "and heavy snow", h.snowRate);
+        check(h.cloudBase < 450.0f && h.stratus > 0.7f, "it snows from a low, flat deck (m: tower tops go into it)", h.cloudBase);
         Regime r;
         check(regimeFromName("blizzard", r) && r == Regime::Blizzard, "--weather blizzard", 0.0);
         check(regimeFromName("snow", r) && r == Regime::Rainy, "--weather snow is a front (snows when cold)", 0.0);
@@ -756,6 +771,454 @@ int main()
     drivingChecks();
     trackChecks();
     plowMarkChecks();
+
+    std::printf("Seasons on the ground (S7)\n");
+    {
+        WeatherSystem w(7, geo());
+        w.setDayOfYear(20.0f);
+        const float jan = w.grassGreen();
+        w.setDayOfYear(196.0f);
+        const float jul = w.grassGreen();
+        w.setDayOfYear(85.0f);
+        const float lateMar = w.grassGreen();
+        w.setDayOfYear(130.0f);
+        const float may = w.grassGreen();
+        w.setDayOfYear(345.0f);
+        const float dec = w.grassGreen();
+        check(jan < 0.05f && dec < 0.1f, "the grass is dormant straw in January and mid-December", jan + dec);
+        check(jul > 0.95f, "and lush in July", jul);
+        check(lateMar < 0.2f && may > 0.8f, "it greens up between late March and May", may - lateMar);
+
+        auto night = [](float t, float cloud, float wind, float hours, GroundWater g = {}) {
+            WeatherHere h;
+            h.temperature = t;
+            h.cloudCover = cloud;
+            h.wind = glm::vec3(wind, 0.0f, 0.0f);
+            for (int i = 0; i < int(hours * 6.0f); ++i)
+                WeatherSystem::stepFrost(g, h, 600.0f, 0.0f);
+            return g;
+        };
+        const GroundWater clearCalm = night(-3.0f, 0.05f, 1.0f, 8.0f);
+        check(clearCalm.frost > 0.8f, "a clear, still night at -3 C leaves a white frost by dawn", clearCalm.frost);
+        check(night(-3.0f, 0.95f, 1.0f, 8.0f).frost < 0.3f, "under thick cloud, little or none", night(-3.0f, 0.95f, 1.0f, 8.0f).frost);
+        check(night(-3.0f, 0.05f, 9.0f, 8.0f).frost < 0.3f, "nor in a stiff wind", night(-3.0f, 0.05f, 9.0f, 8.0f).frost);
+        check(night(2.0f, 0.05f, 1.0f, 8.0f).frost > 0.3f, "a clear calm +2 C night can still frost the grass (it radiates below the air)",
+              night(2.0f, 0.05f, 1.0f, 8.0f).frost);
+        GroundWater morning = clearCalm;
+        WeatherHere sunny;
+        sunny.temperature = -1.0f;
+        sunny.cloudCover = 0.1f;
+        for (int i = 0; i < 12; ++i)
+            WeatherSystem::stepFrost(morning, sunny, 600.0f, 0.6f);
+        check(morning.frost < 0.15f, "two hours of morning sun takes it off", morning.frost);
+        GroundWater wet;
+        wet.puddles = 0.8f;
+        const GroundWater frozen = night(-6.0f, 0.9f, 4.0f, 6.0f, wet);
+        check(frozen.puddleIce > 0.9f, "puddles freeze over in a few hours at -6 C", frozen.puddleIce);
+        GroundWater thaw = frozen;
+        WeatherHere mild;
+        mild.temperature = 5.0f;
+        for (int i = 0; i < 12; ++i)
+            WeatherSystem::stepFrost(thaw, mild, 600.0f, 0.3f);
+        check(thaw.puddleIce < 0.1f, "and thaw in a couple of hours at +5 C", thaw.puddleIce);
+    }
+
+    std::printf("Spring thaw (S9)\n");
+    {
+        const float feb = WeatherSystem::freezeThawCyclesOn(45.0f, 0.0f), mar = WeatherSystem::freezeThawCyclesOn(74.0f, 0.0f);
+        const float apr = WeatherSystem::freezeThawCyclesOn(105.0f, 0.0f), jul = WeatherSystem::freezeThawCyclesOn(196.0f, 0.0f);
+        check(feb > 8.0f && mar > 8.0f, "Shy Town's late winter is full of freeze-thaw days (weighted count)", feb);
+        check(apr < mar && jul < 0.5f, "fewer in April, none in July", apr);
+        const float sMar = WeatherSystem::potholeSeasonOn(80.0f, 0.0f), sJan = WeatherSystem::potholeSeasonOn(15.0f, 0.0f);
+        const float sJul = WeatherSystem::potholeSeasonOn(196.0f, 0.0f), sMay = WeatherSystem::potholeSeasonOn(140.0f, 0.0f);
+        check(sMar > 0.7f, "pothole season peaks in March", sMar);
+        check(sJan < sMar && sMay < 0.25f && sJul < 0.02f, "a little in a cold January, over by late May, none in summer", sJan + sMay + sJul);
+        check(WeatherSystem::potholeSeasonOn(15.0f, 8.0f) > sJan + 0.1f, "a January thaw brings them out early",
+              WeatherSystem::potholeSeasonOn(15.0f, 8.0f));
+        // Frost in the soil.
+        auto days = [](GroundWater g, float t, float n, float sun, float waterPerDay, float snow = 0.0f) {
+            for (int i = 0; i < int(n * 4.0f); ++i) {
+                g.snowDepth = snow;
+                WeatherSystem::stepSoil(g, t, 0.0f, 21600.0f, sun, waterPerDay / 4.0f);
+            }
+            return g;
+        };
+        const GroundWater bare = days({}, -8.0f, 30.0f, 0.0f, 0.0f);
+        const GroundWater snowy = days({}, -8.0f, 30.0f, 0.0f, 0.0f, 0.3f);
+        check(bare.soilFrost > 0.5f, "a month at -8 C drives frost deep into bare ground", bare.soilFrost);
+        check(snowy.soilFrost < 0.3f * bare.soilFrost, "a foot of snow keeps the ground far from it", snowy.soilFrost);
+        const GroundWater mudSeason = days(bare, 4.0f, 5.0f, 0.4f, 3.0f);
+        GroundWater thawed;
+        const GroundWater thawedRain = days(thawed, 4.0f, 5.0f, 0.4f, 3.0f);
+        check(mudSeason.mud > 0.5f, "a mild wet week over frozen ground: mud season", mudSeason.mud);
+        check(thawedRain.mud < 0.5f * mudSeason.mud, "the same rain on thawed ground soaks away", thawedRain.mud);
+        const GroundWater dry = days(mudSeason, 12.0f, 45.0f, 0.8f, 0.0f);
+        check(dry.soilFrost < 0.01f && dry.mud < 0.15f, "once the frost is out it dries in days", dry.mud);
+        // A new game: what the season would have left.
+        WeatherSystem w(11, geo());
+        w.setDayOfYear(50.0f);
+        w.settleSoil();
+        const GroundWater febG = w.groundAt(kCountry);
+        w.setDayOfYear(80.0f);
+        w.settleSoil();
+        const GroundWater marG = w.groundAt(kCountry);
+        w.setDayOfYear(196.0f);
+        w.settleSoil();
+        const GroundWater julG = w.groundAt(kCountry);
+        check(febG.soilFrost > 0.2f, "February's ground is frozen", febG.soilFrost);
+        check(marG.mud > 0.25f, "late March is mud season in the country", marG.mud);
+        check(julG.soilFrost == 0.0f && julG.mud < 0.05f, "July's ground is thawed and firm", julG.mud);
+        // Meltwater fills the drains and the low ground like rain.
+        WeatherSystem m(23, geo());
+        m.setMonth(1);
+        m.settleSnow(0.25f);
+        m.setRegime(Regime::Fair, true);
+        const float before = m.groundAt(kCountry).storage;
+        m.pushAnomaly(+16.0f);
+        float hour = 9.0f, stored = 0.0f, pooled = 0.0f;
+        for (int i = 0; i < 30; ++i) {
+            runHours(m, 1.0f, hour);
+            stored = std::max(stored, m.groundAt(kCountry).storage);
+            pooled = std::max(pooled, m.groundAt(kShyTown).puddles);
+        }
+        check(stored > before + 5.0f, "a fast thaw's meltwater fills the ground (mm)", stored);
+        check(pooled > 0.3f, "and pools in the city's low spots", pooled);
+    }
+
+    std::printf("Summer air (S10)\n");
+    {
+        check(std::abs(WeatherSystem::normalDewPoint(196.0f) - 17.2f) < 0.6f, "July's normal dew point is ~17 C (muggy)",
+              WeatherSystem::normalDewPoint(196.0f));
+        check(WeatherSystem::normalDewPoint(15.0f) < -7.0f, "January's air is bone dry", WeatherSystem::normalDewPoint(15.0f));
+        check(WeatherSystem::lakeSurfaceTemperature(74.0f) < 3.0f && WeatherSystem::lakeSurfaceTemperature(227.0f) > 20.0f,
+              "the lake is near freezing in March and warmest in August", WeatherSystem::lakeSurfaceTemperature(227.0f));
+        const float rh = WeatherSystem::relativeHumidity(30.0f, 20.0f);
+        check(std::abs(rh - 0.55f) < 0.03f, "30 C with a 20 C dew point is ~55% humidity (Magnus)", rh);
+        check(WeatherSystem::relativeHumidity(10.0f, 10.0f) > 0.99f, "air at its dew point is saturated", 1.0f);
+        // NWS heat index table: 32 C (90 F) at 70% feels like ~41 C (106 F); 38 C at 50% ~ 47 C.
+        const float hi1 = WeatherSystem::heatIndex(32.2f, 0.70f), hi2 = WeatherSystem::heatIndex(37.8f, 0.50f);
+        check(std::abs(hi1 - 41.1f) < 1.2f, "90 F at 70% feels like ~106 F", hi1);
+        check(std::abs(hi2 - 46.7f) < 1.5f, "100 F at 50% feels like ~116 F", hi2);
+        check(WeatherSystem::heatIndex(20.0f, 0.9f) == 20.0f, "no heat index in mild air", 20.0f);
+        // The air here, through the seasons.
+        auto meanAt = [](int month, float push, glm::vec3 p, float& fogMax) {
+            WeatherSystem w(31, geo());
+            w.setMonth(month);
+            w.setRegime(Regime::Fair, true);
+            if (push != 0.0f)
+                w.pushAnomaly(push);
+            float hour = 10.0f, dew = 0.0f;
+            fogMax = 0.0f;
+            for (int i = 0; i < 48; ++i) {
+                runHours(w, 1.0f, hour);
+                const WeatherHere h = w.at(p);
+                dew += h.dewPoint / 48.0f;
+                fogMax = std::max(fogMax, h.fog);
+            }
+            return dew;
+        };
+        float f0 = 0.0f, f1 = 0.0f, f2 = 0.0f;
+        const float jan = meanAt(1, 0.0f, kCountry, f0), jul = meanAt(7, 0.0f, kCountry, f1);
+        check(jul > jan + 18.0f, "July's air holds far more water than January's (dew point C)", jul - jan);
+        const float hot = meanAt(7, 6.0f, kCountry, f2);
+        check(hot > jul + 2.0f, "a hot spell is a humid one", hot - jul);
+        // Lake fog: a warm, humid May spell over the cold lake. Mean afternoon
+        // fog (the dawn mist gone), same weather with and without the spell.
+        auto fogMean = [](int month, float push, glm::vec3 p) {
+            float sum = 0.0f;
+            int n = 0;
+            for (int seed = 0; seed < 6; ++seed) {
+                WeatherSystem w(40 + seed, geo());
+                w.setMonth(month);
+                w.setRegime(Regime::Fair, true);
+                if (push != 0.0f)
+                    w.pushAnomaly(push);
+                float hour = 6.0f;
+                for (int i = 0; i < 30; ++i) {
+                    runHours(w, 1.0f, hour);
+                    if (hour > 13.0f && hour < 18.0f) {
+                        sum += w.at(p).fog;
+                        ++n;
+                    }
+                }
+            }
+            return sum / float(std::max(n, 1));
+        };
+        const glm::vec3 lakeP = kShyTown + glm::vec3(1500.0f, 0.0f, 0.0f);
+        const float mayWarm = fogMean(5, 7.0f, lakeP), mayCool = fogMean(5, -4.0f, lakeP);
+        const float ashore = fogMean(5, 7.0f, kShyTown);
+        const float inland = fogMean(5, 7.0f, kCountry), augWarm = fogMean(8, 7.0f, lakeP);
+        std::printf("    lake fog: may warm %.2f cool %.2f ashore %.2f inland %.2f august %.2f\n", mayWarm, mayCool, ashore,
+                    inland, augWarm);
+        check(ashore > 0.1f, "the afternoon lake breeze carries it into the lakefront", ashore);
+        check(mayWarm > 0.2f && mayWarm > mayCool + 0.15f, "warm May air off the cold lake rolls a fog bank ashore", mayWarm);
+        check(inland < 0.5f * mayWarm, "it stays by the lake", inland);
+        check(augWarm < 0.5f * mayWarm, "not over August's warm lake", augWarm);
+    }
+
+    std::printf("The sun over Shy Town (S11)\n");
+    {
+        // Chicago (NOAA): Dec 21 sunrise 7:15, sunset 4:22 PM; Jun 21 5:15 and 8:29 PM (daylight time).
+        const float decSet = sunsetHour(354.0f), decRise = sunriseHour(354.0f);
+        const float junSet = sunsetHour(171.0f), junRise = sunriseHour(171.0f);
+        std::printf("    Dec 21 %.2f-%.2f, Jun 21 %.2f-%.2f\n", decRise, decSet, junRise, junSet);
+        check(std::abs(decSet - 16.37f) < 0.1f && std::abs(decRise - 7.25f) < 0.1f, "December: dark by 4:22 PM", decSet);
+        check(std::abs(junSet - 20.48f) < 0.1f && std::abs(junRise - 5.25f) < 0.1f, "June: light until 8:29 PM", junSet);
+        check(std::abs(sunsetHour(300.0f) - sunsetHour(310.0f)) > 0.8f, "the clocks go back in early November", sunsetHour(310.0f));
+        const glm::vec3 noonJun = sunDirectionAt(171.0f, 13.0f), noonDec = sunDirectionAt(354.0f, 12.0f);
+        const float altJun = std::asin(noonJun.y) * 57.2958f, altDec = std::asin(noonDec.y) * 57.2958f;
+        check(std::abs(altJun - 71.5f) < 1.5f && std::abs(altDec - 24.7f) < 1.5f, "midday sun 71 degrees up in June, 25 in December", altDec);
+        check(noonDec.z > 0.8f, "the winter sun stands in the south (+Z)", noonDec.z);
+        check(sunDirectionAt(171.0f, 7.0f).x > 0.5f && sunDirectionAt(171.0f, 19.0f).x < -0.5f, "rising over the lake (east), setting inland",
+              sunDirectionAt(171.0f, 7.0f).x);
+        float lit = 0.0f;
+        moonDirectionAt(356.0f, 0.0f, &lit);
+        check(lit > 0.9f, "a full moon around Christmas 2026", lit);
+    }
+
+    std::printf("Fallen leaves (autumn S11)\n");
+    {
+        check(WeatherSystem::canopyShareOn(200.0f, 0.0f) > 0.99f, "full leaf in July", WeatherSystem::canopyShareOn(200.0f, 0.0f));
+        const float oct27 = WeatherSystem::canopyShareOn(300.0f, 0.0f);
+        check(oct27 > 0.25f && oct27 < 0.8f, "half the leaves down in late October", oct27);
+        check(WeatherSystem::canopyShareOn(330.0f, 0.0f) < 0.03f, "bare by late November", WeatherSystem::canopyShareOn(330.0f, 0.0f));
+        check(WeatherSystem::canopyShareOn(300.0f, 4.0f) > oct27 + 0.05f, "a warm autumn holds them longer", WeatherSystem::canopyShareOn(300.0f, 4.0f));
+        const float may = WeatherSystem::canopyShareOn(125.0f, 0.0f);
+        check(may > 0.2f && may < 0.8f && WeatherSystem::canopyShareOn(100.0f, 0.0f) < 0.01f, "leaf-out in early May", may);
+        Geography g3 = geo();
+        g3.urban = [](glm::vec2 p) { return p.x > 3000.0f ? 0.0f : (p.x > 0.0f ? 0.6f : 1.0f); };
+        const glm::vec3 woods{6000.0f, 0.0f, 0.0f}, suburb{1500.0f, 0.0f, 0.0f}, downtown{-1500.0f, 0.0f, 0.0f};
+        auto settled = [&](float day) {
+            WeatherSystem w(9, g3);
+            w.setDayOfYear(day);
+            w.settleLeaves();
+            return w;
+        };
+        const WeatherSystem nov = settled(310.0f);
+        const GroundWater a = nov.groundAt(woods), b = nov.groundAt(suburb), c = nov.groundAt(downtown);
+        std::printf("    Nov 6: woods %.2f (fresh %.2f), suburb %.2f, downtown %.2f\n", a.leaves, a.leafFresh, b.leaves, c.leaves);
+        check(a.leaves > 0.7f, "early November: the woods floor covered", a.leaves);
+        check(b.leaves > 0.2f && b.leaves < a.leaves, "the leafy streets carpeted but raked", b.leaves);
+        check(c.leaves < 0.6f * b.leaves, "downtown just a scatter", c.leaves);
+        check(a.leafFresh > 0.25f, "still gold and red", a.leafFresh);
+        const WeatherSystem dec = settled(350.0f);
+        check(dec.groundAt(woods).leafFresh < 0.15f, "brown by mid December", dec.groundAt(woods).leafFresh);
+        check(dec.groundAt(suburb).leaves < 0.5f * b.leaves, "the city's leaf collection clears the streets", dec.groundAt(suburb).leaves);
+        const WeatherSystem jul = settled(200.0f);
+        check(jul.groundAt(woods).leaves < 0.7f * a.leaves && jul.groundAt(woods).leaves > 0.05f, "last year's litter rotting under the summer woods",
+              jul.groundAt(woods).leaves);
+        check(jul.groundAt(suburb).leaves < 0.02f, "no leaves on summer lawns", jul.groundAt(suburb).leaves);
+        check(settled(260.0f).groundAt(suburb).leaves < 0.05f, "mid September: barely any down yet", settled(260.0f).groundAt(suburb).leaves);
+        // A dry gale sweeps pavements; rain keeps them matted down.
+        GroundWater calm, gale, wetGale;
+        calm.leaves = gale.leaves = wetGale.leaves = 0.6f;
+        wetGale.wet = 1.0f;
+        WeatherSystem::stepLeaves(calm, 10.0f, 0.6f, 6.0f * 3600.0f, 0.0f, 2.0f, 0.0f);
+        WeatherSystem::stepLeaves(gale, 10.0f, 0.6f, 6.0f * 3600.0f, 0.0f, 18.0f, 0.0f);
+        WeatherSystem::stepLeaves(wetGale, 10.0f, 0.6f, 6.0f * 3600.0f, 0.0f, 18.0f, 0.0f);
+        check(gale.leaves < calm.leaves - 0.03f && wetGale.leaves > gale.leaves, "a dry gale blows the streets clear, wet leaves stay", gale.leaves);
+        // Saved with the game.
+        std::stringstream s;
+        nov.save(s);
+        WeatherSystem back(9, g3);
+        std::string line;
+        while (std::getline(s, line))
+            back.loadLine(line);
+        check(std::abs(back.groundAt(woods).leaves - a.leaves) < 1e-3f && std::abs(back.leavesOnTrees() - nov.leavesOnTrees()) < 1e-3f,
+              "leaves saved", back.groundAt(woods).leaves);
+    }
+
+    std::printf("The holiday calendar (S12)\n");
+    {
+        using namespace sandbox::weather;
+        const Date e26 = easter(2026), e27 = easter(2027);
+        check(e26.month == 4 && e26.day == 5 && e27.month == 3 && e27.day == 28, "Easter: 5 April 2026, 28 March 2027", e27.day);
+        const Date t26 = thanksgiving(2026);
+        check(t26.month == 11 && t26.day == 26, "Thanksgiving 2026: 26 November", t26.day);
+        check(memorialDay(2027).day == 31 && laborDay(2027).day == 6, "Memorial Day 31 May, Labor Day 6 September 2027", laborDay(2027).day);
+        check(weekdayOf({2026, 12, 25}) == 4, "Christmas 2026 is a Friday", weekdayOf({2026, 12, 25}));
+        const Date sp = stPatricksParade(2027);
+        check(sp.day == 13 && weekdayOf(sp) == 5, "the river goes green Saturday 13 March 2027", sp.day);
+        check(greenRiver(2027, float(dayOfYearOf(sp)) + 0.6f) > 0.9f && greenRiver(2027, float(dayOfYearOf(sp)) + 3.0f) < 0.01f,
+              "green that afternoon, gone in a couple of days", greenRiver(2027, float(dayOfYearOf(sp)) + 0.6f));
+        check(yearForDay(360.0f) == 2026 && yearForDay(10.0f) == 2027, "the game starts in December 2026", yearForDay(10.0f));
+        const int dec20 = dayOfYearOf({2026, 12, 20}), jul10 = dayOfYearOf({2027, 7, 10}), oct20 = dayOfYearOf({2027, 10, 20});
+        check(decorationsUp(Holiday::Christmas, 2026, dec20, 0.5f) > 0.5f, "Christmas lights up on 20 December", 1.0f);
+        check(decorationsUp(Holiday::Christmas, 2027, jul10, 1.0f) < 0.5f, "none in July", 0.0f);
+        check(decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 11, 5}), 1.0f) > 0.5f &&
+                  decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 11, 5}), 0.2f) < 0.5f,
+              "the keenest up in early November, most after Thanksgiving", 1.0f);
+        check(decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 1, 20}), 0.1f) < 0.5f &&
+                  decorationsUp(Holiday::Christmas, 2027, dayOfYearOf({2027, 1, 20}), 1.0f) > 0.5f,
+              "mostly down by mid January, a slow few still up", 1.0f);
+        check(decorationsUp(Holiday::Halloween, 2027, oct20, 0.5f) > 0.5f && decorationsUp(Holiday::Halloween, 2027, dec20, 0.5f) < 0.5f,
+              "pumpkins out in October", 1.0f);
+        const float sunset = sunsetHour(354.0f);
+        check(!lightsOn(14.0f, sunset, 0.5f) && lightsOn(17.5f, sunset, 0.5f) && !lightsOn(2.0f, sunset, 0.5f) && lightsOn(2.0f, sunset, 0.95f),
+              "lights on at dusk, off at bedtime, a few all night", sunset);
+        check(holidayOn(Holiday::Hanukkah, 2026, dayOfYearOf({2026, 12, 8})) && !holidayOn(Holiday::Hanukkah, 2026, dayOfYearOf({2026, 12, 20})),
+              "Hanukkah: eight nights from 4 December 2026", 1.0f);
+    }
+
+    std::printf("Fireworks (S12)\n");
+    {
+        using namespace sandbox::weather;
+        const float jul4 = float(dayOfYearOf({2027, 7, 4}));
+        float progress = 0.0f, minutes = 0.0f;
+        check(Fireworks::showOn(jul4, 21.6f, 2027, &progress, &minutes) && minutes > 15.0f, "a show over the lake on the Fourth at 21:36", minutes);
+        check(!Fireworks::showOn(jul4, 20.9f, 2027) && !Fireworks::showOn(jul4, 22.2f, 2027), "not before half past nine, over before ten", progress);
+        check(Fireworks::showOn(float(dayOfYearOf({2027, 7, 7})), 21.55f, 2027) && !Fireworks::showOn(float(dayOfYearOf({2027, 7, 8})), 21.55f, 2027),
+              "summer Wednesday nights, not Thursdays", 1.0f);
+        check(Fireworks::showOn(float(dayOfYearOf({2027, 7, 10})), 22.3f, 2027) && !Fireworks::showOn(float(dayOfYearOf({2027, 10, 9})), 22.3f, 2027),
+              "Saturdays at 22:15 in summer, none in October", 1.0f);
+        check(Fireworks::showOn(0.0f, 0.05f, 2027), "midnight on New Year's", 1.0f);
+        const float peak = Fireworks::neighbourhoodBusy(jul4, 22.0f, 2027);
+        check(peak > 0.9f && Fireworks::neighbourhoodBusy(jul4, 19.0f, 2027) < 0.01f && Fireworks::neighbourhoodBusy(jul4 + 1.0f, 0.2f, 2027) > 0.3f,
+              "the neighbourhoods go off after dark on the Fourth, into the small hours", peak);
+        check(Fireworks::neighbourhoodBusy(float(dayOfYearOf({2027, 2, 10})), 22.0f, 2027) == 0.0f, "nothing in February", 0.0f);
+        check(Fireworks::neighbourhoodBusy(364.0f, 23.95f, 2026) > 0.5f && Fireworks::neighbourhoodBusy(0.0f, 0.1f, 2027) > 0.5f,
+              "everyone at midnight on New Year's Eve", Fireworks::neighbourhoodBusy(0.0f, 0.1f, 2027));
+
+        // A show's physics: shells burst high, the stars spread tens of metres and fall slowly.
+        Fireworks fw;
+        fw.showSite = {0.0f, 0.0f, 0.0f};
+        fw.startShow(90.0f);
+        float topBurst = 0.0f, lowBurst = 1e9f, widest = 0.0f;
+        int bursts = 0, maxStars = 0;
+        uint32_t lastSerial = 0;
+        bool serialsRise = true;
+        for (int i = 0; i < 30 * 95; ++i) {
+            const size_t before = fw.stars().size();
+            fw.step(1.0f / 30.0f, 100.0f, 12.0f, 2027, {0.0f, 2.0f, 400.0f});
+            maxStars = std::max(maxStars, int(fw.stars().size()));
+            if (fw.burstsSoFar() > bursts) {
+                bursts = fw.burstsSoFar();
+                if (fw.stars().size() > before) {
+                    const float h = fw.stars().back().position.y;
+                    topBurst = std::max(topBurst, h);
+                    lowBurst = std::min(lowBurst, h);
+                }
+            }
+            for (const auto& st : fw.stars())
+                if (st.age > 1.0f)
+                    widest = std::max(widest, glm::length(glm::vec2(st.position.x, st.position.z)));
+            for (size_t k = 1; k < fw.bangs().size(); ++k)
+                if (fw.bangs()[k].serial != fw.bangs()[k - 1].serial + 1)
+                    serialsRise = false;
+            if (!fw.bangs().empty() && fw.bangs().back().serial != fw.bangSerial())
+                serialsRise = false;
+            lastSerial = fw.bangSerial();
+        }
+        check(bursts > 60 && bursts < 400, "about a shell a second, faster at the finale", float(bursts));
+        check(lowBurst > 70.0f && topBurst < 330.0f && topBurst > 180.0f, "bursts from ~100 m (3-inch) to ~280 m (8-inch)", topBurst);
+        check(widest > 25.0f && widest < 160.0f, "stars spread tens of metres against the drag", widest);
+        check(maxStars <= int(Fireworks::kMaxStars) && maxStars > 300, "the star budget holds", float(maxStars));
+        check(serialsRise && lastSerial > uint32_t(bursts), "every bang heard once: lifts and bursts", float(lastSerial));
+        check(!fw.showRunning(), "the show ends", 1.0f);
+        for (int i = 0; i < 30 * 70; ++i)
+            fw.step(1.0f / 30.0f, 100.0f, 12.0f, 2027, {0.0f, 2.0f, 400.0f});
+        check(fw.stars().empty() && fw.smoke().empty(), "the sky clears: stars burn out, the smoke drifts off", float(fw.smoke().size()));
+
+        // The neighbourhoods on the night of the Fourth: cakes, candles, rockets and strings.
+        Fireworks home;
+        int asked = 0;
+        home.neighbourhood = [&](glm::vec2 near, uint32_t, glm::vec3& out) {
+            ++asked;
+            out = {near.x + 50.0f, 0.0f, near.y};
+            return true;
+        };
+        int lowStars = 0;
+        float highest = 0.0f;
+        for (int i = 0; i < 30 * 120; ++i) {
+            home.step(1.0f / 30.0f, jul4, 22.0f, 2027, {0.0f, 0.0f, 0.0f});
+            for (const auto& st : home.stars()) {
+                highest = std::max(highest, st.position.y);
+                ++lowStars;
+            }
+        }
+        check(asked > 60 && asked < 400, "a firework every second or so within earshot", float(asked));
+        check(lowStars > 0 && highest < 90.0f && highest > 15.0f, "back-yard fireworks go 20-60 m up", highest);
+        check(home.showRunning() == false, "no lakefront show at 22:00 the night of the Fourth (it's done by 21:50)", 1.0f);
+    }
+
+    std::printf("Flags out on the houses (S12)\n");
+    {
+        using namespace sandbox::weather;
+        const int y = 2027;
+        const float base = sandbox::flagShare(y, dayOfYearOf({y, 2, 10})), july = sandbox::flagShare(y, dayOfYearOf({y, 7, 4})),
+                    memorial = sandbox::flagShare(y, dayOfYearOf(memorialDay(y))), sept = sandbox::flagShare(y, dayOfYearOf({y, 9, 20}));
+        check(base > 0.03f && base < 0.1f && july > 0.25f && memorial > base * 2.0f && sept < 0.1f,
+              "a few flags all year, many for Memorial Day and the Fourth, back down after Labor Day", july);
+
+        // The cloth: a 3x5 ft flag on a pole at 45 degrees.
+        auto run = [](glm::vec3 wind, float wet, float seconds, FlagCloth& f) {
+            const glm::vec3 down = glm::normalize(glm::vec3(-1.0f, -1.0f, 0.0f)); // the pole leans out along +x
+            f.hang({2.0f, 4.0f, 0.0f}, down, {1.0f, 0.0f, 0.0f}, 0.3f);
+            float worst = 0.0f;
+            for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) {
+                f.step(1.0f / 60.0f, wind, wet);
+                if (t > 1.0f) // (after the first snap open from hanging still)
+                    worst = std::max(worst, f.worstStretch());
+            }
+            return worst;
+        };
+        FlagCloth calm, breeze, gale, soaked;
+        const float s0 = run({0.0f, 0.0f, 0.0f}, 0.0f, 8.0f, calm);
+        check(calm.flyEnd().y < calm.hoistTop().y - 1.2f, "on a calm day it hangs limp down the pole", calm.flyEnd().y - calm.hoistTop().y);
+        const float s1 = run({0.0f, 0.0f, 6.0f}, 0.0f, 8.0f, breeze);
+        const glm::vec3 b = breeze.flyEnd() - breeze.hoistTop();
+        check(b.z > 0.6f, "a 6 m/s breeze carries it out downwind", b.z);
+        const float s2 = run({0.0f, 0.0f, 16.0f}, 0.0f, 8.0f, gale);
+        const glm::vec3 g = gale.flyEnd() - gale.hoistTop();
+        check(g.z > 1.15f && g.y > -0.9f, "a gale streams it nearly straight out", g.z);
+        run({0.0f, 0.0f, 6.0f}, 1.0f, 8.0f, soaked);
+        check((soaked.flyEnd() - soaked.hoistTop()).y < b.y - 0.05f, "a soaked flag hangs heavier in the same breeze", (soaked.flyEnd() - soaked.hoistTop()).y);
+        check(std::max(s0, std::max(s1, s2)) < 0.08f, "the cloth doesn't stretch (under 8%)", std::max(s0, std::max(s1, s2)));
+        // It flaps: the free end moves about in a steady wind.
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < 120; ++i) {
+            breeze.step(1.0f / 60.0f, {0.0f, 0.0f, 6.0f}, 0.0f);
+            const float side = breeze.flyEnd().x;
+            lo = std::min(lo, side);
+            hi = std::max(hi, side);
+        }
+        check(hi - lo > 0.05f && hi - lo < 1.2f, "it ripples and flaps in a steady breeze", hi - lo);
+    }
+
+    std::printf("Winter look: snow on cars, people bundled up\n");
+    {
+        const sandbox::CarModelData car = sandbox::buildCarModel(sandbox::carCatalogue()[0]);
+        const redline::MeshData thin = buildCarSnowCap(car.bodyFar, 0.05f, 1u);
+        const redline::MeshData deep = buildCarSnowCap(car.bodyFar, 0.3f, 1u);
+        check(!thin.indices.empty() && !deep.indices.empty(), "a car's snow cap is built from its own shape (triangles)", double(deep.indices.size() / 3));
+        float bodyTop = -1e9f, capTop = -1e9f;
+        for (const redline::Vertex& v : car.bodyFar.vertices) bodyTop = std::max(bodyTop, v.position.y);
+        for (const redline::Vertex& v : deep.vertices) capTop = std::max(capTop, v.position.y);
+        check(capTop - bodyTop > 0.18f && capTop - bodyTop < 0.5f, "30 cm of snow stands ~30 cm on the roof (m)", capTop - bodyTop);
+        const float wide = (car.bodyFar.bounds.max.x - car.bodyFar.bounds.min.x);
+        check(deep.bounds.max.x - deep.bounds.min.x < wide + 0.05f, "... and stays on the car (no wider than it)", deep.bounds.max.x - deep.bounds.min.x);
+        float parked = -1.0f, driven = 0.25f;
+        stepCarSnow(parked, true, 0.0f, 0.0f, 0.2f, -5.0f, 0.0f);
+        check(std::abs(parked - 0.19f) < 0.02f, "a car parked through the storm wakes with the ground's snow on it (m)", parked);
+        for (int i = 0; i < 3600; ++i) stepCarSnow(parked, true, 0.0f, 1.0f, 0.4f, -5.0f, 1.0f);
+        check(parked > 0.2f && parked < 0.22f, "an hour of 1 mm/h snow adds ~1.2 cm (m)", parked);
+        for (int i = 0; i < 60; ++i) stepCarSnow(driven, false, 14.0f, 0.0f, 0.4f, -5.0f, 1.0f);
+        check(driven < 0.1f, "a minute at 50 km/h blows most of it off (m)", driven);
+        float thaw = 0.3f;
+        stepCarSnow(thaw, true, 0.0f, 0.0f, 0.02f, 3.0f, 1.0f);
+        check(thaw < 0.05f, "a thaw that clears the ground clears the car", thaw);
+        check(CarSnowMeshes::bankHeight(0.0f) == 0.0f && CarSnowMeshes::bankHeight(60.0f) > 0.4f,
+              "the plows bank snow against parked cars (m)", CarSnowMeshes::bankHeight(60.0f));
+
+        redline::physics::HumanoidPose walk, cold;
+        walk.local[redline::physics::ForeArmL] = glm::angleAxis(-0.2f, glm::vec3(1, 0, 0));
+        cold = walk;
+        sandbox::bundleUp(cold, 1.0f, 1.0f, true);
+        const glm::vec3 nose = cold.local[redline::physics::Head] * glm::vec3(0, 0, 1);
+        check(nose.y < -0.1f, "hunched against the wind: chin tucked (head pitch)", nose.y);
+        check(nose.x > 0.05f, "... turned away from a wind on the right", nose.x);
+        check(glm::angle(cold.local[redline::physics::ForeArmL]) > 0.4f, "... hands in the pockets (elbow bend, rad)", glm::angle(cold.local[redline::physics::ForeArmL]));
+    }
 
     if (g_failures == 0)
         std::printf("All winter checks passed\n");

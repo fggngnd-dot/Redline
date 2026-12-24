@@ -1,0 +1,64 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# An old blues guitarist after his last set, case on his knees, telling
+# Teo about the clubs that aren't there any more. A smooth ride and he
+# hands over his record; a rough one and he worries about the guitar.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_blues
+title "The bluesman"
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "An old guitar player heading home after the last set."
+requires done.out and gig.night == 1
+repeatable
+weight 0.6
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice 5
+
+marker pickup random activity type "Blues" from teo within 200 3000 kerb
+marker spot near pickup 0 4
+marker dest random home from pickup within 900 2400 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+say fare "Evening, young man. Mind the case. She's older than you. {dest}."
+objective "Take {fare} to {dest}"
+wait_talk
+wait 10
+say fare "Forty-one years on that stage. Used to be eleven clubs on that street. Now it's that one and a phone store."
+say teo "Phone store got better music?"
+say fare "Ha! Phone store's got a better landlord."
+wait_talk
+wait 14
+if gig.comfort < 70
+  say fare "Easy, easy. She don't like the bumps. Neither do I."
+else
+  say fare "You drive like a slow song. That's a compliment."
+  set gig.mood 1
+end
+reach dest in_car 10 stop
+drop fare any at dest_door
+if gig.comfort >= 70
+  say fare "Here. Pressed it myself in nineteen ninety-one. Play it loud, after midnight."
+  set gig.cash_tip 10
+  log "RideLine: the bluesman gave Teo a signed record."
+else
+  say fare "Thank you, son. Get them shocks looked at."
+end
+wait_talk
+pass

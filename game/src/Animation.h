@@ -44,6 +44,8 @@ redline::physics::HumanoidPose handsUpPose(float time);
 // Arm overrides on top of another pose: on the phone; looking at a phone.
 void phoneToEar(redline::physics::HumanoidPose& p);
 void phoneInHands(redline::physics::HumanoidPose& p);
+// The right arm straight out in front (pointing, a gun held out), `pitch` up.
+void aimRightArm(redline::physics::HumanoidPose& pose, float pitch);
 
 // The emergency services at work.
 // Down on one knee by a patient, both hands working at their chest.
@@ -65,6 +67,11 @@ void reachToCuff(redline::physics::HumanoidPose& p, float time);
 void shoulderRadio(redline::physics::HumanoidPose& p);
 // An umbrella held up in the right hand: the forearm up in front of the chest, a little out.
 void holdUmbrella(redline::physics::HumanoidPose& p, float time);
+// Winter look: hunched against a raw wind, 0..1: back rounded, chin tucked
+// into the collar, head turned a little from the wind (`windSide` -1..1: from
+// the left .. the right), and hands in the coat pockets (`pockets`) or arms
+// clamped to the sides, their swing nearly gone.
+void bundleUp(redline::physics::HumanoidPose& p, float amount, float windSide, bool pockets);
 
 // Blends two poses (t = 0 gives a, t = 1 gives b).
 redline::physics::HumanoidPose blendPoses(const redline::physics::HumanoidPose& a,

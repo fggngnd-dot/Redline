@@ -1,8 +1,16 @@
 @section Playing
 map-city | The full map over Shy Town | --map-at 4
+map-3d | The pause map in 3D: every building rises at its real height | --map-at 4 --map-3d --map-reveal --map-view 986 -531 1.6 --map-yaw 0.6
 menu-main | The main menu over Shy Town at dusk | --menu main
-police-station | The 1st District police station | --place 5
-phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread
-gear-wheel | Teo's equipment: binoculars, flashlight, masks, break-in tools and more | --gear-wheel 2 --gear-at 1
-gear-binoculars | Through Teo's binoculars: rangefinder, heading, tagging | --gear binoculars --gear-at 1 --gear-raise 1
+title-montage-mountains | The title montage cuts 14 km across Kaskaw at a time: Shy Town from the Ironback Mountains, loaded before the cut by its streaming request list | --menu title --title-at 77
+title-montage-town | The title montage out in the county: Deadbolt from the air, one straight cut from the next town | --menu title --title-at 61
+police-station | The 1st District police station | --place 5 --hour 12.5
+phone-texts | Texting on Teo's phone | --phone 4 --phone-app thread --hour 12.5
+gear-wheel | Teo's equipment: binoculars, flashlight, masks, break-in tools and more | --gear-wheel 2 --gear-at 1 --hour 12.5
+gear-binoculars | Through Teo's binoculars: rangefinder, heading, tagging | --gear binoculars --gear-at 1 --gear-raise 1 --hour 12.5
 metal-detector | Sweeping a Lake Kaskaw beach with the metal detector | --player-at 1626 494 100 --gear metaldetector --gear-at 2 --gear-look 40 -18 --month 7 --time 1 | at=60
+vehicle-menu | The vehicle menu at night: switches across the top, the world slowed and blurred behind | --drive 0 --time 3 --no-lens --vehicle-command 2 hazards --vehicle-menu 3 1 3 | at=14
+@section Side activities
+skate-kickflip | A kickflip at the Grindhouse skate plaza in Wicker Row | --place 12 --skate-demo 2 1 --hour 12.5 | at=30
+kart-race | Rental karts racing at Lead Foot Raceway | --place 11 --kart-demo 2 20 --hour 12.5 | at=30
+chess-hustler | Blitz with a park chess hustler at the lakefront pavilion | --place 10 --chess-demo 2 --hour 12.5 | at=30

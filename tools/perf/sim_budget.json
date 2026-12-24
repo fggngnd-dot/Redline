@@ -1,0 +1,48 @@
+{
+  "_comment": "Per-step CPU budgets (ms) for RedlineSimBudgetChecks, 4x a Linux CI run's average, at least 0.1 ms. Regenerate: python3 tools/perf/check_sim_budget.py --update sim-budget-result.json",
+  "downtown-noon": {
+    "sim: cars": 0.313,
+    "sim: city services": 0.1,
+    "sim: construction": 0.1,
+    "sim: destruction": 0.1,
+    "sim: people": 2.134,
+    "sim: physics": 2.012,
+    "sim: player": 0.1,
+    "sim: power grid": 0.1,
+    "sim: services": 0.1,
+    "sim: traffic": 1.097,
+    "sim: weather + water": 0.22,
+    "sim: wildlife": 0.1,
+    "step": 6.256
+  },
+  "downtown-drive": {
+    "sim: cars": 0.973,
+    "sim: city services": 0.1,
+    "sim: construction": 0.1,
+    "sim: destruction": 0.1,
+    "sim: people": 2.509,
+    "sim: physics": 3.14,
+    "sim: player": 0.1,
+    "sim: power grid": 0.1,
+    "sim: services": 0.1,
+    "sim: traffic": 1.812,
+    "sim: weather + water": 0.268,
+    "sim: wildlife": 0.1,
+    "step": 9.362
+  },
+  "evening-rush": {
+    "sim: cars": 0.332,
+    "sim: city services": 0.1,
+    "sim: construction": 0.1,
+    "sim: destruction": 0.1,
+    "sim: people": 2.294,
+    "sim: physics": 2.157,
+    "sim: player": 0.1,
+    "sim: power grid": 0.1,
+    "sim: services": 0.1,
+    "sim: traffic": 1.45,
+    "sim: weather + water": 0.244,
+    "sim: wildlife": 0.1,
+    "step": 7.024
+  }
+}

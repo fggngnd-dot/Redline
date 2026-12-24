@@ -45,7 +45,7 @@ std::string spokenHeight(const std::string& height);
 // Wearing ... Carrying a black duffel bag. Armed with a handgun."). Empty if
 // nothing's known. `seed` picks the wording.
 std::string describeSuspect(const SuspectDescription& d, float time, uint32_t seed);
-// The car: "Vehicle is a red Toyoyo Calmly. Partial plate seven, King, X-ray. Heavy front end damage."
+// The car: "Vehicle is a red Hoshida Serene. Partial plate seven, King, X-ray. Heavy front end damage."
 std::string describeVehicle(const SuspectDescription& d, float time, uint32_t seed);
 // Where they went: "Last seen northbound on Michigain Avenue, toward Madcap Street."
 std::string describeMovement(const SuspectDescription& d, float time, uint32_t seed);

@@ -1,0 +1,207 @@
+{
+ "id": "tangle-taxi",
+ "name": "Tangle Taxi",
+ "maker": "Checkered Motors",
+ "year": 1974,
+ "slug": "checkered-motors-tangle-taxi",
+ "length": 5.2,
+ "width": 1.93,
+ "height": 1.6,
+ "wheelbase": 3.05,
+ "frontOverhang": 0.92,
+ "frontTrack": 1.6,
+ "rearTrack": 1.6,
+ "wheelRadius": 0.345,
+ "rearWheelRadius": 0.345,
+ "rimRadius": 0.192,
+ "tyreWidth": 0.2,
+ "rearTyreWidth": 0.2,
+ "clearance": 0.19,
+ "box": [
+  [
+   -1.0184,
+   0.1882,
+   -2.5274
+  ],
+  [
+   1.0184,
+   1.7218,
+   2.5542
+  ]
+ ],
+ "driverHips": [
+  0.38,
+  0.6,
+  0.1
+ ],
+ "steeringWheel": [
+  0.38,
+  0.985,
+  0.38
+ ],
+ "hinges": {
+  "door_front": {
+   "pivot": [
+    0.9287996101379394,
+    0.6,
+    0.75
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.9308492946624756,
+    0.6,
+    -0.33000000000000007
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    1.0199605029789516,
+    0.9200000000000002
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.9980914285714286,
+    -1.6999999999999997
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.38,
+    0.985,
+    0.38
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.6329616406788745,
+   1.5
+  ],
+  "exhaust": [
+   0.0,
+   0.29000000000000004,
+   1.1300000000000001
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.36000000000000004,
+    2.3869457244873047
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.36000000000000004,
+    2.386946678161621
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.825,
+    0.21,
+    1.1150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.825,
+    0.21,
+    1.1150000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.825,
+    0.21,
+    -0.8049999999999997
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.825,
+    0.21,
+    -0.8049999999999997
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 335919,
+   "glass": 23576,
+   "engine": 9002,
+   "exhaust": 4176,
+   "door_front_left": 34258,
+   "door_front_right": 34258,
+   "door_rear_left": 28786,
+   "door_rear_right": 28786,
+   "glass_door_front_left": 6400,
+   "glass_door_front_right": 6400,
+   "glass_door_rear_left": 6436,
+   "glass_door_rear_right": 6436,
+   "hood": 34428,
+   "trunk": 32834,
+   "steering": 3188,
+   "wheel_front": 36887,
+   "wheel_rear": 36887,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57965,
+   "glass": 20352,
+   "far": 3811,
+   "wheel_front": 4954,
+   "wheel_front_far": 696,
+   "wheel_rear": 4954,
+   "wheel_rear_far": 696,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 748175,
+ "movingParts": 21
+}

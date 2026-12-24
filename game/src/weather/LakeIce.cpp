@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <thread>
+#include <vector>
 
 namespace sandbox::weather {
 
@@ -232,6 +234,7 @@ int LakeIce::index(glm::vec2 p) const
 
 void LakeIce::build()
 {
+    m_slice = -1;
     m_n = int(std::ceil(m_geo.size / kCell));
     m_cells.assign(size_t(m_n) * size_t(m_n), Cell{});
     for (int z = 0; z < m_n; ++z)
@@ -315,7 +318,264 @@ void LakeIce::build()
             if (c.kind == Sea)
                 c.depth = std::max(c.depth, 8.0f); // stirred by the tide
         }
+    buildRivers();
     ++m_version;
+}
+
+// ---- Spring S9: the rivers' break-up -----------------------------------------------
+
+void LakeIce::buildRivers()
+{
+    // Which way each river cell runs: down the shortest way through the
+    // channel to the lake or the sea (a breadth-first walk from the mouths).
+    m_riverCells.clear();
+    std::vector<int> dist(m_cells.size(), -1);
+    std::vector<int> queue;
+    const glm::ivec2 n8[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+    for (int z = 0; z < m_n; ++z)
+        for (int x = 0; x < m_n; ++x) {
+            const int i = z * m_n + x;
+            if (m_cells[size_t(i)].kind != River)
+                continue;
+            for (const glm::ivec2 d : n8) {
+                const int nx = x + d.x, nz = z + d.y;
+                if (nx < 0 || nz < 0 || nx >= m_n || nz >= m_n)
+                    continue;
+                const int j = nz * m_n + nx;
+                const uint8_t k = m_cells[size_t(j)].kind;
+                if (k == Lake || k == Sea) {
+                    if (dist[size_t(i)] < 0) {
+                        dist[size_t(i)] = 0;
+                        queue.push_back(i);
+                    }
+                    m_cells[size_t(i)].down = j; // the mouth
+                }
+            }
+        }
+    for (size_t q = 0; q < queue.size(); ++q) {
+        const int i = queue[q];
+        m_riverCells.push_back(i);
+        const int x = i % m_n, z = i / m_n;
+        for (const glm::ivec2 d : n8) {
+            const int nx = x + d.x, nz = z + d.y;
+            if (nx < 0 || nz < 0 || nx >= m_n || nz >= m_n)
+                continue;
+            const int j = nz * m_n + nx;
+            if (m_cells[size_t(j)].kind != River || dist[size_t(j)] >= 0)
+                continue;
+            dist[size_t(j)] = dist[size_t(i)] + 1;
+            m_cells[size_t(j)].down = i;
+            queue.push_back(j);
+        }
+    }
+    // Channels that never reach open water (a pond-like stretch): no way down.
+}
+
+void LakeIce::stepRivers(float dtw)
+{
+    if (m_riverCells.empty())
+        return;
+    // The current: a slow winter river (~0.35 m/s) quickening to ~2 m/s in a
+    // big freshet.
+    m_flow = std::clamp(0.35f + 0.06f * m_freshet, 0.35f, 2.2f);
+    constexpr float kJamPile = 1.2f; // m: floes heaped past this stop what comes behind
+    constexpr float kMaxPile = 4.5f;
+    // 1) Break-up: the sheet goes where it is weaker than what drives it (the
+    //    rising water lifting it off its banks, and the floes ramming it).
+    std::vector<float> ram(m_cells.size(), 0.0f);
+    for (const int i : m_riverCells) {
+        const Cell& c = m_cells[size_t(i)];
+        if (c.down >= 0 && c.brash > 0.02f)
+            ram[size_t(c.down)] = std::max(ram[size_t(c.down)], c.brash);
+    }
+    bool broke = false;
+    for (const int i : m_riverCells) {
+        Cell& c = m_cells[size_t(i)];
+        if (c.h <= kSolid)
+            continue;
+        const float strength = c.h * (1.0f - 0.8f * c.rot);
+        const float lift = 0.004f * m_freshet;                                  // 20 mm: ~8 cm of sound ice
+        const float push = ram[size_t(i)] > 0.02f ? 0.08f * std::min(ram[size_t(i)], 2.0f) * m_flow : 0.0f; // the run (and a jam's weight) behind it
+        if (strength < lift + push) {
+            c.brash += c.h;
+            c.h = 0.0f;
+            c.snow = 0.0f;
+            c.shelf = 0.0f;
+            c.tw = 0.0f;
+            broke = true;
+            const int x = i % m_n, z = i / m_n;
+            const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+            const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
+            m_tileChange[size_t(tile)] += 1.0f;
+        }
+    }
+    // 2) The run: floes go downstream with the current, unless what's below
+    //    stops them (sheet ice, or a pile already); then they heap up (a jam).
+    const float frac = std::min(1.0f, m_flow * dtw / kCell);
+    std::vector<float> in(m_cells.size(), 0.0f);
+    for (const int i : m_riverCells) {
+        Cell& c = m_cells[size_t(i)];
+        c.jam = false;
+        if (c.brash <= 0.01f || c.down < 0)
+            continue;
+        const Cell& d = m_cells[size_t(c.down)];
+        const bool blocked = d.h > kSolid || (d.kind == River && d.brash + in[size_t(c.down)] > kJamPile);
+        if (blocked) {
+            c.jam = c.brash > 0.3f;
+            // Over the pile's limit the ice rafts and shoves up the banks (it stays).
+            c.brash = std::min(c.brash, kMaxPile);
+            continue;
+        }
+        // Floes thin enough to move go; a heap first slumps forward down to ~a layer.
+        const float go = c.brash > kJamPile ? (c.brash - 0.3f) * frac : c.brash * frac;
+        c.brash -= go;
+        in[size_t(c.down)] += go;
+    }
+    for (size_t i = 0; i < m_cells.size(); ++i)
+        if (in[i] > 0.0f)
+            m_cells[i].brash += in[i];
+    // Where the jam stands: its toe (a jammed cell whose downstream isn't).
+    m_jams.clear();
+    for (const int i : m_riverCells) {
+        const Cell& c = m_cells[size_t(i)];
+        if (!c.jam || (c.down >= 0 && m_cells[size_t(c.down)].jam))
+            continue;
+        Jam j;
+        const int x = i % m_n, z = i / m_n;
+        j.pos = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+        j.pile = c.brash;
+        // Count the piled cells behind it.
+        for (const int k : m_riverCells) {
+            int at = k, steps = 0;
+            while (at >= 0 && at != i && m_cells[size_t(at)].jam && steps < 64) {
+                at = m_cells[size_t(at)].down;
+                ++steps;
+            }
+            j.length += at == i && m_cells[size_t(k)].jam ? 1 : 0;
+        }
+        m_jams.push_back(j);
+    }
+    // What's drawn of the heaps (and the collision) rebuilds where they changed.
+    m_riverWas.resize(m_riverCells.size(), 0.0f);
+    for (size_t k = 0; k < m_riverCells.size(); ++k) {
+        const int i = m_riverCells[k];
+        const Cell& c = m_cells[size_t(i)];
+        const float now = c.jam ? c.brash : 0.0f;
+        if (std::abs(now - m_riverWas[k]) <= 0.08f)
+            continue;
+        m_riverWas[k] = now;
+        const int x = i % m_n, z = i / m_n;
+        const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+        const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
+        m_tileChange[size_t(tile)] += 0.05f;
+        broke = true;
+    }
+    if (broke)
+        m_changed += 0.05f;
+}
+
+std::vector<glm::vec2> LakeIce::breakUp(float floes)
+{
+    ensureBuilt();
+    std::vector<glm::vec2> toes;
+    holdFreshet = std::max(holdFreshet, 30.0f);
+    m_freshet = std::max(m_freshet, 30.0f);
+    m_flow = std::clamp(0.35f + 0.06f * m_freshet, 0.35f, 2.2f);
+    // Distance up from the mouth (in cells), from the walk built with the rivers.
+    // (m_riverCells runs mouth first, so each cell's downstream one is done before it.)
+    std::vector<int> up(m_cells.size(), -1);
+    std::vector<uint8_t> held(m_cells.size(), 0);
+    for (const int i : m_riverCells) {
+        const Cell& c = m_cells[size_t(i)];
+        const bool mouth = !(c.down >= 0 && m_cells[size_t(c.down)].kind == River);
+        up[size_t(i)] = mouth ? 0 : up[size_t(c.down)] + 1;
+        held[size_t(i)] = mouth ? uint8_t(c.down >= 0 && m_cells[size_t(c.down)].h > kSolid) : held[size_t(c.down)];
+    }
+    for (const int i : m_riverCells) {
+        Cell& c = m_cells[size_t(i)];
+        c.h = 0.0f;
+        c.snow = 0.0f;
+        c.shelf = 0.0f;
+        c.rot = 0.7f;
+        c.tw = 0.0f;
+        const int u = up[size_t(i)];
+        // The last few hundred metres above a mouth held by lake ice: a jam.
+        if (held[size_t(i)] && u < 8) {
+            c.brash = 2.6f - 0.22f * float(u);
+            c.jam = true;
+            if (u == 0) {
+                const int x = i % m_n, z = i / m_n;
+                toes.push_back(m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell);
+            }
+        } else {
+            c.brash = floes;
+            c.jam = false;
+        }
+    }
+    touchAll();
+    return toes;
+}
+
+void LakeIce::riverIceNear(glm::vec2 p, float radius, std::vector<RiverIce>& out) const
+{
+    out.clear();
+    if (m_n == 0)
+        return;
+    const int x0 = std::max(int(std::floor((p.x - radius - m_geo.origin.x) / kCell)), 0);
+    const int z0 = std::max(int(std::floor((p.y - radius - m_geo.origin.y) / kCell)), 0);
+    const int x1 = std::min(int(std::floor((p.x + radius - m_geo.origin.x) / kCell)), m_n - 1);
+    const int z1 = std::min(int(std::floor((p.y + radius - m_geo.origin.y) / kCell)), m_n - 1);
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            const Cell& c = m_cells[size_t(z * m_n + x)];
+            if (c.kind != River || c.brash <= 0.01f || c.h > kSolid)
+                continue;
+            RiverIce r;
+            r.centre = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
+            if (glm::length(r.centre - p) > radius)
+                continue;
+            if (c.down >= 0) {
+                const glm::vec2 q = m_geo.origin + (glm::vec2(float(c.down % m_n), float(c.down / m_n)) + 0.5f) * kCell;
+                r.down = glm::normalize(q - r.centre);
+            }
+            r.floes = c.brash;
+            r.jammed = c.jam || (c.down >= 0 && m_cells[size_t(c.down)].h > kSolid);
+            r.speed = r.jammed || c.down < 0 ? 0.0f : m_flow;
+            out.push_back(r);
+        }
+}
+
+float LakeIce::jamRise(glm::vec2 p) const
+{
+    if (m_jams.empty())
+        return 0.0f;
+    // The river cell at p, or the nearest one beside it (the flooded bank).
+    int at = -1;
+    float best = 1e9f;
+    const int cx = int(std::floor((p.x - m_geo.origin.x) / kCell)), cz = int(std::floor((p.y - m_geo.origin.y) / kCell));
+    for (int dz = -2; dz <= 2; ++dz)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const int x = cx + dx, z = cz + dz;
+            if (x < 0 || z < 0 || x >= m_n || z >= m_n || m_cells[size_t(z * m_n + x)].kind != River)
+                continue;
+            const float d = float(dx * dx + dz * dz);
+            if (d < best)
+                best = d, at = z * m_n + x;
+        }
+    if (at < 0)
+        return 0.0f;
+    // Walk down to the jam's toe: the water stands highest just behind it and
+    // slopes back to normal over ~a dozen cells (~400 m) upstream.
+    for (int steps = 0; at >= 0 && steps < 40; ++steps) {
+        const Cell& c = m_cells[size_t(at)];
+        const bool toe = c.jam && !(c.down >= 0 && m_cells[size_t(c.down)].jam);
+        if (toe)
+            return std::min(2.5f, 0.6f * c.brash) * std::exp(-float(steps) / 12.0f);
+        if (c.kind != River)
+            break;
+        at = c.down;
+    }
+    return 0.0f;
 }
 
 float LakeIce::openness(glm::vec2 p) const
@@ -354,6 +614,7 @@ bool LakeIce::water(glm::vec2 p) const
 void LakeIce::sampleAir(const WeatherSystem& wx)
 {
     m_sampled = true;
+    float storage = 0.0f;
     for (int z = 0; z < kAir; ++z)
         for (int x = 0; x < kAir; ++x) {
             const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * (m_geo.size / float(kAir));
@@ -362,34 +623,81 @@ void LakeIce::sampleAir(const WeatherSystem& wx)
             m_air[i] = w.temperature;
             m_snowRate[i] = w.snowRate;
             m_wind[i] = {w.wind.x, w.wind.z};
+            storage += wx.groundAt({p.x, 0.0f, p.y}).storage;
         }
+    m_freshet = holdFreshet >= 0.0f ? holdFreshet : storage / float(kAir * kAir);
 }
 
 void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float cold, bool useWeather, float windIn, float snowIn)
 {
     (void)wx;
-    const float sun = sunOnWater(day);
+    CellPass pass;
+    pass.dtw = dtw;
+    pass.day = day;
+    pass.cold = cold;
+    pass.useWeather = useWeather;
+    pass.wind = windIn;
+    pass.snow = snowIn;
+    beginCells();
+    // Each cell reads only last step's neighbours (m_prevH) and writes only itself, so the
+    // cells split across threads freely. settle() runs this ~220 times over the whole sheet
+    // at start-up in winter: 5.5 s on one core here, much more on vvslov's PC.
+    const size_t n = m_waterCells.size();
+    const size_t threads = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8);
+    if (threads < 2 || n < 4096) {
+        cellRange(pass, 0, n);
+    } else {
+        std::vector<std::vector<float>> tiles(threads, std::vector<float>(m_tileChange.size(), 0.0f));
+        std::vector<float> changed(threads, 0.0f);
+        std::vector<std::thread> pool;
+        for (size_t t = 1; t < threads; ++t)
+            pool.emplace_back([&, t] { cellRange(pass, n * t / threads, n * (t + 1) / threads, tiles[t].data(), &changed[t]); });
+        cellRange(pass, 0, n / threads, tiles[0].data(), &changed[0]);
+        for (std::thread& th : pool)
+            th.join();
+        for (size_t t = 0; t < threads; ++t) { // (in a fixed order: the same sums every run)
+            for (size_t k = 0; k < m_tileChange.size(); ++k)
+                m_tileChange[k] += tiles[t][k];
+            m_changed += changed[t];
+        }
+    }
+    finishCells();
+}
+
+void LakeIce::beginCells()
+{
     // Neighbours read last step's ice (-1 = land).
     m_prevH.resize(m_cells.size());
     for (size_t i = 0; i < m_cells.size(); ++i)
         m_prevH[i] = m_cells[i].kind == Land ? -1.0f : m_cells[i].h;
+}
+
+void LakeIce::cellRange(const CellPass& pass, size_t begin, size_t end, float* tileChange, float* changedOut)
+{
+    if (!tileChange)
+        tileChange = m_tileChange.data();
+    if (!changedOut)
+        changedOut = &m_changed;
+    const float sun = sunOnWater(pass.day);
+    end = std::min(end, m_waterCells.size());
     float changed = 0.0f;
     bool flipped = false;
-    for (const int idx : m_waterCells) {
+    for (size_t k = begin; k < end; ++k) {
+            const int idx = m_waterCells[k];
             const int x = idx % m_n, z = idx / m_n;
             Cell& cell = m_cells[size_t(idx)];
             const glm::vec2 p = m_geo.origin + (glm::vec2(float(x), float(z)) + 0.5f) * kCell;
             float air, wind, snow;
-            if (useWeather) {
+            if (pass.useWeather) {
                 const int ax = std::clamp(int((p.x - m_geo.origin.x) / m_geo.size * kAir), 0, kAir - 1);
                 const int az = std::clamp(int((p.y - m_geo.origin.y) / m_geo.size * kAir), 0, kAir - 1);
-                air = m_air[az * kAir + ax] + cold;
+                air = m_air[az * kAir + ax] + pass.cold;
                 wind = glm::length(m_wind[az * kAir + ax]);
                 snow = m_snowRate[az * kAir + ax];
             } else {
-                air = cold; // settle passes the whole air temperature in `cold`
-                wind = windIn;
-                snow = snowIn;
+                air = pass.cold; // settle passes the whole air temperature in `cold`
+                wind = pass.wind;
+                snow = pass.snow;
             }
             CellState c;
             c.tw = cell.tw;
@@ -422,7 +730,7 @@ void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float col
             const float h0 = c.h;
             const bool solid0 = h0 > kSolid;
             // Long steps in pieces (the open water's cooling is explicit).
-            float left = dtw;
+            float left = pass.dtw;
             while (left > 0.0f) {
                 const float d = std::min(left, 6.0f * 3600.0f);
                 physics(c, d, air, wind, snow, sun);
@@ -439,9 +747,14 @@ void LakeIce::stepCells(float dtw, const WeatherSystem& wx, float day, float col
             changed += delta;
             flipped = flipped || (solid0 != (c.h > kSolid));
             const int tile = std::min(int((p.y - m_geo.origin.y) / kTile), m_tn - 1) * m_tn + std::min(int((p.x - m_geo.origin.x) / kTile), m_tn - 1);
-            m_tileChange[size_t(tile)] += delta;
+            tileChange[size_t(tile)] += delta;
         }
-    m_changed += changed;
+    (void)flipped;
+    *changedOut += changed;
+}
+
+void LakeIce::finishCells()
+{
     // Tiles whose ice has changed enough since they were last stamped get the new version.
     bool any = false;
     for (const float c : m_tileChange)
@@ -519,6 +832,17 @@ void LakeIce::step(float dt, const WeatherSystem& wx)
     // The holes freeze over (and the ice fisherman's stay open while in use).
     for (Hole& h : m_holes)
         h.age += wx.frozen ? 0.0f : dt * wx.timeScale;
+    // A pass under way: the next slice of the sheet this frame, the rest after the last one.
+    if (m_slice >= 0) {
+        const size_t n = m_waterCells.size();
+        cellRange(m_pass, n * size_t(m_slice) / kSlices, n * size_t(m_slice + 1) / kSlices);
+        if (++m_slice >= kSlices) {
+            m_slice = -1;
+            finishCells();
+            finishStep(m_pass.dtw);
+        }
+        return;
+    }
     if (m_timer < 2.0f)
         return;
     m_timer = 0.0f;
@@ -538,7 +862,18 @@ void LakeIce::step(float dt, const WeatherSystem& wx)
         for (Cell& c : m_cells)
             c.tw = std::max(coldest + 4.0f, c.kind == Sea ? -1.8f : 0.0f); // roughly where the season has it
     }
-    stepCells(dtw, wx, wx.dayOfYear(), 0.0f, true, 0.0f, 0.0f);
+    m_pass = CellPass{};
+    m_pass.dtw = dtw;
+    m_pass.day = wx.dayOfYear();
+    beginCells();
+    const size_t n = m_waterCells.size();
+    cellRange(m_pass, 0, n / kSlices);
+    m_slice = 1;
+}
+
+void LakeIce::finishStep(float dtw)
+{
+    stepRivers(dtw);
     glm::vec2 wind(0.0f);
     for (const glm::vec2& w : m_wind)
         wind += w;
@@ -582,6 +917,7 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
 {
     // A season from 1 September, a day at a time, on the normals with the
     // usual run of cold snaps and thaws (a slow random wander, ~4.5 C).
+    m_slice = -1; // (a pass under way is overtaken by the whole season)
     const float today = wx.dayOfYear();
     const float start = 243.0f;
     float end = today;
@@ -589,7 +925,9 @@ void LakeIce::settle(const WeatherSystem& wx, float cold)
         end += 365.0f;
     ensureBuilt();
     for (Cell& c : m_cells) {
+        const int down = c.down;
         c = Cell{c.tw, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c.depth, c.basal, c.open, c.kind, c.shore};
+        c.down = down;
         c.tw = 19.0f; // the lake at the end of summer
     }
     m_holes.clear();
@@ -754,6 +1092,8 @@ IceHere LakeIce::at(glm::vec2 p) const
     }
     r.fresh = own.kind != Sea;
     r.river = own.kind == River;
+    r.pile = own.brash;
+    r.jammed = own.jam;
     return r;
 }
 

@@ -306,6 +306,16 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
     m_controller.park(hips);
 }
 
+float Player::hipHeight() const { return m_rig.restJoint(Pelvis).y; }
+
+void Player::holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation)
+{
+    if (m_state != State::InCar)
+        return;
+    m_rig.poseToWorld(pose, feet, rotation, m_bones);
+    m_controller.park(feet);
+}
+
 namespace {
 
 // Two-bone reach: from `root` toward `target` with bones `a` and `b` long, the middle joint bending

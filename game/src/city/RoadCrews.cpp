@@ -1,6 +1,6 @@
-// The Dept. of Transportation's pothole crews and Animal Scare & Control
+// The Dept. of Transportation's pothole crews and Animal Care & Control
 // (city/CityServices.h). Split from CityServices.cpp to keep that file to the
-// Streets & Sanitization side of things.
+// Streets & Sanitation side of things.
 //
 // Pothole crew, as Chicago's CDOT runs them: a hot-patch truck parks just
 // short of the hole, amber beacons and the arrow board on; one worker sets a
@@ -87,6 +87,8 @@ const std::vector<Pothole>& CityServices::potholes(const World& w, int bx, int b
 
 bool CityServices::potholeOpen(const World&, const Pothole& p) const
 {
+    if (p.frost > m_potholeSeason)
+        return false; // spring S9: still sound (or not pothole season)
     const PotholeTimes t = potholeTimes(p.id, m_clock);
     const int day = dayIndex(m_clock);
     if (day < t.openDay)
@@ -223,7 +225,7 @@ bool CityServices::startPotholeCrew(const World& w, TrafficSystem& traffic, Pede
     const uint64_t key = potholeKey(hole.id, t.cycle);
     m_potholesFixed.erase(key); // (sent by hand to one already filled: it's broken open again)
     const FaceGeometry g = faceGeometry(w, hole.face);
-    const float truckHalf = 4.35f; // (the WorkStir Patcher is 8.7 m)
+    const float truckHalf = 4.35f; // (the WP Patcher is 8.7 m)
     // The truck stops a couple of metres short of the hole, in the lane.
     const float stopAlong = std::max(truckHalf + 1.0f, hole.along - 2.5f - truckHalf);
     const glm::vec2 target = g.lane(stopAlong);
@@ -882,10 +884,19 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
         }
     }
     if (c.phase == Crew::Phase::Driving) {
-        // (As the pothole crew: stuck close by for a long while, the officer walks from there.)
+        // (As the pothole crew: stuck close by for a long while, the officer walks from there.
+        // Sat in a jam a short walk off, they don't wait it out: the van's left in the lane with
+        // its lights going and they walk the rest.)
         c.phaseTime += dt;
-        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && owner && glm::length(flat(a->position) - flat(owner->position)) < 50.0f))
+        // Close by but going round and round (one-way streets, a turn it can't make, a closed
+        // lane) counts the same as sitting in a jam: a minute's walk off, they walk it.
+        const float ownerOff = owner ? glm::length(flat(a->position) - flat(owner->position)) : 1e9f;
+        c.jammed = a->speed < 1.5f || ownerOff < 60.0f ? c.jammed + dt : std::max(0.0f, c.jammed - dt * 0.5f); // (stop-and-go counts)
+        const bool jam = c.jammed > 40.0f && ownerOff < 60.0f;
+        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && ownerOff < 50.0f) && !jam)
             return;
+        std::printf("[city] %s %u: parked %.0f m from the dog after %.0f s (%s)\n", crewName(c.kind), c.id, double(ownerOff), double(c.phaseTime),
+                    a->arrived ? "there" : jam ? "close by but not getting there: walking it" : "stuck: walking it");
         a->hold = true;
         c.phase = Crew::Phase::Working;
         c.phaseTime = 0.0f;
@@ -973,7 +984,7 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
             CityEvent e;
             e.kind = CityEvent::Kind::Message;
             e.position = a->position;
-            e.text = "Animal Scare & Control took the dog to the shelter";
+            e.text = "Animal Care & Control took the dog to the shelter";
             m_events.push_back(e);
             j.stage = DogBoard;
             j.time = 0.0f;

@@ -1,6 +1,7 @@
 #include "water/Boats.h"
 
 #include "water/BoatDeck.h"
+#include "water/BoatMeshes.h"
 #include "water/WaterSystem.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -936,6 +937,19 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         const float lock = d.maxSteer * (1.0f - (1.0f - d.lockAtSpeed) * fast);
         b.steer = approach(b.steer, std::clamp(b.controls.steer, -1.0f, 1.0f) * lock, d.steerRate * dt);
 
+        // Far off and under way: the cheap cruise (no hull sums). The water forces come back
+        // well before anyone can see the hull work (kHullRange).
+        const bool coarse = useFocus && quiet && b.flood <= 0.0f && !b.sunk && glm::dot(off, off) > kHullRange * kHullRange;
+        if (coarse != b.coarse) {
+            b.coarse = coarse;
+            bi.SetGravityFactor(b.body, coarse ? 0.0f : 1.0f);
+        }
+        if (coarse) {
+            cruise(b, d, water, dt);
+            water.wakes().stop(b.id);
+            b.loads.clear();
+            continue;
+        }
         HullPose pose;
         pose.position = toGlm(bi.GetPosition(b.body));
         pose.rotation = glm::normalize(toGlm(bi.GetRotation(b.body)));
@@ -1008,6 +1022,37 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         bi.AddTorque(b.body, toJolt(torque));
         b.loads.clear();
     }
+}
+
+void BoatSystem::cruise(Boat& b, const BoatDesign& d, WaterSystem& water, float dt)
+{
+    // Speed: the engine's share of the boat's top speed (less astern), reached over a few seconds.
+    // Turns: the outboard's angle at that speed, about as tight as the hull model turns.
+    // Height: at its waterline on the still lake, level, its heading kept.
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 pos = toGlm(bi.GetPosition(b.body));
+    const glm::quat rot = glm::normalize(toGlm(bi.GetRotation(b.body)));
+    glm::vec3 fwd = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+    fwd.y = 0.0f;
+    fwd = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec3(0.0f, 0.0f, 1.0f);
+    const float share = b.engine >= 0.0f ? b.engine : b.engine * d.reverseShare;
+    const glm::vec3 v = toGlm(bi.GetLinearVelocity(b.body));
+    const glm::vec3 want = fwd * (share * d.topSpeed * 0.85f);
+    glm::vec3 flat(v.x, 0.0f, v.z);
+    flat += (want - flat) * std::min(dt / 3.0f, 1.0f);
+    const float speed = glm::dot(flat, fwd);
+    const float yawRate = std::clamp(-b.steer * speed / std::max(0.6f * d.hull.length, 2.0f), -0.6f, 0.6f); // (+ steer = right)
+    static std::vector<float> drafts; // (worked out once a model: it solves for the waterline)
+    if (drafts.size() <= size_t(b.model))
+        drafts.resize(size_t(b.model) + 1, -1.0f);
+    if (drafts[size_t(b.model)] < 0.0f)
+        drafts[size_t(b.model)] = boatRestWaterline(b.model);
+    const float y = water.stillLevel() - drafts[size_t(b.model)];
+    const glm::vec3 up = rot * glm::vec3(0.0f, 1.0f, 0.0f);
+    const glm::vec3 level = glm::cross(up, glm::vec3(0.0f, 1.0f, 0.0f)) * 2.0f; // righting, no roll or pitch kept
+    bi.SetLinearAndAngularVelocity(b.body, toJolt(glm::vec3(flat.x, (y - pos.y) / 0.5f, flat.z)),
+                                   toJolt(glm::vec3(level.x, yawRate, level.z)));
+    b.last.slam = 0.0f;
 }
 
 void BoatSystem::afterPhysics(float dt)

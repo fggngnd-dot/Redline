@@ -1,0 +1,190 @@
+{
+ "id": "widowmaker",
+ "name": "The Widowmaker",
+ "maker": "Holloway Coachworks",
+ "year": 1961,
+ "slug": "holloway-coachworks-the-widowmaker",
+ "length": 4.36,
+ "width": 1.67,
+ "height": 1.27,
+ "wheelbase": 2.4,
+ "frontOverhang": 0.86,
+ "frontTrack": 1.394,
+ "rearTrack": 1.387,
+ "wheelRadius": 0.33,
+ "rearWheelRadius": 0.33,
+ "rimRadius": 0.203,
+ "tyreWidth": 0.185,
+ "rearTyreWidth": 0.185,
+ "clearance": 0.13,
+ "box": [
+  [
+   -0.8393,
+   0.1346,
+   -2.1886
+  ],
+  [
+   0.8393,
+   1.2719,
+   2.1882
+  ]
+ ],
+ "driverHips": [
+  0.33,
+  0.4,
+  -0.32
+ ],
+ "steeringWheel": [
+  0.33,
+  0.8,
+  0.02
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.7567817974090576,
+    0.6,
+    0.32000000000000006
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.668891751065682,
+    1.85
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.7840665689584768,
+    -1.85
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.33,
+    0.8,
+    0.02
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.474967495571143,
+   1.06
+  ],
+  "exhaust": [
+   0.0,
+   0.23,
+   0.7700000000000002
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.25,
+    1.9566245079040527
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.25,
+    1.956624984741211
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.695,
+    0.15,
+    0.7700000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.695,
+    0.15,
+    0.7700000000000002
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.695,
+    0.15,
+    -0.5299999999999996
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.695,
+    0.15,
+    -0.5299999999999996
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 327472,
+   "glass": 25144,
+   "engine": 16094,
+   "exhaust": 4624,
+   "door_left": 39236,
+   "door_right": 39236,
+   "glass_door_left": 5304,
+   "glass_door_right": 5304,
+   "hood": 37044,
+   "trunk": 31648,
+   "steering": 3182,
+   "wheel_front": 38387,
+   "wheel_rear": 38387,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57978,
+   "glass": 12132,
+   "far": 3790,
+   "wheel_front": 4276,
+   "wheel_front_far": 698,
+   "wheel_rear": 4276,
+   "wheel_rear_far": 698,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 700572,
+ "movingParts": 17
+}

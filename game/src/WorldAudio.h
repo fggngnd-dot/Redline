@@ -30,6 +30,9 @@
 #include <redline/Neon.h>
 #include "fuel/FuelSystem.h"
 #include "construction/Construction.h"
+#include "weather/StormDamage.h"
+#include "weather/LakeIce.h"
+#include "weather/Fireworks.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -55,14 +58,22 @@ class Island;
 float streamDistance(const Island& island, const glm::vec2& p);
 
 // What the ground under someone's feet sounds like.
-enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Count };
+enum class StepSurface : uint8_t { Concrete, Wood, Gravel, Grass, Sand, Snow, Mud, Leaves, Count };
 const char* stepSurfaceName(StepSurface s);
 // The ground at a point: streets and pavements are concrete, parks and fields
-// grass, beaches sand, the mountains gravel and rock; indoors wood.
+// grass, beaches sand, the mountains gravel and rock; indoors wood; snow
+// wherever enough of it lies (winter S8: shovelled pavements and plowed roads
+// only once it has built up); spring S9: mud on unpaved ground in mud season.
 StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoors);
 
 // The ambience beds, in the order WorldAudio mixes them.
-enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, Count };
+// Spring S9: IceRun (a river's floes grinding down past), MeltDrip (the thaw
+// dripping off roofs, gutters and trees, trickling down the downspouts).
+// Summer S10: Cicadas (dog-day cicadas in the trees on hot July-September
+// afternoons), AcUnits (window air conditioners humming along the two-flat
+// streets in the heat), SummerNight (late-summer crickets and katydids).
+enum class AmbienceBed : uint8_t { CityDay, CityNight, Park, Woods, Night, Wind, Lake, Stream, River, LakeIce, IceRun, MeltDrip,
+                                   Cicadas, AcUnits, SummerNight, Count };
 constexpr int kAmbienceBeds = int(AmbienceBed::Count);
 const char* ambienceName(AmbienceBed b); // the recording: "amb/city_day"...
 
@@ -71,7 +82,25 @@ struct AmbienceMix {
     std::array<float, kAmbienceBeds> gain{};
     float muffle = 1.0f; // < 1 indoors or in a car: the outside sounds through walls
 };
-AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar);
+// lakeIce: how much of the water by the listener is frozen over (0..1): the
+// waves fall quiet and the shore ice creaks and squeaks instead (winter S8).
+// Spring S9: what the thaw adds where you are.
+struct ThawSounds {
+    float iceRun = 0.0f; // 0..1 moving river floes nearby (and how many)
+    float melt = 0.0f;   // 0..1 how hard snow and ice are melting off things round about
+};
+// Summer S10: what the season and the heat add (and take away: no crickets
+// in winter). Defaults are a warm summer night's insects and nothing else.
+struct SeasonSounds {
+    float insects = 1.0f;  // 0..1 the night's crickets (0 from the first hard frost to May, and on cold nights)
+    float katydids = 0.0f; // 0..1 the late-summer katydid chorus
+    float cicadas = 0.0f;  // 0..1 a hot summer afternoon's cicadas
+    float ac = 0.0f;       // 0..1 how hard the city's air conditioners run
+};
+// The season's sounds for a day of the year (0-365) and air temperature (C), at this hour and rain rate.
+SeasonSounds seasonSoundsFor(float dayOfYear, float airC, float hour, float rainMmh);
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar, float lakeIce = 0.0f,
+                       ThawSounds thaw = {}, SeasonSounds season = {});
 
 // The recorded reflections a gunshot fired here rings with ("guns/tail_street",
 // "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"), or nullptr out in
@@ -100,6 +129,12 @@ public:
     // Each blast's bang, then the clatter of the pieces coming down around it (`dt`: real seconds since the last call).
     void explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& listenerRight, float dt);
 
+    // Seasons S12: the fireworks' bangs (each once, by serial; they reach you at the
+    // speed of sound), and the far-off popping all over town on the busy nights
+    // (`busy`: Fireworks::neighbourhoodBusy, `muffle` 0..1 indoors or in a car).
+    void fireworks(const weather::Fireworks& fw, float busy, float muffle, const glm::vec3& listener, const glm::vec3& right,
+                   bool paused);
+
     // Buildings coming apart (destruction/): one per DestructionEvent.
     // kind: 0 creak, 1 snap, 2 chunk knocked out, 3 piece landed (size = kg),
     // 4 a whole building down (size = metres across), 5 a window failing in a fire.
@@ -111,6 +146,17 @@ public:
         bool wood = false;
     };
     void destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& listenerRight, float dt);
+
+    // Storm damage (weather/StormDamage): a trunk splitting, the tree crashing
+    // down (a pole: its butt snapping and the thud of it landing), live wires
+    // on the ground cracking and spitting.
+    void stormDamage(const std::vector<weather::StormEvent>& events, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // Tornado events: a siren winding down at the end of its three minutes.
+    void tornadoEvents(const std::vector<weather::TornadoEvent>& events, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // The phone's emergency alert tone (a Wireless Emergency Alert arriving), close by the ear.
+    void phoneAlert();
+    int sirensHeard() const { return m_sirensHeard; }
+    int treeFalls() const { return m_treeFalls; } // since the start (for the checks)
 
     // Gas stations (fuel/): the whoomp of a spill lighting, the canopy coming down.
     // The blasts themselves come through explosions(); the fires and relief valves
@@ -178,6 +224,7 @@ private:
     std::array<std::shared_ptr<redline::audio::LoopVoice>, kAmbienceBeds> m_beds;
     // steps[surface][0 walk, 1 run]
     std::array<std::array<std::vector<redline::audio::ClipPtr>, 2>, int(StepSurface::Count)> m_steps;
+    std::vector<weather::LakeIce::RiverIce> m_runNear; // spring S9 (scratch)
     std::vector<redline::audio::ClipPtr> m_el;
     std::vector<std::vector<redline::audio::ClipPtr>> m_calls; // per species
     std::vector<std::vector<redline::audio::ClipPtr>> m_birdCalls; // per bird kind
@@ -203,6 +250,13 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_glassBreak, m_glassShards;
+    // Winter S8: lake ice cracking and booming as it shifts (more as it chills at night).
+    std::vector<redline::audio::ClipPtr> m_iceBoom;
+    std::vector<redline::audio::ClipPtr> m_fwShell, m_fwBurst, m_fwRocket, m_fwCrackle, m_fwCracker;
+    std::shared_ptr<redline::audio::LoopVoice> m_fwFar;
+    uint32_t m_fwHeard = 0;
+    float m_iceBoomIn = 15.0f;
+    int m_iceBooms = 0;
     std::vector<redline::audio::ClipPtr> m_propKnock, m_propClatter; // street furniture knocked over
     std::vector<redline::audio::ClipPtr> m_steelGroan, m_steelSnap, m_steelLand; // bridges and the El coming down
     float m_steelGroanQuiet = 0.0f;
@@ -217,6 +271,13 @@ private:
         m_rubbleSlide;
     float m_creakQuiet = 0.0f; // a short gap between groans
     std::vector<redline::audio::ClipPtr> m_bodyFall, m_scream, m_crowdPanic, m_doorOpen, m_doorClose, m_shopBell, m_spark;
+    std::vector<redline::audio::ClipPtr> m_treeCrack, m_treeFall, m_sirenWinddown, m_phoneAlert;
+    std::shared_ptr<redline::audio::LoopVoice> m_twSirenNear, m_twSirenFar, m_tornadoRush, m_tornadoRoar;
+    int m_sirensHeard = 0;
+    void tornadoSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float through, float cutoff);
+    // Flash floods (SD4): water running in the street, a torrent, gutters, manholes, cars ploughing through.
+    void floodSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float through, float cutoff, float rate);
+    int m_treeFalls = 0;
     // Audio A3: roller doors, the vault, tills.
     std::vector<redline::audio::ClipPtr> m_rollerStart, m_rollerStop, m_vaultLock, m_vaultSwing, m_scan, m_tillOpen, m_receipt;
     std::array<std::shared_ptr<redline::audio::LoopVoice>, 2> m_rollerRun; // the two nearest doors running
@@ -231,6 +292,10 @@ private:
     std::array<float, 8> m_neonLast{}; // last level of the nearest failing tubes (a jump up = a strike)
     // Weather: rain beds, rain on leaves / a car roof / a window, storm wind; thunder.
     std::shared_ptr<redline::audio::LoopVoice> m_rainLight, m_rainHeavy, m_rainLeaves, m_rainRoof, m_rainWindow, m_stormWind;
+    std::shared_ptr<redline::audio::LoopVoice> m_hailCar, m_hailGround, m_hailWindow;
+    std::shared_ptr<redline::audio::LoopVoice> m_floodStreet, m_floodTorrent, m_floodGutter, m_manholeSurge;
+    std::vector<redline::audio::ClipPtr> m_floodSplash;
+    float m_floodSplashIn = 0.0f;
     std::vector<redline::audio::ClipPtr> m_thunderNear, m_thunderFar;
     float m_thunderClock = -1.0f;
     int m_thunderPlayed = 0;

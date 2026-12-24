@@ -86,6 +86,18 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     coarseReplaced.clear();
 }
 
+void Renderer::setLocalExposureLevel(int level)
+{
+    // Unreal suggests 0.6-1 for the contrasts and 0.4-0.6 for the blurred blend.
+    struct Level { float highlight, shadow, blend; };
+    static const Level kLevels[4] = {{1.0f, 1.0f, 0.4f}, {0.88f, 0.94f, 0.45f}, {0.8f, 0.88f, 0.4f}, {0.66f, 0.78f, 0.5f}};
+    const Level& l = kLevels[std::clamp(level, 0, 3)];
+    localExposure = level > 0;
+    localHighlightContrast = l.highlight;
+    localShadowContrast = l.shadow;
+    localBlurredBlend = l.blend;
+}
+
 void Renderer::matchMotion(size_t firstInstance)
 {
     constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)
@@ -268,6 +280,31 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     out.projection[2][1] += m_taa.jitter.y * 2.0f / float(size.y);
     m_taa.prevSize = size;
     return out;
+}
+
+void Renderer::setCloudMap(clouds::CloudMap map)
+{
+    if (!map.valid()) { // no map: the camera's weather everywhere again
+        if (m_cloudMap.valid()) {
+            m_cloudMap = {};
+            ++m_cloudMapVersion;
+        }
+        return;
+    }
+    m_cloudMap = std::move(map);
+    m_cloudRange = m_cloudMap.heightRange();
+    ++m_cloudMapVersion;
+}
+
+const clouds::CloudMap& Renderer::frameCloudMap(const Environment& env, glm::vec2& range)
+{
+    if (m_cloudMap.valid()) {
+        range = m_cloudRange;
+        return m_cloudMap;
+    }
+    m_envCloudMap = clouds::uniformMap(env.cloudCover, env.storm.x, env.storm.y, env.storm.z, env.rainFx.y);
+    range = m_envCloudMap.heightRange();
+    return m_envCloudMap;
 }
 
 void Renderer::finishTaaFrame()
@@ -575,8 +612,8 @@ Environment Environment::preset(TimeOfDay time)
         e.sunDirection = glm::normalize(glm::vec3(0.30f, 0.60f, -0.40f));
         e.sunColor = {0.55f, 0.65f, 1.0f};
         e.sunIntensity = 0.10f;
-        e.skyZenith = {0.006f, 0.010f, 0.026f};
-        e.skyHorizon = {0.060f, 0.048f, 0.045f}; // orange glow of city lights on the haze
+        e.skyZenith = {0.0028f, 0.0055f, 0.0180f}; // near black, a hint of blue
+        e.skyHorizon = {0.024f, 0.019f, 0.016f};    // warm glow of city lights on the haze (low, faint)
         e.groundBounce = {0.035f, 0.028f, 0.022f};
         e.ambientIntensity = 0.55f;
         e.exposure = 3.2f;
@@ -593,6 +630,99 @@ Environment Environment::preset(TimeOfDay time)
     default:
         break;
     }
+    return e;
+}
+
+Environment Environment::blendLight(const Environment& a, const Environment& b, float t)
+{
+    Environment e = a;
+    auto m = [t](auto x, auto y) { return x + (y - x) * t; };
+    e.sunDirection = glm::normalize(m(a.sunDirection, b.sunDirection));
+    e.sunColor = m(a.sunColor, b.sunColor);
+    e.sunIntensity = m(a.sunIntensity, b.sunIntensity);
+    e.skyZenith = m(a.skyZenith, b.skyZenith);
+    e.skyHorizon = m(a.skyHorizon, b.skyHorizon);
+    e.groundBounce = m(a.groundBounce, b.groundBounce);
+    e.ambientIntensity = m(a.ambientIntensity, b.ambientIntensity);
+    e.exposure = m(a.exposure, b.exposure);
+    e.exposureKey = m(a.exposureKey, b.exposureKey);
+    e.nightLights = m(a.nightLights, b.nightLights);
+    e.twilight = m(a.twilight, b.twilight);
+    e.grade = a.grade.mixedWith(b.grade, t);
+    return e;
+}
+
+Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDir)
+{
+    const float h = sunDir.y; // sine of the sun's height
+    auto smooth = [](float a, float b, float x) {
+        const float k = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return k * k * (3.0f - 2.0f * k);
+    };
+    static const Environment noon = preset(TimeOfDay::Noon), golden = preset(TimeOfDay::GoldenHour),
+                             dusk = preset(TimeOfDay::Dusk), night = preset(TimeOfDay::Night);
+    Environment e;
+    if (h >= 0.21f)
+        e = blendLight(golden, noon, smooth(0.21f, 0.5f, h)); // ~12 to 30 degrees
+    else if (h >= 0.035f)
+        e = blendLight(dusk, golden, smooth(0.035f, 0.21f, h));
+    else
+        e = blendLight(night, dusk, smooth(-0.2f, 0.035f, h)); // twilight to nautical dusk (-12 degrees)
+    // The blue hour (sun ~2 to 9 degrees down): the sky overhead turns a deep, saturated blue.
+    // Most of that blue is ozone, not Rayleigh scattering: with the sun below the horizon its
+    // light reaches the zenith along a long, high path through the ozone layer, whose Chappuis
+    // band soaks up the orange and red (Hulburt 1953). A plain blend of the dusk and night
+    // colours misses it and goes brown or lilac. Only a thin warm band stays low over where the
+    // sun set (Environment::twilight); clouds lose the sun and turn dark blue.
+    static const Environment blueHour = [] {
+        Environment b = preset(TimeOfDay::Dusk);
+        b.sunColor = {0.55f, 0.62f, 1.0f};   // what light there is comes from the blue sky
+        b.sunIntensity = 0.22f;
+        b.skyZenith = {0.010f, 0.032f, 0.16f};
+        b.skyHorizon = {0.07f, 0.10f, 0.25f};
+        b.groundBounce = {0.03f, 0.036f, 0.06f};
+        b.ambientIntensity = 0.5f;
+        b.exposure = 2.4f;
+        b.exposureKey = 0.12f;
+        b.nightLights = 0.95f;
+        b.grade.saturation = 1.22f;
+        b.grade.whiteBalance = {0.96f, 0.99f, 1.06f};
+        b.grade.shadows = {0.92f, 0.97f, 1.1f};
+        b.grade.highlights = {1.04f, 1.0f, 0.95f}; // city lights stay warm against the blue
+        return b;
+    }();
+    const float blue = smooth(0.01f, -0.08f, h) * (1.0f - smooth(-0.10f, -0.26f, h)); // in from sunset to ~-5 degrees, out by ~-15: no steps
+    if (blue > 0.0f)
+        e = blendLight(e, blueHour, blue);
+    {
+        const glm::vec2 set = glm::vec2(sunDir.x, sunDir.z);
+        const float len = glm::length(set);
+        const float band = smooth(0.06f, 0.0f, h) * (1.0f - smooth(-0.07f, -0.17f, h)); // sunset to ~-10 degrees
+        e.twilight = len > 1e-4f ? glm::vec4(set.x / len, 0.0f, set.y / len, band) : glm::vec4(0.0f);
+    }
+    // Brightness falls steadily from sunset into night: the auto exposure's target (exposureKey)
+    // follows the sun down on its own log-linear curve rather than the presets' blends,
+    // which stepped (a drop at the blue hour, then a plateau). Night is darker than the
+    // presets alone gave: the sky near black overhead, the streets kept as bright (lower key,
+    // darker sky: the exposure the lights get stays about the same).
+    if (h < 0.035f) {
+        static const float hs[] = {0.035f, -0.05f, -0.12f, -0.21f, -0.30f};
+        static const float keys[] = {0.40f, 0.20f, 0.11f, 0.055f, 0.036f};
+        float key = keys[4];
+        for (int i = 0; i < 4; ++i)
+            if (h <= hs[i] && h > hs[i + 1]) {
+                const float t = (hs[i] - h) / (hs[i] - hs[i + 1]);
+                key = keys[i] * std::pow(keys[i + 1] / keys[i], t);
+            }
+        e.exposureKey = key;
+    }
+    // The light comes from the sun while it's up or just under the horizon
+    // (twilight is the sky's light: soft, from where it set); then the moon.
+    const glm::vec3 low = glm::normalize(glm::vec3(sunDir.x, std::max(sunDir.y, 0.03f), sunDir.z));
+    const float byMoon = smooth(-0.02f, -0.12f, h);
+    e.sunDirection = glm::normalize(glm::mix(low, glm::normalize(moonDir), byMoon));
+    // Through the swap the direct light is at its dimmest, so shadows don't jump.
+    e.sunIntensity *= 1.0f - 0.85f * smooth(-0.01f, -0.06f, h) * (1.0f - smooth(-0.08f, -0.13f, h));
     return e;
 }
 

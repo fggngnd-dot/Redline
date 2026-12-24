@@ -6,7 +6,8 @@ only the police radio voices are text-to-speech). The recordings come from
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
 The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
-cut by `tools/sounds/build_dice_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
+cut by `tools/sounds/build_dice_sounds.py`; the bar pool sounds (pool/*) are cut from CC0 Freesound recordings
+by `tools/sounds/build_pool_sounds.py`. The valuables' sounds (`loot/`) are cut from CC0
 Freesound previews by `tools/sounds/build_loot_sounds.py`.
 
 The score (`score/`) is the exception to the table below: real orchestral and drum
@@ -207,7 +208,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | guns/tail_stairwell, reverb/stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | guns/tail_street, reverb/street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| music/menu_theme | 64 s loop of "Corner Store Philosophy" (original Redline boom-bap from the radio work, PR 184: tools/music/songs/southside/corner_store) drums: [Gogodze Phu Vol. II](https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii) | Karoryfer Samples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | bass: [Fashionbass](https://github.com/sfzinstruments/karoryfer.fashionbass) | Karoryfer Samples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | piano: [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano) | Akai sample set, mapped by sfzinstruments | Public domain |
+| music/menu_theme | vibes: [VCSL](https://github.com/sgossner/VCSL); violins: [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) | Versilian Studios / Sam Gossner | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 6](https://freesound.org/people/JakLocke/sounds/261297/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 4](https://freesound.org/people/JakLocke/sounds/261292/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -331,6 +335,48 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | scooters/unlock | [ninebot z10 electric wheel startup JRF contact RXed.wav](https://freesound.org/people/Archos/sounds/462934/) | Archos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [Pool balls.wav](https://freesound.org/people/bsumusictech/sounds/62331/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [billiard ball clack](https://freesound.org/people/Za-Games/sounds/539854/) | Za-Games | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/click | [Pool_Table_Ball_Hit.WAV](https://freesound.org/people/AmberdeMeillon/sounds/443067/) | AmberdeMeillon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cue | [pool-ball-strike.wav](https://freesound.org/people/mccarthy@bedmas.com/sounds/42365/) | mccarthy@bedmas.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cushion | [pool-ball-bounce-off-rail.wav](https://freesound.org/people/mccarthy@bedmas.com/sounds/42364/) | mccarthy@bedmas.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/pocket | [B_1 pool ball falling.wav](https://freesound.org/people/Yarmonics/sounds/441857/) | Yarmonics | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/pocket | [Pool_Table_Ball_Hit_Sink.WAV](https://freesound.org/people/AmberdeMeillon/sounds/443066/) | AmberdeMeillon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/break | [pool_break.wav](https://freesound.org/people/reg7783/sounds/204187/) | reg7783 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/dart | [dart hits.wav](https://freesound.org/people/bsumusictech/sounds/62455/) | bsumusictech | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/dart | [Darts.wav](https://freesound.org/people/aidansamuel/sounds/540132/) | aidansamuel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/slide | [Metal object sliding on wood surface](https://freesound.org/people/dynamique/sounds/368654/) | dynamique | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-01.wav](https://freesound.org/people/newagesoup/sounds/337854/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-02.wav](https://freesound.org/people/newagesoup/sounds/337851/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/clack | [small-metal-hit-03.wav](https://freesound.org/people/newagesoup/sounds/337852/) | newagesoup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/gutter | [Small_Hard_Lay_Down_Wood_Table_02.wav](https://freesound.org/people/Joao_Janz/sounds/552609/) | Joao_Janz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/gutter | [Small_Hard_Lay_Down_Wood_Table_11.wav](https://freesound.org/people/Joao_Janz/sounds/552449/) | Joao_Janz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupshake | [Dice (6) shake in cup.wav](https://freesound.org/people/2BACH/sounds/185972/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupslam | [Dice (6) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185973/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/cupslam | [Dice (3) slam on felt.wav](https://freesound.org/people/2BACH/sounds/185977/) | 2BACH | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagboard | [FX_MARBLES_BAG_DROP_ON_WOOD.wav](https://freesound.org/people/Olichite/sounds/238886/) | Olichite | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagboard | [Bag of pistachio shells - drops on wood (dry/close)](https://freesound.org/people/Zabuhailo/sounds/871411/) | Zabuhailo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bagground | [sandbag pick up and drop.wav](https://freesound.org/people/launchsite/sounds/623691/) | launchsite | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/chess_piece, pool/chess_capture | [Chess Pieces Move (Close)](https://freesound.org/people/JJTaynos/sounds/733927/) | JJTaynos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/chess_clock | [CLOCK PRESS Close-T001](https://freesound.org/people/JJTaynos/sounds/733930/) | JJTaynos | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_putt, pool/golf_cup | [Minigolf putt, right into the hole!](https://freesound.org/people/pfranzen/sounds/512505/) | pfranzen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_putt | [Golf Ball Putt.wav](https://freesound.org/people/lmbubec/sounds/119451/) | lmbubec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_cup | [Golf ball in hole.wav](https://freesound.org/people/Scottrex05/sounds/593482/) | Scottrex05 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/golf_splash | [Rock In Water Splash-Plop 1.aif](https://freesound.org/people/jc144940/sounds/178735/) | jc144940 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bat | [Softball/Baseball Hit](https://freesound.org/people/bowlingballout/sounds/860786/) | bowlingballout | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/bat | [Bat Hit 1 FF103.aif](https://freesound.org/people/martinimeniscus/sounds/162863/) | martinimeniscus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/kart_idle | [Go kart start.wav](https://freesound.org/people/Hanbaal/sounds/178666/) | Hanbaal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/kart_track | [Go Kart Racing Outdoors - Constant Traffic - Sparse Crowd Noise.wav](https://freesound.org/people/OverlookHotelRecords/sounds/317470/) | OverlookHotelRecords | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/kart_tyres | [Punching rubber tire.WAV](https://freesound.org/people/DDT197/sounds/445781/) | DDT197 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_roll | [skateboard rolling 1](https://freesound.org/people/FOSSarts/sounds/740123/) | FOSSarts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (1)](https://freesound.org/people/Sheyvan/sounds/568406/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (1)](https://freesound.org/people/Sheyvan/sounds/568406/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (2)](https://freesound.org/people/Sheyvan/sounds/568405/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (2)](https://freesound.org/people/Sheyvan/sounds/568405/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_pop | [Skateboard Ollie Interior 1 (3)](https://freesound.org/people/Sheyvan/sounds/568404/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_land | [Skateboard Ollie Interior 1 (3)](https://freesound.org/people/Sheyvan/sounds/568404/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_grind | [Skateboarding Rail Slide](https://freesound.org/people/C-V/sounds/845524/) | C-V | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| pool/skate_lock | [skateboard grinding on metal rail.wav](https://freesound.org/people/21100495/sounds/655371/) | 21100495 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -340,6 +386,25 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | weather/thunder_far, weather/thunder_near | [180727 Thunder, med rolling, rain, mono STRATFORD.flac](https://freesound.org/people/TRP/sounds/572432/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Dry storm thunders](https://freesound.org/people/fran_marenco/sounds/796529/) | fran_marenco | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Thunder in the tropical forest of Gran Sabana (Venezuela).](https://freesound.org/people/felix.blume/sounds/376828/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Dead tree cracking & falling to the ground in forest #1](https://freesound.org/people/ozymandias37/sounds/867699/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Dead tree cracking & falling to ground in forest #2](https://freesound.org/people/ozymandias37/sounds/867720/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Tall dead tree splintering then falling to ground with crashing Impact](https://freesound.org/people/ozymandias37/sounds/869103/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_fall | [Big Tree Fall in Forest](https://freesound.org/people/Kinoton/sounds/494071/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_fall | [A Tree Falling Down.wav](https://freesound.org/people/ecfike/sounds/139952/) | ecfike | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_near | [2010-01-05 Tornado siren test.flac](https://freesound.org/people/thaighaudio/sounds/121532/) | thaighaudio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_far | [Tornado Sirens - Tornado watch](https://freesound.org/people/Filmscore/sounds/825481/) | Filmscore | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_winddown | [Tornado Siren winding down.aiff](https://freesound.org/people/maurcs/sounds/118754/) | maurcs | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/phone_alert | [Emergency Alert Tone.wav](https://freesound.org/people/deleted_user_8803593/sounds/490001/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tornado_rush | [Hail and small tornado](https://freesound.org/people/SoundLover16/sounds/331129/) | SoundLover16 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| weather/tornado_roar | [Cargo Train](https://freesound.org/people/Julian_Eftei/sounds/830061/) | Julian_Eftei | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_car | [Hail Storm.wav](https://freesound.org/people/AinzOoalGown041/sounds/594271/) | AinzOoalGown041 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_ground | [Hail Storm](https://freesound.org/people/codgold2/sounds/851610/) | codgold2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_window | [Heavy rain and hail spring storm hitting window.wav](https://freesound.org/people/nickmaysoundmusic/sounds/516087/) | nickmaysoundmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_street | [Storm Drain](https://freesound.org/people/martialway47/sounds/258187/) | martialway47 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_torrent | [Flooded river.wav](https://freesound.org/people/deleted_user_8803593/sounds/436576/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_gutter | [FIELD_LA Rain_Park_Water in gutter_01.wav](https://freesound.org/people/WilliamJMeyer/sounds/467181/) | WilliamJMeyer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/manhole_surge | [FX SaSc Heavy Water Splashes Canalisation Manhole Cover Splashing Close.wav](https://freesound.org/people/Profispiesser/sounds/583301/) | Profispiesser | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_car_splash | [16_Car driving through burst water main on Wilton Way.MP3](https://freesound.org/people/bengomori/sounds/381698/) | bengomori | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard | [River boat with outboard engine (at a constant speed)](https://freesound.org/people/nomadas/sounds/690161/) | nomadas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard_onboard | [outboard motor boat onboard high speed.flac](https://freesound.org/people/kyles/sounds/637744/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/idle | [fishing boat idle rumbly engine and wood flopping on left India.flac](https://freesound.org/people/kyles/sounds/451396/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -381,6 +446,54 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/hazard_button, vehicle/relay_off, vehicle/relay_on | [20150712_car.hazard.warning.flashers.wav](https://freesound.org/people/dobroide/sounds/315731/) | dobroide | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/switch | [412_swh.wav](https://freesound.org/people/Mihacappy/sounds/879619/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/lock | [car lock close 190710_0056.wav](https://freesound.org/people/klankbeeld/sounds/609175/) | klankbeeld | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/unlock | [car lock open 190710_0056.wav](https://freesound.org/people/klankbeeld/sounds/479883/) | klankbeeld | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/fob_chirp | [KEY FOB.wav](https://freesound.org/people/shakaharu/sounds/151359/) | shakaharu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/window_motor, vehicle/window_stop | [Car Windows Down, Up](https://freesound.org/people/microman502/sounds/818301/) | microman502 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/window_stop | [Car Window Up.wav](https://freesound.org/people/digifishmusic/sounds/31460/) | digifishmusic | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/trunk_close, vehicle/trunk_open | [Car Trunk, Open Close, Interior](https://freesound.org/people/Kinoton/sounds/397685/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/hood_close, vehicle/hood_open | [Car Bonnet (hood) Open/Close (exterior perspective)](https://freesound.org/people/iainmccurdy/sounds/643124/) | iainmccurdy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| vehicle/catch, vehicle/key | [ignition turn car start.wav](https://freesound.org/people/greatsoundstube/sounds/629313/) | greatsoundstube | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/crank | [1970 VW Bug Engine Cranking 2.wav](https://freesound.org/people/bowlingballout/sounds/579213/) | bowlingballout | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/crank, vehicle/crank_fail | [1983 Volvo 245 starter engagement failure + successful start](https://freesound.org/people/nissse/sounds/322974/) | nissse | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| vehicle/engine_off | [Turning off engine & removing the car key](https://freesound.org/people/Caitlin_100/sounds/384412/) | Caitlin_100 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_walk | [Footsteps on snow (clean)](https://freesound.org/people/xkeril/sounds/611277/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_walk | [Footsteps_Snow_01.wav](https://freesound.org/people/MarcMatthewsMusic/sounds/420549/) | MarcMatthewsMusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/snow_run | [footsteps snow wet crunchy.wav](https://freesound.org/people/lwdickens/sounds/263490/) | lwdickens | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/plow_scrape | [snow plow passby scrape street Montreal, Canada.flac](https://freesound.org/people/kyles/sounds/454189/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road_snow | [tires_snow_ice_slow.wav](https://freesound.org/people/dunebuggy/sounds/71099/) | dunebuggy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/lake_ice | [Shoreline ice](https://freesound.org/people/toban/sounds/613572/) | toban | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ice/boom | [Ice - Lake fractures](https://freesound.org/people/Vrymaa/sounds/737896/) | Vrymaa | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/mud_walk | [Footsteps_Mountain_Boots_Mud_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/548384/) | Nox_Sound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/mud_walk, steps/mud_run | [Hiking on Soft Ground 1 - Through Mud](https://freesound.org/people/Yoyodaman234/sounds/349077/) | Yoyodaman234 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/ice_run | [Pieces of ice twisting on a river during winter](https://freesound.org/people/felix.blume/sounds/380923/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/melt_drip | [230304 Dripping melting snow late winter outside roof, EM272](https://freesound.org/people/TRP/sounds/717841/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/cicadas | [230906 Cicadas close up and distant, hot summer, EM272s para, Toronto, 10am](https://freesound.org/people/TRP/sounds/717894/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/ac_units | [A/C Hum.aif](https://freesound.org/people/timgormly/sounds/148906/) | timgormly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/summer_night | [Night Insects in September - Midwest US (loop)](https://freesound.org/people/NickTayloe/sounds/825635/) | NickTayloe | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_walk | [footsteps - leaves 01.wav](https://freesound.org/people/Anthousai/sounds/398776/) | Anthousai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_walk, steps/leaves_run | [Woodland Footsteps (Mono).wav](https://freesound.org/people/James.Keeble/sounds/419312/) | James.Keeble | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/leaves_run | [Crunching Leaves](https://freesound.org/people/pascalcolors/sounds/787462/) | pascalcolors | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/leaf_rake | [Raking leaves](https://freesound.org/people/markbolden/sounds/421790/) | markbolden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks1](https://freesound.org/people/vialgames/sounds/736641/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks2](https://freesound.org/people/vialgames/sounds/736642/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Fireworks3](https://freesound.org/people/vialgames/sounds/736643/) | vialgames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/shell | [Sharp Explosion Weird_Natural_reverb](https://freesound.org/people/Rudmer_Rotteveel/sounds/336009/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 5 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336010/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 2 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336005/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 4 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336011/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 1 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336006/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/burst | [Sharp Explosion 3 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336004/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/rocket | [Whistle and Explosion Single_Firework](https://freesound.org/people/Rudmer_Rotteveel/sounds/336008/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/rocket | [BottleRocket15.wav](https://freesound.org/people/kingsrow/sounds/349818/) | kingsrow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/crackle | [Firework Crackle](https://freesound.org/people/LukaCafuka/sounds/750682/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/crackle | [NYE Crackle.wav](https://freesound.org/people/LOVEBURD/sounds/376656/) | LOVEBURD | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (1)](https://freesound.org/people/LukaCafuka/sounds/750677/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (2)](https://freesound.org/people/LukaCafuka/sounds/750678/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fireworks/firecracker | [Firecracker Explosion (3)](https://freesound.org/people/LukaCafuka/sounds/750679/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/fireworks_far | [Fireworks 2014](https://freesound.org/people/secretmojo/sounds/242507/) | secretmojo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

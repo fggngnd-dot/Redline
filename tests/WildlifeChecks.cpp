@@ -7,7 +7,7 @@
 //   * a rifle shot to the chest kills a deer (a ragdoll), and the hunting
 //     code counts it;
 //   * holding E over the carcass skins it into a pelt;
-//   * at Bass Ackwards' counter the pelt sells for cash, and a licence and a
+//   * at Ironback Outdoor's counter the pelt sells for cash, and a licence and a
 //     bow can be bought;
 //   * walking into Old Ironjaw's country brings out the legendary bear;
 //   * every one of the 53 species builds a sound body (both levels of
@@ -198,7 +198,7 @@ int main()
         std::printf("    pelt: %s, $%d%s\n", sim.hunting().pelts()[0].name().c_str(), sim.hunting().pelts()[0].value,
                     sim.hunting().pelts()[0].poached ? " (poached: no licence)" : "");
 
-    // Bass Ackwards: talk to Earl, sell, buy a licence and a bow.
+    // Ironback Outdoor: talk to Earl, sell, buy a licence and a bow.
     std::printf("At the counter:\n");
     const glm::vec3 counter = wc.storeCounter();
     const glm::vec2 front(std::sin(store->yaw), std::cos(store->yaw));
@@ -817,6 +817,8 @@ int main()
             const float hour0 = sim.hourOfDay();
             sim.setHourOfDay(21.5f);
             sim.setNight(true); // (main turns the lights on by the clock)
+            sim.setDaylight(0.05f);
+            sim.cars().setAmbient(0.05f, false); // (and the player's automatic headlights read the dark)
             sim.dropPlayerAt(roadAt.x - 90.0f, roadAt.y + 30.0f, 0.0f);
             sim.wildlife().clear();
             run(sim, idle, 1.0f);
@@ -862,6 +864,10 @@ int main()
                 if (!hit) {
                     sim.setHourOfDay(12.0f);
                     sim.setNight(false);
+            sim.setDaylight(1.0f);
+            sim.cars().setAmbient(1.0f, false);
+                    sim.setDaylight(1.0f);
+                    sim.cars().setAmbient(1.0f, false);
                     for (int i = 0; i < 3 * 60 && glm::length(car->vehicle->state().velocity) < 18.0f; ++i)
                         sim.update(drive, Simulation::kStep);
                     const glm::vec3 cf = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);

@@ -5,6 +5,7 @@
 // from any thread while chunks are built.
 
 #include <redline/Textures.h>
+#include <glm/vec3.hpp>
 
 namespace sandbox {
 
@@ -15,12 +16,16 @@ struct Surfaces {
     int asphalt = -1, sidewalk = -1, concrete = -1;
     int brickRed = -1, brickDark = -1, brickFactory = -1, brickYellow = -1;
     int limestone = -1, plaster = -1, concreteWall = -1;
+    int ashlar = -1; // squared, coursed stone blocks with joints: a past year's stone fronts
     int roofGravel = -1, grass = -1;
     int floorTiles = -1, linoleum = -1, ceiling = -1, wood = -1, marble = -1;
     int shutter = -1, metal = -1;
     int denim = -1, cotton = -1, leather = -1;
     int sand = -1, rock = -1;
+    int setts = -1; // granite blocks round the streetcar rails (PeriodStreets.h)
+    int clapboard = -1, planks = -1, dirtRoad = -1; // Shy Town in 1871: wooden walls, plank sidewalks, dirt streets
     int bark = -1, pineBark = -1, leaves = -1; // trees (leaves: the atlas drawn in Foliage.cpp)
+    int blossoms = -1; // spring S9: flowering street trees (Foliage.cpp)
     int grassCards = -1; // wild grass and wildflowers (the atlas drawn in Grass.cpp)
     int decals = -1;     // street decals (the atlas drawn in Decals.cpp)
     int snowTracks = -1; // tyre tracks and footprints in the snow (weather/SnowTracks.cpp)
@@ -31,5 +36,14 @@ struct Surfaces {
 // Adds every surface texture set to the library (call once, at startup).
 void registerSurfaces(redline::TextureLibrary& library);
 const Surfaces& surfaces();
+// What the streets and sidewalks of a year were made of (0 = today): before 1880 dirt
+// streets and plank sidewalks, as in Shy Town's real model; asphalt and concrete after.
+// Dirt streets and plank sidewalks (before 1880)?
+bool unpavedIn(int year);
+int roadSurface(int year);
+// How dark a dirt street is drawn (times the mud photo): wet, trodden and full of dung, never sandy
+// (Lake Street in the late 1860s).
+inline constexpr glm::vec3 kMudStreetTone{0.21f, 0.17f, 0.135f};
+int sidewalkSurface(int year);
 
 } // namespace sandbox

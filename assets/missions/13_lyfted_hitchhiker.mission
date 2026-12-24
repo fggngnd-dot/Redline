@@ -1,0 +1,63 @@
+# Gig job: a RideLine rider (Teo's phone > RideLine, or pause menu > JOBS).
+#
+# Shy Town's oldest story, RideLine edition: a late pickup at a cemetery gate,
+# a young woman dressed for a dance in another decade, cold as the lake.
+# Halfway there she is simply not in the car any more (`vanish`). The app
+# marks the trip complete anyway. Night only, and rare.
+# The app pays the fare (gigs/GigBoard.h); `set gig.mood` is the rider's say
+# in the stars, `set gig.fee` a cleaning fee passed on to Teo, `set gig.cash_tip`
+# cash in hand on top. gig.night / gig.comfort / gig.spills / gig.rain come from
+# the ride itself (gigs/GigSession.cpp).
+
+mission lyft_hitchhiker
+title "The fare from the cemetery gate"
+kind job
+app "RideLine"
+giver "RideLine"
+blurb "A late pickup at a cemetery. A rider dressed for a dance."
+requires done.out and gig.night == 1
+repeatable
+weight 0.12
+
+cast app "RideLine" voice 3
+cast teo "Teo" voice 1
+cast fare random voice 6
+
+marker pickup random landmark type "Cemetery" from teo within 200 5000 kerb
+marker spot near pickup 0 3
+marker dest random landmark type "Church" from pickup within 700 3000 kerb
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. Rider: {fare}. Pickup: {pickup}, main gate."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+say fare "Thank you for stopping. I've been waiting such a long time. {dest}, please."
+say teo "Cold out. You want the heat up?"
+say fare "I'm always cold. It doesn't matter."
+objective "Take {fare} to {dest}"
+wait_talk
+wait 10
+say fare "We used to dance at the ballroom on the south side. Every Saturday. Do they still dance there?"
+say teo "Couldn't tell you. Before my time."
+say fare "Everything is."
+wait_talk
+wait 12
+vanish fare
+wait 2
+say teo "...Hello?"
+wait 2
+say teo "Nope. Nope nope nope."
+wait_talk
+objective "Drive to {dest}"
+reach dest in_car 12 stop
+say app phone "Your rider has marked the trip complete. Rating: five stars."
+say teo "She what?"
+set gig.mood 2
+set gig.cash_tip 1
+log "RideLine: a rider from the cemetery gate vanished from the back seat. A 1930s silver dollar was on the seat."
+wait_talk
+pass

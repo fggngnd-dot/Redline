@@ -95,7 +95,8 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         const GameDate d = h.date();
         char date[64];
         std::snprintf(date, sizeof date, "%s %d%s", d.monthName(), d.dayOfMonth(), h.licence() ? "  -  licensed" : "");
-        m_hud.shadowedText(date, {screen.x - 42.0f * s, top * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
+        if (showDate)
+            m_hud.shadowedText(date, {screen.x - 42.0f * s, top * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
         if (huntingGun || h.senseOn())
             m_hud.shadowedText(h.seasonsToday(), {screen.x - 42.0f * s, (top + 24.0f) * s}, 18.0f * s, Rgba::white(0.7f),
                                TextAlign::Right);
@@ -247,7 +248,7 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         m_hud.shadowedText(t, {centre.x, 96.0f * s}, 26.0f * s, kAccent, TextAlign::Center);
     }
 
-    // --- The counter at Bass Ackwards ---
+    // --- The counter at Ironback Outdoor ---
     if (h.storeOpen()) {
         const auto& items = h.storeItems();
         const float w = 560.0f * s, rowH = 52.0f * s;
@@ -255,7 +256,7 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         const float left = screen.x - w - 60.0f * s;
         m_hud.rect({left, top}, {w, float(items.size()) * rowH + 90.0f * s}, Rgba{0.07f, 0.06f, 0.04f, 0.82f});
         m_hud.rect({left, top}, {w, 4.0f * s}, Rgba{0.35f, 0.55f, 0.25f, 1.0f});
-        m_hud.shadowedText("BASS ACKWARDS OUTDOOR WORLD", {left + 22.0f * s, top + 44.0f * s}, 32.0f * s,
+        m_hud.shadowedText("IRONBACK OUTDOOR WORLD", {left + 22.0f * s, top + 44.0f * s}, 32.0f * s,
                            Rgba{0.75f, 0.92f, 0.6f, 1.0f});
         const combat::Combat& c = sim.combat();
         for (size_t i = 0; i < items.size(); ++i) {
@@ -364,7 +365,7 @@ void HuntingView::compassMarks(const Simulation& sim, std::vector<hud::CompassMa
     const Hunting& h = sim.hunting();
     const wild::WildCountry& wc = wild::wildCountry(sim.world());
     if (const wild::Poi* store = wc.find(wild::PoiKind::OutdoorStore))
-        out.push_back({store->position, Rgba{0.6f, 0.9f, 0.55f, 1.0f}, "BASS ACKWARDS", 4000.0f});
+        out.push_back({store->position, Rgba{0.6f, 0.9f, 0.55f, 1.0f}, "IRONBACK OUTDOOR", 4000.0f});
     for (int i = 0; i < wildlife::kLegendaryCount; ++i)
         if (h.legendaryKnown(i) && !h.legendaryTaken(i)) {
             const glm::vec3 area = h.legendaryArea(i);

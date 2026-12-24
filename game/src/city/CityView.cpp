@@ -1,6 +1,7 @@
 #include "CityView.h"
 
 #include "../Simulation.h"
+#include "../Random.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -396,6 +397,61 @@ void CityView::buildYardMeshes()
         tube(mb, {-0.2f, 0.95f, -0.25f}, {-0.3f, 0.92f, 0.1f}, 0.05f, black, Material::Plain);
         tube(mb, {-0.3f, 0.92f, 0.1f}, {-0.36f, 0.3f, 0.95f}, 0.04f, grey, Material::Plain);
         m_blower = upload(mb.data());
+    }
+    {
+        // A fan rake (Autumn S11): ash handle, a spring-steel fan of 22 tines
+        // splayed 60 cm wide, held in both hands with the head out front on the grass.
+        MeshBuilder mb;
+        const glm::vec3 wood{0.58f, 0.44f, 0.27f}, steel{0.18f, 0.2f, 0.17f};
+        tube(mb, {0.12f, 1.02f, 0.15f}, {0.0f, 0.05f, 1.25f}, 0.014f, wood, Material::Plain);
+        for (int t = 0; t < 22; ++t) {
+            const float a = (float(t) / 21.0f - 0.5f) * 1.05f;
+            const glm::vec3 from{0.0f, 0.06f, 1.24f};
+            const glm::vec3 to = from + glm::vec3(std::sin(a) * 0.36f, -0.05f, std::cos(a) * 0.36f);
+            tube(mb, from, to, 0.0035f, steel, Material::Metal);
+        }
+        tube(mb, {-0.2f, 0.035f, 1.5f}, {0.2f, 0.035f, 1.5f}, 0.004f, steel, Material::Metal); // the cross wire
+        m_rake = upload(mb.data());
+    }
+    {
+        // A kraft paper lawn bag (30 gal: ~40 x 30 cm, 90 cm tall), the top folded over.
+        MeshBuilder mb;
+        const glm::vec3 kraft{0.6f, 0.46f, 0.3f};
+        mb.box({-0.2f, 0.0f, -0.15f}, {0.2f, 0.78f, 0.15f}, kraft, Material::Plain);
+        mb.box({-0.21f, 0.74f, -0.16f}, {0.21f, 0.82f, 0.16f}, kraft * 0.9f, Material::Plain); // the rolled top
+        mb.box({-0.17f, 0.82f, -0.05f}, {0.17f, 0.88f, 0.08f}, kraft * 0.85f, Material::Plain);
+        mb.box({-0.201f, 0.25f, -0.06f}, {-0.2f, 0.5f, 0.06f}, glm::vec3(0.12f, 0.3f, 0.12f), Material::Plain); // printed panel
+        m_leafBag = upload(mb.data());
+    }
+    {
+        // A raked leaf pile: a low, lumpy mound of a few hundred leaves (radius 1 m, 45 cm high).
+        MeshBuilder mb;
+        Random r(77);
+        static const glm::vec3 kCols[5] = {{0.62f, 0.42f, 0.06f}, {0.66f, 0.26f, 0.04f}, {0.48f, 0.08f, 0.04f}, {0.32f, 0.2f, 0.08f}, {0.42f, 0.3f, 0.1f}};
+        for (int i = 0; i < 520; ++i) {
+            const float a = r.range(0.0f, 2.0f * kPi), d = std::sqrt(r.range(0.0f, 1.0f));
+            const float h = 0.45f * (1.0f - d * d) + r.range(-0.03f, 0.03f);
+            const glm::vec3 p{std::cos(a) * d * 1.0f, std::max(0.01f, h), std::sin(a) * d * 0.85f};
+            const glm::vec3 col = kCols[r.range(0, 4)] * r.range(0.75f, 1.1f);
+            const float s = r.range(0.05f, 0.08f), yaw = r.range(0.0f, 2.0f * kPi);
+            const glm::vec3 u{std::cos(yaw) * s, r.range(-0.03f, 0.03f), std::sin(yaw) * s}, v{-std::sin(yaw) * s * 0.7f, r.range(-0.02f, 0.02f), std::cos(yaw) * s * 0.7f};
+            mb.quad(p - u, p - v, p + u, p + v, col, Material::Plain);
+            mb.quad(p - u, p + v, p + u, p - v, col * 0.8f, Material::Plain);
+        }
+        m_leafPile = upload(mb.data());
+    }
+    {
+        // A few leaves blown off the nozzle.
+        MeshBuilder mb;
+        const glm::vec3 cols[3] = {{0.7f, 0.45f, 0.06f}, {0.66f, 0.24f, 0.05f}, {0.36f, 0.22f, 0.09f}};
+        for (int i = 0; i < 3; ++i) {
+            const glm::vec3 p{float(i - 1) * 0.25f, float(i % 2) * 0.15f, float((i * 7) % 3) * 0.2f};
+            mb.quad(p + glm::vec3(-0.05f, 0.0f, 0.0f), p + glm::vec3(0.0f, 0.02f, 0.04f), p + glm::vec3(0.05f, 0.0f, 0.0f), p + glm::vec3(0.0f, -0.02f, -0.04f),
+                    cols[i], Material::Plain);
+            mb.quad(p + glm::vec3(-0.05f, 0.0f, 0.0f), p + glm::vec3(0.0f, -0.02f, -0.04f), p + glm::vec3(0.05f, 0.0f, 0.0f), p + glm::vec3(0.0f, 0.02f, 0.04f),
+                    cols[i] * 0.8f, Material::Plain);
+        }
+        m_leafBits = upload(mb.data());
     }
 }
 
@@ -941,7 +997,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             }
         }
 
-    // Orange signs along the sides of the street swept today or tomorrow.
+    // Orange signs along the sides of the street swept today or tomorrow (today's city only).
+    if (w.settings().year == 0)
     for (int bz = w.blockZ(eye.y - signDistance); bz <= w.blockZ(eye.y + signDistance); ++bz)
         for (int bx = w.blockX(eye.x - signDistance); bx <= w.blockX(eye.x + signDistance); ++bx) {
             if (w.blockKind(bx, bz) != BlockKind::Urban)
@@ -982,6 +1039,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             for (const Pothole& h : cs.potholes(w, bx, bz)) {
                 if (glm::length(h.at - eye) > potholeDistance)
                     continue;
+                if (h.frost > cs.patchSeason())
+                    continue; // spring S9: a frost one this year hasn't brought
                 const float y = std::max(0.0f, w.groundHeight(h.at)) + 0.004f;
                 const FaceGeometry g = faceGeometry(w, h.face);
                 const float yaw = std::atan2(g.drive.x, g.drive.y);
@@ -990,7 +1049,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                     if (c->kind == CrewKind::Pothole && c->pothole == h.id)
                         fill = c->patch;
                 if (cs.potholeOpen(w, h) && fill < 1.0f) {
-                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 1.0f, 0.0f),
+                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 0.0f, 0.0f),
                                                                                          glm::vec3(0.0f, 1.0f, 0.0f),
                                                                                          glm::vec3(0.0f, 0.0f, h.radius * 0.8f)),
                                    glm::vec3(h.at.x, y, h.at.y)});
@@ -1265,6 +1324,11 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
                     haveTruck = true;
                 }
             }
+            if (c->fall && c->bags == 0 && c->raked > 0.02f && glm::length(c->pileAt - eye) < 150.0f) {
+                // The pile growing at the front of the lawn.
+                const float s = std::sqrt(c->raked);
+                out.push_back({m_leafPile.get(), glm::mat3(s), glm::vec3(c->pileAt.x, w.groundHeight(c->pileAt) + 0.02f, c->pileAt.y)});
+            }
             if (glm::length(c->mowerAt - eye) < 150.0f && (c->mowerOff || haveTruck)) {
                 float y = std::max(0.0f, w.groundHeight(c->mowerAt));
                 if (!c->mowerOff)
@@ -1290,8 +1354,23 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
                 if (!p || p->hidden || glm::length(glm::vec2(p->position.x, p->position.z) - eye) > 120.0f)
                     continue;
                 // Working: the trimmer sweeps side to side, the blower's nozzle swings slower.
+                if (tool == 3) {
+                    // The rake: reach out, pull back toward the feet (~1.5 s a stroke), a little fan to each side.
+                    const float stroke = 0.5f + 0.5f * std::sin(time * 4.2f + float(i));
+                    const glm::mat3 r = yawMat(p->yaw + 0.25f * std::sin(time * 0.9f + float(i)));
+                    out.push_back({m_rake.get(), r, p->position + r * glm::vec3(0.0f, 0.0f, -0.35f * stroke)});
+                    continue;
+                }
                 const float sweep = running ? (tool == 1 ? 0.35f * std::sin(time * 2.6f) : 0.25f * std::sin(time * 1.3f)) : 0.0f;
                 out.push_back({tool == 1 ? m_trimmer.get() : m_blower.get(), yawMat(p->yaw + sweep), p->position});
+                if (running && tool == 2 && c->fall)
+                    for (int k = 0; k < 5; ++k) {
+                        // Leaves tumbling off ahead of the nozzle.
+                        const float life = 0.9f, age = std::fmod(time + float(k) * life / 5.0f, life) / life;
+                        const glm::mat3 spin = glm::mat3_cast(glm::angleAxis(age * 9.0f + float(k), glm::normalize(glm::vec3(0.3f, 1.0f, 0.2f * float(k)))));
+                        const glm::vec3 at = p->position + yawMat(p->yaw + sweep) * glm::vec3(-0.36f + 0.2f * std::sin(float(k) * 2.1f), 0.08f + 0.5f * age * (1.0f - age) * 2.0f, 1.1f + age * 2.6f);
+                        out.push_back({m_leafBits.get(), spin, at});
+                    }
                 if (running && tool == 2)
                     for (int k = 0; k < 4; ++k) {
                         // Grit and clippings off the nozzle.
@@ -1302,6 +1381,18 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
                     }
             }
         }
+    }
+    // Autumn S11: lawn bags of leaves at the kerbs, and what's left of each pile.
+    for (const CityServices::LeafBags& b : sim.city().leafBags()) {
+        if (glm::length(b.at - eye) > 140.0f)
+            continue;
+        const float yaw = std::atan2(b.along.x, b.along.y);
+        for (int k = 0; k < b.count; ++k) {
+            const glm::vec2 at = b.at + b.along * (0.55f * float(k)) + glm::vec2(std::sin(float(k) * 2.7f), std::cos(float(k) * 1.9f)) * 0.05f;
+            out.push_back({m_leafBag.get(), yawMat(yaw + 0.15f * std::sin(float(k) * 3.1f)), glm::vec3(at.x, w.groundHeight(at), at.y)});
+        }
+        if (b.pile > 0.03f)
+            out.push_back({m_leafPile.get(), glm::mat3(std::sqrt(b.pile)), glm::vec3(b.pileAt.x, w.groundHeight(b.pileAt) + 0.02f, b.pileAt.y)});
     }
 }
 
@@ -1334,6 +1425,22 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
             t.position = pos + rot * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
             out.push_back(t);
         }
+    }
+    // Rollbacks Teo drives (a repo job's `winch`): the car on the deck.
+    for (const auto& car : sim.cars().cars()) {
+        if (car->deckModel < 0 || car->deckModel >= int(carCatalogue().size()) || car->model < 0 ||
+            car->model >= int(carCatalogue().size()))
+            continue;
+        const CarDesign& truck = carCatalogue()[size_t(car->model)];
+        const CarDesign& d = carCatalogue()[size_t(car->deckModel)];
+        const float deckMid = 0.5f * (truck.length * 0.5f - truck.backlightBase - 0.2f) + 0.5f * (-truck.length * 0.5f);
+        Towed t;
+        t.model = car->deckModel;
+        t.paint = car->deckPaint;
+        t.rotation = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+        t.position = glm::mix(car->previous.position, car->current.position, blend) +
+                     t.rotation * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+        out.push_back(t);
     }
     return out;
 }
@@ -1450,6 +1557,8 @@ void CityView::drawSites(const Simulation& sim, float blend, const glm::vec3& vi
         const Livery livery = carCatalogue()[size_t(ag->model)].livery;
         if (livery != Livery::DumpTruck && livery != Livery::Mixer && livery != Livery::BoomTruck)
             continue;
+        if (carCatalogue()[size_t(ag->model)].piecePack)
+            continue; // (a handed-over model: its own body, drum and crane move with the car's job controls)
         glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
         glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
         if (ag->car) {

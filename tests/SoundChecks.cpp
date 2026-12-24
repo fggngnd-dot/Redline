@@ -176,6 +176,11 @@ int main()
     }
     check(bank.takes("weather/thunder_near").size() >= 4 && bank.takes("weather/thunder_far").size() >= 4,
           "real thunder, cracks close by and rolls far off");
+    // Storm damage (SD1): real trees splitting and crashing down.
+    check(bank.takes("weather/tree_crack").size() >= 3 && bank.takes("weather/tree_fall").size() >= 4,
+          "real trees cracking and falling for storm damage");
+    for (const ClipPtr& c : bank.takes("weather/tree_fall"))
+        check(c && c->seconds() > 1.0f && c->seconds() < 8.0f, "a tree fall is one crash, not a bed", c ? double(c->seconds()) : 0.0);
     for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
         check(!bank.takes(a).empty(), std::string(a) + " recorded");
 
@@ -260,8 +265,13 @@ int main()
             check(gain(sandbox::ambienceAt(world, mountain, 12.5f, false, false), AmbienceBed::Wind) > 0.6f, "wind up in the mountains");
             check(sandbox::stepSurfaceAt(world, mountain, false) == sandbox::StepSurface::Gravel, "mountain ground is gravel and rock");
         }
-        if (foundL)
+        if (foundL) {
             check(gain(sandbox::ambienceAt(world, lake, 12.5f, false, false), AmbienceBed::Lake) > 0.8f, "waves on the lake");
+            // Winter S8: frozen over, the waves fall quiet and the shore ice creaks instead.
+            const auto frozen = sandbox::ambienceAt(world, lake, 12.5f, false, false, 1.0f);
+            check(gain(frozen, AmbienceBed::Lake) < 0.2f && gain(frozen, AmbienceBed::LakeIce) > 0.8f,
+                  "a frozen lake creaks instead of lapping");
+        }
         if (foundC) {
             const auto day = sandbox::ambienceAt(world, country, 12.5f, false, false);
             const auto night = sandbox::ambienceAt(world, country, 23.5f, false, false);
@@ -269,6 +279,19 @@ int main()
                   gain(day, AmbienceBed::Woods));
             check(gain(night, AmbienceBed::Night) > 0.6f && gain(night, AmbienceBed::Woods) < 0.05f, "crickets at night",
                   gain(night, AmbienceBed::Night));
+            // Summer S10: the season's insects.
+            const sandbox::SeasonSounds jan = sandbox::seasonSoundsFor(20.0f, -5.0f, 23.5f, 0.0f);
+            const sandbox::SeasonSounds aug = sandbox::seasonSoundsFor(225.0f, 24.0f, 23.5f, 0.0f);
+            const sandbox::SeasonSounds augDay = sandbox::seasonSoundsFor(225.0f, 31.0f, 14.0f, 0.0f);
+            check(gain(sandbox::ambienceAt(world, country, 23.5f, false, false, 0.0f, {}, jan), AmbienceBed::Night) < 0.05f,
+                  "no crickets on a January night");
+            const auto augNight = sandbox::ambienceAt(world, country, 23.5f, false, false, 0.0f, {}, aug);
+            check(gain(augNight, AmbienceBed::Night) > 0.6f && gain(augNight, AmbienceBed::SummerNight) > 0.6f,
+                  "crickets and katydids on an August night", gain(augNight, AmbienceBed::SummerNight));
+            check(gain(sandbox::ambienceAt(world, country, 14.0f, false, false, 0.0f, {}, augDay), AmbienceBed::Cicadas) > 0.6f,
+                  "cicadas on a hot August afternoon");
+            check(sandbox::seasonSoundsFor(140.0f, 31.0f, 14.0f, 0.0f).cicadas < 0.05f, "but not in May, however hot");
+            check(sandbox::seasonSoundsFor(225.0f, 31.0f, 14.0f, 8.0f).cicadas < 0.05f, "nor in a downpour");
             check(sandbox::gunTailAt(world, country) == nullptr, "a shot in the fields rolls off the hills (open)");
             check(sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Grass ||
                       sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Concrete,
@@ -304,7 +327,8 @@ int main()
 #ifdef REDLINE_SOURCE_DIR
     // No synthesiser anywhere: every Voice subclass in the code is one that plays recordings.
     const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice",
-                                                    "ScoreVoice"}; // ScoreVoice mixes recorded stems (Music.h)
+                                                    "ScoreVoice",   // ScoreVoice mixes recorded stems (Music.h)
+                                                    "RadioVoice"};  // RadioVoice streams recorded songs and voices (radio/)
     // Plain string search, line by line (MSVC's std::regex runs out of stack on whole files).
     auto voiceClassIn = [](const std::string& line, std::string& name) {
         const size_t c = line.find("class ");
