@@ -53,7 +53,8 @@
   A `contact_shadow off` line leaves screen-space contact shadows off her skin within a few metres of the camera, where they drew
   ragged patches under her hair and jaw (Direct3D 12; delete the line to have them back).
   A `lids 0.16` line is how far her upper lids rest down (0 open as sculpted, 1 shut); blinks and looking down go on from there.
-  `MARA_FACE=A` to `E` picks a step in her look when she is rebuilt (`person.py`); E is the one in the game.
+  A `content 0.16` line lifts the corners of her mouth a little at rest. Standing, her weight sits further over one hip than Teo's.
+  `MARA_FACE=A` to `F` picks a step in her look when she is rebuilt (`person.py`); F is the one in the game.
   She wears a ribbed top, high-waisted jeans and an open black bomber jacket, all cut to her and draped by `clothes.py`.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.

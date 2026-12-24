@@ -878,7 +878,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             {
                 const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f), Z(0.0f, 0.0f, 1.0f);
                 const float side = std::tanh(4.0f * std::sin(m_time * 0.28f + 0.4f)) * m_atEase;
-                const float roll = 0.070f * side, lean = 0.032f * side;
+                const float slight = std::clamp((1.0f - m_rig.shoulders()) / 0.08f, 0.0f, 1.0f); // wider hips under narrower shoulders: more of it shows
+                const float roll = (0.070f + 0.026f * slight) * side, lean = 0.032f * side;
                 const auto before = [&](int b, float a, const glm::vec3& axis) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, axis) * pose.local[size_t(b)]); };
                 pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
                 before(Spine, -1.45f * roll, Z);
@@ -896,7 +897,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                     before(left ? FootL : FootR, lean, Z);
                     if (!weaponHold.posed && gearHold.pose == gear::HoldPose::None && phoneRaise < 0.01f && m_cameraMode == 0) {
                         before(left ? UpperArmL : UpperArmR, 0.09f * loose - 0.03f * m_atEase, X); // the arm on the loose side hangs further back, its elbow softer
-                        before(left ? ForeArmL : ForeArmR, -0.20f * loose, X);
+                        before(left ? ForeArmL : ForeArmR, -(0.20f + 0.18f * slight) * loose - 0.06f * slight * m_atEase, X);
                         before(left ? UpperArmL : UpperArmR, (left ? 0.075f : -0.075f) * m_atEase, Z); // far enough out that the curled fingers rest on the thigh, not in it
                     }
                 }

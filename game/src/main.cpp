@@ -7361,6 +7361,7 @@ int run(int argc, char** argv)
                     face.noBlink = true;
                 }
                 face.lids = build.lids;
+                face.content = build.content;
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 playerFlush = std::clamp(0.8f * playerFace.puff + 0.5f * face.anger + 0.35f * playerFace.pain, 0.0f, 1.0f);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);

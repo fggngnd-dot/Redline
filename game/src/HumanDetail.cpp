@@ -1049,6 +1049,8 @@ CharacterBuild characterBuild(const std::string& name)
             b.skinContact = style != "off";
         else if (key == "lids" && ls >> r.lids && r.lids >= 0.0f && r.lids < 0.6f)
             b.lids = r.lids;
+        else if (key == "content" && ls >> r.content && r.content >= 0.0f && r.content < 0.5f)
+            b.content = r.content;
         else if (key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)
             b = r;
     }

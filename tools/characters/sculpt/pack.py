@@ -26,7 +26,7 @@ from field import Sculpt, normals, sewn
 from gamemesh import make
 from groom import smooth
 from head import EYE, eye_room, warp
-from person import FACE_E, HEIGHT, NAME, WOMAN
+from person import FACE_E, FACE_F, HEIGHT, NAME, WOMAN
 
 PACK = "teo2" if NAME == "teo" else NAME
 
@@ -168,7 +168,7 @@ def shoulders(V, N, W):
     def field(P):
         R = P[:, :2] - np.column_stack([side * B.SHOULDER[0], np.full(len(P), B.SHOULDER[1] + 10)])
         h = np.einsum("nij,nj->ni", A, R) - R + P[:, :2]; x, y = np.abs(h[:, 0]), h[:, 1]
-        g = np.column_stack([-side * 9.0 * s(x, 135, 200) * s(y, 1290, 1420), -17.0 * s(x, 100, 180) * s(y, 1350, 1470)]) * (y > 1200)[:, None]
+        g = np.column_stack([-side * (17.0 * s(x, 135, 200) * s(y, 1270, 1400) if FACE_F else 9.0 * s(x, 135, 200) * s(y, 1290, 1420)), -17.0 * s(x, 100, 180) * s(y, 1350, 1470)]) * (y > 1200)[:, None]
         return np.column_stack([np.einsum("nij,nj->ni", back, g), np.zeros(len(P))])
     M = np.stack([(field(V + e) - field(V - e)) / 2.0 for e in np.eye(3)], -1) + np.eye(3)
     n = np.einsum("nji,nj->ni", np.linalg.inv(M), N)
@@ -243,7 +243,7 @@ def main():
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
     lines = ["# Redline character pack, made by tools/characters/sculpt/pack.py", "# Do not edit by hand: change the sculpt and rebuild.", "name " + PACK, "body %s.body" % PACK, "haircolour 0.150 0.108 0.081" if WOMAN else "haircolour 0.150 0.104 0.076"]
-    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0])); lines.append("walk lady"); lines.append("contact_shadow off"); FACE_E and lines.append("lids 0.16")
+    if WOMAN: lines.append("build %.2f %d %.3f" % (HEIGHT, 59, abs(J["UpperArmL"][0]) * K / RIG["UpperArmL"][0])); lines.append("walk lady"); lines.append("contact_shadow off"); FACE_E and lines.append("lids 0.16"); FACE_F and lines.append("content 0.16")
     for nm in ("face", "scalp", "body", "limbs", "hands"):
         fs = ["%s_%s.jpg" % (nm, k) for k in ("albedo", "normal", "arm")]; lines.append("skin %s %s" % (nm, " ".join(fs)))
         for q in fs: shutil.copy(os.path.join(a[3], q), os.path.join(a[4], q))

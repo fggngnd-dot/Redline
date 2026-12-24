@@ -20,7 +20,7 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
-from person import FACE_C, FACE_D, FACE_E, WOMAN
+from person import FACE_C, FACE_D, FACE_E, FACE_F, WOMAN
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -85,6 +85,10 @@ def paint(P, R, N, pit, chart):
     head = smooth(P[:, 1], EYES - 175, EYES - 140) * (np.abs(P[:, 0]) < 130)
     m = groom.masks(H); m = {k: np.asarray(v * (head > 0), np.float32) for k, v in m.items()}
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
+    ring = np.zeros(n, np.float32)
+    if FACE_F:                                                                             # the upper lip's edge stands up and catches the sun: left the colour of skin, it drew a white bar over her mouth from a few steps away
+        near = lambda up: np.asarray(groom.masks(H - [0, up, 0])["lips"] * (head > 0) * (H[:, 1] > -64), np.float32)      # noqa: E731
+        lips = np.maximum(lips, 0.75 * near(1.2)); ring = np.maximum(near(2.6), 0.75 * near(4.2)) * (1 - lips)
     big, mid, fine = noise(Q, 2.2, 3, 1), noise(Q, 9.0, 4, 2), noise(Q, 45.0, 3, 3)
     T = (lambda his, hers: hers if WOMAN else his)                                                      # her colour beside his: lighter, warm, rosier lips
     c = mix(np.tile(np.float32(T([0.316, 0.170, 0.106], [0.385, 0.218, 0.146])), (n, 1)), T((0.362, 0.204, 0.130), (0.405, 0.234, 0.158)), smooth(big, 0.3, 0.7))
@@ -120,12 +124,12 @@ def paint(P, R, N, pit, chart):
     under, eye, scalp, brow, blood = m["under"], m["eye"], m["scalp"], m["brow"], m["blood"]
     c = mix(c, T((0.385, 0.150, 0.092), (0.430, 0.190, 0.130)), blood * (0.38 + 0.40 * smooth(mid, 0.2, 0.8)))
     c = mix(c, T((0.22, 0.095, 0.075), (0.29, 0.148, 0.112)), (0.12 if FACE_C else 0.28) * under); c = mix(c, T((0.24, 0.10, 0.070), (0.31, 0.155, 0.108)), T(0.14, 0.20 if FACE_C else 0.35) * eye)
-    c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, T((0.070, 0.040, 0.029), (0.115, 0.066, 0.046)), T(0.72, 0.66) * brow)
+    c = mix(c, (0.180, 0.104, 0.078), 0.43 * beard * (0.90 + 0.2 * smooth(mid, 0.3, 0.7))); c = mix(c, T((0.070, 0.040, 0.029), (0.115, 0.066, 0.046)), T(0.72, 0.84 if FACE_F else 0.66) * brow)
     if FACE_E:                                                                             # no face is one tone: blood in the cheeks, nose, chin and ears, cooler where the skin is thin round the mouth and eyes
         ax, hy, hz = np.abs(H[:, 0]), H[:, 1], H[:, 2]; front = head * smooth(hz, 20, 50); blot = 0.80 + 0.40 * smooth(mid, 0.2, 0.8)
-        flush = 0.40 * np.exp(-((ax - 36) / 19) ** 2 - ((hy + 31 - 0.25 * (ax - 36)) / 15) ** 2) + 0.46 * np.exp(-(ax / 14) ** 2 - ((hy + 33) / 8) ** 2) * (hz > 88) + 0.20 * np.exp(-(ax / 14) ** 2 - ((hy + 94) / 9) ** 2)
+        flush = (0.31 if FACE_F else 0.40) * np.exp(-((ax - 36) / 19) ** 2 - ((hy + 31 - 0.25 * (ax - 36)) / 15) ** 2) + 0.46 * np.exp(-(ax / 14) ** 2 - ((hy + 33) / 8) ** 2) * (hz > 88) + 0.20 * np.exp(-(ax / 14) ** 2 - ((hy + 94) / 9) ** 2)
         c = mix(c, (0.435, 0.158, 0.112), np.clip(flush * blot, 0, 1) * front)
-        cool = 0.75 * np.exp(-((ax / 27) ** 2 + ((hy + 65) / 15) ** 2) ** 2) * (1 - lips) * (hz > 60) + 0.85 * np.exp(-((ax - 32) / 19) ** 2 - ((hy + 4) / 13) ** 2) * (hz > 55) + 0.35 * smooth(-hy, 78, 100) * (1 - smooth(-hy, 108, 125))
+        cool = (0.45 if FACE_F else 0.75) * np.exp(-((ax / 27) ** 2 + ((hy + 65) / 15) ** 2) ** 2) * (1 - lips) * (hz > 60) + 0.85 * np.exp(-((ax - 32) / 19) ** 2 - ((hy + 4) / 13) ** 2) * (hz > 55) + 0.35 * smooth(-hy, 78, 100) * (1 - smooth(-hy, 108, 125))
         c = mix(c, c * np.float32([0.84, 0.93, 1.02]), np.clip(cool, 0, 1) * front)
         c = mix(c, (0.285, 0.142, 0.110), 0.42 * np.exp(-((ax - 32) / 15) ** 4 - ((hy - 5.5) / 4.2) ** 2) * front)                # the upper lids: thin, a shade darker than the brow above them
     spots = np.zeros(n)                                                                    # freckles and sun marks: small, few, each its own strength
@@ -134,7 +138,9 @@ def paint(P, R, N, pit, chart):
         spots = np.maximum(spots, (1 - smooth(a, 0.05, 0.13)) * smooth(own, 0.42, 0.80))
     c = mix(c, (0.20, 0.085, 0.045), T(1.0, 0.55) * (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
     a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), T(0.85, 0.0) * mole)
-    lipc = mix(np.tile(np.float32(T([0.262, 0.112, 0.084], [0.375, 0.128, 0.110])), (n, 1)), T((0.312, 0.140, 0.104), (0.425, 0.165, 0.140)), smooth(mid, 0.3, 0.7)); c = c + (lipc - c) * lips[:, None]
+    lipc = mix(np.tile(np.float32(T([0.262, 0.112, 0.084], [0.375, 0.128, 0.110])), (n, 1)), T((0.312, 0.140, 0.104), (0.425, 0.165, 0.140)), smooth(mid, 0.3, 0.7))
+    if FACE_F: lipc = lipc * np.float32([0.86, 0.74, 0.76]); c = mix(c, (0.255, 0.112, 0.084), 0.75 * ring)
+    c = c + (lipc - c) * lips[:, None]
     c = mix(c, T((0.330, 0.120, 0.098), (0.42, 0.185, 0.155)), 0.85 * m["pink"]); paint.pink = m["pink"]
     c = mix(c, T((0.46, 0.27, 0.17), (0.46, 0.285, 0.195)), 0.16 * smooth(fine, 0.3, 0.7))
     c = mix(c, T((0.56, 0.315, 0.245), (0.60, 0.34, 0.29)), 0.9 * nail); c = mix(c, (0.62, 0.47, 0.37), 0.75 * tip); c = mix(c, c * [0.50, 0.36, 0.33], 0.7 * cuticle)
@@ -173,7 +179,7 @@ def paint(P, R, N, pit, chart):
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
     hgt = hgt * (0.115 + 0.235 * onface * (0.45 + 0.55 * far)) + 0.30 * nail - 0.22 * cuticle
-    rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - 0.10 * lips + 0.05 * (1 - head)
+    rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - (-0.06 if FACE_F else 0.10) * lips + 0.16 * ring + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]
