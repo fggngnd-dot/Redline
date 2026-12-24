@@ -301,7 +301,7 @@ CARS = {
     "Falke 6R": ("2022 rear-engine sports car (follows the 992 911 Carrera S): 3.0 twin-turbo flat six, eight-speed twin-clutch, 2+2", 0.05, 31, R(
         "performance", "rear", 1515, 0.45, -0.22, 2.0, 2.2, 0.48, 34000, 0.6, 1.08, 1.12, 4200, 530, 800, 7500, -3.4, 3.3, 7200, 3400, 0.1,
         0.29, 2.0, "4.89 3.17 2.27 1.75 1.4 1.15 0.96 0.78", diff_lock=1.1, launch_rpm=5000, extra_droop=-0.025)),
-    "Kazehara Ronin GTR-6": ("1995 turbo coupe (follows the A80 Supra Turbo): 3.0 twin-turbo straight six, six-speed manual", 0.05, 31, R(
+    "Kazehara Kensei": ("1995 turbo coupe (follows the A80 Supra Turbo): 3.0 twin-turbo straight six, six-speed manual", 0.05, 31, R(
         "performance", "rear", 1570, 0.47, 0.08, 1.7, 1.9, 0.42, 26000, 0.55, 1.03, 1.05, 3400, 431, 750, 6800, -3.8, 3.27, 6500, 3000, 0.28,
         0.32, 1.95, "3.83 2.36 1.69 1.31 1.0 0.79", extra_droop=-0.04)),
     "Redfield Mustero 68": ("1968 fastback (follows the '68 Mustang GT 390): 6.4 V8, four-speed manual, live rear axle, leaf springs, drum rear brakes", 0.04, 31, R(
@@ -336,13 +336,13 @@ CARS = {
         0.47, 2.25, "1.82 1.0", extra_droop=0.05)),
     "Redfield Coyle 32": ("1932 three-window hot rod (follows a '32 Ford with a small-block): 5.7 V8, three-speed manual, transverse-leaf axles, drum brakes", 0.05, 33, R(
         "street", "rear", 1050, 0.55, 0.15, 1.3, 1.4, 0.3, 6000, 0.4, 0.88, 0.9, 1700, 520, 700, 5800, -2.8, 3.55, 5400, 2200, 0.45,
-        0.6, 1.7, "2.64 1.61 1.0", extra_droop=0.05)),
+        0.6, 1.7, "2.64 1.61 1.0", extra_droop=0.05, crumple_strength=0.65)),
     "Kazehara Kitsune D-Spec": ("1998 drift coupe (follows the S15 Silvia Spec-R): 2.0 turbo four, six-speed manual, welded diff", 0.05, 31, R(
         "performance", "rear", 1250, 0.46, 0.08, 1.9, 2.1, 0.46, 26000, 0.6, 1.04, 0.98, 3100, 275, 800, 7200, -3.4, 4.08, 7000, 3500, 0.25,
         0.29, 1.9, "3.32 1.9 1.31 1.0 0.84 0.7", diff_lock=1.5, extra_droop=-0.025)),
     "Minato Pixel 660": ("1995 tiny mid-engine coupe (follows the AZ-1): 0.66 turbo three, five-speed manual, gull-wing kei car", 0.04, 32, R(
         "street", "rear", 720, 0.4, -0.08, 1.8, 2.0, 0.42, 9000, 0.55, 1.0, 1.02, 1500, 100, 950, 9000, -4.0, 5.38, 8500, 4500, 0.22,
-        0.35, 1.35, "3.64 2.24 1.48 1.0 0.73", extra_droop=0.05)),
+        0.35, 1.35, "3.64 2.24 1.48 1.0 0.73", extra_droop=0.05, crumple_strength=0.8)),
     "Minato Zephyr R": ("2015 open roadster (follows the ND MX-5 2.0): 2.0 four, six-speed manual", 0.05, 31, R(
         "street", "rear", 1060, 0.43, 0.06, 1.75, 1.9, 0.4, 16000, 0.5, 1.0, 1.02, 2500, 205, 800, 7500, -3.75, 2.87, 7200, 3200, 0.22,
         0.33, 1.75, "5.09 2.99 2.03 1.54 1.18 1.0", extra_droop=-0.015)),
@@ -388,7 +388,7 @@ def section(name, bump, lock, v):
     for k in ("downforce_area", "downforce_front", "diff_lock", "launch_rpm", "lift_front", "lift_rear", "lift_kmh"):
         if k in v:
             out.append("%s = %s" % (k, v[k]))
-    out += ["crumple_strength = 1", "cabin_strength = 1", "gears = " + v["gears"]]
+    out += ["crumple_strength = %s" % v.get("crumple_strength", 1), "cabin_strength = 1", "gears = " + v["gears"]]
     return "\n".join(out) + "\n"
 
 

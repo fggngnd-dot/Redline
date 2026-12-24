@@ -183,6 +183,9 @@ struct CarDesign {
     // A supercar or hypercar (vvslov's supercars: NewSetCars.h addSupercars): rare in traffic, and only seen
     // driving through the wealthy districts (The Mile, The Ring, Gold Shore, Linden Park, Beverly Chills).
     bool exotic = false;
+    // How hard the crumple zones are to fold (CarModelData::crumpleStrength); 0 = by body style. A very light car
+    // (a kei car, a hot rod) folds as far as a normal one only with softer zones: it brings less energy into the wall.
+    float crumple = 0.0f;
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;

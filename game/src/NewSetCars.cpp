@@ -510,7 +510,7 @@ void addRealisticCars(std::vector<CarDesign>& list)
         {"Ashcombe", "Vesper GT8", "ashcombe-vesper-gt8", 2014, BodyStyle::Coupe, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, true},
         {"Valdoro", "Kestrel V10", "valdoro-kestrel-v10", 2012, BodyStyle::Coupe, EngineSound::V8, 10, DriveLayout::RearWheel, true, false, true},
         {"Falke", "6R", "falke-6r", 2022, BodyStyle::Coupe, EngineSound::Flat6, 6, DriveLayout::RearWheel, true, true, false},
-        {"Kazehara", "Ronin GTR-6", "kazehara-ronin-gtr-6", 1995, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false},
+        {"Kazehara", "Kensei", "kazehara-ronin-gtr-6", 1995, BodyStyle::Coupe, EngineSound::Inline6, 6, DriveLayout::RearWheel, true, false, false},
         {"Redfield", "Mustero 68", "redfield-mustero-68", 1968, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
         {"Harlan", "Hexen WB", "harlan-hexen-wb", 2016, BodyStyle::Muscle, EngineSound::V8, 8, DriveLayout::RearWheel, true, false, false},
         {"Montresca", "Volpe HF4", "montresca-volpe-hf4", 1988, BodyStyle::Hatchback, EngineSound::Inline4, 4, DriveLayout::AllWheel, false, true, false},
@@ -547,6 +547,11 @@ void addRealisticCars(std::vector<CarDesign>& list)
         // The handed-over colour first (applyNewSetCar), then plain everyday colours.
         d.paints = {{0.93f, 0.93f, 0.91f}, {0.08f, 0.08f, 0.09f}, {0.62f, 0.64f, 0.66f}, {0.05f, 0.16f, 0.40f}, {0.48f, 0.05f, 0.06f}};
         d.metallicShare = 0.6f;
+        // The two lightest (720 kg and 1050 kg) take softer crumple zones (CarDesign::crumple; handling.py matches).
+        if (d.slug == "minato-pixel-660")
+            d.crumple = 0.8f;
+        else if (d.slug == "redfield-coyle-32")
+            d.crumple = 0.65f;
         if (!applyNewSetCar(d))
             d.hidden = true; // (stays in the list, so every number after it holds)
         list.push_back(d);

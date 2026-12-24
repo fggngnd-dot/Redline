@@ -5210,6 +5210,8 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.
     out.cabinStrength = d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup ? 1.2f : 1.0f;
     out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : 1.0f;
+    if (d.crumple > 0.0f)
+        out.crumpleStrength = d.crumple;
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 

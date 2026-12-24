@@ -250,6 +250,9 @@ HINGE_MOVES = {"ridgeback": {"door_front": (-0.015, 0.0, -0.015)}, "h8": {"door_
 # finds the Seraph's lower door edge grazing its sill at about 15 percent open; easing the door out
 # first (30 mm) leaves only its hidden hinge arms passing into their slots.
 EASE_OUT = {"seraph": {"door_front": 0.03}}
+# Names by the slug a car is converted under, where two handed-over cars share one name: vvslov kept both
+# Ronin GTR-6s (12-24) and the first-24 one became the Kensei (its trunk lettering redrawn by reletter.py).
+RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
 # Second colours modelled as their own skin laid over the paint, under a material name that isn't paint (the
 # Sovrano's cream front is "blue_plastic"): they get the clear coat as a fixed second paint, and stand 1.5 mm
 # proud along their normals, as the files' own render has them (flush, the paint under their edge broke through
@@ -723,7 +726,7 @@ def convert(src, out_root, slug=None):
     tyre_f = r.get("tyre") or r["tyre_front"]
     bump = r["suspension_travel"] if "suspension_travel" in r else r["suspension_bump"]
     info = {
-        "source": key, "name": RENAMED.get(spec.get("name"), spec.get("name")), "game_id": r.get("game_id", -1), "size": r["size"],
+        "source": key, "name": RENAMED_SLUG.get(slug) or RENAMED.get(spec.get("name"), spec.get("name")), "game_id": r.get("game_id", -1), "size": r["size"],
         "wheelbase": r["wheelbase"], "front_axle_z": r["front_axle_z"], "rear_axle_z": r["rear_axle_z"],
         "track_front": r["track_front"], "track_rear": r["track_rear"], "tyre": tyre_f, "tyre_rear": r.get("tyre_rear"),
         "wheel_centres": {c: [round(float(v), 4) for v in centre[c]] for c in CORNERS},
