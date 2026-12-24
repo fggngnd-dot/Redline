@@ -777,7 +777,7 @@ void Simulation::putPlayerInCar(Car& car)
     car.controls.driverEntered();
     car.controls.setRunning(true); // put straight at the wheel (tests, missions): already running
     m_playerCarVelocity = car.vehicle->state().velocity;
-    m_player->sitIn(seatPosition(car), car.current.rotation);
+    seatPlayerIn(car);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
 }
@@ -2306,7 +2306,7 @@ void Simulation::step(const SimInput& rawInput)
             m_playerCar = nullptr;
             m_cars->playerCarId = 0;
         } else {
-            m_player->sitIn(seatPosition(car), car.current.rotation);
+            seatPlayerIn(car);
             m_playerCarVelocity = v;
         }
     }

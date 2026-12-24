@@ -280,6 +280,9 @@ static float slideShare(const CarModelData& data, const PiecePart& q, const OneO
     case PieceDriver::Door: return share(std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f));
     case PieceDriver::Hood: return share(std::clamp(pose.hood, 0.0f, 1.0f));
     case PieceDriver::Trunk: return share(std::clamp(pose.trunk, 0.0f, 1.0f));
+    // A fork's slider (a trike's): up its stanchions as its wheel rises, the wheel's rise over the slide's own.
+    case PieceDriver::Arm:
+        return std::clamp(pose.travel[size_t(q.which & 3)] / std::max(q.slide * std::max(q.axis.y, 0.3f), 1e-3f), -0.6f, 1.2f);
     default: return 0.0f;
     }
 }

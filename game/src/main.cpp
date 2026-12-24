@@ -8943,6 +8943,8 @@ int run(int argc, char** argv, bool timeTravel)
             for (int i = 0; i < 4; ++i) {
                 if (wheels && (*wheels)[size_t(i)].detached)
                     continue; // torn off in a crash: it's lying in the road
+                if (md.singleFront && i == 1)
+                    continue; // a trike: its one front wheel stands for the pair (drawn with the left one, between them)
                 const bool left = (i % 2) == 0;
                 // Staggered wheels: the rear tyre drawn at its own size (the mesh is the front one).
                 const bool rearAxle = i >= 2;
@@ -8958,10 +8960,15 @@ int run(int argc, char** argv, bool timeTravel)
                     wp = glm::mix(a.position, b.position, blend);
                     steering = glm::slerp(a.steering, b.steering, blend);
                     spin = b.spinAngle;
+                    if (md.singleFront && i == 0) {
+                        const auto& a1 = (*previousWheels)[1];
+                        const auto& b1 = (*wheels)[1];
+                        wp = 0.5f * (wp + glm::mix(a1.position, b1.position, blend));
+                    }
                 } else {
                     const bool front = i < 2;
                     const float track = front ? md.physics.frontTrack : md.physics.rearTrack;
-                    const glm::vec3 local{(left ? 0.5f : -0.5f) * track, md.physics.wheelRadius * sizeR,
+                    const glm::vec3 local{(left ? 0.5f : -0.5f) * (md.singleFront && i < 2 ? 0.0f : track), md.physics.wheelRadius * sizeR,
                                           md.physics.axleCenter + (front ? 0.5f : -0.5f) * md.physics.wheelbase};
                     wp = pos + rot * local;
                     steering = rot;

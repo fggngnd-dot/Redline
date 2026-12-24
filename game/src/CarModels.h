@@ -165,6 +165,9 @@ struct CarDesign {
     // Driving
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
+    // Its engine's recordings by name (assets/sounds/engines/<name>: a quad's single, a trike's V-twin, the bikes'
+    // own tables), in place of `sound`'s. Empty: `sound`'s.
+    std::string engineTable;
     int cylinders = 4;
 
     // Semis. Tractor: where the fifth wheel's pivot is (z, from the car's middle) and how high its
@@ -186,6 +189,13 @@ struct CarDesign {
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;
+    // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
+    bool astride = false;
+    // A number kept for a model that isn't in yet (NewSetCars.h addSmallVehicles): hidden, never spawned or checked.
+    bool placeholder = false;
+    // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
+    // tops out near 100-120 km/h and would roll in a turn a car takes flat).
+    bool powersport = false;
     bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
     bool hasRearSeat = false;
@@ -327,6 +337,16 @@ struct CarModelData {
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };
     std::vector<LightPiece> lightPieces;
+    // A trike's one front wheel (its physics front pair stands at the middle, track ~0): drawn once, between them.
+    bool singleFront = false;
+    // Ridden astride (CarDesign::astride; NewSetCars.cpp works it out from the pack's pieces): car frame at rest.
+    struct Astride {
+        bool on = false;
+        glm::vec3 gripL{0.0f}, gripR{0.0f};      // the middle of each hand grip
+        glm::vec3 footL{0.0f}, footR{0.0f};      // the balls of the feet (on the pegs or the footboards)
+        glm::vec3 steerPivot{0.0f}, steerAxis{0.0f, 1.0f, 0.0f}; // the bars turn about the head stock, one to one
+        float crouch = 0.25f;                    // how far the rider leans toward the bars (Player::BikeRide)
+    } astride;
 };
 
 // Blender-built cars (tools/cars/build_car.py): a model's folder name under assets/cars/

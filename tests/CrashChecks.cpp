@@ -174,8 +174,8 @@ int main()
     const auto& cat = carCatalogue();
     for (size_t m = 0; m < cat.size(); ++m) {
         const std::string name = cat[m].make + " " + cat[m].model;
-        if (only && name.find(only) == std::string::npos)
-            continue;
+        if (cat[m].placeholder || (only && name.find(only) == std::string::npos))
+            continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
         Site site;
         Car* car = wallCrash(site, int(m), 56.0f);
         site.cars->finishCrashes();

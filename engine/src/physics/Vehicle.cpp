@@ -221,7 +221,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mEngine.mMaxTorque = s.engineTorque;
     cs->mEngine.mMinRPM = s.idleRpm;
     cs->mEngine.mMaxRPM = s.redlineRpm;
-    cs->mEngine.mInertia = 0.25f;
+    cs->mEngine.mInertia = s.engineInertia;
     cs->mEngine.mAngularDamping = 0.15f;
     cs->mEngine.mNormalizedTorque.Clear(); // a typical petrol engine: weak at idle, peak in the middle, fading at the top
     cs->mEngine.mNormalizedTorque.AddPoint(0.0f, 0.65f);

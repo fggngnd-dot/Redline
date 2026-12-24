@@ -103,6 +103,10 @@ struct VehicleSettings {
     float finalDrive = 3.42f;
     float shiftUpRpm = 5600.0f, shiftDownRpm = 2600.0f;
     float shiftTime = 0.22f;
+    // The crank, flywheel and clutch's turning inertia (kg m2). A car's ~0.25; a quad's or a bike's single or twin
+    // ~0.03: through a quad's short overall gearing (20+ : 1 in first) a car's flywheel would weigh it down like
+    // two tonnes more, and the engine's own drag (it scales with this) would eat most of its torque at the top.
+    float engineInertia = 0.25f;
     // How hard the clutch bites (Nm per rad/s of slip across it). 0 = a car's (12). Big diesels need
     // far more: a weak clutch can only pass their torque by slipping the engine up to its limiter.
     float clutchStrength = 0.0f;

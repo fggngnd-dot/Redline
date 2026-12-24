@@ -1362,6 +1362,7 @@ std::vector<CarDesign> makeCatalogue()
         applyNewSetCar(d);
     addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
     addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    addSmallVehicles(list); // vvslov's trike, quads and side-by-side (NewSetCars.h): numbers 165-169
     return list;
 }
 
@@ -5041,6 +5042,8 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
             if (readNewSetSpec(d.slug, spec)) {
                 out.parts = std::move(spec.parts);
                 out.workNames = spec.workNames;
+                out.frontBrakes = spec.frontBrakes;
+                out.rearBrakes = spec.rearBrakes;
                 if (spec.heavy) {
                     // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
                     out.heavy = true;
@@ -5048,6 +5051,10 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                     out.frontBrakes = !spec.towed;
                     out.rearBrakes = false;
                 }
+                // A trike: its one front wheel stands for the physics pair.
+                out.singleFront = spec.frontTrack < 0.1f;
+                if (d.astride)
+                    out.astride = astrideFromPack(d, spec);
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)
@@ -5192,6 +5199,10 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
     if (trailerLivery(d.livery))
         return buildTrailerModel(d, lazyPacks);
     CarModelData out;
+    if (d.placeholder) { // a number held for a model not in yet (NewSetCars.h): never spawned, nothing to build
+        out.physics = d.physics;
+        return out;
+    }
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||

@@ -27,6 +27,9 @@ struct NewSetSpec {
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
     std::vector<std::string> workNames; // the job controls its Work pieces follow
+    // Quads, trikes and side-by-sides (tools/cars/newset/small.py): which pairs have a knuckle or upright to draw
+    // as their brake (`brakes F R`; a quad's solid rear axle has none, a trike's fork and swingarm carry theirs).
+    bool frontBrakes = true, rearBrakes = true;
 };
 
 // Reads assets/cars/<slug>/<slug>.parts. False if the car has none (it keeps its old body).
@@ -40,6 +43,13 @@ bool applyNewSetCar(CarDesign& d);
 // Collection, so no model id moves. Each needs its packs in assets/cars/<slug>; one whose packs aren't in yet is
 // left out.
 void addSupercars(std::vector<CarDesign>& list);
+
+// vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
+// 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before
+// them that no model has yet are hidden placeholders (CarDesign::placeholder), so these never move.
+void addSmallVehicles(std::vector<CarDesign>& list);
+// Where an astride rider's hands and feet go on one of them, from its pack's pieces and points (car frame at rest).
+CarModelData::Astride astrideFromPack(const CarDesign& d, const NewSetSpec& s);
 
 
 } // namespace sandbox

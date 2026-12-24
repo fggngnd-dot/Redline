@@ -568,3 +568,34 @@ void Simulation::stepBikeDocks(const glm::vec3& me)
 }
 
 } // namespace sandbox
+
+namespace sandbox {
+
+// Sat in a car's seat; or astride a quad or a trike: hips on the seat, hands on the grips as the bars turn with the
+// front wheels (one to one, about the head stock), feet on the pegs or footboards, leaning toward the bars.
+void Simulation::seatPlayerIn(const Car& car)
+{
+    const CarModelData& md = m_carModels[size_t(car.model)];
+    if (!md.astride.on) {
+        m_player->sitIn(seatPosition(car), car.current.rotation);
+        return;
+    }
+    const CarModelData::Astride& a = md.astride;
+    const glm::quat rot = car.current.rotation;
+    const glm::vec3 pos = car.current.position;
+    const auto& w = car.vehicle->wheels();
+    const float steer = 0.5f * (w[0].steerAngle + w[1].steerAngle);
+    const glm::quat turn = glm::angleAxis(steer, a.steerAxis);
+    auto grip = [&](const glm::vec3& g) { return pos + rot * (a.steerPivot + turn * (g - a.steerPivot)); };
+    Player::BikeRide ride;
+    ride.rotation = rot;
+    ride.hips = seatPosition(car);
+    ride.handL = grip(a.gripL);
+    ride.handR = grip(a.gripR);
+    ride.footL = pos + rot * a.footL;
+    ride.footR = pos + rot * a.footR;
+    ride.crouch = a.crouch;
+    m_player->rideBike(ride);
+}
+
+} // namespace sandbox

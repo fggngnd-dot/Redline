@@ -218,6 +218,12 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.drive;
         else if (key == "heavy")
             out.heavy = true;
+        else if (key == "brakes") {
+            int f = 1, r = 1;
+            in >> f >> r;
+            out.frontBrakes = f != 0;
+            out.rearBrakes = r != 0;
+        }
         else if (key == "towed")
             out.towed = true;
         else if (key == "load")
@@ -454,6 +460,180 @@ bool applyNewSetCar(CarDesign& d)
     if (s.heavy)
         applyHeavy(d, s);
     return true;
+}
+
+} // namespace sandbox
+
+namespace sandbox {
+
+CarModelData::Astride astrideFromPack(const CarDesign& d, const NewSetSpec& s)
+{
+    CarModelData::Astride a;
+    a.on = true;
+    auto pivot = [&](const char* name, glm::vec3& at) {
+        for (const PiecePart& p : s.parts)
+            if (p.name == name) {
+                at = p.pivot;
+                return true;
+            }
+        return false;
+    };
+    // The bars turn about the head stock (the `steering` piece). A grip's middle sits a hand's width outboard of
+    // its lever's perch (the clutch lever on the left, the brake lever on the right) and just behind it.
+    glm::vec3 axis{0.0f, 1.0f, 0.0f};
+    for (const PiecePart& p : s.parts)
+        if (p.name == "steering") {
+            a.steerPivot = p.pivot;
+            axis = p.axis;
+        }
+    a.steerAxis = glm::normalize(axis.y < 0.0f ? -axis : axis);
+    glm::vec3 brake{-0.28f, 1.0f, a.steerPivot.z - 0.2f}, clutch{0.0f};
+    pivot("brake_lever", brake);
+    if (!pivot("clutch_lever", clutch))
+        clutch = brake * glm::vec3(-1.0f, 1.0f, 1.0f); // (a utility quad's left lever is the parking brake's)
+    a.gripR = brake + glm::vec3(-0.075f, 0.005f, -0.03f);
+    a.gripL = clutch + glm::vec3(0.075f, 0.005f, -0.03f);
+    // The feet: on the pegs where it has them (the trike's forward controls), else on the footboards or pegs beside
+    // the foot brake (a quad's right foot rests by the brake pedal, its left by the shifter).
+    glm::vec3 peg{0.0f};
+    if (pivot("footpeg_L", peg)) {
+        a.footL = peg + glm::vec3(0.02f, 0.03f, 0.03f);
+        a.footR = a.footL * glm::vec3(-1.0f, 1.0f, 1.0f);
+        a.crouch = 0.05f; // sat back on a cruiser's seat, arms out to the bars
+    } else {
+        glm::vec3 pedal{-0.18f, 0.3f, d.driverHips.z + 0.2f};
+        pivot("brake_pedal", pedal);
+        a.footR = glm::vec3(-std::max(std::abs(pedal.x) + 0.05f, 0.2f), pedal.y + 0.03f, pedal.z + 0.1f);
+        a.footL = a.footR * glm::vec3(-1.0f, 1.0f, 1.0f);
+        a.crouch = 0.3f;
+    }
+    return a;
+}
+
+void addSmallVehicles(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // Catalogue numbers 165-169 (memory: redline-car-numbers). Until the numbers before them are taken, hidden
+    // placeholders hold their places so these never move.
+    constexpr size_t kFirst = 165;
+    while (list.size() < kFirst) {
+        CarDesign p;
+        p.make = "Reserved";
+        p.model = std::to_string(list.size());
+        p.slug = "reserved-" + p.model;
+        p.hidden = true;
+        p.placeholder = true;
+        list.push_back(p);
+    }
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        const char* table;   // its engine's recordings (assets/sounds/engines)
+        EngineSound sound;   // (the kind, for anything that only knows the kinds)
+        int cylinders;
+        DriveLayout drive;
+        float mass;          // kg, wet and with its rider
+        float torque;        // Nm at the peak
+        float idle, redline, shiftUp, shiftDown, shiftTime;
+        std::vector<float> gears;
+        float finalDrive;
+        float comHeight, comForward;
+        float cd, area;
+        float frontHz, rearHz;
+        float brake;         // Nm per wheel
+        float wheelMass;
+        float diffLock;
+        bool doors;          // the side-by-side's half doors
+    };
+    // Real classes (handoff research/vehicles.md, makers' sheets):
+    //  - Triad: a touring trike on the Nightfall's 1,252 cc V-twin (~90 kW, 127 Nm at 6,000), six speeds, belt drive
+    //    to a live axle; ~480 kg wet, two thirds of it on the back wheels as on real touring trikes (the rear
+    //    axle, fenders and trunk), which is what keeps a one-front-wheel trike up in a bend. Car wheels (0.324 m):
+    //    6th at 9,000 rpm is ~190 km/h.
+    //  - Bandit 350: 347 cc two-stroke twin (~30 kW at 8,000, ~39 Nm), six speeds, no reverse on the real one (a
+    //    reverse is kept here so it can back out of a kerb), chain to a solid axle, 176 kg dry. ~120 km/h.
+    //  - Bandit 700R: 686 cc four-stroke single (~34 kW, ~60 Nm), five speeds and reverse, 194 kg wet. ~120 km/h.
+    //  - Packhorse 570: 567 cc single (~33 kW, ~48 Nm), belt CVT (as close-spaced quick steps), four-wheel drive,
+    //    331 kg wet. ~95 km/h.
+    //  - Sidewinder Turbo: turbocharged inline four (~168 kW, ~200 Nm) behind the seats, belt CVT, four-wheel drive,
+    //    ~915 kg wet. ~130 km/h.
+    static const Entry entries[] = {
+        {"Ironwake", "Triad", "ironwake-triad", 2024, "moto_vtwin", EngineSound::V6, 2, DriveLayout::RearWheel, 560.0f, 127.0f,
+         950.0f, 9500.0f, 9000.0f, 4200.0f, 0.18f, {2.92f, 2.06f, 1.58f, 1.29f, 1.12f, 1.0f}, 5.4f, 0.50f, -0.26f, 0.72f, 1.15f,
+         1.7f, 1.9f, 1300.0f, 14.0f, 1.4f, false},
+        {"Tarrock", "Bandit 350", "tarrock-bandit-350", 1988, "moto_twostroke", EngineSound::Inline4, 2, DriveLayout::RearWheel,
+         266.0f, 39.0f, 1500.0f, 9000.0f, 8700.0f, 5600.0f, 0.12f, {2.64f, 1.81f, 1.38f, 1.13f, 0.96f, 0.84f}, 8.56f, 0.52f,
+         -0.08f, 0.95f, 0.85f, 2.2f, 2.4f, 420.0f, 6.0f, 40.0f, false},
+        {"Tarrock", "Bandit 700R", "tarrock-bandit-700r", 2026, "moto_single", EngineSound::Inline4, 1, DriveLayout::RearWheel,
+         274.0f, 60.0f, 1500.0f, 8500.0f, 8200.0f, 5000.0f, 0.12f, {2.38f, 1.63f, 1.26f, 1.04f, 0.88f}, 7.73f, 0.52f, -0.08f,
+         0.95f, 0.85f, 2.2f, 2.4f, 460.0f, 6.0f, 40.0f, false},
+        {"Tarrock", "Packhorse 570", "tarrock-packhorse-570", 2025, "moto_single", EngineSound::Inline4, 1, DriveLayout::AllWheel,
+         411.0f, 48.0f, 1250.0f, 6800.0f, 6300.0f, 4200.0f, 0.04f, {3.4f, 2.6f, 2.0f, 1.6f, 1.3f, 1.1f, 1.0f}, 8.2f, 0.62f, 0.0f,
+         1.05f, 1.0f, 1.7f, 1.8f, 520.0f, 9.0f, 3.0f, false},
+        {"Tarrock", "Sidewinder Turbo", "tarrock-sidewinder-turbo", 2026, "", EngineSound::Inline4, 4, DriveLayout::AllWheel,
+         995.0f, 200.0f, 1100.0f, 8500.0f, 8000.0f, 5200.0f, 0.04f, {3.2f, 2.4f, 1.8f, 1.4f, 1.15f, 1.0f}, 10.0f, 0.62f, -0.1f,
+         0.9f, 2.4f, 1.35f, 1.45f, 1100.0f, 18.0f, 3.0f, true},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = BodyStyle::Coupe;
+        d.twoDoors = true;
+        d.hasRearSeat = false;
+        d.grille = false;
+        d.openCockpit = true;
+        d.astride = !e.doors;
+        d.sound = e.sound;
+        d.engineTable = e.table;
+        d.cylinders = e.cylinders;
+        d.metallicShare = 0.3f;
+        d.mudTyres = true; // knobblies all round
+        // Body lines for the crash shell and the hull: low and open, nothing like a car's.
+        d.clearance = e.doors ? 0.38f : 0.24f;
+        d.bumperFront = d.bumperRear = d.clearance + 0.05f;
+        d.beltFront = d.beltRear = 0.75f;
+        d.noseHeight = 0.65f;
+        d.cowlHeight = 0.8f;
+        d.deckHeight = d.tailHeight = 0.75f;
+        auto& p = d.physics;
+        p.drive = e.drive;
+        p.mass = e.mass;
+        p.engineTorque = e.torque;
+        p.idleRpm = e.idle;
+        p.redlineRpm = e.redline;
+        p.shiftUpRpm = e.shiftUp;
+        p.shiftDownRpm = e.shiftDown;
+        p.shiftTime = e.shiftTime;
+        p.gearRatios = e.gears;
+        p.reverseRatio = -e.gears.front();
+        p.finalDrive = e.finalDrive;
+        p.centerOfMassHeight = e.comHeight;
+        p.centerOfMassForward = e.comForward;
+        p.dragCoefficient = e.cd;
+        p.frontalArea = e.area;
+        p.frontSpringHz = e.frontHz;
+        p.rearSpringHz = e.rearHz;
+        p.brakeTorque = e.brake;
+        p.handbrakeTorque = e.brake * 1.2f;
+        p.wheelMass = e.wheelMass;
+        p.diffLock = e.diffLock;
+        // A small engine's crank and flywheel (a twin-cylinder trike's heavier, the side-by-side's four heavier still).
+        p.engineInertia = e.doors ? 0.10f : e.cylinders >= 2 && e.mass > 400.0f ? 0.08f : 0.035f;
+        d.powersport = true;
+        p.antiRollStiffness = e.doors ? 9000.0f : 1500.0f; // (a quad's only roll stiffness is its springs and the rider)
+        // Without its pack (a clone with no access to Redline-Vehicles) it keeps its number but never appears.
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        // A trike's front pair stands at its one wheel: a hair apart, so the physics has two contact points.
+        if (d.frontTrack < 0.1f)
+            d.frontTrack = 0.04f;
+        list.push_back(d);
+    }
 }
 
 } // namespace sandbox

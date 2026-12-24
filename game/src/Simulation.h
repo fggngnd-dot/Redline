@@ -863,6 +863,8 @@ private:
     void stepBikesAfter();
     void stepBikeRider(bool snap);
     void stepMotoRider(Player::BikeRide& ride, bool snap);
+    // The player in their car's seat, or astride a quad or trike (CarModelData::Astride): hands on its bars.
+    void seatPlayerIn(const Car& car);
     void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
     float m_motoFootDown = 0.0f; // a motorbike rider's left foot: 0 on the peg .. 1 down on the road

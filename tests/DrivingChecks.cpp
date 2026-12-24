@@ -169,7 +169,7 @@ int main()
         int modelled = 0, everyday = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
-            if (d.livery != sandbox::Livery::None || d.oneOff)
+            if (d.livery != sandbox::Livery::None || d.oneOff || d.placeholder)
                 continue;
             ++everyday;
             const sandbox::CarModelData& m = models[mi];
@@ -250,8 +250,8 @@ int main()
         const sandbox::CarModelData& model = models[mi];
         const VehicleSettings& s = model.physics;
         const std::string name = d.make + " " + d.model;
-        if (only && name.find(only) == std::string::npos)
-            continue;
+        if (d.placeholder || (only && name.find(only) == std::string::npos))
+            continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
         if (sandbox::trailerLivery(d.livery))
             continue; // no engine: trailers are driven behind a tractor below (Semis)
         // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
@@ -308,7 +308,12 @@ int main()
             }
             if (s.governedSpeed > 0.0f)
                 check(top < s.governedSpeed * 3.6f + 2.0f, name + ": holds its road-speed governor (km/h)", top);
-            if (laden) {
+            if (d.powersport) {
+                // Quads, the trike and the side-by-side, against their real classes: a sport quad does 0-80 in ~4-6 s
+                // and tops out at 110-125 km/h, a utility quad ~95, a touring trike ~180, a sport side-by-side ~130.
+                check(zeroTo80 > 2.5f && zeroTo80 < 12.0f, name + ": 0-80 km/h in its class's time (a quad, trike or side-by-side)", zeroTo80);
+                check(top > 85.0f && top < 210.0f, name + ": believable top speed for its class", top);
+            } else if (laden) {
                 check(zeroTo80 > 15.0f && zeroTo80 < 45.0f, name + ": 0-80 km/h in a laden truck's time", zeroTo80);
                 check(top > 85.0f && top < 140.0f, name + ": a laden truck gets up to road speed", top);
             } else if (truck) {
@@ -338,6 +343,7 @@ int main()
                                 double(r.car->state().position.z), r.car->state().wheelsOnGround);
             }
             const glm::vec3 from = r.car->state().position;
+            const float fromKmh = r.kmh();
             in = {};
             in.brake = 1.0f;
             for (int i = 0; i < 60 * 10 && r.kmh() > 0.5f; ++i)
@@ -345,6 +351,8 @@ int main()
             stopping = glm::length(r.car->state().position - from);
             // A lifted pickup on mud-terrain tyres needs a few metres more (real ones test ~48-52 m).
             // A laden truck: FMVSS 121 allows a loaded single-unit truck 310 ft from 60 mph (about 100 m from 100 km/h).
+            if (d.powersport && fromKmh < 99.0f) // (one that can't reach 100: from its top, scaled up as v squared)
+                stopping *= (100.0f / std::max(fromKmh, 50.0f)) * (100.0f / std::max(fromKmh, 50.0f));
             check(stopping > 25.0f && stopping < (laden ? 100.0f : truck || vintage ? 75.0f : d.mudTyres ? 54.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
@@ -354,10 +362,18 @@ int main()
             r.park(30);
             DriverInput in;
             in.throttle = 1.0f;
-            for (int i = 0; i < 60 * 60 && r.kmh() < 60.0f; ++i)
+            // (A quad or trike corners slower and steers less: at 60 km/h on 70% lock any real ATV rolls.)
+            const float cornerKmh = d.powersport ? 40.0f : 60.0f;
+            for (int i = 0; i < 60 * 60 && r.kmh() < cornerKmh; ++i)
                 r.step(in);
             in.throttle = 0.35f;
             in.steer = 0.7f;
+            if (d.powersport) {
+                // A steady half-g turn, as a rider takes a bend (a quad's own limit is ~0.8 g, where it starts to roll
+                // without the rider hanging off the inside): the lock for a radius of v^2 / 0.5 g.
+                const float v = cornerKmh / 3.6f;
+                in.steer = glm::degrees(std::atan(s.wheelbase / (v * v / (0.5f * 9.81f)))) / std::max(s.maxSteerDegrees, 5.0f);
+            }
             int minWheels = 4;
             for (int i = 0; i < 60 * 4; ++i) {
                 r.step(in);
@@ -398,17 +414,21 @@ int main()
             r.park(30);
             DriverInput in;
             in.throttle = 1.0f;
-            for (int i = 0; i < 60 * 60 && r.kmh() < 60.0f; ++i)
+            // (A quad: from 40 km/h on 60% lock, as one is slid round on a car park. A trike with one front wheel
+            // trips over its narrow front at that: a sliding locked axle pushes ~0.9 g at the rear tyres, past the
+            // ~0.6 g its stability triangle holds. Real ones are slid at a walking pace or not at all: 20 km/h.)
+            const bool deltaTrike = models[mi].singleFront;
+            for (int i = 0; i < 60 * 60 && r.kmh() < (deltaTrike ? 20.0f : d.powersport ? 40.0f : 60.0f); ++i)
                 r.step(in);
             const glm::quat start = r.car->state().rotation;
             in = {};
-            in.steer = 1.0f;
+            in.steer = d.powersport ? 0.6f : 1.0f;
             in.handbrake = true;
             for (int i = 0; i < 70; ++i)
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             drift = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            if (!truck && !(vintage && d.oneOff))
+            if (!truck && !(vintage && d.oneOff) && !deltaTrike)
                 check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
             if (!laden)
                 check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
