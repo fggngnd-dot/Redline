@@ -566,6 +566,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("DETAIL"));
         items.push_back(custom(choice("Texture quality", "Size of surface textures (Low 512, Medium 1024, High 2048 pixels). Changing it rebuilds them: a few seconds.", &s.textureQuality, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("World detail", "How far buildings keep every window frame and ledge modelled: Low 100 m, Medium 130 m, High 160 m, Ultra 220 m. Further out the windows are painted on (much faster).", &s.worldDetail, {"Low", "Medium", "High", "Ultra"})));
+        items.push_back(custom(choice("Water detail", "Rings that spread where you wade, swim or shoot, raindrops and slow hulls on the water round you, and the lake bed seen through the shallows. Off: plain water. Medium: a coarser ripple sheet. High: the full one.", &s.waterQuality, {"Off", "Medium", "High"})));
         items.push_back(custom(choice("Clouds", "The 3D clouds you can fly through. Low is quickest (coarser edges, a little grain), Medium is the usual look, High is smoothest with extra wisps; on an 8 GB card Medium is the safe choice.", &s.clouds, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));

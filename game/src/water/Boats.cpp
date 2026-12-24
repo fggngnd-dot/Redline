@@ -69,10 +69,15 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.propEfficiency = 0.60f; // a surfacing prop / jet at speed
             d.staticThrust = 6800.0f;
             d.rollDamping = 0.6f;
-            d.riderBalance = 1.5f;
+            d.riderBalance = 6.0f;  // rider + knees on the gunwales: they hold her where they want
             d.reverseShare = 0.25f;
             d.propeller = {0.0f, -0.04f, -1.1f}; // the jet's intake grate, under the hull
-            d.maxSteer = 0.45f;
+            d.waterjet = true;
+            d.nozzleArea = 0.0095f;    // a 110 mm nozzle: about 30 m/s of jet flat out at rest
+            d.pumpEfficiency = 0.68f;
+            d.offThrottleSteer = true;
+            d.nozzle = {0.0f, 0.32f, -1.72f}; // the steering nozzle, just above the ride plate
+            d.maxSteer = 0.30f;   // the nozzle swings ~17 degrees; it hardly needs more, all the jet's momentum turns with it
             d.lockAtSpeed = 0.8f;
             d.steerRate = 2.5f;
             d.throttleRate = 3.0f;
@@ -81,12 +86,79 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.appendageDrag = 0.001f;
             d.windageFront = 0.8f, d.windageSide = 1.6f, d.windageHeight = 0.9f, d.windageForward = 0.2f;
             d.helmSeat = {0.0f, 0.85f, -0.2f};
+            d.saddle = {0.0f, 1.0f, -0.12f};  // astride the driver's tier of the seat
+            d.grip = {0.36f, 1.06f, 0.3f};
+            d.foot = {0.36f, 0.47f, -0.25f};  // in the foot wells
             d.deckY = 0.45f;
             d.maxRpm = 7800.0f;
             d.topSpeed = 29.0f;
             d.hullColour = {0.94f, 0.94f, 0.94f};
             d.stripeColour = {0.25f, 0.8f, 0.15f};
             d.bottomColour = {0.1f, 0.1f, 0.11f};
+        }
+        {
+            // Wavecrest 3 (Harborline): the big touring ski. Longer, heavier and wider than the
+            // Wave Weasel, 250 hp through a bigger pump, a deeper vee for chop: it rides through
+            // what the Weasel jumps over, and it won't spin on a dime.
+            BoatDesign& d = v[size_t(BoatModel::Wavecrest3)];
+            d = v[size_t(BoatModel::WaveWeasel)];
+            d.name = "Wavecrest 3";
+            d.maker = "Harborline";
+            d.style = "touring jet ski";
+            d.hull = hullOf(3.5f, 1.25f, 1.02f, 23.0f, 46.0f, 0.78f, 0.1f, 0.35f, 0.42f, 0.55f, 0.9f);
+            d.mass = 480.0f;
+            d.centreOfMass = {0.0f, 0.56f, -0.38f};
+            d.power = 186000.0f;
+            d.staticThrust = 7400.0f;
+            d.nozzleArea = 0.0105f;
+            d.nozzle = {0.0f, 0.33f, -1.82f};
+            d.propeller = {0.0f, -0.04f, -1.2f};
+            d.maxSteer = 0.30f;
+            d.riderBalance = 6.0f;
+            d.helmSeat = {0.0f, 0.88f, -0.22f};
+            d.saddle = {0.0f, 1.03f, -0.14f};
+            d.grip = {0.37f, 1.1f, 0.3f};
+            d.foot = {0.37f, 0.48f, -0.28f};
+            d.deckY = 0.46f;
+            d.topSpeed = 29.5f;
+            d.hullColour = {0.06f, 0.18f, 0.48f};
+            d.stripeColour = {0.92f, 0.92f, 0.94f};
+            d.bottomColour = {0.08f, 0.08f, 0.09f};
+        }
+        {
+            // Stand-Up (Northport): the solo ski you ride on your feet, in a tray behind a
+            // handlepole hinged at the bow. Tiny, light and tippy: the rider balances it like a
+            // board, and it rolls over the moment they stop.
+            BoatDesign& d = v[size_t(BoatModel::StandUp)];
+            d = v[size_t(BoatModel::WaveWeasel)];
+            d.tuning.pressureQuadratic = 450.0f;
+            d.name = "Stand-Up";
+            d.maker = "Northport";
+            d.style = "stand-up jet ski";
+            d.hull = hullOf(2.3f, 0.78f, 0.68f, 18.0f, 40.0f, 0.6f, 0.08f, 0.3f, 0.45f, 0.6f, 0.9f);
+            d.mass = 190.0f;
+            d.centreOfMass = {0.0f, 0.32f, -0.15f};
+            d.power = 119000.0f;
+            d.staticThrust = 5200.0f;
+            d.nozzleArea = 0.0072f;
+            d.nozzle = {0.0f, 0.24f, -1.2f};
+            d.propeller = {0.0f, -0.03f, -0.75f};
+            d.maxSteer = 0.32f;
+            d.riderBalance = 4.0f; // feet in the tray: less grip on her than knees on a seat
+            d.rollDamping = 0.5f;
+            d.windageFront = 0.6f, d.windageSide = 1.0f, d.windageHeight = 1.0f, d.windageForward = -0.3f;
+            d.helmSeat = {0.0f, 0.42f, -0.55f};
+            d.standAtHelm = {0.0f, 0.3f, -0.55f};
+            d.standUp = true;
+            d.saddle = {0.0f, 1.12f, -0.6f};  // stood in the tray, knees bent over the pole
+            d.grip = {0.3f, 1.0f, -0.05f};    // the pole's bars
+            d.foot = {0.12f, 0.3f, -0.6f};
+            d.deckY = 0.3f;
+            d.maxRpm = 8200.0f;
+            d.topSpeed = 27.0f; // 60 mph: 160 hp in 190 kg
+            d.hullColour = {0.35f, 0.75f, 0.12f};
+            d.stripeColour = {0.05f, 0.05f, 0.06f};
+            d.bottomColour = {0.08f, 0.08f, 0.09f};
         }
         {
             // Muskrat 14: a riveted aluminium jon boat with a 25 hp tiller outboard. Flat
@@ -758,6 +830,25 @@ float approach(float x, float target, float rate)
 
 } // namespace
 
+JetOut waterjetThrust(float power, float nozzleArea, float inflow)
+{
+    // eta P = 1/2 rho A Vj (Vj^2 - V0^2), solved for Vj (Newton, from above: the cubic is convex there).
+    JetOut out;
+    if (power <= 0.0f || nozzleArea <= 0.0f)
+        return out;
+    const float k = 2.0f * power / (kWaterDensity * nozzleArea);
+    const float v0 = std::max(inflow, 0.0f);
+    float vj = std::cbrt(k) + v0;
+    for (int i = 0; i < 8; ++i) {
+        const float f = vj * vj * vj - v0 * v0 * vj - k;
+        const float df = 3.0f * vj * vj - v0 * v0;
+        vj -= f / std::max(df, 1e-3f);
+    }
+    out.speed = std::max(vj, v0);
+    out.thrust = kWaterDensity * nozzleArea * out.speed * (out.speed - v0);
+    return out;
+}
+
 namespace {
 
 // Everything acting on the boat but gravity, for one pose: the water, the
@@ -790,16 +881,44 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
     const float swing = d.inboard ? 0.0f : b.steer; // an inboard's shaft points straight ahead
     const glm::vec3 thrustDir = R * glm::vec3(std::sin(swing), 0.0f, std::cos(swing));
     const float advance = glm::dot(vProp, thrustDir);
-    float thrust = 0.0f;
-    if (b.engine >= 0.0f)
+    float thrust = 0.0f, jet = 0.0f;
+    glm::vec3 jetForce(0.0f);
+    if (d.waterjet) {
+        // The jet's momentum: the pump's power goes into the water it throws (see BoatDesign).
+        const float shaft = d.pumpEfficiency * d.power * std::abs(b.engine) * bite;
+        const JetOut j = waterjetThrust(shaft, d.nozzleArea, b.engine >= 0.0f ? std::max(advance, 0.0f) : 0.0f);
+        jet = j.speed;
+        // Astern the bucket drops over the nozzle and turns the jet forward (and down: it loses a lot).
+        thrust = b.engine >= 0.0f ? j.thrust : -j.thrust * d.reverseShare;
+        if (b.engine >= 0.0f) {
+            // Turning the nozzle turns the whole jet: sideways it pushes with all its momentum
+            // (rho Q Vj sin d), not just the net thrust, which is why a jet ski steers so hard
+            // under power and not at all without it.
+            // At idle the impeller only windmills: the ram flow through the duct isn't driven, so
+            // only the pump's own share of the jet turns her (off-throttle: next to nothing).
+            const float driven = std::clamp(b.engine / 0.35f, 0.0f, 1.0f);
+            const float flowMomentum = kWaterDensity * d.nozzleArea * j.speed * (j.speed - (1.0f - driven) * std::max(advance, 0.0f));
+            const float ahead = std::max(advance, 0.0f);
+            jetForce = R * glm::vec3(flowMomentum * std::sin(swing), 0.0f,
+                                     kWaterDensity * d.nozzleArea * j.speed * (j.speed * std::cos(swing) - ahead));
+        } else {
+            jetForce = thrustDir * thrust;
+        }
+    } else if (b.engine >= 0.0f) {
         thrust = std::min(d.staticThrust, d.propEfficiency * d.power / std::max(advance, 0.5f)) * b.engine;
-    else
+    } else {
         thrust = d.staticThrust * d.reverseShare * b.engine;
-    thrust *= bite;
-    push(thrustDir * thrust, prop);
+    }
+    if (!d.waterjet)
+        thrust *= bite;
+    if (d.waterjet)
+        push(jetForce, pose.position + R * d.nozzle); // out of the nozzle at the transom
+    else
+        push(thrustDir * thrust, prop);
     if (record) {
         b.propDepth = propDepth;
         b.thrustNow = thrust;
+        b.jetSpeed = jet;
         // Revs: the load holds them down; out of the water the engine races.
         b.rpm = 700.0f + (d.maxRpm - 700.0f) * std::min(std::abs(b.engine) * (1.0f + 0.3f * (1.0f - bite)), 1.0f);
     }
@@ -816,9 +935,11 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
             const float wash = std::sqrt(u * u + 2.0f * thrust / (kWaterDensity * std::max(d.propDisc, 0.01f)));
             vFin += ahead * (wash - u);
         }
-        const glm::vec3 side = R * glm::vec3(std::cos(b.steer), 0.0f, -std::sin(b.steer));
+        // A waterjet's keel and ride plate don't swing: only the nozzle does.
+        const float finSteer = d.waterjet ? 0.0f : b.steer;
+        const glm::vec3 side = R * glm::vec3(std::cos(finSteer), 0.0f, -std::sin(finSteer));
         const float vn = glm::dot(vFin, side);
-        const float va = std::abs(glm::dot(vFin, R * glm::vec3(std::sin(b.steer), 0.0f, std::cos(b.steer))));
+        const float va = std::abs(glm::dot(vFin, R * glm::vec3(std::sin(finSteer), 0.0f, std::cos(finSteer))));
         const float alpha = std::clamp(vn, -0.3f * va, 0.3f * va); // stalls past ~17 degrees
         const float f = 0.5f * kWaterDensity * d.finArea * (glm::two_pi<float>() * va * alpha + 1.2f * std::abs(vn) * vn);
         push(-side * f * bite, finAt);
@@ -925,7 +1046,26 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
             }
         }
         b.throttle = approach(b.throttle, std::clamp(b.controls.throttle, -1.0f, 1.0f), d.throttleRate * dt);
-        b.engine += ((b.engineDrowned ? 0.0f : b.throttle) - b.engine) * (1.0f - std::exp(-dt / std::max(d.spoolTime, 0.05f)));
+        // Off-throttle steering (waterjets): shut the throttle at speed and swing the bars hard, and
+        // the revs come up by themselves for a second or two so the jet can turn her. Re-arms once
+        // the bars come back toward the middle.
+        float want = b.engineDrowned ? 0.0f : b.throttle;
+        if (d.offThrottleSteer && !b.engineDrowned) {
+            const float ahead = glm::dot(b.velocity, b.current.rotation * glm::vec3(0, 0, 1));
+            const bool hard = std::abs(b.controls.steer) > 0.7f, shut = b.controls.throttle < 0.1f;
+            if (b.assist == 0.0f && hard && shut && ahead > 4.0f)
+                b.assist = 2.0f;
+            if (b.assist > 0.0f) {
+                if (hard && shut)
+                    want = std::max(want, 0.55f); // enough of a jet to outrun the water coming in
+                b.assist = std::max(b.assist - dt, 0.0f);
+                if (b.assist == 0.0f)
+                    b.assist = -1.0f; // spent
+            } else if (b.assist < 0.0f && std::abs(b.controls.steer) < 0.3f) {
+                b.assist = 0.0f;
+            }
+        }
+        b.engine += (want - b.engine) * (1.0f - std::exp(-dt / std::max(d.spoolTime, 0.05f)));
 
         // Water aboard: what comes in this step and the push of its weight (fixed to the hull for the substeps).
         glm::vec3 floodForce(0.0f), floodAt(0.0f);
@@ -937,6 +1077,17 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         const float lock = d.maxSteer * (1.0f - (1.0f - d.lockAtSpeed) * fast);
         b.steer = approach(b.steer, std::clamp(b.controls.steer, -1.0f, 1.0f) * lock, d.steerRate * dt);
 
+        if (b.driven && d.riderBalance > 0.0f) {
+            // The lean the rider goes for: along the gravity they feel (g plus the turn's pull),
+            // like a bike, but eased in (they react, they don't predict) and never past ~26 degrees.
+            const glm::vec3 keel = b.current.rotation * glm::vec3(0, 0, 1);
+            const glm::vec3 pull(b.angularVelocity.y * b.velocity.z, 0.0f, -b.angularVelocity.y * b.velocity.x);
+            const glm::vec3 felt = glm::normalize(glm::vec3(0.0f, 9.81f, 0.0f) + pull);
+            const float target = std::clamp(std::asin(std::clamp(glm::dot(glm::cross(glm::vec3(0, 1, 0), felt), keel), -1.0f, 1.0f)), -0.45f, 0.45f);
+            b.riderLean += (target - b.riderLean) * (1.0f - std::exp(-dt / 0.35f));
+        } else {
+            b.riderLean = 0.0f;
+        }
         // Far off and under way: the cheap cruise (no hull sums). The water forces come back
         // well before anyone can see the hull work (kHullRange).
         const bool coarse = useFocus && quiet && b.flood <= 0.0f && !b.sunk && glm::dot(off, off) > kHullRange * kHullRange;
@@ -990,8 +1141,10 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
                 if (b.driven && d.riderBalance > 0.0f) {
                     const glm::vec3 up = pose.rotation * glm::vec3(0, 1, 0);
                     const float lean = std::asin(std::clamp(glm::dot(glm::cross(glm::vec3(0, 1, 0), up), keel), -1.0f, 1.0f));
+                    // The rider hangs off the inside of a turn, so she banks into it (b.riderLean).
+                    const float want = b.riderLean;
                     const float k = d.riderBalance * d.mass * 9.81f * 0.3f;
-                    l.torque -= keel * (k * lean + 0.5f * rollCritical * rollRate);
+                    l.torque -= keel * (k * (lean - want) + 0.5f * rollCritical * rollRate);
                 }
             }
             const glm::mat3 Rk = glm::mat3_cast(pose.rotation);

@@ -40,7 +40,7 @@ REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 
 from meshkit import (EMISSIVE, METAL, PAINT, PLAIN, CARGLASS, Part, add_grid, bake_ao, box, cup, disc, look, norm,  # noqa: E402
-                     ring, superquadric, tube, write_pack, _orient_range)
+                     ring, smoothstep, superquadric, tube, write_pack, _orient_range)
 
 # ---------------------------------------------------------------------------
 # Looks
@@ -1032,7 +1032,308 @@ def big_shoulders(b):
     b.outboard(mount, 1.0, (0.06, 0.065, 0.07))
 
 
-BOATS = {"big-shoulders-25": big_shoulders}
+
+# ---------------------------------------------------------------------------
+# Jet skis (Boats B2)
+
+MAT_BLACK = look(PLAIN, (0.05, 0.052, 0.055))          # foot-well mats (EVA foam)
+MAT_GROOVE = look(PLAIN, (0.025, 0.026, 0.028))
+SEAT_BLACK = look(PLAIN, (0.04, 0.04, 0.045))          # marine vinyl
+SEAT_GREY = look(PLAIN, (0.22, 0.23, 0.24))
+GRIP = look(PLAIN, (0.03, 0.03, 0.03))
+TRIM_GREY = look(PLAIN, (0.30, 0.31, 0.33))            # moulded plastic trim
+PUMP_GREY = look(METAL, (0.42, 0.43, 0.45), 0.5)       # cast aluminium pump and nozzle
+SHADOW = look(PLAIN, (0.015, 0.015, 0.017))
+
+
+def jet_deck(b, accent, well_t=(0.06, 0.12, 0.50, 0.58), spine=0.50, crown=0.22, hood_t=0.52):
+    """A sit-down jet ski's top deck, lofted station by station over the hull: the swim platform at
+    the stern, the foot wells either side of the seat's spine, the hood rising to the bars and
+    running down to the bow. Returns the deck height function y(x, t) for placing things on it."""
+    d = b.d
+    floor = d["deckY"]
+
+    def rim(t):
+        return b.st(t)["sheerY"]
+
+    def hood(t):
+        # the hood's crown above the sheer: up to the handlebar pod, then down to the bow
+        return crown * smoothstep(hood_t - 0.02, hood_t + 0.10, t) * (1.0 - smoothstep(hood_t + 0.12, 1.0, t)) ** 0.8 + 0.03 * smoothstep(0.85, 1.0, t)
+
+    def y_of(u, t):
+        """u: -1..1 across the deck (fraction of the sheer half width)."""
+        s = b.st(t)
+        S = max(s["sheer"], 1e-3)
+        a = abs(u)
+        y_rim = rim(t) + 0.025
+        well = smoothstep(well_t[0], well_t[1], t) * (1.0 - smoothstep(well_t[2], well_t[3], t))
+        spine_w = (spine + 0.06 * smoothstep(0.3, 0.55, t)) if spine > 0 else -1.0
+        x = a * S
+        # the foot well: a floor between the seat's spine and the gunwale, radiused walls both sides
+        spine_top = 0.80 + 0.04 * smoothstep(0.3, 0.55, t)
+        t_in = smoothstep(spine_w * 0.5 - 0.02, spine_w * 0.5 + 0.05, x)
+        t_out = smoothstep(S - 0.09, S - 0.035, x)
+        y_well = spine_top * (1.0 - t_in) + (floor * (1.0 - t_out) + y_rim * t_out) * t_in
+        y_flat = y_rim + 0.01 * (1.0 - a * a)
+        y_hood = y_rim + hood(t) * (1.0 - a ** 2.2) ** 0.55
+        k = smoothstep(hood_t, hood_t + 0.08, t)
+        return float(y_flat * (1 - well) + y_well * well) * (1 - k) + float(y_hood) * k
+
+    rows_t = np.concatenate([np.linspace(0.0, 0.08, 6), np.linspace(0.085, 0.6, 70), np.linspace(0.605, 0.995, 46)])
+    us = np.concatenate([np.linspace(-1.0, -0.6, 10), np.linspace(-0.58, 0.58, 40), np.linspace(0.6, 1.0, 10)])
+    pos = np.zeros((len(rows_t), len(us), 3))
+    for i, t in enumerate(rows_t):
+        s = b.st(t)
+        S = s["sheer"]
+        for j, u in enumerate(us):
+            pos[i, j] = (u * S, y_of(u, t), s["z"])
+    nrm = grid_normals(pos, lambda p: np.array([0.0, 1.0, 0.0]))
+    looks = []
+    for i in range(len(rows_t) - 1):
+        row = []
+        t = 0.5 * (rows_t[i] + rows_t[i + 1])
+        for j in range(len(us) - 1):
+            u = 0.5 * (us[j] + us[j + 1])
+            y = 0.25 * (pos[i, j, 1] + pos[i + 1, j, 1] + pos[i, j + 1, 1] + pos[i + 1, j + 1, 1])
+            in_well = well_t[0] + 0.025 < t < well_t[3] - 0.01 and y < d["deckY"] + 0.03
+            on_platform = t < 0.075 and abs(u) < 0.86
+            if in_well or on_platform:
+                # EVA mat with grooves every 6 cm
+                zz = 0.5 * (pos[i, j, 2] + pos[i + 1, j, 2])
+                row.append(MAT_GROOVE if (int(zz / 0.06) % 3 == 0) else MAT_BLACK)
+            elif hood_t + 0.08 < t < 0.9 and 0.45 < abs(u) < 0.62:
+                row.append(accent)  # the hood's side graphics
+            else:
+                row.append(b.gel)
+        looks.append(row)
+    add_grid(b.hull, pos, nrm, looks)
+    # Close the gap between the deck's edge and the hull's sheer: a rolled lip all round.
+    for side in (1.0, -1.0):
+        pts = []
+        for t in np.linspace(0.0, 0.995, 60):
+            sx = b.st(t)
+            pts.append((side * (sx["sheer"] + 0.004), sx["sheerY"] + 0.006, sx["z"]))
+        tube(b.hull, pts, 0.022, TRIM_GREY, 8)
+    return y_of
+
+
+def jet_seat(b, y_of, z0, z1, tiers):
+    """The saddle: stepped for driver and passengers, piped with an accent and a grab strap."""
+    for (za, zb, top, w) in tiers:
+        cz = 0.5 * (za + zb)
+        t = b.L.t_at(cz)
+        base = y_of(0.0, t)
+        h = top - base
+        superquadric(b.hull, (0.0, base + h * 0.5, cz), (w, h * 0.5 + 0.01, 0.5 * (zb - za)), SEAT_BLACK, e1=0.35, e2=0.45, nu=28, nv=12)
+        # the side panels in grey, a piping line round the top
+        for side in (1.0, -1.0):
+            superquadric(b.hull, (side * (w - 0.012), base + h * 0.42, cz), (0.016, h * 0.36, 0.5 * (zb - za) * 0.92), SEAT_GREY, e1=0.3, e2=0.3, nu=16, nv=6)
+        pts = [(w * 0.92 * math.sin(a), top - 0.012, cz + 0.5 * (zb - za) * 0.94 * math.cos(a)) for a in np.linspace(0, 2 * math.pi, 40)]
+        tube(b.hull, pts, 0.006, b.stripe, 6, caps=False)
+    # the passenger's grab strap across the seat
+    za, zb, top, w = tiers[0]
+    cz = 0.5 * (za + zb) + 0.06
+    tube(b.hull, [(-w - 0.01, top - 0.05, cz), (-w * 0.6, top + 0.012, cz), (w * 0.6, top + 0.012, cz), (w + 0.01, top - 0.05, cz)], 0.012, SEAT_BLACK, 8)
+
+
+def jet_bars(b, y_of, z, top_y, column=True):
+    """The handlebar pod, bars, grips, throttle and brake levers, mirrors, the display and the key."""
+    t = b.L.t_at(z)
+    base = y_of(0.0, t)
+    # the steering column's shroud and the pod on top
+    if column:
+        superquadric(b.hull, (0.0, (base + top_y) * 0.5, z - 0.02), (0.12, (top_y - base) * 0.5, 0.1), TRIM_GREY, e1=0.5, e2=0.5, nu=20, nv=8)
+    superquadric(b.hull, (0.0, top_y + 0.01, z), (0.17, 0.05, 0.09), b.gel, e1=0.4, e2=0.4, nu=24, nv=8)
+    # the display: a lit screen angled to the rider, with a visor
+    panel(b.hull, (0.0, top_y + 0.05, z + 0.03), (1, 0, 0), norm((0, 0.4, 1.0)), norm((0, 1.0, -0.4)), 0.085, 0.035, SCREEN_ON, 0.0)
+    panel(b.hull, (0.0, top_y + 0.06, z + 0.035), (1, 0, 0), norm((0, 0.4, 1.0)), norm((0, 1.0, -0.4)), 0.09, 0.04, SCREEN_GLASS, 0.004)
+    box(b.hull, (-0.11, top_y + 0.07, z + 0.06), (0.11, top_y + 0.085, z + 0.11), b.gel)
+    # the bars: swept back, rubber grips, bar-end weights
+    bar = [(-0.40, top_y + 0.07, z - 0.12), (-0.22, top_y + 0.05, z - 0.04), (0.0, top_y + 0.04, z - 0.02),
+           (0.22, top_y + 0.05, z - 0.04), (0.40, top_y + 0.07, z - 0.12)]
+    tube(b.hull, bar, 0.014, BRUSHED, 10)
+    for side in (1.0, -1.0):
+        g0 = np.array((side * 0.27, top_y + 0.055, z - 0.06))
+        g1 = np.array((side * 0.40, top_y + 0.07, z - 0.12))
+        tube(b.hull, [g0, g1], 0.019, GRIP, 12)
+        for k in range(1, 8):
+            ring(b.hull, g0 + (g1 - g0) * k / 8.0, norm(g1 - g0), 0.02, 0.002, GRIP, 12, 4)
+        disc(b.hull, g1 + norm(g1 - g0) * 0.002, norm(g1 - g0), 0.016, BRUSHED, 12)
+        # levers: throttle trigger on the right, the reverse/brake lever on the left
+        lever = [g0 + np.array((side * 0.02, -0.005, 0.03)), g0 + np.array((side * 0.09, -0.01, 0.06))]
+        tube(b.hull, lever, 0.008, TRIM_GREY if side < 0 else VINYL_BLACK, 6)
+        # mirror on a stalk
+        m0 = np.array((side * 0.2, top_y + 0.02, z + 0.05))
+        m1 = m0 + np.array((side * 0.12, 0.12, 0.03))
+        tube(b.hull, [m0, m1], 0.008, VINYL_BLACK, 6)
+        superquadric(b.hull, m1 + np.array((side * 0.03, 0.025, 0.0)), (0.065, 0.035, 0.015), VINYL_BLACK, e1=0.5, e2=0.5, nu=16, nv=6)
+        panel(b.hull, m1 + np.array((side * 0.03, 0.025, -0.016)), (1, 0, 0), (0, 1, 0), (0, 0, -1), 0.056, 0.028, look(METAL, (0.85, 0.87, 0.9), 0.02), 0.0)
+    # the safety lanyard's key on its post, coiled cord to the rider
+    superquadric(b.hull, (0.06, top_y + 0.045, z - 0.06), (0.018, 0.012, 0.018), look(PAINT, (0.9, 0.2, 0.1)), e1=0.6, e2=0.6, nu=12, nv=6)
+    coil = [(0.06 + 0.012 * math.cos(a), top_y + 0.04 - 0.004 * a, z - 0.08 - 0.008 * a + 0.012 * math.sin(a)) for a in np.linspace(0, 6 * math.pi, 60)]
+    tube(b.hull, coil, 0.0025, look(PAINT, (0.9, 0.2, 0.1)), 5, caps=False)
+
+
+def jet_hull_parts(b, y_of):
+    """Below and behind: the intake grate, ride plate, sponsons, pump outlet, swim platform step,
+    tow eye, bow eye, the hood's storage seam, and the stripe graphics down the sides."""
+    d = b.d
+    s0 = b.st(0.0)
+    zi = d["propeller"][2]
+    # intake grate: a slot in the bottom with bars running fore and aft
+    for k in range(-3, 4):
+        x = k * 0.028
+        tube(b.hull, [(x, 0.004, zi - 0.28), (x, 0.004, zi + 0.28)], 0.006, PUMP_GREY, 6)
+    quad(b.hull, [(-0.11, 0.0015, zi - 0.3), (0.11, 0.0015, zi - 0.3), (0.11, 0.0015, zi + 0.3), (-0.11, 0.0015, zi + 0.3)], (0, -1, 0), SHADOW)
+    # ride plate under the transom, the pump housing coming out through the transom
+    box(b.hull, (-0.17, -0.012, s0["z"] - 0.12), (0.17, 0.004, s0["z"] + 0.28), PUMP_GREY)
+    pz = s0["z"] - 0.02
+    tube(b.hull, [(0.0, 0.2, pz + 0.1), (0.0, 0.22, pz - 0.06)], 0.1, PUMP_GREY, 20)
+    ring(b.hull, (0.0, 0.22, pz - 0.06), (0, 0, -1), 0.1, 0.012, PUMP_GREY, 20, 6)
+    # sponsons: small fins on the chines near the stern (they bite in a turn)
+    for side in (1.0, -1.0):
+        st = b.st(0.12)
+        pts = [(side * (st["chine"] + 0.03), st["chineY"] + 0.06, b.st(0.04)["z"]), (side * (st["chine"] + 0.06), st["chineY"] + 0.03, st["z"]),
+               (side * (st["chine"] + 0.03), st["chineY"] + 0.06, b.st(0.22)["z"])]
+        tube(b.hull, pts, 0.02, TRIM_GREY, 8)
+        # the boot stripe graphic sweeping up the side
+        sw = []
+        for t in np.linspace(0.05, 0.92, 40):
+            sx = b.st(t)
+            y = sx["chineY"] + (sx["sheerY"] - sx["chineY"]) * (0.25 + 0.55 * smoothstep(0.1, 0.9, t))
+            x = half_width(sx, y) + 0.006
+            sw.append((side * x, y, sx["z"]))
+        tube(b.hull, sw, 0.018, b.stripe, 6)
+    # the reboarding step: a fold-down tread on the swim platform's edge
+    box(b.hull, (-0.14, s0["sheerY"] - 0.18, s0["z"] - 0.04), (0.14, s0["sheerY"] - 0.16, s0["z"] + 0.02), TRIM_GREY)
+    for x in (-0.12, 0.12):
+        tube(b.hull, [(x, s0["sheerY"] + 0.01, s0["z"] + 0.02), (x, s0["sheerY"] - 0.17, s0["z"] - 0.01)], 0.01, BRUSHED, 6)
+    # tow eye on the rear deck, the bow eye, cleats-cum-mooring points
+    ring(b.hull, (0.0, y_of(0.0, 0.03) + 0.03, s0["z"] + 0.12), (0, 0, 1), 0.03, 0.007, STEEL, 16, 6)
+    s1 = b.st(0.985)
+    ring(b.hull, (0.0, s1["sheerY"] - 0.15, s1["z"] + 0.02), (1, 0, 0), 0.025, 0.006, STEEL, 16, 6)
+    for side in (1.0, -1.0):
+        for t in (0.05, 0.62):
+            sx = b.st(t)
+            superquadric(b.hull, (side * (sx["sheer"] - 0.03), sx["sheerY"] + 0.04, sx["z"]), (0.015, 0.012, 0.06), STEEL, e1=0.5, e2=0.5, nu=12, nv=6)
+    # the hood's storage lid seam and its latch
+    pts = []
+    for a in np.linspace(0, 2 * math.pi, 60):
+        u = 0.42 * math.cos(a)
+        t = 0.80 + 0.11 * math.sin(a)
+        pts.append((u * b.st(t)["sheer"], y_of(u, t) + 0.002, b.st(t)["z"]))
+    tube(b.hull, pts, 0.004, SHADOW, 5, caps=False)
+    # rear grab handle behind the seat (for the passenger and for climbing back on)
+    t = 0.085
+    y = y_of(0.0, t)
+    z = b.st(t)["z"]
+    tube(b.hull, [(-0.2, y, z + 0.02), (-0.2, y + 0.1, z - 0.02), (0.2, y + 0.1, z - 0.02), (0.2, y, z + 0.02)], 0.016, TRIM_GREY, 8)
+
+
+def jet_nozzle(b, scale=1.0):
+    """The engine part for a jet: the steering nozzle and the reverse bucket, about the pivot."""
+    e = b.engine
+    tube(e, [(0.0, 0.0, 0.02), (0.0, 0.0, -0.16 * scale)], 0.075 * scale, PUMP_GREY, 20)
+    ring(e, (0.0, 0.0, -0.16 * scale), (0, 0, -1), 0.062 * scale, 0.013, PUMP_GREY, 20, 6)
+    disc(e, (0.0, 0.0, -0.15 * scale), (0, 0, -1), 0.055 * scale, SHADOW, 20)
+    # the steering arms on top and the cable
+    for side in (1.0, -1.0):
+        tube(e, [(side * 0.075, 0.03, -0.02), (side * 0.11, 0.06, -0.05)], 0.008, PUMP_GREY, 6)
+    # the reverse bucket, raised: a curved scoop hinged above the nozzle
+    pts = np.zeros((7, 9, 3))
+    for i, a in enumerate(np.linspace(0.0, 1.0, 7)):
+        for j, w in enumerate(np.linspace(-1.0, 1.0, 9)):
+            ang = math.pi * (0.15 + 0.55 * a)
+            pts[i, j] = (w * 0.1 * scale, 0.07 * scale + 0.12 * scale * math.sin(ang), -0.08 * scale - 0.12 * scale * math.cos(ang) + 0.04)
+    nrm = grid_normals(pts, lambda p: np.array([0.0, 0.3, -1.0]))
+    add_grid(e, pts, nrm, [[TRIM_GREY] * 8 for _ in range(6)])
+    add_grid(e, pts, -nrm, [[TRIM_GREY] * 8 for _ in range(6)], flip=True)
+
+
+def jet_lines(b, hood_t=0.52):
+    """A jet ski's plan and sections are finer than the game's box-sectioned hull numbers: the bow
+    comes to a point from midships, the chines tuck in under a flared upper deck and the nose rises.
+    The changes stay inside the game's hull, so buoyancy and the deck still match the model."""
+    L = b.L
+    for i, t in enumerate(L.t):
+        z, chine, sheer, keel, chineY, sheerY, sole = L.cols[i]
+        W = L.cols[np.argmin(abs(L.t - 0.45)), 2]
+        u = max(t - 0.38, 0.0) / 0.62
+        sheer_n = W * (1.0 - u ** 2.2) ** 0.62 if t < 0.999 else 0.0
+        chine_n = min(chine, sheer_n * 0.74)
+        # low gunwales either side of the foot wells, rising into the hood forward
+        low = b.d["deckY"] + 0.15
+        up = smoothstep(hood_t - 0.06, hood_t + 0.12, t)
+        sheerY_n = low * (1.0 - up) + (sheerY + 0.06 * smoothstep(0.55, 1.0, t)) * up
+        if t < 0.08:
+            sheerY_n = low + 0.02
+        L.cols[i] = (z, chine_n, sheer_n, keel, chineY, sheerY_n, sole)
+
+
+def wave_weasel(b):
+    """Wave Weasel (Lakeshore Powersports): a three-seat sit-down jet ski with a 230 hp jet."""
+    jet_lines(b)
+    b.add_skin()
+    y_of = jet_deck(b, b.stripe)
+    # seat tiers: driver, then the passengers stepped up behind
+    jet_seat(b, y_of, -1.05, 0.15, [(-0.32, 0.16, 0.96, 0.225), (-1.0, -0.3, 1.0, 0.235)])
+    jet_bars(b, y_of, 0.36, 1.08)
+    jet_hull_parts(b, y_of)
+    jet_nozzle(b)
+
+
+def wavecrest_3(b):
+    """Wavecrest 3 (Harborline): the touring ski. A longer hood with a glovebox, a deeper saddle with a
+    backrest for the driver, a fold-down boarding step, and a rear rack rail round the swim platform."""
+    jet_lines(b)
+    b.add_skin()
+    y_of = jet_deck(b, b.stripe, well_t=(0.06, 0.12, 0.49, 0.57), crown=0.26, hood_t=0.51)
+    jet_seat(b, y_of, -1.1, 0.12, [(-0.34, 0.12, 0.99, 0.235), (-1.06, -0.32, 1.03, 0.245)])
+    # the driver's flip-up backrest between the tiers
+    superquadric(b.hull, (0.0, 1.10, -0.37), (0.2, 0.08, 0.05), SEAT_BLACK, e1=0.4, e2=0.4, nu=20, nv=8)
+    jet_bars(b, y_of, 0.38, 1.12)
+    jet_hull_parts(b, y_of)
+    # the stern rack: a rail round the swim platform, tie-down points
+    s0 = b.st(0.0)
+    for side in (1.0, -1.0):
+        pts = []
+        for t in np.linspace(0.005, 0.1, 10):
+            sx = b.st(t)
+            pts.append((side * (sx["sheer"] - 0.05), y_of(0.0, t) + 0.09, sx["z"]))
+        tube(b.hull, pts, 0.013, BRUSHED, 8)
+        tube(b.hull, [(side * (s0["sheer"] - 0.05), y_of(0.0, 0.005), s0["z"] + 0.02), (side * (s0["sheer"] - 0.05), y_of(0.0, 0.005) + 0.09, s0["z"] + 0.02)], 0.013, BRUSHED, 8)
+    jet_nozzle(b, 1.08)
+
+
+def stand_up(b):
+    """Stand-Up (Northport): the solo stand-up ski. A narrow hull, the rider's tray from the hood back to the
+    stern, and the handlepole hinged on the bow, swinging up and down with the rider."""
+    jet_lines(b, hood_t=0.46)
+    b.add_skin()
+    y_of = jet_deck(b, b.stripe, well_t=(0.02, 0.05, 0.42, 0.48), spine=0.0, crown=0.18, hood_t=0.46)
+    jet_hull_parts(b, y_of)
+    # the handlepole: a box-section arm from the hinge on the hood back to the bars
+    hinge_t = 0.86
+    sh = b.st(hinge_t)
+    hz, hy = sh["z"], y_of(0.0, hinge_t) + 0.04
+    bz, by = -0.02, 0.93
+    for side in (1.0, -1.0):
+        superquadric(b.hull, (side * 0.06, hy, hz), (0.02, 0.04, 0.04), PUMP_GREY, e1=0.5, e2=0.5, nu=12, nv=6)
+    pole = [(0.0, hy + (by - hy) * a + 0.08 * math.sin(math.pi * a), hz + (bz - hz) * a) for a in np.linspace(0.0, 1.0, 16)]
+    tube(b.hull, pole, 0.05, b.gel, 14)
+    # the pole's chin pad and the spring that lifts it
+    superquadric(b.hull, (0.0, by - 0.02, bz + 0.18), (0.07, 0.04, 0.1), SEAT_BLACK, e1=0.5, e2=0.5, nu=16, nv=6)
+    tube(b.hull, [(0.0, hy + 0.02, hz - 0.08), (0.0, hy + 0.14, hz - 0.3)], 0.018, STEEL, 8)
+    jet_bars(b, y_of, bz, by, column=False)
+    # non-slip pads up the tray's walls where the feet brace
+    for side in (1.0, -1.0):
+        for t in np.linspace(0.06, 0.4, 6):
+            sx = b.st(t)
+            box(b.hull, (side * (sx["sheer"] - 0.07) - 0.01, b.d["deckY"] + 0.02, sx["z"] - 0.03), (side * (sx["sheer"] - 0.07) + 0.01, b.d["deckY"] + 0.1, sx["z"] + 0.03), MAT_GROOVE)
+    jet_nozzle(b, 0.85)
+
+
+BOATS = {"big-shoulders-25": big_shoulders, "wave-weasel": wave_weasel, "wavecrest-3": wavecrest_3, "stand-up": stand_up}
 
 
 def build(design_path, out_root, samples, preview=None):
@@ -1115,7 +1416,9 @@ def render_preview(b, prefix):
     views = {"quarter": ((6.5, -7.5, 4.2), (0, 0.3, 1.0)), "helm": ((1.4, 2.8, 2.5), (0, -0.4, 1.4)),
              "stern": ((-3.0, 8.0, 2.0), (0, 3.6, 1.0)), "top": ((0.01, 0.0, 11.0), (0, 0, 0)),
              "dash": ((0.15, 1.0, 2.0), (0, -0.2, 1.7)), "bow": ((3.0, -7.0, 1.4), (0, -3.0, 0.9))}
+    k = max(b.L.length / 7.75, 0.42)  # framed for a 25 footer; smaller boats come in closer
     for name, (eye, at) in views.items():
+        eye, at = tuple(c * k for c in eye), tuple(c * k for c in at)
         cam.location = Vector(eye)
         cam.rotation_euler = (Vector(at) - Vector(eye)).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = "%s_%s.png" % (prefix, name)

@@ -558,6 +558,21 @@ void GLRenderer::setOverlayPictures(uint32_t width, uint32_t height, const std::
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void GLRenderer::setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba)
+{
+    if (size == 0 || rgba.size() < size_t(size) * size_t(size) * 4)
+        return;
+    if (!m_waterDetailTexture)
+        glGenTextures(1, &m_waterDetailTexture);
+    glBindTexture(GL_TEXTURE_2D, m_waterDetailTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA8), GLsizei(size), GLsizei(size), 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
 {
     if (!m_pictureTexture)
@@ -983,6 +998,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
 
     // The lit shader's uniforms (main pass, or a probe face with its own view-projection).
     bool lightGridBuilt = false;
+    uint32_t waterFieldRow = 0; // where the water's fields start in the grid's rows
     auto setupLit = [&](const Shader& sh, const glm::mat4& vp) {
         sh.bind();
         applyEnvironment(sh, env);
@@ -1012,6 +1028,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         sh.set("uWaveLook", env.water.look);
         glUniform4fv(sh.location("uWakes"), 120, &env.water.wakes[0].x);
         sh.set("uWakeInfo", env.water.wakeInfo);
+        sh.set("uWaterBed", env.water.bed);
+        sh.set("uWaterRipple", env.water.ripple);
         sh.set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
         sh.set("uNightLights", env.nightLights);
         sh.set("uTime", env.time);
@@ -1047,6 +1065,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 if (!lightGridBuilt) {
                     lightGridBuilt = true;
                     buildLightGrid(localLights, unjittered, viewportSize, glm::vec3(0.0f), m_lightGrid);
+                    waterFieldRow = appendWaterFields(m_lightGrid);
                     if (!m_lightGridBuffer) {
                         glGenBuffers(1, &m_lightGridBuffer);
                         glGenTextures(1, &m_lightGridTexture);
@@ -1067,6 +1086,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, m_lightGridBuffer);
                 glActiveTexture(GL_TEXTURE0);
                 sh.set("uLightGrid", 9);
+                sh.set("uWaterField", glm::vec4(env.water.fields.x, env.water.fields.y, float(waterFieldRow), env.water.fields.w));
                 sh.set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
                                                    LightGrid::sliceScale(),
                                                    m_lightGrid.lights > 0 && !probeFace ? 1.0f : 0.0f));
@@ -1096,6 +1116,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glActiveTexture(GL_TEXTURE0);
         sh.set("uProbe", 10);
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
+        glActiveTexture(GL_TEXTURE0 + 11);
+        glBindTexture(GL_TEXTURE_2D, m_waterDetailTexture);
+        glActiveTexture(GL_TEXTURE0);
+        sh.set("uWaterDetail", 11);
         sh.set("uReflect", std::clamp(reflectionStrength, 0.0f, 2.0f));
         glActiveTexture(GL_TEXTURE0);
     };

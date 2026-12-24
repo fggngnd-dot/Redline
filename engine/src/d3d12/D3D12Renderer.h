@@ -100,6 +100,7 @@ public:
     bool hasOwnTextureCache(const std::string& cacheId) const override;
     void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     void setOverlayPictures(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
+    void setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba) override;
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
     using Renderer::render;
     void beginFrame() override;
@@ -445,6 +446,7 @@ private:
     ComPtr<ID3D12PipelineState> m_overlayUiPso; // Frame Generation: also writes the HUD's opacity (second target)
     ComPtr<ID3D12Resource> m_overlayTexture;
     ComPtr<ID3D12Resource> m_pictureTexture; // setOverlayPictures (1x1 white from the start)
+    ComPtr<ID3D12Resource> m_waterDetail;    // setWaterDetail: the lit pass's slot 7 (tSrc3); null until set
     void uploadOverlayTexture(ComPtr<ID3D12Resource>& texture, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba,
                               const char* what);
     int m_allocatedShadowSize = 0;

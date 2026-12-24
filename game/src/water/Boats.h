@@ -58,6 +58,19 @@ struct BoatDesign {
     bool inboard = false;
     glm::vec3 rudder{0.0f};                   // hull frame, inboards
     float propDisc = 0.12f;                   // m², the prop's swept area (wash over the rudder)
+    // Waterjets (Boats B2: jet skis, the DNR jet boat): an impeller in a duct sucks water up
+    // through the intake grate and throws it out of a steerable nozzle. Thrust is the jet's
+    // momentum, rho Q (Vj - V0), with the pump's power going into the jet's kinetic energy:
+    // eta P = 1/2 rho A Vj (Vj^2 - V0^2). No rudder, no lower unit: the nozzle IS the helm,
+    // so with the throttle shut it hardly steers at all. A reverse bucket turns the jet
+    // forward for astern and braking.
+    bool waterjet = false;
+    float nozzleArea = 0.0095f;               // m² (a 110 mm nozzle)
+    float pumpEfficiency = 0.68f;             // shaft to jet
+    glm::vec3 nozzle{0.0f, 0.15f, -1.7f};     // hull frame: where the jet leaves (the intake grate is `propeller`)
+    // Off-throttle steering: past a few m/s with the throttle shut, a hard turn of the bars
+    // brings the revs up for a moment so the jet can steer (fitted to every modern PWC).
+    bool offThrottleSteer = false;
     float topSpeed = 20.0f;                   // m/s it should make flat out on calm water (the checks hold it to this)
     float maxSteer = 0.52f;                   // rad the outboard swings each way
     float lockAtSpeed = 0.6f;                 // share of full lock left at 20 m/s
@@ -106,6 +119,12 @@ struct BoatDesign {
     std::vector<Block> blocks;
     // Where the helmsman ends up standing when they let go of the wheel (hull frame, feet on the sole).
     glm::vec3 standAtHelm{0.0f, 0.0f, 0.0f};  // zero: worked out from helmSeat
+    // Ridden astride like a bike (jet skis, boats B2), hull frame: where the hips sit, the port grip and
+    // the port foot (starboard mirrors them). A zero saddle: the helmsman sits in a seat (helmSeat).
+    glm::vec3 saddle{0.0f, 0.0f, 0.0f};
+    glm::vec3 grip{0.0f, 0.0f, 0.0f};
+    glm::vec3 foot{0.0f, 0.0f, 0.0f};
+    bool standUp = false;                     // ridden on the feet, stood up in a tray (stand-up skis)
     // --- Ground tackle (boats B1) ---
     float anchorMass = 8.0f;                  // kg: a fluke (sand) anchor sized for the boat
     float rodeLength = 45.0f;                 // m of rode in the locker
@@ -125,8 +144,16 @@ enum class BoatModel : int {
     WaterTaxi,        // Shy Town water taxi
     OreDog,           // harbour tug
     Brannigan,        // fireboat Cornelius Brannigan
+    Wavecrest3,   // touring jet ski (B2)
+    StandUp,          // stand-up jet ski (B2)
     Count
 };
+// A waterjet's push (N) and the jet's speed out of the nozzle (m/s), for the power going
+// into the water (W), the nozzle's area (m²) and the water coming in at the intake (m/s).
+struct JetOut {
+    float thrust = 0.0f, speed = 0.0f;
+};
+JetOut waterjetThrust(float power, float nozzleArea, float inflow);
 const std::vector<BoatDesign>& boatCatalogue();
 // The hull (water mesh of triangles) for each catalogue entry, built once.
 const HullModel& boatHull(int model);
@@ -178,6 +205,9 @@ struct Boat {
     HydroMemory hydro;
     HydroForces last;          // the water's forces last step (HUD, camera, sound)
     float thrustNow = 0.0f;    // N
+    float jetSpeed = 0.0f;     // m/s out of the nozzle (waterjets: spray, sound)
+    float assist = 0.0f;       // off-throttle steering: seconds of help left
+    float riderLean = 0.0f;    // sit-on boats: the bank the rider is going for (rad, eased)
     float propDepth = 0.0f;    // m below the surface (negative: out of the water, ventilating)
     float slamShake = 0.0f;    // decays: camera kick and the thump
     bool asleep = false;       // tied up far from anyone: held still, no water forces worked out

@@ -860,6 +860,7 @@ private:
     void stepBikesAfter();
     void stepBikeRider(bool snap);
     void stepScooterRider(Player::BikeRide& ride, bool snap);
+    void placeBoatRider(const water::Boat& boat);
     float m_bikeStanding = 0.0f;
     std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64

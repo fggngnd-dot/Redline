@@ -1,4 +1,5 @@
 #include "WaterSystem.h"
+#include "WaterDetail.h"
 
 #include <glm/geometric.hpp>
 
@@ -252,7 +253,7 @@ Packed WaterSystem::pack()
     p.gridInfo = {m_origin.x, m_origin.y, 1.0f / kExposureCell, m_surface.slopeSum};
     // Whitecaps answer the wind at once; the murk and the streaks need a real sea.
     const float built = std::clamp(hsNow() / std::max(m_target.hs, 0.05f), 0.0f, 1.0f);
-    p.look = {whitecapCover(m_target.u10), smooth(8.0f, 22.0f, m_target.u10) * built, 0.0f,
+    p.look = {whitecapCover(m_target.u10), smooth(8.0f, 22.0f, m_target.u10) * built, detailStrength(m_target.u10),
               std::atan2(m_target.windDir.y, m_target.windDir.x)};
     return p;
 }

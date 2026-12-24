@@ -83,6 +83,8 @@
 #include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
+#include "water/WaterDetail.h"
+#include "water/WaterFields.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
@@ -821,6 +823,8 @@ struct Options {
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
+    int waterQuality = -1;             // --water-quality N: 0 off, 1 medium, 2 high (default: the setting)
+    std::vector<std::pair<long, glm::vec3>> waterPokes; // --water-poke FRAME X Z: a blast of rings there (screenshots)
     long flyAt = -1;
     long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
@@ -1154,6 +1158,12 @@ Options parseOptions(int argc, char** argv)
             o.landAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
             o.benchPath = argv[++i];
+        } else if (!std::strcmp(argv[i], "--water-quality") && i + 1 < argc) {
+            o.waterQuality = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--water-poke") && i + 3 < argc) {
+            const long f = std::strtol(argv[++i], nullptr, 10);
+            const float x = std::strtof(argv[++i], nullptr), z = std::strtof(argv[++i], nullptr);
+            o.waterPokes.push_back({f, {x, 0.0f, z}});
         } else if (!std::strcmp(argv[i], "--world-detail") && i + 1 < argc) {
             o.worldDetail = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cpu-skinning")) {
@@ -2313,6 +2323,17 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    {
+        // The water's fine detail (water look W1): a looping FFT sea of the short wind waves.
+        const auto t0 = std::chrono::steady_clock::now();
+        const sandbox::water::DetailAtlas atlas = sandbox::water::buildDetailAtlas();
+        renderer.setWaterDetail(atlas.size, atlas.rgba);
+        char msg[120];
+        std::snprintf(msg, sizeof msg, "Water detail: %d FFT frames of %d px, ready in %.0f ms", sandbox::water::kDetailFrames,
+                      sandbox::water::kDetailN,
+                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    }
     // Layers the renderer keeps in a cache of its own (Direct3D 12 + DirectStorage) aren't read here.
     const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
         return renderer.hasOwnTextureCache(id);
@@ -2598,6 +2619,26 @@ int run(int argc, char** argv, bool timeTravel)
     loading.stage("Teo, his gear and the HUD", 0.6f);
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
+    // The water's close-up fields (water look W2): the bed seen through the water and the
+    // ripple sheet round the camera, both re-sent to the renderer every frame.
+    sandbox::water::WaterBedMap waterBed;
+    sandbox::water::RippleField ripples;
+    std::vector<glm::uvec4> waterFieldRows;
+    auto bedSample = [&](glm::vec2 p) {
+        const sandbox::Island& isle = world.world->island();
+        const float ground = isle.heightAt(p);
+        float level = sandbox::kWaterLevel;
+        isle.inlandWater(p, &level);
+        sandbox::water::WaterBedMap::Sample b;
+        b.depth = level - ground;
+        // Rocky coasts and bluffs show rock through the water (the shallows off them).
+        if (b.depth > -3.0f && b.depth < 8.0f && isle.mainlandDistance(p) < 250.0f) {
+            float rocky = 0.0f;
+            isle.cliffHeight(p, &rocky);
+            b.rock = rocky;
+        }
+        return b;
+    };
     if (seaPending) {
         const float b = glm::radians(opt.seaFrom);
         sim.water().forceWind(opt.seaWind, {-std::sin(b), std::cos(b)});
@@ -10433,6 +10474,84 @@ int run(int argc, char** argv, bool timeTravel)
                 frameEnv.water.gridInfo = pk.gridInfo;
                 frameEnv.water.look = pk.look;
                 frameEnv.water.wakeInfo = {float(wtr.packWakes({viewPos.x, viewPos.z}, frameEnv.water.wakes)), 0.0f, 0.0f, 0.0f};
+                // Water look W2: the bed under the water round the camera, and the ripple sheet.
+                {
+                    const int quality = opt.waterQuality >= 0 ? opt.waterQuality : settings.waterQuality;
+                    if (quality != ripples.quality() || (quality > 0 && ripples.cells() == 0))
+                        ripples.setQuality(quality);
+                    waterFieldRows.clear();
+                    if (quality > 0) {
+                        const glm::vec2 here{viewPos.x, viewPos.z};
+                        const auto bedStart = std::chrono::steady_clock::now();
+                        if (waterBed.update(here, bedSample) && std::getenv("REDLINE_WATER_DEBUG"))
+                            redline::log::info("Water bed map rebuilt in " +
+                                               std::to_string(int(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bedStart).count())) + " ms");
+                        const float wdt = paused ? 0.0f : dt;
+                        // Teo wading or swimming: legs and arms through the surface.
+                        const sandbox::Player& pl = sim.player();
+                        const glm::vec3 feet = pl.feet();
+                        const float surface = wtr.heightAt({feet.x, feet.z});
+                        if (wdt > 0.0f && feet.y < surface && feet.y > surface - 2.2f) {
+                            const glm::vec3 v = pl.velocity();
+                            const glm::vec2 xz{feet.x, feet.z};
+                            if (pl.swimming()) {
+                                // a stroke's splash every so often, and the body's wash
+                                ripples.stir(xz, {v.x, v.z}, 0.45f, wdt, 1.2f);
+                                ripples.push(xz + 0.3f * glm::vec2(std::sin(environment.time * 4.1f), std::cos(environment.time * 3.3f)),
+                                             0.2f, 0.004f * wdt * 60.0f, 0.02f);
+                            } else {
+                                ripples.stir(xz, {v.x, v.z}, 0.3f, wdt, std::clamp((surface - feet.y) * 2.0f, 0.3f, 1.5f));
+                            }
+                        }
+                        // Hulls going slowly: the bow pushes a low swell ahead, the quarters stir.
+                        for (const auto& bp : sim.boats().boats()) {
+                            const sandbox::water::Boat& b = *bp;
+                            const glm::vec3 c = b.current.position;
+                            if (wdt <= 0.0f || b.sunk || glm::length(glm::vec2(c.x - here.x, c.z - here.y)) > 60.0f)
+                                continue;
+                            const auto& hull = sim.boats().design(b).hull;
+                            const glm::vec3 fwd = b.current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                            const glm::vec3 side = b.current.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+                            const glm::vec2 v{b.velocity.x, b.velocity.z};
+                            const float half = sandbox::water::overallBeam(hull) * 0.5f;
+                            const glm::vec3 bow = c + fwd * hull.length, sternL = c + side * half, sternR = c - side * half;
+                            ripples.stir({bow.x, bow.z}, v, std::max(half * 0.6f, 0.4f), wdt, 1.0f);
+                            ripples.stir({sternL.x, sternL.z}, v, 0.5f, wdt, 0.7f);
+                            ripples.stir({sternR.x, sternR.z}, v, 0.5f, wdt, 0.7f);
+                            // and a boat rolling at rest knocks small rings off its sides
+                            const float roll = glm::length(b.angularVelocity);
+                            if (roll > 0.05f)
+                                ripples.stir({c.x + fwd.x * hull.length * 0.5f, c.z + fwd.z * hull.length * 0.5f}, glm::vec2(side.x, side.z) * roll * half,
+                                             half, wdt, 0.5f);
+                        }
+                        for (const glm::vec3& e : combatView.takeWaterEntries())
+                            ripples.bullet({e.x, e.z});
+                        for (const auto& [at, p] : opt.waterPokes)
+                            if (at == frame)
+                                ripples.blast({p.x, p.z}, 3.0f, 1.0f);
+                        ripples.step(wdt, here, frameEnv.rain * 25.0f);
+                        const sandbox::water::FieldConstants fc = sandbox::water::fieldConstants(waterBed, ripples);
+                        if (std::getenv("REDLINE_WATER_DEBUG") && frame % 30 == 0) {
+                            // the bed along the view, 10 m apart: find shores for screenshots
+                            const glm::vec3 fw = -glm::vec3(glm::transpose(view.view)[2]);
+                            std::string line = "Water bed ahead:";
+                            for (int k = 0; k <= 8; ++k) {
+                                const glm::vec2 p = here + glm::normalize(glm::vec2(fw.x, fw.z) + 1e-6f) * float(k * 10);
+                                line += " " + std::to_string(int(waterBed.depthAt(p) * 100.0f)) + "cm";
+                            }
+                            redline::log::info(line);
+                        }
+                        waterBed.pack(waterFieldRows);
+                        ripples.pack(waterFieldRows);
+                        frameEnv.water.bed = fc.bed;
+                        frameEnv.water.ripple = fc.ripple;
+                        frameEnv.water.fields = fc.fields;
+                    } else {
+                        combatView.takeWaterEntries();
+                        frameEnv.water.fields = glm::vec4(0.0f);
+                    }
+                    renderer.setWaterFields(waterFieldRows);
+                }
                 if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
                     char line[256];
                     std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),
@@ -10655,6 +10774,8 @@ int run(int argc, char** argv, bool timeTravel)
                 const redline::physics::RayHit ground =
                     sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
                 explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));
+                if (std::abs(e.position.y - sim.water().heightAt({e.position.x, e.position.z})) < std::max(e.radius, 1.5f))
+                    ripples.blast({e.position.x, e.position.z}, e.radius, e.strength); // the water round it heaves
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }

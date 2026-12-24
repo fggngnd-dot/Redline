@@ -150,6 +150,9 @@ struct FrameConstants {
     glm::vec4 waveGrid[25];
     glm::vec4 waveGridInfo;
     glm::vec4 waveLook;
+    glm::vec4 waterBed;    // water look W2 (Environment::WaterWaves bed / ripple / fields)
+    glm::vec4 waterRipple;
+    glm::vec4 waterField;
     glm::vec4 wakes[120];      // water milestone 3: boats' wakes
     glm::vec4 wakeInfo;
     glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), y debug view, z film curve, w spare
@@ -1755,6 +1758,17 @@ void D3D12Renderer::writeOverlayView()
         writeSrv(T_OVERLAY, 0, m_overlayTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
     if (m_pictureTexture)
         writeSrv(T_OVERLAY, 1, m_pictureTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+    // The water's fine detail rides along: every place that wipes the tables writes these views again.
+    if (m_waterDetail)
+        writeSrv(T_LIT, 7, m_waterDetail.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+}
+
+void D3D12Renderer::setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba)
+{
+    if (size == 0 || rgba.size() < size_t(size) * size_t(size) * 4)
+        return;
+    uploadOverlayTexture(m_waterDetail, size, size, rgba, "water detail");
+    writeOverlayView();
 }
 
 void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
@@ -3204,6 +3218,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.waveGrid[c] = env.water.grid[c];
         fc.waveGridInfo = env.water.gridInfo;
         fc.waveLook = env.water.look;
+        fc.waterBed = env.water.bed;
+        fc.waterRipple = env.water.ripple;
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
@@ -3243,6 +3259,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.occluderB[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
         }
         buildLightGrid(localLights, unjittered, viewportSize, camPos, m_lightGrid);
+        fc.waterField = {env.water.fields.x, env.water.fields.y, float(appendWaterFields(m_lightGrid)), env.water.fields.w};
         fc.lightGrid = {float(m_lightGrid.headerRow), float(m_lightGrid.indexRow), LightGrid::sliceScale(),
                         m_lightGrid.lights > 0 ? 1.0f : 0.0f};
         packBlackouts(fc.blackout, &fc.blackoutLevel[0].x);

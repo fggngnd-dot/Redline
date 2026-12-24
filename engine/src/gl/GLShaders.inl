@@ -778,7 +778,119 @@ uniform vec4 uWaves[16];
 uniform vec4 uWaveInfo;    // x waves, y steepness Q, z seconds ahead of the phases, w 1 = patch drawn
 uniform vec4 uWaveGrid[25];
 uniform vec4 uWaveGridInfo; // xy grid origin (world X/Z), z 1 / cell, w sum of k * amplitude
-uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z fine-detail strength, w wind direction (rad)
+// The fine detail (water look W1, game/src/water/WaterDetail.h): a Tessendorf FFT sea of the short
+// waves on a 16 m patch, 16 frames looping every 8 s, in a 4 x 4 atlas of (128 + 2)-texel frames with
+// wrapped borders. rg slopes (0.5 + 0.5 s), b folding (0.5 + 0.5 (1 - J)), a height (never 0 once set).
+uniform sampler2D uWaterDetail;
+vec4 detailTap(vec2 p, float frame)
+{
+    float fr = mod(frame, 16.0);
+    vec2 tile = vec2(mod(fr, 4.0), floor(fr / 4.0));
+    return textureLod(uWaterDetail, (tile * 130.0 + 1.0 + fract(p) * 128.0) / 520.0, 0.0);
+}
+vec4 detailAt(vec2 p, float t)
+{
+    float f0 = floor(t);
+    return mix(detailTap(p, f0), detailTap(p, f0 + 1.0), t - f0);
+}
+// Slopes (world x, z) and folding (0..1) of the fine detail at xz; `near` fades the small octave.
+// w = 0 when the detail isn't there (water then keeps its plain ripples).
+vec4 waterDetail(vec2 xz, float time, float windAngle, float near)
+{
+    float c = cos(windAngle), s = sin(windAngle);
+    vec2 q = vec2(c * xz.x + s * xz.y, -s * xz.x + c * xz.y); // the wind's frame: +x downwind
+    float t = time * 2.0;                                      // 16 frames in 8 s
+    vec4 d = detailAt(q / 16.0, t);
+    if (d.a < 0.005)
+        return vec4(0.0);
+    vec2 sl = d.rg * 2.0 - 1.0;
+    // a second octave 3.7 times smaller, turned and running on its own clock, breaks up the tiling
+    vec2 q2 = vec2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 3.7 + vec2(5.3, 1.7);
+    vec4 e = detailAt(q2 / 16.0, t * 1.93 + 5.0);
+    vec2 s2 = (e.rg * 2.0 - 1.0) * 0.55 * near;
+    sl += vec2(0.8 * s2.x + 0.6 * s2.y, -0.6 * s2.x + 0.8 * s2.y);
+    float fold = max(smoothstep(0.62, 0.8, d.b), smoothstep(0.62, 0.8, e.b) * near * 0.7);
+    return vec4(c * sl.x - s * sl.y, s * sl.x + c * sl.y, fold, 1.0);
+}
+// The water's close-up fields (water look W2, game/src/water/WaterFields.h), in rows
+// after the clustered light grid. The bed: 2 bytes a cell (depth code, hardness), 8
+// cells a row. The ripple sheet: 4 bytes a cell (height, slope x, slope z signed, foam).
+uniform vec4 uWaterBed;    // xy low corner (world X/Z), z 1 / cell
+uniform vec4 uWaterRipple; // xy low corner (world X/Z), z 1 / cell
+uniform vec4 uWaterField;  // x bed cells (0 none), y ripple cells (0 none), z first row, w ripple rows start
+vec2 bedCell(ivec2 c)
+{
+    int n = int(uWaterField.x);
+    c = clamp(c, ivec2(0), ivec2(n - 1));
+    int i = c.y * n + c.x;
+    uint w = texelFetch(uLightGrid, int(uWaterField.z) + i / 8)[(i / 2) % 4];
+    uint b = w >> (16u * uint(i % 2));
+    return vec2(float(b & 255u), float((b >> 8u) & 255u)) / 255.0;
+}
+// x: metres of water down to the bed (negative: dry land), y: the bed's hardness
+// (0 sand .. 1 rock or a wall). x = 1000 off the map (open deep water).
+vec2 waterBedAt(vec2 xz)
+{
+    if (uWaterField.x < 1.0)
+        return vec2(1000.0, 0.0);
+    vec2 g = (xz - uWaterBed.xy) * uWaterBed.z - 0.5;
+    if (g.x < 0.0 || g.y < 0.0 || g.x > uWaterField.x - 1.0 || g.y > uWaterField.x - 1.0)
+        return vec2(1000.0, 0.0);
+    ivec2 c = ivec2(floor(g));
+    vec2 f = g - vec2(c);
+    vec2 v = mix(mix(bedCell(c), bedCell(c + ivec2(1, 0)), f.x), mix(bedCell(c + ivec2(0, 1)), bedCell(c + ivec2(1, 1)), f.x), f.y);
+    float s = (v.x - 0.25) / 0.75;
+    return vec2(v.x >= 0.25 ? 48.0 * s * s : -(1.0 - v.x / 0.25) * 3.0, v.y);
+}
+vec4 rippleCell(ivec2 c)
+{
+    int n = int(uWaterField.y);
+    if (c.x < 0 || c.y < 0 || c.x >= n || c.y >= n)
+        return vec4(0.0);
+    int i = c.y * n + c.x;
+    uint w = texelFetch(uLightGrid, int(uWaterField.z + uWaterField.w) + i / 4)[i % 4];
+    ivec3 sb = (ivec3(uvec3(w, w >> 8u, w >> 16u) & 255u) ^ 128) - 128; // signed bytes
+    return vec4(vec3(sb) / 127.0, float(w >> 24u) / 255.0);
+}
+// The ripple sheet here: xy surface slope (dh/dx, dh/dz), z height (m), w foam.
+vec4 waterRipples(vec2 xz)
+{
+    if (uWaterField.y < 1.0)
+        return vec4(0.0);
+    vec2 g = (xz - uWaterRipple.xy) * uWaterRipple.z - 0.5;
+    if (g.x < 0.0 || g.y < 0.0 || g.x > uWaterField.y - 1.0 || g.y > uWaterField.y - 1.0)
+        return vec4(0.0);
+    ivec2 c = ivec2(floor(g));
+    vec2 f = g - vec2(c);
+    vec4 r = mix(mix(rippleCell(c), rippleCell(c + ivec2(1, 0)), f.x), mix(rippleCell(c + ivec2(0, 1)), rippleCell(c + ivec2(1, 1)), f.x), f.y);
+    // fades out toward the sheet's edges, so its square never shows
+    vec2 e = min(g, vec2(uWaterField.y - 1.0) - g) / (uWaterField.y * 0.12);
+    float edge = clamp(min(e.x, e.y), 0.0, 1.0);
+    return vec4(r.yz * 0.6, r.x * 0.06, r.w) * edge; // RippleField::kSlopeScale, kHeightScale (packed: height, slope x, slope z, foam)
+}
+// Light focused by the waves onto the bed (caustics): bright webs drifting with the
+// surface. Two warped layers of cells, their thin edges summed (0..~1.5).
+float causticWeb(vec2 p, float t)
+{
+    float c = 0.0;
+    for (int l = 0; l < 2; ++l) {
+        vec2 q = p * (l == 0 ? 0.55 : 0.9) + vec2(t * 0.11, -t * 0.07) * (l == 0 ? 1.0 : -1.3);
+        q += 0.5 * vec2(sin(q.y * 1.7 + t * 0.9), cos(q.x * 1.9 - t * 0.8));
+        vec2 cell = floor(q), fr = fract(q);
+        float d1 = 8.0, d2 = 8.0;
+        for (int j = -1; j <= 1; ++j)
+            for (int i = -1; i <= 1; ++i) {
+                vec2 o = vec2(i, j);
+                vec2 h = vec2(hash12(cell + o), hash12(cell + o + 17.3));
+                h = 0.5 + 0.4 * sin(t * 0.6 + 6.2831 * h);
+                float d = length(o + h - fr);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+            }
+        c += pow(1.0 - smoothstep(0.0, 0.16, d2 - d1), 4.0) * (l == 0 ? 0.9 : 0.6) * (0.55 + 0.45 * hash12(cell * 3.1 + 0.7));
+    }
+    return c;
+}
 // Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()): rings of
 // waves left along each boat's track, three rows each: (x, z, k, seconds since),
 // (transverse height, diverging height, diverging k, 0), (the sample before's x, z,
@@ -1911,15 +2023,74 @@ void main()
                + waveGrad(q * 0.16 + vec2(-uTime * 0.05, uTime * 0.034)) * 0.45
                + waveGrad(q * 0.55 + vec2(uTime * 0.09, -uTime * 0.07)) * 0.25 * fade;
         vec3 ripple = vec3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
+        // The fine detail (water look W1): real short wind waves from the FFT sea, close in;
+        // far off (where its texels would shimmer) the soft ripples above take over.
+        float detailNear = 1.0 - smoothstep(60.0, 320.0, d);
+        vec4 det = waterDetail(P.xz, uTime, uWaveLook.w, 1.0 - smoothstep(15.0, 90.0, d));
+        if (det.w > 0.5) {
+            float k = uWaveLook.z * (0.55 + 0.45 * fade);
+            ripple = mix(vec3(ripple.x * 0.5, 1.0, ripple.z * 0.5), vec3(-det.x * k, 1.0, -det.y * k), detailNear);
+        }
         // The wind's waves underneath (look step 13), the ripples riding on them.
         vec3 wn;
         float crest, wake;
         lakeWaves(P.xz, uTime, 1.0 - smoothstep(60.0, 200.0, d), wn, crest, wake);
         float waveFade = 1.0 - smoothstep(300.0, 1500.0, d);
         wn = normalize(mix(vec3(0.0, 1.0, 0.0), wn, waveFade));
-        N = normalize(wn + vec3(ripple.x, 0.0, ripple.z));
+        // The ripple sheet round the camera (water look W2): rings from wading, swimming,
+        // bullets, blasts, rain and slow hulls, and the white water they churn.
+        vec4 rip = waterRipples(P.xz);
+        N = normalize(wn + vec3(ripple.x - rip.x, 0.0, ripple.z - rip.y));
         // Rough water is churned full of bubbles and silt: lighter, greener.
         albedo = mix(vec3(0.010, 0.030, 0.040), vec3(0.030, 0.055, 0.050), uWaveLook.y);
+        // Seeing down to the bed (water look W2). Light going down through the water and
+        // back up is soaked up colour by colour (Beer-Lambert): red within a few metres,
+        // then blue (the lake's dissolved stuff), green last. So a sandy beach shows gold
+        // through ankle-deep water, turquoise a few metres out, deep green-blue beyond.
+        // The bed is seen bent by refraction (along the refracted view ray), sunlit
+        // through caustics. Rough water stirs up silt and closes the view down.
+        vec2 bed = waterBedAt(P.xz);
+        float shoreFoam = 0.0;
+        if (bed.x < 999.0) {
+            vec3 tr = refract(-V, N, 1.0 / 1.333);
+            float down = max(-tr.y, 0.2);
+            vec2 hit = P.xz + tr.xz / down * clamp(bed.x, 0.0, 12.0);
+            vec2 bed2 = waterBedAt(hit);
+            float depth = max(bed2.x < 999.0 ? mix(bed.x, bed2.x, 0.8) : bed.x, 0.0);
+            vec3 sigma = vec3(0.42, 0.075, 0.11) * (1.0 + 3.0 * uWaveLook.y) + vec3(0.02);
+            vec3 T = exp(-sigma * (depth / down + depth));
+            float n1 = valueNoise(hit * 0.7), n2 = valueNoise(hit * 3.9);
+            vec3 sand = vec3(0.50, 0.44, 0.33) * (0.84 + 0.26 * n1) * (0.93 + 0.12 * n2);
+            vec3 rock = vec3(0.21, 0.20, 0.18) * (0.65 + 0.55 * valueNoise(hit * 1.6));
+            // weed and silt darken the bed in patches out past the shallows
+            sand *= 1.0 - 0.35 * smoothstep(0.55, 0.8, valueNoise(hit * 0.13 + 7.0)) * smoothstep(1.5, 4.0, depth);
+            vec3 bedCol = mix(sand, rock, smoothstep(0.3, 0.7, bed2.y + (n1 - 0.5) * 0.5));
+            float sunDown = smoothstep(-0.02, 0.2, uSunDir.y) * uSunIntensity;
+            float caust = causticWeb(hit, uTime) * smoothstep(0.03, 0.5, depth) * exp(-0.1 * depth) *
+                          (1.0 - 0.7 * uWaveLook.y) * (1.0 - smoothstep(30.0, 140.0, d));
+            bedCol *= 1.0 + 0.75 * caust * min(sunDown, 1.0);
+            // Ripple rings show best on the bed: each crest a little lens (the surface curving,
+            // -div of the slope), focusing the sun into a bright ring below it, a dark one under each trough.
+            if (uWaterField.y > 0.5 && rip.w + abs(rip.x) + abs(rip.y) > 0.0) {
+                float e = 1.0 / uWaterRipple.z;
+                float lap = (waterRipples(P.xz + vec2(e, 0.0)).x - waterRipples(P.xz - vec2(e, 0.0)).x +
+                             waterRipples(P.xz + vec2(0.0, e)).y - waterRipples(P.xz - vec2(0.0, e)).y) / (2.0 * e);
+                bedCol *= 1.0 + clamp(-lap * min(depth, 1.5) * 1.5, -0.45, 0.9) * min(sunDown, 1.0);
+            }
+            albedo = bedCol * T + albedo * (1.0 - T);
+            // Surf along the shore: a band of lacy white where the waves run up and draw
+            // back (pulsing up the beach), wider in a sea; and white water round rocks and
+            // walls, where the waves slap and burst.
+            float sea = clamp(uWaveGridInfo.w * 4.0 + uWaveLook.x * 6.0, 0.0, 1.0);
+            float band = 1.0 - smoothstep(0.0, 0.25 + 1.2 * sea, bed.x);
+            float swash = 0.5 + 0.5 * sin(uTime * 1.2 - bed.x * 8.0 + valueNoise(P.xz * 0.12) * 6.0);
+            float laceS = valueNoise(P.xz * 1.4 + vec2(uTime * 0.12, -uTime * 0.09)) * 0.6 + valueNoise(P.xz * 4.1) * 0.4;
+            shoreFoam = band * smoothstep(0.45, 0.8, laceS * 0.75 + swash * 0.45 - 0.1 * (1.0 - sea)) * (0.45 + 0.5 * sea);
+            float hard = bed.y * (1.0 - smoothstep(0.6, 3.5 + 2.0 * sea, bed.x)) * step(-0.3, bed.x);
+            float burst = smoothstep(0.5, 0.85, valueNoise(P.xz * 0.9 + vec2(uTime * 0.4, uTime * 0.25)) * 0.7 + crest * 0.6);
+            shoreFoam = max(shoreFoam, hard * burst * (0.25 + 0.7 * sea));
+            shoreFoam *= 1.0 - smoothstep(150.0, 600.0, d);
+        }
         roughness = 0.05 + 0.1 * uWaveLook.y;
         metal = 0.0;
         f0s = 0.02;
@@ -1937,6 +2108,16 @@ void main()
                      0.4 * valueNoise(P.xz * vec2(2.1, 1.6) + vec2(-uTime * 0.25, uTime * 0.35));
         float churn = clamp(wake, 0.0, 1.0);
         foam = max(foam, smoothstep(1.1 - 0.75 * churn, 1.3 - 0.75 * churn, lace + 0.1 * churn) * (0.5 + 0.4 * churn) * waveFade);
+        // Wavelets breaking on their own crests once the wind freshens (folding FFT surface).
+        foam = max(foam, det.z * det.w * detailNear * smoothstep(4.0, 9.0, uWaveLook.z * 8.0) * min(cover * 80.0, 0.85));
+        foam = max(foam, shoreFoam);
+        foam = max(foam, smoothstep(0.25, 0.75, rip.w) * smoothstep(0.45, 0.8, lace + 0.3 * rip.w));
+        // Light through the thin tops of the waves (subsurface scatter): a green-blue glow on the
+        // side of a crest facing away from a low sun, as the light passes through the water.
+        float through = pow(clamp(dot(V, -uSunDir) * 0.5 + 0.5, 0.0, 1.0), 4.0) * clamp(crest * 1.4 - 0.2, 0.0, 1.0);
+        float glance = clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.6 + 0.4;
+        emissive += vec3(0.03, 0.16, 0.13) * uSunColor * uSunIntensity * through * glance * waveFade *
+                    smoothstep(-0.02, 0.15, uSunDir.y) * (1.0 - foam) * 0.35;
         albedo = mix(albedo, vec3(0.75, 0.78, 0.78), foam);
         roughness = mix(roughness, 0.7, foam);
         mirror *= 1.0 - foam;

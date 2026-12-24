@@ -903,6 +903,86 @@ void gameChecks()
 
 } // namespace
 
+// Boats B2: waterjets (jet skis, the jet boat).
+void jetChecks()
+{
+    std::printf("Waterjets\n");
+    {
+        // Momentum theory: a 170 kW engine, 68% into the jet, out of a 110 mm nozzle.
+        const JetOut rest = waterjetThrust(0.68f * 170000.0f, 0.0095f, 0.0f);
+        check(rest.thrust > 6500.0f && rest.thrust < 9500.0f, "a 230 hp jet ski's pump at rest pushes 7-9 kN (N)", rest.thrust);
+        check(rest.speed > 25.0f && rest.speed < 35.0f, "out of the nozzle at about 30 m/s", rest.speed);
+        const JetOut fast = waterjetThrust(0.68f * 170000.0f, 0.0095f, 29.0f);
+        check(fast.thrust < rest.thrust * 0.5f, "at 65 mph the jet only just outruns the water coming in: under half the push",
+              fast.thrust / rest.thrust);
+        check(fast.speed > 29.0f, "and the jet is still faster than the boat (m/s)", fast.speed);
+        check(waterjetThrust(0.0f, 0.0095f, 10.0f).thrust == 0.0f, "no power, no push", 0.0);
+    }
+    const int kWW = int(BoatModel::WaveWeasel);
+    // Off-throttle steering: chop the throttle at speed and swing the bars.
+    auto turnAfterChop = [&](bool assist) {
+        BoatDesign& d = const_cast<BoatDesign&>(boatCatalogue()[size_t(kWW)]);
+        const bool was = d.offThrottleSteer;
+        d.offThrottleSteer = assist;
+        Pond p;
+        Boat* b = p.boats.spawn(kWW, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(3.0f, b);
+        p.boats.take(*b);
+        b->controls.throttle = 1.0f;
+        p.run(10.0f, b);
+        b->controls.throttle = 0.0f;
+        p.run(0.8f, b); // off the throttle, coasting: the engine back to idle
+        const float h0 = headingOf(*b);
+        b->controls.steer = 1.0f;
+        p.run(0.5f, b);
+        std::printf("    (assist %d: engine %.2f, steer %.2f, %.1f m/s, assist %.2f)\n", int(assist), b->engine, b->steer, p.boats.speed(*b), b->assist);
+        p.run(1.0f, b);
+        d.offThrottleSteer = was;
+        return std::abs(headingOf(*b) - h0);
+    };
+    {
+        Pond p;
+        Boat* b = p.boats.spawn(kWW, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(3.0f, b);
+        p.boats.take(*b);
+        b->controls.throttle = 1.0f;
+        p.run(10.0f, b);
+        const float h0 = headingOf(*b);
+        b->controls.steer = 1.0f;
+        float worst = 0.0f;
+        for (int q = 0; q < 6; ++q) {
+            p.run(0.25f, b);
+            worst = std::max(worst, std::abs(p.boats.heel(*b)));
+            if (std::getenv("JET_DEBUG"))
+                std::printf("    t %.2f yaw %.2f rad/s heading %.2f heel %.1f speed %.1f thrust %.0f steer %.2f\n", 0.25f * float(q + 1), b->angularVelocity.y,
+                            headingOf(*b) - h0, p.boats.heel(*b), p.boats.speed(*b), b->thrustNow, b->steer);
+        }
+        check(std::abs(headingOf(*b) - h0) > 0.8f, "flat out, bars hard over: she carves round (rad in 1.5 s)", std::abs(headingOf(*b) - h0));
+        check(p.boats.heel(*b) > 2.0f, "the rider has her leaning into it, degrees", p.boats.heel(*b));
+        check(worst < 35.0f, "and she never goes over (worst heel, degrees)", worst);
+    }
+    const float plain = turnAfterChop(false), helped = turnAfterChop(true);
+    check(plain < 0.35f, "throttle shut at speed, bars hard over: a bare jet barely turns (rad in 1.5 s)", plain);
+    check(helped > plain * 1.5f, "off-throttle steering brings the revs up and she turns (rad in 1.5 s)", helped);
+    {
+        Pond p;
+        Boat* b = p.boats.spawn(kWW, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(3.0f, b);
+        p.boats.take(*b);
+        b->controls.throttle = 1.0f;
+        p.run(4.0f, b);
+        check(b->jetSpeed > p.boats.speed(*b), "under way the jet leaves faster than she goes (m/s)", b->jetSpeed);
+        b->controls.throttle = -1.0f;
+        float stopAt = -1.0f;
+        for (int i = 0; i < 60 * 8 && stopAt < 0.0f; ++i) {
+            p.run(kDt, b);
+            if (glm::dot(b->velocity, b->current.rotation * glm::vec3(0, 0, 1)) < 0.5f)
+                stopAt = float(i) * kDt;
+        }
+        check(stopAt > 0.0f && stopAt < 5.0f, "the reverse bucket stops her from speed in a few seconds (s)", stopAt);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 2 && std::string(argv[1]) == "export") {
@@ -946,10 +1026,22 @@ int main(int argc, char** argv)
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
     }
+    if (argc > 1 && std::string(argv[1]) == "jet") {
+        jetChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "wakes") {
         wakeChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
         return g_failures ? 1 : 0;
+    }
+    jetChecks();
+    {
+        // Boats B2: the jet ski's Blender model ships too.
+        const int kWWm = int(BoatModel::WaveWeasel);
+        const BoatMeshes wm = boatMeshes(kWWm);
+        check(wm.hull.indices.size() / 3 > 20000, boatSlug(kWWm) + ".boatpack loads: hull triangles", double(wm.hull.indices.size() / 3));
     }
     const int kBS = int(BoatModel::BigShoulders25);
     const BoatDesign& d = boatCatalogue()[size_t(kBS)];
