@@ -172,6 +172,44 @@ def slack(P, seed=5):
     return out
 
 
+def crumple(P, seed=23):
+    """The smaller, sharper folds of a light jacket, as height in mm: fanned out from the crook of the elbow, stacked above the
+    cuffs, pulled from the armpits over chest and back, and gathered over the band. Drawn like `slack`; the two sides don't match."""
+    rng = np.random.default_rng(seed); out = np.zeros(len(P), np.float32); slv = on_sleeve(P); l, f, o = arm(P); TURN = 2 * np.pi * 55
+    j = lambda w: rng.uniform(-w, w)                                                       # noqa: E731
+
+    def draw(who, A, B, x0, y0, x1, y1, bow, wide, tall, turn=None):
+        t = np.linspace(0, 1, 240); n = unit(np.array([[y0 - y1, x1 - x0]], float))[0]; s = bow * 4 * t * (1 - t) + rng.uniform(1.0, 2.6) * np.sin(t * rng.uniform(5, 11) + rng.uniform(0, 6))
+        line = np.column_stack([x0 + (x1 - x0) * t + n[0] * s, y0 + (y1 - y0) * t + n[1] * s]); mid = (x0 + x1) / 2; a = A[who]
+        if turn: a = mid + (a - mid + turn / 2) % turn - turn / 2
+        r = 4 * wide; near = (a > line[:, 0].min() - r) & (a < line[:, 0].max() + r) & (B[who] > line[:, 1].min() - r) & (B[who] < line[:, 1].max() + r)
+        if not near.any(): return
+        d, i = cKDTree(line).query(np.column_stack([a[near], B[who][near]]), workers=-1); end = np.clip(np.minimum(i, 239 - i) / 95, 0, 1); end = end * end * (3 - 2 * end); w = wide * (0.6 + 0.55 * end)
+        out[who[near]] += (tall * end * (np.exp(-(d / w) ** 1.6) - 0.42 * np.exp(-(d / (2.2 * w)) ** 2))).astype(np.float32)
+    rnd = np.arctan2(f, o) * 55                                                             # round the sleeve in mm: 0 outside, 86 in front, 173 inside
+    for s in (1, -1):
+        who = np.where(slv & (P[:, 0] * s > 0))[0]
+        for i in range(9):                                                                  # from the crook of the elbow, up and down round to the back of it
+            a = -1 if i % 2 else 1; k = i - 4; got = (104 + j(10), 292 + 9 * k + j(5), 104 + a * (92 + j(26)), 292 + 27 * k + j(11))
+            draw(who, rnd, l, *got, j(9), 6.5 + j(1.8), 3.0 + j(0.8), TURN)
+        for i in range(8):                                                                  # pushed up over the cuff, half round, now one side, now the other
+            c = 172 * (i % 2) + j(40); w = 62 + j(20); y = 497 - 14.5 * i + j(4); draw(who, rnd, l, c - w, y + j(8), c + w, y + j(8), 7 * (-1) ** i + j(5), 6.0 + j(1.5), (2.9 + j(0.7)) * (1 - 0.06 * i), TURN)
+        for i in range(5): c = rng.uniform(-150, 150); draw(who, rnd, l, c, 95 + 26 * i + j(10), c + rng.choice([-1, 1]) * (70 + j(20)), 130 + 27 * i + j(12), j(10), 9 + j(2.5), 2.2 + j(0.6), TURN)      # slack on the upper arm
+        for i in range(5): draw(who, rnd, l, 168 + j(10), 30 + 15 * i + j(5), 168 + rng.choice([-1, 1]) * (88 + j(18)), 62 + 24 * i + j(9), j(9), 7 + j(2), 2.6 + j(0.6), TURN)                       # out from the armpit
+        for i in range(4): c = rng.uniform(-170, 170); draw(who, rnd, l, c, 345 + 18 * i + j(8), c + j(60), 410 + 14 * i + j(12), j(9), 8 + j(2), 2.2 + j(0.6), TURN)                                 # long ones down the forearm
+    x, y = P[:, 0], P[:, 1]
+    for face, s in ((face, s) for face in (0, 1) for s in (1, -1)):
+        who = np.where(~slv & ((P[:, 2] < 0) if face else (P[:, 2] >= 0)) & (x * s > -40))[0]
+        for i in range(5): draw(who, x, y, s * (164 + j(7)), 1352 - 27 * i + j(9), s * (84 - 7 * i + j(16)), 1296 - 47 * i + j(16), s * j(12), 8 + j(2), 2.6 + j(0.7))      # pulled from the armpit
+        for i in range(3): draw(who, x, y, s * (134 - 17 * i + j(8)), 1452 - 5 * i + j(6), s * (106 - 26 * i + j(12)), 1368 - 9 * i + j(14), s * j(8), 9 + j(2), 1.7 + j(0.4))    # and from the shoulder
+        for i in range(8):                                                                  # gathered into the band
+            at = 26 + 19.5 * i + j(6)
+            if face or at > 58: draw(who, x, y, s * at, 1000 + j(3), s * (at + j(13)), 1044 + 14 * (i % 3) + j(12), j(5), 5.2 + j(1.3), 3.0 + j(0.8))
+        for i in range(4): draw(who, x, y, s * (158 + j(8)), 1068 + 27 * i + j(8), s * (78 + j(24)), 1050 + 23 * i + j(14), s * (8 + j(6)), 8 + j(2), 2.5 + j(0.6))          # where it sags over it at the sides
+    pocket = (P[:, 0] > 172) * smooth(62 - np.abs(f - 26), 0, 34) * smooth(100 - np.abs(l - 150), 0, 30)                 # a zipped pocket is stiff: it lies flat
+    return out * np.where(slv, 1.55 * (1 - 0.88 * pocket), 1.0)
+
+
 def denim(k, X, info, uvmm, L):
     P, n = k.of(X), len(k.t); Q = P * 0.01; u, v = uvmm.T; ax, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]; FAR = 1e3
     fold = k.of(info["ridge"])                                                          # + where the drape stands proud: that is where denim wears
@@ -211,7 +249,8 @@ def nylon(k, X, info, uvmm, L):
     c = row(n, (0.040, 0.047, 0.030)) * (0.90 + 0.20 * big)[:, None]; c = mix(c, (0.085, 0.090, 0.062), np.where(slv, 0.12, 0.30) * np.clip(k.of(info["ridge"]), 0, 1))
     thread = noise(np.column_stack([u * 1.1, v * 0.10, u * 0]), 1.0, 2, 15) + noise(np.column_stack([u * 0.10, v * 1.1, u * 0]), 1.0, 2, 16) - 1; c *= (1 + 0.16 * thread)[:, None]; rough = 0.70 + 0.08 * big + 0.03 * thread
     pucker = noise(np.column_stack([L.sa * 0.14, L.s * 0.035, L.sa * 0]), 1.0, 2, 14) - 0.5                       # seams draw the cloth up
-    h = 0.05 * thread + 0.03 * fuzz + 0.7 * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
+    worn = crumple(P) * (1 - knit); high, low = np.clip(worn / 2.2, 0, 1), np.clip(-worn / 1.0, 0, 1); c = mix(c, (0.092, 0.098, 0.066), 0.30 * high * (0.6 + 0.8 * fuzz)); c *= (1 - 0.24 * low)[:, None]; rough = rough - 0.08
+    h = 0.75 * worn + 0.05 * thread + 0.03 * fuzz + 0.7 * pucker * groove(L.s, 13) - 0.8 * groove(L.s, 0.9) + 0.35 * groove(L.s - 3.5, 2.5)
     # welt pockets on the fronts, a zipped one on the left sleeve
     a, b = ax - 128, y - 1105; a, b = a * 0.90 + b * 0.43, -a * 0.43 + b * 0.90; welt = np.maximum(np.abs(a) - 9, np.abs(b) - 72) + FAR * ((z < 0) | slv)
     right = FAR * (P[:, 0] < 172); zipd = np.maximum(np.abs(f - 26) - 4.5, np.abs(l - 150) - 62) + right; patch = np.maximum(np.abs(f - 8) - 40, np.abs(l - 150) - 74) + right
@@ -368,6 +407,9 @@ def settle(C, BV, BN):
     for _ in range(10): soft = soft + 0.5 * (avg @ soft - soft)
     V = straight(V + (soft - V) * (0.75 * (1 - edge))[:, None]); V = V + normals(V, F) * (0.9 * creases(C["jeans_cut"]) * (1 - edge))[:, None]; d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
     V = V + BN[i] * ((3.0 - out).clip(0, 12) * (d < 25))[:, None]                                  # never into the leg
+    # the inner thighs are cut full, so the legs meet in a narrow point rather than a round arch
+    y = V[:, 1]; low = np.sort(y[np.abs(V[:, 0]) < 4])[:20].mean(); inner = smooth(-normals(V, F)[:, 0] * np.sign(V[:, 0]), 0.25, 0.85); drop = low - y
+    V[:, 0] -= np.sign(V[:, 0]) * np.minimum(17 * inner * smooth(drop, -14, 24) * (1 - smooth(drop, 50, 230)), 0.72 * np.abs(V[:, 0])); print("crotch at %.0f mm" % low)
     # the waist is sewn to a band, so it runs level and smooth: its edge follows a few slow waves, and the cloth just below goes with it
     r = np.unique(rims(F)); r = r[C["jeans_cut"][r][:, 1] > 850]; mid = V[r].mean(0); t = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2])
     waves = np.column_stack([np.ones(len(t))] + [f(k * t) for k in range(1, 5) for f in (np.sin, np.cos)]); fit = waves @ np.linalg.lstsq(waves, V[r], rcond=None)[0]
@@ -419,7 +461,7 @@ def settle(C, BV, BN):
     for _ in range(60): calm = calm + 0.5 * (avg @ calm - calm) * (1 - edge)[:, None]
     behind = smooth(-X[:, 2], -50, 10); k = np.where(slv, 0.90 * smooth(l, 200, 280) * (1 - smooth(l, 470, 500)), 0.88 * behind * smooth(y, 1000, 1030) * (1 - smooth(y, 1440, 1490)) * (1 - 0.6 * smooth(np.abs(X[:, 0]), 150, 180) * smooth(y, 1230, 1330)))
     k = np.maximum(k, 0.75 * ~slv * (1 - behind) * smooth(y, 1000, 1025) * (1 - smooth(y, 1090, 1160)) * smooth(np.abs(X[:, 0]), 50, 90))      # and the crumple over the band in front
-    V = V + (calm - V) * k[:, None]; hang = slack(X) * (1 - edge) * smooth(np.where(slv, 520 - l, y - 996), 0, 14)
+    V = V + (calm - V) * k[:, None]; hang = (slack(X) + 0.9 * crumple(X)) * (1 - edge) * smooth(np.where(slv, 520 - l, y - 996), 0, 14)
     d, i = cKDTree(T).query(V, k=6); out = ((V - T[i[:, 0]]) * TN[i[:, 0]]).sum(1); V = V + TN[i].mean(1) * ((6.0 - out).clip(0, 12) * np.maximum(behind, y < 1160) * ~slv * (d[:, 0] < 40))[:, None]          # never into the shirt
     V = V + normals(V, C["bomber_f"]) * hang[:, None]; print("jacket folds %.1f to %.1f mm" % (hang.min(), hang.max()))
     C["bomber_v"], C["bomber_w"] = V, W; print("jacket moved out %.1f mm at most" % push.max())
