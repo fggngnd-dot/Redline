@@ -83,7 +83,8 @@ def face_out(M, seats, rays=60000, seed=1, double_reach=.06):
         who = np.unique(lab[t[:, 0]], return_inverse=True)[1].reshape(-1); ks = int(who.max()) + 1; F_, B_ = np.bincount(who, f, ks), np.bincount(who, b, ks)
         # A shell is never turned round, only given a back: turning one changes which side the clipping checks
         # (check_swing.depth) take for its inside. The triangles of a shell seen from behind get a second side of
-        # their own 1 mm behind the first, so the sheet shows from both sides and reads as a thin slab, not a solid.
+        # their own on the same spot, wound the other way: the game draws one side from each side, and the clipping checks
+        # read the pair as a sheet with no thickness, not a 1 mm slab standing out of it.
         turn = np.zeros(len(T), bool)
         seen = (b > 0) & ((B_ >= 3)[who]); both = np.zeros(len(T), bool)
         if seen.any():   # every triangle of the shell within 6 cm of one seen from behind (the rays only sample it)
@@ -94,7 +95,7 @@ def face_out(M, seats, rays=60000, seed=1, double_reach=.06):
             T2 = T.copy(); T2[turn] = T[turn][:, ::-1]; vs = np.unique(T[turn]); N2 = N.copy(); N2[vs] = -N[vs]   # (a shell's corners are its own: only its triangles use them)
             if both.any():
                 own, inv = np.unique(T[both], return_inverse=True); o = len(P)
-                P = np.concatenate([P, P[own] - .001 * N[own]]); N2 = np.concatenate([N2, -N[own]]); C = np.concatenate([C, C[own]]); Mm = np.concatenate([Mm, Mm[own]]); U = np.concatenate([U, U[own]])
+                P = np.concatenate([P, P[own]]); N2 = np.concatenate([N2, -N[own]]); C = np.concatenate([C, C[own]]); Mm = np.concatenate([Mm, Mm[own]]); U = np.concatenate([U, U[own]])
                 T2 = np.concatenate([T2, (inv.reshape(-1, 3) + o)[:, ::-1]])
             M[k].ch[j] = (P, N2, C, Mm, U, T2); did[k] = did.get(k, 0) + int(turn.sum() + both.sum())
     return did
