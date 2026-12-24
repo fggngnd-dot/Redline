@@ -590,6 +590,13 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
         d.physics.finalDrive = e.finalDrive;
         d.physics.frontalArea = e.frontal;
         d.physics.governedSpeed = t.governed / 3.6f;
+        if (d.aerialLadder) {
+            // Its cab sits behind a 0.75 m bumper extension (hose and tool wells): the windscreen's foot is
+            // 0.93 m back from the nose (the wipers' pivots, 5.35 m on a 6.28 m nose), not the old pumper's 0.32.
+            // The crash structure folds the bumper and the cab's nose ahead of it before the cab.
+            d.windshieldBase = 0.93f;
+            d.roofFront = 1.25f;
+        }
         add(d);
     }
 }

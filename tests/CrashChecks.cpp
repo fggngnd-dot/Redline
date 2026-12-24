@@ -132,8 +132,17 @@ float cabinDistortion(const CarCrash& c)
 {
     const CarStructure& st = c.structure();
     float worst = 0.0f;
-    for (uint16_t i : st.core)
-        worst = std::max(worst, glm::length(c.view().pos[i] - st.lattice.nodes[i].rest));
+    uint16_t at = 0;
+    for (uint16_t i : st.core) {
+        const float d = glm::length(c.view().pos[i] - st.lattice.nodes[i].rest);
+        if (d > worst)
+            worst = d, at = i;
+    }
+    if (std::getenv("REDLINE_CORE_DEBUG")) {
+        const glm::vec3 r = st.lattice.nodes[at].rest, p = c.view().pos[at];
+        std::printf("    (worst core node %u: rest %.2f %.2f %.2f, now %.2f %.2f %.2f; nose z %.2f, %zu core nodes)\n", unsigned(at),
+                    double(r.x), double(r.y), double(r.z), double(p.x), double(p.y), double(p.z), double(st.zNose), st.core.size());
+    }
     return worst;
 }
 
