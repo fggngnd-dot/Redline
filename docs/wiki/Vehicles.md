@@ -70,7 +70,7 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
-  menu (**~**, SPAWN, Supercar).
+  menu (**~**, VEHICLES, Supercars).
   Their light copies aren't loaded at start (`game/src/CarPacks.cpp`): the first time one is picked for
   traffic or a kerb, its pack is read on a worker (an everyday car stands in until it's in, so nothing
   hitches), and it's let go a minute after the last car of that model has gone. A dev spawn or a car show
@@ -156,16 +156,22 @@ where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
 
 1. Add its shape and details in `game/src/CarModels.cpp` (or a Blender design in `tools/cars/designs/`
    built with `build_car.py`, committing the outputs so a fresh clone needs no Blender).
-2. Add its handling section to `assets/handling/handling.txt`.
-3. `RedlineDrivingChecks` drives every model on a test track (0-100, top speed, brakes, grip) and
+2. Give it a class: `d.vehicleClass = VehicleClass::...` (`game/src/CarModels.h`: Compact, Sedan, Sports,
+   Muscle, Supercar, Classic, Luxury, OffRoad, Pickup, Van, Emergency, Transit, CityService, Work, Military,
+   SemiTractor, Trailer, Collection, Motorcycle, Quad, Aircraft, Special). The dev menu's VEHICLES tab lists
+   every vehicle under its class, and `RedlineVehicleClassChecks` fails on an entry without one (or with one
+   that disagrees with its flags: a trailer not on Trailers, a police car not on Emergency, and so on).
+   An entry copied from another keeps the other's class, so set it again.
+3. Add its handling section to `assets/handling/handling.txt`.
+4. `RedlineDrivingChecks` drives every model on a test track (0-100, top speed, brakes, grip) and
    `RedlineCrashChecks` crashes every model into a wall: both must pass.
    `tools/cars/check_pack.py` reads every built pack back, and `tools/cars/check_wheels.py` sweeps
    each tyre through full steering lock, full bump and full droop: no tyre may touch its body, and
    its top must tuck under the fender lip. Rear wheels may be bigger than the fronts
    (`CarDesign::rearWheelRadius`/`rearTyreWidth`, staggered like many supercars).
-4. Give it a plain, made-up make and model name (no real brands, no puns), as one generation of a
+5. Give it a plain, made-up make and model name (no real brands, no puns), as one generation of a
    family in [[Vehicle Families|Vehicle-Families]]. See [[Contributing]].
-5. Add a README shot.
+6. Add a README shot.
 
 The standard for cars is as close to real life as possible: real depth and style, see-through grilles
 showing what's behind them, real tread, a full modelled interior.

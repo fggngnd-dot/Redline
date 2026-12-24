@@ -383,6 +383,7 @@ void addSupercars(std::vector<CarDesign>& list)
         d.hasRearSeat = false;
         d.scissorDoors = e.upDoors;
         d.exotic = true;
+        d.vehicleClass = VehicleClass::Supercar;
         // No glass at all: the Aperta (an air curtain where the windscreen would be) and the open Hayate R4.
         d.openCockpit = std::strcmp(e.slug, "serafino-aperta") == 0 || std::strcmp(e.slug, "minato-hayate-r4") == 0;
         d.sound = e.sound;
