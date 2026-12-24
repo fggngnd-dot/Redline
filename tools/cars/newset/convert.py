@@ -253,6 +253,10 @@ EASE_OUT = {"seraph": {"door_front": 0.03}}
 # Names by the slug a car is converted under, where two handed-over cars share one name: vvslov kept both
 # Ronin GTR-6s (12-24) and the first-24 one became the Kensei (its trunk lettering redrawn by reletter.py).
 RENAMED_SLUG = {"kazehara-ronin-gtr-6": "Kazehara Kensei"}
+# Sliding doors stepped further out than the file's track (metres, sideways): the Access Cab's rear doors are about
+# 25 cm thick with their trim, and the quarter panel behind them stands 3 cm prouder than the door skin, so on the
+# file's 12.5 cm step their trim ran through the quarter all the way back (check.py: 404 points); 20 cm clears it (29).
+SLIDE_OUT = {"accesscab": {"door_rear": 0.2}}
 # Second colours modelled as their own skin laid over the paint, under a material name that isn't paint (the
 # Sovrano's cream front is "blue_plastic"): they get the clear coat as a fixed second paint, and stand 1.5 mm
 # proud along their normals, as the files' own render has them (flush, the paint under their edge broke through
@@ -506,6 +510,12 @@ def parts_json(spec, g, groups, key=""):
         p = {"name": name, "parent": m.get("parent", parent), "pivot": pivot, "axis": m["axis"], "driver": driver_of(name, {"moving": moving, "redline": r})}
         if "slide" in m:
             p["slide"] = m["slide"]
+            if m.get("path"):
+                p["path"] = [list(map(float, q)) for q in m["path"]]  # a sliding door's track: out first, then back
+                for stem, out in SLIDE_OUT.get(key, {}).items():
+                    if name.startswith(stem):
+                        side = -1.0 if name.endswith("_R") else 1.0
+                        p["path"] = [[side * out if abs(q[0]) > 1e-6 else q[0], q[1], q[2]] for q in p["path"]]
         else:
             p["degrees"] = m.get("open", 0.0)
         ease = float(m.get("ease_out") or 0.0)
@@ -790,6 +800,9 @@ def write_parts(path, i):
     for p in i["pieces"]:
         if p.get("ease"):
             L.append("ease %s %.5g" % (p["name"], p["ease"]))
+    for p in i["pieces"]:
+        if p.get("path"):
+            L.append("path %s %s" % (p["name"], " ".join(f(q) for q in p["path"])))
     for p in i["pieces"]:
         tab = " ".join(f(t) for t in p.get("table", []))
         L.append("piece %s %s %s %s %s %.5g %.5g %d %.5g%s" % (p["name"], p["parent"] or "-", p["driver"], f(p["pivot"]), f(p["axis"]),

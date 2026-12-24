@@ -187,6 +187,7 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
         return false;
     std::vector<std::string> parents;
     std::map<std::string, float> eases;
+    std::map<std::string, std::vector<glm::vec3>> paths;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
     std::map<std::string, Stretch> stretches;
     std::string line;
@@ -240,6 +241,14 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             float v = 0.0f;
             in >> name >> v;
             eases[name] = v;
+        } else if (key == "path") {
+            // path NAME x y z  x y z ...: a sliding door's track (offsets from shut, the first 0 0 0).
+            std::string name;
+            in >> name;
+            std::vector<glm::vec3>& track = paths[name];
+            float x, y, z;
+            while (in >> x >> y >> z)
+                track.emplace_back(x, y, z);
         } else if (key == "stretch") {
             // stretch NAME CONTROL cx cy cz dx dy dz  c0 s0 c1 s1 ...: a tarp, a heap of load (from its centre).
             std::string name;
@@ -283,6 +292,9 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
+    for (PiecePart& p : out.parts)
+        if (const auto it = paths.find(p.name); it != paths.end() && it->second.size() >= 2)
+            p.path = it->second;
     for (PiecePart& p : out.parts)
         if (const auto it = stretches.find(p.name); it != stretches.end()) {
             int which = 0;

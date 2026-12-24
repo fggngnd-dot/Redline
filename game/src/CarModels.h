@@ -115,6 +115,9 @@ struct PiecePart {
     glm::vec3 stretchDir{0.0f}, stretchCentre{0.0f}; // (the point it stretches from, car frame at rest)
     std::vector<glm::vec2> stretch;
     float ease = 0.0f;            // a door that swings up: how far it first moves out sideways (+x, metres), over the first 18%
+    // A sliding piece's track (car frame offsets from where it sits shut, the first 0): a sliding door steps out
+    // before it runs back along the body. It follows the track by distance; empty = straight along the axis.
+    std::vector<glm::vec3> path;
     // Door, Hood, Trunk and Work pieces with a table: (the control's 0..1, the share of this piece's travel), so a
     // lock rod turns out before its door swings, a ram's stages follow the body they lift.
 };

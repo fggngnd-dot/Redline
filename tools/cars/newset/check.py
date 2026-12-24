@@ -98,7 +98,9 @@ def parts(slug):
             continue
         if w[0] == "piece":
             spec["pieces"][w[1]] = dict(parent=w[2], driver=w[3], pivot=np.array(list(map(float, w[4:7]))),
-                                        axis=np.array(list(map(float, w[7:10]))), degrees=float(w[10]))
+                                        axis=np.array(list(map(float, w[7:10]))), degrees=float(w[10]), slide=float(w[11]))
+        elif w[0] == "path":
+            spec.setdefault("path", {})[w[1]] = np.array(list(map(float, w[2:]))).reshape(-1, 3)
         elif w[0] == "ease":
             spec.setdefault("ease", {})[w[1]] = float(w[2])
         elif w[0] in ("wheel", "seat", "point"):
@@ -117,6 +119,19 @@ def handling(name):
             k, v = [s.strip() for s in line.split("=", 1)]
             out[k] = v
     return out
+
+
+def slide_at(path, axis, slide, s):
+    """Where a sliding piece is, share s of the way: along its track by distance, else straight along its axis."""
+    if path is None or len(path) < 2:
+        return np.asarray(axis) / np.linalg.norm(axis) * slide * s
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    left = s * seg.sum()
+    for i, L in enumerate(seg):
+        if left <= L and L > 1e-6:
+            return path[i] + (path[i + 1] - path[i]) * (left / L)
+        left -= L
+    return path[-1]
 
 
 def rot(axis, deg):
@@ -291,15 +306,20 @@ def main(argv):
             P = np.unique(near[nm]["P"], axis=0)  # (the opening panels carry a back face: the same points twice)
             P = P[:: max(1, len(P) // 40000)]
             # Leave out the hinge line and the shut line (they touch by design).
-            rel = P - pc["pivot"]; ax = pc["axis"] / np.linalg.norm(pc["axis"])
-            off = np.linalg.norm(rel - np.outer(rel @ ax, ax), axis=1)
-            P = P[off > 0.08]
+            slider = pc.get("slide", 0.0) > 0.0
+            if not slider:
+                rel = P - pc["pivot"]; ax = pc["axis"] / np.linalg.norm(pc["axis"])
+                off = np.linalg.norm(rel - np.outer(rel @ ax, ax), axis=1)
+                P = P[off > 0.08]
             near_body = fixed[(fixed[:, 0] > P[:, 0].min() - 0.6) & (fixed[:, 0] < P[:, 0].max() + 0.6) &
                               (fixed[:, 2] > P[:, 2].min() - 0.6) & (fixed[:, 2] < P[:, 2].max() + 0.6)]
             worst = 0
             for k in range(2, 11):
-                R = rot(pc["axis"], pc["degrees"] * k / 10.0)
-                Q = (P - pc["pivot"]) @ R.T + pc["pivot"]
+                if slider:  # along its track by distance, or straight along the axis (OneOffCars.cpp pathAt)
+                    Q = P + slide_at(spec.get("path", {}).get(nm), pc["axis"], pc["slide"], k / 10.0)
+                else:
+                    R = rot(pc["axis"], pc["degrees"] * k / 10.0)
+                    Q = (P - pc["pivot"]) @ R.T + pc["pivot"]
                 # A door that swings up first eases out sideways, over the first 18% of its travel (OneOffCars.cpp).
                 Q[:, 0] += spec.get("ease", {}).get(nm, 0.0) * min(1.0, k / 10.0 / 0.18)
                 worst = max(worst, touches(Q, near_body))
