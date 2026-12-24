@@ -90,6 +90,8 @@ struct VehicleSettings {
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
+    float steerFadeSpeed = 28.0f;  // m/s at which a full key gives half the lock (less lock at speed)
+    float steerFadePower = 1.0f;   // 2 = the lock falls with the square of speed past that (a trike's bars)
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel

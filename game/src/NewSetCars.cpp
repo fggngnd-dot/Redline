@@ -636,8 +636,13 @@ void addSmallVehicles(std::vector<CarDesign>& list)
         if (!applyNewSetCar(d))
             d.hidden = true;
         // A trike's front pair stands at its one wheel: a hair apart, so the physics has two contact points.
-        if (d.frontTrack < 0.1f)
+        if (d.frontTrack < 0.1f) {
             d.frontTrack = 0.04f;
+            // Its one front wheel steers through a motorbike's bars: at highway speed a rider moves them a few
+            // degrees, not to the lock, or the trike tips onto its outside wheel and swaps ends.
+            p.steerFadeSpeed = 12.0f;
+            p.steerFadePower = 2.0f;
+        }
         list.push_back(d);
     }
 }

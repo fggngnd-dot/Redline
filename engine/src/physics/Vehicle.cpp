@@ -1094,7 +1094,7 @@ void Vehicle::drive(const DriverInput& in, float dt)
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
     // about a fifth of a second and centre a little quicker. Less lock at
     // speed, so a tap doesn't spin the car on the motorway.
-    const float speedFactor = 1.0f / (1.0f + std::abs(speed) / 28.0f);
+    const float speedFactor = 1.0f / (1.0f + std::pow(std::abs(speed) / std::max(m_settings.steerFadeSpeed, 1.0f), m_settings.steerFadePower));
     const float target = std::clamp(in.steer, -1.0f, 1.0f) * speedFactor;
     const float rate = (std::abs(target) < std::abs(m_steer) || target * m_steer < 0.0f) ? 7.0f : 4.5f;
     m_steer += std::clamp(target - m_steer, -rate * dt, rate * dt);
