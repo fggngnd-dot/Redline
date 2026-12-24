@@ -177,3 +177,50 @@ stock teak_nesting_tables like=side_table use=rooms category=tables looks=012345
 stock eighties_smoked_table like=coffee_table use=rooms category=tables looks=012345 size=1.100,0.400,1.100 middle=0.000,0.000 kilos=52 made=glass
 stock folding_banquet_table like=dining_table use=rooms category=tables looks=012345 size=1.830,0.735,0.788 middle=0.000,0.014 kilos=15 made=plastic top=0.735
 stock travertine_plinth_table like=coffee_table use=rooms category=tables looks=012345 size=1.301,0.360,0.781 middle=0.000,0.000 kilos=140 made=stone top=0.360
+stock jukebox_aqua like=decor use=rooms category=decor looks=012345 size=0.804,1.441,0.580 middle=0.000,0.000 kilos=140 made=wood
+stock jukebox_amber like=decor use=rooms category=decor looks=012345 size=0.804,1.441,0.580 middle=0.000,0.000 kilos=140 made=wood
+stock tavern_pool_table like=decor use=rooms category=tables looks=012345 size=2.510,0.821,1.412 middle=0.000,0.000 kilos=380 made=wood
+stock pinball_machine_blue like=decor use=rooms category=decor looks=012345 size=0.691,1.750,1.543 middle=0.000,-0.045 kilos=110 made=metal
+stock pinball_machine_red like=decor use=rooms category=decor looks=012345 size=0.691,1.750,1.543 middle=0.000,-0.045 kilos=110 made=metal
+stock arcade_cabinet_purple like=decor use=rooms category=decor looks=012345 size=0.645,1.768,0.955 middle=0.000,-0.059 kilos=130 made=wood
+stock arcade_cabinet_yellow like=decor use=rooms category=decor looks=012345 size=0.645,1.768,0.955 middle=0.000,-0.059 kilos=130 made=wood
+stock gumball_machine_green like=decor use=rooms category=decor looks=012345 size=0.380,1.123,0.380 middle=0.000,0.000 kilos=16 made=metal
+stock gumball_machine_yellow like=decor use=rooms category=decor looks=012345 size=0.380,1.123,0.380 middle=0.000,0.000 kilos=16 made=metal
+stock gumball_machine_red like=decor use=rooms category=decor looks=012345 size=0.380,1.123,0.380 middle=0.000,0.000 kilos=16 made=metal
+stock soda_machine_blue like=decor use=rooms category=decor looks=012345 size=0.802,1.950,0.743 middle=0.000,0.000 kilos=280 made=metal
+stock soda_machine_orange like=decor use=rooms category=decor looks=012345 size=0.802,1.950,0.743 middle=0.000,0.000 kilos=280 made=metal
+stock water_cooler_black like=decor use=rooms category=decor looks=012345 size=0.382,1.371,0.436 middle=0.000,-0.026 kilos=18 made=plastic
+stock water_cooler_white like=decor use=rooms category=decor looks=012345 size=0.382,1.371,0.436 middle=0.000,-0.026 kilos=18 made=plastic
+stock bar_cart like=decor use=rooms category=decor looks=012345 size=0.773,0.910,0.462 middle=0.000,0.000 kilos=14 made=metal
+stock upright_piano_black like=decor use=rooms category=decor looks=012345 size=1.524,1.229,0.600 middle=0.000,0.000 kilos=230 made=wood
+stock upright_piano_mahogany like=decor use=rooms category=decor looks=012345 size=1.524,1.229,0.600 middle=0.000,0.000 kilos=230 made=wood
+stock longcase_clock like=decor use=rooms category=decor looks=012345 size=0.536,2.161,0.300 middle=0.000,0.000 kilos=42 made=wood
+stock telescope_brass like=decor use=rooms category=decor looks=012345 size=0.776,1.432,1.027 middle=0.000,0.000 kilos=9 made=metal
+stock telescope_navy like=decor use=rooms category=decor looks=012345 size=0.776,1.432,1.027 middle=0.000,0.000 kilos=9 made=metal
+stock torchiere_lamp_black like=decor use=rooms category=lighting looks=012345 size=0.579,1.787,0.446 middle=0.131,-0.065 kilos=6 made=metal
+stock tripod_floor_lamp_oak like=decor use=rooms category=lighting looks=012345 size=0.740,1.500,0.643 middle=0.113,-0.060 kilos=5 made=metal
+stock tripod_floor_lamp_black like=decor use=rooms category=lighting looks=012345 size=0.740,1.497,0.643 middle=0.113,-0.060 kilos=5 made=metal
+stock arc_floor_lamp_white like=decor use=rooms category=lighting looks=012345 size=1.650,2.055,0.606 middle=0.034,-0.086 kilos=14 made=metal
+stock aquarium_black like=decor use=rooms category=decor looks=012345 size=1.032,1.293,0.501 middle=0.000,-0.011 kilos=120 made=glass
+stock aquarium_white like=decor use=rooms category=decor looks=012345 size=1.032,1.293,0.501 middle=0.000,-0.011 kilos=120 made=glass
+stock whiskey_barrel_cabinet like=decor use=rooms category=decor looks=012345 size=0.826,0.918,0.825 middle=0.000,0.000 kilos=45 made=wood
+stock guitar_amp_black like=decor use=rooms category=decor looks=012345 size=0.624,0.528,0.322 middle=0.000,-0.031 kilos=18 made=wood
+stock guitar_amp_cream like=decor use=rooms category=decor looks=012345 size=0.624,0.528,0.322 middle=0.000,-0.031 kilos=18 made=wood
+stock monstera_plant like=decor use=rooms category=plants looks=012345 size=1.194,1.301,1.184 middle=0.000,0.000 kilos=12 made=wood
+stock box_fan_cream like=decor use=rooms category=decor looks=012345 size=0.520,0.603,0.391 middle=0.000,-0.090 kilos=4 made=metal
+stock box_fan_teal like=decor use=rooms category=decor looks=012345 size=0.520,0.600,0.391 middle=0.000,-0.090 kilos=4 made=metal
+stock pedal_bin_steel like=decor use=rooms category=decor looks=012345 size=0.312,0.589,0.393 middle=0.000,0.000 kilos=4 made=metal
+stock pedal_bin_cream like=decor use=rooms category=decor looks=012345 size=0.312,0.589,0.393 middle=0.000,0.000 kilos=4 made=metal
+stock pedal_bin_red like=decor use=rooms category=decor looks=012345 size=0.312,0.589,0.393 middle=0.000,0.000 kilos=4 made=metal
+stock exercise_bike_red like=decor use=rooms category=decor looks=012345 size=0.588,1.113,1.166 middle=0.000,0.000 kilos=38 made=metal sit=0.865
+stock exercise_bike_blue like=decor use=rooms category=decor looks=012345 size=0.588,1.113,1.166 middle=0.000,0.000 kilos=38 made=metal sit=0.865
+stock oak_hall_tree like=decor use=rooms category=decor looks=012345 size=0.992,1.995,0.434 middle=0.000,0.010 kilos=30 made=wood
+stock wicker_hamper_natural like=decor use=rooms category=decor looks=012345 size=0.504,0.645,0.418 middle=0.000,0.000 kilos=3 made=wood
+stock wicker_hamper_white like=decor use=rooms category=decor looks=012345 size=0.504,0.645,0.418 middle=0.000,0.000 kilos=3 made=wood
+stock gym_steel_locker like=decor use=rooms category=garage looks=012345 size=0.986,1.944,0.478 middle=0.000,0.009 kilos=62 made=metal
+stock drum_kit_blue like=decor use=rooms category=decor looks=012345 size=1.665,1.232,1.363 middle=0.000,0.000 kilos=35 made=wood sit=0.492
+stock drum_kit_red like=decor use=rooms category=decor looks=012345 size=1.665,1.232,1.363 middle=0.000,0.000 kilos=35 made=wood sit=0.492
+stock drum_kit_walnut like=decor use=rooms category=decor looks=012345 size=1.665,1.232,1.363 middle=0.000,0.000 kilos=35 made=wood sit=0.492
+stock octagon_poker_table like=decor use=rooms category=tables looks=012345 size=1.250,0.771,1.250 middle=0.000,0.000 kilos=70 made=wood
+stock foosball_table like=decor use=rooms category=tables looks=012345 size=1.580,0.934,1.185 middle=0.000,0.000 kilos=75 made=wood
+stock popcorn_cart_red like=decor use=rooms category=decor looks=012345 size=0.814,1.740,0.738 middle=0.000,0.000 kilos=45 made=metal

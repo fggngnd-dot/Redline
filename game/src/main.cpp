@@ -155,6 +155,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/Species.h"
 #include "places/Furniture.h"
+#include "interiors/HandBuilt.h"
 #include "interiors/Business.h"
 #include "interiors/FixtureKit.h"
 #include "interiors/Furnish.h"
@@ -5248,12 +5249,17 @@ int run(int argc, char** argv, bool timeTravel)
                 if (pc.floor != std::max(0, opt.interiorFloor))
                     continue;
                 const glm::vec3 w = pp.frame.P(pc.at.x, pc.at.y, pp.plan.floorY(pc.floor));
-                std::snprintf(where, sizeof where, "    %-12s %-26s at %.1f %.1f %.1f%s%s",
+                const sandbox::interiors::Style st = sandbox::interiors::pieceStyle(pc.shown());
+                std::snprintf(where, sizeof where, "    %-12s %-26s at %.1f %.1f %.1f%s%s%s%s",
                               sandbox::interiors::roomName(pp.plan.rooms[size_t(pc.room)].kind),
                               pc.fixture == sandbox::interiors::Fixture::None ? sandbox::furnitureInfo(pc.model).name
                                                                               : sandbox::interiors::fixtureName(pc.fixture),
                               double(w.x), double(w.y), double(w.z), pc.look != sandbox::FurnitureId::Count ? "  as " : "",
-                              pc.look != sandbox::FurnitureId::Count ? sandbox::furnitureInfo(pc.look).name : "");
+                              pc.look != sandbox::FurnitureId::Count ? sandbox::furnitureInfo(pc.look).name : "",
+                              pc.fixture == sandbox::interiors::Fixture::None && st != sandbox::interiors::Style::Any ? "  (" : "",
+                              pc.fixture == sandbox::interiors::Fixture::None && st != sandbox::interiors::Style::Any
+                                  ? (std::string(sandbox::interiors::styleName(st)) + ")").c_str()
+                                  : "");
                 redline::log::info(where);
             }
             for (const sandbox::interiors::Door& d : pp.plan.doors)

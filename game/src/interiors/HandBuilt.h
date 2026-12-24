@@ -17,6 +17,24 @@
 
 namespace sandbox::interiors {
 
+// The look a place is furnished in, so a room reads as one person's (or one hotel's) choice: the
+// carved and the antique, glamour (velvet, brass, deco), mid-century (teak, walnut, the sixties and
+// seventies), modern, rustic (farmhouse, oak, rush and rattan), industrial (steel, pipe, crates).
+// Any: plain pieces that go with anything (a task chair, a mattress, wire shelving).
+enum class Style : uint8_t { Any, Classic, Glam, MidCentury, Modern, Rustic, Industrial, Count };
+const char* styleName(Style s);
+// Does a piece in style `piece` belong in a room furnished `room`? Exactly, or Any (`near`: a
+// neighbouring style too: classic with glam and rustic, modern with mid-century and industrial).
+bool compatible(Style room, Style piece, bool near = false);
+// A built-in piece's style (the carved coffee table is Classic, the sectional Modern...).
+Style builtInStyle(FurnitureId id);
+// A hand-built piece's, from its name; any piece's (built-in or hand-built) for `look`.
+Style pieceStyle(FurnitureId look);
+// The style a unit is furnished in (a flat's household, a hotel's or an office's fit-out: one for the
+// whole building), from its plan, which unit, and how well kept (money buys a matched set; the
+// broke make do with whatever, so a run-down flat's style is only a leaning).
+Style styleFor(const FloorPlan& plan, int unit, Upkeep upkeep);
+
 // Where a piece is going.
 struct RoomContext {
     RoomKind room = RoomKind::Living;
@@ -26,12 +44,18 @@ struct RoomContext {
     Business trade = Business::CornerStore;
     bool kids = false;       // a child's bedroom
     bool squat = false;      // someone sleeping rough in a derelict building
+    Style style = Style::Any; // what the place is furnished in (Any: no preference)
 };
 
 // The hand-built piece (a stock FurnitureId, one colour of it) to put down instead of `builtIn`,
 // the same for the same seed; FurnitureId::Count to keep the built-in one. A piece much bigger than
 // the built-in one is passed over, so rooms that fit today still fit.
 FurnitureId handBuiltFor(FurnitureId builtIn, const RoomContext& where, uint64_t seed);
+
+// A hand-built piece by name, for pieces no built-in one stands for (the garage set): one of the
+// installed pieces whose name starts with `prefix` ("floor_jack" picks a colour), the same for the
+// same seed; FurnitureId::Count when none is installed.
+FurnitureId handBuiltNamed(const char* prefix, uint64_t seed);
 
 // The height things can stand on a piece's top (a nightstand's, a desk's): the hand-built piece's
 // flat top if it has one, 0 if it has none (a curved chest, a shelf-less vanity); a built-in

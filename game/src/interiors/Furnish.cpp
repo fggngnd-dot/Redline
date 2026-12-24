@@ -309,6 +309,7 @@ public:
         const Condition c = unitCondition(p, room.unit);
         where.upkeep = c.upkeep;
         where.shop = room.kind == RoomKind::ShopFloor;
+        where.style = where.shop ? Style::Any : styleFor(p, room.unit, c.upkeep);
         if (where.shop)
             where.trade = businessFor(p, room.unit);
         using U = buildings::Use;
@@ -333,6 +334,21 @@ public:
             }
         }
         return where;
+    }
+    // One of `options` in the place's style (a neighbouring one, else any), picked by `roll`; built-in
+    // kinds only, before any hand-built piece stands in for it.
+    FurnitureId styled(std::initializer_list<FurnitureId> options, uint32_t roll) const
+    {
+        const Style st = context().style;
+        for (bool near : {false, true}) {
+            std::vector<FurnitureId> keep;
+            for (FurnitureId o : options)
+                if (compatible(st, builtInStyle(o), near))
+                    keep.push_back(o);
+            if (!keep.empty())
+                return keep[roll % keep.size()];
+        }
+        return *(options.begin() + roll % options.size());
     }
     std::vector<Rect> doorZones, tallZones, lowZones;
     std::vector<glm::vec2> doorPoints;
@@ -548,12 +564,10 @@ public:
     // A sofa facing a TV, a coffee table and armchairs, a bookcase, plants.
     void livingRoom()
     {
-        const FurnitureId sofas[] = {FurnitureId::Sofa, FurnitureId::SofaChesterfield, FurnitureId::SofaSectional};
-        FurnitureId sofaId = oldBuilding() ? sofas[rng.next() % 2] : sofas[rng.next() % 3];
-        // Done-up flats buy a matched set: one modern table and chairs, no painted junk-shop finds.
-        const bool smart = room.unit >= 0 && unitCondition(p, room.unit).upkeep >= Upkeep::Smart;
-        if (smart && sofaId == FurnitureId::Sofa)
-            sofaId = oldBuilding() ? FurnitureId::SofaChesterfield : FurnitureId::SofaSectional;
+        // One sofa, table and chairs in the flat's style (interiors/HandBuilt.h styleFor): a matched set,
+        // not three junk-shop finds.
+        const uint32_t sofaRoll = uint32_t(rng.next());
+        FurnitureId sofaId = styled({FurnitureId::Sofa, FurnitureId::SofaChesterfield, FurnitureId::SofaSectional}, sofaRoll);
         Piece sofa = make(sofaId);
         if (sofa.size.x > std::max(width(), depth()) - 1.2f)
             sofa = make(FurnitureId::Sofa);
@@ -570,7 +584,7 @@ public:
         if (sofaSide < 0) {
             // A small front room: armchairs instead.
             for (int s : wallsFor(1.0f, false))
-                if (wall(make(FurnitureId::ArmChair), s, 0.3f))
+                if (wall(make(styled({FurnitureId::ArmChair, FurnitureId::ModernArmChair, FurnitureId::LoungeChair}, 0)), s, 0.3f))
                     break;
             corner(make(FurnitureId::PlantFern));
             return;
@@ -584,9 +598,8 @@ public:
         const float t = sofaSide <= 1 ? sf.at.x : sf.at.y;
         wall(tv, opposite(sofaSide), (t - a0 - 0.7f) / std::max(0.01f, a1 - a0 - 1.4f));
         // Coffee table 45 cm off the sofa, a rug under them.
-        const FurnitureId tables[] = {FurnitureId::CoffeeTable, FurnitureId::ModernCoffeeTable, FurnitureId::IndustrialTable};
         const uint32_t tableRoll = uint32_t(rng.next());
-        Piece ct = make(smart ? FurnitureId::ModernCoffeeTable : tables[tableRoll % 3]);
+        Piece ct = make(styled({FurnitureId::CoffeeTable, FurnitureId::ModernCoffeeTable, FurnitureId::IndustrialTable}, tableRoll));
         const glm::vec2 ctAt = sf.at + f * (sf.size.y * 0.5f + 0.45f + ct.size.y * 0.5f);
         const bool table = at(ct, ctAt, sf.facing);
         Piece rug = make(Fixture::Rug, std::min(sf.size.x + 0.6f, 3.0f), std::min(sf.size.y + 1.6f, 2.4f), 0.012f);
@@ -594,9 +607,8 @@ public:
         // Armchairs at the table's ends, turned to it.
         if (table) {
             const Piece c = out[out.size() - (out.back().fixture == Fixture::Rug ? 2 : 1)];
-            const FurnitureId chairs[] = {FurnitureId::ArmChair, FurnitureId::ModernArmChair, FurnitureId::LoungeChair};
             const uint32_t chairRoll = uint32_t(rng.next());
-            const FurnitureId chairId = smart ? (chairRoll % 2 ? FurnitureId::ModernArmChair : FurnitureId::LoungeChair) : chairs[chairRoll % 3];
+            const FurnitureId chairId = styled({FurnitureId::ArmChair, FurnitureId::ModernArmChair, FurnitureId::LoungeChair}, chairRoll);
             for (float sgn : {1.0f, -1.0f}) {
                 Piece ch = make(chairId);
                 const glm::vec2 pos = c.at + along * sgn * (c.size.x * 0.5f + 0.45f + ch.size.y * 0.5f);
@@ -610,7 +622,7 @@ public:
         wall(st, sofaSide, (t + (sf.size.x * 0.5f + 0.35f) * (sofaSide <= 1 ? 1.0f : 1.0f) - a0) / std::max(0.01f, a1 - a0));
         // A bookcase on another wall, plants in the corners.
         for (int s : wallsFor(1.0f, true, sofaSide))
-            if (s != opposite(sofaSide) && wall(make(rng.chance(0.5f) && !smart ? FurnitureId::Bookshelf : FurnitureId::VintageCabinet), s, rng.range(0.2f, 0.8f)))
+            if (s != opposite(sofaSide) && wall(make(styled({FurnitureId::Bookshelf, FurnitureId::VintageCabinet, FurnitureId::Sideboard}, uint32_t(rng.next()))), s, rng.range(0.2f, 0.8f)))
                 break;
         corner(make(rng.chance(0.5f) ? FurnitureId::PlantCalathea : FurnitureId::PlantFern));
         if (width() * depth() > 22.0f)
@@ -649,9 +661,20 @@ public:
         Piece rug = make(Fixture::Rug, b.size.x + 0.9f, 1.3f, 0.012f);
         at(rug, b.at + f * (b.size.y * 0.5f - 0.2f), b.facing);
         if (hotel) {
-            for (int s : wallsFor(1.0f, false, bedSide)) {
-                if (wall(make(Fixture::TvStand, 1.2f, 0.42f, 0.55f), s, 0.5f))
-                    break;
+            // The TV across from the bed, square to it (else on a side wall).
+            int tvSide = -1;
+            {
+                const int across = opposite(bedSide);
+                const float a0 = across <= 1 ? in.u0 : in.v0, a1 = across <= 1 ? in.u1 : in.v1;
+                const float t = across <= 1 ? b.at.x : b.at.y;
+                if (wall(make(Fixture::TvStand, 1.2f, 0.42f, 0.55f), across, (t - a0 - 0.6f) / std::max(0.01f, a1 - a0 - 1.2f)))
+                    tvSide = across;
+                else
+                    for (int s : wallsFor(1.0f, false, bedSide))
+                        if (wall(make(Fixture::TvStand, 1.2f, 0.42f, 0.55f), s, 0.5f)) {
+                            tvSide = s;
+                            break;
+                        }
             }
             for (int s : wallsFor(1.2f, false, bedSide)) {
                 Piece desk = make(FurnitureId::OfficeDesk);
@@ -676,16 +699,38 @@ public:
                 Piece bench = make(FurnitureId::Ottoman);
                 at(bench, b.at + f * (b.size.y * 0.5f + bench.size.y * 0.5f + 0.08f), b.facing);
             }
-            corner(make(FurnitureId::LoungeChair));
-            if (width() * depth() > 24.0f) {
-                // A big room (a deep building's, a corner's): a sitting corner, a sofa and a low table.
+            // A wardrobe (or the hotel's own closet unit) on a free wall.
+            for (int s : wallsFor(1.0f, true, bedSide)) {
+                if (s == tvSide)
+                    continue;
+                Piece wd = make(FurnitureId::VintageCabinet);
+                if (!compatible(context().style, pieceStyle(wd.shown()), true))
+                    wd = make(Fixture::Wardrobe, 1.2f, 0.6f, 2.0f);
+                if (wall(wd, s, rng.range(0.1f, 0.9f)))
+                    break;
+            }
+            corner(make(styled({FurnitureId::LoungeChair, FurnitureId::ModernArmChair, FurnitureId::ArmChair}, 0)));
+            const float sofaRoll = rng.range(0.3f, 0.7f);
+            bool sofaPlaced = false;
+            if (width() * depth() > 30.0f) {
+                // A big room (a suite, a corner's): a sofa on a side wall, a low table in front of it,
+                // never facing the TV wall from right in front of it.
                 for (int s : wallsFor(2.0f, false, bedSide)) {
-                    if (!wall(make(FurnitureId::Sofa), s, rng.range(0.3f, 0.7f)))
+                    if (s == tvSide)
+                        continue;
+                    if (!wall(make(styled({FurnitureId::Sofa, FurnitureId::SofaSectional, FurnitureId::SofaChesterfield}, 0)), s,
+                              sofaRoll))
                         continue;
                     const Piece so = out.back();
-                    Piece table = make(FurnitureId::CoffeeTable);
+                    Piece table = make(styled({FurnitureId::ModernCoffeeTable, FurnitureId::CoffeeTable, FurnitureId::IndustrialTable}, 0));
                     at(table, so.at + so.front() * (so.size.y * 0.5f + 0.45f + table.size.y * 0.5f), so.facing);
+                    sofaPlaced = true;
                     break;
+                }
+                if (!sofaPlaced) {
+                    // No wall for a sofa: a second armchair and a little table in another corner.
+                    corner(make(styled({FurnitureId::LoungeChair, FurnitureId::ModernArmChair, FurnitureId::ArmChair}, 0)));
+                    corner(make(FurnitureId::SideTable));
                 }
             }
             return;
@@ -1077,8 +1122,86 @@ public:
         corner(make(FurnitureId::ToolCart));
     }
 
+    // A hand-built piece by name (the garage set), else `fallback`.
+    Piece named(const char* prefix, FurnitureId fallback) const
+    {
+        Piece pc = make(fallback);
+        const FurnitureId id = handBuiltNamed(prefix, hashOf(lookSeed, ++made, 0x6A7A));
+        if (id != FurnitureId::Count) {
+            pc.look = id;
+            const glm::vec3 sz = furnitureSize(id);
+            pc.size = {sz.x, sz.z};
+            pc.height = sz.y;
+        }
+        return pc;
+    }
+
+    // A motor workshop: car bays down the floor, each with a job half done (a car's worth of stands,
+    // a jack and a creeper; an engine out on its stand; a wheel change), tool chests and benches
+    // along the walls by the bays, the compressor, shelving, wheels and drums in the corners.
+    bool garage()
+    {
+        const bool longU = width() >= depth();
+        const float L = longU ? width() : depth(), S = longU ? depth() : width();
+        const float bayL = 5.2f, bayW = 2.6f;
+        if (L < bayL + 1.6f || S < bayW + 2.4f)
+            return false;
+        const glm::vec2 c = in.centre(), al = longU ? glm::vec2(1, 0) : glm::vec2(0, 1), ac(al.y, al.x);
+        const int alongFacing = longU ? 2 : 0, acrossFacing = longU ? 0 : 2;
+        // Bays side by side across the long way (3.6 m apart), in one or two rows.
+        const int across = std::max(1, std::min(6, int((L - 1.6f) / 3.8f)));
+        const int rows = S >= 15.0f ? 2 : 1;
+        for (int r = 0; r < rows; ++r)
+            for (int k = 0; k < across; ++k) {
+                const float a = (float(k) + 0.5f) / float(across) - 0.5f;
+                const glm::vec2 bc = c + al * (a * (L - 1.6f)) + ac * (rows == 2 ? (r ? 1.0f : -1.0f) * S * 0.24f : 0.0f);
+                // A bay runs across the room (cars nose in from the aisle).
+                const int job = int(hashOf(p.seed, uint64_t(index), r * 8 + k) % 4);
+                if (job == 3)
+                    continue; // an empty bay, waiting for the next car
+                if (job == 0) {
+                    for (float sa : {-1.0f, 1.0f})
+                        for (float sc : {-1.0f, 1.0f})
+                            at(named("jack_stands", FurnitureId::Toolbox), bc + ac * (sa * 1.35f) + al * (sc * 0.75f), acrossFacing);
+                    at(named("creeper", FurnitureId::Crate), bc + al * (bayW * 0.5f + 0.3f), alongFacing);
+                } else if (job == 1) {
+                    at(named("engine_stand", FurnitureId::ToolCart), bc + al * 0.2f, alongFacing);
+                    at(named("creeper", FurnitureId::Crate), bc - ac * 1.4f, alongFacing);
+                } else {
+                    at(named("wheel_stack", FurnitureId::CardboardBox), bc + al * (bayW * 0.5f + 0.4f), acrossFacing);
+                    for (float sa : {-1.0f, 1.0f})
+                        at(named("jack_stands", FurnitureId::Toolbox), bc + ac * (sa * 1.35f) - al * 0.75f, acrossFacing);
+                }
+                at(named("floor_jack", FurnitureId::ToolCart), bc - ac * (bayL * 0.5f - 0.3f), rows == 2 && r == 0 ? (longU ? 1 : 3) : (longU ? 0 : 2));
+                at(named("work_light", FurnitureId::ToolCart), bc - al * (bayW * 0.5f + 0.35f) + ac * 1.2f, alongFacing);
+            }
+        // The walls: a tool chest and a bench per bay along the long walls, the compressor, shelving.
+        for (int s : {longU ? 0 : 2, longU ? 1 : 3})
+            for (int k = 0; k < across; ++k) {
+                const float pref = (float(k) + 0.5f) / float(across);
+                if (!wall(make(FurnitureId::ToolChest), s, std::max(0.0f, pref - 0.06f)))
+                    wall(make(FurnitureId::IndustrialTable), s, pref);
+            }
+        for (int s : wallsFor(0.8f, true))
+            if (wall(named("air_compressor", FurnitureId::ToolCart), s, 0.9f))
+                break;
+        int shelves = 0;
+        for (int s : wallsFor(1.0f, true))
+            if (wall(make(FurnitureId::SteelShelves), s, 0.5f) && ++shelves >= 2)
+                break;
+        corner(named("wheel_stack", FurnitureId::CardboardBox));
+        corner(named("oil_drum", FurnitureId::Crate));
+        corner(named("oil_drum", FurnitureId::Crate));
+        corner(named("wheel_stack", FurnitureId::CardboardBox));
+        return true;
+    }
+
     void workshop()
     {
+        // Half the workshops on a street are motor shops.
+        // (A big old factory floor is a body shop.)
+        if ((hashOf(p.seed, uint64_t(index), 0x6A7A6E) % 2 == 0 || width() * depth() > 400.0f) && garage())
+            return;
         Piece bench = make(FurnitureId::IndustrialTable);
         if (at(bench, in.centre(), 0)) {
             const Piece b = out.back();
@@ -1108,11 +1231,11 @@ public:
         for (int s : wallsFor(2.0f, false))
             if (s != 0 && wall(make(Fixture::Counter, 2.2f, 0.7f, 1.1f), s, 0.5f, 0.8f))
                 break;
-        Piece sofa = make(FurnitureId::SofaChesterfield);
+        Piece sofa = make(styled({FurnitureId::SofaChesterfield, FurnitureId::SofaSectional}, 0));
         for (int s : wallsFor(sofa.size.x, false))
             if (wall(sofa, s, 0.3f)) {
                 const Piece sf = out.back();
-                at(make(FurnitureId::CoffeeTable), sf.at + sf.front() * (sf.size.y * 0.5f + 0.45f + 0.3f), sf.facing);
+                at(make(styled({FurnitureId::CoffeeTable, FurnitureId::ModernCoffeeTable, FurnitureId::IndustrialTable}, 0)), sf.at + sf.front() * (sf.size.y * 0.5f + 0.45f + 0.3f), sf.facing);
                 break;
             }
         corner(make(FurnitureId::PlantFern));
@@ -1144,6 +1267,141 @@ public:
             if (wall(make(FurnitureId::SteelShelves), s, 0.8f))
                 break;
         corner(make(FurnitureId::Toolbox));
+    }
+
+    // One of these hand-built pieces (only installed ones count), in a free corner or against a
+    // wall; nothing when none is installed. `salt` keeps the picks in one room apart.
+    bool decor(std::initializer_list<const char*> names, int salt, bool againstWall = false)
+    {
+        std::vector<FurnitureId> ids;
+        int k = 0;
+        for (const char* n : names) {
+            const FurnitureId id = handBuiltNamed(n, hashOf(lookSeed, uint64_t(salt), k++));
+            if (id != FurnitureId::Count)
+                ids.push_back(id);
+        }
+        if (ids.empty())
+            return false;
+        const uint64_t h = hashOf(lookSeed, 0xDEC0, salt);
+        const FurnitureId id = ids[size_t(h % ids.size())];
+        Piece pc = make(furnitureLike(id));
+        pc.look = id;
+        const glm::vec3 sz = furnitureSize(id);
+        pc.size = {sz.x, sz.z};
+        pc.height = sz.y;
+        if (againstWall) {
+            for (int s : wallsFor(pc.size.x + 0.2f, pc.height > 1.0f))
+                if (wall(pc, s, 0.1f + 0.8f * float((h >> 8) % 100) / 100.0f))
+                    return true;
+            return false;
+        }
+        return corner(pc);
+    }
+    bool chance(int salt, float p01) const { return float(hashOf(lookSeed, 0xC4A, salt) % 1000u) < p01 * 1000.0f; }
+
+    // The things a room has that no layout rule asks for: a jukebox in a tavern, a longcase clock in a
+    // classic parlour, a water cooler in a break room. Only the hand-built ones (vvslov's packs): with
+    // none installed, the room stays as it was.
+    void extras()
+    {
+        const RoomContext& c = context();
+        if (c.squat || c.upkeep == Upkeep::Derelict)
+            return;
+        using St = Style;
+        switch (room.kind) {
+        case RoomKind::Living: {
+            const Household h = room.unit >= 0 ? householdFor(p, room.unit) : Household{};
+            switch (c.style) {
+            case St::Classic: decor({"longcase_clock", "telescope_brass"}, 1); break;
+            case St::Glam: decor({"torchiere_lamp_black", "bar_cart"}, 1); break;
+            case St::MidCentury: decor({"tripod_floor_lamp_oak", "telescope_navy"}, 1); break;
+            case St::Modern: decor({"arc_floor_lamp_white", "aquarium_white"}, 1); break;
+            case St::Rustic: decor({"whiskey_barrel_cabinet", "monstera_plant"}, 1); break;
+            case St::Industrial: decor({"tripod_floor_lamp_black", "monstera_plant"}, 1); break;
+            default: break;
+            }
+            if (h.gamer && h.wealth > 0.45f)
+                decor({"arcade_cabinet_purple", "arcade_cabinet_yellow", "pinball_machine_blue", "pinball_machine_red"}, 2, true);
+            if (h.musician)
+                decor(c.upkeep >= Upkeep::Kept ? std::initializer_list<const char*>{"upright_piano_black", "upright_piano_mahogany"}
+                                               : std::initializer_list<const char*>{"guitar_amp_black", "guitar_amp_cream"},
+                      3, true);
+            if (h.pet && chance(4, 0.3f))
+                decor({"aquarium_black", "aquarium_white"}, 4, true);
+            break;
+        }
+        case RoomKind::Bedroom: {
+            const Household h = room.unit >= 0 ? householdFor(p, room.unit) : Household{};
+            if (c.kids) {
+                if (h.musician || chance(5, 0.15f))
+                    decor({"drum_kit_blue", "drum_kit_red", "drum_kit_walnut"}, 5);
+                break;
+            }
+            if (c.style == St::Classic || c.style == St::Glam)
+                decor({"mirror_cheval_oval"}, 6);
+            if (h.fit)
+                decor({"exercise_bike_red", "exercise_bike_blue"}, 7);
+            break;
+        }
+        case RoomKind::Kitchen: decor({"pedal_bin_steel", "pedal_bin_cream", "pedal_bin_red"}, 8); break;
+        case RoomKind::Bath: decor({"wicker_hamper_natural", "wicker_hamper_white"}, 9); break;
+        case RoomKind::Hall:
+            if (room.unit >= 0 && (c.style == St::Classic || c.style == St::Rustic))
+                decor({"oak_hall_tree"}, 10, true);
+            break;
+        case RoomKind::Breakroom:
+            decor({"water_cooler_black", "water_cooler_white"}, 11);
+            decor({"soda_machine_blue", "soda_machine_orange"}, 12, true);
+            break;
+        case RoomKind::Workshop:
+        case RoomKind::Warehouse:
+            decor({"gym_steel_locker"}, 13, true);
+            decor({"garage_truck_bench"}, 14, true);
+            break;
+        case RoomKind::ShopFloor:
+            switch (businessFor(p, room.unit)) {
+            case Business::Tavern:
+                decor({"jukebox_aqua", "jukebox_amber"}, 15, true);
+                decor({"pinball_machine_blue", "pinball_machine_red", "arcade_cabinet_purple", "arcade_cabinet_yellow"}, 16, true);
+                break;
+            case Business::Diner:
+                decor({"jukebox_aqua", "jukebox_amber"}, 15, true);
+                decor({"gumball_machine_red", "gumball_machine_green", "gumball_machine_yellow"}, 17);
+                break;
+            case Business::Pizzeria:
+            case Business::Takeout:
+                decor({"soda_machine_blue", "soda_machine_orange"}, 12, true);
+                decor({"arcade_cabinet_purple", "arcade_cabinet_yellow"}, 16);
+                break;
+            case Business::Lounge:
+                decor({"upright_piano_black", "upright_piano_mahogany"}, 3, true);
+                decor({"bar_cart"}, 18);
+                break;
+            case Business::Laundromat:
+                decor({"soda_machine_blue", "soda_machine_orange"}, 12, true);
+                decor({"gumball_machine_red", "gumball_machine_green", "gumball_machine_yellow"}, 17);
+                decor({"pinball_machine_blue", "pinball_machine_red"}, 16);
+                break;
+            case Business::CornerStore:
+            case Business::Liquor:
+                decor({"gumball_machine_red", "gumball_machine_green", "gumball_machine_yellow"}, 17);
+                decor({"soda_machine_blue", "soda_machine_orange"}, 12, true);
+                break;
+            case Business::Barber:
+            case Business::Tattoo:
+                decor({"water_cooler_black", "water_cooler_white"}, 11);
+                break;
+            default:
+                break;
+            }
+            break;
+        case RoomKind::Lobby:
+            if (c.style == St::Classic || p.use == buildings::Use::Hotel)
+                decor({"longcase_clock"}, 1);
+            break;
+        default:
+            break;
+        }
     }
 
     void furnish()
@@ -1203,6 +1461,7 @@ std::vector<Piece> furnishRoom(const FloorPlan& plan, int room, uint64_t seed)
         return {};
     Layout l(plan, room, seed);
     l.furnish();
+    l.extras();
     std::vector<Piece> out;
     for (const Piece& pc : l.out)
         if (!onStairs(plan, pc))

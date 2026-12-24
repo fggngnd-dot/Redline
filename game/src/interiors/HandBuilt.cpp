@@ -93,30 +93,31 @@ const std::vector<Rule>& rules()
         {"dresser_bombe_french", {F::Dresser}, Home, 4, 5},
         {"vanity_bulb_glam", {F::Dresser}, Home, 4, 5},
         {"vanity_deco_moon", {F::Dresser}, Home, 4, 5},
+        {"rack_luggage_strap", {F::Ottoman}, Hotel | Motel, 1, 5},
         {"wardrobe_canvas_zip", {F::VintageCabinet}, Home | Kids, 0, 2},
         {"rail_clothes_pipe", {F::VintageCabinet}, Loft | Home, 1, 3},
         {"chest_blanket_painted", {F::VintageCabinet}, Home, 1, 3},
         {"toychest_shapes", {F::VintageCabinet}, Kids, 0, 5},
-        {"wardrobe_mirror_white", {F::VintageCabinet}, Home, 2, 4},
-        {"wardrobe_oak_sliding", {F::VintageCabinet}, Home, 3, 5},
-        {"armoire_cherry_crown", {F::VintageCabinet}, Home, 3, 5},
+        {"wardrobe_mirror_white", {F::VintageCabinet}, Home | Hotel, 2, 4},
+        {"wardrobe_oak_sliding", {F::VintageCabinet}, Home | Hotel, 3, 5},
+        {"armoire_cherry_crown", {F::VintageCabinet}, Home | Hotel, 3, 5},
         {"desk_hotel_minibar", {F::OfficeDesk}, Hotel | Motel, 0, 5},
         // Sofas.
         {"thrift_store_couch", {F::Sofa, F::SofaChesterfield}, Home | Squat | Tattoo, 0, 2},
         {"rec_room_plaid_couch", {F::Sofa}, Home, 1, 3},
         {"slatted_pine_futon", {F::Sofa}, Home | Loft, 1, 3},
         {"pull_out_sleeper_sofa", {F::Sofa}, Home, 1, 3},
-        {"oak_rail_loveseat", {F::Sofa}, Home, 1, 4},
+        {"oak_rail_loveseat", {F::Sofa}, Hotel | Home, 1, 4},
         {"oak_rail_fabric_sofa", {F::Sofa}, Home | Tattoo, 2, 4},
         {"camelback_scroll_sofa", {F::Sofa, F::SofaChesterfield}, Home, 3, 4},
-        {"saddlebag_leather_sofa", {F::Sofa, F::SofaChesterfield}, Home | Lounge, 3, 5},
-        {"chesterfield_sofa", {F::Sofa, F::SofaChesterfield}, Home | Lounge, 3, 5},
-        {"chrome_cradle_leather_sofa", {F::Sofa, F::SofaChesterfield}, Home | Lobby | Loft, 4, 5},
-        {"low_platform_sofa", {F::Sofa, F::SofaSectional}, Home | Loft, 4, 5},
+        {"saddlebag_leather_sofa", {F::Sofa, F::SofaChesterfield}, Hotel | Home | Lounge, 3, 5},
+        {"chesterfield_sofa", {F::Sofa, F::SofaChesterfield}, Hotel | Home | Lounge, 3, 5},
+        {"chrome_cradle_leather_sofa", {F::Sofa, F::SofaChesterfield}, Hotel | Home | Lobby | Loft, 4, 5},
+        {"low_platform_sofa", {F::Sofa, F::SofaSectional}, Hotel | Home | Loft, 4, 5},
         {"curved_velvet_tuxedo_sofa", {F::Sofa, F::SofaChesterfield}, Home | Lounge, 4, 5},
-        {"scallop_velvet_loveseat", {F::Sofa, F::SofaChesterfield}, Home | Lounge, 4, 5},
+        {"scallop_velvet_loveseat", {F::Sofa, F::SofaChesterfield}, Hotel | Home | Lounge, 4, 5},
         {"fainting_chaise_longue", {F::Sofa}, Home, 4, 5},
-        {"crescent_boucle_sofa", {F::Sofa, F::SofaSectional}, Home | Lounge, 5, 5},
+        {"crescent_boucle_sofa", {F::Sofa, F::SofaSectional}, Hotel | Home | Lounge, 5, 5},
         {"feather_sectional", {F::SofaSectional}, Home, 3, 5},
         {"modular_corduroy_pit", {F::SofaSectional}, Home | Loft, 2, 4},
         // Armchairs.
@@ -163,7 +164,7 @@ const std::vector<Rule>& rules()
         {"stool_velvet_drum", {F::Ottoman}, Home | Boutique, 3, 5},
         // Tables, storage and dining (batches 7 and 8): by the built-in kind each stands in for.
         {"bombe_commode", {F::Dresser}, Home, 4, 5},
-        {"brass_glass_coffee_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 4, 5},
+        {"brass_glass_coffee_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Hotel | Loft, 4, 5},
         {"cherry_china_cabinet", {F::VintageCabinet, F::Sideboard}, Home | Lounge, 3, 5},
         {"library_bookcase_green", {F::Bookshelf}, Home | Boss | Loft, 4, 5},
         {"marble_tray_side_table", {F::SideTable}, Home, 3, 5},
@@ -207,7 +208,7 @@ const std::vector<Rule>& rules()
         {"diamond_wine_rack", {F::VintageCabinet}, Home | Lounge | Tavern, 4, 5},
         {"leaning_ladder_shelf", {F::Bookshelf}, Home | Boss | Loft, 2, 4},
         {"reeded_walnut_sideboard", {F::Sideboard, F::VintageCabinet}, Home, 3, 5},
-        {"steamer_trunk_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 1, 3},
+        {"steamer_trunk_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Hotel | Loft, 1, 3},
         {"chrome_glass_etagere", {F::Bookshelf}, Home | Boss | Loft, 4, 5},
         {"milk_crate_shelf", {F::Bookshelf}, Squat | Home, 0, 1},
         {"parts_bin_rack", {F::SteelShelves}, Workshop, 0, 5},
@@ -217,16 +218,16 @@ const std::vector<Rule>& rules()
         {"cable_spool_table", {F::CoffeeTable, F::IndustrialTable}, Squat | Home | Loft, 0, 2},
         {"deco_waterfall_console", {F::Sideboard, F::VintageCabinet}, Home, 4, 5},
         {"factory_cart_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 2, 4},
-        {"farmhouse_coffee_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 2, 4},
+        {"farmhouse_coffee_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Hotel | Loft, 2, 4},
         {"hairpin_writing_desk", {F::OfficeDesk}, Office | Loft | Hotel, 2, 4},
         {"live_edge_slab_table", {F::DiningTable}, Home, 3, 5},
         {"pallet_coffee_table", {F::CoffeeTable, F::IndustrialTable}, Squat | Home | Loft, 0, 2},
         {"sawhorse_door_desk", {F::OfficeDesk}, Office | Loft | Workshop, 0, 2},
         {"standing_desk_electric", {F::OfficeDesk}, Office | Loft, 3, 5},
         {"teak_nesting_tables", {F::SideTable}, Home, 2, 5},
-        {"eighties_smoked_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 3, 5},
+        {"eighties_smoked_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Hotel | Loft, 3, 5},
         {"folding_banquet_table", {F::DiningTable}, Breakroom | Meeting | Home, 0, 1},
-        {"travertine_plinth_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Loft, 4, 5},
+        {"travertine_plinth_table", {F::CoffeeTable, F::ModernCoffeeTable, F::IndustrialTable}, Home | Hotel | Loft, 4, 5},
     };
     return list;
 }
@@ -313,6 +314,245 @@ const Lookup& lookup()
 
 } // namespace
 
+
+namespace {
+
+// Each hand-built piece's style, by name (unlisted: Any).
+const std::map<std::string, Style>& styleTable()
+{
+    static const std::map<std::string, Style> table = {
+        {"bed_brass_victorian", Style::Classic},
+        {"bed_mahogany_fourposter", Style::Classic},
+        {"dresser_walnut_six", Style::Classic},
+        {"dresser_bombe_french", Style::Classic},
+        {"armoire_cherry_crown", Style::Classic},
+        {"camelback_scroll_sofa", Style::Classic},
+        {"chesterfield_sofa", Style::Classic},
+        {"fainting_chaise_longue", Style::Classic},
+        {"nailhead_wingback_chair", Style::Classic},
+        {"carved_gilt_armchair", Style::Classic},
+        {"bombe_commode", Style::Classic},
+        {"cherry_china_cabinet", Style::Classic},
+        {"library_bookcase_green", Style::Classic},
+        {"campaign_secretary", Style::Classic},
+        {"balloon_back_chair_burgundy", Style::Classic},
+        {"barrister_bookcase", Style::Classic},
+        {"apothecary_chest", Style::Classic},
+        {"steamer_trunk_table", Style::Classic},
+        {"partners_executive_desk", Style::Classic},
+        {"bed_velvet_wing", Style::Glam},
+        {"bed_round_velvet", Style::Glam},
+        {"curved_velvet_tuxedo_sofa", Style::Glam},
+        {"scallop_velvet_loveseat", Style::Glam},
+        {"vanity_bulb_glam", Style::Glam},
+        {"vanity_deco_moon", Style::Glam},
+        {"dresser_lacquer_wave", Style::Glam},
+        {"stool_velvet_drum", Style::Glam},
+        {"brass_glass_coffee_table", Style::Glam},
+        {"marble_tray_side_table", Style::Glam},
+        {"deco_dining_table_walnut", Style::Glam},
+        {"deco_dining_chair_emerald", Style::Glam},
+        {"deco_drinks_cabinet", Style::Glam},
+        {"deco_waterfall_console", Style::Glam},
+        {"chrome_glass_etagere", Style::Glam},
+        {"nightstand_fluted_drum", Style::Glam},
+        {"hooded_egg_chair", Style::Glam},
+        {"buttoned_storage_ottoman", Style::Glam},
+        {"bed_walnut_channel", Style::MidCentury},
+        {"nightstand_walnut_waterfall", Style::MidCentury},
+        {"dresser_tallboy_teak", Style::MidCentury},
+        {"chest_campaign_teak", Style::MidCentury},
+        {"loop_sling_armchair", Style::MidCentury},
+        {"paddle_arm_lounge_chair", Style::MidCentury},
+        {"moulded_shell_chair", Style::MidCentury},
+        {"cane_record_cabinet", Style::MidCentury},
+        {"reeded_walnut_sideboard", Style::MidCentury},
+        {"teak_nesting_tables", Style::MidCentury},
+        {"hairpin_writing_desk", Style::MidCentury},
+        {"eighties_smoked_table", Style::MidCentury},
+        {"crescent_ply_cafe_chair", Style::MidCentury},
+        {"crescent_ply_high_top_chair", Style::MidCentury},
+        {"barrel_swivel_chair", Style::MidCentury},
+        {"saddlebag_leather_sofa", Style::MidCentury},
+        {"modular_corduroy_pit", Style::MidCentury},
+        {"bed_hotel_white", Style::Modern},
+        {"bed_oak_low", Style::Modern},
+        {"bed_canopy_steel", Style::Modern},
+        {"bed_leather_curve", Style::Modern},
+        {"dresser_low_clay", Style::Modern},
+        {"wardrobe_mirror_white", Style::Modern},
+        {"wardrobe_oak_sliding", Style::Modern},
+        {"desk_hotel_minibar", Style::Modern},
+        {"low_platform_sofa", Style::Modern},
+        {"crescent_boucle_sofa", Style::Modern},
+        {"feather_sectional", Style::Modern},
+        {"chrome_cradle_leather_sofa", Style::Modern},
+        {"hotel_lounge_armchair", Style::Modern},
+        {"cantilever_leather_chair", Style::Modern},
+        {"japandi_dining_table_oak", Style::Modern},
+        {"modern_dining_table_four_smoked", Style::Modern},
+        {"modern_dining_table_six_smoked", Style::Modern},
+        {"modern_dining_chair_navy", Style::Modern},
+        {"modern_dining_chair_rust", Style::Modern},
+        {"modern_dining_chair_sand", Style::Modern},
+        {"modern_dining_table_four_oak", Style::Modern},
+        {"modern_dining_table_six_oak", Style::Modern},
+        {"modern_dining_chair_grey", Style::Modern},
+        {"fluted_stone_table_bianco", Style::Modern},
+        {"travertine_plinth_table", Style::Modern},
+        {"standing_desk_electric", Style::Modern},
+        {"office_bench_desk", Style::Modern},
+        {"boardroom_swivel_chair", Style::Modern},
+        {"channel_back_bar_stool", Style::Modern},
+        {"tansu_step_chest", Style::Modern},
+        {"bed_rattan_hoop", Style::Rustic},
+        {"bed_bunk_pine", Style::Rustic},
+        {"nightstand_farmhouse_cream", Style::Rustic},
+        {"chest_blanket_painted", Style::Rustic},
+        {"oak_rail_loveseat", Style::Rustic},
+        {"oak_rail_fabric_sofa", Style::Rustic},
+        {"oak_rail_armchair", Style::Rustic},
+        {"porch_rocking_chair", Style::Rustic},
+        {"fan_back_rattan_armchair", Style::Rustic},
+        {"ladderback_rush_chair", Style::Rustic},
+        {"ladderback_rush_chair_blue", Style::Rustic},
+        {"bentwood_bistro_chair", Style::Rustic},
+        {"bistro_cafe_table", Style::Rustic},
+        {"trestle_dining_table_oak", Style::Rustic},
+        {"farmhouse_coffee_table", Style::Rustic},
+        {"live_edge_slab_table", Style::Rustic},
+        {"barn_door_console", Style::Rustic},
+        {"leaning_ladder_shelf", Style::Rustic},
+        {"spindle_dining_chair_walnut", Style::Rustic},
+        {"saddle_counter_stool_walnut", Style::Rustic},
+        {"slatted_pine_futon", Style::Rustic},
+        {"rec_room_plaid_couch", Style::Rustic},
+        {"worn_leather_recliner", Style::Rustic},
+        {"diamond_wine_rack", Style::Rustic},
+        {"pub_high_top_chair", Style::Rustic},
+        {"bed_iron_single", Style::Industrial},
+        {"nightstand_crate_stack", Style::Industrial},
+        {"nightstand_locker_steel", Style::Industrial},
+        {"rail_clothes_pipe", Style::Industrial},
+        {"pipe_plank_shelf", Style::Industrial},
+        {"red_tool_chest", Style::Industrial},
+        {"wire_shelf_rack", Style::Industrial},
+        {"milk_crate_shelf", Style::Industrial},
+        {"parts_bin_rack", Style::Industrial},
+        {"rivet_garage_shelving", Style::Industrial},
+        {"steel_filing_cabinet", Style::Industrial},
+        {"wire_rack_shelving", Style::Industrial},
+        {"cable_spool_table", Style::Industrial},
+        {"factory_cart_table", Style::Industrial},
+        {"pallet_coffee_table", Style::Industrial},
+        {"sawhorse_door_desk", Style::Industrial},
+        {"oil_drum_tub_chair", Style::Industrial},
+        {"salvaged_coupe_seat", Style::Industrial},
+        {"tractor_seat_stool", Style::Industrial},
+        {"tire_stack_stool", Style::Industrial},
+    };
+    return table;
+}
+
+} // namespace
+
+const char* styleName(Style s)
+{
+    switch (s) {
+    case Style::Classic: return "classic";
+    case Style::Glam: return "glam";
+    case Style::MidCentury: return "mid-century";
+    case Style::Modern: return "modern";
+    case Style::Rustic: return "rustic";
+    case Style::Industrial: return "industrial";
+    default: return "any";
+    }
+}
+
+bool compatible(Style room, Style piece, bool near)
+{
+    if (room == Style::Any || piece == Style::Any || room == piece)
+        return true;
+    if (!near)
+        return false;
+    auto pair = [&](Style a, Style b) { return (room == a && piece == b) || (room == b && piece == a); };
+    return pair(Style::Classic, Style::Glam) || pair(Style::Classic, Style::Rustic) || pair(Style::Modern, Style::MidCentury) ||
+           pair(Style::Modern, Style::Industrial) || pair(Style::Glam, Style::Modern) || pair(Style::MidCentury, Style::Rustic);
+}
+
+Style builtInStyle(FurnitureId id)
+{
+    switch (id) {
+    case F::Sofa:
+    case F::SofaChesterfield:
+    case F::ArmChair:
+    case F::CoffeeTable:
+    case F::Bed:
+    case F::Nightstand:
+    case F::VintageCabinet:
+    case F::Chandelier: return Style::Classic;
+    case F::SofaSectional:
+    case F::ModernArmChair:
+    case F::ModernCoffeeTable:
+    case F::Sideboard:
+    case F::CeilingLamp: return Style::Modern;
+    case F::LoungeChair: return Style::MidCentury;
+    case F::IndustrialTable:
+    case F::PendantLamp: return Style::Industrial;
+    case F::RoundTable: return Style::Rustic;
+    default: return Style::Any;
+    }
+}
+
+Style pieceStyle(FurnitureId look)
+{
+    if (!furnitureAdded(look))
+        return builtInStyle(look);
+    // Its file is furniture/<group>/<piece>.
+    const std::string& file = furnitureInfo(look).file;
+    const std::string name = file.substr(file.find_last_of('/') + 1);
+    const auto& t = styleTable();
+    const auto it = t.find(name);
+    return it == t.end() ? Style::Any : it->second;
+}
+
+Style styleFor(const FloorPlan& plan, int unit, Upkeep upkeep)
+{
+    using U = buildings::Use;
+    const bool building = plan.use == U::Hotel || plan.use == U::Office || plan.use == U::OfficeTower || plan.use == U::Warehouse;
+    const uint64_t h = hashOf(plan.seed, 0x57E1E, building || unit < 0 ? -1 : unit);
+    // Weights: classic, glam, mid-century, modern, rustic, industrial.
+    int w[6] = {18, 6, 22, 24, 20, 10};
+    auto set = [&](std::initializer_list<int> x) { std::copy(x.begin(), x.end(), w); };
+    const bool old = plan.use == U::TwoFlat || plan.use == U::Greystone || plan.use == U::Walkup || plan.use == U::MixedUse;
+    switch (plan.use) {
+    case U::Hotel: set({20, 12, 22, 40, 4, 2}); break;
+    case U::Office:
+    case U::OfficeTower: set({6, 0, 14, 60, 4, 16}); break;
+    case U::Loft:
+    case U::Warehouse: set({2, 4, 22, 24, 10, 38}); break;
+    default:
+        if (old)
+            set({24, 6, 22, 16, 24, 8});
+        break;
+    }
+    if (upkeep >= Upkeep::Luxury) {
+        w[0] += 14; w[1] += 18; w[3] += 10; w[4] /= 2; w[5] /= 2;
+    } else if (upkeep <= Upkeep::Rundown) {
+        w[1] = 0; w[0] /= 2; w[4] += 10; w[5] += 8;
+    }
+    int total = 0;
+    for (int x : w)
+        total += x;
+    int roll = int(h % uint64_t(std::max(1, total)));
+    for (int i = 0; i < 6; ++i) {
+        if (roll < w[i])
+            return Style(i + 1);
+        roll -= w[i];
+    }
+    return Style::Modern;
+}
+
 FurnitureId handBuiltFor(FurnitureId builtIn, const RoomContext& where, uint64_t seed)
 {
     if (furniture::stock().empty() || furnitureAdded(builtIn))
@@ -341,8 +581,35 @@ FurnitureId handBuiltFor(FurnitureId builtIn, const RoomContext& where, uint64_t
     }
     if (fit.empty())
         return FurnitureId::Count;
+    // The place's style first, a neighbouring one next, anything that fits last. (A run-down flat
+    // furnished from the thrift store mixes: there the style is only a leaning, half the time.)
+    if (where.style != Style::Any && !(where.upkeep <= Upkeep::Rundown && hashOf(seed, 0x4B17, 3) % 2 == 0)) {
+        for (bool near : {false, true}) {
+            std::vector<size_t> keep;
+            for (size_t r : fit)
+                if (compatible(where.style, pieceStyle(s[l.byRule[r].first].id), near))
+                    keep.push_back(r);
+            if (!keep.empty()) {
+                fit = std::move(keep);
+                break;
+            }
+        }
+    }
     const Installed& in = l.byRule[fit[size_t(hashOf(seed, 0x4B17, 1) % fit.size())]];
     return s[in.first + size_t(hashOf(seed, 0x4B17, 2) % in.colours)].id;
+}
+
+FurnitureId handBuiltNamed(const char* prefix, uint64_t seed)
+{
+    const auto& s = furniture::stock();
+    std::vector<FurnitureId> found;
+    const std::string want(prefix);
+    for (const furniture::Stock& st : s) {
+        const std::string& file = furnitureInfo(st.id).file;
+        if (file.compare(file.find_last_of('/') + 1, want.size(), want) == 0)
+            found.push_back(st.id);
+    }
+    return found.empty() ? FurnitureId::Count : found[size_t(hashOf(seed, 0x9A7A, 1) % found.size())];
 }
 
 float topOf(FurnitureId model, FurnitureId look)

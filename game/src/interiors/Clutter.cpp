@@ -1085,9 +1085,11 @@ private:
             if (rng.chance(0.15f))
                 scatter(*s, Prop::Phone, Anywhere, 0.5f);
         }
+        bool deskLamp = false;
         for (Surface* s : surfacesIn(ri, {Surface::Desk, Surface::Dresser, Surface::Side, Surface::TvTop})) {
-            if (rng.chance(0.6f))
-                scatter(*s, Prop::DeskLamp, Back, 0.2f);
+            // Every hotel desk has its lamp.
+            if ((s->kind == Surface::Desk && !deskLamp) || rng.chance(0.3f))
+                deskLamp = scatter(*s, Prop::DeskLamp, Back, 0.2f) || deskLamp;
             if (rng.chance(0.35f))
                 scatter(*s, Prop::Laptop, Anywhere, 0.3f);
             if (rng.chance(0.3f))
@@ -1101,6 +1103,8 @@ private:
                 hang(Prop::ArtWide, side, along(side, bed->at), 1.3f);
         }
         hangAny(art(), 1.3f);
+        // A reading lamp standing in the sitting corner.
+        floorAt(Prop::FloorLamp, corner());
         if (rng.chance(0.3f))
             floorAt(Prop::Sneakers, doorPoint(), 2.0f, true);
     }

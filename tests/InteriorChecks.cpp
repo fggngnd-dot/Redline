@@ -1639,10 +1639,11 @@ int main()
                     if (!furniture::placeStock(catalogue, fur[i].model, fur[i].position, sys.furnitureBasis()[i], at))
                         continue;
                     const furniture::Piece& piece = catalogue[size_t(at.piece)];
+                    // The front-most drawer (a step chest's upper drawers sit back behind the lower ones' tops).
                     int k = -1;
-                    for (size_t m = 0; m < piece.moving.size() && k < 0; ++m)
+                    for (size_t m = 0; m < piece.moving.size(); ++m)
                         if (piece.moving[m].node.find("drawer") != std::string::npos && piece.moving[m].action(false) && piece.moving[m].behind < 0 &&
-                            piece.moving[m].parent < 0)
+                            piece.moving[m].parent < 0 && (k < 0 || piece.moving[m].hi.z > piece.moving[size_t(k)].hi.z + 0.01f))
                             k = int(m);
                     if (k < 0)
                         continue;
@@ -1653,7 +1654,8 @@ int main()
                     piece.extent(lo, hi);
                     // Stood half a metre in front of it, looking at the drawer.
                     const glm::vec3 front = at.position + B * glm::vec3((part.lo.x + part.hi.x) * 0.5f, 0.0f, hi.z + 0.5f);
-                    const glm::vec3 target = at.position + B * ((part.lo + part.hi) * 0.5f);
+                    // (At the middle of its front face: a ray to the middle of its box can pass through the drawer over it.)
+                    const glm::vec3 target = at.position + B * glm::vec3((part.lo.x + part.hi.x) * 0.5f, (part.lo.y + part.hi.y) * 0.5f, part.hi.z - 0.005f);
                     interiors::PieceUseInput in;
                     in.feet = front;
                     in.viewPos = front + glm::vec3(0.0f, 1.6f, 0.0f);
@@ -1671,6 +1673,18 @@ int main()
                     run(120, true, {});
                     const float out = (*sys.pieceOpen(i, piece.rest))[size_t(k)];
                     opened += out > 0.95f;
+                    if (std::getenv("HANDBUILT_DEBUG") && out < 0.95f)
+                        for (size_t j = 0; j < fur.size(); ++j) {
+                            furniture::Placed at2;
+                            if (!furniture::placeStock(catalogue, fur[j].model, fur[j].position, sys.furnitureBasis()[j], at2))
+                                continue;
+                            const furniture::Piece& p2 = catalogue[size_t(at2.piece)];
+                            const auto* o = sys.pieceOpen(j, p2.rest);
+                            for (size_t m = 0; o && m < o->size(); ++m)
+                                if ((*o)[m] > 0.5f)
+                                    std::printf("      open instead: %s %s (%.2f m away)\n", p2.id.c_str(), p2.moving[m].node.c_str(),
+                                                glm::length(at2.position - at.position));
+                        }
                     {
                         // Looking at it where it is now, slid out.
                         glm::mat3 r;

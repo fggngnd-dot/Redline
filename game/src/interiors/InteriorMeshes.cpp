@@ -744,7 +744,8 @@ public:
             stairHallFloor(r, in, y0, fl);
             stairHallCeiling(r, in, y1, pl.ceiling);
         } else if (!shaft) {
-            flat(in.u0, in.u1, in.v0, in.v1, y0, true, fl);
+            // (The ground floor drawn 12 mm up: the street paving runs under some buildings at the same height.)
+            flat(in.u0, in.u1, in.v0, in.v1, y0 + (!col && r.floor == 0 ? 0.012f : 0.0f), true, fl);
             if (!col)
                 flat(in.u0, in.u1, in.v0, in.v1, y1, false, ceilingFinish(r, pl));
             else
@@ -872,6 +873,110 @@ public:
             const glm::vec3 p = glm::mix(a, b, float(i) / float(n));
             beam(p - glm::vec3(0.0f, 0.0f, 0.0f), p + glm::vec3(0.001f, 0.001f, 0.0f), 0.025f, 0.92f, rail);
         }
+    }
+
+    // Curtains at a window: a rod over it, a pinch-pleated panel drawn back each side (hotel rooms
+    // always, floor length; homes most often, the same cloth all through a flat; sill length over a
+    // radiator). None in derelict, burnt or empty places, bathrooms, kitchens and halls.
+    void curtains(int index, const Room& r, const Hole& h, int side, float line, float inward, float y0, float y1,
+                  const std::vector<Hole>& holes, float a0, float a1, bool radiator)
+    {
+        const bool hotel = r.kind == RoomKind::HotelRoom;
+        const bool home = r.kind == RoomKind::Bedroom || r.kind == RoomKind::Living || r.kind == RoomKind::Dining;
+        if ((!hotel && !home) || r.unit < 0 || plan.condition.burnt || h.t1 - h.t0 < 0.6f)
+            return;
+        const Condition c = unitCondition(plan, r.unit);
+        if (c.vacant || c.burnt || c.upkeep == Upkeep::Derelict)
+            return;
+        // One cloth per hotel (its fit-out), per flat elsewhere.
+        Random cloth(hashOf(pp.lotSeed, 0xC0A7, hotel ? -1 : r.unit));
+        if (!hotel && cloth.unit() > (c.upkeep >= Upkeep::Worn ? 0.75f : 0.4f))
+            return;
+        static const glm::vec3 cloths[] = {
+            {0.62f, 0.57f, 0.5f},  // oatmeal linen
+            {0.36f, 0.4f, 0.45f},  // slate
+            {0.2f, 0.24f, 0.36f},  // deep blue
+            {0.55f, 0.3f, 0.2f},   // rust
+            {0.82f, 0.79f, 0.72f}, // cream
+            {0.3f, 0.36f, 0.28f},  // moss
+            {0.48f, 0.24f, 0.26f}, // wine
+        };
+        const glm::vec3 colour = cloths[cloth.next() % std::size(cloths)] * (surfaces().cotton >= 0 ? 1.7f : 1.0f);
+        const float rodY = std::min(h.y1 + 0.13f, y1 - 0.04f);
+        const float bottom = radiator ? h.y0 - 0.1f : y0 + 0.015f;
+        const bool alongU = side <= 1;
+        auto plan3 = [&](float t, float d, float y) { return alongU ? P(t, line + inward * d, y) : P(line + inward * d, t, y); };
+        const glm::vec3 nIn = alongU ? fr.dir(0, inward) : fr.dir(inward, 0);
+        const glm::vec3 tdir = alongU ? fr.dir(1, 0) : fr.dir(0, 1);
+        // Clear of the doors in this wall and the face's ends.
+        float lo = a0 + 0.02f, hi = a1 - 0.02f;
+        for (const Hole& o : holes)
+            if (o.door) {
+                if (o.t1 <= h.t0) lo = std::max(lo, o.t1 + 0.1f);
+                if (o.t0 >= h.t1) hi = std::min(hi, o.t0 - 0.1f);
+            }
+        const float r0 = std::max(lo, h.t0 - 0.24f), r1 = std::min(hi, h.t1 + 0.24f);
+        // The rod, its brackets and finials (dark bronze).
+        const Finish rod{-1, {0.16f, 0.13f, 0.1f}, Material::Interior};
+        auto pbox3 = [&](float t0, float t1, float d0, float d1, float yy0, float yy1, const Finish& f) {
+            const float m0 = line + inward * d0, m1 = line + inward * d1;
+            if (alongU) box(t0, t1, std::min(m0, m1), std::max(m0, m1), yy0, yy1, f);
+            else box(std::min(m0, m1), std::max(m0, m1), t0, t1, yy0, yy1, f);
+        };
+        pbox3(r0, r1, 0.1f, 0.12f, rodY - 0.01f, rodY + 0.01f, rod);
+        for (float t : {r0 + 0.06f, r1 - 0.06f})
+            pbox3(t - 0.012f, t + 0.012f, 0.0f, 0.11f, rodY - 0.006f, rodY + 0.006f, rod);
+        pbox3(r0 - 0.03f, r0, 0.095f, 0.125f, rodY - 0.016f, rodY + 0.016f, rod);
+        pbox3(r1, r1 + 0.03f, 0.095f, 0.125f, rodY - 0.016f, rodY + 0.016f, rod);
+        // A panel: pleats 11 cm apart, the cloth hanging in deeper folds towards the hem.
+        const int layer = surfaces().cotton;
+        auto panel = [&](float t0, float t1, float phase) {
+            if (t1 - t0 < 0.15f)
+                return;
+            const int cols = std::max(8, int((t1 - t0) / 0.014f)), rows = 10;
+            const float top = rodY - 0.025f;
+            for (int face = 0; face < 2; ++face) {
+                const uint32_t base = uint32_t(mb.vertexCount());
+                for (int j = 0; j <= rows; ++j) {
+                    const float fy = float(j) / float(rows), y = top + (bottom - top) * fy;
+                    const float amp = 0.022f + 0.016f * fy;
+                    for (int i = 0; i <= cols; ++i) {
+                        const float t = t0 + (t1 - t0) * float(i) / float(cols);
+                        const float k = 6.2832f / 0.11f;
+                        const float a = (t - t0) * k + phase + fy * 0.6f * std::sin((t - t0) * 9.0f);
+                        const float d = 0.09f + amp * std::sin(a);
+                        const float slope = amp * k * std::cos(a);
+                        redline::Vertex v{};
+                        v.position = plan3(t, d - (face ? 0.004f : 0.0f), y);
+                        v.normal = glm::normalize(nIn - tdir * slope) * (face ? -1.0f : 1.0f);
+                        v.color = colour * (face ? 0.85f : 1.0f);
+                        v.material = float(uint32_t(Material::Interior));
+                        v.uv = glm::vec2(t * 1.6f, y * 1.6f);
+                        v.layer = float(layer);
+                        mb.vertex(v);
+                    }
+                }
+                const uint32_t w = uint32_t(cols + 1);
+                for (int j = 0; j < rows; ++j)
+                    for (int i = 0; i < cols; ++i) {
+                        const uint32_t q = base + uint32_t(j) * w + uint32_t(i);
+                        // Wound to face into the room (face 0) or the window (face 1).
+                        const glm::vec3 A = mb.data().vertices[q].position, B = mb.data().vertices[q + 1].position,
+                                        C = mb.data().vertices[q + w].position;
+                        const bool ccw = glm::dot(glm::cross(B - A, C - A), face ? -nIn : nIn) > 0.0f;
+                        if (ccw) {
+                            mb.addTriangle(q, q + 1, q + w + 1);
+                            mb.addTriangle(q, q + w + 1, q + w);
+                        } else {
+                            mb.addTriangle(q, q + w + 1, q + 1);
+                            mb.addTriangle(q, q + w, q + w + 1);
+                        }
+                    }
+            }
+        };
+        panel(r0 + 0.02f, std::min(h.t0 + 0.16f, (h.t0 + h.t1) * 0.5f), 0.0f);
+        panel(std::max(h.t1 - 0.16f, (h.t0 + h.t1) * 0.5f), r1 - 0.02f, 1.3f);
+        (void)index;
     }
 
     // One wall face of a room, with its door and window openings.
@@ -1018,8 +1123,11 @@ public:
             const float lo = std::min(d0, d1), hi = std::max(d0, d1);
             if (alongU) box(h.t0 - 0.05f, h.t1 + 0.05f, lo, hi, h.y0 - 0.03f, h.y0, pl.trim);
             else box(lo, hi, h.t0 - 0.05f, h.t1 + 0.05f, h.y0 - 0.03f, h.y0, pl.trim);
-            if (oldFlat && h.y0 - y0 > 0.7f && r.kind != RoomKind::Bath && r.kind != RoomKind::Kitchen && r.kind != RoomKind::StairHall &&
-                h.t1 - h.t0 > 0.8f) {
+            const bool radiator = oldFlat && h.y0 - y0 > 0.7f && r.kind != RoomKind::Bath && r.kind != RoomKind::Kitchen &&
+                                  r.kind != RoomKind::StairHall && h.t1 - h.t0 > 0.8f;
+            if (!h.court)
+                curtains(index, r, h, side, line, inward, y0, y1, holes, a0, a1, radiator);
+            if (radiator) {
                 // A cast-iron radiator under the window.
                 const Finish iron{-1, plan.condition.burnt ? glm::vec3(0.16f, 0.14f, 0.12f) : glm::vec3(0.62f, 0.61f, 0.57f), Material::Interior};
                 const float rw = std::min(1.0f, h.t1 - h.t0 - 0.1f), c = (h.t0 + h.t1) * 0.5f;
