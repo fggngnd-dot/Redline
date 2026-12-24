@@ -17,6 +17,7 @@
 #include "StreetProps.h"
 #include "World.h"
 #include "services/RadioEditor.h"
+#include "services/ServiceView.h"
 #include "services/RadioScript.h"
 #include "damage/Wounds.h"
 
@@ -746,6 +747,44 @@ int main()
         sim.services().backupAfter = keepBackup;
         sim.services().standDown();
         run(sim, 20.0f);
+    }
+
+    std::printf("A cruiser someone else drives flashes its own bar:\n");
+    {
+        int model = -1;
+        for (size_t i = 0; i < carCatalogue().size() && model < 0; ++i)
+            if (carCatalogue()[i].livery == Livery::Police && !carCatalogue()[i].hidden && sim.carModels()[i].hasLightBar)
+                model = int(i);
+        check(model >= 0, "a police car with a light bar in the catalogue", model);
+        const glm::vec3 me = sim.player().feet();
+        Car* cruiser = model >= 0 ? sim.cars().spawn(model, 0, me + glm::vec3(6.0f, 0.5f, 0.0f), 0.0f) : nullptr;
+        auto shows = [&](bool& on) {
+            for (const BarredVehicle& b : barredVehicles(sim))
+                if (b.car == cruiser) {
+                    on = b.on;
+                    return true;
+                }
+            return false;
+        };
+        bool on = false;
+        check(cruiser && !shows(on), "parked with its lights off, no bar flashes", 0);
+        if (cruiser) {
+            cruiser->controls.command(vehicles::Command::SirenLightsOnly);
+            const bool lit = shows(on) && on;
+            check(lit, "lights on: its own bar flashes", lit);
+            cruiser->controls.command(vehicles::Command::SirenLightsOnly);
+            check(!cruiser->controls.emergencyLights() && !shows(on), "and off again", 0);
+            sim.cars().remove(cruiser);
+        }
+        uint32_t beats = 0, units = 0;
+        std::vector<uint32_t> seen;
+        for (const BarredVehicle& b : barredVehicles(sim))
+            if (b.agent) {
+                ++units;
+                if (std::find(seen.begin(), seen.end(), b.beat) == seen.end())
+                    seen.push_back(b.beat), ++beats;
+            }
+        check(beats == units, "every unit out flashes on its own beat", units);
     }
 
     std::printf("A suspect who gets away:\n");
