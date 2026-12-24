@@ -205,6 +205,7 @@ struct Crew {
     std::vector<glm::vec2> coneSpots; // where they go
     int conesOut = 0;                 // how many of coneSpots are standing
     float patch = 0.0f;
+    float sinceFilled = 0.0f; // seconds since the hole was filled (a stalled pick-up gives up)
     glm::vec2 flagSpot{0.0f}, flagFace{0.0f};
 
     // Animal control: the dog's owner (the dog is drawn with them), whether it's in the van.

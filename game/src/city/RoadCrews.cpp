@@ -353,7 +353,23 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     c.phaseTime += dt;
     const size_t onJob = tendCrew(c, people, flat(a->position));
     c.lostCrew = onJob ? 0.0f : c.lostCrew + dt;
-    if (c.lostCrew > 45.0f || c.people.empty()) {
+    c.sinceFilled = c.patch >= 1.0f ? c.sinceFilled + dt : 0.0f;
+    // Picking six cones up takes a minute or so. Three minutes after the patch with cones still
+    // out, the job's stuck (a worker caught in a fight or a fire nearby, never calm long enough
+    // to finish): they throw the rest in the truck and go.
+    const bool stalled = c.sinceFilled > 180.0f && c.conesOut > 0;
+    if (stalled) {
+        std::printf("[city] %s %u stalled packing up (%d cones out), leaving:", crewName(c.kind), c.id, c.conesOut);
+        for (size_t i = 0; i < c.people.size(); ++i)
+            if (const Pedestrian* p = people.find(c.people[i]))
+                std::printf(" [stage %d, state %d, scare %.0f s, hidden %d, %.0f m]", c.jobs[i].stage, int(p->state), p->sinceScare, int(p->hidden),
+                            glm::length(flat(p->position) - flat(a->position)));
+        std::printf("\n");
+        for (uint32_t id : c.people)
+            if (const Pedestrian* p = people.find(id); p && p->hidden)
+                people.remove(id); // already in the cab: they ride off with it
+    }
+    if (c.lostCrew > 45.0f || c.people.empty() || stalled) {
         // Nobody left to finish: the hole waits for another crew (the cones stay till then... no: they're collected).
         c.conesOut = 0;
         m_potholesClaimed.erase(c.potholeKey);
