@@ -345,10 +345,15 @@ private:
     std::array<TyreState, 4> m_tyres{};
     std::array<float, 4> m_fullRadius{};    // the tyre's radius when inflated
     std::array<float, 4> m_tripCooldown{};
+    std::array<glm::vec3, 4> m_edges{};
+    std::array<float, 4> m_squash{}; // how far each sidewall gives over a step's corner (the wheel tester) // the step corner each tyre met head on this step (the wheel tester; 0 = none)
     std::vector<TyreEvent> m_tyreEvents;
     bool m_bulletproof = false;
     float m_lastDt = 1.0f / 60.0f;
+    std::vector<Scrape> m_scrapes; // (scratch for applyScrapes)
     float rimRadius() const;
+    // Before each step: the floor's push back off the ledges it slid over (PhysicsWorld::setSoftUnderside).
+    void applyScrapes();
     void burst(int wheel);
     // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
     void updateTyres(float dt);
