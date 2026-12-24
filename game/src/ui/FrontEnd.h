@@ -78,6 +78,16 @@ public:
     bool usingPad() const { return m_in.usingPad; } // the gamepad was the last thing touched
     // The game's clock stands still (pause menu, settings from it).
     bool pausesGame() const;
+    // 0..1: how blurred the world behind the in-game menus is (Renderer ScreenEffects::backdrop):
+    // in over 0.25 s on pausing, out over 0.5 s on resuming.
+    float backdrop() const { return m_backdrop; }
+    // The pause menu's MAP: true once, the frame the player picked it (the game opens its map).
+    bool takeOpenMap()
+    {
+        const bool v = m_openMap;
+        m_openMap = false;
+        return v;
+    }
     // A full-screen game overlay (the map) is up: Esc and clicks are its own,
     // not the pause menu's.
     void setGameOverlay(bool open) { m_gameOverlay = open; }
@@ -99,9 +109,16 @@ public:
     DevMenu& dev() { return m_dev; }
     // Where the player is (for the pause screen), set by the game.
     void setLocation(const std::string& place) { m_location = place; }
+    // The mission in progress, for the pause screen's top-right card (empty title: none).
+    // `restart` (may be empty) backs its RESTART MISSION button.
+    struct PauseMission {
+        std::string heading, title, objective;
+        std::function<void()> restart;
+    };
+    void setPauseMission(PauseMission m) { m_mission = std::move(m); }
     // A short message in the corner (e.g. "Settings saved").
     void toast(const std::string& text) { m_toast = text; m_toastTime = 2.5f; }
-    // Screenshots and tests: show one screen and hold it (`menu`: intro, title, main, settings, pause, credits, dev).
+    // Screenshots and tests: show one screen and hold it (`menu`: intro, title, main, settings, pause, pausegame, credits, dev).
     void debugShow(const std::string& menu, int settingsTab, int row, float introTime);
 
     // UI scale for the current window size (1 at 1080p, times the UI scale setting).
@@ -178,9 +195,16 @@ private:
 
     std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries, m_saveEntries;
     size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1, m_saveSel = 0;
+    // The pause sidebar's GAME row opens a second list in its place (save, load, quit).
+    std::vector<Entry> m_pauseGameEntries;
+    size_t m_pauseGameSel = 0;
+    bool m_pauseGame = false;
+    PauseMission m_mission;
     GameHooks m_hooks;
     bool m_saving = false;          // the saves screen: saving (or loading)
     Screen m_savesReturn = Screen::Pause;
+    float m_backdrop = 0.0f;
+    bool m_openMap = false;
     bool m_jobsList = false; // the saves screen is showing the phone's jobs
     float m_selAnim = 0.0f; // the highlight bar sliding to the selection
     std::string m_confirmQuestion, m_confirmDetail;
