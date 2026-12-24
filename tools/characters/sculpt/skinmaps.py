@@ -168,8 +168,8 @@ def paint(P, R, N, pit, chart):
     rough -= 0.22 * m["pink"]
     off = H * [1, 1, 1]; off[:, 0] = np.abs(off[:, 0]); off = np.linalg.norm(off - EYE, axis=1)               # the lids' wet edge against the eye: pink, and shaded by the lashes
     e = H * [1, 1, 1]; e[:, 0] = np.abs(e[:, 0]); e = e - EYE; az = np.degrees(np.arctan2(e[:, 0], e[:, 2])); el = np.degrees(np.arctan2(e[:, 1], np.hypot(e[:, 0], e[:, 2])))
-    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.200, 0.088, 0.066), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
-    down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.215, 0.092, 0.070), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
+    rim = np.exp(-((el - np.interp(az, *np.transpose(LOWER)) + 2.0) / 5.5) ** 2) * smooth(az, 5, 30) * (1 - smooth(az, 88, 102)) * (1 - smooth(off, 16.0, 18.0)) * head; paint.rim = rim; c = mix(c, (0.205, 0.124, 0.100), 0.84 * rim)      # the outer half of the lower lid's rim, which faces the sky
+    down = 1 - smooth(H[:, 1], -4.0, 0.0); edge = (1 - smooth(off, 13.0 + 0.3 * down, 14.6 + 0.5 * down)) * (H[:, 2] > 66) * head * (1 - m["pink"]); c = mix(c, (0.220, 0.130, 0.106), 0.85 * edge); hgt = hgt * (1 - 0.8 * edge); rough = rough * (1 - edge) + 0.42 * edge
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
     c = mix(c, (0.013, 0.008, 0.006), (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
@@ -221,6 +221,7 @@ def main():
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn)
         if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
         fall = np.clip(k.of(cast), 0, 1) * (1 - paint.cover) if name in ("face", "scalp") else np.zeros(len(P)); col = col * (1 - fall[:, None] * [0.47, 0.48, 0.485])
+        if name == "face": col = col * (1 - 0.62 * (smooth(dim, 0.12, 0.62) * smooth(P[:, 2], 30, 50) * smooth(P[:, 0], 6, 28))[:, None])                 # in the notch over his left temple no sun gets in: without this, skin glares through the gap (all along the front it drew a straight line)
         img = k.image(col)
         shade = k.of(ao) * (1 - 0.35 * fall) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1)) * (1 - 0.65 * paint.cover)
         shade = shade * (1 - 0.55 * paint.rim) * (1 - 0.80 * paint.sill)                                                 # that rim is a ledge under the lashes: less sun reaches it
@@ -239,7 +240,7 @@ def main():
             ledge = ledge * smooth(el - np.interp(az, *np.transpose(LOWER)), -13, -7) * (1 - smooth(el - np.interp(az, *np.transpose(UPPER)), 6, 11))
             nose = 1 - smooth(az, -50, -38); ledge = ledge * (1 - nose * smooth(far, 14.6, 16.4)) * (1 - paint.pink)      # at the inner corner the cheek comes that near the eye too: only the rim itself there
             print("lid rims: %.2f %% of the face" % (100 * ledge.mean()))
-            shade = shade * (1 - ledge) + 0.25 * ledge; shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
+            shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)
