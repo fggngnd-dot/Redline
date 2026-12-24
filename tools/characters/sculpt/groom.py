@@ -38,7 +38,7 @@ def masks(P):
     at = np.arange(-112.0, 114.0, 0.25); edge = np.column_stack([at, between(at, HAIRLINE)]); edge = np.vstack([edge[:-1] + k * np.diff(edge, axis=0) for k in np.linspace(0, 1, 24)])
     wave = low - between(z, HAIRLINE); far = cKDTree(edge).query(np.column_stack([z, y - wave]))[0] * np.sign(y - low)                   # mm in from the hairline, whichever way it runs
     side = smooth(z, -52, -24) * (1 - smooth(z, 66, 76)); scalp = smooth(far, -5 + side, 17 + 3 * side) * on_head; burn = smooth(z, -8, 8) * side * (1 - smooth(y, 8, 58)); roots = scalp ** (1 + 1.9 * side * (1 - 0.8 * smooth(y, 30, 62))) * (1 - 0.70 * burn)       # the temples thin out to single hairs
-    corner = smooth(z, 2, 26) * smooth(y, 18, 38) * on_head; roots = np.maximum(roots, corner * 0.55 * smooth(scalp, 0.05, 0.50)); fan = np.exp(-((y - 68) / 25) ** 2) * smooth(z, -85, -50) * (1 - smooth(z, 58, 72)) * (x > 30); roots = roots * (1 + 1.3 * fan * smooth(scalp, 0.2, 0.6))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
+    corner = smooth(z, 2, 26) * smooth(y, 18, 38) * on_head; roots = np.maximum(roots, corner * 0.85 * smooth(scalp, 0.05, 0.50)); fan = np.exp(-((y - 68) / 25) ** 2) * smooth(z, -85, -50) * (1 - smooth(z, 58, 72)) * (x > 30); roots = roots * (1 + 1.3 * fan * smooth(scalp, 0.2, 0.6)) * (1 + 0.6 * smooth(z, 40, 58) * smooth(y, 55, 66) * smooth(scalp, 0.2, 0.6))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
     up = between(x, [(0, -57.4), (5, -56.4), (12, -58.8), (19.5, -62.3), (25.5, -65.3)])
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
     lips = smooth(np.minimum(up - y, y - lo), -1.8, 2.4) * (1 - 0.95 * smooth(x, 16, 25)) * (x < 26) * (z > 78)
@@ -128,19 +128,19 @@ def scalp_hair(g, n, rng, points=12):
     pts = pts + pull * (pts[lead_of] + 0.35 * (R - R[lead_of])[:, None, :] - pts)
     # and the small locks gather into big ones, a finger wide, each lying a little higher or lower than the next
     b = max(4, n // 330); boss = rng.choice(n, b, replace=False); of = cKDTree(R[boss] * [1, 1, 0.55]).query(R * [1, 1, 0.55] + rng.normal(0, 1.6, (n, 3)))[1]; lead = boss[of]
-    big = (inner * smooth(length, 18, 36) * (1 - 0.7 * fan) * smooth(np.linalg.norm(R - CROWN, axis=1), 34, 64) * (1 - 0.85 * temple * (1 - smooth(y, 70, 92))))[:, None, None] * smooth(t, 0.25, 1.0)
+    big = (inner * smooth(length, 18, 36) * (1 - 0.7 * fan) * smooth(np.linalg.norm(R - CROWN, axis=1), 34, 64) * (1 - 0.85 * temple * (1 - smooth(y, 70, 92))) * (1 - 0.65 * smooth(z, 46, 70) * (1 - smooth(edge, 0.8, 1.0))) * (1 - 0.5 * part))[:, None, None] * smooth(t, 0.25, 1.0)      # not where the front starts, or they part over bare skin
     pts = pts + 0.60 * big * (pts[lead] + 0.55 * (R - R[lead])[:, None, :] - pts) + big * (N * (2.6 * rng.random(b)[of] - 0.7)[:, None])[:, None, :] * np.sin(np.pi * np.clip(t, 0, 0.92))
     scalp_hair.tone = (1 + 0.19 * rng.normal(size=b).clip(-1.6, 1.6)[of] * inner + 0.09 * rng.normal(size=k).clip(-1.6, 1.6)[who])[:, None]          # one lock is a shade lighter than the next
     return trim(pts, rng), 0.040
 
 
-CUTLINE = [(-90, 52), (-60, 60), (-34, 66), (-10, 67), (8, 63), (24, 56), (40, 47), (54, 42), (90, 38)]      # how low the front may hang (mm over the eyes), by the angle round the head
+CUTLINE = [(-90, 52), (-60, 60), (-34, 66), (-10, 67), (8, 65), (24, 62), (40, 57), (54, 50), (90, 38)]      # how low the front may hang (mm over the eyes), by the angle round the head
 
 
 def trim(pts, rng):
     """The barber's last pass: hair that hangs over the forehead is cut to one line, feathered, so it has no wedges in it."""
     n, m = pts.shape[:2]; tip = pts[:, -1]; root = pts[:, 0]
-    line = between(np.degrees(np.arctan2(tip[:, 0], tip[:, 2])), CUTLINE) + rng.normal(0, 5.5, n) - 12 * rng.random(n) ** 3
+    line = between(np.degrees(np.arctan2(tip[:, 0], tip[:, 2])), CUTLINE) + rng.normal(0, 6.5, n) - 14 * rng.random(n) ** 3
     line = np.where((tip[:, 2] > 12) & (root[:, 1] > line + 6), line, -1e3)
     under = pts[..., 1] < line[:, None]; i = np.where(under.any(1), under.argmax(1), m - 1); r = np.arange(n); j = np.maximum(i - 1, 0)
     ya, yb = pts[r, j, 1], pts[r, i, 1]; end = np.where(under.any(1), j + np.clip((ya - line) / np.maximum(ya - yb, 1e-6), 0, 1), m - 1)

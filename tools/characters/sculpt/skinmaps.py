@@ -207,12 +207,17 @@ def main():
     else: ao = occlusion(V, T, Nv); np.save(aofile, ao); print("occlusion %.0f s" % (time.time() - t0))
     H = np.load(a[0]); hairs, _ = groom.grow(H["rest"], H["head_v"], H["head_f"], scalp=30000)
     lift = lambda q: q + [0, EYES, 0]                                                                  # noqa: E731
+    # skin under the edge of the hair is in its shade: how many hairs pass close over each spot
+    over = lift(hairs["scalp"][0][..., :3]).reshape(-1, 3); near = V[:, 1] > EYES - 80; under = np.zeros(len(V))
+    under[near] = 1 - np.exp(-cKDTree(over).query_ball_point(V[near], 5.0, return_length=True, workers=-1) / 26.0); print("hair shade %.0f s, mean %.2f" % (time.time() - t0, under[near].mean()))
     os.makedirs(a[3], exist_ok=True)
     for ci, name in enumerate(CHARTS):
         if name not in os.environ.get("CHARTS", name).split(","): continue                          # CHARTS=face,scalp paints only those
         m = C == ci; k = Chart(V, T[m], UV[m], Nv, size); P = k.P
         hn, dr, pit = high.at(P, k.N)
-        col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn); img = k.image(col)
+        col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn)
+        if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
+        img = k.image(col)
         shade = k.of(ao) * (1 - 0.65 * np.clip(pit / 0.9, 0, 1)) * (1 - 0.65 * paint.cover)
         shade = shade * (1 - 0.55 * paint.rim) * (1 - 0.80 * paint.sill)                                                 # that rim is a ledge under the lashes: less sun reaches it
         if name == "face":                                                                     # shut lips and the mouth behind them: no light
