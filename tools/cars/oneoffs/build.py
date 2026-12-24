@@ -54,11 +54,12 @@ def look_at(S, M, W, path, views=("front", "rear", "side"), res=(900, 520), samp
 def make(i, make_spec, paint, out, samples=32, blend=True):
     """One car, all the way: detailed pieces with baked shadows, distance models, packs, measurements, .blend."""
     import pack
-    t0 = time.time(); fresh(); S = make_spec(); S["paint"] = paint; c = Car(S); M = c.assemble(); W = c.wheels(); solid = {k: v for k, v in M.items() if "glass" not in k}
+    t0 = time.time(); fresh(); S = make_spec(); S["paint"] = paint; c = Car(S); M = c.assemble(); W = c.wheels(); C = S["cab"]; hip = (C.get("hx", .36), C["hip"][1], C["hip"][0]); seats = [hip, (-hip[0], *hip[1:])] + ([(x, hip[1], C["rear"]) for x in (hip[0], -hip[0])] if C.get("rear") is not None else [])
+    turned = pack.face_out(M, seats) if os.environ.get("FACE_OUT") else {}   # (off until check_fit/check_swing agree with it: they read normals); solid = {k: v for k, v in M.items() if "glass" not in k}
     ao = pack.bake(solid, samples, .30); M = {k: pack.clean(pack.shade(v, ao[k]) if k in ao else v) for k, v in M.items()}
     for k in list(W): W[k] = pack.clean(pack.shade(W[k], pack.bake({k: W[k]}, samples, .10)[k]))
-    print("  %s built and shaded %.0f s" % (i, time.time() - t0), flush=True)
-    S1 = make_spec(); S1["paint"] = paint; c1 = Car(S1, 1); m1 = c1.assemble(); b1 = pack.merge("body", [v for k, v in m1.items() if "glass" not in k]); g1 = pack.merge("glass", [v for k, v in m1.items() if "glass" in k])
+    print("  %s built and shaded %.0f s (%d triangles turned to face out)" % (i, time.time() - t0, sum(turned.values())), flush=True)
+    S1 = make_spec(); S1["paint"] = paint; c1 = Car(S1, 1); m1 = c1.assemble(); (pack.face_out(m1, seats) if os.environ.get("FACE_OUT") else None); b1 = pack.merge("body", [v for k, v in m1.items() if "glass" not in k]); g1 = pack.merge("glass", [v for k, v in m1.items() if "glass" in k])
     b1 = pack.decimate(b1, 58000, .012) if b1.tris() > 60000 else b1; b1 = pack.shade(b1, pack.bake({"b": b1}, samples, .30)["b"]); w1 = c1.wheels(False)
     S2 = make_spec(); S2["paint"] = paint; c2 = Car(S2, 2); m2 = c2.assemble(); far = pack.decimate(pack.merge("far", m2.values()), 3800, .10); far = pack.shade(far, pack.bake({"b": far}, samples, .30)["b"])
     lod = {"body": b1, "glass": g1, "far": far}; [lod.update({k: pack.decimate(w1[k], 7000, .008) if w1[k].tris() > 7400 else w1[k], k + "_far": pack.decimate(w1[k], 700, .06)}) for k in ("wheel_front", "wheel_rear")]; [lod.update({k: pack.decimate(w1[k], 1500, .01)}) for k in ("brake_front", "brake_rear")]
