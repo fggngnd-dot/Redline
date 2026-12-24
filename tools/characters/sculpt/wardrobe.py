@@ -222,7 +222,7 @@ def nylon(k, X, info, uvmm, L):
     c = np.where((zipd < 0)[:, None], np.float32((0.020, 0.022, 0.016)), c); c = np.where(teeth[:, None], np.float32((0.42, 0.40, 0.36)) * (0.6 + 0.4 * metal[:, None]), c)
     h += np.where(teeth, 0.35 * wave + 0.6, 0); rough = np.where(teeth, 0.32, rough)
     # the knitted parts: fine ribs running away from the edge
-    across = np.where(collar, L.ra, np.where(slv, np.arctan2(f, o) * 31, u)); rib = np.cos(across * 2 * np.pi / 3.3); rib = np.sign(rib) * np.abs(rib) ** 0.6; loops = np.sin(v * 2 * np.pi / 1.3)
+    d, i = cKDTree(info["neck"][0]).query(P); across = np.where(collar, info["neck"][1][i], np.where(slv, np.arctan2(f, o) * 31, u)); rib = np.cos(across * 2 * np.pi / 3.3); rib = np.sign(rib) * np.abs(rib) ** 0.6; loops = np.sin(v * 2 * np.pi / 1.3)
     c = np.where(knit[:, None], np.float32((0.026, 0.031, 0.020)) * (0.80 + 0.32 * rib + 0.10 * loops + 0.22 * (fuzz - 0.5))[:, None], c)
     h = np.where(knit, 0.55 * rib + 0.06 * loops + 0.10 * fuzz - 0.6 * groove(L.s, 1.2), h)
     return c, h, np.where(knit, 0.90, rough), metal
@@ -256,16 +256,58 @@ def ridge(V, F, N, rounds):
     return ((V - X) * N).sum(1), W
 
 
+def neckline(X, F):
+    """The open edge at his neck, in order: a jacket's from the left front round to the right front, a shirt's all the way round from the nape."""
+    to = {}
+    for i, j in rims(F).tolist(): to[i] = j
+    r = [i for i in to if X[i, 1] > 1470 and abs(X[i, 0]) < 130]; q = r[int(np.argmin(X[r, 2]))]; loop = [q]           # start at the nape, where it is one line
+    while to[loop[-1]] != q: loop.append(to[loop[-1]])
+    loop = np.array(loop)
+    if X[loop, 1].min() > 1440: return loop
+    on = X[loop, 1] > 1507; n = len(loop); a = int(np.argmin(on)); z = n - int(np.argmin(on[::-1])); run = np.r_[loop[z:], loop[:a]]
+    return run if X[run[0], 0] > 0 else run[::-1]
+
+
+def even_line(P, wide, closed=False):
+    """A line of points drawn smooth over `wide` mm, its two ends kept, or closed on itself."""
+    if closed: n = len(P); Q, s = even_line(np.vstack([P, P, P]), wide); return Q[n:2 * n], s[:n]
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; g = np.exp(-0.5 * ((s[:, None] - s) / wide) ** 2) * np.gradient(s); A = np.column_stack([np.ones(len(s)), s])
+    Q = np.empty_like(P)
+    for i in range(len(s)):                                                              # a straight line fitted round each point: a plain average would pull a curve in
+        G = A * g[i][:, None]; Q[i] = A[i] @ np.linalg.lstsq(G.T @ A, G.T @ P, rcond=None)[0]
+    return P + (Q - P) * smooth(np.minimum(s, s[-1] - s), 0, 10)[:, None], s
+
+
+def collar(C, BV, BN, BW, name="bomber", gap=5.5, deep=42):
+    """A knitted collar is elastic: its edge is one smooth line that hugs his neck, never in it, and it goes where the skin under it goes."""
+    V, F, X = C[name + "_v"], C[name + "_f"], C[name + "_cut"]; W = C[name + "_w"].astype(float); r = neckline(X, F); closed = name == "tee"; tree = cKDTree(BV); _, avg = ridge(V, F, normals(V, F), 1)
+    far, _ = cKDTree(X[r]).query(X); near = (1 - smooth(far, 0.55 * deep, deep + 2)) * ~on_sleeve(X) * (np.abs(X[:, 0]) < 130); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; rough = V.copy(); kink = lambda: np.linalg.norm(V[r][1:-1] - 0.5 * (V[r][2:] + V[r][:-2]), axis=1).max()                 # noqa: E731
+    was = kink()
+    for _ in range(4):
+        for _ in range(8): V = V + 0.5 * (avg @ V - V) * (near * (1 - edge))[:, None]    # the knit lies smooth
+        d, q = tree.query(V, k=6); out = ((V - BV[q].mean(1)) * unit(BN[q].mean(1))).sum(1); push = (gap - out).clip(0, 25) * near * (d[:, 0] < 40)
+        for _ in range(6): push = np.maximum(push, 0.95 * (avg @ push))
+        V = V + unit(BN[q].mean(1)) * push[:, None]
+        L, _ = even_line(V[r], 11.0, closed); d, i = cKDTree(V[r]).query(V); V = V + (L - V[r])[i] * (np.exp(-(d / 9) ** 2) * near)[:, None]
+    d, q = tree.query(V, k=12); k = 1 / (d + 4); S = (BW[q] * k[..., None]).sum(1) / k.sum(1)[:, None]
+    for _ in range(25): S = S + 0.5 * (avg @ S - S)
+    k = (1 - smooth(far, 6, deep)) * near; W = W * (1 - k[:, None]) + S * k[:, None]; print(name, "neck: edge kinks %.1f mm, now %.1f; moved %.1f mm at most" % (was, kink(), np.linalg.norm(V - rough, axis=1).max()))
+    C[name + "_v"], C[name + "_w"] = V, W / W.sum(1, keepdims=True)
+
+
 def lining(V, F, UV, thick, reach):
     """Turns the cloth in at its open edges: a rim as thick as the cloth, and its inner side as far in as can be seen."""
     N = normals(V, F); r = rims(F); far = cKDTree(V[np.unique(r)]).query(V)[0]; m = (far[F] < reach).all(1); T = F[m][:, ::-1]
     used, inv = np.unique(T, return_inverse=True); U = V[used] - N[used] * thick; at = {q: i + len(V) for i, q in enumerate(used)}
     look = {(t[i], t[(i + 1) % 3]): (uv[i], uv[(i + 1) % 3]) for t, uv in zip(F.tolist(), UV) for i in range(3)}
+    # the fold itself is round: a line of points half way through the cloth stands out past the edge
+    e = np.array([(a, b) for a, b in r.tolist() if a in at and b in at]); o = np.zeros((len(V), 3)); d = np.cross(V[e[:, 1]] - V[e[:, 0]], N[e].mean(1)); np.add.at(o, e[:, 0], d); np.add.at(o, e[:, 1], d)
+    lip = np.unique(e); mid = {q: i + len(V) + len(used) for i, q in enumerate(lip)}; M = V[lip] - N[lip] * thick * 0.5 + unit(o[lip]) * thick * 0.42
     q, quv = [], []
-    for a, b in r.tolist():
-        if a in at and b in at:
-            ua, ub = look[(a, b)]; q += [(b, a, at[a]), (b, at[a], at[b])]; quv += [(ub, ua, ua), (ub, ua, ub)]
-    return np.vstack([V, U]), np.vstack([F, inv.reshape(-1, 3) + len(V), np.array(q)]), np.concatenate([UV, UV[m][:, ::-1], np.array(quv)]), np.r_[np.arange(len(V)), used]
+    for a, b in e.tolist():
+        ua, ub = look[(a, b)]
+        for lo, hi in ((lambda k: k, mid.get), (mid.get, at.get)): q += [(lo(b), lo(a), hi(a)), (lo(b), hi(a), hi(b))]; quv += [(ub, ua, ua), (ub, ua, ub)]
+    return np.vstack([V, U, M]), np.vstack([F, inv.reshape(-1, 3) + len(V), np.array(q)]), np.concatenate([UV, UV[m][:, ::-1], np.array(quv)]), np.r_[np.arange(len(V)), used, lip]
 
 
 def occluded(P, N, tree, rays=40, reach=150.0):
@@ -432,7 +474,7 @@ def main():
     a = sys.argv[sys.argv.index("--") + 1:]; size = int(a[4]) if len(a) > 4 else 2048; t0 = time.time(); b = BONES.index
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G, C, K = np.load(a[0]), np.load(a[1]), np.load(a[2]); BV, BT = G["v"], G["t"]; BN = normals(BV, BT)
-    C = {k: C[k] for k in C.files}; settle(C, BV, BN)
+    C = {k: C[k] for k in C.files}; settle(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, BV, BN, BW, "tee", 1.8, 26); collar(C, BV, BN, BW)
     folder = a[3].replace(".npz", ""); os.makedirs(folder, exist_ok=True); out = dict(names=[], textures=[], folder=os.path.basename(folder))
     # ---- trainers: a light mesh, its detail baked from the sculpt
     sv, sf = K["shoe_v"], K["shoe_f"]; o = make("shoe", sv, sf); reduce(o, 15000, 0.35 + 0.4 * smooth(sv[:, 1], 28, 40)); V, T = arrays(o); bpy.data.objects.remove(o)
@@ -454,7 +496,9 @@ def main():
         V, F, X = C[name + "_v"].astype(float), C[name + "_f"], C[name + "_cut"]; W = C[name + "_w"]
         N = normals(V, F); lab, up = pieces(name, X, F); lab, pa, pb = clean(lab, F); UV = unwrap(X, F, lab, up)
         e, d = X[F[:, 1:]] - X[F[:, :1]], UV[:, 1:] - UV[:, :1]; ratio = np.sqrt(np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1).sum() / np.abs(np.linalg.det(d)).sum())     # mm across the whole texture
-        rd, avg = ridge(V, F, N, 14); info = dict(ridge=np.clip(rd / 3.0, -1, 1), lab=lab); k = Chart(V, F, UV, N, size); uvmm = (k.UV[k.t] * k.b).sum(1) * ratio
+        rd, avg = ridge(V, F, N, 14); info = dict(ridge=np.clip(rd / 3.0, -1, 1), lab=lab)
+        if name == "bomber": q, _ = even_line(X[neckline(X, F)].astype(float), 14.0); q = np.vstack([q[0] + 45 * unit(q[:1] - q[4:5]), q, q[-1] + 45 * unit(q[-1:] - q[-5:-4])]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; t = np.arange(0, s[-1], 0.1); info["neck"] = np.column_stack([np.interp(t, s, q[:, j]) for j in range(3)]), t
+        k = Chart(V, F, UV, N, size); uvmm = (k.UV[k.t] * k.b).sum(1) * ratio
         L = Seams(k.of(X), *lines(X, F, lab, pa, pb)); col, h, rough, metal = fabric(k, X, info, uvmm, L)
         k.write(folder, name, col, k.tangent(h), k.of(occluded(V, N, tree)), rough, metal); out["textures"].append(name)
         l, _, _ = arm(X); ax, y, z = np.abs(X[:, 0]), X[:, 1], X[:, 2]; slv = on_sleeve(X)
