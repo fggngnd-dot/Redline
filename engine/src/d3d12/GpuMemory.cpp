@@ -126,6 +126,14 @@ ComPtr<ID3D12Resource> GpuMemory::createBuffer(uint64_t bytes, GeometryBlock& bl
             if (FAILED(m_device->CreateHeap(&hd, IID_PPV_ARGS(&made))))
                 break; // out of video memory: a resource of its own may still fit
             made->SetName(L"Redline streamed geometry heap");
+            // The world's meshes are read by every pass, shadows most of all: when the card is
+            // over-committed, Windows should demote something else to system RAM first.
+            ComPtr<ID3D12Device1> device1;
+            if (SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&device1)))) {
+                ID3D12Pageable* pageable = made.Get();
+                const D3D12_RESIDENCY_PRIORITY high = D3D12_RESIDENCY_PRIORITY_HIGH;
+                device1->SetResidencyPriority(1, &pageable, &high);
+            }
             std::lock_guard lock(m_mutex);
             ++m_heapsMade;
             auto slot = std::find_if(m_heaps.begin(), m_heaps.end(), [](const Heap& h) { return !h.heap; });
