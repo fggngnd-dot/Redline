@@ -725,6 +725,25 @@ int main()
         redline::setMeshUploader(nullptr);
     }
 
+    // A mesh pointer kept past its mesh's life is never drawn: the renderer asks meshAlive() first.
+    // (vvslov 12-23, twice: torn-off supercar wheels were drawn with the wheel mesh freed when the car's
+    // pack was read in or let go; the shadow pass read freed memory, then the GPU hung on it.)
+    std::printf("\nMeshes drawn after they were freed:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        const CarModelData model = buildCarModel(cat[0], true);
+        auto first = std::make_unique<redline::Mesh>(model.wheel);
+        const redline::Mesh* kept = first.get(); // what a list made at start-up holds
+        check(redline::meshAlive(kept), "a mesh is alive while it exists", 1.0);
+        first = std::make_unique<redline::Mesh>(model.wheel); // the model's meshes made again (a pack read in)
+        check(!redline::meshAlive(kept) || kept == first.get(), "the old one counts as gone once it is destroyed", 1.0);
+        check(redline::meshAlive(first.get()), "and its replacement is alive", 1.0);
+        check(!redline::meshAlive(nullptr), "no mesh is never alive", 1.0);
+        first.reset();
+        redline::setMeshUploader(nullptr);
+    }
+
     std::printf("\n%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;
 }

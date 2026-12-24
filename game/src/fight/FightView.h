@@ -19,6 +19,10 @@ namespace sandbox {
 class Simulation;
 }
 
+namespace sandbox::ui {
+class Captions;
+}
+
 namespace sandbox::fight {
 
 class FightView {
@@ -27,6 +31,8 @@ public:
     ~FightView();
     void loadHud();
     void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // The game's one subtitle stack (ui/Captions.h): when set, shouts go there instead of being drawn here.
+    ui::Captions* captions = nullptr;
     // Call once a frame (takes the sim's barks).
     void drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden);
 

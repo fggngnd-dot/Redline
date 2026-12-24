@@ -2027,6 +2027,10 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->model >= 0 && size_t(c->model) < inUse.size())
                 inUse[size_t(c->model)] = true;
+        // A torn-off wheel or panel still lying about keeps its model's light copy too (the wheel is drawn with it).
+        for (const softbody::Debris& d : m_cars->crashes().debris())
+            if (d.model >= 0 && size_t(d.model) < inUse.size())
+                inUse[size_t(d.model)] = true;
         // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
         // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
         // that isn't read on demand.)
@@ -3572,6 +3576,19 @@ void Simulation::stepBody(const SimInput& input)
     a.aiming = m_combat->aiming();
     a.wantedStars = m_services->wanted().stars();
     a.ragdoll = m_player->state() == Player::State::Ragdoll;
+    a.swimming = m_player->swimming();
+    if (m_playerBike) {
+        // Pedalling a bicycle (or an e-bike) is cardio; a scooter or motorbike isn't.
+        const bikes::BikeKind k = m_bikes->design(*m_playerBike).kind;
+        a.cycling = k == bikes::BikeKind::Bicycle || k == bikes::BikeKind::EBike;
+        a.speed = glm::length(glm::vec2(m_playerBike->velocity.x, m_playerBike->velocity.z));
+    }
+    {
+        // Blows landed: the fight's hit streak going up (it resets on a miss or a pause).
+        const int streak = m_fight->hitStreak();
+        a.blowsLanded = streak > m_bodyStreak ? streak - m_bodyStreak : 0;
+        m_bodyStreak = streak;
+    }
     for (const combat::Gunshot& g : m_combat->noise().recent)
         if (g.time > m_bodyShotsUpTo) {
             a.firedShot = true;
