@@ -5127,6 +5127,9 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
         if (d.piecePack) {
             NewSetSpec spec;
             if (readNewSetSpec(d.slug, spec)) {
+                // (The rider's grips and feet come from the pieces: read them before the pieces move out.)
+                if (d.astride)
+                    out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
                 out.workNames = spec.workNames;
                 out.frontBrakes = spec.frontBrakes;
@@ -5140,8 +5143,6 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                 }
                 // A trike: its one front wheel stands for the physics pair.
                 out.singleFront = spec.frontTrack < 0.1f;
-                if (d.astride)
-                    out.astride = astrideFromPack(d, spec);
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)
