@@ -38,7 +38,7 @@ def masks(P):
     at = np.arange(-112.0, 114.0, 0.25); edge = np.column_stack([at, between(at, HAIRLINE)]); edge = np.vstack([edge[:-1] + k * np.diff(edge, axis=0) for k in np.linspace(0, 1, 24)])
     wave = low - between(z, HAIRLINE); far = cKDTree(edge).query(np.column_stack([z, y - wave]))[0] * np.sign(y - low)                   # mm in from the hairline, whichever way it runs
     side = smooth(z, -52, -24) * (1 - smooth(z, 66, 76)); scalp = smooth(far, -5 + side, 17 + 3 * side) * on_head; burn = smooth(z, -8, 8) * side * (1 - smooth(y, 8, 58)); roots = scalp ** (1 + 1.9 * side * (1 - 0.8 * smooth(y, 30, 62))) * (1 - 0.70 * burn)       # the temples thin out to single hairs
-    corner = smooth(z, 22, 38) * smooth(y, 16, 34) * on_head; roots = np.maximum(roots, corner * 0.55 * smooth(scalp, 0.05, 0.50))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
+    corner = smooth(z, 2, 26) * smooth(y, 18, 38) * on_head; roots = np.maximum(roots, corner * 0.55 * smooth(scalp, 0.05, 0.50)); fan = np.exp(-((y - 60) / 20) ** 2) * smooth(z, -85, -50) * (1 - smooth(z, 58, 72)) * (x > 30); roots = roots * (1 + 0.9 * fan * smooth(scalp, 0.2, 0.6))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
     up = between(x, [(0, -57.4), (5, -56.4), (12, -58.8), (19.5, -62.3), (25.5, -65.3)])
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
     lips = smooth(np.minimum(up - y, y - lo), -1.8, 2.4) * (1 - 0.95 * smooth(x, 16, 25)) * (x < 26) * (z > 78)
@@ -55,7 +55,7 @@ def masks(P):
     brow = np.exp(-np.abs((y - brow_y) / wide) ** 2.6) * smooth(x, 7, 13) * (1 - smooth(x, 48, 55)) * (z > 55)
     pink = np.zeros(len(P))                                                   # the wet corner of the eye
     for at, r in head.CARUNCLE: pink = np.maximum(pink, 1 - smooth(np.linalg.norm(np.column_stack([x, y, z]) - at, axis=1), r + 0.1, r + 1.0))
-    return dict(pink=pink, scalp=scalp, roots=roots, side=side, burn=burn, corner=corner, lips=lips, beard=beard, eye=eye, under=under, blood=np.clip(blood, 0, 1), brow=brow)
+    return dict(pink=pink, fan=fan, scalp=scalp, roots=roots, side=side, burn=burn, corner=corner, lips=lips, beard=beard, eye=eye, under=under, blood=np.clip(blood, 0, 1), brow=brow)
 
 
 class Ground:
@@ -91,6 +91,8 @@ def scalp_hair(g, n, rng, points=12):
     comb = near * (0.5 * away + 0.9 * spin) + (1 - near) * (top[:, None] * [0.32, 0.0, 1.0] + (1 - top[:, None]) * [0.0, -1.0, 0.18])
     part = smooth(z, 45, 85) * top                                            # the front lifts and swings to his left
     comb = comb + (part * smooth(edge, 0.10, 0.75))[:, None] * [0.20, 0.90, -0.25] + (part * (1 - smooth(edge, 0.10, 0.75)))[:, None] * [0.55, 0.35, 0.10]
+    # over the temple the top runs forward and the side runs down: the hairs between them lie across, or the scalp shows where they part
+    fan = g.M["fan"][g.tree.query(R)[1]]; comb = comb * (1 - 0.75 * fan)[:, None] + (0.75 * fan)[:, None] * [0.0, -0.62, 0.62]; length = length * (1 + 0.45 * fan * smooth(edge, 0.2, 0.6))
     comb = unit(comb - N * (comb * N).sum(1, keepdims=True))
     lift = (0.28 + 0.95 * part + 0.52 * top)[:, None]
     # clumps share a comb direction and length and are drawn to their middle hair
