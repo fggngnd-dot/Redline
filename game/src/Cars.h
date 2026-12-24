@@ -311,5 +311,8 @@ redline::physics::HumanoidPose seatedPose();
 // Beverly Chills), and rare there. Returns an exotic model at p for a draw u (0..1) that falls under chance,
 // else -1. Traffic asks with 1 in 40, parked cars with 1 in 150.
 int exoticModelAt(const World& world, glm::vec2 p, float u, float chance);
+// A quad, the trike or the side-by-side for the kerb spot at `at`, about one spot in 250, else -1 (by the spot itself,
+// so it draws nothing from the street's own random numbers).
+int powersportModelAt(const glm::vec3& at);
 
 } // namespace sandbox

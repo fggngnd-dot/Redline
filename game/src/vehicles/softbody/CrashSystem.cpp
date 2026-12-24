@@ -568,8 +568,14 @@ CrashSystem::CrashSystem(PhysicsWorld& physics, const std::vector<CarModelData>&
 {
     const auto& catalogue = carCatalogue();
     m_structures.reserve(models.size());
-    for (size_t i = 0; i < models.size(); ++i)
+    for (size_t i = 0; i < models.size(); ++i) {
+        // (A placeholder number, NewSetCars.h addSmallVehicles, has no body to crumple: it never takes the road.)
+        if (models[i].shape.sections.empty()) {
+            m_structures.emplace_back();
+            continue;
+        }
         m_structures.push_back(buildCarStructure(catalogue[std::min(i, catalogue.size() - 1)], models[i]));
+    }
 }
 
 CrashSystem::~CrashSystem()

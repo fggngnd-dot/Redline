@@ -6072,6 +6072,17 @@ int run(int argc, char** argv, bool timeTravel)
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
             shotCam = true;
+        } else if (opt.bikeCam >= 0 && frame >= opt.bikeCam && sim.playerCar()) {
+            // The same for a quad, trike or side-by-side (they ride as cars): framed a little higher.
+            const sandbox::Car& c = *sim.playerCar();
+            const glm::vec3 f = c.current.rotation * glm::vec3(0, 0, 1);
+            const float a = std::atan2(f.x, f.z) + glm::radians(opt.bikeCamAngle);
+            const glm::vec3 subject = c.current.position + glm::vec3(0.0f, 0.75f, 0.0f);
+            camera.position = c.current.position + glm::vec3(std::sin(a) * opt.bikeCamDistance, opt.bikeCamHeight, std::cos(a) * opt.bikeCamDistance);
+            const glm::vec3 d = subject - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            shotCam = true;
         }
         if (opt.animalCam >= 0 && frame >= opt.animalCam) {
             // Screenshot helper (wildlife W1): the nearest living animal up close, from

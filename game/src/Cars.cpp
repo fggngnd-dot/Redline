@@ -152,6 +152,11 @@ void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out,
                 if (!world.springfield()) // now and then a supercar at the kerb in the wealthy districts
                     if (const int ex = exoticModelAt(world, {slot.position.x, slot.position.z}, rng.range(0.0f, 1.0f), 1.0f / 150.0f); ex >= 0)
                         slot.model = ex;
+                // Now and then a quad, the trike or the side-by-side (Shy Town's summer street riders), picked by the
+                // spot itself so the kerb's other cars keep their draw.
+                if (!world.springfield())
+                    if (const int ps = powersportModelAt(slot.position); ps >= 0)
+                        slot.model = ps;
                 slot.paint = rng.next();
                 // Keep the kerb clear in front of the hand-built places (driveways, entrances).
                 bool blocked = false;
@@ -1119,6 +1124,28 @@ std::vector<CrashEvent> CarSystem::takeCrashes()
     std::vector<CrashEvent> out;
     out.swap(m_crashes);
     return out;
+}
+
+int powersportModelAt(const glm::vec3& at)
+{
+    static const std::vector<int> models = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].powersport && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (models.empty())
+        return -1;
+    // One kerb spot in ~250 (a hash of where it is, metre by metre).
+    uint32_t h = uint32_t(int32_t(std::floor(at.x))) * 73856093u ^ uint32_t(int32_t(std::floor(at.z))) * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    if (h % 250u != 0u)
+        return -1;
+    return models[(h / 250u) % models.size()];
 }
 
 int exoticModelAt(const World& world, glm::vec2 p, float u, float chance)

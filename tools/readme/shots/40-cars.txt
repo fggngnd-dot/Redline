@@ -16,3 +16,5 @@ semi-night | vvslov's Overland 590 at night, every clearance and marker lamp lit
 moto-superbike | vvslov's Montresca Peregrine V4 R superbike pulling away, its rider low over the tank | --player-at 850 -615.2 90 --bike 27 --throttle 0.45 --bike-cam 120 2.9 -70 1.1 --hour 12.5 | at=150
 moto-police | A Hartmann Alpen T police bike with its red and blue lights going | --player-at 850 -615.2 90 --bike 20 --bike-siren --bike-cam 100 3.2 -55 1.3 --hour 12.5 | at=100
 moto-parked | vvslov's motorbikes parked along the kerb on their side stands, there to take | --fly-at 1 --camera 887.0 1.9 -614.5 180 -13 --hour 12.5 | at=60
+quad-sport | vvslov's Tarrock Bandit 700R sport quad, ridden astride with its bars turning | --player-at 850 -615.2 90 --drive 167 --engine-on --throttle 0.3 --bike-cam 100 4.2 -60 1.4 --hour 12.5 | at=150
+side-by-side | vvslov's Tarrock Sidewinder Turbo side-by-side on its long-travel arms | --player-at 850 -615.2 90 --drive 169 --engine-on --throttle 0.3 --bike-cam 100 6.0 -55 1.8 --hour 12.5 | at=150
