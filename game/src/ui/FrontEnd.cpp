@@ -404,6 +404,7 @@ void FrontEnd::applyAudio()
     m_audio.busVolume[int(Bus::Dialogue)] = m_settings.dialogueVolume;
     m_audio.busVolume[int(Bus::Radio)] = m_settings.radioVolume * (ducked ? 0.4f : 1.0f);
     m_audio.busVolume[int(Bus::Interface)] = m_settings.interfaceVolume;
+    m_audio.busVolume[int(Bus::Stations)] = m_settings.stationsVolume * (ducked ? 0.3f : 1.0f);
     m_audio.mono = m_settings.monoAudio;
     redline::audio::setHeadphones(m_settings.headphones3D && !m_settings.monoAudio);
     m_audio.reverbVolume = m_settings.reverbAmount;
@@ -447,6 +448,7 @@ void FrontEnd::openSettings(int tab)
         if (m_modes[i].width == m_settings.width && m_modes[i].height == m_settings.height)
             m_pendingRes = int(i);
     m_displayPending = false;
+    m_settingsDirty = false;
     buildSettingsTab();
     go(Screen::Settings);
     say(std::string("Settings. ") + kTabNames[m_tab] + ". " + (m_list.current() ? m_list.current()->label : ""), true);
@@ -455,9 +457,45 @@ void FrontEnd::openSettings(int tab)
 void FrontEnd::closeSettings()
 {
     m_capturing = -1;
-    saveSettings(m_settings);
-    toast("SETTINGS SAVED");
+    if (m_displayPending) {
+        // A window mode or resolution was picked but never applied: ask, rather than
+        // leave the menu saying "saved" with the old size still on screen (Sunday playtest).
+        m_confirmQuestion = "APPLY DISPLAY CHANGES?";
+        m_confirmDetail = "The window mode or resolution you picked hasn't been applied yet.";
+        m_confirmReturn = Screen::Settings;
+        m_confirmEntries = {{"APPLY", "", true, [this] { applyDisplay(); leaveSettings(); }},
+                            {"DISCARD", "", true, [this] { m_displayPending = false; leaveSettings(); }}};
+        m_confirmSel = 0;
+        go(Screen::Confirm);
+        say(m_confirmQuestion + " " + m_confirmDetail + " Apply.", true);
+        return;
+    }
+    leaveSettings();
+}
+
+void FrontEnd::leaveSettings()
+{
+    m_capturing = -1;
+    if (m_settingsDirty) {
+        saveSettings(m_settings);
+        toast("SETTINGS SAVED");
+    }
+    m_settingsDirty = false;
+    m_displayPending = false;
     go(m_settingsReturn);
+}
+
+void FrontEnd::applyDisplay()
+{
+    m_settings.windowMode = m_pendingMode;
+    if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
+        m_settings.width = m_modes[size_t(m_pendingRes)].width;
+        m_settings.height = m_modes[size_t(m_pendingRes)].height;
+    }
+    m_displayChanged = true;
+    m_displayPending = false;
+    m_settingsDirty = true;
+    toast("DISPLAY CHANGED");
 }
 
 void FrontEnd::buildSettingsTab()
@@ -503,16 +541,7 @@ void FrontEnd::buildSettingsTab()
             items.push_back(m);
         }
         {
-            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] {
-                m_settings.windowMode = m_pendingMode;
-                if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
-                    m_settings.width = m_modes[size_t(m_pendingRes)].width;
-                    m_settings.height = m_modes[size_t(m_pendingRes)].height;
-                }
-                m_displayChanged = true;
-                m_displayPending = false;
-                toast("DISPLAY CHANGED");
-            });
+            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] { applyDisplay(); });
             m.enabled = [this] { return m_displayPending; };
             items.push_back(m);
         }
@@ -553,10 +582,12 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("DETAIL"));
         items.push_back(custom(choice("Texture quality", "Size of surface textures (Low 512, Medium 1024, High 2048 pixels). Changing it rebuilds them: a few seconds.", &s.textureQuality, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("World detail", "How far buildings keep every window frame and ledge modelled: Low 100 m, Medium 130 m, High 160 m, Ultra 220 m. Further out the windows are painted on (much faster).", &s.worldDetail, {"Low", "Medium", "High", "Ultra"})));
+        items.push_back(custom(choice("Clouds", "The 3D clouds you can fly through. Low is quickest (coarser edges, a little grain), Medium is the usual look, High is smoothest with extra wisps; on an 8 GB card Medium is the safe choice.", &s.clouds, {"Low", "Medium", "High"})));
         items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
         items.push_back(custom(toggle("Ray-traced shading (experimental)", "Ambient occlusion from real rays against the world nearby: correct shade under cars and in doorways, even for things off screen. Direct3D 12 with a ray tracing card (RTX, RX 6000 or newer) only; costs frame rate.", &s.rayTracing)));
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
+        items.push_back(custom(choice("Local exposure", "Like your eye: each part of the picture gets its own exposure, so a bright sky, lit signs and a dark alley stay readable together. Off, Subtle, Normal, Strong.", &s.localExposure, {"Off", "Subtle", "Normal", "Strong"})));
         items.push_back(withReset(slider("Reflection strength", "How strongly windows, water, car paint and wet streets mirror the world and catch lights. 100% is true to life; lower is softer.", &s.reflectionStrength, 0.25f, 1.5f, 0.05f, percent), def.reflectionStrength));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
         items.push_back(custom(choice("NVIDIA DLSS", "NVIDIA's AI upscaler, on GeForce RTX cards with Direct3D 12: draws fewer pixels and rebuilds a sharper, steadier full-size picture than temporal AA. DLAA keeps the full size for the best edges; Quality 67%, Balanced 58%, Performance 50%, Ultra Performance 33%. Replaces temporal AA and the resolution scale while on; other cards use those instead.", &s.dlss, {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"})));
@@ -568,6 +599,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
+        items.push_back(withReset(slider("Film highlights", "Bright coloured lights (neon, sodium lamps, tail lights, a sunset) fade toward white like film instead of clipping to flat colour. 0 = the old curve.", &s.filmHighlights, 0.0f, 1.0f, 0.05f, percent), def.filmHighlights));
         items.push_back(withReset(slider("Motion blur", "Off by default. Moving things and quick turns smear like a film camera's shutter.", &s.motionBlur, 0.0f, 1.0f, 0.05f, percent), def.motionBlur));
         items.push_back(custom(toggle("Depth of field", "Aiming focuses on what's under the crosshair, and cutscene close-ups on faces, softening the background.", &s.depthOfField)));
         items.push_back(custom(toggle("Lens effects", "Lens dirt lit by bright lights, slight colour fringing at the edges, faint ghosts of bright lights.", &s.lensEffects)));
@@ -576,13 +608,15 @@ void FrontEnd::buildSettingsTab()
     case 2: { // Audio
         items.push_back(header("VOLUME"));
         items.push_back(withReset(slider("Master volume", "Everything.", &s.masterVolume, 0.0f, 1.0f, 0.05f, percent), def.masterVolume));
-        items.push_back(withReset(slider("Music", "The menu theme and, later, the radio stations' music.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
+        items.push_back(withReset(slider("Music", "The menu theme and the score in chases and fights.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
         items.push_back(withReset(slider("Sound effects", "Engines, guns, crashes, the city.", &s.effectsVolume, 0.0f, 1.0f, 0.05f, percent), def.effectsVolume));
         items.push_back(withReset(slider("Dialogue", "People talking.", &s.dialogueVolume, 0.0f, 1.0f, 0.05f, percent), def.dialogueVolume));
         items.push_back(withReset(slider("Police radio", "Dispatch calls on the police scanner.", &s.radioVolume, 0.0f, 1.0f, 0.05f, percent), def.radioVolume));
+        items.push_back(withReset(slider("Radio stations", "Car radios, shop and bar radios, boomboxes: the music stations and their DJs.", &s.stationsVolume, 0.0f, 1.0f, 0.05f, percent), def.stationsVolume));
         items.push_back(withReset(slider("Interface", "Menu clicks and HUD sounds.", &s.interfaceVolume, 0.0f, 1.0f, 0.05f, percent), def.interfaceVolume));
         items.push_back(withReset(slider("Echo and reverb", "How much tunnels, alleys, garages and rooms ring (real recorded spaces).", &s.reverbAmount, 0.0f, 1.0f, 0.05f, percent), def.reverbAmount));
         items.push_back(withReset(toggle("Score in chases and fights", "Music that builds with the action: a star, the police on you, a gunfight. Played by real orchestral recordings. Off: only the city.", &s.scoreInPlay), true));
+        items.push_back(withReset(toggle("Score over the car radio", "Off: the score steps aside while your car radio plays and comes in when you turn it off. On: both play, the score quieter.", &s.scoreOverRadio), false));
         items.push_back(withReset(toggle("Music while exploring", "Now and then a calm piece of score while you walk or drive round. Off: just the city, the car radio and Teo's headphones.", &s.exploreMusic), false));
         items.push_back(header("OUTPUT"));
         items.push_back(withReset(toggle("Headphones (3D sound)", "Sounds sit in front of you, behind you and above you, the way your two ears hear them. Use with headphones; leave off for speakers.", &s.headphones3D), false));
@@ -636,12 +670,12 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("LAYOUTS"));
         items.push_back(button("Reset all controls", "Every key and button back to how the game shipped.", [this] {
             m_settings.bindings = defaultBindings();
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             toast("CONTROLS RESET");
         }));
         items.push_back(button("Left-handed layout", "Move with the arrow keys and use the keys round them and the numpad, mouse in the left hand.", [this] {
             m_settings.bindings = leftHandedBindings();
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             toast("LEFT-HANDED LAYOUT");
         }));
         break;
@@ -670,6 +704,9 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("SCREEN"));
         items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
         items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
+        items.push_back(withReset(toggle("Map fog", "The pause map keeps land you haven't been near yet under a dark fog. Off: the whole state from the start.", &s.mapFog), true));
+        items.push_back(withReset(choice("Map colours", "The pause map's look: a bright street map, a paler one, or deep violet for night owls.", &s.mapColours, {"Day", "Pale", "Night"}), 0));
+        items.push_back(withReset(toggle("Open map in 3D", "The pause map opens tilted, with every building standing at its real height. V switches it on the map.", &s.map3dOpen), false));
         {
             int units = s.units == Units::Metric ? 0 : 1;
             MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});
@@ -756,9 +793,11 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
         m_frozenTime = introTime;
         m_stingPlayed = true;
     } else if (menu == "title") {
+        m_inGame = false; // (--skip-menu put us in the game: the backdrop is the title montage)
         go(Screen::Title);
         m_time = 2.0f;
     } else if (menu == "main") {
+        m_inGame = false;
         go(Screen::MainMenu);
         m_mainSel = size_t(std::clamp(1 + row, 0, int(m_mainEntries.size()) - 1));
     } else if (menu == "settings") {
@@ -998,7 +1037,7 @@ void FrontEnd::update(float dt)
                         m_sound.play(UiSound::Back);
                     } else if (code == in::key(Key::Backspace)) {
                         *slot = in::kNone;
-                        m_settingsChanged = true;
+                        m_settingsChanged = m_settingsDirty = true;
                         m_sound.play(UiSound::Confirm);
                     } else if ((m_capturing == 2) != in::isPad(code)) {
                         m_sound.play(UiSound::Error);
@@ -1006,7 +1045,7 @@ void FrontEnd::update(float dt)
                         break;
                     } else {
                         *slot = code;
-                        m_settingsChanged = true;
+                        m_settingsChanged = m_settingsDirty = true;
                         m_sound.play(UiSound::Confirm);
                         const std::string clash = clashes(m_settings.bindings, it->binding, code);
                         say(redline::input::codeName(code) + (clash.empty() ? "" : ". Also used by " + clash), true);
@@ -1058,7 +1097,7 @@ void FrontEnd::update(float dt)
             say(m_capturing == 2 ? "Press a gamepad button" : "Press a key", true);
         }
         if (m_list.changed) {
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
             m_sound.play(UiSound::Slider);
             if (const MenuItem* it = m_list.current())
                 say(it->valueText(), true);
@@ -1078,7 +1117,7 @@ void FrontEnd::update(float dt)
             }
         }
         if (m_list.activated)
-            m_settingsChanged = true;
+            m_settingsChanged = m_settingsDirty = true;
         break;
     }
     case Screen::Playing:
@@ -1378,6 +1417,7 @@ void FrontEnd::drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s)
         {0, "TYPE"},
         {1, "Bebas Neue by Dharma Type   Barlow by Jeremy Tribby"},
         {1, "Atkinson Hyperlegible by the Braille Institute"},
+        {1, "Signs: Oswald by Vernon Adams"},
         {1, "Anton, Archivo Black, Lobster, Abril Fatface (SIL Open Font License)"},
         {2, ""},
         {0, "SPECIAL THANKS"},

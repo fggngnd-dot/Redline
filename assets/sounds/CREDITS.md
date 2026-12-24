@@ -208,7 +208,10 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | guns/tail_stairwell, reverb/stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | guns/tail_street, reverb/street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| music/menu_theme | 64 s loop of "Corner Store Philosophy" (original Redline boom-bap from the radio work, PR 184: tools/music/songs/southside/corner_store) drums: [Gogodze Phu Vol. II](https://github.com/sfzinstruments/karoryfer.gogodze-phu-vol-ii) | Karoryfer Samples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | bass: [Fashionbass](https://github.com/sfzinstruments/karoryfer.fashionbass) | Karoryfer Samples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | piano: [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano) | Akai sample set, mapped by sfzinstruments | Public domain |
+| music/menu_theme | vibes: [VCSL](https://github.com/sgossner/VCSL); violins: [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) | Versilian Studios / Sam Gossner | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 6](https://freesound.org/people/JakLocke/sounds/261297/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 4](https://freesound.org/people/JakLocke/sounds/261292/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -383,6 +386,25 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | weather/thunder_far, weather/thunder_near | [180727 Thunder, med rolling, rain, mono STRATFORD.flac](https://freesound.org/people/TRP/sounds/572432/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Dry storm thunders](https://freesound.org/people/fran_marenco/sounds/796529/) | fran_marenco | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Thunder in the tropical forest of Gran Sabana (Venezuela).](https://freesound.org/people/felix.blume/sounds/376828/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Dead tree cracking & falling to the ground in forest #1](https://freesound.org/people/ozymandias37/sounds/867699/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Dead tree cracking & falling to ground in forest #2](https://freesound.org/people/ozymandias37/sounds/867720/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_crack, weather/tree_fall | [Tall dead tree splintering then falling to ground with crashing Impact](https://freesound.org/people/ozymandias37/sounds/869103/) | ozymandias37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_fall | [Big Tree Fall in Forest](https://freesound.org/people/Kinoton/sounds/494071/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tree_fall | [A Tree Falling Down.wav](https://freesound.org/people/ecfike/sounds/139952/) | ecfike | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_near | [2010-01-05 Tornado siren test.flac](https://freesound.org/people/thaighaudio/sounds/121532/) | thaighaudio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_far | [Tornado Sirens - Tornado watch](https://freesound.org/people/Filmscore/sounds/825481/) | Filmscore | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/siren_winddown | [Tornado Siren winding down.aiff](https://freesound.org/people/maurcs/sounds/118754/) | maurcs | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/phone_alert | [Emergency Alert Tone.wav](https://freesound.org/people/deleted_user_8803593/sounds/490001/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/tornado_rush | [Hail and small tornado](https://freesound.org/people/SoundLover16/sounds/331129/) | SoundLover16 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| weather/tornado_roar | [Cargo Train](https://freesound.org/people/Julian_Eftei/sounds/830061/) | Julian_Eftei | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_car | [Hail Storm.wav](https://freesound.org/people/AinzOoalGown041/sounds/594271/) | AinzOoalGown041 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_ground | [Hail Storm](https://freesound.org/people/codgold2/sounds/851610/) | codgold2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/hail_window | [Heavy rain and hail spring storm hitting window.wav](https://freesound.org/people/nickmaysoundmusic/sounds/516087/) | nickmaysoundmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_street | [Storm Drain](https://freesound.org/people/martialway47/sounds/258187/) | martialway47 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_torrent | [Flooded river.wav](https://freesound.org/people/deleted_user_8803593/sounds/436576/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_gutter | [FIELD_LA Rain_Park_Water in gutter_01.wav](https://freesound.org/people/WilliamJMeyer/sounds/467181/) | WilliamJMeyer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/manhole_surge | [FX SaSc Heavy Water Splashes Canalisation Manhole Cover Splashing Close.wav](https://freesound.org/people/Profispiesser/sounds/583301/) | Profispiesser | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_car_splash | [16_Car driving through burst water main on Wilton Way.MP3](https://freesound.org/people/bengomori/sounds/381698/) | bengomori | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard | [River boat with outboard engine (at a constant speed)](https://freesound.org/people/nomadas/sounds/690161/) | nomadas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard_onboard | [outboard motor boat onboard high speed.flac](https://freesound.org/people/kyles/sounds/637744/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/idle | [fishing boat idle rumbly engine and wood flopping on left India.flac](https://freesound.org/people/kyles/sounds/451396/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -424,7 +446,6 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-<<<<<<< HEAD
 | vehicle/hazard_button, vehicle/relay_off, vehicle/relay_on | [20150712_car.hazard.warning.flashers.wav](https://freesound.org/people/dobroide/sounds/315731/) | dobroide | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | vehicle/switch | [412_swh.wav](https://freesound.org/people/Mihacappy/sounds/879619/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | vehicle/lock | [car lock close 190710_0056.wav](https://freesound.org/people/klankbeeld/sounds/609175/) | klankbeeld | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -438,7 +459,6 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | vehicle/crank | [1970 VW Bug Engine Cranking 2.wav](https://freesound.org/people/bowlingballout/sounds/579213/) | bowlingballout | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | vehicle/crank, vehicle/crank_fail | [1983 Volvo 245 starter engagement failure + successful start](https://freesound.org/people/nissse/sounds/322974/) | nissse | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | vehicle/engine_off | [Turning off engine & removing the car key](https://freesound.org/people/Caitlin_100/sounds/384412/) | Caitlin_100 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-=======
 | steps/snow_walk | [Footsteps on snow (clean)](https://freesound.org/people/xkeril/sounds/611277/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | steps/snow_walk | [Footsteps_Snow_01.wav](https://freesound.org/people/MarcMatthewsMusic/sounds/420549/) | MarcMatthewsMusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | steps/snow_run | [footsteps snow wet crunchy.wav](https://freesound.org/people/lwdickens/sounds/263490/) | lwdickens | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -474,7 +494,6 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | fireworks/firecracker | [Firecracker Explosion (2)](https://freesound.org/people/LukaCafuka/sounds/750678/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fireworks/firecracker | [Firecracker Explosion (3)](https://freesound.org/people/LukaCafuka/sounds/750679/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/fireworks_far | [Fireworks 2014](https://freesound.org/people/secretmojo/sounds/242507/) | secretmojo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
->>>>>>> origin/main
 | loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

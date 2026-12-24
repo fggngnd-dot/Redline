@@ -6,7 +6,7 @@
 // cruising past. Anything can post one (PedestrianSystem::shock); each has a
 // priority, a reach and a lifetime, and the people who notice it each react
 // in their own way: a glance, a stare, a phone held up to film it, a remark,
-// walking over to help, backing off, or running. A bigger event takes over
+// walking over to help, backing off, pointing, fainting or running. A bigger event takes over
 // from a smaller one; the same thing isn't reacted to twice.
 //
 // (Gunfire, a gun pointed at people, explosions and carjackings still go
@@ -29,10 +29,17 @@ enum class Shock : uint8_t {
     Injured,       // someone hurt on the ground
     DeadBody,
     CarFire,
+    Tornado,       // a tornado in sight (most run for cover; some film it)
+    Lightning,     // lightning striking close by: a flash and a crack at once (people flinch, run for cover)
+    Hail,          // big hail coming down (people cover their heads and run for shelter)
+    // The time car (timetravel/): what people make of each depends on the year (timetravel/Era.h).
+    OddCar,        // standing there, like nothing on the road
+    OutOfNowhere,  // a flash and a thunderclap, and it's there
+    FlyingCar,     // up on its thrusters, or going over
     Count
 };
 
-enum class ShockReaction : uint8_t { Ignore, Glance, Watch, Film, Comment, Approach, BackAway, Flee, Count };
+enum class ShockReaction : uint8_t { Ignore, Glance, Watch, Film, Comment, Approach, BackAway, Flee, Point, Faint, Count };
 
 struct ShockInfo {
     const char* name;
@@ -41,8 +48,13 @@ struct ShockInfo {
     float life;         // seconds it stays news
     float weights[size_t(ShockReaction::Count)]; // how likely each reaction is
     const char* lines[4];                        // what people say about it (null-terminated)
+    bool keeps = false;                          // stays worth looking at: people look again for as long as it's there
+    float standOff = 1.6f;                       // how close someone who walks over comes
+    float reach = 14.0f;                         // and from how far away they'd walk over
 };
-const ShockInfo& shockInfo(Shock s);
+// `year` (0 = today): the same thing to people of another time (nobody films it before phones could,
+// and in 1955 a car in the air is a reason to run).
+const ShockInfo& shockInfo(Shock s, int year = 0);
 const char* shockReactionName(ShockReaction r);
 
 struct ShockingEvent {

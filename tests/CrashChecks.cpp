@@ -214,7 +214,7 @@ int main()
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
-    std::printf("\nOther crashes (Toyoyo-class sedan unless said):\n");
+    std::printf("\nOther crashes (Hoshida-class sedan unless said):\n");
     // A nudge: barely a mark.
     {
         Site site;
@@ -504,7 +504,10 @@ int main()
         std::printf("  70 km/h: hood %s\n", c.view().parts[size_t(hood)] == PartState::Shut ? "still shut" :
                                              c.view().parts[size_t(hood)] == PartState::Loose ? "popped" : "off");
         if (c.view().parts[size_t(hood)] == PartState::Loose) {
-            car->vehicle->teleport({-300.0f, 0.3f, -200.0f}, glm::angleAxis(0.0f, glm::vec3(0, 1, 0)));
+            // (Within the crash system's swing range of its focus, the site's middle: loose panels swing only
+            // near the player. Out at -300, -200 the wind never reached it, and the check only passed when the
+            // crash itself had thrown the hood past 25 degrees.) Heading +Z, clear of the wall and the post.
+            car->vehicle->teleport({-40.0f, 0.3f, -30.0f}, glm::angleAxis(0.0f, glm::vec3(0, 1, 0)));
             site.steps(car, 2);
             for (int i = 0; i < 90; ++i) {
                 site.launch(car, car->current.rotation * glm::vec3(0, 0, 100.0f / 3.6f));
@@ -604,9 +607,14 @@ int main()
     {
         Site site;
         std::vector<Car*> cars;
+        // Side by side, each in a lane as wide as itself plus a hand's width (the handed-over trucks are their
+        // real 2.5 m and more across, mirrors and all): all well inside the wall (z -24..24).
+        float laneZ = -23.0f;
         for (int i = 0; i < 20; ++i) {
-            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - cat[size_t(i % int(cat.size()))].length,
-                                                                         0.05f, -18.5f + float(i) * 1.95f}, 1.5707963f); // all well inside the wall (z -24..24)
+            const CarDesign& d = cat[size_t(i % int(cat.size()))];
+            const float z = laneZ + d.width * 0.5f + 0.1f;
+            laneZ += d.width + 0.2f;
+            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i), {-12.0f - d.length, 0.05f, z}, 1.5707963f);
             c->aiDriving = true; // coasting, no handbrake
             cars.push_back(c);
         }

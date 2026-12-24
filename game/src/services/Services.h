@@ -127,7 +127,8 @@ struct ServiceUnit {
     Phase phase = Phase::Dispatched;
     float phaseTime = 0.0f;
     uint32_t incident = 0;       // 0: the manhunt (police)
-    uint32_t agent = 0;          // its vehicle (a traffic agent)
+    uint32_t agent = 0;          // its vehicle (a traffic agent; none when onFoot)
+    bool onFoot = false;         // patrolmen of the gaslight city (before 1881): no vehicle, they run in on foot
     std::vector<uint32_t> crew;  // pedestrian ids
     bool crewOut = false;
     float deadRigFor = 0.0f;     // seconds its vehicle has been dead (engine out) on the way
@@ -243,6 +244,7 @@ struct TrafficStop {
     float speedWhenLit = 0.0f;
     float stillFor = 0.0f;
     float cuffing = 0.0f;       // seconds the officer has been cuffing
+    float cuffTrying = 0.0f;    // seconds an officer has been trying to get to him to cuff him
     glm::vec3 carAt{0.0f};      // where the player's car is (kept when he gets out)
     glm::quat carRot{1.0f, 0.0f, 0.0f, 0.0f};
     int carModel = 0;
@@ -353,6 +355,8 @@ public:
     void officerRadio(const std::string& text, bool urgent);
     // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
     static std::string callsign(const ServiceUnit& u);
+    // The cars of the year the world is in (serviceCarModel). Only between worlds, when nobody is out in one.
+    void setCars(int policeModel, int ambulanceModel);
     int policeModel() const { return m_policeModel; }
     int ambulanceModel() const { return m_ambulanceModel; }
     int engineModel() const { return m_engineModel; }
@@ -361,6 +365,16 @@ public:
     // Six stars: National Guard trucks and armoured cars hunting at once (on top of maxPolice).
     static constexpr int kArmyUnits = 4;
     bool k9Enabled = true;
+    // The year of the city (0: today). What the police have depends on it: patrolmen on foot before the
+    // patrol wagons of 1881 (no cars, no Guard, no dogs); no helicopter or dog cars before 1960, no radar
+    // traps before 1955, no spike strips before 1990.
+    void setYear(int year) { m_year = year; }
+    int year() const { return m_year; }
+    bool policeOnFoot() const { return m_year != 0 && m_year < 1881; }
+    bool hasAirInYear() const { return m_year == 0 || m_year >= 1960; }
+    bool hasDogCarsInYear() const { return m_year == 0 || m_year >= 1960; }
+    bool hasRadarInYear() const { return m_year == 0 || m_year >= 1955; }
+    bool hasSpikesInYear() const { return m_year == 0 || m_year >= 1990; }
     // A fake 911 call from a payphone: shots fired right there. Ties up police
     // cars for a few minutes (fewer for the same phone again). Returns what happened, for the screen.
     std::string hoaxCall(const World& world, const glm::vec3& phone, float time);
@@ -469,6 +483,7 @@ public:
         int slot = 0;             // which side of the patient / which door
         bool inCover = false;     // (a wounded officer) already pulled behind the car
         float doorFor = 0.0f;     // (boxed in) seconds spent getting to this door without reaching it
+        glm::vec3 doorCar{1e9f};  // (boxed in) where the car stood when this officer was sent to the door
     };
 
 private:
@@ -536,6 +551,7 @@ private:
                  float dt, ServiceEvents& out);
     K9Dog* dogFor(uint32_t unit);
     void spawnVehicle(const World& world, TrafficSystem& traffic, ServiceUnit& u);
+    void footOut(const World& w, PedestrianSystem& people, ServiceUnit& u);
     void crewOut(const World& world, TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u);
     bool crewAboard(TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u, bool run);
     void police(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const redline::physics::PhysicsWorld& physics,
@@ -574,7 +590,9 @@ private:
 
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
+    int m_year = 0;
     int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
+    void findDetectiveModel();
     int m_detectiveModel = -1; // the patrol car's civilian twin (an unmarked car)
     float m_armyOnAirAt = -1e9f;
     WantedLevel m_wanted;

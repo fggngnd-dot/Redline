@@ -1,0 +1,62 @@
+# Builds Redline's GitHub wiki (https://github.com/fggngnd-dot/redline/wiki)
+# from docs/wiki/ and the code (tools/wiki/build_wiki.py) and pushes it.
+# Runs on every push to main, every six hours (so the work-in-progress page
+# follows the open pull requests and the vehicle catalogue picks up new
+# vehicles), and by hand. Edits made on the wiki
+# website are overwritten: edit docs/wiki/ instead (docs/wiki/README.md).
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the wiki is a git repository that GITHUB_TOKEN can push to
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the wiki pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Read access to the private vehicle repository, for the vehicle
+          # catalogue: only pictures and facts are copied out (build_wiki.py).
+          VEHICLES_TOKEN: ${{ secrets.REDLINE_PACKS_TOKEN }}
+        run: python3 tools/wiki/build_wiki.py "$RUNNER_TEMP/wiki-new"
+
+      - name: Push them to the wiki
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          url="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          if ! git clone --depth 1 "$url" "$RUNNER_TEMP/wiki" 2> clone.log; then
+            cat clone.log | sed "s/${GITHUB_TOKEN}/***/g"
+            echo "::warning::The wiki's git repository doesn't exist yet. GitHub only creates it once the first page is saved on the website: open https://github.com/${GITHUB_REPOSITORY}/wiki, press 'Create the first page', save it as it is, then run this workflow again (Actions > Wiki > Run workflow)."
+            exit 0
+          fi
+          rsync -a --delete --exclude .git "$RUNNER_TEMP/wiki-new/" "$RUNNER_TEMP/wiki/"
+          cd "$RUNNER_TEMP/wiki"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki is already up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Wiki from ${GITHUB_SHA::7} (${GITHUB_EVENT_NAME})"
+          for i in 1 2 3; do
+            git push -q origin HEAD && exit 0
+            sleep $((i * 10))
+            git pull -q --rebase origin HEAD || true
+          done
+          exit 1

@@ -324,8 +324,8 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
         }
     }
 
-    // ---- Ban signs, on their streets all winter ----
-    {
+    // ---- Ban signs, on their streets all winter (today's city: snow routes came in the 1960s) ----
+    if (w.settings().year == 0) {
         const bool winter = overnightBanSeason(sim.weather().dayOfYear());
         const float signRange = 140.0f;
         for (int bz = w.blockZ(eye.y - signRange); bz <= w.blockZ(eye.y + signRange); ++bz)
@@ -379,19 +379,31 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
                     const int item = dibsItem(s.id, cs.day());
                     if (item == 0 || snowRoute(w, {s.faceBx, s.faceBz, s.faceSide}))
                         continue;
-                    // Something's driven into the spot: the chair's knocked aside, on its back.
-                    bool knocked = false;
-                    for (const auto& car : sim.cars().cars())
-                        if (glm::length(glm::vec2(car->current.position.x - s.position.x, car->current.position.z - s.position.z)) < 2.2f)
+                    // The spot's own car still in it (parked before the chairs came out): no chair.
+                    // Someone else's car in it: the chair's been dragged out of the road and left on
+                    // its back on the sidewalk, never in the lane (they read as black slabs out there).
+                    bool owner = false, knocked = false;
+                    for (const auto& car : sim.cars().cars()) {
+                        if (glm::length(glm::vec2(car->current.position.x - s.position.x, car->current.position.z - s.position.z)) >= 2.2f)
+                            continue;
+                        if (car->slot == s.id && !car->driven)
+                            owner = true;
+                        else
                             knocked = true;
+                    }
+                    if (owner)
+                        continue;
                     const Mesh* mesh = item == 3 ? m_cone.get() : m_dibs[size_t(item - 1)].get();
                     const float jitter = (hashF(int(s.id & 0xffff), 1, 5u) - 0.5f) * 0.6f;
                     glm::mat3 r = yawOnly(s.yaw + jitter);
                     glm::vec3 at = s.position + glm::vec3(0.0f, 0.02f, 0.0f);
                     if (knocked) {
-                        const glm::vec3 side = r * glm::vec3(1.0f, 0.0f, 0.0f);
-                        r = r * glm::mat3_cast(glm::angleAxis(1.45f, glm::vec3(0, 0, 1)));
-                        at += side * 1.3f + glm::vec3(0.0f, 0.2f, 0.0f);
+                        const FaceGeometry g = faceGeometry(w, {s.faceBx, s.faceBz, s.faceSide});
+                        const float along = glm::dot(glm::vec2(s.position.x, s.position.z) - g.from, g.drive);
+                        const glm::vec2 kerb = g.kerb(along + 2.0f * (jitter + 0.3f), 0.55f);
+                        const float y = w.groundHeight(kerb) < -50.0f ? 0.0f : w.settings().kerbHeight;
+                        r = yawOnly(std::atan2(g.drive.x, g.drive.y) + jitter) * glm::mat3_cast(glm::angleAxis(-0.5f * kPi, glm::vec3(1, 0, 0)));
+                        at = glm::vec3(kerb.x, y + 0.21f, kerb.y);
                     }
                     out.push_back({mesh, r, at});
                 }

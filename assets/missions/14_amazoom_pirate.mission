@@ -1,4 +1,4 @@
-# Gig job: an Amazoom Flex block with gates and a porch pirate.
+# Gig job: a ParcelRun block with gates and a porch pirate.
 #
 # Three stops: a walk-up with a buzzer gate (the code's in the app notes, or
 # it isn't, and Teo buzzes every unit), a house, and a block where somebody
@@ -7,16 +7,16 @@
 # says delivered; the customer says otherwise).
 
 mission amazoom_pirate
-title "Amazoom Flex: porch pirates"
+title "ParcelRun: porch pirates"
 kind job
-app "Amazoom Flex"
-giver "Amazoom Flex"
+app "ParcelRun"
+giver "ParcelRun"
 blurb "Three doors, one buzzer gate, one thief."
 requires done.out
 repeatable
 weight 0.5
 
-cast app "Amazoom Flex" voice 3
+cast app "ParcelRun" voice 3
 cast teo "Teo" voice 1
 cast buzzer random voice random
 cast pirate random voice random
@@ -35,7 +35,7 @@ fail_if busted "Teo was arrested."
 objective "Get a car"
 enter any
 say app phone "Block accepted. Head to the delivery station at {station}."
-objective "Pick up your route at the Amazoom station ({station})"
+objective "Pick up your route at the ParcelRun station ({station})"
 reach station in_car 10 stop
 say app phone "Scan complete: 3 packages. First stop, {stop1}."
 wait 1.5
@@ -55,7 +55,7 @@ else
   say teo "Great. Buzz them all, then."
   wait 3
   say buzzer phone "WHAT."
-  say teo "Amazoom."
+  say teo "ParcelRun."
   say buzzer phone "I didn't order anything."
   wait_talk
   wait 2
@@ -94,7 +94,7 @@ if choice.chase == chase
   say app phone "Block complete. A customer left you a note: THANK YOU FOR CHASING THAT GUY."
   set gig.mood 2
   set gig.cash_tip 20
-  log "Amazoom: chased down a porch pirate and put the package back."
+  log "ParcelRun: chased down a porch pirate and put the package back."
 else
   timer stop
   clear_fail late

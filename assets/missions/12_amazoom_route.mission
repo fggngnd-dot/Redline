@@ -1,4 +1,4 @@
-# Gig job: an Amazoom Flex block (Teo's phone > Amazoom Flex, or pause menu > JOBS).
+# Gig job: a ParcelRun block (Teo's phone > ParcelRun, or pause menu > JOBS).
 #
 # Like the real thing: pick up at the delivery station, then a route of
 # stops in order. At each one Teo pulls up, gets out, walks the parcel to the
@@ -8,15 +8,15 @@
 # new station lot and five new doors, each a short hop from the last.
 
 mission amazoom_route
-title "Amazoom Flex block"
+title "ParcelRun block"
 kind job
-app "Amazoom Flex"
-giver "Amazoom Flex"
+app "ParcelRun"
+giver "ParcelRun"
 blurb "Five doors, five porch photos, no excuses."
 requires done.out
 repeatable
 
-cast app "Amazoom Flex" voice 3
+cast app "ParcelRun" voice 3
 cast teo "Teo" voice 1
 cast neighbour random voice random
 
@@ -37,7 +37,7 @@ fail_if busted "Teo was arrested."
 objective "Get a car"
 enter any
 say app phone "Block accepted. Head to the delivery station at {station}."
-objective "Pick up your route at the Amazoom station ({station})"
+objective "Pick up your route at the ParcelRun station ({station})"
 reach station in_car 10 stop
 say app phone "Scan complete: 5 packages. First stop, {stop1}."
 wait 1.5

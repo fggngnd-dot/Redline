@@ -1,0 +1,82 @@
+# Controls
+
+Keyboard and mouse, or an Xbox-style gamepad (menus, rebinding and play all work with one; rumble on
+blasts and crashes). Every action below can be rebound in **Settings → Controls** (two keys and a pad
+button each, hold or toggle per action, clash warnings, a left-handed layout). Settings live in
+`%APPDATA%\Redline\settings.ini`.
+
+## Default bindings
+
+The table is generated from [`game/src/ui/Controls.cpp`](../../game/src/ui/Controls.cpp), so it always
+matches the game.
+
+<!-- generated:bindings -->
+
+## Keys that aren't rebindable
+
+| Key | Where | What it does |
+| --- | --- | --- |
+| **Left click** in the window | Any time | Grab the mouse so moving it looks around |
+| **Esc** (Start) | Any time | Pause menu: resume, save, load, settings, controls, accessibility, quit |
+| **~** (the key under Esc; Back + Start on a pad) | Any time | Dev menu (see below) |
+| **M** | On foot or driving | The full map (pauses). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace clears it |
+| **Arrows, Enter, Backspace** (D-pad, A, B) | Phone out | Move, open, back. Backspace on the home screen puts the phone away |
+| **I** | On foot | Body panel: habits, pocket, build, looks |
+| **K** | On foot | The nearest person collapses (an ambulance comes): a test key |
+| **U** | In a car | Tap: the next radio station. Hold: the vehicle menu, with every station on its Radio page |
+| **O** | Any time | Subtitles on or off (police radio, the call log, what the police know) |
+| **N** | On foot, the time travel game | Take out the newspaper, or put it away (Left and Right turn to the day's own). See [[Changing the Past|Changing-the-Past]] |
+| **1** / **2** / **3** | Mission choice | Pick an answer before the bar runs out (D-pad on a pad) |
+
+## Function keys (testing)
+
+| Key | What it does |
+| --- | --- |
+| **F1** | Wireframe on or off |
+| **F2** | Shadows on or off |
+| **F3** | Generate a brand-new random world |
+| **F4** | Freeze streaming (fly up to see what is loaded) |
+| **F5** | Jump to the next town or landmark. **Shift+F5**: the start of the next expressway or highway |
+| **F6** | Wet streets on or off |
+| **F7** | Next time of day: noon, golden hour, dusk, night |
+| **F8** | Reflections on or off |
+| **F9** | Anti-aliasing on or off |
+| **F10** | Traffic and pedestrians on or off |
+
+F12 does nothing in the game on purpose: Windows turns it into a debugger break.
+
+## Fly camera
+
+Press **V** to fly, **V** again to land on the ground (or roof) under the camera.
+
+| Key | What it does |
+| --- | --- |
+| W A S D | Fly |
+| E or Space / Q or Ctrl | Up / down |
+| Shift (hold) | 5x faster |
+| Mouse wheel | Change flying speed |
+
+To cross the map fast: V, hold Shift, scroll the wheel up, then V to land.
+
+## The dev menu
+
+**~** opens it while playing. **Q / E** switch tabs, arrows or the mouse pick, **Enter** presses,
+**R** resets a value, **~** or **Esc** closes.
+
+| Tab | Useful things in it |
+| --- | --- |
+| **TELEPORT** | Any town, landmark or wild-country place; back to the start; fly camera here |
+| **SPAWN** | Cars (and put me in one), animals, every species in a row, every weapon, infinite ammo, range dummies, a hunting licence, crates |
+| **PLAYER** | God mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal, HUD test pattern, test hits |
+| **STORY** | Start any mission, new story, give up, autoplay a mission, reload mission files, forget story flags, autosave |
+| **WORLD** | Time of day and time scale, weather (thunderstorm on me, supercell...), wet streets, traffic / people / wildlife, blackouts and substations, neon wall here, freeze streaming |
+| **STRESS TESTS** | Fly-through benchmark, heavy shootout, car pile-up, body pile-up, explosion chain, night rain with every light on, occlusion and cluster culling on / off, crash test, clear world |
+| **DEBUG** | Shadows, reflections, bloom, ambient occlusion, wireframe, scene probe, performance stats (draws, CPU and GPU ms per pass, clusters, occlusion) |
+
+Other tabs come with their systems (street dice, gig jobs and more).
+
+## The title bar
+
+While you play, the window's title bar shows the frames per second, the county and town you're in,
+what you're doing (on foot, in the air, ragdolling, or the car with its speed, gear and rpm), how many
+world chunks are loaded and how much video memory they use, triangles drawn and props around.

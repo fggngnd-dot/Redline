@@ -216,17 +216,26 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
     placeTarns();
     runStreams();
 
-    // Bake the heights.
-    m_n = int(std::ceil(size / kCell)) + 1;
+    bakeHeights([this](glm::vec2 p) { return computeHeight(p); });
+}
+
+Island::Island(uint64_t seed, glm::vec2 origin, float size, const Inland& land)
+    : m_inland(true), m_seed(seed), m_origin(origin), m_size(size)
+{
+    bakeHeights(land.height);
+}
+
+void Island::bakeHeights(const std::function<float(glm::vec2)>& height)
+{
+    m_n = int(std::ceil(m_size / kCell)) + 1;
     m_heights.assign(size_t(m_n) * size_t(m_n), 0.0f);
     const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
     std::vector<std::thread> pool;
     for (unsigned t = 0; t < threads; ++t)
-        pool.emplace_back([this, t, threads] {
+        pool.emplace_back([&, t] {
             for (int z = int(t); z < m_n; z += int(threads))
                 for (int x = 0; x < m_n; ++x)
-                    m_heights[size_t(z) * size_t(m_n) + size_t(x)] =
-                        computeHeight(m_origin + glm::vec2(float(x), float(z)) * kCell);
+                    m_heights[size_t(z) * size_t(m_n) + size_t(x)] = height(m_origin + glm::vec2(float(x), float(z)) * kCell);
         });
     for (std::thread& t : pool)
         t.join();
@@ -313,6 +322,8 @@ void Island::bakeShape()
 
 float Island::mainlandDistance(glm::vec2 p) const
 {
+    if (m_inland)
+        return 1e4f;
     const glm::vec2 g = (p - m_origin) / kShapeCell;
     float base;
     if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_shapeN - 1) && g.y < float(m_shapeN - 1))) {
@@ -333,6 +344,8 @@ float Island::mainlandDistance(glm::vec2 p) const
 
 Island::IsleField Island::isleField(glm::vec2 p) const
 {
+    if (m_inland)
+        return {};
     const glm::vec2 g = (p - m_origin) / kShapeCell + glm::vec2(0.5f);
     if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_shapeN) && g.y < float(m_shapeN)))
         return {};
@@ -431,6 +444,8 @@ float Island::isleHeight(const IsleField& f, glm::vec2 p) const
 
 float Island::lakeDistance(glm::vec2 p) const
 {
+    if (m_inland)
+        return 1e4f;
     float d = polygonDistance(m_lake, p);
     // A ragged far shore (the city's shore is the one from the map).
     d += (fbm(p / 420.0f, uint32_t(m_seed) + 9, 3) - 0.5f) * 160.0f * smooth(2600.0f, 3400.0f, p.x);
@@ -541,6 +556,8 @@ float Island::ridgeAmount(glm::vec2 p) const
 
 float Island::mountainAmount(glm::vec2 p) const
 {
+    if (m_inland)
+        return 0.0f;
     // Down on a valley floor it is low country, whatever stands round it.
     return ridgeAmount(p) * (1.0f - 0.85f * valleyPull(p, nullptr));
 }
@@ -565,6 +582,8 @@ float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTar
 
 float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
 {
+    if (m_inland)
+        return 0.0f;
     // Rocky coasts: sea cliffs where the Ironbacks meet the ocean (coming and
     // going with the headlands, coves between), low clay bluffs along the
     // north shore. Never in a town. (Callers keep it off the lake's shore.)
@@ -596,6 +615,8 @@ float Island::saltMarshWeight(const IsleField& isle, bool oceanSide, float ocean
 
 float Island::saltMarsh(glm::vec2 p) const
 {
+    if (m_inland)
+        return 0.0f;
     const float ocean = mainlandDistance(p), lake = lakeDistance(p);
     if (ocean <= 0.0f)
         return 0.0f;
@@ -902,7 +923,9 @@ bool Island::inlandWater(glm::vec2 p, float* level) const
 
 float Island::heightAt(glm::vec2 p) const
 {
-    const glm::vec2 g = (p - m_origin) / kCell;
+    glm::vec2 g = (p - m_origin) / kCell;
+    if (m_inland && !std::isnan(g.x + g.y)) // past the map the land goes on as its edge
+        g = glm::clamp(g, glm::vec2(0.0f), glm::vec2(float(m_n) - 1.01f));
     if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_n - 1) && g.y < float(m_n - 1))) // (NaN too)
         return kWaterLevel - 45.0f;
     const int x = int(g.x), z = int(g.y);

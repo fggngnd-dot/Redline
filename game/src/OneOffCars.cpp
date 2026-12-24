@@ -1,0 +1,536 @@
+#include "OneOffCars.h"
+
+#include <functional>
+
+#include <redline/Textures.h>
+#include <redline/Log.h>
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/trigonometric.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+
+#include "../../engine/third_party/stb_image.h" // stbi_zlib_decode (built into the engine with stb_image)
+
+namespace sandbox {
+
+using redline::Material;
+using redline::MeshData;
+using redline::Vertex;
+
+void addOneOffCars(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+#include "OneOffCars.inc"
+}
+
+std::string vehicleAssetPath(const std::string& rel)
+{
+    const std::string downloaded = redline::assetPath("vehicles/" + rel);
+    return redline::fileExists(downloaded) ? downloaded : redline::assetPath("cars/" + rel);
+}
+
+std::string oneOffPackPath(const std::string& slug, bool near)
+{
+    return vehicleAssetPath(slug + "/" + slug + (near ? ".near.carpack" : ".carpack"));
+}
+
+namespace {
+
+template <class T> bool readPod(std::istream& f, T& v) { return bool(f.read(reinterpret_cast<char*>(&v), sizeof(T))); }
+
+// One stream: byte planes (all the low bytes, then the next...) of differences from the value before.
+template <class T> const uint8_t* unpack(const uint8_t* at, size_t n, std::vector<T>& out)
+{
+    out.resize(n);
+    T sum = 0;
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t d = 0;
+        for (size_t b = 0; b < sizeof(T); ++b)
+            d |= uint32_t(at[b * n + i]) << (8u * b);
+        sum = T(sum + T(d));
+        out[i] = sum;
+    }
+    return at + n * sizeof(T);
+}
+
+glm::vec3 fromOct(uint16_t a, uint16_t b)
+{
+    const float x = float(a) / 65535.0f * 2.0f - 1.0f, y = float(b) / 65535.0f * 2.0f - 1.0f;
+    glm::vec3 n(x, y, 1.0f - std::abs(x) - std::abs(y));
+    const float t = std::max(-n.z, 0.0f);
+    n.x += n.x >= 0.0f ? -t : t;
+    n.y += n.y >= 0.0f ? -t : t;
+    return glm::normalize(n);
+}
+
+bool readMesh(std::istream& f, std::string& name, MeshData& m)
+{
+    uint32_t nameLen = 0, vcount = 0, icount = 0, packed = 0;
+    glm::vec3 lo, size;
+    if (!readPod(f, nameLen) || nameLen > 64)
+        return false;
+    name.assign(nameLen, '\0');
+    if (!f.read(name.data(), std::streamsize(nameLen)) || !readPod(f, vcount) || !readPod(f, icount) || !readPod(f, lo) || !readPod(f, size) ||
+        !readPod(f, packed) || vcount > 4000000u || icount > 12000000u || packed > 100000000u || icount % 3u != 0u)
+        return false;
+    std::vector<char> zipped(packed);
+    if (!f.read(zipped.data(), std::streamsize(packed)))
+        return false;
+    const size_t n = vcount, want = n * 22u + size_t(icount) * 4u;
+    int len = 0;
+    char* raw = stbi_zlib_decode_malloc_guesssize(zipped.data(), int(packed), int(want), &len);
+    if (!raw || size_t(len) != want) {
+        std::free(raw);
+        return false;
+    }
+    const uint8_t* at = reinterpret_cast<const uint8_t*>(raw);
+    std::vector<uint16_t> p[3], o[2];
+    std::vector<uint8_t> c[3], mat;
+    std::vector<uint32_t> uv[2];
+    for (auto& s : p) at = unpack(at, n, s);
+    for (auto& s : o) at = unpack(at, n, s);
+    for (auto& s : c) at = unpack(at, n, s);
+    at = unpack(at, n, mat);
+    for (auto& s : uv) at = unpack(at, n, s);
+    unpack(at, size_t(icount), m.indices);
+    std::free(raw);
+    m.vertices.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        Vertex& v = m.vertices[i];
+        v.position = lo + size * glm::vec3(p[0][i], p[1][i], p[2][i]) / 65535.0f;
+        v.normal = fromOct(o[0][i], o[1][i]);
+        v.color = glm::vec3(c[0][i], c[1][i], c[2][i]) / 255.0f;
+        v.material = float(mat[i]);
+        std::memcpy(&v.uv.x, &uv[0][i], 4);
+        std::memcpy(&v.uv.y, &uv[1][i], 4);
+        v.layer = -1.0f;
+        m.bounds.include(v.position);
+    }
+    for (uint32_t i : m.indices)
+        if (i >= vcount)
+            return false;
+    return true;
+}
+
+bool startsWith(const std::string& s, const char* with) { return s.rfind(with, 0) == 0; }
+
+} // namespace
+
+std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& path)
+{
+    std::vector<std::pair<std::string, MeshData>> out;
+    std::ifstream f(path, std::ios::binary);
+    if (!f)
+        return out;
+    char magic[8];
+    uint32_t count = 0;
+    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 160) {
+        redline::log::warn("Car pack " + path + " is not an RLCARPK3 pack");
+        return out;
+    }
+    for (uint32_t k = 0; k < count; ++k) {
+        std::pair<std::string, MeshData> e;
+        if (!readMesh(f, e.first, e.second)) {
+            redline::log::warn("Car pack " + path + " is cut short");
+            return {};
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+// Everything loadOneOffModel sets but the meshes (seats, exhausts, flags), for a car whose meshes come later.
+static void oneOffFrame(const CarDesign& d, CarModelData& out)
+{
+    out.rearWheelRadius = d.rearWheelRadius;
+    out.modelled = out.oneOff = true;
+    const glm::vec3 h = d.driverHips;
+    out.driverSeat = h;
+    out.driverDoor.z = h.z + 0.15f;
+    out.seats = {h, {-h.x, h.y, h.z}};
+    if (d.hasRearSeat)
+        for (float x : {h.x, -h.x})
+            out.seats.push_back({x, h.y + 0.01f, d.rearSeatZ});
+    out.exhausts = d.tailpipes;
+}
+
+bool lazyOneOffModel(const CarDesign& d, CarModelData& out)
+{
+    if (!redline::fileExists(oneOffPackPath(d.slug, false)))
+        return false;
+    oneOffFrame(d, out);
+    out.lazyPack = true;
+    return true;
+}
+
+bool loadOneOffModel(const CarDesign& d, CarModelData& out)
+{
+    MeshData body, glass, mid, far, wheel, wheelRear, wheelFar, wheelRearFar, brake, brakeRear;
+    for (auto& [name, m] : readOneOffPack(oneOffPackPath(d.slug, false))) {
+        MeshData* to = name == "body" ? &body : name == "glass" ? &glass : name == "far" ? &far : name == "mid" ? &mid : name == "wheel_front" ? &wheel
+                       : name == "wheel_rear" ? &wheelRear : name == "wheel_front_far" ? &wheelFar : name == "wheel_rear_far" ? &wheelRearFar
+                       : name == "brake_front" ? &brake : name == "brake_rear" ? &brakeRear : nullptr;
+        if (to)
+            *to = std::move(m);
+        else if (name.size() > 4 && name[0] == 'l' && name[1] == 'p' && name[3] == ':' && name[2] >= '1' && name[2] <= '3')
+            // A heavy truck's work piece, cut out of the light bodies (tools/cars/newset/heavy.py) so it can move.
+            out.lightPieces.push_back({name.substr(4), -1, name[2] - '0', std::move(m)});
+    }
+    if (body.empty() || far.empty() || wheel.empty() || wheelRear.empty() || wheelFar.empty() || wheelRearFar.empty())
+        return false;
+    out.body = std::move(body);
+    out.glass = std::move(glass);
+    out.bodyFar = std::move(far);
+    out.bodyMid = std::move(mid); // (the handed-over cars carry one: LOD2)
+    out.wheel = std::move(wheel);
+    out.wheelFar = std::move(wheelFar);
+    out.wheelRear = std::move(wheelRear);
+    out.wheelRearFar = std::move(wheelRearFar);
+    out.caliper = std::move(brake);
+    out.caliperRear = std::move(brakeRear);
+    // Who sits where: the modelled seats, not the everyday cabin's.
+    oneOffFrame(d, out);
+    return true;
+}
+
+// How far a handed-over car's piece is turned (degrees about its axis) for this pose.
+static float tableAt(const std::vector<glm::vec2>& t, float x)
+{
+    if (t.empty())
+        return 0.0f;
+    if (x <= t.front().x)
+        return t.front().y;
+    for (size_t i = 1; i < t.size(); ++i)
+        if (x <= t[i].x) {
+            const float k = (x - t[i - 1].x) / std::max(t[i].x - t[i - 1].x, 1e-6f);
+            return t[i - 1].y + (t[i].y - t[i - 1].y) * k;
+        }
+    return t.back().y;
+}
+
+float pieceAngle(const CarModelData& data, const PiecePart& q, const OneOffPose& pose)
+{
+    auto wiperSweep = [&]() {
+        // The arm and blade follow the sweep of the wiper they ride on (its pivot's degrees).
+        for (const PiecePart& w : data.parts)
+            if (w.driver == PieceDriver::Wiper)
+                return w.degrees * std::clamp(pose.wiper, 0.0f, 1.0f);
+        return 0.0f;
+    };
+    // A lid's or job piece's share of its travel for its control: straight, or by its table (lock rods first).
+    auto share = [&](float v) { return q.table.empty() ? v : tableAt(q.table, v); };
+    switch (q.driver) {
+    case PieceDriver::Door: return q.degrees * share(std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f));
+    case PieceDriver::Hood: return q.degrees * share(std::clamp(pose.hood, 0.0f, 1.0f));
+    case PieceDriver::Trunk: return q.degrees * share(std::clamp(pose.trunk, 0.0f, 1.0f));
+    case PieceDriver::Work: {
+        // (A fifth wheel rocks both ways: its control runs -1..1.)
+        const float v = std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, -1.0f, 1.0f);
+        return q.degrees * (v < 0.0f ? -share(-v) : share(v));
+    }
+    case PieceDriver::Spin:
+        return std::fmod(q.which == 1 ? pose.driveTurn : q.which == 2 ? pose.wheelTurn : pose.engineTurn, 360.0f);
+    case PieceDriver::Beam: {
+        // A trailing arm: its pair of wheels risen d metres at its reach r turns it atan(d / r).
+        const size_t a = size_t(q.which & 2);
+        const float d = 0.5f * (pose.travel[a] + pose.travel[a + 1]);
+        const float r = std::max(std::abs(q.reach), 0.05f);
+        const float deg = glm::degrees(std::atan2(d, r)) * (q.reach >= 0.0f ? 1.0f : -1.0f);
+        return std::clamp(deg, -std::max(q.degrees, 1.0f) * 2.5f, std::max(q.degrees, 1.0f) * 2.5f);
+    }
+    // Lock to lock: the road wheels' angle over their lock, times the steering wheel's turns.
+    case PieceDriver::Steer: return -q.degrees * glm::degrees(pose.steer) / std::max(data.steerLockDegrees, 5.0f);
+    case PieceDriver::Needle: return q.degrees * std::clamp(pose.needles[size_t(q.which & 1)], 0.0f, 1.0f);
+    // Pedals hang from their pivots: a foot pushes the pad forward, away from the seat.
+    case PieceDriver::Pedal: return -q.degrees * std::clamp(pose.pedals[size_t(q.which & 1)], 0.0f, 1.0f);
+    // The lever pulls back from Park through Reverse and Neutral to Drive.
+    case PieceDriver::Gear: return -q.degrees * std::clamp(pose.gear, 0.0f, 1.0f);
+    case PieceDriver::Flap: return q.degrees * std::clamp(pose.flap, 0.0f, 1.0f);
+    case PieceDriver::Spoiler: return q.degrees * std::clamp(pose.spoiler, 0.0f, 1.0f);
+    case PieceDriver::PopUp: return q.degrees * std::clamp(pose.popup, 0.0f, 1.0f);
+    case PieceDriver::Wiper: return q.degrees * std::clamp(pose.wiper, 0.0f, 1.0f);
+    case PieceDriver::WiperHinge:
+    case PieceDriver::WiperClip: return tableAt(q.table, wiperSweep());
+    case PieceDriver::Arm: {
+        // The arm swings with its wheel: risen d metres at the end of a reach r turns it atan(d / r).
+        const float d = pose.travel[size_t(q.which & 3)];
+        const float r = std::max(std::abs(q.reach), 0.05f);
+        const float a = glm::degrees(std::atan2(d, r)) * (q.reach >= 0.0f ? 1.0f : -1.0f);
+        return std::clamp(a, -std::max(q.degrees, 1.0f) * 2.5f, std::max(q.degrees, 1.0f) * 2.5f);
+    }
+    default: return 0.0f;
+    }
+}
+
+// How far along its travel a sliding piece is (0..1; a drag link -1..1 with the steering).
+static float slideShare(const CarModelData& data, const PiecePart& q, const OneOffPose& pose)
+{
+    auto share = [&](float v) { return q.table.empty() ? v : tableAt(q.table, v); };
+    switch (q.driver) {
+    case PieceDriver::SteerSlide: return std::clamp(glm::degrees(pose.steer) / std::max(data.steerLockDegrees, 5.0f), -1.0f, 1.0f);
+    case PieceDriver::Work: return share(std::clamp(q.which >= 0 && q.which < 8 ? pose.work[size_t(q.which)] : 0.0f, 0.0f, 1.0f));
+    case PieceDriver::Door: return share(std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f));
+    case PieceDriver::Hood: return share(std::clamp(pose.hood, 0.0f, 1.0f));
+    case PieceDriver::Trunk: return share(std::clamp(pose.trunk, 0.0f, 1.0f));
+    default: return 0.0f;
+    }
+}
+
+void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<glm::mat3>& partTurn, std::vector<glm::vec3>& partShift)
+{
+    const size_t n = data.parts.size();
+    partTurn.assign(n, glm::mat3(1.0f));
+    partShift.assign(n, glm::vec3(0.0f));
+    std::vector<char> done(n, 0);
+    std::function<void(size_t)> place = [&](size_t i) {
+        if (done[i])
+            return;
+        done[i] = 1;
+        const PiecePart& q = data.parts[i];
+        glm::mat3 parentTurn(1.0f);
+        glm::vec3 parentShift(0.0f);
+        if (q.parent >= 0 && size_t(q.parent) < n && size_t(q.parent) != i) {
+            place(size_t(q.parent));
+            parentTurn = partTurn[size_t(q.parent)];
+            parentShift = partShift[size_t(q.parent)];
+        }
+        glm::mat3 turn(1.0f);
+        glm::vec3 shift(0.0f);
+        const float deg = pieceAngle(data, q, pose);
+        if (q.driver == PieceDriver::Window) {
+            shift = q.axis * (q.slide * std::clamp(pose.windows[size_t(q.which & 3)], 0.0f, 1.0f));
+        } else if (q.driver == PieceDriver::Axle) {
+            // A beam axle: up with its wheels' mean, tipped by their difference.
+            const size_t a = size_t(q.which), b = a + 1;
+            const float track = std::max(data.physics.frontTrack, 0.5f);
+            shift = glm::vec3(0.0f, 0.5f * (pose.travel[a] + pose.travel[b]), 0.0f);
+            const float roll = std::atan2(pose.travel[a] - pose.travel[b], track) * (q.axis.z >= 0.0f ? 1.0f : -1.0f);
+            turn = glm::mat3_cast(glm::angleAxis(roll, q.axis));
+        } else if (q.slide > 0.0f && q.driver != PieceDriver::Fixed) {
+            // A piece that slides instead of turning: a drag link with the steering, landing legs, ram stages.
+            shift = q.axis * (q.slide * slideShare(data, q, pose));
+        } else if (std::abs(deg) > 1e-4f) {
+            turn = glm::mat3_cast(glm::angleAxis(glm::radians(deg), q.axis));
+            // A door that swings up eases out sideways off the body over the first 18% of its travel.
+            if (q.driver == PieceDriver::Door && q.ease != 0.0f)
+                shift = glm::vec3(q.ease * std::min(1.0f, std::clamp(pose.doors[size_t(q.which & 3)], 0.0f, 1.0f) / 0.18f), 0.0f, 0.0f);
+        }
+        // Stretched along its own line before it turns (a tarp paying off its roll, the load heaped in the body).
+        if (!q.stretch.empty() && q.stretchControl >= 0 && q.stretchControl < 8) {
+            const float s = tableAt(q.stretch, std::clamp(pose.work[size_t(q.stretchControl)], 0.0f, 1.0f));
+            const glm::mat3 grow = glm::mat3(1.0f) + (s - 1.0f) * glm::outerProduct(q.stretchDir, q.stretchDir);
+            // (v -> pivot + turn * (grow * (v - centre) + centre - pivot): the extra move keeps the centre put.)
+            shift += turn * ((glm::mat3(1.0f) - grow) * (q.stretchCentre - q.pivot));
+            turn = turn * grow;
+        }
+        // In the car's frame: turn about the pivot (where the parent has carried it), then the parent's move.
+        partTurn[i] = parentTurn * turn;
+        partShift[i] = parentTurn * (q.pivot - turn * q.pivot + shift) + parentShift;
+    };
+    for (size_t i = 0; i < n; ++i)
+        place(i);
+}
+
+// --- The full-detail cars, streamed ---
+
+OneOffDetail::~OneOffDetail()
+{
+    for (auto& [model, e] : m_cars)
+        if (e.loading.valid())
+            e.loading.wait();
+}
+
+void OneOffDetail::upload(Entry& e, const CarModelData& data, bool all)
+{
+    static const char* const kDoors[4] = {"door_front_left", "door_front_right", "door_rear_left", "door_rear_right"};
+    size_t vertices = 0;
+    while (!e.waiting.empty() && (all || vertices < 150000u)) {
+        auto [name, m] = std::move(e.waiting.back());
+        e.waiting.pop_back();
+        vertices += m.vertices.size();
+        if (name == "wheel_front" || name == "wheel_rear" || name == "brake_front" || name == "brake_rear") {
+            (startsWith(name, "wheel") ? e.wheel : e.brake)[name.back() == 'r' ? 1 : 0] = std::make_unique<redline::Mesh>(m);
+            continue;
+        }
+        Piece p;
+        p.glass = startsWith(name, "glass");
+        std::string part = p.glass && name.size() > 6 ? name.substr(6) : name;
+        if (!data.parts.empty()) {
+            // A handed-over car: each piece moves as its .parts line says (the body and the rest stay put).
+            for (size_t k = 0; k < data.parts.size(); ++k)
+                if (data.parts[k].name == part)
+                    p.part = int(k);
+            if (!p.glass) {
+                addGrime(m, data.shape, data.physics.wheelRadius);
+                markLampSides(m);
+            }
+            p.mesh = std::make_unique<redline::Mesh>(m);
+            e.pieces.push_back(std::move(p));
+            continue;
+        }
+        // A two-door car's doors are just "door_left" and "door_right".
+        for (int k = 0; k < 4; ++k)
+            if (part == kDoors[k])
+                p.door = k;
+        if (part == "door_left" || part == "door_right")
+            p.door = part == "door_left" ? 0 : 1;
+        p.door = part == "hood" ? 4 : part == "trunk" ? 5 : part == "steering" ? 6 : p.door;
+        const bool right = p.door >= 0 && p.door < 4 && (p.door & 1) != 0;
+        std::string hinge = part;
+        if (p.door >= 0 && p.door < 4)
+            hinge = part.substr(0, part.rfind('_'));
+        bool found = p.door < 0;
+        for (const PieceHinge& h : data.hinges)
+            if (h.piece == hinge) {
+                // Hinges are measured on the left; the right side is its mirror image.
+                p.pivot = right ? glm::vec3(-h.pivot.x, h.pivot.y, h.pivot.z) : h.pivot;
+                p.axis = glm::normalize(right ? glm::vec3(h.axis.x, -h.axis.y, -h.axis.z) : h.axis);
+                p.degrees = h.degrees;
+                found = true;
+            }
+        if (!found)
+            p.door = -1;
+        if (!p.glass) {
+            addGrime(m, data.shape, data.physics.wheelRadius);
+            markLampSides(m);
+        }
+        p.mesh = std::make_unique<redline::Mesh>(m);
+        e.pieces.push_back(std::move(p));
+    }
+    if (e.waiting.empty())
+        e.ready = !e.pieces.empty();
+}
+
+void OneOffDetail::beginFrame(double now)
+{
+    m_now = now;
+    // The nearest few of the models seen near last frame.
+    std::vector<std::pair<float, int>> near;
+    for (const auto& [model, w] : m_wanted)
+        near.push_back({w.dist, model});
+    std::sort(near.begin(), near.end());
+    if (near.size() > kMost)
+        near.resize(kMost);
+    auto chosen = [&](int model) { return std::any_of(near.begin(), near.end(), [&](const auto& n) { return n.second == model; }); };
+    const bool full = m_cars.size() + size_t(std::count_if(near.begin(), near.end(), [&](const auto& n) { return !m_cars.count(n.second); })) > kMost;
+    bool uploaded = false;
+    for (auto it = m_cars.begin(); it != m_cars.end();) {
+        Entry& e = it->second;
+        if (e.loading.valid() && e.loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            e.waiting = e.loading.get();
+            e.failed = e.waiting.empty();
+        }
+        if (!e.waiting.empty() && !uploaded) {
+            upload(e, *m_data[it->first], false);
+            uploaded = true;
+        }
+        // Nobody near it for 20 seconds, or nearer ones need the room: give the memory back (a clock that
+        // jumped back counts as away, too).
+        if (!e.loading.valid() && !chosen(it->first) && (full || (!e.failed && std::abs(now - e.used) > 20.0)))
+            it = m_cars.erase(it);
+        else
+            ++it;
+    }
+    // Start reading the ones still missing, nearest first, two at a time.
+    size_t busy = size_t(std::count_if(m_cars.begin(), m_cars.end(), [](const auto& c) { return c.second.loading.valid(); }));
+    for (const auto& [dist, model] : near) {
+        if (m_cars.count(model) || m_cars.size() >= kMost)
+            continue;
+        const CarModelData* data = m_wanted[model].data;
+        if (!waitForLoads && busy >= 2)
+            break;
+        Entry& e = m_cars[model];
+        e.used = now;
+        m_data[model] = data;
+        if (waitForLoads) {
+            e.waiting = readOneOffPack(data->nearPack);
+            e.failed = e.waiting.empty();
+            upload(e, *data, true);
+        } else {
+            e.loading = std::async(std::launch::async, readOneOffPack, data->nearPack);
+            ++busy;
+        }
+    }
+    m_wanted.clear();
+}
+
+bool OneOffDetail::draw(int model, const CarModelData& data, float dist, const glm::vec3& pos, const glm::mat3& rot, const glm::vec4& params, const OneOffPose& pose,
+                        const redline::Mesh* shadow, std::vector<redline::MeshInstance>& out)
+{
+    const bool pieces = !data.parts.empty();
+    if (!data.oneOff || data.nearPack.empty() || dist > (pieces ? kLoadPieces : kLoad))
+        return false;
+    const auto [want, first] = m_wanted.try_emplace(model, Wanted{&data, dist});
+    if (!first)
+        want->second.dist = std::min(want->second.dist, dist);
+    const auto it = m_cars.find(model);
+    if (it == m_cars.end())
+        return false;
+    Entry& e = it->second;
+    e.used = m_now;
+    if (!e.ready || dist > (pieces ? kShowPieces : kShow))
+        return false;
+    const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
+    bool shadowed = false;
+    // A handed-over car's pieces: each one's place, its parents' turns first.
+    std::vector<glm::mat3> partTurn;
+    std::vector<glm::vec3> partShift;
+    if (!data.parts.empty())
+        posePieces(data, pose, partTurn, partShift);
+    for (int pass = 0; pass < 2; ++pass) // the solid pieces, then the glass
+        for (const Piece& p : e.pieces) {
+            if (p.glass != (pass == 1))
+                continue;
+            glm::mat3 r = rot;
+            glm::vec3 at = pos;
+            if (p.part >= 0 && size_t(p.part) < partTurn.size()) {
+                r = rot * partTurn[size_t(p.part)];
+                at = pos + rot * partShift[size_t(p.part)];
+            }
+            const float open = p.door < 0 ? 0.0f : p.door < 4 ? pose.doors[size_t(p.door)] : p.door == 4 ? pose.hood : p.door == 5 ? pose.trunk : 0.0f;
+            // The steering wheel turns ~14 times as far as the road wheels.
+            const float angle = p.door == 6 ? -pose.steer * 14.0f : glm::radians(p.degrees) * std::clamp(open, 0.0f, 1.0f);
+            if (std::abs(angle) > 1e-4f) {
+                const glm::mat3 turn = glm::mat3_cast(glm::angleAxis(angle, p.axis));
+                r = rot * turn;
+                at = pos + rot * (p.pivot - turn * p.pivot);
+            }
+            out.push_back({p.mesh.get(), r, at, p.glass ? glassParams : params});
+            if (!p.glass) {
+                // One light body casts the whole car's shadow (the pieces would cast 700k triangles into every cascade).
+                if (shadowed)
+                    out.back().fade = 1.0f; // (a copy fading in, fully in: drawn whole, casts nothing)
+                out.back().shadowMesh = shadow;
+                out.back().shadowMeshEverywhere = true;
+                shadowed = true;
+            }
+        }
+    return true;
+}
+
+OneOffDetail::Wheels OneOffDetail::wheels(int model) const
+{
+    Wheels w;
+    const auto it = m_cars.find(model);
+    if (it != m_cars.end() && it->second.ready)
+        for (int k = 0; k < 2; ++k) {
+            w.wheel[k] = it->second.wheel[k].get();
+            w.brake[k] = it->second.brake[k].get();
+        }
+    return w;
+}
+
+size_t OneOffDetail::loaded() const
+{
+    return size_t(std::count_if(m_cars.begin(), m_cars.end(), [](const auto& c) { return c.second.ready; }));
+}
+
+} // namespace sandbox

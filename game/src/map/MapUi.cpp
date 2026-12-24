@@ -1,4 +1,6 @@
 #include "map/MapUi.h"
+#include "map/MapFog.h"
+#include "map/MapStyle.h"
 
 #include "../places/PlaceSystem.h"
 #include "../services/Places.h"
@@ -18,74 +20,9 @@ namespace sandbox::map {
 using redline::Rgba;
 using redline::TextAlign;
 
+using namespace style;
+
 namespace {
-
-// The palette: a dark, quiet base so the icons and the route stand out.
-const Rgba kWater{0.063f, 0.157f, 0.255f, 1.0f};
-const Rgba kLand{0.133f, 0.149f, 0.161f, 1.0f};
-const Rgba kForest{0.118f, 0.180f, 0.137f, 1.0f};
-const Rgba kUrban{0.165f, 0.188f, 0.212f, 1.0f};
-const Rgba kPark{0.122f, 0.231f, 0.157f, 1.0f};
-const Rgba kLandmark{0.215f, 0.200f, 0.255f, 1.0f};
-const Rgba kStreet{0.345f, 0.380f, 0.416f, 1.0f};
-const Rgba kStreetNear{0.420f, 0.455f, 0.490f, 1.0f};
-const Rgba kCountry{0.470f, 0.445f, 0.380f, 1.0f};
-const Rgba kArterial{0.560f, 0.540f, 0.470f, 1.0f}; // mile and half-mile arterials: a warmer, brighter grey
-const Rgba kCasing{0.06f, 0.07f, 0.08f, 1.0f};
-const Rgba kRoute{0.70f, 0.42f, 1.0f, 1.0f};
-const Rgba kWaypoint{0.98f, 0.80f, 0.22f, 1.0f};
-const Rgba kMissionRoute{1.0f, 0.74f, 0.12f, 1.0f}; // a mission's route: deeper gold than the waypoint pin
-const Rgba kPanel{0.035f, 0.040f, 0.048f, 0.86f};
-const Rgba kOwned{0.38f, 0.84f, 0.52f, 1.0f};
-const Rgba kAccent{0.95f, 0.78f, 0.25f, 1.0f};
-
-float smooth(float a, float b, float x)
-{
-    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-std::string upper(std::string s)
-{
-    for (char& c : s)
-        if (c >= 'a' && c <= 'z')
-            c = char(c - 32);
-    return s;
-}
-
-std::string distanceText(float metres, bool metric = true)
-{
-    char t[32];
-    if (!metric) {
-        const float feet = metres * 3.28084f;
-        if (feet < 1000.0f)
-            std::snprintf(t, sizeof t, "%d FT", int(std::round(feet / 10.0f) * 10.0f));
-        else
-            std::snprintf(t, sizeof t, "%.1f MI", double(metres / 1609.34f));
-        return t;
-    }
-    if (metres < 950.0f)
-        std::snprintf(t, sizeof t, "%d M", int(std::round(metres / 10.0f) * 10.0f));
-    else
-        std::snprintf(t, sizeof t, "%.1f KM", double(metres / 1000.0f));
-    return t;
-}
-
-std::string money(int dollars)
-{
-    std::string d = std::to_string(dollars);
-    for (int i = int(d.size()) - 3; i > 0; i -= 3)
-        d.insert(size_t(i), ",");
-    return "$" + d;
-}
-
-Rgba catColour(const MapPlace& p, bool owned)
-{
-    if (owned)
-        return kOwned;
-    const CategoryInfo& c = categoryInfo(p.category);
-    return {c.r, c.g, c.b, 1.0f};
-}
 
 // Which level of a contour layer to draw: the finest whose cells are still a few pixels.
 const ContourLevel& pickLevel(const ContourLayer& layer, float scale, float minPixels)
@@ -111,41 +48,7 @@ void drawContour(MapPainter& p, const ContourLevel& lv, glm::vec2 origin, Rgba c
         }
 }
 
-// The full map's panels (worked out the same way by update and draw).
-constexpr int kLegendRows = kCategoryCount + 3; // title, categories, all/none, tiers
-
 } // namespace
-
-struct MapUi::Layout {
-    float u = 1.0f, W = 0.0f, H = 0.0f;
-    glm::vec2 legend{0.0f}, legendSize{0.0f};
-    float row = 30.0f;
-    glm::vec2 card{0.0f};
-    float cardW = 380.0f;
-    float top = 72.0f, bottom = 58.0f;
-
-    explicit Layout(glm::ivec2 s)
-    {
-        W = float(s.x);
-        H = float(s.y);
-        u = std::max(H / 1080.0f, 0.5f);
-        row = 30.0f * u;
-        top = 72.0f * u;
-        bottom = 58.0f * u;
-        legend = {28.0f * u, top + 24.0f * u};
-        legendSize = {300.0f * u, row * float(kLegendRows) + 20.0f * u};
-        cardW = 390.0f * u;
-        card = {W - 28.0f * u - cardW, top + 24.0f * u};
-    }
-    // Which legend row is at a point (-1: none). Rows: 0 title, 1..N categories, N+1 all/none, N+2 tiers.
-    int rowAt(glm::vec2 c) const
-    {
-        if (c.x < legend.x || c.x > legend.x + legendSize.x || c.y < legend.y + 10.0f * u)
-            return -1;
-        const int r = int((c.y - legend.y - 10.0f * u) / row);
-        return r >= 0 && r < kLegendRows ? r : -1;
-    }
-};
 
 MapUi::MapUi(const World& world) : m_world(world)
 {
@@ -159,6 +62,7 @@ MapUi::MapUi(const World& world) : m_world(world)
         return m_places->all()[size_t(a)].priority > m_places->all()[size_t(b)].priority;
     });
     m_filter.fill(true);
+    m_fog = std::make_unique<MapFog>(m_geometry->worldMin(), m_geometry->worldMax());
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     char line[160];
     std::snprintf(line, sizeof line, "Map: %zu places, %zu roads, %zu blocks (%.0f ms)", m_places->all().size(),
@@ -166,11 +70,17 @@ MapUi::MapUi(const World& world) : m_world(world)
     redline::log::info(line);
 }
 
-MapUi::~MapUi() = default;
+// ~MapUi() is in MapScreen.cpp (where LandmarkShape is whole).
 
 bool MapUi::loadFont()
 {
     m_fontReady = m_canvas.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf"));
+    // The pause map's body text: Barlow at the front end's sizes, so the glyphs land
+    // in the same place in the shared font image.
+    if (m_fontReady) {
+        const int body = m_canvas.addFont(redline::assetPath("fonts/barlow/Barlow-SemiBold.ttf"), {24.0f, 44.0f});
+        m_bodyFont = body >= 0 ? body : 0;
+    }
     return m_fontReady;
 }
 
@@ -210,6 +120,9 @@ bool MapUi::shown(const MapPlace& p) const
     if (!m_filter[size_t(p.category)])
         return false;
     if (p.category == PlaceCategory::Rob && p.robTier < m_minTier)
+        return false;
+    // The pause map: places under the fog stay hidden (your own homes always show).
+    if (m_open && m_fogShown && !m_fog->explored(p.position) && !m_places->owned(p))
         return false;
     return true;
 }
@@ -260,13 +173,13 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
         const bool onX = dz < 12.0f && world.roadAlongX(bx, lz); // a road running east-west
         const bool onZ = dx < 12.0f && world.roadAlongZ(lx, bz);
         if (onX && (!onZ || dz < dx))
-            m_here = services::streetAlongX(lz);
+            m_here = world.streetNameX(lz, bx);
         else if (onZ)
-            m_here = services::streetAlongZ(lx);
+            m_here = world.streetNameZ(lx, bz);
         else if (dz < dx && world.roadAlongX(bx, lz))
-            m_here = services::streetAlongX(lz);
+            m_here = world.streetNameX(lz, bx);
         else if (world.roadAlongZ(lx, bz))
-            m_here = services::streetAlongZ(lx);
+            m_here = world.streetNameZ(lx, bz);
         else
             m_here.clear();
         if (const District* d = world.districtAt(live.player))
@@ -292,103 +205,10 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
         m_miniScale += (target - m_miniScale) * (1.0f - std::exp(-2.5f * dt));
     }
 
+    updateFog(live);
     if (!m_open)
         return;
-
-    // --- The full map's controls ---
-    const Layout l(screen);
-    const float minScale = std::min(l.W, l.H - l.top - l.bottom) / (world.sizeMetres() * 0.82f);
-    const float maxScale = 4.0f * l.u;
-    m_full.screenCentre = {l.W * 0.5f, l.H * 0.5f};
-    m_full.clipMin = {0.0f, 0.0f};
-    m_full.clipMax = {l.W, l.H};
-    m_full.clip = false;
-    if (m_full.scale <= 0.0f) {
-        m_full.scale = 0.32f * l.u;
-        m_targetScale = m_full.scale;
-    }
-    m_cursor = in.cursor;
-
-    // Legend rows under the cursor.
-    m_legendHover = -1;
-    const int row = l.rowAt(m_cursor);
-    if (row >= 1 && row <= kCategoryCount)
-        m_legendHover = row - 1;
-    else if (row == kCategoryCount + 1)
-        m_legendHover = kCategoryCount;
-    else if (row == kCategoryCount + 2) {
-        // Tier chips: four across the row's right part.
-        const float x0 = l.legend.x + 110.0f * l.u, w = (l.legendSize.x - 124.0f * l.u) / 4.0f;
-        const int chip = int((m_cursor.x - x0) / w);
-        if (m_cursor.x >= x0 && chip >= 0 && chip < 4)
-            m_legendHover = 100 + chip;
-    }
-
-    const bool pressed = in.leftDown && !m_wasLeftDown;
-    const bool released = !in.leftDown && m_wasLeftDown;
-    m_wasLeftDown = in.leftDown;
-    const bool overCard = m_selected >= 0 && m_cursor.x > l.card.x && m_cursor.y < l.H - l.bottom;
-    if (pressed) {
-        if (m_legendHover >= 0 && m_legendHover < kCategoryCount) {
-            m_filter[size_t(m_legendHover)] = !m_filter[size_t(m_legendHover)];
-        } else if (m_legendHover == kCategoryCount) {
-            const bool anyOn = std::any_of(m_filter.begin(), m_filter.end(), [](bool b) { return b; });
-            m_filter.fill(!anyOn);
-        } else if (m_legendHover >= 100) {
-            m_minTier = m_legendHover - 100 + 1;
-            m_filter[size_t(PlaceCategory::Rob)] = true;
-        } else if (row < 0 && !overCard) {
-            m_dragging = true;
-            m_dragFrom = m_pressAt = m_cursor;
-        }
-    }
-    if (m_dragging) {
-        const glm::vec2 d = m_cursor - m_dragFrom;
-        m_full.centre -= d / m_full.scale;
-        m_dragFrom = m_cursor;
-        if (released) {
-            m_dragging = false;
-            if (glm::distance(m_cursor, m_pressAt) < 5.0f * l.u)
-                m_selected = m_hover; // a click: pick the icon (or nothing)
-        }
-    }
-
-    // Zoom: the wheel zooms about the cursor, Q / E about the middle; eased, never sluggish.
-    if (in.scroll != 0.0f) {
-        m_targetScale = std::clamp(m_targetScale * std::pow(1.3f, in.scroll), minScale, maxScale);
-        m_dragFrom = m_cursor;
-    }
-    if (in.zoom != 0.0f)
-        m_targetScale = std::clamp(m_targetScale * std::exp(in.zoom * 2.2f * dt), minScale, maxScale);
-    m_targetScale = std::clamp(m_targetScale, minScale, maxScale);
-    if (std::abs(std::log(m_targetScale / m_full.scale)) > 1e-4f) {
-        const glm::vec2 anchor = in.zoom != 0.0f ? m_full.screenCentre : m_cursor;
-        const glm::vec2 w = m_full.toWorld(anchor);
-        const float k = 1.0f - std::exp(-16.0f * dt);
-        m_full.scale *= std::pow(m_targetScale / m_full.scale, k);
-        if (std::abs(std::log(m_targetScale / m_full.scale)) < 2e-3f)
-            m_full.scale = m_targetScale;
-        m_full.centre = w - (anchor - m_full.screenCentre) / m_full.scale;
-    }
-    // Keys pan at a steady speed on screen.
-    m_full.centre += in.pan * (720.0f * l.u / m_full.scale) * dt;
-    m_full.centre = glm::clamp(m_full.centre, m_geometry->worldMin(), m_geometry->worldMax());
-
-    // Waypoints.
-    if (in.rightPressed || in.waypointKey) {
-        if (m_hoverWaypoint && in.rightPressed) {
-            clearWaypoint();
-        } else if (m_hover >= 0) {
-            setWaypoint(m_places->all()[size_t(m_hover)].position);
-            m_selected = m_hover;
-        } else if (in.waypointKey && m_selected >= 0) {
-            setWaypoint(m_places->all()[size_t(m_selected)].position);
-        } else if (row < 0) {
-            setWaypoint(m_full.toWorld(m_cursor));
-        }
-    }
-    if (in.clearKey)
-        clearWaypoint();
+    updateFullMap(world, live, in, screen, dt);
 }
 
 // ------------------------------------------------------------------ drawing
@@ -407,7 +227,7 @@ void MapUi::draw(std::vector<redline::OverlayVertex>& out, glm::ivec2 screen, co
     }
 }
 
-void MapUi::drawTerrain(MapPainter& p, bool full)
+void MapUi::drawTerrain(MapPainter& p, bool full, const MapPalette& pal)
 {
     const MapView& v = p.view();
     const float s = v.scale;
@@ -419,13 +239,14 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
     // Water everywhere, then the land on top.
     {
         const glm::vec2 q[4] = {v.clipMin, {v.clipMax.x, v.clipMin.y}, v.clipMax, {v.clipMin.x, v.clipMax.y}};
-        p.convexScreen(q, 4, kWater);
+        p.convexScreen(q, 4, pal.water);
     }
-    drawContour(p, pickLevel(g.land(), s, 2.0f), origin, kLand);
-    drawContour(p, pickLevel(g.forest(), s, 3.0f), origin, kForest);
+    drawContour(p, pickLevel(g.land(), s, 2.0f), origin, pal.land);
+    drawContour(p, pickLevel(g.sand(), s, 2.5f), origin, pal.sand);
+    drawContour(p, pickLevel(g.forest(), s, 3.0f), origin, pal.forest);
     const float hillAlpha[MapGeometry::kHeightBands] = {0.035f, 0.05f, 0.07f, 0.16f};
     for (int b = 0; b < MapGeometry::kHeightBands; ++b)
-        drawContour(p, pickLevel(g.heights()[size_t(b)], s, 3.0f), origin, Rgba::white(hillAlpha[b]));
+        drawContour(p, pickLevel(g.heights()[size_t(b)], s, 3.0f), origin, pal.hills.withAlpha(hillAlpha[b]));
 
     // Blocks.
     for (const MapBlock& b : g.blocks()) {
@@ -433,7 +254,7 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
             continue;
         if (b.kind == BlockKind::Shore)
             continue; // the lakefront: the land's own shape draws it (no stair steps)
-        const Rgba col = b.kind == BlockKind::Urban ? kUrban : b.kind == BlockKind::Park ? kPark : kLandmark;
+        const Rgba col = b.kind == BlockKind::Urban ? pal.urban : b.kind == BlockKind::Park ? pal.park : pal.landmark;
         p.rectWorld(b.min, b.max, col);
     }
 
@@ -442,7 +263,7 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
         const float width = 2.0f * w.halfWidth * s;
         if (w.halfWidth < 5.0f && s < 0.06f)
             continue;
-        p.polylineWorld(w.points, std::max(width, w.halfWidth < 5.0f ? 1.0f : 1.6f), kWater);
+        p.polylineWorld(w.points, std::max(width, w.halfWidth < 5.0f ? 1.0f : 1.6f), pal.waterNear);
     }
 
     // Roads: country roads always; the city's mile arterials soon after, then
@@ -474,9 +295,9 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
                     continue;
                 const float w = country ? countryW : arterial ? arterialW : streetW;
                 if (pass == 0)
-                    p.lineWorld(r.a, r.b, w + 2.0f, kCasing);
+                    p.lineWorld(r.a, r.b, w + 2.0f, pal.casing);
                 else
-                    p.lineWorld(r.a, r.b, w, country ? kCountry : arterial ? kArterial : (s > 0.4f ? kStreetNear : kStreet));
+                    p.lineWorld(r.a, r.b, w, country ? pal.country : arterial ? pal.arterial : (s > 0.4f ? pal.streetNear : pal.street));
             }
 
     // Expressways, tollways, the parkway and the state highways, over everything.
@@ -496,12 +317,12 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
                 const roads::RouteKind kind = r.parent >= 0 ? net.routes()[size_t(r.parent)].spec.kind : r.spec.kind;
                 const bool big = r.spec.kind != roads::RouteKind::Highway && r.spec.kind != roads::RouteKind::Ramp;
                 const float w = std::max(big ? 2.6f : 1.8f, 2.0f * r.halfWidth * s);
-                Rgba col = kind == roads::RouteKind::Expressway ? Rgba{0.949f, 0.722f, 0.294f, 1.0f}
-                         : kind == roads::RouteKind::Tollway    ? Rgba{0.906f, 0.533f, 0.290f, 1.0f}
-                         : kind == roads::RouteKind::Parkway    ? Rgba{0.498f, 0.812f, 0.561f, 1.0f}
-                                                                       : Rgba{0.914f, 0.886f, 0.812f, 1.0f};
+                Rgba col = kind == roads::RouteKind::Expressway ? pal.expressway
+                         : kind == roads::RouteKind::Tollway    ? pal.tollway
+                         : kind == roads::RouteKind::Parkway    ? pal.parkway
+                                                                       : pal.highway;
                 if (pass == 0)
-                    p.polylineWorld(pts, w + 2.0f, kCasing);
+                    p.polylineWorld(pts, w + 2.0f, pal.casing);
                 else
                     p.polylineWorld(pts, w, col);
             }
@@ -516,7 +337,7 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
         for (size_t i = 0; i < line.track.samples.size(); i += size_t(step))
             pts.push_back(line.track.samples[i].p);
         pts.push_back(line.track.samples.back().p);
-        p.polylineWorld(pts, 4.0f, kCasing);
+        p.polylineWorld(pts, 4.0f, pal.casing);
         p.polylineWorld(pts, 2.2f, Rgba{0.710f, 0.549f, 1.0f, 1.0f});
     }
 
@@ -770,6 +591,16 @@ void MapUi::drawBadge(glm::vec2 c, float r, const MapPlace& place, bool highligh
         m_canvas.ring(c, r + 3.2f, 1.6f, kOwned);
 }
 
+// Where a place's icon goes: on its spot, or (the tilted pause map) up on a
+// stalk about 30 px tall, so icons stand clear of the buildings.
+glm::vec2 MapUi::iconAt(const MapView& v, glm::vec2 world)
+{
+    if (!v.perspective() || v.tilt <= 0.02f)
+        return v.toScreen(world);
+    const float px = 34.0f * std::max(v.clipMax.y / 1080.0f, 0.5f); // (x sin tilt on screen: grows as it tilts)
+    return v.toScreen(world, px / std::max(v.scaleAt(world), 1e-3f));
+}
+
 int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int selected, float zoom)
 {
     const MapView& v = p.view();
@@ -802,7 +633,7 @@ int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int 
 
     std::vector<std::pair<int, glm::vec2>> drawn;
     if (selected >= 0) {
-        const glm::vec2 s = v.toScreen(all[size_t(selected)].position);
+        const glm::vec2 s = iconAt(v, all[size_t(selected)].position);
         take(s);
         drawn.push_back({selected, s});
     }
@@ -810,9 +641,9 @@ int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int 
         if (i == selected)
             continue;
         const MapPlace& place = all[size_t(i)];
-        if (!shown(place) || place.priority < minPriority || place.type == "Town")
+        if (!shown(place) || place.priority < minPriority || place.type == "Town" || !v.inFront(place.position))
             continue; // (towns: their names are on the map)
-        const glm::vec2 s = v.toScreen(place.position);
+        const glm::vec2 s = iconAt(v, place.position);
         if (!v.inside(s, v.clip ? -r - 2.0f : r))
             continue;
         if (!isFree(s))
@@ -831,6 +662,10 @@ int MapUi::drawPlaces(MapPainter& p, float r, glm::vec2 cursor, bool hover, int 
             }
         }
     }
+    // Tilted: each icon floats on a thin stalk from its spot on the ground.
+    if (v.perspective() && v.tilt > 0.02f)
+        for (const auto& d : drawn)
+            m_canvas.line(v.toScreen(all[size_t(d.first)].position), d.second, 1.6f, {0.07f, 0.08f, 0.12f, 0.75f});
     // Least important first, so the important ones sit on top.
     for (auto it = drawn.rbegin(); it != drawn.rend(); ++it)
         if (it->first != hovered && it->first != selected)
@@ -953,7 +788,7 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
     m_canvas.rect(frameMin - glm::vec2(3.0f * u), size + glm::vec2(6.0f * u), border);
 
     MapPainter p(m_canvas, v);
-    drawTerrain(p, false);
+    drawTerrain(p, false, MapPalette::dark());
     drawWanted(p, live);
     drawRoute(p, 4.0f * u);
     if (m_shown3d > 0.0f)
@@ -1166,226 +1001,6 @@ void MapUi::wrapText(const std::string& text, glm::vec2 at, float width, float s
         word.clear();
     }
     flush();
-}
-
-void MapUi::drawLegend(const Layout& l)
-{
-    const float u = l.u;
-    m_canvas.rect(l.legend, l.legendSize, kPanel);
-    float y = l.legend.y + 10.0f * u;
-    m_canvas.text("MAP KEY", {l.legend.x + 16.0f * u, y + 22.0f * u}, 22.0f * u, kAccent);
-    m_canvas.text("CLICK TO SHOW / HIDE", {l.legend.x + l.legendSize.x - 14.0f * u, y + 21.0f * u}, 15.0f * u,
-                  Rgba::white(0.45f), TextAlign::Right);
-    y += l.row;
-    for (int c = 0; c < kCategoryCount; ++c) {
-        const bool on = m_filter[size_t(c)];
-        if (m_legendHover == c)
-            m_canvas.rect({l.legend.x + 4.0f * u, y + 1.0f * u}, {l.legendSize.x - 8.0f * u, l.row - 2.0f * u}, Rgba::white(0.07f));
-        const CategoryInfo& info = categoryInfo(PlaceCategory(c));
-        const glm::vec2 ic(l.legend.x + 28.0f * u, y + l.row * 0.5f);
-        MapPlace sample;
-        sample.category = PlaceCategory(c);
-        sample.glyph = c == int(PlaceCategory::Services) ? Glyph::Shield : c == int(PlaceCategory::Wild) ? Glyph::Crosshair
-                     : c == int(PlaceCategory::Rob) ? Glyph::Dollar : c == int(PlaceCategory::Shop) ? Glyph::Bag
-                     : c == int(PlaceCategory::Food) ? Glyph::Fork : c == int(PlaceCategory::Gas) ? Glyph::Pump
-                     : c == int(PlaceCategory::Garage) ? Glyph::Wrench : c == int(PlaceCategory::Home) ? Glyph::House
-                     : c == int(PlaceCategory::Activity) ? Glyph::Flag : c == int(PlaceCategory::Landmark) ? Glyph::Diamond
-                     : c == int(PlaceCategory::CarStorage) ? Glyph::GarageDoor : c == int(PlaceCategory::Impound) ? Glyph::Lock
-                     : c == int(PlaceCategory::Parking) ? Glyph::LetterP : c == int(PlaceCategory::Dive) ? Glyph::Wave : Glyph::Sail;
-        if (on) {
-            m_canvas.disc(ic, 10.0f * u, {info.r, info.g, info.b, 1.0f});
-            const float lum = 0.3f * info.r + 0.59f * info.g + 0.11f * info.b;
-            drawGlyph(sample.glyph, ic, 10.0f * u, lum > 0.55f ? Rgba{0.07f, 0.08f, 0.09f, 0.92f} : Rgba::white(0.96f));
-        } else {
-            m_canvas.ring(ic, 9.0f * u, 1.5f * u, Rgba::white(0.3f));
-        }
-        const float base = y + l.row * 0.5f + m_canvas.capHeight(19.0f * u) * 0.5f;
-        m_canvas.text(upper(info.name), {l.legend.x + 48.0f * u, base}, 19.0f * u, Rgba::white(on ? 0.92f : 0.35f));
-        m_canvas.text(std::to_string(m_places->count(PlaceCategory(c))), {l.legend.x + l.legendSize.x - 16.0f * u, base},
-                      17.0f * u, Rgba::white(on ? 0.5f : 0.25f), TextAlign::Right);
-        y += l.row;
-    }
-    {
-        const bool anyOn = std::any_of(m_filter.begin(), m_filter.end(), [](bool b) { return b; });
-        if (m_legendHover == kCategoryCount)
-            m_canvas.rect({l.legend.x + 4.0f * u, y + 1.0f * u}, {l.legendSize.x - 8.0f * u, l.row - 2.0f * u}, Rgba::white(0.07f));
-        m_canvas.text(anyOn ? "HIDE ALL" : "SHOW ALL", {l.legend.x + 48.0f * u, y + l.row * 0.5f + m_canvas.capHeight(18.0f * u) * 0.5f},
-                      18.0f * u, kAccent.withAlpha(0.9f));
-        y += l.row;
-    }
-    {
-        const float base = y + l.row * 0.5f + m_canvas.capHeight(17.0f * u) * 0.5f;
-        m_canvas.text("ROB TIER", {l.legend.x + 16.0f * u, base}, 17.0f * u, Rgba::white(0.6f));
-        const float x0 = l.legend.x + 110.0f * u, w = (l.legendSize.x - 124.0f * u) / 4.0f;
-        const char* chips[4] = {"ALL", "2+", "3+", "4"};
-        for (int i = 0; i < 4; ++i) {
-            const bool on = m_minTier == i + 1;
-            const glm::vec2 a(x0 + float(i) * w + 2.0f * u, y + 4.0f * u);
-            m_canvas.rect(a, {w - 4.0f * u, l.row - 8.0f * u},
-                          on ? Rgba{0.94f, 0.27f, 0.27f, 0.95f} : Rgba::white(m_legendHover == 100 + i ? 0.16f : 0.08f));
-            m_canvas.text(chips[i], {a.x + (w - 4.0f * u) * 0.5f, base}, 17.0f * u, Rgba::white(on ? 1.0f : 0.7f), TextAlign::Center);
-        }
-    }
-}
-
-void MapUi::drawCard(const Layout& l, const MapLive& live)
-{
-    const int index = m_hover >= 0 ? m_hover : m_selected;
-    if (index < 0)
-        return;
-    const MapPlace& p = m_places->all()[size_t(index)];
-    const bool owned = m_places->owned(p);
-    const float u = l.u;
-    const Rgba col = catColour(p, owned);
-    const float pad = 20.0f * u, textW = l.cardW - pad * 2.0f;
-
-    // Lay out first (to size the panel), then draw: two passes over the same steps.
-    std::vector<redline::OverlayVertex> scratch;
-    float height = 0.0f;
-    for (int pass = 0; pass < 2; ++pass) {
-        float y = l.card.y + 34.0f * u;
-        const glm::vec2 x(l.card.x + pad, 0.0f);
-        if (pass == 1) {
-            m_canvas.append(*m_target);
-            m_canvas.rect(l.card, {l.cardW, height}, kPanel);
-            m_canvas.rect(l.card, {5.0f * u, height}, col);
-        } else {
-            m_canvas.append(scratch); // measuring only
-        }
-        m_canvas.text(upper(categoryInfo(p.category).name), {x.x, y}, 17.0f * u, col);
-        if (p.enterable)
-            m_canvas.text("ENTERABLE", {l.card.x + l.cardW - pad, y}, 17.0f * u, Rgba::white(0.55f), TextAlign::Right);
-        y += 38.0f * u;
-        wrapText(upper(p.name), x, textW, 36.0f * u, Rgba::white(), 36.0f * u, y);
-        y -= 4.0f * u;
-        std::string sub = upper(p.type);
-        if (!p.area.empty())
-            sub += "   |   " + upper(p.area);
-        wrapText(sub, x, textW, 19.0f * u, Rgba::white(0.62f), 22.0f * u, y);
-        y += 8.0f * u;
-        if (!p.note.empty()) {
-            wrapText(upper(p.note), x, textW, 20.0f * u, Rgba::white(0.86f), 24.0f * u, y);
-            y += 8.0f * u;
-        }
-        auto row = [&](const std::string& label, const std::string& value, Rgba valueCol) {
-            m_canvas.rect({x.x, y - 18.0f * u}, {textW, 1.0f}, Rgba::white(0.1f));
-            m_canvas.text(label, {x.x, y + 6.0f * u}, 17.0f * u, Rgba::white(0.5f));
-            m_canvas.text(value, {x.x + textW, y + 6.0f * u}, 20.0f * u, valueCol, TextAlign::Right);
-            y += 32.0f * u;
-        };
-        y += 14.0f * u;
-        if (p.robTier > 0) {
-            m_canvas.rect({x.x, y - 18.0f * u}, {textW, 1.0f}, Rgba::white(0.1f));
-            m_canvas.text("ROB TIER", {x.x, y + 6.0f * u}, 17.0f * u, Rgba::white(0.5f));
-            const std::string name = upper(tierName(p.robTier));
-            const float nw = m_canvas.textWidth(name, 20.0f * u);
-            m_canvas.text(name, {x.x + textW, y + 6.0f * u}, 20.0f * u, {0.98f, 0.45f, 0.42f, 1.0f}, TextAlign::Right);
-            for (int i = 0; i < 4; ++i)
-                m_canvas.disc({x.x + textW - nw - 16.0f * u - float(3 - i) * 13.0f * u, y - 1.0f * u}, 4.5f * u,
-                              i < p.robTier ? Rgba{0.98f, 0.45f, 0.42f, 1.0f} : Rgba::white(0.18f));
-            y += 32.0f * u;
-        }
-        if (p.carSlots > 0)
-            row("CARS KEPT", std::to_string(p.carSlots), Rgba::white());
-        if (owned)
-            row("STATUS", "OWNED", kOwned);
-        else if (p.price > 0)
-            row("FOR SALE", money(p.price), kAccent);
-        row("DISTANCE", distanceText(glm::distance(live.player, p.position), live.metric), Rgba::white());
-        y += 4.0f * u;
-        const bool isWaypoint = m_hasWaypoint && glm::distance(m_waypoint, p.position) < 1.0f;
-        m_canvas.text(isWaypoint ? "WAYPOINT SET" : "RIGHT-CLICK / ENTER  SET WAYPOINT", {x.x, y + 4.0f * u}, 17.0f * u,
-                      isWaypoint ? kWaypoint : Rgba::white(0.55f));
-        y += 22.0f * u;
-        height = y - l.card.y;
-    }
-}
-
-void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
-{
-    const Layout l(screen);
-    const float u = l.u;
-
-    MapPainter p(m_canvas, m_full);
-    drawTerrain(p, true);
-    drawWanted(p, live);
-    drawRoute(p, 5.0f * u);
-    drawLabels(p);
-    const float s = m_full.scale / u;
-    const float r = (7.0f + 4.0f * smooth(0.06f, 0.6f, s)) * u;
-    const bool overPanel = l.rowAt(m_cursor) >= 0 || m_cursor.y < l.top || m_cursor.y > l.H - l.bottom;
-    m_hover = drawPlaces(p, r, m_cursor, !overPanel && !m_dragging, m_selected, s);
-    drawBlips(p, live, r * 1.2f, false, {}, {});
-
-    // The waypoint, you.
-    m_hoverWaypoint = false;
-    if (m_hasWaypoint) {
-        const glm::vec2 w = m_full.toScreen(m_waypoint);
-        drawWaypointPin(w, 14.0f * u);
-        m_hoverWaypoint = m_hover < 0 && glm::distance(m_cursor, w - glm::vec2(0.0f, 14.0f * u)) < 16.0f * u;
-    }
-    const glm::vec2 me = m_full.toScreen(live.player);
-    m_canvas.disc(me, 26.0f * u, Rgba::white(0.07f));
-    drawPlayer(me, live.heading * glm::vec2(1.0f, 1.0f), 12.0f * u);
-
-    // --- Header ---
-    m_canvas.rect({0.0f, 0.0f}, {l.W, l.top}, {0.02f, 0.025f, 0.03f, 0.88f});
-    m_canvas.rect({0.0f, l.top - 2.0f * u}, {l.W, 2.0f * u}, kAccent.withAlpha(0.8f));
-    {
-        float x = 28.0f * u;
-        x += m_canvas.text("KASKAW", {x, 50.0f * u}, 46.0f * u, Rgba::white());
-        std::string where;
-        const glm::vec2 c = m_full.centre;
-        if (const District* d = m_world.districtAt(c))
-            where = "SHY TOWN  |  " + upper(d->name);
-        else if (const Settlement* t = m_world.settlementAt(c))
-            where = upper(t->name);
-        else {
-            const int ci = m_world.countyAt(c);
-            if (ci >= 0 && ci < int(m_world.counties().size()))
-                where = upper(m_world.counties()[size_t(ci)].name);
-        }
-        m_canvas.text(where, {x + 22.0f * u, 48.0f * u}, 24.0f * u, Rgba::white(0.6f));
-    }
-    {
-        std::string right;
-        if (m_hasWaypoint && m_route.active())
-            right = "WAYPOINT  " + distanceText(m_route.metres(), live.metric);
-        else
-            right = "NO WAYPOINT";
-        const float tw = m_canvas.text(right, {l.W - 28.0f * u, 46.0f * u}, 24.0f * u,
-                                       m_hasWaypoint ? kWaypoint : Rgba::white(0.45f), TextAlign::Right);
-        if (live.stars > 0) {
-            m_canvas.text("WANTED " + std::to_string(live.stars) + (live.stars == 1 ? " STAR" : " STARS"),
-                          {l.W - 56.0f * u - tw, 46.0f * u}, 24.0f * u, {1.0f, 0.35f, 0.3f, 1.0f}, TextAlign::Right);
-        }
-    }
-
-    drawLegend(l);
-    drawCard(l, live);
-
-    // --- Footer: scale, controls, what's under the cursor ---
-    m_canvas.rect({0.0f, l.H - l.bottom}, {l.W, l.bottom}, {0.02f, 0.025f, 0.03f, 0.88f});
-    {
-        const float steps[] = {25, 50, 100, 200, 500, 1000, 2000, 5000};
-        float metres = steps[0];
-        for (float m : steps)
-            if (m * m_full.scale <= 170.0f * u)
-                metres = m;
-        const float len = metres * m_full.scale;
-        const float x = 28.0f * u, y = l.H - l.bottom * 0.5f + 4.0f * u;
-        m_canvas.rect({x, y}, {len, 2.0f * u}, Rgba::white(0.85f));
-        m_canvas.rect({x, y - 8.0f * u}, {2.0f * u, 10.0f * u}, Rgba::white(0.85f));
-        m_canvas.rect({x + len - 2.0f * u, y - 8.0f * u}, {2.0f * u, 10.0f * u}, Rgba::white(0.85f));
-        m_canvas.text(metres >= 1000.0f ? std::to_string(int(metres / 1000.0f)) + " KM" : std::to_string(int(metres)) + " M",
-                      {x + len + 10.0f * u, y + 6.0f * u}, 18.0f * u, Rgba::white(0.75f));
-    }
-    m_canvas.text("DRAG / WASD  MOVE      SCROLL / Q E  ZOOM      RIGHT-CLICK / ENTER  WAYPOINT      BACKSPACE  CLEAR      M / ESC  CLOSE",
-                  {l.W * 0.5f, l.H - l.bottom * 0.5f + 7.0f * u}, 18.0f * u, Rgba::white(0.6f), TextAlign::Center);
-    if (m_cursor.y > l.top && m_cursor.y < l.H - l.bottom && l.rowAt(m_cursor) < 0) {
-        const std::string here = upper(describe(m_world, m_full.toWorld(m_cursor)));
-        m_canvas.text(here, {l.W - 28.0f * u, l.H - l.bottom * 0.5f + 7.0f * u}, 18.0f * u, Rgba::white(0.75f), TextAlign::Right);
-    }
 }
 
 } // namespace sandbox::map

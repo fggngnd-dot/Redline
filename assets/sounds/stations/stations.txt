@@ -1,0 +1,21 @@
+# Redline radio: station ids in dial order (FM, then AM). Each has <id>/station.txt.
+# The talk stations (WGAB, The Score Settler) and KNEWS join once their scripts
+# (tools/music/scripts) are recorded by real voices.
+blueline
+kaskaw
+krust
+southside
+deepdish
+lakefront
+pachanga
+wprt
+polkadots
+# The time travel game: Springfield, by year (tools/music/springfield.py).
+sgf_barndance
+sgf_ballroom
+sgf_nighttrain
+sgf_parade
+sgf_country
+sgf_rock
+sgf_jazz
+sgf_beat

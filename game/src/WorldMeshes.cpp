@@ -1,10 +1,16 @@
+#include "ShyTown.h"
 #include "WorldMeshes.h"
+#include "springfield/HouseSurfaces.h"
+#include "springfield/Square.h"
+#include "springfield/StreetDressing.h"
+#include "springfield/Houses.h"
 #include "destruction/Craters.h"
 #include "destruction/Facades.h"
 #include "fuel/Forecourt.h"
 #include "nuclear/Plant.h"
 #include "PowerLines.h"
 #include "IndustrialYards.h"
+#include "PeriodStreets.h"
 #include "power/Yard.h"
 #include "Foliage.h"
 #include "trees/Rocks.h"
@@ -12,6 +18,7 @@
 #include "GroundMeshes.h"
 #include "Landmarks.h"
 #include "Signs.h"
+#include "springfield/ShopSigns.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "wild/WildCountry.h"
@@ -23,6 +30,7 @@
 #include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
+#include "weather/Felled.h"
 
 #include <algorithm>
 #include <array>
@@ -168,12 +176,32 @@ thread_local bool g_buildingCollision = false;
 thread_local bool g_midDetail = false;
 
 
+// Set while streetTreesForBlock lists a block's trees: tree() notes each one instead of building it.
+thread_local std::vector<StreetTreeSite>* g_treeSink = nullptr;
+
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
 {
     // A street tree at real size (Foliage.cpp): 7-10 m, a bark trunk that
     // forks into limbs, and a crown of cut-out leaf cards.
     const uint64_t seed = (uint64_t(rng.next()) << 32) | rng.next();
-    broadleafTree(mb, base, seed, simple ? 0.9f : 1.0f, far, simple);
+    const float size = simple ? 0.9f : 1.0f;
+    if (g_treeSink) {
+        g_treeSink->push_back({base, seed, size, treeKey(base)});
+        return;
+    }
+    if (anyFelled() && felled(FelledKind::Tree, treeKey(base))) {
+        // A storm brought it down (weather/StormDamage draws it lying where
+        // it fell): the stump, its top torn ragged, is left.
+        if (!far) {
+            Random st(seed ^ 0x5707);
+            const float r = 0.17f * size, h = st.range(0.35f, 1.1f);
+            mb.texture = -1;
+            mb.cylinder(base - glm::vec3(0, 0.1f, 0), r, h + 0.1f, {0.3f, 0.25f, 0.19f}, Material::Plain, 9);
+            mb.cylinder(base + glm::vec3(0, h, 0), r * 0.92f, 0.03f, {0.62f, 0.52f, 0.38f}, Material::Plain, 9); // pale broken wood
+        }
+        return;
+    }
+    broadleafTree(mb, base, seed, size, far, simple);
 }
 
 // One side of a building, in its own coordinates: u runs along the wall
@@ -265,6 +293,17 @@ Room shopRoom(const Lot& lot, float baseY)
     default: return {{x1, z0}, {0, 1}, {-1, 0}, z1 - z0, x1 - x0, baseY}; // door on +X
     }
 }
+
+// The name over a shop: one of its year's own in Springfield's past, else one of the game's brands of its year.
+const SignRef& shopSign(SignKind kind, uint64_t seed, int year, float z, bool inSpringfield)
+{
+    if (inSpringfield && springfield::shopYear(year))
+        if (const SignRef* s = signNamed(springfield::shopFor(kind, seed, year, z).brand.name))
+            return *s;
+    return signFor(kind, seed, year); // Shy Town's: each year letters its own (Signs.cpp)
+}
+
+SignKind signKind(ShopKind k) { return k == ShopKind::Diner ? SignKind::Food : k == ShopKind::Clothing ? SignKind::Clothing : SignKind::Store; }
 
 glm::vec3 shopSignColor(ShopKind k)
 {
@@ -379,10 +418,10 @@ void shopShell(MeshBuilder& mb, const Lot& lot, float baseY, int wallTexture, co
            Material::Plain);
     {
         // The brand's name on the sign's face (lit at night by the sign shader).
-        const SignKind kind = lot.shop == ShopKind::Diner ? SignKind::Food : lot.shop == ShopKind::Clothing ? SignKind::Clothing : SignKind::Store;
+        const SignKind kind = signKind(lot.shop);
         const glm::vec2 c = room.at(room.width * 0.5f, -kWall - 0.26f);
         const glm::vec2 out = -room.vDir;
-        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, signFor(kind, lot.seed), kDoorW + 3.0f);
+        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, shopSign(kind, lot.seed, lot.year, c.y, lot.springfield), kDoorW + 3.0f);
     }
 }
 
@@ -484,7 +523,7 @@ void shopInterior(MeshBuilder& mb, const Lot& lot, float baseY)
 constexpr float kFloorH = 3.4f;   // floor to floor, upper floors
 constexpr float kGroundH = 4.2f;  // the taller ground floor (shops, lobbies)
 
-enum class Style { RedBrick, DarkBrick, FactoryBrick, YellowBrick, Limestone, Plaster, Concrete, Count };
+enum class Style { RedBrick, DarkBrick, FactoryBrick, YellowBrick, Limestone, Plaster, Concrete, Clapboard, Count };
 
 struct FacadeLook {
     Style style;
@@ -499,7 +538,12 @@ struct FacadeLook {
     bool cornice = true;
     bool fireEscape = false;
     int storefront = 0;     // 0 none, 1 glass, 2 roll-down shutters
+    int year = 0;           // the lot's: past years have shops of their own (springfield/ShopSigns.h), period shopfronts
+    bool springfield = false; // Springfield's lot: its own shops of the year
     buildings::Room room = buildings::Room::Flat; // what's behind the windows
+    bool blind = false;                 // no windows over the ground floor
+    const char* sign = nullptr;         // over the shop windows (nullptr: any brand)
+    glm::vec3 band{-1.0f};              // the sign band's paint (negative: any)
 };
 
 // Everything about a building's shape that both the near and far versions
@@ -536,7 +580,15 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     case Facade::Plaster: f.style = Style::Plaster; break;
     default: f.style = Style::Concrete; break;
     }
+    // The wooden city (before the 1872 fire limits, ShyTown.h): two buildings in three were
+    // balloon frame under clapboard; brick and stone mostly downtown. Own dice.
+    if (shytown::woodenLot(lot.year, lot.seed, density))
+        f.style = Style::Clapboard;
+    else if (shytown::woodenCity(lot.year) && (f.style == Style::Concrete || f.style == Style::Plaster))
+        f.style = Random(hashOf(lot.seed, 1872)).chance(0.6f) ? Style::RedBrick : Style::Limestone;
     f.room = info.room;
+    f.year = lot.year;
+    f.springfield = lot.springfield;
     switch (f.style) {
     case Style::RedBrick: f.wall = s.brickRed; break;
     case Style::DarkBrick: f.wall = s.brickDark; break;
@@ -544,8 +596,13 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     case Style::YellowBrick: f.wall = s.brickYellow; break;
     case Style::Limestone: f.wall = s.limestone; break;
     case Style::Plaster: f.wall = s.plaster; break;
+    case Style::Clapboard: f.wall = s.clapboard; break;
     default: f.wall = s.concreteWall; break;
     }
+    // Before the 1960s a city's stone or cast-stone fronts were cut blocks laid in courses with their joints
+    // showing (Lemont limestone and Bedford stone in Shy Town), not a weathered slab or poured concrete.
+    if (lot.year != 0 && lot.year < 1960 && !lot.springfield && (f.style == Style::Limestone || f.style == Style::Concrete) && s.ashlar >= 0)
+        f.wall = s.ashlar;
     // Trim (sills, lintels, cornices) is pale cast stone; the sandstone
     // texture is a dark, weathered stone, so it is tinted up when used for walls.
     f.trim = f.style == Style::Concrete ? s.concrete : s.plaster;
@@ -553,10 +610,14 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     if (f.style == Style::Plaster) {
         const glm::vec3 pastel[] = {{0.95f, 0.9f, 0.8f}, {0.85f, 0.88f, 0.9f}, {0.95f, 0.85f, 0.75f}, {0.82f, 0.9f, 0.82f}};
         f.tint = pastel[rng.next() % 4];
+    } else if (f.style == Style::Clapboard) {
+        // White lead, cream, stone grey, buff, a red oxide, or the bare boards gone grey.
+        const glm::vec3 paint[] = {{1.5f, 1.48f, 1.4f}, {1.45f, 1.35f, 1.1f}, {1.15f, 1.15f, 1.12f}, {1.4f, 1.22f, 0.9f}, {0.95f, 0.5f, 0.4f}, {0.85f, 0.85f, 0.82f}};
+        f.tint = paint[rng.next() % 6];
     } else {
         f.tint = glm::vec3(rng.range(0.9f, 1.08f));
     }
-    if (f.style == Style::Limestone)
+    if (f.style == Style::Limestone && f.wall != s.ashlar) // (the cut blocks are pale already)
         f.tint *= 1.7f;
     const glm::vec3 frames[] = {{0.92f, 0.92f, 0.9f}, {0.07f, 0.07f, 0.08f}, {0.1f, 0.2f, 0.15f},
                                 {0.32f, 0.2f, 0.12f}, {0.45f, 0.38f, 0.28f}};
@@ -564,7 +625,7 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     f.bay = rng.range(2.7f, 3.5f);
     f.windowW = std::min(f.bay - 0.9f, rng.range(1.0f, 1.6f));
     f.windowH = rng.range(1.7f, 2.1f);
-    f.lintels = f.style != Style::Concrete && f.style != Style::Plaster;
+    f.lintels = f.style != Style::Concrete && f.style != Style::Plaster && f.style != Style::Clapboard;
     f.cornice = f.style != Style::Concrete || rng.chance(0.3f);
     const bool brickish = f.style == Style::RedBrick || f.style == Style::DarkBrick || f.style == Style::FactoryBrick ||
                           f.style == Style::YellowBrick;
@@ -606,6 +667,40 @@ FacadeLook lookFor(const Lot& lot, const buildings::BuildingInfo& info, float de
     default:
         break;
     }
+    // Before the malls, downtown Springfield and Commercial Street were shops at the pavement nearly all the way.
+    if (lot.year > 0 && lot.year < 1970 && (density >= 0.45f || (lot.springfield && springfield::onCommercialStreet(lot.z0)))) {
+        const bool stock = info.use == Use::Warehouse || info.use == Use::Loft;
+        if (Random(hashOf(lot.seed, 1955)).chance(stock ? 0.75f : 0.92f))
+            f.storefront = 1;
+    }
+
+    // Painted steel roll-down shutters are a later look: a past year's shops show their windows.
+    if (lot.year != 0 && lot.year < 1960 && f.storefront == 2)
+        f.storefront = 1;
+    if (f.style == Style::Clapboard)
+        f.fireEscape = false;
+    if (lot.front != Front::None) { // one of the square's own buildings, as it was
+        const springfield::FrontLook own = springfield::frontLook(lot);
+        f.tint = own.tint;
+        if (own.glazed && springfield::houseSurfaces().terraCotta >= 0) {
+            f.wall = f.trim = springfield::houseSurfaces().terraCotta;
+        } else if (springfield::houseSurfaces().paint >= 0) {
+            f.trim = springfield::houseSurfaces().paint;
+            if (own.stucco)
+                f.wall = f.trim;
+        }
+        f.trimTint = own.trim;
+        f.frame = own.frame;
+        f.band = own.band;
+        f.bay = own.bay;
+        f.windowW = own.windowW;
+        f.windowH = own.windowH;
+        f.cornice = own.cornice;
+        f.blind = own.blind;
+        f.sign = own.sign;
+        f.storefront = 1;
+        f.fireEscape = false;
+    }
     return f;
 }
 
@@ -618,8 +713,14 @@ void rollShape(Random& rng, const Lot& lot, float density, int& floors, bool& gl
     if (density > 0.55f && rng.chance(0.04f)) floors += rng.range(10, 25);
     if (lot.shop != ShopKind::None) floors = std::max(floors, 2);
     if (lot.lowRise) floors = std::min(floors, 3);
+    if (lot.maxFloors > 0) floors = std::min(floors, lot.maxFloors);
+    if (shytown::woodenLot(lot.year, lot.seed, density)) floors = std::min(floors, 3); // a balloon frame: two or three storeys
+    else if (shytown::businessCore(lot.year, density) && lot.front == Front::None)
+        floors = std::max(floors, 4 + int(hashOf(lot.seed, 1870) % 2u)); // the core's business blocks: four and five storeys
     glass = floors >= 14 && rng.chance(0.55f);
+    if (lot.masonry) glass = false;
     if (lot.shop != ShopKind::None) glass = false;
+    if (lot.front != Front::None) floors = springfield::frontLook(lot).floors;
 }
 
 Massing massingFor(const Lot& lot, float baseY, float density)
@@ -635,7 +736,9 @@ Massing massingFor(const Lot& lot, float baseY, float density)
     float roofY = baseY + m.height;
     glm::vec2 rmin{lot.x0, lot.z0}, rmax{lot.x1, lot.z1};
     m.tiers.push_back({rmin, rmax, baseY, roofY});
-    if (m.floors >= 12 && footprint > 14.0f && rng.chance(0.55f)) {
+    // Under the 1923 zoning every tall building steps back above its cornice (ShyTown.h).
+    const bool setbacks = shytown::setbacksIn(lot.year) && m.floors >= 14;
+    if (lot.front == Front::None && m.floors >= 12 && footprint > 14.0f && (rng.chance(0.55f) || setbacks)) {
         const int tiers = rng.range(1, 2);
         for (int t = 0; t < tiers; ++t) {
             const glm::vec2 size = rmax - rmin;
@@ -744,6 +847,141 @@ void windowBand(MeshBuilder& mb, const Side& s, float v0, float v1, const Facade
     mb.texture = -1;
 }
 
+// The street front of a shop in a past year (f.year, 1885-1959): a striped canvas
+// awning on iron arms over the windows (1920s shops shaded their window
+// displays from the sun), and on some a double-sided board hung out from the
+// wall on an iron bracket so it reads from down the sidewalk. Own dice.
+void periodShopfront(MeshBuilder& mb, const Side& s, float u0, float u1, float v0, const FacadeLook& f, uint64_t seed)
+{
+    Random rng(hashOf(seed, 1926));
+    mb.texture = -1;
+    const glm::vec3 up(0, 1, 0);
+    const glm::vec3 iron{0.05f, 0.06f, 0.055f};
+    if (f.year != 0 && f.year < 1890 && f.style != Style::Clapboard) {
+        // A cast-iron front (the 1850s-80s business blocks'): slim fluted columns between the plate glass,
+        // painted to pass for stone, with moulded capitals under the sign band.
+        const glm::vec3 paint = rng.chance(0.5f) ? glm::vec3(0.62f, 0.6f, 0.55f) : glm::vec3(0.16f, 0.18f, 0.16f);
+        const int bays = std::max(2, int(std::round((u1 - u0) / 2.1f)));
+        for (int b = 0; b <= bays; ++b) {
+            const float u = u0 + (u1 - u0) * float(b) / float(bays);
+            s.box(mb, u - 0.11f, u + 0.11f, v0, v0 + 0.35f, 0.0f, 0.2f, paint * 0.9f, Material::Metal);          // the plinth
+            s.box(mb, u - 0.08f, u + 0.08f, v0 + 0.35f, v0 + 2.75f, 0.0f, 0.16f, paint, Material::Metal);       // the shaft
+            s.box(mb, u - 0.13f, u + 0.13f, v0 + 2.75f, v0 + 3.0f, 0.0f, 0.22f, paint * 1.05f, Material::Metal); // the capital
+        }
+    }
+    if (rng.chance(0.9f)) {
+        // Canvas: two colours in stripes, or one plain colour, faded by the sun.
+        static const glm::vec3 kCanvas[][2] = {
+            {{0.12f, 0.30f, 0.16f}, {0.78f, 0.75f, 0.66f}}, // green and cream
+            {{0.48f, 0.10f, 0.08f}, {0.80f, 0.76f, 0.66f}}, // red and cream
+            {{0.36f, 0.24f, 0.13f}, {0.74f, 0.64f, 0.44f}}, // brown and tan
+            {{0.10f, 0.16f, 0.32f}, {0.78f, 0.76f, 0.70f}}, // navy and white
+            {{0.20f, 0.26f, 0.18f}, {0.20f, 0.26f, 0.18f}}, // plain dark green
+        };
+        // The gaslight years' awnings were mostly plain duck canvas, buff or weathered brown, or a faded
+        // narrow stripe (Lake Street, late 1860s): no bold red and white.
+        static const glm::vec3 kDuck[][2] = {
+            {{0.70f, 0.66f, 0.56f}, {0.70f, 0.66f, 0.56f}}, // unbleached duck
+            {{0.62f, 0.55f, 0.42f}, {0.62f, 0.55f, 0.42f}}, // buff
+            {{0.40f, 0.33f, 0.25f}, {0.40f, 0.33f, 0.25f}}, // weathered brown
+            {{0.30f, 0.33f, 0.27f}, {0.30f, 0.33f, 0.27f}}, // faded dark green
+            {{0.42f, 0.30f, 0.24f}, {0.68f, 0.63f, 0.53f}}, // a faded red-brown stripe on duck
+            {{0.32f, 0.36f, 0.42f}, {0.68f, 0.65f, 0.57f}}, // a faded blue stripe on duck
+        };
+        const bool gaslit = f.year != 0 && f.year < 1890;
+        const auto& pair = gaslit ? kDuck[size_t(rng.range(0, 5))] : kCanvas[size_t(rng.range(0, 4))];
+        const float fade = gaslit ? rng.range(0.8f, 0.95f) : rng.range(0.85f, 1.05f);
+        const float hi = v0 + 3.0f, lo = v0 + 2.45f, reach = rng.range(1.3f, 1.7f), stripe = 0.32f;
+        int k = 0;
+        for (float a = u0; a < u1 - 1e-3f; a += stripe, ++k) {
+            const float b = std::min(a + stripe, u1);
+            const glm::vec3 c = pair[k % 2] * fade;
+            quadFacing(mb, s.at(a, hi, 0.1f), s.at(b, hi, 0.1f), s.at(b, lo, reach), s.at(a, lo, reach), s.n + up, c, Material::Plain);
+            const glm::vec3 under(0.0f, -0.012f, 0.0f); // the canvas's underside, a hair below (no z-fighting)
+            quadFacing(mb, s.at(a, hi, 0.1f) + under, s.at(b, hi, 0.1f) + under, s.at(b, lo, reach) + under, s.at(a, lo, reach) + under,
+                       -s.n - up, c * 0.55f, Material::Plain);
+            // The scalloped valance hanging from the front edge.
+            const float drop = 0.24f + 0.04f * std::sin(float(k) * 3.14159f);
+            quadFacing(mb, s.at(a, lo, reach), s.at(b, lo, reach), s.at(b, lo - drop, reach), s.at(a, lo - drop, reach), s.n, c, Material::Plain);
+            quadFacing(mb, s.at(a, lo, reach - 0.01f), s.at(b, lo, reach - 0.01f), s.at(b, lo - drop, reach - 0.01f), s.at(a, lo - drop, reach - 0.01f),
+                       -s.n, c * 0.55f, Material::Plain);
+        }
+        // Its iron arms at both ends, and the roller bar against the wall.
+        for (const float a : {u0 + 0.05f, u1 - 0.05f}) {
+            const glm::vec3 p = s.at(a, lo, reach), q = s.at(a, hi, 0.1f);
+            mb.box(glm::min(p, q) - glm::vec3(0.015f), glm::max(p, q) + glm::vec3(0.015f), iron, Material::Metal);
+        }
+        s.box(mb, u0, u1, hi - 0.06f, hi + 0.06f, 0.02f, 0.14f, iron, Material::Metal);
+    }
+    if (rng.chance(0.45f)) {
+        // A hanging sign on a bracket near one end, lettered on both faces.
+        const float a = rng.chance(0.5f) ? u0 + 0.5f : u1 - 0.5f;
+        const float y = v0 + 4.25f;
+        s.box(mb, a - 0.025f, a + 0.025f, y + 0.36f, y + 0.42f, 0.0f, 1.75f, iron, Material::Metal); // the arm
+        s.box(mb, a - 0.02f, a + 0.02f, y - 0.4f, y + 0.4f, 0.0f, 0.1f, iron, Material::Metal);      // its wall plate
+        s.box(mb, a - 0.04f, a + 0.04f, y - 0.3f, y + 0.3f, 0.25f, 1.65f, glm::vec3(0.05f), Material::Plain); // the board
+        const SignKind kind = f.room == buildings::Room::Shop ? SignKind::Store : SignKind::Street;
+        const SignRef& sign = signFor(kind, hashOf(seed, 23), f.year);
+        wallSign(mb, s.at(a + 0.045f, y, 0.95f), s.t, 0.5f, sign, 1.36f);
+        wallSign(mb, s.at(a - 0.045f, y, 0.95f), -s.t, 0.5f, sign, 1.36f);
+    }
+}
+
+// One dressed display window (a past year): a shallow box lined in painted
+// board or drapery, stepped risers covered in cloth, and the goods set out on
+// them (boxes, tins, bottles, bolts of cloth, hats on stands). Lit by the
+// day and the street (a lit-room material blows out at night). Own dice.
+void windowDisplay(MeshBuilder& mb, const Side& s, float a, float b, float y0, float y1, uint64_t seed)
+{
+    Random r(seed);
+    mb.texture = -1;
+    const float back = -0.95f;
+    static const glm::vec3 kLining[] = {{0.24f, 0.06f, 0.05f}, {0.10f, 0.13f, 0.08f}, {0.20f, 0.14f, 0.09f}, {0.12f, 0.09f, 0.13f}, {0.06f, 0.06f, 0.07f}}; // velvet, baize, walnut, plum, black
+    static const glm::vec3 kCloth[] = {{0.85f, 0.82f, 0.74f}, {0.30f, 0.08f, 0.08f}, {0.12f, 0.18f, 0.30f}, {0.70f, 0.62f, 0.42f}};
+    const glm::vec3 lining = kLining[size_t(r.range(0, 4))], cloth = kCloth[size_t(r.range(0, 3))];
+    // The box: back, sides, ceiling, floor.
+    s.rect(mb, a, b, y0, y1, back, lining, Material::Plain);
+    quadFacing(mb, s.at(a, y0, -0.12f), s.at(a, y1, -0.12f), s.at(a, y1, back), s.at(a, y0, back), s.t, lining * 0.8f, Material::Plain);
+    quadFacing(mb, s.at(b, y0, -0.12f), s.at(b, y1, -0.12f), s.at(b, y1, back), s.at(b, y0, back), -s.t, lining * 0.8f, Material::Plain);
+    quadFacing(mb, s.at(a, y1, -0.12f), s.at(b, y1, -0.12f), s.at(b, y1, back), s.at(a, y1, back), glm::vec3(0, -1, 0), glm::vec3(0.75f, 0.72f, 0.66f), Material::Plain);
+    quadFacing(mb, s.at(a, y0, -0.12f), s.at(b, y0, -0.12f), s.at(b, y0, back), s.at(a, y0, back), glm::vec3(0, 1, 0), cloth * 0.9f, Material::Plain);
+    // Two cloth-covered risers at the back.
+    s.box(mb, a + 0.05f, b - 0.05f, y0, y0 + 0.18f, back, back + 0.5f, cloth, Material::Plain);
+    s.box(mb, a + 0.05f, b - 0.05f, y0 + 0.18f, y0 + 0.36f, back, back + 0.25f, cloth * 0.92f, Material::Plain);
+    // The goods: a row on each step and a few up front.
+    const int kind = r.range(0, 3); // 0 boxes and tins, 1 bottles, 2 cloth and hats, 3 mixed
+    auto goods = [&](float u, float y, float d) {
+        const int k = kind == 3 ? r.range(0, 2) : kind;
+        const glm::vec3 c = glm::vec3(r.range(0.12f, 0.6f), r.range(0.1f, 0.45f), r.range(0.08f, 0.38f)); // period inks and dyes
+        if (k == 0) { // a box or a tin with a paper label
+            const float w = r.range(0.09f, 0.18f), h = r.range(0.12f, 0.3f);
+            s.box(mb, u - w, u + w, y, y + h, d - w, d + w, c, Material::Plain);
+            s.box(mb, u - w - 0.002f, u + w + 0.002f, y + h * 0.3f, y + h * 0.7f, d - w - 0.002f, d + w + 0.002f, glm::vec3(0.86f, 0.82f, 0.7f), Material::Plain);
+        } else if (k == 1) { // a bottle
+            const glm::vec3 p = s.at(u, y, d);
+            const float h = r.range(0.2f, 0.32f);
+            mb.cylinder(p, 0.035f, h * 0.7f, c * 0.6f, Material::Plain, 8);
+            mb.cylinder(p + glm::vec3(0, h * 0.7f, 0), 0.014f, h * 0.3f, c * 0.6f, Material::Plain, 6);
+        } else { // a bolt of cloth lying down, or a hat on a stand
+            const glm::vec3 p = s.at(u, y, d);
+            if (r.chance(0.5f)) {
+                s.box(mb, u - 0.16f, u + 0.16f, y, y + 0.08f, d - 0.12f, d + 0.12f, c, Material::Plain);
+            } else {
+                mb.cylinder(p, 0.01f, 0.28f, glm::vec3(0.1f), Material::Plain, 5);
+                mb.ellipsoid(p + glm::vec3(0, 0.3f, 0), {0.15f, 0.025f, 0.15f}, c * 0.5f, Material::Plain, 12, 4); // brim
+                mb.ellipsoid(p + glm::vec3(0, 0.35f, 0), {0.09f, 0.06f, 0.09f}, c * 0.5f, Material::Plain, 10, 6); // crown
+            }
+        }
+    };
+    for (float u = a + 0.2f; u < b - 0.15f; u += r.range(0.22f, 0.34f))
+        goods(u, y0 + 0.36f, back + 0.13f);
+    for (float u = a + 0.25f; u < b - 0.2f; u += r.range(0.28f, 0.42f))
+        goods(u, y0 + 0.18f, back + 0.38f);
+    for (float u = a + 0.35f; u < b - 0.3f; u += r.range(0.45f, 0.7f))
+        goods(u, y0, back + 0.7f);
+    // A card in the corner: the price or the maker.
+    s.box(mb, a + 0.08f, a + 0.3f, y0, y0 + 0.16f, -0.3f, -0.28f, glm::vec3(0.9f, 0.88f, 0.8f), Material::Plain);
+}
 // A shop window front for a ground floor: stone base, big panes with
 // mullions, a sign band, a recessed door. Or a closed roll-down shutter.
 void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, uint64_t seed)
@@ -758,11 +996,18 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     s.rect(mb, u1, s.length, v0, top, 0.0f, f.tint, Material::Plain);
     s.rect(mb, u0, u1, v0 + 3.55f, top, 0.0f, f.tint, Material::Plain);
     // Dark painted sign band.
-    const glm::vec3 band = glm::vec3(rng.range(0.05f, 0.25f), rng.range(0.05f, 0.2f), rng.range(0.05f, 0.2f));
+    glm::vec3 band = glm::vec3(rng.range(0.05f, 0.25f), rng.range(0.05f, 0.2f), rng.range(0.05f, 0.2f));
+    if (f.band.x >= 0.0f)
+        band = f.band;
     mb.texture = sf.metal;
     s.box(mb, u0, u1, v0 + 3.0f, v0 + 3.55f, -0.02f, 0.08f, band, Material::Plain);
     mb.texture = -1;
-    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, signFor(SignKind::Street, hashOf(seed, 7)), u1 - u0 - 0.4f);
+    const SignRef* own = f.sign ? signNamed(f.sign) : nullptr;
+    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, own ? *own : shopSign(SignKind::Street, hashOf(seed, 7), f.year, s.origin.z, f.springfield), u1 - u0 - 0.4f);
+    // A past year's shops (before the 1960s' plain fronts): canvas awnings, hanging signs, dressed windows.
+    const bool period = f.year != 0 && f.year < 1960;
+    if (period)
+        periodShopfront(mb, s, u0, u1, v0, f, seed);
     if (f.storefront == 2) { // closed for the day: roll-down shutter
         mb.texture = sf.shutter;
         s.rect(mb, u0, u1, v0, v0 + 3.0f, -0.1f, glm::vec3(rng.range(0.6f, 1.0f)), Material::Plain);
@@ -803,6 +1048,21 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
         }
         const glm::vec3 room{buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, rng.unit()), (b - a) / 4.0f, 2.45f / 4.0f};
         const size_t first = mb.vertexCount();
+        if (period) {
+            // A dressed display window, closed at the back (shops then built them as shallow
+            // lit boxes behind the plate glass), the shop seen over it through the transom.
+            windowDisplay(mb, s, a + 0.03f, b - 0.03f, v0 + 0.55f, v0 + 2.25f, hashOf(seed, 31, p));
+            s.rect(mb, a, b, v0 + 2.25f, v0 + 3.0f, -0.12f, glm::vec3(room.x, room.y, 0.75f / 4.0f), Material::Window);
+            auto& tv = mb.data().vertices;
+            const glm::vec2 tuv[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+            for (size_t k = 0; k < 4; ++k)
+                tv[tv.size() - 4 + k].uv = tuv[k];
+            mb.texture = -1;
+            s.box(mb, a - 0.03f, a + 0.03f, v0 + 0.55f, v0 + 3.0f, -0.14f, -0.06f, mullion, Material::Plain);
+            s.box(mb, b - 0.03f, b + 0.03f, v0 + 0.55f, v0 + 3.0f, -0.14f, -0.06f, mullion, Material::Plain);
+            s.box(mb, a, b, v0 + 2.22f, v0 + 2.28f, -0.14f, -0.06f, mullion, Material::Plain); // transom bar
+            continue;
+        }
         s.rect(mb, a, b, v0 + 0.55f, v0 + 3.0f, -0.12f, room, Material::Window);
         auto& verts = mb.data().vertices;
         const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
@@ -814,6 +1074,64 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
         s.box(mb, a, b, v0 + 2.4f, v0 + 2.46f, -0.14f, -0.06f, mullion, Material::Plain); // transom bar
     }
     mb.texture = -1;
+}
+
+// The shops along a ground floor: one, or in the past a row of them eight metres or so wide, each with its own
+// window, door and name, the way a long building was let.
+int shopsAlong(const Side& s, const FacadeLook& f)
+{
+    return f.sign || f.storefront != 1 || f.year <= 0 || f.year >= 1970 ? 1 : std::max(1, int(std::round(s.length / 8.0f)));
+}
+Side shopPart(const Side& s, int part, int of)
+{
+    Side p = s;
+    p.length = s.length / float(of);
+    p.origin = s.at(p.length * float(part), 0.0f);
+    return p;
+}
+uint64_t shopSeed(uint64_t wall, int part) { return part == 0 ? wall : hashOf(wall, 0x5409, part); }
+
+// A painted sign board standing on the parapet of a business block before the 1890s (Lake Street, late
+// 1860s): the firm's name in big letters on a board as long as the front, braced from behind.
+void roofSign(MeshBuilder& mb, const Side& s, float y0, const FacadeLook& f, uint64_t seed)
+{
+    Random rng(seed);
+    const float u0 = rng.range(0.2f, 0.6f), u1 = s.length - rng.range(0.2f, 0.6f);
+    const float h = rng.range(1.0f, 1.6f);
+    const bool light = rng.chance(0.6f); // white lead with black letters, or dark with gilt
+    const glm::vec3 board = light ? glm::vec3(0.78f, 0.76f, 0.7f) : glm::vec3(0.07f, 0.07f, 0.08f);
+    const glm::vec3 wood{0.22f, 0.17f, 0.12f};
+    mb.texture = -1;
+    s.box(mb, u0, u1, y0, y0 + h, -0.06f, 0.0f, board, Material::Plain);
+    s.box(mb, u0 - 0.04f, u1 + 0.04f, y0 + h, y0 + h + 0.07f, -0.08f, 0.02f, board * 0.8f, Material::Plain); // the cap moulding
+    for (float u = u0 + 0.3f; u < u1; u += 2.4f) { // posts and raking braces behind
+        s.box(mb, u - 0.05f, u + 0.05f, y0 - 1.0f, y0 + h, -0.18f, -0.06f, wood, Material::Plain);
+        s.box(mb, u - 0.04f, u + 0.04f, y0 - 1.0f, y0 + h * 0.7f, -1.1f, -0.18f, wood, Material::Plain);
+    }
+    const SignRef& sign = signFor(f.room == buildings::Room::Shop ? SignKind::Store : SignKind::Street, seed, f.year);
+    wallSign(mb, s.at((u0 + u1) * 0.5f, y0 + h * 0.5f, 0.01f), s.n, h * 0.62f, sign, u1 - u0 - 0.3f);
+}
+
+// A flagpole on the parapet with the national flag standing out in the lake wind (37 stars in 1867-1877,
+// too small to tell at this size: the blue canton and thirteen stripes are what read from the street).
+void roofFlag(MeshBuilder& mb, const Side& s, float y0, int year)
+{
+    (void)year;
+    mb.texture = -1;
+    const float u = s.length * 0.5f;
+    const glm::vec3 base = s.at(u, y0, -0.3f);
+    const float pole = 6.0f;
+    mb.box(base + glm::vec3(-0.05f, 0, -0.05f), base + glm::vec3(0.05f, pole, 0.05f), {0.78f, 0.76f, 0.72f}, Material::Plain);
+    mb.ellipsoid(base + glm::vec3(0, pole + 0.08f, 0), glm::vec3(0.09f), {0.72f, 0.58f, 0.3f}, Material::Metal, 8, 6);
+    // The fly runs along the wall, out from the pole; stripes from the top.
+    const float fly = 2.6f, hoist = 1.37f, stripe = hoist / 13.0f;
+    const glm::vec3 red{0.5f, 0.08f, 0.09f}, white{0.82f, 0.8f, 0.76f}, blue{0.1f, 0.12f, 0.3f};
+    const float top = y0 + pole - 0.05f;
+    for (int k = 0; k < 13; ++k) {
+        const float a = top - stripe * float(k + 1), b = top - stripe * float(k);
+        s.box(mb, u + 0.06f, u + 0.06f + fly, a, b, -0.32f, -0.28f, k % 2 == 0 ? red : white, Material::Plain, true);
+    }
+    s.box(mb, u + 0.06f, u + 0.06f + fly * 0.4f, top - stripe * 7.0f, top + 0.002f, -0.335f, -0.265f, blue, Material::Plain, true);
 }
 
 // Bracketed cornice and parapet along the top of a wall.
@@ -885,13 +1203,16 @@ void fireEscape(MeshBuilder& mb, const Side& s, float u0, float groundTop, int f
     mb.texture = -1;
 }
 
-void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng, bool roofDoor = false)
+// coalCity: a year before rooftop air conditioning and smoke control (black tar
+// roof, brick chimneys instead of plant boxes).
+void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng, bool roofDoor = false, bool coalCity = false)
 {
     const glm::vec2 rmin = m.roofMin, rmax = m.roofMax;
     const float roofY = m.roofY;
     const Surfaces& s = surfaces();
     mb.texture = s.roofGravel;
-    mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f, glm::vec3(1.0f), Material::Plain);
+    mb.quadXZ(rmin.x + 0.2f, rmin.y + 0.2f, rmax.x - 0.2f, rmax.y - 0.2f, roofY + 0.06f,
+              coalCity ? glm::vec3(0.32f, 0.31f, 0.3f) : glm::vec3(1.0f), Material::Plain);
     const glm::vec2 rs = rmax - rmin;
     mb.texture = s.metal;
     if (rs.x > 6.0f && rs.y > 6.0f) {
@@ -899,6 +1220,19 @@ void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng
         for (int i = 0; i < units; ++i) {
             const float ux = rng.range(rmin.x + 1.0f, rmax.x - 3.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 3.0f);
             const float w = rng.range(1.0f, 2.2f), d = rng.range(1.0f, 2.2f), h = rng.range(0.8f, 1.6f);
+            if (coalCity) { // a brick chimney with a sooted cap and flue pots
+                mb.texture = f.wall;
+                const float cw = std::max(w * 0.5f, 0.8f), cd = std::max(d * 0.45f, 0.6f), ch = h + 1.4f;
+                mb.box({ux, roofY, uz}, {ux + cw, roofY + ch, uz + cd}, f.tint * 0.85f, Material::Plain);
+                mb.texture = -1;
+                mb.box({ux - 0.08f, roofY + ch, uz - 0.08f}, {ux + cw + 0.08f, roofY + ch + 0.18f, uz + cd + 0.08f},
+                       glm::vec3(0.07f), Material::Plain);
+                for (int k = 0; k < 2; ++k)
+                    mb.cylinder({ux + cw * (0.3f + 0.4f * float(k)), roofY + ch + 0.18f, uz + cd * 0.5f}, 0.12f, 0.35f,
+                                glm::vec3(0.42f, 0.24f, 0.16f), Material::Plain, 8);
+                mb.texture = s.metal;
+                continue;
+            }
             mb.box({ux, roofY, uz}, {ux + w, roofY + h, uz + d}, glm::vec3(0.75f), Material::Plain);
         }
         if (rng.chance(0.5f) || roofDoor) { // stair / lift housing
@@ -945,6 +1279,10 @@ void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng
 
 void house(MeshBuilder& mb, const Lot& lot, float baseY, bool far)
 {
+    if (lot.home != Home::None) {
+        springfield::drawHouse(mb, lot, baseY, far ? 2 : g_midDetail ? 1 : 0, g_buildingCollision);
+        return;
+    }
     Random rng(lot.seed);
     const glm::vec3 wall = vary(rng, pick(rng, kHouseColors), 0.06f);
     const glm::vec3 roof = pick(rng, kRoofColors);
@@ -1197,8 +1535,8 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
     const glm::vec3 stone = concrete ? glm::vec3(look.range(0.95f, 1.1f)) : glm::vec3(1.5f, 1.45f, 1.35f) * look.range(0.9f, 1.05f);
 
     const float sw = 4.5f;
-    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
-                            lot.x1 > block.x1 - sw - 0.5f};
+    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f || (lot.open & 1), lot.z1 > block.z1 - sw - 0.5f || (lot.open & 2), lot.x0 < block.x0 + sw + 0.5f || (lot.open & 4),
+                            lot.x1 > block.x1 - sw - 0.5f || (lot.open & 8)};
     int firstStreet = -1;
     for (int i = 0; i < 4 && firstStreet < 0; ++i)
         if (street[i]) firstStreet = i;
@@ -1242,11 +1580,15 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
 // The far version of a roof: a few cheap shapes that make the skyline's
 // roofs read as real ones (plant, stair housings, water tanks, masts) and a
 // cornice round the top of each tier, so the silhouettes aren't bare boxes.
-void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint, bool glass, uint64_t seed)
+void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint, bool glass, uint64_t seed, int year = 0)
 {
+    // Before rooftop air conditioning (1950s on), a roof carried chimneys, stair and
+    // elevator houses and, on most mid-rises, a wooden water tank (year 0 = today).
+    const bool coalCity = year != 0 && year < 1955;
     Random rng(hashOf(seed, 211));
     const Surfaces& s = surfaces();
-    const glm::vec3 trim = glass ? glm::vec3(0.32f, 0.33f, 0.35f) : tint * 0.82f + glm::vec3(0.08f);
+    // (A coal city's copings were as sooted as its walls: no pale line round every roof seen from the air.)
+    const glm::vec3 trim = glass ? glm::vec3(0.32f, 0.33f, 0.35f) : coalCity ? tint * 0.5f : tint * 0.82f + glm::vec3(0.08f);
     mb.texture = glass ? s.metal : -1;
     for (const Massing::Tier& t : m.tiers) {
         const float o = glass ? 0.12f : 0.3f, h = glass ? 0.9f : 0.7f;
@@ -1261,6 +1603,14 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
         for (int i = 0; i < units; ++i) {
             const float ux = rng.range(rmin.x + 1.5f, rmax.x - 4.0f), uz = rng.range(rmin.y + 1.5f, rmax.y - 4.0f);
             const float w = rng.range(1.5f, 3.5f), d = rng.range(1.5f, 3.5f), h = rng.range(1.0f, 2.4f);
+            if (coalCity) { // a brick chimney stack, sooted at the top
+                mb.texture = -1;
+                const float cw = w * 0.35f, cd = d * 0.35f, ch = h * 1.8f + 1.0f;
+                mb.box({ux, y, uz}, {ux + cw, y + ch, uz + cd}, tint * 0.75f, Material::Concrete);
+                mb.box({ux - 0.1f, y + ch, uz - 0.1f}, {ux + cw + 0.1f, y + ch + 0.25f, uz + cd + 0.1f}, glm::vec3(0.06f), Material::Plain);
+                mb.texture = s.metal;
+                continue;
+            }
             mb.box({ux, y, uz}, {ux + w, y + h, uz + d}, glm::vec3(0.62f, 0.63f, 0.64f), Material::Plain);
         }
         if (rng.chance(0.6f)) {
@@ -1269,7 +1619,7 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
             mb.box({ux, y, uz}, {ux + 5.0f, y + 3.4f, uz + 4.0f}, tint * 0.9f, Material::Concrete);
             mb.texture = s.metal;
         }
-        if (m.floors >= 5 && m.floors <= 18 && rng.chance(0.4f)) {
+        if (m.floors >= 5 && m.floors <= (coalCity ? 30 : 18) && rng.chance(coalCity ? 0.7f : 0.4f)) {
             const glm::vec3 c{rng.range(rmin.x + 3.0f, rmax.x - 3.0f), y, rng.range(rmin.y + 3.0f, rmax.y - 3.0f)};
             mb.box(c + glm::vec3(-1.4f, 0.0f, -1.4f), c + glm::vec3(1.4f, 3.0f, 1.4f), glm::vec3(0.25f), Material::Plain);
             mb.texture = s.wood;
@@ -1280,7 +1630,7 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
             mb.texture = s.metal;
         }
     }
-    if (m.floors >= 22 && rng.chance(0.55f)) {
+    if (m.floors >= 22 && !coalCity && rng.chance(0.55f)) { // radio and TV masts
         const glm::vec2 c = (rmin + rmax) * 0.5f;
         const float h = rng.range(10.0f, 30.0f);
         mb.box({c.x - 0.35f, y, c.y - 0.35f}, {c.x + 0.35f, y + h, c.y + 0.35f}, glm::vec3(0.55f), Material::Metal);
@@ -1322,13 +1672,105 @@ void garageFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, 
     mb.texture = -1;
 }
 
+// Which sides of a building face a street, and what its ground floor has on them.
+struct StreetSides {
+    std::array<bool, 4> street{};
+    int first = -1;  // the first one
+    int garage = -1; // the side with a garage door or loading bay
+    bool loading = false;
+};
+StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings::BuildingInfo& info)
+{
+    const float sw = 4.5f;
+    StreetSides s;
+    s.street[0] = lot.z0 < block.z0 + sw + 0.5f || (lot.open & 1);
+    s.street[1] = lot.z1 > block.z1 - sw - 0.5f || (lot.open & 2);
+    s.street[2] = lot.x0 < block.x0 + sw + 0.5f || (lot.open & 4);
+    s.street[3] = lot.x1 > block.x1 - sw - 0.5f || (lot.open & 8);
+    for (int i = 0; i < 4 && s.first < 0; ++i)
+        if (s.street[size_t(i)]) s.first = i;
+    s.loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
+    if (info.access == buildings::Access::BackGarage)
+        s.garage = s.loading ? s.first : info.sideStreet;
+    return s;
+}
+
+// The roof of a frame building in the wooden city (shytown::woodenLot): a pitched
+// roof of weathered shingles, its ridge running back from the street with the
+// gable to the street, and on a shop (and some others) a square false front
+// standing up in front of the gable, the frontier main street's look. Own dice.
+void woodenRoof(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const Massing& m, const FacadeLook& f, bool far)
+{
+    Random rng(hashOf(lot.seed, 1872));
+    const Surfaces& sf = surfaces();
+    const glm::vec2 lo = m.roofMin, hi = m.roofMax;
+    const bool ridgeZ = hi.y - lo.y >= hi.x - lo.x; // ridge along the lot's long way
+    const float span = ridgeZ ? hi.x - lo.x : hi.y - lo.y;
+    const float y0 = m.roofY, rise = span * rng.range(0.28f, 0.42f), eave = 0.35f;
+    const glm::vec3 shingle = glm::vec3(0.42f, 0.37f, 0.32f) * rng.range(0.75f, 1.0f);
+    // The street end: the short side on a street, if either is.
+    const float sw = 4.5f;
+    const bool lowStreet = ridgeZ ? lot.z0 < block.z0 + sw + 0.5f : lot.x0 < block.x0 + sw + 0.5f;
+    const bool highStreet = ridgeZ ? lot.z1 > block.z1 - sw - 0.5f : lot.x1 > block.x1 - sw - 0.5f;
+    const bool falseFront = (lowStreet || highStreet) && (lot.shop != ShopKind::None || rng.chance(0.45f));
+    // Corners in roof space: u across the ridge, v along it.
+    auto P = [&](float u, float v, float y) { return ridgeZ ? glm::vec3(u, y, v) : glm::vec3(v, y, u); };
+    const float u0 = (ridgeZ ? lo.x : lo.y) - eave, u1 = (ridgeZ ? hi.x : hi.y) + eave, uc = (u0 + u1) * 0.5f;
+    const float v0 = (ridgeZ ? lo.y : lo.x) - eave * 0.5f, v1 = (ridgeZ ? hi.y : hi.x) + eave * 0.5f;
+    const float yr = y0 + rise, ye = y0 - eave * rise / (span * 0.5f);
+    mb.texture = sf.planks;
+    for (const int side : {0, 1}) { // the two slopes, both faces
+        const float ue = side ? u1 : u0;
+        glm::vec3 a = P(ue, v0, ye), b = P(ue, v1, ye), c = P(uc, v1, yr), d = P(uc, v0, yr);
+        const glm::vec3 n = glm::cross(b - a, d - a);
+        if (n.y < 0.0f)
+            std::swap(a, b), std::swap(c, d);
+        mb.quad(a, b, c, d, shingle, Material::Plain);
+        mb.quad(b, a, d, c, shingle * 0.5f, Material::Plain);
+    }
+    // The gable ends: board walls up to the ridge.
+    mb.texture = f.wall;
+    for (const int end : {0, 1}) {
+        const float v = end ? (ridgeZ ? hi.y : hi.x) : (ridgeZ ? lo.y : lo.x);
+        const glm::vec3 a = P(u0 + eave, v, y0), b = P(u1 - eave, v, y0), c = P(uc, v, yr - 0.05f);
+        mb.triangle(a, b, c, f.tint, Material::Plain);
+        mb.triangle(b, a, c, f.tint, Material::Plain);
+    }
+    if (!falseFront)
+        return;
+    // The false front: a flat board wall squared off above the ridge, a cornice board on top.
+    const bool high = highStreet && (!lowStreet || rng.chance(0.5f));
+    const float v = high ? (ridgeZ ? hi.y : hi.x) + 0.02f : (ridgeZ ? lo.y : lo.x) - 0.02f;
+    const float top = yr + rng.range(0.3f, 0.9f), w0 = u0 + eave, w1 = u1 - eave;
+    for (const float dv : {0.0f, high ? 0.12f : -0.12f}) { // its face and back
+        glm::vec3 a = P(w0, v + dv, y0 - 0.02f), b = P(w1, v + dv, y0 - 0.02f), c = P(w1, v + dv, top), d = P(w0, v + dv, top);
+        mb.quad(a, b, c, d, f.tint, Material::Plain);
+        mb.quad(b, a, d, c, f.tint, Material::Plain);
+    }
+    mb.texture = -1;
+    const glm::vec3 lo3 = glm::min(P(w0 - 0.12f, v - 0.2f, top), P(w1 + 0.12f, v + 0.2f, top + 0.18f));
+    const glm::vec3 hi3 = glm::max(P(w0 - 0.12f, v - 0.2f, top), P(w1 + 0.12f, v + 0.2f, top + 0.18f));
+    mb.box(lo3, hi3, f.trimTint * 0.8f, Material::Plain); // the cornice board
+    (void)far;
+}
+
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
     far = far || g_midDetail; // a few blocks away the window geometry is a few pixels: the shader paints it
     const Massing m = massingFor(lot, baseY, density);
     const buildings::BuildingInfo info = buildings::catalogEntry(block, lot);
     FacadeLook f = lookFor(lot, info, density);
-    const bool highRise = m.floors >= 10;
+    // The coal city (lot.year, 0 = today): until smoke control in the 1950s, soot from
+    // every stove, furnace and locomotive darkened the brick and stone downtown, and
+    // flat roofs were black tar and gravel, not today's white membrane.
+
+    f.year = lot.year;
+    const bool wooden = shytown::woodenLot(lot.year, lot.seed, density) && f.style == Style::Clapboard && lot.front == Front::None;
+    const bool coalCity = lot.year != 0 && lot.year < 1955;
+    if (coalCity)
+        f.tint *= block.density > 0.6f ? 0.72f : 0.84f;
+    const glm::vec3 roofTint = coalCity ? glm::vec3(0.32f, 0.31f, 0.3f) : glm::vec3(1.0f);
+    const bool highRise = m.floors >= 10 && lot.front == Front::None;
     if (highRise) {
         // High-rises: bigger windows between strong vertical piers, which
         // carry the eye up the whole height (the classic big-city tower).
@@ -1363,28 +1805,33 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             mb.box({t.min.x, t.y0, t.min.y}, {t.max.x, t.y1, t.max.y}, f.tint, Material::Facade);
         mb.texture = surfaces().roofGravel;
         mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.06f,
-                  glm::vec3(1.0f), Material::Plain);
+                  roofTint, Material::Plain);
+        if (coalCity) // tar on every tier's top, the setback ledges too (over the cornice boxes, whose tops read as pale stone)
+            for (const Massing::Tier& t : m.tiers)
+                mb.quadXZ(t.min.x + 0.35f, t.min.y + 0.35f, t.max.x - 0.35f, t.max.y - 0.35f, t.y1 + 0.17f, roofTint, Material::Plain);
         mb.texture = -1;
-        farRoofAndCornices(mb, m, f.tint, false, lot.seed);
+        if (wooden)
+            woodenRoof(mb, lot, block, m, f, true);
+        else
+            farRoofAndCornices(mb, m, f.tint, false, lot.seed, lot.year);
+        if (lot.front != Front::None)
+            springfield::drawFront(mb, lot, baseY, m.roofY, true, false);
         return;
     }
 
     // Which sides face a street (the block's edge), and which face neighbours.
-    const float sw = 4.5f;
-    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
-                            lot.x1 > block.x1 - sw - 0.5f};
-    int firstStreet = -1;
-    for (int i = 0; i < 4 && firstStreet < 0; ++i)
-        if (street[i]) firstStreet = i;
+    const StreetSides faces = streetSides(lot, block, info);
+    const std::array<bool, 4>& street = faces.street;
+    const int firstStreet = faces.first;
     // The access tier shows on the outside: a garage door or loading bay where
     // you can drive in, a fire escape (and a roof door) where you can get up top.
-    int garageSide = -1;
-    const bool loading = info.use == buildings::Use::Warehouse || info.use == buildings::Use::Loft;
-    if (info.access == buildings::Access::BackGarage)
-        garageSide = loading ? firstStreet : info.sideStreet;
+    const int garageSide = faces.garage;
+    const bool loading = faces.loading;
     const bool roofAccess = info.access == buildings::Access::RoofOnly;
     if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
         f.fireEscape = true;
+    if (lot.year != 0 && lot.year < 1880)
+        f.fireEscape = false; // iron fire escapes came with the building codes after the fire
 
     for (size_t ti = 0; ti < m.tiers.size(); ++ti) {
         const Massing::Tier& t = m.tiers[ti];
@@ -1404,7 +1851,9 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                 } else if (shopSide) {
                     // shopShell builds the shop's own walls and door at ground level.
                 } else if (front && f.storefront > 0) {
-                    storefront(mb, s, v, f, hashOf(lot.seed, 91, i));
+                    const int n = shopsAlong(s, f);
+                    for (int part = 0; part < n; ++part)
+                        storefront(mb, shopPart(s, part, n), v, f, shopSeed(hashOf(lot.seed, 91, i), part));
                 } else {
                     mb.texture = f.wall;
                     if (front)
@@ -1424,7 +1873,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             int floorIndex = 0;
             while (v + kFloorH <= wallTop + 0.01f) {
                 const float v1 = (v + 2.0f * kFloorH > wallTop + 0.01f) ? wallTop : v + kFloorH;
-                if (street[i] || !base || rng.chance(0.85f))
+                if (!f.blind && (street[i] || !base || rng.chance(0.85f)))
                     windowBand(mb, s, v, v1, f, hashOf(lot.seed, 93, i, ti, floorIndex), detailed && v - baseY < 45.0f);
                 else {
                     mb.texture = f.wall;
@@ -1436,6 +1885,22 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             if (v < wallTop - 0.01f) {
                 mb.texture = f.wall;
                 s.rect(mb, 0.0f, s.length, v, wallTop, 0.0f, f.tint, Material::Plain);
+            }
+            // A business block of the gaslight years lettered its trades right across the front, in the band
+            // under each row of sills (Lake Street, late 1860s): one or two floors of a front carry a painted name.
+            if (street[i] && base && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 && s.length > 6.0f && detailed) {
+                Random paint(hashOf(lot.seed, 1868, i));
+                int painted = 0;
+                for (float floorY = t.y0 + kGroundH; floorY + kFloorH <= wallTop + 0.01f && painted < 2; floorY += kFloorH)
+                    if (paint.chance(0.4f)) {
+                        const uint64_t name = hashOf(lot.seed, 1869, i, painted);
+                        const SignKind kind = painted == 0 && f.room == buildings::Room::Shop ? SignKind::Store
+                                              : name % 3 == 0                               ? SignKind::Clothing
+                                                                                              : SignKind::Street;
+                        wallSign(mb, s.at(s.length * 0.5f, floorY + 0.42f, 0.03f), s.n, 0.5f, signFor(kind, name, f.year),
+                                 s.length - 1.2f);
+                        ++painted;
+                    }
             }
             if (highRise && detailed) {
                 // Piers between the window columns, standing proud of the wall.
@@ -1454,6 +1919,12 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             // Top of this tier: cornice and parapet (on the roof edge), or a plain ledge.
             if (top || !base) {
                 cornice(mb, s, wallTop, f);
+                if (top && street[i] && detailed && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 && s.length > 6.0f &&
+                    Random(hashOf(lot.seed, 1866, i)).chance(0.55f))
+                    roofSign(mb, s, wallTop + 1.0f, f, hashOf(lot.seed, 1867, i));
+                else if (top && street[i] && detailed && f.style != Style::Clapboard && f.year != 0 && f.year < 1890 &&
+                         Random(hashOf(lot.seed, 1870, i)).chance(0.3f))
+                    roofFlag(mb, s, wallTop + 1.0f, f.year);
             } else {
                 mb.texture = f.trim;
                 s.box(mb, -0.05f, s.length + 0.05f, wallTop, wallTop + 0.9f, -0.3f, 0.05f, f.trimTint, Material::Plain);
@@ -1464,10 +1935,15 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         // Roof of a lower tier (where the next tier steps back).
         if (!top) {
             mb.texture = surfaces().roofGravel;
-            mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, glm::vec3(1.0f), Material::Plain);
+            mb.quadXZ(t.min.x, t.min.y, t.max.x, t.max.y, t.y1 + 0.03f, roofTint, Material::Plain);
         }
     }
-    rooftop(mb, m, f, rng, roofAccess);
+    if (wooden)
+        woodenRoof(mb, lot, block, m, f, false);
+    else
+        rooftop(mb, m, f, rng, roofAccess, coalCity);
+    if (lot.front != Front::None)
+        springfield::drawFront(mb, lot, baseY, m.roofY, false, g_buildingCollision);
     if (lot.shop != ShopKind::None) {
         // The slab over the shop: the upper walls start there.
         shopShell(mb, lot, baseY, f.wall, f.tint);
@@ -1477,7 +1953,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
 
 // ---- Blocks -------------------------------------------------------------------
 
-void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng)
+void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng, bool globes, bool gas, int year)
 {
     struct Edge { glm::vec3 start, dir, out; float length; };
     const Edge edges[] = {
@@ -1490,15 +1966,53 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng)
         for (float t = 9.0f; t < e.length - 8.0f; t += 22.0f) {
             // The lamp itself is a model drawn near the camera (StreetProps.cpp);
             // its glowing glass is part of the chunk, so it shines from far away.
-            mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0), glm::vec3(0.12f, 0.2f, 0.12f),
-                         {1.0f, 0.86f, 0.62f}, Material::Emissive, 8, 5);
+            if (gas) // a lantern's small warm flame
+                mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0), glm::vec3(0.09f, 0.13f, 0.09f),
+                             {0.55f, 0.36f, 0.16f}, Material::Emissive, 6, 4);
+            else
+                mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0),
+                             globes ? glm::vec3(0.2f, 0.28f, 0.2f) : glm::vec3(0.12f, 0.2f, 0.12f), {1.0f, 0.86f, 0.62f}, Material::Emissive,
+                             globes ? 14 : 8, globes ? 9 : 5);
             const glm::vec3 treeBase = e.start + e.dir * (t + 11.0f) - e.out * 1.6f;
-            if (t + 11.0f < e.length - 8.0f && rng.chance(0.75f)) {
+            // No trees at all on a past year's business streets (Lake Street in the 1860s, State Street in 1926: bare
+            // walks from shopfront to kerb); the dice are still thrown, so the rest of the street keeps its look.
+            const bool bareWalk = year != 0 && year < 1960 && b.density > 0.45f;
+            if (t + 11.0f < e.length - 8.0f && rng.chance(bareWalk ? 0.0f : 0.75f)) {
                 mb.quadXZ(treeBase.x - 0.7f, treeBase.z - 0.7f, treeBase.x + 0.7f, treeBase.z + 0.7f, k + 0.03f, kSoil,
                           Material::Foliage);
                 tree(mb, treeBase, rng, false);
             }
         }
+        // A past year's shops put their goods out on the walk: barrels, crates, sacks, produce, a newsstand.
+        if (year != 0 && year < 1960 && b.density > 0.25f && b.district >= 0) // (Shy Town; Springfield dresses its own)
+            for (float t = 3.0f; t < e.length - 5.0f; t += rng.range(6.0f, 13.0f))
+                if (rng.chance(0.4f))
+                    sidewalkGoods(mb, e.start + e.dir * t - e.out * 4.0f, e.dir, rng.next(), year);
+        if (!gas)
+            continue;
+        // The horse city: hitching posts along the kerb, and a wagon left by some of them.
+        for (float t = 4.0f; t < e.length - 4.0f; t += rng.range(4.5f, 8.0f)) {
+            if (!rng.chance(0.45f))
+                continue;
+            const glm::vec3 kerb = e.start + e.dir * t - e.out * 0.25f; // (out points to the street)
+            hitchingPost(mb, kerb);
+            if (rng.chance(0.3f))
+                parkedWagon(mb, glm::vec3(kerb.x, 0.0f, kerb.z) + e.out * 1.85f, e.dir * (rng.chance(0.5f) ? 1.0f : -1.0f), rng.next());
+        }
+    }
+}
+
+// A park block's trees, round its two crossing paths.
+void parkTrees(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool far)
+{
+    const float k = s.kerbHeight, sw = s.sidewalkWidth;
+    const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;
+    const float cx = (ix0 + ix1) * 0.5f, cz = (iz0 + iz1) * 0.5f;
+    Random trees(hashOf(b.seed, 4));
+    for (int i = 0; i < 18; ++i) {
+        const glm::vec3 p{trees.range(ix0 + 3.0f, ix1 - 3.0f), k, trees.range(iz0 + 3.0f, iz1 - 3.0f)};
+        if (std::abs(p.x - cx) > 3.5f && std::abs(p.z - cz) > 3.5f)
+            tree(mb, p, trees, far);
     }
 }
 
@@ -1507,14 +2021,16 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     const float k = s.kerbHeight;
     const Surfaces& sf = surfaces();
     // Kerb stones round the edge, paving slabs on top.
-    mb.texture = sf.concrete;
-    mb.box({b.x0, 0.0f, b.z0}, {b.x1, k - 0.01f, b.z1}, glm::vec3(0.9f), Material::Concrete);
-    mb.texture = sf.sidewalk;
+    const bool planked = unpavedIn(s.year); // a timber kerb board under a plank walk
+    mb.texture = planked ? sf.planks : sf.concrete;
+    mb.box({b.x0, 0.0f, b.z0}, {b.x1, k - 0.01f, b.z1}, planked ? glm::vec3(0.55f, 0.5f, 0.45f) : glm::vec3(0.9f),
+           planked ? Material::Plain : Material::Concrete);
+    mb.texture = sidewalkSurface(s.year);
     mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
     mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
     if (!far)
-        sidewalkProps(mb, b, k, props);
+        sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights, s.year); // any town's past year
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;
@@ -1527,18 +2043,53 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             mb.quadXZ(ix0, cz - 1.5f, ix1, cz + 1.5f, k + 0.07f, kSidewalk, Material::Concrete);
         }
         mb.texture = -1;
-        Random trees(hashOf(b.seed, 4));
-        for (int i = 0; i < 18; ++i) {
-            const glm::vec3 p{trees.range(ix0 + 3.0f, ix1 - 3.0f), k, trees.range(iz0 + 3.0f, iz1 - 3.0f)};
-            if (std::abs(p.x - cx) > 3.5f && std::abs(p.z - cz) > 3.5f)
-                tree(mb, p, trees, far);
-        }
+        parkTrees(mb, b, s, far);
         return;
     }
+    mb.texture = sf.grass;
     if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
+    // Springfield's yards, each kept its own way (fescue and bluegrass, some thirsty, some gone to crabgrass), then
+    // the drives, car parks and yard trees (World::townLots).
+    if (!far)
+        for (size_t i = 0; i < b.yards.size(); ++i) {
+            Random keep(hashOf(b.seed, 0x1A3A, i));
+            const glm::vec3 lawn = glm::mix(glm::vec3(0.50f, 0.66f, 0.36f), glm::vec3(0.78f, 0.74f, 0.46f), keep.unit() * keep.unit());
+            const glm::vec4& y = b.yards[i];
+            mb.quadXZ(y.x, y.y, y.z, y.w, k + 0.026f, lawn, Material::Foliage);
+        }
+    mb.texture = sf.concrete;
+    for (const glm::vec4& d : b.drives)
+        mb.quadXZ(d.x, d.y, d.z, d.w, k + 0.045f, glm::vec3(0.82f), Material::Concrete);
+    for (const glm::vec4& p : b.parking) {
+        mb.texture = sf.asphalt;
+        mb.quadXZ(p.x, p.y, p.z, p.w, k + 0.03f, glm::vec3(0.75f), Material::Concrete);
+        if (far)
+            continue;
+        // Two rows of stalls, 2.7 m wide and 5.5 deep (9 by 18 feet), along the longer side.
+        mb.texture = -1;
+        const bool alongX = p.z - p.x >= p.w - p.y;
+        const float u0 = (alongX ? p.x : p.y) + 1.0f, u1 = (alongX ? p.z : p.w) - 1.0f;
+        const float v0 = (alongX ? p.y : p.x) + 0.6f, v1 = (alongX ? p.w : p.z) - 0.6f;
+        for (float u = u0; u < u1; u += 2.7f)
+            for (int row = 0; row < 2 && v1 - v0 > 11.5f + 5.5f * float(row); ++row) {
+                const float a = row == 0 ? v0 : v1 - 5.5f;
+                alongX ? mb.quadXZ(u, a, u + 0.1f, a + 5.5f, k + 0.045f, glm::vec3(0.85f), Material::Concrete)
+                       : mb.quadXZ(a, u, a + 5.5f, u + 0.1f, k + 0.045f, glm::vec3(0.85f), Material::Concrete);
+            }
+    }
     mb.texture = -1;
+    springfield::drawPlaza(mb, b, k, far);
+    if (!b.yardTrees.empty()) {
+        Random yard(hashOf(b.seed, 0x7EE));
+        for (const glm::vec2& t : b.yardTrees)
+            tree(mb, {t.x, k, t.y}, yard, far, far);
+    }
+    for (const Shed& shed : b.sheds)
+        springfield::drawGarage(mb, shed, k, far ? 2 : g_midDetail ? 1 : 0, g_buildingCollision);
     for (const Lot& lot : b.lots) {
+        if (lot.utility && !far && s.town == Town::Springfield && springfield::onSquare(b.bx, b.bz))
+            springfield::drawParkingBooth(mb, lot, k);
         if (lot.place != PlaceId::None || lot.utility)
             continue; // hand-built (places/, power/), added elsewhere
         if (lotRemoved(lot.seed))
@@ -1610,6 +2161,7 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             trees::wildTreeSpots(w, b, spots);
             mb.texture = -1;
             for (const trees::TreeSpot& t : spots)
+                if (!(anyFelled() && felled(FelledKind::Tree, treeKey(t.base)))) // (blown down: StormDamage's own collider)
                 mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
                             glm::vec3(1.0f), Material::Plain, 6, false, true);
             trees::appendRockCollision(mb, w, b); // boulders, slabs and crags (trees/Rocks)
@@ -1634,6 +2186,12 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
         const float base = highest; // foundations reach down to the slope
         Lot home{b.x0 + 6.0f, b.z0 + 6.0f, b.x0 + 20.0f, b.z0 + 18.0f, hashOf(b.seed, 42)};
         home.house = true;
+        if (w.settings().town == Town::Springfield) { // an old farmhouse, facing its lane
+            home.home = Home::TPlan;
+            home.built = 1895;
+            home.year = int16_t(w.settings().year);
+            home.facing = 0;
+        }
         mb.texture = surfaces().concrete;
         mb.box({home.x0 - 0.5f, lowest - 0.3f, home.z0 - 0.5f}, {home.x1 + 0.5f, base, home.z1 + 0.5f}, glm::vec3(0.8f), Material::Concrete);
         mb.texture = -1;
@@ -1652,10 +2210,17 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 }
 
 // Shy Town's lakefront: a park strip with a path, trees, and sand down to the water.
+void shoreTrees(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far);
+
 void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
     const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
     naturalGround(mb, w, lo, hi, far);
+    shoreTrees(mb, w, b, far);
+}
+
+void shoreTrees(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
+{
     Random rng(b.seed);
     const int trees = far ? 4 : 9;
     for (int i = 0; i < trees; ++i) {
@@ -1719,6 +2284,8 @@ void distantLampSprites(MeshBuilder& mb, const World& world, int bx, int bz)
 
 HouseShape houseShape(const Lot& lot)
 {
+    if (lot.home != Home::None)
+        return springfield::houseLook(lot).shape;
     // Same random draws as house().
     Random rng(lot.seed);
     (void)vary(rng, pick(rng, kHouseColors), 0.06f);
@@ -1883,7 +2450,7 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         for (int dx = 0; dx < per; ++dx)
             for (const Lot& lot : world.planBlock(chunkX * per + dx, chunkZ * per + dz).lots)
                 placeColliders(world, lot, placeBoxes);
-    // Wheelie's Tower, Marina Pity: their glass and furniture, in the anchor block's chunk.
+    // Sentinel Tower, Marina Towers: their glass and furniture, in the anchor block's chunk.
     buildings::buildingColliders(world, chunkX, chunkZ, placeBoxes);
     for (const redline::Bounds& b : placeBoxes)
         boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
@@ -1964,14 +2531,18 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
             const BlockPlan b = world.planBlock(bx, bz);
             // The streets on the block's low sides (city streets are flat at y = 0).
             const glm::vec2 c = world.origin() + glm::vec2(float(bx), float(bz)) * pitch;
-            mb.texture = sf.asphalt;
+            mb.texture = roadSurface(s.year);
+            // (A dirt street: the same dark trodden mud as GroundMeshes, without the asphalt shader.)
+            const bool dirt = unpavedIn(s.year);
+            const glm::vec3 tone = dirt ? kMudStreetTone : glm::vec3(1.0f);
+            const Material road = dirt ? Material::Plain : Material::Asphalt;
             if (world.roadX(bx, bz) == RoadKind::Street)
-                mb.quadXZ(c.x + rw, c.y, c.x + pitch, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+                mb.quadXZ(c.x + rw, c.y, c.x + pitch, c.y + rw, 0.0f, tone, road);
             if (world.roadZ(bx, bz) == RoadKind::Street)
-                mb.quadXZ(c.x, c.y + rw, c.x + rw, c.y + pitch, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+                mb.quadXZ(c.x, c.y + rw, c.x + rw, c.y + pitch, 0.0f, tone, road);
             if (world.intersectionKind(bx, bz) == RoadKind::Street)
-                mb.quadXZ(c.x, c.y, c.x + rw, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
-            mb.texture = sf.sidewalk;
+                mb.quadXZ(c.x, c.y, c.x + rw, c.y + rw, 0.0f, tone, road);
+            mb.texture = sidewalkSurface(s.year);
             mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
             mb.texture = -1;
             if (kind == BlockKind::Park) {
@@ -2031,9 +2602,9 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
     }
 }
 
-void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out, bool evenRemoved)
 {
-    if (lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed))
+    if (lot.utility || lot.place != PlaceId::None || (lotRemoved(lot.seed) && !evenRemoved))
         return;
     if (lot.house) {
         const float inset = 1.5f;
@@ -2160,9 +2731,8 @@ void slab(std::vector<Element>& out, glm::vec2 lo, glm::vec2 hi, float y0, float
 
 // A gable roof (and the attic under it) as two wedges, ridge along X or Z.
 void gableRoof(std::vector<Element>& out, glm::vec2 lo, glm::vec2 hi, float top, float rh, const Skin& shingles,
-               const Skin& gable, const Skin& underside, const Skin& core)
+               const Skin& gable, const Skin& underside, const Skin& core, bool ridgeX)
 {
-    const bool ridgeX = hi.x - lo.x >= hi.y - lo.y;
     for (int half = 0; half < 2; ++half) {
         std::vector<Plane> planes;
         Plane bottom{{0, -1, 0}, -top, 2};
@@ -2223,6 +2793,27 @@ std::shared_mutex g_removedMutex;
 std::unordered_set<uint64_t> g_removed;
 
 } // namespace
+
+void streetTreesForBlock(const World& world, int bx, int bz, std::vector<StreetTreeSite>& out)
+{
+    out.clear();
+    const BlockPlan plan = world.planBlock(bx, bz);
+    std::vector<StreetTreeSite>* was = g_treeSink;
+    g_treeSink = &out;
+    MeshBuilder scratch; // (sidewalkProps also lays the lamps' glass: thrown away)
+    if (plan.kind == BlockKind::Urban || plan.kind == BlockKind::Park) {
+        Random props(hashOf(plan.seed, 3));
+        {
+            const int y = world.settings().year; // (the same props as the block's own mesh, so the trees stand where it put them)
+            sidewalkProps(scratch, plan, world.settings().kerbHeight, props, false, y != 0 && y < kElectricStreetLights, y);
+        }
+        if (plan.kind == BlockKind::Park)
+            parkTrees(scratch, plan, world.settings(), false);
+    } else if (plan.kind == BlockKind::Shore) {
+        shoreTrees(scratch, world, plan, false);
+    }
+    g_treeSink = was;
+}
 
 void setLotRemoved(uint64_t lotSeed, bool removed)
 {
@@ -2339,6 +2930,62 @@ void facadeBays(const BlockPlan& block, const Lot& lot, float baseY, std::vector
     }
 }
 
+bool framedBuilding(const BlockPlan& block, const Lot& lot)
+{
+    return block.kind == BlockKind::Urban && !lot.house && lot.place == PlaceId::None && !lot.utility && !isYardLot(block, lot);
+}
+
+void buildingMesh(const BlockPlan& block, const Lot& lot, float baseY, redline::MeshData& out)
+{
+    out = {};
+    if (lot.place != PlaceId::None || lot.utility || lot.house || isYardLot(block, lot))
+        return;
+    const bool mid = g_midDetail;
+    g_midDetail = false;
+    MeshBuilder mb;
+    building(mb, lot, block, baseY, block.density, false);
+    g_midDetail = mid;
+    out = std::move(mb.data());
+}
+
+void shopFronts(const BlockPlan& b, float baseY, std::vector<springfield::ShopFront>& out)
+{
+    if (b.kind != BlockKind::Urban)
+        return;
+    for (const Lot& lot : b.lots) {
+        if (lot.place != PlaceId::None || lot.utility || lot.house || lotRemoved(lot.seed) || isYardLot(b, lot))
+            continue;
+        const Massing m = massingFor(lot, baseY, b.density);
+        if (m.glass)
+            continue;
+        const buildings::BuildingInfo info = buildings::catalogEntry(b, lot);
+        const FacadeLook f = lookFor(lot, info, b.density);
+        const StreetSides faces = streetSides(lot, b, info);
+        const Massing::Tier& t = m.tiers.front();
+        const auto sides = sidesOf(t.min, t.max, baseY);
+        const bool shop = lot.shop != ShopKind::None;
+        for (int i = 0; i < 4; ++i) {
+            const Side& s = sides[size_t(i)];
+            if (shop ? i != lot.facing : !faces.street[size_t(i)] || f.storefront != 1 || (i == faces.garage && s.length > 7.5f))
+                continue;
+            const int n = shop ? 1 : shopsAlong(s, f);
+            for (int part = 0; part < n; ++part) {
+                const Side p = shopPart(s, part, n);
+                springfield::ShopFront front;
+                front.origin = p.origin;
+                front.t = p.t;
+                front.n = p.n;
+                front.length = p.length;
+                front.height = t.y1 - t.y0;
+                front.kind = shop ? signKind(lot.shop) : SignKind::Street;
+                front.seed = shop ? lot.seed : hashOf(shopSeed(hashOf(lot.seed, 91, i), part), 7); // as building() names them
+                front.named = f.sign != nullptr;
+                out.push_back(front);
+            }
+        }
+    }
+}
+
 void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)
 {
     windowPanesImpl(block, lot, baseY, out);
@@ -2358,15 +3005,27 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
         // Same random draws as house(), so the pieces match what was standing.
         Random rng(lot.seed);
         const glm::vec3 wall = vary(rng, pick(rng, kHouseColors), 0.06f);
-        const glm::vec3 roof = pick(rng, kRoofColors);
-        const int floors = rng.range(1, 2);
-        const float inset = rng.range(1.0f, 3.0f);
-        const float x0 = lot.x0 + inset, x1 = lot.x1 - inset, z0 = lot.z0 + inset, z1 = lot.z1 - inset;
-        const float top = baseY + float(floors) * 3.0f + 0.4f;
+        glm::vec3 shingle = pick(rng, kRoofColors) * 2.2f;
+        const HouseShape hs = houseShape(lot);
+        const int floors = hs.floors;
+        const float x0 = hs.x0, x1 = hs.x1, z0 = hs.z0, z1 = hs.z1;
+        const float top = baseY + hs.eaves;
         Random look(hashOf(lot.seed, 78));
-        const bool brick = look.chance(0.4f);
-        const int wallTex = brick ? (look.chance(0.5f) ? s.brickRed : s.brickYellow) : s.plaster;
-        const glm::vec3 tint = brick ? glm::vec3(1.0f) : wall;
+        bool brick = look.chance(0.4f);
+        int wallTex = brick ? (look.chance(0.5f) ? s.brickRed : s.brickYellow) : s.plaster;
+        glm::vec3 tint = brick ? glm::vec3(1.0f) : wall;
+        int roofTex = s.asphalt;
+        Skin ends{wallTex, tint, redline::Material::Plain}; // the walls in the gables
+        const bool sgf = lot.home != Home::None;
+        const springfield::HouseLook own = sgf ? springfield::houseLook(lot) : springfield::HouseLook{};
+        if (sgf) {
+            brick = own.masonryWall;
+            wallTex = own.wallTex;
+            tint = own.wall;
+            roofTex = own.roofTex;
+            shingle = own.roof;
+            ends = {own.gableTex, own.gable, redline::Material::Plain};
+        }
 
         destruction::StructureSpec& spec = *out;
         spec = {};
@@ -2396,7 +3055,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
         // and the next floor (or the ceiling) sits on top of the walls.
         for (int fl = 0; fl < floors; ++fl) {
             const float y0 = baseY + float(fl) * 3.0f;
-            const float sy = baseY + float(fl + 1) * 3.0f + (fl + 1 == floors ? 0.4f : 0.0f); // top of this storey's floor above
+            const float sy = fl + 1 == floors ? top : baseY + float(fl + 1) * 3.0f; // top of this storey's floor above
             const float y1 = sy - 0.25f;
             wallBand(spec.elements, true, x0, x1, z0, -1, t, y0, y1, w, true, wallCore);
             wallBand(spec.elements, true, x0, x1, z1, +1, t, y0, y1, w, true, wallCore);
@@ -2427,15 +3086,19 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
                                                    StructMat::WoodFrame, pskins, woodCore, {9.0f, 9.0f, 9.0f}, "partition"));
             }
         }
-        const float rh = std::min(x1 - x0, z1 - z0) * 0.35f;
-        const Skin shingles{s.asphalt, roof * 2.2f, redline::Material::Plain};
-        const Skin gable = w.outside;
+        const float rh = hs.rise;
+        const Skin shingles{roofTex, shingle, redline::Material::Plain};
+        const Skin gable = sgf ? ends : w.outside;
         const Skin attic{s.wood, glm::vec3(0.6f, 0.5f, 0.4f), redline::Material::Plain};
-        gableRoof(spec.elements, {x0, z0}, {x1, z1}, top, rh, shingles, gable, attic, woodCore);
+        gableRoof(spec.elements, {x0, z0}, {x1, z1}, top, rh, shingles, gable, attic, woodCore, hs.ridgeAlongX);
         // A brick chimney up the gable end.
         const Skin chimney{s.brickRed, glm::vec3(1.0f), redline::Material::Plain};
         const std::vector<Skin> cskins(6, chimney);
-        if (x1 - x0 >= z1 - z0) {
+        if (sgf) {
+            const glm::vec4 c = springfield::chimneyOf(lot, own);
+            spec.elements.push_back(boxElement({c.x, baseY, c.y}, {c.z, top + rh + 0.55f, c.w}, StructMat::Brick, cskins, core,
+                                               {9.0f, 1.4f, 9.0f}, "chimney"));
+        } else if (x1 - x0 >= z1 - z0) {
             const float zc = (z0 + z1) * 0.5f + 1.2f;
             spec.elements.push_back(boxElement({x0 - 0.7f, baseY, zc - 0.4f}, {x0, top + rh + 0.6f, zc + 0.4f}, StructMat::Brick,
                                                cskins, core, {9.0f, 1.4f, 9.0f}, "chimney"));
@@ -2469,7 +3132,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
     spec.topY = baseY + m.height;
     WallLook w;
     // Greystones and other stone-fronted walk-ups are load-bearing brick behind a limestone face.
-    w.mat = f.style == Style::Concrete ? StructMat::Concrete : StructMat::Brick;
+    w.mat = f.style == Style::Concrete ? StructMat::Concrete : f.style == Style::Clapboard ? StructMat::WoodFrame : StructMat::Brick;
     w.outside = {f.wall, f.tint, redline::Material::Plain};
     w.inside = {s.plaster, glm::vec3(0.85f, 0.84f, 0.8f), redline::Material::Plain};
     w.edge = w.outside;

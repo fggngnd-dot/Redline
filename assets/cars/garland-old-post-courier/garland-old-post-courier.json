@@ -1,0 +1,184 @@
+{
+ "id": "orifice-courier",
+ "name": "Old Post Courier",
+ "maker": "Garland",
+ "year": 1948,
+ "slug": "garland-old-post-courier",
+ "length": 5.1,
+ "width": 1.92,
+ "height": 1.92,
+ "wheelbase": 2.95,
+ "frontOverhang": 0.86,
+ "frontTrack": 1.5,
+ "rearTrack": 1.56,
+ "wheelRadius": 0.37,
+ "rearWheelRadius": 0.37,
+ "rimRadius": 0.205,
+ "tyreWidth": 0.17,
+ "rearTyreWidth": 0.17,
+ "clearance": 0.23,
+ "box": [
+  [
+   -0.9702,
+   0.2353,
+   -2.5409
+  ],
+  [
+   0.9702,
+   1.9198,
+   2.5409
+  ]
+ ],
+ "driverHips": [
+  0.37,
+  0.86,
+  0.14
+ ],
+ "steeringWheel": [
+  0.37,
+  1.15,
+  0.42
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.7395200538635254,
+    0.6,
+    0.8899999999999999
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "hood": {
+   "pivot": [
+    0,
+    1.2399189590168491,
+    1.17
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "steering": {
+   "pivot": [
+    0.37,
+    1.15,
+    0.42
+   ],
+   "axis": [
+    0.0,
+    0.6427876096865393,
+    -0.766044443118978
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.8559255407885226,
+   1.5499999999999998
+  ],
+  "exhaust": [
+   0.0,
+   0.33,
+   1.14
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.4800000000000001,
+    2.267119884490967
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.4800000000000001,
+    2.2671194076538086
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.82,
+    0.25,
+    1.0999999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.82,
+    0.25,
+    1.0999999999999999
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.82,
+    0.25,
+    -0.6700000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.82,
+    0.25,
+    -0.6700000000000003
+   ]
+  },
+  {
+   "name": "hitch",
+   "at": [
+    0.0,
+    0.535,
+    -2.6799999999999997
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 448020,
+   "glass": 16136,
+   "engine": 9002,
+   "exhaust": 4176,
+   "door_left": 29461,
+   "door_right": 29461,
+   "glass_door_left": 4568,
+   "glass_door_right": 4568,
+   "hood": 31416,
+   "steering": 3192,
+   "wheel_front": 36903,
+   "wheel_rear": 36903,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57975,
+   "glass": 9696,
+   "far": 3904,
+   "wheel_front": 4954,
+   "wheel_front_far": 698,
+   "wheel_rear": 4954,
+   "wheel_rear_far": 698,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 733356,
+ "movingParts": 16
+}

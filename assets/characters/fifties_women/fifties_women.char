@@ -1,0 +1,25 @@
+# Redline wardrobe, made by tools/characters/period/build_period_clothes.py. Do not edit by hand.
+name fifties_women
+target fifties_women.target
+wardrobe top wardrobe_top_albedo.jpg wardrobe_top_normal.jpg wardrobe_top_arm.jpg
+wardrobe bottom wardrobe_bottom_albedo.jpg wardrobe_bottom_normal.jpg wardrobe_bottom_arm.jpg
+wardrobe small wardrobe_small_albedo.jpg wardrobe_small_normal.jpg wardrobe_small_arm.jpg
+wardrobe past wardrobe_past_albedo.jpg wardrobe_past_normal.jpg wardrobe_past_arm.jpg
+garment stockings stockings.garment stockings past
+garment bobby_socks bobby_socks.garment bobby_socks small
+garment flats flats.garment flats small
+garment saddle_shoes saddle_shoes.garment saddle_shoes small
+garment blouse blouse.garment blouse top
+garment full_skirt full_skirt.garment full_skirt bottom
+garment straight_skirt straight_skirt.garment straight_skirt bottom
+garment dress dress.garment dress bottom
+garment dress_dots dress_dots.garment dress_dots bottom
+garment dress_gingham dress_gingham.garment dress_gingham bottom
+garment cardigan cardigan.garment cardigan top
+garment overcoat overcoat.garment overcoat top
+garment gloves gloves.garment gloves small
+garment hat hat.garment hat small
+garment bodice bodice.garment bodice past
+garment long_skirt long_skirt.garment long_skirt past
+garment twenties_dress twenties_dress.garment twenties_dress past
+garment cloche cloche.garment cloche past
