@@ -163,6 +163,7 @@ def bomber(b):
     def ease(P):
         l, f, o = arm(P); y = P[..., 1]; sl = (l > 40) & (np.abs(P[..., 0]) > 195)
         body = 9 + 21 * smooth(1400 - y, 0, 240) - 4 * smooth(1010 - y, 0, 50) - 3 * smooth(y, 1500, 1540)
+        if WOMAN: return np.where(sl, 9 + 11 * smooth(l, 60, 280) - 13 * smooth(l, 490, 535), 8 + 13 * smooth(1400 - y, 0, 240) + 9 * smooth(P[..., 2], 20, 70) * smooth(1430 - y, 0, 90) - 3 * smooth(1010 - y, 0, 50) - 2 * smooth(y, 1500, 1540))      # hers is cut closer
         return np.where(sl, 10 + 16 * smooth(l, 60, 280) - 19 * smooth(l, 490, 535), body)
     V, F = shell(b, (-660, 900, -240), (660, 1600, 230), 8.0, 16, ease)
     V, F = clip(V, F, V[:, 1] - 938)
@@ -185,7 +186,8 @@ if WOMAN:
     GARMENTS = dict(
         tee=dict(make=top, extra=0.006, bend=1.4, mass=0.22, frames=60, tension=16,
                  hold=lambda P: np.maximum.reduce([smooth(P[:, 1], 1478, 1505), 0.6 * smooth(P[:, 1], 1412, 1426) * (P[:, 2] > 20) * (np.abs(P[:, 0]) < 90), smooth(arm(P)[0], 505, 535) * (np.abs(P[:, 0]) > 250), 0.6 * smooth(-P[:, 1], -1000, -970)])),
-        jeans=dict(make=slim_jeans, extra=0.008, bend=24.0, mass=0.45, frames=50, tension=30, hold=lambda P: smooth(P[:, 1], 960 + RISE, 985 + RISE)))
+        jeans=dict(make=slim_jeans, extra=0.008, bend=24.0, mass=0.45, frames=50, tension=30, hold=lambda P: smooth(P[:, 1], 960 + RISE, 985 + RISE)),
+        bomber=dict(GARMENTS["bomber"], extra=0.022))
 
 
 DOWN = 30.0                                                               # degrees the arms come down while the cloth falls: from 40 out to 10

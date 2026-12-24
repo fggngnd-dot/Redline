@@ -52,6 +52,7 @@
   her `.char` gives her the steps and hips of the captured "graceful lady" walk (`walk_lady`), with the arms of the everyday walk.
   A `contact_shadow off` line leaves screen-space contact shadows off her skin within a few metres of the camera, where they drew
   ragged patches under her hair and jaw (Direct3D 12; delete the line to have them back).
+  She wears a ribbed top, high-waisted jeans and an open black bomber jacket, all cut to her and draped by `clothes.py`.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **Looks are not cosmetic only**: clothes, hair, tattoos and grime change how people and the police
