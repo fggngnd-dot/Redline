@@ -3576,6 +3576,19 @@ void Simulation::stepBody(const SimInput& input)
     a.aiming = m_combat->aiming();
     a.wantedStars = m_services->wanted().stars();
     a.ragdoll = m_player->state() == Player::State::Ragdoll;
+    a.swimming = m_player->swimming();
+    if (m_playerBike) {
+        // Pedalling a bicycle (or an e-bike) is cardio; a scooter or motorbike isn't.
+        const bikes::BikeKind k = m_bikes->design(*m_playerBike).kind;
+        a.cycling = k == bikes::BikeKind::Bicycle || k == bikes::BikeKind::EBike;
+        a.speed = glm::length(glm::vec2(m_playerBike->velocity.x, m_playerBike->velocity.z));
+    }
+    {
+        // Blows landed: the fight's hit streak going up (it resets on a miss or a pause).
+        const int streak = m_fight->hitStreak();
+        a.blowsLanded = streak > m_bodyStreak ? streak - m_bodyStreak : 0;
+        m_bodyStreak = streak;
+    }
     for (const combat::Gunshot& g : m_combat->noise().recent)
         if (g.time > m_bodyShotsUpTo) {
             a.firedShot = true;
