@@ -49,6 +49,15 @@ glow as even panels climb the middle bays between glass balustrades with brass-c
 outer flights split by a centre rail) to a travertine wall under Shy Town's own sculpture, a cloud of
 some 3,200 hanging discs shading from graphite to white; the outer bays have planters on the
 gallery's edge and slim, pale sea-green wayfinding totems. Street lights wash the steel at night.
+The Franklin Street entrance in the east tube is the tenants' everyday way in: stone piers and an
+air-curtain header at the doors, a travertine security desk with its screens, a line of ten speed
+gates (nine lanes, the middle one wide) with glass balustrades to the walls, stone benches, and the
+core's east face in the same travertine with the lit tenant directory, the tower's name and the
+banks' floor signs over the way into the lift lobby. The whole street floor has a honed stone floor
+in 4 ft squares and its columns cased in stone (`lobbyColumn`); every lift door has a hall lantern
+(green up, amber down) and, on the lobby floors, a plate of the floors it serves. On the Wacker
+gallery the tenants' lounge has a rug, a softly lit stretched ceiling and a drape of fine metal
+chain. (The real Franklin entrance is about 6 ft below the plaza; ours stays level with the street.)
 The Jackson side has a steel wall of tilted tiles
 that shiver in the wind and the Skydeck's own entrance.
 
@@ -72,7 +81,12 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   cases each holding a detailed model of one of the city's towers; a photo stage with the two
   antennas full size, a panorama that wraps round floor to ceiling and a printed floor of the city
   seen straight down; a walk-through El car; the ten-foot deep-dish pizza; the Great Fire wall; a
-  blues stage; a theatre; gallery walls of prints. Visitors stand about taking pictures while you
+  blues stage; a theatre; gallery walls of prints; a dark tunnel over the glowing river (raised
+  bridge leaves against bands of rippling light, "The River Runs Backward"); a comedy club's stage
+  before old brick; a full-size street to pose on (a greystone and two brick three-flats with their
+  stoops, a street lamp, a ballpark's ivy wall and scoreboard); and a playground of soft blocks on
+  the street grid. Floor 103 has a sequin wall of loose gold and silver discs facing the express
+  lifts. Visitors stand about taking pictures while you
   are near (`TowerLayout::visitors`, spawned by `TowerSystem::updateVisitors`).
 - Every picture in the museum is a frame the game drew of Shy Town
   (`tools/sentinel/make_museum_prints.py` renders and cuts them into `assets/textures/sentinel/`),
