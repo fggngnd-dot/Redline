@@ -591,6 +591,7 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
     int m_policeSuvModel = -1; // the Trailmaster Pursuit beside the patrol sedan (findDetectiveModel), or -1
+    int m_policeMarshalModel = -1; // the Redfield Marshal, the third car on today's beat (findDetectiveModel), or -1
     int m_year = 0;
     int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
     void findDetectiveModel();

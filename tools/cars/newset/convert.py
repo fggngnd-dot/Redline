@@ -708,29 +708,32 @@ STEER_CLEAR = {k: 0.006 for k in ("t1tanuki", "t1lindau", "t1hayate", "t1wren", 
 
 
 def clear_steered(body, bump, lock, margin):
-    """Moves the body points that a tyre (a front one steered lock to lock), from rest up to full bump, would pass through
-    out along the wheel's own radius, clear of the tread by margin (they are the arch lip and liner)."""
+    """Moves the body points that a tyre (a front one steered lock to lock), from rest up to full bump, would pass
+    through out along the wheel's own radius, clear of the tread by margin (they are the arch lip and liner)."""
     moved = 0
+    front = max(a[2] for a in ARCHES) - 0.01
     for x, y, z, R, hw in ARCHES:
-        steers = np.radians(np.linspace(-lock, lock, 17)) if z > max(a[2] for a in ARCHES) - 0.01 else [0.0]
+        steers = np.radians(np.linspace(-lock, lock, 17)) if z > front else [0.0]  # (the rear wheels don't steer)
         for P in body.P:
-            for a in steers:  # (the rear wheels don't steer)
-                c, s = np.cos(a), np.sin(a)
-                for lift in np.linspace(0.0, bump, 6):
-                    q = P - np.array([x, y + lift, z])
-                    across = q[:, 0] * c - q[:, 2] * s
-                    along = q[:, 0] * s + q[:, 2] * c
-                    r = np.hypot(q[:, 1], along)
-                    hit = (np.abs(across) < hw + margin) & (r < R + margin) & (r > 0.6 * R)
-                    if hit.any():
-                        k = (R + margin) / r[hit]
-                        q2 = q[hit]
-                        al2, y2 = along[hit] * k, q2[:, 1] * k
-                        ac2 = across[hit]
-                        P[hit, 0] = x + ac2 * c + al2 * s
-                        P[hit, 1] = y + lift + y2
-                        P[hit, 2] = z - ac2 * s + al2 * c
-                        moved += int(hit.sum())
+            for _ in range(4):  # a point pushed clear at one angle can land in the tyre's way at another: sweep again
+                before = moved
+                for a in steers:
+                    c, s = np.cos(a), np.sin(a)
+                    for lift in np.linspace(0.0, bump, 6):
+                        q = P - np.array([x, y + lift, z])
+                        across = q[:, 0] * c - q[:, 2] * s
+                        along = q[:, 0] * s + q[:, 2] * c
+                        r = np.hypot(q[:, 1], along)
+                        hit = (np.abs(across) < hw + margin) & (r < R + margin) & (r > R - 0.03)  # (the lip: deeper in is suspension)
+                        if hit.any():
+                            k = (R + margin) / r[hit]
+                            al, up, ac = along[hit] * k, q[hit, 1] * k, across[hit]
+                            P[hit, 0] = x + ac * c + al * s
+                            P[hit, 1] = y + lift + up
+                            P[hit, 2] = z - ac * s + al * c
+                            moved += int(hit.sum())
+                if moved == before:
+                    break
     if moved:
         print("  moved %d body points clear of the steered tyres" % moved)
 

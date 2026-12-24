@@ -87,6 +87,14 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   `PiecePart::path`); the **Garland Trailmaster Pursuit** is a police SUV only, beside the Brawler Pursuit on
   patrol (about 1 in 3). The Collection's 1974 **Tangle Taxi** waits under a dust cover in the gate bay of a
   fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
+- **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
+  from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
+  handling from its real counterpart. The grey **Kazehara Ronin GTR-6** is the true-to-life Ronin (the first-24
+  one is the Kensei). The Marshal is a police car: it shares today's patrols with the Brawler Pursuit and the
+  Trailmaster Pursuit, one car in three. The Valdoro Falcata and Branchia count as supercars. Their files
+  come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
+  model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
+  panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
