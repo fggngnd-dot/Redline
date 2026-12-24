@@ -101,6 +101,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Powerful cars no longer spin on snow under full throttle, and a fast lane change on a wet or snowy road
   stays in line. The handbrake switches it off for that moment, so handbrake turns and drifts still work.
   Trailers and cars with fewer than three wheels on the ground are left alone.
+- **Braking to a stop**: once the engine is down near idle under the brakes, the clutch lets go (as a
+  torque converter does, or a driver dipping the clutch), so the engine no longer pushes the car on
+  against its brakes. Lighter braking at higher revs keeps its engine braking.
+- **Wipers** on handed-over cars run in rain and snow while the engine does: 45 strokes a minute, 65
+  in a downpour, one every 4 seconds in a drizzle. Switched off mid-stroke they finish it and park
+  (`game/src/vehicles/Wipers.h`).
 - **Nose lift** (`lift_front`, `lift_rear`, `lift_kmh`): low supercars raise their body 3.5 to 4.5 cm
   below 50 km/h, slowly, as the real ones do for kerbs and speed bumps, and lower it again above.
 - **Suspension travel** is fitted to each car's own arches, so a tyre never goes through the body at
