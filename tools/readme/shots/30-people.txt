@@ -10,4 +10,5 @@ fire-gutted | After the fire: black down to the smoke line, and clean outlines w
 memorial-vigil | A vigil at a street memorial: candles, flowers, a photo and balloons where someone died | --hour 21 --memorial 3 --fly-at 2 --orbit 200 4.5 1.4
 funeral | A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died | --hour 11 --funeral 3
 feud-argument | Neighbours falling out over a parking spot on a Shy Town sidewalk | --hour 17.2 --warmup 420 --feud 3 --fly-at 425 --orbit 200 16 7
-hotel-room | 8 PM in a Shy Town hotel: a queen bed, luggage ottoman at its foot, a desk with a task chair, a settee by the windows | --interior-use hotel --interior-floor 2 --hour 20 --time 2 --fly-at 0 --camera -11.2 9.3 -634.3 205 -20 --fov 62
+hotel-room | 8 PM in a Shy Town hotel room: one mid-century fit-out, pleated curtains, a luggage rack at the foot of the bed, the reading lamp on | --interior-use hotel --interior-floor 2 --hour 20 --time 2 --fly-at 0 --camera -11.0 9.4 -633.6 215 -18 --fov 62
+body-shop | An old factory floor turned body shop: jack stands set out in the bays, an engine on its stand, tool chests along the wall | --interior-use lofts --interior-floor 0 --hour 15 --fly-at 0 --camera -884.0 1.8 490.0 240 -12 --fov 60
