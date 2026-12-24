@@ -16,6 +16,7 @@
 #include "water/BoatDeck.h"
 #include "water/Swimmer.h"
 
+#include <redline/anim/PoseBlend.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
 
@@ -259,6 +260,10 @@ private:
     float m_say = 0.0f;      // 0..1: eased `saying`
     float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
     float m_jogging = 0.0f;  // 0..1: running with empty hands
+    float m_turnSpeed = 0.0f; // rad/s: how fast he is coming round to the way he's going
+    float m_turnLeft = 0.0f;  // radians still to go (his head leads)
+    bool m_settling = false;  // let go of the stick: the stride settles into a stand
+    redline::anim::PoseInertializer m_settle;
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out

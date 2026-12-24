@@ -396,6 +396,7 @@ bool writeRadioDemo(const std::string& path)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
 //   --walk S                   on foot: keep moving forward (S: 1 walk, 2 jog, 3 sprint)
+//   --walk-turn F / --walk-stop F  with --walk and --player-cam: turn right, or let go, at frame F
 //   --ragdoll-at N             on foot: go limp at frame N
 //   --shove-at N S             shove the person --ped-cam frames, sideways at S m/s worth (active ragdoll)
 //   --shoot-ped-at N SEV       shoot the person --ped-cam frames in the chest (SEV 0..1; over 0.55 the legs give out)
@@ -615,6 +616,7 @@ struct Options {
     float view[3] = {};
     int walk = 0;
     int walkTurn = -1;
+    int walkStop = -1;
     long ragdollAt = -1;
     long blastAt = -1;
     float chargeKg = 0.0f;   // --charge KG: the B-key / --blast-at blast is a high-explosive charge (kg TNT)
@@ -1007,6 +1009,8 @@ Options parseOptions(int argc, char** argv)
             o.walk = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--walk-turn") && i + 1 < argc) { // with --walk: turn right at this frame
             o.walkTurn = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--walk-stop") && i + 1 < argc) { // with --walk: let go at this frame
+            o.walkStop = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
@@ -5995,7 +5999,7 @@ int run(int argc, char** argv)
             if (frame == opt.ragdollAt)
                 in.toggleRagdoll = true;
         } else if (opt.walk > 0 && opt.playerCam >= 0 && !driving) { // --walk filmed by --player-cam
-            in.move = opt.walkTurn >= 0 && frame >= opt.walkTurn ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
+            in.move = opt.walkStop >= 0 && frame >= opt.walkStop ? glm::vec2(0.0f) : opt.walkTurn >= 0 && frame >= opt.walkTurn ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
             in.walk = opt.walk == 1;
             in.sprint = opt.walk >= 3;
         }

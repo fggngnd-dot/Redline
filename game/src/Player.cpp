@@ -29,7 +29,6 @@ constexpr float kGroundAccel = 13.0f;  // m/s² speeding up
 constexpr float kGroundBrake = 18.0f;  // m/s² slowing down
 constexpr float kAirControl = 2.5f;    // m/s² of steering in the air
 constexpr float kJumpSpeed = 4.3f;     // m/s up: about a 0.9 m jump
-constexpr float kTurnRate = 11.0f;     // how quickly the body turns to face where it goes
 constexpr float kAimTurnRate = 22.0f;  // snappier while aiming
 constexpr float kAimMoveSpeed = 2.4f;  // m/s with a weapon raised
 constexpr float kSneakSpeed = 1.6f;    // m/s crouched (sneaking)
@@ -632,6 +631,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
 
     // Turn the body to face the way it's going.
     float turn = 0.0f;
+    bool turning = false;
     if (aiming) {
         // Face the aim and strafe.
         const float diff = wrapAngle(faceYaw - m_yaw);
@@ -641,8 +641,17 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     } else if (amount > 0.05f && grounded) {
         const float desired = std::atan2(wish.x, wish.z);
         const float diff = wrapAngle(desired - m_yaw);
-        turn = diff * std::min(1.0f, kTurnRate * dt);
+        // He goes where he's sent at once; his body comes round after it like a spring, quicker the faster he moves.
+        const float w = 9.0f + 1.6f * std::min(glm::length(m_horizontalVelocity), 6.0f);
+        m_turnSpeed = (m_turnSpeed + w * w * diff * dt) / ((1.0f + w * dt) * (1.0f + w * dt));
+        turn = m_turnSpeed * dt;
         m_yaw = wrapAngle(m_yaw + turn);
+        turning = true;
+        m_turnLeft += (wrapAngle(desired - m_yaw) - m_turnLeft) * std::min(1.0f, 14.0f * dt);
+    }
+    if (!turning) {
+        m_turnSpeed = 0.0f;
+        m_turnLeft -= m_turnLeft * std::min(1.0f, 8.0f * dt);
     }
 
     // Up and down: stand on the ground, jump, fall.
@@ -717,6 +726,14 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // --- Animate ---
     const float speed = glm::length(glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z));
     m_loco.speed = nowGrounded ? speed : m_loco.speed;
+    // Letting go: from a walking pace down he is already standing as far as the capture goes, and what is left of the
+    // stride fades out of that stand (braking would otherwise clap his legs together within three frames).
+    const bool settle = nowGrounded && amount <= 0.05f && glm::length(fightDrive) < 0.01f && !m_crouched && speed < 2.2f;
+    if (settle != m_settling) // and setting off again, the stand fades out of the stride
+        m_settle.transition();
+    m_settling = settle;
+    if (m_settling)
+        m_loco.speed = 0.0f;
     // How the walk looks: a limp, drunk weaving, or the everyday walk.
     // Crouched (stealth): the motion-captured crouch walk.
     const motion::Gait upright = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
@@ -740,6 +757,13 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = locomotionPose(low);
         else
             pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+        m_settle.halflife = 0.13f;
+        m_settle.update(pose, dt);
+        // Coming round, he looks where he's going first, and his shoulders follow his head.
+        const float look = std::clamp(m_turnLeft, -1.2f, 1.2f) * (1.0f - m_crouchBlend);
+        const auto twist = [&](int b, float a) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, glm::vec3(0.0f, 1.0f, 0.0f)) * pose.local[size_t(b)]); };
+        twist(redline::physics::Chest, 0.20f * look);
+        twist(redline::physics::Head, 0.35f * look);
     }
     if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
