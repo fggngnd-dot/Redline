@@ -248,7 +248,7 @@ def main():
             ledge = ledge * smooth(el - np.interp(az, *np.transpose(LOWER)), -13, -7) * (1 - smooth(el - np.interp(az, *np.transpose(UPPER)), 6, 11))
             nose = 1 - smooth(az, -50, -38); ledge = ledge * (1 - nose * smooth(far, 14.6, 16.4)) * (1 - paint.pink)      # at the inner corner the cheek comes that near the eye too: only the rim itself there
             print("lid rims: %.2f %% of the face" % (100 * ledge.mean()))
-            shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + 0.35 * ledge)[:, None]; img = k.image(col)
+            shade = shade * (1 - ledge) + 0.25 * ledge; rough = rough * (1 - ledge) + np.maximum(rough, 0.74) * ledge; tn = tn * (1 - 0.8 * ledge[:, None]) + 0.8 * ledge[:, None] * [0, 0, 1]; tn = tn / np.linalg.norm(tn, axis=1, keepdims=True); shade = np.where(paint.pink > 0, shade * (1 - paint.pink) + np.minimum(shade, 0.36) * paint.pink, shade); col = col * (1 + (-0.18 if WOMAN else 0.35) * ledge)[:, None]; img = k.image(col)
         if name in ("face", "scalp"):
             idx = np.flatnonzero(k.ok); tree = cKDTree(P)
             if "stubble" in hairs: strokes(img, idx, tree, lift(hairs["stubble"][0]), (0.045, 0.030, 0.024), 0.24, size)

@@ -123,9 +123,9 @@ def rib_knit(k, X, info, uvmm, L):
     slv = on_sleeve(P, 0); _, f, o = arm(P); u = np.where(slv, np.arctan2(f, o) * 54 * 3.6 / (2 * np.pi), u); u, v = u, np.where(slv, arm(P)[0], v)      # down the sleeve the ribs follow the arm
     rib = np.cos(u * 2 * np.pi / 3.6); rib = np.sign(rib) * np.abs(rib) ** 0.7; loops = np.sin(v * 2 * np.pi / 1.5 + np.abs(((u / 1.8) % 1) - 0.5) * 4)
     hem = (P[:, 1] > 1390) | on_sleeve(P, 480); band = hem & (L.r < 13)
-    rib = np.where(band, 0.35 * np.cos(L.ra * 2 * np.pi / 2.4), rib)
+    rib = np.where(band, 0.35 * np.cos(L.ra * 2 * np.pi / 2.4), rib) * (1 - hem * np.exp(-((L.r - 13.5) / 2.2) ** 2))      # both ribs run out where the band is sewn on, so the join is one clean line
     c = row(n, (0.118, 0.030, 0.026)) * (0.92 + 0.14 * noise(Q, 3.0, 4, 5))[:, None] * (0.90 + 0.10 * rib + 0.03 * loops + 0.12 * (fuzz - 0.5))[:, None]
-    h = 0.34 * rib + 0.05 * loops + 0.09 * fuzz + 0.35 * band - 0.28 * groove(L.r - 13.5, 1.5) * hem - 0.30 * groove(L.s, 1.0) * (L.r > 8) * ~on_sleeve(P, 14)
+    h = 0.34 * rib + 0.05 * loops + 0.09 * fuzz + 0.30 * (1 - smooth(L.r, 11.5, 15.0)) * hem - 0.16 * groove(L.r - 14.0, 1.8) * hem - 0.30 * groove(L.s, 1.0) * (L.r > 8) * ~on_sleeve(P, 14)
     return c, h, 0.86 - 0.05 * fuzz, 0.0
 
 
