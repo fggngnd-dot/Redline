@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -909,15 +910,20 @@ bool renderCarAudioDemo(const std::string& path)
             all.insert(all.end(), block.begin(), block.end());
         }
     };
-    // REDLINE_AUDIO_DEMO_CARS=slug,slug,... plays only those cars, in that order (before/after clips).
+    // REDLINE_AUDIO_DEMO_CARS=slug,slug,... plays only those cars, in that order (before/after clips);
+    // an entry @v6 (any engine sound's name) plays the first car with that engine.
     std::vector<const CarDesign*> cars;
     if (const char* only = std::getenv("REDLINE_AUDIO_DEMO_CARS")) {
         std::istringstream list(only);
         std::string slug;
         while (std::getline(list, slug, ','))
             for (const CarDesign& d : carCatalogue())
-                if (d.slug == slug)
+                if (d.slug == slug || (slug.size() > 1 && slug[0] == '@' && slug.substr(1) == engineName(d.sound))) {
+                    std::printf("[redline] audio demo: %s (%s, idle %.0f, up to %.0f rpm)\n", d.slug.c_str(),
+                                engineName(d.sound), d.physics.idleRpm, d.physics.shiftUpRpm);
                     cars.push_back(&d);
+                    break;
+                }
     } else {
         for (const CarDesign& d : carCatalogue())
             if (d.make != "Sorano" && d.make != "Rhenwald") // same sound as another model; keep the file short

@@ -491,11 +491,20 @@ SOUNDS = [
 # label); 'ramp' = a smooth rev, its RPM followed from how far the harmonics
 # move (tools/sounds/build_sounds.py: ramp_ratio), anchored by the label.
 ENGINES = {
-    'inline4': {  # Mercedes-Benz 190E 2.3-16V on a dyno, mic behind the exhaust (Chippy569, CC0)
-        'idle': (162515, 0.5, 7.5, 900),
+    'inline4': {  # Mercedes-Benz 190E 2.3-16V on a dyno (Chippy569, CC0), one car throughout: its idle, a
+                  # full-throttle sweep from idle (4062 mic), a long deceleration sweep back down off the
+                  # throttle (D6 mic), and steady takes at 2,500 and 6,500 rpm on and off the throttle for the
+                  # top end. Revs from its firing pulses (two a turn: rpm = Hz x 30; in the 4062 sweep the
+                  # sweeps the followed line is the second firing harmonic, rpm = Hz x 15, checked against
+                  # the harmonic spacing at 1.2, 2, 3 and 4 s, and in the short D6 sweep, 2,200 to 7,000
+                  # rpm, at 1, 1.5, 2 and 2.2 s). The two mics are EQ'd toward the idle's tone.
+        'idle': (162515, 0.5, 7.5, 1000),
+        'match': 0.8,
         'points': [
-            ('steady', 162506, 0.1, 1.8, 900, 1), ('steady', 162509, 0.2, 4.6, 2500, 1), ('steady', 162512, 0.1, 1.5, 6500, 1),
-            ('steady', 162515, 0.5, 7.5, 900, 0), ('steady', 162518, 0.2, 3.8, 2500, 0), ('steady', 162521, 0.1, 1.8, 6500, 0),
+            ('track', 162499, 0.8, 4.2, 60, 15, 1), ('track', 162501, 0.4, 2.3, 150, 15, 1),
+            ('track', 162504, 0.2, 6.4, 105, 30, 0),
+            ('steady', 162509, 0.2, 4.6, 2500, 1), ('steady', 162512, 0.1, 1.5, 6500, 1),
+            ('steady', 162518, 0.2, 3.8, 2500, 0), ('steady', 162521, 0.1, 1.8, 6500, 0),
         ]},
     'v8': {  # Chrysler V8 idle at the tailpipe (lonemonk, kept: it is the idle people liked); everything off
              # idle is one car, a 1953 Studebaker with an over-bored Chevrolet 350 and a bumpy cam revved slowly
@@ -511,11 +520,19 @@ ENGINES = {
         'points': [('track', 238847, 3.5, 10.4, 93, 14.1, 1), ('track', 238847, 13.5, 32.4, 102, 24, 1),
                    ('track', 238847, 32.3, 34.6, 236, 24, 'auto')],
     },
-    # The six-cylinders: their own real idle, and (until real constant-RPM recordings of a
-    # six are added) the Mercedes four's dyno recordings retuned: a six fires 1.5x as
-    # often per turn, so at N rpm it sounds like the four at 1.5 N.
-    'v6': {  # Honda 3.2 V6 VTEC idling at the exhaust (EvanBoyerman)
-        'idle': (754777, 2.0, 12.0, 750), 'borrow': ('inline4', 1.5), 'points': [],
+    # The six-cylinders: each its own car where real recordings of it driving exist.
+    'v6': {  # Honda 3.2 V6 VTEC (EvanBoyerman, one car): its idle, then driven hard up through the gears and
+             # left to coast down a long way off the throttle, and pulling away slowly through two gears and
+             # coasting (mixed engine and exhaust mics). Revs are read against its idle: the line that is
+             # strongest at idle (69 Hz at 700 rpm, rpm = Hz x 10.1) is followed through the gentle takes and
+             # the coast, which ends on the idle's own pattern of lines; in the hard pulls the followed line
+             # is half that one (rpm = Hz x 20).
+        'body': (4, -2, 1.3, 0.6),
+        'idle': (754777, 2.0, 12.0, 700),
+        'match': 0.7,
+        'points': [('track', 754775, 6.2, 11.0, 77, 20, 1), ('track', 754775, 11.7, 15.5, 123, 20, 1),
+                   ('track', 754775, 16.3, 22.0, 151, 20, 1), ('track', 754775, 58.2, 77.0, 104, 10.1, 0),
+                   ],
     },
     'flat6': {  # Porsche 911 idle (mharo, CC0)
         'idle': (55727, 0.2, 2.8, 900), 'borrow': ('inline4', 1.5), 'points': [],
