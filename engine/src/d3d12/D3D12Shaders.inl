@@ -2402,6 +2402,10 @@ LitOut LitPS(LitVSOut i)
             roughness = lerp(roughness, 0.25, tar);
         }
     } else if (i.mat == MAT_RAIN) {
+        // The box of drops goes with the camera: none of it falls inside a lit room (a tower's
+        // floor, a place), however near the glass.
+        if (any(indoorLight(i.rel) > 0.0))
+            discard;
         albedo = i.uv.y > 5.0 ? float3(0.9, 0.92, 0.95) : float3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = i.uv.y > 5.0 ? 0.9 : 0.2;
         textured = false;
@@ -3027,7 +3031,7 @@ LitOut LitPS(LitVSOut i)
         // The room's own lamps pool on the floor and walls over that even light (see GL).
         color += localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
         if (i.mat == MAT_INTERIOR) {
-            float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+            float v = 0.9 + 0.15 * valueNoise(i.uv * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
             ambientPart *= v;
         }
@@ -3145,7 +3149,9 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    if (indoors) reflectWeight = 0.0;
+    // Indoors only polished stone keeps its reflections (a lobby's honed floor shows the lamps
+    // and the people on it); everything else indoors has none.
+    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face

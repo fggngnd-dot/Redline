@@ -3972,9 +3972,19 @@ glm::vec3 Simulation::groundNormalAt(glm::vec2 p) const
     return glm::normalize(glm::vec3(-hx, 2.0f * e, -hz));
 }
 
-weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
+bool Simulation::coveredAt(const glm::vec3& p) const
+{
+    if (indoorsAt && indoorsAt(p))
+        return true;
+    // A roof, a floor above, a bridge deck: anything solid within 40 m overhead.
+    return m_physics->castRay(p + glm::vec3(0.0f, 0.4f, 0.0f), p + glm::vec3(0.0f, 40.0f, 0.0f)).hit;
+}
+
+weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p, bool roofCheck) const
 {
     weather::TrackGround t;
+    if (roofCheck ? coveredAt(p) : (indoorsAt && indoorsAt(p)))
+        return t; // indoors, or under a roof: no snow to print in (shoes, bodies, tyres)
     weather::GroundWater g = m_weather->groundAt(p);
     t.fresh = g.fresh;
     if (onLakeIce(p, 0.6f)) {
@@ -4061,7 +4071,7 @@ void Simulation::stepSnowTracks()
                 m_tracks.tyreLifted(key);
                 continue;
             }
-            const weather::TrackGround tg = trackGroundAt(ws.contactPoint);
+            const weather::TrackGround tg = trackGroundAt(ws.contactPoint, false);
             const glm::vec3 n = groundKindAt({ws.contactPoint.x, ws.contactPoint.z}) == 2 ? groundNormalAt({ws.contactPoint.x, ws.contactPoint.z})
                                                                                          : glm::vec3(0, 1, 0);
             const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);

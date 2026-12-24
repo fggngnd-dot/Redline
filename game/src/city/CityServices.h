@@ -72,6 +72,7 @@ enum class CrewKind : uint8_t {
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
     News,        // a TV news live truck (city/NewsCrews.cpp): reporter and photographer, live shots near a big story
+    Transit,     // a city transit bus on its route (city/CityBuses.cpp): kneels and opens up at each stop
     Count
 };
 // The street vendors (city/StreetVendors.cpp).
@@ -257,6 +258,10 @@ struct Crew {
     size_t busAt = 0;
     float stopArm = 0.0f;
     bool ambers = false, reds = false;
+    // Transit bus (the same stops): its front let down (0 up .. 1 kneeling), the doors (0 shut .. 1 open), the
+    // wheelchair ramp (0 in .. 1 out), and whether someone needs the ramp at this stop.
+    float kneel = 0.0f, doors = 0.0f, busRamp = 0.0f;
+    bool rampHere = false;
 
     // Landscapers: the yard (its lawn's corners, the house side and the street side), the mower
     // on it (where, which way, running?), and the trailer's ramp (0 up .. 1 down).
@@ -631,6 +636,11 @@ public:
     bool sendSchoolBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
     bool schoolBusHours() const;
     int busStopsMade() const { return m_busStops; }
+    // City transit buses (city/CityBuses.cpp): one on its route near `near` (false: no stop to make there, or
+    // no bus model); its hours (5 AM to 1 AM); stops made (kneeled, doors opened and shut).
+    bool sendTransitBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
+    bool transitHours() const;
+    int transitStopsMade() const { return m_transitStops; }
     int busDoors() const { return m_busDoors; } // the doors folding open (CityAudio)
     // ---- Landscapers ----
     // Weekdays 8 AM - 5 PM, a crew mows, edges and blows a house's front yard now and then.
@@ -794,6 +804,8 @@ private:
     bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void busDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void transitDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void stepTransit(const World& w, Crew& c, TrafficSystem& traffic, float dt);
     void snowDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
     void banDirector(const World& w, const CityInput& in, CarSystem& cars);
     void stepSnowPlow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, float dt);
@@ -825,6 +837,8 @@ private:
     bool blockDone(const World& w, int bx, int bz) const;
     void ticket(const World& w, const Car& car, bool playerCar, const char* why = "street cleaning", int amount = kStreetCleaningTicket);
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
+    // A handed-over truck's moving parts (its job controls) set from what its crew is doing.
+    static void workParts(const Crew& c, Car& car, float yaw);
 
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
@@ -857,6 +871,9 @@ private:
     int m_busRun = -1; // dayIndex * 2 + (afternoon)
     int m_busStops = 0, m_busDoors = 0;
     float m_busCooldown = 0.0f;
+    // Transit buses: the model, stops made, the wait before the next one.
+    int m_transitModel = -1, m_transitStops = 0;
+    float m_transitCooldown = 30.0f;
     // Landscapers: yards done today (by lot), the block a crew's on.
     std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
 public:

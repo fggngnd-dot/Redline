@@ -188,7 +188,7 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         const Look& look = m_looks[size_t(p.look) % m_looks.size()];
         const redline::SkinnedMeshData& baseSkin = detailed ? look.full : look.light;
         const bool wounded = gore && p.wounds.hurt();
-        const redline::SkinnedMeshData& skin = wounded ? gore->skinFor(p, baseSkin, detailed) : baseSkin;
+        const redline::SkinnedMeshData& skin = wounded ? gore->skinFor(p, baseSkin, detailed, look.clothBones.valid() ? &look.clothBones : nullptr) : baseSkin;
         Slot& slot = m_slots[p.id];
         slot.seen = true;
         const bool lyingStill = p.state == Pedestrian::State::Down && !p.crawling;
@@ -225,10 +225,16 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             slot.mesh.reset(); // a CPU copy isn't needed while they're unhurt
             continue;
         }
-        if (!slot.mesh || slot.detailed != detailed || slot.skin != &skin) {
+        // A second limb coming off re-cuts the same skin in place (same address,
+        // fewer triangles): the mesh is made again for its new triangle list,
+        // or the old one keeps the triangles across the new cut and they
+        // stretch into long tubes out to the flying limb (12-23 tower playtest).
+        const uint32_t cutKey = wounded ? gore::BodyGore::cutKey(p) : 0;
+        if (!slot.mesh || slot.detailed != detailed || slot.skin != &skin || slot.cutKey != cutKey) {
             slot.mesh = std::make_unique<redline::Mesh>(skin.bindPose, redline::MeshUsage::Dynamic);
             slot.detailed = detailed;
             slot.skin = &skin;
+            slot.cutKey = cutKey;
             slot.still = false;
         }
         if (slot.goreStamp != goreStamp)

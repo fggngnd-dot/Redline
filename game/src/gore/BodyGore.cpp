@@ -163,26 +163,73 @@ void BodyGore::build(const Pedestrian& p, const redline::SkinnedMeshData& skin, 
     }
 }
 
-const redline::SkinnedMeshData& BodyGore::skinFor(const Pedestrian& p, const redline::SkinnedMeshData& base, bool detailed)
+uint32_t BodyGore::cutKey(const Pedestrian& p)
+{
+    if (!dismemberment())
+        return 0;
+    return uint32_t(p.wounds.severed) | (p.wounds.headCrushed ? 0x8000u : 0u);
+}
+
+const redline::SkinnedMeshData& BodyGore::skinFor(const Pedestrian& p, const redline::SkinnedMeshData& base, bool detailed,
+                                                  const ClothBones* cloth)
 {
     Entry& e = m_people[p.id];
     e.seen = true;
     e.unseen = 0;
-    const uint32_t key = uint32_t(p.wounds.severed) | (p.wounds.headCrushed ? 0x8000u : 0u);
-    if (key == 0 || !dismemberment())
+    const uint32_t key = cutKey(p);
+    if (key == 0)
         return base;
     Cut& cut = e.cut[detailed ? 1 : 0];
     if (cut.key != key) {
         cut.key = key;
-        cutBody(p, base, cut.skin);
+        cutBody(p, base, cloth, cut.skin);
     }
     return cut.skin;
 }
 
-void BodyGore::cutBody(const Pedestrian& p, const redline::SkinnedMeshData& base, redline::SkinnedMeshData& out)
+std::vector<uint8_t> BodyGore::coreBones(const redline::SkinnedMeshData& skin, const ClothBones* cloth)
+{
+    const size_t count = std::max<size_t>(256, skin.inverseBind.size());
+    std::vector<uint8_t> core(count, uint8_t(Head));
+    for (size_t b = 0; b < size_t(redline::anim::kSkeletonBones) && b < count; ++b)
+        core[b] = uint8_t(redline::anim::coreBoneOf(int(b)));
+    // Moving-clothes bones sit past the hair guides; each is a copy of a body
+    // bone turned about its guide, so it travels with that body bone. Left as
+    // "head", a jacket cuff or jeans hem stayed joined to the body while the
+    // limb flew off and stretched into a long tube between the two.
+    if (cloth)
+        for (const ClothBones::Bone& b : cloth->bones)
+            if (b.index < count)
+                core[b.index] = uint8_t(b.base < redline::anim::kSkeletonBones ? redline::anim::coreBoneOf(b.base) : int(Head));
+    return core;
+}
+
+void BodyGore::cutBody(const Pedestrian& p, const redline::SkinnedMeshData& base, const ClothBones* cloth,
+                       redline::SkinnedMeshData& out)
 {
     out = base;
     const size_t n = out.bindPose.vertices.size();
+    const std::vector<uint8_t> core = coreBones(out, cloth);
+    auto below = [&](int skinBone, int ancestor) {
+        for (int b = core[size_t(skinBone)]; b >= 0; b = damage::parentBone(b))
+            if (b == ancestor)
+                return true;
+        return false;
+    };
+    if (cloth && p.wounds.severed) {
+        // Once a limb is off the clothes stop swinging: each cloth bone turns
+        // about a guide riding on one bone while copying another, and with the
+        // two on different sides of the cut a sleeve would swing about a pivot
+        // a metre away. So every loose vertex rides its body bones again.
+        std::vector<int> baseOf(256, -1);
+        for (const ClothBones::Bone& b : cloth->bones)
+            if (b.index < 256)
+                baseOf[b.index] = b.base;
+        for (redline::SkinWeights& w : out.weights)
+            for (uint8_t& bone : w.bone)
+                if (baseOf[bone] >= 0)
+                    bone = uint8_t(baseOf[bone]);
+    }
     std::vector<uint32_t> side(n, 0); // bit per severed bone: the vertex went with the piece
     for (int b = 1; b < BoneCount; ++b) {
         if (!p.wounds.isSevered(b))
@@ -191,7 +238,7 @@ void BodyGore::cutBody(const Pedestrian& p, const redline::SkinnedMeshData& base
             redline::SkinWeights& w = out.weights[i];
             float on = 0.0f;
             for (int k = 0; k < 4; ++k)
-                if (w.weight[size_t(k)] > 0.0f && damage::isBelow(w.bone[size_t(k)], b))
+                if (w.weight[size_t(k)] > 0.0f && below(w.bone[size_t(k)], b))
                     on += w.weight[size_t(k)];
             const bool piece = on >= 0.5f;
             if (piece)
@@ -199,8 +246,7 @@ void BodyGore::cutBody(const Pedestrian& p, const redline::SkinnedMeshData& base
             // Each vertex follows only its own side of the cut.
             float sum = 0.0f;
             for (int k = 0; k < 4; ++k) {
-                const bool below = damage::isBelow(w.bone[size_t(k)], b);
-                if (below != piece)
+                if (below(w.bone[size_t(k)], b) != piece)
                     w.weight[size_t(k)] = 0.0f;
                 sum += w.weight[size_t(k)];
             }
