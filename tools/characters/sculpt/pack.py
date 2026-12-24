@@ -184,7 +184,7 @@ def main():
         v, n, uv, w, t, _ = corners(V, N, W, T[m], UV[m]); add("skin:" + nm, v, n, uv * [1, -1] + [0, 1], w, t)
     for s in (1, -1):
         v, t, spot = eyeball(s); add("eye", v, normals(v, t), spot, np.tile(head, (len(v), 1)), t, (0.30, 0.27, 0.13) if WOMAN else (0.33, 0.20, 0.11))
-    tv, tn, tt, tc, tj = face.teeth(); deep = np.clip((tv[:, 2] - 56) / 36, 0, 1); shade = (0.08 + 0.62 * deep * deep * (3 - 2 * deep)) * np.where(tc[:, 1] < 0.6 * tc[:, 0], 0.4, 1.0)      # how much of the street reaches in: the shader knows it by u = -9
+    tv, tn, tt, tc, tj = face.teeth(); deep = np.clip((tv[:, 2] - 56) / 36, 0, 1); shade = (0.08 + 0.62 * deep * deep * (3 - 2 * deep)) * np.where(tc[:, 1] < 0.6 * tc[:, 0], 0.6 if WOMAN else 0.4, 1.0) + (0.10 if WOMAN else 0)      # how much of the street reaches in: the shader knows it by u = -9
     add("mouth", warp(tv) + [0, EYES, 0], tn, np.column_stack([np.full(len(tv), -9.0), shade]), np.tile(head, (len(tv), 1)), tt, tc)
     if cl is not None:
         for g in cl["names"]:
