@@ -626,6 +626,14 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
             continue;
         a.id = m_nextId++;
         a.model = w.springfield() ? periodCarModel(w.settings().year, rng.range(0.0f, 1.0f)) : pickTrafficModel(rng);
+        // A supercar now and then, through the wealthy districts only.
+        if (!w.springfield())
+            if (const int ex = exoticModelAt(w, p, rng.range(0.0f, 1.0f), 1.0f / 40.0f); ex >= 0)
+                a.model = ex;
+        // A van or truck at work (parcels, trades, a move, a box of stock): about one car in fourteen.
+        if (!w.springfield())
+            if (const int cm = commercialModelAt(rng.range(0.0f, 1.0f), 0.07f); cm >= 0)
+                a.model = cm;
         if (a.model < 0)
             return; // before the game's first car: the streets are empty
         a.paint = rng.next();
@@ -845,6 +853,16 @@ void steerCar(TrafficAgent& a, glm::vec2 pos, float speed, glm::vec2 aim, float 
 
 } // namespace
 
+bool closeInFront(glm::vec2 pos, glm::vec2 fwd, float halfLength, float halfWidth, const TrafficObstacle& seen)
+{
+    const glm::vec2 r = seen.position - pos;
+    // Its extent along and across my path, whichever way it faces.
+    const float c = std::abs(glm::dot(seen.forward, fwd)), sn = std::abs(glm::dot(seen.forward, rightOf(fwd)));
+    const float gap = glm::dot(r, fwd) - halfLength - (c * seen.halfLength + sn * seen.halfWidth);
+    return glm::dot(r, fwd) > 0.0f && gap < 9.0f &&
+           std::abs(glm::dot(r, rightOf(fwd))) < halfWidth + c * seen.halfWidth + sn * seen.halfLength + 0.4f;
+}
+
 void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<TrafficObstacle>& obstacles, float time,
                           float dt)
 {
@@ -899,7 +917,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         if (a.car) {
             a.car->aiInput = {};
             a.car->aiInput.handbrake = true;
-            a.car->aiInput.brake = std::abs(speed) > 0.5f ? 1.0f : 0.0f;
+            // Knocked rolling (someone ran into it): stand on the pedal that stops it. Rolling back, that's
+            // the throttle: the brake pedal would put it in reverse, and it'd drive off with no one in it.
+            if (speed > 0.9f)
+                a.car->aiInput.brake = 1.0f;
+            else if (speed < -0.9f)
+                a.car->aiInput.throttle = 1.0f;
         } else if (a.orders.parkAcross) {
             a.speed = 0.0f;
             a.position = {a.orders.parkAt.x, streets::roadHeight(w, a.orders.parkAt), a.orders.parkAt.y};
@@ -1120,6 +1143,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     float obstacleStop = 1e30f, leadSpeed = 1e30f, personStop = 1e30f;
     const TrafficObstacle* blocker = nullptr;
     bool threat = false;
+    bool easing = false; // squeezing past something close in front
     float threatSide = 0.0f;
     bool yieldToSiren = false;
     float yieldSide = 0.0f;
@@ -1127,8 +1151,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     for (const TrafficObstacle& seen : obstacles) {
         if (seen.carId == selfId)
             continue;
-        if (a.squeeze > 0.0f && !seen.person && !seen.player)
-            continue; // slipping past a jam of other ghosts
+        if (a.squeeze > 0.0f && !seen.person && !seen.player) {
+            // Slipping past a jam of other ghosts. A physics car really is among them: it noses through at a walk.
+            if (a.car)
+                easing = easing || closeInFront(pos, fwd, a.halfLength, a.halfWidth, seen);
+            continue;
+        }
         if (seen.person && a.unit && !a.car && a.stillTime > 15.0f)
             continue; // out of sight and stuck behind people who won't move: they step aside
         if (seen.siren && !a.unit) {
@@ -1217,6 +1245,8 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             v = std::min(v, std::max(leadSpeed, 0.0f) + room * 0.35f);
         target = std::min(target, v);
     }
+    if (easing)
+        target = std::min(target, 2.0f);
     if (threat)
         target = 0.0f;
     target = std::max(target, 0.0f);

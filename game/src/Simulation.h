@@ -4,6 +4,7 @@
 // can later run on an online server (with no window at all) and on every
 // player's machine.
 
+#include "PeriodTraffic.h"
 #include "Cars.h"
 #include "CharacterMeshes.h"
 #include "Pedestrians.h"
@@ -190,6 +191,13 @@ public:
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    // Frees the RAM copies of the car meshes that only the graphics card needs once
+    // they're uploaded: wheels (front and rear), rims, flat tyres, calipers and the lighter near body
+    // (about 10 MB a car). Keeps body, glass and bodyFar (dents and snow caps are
+    // built from them). Returns the bytes freed. The one-model form is for a model
+    // uploaded later (loaded on first spawn); out of range does nothing.
+    size_t dropUploadedCarMeshes();
+    size_t dropUploadedCarMeshes(int model);
     // Reads the handling file (vehicles/Handling.h) into the models and
     // retunes every car in the world. Returns false if it couldn't be read;
     // `report` gets any problems in it, one per line. Done once at start-up.
@@ -535,6 +543,8 @@ public:
     weather::StormDamage& stormDamage() { return *m_storm; }
     const weather::StormDamage& stormDamage() const { return *m_storm; }
     // Flash floods (SD4): the water lying round the player.
+    // (made on the first step: a game that starts paused, e.g. --menu pause, has none yet)
+    bool hasFloods() const { return m_floods != nullptr; }
     weather::FloodField& floods() { return *m_floods; }
     const weather::FloodField& floods() const { return *m_floods; }
     // Cars whose engines drowned since the last call (sucked water in: hydrolock).
@@ -557,6 +567,12 @@ public:
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
     bool sheltered() const { return m_sheltered; }
+    // Is this spot indoors (a building's room the game knows: the towers' floors, the places)?
+    // Set by the game (main.cpp); with none, only a roof overhead counts (coveredAt).
+    std::function<bool(const glm::vec3&)> indoorsAt;
+    // Under cover: indoors, or a roof, a bridge, an awning overhead. No rain or snow reaches it,
+    // and nothing prints in snow there (footprints, a body's shape, tyres).
+    bool coveredAt(const glm::vec3& p) const;
     weather::LakeIce& lakeIce() { return *m_ice; }
     const weather::LakeIce& lakeIce() const { return *m_ice; }
     // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
@@ -735,7 +751,7 @@ private:
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
     void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
-    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    weather::TrackGround trackGroundAt(const glm::vec3& p, bool roofCheck = true) const; // (roofCheck false: indoors only, for the many tyres)
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
     std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at
@@ -957,6 +973,7 @@ private:
     bool spawnAvenger(bool force);
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
+    std::vector<PeriodMover> m_scratchMovers; // old Shy Town's traffic near Teo, as obstacles for the people
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
@@ -1009,6 +1026,7 @@ private:
     std::unique_ptr<hunting::Hunting> m_hunting;
     std::unique_ptr<body::Body> m_body;
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
+    int m_bodyStreak = 0;          // fight hit streak already counted toward strength training
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     // What the player has been told about their car's crash damage (so each warning comes once).

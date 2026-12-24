@@ -1,5 +1,7 @@
 #include "ui/Theme.h"
 
+#include <redline/Textures.h>
+
 #include <sstream>
 
 namespace sandbox::ui::theme {
@@ -39,6 +41,18 @@ float keyCap(redline::OverlayCanvas& canvas, const std::string& label, glm::vec2
     canvas.text(label, {p.x + padX, top.y + h * 0.5f + canvas.capHeight(px * 0.8f) * 0.5f}, px * 0.8f, text(alpha));
     canvas.setFont(font);
     return w;
+}
+
+int bakeMenuFonts(redline::OverlayCanvas& canvas)
+{
+    if (!canvas.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf")))
+        return -1;
+    if (canvas.addFont(redline::assetPath("fonts/barlow/Barlow-SemiBold.ttf"), {24.0f, 44.0f}) != kTextFont)
+        return -1;
+    if (canvas.addFont(redline::assetPath("fonts/atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf"), {24.0f, 44.0f}) != kReadableFont)
+        return -1;
+    const int brush = canvas.addFont(redline::assetPath("fonts/permanentmarker/PermanentMarker-Regular.ttf"), {kBrushSize}, kBrushLetters);
+    return brush == kBrushFont ? brush : -1;
 }
 
 } // namespace sandbox::ui::theme

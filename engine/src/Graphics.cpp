@@ -52,21 +52,32 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     m_draws.clear();
     m_ranges.clear();
     m_draws.reserve(meshes.size() + instances.size());
+    // A pointer to a mesh destroyed since it was put in the list (vvslov 12-23: a torn-off supercar
+    // wheel drawn with the wheel mesh freed when its pack was read in) reads freed memory and can
+    // hang the GPU: those draws are dropped here, and counted (meshesDrawnAfterFree).
+    auto alive = [](const Mesh* m) {
+        if (!m)
+            return false;
+        if (meshAlive(m))
+            return true;
+        noteMeshDrawnAfterFree();
+        return false;
+    };
     for (const Mesh* m : meshes)
-        if (m && m->gpu())
+        if (alive(m) && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
     const size_t firstInstance = m_draws.size();
     for (const MeshInstance& i : instances)
-        if (i.mesh && i.mesh->gpu())
+        if (alive(i.mesh) && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
                                i.mesh->skinned() ? i.bones : -1, i.fade});
     matchMotion(firstInstance);
     size_t at = firstInstance;
     for (const MeshInstance& i : instances) {
-        if (!i.mesh || !i.mesh->gpu())
+        if (!i.mesh || !meshAlive(i.mesh) || !i.mesh->gpu())
             continue;
         DrawEntry& original = m_draws[at++];
-        if (!i.shadowMesh || !i.shadowMesh->gpu())
+        if (!alive(i.shadowMesh) || !i.shadowMesh->gpu())
             continue;
         original.hasProxy = true;
         original.proxyEverywhere = i.shadowMeshEverywhere;
@@ -78,7 +89,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
         m_draws.push_back(proxy);
     }
     for (const Mesh* m : coarseMeshes)
-        if (m && m->gpu())
+        if (alive(m) && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f), -1, 0.0f, true});
     m_coarseHidden.clear();
     m_coarseHidden.insert(coarseReplaced.begin(), coarseReplaced.end());
@@ -215,6 +226,8 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
             if (m_clusterPass->main) {
                 m_stats.clusterTrianglesCulled += cc.trianglesCulled;
                 m_stats.triangles -= std::min(m_stats.triangles, cc.trianglesCulled);
+            } else if (m_clusterPass->probe) {
+                m_stats.probeTriangles -= std::min(m_stats.probeTriangles, cc.trianglesCulled);
             } else {
                 m_stats.clusterShadowTrianglesCulled += cc.trianglesCulled;
             }
@@ -366,6 +379,10 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     // One probe pixel at distance d is about d * 2 / kProbeSize metres across.
     const float pixel = 2.0f / float(kProbeSize);
     static const bool dbg = std::getenv("REDLINE_PROBE_LOG") != nullptr;
+    static const float minPixels = [] {
+        const char* v = std::getenv("REDLINE_PROBE_MIN_PIXELS");
+        return v ? float(std::atof(v)) : 8.0f; // 8 probe pixels (was 4): same reflections, PSNR 59 dB at noon by Sentinel Tower
+    }();
     size_t tris[5] = {}, count[5] = {};
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
@@ -377,8 +394,8 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
         const float extent = std::max({size.x, size.y, size.z});
         const glm::vec3 nearest = glm::clamp(center, d.bounds.min, d.bounds.max);
         const float dist = glm::length(nearest - center);
-        if (!d.coarseOnly && extent < dist * pixel * 4.0f)
-            continue; // props, trees and cars under ~4 pixels
+        if (!d.coarseOnly && extent < dist * pixel * minPixels)
+            continue; // props, trees and cars under a few probe pixels
         if (extent < 9.0f && dist < 4.0f)
             continue; // the player's car, the player, things brushing the camera
         if (!frustum.intersects(d.bounds))
@@ -612,8 +629,8 @@ Environment Environment::preset(TimeOfDay time)
         e.sunDirection = glm::normalize(glm::vec3(0.30f, 0.60f, -0.40f));
         e.sunColor = {0.55f, 0.65f, 1.0f};
         e.sunIntensity = 0.10f;
-        e.skyZenith = {0.006f, 0.010f, 0.026f};
-        e.skyHorizon = {0.060f, 0.048f, 0.045f}; // orange glow of city lights on the haze
+        e.skyZenith = {0.0028f, 0.0055f, 0.0180f}; // near black, a hint of blue
+        e.skyHorizon = {0.024f, 0.019f, 0.016f};    // warm glow of city lights on the haze (low, faint)
         e.groundBounce = {0.035f, 0.028f, 0.022f};
         e.ambientIntensity = 0.55f;
         e.exposure = 3.2f;
@@ -647,6 +664,7 @@ Environment Environment::blendLight(const Environment& a, const Environment& b, 
     e.exposure = m(a.exposure, b.exposure);
     e.exposureKey = m(a.exposureKey, b.exposureKey);
     e.nightLights = m(a.nightLights, b.nightLights);
+    e.twilight = m(a.twilight, b.twilight);
     e.grade = a.grade.mixedWith(b.grade, t);
     return e;
 }
@@ -667,6 +685,54 @@ Environment Environment::forSun(const glm::vec3& sunDir, const glm::vec3& moonDi
         e = blendLight(dusk, golden, smooth(0.035f, 0.21f, h));
     else
         e = blendLight(night, dusk, smooth(-0.2f, 0.035f, h)); // twilight to nautical dusk (-12 degrees)
+    // The blue hour (sun ~2 to 9 degrees down): the sky overhead turns a deep, saturated blue.
+    // Most of that blue is ozone, not Rayleigh scattering: with the sun below the horizon its
+    // light reaches the zenith along a long, high path through the ozone layer, whose Chappuis
+    // band soaks up the orange and red (Hulburt 1953). A plain blend of the dusk and night
+    // colours misses it and goes brown or lilac. Only a thin warm band stays low over where the
+    // sun set (Environment::twilight); clouds lose the sun and turn dark blue.
+    static const Environment blueHour = [] {
+        Environment b = preset(TimeOfDay::Dusk);
+        b.sunColor = {0.55f, 0.62f, 1.0f};   // what light there is comes from the blue sky
+        b.sunIntensity = 0.22f;
+        b.skyZenith = {0.010f, 0.032f, 0.16f};
+        b.skyHorizon = {0.07f, 0.10f, 0.25f};
+        b.groundBounce = {0.03f, 0.036f, 0.06f};
+        b.ambientIntensity = 0.5f;
+        b.exposure = 2.4f;
+        b.exposureKey = 0.12f;
+        b.nightLights = 0.95f;
+        b.grade.saturation = 1.22f;
+        b.grade.whiteBalance = {0.96f, 0.99f, 1.06f};
+        b.grade.shadows = {0.92f, 0.97f, 1.1f};
+        b.grade.highlights = {1.04f, 1.0f, 0.95f}; // city lights stay warm against the blue
+        return b;
+    }();
+    const float blue = smooth(0.01f, -0.08f, h) * (1.0f - smooth(-0.10f, -0.26f, h)); // in from sunset to ~-5 degrees, out by ~-15: no steps
+    if (blue > 0.0f)
+        e = blendLight(e, blueHour, blue);
+    {
+        const glm::vec2 set = glm::vec2(sunDir.x, sunDir.z);
+        const float len = glm::length(set);
+        const float band = smooth(0.06f, 0.0f, h) * (1.0f - smooth(-0.07f, -0.17f, h)); // sunset to ~-10 degrees
+        e.twilight = len > 1e-4f ? glm::vec4(set.x / len, 0.0f, set.y / len, band) : glm::vec4(0.0f);
+    }
+    // Brightness falls steadily from sunset into night: the auto exposure's target (exposureKey)
+    // follows the sun down on its own log-linear curve rather than the presets' blends,
+    // which stepped (a drop at the blue hour, then a plateau). Night is darker than the
+    // presets alone gave: the sky near black overhead, the streets kept as bright (lower key,
+    // darker sky: the exposure the lights get stays about the same).
+    if (h < 0.035f) {
+        static const float hs[] = {0.035f, -0.05f, -0.12f, -0.21f, -0.30f};
+        static const float keys[] = {0.40f, 0.20f, 0.11f, 0.055f, 0.036f};
+        float key = keys[4];
+        for (int i = 0; i < 4; ++i)
+            if (h <= hs[i] && h > hs[i + 1]) {
+                const float t = (hs[i] - h) / (hs[i] - hs[i + 1]);
+                key = keys[i] * std::pow(keys[i + 1] / keys[i], t);
+            }
+        e.exposureKey = key;
+    }
     // The light comes from the sun while it's up or just under the horizon
     // (twilight is the sky's light: soft, from where it set); then the moon.
     const glm::vec3 low = glm::normalize(glm::vec3(sunDir.x, std::max(sunDir.y, 0.03f), sunDir.z));

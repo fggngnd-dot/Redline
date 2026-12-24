@@ -247,11 +247,11 @@ def grille(mesh, car, g, level):
 
 # --- Plates: Missouri's 1949-54 issue, white on maroon, renewed with a sticker for 1955 ---
 
-def plate(mesh, centre, normal, seed, level):
+def plate(mesh, centre, normal, seed, level, state="MISSOURI", ground=(0.25, 0.035, 0.05), letters=(0.80, 0.79, 0.74)):
     from build_car import FONT_5X7
     right, up, out = frame_at(normal)
     c = np.asarray(centre, float)
-    maroon, white = look(PLAIN, (0.25, 0.035, 0.05)), look(PLAIN, (0.80, 0.79, 0.74))
+    maroon, white = look(PLAIN, ground), look(PLAIN, letters)
     w, h = 0.1525, 0.076
     plate_box(mesh, c, (right, up, out), (w, h, 0.0012), maroon)
     if level:
@@ -279,7 +279,7 @@ def plate(mesh, centre, normal, seed, level):
 
     rng = np.random.default_rng(seed)
     n = "%06d" % int(rng.integers(100000, 999999))
-    text("MISSOURI", 0.046, 0.021, 0.0205)
+    text(state, 0.046, 0.021, 0.0205)
     text(n[:3] + "-" + n[3:], -0.016, 0.068, 0.039)
     for sx in (1, -1):  # its bolts
         for sy in (1, -1):

@@ -440,6 +440,7 @@ void squareLots(BlockPlan& b, float roadHalf, int year, const Changes& changed)
         l.front = front;
         l.open = uint8_t(open);
         l.year = int16_t(year);
+        l.springfield = true;
         l.masonry = true;
         // The streets behind the square: two and three floors, a few of four since the First World War.
         Random r(hashOf(l.seed, 1));

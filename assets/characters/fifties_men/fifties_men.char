@@ -4,6 +4,7 @@ target fifties_men.target
 wardrobe top wardrobe_top_albedo.jpg wardrobe_top_normal.jpg wardrobe_top_arm.jpg
 wardrobe bottom wardrobe_bottom_albedo.jpg wardrobe_bottom_normal.jpg wardrobe_bottom_arm.jpg
 wardrobe small wardrobe_small_albedo.jpg wardrobe_small_normal.jpg wardrobe_small_arm.jpg
+wardrobe past wardrobe_past_albedo.jpg wardrobe_past_normal.jpg wardrobe_past_arm.jpg
 garment socks socks.garment socks small
 garment oxfords oxfords.garment oxfords small
 garment shirt shirt.garment shirt top
@@ -18,3 +19,9 @@ garment overcoat overcoat.garment overcoat bottom
 garment fedora fedora.garment fedora small
 garment straw_hat straw_hat.garment straw_hat small
 garment cap cap.garment cap small
+garment tunic tunic.garment tunic past
+garment frock frock.garment frock past
+garment tunic_brass tunic_brass.garment tunic_brass past
+garment frock_brass frock_brass.garment frock_brass past
+garment service_cap service_cap.garment service_cap past
+garment helmet helmet.garment helmet past

@@ -35,10 +35,10 @@ void GameSettings::applyPreset(int p)
 {
     preset = p;
     switch (p) {
-    case 0: textureQuality = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = false; antiAliasing = true; break;
-    case 1: textureQuality = 1; shadows = 2; worldDetail = 1; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true; break;
-    case 2: textureQuality = 2; shadows = 3; worldDetail = 2; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
-    case 3: textureQuality = 2; shadows = 4; worldDetail = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
+    case 0: textureQuality = 0; clouds = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = false; antiAliasing = true; break;
+    case 1: textureQuality = 1; clouds = 1; shadows = 2; worldDetail = 1; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true; break;
+    case 2: textureQuality = 2; shadows = 3; clouds = 1; worldDetail = 2; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
+    case 3: textureQuality = 2; shadows = 4; clouds = 2; worldDetail = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
     default: break;
     }
 }
@@ -107,6 +107,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.textures", &s.textureQuality);
     add("graphics.shadows", &s.shadows);
     add("graphics.world_detail", &s.worldDetail);
+    add("graphics.clouds", &s.clouds);
     add("graphics.ambient_occlusion", &s.ambientOcclusion);
     add("graphics.reflections", &s.reflections);
     add("graphics.reflection_strength", &s.reflectionStrength);
@@ -222,6 +223,7 @@ void clampAll(GameSettings& s)
     s.preset = std::clamp(s.preset, 0, 4);
     s.textureQuality = std::clamp(s.textureQuality, 0, 2);
     s.shadows = std::clamp(s.shadows, 0, 4);
+    s.clouds = std::clamp(s.clouds, 0, 2);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
     s.localExposure = std::clamp(s.localExposure, 0, 3);

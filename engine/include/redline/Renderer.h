@@ -94,6 +94,9 @@ struct Environment {
     float cloudSun = -1.0f;
     // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
     // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    // Twilight (set by forSun): xyz the horizon direction the sun set toward, w how strong the
+    // warm band low over that horizon is (0 by day and in full night).
+    glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
     float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
@@ -323,12 +326,17 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // The game's graphics memory Windows keeps in system RAM instead (Direct3D 12, DXGI's
+    // non-local segment): it grows when the card is over-committed and Windows demotes
+    // resources, and anything drawn from there is read over PCIe (much slower).
+    float gpuSystemMemoryMB = 0.0f;
     // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
     // memory reserved in geometry heaps and given out of them, upload memory
     // still waiting for its copy, copies sent but not landed, and frames that
     // drew a mesh before its copy landed (the GPU waited: should stay 0).
     float streamHeapMB = 0.0f;
     float streamUsedMB = 0.0f;
+    float streamDedicatedMB = 0.0f; // the part of streamUsedMB in resources of their own (too big for a heap)
     float stagingMB = 0.0f;
     uint32_t copiesInFlight = 0;
     uint64_t copyWaits = 0;
@@ -361,10 +369,15 @@ struct ScreenEffects {
     glm::vec3 tint{1.0f};      // multiplies the colour, by tintAmount
     float tintAmount = 0.0f;
     float time = 0.0f;         // seconds, for anything that moves
+    // Impacts and menus (hud/ScreenMoments.h):
+    float fringe = 0.0f;       // 0..1: strong colour fringing and a radial smear out from the centre (a hard landing)
+    float flash = 0.0f;        // 0..1: the picture blown out toward a pale cyan-white (one over-exposed frame)
+    float backdrop = 0.0f;     // 0..1: a heavy blur (about 20 px at 1080p) behind a menu
     bool any() const
     {
         return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
-               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f;
+               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f || fringe > 0.0f ||
+               flash > 0.0f || backdrop > 0.0f;
     }
 };
 
@@ -779,6 +792,7 @@ protected:
         ClusterView view;
         bool main = false;
         bool gpu = false; // the renderer culls this pass's clusters on the GPU (DrawBatch::gpuClusters)
+        bool probe = false; // a scene-probe face: culled triangles come off RenderStats::probeTriangles
     };
     const ClusterPass* m_clusterPass = nullptr;
     std::vector<IndexRange> m_ranges; // emptied by gatherDraws

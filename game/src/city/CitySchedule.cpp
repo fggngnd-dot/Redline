@@ -95,7 +95,7 @@ float pickupHour(const World& w, int bx, int bz)
 
 void cartsForBlock(const World& w, int bx, int bz, std::vector<CartSpot>& out)
 {
-    if (w.springfield() && w.settings().year != 0 && w.settings().year < 1980)
+    if (w.settings().year != 0 && w.settings().year < 1980)
         return; // wheeled carts hadn't come yet: cans were carried out
     if (!cityPickup(w, bx, bz))
         return;

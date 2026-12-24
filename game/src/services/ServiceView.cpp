@@ -155,6 +155,17 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     const glm::vec3 right = cityLivery(livery) ? amber : livery == Livery::Police ? blue : red;
     auto lens = [&](bool left, const glm::vec3& colour, bool on) {
         MeshBuilder mb;
+        if (!md.beacons.empty()) {
+            // A handed-over car's own beacons: a glowing block on each lamp of this side's colour while it
+            // flashes; switched off, the car's own red and blue lamps show (a sliver hidden inside them).
+            for (const auto& b : md.beacons)
+                if (b.red == left) {
+                    const glm::vec3 c = 0.5f * (b.lo + b.hi);
+                    const glm::vec3 e = on ? 0.5f * (b.hi - b.lo) + 0.006f : glm::vec3(0.002f);
+                    mb.box(c - e, c + e, on ? colour : colour * 0.35f, on ? Material::Emissive : Material::Plain);
+                }
+            return upload(mb.data());
+        }
         const float hw = md.lightBarHalfWidth, y = md.lightBar.y, z = md.lightBar.z;
         // The car's +X is its left.
         const float x0 = left ? 0.04f : -hw, x1 = left ? hw : -0.04f;
@@ -256,6 +267,19 @@ void ServiceView::drawAir(const Simulation& sim, const AirUnit& a, float blend, 
     }
 }
 
+std::vector<BarredVehicle> barredVehicles(const Simulation& sim)
+{
+    std::vector<BarredVehicle> barred;
+    for (const auto& a : sim.traffic().agents())
+        if (a->unit && sim.carModels()[size_t(a->model)].hasLightBar)
+            barred.push_back({a->model, uint32_t(a->unit), a->lightsOn, a.get(), a->car ? &*a->car : nullptr});
+    for (const auto& c : sim.cars().cars())
+        if (c->model >= 0 && sim.carModels()[size_t(c->model)].hasLightBar && (c->controls.emergencyLights() || c->controls.beacons()) &&
+            std::none_of(barred.begin(), barred.end(), [&](const BarredVehicle& b) { return b.car == &*c; }))
+            barred.push_back({c->model, uint32_t(c->id), true, nullptr, &*c});
+    return barred;
+}
+
 void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
                        std::vector<MeshInstance>& out, std::vector<redline::LocalLight>* lights)
 {
@@ -315,27 +339,26 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
     }
 
     // Light bars on emergency vehicles.
-    for (const auto& a : sim.traffic().agents()) {
-        if (!a->unit || !sim.carModels()[size_t(a->model)].hasLightBar)
-            continue;
+    const std::vector<BarredVehicle> barred = barredVehicles(sim);
+    for (const BarredVehicle& a : barred) {
         glm::vec3 pos;
         glm::quat rot;
-        if (a->car) {
-            pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
-            rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+        if (a.car) {
+            pos = glm::mix(a.car->previous.position, a.car->current.position, blend);
+            rot = glm::slerp(a.car->previous.rotation, a.car->current.rotation, blend);
         } else {
-            pos = glm::mix(a->previousPosition, a->position, blend);
-            rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+            pos = glm::mix(a.agent->previousPosition, a.agent->position, blend);
+            rot = glm::angleAxis(a.agent->yaw, glm::vec3(0, 1, 0));
         }
         if (glm::length(pos - viewPos) > 600.0f)
             continue;
-        const LightBar& bar = lightBar(sim, a->model);
+        const LightBar& bar = lightBar(sim, a.model);
         const glm::mat3 r = glm::mat3_cast(rot);
-        if (sim.carModels()[size_t(a->model)].beacon) {
-            if (!a->lightsOn)
+        if (sim.carModels()[size_t(a.model)].beacon) {
+            if (!a.on)
                 continue;
-            const glm::vec3 foot = pos + r * sim.carModels()[size_t(a->model)].lightBar;
-            const float turn = beaconTurn(time, a->unit);
+            const glm::vec3 foot = pos + r * sim.carModels()[size_t(a.model)].lightBar;
+            const float turn = beaconTurn(time, a.beat);
             const glm::mat3 aim = r * yawMat(turn);
             out.push_back({bar.leftOn.get(), r, foot});
             out.push_back({bar.rightOn.get(), aim, foot});
@@ -353,16 +376,17 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             continue;
         }
         bool left = false, right = false;
-        if (a->lightsOn) {
+        if (a.on) {
             // Alternating double flashes, each unit on its own beat.
-            const float t = std::fmod(time * 1.6f + float(a->unit) * 0.37f, 1.0f);
+            const float t = std::fmod(time * 1.6f + float(a.beat) * 0.37f, 1.0f);
             const bool flash = std::fmod(t * 4.0f, 1.0f) < 0.55f;
             left = t < 0.5f && flash;
             right = t >= 0.5f && flash;
         }
-        out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
-        out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
-        if (lights && a->lightsOn && glm::length(pos - viewPos) < 260.0f) {
+        for (const Mesh* m : {(left ? bar.leftOn : bar.leftOff).get(), (right ? bar.rightOn : bar.rightOff).get()})
+            if (m)
+                out.push_back({m, r, pos});
+        if (lights && a.on && glm::length(pos - viewPos) < 260.0f) {
             // The flash washes the street, the walls and the cars around it.
             // vvslov 12-19: buildings "constantly flashing" and hard glare
             // around police cars. It used to switch fully on and off with the
@@ -371,10 +395,11 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             // so walls pulse red and blue instead of strobing; faint by day;
             // about a third as bright; and lit from 0.7 m above the bar so the
             // car's own roof, glass and bonnet aren't lit from a hand's width away.
-            const CarModelData& md = sim.carModels()[size_t(a->model)];
-            const bool police = carCatalogue()[size_t(a->model)].livery == Livery::Police;
-            const glm::vec3 red{1.0f, 0.05f, 0.03f}, blue{0.06f, 0.22f, 1.0f};
-            const glm::vec2 wash = lightBarWash(time, a->unit, darkness);
+            const CarModelData& md = sim.carModels()[size_t(a.model)];
+            const bool police = carCatalogue()[size_t(a.model)].livery == Livery::Police;
+            const bool amber = cityLivery(carCatalogue()[size_t(a.model)].livery);
+            const glm::vec3 red = amber ? glm::vec3(1.0f, 0.42f, 0.05f) : glm::vec3(1.0f, 0.05f, 0.03f), blue{0.06f, 0.22f, 1.0f};
+            const glm::vec2 wash = lightBarWash(time, a.beat, darkness);
             for (int side = 0; side < 2; ++side) {
                 const float w = side == 0 ? wash.x : wash.y;
                 if (w * policeLightStrength <= 0.01f)
@@ -538,6 +563,8 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
 void ServiceView::message(const std::string& text, float time)
 {
     if (text == "BUSTED" || text == "WASTED") {
+        if (!banners)
+            return;
         m_banner = text;
         m_bannerTime = time;
         return;
@@ -599,7 +626,7 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
     }
 
     // Subtitles, bottom centre: the line being said, wrapped.
-    if (subtitles || radioSubtitles) {
+    if ((subtitles || radioSubtitles) && drawSubtitles) {
         const Subtitle* now = nullptr;
         for (const Subtitle& sub : m_subs)
             if (time >= sub.time && time < sub.time + sub.duration)

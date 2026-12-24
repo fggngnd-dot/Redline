@@ -8,6 +8,8 @@
 #   assets/models/valuables     gems (tools/gems/convert_gems.py, from vvslov's GemProject) and the
 #                               valuables kit + catalogue (tools/blender/make_valuables_kit.py)
 #   assets/models/gear          Teo's equipment (tools/blender/make_gear_kit.py)
+#   assets/models/sentinel      Sentinel Tower's museum letters (tools/blender/make_sentinel_letters.py)
+#   assets/textures/sentinel    the museum's prints: the game's own renders (tools/sentinel/make_museum_prints.py)
 #   assets/animals              sculpted animal bodies (tools/wildlife/build_animal.py)
 #   assets/collapses            hero collapses baked by RedlineBakeHeroes (tools/bake/BakeHeroes.cpp)
 #   assets/characters/<name>/   character packs: shape + baked skin maps
@@ -20,6 +22,7 @@
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
      "${CMAKE_SOURCE_DIR}/assets/furniture-stock/*.txt"
+     "${CMAKE_SOURCE_DIR}/assets/textures/sentinel/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.bin"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.png"
@@ -32,6 +35,8 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/models/valuables/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/models/gear/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/gear/*.bin"
+     "${CMAKE_SOURCE_DIR}/assets/models/sentinel/*.gltf"
+     "${CMAKE_SOURCE_DIR}/assets/models/sentinel/*.bin"
      "${CMAKE_SOURCE_DIR}/assets/collapses/*.hero"
      "${CMAKE_SOURCE_DIR}/assets/animals/*.apack"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.char"
@@ -41,9 +46,10 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/characters/*.expr"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.hair"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg"
-    "${CMAKE_SOURCE_DIR}/assets/characters/*.txt"
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/newspaper/*.jpg"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack"
+     "${CMAKE_SOURCE_DIR}/assets/cars/*.parts"
      "${CMAKE_SOURCE_DIR}/assets/cars/*.json"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.txt"
      "${CMAKE_SOURCE_DIR}/assets/maps/*.heights")

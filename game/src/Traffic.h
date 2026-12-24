@@ -41,6 +41,10 @@ struct TrafficObstacle {
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
 };
 
+// A car at `pos` facing `fwd` (half sizes `halfLength`, `halfWidth`) squeezing past a jam: is `seen`
+// close in front of it, in its way (within 9 m of its nose)? A physics car slows to a walk then.
+bool closeInFront(glm::vec2 pos, glm::vec2 fwd, float halfLength, float halfWidth, const TrafficObstacle& seen);
+
 // The quickest way to one junction from every other junction on the island
 // (Dijkstra over the street grid, by drive time at the speed limits), so
 // emergency vehicles take a real route from their station rather than just

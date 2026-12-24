@@ -203,6 +203,9 @@ int main()
     if (found) {
         Simulation::deterministic = true;
         Simulation sim(world);
+        // The title montage draws (and reads the flood field) before the world has
+        // stepped once: 12-23's start-up crash was this reading a null pointer.
+        check(!sim.floods().active(), "a new game already has its (dry) flood field before the first step", 0.0);
         sim.trafficEnabled = false;
         sim.pedestriansEnabled = false;
         sim.weather().setRegime(Regime::Fair, true);

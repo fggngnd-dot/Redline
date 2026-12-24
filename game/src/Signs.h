@@ -40,7 +40,11 @@ void addShopBrands(const std::vector<ShopBrand>& shops);
 void registerSigns(redline::TextureLibrary& library);
 
 // A brand for a shop of this kind, picked by a seed (same seed, same brand).
-const SignRef& signFor(SignKind kind, uint64_t seed);
+// A past year (0 = today) picks from that year's own shops: painted names of the
+// trade and the owner, no chains.
+const SignRef& signFor(SignKind kind, uint64_t seed, int year = 0);
+// The name signFor letters for a past year's shop (nullptr: the year has none of its own).
+const char* periodShopName(SignKind kind, uint64_t seed, int year);
 // A named sign (landmarks, the El): nullptr if there's no such sign.
 const SignRef* signNamed(const std::string& name);
 

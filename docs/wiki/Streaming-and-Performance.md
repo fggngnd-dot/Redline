@@ -19,6 +19,27 @@ frame rate on an **NVIDIA RTX 5060 with 8 GB**, with no hitches while driving fa
 - **Preloading.** After a teleport or a cut, `WorldStreamer::preload` waits until everything round the
   new spot is loaded. **F4** freezes streaming so you can fly up and see exactly what is loaded.
 
+## Sun shadows (Direct3D 12)
+
+The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two things keep them cheap:
+
+- **Solid casters draw depth only.** Only meshes with leaf or hair cards (whose outline cuts holes in
+  the shadow) run a pixel shader in the cascades; everything else uses a pipeline with none, so the
+  GPU keeps its fast depth-only path. `REDLINE_NO_SOLID_SHADOWS=1` puts the cut-out shader back on
+  every caster, to compare.
+- **Far cascades are kept between redraws.** The nearest two are drawn every frame, the third every
+  2nd frame and the furthest every 4th, each kept with the light matrix it was drawn with. Any cascade
+  is redrawn at once when the camera moves it more than 1% of its width, the sun turns about a quarter
+  of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
+  frame.
+
+## Reflection probe
+
+Reflections come from a small cube (128 x 128 a face) drawn round the camera, one face a frame. Each
+face draws only the clusters of a mesh inside its own 90-degree view, and skips anything under 8 of
+its pixels. `REDLINE_PROBE_MIN_PIXELS=N` changes that size, and `REDLINE_NO_PROBE_CLUSTERS=1` draws
+meshes whole, to compare. `--no-probe` turns the probe off, leaving reflections of the sky only.
+
 ## Caches
 
 Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
@@ -33,11 +54,12 @@ set `REDLINE_NO_CACHE=1`.
 | --- | --- |
 | Title bar | FPS, chunks loaded, video memory, triangles |
 | Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
-| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. `--no-live-stats` turns it off |
+| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `--no-live-stats` turns it off |
+| Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
 | Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |
-| Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. `--cloud-quality 0-3` picks 48, 72 (default), 110 or 160 march steps |
+| Volumetric clouds off (`--no-clouds`, or Dev menu → STRESS TESTS → *Volumetric clouds*) | Draws the old flat cloud layer instead of the ray-marched clouds and their shadow map, to see what they cost. Settings → Graphics → *Clouds* picks Low, Medium (default) or High: 48, 72 or 110 march steps, High adding the small scraps between heaps. `--cloud-quality 0-3` overrides it for one run (3 = 160 steps) |
 
 ## Performance checks in CI
 

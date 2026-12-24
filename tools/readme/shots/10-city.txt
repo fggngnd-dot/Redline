@@ -5,7 +5,19 @@ street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12 --hour 
 storefront-signs | Portly's Italian Beef from the street: every sign in Kaskaw is lettered in one font | --camera 476 2.4 -1213 -128 5 --hour 12.5
 downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8 --hour 12.5
 loop-golden-hour | The Loop at golden hour from over the lakefront | --time 1 --camera 1500 260 100 -54 -7
-wheelies-tower | Sentinel Tower over the Loop | --time 0 --camera 700 80 -300 -52 13
+wheelies-tower | Sentinel Tower over the Loop: nine bundled tubes stepping back at floors 50, 66 and 90, the twin antennas | --time 0 --camera -150 180 230 35 8
+sentinel-base | Sentinel Tower's base: The Ledger's glass vault, the prairie roof garden, the white Wacker portal | --time 0 --camera 300 40 -420 30 20
+sentinel-food-hall | The Ledger's food hall from the tower gallery: the well and the cafe tables below, the bakery's oak pavilion, rows of tables, the glass street end on Jackson under the vault | --time 0 --no-lens --player-at 395 -481 0 --camera 389 7.7 -502.6 180 -10 --camera-fov 76
+sentinel-atrium | Inside The Ledger: the oak stair down from the south gallery, its treads facing the bakery pavilion and the open aisle, the vault overhead | --time 0 --no-lens --player-at 395 -481 0 --camera 381.5 1.8 -495.5 172 9 --camera-fov 74
+sentinel-lobby | The Wacker entrance at dusk, open across the tube's five bays: black columns and a cross beam with windows over it, three lit flights, planters on the side bays, the disc cloud before the travertine, broad granite steps | --hour 20.6 --no-lens --player-at 342 -539 90 --camera 350.5 1.7 -539 90 5 --camera-fov 58
+sentinel-museum | Two floors under the street: the Skydeck museum's SHY TOWN letters, a photo of the city in each, before the sky screen | --time 0 --no-probe --player-at 395 -498 0 --camera 394.0 -8.7 -495.2 197 3
+sentinel-museum-corridor | The Skydeck museum's architecture corridor: printed walls of the city, a teal counter of tower models, a bright skyline screen where it bends | --time 0 --no-probe --player-at 395 -498 0 --camera 405.6 -8.3 -507.6 176 -4
+sentinel-photo-stage | The museum's photo stage: the two antennas full size inside a panorama of Shy Town from 430 m that wraps floor to ceiling | --time 0 --no-probe --player-at 395 -498 0 --camera 375.8 -8.2 -518.1 236 -6
+sentinel-franklin | Sentinel Tower's Franklin Street lobby: speed gates before the travertine core, the directory and floor signs over the way to the lifts, stone-cased columns on a 4 ft stone floor | --hour 14 --no-lens --player-at 425 -545 270 --player-from 1 --camera 418 1.7 -537.5 262 4 --camera-fov 74
+sentinel-river | The Skydeck museum's river tunnel: glowing water under the walk, rippling light along the walls, raised bridge leaves | --time 0 --no-probe --player-at 395 -498 0 --camera 396.5 -8.4 -547.8 268 -4 --camera-fov 70
+sentinel-skydeck | Floor 103, the Skydeck: the lounge in the east bay (white tile ceiling, white bar, draped cocktail tables), the transit map and the jump-photo wall, the towers and the lake through the glass | --hour 15.5 --weather fair --no-probe --no-lens --player-at 405 -541 0 --camera 406.6 414.2 -528.6 356 -6 --camera-fov 58
+sentinel-skydeck-night | The Skydeck at blue hour: teal light at the pier heads, blue down the piers, the downtown towers lit up beside the dark lake | --hour 21.6 --weather fair --clouds 0 --no-probe --no-lens --player-at 405 -541 0 --camera 406.6 414.2 -528.6 20 -7 --camera-fov 58
+sentinel-ledge | The Ledge from outside: Teo standing in a glass box 412 m over the city | --hour 15.5 --weather fair --no-probe --player-at 362.1 -534.4 270 --player-from 414.5 --camera 359.4 415.2 -529.8 20 -11
 river-golden-hour | The Kessick River at golden hour: Marina Towers' corncobs, the bridges | --time 1 --camera 1350 25 -850 -82 6
 navel-pier | Navel Pier and the Pier Wheel from the lake | --time 0 --camera 2050 45 -620 -68 -6
 museum-campus | The museum campus on the lake: Field Museum, Lakefront Aquarium, Shy Town Planetarium | --time 0 --camera 1550 130 300 -16 -19

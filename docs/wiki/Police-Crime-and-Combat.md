@@ -35,6 +35,14 @@
   the phone to 911 glows yellow, and an arrow points to whoever just hurt you (red for gunfire, yellow
   for fists, bats and bites). See `game/src/hud/Hud.h`.
 
+### The police in old Shy Town
+
+In the crime game's past (the hidden time car) the police answer by year (`services/Services.h`):
+before 1881 there were no patrol wagons, so a call brings two patrolmen running in on foot from about
+85 m away (`ServiceUnit::onFoot`), and there are no roadblocks or traffic stops. Dogs and the helicopter
+come from 1960, radar speed traps from 1955 and spike strips from 1990. Checked in
+`tests/TimeTravelChecks.cpp` (the beat police check).
+
 ## Combat
 
 - **Weapons** (`combat/`): pistols, SMGs, rifles, shotguns, melee, thrown explosives, built in code at

@@ -29,6 +29,7 @@ float upwardRatio(Fixture f)
     case Fixture::Incandescent60W: return 0.30f;
     case Fixture::FluorescentT8: return 0.10f;
     case Fixture::IncandescentPostTop: return 0.35f; // a bare globe shines all ways
+    case Fixture::GasFlatFlame: return 0.25f;        // the lantern's roof holds some in
     default: return 0.1f;
     }
 }

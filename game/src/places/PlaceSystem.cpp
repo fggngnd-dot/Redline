@@ -1336,6 +1336,15 @@ void PlaceSystem::litRooms(const glm::vec3& around, float reach, std::vector<red
         out.push_back(r.second);
 }
 
+bool PlaceSystem::inRoom(const glm::vec3& p) const
+{
+    for (const PlaceState& s : m_places)
+        for (const redline::Bounds& b : s.design.rooms)
+            if (p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z && p.y >= b.min.y - 0.3f && p.y <= b.max.y)
+                return true;
+    return false;
+}
+
 void PlaceSystem::teleport(Simulation& sim, int index)
 {
     if (index < 0 || index >= kPlaceCount || m_places[size_t(index)].design.id == PlaceId::None || sim.playerCar())

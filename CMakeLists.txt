@@ -38,6 +38,7 @@ include(cmake/Missions.cmake)
 include(cmake/Handling.cmake)
 include(cmake/Population.cmake)
 include(cmake/RepoAssets.cmake)
+include(cmake/VehiclePacks.cmake) # vvslov's vehicles, from the private Redline-Vehicles (needs a GitHub sign-in)
 
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it

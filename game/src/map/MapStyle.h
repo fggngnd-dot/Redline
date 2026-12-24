@@ -49,9 +49,18 @@ inline std::string upper(std::string s)
     return s;
 }
 
-inline std::string distanceText(float metres)
+// Metres and km, or (metric = false) feet and miles, as the settings say.
+inline std::string distanceText(float metres, bool metric = true)
 {
     char t[32];
+    if (!metric) {
+        const float feet = metres * 3.28084f;
+        if (feet < 1000.0f)
+            std::snprintf(t, sizeof t, "%d FT", int(std::round(feet / 10.0f) * 10.0f));
+        else
+            std::snprintf(t, sizeof t, "%.1f MI", double(metres / 1609.34f));
+        return t;
+    }
     if (metres < 950.0f)
         std::snprintf(t, sizeof t, "%d M", int(std::round(metres / 10.0f) * 10.0f));
     else
