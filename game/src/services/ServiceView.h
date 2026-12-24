@@ -72,6 +72,10 @@ public:
     // With subtitles on, the radio's words, the call log and what the police
     // know show on screen.
     bool subtitles = false;
+    // Off: the radio's words go to the shared subtitle stack (ui/Captions.h) instead of being drawn here.
+    bool drawSubtitles = true;
+    // Off: getting killed or arrested shows Redline's own full-screen moment (hud/DeathScreen.h), not a banner.
+    bool banners = true;
     // The radio's own words always show while the dispatcher has no recorded
     // voice (no synthetic voices: her calls are subtitles over real radio noise).
     bool radioSubtitles = true;

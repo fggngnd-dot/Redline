@@ -361,6 +361,7 @@ private:
     std::vector<JPH::VehicleDifferentialSettings> m_baseDifferentials; // as built (one per driven axle)
     float m_baseTorque = 0.0f;
     float m_peakLongitudinal = 1.15f; // top of the longitudinal tyre curve (anti-lock brakes hold the tyre there)
+    float m_clutch = 12.0f; // the clutch when engaged, wear and damage included (let go while braking at idle)
     float m_peakLongSlip = 0.1f;      // the slip ratio at that peak
     float m_peakLateral = 1.14f;      // top of the lateral curve, and the slip angle (degrees) it's at
     float m_peakLatSlip = 6.0f;

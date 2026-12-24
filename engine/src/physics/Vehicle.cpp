@@ -248,7 +248,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mTransmission.mSwitchTime = s.shiftTime;
     cs->mTransmission.mClutchReleaseTime = 0.25f;
     cs->mTransmission.mSwitchLatency = 0.4f;
-    cs->mTransmission.mClutchStrength = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
+    m_clutch = s.clutchStrength > 0.0f ? s.clutchStrength : 12.0f;
+    cs->mTransmission.mClutchStrength = m_clutch;
     auto axle = [&](int l, int r, float share) {
         JPH::VehicleDifferentialSettings d;
         d.mLeftWheel = l;
@@ -839,7 +840,8 @@ void Vehicle::applyDrivetrain()
     // A cooked clutch slips: the engine flares, the car barely pulls.
     const bool noDrive = driveLost();
     const float clutch = m_settings.clutchStrength > 0.0f ? m_settings.clutchStrength : 12.0f;
-    t.mClutchStrength = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
+    m_clutch = noDrive ? 0.001f : clutch * std::clamp(d.clutch, 0.05f, 1.0f);
+    t.mClutchStrength = m_clutch;
     // Broken shafts: only the axles still joined to the gearbox are driven
     // (their shares of the torque scaled back up to the whole of it).
     auto& diffs = m_controller->GetDifferentials();
@@ -1157,6 +1159,14 @@ void Vehicle::drive(const DriverInput& in, float dt)
             m_controller->GetEngine().SetCurrentRPM(std::max(m_settings.idleRpm, engineRpm * t.mGearRatios[size_t(gear)] / t.mGearRatios[size_t(gear - 1)]));
             m_upshiftWait = 0.0f;
         }
+    }
+    // Braking down to idle: the converter lets go (or the driver dips the clutch) before the engine
+    // stalls. Left engaged, an engine that can't turn slower than idle pushes the driven wheels on
+    // against the brakes, and a stop from 50 km/h came out 3 m longer just after a shift.
+    // Lighter braking keeps its engine braking.
+    {
+        const bool stalling = brake > 0.0f && m_controller->GetEngine().GetCurrentRPM() < 1.15f * m_settings.idleRpm;
+        m_controller->GetTransmission().mClutchStrength = stalling ? 0.0f : m_clutch;
     }
     float handbrake = in.handbrake ? 1.0f : 0.0f;
     if (handbrake > 0.0f && forward > 0.0f)

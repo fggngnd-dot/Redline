@@ -1,4 +1,5 @@
 #include "fight/FightView.h"
+#include "ui/Captions.h"
 
 #include "Simulation.h"
 #include "combat/WeaponMeshes.h"
@@ -103,6 +104,18 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
         m_shouts.push_back({b.who, b.line, b.time});
     m_shouts.erase(std::remove_if(m_shouts.begin(), m_shouts.end(), [&](const Shout& s) { return now - s.time > 3.2f; }),
                    m_shouts.end());
+    // Into the shared subtitle stack: who's close enough to hear, while they're saying it.
+    if (captions && !hidden)
+        for (const Shout& sh : m_shouts) {
+            if (now < sh.time)
+                continue;
+            const Pedestrian* p = sh.who ? sim.pedestrians().find(sh.who) : nullptr;
+            if (sh.who && (!p || glm::length(p->position - sim.player().feet()) > 30.0f))
+                continue;
+            const std::string who = !sh.who ? "Teo" : (p && pedLooks()[size_t(p->look)].female ? "Woman" : "Stranger");
+            const Rgba col = !sh.who ? Rgba{0.93f, 0.30f, 0.36f, 1.0f} : Rgba{0.85f, 0.85f, 0.82f, 1.0f};
+            captions->subtitle(who, sh.line, 3.2f - (now - sh.time), col);
+        }
     if (hidden || size.x <= 0 || !m_hudReady)
         return;
     m_hud.append(renderer.overlay);
@@ -112,8 +125,8 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
     // (No marker over the head of who you're squared up to: nothing floats over
     // people. The camera and Teo's facing show the target.)
 
-    // What people shout: a subtitle line with who said it.
-    {
+    // What people shout: a subtitle line with who said it (unless the shared stack has them).
+    if (!captions) {
         float y = H - 205.0f * u;
         int shown = 0;
         for (auto it = m_shouts.rbegin(); it != m_shouts.rend() && shown < 3; ++it) {
