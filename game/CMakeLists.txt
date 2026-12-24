@@ -127,6 +127,9 @@ add_library(RedlineGame STATIC
     src/buildings/TowerView.h
     src/buildings/WheeliesTower.cpp
     src/buildings/WheeliesTower.h
+    src/buildings/SentinelBase.cpp
+    src/buildings/SentinelBase.h
+    src/buildings/TowerDraw.h
     src/Landmarks.h
     src/ShyTown.cpp
     src/springfield/Calendar.cpp

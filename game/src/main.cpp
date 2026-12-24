@@ -68,6 +68,7 @@
 #include "RedlineMain.h"
 #include "vehicles/VehicleAudio.h"
 #include "vehicles/VehicleInput.h"
+#include "vehicles/Wipers.h"
 #include "radio/GameRadio.h"
 #include "acoustics/SceneAcoustics.h"
 #include "weather/CarSnow.h"
@@ -369,6 +370,7 @@ bool writeRadioDemo(const std::string& path)
 
 // Optional command-line flags, handy for screenshots and testing:
 //   --camera x y z yaw pitch   start the camera here
+//   --camera-fov DEG           the --camera view's vertical field of view (default 70), to match a photo's lens
 //   --frames N                 quit after N frames
 //   --seed N                   world seed
 //   --autopilot S              fly straight ahead at S metres per second
@@ -599,6 +601,7 @@ bool writeRadioDemo(const std::string& path)
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
 //   --fell-trees FRAME         bring down ~14 trees 45 m ahead of the view at FRAME (they fall for real, across the view)
 //   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
+//   --player-from H            with --player-at: drop the player from height H (inside a building, on the Ledge)
 //   --animals D                frame 1: every species posing in rows D m ahead (screenshots)
 //   --animals-page N           with --animals: one row only (0 small, 1 woods/hills, 2 big game, 3 exotic hunters, 4 exotic giants)
 //   --snake K D                frame 1: a snake of kind K (0 rattler .. 5 cobra) D m ahead
@@ -651,6 +654,7 @@ struct Options {
     bool hudDemo = false;
     bool minimap3d = false;
     bool hasCamera = false;
+    float camFov = 0.0f; // --camera-fov: the fly camera's vertical field of view (degrees), for matching a photo's lens
     float cam[5] = {};
     long frames = -1;
     uint64_t seed = 1987;
@@ -1015,6 +1019,7 @@ struct Options {
     bool crouch = false;          // --crouch
     bool hasPlayerAt = false;
     float playerAt[3] = {};
+    float playerFrom = -1.0f; // --player-from H: drop the player from this height (default from high above)
     float animals = -1.0f;
     int herdSpecies = -1, herdCount = 0;
     int animalsPage = -1;
@@ -1055,6 +1060,8 @@ Options parseOptions(int argc, char** argv)
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
             o.hasCamera = true;
+        } else if (!std::strcmp(argv[i], "--camera-fov") && i + 1 < argc) {
+            o.camFov = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) {
             o.frames = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) {
@@ -1850,6 +1857,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--player-at") && i + 3 < argc) {
             for (float& v : o.playerAt) v = std::strtof(argv[++i], nullptr);
             o.hasPlayerAt = true;
+        } else if (!std::strcmp(argv[i], "--player-from") && i + 1 < argc) {
+            o.playerFrom = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--animals") && i + 1 < argc) {
             o.animals = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--animals-page") && i + 1 < argc) {
@@ -3364,6 +3373,8 @@ int run(int argc, char** argv, bool timeTravel)
         camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
         camera.yaw = opt.cam[3];
         camera.pitch = opt.cam[4];
+        if (opt.camFov > 1.0f)
+            camera.fovY = opt.camFov;
     }
     if (opt.hasView) {
         follow.yaw = opt.view[0];
@@ -5150,6 +5161,8 @@ int run(int argc, char** argv, bool timeTravel)
         float castFrom = 1500.0f;
         if (opt.poi == 0 && opt.poiDistance < 0.0f)
             castFrom = sandbox::wild::wildCountry(*world.world).storeCounter().y + 1.5f; // under the store's roof
+        if (opt.playerFrom > 0.0f)
+            castFrom = opt.playerFrom; // under a roof: inside a building, on the Ledge
         if (opt.swim)
             sim.putPlayerInWater(at.x, at.y, glm::radians(180.0f - yawDeg));
         else
@@ -7591,8 +7604,10 @@ int run(int argc, char** argv, bool timeTravel)
                     sim.homeDoors.push_back(pl.design.entrance);
             {
                 redline::profile::Scope s("sim: towers");
-                for (auto& t : towers)
+                for (auto& t : towers) {
                     t->update(sim.player(), towerIn, step);
+                    t->updateVisitors(sim);
+                }
             }
             if (collection) {
                 redline::profile::Scope s("sim: collection");
@@ -8358,7 +8373,7 @@ int run(int argc, char** argv, bool timeTravel)
         instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
         // The moving lake round the camera (look step 13), snapped to a 4 m grid so it doesn't swim.
         // (Not near a city trench: it's dug below the lake's level, and the patch has no holes.)
-        if (viewPos.y < sandbox::kWaterLevel + 400.0f && !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f))
+        if (viewPos.y < sandbox::kWaterLevel + 400.0f && !world.world->dugNear({viewPos.x, viewPos.z}, 300.0f))
             instances.push_back({wavePatch.get(), glm::mat3(1.0f),
                                  glm::vec3(std::round(viewPos.x / 4.0f) * 4.0f, sandbox::kWaterLevel, std::round(viewPos.z / 4.0f) * 4.0f),
                                  glm::vec4(0.0f, 0.0f, 0.0f, 16.0f + 512.0f)});
@@ -8986,8 +9001,17 @@ int run(int argc, char** argv, bool timeTravel)
         redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
             kv.second.seen = false;
-        // How hard it's raining where the camera is (the wipers of the cars near it).
-        const float wiperRain = sim.weather().at(viewPos).rainRate;
+        // How hard it's raining (or snowing, as melted water) where the camera is: the wipers of the cars near it.
+        const sandbox::weather::WeatherHere wiperAir = sim.weather().at(viewPos);
+        const float wiperRain = wiperAir.rainRate + wiperAir.snowRate;
+        // Each car's wipers keep their own stroke: switched off they finish it and park, in a drizzle they
+        // wipe now and then (vehicles/Wipers.h).
+        static std::unordered_map<uint32_t, sandbox::Wipers> carWipers;
+        static double wipersAt = sim.time();
+        const float wiperDt = float(std::clamp(sim.time() - wipersAt, 0.0, 0.1));
+        wipersAt = sim.time();
+        if (carWipers.size() > 256)
+            carWipers.clear();
         const size_t carInstancesFrom = instances.size();
         for (const auto& c : sim.cars().cars()) {
             const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
@@ -9059,12 +9083,9 @@ int run(int argc, char** argv, bool timeTravel)
                     pose.pedals[0] = c->driven || c->traffic ? std::clamp(vs.throttle, 0.0f, 1.0f) : 0.0f;
                     pose.pedals[1] = vs.braking ? std::clamp(c->vehicle->brakeInput(), 0.3f, 1.0f) : 0.0f;
                     pose.gear = !live || (!c->driven && !c->traffic) ? 0.0f : vs.gear > 0 ? 1.0f : vs.gear < 0 ? 0.35f : 0.65f;
-                    // The wipers run in the rain while the engine does: about 45 sweeps a minute, more in a downpour.
-                    if (live && wiperRain > 0.3f) {
-                        const float rate = wiperRain > 4.0f ? 1.0f : 0.72f;
-                        const float t = std::fmod(float(sim.time()) * rate + float(c->id % 7) * 0.13f, 1.0f);
-                        pose.wiper = 0.5f - 0.5f * std::cos(6.2831853f * std::min(t / 0.8f, 1.0f));
-                    }
+                    // The wipers run in the rain while the engine does: 45 sweeps a minute, 65 in a downpour, one
+                    // now and then in a drizzle.
+                    pose.wiper = carWipers[c->id].step(live, wiperRain, wiperDt);
                     // Spoilers rise past ~90 km/h and drop below ~60. Braking hard from speed they stand
                     // right up as an air brake.
                     pose.spoiler = std::clamp((kmh - 60.0f) / 30.0f, 0.0f, 1.0f);
@@ -9349,7 +9370,8 @@ int run(int argc, char** argv, bool timeTravel)
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
-            towerViews[i]->draw(*towers[i], viewPos, instances);
+            towerViews[i]->draw(*towers[i], viewPos, instances, &renderer.localLights,
+                                std::clamp(dayCycle ? lightNow.nightLights : environment.nightLights, 0.0f, 1.0f)); // the day cycle's own dusk
         collectionView.draw(*world.world, story, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
@@ -9415,14 +9437,20 @@ int run(int argc, char** argv, bool timeTravel)
         {
             // The places' rooms first (nearest first): they matter most when you're in one.
             std::vector<redline::Bounds> placeRooms;
+            std::vector<glm::vec3> roomLights; // the towers' rooms bring their own light (a dim museum, a bright hall)
             for (const auto& t : towers)
-                t->litRooms(viewPos, 45.0f, placeRooms); // Sentinel Tower's floors (lit day and night)
+                t->litRooms(viewPos, 45.0f, placeRooms, &roomLights); // Sentinel Tower's floors (lit day and night)
             places->litRooms(viewPos, 70.0f, placeRooms);
-            for (const redline::Bounds& room : placeRooms)
+            for (size_t k = 0; k < placeRooms.size(); ++k)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
+                    redline::Bounds room = placeRooms[k];
+                    if (k < roomLights.size()) { // a tower room: take in its floor and ceiling, which lie on the box's faces
+                        room.min.y -= 0.1f;
+                        room.max.y += 0.1f;
+                    }
                     const glm::vec3 c = (room.min + room.max) * 0.5f;
                     const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
-                    renderer.indoorVolumes.push_back({room, glm::vec3(1.0f, 0.9f, 0.76f) * power});
+                    renderer.indoorVolumes.push_back({room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power});
                 }
         }
         {
@@ -10423,7 +10451,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // below): with it on, the flat water hides itself round the camera,
                 // which left the river dry wherever a trench ran close by.
                 wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f &&
-                              !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f);
+                              !world.world->dugNear({viewPos.x, viewPos.z}, 300.0f);
                 const sandbox::water::Packed pk = wtr.pack();
                 for (int w = 0; w < 16; ++w)
                     frameEnv.water.waves[w] = pk.waves[size_t(w)];

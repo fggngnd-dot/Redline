@@ -3008,7 +3008,10 @@ LitOut LitPS(LitVSOut i)
     }
     float3 color;
     float3 ambientPart = 0.0;
-    float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) : indoorLight(i.rel);
+    // Interior surfaces take the room's own light where the game has given the room one (see GL).
+    float3 volumeLight = indoorLight(i.rel);
+    float3 roomLight = i.mat == MAT_INTERIOR ? (any(volumeLight > 0.0) ? volumeLight * 1.05 : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid))
+                                             : volumeLight;
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
@@ -3020,6 +3023,8 @@ LitOut LitPS(LitVSOut i)
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        // The room's own lamps pool on the floor and walls over that even light (see GL).
+        color += localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
         if (i.mat == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
             color *= v;

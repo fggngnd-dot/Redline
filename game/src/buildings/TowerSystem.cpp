@@ -1,6 +1,9 @@
 #include "buildings/TowerSystem.h"
 
 #include "Player.h"
+#include "Pedestrians.h"
+#include "Simulation.h"
+#include "motion/Activities.h"
 #include "World.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -65,7 +68,7 @@ TowerSystem::TowerSystem(const World& world, redline::physics::PhysicsWorld& phy
             ElevatorStop st;
             st.y = i < b.heights.size() ? L.frame.base + b.heights[i] : L.frame.floorY(b.floors[i]);
             st.label = i < b.labels.size() ? b.labels[i] : std::to_string(b.floors[i]);
-            st.floor = b.floors[i] == 1 ? "L" : std::to_string(b.floors[i]);
+            st.floor = b.floors[i] == 1 ? "L" : b.floors[i] < 0 ? "LL" + std::to_string(-b.floors[i]) : std::to_string(b.floors[i]);
             stops.push_back(st);
         }
         m_banks.emplace_back(b.name, stops, b.cars, b.motion);
@@ -199,7 +202,7 @@ void TowerSystem::update(Player& player, const TowerInput& in, float dt)
     const glm::vec3 feet = player.feet();
     const glm::vec2 d2{feet.x - L.frame.centre.x, feet.z - L.frame.centre.y};
     const bool onFoot = player.state() == Player::State::OnFoot;
-    if (!onFoot || std::abs(d2.x) > L.halfExtent.x + 4.0f || std::abs(d2.y) > L.halfExtent.y + 4.0f || feet.y < L.frame.base - 2.0f) {
+    if (!onFoot || std::abs(d2.x) > L.halfExtent.x + 4.0f || std::abs(d2.y) > L.halfExtent.y + 4.0f || feet.y < L.frame.base - 12.0f) { // (Sentinel's Skydeck express starts 10 m down, LL2)
         m_riding = -1;
         return;
     }
@@ -310,7 +313,36 @@ void TowerSystem::update(Player& player, const TowerInput& in, float dt)
         b.callAt(bestStop);
 }
 
-void TowerSystem::litRooms(const glm::vec3& near, float reach, std::vector<redline::Bounds>& out) const
+void TowerSystem::updateVisitors(Simulation& sim)
+{
+    if (!present() || m_layout->visitors.empty())
+        return;
+    PedestrianSystem& peds = sim.pedestrians();
+    const glm::vec3 me = sim.player().feet();
+    float nearest = 1e9f;
+    for (const TowerLayout::Visitor& v : m_layout->visitors)
+        nearest = std::min(nearest, glm::length(v.post.feet - me));
+    if (!m_visitorsHere && nearest < 70.0f && sim.pedestriansEnabled) {
+        m_visitorIds.clear();
+        for (const TowerLayout::Visitor& v : m_layout->visitors) {
+            const uint32_t id = peds.spawnStaff(v.post.feet, v.post.yaw, v.post.look, v.post.seat);
+            if (Pedestrian* p = peds.find(id); p && v.activity != 0) {
+                p->activity = motion::Activity(v.activity);
+                p->activityFor = 1e6f; // stays at it while you're here
+            }
+            m_visitorIds.push_back(id);
+        }
+        m_visitorsHere = true;
+    } else if (m_visitorsHere && nearest > 110.0f) {
+        for (uint32_t id : m_visitorIds)
+            if (id)
+                peds.removeStaff(id);
+        m_visitorIds.clear();
+        m_visitorsHere = false;
+    }
+}
+
+void TowerSystem::litRooms(const glm::vec3& near, float reach, std::vector<redline::Bounds>& out, std::vector<glm::vec3>* colours) const
 {
     if (!present())
         return;
@@ -322,8 +354,11 @@ void TowerSystem::litRooms(const glm::vec3& near, float reach, std::vector<redli
             list.push_back({d, &r});
     }
     std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (const auto& e : list)
+    for (const auto& e : list) {
         out.push_back(e.second->box);
+        if (colours)
+            colours->push_back(e.second->light);
+    }
 }
 
 } // namespace sandbox::buildings
