@@ -91,12 +91,13 @@ jobs:
           # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
           # "moved on" window when it shared the runner on PR 213; alone it passes.
           # DestructionChecks too: its "without a stall" step is held under 30 ms and
-          # measured 28 ms on main beside the other checks.)
+          # measured 28 ms on main beside the other checks. BoatChecks too: its moored-boats
+          # "never a slow step" is held under 1.5 ms and hit 2.1 ms beside the others on PR 310.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
                      "RedlineCityServicesChecks", "RedlineDestructionChecks", "RedlineStreamRequestChecks", "RedlineTitleMontageChecks",
-                     "RedlineFightChecks")
-          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
+                     "RedlineFightChecks", "RedlineBoatChecks")
+          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
           $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
