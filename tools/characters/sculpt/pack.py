@@ -191,7 +191,7 @@ def main():
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)
-    for nm, tone, vary in (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.105, 0.072, 0.053), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
+    for nm, tone, vary in (("scalp", (0.122, 0.086, 0.064), 0.16), ("brow", (0.130, 0.091, 0.068), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05)) if WOMAN else (("scalp", (0.095, 0.064, 0.046), 0.22), ("brow", (0.050, 0.033, 0.024), 0.15), ("lash", (0.030, 0.024, 0.022), 0.05), ("stubble", (0.120, 0.082, 0.062), 0.3)):
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3))) * (groom.scalp_hair.tone if nm == "scalp" else 1)
         P = neck(P); bi, bw = four(W[tree.query(P[:, 0])[1]])

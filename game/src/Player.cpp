@@ -758,7 +758,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         else
             pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
         if (stroll == motion::Gait::Lady && up.gait == stroll && m_crouchBlend < 0.99f && motion::available()) {
-            // The woman captured strutted, one arm flung wide: the legs, hips and back are hers, the arms mostly the everyday walk's (same phase).
+            // The "graceful lady" capture struts, one arm flung wide: legs, hips and back come from it, the arms mostly the everyday walk's (same phase).
             LocomotionState plain = up;
             plain.gait = motion::Gait::Normal;
             const redline::physics::HumanoidPose calm = locomotionPose(plain);
@@ -939,7 +939,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
                 const float rate = dt > 0.0f ? std::clamp((legs - m_legsWere) / dt / 3.0f, -1.0f, 1.0f) : 0.0f; // + = the left leg carries
                 m_legsWere = legs;
                 m_hipSway += (rate - m_hipSway) * std::min(1.0f, dt * 12.0f);
-                const float roll = (stroll == motion::Gait::Lady ? 0.025f : 0.060f) * m_hipSway * slight * m_walkTall; // (the captured woman's hips move by themselves)
+                const float roll = (stroll == motion::Gait::Lady ? 0.025f : 0.060f) * m_hipSway * slight * m_walkTall; // (that capture's hips move by themselves)
                 const auto before = [&](int b, float a) { pose.local[size_t(b)] = glm::normalize(glm::angleAxis(a, Z) * pose.local[size_t(b)]); };
                 pose.local[Pelvis] = glm::normalize(pose.local[Pelvis] * glm::angleAxis(roll, Z));
                 before(ThighL, -roll);

@@ -24,7 +24,7 @@ from clothes import arm, lower, rims
 from field import normals
 from gamemesh import arrays, make, reduce, unwrap
 from groom import smooth
-from pack import BONES
+from pack import BONES, RIG, K, bind, joints
 from person import WOMAN
 
 
@@ -49,6 +49,7 @@ def pieces(name, X, F):
     if name == "jeans": return 1 + 2 * side + (z > -8), up                              # front and back of each leg
     slv, sv = on_sleeve(c), on_sleeve(X)
     up[sv] = -B.U; up[sv, 0] *= np.sign(X[sv, 0])
+    if name == "tee" and WOMAN: return np.where(slv, 4 + 2 * side + (f > -4), np.where(z > -20, 1, 2)), up      # a sleeve in two halves lies flat, so its ribs run true
     if name == "tee": return np.where(slv, 4 + side, np.where(z > -20, 1, 2)), up
     lab = np.where(slv, 4 + 2 * side + (f > -4), np.where(z > -20, 1 + 2 * side, 2))
     lab = np.where(slv & (l > 508), 10 + 2 * side + (f > -4), lab)                       # knitted cuffs, hem band, collar
@@ -119,11 +120,12 @@ def tee_cloth(k, X, info, uvmm, L):
 def rib_knit(k, X, info, uvmm, L):
     """Her top: a fine two-by-two rib in deep rust, with a flat band at the neck and cuffs."""
     P, n = k.of(X), len(k.t); Q = P * 0.01; u, v = uvmm.T; fuzz = noise(Q, 60, 3, 6)
+    slv = on_sleeve(P, 0); _, f, o = arm(P); u = np.where(slv, np.arctan2(f, o) * 54 * 3.6 / (2 * np.pi), u); u, v = u, np.where(slv, arm(P)[0], v)      # down the sleeve the ribs follow the arm
     rib = np.cos(u * 2 * np.pi / 3.6); rib = np.sign(rib) * np.abs(rib) ** 0.7; loops = np.sin(v * 2 * np.pi / 1.5 + np.abs(((u / 1.8) % 1) - 0.5) * 4)
     hem = (P[:, 1] > 1390) | on_sleeve(P, 480); band = hem & (L.r < 13)
     rib = np.where(band, 0.35 * np.cos(L.ra * 2 * np.pi / 2.4), rib)
     c = row(n, (0.118, 0.030, 0.026)) * (0.92 + 0.14 * noise(Q, 3.0, 4, 5))[:, None] * (0.90 + 0.10 * rib + 0.03 * loops + 0.12 * (fuzz - 0.5))[:, None]
-    h = 0.34 * rib + 0.05 * loops + 0.09 * fuzz + 0.35 * band - 0.6 * groove(L.r - 13.5, 0.9) * hem - 0.45 * groove(L.s, 1.0) * (L.r > 8)
+    h = 0.34 * rib + 0.05 * loops + 0.09 * fuzz + 0.35 * band - 0.28 * groove(L.r - 13.5, 1.5) * hem - 0.30 * groove(L.s, 1.0) * (L.r > 8) * ~on_sleeve(P, 14)
     return c, h, 0.86 - 0.05 * fuzz, 0.0
 
 
@@ -433,6 +435,32 @@ def straight(V):
     return V
 
 
+def hang(W):
+    """The 3x4 matrix that takes each vertex from the A pose it was sewn in to arms hanging straight down, as in the game's rest."""
+    J = joints(); M = bind(J); R = dict(RIG); R["UpperArmL"] = (abs(J["UpperArmL"][0]) * K,) + tuple(RIG["UpperArmL"][1:]); R["ForeArmL"] = (R["UpperArmL"][0],) + tuple(RIG["ForeArmL"][1:])
+    for k in [k for k in R if k[-1] == "L"]: R[k[:-1] + "R"] = (-R[k][0],) + tuple(R[k][1:])
+    over = dict(Spine1="Spine", Neck="Head", ClavL="Chest", ClavR="Chest", HandL="ForeArmL", HandR="ForeArmR", ToeL="FootL", ToeR="FootR"); A = np.zeros((len(BONES), 4, 4))
+    for i, n in enumerate(BONES):
+        if n in R: t = np.eye(4); t[:3, 3] = R[n]; A[i] = t @ np.array(M[n])
+        else: A[i] = A[BONES.index(over.get(n) or "ForeArm" + n[-1])]
+    return np.einsum("nb,bij->nij", W / W.sum(1, keepdims=True), A)[:, :3]
+
+
+def armpits(V, F, X, W, fill=0.45):
+    """With the arms down the chest drops straight into the crease beside the arm. Knit bridges it: part of the way up to a line
+    from the chest to the front of the arm, level by level. The rest stays, or there'd be a lump there when the arm is raised."""
+    A = hang(W.astype(float)); p = (np.einsum("nij,nj->ni", A[:, :, :3], V) + A[:, :, 3]) / K; add = np.zeros(len(V)); _, avg = ridge(V, F, normals(V, F), 1)
+    ys = np.arange(1190.0, 1430.0, 8.0)
+    for s in (1, -1):
+        x, y, z = p[:, 0] * s, p[:, 1], p[:, 2]; ends = []
+        for x0 in (106, 172): e = np.array([z[(np.abs(y - q) < 14) & (np.abs(x - x0) < 9)].max(initial=0) for q in ys]); ends.append(np.convolve(np.pad(e, 3, "edge"), np.ones(7) / 7, "valid"))
+        t = ((x - 106) / 66).clip(0, 1); a, b = (np.interp(y, ys, e) for e in ends); goal = a + (b - a) * smooth(t, 0, 1)
+        m = (x > 96) & (x < 182) & (z > 0); add += m * (goal - z).clip(0, 60) * smooth(x, 96, 118) * (1 - smooth(x, 160, 180)) * smooth(y, 1195, 1255) * (1 - smooth(y, 1385, 1430)) * smooth(z, 0, 25)
+    add *= fill
+    for _ in range(8): add = 0.4 * add + 0.6 * (avg @ add)
+    back = np.linalg.solve(A[:, :, :3], (np.array([0, 0, 1.0]) * add[:, None])[..., None])[..., 0] * K; print("armpits let out %.1f mm at most, %d vertices" % (add.max(), (add > 1).sum())); return V + back
+
+
 def knit_smooth(C, BV, BN):
     """A close knit stretches flat where a woven shirt would crease: her top lies in broad even curves over the body, and each cuff is one round band."""
     V, F, X, W = C["tee_v"].astype(float), C["tee_f"], C["tee_cut"], C["tee_w"].astype(float); _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1
@@ -480,7 +508,7 @@ def settle(C, BV, BN):
     C["jeans_w"] = follow(C["jeans_w"], smooth(lower(C["jeans_v"][:, 1]), 925, 985)); C["tee_w"] = follow(C["tee_w"], tuck)
     if not open_:
         V, C["tee_w"] = knit_smooth(C, BV, BN); d, i = cKDTree(J).query(V, k=5); jn = unit(JN[i].mean(1)); inn = ((J[i] - V[:, None]) * JN[i]).sum(2).min(1)      # smoothing brought some of the tucked part back up to the denim
-        C["tee_v"] = V - jn * ((5.0 - inn).clip(0, 30) * (1 - smooth(V[:, 1], top - 16, top - 4)) * (tuck > 0) * (d[:, 0] < 60))[:, None]; return
+        C["tee_v"] = V - jn * ((5.0 - inn).clip(0, 30) * (1 - smooth(V[:, 1], top - 16, top - 4)) * (tuck > 0) * (d[:, 0] < 60))[:, None]; C["tee_v"] = armpits(C["tee_v"], C["tee_f"], C["tee_cut"], C["tee_w"]); return
     V, X = C["bomber_v"].astype(float), C["bomber_cut"]; slv = on_sleeve(X); W = follow(C["bomber_w"], np.where(slv, 0.0, 1.0)); d, i = cKDTree(J).query(V, k=6)
     near = (1 - smooth(V[:, 1], top + 5, top + 90)) * ~slv; W = W * (1 - near[:, None]) + follow(C["jeans_w"], np.ones(len(J)))[i].mean(1) * near[:, None]
     # and its band hangs clear of the belt
