@@ -93,6 +93,9 @@ struct VehicleSettings {
     // Roll-over mitigation (as a three-wheeler's stability system has): the front wheels never turn further than
     // asks for more than this many g of turn at the speed it's going, so it can't be flicked onto its side. 0 = off.
     float lateralLimitG = 0.0f;
+    // Steered by the back wheels instead (a street sweeper's single steered twin wheel at the tail): the front pair
+    // runs straight, the back pair turns the other way for the same turn.
+    bool rearSteer = false;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel
     float handbrakeTorque = 3500.0f;      // Nm per rear wheel
@@ -349,10 +352,15 @@ private:
     std::array<TyreState, 4> m_tyres{};
     std::array<float, 4> m_fullRadius{};    // the tyre's radius when inflated
     std::array<float, 4> m_tripCooldown{};
+    std::array<glm::vec3, 4> m_edges{};
+    std::array<float, 4> m_squash{}; // how far each sidewall gives over a step's corner (the wheel tester) // the step corner each tyre met head on this step (the wheel tester; 0 = none)
     std::vector<TyreEvent> m_tyreEvents;
     bool m_bulletproof = false;
     float m_lastDt = 1.0f / 60.0f;
+    std::vector<Scrape> m_scrapes; // (scratch for applyScrapes)
     float rimRadius() const;
+    // Before each step: the floor's push back off the ledges it slid over (PhysicsWorld::setSoftUnderside).
+    void applyScrapes();
     void burst(int wheel);
     // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
     void updateTyres(float dt);
@@ -378,6 +386,8 @@ private:
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
+    void engineBraking(); // off the throttle in gear: the crank's drag on the wheels
+    bool m_rollingOn = false; // driven until now: left to roll on (park) rather than braked
     bool m_gearDown = false;
     // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).
     float m_rearLevel = 0.0f, m_rearPreload = 0.0f, m_levelClock = 0.0f, m_rearTarget = 0.0f;

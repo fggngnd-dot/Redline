@@ -313,6 +313,29 @@ bool Simulation::reloadHandling(const std::string& path, std::string* report)
 
 // The player's car took damage past the bodywork: say so once per kind, and
 // turn the cabin caving in around the driver into injuries.
+size_t Simulation::dropUploadedCarMeshes(int model)
+{
+    if (model < 0 || size_t(model) >= m_carModels.size())
+        return 0;
+    CarModelData& m = m_carModels[size_t(model)];
+    size_t freed = 0;
+    for (redline::MeshData* d : {&m.bodyMid, &m.wheel, &m.wheelFar, &m.wheelRear, &m.wheelRearFar, &m.caliper, &m.caliperRear,
+                              &m.wheelRim, &m.wheelRimFar, &m.tyreFlat, &m.tyreFlatFar}) {
+        freed += d->vertices.capacity() * sizeof(redline::Vertex) + d->indices.capacity() * sizeof(uint32_t) +
+                 d->skin.capacity() * sizeof(redline::SkinVertex);
+        *d = redline::MeshData{};
+    }
+    return freed;
+}
+
+size_t Simulation::dropUploadedCarMeshes()
+{
+    size_t freed = 0;
+    for (int i = 0; i < int(m_carModels.size()); ++i)
+        freed += dropUploadedCarMeshes(i);
+    return freed;
+}
+
 void Simulation::noteCarDamage(Car& car, bool hurtDriver)
 {
     const softbody::CarCrash& c = *car.crash;
@@ -1489,6 +1512,15 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, 
     }
 }
 
+void Simulation::disturb(Disturbance d)
+{
+    if (d.crime && d.incident == 0) {
+        d.incident = newIncident();
+        m_incidentDescriptions[d.incident] = describePlayer();
+    }
+    m_disturbances.push_back(d);
+}
+
 void Simulation::reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what)
 {
     for (PoliceCall& old : m_policeLog)
@@ -2027,6 +2059,10 @@ void Simulation::step(const SimInput& rawInput)
         for (const auto& c : m_cars->cars())
             if (c->model >= 0 && size_t(c->model) < inUse.size())
                 inUse[size_t(c->model)] = true;
+        // A torn-off wheel or panel still lying about keeps its model's light copy too (the wheel is drawn with it).
+        for (const softbody::Debris& d : m_cars->crashes().debris())
+            if (d.model >= 0 && size_t(d.model) < inUse.size())
+                inUse[size_t(d.model)] = true;
         // (A crew's truck or a bus made straight into traffic, TrafficSystem::spawnService, never went through
         // CarSystem::spawn: its light copy is asked for here. request() does nothing once it's in, or for a model
         // that isn't read on demand.)
@@ -3948,9 +3984,19 @@ glm::vec3 Simulation::groundNormalAt(glm::vec2 p) const
     return glm::normalize(glm::vec3(-hx, 2.0f * e, -hz));
 }
 
-weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
+bool Simulation::coveredAt(const glm::vec3& p) const
+{
+    if (indoorsAt && indoorsAt(p))
+        return true;
+    // A roof, a floor above, a bridge deck: anything solid within 40 m overhead.
+    return m_physics->castRay(p + glm::vec3(0.0f, 0.4f, 0.0f), p + glm::vec3(0.0f, 40.0f, 0.0f)).hit;
+}
+
+weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p, bool roofCheck) const
 {
     weather::TrackGround t;
+    if (roofCheck ? coveredAt(p) : (indoorsAt && indoorsAt(p)))
+        return t; // indoors, or under a roof: no snow to print in (shoes, bodies, tyres)
     weather::GroundWater g = m_weather->groundAt(p);
     t.fresh = g.fresh;
     if (onLakeIce(p, 0.6f)) {
@@ -4037,7 +4083,7 @@ void Simulation::stepSnowTracks()
                 m_tracks.tyreLifted(key);
                 continue;
             }
-            const weather::TrackGround tg = trackGroundAt(ws.contactPoint);
+            const weather::TrackGround tg = trackGroundAt(ws.contactPoint, false);
             const glm::vec3 n = groundKindAt({ws.contactPoint.x, ws.contactPoint.z}) == 2 ? groundNormalAt({ws.contactPoint.x, ws.contactPoint.z})
                                                                                          : glm::vec3(0, 1, 0);
             const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);

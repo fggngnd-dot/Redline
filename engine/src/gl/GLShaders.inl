@@ -142,8 +142,14 @@ vec3 lightAt(int li, vec3 P, out vec3 L, out float d2)
 // Light `li` scattered toward the eye by the air along the ray o + dir * s,
 // a <= s <= b: the 1 / distance^2 integral in closed form (no noise), with
 // the light's reach and cone taken where the ray passes closest.
+// A room's lamp (LocalLight cosInner below -4): it lights indoor surfaces only,
+// and the street's lights only outdoor ones (walls don't stop local lights).
+bool indoorLamp(int li) { return gridRow(li * 3 + 2).w < -4.0; }
+
 vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
 {
+    if (indoorLamp(li))
+        return vec3(0.0); // no glow in the street's haze from a lamp behind a wall
     vec4 Pr = gridRow(li * 3);
     vec4 C = gridRow(li * 3 + 1);
     if (C.w < -2.5)
@@ -1188,7 +1194,7 @@ vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.
 // energy but lowers the peak, which is what made glass and wet streets glare.
 const float kLampRadius = 0.2;
 
-vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+vec3 localLightsOf(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV, bool indoor)
 {
     vec3 sum = vec3(0.0);
     if (uLightGridInfo.w < 0.5)
@@ -1196,6 +1202,8 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
     ivec2 cl = lightCluster(dot(P - uCameraPos, uViewForward), gl_FragCoord.xy);
     for (int k = 0; k < cl.y; ++k) {
         int li = int(gridUint(cl.x + k, int(uLightGridInfo.y)));
+        if (indoorLamp(li) != indoor)
+            continue;
         vec3 L;
         float d2;
         vec3 radiance = lightAt(li, P, L, d2);
@@ -1215,6 +1223,10 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         sum += (diffuseColor / PI * (1.0 - F) * NdotL + spec * NdotLs) * radiance;
     }
     return sum;
+}
+vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+{
+    return localLightsOf(P, N, V, diffuseColor, f0, a, NdotV, false);
 }
 
 // An eyeball's colour at e (across, up; in eyeball radii, seen from the
@@ -1665,6 +1677,14 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    // A window with a real room behind it (interiors/: room code + 8): close up
+    // the glass steps aside and you see the room itself; further off the
+    // shader's room stands in for it.
+    float windowSeed = vRawColor.r;
+    if (vMaterial == MAT_WINDOW && windowSeed >= 8.0) {
+        if (length(uCameraPos - P) < 105.0) discard;
+        windowSeed -= 8.0;
+    }
     if (vFade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         ivec2 q = ivec2(gl_FragCoord.xy) & 3;
@@ -1817,7 +1837,7 @@ void main()
         emissive += vec3(1.0, 0.8, 0.6) * w * (1.0 - detail) * uNightLights * 0.1; // far away: the average glow
     } else if (vMaterial == MAT_WINDOW) {
         float lit;
-        vec3 room = fakeRoom(P, V, N, vUV, vRawColor.r, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
+        vec3 room = fakeRoom(P, V, N, vUV, windowSeed, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
         albedo = vec3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;
@@ -2272,6 +2292,10 @@ void main()
             roughness = mix(roughness, 0.25, tar);
         }
     } else if (vMaterial == MAT_RAIN) {
+        // The box of drops goes with the camera: none of it falls inside a lit room (a tower's
+        // floor, a place), however near the glass.
+        if (any(greaterThan(indoorLight(P), vec3(0.0))))
+            discard;
         albedo = vUV.y > 5.0 ? vec3(0.9, 0.92, 0.95) : vec3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = vUV.y > 5.0 ? 0.9 : 0.2;
         textured = false;
@@ -2935,10 +2959,11 @@ void main()
     vec3 color;
     vec3 ambientPart = vec3(0.0);
     // Interior surfaces take the room's own light where the game has given the room one (a
-    // dim museum, a bright food hall), else the standard warm ceiling light.
+    // dim museum, a bright food hall, warm in homes, cooler in offices), else the standard
+    // warm ceiling light, dimmed in a blackout (seen from the dark street: not a glare).
     vec3 volumeLight = indoorLight(P);
     vec3 roomLight = vMaterial == MAT_INTERIOR ? (any(greaterThan(volumeLight, vec3(0.0))) ? volumeLight * 1.05
-                                                  : vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid))
+                                                  : vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) * mix(1.0, 0.2, uNightLights))
                                                : volumeLight;
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
@@ -2951,15 +2976,25 @@ void main()
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
-        // The room's own lamps (spots, light panels, lightboxes: Renderer::localLights) pool on
-        // the floor and walls over that even light.
-        color += localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
+        // The room's own lamps: pools of light under each fitting, falling off to the corners.
+        color += localLightsOf(P, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
         if (vMaterial == MAT_INTERIOR) {
-            float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+            float v = 0.9 + 0.15 * valueNoise(vUV * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
             ambientPart *= v;
         }
         mirror = 0.0;
+#ifndef PROBE
+        // Polished stone indoors (a lobby's honed floor, a granite top): the room in it, from the
+        // scene probe (taken at the camera, so near the eye it is the room itself), strongest at
+        // a grazing angle. Rougher surfaces keep only the lamps' highlights.
+        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && uProbeOn != 0) {
+            float Fp = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
+            float w = clamp((0.08 + 0.9 * Fp) * (1.0 - roughness / 0.2) * uReflect, 0.0, 0.75);
+            color = mix(color, probeLookup(reflect(-V, N), 1.0), w);
+            ambientPart *= 1.0 - w;
+        }
+#endif
     } else {
         shadow = sunShadow() * contact * cloudShadow(P);
         float NdotLraw = dot(N, L);

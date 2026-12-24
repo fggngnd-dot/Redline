@@ -11,6 +11,9 @@
 #include "../game/src/Cars.h"
 #include "../game/src/vehicles/softbody/CrashSystem.h"
 #include "../game/src/vehicles/softbody/DamageView.h"
+#include <tuple>
+#include <set>
+#include <map>
 
 #include <redline/Mesh.h>
 
@@ -19,6 +22,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -131,8 +135,17 @@ float cabinDistortion(const CarCrash& c)
 {
     const CarStructure& st = c.structure();
     float worst = 0.0f;
-    for (uint16_t i : st.core)
-        worst = std::max(worst, glm::length(c.view().pos[i] - st.lattice.nodes[i].rest));
+    uint16_t at = 0;
+    for (uint16_t i : st.core) {
+        const float d = glm::length(c.view().pos[i] - st.lattice.nodes[i].rest);
+        if (d > worst)
+            worst = d, at = i;
+    }
+    if (std::getenv("REDLINE_CORE_DEBUG")) {
+        const glm::vec3 r = st.lattice.nodes[at].rest, p = c.view().pos[at];
+        std::printf("    (worst core node %u: rest %.2f %.2f %.2f, now %.2f %.2f %.2f; nose z %.2f, %zu core nodes)\n", unsigned(at),
+                    double(r.x), double(r.y), double(r.z), double(p.x), double(p.y), double(p.z), double(st.zNose), st.core.size());
+    }
     return worst;
 }
 
@@ -159,7 +172,13 @@ int partsIn(const CarCrash& c, PartState s)
 // Meshes without a graphics card: each one remembers how many triangles it was made with.
 class CountingGpu final : public redline::GpuMesh {
 public:
-    CountingGpu(size_t t, bool fx) : triangles(t), effect(fx) {}
+    CountingGpu(size_t t, bool fx) : triangles(t), effect(fx)
+    {
+        s_live += t;
+        s_peak = std::max(s_peak, s_live);
+    }
+    ~CountingGpu() override { s_live -= triangles; }
+    static inline size_t s_live = 0, s_peak = 0; // triangles held on the "graphics card" now, and at most
     void updateVertices(const redline::Vertex*, size_t) override {}
     size_t triangles;
     bool effect; // made before any car crashed: the damage view's engine block, steam, smoke and puddle
@@ -195,7 +214,7 @@ int main()
     const auto& cat = carCatalogue();
     for (size_t m = 0; m < cat.size(); ++m) {
         const std::string name = cat[m].make + " " + cat[m].model;
-        if (cat[m].placeholder || (only && name.find(only) == std::string::npos))
+        if (cat[m].slug == "reserved" || (only && name.find(only) == std::string::npos))
             continue; // (a placeholder holds a number for a model not in yet: NewSetCars.h addSmallVehicles)
         Site site;
         Car* car = wallCrash(site, int(m), 56.0f);
@@ -219,7 +238,8 @@ int main()
         std::printf("%-26s %9.1f %9.1f %8.2f %8d %6d %6d %9.2f %8d\n", name.c_str(), double(crush * 100.0f),
                     double(cabin * 100.0f), double(c.engineHealth), wheelsOn, partsIn(c, PartState::Loose),
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
-        const bool heavy = heavyLivery(cat[m].livery);
+        // (A box truck, a mover or a loader is a truck whatever its paint: vvslov's heavy trucks are heavyPack.)
+        const bool heavy = heavyLivery(cat[m].livery) || cat[m].heavyPack;
         if (cat[m].powersport) {
             // A quad, the trike or the side-by-side: a bumper, a rack and a tube frame up front, no cabin round the rider
             // (who is thrown off: Simulation's crash ejection). The frame bends back a hand's width or more.
@@ -236,7 +256,9 @@ int main()
         std::printf("    %-22s cabin intrusion %.0f cm, radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f\n", "",
                     double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
                     c.axleBroken[1] ? "R" : "-", double(c.steering));
-        check(c.engineHealth < 0.95f, name + ": the engine is hurt", c.engineHealth);
+        // (A cab-over truck, or a sweeper with its engine behind the cab, can fold its bumper and the front of the
+        // cab back 20 cm and leave the engine untouched under it.)
+        check(c.engineHealth < 0.95f || (heavy && crush < 0.2f), name + ": the engine is hurt (or a stiff truck front barely folded)", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
 
@@ -695,6 +717,8 @@ int main()
                 const std::string name = cat[m].make + " " + cat[m].model;
                 if (only && name.find(only) == std::string::npos)
                     continue;
+                if (cat[m].slug == "reserved")
+                    continue; // a number held for a set still to land: nothing to crash
                 Car* car = wallCrash(site, int(m), 56.0f);
                 site.cars->finishCrashes();
                 if (!car->crash) {
@@ -726,7 +750,159 @@ int main()
             }
             check(kept == tried, "every crashed model keeps its own body (" + std::to_string(tried) + " crashed)" + wrong, kept);
         }
+        // Each separate bit of a car's mesh (trim, a hinge, a handle, a mirror, a badge) goes with one piece:
+        // nothing hangs half off a panel that came off. (vvslov 12-24: "things stay attached to the cars
+        // irregularly like a trim piece going over a door or a hinge".)
+        {
+            Site site(game);
+            size_t checked = 0, splitBits = 0, made = 0, moved = 0, cutTris = 0;
+            double cutMs = 0.0;
+            std::string worst;
+            for (size_t m = 0; m < cat.size(); ++m) {
+                const CarStructure& st = site.cars->crashes().structure(int(m));
+                const redline::MeshData& body = game[m].body;
+                if (st.parts.empty() || body.indices.empty())
+                    continue;
+                ++checked;
+                PieceStats stats;
+                const auto t0 = std::chrono::steady_clock::now();
+                const std::vector<int> piece = pieceOfTriangles(st, game[m].shape, body, false, &stats);
+                cutMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                cutTris += piece.size();
+                made += stats.bitsMadeWhole;
+                moved += stats.trianglesMoved;
+                // The bits, found again here: corners shared by position (to the half millimetre).
+                std::map<std::tuple<int, int, int>, int> corner;
+                std::vector<int> up;
+                auto find = [&](int i) { while (up[size_t(i)] != i) i = up[size_t(i)] = up[size_t(up[size_t(i)])]; return i; };
+                std::vector<int> at(body.vertices.size());
+                for (size_t v = 0; v < body.vertices.size(); ++v) {
+                    const glm::vec3 q = glm::round(body.vertices[v].position * 2000.0f);
+                    auto [it, fresh] = corner.try_emplace({int(q.x), int(q.y), int(q.z)}, int(up.size()));
+                    if (fresh)
+                        up.push_back(int(up.size()));
+                    at[v] = it->second;
+                }
+                for (size_t i = 0; i + 2 < body.indices.size(); i += 3)
+                    for (int k = 1; k < 3; ++k) {
+                        const int a = find(at[body.indices[i]]), b = find(at[body.indices[i + size_t(k)]]);
+                        up[size_t(std::max(a, b))] = std::min(a, b);
+                    }
+                std::map<int, std::pair<glm::vec3, glm::vec3>> box;
+                std::map<int, std::set<int>> pieces;
+                for (size_t t = 0; t < piece.size(); ++t) {
+                    const int r = find(at[body.indices[t * 3]]);
+                    auto& b = box.try_emplace(r, glm::vec3(1e9f), glm::vec3(-1e9f)).first->second;
+                    for (int k = 0; k < 3; ++k) {
+                        const glm::vec3 p = body.vertices[body.indices[t * 3 + size_t(k)]].position;
+                        b.first = glm::min(b.first, p);
+                        b.second = glm::max(b.second, p);
+                    }
+                    pieces[r].insert(piece[t]);
+                }
+                size_t here = 0;
+                for (const auto& [r, set] : pieces)
+                    if (set.size() > 1 && glm::length(box[r].second - box[r].first) < 0.6f)
+                        ++here;
+                splitBits += here;
+                if (here)
+                    worst += "\n    " + cat[m].make + " " + cat[m].model + ": " + std::to_string(here) + " small bits split";
+            }
+            std::printf("    %zu bits of trim, hinges and fittings now go whole with one piece (%zu triangles moved); cutting %zu triangles took %.0f ms\n",
+                        made, moved, cutTris, cutMs);
+            check(checked > 0 && splitBits == 0,
+                  "no small bit of a car (trim, hinge, handle, mirror) is split between a panel and the body (" + std::to_string(checked) + " models)" + worst,
+                  double(splitBits));
+        }
         carpacks::detach(&game);
+        redline::setMeshUploader(nullptr);
+    }
+
+    // A pile of the new heavy trucks blown up at once. (vvslov 12-24: blowing up about eight of the new
+    // supercars closed the game.) Ten of them side by side go up together, every panel and piece flies,
+    // and the damage view cuts and draws every wreck; then the same again, to see nothing piles up.
+    std::printf("\nA pile of heavy trucks blown up at once:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        std::vector<CarModelData> game;
+        for (const CarDesign& d : cat)
+            game.push_back(buildCarModel(d, true));
+        carpacks::attach(&game);
+        std::vector<int> heavy;
+        for (size_t m = 0; m < cat.size() && heavy.size() < 10; ++m)
+            if (cat[m].heavyPack && !cat[m].hidden && !game[m].body.indices.empty() && cat[m].length < 14.0f)
+                heavy.push_back(int(m));
+        check(heavy.size() >= 8, "eight or more heavy trucks to blow up", double(heavy.size()));
+        {
+            Site site(game);
+            DamageView view(game, site.cars->crashes());
+            uploader.effects = false;
+            size_t afterFirst = 0;
+            float worstMs = 0.0f;
+            bool drewAll = true;
+            for (int round = 0; round < 2; ++round) {
+                std::vector<Car*> pile;
+                for (size_t i = 0; i < heavy.size(); ++i)
+                    pile.push_back(site.cars->spawn(heavy[i], uint32_t(i), {-200.0f + float(i % 5) * 4.5f, 0.3f, 120.0f + float(i / 5) * 16.0f}, 0.0f));
+                site.steps(pile.front(), 30);
+                const glm::vec3 middle{-191.0f, 1.0f, 128.0f};
+                for (Car* c : pile)
+                    site.cars->crashes().blast(*c, c->current.position + glm::vec3(0.0f, 0.4f, 0.0f), 9.0f, 16.0f, true);
+                for (Car* c : pile)
+                    site.cars->crashes().blast(*c, middle, 18.0f, 10.0f, false);
+                for (int i = 0; i < 120; ++i) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    site.step(pile.front());
+                    if (i % 4 == 0) {
+                        std::vector<redline::MeshInstance> out;
+                        for (Car* c : pile)
+                            view.drawBody(*c, c->current.position, c->current.rotation, glm::vec4(0.5f, 0.5f, 0.5f, 0.0f), true, middle + glm::vec3(0, 6, 30), 1.0f, out);
+                        view.endFrame();
+                        drewAll = drewAll && !out.empty();
+                    }
+                    worstMs = std::max(worstMs, float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
+                }
+                site.cars->finishCrashes();
+                int wrecked = 0;
+                for (Car* c : pile)
+                    wrecked += c->crash && partsIn(*c->crash, PartState::Gone) >= 2 ? 1 : 0;
+                std::printf("  round %d: %d of %zu blown apart, %zu pieces on the ground, %.1f M triangles held (peak %.1f M), worst step %.0f ms\n",
+                            round + 1, wrecked, pile.size(), site.cars->crashes().debris().size(), double(CountingGpu::s_live) / 1e6,
+                            double(CountingGpu::s_peak) / 1e6, double(worstMs));
+                if (round == 0) {
+                    check(wrecked >= int(pile.size()) - 1, "every truck in the pile blows apart", wrecked);
+                    check(drewAll, "every wreck is drawn while it burns", drewAll);
+                }
+                site.cars->clear();
+                view.endFrame();
+                if (round == 0)
+                    afterFirst = CountingGpu::s_live;
+            }
+            check(CountingGpu::s_live <= afterFirst + afterFirst / 4, "a second pile holds no more than the first (M triangles)",
+                  double(CountingGpu::s_live) / 1e6);
+            check(worstMs < 4000.0f, "no step stalls (worst ms)", worstMs);
+        }
+        carpacks::detach(&game);
+        redline::setMeshUploader(nullptr);
+    }
+
+    // A mesh pointer kept past its mesh's life is never drawn: the renderer asks meshAlive() first.
+    // (vvslov 12-23, twice: torn-off supercar wheels were drawn with the wheel mesh freed when the car's
+    // pack was read in or let go; the shadow pass read freed memory, then the GPU hung on it.)
+    std::printf("\nMeshes drawn after they were freed:\n");
+    {
+        CountingUploader uploader;
+        redline::setMeshUploader(&uploader);
+        const CarModelData model = buildCarModel(cat[0], true);
+        auto first = std::make_unique<redline::Mesh>(model.wheel);
+        const redline::Mesh* kept = first.get(); // what a list made at start-up holds
+        check(redline::meshAlive(kept), "a mesh is alive while it exists", 1.0);
+        first = std::make_unique<redline::Mesh>(model.wheel); // the model's meshes made again (a pack read in)
+        check(!redline::meshAlive(kept) || kept == first.get(), "the old one counts as gone once it is destroyed", 1.0);
+        check(redline::meshAlive(first.get()), "and its replacement is alive", 1.0);
+        check(!redline::meshAlive(nullptr), "no mesh is never alive", 1.0);
+        first.reset();
         redline::setMeshUploader(nullptr);
     }
 

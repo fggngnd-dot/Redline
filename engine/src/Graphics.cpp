@@ -52,21 +52,32 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     m_draws.clear();
     m_ranges.clear();
     m_draws.reserve(meshes.size() + instances.size());
+    // A pointer to a mesh destroyed since it was put in the list (vvslov 12-23: a torn-off supercar
+    // wheel drawn with the wheel mesh freed when its pack was read in) reads freed memory and can
+    // hang the GPU: those draws are dropped here, and counted (meshesDrawnAfterFree).
+    auto alive = [](const Mesh* m) {
+        if (!m)
+            return false;
+        if (meshAlive(m))
+            return true;
+        noteMeshDrawnAfterFree();
+        return false;
+    };
     for (const Mesh* m : meshes)
-        if (m && m->gpu())
+        if (alive(m) && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
     const size_t firstInstance = m_draws.size();
     for (const MeshInstance& i : instances)
-        if (i.mesh && i.mesh->gpu())
+        if (alive(i.mesh) && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
                                i.mesh->skinned() ? i.bones : -1, i.fade});
     matchMotion(firstInstance);
     size_t at = firstInstance;
     for (const MeshInstance& i : instances) {
-        if (!i.mesh || !i.mesh->gpu())
+        if (!i.mesh || !meshAlive(i.mesh) || !i.mesh->gpu())
             continue;
         DrawEntry& original = m_draws[at++];
-        if (!i.shadowMesh || !i.shadowMesh->gpu())
+        if (!alive(i.shadowMesh) || !i.shadowMesh->gpu())
             continue;
         original.hasProxy = true;
         original.proxyEverywhere = i.shadowMeshEverywhere;
@@ -78,7 +89,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
         m_draws.push_back(proxy);
     }
     for (const Mesh* m : coarseMeshes)
-        if (m && m->gpu())
+        if (alive(m) && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f), -1, 0.0f, true});
     m_coarseHidden.clear();
     m_coarseHidden.insert(coarseReplaced.begin(), coarseReplaced.end());
@@ -215,6 +226,8 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
             if (m_clusterPass->main) {
                 m_stats.clusterTrianglesCulled += cc.trianglesCulled;
                 m_stats.triangles -= std::min(m_stats.triangles, cc.trianglesCulled);
+            } else if (m_clusterPass->probe) {
+                m_stats.probeTriangles -= std::min(m_stats.probeTriangles, cc.trianglesCulled);
             } else {
                 m_stats.clusterShadowTrianglesCulled += cc.trianglesCulled;
             }
@@ -366,6 +379,10 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     // One probe pixel at distance d is about d * 2 / kProbeSize metres across.
     const float pixel = 2.0f / float(kProbeSize);
     static const bool dbg = std::getenv("REDLINE_PROBE_LOG") != nullptr;
+    static const float minPixels = [] {
+        const char* v = std::getenv("REDLINE_PROBE_MIN_PIXELS");
+        return v ? float(std::atof(v)) : 8.0f; // 8 probe pixels (was 4): same reflections, PSNR 59 dB at noon by Sentinel Tower
+    }();
     size_t tris[5] = {}, count[5] = {};
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
@@ -377,8 +394,8 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
         const float extent = std::max({size.x, size.y, size.z});
         const glm::vec3 nearest = glm::clamp(center, d.bounds.min, d.bounds.max);
         const float dist = glm::length(nearest - center);
-        if (!d.coarseOnly && extent < dist * pixel * 4.0f)
-            continue; // props, trees and cars under ~4 pixels
+        if (!d.coarseOnly && extent < dist * pixel * minPixels)
+            continue; // props, trees and cars under a few probe pixels
         if (extent < 9.0f && dist < 4.0f)
             continue; // the player's car, the player, things brushing the camera
         if (!frustum.intersects(d.bounds))

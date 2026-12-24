@@ -900,7 +900,14 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     for (int f : probeFaces) {
         m_picked.clear();
         pickProbeDraws(f, camera.position, m_picked);
+        // Clusters: only the pieces of a mesh inside this face's 90-degree view (as Direct3D 12).
+        static const bool probeClusterCulling = std::getenv("REDLINE_NO_PROBE_CLUSTERS") == nullptr;
+        ClusterPass probeClusters;
+        probeClusters.view.frustum = Frustum(probeProjection() * glm::translate(probeView(f), -camera.position));
+        probeClusters.probe = true;
+        m_clusterPass = probeClusterCulling ? &probeClusters : nullptr;
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        m_clusterPass = nullptr;
         probeEnds.push_back(m_batches.size());
     }
     if (!m_instanceVbo)

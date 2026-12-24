@@ -21,6 +21,7 @@ jobs:
     # checks + crash reports, and the D3D12 frames in two halves. One runner did it
     # all until 12-21, when the frames alone (~28 scenes at ~4 min on WARP) took
     # ~2 h and the job ran into its cap; split, each part takes about 75 min.
+    # 12-24: each frames scene names its part (see "This runner's part" below).
     name: Windows (MSVC, Direct3D 12 WARP, ${{ matrix.part }})
     runs-on: windows-latest
     strategy:
@@ -90,12 +91,13 @@ jobs:
           # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
           # "moved on" window when it shared the runner on PR 213; alone it passes.
           # DestructionChecks too: its "without a stall" step is held under 30 ms and
-          # measured 28 ms on main beside the other checks.)
+          # measured 28 ms on main beside the other checks. BoatChecks too: its moored-boats
+          # "never a slow step" is held under 1.5 ms and hit 2.1 ms beside the others on PR 310.)
           $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
                      "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
                      "RedlineCityServicesChecks", "RedlineDestructionChecks", "RedlineStreamRequestChecks", "RedlineTitleMontageChecks",
-                     "RedlineFightChecks")
-          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
+                     "RedlineFightChecks", "RedlineBoatChecks")
+          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks",
                          "RedlineServicesChecks", "RedlineAmbientChecks", "RedlinePursuitChecks")
           $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
           $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
@@ -137,49 +139,48 @@ jobs:
           # WARP draws on the CPU, so each frame takes many seconds: a few
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
-            @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
-            @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
-            @{ name = "on-foot-noon-async"; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
-            @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
-            @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
-            @{ name = "neon-wall-night-wet"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
-            @{ name = "neon-wall-local-exposure-map"; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
-            @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
-            @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
-            @{ name = "dlss-path-emulated"; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
-            @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
-            @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
-            @{ name = "on-foot-noon-pbr-range"; args = "--textures 512 --pbr-range --render-scale 0.67" }, # U6: PBR range check debug view (red/yellow/blue/magenta = implausible base colours)
-            @{ name = "walk-up-demolished"; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
-            @{ name = "walk-up-on-fire"; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
-            @{ name = "cutscene-out"; args = "--textures 512 --mission out" }, # a cinematic shot: crane wide on Teo outside the jail, 2.39 bars, grain
-            @{ name = "gas-station-fire"; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" }, # forecourt, canopy, pool fire on the concrete, black smoke
-            @{ name = "kaskaw-point"; args = "--textures 512 --player-at 5800 1250 45 --camera 5750 90 1300 45 -6" }, # the nuclear plant: cooling towers steaming
-            @{ name = "unit-0-meltdown"; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
-            @{ name = "car-bomb-corner"; args = "--textures 512 --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20" }, # D8: 20 kg charge at a corner, fireball, the block's windows blown out
-            @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
-            @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
-            @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
-            @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
-            @{ name = "hud-popups-landing"; args = "--textures 512 --drive 0 --waypoint 1300 -800 --popup-demo 6" }, # HUD H1: vehicle card, satnav turn, location pills, toasts, and the hard-landing frame (fringe + flash in the tonemap)
-            @{ name = "hud-pause-backdrop"; args = "--textures 512 --menu pause" }, # HUD H2: pause menu over the live world, blurred by the tonemap backdrop
-            @{ name = "hud-death"; args = "--textures 512 --die-at 1" }, # HUD H2: the death screen's low side camera as the colour drains (FLATLINED lands later)
-            @{ name = "hud-weapon-grid"; args = "--textures 512 --grid-at 3 6" }, # HUD H3: the weapon grid over the blurred world, pointing at the long guns with the stat card out
-            @{ name = "teo-gear-wheel"; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
-            @{ name = "teo-binoculars"; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
-            @{ name = "el-span-down"; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
-            @{ name = "street-crater"; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
-            @{ name = "facade-blast"; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
-            @{ name = "tower-fire"; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
-            @{ name = "skyscraper-collapse"; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
+            @{ name = "on-foot-noon"; part = 1;  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
+            @{ name = "on-foot-noon-cpu-clusters"; part = 1; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
+            @{ name = "on-foot-noon-async"; part = 1; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
+            @{ name = "thunderstorm-country"; part = 1; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
+            @{ name = "night-wet"; part = 2;     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
+            @{ name = "neon-wall-night-wet"; part = 1; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
+            @{ name = "neon-wall-local-exposure-map"; part = 2; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
+            @{ name = "winter-snowfall-city"; part = 2; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
+            @{ name = "dev-menu"; part = 2;      args = "--textures 512 --menu dev" },
+            @{ name = "dlss-path-emulated"; part = 1; args = "--textures 512 --dlss balanced --dof 6 8 --frame-gen 3 --reflex 2"; dlss = $true }, # Frame Generation asked for but not on WARP (must fall back quietly); the renderer's DLSS path (render size, motion vectors, post at window size) with a plain stretch: WARP has no DLSS
+            @{ name = "noon-sm5-fxc"; part = 2;  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
+            @{ name = "noon-ray-traced-ao"; part = 2; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
+            @{ name = "on-foot-noon-pbr-range"; part = 1; args = "--textures 512 --pbr-range --render-scale 0.67" }, # U6: PBR range check debug view (red/yellow/blue/magenta = implausible base colours)
+            @{ name = "walk-up-demolished"; part = 2; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
+            @{ name = "walk-up-on-fire"; part = 1; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
+            @{ name = "cutscene-out"; part = 2; args = "--textures 512 --mission out" }, # a cinematic shot: crane wide on Teo outside the jail, 2.39 bars, grain
+            @{ name = "gas-station-fire"; part = 1; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" }, # forecourt, canopy, pool fire on the concrete, black smoke
+            @{ name = "kaskaw-point"; part = 2; args = "--textures 512 --player-at 5800 1250 45 --camera 5750 90 1300 45 -6" }, # the nuclear plant: cooling towers steaming
+            @{ name = "unit-0-meltdown"; part = 1; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
+            @{ name = "car-bomb-corner"; part = 2; args = "--textures 512 --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20" }, # D8: 20 kg charge at a corner, fireball, the block's windows blown out
+            @{ name = "walk-up-rebuild"; part = 1; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
+            @{ name = "teo-phone-texts"; part = 2; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
+            @{ name = "teo-phone-photo"; part = 2; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
+            @{ name = "cooling-tower-collapse"; part = 2; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
+            @{ name = "hud-popups-landing"; part = 1; args = "--textures 512 --drive 0 --waypoint 1300 -800 --popup-demo 6" }, # HUD H1: vehicle card, satnav turn, location pills, toasts, and the hard-landing frame (fringe + flash in the tonemap)
+            @{ name = "hud-pause-backdrop"; part = 2; args = "--textures 512 --menu pause" }, # HUD H2: pause menu over the live world, blurred by the tonemap backdrop
+            @{ name = "hud-death"; part = 1; args = "--textures 512 --die-at 1" }, # HUD H2: the death screen's low side camera as the colour drains (FLATLINED lands later)
+            @{ name = "hud-weapon-grid"; part = 2; args = "--textures 512 --grid-at 3 6" }, # HUD H3: the weapon grid over the blurred world, pointing at the long guns with the stat card out
+            @{ name = "teo-gear-wheel"; part = 2; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
+            @{ name = "teo-binoculars"; part = 2; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
+            @{ name = "el-span-down"; part = 1; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
+            @{ name = "street-crater"; part = 2; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
+            @{ name = "facade-blast"; part = 1; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
+            @{ name = "tower-fire"; part = 2; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
+            @{ name = "skyscraper-collapse"; part = 1; args = "--textures 512 --player-at 700 -150 0 --camera 560 120 -50 39 -28 --skyscraper 2 whole --hero-skip 5" } # S1+S2: a 35-storey tower's floors crushing down through it (D3D12 cut cells + open faces)
           )
-          # This runner's half: the on-foot-noon scenes stay together in frames-1 (they're
-          # compared with each other and benchmarked below); the rest alternate.
-          $half = if ($env:FRAMES_PART -eq "frames-2") { 1 } else { 0 }
-          $i = 0
-          $runs = @($runs | Where-Object {
-            if ($_.name -like "on-foot-noon*") { $half -eq 0 } else { ($i++ % 2) -eq $half }
-          })
+          # This runner's part: each scene names its part, balanced by how long it took on
+          # WARP (12-24: frames-1 had ~130 min of scenes and hit the 150-min job cap, frames-2
+          # ~55). The on-foot-noon scenes stay together in part 1 (they're compared with each
+          # other and benchmarked below). A new scene without a part goes to part 2.
+          $partNo = if ($env:FRAMES_PART -eq "frames-2") { 2 } else { 1 }
+          $runs = @($runs | Where-Object { $(if ($_.part) { $_.part } else { 2 }) -eq $partNo })
           Write-Host "$($env:FRAMES_PART): $($runs.Count) scenes: $(($runs | ForEach-Object { $_.name }) -join ', ')"
           $failed = @()
           Push-Location $bin
@@ -196,12 +197,16 @@ jobs:
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
-            if (-not $p.WaitForExit(1500000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
+            # 40 min a scene (thunderstorm-country took 20-25+ min on a busy WARP runner, past the old 25)
+            if (-not $p.WaitForExit(2400000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
             Get-Content "$shots\$($r.name).log", "$shots\$($r.name).err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
             Write-Host "::endgroup::"
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
               $failed += $r.name
               Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
+              # A graphics-card crash: show its DRED report (last commands the GPU ran, the page it faulted on).
+              Get-ChildItem "crashes\gpu-crash-*.txt" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+                Select-Object -Last 1 | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_.FullName | Select-Object -First 200 }
             }
           }
           Pop-Location

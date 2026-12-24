@@ -135,7 +135,7 @@ std::vector<std::pair<std::string, MeshData>> readOneOffPack(const std::string& 
         return out;
     char magic[8];
     uint32_t count = 0;
-    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 160) {
+    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK3", 8) != 0 || !readPod(f, count) || count > 512) { // (a ladder truck with all its lockers: 216)
         redline::log::warn("Car pack " + path + " is not an RLCARPK3 pack");
         return out;
     }
@@ -311,7 +311,47 @@ void posePieces(const CarModelData& data, const OneOffPose& pose, std::vector<gl
         glm::mat3 turn(1.0f);
         glm::vec3 shift(0.0f);
         const float deg = pieceAngle(data, q, pose);
-        if (q.driver == PieceDriver::Window) {
+        if (q.driver == PieceDriver::Aim && q.which >= 0 && size_t(q.which) < n) {
+            // A ram's barrel or rod: from its own pin (carried by its parent) to its partner's pin (carried by the
+            // partner's parent), turned the least way from how that line ran at rest. (Not the partner itself:
+            // the two aim at each other.)
+            const PiecePart& o = data.parts[size_t(q.which)];
+            glm::mat3 otherTurn(1.0f);
+            glm::vec3 otherShift(0.0f);
+            if (o.parent >= 0 && size_t(o.parent) < n && size_t(o.parent) != i && size_t(o.parent) != size_t(q.which)) {
+                place(size_t(o.parent));
+                otherTurn = partTurn[size_t(o.parent)];
+                otherShift = partShift[size_t(o.parent)];
+            }
+            const glm::vec3 self = parentTurn * q.pivot + parentShift, other = otherTurn * o.pivot + otherShift;
+            const glm::vec3 now = glm::transpose(parentTurn) * (other - self), rest = o.pivot - q.pivot;
+            if (glm::length(now) > 1e-4f && glm::length(rest) > 1e-4f)
+            {
+                const glm::vec3 a = glm::normalize(rest), b = glm::normalize(now);
+                const float d = glm::dot(a, b);
+                if (d > -0.9999f)
+                    turn = glm::mat3_cast(glm::normalize(glm::quat(1.0f + d, glm::cross(a, b))));
+            }
+        } else if (q.driver == PieceDriver::Level) {
+            // The car's up, seen from its parent's frame, flattened across its axis: turned back to it.
+            const glm::vec3 ax = glm::normalize(q.axis);
+            glm::vec3 up = glm::transpose(parentTurn) * glm::vec3(0.0f, 1.0f, 0.0f);
+            up -= ax * glm::dot(up, ax);
+            glm::vec3 rest = glm::vec3(0.0f, 1.0f, 0.0f) - ax * ax.y;
+            if (glm::length(up) > 1e-4f && glm::length(rest) > 1e-4f) {
+                up = glm::normalize(up);
+                rest = glm::normalize(rest);
+                const float a = std::atan2(glm::dot(glm::cross(rest, up), ax), glm::dot(rest, up));
+                turn = glm::mat3_cast(glm::angleAxis(a, ax));
+            }
+        } else if (!q.track.empty()) {
+            // Along its track: the rows are equal steps of its control (with its table, if it has one).
+            const float f = std::clamp(slideShare(data, q, pose), 0.0f, 1.0f) * float(q.track.size() - 1);
+            const size_t a = std::min(size_t(f), q.track.size() - 1), b = std::min(a + 1, q.track.size() - 1);
+            const glm::vec4 row = glm::mix(q.track[a], q.track[b], f - float(a));
+            shift = glm::vec3(row);
+            turn = glm::mat3_cast(glm::angleAxis(glm::radians(row.w), glm::vec3(1.0f, 0.0f, 0.0f)));
+        } else if (q.driver == PieceDriver::Window) {
             shift = q.axis * (q.slide * std::clamp(pose.windows[size_t(q.which & 3)], 0.0f, 1.0f));
         } else if (q.driver == PieceDriver::Axle) {
             // A beam axle: up with its wheels' mean, tipped by their difference.

@@ -27,7 +27,9 @@ few in-game days), or a **fixed** month. A game day is 48 real minutes. The sun 
 Town's real latitude (`weather/SunPath.h`), so November evenings are dark by five.
 
 - **Winter**: snow that falls, lies on the ground and on parked cars, gets packed into tyre ruts and
-  plowed into kerb banks; tracks in the snow; road grip from slush and ice; harbours, the river and the
+  plowed into kerb banks; tracks in the snow (never indoors or under a roof: `Simulation::coveredAt`
+  asks the towers' and places' rooms, `indoorsAt`, then casts a ray up; rain and snow drops are not
+  drawn inside a lit room either); road grip from slush and ice; harbours, the river and the
   lake's edges freezing over cell by cell; visible breath and steaming exhausts; Teo feeling the cold
   through a real heat balance of the body.
 - **Spring**: the river's ice breaking up and jamming at its mouth, mud season in the country,

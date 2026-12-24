@@ -254,6 +254,46 @@ int main()
     // Their own scenes send one.
     city.scheduledRuns = false;
 
+    std::printf("A firefighter walks round a parked car:\n");
+    {
+        // A car parked across the way to where she's sent: she goes round it by a corner, never through it.
+        const glm::vec3 me = sim.player().feet();
+        const glm::vec3 at = me + glm::vec3(8.0f, 0.5f, 0.0f);
+        Car* parked = sim.cars().spawn(0, 0x808080u, at, 0.0f);
+        run(sim, 1.0f);
+        Pedestrian* m = sim.pedestrians().spawnResponder(w, Pedestrian::Role::Firefighter, 0, me + glm::vec3(4.0f, 0.0f, 0.0f), 0.0f, 0);
+        check(parked && m, "a parked car and someone to walk round it", parked && m);
+        if (parked && m) {
+            const uint32_t id = m->id;
+            const glm::vec2 goal{me.x + 12.0f, me.z};
+            const float hw = 0.5f * carCatalogue()[0].width - 0.1f, hl = 0.5f * carCatalogue()[0].length - 0.1f;
+            float inside = 0.0f;
+            bool there = false;
+            const float took = run(sim, 30.0f, [&] {
+                Pedestrian* q = sim.pedestrians().find(id);
+                if (!q)
+                    return true;
+                q->orders.hasGoal = true;
+                q->orders.goal = goal;
+                q->orders.speed = 1.6f;
+                q->orders.arriveWithin = 0.5f;
+                const glm::vec3 c = parked->current.position;
+                const float dx = std::abs(q->position.x - c.x), dz = std::abs(q->position.z - c.z);
+                if (dx < hw && dz < hl)
+                    inside = std::max(inside, std::min(hw - dx, hl - dz));
+                there = glm::length(glm::vec2(q->position.x, q->position.z) - goal) < 0.8f;
+                return there;
+            });
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                std::printf("    (she ended %.1f m from it at %.1f %.1f; the car at %.1f %.1f, %.1f m from where it was parked)\n",
+                            double(glm::length(glm::vec2(q->position.x, q->position.z) - goal)), double(q->position.x), double(q->position.z),
+                            double(parked->current.position.x), double(parked->current.position.z), double(glm::length(parked->current.position - at)));
+            check(there, "she gets there", took);
+            check(inside == 0.0f, "never inside the car's body (m)", inside);
+            sim.pedestrians().remove(id);
+        }
+    }
+
     std::printf("A garbage truck works a block:\n");
     {
         int bx = 0, bz = 0;
@@ -424,6 +464,15 @@ int main()
             const bool sent = city.sendTowTruck(w, sim.traffic(), sim.pedestrians(), *mine, true);
             check(sent, "a tow truck came for it", sent);
             const float took = run(sim, 300.0f, [] { return heardEvent(CityEvent::Kind::Towed); });
+            if (!heardEvent(CityEvent::Kind::Towed))
+                for (const auto& cp : city.crews())
+                    if (const Crew& c = *cp; c.kind == CrewKind::Tow) {
+                        const TrafficAgent* a = sim.traffic().findAgent(c.agent);
+                        std::printf("    (tow truck: phase %d for %.0f s, loaded %d, hook %.1f, at %.1f %.1f, %.1f km/h, dest %.0f %.0f, arrived %d)\n",
+                                    int(c.phase), double(c.phaseTime), int(c.loaded), double(c.hook), a ? double(a->position.x) : 0.0,
+                                    a ? double(a->position.z) : 0.0, a ? double(a->speed * 3.6f) : 0.0, a ? double(a->orders.destination.x) : 0.0,
+                                    a ? double(a->orders.destination.y) : 0.0, a ? int(a->arrived) : -1);
+                    }
             check(heardEvent(CityEvent::Kind::Towed), "you heard where it was towed", took);
             check(city.impounded().size() == 1, "it's in the impound", double(city.impounded().size()));
             if (!city.impounded().empty()) {
@@ -455,6 +504,10 @@ int main()
 
     std::printf("Potholes and a Dept. of Transportation crew:\n");
     {
+        // The crew's own scene: no street fights starting round them (on the runners a fight
+        // nearby scattered the crew, or kept a worker from ever getting back to the job).
+        sim.fightEnabled = false;
+        sim.revengeEnabled = false;
         // Where they are and when they get fixed.
         const glm::vec3 me = sim.player().feet();
         int holes = 0, inLane = 0, sized = 0, timely = 0;
@@ -524,6 +577,15 @@ int main()
             }
             return city.potholesFilled() > filled && (!c || c->phase == Crew::Phase::Leaving);
         });
+        if (const Crew* c = crewOf(city, CrewKind::Pothole); c && c->phase != Crew::Phase::Leaving) {
+            // (Still at it when the time ran out: where each of them had got to.)
+            std::printf("    still working after %.0f s: patch %.2f, %d cones out\n", double(took), double(c->patch), c->conesOut);
+            for (size_t i = 0; i < c->people.size() && i < c->jobs.size(); ++i)
+                if (const Pedestrian* p = sim.pedestrians().find(c->people[i]))
+                    std::printf("      worker %zu: stage %d (%.0f s), state %d, scare %.0f s, hidden %d, %.1f m from the hole\n", i, c->jobs[i].stage,
+                                double(c->jobs[i].time), int(p->state), double(p->sinceScare), int(p->hidden),
+                                double(glm::length(glm::vec2(p->position.x, p->position.z) - holeAt)));
+        }
         check(maxCones >= 5, "cones went out round the work", maxCones);
         check(zones > 0, "the lane was closed to traffic while they worked", zones);
         check(flagging, "one worker flagged traffic past", flagging);
@@ -542,6 +604,8 @@ int main()
         check(!stillOpen, "a patch where the hole was", stillOpen);
         const Crew* after = crewOf(city, CrewKind::Pothole);
         check(!after || after->conesOut == 0, "the cones were picked up again", after ? after->conesOut : 0);
+        sim.fightEnabled = true;
+        sim.revengeEnabled = true;
     }
 
     std::printf("Driving into a pothole:\n");
@@ -1329,6 +1393,62 @@ int main()
         check(leaving, "the arm folded, on its way", took);
     }
 
+    std::printf("A city bus works its stops:\n");
+    freshScene(sim);
+    {
+        // Mid-morning, on the transit buses' hours.
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(10.5f - hour + 24.0f, 24.0f), false);
+        run(sim, 1.5f);
+        check(city.transitHours(), "transit hours", float(std::fmod(sim.body().clock(), 24.0)));
+        const int stops = city.transitStopsMade();
+        const bool sent = crewOf(city, CrewKind::Transit) != nullptr ||
+                          city.sendTransitBus(w, sim.traffic(), glm::vec2(sim.player().feet().x, sim.player().feet().z));
+        bool haveBus = false; // (a clone without vvslov's bus pack has none, and the city sends none)
+        for (const CarDesign& d : carCatalogue())
+            haveBus |= d.transitBus;
+        check(sent || !haveBus, "a bus on its route", sent);
+        bool newBus = false, kneeled = false, doorsOpen = false, leaving = false, pushed = false;
+        glm::vec3 pushedAt{0.0f};
+        size_t pushedStop = 0;
+        float rolled = 0.0f;
+        uint32_t crewId = 0;
+        const float took = run(sim, 900.0f, [&] {
+            const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Transit);
+            if (!c)
+                return crewId != 0;
+            crewId = c->id;
+            const TrafficAgent* bus = sim.traffic().findAgent(c->agent);
+            if (!bus)
+                return false;
+            newBus |= bus->model >= 0 && carCatalogue()[size_t(bus->model)].transitBus;
+            // At its first stop, someone backs into it: knocked rolling backwards, the held bus stands on what
+            // stops it (rolling back, its brake pedal would be reverse) and stays at the stop.
+            if (c->phase == Crew::Phase::Working && bus->car && bus->car->vehicle && !pushed) {
+                pushed = true;
+                pushedAt = bus->car->current.position;
+                const glm::vec3 back{-std::sin(bus->yaw) * 2.5f, 0.0f, -std::cos(bus->yaw) * 2.5f};
+                sim.physics().bodies().SetLinearVelocity(bus->car->vehicle->body(), JPH::Vec3(back.x, back.y, back.z));
+            }
+            if (pushed && c->phase == Crew::Phase::Working && bus->car && c->busAt == pushedStop)
+                rolled = std::max(rolled, glm::length(bus->car->current.position - pushedAt));
+            if (!pushed)
+                pushedStop = c->busAt;
+            kneeled |= c->kneel > 0.95f;
+            doorsOpen |= c->kneel > 0.95f && c->doors > 0.95f;
+            leaving |= c->phase == Crew::Phase::Leaving;
+            return leaving;
+        });
+        if (sent) {
+            check(newBus, "the Metroline 40 transit bus", newBus);
+            check(kneeled && doorsOpen, "stopped: kneeled, doors open", kneeled && doorsOpen);
+            check(city.transitStopsMade() > stops, "stops made", city.transitStopsMade() - stops);
+            check(leaving, "doors shut, up and away", took);
+            // (A bus far from the player is driven without a physics body and can't be pushed: nothing to check.)
+            check(!pushed || rolled < 3.0f, "knocked backwards at a stop, it stays put (m)", rolled);
+        }
+    }
+
     std::printf("A landscaping crew does a yard:\n");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
@@ -1397,6 +1517,10 @@ int main()
     std::printf("A fall cleanup: raking, blowing and bagging leaves (autumn S11):\n");
     freshScene(sim);
     {
+        // The crew's own scene: no street fights starting round them (on the runners a fight
+        // nearby scattered the crew, or kept a worker from ever getting back to the job).
+        sim.fightEnabled = false;
+        sim.revengeEnabled = false;
         weather::WeatherSystem& wx = sim.weather();
         const float dayWas = wx.dayOfYear();
         wx.setDayOfYear(306.0f); // early November
@@ -1453,6 +1577,8 @@ int main()
         check(city.leafBags().empty(), "the bags picked up in a couple of days", double(city.leafBags().size()));
         wx.setDayOfYear(dayWas);
         wx.settleLeaves(0.0f);
+        sim.fightEnabled = true;
+        sim.revengeEnabled = true;
     }
 
     std::printf("Snow Command plows and salts a street:\n");
@@ -1478,15 +1604,44 @@ int main()
         const Crew* crew = crewOf(city, CrewKind::SnowPlow);
         const uint32_t crewId = crew ? crew->id : 0;
         const Face face = crew ? crew->face : Face{};
-        float bladeDown = 0.0f, spread = 0.0f, speed = 0.0f;
+        float bladeDown = 0.0f, spread = 0.0f, speed = 0.0f, traceAt = 0.0f, simTime = 0.0f;
+        std::string trace; // what held it back, printed if it never got up to plowing speed
         const float took = run(sim, 300.0f, [&] {
+            simTime += 1.0f / 60.0f;
             const Crew* c = crewById(city, crewId);
             if (c && c->phase == Crew::Phase::Working) {
                 bladeDown = std::max(bladeDown, c->blade);
                 spread = std::max(spread, c->spread);
-                if (c->phaseTime > 6.0f)
-                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                if (const TrafficAgent* a = sim.traffic().findAgent(c->agent)) {
+                    if (c->phaseTime > 6.0f)
                         speed = std::max(speed, a->speed);
+                    if (simTime >= traceAt) {
+                        traceAt = simTime + 2.0f;
+                        const glm::vec2 p{a->position.x, a->position.z}, f{std::sin(a->yaw), std::cos(a->yaw)};
+                        char line[320];
+                        std::snprintf(line, sizeof line, "    %.0f s working %.1f s: %.2f m/s, cap %.1f, squeeze %.1f, %s, blocked %.1f s",
+                                      double(simTime), double(c->phaseTime), double(a->speed), double(a->orders.speedCap),
+                                      double(a->squeeze), a->car ? "physics" : "ghost", double(a->blockedTime));
+                        trace += line;
+                        float nearest = 1e9f;
+                        int nearestModel = -1;
+                        for (const auto& o : sim.traffic().agents()) {
+                            const glm::vec2 r = glm::vec2(o->position.x, o->position.z) - p;
+                            if (o.get() != a && glm::dot(r, f) > 0.0f && glm::dot(r, f) < nearest &&
+                                std::abs(r.x * f.y - r.y * f.x) < 2.5f) {
+                                nearest = glm::dot(r, f);
+                                nearestModel = o->model;
+                            }
+                        }
+                        if (nearestModel >= 0)
+                            std::snprintf(line, sizeof line, "; car ahead %.1f m (%s)", double(nearest),
+                                          carCatalogue()[size_t(nearestModel)].model.c_str());
+                        else
+                            std::snprintf(line, sizeof line, "; nothing ahead");
+                        trace += line;
+                        trace += "\n";
+                    }
+                }
             }
             // Done with its first face (a second truck may finish one of its own first).
             const FaceWinter* fw = city.faceWinter(face);
@@ -1497,6 +1652,8 @@ int main()
         check(bladeDown > 0.9f, "the blade came down on the snow", bladeDown);
         check(spread > 0.9f, "the spinner threw salt", spread);
         check(speed > 4.0f && speed < 9.5f, "it worked the lane at plowing speed (10-20 mph)", speed);
+        if (!(speed > 4.0f && speed < 9.5f))
+            std::printf("%s", trace.c_str());
         int plowed = 0, salt = 0;
         for (const weather::TrackMark& m : sim.snowTracks().marks()) {
             plowed += m.kind == weather::TrackKind::Plowed;

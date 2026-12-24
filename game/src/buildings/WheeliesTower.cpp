@@ -111,6 +111,18 @@ struct ShaftPlace {
 constexpr float kShaft = 3.4f;     // shaft, wall to wall
 constexpr float kShaftWall = 0.15f;
 constexpr float kCorridor = 1.8f;  // half width of the lift lobby between the two rows
+// The Franklin lobby's speed gates (franklinLobby): their line and length.
+constexpr float kGateX = 18.0f, kGateLen = 1.6f;
+std::vector<float> gateCabinets() // cabinets at +-0.75 (the wide lane between), then every 1.1 m
+{
+    std::vector<float> zs;
+    for (int k = 4; k >= 0; --k)
+        zs.push_back(-0.75f - 1.1f * float(k));
+    for (int k = 0; k <= 4; ++k)
+        zs.push_back(0.75f + 1.1f * float(k));
+    return zs;
+}
+
 
 const ShaftPlace kShafts[6] = {
     {0, 0, -6.8f, -3.5f, 1.0f}, // Skydeck express A
@@ -243,19 +255,49 @@ TowerLayout makeLayout(const World& world)
         sp.centre = F.centre + glm::vec2(s.x, s.z + s.side * 0.13f);
         L.shafts.push_back(sp);
     }
-    // Rooms (lit).
-    for (const FloorPlan& p : plans())
-        for (const glm::ivec2& t : p.tubes) {
+    // Rooms (lit): each floor's tubes in as few boxes as cover them (runs along a row, rows
+    // with the same run joined). One box per tube was 9 to a floor, and the renderer takes only
+    // the nearest few: walking about, rooms dropped out and came back, and the columns and
+    // floors at their edges flicked between room light and the sun's.
+    for (const FloorPlan& p : plans()) {
+        std::vector<glm::ivec3> runs; // (r0, q0, q1), then r1 in a second list
+        std::vector<int> rowEnd;
+        for (int r = 0; r < 3; ++r) {
+            std::vector<int> qs;
+            for (const glm::ivec2& t : p.tubes)
+                if (t.x == r)
+                    qs.push_back(t.y);
+            std::sort(qs.begin(), qs.end());
+            for (size_t i = 0; i < qs.size();) {
+                size_t j = i;
+                while (j + 1 < qs.size() && qs[j + 1] == qs[j] + 1)
+                    ++j;
+                bool joined = false;
+                for (size_t k = 0; k < runs.size(); ++k)
+                    if (rowEnd[k] == r - 1 && runs[k].y == qs[i] && runs[k].z == qs[j]) {
+                        rowEnd[k] = r;
+                        joined = true;
+                        break;
+                    }
+                if (!joined) {
+                    runs.push_back({r, qs[i], qs[j]});
+                    rowEnd.push_back(r);
+                }
+                i = j + 1;
+            }
+        }
+        for (size_t k = 0; k < runs.size(); ++k) {
             TowerRoom room;
-            const glm::vec2 lo = tubeMin(t.x, t.y);
+            const glm::vec2 lo = tubeMin(runs[k].x, runs[k].y), hi = tubeMin(rowEnd[k], runs[k].z) + glm::vec2(kTube);
             room.box.include(F.local(lo.x, slabY(p.floor), lo.y));
-            room.box.include(F.local(lo.x + kTube, slabY(p.floor) + p.ceil, lo.y + kTube));
+            room.box.include(F.local(hi.x, slabY(p.floor) + p.ceil, hi.y));
             room.daylit = p.windows;
             room.name = towerFloorName(p.floor);
             if (p.floor == 103)
                 room.light = {0.34f, 0.34f, 0.37f}; // dim: its windows, spots, screens and cove light light it
             L.rooms.push_back(room);
         }
+    }
     // The Ledge.
     for (float zc : kLedgeZ) {
         LedgeBox b;
@@ -301,8 +343,8 @@ TowerLayout makeLayout(const World& world)
     for (float x : {-8.0f, 18.0f})
         for (float z : {-28.0f, 28.0f})
             addFitting(L, FurnitureId::PlantCalathea, x, 0.0f, z, 0.0f);
-    addFitting(L, FurnitureId::PlantFern, 26.0f, 0.0f, -6.0f, 0.0f);
-    addFitting(L, FurnitureId::PlantFern, 26.0f, 0.0f, 6.0f, 0.0f);
+    addFitting(L, FurnitureId::PlantFern, 30.5f, 0.0f, -8.5f, 0.0f); // either side of the Franklin doors
+    addFitting(L, FurnitureId::PlantFern, 30.5f, 0.0f, 8.5f, 0.0f);
     // Sky lobbies: benches.
     for (int fl : {33, 66}) {
         addFitting(L, FurnitureId::Sofa, -8.5f, slabY(fl), 8.8f, kPi);
@@ -360,6 +402,13 @@ TowerLayout makeLayout(const World& world)
             addFitting(L, FurnitureId::BarStool, 7.75f, y, 4.2f + float(i) * 0.9f, h);
     }
 
+    // Glass you can't walk through: the Franklin lobby's balustrades either side of the gates.
+    for (float sgn : {-1.0f, 1.0f}) {
+        Bounds g;
+        g.include(F.local(kGateX - 0.05f, 0.0f, sgn * 5.25f));
+        g.include(F.local(kGateX + 0.05f, 1.1f, sgn * (kTube * 0.5f)));
+        L.glassSolids.push_back(g);
+    }
     // Glass you can't walk through: window bands, the lobby's walls, the Ledge.
     for (int r = 0; r < 3; ++r)
         for (int q = 0; q < 3; ++q)
@@ -707,14 +756,13 @@ void coreAt(const Ctx& c, const std::vector<BankSpec>& banks, int floor, float y
     // The Skydeck floors (103 and the museum's lift lobby, LL2) are dark, as the 2021 refit: no
     // stone on the core there.
     const bool dark = floor == 103 || floor == kFloorLL2;
-    const glm::vec3 panel = dark ? glm::vec3(0.06f, 0.06f, 0.07f) : glm::vec3(0.72f, 0.7f, 0.66f);
-    const Surfaces& sf = surfaces();
+    const glm::vec3 panel = dark ? glm::vec3(0.06f, 0.06f, 0.07f) : glm::vec3(0.84f, 0.82f, 0.78f);
     for (const ShaftPlace& s : kShafts) {
         const int st = shaftAt(banks, s, floor);
         if (st == 0)
             continue;
         const float h = kShaft * 0.5f, t = kShaftWall;
-        c.mb.texture = dark ? -1 : sf.marble;
+        c.mb.texture = dark ? -1 : surfaces().travertine; // the 1973 vein-cut travertine
         // Back and side walls.
         const float back = s.z - s.side * h;
         wallX(c, s.side > 0 ? back : back - t, s.x - h, s.x + h, y, y + ceil, t, {}, 0.0f, panel, Material::Interior);
@@ -740,8 +788,39 @@ void coreAt(const Ctx& c, const std::vector<BankSpec>& banks, int floor, float y
                  glm::vec3(0.9f, 0.85f, 0.6f), Material::Emissive);
             boxL(c, {s.x - 0.35f, y + 2.62f, std::min(fz, fz + s.side * 0.03f)}, {s.x + 0.35f, y + 2.84f, std::max(fz, fz + s.side * 0.03f)},
                  glm::vec3(0.9f, 0.35f, 0.1f), Material::Emissive);
+            // The hall lantern beside the head of the frame: a slim bronze case, its up and down
+            // lenses (the up one green, the down one amber), as the tower's own lift lobbies.
+            const float lx = s.x - 1.15f, fz2 = fz + s.side * 0.04f;
+            boxL(c, {lx - 0.09f, y + 2.0f, std::min(fz, fz2)}, {lx + 0.09f, y + 2.55f, std::max(fz, fz2)}, glm::vec3(0.32f, 0.24f, 0.14f), Material::Metal);
+            const float lz0 = std::min(fz2, fz2 + s.side * 0.005f), lz1 = std::max(fz2, fz2 + s.side * 0.005f);
+            boxL(c, {lx - 0.05f, y + 2.31f, lz0}, {lx + 0.05f, y + 2.47f, lz1}, glm::vec3(0.3f, 0.75f, 0.4f) * 0.8f, Material::Emissive);
+            boxL(c, {lx - 0.05f, y + 2.08f, lz0}, {lx + 0.05f, y + 2.24f, lz1}, glm::vec3(0.9f, 0.55f, 0.15f) * 0.5f, Material::Emissive);
+            // On the lobby floors, the floors this car serves on a dark plate over the lantern.
+            if (!dark && floor <= 2) {
+                boxL(c, {lx - 0.16f, y + 2.62f, std::min(fz, fz2)}, {lx + 0.16f, y + 2.84f, std::max(fz, fz2)}, glm::vec3(0.05f), Material::Interior);
+                boxL(c, {lx - 0.12f, y + 2.68f, lz0}, {lx + 0.12f, y + 2.78f, lz1}, glm::vec3(0.92f, 0.9f, 0.84f), Material::Emissive);
+            }
         }
     }
+}
+
+// A column on a tube line inside a floor: black steel upstairs; in the street lobby cased in the
+// same pale stone as the core's walls, on a dark steel base.
+void lobbyColumn(const Ctx& c, int floor, float x, float z, float y, float ceil)
+{
+    if (floor != 1) {
+        boxL(c, {x - 0.45f, y, z - 0.45f}, {x + 0.45f, y + ceil, z + 0.45f}, glm::vec3(0.07f), Material::Plain);
+        return;
+    }
+    boxL(c, {x - 0.43f, y, z - 0.43f}, {x + 0.43f, y + 0.1f, z + 0.43f}, glm::vec3(0.05f, 0.05f, 0.055f), Material::Interior); // a dark steel base
+    boxL(c, {x - 0.42f, y + 0.1f, z - 0.42f}, {x + 0.42f, y + ceil, z + 0.42f}, glm::vec3(0.35f, 0.33f, 0.3f), Material::Interior);
+    const glm::vec3 trav{0.86f, 0.84f, 0.8f};
+    const float r = 0.42f;
+    const uint32_t seed = uint32_t(std::abs(x * 13.0f + z * 7.0f)) + 50u;
+    stonePanels(c, {x - r, z + r}, {x + r, z + r}, y + 0.1f, y + ceil, {0, 0, 1}, trav, surfaces().travertine, 0.84f, 2.4f, seed);
+    stonePanels(c, {x + r, z - r}, {x - r, z - r}, y + 0.1f, y + ceil, {0, 0, -1}, trav, surfaces().travertine, 0.84f, 2.4f, seed + 1u);
+    stonePanels(c, {x + r, z + r}, {x + r, z - r}, y + 0.1f, y + ceil, {1, 0, 0}, trav, surfaces().travertine, 0.84f, 2.4f, seed + 2u);
+    stonePanels(c, {x - r, z - r}, {x - r, z + r}, y + 0.1f, y + ceil, {-1, 0, 0}, trav, surfaces().travertine, 0.84f, 2.4f, seed + 3u);
 }
 
 void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& p)
@@ -778,6 +857,32 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
                             verts[k].color = fin.color * mottle(lp.x, lp.z);
                         }
                     }
+        } else if (p.floor == 1) {
+            // The lobby floor: polished marble in 4 ft squares on the tube's own grid, each slab
+            // cut from its own part of the block and a shade off its neighbours, fine dark joints
+            // between (the setting bed showing). Polished, so the room shows in it.
+            c.mb.texture = -1;
+            const float tile = 1.2192f, joint = 0.004f;
+            for (const Rect& cell : cells) {
+                floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y, glm::vec3(0.22f, 0.21f, 0.2f), Material::Interior);
+                const float gx0 = lo.x + std::floor((cell.x0 - lo.x) / tile) * tile, gz0 = lo.y + std::floor((cell.z0 - lo.y) / tile) * tile;
+                for (float x = gx0; x < cell.x1 - 1e-3f; x += tile)
+                    for (float z = gz0; z < cell.z1 - 1e-3f; z += tile) {
+                        const float xa = std::max(x + joint, cell.x0), za = std::max(z + joint, cell.z0);
+                        const float xb = std::min(x + tile - joint, cell.x1), zb = std::min(z + tile - joint, cell.z1);
+                        if (xb <= xa || zb <= za)
+                            continue;
+                        const float n = std::sin(x * 12.9898f + z * 78.233f) * 43758.5453f;
+                        const float v = n - std::floor(n); // 0..1 per slab
+                        const float n2 = std::sin(x * 39.3f + z * 11.7f) * 24634.6345f;
+                        const glm::vec3 col = glm::vec3(0.6f, 0.58f, 0.54f) * (0.93f + 0.1f * v);
+                        c.mb.texture = sf.marbleWhite;
+                        c.mb.textureOffset = {v * 7.0f, (n2 - std::floor(n2)) * 7.0f};
+                        floorQuad(c, xa, za, xb, zb, y + 0.0015f, col, Material::Interior);
+                        c.mb.texture = -1;
+                        c.mb.textureOffset = {0.0f, 0.0f};
+                    }
+            }
         } else
             for (const Rect& cell : cells)
                 floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y, fin.color, Material::Interior);
@@ -817,7 +922,7 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             const float x = lo.x + kTube;
             for (int i = 1; i < 5; ++i) {
                 const float z = lo.y + float(i) * kTube / 5.0f;
-                boxL(c, {x - 0.45f, y, z - 0.45f}, {x + 0.45f, y + p.ceil, z + 0.45f}, glm::vec3(0.07f), Material::Plain);
+                lobbyColumn(c, p.floor, x, z, y, p.ceil);
             }
         }
         for (int side : {0, 1}) {
@@ -827,7 +932,7 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             const float z = lo.y + kTube;
             for (int i = 1; i < 5; ++i) {
                 const float x = lo.x + float(i) * kTube / 5.0f;
-                boxL(c, {x - 0.45f, y, z - 0.45f}, {x + 0.45f, y + p.ceil, z + 0.45f}, glm::vec3(0.07f), Material::Plain);
+                lobbyColumn(c, p.floor, x, z, y, p.ceil);
             }
         }
     }
@@ -849,6 +954,187 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             }
 }
 
+// The Franklin Street lobby, in the east tube: the tenants' everyday way in (the Wacker lobby in
+// the west tube is the grand one). Doors in the middle bay, a stone-clad security desk, a line of
+// speed gates with glass balustrades either side, and past them the core's east face in the same
+// 1973 travertine as the Wacker side, the directory and the banks' floor signs over the way into
+// the lift lobby. (The real Franklin entrance is about 6 ft below the plaza, up a few steps; ours
+// stays level with the street.) The glass parts are in franklinGlass().
+void franklinLobby(const Ctx& c)
+{
+    const Surfaces& sf = surfaces();
+    const glm::vec3 trav{0.86f, 0.84f, 0.8f}, granite{1.0f}, dark{0.05f, 0.052f, 0.06f};
+    const glm::vec3 steel{0.56f, 0.57f, 0.6f}; // brushed stainless, lit as paint (metal ignores the room's lamps)
+    const float east = kHalfBase, mid = kTube * 0.5f, ceil = 7.3f;
+    // The way in: a dark entrance mat in a steel frame, stone piers framing the doors, a steel
+    // header with the air curtain's grille over them.
+    floorQuad(c, east - 2.6f, -2.2f, east - 0.15f, 2.2f, 0.006f, glm::vec3(0.07f, 0.07f, 0.075f), Material::Interior);
+    for (float z : {-2.2f, 2.16f})
+        boxL(c, {east - 2.62f, 0.0f, z}, {east - 0.15f, 0.012f, z + 0.04f}, steel, Material::Interior);
+    for (float sgn : {-1.0f, 1.0f}) {
+        const float zi = sgn * 2.05f, zo = sgn * 2.55f;
+        boxL(c, {east - 2.8f, 0.0f, std::min(zi, zo)}, {east - 0.12f, 3.6f, std::max(zi, zo)}, trav * 0.5f, Material::Interior);
+        stonePanels(c, {east - 0.12f, zi}, {east - 2.8f, zi}, 0.0f, 3.6f, {0.0f, 0.0f, -sgn}, trav, sf.travertine, 1.34f, 1.8f, sgn > 0 ? 11u : 12u);
+        stonePanels(c, {east - 2.8f, std::min(zi, zo)}, {east - 2.8f, std::max(zi, zo)}, 0.0f, 3.6f, {-1.0f, 0.0f, 0.0f}, trav, sf.travertine, 0.5f, 1.8f, 13u);
+    }
+    boxL(c, {east - 2.8f, 3.25f, -2.05f}, {east - 0.12f, 3.6f, 2.05f}, dark, Material::Interior, false);
+    for (float z = -1.9f; z < 1.9f; z += 0.08f)
+        boxL(c, {east - 1.0f, 3.24f, z}, {east - 0.4f, 3.25f, z + 0.03f}, glm::vec3(0.02f), Material::Interior, false);
+    // The security desk, south of the axis, facing the doors: book-matched travertine on its front
+    // and ends over a dark recessed plinth with a strip of light, a black granite top with a
+    // raised ledge for visitors, the guards' lower work top, screens, a phone, a sign-in tablet.
+    {
+        const float x0 = 24.4f, x1 = 25.3f, z0 = 3.4f, z1 = 8.2f, top = 1.08f;
+        boxL(c, {x0 + 0.05f, 0.0f, z0 + 0.05f}, {x1 - 0.06f, 0.1f, z1 - 0.05f}, dark, Material::Interior); // the plinth, set back
+        boxL(c, {x1 - 0.12f, 0.1f, z0}, {x1, top, z1}, trav * 0.5f, Material::Interior);
+        boxL(c, {x0, 0.1f, z1 - 0.12f}, {x1, top, z1}, trav * 0.5f, Material::Interior);
+        boxL(c, {x0, 0.1f, z0}, {x1, top, z0 + 0.12f}, trav * 0.5f, Material::Interior);
+        stonePanels(c, {x1, z0}, {x1, z1}, 0.1f, top, {1, 0, 0}, trav, sf.travertine, 0.8f, 1.0f, 21u);
+        stonePanels(c, {x1, z1}, {x0, z1}, 0.1f, top, {0, 0, 1}, trav, sf.travertine, 0.9f, 1.0f, 22u);
+        stonePanels(c, {x0, z0}, {x1, z0}, 0.1f, top, {0, 0, -1}, trav, sf.travertine, 0.9f, 1.0f, 23u);
+        boxL(c, {x1 + 0.004f, 0.08f, z0 + 0.1f}, {x1 + 0.01f, 0.1f, z1 - 0.1f}, glm::vec3(1.0f, 0.88f, 0.7f) * 1.2f, Material::Emissive); // the toe light
+        c.mb.texture = sf.graniteBlack;
+        boxL(c, {x1 - 0.32f, top, z0 - 0.04f}, {x1 + 0.08f, top + 0.05f, z1 + 0.04f}, granite, Material::Interior, false); // the ledge
+        boxL(c, {x0, 0.72f, z0 + 0.12f}, {x1 - 0.12f, 0.76f, z1 - 0.12f}, granite, Material::Interior);                      // the work top
+        c.mb.texture = -1;
+        for (int k = 0; k < 3; ++k) { // screens on slim stands, toward the guards
+            const float z = z0 + 0.9f + float(k) * 1.4f;
+            boxL(c, {x0 + 0.42f, 0.76f, z - 0.1f}, {x0 + 0.5f, 0.775f, z + 0.1f}, dark, Material::Interior);
+            boxL(c, {x0 + 0.45f, 0.775f, z - 0.02f}, {x0 + 0.47f, 0.86f, z + 0.02f}, dark, Material::Interior);
+            boxL(c, {x0 + 0.4f, 0.84f, z - 0.29f}, {x0 + 0.44f, 1.2f, z + 0.29f}, glm::vec3(0.02f), Material::Interior);
+            boxL(c, {x0 + 0.395f, 0.855f, z - 0.27f}, {x0 + 0.4f, 1.185f, z + 0.27f}, glm::vec3(0.22f, 0.34f, 0.45f) * (0.8f + 0.2f * float(k)),
+                 Material::Emissive);
+        }
+        boxL(c, {x0 + 0.1f, 0.76f, z1 - 0.7f}, {x0 + 0.3f, 0.82f, z1 - 0.45f}, glm::vec3(0.03f), Material::Interior);              // the phone
+        boxL(c, {x1 - 0.22f, top + 0.05f, z0 + 0.8f}, {x1 - 0.08f, top + 0.065f, z0 + 1.05f}, glm::vec3(0.02f), Material::Interior); // sign-in tablet
+        boxL(c, {x1 - 0.2f, top + 0.065f, z0 + 0.82f}, {x1 - 0.1f, top + 0.066f, z0 + 1.03f}, glm::vec3(0.5f, 0.6f, 0.7f), Material::Emissive);
+        addLamp(c, {x1 + 0.6f, ceil - 0.5f, (z0 + z1) * 0.5f}, glm::vec3(1.0f, 0.9f, 0.76f) * 4.0f, 5.0f, {0.0f, -1.0f, 0.0f}, 60.0f, {0.0f, 0.0f, 1.8f});
+    }
+    // The speed gates: ten cabinets with rounded ends and nine lanes between, the middle one wide
+    // for wheelchairs and carts; brushed steel, a black glass top with the card reader glowing,
+    // the lane lamps in the ends (green arrow in, red cross out). Their glass wings stand open
+    // above the cabinets (in franklinGlass). Glass balustrades on to the walls either side.
+    {
+        const float gx = kGateX, len = kGateLen, w = 0.1f;
+        const std::vector<float> zs = gateCabinets();
+        for (float z : zs) {
+            boxL(c, {gx - len * 0.5f + w, 0.0f, z - w}, {gx + len * 0.5f - w, 1.0f, z + w}, steel, Material::Interior);
+            for (float e : {-1.0f, 1.0f}) // the rounded ends
+                c.mb.cylinder(c.P(gx + e * (len * 0.5f - w), 0.0f, z), w, 1.0f, steel, Material::Interior, 14, false, true);
+            boxL(c, {gx - len * 0.5f + w, 0.0f, z - w - 0.002f}, {gx + len * 0.5f - w, 0.06f, z + w + 0.002f}, dark, Material::Interior); // kick
+            for (float sd : {-1.0f, 1.0f}) // the seam where the side panels meet the frame
+                boxL(c, {gx - len * 0.5f + w, 0.62f, std::min(z + sd * w, z + sd * (w + 0.002f))}, {gx + len * 0.5f - w, 0.63f, std::max(z + sd * w, z + sd * (w + 0.002f))},
+                     glm::vec3(0.2f), Material::Interior);
+            c.mb.texture = sf.graniteBlack;
+            boxL(c, {gx - len * 0.5f + w, 1.0f, z - w + 0.01f}, {gx + len * 0.5f - w, 1.012f, z + w - 0.01f}, glm::vec3(0.5f), Material::Interior, false);
+            c.mb.texture = -1;
+            boxL(c, {gx + len * 0.5f - 0.34f, 1.012f, z - 0.06f}, {gx + len * 0.5f - 0.18f, 1.015f, z + 0.06f}, glm::vec3(0.2f, 0.75f, 0.4f), Material::Emissive);
+            boxL(c, {gx - len * 0.5f + 0.18f, 1.012f, z - 0.06f}, {gx - len * 0.5f + 0.34f, 1.015f, z + 0.06f}, glm::vec3(0.2f, 0.75f, 0.4f) * 0.6f, Material::Emissive);
+            for (float e : {-1.0f, 1.0f}) { // the lane lamps
+                const float ex = gx + e * (len * 0.5f + 0.001f);
+                boxL(c, {std::min(ex, ex + e * 0.004f), 0.78f, z - 0.025f}, {std::max(ex, ex + e * 0.004f), 0.83f, z + 0.025f},
+                     e > 0 ? glm::vec3(0.2f, 0.9f, 0.4f) : glm::vec3(0.9f, 0.15f, 0.1f) * 0.7f, Material::Emissive);
+            }
+        }
+        for (float sgn : {-1.0f, 1.0f}) { // the balustrades' steel shoe and handrail (the glass in franklinGlass)
+            const float za = sgn * (std::abs(zs.front()) + 0.1f), zb = sgn * (mid - 0.2f);
+            const float lo = std::min(za, zb), hi = std::max(za, zb);
+            boxL(c, {gx - 0.04f, 0.0f, lo}, {gx + 0.04f, 0.08f, hi}, steel, Material::Interior);
+            boxL(c, {gx - 0.025f, 1.04f, lo}, {gx + 0.025f, 1.09f, hi}, steel, Material::Interior);
+        }
+    }
+    // The core's east face: book-matched travertine either side of the way into the lift lobby and
+    // over it, the directory (a lit board of tenants' lines in a bronze frame) on the south side,
+    // the tower's name in cut letters on the north, and over the opening the banks' floor signs.
+    {
+        const float x = 5.12f, t = 0.18f, h = ceil, gap = kCorridor + 0.2f, edge = 5.4f, fx = x + t;
+        boxL(c, {x, 0.0f, -edge}, {fx, h, -gap}, trav * 0.5f, Material::Interior);
+        boxL(c, {x, 0.0f, gap}, {fx, h, edge}, trav * 0.5f, Material::Interior);
+        boxL(c, {x, 3.4f, -gap}, {fx, h, gap}, trav * 0.5f, Material::Interior, false);
+        stonePanels(c, {fx, -edge}, {fx, -gap}, 0.0f, h, {1, 0, 0}, trav, sf.travertine, 1.22f, 2.43f, 31u);
+        stonePanels(c, {fx, gap}, {fx, edge}, 0.0f, h, {1, 0, 0}, trav, sf.travertine, 1.22f, 2.43f, 32u);
+        stonePanels(c, {fx, -gap}, {fx, gap}, 3.4f, h, {1, 0, 0}, trav, sf.travertine, 1.0f, 1.95f, 33u);
+        for (float sgn : {-1.0f, 1.0f}) // the opening's returns, in stone too
+            stonePanels(c, {fx, sgn * gap}, {x, sgn * gap}, 0.0f, 3.4f, {0.0f, 0.0f, -sgn}, trav, sf.travertine, 0.18f, 1.7f, 34u);
+        const float bz0 = 2.6f, bz1 = 4.6f;
+        boxL(c, {fx, 0.9f, bz0}, {fx + 0.05f, 2.5f, bz1}, glm::vec3(0.4f, 0.29f, 0.16f), Material::Interior); // bronze frame
+        boxL(c, {fx + 0.05f, 0.98f, bz0 + 0.08f}, {fx + 0.055f, 2.42f, bz1 - 0.08f}, glm::vec3(0.7f, 0.73f, 0.78f), Material::Emissive);
+        for (int line = 0; line < 18; ++line) {
+            const float y = 2.3f - float(line) * 0.072f, w = 0.6f + 0.5f * std::abs(std::sin(float(line) * 2.3f));
+            for (int col = 0; col < 2; ++col) {
+                const float z = bz0 + 0.18f + float(col) * 0.9f;
+                boxL(c, {fx + 0.055f, y, z}, {fx + 0.058f, y + 0.026f, z + w * 0.7f}, glm::vec3(0.12f, 0.13f, 0.15f), Material::Interior);
+            }
+        }
+        boxL(c, {fx + 0.055f, 2.35f, bz0 + 0.18f}, {fx + 0.058f, 2.39f, bz1 - 0.18f}, glm::vec3(0.1f), Material::Interior); // its heading
+        signAt(c, "SENTINEL TOWER", {fx + 0.01f, 2.9f, -3.6f}, {1, 0, 0}, 0.32f, 3.0f);
+        boxL(c, {fx, 2.9f, -gap + 0.1f}, {fx + 0.05f, 3.3f, gap - 0.1f}, dark, Material::Interior, false);
+        for (int k = 0; k < 4; ++k) {
+            const float z = -gap + 0.4f + float(k) * 0.95f;
+            boxL(c, {fx + 0.05f, 3.03f, z}, {fx + 0.054f, 3.17f, z + 0.5f}, glm::vec3(0.95f, 0.92f, 0.85f), Material::Emissive);
+        }
+        // Wall washers in a slot in the ceiling before the stone: the travertine glows top to
+        // bottom, as lobby stone is lit.
+        boxL(c, {fx + 0.3f, ceil - 0.03f, -edge}, {fx + 0.45f, ceil - 0.01f, edge}, glm::vec3(1.0f, 0.92f, 0.8f) * 1.3f, Material::Emissive, false);
+        for (float z : {-4.0f, 4.0f})
+            addLamp(c, {fx + 0.5f, ceil - 0.3f, z}, glm::vec3(1.0f, 0.9f, 0.75f) * 3.5f, 8.0f, glm::normalize(glm::vec3(-0.35f, -1.0f, 0.0f)), 70.0f, {0.0f, 0.0f, 1.0f});
+    }
+    // Benches of honed stone along the north and south walls, between the gates and the desk, on
+    // dark plinths so they seem to float.
+    for (float s : {-1.0f, 1.0f}) {
+        const float za = s * (mid - 0.25f), zb = s * (mid - 0.85f), lo = std::min(za, zb), hi = std::max(za, zb);
+        boxL(c, {20.3f, 0.0f, lo + 0.08f}, {23.3f, 0.32f, hi - 0.08f}, dark, Material::Interior);
+        c.mb.texture = sf.travertine;
+        boxL(c, {20.0f, 0.32f, lo}, {23.6f, 0.46f, hi}, trav, Material::Interior);
+        c.mb.texture = -1;
+    }
+    // The ceiling: plaster in large panels with fine reveals, lines of slot lights running east-
+    // west between the column lines, round downlights with trim rings, a lit panel over the gates.
+    for (float z = -mid + 2.29f; z < mid; z += 4.57f) // the slot lights
+        boxL(c, {kTube * 0.5f + 1.0f, ceil - 0.025f, z - 0.04f}, {east - 1.2f, ceil - 0.005f, z + 0.04f}, glm::vec3(1.0f, 0.96f, 0.88f) * 1.1f,
+             Material::Emissive, false);
+    for (float x = kTube * 0.5f + 1.524f; x < east; x += 3.048f) // reveals between the panels
+        boxL(c, {x - 0.006f, ceil - 0.004f, -mid}, {x + 0.006f, ceil - 0.001f, mid}, glm::vec3(0.55f), Material::Interior, false);
+    // The lit panel over the gates: a dropped diffuser in a slim dark frame (the frame a ring round
+    // its edge, the diffuser crossed by the thin bars that carry it).
+    boxL(c, {16.6f, ceil - 0.09f, -5.4f}, {19.4f, ceil - 0.02f, 5.4f}, glm::vec3(1.0f, 0.97f, 0.9f) * 0.9f, Material::Emissive, false);
+    boxL(c, {16.5f, ceil - 0.1f, -5.5f}, {16.6f, ceil - 0.02f, 5.5f}, dark, Material::Interior, false);
+    boxL(c, {19.4f, ceil - 0.1f, -5.5f}, {19.5f, ceil - 0.02f, 5.5f}, dark, Material::Interior, false);
+    boxL(c, {16.6f, ceil - 0.1f, -5.5f}, {19.4f, ceil - 0.02f, -5.4f}, dark, Material::Interior, false);
+    boxL(c, {16.6f, ceil - 0.1f, 5.4f}, {19.4f, ceil - 0.02f, 5.5f}, dark, Material::Interior, false);
+    for (float z = -5.4f + 1.2f; z < 5.35f; z += 1.2f)
+        boxL(c, {16.6f, ceil - 0.096f, z - 0.012f}, {19.4f, ceil - 0.09f, z + 0.012f}, dark, Material::Interior, false);
+    for (float x = 14.0f; x < east - 1.5f; x += 4.0f)
+        for (float z = -mid + 4.5f; z < mid - 2.0f; z += 4.57f) {
+            c.mb.cylinder(c.P(x, ceil - 0.012f, z), 0.13f, 0.01f, glm::vec3(0.75f), Material::Interior, 16, true, true); // trim ring
+            c.mb.cylinder(c.P(x, ceil - 0.02f, z), 0.09f, 0.01f, glm::vec3(1.0f, 0.95f, 0.85f) * 1.4f, Material::Emissive, 16, true, true);
+        }
+    for (float x : {14.5f, 21.0f, 28.0f})
+        for (float z : {-6.0f, 0.0f, 6.0f})
+            addLamp(c, {x, ceil - 0.4f, z}, glm::vec3(1.0f, 0.9f, 0.74f) * 3.5f, 9.0f, {0.0f, -1.0f, 0.0f}, 110.0f);
+    addLamp(c, {18.0f, ceil - 0.3f, 0.0f}, glm::vec3(1.0f, 0.96f, 0.9f) * 4.0f, 8.0f, {0.0f, -1.0f, 0.0f}, 120.0f, {0.0f, 0.0f, 4.5f});
+}
+
+// The Franklin lobby's glass: the speed gates' wings standing open above their cabinets, and the
+// balustrades from the outer gates to the walls.
+void franklinGlass(const Ctx& c)
+{
+    const glm::vec3 pane{0.78f, 0.86f, 0.88f};
+    const float mid = kTube * 0.5f;
+    for (float z : gateCabinets())
+        for (float sd : {-1.0f, 1.0f}) {
+            const float zz = z + sd * 0.06f;
+            for (float face : {-1.0f, 1.0f})
+                wallQuad(c, {kGateX - 0.28f, zz}, {kGateX + 0.28f, zz}, 1.0f, 1.62f, {0.0f, 0.0f, face}, pane, Material::Glass, face * 0.004f);
+        }
+    const std::vector<float> zs = gateCabinets();
+    for (float sgn : {-1.0f, 1.0f}) {
+        const float za = sgn * (std::abs(zs.front()) + 0.1f), zb = sgn * (mid - 0.2f);
+        for (float face : {-1.0f, 1.0f})
+            wallQuad(c, {kGateX, za}, {kGateX, zb}, 0.08f, 1.04f, {face, 0.0f, 0.0f}, pane, Material::Glass, face * 0.006f);
+    }
+}
+
 void lobbyDressing(const Ctx& c)
 {
     // Turnstiles (fingerprint readers) at the lift lobby's west end; the 1973 travertine restored
@@ -859,6 +1145,7 @@ void lobbyDressing(const Ctx& c)
         boxL(c, {-12.4f, 0.85f, z - 0.02f}, {-11.8f, 0.92f, z + 0.02f}, glm::vec3(0.3f, 0.9f, 0.4f), Material::Emissive);
     }
     signAt(c, "SENTINEL TOWER", {-11.5f, 2.6f, -1.79f}, {0, 0, 1}, 0.35f);
+    franklinLobby(c);
 }
 
 // Floor 103 as SOM left it in 2021: the dropped ceiling gone for an open black one with the lights
@@ -1027,6 +1314,39 @@ void skydeckDressing(const Ctx& c)
     }
     boxL(c, {4.0f, y + 2.85f, 0.9f}, {4.035f, y + 2.95f, 2.2f}, glm::vec3(0.8f), Material::Emissive); // its title
     printPicture(c, "panorama.jpg", {4.02f, y + 0.2f, -0.5f}, {0.0f, 0.0f, -3.6f}, {0.0f, 3.1f, 0.0f}, {0.3f, 0.0f}, {0.62f, 0.95f}, 0.26f);
+    // The wall's other face, toward the express lifts' doors: a sequin wall, thousands of loose
+    // metal discs each hung at its own tilt, catching the lamps as you walk past. Gold below a
+    // skyline running along it, silver sky above (our own pattern).
+    {
+        const float wx = 3.6f, step = 0.06f, half = 0.026f;
+        auto hash = [](float a, float b) {
+            const float n = std::sin(a * 127.1f + b * 311.7f) * 43758.5453f;
+            return n - std::floor(n);
+        };
+        auto skyline = [](float z) { // building tops along the wall, 1.0 - 2.4 m up
+            const float b = std::floor(z / 0.42f);
+            const float n = std::sin(b * 91.7f) * 1531.3f;
+            const float r = n - std::floor(n);
+            return 1.0f + 1.4f * r * r + (std::abs(z + 0.8f) < 0.25f ? 0.9f : 0.0f); // and one tall one with its masts
+        };
+        boxL(c, {wx - 0.02f, y + 0.1f, -4.45f}, {wx, y + 3.35f, 4.45f}, glm::vec3(0.03f), Material::Interior);
+        for (float z = -4.4f; z < 4.4f; z += step)
+            for (float h = 0.16f; h < 3.3f; h += step) {
+                const float zz = z + (int(h / step) % 2 ? step * 0.5f : 0.0f); // rows offset, as scales
+                const float r0 = hash(zz, h), r1 = hash(h, zz);
+                const glm::vec3 n = glm::normalize(glm::vec3(-1.0f, (r0 - 0.5f) * 0.9f, (r1 - 0.5f) * 0.9f));
+                const glm::vec3 u = glm::normalize(glm::cross(n, glm::vec3(0, 1, 0))), v = glm::cross(u, n);
+                const glm::vec3 o{wx - 0.03f, y + h, zz};
+                const bool gold = h < skyline(zz);
+                const float shine = 0.55f + 0.6f * r0 * r1;
+                const glm::vec3 col = (gold ? glm::vec3(0.72f, 0.55f, 0.26f) : glm::vec3(0.7f, 0.72f, 0.75f)) * shine;
+                const glm::vec3 a = o - u * half - v * half, b = o + u * half - v * half, d = o + u * half + v * half, e = o - u * half + v * half;
+                quadFacing(c.mb, c.P(a.x, a.y, a.z), c.P(b.x, b.y, b.z), c.P(d.x, d.y, d.z), c.P(e.x, e.y, e.z), n, col, Material::Interior);
+            }
+        // Grazing light down its face from the ceiling, so the discs flash in turn.
+        for (float z : {-3.0f, 0.0f, 3.0f})
+            addLamp(c, {wx - 1.2f, ceil - 0.4f, z}, glm::vec3(1.0f, 0.92f, 0.8f) * 3.0f, 5.0f, glm::normalize(glm::vec3(1.0f, -1.2f, 0.0f)), 70.0f);
+    }
 }
 
 void upperDressing(const Ctx& c)
@@ -1182,6 +1502,7 @@ MeshData wheeliesGlass(const World& world)
                     }
             }
     buildBaseGlass(mb, c.F, wheeliesPlacement(world)->min - c.F.centre, wheeliesPlacement(world)->max - c.F.centre);
+    franklinGlass(c);
     // The Ledge: floor, three walls and a roof, all glass.
     const float y = slabY(103);
     for (float zc : kLedgeZ) {

@@ -449,12 +449,27 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
         if (c.markBlocked > 20.0f) {
             c.markBlocked = 0.0f;
             glm::vec2 by{0.0f};
-            for (int tries = 0; tries < 4; ++tries) {
-                ++c.markMoves; // (7 m on, 7 m back from where they first stood, 14 m on...)
+            const float clear = a->halfLength + 1.5f;
+            auto clearOf = [&](glm::vec2 d) {
+                return glm::length(c.reporterSpot + d - truck) > clear && glm::length(c.cameraSpot + d - truck) > clear;
+            };
+            // First along the sidewalk on the reporter's own side of the truck, far enough that the camera
+            // clears it too: a new mark past the truck means walking round it through the traffic, and a
+            // truck shoved up the kerb fills the sidewalk, so they'd never get there.
+            const glm::vec2 way = toReporter * (glm::dot(flat(reporter->position) - truck, toReporter) >= 0.0f ? 1.0f : -1.0f);
+            bool found = false;
+            for (int k = 2; k <= 7 && !found; ++k) {
+                const glm::vec2 d = way * (3.5f * float(k)); // (7 m, 10.5 m, 14 m...)
+                if (clearOf(d) && glm::dot(c.reporterSpot + d - truck, way) > 0.0f && glm::dot(c.cameraSpot + d - truck, way) > 0.0f) {
+                    by = d;
+                    found = true;
+                    ++c.markMoves;
+                }
+            }
+            for (int tries = 0; tries < 4 && !found; ++tries) {
+                ++c.markMoves; // (else 7 m on, 7 m back from where they first stood, 14 m on...)
                 by = toReporter * (7.0f * float(c.markMoves) * (c.markMoves % 2 ? 1.0f : -1.0f));
-                const float clear = a->halfLength + 1.5f;
-                if (glm::length(c.reporterSpot + by - truck) > clear && glm::length(c.cameraSpot + by - truck) > clear)
-                    break;
+                found = clearOf(by);
             }
             c.reporterSpot += by;
             c.cameraSpot += by;

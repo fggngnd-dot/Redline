@@ -1,4 +1,5 @@
 #include "Surfaces.h"
+#include "interiors/Wear.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +68,117 @@ redline::TextureLayerDesc polishedConcrete()
     d.flatRoughness = 0.3f;
     return d;
 }
+// A texture made here, pixel by pixel: f(u, v, h) gives albedo RGB (0-255), roughness (0-255)
+// and a bump height (for the normal map); u, v run 0..1 over the sheet.
+struct TexelOut {
+    float r, g, b, rough, bump;
+};
+template <class F>
+redline::TextureLayerDesc madeTexture(const char* name, int N, float tileMetres, glm::vec3 flat, float flatRough, F f)
+{
+    auto albedo = std::make_shared<std::vector<uint8_t>>(size_t(N) * N * 4);
+    auto arm = std::make_shared<std::vector<uint8_t>>(size_t(N) * N * 4);
+    auto normal = std::make_shared<std::vector<uint8_t>>(size_t(N) * N * 4);
+    std::vector<float> bump(size_t(N) * N);
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            const uint32_t h = ((uint32_t(x) * 73856093u) ^ (uint32_t(y) * 19349663u)) * 2654435761u;
+            const TexelOut t = f(float(x) / N, float(y) / N, float(h >> 8) / 16777216.0f);
+            uint8_t* a = &(*albedo)[(size_t(y) * N + x) * 4];
+            a[0] = uint8_t(std::clamp(t.r, 0.0f, 255.0f));
+            a[1] = uint8_t(std::clamp(t.g, 0.0f, 255.0f));
+            a[2] = uint8_t(std::clamp(t.b, 0.0f, 255.0f));
+            a[3] = 255;
+            uint8_t* r = &(*arm)[(size_t(y) * N + x) * 4];
+            r[0] = 255; r[1] = uint8_t(std::clamp(t.rough, 0.0f, 255.0f)); r[2] = 0; r[3] = 255;
+            bump[size_t(y) * N + x] = t.bump;
+        }
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            const float dx = bump[size_t(y) * N + (x + 1) % N] - bump[size_t(y) * N + (x + N - 1) % N];
+            const float dy = bump[size_t((y + 1) % N) * N + x] - bump[size_t((y + N - 1) % N) * N + x];
+            glm::vec3 n = glm::normalize(glm::vec3(-dx * 2.0f, -dy * 2.0f, 1.0f));
+            uint8_t* o = &(*normal)[(size_t(y) * N + x) * 4];
+            o[0] = uint8_t(128 + 127 * n.x); o[1] = uint8_t(128 + 127 * n.y); o[2] = uint8_t(128 + 127 * n.z); o[3] = 255;
+        }
+    redline::TextureLayerDesc d;
+    d.name = name;
+    d.albedoPixels = albedo;
+    d.armPixels = arm;
+    d.normalPixels = normal;
+    d.pixelsWidth = N;
+    d.pixelsHeight = N;
+    d.tileMetres = tileMetres;
+    d.flatColor = flat;
+    d.flatRoughness = flatRough;
+    return d;
+}
+
+float wave(float u, float v, float a, float b, float ph) { return std::sin(6.2831853f * (u * a + v * b) + ph); }
+
+// Vein-cut travertine (the stone cut across its beds): level bands of cream, honey and grey
+// that wander a little, long thin pits running along them (polished but unfilled), a high
+// polish. Bands run along u (so across a wall when u is along it, v up).
+redline::TextureLayerDesc travertineTexture()
+{
+    return madeTexture("travertine_vein", 512, 2.4f, {0.84f, 0.8f, 0.72f}, 0.25f, [](float u, float v, float h) {
+        // The bedding: soft level bands that wander (not ruled lines), unevenly spaced, a few
+        // darker seams, and the open pores travertine is known for strung out along them.
+        const float drift = 0.03f * wave(u, 0, 1, 0, 0.3f) + 0.012f * wave(u, v, 3, 1, 1.1f) + 0.004f * wave(u, v, 9, 4, 2.0f);
+        const float w = v + drift;
+        const float bands = 0.5f * wave(0, w, 0, 5, 0.0f) * (0.6f + 0.4f * wave(u, 0, 2, 0, 0.9f)) + 0.3f * wave(u * 0.2f, w, 1, 13, 1.3f);
+        const float seamField = wave(u * 0.3f, w, 1, 17, 0.4f) * wave(0, w, 0, 3, 2.1f);
+        const float seam = seamField > 0.6f ? (seamField - 0.6f) / 0.4f : 0.0f; // soft, wide, faint
+        // pores: sparse little lens shapes, longer across than up, mostly in the darker bands
+        const float porePlace = wave(u, w, 37, 3, 0.7f) * wave(u, w, 5, 113, 0.2f);
+        const bool pore = porePlace > 0.93f && bands < 0.0f && h > 0.5f;
+        const float tone = 222.0f + 9.0f * bands - 9.0f * seam * seam + 4.0f * (h - 0.5f);
+        TexelOut t;
+        t.r = tone;
+        t.g = tone * 0.955f;
+        t.b = tone * 0.87f - 2.0f * seam;
+        if (pore) {
+            t.r *= 0.9f; t.g *= 0.88f; t.b *= 0.85f;
+        }
+        t.rough = pore ? 150.0f : 44.0f + 10.0f * h;
+        t.bump = pore ? -1.0f : 0.0f;
+        return t;
+    });
+}
+
+// Polished white marble (a grey-veined white, as in the lobby's 1995 floor): milky white with
+// soft grey clouds and a few long, faint veins drifting diagonally, a high polish.
+redline::TextureLayerDesc marbleWhiteTexture()
+{
+    return madeTexture("marble_white", 512, 2.4f, {0.86f, 0.86f, 0.85f}, 0.12f, [](float u, float v, float h) {
+        const float warpU = u + 0.05f * wave(u, v, 1, 2, 0.3f) + 0.02f * wave(u, v, 3, -2, 1.7f);
+        const float warpV = v + 0.05f * wave(u, v, 2, -1, 2.2f) + 0.02f * wave(u, v, -3, 4, 0.9f);
+        const float cloud = 0.5f * wave(warpU, warpV, 2, 1, 0.0f) + 0.3f * wave(warpU, warpV, -3, 5, 1.2f) + 0.2f * wave(warpU, warpV, 7, 3, 0.4f);
+        // veins: where a slow diagonal field crosses zero, a soft grey line, broken up
+        const float field = wave(warpU, warpV, 1, 1, 0.5f) + 0.35f * wave(warpU, warpV, 4, 3, 2.0f);
+        const float vein = std::max(0.0f, 1.0f - std::abs(field) / 0.14f) * (0.6f + 0.4f * wave(warpU, warpV, 2, -3, 1.0f));
+        const float tone = 232.0f + 7.0f * cloud - 20.0f * vein * vein + 3.0f * (h - 0.5f);
+        TexelOut t{tone * 0.985f, tone * 0.99f, tone, 22.0f + 6.0f * h, 0.0f};
+        return t;
+    });
+}
+
+// Polished black granite (an absolute black with flecks): near black, a scatter of grey and a
+// few white feldspar specks and mica glints, a mirror polish.
+redline::TextureLayerDesc graniteTexture()
+{
+    return madeTexture("granite_black", 512, 1.2f, {0.06f, 0.06f, 0.065f}, 0.15f, [](float u, float v, float h) {
+        const float cloud = 0.5f * wave(u, v, 3, 2, 0.4f) + 0.5f * wave(u, v, -2, 5, 1.3f);
+        float g = 22.0f + 5.0f * cloud;
+        if (h > 0.985f)
+            g = 150.0f + 60.0f * (h - 0.985f) / 0.015f; // white specks
+        else if (h > 0.93f)
+            g = 52.0f + 20.0f * h; // grey grains
+        TexelOut t{g, g, g * 1.04f, 24.0f + 10.0f * h, 0.0f};
+        return t;
+    });
+}
+
 } // namespace
 
 void registerSurfaces(redline::TextureLibrary& lib)
@@ -107,11 +219,15 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.bark = add(lib, "bark_brown_02", 1.6f, {0.3f, 0.25f, 0.2f}, 0.9f, 1.4f);
     s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);
     s.polished = lib.add(polishedConcrete());
+    s.travertine = lib.add(travertineTexture());     // vein-cut, polished: the Sentinel's 1973 stone
+    s.marbleWhite = lib.add(marbleWhiteTexture());   // grey-veined white, polished: lobby floors
+    s.graniteBlack = lib.add(graniteTexture());      // absolute black with flecks: desk tops, bases
     s.oak = add(lib, "wood_floor", 2.0f, {0.55f, 0.4f, 0.26f}, 0.45f); // the same set the places register (shared by name)
     s.leaves = lib.add(leafAtlas());
     s.blossoms = lib.add(blossomAtlas());
     s.grassCards = lib.add(grassAtlas());
     s.decals = lib.add(decalAtlas());
+    s.interiorWear = lib.add(interiors::wearAtlas()); // damp, cracks, leaks, soot (interiors/Wear.h)
     s.snowTracks = lib.add(weather::snowTrackAtlas());
     s.blastMarks = lib.add(destruction::blastMarksAtlas());
     {
@@ -137,6 +253,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.sentinelLetters = picture("sentinel_letters", "letters.jpg");
     s.sentinelSky = picture("sentinel_sky", "sky.jpg");
     s.sentinelDown = picture("sentinel_down", "down.jpg");
+    s.sentinelLounge = picture("sentinel_lounge", "lounge.jpg");
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

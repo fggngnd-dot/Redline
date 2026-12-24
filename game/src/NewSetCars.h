@@ -23,6 +23,8 @@ struct NewSetSpec {
     std::vector<PiecePart> parts;
     std::vector<CarModelData::Beacon> beacons; // "beacon red|blue lo hi": its red and blue lamps
     // The heavy trucks and trailers (tools/cars/newset/heavy.py):
+    bool rearSteer = false;            // steered by the back wheels (a street sweeper)
+    float kneel = 0.0f;                // how far a bus's front kerb-side corner comes down at a stop (m)
     bool heavy = false, towed = false; // a truck or trailer; a trailer (no steer axle: its two axles are the pairs)
     float load = 0.0f;                 // a full load, kg
     float tandem = 0.0f;               // a truck's driven tandem: the spread of its two axles (the back pair stands for both)
@@ -50,6 +52,10 @@ void addSupercars(std::vector<CarDesign>& list);
 void addSmallVehicles(std::vector<CarDesign>& list);
 // Where an astride rider's hands and feet go on one of them, from its pack's pieces and points (car frame at rest).
 CarModelData::Astride astrideFromPack(const CarDesign& d, const NewSetSpec& s);
+// vvslov's city service vehicles (tools/cars/newset/service.py, the city service handoff): vans, box trucks,
+// buses and city trucks. New entries appended after the supercars (so no model id moves), each started from the
+// closest old truck's handling and then given its own; one whose packs aren't in yet is left out.
+void addCityServiceVehicles(std::vector<CarDesign>& list);
 
 
 } // namespace sandbox

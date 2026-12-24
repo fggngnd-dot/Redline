@@ -47,6 +47,12 @@ colours, bridges, river walls and a lakeshore.
   (`game/src/buildings/`); hand-built places you can enter, rob or buy live in `game/src/places/`.
 - **Building access** comes in tiers: plain exteriors, roof-only, back-garage-only, and plenty of
   unique full interiors, each with its own layout, products and exterior.
+- **Generated interiors** (`game/src/interiors/`): every interior-tier building gets a real floor plan
+  (flats, shops, offices, hotels), furniture, a household's clutter, people at home and at work,
+  locking doors and lifts. Each building has a condition (derelict, run-down, worn, kept, smart,
+  luxury, or burnt out) that sets its paint, finishes, wear marks, who lives there and whether the
+  power is on. Inside, only the rooms you can see through doorways and windows are drawn (rooms and
+  portals). Sandbox flags: `--interior N`, `--interior-floor F`, `--interior-upkeep luxury|rundown|burnt|...`.
 - **Power**: eleven substations each feed a district or a county (`game/src/power/`). Knock one out and
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,

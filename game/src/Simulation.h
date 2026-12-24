@@ -193,6 +193,13 @@ public:
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    // Frees the RAM copies of the car meshes that only the graphics card needs once
+    // they're uploaded: wheels (front and rear), rims, flat tyres, calipers and the lighter near body
+    // (about 10 MB a car). Keeps body, glass and bodyFar (dents and snow caps are
+    // built from them). Returns the bytes freed. The one-model form is for a model
+    // uploaded later (loaded on first spawn); out of range does nothing.
+    size_t dropUploadedCarMeshes();
+    size_t dropUploadedCarMeshes(int model);
     // Reads the handling file (vehicles/Handling.h) into the models and
     // retunes every car in the world. Returns false if it couldn't be read;
     // `report` gets any problems in it, one per line. Done once at start-up.
@@ -327,6 +334,9 @@ public:
     uint32_t openIncident() { return newIncident(); }
     // A crime reported straight to the police (a bank's silent alarm).
     void reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what);
+    // Something the game noticed that people nearby react to next step (a door being
+    // kicked in). A crime gets an incident (and the player's description) of its own.
+    void disturb(Disturbance d);
 
     // The emergency services: police, ambulances, fire engines (services/Services.h).
     EmergencyServices& services() { return *m_services; }
@@ -559,6 +569,12 @@ public:
     // Ice on the lake, the harbours, the river (winter S5).
     const weather::ColdState& bodyCold() const { return m_cold; } // winter S6
     bool sheltered() const { return m_sheltered; }
+    // Is this spot indoors (a building's room the game knows: the towers' floors, the places)?
+    // Set by the game (main.cpp); with none, only a roof overhead counts (coveredAt).
+    std::function<bool(const glm::vec3&)> indoorsAt;
+    // Under cover: indoors, or a roof, a bridge, an awning overhead. No rain or snow reaches it,
+    // and nothing prints in snow there (footprints, a body's shape, tyres).
+    bool coveredAt(const glm::vec3& p) const;
     weather::LakeIce& lakeIce() { return *m_ice; }
     const weather::LakeIce& lakeIce() const { return *m_ice; }
     // "Danger: thin ice" signs along the shore next to the ice (kept up to date with it).
@@ -738,7 +754,7 @@ private:
     // Winter S3: tyre tracks, footprints, animal tracks and body prints in the snow.
     void stepSnowTracks();
     void stepCarSnow(); // winter look: snow piling up on cars and blowing off them (weather/CarSnow.h)
-    weather::TrackGround trackGroundAt(const glm::vec3& p) const;
+    weather::TrackGround trackGroundAt(const glm::vec3& p, bool roofCheck = true) const; // (roofCheck false: indoors only, for the many tyres)
     glm::vec3 groundNormalAt(glm::vec2 p) const;
     weather::SnowTracks m_tracks;
     std::unordered_map<uint32_t, float> m_trackPhase;   // footfalls: the stride phase each walker was at

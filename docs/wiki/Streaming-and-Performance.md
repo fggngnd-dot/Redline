@@ -33,6 +33,13 @@ The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two thi
   of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
   frame.
 
+## Reflection probe
+
+Reflections come from a small cube (128 x 128 a face) drawn round the camera, one face a frame. Each
+face draws only the clusters of a mesh inside its own 90-degree view, and skips anything under 8 of
+its pixels. `REDLINE_PROBE_MIN_PIXELS=N` changes that size, and `REDLINE_NO_PROBE_CLUSTERS=1` draws
+meshes whole, to compare. `--no-probe` turns the probe off, leaving reflections of the sky only.
+
 ## Caches
 
 Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
@@ -47,7 +54,8 @@ set `REDLINE_NO_CACHE=1`.
 | --- | --- |
 | Title bar | FPS, chunks loaded, video memory, triangles |
 | Dev menu → DEBUG → *Performance stats* | Draw calls (and how many instanced), CPU ms per section, GPU ms per pass, occlusion and cluster culling counts, the upscaler |
-| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. `--no-live-stats` turns it off |
+| `bin\logs\live-stats.csv` | One line a second while you play: FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, bodies, position. On Direct3D 12 also `vram_in_system_ram_mb` (video memory Windows has moved out to system RAM, read over PCIe: it makes every pass slow per triangle), `geometry_dedicated_mb` and `meshes_drawn_after_free`. `--no-live-stats` turns it off |
+| Exit report in `bin\logs\redline.log` | When the game closes: the slowest frame, chunks loaded, and a `Memory:` line with the game's RAM peak (working set) and the most video memory one frame used, against Windows' budget. CI prints it for every scene, so a feature's memory cost shows in its pull request |
 | Hitch log | Every frame over 50 ms (`REDLINE_HITCH_MS`) logs what it was spent on and any mesh built for the first time |
 | `9-benchmark.bat` (`--bench-flythrough`) | A 40 s fly-through of Shy Town: average and worst frames, CPU and GPU per section, the worst 10 hitches with causes, a JSON copy, and a line in `bin\logs\bench-history.csv` for comparing builds on the same PC |
 | Dev menu → STRESS TESTS | Shootouts, pile-ups, explosion chains, night rain with every light on |

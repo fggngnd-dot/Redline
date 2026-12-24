@@ -111,10 +111,42 @@ add_library(RedlineGame STATIC
     src/coast/CoastHouses.cpp
     src/Island.h
     src/Landmarks.cpp
+    src/buildings/ClassicTowers.cpp
+    src/buildings/ClassicTowers.h
     src/buildings/Buildings.cpp
     src/buildings/Buildings.h
     src/buildings/Catalog.cpp
     src/buildings/Catalog.h
+    src/interiors/FloorPlan.cpp
+    src/interiors/Furnish.cpp
+    src/interiors/FixtureKit.cpp
+    src/interiors/FixtureKit.h
+    src/interiors/Clutter.cpp
+    src/interiors/InteriorLifts.cpp
+    src/interiors/InteriorPieces.cpp
+    src/interiors/Portals.cpp
+    src/interiors/Wear.cpp
+    src/interiors/Wear.h
+    src/interiors/Portals.h
+    src/interiors/Tenants.cpp
+    src/interiors/Occupants.cpp
+    src/interiors/Tenants.h
+    src/interiors/Occupants.h
+    src/interiors/TheLean.cpp
+    src/interiors/TheLean.h
+    src/interiors/InteriorPieces.h
+    src/interiors/LandmarkInteriors.cpp
+    src/interiors/LandmarkInteriors.h
+    src/interiors/InteriorLifts.h
+    src/interiors/Clutter.h
+    src/interiors/Business.cpp
+    src/interiors/Business.h
+    src/interiors/Furnish.h
+    src/interiors/FloorPlan.h
+    src/interiors/InteriorMeshes.cpp
+    src/interiors/Interiors.h
+    src/interiors/InteriorSystem.cpp
+    src/interiors/InteriorSystem.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
     src/buildings/Collection.cpp
@@ -600,6 +632,7 @@ add_library(RedlineGame STATIC
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
+    src/city/CityBuses.cpp
     src/city/SnowPlows.cpp
     src/city/SnowPlowView.cpp
     src/city/SnowBans.cpp

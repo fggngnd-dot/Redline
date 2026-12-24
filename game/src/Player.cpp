@@ -843,7 +843,10 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
     if (input.toggleRagdoll && m_stateTime > 0.3f)
         m_wantsUp = true;
 
-    const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead;
+    // (asked up, e.g. after fighting out from under someone: from a slow fall as well as flat down,
+    // since a body held on the ground can sit in Falling for as long as it was pinned)
+    const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead ||
+                      (m_wantsUp && m_active.mode() == Mode::Falling && speed < 1.0f);
     const bool settled = m_stillTime > 1.0f || m_ragdoll.asleep();
     if (down && !stayDown && !pinned && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
                  (settled && m_stateTime > 2.0f)))

@@ -67,6 +67,60 @@ for v in me.vertices:
 bm = bmesh.new()
 bm.from_mesh(me)
 bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+# The font's faces come as triangles that can meet in T-junctions (the T's stem stops on the
+# middle of its bar's bottom edge without a vertex there). Split such edges at the vertex and
+# merge each letter's front and back into one face, or the rim inset below tears the bar's
+# front away (it went to the black "frame" material: the T had no picture on its top). Done
+# letter by letter: the letters are packed close and must not be joined to each other.
+def pieces_of(bm):
+    bm.faces.ensure_lookup_table()
+    seen, out = set(), []
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        stack, faces = [f0], []
+        seen.add(f0.index)
+        while stack:
+            f = stack.pop()
+            faces.append(f)
+            for e in f.edges:
+                for o in e.link_faces:
+                    if o.index not in seen:
+                        seen.add(o.index)
+                        stack.append(o)
+        out.append(faces)
+    return out
+
+
+def heal_t_junctions(bm, faces):
+    flat = [f for f in faces if abs(f.normal.y) > 0.95]
+    verts = {v for f in flat for v in f.verts}
+    for v in verts:
+        for e in list({e for f in flat if f.is_valid for e in f.edges}):
+            if not e.is_valid or v in e.verts:
+                continue
+            a, b = e.verts[0].co, e.verts[1].co
+            ab = b - a
+            t = (v.co - a).dot(ab) / max(ab.length_squared, 1e-12)
+            if 1e-4 < t < 1 - 1e-4 and (a + ab * t - v.co).length < 1e-5:
+                _, nv = bmesh.utils.edge_split(e, e.verts[0], t)
+                nv.co = v.co.copy()
+                bmesh.ops.remove_doubles(bm, verts=[nv, v], dist=1e-5)
+                break
+
+
+bm.normal_update()
+for piece in pieces_of(bm):
+    heal_t_junctions(bm, piece)
+bm.normal_update()
+for piece in pieces_of(bm):
+    for side in (-1, 1):
+        ys = [v.co.y for f in piece if f.is_valid for v in f.verts]
+        plane = min(ys) if side < 0 else max(ys)
+        sel = [f for f in piece if f.is_valid and f.normal.y * side > 0.95 and all(abs(v.co.y - plane) < 1e-4 for v in f.verts)]
+        if len(sel) > 1:
+            bmesh.ops.dissolve_faces(bm, faces=sel)
+bm.normal_update()
 bm.verts.index_update()
 # Number the letters left to right (each is one connected piece of mesh) and give each its
 # own face material, "face0".."face6", told apart by the red of its colour (1.0, 0.9, 0.8...):
@@ -93,7 +147,7 @@ for i, (_, faces) in enumerate(pieces):
     for f in faces:
         f.material_index = i
 LETTERS = len(pieces)
-print("letters", LETTERS)
+print("letters", LETTERS, [(round(x, 2), len(fs)) for x, fs in pieces])
 
 # The white rim: a band just inside each letter's front edge, lit (the real letters' edge light).
 xmax = max(v.co.x for v in bm.verts)
