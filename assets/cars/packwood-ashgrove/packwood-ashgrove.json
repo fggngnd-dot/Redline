@@ -158,7 +158,7 @@
  "triangles": {
   "near": {
    "body": 356402,
-   "glass": 28656,
+   "glass": 28152,
    "engine": 12974,
    "exhaust": 4176,
    "door_front_left": 33044,
@@ -174,8 +174,8 @@
    "brake_rear": 1436
   },
   "light": {
-   "body": 57884,
-   "glass": 25120,
+   "body": 57883,
+   "glass": 24712,
    "far": 3755,
    "wheel_front": 5092,
    "wheel_front_far": 696,
@@ -185,6 +185,6 @@
    "brake_rear": 240
   }
  },
- "trianglesUpClose": 685987,
+ "trianglesUpClose": 685483,
  "movingParts": 17
 }

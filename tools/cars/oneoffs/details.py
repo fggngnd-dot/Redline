@@ -303,7 +303,7 @@ def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
     the frame rails and the front crossmember of the subframe, the lower core support under the radiator and a
     plastic splash shield under the engine, so the road isn't seen through the bay. Then the battery's cables: the
     red one down to the starter on the engine's flank, the black ground strap to the inner wing."""
-    S = c.S; R = S["R"]; zf = S["zf"]; clr = S["clr"]; SAT = tone((.30, .30, .31)); FR = tone((.035, .035, .037)); PLS = tone((.05, .05, .055))   # SAT: satin dark grey, light enough to show the seams and brackets
+    S = c.S; R = S["R"]; zf = S["zf"]; clr = S["clr"]; SAT = tone((.42, .42, .43)); FR = tone((.035, .035, .037)); PLS = tone((.05, .05, .055))   # SAT: satin dark grey, light enough to show the seams and brackets
     zm = (zr + zfw) / 2; hz = (zr - zfw) / 2
     if hz < .12: return
     yf = clr + .05   # the lowest a part may hang (the splash shield)
@@ -315,6 +315,7 @@ def bay_shell(c, M, B, roof, W, xw, zr, zfw, E0, E1, bat):
     ya = 2 * R + .14
     for sg in (-1, 1):
         zs = np.linspace(zfw + .02, zr - .02, 8); xa = [W(z) - .035 for z in zs]; ytop = [roof(z) - .035 for z in zs]
+        if min(ytop) - ya <= .05: ya = 2 * R + .085   # a low hood: the apron starts just over the tub's crown instead (still above full bump)
         if min(ytop) - ya > .05:
             for z0, z1, x0, x1, t0, t1 in zip(zs[:-1], zs[1:], xa[:-1], xa[1:], ytop[:-1], ytop[1:]):
                 box(B, (sg * (x0 + x1) / 2, (ya + min(t0, t1)) / 2, (z0 + z1) / 2), (.005, (min(t0, t1) - ya) / 2, (z1 - z0) / 2 + .002), SAT, None, .002)

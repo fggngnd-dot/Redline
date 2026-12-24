@@ -90,7 +90,7 @@ class Car:
             for j_ in range(G.shape[1]):   # where the nose or tail tucks in under the arch, the liner's outer edge stays 12 mm inside the skin
                 q_, _ = c.tprobe.side(float(G[0, j_, 2]), float(G[0, j_, 1]))
                 if q_ is not None: G[:, j_, 0] = np.minimum(G[:, j_, 0], q_[0] - .012 - np.array([0., .01, .02]))
-            s = Surf.grid(G); s.put(c.half, DARK); s.back(c.half, BLK); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, BLK)
+            s = Surf.grid(G); s.put(c.half, DARK); ib = tone((.34, .34, .35)) if fr_ else BLK; s.back(c.half, ib); prism(c.half, np.c_[pts(0, 1.0)[:, 2], pts(0, 1.0)[:, 1]], (xi, 0, 0), Zf, Yu, .003, ib)   # a front tub's bay side is painted inner wing (satin), not liner
 
     def door_field(c, D, gh=False):
         zF = lambda y: c.z(np.interp(y, D["y"], D["f"])); zR = lambda y: c.z(np.interp(y, D["y"], D["r"])); r = D.get("rad", .05); fr = D.get("framed", True)
@@ -129,7 +129,7 @@ class Car:
             f = (lambda P, A, f0=f0, prev=tuple(done): np.minimum.reduce([f0(P, A)] + [-q(P, A) - pw for q in prev])); done.append(f)
             gl = s.cut(lambda P, A: f(P, A) + .004); s = s.cut(lambda P, A: -f(P, A)); to = c.parts.setdefault("glass_" + nm, Part("glass_" + nm)) if nm.startswith("door") else c.glass
             if nm == "ws": c.ws = gl
-            gl.offset(-.0045).put(to, GLS); gl.offset(-.0085).back(to, GLS); gl.offset(-.0085).hem(to, GLS, .001, .0004)
+            gl.offset(-.0045).put(to, GLS); gl.offset(-.0085).back(to, GLS); gl.offset(-.0085).hem(to, GLS, .001, .0004, where=lambda P: P[:, 0] > 1e-4)   # not along the centre line, where the two halves meet
         for q, n, cl in s.loops(lambda P, A: (A[:, 1] > .015) & (P[:, 0] > 1e-3)):
             # each point of the loop rides on the door it lies over (a framed door's whole frame; on a frameless one only
             # the seal along its top edge), everything else stays on the body
@@ -241,7 +241,7 @@ class Car:
         if c.lod < 2: B.ext(cabin(w, S, c.fine))
         if c.lod < 2: B.ext(running(S, c.fine))
         if c.lod < 1 and "engine" in S:
-            e = S["engine"]; ze = float(c.z(e["d"])); ab = dict(v8=.52, v12=.52, ev=.36, flat=.32).get(e["kind"], .46); lo = S["clr"] + .02; roof_ = e.get("under", float(c.yc(ze)) - .055); k = min(1., (roof_ - lo) / (ab + .24)); q = engine(e["kind"], (0, 0, 0), c.fine, e.get("cov", RED), e.get("block"))
+            e = S["engine"]; ze = float(c.z(e["d"])); ab = dict(v8=.52, v12=.52, ev=.36, flat=.32).get(e["kind"], .46); lo = S["clr"] + .02; roof_ = e.get("under", float(c.yc(ze)) - .055); k = min(1., (roof_ - lo) / (ab + .24)); q = engine(e["kind"], (0, 0, 0), c.fine, e.get("cov", RED), e.get("block"), flathead=e.get("flathead", e["kind"] in ("i6", "i8") and S["year"] < 1950))
             R = rot(Yu, 180) if e.get("rear") else np.eye(3); t_ = (0, min(roof_ - ab * k, e["y"] + .10), ze); Eg = Part("engine"); Eg.ch += [(ch[0] @ R.T * k + t_, ch[1] @ R.T, *ch[2:]) for ch in q.ch]
             c.pivots["engine"] = [0.0, float(t_[1] + .30 * ab * k), float(ze)]  # about the crank: the block rocks on its mounts
         if S.get("radiator") and c.lod < 1: r = S["radiator"]; radiator(B, r[0], r[1], min(r[2], float(c.yc(c.z(r[3] + .03))) - .085), float(c.z(r[3])), c.fine)

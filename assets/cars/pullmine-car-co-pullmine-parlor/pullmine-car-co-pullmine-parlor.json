@@ -159,7 +159,7 @@
   "near": {
    "body": 299606,
    "glass": 88,
-   "engine": 9002,
+   "engine": 10712,
    "exhaust": 4176,
    "hood": 5894,
    "door_front_left": 8402,
@@ -184,6 +184,6 @@
    "brake_rear": 240
   }
  },
- "trianglesUpClose": 508130,
+ "trianglesUpClose": 509840,
  "movingParts": 16
 }

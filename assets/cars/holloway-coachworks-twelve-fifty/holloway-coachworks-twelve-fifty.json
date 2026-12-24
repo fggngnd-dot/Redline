@@ -96,7 +96,7 @@
  "pivots": {
   "engine": [
    0.0,
-   0.42746540068806405,
+   0.41772977259374594,
    1.15
   ],
   "exhaust": [
@@ -159,7 +159,7 @@
   "near": {
    "body": 222899,
    "glass": 14652,
-   "engine": 9002,
+   "engine": 18504,
    "exhaust": 3728,
    "door_left": 15049,
    "door_right": 15049,
@@ -183,6 +183,6 @@
    "brake_rear": 240
   }
  },
- "trianglesUpClose": 515965,
+ "trianglesUpClose": 525467,
  "movingParts": 15
 }

@@ -324,8 +324,9 @@ def cabin(w, S, fine=True):
 
 # --- engine and running gear ---
 
-def engine(kind, c, fine=True, cov=RED, block=None, L=None):
-    """v8, v12, i6, i8, i4, flat, ev at c (the crank's middle; +Z forward)."""
+def engine(kind, c, fine=True, cov=RED, block=None, L=None, flathead=False):
+    """v8, v12, i6, i8, i4, flat, ev at c (the crank's middle; +Z forward). flathead: an inline side-valve engine
+    (the 1920s-40s kind): a low finned head with rows of nuts and the plugs on top, no rocker cover."""
     p = Part("engine"); c = np.asarray(c, float); blk = block or metal((.30, .31, .32), .45); n = 24 if fine else 10; tb = lambda pts, r, lk, m=5: tube(p, catmull([c + np.array(q) for q in pts], m), r, lk, 10 if fine else 5)
     if kind == "ev":
         box(p, c, (.20, .12, .14), ALU, None, .02); [box(p, c + (0, .13, -.12 + .03 * i), (.19, .012, .004), ALU) for i in range(9 if fine else 2)]; box(p, c + (0, .20, .02), (.24, .055, .17), metal((.5, .5, .52), .3), None, .015); cyl(p, c + (-.30, -.03, 0), c + (.30, -.03, 0), .095, ALU, n, bevel=.01)
@@ -340,18 +341,36 @@ def engine(kind, c, fine=True, cov=RED, block=None, L=None):
                 [box(p, h + B[:, 1] * .104 + B[:, 0] * (-.036 + .012 * i), (.0022, .003, hl * .82), ALU, B) for i in range(7)]; [bolt(p, h + B[:, 1] * .036 + B[:, 0] * sx * .074 + Zf * z, B[:, 1], .006, STEEL) for sx in (-1, 1) for z in np.linspace(-hl * .88, hl * .88, 5)]
                 for i in range(cyls):
                     z = -hl + pt * (i + .5) + .02; o = c + (0, 0, z); q = lambda a, b: h - c + B @ np.array([a * s, b, 0]) + (0, 0, z); tb([q(.10, -.04), q(.15, -.06), (s * .30, .00, z * .6), (s * .26, -.12, -hl * .3 + z * .2), (s * .24, -.20, -hl - .02)], .019, k_ex if (k_ex := metal((.55, .53, .50), .35)) else STEEL); w0 = q(.06, .03); cyl(p, c + w0, c + w0 + B[:, 0] * s * .05, .010, RUB, 10); tb([w0 + B[:, 0] * s * .05, w0 + B[:, 0] * s * .09 + (0, .06, 0), (s * .10, .36, -hl * .5 + z * .3), (0, .33, -hl - .03)], .0042, tone((.75, .10, .05)))
-        box(p, c + (0, .27, 0), (.13, .05, hl * .82), ALU, None, .012); box(p, c + (0, .345, 0), (.085, .035, .09), ALU, None, .008); lathe(p, [(.0, 0), (.165, 0), (.172, .006), (.172, .014), (.165, .018), (.163, .058), (.170, .062), (.170, .072), (.150, .078), (.05, .082), (.045, .076), (0, .076)][::-1], c + (0, .385, 0), Yu, CHR, 72 if fine else 16)
-        if fine: lathe(p, [(.166, .018), (.166, .058)], c + (0, .385, 0), Yu, tone((.70, .55, .32)), 72); lathe(p, [(.010, .076), (.010, .092), (0, .094)], c + (0, .385, 0), Yu, CHR, 6)
+        box(p, c + (0, .27, 0), (.13, .05, hl * .82), ALU, None, .012)
+        if kind == "v12":   # six twin-choke carburettors down the valley, each pair of chokes on a polished trumpet
+            for k in range(6):
+                zc = -hl + hl * (k + .5) / 3; box(p, c + (0, .335, zc), (.050, .030, .045), ALU, None, .006)
+                for sx in (-.024, .024):
+                    o = c + (sx, .365, zc); lathe(p, [(.017, 0), (.017, .030), (.020, .045), (.026, .052), (.027, .056), (.022, .056)], o, Yu, CHR, 24 if fine else 8)
+                    if fine: cyl(p, o + (0, .002, 0), o + (0, .006, 0), .016, BLK, 16)
+            if fine: [tube(p, [c + (s * .05, .34, -hl * .9), c + (s * .05, .34, hl * .9)], .004, STEEL, 8) for s in (-1, 1)]   # the throttle linkage rods
+        else:
+            box(p, c + (0, .345, 0), (.085, .035, .09), ALU, None, .008); lathe(p, [(.0, 0), (.165, 0), (.172, .006), (.172, .014), (.165, .018), (.163, .058), (.170, .062), (.170, .072), (.150, .078), (.05, .082), (.045, .076), (0, .076)][::-1], c + (0, .385, 0), Yu, CHR, 72 if fine else 16)
+            if fine: lathe(p, [(.166, .018), (.166, .058)], c + (0, .385, 0), Yu, tone((.70, .55, .32)), 72); lathe(p, [(.010, .076), (.010, .092), (0, .094)], c + (0, .385, 0), Yu, CHR, 6)
         cyl(p, c + (0, .24, -hl - .05), c + (0, .36, -hl - .05), .045, BLK, n, bevel=.006)
     elif kind == "flat":
         box(p, c, (.14, .14, hl), blk, None, .02); [box(p, c + (s * .22, 0, 0), (.09, .09, hl), ALU, None, .01) for s in (-1, 1)]; [box(p, c + (s * .13 + s * .013 * i, 0, 0), (.003, .11, hl), ALU) for s in (-1, 1) for i in range(12 if fine else 3)]; box(p, c + (0, .20, 0), (.16, .07, .06), BLK, None, .02); lathe(p, [(.12, 0), (.12, .05), (0, .05)], c + (0, .10, -hl - .06), Zf, BLK, n)
     else:
-        box(p, c + (0, .06, 0), (.10, .17, hl), blk, None, .012); box(p, c + (0, -.15, 0), (.115, .055, hl), STEEL, None, .02); box(p, c + (0, .265, 0), (.10, .038, hl), blk, None, .008); box(p, c + (0, .335, 0), (.070, .034, hl * .97), cov, None, .016)
+        box(p, c + (0, .06, 0), (.10, .17, hl), blk, None, .012); box(p, c + (0, -.15, 0), (.115, .055, hl), STEEL, None, .02)
+        if flathead:   # the valves sit in the block beside the bores: only a flat cast head on top, finned, bolted down in rows
+            hd = cov if cov is not RED else blk; box(p, c + (0, .262, 0), (.112, .035, hl), hd, None, .010)
+            if fine:
+                [box(p, c + (0, .300, -hl + .03 + i * (2 * hl - .06) / 15), (.085, .007, .0035), hd, None, .002) for i in range(16)]
+                [lathe(p, [(.0085, 0), (.0085, .010), (.006, .013), (0, .013)], c + (sx, .297, z), Yu, STEEL, 6) for sx in (-.095, .095, -.035, .035) for z in np.linspace(-hl + .04, hl - .04, cyls + 1)]
+                box(p, c + (.122, .14, 0), (.018, .045, hl * .92), metal((.45, .43, .40), .42), None, .008)   # the valve-chest cover on the block's side
+        else: box(p, c + (0, .265, 0), (.10, .038, hl), blk, None, .008); box(p, c + (0, .335, 0), (.070, .034, hl * .97), cov, None, .016)
         box(p, c + (.17, .20, 0), (.035, .032, hl * .85), ALU, None, .014)
         for i in range(cyls if fine else 2):
-            z = -hl + pt * (i + .5) + .02; tb([(-.10, .22, z), (-.16, .20, z), (-.21, .08, z * .75), (-.22, -.08, -hl * .4 + z * .2)], .021, metal((.45, .43, .40), .42)); cyl(p, c + (.10, .21, z), c + (.15, .20, z), .018, ALU, 12)
-            cyl(p, c + (.09, .28, z), c + (.105, .33, z), .008, WHT, 10); tb([(.105, .33, z), (.12, .40, z), (.07, .42, z * .7), (.02, .40, 0)], .004, BLK)
-            if i < cyls - 1: lathe(p, [(.006, 0), (.006, .010), (0, .012)], c + (0, .367, z + pt / 2), Yu, CHR, 6)
+            z = -hl + pt * (i + .5) + .02; my = -.07 if flathead else 0; tb([(-.10, .22 + my, z), (-.16, .20 + my, z), (-.21, .08 + my * .5, z * .75), (-.22, -.08, -hl * .4 + z * .2)], .021, metal((.45, .43, .40), .42)); cyl(p, c + (.10, .21 + my, z), c + (.15, .20 + my, z), .018, ALU, 12)
+            if flathead: cyl(p, c + (.06, .296, z), c + (.06, .335, z), .008, WHT, 10); tb([(.06, .335, z), (.07, .37, z), (.11, .36, z * .7), (.15, .30, 0)], .004, BLK)
+            else:
+                cyl(p, c + (.09, .28, z), c + (.105, .33, z), .008, WHT, 10); tb([(.105, .33, z), (.12, .40, z), (.07, .42, z * .7), (.02, .40, 0)], .004, BLK)
+                if i < cyls - 1: lathe(p, [(.006, 0), (.006, .010), (0, .012)], c + (0, .367, z + pt / 2), Yu, CHR, 6)
         for i in range({"i6": 3, "i8": 2, "i4": 2}[kind]): z = (i - ({"i6": 3, "i8": 2, "i4": 2}[kind] - 1) / 2) * .17; cyl(p, c + (.205, .20, z), c + (.27, .20, z), .030, ALU, n, bevel=.004); lathe(p, [(.028, 0), (.034, .02), (.045, .045), (.049, .047), (.045, .049), (.030, .02)], c + (.27, .20, z), Xl, ALU, n)
         cyl(p, c + (0, .37, 0), c + (0, .43, 0), .035, BLK, n, bevel=.005)
     # pulleys, belt, fan, alternator, gearbox
