@@ -110,6 +110,10 @@ def weigh(V, T, J, D):
     along = (np.abs(V[:, 0]) - B.SHOULDER[0]) * B.U[0] + (V[:, 1] - B.SHOULDER[1]) * B.U[1]
     loose = (np.where((along > 556) & (np.abs(V[:, 0]) > 300), 0.25, 1.0) * (1 - stiff))[:, None]
     for _ in range(14): W += 0.6 * loose * (L @ W - W)
+    # the skin of the throat gives way to a turn of the head all the way down the neck, not in the few centimetres under the chin, where it pinched into a fold
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-9); down = h[:, 1] + 0.45 * np.clip(h[:, 2] - 50, 0, None); follow = smooth(down, -215, -75)
+    front = smooth(h[:, 2], 4, 30) * smooth(h[:, 1], -205, -165) * (1 - smooth(down, -92, -78)) * (np.abs(h[:, 0]) < 90); was = W[:, b("Head")].copy(); now = was * (1 - front) + follow * front
+    rest = np.maximum(1 - was, 1e-6); W *= np.where(front > 0, (1 - now) / rest, 1.0)[:, None]; W[:, b("Head")] = now
     lost = W.sum(1) < 1e-4
     if lost.any(): W[lost] = W[~lost][cKDTree(V[~lost]).query(V[lost])[1]]
     return W / W.sum(1, keepdims=True)

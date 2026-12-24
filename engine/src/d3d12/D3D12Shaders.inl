@@ -3254,7 +3254,10 @@ LitOut LitPS(LitVSOut i)
     // Reflections of the surroundings. Smooth surfaces leave theirs to the
     // composite pass (which finds them on screen, or falls back to the sky);
     // rough ones get a blurry sky reflection right here.
-    float2 brdf = envBRDF(NdotV, roughness);
+    // On skin a pore's or a lip line's far side counts as no flatter to the eye than this: the grazing flare, taken bump by bump,
+    // drew every one of them as a pale thread.
+    const float NdotVenv = i.mat == MAT_SKIN ? max(NdotV, 0.24) : NdotV;
+    float2 brdf = envBRDF(NdotVenv, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     if (skinDetail) envSpec3 *= skinCavity * specOcclusion(NdotV, ao, roughness);
     // Cloth is threads lying every way: it scatters what is around it, never shows it (a bright
@@ -3264,7 +3267,7 @@ LitOut LitPS(LitVSOut i)
     if (i.mat == MAT_SKIN) envSpec3 *= smoothstep(0.2, 0.5, texAO); // no street mirrored inside a mouth
     // Skin seen edge-on: the fine hairs and pores standing on it break the reflection up, and what it would mirror there is
     // mostly his own neck and ear. Left whole, the bright street drew pale streaks down his jaw and neck.
-    if (i.mat == MAT_SKIN) envSpec3 *= 1.0 - 0.82 * smoothstep(0.45, 0.88, 1.0 - NdotV);
+    if (i.mat == MAT_SKIN) envSpec3 *= 1.0 - 0.60 * smoothstep(0.45, 0.88, 1.0 - NdotV);
     if (strandRibbon) envSpec3 = 0.012 * i.strand; // a fibre reflects ~5% all round (Marschner R), no grazing flare at a ribbon's edges
     float envSpec = luminance(envSpec3);
     // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
@@ -3274,7 +3277,7 @@ LitOut LitPS(LitVSOut i)
     // up to it (adding both, plus a flat 12% floor, made windows glare).
     // gReflections = the reflection strength setting (0 = screen-space ones off).
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
-    float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
+    float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotVenv, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);

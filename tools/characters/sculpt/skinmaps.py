@@ -147,8 +147,10 @@ def paint(P, R, N, pit, chart):
     c = c * (1 + keep * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, (0.330, 0.205, 0.120), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
     deep = 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
+    # the face's sheet holds far finer marks than the neck's: they die away before the two meet, or a ragged step runs under the jaw
+    close = smooth(H[:, 1] + 0.45 * np.clip(H[:, 2] - 50, 0, None), -113, -84); far = 1 - head * (1 - close) * 0.92
     hgt = onface * (pore * (0.32 + 0.34 * broad) * deep + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
-    hgt *= (1 - lips) * (1 - nail)
+    hgt *= (1 - lips) * (1 - nail) * far
     hgt += lips * 2.4 * noise(Q * [110 / 14, 1.0, 12 / 14], 14.0, 3, 70)
     hgt += 1.6 * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
     hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + 4.5 * veins                                      # the knuckles' folds, the veins over the back of the hand
@@ -161,7 +163,7 @@ def paint(P, R, N, pit, chart):
     hgt -= 2.1 * fold; c = c * (1 - 0.045 * fold)[:, None]
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
-    hgt = hgt * (0.115 + 0.235 * onface) + 0.30 * nail - 0.22 * cuticle
+    hgt = hgt * (0.115 + 0.235 * onface * (0.45 + 0.55 * far)) + 0.30 * nail - 0.22 * cuticle
     rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - 0.10 * lips + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
