@@ -19,12 +19,21 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
-  cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
-  Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;
+  cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
+  Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
+  Sovereign. Their bodies are vvslov's models (converted by `tools/cars/newset/convert.py`, full pieces up
+  close: doors, hood, trunk, wipers, needles), read from Redline-Vehicles over the first versions, which
+  `tools/cars/period/build_period_car.py` still builds in Blender from the measurements in `models.py` (used
+  without access to the packs). They are judged by their day in `RedlineDrivingChecks` (drums, bias-ply tyres,
+  a two-speed automatic);
   `periodCarModel` picks one by what was sold and how old it would be. The crime game lists them (and
   AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
   The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
   beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+- **The time car** (AEON, the Aeon One): vvslov's rebuilt Hourglass, 850,000 triangles up close, read from
+  Redline-Vehicles (`vehicles/aeon/`) over the first build in `assets/cars/aeon/`, with the same hinges and
+  keys; its gullwing doors, reactor lid and (new) hood open (`--open-up`). `game/src/timetravel/TimeCarParts.cpp`
+  moves its pieces.
 - **Old Shy Town's traffic** (`PeriodTraffic.cpp`, crime game in 1871 and 1926): red and cream electric
   streetcars under the trolley wire (horse cars on the rails before 1893), 1920s tourers, sedans and
   trucks, delivery wagons and buggies with trotting horses. They run on a clock timetable down the
@@ -68,6 +77,16 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   puts its lights on, for night stills.
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
+- **vvslov's everyday cars** (the first 24, `addRealisticCars` in `game/src/NewSetCars.cpp`): 23 cars from the
+  1932 Redfield Coyle 32 hot rod to today's, every piece modelled, in traffic and at the kerbs like any car
+  (the 24th, a modern limousine, is the **Regent Laureate**). The first Ronin GTR-6 is the **Kazehara Kensei**
+  (vvslov kept both Ronins; the other comes with the true-to-life set). The lightest two (Minato Pixel 660, Coyle 32)
+  have softer crumple zones (`CarDesign::crumple`), so they fold as far as a normal car in the same crash.
+- **City cars** (`addCityCars`): the Checkered Metro Cab, Hoshida Serene Hybrid Cab and Hoshida Haven Access
+  Cab drive as taxis in traffic (the Access Cab's sliding rear doors run out and back along their track,
+  `PiecePart::path`); the **Garland Trailmaster Pursuit** is a police SUV only, beside the Brawler Pursuit on
+  patrol (about 1 in 3). The Collection's 1974 **Tangle Taxi** waits under a dust cover in the gate bay of a
+  fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, SPAWN, Supercar).
@@ -86,7 +105,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Without access a vehicle falls back to the car this repository has under its name, and the supercars are left
   out (their catalogue numbers stay, hidden). CI reads them with the secret `REDLINE_PACKS_TOKEN` and fails its
   configure step on Redline's own branches if any is missing.
-  To add or rebuild one: convert it into `assets/cars/<slug>/` (`tools/cars/newset/convert.py` or `heavy.py`),
+  The game downloads them from Redline-Vehicles' `main` branch (`REDLINE_VEHICLES_REF`).
+  To add or rebuild one: convert it into `assets/cars/<slug>/` (`tools/cars/newset/convert.py` or `heavy.py`;
+  the converter turns parts built inside out and doubles thin sheets seen from both sides, since the game draws
+  only a triangle's front, with `tools/cars/newset/facing.py`: it needs Blender's Python module),
   check it (`check.py`, `check_heavy.py`; with `REDLINE_VEHICLE_PACKS=<folder>` they read packs from another
   folder), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list`,
   add the new zip to Redline-Vehicles' `packs/` (never over an old one: a rebuilt vehicle has a new name) and its
