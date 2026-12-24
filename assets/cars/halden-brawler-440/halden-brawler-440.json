@@ -174,9 +174,9 @@
    "brake_rear": 3184
   },
   "light": {
-   "body": 57953,
+   "body": 57952,
    "glass": 15096,
-   "far": 7631,
+   "far": 7625,
    "wheel_front": 4522,
    "wheel_front_far": 697,
    "wheel_rear": 4522,

@@ -29,6 +29,10 @@ def write(path, meshes):
         f.write(b"RLCARPK3" + struct.pack("<I", len(meshes)))
         for name, part in meshes.items():
             P, N, C, M, U, T = part.arrays(); lo = P.min(0).astype("<f4"); ex = np.maximum(P.max(0) - lo, 1e-6).astype("<f4"); Q = np.clip(np.round((P - lo) / ex * 65535), 0, 65535)
+            # slivers that collapse to nothing once the points are stored as 16-bit steps (hems, bolt edges): drop them
+            Pq = Q * (ex / 65535) + lo; fq = np.cross(Pq[T[:, 1]] - Pq[T[:, 0]], Pq[T[:, 2]] - Pq[T[:, 0]]); T = T[np.linalg.norm(fq, axis=1) >= 2e-12]
+            # and every face wound the way its points' normals face (a hem strip turned the wrong way would be culled)
+            Pq = Q * (ex / 65535) + lo; fq = np.cross(Pq[T[:, 1]] - Pq[T[:, 0]], Pq[T[:, 2]] - Pq[T[:, 0]]); fl = np.einsum("ij,ij->i", fq, N[T].sum(1)) < 0; T = T.copy(); T[fl] = T[fl][:, [0, 2, 1]]
             raw = b"".join([_planes(Q[:, k], "<u2") for k in range(3)] + [_planes(o, "<u2") for o in _oct(N)] + [_planes(np.round(np.clip(C[:, k], 0, 1) * 255), "u1") for k in range(3)]
                            + [_planes(M, "u1")] + [_planes(U[:, k].astype("<f4").view("<u4"), "<u4") for k in range(2)] + [_planes(T.ravel(), "<u4")])
             z = zlib.compress(raw, 9); b = name.encode(); f.write(struct.pack("<I", len(b)) + b + struct.pack("<II", len(P), T.size) + lo.tobytes() + ex.tobytes() + struct.pack("<I", len(z)) + z)

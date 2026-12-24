@@ -44,7 +44,7 @@
    "pivot": [
     1.0199643853117584,
     0.6,
-    0.9216999899693136
+    0.9296999899693136
    ],
    "axis": [
     0.021483420377797328,
@@ -60,9 +60,9 @@
     -0.15830000000000014
    ],
    "axis": [
-    -0.07820618870057751,
-    -0.9775773587572189,
-    -0.19551547175144376
+    0.014951630739999396,
+    -0.9998882181215132,
+    -0.0
    ],
    "openDegrees": 62
   },
@@ -161,14 +161,14 @@
    "glass": 43624,
    "engine": 12974,
    "exhaust": 4176,
-   "door_front_left": 36386,
-   "door_front_right": 36386,
-   "door_rear_left": 21752,
-   "door_rear_right": 21752,
-   "glass_door_front_left": 5518,
-   "glass_door_front_right": 5518,
-   "glass_door_rear_left": 6018,
-   "glass_door_rear_right": 6018,
+   "door_front_left": 36532,
+   "door_front_right": 36532,
+   "door_rear_left": 21772,
+   "door_rear_right": 21772,
+   "glass_door_front_left": 5540,
+   "glass_door_front_right": 5540,
+   "glass_door_rear_left": 6024,
+   "glass_door_rear_right": 6024,
    "hood": 36048,
    "steering": 4156,
    "wheel_front": 38244,
@@ -177,9 +177,9 @@
    "brake_rear": 1436
   },
   "light": {
-   "body": 57939,
-   "glass": 35428,
-   "far": 5035,
+   "body": 57936,
+   "glass": 35448,
+   "far": 5024,
    "wheel_front": 5092,
    "wheel_front_far": 696,
    "wheel_rear": 5092,
@@ -188,6 +188,6 @@
    "brake_rear": 240
   }
  },
- "trianglesUpClose": 807178,
+ "trianglesUpClose": 807566,
  "movingParts": 20
 }
