@@ -12,6 +12,8 @@
 
 namespace fs = std::filesystem;
 
+#include <redline/Mesh.h>
+
 namespace sandbox {
 
 namespace {
@@ -23,7 +25,8 @@ constexpr const char* kHeader =
     "physics_bodies,physics_active,player_x,player_y,player_z,camera_x,camera_y,camera_z,heading_deg,in_car,"
     "stress_test,stress_s,hitches_33ms,hitches_50ms,hitches_100ms,meshes_uploaded,upload_mb,"
     "stream_holes,stream_hole_frames,stream_upload_worst_ms,stream_waiting_copies,stream_cache_mb,stream_detail_scale,"
-    "speed_kmh,geometry_heap_mb,geometry_used_mb,staging_mb,copies_in_flight,copy_waits,record_ms,command_lists,async_compute";
+    "speed_kmh,geometry_heap_mb,geometry_used_mb,staging_mb,copies_in_flight,copy_waits,record_ms,command_lists,async_compute,"
+    "vram_in_system_ram_mb,geometry_dedicated_mb,meshes_drawn_after_free";
 
 // Text in a CSV cell: quoted, inner quotes doubled.
 std::string csvText(const std::string& s)
@@ -169,7 +172,7 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
                  "%zu,%zu,%.0f,%.0f,%zu,%.0f,%d,%d,%d,"
                  "%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%d,"
                  "%s,%.1f,%d,%d,%d,%u,%.1f,"
-                 "%zu,%zu,%.2f,%zu,%.0f,%.2f,%.0f,%.0f,%.0f,%.0f,%u,%llu,%.2f,%u,%d\n",
+                 "%zu,%zu,%.2f,%zu,%.0f,%.2f,%.0f,%.0f,%.0f,%.0f,%u,%llu,%.2f,%u,%d,%.0f,%.0f,%llu\n",
                  t, wallClock().c_str(), double(fps), double(avg), double(percentile(f, 0.5f)),
                  double(percentile(f, 0.95f)), double(percentile(f, 0.99f)), double(f.empty() ? 0.0f : f.back()), f.size(),
                  double(sim), double(stream), double(drawList), double(render), double(present), double(gpuWait), csvText(sections).c_str(),
@@ -182,7 +185,9 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
                  w.meshesUploaded, double(w.uploadMegabytes), w.streamHoles, w.streamHoleFrames,
                  double(w.streamUploadWorstMs), w.streamWaitingCopies, double(w.streamCacheMB), double(w.streamDetailScale),
                  double(w.speedKmh), double(rs.streamHeapMB), double(rs.streamUsedMB), double(rs.stagingMB), rs.copiesInFlight,
-                 static_cast<unsigned long long>(rs.copyWaits), double(rs.recordMs), rs.commandLists, rs.asyncCompute ? 1 : 0);
+                 static_cast<unsigned long long>(rs.copyWaits), double(rs.recordMs), rs.commandLists, rs.asyncCompute ? 1 : 0,
+                 double(rs.gpuSystemMemoryMB), double(rs.streamDedicatedMB),
+                 static_cast<unsigned long long>(redline::meshesDrawnAfterFree()));
     std::fflush(m_file);
 }
 
