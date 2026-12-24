@@ -161,6 +161,7 @@ struct FrameConstants {
     glm::vec4 cloudGlow;       // the city's light on the cloud base at night
     glm::vec4 cloudShadowInfo; // cloud shadow map: corner, size (0 = none), plane height
     glm::vec4 twilight;        // Environment::twilight: set-sun horizon direction, warm band strength
+    glm::vec4 screenFx;        // ScreenEffects fringe, flash, backdrop (TonemapPS; the draw constants are full)
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -3157,6 +3158,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
     fc.twilight = env.twilight;
+    fc.screenFx = glm::vec4(screenEffects.fringe, screenEffects.flash, screenEffects.backdrop, 0.0f);
     fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;
@@ -4021,7 +4023,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_localLum[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
-    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
+    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time (fringe, flash, backdrop ride in gScreenFx).
     const ScreenEffects& fx = screenEffects;
     const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
     const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,

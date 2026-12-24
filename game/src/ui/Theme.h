@@ -12,6 +12,15 @@ namespace sandbox::ui::theme {
 constexpr int kTitleFont = 0;    // Bebas Neue: headings, menu items (same as the HUD)
 constexpr int kTextFont = 1;     // Barlow SemiBold: everything you read
 constexpr int kReadableFont = 2; // Atkinson Hyperlegible: the "easy to read" option
+constexpr int kBrushFont = 3;    // Permanent Marker, capitals only: the death screen's brush word (hud/DeathScreen.h)
+// The brush face's letters and size (bakeBrushFont): any canvas that draws with
+// it bakes the same fonts in the same order as FrontEnd::loadFonts.
+inline const char* kBrushLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!'";
+constexpr float kBrushSize = 120.0f;
+// Bakes the menu fonts (title, text, readable, brush) into `canvas` in
+// FrontEnd's order, so it shares the front end's overlay image. Returns the
+// brush font's number, or -1 if any font is missing.
+int bakeMenuFonts(redline::OverlayCanvas& canvas);
 
 inline redline::Rgba red(float a = 1.0f) { return {0.93f, 0.13f, 0.18f, a}; }
 inline redline::Rgba text(float a = 1.0f) { return {0.96f, 0.95f, 0.93f, a}; }

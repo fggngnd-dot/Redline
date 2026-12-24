@@ -2934,7 +2934,12 @@ void main()
     }
     vec3 color;
     vec3 ambientPart = vec3(0.0);
-    vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) : indoorLight(P);
+    // Interior surfaces take the room's own light where the game has given the room one (a
+    // dim museum, a bright food hall), else the standard warm ceiling light.
+    vec3 volumeLight = indoorLight(P);
+    vec3 roomLight = vMaterial == MAT_INTERIOR ? (any(greaterThan(volumeLight, vec3(0.0))) ? volumeLight * 1.05
+                                                  : vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid))
+                                               : volumeLight;
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     if (indoors) {
@@ -2946,6 +2951,9 @@ void main()
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        // The room's own lamps (spots, light panels, lightboxes: Renderer::localLights) pool on
+        // the floor and walls over that even light.
+        color += localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         if (vMaterial == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
             color *= v;
@@ -3725,7 +3733,7 @@ vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
 uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
 uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
-// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time.
+// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time, fringe, flash, backdrop.
 uniform vec4 uFxA;
 uniform vec4 uFxB;
 uniform vec4 uFxC;
@@ -3742,7 +3750,7 @@ void main()
 {
     vec2 uv = vUv;
     vec3 c;
-    if (uFxA != vec4(0.0) || uFxB != vec4(0.0) || uFxC.w > 0.0) {
+    if (uFxA != vec4(0.0) || uFxB != vec4(0.0) || uFxC.w > 0.0 || uFxD.yzw != vec3(0.0)) {
         float t = uFxD.x;
         // Wobble: the picture sways and swims.
         uv += uFxA.z * 0.012 * vec2(sin(t * 0.9 + uv.y * 6.0), cos(t * 0.7 + uv.x * 5.0));
@@ -3750,6 +3758,30 @@ void main()
         // Blur: three rings of taps, each turned against the last, 6 px wide per unit at 1080p
         // (1 = a few pixels for a groggy head; ~3.3 = the 20 px behind the vehicle menu).
         c = sceneAt(uv);
+        // Backdrop: a heavy blur behind a menu (two rings of taps, about 20 px at 1080p).
+        if (uFxD.w > 0.0) {
+            float r = uFxD.w * 20.0 * float(textureSize(uScene, 0).y) / 1080.0;
+            vec3 sum = c;
+            for (int k = 0; k < 12; ++k) {
+                float a = float(k) * 0.5235988;
+                vec2 o = vec2(cos(a), sin(a)) * px;
+                sum += sceneAt(uv + o * r) + sceneAt(uv + o.yx * vec2(-1.0, 1.0) * r * 0.5);
+            }
+            c = sum / 25.0;
+        }
+        // Fringe: red and blue pulled apart and the picture smeared out from the centre.
+        if (uFxD.y > 0.0) {
+            vec2 dir = uv - 0.5;
+            vec3 sum = vec3(0.0);
+            for (int k = 0; k < 6; ++k) {
+                float s = 1.0 - uFxD.y * 0.045 * float(k) / 5.0;
+                vec2 u2 = 0.5 + dir * s;
+                vec2 ca = dir * uFxD.y * 0.018;
+                sum += vec3(sceneAt(u2 - ca).r, sceneAt(u2).g, sceneAt(u2 + ca).b);
+            }
+            c = mix(c, sum / 6.0, min(uFxD.y * 2.0, 1.0));
+        }
+        // Blur: a soft ring of taps (a few pixels wide).
         if (uFxA.x > 0.0) {
             float r = uFxA.x * 6.0 * float(textureSize(uScene, 0).y) / 1080.0;
             vec3 sum = c;
@@ -3792,7 +3824,7 @@ void main()
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
-    if (uFxA.w > 0.0 || uFxB != vec4(0.0) || uFxC.w > 0.0) {
+    if (uFxA.w > 0.0 || uFxB != vec4(0.0) || uFxC.w > 0.0 || uFxD.z > 0.0) {
         float t = uFxD.x;
         float edge = smoothstep(0.12, 0.55, length(d * vec2(1.3, 1.0)));
         // Tint, then grey or extra colour.
@@ -3809,6 +3841,8 @@ void main()
         c *= 1.0 - uFxA.w * edge * 0.85;
         float beat = pow(max(sin(t * 7.5), 0.0), 8.0) + 0.6 * pow(max(sin(t * 7.5 - 0.9), 0.0), 8.0);
         c = mix(c, vec3(0.45, 0.0, 0.02), uFxB.z * edge * (0.35 + 0.45 * beat));
+        // Flash: blown out toward a pale cyan-white (screen blend), stronger in the middle.
+        c = 1.0 - (1.0 - c) * (1.0 - uFxD.z * vec3(0.7, 0.97, 1.0) * (1.0 - 0.35 * edge));
         c *= 1.0 - uFxB.w;
         c = clamp(c, 0.0, 1.0);
     }

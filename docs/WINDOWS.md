@@ -96,7 +96,8 @@ debugger; F12 now does nothing in the game.)
 | Tab | Useful things in it |
 | --- | --- |
 | **TELEPORT** | Pick a town, landmark or wild-country place and go there; *Back to the start*; *Fly camera here* |
-| **SPAWN** | A car (and *Put me in it, on the road*), an animal, every species in a row, *Every weapon, full ammo*, *Infinite ammo*, range dummies, a hunting licence, crates and barrels |
+| **VEHICLES** | Every vehicle on a list for its class (*Spawn in front of me: Supercars* and so on), *Put me in it, on the road*, *Drive a semi from here*, bicycles and scooters (*Ride it from here*), boats (*Take it out off Navel Pier*) |
+| **SPAWN** | An animal, every species in a row, *Every weapon, full ammo*, *Infinite ammo*, range dummies, a hunting licence, crates and barrels |
 | **PLAYER** | *God mode*, *Infinite stamina*, *No injuries*, *No addiction or sickness*, *Max cores*, *All of the above*, *Heal me*, *HUD test pattern*, *Minimap 3D buildings*, test hits (*punched from the left*, *shot from behind*) |
 | **STORY** | Start any mission, *Start a new story*, *Give up this mission*, *Autoplay the mission* (teleports through each objective), *Reload mission files*, *Forget every story flag*, *Autosave now* |
 | **WORLD** | *Time of day*, *Time scale*, *Wet streets*, traffic / pedestrians / wildlife on or off, *Detection meters*, *Go to the nearest substation*, *Black out this district*, *Blow up its substation*, *Restore all power*, *Freeze streaming* |
