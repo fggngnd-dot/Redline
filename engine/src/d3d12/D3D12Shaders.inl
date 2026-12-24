@@ -1691,11 +1691,15 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
 struct LitOut
 {
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
+#ifdef GLASSPASS // see-through things: what they add, and how much of each colour behind them comes through
+    float4 through : SV_Target1;
+#else
 #ifndef PROBE // a scene probe face has only the colour
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
 #endif
     float2 motion : SV_Target3;  // screen motion since last frame (uv units)
+#endif
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
@@ -1911,6 +1915,7 @@ LitOut LitPS(LitVSOut i)
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
+    float3 paneThrough = -1.0; // coloured glass: how much of each colour comes through (below 0: 1 - paneAlpha of all)
     // Fur: the undercoat, or a shell showing only the hairs that reach its height.
     bool fur = i.mat == 27u;
     float furH = 0.0, furShade = 1.0, furTone = 1.0;
@@ -3339,9 +3344,11 @@ LitOut LitPS(LitVSOut i)
         if (indoors && i.mat != MAT_CARGLASS) {
             // Glass in a room: what is behind it, and the room on top of that. Its colour is what comes through the
             // sheet; you look through two faces, so each takes the square root.
-            float through = 0.985 * sqrt(saturate(luminance(albedo)));
+            float3 through3 = 0.985 * sqrt(saturate(albedo));
+            float through = luminance(through3);
             float shine = min(Fp * 1.5, 1.0) * lerp(0.5, 1.0, ao); // (its two faces; less of the room reaches under a table top)
             paneAlpha = 1.0 - through * (1.0 - shine);
+            paneThrough = through3 * (1.0 - shine);
             color = (roomReflection(reflect(-V, N), 0.02, gRoomLo, gRoomHi) * shine + albedo * (1.0 - through) * 0.03) * roomLight / max(paneAlpha, 0.02);
         }
         reflectWeight = 0.0;
@@ -3364,12 +3371,23 @@ LitOut LitPS(LitVSOut i)
         color = pbrRangeColor(albedo, i.mat == MAT_PAINT ? 0.0 : metal) / max(gExposure, 1e-4);
 #endif
     LitOut o;
+#ifdef GLASSPASS
+    float3 comesThrough = paneThrough.x < 0.0 ? (1.0 - paneAlpha).xxx : paneThrough;
+#ifdef GLASSDIM // onto the ambient target and the surface target's reflection weight, which multiply by it
+    o.color = float4(saturate(comesThrough), 1.0);
+    o.through = float4(0.0, 0.0, 0.0, saturate(luminance(comesThrough)));
+#else
+    o.color = float4(color * paneAlpha, 1.0);
+    o.through = float4(comesThrough, 1.0);
+#endif
+#else
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
+#endif
     return o;
 }
 )HLSL";
@@ -3530,6 +3548,17 @@ float4 CompositeScene(FullscreenOut i)
                 if (down > 0.0) {
                     float4 ground = roomFloorSeen(rel.y + lo.y);
                     refl = lerp(refl, ground.rgb, ground.a * down);
+                    // The very spot it meets the floor, when that is in the picture: its boards and rugs, without the gaps
+                    // the walk below leaves far out along the ray. (Whatever stands in between, the walk finds.)
+                    float4 c = mul(gViewProj, float4(rel + R * (-lo.y * inv.y), 1.0));
+                    float2 at = c.xy / max(c.w, gNearPlane) * float2(0.5, -0.5) + 0.5;
+                    if (c.w > gNearPlane && all(at > 0.0) && all(at < 1.0)) {
+                        float d = tSrc1.SampleLevel(sPoint, at, 0).r;
+                        float off = d > 0.0 ? abs(relFromDepth(at, d).y - (rel.y + lo.y)) : 1.0;
+                        float seen = (1.0 - smoothstep(0.03, 0.08, off)) * smoothstep(0.7, 0.9, tSrc2.SampleLevel(sPoint, at, 0).y);
+                        float edge = saturate(min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y)) * 10.0);
+                        refl = lerp(refl, tSrc0.SampleLevel(sLinear, at, 0).rgb, seen * edge * down);
+                    }
                 }
             }
         } else

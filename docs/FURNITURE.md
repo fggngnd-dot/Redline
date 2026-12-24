@@ -106,7 +106,8 @@ short fade. A moving part may have `_LODn` endings too, or one mesh for all dist
 - Metal reflects the room. **Mirror-bright chrome needs roughness below 0.12 with metal 1**: it then reflects what is on
   screen as well. Rougher metal gets a blurred room.
 - **Mirrors:** name the mesh `glass_mirror...`, or give it the material name `mirror_silver`. No textures needed.
-- **Glass:** its own mesh, `glass_<something>`. All of it is drawn see-through, so keep frames out of that mesh.
+- **Glass:** its own mesh, `glass_<something>`. All of it is drawn see-through, so keep frames out of that mesh. Its base
+  colour is what comes through: (0.52, 0.74, 0.92) is a blue water bottle (Direct3D 12; the OpenGL fallback only darkens).
 - **Lamps and screens:** `glow_shade`, `glow_bulb`, `glow_screen`. Each becomes a light that E switches, without any line for
   it: 600 lumens at 2700 K for a shade or bulb, 250 at 7500 K for a screen. One switch works a lamp's shade and its bulbs.
   When the file names lamps with `lamp`, its other `glow_` parts (a sign, buttons, pixels) switch on with the nearest one and only
@@ -188,6 +189,13 @@ chair tucks under a table), `use` (what a room asks for: `bed`, `hotel_bed`, `de
 conditions it suits (0 derelict to 5 luxury), what it's made of and its weight. Everything else is read from the models:
 size, the middle of the footprint, the height of the flat top things stand on, the height people sit at, names, prices,
 colours, texture sources. It stops and says so if a file is missing, a texture has no source or anything came from outside.
+
+What rooms ask for, by `use`: `bed`, `hotel_bed`, `nightstand`, `hotel_nightstand`, `dresser`, `cabinet` (bedroom),
+`living_cabinet`, `sofa`, `big_sofa`, `armchair`, `hotel_armchair`, `visitor_chair`, `barber_chair`, `coffee_table`,
+`side_table`, `ottoman`, `bookshelf`, `sideboard`, `dining_table`, `round_table`, `cafe_table`, `diner_table`,
+`dining_chair`, `cafe_chair`, `diner_chair`, `porch_chair`, `bar_stool`, `diner_stool`, `desk`, `boss_desk`, `desk_chair`,
+`boss_chair`, `office_shelves`, `shelves`, `workshop_shelves`, `workshop_stool`, `workbench`. A use nobody asks for is
+harmless: the piece just stays in the shop. `make_batch.py ... --stock-only` writes only the list, to try other uses.
 
 Textures delivered as .png become fine .jpg on the way.
 
