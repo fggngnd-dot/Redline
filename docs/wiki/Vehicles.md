@@ -2,6 +2,8 @@
 
 ![Driving, chase camera](../screenshots/latest/chase-cam.jpg)
 
+Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Catalogue|Vehicle-Catalogue]]. This page is about how they drive and break.
+
 ## Cars
 
 - **Models built in code** (`game/src/CarModels.cpp`) at true size from each model's body sections:

@@ -376,6 +376,10 @@ int main()
         check(h.phase == NewsChopper::Phase::Orbit, "up and circling the chase by itself", took);
         float lowest = 1e9f, widest = 0.0f, rotor = 0.0f;
         bool sees = false;
+        // The police lose you: you duck down out of the officers' sight (they may be right there by now:
+        // how soon the first car arrives decides whether they still had eyes on you when the helicopter
+        // came over, and with that whether this check ran at all). The camera up above still has you.
+        sim.player().hide(sim.player().feet(), sim.player().yaw());
         run(sim, 60.0f, [&] {
             const glm::vec3 p = city.newsChopper().position;
             lowest = std::min(lowest, p.y - w.groundHeight({p.x, p.z}));

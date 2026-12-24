@@ -33,6 +33,10 @@ int residentCount();
 size_t residentBytes();
 // Wait for every read under way (tests, screenshots).
 void finishLoads();
+// On: update() waits for every read asked for, so a model is ready the step after it was asked for, however
+// fast the machine. A deterministic game (Simulation::deterministic: the checks) has to have this, or which
+// supercar turns up where depends on the worker's timing, and the same run plays differently on CI.
+void waitForReads(bool on);
 
 } // namespace carpacks
 } // namespace sandbox

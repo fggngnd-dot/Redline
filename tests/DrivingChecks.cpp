@@ -1027,8 +1027,18 @@ int main()
                 // would sweep into them) skips for longer, a quarter of a second at most.
                 const auto sagAt = [](float hz) { return 9.81f / ((6.2831853f * hz) * (6.2831853f * hz)); };
                 const float hang = std::min(sagAt(s.frontSpringHz), sagAt(s.rearSpringHz)) + s.extraDroop;
-                const int skip = hang < 0.045f ? 15 : 6;
-                check(liftSteps <= skip, at + ": wheels stay down (steps with two or more up, " + (skip > 6 ? std::string("0.25") : std::string("0.1")) + " s at most)", liftSteps);
+                // How long that is follows from the drop: after the hanging wheel runs out of travel the car falls the
+                // rest of the bump's height, once per axle. The allowance is half again on those two falls (no less than
+                // the quarter second), so a real hop or a bounce along still fails. (Windows' build lands its runs a
+                // few steps later than Linux's: the Falke K12 took 12 steps here, 16 there.)
+                float top = 0.0f;
+                for (const glm::vec2& q : ob.profile)
+                    top = std::max(top, q.y);
+                const float fall = std::sqrt(2.0f * std::max(0.0f, top - hang) / 9.81f);
+                const int skip = hang < 0.045f ? std::max(15, int(std::ceil(1.5f * 2.0f * fall / kStep))) : 6;
+                char most[16];
+                std::snprintf(most, sizeof most, "%.2f", double(skip * kStep));
+                check(liftSteps <= skip, at + ": wheels stay down (steps with two or more up, " + most + " s at most)", liftSteps);
                 check(touches == 0, at + ": the body never touches", touches);
                 // A city speed hump is built to be driven at 30 without hitting anything. A sharp parking bump
                 // or a driveway kerb may touch a low car's bump stops for a moment (real ones do).

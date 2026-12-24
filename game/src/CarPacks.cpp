@@ -23,6 +23,7 @@ struct Slot {
 };
 
 std::mutex g_lock;
+bool g_waitForReads = false; // waitForReads()
 std::vector<CarModelData>* g_models = nullptr;
 std::vector<Slot> g_slots;
 
@@ -108,6 +109,11 @@ void detach(const std::vector<CarModelData>* models)
         attach(nullptr);
 }
 
+void waitForReads(bool on)
+{
+    g_waitForReads = on;
+}
+
 bool ready(int model)
 {
     if (!lazy(model))
@@ -156,7 +162,7 @@ void update(const std::vector<bool>& inUse, float seconds)
     std::lock_guard<std::mutex> l(g_lock);
     for (size_t i = 0; i < g_slots.size(); ++i) {
         Slot& s = g_slots[i];
-        if (s.state == Slot::State::Loading && s.load.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        if (s.state == Slot::State::Loading && (g_waitForReads || s.load.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
             std::unique_ptr<CarModelData> got = s.load.get();
             if (got) {
                 takeIn(int(i), *got);
