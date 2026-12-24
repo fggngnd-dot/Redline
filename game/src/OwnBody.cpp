@@ -244,7 +244,7 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (const Expression& e : file->expressions)
             faceRig->units.push_back({e.name, {}, {}});
     }
-    std::vector<std::pair<uint32_t, uint32_t>> jacket, zips, inner; // vertex ranges, to keep the jacket outside
+    std::vector<std::pair<uint32_t, uint32_t>> jacket, zips, inner, trousers, shoes; // vertex ranges, to keep the jacket outside
     for (const Part& part : file->parts) {
         redline::Material material = redline::Material::Skin;
         const bool cloth = part.name.rfind("cloth:", 0) == 0;
@@ -316,6 +316,10 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             jacket.emplace_back(base, part.vertices);
         else if (layerName == "cloth:jeans" || layerName == "cloth:tee")
             inner.emplace_back(base, part.vertices);
+        if (layerName == "cloth:jeans")
+            trousers.emplace_back(base, part.vertices);
+        else if (layerName == "cloth:shoes")
+            shoes.emplace_back(base, part.vertices);
         if (clothRig && layerName == "cloth:bomber")
             findFolds(out.bindPose.vertices, base, part.vertices, *clothRig);
         for (uint32_t t = 0; t < part.triangles * 3; ++t)
@@ -327,6 +331,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 faceRig->units[u].offsets.emplace_back(placed[i], by);
     if (clothRig && !jacket.empty() && !inner.empty() && characterBuild(pack.name).clearHem)
         findHem(out, jacket, zips, inner, *clothRig);
+    if (clothRig && characterBuild(pack.name).clearHem)
+        findLegHems(out, trousers, shoes, *clothRig);
     if (clothRig) {
         std::sort(guides.begin(), guides.end(), [](const Guide& a, const Guide& b) { return a.tipW > b.tipW; });
         for (const Guide& a : guides) {

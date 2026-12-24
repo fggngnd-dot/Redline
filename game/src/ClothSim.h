@@ -57,6 +57,9 @@ void findFolds(const std::vector<redline::Vertex>& bindPose, uint32_t first, uin
 // bind pose), for keepHem.
 void findHem(const redline::SkinnedMeshData& skin, const std::vector<std::pair<uint32_t, uint32_t>>& jacket,
              const std::vector<std::pair<uint32_t, uint32_t>>& zip, const std::vector<std::pair<uint32_t, uint32_t>>& inner, ClothRig& rig);
+// The same for the ends of the trousers' legs over the shoes, whose heels rise into them with every step.
+void findLegHems(const redline::SkinnedMeshData& skin, const std::vector<std::pair<uint32_t, uint32_t>>& trousers,
+                 const std::vector<std::pair<uint32_t, uint32_t>>& shoes, ClothRig& rig);
 // After updateCloth: cloth that sank into what is under it comes back out to where it lies on them. Nothing without pairs.
 void keepHem(const ClothRig& rig, std::vector<redline::Vertex>& skinned);
 // How bunched up the cloth is in this pose (after updateCloth): the shader raises folds across it there.

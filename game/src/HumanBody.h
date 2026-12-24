@@ -56,7 +56,7 @@ struct ClothRig {
     std::vector<Patch> patches;
     std::vector<std::pair<uint32_t, uint32_t>> creased; // skin vertex, its patch
     // The jacket over the trousers and the shirt: one of its vertices, one of theirs under it, and how far out along that one's normal it must stay.
-    struct Hem { uint32_t vertex, under; float out; };
+    struct Hem { uint32_t vertex, under; float out; float reach = 0.0f; }; // reach > 0: only while within that far (m) of it along the surface
     std::vector<Hem> hem;
     std::vector<std::pair<uint32_t, uint32_t>> sewn; // a vertex of the zip, the jacket's it goes along with
     bool valid() const { return guides > 0 && !vertices.empty(); }

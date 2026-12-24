@@ -365,6 +365,7 @@ def edges(C, BV, BN):
         d, q = tree.query(fit, k=6); n = unit(BN[q].mean(1)); out = ((fit - BV[q].mean(1)) * n).sum(1); gap = (3.0 - out[d[:, 0] < 40]).max(initial=0)          # wide enough for his wrist all round
         c = line @ np.linalg.lstsq(line[core], fit[core], rcond=None)[0]; r = fit - c; fit = fit + unit(r) * min(gap, 8.0); V[m] += (fit - V[m]) * k; W[m] += (w / w.sum(1, keepdims=True) - W[m]) * k; print("cuff opened %.1f mm" % min(gap, 8.0))
     e = np.unique(rims(F)); e = e[(np.abs(X[e, 0]) < 60) & (X[e, 2] > 0) & (X[e, 1] < 1500)]
+    if FACE_F: e = e[~((X[e, 1] < X[e, 1].min() + 3) & (np.abs(X[e, 0]) > 34))]                  # not the first centimetres of the hem: drawn into the front's line, they crumpled the corner
     for s in (1, -1):
         q = e[X[e, 0] * s > 0]; q = q[np.argsort(-X[q, 1])]; L, at = even_line(V[q], 38.0); g = np.exp(-0.5 * ((at[:, None] - at) / 25.0) ** 2); S = (g / g.sum(1, keepdims=True)) @ W[q]
         near = np.where(~slv & (X[:, 0] * s > 0) & (X[:, 2] > 0) & (np.abs(X[:, 0]) < 130))[0]; d, i = cKDTree(X[q]).query(X[near]); k = np.exp(-(d / 24) ** 2)[:, None]; V[near] += (L - V[q])[i] * k; W[near] += (S[i] - W[near]) * k
@@ -485,6 +486,14 @@ def knit_smooth(C, BV, BN):
     print("top smoothed %.1f mm at most" % np.linalg.norm(V - was, axis=1).max()); return V, W
 
 
+def over_shoes(C, K):
+    """The jeans' hems lie outside the trainers with room for the ankle to move: a heel came through one."""
+    V, F, sv = C["jeans_v"].astype(float), C["jeans_f"], K["shoe_v"]; S = np.vstack([sv, sv * [-1, 1, 1]]); N = normals(sv, K["shoe_f"]); N = np.vstack([N, N * [-1, 1, 1]]); _, avg = ridge(V, F, normals(V, F), 1)
+    d, i = cKDTree(S).query(V, k=8); out = ((V[:, None] - S[i]) * N[i]).sum(2).mean(1); push = (6.0 - out).clip(0, 10) * (d[:, 0] < 16) * (V[:, 1] < 190)
+    for _ in range(8): push = np.maximum(push, 0.92 * (avg @ push))
+    C["jeans_v"] = V + unit(N[i].mean(1) * [1, 0, 1] + 1e-9) * push[:, None]; print("jeans moved off the shoes %.1f mm at most, %d points" % (push.max(), (push > 0.5).sum()))
+
+
 def settle(C, BV, BN):
     """The draped cloth tidied before anything is baked from it: broad folds in the denim, the tee held behind the jacket's hem."""
     V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
@@ -543,7 +552,7 @@ def settle(C, BV, BN):
     ring = lambda m: np.column_stack([f * g for g in (np.ones(len(m)), up[m]) for f in [np.ones(len(m))] + [fn(k * t[m]) for k in range(1, 5) for fn in (np.sin, np.cos)]])       # noqa: E731
     B = ring(band); fit = np.linalg.solve(B.T @ B + 0.02 * len(band) * 1e-2 * np.eye(B.shape[1]), B.T @ V[band]); m = np.where(~slv & (y < 1040))[0]
     k = (1 - smooth(y[m], 994, 1034)) * smooth(np.pi - np.abs(t[m]), 0.10, 0.45); V[m] += (ring(m) @ fit - V[m]) * k[:, None]
-    d, i = cKDTree(J).query(V[m], k=6); out = ((V[m] - J[i[:, 0]]) * JN[i[:, 0]]).sum(1); V[m] += JN[i].mean(1) * [1, 0, 1] * ((9.0 - out).clip(0, 15) * (d[:, 0] < 60) * k)[:, None]
+    d, i = cKDTree(J).query(V[m], k=6); out = ((V[m] - J[i[:, 0]]) * JN[i[:, 0]]).sum(1); V[m] += JN[i].mean(1) * [1, 0, 1] * (((12.0 if FACE_F else 9.0) - out).clip(0, 15) * (d[:, 0] < 60) * k)[:, None]
     # the drape crumpled him a hook between the shoulder blades, a diagonal across the back and a knot at one hip, there in every pose:
     # the cloth lies calmer, and hangs in the folds a jacket really has
     calm = V.copy(); edge = np.zeros(len(V)); edge[np.unique(rims(C["bomber_f"]))] = 1
@@ -609,7 +618,7 @@ def main():
     a = sys.argv[sys.argv.index("--") + 1:]; size = int(a[4]) if len(a) > 4 else 2048; t0 = time.time(); b = BONES.index
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     G, C, K = np.load(a[0]), np.load(a[1]), np.load(a[2]); BV, BT = G["v"], G["t"]; BN = normals(BV, BT)
-    C = {k: C[k] for k in C.files}; settle(C, BV, BN); jacket = "bomber_v" in C; jacket and edges(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, *(finer(BV, BT, np.load(a[0].replace(".npz", "-normals.npy")).astype(float), BW) if WOMAN else (BV, BN, BW)), "tee", 3.0 if WOMAN else 1.8, 26); jacket and collar(C, BV, BN, BW)
+    C = {k: C[k] for k in C.files}; settle(C, BV, BN); FACE_F and over_shoes(C, K); jacket = "bomber_v" in C; jacket and edges(C, BV, BN); BW = np.load(a[0].replace(".npz", "-weights.npy")).astype(float); collar(C, *(finer(BV, BT, np.load(a[0].replace(".npz", "-normals.npy")).astype(float), BW) if WOMAN else (BV, BN, BW)), "tee", 3.0 if WOMAN else 1.8, 26); jacket and collar(C, BV, BN, BW)
     folder = a[3].replace(".npz", ""); os.makedirs(folder, exist_ok=True); out = dict(names=[], textures=[], folder=os.path.basename(folder))
     # ---- trainers: a light mesh, its detail baked from the sculpt
     sv, sf = K["shoe_v"], K["shoe_f"]; o = make("shoe", sv, sf); reduce(o, 15000, 0.35 + 0.4 * smooth(sv[:, 1], 28, 40)); V, T = arrays(o); bpy.data.objects.remove(o)
@@ -645,7 +654,9 @@ def main():
         for _ in range(dict(jeans=6, bomber=2).get(name, 0)): N2 = unit(0.5 * (N2 + even @ N2))               # shading eased, so small ripples don't flash
         out[name] = put(V2, N2, UV2, W[src], F2, cc, loose[src], name); out["names"].append(name); cover[name] = (cKDTree(V), cKDTree(V[np.unique(rims(F))]), V)
         if name == "jeans":
-            for nm, bv, bf, bw, bc, bl in belt(V, F, N, W, X): out[nm] = put(bv, normals(bv, bf), np.zeros((len(bf), 3, 2)), bw, bf, bc, np.zeros(len(bv)), bl); out["names"].append(nm)
+            for nm, bv, bf, bw, bc, bl in belt(V, F, N, W, X):
+                if FACE_F and jacket and nm[:-1] in ("loop", "thread2", "thread3", "thread4") and nm not in ("loop0", "loop1"): continue      # always under her jacket, where one only made a speck in it
+                out[nm] = put(bv, normals(bv, bf), np.zeros((len(bf), 3, 2)), bw, bf, bc, np.zeros(len(bv)), bl); out["names"].append(nm)
         print("%-7s %.0f s, %d triangles, %.2f px/mm" % (name, time.time() - t0, len(F2), size / ratio), flush=True)
 
     # ---- what nothing can see: skin under cloth, cloth under cloth

@@ -7297,7 +7297,17 @@ int run(int argc, char** argv)
                     if (const redline::anim::GripState& g = playerGrips.hand(s); g.to == redline::anim::Grip::Relaxed) {
                         redline::anim::HandPose soft = redline::anim::gripPose(redline::anim::Grip::Handle, s, hands);
                         soft.hand = playerHands.hand(s).hand;
-                        redline::anim::blendHand(playerHands.hand(s), soft, std::min(g.t, 1.0f) * glm::mix(build.looseHands, 0.80f, hurry));
+                        redline::anim::HandPose& hand = playerHands.hand(s);
+                        const redline::anim::HandPose plain = hand;
+                        const float ready = std::min(g.t, 1.0f), calm = ready * (1.0f - hurry);
+                        redline::anim::blendHand(hand, soft, ready * glm::mix(build.looseHands, 0.80f, hurry));
+                        // At ease only the first two joints of the fingers curl; the thumb and the tips hang nearly straight, nails in sight.
+                        for (int j = 0; j < redline::anim::kFingerJoints; ++j)
+                            hand.finger[size_t(j)] = glm::normalize(glm::slerp(hand.finger[size_t(j)], plain.finger[size_t(j)], calm));
+                        for (int n = 1; n < redline::anim::kFingers; ++n) {
+                            glm::quat& last = hand.finger[size_t(n * redline::anim::kFingerJoints + redline::anim::kFingerJoints - 1)];
+                            last = glm::normalize(glm::slerp(last, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.75f * calm));
+                        }
                     }
             }
             // The phone in his right hand.

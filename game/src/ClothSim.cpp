@@ -186,7 +186,7 @@ void findHem(const redline::SkinnedMeshData& skin, const std::vector<std::pair<u
                 if (d2 * unit * unit > 0.06f * 0.06f)
                     continue;
                 const float out = glm::dot(at[i].position - at[best].position, at[best].normal) * unit;
-                rig.hem.push_back({i, best, lower > 0.0f ? out - 0.010f : std::min(out, 0.007f)});
+                rig.hem.push_back({i, best, lower > 0.0f ? out - 0.010f : std::min(out, 0.011f)});
                 if (moved.empty() || moved.back() != i)
                     moved.push_back(i);
             }
@@ -202,6 +202,37 @@ void findHem(const redline::SkinnedMeshData& skin, const std::vector<std::pair<u
         }
 }
 
+void findLegHems(const redline::SkinnedMeshData& skin, const std::vector<std::pair<uint32_t, uint32_t>>& trousers,
+                 const std::vector<std::pair<uint32_t, uint32_t>>& shoes, ClothRig& rig)
+{
+    using namespace redline::physics;
+    const std::vector<redline::Vertex>& at = skin.bindPose.vertices;
+    const float unit = glm::length(glm::vec3(skin.inverseBind[Head][0])); // metres per unit of the bind pose
+    for (const auto& [first, count] : trousers)
+        for (uint32_t i = first; i < first + count; ++i) {
+            if (at[i].position.y * unit > 0.20f)
+                continue;
+            for (const float lower : {0.0f, 0.0125f, 0.025f, 0.0375f, 0.05f}) { // the heel under it, and the part of it that comes up here as the foot points down
+                const glm::vec3 p = at[i].position - glm::vec3(0.0f, lower / unit, 0.0f);
+                uint32_t best = 0;
+                float d2 = 1e18f;
+                for (const auto& [start, n] : shoes)
+                    for (uint32_t u = start; u < start + n; ++u) {
+                        const glm::vec3 d = at[u].position - p;
+                        if (const float l = glm::dot(d, d); l < d2 && std::abs(at[u].normal.y) < 0.6f && at[u].normal.z < -0.25f) { // only the back: the tongue and the laces tip away from the cloth
+                            d2 = l;
+                            best = u;
+                        }
+                    }
+                if (d2 * unit * unit > 0.04f * 0.04f)
+                    continue;
+                const float out = glm::dot(at[i].position - at[best].position, at[best].normal) * unit;
+                if (out > -0.004f) // (cloth on the far side of a thin edge has nothing to do with it)
+                    rig.hem.push_back({i, best, std::min(out, 0.004f), 0.03f});
+            }
+        }
+}
+
 void keepHem(const ClothRig& rig, std::vector<redline::Vertex>& skinned)
 {
     if (rig.hem.empty())
@@ -212,9 +243,12 @@ void keepHem(const ClothRig& rig, std::vector<redline::Vertex>& skinned)
         was[k] = skinned[rig.sewn[k].second].position;
     for (const ClothRig::Hem& h : rig.hem) {
         const redline::Vertex& u = skinned[h.under];
-        const float sunk = h.out - glm::dot(skinned[h.vertex].position - u.position, u.normal);
-        if (sunk > 0.0f)
-            skinned[h.vertex].position += u.normal * std::min(sunk, 0.08f);
+        const glm::vec3 off = skinned[h.vertex].position - u.position;
+        const float along = glm::dot(off, u.normal), sunk = h.out - along;
+        if (sunk <= 0.0f)
+            continue;
+        const float near = h.reach > 0.0f ? 1.0f - glm::smoothstep(0.4f * h.reach, h.reach, glm::length(off - u.normal * along)) : 1.0f;
+        skinned[h.vertex].position += u.normal * (std::min(sunk, h.reach > 0.0f ? h.reach : 0.08f) * near);
     }
     for (size_t k = 0; k < was.size(); ++k)
         skinned[rig.sewn[k].first].position += skinned[rig.sewn[k].second].position - was[k];

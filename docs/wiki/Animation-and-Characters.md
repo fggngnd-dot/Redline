@@ -56,8 +56,9 @@
   ragged patches under her hair and jaw (Direct3D 12; delete the line to have them back).
   A `lids 0.16` line is how far her upper lids rest down (0 open as sculpted, 1 shut); blinks and looking down go on from there.
   A `content 0.16` line lifts the corners of her mouth a little at rest. Standing, her weight sits further over one hip than Teo's.
-  A `loose_hands 0.30` line curls her empty fingers further than the plain relaxed hand (more as she jogs), and `clear_hem on` keeps her jacket
-  outside the shirt and jeans under it as she moves (`findHem`, `keepHem` in `ClothSim.cpp`).
+  A `loose_hands 0.30` line curls her empty fingers further than the plain relaxed hand (more as she jogs; at ease the thumb and the fingertips stay nearly
+  straight, so her nails show), and `clear_hem on` keeps her jacket outside the shirt and jeans under it, and the backs of her trouser legs
+  outside her heels, as she moves (`findHem`, `findLegHems`, `keepHem` in `ClothSim.cpp`).
   `MARA_FACE=A` to `F` picks a step in her look when she is rebuilt (`person.py`); F is the one in the game.
   She wears a ribbed top, high-waisted jeans and an open black bomber jacket, all cut to her and draped by `clothes.py`.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
