@@ -19,6 +19,20 @@ frame rate on an **NVIDIA RTX 5060 with 8 GB**, with no hitches while driving fa
 - **Preloading.** After a teleport or a cut, `WorldStreamer::preload` waits until everything round the
   new spot is loaded. **F4** freezes streaming so you can fly up and see exactly what is loaded.
 
+## Sun shadows (Direct3D 12)
+
+The sun's shadow is four cascades, 2048 x 2048 each, out to about 900 m. Two things keep them cheap:
+
+- **Solid casters draw depth only.** Only meshes with leaf or hair cards (whose outline cuts holes in
+  the shadow) run a pixel shader in the cascades; everything else uses a pipeline with none, so the
+  GPU keeps its fast depth-only path. `REDLINE_NO_SOLID_SHADOWS=1` puts the cut-out shader back on
+  every caster, to compare.
+- **Far cascades are kept between redraws.** The nearest two are drawn every frame, the third every
+  2nd frame and the furthest every 4th, each kept with the light matrix it was drawn with. Any cascade
+  is redrawn at once when the camera moves it more than 1% of its width, the sun turns about a quarter
+  of a degree, or the shadow map changes size. `REDLINE_SHADOW_EVERY_FRAME=1` redraws all four every
+  frame.
+
 ## Caches
 
 Everything slow to redo at each launch is kept in `bin\cache` (`DiskCache.h`): compiled Direct3D 12
