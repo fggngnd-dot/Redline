@@ -214,6 +214,7 @@ void Simulation::stepMotoRider(Player::BikeRide& ride, bool snap)
     const float tuck = dirt ? 0.0f : m_bikeStanding, stand = dirt ? m_bikeStanding : 0.0f;
     ride.standing = 0.55f * stand;
     ride.crouch = std::clamp(crouchFor(d.frame) + 0.25f * tuck + 0.2f * stand + 0.12f * b.controls.shift, 0.0f, 1.0f);
+    ride.hipTip = dirt ? 0.0f : glm::radians(24.0f) * ride.crouch; // (a superbike's rider folds over the tank from the hips)
     ride.hips = pos + rot * (d.saddle + glm::vec3(0.0f, 0.3f * stand - 0.02f * tuck, -0.06f * tuck + 0.08f * stand + 0.05f * b.controls.shift));
     const float rake = glm::radians(d.rakeDegrees);
     const glm::vec3 axis = glm::normalize(glm::vec3(0.0f, 1.0f, -std::tan(rake)));
