@@ -541,6 +541,7 @@ ENGINES = {
         'body': (5, -3, 1.4, 0.65),
         'idle': (113216, 3.0, 14.0, 1180),
         'match': 0.7,
+        'gap': 0.15,  # its blips are windy: fewer, longer changeovers are smoother
         'points': [('track', 113214, 0.4, 29.0, 60, 20, 'auto')],
     },
     'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios). No licensed recording of a straight
@@ -557,6 +558,7 @@ ENGINES = {
         'body': (6, -3, 2.0, 0.8),
         'idle': (637916, 2.0, 12.0, 700),
         'match': 0.7,
+        'gap': 0.15,  # a narrow rev range: fewer windows, fewer changeovers
         'points': [('steady', 637916, 2.0, 6.0, 700, 0)] + [
             ('track', 451935, a, e, f0, 20, load) for a, e, f0 in ((3.1, 5.6, 55), (6.0, 9.5, 89)) for load in (1, 0)],
     },
@@ -931,7 +933,7 @@ def track_points(x, a, e, f0, k, load_mode, win=0.4, step=0.05, wobble=0.2):
     if len(T) < 4:
         return rows, (T, F)
     floor = np.percentile(P, 90) - 18
-    for w in (win, win * 0.6, win * 0.35):  # long windows where the revs allow, shorter in fast sweeps
+    for w in sorted({win, win * 0.6, win * 0.35, 0.14}, reverse=True):  # long windows where the revs allow, shorter in fast sweeps
         t = a
         while t + w <= e:
             m = (T >= t) & (T <= t + w)
@@ -966,17 +968,18 @@ def flatten(x, t0, t1, line):
     return x[i] * (1 - frac) + x[np.minimum(i + 1, len(x) - 1)] * frac
 
 
-def thin(rows, gap=0.025):
-    """One window per 2.5% of rpm per load: the longest (fewest wraps in the grain player)."""
+def thin(rows, gap=0.1):
+    """Few, long windows per load: the longest windows first, each one kept only if no kept window is
+    within `gap` of its rpm (10%). Every changeover from one window to the next as the revs sweep is
+    a blend of two takes that never quite match, heard as a flutter when they come many times a
+    second; a long window also wraps less often. Short windows only fill revs nothing longer covers."""
     out = []
     for which in (1, 0):
-        bins = {}
-        for r in rows:
-            if r[3] == which:
-                key = int(np.floor(np.log(r[2]) / np.log(1 + gap)))
-                if key not in bins or r[1] - r[0] > bins[key][1] - bins[key][0]:
-                    bins[key] = r
-        out += [bins[key] for key in sorted(bins)]
+        kept = []
+        for r in sorted((r for r in rows if r[3] == which), key=lambda r: -(r[1] - r[0])):
+            if all(abs(np.log(r[2] / k[2])) >= np.log(1 + gap) for k in kept):
+                kept.append(r)
+        out += sorted(kept, key=lambda r: r[2])
     return out
 
 
@@ -1063,8 +1066,8 @@ def build_engine(name, spec, cache):
                     src = match_tone(src, tone, spec['match'], spec.get('match_limit', 9))
                 sources[fs] = src
             src = sources[fs]
-            found, line = track_points(src, a, b, f0, k, load_mode)
-            for (t0, t1, rpm, lf) in thin(found):
+            found, line = track_points(src, a, b, f0, k, load_mode, win=float(os.environ.get('ENGINE_WIN', spec.get('win', 0.8))), wobble=float(os.environ.get('ENGINE_WOBBLE', spec.get('wobble', 0.2))))
+            for (t0, t1, rpm, lf) in thin(found, float(os.environ.get('ENGINE_GAP', spec.get('gap', 0.1)))):
                 seg = flatten(src, t0, t1, line)
                 rows.append((pos / SR, len(seg) / SR, rpm, lf))
                 pieces.append(seg); pos += len(seg)
