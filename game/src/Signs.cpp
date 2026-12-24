@@ -113,21 +113,22 @@ const Brand kBrands[] = {
     {"BRACED AGAINST THE WIND", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
     {"WHITE TERRA COTTA", SignKind::Landmark, 0x0E4A3F, 0xF2F2F2, Face::Wide},
     {"THE LEDGER", SignKind::Landmark, 0x1B1714, 0xF4EFE6, Face::Serif}, // the tower's base: food hall, shops, offices
-    // The Ledger's food hall kiosks (buildings/SentinelBase.cpp).
-    {"SUSHI-SHY", SignKind::Food, 0x111111, 0xF2F2F2, Face::Wide, 0xD7263D},
-    {"THE BEEF STAND", SignKind::Food, 0x7A1E12, 0xF6E7C8, Face::Bold},
-    {"LAKE EFFECT COFFEE", SignKind::Food, 0x1F3A4D, 0xEAF2F5, Face::Serif},
-    {"DEEP DISH DYNASTY", SignKind::Food, 0x2A1A12, 0xF0B43C, Face::Script},
-    {"TACO TERMINAL", SignKind::Food, 0x0F5E4E, 0xF7D046, Face::Bold},
-    {"NOODLE DISTRICT", SignKind::Food, 0x141414, 0xE94F37, Face::Tall},
-    {"PRAIRIE BAKERY", SignKind::Food, 0x2B2118, 0xF3E3C3, Face::Serif},
-    {"RIVERSIDE RAMEN", SignKind::Food, 0x111111, 0xF2F2F2, Face::Tall, 0xD7263D},
-    {"SOUTH SIDE SMOKEHOUSE", SignKind::Food, 0x2A1A12, 0xF0B43C, Face::Wide},
-    {"LOOP DE LOOP DONUTS", SignKind::Food, 0xF4B6C2, 0x3A1F14, Face::Script},
-    {"GREEN LINE GREENS", SignKind::Food, 0x0F5E3A, 0xEFF5E6, Face::Wide},
-    {"SHY TOWN SLICE", SignKind::Food, 0x111111, 0xF2F2F2, Face::Bold, 0xD7263D},
-    {"LAKESHORE POKE", SignKind::Food, 0x16324F, 0xF2F2F2, Face::Wide},
-    {"FOOD HALL", SignKind::Food, 0x111111, 0xD7263D, Face::Tall}, // painted on the hall's mural wall
+    // The Ledger's food hall kiosks (buildings/SentinelBase.cpp, by name). Landmark, not Food: they
+    // hang only in the hall, never on the city's diners (which pick from the Food list).
+    {"SUSHI-SHY", SignKind::Landmark, 0x111111, 0xF2F2F2, Face::Wide, 0xD7263D},
+    {"THE BEEF STAND", SignKind::Landmark, 0x7A1E12, 0xF6E7C8, Face::Bold},
+    {"LAKE EFFECT COFFEE", SignKind::Landmark, 0x1F3A4D, 0xEAF2F5, Face::Serif},
+    {"DEEP DISH DYNASTY", SignKind::Landmark, 0x2A1A12, 0xF0B43C, Face::Script},
+    {"TACO TERMINAL", SignKind::Landmark, 0x0F5E4E, 0xF7D046, Face::Bold},
+    {"NOODLE DISTRICT", SignKind::Landmark, 0x141414, 0xE94F37, Face::Tall},
+    {"PRAIRIE BAKERY", SignKind::Landmark, 0x2B2118, 0xF3E3C3, Face::Serif},
+    {"RIVERSIDE RAMEN", SignKind::Landmark, 0x111111, 0xF2F2F2, Face::Tall, 0xD7263D},
+    {"SOUTH SIDE SMOKEHOUSE", SignKind::Landmark, 0x2A1A12, 0xF0B43C, Face::Wide},
+    {"LOOP DE LOOP DONUTS", SignKind::Landmark, 0xF4B6C2, 0x3A1F14, Face::Script},
+    {"GREEN LINE GREENS", SignKind::Landmark, 0x0F5E3A, 0xEFF5E6, Face::Wide},
+    {"SHY TOWN SLICE", SignKind::Landmark, 0x111111, 0xF2F2F2, Face::Bold, 0xD7263D},
+    {"LAKESHORE POKE", SignKind::Landmark, 0x16324F, 0xF2F2F2, Face::Wide},
+    {"FOOD HALL", SignKind::Landmark, 0x111111, 0xD7263D, Face::Tall}, // painted on the hall's mural wall
     // Marina Towers (buildings/MarinaPity.cpp).
     {"MARINA TOWERS", SignKind::Landmark, 0xF3EFE6, 0x2B2B2B, Face::Wide, 0xD9A400},
     {"THE COLLECTION", SignKind::Landmark, 0x111111, 0xE2B13C, Face::Serif},
