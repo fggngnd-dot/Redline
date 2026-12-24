@@ -455,6 +455,10 @@ int main()
 
     std::printf("Potholes and a Dept. of Transportation crew:\n");
     {
+        // The crew's own scene: no street fights starting round them (on the runners a fight
+        // nearby scattered the crew, or kept a worker from ever getting back to the job).
+        sim.fightEnabled = false;
+        sim.revengeEnabled = false;
         // Where they are and when they get fixed.
         const glm::vec3 me = sim.player().feet();
         int holes = 0, inLane = 0, sized = 0, timely = 0;
@@ -542,6 +546,8 @@ int main()
         check(!stillOpen, "a patch where the hole was", stillOpen);
         const Crew* after = crewOf(city, CrewKind::Pothole);
         check(!after || after->conesOut == 0, "the cones were picked up again", after ? after->conesOut : 0);
+        sim.fightEnabled = true;
+        sim.revengeEnabled = true;
     }
 
     std::printf("Driving into a pothole:\n");
@@ -1397,6 +1403,10 @@ int main()
     std::printf("A fall cleanup: raking, blowing and bagging leaves (autumn S11):\n");
     freshScene(sim);
     {
+        // The crew's own scene: no street fights starting round them (on the runners a fight
+        // nearby scattered the crew, or kept a worker from ever getting back to the job).
+        sim.fightEnabled = false;
+        sim.revengeEnabled = false;
         weather::WeatherSystem& wx = sim.weather();
         const float dayWas = wx.dayOfYear();
         wx.setDayOfYear(306.0f); // early November
@@ -1453,6 +1463,8 @@ int main()
         check(city.leafBags().empty(), "the bags picked up in a couple of days", double(city.leafBags().size()));
         wx.setDayOfYear(dayWas);
         wx.settleLeaves(0.0f);
+        sim.fightEnabled = true;
+        sim.revengeEnabled = true;
     }
 
     std::printf("Snow Command plows and salts a street:\n");
