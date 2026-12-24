@@ -19,6 +19,7 @@
 #include "water/Boats.h"
 #include "water/Swimmer.h"
 #include "water/WaterSystem.h"
+#include "water/Waves.h"
 
 #include <redline/Audio.h>
 #include <redline/SoundBank.h>
@@ -934,35 +935,52 @@ void costChecks()
     }
     for (Boat* b : moored)
         p.boats.moor(*b);
-    auto timed = [&](glm::vec3 focus, float seconds, float& worst, float& heave) {
-        const int steps = int(seconds / kDt + 0.5f);
-        double total = 0.0;
-        worst = 0.0f;
+    // The cost is counted in wave sums (one pass over every wave), not timed: a busy CI runner
+    // can make any step slow, but it can't change how much sea a step reads. The clock is
+    // printed alongside for people reading the log.
+    struct Cost {
+        float sums = 0.0f;  // wave sums a step, on average
+        float worst = 0.0f; // the most in any one step (after the first few)
+        float ms = 0.0f;    // wall clock a step (printed, never checked)
+    };
+    auto timed = [&](glm::vec3 focus, float seconds, float& heave) {
+        const int steps = std::max(1, int(seconds / kDt + 0.5f));
+        Cost c;
+        double total = 0.0, sums = 0.0;
         float lo = 1e9f, hi = -1e9f;
         for (int i = 0; i < steps; ++i) {
             p.water.step(kDt, p.wind, 0.0f, focus);
+            const std::uint64_t s0 = waveSums();
             const auto t0 = std::chrono::steady_clock::now();
             p.boats.beforePhysics(p.water, p.wind, kDt, focus, true);
-            const float ms = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const float n = float(waveSums() - s0);
             p.physics.step(kDt);
             p.boats.afterPhysics(kDt);
-            total += ms;
-            if (i > 10)
-                worst = std::max(worst, ms);
+            sums += n;
+            if (i > 10 || steps == 1)
+                c.worst = std::max(c.worst, n);
             lo = std::min(lo, moored[2]->current.position.y);
             hi = std::max(hi, moored[2]->current.position.y);
         }
         heave = hi - lo;
-        return float(total / steps);
+        c.sums = float(sums / steps);
+        c.ms = float(total / steps);
+        return c;
     };
-    float worst = 0.0f, heave = 0.0f;
-    const float near = timed({x * 0.5f, 0.0f, 40.0f}, 4.0f, worst, heave);
-    std::printf("    40 m off: %.2f ms a step (worst %.2f), the centre console heaves %.2f m\n", near, worst, heave);
-    const float far = timed({x * 0.5f, 0.0f, 250.0f}, 6.0f, worst, heave);
-    std::printf("    250 m off: %.2f ms a step (worst %.2f), the centre console heaves %.2f m\n", far, worst, heave);
-    check(near < 12.0f, "seven moored boats 40 m off, all on their full hull sums: well under a step's budget (ms, was 22)", near);
-    check(far < 0.5f, "seven moored boats 250 m from the player: next to no time a step (ms)", far);
-    check(worst < 1.5f, "and never a slow step (worst, ms)", worst);
+    float heave = 0.0f;
+    const Cost near = timed({x * 0.5f, 0.0f, 40.0f}, 4.0f, heave);
+    std::printf("    40 m off: %.0f wave sums a step (worst %.0f), %.2f ms here; the centre console heaves %.2f m\n", near.sums,
+                near.worst, near.ms, heave);
+    const Cost far = timed({x * 0.5f, 0.0f, 250.0f}, 6.0f, heave);
+    std::printf("    250 m off: %.0f wave sums a step (worst %.0f), %.2f ms here; the centre console heaves %.2f m\n", far.sums,
+                far.worst, far.ms, heave);
+    // Before the fix the seven read the sea ~86,000 times a step (22-30 ms), both 40 m and
+    // 250 m off; the grid under each hull reads it ~13,500 times up close and riding the swell ~140 far off.
+    check(near.sums < 30000.0f, "seven moored boats 40 m off, all on their full hull sums: a small grid of the sea each (wave sums a step, was ~86,000)",
+          near.sums);
+    check(far.sums < 1000.0f, "seven moored boats 250 m from the player: next to no sea read a step (wave sums)", far.sums);
+    check(far.worst < 2000.0f, "and never a heavy step (worst, wave sums)", far.worst);
     check(heave > 0.02f, "they still bob on the swell (m of heave)", heave);
     float drift = 0.0f;
     for (Boat* b : moored)
@@ -976,7 +994,7 @@ void costChecks()
     // Back near them: the full hull sums take over without a jolt.
     float worstTilt = 0.0f;
     for (int i = 0; i < 180; ++i) {
-        timed({x * 0.5f, 0.0f, 40.0f}, kDt, worst, heave);
+        timed({x * 0.5f, 0.0f, 40.0f}, kDt, heave);
         for (Boat* b : moored)
             worstTilt = std::max(worstTilt, std::acos(std::clamp((b->current.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f)) * 57.3f);
     }
