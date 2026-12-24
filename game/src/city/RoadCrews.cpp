@@ -357,9 +357,11 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     // Picking six cones up takes a minute or so. Three minutes after the patch with cones still
     // out, the job's stuck (a worker caught in a fight or a fire nearby, never calm long enough
     // to finish): they throw the rest in the truck and go.
-    const bool stalled = c.sinceFilled > 180.0f && c.conesOut > 0;
+    // A whole pothole takes them three or four minutes; seven and they call it a day either way.
+    const bool stalled = (c.sinceFilled > 180.0f && c.conesOut > 0) || c.phaseTime > 420.0f;
     if (stalled) {
-        std::printf("[city] %s %u stalled packing up (%d cones out), leaving:", crewName(c.kind), c.id, c.conesOut);
+        std::printf("[city] %s %u stalled (patch %.2f, %d cones out, %.0f s on the job), leaving:", crewName(c.kind), c.id, double(c.patch), c.conesOut,
+                    double(c.phaseTime));
         for (size_t i = 0; i < c.people.size(); ++i)
             if (const Pedestrian* p = people.find(c.people[i]))
                 std::printf(" [stage %d, state %d, scare %.0f s, hidden %d, %.0f m]", c.jobs[i].stage, int(p->state), p->sinceScare, int(p->hidden),
@@ -495,7 +497,9 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             doing(*p, Pedestrian::Action::None);
             // (A car parked tight behind the truck: shovel from as close as they can get,
             // the way the cone worker sets a cone down near a spot they can't reach.)
-            if (near(*p, hotBox, 0.6f) || (j.time > 15.0f && near(*p, hotBox, 3.5f))) {
+            // Boxed off from it altogether (a wreck or a dead car pushed up behind the truck): they
+            // reach in from wherever they've got to rather than stand there for good.
+            if (near(*p, hotBox, 0.6f) || (j.time > 15.0f && near(*p, hotBox, 3.5f)) || j.time > 30.0f) {
                 j.stage = Load;
                 j.time = 0.0f;
             }
@@ -558,7 +562,7 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             doing(*p, Pedestrian::Action::None);
             p->orders.hasFace = false;
             goTo(*p, door, 1.5f, 0.5f);
-            if (near(*p, door, 0.7f)) {
+            if (near(*p, door, 0.7f) || j.time > 40.0f) { // (as the cone worker: round the other side if the door's blocked)
                 p->hidden = true;
                 j.stage = PatchDone;
             }

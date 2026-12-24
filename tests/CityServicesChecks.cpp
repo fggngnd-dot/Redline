@@ -528,6 +528,15 @@ int main()
             }
             return city.potholesFilled() > filled && (!c || c->phase == Crew::Phase::Leaving);
         });
+        if (const Crew* c = crewOf(city, CrewKind::Pothole); c && c->phase != Crew::Phase::Leaving) {
+            // (Still at it when the time ran out: where each of them had got to.)
+            std::printf("    still working after %.0f s: patch %.2f, %d cones out\n", double(took), double(c->patch), c->conesOut);
+            for (size_t i = 0; i < c->people.size() && i < c->jobs.size(); ++i)
+                if (const Pedestrian* p = sim.pedestrians().find(c->people[i]))
+                    std::printf("      worker %zu: stage %d (%.0f s), state %d, scare %.0f s, hidden %d, %.1f m from the hole\n", i, c->jobs[i].stage,
+                                double(c->jobs[i].time), int(p->state), double(p->sinceScare), int(p->hidden),
+                                double(glm::length(glm::vec2(p->position.x, p->position.z) - holeAt)));
+        }
         check(maxCones >= 5, "cones went out round the work", maxCones);
         check(zones > 0, "the lane was closed to traffic while they worked", zones);
         check(flagging, "one worker flagged traffic past", flagging);
