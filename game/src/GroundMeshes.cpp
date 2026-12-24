@@ -1014,16 +1014,15 @@ redline::MeshData buildWaterPlane(const World& w)
     // A grid rather than one quad, so the far edge isn't one enormous triangle,
     // split finer round the city's trenches, which are dug below the lake's
     // level and get holes (roads::RoadNetwork::dryBelowSea).
-    const roads::RoadNetwork& net = w.roads();
     std::function<void(float, float, float, float)> cell = [&](float x0, float z0, float x1, float z1) {
         const glm::vec2 lo{x0, z0}, hi{x1, z1}, mid = (lo + hi) * 0.5f;
-        if (!net.trenchNear(mid, glm::length(hi - lo) * 0.5f)) {
+        if (!w.dugNear(mid, glm::length(hi - lo) * 0.5f)) {
             mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
             return;
         }
         if (x1 - x0 <= 8.5f) {
-            if (!net.dryBelowSea(mid) && !net.dryBelowSea(lo) && !net.dryBelowSea(hi) && !net.dryBelowSea({x0, z1}) &&
-                !net.dryBelowSea({x1, z0}))
+            if (!w.dugBelowSea(mid) && !w.dugBelowSea(lo) && !w.dugBelowSea(hi) && !w.dugBelowSea({x0, z1}) &&
+                !w.dugBelowSea({x1, z0}))
                 mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
             return;
         }

@@ -90,7 +90,10 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
             for (int v : {0, 2, 1}) {
                 if (m_stopPrewarm)
                     return;
-                build(int(m), v, false); // one thread: the worker pool belongs to the main thread
+                // (A model read on demand is cut on the main thread at its first crash, once its mesh is in:
+                // CarPacks fills it in there, so this thread mustn't read it.)
+                if (!m_models[m].lazyPack)
+                    build(int(m), v, false); // one thread: the worker pool belongs to the main thread
             }
     });
 }
@@ -106,13 +109,16 @@ void DamageView::build(int model, int variant, bool parallel)
 {
     std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
     Split& split = m_split[size_t(model)];
-    if (split.built[variant])
+    const CarModelData& md = m_models[size_t(model)];
+    // Cut again when the model's light copy has changed since (a supercar's read in, CarPacks.h), unless it has
+    // only been let go: the pieces cut from it still stand for the car.
+    if (split.built[variant] && (split.version[variant] == md.packVersion || variantOf(md, variant).empty()))
         return;
     std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
     if (parallel)
         scope.emplace("car damage: split");
     split.built[variant] = true;
-    const CarModelData& md = m_models[size_t(model)];
+    split.version[variant] = md.packVersion;
     const CarStructure& st = m_crashes.structure(model);
     const MeshData& src = variantOf(md, variant);
     const bool glass = variant == 1;
@@ -152,6 +158,7 @@ void DamageView::build(int model, int variant, bool parallel)
         Piece& piece = p == 0 ? split.shell[size_t(variant)] : split.parts[p - 1][size_t(variant)];
         piece.glass = glass;
         MeshData& d = piece.data;
+        d = MeshData{}; // (cut again from a model's new mesh: none of the old pieces stay)
         d.origin = src.origin;
         std::fill(remap.begin(), remap.end(), -1);
         for (uint32_t t : tris[p])
@@ -313,6 +320,12 @@ bool DamageView::drawOpenDoors(const Car& car, const glm::vec3& pos, const glm::
             continue;
         build(car.model, v);
         const Split& split = m_split[size_t(car.model)];
+        if (rest.version[v] != split.version[v]) {
+            rest.shell[v].reset(); // cut again from the model's new mesh (a supercar's, read in since)
+            for (auto& p : rest.parts)
+                p[size_t(v)].reset();
+            rest.version[v] = split.version[v];
+        }
         auto upload = [](const Piece& piece, std::unique_ptr<redline::Mesh>& mesh) {
             if (!mesh && !piece.data.indices.empty())
                 mesh = std::make_unique<redline::Mesh>(piece.data);
@@ -385,6 +398,14 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         if (v < 0)
             continue;
         build(car.model, v);
+        const int cut = m_split[size_t(car.model)].version[v];
+        if (cm.splitVersion[v] != cut) {
+            // Bent from other pieces (its model's mesh came in since): start these over from the new ones.
+            cm.shell[v] = {};
+            for (auto& p : cm.parts)
+                p[size_t(v)] = {};
+            cm.splitVersion[v] = cut;
+        }
         const bool stale = cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion;
         // (No mesh yet can't wait; otherwise the last shape stands a frame or two longer.)
         if (!cm.shell[v].mesh || (stale && due)) {

@@ -1197,6 +1197,48 @@ void Vehicle::drive(const DriverInput& in, float dt)
         m_launchHeld = false; // the brake's off: the clutch goes in on the held revs, traction control on watch
     if (forward > 0.0f && m_settings.governedSpeed > 0.0f)
         forward *= std::clamp((m_settings.governedSpeed - speed) / (3.0f / 3.6f), 0.0f, 1.0f);
+    // Stability control, as every car since 2012 has: once the car slides sideways past what a
+    // gripping tyre allows (a few degrees between where it points and where it goes), it brakes
+    // the wheel that swings the nose back and eases the engine off. Here that wheel's yaw moment
+    // goes straight onto the body, bounded by what braking one wheel on this road could give.
+    // Off with the handbrake (drifts and handbrake turns are the driver's), below ~30 km/h, in
+    // reverse and in the air.
+    {
+        const glm::quat rot = toGlm(bi.GetRotation(m_body));
+        const glm::vec3 local = glm::inverse(rot) * toGlm(bi.GetLinearVelocity(m_body));
+        const float beta = local.z > 1.0f ? std::atan2(local.x, local.z) : 0.0f;
+        const float betaRate = (beta - m_lastBeta) / m_lastDt;
+        m_lastBeta = beta;
+        int down = 0;
+        float road = 0.0f;
+        for (int i = 0; i < 4; ++i)
+            if (m_constraint->GetWheel(JPH::uint(i))->HasContact()) {
+                ++down;
+                road += m_surface[size_t(i)].grip;
+            }
+        if (m_settings.stabilityControl && handbrake == 0.0f && local.z > 8.0f && down >= 3 && !m_settings.trailer) {
+            road /= float(down);
+            // A tight turn at town speeds runs at a bigger angle without sliding: allow more there.
+            const float allowed = glm::radians(3.5f + 8.0f * std::clamp((16.0f - local.z) / 8.0f, 0.0f, 1.0f));
+            const float excess = std::abs(beta) - allowed;
+            if (excess > 0.0f) {
+                const float side = beta > 0.0f ? 1.0f : -1.0f;
+                const float L = std::max(m_settings.wheelbase, 1.0f), W = std::max(m_settings.frontTrack, 1.0f);
+                const float izz = m_settings.mass * (L * L + W * W) / 12.0f * 1.5f;
+                const float growing = std::max(betaRate * side, 0.0f);
+                const float want = izz * (25.0f * excess + 6.0f * growing);
+                const float most = 0.3f * m_settings.mass * 9.81f * road * W;
+                bi.AddTorque(m_body, toJolt(rot * glm::vec3(0.0f, side * std::min(want, most), 0.0f)));
+                if (forward > 0.0f)
+                    forward *= std::clamp(1.0f - excess / glm::radians(6.0f), 0.3f, 1.0f);
+                m_state.stability = true;
+            } else {
+                m_state.stability = false;
+            }
+        } else {
+            m_state.stability = false;
+        }
+    }
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
         brake = 0.3f;

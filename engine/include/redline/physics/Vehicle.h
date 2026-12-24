@@ -129,6 +129,7 @@ struct VehicleSettings {
     // and its air brakes follow the tractor's pedal (Vehicle::tow).
     bool trailer = false;
     bool tractionControl = true; // asks the engine for no more torque than the driven tyres can put down
+    bool stabilityControl = true; // brakes a wheel to pull the car straight when it slides sideways (off with the handbrake)
     // Road-speed governor (m/s, 0 = none): fleet trucks are set at 105-115 km/h. The throttle fades
     // over the last 3 km/h below it and is shut above it, as an engine computer does.
     float governedSpeed = 0.0f;
@@ -221,6 +222,7 @@ struct VehicleState {
     int gear = 0;              // -1 reverse, 0 neutral, 1.. forward gears
     float throttle = 0.0f;     // what the engine is actually being asked for (0..1)
     float engineTorque = 0.0f; // Nm the engine makes at the crank now (its block feels the same twist back)
+    bool stability = false;    // stability control is braking a wheel to pull a slide straight (the dash light)
     bool braking = false;
     bool reversing = false;
     int wheelsOnGround = 0;
@@ -363,6 +365,7 @@ private:
     float m_peakLateral = 1.14f;      // top of the lateral curve, and the slip angle (degrees) it's at
     float m_peakLatSlip = 6.0f;
     float m_upshiftWait = 0.0f;
+    float m_lastBeta = 0.0f;          // sideslip last step (stability control)
     bool m_launchHeld = false; // launch control holding the revs, waiting for the brake to come off
     std::array<float, 4> m_driveFriction{}; // tyre grip at the slip the engine turned each wheel to this step
     std::array<float, 4> m_gripForce{};     // drive force (N) each tyre can take at its peak (traction control)       // how long the box has wanted a higher gear that wheelspin kept it from
