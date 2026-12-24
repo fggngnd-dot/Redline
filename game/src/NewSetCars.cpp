@@ -225,6 +225,15 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             out.heavy = true;
         else if (key == "rear_steer")
             out.rearSteer = true;
+        else if (key == "kneel")
+            in >> out.kneel;
+        else if (key == "work") {
+            // A job control with no piece of its own (a bus's kneel: the game lowers the corner itself).
+            std::string name;
+            int which = 0;
+            in >> name;
+            driverOf("work:" + name, which, out.workNames);
+        }
         else if (key == "towed")
             out.towed = true;
         else if (key == "load")
@@ -426,6 +435,32 @@ void addSupercars(std::vector<CarDesign>& list)
 
 void addCityServiceVehicles(std::vector<CarDesign>& list)
 {
+    // This set's numbers are 170-199 (the other vehicle sets have the blocks below it): numbers up to 170 that
+    // nothing has taken yet are held by hidden placeholders, which their sets replace in place when they land,
+    // and a vehicle whose packs are missing keeps its number the same way, so a save or mission never sees a
+    // number move.
+    constexpr size_t kFirst = 170;
+    auto placeholder = [&]() {
+        CarDesign d = list.front();
+        d.model = "Reserved";
+        d.slug = "reserved";
+        d.livery = Livery::None;
+        d.hidden = true;
+        d.commercial = false;
+        d.transitBus = false;
+        d.piecePack = d.heavyPack = d.exotic = false;
+        d.madeFrom = 0;
+        d.share = 0.0f;
+        return d;
+    };
+    while (list.size() < kFirst)
+        list.push_back(placeholder());
+    auto add = [&](CarDesign& d) {
+        if (applyNewSetCar(d))
+            list.push_back(d);
+        else
+            list.push_back(placeholder());
+    };
     // The old trucks each one starts from (their brakes, gearing and springs), by livery.
     auto base = [&](Livery l) {
         for (const CarDesign& d : list)
@@ -484,8 +519,35 @@ void addCityServiceVehicles(std::vector<CarDesign>& list)
         // A van tops out by its gearing and drag (about 145 km/h); a box truck is governed like the fleet's.
         if (!e.big)
             d.physics.governedSpeed = 145.0f / 3.6f;
-        if (applyNewSetCar(d))
-            list.push_back(d);
+        add(d);
+    }
+    // Group 2: the city's transit buses (city/CityBuses.cpp runs them).
+    static const Entry buses[] = {
+        // A 40 ft low-floor transit bus: an 8.9 l six-cylinder diesel (about 280 hp, 1,220 Nm) and a six-speed
+        // Allison, governed at 65 mph.
+        {"Prairie Coach", "Metroline 40", "prairie-coach-metroline-40", 2022, true, 1220.0f, 2200.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.67f, 8.4f, false, {}},
+    };
+    const CarDesign coach = base(Livery::SchoolBus);
+    for (const Entry& e : buses) {
+        CarDesign d = coach;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.transitBus = true;
+        d.paints = e.paints;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = 6;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = 105.0f / 3.6f;
+        add(d);
     }
 }
 

@@ -5042,6 +5042,7 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
             if (readNewSetSpec(d.slug, spec)) {
                 out.parts = std::move(spec.parts);
                 out.workNames = spec.workNames;
+                out.kneel = spec.kneel;
                 if (spec.heavy) {
                     // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
                     out.heavy = true;

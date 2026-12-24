@@ -196,6 +196,8 @@ struct CarDesign {
     // A van or truck that works the city's streets (vvslov's city service set: NewSetCars.h addCityServiceVehicles):
     // now and then one in everyday traffic (parcel vans, trades vans, box trucks, movers, buses).
     bool commercial = false;
+    // A city transit bus (city/CityBuses.cpp): on its route, stopping at the kerb, kneeling, doors open.
+    bool transitBus = false;
     bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
     bool hasRearSeat = false;
@@ -333,6 +335,7 @@ struct CarModelData {
     bool twinWheels = false;             // a twin wheel is one piece with both tyres: drawn once per side, not split
     bool frontBrakes = true, rearBrakes = true; // which physics pairs have a brake/knuckle piece to draw
     std::vector<std::string> workNames;  // the job controls its Work pieces follow (Car::work, same order)
+    float kneel = 0.0f;                  // a bus: how far its front kerb-side corner comes down on its "kneel" control (m)
     // Work pieces cut out of the light bodies (lpN:<piece> in the light pack), posed at every distance:
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };

@@ -751,9 +751,21 @@ void CarSystem::stepWork(Car& c, float dt)
                 rate = 1000.0f; // (a still: there at once)
             }
         }
+        if (name == "pack")
+            rate = 1000.0f; // (a garbage truck's packing cycle: its crew runs the stroke, 1 is back at rest like 0)
         c.work[k] += std::clamp(target - c.work[k], -rate * dt, rate * dt);
         if (!c.workStarted)
             c.work[k] = target; // (a new truck: as it is, not winding there)
+    }
+    // A bus kneeling at a stop: its front kerb-side (right) corner let down on its air bag, the body lowered by
+    // raising where that wheel's spring meets it. (Not on a crashed bus: its wheel mounts are bent already.)
+    if (const int kn = workIndex(md, "kneel"); kn >= 0 && md.kneel > 0.0f && !c.crash && c.vehicle) {
+        const float down = md.kneel * c.work[size_t(kn)];
+        if (std::abs(down - c.kneeled) > 0.002f || (down == 0.0f && c.kneeled != 0.0f)) {
+            c.vehicle->setWheelAlignment(1, glm::vec3(0.0f, down, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.vehicle->setWheelAlignment(0, glm::vec3(0.0f, down * 0.35f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.kneeled = down;
+        }
     }
     // What left the body this step goes out over the tail (or down the chute) and onto the road.
     c.pourRate = 0.0f;

@@ -146,6 +146,26 @@ JOBS.update({
     },
 })
 
+# City buses: both pairs of doors open at a stop (front and back on the kerb side), the front kneels (CONTROLS:
+# no piece of its own, the game lowers the corner), the wheelchair ramp flips out of the front door and the flip seats
+# fold up for the chair, the bike rack folds down; the driver's cab door.
+BUS = {
+    "door_front_F": ("work:doors", None), "door_front_R": ("work:doors", None),
+    "door_rear_F": ("work:doors_rear", None), "door_rear_R": ("work:doors_rear", None),
+    "door_middle_F": ("work:doors_rear", None), "door_middle_R": ("work:doors_rear", None),
+    "ramp": ("work:ramp", None), "flip_seat_L": ("work:ramp", None), "flip_seat_R": ("work:ramp", None),
+    "bike_rack": ("work:bikes", None), "bike_arm_1": ("work:bikes", seq((0, 0), (0.6, 0), (1, 1))),
+    "bike_arm_2": ("work:bikes", seq((0, 0), (0.6, 0), (1, 1))),
+    "driver_door": ("door0", {}), "window_driver": ("fixed", {}), "sun_blind": ("fixed", {}),
+    "hatch_1": ("fixed", {}), "hatch_2": ("fixed", {}), "hatch_3": ("fixed", {}), "hatch_4": ("fixed", {}),
+    "arm_tie": ("steerslide", {}), "driveshaft": ("spin:drive", {"degrees": 1.0}),
+    "turntable_floor": ("fixed", {}),
+}
+JOBS.update({"citybus": dict(BUS), "articbus": dict(BUS)})
+
+# Job controls a vehicle has with no piece of its own to move (the game acts on them: a bus's kneel).
+CONTROLS = {"citybus": ["kneel"], "articbus": ["kneel"]}
+
 # News trucks: one file, four stations (the game's four catalogue entries): each keeps its own livery and hides the
 # others' (and the mast or the dish, as the file's variants say).
 VARIANTS = {"livetruck": {"chevrolay-excess-3500-live-truck-wgn-ope-9": "channel9",
@@ -157,7 +177,7 @@ VARIANTS = {"livetruck": {"chevrolay-excess-3500-live-truck-wgn-ope-9": "channel
 # vans' tyres meet their strut towers past 29 degrees, the cab-over's its cab step past 32.
 LOCK = {"parcelvan": 29.0, "workvan": 29.0, "paxvan": 29.0, "prisonvan": 29.0, "cabover": 32.0,
         "ambulance": 30.0, "kennel": 30.0, "removal": 29.0, "livetruck": 29.0, "schoolbus": 34.0, "melty": 40.0,
-        "mailtruck": 39.0}
+        "mailtruck": 39.0, "citybus": 27.0, "articbus": 27.0}
 
 # A back wheel the file's one tyre size doesn't fit (the sweeper's small steered twin at the tail, measured).
 REAR_TYRE = {"sweeper": {"radius": 0.383, "width": 0.25, "rim_radius": 0.2286}}
@@ -168,7 +188,7 @@ BUMP = {"prisonvan": 0.07, "schoolbus": 0.055, "melty": 0.055, "mailtruck": 0.06
 
 CAB = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3",
        "window_L": "window0", "window_R": "window1", "hood": "hood", "steering_wheel": "steer", "gear_lever": "gear",
-       "pedal_brake": "pedal:brake", "pedal_throttle": "pedal:throttle", "needle_speed": "needle:speed",
+       "pedal_brake": "pedal:brake", "pedal_throttle": "pedal:throttle", "pedal_drive": "pedal:throttle", "needle_speed": "needle:speed",
        "needle_tach": "needle:tach", "fuel_flap": "flap"}
 
 
@@ -251,6 +271,62 @@ def driver_for(key):
     return driver
 
 
+# Rest places moved, before anything is read (piece -> degrees turned or metres slid out at rest; the piece's travel
+# shrinks by as much): the plow's stowed wing lay 114 mm inside its right back tyre, so it rests 7 degrees out from
+# the side (its bracing arms with it, by their share of the swing), clear of the tyres at full bump.
+REST = {"plow": [("wing_plow", 7.0), ("wing_arm_1", 7.0 / 40.0 * 20.6), ("wing_arm_2", 7.0 / 40.0 * 0.428),
+                 ("wing_arm_3", 7.0 / 40.0 * 0.428)]}
+
+
+def rest_for(key):
+    moves = REST.get(key)
+    if not moves:
+        return None
+
+    def rest(r, full, lods):
+        import re
+        moving = r["moving"]
+        bare = lambda nm: re.sub(r"_LOD\d+$", "", nm)  # noqa: E731
+        for piece, amount in moves:
+            m = moving[piece]
+            pivot, axis = np.asarray(m["pivot"], float), np.asarray(m.get("axis", [0, 1, 0]), float)
+            axis = axis / max(np.linalg.norm(axis), 1e-9)
+            T = np.eye(4)
+            if "slide" in m:
+                T[:3, 3] = axis * amount
+                m["slide"] = float(m["slide"]) - amount
+            else:
+                a = np.radians(amount)
+                K = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+                R = np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
+                T[:3, :3] = R
+                T[:3, 3] = pivot - R @ pivot
+                m["open"] = float(m["open"]) - amount
+            # The piece and everything hung on it (by the file's parents), in both files.
+            moved = {piece}
+            grew = True
+            while grew:
+                grew = False
+                for n, q in moving.items():
+                    if q.get("parent") in moved and n not in moved:
+                        moved.add(n)
+                        grew = True
+            for g in (full, lods):
+                for i, node in enumerate(g.j["nodes"]):
+                    k = i
+                    while k is not None and bare(g.j["nodes"][k].get("name", "")) not in moved:
+                        k = g.parents.get(k)
+                    if k is not None:
+                        g.world[i] = T @ g.world[i]
+            for n in moved - {piece}:
+                q = moving[n]
+                q["pivot"] = [float(v) for v in (T[:3, :3] @ np.asarray(q["pivot"], float) + T[:3, 3])]
+                if "axis" in q:
+                    q["axis"] = [float(v) for v in T[:3, :3] @ np.asarray(q["axis"], float)]
+
+    return rest
+
+
 def path_track(path, steps=24):
     """A sliding door's way points (from shut) -> equal steps along the way, no turn."""
     pts = np.vstack([[0.0, 0.0, 0.0], np.asarray(path, float)])
@@ -285,11 +361,16 @@ def finish(r, pieces, full, index):
 
 def convert_service(src, out_root, slug=None):
     key = os.path.basename(os.path.normpath(src))
-    i = convert_heavy(src, out_root, slug, prepare=lambda spec: prepare(spec, key, slug), driver=driver_for(key), finish=finish)
+    i = convert_heavy(src, out_root, slug, prepare=lambda spec: prepare(spec, key, slug), driver=driver_for(key), finish=finish,
+                     rest=rest_for(key))
     spec = json.load(open(os.path.join(src, key + ".json")))
-    if spec["redline"].get("steer_axle") == "rear":
-        with open(os.path.join(out_root, slug or key, (slug or key) + ".parts"), "a") as f:
+    with open(os.path.join(out_root, slug or key, (slug or key) + ".parts"), "a") as f:
+        if spec["redline"].get("steer_axle") == "rear":
             f.write("rear_steer 1\n")
+        for name in CONTROLS.get(key, []):
+            f.write("work %s\n" % name)
+        if "kneel" in spec["redline"]:
+            f.write("kneel %.4g\n" % float(spec["redline"]["kneel"]))
     return i
 
 

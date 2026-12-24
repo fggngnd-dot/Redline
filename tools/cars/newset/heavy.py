@@ -372,9 +372,10 @@ def tarp_and_load(r, near, pieces):
     return out
 
 
-def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=None):
-    """prepare(spec), driver(name, m, r, poses), finish(r, pieces, full, index): the city service set's own
-    (service.py) on top of this one's."""
+def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=None, rest=None):
+    """prepare(spec), driver(name, m, r, poses), finish(r, pieces, full, index), rest(r, full, lods): the city
+    service set's own (service.py) on top of this one's. rest may move pieces' rest places (a plow wing folded
+    less far) before anything is read from the files."""
     key = os.path.basename(os.path.normpath(src))
     spec = json.load(open(os.path.join(src, key + ".json")))
     if prepare:
@@ -389,6 +390,8 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
 
     full = Glb(os.path.join(src, key + ".glb"))
     lods = Glb(os.path.join(src, key + "_lods.glb"))
+    if rest:
+        rest(r, full, lods)
     index = {n.get("name", ""): k for k, n in enumerate(full.j["nodes"])}
     wheels = [n for n in index if n.startswith("wheel_")]
     groups = set(r["moving"]) | set(wheels) | {n for n in index if n.startswith("knuckle_")}

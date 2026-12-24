@@ -1319,6 +1319,45 @@ int main()
         check(leaving, "the arm folded, on its way", took);
     }
 
+    std::printf("A city bus works its stops:\n");
+    freshScene(sim);
+    {
+        // Mid-morning, on the transit buses' hours.
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(10.5f - hour + 24.0f, 24.0f), false);
+        run(sim, 1.5f);
+        check(city.transitHours(), "transit hours", float(std::fmod(sim.body().clock(), 24.0)));
+        const int stops = city.transitStopsMade();
+        const bool sent = crewOf(city, CrewKind::Transit) != nullptr ||
+                          city.sendTransitBus(w, sim.traffic(), glm::vec2(sim.player().feet().x, sim.player().feet().z));
+        bool haveBus = false; // (a clone without vvslov's bus pack has none, and the city sends none)
+        for (const CarDesign& d : carCatalogue())
+            haveBus |= d.transitBus;
+        check(sent || !haveBus, "a bus on its route", sent);
+        bool newBus = false, kneeled = false, doorsOpen = false, leaving = false;
+        uint32_t crewId = 0;
+        const float took = run(sim, 900.0f, [&] {
+            const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Transit);
+            if (!c)
+                return crewId != 0;
+            crewId = c->id;
+            const TrafficAgent* bus = sim.traffic().findAgent(c->agent);
+            if (!bus)
+                return false;
+            newBus |= bus->model >= 0 && carCatalogue()[size_t(bus->model)].transitBus;
+            kneeled |= c->kneel > 0.95f;
+            doorsOpen |= c->kneel > 0.95f && c->doors > 0.95f;
+            leaving |= c->phase == Crew::Phase::Leaving;
+            return leaving;
+        });
+        if (sent) {
+            check(newBus, "the Metroline 40 transit bus", newBus);
+            check(kneeled && doorsOpen, "stopped: kneeled, doors open", kneeled && doorsOpen);
+            check(city.transitStopsMade() > stops, "stops made", city.transitStopsMade() - stops);
+            check(leaving, "doors shut, up and away", took);
+        }
+    }
+
     std::printf("A landscaping crew does a yard:\n");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {

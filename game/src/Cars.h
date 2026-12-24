@@ -142,6 +142,7 @@ struct Car {
     // Heavy trucks and trailers (CarModelData::workNames): each job control's place (0..1; a fifth wheel's rock
     // -1..1) and where it's going, and how far the engine fan and the prop shafts have turned (degrees, drawn).
     std::array<float, 8> work{}, workTarget{};
+    float kneeled = 0.0f; // a bus: how far down its front corner is let now (m)
     // Job controls the game drives by name (a site crew tipping its dump body: "hoist", "fill"), over the defaults.
     std::unordered_map<std::string, float> jobs;
     bool dumped = false, workStarted = false; // its body tipped empty; job controls placed once

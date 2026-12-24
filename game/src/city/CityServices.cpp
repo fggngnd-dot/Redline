@@ -93,6 +93,7 @@ const char* crewName(CrewKind k)
     case CrewKind::SnowPlow: return "Snow Command plow";
     case CrewKind::Vendor: return "street vendor";
     case CrewKind::News: return "TV news live truck";
+    case CrewKind::Transit: return "city bus";
     default: return "city crew";
     }
 }
@@ -152,6 +153,9 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_busModel = carModelWithLivery(Livery::SchoolBus);
     m_plowModel = carModelWithLivery(Livery::SnowPlow);
     m_iceCreamModel = carModelWithLivery(Livery::IceCream);
+    for (size_t i = 0; i < carCatalogue().size() && m_transitModel < 0; ++i)
+        if (carCatalogue()[i].transitBus)
+            m_transitModel = int(i);
     for (size_t i = 0; i < models.size() && i < carCatalogue().size(); ++i)
         if (carCatalogue()[i].livery == Livery::NewsVan && carCatalogue()[i].liveryVariant >= 0 &&
             carCatalogue()[i].liveryVariant < int(NewsStation::Count))
@@ -1522,6 +1526,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             banDirector(w, in, cars);
             if (scheduledRuns) {
                 busDirector(w, in, *traffic);
+                transitDirector(w, in, *traffic);
                 landscapeDirector(w, in, *traffic, *people);
                 vendorDirector(w, in, *traffic, *people);
                 if (newsCrews)
@@ -1566,6 +1571,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Coroner: stepCoroner(w, c, *traffic, *people, dt); break;
         case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
         case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
+        case CrewKind::Transit: stepTransit(w, c, *traffic, dt); break;
         case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
         case CrewKind::SnowPlow: stepSnowPlow(w, in, c, *traffic, dt); break;
         case CrewKind::Vendor:
@@ -1578,6 +1584,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             break;
         default: break;
         }
+        if (TrafficAgent* a = truckOf(*traffic, c); a && a->car)
+            workParts(c, *a->car, a->yaw);
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
         glm::vec2 where = me;
         if (TrafficAgent* a = truckOf(*traffic, c))
@@ -1654,6 +1662,94 @@ void CityServices::impoundAfterArrest(const World& w, CarSystem& cars, Car& car)
     m_tickets.erase(car.id);
     cars.remove(&car);
     ++m_carsTowed;
+}
+
+} // namespace sandbox::city
+
+namespace sandbox::city {
+
+// A crew's truck with moving parts of its own (vvslov's handed-over models, tools/cars/newset/service.py): its job
+// controls follow what the crew is doing. (Cars.cpp moves each one at its own pace and in a safe order; a model
+// without a control by that name just ignores it, and the old drawn trucks have none.)
+void CityServices::workParts(const Crew& c, Car& car, float yaw)
+{
+    auto& jobs = car.jobs;
+    const bool working = c.phase == Crew::Phase::Working;
+    switch (c.kind) {
+    case CrewKind::Garbage: {
+        // The tippers up while a laborer tips a cart; the packing cycle runs (about 14 s a stroke) while the
+        // truck's stopped at its carts and nobody's tipping.
+        bool tipping = false;
+        for (const Crew::Job& j : c.jobs)
+            tipping = tipping || j.step == Crew::Job::Step::Tip;
+        jobs["tipper"] = tipping ? 1.0f : 0.0f;
+        const float stroke = c.phaseTime / 14.0f;
+        jobs["pack"] = working && c.atStop && !tipping ? stroke - std::floor(stroke) : 0.0f;
+        break;
+    }
+    case CrewKind::Sweeper:
+        jobs["brooms"] = working ? 1.0f : 0.0f;
+        jobs["spin_broom"] = working ? 110.0f : 0.0f; // (gutter brooms turn about 100-120 rpm)
+        break;
+    case CrewKind::Tow:
+        // The bed back and down to the road while the car's being winched on; up and forward to drive off.
+        jobs["deck"] = !c.loaded && c.hook > 0.0f ? 1.0f : 0.0f;
+        jobs["spin_winch"] = !c.loaded && c.hook > 0.0f ? 12.0f : 0.0f;
+        break;
+    case CrewKind::Pothole:
+        // The arrow board up behind the truck for the whole job; the lids open and the augers feed the chute
+        // while the patch goes in.
+        jobs["arrow"] = working ? 1.0f : 0.0f;
+        jobs["lids"] = working && c.patch > 0.0f && c.patch < 1.0f ? 1.0f : 0.0f;
+        jobs["spin_auger"] = working && c.patch > 0.0f && c.patch < 1.0f ? 20.0f : 0.0f;
+        break;
+    case CrewKind::LineCrew: {
+        // The crew's boom pose (city/Boom.h) on the bucket truck's crane controls: legs, lower boom, turret, upper.
+        jobs["outriggers"] = c.outriggers > 0.5f ? 1.0f : 0.0f;
+        jobs["boom"] = std::clamp(glm::degrees(c.boom.lower) / 100.0f, 0.0f, 1.0f);
+        float slew = c.boom.yaw / 3.14159265f;
+        slew -= 2.0f * std::round(slew * 0.5f);
+        jobs["slew"] = slew;
+        jobs["reach"] = std::clamp(glm::degrees(c.boom.elbow) / 173.0f, 0.0f, 1.0f);
+        break;
+    }
+    case CrewKind::SnowPlow:
+        // The blade down on the road angled to throw the snow to the kerb (right), the wing out with it, salt
+        // off the spinner.
+        jobs["plow"] = c.blade;
+        jobs["angle"] = c.blade > 0.5f ? -0.7f : 0.0f;
+        jobs["wing"] = c.blade > 0.9f ? 1.0f : 0.0f;
+        jobs["spread"] = c.spread;
+        jobs["spin_spread"] = 240.0f * c.spread;
+        break;
+    case CrewKind::SchoolBus:
+        jobs["stoparm"] = c.stopArm;
+        jobs["entry"] = c.reds ? 1.0f : 0.0f;
+        break;
+    case CrewKind::Transit:
+        jobs["kneel"] = c.kneel;
+        jobs["doors"] = c.doors;
+        jobs["doors_rear"] = c.doors;
+        jobs["ramp"] = c.busRamp;
+        break;
+    case CrewKind::Vendor:
+        if (c.vendor == VendorKind::IceCream) {
+            jobs["serve"] = c.selling ? 1.0f : 0.0f;
+            jobs["spin_cone"] = c.tune ? 6.0f : 0.0f;
+        }
+        break;
+    case CrewKind::News: {
+        // The mast up (or the satellite truck's dish raised), the head or dish turned to where the crew aims it.
+        jobs["mast"] = c.mast;
+        float aim = (c.dishYaw - yaw) / 3.14159265f;
+        aim -= 2.0f * std::round(aim * 0.5f);
+        jobs["aim"] = c.mast > 0.95f ? aim : 0.0f;
+        jobs["tilt"] = c.mast > 0.95f ? std::clamp(c.dishTilt / glm::radians(60.0f), -1.0f, 1.0f) : 0.0f;
+        jobs["generator"] = c.mast > 0.05f ? 1.0f : 0.0f;
+        break;
+    }
+    default: break;
+    }
 }
 
 } // namespace sandbox::city

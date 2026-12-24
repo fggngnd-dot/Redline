@@ -577,6 +577,7 @@ add_library(RedlineGame STATIC
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
+    src/city/CityBuses.cpp
     src/city/SnowPlows.cpp
     src/city/SnowPlowView.cpp
     src/city/SnowBans.cpp
