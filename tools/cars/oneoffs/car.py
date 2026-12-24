@@ -53,6 +53,13 @@ class Car:
         z = float(c.z(d)); lf = lambda z_, y_: c.tprobe.side(z_, y_); rt = lambda z_, y_: c.tprobe.hit((-3, y_, z_), (1, 0, 0))
         script(c.parts.setdefault(own, Part(own)) if own else c.lone, c.tprobe, lf, (z, y), s, size, lk, deep=deep) if False else c.signs.append((own, s, size, z, y, lk, deep, lf, rt))
 
+    def fender_name(c, s, size=.032, lk=CHR, y=None, at=.5):
+        """The model's name in raised letters on each front wing, between the wheel arch and the door's front edge."""
+        S = c.S; D = next((k for k in S["doors"] if k["name"].startswith("door")), None); y = float(S["R"] + .17 if y is None else y)
+        d0 = S["foh"] + S["R"] + .07; d1 = float(np.interp(y, D["y"], D["f"])) - .06 if D else d0 + .5
+        if d1 - d0 < .12: return
+        size = min(size, (d1 - d0) * .82 / (.62 * len(s))); c.sign(None, s, size, d0 + (d1 - d0) * at, y, lk)
+
     # --- cutting ---
     def take(c, f, gap=0.):
         """Takes a piece out of the tub's skin."""

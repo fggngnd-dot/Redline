@@ -248,6 +248,7 @@ def yacht():
         c.side_line([(.30, .86), (5.70, .84)], .012, .008); c.side_line([(1.30, .32), (4.30, .32)], .030, .008)
         t = np.linspace(-.44, .44, 40); P, N = c.tprobe.line(c.tprobe.side, [(c.S["zr"] + a, .40 + .30 * np.sqrt(max(0, 1 - (a / .46) ** 2)) ** .8) for a in t], .0006); tube(h, P, .0024, BLK, 6)
     def after(c):
+        c.fender_name("REGATTA")
         p = c.lone; f = c.fine; q = c.parts["hood"]; P, N = c.tprobe.line(c.tprobe.down, [(0, z) for z in np.linspace(c.z(.12), c.z(2.2), 30)]); tube(q, P, .006, CHR, 10); calloway_mascot(q, P[1] + (0, .02, 0))
         P, n = c.tprobe.front(0, .78); teeth_badge(p, P); script(p, c.tprobe, c.tprobe.back, (0, .82), "Calloway", .085, CHR); P, n = c.tprobe.back(0, .50); plate(p, P + n * .012, n, num="YCHT 71")
         mirror(c.parts["door"], c.tprobe, float(c.z(2.62)), .89, "round", CHR)
@@ -381,6 +382,7 @@ def lakeshore58():
         # the cove: a recessed panel from the door to the tail, chrome-edged, filled with the stripe colour
         c.side_line([(2.2, .66), (3.2, .60), (5.20, .60)], .008, .006); c.side_line([(2.2, .66), (3.2, .74), (5.20, .74)], .008, .006)
     def after(c):
+        c.fender_name("LAKESHORE")
         p = c.lone; f = c.fine; R = halden_scoop(c, .30, .95, .22, .050, PNT); m = R[-1]; [box(c.parts["hood"], (x, float(m[:, 1].max()) - .028, float(c.z(.30)) + .01), (.006, .020, .008), CHR, None, .002) for x in np.linspace(-.16, .16, 9)]
         P, n = c.tprobe.front(0, .78); text(p, "HALDEN", .046, P + n * .004, Xl, Yu, CHR, .003); script(p, c.tprobe, c.tprobe.back, (0, .78), "Lakeshore", .070, CHR); P, n = c.tprobe.back(0, .46); plate(p, P + n * .02, n, num="LKS 58")
         mirror(c.parts["door"], c.tprobe, float(c.z(2.20)), .86, "round", CHR)
@@ -699,6 +701,7 @@ def komachi77():
         s = c.take(c.face(rr(.34, .74, .52, .68, .05), False, 1.3)); s.offset(-.02).put(h, BLK); s.offset(-.003).hem(h, CHR, .02); sorano_tails(c, .64, .60, .052, .14, f)
         c.side_line([(.20, .62), (3.60, .62)], .006, .005, CHR)
     def after(c):
+        c.fender_name("KOMACHI")
         p = c.lone; f = c.fine; P, n = c.tprobe.front(0, .66); text(p, "SORANO", .034, P + n * .004, Xl, Yu, CHR, .002)
         P, n = c.tprobe.back(0, .75); (text(p, "KOMACHI", .034, P + n * .004, -Xl, Yu, CHR, .002) if P is not None else None); P, n = c.tprobe.back(0, .45); plate(p, P + n * .02, n, num="KMC 77", w=.13, h=.065)
         mirror(c.parts["door"], c.tprobe, float(c.z(1.32)), .86, "round", CHR)
@@ -891,6 +894,7 @@ def clermont62():
         c.side_line([(1.30, .30), (4.40, .30)], .030, .008)
         t = np.linspace(-.44, .44, 40); P, N = c.tprobe.line(c.tprobe.side, [(c.S["zr"] + a, .40 + .30 * np.sqrt(max(0, 1 - (a / .46) ** 2)) ** .8) for a in t], .0006); tube(h, P, .0024, BLK, 6)
     def after(c):
+        c.fender_name("CLERMONT")
         p = c.lone; f = c.fine; packwood_mascot(p, c.mas)
         script(p, c.tprobe, c.tprobe.back, (0, .86), "Packwood", .070, CHR); P, n = c.tprobe.back(0, .48); plate(p, P + n * .012, n, num="CLR 62")
         mirror(c.parts["door_front"], c.tprobe, float(c.z(2.40)), .92, "round", CHR)
@@ -917,6 +921,7 @@ def ashgrove72():
         s = c.take(c.face(rr(.68, .96, .40, .82, .02), False, 1.3)); skin_lamp(h, s, TAIL, .04, CHR, .006, (1, .02), fine=f)
         c.side_line([(.10, .88), (6.16, .86)], .016, .012, CHR); c.side_line([(1.30, .30), (4.60, .30)], .030, .008)
     def after(c):
+        c.fender_name("ASHGROVE")
         p = c.lone; f = c.fine; packwood_mascot(p, c.mas); L2 = c.L2
         script(p, c.tprobe, c.tprobe.back, (0, 1.20), "Packwood", .060, CHR); P, n = c.tprobe.back(-.40, .52); (plate(p, P + n * .012, n, num="ASH 72") if P is not None else None)
         mirror(c.parts["door_front"], c.tprobe, float(c.z(2.44)), .94, "round", CHR)

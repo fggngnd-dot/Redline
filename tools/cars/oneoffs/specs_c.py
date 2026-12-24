@@ -16,6 +16,7 @@ def nightmayor():
         bumper(c.lone, c.tub, .44, .055, .035, .035, front=False, fine=f); lamps(c, [(.80, .66, .062), (.62, .66, .062)], False, TAIL, deep=.04, bz=.012); lamps(c, [(.44, .66, .040)], False, REV, deep=.03)
         c.side_line([(1.35, .27), (4.0, .27)], .030, .007); P, N = c.tprobe.line(c.tprobe.side, [(z, .40) for z in np.linspace(c.z(1.45), c.z(3.95), 40)]); [bolt(h, P[i], N[i], .006, STEEL) for i in range(0, 40, 3)]  # the armour's fixings
     def after(c):
+        c.fender_name("NIGHT MAYOR")
         p = c.lone
         for s in (-1, 1): P, n = c.tprobe.down(.86 * s, float(c.z(.45))); flag(p, P, s, (.05, .07, .16))
         P, n = c.tprobe.front(0, .72); prism(p, fillet([(0, -.05), (.04, -.01), (.035, .04), (-.035, .04), (-.04, -.01)], .006, 3), P, Xl, Yu, .009, GOLD, .002); text(p, "M", .045, P + (0, .002, .0098), Xl, Yu, BLK, .0005)
