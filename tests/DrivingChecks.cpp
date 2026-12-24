@@ -169,7 +169,7 @@ int main()
         int modelled = 0, everyday = 0;
         for (size_t mi = 0; mi < models.size(); ++mi) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
-            if (d.livery != sandbox::Livery::None || d.oneOff || d.heavyPack) // (a handed-over truck or van: the Trucks section)
+            if (d.livery != sandbox::Livery::None || d.oneOff || d.heavyPack || d.slug == "reserved") // (a handed-over truck or van: the Trucks section; a number kept free)
                 continue;
             ++everyday;
             const sandbox::CarModelData& m = models[mi];
