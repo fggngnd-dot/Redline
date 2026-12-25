@@ -103,6 +103,8 @@ float baysPush(float along)
 
 Coast::Coast(const World& world)
 {
+    if (world.island().inland())
+        return;
     traceWalls(world);
     placeFeatures(world);
     placeBeaches(world);

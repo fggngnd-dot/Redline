@@ -1,4 +1,6 @@
+#include "ShyTown.h"
 #include "RoadNetwork.h"
+#include "../springfield/Springfield.h"
 #include "LandRouter.h"
 #include "../Random.h"
 #include "../Streets.h"
@@ -249,7 +251,35 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     // mountains takes a moment), the railroad alongside; then in plan order.
     std::future<void> rail = std::async(std::launch::async, [this] { buildRail(); });
     std::vector<std::future<std::vector<Route>>> jobs;
-    for (const RouteSpec& spec : plan())
+    if (const springfield::Map* town = world.springfield())
+        for (const springfield::Freeway& f : town->freeways()) {
+            RouteSpec spec;
+            spec.name = f.name;
+            spec.shortName = f.shield;
+            spec.kind = RouteKind::Expressway;
+            spec.lanesEachWay = f.lanesEachWay;
+            spec.designSpeedKmh = 110.0f;
+            spec.cityForm = RouteForm::AtGrade;
+            spec.median = "grass";
+            for (const glm::vec2& p : f.points)
+                spec.metres.push_back(world.settlements().front().centre + p);
+            m_plan.push_back(std::move(spec));
+        }
+    // Shy Town in a past year has only the roads built by then (ShyTown.h).
+    const int year = world.settings().year;
+    auto builtBy = [year](RouteKind k) {
+        switch (k) {
+        case RouteKind::Expressway: return shytown::expresswaysIn(year);
+        case RouteKind::Tollway: return shytown::tollwaysIn(year);
+        case RouteKind::Parkway: return shytown::parkwayIn(year);
+        default: return shytown::highwaysIn(year);
+        }
+    };
+    if (!world.springfield())
+        m_plan = plan();
+    if (!world.springfield() && year != 0)
+        m_plan.erase(std::remove_if(m_plan.begin(), m_plan.end(), [&](const RouteSpec& s) { return !builtBy(s.kind); }), m_plan.end());
+    for (const RouteSpec& spec : m_plan)
         jobs.push_back(std::async(std::launch::async, [this, &spec] {
             std::vector<Route> built;
             buildRoute(spec, built);
@@ -270,6 +300,8 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 
 void RoadNetwork::buildRail()
 {
+    if (m_world.springfield())
+        return; // (the Frisco comes with its own plan)
     // The intercity line around the island, then the El (and its subways).
     for (const RailSpec& spec : railPlan()) {
         RouteSpec rs;
@@ -320,7 +352,7 @@ void RoadNetwork::buildRail()
             continue;
         RailLine line;
         line.name = el.name;
-        line.operatorName = "Constantly Tardy Authority";
+        line.operatorName = "Shy Town Transit Authority";
         line.intercity = false;
         line.track = std::move(built.front());
         // Up on the El's steel, except the Crimson and Blue Lines, which go
@@ -847,6 +879,7 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         pts.push_back(shytown::toWorld(m, m_world.origin()));
     for (const glm::vec2& q : spec.isles)
         pts.push_back(shytown::growState(q));
+    pts.insert(pts.end(), spec.metres.begin(), spec.metres.end());
     if (pts.size() < 2)
         return;
     // Out in the hills a two-lane highway or the railroad takes the land as
@@ -1211,6 +1244,17 @@ StreetClass RoadNetwork::lineClass(int line, bool lineAlongX, int along) const
         k = std::abs(k);
         return k % 8 == 0 ? StreetClass::Mile : k % 4 == 0 ? StreetClass::HalfMile : StreetClass::Side;
     };
+    if (const springfield::Map* town = m_world.springfield()) {
+        const int k = std::abs(line - springfield::kSquareLine);
+        if ((lineAlongX ? town->streetX(along, line) : town->streetZ(line, along)) == 1)
+            return StreetClass::Mile;
+        // The city's arterials: Commercial, Division, Grand, Sunshine, Battlefield, Republic; National, Campbell and the rest.
+        static const int alongX[] = {-23, -20, -17, 0, 12, 14, 29, 31, 54, 55, 77, 79}, alongZ[] = {-43, -35, -14, -2, 0, 13, 15, 18, 42};
+        const int l = line - springfield::kSquareLine;
+        const bool main = lineAlongX ? std::find(std::begin(alongX), std::end(alongX), l) != std::end(alongX)
+                                     : std::find(std::begin(alongZ), std::end(alongZ), l) != std::end(alongZ);
+        return main ? StreetClass::HalfMile : k <= 2 ? StreetClass::HalfMile : StreetClass::Side;
+    }
     if (m_world.districtAt(mid) != nullptr)
         return byOffset(line - (lineAlongX ? kZeroLineZ : kZeroLineX));
     if (const Settlement* town = m_world.settlementAt(mid)) {

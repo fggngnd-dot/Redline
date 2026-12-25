@@ -118,7 +118,7 @@ const std::vector<const char*>& tattooDesigns()
 {
     static const std::vector<const char*> v{"Shy Town skyline", "Lake Kaskaw anchor", "Rose and dagger",
                                             "Skull with dice", "\"MOM\" heart",   "Koi fish",
-                                            "Barbed wire band", "Grubs bear cub", "Red six-point star"};
+                                            "Barbed wire band", "Ivies bear cub", "Red six-point star"};
     return v;
 }
 
@@ -289,10 +289,29 @@ void Body::step(const Activity& a, float dt)
         m_passedOut -= dt;
 
     gameHours(a, dt / kSecondsPerGameHour, false);
+
+    // Training: running, swimming and riding build cardio, landing blows builds strength.
+    Workouts::Doing doing;
+    doing.swimming = a.swimming && a.speed > 0.6f;
+    doing.running = !a.swimming && !a.inCar && !a.ragdoll && a.speed > 3.0f;
+    doing.cycling = a.cycling && a.speed > 3.0f;
+    doing.blowsLanded = a.blowsLanded;
+    m_workouts.step(doing, dt, dt / kSecondsPerGameHour);
+    applyTraining();
+}
+
+void Body::applyTraining()
+{
+    if (const float f = m_workouts.takeFitness(); f != 0.0f) {
+        m_fitness = clamp01(m_fitness + (f > 0.0f ? f * (1.0f - m_fitness) : f));
+        if (f > 0.0f)
+            m_exercisedToday = 0.0f;
+    }
 }
 
 void Body::passTime(float hours, bool asleep)
 {
+    m_workouts.passHours(hours);
     Activity idle;
     const float slice = 0.25f;
     while (hours > 1e-4f) {
@@ -708,6 +727,8 @@ std::string Body::use(ItemId id, int option)
         passTime(1.0f, false);
         m_fitness += 0.05f * (1.0f - m_fitness) + 0.005f;
         m_exercisedToday = 0.0f;
+        m_workouts.gymSession();
+        applyTraining();
         m_stamina = std::min(m_stamina, 20.0f);
         break;
     case ItemId::Meeting:
@@ -1191,6 +1212,7 @@ void Body::save(std::ostream& f) const
     f << "body cores " << m_core[0] << " " << m_core[1] << " " << m_core[2] << " " << m_stamina << " " << m_focus << " "
       << m_stress << "\n";
     f << "body build " << m_weight << " " << m_fitness << " " << m_exercisedToday << "\n";
+    m_workouts.save(f);
     for (int i = 0; i < kSubstanceCount; ++i) {
         const SubstanceState& s = m_sub[size_t(i)];
         f << "body sub " << i << " " << s.level << " " << s.dependence << " " << s.clean << " " << s.peak << "\n";
@@ -1225,6 +1247,10 @@ bool Body::loadLine(const std::string& line)
         s >> m_clock >> m_awake;
     } else if (what == "cores") {
         s >> m_core[0] >> m_core[1] >> m_core[2] >> m_stamina >> m_focus >> m_stress;
+    } else if (what == "workout") {
+        std::string rest;
+        std::getline(s, rest);
+        m_workouts.loadLine(rest);
     } else if (what == "build") {
         s >> m_weight >> m_fitness >> m_exercisedToday;
     } else if (what == "sub") {

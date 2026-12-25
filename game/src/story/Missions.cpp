@@ -87,6 +87,9 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
     const float pitch = w.pitch(), rw = w.roadWidth();
     const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
     const float kerb = rw * 0.5f - 1.75f; // the parking lane's middle
+    // Not a street with an expressway trench down it (roads R2: the ground there is ~6.5 m down):
+    // a car put at that kerb, or pulled up in the lane beside it, drops into the trench.
+    auto sunk = [&](glm::vec2 parking, glm::vec2 lane) { return w.groundHeight(parking) < -0.5f || w.groundHeight(lane) < -0.5f; };
     float best = 1e9f;
     bool found = false;
     for (int lineZ : {bz, bz + 1}) { // streets along X
@@ -98,9 +101,12 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
             continue;
         const float x0 = o.x + float(bx) * pitch + rw + 8.0f, x1 = o.x + float(bx + 1) * pitch - 8.0f;
         const float side = p.y >= zc ? 1.0f : -1.0f;
+        const glm::vec2 spot{std::clamp(p.x, x0, x1), zc + side * kerb};
+        if (sunk(spot, {spot.x, zc + side * (kerb - 3.5f)}))
+            continue;
         best = d;
         found = true;
-        out = {std::clamp(p.x, x0, x1), zc + side * kerb};
+        out = spot;
         const glm::vec2 dir = side > 0.0f ? glm::vec2(1, 0) : glm::vec2(-1, 0);
         yaw = std::atan2(dir.x, dir.y);
     }
@@ -113,9 +119,12 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
             continue;
         const float z0 = o.y + float(bz) * pitch + rw + 8.0f, z1 = o.y + float(bz + 1) * pitch - 8.0f;
         const float side = p.x >= xc ? 1.0f : -1.0f;
+        const glm::vec2 spot{xc + side * kerb, std::clamp(p.y, z0, z1)};
+        if (sunk(spot, {xc + side * (kerb - 3.5f), spot.y}))
+            continue;
         best = d;
         found = true;
-        out = {xc + side * kerb, std::clamp(p.y, z0, z1)};
+        out = spot;
         const glm::vec2 dir = side < 0.0f ? glm::vec2(0, 1) : glm::vec2(0, -1);
         yaw = std::atan2(dir.x, dir.y);
     }
@@ -1826,7 +1835,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         if (s.n == -3) { // the quickest everyday car: most torque for its weight
             float best = -1.0f;
             for (int i = 0; i < int(sim.carModels().size()) && i < int(carCatalogue().size()); ++i) {
-                if (carCatalogue()[size_t(i)].livery != Livery::None)
+                if (!everydayCar(carCatalogue()[size_t(i)]) || carCatalogue()[size_t(i)].hidden)
                     continue;
                 const auto& ph = sim.carModels()[size_t(i)].physics;
                 const float r = ph.engineTorque / std::max(ph.mass, 1.0f);

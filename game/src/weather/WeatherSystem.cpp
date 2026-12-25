@@ -130,6 +130,13 @@ const char* cellKindName(CellKind k)
     return int(k) < int(CellKind::Count) ? names[int(k)] : "?";
 }
 
+glm::vec2 Cell::updraft() const
+{
+    const glm::vec2 d = glm::length(vel) > 0.01f ? glm::normalize(vel) : glm::vec2(1.0f, 0.0f);
+    const glm::vec2 right(-d.y, d.x);
+    return pos + (-0.3f * d + 0.18f * right) * radius;
+}
+
 float Cell::strength() const
 {
     // Cumulus stage (towers growing, little rain) -> mature (heaviest rain,
@@ -439,6 +446,12 @@ glm::vec2 WeatherSystem::prevailingWind() const
 void WeatherSystem::step(float dt, float hourOfDay, glm::vec3 focus)
 {
     m_newFlashes.clear();
+    for (Flash& f : m_forcedFlashes) {
+        f.time = m_clock;
+        m_flashes.push_back(f);
+        m_newFlashes.push_back(f);
+    }
+    m_forcedFlashes.clear();
     m_hour = hourOfDay;
     if (frozen || dt <= 0.0f)
         return;
@@ -747,6 +760,16 @@ void WeatherSystem::spawnStorm(glm::vec2 p, CellKind kind, float severity)
     m_cells.push_back(c);
 }
 
+glm::vec2 WeatherSystem::spawnSupercellOver(glm::vec2 p, float severity, glm::vec2 motion)
+{
+    spawnStorm(p, CellKind::Supercell, severity);
+    Cell& c = m_cells.back();
+    if (glm::length(motion) > 0.5f)
+        c.vel = motion;
+    c.pos += p - c.updraft();
+    return c.vel;
+}
+
 void WeatherSystem::setRegime(Regime r, bool instant)
 {
     if (instant) {
@@ -824,6 +847,16 @@ void WeatherSystem::stepLightning(float dt)
     }
 }
 
+void WeatherSystem::forceGroundFlash(glm::vec3 p, float strength)
+{
+    Flash f;
+    f.pos = glm::vec3(p.x, m_geo.groundHeight ? m_geo.groundHeight(glm::vec2(p.x, p.z)) : p.y, p.z);
+    f.strength = std::clamp(strength, 0.5f, 1.5f);
+    f.ground = true;
+    f.seed = uint32_t(m_rng >> 17) ^ uint32_t(m_flashes.size() * 2654435761u) ^ 0x51u;
+    m_forcedFlashes.push_back(f);
+}
+
 float roadFilmDepth(float rainRate)
 {
     if (rainRate <= 0.0f)
@@ -841,6 +874,83 @@ float rainVisibility(float rainRate)
         return 1e9f;
     const float sigma = 0.16f * std::pow(rainRate, 0.74f); // per km
     return 3000.0f / sigma;
+}
+
+float evaporationRate(float tempC, float humid, float wind, float sunWm2, float cloudCover)
+{
+    // Penman (1948): open water dries by the sun's energy and by the wind
+    // carrying moist air away, weighted by how fast saturation pressure climbs
+    // with temperature. es kPa (Tetens), slope D kPa/C, psychrometric constant
+    // 0.066 kPa/C, wind function 2.6 (1 + 0.54 u) mm/day/kPa.
+    const float T = std::clamp(tempC, -30.0f, 45.0f);
+    const float es = 0.6108f * std::exp(17.27f * T / (T + 237.3f));
+    const float D = 4098.0f * es / ((T + 237.3f) * (T + 237.3f));
+    const float gamma = 0.066f;
+    const float deficit = std::max(es * (1.0f - std::clamp(humid, 0.0f, 1.0f)), 0.0f);
+    const float Ea = 2.6f * (1.0f + 0.54f * std::max(wind, 0.0f)) * deficit;
+    // Net radiation on a dark wet surface: ~90% of the sun absorbed, less the
+    // longwave it sends to the sky (~100 W/m2 under clear night sky, little
+    // under cloud). About 40% goes into the pavement itself, not into evaporation.
+    const float Rn = 0.9f * std::max(sunWm2, 0.0f) - 100.0f * (1.0f - 0.8f * std::clamp(cloudCover, 0.0f, 1.0f));
+    const float Erad = std::max(Rn, 0.0f) * 0.6f * 0.0864f / 2.45f;
+    return std::max((D * Erad + gamma * Ea) / (D + gamma), 0.0f) / 24.0f;
+}
+
+float sunIrradiance(float sunUp, float cloudCover)
+{
+    // Clear sky by the sun's height, then Kasten & Czeplak (1980) for cloud.
+    const float c = std::clamp(cloudCover, 0.0f, 1.0f);
+    return 1000.0f * std::pow(std::clamp(sunUp, 0.0f, 1.0f), 1.2f) * (1.0f - 0.75f * std::pow(c, 3.4f));
+}
+
+void WeatherSystem::stepDrying(GroundWater& g, const WeatherHere& w, float sunUp, float dtw, float mm)
+{
+    const float wind = glm::length(glm::vec2(w.wind.x, w.wind.z));
+    const bool raining = w.rainRate > 0.2f;
+    // The air: near saturation in rain and fog, drier on sunny afternoons,
+    // moister at night (the air cools toward its dew point) and over wet ground.
+    float target = glm::mix(0.88f, 0.55f, std::clamp(sunUp * (1.0f - 0.7f * w.cloudCover), 0.0f, 1.0f)) + 0.12f * g.wet + 0.08f * w.cloudCover;
+    if (raining)
+        target = 0.97f;
+    target = std::max(target, 0.9f + 0.1f * w.fog * float(w.fog > 0.1f));
+    g.humid += (std::min(target, 1.0f) - g.humid) * std::min(1.0f, dtw / (raining ? 600.0f : 5400.0f));
+    g.evap = raining ? 0.0f : evaporationRate(w.temperature, g.humid, wind, sunIrradiance(sunUp, w.cloudCover), w.cloudCover);
+    const float off = g.evap / 3600.0f * dtw; // mm dried this step
+    // The road's own texture holds ~0.4 mm before water runs off it; past that
+    // most runs to the drains, and some gathers in the low spots (up to ~6 mm
+    // across a puddle, which then only shrinks as it evaporates and seeps).
+    constexpr float kHold = 0.4f, kPuddle = 6.0f;
+    if (raining) {
+        const float before = g.wet * kHold;
+        const float held = std::min(kHold, before + mm);
+        g.wet = std::min(1.0f, held / kHold);
+        const float runoff = std::max(before + mm - kHold, 0.0f);
+        if (w.rainRate > 1.0f)
+            g.puddles = std::min(1.0f, g.puddles + runoff * 0.75f / kPuddle);
+    } else {
+        g.wet = std::max(0.0f, g.wet - off / kHold);
+        g.puddles = std::max(0.0f, g.puddles - (off + 0.05f / 3600.0f * dtw) / kPuddle);
+    }
+    // Brick, concrete, wood and soil drink the rain (~2 mm wets their skin)
+    // and give it back slowly once the surface film has gone: the water has to
+    // come out from inside (falling-rate drying), so walls and pavements stay
+    // dark for hours after the road shines dry.
+    if (raining)
+        g.porous = std::min(1.0f, g.porous + mm / 2.0f);
+    else if (g.wet < 0.3f)
+        g.porous = std::max(0.0f, g.porous - off * 0.5f / 1.5f);
+    // Drops on glass and paint: a fraction of a millimetre, gone in minutes in
+    // the sun, an hour in the shade. On clear, calm nights dew forms on them
+    // (radiative cooling to the open sky), gone soon after sunrise.
+    if (raining) {
+        g.glass = std::min(1.0f, g.glass + mm / 0.2f);
+    } else {
+        g.glass = std::max(0.0f, g.glass - off / 0.12f);
+        const float dewing = float(sunUp <= 0.0f) * smooth(0.75f, 0.95f, g.humid) * (1.0f - smooth(1.5f, 4.0f, wind)) *
+                             (1.0f - smooth(0.3f, 0.8f, w.cloudCover)) * float(w.temperature > 0.5f);
+        if (dewing > 0.0f)
+            g.glass = std::max(g.glass, std::min(0.6f, g.glass + dewing * dtw / 7200.0f));
+    }
 }
 
 void WeatherSystem::stepGround(float dtw, float hour)
@@ -877,17 +987,8 @@ void WeatherSystem::stepGround(float dtw, float hour)
             const WeatherHere w = at(p);
             g.air = w.temperature;
             const float mm = w.rainRate / 3600.0f * dtw; // mm fallen this step
-            // Drying: about 40 minutes in sun and a breeze, hours under cloud, slowest at night.
             const float sun = sunUp * (1.0f - 0.8f * w.cloudCover);
-            const float dryTime = 3600.0f * glm::mix(4.0f, 0.65f, sun) / (1.0f + 0.05f * glm::length(w.wind));
-            if (w.rainRate > 0.2f)
-                g.wet = std::min(1.0f, g.wet + mm / 0.5f); // half a millimetre soaks a surface
-            else
-                g.wet = std::max(0.0f, g.wet - dtw / dryTime);
-            if (w.rainRate > 1.0f)
-                g.puddles = std::min(1.0f, g.puddles + mm / 8.0f);
-            else
-                g.puddles = std::max(0.0f, g.puddles - dtw / (dryTime * 3.0f));
+            stepDrying(g, w, sunUp, dtw, mm);
             const float target = roadFilmDepth(w.rainRate);
             g.film += (target - g.film) * std::min(1.0f, dtw / (target > g.film ? 90.0f : 240.0f));
             // Frozen ground (spring S9) drains far slower: the water sits on it.
@@ -1360,6 +1461,35 @@ void WeatherSystem::settleGround()
             g.puddles = std::max(g.puddles, smooth(1.0f, 20.0f, r));
             g.film = roadFilmDepth(r);
             g.storage = std::max(g.storage, std::min(r * 0.5f, 40.0f));
+            if (r > 0.2f) {
+                g.porous = std::max(g.porous, smooth(0.2f, 4.0f, r));
+                g.glass = std::max(g.glass, smooth(0.1f, 1.5f, r));
+                g.humid = 0.97f;
+            }
+        }
+}
+
+void WeatherSystem::dryAfterRain(float hours, float hourNow)
+{
+    const float h = m_geo.halfSize;
+    const float tile = 2.0f * h / kTiles;
+    constexpr float kStep = 60.0f;
+    const int steps = int(std::max(hours, 0.0f) * 3600.0f / kStep);
+    for (int z = 0; z < kTiles; ++z)
+        for (int x = 0; x < kTiles; ++x) {
+            GroundWater& g = m_ground[z * kTiles + x];
+            glm::vec3 p{-h + (float(x) + 0.5f) * tile, 0.0f, -h + (float(z) + 0.5f) * tile};
+            WeatherHere w = at(p);
+            w.rainRate = 0.0f;
+            g.wet = g.puddles = g.porous = g.glass = 1.0f;
+            g.humid = 0.97f;
+            g.film = 0.0f;
+            for (int i = 0; i < steps; ++i) {
+                const float hr = hourNow - hours + (float(i) + 0.5f) * kStep / 3600.0f;
+                const float hd = hr - 24.0f * std::floor(hr / 24.0f);
+                const float sunUp = hd > 6.5f && hd < 19.5f ? std::sin(std::clamp((hd - 6.5f) / 13.0f, 0.0f, 1.0f) * kPi) : 0.0f;
+                stepDrying(g, w, sunUp, kStep, 0.0f);
+            }
         }
 }
 
@@ -1376,7 +1506,7 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
         return;
     const glm::vec2 d = p - c.pos;
     const glm::vec2 move = glm::length(c.vel) > 0.01f ? glm::normalize(c.vel) : glm::vec2(1.0f, 0.0f);
-    float cover = 0.0f, rain = 0.0f, sev = 0.0f, gust = 0.0f, tower = 0.0f, flat = 0.0f;
+    float cover = 0.0f, rain = 0.0f, sev = 0.0f, gust = 0.0f, tower = 0.0f, flat = 0.0f, hail = 0.0f;
     glm::vec2 outflow{0.0f};
     // Rain falls in streaks and blobs, not a smooth disc: a pattern carried with the cell.
     const float lumpy = 0.65f + 0.7f * noise2((p - c.pos) / 900.0f + glm::vec2(float(c.id % 97), 3.0f), c.id);
@@ -1451,6 +1581,31 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
         cover = s * smooth(1.7f * r, 0.8f * r, dist);
         tower = (c.kind == CellKind::Shower ? 0.4f : 1.0f) * s * smooth(1.3f * r, 0.4f * r, dist);
         rain = c.peakRain * rainStage * s * std::exp(-(dist / (0.55f * r)) * (dist / (0.55f * r))) * lumpy;
+        if (c.kind == CellKind::Supercell) {
+            // A classic supercell isn't a disc of rain. The core (rain and hail) falls ahead and
+            // left of its motion; the updraft on the rear flank is rain-free (the dark flat base
+            // with the wall cloud), and the rear-flank downdraft wraps a thin curtain of rain round
+            // it: the hook. That's where tornadoes come down, and why chasers can see them from
+            // the south and west while the north and east get the rain and hail.
+            const glm::vec2 right(-move.y, move.x);
+            const glm::vec2 core = c.pos + (0.25f * move - 0.15f * right) * r;
+            const float cd = glm::length(p - core);
+            const glm::vec2 du = p - c.updraft();
+            const float ud = glm::length(du);
+            const float base = std::exp(-(ud / (0.13f * r)) * (ud / (0.13f * r)));
+            const float ringR = 0.17f * r, ringW = 0.045f * r;
+            const float wrap = ud > 1.0f ? smooth(-0.6f, 0.5f, glm::dot(du / ud, right - move)) : 0.0f;
+            const float hook = std::exp(-((ud - ringR) / ringW) * ((ud - ringR) / ringW)) * wrap;
+            const float main = std::exp(-(cd / (0.45f * r)) * (cd / (0.45f * r)));
+            rain = c.peakRain * rainStage * s * (std::max(main * (1.0f - 0.97f * base), 0.25f * hook)) * lumpy;
+            // Hail falls in the heart of the core, right by the updraft that grew it: quarter to
+            // golf-ball size in most supercells, baseballs (70 mm) in the most severe.
+            const float sevN = std::clamp((c.severity - 0.6f) / 0.4f, 0.0f, 1.0f);
+            hail = (19.0f + 51.0f * sevN) * smooth(0.45f, 0.85f, main) * (1.0f - base) * rainStage * s;
+        } else if (c.kind == CellKind::Thunderstorm && c.severity > 0.7f) {
+            // A strong ordinary storm: pea to marble hail in its core.
+            hail = (6.0f + 45.0f * (c.severity - 0.7f)) * smooth(0.6f, 0.9f, std::exp(-(dist / (0.3f * r)) * (dist / (0.3f * r)))) * rainStage * s;
+        }
         sev = c.severity * s * smooth(1.6f * r, 0.5f * r, dist);
         // The anvil: high flat cloud spreading downwind (and the light rain under it as the storm dies).
         if (c.kind != CellKind::Shower) {
@@ -1480,6 +1635,7 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
     w.stratus = std::max(w.stratus, flat);
     w.towering = std::max(w.towering, tower);
     w.rainRate += rain;
+    w.hail = std::max(w.hail, cold < 0.05f ? 0.0f : hail);
     rainCore = std::max(rainCore, rain);
     w.severity = std::max(w.severity, std::clamp(sev, 0.0f, 1.0f));
     if (c.kind == CellKind::Supercell)
@@ -1633,6 +1789,8 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
     w.wind += w.stormWind * (0.85f + 0.3f * g);
     w.wind *= 1.0f + 0.004f * std::max(p3.y - 20.0f, 0.0f); // more up high (rooftops, peaks)
     w.stormWind = glm::vec3(0.0f);
+    if (hailOverride >= 0.0f) // the dev menu's / --hail's hail, whatever the storms say
+        w.hail = hailOverride;
     return w;
 }
 
@@ -1686,8 +1844,9 @@ void WeatherSystem::save(std::ostream& f) const
           << c.age << ' ' << c.life << ' ' << c.flashBudget << '\n';
     for (int i = 0; i < kTiles * kTiles; ++i) {
         const GroundWater& g = m_ground[i];
-        if (g.wet > 0.001f || g.puddles > 0.001f || g.storage > 0.01f || g.film > 0.001f)
-            f << "wground " << i << ' ' << g.wet << ' ' << g.puddles << ' ' << g.film << ' ' << g.storage << '\n';
+        if (g.wet > 0.001f || g.puddles > 0.001f || g.storage > 0.01f || g.film > 0.001f || g.porous > 0.001f || g.glass > 0.001f)
+            f << "wground " << i << ' ' << g.wet << ' ' << g.puddles << ' ' << g.film << ' ' << g.storage << ' ' << g.porous << ' '
+              << g.glass << ' ' << g.humid << '\n';
         if (g.snowWater > 0.01f || g.roadSnow > 0.01f || g.slush > 0.01f || g.ice > 0.001f || g.salt > 0.001f || g.berm > 0.01f)
             f << "wsnow " << i << ' ' << g.snowWater << ' ' << g.snowDepth << ' ' << g.fresh << ' ' << g.roadSnow << ' ' << g.slush << ' '
               << g.ice << ' ' << g.salt << ' ' << g.berm << '\n';
@@ -1742,6 +1901,8 @@ bool WeatherSystem::loadLine(const std::string& line)
         if ((s >> i >> g.wet >> g.puddles >> g.film >> g.storage) && i >= 0 && i < kTiles * kTiles) {
             GroundWater& t = m_ground[i];
             t.wet = g.wet, t.puddles = g.puddles, t.film = g.film, t.storage = g.storage;
+            if (s >> g.porous >> g.glass >> g.humid) // older saves stop at the storage
+                t.porous = g.porous, t.glass = g.glass, t.humid = g.humid;
         }
         return true;
     }

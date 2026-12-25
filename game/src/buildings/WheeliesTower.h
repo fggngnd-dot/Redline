@@ -1,30 +1,26 @@
 #pragma once
-// Wheelie's Tower ("the Fears Tower"), Shy Town's tallest. Inspired by
-// Chicago's bundled-tube skyscrapers and built to their scale, but its own
-// design (vvslov: Shy Town is its own city, never an exact copy):
+// Sentinel Tower ("the Sentinel"), Shy Town's tallest, built as close to Chicago's Willis (Sears)
+// Tower as we can make it (vvslov, 12-22: "basically 1 to 1"), under its own name:
 //
-//   * Nine square tubes, each 22.86 m across, in a 3 x 3 bundle 68.6 m
-//     square, climbing in a stepped pinwheel: corners at floors 56 and 74,
-//     the north/east/south tubes at 92/84/96, and the west and centre tubes
-//     rising to 108 (roof 442 m).
-//   * Graphite glass between brushed-steel fins; steel louvre bands at the
-//     mechanical floors; a lit red stripe (the redline) round each sky lobby.
-//   * The crown: "the Wheel", a 34 m spoked steel ring lit red, standing on
-//     the twin top tubes, with a spire to about 520 m.
-//   * Inside: a double-height lobby; the Skydeck entrance hall on the
-//     Jackson (south) side with a grand stair up to the Skydeck museum on
-//     floor 3; sky lobbies on 33 and 66; a law firm on 40, a trading floor on
-//     70, the Sky Room event space on 99; and the Skydeck on 103 with five
-//     glass Ledge boxes on the west face, 412 m above Wacky Drive.
-//   * Elevators (buildings/Elevator.h): two Skydeck express cars (8.1 m/s,
-//     about a minute to the top), two shuttles to the sky lobbies, and a local
-//     car from each sky lobby to the floors above it.
+//   * Nine square tubes, each 22.86 m (75 ft) across, in a 3 x 3 bundle 68.6 m (225 ft) square:
+//     the northwest and southeast tubes stop at floor 50, the northeast and southwest at 66, the
+//     north, east and south at 90, and the west and centre tubes go on to 108 (roof 442 m).
+//   * Black anodised aluminium and bronze-tinted glass: columns every 15 ft, mullions every 5 ft,
+//     black louvre bands over the belt trusses at floors 29-32, 64-65, 88-89 and 104-108.
+//   * Two white masts on the roof: the west one's tip 527 m up (1,729 ft), the east one's 520 m.
+//     Robot window washers parked on the setbacks (two at 50, two at 66, one at 90, one on top).
+//   * The base (buildings/SentinelBase.h): the Ledger annex and food hall under a curved skylight,
+//     a roof garden, the Wacker portal and grand stair, and two levels underground with the Skydeck
+//     experience at the bottom.
+//   * Inside: sky lobbies on 33 and 66; a law firm on 40, a trading floor on 70, the Sky Room on
+//     99; the Skydeck on 103 (412 m) with five glass Ledge boxes on the west face over Wacky Drive.
+//   * Elevators (buildings/Elevator.h): two Skydeck express cars (8.1 m/s, about a minute from LL2
+//     to the top), two shuttles to the sky lobbies, and a local car from each sky lobby up.
 //
-// Everything here is laid out from the landmark's site alone, the same every
-// time, so the world's chunks (geometry, collision) and the game (elevators,
-// rooms, the HUD) can each ask for it from any thread.
-// Research and sources: the buildings research doc (project memory
-// redline-buildings). Untested on Windows until vvslov plays it.
+// Everything here is laid out from the landmark's site alone, the same every time, so the world's
+// chunks (geometry, collision) and the game (elevators, rooms, the HUD) can each ask for it from any
+// thread. Research and sources: docs/wiki/Sentinel-Tower.md. Untested on Windows until vvslov
+// plays it.
 
 #include "World.h"
 #include "buildings/Elevator.h"
@@ -33,6 +29,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
+#include <redline/Renderer.h>
 #include <functional>
 #include <string>
 #include <vector>
@@ -49,8 +46,9 @@ constexpr float kRoofHeight = 442.0f;  // above the street
 
 // The floors you can walk on, and what they are.
 enum class TowerFloor : int {
-    Lobby = 1,        // double height (floors 1-2)
-    Museum = 3,       // Skydeck entrance: the Shy Town museum
+    Museum = -2,      // LL2, 10 m down: the Skydeck experience (Shy Town's museum), the express lifts
+    FoodHall = -1,    // LL1: the Ledger food hall's lower level
+    Lobby = 1,        // double height (floors 1-2), the Wacker stair up to the reception gallery
     SkyLobbyLow = 33,
     LawFirm = 40,
     SkyLobbyHigh = 66,
@@ -111,13 +109,23 @@ struct TowerLayout {
     std::vector<TowerRoom> rooms;
     std::vector<LedgeBox> ledge;
     std::vector<Fitting> fittings;               // furniture (drawn by the game with the places' models)
+    std::vector<redline::LocalLight> lamps;      // the rooms' own lights (world): spots, panels, lightboxes
+    std::vector<redline::LocalLight> dayLamps;   // ... only by day (sunlight pooling in from the windows)
+    std::vector<redline::LocalLight> nightLamps; // ... only after dark (the Skydeck's blue cove light)
+    // Visitors who stand about the public rooms (the museum, the Skydeck) while you're near:
+    // where, facing, look, and what they're doing (a motion::Activity value; 0 none).
+    struct Visitor {
+        StaffPost post;
+        int activity = 0;
+    };
+    std::vector<Visitor> visitors;
     std::vector<redline::Bounds> glassSolids;    // windows and glass you can't walk through
     glm::vec3 wackerDoor{0.0f}, jacksonDoor{0.0f}; // just outside the doors (street level)
     glm::vec3 skydeck{0.0f};                     // middle of the Skydeck floor
     float cabWidth = 2.8f, cabDepth = 2.6f, cabHeight = 3.0f, doorWidth = 1.4f, doorHeight = 2.4f;
 };
 
-// The tower's site in this world (nullptr-safe: an empty layout if the world has no Wheelie's Tower).
+// The tower's site in this world (nullptr-safe: an empty layout if the world has no Sentinel Tower).
 const LandmarkPlacement* wheeliesPlacement(const World& world);
 TowerFrame wheeliesFrame(const World& world);
 const TowerLayout& wheeliesLayout(const World& world);
@@ -133,7 +141,8 @@ redline::MeshData wheeliesGlass(const World& world);
 // Boxes for physics: the glass, and the furniture.
 void wheeliesColliders(const World& world, std::vector<redline::Bounds>& out);
 
-// Which floor (TowerFloor value) a point is on, if it is inside the tower; 0 if not.
+// Which floor (TowerFloor value) a point is on, if it is inside the tower or its base (the annex's
+// levels 1-3, the basement's -1 and -2); 0 if not; -3 between the tower's walkable floors.
 int towerFloorAt(const World& world, const glm::vec3& p);
 const char* towerFloorName(int floor);
 

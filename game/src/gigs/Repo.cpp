@@ -19,9 +19,9 @@ using redline::TextAlign;
 namespace {
 
 // Parody lenders (the kind that write loans for people the banks turn down).
-const char* const kLenders[] = {"Credit Unacceptable Auto Finance", "Second Chance Last Chance Motors",
+const char* const kLenders[] = {"Lakeside Auto Finance", "Second Chance Last Chance Motors",
                                 "Lakefront Title & Payday",          "Westward Ho Auto Credit",
-                                "Buy Here Cry Here Auto Sales",      "Prairie State Subprime Lending"};
+                                "Buy Here Pay Here Auto Sales",      "Prairie State Subprime Lending"};
 
 // What turns up inside (logged on the condition report and given back).
 const char* const kItems[] = {"a baby seat",           "a gym bag",          "a bowling ball",   "forty scratch-off tickets",
@@ -69,7 +69,7 @@ bool RepoBoard::roll(story::MissionSystem& missions, Simulation& sim, RepoOrder&
     // The car: an everyday civilian car (no liveries, nothing heavy).
     std::vector<int> civilian;
     for (int i = 0; i < int(carCatalogue().size()) && i < int(sim.carModels().size()); ++i)
-        if (carCatalogue()[size_t(i)].livery == Livery::None && !carCatalogue()[size_t(i)].paints.empty())
+        if (everydayCar(carCatalogue()[size_t(i)]) && !carCatalogue()[size_t(i)].hidden && !carCatalogue()[size_t(i)].oneOff && !carCatalogue()[size_t(i)].paints.empty())
             civilian.push_back(i);
     if (civilian.empty())
         return false;

@@ -859,7 +859,7 @@ void designSevenElevated(Designer& g, const Finishes& f, uint64_t seed)
     g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, groundTop + 6.6f + 0.9f, brick);
 }
 
-// ---- Chased Bank HQ -----------------------------------------------------------
+// ---- Union Lake Bank HQ -----------------------------------------------------------
 void designBank(Designer& g, const Finishes& f, uint64_t seed)
 {
     const float W = g.W, D = g.D;
@@ -2914,6 +2914,23 @@ void registerPlaceSurfaces(redline::TextureLibrary& lib)
     e.panelWood = add("dark_paneled_wood", 2.0f, {0.3f, 0.2f, 0.13f}, 0.5f);
     e.garageFloor = add("concrete_floor_painted", 3.0f, {0.55f, 0.55f, 0.55f}, 0.6f);
     e.wool = add("poly_wool_herringbone", 0.6f, {0.5f, 0.48f, 0.45f}, 0.9f);
+}
+
+PlaceSurfaceIds placeSurfaceIds()
+{
+    const ExtraSurfaces& e = g_extra;
+    PlaceSurfaceIds out;
+    out.parquet = e.parquet;
+    out.plank = e.plank;
+    out.kitchenWood = e.kitchenWood;
+    out.granite = e.granite;
+    out.marble = e.marble;
+    out.bathTile = e.bathTile;
+    out.beigeWall = e.beigeWall;
+    out.panelWood = e.panelWood;
+    out.garageFloor = e.garageFloor;
+    out.wool = e.wool;
+    return out;
 }
 
 PlaceDesign designPlace(const World& world, const PlaceSite& site)

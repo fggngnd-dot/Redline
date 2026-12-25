@@ -1,0 +1,823 @@
+"""Turns one of vvslov's handed-over cars (redline-cars-models-*.zip: <key>.glb, <key>_lods.glb, <key>.json)
+into the game's packs, the way the Collection's one-offs are stored (tools/cars/oneoffs/pack.py, RLCARPK3):
+
+  assets/cars/<slug>/<slug>.carpack       light: the LOD1 body and glass (drawn past ~15 m, bent in crashes),
+                                          LOD2 as the mid body, LOD3 as the far body, light wheels and brakes.
+  assets/cars/<slug>/<slug>.near.carpack  the full car, piece by piece: every door, lid, window, wiper,
+                                          needle, pedal, lever and suspension arm on its own.
+  assets/cars/<slug>/<slug>.parts.json    how each piece moves: its pivot, axis, travel, parent and what
+                                          drives it (a door, the steering, a wheel's travel, the wipers...).
+
+    python3 tools/cars/newset/convert.py /path/to/serene [--out assets/cars] [--slug toyoyo-calmly]
+
+The files stand nose +Z, up +Y, the car's left +X, ground y = 0: the game's car frame, so nothing is turned.
+No Blender needed. Material names follow research/game-guide.md (section 3).
+"""
+import argparse
+import json
+import math
+import os
+import re
+import struct
+import sys
+import zlib
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from glb import Glb  # noqa: E402
+
+PLAIN, EMIT, PAINT, METAL, GLASS, LAMP = 0, 6, 11, 12, 13, 14
+
+LAMPS = {"lamp_head": 0, "lamp_work": 0, "lamp_tail": 1, "led_red": 1, "lamp_reverse": 2,
+         "lamp_signal": 3, "lamp_marker": 8}
+# (lamp_marker: kind 8, see material_of.)
+# The LED strips round the headlamps: daytime running lights (Lamp kind 5), lit in their own colour whenever the
+# ignition's on.
+RUNNING = ("led_white", "led_amber", "led_blue")
+# Clear and coloured lamp covers: left out, so the lamps behind show as they are (the game's car glass is dark
+# and mirror-like, which made every headlamp read as dark glass).
+LENSES = ("lens", "lens_red", "lens_blue", "lens_amber")
+LIT_LENSES = {"lens_red": 1.0, "lens_amber": 3.0}
+# The handed-over cars built after 2000 (the supercars' README): LED tail lamps, far brighter than a bulb behind a
+# lens. At the shared tail brightness the Umbra's and Lama's lit tails read as dull red paint at night.
+LED_TAILS = {"sovrano", "lancetr", "seraph", "umbra", "stormgtx", "h8", "vargr", "vargrlt", "lama", "aperta", "etwo",
+             "falkeone", "terra", "turbine", "storm05"}
+SEE_THROUGH = ("glass", "glass_dark", "hg_lens", "hg_win", "hg_frost")
+DISPLAY = re.compile(r"^(needle|ui_.*|screen|hg_screen)$")
+
+
+def srgb(c):
+    c = np.clip(np.asarray(c, float), 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+
+
+def look(mat):
+    """(engine material, sRGB colour, uv.x) for one of the files' materials."""
+    name = mat["name"]
+    col = srgb(mat["color"][:3])
+    emit = max(mat["emit"] or [0, 0, 0]) > 0.01
+    metal_ = mat["metal"] if mat["metal"] is not None else 0.0
+    flake = float(np.clip(metal_ / 0.75, 0.0, 1.0))  # the files' metallic paints are 0.5-0.75: full flake
+    if name == "paint":
+        return PAINT, (1.0, 1.0, 1.0), flake
+    if name.startswith("paint_fixed_"):
+        # A second colour under the clear coat that the car's paint doesn't change (uv.x -1 - flake: not tinted).
+        return PAINT, tuple(col), -1.0 - flake
+    if name in RUNNING:
+        return LAMP, tuple(np.maximum(col, 0.05)), 5.0
+    if name == "lamp_marker":
+        # Clearance and identification lamps (a truck's cab-roof row, its side and tail markers): lit in their own
+        # colour, amber or red, whenever the lights are on (Lamp kind 8; 7 is the supercars' LED tails). They were signals, so they only blinked.
+        return LAMP, tuple(np.maximum(col, 0.05)), 8.0
+    if name in LAMPS:
+        return LAMP, (1.0, 1.0, 1.0), float(LAMPS[name])
+    if name in SEE_THROUGH:
+        return GLASS, tuple(col), 3.0  # uv.x 3: the deeper tint (the shaders' MAT_CARGLASS)
+    if DISPLAY.match(name) or (emit and not name.startswith("lamp_beacon")):
+        # Lit with the ignition (Lamp kind 4+: the dashboard's displays), in its own colour.
+        return LAMP, tuple(srgb(mat["emit"] if emit else mat["color"][:3])), 4.0
+    if name == "mirror":
+        # The game's own mirror glass (CarModels.cpp: the door mirrors' backs), so it reads the same as every car's.
+        return METAL, (0.8, 0.82, 0.85), 0.0
+    if name.startswith("lamp_beacon"):
+        # The beacons' own colour, as they read switched off (the game flashes its lights over them: ServiceView).
+        return PLAIN, tuple(col * 0.7), 0.0
+    metal = mat["metal"] if mat["metal"] is not None else 1.0
+    if metal >= 0.5 and not name.startswith(("paint", "rim")) or name in ("rim", "rim_lip", "chrome", "disc"):
+        return METAL, tuple(col), float(mat["rough"] if mat["rough"] is not None else 0.4)
+    return PLAIN, tuple(col), 0.0
+
+
+class Mesh:
+    def __init__(self):
+        self.P, self.N, self.C, self.M, self.U, self.T = [], [], [], [], [], []
+        self.n = 0
+
+    def add(self, P, N, T, mat, col, u):
+        if mat == PAINT and ARCHES and len(T):
+            # The inside of a wheel arch: painted in the files (the body shell's own inner face), it shows through
+            # the gap over the tyre as a bright band of body colour. Real cars have a black liner there.
+            inside = arch_faces(P, T)
+            if inside.any():
+                self.add(P, N, T[inside], PLAIN, LINER, 0.0)
+                T = T[~inside]
+        # Faces wound against their own normals (a few in the files: thin flaps modelled both sides) would shade
+        # black or vanish in the game: turn them round to agree.
+        if len(T):
+            f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+            # Faces with no area (a few in the suspension arms) draw nothing: drop them.
+            keep = (f * f).sum(1) > 1e-16
+            T, f = T[keep], f[keep]
+            back = (f * N[T].sum(1)).sum(1) < 0
+            if back.any():
+                T = T.copy(); T[back] = T[back][:, ::-1]
+        self.P.append(P); self.N.append(N); self.T.append(T + self.n)
+        self.C.append(np.tile(col, (len(P), 1))); self.M.append(np.full(len(P), mat, np.uint8))
+        U = np.tile([u, 0.0], (len(P), 1))
+        if mat == PAINT:
+            # uv.y = where road grime and rust gather (the shaders' mask): the sills and low panels, none above
+            # the belt (the game's own cars: CarModels.cpp grimeMask).
+            U[:, 1] = np.clip((0.8 - P[:, 1]) / 0.55, 0.0, 1.0)
+        self.U.append(U)
+        self.n += len(P)
+
+    def arrays(self):
+        if not self.P:
+            return None
+        return (np.concatenate(self.P), np.concatenate(self.N), np.concatenate(self.C), np.concatenate(self.M),
+                np.concatenate(self.U), np.concatenate(self.T))
+
+    def shifted(self, by):
+        o = Mesh()
+        for k in range(len(self.P)):
+            o.P.append(self.P[k] - by); o.N.append(self.N[k]); o.C.append(self.C[k]); o.M.append(self.M[k]); o.U.append(self.U[k])
+            o.T.append(self.T[k])
+            o.n += len(self.P[k])
+        return o
+
+    def triangles(self):
+        return sum(len(t) for t in self.T)
+
+
+# Wheel arches of the car being converted: (centre x, y, z, tyre radius, tyre half width), set by convert().
+ARCHES = []
+LINER = (0.035, 0.035, 0.038)  # an arch liner's black plastic (sRGB)
+
+
+def arch_faces(P, T):
+    """Faces of a painted shell that line a wheel arch: over the tyre, within its width, facing in at the wheel."""
+    c = P[T].mean(1)
+    n = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    out = np.zeros(len(T), bool)
+    for cx, cy, cz, R, hw in ARCHES:
+        d = np.c_[np.zeros(len(c)), c[:, 1] - cy, c[:, 2] - cz]
+        r = np.linalg.norm(d, axis=1)
+        toward = -(n * d).sum(1) / np.maximum(r, 1e-6)
+        out |= (np.abs(c[:, 0] - cx) < hw + 0.06) & (r > R * 0.85) & (r < R + 0.2) & (c[:, 1] > cy - 0.1) & (toward > 0.35)
+    return out
+
+
+def liners(bump, lock_deg, steps=28):
+    """Black plastic wheel-arch liners: a shell over each tyre (its radius plus the bump and a centimetre) and a
+    wall on its inboard side, so the gap over the wheel shows a dark liner, not the engine bay or the far side of
+    the car. The front wall stands clear of the tyre at full lock."""
+    m = Mesh()
+    for k, (cx, cy, cz, R, hw) in enumerate(ARCHES):
+        side = 1.0 if cx > 0 else -1.0
+        front = k < 2
+        # (the travel the game fits may be more than the file's bump; a steered tyre's corners reach ~1 cm past R)
+        rl = R + max(bump, 0.09) + 0.022
+        inner = cx - side * (hw + 0.03 + (R * math.sin(math.radians(lock_deg)) if front else 0.0))
+        outer = cx + side * (hw - 0.01)
+        # From 10 degrees below level in front, over the top, to behind (lower ends further round met a wheel
+        # hanging at full droop).
+        a = np.radians(np.linspace(-100.0, 100.0, steps))
+        ring = np.c_[np.zeros(steps), cy + rl * np.cos(a), cz + rl * np.sin(a)]
+        # The shell: two rings across the tyre's width, faces turned in at the wheel.
+        P = np.r_[ring + [inner, 0, 0], ring + [outer, 0, 0]]
+        N = -np.r_[ring, ring] + [0, cy, cz]
+        N[:, 0] = 0.0
+        N /= np.linalg.norm(N, axis=1, keepdims=True)
+        T = np.array([[i, i + 1, steps + i] for i in range(steps - 1)] + [[i + 1, steps + i + 1, steps + i] for i in range(steps - 1)])
+        m.add(P, N, T, PLAIN, LINER, 0.0)
+        # The inboard wall: a fan from the axle line out to the shell, facing out at the wheel.
+        Q = np.r_[[[inner, cy, cz]], ring + [inner, 0, 0]]
+        NQ = np.tile([side, 0.0, 0.0], (len(Q), 1))
+        TQ = np.array([[0, i + 1, i + 2] for i in range(steps - 1)])
+        m.add(Q, NQ, TQ, PLAIN, LINER, 0.0)
+    return m
+
+
+# --- RLCARPK3 (the layout in tools/cars/oneoffs/pack.py and game/src/OneOffCars.cpp) ---
+
+def _planes(a, kind):
+    a = np.asarray(a).astype(kind)
+    d = np.diff(a, prepend=np.zeros(1, a.dtype)).astype(kind)
+    return d.view(np.uint8).reshape(-1, d.dtype.itemsize).T.tobytes()
+
+
+def _oct(N):
+    n = N / np.maximum(np.abs(N).sum(1, keepdims=True), 1e-9)
+    x, y = n[:, 0].copy(), n[:, 1].copy()
+    s = lambda v: np.where(v >= 0, 1.0, -1.0)  # noqa: E731
+    b = n[:, 2] < 0
+    u = np.where(b, (1 - np.abs(y)) * s(x), x)
+    v = np.where(b, (1 - np.abs(x)) * s(y), y)
+    return [np.round((np.clip(q, -1, 1) * 0.5 + 0.5) * 65535).astype(np.uint16) for q in (u, v)]
+
+
+def write_pack(path, meshes):
+    with open(path, "wb") as f:
+        f.write(b"RLCARPK3" + struct.pack("<I", len(meshes)))
+        for name, (P, N, C, M, U, T) in meshes:
+            lo = P.min(0).astype("<f4")
+            ex = np.maximum(P.max(0) - lo, 1e-6).astype("<f4")
+            Q = np.clip(np.round((P - lo) / ex * 65535), 0, 65535)
+            # Slivers that collapse to nothing once the points are stored (a few in the suspension arms): drop them.
+            Pq = Q * (ex / 65535) + lo
+            fq = np.cross(Pq[T[:, 1]] - Pq[T[:, 0]], Pq[T[:, 2]] - Pq[T[:, 0]])
+            T = T[np.linalg.norm(fq, axis=1) >= 2e-12]
+            raw = b"".join([_planes(Q[:, k], "<u2") for k in range(3)] + [_planes(o, "<u2") for o in _oct(N)]
+                           + [_planes(np.round(np.clip(C[:, k], 0, 1) * 255), "u1") for k in range(3)] + [_planes(M, "u1")]
+                           + [_planes(U[:, k].astype("<f4").view("<u4"), "<u4") for k in range(2)] + [_planes(T.ravel(), "<u4")])
+            z = zlib.compress(raw, 9)
+            b = name.encode()
+            f.write(struct.pack("<I", len(b)) + b + struct.pack("<II", len(P), T.size) + lo.tobytes() + ex.tobytes() + struct.pack("<I", len(z)) + z)
+
+
+# --- the pieces ---
+
+CORNERS = ("FL", "FR", "RL", "RR")
+# Names the game gives instead of the files' (a clash with a car already in the game: the Collection's Voltaic
+# Arc 2024).
+# Names given with their make where the files leave it off (the game names a car "Make Model").
+RENAMED = {"Voltaic Arc": "Voltaic Lumen", "Umbra V12": "Valdoro Umbra V12", "Stormhawk GTX": "Redfield Stormhawk GTX",
+           "Stormhawk 05": "Redfield Stormhawk 05", "Kestrel Terra": "Valdoro Kestrel Terra"}
+# Hinge lines moved (metres, left side; the right is mirrored), where the handed-over hinge swings a panel into the
+# body: the Ridgeback's front doors brushed the fender flares' rear edge on the way open until their hinge line sat
+# 15 mm further in and back (check.py's swing check, then a sweep of the shift: clear past the shut line).
+# The H8 Spyder's doors swung their front edge into the A-pillar a third of the way open (295 points within 4 mm);
+# 15 mm out and 10 mm back clears it (a sweep of the shift). The Kestrel Terra's doors brushed their front edge
+# along the wing on the way open (229 points); 20 mm out and 20 mm back brings that to 141, the same as its kin.
+# The Hayate N6's doors (271 points) take 10 mm out and 25 mm back to 83; the C86's (222) 15 mm out and 10 mm
+# back to 92; the S1's (268) 10 mm in and 20 mm back to 92.
+HINGE_MOVES = {"ridgeback": {"door_front": (-0.015, 0.0, -0.015)}, "h8": {"door_front": (0.015, 0.0, -0.01)},
+               "terra": {"door_front": (0.02, 0.0, -0.02)}, "hayate": {"door_front": (0.01, 0.0, -0.025)},
+               "c86": {"door_front": (0.015, 0.0, -0.01)}, "lancet77": {"door_front": (-0.01, 0.0, -0.02)}}
+# Up-swinging doors given an ease-out the files leave at 0 (metres, out from the body): the handoff's own door check
+# finds the Seraph's lower door edge grazing its sill at about 15 percent open; easing the door out
+# first (30 mm) leaves only its hidden hinge arms passing into their slots.
+EASE_OUT = {"seraph": {"door_front": 0.03}}
+# Second colours modelled as their own skin laid over the paint, under a material name that isn't paint (the
+# Sovrano's cream front is "blue_plastic"): they get the clear coat as a fixed second paint, and stand 1.5 mm
+# proud along their normals, as the files' own render has them (flush, the paint under their edge broke through
+# in a ragged line at grazing angles).
+LIVERY = {"sovrano": ("blue_plastic",)}
+
+
+def groups_of(spec):
+    """The names that move on their own: the json's moving pieces, the wheels, knuckles and wiper parts."""
+    g = set(spec["moving"])
+    for c in CORNERS:
+        g |= {"wheel_" + c, "knuckle_" + c}
+    for w in spec.get("wipers", {}):
+        g |= {w, w + "_arm", w + "_blade"}
+    return g
+
+
+def owner(g, i, groups, strip=""):
+    """The nearest moving piece at or above node i ("" = the body)."""
+    k = i
+    while k is not None:
+        nm = g.j["nodes"][k].get("name", "")
+        if strip and nm.endswith(strip):
+            nm = nm[: -len(strip)]
+        if nm in groups:
+            return nm
+        k = g.parents.get(k)
+    return ""
+
+
+# A 5 x 7 dot font for the plates' characters (rows top to bottom, 5 bits each, left bit first).
+FONT = {
+    "0": (14, 17, 19, 21, 25, 17, 14), "1": (4, 12, 4, 4, 4, 4, 14), "2": (14, 17, 1, 2, 4, 8, 31), "3": (30, 1, 1, 14, 1, 1, 30),
+    "4": (2, 6, 10, 18, 31, 2, 2), "5": (31, 16, 30, 1, 1, 17, 14), "6": (6, 8, 16, 30, 17, 17, 14), "7": (31, 1, 2, 4, 8, 8, 8),
+    "8": (14, 17, 17, 14, 17, 17, 14), "9": (14, 17, 17, 15, 1, 2, 12), "A": (14, 17, 17, 31, 17, 17, 17), "B": (30, 17, 17, 30, 17, 17, 30),
+    "C": (14, 17, 16, 16, 16, 17, 14), "D": (30, 17, 17, 17, 17, 17, 30), "E": (31, 16, 16, 30, 16, 16, 31), "F": (31, 16, 16, 30, 16, 16, 16),
+    "H": (17, 17, 17, 31, 17, 17, 17), "J": (7, 2, 2, 2, 2, 18, 12), "K": (17, 18, 20, 24, 20, 18, 17), "L": (16, 16, 16, 16, 16, 16, 31),
+    "M": (17, 27, 21, 21, 17, 17, 17), "N": (17, 25, 21, 19, 17, 17, 17), "P": (30, 17, 17, 30, 16, 16, 16), "R": (30, 17, 17, 30, 20, 18, 17),
+    "S": (15, 16, 16, 14, 1, 1, 30), "T": (31, 4, 4, 4, 4, 4, 4), "U": (17, 17, 17, 17, 17, 17, 14), "V": (17, 17, 17, 17, 17, 10, 4),
+    "W": (17, 17, 17, 21, 21, 21, 10), "X": (17, 17, 10, 4, 10, 17, 17), "Y": (17, 17, 10, 4, 4, 4, 4), "Z": (31, 1, 2, 4, 8, 16, 31),
+}
+PLATE_INK = (0.05, 0.07, 0.22)       # CarModels.cpp addPlate's characters
+PLATE_BAND = (0.10, 0.20, 0.45)      # kPlateBand
+
+
+def plate_text(path):
+    """Seven characters, the same for a car every time it is converted (from its file name): "4KD 219"."""
+    import zlib as _z
+    h = _z.crc32(os.path.basename(path).replace("_lods", "").encode())
+    letters = "ABCDEFHJKLMNPRSTUVWXYZ"
+    return "%d%s%s %d%d%d" % (1 + h % 9, letters[(h >> 4) % 22], letters[(h >> 9) % 22], (h >> 14) % 10, (h >> 18) % 10, (h >> 22) % 10)
+
+
+def plate_face(mesh, P, N, text):
+    """The characters and the top band on a licence plate, a hair in front of its face (the files' plates are blank)."""
+    if len(P) < 4 or abs(P[:, 2].mean()) < 0.8:
+        return
+    s = 1.0 if P[:, 2].mean() > 0 else -1.0  # the front plate faces +z, the rear one -z
+    front = P[N[:, 2] * s > 0.9]
+    if len(front) < 4:
+        return
+    z = front[:, 2].max() if s > 0 else front[:, 2].min()
+    x0, x1 = front[:, 0].min(), front[:, 0].max()
+    y0, y1 = front[:, 1].min(), front[:, 1].max()
+    w, h = x1 - x0, y1 - y0
+    if w < 0.15 or h < 0.06:
+        return
+    zf = z + s * 0.0008
+    # Seen from outside, text runs toward +x on the front plate (looking at the nose, the car's left, +x, is on
+    # your right) and toward -x on the back one.
+    ux = s
+    quads = []
+    def rect(a0, a1, b0, b1, col):
+        # a: 0..1 along the reading direction, b: 0..1 up the plate
+        xa = (x0 + x1) * 0.5 + ux * (a0 - 0.5) * w
+        xb = (x0 + x1) * 0.5 + ux * (a1 - 0.5) * w
+        ya, yb = y0 + b0 * h, y0 + b1 * h
+        quads.append(((xa, ya), (xb, ya), (xb, yb), (xa, yb), col))
+    rect(0.04, 0.96, 0.8, 0.92, PLATE_BAND)
+    n_ch = len(text)
+    for i, ch in enumerate(text):
+        rows = FONT.get(ch)
+        if not rows:
+            continue
+        a = 0.1 + 0.8 * i / n_ch
+        cw = 0.8 / n_ch
+        for r, bits in enumerate(rows):
+            for c in range(5):
+                if bits >> (4 - c) & 1:
+                    rect(a + cw * (0.12 + 0.76 * c / 5), a + cw * (0.12 + 0.76 * (c + 1) / 5),
+                         0.7 - 0.48 * (r + 1) / 7, 0.7 - 0.48 * r / 7, PLATE_INK)
+    for (p0, p1, p2, p3, col) in quads:
+        Q = np.array([[p0[0], p0[1], zf], [p1[0], p1[1], zf], [p2[0], p2[1], zf], [p3[0], p3[1], zf]])
+        Nq = np.tile([0.0, 0.0, s], (4, 1))
+        T = np.array([[0, 1, 2], [0, 2, 3]])
+        mesh.add(Q, Nq, T, PLAIN, col, 0.0)  # (add() turns any face that points the wrong way round)
+
+
+# Front splitters modelled as a square-fronted blade under a rounded nose (the Seraph's stood up to 20 cm past
+# the nose's corners, a loose dark sheet): its material, the top of the blade (m), and how far it may stand
+# proud of the nose above it (m).
+NOSE_SPLITTER = {"seraph": ("carbon", 0.30, 0.03)}
+
+# Door inner panels the files paint gloss black: on the real car bare carbon fibre, satin with a soft sheen. As
+# gloss black, facing the dark cabin and road, the Seraph's open door read as patchy black holes.
+DOOR_INNER = {"seraph": ("gloss_black", "carbon", "black_plastic")}
+DOOR_INNER_LOOK = (METAL, (0.17, 0.175, 0.185), 0.3)  # (engine material, colour, roughness)
+
+
+def follow_nose(g, prims, material, top, proud):
+    """Pulls the splitter blade's front edge back to follow the nose's own plan outline, plus a lip."""
+    names = [g.material(m)["name"] if m >= 0 else "" for _, _, _, m in prims]
+    shell = [P for (P, _, _, m), n in zip(prims, names) if n not in (material, "") and n not in LENSES]
+    if not shell:
+        return prims
+    S = np.concatenate(shell)
+    S = S[(S[:, 1] > top - 0.1) & (S[:, 1] < top + 0.2) & (S[:, 2] > 0.5)]
+    xs = np.linspace(S[:, 0].min(), S[:, 0].max(), 41)
+    front = np.array([S[np.abs(S[:, 0] - x) < 0.03][:, 2].max(initial=-9.0) for x in xs])
+    ok = front > -9.0
+    xs, front = xs[ok], front[ok]
+    out = []
+    for (P, N, T, m), n in zip(prims, names):
+        if n == material:
+            P = P.copy()
+            low = (P[:, 1] < top) & (P[:, 2] > 0.5)
+            edge = np.interp(P[low, 0], xs, front) + proud
+            P[low, 2] = np.minimum(P[low, 2], edge)
+        out.append((P, N, T, m))
+    return out
+
+
+# Pieces left out of the packs altogether, with everything under them (service.py: a news truck's other stations'
+# liveries, the mast on the satellite truck, the dish on the live trucks).
+DROP = set()
+
+
+def dropped(g, i, strip=""):
+    k = i
+    while k is not None:
+        nm = g.j["nodes"][k].get("name", "")
+        if strip and nm.endswith(strip):
+            nm = nm[: -len(strip)]
+        if nm in DROP:
+            return True
+        k = g.parents.get(k)
+    return False
+
+
+def collect(g, groups, strip="", only=None):
+    """{piece: (solid Mesh, glass Mesh)} for every mesh node of g."""
+    looks = [look(g.material(i)) for i in range(len(g.j["materials"]))]
+    # A modern car (one with LED running lights) lights its headlamps' rings with them: kind 5 for both.
+    names = [g.material(i)["name"] for i in range(len(g.j["materials"]))]
+    if any(n in RUNNING for n in names):
+        looks = [(LAMP, (1.0, 0.97, 0.92), 5.0) if n == "lamp_head" else lk for n, lk in zip(names, looks)]
+    key = os.path.basename(g.path).split(".")[0].replace("_lods", "")
+    for i, n in enumerate(names):
+        if n in LIVERY.get(key, ()):
+            mt = g.material(i)
+            looks[i] = (PAINT, tuple(srgb(mt["color"][:3])), -1.0 - float(np.clip((mt["metal"] or 0.0) / 0.75, 0, 1)))
+    out = {}
+    index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
+    for name, w, prims in g.nodes():
+        if only and not name.endswith(only):
+            continue
+        if DROP and dropped(g, index[name], strip):
+            continue
+        piece = owner(g, index[name], groups, strip)
+        solid, glass = out.setdefault(piece, (Mesh(), Mesh()))
+        if key in NOSE_SPLITTER and name.split("_LOD")[0] == "body":
+            prims = follow_nose(g, prims, *NOSE_SPLITTER[key])
+        for P, N, T, m in prims:
+            if m >= 0 and g.material(m)["name"] in LENSES:
+                if g.material(m)["name"] in LIT_LENSES:
+                    # A coloured cover over a thin LED strip (the supercars' tail bars: the lens is twice the
+                    # lamp's area): the cover itself is the lamp, so the whole bar reads red by day and lights.
+                    kind = LIT_LENSES[g.material(m)["name"]]
+                    if kind == 1.0 and len(T) and (key in LED_TAILS or np.ptp(P[T.ravel()][:, 1]) < 0.035):
+                        kind = 7.0  # an LED tail (a modern supercar's, or any red strip under 3.5 cm tall): the shaders' brighter tail
+                    solid.add(P, N, T, LAMP, (1.0, 1.0, 1.0), kind)
+                continue
+            if m >= 0 and g.material(m)["name"] == "mirror" and "light_bar" in name:
+                # The light bar's reflectors: red on the left half, blue on the right, so the bar reads as a
+                # police bar while it's off (its coloured lenses are left out with the rest).
+                left = P[T].mean(1)[:, 0] > 0
+                for keep, tint in ((left, (0.75, 0.06, 0.05)), (~left, (0.07, 0.16, 0.8))):
+                    if keep.any():
+                        solid.add(P, N, T[keep], METAL, tint, 0.15)
+                continue
+            mat, col, u = looks[m] if m >= 0 else (PLAIN, (0.5, 0.5, 0.5), 0.0)
+            if mat == LAMP and u == 1.0 and key in LED_TAILS and "lens_red" not in names:
+                u = 7.0  # an LED tail with no red cover over it (the E-Two's light rings): the lamp itself is the LED
+            if m >= 0 and piece.startswith("door_") and names[m] in DOOR_INNER.get(key, ()):
+                mat, col, u = DOOR_INNER_LOOK
+            if m >= 0 and names[m] in LIVERY.get(key, ()):
+                P = P + N * 0.0015
+            (glass if mat == GLASS else solid).add(P, N, T, mat, col, u)
+            if m >= 0 and g.material(m)["name"] == "plate":
+                plate_face(solid, P, N, plate_text(g.path))
+    return out
+
+
+def opaque(mesh):
+    """Glass made solid and dark (far bodies: it casts the car's shadow)."""
+    o = Mesh()
+    for k in range(len(mesh.P)):
+        M = mesh.M[k].copy()
+        C = mesh.C[k].copy()
+        C[M == GLASS] = (0.02, 0.022, 0.025)
+        M[M == GLASS] = PLAIN
+        o.P.append(mesh.P[k]); o.N.append(mesh.N[k]); o.C.append(C); o.M.append(M); o.U.append(mesh.U[k])
+        o.T.append(mesh.T[k] - sum(len(p) for p in mesh.P[:k]) + o.n)
+        o.n += len(mesh.P[k])
+    return o
+
+
+def join(*meshes):
+    o = Mesh()
+    for m in meshes:
+        for k in range(len(m.P)):
+            o.P.append(m.P[k]); o.N.append(m.N[k]); o.C.append(m.C[k]); o.M.append(m.M[k]); o.U.append(m.U[k])
+            o.T.append(m.T[k] - sum(len(p) for p in m.P[:k]) + o.n)
+            o.n += len(m.P[k])
+    return o
+
+
+def driver_of(name, spec):
+    """What moves a piece in the game (OneOffDetail: PieceDriver)."""
+    doors = {"door_front_L": "door0", "door_front_R": "door1", "door_rear_L": "door2", "door_rear_R": "door3"}
+    if name in doors:
+        return doors[name]
+    if name in ("window_L", "window_R"):
+        return "window" + ("0" if name.endswith("L") else "1")
+    if name == "hood":
+        return "hood" if "engine_lid" not in spec["moving"] or spec["redline"].get("drive") != "rear" else "hood"
+    if name in ("trunk", "liftgate", "engine_lid"):
+        return "trunk"
+    if name == "steering_wheel":
+        return "steer"
+    if name.startswith("needle_"):
+        return name.replace("needle_", "needle:")
+    if name.startswith("pedal_"):
+        return name.replace("pedal_", "pedal:")
+    if name.startswith("arm_") or name.startswith("axle_"):
+        return "wheel:" + name
+    if name in ("spoiler", "wing", "rear_wing"):
+        return "spoiler"
+    if re.match(r"^wiper\d$", name):
+        return "wiper"  # the supercars' wipers: one stiff arm and blade, turned whole
+    if name in ("popup_L", "popup_R"):
+        return "popup"  # pop-up headlamps: up with the headlights
+    return {"gear_lever": "gear", "fuel_flap": "flap", "charge_flap": "flap", "glovebox": "glovebox"}.get(name, "fixed")
+
+
+def parts_json(spec, g, groups, key=""):
+    r = spec
+    moves = HINGE_MOVES.get(key, {})
+    moving = r["moving"]
+    index = {n.get("name", ""): k for k, n in enumerate(g.j["nodes"])}
+    pieces = []
+    for name, m in moving.items():
+        k = index.get(name)
+        parent = owner(g, g.parents.get(k), groups) if k is not None else ""
+        pivot = list(m["pivot"])
+        for stem, d in moves.items():
+            if name.startswith(stem):
+                side = -1.0 if name.endswith("_R") else 1.0
+                pivot = [pivot[0] + side * d[0], pivot[1] + d[1], pivot[2] + d[2]]
+        p = {"name": name, "parent": m.get("parent", parent), "pivot": pivot, "axis": m["axis"], "driver": driver_of(name, {"moving": moving, "redline": r})}
+        if "slide" in m:
+            p["slide"] = m["slide"]
+        else:
+            p["degrees"] = m.get("open", 0.0)
+        ease = float(m.get("ease_out") or 0.0)
+        for stem, e in EASE_OUT.get(key, {}).items():
+            if name.startswith(stem) and abs(ease) < e:
+                ease = -e if name.endswith("_R") else e
+        if ease:
+            # Doors that swing up first move this far sideways off the body (+x = the car's left), over the first
+            # 18% of their travel.
+            p["ease"] = ease
+        if p["driver"].startswith("wheel:"):
+            # How far out the arm reaches to its wheel: a wheel rising d metres turns it atan(d / reach).
+            corner = name.split("_")[1] if name.startswith("arm_") else None
+            if corner in CORNERS:
+                wn = g.world[index["wheel_" + corner]][:3, 3]
+                reach = max(float(np.hypot(wn[0] - m["pivot"][0], wn[1] - m["pivot"][1])), 0.05)
+                # Signed so that a positive turn about the axis lifts the wheel's end.
+                up = np.cross(np.asarray(m["axis"], float), wn - np.asarray(m["pivot"], float))[1]
+                p["corner"] = CORNERS.index(corner)
+                p["reach"] = reach if up >= 0 else -reach
+            else:
+                p["corner"] = 2 if name.endswith("rear") else 0  # a beam axle: the pair's mean and their difference
+        pieces.append(p)
+    for w, s in r.get("wipers", {}).items():
+        pieces.append({"name": w, "parent": "", "pivot": s["pivot"], "axis": s["axis"], "degrees": s["limits"][1], "driver": "wiper"})
+        tab = [[t[0], t[1]] for t in s["table"]]
+        pieces.append({"name": w + "_arm", "parent": w, "pivot": s["hinge"], "axis": s["hinge_axis"], "driver": "wiper:hinge", "table": tab})
+        tab = [[t[0], t[2]] for t in s["table"]]
+        pieces.append({"name": w + "_blade", "parent": w + "_arm", "pivot": s["clip_pin"], "axis": s["clip_axis"], "driver": "wiper:clip", "table": tab})
+    return pieces
+
+
+def add_plate(body, out, path, max_spread=0.06, lowest=0.30):  # noqa: C901
+    """A rear licence plate for a car whose files have none (none of the supercars do): 305 x 152 mm, on the
+    flattest patch of the tail near the middle, away from the lamps, on a black holder that fills any gap."""
+    if not body.P:
+        return
+    P = np.concatenate(body.P); M = np.concatenate(body.M)
+    zmin = P[:, 2].min()
+    tail = P[(P[:, 2] < zmin + 0.5) & (np.abs(P[:, 0]) < 0.3)]
+    lamps = P[(M == LAMP) & (P[:, 2] < zmin + 0.5)]
+    w, h = 0.305, 0.152
+    best = None
+    for yc in np.arange(lowest, 0.86, 0.01):
+        if len(lamps) and (np.abs(lamps[:, 1] - yc) < h / 2 + 0.03).any() and \
+                (np.abs(lamps[(np.abs(lamps[:, 1] - yc) < h / 2 + 0.03), 0]) < w / 2 + 0.03).any():
+            continue
+        cells = []
+        for bx in np.linspace(-w / 2, w / 2, 6):
+            for by in np.linspace(yc - h / 2, yc + h / 2, 3):
+                q = tail[(np.abs(tail[:, 0] - bx) < 0.03) & (np.abs(tail[:, 1] - by) < 0.03)]
+                if not len(q):
+                    break
+                cells.append(q[:, 2].min())
+            else:
+                continue
+            break
+        if len(cells) < 18:
+            continue
+        spread = max(cells) - min(cells)
+        score = spread + 0.1 * abs(yc - 0.55)
+        if spread < max_spread and (best is None or score < best[0]):
+            best = (score, yc, min(cells), max(cells))
+    if best is None and max_spread < 0.18:
+        # A steeply raked tail (the Lama's, a full-width lamp band above): a deeper black bracket under the plate,
+        # as on the real cars, standing it upright off the bumper.
+        return add_plate(body, out, path, max_spread=0.18)
+    if best is None and lowest > 0.2:
+        # A rounded pre-war tail (the Type A's boat tail, its lamps on the spine): the plate hangs low on a deep
+        # bracket under the lamps, as such cars carried it.
+        return add_plate(body, out, path, max_spread=0.30, lowest=0.18)
+    if best is None:
+        print("  no room for a rear plate")
+        return
+    _, yc, zout, zin = best
+    # The cells only sample the patch: a curved tail can stand further out between them (the Seraph's bumper
+    # did, by 4 mm, and swallowed its plate). Stand clear of every point behind the plate.
+    under = tail[(np.abs(tail[:, 0]) < w / 2 + 0.012) & (np.abs(tail[:, 1] - yc) < h / 2 + 0.012)]
+    zout = min(zout, under[:, 2].min()) if len(under) else zout
+    zp = zout - 0.004
+    def box(x0, x1, y0, y1, z0, z1, col):
+        Q = np.array([[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], float)
+        faces = [((0, 2, 3, 1), (0, 0, -1)), ((4, 5, 7, 6), (0, 0, 1)), ((0, 1, 5, 4), (0, -1, 0)),
+                 ((2, 6, 7, 3), (0, 1, 0)), ((0, 4, 6, 2), (-1, 0, 0)), ((1, 3, 7, 5), (1, 0, 0))]
+        for f, n in faces:
+            V = Q[list(f)]; Nq = np.tile(n, (4, 1)).astype(float)
+            out.add(V, Nq, np.array([[0, 1, 2], [0, 2, 3]]), PLAIN, col, 0.0)
+        return Q
+    box(-w / 2 - 0.008, w / 2 + 0.008, yc - h / 2 - 0.008, yc + h / 2 + 0.008, zp + 0.002, zin + 0.01, (0.03, 0.03, 0.03))
+    Q = box(-w / 2, w / 2, yc - h / 2, yc + h / 2, zp, zp + 0.003, (0.86, 0.87, 0.85))
+    face = Q[:4]
+    plate_face(out, face, np.tile([0.0, 0.0, -1.0], (4, 1)), plate_text(path))
+    print("  rear plate at height %.2f m (patch %.0f mm deep)" % (yc, (zin - zout) * 1000))
+
+
+# Pieces that swing open and show their inside: the files' panels are single sheets marked double-sided in
+# Blender, but the game culls back faces, so an open door seen from the cabin side showed only its trim pieces
+# (the Seraph's far door as loose black slabs). These get a back face of their own.
+TWO_SIDED = ("door_", "hood", "trunk", "rear_wing", "spoiler", "engine_cover", "bonnet", "boot")
+
+
+# Body corners a hanging wheel's tyre would brush (car key: how far the wheel hangs below rest, m; the margin, m).
+# The Serene's rear arch lip had a corner 3 mm inside the tyre's outer edge with the wheel hanging; it moves out.
+HANG_CLEAR = {"serene": (0.06, 0.006)}
+
+
+def clear_hanging(body, drop, margin):
+    """Moves the body points that a tyre hanging up to drop below rest would touch outboard of it (they lie
+    by the tyre's outer face: the arch lip), clear by margin."""
+    moved = 0
+    for x, y, z, R, hw in ARCHES:
+        side = 1.0 if x > 0 else -1.0
+        for P in body.P:
+            for d in np.linspace(0.0, drop, 13):
+                q = P - np.array([x, y - d, z])
+                hit = (side * q[:, 0] > hw - 0.015) & (side * q[:, 0] < hw + margin) & (np.hypot(q[:, 1], q[:, 2]) < R + margin)
+                if hit.any():
+                    P[hit, 0] = x + side * (hw + margin)
+                    moved += int(hit.sum())
+    if moved:
+        print("  moved %d body points clear of the hanging tyres" % moved)
+
+
+def two_sided(a):
+    P, N, C, M, U, T = a
+    # The inner face of a painted skin is the door's shut face and inner panel: painted body colour on the real
+    # car, but without the metallic flake and its mirror-like clear coat, which, facing the dark cabin and road,
+    # read as patchy black beside the blue (the Seraph's open doors).
+    Ub = U.copy()
+    Ub[M == PAINT, 1] = -1.0  # uv.y -1: the shaders' satin inner coat
+    return (np.concatenate([P, P]), np.concatenate([N, -N]), np.concatenate([C, C]), np.concatenate([M, M]),
+            np.concatenate([U, Ub]), np.concatenate([T, T[:, ::-1] + len(P)]))
+
+
+def convert(src, out_root, slug=None):
+    key = os.path.basename(os.path.normpath(src))
+    spec = json.load(open(os.path.join(src, key + ".json")))
+    r = spec["redline"]
+    slug = slug or key
+    out = os.path.join(out_root, slug)
+    os.makedirs(out, exist_ok=True)
+    groups = groups_of(r)
+
+    full = Glb(os.path.join(src, key + ".glb"))
+    lods = Glb(os.path.join(src, key + "_lods.glb"))
+    index = {n.get("name", ""): k for k, n in enumerate(full.j["nodes"])}
+    centre = {c: full.world[index["wheel_" + c]][:3, 3].copy() for c in CORNERS}
+    tf = r.get("tyre_front") or r.get("tyre")
+    tr = r.get("tyre_rear") or tf
+    size = lambda t: (t["radius"], t["width"]) if isinstance(t, dict) else (t[0], t[1])  # noqa: E731
+    ARCHES[:] = [(centre[c][0], centre[c][1], centre[c][2]) + tuple(np.multiply(size(tf if c[0] == "F" else tr), (1.0, 0.5)))
+                 for c in CORNERS]
+
+    # The full car, piece by piece.
+    near = collect(full, groups)
+    bump = float(r.get("suspension_bump") or 0.05)
+    lock = float(r.get("steer_lock") or 34.0)
+    if key in HANG_CLEAR:
+        clear_hanging(near[""][0], *HANG_CLEAR[key])
+    arch = liners(bump, lock)
+    plate = Mesh()
+    if not any(full.material(i)["name"] == "plate" for i in range(len(full.j["materials"]))):
+        add_plate(near[""][0], plate, full.path)
+    arch = join(arch, plate)
+    near[""] = (join(near[""][0], arch), near[""][1])
+    meshes = []
+    for piece, (solid, glass) in sorted(near.items()):
+        if piece.startswith("wheel_") or piece.startswith("knuckle_"):
+            continue
+        nm = piece or "body"
+        if solid.P:
+            a = solid.arrays()
+            if nm.startswith(TWO_SIDED):
+                a = two_sided(a)
+            meshes.append((nm, a))
+        if glass.P:
+            meshes.append(("glass_" + nm, glass.arrays()))
+    meshes.append(("wheel_front", near["wheel_FL"][0].shifted(centre["FL"]).arrays()))
+    meshes.append(("wheel_rear", near["wheel_RL"][0].shifted(centre["RL"]).arrays()))
+    meshes.append(("brake_front", near["knuckle_FL"][0].shifted(centre["FL"]).arrays()))
+    meshes.append(("brake_rear", near["knuckle_RL"][0].shifted(centre["RL"]).arrays()))
+    write_pack(os.path.join(out, slug + ".near.carpack"), meshes)
+    near_tris = sum(a[5].shape[0] for _, a in meshes)
+
+    # The light pack: LOD1 body and glass, LOD2 mid, LOD3 far, light wheels.
+    light = []
+    lod = {}
+    for level in (1, 2, 3):
+        parts = collect(lods, groups, strip="_LOD%d" % level, only="_LOD%d" % level)
+        lod[level] = parts
+    body1 = join(arch, *[s for p, (s, gl) in lod[1].items() if not p.startswith(("wheel_", "knuckle_"))])
+    glass1 = join(*[gl for p, (s, gl) in lod[1].items() if not p.startswith(("wheel_", "knuckle_"))])
+    mid = opaque(join(*[m for p, (s, gl) in lod[2].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]))
+    far = opaque(join(*[m for p, (s, gl) in lod[3].items() if not p.startswith(("wheel_", "knuckle_")) for m in (s, gl)]))
+    light.append(("body", body1.arrays()))
+    if glass1.P:
+        light.append(("glass", glass1.arrays()))
+    light.append(("mid", mid.arrays()))
+    light.append(("far", far.arrays()))
+
+    def wheel(level, c):
+        if "wheel_" + c in lod[level]:
+            return lod[level]["wheel_" + c][0].shifted(centre[c])
+        return None
+
+    light.append(("wheel_front", wheel(1, "FL").arrays()))
+    light.append(("wheel_rear", wheel(1, "RL").arrays()))
+    light.append(("wheel_front_far", (wheel(2, "FL") or wheel(1, "FL")).arrays()))
+    light.append(("wheel_rear_far", (wheel(2, "RL") or wheel(1, "RL")).arrays()))
+    for name, c in (("brake_front", "FL"), ("brake_rear", "RL")):
+        k = lod[1].get("knuckle_" + c)
+        if k and k[0].P:
+            light.append((name, k[0].shifted(centre[c]).arrays()))
+    write_pack(os.path.join(out, slug + ".carpack"), light)
+
+    # The supercars' files (second batch) name a few things differently: tyre_front, suspension_bump (the bump
+    # alone), no mass.
+    tyre_f = r.get("tyre") or r["tyre_front"]
+    bump = r["suspension_travel"] if "suspension_travel" in r else r["suspension_bump"]
+    info = {
+        "source": key, "name": RENAMED.get(spec.get("name"), spec.get("name")), "game_id": r.get("game_id", -1), "size": r["size"],
+        "wheelbase": r["wheelbase"], "front_axle_z": r["front_axle_z"], "rear_axle_z": r["rear_axle_z"],
+        "track_front": r["track_front"], "track_rear": r["track_rear"], "tyre": tyre_f, "tyre_rear": r.get("tyre_rear"),
+        "wheel_centres": {c: [round(float(v), 4) for v in centre[c]] for c in CORNERS},
+        "steer_lock": r["steer_lock"], "suspension_travel": bump, "mass_kg": r.get("mass_kg", 0), "drive": r["drive"],
+        "paint": paint_colour(full), "beacons": beacons_of(full), "seats": r["seats"], "points": r["points"], "pieces": parts_json(r, full, groups, key),
+        "triangles": {"near": int(near_tris), "light": int(body1.triangles() + glass1.triangles()), "mid": int(mid.triangles()), "far": int(far.triangles())},
+    }
+    write_parts(os.path.join(out, slug + ".parts"), info)
+    return info
+
+
+def beacons_of(g):
+    """[(red?, lo, hi)]: the box round each piece's red and blue beacons (lamp_beacon_*), where the game flashes."""
+    out = {}
+    for name, w, prims in g.nodes():
+        for P, N, T, m in prims:
+            nm = g.material(m)["name"] if m >= 0 else ""
+            if nm in ("lamp_beacon_red", "lamp_beacon_blue"):
+                # One box per piece, side and end (a police car's grille lamps and rear-deck lamps share a mesh).
+                c = P[T].mean(1)
+                for sx in (True, False):
+                    for sz in (True, False):
+                        sel = T[((c[:, 0] > 0) == sx) & ((c[:, 2] > 0) == sz)]
+                        if not len(sel):
+                            continue
+                        Q = P[sel.ravel()]
+                        k = (name, nm.endswith("red"), sx, sz)
+                        lo, hi = out.get(k, (Q.min(0), Q.max(0)))
+                        out[k] = (np.minimum(lo, Q.min(0)), np.maximum(hi, Q.max(0)))
+    return [(k[1], [round(float(v), 4) for v in lo], [round(float(v), 4) for v in hi]) for k, (lo, hi) in sorted(out.items())]
+
+
+def paint_colour(g):
+    """The handed-over colour of the car's paint (sRGB), or None."""
+    for k in range(len(g.j["materials"])):
+        m = g.material(k)
+        if m["name"] == "paint":
+            return [round(float(v), 4) for v in srgb(m["color"][:3])]
+    return None
+
+
+def write_parts(path, i):
+    """The game's reader (game/src/NewSetCars.cpp) takes one thing per line: a word, then numbers."""
+    f = lambda v: " ".join("%.5g" % float(x) for x in v)  # noqa: E731
+    tr = i["tyre_rear"] or i["tyre"]
+    L = ["# %s (%s), from tools/cars/newset/convert.py: how its pieces move" % (i["name"], i["source"]),
+         "size " + f(i["size"]), "wheelbase %.5g" % i["wheelbase"], "axles " + f([i["front_axle_z"], i["rear_axle_z"]]),
+         "track " + f([i["track_front"], i["track_rear"]]), "tyre " + f([i["tyre"]["radius"], i["tyre"]["width"], i["tyre"]["rim_radius"]]),
+         "tyre_rear " + f([tr["radius"], tr["width"], tr["rim_radius"]]), "lock %.5g" % i["steer_lock"], "travel %.5g" % i["suspension_travel"],
+         "mass %.5g" % i["mass_kg"], "drive " + i["drive"]]
+    for red, lo, hi in i.get("beacons", []):
+        L.append("beacon %s %s %s" % ("red" if red else "blue", f(lo), f(hi)))
+    if i.get("paint") is not None:
+        L.append("paint " + f(i["paint"]))  # the colour it was handed over in (sRGB)
+    for c, v in i["wheel_centres"].items():
+        L.append("wheel %s %s" % (c, f(v)))
+    for k, v in i["seats"].items():
+        L.append("seat %s %s" % (k, f(v)))
+    for k, v in i["points"].items():
+        L.append("point %s %s" % (k, f(v)))
+    for p in i["pieces"]:
+        if p.get("ease"):
+            L.append("ease %s %.5g" % (p["name"], p["ease"]))
+    for p in i["pieces"]:
+        tab = " ".join(f(t) for t in p.get("table", []))
+        L.append("piece %s %s %s %s %s %.5g %.5g %d %.5g%s" % (p["name"], p["parent"] or "-", p["driver"], f(p["pivot"]), f(p["axis"]),
+                 p.get("degrees", 0.0), p.get("slide", 0.0), p.get("corner", -1), p.get("reach", 0.0), (" " + tab) if tab else ""))
+    open(path, "w").write("\n".join(L) + "\n")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "..", "..", "assets", "cars"))
+    ap.add_argument("--slug")
+    a = ap.parse_args()
+    i = convert(a.src, a.out, a.slug)
+    print(i["name"], "->", a.slug or i["source"], i["triangles"], "pieces", len(i["pieces"]))

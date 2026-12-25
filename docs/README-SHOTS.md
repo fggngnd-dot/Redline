@@ -22,6 +22,7 @@ The shots live in one list per area, in [tools/readme/shots/](../tools/readme/sh
 | `50-weather.txt` | Weather, storms, seasons, snow |
 | `60-destruction.txt` | Fire, explosions, collapses, rebuilding |
 | `70-country.txt` | The island outside the city: woods, mountains, towns, wildlife |
+| `45-time-travel.txt` | The time travel game: its car, jumps, other years |
 | `80-play.txt` | Menus, the map, the HUD, the phone, places you can go in |
 | `90-sections.txt` | Pictures for the feature sections lower in the README |
 
@@ -44,7 +45,8 @@ name | caption | RedlineSandbox arguments | options
 - **options** (optional, comma separated): `hero` (the top picture), `hidden`
   (drawn but kept out of the gallery: for a feature section further down that
   shows `docs/screenshots/latest/NAME.jpg`), `at=N` (take it at frame N instead
-  of 6, for scenes that need time: crashes, collapses, driving).
+  of 6, for scenes that need time: crashes, collapses, driving), `time` (draw it
+  with the time travel game, `RedlineTimeTravel`, instead).
 - `@section Title` starts a gallery heading for the lines after it.
 
 Try it locally first (Linux; about a minute a shot):

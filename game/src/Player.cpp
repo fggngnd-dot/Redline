@@ -367,6 +367,7 @@ void Player::rideBike(const BikeRide& r)
     const glm::vec3 X{1, 0, 0}, Y{0, 1, 0};
     const float seatedTip = glm::radians(18.0f + 42.0f * r.crouch + 12.0f * r.standing);
     const float tip = seatedTip + (glm::radians(4.0f + 26.0f * r.crouch) - seatedTip) * r.upright;
+    p.local[Pelvis] = glm::angleAxis(r.hipTip, X);
     p.local[Spine] = glm::angleAxis(tip * 0.55f, X);
     p.local[Chest] = glm::angleAxis(tip * 0.45f, X);
     p.local[Head] = glm::angleAxis(-tip * 0.85f, X) * glm::angleAxis(glm::clamp(r.lookYaw, -1.1f, 1.1f), Y);
@@ -842,7 +843,10 @@ void Player::stepRagdoll(const PlayerInput& input, float dt)
     if (input.toggleRagdoll && m_stateTime > 0.3f)
         m_wantsUp = true;
 
-    const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead;
+    // (asked up, e.g. after fighting out from under someone: from a slow fall as well as flat down,
+    // since a body held on the ground can sit in Falling for as long as it was pinned)
+    const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead ||
+                      (m_wantsUp && m_active.mode() == Mode::Falling && speed < 1.0f);
     const bool settled = m_stillTime > 1.0f || m_ragdoll.asleep();
     if (down && !stayDown && !pinned && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
                  (settled && m_stateTime > 2.0f)))

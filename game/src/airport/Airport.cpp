@@ -777,34 +777,35 @@ void Airport::layout(const World& world)
     }
     // ---- maintenance hangars on the east strip: two rows of two either side
     // of the access road, big doors onto taxiway A (north row) and B (south
-    // row), curved-roof look (stepped), workshops on the back.
+    // row), curved-roof look (stepped), workshops on the back. Doors 128 m wide
+    // and 26 m high: a four-engine wide-body's 68 m span and 19-24 m tail fit.
     for (int row = 0; row < 2; ++row)
         for (int k = 0; k < 2; ++k) {
             const float x0 = 3955.0f + 150.0f * float(k), x1 = x0 + 140.0f;
             const float z0 = row == 0 ? 3740.0f : 4010.0f, z1 = z0 + 160.0f;
             const float out = row == 0 ? -1.0f : 1.0f;
             const float doorZ = row == 0 ? z0 : z1;
-            m_hangars.push_back({{(x0 + x1) * 0.5f, doorZ}, x1 - x0 - 12.0f, 21.0f, {0.0f, out}});
-            solid({x0, ty, z0}, {x1, ty + 24.0f, z1}, {0.86f, 0.87f, 0.88f}, int(Material::Metal), sf.metal);
+            m_hangars.push_back({{(x0 + x1) * 0.5f, doorZ}, x1 - x0 - 12.0f, 26.0f, {0.0f, out}});
+            solid({x0, ty, z0}, {x1, ty + 30.0f, z1}, {0.86f, 0.87f, 0.88f}, int(Material::Metal), sf.metal);
             // Stepped barrel roof (its ridge runs across, door to back).
             for (int st = 0; st < 4; ++st) {
                 const float in = 10.0f + 12.0f * float(st);
-                solid({x0 + in - 10.0f, ty + 24.0f + 1.6f * float(st), z0}, {x1 - in + 10.0f, ty + 25.6f + 1.6f * float(st), z1},
+                solid({x0 + in - 10.0f, ty + 30.0f + 1.6f * float(st), z0}, {x1 - in + 10.0f, ty + 31.6f + 1.6f * float(st), z1},
                       {0.8f, 0.81f, 0.82f}, int(Material::Metal), sf.metal);
             }
             // Door: big grey leaves, the gaps between them, the door track.
             const float dz0 = std::min(doorZ, doorZ + out * 0.3f), dz1 = std::max(doorZ, doorZ + out * 0.3f);
-            solid({x0 + 6.0f, ty, dz0}, {x1 - 6.0f, ty + 21.0f, dz1}, {0.5f, 0.53f, 0.56f}, int(Material::Metal), -1,
+            solid({x0 + 6.0f, ty, dz0}, {x1 - 6.0f, ty + 26.0f, dz1}, {0.5f, 0.53f, 0.56f}, int(Material::Metal), -1,
                   NoCollide);
             for (float x = x0 + 6.0f + 16.0f; x < x1 - 6.0f; x += 16.0f)
                 solid({x - 0.1f, ty, std::min(doorZ, doorZ + out * 0.35f)},
-                      {x + 0.1f, ty + 21.0f, std::max(doorZ, doorZ + out * 0.35f)}, {0.2f, 0.2f, 0.22f},
+                      {x + 0.1f, ty + 26.0f, std::max(doorZ, doorZ + out * 0.35f)}, {0.2f, 0.2f, 0.22f},
                       int(Material::Plain), -1, Detail | NoCollide);
             stripe({x0 + 4.0f, doorZ + out * 0.6f}, {x1 - 4.0f, doorZ + out * 0.6f}, 0.3f, kSteel, kApronY + kPaint,
                    Detail); // the door track in the apron
             // A hangar number in big lit figures above the door.
-            solid({x0 + 50.0f, ty + 21.6f, std::min(doorZ, doorZ + out * 0.4f)},
-                  {x1 - 50.0f, ty + 23.4f, std::max(doorZ, doorZ + out * 0.4f)}, {1.3f, 1.3f, 1.25f},
+            solid({x0 + 50.0f, ty + 26.6f, std::min(doorZ, doorZ + out * 0.4f)},
+                  {x1 - 50.0f, ty + 28.4f, std::max(doorZ, doorZ + out * 0.4f)}, {1.3f, 1.3f, 1.25f},
                   int(Material::Emissive), -1, Detail | NoCollide | Emissive);
             // Lean-to workshops on the back.
             const float backZ = row == 0 ? z1 : z0;

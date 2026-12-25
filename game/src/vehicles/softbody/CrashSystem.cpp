@@ -206,8 +206,14 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
                 stop.offset = std::min(stop.offset, glm::dot(stop.normal, L.nodes[stop.node].pos) - 0.012f);
                 stop.active = !L.nodes[stop.node].gone;
             }
-    if (hit.shiftToward && crush > 0.05f)
-        out.shift += -hit.normal * std::min(crush * 0.85f, 0.6f);
+    if (hit.shiftToward && crush > 0.05f) {
+        // Sideways only: a floor crushed on a kerb's edge doesn't pull the car down into the kerb
+        // (it did, and the solver threw it out of there metres into the air: vvslov's playtest,
+        // 12-24). The car settles on its wheels; only a wall's gap is closed.
+        glm::vec3 close = -hit.normal * std::min(crush * 0.85f, 0.6f);
+        close.y = 0.0f;
+        out.shift += close;
+    }
 }
 
 void CarCrash::clampFolds()

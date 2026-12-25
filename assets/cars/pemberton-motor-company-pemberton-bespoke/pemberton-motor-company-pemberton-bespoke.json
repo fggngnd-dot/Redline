@@ -1,0 +1,190 @@
+{
+ "id": "pemberton-bespoke",
+ "name": "Pemberton Bespoke",
+ "maker": "Pemberton Motor Company",
+ "year": 2019,
+ "slug": "pemberton-motor-company-pemberton-bespoke",
+ "length": 4.86,
+ "width": 2.03,
+ "height": 1.2,
+ "wheelbase": 2.78,
+ "frontOverhang": 1.02,
+ "frontTrack": 1.7,
+ "rearTrack": 1.65,
+ "wheelRadius": 0.348,
+ "rearWheelRadius": 0.362,
+ "rimRadius": 0.262,
+ "tyreWidth": 0.275,
+ "rearTyreWidth": 0.345,
+ "clearance": 0.11,
+ "box": [
+  [
+   -1.0373,
+   0.097,
+   -2.495
+  ],
+  [
+   1.0373,
+   1.2169,
+   2.4439
+  ]
+ ],
+ "driverHips": [
+  0.36,
+  0.34,
+  -0.3
+ ],
+ "steeringWheel": [
+  0.36,
+  0.7,
+  -0.04
+ ],
+ "hinges": {
+  "door": {
+   "pivot": [
+    0.9257576274871826,
+    0.6,
+    0.6500000000000001
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 60
+  },
+  "hood": {
+   "pivot": [
+    0,
+    0.7614456023392779,
+    1.0300000000000002
+   ],
+   "axis": [
+    -1,
+    0,
+    0
+   ],
+   "openDegrees": 52
+  },
+  "trunk": {
+   "pivot": [
+    0,
+    0.849696195652174,
+    -0.9299999999999997
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "openDegrees": 70
+  },
+  "steering": {
+   "pivot": [
+    0.36,
+    0.7,
+    -0.04
+   ],
+   "axis": [
+    0.0,
+    0.49999999999999994,
+    -0.8660254037844387
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.4858634862661202,
+   -1.19
+  ],
+  "exhaust": [
+   0.0,
+   0.21000000000000002,
+   0.8600000000000001
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.22999999999999998,
+    2.407099723815918
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.22999999999999998,
+    2.4071006774902344
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.8749999999999999,
+    0.13,
+    0.8420000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.8749999999999999,
+    0.13,
+    0.8420000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.8749999999999999,
+    0.13,
+    -0.7879999999999996
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.8749999999999999,
+    0.13,
+    -0.7879999999999996
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 361967,
+   "glass": 14278,
+   "engine": 16094,
+   "exhaust": 3728,
+   "door_left": 30734,
+   "door_right": 30734,
+   "glass_door_left": 4160,
+   "glass_door_right": 4160,
+   "hood": 20600,
+   "trunk": 29036,
+   "steering": 2780,
+   "wheel_front": 36133,
+   "wheel_rear": 36133,
+   "brake_front": 3184,
+   "brake_rear": 3184
+  },
+  "light": {
+   "body": 57920,
+   "glass": 8566,
+   "far": 3848,
+   "wheel_front": 5726,
+   "wheel_front_far": 699,
+   "wheel_rear": 5726,
+   "wheel_rear_far": 699,
+   "brake_front": 664,
+   "brake_rear": 664
+  }
+ },
+ "trianglesUpClose": 675539,
+ "movingParts": 17
+}

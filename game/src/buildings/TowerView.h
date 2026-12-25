@@ -1,5 +1,5 @@
 #pragma once
-// Draws Wheelie's Tower's moving parts (TowerSystem): the lift cars with
+// Draws Sentinel Tower's moving parts (TowerSystem): the lift cars with
 // their doors, the landing doors, the see-through glass and the Ledge boxes,
 // the furniture, and the lift HUD (prompts, the car's display, the skip bar).
 
@@ -21,7 +21,10 @@ public:
     ~TowerView();
 
     void loadHud();
-    void draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // `lights`: where the rooms' own lamps go (those within reach of the eye), if given; `night`
+    // (0 day .. 1 night) fades the day-only lamps out and the night-only ones in.
+    void draw(const TowerSystem& tower, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
+              std::vector<redline::LocalLight>* lights = nullptr, float night = 0.0f);
     void drawHud(const TowerSystem& tower, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 
 private:

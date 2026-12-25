@@ -47,10 +47,31 @@ struct EngineTable {
     std::vector<Point> onLoad, offLoad; // sorted by rpm
     float idleRpm = 800.0f;
     float retune = 1.0f; // a borrowed table: look up rpm * retune
+    // Weight for big engines ("body" line): the recordings are cut and levelled to one loudness, which
+    // thins a big V8's or a diesel's chest out. Boost below ~170 Hz, soften the fizz above ~3 kHz, a
+    // little tube-like saturation for the growl, and how loud it still is at idle (0.55 = a small four).
+    float lowDb = 0.0f, highDb = 0.0f, drive = 0.0f, idleLoud = 0.55f;
     bool valid() const { return grains && (!onLoad.empty() || !offLoad.empty()); }
 };
 // Loads assets/sounds/engines/<name>.txt (+ .flac). Cached; never null.
 std::shared_ptr<const EngineTable> engineTable(EngineSound sound);
+// The same by table name (assets/sounds/engines/<name>.txt): the fleet's engines (motorbikes; later ATVs, aircraft).
+std::shared_ptr<const EngineTable> engineTable(const std::string& name);
+
+// The cars' grain engine voice for anything else with an engine: added to the device while it lives.
+class EnginePlayer {
+public:
+    EnginePlayer(redline::audio::AudioDevice& device, const std::string& table, bool electric, float redlineRpm, uint32_t seed);
+    ~EnginePlayer();
+    EnginePlayer(const EnginePlayer&) = delete;
+    EnginePlayer& operator=(const EnginePlayer&) = delete;
+    // rpm, throttle load (0..1), volume and pan (-1 left .. 1 right); `cutoffHz` (20000 = open) for distance.
+    void set(float rpm, float load, float volume, float pan, float cutoffHz = 20000.0f);
+
+private:
+    redline::audio::AudioDevice& m_device;
+    std::shared_ptr<EngineVoice> m_voice;
+};
 
 class CarAudio {
 public:
@@ -117,6 +138,7 @@ private:
     static constexpr int kTrafficVoices = 5;
     TrafficVoice m_traffic[kTrafficVoices];
     uint32_t m_engineCar = 0;
+    float m_engineLevel = 1.0f; // 0 engine off .. 1 running
     std::unordered_map<uint32_t, glm::vec3> m_sirenLast; // where each siren was last frame
     float m_sirenDt = 1.0f / 60.0f;
     uint32_t m_seed = 1;

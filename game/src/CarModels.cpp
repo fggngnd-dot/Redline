@@ -1,4 +1,6 @@
 #include "CarModels.h"
+#include "OneOffCars.h"
+#include "NewSetCars.h"
 #include "MeshPack.h"
 
 #include <redline/MeshBuilder.h>
@@ -7,6 +9,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <mutex>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -59,6 +62,336 @@ std::vector<glm::vec3> everydayPaints()
             {0.55f, 0.50f, 0.42f}, {0.20f, 0.30f, 0.48f}};
 }
 
+bool g_timeCar = false; // addTimeCarToCatalogue()
+
+// The cars on Springfield's streets in the 1940s and 50s: made-up makes, drawn to real cars' published sizes,
+// weights and engines (docs/springfield/SOURCES.md). The bodies are tools/cars/period; the lines here shape
+// their collision hulls and crash structures. Torque is what reached the gearbox (makers quoted bare engines).
+void addPeriodCars(std::vector<CarDesign>& list)
+{
+    CarDesign base;
+    base.steelWheels = true;
+    base.spokes = 0;
+    base.metallicShare = 0.12f;
+    base.rimRadius = 0.198f;
+    base.planRoundness = 8.0f;
+    base.chromeTrim = true;
+    base.physics.drive = redline::physics::DriveLayout::RearWheel;
+    base.physics.idleRpm = 500.0f;
+    base.physics.redlineRpm = 4600.0f;
+    base.physics.shiftUpRpm = 3500.0f;
+    base.physics.shiftDownRpm = 1300.0f;
+    base.physics.shiftTime = 0.55f; // a column shift and an unhurried clutch foot
+    base.physics.gearRatios = {2.94f, 1.68f, 1.0f};
+    base.physics.reverseRatio = -2.94f;
+    base.physics.dragCoefficient = 0.50f;
+    base.physics.frontalArea = 2.35f;
+    base.physics.frontGrip = base.physics.rearGrip = 0.80f; // bias-ply tyres
+    base.physics.frontSpringHz = 1.05f;                     // soft coils in front, leaves behind, a lot of lean
+    base.physics.rearSpringHz = 1.20f;
+    base.physics.damping = 0.32f;
+    base.physics.antiRollStiffness = 9000.0f;
+    base.physics.rearAntiRollShare = 0.0f;
+    base.physics.suspensionTravel = 0.26f;
+    base.physics.centerOfMassHeight = 0.56f;
+    base.physics.centerOfMassForward = 0.12f;
+    base.physics.brakeTorque = 1750.0f; // drums all round
+    base.physics.handbrakeTorque = 2200.0f;
+    base.sound = EngineSound::Inline6;
+    base.cylinders = 6;
+
+    // A 1955 full-size family car: 195.6 x 72.5 x 60.4 in on 115 in, a 235 cu in six (123 hp, 207 lb-ft).
+    CarDesign sedan = base;
+    sedan.make = "Garland";
+    sedan.model = "Crestway";
+    sedan.slug = "garland-crestway";
+    sedan.madeFrom = 1955;
+    sedan.madeTo = 1957;
+    sedan.share = 1.55f;
+    sedan.length = 4.968f; sedan.width = 1.842f; sedan.frontOverhang = 0.815f; sedan.wheelbase = 2.921f;
+    sedan.wheelRadius = 0.352f; sedan.tyreWidth = 0.170f; sedan.frontTrack = 1.473f; sedan.rearTrack = 1.494f;
+    sedan.whitewall = 0.055f;
+    sedan.clearance = 0.225f; sedan.bumperFront = 0.34f; sedan.bumperRear = 0.34f;
+    sedan.beltFront = 0.96f; sedan.beltRear = 0.96f; sedan.noseHeight = 0.92f; sedan.cowlHeight = 1.03f;
+    sedan.deckHeight = 1.00f; sedan.tailHeight = 0.93f; sedan.roofHeight = 1.55f;
+    sedan.windshieldBase = 1.62f; sedan.roofFront = 2.06f; sedan.roofBack = 3.58f; sedan.backlightBase = 4.05f;
+    sedan.tumblehome = 0.68f; sedan.noseRake = 0.04f; sedan.tailRake = 0.03f;
+    sedan.driverHips = {0.38f, 0.62f, -0.136f};
+    sedan.rearHips = {0.38f, 0.62f, -0.986f};
+    sedan.tailpipe = {-0.46f, 0.155f, -2.21f};
+    // 1955's enamels: black, two greens, two blues, maroon, beige, ivory, grey, red, turquoise, coral, gold.
+    sedan.paints = {{0.03f, 0.03f, 0.032f}, {0.60f, 0.70f, 0.58f}, {0.10f, 0.23f, 0.18f}, {0.45f, 0.60f, 0.72f}, {0.12f, 0.22f, 0.36f},
+                    {0.27f, 0.07f, 0.07f},  {0.68f, 0.60f, 0.47f}, {0.82f, 0.78f, 0.64f}, {0.33f, 0.34f, 0.35f}, {0.62f, 0.07f, 0.05f},
+                    {0.22f, 0.55f, 0.56f},  {0.80f, 0.42f, 0.34f}, {0.78f, 0.64f, 0.30f}};
+    sedan.physics.mass = 1500.0f;
+    sedan.physics.engineTorque = 240.0f;
+    sedan.physics.finalDrive = 3.55f;
+    sedan.vehicleClass = VehicleClass::Classic;
+    list.push_back(sedan);
+
+    // The two-door hardtop with the 265 V8 (162 hp, 257 lb-ft) and a two-speed automatic.
+    CarDesign coupe = sedan;
+    coupe.model = "Crestway Sport Coupe";
+    coupe.slug = "garland-crestway-coupe";
+    coupe.share = 0.55f;
+    coupe.twoDoors = true;
+    coupe.roofHeight = 1.525f;
+    coupe.roofBack = 3.50f;
+    // Every one is two-tone with an ivory roof and tail, so not ivory or beige below.
+    coupe.paints = {{0.03f, 0.03f, 0.032f}, {0.10f, 0.23f, 0.18f}, {0.45f, 0.60f, 0.72f}, {0.62f, 0.07f, 0.05f},
+                    {0.22f, 0.55f, 0.56f},  {0.80f, 0.42f, 0.34f}, {0.33f, 0.34f, 0.35f}, {0.60f, 0.70f, 0.58f}};
+    coupe.physics.mass = 1480.0f;
+    coupe.physics.engineTorque = 300.0f;
+    coupe.physics.redlineRpm = 5000.0f;
+    coupe.physics.gearRatios = {1.82f, 1.0f};
+    coupe.physics.reverseRatio = -1.82f;
+    coupe.physics.shiftUpRpm = 4200.0f;
+    coupe.physics.finalDrive = 3.36f;
+    coupe.sound = EngineSound::V8;
+    coupe.cylinders = 8;
+    coupe.vehicleClass = VehicleClass::Classic;
+    list.push_back(coupe);
+
+    // The station wagon: 197.1 in long.
+    CarDesign wagon = sedan;
+    wagon.model = "Crestway Estate";
+    wagon.slug = "garland-crestway-estate";
+    wagon.share = 0.28f;
+    wagon.style = BodyStyle::Hatchback;
+    wagon.length = 5.006f;
+    wagon.beltRear = 0.97f; wagon.deckHeight = 0.98f; wagon.tailHeight = 0.97f; wagon.roofHeight = 1.565f;
+    wagon.roofBack = 4.46f; wagon.backlightBase = 4.76f;
+    wagon.driverHips.z = -0.117f;
+    wagon.rearHips.z = -0.967f;
+    wagon.tailpipe.z = -2.23f;
+    wagon.physics.mass = 1580.0f;
+    wagon.vehicleClass = VehicleClass::Classic;
+    list.push_back(wagon);
+
+    // A 1949-51 slab-sided sedan: 196.8 x 72.8 x 63.1 in on 114 in, a 239 cu in flathead V8 (100 hp).
+    CarDesign slab = base;
+    slab.make = "Halden";
+    slab.model = "Custom";
+    slab.slug = "halden-custom";
+    slab.madeFrom = 1949;
+    slab.madeTo = 1951;
+    slab.share = 1.0f;
+    slab.length = 4.999f; slab.width = 1.849f; slab.frontOverhang = 0.850f; slab.wheelbase = 2.896f;
+    slab.wheelRadius = 0.352f; slab.tyreWidth = 0.165f; slab.frontTrack = 1.422f; slab.rearTrack = 1.422f;
+    slab.clearance = 0.235f; slab.bumperFront = 0.35f; slab.bumperRear = 0.35f;
+    slab.beltFront = 1.01f; slab.beltRear = 1.00f; slab.noseHeight = 0.96f; slab.cowlHeight = 1.11f;
+    slab.deckHeight = 1.07f; slab.tailHeight = 0.93f; slab.roofHeight = 1.61f;
+    slab.windshieldBase = 1.64f; slab.roofFront = 2.04f; slab.roofBack = 3.62f; slab.backlightBase = 4.05f;
+    slab.tumblehome = 0.65f; slab.planRoundness = 6.0f; slab.noseRake = 0.05f; slab.tailRake = 0.06f;
+    slab.driverHips = {0.36f, 0.66f, -0.121f};
+    slab.rearHips = {0.36f, 0.67f, -0.981f};
+    slab.tailpipe = {-0.44f, 0.165f, -2.22f};
+    slab.paints = {{0.03f, 0.03f, 0.032f}, {0.10f, 0.13f, 0.22f}, {0.38f, 0.42f, 0.36f}, {0.29f, 0.29f, 0.27f},
+                   {0.24f, 0.05f, 0.06f},  {0.20f, 0.29f, 0.24f}, {0.55f, 0.53f, 0.45f}, {0.27f, 0.36f, 0.45f}};
+    slab.physics.mass = 1450.0f;
+    slab.physics.engineTorque = 210.0f;
+    slab.physics.redlineRpm = 4200.0f;
+    slab.physics.shiftUpRpm = 3300.0f;
+    slab.physics.gearRatios = {2.819f, 1.604f, 1.0f};
+    slab.physics.reverseRatio = -3.625f;
+    slab.physics.finalDrive = 3.73f;
+    slab.sound = EngineSound::V8;
+    slab.cylinders = 8;
+    slab.vehicleClass = VehicleClass::Classic;
+    list.push_back(slab);
+
+    // A 1954 luxury sedan: 216.4 x 79.8 x 62.1 in on 129 in, a 331 cu in V8 (230 hp, 330 lb-ft), four-speed automatic.
+    CarDesign grand = base;
+    grand.make = "Regent";
+    grand.model = "Sovereign";
+    grand.slug = "regent-sovereign";
+    grand.madeFrom = 1954;
+    grand.madeTo = 1956;
+    grand.share = 0.10f;
+    grand.length = 5.497f; grand.width = 2.027f; grand.frontOverhang = 0.885f; grand.wheelbase = 3.277f;
+    grand.wheelRadius = 0.368f; grand.tyreWidth = 0.203f; grand.frontTrack = 1.524f; grand.rearTrack = 1.603f;
+    grand.whitewall = 0.065f;
+    grand.clearance = 0.225f; grand.bumperFront = 0.35f; grand.bumperRear = 0.35f;
+    grand.beltFront = 0.99f; grand.beltRear = 0.985f; grand.noseHeight = 0.95f; grand.cowlHeight = 1.07f;
+    grand.deckHeight = 1.045f; grand.tailHeight = 0.97f; grand.roofHeight = 1.578f;
+    grand.windshieldBase = 1.82f; grand.roofFront = 2.27f; grand.roofBack = 3.88f; grand.backlightBase = 4.35f;
+    grand.tumblehome = 0.67f; grand.noseRake = 0.04f; grand.tailRake = 0.03f;
+    grand.driverHips = {0.40f, 0.63f, -0.122f};
+    grand.rearHips = {0.40f, 0.64f, -1.032f};
+    grand.tailpipe = {-0.50f, 0.155f, -2.45f};
+    grand.paints = {{0.03f, 0.03f, 0.032f}, {0.10f, 0.13f, 0.24f}, {0.55f, 0.63f, 0.68f}, {0.80f, 0.77f, 0.66f},
+                    {0.27f, 0.07f, 0.07f},  {0.36f, 0.46f, 0.40f}, {0.42f, 0.42f, 0.43f}};
+    grand.metallicShare = 0.3f;
+    grand.physics.mass = 1990.0f;
+    grand.physics.engineTorque = 390.0f;
+    grand.physics.redlineRpm = 4800.0f;
+    grand.physics.shiftUpRpm = 3900.0f;
+    grand.physics.shiftTime = 0.4f;
+    grand.physics.gearRatios = {3.89f, 2.634f, 1.45f, 1.0f};
+    grand.physics.reverseRatio = -4.304f;
+    grand.physics.finalDrive = 3.07f;
+    grand.physics.frontalArea = 2.6f;
+    grand.physics.brakeTorque = 2200.0f;
+    grand.sound = EngineSound::V8;
+    grand.cylinders = 8;
+    grand.vehicleClass = VehicleClass::Classic;
+    list.push_back(grand);
+
+    // A 1941-48 four-door with separate fenders: 197.8 in on 116 in, 3,155 lb, a 216 cu in six (90 hp).
+    CarDesign old = base;
+    old.make = "Garland";
+    old.model = "Fleetway";
+    old.slug = "garland-fleetway";
+    old.madeFrom = 1941; // hardly any were built between February 1942 and the end of 1945
+    old.madeTo = 1948;
+    old.share = 0.75f;
+    old.length = 5.023f; old.width = 1.850f; old.frontOverhang = 0.840f; old.wheelbase = 2.946f;
+    old.wheelRadius = 0.358f; old.tyreWidth = 0.152f; old.rimRadius = 0.208f; old.frontTrack = 1.463f; old.rearTrack = 1.524f;
+    old.clearance = 0.275f; old.bumperFront = 0.42f; old.bumperRear = 0.42f;
+    old.beltFront = 1.09f; old.beltRear = 1.08f; old.noseHeight = 1.02f; old.cowlHeight = 1.18f;
+    old.deckHeight = 1.14f; old.tailHeight = 0.92f; old.roofHeight = 1.69f;
+    old.windshieldBase = 1.76f; old.roofFront = 2.10f; old.roofBack = 3.64f; old.backlightBase = 4.02f;
+    old.tumblehome = 0.60f; old.planRoundness = 4.0f; old.noseRake = 0.10f; old.tailRake = 0.10f;
+    old.driverHips = {0.33f, 0.72f, -0.149f};
+    old.rearHips = {0.33f, 0.73f, -0.959f};
+    old.tailpipe = {-0.42f, 0.205f, -2.21f};
+    old.paints = {{0.03f, 0.03f, 0.032f}, {0.09f, 0.12f, 0.20f}, {0.22f, 0.26f, 0.21f}, {0.28f, 0.28f, 0.26f},
+                  {0.22f, 0.05f, 0.05f},  {0.33f, 0.29f, 0.23f}, {0.17f, 0.25f, 0.24f}};
+    old.metallicShare = 0.0f;
+    old.physics.mass = 1470.0f;
+    old.physics.engineTorque = 200.0f;
+    old.physics.redlineRpm = 3900.0f;
+    old.physics.shiftUpRpm = 3000.0f;
+    old.physics.finalDrive = 4.11f;
+    old.physics.dragCoefficient = 0.55f;
+    old.physics.centerOfMassHeight = 0.60f;
+    old.physics.brakeTorque = 1600.0f;
+    old.vehicleClass = VehicleClass::Classic;
+    list.push_back(old);
+
+    // The police's: the 1955 sedan with the 292 cu in V8 (188 hp) and short axle its maker's rivals sold as a
+    // police package, and before it the prewar shape. Black with white front doors and roof.
+    CarDesign patrol = sedan;
+    patrol.model = "Crestway Patrol";
+    patrol.slug = "garland-crestway-patrol";
+    patrol.duty = Livery::Police;
+    patrol.share = 0.0f; // not in everyday traffic
+    patrol.whitewall = 0.0f;
+    patrol.beacon = {0.0f, 1.545f, 0.5f * patrol.length - 2.72f};
+    patrol.paints = {{0.03f, 0.03f, 0.032f}};
+    patrol.metallicShare = 0.0f;
+    patrol.physics.mass = 1600.0f;
+    patrol.physics.engineTorque = 345.0f;
+    patrol.physics.redlineRpm = 5000.0f;
+    patrol.physics.shiftUpRpm = 4400.0f;
+    patrol.physics.finalDrive = 3.73f;
+    patrol.sound = EngineSound::V8;
+    patrol.cylinders = 8;
+    patrol.vehicleClass = VehicleClass::Emergency;
+    list.push_back(patrol);
+
+    CarDesign oldPatrol = old;
+    oldPatrol.model = "Fleetway Patrol";
+    oldPatrol.slug = "garland-fleetway-patrol";
+    oldPatrol.duty = Livery::Police;
+    oldPatrol.share = 0.0f;
+    oldPatrol.beacon = {0.0f, 1.672f, 0.5f * oldPatrol.length - 2.75f};
+    oldPatrol.paints = {{0.03f, 0.03f, 0.032f}};
+    oldPatrol.physics.mass = 1540.0f;
+    oldPatrol.vehicleClass = VehicleClass::Emergency;
+    list.push_back(oldPatrol);
+
+    // The ambulance: the station wagon in white, as smaller towns bought them.
+    CarDesign ambulance = wagon;
+    ambulance.model = "Crestway Ambulance";
+    ambulance.slug = "garland-crestway-ambulance";
+    ambulance.duty = Livery::Ambulance;
+    ambulance.share = 0.0f;
+    ambulance.whitewall = 0.0f;
+    ambulance.beacon = {0.0f, 1.545f, 0.5f * ambulance.length - 2.40f};
+    ambulance.paints = {{0.86f, 0.86f, 0.83f}};
+    ambulance.metallicShare = 0.0f;
+    ambulance.physics.mass = 1700.0f;
+    ambulance.vehicleClass = VehicleClass::Emergency;
+    list.push_back(ambulance);
+
+    // A 1955 half-ton stepside pickup: 185.7 in on 114 in, tracks 60.5 and 61 in, the car's six.
+    CarDesign truck = base;
+    truck.make = "Garland";
+    truck.model = "Hauler";
+    truck.slug = "garland-hauler";
+    truck.style = BodyStyle::Pickup;
+    truck.madeFrom = 1955;
+    truck.madeTo = 1959;
+    truck.share = 0.42f; // farm country: more trucks than the nation bought
+    truck.bed = true;
+    truck.twoDoors = true;
+    truck.length = 4.717f; truck.width = 1.910f; truck.frontOverhang = 0.760f; truck.wheelbase = 2.896f;
+    truck.wheelRadius = 0.362f; truck.tyreWidth = 0.170f; truck.frontTrack = 1.537f; truck.rearTrack = 1.549f;
+    truck.clearance = 0.40f; truck.bumperFront = 0.48f; truck.bumperRear = 0.50f;
+    truck.beltFront = 1.19f; truck.beltRear = 1.06f; truck.noseHeight = 1.11f; truck.cowlHeight = 1.24f;
+    truck.deckHeight = 1.06f; truck.tailHeight = 1.06f; truck.roofHeight = 1.85f;
+    truck.windshieldBase = 1.28f; truck.roofFront = 1.60f; truck.roofBack = 2.48f; truck.backlightBase = 2.62f;
+    truck.tumblehome = 0.71f; truck.noseRake = 0.03f; truck.tailRake = 0.0f;
+    truck.driverHips = {0.38f, 0.92f, 0.179f};
+    truck.tailpipe = {-0.60f, 0.35f, -2.06f};
+    truck.paints = {{0.16f, 0.27f, 0.19f}, {0.10f, 0.16f, 0.28f}, {0.50f, 0.06f, 0.05f}, {0.03f, 0.03f, 0.032f},
+                    {0.36f, 0.48f, 0.56f}, {0.80f, 0.76f, 0.62f}, {0.26f, 0.45f, 0.43f}, {0.40f, 0.41f, 0.40f}};
+    truck.metallicShare = 0.0f;
+    truck.physics.mass = 1540.0f;
+    truck.physics.engineTorque = 240.0f;
+    truck.physics.shiftUpRpm = 3300.0f;
+    truck.physics.finalDrive = 3.90f;
+    truck.physics.dragCoefficient = 0.55f;
+    truck.physics.frontalArea = 2.9f;
+    truck.physics.centerOfMassHeight = 0.64f;
+    truck.physics.centerOfMassForward = 0.28f;
+    truck.physics.frontSpringHz = 1.35f; // leaves at both ends
+    truck.physics.rearSpringHz = 1.65f;
+    truck.vehicleClass = VehicleClass::Classic;
+    list.push_back(truck);
+
+    // Old Shy Town's squad car (timetravel/TimeCarEgg.h): a 1926 five-passenger sedan as the police bought them,
+    // 179 in on a 120 in wheelbase, 6 ft 3 in tall on 31 x 5.25 balloons, a straight eight of about 85 hp, three
+    // speeds. Black, POLICE in gold leaf on the doors, a bell siren on the fender and no roof beacon yet.
+    CarDesign squad = old;
+    squad.make = "Halden";
+    squad.model = "Eight Police";
+    squad.slug = "halden-eight-police";
+    squad.duty = Livery::Police;
+    squad.madeFrom = 1924;
+    squad.madeTo = 1931;
+    squad.share = 0.0f;
+    squad.length = 4.55f; squad.width = 1.76f; squad.frontOverhang = 0.62f; squad.wheelbase = 3.05f;
+    squad.wheelRadius = 0.395f; squad.tyreWidth = 0.135f; squad.rimRadius = 0.27f; squad.frontTrack = 1.42f; squad.rearTrack = 1.42f;
+    squad.clearance = 0.30f; squad.bumperFront = 0.56f; squad.bumperRear = 0.56f;
+    squad.beltFront = 1.30f; squad.beltRear = 1.30f; squad.noseHeight = 1.20f; squad.cowlHeight = 1.32f;
+    squad.deckHeight = 1.33f; squad.tailHeight = 1.25f; squad.roofHeight = 1.84f;
+    squad.windshieldBase = 1.80f; squad.roofFront = 1.84f; squad.roofBack = 4.05f; squad.backlightBase = 4.10f;
+    squad.tumblehome = 0.92f; squad.planRoundness = 8.0f; squad.noseRake = 0.0f; squad.tailRake = 0.02f;
+    squad.driverHips = {0.33f, 0.98f, 2.275f - 2.50f};
+    squad.rearHips = {0.33f, 0.98f, 2.275f - 3.45f};
+    squad.tailpipe = {-0.42f, 0.40f, -2.20f};
+    squad.beacon = glm::vec3(0.0f);
+    squad.paints = {{0.03f, 0.03f, 0.032f}};
+    squad.metallicShare = 0.0f;
+    squad.physics.mass = 1720.0f;
+    squad.physics.engineTorque = 240.0f;
+    squad.physics.redlineRpm = 3400.0f;
+    squad.physics.shiftUpRpm = 2900.0f;
+    squad.physics.shiftTime = 0.6f;
+    squad.physics.gearRatios = {3.0f, 1.7f, 1.0f};
+    squad.physics.reverseRatio = -3.6f;
+    squad.physics.finalDrive = 4.4f;
+    squad.physics.dragCoefficient = 0.78f;
+    squad.physics.frontalArea = 2.7f;
+    squad.physics.centerOfMassHeight = 0.72f;
+    squad.physics.brakeTorque = 1100.0f; // drums on all four wheels, new that year
+    squad.cylinders = 8;
+    squad.vehicleClass = VehicleClass::Emergency;
+    list.push_back(squad);
+}
+
 std::vector<CarDesign> makeCatalogue()
 {
     using redline::physics::DriveLayout;
@@ -66,8 +399,8 @@ std::vector<CarDesign> makeCatalogue()
 
     { // A family sedan: the most common car in Shy Town.
         CarDesign d;
-        d.make = "Toyoyo";
-        d.model = "Calmly";
+        d.make = "Hoshida";
+        d.model = "Serene";
         d.style = BodyStyle::Sedan;
         d.paints = everydayPaints();
         d.physics.mass = 1560.0f;
@@ -79,12 +412,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.centerOfMassForward = 0.25f;
         d.sound = EngineSound::Inline4;
         d.cylinders = 4;
+        d.slug = "toyoyo-calmly"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sedan;
         list.push_back(d);
     }
     { // A small hatchback.
         CarDesign d;
-        d.make = "Hondon't";
-        d.model = "Civic Duty";
+        d.make = "Sorano";
+        d.model = "Pace";
         d.style = BodyStyle::Hatchback;
         d.length = 4.40f; d.width = 1.80f; d.frontOverhang = 0.90f; d.wheelbase = 2.70f;
         d.wheelRadius = 0.32f; d.rimRadius = 0.22f; d.tyreWidth = 0.215f; d.frontTrack = 1.55f; d.rearTrack = 1.56f;
@@ -106,12 +441,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.centerOfMassForward = 0.22f;
         d.physics.frontalArea = 2.1f;
         d.sound = EngineSound::Inline4;
+        d.slug = "hondont-civic-duty"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Compact;
         list.push_back(d);
     }
     { // A big American muscle sedan with a V8.
         CarDesign d;
-        d.make = "Dodgy";
-        d.model = "Chargeback";
+        d.make = "Halden";
+        d.model = "Brawler";
         d.style = BodyStyle::Muscle;
         d.length = 5.10f; d.width = 1.90f; d.frontOverhang = 0.98f; d.wheelbase = 3.05f;
         d.wheelRadius = 0.35f; d.rimRadius = 0.255f; d.tyreWidth = 0.245f; d.frontTrack = 1.62f; d.rearTrack = 1.63f;
@@ -138,12 +475,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.brakeTorque = 2800.0f;
         d.sound = EngineSound::V8;
         d.cylinders = 8;
+        d.slug = "dodgy-chargeback"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Muscle;
         list.push_back(d);
     }
     { // A full-size SUV (the city's police use it too, one day).
         CarDesign d;
-        d.make = "Fraud";
-        d.model = "Exploiter";
+        d.make = "Garland";
+        d.model = "Trailmaster";
         d.style = BodyStyle::SUV;
         d.length = 5.05f; d.width = 2.00f; d.frontOverhang = 0.92f; d.wheelbase = 3.02f;
         d.wheelRadius = 0.38f; d.rimRadius = 0.25f; d.tyreWidth = 0.255f; d.frontTrack = 1.70f; d.rearTrack = 1.70f;
@@ -172,12 +511,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.brakeTorque = 2900.0f;
         d.sound = EngineSound::V6;
         d.cylinders = 6;
+        d.slug = "fraud-exploiter"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::OffRoad;
         list.push_back(d);
     }
     { // A full-size pickup truck.
         CarDesign d;
-        d.make = "Fraud";
-        d.model = "F-1500";
+        d.make = "Garland";
+        d.model = "G-1500";
         d.style = BodyStyle::Pickup;
         d.length = 5.90f; d.width = 2.03f; d.frontOverhang = 0.95f; d.wheelbase = 3.68f;
         d.wheelRadius = 0.40f; d.rimRadius = 0.255f; d.tyreWidth = 0.265f; d.frontTrack = 1.74f; d.rearTrack = 1.74f;
@@ -212,12 +553,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.brakeTorque = 3000.0f;
         d.sound = EngineSound::V8;
         d.cylinders = 8;
+        d.slug = "fraud-f-1500"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Pickup;
         list.push_back(d);
     }
     { // A rear-engined sports coupe.
         CarDesign d;
-        d.make = "Porch";
-        d.model = "912 Carrion";
+        d.make = "Albrecht";
+        d.model = "920 Kestrel";
         d.style = BodyStyle::Coupe;
         d.length = 4.52f; d.width = 1.86f; d.frontOverhang = 0.95f; d.wheelbase = 2.45f;
         d.wheelRadius = 0.34f; d.rimRadius = 0.255f; d.tyreWidth = 0.265f; d.frontTrack = 1.58f; d.rearTrack = 1.56f;
@@ -255,12 +598,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.brakeTorque = 3200.0f;
         d.sound = EngineSound::Flat6;
         d.cylinders = 6;
+        d.slug = "porch-912-carrion"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sports;
         list.push_back(d);
     }
     { // A German-style luxury sedan.
         CarDesign d;
-        d.make = "BMV";
-        d.model = "5-Serious";
+        d.make = "Rhenwald";
+        d.model = "R5";
         d.style = BodyStyle::Sedan;
         d.length = 4.96f; d.width = 1.87f; d.frontOverhang = 0.86f; d.wheelbase = 2.98f;
         d.wheelRadius = 0.34f; d.rimRadius = 0.24f; d.tyreWidth = 0.245f; d.frontTrack = 1.60f; d.rearTrack = 1.62f;
@@ -285,12 +630,15 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.dragCoefficient = 0.27f;
         d.sound = EngineSound::Inline6;
         d.cylinders = 6;
+        d.slug = "bmv-5-serious"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sedan;
         list.push_back(d);
     }
     { // An electric sedan: no grille, one gear, instant torque.
         CarDesign d;
-        d.make = "Tezla";
-        d.model = "Model Ex";
+        d.make = "Voltaic";
+        // vvslov's handed-over saloon (NewSetCars.h). Not "Arc": the Collection's 2024 Voltaic is the Arc 2024.
+        d.model = "Lumen";
         d.style = BodyStyle::Sedan;
         d.length = 4.72f; d.width = 1.85f; d.frontOverhang = 0.86f; d.wheelbase = 2.88f;
         d.wheelRadius = 0.34f; d.rimRadius = 0.24f; d.tyreWidth = 0.235f; d.frontTrack = 1.58f; d.rearTrack = 1.58f;
@@ -320,13 +668,15 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.dragCoefficient = 0.23f;
         d.sound = EngineSound::Electric;
         d.cylinders = 0;
+        d.slug = "tezla-model-ex"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Sedan;
         list.push_back(d);
     }
 
     // ---- The emergency services (after the everyday cars: traffic never picks these) ----
     { // Shy Town P.D.'s patrol car: the muscle sedan with a police package.
         CarDesign d = list[2];
-        d.model = "Chargeback Pursuit";
+        d.model = "Brawler Pursuit";
         d.livery = Livery::Police;
         d.paints = {{1.0f, 1.0f, 1.0f}};
         d.metallicShare = 0.0f;
@@ -337,12 +687,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 2050.0f;
         d.physics.frontGrip = 1.05f;
         d.physics.rearGrip = 1.02f;
+        d.slug = "dodgy-chargeback-pursuit"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Emergency;
         list.push_back(d);
     }
     { // The ambulance: a box-bodied van (the box is the van's tall greenhouse, painted over behind the cab).
         CarDesign d;
-        d.make = "Fraud";
-        d.model = "Econo-Lie Ambulance";
+        d.make = "Garland";
+        d.model = "Haulmate Ambulance";
         d.style = BodyStyle::SUV;
         d.livery = Livery::Ambulance;
         d.length = 6.70f; d.width = 2.24f; d.frontOverhang = 0.98f; d.wheelbase = 4.05f;
@@ -377,12 +729,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.handbrakeTorque = 8000.0f;
         d.sound = EngineSound::V8;
         d.cylinders = 8;
+        d.slug = "fraud-econo-lie-ambulance"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Emergency;
         list.push_back(d);
     }
     { // The fire engine: a cab-forward pumper with an equipment body and a ladder on top.
         CarDesign d;
-        d.make = "Pierced";
-        d.model = "Arrogant XT Pumper";
+        d.make = "Halberd";
+        d.model = "Vanguard XT Pumper";
         d.style = BodyStyle::Pickup;
         d.livery = Livery::FireEngine;
         d.length = 9.60f; d.width = 2.50f; d.frontOverhang = 1.30f; d.wheelbase = 5.00f;
@@ -424,15 +778,17 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.handbrakeTorque = 18000.0f;
         d.sound = EngineSound::V8;
         d.cylinders = 6;
+        d.slug = "pierced-arrogant-xt-pumper"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Emergency;
         list.push_back(d);
     }
 
     // ---- The city's trucks (city/): never in everyday traffic either ----
     const CarDesign pumper = list.back();
-    { // Streets & Sanitization's garbage truck: a cab-forward rear-loading packer.
+    { // Streets & Sanitation's garbage truck: a cab-forward rear-loading packer.
         CarDesign d = pumper;
-        d.make = "Autoscar";
-        d.model = "Xpeditious Packer";
+        d.make = "Hollis";
+        d.model = "Rear Packer";
         d.livery = Livery::Garbage;
         d.length = 10.20f; d.width = 2.50f; d.frontOverhang = 1.20f; d.wheelbase = 5.30f;
         d.frontTrack = 2.04f; d.rearTrack = 1.86f;
@@ -447,12 +803,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 8.0f;
         d.physics.brakeTorque = 19000.0f;
         d.physics.handbrakeTorque = 21000.0f;
+        d.slug = "autoscar-xpeditious-packer"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // A street sweeper: short, tall, slow, brooms out front and a hopper behind the cab.
         CarDesign d = pumper;
-        d.make = "Elgone";
-        d.model = "Pelicant Sweeper";
+        d.make = "Kessel";
+        d.model = "S3 Sweeper";
         d.livery = Livery::Sweeper;
         d.length = 6.30f; d.width = 2.44f; d.frontOverhang = 1.05f; d.wheelbase = 3.45f;
         d.wheelRadius = 0.46f; d.rimRadius = 0.27f; d.tyreWidth = 0.28f; d.frontTrack = 1.96f; d.rearTrack = 1.84f;
@@ -474,12 +832,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.handbrakeTorque = 12000.0f;
         d.sound = EngineSound::V6;
         d.cylinders = 6;
+        d.slug = "elgone-pelicant-sweeper"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
-    { // Untied Road Towing's rollback: a medium-duty conventional cab and a flatbed.
+    { // Calder Road Towing's rollback: a medium-duty conventional cab and a flatbed.
         CarDesign d;
-        d.make = "Fraud";
-        d.model = "F-650 Rollback";
+        d.make = "Garland";
+        d.model = "G-650 Rollback";
         d.style = BodyStyle::Pickup;
         d.livery = Livery::TowTruck;
         d.length = 8.70f; d.width = 2.44f; d.frontOverhang = 1.05f; d.wheelbase = 4.80f;
@@ -520,6 +880,8 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.handbrakeTorque = 16000.0f;
         d.sound = EngineSound::V8;
         d.cylinders = 8;
+        d.slug = "fraud-f-650-rollback"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     const CarDesign rollback = list.back();
@@ -527,36 +889,42 @@ std::vector<CarDesign> makeCatalogue()
       // body and an insulated asphalt hot box on it (the crew shovels hot patch out of its
       // back door), an arrow board folded up behind the cab.
         CarDesign d = rollback;
-        d.make = "Internationale";
-        d.model = "WorkStir Patcher";
+        d.make = "Northline";
+        d.model = "WP Patcher";
         d.livery = Livery::RoadCrew;
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
+        d.slug = "internationale-workstir-patcher"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
-    { // ComEdy Electric's line truck: the same medium-duty cab with a utility body (tool
+    { // Lakeshore Electric's line truck: the same medium-duty cab with a utility body (tool
       // compartments down both sides) and an articulating aerial device on a turret at the
       // back: two booms folded forward over the cab and a fibreglass bucket (the boom and
       // bucket are drawn by the game, city/CityView.cpp, so they can rise).
         CarDesign d = rollback;
-        d.make = "Fraud";
-        d.model = "F-750 Halt-Tek Bucket";
+        d.make = "Garland";
+        d.model = "G-750 Bucket Truck";
         d.livery = Livery::Utility;
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
+        d.slug = "fraud-f-750-halt-tek-bucket"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
-    { // Animal Scare & Control: a box van, kennel compartments down both sides of the box.
+    { // Animal Care & Control: a box van, kennel compartments down both sides of the box.
         CarDesign d;
         for (const CarDesign& e : list)
             if (e.livery == Livery::Ambulance)
                 d = e;
-        d.model = "Econo-Lie Kennel Van";
+        d.model = "Haulmate Kennel Van";
         d.livery = Livery::AnimalControl;
         d.length = 6.40f;
         d.roofHeight = 2.62f;
         d.roofBack = 6.25f; d.backlightBase = 6.36f;
         d.physics.mass = 4200.0f;
+        d.slug = "fraud-econo-lie-kennel-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     // The building contractors' trucks (city/ConstructionCrews.cpp): the same medium-duty chassis
@@ -564,29 +932,35 @@ std::vector<CarDesign> makeCatalogue()
     // drum, the crane) is drawn by the game, city/CityView.cpp.
     { // A dump truck for hauling debris out and fill in: a tandem-axle look, a steel dump body.
         CarDesign d = rollback;
-        d.make = "Mack-n-Cheese";
-        d.model = "Granite Dump";
+        d.make = "Ironhead";
+        d.model = "Quarry Dump";
         d.livery = Livery::DumpTruck;
         d.chromeTrim = true;
         d.physics.mass = 9600.0f;
+        d.slug = "mack-n-cheese-granite-dump"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Work;
         list.push_back(d);
     }
     { // A ready-mix concrete truck: the drum turning all the way from the plant.
         CarDesign d = rollback;
-        d.make = "McNeilus-Bueller";
-        d.model = "Bridgemaster Mixer";
+        d.make = "Stonebridge";
+        d.model = "Mixer 10";
         d.livery = Livery::Mixer;
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
+        d.slug = "mcneilus-bueller-bridgemaster-mixer"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Work;
         list.push_back(d);
     }
     { // A boom truck: a telescopic crane on a turret behind the cab, a flatbed for the load.
         CarDesign d = rollback;
-        d.make = "Mani-Tex-Mex";
-        d.model = "40124 Boom Truck";
+        d.make = "Liftway";
+        d.model = "40 Boom Truck";
         d.livery = Livery::BoomTruck;
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
+        d.slug = "mani-tex-mex-40124-boom-truck"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Work;
         list.push_back(d);
     }
     { // The Crook County Medical Examiner's removal van: the kennel van's box van (the same chassis
@@ -595,41 +969,47 @@ std::vector<CarDesign> makeCatalogue()
         for (const CarDesign& e : list)
             if (e.livery == Livery::AnimalControl)
                 d = e;
-        d.make = "Chevrolay";
-        d.model = "Excess 3500 Removal Van";
+        d.make = "Garrity";
+        d.model = "3500 Removal Van";
         d.livery = Livery::Coroner;
+        d.slug = "chevrolay-excess-3500-removal-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
-    { // The U.S. Postal Disservice's delivery truck: a tall, short box van, the carrier's seat on
+    { // The U.S. Mail's delivery truck: a tall, short box van, the carrier's seat on
       // the right (the kennel van's chassis, cut down).
         CarDesign d;
         for (const CarDesign& e : list)
             if (e.livery == Livery::AnimalControl)
                 d = e;
-        d.make = "Oshgosh";
-        d.model = "Next-Gen Delay Vehicle";
+        d.make = "Postline";
+        d.model = "NGV Mail Truck";
         d.livery = Livery::Mail;
         d.length = 5.60f; d.wheelbase = 3.55f;
         d.roofHeight = 2.55f;
         d.roofBack = 5.45f; d.backlightBase = 5.56f;
+        d.slug = "oshgosh-next-gen-delay-vehicle"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     { // A conventional (Type C) school bus: the medium-duty cab's hood and windshield with the
       // bus body over and behind it (the body's a kit, below). The line truck's chassis and handling.
         CarDesign d = rollback;
-        d.make = "Blue Bored";
-        d.model = "Vision School Bus";
+        d.make = "Prairie Coach";
+        d.model = "Scholar School Bus";
         d.livery = Livery::SchoolBus;
         d.chromeTrim = false;
         d.physics.mass = 9600.0f;
+        d.slug = "blue-bored-vision-school-bus"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Transit;
         list.push_back(d);
     }
     // ---- The Kaskaw National Guard (six stars only; after everything else so no model id moves) ----
     { // A troop truck: the medium-duty chassis, olive drab, a canvas-covered cargo body over
       // benches (the kit, below), big off-road tyres and a lot of torque.
         CarDesign d = rollback;
-        d.make = "Am-General-ly";
-        d.model = "Hum-Drum Troop Carrier";
+        d.make = "Ardent Defense";
+        d.model = "Troop Carrier";
         d.livery = Livery::Army;
         d.chromeTrim = false;
         d.blackCladding = true;
@@ -642,13 +1022,15 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.engineTorque = 1900.0f;
         d.physics.drive = DriveLayout::AllWheel;
         d.sound = EngineSound::V8;
+        d.slug = "am-general-ly-hum-drum-troop-carrier"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Military;
         list.push_back(d);
     }
     { // An armoured car: a short, tall, slab-sided box on a heavy 4x4 chassis, slit windows,
       // a turret with a heavy machine gun on the roof (the kit).
         CarDesign d = rollback;
-        d.make = "Lenco-Motive";
-        d.model = "BareCat Armoured Car";
+        d.make = "Bastion";
+        d.model = "Rampart Armoured Car";
         d.style = BodyStyle::SUV;
         d.livery = Livery::ArmyApc;
         d.twoDoors = false;
@@ -671,6 +1053,8 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.centerOfMassHeight = 0.85f;
         d.physics.frontalArea = 6.2f;
         d.physics.dragCoefficient = 0.8f;
+        d.slug = "lenco-motive-barecat-armoured-car"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Military;
         list.push_back(d);
     }
 
@@ -682,8 +1066,8 @@ std::vector<CarDesign> makeCatalogue()
     // point of a loaded rig near 0.35-0.45 g, a third of a car's: it rolls from its own weight.
     { // A long-nose sleeper tractor: 6x4 (steer axle + a driven tandem), a big-bore diesel.
         CarDesign d = rollback;
-        d.make = "Freightlurker";
-        d.model = "Roadhog 590";
+        d.make = "Overland";
+        d.model = "590 Hauler";
         d.livery = Livery::SemiTractor;
         d.length = 8.10f; d.width = 2.50f; d.frontOverhang = 0.95f; d.wheelbase = 5.70f;
         d.wheelRadius = 0.52f; d.rimRadius = 0.29f; d.tyreWidth = 0.29f; d.frontTrack = 2.06f; d.rearTrack = 1.83f;
@@ -738,6 +1122,8 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.handbrakeTorque = 26000.0f;  // the spring brakes
         d.sound = EngineSound::Diesel;         // a real big-rig six (sounds/engines/diesel)
         d.cylinders = 6;
+        d.slug = "freightlurker-roadhog-590"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::SemiTractor;
         list.push_back(d);
     }
     // The trailers: a box of panels, rails and running gear (buildTrailerModel), not a lofted body.
@@ -787,21 +1173,27 @@ std::vector<CarDesign> makeCatalogue()
         return d;
     };
     { // A 53 ft dry van, loaded with general freight (pallets to the roof: the centre of mass sits high).
-        CarDesign d = trailer("Great Drain", "Everlast 53 Dry Van", Livery::DryVan, 16.15f, 0.91f, 3.10f, 6800.0f, 16000.0f, 2.05f);
+        CarDesign d = trailer("Tollgate", "Longbox 53", Livery::DryVan, 16.15f, 0.91f, 3.10f, 6800.0f, 16000.0f, 2.05f);
         d.paints = {{0.95f, 0.95f, 0.94f}, {0.95f, 0.95f, 0.94f}, {0.80f, 0.81f, 0.82f}, {0.62f, 0.05f, 0.04f}, {0.06f, 0.14f, 0.40f}};
         d.physics.centerOfMassForward = 0.55f - d.physics.axleCenter; // the load a little ahead of the middle
+        d.slug = "great-drain-everlast-53-dry-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Trailer;
         list.push_back(d);
     }
     { // A 9,000 gallon gasoline tanker, part full (a delivery's worth gone): the load sloshes.
-        CarDesign d = trailer("Heil Mary", "Petrolia 9200 Tanker", Livery::Tanker, 12.80f, 0.91f, 1.55f, 4800.0f, 15200.0f, 1.82f);
+        CarDesign d = trailer("Tollgate", "Vessel 9000", Livery::Tanker, 12.80f, 0.91f, 1.55f, 4800.0f, 15200.0f, 1.82f);
         d.tankFill = 0.6f;
         d.physics.centerOfMassForward = 0.2f - d.physics.axleCenter;
+        d.slug = "heil-mary-petrolia-9200-tanker"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Trailer;
         list.push_back(d);
     }
     { // A 48 ft flatbed: lumber bundles stacked two high, strapped down.
-        CarDesign d = trailer("Fontainebleh", "Revoltin' 48 Flatbed", Livery::Flatbed, 14.63f, 0.91f, 1.70f, 4700.0f, 18000.0f, 2.00f);
+        CarDesign d = trailer("Tollgate", "Plank 48", Livery::Flatbed, 14.63f, 0.91f, 1.70f, 4700.0f, 18000.0f, 2.00f);
         d.paints = {{0.10f, 0.10f, 0.11f}};
         d.physics.centerOfMassForward = 0.3f - d.physics.axleCenter;
+        d.slug = "fontainebleh-revoltin-48-flatbed"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Trailer;
         list.push_back(d);
     }
     // A trailer's springs carry only the tandem's share of its weight (the kingpin takes the rest):
@@ -814,14 +1206,16 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * share * 0.25f;
     }
     // ---- Winter (S4): Snow Command (after everything else so no model id moves) ----
-    { // A Streets & Sanitization plow: the medium-duty cab (its handling is known good loaded),
+    { // A Streets & Sanitation plow: the medium-duty cab (its handling is known good loaded),
       // an orange V-box spreader full of rock salt, a reversible blade on a push frame.
         CarDesign d = rollback;
-        d.make = "Internationale";
-        d.model = "SnowStir 7400 Plow";
+        d.make = "Northline";
+        d.model = "7400 Plow";
         d.livery = Livery::SnowPlow;
         d.chromeTrim = false;
         d.physics.mass = 9600.0f; // a full salt box and the blade (the handling file has the same figure)
+        d.slug = "internationale-snowstir-7400-plow"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     // ---- The roster (vehicle V5), after everything else so no model id moves ----
@@ -830,8 +1224,8 @@ std::vector<CarDesign> makeCatalogue()
       // Measurements from the class (about 4.95 x 2.03 x 1.16 m, 2.78 m wheelbase, ~1,770 kg, a
       // mid-mounted naturally aspirated V12 with three motors, eight-speed twin-clutch, all-drive).
         CarDesign d;
-        d.make = "Lambo-Not";
-        d.model = "Revulto";
+        d.make = "Varenna";
+        d.model = "Fulmine";
         d.style = BodyStyle::Coupe;
         d.length = 4.95f; d.width = 2.03f; d.frontOverhang = 1.05f; d.wheelbase = 2.78f;
         d.wheelRadius = 0.355f; d.rimRadius = 0.27f; d.tyreWidth = 0.31f; d.frontTrack = 1.72f; d.rearTrack = 1.70f;
@@ -871,8 +1265,10 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.antiRollStiffness = 42000.0f;
         d.physics.brakeTorque = 4600.0f;      // carbon-ceramic discs
         d.physics.maxSteerDegrees = 30.0f;
-        d.sound = EngineSound::V8;            // (a real V12 recording is on the sound list)
+        d.sound = EngineSound::V8;            // (becomes the real V12 recording at the end of makeCatalogue)
         d.cylinders = 12;
+        d.slug = "lambo-not-revulto"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::Supercar;
         list.push_back(d);
     }
     // ---- Street vendors (after everything else so no model id moves) ----
@@ -885,26 +1281,146 @@ std::vector<CarDesign> makeCatalogue()
         d.make = "Mister Melty";
         d.model = "Soft-Serve Step Van";
         d.livery = Livery::IceCream;
+        d.slug = "mister-melty-soft-serve-step-van"; // its id for good (asset folder, saves), whatever it is called
+        d.vehicleClass = VehicleClass::CityService;
         list.push_back(d);
     }
     // ---- TV news live trucks (city/NewsCrews.cpp), one per station ----
     { // The medical examiner's box van (the kennel van's chassis and handling) built up as an
       // ENG live truck: equipment racks and a generator in the box, the mast inside behind the
-      // cab, a roof rack. FAUX 32's is a satellite truck instead: the dish on the roof.
+      // cab, a roof rack. KTV 32's is a satellite truck instead: the dish on the roof.
         CarDesign base;
         for (const CarDesign& e : list)
             if (e.livery == Livery::Coroner)
                 base = e;
-        const char* models[4] = {"Excess 3500 Live Truck (WGN-ope 9)", "Excess 3500 Live Truck (Eyewitless 7)",
-                                 "Excess 3500 Live Truck (NBSee 5)", "Excess 3500 SNG Truck (FAUX 32)"};
+        const char* models[4] = {"3500 Live Truck (Channel 9)", "3500 Live Truck (Action 7)",
+                                 "3500 Live Truck (News 5)", "3500 SNG Truck (KTV 32)"};
+        const char* slugs[4] = {"chevrolay-excess-3500-live-truck-wgn-ope-9", "chevrolay-excess-3500-live-truck-eyewitless-7",
+                                "chevrolay-excess-3500-live-truck-nbsee-5", "chevrolay-excess-3500-sng-truck-faux-32"}; // ids for good
         for (int i = 0; i < 4; ++i) {
             CarDesign d = base;
             d.model = models[i];
             d.livery = Livery::NewsVan;
             d.liveryVariant = i;
+            d.slug = slugs[i];
+            d.vehicleClass = VehicleClass::CityService;
             list.push_back(d);
         }
     }
+    // ---- The roster, part 2 (vehicle V5): appended so no model id moves ----
+    { // The F-1500 built for the dunes: a factory off-road pickup. Long-travel suspension lifts it
+      // ~15 cm, 35-inch mud-terrain tyres on a track 12 cm wider each side, black fender flares
+      // over them, a steel winch bumper, rock sliders, an LED bar over the windscreen and a sport
+      // bar in the bed. Measurements from the class (about 5.9 x 2.2 x 2.0 m, ~2,600 kg, a
+      // twin-turbo V6 at ~610 Nm, ten-speed, four-wheel drive).
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.slug == "fraud-f-1500")
+                d = e;
+        d.model = d.model + " Ridgeback";
+        d.slug = "fraud-f-1500-ridgeback"; // its id for good (asset folder, saves), whatever it is called
+        const float lift = 0.15f;
+        d.width = 2.20f;
+        d.wheelRadius = 0.445f; d.rimRadius = 0.215f; d.tyreWidth = 0.315f; d.frontTrack = 1.86f; d.rearTrack = 1.86f;
+        d.clearance += lift; d.bumperFront += lift; d.bumperRear += lift;
+        d.beltFront += lift; d.beltRear += lift; d.noseHeight += lift; d.cowlHeight += lift;
+        d.deckHeight += lift; d.tailHeight += lift; d.roofHeight += lift;
+        d.mudTyres = true;
+        d.chromeTrim = false; // black-out trim
+        d.spokes = 6;
+        d.rimColor = {0.06f, 0.06f, 0.065f};
+        d.rimRoughness = 0.45f;
+        d.paints = {{0.08f, 0.09f, 0.10f}, {0.86f, 0.86f, 0.84f}, {0.55f, 0.36f, 0.08f}, {0.20f, 0.30f, 0.44f},
+                    {0.42f, 0.44f, 0.40f}, {0.56f, 0.07f, 0.05f}};
+        d.metallicShare = 0.35f;
+        d.physics.mass = 2620.0f;
+        d.physics.drive = DriveLayout::AllWheel;
+        d.physics.engineTorque = 700.0f;      // the twin-turbo V6's 610 Nm, through a low first gear
+        d.physics.redlineRpm = 6000.0f;
+        d.physics.shiftUpRpm = 5400.0f;
+        d.physics.finalDrive = 4.1f;
+        d.physics.centerOfMassHeight = 0.86f; // up on the lift: it rolls over sooner than the stock truck
+        d.physics.frontalArea = 3.6f;
+        d.physics.dragCoefficient = 0.50f;
+        d.physics.suspensionTravel = 0.42f;   // long-travel: droops a wheel into every hole
+        d.physics.frontSpringHz = 1.05f;
+        d.physics.rearSpringHz = 1.2f;
+        d.physics.antiRollStiffness = 16000.0f;
+        d.physics.frontGrip = 0.92f;          // big blocks squirm on tarmac
+        d.physics.rearGrip = 0.9f;
+        d.physics.brakeTorque = 3400.0f;
+        d.sound = EngineSound::V6;
+        d.cylinders = 6;
+        d.vehicleClass = VehicleClass::Pickup;
+        list.push_back(d);
+    }
+    if (g_timeCar) {
+        addPeriodCars(list);
+        // AEON: a mid-engined electric hypercar of the sort General Motors' UK studio showed in 2025
+        // (4.67 x 2.18 x 1.03 m, 22 and 23 inch wheels), with a time machine and a reactor behind the
+        // seats. The sizes are its model's (assets/cars/aeon/aeon.json); the lines here only shape its
+        // collision hull and crash structure.
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.scissorDoors)
+                d = e; // the supercar's brakes, springs and grip
+        d.make = "Aeon";
+        d.model = "One";
+        d.slug = "aeon";
+        d.length = 4.644f; d.width = 2.156f; d.frontOverhang = 0.837f; d.wheelbase = 2.76f;
+        // Staggered wheels as on its model (700 x 265 mm front, 756 x 315 mm rear), tucked 42.5 mm a side
+        // under the fender lips, and the body 30 mm up on them (tools/cars/aeon/lower.py RIDE_LIFT):
+        // the concept's tracks and 66 mm left the tyres standing proud and hitting the arches on a bump.
+        d.wheelRadius = 0.35f; d.rimRadius = 0.279f; d.tyreWidth = 0.265f; d.frontTrack = 1.765f; d.rearTrack = 1.745f;
+        d.rearWheelRadius = 0.378f; d.rearTyreWidth = 0.315f;
+        d.clearance = 0.096f; d.bumperFront = 0.13f; d.bumperRear = 0.23f;
+        d.beltFront = 0.73f; d.beltRear = 0.79f; d.noseHeight = 0.45f; d.cowlHeight = 0.73f;
+        d.deckHeight = 0.91f; d.tailHeight = 0.83f; d.roofHeight = 1.065f;
+        d.windshieldBase = 1.15f; d.roofFront = 2.05f; d.roofBack = 2.75f; d.backlightBase = 3.85f;
+        d.paints = {{0.86f, 0.87f, 0.88f}};
+        d.metallicShare = 0.0f;
+        d.driverHips = {0.365f, 0.292f, 0.07f};
+        d.physics.mass = 1650.0f;             // the reactor weighs what a battery pack would
+        d.physics.engineTorque = 950.0f;      // two motors, one on each axle
+        d.physics.idleRpm = 0.0f;
+        d.physics.redlineRpm = 16500.0f;
+        d.physics.shiftUpRpm = 16000.0f;
+        d.physics.shiftDownRpm = 100.0f;
+        d.physics.shiftTime = 0.02f;
+        d.physics.gearRatios = {2.0f};
+        d.physics.finalDrive = 3.2f;          // one gear: 220 mph at the motors' limit
+        d.physics.centerOfMassHeight = 0.36f;
+        d.physics.centerOfMassForward = -0.12f;
+        d.physics.dragCoefficient = 0.28f;
+        d.physics.frontalArea = 1.85f;
+        // Short, stiff travel: 35 mm of bump, what its wheel tubs clear at full lock (check_wheels.py aeon).
+        d.physics.suspensionTravel = 0.067f;
+        d.physics.frontSpringHz = 2.8f;
+        d.physics.rearSpringHz = 2.9f;
+        d.physics.maxSteerDegrees = 30.0f;
+        d.sound = EngineSound::Electric;
+        d.cylinders = 0;
+        d.vehicleClass = VehicleClass::Special;
+        list.push_back(d);
+    }
+    // vvslov's new set, handed over whole (NewSetCars.h): where a car's packs are in, its body, sizes and
+    // seats are the handed-over car's.
+    for (CarDesign& d : list)
+        applyNewSetCar(d);
+    addOneOffCars(list); // The Collection (OneOffCars.h): last, so every other model keeps its number
+    addSupercars(list);  // vvslov's supercars (NewSetCars.h): after The Collection, so its numbers hold too
+    // Ten- and twelve-cylinder cars (and the W16 and flat-twelves, nearest a V12) play their own real V10
+    // and V12 recordings rather than a V8's.
+    for (CarDesign& d : list) {
+        if (d.sound != EngineSound::V8 && d.sound != EngineSound::Flat6)
+            continue;
+        if (d.cylinders == 10)
+            d.sound = EngineSound::V10;
+        else if (d.cylinders >= 12)
+            d.sound = EngineSound::V12;
+    }
+    addSmallVehicles(list); // vvslov's trike, quads and side-by-side (NewSetCars.h): numbers 165-169
+    addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): after the supercars
     return list;
 }
 
@@ -1561,7 +2077,7 @@ void fixWinding(MeshData& m, size_t firstIndex)
 // split by circumferential grooves, cut across by lateral grooves and fine sipes. Each pattern
 // is built here as solid blocks (top, walls) over a groove floor, with the pitch lengths varied
 // the way tyre makers sequence them (so the tread doesn't hum at one note).
-enum class TreadPattern { Street, Performance, AllTerrain, Rib };
+enum class TreadPattern { Street, Performance, AllTerrain, Rib, MudTerrain };
 
 namespace {
 struct TreadRib {
@@ -1601,6 +2117,8 @@ void emitQuad(redline::MeshBuilder& mb, const glm::vec3& a, const glm::vec3& b, 
 
 TreadPattern treadFor(const CarDesign& d)
 {
+    if (d.steelWheels)
+        return TreadPattern::Rib; // straight ribs: every car tyre of the 1940s and 50s
     if (d.livery == Livery::SemiTractor || d.livery == Livery::SchoolBus || d.livery == Livery::Garbage ||
         d.livery == Livery::FireEngine || d.livery == Livery::Mixer || d.livery == Livery::DumpTruck ||
         d.livery == Livery::TowTruck || d.livery == Livery::Sweeper || d.livery == Livery::RoadCrew ||
@@ -1608,6 +2126,8 @@ TreadPattern treadFor(const CarDesign& d)
         return TreadPattern::Rib;
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
                                 d.livery == Livery::Mail;
+    if (d.mudTyres)
+        return TreadPattern::MudTerrain;
     if (d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe)
         return TreadPattern::Performance;
     if ((d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck)
@@ -1644,6 +2164,13 @@ void addTread(redline::MeshBuilder& mb, TreadPattern pattern, float R, float x0,
                 {-0.46f, -0.06f, 0.0090f, 0.50f, -0.30f, 0.0f, 1, -0.3f},
                 {0.06f, 0.46f, 0.0090f, 0.00f, 0.30f, 0.0f, 1, 0.3f},
                 {0.58f, 1.00f, 0.0110f, 0.50f, -0.18f, 0.0f, 1, -0.1f}};
+        break;
+    case TreadPattern::MudTerrain: // big staggered lugs with voids as wide as the blocks, stepped shoulder scoops
+        pitch = 0.072f;
+        ribs = {{-1.00f, -0.52f, 0.0300f, 0.00f, 0.25f, 0.0f, 0, 0.0f},
+                {-0.40f, -0.04f, 0.0260f, 0.50f, -0.55f, 0.0f, 0, 0.0f},
+                {0.04f, 0.40f, 0.0260f, 0.00f, 0.55f, 0.0f, 0, 0.0f},
+                {0.52f, 1.00f, 0.0300f, 0.50f, -0.25f, 0.0f, 0, 0.0f}};
         break;
     case TreadPattern::Rib: // highway truck tyre: straight ribs with sipes, no lateral grooves
         pitch = 0.028f;
@@ -2013,11 +2540,24 @@ void sidewallText(redline::MeshBuilder& mb, const std::string& text, float at, f
 void addSidewallLettering(redline::MeshBuilder& mb, const CarDesign& d, TreadPattern pattern, float R, float rr, float hw,
                           const glm::vec3& rubber)
 {
+    if (d.steelWheels) { // bias-ply: the size in inches and the plies, and not much else
+        const float a = rr + 0.012f, b = R - 0.03f, big = std::clamp((b - a) * 0.20f, 0.012f, 0.022f);
+        const float at = d.whitewall > 0.0f ? a + (b - a) * 0.80f : a + (b - a) * 0.62f;
+        char size[32];
+        std::snprintf(size, sizeof(size), "%.2f-%d  4 PLY", double(std::round(d.tyreWidth / 0.0254f * 10.0f) / 10.0f), rr > 0.203f ? 16 : 15);
+        const glm::vec3 c = rubber * 2.4f;
+        sidewallText(mb, "HAULWELL", 0.0f, at, big, R, rr, hw, c);
+        sidewallText(mb, "HAULWELL", kPi, at, big, R, rr, hw, c);
+        sidewallText(mb, size, 0.5f * kPi, at, big * 0.7f, R, rr, hw, c);
+        sidewallText(mb, size, -0.5f * kPi, at, big * 0.7f, R, rr, hw, c);
+        return;
+    }
     const char* maker = "ROADWEARY";
     const char* line = "ALL SEASON TOURING";
     switch (pattern) {
     case TreadPattern::Performance: maker = "GRIPLOCK"; line = "SUPERSTICK MAX"; break;
     case TreadPattern::AllTerrain: maker = "MUDSLINGER"; line = "ALL TERRAIN M+S"; break;
+    case TreadPattern::MudTerrain: maker = "MUDSLINGER"; line = "BOGHOG M/T  LT  3-PLY"; break;
     case TreadPattern::Rib: maker = "HAULWELL"; line = "LONGHAUL REGIONAL"; break;
     default: break;
     }
@@ -2134,6 +2674,56 @@ RotorSize rotorFor(const CarDesign& d)
 }
 } // namespace
 
+// A 1950s wheel inside its tyre: a pressed steel disc in the car's own colour, slotted for the drum's air, a
+// chrome hubcap snapped over the nuts, and the whitewall band vulcanised onto the tyre.
+void addSteelWheel(redline::MeshBuilder& mb, const CarDesign& d, bool far)
+{
+    const float R = d.wheelRadius, rr = d.rimRadius, hw = d.tyreWidth * 0.5f, face = hw - 0.012f;
+    const glm::vec3 white{0.80f, 0.79f, 0.74f}, chrome{0.86f, 0.87f, 0.89f}, own(1.0f);
+    const int seg = far ? 20 : 72;
+    auto turn = [&](const std::vector<glm::vec2>& profile, int n, const glm::vec3& c, Material m, float u) {
+        const size_t first = mb.data().indices.size();
+        revolve(mb, profile, n, c, m, u);
+        fixWinding(mb.data(), first);
+    };
+    if (d.whitewall > 0.0f) {
+        const float r0 = rr + 0.018f, r1 = std::min(r0 + d.whitewall, R - 0.036f);
+        std::vector<glm::vec2> band;
+        const int n = far ? 2 : 6;
+        for (int k = 0; k <= n; ++k) {
+            const float r = r0 + (r1 - r0) * float(k) / float(n);
+            band.push_back({sidewallX(r, R, rr, hw) + (k == 0 || k == n ? -0.0004f : 0.0012f), r});
+        }
+        turn(band, seg, white, Material::Plain, 0.0f);
+    }
+    // The rim's rolled flange and the drop into its well, then the disc dished in to the drum.
+    turn({{face - 0.040f, rr + 0.010f}, {face - 0.002f, rr + 0.013f}, {face + 0.006f, rr + 0.009f}, {face + 0.007f, rr + 0.001f},
+          {face - 0.002f, rr - 0.008f}, {face - 0.020f, rr - 0.012f}, {face - 0.030f, rr - 0.022f}, {face - 0.032f, rr - 0.036f},
+          {face - 0.022f, rr - 0.052f}, {face - 0.018f, 0.112f}, {face - 0.024f, 0.094f}, {face - 0.024f, 0.030f}},
+         seg, own, Material::Paint, 0.0f);
+    turn({{face - 0.030f, rr - 0.030f}, {-hw + 0.055f, rr - 0.034f}, {-hw + 0.020f, rr - 0.012f}, {-hw + 0.012f, rr + 0.010f}},
+         far ? 12 : 48, glm::vec3(0.05f), Material::Plain, 0.0f);
+    // The hubcap: a full dome with a pressed step and a raised middle.
+    turn({{face - 0.020f, 0.126f}, {face - 0.010f, 0.128f}, {face - 0.002f, 0.122f}, {face + 0.004f, 0.110f}, {face + 0.007f, 0.092f},
+          {face + 0.006f, 0.080f}, {face + 0.012f, 0.066f}, {face + 0.021f, 0.040f}, {face + 0.024f, 0.018f}, {face + 0.0245f, 0.0f}},
+         far ? 14 : 56, chrome, Material::Metal, 0.05f);
+    if (far)
+        return;
+    // Slots round the disc, between the hubcap and the rim; the valve stem.
+    const float rh = rr - 0.046f;
+    for (int k = 0; k < 8; ++k) {
+        const float a = 2.0f * kPi * (float(k) + 0.5f) / 8.0f;
+        std::vector<glm::vec3> hole;
+        for (int s = 0; s < 14; ++s) {
+            const float t = 2.0f * kPi * float(s) / 14.0f;
+            hole.push_back(radialAt(a) * (rh + std::sin(t) * 0.0065f) + acrossAt(a) * (std::cos(t) * 0.019f) + glm::vec3(face - 0.0212f, 0.0f, 0.0f));
+        }
+        emitPoly(mb, hole, {1.0f, 0.0f, 0.0f}, glm::vec3(0.012f), Material::Plain, 0.0f);
+    }
+    turn({{-hw + 0.02f, rr - 0.045f}, {face - 0.050f, rr - 0.045f}, {face - 0.046f, rr - 0.055f}, {face - 0.046f, 0.08f}}, 48,
+         glm::vec3(0.26f, 0.19f, 0.15f), Material::Metal, 0.75f); // the brake drum
+}
+
 MeshData buildWheel(const CarDesign& d, bool far)
 {
     redline::MeshBuilder mb;
@@ -2155,7 +2745,7 @@ MeshData buildWheel(const CarDesign& d, bool far)
     };
     // New tread is about 8.5 mm deep on a car, 12 on a light truck's all-terrain, 15 on a truck's.
     const TreadPattern pattern = treadFor(d);
-    const float treadDepth = pattern == TreadPattern::Rib ? 0.015f : pattern == TreadPattern::AllTerrain ? 0.012f : 0.0085f;
+    const float treadDepth = d.steelWheels ? 0.0085f : pattern == TreadPattern::Rib ? 0.015f : pattern == TreadPattern::AllTerrain ? 0.012f : 0.0085f;
     const float floorR = R - treadDepth;
     sidewall(-1.0f, true);
     if (far) {
@@ -2184,6 +2774,11 @@ MeshData buildWheel(const CarDesign& d, bool far)
         }
         addTread(mb, pattern, R, -hw + 0.012f, hw - 0.012f, floorR, rubber);
         addSidewallLettering(mb, d, pattern, R, rr, hw, rubber);
+    }
+
+    if (d.steelWheels) {
+        addSteelWheel(mb, d, far);
+        return std::move(mb.data());
     }
 
     // --- Rim ---
@@ -2937,14 +3532,14 @@ void addDoorHandles(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuil
 void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, const BodyDresser& dress,
                  uint32_t seed)
 {
-    static const glm::vec3 kTrims[] = {{0.040f, 0.040f, 0.044f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
+    static const glm::vec3 kTrims[] = {{0.052f, 0.052f, 0.056f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
     int pick = int(seed % 3u);
     if ((d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe) && (seed / 3u) % 3u == 0u)
         pick = 3;
     if (d.livery != Livery::None)
         pick = 0;
     const glm::vec3 trim = kTrims[pick];
-    const glm::vec3 dark{0.03f, 0.03f, 0.033f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.025f, 0.025f, 0.027f};
+    const glm::vec3 dark{0.045f, 0.045f, 0.048f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.04f, 0.04f, 0.042f};
 
     // Lining: a coarser copy of the body, 2.5 cm inside it, facing in, with holes where the glass is.
     const int seg[SegCount] = {3, 1, 3, 3, 5, 5};
@@ -3049,7 +3644,7 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
             const float a = 2.0f * kPi * float(k) / 12.0f;
             torus.push_back({0.016f * std::cos(a), 0.185f + 0.016f * std::sin(a)});
         }
-        revolve(wb, torus, 40, {0.03f, 0.03f, 0.032f}, Material::Plain, 0.0f);
+        revolve(wb, torus, 40, {0.045f, 0.045f, 0.048f}, Material::Plain, 0.0f);
         fixWinding(wb.data(), 0);
         // Spokes along the wheel's own plane (x = 0 in wheel space: the plane is y-z there).
         wb.box({-0.012f, -0.012f, -0.18f}, {0.012f, 0.012f, 0.18f}, {0.05f, 0.05f, 0.055f}, Material::Plain, false);
@@ -3068,6 +3663,91 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
 void orientAll(MeshData& m) { fixWinding(m, 0); }
 
 } // namespace
+
+void addTimeCarToCatalogue() { g_timeCar = true; }
+bool everydayCar(const CarDesign& d) { return d.livery == Livery::None && d.madeFrom == 0 && d.slug != "aeon"; }
+
+int periodCarModel(int year, float r)
+{
+    const auto& list = carCatalogue();
+    // Roughly how many of each are left: what was sold each year it was made, worn out along a curve that
+    // halves a year's cars by the time they are 12 (Americans scrapped a car at 10 to 14 in the 1950s).
+    std::vector<float> weight(list.size(), 0.0f);
+    float total = 0.0f;
+    const bool modern = year == 0 || year >= 1980;
+    if (year == 0)
+        year = 2026; // today
+    for (size_t i = 0; i < list.size(); ++i) {
+        const CarDesign& d = list[i];
+        if (d.madeFrom == 0)
+            continue;
+        for (int y = d.madeFrom; y <= std::min(d.madeTo, year); ++y) {
+            if (y >= 1943 && y <= 1945)
+                continue; // the war: no cars for sale
+            const float age = float(year - y);
+            const float made = d.madeFrom == 1941 && y > 1941 && y < 1946 ? 0.2f : 1.0f;
+            weight[i] += d.share * made / (1.0f + std::pow(age / 12.0f, 4.0f));
+        }
+        total += weight[i];
+    }
+    if (modern) {
+        // Today's cars, as the crime game mixes them, and one in a hundred somebody has kept.
+        static const float today[] = {5.0f, 4.0f, 1.9f, 3.2f, 2.3f, 0.3f, 1.4f, 1.1f};
+        const float old = total;
+        float now = 0.0f;
+        for (size_t i = 0; i < std::size(today) && i < list.size(); ++i)
+            now += today[i];
+        for (float& w : weight)
+            w *= old > 0.0f ? 0.01f * now / old : 0.0f;
+        for (size_t i = 0; i < std::size(today) && i < list.size(); ++i)
+            weight[i] = today[i];
+        total = now * (old > 0.0f ? 1.01f : 1.0f);
+    }
+    if (total <= 0.0f)
+        return -1;
+    float at = std::clamp(r, 0.0f, 0.9999f) * total;
+    int last = -1;
+    for (size_t i = 0; i < weight.size(); ++i) {
+        if (weight[i] <= 0.0f)
+            continue;
+        last = int(i);
+        if (at < weight[i])
+            return last;
+        at -= weight[i];
+    }
+    return last;
+}
+
+const char* vehicleClassName(VehicleClass c)
+{
+    switch (c) {
+    case VehicleClass::None: return "";
+    case VehicleClass::Compact: return "Compacts";
+    case VehicleClass::Sedan: return "Sedans & wagons";
+    case VehicleClass::Sports: return "Sports cars";
+    case VehicleClass::Muscle: return "Muscle";
+    case VehicleClass::Supercar: return "Supercars";
+    case VehicleClass::Classic: return "Classics";
+    case VehicleClass::Luxury: return "Luxury";
+    case VehicleClass::OffRoad: return "SUVs & off-road";
+    case VehicleClass::Pickup: return "Pickups";
+    case VehicleClass::Van: return "Vans";
+    case VehicleClass::Emergency: return "Emergency";
+    case VehicleClass::Transit: return "Taxis & buses";
+    case VehicleClass::CityService: return "City & service";
+    case VehicleClass::Work: return "Construction & work";
+    case VehicleClass::Military: return "Military";
+    case VehicleClass::SemiTractor: return "Semi trucks";
+    case VehicleClass::Trailer: return "Trailers";
+    case VehicleClass::Collection: return "The Collection";
+    case VehicleClass::Motorcycle: return "Motorcycles";
+    case VehicleClass::Quad: return "Quads & side-by-sides";
+    case VehicleClass::Aircraft: return "Aircraft";
+    case VehicleClass::Special: return "Special";
+    case VehicleClass::Count: break;
+    }
+    return "";
+}
 
 const std::vector<CarDesign>& carCatalogue()
 {
@@ -3103,9 +3783,9 @@ glm::vec3 liveryBase(Livery l)
     return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
 }
 
-// Streets & Sanitization blue, sweeper orange, tow-truck red.
+// Streets & Sanitation blue, sweeper orange, tow-truck red.
 const glm::vec3 kSanBlue{0.06f, 0.22f, 0.52f}, kSweepOrange{0.95f, 0.38f, 0.04f}, kTowRed{0.70f, 0.05f, 0.04f};
-// DOT orange, Animal Scare & Control green.
+// DOT orange, Animal Care & Control green.
 const glm::vec3 kDotOrange{0.93f, 0.42f, 0.05f}, kAnimalGreen{0.10f, 0.38f, 0.20f};
 // ComEdy navy.
 const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
@@ -3225,21 +3905,21 @@ void paintLivery(MeshData& m, const CarDesign& d)
             // The stations' colours (city/NewsCrews.cpp): see newsColours.
             const bool round = side || std::abs(v.normal.z) > 0.6f;
             switch (d.liveryVariant) {
-            case 0: // WGN-ope 9: navy below the belt, a red pinstripe on it, white above
+            case 0: // Channel 9: navy below the belt, a red pinstripe on it, white above
                 if (round && p.y < belt - 0.06f)
                     c = kNewsNavy;
                 else if (round && p.y < belt + 0.0f)
                     c = kNewsRed;
                 break;
-            case 1: // Eyewitless 7: white, a blue band low down
+            case 1: // Action 7: white, a blue band low down
                 if (round && p.y > 0.5f && p.y < belt - 0.12f)
                     c = kNewsBlue;
                 break;
-            case 2: // NBSee 5: white, a thin gold rocker line
+            case 2: // News 5: white, a thin gold rocker line
                 if (round && p.y > 0.5f && p.y < 0.6f)
                     c = kNewsGold;
                 break;
-            default: // FAUX 32: black all over, a red band at the belt
+            default: // KTV 32: black all over, a red band at the belt
                 c = glm::vec3(0.03f, 0.03f, 0.035f);
                 if (round && p.y > belt - 0.32f && p.y < belt - 0.1f)
                     c = kNewsRed;
@@ -3303,20 +3983,20 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
             const float x = s * (hw + 0.008f);
             // The station's mark, toward the back of the box, and a smaller one on the cab door.
             switch (st) {
-            case 0: // WGN-ope 9: a white 9 on the navy, a red bar under the "WGN-ope" block above it
+            case 0: // Channel 9: a white 9 on the navy, a red bar under the "Channel 9" block above it
                 numeral(mb, 9, x, s, 0.62f, s > 0 ? -half + 0.55f : -half + 1.55f, 1.0f, white);
                 mb.box({x - 0.004f, 1.78f, -half + 0.5f}, {x + 0.004f, 1.98f, -half + 2.3f}, kNewsNavy, Material::Plain);
                 for (int k = 0; k < 6; ++k) // the call letters as blocks
                     mb.box({x - 0.006f, 1.82f, -half + 0.6f + float(k) * 0.28f}, {x + 0.006f, 1.94f, -half + 0.78f + float(k) * 0.28f}, white, Material::Plain);
                 break;
-            case 1: { // Eyewitless 7: a red 7 on a blue tile, "EYEWITLESS NEWS" as a white bar under it
+            case 1: { // Action 7: a red 7 on a blue tile, "ACTION NEWS" as a white bar under it
                 const float z0 = -half + 0.5f;
                 mb.box({x - 0.004f, 0.95f, z0}, {x + 0.004f, 2.0f, z0 + 1.05f}, kNewsBlue, Material::Plain);
                 numeral(mb, 7, x + s * 0.004f, s, 1.05f, s > 0 ? z0 + 0.25f : z0 + 0.8f, 0.85f, kNewsRed);
                 mb.box({x - 0.006f, 0.8f, z0}, {x + 0.006f, 0.9f, z0 + 2.2f}, kNewsBlue, Material::Plain);
                 break;
             }
-            case 2: { // NBSee 5: a fan of six coloured feathers and a gold 5
+            case 2: { // News 5: a fan of six coloured feathers and a gold 5
                 const glm::vec3 fan[6] = {{0.95f, 0.75f, 0.05f}, {0.95f, 0.45f, 0.05f}, {0.85f, 0.1f, 0.15f},
                                           {0.45f, 0.15f, 0.55f}, {0.05f, 0.35f, 0.75f}, {0.15f, 0.6f, 0.2f}};
                 const float cz = -half + 1.3f, cy = 0.9f;
@@ -3332,7 +4012,7 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
                 numeral(mb, 5, x + s * 0.003f, s, 0.65f, s > 0 ? -half + 2.0f : -half + 2.6f, 0.7f, kNewsGold);
                 break;
             }
-            default: // FAUX 32: white 3 and 2, a red bug over them
+            default: // KTV 32: white 3 and 2, a red bug over them
                 numeral(mb, 3, x, s, 0.9f, s > 0 ? -half + 0.5f : -half + 1.95f, 0.95f, white);
                 numeral(mb, 2, x, s, 0.9f, s > 0 ? -half + 1.15f : -half + 1.3f, 0.95f, white);
                 mb.box({x - 0.004f, 1.95f, -half + 0.45f}, {x + 0.004f, 2.08f, -half + 2.0f}, kNewsRed, Material::Plain);
@@ -3936,6 +4616,26 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+Livery serviceOf(const CarDesign& design) { return design.duty != Livery::None ? design.duty : design.livery; }
+
+int serviceCarModel(Livery service, int year)
+{
+    // The newest one on sale by then, or the oldest there is for the years before it.
+    int best = -1;
+    if (year > 0 && year < 1980) {
+        const auto& list = carCatalogue();
+        for (size_t i = 0; i < list.size(); ++i) {
+            if (list[i].duty != service)
+                continue;
+            const int from = list[i].madeFrom;
+            const int had = best < 0 ? 0 : list[size_t(best)].madeFrom;
+            if (best < 0 || (from <= year ? had > year || from > had : had > year && from < had))
+                best = int(i);
+        }
+    }
+    return best >= 0 ? best : carModelWithLivery(service);
+}
+
 CarSection CarShape::at(float z) const
 {
     if (sections.empty())
@@ -4415,7 +5115,83 @@ void liftTractorDeck(MeshData& m, const CarDesign& d)
 
 } // namespace
 
-CarModelData buildTrailerModel(const CarDesign& d)
+// A Blender-built or handed-over body (assets/cars/<slug>/): its light pack, where the full one is read from, its
+// pieces, beacons and seats. buildCarModel and buildTrailerModel both use it.
+static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
+{
+    if (lazy ? lazyOneOffModel(d, out) : loadOneOffModel(d, out)) {
+        if (!lazy) {
+            splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+            splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+        }
+        out.nearPack = oneOffPackPath(d.slug, true);
+        out.hinges = d.hinges;
+        if (d.piecePack) {
+            NewSetSpec spec;
+            if (readNewSetSpec(d.slug, spec)) {
+                // (The rider's grips and feet come from the pieces: read them before the pieces move out.)
+                if (d.astride)
+                    out.astride = astrideFromPack(d, spec);
+                out.parts = std::move(spec.parts);
+                out.workNames = spec.workNames;
+                out.frontBrakes = spec.frontBrakes;
+                out.rearBrakes = spec.rearBrakes;
+                out.kneel = spec.kneel;
+                if (spec.heavy) {
+                    // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
+                    out.heavy = true;
+                    out.twinWheels = true;
+                    out.frontBrakes = !spec.towed;
+                    out.rearBrakes = false;
+                }
+                // A trike: its one front wheel stands for the physics pair.
+                out.singleFront = spec.frontTrack < 0.1f;
+            }
+            // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
+            for (auto& lp : out.lightPieces)
+                for (size_t k = 0; k < out.parts.size(); ++k)
+                    if (lp.part < 0 && out.parts[k].name == lp.name)
+                        lp.part = int(k);
+            // Its beacons (a police car's grille and rear-window lights): the game flashes them.
+            out.beacons = spec.beacons;
+            if (out.beacons.empty())
+                for (const auto& [name, at] : spec.points)
+                    if (name.rfind("light_beacon_", 0) == 0)
+                        out.beacons.push_back({at - glm::vec3(0.035f), at + glm::vec3(0.035f), name.find("_red") != std::string::npos});
+            if (!out.beacons.empty()) {
+                // The wash on the street comes from the highest lamps (the roof bar, where there is one).
+                glm::vec3 mid(0.0f);
+                float half = 0.1f, top = -1.0f;
+                for (const auto& b : out.beacons)
+                    top = std::max(top, b.hi.y);
+                int n = 0;
+                for (const auto& b : out.beacons)
+                    if (b.hi.y > top - 0.1f) {
+                        mid += 0.5f * (b.lo + b.hi);
+                        half = std::max(half, std::max(std::abs(b.lo.x), std::abs(b.hi.x)));
+                        ++n;
+                    }
+                mid /= float(std::max(n, 1));
+                out.hasLightBar = true;
+                out.lightBar = mid;
+                out.lightBarHalfWidth = half;
+            }
+            out.steerLockDegrees = d.physics.maxSteerDegrees;
+            // Everyone who rides: the handed-over car's own seats.
+            if (!spec.seats.empty()) {
+                out.seats.clear();
+                for (const char* k : {"seat_driver", "seat_front", "seat_passenger", "seat_rear_L", "seat_rear_R", "seat_rear_C"}) {
+                    const auto it = spec.seats.find(k);
+                    if (it != spec.seats.end())
+                        out.seats.push_back(it->second);
+                }
+                out.driverSeat = out.seats.front();
+            }
+        }
+    }
+}
+
+CarModelData buildTrailerModel(const CarDesign& d, bool lazyPacks)
 {
     CarModelData out;
     out.trailer = true;
@@ -4492,20 +5268,55 @@ CarModelData buildTrailerModel(const CarDesign& d)
     out.center = {0.0f, top * 0.5f, 0.0f};
     out.driverSeat = {0.0f, floorY, half};
     out.driverDoor = {hw + 0.55f, 0.0f, half - 1.0f};
+    if (d.piecePack) {
+        // vvslov's trailers (heavy.py): the handed-over body and its moving pieces; the box above stays its
+        // collision hull, landing gear and crash shape. (No one sits in a trailer: keep its own "seat".)
+        const glm::vec3 seat = out.driverSeat, door = out.driverDoor;
+        loadPiecePackModel(d, out, d.heavyPack && lazyPacks);
+        if (out.lazyPack)
+            // (Its light copy comes in with the first trailer on the road; until then nothing of it is drawn.)
+            for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar, &out.glass})
+                *m = redline::MeshData{};
+        out.driverSeat = seat;
+        out.driverDoor = door;
+        out.seats.clear();
+        out.exhausts.clear();
+    }
     return out;
 }
 
-CarModelData buildCarModel(const CarDesign& d)
+CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
 {
+    // A hidden placeholder holding a catalogue number for a set still to land (NewSetCars addCityServiceVehicles):
+    // never spawned or shown, so no meshes. (Built in full, the 73 of them were 14 M triangles of model 0 on
+    // the graphics card: enough on a 16 GB Windows runner's software renderer to lose the device.)
+    if (d.slug == "reserved") {
+        // Its frame (shape, physics, seats) is model 0's, built once; only the meshes are dropped.
+        static std::mutex lock;
+        static std::unique_ptr<CarModelData> frame;
+        std::lock_guard<std::mutex> held(lock);
+        if (!frame) {
+            CarDesign whole = d;
+            whole.slug = "reserved-frame";
+            frame = std::make_unique<CarModelData>(buildCarModel(whole, lazyPacks));
+            for (redline::MeshData* m : {&frame->body, &frame->bodyFar, &frame->bodyMid, &frame->glass, &frame->wheel, &frame->wheelFar,
+                                         &frame->caliper, &frame->wheelRear, &frame->wheelRearFar, &frame->caliperRear, &frame->wheelRim,
+                                         &frame->wheelRimFar, &frame->tyreFlat, &frame->tyreFlatFar})
+                *m = {};
+            frame->lightPieces.clear();
+        }
+        return *frame;
+    }
     if (trailerLivery(d.livery))
-        return buildTrailerModel(d);
+        return buildTrailerModel(d, lazyPacks);
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
     const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
                                 d.livery == Livery::Coroner || d.livery == Livery::Mail || d.livery == Livery::IceCream ||
                                 d.livery == Livery::NewsVan;
-    out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
+    out.tyre = d.mudTyres ? "mud"
+               : d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
     // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.
@@ -4518,7 +5329,7 @@ CarModelData buildCarModel(const CarDesign& d)
     const int nearSeg[SegCount] = {6, 3, 6, 6, 10, 10};
     const int farSeg[SegCount] = {1, 1, 2, 2, 3, 3};
     uint32_t seed = 2166136261u;
-    for (char ch : d.make + d.model)
+    for (char ch : carSlug(d)) // (the id, not the shown name: a rename keeps its look)
         seed = (seed ^ uint32_t(uint8_t(ch))) * 16777619u;
     {
         BodyDresser fine(d, b);
@@ -4553,7 +5364,12 @@ CarModelData buildCarModel(const CarDesign& d)
             gm.indices = keep;
         }
         paintLivery(mb.data(), d);
+        const size_t cabinFrom = mb.data().vertices.size();
         addInterior(mb, d, b, fine, seed);
+        // The cabin's plain surfaces: uv.y = -1 keeps the shaders' road mud off them.
+        for (size_t i = cabinFrom; i < mb.data().vertices.size(); ++i)
+            if (int(mb.data().vertices[i].material + 0.5f) == int(redline::Material::Plain))
+                mb.data().vertices[i].uv.y = -1.0f;
         if (d.livery == Livery::SemiTractor)
             liftTractorDeck(mb.data(), d);
         addEmergencyKit(mb, d, out, false);
@@ -4623,6 +5439,8 @@ CarModelData buildCarModel(const CarDesign& d)
     ps.rearTrack = d.rearTrack;
     ps.wheelRadius = d.wheelRadius;
     ps.wheelWidth = d.tyreWidth;
+    ps.rearWheelRadius = d.rearWheelRadius;
+    ps.rearWheelWidth = d.rearTyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
     if (d.livery == Livery::SemiTractor) {
@@ -4649,12 +5467,49 @@ CarModelData buildCarModel(const CarDesign& d)
     if (backSeat)
         for (float x : {0.38f, -0.38f})
             out.seats.push_back({x, seatY, seatZ - 0.88f - 0.06f});
+    if (d.driverHips.y > 0.0f) {
+        out.driverSeat = d.driverHips;
+        out.seats = {d.driverHips, d.driverHips * glm::vec3(-1, 1, 1)};
+        out.driverDoor.z = d.driverHips.z + 0.15f;
+        out.exhausts.clear();
+        if (d.rearHips.y > 0.0f)
+            out.seats.insert(out.seats.end(), {d.rearHips, d.rearHips * glm::vec3(-1, 1, 1)});
+        if (d.tailpipe.y > 0.0f)
+            out.exhausts.push_back(d.tailpipe);
+    }
+    out.paintedWheels = d.steelWheels;
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
-    if (d.livery == Livery::None)
+    if (d.oneOff || d.piecePack) {
+        // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
+        // about to appear (CarPacks.h).
+        loadPiecePackModel(d, out, (d.exotic || d.heavyPack) && lazyPacks);
+    } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
-    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar})
+    }
+    if (d.duty != Livery::None && d.beacon != glm::vec3(0.0f)) { // (1926's squad car had a bell, no lamp)
+        out.hasLightBar = out.beacon = true;
+        out.lightBar = d.beacon;
+    }
+    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
         addGrime(*m, out.shape, d.wheelRadius);
+        markLampSides(*m);
+    }
     return out;
+}
+
+bool loadCarPackMeshes(const CarDesign& d, const CarShape& shape, CarModelData& out)
+{
+    if (!loadOneOffModel(d, out))
+        return false;
+    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+    if (trailerLivery(d.livery))
+        return true; // (a trailer's body takes no road grime: buildTrailerModel)
+    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar}) {
+        addGrime(*m, shape, d.wheelRadius);
+        markLampSides(*m);
+    }
+    return true;
 }
 
 void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
@@ -4682,8 +5537,19 @@ void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
 
 // --- Blender-built cars (tools/cars/build_car.py) ---
 
+int findCarModel(const std::string& makeAndModel)
+{
+    const auto& list = carCatalogue();
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].make + " " + list[i].model == makeAndModel)
+            return int(i);
+    return -1;
+}
+
 std::string carSlug(const CarDesign& d)
 {
+    if (!d.slug.empty())
+        return d.slug;
     std::string out;
     for (char ch : d.make + " " + d.model) {
         const auto c = static_cast<unsigned char>(ch);
@@ -4717,6 +5583,12 @@ std::string carDesignJson(const CarDesign& d)
     o << "  \"frontAxleZ\": " << b.frontAxleZ() << ", \"rearAxleZ\": " << b.rearAxleZ() << ", \"archRadius\": " << b.archRadius() << ",\n";
     o << "  \"wheelRadius\": " << d.wheelRadius << ", \"tyreWidth\": " << d.tyreWidth << ", \"frontTrack\": " << d.frontTrack
       << ", \"rearTrack\": " << d.rearTrack << ",\n";
+    // How far the wheels move (tools/cars/check_wheels.py sweeps them through it).
+    o << "  \"suspensionTravel\": " << d.physics.suspensionTravel << ", \"frontSpringHz\": " << d.physics.frontSpringHz
+      << ", \"rearSpringHz\": " << d.physics.rearSpringHz << ", \"maxSteerDegrees\": " << d.physics.maxSteerDegrees << ",\n";
+    if (d.rearWheelRadius > 0.0f)
+        o << "  \"rearWheelRadius\": " << d.rearWheelRadius << ", \"rearTyreWidth\": "
+          << (d.rearTyreWidth > 0.0f ? d.rearTyreWidth : d.tyreWidth) << ",\n";
     o << "  \"clearance\": " << d.clearance << ", \"bumperFront\": " << d.bumperFront << ", \"bumperRear\": " << d.bumperRear
       << ", \"beltFront\": " << d.beltFront << ", \"beltRear\": " << d.beltRear << ",\n";
     o << "  \"noseHeight\": " << d.noseHeight << ", \"cowlHeight\": " << d.cowlHeight << ", \"deckHeight\": " << d.deckHeight
@@ -4774,6 +5646,16 @@ bool loadCarPack(const std::string& slug, CarModelData& out)
     out.bodyFar = std::move(far);
     out.modelled = true;
     return true;
+}
+
+void markLampSides(redline::MeshData& mesh)
+{
+    // The car's right side is -X (nose +Z, driver on the left at +X): its lamps
+    // get +0.25 on their kind, so each side's signal can blink on its own.
+    for (redline::Vertex& v : mesh.vertices)
+        if (int(v.material + 0.5f) == int(redline::Material::Lamp) && v.position.x + mesh.origin.x < -0.02f &&
+            v.uv.x - std::floor(v.uv.x) < 0.1f)
+            v.uv.x += 0.25f;
 }
 
 } // namespace sandbox

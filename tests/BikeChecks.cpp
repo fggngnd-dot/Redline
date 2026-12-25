@@ -16,6 +16,9 @@
 // Run RedlineBikeChecks; non-zero exit if any check failed.
 
 #include "bikes/BikeAudio.h"
+#include "bikes/BikeMeshes.h"
+#include "CarAudio.h"
+#include "bikes/BikePacks.h"
 #include "bikes/Bikes.h"
 
 #include <redline/Audio.h>
@@ -95,10 +98,89 @@ float steadySpeed(int model, float pedal, bool sprint, float seconds = 50.0f)
     return y.bikes.speed(*b) * 3.6f;
 }
 
+// Flat out from a standstill on the flat (fleet F3): the times to 60 and 100 km/h, the speed it tops out at,
+// how many gear changes, the highest the front came up, and whether the rider stayed on.
+struct FlatOut {
+    float t50 = -1.0f, t60 = -1.0f, t100 = -1.0f, top = 0.0f, maxPitch = 0.0f, rpmAt40 = 0.0f;
+    int shifts = 0, limiter = 0;
+    bool thrown = false;
+};
+FlatOut flatOut(int model, float seconds, float shift = 0.0f, bool tuck = true)
+{
+    Yard y;
+    Bike* b = y.bikes.spawn(model, {-900.0f, 0.0f, -1900.0f}, 0.0f);
+    y.bikes.take(*b);
+    y.run(0.5f);
+    (void)y.bikes.takeEvents();
+    b->controls.pedal = 1.0f;
+    b->controls.shift = shift;
+    b->controls.sprint = tuck;
+    FlatOut r;
+    const bool dbg = std::getenv("BIKE_DEBUG") != nullptr;
+    for (int i = 0; i < int(seconds / kDt) && b->current.position.z < 1950.0f; ++i) { // (the car park is 4 km long)
+        y.run(kDt);
+        const float t = float(i + 1) * kDt, kmh = y.bikes.speed(*b) * 3.6f;
+        if (r.t50 < 0.0f && kmh >= 50.0f)
+            r.t50 = t;
+        if (r.t60 < 0.0f && kmh >= 60.0f)
+            r.t60 = t;
+        if (r.t100 < 0.0f && kmh >= 100.0f)
+            r.t100 = t;
+        if (r.rpmAt40 == 0.0f && kmh >= 40.0f)
+            r.rpmAt40 = b->rpm;
+        r.top = std::max(r.top, kmh);
+        r.maxPitch = std::max(r.maxPitch, b->pitch);
+        for (const BikeEvent& e : y.bikes.takeEvents()) {
+            r.shifts += e.kind == BikeEventKind::Shift ? 1 : 0;
+            r.limiter += e.kind == BikeEventKind::Limiter ? 1 : 0;
+            r.thrown |= e.kind == BikeEventKind::Thrown;
+        }
+        if (dbg && i % 30 == 0)
+            std::printf("    t%.1f %.1f km/h gear %d rpm %.0f clutch %.2f drive %.0f N pitch %.1f thr %.2f\n", double(t), double(kmh), b->gear + 1,
+                        double(b->rpm), double(b->clutch), double(b->drive), double(b->pitch * 57.3f), double(b->throttle));
+    }
+    return r;
+}
+
 } // namespace
 
 int main()
 {
+    if (const char* m = std::getenv("BIKE_OBJ")) { // write one model's meshes (at rest) as a coloured OBJ (looking at the models)
+        const int model = std::atoi(m);
+        const sandbox::bikes::BikeMeshes bm = sandbox::bikes::bikeMeshes(model);
+        const sandbox::bikes::BikeDesign& d = sandbox::bikes::bikeCatalogue()[size_t(model)];
+        const glm::vec3 paint = glm::pow(d.frameColour, glm::vec3(2.2f));
+        std::FILE* f = std::fopen("/tmp/bike.obj", "w");
+        size_t base = 1;
+        auto put = [&](const redline::MeshData& md, const glm::vec3& at) {
+            for (const redline::Vertex& v : md.vertices) {
+                glm::vec3 c = v.color;
+                if (int(v.material) == int(redline::Material::Paint))
+                    c *= paint;
+                std::fprintf(f, "v %f %f %f %f %f %f %d\n", v.position.x + at.x, v.position.y + at.y, v.position.z + at.z, c.r, c.g, c.b, int(v.material));
+            }
+            for (size_t i = 0; i + 2 < md.indices.size(); i += 3)
+                std::fprintf(f, "f %zu %zu %zu\n", base + md.indices[i], base + md.indices[i + 1], base + md.indices[i + 2]);
+            base += md.vertices.size();
+        };
+        put(bm.frame, glm::vec3(0.0f));
+        put(bm.front, glm::vec3(0.0f));
+        put(bm.rear, glm::vec3(0.0f));
+        put(bm.beaconA, glm::vec3(0.0f));
+        put(bm.beaconB, glm::vec3(0.0f));
+        put(bm.wheelFront, glm::vec3(0.0f, d.frontRadius, 0.5f * d.wheelbase));
+        put(bm.wheelRear, glm::vec3(0.0f, d.rearRadius, -0.5f * d.wheelbase));
+        std::fclose(f);
+        std::printf("wrote /tmp/bike.obj (%zu vertices)\n", base - 1);
+        return 0;
+    }
+    if (const char* m = std::getenv("BIKE_FLATOUT")) { // a single flat-out run, printed (tuning)
+        const FlatOut r = flatOut(std::atoi(m), 40.0f, std::getenv("BIKE_SHIFT") ? float(std::atof(std::getenv("BIKE_SHIFT"))) : 0.0f);
+        std::printf("0-50 %.2f 0-60 %.2f 0-100 %.2f top %.1f shifts %d limiter %d pitch %.1f thrown %d\n", double(r.t50), double(r.t60),
+                    double(r.t100), double(r.top), r.shifts, r.limiter, double(r.maxPitch * 57.3f), int(r.thrown));
+        return 0;
+    }
     std::printf("Bikes: %zu in the catalogue\n", bikeCatalogue().size());
     const int n = int(BikeModel::Count);
     check(int(bikeCatalogue().size()) == n, "the catalogue matches the BikeModel list", double(bikeCatalogue().size()));
@@ -119,7 +201,7 @@ int main()
     // --- Pedalling speeds ---
     {
         const float divvy = steadySpeed(int(BikeModel::DivvyUp), 1.0f, false);
-        check(divvy > 18.0f && divvy < 27.0f, "Divvy-Up pedalled steadily on the flat settles at 18-27 km/h", double(divvy));
+        check(divvy > 18.0f && divvy < 27.0f, "Lake Cycle pedalled steadily on the flat settles at 18-27 km/h", double(divvy));
         const float road = steadySpeed(int(BikeModel::VelocitronAero), 1.0f, false);
         check(road > 29.0f && road < 38.0f, "Velocitron Aero road bike at 200 W: 29-38 km/h", double(road));
         const float roadSprint = steadySpeed(int(BikeModel::VelocitronAero), 1.0f, true, 22.0f);
@@ -197,7 +279,7 @@ int main()
             rearUp |= !b->wheels[1].onGround;
         }
         const float decel = v0 / std::max(t, 0.01f) / 9.81f;
-        check(decel > 0.3f && decel < 0.75f, "Divvy-Up full brakes from cruising: 0.3-0.75 g", double(decel));
+        check(decel > 0.3f && decel < 0.75f, "Lake Cycle full brakes from cruising: 0.3-0.75 g", double(decel));
         check(b->ridden && !rearUp, "and stays on both wheels with the rider aboard", double(rearUp));
     }
     {
@@ -349,20 +431,20 @@ int main()
     // --- Scooters and e-bikes (F2) ---
     {
         const float burd = steadySpeed(int(BikeModel::BurdOne), 1.0f, false, 25.0f);
-        check(burd > 22.0f && burd < 24.4f, "Burd One rental on full throttle: held to Shy Town's 15 mph (24.1 km/h)", double(burd));
+        check(burd > 22.0f && burd < 24.4f, "Skip One rental on full throttle: held to Shy Town's 15 mph (24.1 km/h)", double(burd));
         const float lame = steadySpeed(int(BikeModel::LameGen4), 1.0f, true, 25.0f);
-        check(lame > 22.0f && lame < 24.4f, "Lame Gen 4: the same cap, no sport mode on a rental (km/h)", double(lame));
+        check(lame > 22.0f && lame < 24.4f, "Verde Gen 4: the same cap, no sport mode on a rental (km/h)", double(lame));
         const float maxD = steadySpeed(int(BikeModel::NinenotMax), 1.0f, false, 25.0f);
         const float maxS = steadySpeed(int(BikeModel::NinenotMax), 1.0f, true, 25.0f);
-        check(maxD > 18.0f && maxD < 20.5f, "Ninenot Max in D mode: 20 km/h", double(maxD));
-        check(maxS > 28.0f && maxS < 30.5f, "Ninenot Max in sport: 30 km/h on 350 W rated / 700 W peak", double(maxS));
+        check(maxD > 18.0f && maxD < 20.5f, "Ferro Max in D mode: 20 km/h", double(maxD));
+        check(maxS > 28.0f && maxS < 30.5f, "Ferro Max in sport: 30 km/h on 350 W rated / 700 W peak", double(maxS));
         const float kick = steadySpeed(int(BikeModel::RazzleKick), 1.0f, false, 40.0f);
-        check(kick > 11.0f && kick < 19.0f, "Razzle kick scooter, kicking steadily: a brisk 11-19 km/h", double(kick));
-        const float plod = steadySpeed(int(BikeModel::Plodrunner), 1.0f, false, 40.0f);
-        check(plod > 29.0f && plod < 33.0f, "Plodrunner on the throttle: up to the class 2 cut-off, 20 mph (km/h)", double(plod));
+        check(kick > 11.0f && kick < 19.0f, "Kickline kick scooter, kicking steadily: a brisk 11-19 km/h", double(kick));
+        const float plod = steadySpeed(int(BikeModel::Hauler20), 1.0f, false, 40.0f);
+        check(plod > 29.0f && plod < 33.0f, "Hauler 20 on the throttle: up to the class 2 cut-off, 20 mph (km/h)", double(plod));
         const float trail = steadySpeed(int(BikeModel::SwitchrockTrail), 1.0f, false);
         const float turbo = steadySpeed(int(BikeModel::TurboLethargo), 1.0f, false);
-        check(turbo > trail + 4.0f && turbo < 33.0f, "Turbo Lethargo e-MTB: clearly quicker than the plain trail bike, cut off at 20 mph", double(turbo));
+        check(turbo > trail + 4.0f && turbo < 33.0f, "Trail E e-MTB: clearly quicker than the plain trail bike, cut off at 20 mph", double(turbo));
     }
     {
         // A rental will not start its motor from a standstill: the rider kicks it to walking pace first.
@@ -400,7 +482,7 @@ int main()
     {
         // The dual-motor one in sport mode: savage, but the rider keeps the front down.
         Yard y;
-        Bike* b = y.bikes.spawn(int(BikeModel::Dualthrone), {0.0f, 0.0f, 0.0f}, 0.0f);
+        Bike* b = y.bikes.spawn(int(BikeModel::Twinbolt), {0.0f, 0.0f, 0.0f}, 0.0f);
         y.bikes.take(*b);
         y.run(1.0f);
         b->controls.pedal = 1.0f;
@@ -411,7 +493,7 @@ int main()
             t += kDt;
             maxPitch = std::max(maxPitch, b->pitch);
         }
-        check(t < 5.0f, "Dualthrone 0-40 km/h in sport (s)", double(t));
+        check(t < 5.0f, "Twinbolt 0-40 km/h in sport (s)", double(t));
         check(maxPitch < 0.35f && b->ridden, "and the front stays down, the rider aboard (pitch deg)", double(maxPitch * 180.0f / kPi));
         y.run(25.0f);
         const float top = y.bikes.speed(*b) * 3.6f;
@@ -439,7 +521,7 @@ int main()
         check(b->ridden, "a full stab of the bars at speed: the rider only turns as far as the lean allows, no crash", double(b->ridden));
     }
     {
-        // The battery: ten minutes flat out on the Ninenot uses a sliver of its 551 Wh.
+        // The battery: ten minutes flat out on the Ferro uses a sliver of its 551 Wh.
         Yard y;
         Bike* b = y.bikes.spawn(int(BikeModel::NinenotMax), {0.0f, 0.0f, 0.0f}, 0.0f);
         y.bikes.take(*b);
@@ -452,9 +534,179 @@ int main()
         const float pull = scooterDrive(bikeCatalogue()[size_t(BikeModel::NinenotMax)], 1.0f, 1.0f, false);
         const float atCap = scooterDrive(bikeCatalogue()[size_t(BikeModel::NinenotMax)], 1.0f, 30.0f / 3.6f, true);
         check(pull > 200.0f && atCap < 1.0f, "the motor pulls hard from low speed and nothing at the governor (N)", double(pull));
-        check(displayName(bikeCatalogue()[size_t(BikeModel::BurdOne)]) == "Burd One" &&
-                  displayName(bikeCatalogue()[size_t(BikeModel::DivvyUp)]) == "Divvy-Up",
-              "riders call them by maker and model (\"Burd One\", \"Divvy-Up\")", 1.0);
+        check(displayName(bikeCatalogue()[size_t(BikeModel::BurdOne)]) == "Skip One" &&
+                  displayName(bikeCatalogue()[size_t(BikeModel::DivvyUp)]) == "Lake Cycle",
+              "riders call them by maker and model (\"Skip One\", \"Lake Cycle\")", 1.0);
+    }
+
+    // --- vvslov's Round 1 motorbikes: each one flat out against its real class's figures ---
+    {
+        std::printf("Round 1 motorbikes\n");
+        struct Want {
+            BikeModel m;
+            float t100Lo, t100Hi; // 0-100 km/h, s (0 = not checked)
+            float topLo, topHi;   // km/h
+        };
+        const Want wants[] = {
+            {BikeModel::NightjarV4, 2.8f, 3.8f, 262.0f, 272.0f},  {BikeModel::Nightjar900, 3.4f, 4.9f, 190.0f, 228.0f},
+            {BikeModel::PeregrineV4R, 2.7f, 3.6f, 288.0f, 300.0f}, {BikeModel::Rondine150, 0.0f, 0.0f, 86.0f, 106.0f},
+            {BikeModel::Arashi750, 4.5f, 6.6f, 175.0f, 200.0f},   {BikeModel::Arashi750Cafe, 4.4f, 6.4f, 180.0f, 207.0f},
+            {BikeModel::Arashi1000R, 2.8f, 3.8f, 285.0f, 300.0f}, {BikeModel::ArashiE, 2.9f, 4.1f, 195.0f, 201.0f},
+            {BikeModel::Tsubame1350, 2.7f, 3.8f, 285.0f, 300.0f}, {BikeModel::Reise750, 6.0f, 9.5f, 155.0f, 182.0f},
+            {BikeModel::Reise1300X, 3.0f, 4.3f, 210.0f, 235.0f},  {BikeModel::SM700, 3.6f, 5.3f, 180.0f, 210.0f},
+            {BikeModel::MX250, 4.0f, 8.0f, 105.0f, 140.0f},       {BikeModel::MX450, 3.8f, 6.5f, 130.0f, 182.0f},
+            {BikeModel::Drifter, 6.5f, 11.5f, 135.0f, 162.0f},    {BikeModel::Longhorn, 6.5f, 11.5f, 135.0f, 165.0f},
+            {BikeModel::Highwayman, 7.0f, 12.5f, 135.0f, 160.0f}, {BikeModel::HighwaymanST, 3.9f, 5.6f, 175.0f, 200.0f},
+            {BikeModel::Nightfall1250, 3.3f, 4.7f, 190.0f, 215.0f},
+        };
+        for (const Want& w : wants) {
+            const BikeDesign& d = bikeCatalogue()[size_t(w.m)];
+            const std::string n = displayName(d);
+            if (const BikePackInfo* p = bikePackInfo(d)) {
+                // The pack is here: the physics rides on the model's own sizes.
+                check(std::abs(d.wheelbase - p->wheelbase) < 0.002f && std::abs(d.frontRadius - p->wheelRadius[0]) < 0.002f &&
+                          std::abs(d.rearRadius - p->wheelRadius[1]) < 0.002f,
+                      n + ": rides on its model's wheelbase and wheels (m)", double(d.wheelbase));
+                check(d.saddle.y > 0.6f && d.saddle.y < 1.15f && d.grips.y > 0.75f && d.grips.y < 1.6f && d.barWidth > 0.5f && d.barWidth < 1.0f,
+                      n + ": seat and bars where the model has them (m)", double(d.saddle.y));
+            }
+            const FlatOut r = flatOut(int(w.m), 75.0f);
+            if (w.t100Hi > 0.0f)
+                check(r.t100 >= w.t100Lo && r.t100 <= w.t100Hi, n + ": 0-100 km/h flat out (s)", double(r.t100));
+            check(r.top >= w.topLo && r.top <= w.topHi, n + ": tops out where the real one does (km/h)", double(r.top));
+            check(!r.thrown, n + ": and the rider stays on", double(r.maxPitch * 57.3f));
+            // (a cruiser's tall top gears are overdrives: the air stops it a gear or two short of them)
+            if (d.gearRatios.size() > 1)
+                check(r.shifts >= int(d.gearRatios.size()) - (d.frame == FrameStyle::Cruiser ? 3 : 2), n + ": up through the gears", double(r.shifts));
+        }
+    }
+    if (std::getenv("BIKE_ROUND1")) { // (only the section above: tuning)
+        std::printf("%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);
+        return g_failures ? 1 : 0;
+    }
+
+    // --- Engines (F3): flat-out runs against each class's real figures ---
+    {
+        std::printf("Engines\n");
+        struct Want {
+            BikeModel m;
+            float t100Lo, t100Hi; // 0-100 km/h, s (0 = not checked)
+            float topLo, topHi;   // km/h
+        };
+        const Want wants[] = {
+            {BikeModel::RoninRWan, 2.8f, 3.8f, 285.0f, 300.0f},
+            {BikeModel::KaboomiZinja, 4.4f, 6.2f, 172.0f, 198.0f},
+            {BikeModel::BologneseMonstrosity, 3.1f, 4.3f, 225.0f, 252.0f},
+            {BikeModel::HogwashRoadBaron, 3.9f, 5.6f, 165.0f, 195.0f},
+            {BikeModel::BavariaRT, 3.3f, 4.6f, 205.0f, 240.0f},
+            {BikeModel::DirtsuCRUgh, 4.5f, 6.5f, 128.0f, 165.0f}, // knobblies on tarmac: it spins up and wheelies
+            {BikeModel::KtnExcess, 4.5f, 6.5f, 120.0f, 165.0f},
+            {BikeModel::ZerroVolt, 2.9f, 4.1f, 195.0f, 201.0f},
+        };
+        for (const Want& w : wants) {
+            const FlatOut r = flatOut(int(w.m), 90.0f);
+            const std::string n = displayName(bikeCatalogue()[size_t(w.m)]);
+            check(r.t100 >= w.t100Lo && r.t100 <= w.t100Hi, n + ": 0-100 km/h flat out (s)", double(r.t100));
+            check(r.top >= w.topLo && r.top <= w.topHi, n + ": tops out where the real one does (km/h)", double(r.top));
+            check(!r.thrown, n + ": and the rider stays on", double(r.maxPitch * 57.3f));
+            if (hasEngine(bikeCatalogue()[size_t(w.m)]) && bikeCatalogue()[size_t(w.m)].gearRatios.size() > 1)
+                check(r.shifts >= int(bikeCatalogue()[size_t(w.m)].gearRatios.size()) - 2, n + ": up through the gears", double(r.shifts));
+        }
+        const FlatOut grom = flatOut(int(BikeModel::DirtsuGromish), 60.0f);
+        check(grom.t60 > 4.5f && grom.t60 < 7.5f, "Takara Pup 125: 0-60 km/h in 4.5-7.5 s", double(grom.t60));
+        check(grom.top > 85.0f && grom.top < 102.0f, "Takara Pup 125: tops out at 85-102 km/h", double(grom.top));
+        const FlatOut waspa = flatOut(int(BikeModel::WaspaPrimadonna), 60.0f, 0.0f, false);
+        check(waspa.t50 > 3.8f && waspa.t50 < 7.0f, "Aurelia Lucca 125: 0-50 km/h in 3.8-7 s (twist and go)", double(waspa.t50));
+        check(waspa.top > 80.0f && waspa.top < 99.0f, "Aurelia Lucca 125: tops out at 80-99 km/h", double(waspa.top));
+        check(waspa.rpmAt40 > 6300.0f && waspa.rpmAt40 < 8200.0f, "the CVT holds the engine near its best revs pulling away (rpm at 40 km/h)",
+              double(waspa.rpmAt40));
+    }
+
+    {
+        // Weight back (Q) in first, flat out: the superbike's front comes up. Sat normally, the electronics and
+        // the rider keep it skimming the road.
+        const FlatOut wheelie = flatOut(int(BikeModel::RoninRWan), 5.0f, -1.0f, false);
+        const FlatOut flat = flatOut(int(BikeModel::RoninRWan), 5.0f, 0.0f, true);
+        check(wheelie.maxPitch * 57.3f > 12.0f, "weight back, flat out in first: a wheelie (deg)", double(wheelie.maxPitch * 57.3f));
+        check(flat.maxPitch * 57.3f < 8.0f, "sat forward: the front stays down (deg)", double(flat.maxPitch * 57.3f));
+    }
+    {
+        // Hard on the brakes from 100 km/h: ABS lets a sportbike pull ~1 g without locking or flipping; the
+        // heavy cruiser stops a little shorter of that.
+        auto stop = [](BikeModel m, float& g, bool& abs, bool& stayed) {
+            Yard y;
+            Bike* b = y.bikes.spawn(int(m), {-900.0f, 0.0f, -1900.0f}, 0.0f);
+            y.bikes.take(*b);
+            b->controls.pedal = 1.0f;
+            while (y.bikes.speed(*b) < 100.0f / 3.6f)
+                y.run(kDt);
+            b->controls.pedal = 0.0f;
+            b->controls.brake = 1.0f;
+            const float v0 = y.bikes.speed(*b);
+            float t = 0.0f;
+            abs = false;
+            while (y.bikes.speed(*b) > 0.5f && t < 10.0f) {
+                y.run(kDt);
+                t += kDt;
+                abs |= b->absActive;
+                if (std::getenv("BIKE_DEBUG"))
+                    std::printf("    stop t%.2f v %.2f drive %.0f gear %d rpm %.0f slip %.2f/%.2f pitch %.1f front %d rear %d abs %d\n", double(t), double(y.bikes.speed(*b)), double(b->drive), b->gear, double(b->rpm), double(b->wheels[0].slip), double(b->wheels[1].slip),
+                                double(b->pitch * 57.3f), int(b->wheels[0].onGround), int(b->wheels[1].onGround), int(b->absActive));
+            }
+            g = v0 / std::max(t, 0.01f) / 9.81f;
+            stayed = b->ridden;
+        };
+        float g = 0.0f;
+        bool abs = false, stayed = false;
+        stop(BikeModel::RoninRWan, g, abs, stayed);
+        check(g > 0.85f && g < 1.2f, "Takara Raiden 1000 full brakes from 100 km/h: 0.85-1.2 g", double(g));
+        check(stayed, "and the rider stays aboard", double(stayed));
+        stop(BikeModel::HogwashRoadBaron, g, abs, stayed);
+        check(g > 0.7f && g < 1.05f && stayed, "Bancroft Prairie 1868: 0.7-1.05 g", double(g));
+    }
+    {
+        // Rolling off the throttle at 100 km/h: engine braking slows a big twin noticeably; the electric one's
+        // regen puts charge back in its pack.
+        auto coast = [](BikeModel m, float& g, float& charge) {
+            Yard y;
+            Bike* b = y.bikes.spawn(int(m), {-900.0f, 0.0f, -1900.0f}, 0.0f);
+            y.bikes.take(*b);
+            b->controls.pedal = 0.6f;
+            while (y.bikes.speed(*b) < 100.0f / 3.6f)
+                y.run(kDt);
+            b->controls.pedal = 0.0f;
+            y.run(0.3f);
+            const float v0 = y.bikes.speed(*b), before = b->battery;
+            y.run(2.0f);
+            g = (v0 - y.bikes.speed(*b)) / 2.0f / 9.81f;
+            charge = b->battery - before;
+        };
+        float g = 0.0f, charge = 0.0f;
+        coast(BikeModel::BologneseMonstrosity, g, charge);
+        check(g > 0.08f && g < 0.35f, "Monstrosity rolled off at 100 km/h: engine braking + drag 0.08-0.35 g", double(g));
+        coast(BikeModel::ZerroVolt, g, charge);
+        check(charge > 0.0f, "the electric bike's regen charges its pack coasting (state of charge gained)", double(charge * 1e4f));
+        const BikeDesign& r1 = bikeCatalogue()[size_t(BikeModel::RoninRWan)];
+        check(engineTorque(r1, 11500.0f) > 110.0f && engineTorque(r1, 1250.0f) < 50.0f, "the superbike's torque peaks high (Nm at 11,500)",
+              double(engineTorque(r1, 11500.0f)));
+    }
+    {
+        // A steady turn at 60 km/h on full lock: the rider leans the motorbike in (but not past its limit) and stays on.
+        Yard y;
+        Bike* b = y.bikes.spawn(int(BikeModel::KaboomiZinja), {-900.0f, 0.0f, -1900.0f}, 0.0f);
+        y.bikes.take(*b);
+        b->controls.pedal = 0.5f;
+        while (y.bikes.speed(*b) < 60.0f / 3.6f)
+            y.run(kDt);
+        b->controls.pedal = 0.25f;
+        b->controls.steer = 1.0f;
+        float lean = 0.0f;
+        for (int i = 0; i < 240; ++i) {
+            y.run(kDt);
+            lean = std::max(lean, std::abs(b->lean));
+        }
+        check(b->ridden && lean * 57.3f > 20.0f && lean * 57.3f < 52.0f, "Zinja 400 cranked over at 60 km/h: leans 20-52 deg and stays up",
+              double(lean * 57.3f));
     }
 
     // --- Sounds: real recordings, following the wheels and the pedals ---
@@ -522,6 +774,44 @@ int main()
         y.run(0.5f);
         audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
         check(audio.motorGain() < pulling * 0.5f, "off the throttle it fades to a whisper", double(audio.motorGain()));
+    }
+
+    {
+        std::printf("-- Motorbike sound (F3)\n");
+        redline::audio::SoundBank& bank = redline::audio::SoundBank::shared();
+        for (int m = 0; m < int(BikeModel::Count); ++m) {
+            const BikeDesign& d = bikeCatalogue()[size_t(m)];
+            if (!hasEngine(d))
+                continue;
+            const auto table = sandbox::engineTable(std::string(BikeAudio::engineTableFor(d)));
+            check(table->valid() || table->idle, d.name + ": its engine recordings load (" + BikeAudio::engineTableFor(d) + ")",
+                  double(table->onLoad.size() + table->offLoad.size()));
+        }
+        for (const char* s : {"motos/start", "motos/stop", "motos/horn", "motos/backfire"})
+            check(!bank.takes(s).empty(), std::string("takes of ") + s, double(bank.takes(s).size()));
+        redline::audio::AudioDevice mixer(false);
+        BikeAudio audio(mixer);
+        Yard y;
+        Bike* b = y.bikes.spawn(int(BikeModel::KaboomiZinja), {0.0f, 0.0f, 0.0f}, 0.0f);
+        y.bikes.take(*b);
+        const int before = audio.oneShotsPlayed();
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.oneShotsPlayed() > before, "getting on: the starter turns it over", double(audio.oneShotsPlayed() - before));
+        y.run(1.0f);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        const float idle = audio.engineGain();
+        check(idle > 0.1f, "it idles out loud", double(idle));
+        b->controls.pedal = 1.0f;
+        y.run(2.0f);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.engineGain() > idle * 1.15f, "opened up it gets louder", double(audio.engineGain()));
+        const int horns = audio.oneShotsPlayed();
+        y.bikes.ringBell(*b);
+        audio.update(y.bikes, b, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.oneShotsPlayed() > horns, "H sounds its horn", double(audio.oneShotsPlayed() - horns));
+        y.bikes.leave(*b);
+        audio.update(y.bikes, nullptr, y.bikes.takeEvents(), b->current.position + glm::vec3(0, 1.5f, -3.0f), glm::vec3(-1, 0, 0), false);
+        check(audio.engineGain() == 0.0f, "off the bike the engine is quiet", double(audio.engineGain()));
     }
 
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "passed", g_failures);

@@ -1,4 +1,5 @@
 #include "fight/FightView.h"
+#include "ui/Captions.h"
 
 #include "Simulation.h"
 #include "combat/WeaponMeshes.h"
@@ -103,6 +104,18 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
         m_shouts.push_back({b.who, b.line, b.time});
     m_shouts.erase(std::remove_if(m_shouts.begin(), m_shouts.end(), [&](const Shout& s) { return now - s.time > 3.2f; }),
                    m_shouts.end());
+    // Into the shared subtitle stack: who's close enough to hear, while they're saying it.
+    if (captions && !hidden)
+        for (const Shout& sh : m_shouts) {
+            if (now < sh.time)
+                continue;
+            const Pedestrian* p = sh.who ? sim.pedestrians().find(sh.who) : nullptr;
+            if (sh.who && (!p || glm::length(p->position - sim.player().feet()) > 30.0f))
+                continue;
+            const std::string who = !sh.who ? "Teo" : (p && pedLooks()[size_t(p->look)].female ? "Woman" : "Stranger");
+            const Rgba col = !sh.who ? Rgba{0.93f, 0.30f, 0.36f, 1.0f} : Rgba{0.85f, 0.85f, 0.82f, 1.0f};
+            captions->subtitle(who, sh.line, 3.2f - (now - sh.time), col);
+        }
     if (hidden || size.x <= 0 || !m_hudReady)
         return;
     m_hud.append(renderer.overlay);
@@ -112,8 +125,8 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
     // (No marker over the head of who you're squared up to: nothing floats over
     // people. The camera and Teo's facing show the target.)
 
-    // What people shout: a subtitle line with who said it.
-    {
+    // What people shout: a subtitle line with who said it (unless the shared stack has them).
+    if (!captions) {
         float y = H - 205.0f * u;
         int shown = 0;
         for (auto it = m_shouts.rbegin(); it != m_shouts.rend() && shown < 3; ++it) {
@@ -157,6 +170,7 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
         const bool choked = fs.playerHold() == FightSystem::Hold::Choked;
         const float out = choked ? 1.0f - fs.chokeDepth() : std::clamp((100.0f - fs.holdPosition()) / 200.0f, 0.0f, 1.0f);
         const char* what = choked ? "CHOKED" : fs.playerHold() == FightSystem::Hold::Mounted ? "MOUNTED"
+                         : fs.playerHold() == FightSystem::Hold::Guard                      ? "GUARD"
                          : fs.playerHold() == FightSystem::Hold::Pinned                     ? "PINNED"
                                                                                             : "TIED UP";
         const glm::vec2 at{W * 0.5f - 160.0f * u, H * 0.62f};
@@ -165,6 +179,32 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
                                                                                     : Rgba{0.95f, 0.3f, 0.2f, 0.95f};
         m_hud.rect(at, glm::vec2(320.0f * u * out, 18.0f * u), col);
         m_hud.shadowedText(what, {W * 0.5f, at.y - 12.0f * u}, 26.0f * u, Rgba::white(), redline::TextAlign::Center);
+    }
+    // On top of someone: the rung he's on, and how far through the next pass.
+    if (fs.teoOnTop()) {
+        const glm::vec2 at{W * 0.5f - 160.0f * u, H * 0.62f};
+        m_hud.rect(at - glm::vec2(4.0f * u), glm::vec2(328.0f * u, 26.0f * u), Rgba::black(0.55f));
+        m_hud.rect(at, glm::vec2(320.0f * u * std::clamp(fs.teoPass() / 100.0f, 0.0f, 1.0f), 18.0f * u), amber.withAlpha(0.95f));
+        m_hud.shadowedText(upper(FightSystem::groundName(fs.teoGround())), {W * 0.5f, at.y - 12.0f * u}, 26.0f * u, Rgba::white(),
+                           redline::TextAlign::Center);
+    }
+    // His eyes: one swelling shut or full of blood darkens that side of the screen (until it heals).
+    if (const FightBody* tb = fs.bodyOf(0)) {
+        for (int side = 0; side < 2; ++side) {
+            const float dark = 1.0f - tb->sight(side);
+            if (dark < 0.05f)
+                continue;
+            const bool blood = tb->bleed[side] > 0.0f;
+            for (int i = 0; i < 5; ++i) {
+                const float k = float(i + 1) / 5.0f;
+                const float w = W * 0.32f * k;
+                const Rgba c = blood ? Rgba{0.35f, 0.0f, 0.0f, 0.16f * dark} : Rgba::black(0.18f * dark);
+                if (side == 0)
+                    m_hud.rect({0.0f, 0.0f}, {w, H}, c);
+                else
+                    m_hud.rect({W - w, 0.0f}, {w, H}, c);
+            }
+        }
     }
     // A choke sinking in (or choked out): the edges close in, then black.
     if (const float b = fs.blackout(); b > 0.01f) {

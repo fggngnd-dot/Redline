@@ -17,6 +17,7 @@
 #include "StreetProps.h"
 #include "World.h"
 #include "services/RadioEditor.h"
+#include "services/ServiceView.h"
 #include "services/RadioScript.h"
 #include "damage/Wounds.h"
 
@@ -259,7 +260,7 @@ int main()
         d.set(Trait::Shoes, "white sneakers", 0.3f, 0);
         d.set(Trait::Carrying, "black duffel bag", 0.9f, 0);
         d.set(Trait::Weapon, "handgun", 0.9f, 0);
-        const std::string said = radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
+        const std::string said = radio::crimeCall("silent alarm: armed robbery at Union Lake Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
         std::printf("    \"%s\"\n", said.c_str());
         std::string lower = said;
         for (char& c : lower)
@@ -269,7 +270,7 @@ int main()
         check(has("a black bomber jacket over a white t-shirt, blue jeans") && has("possibly white sneakers"),
               "every piece of clothing, with the shaky one marked possibly", 0);
         check(has("carrying a black duffel bag") && has("a handgun"), "the bag and the gun", 0);
-        check(has("two-eleven, armed robbery in progress, chased bank"), "the call goes out with its code and in plain words", 0);
+        check(has("two-eleven, armed robbery in progress, union lake bank"), "the call goes out with its code and in plain words", 0);
         check(has("code three") || has("caution"), "and how to roll: an armed suspect means code three", 0);
         // Short clipped sentences, the way a scanner reads: no sentence runs on.
         size_t longest = 0, from = 0;
@@ -289,7 +290,7 @@ int main()
         // Plates: witnesses read what they can; partial reads agree with the whole.
         SuspectDescription car;
         car.inCar = true;
-        car.set(Trait::Vehicle, "Toyoyo Calmly", 1, 0);
+        car.set(Trait::Vehicle, "Hoshida Serene", 1, 0);
         car.set(Trait::Plate, "7KXD418", 1, 0);
         check(witnessed(car, 4.0f, true, 1, 3, 0).get(Trait::Plate).size() <= 7 &&
                   witnessed(car, 15.0f, true, 4, 3, 0).get(Trait::Plate).size() <= 3,
@@ -746,6 +747,44 @@ int main()
         sim.services().backupAfter = keepBackup;
         sim.services().standDown();
         run(sim, 20.0f);
+    }
+
+    std::printf("A cruiser someone else drives flashes its own bar:\n");
+    {
+        int model = -1;
+        for (size_t i = 0; i < carCatalogue().size() && model < 0; ++i)
+            if (carCatalogue()[i].livery == Livery::Police && !carCatalogue()[i].hidden && sim.carModels()[i].hasLightBar)
+                model = int(i);
+        check(model >= 0, "a police car with a light bar in the catalogue", model);
+        const glm::vec3 me = sim.player().feet();
+        Car* cruiser = model >= 0 ? sim.cars().spawn(model, 0, me + glm::vec3(6.0f, 0.5f, 0.0f), 0.0f) : nullptr;
+        auto shows = [&](bool& on) {
+            for (const BarredVehicle& b : barredVehicles(sim))
+                if (b.car == cruiser) {
+                    on = b.on;
+                    return true;
+                }
+            return false;
+        };
+        bool on = false;
+        check(cruiser && !shows(on), "parked with its lights off, no bar flashes", 0);
+        if (cruiser) {
+            cruiser->controls.command(vehicles::Command::SirenLightsOnly);
+            const bool lit = shows(on) && on;
+            check(lit, "lights on: its own bar flashes", lit);
+            cruiser->controls.command(vehicles::Command::SirenLightsOnly);
+            check(!cruiser->controls.emergencyLights() && !shows(on), "and off again", 0);
+            sim.cars().remove(cruiser);
+        }
+        uint32_t beats = 0, units = 0;
+        std::vector<uint32_t> seen;
+        for (const BarredVehicle& b : barredVehicles(sim))
+            if (b.agent) {
+                ++units;
+                if (std::find(seen.begin(), seen.end(), b.beat) == seen.end())
+                    seen.push_back(b.beat), ++beats;
+            }
+        check(beats == units, "every unit out flashes on its own beat", units);
     }
 
     std::printf("A suspect who gets away:\n");

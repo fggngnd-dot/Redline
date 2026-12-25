@@ -6,6 +6,7 @@
 #include "Surfaces.h"
 #include "buildings/WheeliesTower.h"
 #include "buildings/MarinaPity.h"
+#include "buildings/ClassicTowers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -107,7 +108,15 @@ void handcuffTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
     const glm::vec2 c = (l.min + l.max) * 0.5f;
     const glm::vec2 base{24.0f, 30.0f}, top{14.5f, 19.0f};
     const float h = 344.0f;
-    taperedBox(mb, c - base, c + base, c - top, c + top, k, k + h, kBlackGlass, Material::Glass);
+    if (far) {
+        taperedBox(mb, c - base, c + base, c - top, c + top, k, k + h, kBlackGlass, Material::Glass);
+    } else {
+        // Near: the massing leaves the walkable storeys open (buildings/ClassicTowers.cpp fills them).
+        buildings::sidesExcept(mb, c - base, c + base, c - top, c + top, k, k + h, buildings::classicGaps(l.id), k, kBlackGlass,
+                               Material::Glass);
+        mb.quad({c.x - top.x, k + h, c.y - top.y}, {c.x - top.x, k + h, c.y + top.y}, {c.x + top.x, k + h, c.y + top.y},
+                {c.x + top.x, k + h, c.y - top.y}, kBlackGlass, Material::Glass);
+    }
     mb.texture = surfaces().metal;
     const int bays = 5;
     for (int face = 0; face < 4; ++face) {
@@ -156,9 +165,13 @@ void handcuffTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
         mb.ellipsoid(b + glm::vec3(0, 100.5f, 0), glm::vec3(0.6f), {1.0f, 0.1f, 0.05f}, Material::Emissive, 8, 5);
     }
     if (!far) {
+        // The granite plinth round the foot (a low step: the lobby doors open over it).
         mb.texture = surfaces().limestone;
-        mb.box({c.x - base.x - 2.0f, k, c.y - base.y - 2.0f}, {c.x + base.x + 2.0f, k + 1.2f, c.y + base.y + 2.0f}, {1.4f, 1.35f, 1.3f},
-               Material::Plain);
+        const glm::vec3 g{1.4f, 1.35f, 1.3f};
+        mb.box({c.x - base.x - 2.0f, k, c.y - base.y - 2.0f}, {c.x + base.x + 2.0f, k + 0.02f, c.y - base.y}, g, Material::Plain);
+        mb.box({c.x - base.x - 2.0f, k, c.y + base.y}, {c.x + base.x + 2.0f, k + 0.02f, c.y + base.y + 2.0f}, g, Material::Plain);
+        mb.box({c.x - base.x - 2.0f, k, c.y - base.y}, {c.x - base.x, k + 0.6f, c.y + base.y}, g, Material::Plain);
+        mb.box({c.x + base.x, k, c.y - base.y}, {c.x + base.x + 2.0f, k + 0.6f, c.y + base.y}, g, Material::Plain);
         mb.texture = -1;
     }
 }
@@ -171,12 +184,34 @@ void wrigglyBuilding(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool 
     mb.texture = surfaces().plaster;
     const glm::vec3 white{1.25f, 1.24f, 1.2f};
     // Main block toward the river (south), lower annex north.
-    mb.box({c.x - 22.0f, k, c.y - 4.0f}, {c.x + 22.0f, k + 62.0f, c.y + 24.0f}, white, Material::Facade);
+    if (far) {
+        mb.box({c.x - 22.0f, k, c.y - 4.0f}, {c.x + 22.0f, k + 62.0f, c.y + 24.0f}, white, Material::Facade);
+    } else {
+        // Near: the lobby, the agency floor and the clock room are open (buildings/ClassicTowers.cpp).
+        const auto gaps = buildings::classicGaps(l.id);
+        glm::vec2 hlo, hhi;
+        buildings::classicHole(l.id, hlo, hhi);
+        const glm::vec2 lo{c.x - 22.0f, c.y - 4.0f}, hi{c.x + 22.0f, c.y + 24.0f};
+        buildings::sidesExcept(mb, lo, hi, lo, hi, k, k + 62.0f, gaps, k, white, Material::Facade);
+        buildings::capWithHole(mb, lo, hi, k + 62.0f, c + hlo, c + hhi, white, Material::Facade);
+    }
     mb.box({c.x - 18.0f, k, c.y - 26.0f}, {c.x + 18.0f, k + 48.0f, c.y - 8.0f}, white, Material::Facade);
     mb.box({c.x - 6.0f, k + 18.0f, c.y - 8.0f}, {c.x + 6.0f, k + 24.0f, c.y - 4.0f}, white, Material::Facade); // the bridge between
     // The tower, stepping back, then the clock stage and lantern.
-    mb.box({c.x - 12.0f, k + 62.0f, c.y + 2.0f}, {c.x + 12.0f, k + 82.0f, c.y + 20.0f}, white, Material::Facade);
-    mb.box({c.x - 8.5f, k + 82.0f, c.y + 2.5f}, {c.x + 8.5f, k + 100.0f, c.y + 19.5f}, white, Material::Plain);
+    if (far) {
+        mb.box({c.x - 12.0f, k + 62.0f, c.y + 2.0f}, {c.x + 12.0f, k + 82.0f, c.y + 20.0f}, white, Material::Facade);
+        mb.box({c.x - 8.5f, k + 82.0f, c.y + 2.5f}, {c.x + 8.5f, k + 100.0f, c.y + 19.5f}, white, Material::Plain);
+    } else {
+        const auto gaps = buildings::classicGaps(l.id);
+        const glm::vec2 tlo{c.x - 12.0f, c.y + 2.0f}, thi{c.x + 12.0f, c.y + 20.0f};
+        buildings::sidesExcept(mb, tlo, thi, tlo, thi, k + 62.0f, k + 82.0f, gaps, k, white, Material::Facade);
+        // The tower's shoulders round the clock stage (its roof outside the stage).
+        buildings::capWithHole(mb, tlo, thi, k + 82.0f, {c.x - 8.5f, c.y + 2.5f}, {c.x + 8.5f, c.y + 19.5f}, white, Material::Plain);
+        const glm::vec2 slo{c.x - 8.5f, c.y + 2.5f}, shi{c.x + 8.5f, c.y + 19.5f};
+        buildings::sidesExcept(mb, slo, shi, slo, shi, k + 82.0f, k + 100.0f, gaps, k, white, Material::Plain);
+        mb.quad({slo.x, k + 100.0f, slo.y}, {slo.x, k + 100.0f, shi.y}, {shi.x, k + 100.0f, shi.y}, {shi.x, k + 100.0f, slo.y}, white,
+                Material::Plain);
+    }
     mb.texture = -1;
     if (!far) {
         // Clock faces on all four sides.
@@ -203,7 +238,7 @@ void wrigglyBuilding(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool 
                 mb.quad(q[0], q[1], q[2], q[3], glm::vec3(0.05f), Material::Plain);
             }
         }
-        sign(mb, "WRIGGLY", {c.x, k + 7.0f, c.y + 24.0f}, kSouth, 1.6f);
+        sign(mb, "CLOCKTOWER", {c.x, k + 7.0f, c.y + 24.0f}, kSouth, 1.6f);
     }
     mb.texture = surfaces().plaster;
     mb.box({c.x - 6.0f, k + 100.0f, c.y + 5.0f}, {c.x + 6.0f, k + 108.0f, c.y + 17.0f}, white, Material::Plain);
@@ -220,8 +255,18 @@ void tribulationTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool
     const glm::vec2 c = (l.min + l.max) * 0.5f;
     const glm::vec3 stone{1.55f, 1.5f, 1.4f};
     mb.texture = surfaces().limestone;
-    mb.box({c.x - 24.0f, k, c.y - 24.0f}, {c.x + 24.0f, k + 22.0f, c.y + 24.0f}, stone, Material::Facade);
-    mb.box({c.x - 16.0f, k + 22.0f, c.y - 16.0f}, {c.x + 16.0f, k + 112.0f, c.y + 16.0f}, stone, Material::Facade);
+    if (far) {
+        mb.box({c.x - 24.0f, k, c.y - 24.0f}, {c.x + 24.0f, k + 22.0f, c.y + 24.0f}, stone, Material::Facade);
+        mb.box({c.x - 16.0f, k + 22.0f, c.y - 16.0f}, {c.x + 16.0f, k + 112.0f, c.y + 16.0f}, stone, Material::Facade);
+    } else {
+        // Near: the Hall of Words, the newsroom and the Lantern are open (buildings/ClassicTowers.cpp).
+        const auto gaps = buildings::classicGaps(l.id);
+        const glm::vec2 blo{c.x - 24.0f, c.y - 24.0f}, bhi{c.x + 24.0f, c.y + 24.0f};
+        const glm::vec2 tlo{c.x - 16.0f, c.y - 16.0f}, thi{c.x + 16.0f, c.y + 16.0f};
+        buildings::sidesExcept(mb, blo, bhi, blo, bhi, k, k + 22.0f, gaps, k, stone, Material::Facade);
+        buildings::capWithHole(mb, blo, bhi, k + 22.0f, tlo, thi, stone, Material::Facade);
+        buildings::sidesExcept(mb, tlo, thi, tlo, thi, k + 22.0f, k + 112.0f, gaps, k, stone, Material::Facade);
+    }
     // Vertical piers that run up the faces.
     if (!far)
         for (int i = -3; i <= 3; ++i)
@@ -233,7 +278,15 @@ void tribulationTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool
             }
     // The crown: an octagonal lantern ringed by buttresses and pinnacles.
     const glm::vec3 top{c.x, k + 112.0f, c.y};
-    mb.loft({{top, 11.0f, 11.0f, stone}, {top + glm::vec3(0, 20.0f, 0), 9.0f, 9.0f, stone}}, {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    if (far) {
+        mb.loft({{top, 11.0f, 11.0f, stone}, {top + glm::vec3(0, 20.0f, 0), 9.0f, 9.0f, stone}}, {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    } else {
+        // Over the Lantern's ceiling only (the room inside: buildings/ClassicTowers.cpp).
+        const auto gaps = buildings::classicGaps(l.id);
+        const float y0 = gaps.back().y, r0 = 11.0f - 2.0f * (y0 - 112.0f) / 20.0f;
+        mb.loft({{glm::vec3(top.x, k + y0, top.z), r0, r0, stone}, {top + glm::vec3(0, 20.0f, 0), 9.0f, 9.0f, stone}}, {1, 0, 0}, {0, 0, -1}, 8,
+                Material::Plain, false, true);
+    }
     for (int i = 0; i < 8; ++i) {
         const float a = 2.0f * kPi * (float(i) + 0.5f) / 8.0f;
         const glm::vec3 d{std::cos(a), 0, std::sin(a)};
@@ -249,12 +302,12 @@ void tribulationTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool
     }
     mb.texture = -1;
     if (!far)
-        sign(mb, "TRIBULATION TOWER", {c.x, k + 6.0f, c.y + 24.0f}, kSouth, 1.2f);
+        sign(mb, "HERALD TOWER", {c.x, k + 6.0f, c.y + 24.0f}, kSouth, 1.2f);
 }
 
 void library(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
 {
-    // Harold Washingtome Library: red granite base, red brick above, huge
+    // Shy Town Central Library: red granite base, red brick above, huge
     // green-copper ornaments (with owls) at the roof's corners.
     plaza(mb, l.min, l.max, k);
     const glm::vec2 c = (l.min + l.max) * 0.5f;
@@ -289,7 +342,7 @@ void library(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
         }
     }
     if (!far) {
-        sign(mb, "HAROLD WASHINGTOME LIBRARY", glm::vec3(c.x, k + 15.5f, c.y + hz + 0.05f), kSouth, 1.6f, 30.0f);
+        sign(mb, "SHY TOWN CENTRAL LIBRARY", glm::vec3(c.x, k + 15.5f, c.y + hz + 0.05f), kSouth, 1.6f, 30.0f);
         // Tall arched windows on the brick: dark glass inset strips.
         for (const glm::vec3& d : dirs) {
             const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
@@ -418,7 +471,7 @@ void navelPier(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
     if (!far)
         sign(mb, "NAVEL PIER", {x0 + 4.0f - 0.05f, k + 15.0f, (z0 + z1) * 0.5f}, kWest, 2.4f);
 
-    // The Navel Gazer: a 60 m Ferris wheel facing along the pier.
+    // The Pier Wheel: a 60 m Ferris wheel facing along the pier.
     const glm::vec3 hub{x0 + 150.0f, k + 33.0f, z0 + 16.0f};
     const float R = 29.0f;
     const int spokes = far ? 16 : 40;
@@ -466,7 +519,7 @@ void navelPier(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, floa
         mb.loft({{a, 1.4f, 1.4f, white}, {b, 1.4f, 1.4f, white}}, {1, 0, 0}, {0, 1, 0}, 12, Material::Plain);
     }
     if (!far)
-        sign(mb, "THE NAVEL GAZER", {hub.x, k + 4.0f, z0 + 1.9f}, kNorth, 1.4f);
+        sign(mb, "THE PIER WHEEL", {hub.x, k + 4.0f, z0 + 1.9f}, kNorth, 1.4f);
 }
 
 // ---- Museum campus -------------------------------------------------------------------
@@ -505,7 +558,7 @@ void fieldMuseum(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
     mb.texture = -1;
     templeFront(mb, {c.x, k, c.y - 16.0f}, kNorth, 22.0f, 8, 15.0f, far);
     if (!far)
-        sign(mb, "FIELD MUSEUM OF NATURAL HYSTERIA", {c.x, k + 18.3f, c.y - 20.7f}, kNorth, 1.1f, 24.0f);
+        sign(mb, "SHY TOWN MUSEUM OF NATURAL HISTORY", {c.x, k + 18.3f, c.y - 20.7f}, kNorth, 1.1f, 24.0f);
 }
 
 void campusGround(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, float plazaR)
@@ -532,7 +585,7 @@ void sheddingAquarium(MeshBuilder& mb, const World& w, const LandmarkPlacement& 
             {1, 0, 0}, {0, 0, -1}, 8, Material::Glass, false, true);
     templeFront(mb, {c.x - 19.0f, k, c.y}, kWest, 14.0f, 4, 11.0f, far);
     if (!far)
-        sign(mb, "SHEDDING AQUARIUM", {c.x - 23.7f, k + 14.0f, c.y}, kWest, 1.0f, 16.0f);
+        sign(mb, "LAKEFRONT AQUARIUM", {c.x - 23.7f, k + 14.0f, c.y}, kWest, 1.0f, 16.0f);
 }
 
 void addledPlanetarium(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
@@ -544,7 +597,7 @@ void addledPlanetarium(MeshBuilder& mb, const World& w, const LandmarkPlacement&
     mb.texture = -1;
     mb.ellipsoid({c.x, k + 10.0f, c.y}, {13.5f, 11.0f, 13.5f}, kCopper, Material::Plain, far ? 16 : 32, far ? 8 : 16);
     if (!far)
-        sign(mb, "ADDLED PLANETARIUM", {c.x - 19.0f * 0.966f, k + 6.5f, c.y}, kWest, 0.9f, 14.0f);
+        sign(mb, "SHY TOWN PLANETARIUM", {c.x - 19.0f * 0.966f, k + 6.5f, c.y}, kWest, 0.9f, 14.0f);
 }
 
 // ---- Sports ------------------------------------------------------------------------
@@ -678,8 +731,8 @@ void wrigglyField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far
         const glm::vec2 corner = l.max * glm::vec2(0, 1) + l.min * glm::vec2(1, 0) + glm::vec2(5.0f, -5.0f);
         const glm::vec3 out = glm::normalize(glm::vec3(-1, 0, 1));
         mb.box({corner.x - 0.3f, k, corner.y - 0.3f}, {corner.x + 0.3f, k + 4.5f, corner.y + 0.3f}, kSteel, Material::Plain);
-        sign(mb, "WRIGGLY FIELD", {corner.x, k + 7.4f, corner.y}, out, 1.7f);
-        sign(mb, "HOME OF THE SHY TOWN GRUBS", {corner.x, k + 5.4f, corner.y}, out, 0.9f, 13.6f);
+        sign(mb, "LAKEVIEW FIELD", {corner.x, k + 7.4f, corner.y}, out, 1.7f);
+        sign(mb, "HOME OF THE SHY TOWN IVIES", {corner.x, k + 5.4f, corner.y}, out, 0.9f, 13.6f);
         mb.box({corner.x - 5.5f, k + 4.5f, corner.y - 5.5f}, {corner.x + 5.5f, k + 4.7f, corner.y + 5.5f}, {0.6f, 0.08f, 0.08f}, Material::Plain);
     }
 }
@@ -719,7 +772,7 @@ void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool fa
         mb.texture = -1;
     }
     if (!far)
-        sign(mb, "SHOULDER FIELD", {c.x, k + 8.0f, l.min.y + 2.0f}, kNorth, 2.2f);
+        sign(mb, "LAKEFRONT STADIUM", {c.x, k + 8.0f, l.min.y + 2.0f}, kNorth, 2.2f);
 }
 
 } // namespace

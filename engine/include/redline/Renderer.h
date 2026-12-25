@@ -1,5 +1,6 @@
 #pragma once
 #include "redline/Clusters.h"
+#include "redline/Clouds.h"
 #include "redline/Mesh.h"
 #include "redline/Occlusion.h"
 #include "redline/Textures.h"
@@ -85,6 +86,20 @@ struct Environment {
     float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
     float cloudDensity = 1.0f;       // how thick they are
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
+    // Volumetric clouds (clouds C1): how far the clouds have drifted with the
+    // wind aloft (m, x east, y south; the game adds wind x dt every frame) and
+    // the sun's strength ABOVE the clouds (weather dims sunIntensity under a
+    // storm, but the storm's own tops still shine). Negative = sunIntensity.
+    glm::vec2 cloudDrift{0.0f};
+    float cloudSun = -1.0f;
+    // How much of the sky's light the clouds overhead let through (clouds C2: 1 clear .. ~0.4 under a storm),
+    // for ambient and sky irradiance (the same clouds the cloud pass draws). Set by the game (weather/CloudSky).
+    // Twilight (set by forSun): xyz the horizon direction the sun set toward, w how strong the
+    // warm band low over that horizon is (0 by day and in full night).
+    glm::vec4 twilight{0.0f};
+    float cloudSkyDim = 1.0f;
+    float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
+    glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     // Storms and rain where the camera is (the game's weather system sets these):
@@ -93,6 +108,10 @@ struct Environment {
     // Winter (S1) where the camera is (the game's weather sets these):
     glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
     glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
+    // Wetness W5: x water soaked into porous things (brick, concrete, wood, soil) 0..1, y drops
+    // standing on glass and car paint 0..1, z evaporation (mm/h), w relative humidity 0..1.
+    // (Wind-driven rain on walls comes from rainFx.x and wind.)
+    glm::vec4 wetFx{0.0f, 0.0f, 0.0f, 0.7f};
     // Summer S10: x road heat 0..1 (mirage pools on sun-baked tarmac), y shimmer
     // 0..1 (the hot air boiling: less in wind), z sweat 0..1 (skin sheen), w humid haze.
     glm::vec4 summer{0.0f};
@@ -168,6 +187,9 @@ struct MeshInstance {
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
+    // 4096 with 1024: z also carries the snow on its branches (trees thread).
+    // 16384 on water: flood water (storm damage SD4): vertex colour r = silt, g = depth (m),
+    // uv = the current (m/s); muddy, shallow, streaked along the flow, no lake waves.
     // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
     // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.
@@ -301,6 +323,27 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // The game's graphics memory Windows keeps in system RAM instead (Direct3D 12, DXGI's
+    // non-local segment): it grows when the card is over-committed and Windows demotes
+    // resources, and anything drawn from there is read over PCIe (much slower).
+    float gpuSystemMemoryMB = 0.0f;
+    // Streamed meshes (Direct3D 12 copy queue, d3d12/GpuMemory.h): video
+    // memory reserved in geometry heaps and given out of them, upload memory
+    // still waiting for its copy, copies sent but not landed, and frames that
+    // drew a mesh before its copy landed (the GPU waited: should stay 0).
+    float streamHeapMB = 0.0f;
+    float streamUsedMB = 0.0f;
+    float streamDedicatedMB = 0.0f; // the part of streamUsedMB in resources of their own (too big for a heap)
+    float stagingMB = 0.0f;
+    uint32_t copiesInFlight = 0;
+    uint64_t copyWaits = 0;
+    // Direct3D 12 command recording (perf Q3): wall time from the first
+    // command to the last list closed, and how many lists the frame was sent
+    // as (the shadow cascades and the probe recorded on worker threads).
+    float recordMs = 0.0f;
+    uint32_t commandLists = 0;
+    bool parallelRecording = false;
+    bool asyncCompute = false; // the clusters' first culling pass ran on the compute queue
     // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
     const char* upscaler = "";
     int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
@@ -312,7 +355,7 @@ struct RenderStats {
 // Full-screen effects for how the person you play feels: drunk, high, hurt,
 // sick, in withdrawal. Applied at tone mapping. All zero = a clear head.
 struct ScreenEffects {
-    float blur = 0.0f;         // 0..1: soft focus (up to a few pixels)
+    float blur = 0.0f;         // soft focus: 6 px per unit at 1080p (0..1 a groggy head; ~3.3 behind the vehicle menu)
     float doubleVision = 0.0f; // 0..1: a drifting ghost of the picture
     float wobble = 0.0f;       // 0..1: the picture sways and warps
     float vignette = 0.0f;     // 0..1: dark edges closing in
@@ -323,10 +366,15 @@ struct ScreenEffects {
     glm::vec3 tint{1.0f};      // multiplies the colour, by tintAmount
     float tintAmount = 0.0f;
     float time = 0.0f;         // seconds, for anything that moves
+    // Impacts and menus (hud/ScreenMoments.h):
+    float fringe = 0.0f;       // 0..1: strong colour fringing and a radial smear out from the centre (a hard landing)
+    float flash = 0.0f;        // 0..1: the picture blown out toward a pale cyan-white (one over-exposed frame)
+    float backdrop = 0.0f;     // 0..1: a heavy blur (about 20 px at 1080p) behind a menu
     bool any() const
     {
         return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
-               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f;
+               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f || fringe > 0.0f ||
+               flash > 0.0f || backdrop > 0.0f;
     }
 };
 
@@ -423,6 +471,24 @@ public:
     // A sudden change (teleport, new time of day, a cut): set true and the
     // next frame takes its exposure straight away instead of adapting.
     bool resetExposure = true;
+    // Local exposure (Unreal's bilateral local exposure): on top of the one
+    // exposure for the whole picture, each part of the screen gets its own.
+    // The scene's brightness is split into a smooth base (an edge-aware blur
+    // at 1/16 size, mixed with a plain wide blur by localBlurredBlend) and
+    // the detail on top; only the base's contrast is squeezed, around the
+    // global exposure's middle grey. Bright sky and lit signs come down, a
+    // dark alley or room comes up, but texture and highlights keep their
+    // punch. Contrast 1 = no change; lower = flatter (0.6-1 is sensible).
+    // Settings graphics.local_exposure picks a level (0 off .. 3 strong).
+    bool localExposure = true;
+    float localHighlightContrast = 0.8f;  // squeeze on parts brighter than middle grey
+    float localShadowContrast = 0.88f;    // ... and on parts darker than it
+    float localBlurredBlend = 0.4f;       // 0 = edge-aware base only, 1 = plain blur (fewer halos, more ringing)
+    float localDetailStrength = 1.0f;     // texture on top of the base (1 = as shot)
+    // The preset levels for Settings graphics.local_exposure (0 off, 1 subtle, 2 normal, 3 strong).
+    void setLocalExposureLevel(int level);
+    // Dev view: shows the base layer's local exposure as a heat map (blue = lifted, red = pulled down).
+    bool showLocalExposure = false;
     // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
@@ -441,9 +507,33 @@ public:
     bool motionBlur = true;
     float motionBlurStrength = 0.5f;
     DepthOfField depthOfField;
+    // Volumetric clouds you can fly through (clouds C1): ray-marched through
+    // the scene at half the picture's size (then smoothed over frames), so
+    // they stand in front of mountains and swallow a plane that flies in.
+    // Off = the older sky-only clouds. quality: 0 low (48 steps) .. 3 ultra (160).
+    bool volumetricClouds = true;
+    int cloudQuality = 2;
+    // The weather map (redline/Clouds.h): what kind of cloud is where over the
+    // whole island. Until a game sends one, the camera's own cloud cover and
+    // storm (Environment) stand for the weather everywhere.
+    void setCloudMap(clouds::CloudMap map);
+    const clouds::CloudMap& cloudMap() const { return m_cloudMap; }
+
     // Lens dirt lit up by bright lights, slight colour fringing at the edges
     // and faint ghost reflections of bright lights (the lens, not the eye).
     bool lensEffects = true;
+    // Film-style tone curve (0..1): bright saturated light runs to white like
+    // film (AgX-style inset/outset around the ColorGrade curve) instead of
+    // clipping per channel. 0 = the plain per-channel curve. Greys unchanged.
+    float filmLook = 1.0f;
+
+    // Debug views (dev menu DEBUG, --pbr-range). 1 = PBR range check: every
+    // surface painted by whether its base colour is physically plausible (red
+    // too dark, yellow only for man-made blacks, blue brighter than snow,
+    // magenta a metal too dark; the rest its own albedo in grey). While a view
+    // is on, auto exposure, bloom and lens effects pause so the colours read
+    // true; the settings come back when it is switched off.
+    int debugView = 0;
 
     // The scene probe (reflections, both renderers, while reflectionsEnabled):
     // a small cube of the world around the camera, six faces of kProbeSize
@@ -556,6 +646,11 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+    // True when this renderer keeps texture layer `cacheId` (TextureSetData::
+    // cacheIds) in a cache of its own and will load it itself: pass it to
+    // TextureLibrary::build so those pixels aren't read for nothing.
+    // Direct3D 12 with DirectStorage does; called from several threads.
+    virtual bool hasOwnTextureCache(const std::string& cacheId) const { (void)cacheId; return false; }
 
     // 2D on top of everything: triangles (three vertices each), drawn in
     // order with alpha blending after the frame is finished. The caller
@@ -637,6 +732,30 @@ public:
     const std::vector<IndexRange>& drawRanges() const { return m_ranges; }
 
 protected:
+    // While a debug view is on, pauses the post effects that would tint its
+    // flat colours (see debugView); the destructor puts them back.
+    struct DebugViewPause {
+        Renderer& r;
+        bool on, autoExposure, bloom, lens;
+        explicit DebugViewPause(Renderer& renderer)
+            : r(renderer), on(renderer.debugView != 0), autoExposure(renderer.autoExposure),
+              bloom(renderer.bloomEnabled), lens(renderer.lensEffects)
+        {
+            if (on) r.autoExposure = r.bloomEnabled = r.lensEffects = false;
+        }
+        ~DebugViewPause()
+        {
+            if (on) { r.autoExposure = autoExposure; r.bloomEnabled = bloom; r.lensEffects = lens; }
+        }
+        DebugViewPause(const DebugViewPause&) = delete;
+        DebugViewPause& operator=(const DebugViewPause&) = delete;
+    };
+    clouds::CloudMap m_cloudMap;
+    glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
+    uint32_t m_cloudMapVersion = 0;
+    // The map the shaders use this frame: the game's, or one made from env.
+    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec2& range);
+    clouds::CloudMap m_envCloudMap;
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
     void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);
@@ -665,6 +784,7 @@ protected:
         ClusterView view;
         bool main = false;
         bool gpu = false; // the renderer culls this pass's clusters on the GPU (DrawBatch::gpuClusters)
+        bool probe = false; // a scene-probe face: culled triangles come off RenderStats::probeTriangles
     };
     const ClusterPass* m_clusterPass = nullptr;
     std::vector<IndexRange> m_ranges; // emptied by gatherDraws

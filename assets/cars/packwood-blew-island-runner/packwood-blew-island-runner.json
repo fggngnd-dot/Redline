@@ -1,0 +1,193 @@
+{
+ "id": "blew-island",
+ "name": "Blew Island Runner",
+ "maker": "Packwood",
+ "year": 1931,
+ "slug": "packwood-blew-island-runner",
+ "length": 5.05,
+ "width": 1.86,
+ "height": 1.8,
+ "wheelbase": 3.41,
+ "frontOverhang": 0.78,
+ "frontTrack": 1.47,
+ "rearTrack": 1.5,
+ "wheelRadius": 0.385,
+ "rearWheelRadius": 0.385,
+ "rimRadius": 0.245,
+ "tyreWidth": 0.16,
+ "rearTyreWidth": 0.16,
+ "clearance": 0.23,
+ "box": [
+  [
+   -0.9201,
+   0.2244,
+   -2.5156
+  ],
+  [
+   0.9201,
+   1.7999,
+   2.5268
+  ]
+ ],
+ "driverHips": [
+  0.35,
+  0.86,
+  -0.1
+ ],
+ "steeringWheel": [
+  0.35,
+  1.12,
+  0.1
+ ],
+ "hinges": {
+  "hood": {
+   "pivot": [
+    0,
+    1.175,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "openDegrees": 60
+  },
+  "door_front": {
+   "pivot": [
+    0.7150790500640869,
+    0.6,
+    -0.355
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "door_rear": {
+   "pivot": [
+    0.7150790500640869,
+    0.6,
+    -0.355
+   ],
+   "axis": [
+    0,
+    -1,
+    0
+   ],
+   "openDegrees": 62
+  },
+  "steering": {
+   "pivot": [
+    0.35,
+    1.12,
+    0.1
+   ],
+   "axis": [
+    0.0,
+    0.5877852522924731,
+    -0.8090169943749475
+   ],
+   "openDegrees": 170
+  }
+ },
+ "pivots": {
+  "engine": [
+   0.0,
+   0.7480000000000001,
+   1.2449999999999999
+  ],
+  "exhaust": [
+   0.0,
+   0.33,
+   1.1949999999999998
+  ]
+ },
+ "points": [
+  {
+   "name": "tow_front",
+   "at": [
+    0.3,
+    0.5100000000000001,
+    0.7448582649230957
+   ]
+  },
+  {
+   "name": "tow_rear",
+   "at": [
+    -0.3,
+    0.5100000000000001,
+    0.7448577880859375
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.79,
+    0.25,
+    1.14
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.79,
+    0.25,
+    1.14
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    0.79,
+    0.25,
+    -1.0600000000000003
+   ]
+  },
+  {
+   "name": "jack_points",
+   "at": [
+    -0.79,
+    0.25,
+    -1.0600000000000003
+   ]
+  }
+ ],
+ "triangles": {
+  "near": {
+   "body": 448001,
+   "glass": 20968,
+   "engine": 10062,
+   "exhaust": 4176,
+   "hood": 12652,
+   "door_front_left": 21074,
+   "door_front_right": 21074,
+   "door_rear_left": 22323,
+   "door_rear_right": 22323,
+   "glass_door_front_left": 4612,
+   "glass_door_front_right": 4612,
+   "glass_door_rear_left": 5064,
+   "glass_door_rear_right": 5064,
+   "steering": 2792,
+   "wheel_front": 37980,
+   "wheel_rear": 37980,
+   "brake_front": 1436,
+   "brake_rear": 1436
+  },
+  "light": {
+   "body": 57969,
+   "glass": 16416,
+   "far": 3934,
+   "wheel_front": 4276,
+   "wheel_front_far": 697,
+   "wheel_rear": 4276,
+   "wheel_rear_far": 697,
+   "brake_front": 240,
+   "brake_rear": 240
+  }
+ },
+ "trianglesUpClose": 762461,
+ "movingParts": 20
+}

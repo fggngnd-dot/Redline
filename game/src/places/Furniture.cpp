@@ -1,5 +1,6 @@
 #include "places/Furniture.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -95,6 +96,40 @@ const char* furnitureCategoryName(FurnitureCategory c)
     }
 }
 
+// A plant from its file stood in a tapered planter (fibreglass/ceramic, as offices use), its
+// roots sunk a little into the soil. Planter about 0.4-0.55 m tall, its rim a touch narrower
+// than the leaves.
+redline::MeshData potted(const redline::MeshData& plant, int k)
+{
+    const glm::vec3 raw = plant.bounds.max - plant.bounds.min;
+    const float spread = std::max(raw.x, raw.z);
+    const float r = std::clamp(spread * 0.3f, 0.16f, 0.27f);
+    const float h = std::clamp(0.3f + spread * 0.2f, 0.4f, 0.55f);
+    // Three finishes in turn: white gloss, charcoal, warm stone.
+    static const glm::vec3 kFinish[3] = {{0.82f, 0.81f, 0.78f}, {0.11f, 0.11f, 0.12f}, {0.52f, 0.47f, 0.41f}};
+    const glm::vec3 pot = kFinish[k % 3], soil(0.16f, 0.12f, 0.09f);
+    redline::MeshBuilder mb;
+    std::vector<redline::LoftRing> rings = {
+        {{0.0f, 0.0f, 0.0f}, r * 0.74f, r * 0.74f, pot * 0.8f},
+        {{0.0f, 0.03f, 0.0f}, r * 0.76f, r * 0.76f, pot},
+        {{0.0f, h - 0.035f, 0.0f}, r, r, pot},
+        {{0.0f, h, 0.0f}, r * 1.04f, r * 1.04f, pot},
+        {{0.0f, h, 0.0f}, r * 0.93f, r * 0.93f, soil},
+    };
+    mb.loft(rings, {1, 0, 0}, {0, 0, 1}, 28, redline::Material::Interior, true, true);
+    // Bring the model's own origin into the mesh, its roots 3 cm into the soil.
+    const glm::vec3 ground(-(plant.bounds.min.x + plant.bounds.max.x) * 0.5f, h - 0.03f - plant.bounds.min.y,
+                           -(plant.bounds.min.z + plant.bounds.max.z) * 0.5f);
+    redline::MeshData centred = plant;
+    centred.origin = glm::vec3(0.0f);
+    for (redline::Vertex& v : centred.vertices)
+        v.position += plant.origin;
+    mb.append(centred, glm::mat3(1.0f), ground);
+    redline::MeshData out = std::move(mb.data());
+    out.origin = glm::vec3(0.0f);
+    return out;
+}
+
 std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& textures)
 {
     std::vector<redline::MeshData> out(static_cast<size_t>(kFurnitureCount));
@@ -135,6 +170,10 @@ std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& text
                 turned.indices = data.indices;
                 data = std::move(turned);
             }
+            // The Poly Haven house plants are the plants alone, roots on the ground: stand each in a
+            // floor planter, as they'd be in a lobby or an office, or they read as weeds on the floor.
+            if (f.category == C::Plants)
+                data = potted(data, k);
             g_size[size_t(k)] = data.bounds.max - data.bounds.min;
             g_loaded[size_t(k)] = true;
             triangles += data.indices.size() / 3;

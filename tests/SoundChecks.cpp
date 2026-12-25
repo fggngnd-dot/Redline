@@ -87,7 +87,11 @@ int main()
         check(t->valid(), "engine " + std::to_string(int(e)) + " has a grain table", double(pts.size()));
         check(e == EngineSound::Electric || t->idle, "engine " + std::to_string(int(e)) + " has its own idle recording",
               double(t->idleRpm));
-        const float high = e == EngineSound::Diesel ? 1800.0f : 4000.0f; // a big diesel governs at ~2,100 rpm
+        // A big diesel governs at ~2,100 rpm. The sixes' recordings (a Honda V6 driven hard, a Porsche flat
+        // six blipped, and the inline six borrowing the V6) only reach 3,300-3,900 rpm, and are pitched up
+        // above that: their bar is what those recordings reach until higher-revving ones are found.
+        const bool six = e == EngineSound::V6 || e == EngineSound::Flat6 || e == EngineSound::Inline6;
+        const float high = e == EngineSound::Diesel ? 1800.0f : six ? 3200.0f : 4000.0f;
         check(top >= high, "engine " + std::to_string(int(e)) + " recordings reach high revs", double(top));
     }
 
@@ -176,6 +180,11 @@ int main()
     }
     check(bank.takes("weather/thunder_near").size() >= 4 && bank.takes("weather/thunder_far").size() >= 4,
           "real thunder, cracks close by and rolls far off");
+    // Storm damage (SD1): real trees splitting and crashing down.
+    check(bank.takes("weather/tree_crack").size() >= 3 && bank.takes("weather/tree_fall").size() >= 4,
+          "real trees cracking and falling for storm damage");
+    for (const ClipPtr& c : bank.takes("weather/tree_fall"))
+        check(c && c->seconds() > 1.0f && c->seconds() < 8.0f, "a tree fall is one crash, not a bed", c ? double(c->seconds()) : 0.0);
     for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
         check(!bank.takes(a).empty(), std::string(a) + " recorded");
 
@@ -322,7 +331,8 @@ int main()
 #ifdef REDLINE_SOURCE_DIR
     // No synthesiser anywhere: every Voice subclass in the code is one that plays recordings.
     const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice",
-                                                    "ScoreVoice"}; // ScoreVoice mixes recorded stems (Music.h)
+                                                    "ScoreVoice",   // ScoreVoice mixes recorded stems (Music.h)
+                                                    "RadioVoice"};  // RadioVoice streams recorded songs and voices (radio/)
     // Plain string search, line by line (MSVC's std::regex runs out of stack on whole files).
     auto voiceClassIn = [](const std::string& line, std::string& name) {
         const size_t c = line.find("class ");

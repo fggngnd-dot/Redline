@@ -47,6 +47,9 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
 {
     env.rain = std::max(env.rain, rainAmount(here.rainRate));
     env.wetness = std::max(env.wetness, ground.wet);
+    // Wetness W5: what soaked in, drops on glass, how fast it's drying, the air's humidity.
+    env.wetFx = glm::vec4(std::max(env.wetFx.x, std::clamp(ground.porous, 0.0f, 1.0f)), std::max(env.wetFx.y, std::clamp(ground.glass, 0.0f, 1.0f)),
+                          std::max(ground.evap, 0.0f), std::clamp(ground.humid, 0.0f, 1.0f));
     // Winter (S1): falling snow (flakes in the same particle box as the rain,
     // murk from snowfall), snow on the ground, the roads' slush and ice.
     {
@@ -130,7 +133,7 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
     // What the shaders need for the storm's clouds and rain (W2): a low, heavy deck,
     // towers, murk from the rain rate, water on the roads.
     env.storm = glm::vec4(sev, std::clamp(here.towering, 0.0f, 1.0f), std::clamp(here.stratus, 0.0f, 1.0f), std::clamp(lightning, 0.0f, 1.0f));
-    env.rainFx = glm::vec4(std::max(here.rainRate, 0.0f), here.cloudBase, std::clamp(ground.puddles, 0.0f, 1.0f), std::max(ground.film, 0.0f));
+    env.rainFx = glm::vec4(std::max(here.rainRate, 0.0f), here.cloudBase, std::max(env.rainFx.z, std::clamp(ground.puddles, 0.0f, 1.0f)), std::max(ground.film, 0.0f));
     // Under a storm the whole sky closes into one dark, blue-grey dome, like a real
     // thunderstorm. Only under a strong supercell (the sky before a tornado) does
     // the light turn green: deep, water-laden cloud soaks up the red.
