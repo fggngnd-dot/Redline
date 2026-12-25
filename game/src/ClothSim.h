@@ -51,6 +51,11 @@ bool updateCloth(ClothState& state, const ClothRig& rig, const redline::SkinnedM
                  const std::vector<glm::mat4>& boneMatrices, const glm::vec3& anchor, float dt, const ClothWeather& weather,
                  std::vector<redline::Vertex>& skinned);
 
+// Finds the patches of a garment (vertices first..first + count of the bind pose) that updateFolds measures.
+void findFolds(const std::vector<redline::Vertex>& bindPose, uint32_t first, uint32_t count, ClothRig& rig);
+// How bunched up the cloth is in this pose (after updateCloth): the shader raises folds across it there.
+void updateFolds(const ClothRig& rig, std::vector<redline::Vertex>& skinned);
+
 // The guides as skin bones (people drawn with GPU skinning).
 struct ClothBones {
     struct Bone {

@@ -96,7 +96,7 @@ GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(dat
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 4, GL_SHORT, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, normal))); // w: own wetness
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 3, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, color)));
+    glVertexAttribPointer(2, 4, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, color)));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 1, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, material)));
     glEnableVertexAttribArray(4);
@@ -300,7 +300,7 @@ void GLRenderer::releaseCloudTargets()
     m_cloudHistoryValid = false;
 }
 
-void GLRenderer::uploadFrameCloudMap(const Environment& env, clouds::CloudMap const*& map, glm::vec2& range)
+void GLRenderer::uploadFrameCloudMap(const Environment& env, clouds::CloudMap const*& map, glm::vec3& range)
 {
     map = &frameCloudMap(env, range);
     if (!m_cloudMap.valid() || m_cloudWeatherVersion != m_cloudMapVersion) {
@@ -315,7 +315,7 @@ void GLRenderer::drawCloudShadow(const Environment& env, const CameraView& camer
     if (!volumetricClouds || !m_cloudShadowShader || !m_cloudShadowFbo)
         return;
     const clouds::CloudMap* map = nullptr;
-    glm::vec2 range{0.0f};
+    glm::vec3 range{0.0f};
     uploadFrameCloudMap(env, map, range);
     // Snapped to whole texels so the shadows don't crawl as the camera moves.
     const float texel = kCloudShadowArea / float(kCloudShadowSize);
@@ -347,6 +347,9 @@ void GLRenderer::drawCloudShadow(const Environment& env, const CameraView& camer
     sh.set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, 0.0f));
     sh.set("uCloudMarch", glm::vec4(range.x, range.y, 0.0f, 0.0f));
     sh.set("uShadowArea", glm::vec4(corner, kCloudShadowArea, 0.0f));
+    for (int i = 0; i < 4; ++i)
+        sh.set(("uCloudStorms[" + std::to_string(i) + "]").c_str(), env.cloudStorms[i]); // thunderheads shade the ground too
+    sh.set("uCloudAloft", glm::vec4(env.cloudAloft, 0.0f, 0.0f));
     drawFullscreen();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
@@ -362,7 +365,7 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
         return;
     if (m_cloudTargets[0].width != std::max((viewportSize.x + 1) / 2, 1) || m_cloudTargets[0].height != std::max((viewportSize.y + 1) / 2, 1))
         createCloudTargets(viewportSize);
-    glm::vec2 range{0.0f};
+    glm::vec3 range{0.0f};
     const clouds::CloudMap* mapPtr = nullptr;
     uploadFrameCloudMap(env, mapPtr, range);
     const clouds::CloudMap& map = *mapPtr;
@@ -400,8 +403,11 @@ void GLRenderer::drawClouds(const Environment& env, const CameraView& camera, co
     const float cloudSun = env.cloudSun >= 0.0f ? env.cloudSun : env.sunIntensity;
     m_cloudShader->set("uCloudSky", glm::vec4(env.cloudDrift, cloudSun, float(m_cloudFrame++ % 1024u)));
     m_cloudShader->set("uCloudGlow", glm::vec4(env.cloudCityGlow, env.cloudCirrus));
+    for (int i = 0; i < 4; ++i)
+        m_cloudShader->set(("uCloudStorms[" + std::to_string(i) + "]").c_str(), env.cloudStorms[i]);
+    m_cloudShader->set("uCloudAloft", glm::vec4(env.cloudAloft, 0.0f, 0.0f));
     static const float kSteps[4] = {48.0f, 72.0f, 110.0f, 160.0f};
-    m_cloudShader->set("uCloudMarch", glm::vec4(range.x, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
+    m_cloudShader->set("uCloudMarch", glm::vec4(range.z, range.y, kSteps[std::clamp(cloudQuality, 0, 3)],
                                                 (m_cloudHistoryValid && !cut) ? 1.0f : 0.0f));
     m_cloudShader->set("uFullSize", glm::vec2(viewportSize));
     m_cloudShader->set("uCloudPass", glm::vec4(1.0f, 0.0f, cloudQuality >= 2 ? 1.0f : 0.0f, 0.0f)); // z: gap scraps (high quality)
@@ -611,7 +617,9 @@ void GLRenderer::createTargets(glm::ivec2 size)
     m_targetSize = size;
     const int w = size.x, h = size.y;
     m_sceneColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
-    m_sceneSurface = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    // Normal + distance: 32-bit floats (in half floats the distance moves in 1-2 mm steps at
+    // arm's length, which ambient occlusion drew as contour rings across a close-up face).
+    m_sceneSurface = makeTexture(GL_RGBA32F, GL_RGBA, GL_FLOAT, w, h, GL_NEAREST);
     m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneMotion = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);
@@ -1473,6 +1481,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_tonemapShader->set("uFxB", glm::vec4(fx.desaturate, fx.hueShift, fx.pulse, fx.blackout));
         m_tonemapShader->set("uFxC", glm::vec4(fx.tint, fx.tintAmount));
         m_tonemapShader->set("uFxD", glm::vec4(fx.time, fx.fringe, fx.flash, fx.backdrop));
+        m_tonemapShader->set("uFxE", glm::vec4(std::clamp(fx.lensWater, 0.0f, 1.0f), std::clamp(fx.lensStreak, 0.0f, 1.0f), 0.0f, 0.0f));
     }
     drawFullscreen();
     if (fxaa) {

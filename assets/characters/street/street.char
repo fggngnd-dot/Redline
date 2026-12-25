@@ -1,0 +1,14 @@
+# Redline wardrobe pack (no skin of its own), made by tools/characters/build_character.py --shape-only from street.json
+name street
+target street.target
+garment jeans jeans.garment
+garment chinos chinos.garment
+garment shorts shorts.garment
+garment trainers trainers.garment
+wardrobe bottom wardrobe_bottom_albedo.jpg wardrobe_bottom_normal.jpg wardrobe_bottom_arm.jpg
+garment tee tee.garment
+garment longsleeve longsleeve.garment
+garment shirt shirt.garment
+garment sweatshirt sweatshirt.garment
+garment bomber bomber.garment
+wardrobe top wardrobe_top_albedo.jpg wardrobe_top_normal.jpg wardrobe_top_arm.jpg

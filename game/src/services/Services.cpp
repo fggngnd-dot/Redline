@@ -77,10 +77,23 @@ void EmergencyServices::findDetectiveModel()
 {
     // Detectives drive the patrol car's civilian twin: the same body, no light bar, no livery.
     m_detectiveModel = m_policeModel;
+    m_policeSuvModel = -1;
+    m_policeMarshalModel = -1;
     const auto& designs = carCatalogue();
     if (m_policeModel < 0 || size_t(m_policeModel) >= designs.size())
         return;
     const CarDesign& patrol = designs[size_t(m_policeModel)];
+    // Today's patrol (not a period squad car) shares the beat with the Trailmaster Pursuit SUV and the Redfield
+    // Marshal (a 2008 police sedan), when their packs are here.
+    if (patrol.madeFrom == 0)
+        for (size_t i = 0; i < designs.size() && i < m_models.size(); ++i) {
+            if (designs[i].hidden)
+                continue;
+            if (designs[i].slug == "garland-trailmaster-pursuit")
+                m_policeSuvModel = int(i);
+            else if (designs[i].slug == "redfield-marshal")
+                m_policeMarshalModel = int(i);
+        }
     for (size_t i = 0; i < designs.size() && i < m_models.size(); ++i) {
         const CarDesign& d = designs[i];
         if (d.livery == Livery::None && d.duty == Livery::None && d.make == patrol.make && d.style == patrol.style &&
@@ -97,6 +110,10 @@ int EmergencyServices::modelOf(const ServiceUnit& u) const
         return u.id % 3 == 0 ? m_armyApcModel : m_armyTruckModel; // one armoured car to two trucks
     if (u.detective)
         return m_detectiveModel;
+    if (u.kind == UnitKind::Police && m_policeSuvModel >= 0 && u.id % 3 == 1)
+        return m_policeSuvModel; // one SUV to two sedans
+    if (u.kind == UnitKind::Police && m_policeMarshalModel >= 0 && u.id % 3 == 2)
+        return m_policeMarshalModel; // and of those, the Marshal one
     if (u.ladder && m_ladderModel >= 0)
         return m_ladderModel;
     return u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
@@ -2101,10 +2118,27 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
             return !a->wounds.dead;
         return a->wounds.bleedRate() > b->wounds.bleedRate();
     });
+    // Someone shot is still going down (reeling, or a ragdoll for a few seconds before they lie still): they
+    // count as living casualties waiting for a crew, so the dead beside them don't take the ambulances first.
+    // (The dead go down at once, the living 2-16 s later: the first calls went to the bodies and the
+    // wounded bled out waiting.)
+    std::vector<const Pedestrian*> stillGoingDown;
+    for (const auto& pp : people.people())
+        if (!pp->hidden && !pp->wounds.dead && pp->wounds.hurt() &&
+            (pp->state == Pedestrian::State::Ragdoll || pp->state == Pedestrian::State::Down) &&
+            std::find(m_patients.begin(), m_patients.end(), pp->id) == m_patients.end())
+            stillGoingDown.push_back(pp.get());
     for (Pedestrian* pp : order) {
         const Pedestrian& p = *pp;
         if (std::find(m_patients.begin(), m_patients.end(), p.id) != m_patients.end())
             continue;
+        if (p.wounds.dead) {
+            bool living = false;
+            for (const Pedestrian* q : stillGoingDown)
+                living |= flatDistance(q->position, p.position) < 30.0f;
+            if (living)
+                continue; // (their turn comes once the living have crews)
+        }
         auto it = m_downSince.find(p.id);
         if (it == m_downSince.end()) {
             m_downSince[p.id] = time;

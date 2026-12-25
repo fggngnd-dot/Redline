@@ -161,7 +161,7 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     if (it != m_bars.end())
         return it->second;
     const CarModelData& md = sim.carModels()[size_t(model)];
-    const Livery livery = carCatalogue()[size_t(model)].livery;
+    const Livery livery = serviceOf(carCatalogue()[size_t(model)]);
     const glm::vec3 red{1.0f, 0.06f, 0.04f}, blue{0.08f, 0.25f, 1.0f}, amber{1.0f, 0.48f, 0.02f};
     // The city's trucks (city/): amber beacons both sides.
     const glm::vec3 left = cityLivery(livery) ? amber : red;
@@ -409,7 +409,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             // about a third as bright; and lit from 0.7 m above the bar so the
             // car's own roof, glass and bonnet aren't lit from a hand's width away.
             const CarModelData& md = sim.carModels()[size_t(a.model)];
-            const bool police = carCatalogue()[size_t(a.model)].livery == Livery::Police;
+            const bool police = serviceOf(carCatalogue()[size_t(a.model)]) == Livery::Police;
             const bool amber = cityLivery(carCatalogue()[size_t(a.model)].livery);
             const glm::vec3 red = amber ? glm::vec3(1.0f, 0.42f, 0.05f) : glm::vec3(1.0f, 0.05f, 0.03f), blue{0.06f, 0.22f, 1.0f};
             const glm::vec2 wash = lightBarWash(time, a.beat, darkness);

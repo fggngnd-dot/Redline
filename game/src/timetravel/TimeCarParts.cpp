@@ -1,6 +1,7 @@
 #include "timetravel/TimeCarParts.h"
 
 #include "MeshPack.h"
+#include "OneOffCars.h"
 
 #include <redline/Log.h>
 #include <redline/MeshBuilder.h>
@@ -221,6 +222,8 @@ bool readTimeCarSpec(const std::string& path, TimeCarSpec& s)
     s.doorLeft = hinge("hinges.door_left", "openDegrees");
     s.doorRight = hinge("hinges.door_right", "openDegrees");
     s.hatch = hinge("hinges.fuel_hatch", "openDegrees");
+    if (j.has("hinges.hood.openDegrees"))
+        s.hood = hinge("hinges.hood", "openDegrees");
     s.steering = hinge("hinges.steering", "openDegrees");
     s.foldFront = hinge("hover.front", "degrees");
     s.foldRear = hinge("hover.rear", "degrees");
@@ -250,7 +253,7 @@ const TimeCarSpec& timeCarSpec()
 {
     static const TimeCarSpec spec = [] {
         TimeCarSpec s;
-        if (!readTimeCarSpec(redline::assetPath("cars/aeon/aeon.json"), s))
+        if (!readTimeCarSpec(vehicleAssetPath("aeon/aeon.json"), s))
             s = {};
         return s;
     }();
@@ -280,7 +283,7 @@ bool TimeCarParts::load()
     static const char* const paired[] = {"wheel_front", "wheel_rear", "caliper", "caliper_rear", "hover_arm_front",
                                          "hover_arm_rear", "hover_slide_front", "hover_slide_rear"};
     size_t triangles = 0;
-    for (auto& [name, data] : meshpack::readMeshPack(redline::assetPath("cars/aeon/aeon.carpack"), "RLCARPK2")) {
+    for (auto& [name, data] : meshpack::readMeshPack(vehicleAssetPath("aeon/aeon.carpack"), "RLCARPK2")) {
         if (name == "body" || name == "glass" || name == "mid" || name == "far")
             continue;
         triangles += data.indices.size() / 3;
@@ -375,6 +378,7 @@ void TimeCarParts::draw(const Look& look, std::vector<redline::MeshInstance>& ou
         put(d == 0 ? "door_glass_left" : "door_glass_right", door, false, true);
     }
     put("fuel_hatch", hinged(m_spec.hatch, look.hatch));
+    put("hood", hinged(m_spec.hood, look.hood));
     put(fuelFor(look.circuits->present.year) == Fuel::Core ? "reactor_core" : "reactor_trash", {});
     // The wheel in his hands turns further than the road wheels.
     {

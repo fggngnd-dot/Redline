@@ -104,6 +104,11 @@ struct Environment {
     glm::vec4 twilight{0.0f};
     float cloudSkyDim = 1.0f;
     float cloudCirrus = 0.0f;         // 0..1 how much cirrus streaks the sky at ~9 km (clouds C3)
+    // Thunderheads (clouds C3): up to four, xy the tower's centre (world x/z), z its radius (m),
+    // w its base height (m, whole part) + strength (fraction; 0 = none); cloudAloft the wind
+    // aloft's direction (the anvils stream out along it). Set by the game (weather/CloudSky).
+    glm::vec4 cloudStorms[4]{};
+    glm::vec2 cloudAloft{1.0f, 0.0f};
     glm::vec3 cloudCityGlow{0.0f};   // the city's lights on the cloud base at night (linear, before exposure)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
@@ -202,6 +207,9 @@ struct MeshInstance {
     // Skinned meshes (MeshData::skin): where this copy's bones start in
     // Renderer::bonePalette (-1 = not skinned, drawn as modelled).
     int32_t bones = -1;
+    // Optional: the same copy's bones as they were last frame, also in the palette (-1 = unknown: it is taken to
+    // have moved as one piece). Keeps swinging hair sharp under temporal anti-aliasing.
+    int32_t previousBones = -1;
     // Dithered cross-fade between detail levels (screen-door, so no sorting):
     // +t = fading in, drawn on a fraction t of the pixels; -t = fading out,
     // drawn on the other 1 - t. A pair with the same t fills every pixel once.
@@ -375,6 +383,11 @@ struct ScreenEffects {
     float fringe = 0.0f;       // 0..1: strong colour fringing and a radial smear out from the centre (a hard landing)
     float flash = 0.0f;        // 0..1: the picture blown out toward a pale cyan-white (one over-exposed frame)
     float backdrop = 0.0f;     // 0..1: a heavy blur (about 20 px at 1080p) behind a menu
+    // Water on the lens or windscreen (flying through cloud, rain on the glass): not how you
+    // feel, but drawn in the same pass. lensWater 0..1 how many drops; lensStreak 0..1 how fast
+    // they run back across the glass (0 = beads that cling).
+    float lensWater = 0.0f;
+    float lensStreak = 0.0f;
     bool any() const
     {
         return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
@@ -761,9 +774,11 @@ protected:
     };
     clouds::CloudMap m_cloudMap;
     glm::vec2 m_cloudRange{0.0f}; // lowest base, highest top on the map
+    bool m_cloudRaining = false;  // rain shafts under it: the march starts at the ground
     uint32_t m_cloudMapVersion = 0;
     // The map the shaders use this frame: the game's, or one made from env.
-    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec2& range);
+    // range: x lowest base, y highest top, z where the march starts (the ground under rain, else x).
+    const clouds::CloudMap& frameCloudMap(const Environment& env, glm::vec3& range);
     clouds::CloudMap m_envCloudMap;
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
@@ -781,6 +796,7 @@ protected:
         int32_t bones = -1;     // MeshInstance::bones
         float fade = 0.0f;      // MeshInstance::fade
         bool coarseOnly = false; // from coarseMeshes: drawn only into the scene probe
+        int32_t previousBones = -1; // MeshInstance::previousBones
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
