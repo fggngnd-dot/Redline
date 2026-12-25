@@ -16,6 +16,7 @@
 #include "water/BoatDeck.h"
 #include "water/Swimmer.h"
 
+#include <redline/anim/PoseBlend.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
 
@@ -150,6 +151,7 @@ public:
     const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones() const { return m_bones; }
     glm::vec3 feet() const;
     glm::vec3 velocity() const;
+    float jogging() const { return m_jogging; } // 0..1: running with empty hands (they close loosely)
     float yaw() const { return m_yaw; }
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
@@ -184,6 +186,8 @@ public:
     // Teo's phone (phone/Phone.h), set by the game each frame: how far it's up
     // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
     float phoneRaise = 0.0f;
+    float sayStress = 0.0f; // 0..1: on a word he leans on (a small nod)
+    bool saying = false; // speaking a recorded line to somebody in front of him: hands moving, eyes on them (set each frame)
     bool phoneAtEar = false;
     // The phone's camera app: 0 off, 1 rear camera (he faces phoneCameraYaw and holds it
     // up at the eye), 2 selfie (he faces phoneCameraYaw, his right arm out to phoneCameraAt,
@@ -254,6 +258,15 @@ private:
     bool m_crouched = false;
     glm::vec3 m_hideSpot{0.0f};
     float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
+    float m_atEase = 0.0f; // 0..1: standing relaxed, limbs hanging straighter than the captured idles
+    float m_nod = 0.0f;      // eased `sayStress`
+    float m_say = 0.0f;      // 0..1: eased `saying`
+    float m_walkTall = 0.0f; // 0..1: walking, arms nearer his sides
+    float m_jogging = 0.0f;  // 0..1: running with empty hands
+    float m_turnSpeed = 0.0f; // rad/s: how fast he is coming round to the way he's going
+    float m_turnLeft = 0.0f;  // radians still to go (his head leads)
+    bool m_settling = false;  // let go of the stick: the stride settles into a stand
+    redline::anim::PoseInertializer m_settle;
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
     float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
     float m_staggerGuard = 0.0f; // no bullet stagger until this runs out

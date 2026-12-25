@@ -28,6 +28,7 @@
 option(REDLINE_DOWNLOAD_VEHICLES "Fetch the handed-over vehicles (needs a GitHub sign-in with access)" ON)
 set(REDLINE_VEHICLES_REPO "fggngnd-dot/Redline-Vehicles" CACHE STRING "The private repository the vehicle packs are in")
 set(REDLINE_VEHICLES_REF "main" CACHE STRING "The branch (or commit) of it whose packs/ folder holds the packs")
+# (Until 12-24 the packs were on a work branch; a build folder made then still has it cached: new packs are only on main.)
 if(REDLINE_VEHICLES_REF STREQUAL "claude/project-thread-rv331b")
     set(REDLINE_VEHICLES_REF "main" CACHE STRING "The branch (or commit) of it whose packs/ folder holds the packs" FORCE)
 endif()

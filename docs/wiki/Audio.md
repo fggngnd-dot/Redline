@@ -51,6 +51,10 @@ hardware drum machines count as real.
   for them.
 - **Voices**: lines are written with a voice slot and a recording script (`assets/voice/`, `docs/voice/`)
   for real actors to record. Missing takes show as subtitles.
+- **Teo's lines** have his mouth matched to the recording. Record the line, then
+  `blender -b --factory-startup -P tools/voice/mouths.py -- take take.wav "The words he says." assets/voice/teo`
+  writes the take and a `.mouth` file that says when each sound is made. Whenever a mission or a call has him say
+  those words, the take plays and his lips follow (`game/src/VoiceFace.cpp`). Try one with `--say "The words he says."`.
 
 ## Adding a sound
 

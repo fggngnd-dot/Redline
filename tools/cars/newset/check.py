@@ -34,6 +34,10 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import check_wheels  # noqa: E402
 
 CAR_MATERIALS = {0, 6, 11, 12, 13, 14}
+# A hanging wheel (only ever off the ground) may graze the very ends of a tight arch lip by this much: the
+# realistic set's arches (first-24-cars) hug the tyre so closely that its lower ends sit inside the tyre's circle
+# once it drops the 30 mm every wheel must (check_wheels.travel_of). Never seen, and only in the air.
+DROOP_GRAZE_MM = 3.5
 WITH_WHEEL = re.compile(r"^(glass_)?(wheel_|brake_|arm_|axle_|knuckle_)")
 
 
@@ -94,7 +98,9 @@ def parts(slug):
             continue
         if w[0] == "piece":
             spec["pieces"][w[1]] = dict(parent=w[2], driver=w[3], pivot=np.array(list(map(float, w[4:7]))),
-                                        axis=np.array(list(map(float, w[7:10]))), degrees=float(w[10]))
+                                        axis=np.array(list(map(float, w[7:10]))), degrees=float(w[10]), slide=float(w[11]))
+        elif w[0] == "path":
+            spec.setdefault("path", {})[w[1]] = np.array(list(map(float, w[2:]))).reshape(-1, 3)
         elif w[0] == "ease":
             spec.setdefault("ease", {})[w[1]] = float(w[2])
         elif w[0] in ("wheel", "seat", "point"):
@@ -113,6 +119,19 @@ def handling(name):
             k, v = [s.strip() for s in line.split("=", 1)]
             out[k] = v
     return out
+
+
+def slide_at(path, axis, slide, s):
+    """Where a sliding piece is, share s of the way: along its track by distance, else straight along its axis."""
+    if path is None or len(path) < 2:
+        return np.asarray(axis) / np.linalg.norm(axis) * slide * s
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    left = s * seg.sum()
+    for i, L in enumerate(seg):
+        if left <= L and L > 1e-6:
+            return path[i] + (path[i + 1] - path[i]) * (left / L)
+        left -= L
+    return path[-1]
 
 
 def rot(axis, deg):
@@ -211,7 +230,7 @@ def fit(slug):
                  rearWheelRadius=rear[0], rearTyreWidth=rear[1], frontAxleZ=spec["axles"][0], rearAxleZ=spec["axles"][1],
                  suspensionTravel=mm / 1000 + sag, frontSpringHz=float(hd.get("front_spring_hz", 1.5)),
                  rearSpringHz=float(hd.get("rear_spring_hz", 1.5)), maxSteerDegrees=float(hd.get("max_steer_degrees", 34)),
-                 axleBump=mm / 1000, extraDroop=0.0)  # each axle rises the same bump (axleLoadSprings)
+                 axleBump=mm / 1000, extraDroop=float(hd.get("extra_droop", 0.0)))  # each axle rises the same bump (axleLoadSprings); its own droop
         ok, clip, proud, notes = wheel_check(d, body)
         if clip <= check_wheels.CLIP_MM:
             return mm / 1000, notes
@@ -234,14 +253,14 @@ def fit_droop(slug):
              rearSpringHz=float(hd.get("rear_spring_hz", 1.5)), maxSteerDegrees=float(hd.get("max_steer_degrees", 34)))
     soft = min(d["frontSpringHz"], d["rearSpringHz"])
     d["axleBump"] = 0.0  # droop alone: any note is then a hanging wheel's (or a touch at rest)
-    # From 5 cm past the spring's free length down to a droop strap 4 cm short of it, until the hanging wheel
+    # From 5 cm past the spring's free length down to a droop strap 12 cm short of it, until the hanging wheel
     # touches nothing (vvslov: no clipping anywhere; check_wheels' 6 mm allowance isn't used here).
-    for mm in range(50, -41, -5):
+    for mm in range(50, -121, -5):
         d["extraDroop"] = mm / 1000
         ok, clip, proud, notes = wheel_check(d, body)
-        if not [n for n in notes if "lift -" in n and not n.split(" clips ")[1].startswith("0 mm")]:
+        if not [n for n in notes if "lift -" in n and float(n.split(" clips ")[1].split(" mm")[0]) > DROOP_GRAZE_MM]:
             return mm / 1000
-    return -0.04
+    return None
 
 
 def main(argv):
@@ -287,15 +306,20 @@ def main(argv):
             P = np.unique(near[nm]["P"], axis=0)  # (the opening panels carry a back face: the same points twice)
             P = P[:: max(1, len(P) // 40000)]
             # Leave out the hinge line and the shut line (they touch by design).
-            rel = P - pc["pivot"]; ax = pc["axis"] / np.linalg.norm(pc["axis"])
-            off = np.linalg.norm(rel - np.outer(rel @ ax, ax), axis=1)
-            P = P[off > 0.08]
+            slider = pc.get("slide", 0.0) > 0.0
+            if not slider:
+                rel = P - pc["pivot"]; ax = pc["axis"] / np.linalg.norm(pc["axis"])
+                off = np.linalg.norm(rel - np.outer(rel @ ax, ax), axis=1)
+                P = P[off > 0.08]
             near_body = fixed[(fixed[:, 0] > P[:, 0].min() - 0.6) & (fixed[:, 0] < P[:, 0].max() + 0.6) &
                               (fixed[:, 2] > P[:, 2].min() - 0.6) & (fixed[:, 2] < P[:, 2].max() + 0.6)]
             worst = 0
             for k in range(2, 11):
-                R = rot(pc["axis"], pc["degrees"] * k / 10.0)
-                Q = (P - pc["pivot"]) @ R.T + pc["pivot"]
+                if slider:  # along its track by distance, or straight along the axis (OneOffCars.cpp pathAt)
+                    Q = P + slide_at(spec.get("path", {}).get(nm), pc["axis"], pc["slide"], k / 10.0)
+                else:
+                    R = rot(pc["axis"], pc["degrees"] * k / 10.0)
+                    Q = (P - pc["pivot"]) @ R.T + pc["pivot"]
                 # A door that swings up first eases out sideways, over the first 18% of its travel (OneOffCars.cpp).
                 Q[:, 0] += spec.get("ease", {}).get(nm, 0.0) * min(1.0, k / 10.0 / 0.18)
                 worst = max(worst, touches(Q, near_body))

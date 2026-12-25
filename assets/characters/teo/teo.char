@@ -8,11 +8,11 @@ layer body body_albedo.jpg body_normal.jpg body_arm.jpg
 layer head0 head0_albedo.jpg head0_normal.jpg head0_arm.jpg
 layer face face_albedo.jpg face_normal.jpg face_arm.jpg
 expressions teo.expr
+hair teo.hair
+hairtex hair_albedo.jpg hair_normal.jpg hair_arm.jpg
 garment jeans jeans.garment
 garment trainers trainers.garment
 wardrobe bottom wardrobe_bottom_albedo.jpg wardrobe_bottom_normal.jpg wardrobe_bottom_arm.jpg
 garment tee tee.garment
 garment bomber bomber.garment
 wardrobe top wardrobe_top_albedo.jpg wardrobe_top_normal.jpg wardrobe_top_arm.jpg
-hair teo.hair
-hairtex hair_albedo.jpg hair_normal.jpg hair_arm.jpg

@@ -298,6 +298,10 @@ private:
     float m_floodSplashIn = 0.0f;
     std::vector<redline::audio::ClipPtr> m_thunderNear, m_thunderFar;
     float m_thunderClock = -1.0f;
+    // Clouds C4: the air rushing by inside a cloud (0..1), and where the listener was last frame.
+    float m_cloudRush = 0.0f;
+    glm::vec3 m_lastListener{0.0f};
+    bool m_hasLastListener = false;
     int m_thunderPlayed = 0;
     std::unordered_map<uint32_t, int> m_pedState;     // by person id (0: the player): last state
     struct Pending {

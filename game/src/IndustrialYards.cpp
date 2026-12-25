@@ -357,6 +357,30 @@ namespace {
 void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forCollision);
 }
 
+bool yardGateBay(const Lot& lot, glm::vec2& centre, float& yaw, int& gateSide)
+{
+    // The same dice, in the same order, as buildYard's spur, fence and gate.
+    Random rng(hashOf(lot.seed, 0x7a8e));
+    const float x0 = lot.x0, z0 = lot.z0, x1 = lot.x1, z1 = lot.z1;
+    const float w = x1 - x0, d = z1 - z0;
+    const bool spur = std::max(w, d) >= 38.0f && rng.chance(0.55f);
+    (void)rng.range(0.35f, 0.65f); // spurAt
+    (void)rng.chance(0.6f);        // barbed
+    gateSide = rng.range(0, 3);
+    const float len = gateSide < 2 ? w : d;
+    if (spur || len < 14.0f)
+        return false;
+    const float g = rng.range(4.0f, len - 10.0f) + 3.0f; // the gate's middle, along its fence run
+    const float in = 0.3f, deep = 3.6f;                  // the bay's middle: a car's half length inside the fence
+    switch (gateSide) {
+    case 0: centre = {x0 + in + g, z0 + in + deep}; yaw = 3.14159265f; break; // nose out to -Z
+    case 1: centre = {x1 - in - g, z1 - in - deep}; yaw = 0.0f; break;
+    case 2: centre = {x0 + in + deep, z1 - in - g}; yaw = -1.5707963f; break;
+    default: centre = {x1 - in - deep, z0 + in + g}; yaw = 1.5707963f; break;
+    }
+    return true;
+}
+
 bool isYardLot(const BlockPlan& b, const Lot& lot)
 {
     if (b.style != DistrictKind::Industrial || lot.shop != ShopKind::None || lot.place != PlaceId::None || lot.utility || lot.house)
@@ -388,6 +412,9 @@ namespace {
 void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forCollision)
 {
     Random rng(hashOf(lot.seed, 0x7a8e));
+    // The ground's dirt, stains and weeds draw on their own dice: the collision pass skips them, and with one
+    // stream for everything its fence gate and clutter fell somewhere else than the ones drawn.
+    Random deco(hashOf(lot.seed, 0x7a91));
     const Surfaces& sf = surfaces();
     const float x0 = lot.x0, z0 = lot.z0, x1 = lot.x1, z1 = lot.z1;
     const float y = k;
@@ -406,14 +433,14 @@ void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forColli
         if (!far)
             for (int i = 0; i < 12; ++i) {
                 // Ragged patches of bare dirt where the concrete has broken up.
-                const float r = rng.range(1.2f, 4.5f);
-                const glm::vec2 c{rng.range(x0 + r, x1 - r), rng.range(z0 + r, z1 - r)};
-                const glm::vec3 col = glm::vec3(0.36f, 0.3f, 0.23f) * rng.range(0.6f, 1.0f);
+                const float r = deco.range(1.2f, 4.5f);
+                const glm::vec2 c{deco.range(x0 + r, x1 - r), deco.range(z0 + r, z1 - r)};
+                const glm::vec3 col = glm::vec3(0.36f, 0.3f, 0.23f) * deco.range(0.6f, 1.0f);
                 const float py = y + 0.025f + 0.001f * float(i);
                 const int n = 20;
                 float radii[n];
                 for (int j = 0; j < n; ++j)
-                    radii[j] = r * rng.range(0.55f, 1.05f);
+                    radii[j] = r * deco.range(0.55f, 1.05f);
                 for (int j = 0; j < n; ++j) {
                     const float a0 = -2.0f * kPi * float(j) / float(n), a1 = -2.0f * kPi * float(j + 1) / float(n);
                     const float r0 = radii[j], r1 = radii[(j + 1) % n];
@@ -424,7 +451,7 @@ void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forColli
         mb.texture = -1;
         if (!far)
             for (int i = 0; i < 6; ++i) { // oil stains
-                const float cx = rng.range(x0 + 2.0f, x1 - 2.0f), cz = rng.range(z0 + 2.0f, z1 - 2.0f), r = rng.range(0.4f, 1.3f);
+                const float cx = deco.range(x0 + 2.0f, x1 - 2.0f), cz = deco.range(z0 + 2.0f, z1 - 2.0f), r = deco.range(0.4f, 1.3f);
                 mb.quadXZ(cx - r, cz - r * 0.7f, cx + r, cz + r * 0.7f, y + 0.04f, glm::vec3(0.06f, 0.055f, 0.05f), Material::Concrete);
             }
     }
@@ -434,10 +461,12 @@ void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forColli
     const glm::vec3 c00{x0 + in, y, z0 + in}, c10{x1 - in, y, z0 + in}, c11{x1 - in, y, z1 - in}, c01{x0 + in, y, z1 - in};
     const bool barbed = rng.chance(0.6f);
     const int gateSide = rng.range(0, 3);
+    float gateFrom = 0.0f; // where along its side the gate opens (0: none)
     auto gate = [&](int side, float len) -> std::pair<float, float> {
         if (side != gateSide || len < 14.0f)
             return {0.0f, 0.0f};
         const float g = rng.range(4.0f, len - 10.0f);
+        gateFrom = g;
         return {g, g + 6.0f};
     };
     {
@@ -477,27 +506,27 @@ void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forColli
             const glm::vec3 dir = (p1 - p0) / len, inward = glm::cross(glm::vec3(0, 1, 0), dir);
             for (float t = 0.2f; t < len; t += 0.38f) {
                 const float corner = std::min(t, len - t);
-                if (!rng.chance(corner < 3.0f ? 0.95f : 0.6f))
+                if (!deco.chance(corner < 3.0f ? 0.95f : 0.6f))
                     continue;
-                const float off = rng.range(-0.45f, corner < 3.0f ? 1.6f : 0.9f);
+                const float off = deco.range(-0.45f, corner < 3.0f ? 1.6f : 0.9f);
                 const glm::vec3 p = p0 + dir * t + inward * off + glm::vec3(0, 0.02f, 0);
                 if (onSpur({p.x, p.z}, 0.0f))
                     continue;
-                const float roll = rng.unit();
+                const float roll = deco.unit();
                 const int pic = roll < 0.12f ? 3 : roll < 0.45f ? 1 : roll < 0.52f ? 2 : 0;
-                grassTuft(mb, p, rng.next(), pic, rng.range(0.4f, pic == 3 ? 1.1f : 0.8f), 3);
+                grassTuft(mb, p, deco.next(), pic, deco.range(0.4f, pic == 3 ? 1.1f : 0.8f), 3);
             }
         }
-        const int patches = rng.range(3, 7);
+        const int patches = deco.range(3, 7);
         for (int i = 0; i < patches; ++i) {
-            const glm::vec2 c{rng.range(x0 + 3.0f, x1 - 3.0f), rng.range(z0 + 3.0f, z1 - 3.0f)};
-            const float r = rng.range(1.0f, 3.5f);
+            const glm::vec2 c{deco.range(x0 + 3.0f, x1 - 3.0f), deco.range(z0 + 3.0f, z1 - 3.0f)};
+            const float r = deco.range(1.0f, 3.5f);
             for (int j = 0; j < int(r * r * 4.0f); ++j) {
-                const float a = rng.range(0.0f, 2.0f * kPi), rr = r * std::sqrt(rng.unit());
+                const float a = deco.range(0.0f, 2.0f * kPi), rr = r * std::sqrt(deco.unit());
                 const glm::vec2 p = c + glm::vec2(std::cos(a), std::sin(a)) * rr;
                 if (onSpur(p, 0.2f))
                     continue;
-                grassTuft(mb, {p.x, y + 0.02f, p.y}, rng.next(), rng.chance(0.4f) ? 1 : 0, rng.range(0.25f, 0.6f) * (1.0f - rr / r * 0.5f), 2);
+                grassTuft(mb, {p.x, y + 0.02f, p.y}, deco.next(), deco.chance(0.4f) ? 1 : 0, deco.range(0.25f, 0.6f) * (1.0f - rr / r * 0.5f), 2);
             }
         }
     }
@@ -512,6 +541,18 @@ void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forColli
                 return false;
             if (onSpur(p, radius))
                 continue;
+            // Nothing in the gateway: a car's length of clear ground inside the gate (yardGateBay).
+            if (!spur && gateFrom > 0.0f) {
+                glm::vec2 bay;
+                float bayYaw;
+                int side;
+                if (yardGateBay(lot, bay, bayYaw, side)) {
+                    const glm::vec2 out(std::sin(bayYaw), std::cos(bayYaw));
+                    const glm::vec2 q = p - bay;
+                    if (std::abs(glm::dot(q, out)) < 4.2f + radius && std::abs(q.x * out.y - q.y * out.x) < 2.4f + radius)
+                        continue;
+                }
+            }
             bool ok = true;
             for (const glm::vec4& t : taken)
                 if (glm::length(glm::vec2(t.x, t.y) - p) < t.z + radius)

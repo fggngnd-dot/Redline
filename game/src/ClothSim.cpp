@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <unordered_map>
 
 namespace sandbox {
 
@@ -108,6 +109,54 @@ bool updateCloth(ClothState& s, const ClothRig& rig, const redline::SkinnedMeshD
         v.normal = q * v.normal;
     }
     return true;
+}
+
+void findFolds(const std::vector<redline::Vertex>& bindPose, uint32_t first, uint32_t count, ClothRig& rig)
+{
+    constexpr float kCell = 0.010f, kApart = 0.036f; // of the texture, which spans a little over a metre: 12 mm patches, 40 mm apart
+    auto key = [](int x, int y) { return (int64_t(x) << 32) ^ int64_t(uint32_t(y)); };
+    std::unordered_map<int64_t, uint32_t> cells; // the first vertex in each patch
+    auto cellOf = [&](const glm::vec2& uv) { return glm::ivec2(glm::floor(uv / kCell)); };
+    for (uint32_t i = first; i < first + count; ++i) {
+        const glm::ivec2 c = cellOf(bindPose[i].uv);
+        cells.emplace(key(c.x, c.y), i);
+    }
+    std::unordered_map<uint32_t, uint32_t> patchOf; // by the patch's first vertex
+    for (const auto& [k, a] : cells) {
+        for (const float along : {kApart, -kApart}) {
+            const glm::ivec2 c = cellOf(bindPose[a].uv + glm::vec2(0.0f, along));
+            const auto it = cells.find(key(c.x, c.y));
+            if (it == cells.end())
+                continue;
+            const float d = glm::length(bindPose[it->second].position - bindPose[a].position);
+            const float across = glm::length(bindPose[it->second].uv - bindPose[a].uv);
+            if (d < 1e-5f || across < 0.5f * kApart || glm::dot(bindPose[it->second].normal, bindPose[a].normal) < 0.3f)
+                continue; // round a fold or over an edge: not the same piece of cloth
+            patchOf[a] = uint32_t(rig.patches.size());
+            rig.patches.push_back({a, it->second, d});
+            break;
+        }
+    }
+    for (uint32_t i = first; i < first + count; ++i) {
+        const glm::ivec2 c = cellOf(bindPose[i].uv);
+        if (const auto p = patchOf.find(cells[key(c.x, c.y)]); p != patchOf.end())
+            rig.creased.emplace_back(i, p->second);
+    }
+}
+
+void updateFolds(const ClothRig& rig, std::vector<redline::Vertex>& skinned)
+{
+    if (rig.creased.empty())
+        return;
+    static thread_local std::vector<float> material;
+    material.resize(rig.patches.size());
+    for (size_t i = 0; i < rig.patches.size(); ++i) {
+        const ClothRig::Patch& p = rig.patches[i];
+        const float squeezed = 1.0f - glm::length(skinned[p.a].position - skinned[p.b].position) / p.rest;
+        material[i] = redline::withSkinDetail(float(redline::Material::Plain), std::clamp(squeezed / 0.18f, -1.0f, 1.0f), 0.0f);
+    }
+    for (const auto& [v, patch] : rig.creased)
+        skinned[v].material = material[patch];
 }
 
 bool bakeClothBones(const ClothRig& rig, redline::SkinnedMeshData& skin, ClothBones& out)

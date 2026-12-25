@@ -64,6 +64,9 @@ struct CharacterLook {
     // build_groom.py) when it has one; false: hair grown at run time from
     // hairLength (a new cut at the barber).
     bool groom = true;
+    // Strand hair (HairStrands.h): this many real hairs grown through the
+    // groom, close up (the player); 0 = the groom alone.
+    int strands = 0;
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,

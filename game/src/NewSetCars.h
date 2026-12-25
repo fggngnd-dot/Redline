@@ -45,6 +45,20 @@ bool applyNewSetCar(CarDesign& d);
 // Collection, so no model id moves. Each needs its packs in assets/cars/<slug>; one whose packs aren't in yet is
 // left out.
 void addSupercars(std::vector<CarDesign>& list);
+// vvslov's city service cars (city-service-models-1: the Checkered Metro Cab, the Serene and Haven cabs, the
+// Trailmaster Pursuit) and the Regent Laureate limousine: after the supercars. vvslov's picks (12-23): the cabs are
+// everyday traffic beside the civilian Serene; the Pursuit is a police car (duty Police: never civilian traffic),
+// out on patrol beside the Brawler Pursuit (EmergencyServices::modelOf); the Collection's Tangle Taxi 1974 stays
+// the one-of-a-kind checkered cab.
+void addCityCars(std::vector<CarDesign>& list);
+// vvslov's realistic set (first-24-cars, Round 1: 23 of them; its Regent is the Laureate above): after the city
+// cars. Original designs sized from real classes. The supercars and racers among them are exotic (rare, only in
+// the rich districts); the rest are everyday traffic.
+void addRealisticCars(std::vector<CarDesign>& list);
+// vvslov's true-to-life cars, group 1 (tools/cars/newset/handover.py + convert.py): catalogue numbers 133-152.
+void addTrueToLifeCars(std::vector<CarDesign>& list);
+// vvslov's luxury pack: 20 saloons, limousines, tourers, SUVs and a van, catalogue numbers 220-239.
+void addLuxuryCars(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before

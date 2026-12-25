@@ -918,8 +918,11 @@ int main()
         carpacks::attach(&game);
         std::vector<int> heavy;
         for (size_t m = 0; m < cat.size() && heavy.size() < 10; ++m)
-            if (cat[m].heavyPack && !cat[m].hidden && !game[m].body.indices.empty() && cat[m].length < 14.0f)
-                heavy.push_back(int(m));
+            if (cat[m].heavyPack && !cat[m].hidden && cat[m].length < 14.0f) {
+                carpacks::loadNow(int(m)); // (read on demand: nothing of it is in until one is about to appear)
+                if (!game[m].body.indices.empty())
+                    heavy.push_back(int(m));
+            }
         check(heavy.size() >= 8, "eight or more heavy trucks to blow up", double(heavy.size()));
         {
             Site site(game);

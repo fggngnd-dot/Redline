@@ -40,7 +40,7 @@ constexpr float kFieldScale = 2.4f;      // cloud fields are this many times the
 constexpr float kShapeTile = 1800.0f;      // the shape volume: 1.8 km (14 m a voxel)
 constexpr float kDetailTile = 290.0f;      // the detail volume: 290 m (9 m a voxel)
 constexpr float kExtinction = 0.045f;      // per metre at density 1: ~65 m of sight inside a cumulus
-constexpr float kLowestBase = 150.0f;      // m above sea level (fog banks, scud)
+constexpr float kLowestBase = 40.0f;       // m above sea level (fog banks, scud, a deck round the towers)
 constexpr float kHighestBase = 2600.0f;
 constexpr float kHighestTop = 12500.0f;    // the top of a cumulonimbus anvil
 
@@ -77,6 +77,8 @@ struct CloudMap {
     glm::vec4 sample(glm::vec2 xz) const;
     // The lowest base and highest top anywhere on the map (the ray-march's slab).
     glm::vec2 heightRange() const;
+    // Any raining cloud (the march then reaches down to the ground for its rain shafts)?
+    bool raining() const;
 };
 
 // A map with the same weather everywhere (no game, tests, or before the game
@@ -94,6 +96,8 @@ float thickness(const glm::vec4& texel);   // m from base to top
 struct Sky {
     glm::vec2 drift{0.0f}; // m the clouds have moved with the wind (x east, y = world z)
     float time = 0.0f;     // s, for the slow boil of the shape
+    glm::vec4 storms[4]{}; // thunderheads (Environment::cloudStorms)
+    glm::vec2 aloft{1.0f, 0.0f}; // the wind aloft's direction (Environment::cloudAloft)
 };
 
 // Cloud density at p (world metres): 0 clear air .. ~1.5 the heart of a storm.

@@ -27,6 +27,13 @@ size_t parallelPieces(size_t count, size_t grain);
 
 void parallelFor(size_t count, size_t grain, const ParallelBody& body);
 
+// The same loop without the piece index (strand hair, motion tracking and
+// vertex packing use this shape).
+inline void parallelRanges(size_t count, size_t grain, const std::function<void(size_t begin, size_t end)>& work)
+{
+    parallelFor(count, grain, [&](size_t begin, size_t end, size_t) { work(begin, end); });
+}
+
 // Worker threads in the pool (0 until first use, or when parallel work is off).
 int parallelWorkers();
 

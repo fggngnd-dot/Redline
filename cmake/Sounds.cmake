@@ -10,3 +10,11 @@ foreach(_sound IN LISTS REDLINE_SOUND_FILES)
     file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}/assets/sounds" "${_sound}")
     configure_file("${_sound}" "${CMAKE_BINARY_DIR}/bin/assets/sounds/${_rel}" COPYONLY)
 endforeach()
+
+# Recorded lines (assets/voice/**.flac) and the mouth that goes with each (.mouth, tools/voice/mouths.py).
+file(GLOB_RECURSE REDLINE_VOICE CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/assets/voice/*.flac" "${CMAKE_SOURCE_DIR}/assets/voice/*.mouth")
+foreach(_take ${REDLINE_VOICE})
+    file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}/assets/voice" "${_take}")
+    configure_file("${_take}" "${CMAKE_BINARY_DIR}/bin/assets/voice/${_rel}" COPYONLY)
+endforeach()

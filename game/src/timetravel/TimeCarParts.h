@@ -33,7 +33,7 @@ struct TimeCarSpec {
     };
     float length = 0, width = 0, height = 0, clearance = 0, frontAxleZ = 0, rearAxleZ = 0;
     float frontTrack = 0, rearTrack = 0, frontRadius = 0, rearRadius = 0, frontTyre = 0, rearTyre = 0;
-    Hinge doorLeft, doorRight, hatch, steering;
+    Hinge doorLeft, doorRight, hatch, hood, steering;
     Hinge foldFront, foldRear; // the left side's; degrees and slide of the hover fold
     float slideFront = 0, slideRear = 0;
     Hinge plate;
@@ -67,7 +67,7 @@ public:
         glm::quat rotation{1, 0, 0, 0};
         glm::vec4 paint{1.0f}; // MeshInstance::params
         std::array<redline::physics::WheelState, 4> wheels{};
-        float fold = 0.0f, hatch = 0.0f, distance = 0.0f;
+        float fold = 0.0f, hatch = 0.0f, hood = 0.0f, distance = 0.0f;
         std::array<float, 2> doors{}; // left, right: 0 shut .. 1 up
         const TimeCircuits* circuits = nullptr;
         float lever = 0.0f; // 0 back .. 1 thrown

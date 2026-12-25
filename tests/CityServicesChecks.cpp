@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
@@ -68,12 +69,60 @@ bool heardEvent(CityEvent::Kind k)
 }
 
 // Runs up to `seconds` of game time, until `done` says so. Returns the seconds it took.
+// A short checksum of the game at the start of a scene (who's where, how fast, the clock), so a CI run that
+// goes differently shows the first scene where it parts from a local one (PR 319: Linux runs on GitHub
+// sometimes drift from the garbage truck on, never locally).
+void stateSum(const Simulation& sim, const char* scene)
+{
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](int64_t v) {
+        for (int i = 0; i < 8; ++i) {
+            h ^= uint64_t(v >> (8 * i)) & 0xffu;
+            h *= 1099511628211ull;
+        }
+    };
+    auto q = [](float v) { return int64_t(std::llround(double(v) * 100.0)); }; // centimetres
+    size_t peds = 0, agents = 0, cars = 0;
+    for (const auto& p : sim.pedestrians().people()) {
+        mix(p->id);
+        mix(q(p->position.x));
+        mix(q(p->position.z));
+        mix(int64_t(p->state));
+        ++peds;
+    }
+    for (const auto& a : sim.traffic().agents()) {
+        mix(a->id);
+        mix(a->model);
+        mix(q(a->position.x));
+        mix(q(a->position.z));
+        mix(q(a->speed));
+        ++agents;
+    }
+    for (const auto& c : sim.cars().cars()) {
+        mix(q(c->current.position.x));
+        mix(q(c->current.position.z));
+        ++cars;
+    }
+    mix(q(float(std::fmod(sim.body().clock(), 1000.0))));
+    std::printf("[sum] %s: %zu people, %zu traffic, %zu cars, clock %.3f h, state %016llx\n", scene, peds, agents, cars,
+                sim.body().clock(), (unsigned long long)h);
+}
+
+// While set, run() prints a checksum every game second (the first scene, where CI runs part from local ones).
+const char* g_sumEach = nullptr;
+int g_sumSteps = 0;
+
 float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}, const SimInput& input = {})
 {
     const float start = sim.time();
     const int steps = int(seconds * 60.0f);
     for (int i = 0; i < steps; ++i) {
         sim.update(input, Simulation::kStep);
+        if (g_sumEach && ++g_sumSteps % 60 == 0) {
+            char label[96];
+            std::snprintf(label, sizeof label, "%s, %d s in", g_sumEach, g_sumSteps / 60);
+            stateSum(sim, label);
+        }
         if (g_audio) {
             g_audio->update(sim, sim.player().feet() + glm::vec3(0, 1.6f, 0), glm::vec3(1, 0, 0), false, Simulation::kStep);
             g_packer = std::max(g_packer, g_audio->packerGain());
@@ -239,6 +288,17 @@ int main()
         check(chainOk == faces, "a car in the parking lane finds its face again", chainOk);
     }
 
+#if defined(__linux__)
+    if (FILE* f = std::fopen("/proc/cpuinfo", "r")) { // (which machine a CI run had: runs have parted on GitHub's runners)
+        char line[256];
+        while (std::fgets(line, sizeof line, f))
+            if (std::strncmp(line, "model name", 10) == 0) {
+                std::printf("[sum] CPU %s", line);
+                break;
+            }
+        std::fclose(f);
+    }
+#endif
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     // A quiet residential morning: fewer people about (a crowded corner jams the crosswalks for
@@ -255,6 +315,8 @@ int main()
     city.scheduledRuns = false;
 
     std::printf("A firefighter walks round a parked car:\n");
+    stateSum(sim, "A firefighter walks round a parked car");
+    g_sumEach = "firefighter";
     {
         // A car parked across the way to where she's sent: she goes round it by a corner, never through it.
         const glm::vec3 me = sim.player().feet();
@@ -294,7 +356,9 @@ int main()
         }
     }
 
+    g_sumEach = nullptr;
     std::printf("A garbage truck works a block:\n");
+    stateSum(sim, "A garbage truck works a block");
     {
         int bx = 0, bz = 0;
         const glm::vec3 me = sim.player().feet();
@@ -355,6 +419,7 @@ int main()
     }
 
     std::printf("A street sweeper:\n");
+    stateSum(sim, "A street sweeper");
     {
         // Mid-block, a couple of blocks over (street corners are busy with people crossing).
         {
@@ -396,6 +461,7 @@ int main()
     }
 
     std::printf("Parking aide and the tow truck:\n");
+    stateSum(sim, "Parking aide and the tow truck");
     {
         // Stand by a parked car: the aide works the face it's parked on.
         const glm::vec3 me = sim.player().feet();
@@ -440,6 +506,7 @@ int main()
     }
 
     std::printf("Your car, towed to the auto pound:\n");
+    stateSum(sim, "Your car, towed to the auto pound");
     {
         g_events.clear();
         const auto& lots = impoundLots(w);
@@ -503,6 +570,7 @@ int main()
     }
 
     std::printf("Potholes and a Dept. of Transportation crew:\n");
+    stateSum(sim, "Potholes and a Dept. of Transportation crew");
     {
         // The crew's own scene: no street fights starting round them (on the runners a fight
         // nearby scattered the crew, or kept a worker from ever getting back to the job).
@@ -609,6 +677,7 @@ int main()
     }
 
     std::printf("Driving into a pothole:\n");
+    stateSum(sim, "Driving into a pothole");
     {
         // An open one in a straight lane: line a car up behind it and drive through.
         const glm::vec3 me = sim.player().feet();
@@ -657,6 +726,7 @@ int main()
     }
 
     std::printf("Animal Care & Control picks up a dog left on its own:\n");
+    stateSum(sim, "Animal Care & Control picks up a dog left on its own");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         g_events.clear();
@@ -739,6 +809,7 @@ int main()
     }
 
     std::printf("ComEdy line crew works a pole:\n");
+    stateSum(sim, "ComEdy line crew works a pole");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Poles stand along the streets of the industrial and bungalow districts.
@@ -812,6 +883,7 @@ int main()
     }
 
     std::printf("Rats, and the Bureau of Rodent Control:\n");
+    stateSum(sim, "Rats, and the Bureau of Rodent Control");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Night: the rats come out.
@@ -936,6 +1008,7 @@ int main()
     }
 
     std::printf("Building site crews rebuild a wrecked house:\n");
+    stateSum(sim, "Building site crews rebuild a wrecked house");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         using construction::Site;
@@ -1137,6 +1210,7 @@ int main()
     }
 
     std::printf("The medical examiner takes a body away:\n");
+    stateSum(sim, "The medical examiner takes a body away");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         g_events.clear();
@@ -1255,6 +1329,7 @@ int main()
     }
 
     std::printf("A mail carrier walks a block of houses:\n");
+    stateSum(sim, "A mail carrier walks a block of houses");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Monday to Saturday, from 10 AM: the next mail morning, a little after ten.
@@ -1314,6 +1389,7 @@ int main()
     }
 
     std::printf("A school bus stops for children (unseen):\n");
+    stateSum(sim, "A school bus stops for children (unseen)");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     sim.godMode = true; // (standing on corners as traffic and fights go by)
     {
@@ -1394,6 +1470,7 @@ int main()
     }
 
     std::printf("A city bus works its stops:\n");
+    stateSum(sim, "A city bus works its stops");
     freshScene(sim);
     {
         // Mid-morning, on the transit buses' hours.
@@ -1450,6 +1527,7 @@ int main()
     }
 
     std::printf("A landscaping crew does a yard:\n");
+    stateSum(sim, "A landscaping crew does a yard");
     freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         sim.weather().settleLeaves(0.0f); // (a mow, not a fall cleanup)
@@ -1515,6 +1593,7 @@ int main()
     }
 
     std::printf("A fall cleanup: raking, blowing and bagging leaves (autumn S11):\n");
+    stateSum(sim, "A fall cleanup: raking, blowing and bagging leaves (autumn S11)");
     freshScene(sim);
     {
         // The crew's own scene: no street fights starting round them (on the runners a fight
@@ -1582,6 +1661,7 @@ int main()
     }
 
     std::printf("Snow Command plows and salts a street:\n");
+    stateSum(sim, "Snow Command plows and salts a street");
     {
         freshScene(sim);
         weather::WeatherSystem& wx = sim.weather();
@@ -1692,6 +1772,7 @@ int main()
     }
 
     std::printf("Snow bans and dibs:\n");
+    stateSum(sim, "Snow bans and dibs");
     {
         check(overnightBanSeason(340.0f) && overnightBanSeason(20.0f) && !overnightBanSeason(100.0f) && !overnightBanSeason(200.0f),
               "the overnight ban runs December 1 to April 1", 1.0);
