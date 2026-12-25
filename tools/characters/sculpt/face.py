@@ -11,7 +11,7 @@ import numpy as np
 import head
 from field import normals, spline
 from groom import between, smooth
-from person import FACE_B, FACE_C, FACE_G, WOMAN
+from person import FACE_B, FACE_C, FACE_G, WHO, WOMAN
 
 HINGE = np.array([0.0, -20.0, 4.0])                                     # the jaw's axis, just before the ear holes
 
@@ -112,10 +112,10 @@ def mouth(name, P):
         return D
     if name == "mouth-part-later": return (lips * corner * J)[:, None] * [0, -3.4, 0.5] + (lips * corner * (1 - J))[:, None] * [0, 1.4, 0.3]
     if FACE_G and name == "mouth-corner-puller":                                              # her smile: the pull spreads into the cheek, which lifts as one round shape, with no groove beside the mouth
-        return both(P, lambda q: pull(q, (27, -64, 88), (19, 18, 25), (5.4, 9.2, -3.6)) + pull(q, (38, -32, 78), (20, 17, 26), (1.4, 6.4, 3.8)) + pull(q, (33, -14, 82), (17, 9, 16), (0, 1.8, 0.8)))
+        return both(P, lambda q: pull(q, (27, -64, 88), (19, 18, 25), (1.6, 5.2, -1.6)) + pull(q, (38, -32, 78), (20, 17, 26), (0.5, 3.4, 1.9)) + pull(q, (33, -14, 82), (17, 9, 16), (0, 1.0, 0.5)))        # small, and up more than out: twice this, and drawn wide, looked uncanny
     if FACE_G and name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (24, 19, 27), (5.0, -0.4, -2.9))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
-    if name == "mouth-corner-puller":
-        return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
+    if name == "mouth-corner-puller":                                                          # a street person's smile is smaller still: a big one looks uncanny
+        return (0.6 if WHO else 1.0) * both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
     if name == "mouth-elevation": return (lips * (1 - J) * smooth(24 - x, 0, 12))[:, None] * [0, 3.2, 0.4] + both(P, lambda q: pull(q, (17, -44, 95), (9, 9, 12), (0.4, 2.0, 0)))
     if name == "mouth-depression": return both(P, lambda q: pull(q, (27, -65, 88), (13, 12, 20), (0.6, -4.6, -0.6))) + (lips * corner * J)[:, None] * [0, -1.2, 0]
     if name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (17, 13, 22), (6.0, -0.6, -4.4))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
