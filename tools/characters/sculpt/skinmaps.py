@@ -87,8 +87,10 @@ def paint(P, R, N, pit, chart):
     head = smooth(P[:, 1], EYES - 175, EYES - 140) * (np.abs(P[:, 0]) < 130)
     m = groom.masks(H); m = {k: np.asarray(v * (head > 0), np.float32) for k, v in m.items()}
     lips, beard = m["lips"], m["beard"] * smooth(P[:, 1], EYES - 165, EYES - 118)
-    if WHO: beard = beard * dict(none=0.0, stubble=1.0, full=1.6)[WHO.get("beard", {}).get("kind", "stubble")]
+    if WHO: beard = beard * dict(none=0.0, stubble=1.0, full=2.4)[WHO.get("beard", {}).get("kind", "stubble")]
     ring = np.zeros(n, np.float32)
+    if WHO:                                                                                # the pink runs all the way into the corners, as far as the mouth opens
+        gap = np.abs(H[:, 1] - face.lip_line(np.abs(H[:, 0]))); lips = np.maximum(lips, 0.92 * np.exp(-(gap / 2.4) ** 4) * smooth(np.abs(H[:, 0]), 13, 19) * (1 - smooth(np.abs(H[:, 0]), 26.0, 28.0)) * (H[:, 2] > 66) * (head > 0))
     if FACE_F:                                                                             # the upper lip's edge stands up and catches the sun: left the colour of skin, it drew a white bar over her mouth from a few steps away
         near = lambda up: np.asarray(groom.masks(H - [0, up, 0])["lips"] * (head > 0) * (H[:, 1] > -64), np.float32)      # noqa: E731
         lips = np.maximum(lips, 0.75 * near(1.2)); ring = np.maximum(near(2.6), 0.75 * near(4.2)) * (1 - lips)
@@ -193,11 +195,12 @@ def paint(P, R, N, pit, chart):
     ROOT, much = (0.013, 0.008, 0.006), 1.0
     if WHO:                                                                                    # one of the street's people: their own tone over the paint, less of it where skin is thin or keeps its pink
         g = people.tint(WHO); less = np.clip(1 - 0.10 * lips - 0.55 * wet_of(H, head) - 0.5 * m["pink"], 0.2, 1)[:, None]; c = c * g[None] ** less
-        dark = float(np.clip(1.1 - g.mean(), 0, 1)); c = mix(c, c.mean(1, keepdims=True) * [1.52, 0.80, 0.68], 0.75 * dark * lips); c = mix(c, c * [0.90, 0.80, 0.80], lips * (0.35 * dark))      # darker skin, browner lips
+        dark = float(np.clip(1.1 - g.mean(), 0, 1)); c = mix(c, c.mean(1, keepdims=True) * [1.52, 0.80, 0.68], 0.85 * dark * lips); c = mix(c, c * [0.50, 0.40, 0.40], lips * min(1.0, dark * 1.6))      # darker skin, browner lips
         if WHO["age"] > 50: c = mix(c, c * [0.72, 0.60, 0.55], np.clip((WHO["age"] - 50) / 25, 0, 1) * 0.55 * onface * smooth(noise(Q, 13.0, 3, 131), 0.60, 0.72))      # sun spots of a long life
-        h = WHO["hair"]; ROOT = tuple(np.array(h["colour"]) * 0.30 * (1 + 3.0 * h["grey"])); much = 0.42 - 0.15 * h["grey"] if SHORT else 0.95 - 0.35 * h["grey"]
+        h = WHO["hair"]; ROOT = tuple(np.array(h["colour"]) * 0.30 * (1 + 3.0 * h["grey"])); much = 0.72 - 0.25 * h["grey"] if SHORT else 0.95 - 0.35 * h["grey"]
     c = mix(c, (0.060, 0.030, 0.024), 0.50 * edge * smooth(H[:, 1], 1.0, 4.0))                                    # the lashes' roots darken the upper edge
-    c = mix(c, ROOT, much * (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
+    if WHO and WHO["hair"]["style"] in ("coils", "crop"): c = mix(c, ROOT, much * scalp ** 0.7)                      # it stands up: seen from the front the skin between the hairs is dark right to the hairline
+    else: c = mix(c, ROOT, much * (0.99 - 0.04 * m["side"] - 0.26 * m["burn"]) * scalp ** (0.55 + 1.45 * m["side"] * (1 - 0.6 * smooth(H[:, 1], 30, 62)) * (1 - 0.75 * m["corner"]) * (1 - 0.8 * m["fan"])))                                        # last, so no skin tone shows through the hair
     paint.cover = scalp ** 1.5 * head; rough = rough * (1 - paint.cover) + 0.96 * paint.cover                      # under the hair hardly any sky gets in, and the scalp doesn't shine through the partings
     paint.part = groom.parted(H) * head if WOMAN else np.zeros(n); c = mix(c, (0.270, 0.156, 0.112), (0.36 if FACE_F else 0.14 if FACE_D else 0.34) * paint.part); paint.cover = paint.cover * (1 - (0.15 if FACE_D else 0.50) * paint.part)      # skin shows along her parting
     hole = np.abs(H - [0, 0, 0]); at, to = np.array([7.0, -41.0, 100.8]), np.array([6.3, -34, 100.4]); hole[:, 1] = H[:, 1]; hole[:, 2] = H[:, 2]      # up the nostrils it is dark

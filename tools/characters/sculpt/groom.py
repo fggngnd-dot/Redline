@@ -241,6 +241,8 @@ def long_hair(g, n, rng, points=25 if FACE_G else 18):
     pts = pts[i, j] * (1 - f) + pts[i, j + 1] * f
     q = pts[:, 1:].reshape(-1, 3); hit = g.tree.query(q, workers=-1)[1]; near = np.linalg.norm(q - g.V[hit], axis=1) < 25; up = ((q - g.V[hit]) * g.N[hit]).sum(1); q = q + g.N[hit] * (np.clip(0.9 - up, 0, 12) * near)[:, None]
     pts[:, 1:] = q.reshape(n, points - 1, 3); pts[:, 0] = R - N * 0.4
+    if CUT.get("tuck"):                                                                    # a bob closes in under the ears and curls toward the neck
+        k = CUT["tuck"] * smooth(-pts[..., 1], -35, 75); pts[..., 0] *= 1 - 0.20 * k; pts[..., 2] = np.where(pts[..., 2] < -20, -20 + (pts[..., 2] + 20) * (1 - 0.24 * k), pts[..., 2])
     scalp_hair.tone = (1 + 0.16 * rng.normal(size=big).clip(-1.6, 1.6)[of] + 0.08 * rng.normal(size=small).clip(-1.6, 1.6)[who])[:, None]
     return pts, 0.046
 

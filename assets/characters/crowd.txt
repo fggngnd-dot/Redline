@@ -1,0 +1,7 @@
+# The street's people sculpted one by one: which look (game/src/Pedestrians.h) each is, their pack, female, older.
+0 marcus 0 0
+1 rosa 1 0
+2 otis 0 1
+3 wen 1 0
+4 dale 0 0
+5 imani 1 0

@@ -507,7 +507,14 @@ def tuck(out, deep=3.8):
 
 def settle(C, BV, BN):
     """The draped cloth tidied before anything is baked from it: broad folds in the denim, the tee held behind the jacket's hem."""
-    V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1; soft = V.copy()
+    V, F = C["jeans_v"].astype(float), C["jeans_f"]; _, avg = ridge(V, F, normals(V, F), 1); edge = np.zeros(len(V)); edge[np.unique(rims(F))] = 1
+    if not WOMAN:                                                                                     # a hem the drape turned up over the shoe is let down again
+        X = C["jeans_cut"].astype(float)
+        for s in (1, -1):
+            m = np.where((X[:, 0] * s > 0) & (X[:, 1] < 260))[0]; off = V[m] - X[m]; off = off - np.median(off, axis=0); far = np.zeros(len(V)); far[m] = smooth(np.linalg.norm(off, axis=1), 20, 34) * (1 - smooth(X[m, 1], 170, 250))
+            for _ in range(8): far = np.maximum(far, 0.88 * (avg @ far))
+            V[m] -= off * far[m][:, None]; print("hem let down at %d points" % (far[m] > 0.5).sum())
+    soft = V.copy()
     for _ in range(10): soft = soft + 0.5 * (avg @ soft - soft)
     V = straight(V + (soft - V) * (0.75 * (1 - edge))[:, None]); V = V + normals(V, F) * (0.9 * creases(C["jeans_cut"]) * (1 - edge))[:, None]; d, i = cKDTree(BV).query(V); out = ((V - BV[i]) * BN[i]).sum(1)
     V = V + BN[i] * ((3.0 - out).clip(0, 12) * (d < 25))[:, None]                                  # never into the leg

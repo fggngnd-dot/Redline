@@ -795,7 +795,9 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 ls >> part;
             ls >> albedo >> normal >> arm;
             redline::TextureLayerDesc d;
-            d.name = "character_" + name + "_" + key + part;
+            // Maps in another folder ("../kit-men/shirt_albedo.jpg") are shared by everyone who wears them: one set in memory.
+            const bool sharedMaps = albedo.rfind("../", 0) == 0;
+            d.name = sharedMaps ? "character_" + albedo.substr(3, albedo.rfind('_') - 3) : "character_" + name + "_" + key + part;
             d.albedo = redline::assetPath(dir + albedo);
             d.normal = redline::assetPath(dir + normal);
             d.arm = redline::assetPath(dir + arm);
@@ -804,7 +806,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatColor = glm::vec3(0.5f);
             d.flatRoughness = 0.5f;
             const int layer = lib.add(d);
-            if (key == "skin")
+            if (key == "skin" && !isStreetPack(name))
                 registerSkinDetailLayer(lib, name, part, layer, d.albedo, d.arm);
             pack.ownLayers[key == "eye" ? key : key + ":" + part] = layer;
         } else if (key == "faceuv") {
@@ -1023,9 +1025,46 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
 
 const HumanTextures& humanTextures() { return g_textures; }
 
+const std::vector<StreetPerson>& streetPeople()
+{
+    static const std::vector<StreetPerson> people = [] {
+        std::vector<StreetPerson> out;
+        std::string text;
+        if (!readText("characters/crowd.txt", text))
+            return out;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            std::istringstream ls(line);
+            StreetPerson p;
+            int female = 0, older = 0;
+            if (line.empty() || line[0] == '#' || !(ls >> p.look >> p.pack >> female >> older))
+                continue;
+            p.female = female != 0;
+            p.older = older != 0;
+            out.push_back(p);
+        }
+        return out;
+    }();
+    return people;
+}
+
+bool isStreetPack(const std::string& name)
+{
+    for (const StreetPerson& p : streetPeople())
+        if (p.pack == name)
+            return true;
+    return false;
+}
+
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo", "teo2", "heroine", "street", "mara"};
+    static const std::vector<const char*> names = [] {
+        std::vector<const char*> n{"teo", "teo2", "heroine", "street", "mara"};
+        for (const StreetPerson& p : streetPeople())
+            n.push_back(p.pack.c_str());
+        return n;
+    }();
     return names;
 }
 
@@ -1055,6 +1094,8 @@ CharacterBuild characterBuild(const std::string& name)
             b.skinLines = r.skinLines;
         else if (key == "loose_hands" && ls >> r.looseHands && r.looseHands >= 0.0f && r.looseHands <= 1.0f)
             b.looseHands = r.looseHands;
+        else if (key == "hair" && ls >> style)
+            b.heldHair = style == "held";
         else if (key == "clear_hem" && ls >> style)
             b.clearHem = style == "on";
         else if (key == "build" && ls >> r.height >> r.mass >> r.shoulders && r.height > 1.0f && r.height < 2.4f && r.mass > 20.0f && r.shoulders > 0.5f)

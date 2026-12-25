@@ -170,22 +170,105 @@ BLACK, DARK, BROWN = (0.018, 0.013, 0.011), (0.045, 0.029, 0.021), (0.105, 0.068
 PEOPLE = {
     # brow: (inner ends up mm, arch up mm, thickness)
     # The first six: as unlike each other, and unlike Teo and Mara, as six neighbours are.
-    "otis": dict(base="teo", age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
+    "otis": dict(base="teo", wear=dict(top=[("shirt", (0.42, 0.50, 0.58))], legs=("chinos", (0.17, 0.125, 0.085)), shoes=(0.35, 0.26, 0.20)), age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
                  face=dict(nose_wide=1.3, nose_long=0.2, bridge=-0.7, bridge_wide=0.8, lip_up=0.9, lip_low=0.9, mouth_wide=0.7, fat=0.62, jowl=0.8, sag=0.45, bags=0.7, jaw_wide=0.4, brow_out=0.3, face_wide=0.5, ears_big=0.6, eyes_open=-0.2, muzzle=0.3, corners=0.7),
                  body=dict(fat=0.75, belly=0.65, shoulders=0.4, neck=0.6), hair=dict(style="coils", length=5, recede=0.75, colour=DARK, grey=0.80), beard=dict(kind="full", length=5.5, grey=0.9)),
-    "wen": dict(base="mara", age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(1.6, -2.0, 1.1), iris=(0.040, 0.020, 0.011),
-                face=dict(eyes_fold=1.0, eyes_open=-0.22, eyes_tilt=0.7, bridge=-1.0, nose_wide=0.2, nose_out=-0.7, corners=1.0, brow_out=-0.4, cheek_full=0.55, face_wide=0.9, chin_long=-0.3, jaw_wide=-0.2, lip_up=-0.35, lip_low=-0.2, mouth_wide=-0.4, forehead=0.2),
-                body=dict(fat=-0.28, hips=-0.4, bust=-0.4), hair=dict(style="bob", drop=-78, colour=BLACK, wave=0.12, grey=0)),
-    "marcus": dict(base="teo", age=23, height=1.87, kg=80, skin=tone(.93, .2), iris=(0.026, 0.012, 0.007),
+    "wen": dict(base="mara", wear=dict(top=[("sweater", (0.62, 0.53, 0.40))], legs=("jeans", (0.75, 0.80, 0.90))), age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(-0.4, 0.2, 0.9), iris=(0.040, 0.020, 0.011),
+                face=dict(eyes_fold=1.9, eyes_open=-0.25, eyes_tilt=1.7, bridge=-1.7, bridge_wide=0.7, nose_wide=0.5, nose_out=-1.1, nose_long=-0.5, corners=1.3, brow_out=-0.9, brow_high=0.5, cheek_full=1.0, face_wide=1.3, chin_long=-0.9, jaw_wide=-0.5, chin_wide=-0.4, lip_up=-0.35, lip_low=-0.2, mouth_wide=-0.4, forehead=0.2),
+                body=dict(fat=-0.28, hips=-0.4, bust=-0.4), hair=dict(style="bob", drop=-72, tuck=1.0, colour=BLACK, wave=0.12, grey=0)),
+    "marcus": dict(base="teo", wear=dict(top=[("hoodie", (0.055, 0.060, 0.070))], legs=("jeans", (0.55, 0.55, 0.60))), age=23, height=1.87, kg=80, skin=tone(.93, .2), iris=(0.026, 0.012, 0.007),
                    face=dict(nose_wide=1.0, bridge=-0.4, bridge_wide=0.3, lip_up=1.1, lip_low=1.0, mouth_wide=0.4, lean=0.45, jaw_wide=-0.6, chin_long=0.35, chin_wide=-0.3, face_wide=-0.4, forehead=0.5, muzzle=0.8, eyes_open=0.25, eyes_tilt=0.4, brow_out=-0.7, eyes_apart=0.3, corners=0.8),
                    body=dict(fat=-0.30, muscle=0.35, shoulders=0.35), hair=dict(style="coils", length=24, fade=1.0, colour=BLACK, grey=0), beard=dict(kind="none")),
-    "rosa": dict(base="mara", age=56, height=1.58, kg=76, skin=tone(.40, .5), brow=(0.8, 0.4, 1.25), iris=(0.045, 0.022, 0.012),
-                 face=dict(fat=1.0, jowl=0.6, sag=0.45, bags=0.5, corners=1.2, jaw_wide=-0.6, chin_out=-0.5, nose_wide=0.6, nose_long=0.6, nose_out=0.5, bridge=0.3, lip_up=-0.4, lip_low=-0.2, cheek_full=0.7, face_wide=0.9, chin_long=-0.4, eyes_open=-0.25, eyes_tilt=-0.4, brow_out=0.5, ears_big=0.4),
+    "rosa": dict(base="mara", wear=dict(top=[("crew", (0.60, 0.57, 0.52)), ("cardigan", (0.16, 0.055, 0.070))], legs=("chinos", (0.050, 0.055, 0.080))), age=56, height=1.58, kg=76, skin=tone(.40, .5), brow=(-0.4, 0.4, 1.0), iris=(0.045, 0.022, 0.012),
+                 face=dict(fat=1.0, jowl=0.6, sag=0.45, bags=0.5, corners=1.7, jaw_wide=-0.6, chin_out=-0.5, nose_wide=0.6, nose_long=0.6, nose_out=0.5, bridge=0.3, lip_up=-0.4, lip_low=-0.2, cheek_full=0.7, face_wide=0.9, chin_long=-0.4, eyes_open=-0.1, eyes_tilt=0.6, brow_out=0.2, brow_high=0.5, ears_big=0.4),
                  body=dict(fat=0.95, belly=0.35, hips=0.5, bust=0.7), hair=dict(style="bun", colour=DARK, grey=0.38)),
-    "dale": dict(base="teo", age=44, height=1.79, kg=92, skin=tone(.18, 0, .6), brow=(0, -1, 1.1), iris=(0.10, 0.15, 0.19),
+    "dale": dict(base="teo", wear=dict(top=[("flannel", (1, 1, 1))], legs=("jeans", (1, 1, 1)), shoes=(0.42, 0.27, 0.16)), age=44, height=1.79, kg=92, skin=tone(.18, 0, .6), brow=(0, -1, 1.1), iris=(0.085, 0.105, 0.115),
                  face=dict(nose_long=0.4, nose_out=0.5, nose_wide=0.1, bridge=0.5, lip_up=-0.8, lip_low=-0.5, fat=0.30, jaw_wide=0.7, chin_wide=0.7, chin_out=0.3, brow_out=0.7, brow_high=-0.4, face_wide=0.4, eyes_open=-0.2, eyes_apart=-0.4, forehead=0.4, bags=0.3, ears_out=0.6, corners=0.6),
-                 body=dict(fat=0.42, belly=0.30, muscle=0.4, shoulders=0.5, arms=0.4), hair=dict(style="crop", length=5, recede=0.5, colour=(0.21, 0.085, 0.034), grey=0.06), beard=dict(kind="full", length=13, colour=(0.25, 0.092, 0.034), grey=0.10)),
-    "imani": dict(base="mara", age=33, height=1.74, kg=66, skin=tone(.66, .5), brow=(0.8, 0.6, 1.2), iris=(0.040, 0.019, 0.010),
-                  face=dict(nose_wide=1.1, bridge=-0.5, nose_up=0.3, lip_up=0.75, lip_low=0.8, mouth_wide=0.5, cheek_bone=0.4, face_wide=0.2, chin_long=0.2, forehead=0.5, eyes_open=0.15, eyes_tilt=0.5, eyes_apart=0.3, muzzle=0.4, corners=1.1),
+                 body=dict(fat=0.42, belly=0.30, muscle=0.4, shoulders=0.5, arms=0.4), hair=dict(style="crop", length=5, recede=0.5, colour=(0.105, 0.058, 0.035), grey=0.02), beard=dict(kind="full", length=13, colour=(0.115, 0.062, 0.036), grey=0.03)),
+    "imani": dict(base="mara", wear=dict(top=[("crew", (0.46, 0.25, 0.045))], legs=("jeans", (1, 1, 1))), age=33, height=1.74, kg=66, skin=tone(.66, .5), brow=(-0.3, 0.7, 1.0), iris=(0.040, 0.019, 0.010),
+                  face=dict(nose_wide=1.1, bridge=-0.5, nose_up=0.3, lip_up=0.75, lip_low=0.8, mouth_wide=0.5, cheek_bone=0.4, face_wide=0.2, chin_long=0.2, forehead=0.5, eyes_open=0.15, eyes_tilt=1.2, eyes_apart=0.3, muzzle=0.4, corners=1.3),
                   body=dict(fat=0.12, hips=0.6, muscle=0.2, bust=0.2), hair=dict(style="curls", length=92, colour=(0.030, 0.018, 0.013), grey=0)),
 }
+
+
+# ---- the rest of the street ---------------------------------------------------------
+# One line each. The ancestry sets where a face starts, the name's own dice move every slider a little, the years do the rest.
+# They wear the scalp and eye paint of one of the first six (matched for hair and skin), dyed: two texture sets fewer each.
+LOOKS = dict(
+    african=dict(nose_wide=1.1, bridge=-0.5, lip_up=0.9, lip_low=0.85, muzzle=0.5, forehead=0.4),
+    mixed=dict(nose_wide=0.6, bridge=-0.2, lip_up=0.45, lip_low=0.45, muzzle=0.2),
+    eastern=dict(eyes_fold=1.6, eyes_tilt=1.1, eyes_open=-0.2, bridge=-1.3, bridge_wide=0.5, nose_wide=0.4, nose_out=-0.7, face_wide=0.9, cheek_full=0.6, brow_out=-0.7),
+    southern=dict(nose_out=0.5, nose_wide=0.4, bridge=0.4, lip_low=0.3, brow_out=0.2, eyes_open=0.3),
+    latin=dict(nose_wide=0.5, bridge=0.0, lip_low=0.3, face_wide=0.4, cheek_full=0.3),
+    european=dict(nose_wide=-0.2, bridge=0.4, lip_up=-0.35, lip_low=-0.25, nose_long=0.2))
+DICE = dict(nose_wide=.45, nose_long=.6, nose_out=.5, nose_up=.45, bridge=.5, bridge_wide=.4, lip_up=.4, lip_low=.4, mouth_wide=.6, jaw_wide=.55, jaw_low=.4, chin_long=.55, chin_out=.45, chin_wide=.5, cheek_full=.45, brow_out=.45, brow_high=.45,
+            forehead=.45, face_wide=.65, mouth_low=.4, muzzle=.3, ears_out=.4, ears_big=.4, eyes_apart=.55, eyes_tilt=.5, eyes_open=.22)
+IRIS = dict(brown=(0.035, 0.017, 0.009), dark=(0.026, 0.012, 0.007), hazel=(0.075, 0.055, 0.022), blue=(0.085, 0.105, 0.115), green=(0.060, 0.075, 0.045))
+
+
+def street(name, base, look, age, height, kg, depth, warm, hair, wear, beard=None, face=None, eyes="brown", **body):
+    import zlib
+    rng = np.random.default_rng(zlib.crc32(name.encode())); woman = base == "mara"; f = {k: s * float(np.clip(rng.normal(), -1.7, 1.7)) for k, s in DICE.items()}
+    for k, v in LOOKS[look].items(): f[k] = f.get(k, 0) + v
+    old = np.clip((age - 38) / 34, 0, 1); lean = (kg / height ** 2 - (21.5 if woman else 24.0)) / 9.0                        # weight for their height: - thin, + heavy
+    for k, v in dict(corners=1.3 if woman else 0.7, jaw_wide=-0.4 if woman else 0.0, fat=np.clip(lean, 0, 1.1), lean=np.clip(-lean * 1.3, 0, 0.7), jowl=0.7 * old, sag=0.5 * old, bags=0.55 * old, ears_big=0.4 * old).items(): f[k] = f.get(k, 0) + float(v)
+    for k, v in (face or {}).items(): f[k] = f.get(k, 0) + v
+    b = dict(fat=float(np.clip(lean * 0.95, -0.4, 1.0)), belly=float(np.clip(lean * 0.6 + 0.2 * old, 0, 0.8)), shoulders=0.0 if woman else float(rng.uniform(-0.1, 0.4)), hips=float(rng.uniform(-0.3, 0.5)) if woman else 0.0, bust=float(rng.uniform(-0.4, 0.4) + 0.4 * max(lean, 0)) if woman else 0.0); b.update(body)
+    light = hair.get("grey", 0) > 0.3; short = hair["style"] in ("crop", "coils") and hair.get("length", 9) < 10; own = ("rosa" if light else "imani" if hair["style"] in ("curls", "locs", "coils") else "wen") if woman else ("otis" if light else "marcus" if not short else "dale" if beard else "marcus")
+    who = dict(base=base, wear=wear, age=age, height=height, kg=kg, skin=tone(depth, warm), iris=IRIS[eyes], brow=(-0.4, 0.4, 1.0) if woman else (0, 0, 1), face=f, body=b, hair=dict(dict(grey=0), **hair), scalp=None if hair.get("bald") else own, eye=dict(brown="wen", dark="otis", blue="dale").get(eyes))
+    if not woman: who["beard"] = beard or dict(kind="none")
+    return who
+
+
+def top(kind, colour, legs="jeans", tint=(1, 1, 1), **more): return dict(top=[(kind, colour)], legs=(legs, tint), **more)
+
+
+INK, NAVY, STONE, CREAM, OLIVE, WINE, SKY, MOSS, RUST, WHITE, CHAR, KHAKI, PLUM, TEAL, SAND, ROSE = (0.020, 0.020, 0.023), (0.022, 0.034, 0.080), (0.30, 0.29, 0.27), (0.66, 0.60, 0.48), (0.090, 0.095, 0.045), (0.170, 0.020, 0.030), (0.30, 0.43, 0.58), (0.07, 0.13, 0.07), (0.33, 0.10, 0.040), (0.74, 0.73, 0.70), (0.075, 0.078, 0.085), (0.30, 0.225, 0.130), (0.13, 0.045, 0.11), (0.03, 0.16, 0.17), (0.45, 0.35, 0.22), (0.56, 0.25, 0.26)
+FAIR, CHESTNUT, GINGER, GREYS = (0.30, 0.195, 0.095), (0.075, 0.040, 0.024), (0.18, 0.075, 0.032), 0.75
+FADED, BLACKJ, PALE = (1.35, 1.35, 1.30), (0.16, 0.16, 0.18), (1.8, 1.75, 1.65)
+layers = lambda under, over, legs="jeans", tint=(1, 1, 1): dict(top=[("crew", under), ("cardigan", over)], legs=(legs, tint))      # noqa: E731
+long_ = lambda c, drop=-150, wave=1.0, **k: dict(style="long", drop=drop, wave=wave, colour=c, **k)                                  # noqa: E731
+tied = lambda c, tail=0, **k: dict(style="pony" if tail else "bun", tail=tail, colour=c, **k)                                        # noqa: E731
+crop_ = lambda c, length=6, **k: dict(style="crop", length=length, colour=c, **k)                                                   # noqa: E731
+coil = lambda length, **k: dict(style="coils", length=length, colour=BLACK, **k)                                                     # noqa: E731
+sweep = lambda c, **k: dict(style="sweep", colour=c, **k)                                                                            # noqa: E731
+STUB = lambda c=DARK, grey=0: dict(kind="stubble", colour=c, grey=grey)                                                              # noqa: E731
+FULL = lambda c=DARK, length=7, grey=0: dict(kind="full", length=length, colour=c, grey=grey)                                       # noqa: E731
+
+for n_, *row in (
+    ("jamal", "teo", "mixed", 29, 1.80, 79, .62, .4, coil(9, fade=1.0), top("polo", TEAL, "chinos", KHAKI), FULL(BLACK, 4)),
+    ("lucia", "mara", "latin", 27, 1.65, 59, .36, .5, long_(DARK), top("crew", WHITE)),
+    ("viktor", "teo", "european", 36, 1.83, 84, .20, .3, crop_(CHESTNUT, 8), top("shirt", CHAR, "jeans", BLACKJ), STUB(CHESTNUT)),
+    ("amara", "mara", "african", 24, 1.70, 60, .80, .2, dict(style="locs", locs=1, length=170, colour=BLACK), top("crew", RUST)),
+    ("walter", "teo", "african", 71, 1.76, 80, .78, .3, coil(4, recede=1.0, grey=.9), top("polo", CREAM, "chinos", CHAR), STUB(DARK, .8)),
+    ("irene", "mara", "european", 68, 1.60, 63, .22, .2, long_(BROWN, -70, .3, tuck=.8, grey=.8), layers(SKY, STONE, "chinos", NAVY)),
+    ("diego", "teo", "latin", 26, 1.74, 76, .38, .5, sweep(BLACK), top("crew", WINE), STUB(BLACK)),
+    ("carmen", "mara", "latin", 62, 1.57, 72, .42, .5, tied(DARK, grey=.45), top("blouse", ROSE, "chinos", INK)),
+    ("earl", "teo", "african", 66, 1.79, 90, .92, .2, coil(3, bald=.9, recede=.9, grey=.85), top("shirt", SAND, "chinos", OLIVE), FULL(DARK, 4, .8)),
+    ("nadia", "mara", "southern", 31, 1.67, 58, .33, .5, long_(BLACK, -175, .6), top("blouse", TEAL)),
+    ("kofi", "teo", "african", 27, 1.73, 72, .93, .2, coil(3), top("crew", SKY, "chinos", STONE)),
+    ("joan", "mara", "european", 59, 1.66, 60, .15, .1, long_(FAIR, -85, .4, tuck=.7, grey=.35), top("sweater", NAVY, "jeans", (.7, .7, .75))),
+    ("mike", "teo", "european", 41, 1.81, 98, .24, .3, crop_(BROWN, 5, recede=.6), top("polo", NAVY, "chinos", KHAKI), STUB(BROWN)),
+    ("tasha", "mara", "mixed", 28, 1.64, 66, .58, .4, tied(BLACK, 190), top("crew", PLUM)),
+    ("isaiah", "teo", "african", 20, 1.80, 70, .92, .1, dict(style="locs", locs=1, length=75, colour=BLACK), top("hoodie", RUST, "jeans", BLACKJ)),
+    ("mei", "mara", "eastern", 34, 1.66, 57, .22, .6, tied(BLACK, 230), top("blouse", WHITE, "jeans", BLACKJ)),
+    ("omar", "teo", "southern", 33, 1.78, 77, .42, .5, sweep(BLACK), top("shirt", WHITE, "chinos", NAVY), FULL(BLACK, 8)),
+    ("grace", "mara", "african", 30, 1.61, 57, .94, .1, coil(16), layers(CREAM, OLIVE)),
+    ("harold", "teo", "european", 73, 1.75, 74, .16, .1, crop_(BROWN, 8, recede=1.0, bald=.7, grey=.95), top("shirt", SKY, "chinos", SAND), None, None, "blue"),
+    ("denise", "mara", "mixed", 57, 1.63, 74, .60, .4, coil(12, grey=.45), top("sweater", WINE, "chinos", INK)),
+    ("andre", "teo", "mixed", 35, 1.88, 93, .62, .4, coil(2.5), top("crew", CHAR), FULL(BLACK, 6)),
+    ("aaliyah", "mara", "mixed", 22, 1.65, 70, .63, .4, dict(style="curls", length=120, colour=CHESTNUT), top("crew", WHITE, "jeans", FADED)),
+    ("hector", "teo", "latin", 48, 1.72, 85, .55, .5, crop_(BLACK, 7, grey=.2), top("flannel", WHITE), dict(kind="stubble", colour=BLACK, grey=.3)),
+    ("sofia", "mara", "european", 26, 1.68, 58, .28, .4, long_(CHESTNUT, -165, 1.2), top("sweater", ROSE), None, None, "hazel"),
+    ("kenji", "teo", "eastern", 30, 1.74, 70, .24, .6, sweep(BLACK), top("crew", INK, "chinos", STONE)),
+    ("ruth", "mara", "european", 70, 1.62, 82, .24, .2, tied(BROWN, grey=.9), layers(WHITE, PLUM, "chinos", CHAR)),
+    ("terrell", "teo", "african", 32, 1.82, 88, .80, .3, coil(6, fade=.8), top("hoodie", STONE), FULL(BLACK, 3)),
+    ("zoe", "mara", "african", 25, 1.67, 72, .78, .3, dict(style="curls", length=70, colour=BLACK), top("blouse", RUST)),
+    ("frank", "teo", "european", 64, 1.78, 91, .26, .3, crop_(BROWN, 6, recede=.8, grey=.8), top("flannel", WHITE, "chinos", OLIVE), FULL(BROWN, 9, .8)),
+    ("lorraine", "mara", "african", 61, 1.64, 73, .93, .1, coil(8, grey=.6), top("blouse", PLUM, "chinos", NAVY)),
+    ("samuel", "teo", "african", 65, 1.80, 84, .82, .3, crop_(BLACK, 3, bald=1.0, recede=1.0, grey=.7), top("polo", WINE, "chinos", INK), dict(kind="full", length=5, colour=DARK, grey=.85)),
+    ("emily", "mara", "european", 29, 1.66, 77, .20, .1, long_(FAIR, -130, .9), top("crew", MOSS, "jeans", FADED), None, None, "green"),
+    ("ravi", "teo", "southern", 45, 1.86, 101, .40, .5, crop_(BLACK, 9, grey=.15), top("shirt", ROSE, "chinos", CHAR), FULL(BLACK, 5, .15)),
+    ("keisha", "mara", "african", 36, 1.60, 61, .80, .3, dict(style="locs", locs=1, length=110, colour=CHESTNUT), top("sweater", SAND, "jeans", BLACKJ)),
+): PEOPLE[n_] = street(n_, *row)
+

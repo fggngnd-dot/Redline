@@ -40,7 +40,7 @@ def coils(g, n, rng, points=24):
 
 def curls(g, n, rng, points=34):
     """Loose ringlets: locks of a few dozen hairs that share one spiral, lifted off the head by those under them, falling with their weight."""
-    R, N, P = g.scatter("roots", n, rng); L = float(HAIR["length"]); k = max(60, n // 55); c = rng.choice(n, k, replace=False); who = groom.cKDTree(R[c]).query(R + rng.normal(0, 1.0, (n, 3)))[1]
+    R, N, P = g.scatter("roots", n, rng); L = float(HAIR["length"]); loc = HAIR.get("locs", 0); k = max(60, n // (130 if loc else 55)); c = rng.choice(n, k, replace=False); who = groom.cKDTree(R[c]).query(R + rng.normal(0, 0.2 if loc else 1.0, (n, 3)))[1]
     r, nn = R[c], N[c]; edge = g.M["scalp"][g.tree.query(r)[1]]; long = L * rng.uniform(0.70, 1.12, k) * (0.62 + 0.38 * smooth(edge, 0.2, 0.9)) * (1 + 0.18 * smooth(-r[:, 2], 0, 70))
     M = points; d = unit(nn * 0.75 + unit(r - CENTRE) * 0.6 + 0.30 * rng.normal(size=(k, 3))); d[:, 2] -= 0.55 * smooth(r[:, 2], 25, 70); d = unit(d); q = r - nn * 0.4; path = np.zeros((k, M, 3)); path[:, 0] = q; h = (long / (M - 1))[:, None]
     for i in range(1, M):
@@ -48,18 +48,19 @@ def curls(g, n, rng, points=34):
         front = smooth(q[:, 2], 22, 60) * smooth(62 - q[:, 1], 0, 30); s = np.where(r[:, 0] < 0, -1.0, 1.0); q[:, 0] += s * front * np.clip(78 - s * q[:, 0], 0, 3.2); q[:, 2] -= 1.0 * front      # never across the face
         path[:, i] = q; d = unit(d + np.array([0, -0.085, 0]) * (0.6 + 1.2 * t) + 0.035 * rng.normal(size=(k, 3)))
     rad = rng.uniform(3.2, 6.2, k); pitch = rng.uniform(14, 23, k); ph = 6.283 * rng.random(k); spin = rng.choice([-1, 1], k)
+    if loc: rad = rng.uniform(1.7, 2.6, k); pitch = rng.uniform(8, 12, k)                   # matted into cords as thick as a pencil
     t = np.linspace(0, 1, M)[None]; s_mm = t * long[who][:, None]; G = path[who]; T = np.gradient(G, axis=1); T = T / np.maximum(np.linalg.norm(T, axis=2, keepdims=True), 1e-9)
     up = unit(np.cross(T[:, 0], [0.31, 0.2, 0.93])); A = up[:, None] - T * (up[:, None] * T).sum(2, keepdims=True); A = A / np.maximum(np.linalg.norm(A, axis=2, keepdims=True), 1e-6); Bn = np.cross(T, A)
-    own = rng.normal(0, 0.55, n); an = (ph[who] + own)[:, None] + spin[who][:, None] * 6.283 * s_mm / pitch[who][:, None]; stray = rng.random(n) < 0.07; rr = (rad[who] * rng.uniform(0.75, 1.15, n) * np.where(stray, 1.7, 1.0))[:, None] * smooth(s_mm, 0, 20)
-    pull = 0.30 + 0.70 * (1 - smooth(t, 0.0, 0.35)); pts = G + (R - r[who])[:, None] * pull[..., None] + (rr * np.cos(an))[..., None] * A + (rr * np.sin(an))[..., None] * Bn
+    own = 6.283 * rng.random(n) if loc else rng.normal(0, 0.55, n); an = (ph[who] + own)[:, None] + spin[who][:, None] * 6.283 * s_mm / pitch[who][:, None]; stray = rng.random(n) < 0.07; rr = (rad[who] * rng.uniform(0.75, 1.15, n) * np.where(stray, 1.7, 1.0))[:, None] * smooth(s_mm, 0, 20)
+    pull = (0.04 if loc else 0.30) + (0.96 if loc else 0.70) * (1 - smooth(t, 0.0, 0.35)); pts = G + (R - r[who])[:, None] * pull[..., None] + (rr * np.cos(an))[..., None] * A + (rr * np.sin(an))[..., None] * Bn
     cut = (1 - 0.25 * rng.random(n) ** 2)[:, None]; at = t * cut * (M - 1); j = np.minimum(at.astype(int), M - 2); f = (at - j)[..., None]; i = np.arange(n)[:, None]; pts = pts[i, j] * (1 - f) + pts[i, j + 1] * f
     pts[:, 0] = R - N * 0.4; tone_of(rng, who, n, 0.15); return pts, 0.044
 
 
 def bun(g, n, rng, points=30):
-    """Combed back over the head and wound into a bun behind the crown; short new hairs loose along the hairline."""
+    """Combed back over the head and wound into a bun behind the crown, or (tail: mm) tied there and let hang; short new hairs loose along the hairline."""
     R, N, P = g.scatter("roots", n, rng); knot = np.array([0.0, 44.0, -101.0]); mid = knot + [0, 5.0, -17.0]; big = np.array([27.0, 25.0, 20.0]); edge = g.M["scalp"][g.tree.query(R)[1]]
-    k = max(60, n // 45); c = rng.choice(n, k, replace=False); who = groom.cKDTree(R[c]).query(R)[1]; aim = knot + rng.normal(0, 1, (n, 3)) * [7, 6, 2]; M = 74; h = 5.2; q = R - N * 0.4; path = np.zeros((n, M, 3)); path[:, 0] = q
+    k = max(60, n // 45); c = rng.choice(n, k, replace=False); who = groom.cKDTree(R[c]).query(R)[1]; aim = knot + rng.normal(0, 1, (n, 3)) * [7, 6, 2]; tail = float(HAIR.get("tail", 0)); M = 74 + int(tail / 5.2); h = 5.2; q = R - N * 0.4; path = np.zeros((n, M, 3)); path[:, 0] = q
     d = unit(aim - R); d = unit(d - N * (d * N).sum(1, keepdims=True) + N * 0.25); inside = np.zeros(n, bool); age = np.zeros(n); axis = unit(np.array([[0.12, 0.25, 1.0]]) + 0.16 * rng.normal(size=(n, 3))); layer = rng.uniform(0.72, 1.0, n) ** 0.5
     height = 0.7 + 4.5 * rng.random(n) * smooth(np.linalg.norm(R - knot, axis=1), 170, 30) + 1.6 * rng.random(k)[who]
     for i in range(1, M):
@@ -67,8 +68,9 @@ def bun(g, n, rng, points=30):
         out = ~inside; q = q + nn * (np.where(out, height * smooth(i * h, 0, 26) + 0.5 - above, 0).clip(-2.2, 4))[:, None]
         to = aim - q; far = np.linalg.norm(to, axis=1); inside |= far < 13; way = unit(to - nn * (to * nn).sum(1, keepdims=True) * smooth(far, 15, 45)[:, None])
         e = (q - mid) / big; ln = np.linalg.norm(e, axis=1, keepdims=True); age += inside; round_ = unit(np.cross(axis, e)); fix = -(ln - layer[:, None]) * unit(e) * 0.8; wind = unit(round_ + fix)
+        if tail: wind = unit(np.column_stack([0.10 * axis[:, 0] * 6 * np.exp(-age / 6), np.full(n, -1.0), -1.5 * np.exp(-age / 3.5) + 0.10]) + 0.05 * rng.normal(size=(n, 3)))
         d = np.where(inside[:, None], unit(d * 0.45 + wind * 0.8), unit(d * 0.55 + way * 0.55)); path[:, i] = q
-    baby = rng.random(n) < 0.22 * (1 - smooth(edge, 0.25, 0.75)); steps = np.where(baby, rng.uniform(2, 7, n), np.argmax(np.linalg.norm(path - mid, axis=2) < 24, axis=1) + rng.uniform(14, 40, n)).clip(2, M - 1.01)
+    baby = rng.random(n) < 0.22 * (1 - smooth(edge, 0.25, 0.75)); steps = np.where(baby, rng.uniform(2, 7, n), np.argmax(np.linalg.norm(path - mid, axis=2) < 24, axis=1) + (tail / h * rng.uniform(0.82, 1.0, n) if tail else rng.uniform(14, 40, n))).clip(2, M - 1.01)
     t = np.linspace(0, 1, points)[None]; at = t * steps[:, None]; j = np.minimum(at.astype(int), M - 2); f = (at - j)[..., None]; i = np.arange(n)[:, None]; pts = path[i, j] * (1 - f) + path[i, j + 1] * f
     pts = pts + (0.8 * baby)[:, None, None] * rng.normal(size=(n, 1, 3)) * (t[..., None] ** 2) * 6; pts[:, 0] = R - N * 0.4; tone_of(rng, who, n, 0.13); return pts, 0.044
 
@@ -96,8 +98,8 @@ def beard(g, n, rng, points=9):
 
 def colours(rng, n, base, grey, vary):
     """Each hair's own colour; `grey` of them have lost theirs."""
-    c = np.array(base) * (1 + vary * rng.normal(size=(n, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(n, 3))); white = rng.random(n) < grey
-    return np.where(white[:, None], np.array([0.44, 0.425, 0.40]) * rng.uniform(0.70, 1.1, (n, 1)), c)
+    c = np.array(base) * (1 + vary * rng.normal(size=(n, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(n, 3))); m = np.clip(grey + 0.26 * rng.normal(size=n), 0, 1)[:, None] if grey > 0 else 0.0            # by degrees: pure white beside pure dark read as salt from a few steps away
+    return c + (np.array([0.30, 0.29, 0.275]) * rng.uniform(0.75, 1.15, (n, 1)) - c) * m
 
 
-STYLES = dict(coils=coils, curls=curls, bun=bun, crop=crop)
+STYLES = dict(coils=coils, curls=curls, locs=curls, bun=bun, pony=bun, crop=crop)

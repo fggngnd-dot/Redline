@@ -390,6 +390,22 @@ const std::vector<PedLook>& pedLooks()
             out.push_back(l);
         }
         addResponderLooks(out);
+        // Those with a sculpt of their own (crowd.txt) come as they were made: face, build, hair and clothes.
+        int rig = int(sizeof(kRigHeights) / sizeof(kRigHeights[0]));
+        for (const StreetPerson& s : streetPeople()) {
+            const int own = rig++; // PedestrianSystem builds one skeleton for each, in this order
+            const CharacterPack* pack = characterPack(s.pack);
+            if (s.look < 0 || s.look >= int(out.size()) || !pack || pack->bodyFile.empty())
+                continue;
+            PedLook& l = out[size_t(s.look)];
+            l.female = s.female;
+            l.older = s.older;
+            l.rig = own;
+            l.look = CharacterLook{};
+            l.look.pack = s.pack;
+            l.look.female = s.female;
+            l.look.groom = true;
+        }
         return out;
     }();
     return looks;
@@ -510,6 +526,8 @@ static void dressForWeatherFields(PedLook& l, DressTier tier, uint64_t seed, boo
 
 void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
 {
+    if (!l.look.pack.empty())
+        return; // sculpted in their own clothes
     dressForWeatherFields(l, tier, seed, uniform);
     dressInWardrobe(l.look); // the real garments follow what they now wear
 }
@@ -528,6 +546,10 @@ PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
 {
     for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
         m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
+    for (const StreetPerson& s : streetPeople()) {
+        const CharacterBuild b = characterBuild(s.pack);
+        m_rigs.push_back(std::make_unique<HumanoidRig>(b.height, b.mass, b.shoulders));
+    }
 }
 
 PedestrianSystem::~PedestrianSystem() { clear(); }

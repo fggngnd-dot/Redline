@@ -368,8 +368,9 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         b = (a + 1) % kHairGuides;
         f = s - std::floor(s);
     };
+    const bool onSkull = scalp && scalp->radius / kStrandHalfWidth < 0.35f && characterBuild(pack.name).heldHair;
     const int firstGuide = int(out.inverseBind.size());
-    const bool moving = scalp && scalp->hairs > 0 && (hairRig || lightHair);
+    const bool moving = scalp && scalp->hairs > 0 && (hairRig || lightHair) && !characterBuild(pack.name).heldHair;
     if (scalp && scalp->hairs > 0) {
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (uint32_t i = 0; i < scalp->hairs; ++i) {
@@ -412,7 +413,9 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         const uint32_t n = std::min(want, h.hairs);
         if (n == 0)
             return;
-        const float width = h.radius / kStrandHalfWidth * std::sqrt(float(h.hairs) / float(n)); // fewer hairs: each a little wider
+        float width = h.radius / kStrandHalfWidth * std::sqrt(float(h.hairs) / float(n)); // fewer hairs: each a little wider
+        if (onSkull)
+            width = std::min(width, 0.345f); // cropped hair stays fine: the scalp is painted under it, and wider it would shine like long hair (D3D12Shaders.inl)
         for (uint32_t i = 0; i < n; ++i) {
             const uint32_t k = uint32_t(uint64_t(i) * h.hairs / n);
             const glm::vec3* p = &h.position[size_t(k) * h.points];
@@ -473,6 +476,8 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
                 grow(h, *strands, uint32_t(look.strands), true);
             else if (!lightHair)
                 grow(h, out, 4000, true); // no strand mesh to put them in: a few, wide
+            else
+                grow(h, out, onSkull ? 22000 : 9000, true); // one of the street's people seen close
             if (lightHair)
                 grow(h, *lightHair, 1500, true);
         }
