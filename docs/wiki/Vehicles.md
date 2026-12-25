@@ -238,6 +238,8 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 - **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
   it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
   airstairs roll up to door 1L when it's parked with the brake on.
+- **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
+  touchdown and reversers); see [[Audio]].
 - **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
   roll (and the tiller while taxiing), **Q** / **E** rudder, **Shift** / **Ctrl** thrust up and down (held),
   **Space** brakes, **P** parking brake, **G** gear, **X** / **Z** flaps a detent down / up, **B** speed brake
@@ -246,7 +248,8 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
-  a real 1 g stall speed and drops its nose; every run is the same.
+  a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
+  at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
   (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),

@@ -89,6 +89,7 @@
 #include "bikes/BikePackView.h"
 #include "aircraft/AircraftView.h"
 #include "water/BoatAudio.h"
+#include "aircraft/AircraftAudio.h"
 #include "water/BoatMeshes.h"
 #include "water/BoatSpray.h"
 #include "camera/ActionBeats.h"
@@ -3108,6 +3109,8 @@ int run(int argc, char** argv, bool timeTravel)
     int gameRadioYear = 0; // the year on the dial (time travel; 0: not tuned yet)
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
+    // Jet engines outside and in the cabin, touchdowns (aircraft/AircraftAudio.h).
+    sandbox::aircraft::AircraftAudio aircraftAudio(*audio);
     // Freewheel, chain, tyres, bells, kickstands and crashes (bikes/BikeAudio.h).
     sandbox::bikes::BikeAudio bikeAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -11730,6 +11733,7 @@ int run(int argc, char** argv, bool timeTravel)
                 gameMusic.reset();
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
+            aircraftAudio.update(sim, viewPos, right, paused);
             bikeAudio.update(sim, viewPos, right, paused);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);

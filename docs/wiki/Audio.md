@@ -34,6 +34,14 @@ hardware drum machines count as real.
   so they don't beat. Big engines get weight on top of the
   recording (a `body` line in `assets/sounds/engines/<name>.txt`: low boost, softened top, a little
   saturation, and how loud they stay at idle), so a V8 or a diesel rumbles instead of buzzing.
+- **Aircraft** (`game/src/aircraft/AircraftAudio.cpp`, cut by `tools/sounds/build_aircraft_sounds.py`):
+  outside, a real 737's turbofan whine at idle and taxi thrust and a real airliner's take-off roar,
+  crossfaded and retuned by the engines' spool, placed at the nearest engine (the roar louder behind
+  it), Doppler-shifted as it passes and heard up to 4 km away. A parked airliner nobody has started is
+  quiet. Inside the cabin (from a seat, or walking about) real cabin recordings play by phase: a 767
+  taxiing, at take-off thrust and climbing, a 747-400 in cruise, the reversers on the rollout, and an
+  A321's touchdown when the wheels come down after a flight; the outside is heard only faintly through
+  the hull.
 - **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
   bullet impacts by surface.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone

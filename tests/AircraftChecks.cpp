@@ -7,17 +7,21 @@
 // slow phugoid is fine); full aileron rolls it at a real airliner's rate;
 // the rudder yaws it the way it's pushed; pulled hard at low speed it stalls
 // and drops its nose; on the ground the brakes stop it and the nosewheel
-// tiller turns it; and every run is the same.
+// tiller turns it; and every run is the same. Its engines sound like a real
+// jet's: quiet parked, roaring at take-off thrust, the cabin by phase.
 //
 // Run RedlineAircraftChecks; non-zero exit if any check failed. Skips (exit 0)
 // when the aircraft packs aren't in this build (a clone without pack access).
 
 #include "aircraft/Aircraft.h"
+#include "aircraft/AircraftAudio.h"
 #include "aircraft/AircraftPacks.h"
 #include "aircraft/FlightModel.h"
 #include "Simulation.h"
 #include "World.h"
 
+#include <redline/Audio.h>
+#include <redline/SoundBank.h>
 #include <redline/physics/PhysicsWorld.h>
 
 #include <Jolt/Jolt.h>
@@ -201,6 +205,61 @@ void gameChecks(int model)
     run(idle, 2.0f);
     check(sim.seatAircraft() == nullptr && sim.cabinAircraft() == a && sim.player().state() == sandbox::Player::State::OnFoot,
           "and up again, still aboard", int(sim.player().state()));
+}
+
+// The engine sounds: real recordings, mixed by phase; heard from where you are.
+void audioChecks(int model)
+{
+    std::printf("Engine sounds\n");
+    redline::audio::SoundBank& bank = redline::audio::SoundBank::shared();
+    for (const char* s : {"aircraft/jet_idle", "aircraft/jet_roar", "aircraft/cabin_taxi", "aircraft/cabin_thrust",
+                          "aircraft/cabin_climb", "aircraft/cabin_cruise", "aircraft/touchdown"}) {
+        const redline::audio::ClipPtr c = bank.get(s);
+        check(c && c->seconds() > 3.0f, std::string("a real recording: ") + s + " (s)", c ? double(c->seconds()) : 0.0);
+    }
+    using Mix = AircraftAudio::CabinMix;
+    const Mix taxi = AircraftAudio::cabinMix(0.1f, true, 0.0f, 8.0f, 0.0f);
+    check(taxi.taxi > 0.8f && taxi.thrust < 0.05f, "taxiing at idle: the cabin hums along (taxi share)", taxi.taxi);
+    const Mix roll = AircraftAudio::cabinMix(0.95f, true, 0.0f, 40.0f, 0.0f);
+    check(roll.thrust > 0.95f && roll.taxi < 0.05f, "take-off thrust on the runway: the roar (thrust share)", roll.thrust);
+    const Mix up = AircraftAudio::cabinMix(0.9f, false, 60.0f, 120.0f, 0.0f);
+    check(up.climb > 0.9f && up.thrust < 0.05f, "a minute into the climb: climb thrust (climb share)", up.climb);
+    const Mix cruise = AircraftAudio::cabinMix(0.55f, false, 600.0f, 240.0f, 0.0f);
+    check(cruise.cruise > 0.6f && cruise.climb < 0.4f, "thrust back in the air: cruise (cruise share)", cruise.cruise);
+    const Mix rev = AircraftAudio::cabinMix(0.6f, true, 0.0f, 60.0f, 1.0f);
+    check(rev.thrust > 0.7f, "reversers roaring on the rollout (thrust share)", rev.thrust);
+    check(AircraftAudio::roarShare(0.05f) < 0.01f && AircraftAudio::roarShare(1.0f) > 0.99f,
+          "outside: the whine at idle, the roar at take-off thrust", AircraftAudio::roarShare(1.0f));
+    check(AircraftAudio::doppler(130.0f) > 1.4f && AircraftAudio::doppler(-130.0f) < 0.75f,
+          "Doppler: higher coming, lower going (factor at 250 kt closing)", AircraftAudio::doppler(130.0f));
+
+    redline::audio::AudioDevice mixer(false);
+    AircraftAudio audio(mixer);
+    Field f;
+    Aircraft* a = f.air.spawnParked(model, {0.0f, 0.0f, 0.0f}, 0.0f);
+    f.air.ensureCabin(*a);
+    const glm::vec3 right(-1.0f, 0.0f, 0.0f);
+    const glm::vec3 beside = a->toWorld(glm::vec3(40.0f, 3.0f, 0.0f));
+    audio.update(f.air, 0, beside, right, false);
+    check(audio.outsidePlaying() == 0, "parked with nobody aboard: quiet", audio.outsidePlaying());
+    // Someone at the controls, the levers up: heard outside, and loud.
+    f.run(1.0f / 60.0f, [](Aircraft&, FlightInput& in) { in.parkingBrake = true; });
+    f.run(8.0f, [](Aircraft&, FlightInput& in) { in.throttleFull = true; in.brakes = 1.0f; });
+    audio.update(f.air, 0, beside, right, false);
+    check(audio.outsidePlaying() == 1, "at take-off thrust it's heard outside", audio.outsidePlaying());
+    check(audio.cabinGain() == 0.0f, "and the cabin's sound isn't (standing outside)", audio.cabinGain());
+    // From the lounge: the cabin plays, the roar inside it.
+    const AirPackInfo* info = airPackInfo(aircraftCatalogue()[size_t(model)].slug);
+    const glm::vec3* lounge = info ? info->point("seat_lounge") : nullptr;
+    const glm::vec3 seat = a->toWorld(lounge ? *lounge : glm::vec3(0.0f, 3.5f, 10.0f));
+    audio.update(f.air, a->id, seat, right, false);
+    check(audio.cabinGain() > 0.5f && audio.lastMix().thrust > 0.9f, "inside at take-off thrust: the cabin roars",
+          audio.lastMix().thrust);
+    // 4.5 km off it fades to almost nothing.
+    audio.update(f.air, 0, a->position + glm::vec3(0.0f, 0.0f, 4500.0f), right, false);
+    check(audio.outsidePlaying() == 0, "4.5 km off it's lost in the distance", audio.outsidePlaying());
+    audio.update(f.air, a->id, seat, right, true);
+    check(audio.cabinGain() == 0.0f, "paused: silent", audio.cabinGain());
 }
 
 } // namespace
@@ -412,6 +471,7 @@ int main()
         check(glm::length(p[0] - p[1]) < 1e-3f, "two runs end in the same place (m)", glm::length(p[0] - p[1]));
     }
 
+    audioChecks(model);
     gameChecks(model);
 
     std::printf(g_failures ? "%d aircraft check(s) failed\n" : "All aircraft checks passed\n", g_failures);

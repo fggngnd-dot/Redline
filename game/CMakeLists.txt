@@ -297,6 +297,8 @@ add_library(RedlineGame STATIC
     src/water/BoatDeck.h
     src/aircraft/Aircraft.cpp
     src/aircraft/Aircraft.h
+    src/aircraft/AircraftAudio.cpp
+    src/aircraft/AircraftAudio.h
     src/aircraft/AircraftPacks.cpp
     src/aircraft/AircraftPacks.h
     src/aircraft/AircraftSim.cpp
