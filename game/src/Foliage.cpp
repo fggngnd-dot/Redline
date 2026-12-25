@@ -1098,7 +1098,7 @@ void speciesTree(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& look, uint6
     }
 }
 
-void bush(MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed)
+void bush(MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed, glm::vec3 tint)
 {
     Random rng(seed);
     const Crown c{base + glm::vec3(0, radius * 0.75f, 0), glm::vec3(radius, radius * 0.8f, radius)};
@@ -1109,7 +1109,7 @@ void bush(MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed)
             --i;
             continue;
         }
-        crownCard(mb, rng, c, c.centre + d * c.radii * 0.85f, rng.range(0.6f, 0.9f), 3, glm::vec3(1.0f), surfaces().leaves);
+        crownCard(mb, rng, c, c.centre + d * c.radii * 0.85f, rng.range(0.6f, 0.9f), 3, tint, surfaces().leaves);
     }
 }
 

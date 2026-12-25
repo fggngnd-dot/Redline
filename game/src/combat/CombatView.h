@@ -71,6 +71,10 @@ public:
     // water. `water` 0..1 (a wet road .. a running film / puddles); call each
     // frame per wheel on the ground. Leaves room in the particle budget for gunfights.
     void tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocity, float water, float dt);
+    // Smoke off a tyre spinning or sliding on dry road (burnouts, drifts, locked
+    // brakes): `slip` = the tread's speed over the road (m/s). Soft, pale grey,
+    // hanging low behind the wheel and rolling up as it spreads.
+    void tyreSmoke(const glm::vec3& contact, const glm::vec3& carVelocity, float slip, float dt);
     // Winter (S2): what a tyre throws up off a snowy road. Slush: heavy grey-brown
     // clumps and spatter that fly in an arc and land; loose snow: a fine white
     // powder that hangs and drifts. `spin` = m/s the tread is slipping (a
@@ -129,6 +133,7 @@ private:
         // wisp (renderer smoke flag) in m_smokeMeshes[smoke]'s colour instead of
         // a solid square (12-23 tower playtest: shotgun smoke as grey boxes).
         int smoke = -1;
+        float opacity = 0.75f; // how thick a puff is when fresh (0..1)
     };
     struct Decal {
         glm::vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
@@ -203,7 +208,7 @@ private:
     std::vector<SmokeColour> m_smokeMeshes;
     int smokeColour(const glm::vec3& colour);
     float m_lastMuzzlePuff = -1.0f;
-    static constexpr size_t kMaxSmokePuffs = 160; // drawn per frame (each is a blended draw)
+    static constexpr size_t kMaxSmokePuffs = 256; // drawn per frame (each is a blended draw)
     std::deque<Decal> m_decals;
     std::unique_ptr<redline::Mesh> m_decalMesh;
     glm::vec3 m_decalAnchor{0.0f};

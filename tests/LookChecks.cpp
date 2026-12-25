@@ -26,6 +26,7 @@
 #include "World.h"
 #include "redline/Renderer.h"
 #include "services/ServiceView.h"
+#include "fx/EffectBudget.h"
 
 #include <algorithm>
 #include <cmath>
@@ -464,6 +465,44 @@ int main()
         check(dayWall < 0.1f * noonSun, "by day a wall 5 m away gets under a tenth of the sun's light", dayWall / noonSun);
         const float nightWall = sandbox::kLightBarWashPower * nightPeak * at(2.0f);
         check(nightWall < 6.0f, "at night even a wall 2 m away isn't blown out", nightWall);
+    }
+
+    // Smoke, spray and fire stay within their GPU budget of overdraw
+    // (fx/EffectBudget.h): a bad pile-up's worth of puffs close to the camera.
+    {
+        std::mt19937 rng(7);
+        std::uniform_real_distribution<float> u(0.0f, 1.0f);
+        const float tanHalf = std::tan(glm::radians(60.0f) * 0.5f), aspect = 16.0f / 9.0f;
+        std::vector<sandbox::fx::EffectCost> pile;
+        for (int i = 0; i < 400; ++i) {
+            const float radius = 0.4f + 2.6f * u(rng), distance = 3.0f + 20.0f * u(rng);
+            pile.push_back({sandbox::fx::screenCoverage(radius, distance, tanHalf, aspect), 0.05f + 0.6f * u(rng)});
+        }
+        sandbox::fx::EffectBudgetStats st;
+        const std::vector<char> drop = sandbox::fx::chooseDrops(pile, sandbox::fx::kEffectScreens, st);
+        float kept = 0.0f, faintestKept = 1.0f, strongestDropped = 0.0f;
+        for (size_t i = 0; i < pile.size(); ++i) {
+            if (drop[i])
+                strongestDropped = std::max(strongestDropped, pile[i].opacity);
+            else {
+                kept += pile[i].cover;
+                faintestKept = std::min(faintestKept, pile[i].opacity);
+            }
+        }
+        check(st.coverage > 2.0f * sandbox::fx::kEffectScreens, "the test pile-up starts well over budget (screens)", st.coverage);
+        check(kept <= sandbox::fx::kEffectScreens + 1e-3f, "after budgeting the effects cover at most 5 screens", kept);
+        check(std::abs(kept - st.kept) < 0.01f, "the budget's own count matches", st.kept);
+        check(st.dropped > 0 && st.dropped < pile.size(), "some puffs go, not all", double(st.dropped));
+        check(strongestDropped <= faintestKept, "the faintest puffs go first", strongestDropped);
+        std::vector<sandbox::fx::EffectCost> light(pile.begin(), pile.begin() + 6);
+        sandbox::fx::EffectBudgetStats few;
+        const std::vector<char> none = sandbox::fx::chooseDrops(light, sandbox::fx::kEffectScreens, few);
+        check(few.coverage <= sandbox::fx::kEffectScreens && std::count(none.begin(), none.end(), 1) == 0,
+              "a light scene keeps every puff", few.coverage);
+        check(sandbox::fx::screenCoverage(1.0f, 1000.0f, tanHalf, aspect) < 1e-5f, "far smoke costs next to nothing",
+              sandbox::fx::screenCoverage(1.0f, 1000.0f, tanHalf, aspect));
+        check(sandbox::fx::screenCoverage(5.0f, 1.0f, tanHalf, aspect) <= 1.0f, "a puff around the camera counts as one screen at most",
+              sandbox::fx::screenCoverage(5.0f, 1.0f, tanHalf, aspect));
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", g_failures);

@@ -112,6 +112,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "fx/EffectBudget.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
@@ -2563,6 +2564,7 @@ int run(int argc, char** argv, bool timeTravel)
     double peakGpuMB = 0.0; // the most video memory the renderer reported in one frame (for the exit report)
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
     streamer.useBudget(&vram);
+    sandbox::fx::EffectBudgetStats effectBudget; // live stats: smoke/spray/fire overdraw this frame
     float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
     loading.stage("The city, the lake and the weather", 0.32f);
@@ -4265,17 +4267,21 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const auto& bikes = sandbox::bikes::bikeCatalogue();
                 std::vector<std::string> names;
-                for (const auto& d : bikes)
-                    names.push_back(sandbox::bikes::displayName(d) + " (" + d.style + ")");
+                std::vector<int> ids; // (an old drawn bike that one of vvslov's has replaced isn't listed)
+                for (size_t i = 0; i < bikes.size(); ++i)
+                    if (!sandbox::bikes::replacedBike(int(i))) {
+                        names.push_back(sandbox::bikes::displayName(bikes[i]) + " (" + bikes[i].style + ")");
+                        ids.push_back(int(i));
+                    }
                 if (!names.empty()) {
                     dev.addHeader("VEHICLES", "BICYCLES & SCOOTERS (" + std::to_string(names.size()) + ")");
                     dev.addChoice("VEHICLES", "Bicycles & scooters", "", names, [&] { return devBikePick; }, [&](int v) { devBikePick = v; });
-                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names] {
-                        const int model = devBikePick % int(names.size());
-                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(model)) {
+                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names, ids] {
+                        const int pick = devBikePick % int(names.size());
+                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(ids[size_t(pick)])) {
                             sim.putPlayerOnBike(*b);
                             flying = false;
-                            frontEnd.dev().notify("On a " + names[size_t(model)]);
+                            frontEnd.dev().notify("On a " + names[size_t(pick)]);
                         }
                     });
                 }
@@ -8892,6 +8898,22 @@ int run(int argc, char** argv, bool timeTravel)
                                               spin, dt);
                     }
                 }
+                // Tyre smoke: a wheel spinning or sliding hard on a dry road (burnouts, drifts, locked brakes).
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    if (glm::distance(vs.position, viewPos) > 70.0f)
+                        continue;
+                    const float wet = sim.weather().groundAt(vs.position).wet;
+                    for (int w = 0; w < 4; ++w) {
+                        const redline::physics::WheelState& ws = c->vehicle->wheels()[size_t(w)];
+                        const sandbox::WheelRoad& road = c->road[size_t(w)];
+                        if (!ws.onGround || ws.detached || road.offRoad || road.snow > 0.1f || road.slush > 0.1f || wet > 0.5f)
+                            continue;
+                        const float along = ws.longitudinalSlip * std::max(std::abs(vs.forwardSpeed), 1.0f);
+                        const float sideways = std::sin(std::min(std::abs(ws.lateralSlip), 1.5f)) * glm::length(vs.velocity);
+                        combatView.tyreSmoke(ws.contactPoint, vs.velocity, std::sqrt(along * along + sideways * sideways), dt);
+                    }
+                }
                 // Boats (water M6): spray off the bow, splashes off slams and people going in.
                 boatSpray.update(sim, combatView, viewPos, dt);
                 // Hydrants cars have sheared off, pouring water into the air (destruction D9).
@@ -9988,6 +10010,18 @@ int run(int argc, char** argv, bool timeTravel)
             air.humidity = sandbox::weather::outsideHumidity(here);
             air.wind = here.wind;
             breath.begin();
+            // Indoors the air is warm: no breath shows there, in any building (the towers' floors,
+            // the places' rooms, the generated interiors, the shops: the rooms the renderer lights
+            // as indoors, from the last frame, plus the game's own indoor test).
+            auto indoorAir = [&](const glm::vec3& p) {
+                if (sim.indoorsAt && sim.indoorsAt(p))
+                    return true;
+                for (const redline::IndoorVolume& v : renderer.indoorVolumes)
+                    if (p.x > v.box.min.x && p.x < v.box.max.x && p.y > v.box.min.y && p.y < v.box.max.y && p.z > v.box.min.z &&
+                        p.z < v.box.max.z)
+                        return true;
+                return false;
+            };
             if (sandbox::weather::BreathSystem::breathShows(air) > 0.004f || air.temperature < 8.0f) {
                 using redline::physics::Head;
                 const sandbox::Player& pl = sim.player();
@@ -9997,7 +10031,8 @@ int run(int argc, char** argv, bool timeTravel)
                     float effort = std::clamp((glm::length(glm::vec2(vel.x, vel.z)) - 2.0f) / 4.5f, 0.0f, 1.0f);
                     effort = std::max(effort, std::clamp(1.0f - sim.body().stamina() / 60.0f, 0.0f, 1.0f) * 0.8f);
                     const float phase = playerFaceRig.valid() ? playerFace.breath : -1.0f;
-                    breath.person(1, head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f),
+                    if (!indoorAir(head.position))
+                        breath.person(1, head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f),
                                   head.rotation * glm::vec3(0.0f, 0.0f, 1.0f), vel, effort, phase);
                 }
                 for (const auto& pp : sim.pedestrians().people()) {
@@ -10005,6 +10040,8 @@ int run(int argc, char** argv, bool timeTravel)
                     if (p.hidden || p.wounds.dead || glm::length(p.position - viewPos) > 40.0f)
                         continue;
                     const redline::physics::BoneTransform head = p.drawBones()[Head];
+                    if (indoorAir(head.position))
+                        continue;
                     const glm::vec3 v(p.velocity.x, 0.0f, p.velocity.y);
                     float effort = std::clamp((glm::length(p.velocity) - 1.8f) / 3.5f, 0.0f, 1.0f);
                     if (p.state == sandbox::Pedestrian::State::Fleeing)
@@ -10032,6 +10069,8 @@ int run(int argc, char** argv, bool timeTravel)
                     const float tempC = 70.0f + 130.0f * st.throttle;
                     const float flow = litres * rpm / 120.0f * (0.22f + 0.68f * st.throttle) * (tempC + 273.0f) / 288.0f /
                                        float(m.exhausts.size());
+                    if (indoorAir(at + glm::vec3(0.0f, 0.6f, 0.0f)))
+                        continue; // a garage: warm, still air
                     for (size_t k = 0; k < m.exhausts.size(); ++k)
                         breath.exhaust(uint32_t(0x40000000u + c.id * 4u + uint32_t(k)), at + rot * m.exhausts[k],
                                        rot * glm::vec3(0.0f, -0.1f, -1.0f), st.velocity, flow, tempC);
@@ -10242,11 +10281,29 @@ int run(int argc, char** argv, bool timeTravel)
             vehicleShowroom.close(sim);
         vehicleShowroom.draw(viewPos, instances, renderer.localLights, renderer.indoorVolumes);
         {
-            // The places' rooms first (nearest first): they matter most when you're in one.
+            // Every room near the camera (the towers' floors and lift cars, the places' rooms, the
+            // generated interiors), nearest first, into the renderer's slots (a couple are kept for
+            // the shops along the street): the room you stand in always gets one, whatever stands
+            // next door. (Before, each kind had its own share and the lobby could lose its slot.)
+            std::vector<std::pair<float, redline::IndoorVolume>> near;
+            auto distTo = [&](const redline::Bounds& b) { return glm::length(glm::clamp(viewPos, b.min, b.max) - viewPos); };
             std::vector<redline::Bounds> placeRooms;
             std::vector<glm::vec3> roomLights; // the towers' rooms bring their own light (a dim museum, a bright hall)
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms, &roomLights); // Sentinel Tower's floors (lit day and night)
+            places->litRooms(viewPos, 70.0f, placeRooms);
+            for (size_t k = 0; k < placeRooms.size(); ++k) {
+                redline::Bounds room = placeRooms[k];
+                if (k < roomLights.size()) { // a tower room: take in its floor and ceiling, which lie on the box's faces
+                    room.min.y -= 0.1f;
+                    room.max.y += 0.1f;
+                }
+                const glm::vec3 c = (room.min + room.max) * 0.5f;
+                const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
+                // (A lift car you're in sits inside the floor's box, at the same distance: it was
+                // listed first and the sort keeps it first.)
+                near.push_back({distTo(room), {room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power}});
+            }
             if (interiorSys) {
                 // The generated interior you're in: each room in its building's light colour,
                 // and the lamps of the fittings round you as real lights.
@@ -10256,22 +10313,13 @@ int run(int argc, char** argv, bool timeTravel)
                 for (const auto& r : rooms) {
                     const glm::vec3 c = (r.box.min + r.box.max) * 0.5f;
                     const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
-                    if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2)
-                        renderer.indoorVolumes.push_back({r.box, r.light * power});
+                    near.push_back({distTo(r.box), {r.box, r.light * power}});
                 }
             }
-            places->litRooms(viewPos, 70.0f, placeRooms);
-            for (size_t k = 0; k < placeRooms.size(); ++k)
-                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
-                    redline::Bounds room = placeRooms[k];
-                    if (k < roomLights.size()) { // a tower room: take in its floor and ceiling, which lie on the box's faces
-                        room.min.y -= 0.1f;
-                        room.max.y += 0.1f;
-                    }
-                    const glm::vec3 c = (room.min + room.max) * 0.5f;
-                    const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
-                    renderer.indoorVolumes.push_back({room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power});
-                }
+            std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (const auto& e : near)
+                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes - 2)
+                    renderer.indoorVolumes.push_back(e.second);
         }
         {
             const sandbox::World& w = *world.world;
@@ -11367,6 +11415,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // The lake and sea's waves (water/): the same ones boats and swimmers ride.
                 sandbox::water::WaterSystem& wtr = sim.water();
                 sim.setWaterFocus(viewPos);
+                sim.cars().setView(viewPos, placeIn.viewDir); // wrecks and their pieces go only out of sight
                 if (seaPending) {
                     seaPending = false;
                     const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
@@ -11471,6 +11520,9 @@ int run(int argc, char** argv, bool timeTravel)
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
+            // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
+            effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
+                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
             renderer.render(drawList, instances, view, frameEnv, size);
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();
@@ -11597,9 +11649,12 @@ int run(int argc, char** argv, bool timeTravel)
             // out (Sunday night playtest: the "heat" cue played under the theme, two songs at once)
             // and starts from nothing when play does.
             // It steps aside while your car radio plays, too (unless the settings say both).
-            gameMusic.enabled = settings.scoreInPlay && !frontEnd.showsTitle() &&
-                                (settings.scoreOverRadio || !gameRadio.carRadioOn());
-            gameMusic.explorePieces = settings.exploreMusic;
+            // No score in play at all (vvslov, 12-24 playtest: "the background music still needs
+            // to absolutely go completely"): not in chases, fights or tension, not while exploring,
+            // whatever an older settings file says. Music comes only from the world (car radios,
+            // shops, bars, boomboxes, headphones) and the title's one song.
+            gameMusic.enabled = false;
+            gameMusic.explorePieces = false;
             if (frontEnd.showsTitle())
                 gameMusic.reset();
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
@@ -11622,9 +11677,12 @@ int run(int argc, char** argv, bool timeTravel)
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                // The ground its pieces land on, however high the blast (a car flung up by the one before it
+                // goes up in the air: an 8 m ray found nothing there, and its pieces "landed" 0.6 m under it,
+                // hanging in the sky). Nothing under it at all: they fall out of sight.
                 const redline::physics::RayHit ground =
-                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
-                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));
+                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 300.0f, 0.0f), true);
+                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()));
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }
@@ -11723,6 +11781,9 @@ int run(int argc, char** argv, bool timeTravel)
             w.streamCacheMB = st.cacheMegabytes;
             w.streamDetailScale = st.detailScale;
             w.speedKmh = st.speed * 3.6f;
+            w.effectPuffs = effectBudget.puffs;
+            w.effectDropped = effectBudget.dropped;
+            w.effectScreens = effectBudget.kept;
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;

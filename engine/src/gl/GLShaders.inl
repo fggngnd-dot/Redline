@@ -2988,7 +2988,7 @@ void main()
         // Polished stone indoors (a lobby's honed floor, a granite top): the room in it, from the
         // scene probe (taken at the camera, so near the eye it is the room itself), strongest at
         // a grazing angle. Rougher surfaces keep only the lamps' highlights.
-        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && uProbeOn != 0) {
+        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 && uProbeOn != 0) { // floors only, as Direct3D 12
             float Fp = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
             float w = clamp((0.08 + 0.9 * Fp) * (1.0 - roughness / 0.2) * uReflect, 0.0, 0.75);
             color = mix(color, probeLookup(reflect(-V, N), 1.0), w);
@@ -3130,19 +3130,36 @@ void main()
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float heat = clamp(vDrawParams.y, 0.0, 1.0);
-        vec2 q = vec2(P.x + P.z * 0.7, P.y * 1.6 - uTime * 3.1);
-        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.4;
-        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35, 0.0, 1.0);
+        // Licks: turbulence in 3D (not painted on the shape, so it doesn't swim as
+        // the camera moves), rising faster than it spreads, in three octaves so a
+        // tongue breaks into curling fingers and torn-off wisps at its edges.
+        vec3 fq = vec3(P.x, P.y * 1.5 - uTime * 3.1, P.z);
+        float licks = valueNoise3(fq * 2.1) * 0.5 + valueNoise3(fq * 4.7 + 7.3) * 0.32 + valueNoise3(fq * 10.3 - 3.1) * 0.18;
+        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
         color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
         ambientPart = vec3(0.0);
-        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.15, 0.55, licks + nv * 0.4);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.28, 0.5, licks + nv * 0.38);
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
-        if (vDrawParams.y > 0.5) {
+        if (vDrawParams.y > 1.5) {
+            // Billowing smoke (y 2: fires, wrecks, blasts): a puff of a rolling column.
+            // Its outline is eaten into by 3D turbulence that rises with it, so the
+            // puffs merge into one cauliflower mass instead of a stack of balls;
+            // thick parts are darker inside, tops catch the sky and bottoms go dim,
+            // and z > 0 lights the underside orange from a fire below it.
+            vec3 sq = P * 0.9 - vec3(0.15, 0.55, 0.1) * uTime;
+            float billow = valueNoise3(sq) * 0.5 + valueNoise3(sq * 2.17 + 3.7) * 0.3 + valueNoise3(sq * 4.9 - 1.3) * 0.2;
+            float body = nv * nv * (3.0 - 2.0 * nv);
+            float dens = clamp(body * (0.6 + 1.0 * billow) - 0.12, 0.0, 1.0);
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * dens;
+            float up = N.y * 0.5 + 0.5;
+            color *= mix(0.5, 1.15, up) * (1.15 - 0.45 * billow * body);
+            color += vec3(1.0, 0.38, 0.09) * max(vDrawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
+        } else if (vDrawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
             // as one curling plume rather than a string of beads.
