@@ -196,8 +196,11 @@ its springs, the swingarm follows the back wheel, the levers and pedals move wit
 gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
 gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
 top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
-and down, **Shift** tuck, **G** the police bike's siren. Without the packs (a clone that can't reach
-Redline-Vehicles) the older drawn motorbikes stand in.
+and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace seven of the older drawn ones
+(Lucca 125 by the Rondine 150, Raiden 1000 by the Arashi 1000R, Bestia 937 by the Nightjar 900, Prairie 1868 by
+the Highwayman ST, Alpen T 1250 by the Reise 1300 X, Takara MX 450 by the Stelvar MX 450, SR Volt by the
+Arashi E): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
+the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
 
 ## Quads, the trike and the side-by-side
 

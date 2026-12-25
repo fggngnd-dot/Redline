@@ -580,6 +580,26 @@ int main()
                 check(r.shifts >= int(d.gearRatios.size()) - (d.frame == FrameStyle::Cruiser ? 3 : 2), n + ": up through the gears", double(r.shifts));
         }
     }
+    // --- vvslov's bikes replace seven older drawn ones (vvslov 12-25): the old numbers give the new bikes ---
+    {
+        const std::pair<BikeModel, BikeModel> swaps[] = {
+            {BikeModel::WaspaPrimadonna, BikeModel::Rondine150}, {BikeModel::RoninRWan, BikeModel::Arashi1000R},
+            {BikeModel::BologneseMonstrosity, BikeModel::Nightjar900}, {BikeModel::HogwashRoadBaron, BikeModel::HighwaymanST},
+            {BikeModel::BavariaRT, BikeModel::Reise1300X}, {BikeModel::DirtsuCRUgh, BikeModel::MX450},
+            {BikeModel::ZerroVolt, BikeModel::ArashiE}};
+        for (const auto& [old, now] : swaps) {
+            const std::string n = displayName(bikeCatalogue()[size_t(old)]);
+            const bool here = bikeAvailable(bikeCatalogue()[size_t(now)]);
+            check(currentBike(int(old)) == (here ? int(now) : int(old)) && replacedBike(int(old)) == here,
+                  n + ": its number gives " + displayName(bikeCatalogue()[size_t(now)]) + " (or itself without the packs)",
+                  double(currentBike(int(old))));
+        }
+        // The rest are untouched (the police bike, the starter bike, the enduro, the mini bike, the new ones).
+        for (BikeModel m : {BikeModel::BavariaRTPolice, BikeModel::KaboomiZinja, BikeModel::KtnExcess, BikeModel::DirtsuGromish,
+                            BikeModel::Arashi1000R, BikeModel::DivvyUp})
+            check(currentBike(int(m)) == int(m) && !replacedBike(int(m)), displayName(bikeCatalogue()[size_t(m)]) + ": keeps its own number",
+                  double(currentBike(int(m))));
+    }
     if (std::getenv("BIKE_ROUND1")) { // (only the section above: tuning)
         std::printf("%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);
         return g_failures ? 1 : 0;

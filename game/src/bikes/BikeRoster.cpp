@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace sandbox::bikes {
 
@@ -98,6 +99,33 @@ void fromPack(BikeDesign& d)
 }
 
 } // namespace
+
+namespace {
+
+// Each old drawn bike and the bike of vvslov's that takes its place (the same kind of bike: the side-by-side
+// pictures in project files redline/fleet/round1/round1-overlaps-side-by-side.jpg).
+constexpr std::pair<BikeModel, BikeModel> kReplaced[] = {
+    {BikeModel::WaspaPrimadonna, BikeModel::Rondine150},        // Aurelia Lucca 125 -> Montresca Rondine 150
+    {BikeModel::RoninRWan, BikeModel::Arashi1000R},             // Takara Raiden 1000 -> Kazehara Arashi 1000R
+    {BikeModel::BologneseMonstrosity, BikeModel::Nightjar900},  // Ravelli Bestia 937 -> Montresca Nightjar 900
+    {BikeModel::HogwashRoadBaron, BikeModel::HighwaymanST},     // Bancroft Prairie 1868 -> Ironwake Highwayman ST
+    {BikeModel::BavariaRT, BikeModel::Reise1300X},              // Hartmann Alpen T 1250 -> Hartwin Reise 1300 X
+    {BikeModel::DirtsuCRUgh, BikeModel::MX450},                 // Takara MX 450 -> Stelvar MX 450
+    {BikeModel::ZerroVolt, BikeModel::ArashiE},                 // Ampere SR Volt -> Kazehara Arashi E
+};
+
+} // namespace
+
+int currentBike(int model)
+{
+    const auto& cat = bikeCatalogue();
+    for (const auto& [old, now] : kReplaced)
+        if (model == int(old) && size_t(now) < cat.size() && bikeAvailable(cat[size_t(now)]))
+            return int(now);
+    return model;
+}
+
+bool replacedBike(int model) { return currentBike(model) != model; }
 
 void addRoundOneBikes(std::vector<BikeDesign>& c)
 {
