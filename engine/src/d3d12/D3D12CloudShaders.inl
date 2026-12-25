@@ -449,7 +449,7 @@ CloudOut CloudPS(FullscreenOut i)
                 amb *= lerp(0.45, 1.0, exp(-od * 0.35)); // deep inside: grey-blue heart
                 // A cloud's shade is lit by the sky and by light bounced off the cloud round it: a neutral
                 // grey, not the sky's own blue (that made a storm's shaded side look see-through).
-                amb = lerp(amb, float3(dot(amb, float3(0.2126, 0.7152, 0.0722))), 0.55);
+                amb = lerp(amb, dot(amb, float3(0.2126, 0.7152, 0.0722)).xxx, 0.55); // (a scalar.xxx: DXC refuses float3(scalar))
                 // Glory rings and fogbow opposite the sun (seen from above), city glow on the base at night: see GLCloudShaders.inl.
                 float anti = acos(clamp(-cosA, -1.0, 1.0));
                 float3 glory = (0.5 + 0.5 * cos(6.2832 * (anti / 0.075 + float3(0.0, 0.33, 0.67)))) * exp(-anti / 0.09) * 1.2
