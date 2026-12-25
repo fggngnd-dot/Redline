@@ -20,7 +20,7 @@ matches the game.
 | **Esc** (Start) | Any time | Pause menu: resume, save, load, settings, controls, accessibility, quit |
 | **~** (the key under Esc; Back + Start on a pad) | Any time | Dev menu (see below) |
 | **M** | On foot or driving | The full map (pauses). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace clears it |
-| **V** / **C** / **X** / **Tab** | Full map open | V tilts the map into 3D (right-drag turns it), C recentres on Teo, X drops or lifts a marker, Tab switches between MAP and BRIEF |
+| **V** / **C** / **X** / **Tab** | Full map open | V tilts the map into 3D (right-drag turns it), C recentres on Teo, X drops or lifts a marker, Tab cycles MAP, BRIEF and PROGRESS |
 | **Arrows, Enter, Backspace** (D-pad, A, B) | Phone out | Move, open, back. Backspace on the home screen puts the phone away |
 | **I** | On foot | Body panel: habits, pocket, build, looks |
 | **K** | On foot | The nearest person collapses (an ambulance comes): a test key |
