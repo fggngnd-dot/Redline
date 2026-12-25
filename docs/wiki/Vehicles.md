@@ -238,7 +238,9 @@ Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their
 ## The vehicle showroom
 
 A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
-`CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable.
+`CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable,
+and the boats at the back up on cradles fitted to each hull (on show only: there's no water in there).
+A plaque in front of each one gives its name as the dev menu lists it and its class or style.
 It is not on the map: it only exists while you are in it, hung high over the open lake, and it goes
 away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
 VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
@@ -246,7 +248,7 @@ showroom* (takes you back to where you were). From the command line: `--vehicle-
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
-so big trucks, RVs and aircraft fit. Boats are not in it (they need water). Code:
+so big trucks, RVs, aircraft and the fireboat fit. Code:
 `game/src/showroom/VehicleShowroom.*`; `RedlineShowroomChecks` checks that every vehicle has a place,
 nothing overlaps and the hall opens and closes cleanly.
 
