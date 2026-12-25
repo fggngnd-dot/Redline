@@ -106,21 +106,24 @@ def eyes(V, spec, ball=False):
     return out
 
 
-def years(k, age):
+IRIS = dict(brown=(0.056, 0.024, 0.010), dark=(0.040, 0.017, 0.008), hazel=(0.075, 0.055, 0.022), blue=(0.085, 0.105, 0.115), green=(0.060, 0.075, 0.045))
+
+
+def years(k, age, woman=False):
     """What the years leave in the skin, cut into the sculpt as head.creases does (k: field.Skin). Nothing before 38."""
     a = np.clip((age - 38) / 34.0, 0, 1.15)
     if a <= 0: return
-    L = k.line
+    L = k.line; soft = 0.55 if woman else 0.85                                 # the lines round the mouth: any deeper and the low sun draws them as cuts
     for y, d in ((36, 0.5), (44, 0.75), (52, 0.8), (60, 0.5)):                  # brow
         L([(-40, y + 1.5, 100, 1.3, 0.0), (-25, y - 0.8, 104, 1.5, d * a * 0.62), (-8, y + 1.4, 106, 1.5, 0.4 * d * a), (9, y + 0.5, 106, 1.5, 0.62 * d * a), (26, y - 1.2, 104, 1.5, 0.5 * d * a), (41, y + 1.2, 100, 1.4, 0.0)], both=False)
     for y0, y1, d in ((3.5, 10, 0.5), (0.5, 3.0, 0.6), (-2.5, -3.5, 0.6), (-6, -10.5, 0.5)):      # crow's feet
         L([(52, y0, 72, 0.8, 0.0), (57, 0.6 * y0 + 0.4 * y1, 67, 1.0, d * a), (65, y1, 58, 1.0, 0.0)])
     L([(19, -9.5, 87, 1.0, 0.0), (27, -14.0, 88, 1.3, 0.75 * a), (37, -13.8, 85, 1.3, 0.65 * a), (46, -9, 78, 1.0, 0.0)])        # under the eyes
     L([(20, -16, 88, 1.4, 0.0), (29, -20.5, 87, 1.8, 0.60 * a), (40, -20, 80, 1.6, 0.0)])
-    L([(18, -36, 96, 2.6, 0.2 * a), (24, -45, 92, 3.0, 1.25 * a), (29.5, -56, 87, 3.2, 1.20 * a), (32, -67, 82, 3.0, 0.2 * a)])    # nose to mouth
-    L([(27, -70, 83, 1.6, 0.15 * a), (29, -79, 80, 2.2, 0.85 * a), (28.5, -88, 79, 2.4, 0.0)])                                  # corner of the mouth down
+    L([(18, -36, 96, 2.6, 0.2 * a), (24, -45, 92, 3.0, 1.25 * a * soft), (29.5, -56, 87, 3.2, 1.20 * a * soft), (32, -67, 82, 3.0, 0.2 * a)])    # nose to mouth
+    L([(27, -70, 83, 1.6, 0.15 * a), (29, -79, 80, 2.2, 0.85 * a * soft), (28.5, -88, 79, 2.4, 0.0)])                                  # corner of the mouth down
     L([(6.5, 10, 98, 1.2, 0.0), (7.4, 18, 99, 1.4, 0.65 * a), (6.4, 27, 100, 1.2, 0.0)])                                       # frown
-    for x, d in ((4, 0.32), (9, 0.42), (14, 0.36), (19, 0.26)): L([(x, -48.5, 104 - 0.35 * x, 0.8, 0.0), (x + 0.6, -53, 103 - 0.4 * x, 0.8, d * a), (x + 0.4, -57, 101 - 0.45 * x, 0.7, 0.0)])     # over the lip
+    for x, d in ((4, 0.32), (9, 0.42), (14, 0.36), (19, 0.26)): L([(x, -48.5, 104 - 0.35 * x, 0.8, 0.0), (x + 0.6, -53, 103 - 0.4 * x, 0.8, d * a * soft), (x + 0.4, -57, 101 - 0.45 * x, 0.7, 0.0)])     # over the lip
     for y, z, d in ((-112, 48, 0.5), (-124, 36, 0.75), (-137, 34, 0.7)):                                                           # rings round the throat
         L([(-34, y + 9, z - 24, 1.8, 0.0), (-17, y + 1, z - 4, 2.2, d * a), (0, y - 2, z + 4, 2.2, d * a), (17, y + 1.5, z - 4, 2.2, d * a), (34, y + 9, z - 24, 1.8, 0.0)], both=False)
 
@@ -199,10 +202,10 @@ BLACK, DARK, BROWN = (0.018, 0.013, 0.011), (0.045, 0.029, 0.021), (0.105, 0.068
 PEOPLE = {
     # brow: (inner ends up mm, arch up mm, thickness)
     # The first six: as unlike each other, and unlike Teo and Mara, as six neighbours are.
-    "otis": dict(base="teo", wear=dict(top=[("shirt", (0.42, 0.50, 0.58))], legs=("chinos", (0.17, 0.125, 0.085)), shoes=("derby", (0.13, 0.065, 0.030))), age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=(0.030, 0.014, 0.008),
+    "otis": dict(base="teo", wear=dict(top=[("shirt", (0.42, 0.50, 0.58))], legs=("chinos", (0.17, 0.125, 0.085)), shoes=("derby", (0.13, 0.065, 0.030))), age=63, height=1.77, kg=101, skin=tone(.80, .4), iris=IRIS["dark"],
                  face=dict(nose_wide=1.3, nose_long=0.2, bridge=-0.7, bridge_wide=0.8, lip_up=0.9, lip_low=0.9, mouth_wide=0.7, fat=0.62, jowl=0.8, sag=0.45, bags=0.7, jaw_wide=0.4, brow_out=0.3, face_wide=0.8, face_long=-0.6, nose_tip=0.9, temples=-0.4, ears_big=0.6, eyes_open=-0.2, muzzle=0.3, corners=0.7),
                  body=dict(fat=0.75, belly=0.65, shoulders=0.4, neck=0.6), hair=dict(style="coils", length=5, recede=0.75, colour=DARK, grey=0.80), beard=dict(kind="full", length=5.5, grey=0.9)),
-    "wen": dict(base="mara", wear=dict(top=[("sweater", (0.62, 0.53, 0.40))], legs=("jeans", (0.75, 0.80, 0.90))), age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(-0.4, 0.2, 0.9), iris=(0.040, 0.020, 0.011),
+    "wen": dict(base="mara", wear=dict(top=[("sweater", (0.62, 0.53, 0.40))], legs=("jeans", (0.75, 0.80, 0.90))), age=25, height=1.62, kg=51, skin=tone(.16, .55), brow=(-0.4, 0.2, 0.9), iris=IRIS["brown"],
                 face=dict(eyes_fold=1.9, eyes_open=-0.45, eyes_tilt=1.7, bridge=-1.7, bridge_wide=0.7, nose_wide=0.5, nose_out=-1.1, nose_long=-0.5, corners=1.3, brow_out=-0.9, brow_high=0.5, cheek_full=1.0, face_wide=1.3, chin_long=-0.9, jaw_wide=-0.5, chin_wide=-0.4, lip_up=-0.35, lip_low=-0.2, mouth_wide=-0.4, forehead=0.2, face_long=-0.8, nose_tip=0.3, jaw_square=-0.5),
                 body=dict(fat=-0.28, hips=-0.4, bust=-0.4), hair=dict(style="bob", drop=-72, tuck=1.0, colour=BLACK, wave=0.12, grey=0)),
     "marcus": dict(base="teo", wear=dict(top=[("hoodie", (0.055, 0.060, 0.070))], legs=("jeans", (0.55, 0.55, 0.60))), age=23, height=1.87, kg=80, skin=tone(.93, .2), iris=(0.026, 0.012, 0.007),
@@ -232,7 +235,6 @@ LOOKS = dict(
     european=dict(nose_wide=-0.2, bridge=0.4, lip_up=-0.35, lip_low=-0.25, nose_long=0.2))
 DICE = dict(nose_wide=.45, nose_long=.6, nose_out=.5, nose_up=.45, bridge=.5, bridge_wide=.4, lip_up=.4, lip_low=.4, mouth_wide=.6, jaw_wide=.55, jaw_low=.4, chin_long=.55, chin_out=.45, chin_wide=.5, cheek_full=.45, brow_out=.45, brow_high=.45,
             face_long=.75, jaw_square=.6, temples=.5, nose_tip=.55, philtrum=.5, forehead=.45, face_wide=.75, mouth_low=.4, muzzle=.3, ears_out=.4, ears_big=.4, eyes_apart=.55, eyes_tilt=.5, eyes_open=.22)
-IRIS = dict(brown=(0.035, 0.017, 0.009), dark=(0.026, 0.012, 0.007), hazel=(0.075, 0.055, 0.022), blue=(0.085, 0.105, 0.115), green=(0.060, 0.075, 0.045))
 
 
 def street(name, base, look, age, height, kg, depth, warm, hair, wear, beard=None, face=None, eyes="brown", **body):
@@ -245,7 +247,7 @@ def street(name, base, look, age, height, kg, depth, warm, hair, wear, beard=Non
     for k, v in (face or {}).items(): f[k] = f.get(k, 0) + v
     b = dict(fat=float(np.clip(lean * 0.95, -0.4, 1.0)), belly=float(np.clip(lean * 0.6 + 0.2 * old, 0, 0.8)), shoulders=0.0 if woman else float(rng.uniform(-0.1, 0.4)), hips=float(rng.uniform(-0.3, 0.5)) if woman else 0.0, bust=float(rng.uniform(-0.4, 0.4) + 0.4 * max(lean, 0)) if woman else 0.0); b.update(body)
     light = hair.get("grey", 0) > 0.3; short = hair["style"] in ("crop", "coils") and hair.get("length", 9) < 10; own = ("rosa" if light else "imani" if hair["style"] in ("curls", "locs", "coils") else "wen") if woman else ("otis" if light else "dale" if hair.get("recede", 0) > 0.3 else "marcus")
-    who = dict(base=base, wear=wear, age=age, height=height, kg=kg, skin=tone(depth, warm), iris=IRIS[eyes], brow=(-0.4, 0.4, 1.0) if woman else (0, 0, 1), face=f, body=b, hair=dict(dict(grey=0), **hair), scalp=None if hair.get("bald") or own == "marcus" and hair["style"] == "crop" and max(hair["colour"]) > 0.05 else own, eye=dict(brown="wen", dark="otis", blue="dale").get(eyes))
+    who = dict(base=base, wear=wear, age=age, height=height, kg=kg, skin=tone(depth, warm), iris=IRIS[eyes], brow=(-0.4, 0.4, 1.0) if woman else (0, 0, 1), face=f, body=b, hair=dict(dict(grey=0), **hair), scalp=None if hair.get("bald") or name == "mei" or own == "marcus" and hair["style"] == "crop" and max(hair["colour"]) > 0.05 else own, eye=dict(brown="wen", dark="otis", blue="dale").get(eyes))
     if not woman: who["beard"] = beard or dict(kind="none")
     return who
 

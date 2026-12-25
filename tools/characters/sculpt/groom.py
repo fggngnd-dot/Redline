@@ -46,12 +46,13 @@ def masks(P):
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
     # hairline: how low hair grows, by how far forward (z) the spot is
     low = between(z, HAIRLINE)
-    low = low + (0.5 if WHO and WOMAN else 1.6) * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
+    low = low + (0.5 if WHO and WOMAN and CUT["style"] not in ("bun", "pony", "coils") else 1.6) * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
     on_head = 1 - smooth(x - between(y, [(-200, 60), (-80, 52), (-40, 62), (-10, 69.5), (20, 74), (60, 77), (130, 77)]), 0.5, 3.0)      # not the ear
     low = low + 2.2 * np.sin(P[:, 0] * 1.31 + 0.7 * z) * np.sin(P[:, 0] * 0.83 - 0.4 * z)                    # no two hairs start on one line
     at = np.arange(-112.0, 114.0, 0.25); edge = np.column_stack([at, between(at, HAIRLINE)]); edge = np.vstack([edge[:-1] + k * np.diff(edge, axis=0) for k in np.linspace(0, 1, 24)])
     wave = low - between(z, HAIRLINE); far = cKDTree(edge).query(np.column_stack([z, y - wave]), distance_upper_bound=40.0, workers=-1)[0] * np.sign(y - low)                   # mm in from the hairline, whichever way it runs
     side = smooth(z, -52, -24) * (1 - smooth(z, 66, 76)); scalp = smooth(far, -5 + side, 17 + 3 * side) * on_head; burn = smooth(z, -8, 8) * side * (1 - smooth(y, 8, 58)); roots = scalp ** (1 + 1.9 * side * (1 - 0.8 * smooth(y, 30, 62))) * (1 - 0.70 * burn)       # the temples thin out to single hairs
+    if CUT.get("style") in ("coils", "crop") and not WOMAN: roots = scalp ** (1 + 0.7 * side * (1 - smooth(y, 30, 62))) * (1 - 0.30 * burn)      # clipped hair is as thick at the temples as behind them: thinned, it stopped in a straight line over the ear
     corner = smooth(z, 2, 26) * smooth(y, 18, 38) * on_head; roots = np.maximum(roots, corner * 0.85 * smooth(scalp, 0.05, 0.50)); fan = np.exp(-((y - 68) / 25) ** 2) * smooth(z, -85, -50) * (1 - smooth(z, 58, 72)) * (x > 30); roots = roots * (1 + 1.3 * fan * smooth(scalp, 0.2, 0.6)) * (1 + 0.6 * smooth(z, 40, 58) * smooth(y, 55, 66) * smooth(scalp, 0.2, 0.6))                       # the forehead's corners: fine short hairs close together, not bare skin in stripes
     up = between(x, [(0, -57.4), (5, -56.4), (12, -58.8), (19.5, -62.3), (25.5, -65.3)])
     lo = between(x, [(0, -73.8), (7, -73.6), (13.5, -71.8), (19, -69.4), (25.5, -66.0)])
@@ -61,11 +62,12 @@ def masks(P):
     beard *= 1 - 0.75 * np.exp(-((x - 17) / 5) ** 2 - ((y + 80) / 5) ** 2)
     beard *= np.where((y > -47) & (x < 22), 0, 1)
     if WHO and WHO.get("beard", {}).get("kind") == "full":                      # a moustache that joins it, and a neckline trimmed under the jaw
-        tash = smooth(-y, 43.5, 49) * smooth(y - up, 0.0, 2.5) * (1 - smooth(x, 25, 33)) * (z > 72) * (1 - 0.7 * np.exp(-(x / 1.8) ** 2)); beard = np.maximum(beard, tash) * smooth(y - 0.30 * np.clip(z - 10, 0, 60), -140, -122)
-    if WHO: beard = beard * smooth(y - 0.30 * np.clip(z - 10, 0, 60), -131, -117)                                    # it ends under the jaw, not down the throat
+        tash = smooth(-y, 43.5, 49) * smooth(y - up, 0.0, 2.5) * (1 - smooth(x, 25, 33)) * (z > 72) * (1 - 0.7 * np.exp(-(x / 1.8) ** 2)); beard = np.maximum(beard, tash)
+    if WHO: beard = beard * smooth(y - np.interp(z, [0, 10, 20, 35, 50, 65, 80], [-60, -72, -89, -103, -112, -122, -140]) + 0.9 * np.sin(P[:, 0] * 0.9 + z) * np.sin(z * 0.7), -5, 7)      # shaved under the jaw, from below the ear round to the throat: it never runs down the neck
     if WOMAN:
         beard = np.zeros(len(P)); roots = scalp * (1 - 0.5 * burn)
-        if FACE_D: roots = roots * (1 + (1.2 if CUT.get("style") == "bun" else 3.2) * hem(scalp, y, z) + 0.9 * smooth(z, 0, 40) * smooth(y, 25, 55)) + 0.12 * smooth(scalp, 0.10, 0.3) * hem(scalp, y, z)      # more, finer hairs where the hair starts over the forehead
+        if FACE_D: roots = roots * (1 + (0.5 if CUT.get("style") in ("bun", "pony", "coils") else 3.2) * hem(scalp, y, z) + 0.9 * smooth(z, 0, 40) * smooth(y, 25, 55)) + 0.12 * smooth(scalp, 0.10, 0.3) * hem(scalp, y, z)      # more, finer hairs where the hair starts over the forehead
+        if CUT.get("style") in ("bun", "pony"): roots = roots * (1 + 3.5 * hem(scalp, y, z)) * smooth(scalp, 0.0, 0.60) ** 1.5      # pulled back, nothing falls over its front edge: the hairs that start there have to cover the skin themselves
         if FACE_G: roots = roots * (1 + 0.9 * np.exp(-(parting(P) / 13) ** 2) * smooth(y, 48, 72) * smooth(z, -60, -10))      # and along the parting, where no hair from above covers the skin
         up = between(x, [(0, -56.0), (5, -54.9), (12, -57.6), (19.5, -61.8), (25.5, -65.3)]); lo = between(x, [(0, -75.6), (7, -75.4), (13.5, -73.0), (19, -69.9), (25.5, -66.0)])
         lips = smooth(np.minimum(up - y, y - lo), -1.4, 1.8) * (1 - 0.95 * smooth(x, 18, 25.5)) * (x < 26) * (z > 76)

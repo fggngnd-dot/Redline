@@ -21,7 +21,7 @@ EYES = 1684.0
 def main():
     work = sys.argv[1]; at = lambda who, what: os.path.join(work, "%s-%s" % (who, what))                                       # noqa: E731
     H = dict(np.load(at(BASE, "head.npz"))); rest, F, was = H["rest"].astype(float), H["head_f"], H["head_v"].astype(float)
-    k = Skin(rest, F); people.years(k, WHO["age"]); lined = k.done(); new = warp(lined)
+    k = Skin(rest, F); people.years(k, WHO["age"], WHO["base"] == "mara"); lined = k.done(); new = warp(lined)
     G = dict(np.load(at(BASE, "mesh.npz"))); V = G["v"].astype(float); up = V[:, 1] > EYES - 152; P = V[up] - [0, EYES, 0]
     d, i = cKDTree(was).query(P, k=4); w = 1 / (d + 0.02) ** 2; w = (w / w.sum(1, keepdims=True))[..., None]
     flat = P + ((rest - was)[i] * w).sum(1); mine = warp(flat + ((lined - rest)[i] * w).sum(1)); gap = np.linalg.norm(warp_base(flat) - P, axis=1)

@@ -341,10 +341,11 @@ def main():
         P, rad = hairs[nm]; P = P + [0, EYES, 0]; k = len(P)
         shade = np.array(tone) * (1 + vary * rng.normal(size=(k, 1)).clip(-2, 2)) * (1 + 0.05 * rng.normal(size=(k, 3))) * (groom.scalp_hair.tone if nm == "scalp" else 1)
         if WHO: q = dict(scalp=WHO["hair"], brow=dict(WHO["hair"], grey=max(0.0, WHO["hair"]["grey"] - 0.35))).get(nm, dict(grey=0) if nm == "lash" else {**WHO["hair"], **WHO.get("beard", {})}); shade = styles.colours(rng, k, tone, q["grey"], vary) * (groom.scalp_hair.tone if nm == "scalp" else 1)
-        short = WHO and (nm != "scalp" or WHO["hair"]["style"] in ("coils", "crop")); most = dict(scalp=26000 if short else 16000, stubble=24000, brow=1800).get(nm, k) if WHO else k
+        short = WHO and (nm != "scalp" or WHO["hair"]["style"] in ("coils", "crop")); most = dict(scalp=26000 if short or WHO["hair"]["style"] in ("bun", "pony") else 16000, stubble=24000, brow=1800).get(nm, k) if WHO else k
         if k > most:                                                                          # enough of them for someone met on the street, each a little wider, so the head stays as full
             i = np.sort(rng.choice(k, most, replace=False)); P, shade, rad = P[i], shade[i], rad * (k / most) ** 0.5; at = np.linspace(0, P.shape[1] - 1, min(P.shape[1], 24 if WHO["hair"]["style"] == "curls" and nm == "scalp" else 12 if WHO["hair"]["style"] in ("locs", "pony", "bun", "sweep", "coils", "long") and nm == "scalp" else 6)); j = np.minimum(at.astype(int), P.shape[1] - 2); P = P[:, j] * (1 - (at - j))[None, :, None] + P[:, j + 1] * (at - j)[None, :, None]; k = most
-        if short: rad = min(rad, 0.0379)                                                      # any wider and the shader lights them as long hair, each with its own glint
+        if nm == "lash": rad = 0.052                                                          # as clear from a step away as Teo's
+        elif short: rad = min(rad, 0.0379)                                                      # any wider and the shader lights them as long hair, each with its own glint
         P = neck(P)
         if press and nm == "scalp": P, seen = press(P); P, shade = P[seen], np.broadcast_to(shade, (k, 3))[seen]; k = len(P)
         bi, bw = four(W[tree.query(P[:, 0])[1]]); P = SHAPE.move(P) if SHAPE else P
