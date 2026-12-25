@@ -270,6 +270,56 @@ void audioChecks(int model)
     check(audio.outsidePlaying() == 0, "4.5 km off it's lost in the distance", audio.outsidePlaying());
     audio.update(f.air, a->id, seat, right, true);
     check(audio.cabinGain() == 0.0f, "paused: silent", audio.cabinGain());
+
+    // How loud it really plays: the mix rendered as the speakers get it (master volume, soft limiter).
+    // dB below full scale (RMS), and the loudest sample before the limiter (1 = where it starts squashing).
+    struct Level {
+        float rmsDb, peak;
+    };
+    auto listen = [&](uint32_t aboard, const glm::vec3& at) {
+        audio.update(f.air, aboard, at, right, false);
+        std::vector<float> buf(size_t(48000) * 2);
+        mixer.mix(buf.data(), 9600); // let the gains settle
+        mixer.mix(buf.data(), 48000);
+        double e = 0.0;
+        float peak = 0.0f;
+        for (float v : buf) {
+            e += double(v) * v;
+            peak = std::max(peak, std::fabs(v));
+        }
+        const float in = std::atanh(std::min(peak, 0.9999f)) / mixer.masterVolume.load();
+        return Level{float(10.0 * std::log10(e / double(buf.size()) + 1e-12)), in};
+    };
+    const bool airliner = aircraftCatalogue()[size_t(model)].kind == AircraftKind::Airliner;
+    const glm::vec3 behind = a->toWorld(glm::vec3(0.0f, 2.0f, -60.0f)), ahead = a->toWorld(glm::vec3(0.0f, 2.0f, 60.0f));
+    std::printf("    N1 %.2f\n", AircraftAudio::meanN1(*a));
+    const Level loudBehind = listen(0, behind), loudAhead = listen(0, ahead), loudBeside = listen(0, beside);
+    const Level loudCabin = listen(a->id, seat);
+    const Level loudFar = listen(0, a->toWorld(glm::vec3(0.0f, 2.0f, -1000.0f)));
+    std::printf("    levels at take-off thrust: 60 m behind %.1f dB (peak %.2f), ahead %.1f, beside %.1f, cabin %.1f "
+                "(peak %.2f), 1 km behind %.1f\n",
+                loudBehind.rmsDb, loudBehind.peak, loudAhead.rmsDb, loudBeside.rmsDb, loudCabin.rmsDb, loudCabin.peak,
+                loudFar.rmsDb);
+    check(loudBehind.rmsDb > (airliner ? -14.5f : -19.0f),
+          airliner ? "four engines at take-off thrust, 60 m behind: a real roar (dBFS)"
+                   : "at take-off thrust, 60 m behind: loud (dBFS)",
+          loudBehind.rmsDb);
+    check(loudBehind.peak < 1.25f, "and it doesn't clip: the limiter barely touches it (peak before it)", loudBehind.peak);
+    check(loudBehind.rmsDb > loudAhead.rmsDb + 2.5f, "louder behind the engines than ahead of them (dB)",
+          loudBehind.rmsDb - loudAhead.rmsDb);
+    check(loudCabin.rmsDb > -19.0f && loudCabin.peak < 1.25f, "in the cabin at take-off thrust: a deep, big roar, unclipped (dBFS)",
+          loudCabin.rmsDb);
+    check(loudFar.rmsDb > -40.0f && loudFar.rmsDb < loudBehind.rmsDb - 10.0f, "a kilometre off: still heard, far quieter (dBFS)",
+          loudFar.rmsDb);
+    // Back to idle: the spool down is plain to hear.
+    f.run(25.0f, [](Aircraft&, FlightInput& in) {
+        in.throttleFull = false;
+        in.throttleIdle = true;
+        in.brakes = 1.0f;
+    });
+    const Level idleBehind = listen(0, a->toWorld(glm::vec3(0.0f, 2.0f, -60.0f)));
+    std::printf("    at idle 60 m behind %.1f dB (N1 %.2f)\n", idleBehind.rmsDb, AircraftAudio::meanN1(*a));
+    check(loudBehind.rmsDb > idleBehind.rmsDb + 8.0f, "take-off thrust is far louder than idle (dB)", loudBehind.rmsDb - idleBehind.rmsDb);
 }
 
 // The crew's pilot: a whole flight from a runway's end, round a route and back down onto the runway, stopped
@@ -389,6 +439,10 @@ int main()
     const bool trace = std::getenv("REDLINE_AIR_TRACE") != nullptr;
     if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "pilot") { // (tuning)
         pilotChecks(model);
+        return g_failures ? 1 : 0;
+    }
+    if (const char* only = std::getenv("REDLINE_AIR_ONLY"); only && std::string(only) == "audio") { // (tuning)
+        audioChecks(model);
         return g_failures ? 1 : 0;
     }
 

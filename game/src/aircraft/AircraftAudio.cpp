@@ -42,12 +42,14 @@ std::shared_ptr<LoopVoice> makeLoop(redline::audio::AudioDevice& device, const c
     return v;
 }
 
+constexpr float kOutsideCapClamp = 3.0f;
+
 void set(const std::shared_ptr<LoopVoice>& v, float gain, float pitch = 1.0f, float pan = 0.0f,
          float cut = 20000.0f)
 {
     if (!v)
         return;
-    v->gain = std::clamp(gain, 0.0f, 1.6f);
+    v->gain = std::clamp(gain, 0.0f, kOutsideCapClamp);
     v->pitch = pitch;
     v->pan = pan;
     v->cutoffHz = cut;
@@ -57,8 +59,14 @@ constexpr float kHear = 4000.0f; // m: an airliner at take-off thrust carries th
 constexpr int kMaxSlots = 4;
 // Levels against the other effects (each loop was levelled alike, see the builder script): the take-off
 // roar is the loudest thing in the game near a runway, the cabin far quieter than outside.
-constexpr float kIdleLevel = 0.55f, kRoarLevel = 1.25f;
-constexpr float kCabinTaxi = 0.42f, kCabinThrust = 0.95f, kCabinClimb = 0.7f, kCabinCruise = 0.45f;
+// Per engine (engineLoudness() adds the rest): a four-engined airliner at take-off thrust is the loudest thing
+// in the game, a deep roar strongest behind it; a twin bizjet well under that.
+constexpr float kIdleLevel = 0.5f, kRoarLevel = 2.4f, kRumbleLevel = 1.8f;
+// The most the outside of one aircraft plays at once (the voices' gains, by power): kept under the mix's
+// soft limiter so a take-off right beside it is loud without the roar squashing into distortion.
+constexpr float kOutsideCap = 3.0f;
+constexpr float kCabinTaxi = 0.6f, kCabinThrust = 1.6f, kCabinClimb = 1.15f, kCabinCruise = 0.62f;
+constexpr float kCabinRumble = 1.25f;
 
 } // namespace
 
@@ -77,6 +85,8 @@ float AircraftAudio::meanN1(const Aircraft& a)
         sum += a.state.n1[size_t(e)];
     return std::clamp(sum / float(n), 0.0f, 1.0f);
 }
+
+float AircraftAudio::engineLoudness(int engines) { return std::sqrt(float(std::clamp(engines, 1, 8))); }
 
 float AircraftAudio::roarShare(float n1) { return smooth(0.3f, 0.85f, n1); }
 
@@ -112,6 +122,7 @@ AircraftAudio::AircraftAudio(redline::audio::AudioDevice& device) : m_device(dev
     m_thrust = makeLoop(device, "aircraft/cabin_thrust", 0.0f);
     m_climb = makeLoop(device, "aircraft/cabin_climb", 0.0f);
     m_cruise = makeLoop(device, "aircraft/cabin_cruise", 0.0f);
+    m_cabinRumble = makeLoop(device, "aircraft/jet_roar", 5.3f);
     m_touchdown = SoundBank::shared().get("aircraft/touchdown");
 }
 
@@ -119,7 +130,7 @@ AircraftAudio::~AircraftAudio()
 {
     for (auto& [id, s] : m_slots)
         dropSlot(s);
-    for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise})
+    for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise, &m_cabinRumble})
         if (*v)
             m_device.remove(v->get());
 }
@@ -128,17 +139,20 @@ void AircraftAudio::dropSlot(Slot& s)
 {
     if (s.idle)
         m_device.remove(s.idle.get());
-    if (s.roar)
-        m_device.remove(s.roar.get());
+    for (auto* v : {&s.roar, &s.roar2, &s.rumble})
+        if (*v) {
+            m_device.remove(v->get());
+            v->reset();
+        }
     s.idle.reset();
-    s.roar.reset();
 }
 
 int AircraftAudio::outsidePlaying() const
 {
     int n = 0;
     for (const auto& [id, s] : m_slots)
-        if ((s.idle && s.idle->gain.load() > 0.01f) || (s.roar && s.roar->gain.load() > 0.01f))
+        if ((s.idle && s.idle->gain.load() > 0.01f) || (s.roar && s.roar->gain.load() > 0.01f) ||
+            (s.rumble && s.rumble->gain.load() > 0.01f))
             ++n;
     return n;
 }
@@ -186,16 +200,24 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         const Aircraft& a = *h.a;
         Slot& s = m_slots[a.id];
         s.seen = true;
+        const FlightSpec* spec = fleet.design(a).flight;
         if (!s.idle && !s.roar) {
-            // Start each aircraft somewhere else in the loops so two don't beat together.
+            // Start each aircraft (and each side) somewhere else in the loops so they don't beat together.
             const float offset = float(a.id % 7u) * 3.1f;
             s.idle = makeLoop(m_device, "aircraft/jet_idle", offset);
             s.roar = makeLoop(m_device, "aircraft/jet_roar", offset * 0.3f);
+            s.roar2 = makeLoop(m_device, "aircraft/jet_roar", offset * 0.3f + 4.7f);
+            s.rumble = makeLoop(m_device, "aircraft/jet_roar", offset * 0.3f + 9.1f);
         }
-        // From the nearest engine: the whine from its intake, the roar from behind its exhaust.
-        glm::vec3 intake = a.position, exhaust = a.toWorld(glm::vec3(0.0f, 0.0f, -10.0f));
+        // The whine from the nearest intake; the roar from behind each side's engines (one place for a
+        // jet with its engines on the centreline or the tail).
+        const int engines = spec ? std::clamp(spec->engines, 1, 4) : 2;
+        glm::vec3 intake = a.position, tail = a.toWorld(glm::vec3(0.0f, 0.0f, -10.0f));
+        glm::vec3 side[2] = {tail, tail};
         if (const AirPackInfo* info = fleet.info(a)) {
             float best = 1e9f;
+            glm::vec3 sum[2] = {glm::vec3(0.0f), glm::vec3(0.0f)};
+            int count[2] = {0, 0};
             for (const AirPiece& p : info->pieces)
                 if (p.name.rfind("engine_fan_", 0) == 0) {
                     const glm::vec3 w = a.toWorld(p.pivot);
@@ -203,38 +225,67 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
                     if (d < best) {
                         best = d;
                         intake = w;
-                        exhaust = a.toWorld(p.pivot + glm::vec3(0.0f, 0.0f, -6.0f));
                     }
+                    const int k = p.pivot.x >= 0.0f ? 0 : 1; // left (+x) or right
+                    sum[k] += p.pivot + glm::vec3(0.0f, 0.0f, -6.0f);
+                    ++count[k];
                 }
+            for (int k = 0; k < 2; ++k)
+                if (count[k] > 0)
+                    side[k] = a.toWorld(sum[k] / float(count[k]));
+            if (count[0] == 0 && count[1] > 0)
+                side[0] = side[1];
+            if (count[1] == 0 && count[0] > 0)
+                side[1] = side[0];
         }
         auto placeAt = [&](const glm::vec3& at, float& dist, float& pan) {
             const glm::vec3 to = at - listener;
             dist = glm::length(to);
             pan = dist > 0.5f ? std::clamp(glm::dot(to / dist, right), -1.0f, 1.0f) * 0.85f : 0.0f;
         };
-        float dIn, panIn, dOut, panOut;
+        float dIn, panIn, dL, panL, dR, panR;
         placeAt(intake, dIn, panIn);
-        placeAt(exhaust, dOut, panOut);
+        placeAt(side[0], dL, panL);
+        placeAt(side[1], dR, panR);
         // The roar is loudest behind and to the side of the engines, the whine ahead of them.
         const glm::vec3 nose = a.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
         const glm::vec3 from = h.d > 1.0f ? (listener - a.position) / h.d : nose;
         const float ahead = glm::dot(nose, from); // +1 in front, -1 behind
-        const float roarDir = 0.55f + 0.45f * smooth(0.6f, -0.6f, ahead);
+        const float roarDir = 0.45f + 0.55f * smooth(0.6f, -0.6f, ahead);
         const float whineDir = 0.75f + 0.25f * smooth(-0.4f, 0.8f, ahead);
         const float closing = h.d > 1.0f ? glm::dot(a.velocity, from) : 0.0f;
         const float shift = doppler(closing);
 
         const float n1 = meanN1(a);
-        const float roar = roarShare(n1) + 0.6f * a.state.reverse * smooth(0.2f, 0.6f, n1);
-        // Heard through the hull from inside: low and faint (the cabin recordings carry the engines).
-        const float hull = &a == inside ? 0.12f : 1.0f;
-        const float hullCut = &a == inside ? 450.0f : 20000.0f;
-        const float idleGain = kIdleLevel * (1.0f - 0.6f * roarShare(n1)) * whineDir * distanceGain(dIn, 40.0f) * hull;
-        const float roarGain = kRoarLevel * std::min(roar, 1.0f) * roarDir * distanceGain(dOut, 70.0f) * hull;
-        set(s.idle, paused ? 0.0f : idleGain, (0.82f + 0.38f * n1) * shift, panIn,
-            std::min(distanceCutoff(dIn), hullCut));
-        set(s.roar, paused ? 0.0f : roarGain, (0.88f + 0.16f * n1) * shift, panOut,
-            std::min(distanceCutoff(dOut) * 1.4f, hullCut));
+        const float roar = std::min(roarShare(n1) + 0.6f * a.state.reverse * smooth(0.2f, 0.6f, n1), 1.0f);
+        // Each side carries half the engines; the whine is the nearest one's, with the others under it.
+        const float many = engineLoudness(engines);
+        const float perSide = engineLoudness(engines) / std::sqrt(2.0f);
+        // Heard through the hull from inside: low and muffled (the cabin recordings and the rumble through
+        // the floor carry the engines).
+        const bool in = &a == inside;
+        const float hull = in ? 0.2f : 1.0f;
+        const float hullCut = in ? 450.0f : 20000.0f;
+        float idleGain = kIdleLevel * std::sqrt(many) * (1.0f - 0.55f * roarShare(n1)) * whineDir * distanceGain(dIn, 40.0f) * hull;
+        float roarL = kRoarLevel * perSide * roar * roarDir * distanceGain(dL, 70.0f) * hull;
+        float roarR = kRoarLevel * perSide * roar * roarDir * distanceGain(dR, 70.0f) * hull;
+        // The rumble: there at idle, swelling with thrust, carrying a long way (the air keeps the lows).
+        const float rumbleShare = 0.1f + 0.9f * smooth(0.3f, 0.95f, n1);
+        float rumble = in ? 0.0f : kRumbleLevel * many * 0.5f * rumbleShare * roarDir * distanceGain(0.5f * (dL + dR), 160.0f);
+        // Under the limiter: scale the lot down together if it would play hotter than the cap.
+        const float power = std::sqrt(idleGain * idleGain + roarL * roarL + roarR * roarR + rumble * rumble);
+        if (power > kOutsideCap) {
+            const float k = kOutsideCap / power;
+            idleGain *= k;
+            roarL *= k;
+            roarR *= k;
+            rumble *= k;
+        }
+        // Spool-up: the whine climbs from a low hum at light-off to a scream at take-off thrust.
+        set(s.idle, paused ? 0.0f : idleGain, (0.7f + 0.52f * n1) * shift, panIn, std::min(distanceCutoff(dIn), hullCut));
+        set(s.roar, paused ? 0.0f : roarL, (0.86f + 0.18f * n1) * shift, panL, std::min(distanceCutoff(dL) * 1.4f, hullCut));
+        set(s.roar2, paused ? 0.0f : roarR, (0.87f + 0.18f * n1) * shift, panR, std::min(distanceCutoff(dR) * 1.4f, hullCut));
+        set(s.rumble, paused ? 0.0f : rumble, (0.55f + 0.1f * n1) * shift, 0.5f * (panL + panR), 240.0f);
     }
     for (auto it = m_slots.begin(); it != m_slots.end();) {
         if (!it->second.seen) {
@@ -260,8 +311,16 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
         set(m_climb, g * kCabinClimb * m_mix.climb, 0.92f + 0.08f * n1);
         const float air = std::clamp(a.state.airspeed / 240.0f, 0.0f, 1.2f);
         set(m_cruise, g * kCabinCruise * m_mix.cruise * (0.75f + 0.25f * air), 0.9f + 0.12f * n1 + 0.04f * air);
+        // The engines' low rumble through the floor and the seats: felt more than heard at idle, deep
+        // and big at take-off thrust, more of it the more engines (and behind the wing than up front).
+        const FlightSpec* insideSpec = fleet.design(a).flight;
+        const int engines = insideSpec ? std::clamp(insideSpec->engines, 1, 4) : 2;
+        const float aft = smooth(8.0f, -8.0f, a.toLocal(listener).z);
+        const float deep = (0.2f + 0.8f * smooth(0.3f, 0.95f, n1)) * (0.75f + 0.25f * aft);
+        set(m_cabinRumble, g * kCabinRumble * deep * engineLoudness(engines) / std::sqrt(2.0f), 0.5f + 0.08f * n1, 0.0f,
+            180.0f);
     } else {
-        for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise})
+        for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise, &m_cabinRumble})
             set(*v, 0.0f);
     }
 
