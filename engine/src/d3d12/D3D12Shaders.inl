@@ -3210,20 +3210,31 @@ LitOut LitPS(LitVSOut i)
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = saturate(abs(dot(N, V)));
         float heat = saturate(drawParams.y);
-        float2 q = float2(P.x + P.z * 0.7, P.y * 1.6 - gTime * 3.1);
-        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.4;
-        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35);
+        // Licks: 3D turbulence rising through the flame, three octaves (see GLShaders.inl).
+        float3 fq = float3(P.x, P.y * 1.5 - gTime * 3.1, P.z);
+        float licks = valueNoise3(fq * 2.1) * 0.5 + valueNoise3(fq * 4.7 + 7.3) * 0.32 + valueNoise3(fq * 10.3 - 3.1) * 0.18;
+        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45);
         float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
                               : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
         color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
         ambientPart = float3(0.0, 0.0, 0.0);
-        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.15, 0.55, licks + nv * 0.4);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.28, 0.5, licks + nv * 0.38);
         reflectWeight = 0.0;
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
-        if (drawParams.y > 0.5) {
+        if (drawParams.y > 1.5) {
+            // Billowing smoke (y 2: fires, wrecks, blasts): see GLShaders.inl.
+            float3 sq = P * 0.9 - float3(0.15, 0.55, 0.1) * gTime;
+            float billow = valueNoise3(sq) * 0.5 + valueNoise3(sq * 2.17 + 3.7) * 0.3 + valueNoise3(sq * 4.9 - 1.3) * 0.2;
+            float body = nv * nv * (3.0 - 2.0 * nv);
+            float dens = saturate(body * (0.6 + 1.0 * billow) - 0.12);
+            paneAlpha = saturate(drawParams.x) * dens;
+            float up = N.y * 0.5 + 0.5;
+            color *= lerp(0.5, 1.15, up) * (1.15 - 0.45 * billow * body);
+            color += float3(1.0, 0.38, 0.09) * max(drawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
+        } else if (drawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): soft through, broken by drifting eddies.
             float2 q = float2(P.x * 0.8 + P.z * 0.6, P.y) * 7.0 + float2(gTime * 0.7, -gTime * 0.45);
             float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;

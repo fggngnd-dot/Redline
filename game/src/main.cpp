@@ -111,6 +111,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "fx/EffectBudget.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
@@ -2552,6 +2553,7 @@ int run(int argc, char** argv, bool timeTravel)
     double peakGpuMB = 0.0; // the most video memory the renderer reported in one frame (for the exit report)
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
     streamer.useBudget(&vram);
+    sandbox::fx::EffectBudgetStats effectBudget; // live stats: smoke/spray/fire overdraw this frame
     float uploadWorstThisSecond = 0.0f; // live stats: worst main-thread chunk upload in the last second
 
     loading.stage("The city, the lake and the weather", 0.32f);
@@ -8821,6 +8823,22 @@ int run(int argc, char** argv, bool timeTravel)
                                               spin, dt);
                     }
                 }
+                // Tyre smoke: a wheel spinning or sliding hard on a dry road (burnouts, drifts, locked brakes).
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    if (glm::distance(vs.position, viewPos) > 70.0f)
+                        continue;
+                    const float wet = sim.weather().groundAt(vs.position).wet;
+                    for (int w = 0; w < 4; ++w) {
+                        const redline::physics::WheelState& ws = c->vehicle->wheels()[size_t(w)];
+                        const sandbox::WheelRoad& road = c->road[size_t(w)];
+                        if (!ws.onGround || ws.detached || road.offRoad || road.snow > 0.1f || road.slush > 0.1f || wet > 0.5f)
+                            continue;
+                        const float along = ws.longitudinalSlip * std::max(std::abs(vs.forwardSpeed), 1.0f);
+                        const float sideways = std::sin(std::min(std::abs(ws.lateralSlip), 1.5f)) * glm::length(vs.velocity);
+                        combatView.tyreSmoke(ws.contactPoint, vs.velocity, std::sqrt(along * along + sideways * sideways), dt);
+                    }
+                }
                 // Boats (water M6): spray off the bow, splashes off slams and people going in.
                 boatSpray.update(sim, combatView, viewPos, dt);
                 // Hydrants cars have sheared off, pouring water into the air (destruction D9).
@@ -11408,6 +11426,9 @@ int run(int argc, char** argv, bool timeTravel)
                 const float t = std::clamp((edge - 0.4f) / 2.6f, 0.0f, 1.0f);
                 in.params.x *= t * t * (3.0f - 2.0f * t);
             }
+            // And all of them together stay within a GPU budget of overdraw (fx/EffectBudget.h).
+            effectBudget = sandbox::fx::budgetEffects(instances, viewPos, 1.0f / std::max(view.projection[1][1], 1e-3f),
+                                                      size.y > 0 ? float(size.x) / float(size.y) : 16.0f / 9.0f);
             renderer.render(drawList, instances, view, frameEnv, size);
             if (opt.interior >= 0 && (frame == 7 || frame == 8)) {
                 const redline::RenderStats& rs = renderer.stats();
@@ -11534,9 +11555,12 @@ int run(int argc, char** argv, bool timeTravel)
             // out (Sunday night playtest: the "heat" cue played under the theme, two songs at once)
             // and starts from nothing when play does.
             // It steps aside while your car radio plays, too (unless the settings say both).
-            gameMusic.enabled = settings.scoreInPlay && !frontEnd.showsTitle() &&
-                                (settings.scoreOverRadio || !gameRadio.carRadioOn());
-            gameMusic.explorePieces = settings.exploreMusic;
+            // No score in play at all (vvslov, 12-24 playtest: "the background music still needs
+            // to absolutely go completely"): not in chases, fights or tension, not while exploring,
+            // whatever an older settings file says. Music comes only from the world (car radios,
+            // shops, bars, boomboxes, headphones) and the title's one song.
+            gameMusic.enabled = false;
+            gameMusic.explorePieces = false;
             if (frontEnd.showsTitle())
                 gameMusic.reset();
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
@@ -11663,6 +11687,9 @@ int run(int argc, char** argv, bool timeTravel)
             w.streamCacheMB = st.cacheMegabytes;
             w.streamDetailScale = st.detailScale;
             w.speedKmh = st.speed * 3.6f;
+            w.effectPuffs = effectBudget.puffs;
+            w.effectDropped = effectBudget.dropped;
+            w.effectScreens = effectBudget.kept;
             w.people = int(sim.pedestrians().people().size());
             w.cars = ts.physics + ts.ghosts;
             w.carsPhysics = ts.physics;

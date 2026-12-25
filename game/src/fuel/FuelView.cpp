@@ -204,7 +204,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                                                     age * age * 5.0f + std::cos(float(i) * 2.3f) * age * 3.0f);
                 const float size = (r * 0.8f + 1.0f + age * (6.0f + h)) * (1.0f - age * 0.3f);
                 const float opacity = 0.95f * (1.0f - age * age) * std::min(1.0f, age * 5.0f);
-                out.push_back({m_smoke.get(), glm::mat3(size * 1.3f), pos, glm::vec4(opacity, 0, 0, 288)});
+                out.push_back({m_smoke.get(), glm::mat3(size * 1.3f), pos, glm::vec4(opacity, 2, 0, 288)});
             }
             Glow g;
             g.light.position = c + glm::vec3(0.0f, h * 0.35f, 0.0f);
@@ -231,7 +231,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 for (int i = 0; i < 4; ++i) {
                     const float age = std::fmod(time * 2.0f + float(i) * 0.25f + k, 1.0f);
                     out.push_back({m_vapour.get(), glm::mat3(0.15f + age * 0.9f), valve + glm::vec3(0.0f, age * 1.8f, 0.0f),
-                                   glm::vec4(0.5f * (1.0f - age), 0, 0, 288)});
+                                   glm::vec4(0.5f * (1.0f - age), 1, 0, 288)});
                 }
             }
         }
@@ -255,7 +255,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 for (int i = 0; i < 8; ++i) {
                     const float age = std::fmod(time * 0.8f + float(i) * 0.125f + seed, 1.0f);
                     out.push_back({m_vapour.get(), glm::mat3(0.4f + age * 3.0f), stack + glm::vec3(age * 2.0f, age * 7.0f, 0.0f),
-                                   glm::vec4(0.6f * (1.0f - age), 0, 0, 288)});
+                                   glm::vec4(0.6f * (1.0f - age), 1, 0, 288)});
                 }
             }
         }
@@ -272,7 +272,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 const float age = std::fmod(time / 12.0f + float(i) * 0.1f + seed, 1.0f);
                 out.push_back({m_smoke.get(), glm::mat3(1.5f + age * 6.0f), at({(x0 + x1) * 0.5f, 4.5f + age * 25.0f, L.kioskMax.z}) +
                                                                           glm::vec3(age * age * 8.0f, 0.0f, 0.0f),
-                               glm::vec4(0.9f * (1.0f - age * age) * std::min(1.0f, age * 5.0f), 0, 0, 288)});
+                               glm::vec4(0.9f * (1.0f - age * age) * std::min(1.0f, age * 5.0f), 2, 0, 288)});
             }
         }
         if (st->ventsLit)
@@ -316,11 +316,11 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             for (int i = 0; i < 10; ++i) {
                 const float a = float(i) * 0.628f;
                 out.push_back({m_smoke.get(), glm::mat3(f.radius * (0.55f + 0.4f * k)),
-                               cap + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * f.radius * (0.5f + 0.3f * k), glm::vec4(opacity, 0, 0, 288)});
+                               cap + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * f.radius * (0.5f + 0.3f * k), glm::vec4(opacity, 2, 0, 288)});
             }
             for (int i = 0; i < 5; ++i)
                 out.push_back({m_smoke.get(), glm::mat3(f.radius * 0.4f), f.centre + up * (f.radius * (0.25f + 0.2f * float(i))),
-                               glm::vec4(opacity * 0.8f, 0, 0, 288)});
+                               glm::vec4(opacity * 0.8f, 2, 0, 288)});
         }
     }
     // Flying cylinders and pieces of tank, trailing fire.
