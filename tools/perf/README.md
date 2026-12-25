@@ -32,3 +32,11 @@ New content (more buildings, more cars) legitimately raises the counters. Then:
 Scenes: `street` (`--camera 1012 3.5 -530 -61 -12`, downtown at street level),
 `aerial` (`--camera 700 140 200 20 -8`, the skyline from above), and on
 Windows `on-foot-noon` (the default start).
+
+## Raising the baseline
+
+A pull request that changes `baseline.json` also runs the **Perf baseline** check
+(`check_baseline_change.py`): if any work counter in any scene grows by more than 10% against
+the base branch, the check fails unless the PR description has a line starting
+`Perf baseline:` that says what got heavier and why it's worth it. Editing the description
+re-runs it. (Added 12-25 after a PR raised the street's triangles by a third with CI green.)
