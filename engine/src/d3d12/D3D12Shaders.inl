@@ -3687,7 +3687,8 @@ LitOut LitPS(LitVSOut i)
     // w: the mirror weight, negative indoors (screen hits only). Beyond +-1.5 it is a person instead, with no mirror
     // at all: -2 a person indoors (for bounceLight), +2 their clothes outdoors (for applyContactShadow).
     o.surface = float4(N, indoors && body ? -2.0 : fabric && !pane ? 2.0 : reflectWeight * (1.0 - fog) * (indoors ? -1.0 : 1.0));
-    o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+    // A pane dims the sky light behind it with its colour (the GL shader says why).
+    o.ambient = pane ? float4(0.0, 0.0, 0.0, paneAlpha) : float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     // Teeth, and the skin so deep in a mouth that its baked shade is all but black.
     // An eye too: a lid opening off it left the lid's picture smeared on the eyeball.

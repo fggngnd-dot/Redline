@@ -3514,7 +3514,11 @@ void main()
         color = pbrRangeColor(albedo, vMaterial == MAT_PAINT ? 0.0 : metal) / max(uExposure, 1e-4);
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
-    fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
+    // A pane darkens what is behind it, and that includes its sky light: the resolve pass takes the occluded part of the
+    // ambient target back out of the colour, so behind glass it must shrink by the same (1 - alpha) as the colour did
+    // (blended in the glass pass). Left whole, the full sky light of a seat came out of a colour the glass had already
+    // dimmed to a half: clamped at zero channel by channel, the cabin behind every car window turned to coloured noise.
+    fragAmbient = pane ? vec4(0.0, 0.0, 0.0, paneAlpha) : vec4(ambientPart * (1.0 - fog), 1.0);
     fragMotion = vec4((vCurClip.xy / vCurClip.w - vPrevClip.xy / max(vPrevClip.w, 1e-4)) * 0.5, 0.0, 1.0);
 }
 )GLSL";
