@@ -271,7 +271,7 @@ MAKE_FROM_SLUG = {"vesper", "kestrel", "mustero68", "hexen", "volpe", "baron", "
 
 
 # vvslov's true-to-life cars (handover.py puts them in as t1<key>: some of their keys are taken by earlier cars).
-TRUE_TO_LIFE = ("t1",)
+TRUE_TO_LIFE = ("t1", "t2")
 
 
 # The 1950s cars of the "redline-49" handover: their size sheets measured to the tip of a fender aerial. (Other sheets
@@ -843,6 +843,12 @@ STEER_CLEAR.update({k: (0.006, 0.06) for k in ("t1f2", "t1fal", "t1hexen", "t1re
 # The luxury pack's older and softer cars: their liners sit 5 cm over the tyres, and a parking-lot bump needs 7.
 STEER_CLEAR.update({k: (0.006, 0.07) for k in ("lxsovereign1", "lxgrandeight", "lxmerrow", "lximperatrice", "lxsovereign5",
                                                 "lxmerrivale", "lxshirane")})
+# vvslov's true-to-life group 2 (12-25): every car whose tyre brushed its arch by 2-6 mm somewhere in its travel, and
+# the Baron 2.0 Turbo (a 1973 car with tight arches: 3 cm of bump left it on its stops over a parking-lot bump).
+STEER_CLEAR.update({k: (0.006, None) for k in ("t2bast77", "t2stick", "t2b46", "t2barons5", "t2kanzler", "t2roninf", "t2tengu",
+                                                "t2g1sport", "t2zephmk1", "t2zephr1", "t2zephvtr", "t2pulce", "t2leggera",
+                                                "t2muster")})
+STEER_CLEAR["t2baron2t"] = (0.006, 0.06)
 # Cars whose wings are part of an opening piece (the Falcata's front and rear clamshells): those pieces too.
 STEER_PIECES = {"t1fal": ("hood", "trunk")}
 

@@ -59,6 +59,8 @@ void addRealisticCars(std::vector<CarDesign>& list);
 void addTrueToLifeCars(std::vector<CarDesign>& list);
 // vvslov's luxury pack: 20 saloons, limousines, tourers, SUVs and a van, catalogue numbers 220-239.
 void addLuxuryCars(std::vector<CarDesign>& list);
+// vvslov's true-to-life cars, group 2: catalogue numbers 280-299 (after the trucks thread's 240-279).
+void addTrueToLifeCars2(std::vector<CarDesign>& list);
 
 // vvslov's Round 1 trike, quads and side-by-side (tools/cars/newset/small.py, the bikes handoff): catalogue numbers
 // 165-169, kept here in one place. Ridden astride (CarDesign::astride) but driven like any car. The numbers before

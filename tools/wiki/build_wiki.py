@@ -572,11 +572,13 @@ def picture_ok(data):
 
 
 def in_game_packs():
-    """Packs Redline's main downloads (assets/vehicles.txt, first word of each line)."""
-    path = os.path.join(REPO, 'assets', 'vehicles.txt')
-    if not os.path.exists(path):
-        return set()
-    return {l.split()[0] for l in open(path, encoding='utf-8') if l.strip() and not l.startswith('#')}
+    """Packs Redline's main downloads (assets/vehicles.txt and assets/vehicle-lists/*.txt, first word of each line)."""
+    paths = [os.path.join(REPO, 'assets', 'vehicles.txt')]
+    sets = os.path.join(REPO, 'assets', 'vehicle-lists')
+    if os.path.isdir(sets):
+        paths += [os.path.join(sets, n) for n in sorted(os.listdir(sets)) if n.endswith('.txt')]
+    return {l.split()[0] for p in paths if os.path.exists(p)
+            for l in open(p, encoding='utf-8') if l.strip() and not l.startswith('#')}
 
 
 def words(name):

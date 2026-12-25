@@ -1447,6 +1447,7 @@ std::vector<CarDesign> makeCatalogue()
     addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): numbers 170-179
     const size_t luxury = list.size();
     addLuxuryCars(list);          // vvslov's luxury pack (NewSetCars.h): numbers 220-239
+    addTrueToLifeCars2(list);     // vvslov's true-to-life cars, group 2 (NewSetCars.h): numbers 280-299
     bigEngines(luxury);
     return list;
 }
