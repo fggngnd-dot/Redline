@@ -19,12 +19,21 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
   leave. `--one-offs` holds a car show of them (`--open-up` opens every door and lid); `SOURCES.md` there says what each is based on.
 - **Period cars**: the time travel game's Springfield is parked and driven by the year. Seven made-up
-  cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats) are built in
-  Blender by `tools/cars/period/build_period_car.py` from the measurements in `models.py`;
+  cars of the 1940s and 50s (chrome bumpers, eggcrate grilles, whitewalls, bench seats): the Garland
+  Crestway, Crestway Sport Coupe, Crestway Estate, Fleetway and Hauler, the Halden Custom and the Regent
+  Sovereign. Their bodies are vvslov's models (converted by `tools/cars/newset/convert.py`, full pieces up
+  close: doors, hood, trunk, wipers, needles), read from Redline-Vehicles over the first versions, which
+  `tools/cars/period/build_period_car.py` still builds in Blender from the measurements in `models.py` (used
+  without access to the packs). They are judged by their day in `RedlineDrivingChecks` (drums, bias-ply tyres,
+  a two-speed automatic);
   `periodCarModel` picks one by what was sold and how old it would be. The crime game lists them (and
   AEON) only so its hidden time car can work; `everydayCar` keeps them out of its streets, jobs and missions.
   The police and ambulance crews get theirs from `serviceCarModel`: black and white with one turning red
   beacon and a mechanical siren before 1980, today's light bars after. Equipment and lettering: `service.py`.
+- **The time car** (AEON, the Aeon One): vvslov's rebuilt Hourglass, 850,000 triangles up close, read from
+  Redline-Vehicles (`vehicles/aeon/`) over the first build in `assets/cars/aeon/`, with the same hinges and
+  keys; its gullwing doors, reactor lid and (new) hood open (`--open-up`). `game/src/timetravel/TimeCarParts.cpp`
+  moves its pieces.
 - **Old Shy Town's traffic** (`PeriodTraffic.cpp`, crime game in 1871 and 1926): red and cream electric
   streetcars under the trolley wire (horse cars on the rails before 1893), 1920s tourers, sedans and
   trucks, delivery wagons and buggies with trotting horses. They run on a clock timetable down the
@@ -95,6 +104,33 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   cot, and the aerial at building fires (outriggers set, ladder raised and run out to the worst room's windows).
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
+- **vvslov's everyday cars** (the first 24, `addRealisticCars` in `game/src/NewSetCars.cpp`): 23 cars from the
+  1932 Redfield Coyle 32 hot rod to today's, every piece modelled, in traffic and at the kerbs like any car
+  (the 24th, a modern limousine, is the **Regent Laureate**). The first Ronin GTR-6 is the **Kazehara Kensei**
+  (vvslov kept both Ronins; the other comes with the true-to-life set). The lightest two (Minato Pixel 660, Coyle 32)
+  have softer crumple zones (`CarDesign::crumple`), so they fold as far as a normal car in the same crash.
+- **City cars** (`addCityCars`): the Checkered Metro Cab, Hoshida Serene Hybrid Cab and Hoshida Haven Access
+  Cab drive as taxis in traffic (the Access Cab's sliding rear doors run out and back along their track,
+  `PiecePart::path`); the **Garland Trailmaster Pursuit** is a police SUV only, beside the Brawler Pursuit on
+  patrol (about 1 in 3). The Collection's 1974 **Tangle Taxi** waits under a dust cover in the gate bay of a
+  fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
+- **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
+  from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
+  handling from its real counterpart. The grey **Kazehara Ronin GTR-6** is the true-to-life Ronin (the first-24
+  one is the Kensei). The Marshal is a police car: it shares today's patrols with the Brawler Pursuit and the
+  Trailmaster Pursuit, one car in three. The Valdoro Falcata and Branchia count as supercars. Their files
+  come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
+  model to the game's budget by thinning only hidden kit, and `convert.py` moves arch lips and hidden inner
+  panels a few millimetres where a tyre or a lid would touch them (`STEER_CLEAR`, `LID_CLEAR`).
+- **Luxury pack** (`addLuxuryCars`, catalogue 220-239): 20 of vvslov's luxury cars from the 1931 Regent Sovereign I
+  limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
+  van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
+  Regent Laureate and the Voltaic Lumen, which stay.
+- **Loading**: the handed-over everyday cars' light copies (the realistic set, the city cars but the patrol
+  SUV, the true-to-life cars and the luxury pack) are read when one is about to appear, as the supercars' and
+  heavy trucks' are (`CarDesign::lazyLight`). Until then such a model carries no meshes at all, not even a
+  stand-in body, and neither does a catalogue number held for a later block (slug `reserved`). Code that needs
+  one's meshes now calls `carpacks::loadNow`.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
@@ -113,7 +149,10 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Without access a vehicle falls back to the car this repository has under its name, and the supercars are left
   out (their catalogue numbers stay, hidden). CI reads them with the secret `REDLINE_PACKS_TOKEN` and fails its
   configure step on Redline's own branches if any is missing.
-  To add or rebuild one: convert it into `assets/cars/<slug>/` (`tools/cars/newset/convert.py` or `heavy.py`),
+  The game downloads them from Redline-Vehicles' `main` branch (`REDLINE_VEHICLES_REF`).
+  To add or rebuild one: convert it into `assets/cars/<slug>/` (`tools/cars/newset/convert.py` or `heavy.py`;
+  the converter turns parts built inside out and doubles thin sheets seen from both sides, since the game draws
+  only a triangle's front, with `tools/cars/newset/facing.py`: it needs Blender's Python module),
   check it (`check.py`, `check_heavy.py`; with `REDLINE_VEHICLE_PACKS=<folder>` they read packs from another
   folder), then `python3 tools/vehicles/make_packs.py <packs folder> --out <zips> --slugs <slug> --write-list`,
   add the new zip to Redline-Vehicles' `packs/` (never over an old one: a rebuilt vehicle has a new name) and its
@@ -238,7 +277,9 @@ Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their
 ## The vehicle showroom
 
 A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
-`CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable.
+`CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable,
+and the boats at the back up on cradles fitted to each hull (on show only: there's no water in there).
+A plaque in front of each one gives its name as the dev menu lists it and its class or style.
 It is not on the map: it only exists while you are in it, hung high over the open lake, and it goes
 away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
 VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
@@ -246,7 +287,7 @@ showroom* (takes you back to where you were). From the command line: `--vehicle-
 
 The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
 Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
-so big trucks, RVs and aircraft fit. Boats are not in it (they need water). Code:
+so big trucks, RVs, aircraft and the fireboat fit. Code:
 `game/src/showroom/VehicleShowroom.*`; `RedlineShowroomChecks` checks that every vehicle has a place,
 nothing overlaps and the hall opens and closes cleanly.
 

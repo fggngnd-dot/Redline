@@ -197,6 +197,9 @@ struct MeshInstance {
     // Skinned meshes (MeshData::skin): where this copy's bones start in
     // Renderer::bonePalette (-1 = not skinned, drawn as modelled).
     int32_t bones = -1;
+    // Optional: the same copy's bones as they were last frame, also in the palette (-1 = unknown: it is taken to
+    // have moved as one piece). Keeps swinging hair sharp under temporal anti-aliasing.
+    int32_t previousBones = -1;
     // Dithered cross-fade between detail levels (screen-door, so no sorting):
     // +t = fading in, drawn on a fraction t of the pixels; -t = fading out,
     // drawn on the other 1 - t. A pair with the same t fills every pixel once.
@@ -784,6 +787,7 @@ protected:
         int32_t bones = -1;     // MeshInstance::bones
         float fade = 0.0f;      // MeshInstance::fade
         bool coarseOnly = false; // from coarseMeshes: drawn only into the scene probe
+        int32_t previousBones = -1; // MeshInstance::previousBones
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
         bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
         bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one

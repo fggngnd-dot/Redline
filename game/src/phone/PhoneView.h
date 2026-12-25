@@ -38,6 +38,8 @@ public:
     ~PhoneView();
 
     void loadHud();
+    // Someone else (the save menu) put its own picture in the overlay's picture image: rebuild ours next time.
+    void forgetPictures() { m_atlasReady = false; }
     // This frame's buttons. `allowed`: free to use the phone (on foot or
     // driving, not in a menu, the map or a wheel). Combat inputs (aim, fire,
     // a fight) come in as forceAway from the caller.

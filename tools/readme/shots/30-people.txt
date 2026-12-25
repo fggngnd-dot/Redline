@@ -1,5 +1,6 @@
 @section Teo and the people of Shy Town
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62 --hour 12.5
+teo-new | Teo, sculpted from scratch in Python: every hair a strand, a jacket that folds as he walks | --nopeople --notraffic --player-at -64 0.2 -50 --player-cam 0 2.0 25 1.35 1.25 --player-cam-fov 34 --hour 15 --walk 1 | at=140
 people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7 --hour 12.5
 home-asleep | 3 AM in a Shy Town two-flat: the couple upstairs asleep under the covers, lamps out | --interior 3 --interior-floor 1 --hour 2.5 --time 3 --fly-at 0 --camera 208.9 6.3 -50.3 322 -36
 home-evening | 8:30 PM next door: neighbours on the sofa and in the armchair, talking | --interior 3 --interior-floor 1 --hour 20.5 --time 2 --fly-at 0 --camera 200.4 6.0 -56.6 270 -16
@@ -13,3 +14,6 @@ funeral | A funeral outside a Shy Town church: mourners in dark suits and dresse
 feud-argument | Neighbours falling out over a parking spot on a Shy Town sidewalk | --hour 17.2 --warmup 420 --feud 3 --fly-at 425 --orbit 200 16 7
 hotel-room | 8 PM in a Shy Town hotel room: one mid-century fit-out, pleated curtains, a luggage rack at the foot of the bed, the reading lamp on | --interior-use hotel --interior-floor 2 --hour 20 --time 2 --fly-at 0 --camera -11.0 9.4 -633.6 215 -18 --fov 62
 body-shop | An old factory floor turned body shop: jack stands set out in the bays, an engine on its stand, tool chests along the wall | --interior-use lofts --interior-floor 0 --hour 15 --fly-at 0 --camera -884.0 1.8 490.0 240 -12 --fov 60
+heroine-close | vvslov's Heroine, brought over from the GemProject: her own hair, hoodie, crop top, jeans and boots | --nopeople --notraffic --player-pack heroine --player-cam 0 2.6 25 1.2 0.95 --hour 12.5
+teo-frown | Teo frowning: wrinkles fold where his face squeezes, with a flush of blood and light through his ears | --nopeople --notraffic --player-cam 0 0.42 15 1.68 --hour 12.5 --face anger | at=40
+heroine-strands | The Heroine up close: 32,000 strands of hair grown through her groom, lashes that blink with her lids | --nopeople --notraffic --player-pack heroine --player-at -64 0.2 -50 --player-cam 0 1.2 0 1.75 1.72 --player-cam-fov 13 | at=40

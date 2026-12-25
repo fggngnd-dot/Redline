@@ -48,6 +48,7 @@ struct StoredCar {
     uint32_t paint = 0;
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
+    float damage = 0.0f; // 0 new .. 1 wrecked: it comes back as it was left
     uint32_t carId = 0; // the car standing there now (0: not spawned)
 };
 
@@ -124,7 +125,17 @@ public:
     DispatchDesk dispatchDesk(Simulation& sim) const;
     // How long a relief shift takes to come in (seconds, while you're away from the building).
     float reliefAfter = 480.0f;
+    static constexpr int kStartingCash = 300000; // a new game's wallet
     int cash() const { return m_cash; }
+    // Is this car standing in one of Teo's garage bays (kept, so saved with the home)?
+    bool keeps(uint32_t carId) const
+    {
+        for (const PlaceState& p : m_places)
+            for (const StoredCar& c : p.cars)
+                if (carId != 0 && c.carId == carId)
+                    return true;
+        return false;
+    }
     // Pays out of the wallet: false (and nothing paid) if there isn't enough.
     bool spend(int dollars)
     {
@@ -222,7 +233,7 @@ private:
 
     const World& m_world;
     std::vector<PlaceState> m_places;
-    int m_cash = 300000;
+    int m_cash = kStartingCash;
     std::string m_prompt, m_message, m_status;
     float m_messageAge = 100.0f;
     float m_progress = -1.0f;

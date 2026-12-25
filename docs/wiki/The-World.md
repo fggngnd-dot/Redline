@@ -85,6 +85,10 @@ colours, bridges, river walls and a lakeshore.
   its streets, windows, signs and traffic lights go dark until a crew fixes it.
 - **The map**: the minimap and the full map (**M**) know about 900 places, with filters, info cards,
   rob tiers and a GPS route over the real streets (`game/src/map/`).
+  The full map draws every building's footprint; **V** tilts it into 3D and the buildings rise at
+  their real heights. Land Teo hasn't visited stays under a fog of war (saved with the game; Settings >
+  Gameplay: Map fog, Map colours, Open map in 3D). The **BRIEF** tab (Tab) logs dialogue, help and
+  objectives with filters; **PROGRESS** shows the 100% checklist and the stats (`save/Completion.h`, `save/Stats.h`) (`map/MapScreen.cpp`, `map/MapFog.cpp`).
 
 ## Springfield, Missouri
 

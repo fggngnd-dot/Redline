@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iosfwd>
 #include <cstdint>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -499,10 +500,15 @@ public:
     const std::string& prompt() const { return m_prompt; }
     bool keysTaken() const { return !m_prompt.empty(); }
     const std::vector<ImpoundedCar>& impounded() const { return m_impounded; }
+    // Saves (save/GameSave.cpp "impound" section): "impound <model> <paint> <damage> <lot> <dayTowed>".
+    void saveImpound(std::ostream& out) const;
+    bool loadImpoundLine(const std::string& line);
+    void clearImpound() { m_impounded.clear(); }
     double clock() const { return m_clock; }
 
     // The last car the player drove (towed if they leave it on a sweeping-day block).
     void setPlayerCar(uint32_t carId) { m_playerCarId = carId; }
+    uint32_t playerCarId() const { return m_playerCarId; }
 
     // ---- Dev menu and tests ----
     // A garbage truck (with its crew) to the nearest served block to `near`, now. False if none in reach.

@@ -594,6 +594,8 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 p.cars.erase(p.cars.begin() + std::ptrdiff_t(i));
                 changed = true;
                 continue;
+            } else {
+                sc.damage = car->damage; // shot or rammed where it stands: kept that way
             }
         }
         ++i;
@@ -602,8 +604,10 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
     if (distance < 100.0f)
         for (StoredCar& sc : p.cars)
             if (!sc.carId)
-                if (Car* car = cars.spawn(sc.model, sc.paint, sc.position + glm::vec3(0, 0.15f, 0), sc.yaw))
+                if (Car* car = cars.spawn(sc.model, sc.paint, sc.position + glm::vec3(0, 0.15f, 0), sc.yaw)) {
                     sc.carId = car->id;
+                    car->damage = sc.damage;
+                }
     // A car left standing in an empty bay is now kept.
     if (distance < 60.0f) {
         const Car* driving = sim.playerCar();
@@ -631,6 +635,7 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
                 sc.paint = c->paintPick;
                 sc.position = at;
                 sc.yaw = std::atan2(fwd.x, fwd.z);
+                sc.damage = c->damage;
                 sc.carId = c->id;
                 p.cars.push_back(sc);
                 changed = true;
@@ -1391,7 +1396,7 @@ void PlaceSystem::writeLines(std::ostream& f) const
               << h.position.y << " " << h.position.z << " " << h.yaw << "\n";
         for (const StoredCar& c : p.cars)
             f << "car " << i << " " << c.bay << " " << c.model << " " << c.paint << " " << c.position.x << " "
-              << c.position.y << " " << c.position.z << " " << c.yaw << "\n";
+              << c.position.y << " " << c.position.z << " " << c.yaw << " " << c.damage << "\n";
     }
 }
 
@@ -1471,8 +1476,12 @@ bool PlaceSystem::readLine(const std::string& line)
     }
     if (what == "car") {
         StoredCar c;
-        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw))
+        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw)) {
+            if (!(s >> c.damage)) // saves before the damage was kept
+                c.damage = 0.0f;
+            c.damage = std::clamp(c.damage, 0.0f, 1.0f);
             m_places[size_t(i)].cars.push_back(c);
+        }
         return true;
     }
     return false;

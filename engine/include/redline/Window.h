@@ -80,7 +80,7 @@ struct WindowSettings {
     // true: the window gets an OpenGL 3.3 context. false: a bare window that
     // Direct3D 12 draws into.
     bool openGL = true;
-    // false: never shown and never takes the focus, for pictures and tests.
+    // false: never shown and never takes focus. For automatic pictures and timing.
     bool visible = true;
 };
 
@@ -207,6 +207,7 @@ private:
     bool m_rumbling = false;
     bool m_vsync = true;
     bool m_openGL = true;
+    bool m_visible = true;
     bool m_cursorCaptured = false;
     bool m_focused = true;
     bool m_focusLost = false, m_focusLostAccum = false;

@@ -1,5 +1,6 @@
 #include "HumanDetail.h"
 #include "timetravel/PeriodClothes.h"
+#include "SkinDetail.h"
 #include "Tattoos.h"
 #include "CharacterMeshes.h"
 #include "Random.h"
@@ -841,6 +842,29 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             std::string file;
             ls >> file;
             pack.target = dir + file;
+        } else if (key == "body") {
+            std::string file;
+            ls >> file;
+            pack.bodyFile = dir + file;
+        } else if (key == "skin" || key == "cloth" || key == "eye") {
+            // A part of his own mesh (OwnBody.h) and its maps.
+            std::string part, albedo, normal, arm;
+            if (key != "eye")
+                ls >> part;
+            ls >> albedo >> normal >> arm;
+            redline::TextureLayerDesc d;
+            d.name = "character_" + name + "_" + key + part;
+            d.albedo = redline::assetPath(dir + albedo);
+            d.normal = redline::assetPath(dir + normal);
+            d.arm = redline::assetPath(dir + arm);
+            d.tileMetres = 1.0f;
+            d.normalStrength = 1.0f;
+            d.flatColor = glm::vec3(0.5f);
+            d.flatRoughness = 0.5f;
+            const int layer = lib.add(d);
+            if (key == "skin")
+                registerSkinDetailLayer(lib, name, part, layer, d.albedo, d.arm);
+            pack.ownLayers[key == "eye" ? key : key + ":" + part] = layer;
         } else if (key == "faceuv") {
             std::string file, uvText;
             ls >> file;
@@ -949,7 +973,9 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                 std::istringstream rs(row);
                 std::string k;
                 rs >> k;
-                if (k == "v") {
+                if (k == "shell") {
+                    pack.hairShell = true;
+                } else if (k == "v") {
                     HairCardVertex v;
                     rs >> v.position.x >> v.position.y >> v.position.z >> v.normal.x >> v.normal.y >> v.normal.z >> v.uv.x >> v.uv.y >>
                         v.kind >> v.anchor;
@@ -960,6 +986,14 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                         pack.hairTriangles.push_back(t);
                 }
             }
+        } else if (key == "age") {
+            float years = 0.0f;
+            if (ls >> years && years > 0.0f)
+                pack.age = years;
+        } else if (key == "haircolour") {
+            glm::vec3 c;
+            if (ls >> c.r >> c.g >> c.b)
+                pack.hairColour = c;
         } else if (key == "hairtex") {
             std::string albedo, normal, arm;
             ls >> albedo >> normal >> arm;
@@ -1001,6 +1035,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             d.flatColor = glm::vec3(0.62f, 0.45f, 0.36f);
             d.flatRoughness = 0.5f;
             const int layer = lib.add(d);
+            registerSkinDetailLayer(lib, name, tile, layer, d.albedo, d.arm); // its twin, layer + 1 (SkinDetail.h)
             if (tile == "body")
                 pack.bodyLayer = layer;
             else if (tile == "face")
@@ -1028,6 +1063,11 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
         pack.hairTriangles.clear();
     }
     std::string probe;
+    if (!pack.bodyFile.empty()) {
+        redline::log::info("Character pack " + name + ": a body of its own, " + std::to_string(pack.ownLayers.size()) + " texture sets");
+        g_packs.push_back(std::move(pack));
+        return;
+    }
     // A wardrobe alone (no skin or face of its own) is worn by other bodies.
     const bool wardrobeOnly = pack.bodyLayer < 0 && pack.headLayers.empty() && !pack.garments.empty();
     if ((!pack.valid() && !wardrobeOnly) || pack.target.empty() || !readText(pack.target, probe)) {
@@ -1047,7 +1087,7 @@ const HumanTextures& humanTextures() { return g_textures; }
 
 const std::vector<const char*>& characterPackNames()
 {
-    static const std::vector<const char*> names{"teo"};
+    static const std::vector<const char*> names{"teo", "teo2", "heroine", "street"};
     return names;
 }
 
@@ -1091,6 +1131,7 @@ void registerHumanTextures(redline::TextureLibrary& lib)
     if (periodWardrobes())
         for (const char* name : {"fifties_men", "fifties_women"})
             registerPack(lib, name);
+    bakeSkinDetail();
     char msg[128];
     std::snprintf(msg, sizeof msg, "Skin and hair textures baked in %.1f s",
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

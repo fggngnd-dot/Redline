@@ -99,6 +99,13 @@ target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 add_executable(RedlineMissionChecks MissionChecks.cpp)
 target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
 
+# Saving and loading (save/): the file format and checksum, every system's
+# block, autosave rotation, backups, damaged saves falling back, the
+# background writer, old saves still loading, the whole game round-tripping.
+add_executable(RedlineSaveChecks SaveChecks.cpp)
+target_link_libraries(RedlineSaveChecks PRIVATE RedlineGame)
+target_compile_definitions(RedlineSaveChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
 # How the picture is developed: the filmic curve matches the old look by
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)

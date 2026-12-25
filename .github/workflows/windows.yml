@@ -296,7 +296,9 @@ jobs:
   linux:
     name: Linux (GCC, OpenGL)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # 90 was hit on 12-25 (PR 319: 90.6 min, every check passed). The headless checks grew from 48 to 61 min
+    # in a day; RedlineMissionChecks alone takes ~47 min and sets the length of the 4-at-a-time stage.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Packages

@@ -87,6 +87,7 @@ ColdState expose(ColdInput in, float minutes, ColdState s = {})
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash still shows the section it was in
     std::printf("Breath you can see\n");
     {
         check(saturationVapour(0.0f) > 4.7f && saturationVapour(0.0f) < 5.0f, "saturation at 0 C is ~4.85 g/m^3",
@@ -173,7 +174,8 @@ int main()
         for (size_t i = 0; i < a.size(); ++i)
             same = same && a[i].look.coatLength == b[i].look.coatLength && a[i].look.hat == b[i].look.hat;
         check(same, "the same people pick the same coats every time", same ? 1.0 : 0.0);
-        const PedLook& cop = dressedLooks(DressTier::Bitter)[size_t(responderLook(ResponderLook::OfficerMale))];
+        const std::vector<PedLook> bitterLooks = dressedLooks(DressTier::Bitter); // kept: a reference into a temporary dangles
+        const PedLook& cop = bitterLooks[size_t(responderLook(ResponderLook::OfficerMale))];
         check(cop.look.coatClosed && cop.look.gloves, "officers get the winter issue: closed coat and gloves", cop.look.gloves);
     }
 

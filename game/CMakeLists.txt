@@ -11,6 +11,8 @@ add_library(RedlineGame STATIC
     src/furniture/FurnitureStream.cpp
     src/furniture/FurnitureStream.h
     src/HumanBody.cpp
+    src/OwnBody.cpp
+    src/HairStrands.cpp
     src/HumanBody.h
     # Story: missions from data files, the story's flags, saving and loading
     # Cinematic camera: a virtual operator on a real rig with a real lens
@@ -35,6 +37,21 @@ add_library(RedlineGame STATIC
     src/story/MissionVoice.h
     src/story/SaveGame.cpp
     src/story/SaveGame.h
+    # Saving and loading: the file format, every system's section, slots on disk
+    src/save/Completion.cpp
+    src/save/Completion.h
+    src/save/GameSave.cpp
+    src/save/GameSave.h
+    src/save/SaveArchive.cpp
+    src/save/SaveArchive.h
+    src/save/SaveRegistry.cpp
+    src/save/SaveRegistry.h
+    src/save/SaveStore.cpp
+    src/save/SaveStore.h
+    src/save/Stats.cpp
+    src/save/Stats.h
+    src/save/StatsTracker.cpp
+    src/save/StatsTracker.h
     src/story/StoryState.cpp
     src/story/StoryState.h
     src/Animation.cpp
@@ -265,6 +282,8 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/VoiceFace.cpp
+    src/SkinDetail.cpp
     src/CharacterGrime.cpp
     src/Tattoos.cpp
     src/HumanDetail.cpp
@@ -790,15 +809,33 @@ target_link_libraries(RedlineTimeTravel PRIVATE RedlineMain)
 
 foreach(_target RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel)
     if(MSVC)
-        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
+        # /bigobj: main.cpp has grown past the 65,279 sections a normal COFF object holds (C1128 since PR 329)
+        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8 /bigobj)
     else()
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+# main.cpp is one huge translation unit (every system's lambdas): past MSVC's
+# 65,536 COFF sections without /bigobj (error C1128).
+if(MSVC)
+    target_compile_options(RedlineMain PRIVATE /bigobj)
+endif()
 
 # The handling file is read from the repository while it exists (a build of a
 # local clone), so tuning a car there is live and kept by git.
 target_compile_definitions(RedlineGame PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Which commit a save was written by (the "game" line in every save file),
+# taken when CMake configures. Without git it reads "unknown".
+find_package(Git QUIET)
+set(REDLINE_BUILD_COMMIT "unknown")
+if(GIT_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                    OUTPUT_VARIABLE REDLINE_BUILD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT REDLINE_BUILD_COMMIT)
+        set(REDLINE_BUILD_COMMIT "unknown")
+    endif()
+endif()
+set_source_files_properties(src/save/GameSave.cpp PROPERTIES COMPILE_DEFINITIONS "REDLINE_BUILD_COMMIT=\"${REDLINE_BUILD_COMMIT}\"")
 
 # Bakes the hero collapses (destruction/HeroModels.h) into assets/collapses/ (run by hand, results committed).
 add_executable(RedlineBakeHeroes ${CMAKE_SOURCE_DIR}/tools/bake/BakeHeroes.cpp)

@@ -7,6 +7,8 @@
 #include "map/MapUi.h"
 #include "map/MapFog.h"
 #include "map/MapStyle.h"
+#include "../save/Completion.h"
+#include "../save/Stats.h"
 
 #include "../Landmarks.h"
 
@@ -14,6 +16,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <glm/glm.hpp>
 
@@ -67,8 +70,8 @@ const std::vector<RailGroup>& railGroups()
 // The controls, bottom right (clickable as well).
 enum Hint { HintRecentre, HintView, HintMarker, HintDestination, HintExit, HintCount };
 
-constexpr int kTabCount = 2;
-const char* const kTabs[kTabCount] = {"MAP", "BRIEF"};
+constexpr int kTabCount = 3;
+const char* const kTabs[kTabCount] = {"MAP", "BRIEF", "PROGRESS"};
 float tabCentre(int i, float W, float u) { return W * 0.5f + (float(i) - 0.5f * float(kTabCount - 1)) * 170.0f * u; }
 
 // The BRIEF page's filters (index = MapUi::m_briefFilter).
@@ -705,6 +708,33 @@ void MapUi::drawMapBuildings(MapPainter& p, const MapPalette& pal, bool standing
 
     // Standing up: walls facing the eye, then the roof, building by building, far to near.
     const glm::vec2 eye2(eye.x, eye.z);
+    // Night: lit windows, floor by floor, once a wall is big enough on screen to hold them.
+    const bool night = m_theme == MapTheme::Night;
+    int windowBudget = 30000;
+    auto windows = [&](MapPainter& pp, const BuildingBox& b, int side, glm::vec2 l0, glm::vec2 l1, glm::vec2 h0, glm::vec2 h1,
+                       float height, float width) {
+        const float tallPx = glm::length(h0 - l0), widePx = glm::length(l1 - l0);
+        const int floors = std::min(int(height / 3.6f), int(tallPx / 8.0f));
+        const int cols = std::min(int(width / 4.0f), int(widePx / 9.0f));
+        if (floors < 2 || cols < 1 || windowBudget <= 0)
+            return;
+        const uint32_t seed = uint32_t(int(b.min.x * 7.0f)) * 73856093u ^ uint32_t(int(b.min.y * 7.0f)) * 19349663u ^ uint32_t(side) * 83492791u;
+        auto at = [&](float sx, float ty) { return glm::mix(glm::mix(l0, l1, sx), glm::mix(h0, h1, sx), ty); };
+        for (int f = 0; f < floors && windowBudget > 0; ++f)
+            for (int c = 0; c < cols; ++c) {
+                uint32_t h = seed ^ (uint32_t(f) * 2654435761u) ^ (uint32_t(c) * 40503u);
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                const float r = float(h & 0xffff) / 65535.0f;
+                if (r > 0.38f)
+                    continue;
+                const float s0 = (float(c) + 0.22f) / float(cols), s1 = (float(c) + 0.78f) / float(cols);
+                const float t0 = (float(f) + 0.3f) / float(floors), t1 = (float(f) + 0.72f) / float(floors);
+                const glm::vec2 q[4] = {at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)};
+                const Rgba glow = r < 0.06f ? hex(0x9fe6ff, 0.8f) : hex(0xffcf7a, 0.55f + r);
+                pp.convexScreen(q, 4, glow);
+                --windowBudget;
+            }
+    };
     for (const Item& it : items) {
         if (it.box) {
             const BuildingBox& b = *it.box;
@@ -737,6 +767,8 @@ void MapUi::drawMapBuildings(MapPainter& p, const MapPalette& pal, bool standing
                     col = mix(col, pal.roof, 0.12f * tall);
                     const glm::vec2 q[4] = {lo[i], lo[j], hi[j], hi[i]};
                     p.convexScreen(q, 4, col);
+                    if (night)
+                        windows(p, b, i, lo[i], lo[j], hi[i], hi[j], y1 - y0, glm::length(w[j] - w[i]));
                 }
             }
             p.convexScreen(hi, 4, mix(pal.roof, Rgba::white(), 0.12f * tall));
@@ -987,10 +1019,13 @@ void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
         drawMapBuildings(p, pal, false);
     drawFog(p, pal);
     drawCounties(p, pal);
-    if (m_tab == 1) {
+    if (m_tab != 0) {
         m_hover = m_hoverMarker = -1;
         m_hoverWaypoint = false;
-        drawBrief(l);
+        if (m_tab == 1)
+            drawBrief(l);
+        else
+            drawProgress(l);
         drawFrame(l, live);
         return;
     }
@@ -1217,6 +1252,13 @@ void MapUi::drawFrame(const Layout& l, const MapLive& live)
         const char* names[HintCount] = {"RECENTER", m_want3d ? "2D VIEW" : "3D VIEW", m_hoverMarker >= 0 ? "REMOVE MARKER" : "ADD MARKER",
                                          "SET DESTINATION", "EXIT"};
         const char* keys[HintCount] = {"C", "V", "X", "ENTER", "M"};
+        // A soft shade from the corner, so the white hints read over pale maps and lit towers.
+        {
+            const float W = l.hints.x + 34.0f * u, H = l.hints.y + l.hintGap * float(HintCount - 1) + 36.0f * u;
+            const glm::vec2 a(l.hints.x - 420.0f * u, l.hints.y - 90.0f * u), b(W, a.y), c(W, H), d(a.x, H);
+            const Rgba shade = hex(0x141826);
+            m_canvas.quad(a, b, c, d, shade.withAlpha(0.0f), shade.withAlpha(0.22f), shade.withAlpha(0.6f), shade.withAlpha(0.18f));
+        }
         for (int i = 0; i < HintCount; ++i) {
             const bool usable = i != HintView || can3d || m_want3d;
             const float y = l.hints.y + l.hintGap * float(i);
@@ -1333,6 +1375,10 @@ bool MapUi::updateTabs(const Layout& l, const MapInput& in, bool pressed)
             setTab(m_tabHover);
         taken = true;
     }
+    if (m_tab == 2) {
+        updateProgress(l, in, pressed && !taken);
+        return true;
+    }
     if (m_tab != 1)
         return taken;
     // BRIEF: the filters on the left, the wheel scrolls the log.
@@ -1423,6 +1469,191 @@ void MapUi::drawBrief(const Layout& l)
     }
     // Scroll hint.
     if (m_briefMax > 0.0f)
+        m_canvas.shadowedText("SCROLL", {l.W - 60.0f * u, l.H - 30.0f * u}, 22.0f * u, Rgba::white(0.5f), TextAlign::Right);
+}
+
+// --- PROGRESS: the 100% checklist and the stats (save/Completion.h, save/Stats.h) ---
+
+namespace {
+constexpr float kProgListX = 110.0f, kProgRowH = 74.0f, kProgPanelX = 620.0f;
+}
+
+void MapUi::updateProgress(const Layout& l, const MapInput& in, bool pressed)
+{
+    const float u = l.u;
+    const save::Completion& c = save::completion();
+    const int rows = int(c.categories.size()) + 1; // + STATS
+    m_progSel = std::clamp(m_progSel, 0, rows - 1);
+    // The list on the left: one row per category, STATS last.
+    m_progHover = -1;
+    const float fx = kProgListX * u, fy = l.top + 250.0f * u, fh = kProgRowH * u;
+    if (m_cursor.x > fx && m_cursor.x < fx + 440.0f * u && m_cursor.y > fy) {
+        const int r = int((m_cursor.y - fy) / fh);
+        if (r < rows)
+            m_progHover = r;
+    }
+    // Up and down (W / S) walk the list too.
+    if (in.pan.y != 0.0f && m_progHover < 0) {
+        static float held = 0.0f;
+        held += std::abs(in.pan.y);
+        if (held > 12.0f) {
+            held = 0.0f;
+            m_progSel = std::clamp(m_progSel + (in.pan.y > 0.0f ? 1 : -1), 0, rows - 1);
+            m_progScroll = 0.0f;
+        }
+    }
+    // The item under the cursor (only those with a place on the map).
+    m_progItemHover = -1;
+    for (size_t i = 0; i < m_progItemRects.size(); ++i) {
+        const auto& r = m_progItemRects[i];
+        if (m_cursor.x > r.first.x && m_cursor.x < r.first.x + r.second.x && m_cursor.y > r.first.y && m_cursor.y < r.first.y + r.second.y)
+            m_progItemHover = int(i);
+    }
+    if (pressed && m_progHover >= 0) {
+        if (m_progHover != m_progSel)
+            m_progScroll = 0.0f;
+        m_progSel = m_progHover;
+    } else if (pressed && m_progItemHover >= 0) {
+        // Show it on the map: back to MAP, centred on it, close enough to see the street.
+        const glm::vec2 at = m_progItemPlaces[size_t(m_progItemHover)];
+        setTab(0);
+        m_full.centre = at;
+        m_targetScale = std::max(m_targetScale, 0.9f * u);
+        m_full.scale = m_targetScale;
+    }
+    m_progScroll = std::clamp(m_progScroll - in.scroll * 90.0f * u, 0.0f, std::max(0.0f, m_progMax));
+}
+
+void MapUi::drawProgress(const Layout& l)
+{
+    const float u = l.u;
+    const Rgba pink = hex(0xf28bc0), gold = hex(0xf2c94c);
+    const save::Completion& c = save::completion();
+    m_canvas.rect({0.0f, l.top}, {l.W, l.H - l.top}, hex(0x141826, 0.94f));
+    m_progItemRects.clear();
+    m_progItemPlaces.clear();
+
+    // Left: the whole game's percentage, then the categories.
+    const float fx = kProgListX * u, fy = l.top + 250.0f * u, fh = kProgRowH * u, fw = 440.0f * u;
+    m_canvas.text("PROGRESS", {fx, l.top + 84.0f * u}, 52.0f * u, Rgba::white());
+    const float pct = c.percent();
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.0f%%", std::floor(pct));
+    m_canvas.text(buf, {fx, l.top + 190.0f * u}, 96.0f * u, pct >= 100.0f ? gold : pink);
+    m_canvas.setFont(m_bodyFont);
+    m_canvas.text("of Kaskaw done", {fx + m_canvas.textWidth(buf, 96.0f * u) + 18.0f * u, l.top + 186.0f * u}, 24.0f * u, Rgba::white(0.6f));
+    m_canvas.setFont(0);
+    const int rows = int(c.categories.size()) + 1;
+    for (int i = 0; i < rows; ++i) {
+        const float y = fy + fh * float(i);
+        const bool on = i == m_progSel;
+        if (on || m_progHover == i)
+            m_canvas.rect({fx, y + 6.0f * u}, {fw, fh - 12.0f * u}, Rgba::white(on ? 0.1f : 0.05f));
+        if (on)
+            m_canvas.rect({fx, y + 6.0f * u}, {5.0f * u, fh - 12.0f * u}, pink);
+        m_canvas.setFont(m_bodyFont);
+        if (i < int(c.categories.size())) {
+            const save::CompletionCategory& cat = c.categories[size_t(i)];
+            const bool full = cat.total > 0 && cat.done >= cat.total;
+            m_canvas.text(cat.name, {fx + 22.0f * u, y + 36.0f * u}, 26.0f * u, Rgba::white(on ? 1.0f : 0.7f));
+            m_canvas.text(std::to_string(cat.done) + " / " + std::to_string(cat.total), {fx + fw - 18.0f * u, y + 36.0f * u}, 22.0f * u,
+                          full ? gold : Rgba::white(0.5f), TextAlign::Right);
+            // Its bar.
+            const glm::vec2 bar(fx + 22.0f * u, y + fh - 24.0f * u);
+            const float bw = fw - 40.0f * u;
+            m_canvas.rect(bar, {bw, 5.0f * u}, Rgba::white(0.12f));
+            m_canvas.rect(bar, {bw * std::clamp(cat.fraction(), 0.0f, 1.0f), 5.0f * u}, full ? gold : pink);
+        } else {
+            m_canvas.text("Stats", {fx + 22.0f * u, y + 44.0f * u}, 26.0f * u, Rgba::white(on ? 1.0f : 0.7f));
+        }
+        m_canvas.setFont(0);
+    }
+
+    // Right: what's in the picked category, or the stats.
+    const float x = kProgPanelX * u, w = std::min(l.W - x - 110.0f * u, 1100.0f * u);
+    const float top = l.top + 40.0f * u, bottom = l.H - 60.0f * u;
+    float y = top + 50.0f * u - m_progScroll;
+    auto visible = [&](float yy, float h) { return yy > top - 10.0f * u && yy + h < bottom + 10.0f * u; };
+    if (m_progSel < int(c.categories.size())) {
+        const save::CompletionCategory& cat = c.categories[size_t(m_progSel)];
+        if (visible(y, 50.0f * u)) {
+            const float tw = m_canvas.text(upper(cat.name), {x, y}, 40.0f * u, Rgba::white());
+            m_canvas.setFont(m_bodyFont);
+            char line[48];
+            std::snprintf(line, sizeof line, "%d of %d done", cat.done, cat.total);
+            m_canvas.text(line, {x + tw + 20.0f * u, y}, 24.0f * u, Rgba::white(0.55f));
+            m_canvas.setFont(0);
+        }
+        y += 50.0f * u;
+        // Two columns of items: done ones ticked, places clickable.
+        const float colW = (w - 30.0f * u) * 0.5f, rowH = 56.0f * u;
+        for (size_t k = 0; k < cat.items.size(); ++k) {
+            const save::CompletionItem& it = cat.items[k];
+            const float cx = x + float(k % 2) * (colW + 30.0f * u);
+            const float cy = y + rowH * float(k / 2);
+            if (!visible(cy, rowH))
+                continue;
+            const bool place = it.hasPlace;
+            const bool hot = place && m_progItemHover == int(m_progItemRects.size());
+            if (hot)
+                m_canvas.rect({cx - 8.0f * u, cy + 4.0f * u}, {colW + 16.0f * u, rowH - 8.0f * u}, Rgba::white(0.07f));
+            // The tick: a filled disc when done, a ring when not.
+            const glm::vec2 dot(cx + 14.0f * u, cy + rowH * 0.5f);
+            if (it.done)
+                m_canvas.disc(dot, 11.0f * u, gold);
+            else
+                m_canvas.ring(dot, 11.0f * u, 2.0f * u, Rgba::white(0.4f));
+            m_canvas.setFont(m_bodyFont);
+            m_canvas.text(it.name, {cx + 40.0f * u, cy + rowH * 0.5f + 9.0f * u}, 24.0f * u, Rgba::white(it.done ? 0.95f : 0.7f));
+            if (place)
+                m_canvas.text(hot ? "SHOW ON MAP" : "MAP", {cx + colW, cy + rowH * 0.5f + 8.0f * u}, 18.0f * u,
+                              hot ? pink : Rgba::white(0.35f), TextAlign::Right);
+            m_canvas.setFont(0);
+            if (place) {
+                m_progItemRects.push_back({{cx - 8.0f * u, cy}, {colW + 16.0f * u, rowH}});
+                m_progItemPlaces.push_back(it.place);
+            }
+        }
+        y += rowH * float((cat.items.size() + 1) / 2);
+        if (cat.items.empty()) {
+            m_canvas.setFont(m_bodyFont);
+            m_canvas.text("Nothing here yet.", {x, y + 30.0f * u}, 26.0f * u, Rgba::white(0.55f));
+            m_canvas.setFont(0);
+        }
+    } else {
+        // The stats, group by group, label on the left and the number on the right, two columns.
+        const std::vector<save::Stats::Entry> entries = save::stats().entries();
+        const float colW = (w - 50.0f * u) * 0.5f, rowH = 44.0f * u;
+        std::vector<std::string> groups = save::statGroups();
+        for (const save::Stats::Entry& e : entries)
+            if (std::find(groups.begin(), groups.end(), e.group) == groups.end())
+                groups.push_back(e.group);
+        for (const std::string& g : groups) {
+            std::vector<const save::Stats::Entry*> in;
+            for (const save::Stats::Entry& e : entries)
+                if (e.group == g)
+                    in.push_back(&e);
+            if (in.empty())
+                continue;
+            if (visible(y, 44.0f * u))
+                m_canvas.text(upper(g), {x, y + 30.0f * u}, 30.0f * u, pink);
+            y += 52.0f * u;
+            for (size_t k = 0; k < in.size(); ++k) {
+                const float cx = x + float(k % 2) * (colW + 50.0f * u);
+                const float cy = y + rowH * float(k / 2);
+                if (!visible(cy, rowH))
+                    continue;
+                m_canvas.setFont(m_bodyFont);
+                m_canvas.text(in[k]->label, {cx, cy + 28.0f * u}, 22.0f * u, Rgba::white(0.7f));
+                m_canvas.text(in[k]->value, {cx + colW, cy + 28.0f * u}, 22.0f * u, Rgba::white(), TextAlign::Right);
+                m_canvas.setFont(0);
+                m_canvas.rect({cx, cy + rowH - 6.0f * u}, {colW, 1.0f}, Rgba::white(0.08f));
+            }
+            y += rowH * float((in.size() + 1) / 2) + 24.0f * u;
+        }
+    }
+    m_progMax = std::max(0.0f, y + m_progScroll - bottom);
+    if (m_progMax > 0.0f)
         m_canvas.shadowedText("SCROLL", {l.W - 60.0f * u, l.H - 30.0f * u}, 22.0f * u, Rgba::white(0.5f), TextAlign::Right);
 }
 
