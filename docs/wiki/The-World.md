@@ -24,6 +24,15 @@ a lane, a door, a mountain.
   winter ice.
 - **Kaskaw Point Nuclear Generating Station** on the Saltmarsh shore, whose cooling towers can fall and
   whose sealed Unit 0 can melt down (`game/src/nuclear/`).
+- **The Neverglades**: a swamp along the whole south coast (sawgrass, sloughs, tree islands, cypress
+  domes, mangroves) and the Thousand-ish Islands off its south-west lobe (`Island::glades`).
+- **Kaskaw International Airport (KIA)**: the state's hub, on Miami International's scale, on a fill
+  pad at the glades' north edge grown out over the head of Loose Change Bay (`kAirportBoxes` in
+  `game/src/Island.h`, `game/src/airport/`). Four runways, 09C/27C (4 km), 09L/27R (3.25 km),
+  09R/27L (2.25 km) and 10/28 (2.62 km); taxiways A to F; 132 gates in Terminals 1, 2 (International)
+  and 3 and the South Terminal; a cargo city, four maintenance hangars (doors 128 by 26 m), three
+  fire stations, a fuel farm and four landside gates. `World::airport()` gives runways, gates,
+  hangars and the taxi graph to the aircraft.
 - **Roads**: expressways, tollways and highways that follow the land as it lies, with ramps and
   interchanges, routed by a search that keeps every road within its grade (`game/src/roads/`).
   **Shift+F5** jumps to the next one.

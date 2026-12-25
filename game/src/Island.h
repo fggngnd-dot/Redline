@@ -24,18 +24,35 @@ namespace sandbox {
 // Sea level (Lake Kaskaw, the rivers and the ocean): just below the city's streets.
 constexpr float kWaterLevel = -1.0f;
 
-// Kaskaw International Airport (map milestone 8): its fill pad, world metres
-// (20 km world), on the drained edge of the Neverglades south-east of Shy Town.
-// Kaskaw International's fill pad (world metres): a union of boxes, the main
-// field, its east strip (hangars) and the south strip (runway 09R/27L).
+// Kaskaw International Airport (map milestones 8, 9 and 10): its fill pad,
+// world metres (20 km world), on the drained edge of the Neverglades
+// south-east of Shy Town, grown out over the bay on new fill (IslandShape's
+// south-east shore) to Miami International's scale. A union of boxes:
+//   0 the main field (09L/27R, 09C/27C, the midfield terminals),
+//   1 the east strip (the maintenance hangars, the east gate),
+//   2 09C/27C's east end, out on the fill,
+//   3 the south field (09R/27L, 10/28, taxiways C to E),
+//   4 the south-east fill (cargo city, the fuel farm),
+//   5 the South Terminal and its landside.
 struct AirportBox {
     float x0, z0, x1, z1;
 };
-inline constexpr AirportBox kAirportBoxes[3] = {
+inline constexpr AirportBox kAirportBoxes[6] = {
     {830.0f, 3300.0f, 3900.0f, 4600.0f},
     {3900.0f, 3300.0f, 4250.0f, 4250.0f},
-    {830.0f, 4600.0f, 3350.0f, 4950.0f},
+    {3900.0f, 4150.0f, 4980.0f, 4500.0f},
+    {590.0f, 4600.0f, 3340.0f, 5440.0f},
+    {3340.0f, 4600.0f, 4300.0f, 5150.0f},
+    {590.0f, 5440.0f, 2250.0f, 5850.0f},
 };
+// Whether p lies on the pad (inside any box).
+inline bool onAirportPad(float x, float z)
+{
+    for (const AirportBox& b : kAirportBoxes)
+        if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1)
+            return true;
+    return false;
+}
 // Signed distance to the pad's edge (negative inside).
 inline float airportPadDistance(float x, float z)
 {

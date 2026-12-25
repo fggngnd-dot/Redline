@@ -805,7 +805,18 @@ Island::Glades Island::gladesAt(glm::vec2 p, float ocean, float flat, float* hei
 
 Island::Glades Island::glades(glm::vec2 p) const
 {
-    return gladesAt(p, mainlandDistance(p), flatness(p), nullptr);
+    Glades g = gladesAt(p, mainlandDistance(p), flatness(p), nullptr);
+    // The airport's fill is dry ground (grass and pavement), not swamp; its
+    // embankments ease back into the sawgrass.
+    const float dry = 1.0f - airportPad(p);
+    if (dry < 1.0f) {
+        g.wet *= dry;
+        g.slough *= dry;
+        g.hammock *= dry;
+        g.cypress *= dry;
+        g.mangrove *= dry;
+    }
+    return g;
 }
 
 float Island::airportPad(glm::vec2 p) const
