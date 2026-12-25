@@ -33,6 +33,7 @@ struct HairRig {
     glm::vec3 headCentre{0.0f};                      // model space
     float headRadius = 0.1f;                         // model units
     float length = 0.0f;                             // metres, root to tip
+    float loose = 0.0f;                              // 0..1: short hair cut in locks that lift and settle one by one (sculpted heads, OwnBody.cpp)
     bool valid() const { return guides > 0; }
 };
 
@@ -49,6 +50,11 @@ struct ClothRig {
     std::array<float, kClothGuides> stiffness{};          // 0 limp .. 1 stiff (leather vs a cotton tee)
     struct Loose { uint32_t vertex; uint16_t guide; float amount; };
     std::vector<Loose> vertices; // skin vertices that swing, and how much
+    // Where a jacket bunches up: patches of cloth, each with a second point a few centimetres along the
+    // garment. The closer the pose brings the two, the deeper the folds between them (ClothSim.h, updateFolds).
+    struct Patch { uint32_t a, b; float rest; };
+    std::vector<Patch> patches;
+    std::vector<std::pair<uint32_t, uint32_t>> creased; // skin vertex, its patch
     bool valid() const { return guides > 0 && !vertices.empty(); }
 };
 
@@ -58,8 +64,12 @@ struct FaceRig {
     struct Unit {
         std::string name;
         std::vector<std::pair<uint32_t, glm::vec3>> offsets;
+        // How much it bunches (+) or stretches (-) the skin round each vertex at
+        // full weight (SkinDetail.h: drives wrinkles and blood flow).
+        std::vector<std::pair<uint32_t, float>> strain;
     };
     std::vector<Unit> units;
+    std::vector<uint32_t> detailVertices; // skin vertices that read a detail layer (SkinDetail.h)
     int find(const char* name) const
     {
         for (size_t i = 0; i < units.size(); ++i)
@@ -72,7 +82,8 @@ struct FaceRig {
 
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
-                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr,
+                   redline::SkinnedMeshData* strands = nullptr); // strand hair (look.strands), GPU skinned
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);

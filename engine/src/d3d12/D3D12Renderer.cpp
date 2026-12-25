@@ -1,5 +1,6 @@
 #include "D3D12Renderer.h"
 #include "Streamline.h"
+#include "redline/Parallel.h"
 #include "redline/Crash.h"
 #include "redline/DiskCache.h"
 #include "redline/Profiler.h"
@@ -41,7 +42,10 @@ namespace {
 
 constexpr DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kHdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-constexpr DXGI_FORMAT kSurfaceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+// Normal + distance from the camera. 32-bit: in half floats the distance moves in
+// 1-2 mm steps at arm's length, and ambient occlusion and contact shadows drew those
+// steps as contour rings across a close-up face.
+constexpr DXGI_FORMAT kSurfaceFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
 constexpr DXGI_FORMAT kBloomFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 constexpr DXGI_FORMAT kAmbientFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
@@ -49,7 +53,8 @@ constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
 constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
 constexpr DXGI_FORMAT kLocalLumFormat = DXGI_FORMAT_R16G16_FLOAT;   // local exposure: log2 brightness (edge-aware, plain blur)
-constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;     // screen motion since last frame (uv)
+constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16B16A16_FLOAT; // xy: screen motion since last frame (uv), z: inside a mouth
+constexpr DXGI_FORMAT kDlssMotionFormat = DXGI_FORMAT_R16G16_FLOAT;
 constexpr size_t kConstantBufferBytes = 128 * 1024;
 // A second copy of the frame constants for the passes after DLSS (sizes of
 // the window, not the render size), at this offset in the same buffer.
@@ -80,7 +85,7 @@ enum Table : uint32_t {
     T_SHADOW = 16,     // slots 4-6: surface textures (leaves cut their outline into the shadows)
     T_SSAO = 17,       // depth, surface
     T_SSAO_BLUR = 18,  // raw ambient occlusion, depth
-    T_TAA0 = 19,       // temporal AA writing history image 0 (+1 for image 1): composite, depth, the other image
+    T_TAA0 = 19,       // temporal AA writing history image 0 (+1 for image 1): composite, depth, the other image; slot 7 motion vectors
     T_LUMINANCE = 21,  // composite (auto exposure, 1)
     T_EXPOSURE = 22,   // 32x16 patch brightness (auto exposure, 2)
     T_DOF = 23,        // depth of field: composite, depth
@@ -625,6 +630,8 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
     {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 80, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    // Slot 3: how far the vertex itself moved since last frame (Mesh::trackMotion). Nothing bound reads as zero.
+    {"MOVED", 0, DXGI_FORMAT_R32G32B32_FLOAT, 3, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 };
 // Skinned meshes add slot 2: which bones bend each vertex, and how much (SkinVertex).
 const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
@@ -641,6 +648,8 @@ const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
     {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 80, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    // Slot 3: how far the vertex itself moved since last frame (Mesh::trackMotion). Nothing bound reads as zero.
+    {"MOVED", 0, DXGI_FORMAT_R32G32B32_FLOAT, 3, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"BONES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 2, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"WEIGHTS", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 4, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 };
@@ -678,6 +687,9 @@ D3D12Mesh::~D3D12Mesh()
         m_owner.forgetDynamic(this);
     }
     m_owner.retire(std::move(dynamicVertices));
+    if (m_motion)
+        m_motion->Unmap(0, nullptr);
+    m_owner.retire(std::move(m_motion));
     m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
     if (copyValue != 0)
@@ -698,6 +710,54 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
     packVerticesParallel(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
     dirtySlot = m_owner.frameSlot();
     m_owner.markDirty(this);
+    if (!m_motionMapped)
+        return;
+    // Steps are only true from one frame to the next: after a gap, or a jump, the vertex counts as still.
+    const bool known = m_motionFrame + 1 == m_owner.frameNumber();
+    const size_t all = m_was.size();
+    glm::vec3* step = m_motionMapped + size_t(m_owner.frameSlot()) * all;
+    parallelRanges(std::min(all, count), 8192, [&](size_t begin, size_t end) {
+        for (size_t v = begin; v < end; ++v) {
+            const glm::vec3 d = vertices[v].position - m_was[v];
+            step[v] = known && glm::dot(d, d) < 0.25f ? d : glm::vec3(0.0f);
+            m_was[v] = vertices[v].position;
+        }
+    });
+    m_motionFrame = m_owner.frameNumber();
+}
+
+void D3D12Mesh::trackMotion()
+{
+    if (m_motionMapped || !dynamicMapped)
+        return;
+    const size_t all = size_t(vertexBytes / sizeof(GpuVertex));
+    m_motion = m_owner.motionBuffer(uint64_t(all) * sizeof(glm::vec3) * D3D12Renderer::kFrames);
+    const D3D12_RANGE noRead{0, 0};
+    check(m_motion->Map(0, &noRead, reinterpret_cast<void**>(&m_motionMapped)), "Mapping a vertex motion buffer");
+    m_was.assign(all, glm::vec3(0.0f));
+}
+
+D3D12_VERTEX_BUFFER_VIEW D3D12Mesh::motionView() const
+{
+    D3D12_VERTEX_BUFFER_VIEW view{};
+    if (m_motionMapped && m_motionFrame == m_owner.frameNumber()) {
+        const uint64_t bytes = uint64_t(m_was.size()) * sizeof(glm::vec3);
+        view.BufferLocation = m_motion->GetGPUVirtualAddress() + uint64_t(dirtySlot) * bytes;
+        view.SizeInBytes = UINT(bytes);
+        view.StrideInBytes = sizeof(glm::vec3);
+    }
+    return view;
+}
+
+ComPtr<ID3D12Resource> D3D12Renderer::motionBuffer(uint64_t bytes)
+{
+    ComPtr<ID3D12Resource> buffer;
+    const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+    const D3D12_RESOURCE_DESC desc = bufferDesc(bytes);
+    check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                            IID_PPV_ARGS(&buffer)),
+          "Creating a vertex motion buffer");
+    return buffer;
 }
 
 void D3D12Renderer::markDirty(D3D12Mesh* mesh)
@@ -1644,7 +1704,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
     fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
     fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
-    fullscreen(dlssMotionPS, kMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
+    fullscreen(dlssMotionPS, kDlssMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
     fullscreen(stretchPS, kHdrFormat, false, m_stretchPso, "Stretch pipeline");
     {
         // Volumetric clouds: two targets (light + see-through, start / opaque distance).
@@ -2450,7 +2510,7 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     }
     colorTarget(m_ldr, kLdrFormat, m_postW, m_postH, RTV_LDR);
     // Motion vectors for DLSS and Frame Generation (render size).
-    colorTarget(m_dlssMotion, kMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
+    colorTarget(m_dlssMotion, kDlssMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
     // Frame Generation: the picture before the HUD, and the HUD's opacity (window size).
     m_frameGenTargets = streamline::frameGenLoaded();
     if (m_frameGenTargets) {
@@ -2545,6 +2605,7 @@ void D3D12Renderer::writeTaaTables()
         writeSrv(T_TAA0 + k, 0, m_composite.resource.Get(), kHdrFormat);
         writeSrv(T_TAA0 + k, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
         writeSrv(T_TAA0 + k, 2, m_taaImages[k ^ 1].resource.Get(), kHdrFormat);
+        writeSrv(T_TAA0 + k, 7, m_motion.resource.Get(), kMotionFormat);
     }
 }
 
@@ -3561,7 +3622,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // Shadow cascades pass solidPso: meshes without leaf or hair cards switch to it from the bound (cut-out) pipeline.
     auto drawBatches = [&](ID3D12GraphicsCommandList* cl, size_t begin, size_t end, ID3D12PipelineState* skinnedPso,
                            ID3D12PipelineState* solidPso = nullptr, ID3D12PipelineState* cutoutPso = nullptr) {
-        bool skinning = false;
+        bool skinning = false, moving = false;
         ID3D12PipelineState* bound = cutoutPso;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
@@ -3583,6 +3644,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             }
             if (skinning)
                 cl->IASetVertexBuffers(2, 1, &gm->skinView);
+            const D3D12_VERTEX_BUFFER_VIEW moved = gm->motionView();
+            if (moving || moved.SizeInBytes)
+                cl->IASetVertexBuffers(3, 1, &moved); // empty after one that had it: back to no motion
+            moving = moved.SizeInBytes != 0;
             cl->IASetVertexBuffers(0, 1, &gm->vbv);
             cl->IASetIndexBuffer(&gm->ibv);
             if (batch.rangeCount == 0) {
@@ -3594,6 +3659,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 }
             }
         }
+        if (moving)
+            cl->IASetVertexBuffers(3, 1, nullptr);
     };
 
     // GPU timestamps: one after each pass (named for the pass it ends). Slots
@@ -4276,6 +4343,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     check(hr, "Present");
 
     frame.fenceValue = ++m_lastSignaled;
+    ++m_frameNumber;
     check(m_queue->Signal(m_fence.Get(), frame.fenceValue), "Signal");
 
     if (photo) {

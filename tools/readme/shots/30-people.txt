@@ -1,5 +1,6 @@
 @section Teo and the people of Shy Town
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62 --hour 12.5
+teo-new | Teo's new body, sculpted from scratch in Python: every hair a strand, a jacket that folds as he walks | --nopeople --notraffic --player-pack teo2 --player-at -64 0.2 -50 --player-cam 0 2.0 25 1.35 1.25 --player-cam-fov 34 --hour 15 --walk 1 | at=140
 people-lineup | Shy Town's people: bodies, faces and clothes | --lineup 0,1,2,3,4,5,6,7 --hour 12.5
 home-asleep | 3 AM in a Shy Town two-flat: the couple upstairs asleep under the covers, lamps out | --interior 3 --interior-floor 1 --hour 2.5 --time 3 --fly-at 0 --camera 208.9 6.3 -50.3 322 -36
 home-evening | 8:30 PM next door: neighbours on the sofa and in the armchair, talking | --interior 3 --interior-floor 1 --hour 20.5 --time 2 --fly-at 0 --camera 200.4 6.0 -56.6 270 -16
@@ -10,3 +11,6 @@ fire-gutted | After the fire: black down to the smoke line, and clean outlines w
 memorial-vigil | A vigil at a street memorial: candles, flowers, a photo and balloons where someone died | --hour 21 --memorial 3 --fly-at 2 --orbit 200 4.5 1.4
 funeral | A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died | --hour 11 --funeral 3
 feud-argument | Neighbours falling out over a parking spot on a Shy Town sidewalk | --hour 17.2 --warmup 420 --feud 3 --fly-at 425 --orbit 200 16 7
+heroine-close | vvslov's Heroine, brought over from the GemProject: her own hair, hoodie, crop top, jeans and boots | --nopeople --notraffic --player-pack heroine --player-cam 0 2.6 25 1.2 0.95 --hour 12.5
+teo-frown | Teo frowning: wrinkles fold where his face squeezes, with a flush of blood and light through his ears | --nopeople --notraffic --player-cam 0 0.42 15 1.68 --hour 12.5 --face anger | at=40
+heroine-strands | The Heroine up close: 32,000 strands of hair grown through her groom, lashes that blink with her lids | --nopeople --notraffic --player-pack heroine --player-at -64 0.2 -50 --player-cam 0 1.2 0 1.75 1.72 --player-cam-fov 13 | at=40
