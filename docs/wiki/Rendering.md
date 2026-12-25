@@ -60,6 +60,11 @@ the same data; a feature normally lands in both.
   DLAA stays off by default: it draws about 2.25 times the pixels of Quality, roughly 60-70% more
   GPU time (an estimate, about 14 ms to 23 ms a frame up Sentinel Tower on an RTX 5060 Ti). It is
   there to pick in Settings > Graphics > NVIDIA DLSS, and the setting's note says what it costs.
+  To compare looks on a real card: `REDLINE_DLSS_PRESET=J|K|L|M` (NVIDIA's model for every mode;
+  default is NVIDIA's pick, K for Quality), `REDLINE_DLSS_SHARPEN=0..1` and `REDLINE_DLSS_MIP_BIAS`
+  (default log2(render / window width) - 1, about -1.58 at Quality).
+- **Texture filtering**: surface textures use 16x anisotropic filtering, so road paint, pavement and
+  grass stay crisp at grazing angles; `REDLINE_ANISOTROPY=1..16` overrides it.
 
 More on budgets and measuring on [[Streaming and Performance|Streaming-and-Performance]].
 

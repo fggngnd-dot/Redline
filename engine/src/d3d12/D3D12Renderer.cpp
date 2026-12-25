@@ -1527,7 +1527,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[2].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE; // outside the map = lit
     // Surface textures: repeat, and stay sharp at grazing angles (streets seen far ahead).
     samplers[3].Filter = D3D12_FILTER_ANISOTROPIC;
-    samplers[3].MaxAnisotropy = 8;
+    // 16x: road markings, pavement and grass 30-150 m ahead stay crisp (on current
+    // cards it costs next to nothing over 8x). REDLINE_ANISOTROPY=1..16 overrides.
+    samplers[3].MaxAnisotropy = 16;
+    if (const char* an = std::getenv("REDLINE_ANISOTROPY"))
+        samplers[3].MaxAnisotropy = UINT(std::clamp(std::atoi(an), 1, 16));
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     // Cloud noise (clouds C1): linear, repeating, with mips.
     samplers[4].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
