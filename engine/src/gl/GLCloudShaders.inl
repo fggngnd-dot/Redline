@@ -150,6 +150,7 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
     float heaped = 1.0, field = max(max(anv, scud), tower);
     if (inLayer) {
         vec4 pl = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale), 0.0);
+        vec4 pl3 = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 2.2) + 0.71, 0.0); // mid-size heaps, lumpy deck bases
         heaped = smoothstep(0.25, 0.5, type);
         float cb = smoothstep(0.7, 1.0, type);
         float pattern = mix(pl.g, pl.r, heaped);
@@ -158,22 +159,34 @@ float cloudShapeAt(vec3 p, float lod, out float h, out vec4 w)
         cov = max(cov, smoothstep(0.85, 1.0, cover));
         cov = max(cov, cb * smoothstep(0.3, 0.8, cover));
         float hTop = mix(1.0, mix(0.2, 1.0, pow(cov, 1.3) * (0.55 + 0.45 * pl.b)), heaped * (1.0 - cb));
-        float rag = smoothstep(0.3, 0.75, pl.b) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
+        float rag = (smoothstep(0.3, 0.75, pl.b) * 0.6 + smoothstep(0.35, 0.8, pl3.g) * 0.6) * min(220.0 / thick, 0.2) * (1.0 - heaped * (1.0 - cb)); // ragged deck and storm bases
         float profile = smoothstep(rag, rag + mix(0.2, 0.06, heaped), h) * (1.0 - smoothstep(hTop * 0.45, hTop, h));
         // Heaps are domes: higher up it takes more cover to still be cloud (see Clouds.cpp).
         float fill = max(smoothstep(0.85, 1.0, cover), cb * smoothstep(0.3, 0.8, cover));
         float depth = max((pattern - 1.0 + coverHere) * 3.5, fill * 1.3);
-        // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
-        // (High cloud quality only: one more lookup per sample.)
+        // Natural sizes (C5): heaps at three sizes, the smaller ones more common but lower (a power law, see Clouds.cpp).
+        float own = heaped * (1.0 - cb); // each heap its own height and base, rounded all round (see Clouds.cpp)
+        float dMid = (pl3.r - 1.0 + cover * 0.55) * 2.6 * own;
         vec4 pl2 = textureLod(uCloudPlace, q / (kPlacementTile * kFieldScale / 5.0) + 0.37, 0.0);
-        if (uCloudPass.z > 0.5) depth = max(depth, (pl2.r - 1.0 + cover * 0.6) * 1.2 * heaped * (1.0 - cb));
-        // Each heap its own height and base, rounded shoulders, and a soft lower layer merging crowded heaps into banks (see Clouds.cpp).
-        float own = heaped * (1.0 - cb);
-        float topH = mix(1.0, mix(0.5, 1.0, smoothstep(0.1, 0.8, pl2.b)), own);
+        float dSmall = (pl2.r - 1.0 + cover * 0.4) * 1.6 * own;
+        float dBig = depth;
+        depth = max(depth, max(dMid, dSmall));
+        float topH = mix(1.0, mix(0.5, 1.0, smoothstep(0.1, 0.8, pl3.b)), own);
         float hh = h / topH;
-        float lift = (pl.g * 0.1 + pl2.r * 0.1 + 0.07 * (1.0 - smoothstep(0.0, 1.5, depth))) * own;
-        float dome = clamp((min(depth, mix(depth, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh) * 0.8, 0.0, 1.0) * smoothstep(rag + lift, rag + lift + 0.06, h);
-        float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.0, 0.04, h) * heaped * (1.0 - cb) * 0.7;
+        // No flat bottoms: the underside is rounded like the top, thin edges curl up, and it bulges in lumps ~1 km across.
+        float lift = (0.02 + pl.g * 0.04 + pl3.g * 0.04 + pl2.r * 0.03) * own;
+        float belly = lift + 0.08;
+        float bulge = 0.0;
+        if (own > 0.0 && h < belly) {
+            vec4 bn = textureLod(uCloudShape, vec3(q.x + uCloudSky.x * 0.35, p.y * 0.2 - uTime * 0.9, q.y + uCloudSky.y * 0.35) / 1700.0, lod);
+            bulge = (bn.r * 0.6 + bn.g * 0.4 - 0.6) * 0.24;
+        }
+        float under = max(belly - h - bulge, 0.0) / 0.08;
+        // Each size its own height (about as tall as it is wide): smaller heaps stop lower, not thin spires.
+        float body = max(min(dBig, mix(dBig, 1.5, own)) - (1.0 - 0.75 * cb) * hh * hh, max(dMid - hh * hh / 0.36, dSmall - hh * hh / 0.144));
+        float underside = mix(1e3, depth - 1.3 * under * under * (1.0 + 0.5 * depth), own);
+        float dome = clamp(min(body, underside) * 0.8, 0.0, 1.0) * mix(smoothstep(rag, rag + 0.06, h), 1.0, own);
+        float bank = smoothstep(0.5, 0.75, pl.b) * smoothstep(0.2, 0.5, cover) * (1.0 - smoothstep(0.06, 0.3, h)) * smoothstep(0.02 + 0.1 * pl3.g, 0.07 + 0.1 * pl3.g, h) * heaped * (1.0 - cb) * 0.7;
         // A storm's broad, flat, dark base merging into the cumulus round it (its tower is cloudTowerAt).
         float baseF = clamp(depth * 0.8, 0.0, 1.0) * (1.0 - smoothstep(250.0, 700.0, h * thick));
         dome = mix(dome, baseF * smoothstep(rag, rag + 0.02, h), cb);

@@ -19,7 +19,10 @@
   thunder arriving late by the distance.
 - Regional sky and haze, volumetric clouds and the northern lights.
 - **Clouds you can fly through** (`weather/CloudSky.h`, `engine/src/Clouds.cpp`): fair-weather heaps of
-  different heights with their own bases, decks, storm towers and cirrus, all real volumes. Some
+  different heights with their own bases, decks, storm towers and cirrus, all real volumes.
+  Every heap is a whole puff, rounded and lumpy underneath like on top (no flat ruler-line bases),
+  and fair-weather fields mix three sizes the way real skies do (many small puffs for each mid heap,
+  a few big ones; each grows about as tall as it is wide). Some
   sunsets lay heavy low banks round the island. Inside a cloud, its outer part opens into clear
   rooms between dark and bright walls, and its heart is a white-out. Water beads on the lens (or
   windscreen) and streaks back at speed, the air buffets you, and the world below goes dull under

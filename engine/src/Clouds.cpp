@@ -476,6 +476,7 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
     float heaped = 1.0f, field = std::max(std::max(anv, scud), tower);
     if (inLayer) {
         const glm::vec4 pl = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale), 0.0f));
+        const glm::vec4 pl3 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 2.2f) + 0.71f, 0.0f));
         heaped = smooth(0.25f, 0.5f, type);
         const float cb = smooth(0.7f, 1.0f, type);
         const float pattern = mixf(pl.y, pl.x, heaped);
@@ -488,29 +489,54 @@ float density(const CloudMap& map, const Sky& sky, glm::vec3 p, bool detail)
         cov = std::max(cov, cb * smooth(0.3f, 0.8f, cover));
         // Heaps tower highest in the middle (rounded tops); stratus and storm towers fill the layer.
         const float hTop = mixf(1.0f, mixf(0.2f, 1.0f, std::pow(cov, 1.3f) * (0.55f + 0.45f * pl.z)), heaped * (1.0f - cb));
-        // Decks and storms hang ragged bases (lumps a few hundred metres deep); fair cumulus keeps its flat base.
-        const float rag = smooth(0.3f, 0.75f, pl.z) * std::min(220.0f / thick, 0.2f) * (1.0f - heaped * (1.0f - cb));
+        // Decks and storms hang ragged, lumpy bases (lumps a few hundred metres deep, over cells a km or two across).
+        const float rag = (smooth(0.3f, 0.75f, pl.z) * 0.6f + smooth(0.35f, 0.8f, pl3.y) * 0.6f) * std::min(220.0f / thick, 0.2f) * (1.0f - heaped * (1.0f - cb));
         const float profile = smooth(rag, rag + mixf(0.2f, 0.06f, heaped), h) * (1.0f - smooth(hTop * 0.45f, hTop, h));
         // Heaps are domes: the higher up, the more cover it takes to still be cloud, so each heap
         // narrows toward a rounded top, tallest where the cover runs deepest (the middle of a big
         // field), and neighbouring heaps merge into one mass lower down. Full cover fills the layer.
         const float fill = std::max(smooth(0.85f, 1.0f, cover), cb * smooth(0.3f, 0.8f, cover));
         float depth = std::max((pattern - 1.0f + coverHere) * 3.5f, fill * 1.3f);
-        // Scraps: small heaps in the gaps between the big ones (the same pattern, five times smaller).
-        const glm::vec4 pl2 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 5.0f) + 0.37f, 0.0f));
-        depth = std::max(depth, (pl2.x - 1.0f + cover * 0.6f) * 1.2f * heaped * (1.0f - cb));
-        // A gentle ramp, so the billows below carve the sides into bulges instead of a smooth wall.
-        // Each heap its own: tops from half to all of the layer (pl2.b, smooth over a km or so: a fast
-        // channel makes comb-like spires), bases uneven from heap to heap (pl2.r) and curling up toward a heap's thin edges, not one ruler
-        // line; and the dome's depth capped, so even a heap in a full bank keeps rounded shoulders
-        // instead of a flat lid and straight sides.
         const float own = heaped * (1.0f - cb);
-        const float topH = mixf(1.0f, mixf(0.5f, 1.0f, smooth(0.1f, 0.8f, pl2.z)), own);
+        // Natural sizes (clouds C5): real cumulus fields follow a power law, many small clouds for
+        // each big one (Wood & Field 2011: N(L) ~ L^-1.66 from 100 m to hundreds of km). So heaps
+        // come at three sizes, each smaller one more common but lower: the big masses above, mid
+        // heaps a couple of km across (the pattern again at 2.2x smaller), and small puffs in the gaps
+        // (5x smaller). Their depth sets how tall they grow, so small ones stay humble.
+        const float dMid = (pl3.x - 1.0f + cover * 0.55f) * 2.6f * own;
+        const glm::vec4 pl2 = placementNoise().sample(glm::vec3(q / (kPlacementTile * kFieldScale / 5.0f) + 0.37f, 0.0f));
+        const float dSmall = (pl2.x - 1.0f + cover * 0.4f) * 1.6f * own;
+        const float dBig = depth;
+        depth = std::max(depth, std::max(dMid, dSmall));
+        // A gentle ramp, so the billows below carve the sides into bulges instead of a smooth wall.
+        // Each heap its own: tops from half to all of the layer (pl3.b, smooth over several km: a fast
+        // channel makes comb-like spires), bases uneven from heap to heap; and the dome's depth capped,
+        // so even a heap in a full bank keeps rounded shoulders instead of a flat lid and straight sides.
+        const float topH = mixf(1.0f, mixf(0.5f, 1.0f, smooth(0.1f, 0.8f, pl3.z)), own);
         const float hh = h / topH;
-        const float lift = (pl.y * 0.1f + pl2.x * 0.1f + 0.07f * (1.0f - smooth(0.0f, 1.5f, depth))) * own;
-        const float dome = clamp01((std::min(depth, mixf(depth, 1.5f, own)) - (1.0f - 0.75f * cb) * hh * hh) * 0.8f) * smooth(rag + lift, rag + lift + 0.06f, h);
+        // No flat bottoms: each heap is a whole puff, its underside rounded like its top. Below its
+        // belly (lift + 0.08 of the layer, ~200 m) it takes more depth the lower you go, so thin edges curl
+        // up and only the heart hangs low, and the heart's depth is eased (never reaching the layer's
+        // floor, which would cut a ruler line). Bases sit at different heights heap to heap.
+        const float lift = (0.02f + pl.y * 0.04f + pl3.y * 0.04f + pl2.x * 0.03f) * own;
+        const float belly = lift + 0.08f;
+        // The underside bulges in lumps a kilometre or two across, hanging down rather than hollowed out (the billow noise, only looked up
+        // under a heap's belly), so even a big heap's heart hangs down in rounded swells, not a floor.
+        float bulge = 0.0f;
+        if (own > 0.0f && h < belly) {
+            const glm::vec3 bq = glm::vec3(q.x + sky.drift.x * 0.35f, p.y * 0.2f - sky.time * 0.9f, q.y + sky.drift.y * 0.35f) / 1700.0f;
+            const glm::vec4 bn = shapeNoise().sample(bq);
+            bulge = (bn.x * 0.6f + bn.y * 0.4f - 0.6f) * 0.24f;
+        }
+        const float under = std::max(belly - h - bulge, 0.0f) / 0.08f;
+        // Each size its own height: a cloud grows about as tall as it is wide, so the smaller heaps
+        // stop lower (0.6 and 0.38 of a big one's height) instead of standing up as thin spires.
+        const float body = std::max(std::min(dBig, mixf(dBig, 1.5f, own)) - (1.0f - 0.75f * cb) * hh * hh,
+                                    std::max(dMid - hh * hh / 0.36f, dSmall - hh * hh / 0.144f));
+        const float underside = mixf(1e3f, depth - 1.3f * under * under * (1.0f + 0.5f * depth), own); // > 0 above the rounded underside
+        const float dome = clamp01(std::min(body, underside) * 0.8f) * mixf(smooth(rag, rag + 0.06f, h), 1.0f, own);
         // A soft lower layer where heaps crowd together: a sea of cloud they rise out of, merging them into banks.
-        const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.0f, 0.04f, h) * heaped * (1.0f - cb) * 0.7f;
+        const float bank = smooth(0.5f, 0.75f, pl.z) * smooth(0.2f, 0.5f, cover) * (1.0f - smooth(0.06f, 0.3f, h)) * smooth(0.02f + 0.1f * pl3.y, 0.07f + 0.1f * pl3.y, h) * heaped * (1.0f - cb) * 0.7f;
         // A storm's broad, flat, dark base merging into the cumulus round it (its tower is towerAt).
         const float baseF = clamp01(depth * 0.8f) * (1.0f - smooth(250.0f, 700.0f, h * thick));
         const float stormDome = mixf(dome, baseF * smooth(rag, rag + 0.02f, h), cb);
