@@ -383,7 +383,7 @@ bool AircraftView::draw(std::vector<redline::MeshInstance>& out, const AircraftS
     }
     // Lamps: red left, green right and white tail position lights always; the red beacons with an engine
     // turning; the white strobes in the air.
-    const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted;
+    const bool engines = a.state.n1[0] > 0.01f || a.state.throttleLever > 0.0f || a.piloted || a.pilot.engaged();
     const float strobe = std::fmod(time, 1.2f), beacon = std::fmod(time + 0.3f, 1.0f);
     auto lampAt = [&](const glm::vec3& local, int colour) { // 0 red, 1 green, 2 white
         redline::MeshInstance inst;

@@ -496,7 +496,10 @@ void AircraftSystem::beforePhysics(float dt, float time)
             continue;
         a.previousPosition = a.position;
         a.previousRotation = a.rotation;
-        if (!a.piloted) {
+        if (!a.piloted && a.pilot.engaged() && !a.wrecked) {
+            // The crew's pilot at the controls.
+            a.pilot.step(a, f, groundHeight, dt, a.input);
+        } else if (!a.piloted) {
             // Left alone: hands off the controls. On the ground the levers come back and the brakes go on once
             // it's slow; in the air the thrust stays where it was set (it flies on, trimmed, a while).
             a.input = FlightInput{};
@@ -510,8 +513,9 @@ void AircraftSystem::beforePhysics(float dt, float time)
         a.input.gear = a.input.parkingBrake = a.input.spoilers = false;
         a.input.flaps = 0;
         // The airstairs go when it moves and come back when it's parked with its brakes on.
-        const bool parked = a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !a.piloted;
-        a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !a.piloted);
+        const bool crewed = a.piloted || a.pilot.flying();
+        const bool parked = a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !crewed;
+        a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !crewed);
         if (a.wrecked) {
             a.state.throttleLever = 0.0f;
             continue;

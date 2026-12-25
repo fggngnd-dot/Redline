@@ -14,6 +14,7 @@
 
 #include "aircraft/AircraftPacks.h"
 #include "aircraft/FlightModel.h"
+#include "aircraft/Pilot.h"
 
 #include <redline/physics/PhysicsWorld.h>
 
@@ -78,7 +79,8 @@ struct Aircraft {
     glm::vec3 velocity{0.0f}, angularVelocity{0.0f}; // of the centre of mass (world)
     FlightState state;
     FlightInput input;          // what the pilot (the player) asks this step
-    bool piloted = false;
+    bool piloted = false;       // the player at the controls
+    Pilot pilot;                // the crew's pilot, flying it while the player isn't (fleet A2, Pilot.h)
     // Gear.
     struct LegState {
         float compression = 0.0f;  // m

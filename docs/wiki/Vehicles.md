@@ -238,6 +238,15 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
 - **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
   it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
   airstairs roll up to door 1L when it's parked with the brake on.
+- **The crew's pilot** (`aircraft/Pilot.cpp`): flies it for you, hands free. It lines up and takes off, flies
+  a route of waypoints, joins the runway's centreline 20 km out and comes down a 3 degree glide path with the
+  flaps and gear out on schedule, flares, lands, reverses, brakes and stops on the runway. It moves only the
+  controls a person would, so the aircraft flies by the same flight model. The tour (**Y** in the cabin in the
+  air, or the dev menu's "Pilot flies you round Kaskaw") goes over every town and the city in order round the
+  island, round and round. Sit in the captain's seat to take the controls; **Y** (or getting up in the air)
+  hands them back and the pilot carries on from wherever it is. While Teo walks about the cabin it keeps the
+  wings near level and the turns gentle. Take-offs and landings on the tour come with Kaskaw International's
+  runways; scheduled passenger flights will use the same pilot.
 - **Sound**: real jet recordings, outside and in the cabin by phase (taxi, take-off roll, climb, cruise,
   touchdown and reversers); see [[Audio]].
 - **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
@@ -249,11 +258,13 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
   a real 1 g stall speed and drops its nose; every run is the same; parked and unstarted it is quiet,
-  at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off.
+  at take-off thrust it is heard outside and roars in the cabin, and it fades out 4.5 km off; the crew's
+  pilot takes off, flies a route in order, gives the controls to Teo and takes them back, and lands on the
+  centreline in the touchdown zone at under 3 m/s of sink and stops on the runway.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
   (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
-  `--flight-throttle F`, `--flight-flaps N`.
+  `--flight-throttle F`, `--flight-flaps N`, `--aircraft-pilot` (the crew's pilot flies the tour).
 
 ## Boats
 
