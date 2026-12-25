@@ -2957,13 +2957,32 @@ int run(int argc, char** argv, bool timeTravel)
         std::unique_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past kCarMidDistance
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
         std::unique_ptr<redline::Mesh> wheelRear, wheelRearFar, caliperRear; // one-off cars: back wheels of their own
+        std::unique_ptr<redline::Mesh> wheelShadow, wheelRearShadow; // a plain drum the size of the far wheel: its shadow
         // Heavy trucks: their work pieces cut out of the light bodies (CarModelData::lightPieces), posed at any distance.
         struct LightPiece { int part = -1, level = 1; std::unique_ptr<redline::Mesh> mesh; };
         std::vector<LightPiece> lightPieces;
     };
     std::vector<CarMeshes> carMeshes;
     // (A supercar's meshes come and go with its light copy, CarPacks.h: an empty set until it's in.)
-    auto makeCarMeshes = [](const sandbox::CarModelData& m) {
+    // A wheel's shadow is a drum of its size (64 triangles): its spokes, treads and lettering never
+    // show in one, and most of it falls under the body anyway. The far wheel alone is ~1,400.
+    auto wheelShadowOf = [](const redline::MeshData& w) -> std::unique_ptr<redline::Mesh> {
+        if (w.vertices.empty())
+            return nullptr;
+        redline::Bounds b;
+        for (const redline::Vertex& v : w.vertices)
+            b.include(v.position);
+        const glm::vec3 e = b.max - b.min;
+        const float radius = 0.5f * std::max(e.y, e.z);
+        redline::MeshBuilder mb;
+        mb.cylinder(glm::vec3(0.0f, -0.5f * e.x, 0.0f), radius, e.x, glm::vec3(0.05f),
+                    redline::Material(int(w.vertices[0].material + 0.5f)), 16);
+        // The drum stands on y; the wheel's axle runs along x.
+        mb.transformFrom(0, glm::mat3(glm::rotate(glm::mat4(1.0f), -1.5707963f, glm::vec3(0.0f, 0.0f, 1.0f))),
+                         0.5f * (b.min + b.max));
+        return std::make_unique<redline::Mesh>(mb.data());
+    };
+    auto makeCarMeshes = [&wheelShadowOf](const sandbox::CarModelData& m) {
         CarMeshes cm;
         if (m.body.empty())
             return cm;
@@ -2973,10 +2992,12 @@ int run(int argc, char** argv, bool timeTravel)
             cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
         cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
         cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
+        cm.wheelShadow = wheelShadowOf(m.wheelFar);
         cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
         if (!m.wheelRear.empty()) {
             cm.wheelRear = std::make_unique<redline::Mesh>(m.wheelRear);
             cm.wheelRearFar = std::make_unique<redline::Mesh>(m.wheelRearFar);
+            cm.wheelRearShadow = wheelShadowOf(m.wheelRearFar);
             cm.caliperRear = std::make_unique<redline::Mesh>(m.caliperRear);
         }
         if (!m.wheelRim.indices.empty()) {
@@ -9544,7 +9565,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // A one-off's own wheels: the back pair may be bigger, and up close they're the full models.
                 const int axle = i < 2 ? 0 : 1;
                 const redline::Mesh* wheelMesh = (axle && cm.wheelRear ? (wheelNear ? cm.wheelRear : cm.wheelRearFar) : (wheelNear ? cm.wheel : cm.wheelFar)).get();
-                const redline::Mesh* wheelShadow = (axle && cm.wheelRearFar ? cm.wheelRearFar : cm.wheelFar).get();
+                const redline::Mesh* wheelShadow = (axle && cm.wheelRearShadow ? cm.wheelRearShadow : cm.wheelShadow).get();
                 const redline::Mesh* brakeMesh = (axle && cm.caliperRear ? cm.caliperRear : cm.caliper).get();
                 // A shared wheel mesh is scaled to the rear tyre's size; a car's own rear wheel is drawn as built.
                 const glm::mat3 ownSize = (axle && cm.wheelRear) ? glm::mat3(1.0f) : wheelSize;
@@ -9592,9 +9613,9 @@ int run(int argc, char** argv, bool timeTravel)
                     }
                 } else {
                     instances.push_back({wheelMesh, glm::mat3_cast(steering * flip * spinQ) * ownSize, wp, wheelParams});
-                    if (wheelNear) {
-                        // The tread blocks, lug nuts and spokes (~35k triangles) don't show in a shadow: the far
-                        // wheel (same outline) casts it, in every cascade.
+                    if (wheelShadow) {
+                        // The tread blocks, lug nuts and spokes don't show in a shadow: a plain drum
+                        // of the wheel's size casts it, in every cascade, near or far.
                         instances.back().shadowMesh = wheelShadow;
                         instances.back().shadowMeshEverywhere = true;
                     }
