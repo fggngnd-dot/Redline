@@ -99,6 +99,7 @@
 #include "destruction/HeroView.h"
 #include "Rain.h"
 #include "HumanBody.h"
+#include "OwnBody.h"
 #include "Props.h"
 #include "Simulation.h"
 #include "life/Life.h"
@@ -2473,6 +2474,7 @@ int run(int argc, char** argv)
     // Strand hair (HairStrands.h): too many vertices to bend on the CPU, so GPU skinning only.
     redline::SkinnedMeshData playerStrandSkin;
     std::unique_ptr<redline::Mesh> playerStrandMesh, playerStrandNoShadow;
+    std::unique_ptr<redline::Mesh> playerLensMesh; // the clear lenses of his glasses, if he wears any
     {
         sandbox::CharacterLook look = sim.playerLook();
         look.strands = opt.gpuSkinning ? opt.hairStrands : 0;
@@ -2483,6 +2485,8 @@ int run(int argc, char** argv)
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
                                    &playerClothRig, &playerFaceRig, &playerStrandSkin)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            if (const redline::MeshData* lens = sim.playerLook().pack.empty() ? nullptr : sandbox::ownLenses(sim.playerLook().pack))
+                playerLensMesh = std::make_unique<redline::Mesh>(*lens);
             if (!playerStrandSkin.bindPose.indices.empty()) {
                 playerStrandMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(playerStrandSkin));
                 // The strands are camera-facing ribbons: in a shadow map they'd be lines
@@ -7452,6 +7456,8 @@ int run(int argc, char** argv)
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
             if (!build.skinContact)
                 instances.back().params.w = -1.0f; // see MeshInstance::params
+            if (playerLensMesh)
+                instances.push_back(sandbox::lensInstance(*playerLensMesh, boneMatrices[redline::physics::Head], anchor));
             if (playerStrandMesh) {
                 // His strand hair: bent on the GPU by the same head and hair-guide bones.
                 redline::MeshInstance strandsInst{playerStrandMesh.get(), glm::mat3(1.0f), anchor};

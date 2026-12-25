@@ -245,7 +245,7 @@ def dressed(cl, V, T, folder):
     wear = WHO["wear"]; calm = lambda c: (np.mean(c) + 0.78 * (np.array(c) - np.mean(c))) * 0.70; dye = lambda c, pale: (calm(c) / pale) ** (1 / 2.2); out = dict(names=[], textures=[]); c = V[T].mean(1)             # noqa: E731
     hid = cl["hidden"] & (c[:, 1] < 960) & (np.abs(c[:, 0]) < 260); legs, tone = wear["legs"]; J = dict(cl["jeans"].item()); up = np.zeros(len(J["v"]), bool)
     if legs in ("skirt", "shorts"):                                                             # bare below the hem, down to the shoes
-        k = np.load(os.path.join(folder, legs + ".npz"), allow_pickle=True); J = dict(k[legs].item()); J["v"] = eased(J["v"], J["t"], 40) if legs == "skirt" else J["v"]
+        k = np.load(os.path.join(folder, legs + ".npz"), allow_pickle=True); J = dict(k[legs].item())
         J["loose"] = np.asarray(J["loose"]) * 0.0; up = np.zeros(len(J["v"]), bool); hid = (hid & (c[:, 1] < 92)) | k["hidden_v"][T].all(1)
     over = [np.load(os.path.join(folder, g + ".npz"), allow_pickle=True) for g, _ in wear["top"] if g == "cardigan"]; over = (over[0]["shell_v"], over[0]["shell_f"]) if over else None
     if over is not None: J["t"] = J["t"][~covered(J["v"], *over)[J["t"]].all(1)]
@@ -303,11 +303,13 @@ def main():
         if WHO:
             key = name.split("/")[-1].split(".")[1 if "." in name and name.split("/")[-1].split(".")[0] in GARMENTS else 0] if "/" in name else name
             was = (np.asarray(uv), np.asarray(col)) if key == "shoes" else None
-            V, N, uv, W, T, col, loose = (V, N, uv, W, T, np.broadcast_to(np.asarray(col, float), (len(V), 3)), loose) if "/x" in name else thinner(V, N, uv, W, T, col, loose, THIN.get(key.rstrip("0123456789LR") if key[:6] in ("button", "string") else key, 0.70 if "/" in name else 1), name[:6] == "cloth:")
+            V, N, uv, W, T, col, loose = (V, N, uv, W, T, np.broadcast_to(np.asarray(col, float), (len(V), 3)), loose) if "/x" in name else thinner(V, N, uv, W, T, col, loose, 0.80 if name[:11] == "cloth:skirt" else THIN.get(key.rstrip("0123456789LR") if key[:6] in ("button", "string") else key, 0.70 if "/" in name else 1), name[:6] == "cloth:")
             if was is not None and was[1].ndim > 1: col = was[1][cKDTree(was[0]).query(uv)[1]]      # by its place in the texture: upper and sole meet in space but not there, and their colours must not mix
         bi, bw = four(W); n = len(V)
         if FACE_E: V, N = shoulders(V, N, W)
         if SHAPE: V, N = SHAPE.carry(V, N, name[:11] == "cloth:skirt" or name[:10] == "cloth:coat")
+        if WHO and (name[:11] == "cloth:skirt" or name.split(".")[-1] == "coat" and name[:10] == "cloth:coat"):        # its inside, seen when it swings: the same cloth turned round, a little way in and in its own shade
+            low = V[:, 1] < 900; t2 = T[low[T].all(1)]; T = np.vstack([T, t2[:, ::-1] + n]); col = np.vstack([col, np.asarray(col) * 0.72]); V, N = np.vstack([V, V - N * 2.6]), np.vstack([N, -N]); uv, loose, bi, bw = np.vstack([uv, uv]), np.tile(np.broadcast_to(loose, n), 2), np.vstack([bi, bi]), np.vstack([bw, bw]); n *= 2
         rec = np.zeros(n, np.dtype([("p", "<f4", 3), ("n", "<f4", 3), ("uv", "<f4", 2), ("c", "<f4", 3), ("loose", "<f4"), ("b", "u1", 4), ("w", "<f4", 4)]))
         rec["p"], rec["n"], rec["uv"], rec["c"], rec["loose"], rec["b"], rec["w"] = V, N, uv, col, loose, bi, bw
         parts.append((name, nv, n, sum(len(t) for t in ts), len(T))); vs.append(rec); ts.append((T + nv).astype("<u4")); nv += n
@@ -331,7 +333,7 @@ def main():
         import extras
         st, ln = WHO["hair"]["style"], WHO["hair"].get("length", 0); room = dict(crop=min(1.5 + 0.12 * ln, 3), coils=min(1.5 + 0.35 * ln, 6), sweep=4, long=4, locs=7, curls=8).get(st, 3.5)
         got, press = extras.dressed_up(WHO["extras"], V, [(neck(cl[g].item()["v"].astype(float)), cl[g].item()["t"], cl[g].item()["w"]) for g in cl["names"] if str(g)[:5] not in ("shoes", "laces")], room, BONES); dye = lambda c: np.asarray(c, float) ** (1 / 2.2)      # noqa: E731
-        for n_, mat, v, n, uv, w, t, col in got: add("cloth:x%s/x%s" % (mat, n_), v, n, uv, w, t, dye(col))
+        for n_, mat, v, n, uv, w, t, col in got: add("lens/x" + n_[4:] if n_[:4] == "LENS" else "cloth:x%s/x%s" % (mat, n_), v, n, uv, w, t, dye(col))
     # ---- hair: every strand rides on the skin under its root
     hairs, _g = groom.grow(H["rest"], H["head_v"], H["head_f"]); sets = []
     tree = cKDTree(V); rng = np.random.default_rng(4)

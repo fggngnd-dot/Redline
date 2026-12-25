@@ -208,6 +208,27 @@ constexpr float kStrandHalfWidth = 0.11f; // mm: what |uv.x| = 1 draws (D3D12Sha
 
 } // namespace
 
+namespace {
+std::map<std::string, redline::MeshData>& lensStore()
+{
+    static std::map<std::string, redline::MeshData> store;
+    return store;
+}
+} // namespace
+
+const redline::MeshData* ownLenses(const std::string& pack)
+{
+    const auto it = lensStore().find(pack);
+    return it == lensStore().end() || it->second.indices.empty() ? nullptr : &it->second;
+}
+
+redline::MeshInstance lensInstance(const redline::Mesh& lens, const glm::mat4& head, const glm::vec3& anchor)
+{
+    redline::MeshInstance inst{&lens, glm::mat3(head), anchor + glm::vec3(head[3])};
+    inst.params = {0.0f, 0.0f, 0.0f, 32.0f}; // see-through glass
+    return inst;
+}
+
 bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const CharacterPack& pack, redline::SkinnedMeshData& out,
                  std::string* error, redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig,
                  redline::SkinnedMeshData* strands)
@@ -245,7 +266,25 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
             faceRig->units.push_back({e.name, {}, {}});
     }
     std::vector<std::pair<uint32_t, uint32_t>> jacket, zips, inner, trousers, shoes; // vertex ranges, to keep the jacket outside
+    redline::MeshData lenses;
     for (const Part& part : file->parts) {
+        if (part.name.rfind("lens/", 0) == 0) { // glasses' clear lenses: drawn by themselves, after everything solid
+            const uint32_t base = uint32_t(lenses.vertices.size());
+            for (uint32_t i = 0; i < part.vertices; ++i) {
+                const FileVertex& s = file->vertices[part.firstVertex + i];
+                redline::Vertex v;
+                v.position = {s.p[0], s.p[1], s.p[2]};
+                v.normal = {s.n[0], s.n[1], s.n[2]};
+                v.uv = {s.uv[0], s.uv[1]};
+                v.color = glm::vec3(0.02f);
+                v.material = float(redline::Material::Glass);
+                v.layer = -1.0f;
+                lenses.vertices.push_back(v);
+            }
+            for (uint32_t t = 0; t < part.triangles * 3; ++t)
+                lenses.indices.push_back(file->indices[size_t(part.firstTriangle) * 3 + t] - part.firstVertex + base);
+            continue;
+        }
         redline::Material material = redline::Material::Skin;
         const bool cloth = part.name.rfind("cloth:", 0) == 0;
         const std::string layerName = part.name.substr(0, part.name.find('/')); // "cloth:shoes/shoes.L" wears the shoes' texture
@@ -325,6 +364,12 @@ bool loadOwnBody(const HumanoidRig& rig, const CharacterLook& look, const Charac
         for (uint32_t t = 0; t < part.triangles * 3; ++t)
             out.bindPose.indices.push_back(file->indices[size_t(part.firstTriangle) * 3 + t] - part.firstVertex + base);
     }
+    for (redline::Vertex& v : lenses.vertices) { // into the head bone's space
+        v.position = glm::vec3(out.inverseBind[Head] * glm::vec4(v.position, 1.0f));
+        v.normal = glm::normalize(glm::mat3(out.inverseBind[Head]) * v.normal);
+        lenses.bounds.include(v.position);
+    }
+    lensStore()[pack.name] = std::move(lenses);
     if (faceRig)
         for (size_t u = 0; u < file->expressions.size(); ++u)
             for (const auto& [i, by] : file->expressions[u].skin)

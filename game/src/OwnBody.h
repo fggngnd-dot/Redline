@@ -8,6 +8,8 @@
 
 #include "HumanBody.h"
 
+#include <redline/Renderer.h>
+
 namespace sandbox {
 
 struct CharacterPack;
@@ -15,5 +17,11 @@ struct CharacterPack;
 bool loadOwnBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, const CharacterPack& pack,
                  redline::SkinnedMeshData& out, std::string* error, redline::SkinnedMeshData* lightHair, HairRig* hairRig,
                  ClothRig* clothRig, FaceRig* faceRig, redline::SkinnedMeshData* strands);
+
+// The clear lenses of a character's glasses, in his head bone's own space, or null if he wears none (known once his body
+// has been loaded). See-through, so they can't be part of his body's mesh.
+const redline::MeshData* ownLenses(const std::string& pack);
+// Draws them: `head` places the head bone relative to `anchor`.
+redline::MeshInstance lensInstance(const redline::Mesh& lens, const glm::mat4& head, const glm::vec3& anchor);
 
 } // namespace sandbox

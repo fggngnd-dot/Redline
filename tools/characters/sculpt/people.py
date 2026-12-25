@@ -150,6 +150,7 @@ class Shape:
         S = B.SHOULDER; along = (ax - S[0]) * B.U[0] + (y - S[1]) * B.U[1]; across = (ax - S[0]) * B.N[0] + (y - S[1]) * B.N[1]; ahead = z - S[2]
         at = lambda ys, v, q: Even(ys, v)(np.clip(q, ys[0], ys[-1]))                                                         # noqa: E731
         onarm = smooth(along, -15, 105) * smooth(ax, S[0] - 45, S[0] + 25) * smooth(y, 560, 760)
+        if span: onarm = onarm * smooth(y, 760, 900)                                                                      # the sides of a wide hem are not sleeves
         # the trunk, about a line down its middle
         zc = -8.0; k = np.where(z > zc, at(self.y, self.front, y), at(self.y, self.back, y)); t = smooth(y, 740, 880) * (1 - smooth(y, 1440, 1525))
         dome = np.exp(-(ax / 150) ** 2)                                                                                       # a belly is round: it stands out in the middle

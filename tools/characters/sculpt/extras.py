@@ -143,7 +143,9 @@ def glasses(kind, colour, V, bones, out):
     loop = np.column_stack([x_, y_, z0 + wrap(x_) + tilt(y_)]); W1 = lambda k: rigid(k, "Head", bones); mats = "gloss"; n = 0                                                                     # noqa: E731
     for s in (1, -1):
         q = loop * [s, 1, 1]; v, f = tube(q, th, k=8, tall=1.25 if th > 1.5 else 1, closed=True); piece("rim" + "LR"[s < 0], mats, v, f, v[:, :2], colour, W1(len(v)), out)
-        if kind in ("sun", "aviator"):
+        if kind not in ("sun", "aviator"):                                            # clear: the game draws "lens/" parts as glass (OwnBody.cpp)
+            c = q.mean(0) + [0, 0, 0.6]; rings = np.stack([c + (q - c) * t + [0, 0, 1.6 * (1 - t * t)] for t in (0.0, 0.3, 0.6, 0.8, 1.0)], 1); rings = np.vstack([rings, rings[:1]]); v = rings.reshape(-1, 3); f = sheet(rings); f = f if normals(v, f)[:, 2].mean() > 0 else f[:, ::-1]; piece("LENS" + "LR"[s < 0], mats, v, f, v[:, :2], (1, 1, 1), W1(len(v)), out)
+        else:
             c = q.mean(0) + [0, 0, 1.5]; rings = np.stack([c + (q - c) * t + [0, 0, 1.2 * (1 - t * t)] for t in (0.0, 0.35, 0.7, 1.0)], 1); rings = np.vstack([rings, rings[:1]]); v = rings.reshape(-1, 3); f = sheet(rings); f = f if normals(v, f)[:, 2].mean() > 0 else f[:, ::-1]; shade = np.interp(v[:, 1], [cy - 24, cy + 24], [1.5, 0.8])[:, None] * np.array([0.0035, 0.0030, 0.0030])
             piece("lens" + "LR"[s < 0], mats, v, f, v[:, :2], shade, W1(len(v)), out); piece("back" + "LR"[s < 0], mats, v - [0, 0, 0.8], f[:, ::-1], v[:, :2], shade, W1(len(v)), out)
         # the arm: from the frame's corner back along the temple, over the ear and down behind it

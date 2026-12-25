@@ -2,6 +2,7 @@
 #include "Random.h"
 #include "Weather.h"
 #include "HumanBody.h"
+#include "OwnBody.h"
 #include "HumanDetail.h"
 
 #include <redline/Log.h>
@@ -34,6 +35,8 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
             m_looks.clear();
             return false;
         }
+        if (const redline::MeshData* lens = l.look.pack.empty() ? nullptr : ownLenses(l.look.pack))
+            look.lensGpu = std::make_unique<redline::Mesh>(*lens);
         if (bakeClothBones(look.cloth, look.full, look.clothBones))
             ++clothed;
         // The sculpted street people keep more of their shape further out (their cloth has folds worth keeping).
@@ -201,6 +204,11 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             const BoneTransform& c = p.drawBones()[size_t(b)];
             return BoneTransform{glm::mix(a.position, c.position, blend), glm::slerp(a.rotation, c.rotation, blend)};
         };
+        if (const Look& worn = m_looks[size_t(p.look) % m_looks.size()]; worn.lensGpu && it.dist < lensDistance) {
+            const glm::vec3 anchor = at(Pelvis).position;
+            const BoneTransform head = at(Head);
+            out.push_back(lensInstance(*worn.lensGpu, glm::translate(glm::mat4(1.0f), head.position - anchor) * glm::mat4_cast(head.rotation), anchor));
+        }
         if (!wounded && bonePalette && gpuSkinning) {
             // GPU skinning: the look's shared mesh, bent by this person's bones.
             Look& shared = m_looks[size_t(p.look) % m_looks.size()];
