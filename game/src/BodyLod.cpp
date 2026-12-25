@@ -30,7 +30,7 @@ bool faceHair(const redline::Vertex& v)
 } // namespace
 
 BodyLod makeBodyLod(redline::SkinnedMeshData& body, ClothRig* cloth, FaceRig* face, float heightMetres, float keepTriangles,
-                    float errorMetres)
+                    float errorMetres, const char* who)
 {
     BodyLod lod;
     std::vector<redline::Vertex>& verts = body.bindPose.vertices;
@@ -230,9 +230,9 @@ BodyLod makeBodyLod(redline::SkinnedMeshData& body, ClothRig* cloth, FaceRig* fa
 
     char msg[320];
     std::snprintf(msg, sizeof msg,
-                  "Player body, light copy: %zu of %zu triangles (%zu kept whole: eyes, hair cards; %zu brow and stubble "
+                  "%s, light copy: %zu of %zu triangles (%zu kept whole: eyes, hair cards; %zu brow and stubble "
                   "hairs left out), %zu of %zu vertices, surface within %.1f mm",
-                  lod.skin.bindPose.indices.size() / 3, idx.size() / 3, whole.size() / 3, faceHairs, lod.vertices, n,
+                  who, lod.skin.bindPose.indices.size() / 3, idx.size() / 3, whole.size() / 3, faceHairs, lod.vertices, n,
                   double(error / std::max(unitsPerMetre, 1e-6f) * 1000.0f));
     redline::log::info(msg);
     return lod;

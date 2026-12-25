@@ -10428,6 +10428,7 @@ int run(int argc, char** argv, bool timeTravel)
         sim.pedestrians().setViewPoint(viewPos);
         {
             redline::profile::Scope crowdScope("draw list: people");
+            crowd.pixelsPerMetreAt1m = view.projection[1][1] * float(std::max(size.y, 1)) * 0.5f;
             crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         }
         if (sim.pedestriansEnabled)

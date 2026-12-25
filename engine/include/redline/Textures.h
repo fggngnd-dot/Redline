@@ -73,7 +73,7 @@ struct TextureSetData {
 
 class TextureLibrary {
 public:
-    static constexpr int kMaxLayers = 256; // GL guarantees 256 array layers (GL_MAX_ARRAY_TEXTURE_LAYERS); D3D12 allows 2048
+    static constexpr int kMaxLayers = 512; // GL 4 drivers allow 2048 array layers (256 guaranteed), D3D12 2048; layer ids travel as half floats (exact to 2048). The terrain packs two ids under 256 into one number: its sets come first.
 
     // Adds a texture set (or finds it by name). Returns its layer, or -1
     // when the library is full.

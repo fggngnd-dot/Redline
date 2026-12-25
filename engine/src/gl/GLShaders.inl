@@ -1131,7 +1131,7 @@ uniform sampler2DArray uAlbedoMaps;
 uniform sampler2DArray uNormalMaps;
 uniform sampler2DArray uArmMaps;
 uniform int uTexturesLoaded;
-uniform vec4 uLayers[256];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
+uniform vec4 uLayers[512];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
 uniform int uIndoorCount;
 uniform vec4 uIndoorMin[16];
 uniform vec4 uIndoorMax[16];
@@ -1925,7 +1925,7 @@ void main()
     // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
     // (flushed folds, pale stretched skin, effort and anger), how thin it is
     // (light through ears and nostrils) and its cavities (no shine in pores).
-    bool skinDetail = textured && vMaterial == MAT_SKIN && vSkinDetail.x > -5.0 && vLayer + 1 < 256;
+    bool skinDetail = textured && vMaterial == MAT_SKIN && vSkinDetail.x > -5.0 && vLayer + 1 < 512;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     if (textured) {
         vec4 lp = uLayers[vLayer];
@@ -3576,7 +3576,7 @@ constexpr const char* kDepthFragment = R"GLSL(
 in vec2 vUV;
 flat in int vCutout;
 uniform sampler2DArray uArmMaps;
-uniform vec4 uLayers[256];
+uniform vec4 uLayers[512];
 uniform int uTexturesLoaded;
 void main()
 {

@@ -61,21 +61,19 @@
   His jeans carry worn creases (`creases` in `tools/characters/sculpt/wardrobe.py`): hip whiskers, honeycombs behind
   the knee and folds stacked over the shoe, raised in the cloth and faded along their ridges.
   His jacket hangs in drawn folds too (`slack`, same file); its knitted band runs smooth round him, and the moving folds leave knitted cuffs and bands alone.
-- **Mara** (`--player-pack mara`) is the second character from the same scripts, run with `REDLINE_PERSON=mara` (`tools/characters/sculpt/build.sh mara WORKDIR` runs them all)
-  (`person.py`). Her sizes come from a survey of 85 women her height and age. She stands 1.70 m with narrower
-  shoulders than the reference rig: the `build` line in her `.char` file (height, weight, shoulder width) sizes the player's rig. A `walk lady` line in
-  her `.char` gives her the steps and hips of the captured "graceful lady" walk (`walk_lady`), with the arms of the everyday walk
-  swung evenly and about two thirds of its legs and stride, which keep her planted feet from being dragged sideways. At a jog, someone shorter than the 1.78 m
-  reference rig takes quicker steps to suit their legs, so the feet do not slip forward.
-  A `contact_shadow off` line leaves screen-space contact shadows off her skin within a few metres of the camera, where they drew
-  ragged patches under her hair and jaw (Direct3D 12; delete the line to have them back).
-  A `lids 0.16` line is how far her upper lids rest down (0 open as sculpted, 1 shut); blinks and looking down go on from there.
-  A `content 0.16` line lifts the corners of her mouth a little at rest. Standing, her weight sits further over one hip than Teo's.
-  A `loose_hands 0.30` line curls her empty fingers further than the plain relaxed hand (more as she jogs; at ease the thumb and the fingertips stay nearly
-  straight, so her nails show), `skin_lines 0` draws no fold lines round her mouth, nose and neck as she talks and smiles (1 for everyone else), and `clear_hem on` keeps her jacket outside the shirt and jeans under it, and the backs of her trouser legs
-  outside her heels, as she moves (`findHem`, `findLegHems`, `keepHem` in `ClothSim.cpp`).
-  `MARA_FACE=A` to `F` picks a step in her look when she is rebuilt (`person.py`); F is the one in the game.
-  She wears a ribbed top, high-waisted jeans and an open black bomber jacket, all cut to her and draped by `clothes.py`.
+- **The street people**: 40 passers-by sculpted one by one with the same scripts as Teo (`tools/characters/sculpt/`,
+  `people.py` lists them, `build.sh` rebuilds one), each with their own face, build, hair and sewn clothes, sharing body,
+  limb, hand and garment maps from `kit-men/` and `kit-women/`. Their packs (about 1 GB) live in the private
+  Redline-Characters and are fetched when the game is configured (`cmake/CharacterPacks.cmake`); without them the older
+  crowd is drawn. `assets/characters/crowd.txt` says which everyday look each one replaces (with their sex, age and how
+  they dress), and each gets a skeleton of their own size from the `build` line of their `.char` (height, weight,
+  shoulder width). Other `.char` lines: `walk lady` (the captured "graceful lady" walk), `lids` (how far the upper lids
+  rest down), `content` (mouth corners lifted at rest), `loose_hands` (empty fingers curl a little more), `skin_lines 0`
+  (no fold lines round the mouth as they talk), `clear_hem on` (jacket kept outside the shirt and jeans, trouser backs
+  outside the heels: `findHem`, `findLegHems`, `keepHem` in `ClothSim.cpp`), and clear glasses lenses drawn as glass
+  (`OwnBody.h`). Up close (within 16 m, the nearest 8) they are drawn as a middle copy made of their own vertices
+  (`makeBodyLod`, surface within 3 mm, hair and eyes whole), and as the full sculpt only once the head is over 400 pixels
+  a metre on screen; further out, a light copy. `REDLINE_STREET_ONLY=1` fills the street with nobody else, for testing.
 - **Shy Town's people** are built from MakeHuman targets (CC0) with many body shapes, faces, skin tones
   and outfits; crowds get cheaper LODs far away.
 - **The past dresses for the past**: in the time travel game, people in the years before 1966 wear real

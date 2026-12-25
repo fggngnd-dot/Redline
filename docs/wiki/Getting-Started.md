@@ -13,7 +13,7 @@ an RTX 5060 is [docs/WINDOWS.md](../WINDOWS.md); this page is the short version.
 | **Visual Studio Community 2022 or newer** | Free. Tick the **Desktop development with C++** workload; it includes CMake and Ninja |
 | **Git for Windows** | <https://git-scm.com/download/win> |
 | **A recent graphics driver** | Direct3D 12 needs one. Target card: NVIDIA RTX 5060 (8 GB) |
-| **GitHub's command line tool, signed in** (for vvslov's vehicles) | `winget install --id GitHub.cli`, then `gh auth login` once with an account that has access to Redline-Vehicles, then configure again. Without it the game still builds and runs, with the repository's own cars |
+| **GitHub's command line tool, signed in** (for vvslov's vehicles and the street people) | `winget install --id GitHub.cli`, then `gh auth login` once with an account that has access to Redline-Vehicles and Redline-Characters, then configure again. Without it the game still builds and runs, with the repository's own cars and the older crowd |
 | **An internet connection for the first build** | It downloads libraries, about 175 MB of CC0 textures and models, sounds, the DXC shader compiler and NVIDIA Streamline (for DLSS) |
 
 ## Build and play
@@ -75,6 +75,8 @@ Set these in `CMakePresets.json` or with `-D` when configuring:
 | `REDLINE_DXC` | `ON` | Download DXC and compile D3D12 shaders as Shader Model 6 |
 | `REDLINE_DOWNLOAD_VEHICLES` | `ON` | Download vvslov's vehicles listed in `assets/vehicles.txt` from the private Redline-Vehicles (needs `gh auth login`) |
 | `REDLINE_VEHICLE_PACKS_DIR` | empty | Use a local folder of vehicle packs (`<slug>/`) instead of downloading them |
+| `REDLINE_DOWNLOAD_CHARACTERS` | `ON` | Download the 40 street people (about 1 GB, first time only) from the private Redline-Characters, at the commit `REDLINE_CHARACTERS_REF` names (needs `gh auth login`) |
+| `REDLINE_CHARACTER_PACKS_DIR` | empty | Use a local folder of character packs (a Redline-Characters clone's `packs/`) instead of downloading them |
 | `REDLINE_DLSS` | `ON` | Download NVIDIA Streamline and offer DLSS on RTX cards (never committed: NVIDIA's licence) |
 
 Presets: `x64-release` (play), `x64-debug` (step through code), `unix-release` (Linux and macOS). `x64-release` builds RelWithDebInfo with full inlining (`/Ob2`) on MSVC.

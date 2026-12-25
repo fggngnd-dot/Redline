@@ -91,7 +91,7 @@ cbuffer FrameConstants : register(b0)
     float4 gScreenFx;        // ScreenEffects: x fringe, y flash, z backdrop
     float4 gCloudStorms[4];  // thunderheads: tower centre x/z, radius, base (m) + strength (clouds C3)
     float4 gCloudAloft;      // xy the wind aloft's direction (anvils stream out along it)
-    TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
+    TextureLayerParams gLayers[512]; // TextureLibrary::kMaxLayers
 };
 
 cbuffer DrawConstants : register(b1)
@@ -2097,7 +2097,7 @@ LitOut LitPS(LitVSOut i)
     // "Practical and Realistic Facial Wrinkles Animation"), blood under the skin
     // (flushed folds, pale stretched skin, effort and anger), how thin it is
     // (light through ears and nostrils) and its cavities (no shine in pores).
-    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 256;
+    bool skinDetail = textured && i.mat == MAT_SKIN && i.skinDetail.x > -5.0 && i.layer + 1 < 512;
     float skinThin = 0.0, skinCavity = 1.0, skinFold = 1.0;
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];

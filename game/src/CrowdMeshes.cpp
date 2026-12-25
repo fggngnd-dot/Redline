@@ -4,6 +4,7 @@
 #include "HumanBody.h"
 #include "OwnBody.h"
 #include "HumanDetail.h"
+#include "BodyLod.h"
 
 #include <redline/Log.h>
 #include <redline/anim/Skeleton.h>
@@ -44,6 +45,13 @@ bool CrowdMeshes::load(const PedestrianSystem& people, DressTier tier)
             ++clothed;
         // The sculpted street people keep more of their shape further out (their cloth has folds worth keeping).
         const bool sculpted = isStreetPack(l.look.pack);
+        if (sculpted) { // (reorders the full body and its cloth rig: its middle copy is its first vertices)
+            BodyLod mid = makeBodyLod(look.full, &look.cloth, nullptr, rig.height(), 0.25f, 0.003f, ("Street person " + l.look.pack).c_str());
+            if (mid.valid()) {
+                look.midIndices = std::move(mid.skin.bindPose.indices);
+                look.midVertices = mid.vertices;
+            }
+        }
         look.light = simplifyBody(look.full, rig.height(), sculpted ? 0.032f : 0.045f);
         if (sculpted)
             redline::log::info("Street person " + l.look.pack + ": " + std::to_string(look.full.bindPose.indices.size() / 3) + " triangles up close, " +
@@ -195,6 +203,9 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         const bool detailed = it.dist < nearDistance && detailedUsed < nearBodies;
         detailedUsed += detailed ? 1 : 0;
         const Look& look = m_looks[size_t(p.look) % m_looks.size()];
+        // Short of really close, the middle copy (the sculpted people): their cloth and folds, at a quarter of the triangles.
+        const bool close = !detailed || look.midIndices.empty() ||
+                           pixelsPerMetreAt1m / std::max(glm::length(p.drawBones()[size_t(Head)].position - viewPos), 0.05f) >= kLightPixelsPerMetre * 0.85f;
         const redline::SkinnedMeshData& baseSkin = detailed ? look.full : look.light;
         const bool wounded = gore && p.wounds.hurt();
         const redline::SkinnedMeshData& skin = wounded ? gore->skinFor(p, baseSkin, detailed, look.clothBones.valid() ? &look.clothBones : nullptr) : baseSkin;
@@ -215,7 +226,19 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         if (!wounded && bonePalette && gpuSkinning) {
             // GPU skinning: the look's shared mesh, bent by this person's bones.
             Look& shared = m_looks[size_t(p.look) % m_looks.size()];
-            std::unique_ptr<redline::Mesh>& gpuMesh = detailed ? shared.fullGpu : shared.lightGpu;
+            std::unique_ptr<redline::Mesh>& gpuMesh = !detailed ? shared.lightGpu : close ? shared.fullGpu : shared.midGpu;
+            if (!gpuMesh && &gpuMesh == &shared.midGpu) {
+                redline::SkinnedMeshData mid = skin; // the full body's first vertices, the middle copy's triangles
+                const size_t n = shared.midVertices;
+                mid.bindPose.vertices.resize(n);
+                if (mid.bindPose.skin.size() > n)
+                    mid.bindPose.skin.resize(n);
+                if (mid.weights.size() > n)
+                    mid.weights.resize(n);
+                mid.bindPose.indices = shared.midIndices;
+                mid.bindPose.clusters = {};
+                gpuMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(mid));
+            }
             if (!gpuMesh)
                 gpuMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(skin));
             const glm::vec3 anchor = at(Pelvis).position;
