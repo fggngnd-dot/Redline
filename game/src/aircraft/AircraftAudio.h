@@ -7,6 +7,9 @@
 //   * inside the cabin (the walkable cabin or a seat): a 767's cabin taxiing, at take-off thrust and in
 //     the climb, a 747-400's cabin in cruise; mixed by phase and thrust, with the outside heard faintly
 //     through the hull. A touchdown (an A321's, tyres and reversers) when the wheels come down
+//   * helicopters: a real recorded helicopter's rotor and turbines, by rotor speed and collective
+//   * propeller airships: a light aircraft's flat-six idling and run up outside (crossfaded by the engines'
+//     power, from the gondola's propellers), its cabin in flight at low and cruise power inside the gondola
 
 #include <redline/SoundBank.h>
 
@@ -70,6 +73,7 @@ private:
     redline::audio::AudioDevice& m_device;
     std::map<uint32_t, Slot> m_slots;
     std::shared_ptr<redline::audio::LoopVoice> m_taxi, m_thrust, m_climb, m_cruise;
+    std::shared_ptr<redline::audio::LoopVoice> m_gondolaLow, m_gondolaCruise; // a propeller airship's cabin
     redline::audio::ClipPtr m_touchdown;
     std::map<uint32_t, float> m_airborne; // each aircraft's seconds off the ground last frame (-1 on it)
     CabinMix m_mix;

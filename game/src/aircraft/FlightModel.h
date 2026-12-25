@@ -87,6 +87,29 @@ struct FlightSpec {
         float finYaw = 0.9f, stabPitch = 0.5f; // m^3: the fin's and the tailplane's turn into the airflow
         float spinUp = 22.0f, spinDown = 40.0f; // s from stopped to flying speed and back
     } rotor;
+    // An airship's envelope (Airship.h): when `present`, it floats on its gas and flies by its hull and fins.
+    struct Envelope {
+        bool present = false;
+        float volume = 5740.0f;      // m^3 of gas
+        float heaviness = 120.0f;    // kg it's flown heavy by (weight over the gas's lift), crew and fuel aboard
+        float pressureHeight = 2300.0f; // m: above it the gas valves vent and the lift falls with the air
+        glm::vec3 buoyancy{0.0f};    // the centre of the gas's lift (aircraft frame)
+        glm::vec3 hullCentre{0.0f};  // where the hull's own lift acts (aft of the buoyancy)
+        glm::vec3 fins{0.0f};        // the fins' centre of pressure
+        glm::vec3 nose{0.0f};        // the nose cone (the mooring mast's cup)
+        float finArea = 30.0f;       // m^2 for each pair (horizontal, vertical)
+        float finLift = 3.2f;        // per rad (with the hull's carry-over), on the fin area
+        float controlLift = 0.9f;    // per rad of elevator or rudder, on the fin area
+        float hullLift = 0.25f;      // per rad, on volume^(2/3)
+        float axialCD = 0.042f;      // on volume^(2/3), with the gondola, fins and lines
+        float crossCD = 0.4f, crossArea = 600.0f; // the hull broadside
+        float addedMass = 0.81f;     // k2 - k1 (Lamb's added mass factors for its fineness)
+        float munkShare = 0.22f;     // of the potential-flow Munk moment that the real (viscous) hull keeps
+        float rollDamping = 1.2e5f, pitchDamping = 2.0e5f, yawDamping = 2.0e5f; // N m per rad/s beyond the fins
+        glm::vec3 props[2]{};        // the propellers' hubs (aircraft frame)
+        float thrustFade = 0.3f;     // the propellers' thrust lost from standing to 25 m/s
+        float mastStiffness = 3.0e4f, mastDamping = 3.0e4f; // the mooring mast's hold on the nose (N/m, N s/m)
+    } envelope;
 };
 
 // The Solstice's numbers (Boeing 747-400 class).

@@ -58,7 +58,8 @@ constexpr int kMaxSlots = 4;
 // Levels against the other effects (each loop was levelled alike, see the builder script): the take-off
 // roar is the loudest thing in the game near a runway, the cabin far quieter than outside.
 constexpr float kIdleLevel = 0.55f, kRoarLevel = 1.25f;
-constexpr float kRotorLevel = 1.0f; // a helicopter close by (the recording is already loud)
+constexpr float kRotorLevel = 1.0f;
+constexpr float kPropLevel = 0.9f, kGondolaLevel = 0.55f; // a blimp's engines outside, its gondola inside // a helicopter close by (the recording is already loud)
 constexpr float kCabinTaxi = 0.42f, kCabinThrust = 0.95f, kCabinClimb = 0.7f, kCabinCruise = 0.45f;
 
 } // namespace
@@ -114,6 +115,8 @@ AircraftAudio::AircraftAudio(redline::audio::AudioDevice& device) : m_device(dev
     m_thrust = makeLoop(device, "aircraft/cabin_thrust", 0.0f);
     m_climb = makeLoop(device, "aircraft/cabin_climb", 0.0f);
     m_cruise = makeLoop(device, "aircraft/cabin_cruise", 0.0f);
+    m_gondolaLow = makeLoop(device, "aircraft/gondola_low", 0.0f);
+    m_gondolaCruise = makeLoop(device, "aircraft/gondola_cruise", 0.0f);
     m_touchdown = SoundBank::shared().get("aircraft/touchdown");
 }
 
@@ -121,7 +124,7 @@ AircraftAudio::~AircraftAudio()
 {
     for (auto& [id, s] : m_slots)
         dropSlot(s);
-    for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise})
+    for (auto* v : {&m_taxi, &m_thrust, &m_climb, &m_cruise, &m_gondolaLow, &m_gondolaCruise})
         if (*v)
             m_device.remove(v->get());
 }
@@ -206,6 +209,28 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
                 std::min(distanceCutoff(d), in ? 1400.0f : 20000.0f));
             continue;
         }
+        if (spec && spec->envelope.present) {
+            // A blimp: its two piston engines and propellers on the gondola, idling or pulling.
+            if (!s.idle) {
+                s.idle = makeLoop(m_device, "aircraft/prop_idle", float(a.id % 7u) * 2.3f);
+                s.roar = makeLoop(m_device, "aircraft/prop_power", float(a.id % 5u) * 1.7f);
+            }
+            const glm::vec3 props = a.toWorld(0.5f * (spec->envelope.props[0] + spec->envelope.props[1]));
+            const glm::vec3 to = props - listener;
+            const float d = glm::length(to);
+            const float pan = d > 0.5f ? std::clamp(glm::dot(to / d, right), -1.0f, 1.0f) * 0.85f : 0.0f;
+            const float closing = h.d > 1.0f ? glm::dot(a.velocity, (listener - a.position) / h.d) : 0.0f;
+            const float n1 = meanN1(a);
+            const float power = std::max(smooth(0.15f, 0.8f, n1), smooth(0.3f, 0.9f, a.state.reverse) * n1);
+            const bool in = &a == inside;
+            const float hull = in ? 0.25f : 1.0f;
+            const float dist = distanceGain(d, 35.0f) * hull;
+            const float cut = std::min(distanceCutoff(d), in ? 900.0f : 20000.0f);
+            set(s.idle, paused ? 0.0f : kPropLevel * (1.0f - 0.7f * power) * dist, (0.85f + 0.35f * n1) * doppler(closing),
+                in ? 0.0f : pan, cut);
+            set(s.roar, paused ? 0.0f : kPropLevel * power * dist, (0.85f + 0.2f * n1) * doppler(closing), in ? 0.0f : pan, cut);
+            continue;
+        }
         if (!s.idle && !s.roar) {
             // Start each aircraft somewhere else in the loops so two don't beat together.
             const float offset = float(a.id % 7u) * 3.1f;
@@ -268,7 +293,19 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
     // The cabin, for the one the player is inside.
     m_mix = {};
     m_cabinGain = 0.0f;
-    const bool jetCabin = inside && !(fleet.design(*inside).flight && fleet.design(*inside).flight->rotor.present);
+    const FlightSpec* insideSpec = inside ? fleet.design(*inside).flight : nullptr;
+    const bool jetCabin = inside && !(insideSpec && (insideSpec->rotor.present || insideSpec->envelope.present));
+    // A blimp's gondola: the light aircraft's cabin, at low or cruise power.
+    if (inside && insideSpec && insideSpec->envelope.present && enginesRunning(*inside) && !inside->wrecked && !paused) {
+        const float n1 = meanN1(*inside);
+        const float cruise = smooth(0.25f, 0.75f, n1);
+        set(m_gondolaLow, kGondolaLevel * (1.0f - cruise) * (0.6f + 0.4f * n1), 0.9f + 0.2f * n1);
+        set(m_gondolaCruise, kGondolaLevel * cruise, 0.92f + 0.1f * n1);
+        m_cabinGain = 1.0f;
+    } else {
+        set(m_gondolaLow, 0.0f);
+        set(m_gondolaCruise, 0.0f);
+    }
     if (inside && jetCabin && enginesRunning(*inside) && !inside->wrecked) {
         const Aircraft& a = *inside;
         const float n1 = meanN1(a);

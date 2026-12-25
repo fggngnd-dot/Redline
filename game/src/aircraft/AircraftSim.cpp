@@ -26,6 +26,8 @@ std::string seatWords(const std::string& seat)
         return "take the pilot's seat";
     if (seat == "seat_copilot" || seat == "seat_first_officer")
         return "take the right-hand seat";
+    if (seat == "seat_passenger")
+        return "take the passenger seat";
     if (seat.rfind("seat_cabin", 0) == 0)
         return "take a seat in the cabin";
     if (seat == "seat_lounge")
@@ -128,14 +130,11 @@ void Simulation::standUpInAircraft()
         // A cabin too low to stand in: from the controls back to a cabin seat in the air, or out of the door
         // and down its steps on the ground.
         if (!a->state.onGround || a->speed() > 0.5f) {
-            std::string to;
-            if (info)
-                for (const auto& [name, p] : info->points)
-                    if (name.rfind("seat_", 0) == 0 && name != d.captainSeat && name != d.firstOfficerSeat && to.empty())
-                        to = name;
-            if (pilot && !to.empty())
+            // (A blimp's gondola has only the seat beside the pilot's: that one.)
+            const std::string to = m_aircraft->passengerSeat(*a);
+            if (m_seatName == d.captainSeat && to != d.captainSeat)
                 seatPlayerInAircraft(*a, to);
-            else if (!pilot)
+            else if (m_seatName != d.captainSeat)
                 seatPlayerInAircraft(*a, d.captainSeat); // from the cabin up front: take the controls
             return;
         }

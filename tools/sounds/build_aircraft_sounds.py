@@ -18,6 +18,16 @@ https://cdn.freesound.org/previews/..., see each page):
   touchdown     845955 "Landing - Cabin Ambience" by ElevatorFan2020 (CC0)                     https://freesound.org/s/845955/
                 an A321's touchdown and reverse thrust, heard in the cabin (153-170 s)
 
+The propeller airships' (and later the light aircraft's) piston engines:
+
+  prop_idle     437757 "G03-09-Light Plane Cessna Idles.wav" by craigsmith (CC0)              https://freesound.org/s/437757/
+                a Cessna L-19's flat-six idling, close by
+  prop_power    437756 "G03-08-Light Plane Cessna Lands.wav" by craigsmith (CC0)              https://freesound.org/s/437756/
+                the same aircraft's engine run up (38-68 s)
+  gondola_cruise 444940 "PLANE_CESSNA152_FLIGHT.wav" by keng-wai-chane-chick-te (CC0)       https://freesound.org/s/444940/
+                a Cessna 152's cabin in flight at cruise power (20-110 s)
+  gondola_low   same recording, the power back (123-177 s)
+
 Put the previews in one folder named <id>.mp3, then (needs numpy and ffmpeg):
 
     python3 tools/sounds/build_aircraft_sounds.py PREVIEWS_DIR assets/sounds/aircraft
@@ -39,7 +49,13 @@ CUTS = {
     'cabin_climb': ('loop', 268933, 204.0, 250.0),
     'cabin_cruise': ('loop', 188810, 0.5, 67.5),
     'touchdown': ('shot', 845955, 153.0, 170.0),
+    'prop_idle': ('loop', 437757, 4.0, 34.0),
+    'prop_power': ('loop', 437756, 40.0, 66.0),
+    'gondola_cruise': ('loop', 444940, 20.0, 110.0),
+    'gondola_low': ('loop', 444940, 123.0, 177.0),
 }
+# Only these (when named after the folders): python3 build_aircraft_sounds.py SRC OUT prop_idle prop_power ...
+ONLY = set(sys.argv[3:])
 
 
 def load(sid):
@@ -77,6 +93,8 @@ def fade(x, head, tail):
 src, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 for name, (kind, sid, a, b) in CUTS.items():
+    if ONLY and name not in ONLY:
+        continue
     x = load(sid)[int(a * R):int(b * R)]
     x = x - x.mean()
     if kind == 'loop':

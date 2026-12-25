@@ -120,6 +120,9 @@ struct Aircraft {
     bool partyOn = true;
     // Crashed: torn apart, burning (no more flying).
     bool wrecked = false;
+    // An airship parked at its mooring mast: the nose held in the mast's cup (world), free to swing round it.
+    bool moored = false;
+    glm::vec3 mast{0.0f};
     float wreckedAt = -1.0f;
     float sinceGround = 0.0f;   // seconds airborne
     float touchdownSink = 0.0f; // the last touchdown's sink rate (m/s)

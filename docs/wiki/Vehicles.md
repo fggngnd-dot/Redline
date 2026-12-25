@@ -275,6 +275,20 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
   then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
   recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
+  down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
+  heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)
+  and less above it; the hull drags along and across itself, gives a little lift with its angle to the air and
+  carries the Munk moment that turns a long body broadside; the four fins steady it and their elevators and
+  rudders steer it; the gas lifts at the envelope's centre, well above the gondola, so it hangs level like a
+  pendulum. Two piston engines push it on reversible propellers to ~80 km/h (48 km/h cruise). Keys at the
+  controls: **W** / **S** the elevator wheel, **A** / **D** and **Q** / **E** the rudders, **Shift** / **Ctrl**
+  the throttles, **R** held with the throttles closed: reverse pitch (in the air too). Parked with nobody
+  flying it, it's moored by the nose to a mast and swings round it with the wind; anyone taking the controls
+  casts it off. **F** at its gondola door climbs aboard, as the Zephyrine. The crew's pilot gives blimp rides:
+  it casts off, climbs away nose-up, flies the tour low and slow (300 m over the towns), comes back on a long
+  shallow approach, reverses its propellers onto its wheel and goes back on a mast. Sound: a light aircraft's
+  real recorded flat-six outside, idling and run up, and its cabin in flight inside the gondola (CC0).
 - `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
   20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
   holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
@@ -287,7 +301,11 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   Teo climbs aboard, goes back to the cabin in flight, comes forward again and climbs out. The Lacewing:
   parks level on three wheels with its rotor still and quiet, spins up in under 30 s, stays down with the
   collective down and lifts off with it up, hovers on the spot, flies forward at 50+ m/s with its nose down,
-  rolls and turns on the pedals, and the crew's pilot flies its route and sets it down on the spot.
+  rolls and turns on the pedals, and the crew's pilot flies its route and sets it down on the spot. The Cumulus:
+  moors level on its wheel with its nose in the mast's cup and swings into a breeze, is quiet moored, sinks
+  slowly when stopped (flown heavy), reaches ~80 km/h, climbs nose-up on the elevators, turns slowly on the
+  rudders, stops and backs up on reversed propellers, and the pilot's blimp ride casts off, flies its route,
+  lands by its spot gently and moors again; in the game Teo climbs aboard by its door.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
   `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`

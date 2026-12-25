@@ -109,12 +109,25 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
     }
     if (starts("spoiler_")) // (one panel a wing)
         return std::max(s.spoilers, left ? s.spoilerRollL : s.spoilerRollR) * lim;
+    // (A pack that mirrors a pair's hinge axes, as the Cumulus's left/right elevators and upper/lower rudders, gets
+    // the angle mirrored too, so the pair moves together.)
+    if (starts("elevator_wheel")) // the blimp's elevator hand wheel: turned a good way for full elevator
+        return clampDeg(-s.elevator / 0.52f * 240.0f);
     if (starts("elevator"))
-        return clampDeg(-(s.elevator + s.pitchTrim) / kDeg); // (+ = trailing edge up)
+        return clampDeg(-(s.elevator + s.pitchTrim) / kDeg) * (p.axis.x < 0.0f ? -1.0f : 1.0f); // (+ = trailing edge up)
     if (n == "tailplane")
         return 0.0f;
+    if (starts("rudder_pedal_"))
+        return clampDeg((left ? 1.0f : -1.0f) * s.rudder / 0.52f * 14.0f);
     if (starts("rudder"))
-        return clampDeg(-s.rudder / 0.35f * 30.0f);
+        return clampDeg(-s.rudder / 0.35f * 30.0f) * (p.axis.y < 0.0f ? -1.0f : 1.0f);
+    if (n == "gondola_door")
+        return a.door * lim;
+    if (starts("throttle_")) { // the blimp's two throttles and propeller levers
+        return clampDeg(p.lo + (p.hi - p.lo) * s.throttleLever);
+    }
+    if (starts("propeller_lever_"))
+        return clampDeg(s.reverse > 0.5f ? p.lo : p.hi);
     if (n == "nose_gear_steering" || n == "nose_fork")
         return clampDeg(-s.nosewheel / kDeg);
     if (ends("_gear_L") || ends("_gear_R") || n == "nose_gear")

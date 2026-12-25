@@ -1,4 +1,5 @@
 #include "aircraft/Aircraft.h"
+#include "aircraft/Airship.h"
 #include "aircraft/Rotorcraft.h"
 
 #include <redline/Log.h>
@@ -128,6 +129,38 @@ std::vector<AircraftDesign> makeCatalogue()
             {H::Kind::Capsule, {0.0f, 0.35f, -1.6f}, {0.0f, 0.45f, -6.7f}, 0.5f, 0.15f, 0.0f},   // the tail boom
             {H::Kind::Box, {0.0f, 0.75f, -6.55f}, {0.07f, 0.65f, 0.45f}, 0.0f, 0.0f, 0.0f},     // the fin
             {H::Kind::Box, {0.0f, 1.15f, -0.4f}, {0.55f, 0.5f, 1.0f}, 0.0f, 0.0f, 0.0f},        // engines and mast
+        };
+        c.push_back(std::move(d));
+    }
+    {
+        AircraftDesign d;
+        d.slug = "kestren-cumulus";
+        d.name = "Kestren Aerospace Cumulus";
+        d.maker = "Kestren Aerospace";
+        d.model = "Cumulus";
+        d.kind = AircraftKind::Airship;
+        d.year = 2011;
+        d.flight = &cumulusFlight();
+        // One castering wheel under the gondola; it carries only what the ship is heavy by.
+        d.legs = {{"wheel_leg", "landing_wheel", {0.0f, 0.3f, -1.88f}, 0.3f, 0.1f, 0.03f, false, true}};
+        // In by the gondola's door on the left, up its folding step.
+        d.door = "gondola_door";
+        d.airstairs = false;
+        d.doorSill = {0.7f, 1.5f, -0.6f};
+        d.doorOutside = {1.9f, 0.0f, -0.9f};
+        d.doorWidth = 0.8f;
+        d.captainSeat = "seat_pilot";
+        d.firstOfficerSeat = "seat_passenger";
+        d.insideLo = {-1.0f, 1.3f, -3.2f};
+        d.insideHi = {1.0f, 3.4f, 3.2f};
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, 11.15f, 12.0f}, {0.0f, 11.15f, -2.0f}, 5.2f, 6.95f, 0.0f},   // the nose
+            {H::Kind::Capsule, {0.0f, 11.15f, -2.0f}, {0.0f, 11.15f, -20.0f}, 6.95f, 6.8f, 0.0f},  // the middle
+            {H::Kind::Capsule, {0.0f, 11.15f, -20.0f}, {0.0f, 11.15f, -37.0f}, 6.8f, 2.2f, 0.0f},  // the tail
+            {H::Kind::Box, {0.0f, 11.15f, -34.5f}, {7.5f, 0.15f, 3.6f}, 0.0f, 0.0f, 0.0f},        // the level fins
+            {H::Kind::Box, {0.0f, 11.15f, -34.5f}, {0.15f, 6.8f, 3.6f}, 0.0f, 0.0f, 0.0f},        // the upright fins
+            {H::Kind::Box, {0.0f, 2.45f, -0.6f}, {1.05f, 1.1f, 3.4f}, 0.0f, 0.0f, 0.0f},          // the gondola
         };
         c.push_back(std::move(d));
     }
@@ -289,6 +322,8 @@ std::string AircraftSystem::passengerSeat(const Aircraft& a) const
     for (const auto& [name, p] : i->points)
         if (name.rfind("seat_", 0) == 0 && name != design(a).captainSeat && name != design(a).firstOfficerSeat)
             return name;
+    if (i->point(design(a).firstOfficerSeat)) // (a gondola with one seat beside the pilot's)
+        return design(a).firstOfficerSeat;
     return design(a).captainSeat;
 }
 
@@ -474,6 +509,10 @@ Aircraft* AircraftSystem::spawnParked(int model, const glm::vec3& ground, float 
     a->doorWanted = true;
     a->door = 1.0f;
     a->stairsAt = d.airstairs ? 1.0f : 0.0f;
+    if (d.flight && d.flight->envelope.present) {
+        a->moored = true;
+        a->mast = a->toWorld(d.flight->envelope.nose);
+    }
     for (auto& l : a->legs) {
         l.compression = kStaticSquash;
         l.touching = true;
@@ -506,6 +545,14 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
         a->state.n1.fill(1.0f);
         a->state.rotorSpeed = 1.0f;
         a->state.collective = hoverCollective(f, position.y);
+        return a;
+    }
+    if (f.envelope.present) {
+        // An airship: engines at cruise power, level (it floats; the hull's lift isn't needed to hold it).
+        a->state.throttleLever = 0.8f;
+        a->state.n1.fill(0.8f);
+        a->state.gear = 1.0f;
+        a->state.gearLeverDown = true;
         return a;
     }
     const float qS = 0.5f * airDensity(position.y) * speed * speed * f.wingArea;
@@ -660,6 +707,8 @@ void AircraftSystem::beforePhysics(float dt, float time)
             else if (a.state.onGround)
                 a.state.throttleLever = 0.0f; // shut down once it's parked
             stepRotorControls(f, a.input, a.state, dt);
+        } else if (f.envelope.present) {
+            stepAirshipControls(f, a.input, a.state, dt);
         } else {
             stepControls(f, a.input, a.state, dt);
         }
@@ -667,7 +716,7 @@ void AircraftSystem::beforePhysics(float dt, float time)
         a.input.flaps = 0;
         // The airstairs go when it moves and come back when it's parked with its brakes on.
         const bool crewed = a.piloted || a.pilot.flying();
-        const bool parked = a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !crewed;
+        const bool parked = (a.state.onGround && a.speed() < 0.3f && a.state.parkingBrake && !crewed) || (a.moored && !crewed);
         a.doorWanted = parked || (a.state.onGround && a.speed() < 0.3f && a.doorWanted && !crewed);
         if (a.wrecked) {
             a.state.throttleLever = 0.0f;
@@ -680,9 +729,28 @@ void AircraftSystem::beforePhysics(float dt, float time)
         }
         const AeroForces af = f.rotor.present
                                   ? rotorForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt)
+                              : f.envelope.present
+                                  ? airshipForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt)
                                   : aeroForces(f, a.state, a.rotation, a.velocity, a.angularVelocity, wind, a.position.y, dt);
         bi.AddForce(a.body, jv(af.force));
         bi.AddTorque(a.body, jv(af.torque));
+        if (f.envelope.present) {
+            // The mooring mast: parked with nobody flying it, the nose goes into the mast's cup where it stands and
+            // the ship swings round it with the wind; the crew casts off as soon as anyone takes the controls.
+            if (crewed) {
+                a.moored = false;
+            } else if (!a.moored && a.state.onGround && a.speed() < 1.0f) {
+                a.moored = true;
+                a.mast = a.toWorld(f.envelope.nose);
+            }
+            if (a.moored) {
+                const glm::vec3 nosePt = a.toWorld(f.envelope.nose);
+                const glm::vec3 com = toGlm(bi.GetCenterOfMassPosition(a.body));
+                const glm::vec3 vn = a.velocity + glm::cross(a.angularVelocity, nosePt - com);
+                const glm::vec3 hold = f.envelope.mastStiffness * (a.mast - nosePt) - f.envelope.mastDamping * vn;
+                bi.AddForce(a.body, jv(hold), JPH::RVec3(jv(nosePt)));
+            }
+        }
         stepGear(a, d, dt);
         a.partyTime += dt;
         a.mirrorBall = std::fmod(a.mirrorBall + dt * 0.9f, 6.2831853f);

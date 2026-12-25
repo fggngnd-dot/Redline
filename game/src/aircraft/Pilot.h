@@ -121,6 +121,11 @@ private:
     // spot and settle onto it (Rotorcraft.h's controls: cyclic, collective, pedals).
     void stepRotor(const Aircraft& a, const FlightSpec& spec, const std::function<float(float, float)>& ground, float groundY,
                    float agl, float dt, FlightInput& in);
+    // An airship: cast off from the mast, up on the engines and the elevators, the route low and slow, a long
+    // slow approach to the spot, onto its wheel, propellers reversed to stop, and back onto the mast.
+    void stepAirship(const Aircraft& a, const FlightSpec& spec, const std::function<float(float, float)>& ground,
+                     float groundY, float agl, float dt, FlightInput& in);
+    float m_pitchIntegral = 0.0f;
     glm::vec2 m_accelIntegral{0.0f};
     float m_collectiveIntegral = 0.0f;
     void joinRoute(const Aircraft& a);
