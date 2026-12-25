@@ -20,7 +20,7 @@ from bake import Chart, cells, mix, noise, occlusion, unit
 from field import Sculpt, normals, sewn
 from groom import smooth
 from head import EYE, LOWER, UPPER
-from person import FACE_C, FACE_D, FACE_E, FACE_F, WOMAN
+from person import FACE_C, FACE_D, FACE_E, FACE_F, FACE_G, WOMAN
 
 EYES = B.EYES
 CHARTS = ["face", "scalp", "body", "limbs", "hands"]
@@ -139,7 +139,7 @@ def paint(P, R, N, pit, chart):
     c = mix(c, (0.20, 0.085, 0.045), T(1.0, 0.55) * (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
     a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), T(0.85, 0.0) * mole)
     lipc = mix(np.tile(np.float32(T([0.262, 0.112, 0.084], [0.375, 0.128, 0.110])), (n, 1)), T((0.312, 0.140, 0.104), (0.425, 0.165, 0.140)), smooth(mid, 0.3, 0.7))
-    if FACE_F: lipc = lipc * np.float32([0.86, 0.74, 0.76]); c = mix(c, (0.255, 0.112, 0.084), 0.75 * ring)
+    if FACE_F: lipc = lipc * np.float32([0.99, 0.93, 0.96] if FACE_G else [0.86, 0.74, 0.76]); c = mix(c, (0.330, 0.150, 0.120) if FACE_G else (0.255, 0.112, 0.084), (0.45 if FACE_G else 0.75) * ring)
     c = c + (lipc - c) * lips[:, None]
     c = mix(c, T((0.330, 0.120, 0.098), (0.42, 0.185, 0.155)), 0.85 * m["pink"]); paint.pink = m["pink"]
     c = mix(c, T((0.46, 0.27, 0.17), (0.46, 0.285, 0.195)), 0.16 * smooth(fine, 0.3, 0.7))
@@ -149,7 +149,7 @@ def paint(P, R, N, pit, chart):
     w = Q + 0.012 * (np.column_stack([noise(Q, 30.0, 2, 20 + k) for k in range(3)]) - 0.5)
     p1, _ = cells(w, 105.0, 30); p2, _ = cells(w, 230.0, 40); _, net = cells(w, 150.0, 50); _, wide = cells(w, 62.0, 60)
     # pores: wide on the nose and the cheeks beside it, hardly there round the eyes
-    hx, hy = np.abs(H[:, 0]), H[:, 1]; broad = np.clip(np.exp(-(hx / 15) ** 2 - ((hy + 28) / 19) ** 2) + 0.85 * np.exp(-((hx - 29) / 14) ** 2 - ((hy + 32) / 15) ** 2), 0, 1) * (H[:, 2] > 50) * head
+    hx, hy = np.abs(H[:, 0]), H[:, 1]; broad = np.clip(np.exp(-(hx / 15) ** 2 - ((hy + 28) / 19) ** 2) + (0.25 if FACE_G else 0.85) * np.exp(-((hx - 29) / 14) ** 2 - ((hy + 32) / 15) ** 2), 0, 1) * (H[:, 2] > 50) * head
     thin = np.clip(1.25 * np.exp(-((hx - 31) / 21) ** 2 - ((hy + 2) / 13) ** 2), 0, 1) * (H[:, 2] > 45) * head; p0, _ = cells(w, 68.0, 31); p3, _ = cells(w, 175.0, 32)
     pore = smooth(p1, 0.10, 0.42); pore = pore + (smooth(p0, 0.08, 0.40) - pore) * smooth(broad, 0.25, 0.75); pore = pore + (0.6 + 0.4 * smooth(p3, 0.1, 0.45) - pore) * smooth(thin, 0.2, 0.7); tiny = smooth(p2, 0.0, 0.5); net = smooth(net, 0.0, 0.12); wide = smooth(wide, 0.0, 0.10)
     onface = head * (1 - scalp)
@@ -161,13 +161,13 @@ def paint(P, R, N, pit, chart):
     c = c * (1 - T(1.0, 0.55) * (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
     c = c * (1 + keep * T(1.0, 0.5) * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * T(1.0, 0.4) * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, T((0.330, 0.205, 0.120), (0.405, 0.248, 0.160)), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
-    deep = 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
+    deep = (0.35 + 0.40 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)) if FACE_G else 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
     # the face's sheet holds far finer marks than the neck's: they die away before the two meet, or a ragged step runs under the jaw
     close = smooth(H[:, 1] + 0.45 * np.clip(H[:, 2] - 50, 0, None), -113, -84); far = 1 - head * (1 - close) * 0.92
     hgt = onface * (pore * (0.32 + 0.34 * broad) * deep + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
     hgt *= (1 - lips) * (1 - nail) * far * T(1.0, 0.62)                                              # finer skin
     hgt += lips * T(2.4, 0.90) * noise(Q * [T(110, 150) / 14, T(1.0, 1.6), 12 / 14], 14.0, 3, 70)                   # the creases across the lips: his deep, hers fine
-    hgt += T(1.6, 1.6 * (1 - 0.65 * onface * close)) * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
+    hgt += T(1.6, 1.6 * (1 - (0.80 if FACE_G else 0.65) * onface * close)) * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
     hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + T(4.5, 1.2) * veins                                      # the knuckles' folds, the veins over the back of the hand
     c = mix(c, c * [0.62, 0.50, 0.48], 0.75 * folds); c = mix(c, c * [0.80, 0.95, 1.12], T(0.55, 0.25) * veins)
     # the forehead's own lines: shallow, broken, never quite level
@@ -179,7 +179,7 @@ def paint(P, R, N, pit, chart):
     # the shadow of each shaved hair under the skin: what stubble looks like once the hairs are finer than a pixel
     dot, _ = cells(Q, 88.0, 113); c = mix(c, (0.075, 0.052, 0.045), 0.55 * beard * (1 - smooth(dot, 0.10, 0.34)))
     hgt = hgt * (0.115 + 0.235 * onface * (0.45 + 0.55 * far)) + 0.30 * nail - 0.22 * cuticle
-    rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - (-0.06 if FACE_F else 0.10) * lips + 0.16 * ring + 0.05 * (1 - head)
+    rough = 0.55 + 0.22 * smooth(mid, 0.2, 0.8) + 0.34 * (noise(Q, 34.0, 3, 103) - 0.5) - (0.02 if FACE_G else -0.06 if FACE_F else 0.10) * lips + 0.16 * ring + 0.05 * (1 - head)
     oil = np.clip(np.exp(-(H[:, 0] / 16) ** 2) * (H[:, 1] > -48) * (H[:, 2] > 70) + 0.6 * np.exp(-((H[:, 1] - 45) / 22) ** 2) * (H[:, 2] > 60), 0, 1) * head
     rough -= 0.10 * oil; rough += 0.05 * (1 - pore) * onface; rough = rough * (1 - nail) + 0.30 * nail
     rough -= 0.22 * m["pink"]

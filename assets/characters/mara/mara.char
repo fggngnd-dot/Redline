@@ -5,6 +5,7 @@ body mara.body
 haircolour 0.150 0.108 0.081
 build 1.70 59 0.890
 walk lady
+skin_lines 0.0
 contact_shadow off
 lids 0.16
 content 0.16

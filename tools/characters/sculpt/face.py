@@ -11,7 +11,7 @@ import numpy as np
 import head
 from field import normals, spline
 from groom import between, smooth
-from person import FACE_B, FACE_C, WOMAN
+from person import FACE_B, FACE_C, FACE_G, WOMAN
 
 HINGE = np.array([0.0, -20.0, 4.0])                                     # the jaw's axis, just before the ear holes
 
@@ -94,7 +94,7 @@ def mouth(name, P):
         d = P[:, 1] - lip_line(x); by = 0.95 * np.clip((26.6 - x) / 1.4, 0, 1) * smooth(4.2 - np.abs(d), 0, 3.0) * smooth(P[:, 2], 70, 76) * (x < 26)
         # at rest they also settle back against the teeth, a touch thinner, with the corners drawn out: lips that only meet stand out in a pout
         rest = lips * np.exp(-(d / 11) ** 2) * smooth(25 - x, 0, 13) * out
-        settle = (rest * np.where(d < 0, 2.9, 2.3))[:, None] * [0, 0, -1.0] + (rest * np.clip(d, -7, 7) * 0.22)[:, None] * [0, -1.0, 0]
+        settle = (rest * (np.where(d < 0, 2.2, 1.5) if FACE_G else np.where(d < 0, 2.9, 2.3)))[:, None] * [0, 0, -1.0] + (rest * np.clip(d, -7, 7) * (0.07 if FACE_G else 0.22))[:, None] * [0, -1.0, 0]
         if FACE_B: settle += both(P, lambda q: pull(q, (27, -64, 88), (16, 11, 22), (1.6, 0.3, -0.3) if FACE_C else (1.6, 0.9, -1.0)))       # what follows was fitted to Teo's cheeks: on hers it raised a pad past the corners
         else: settle += both(P, lambda q: pull(q, (27, -64, 88), (14, 9, 20), (2.0, 0.7, -2.3)) + pull(q, (35.5, -62, 80), (6.5, 10, 14), (0, 0, 2.0)))
         # one even slope from the corner to the cheek (fitted, under 2 mm): the hollow there caught a hard shadow in side light
@@ -111,6 +111,9 @@ def mouth(name, P):
         if WOMAN: D[:, 1] += lips * J * np.interp(x, [0, 5, 10, 16, 20, 25], [0.9, 0, -1.4, -2.0, -1.6, 0])                # and hangs like a U: it fell in a straight line from the corner to a point in the middle
         return D
     if name == "mouth-part-later": return (lips * corner * J)[:, None] * [0, -3.4, 0.5] + (lips * corner * (1 - J))[:, None] * [0, 1.4, 0.3]
+    if FACE_G and name == "mouth-corner-puller":                                              # her smile: the pull spreads into the cheek, which lifts as one round shape, with no groove beside the mouth
+        return both(P, lambda q: pull(q, (27, -64, 88), (19, 18, 25), (5.4, 9.2, -3.6)) + pull(q, (38, -32, 78), (20, 17, 26), (1.4, 6.4, 3.8)) + pull(q, (33, -14, 82), (17, 9, 16), (0, 1.8, 0.8)))
+    if FACE_G and name == "mouth-retraction": return both(P, lambda q: pull(q, (28, -65, 88), (24, 19, 27), (5.0, -0.4, -2.9))) + (lips * corner * J)[:, None] * [0, -1.0, 0]
     if name == "mouth-corner-puller":
         return both(P, lambda q: pull(q, (27, -64, 88), (15, 14, 20), (6.6, 8.6, -5.4)) + pull(q, (38, -32, 78), (16, 13, 22), (1.8, 7.4, 4.2)) + pull(q, (33, -14, 82), (15, 6, 14), (0, 2.8, 1.0)) + pull(q, (30, -46, 88), (5, 13, 14), (0.6, 0.4, -1.9)))
     if name == "mouth-elevation": return (lips * (1 - J) * smooth(24 - x, 0, 12))[:, None] * [0, 3.2, 0.4] + both(P, lambda q: pull(q, (17, -44, 95), (9, 9, 12), (0.4, 2.0, 0)))
