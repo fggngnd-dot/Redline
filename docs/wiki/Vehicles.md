@@ -116,7 +116,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
 - **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
   from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
-  handling from its real counterpart. The grey **Kazehara Ronin GTR-6** is the true-to-life Ronin (the first-24
+  handling from its real counterpart. They come from vvslov's corrected models (12-25: the rear seat panel
+  leans with the seats, the door windows hang under the doors, inward trim turned round). The grey **Kazehara Ronin GTR-6** is the true-to-life Ronin (the first-24
   one is the Kensei). The Marshal is a police car: it shares today's patrols with the Brawler Pursuit and the
   Trailmaster Pursuit, one car in three. The Valdoro Falcata and Branchia count as supercars. Their files
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
