@@ -3,6 +3,7 @@
 #include "buildings/TowerDraw.h"
 
 #include "Foliage.h"
+#include "Random.h"
 #include "motion/Activities.h"
 #include "GroundMeshes.h"
 #include "Signs.h"
@@ -707,7 +708,7 @@ Finish floorFinish(int which)
     const Surfaces& sf = surfaces();
     switch (which) {
     case 0: return {sf.marble, glm::vec3(0.62f, 0.6f, 0.58f)};    // grey stone
-    case 1: return {sf.wood, glm::vec3(0.75f, 0.62f, 0.5f)};      // oak boards
+    case 1: return {sf.wood, glm::vec3(0.5f, 0.56f, 0.7f)};       // oak boards (the wood sheet is orange: tinted cool to read as oak)
     case 2: return {sf.linoleum, glm::vec3(0.36f, 0.38f, 0.42f)}; // carpet tile grey-blue
     default: return {surfaces().concrete, glm::vec3(0.6f, 0.61f, 0.64f)}; // the Skydeck: worn grey concrete-look floor
     }
@@ -831,6 +832,9 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
     const std::vector<Rect> slabHoles = holesAt(banks, p.floor, false);
     const std::vector<Rect> ceilHoles = holesAt(banks, p.floor, true);
     const glm::vec3 wallCol = p.floor == 103 ? glm::vec3(0.2f) : glm::vec3(0.86f, 0.84f, 0.8f);
+    // The sky lobbies (33, 66) are the street lobby's upstairs copies: the same polished marble
+    // squares underfoot and travertine on their blind walls, not an office plate's mosaic and paint.
+    const bool stoneLobby = p.floor == 1 || p.floor == 33 || p.floor == 66;
     for (const glm::ivec2& t : p.tubes) {
         const glm::vec2 lo = tubeMin(t.x, t.y);
         const Rect r{lo.x, lo.y, lo.x + kTube, lo.y + kTube};
@@ -857,7 +861,7 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
                             verts[k].color = fin.color * mottle(lp.x, lp.z);
                         }
                     }
-        } else if (p.floor == 1) {
+        } else if (stoneLobby) {
             // The lobby floor: polished marble in 4 ft squares on the tube's own grid, each slab
             // cut from its own part of the block and a shade off its neighbours, fine dark joints
             // between (the setting bed showing). Polished, so the room shows in it.
@@ -893,7 +897,7 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y - 0.3f, glm::vec3(0.5f), Material::Interior, true);
         cells.clear();
         subtractRects(r, ceilHoles, cells);
-        c.mb.texture = p.floor == 103 || p.floor <= 1 ? -1 : sf.ceiling; // the lobby's is smooth plaster
+        c.mb.texture = -1; // smooth plaster everywhere (the tile sheet read as brown leather overhead)
         for (const Rect& cell : cells)
             floorQuad(c, cell.x0, cell.z0, cell.x1, cell.z1, y + p.ceil, p.floor == 103 ? glm::vec3(0.16f) : glm::vec3(0.9f),
                       Material::Interior, true);
@@ -910,9 +914,20 @@ void floorAt(const Ctx& c, const std::vector<BankSpec>& banks, const FloorPlan& 
             sideLine(t.x, t.y, side, a, b);
             const glm::vec2 in = -glm::vec2(kOut[side].x, kOut[side].z) * 0.2f;
             const glm::vec2 mn = glm::min(a, b + in), mx = glm::max(a, b + in);
-            c.mb.texture = sf.plaster;
-            boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, wallCol, Material::Interior);
-            c.mb.texture = -1;
+            if (stoneLobby && p.floor != 1) {
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, glm::vec3(0.35f, 0.33f, 0.3f), Material::Interior);
+                const glm::vec3 inN = -kOut[side];
+                // Its face toward the room, in book-matched travertine slabs over a dark steel base.
+                const glm::vec2 fa = a + glm::vec2(inN.x, inN.z) * 0.201f, fb = b + glm::vec2(inN.x, inN.z) * 0.201f;
+                const bool flip = glm::dot(glm::vec3(fb.x - fa.x, 0.0f, fb.y - fa.y), glm::cross(inN, glm::vec3(0, 1, 0))) < 0.0f;
+                stonePanels(c, flip ? fb : fa, flip ? fa : fb, y + 0.1f, y + p.ceil, inN, glm::vec3(0.86f, 0.84f, 0.8f), sf.travertine, 1.22f, 2.4f,
+                            uint32_t(p.floor * 31 + side * 7 + t.x * 3 + t.y));
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + 0.1f, mx.y}, glm::vec3(0.05f, 0.05f, 0.055f), Material::Interior);
+            } else {
+                c.mb.texture = sf.plaster;
+                boxL(c, {mn.x, y, mn.y}, {mx.x, y + p.ceil, mx.y}, wallCol, Material::Interior);
+                c.mb.texture = -1;
+            }
         }
         // Columns on the tube lines (the bundled tube's own frame shows inside).
         for (int side : {2, 3}) {
@@ -1251,10 +1266,35 @@ void skydeckDressing(const Ctx& c)
         for (float zz : {bz0, bz1})
             c.mb.cylinder(c.P((bx0 + bx1) * 0.5f, y, zz), (bx1 - bx0) * 0.5f, 1.05f, glm::vec3(0.82f, 0.83f, 0.85f), Material::Interior, 18, false, true);
         boxL(c, {bx0 - 0.05f, y + 1.05f, bz0 - 0.3f}, {bx1 + 0.05f, y + 1.09f, bz1 + 0.3f}, glm::vec3(0.6f, 0.62f, 0.65f), Material::Interior);
-        boxL(c, {4.1f, y + 1.1f, 3.9f}, {4.45f, y + 1.13f, 6.5f}, glm::vec3(0.85f), Material::Emissive);
-        for (float zz = 4.0f; zz < 6.4f; zz += 0.22f) // bottles on the shelf
-            boxL(c, {4.2f, y + 1.13f, zz}, {4.3f, y + 1.45f, zz + 0.08f}, glm::vec3(0.2f, 0.35f, 0.3f) + glm::vec3(0.15f * std::sin(zz * 7.0f)),
-                 Material::Interior);
+        // The back bar against the exhibit wall: a dark cabinet to counter height, a mirror
+        // back, two lit glass shelves on steel brackets and the bottles on them (bodies,
+        // shoulders and necks, in green, amber and clear glass, a few lower in their bottles).
+        {
+            const float wx = 4.05f, cz0 = 3.8f, cz1 = 6.6f;
+            boxL(c, {wx, y, cz0}, {wx + 0.5f, y + 0.95f, cz1}, glm::vec3(0.07f, 0.06f, 0.055f), Material::Interior);           // the cabinet
+            boxL(c, {wx + 0.49f, y + 0.08f, cz0 + 0.05f}, {wx + 0.505f, y + 0.9f, cz1 - 0.05f}, glm::vec3(0.12f, 0.1f, 0.09f), Material::Interior);
+            boxL(c, {wx, y + 0.95f, cz0 - 0.02f}, {wx + 0.55f, y + 0.99f, cz1 + 0.02f}, glm::vec3(0.6f, 0.62f, 0.65f), Material::Interior); // steel top
+            boxL(c, {wx, y + 0.99f, cz0}, {wx + 0.012f, y + 2.3f, cz1}, glm::vec3(0.2f, 0.22f, 0.25f), Material::Interior);      // the mirror back
+            Random brng(0xBA4BA4ull);
+            for (float sy : {1.35f, 1.8f}) {
+                boxL(c, {wx + 0.012f, y + sy - 0.02f, cz0 + 0.05f}, {wx + 0.3f, y + sy, cz1 - 0.05f}, glm::vec3(0.9f, 0.92f, 0.9f) * 0.7f,
+                     Material::Emissive); // lit from its back edge, a frosted glass shelf
+                for (float zz : {cz0 + 0.3f, (cz0 + cz1) * 0.5f, cz1 - 0.3f})
+                    boxL(c, {wx + 0.012f, y + sy - 0.08f, zz - 0.01f}, {wx + 0.28f, y + sy - 0.02f, zz + 0.01f}, glm::vec3(0.5f), Material::Interior);
+                for (float zz = cz0 + 0.18f; zz < cz1 - 0.15f; zz += brng.range(0.1f, 0.15f)) {
+                    const float xx = wx + 0.1f + brng.range(0.0f, 0.1f), r = brng.range(0.035f, 0.045f), hb = brng.range(0.2f, 0.26f);
+                    const int kind = int(brng.range(0.0f, 3.0f));
+                    const glm::vec3 glass = kind == 0 ? glm::vec3(0.12f, 0.32f, 0.16f) : kind == 1 ? glm::vec3(0.45f, 0.26f, 0.08f) : glm::vec3(0.75f, 0.78f, 0.8f);
+                    const float b0 = y + sy;
+                    c.mb.loft({{c.P(xx, b0, zz), r, r, glass},
+                               {c.P(xx, b0 + hb, zz), r, r, glass},
+                               {c.P(xx, b0 + hb + 0.04f, zz), r * 0.4f, r * 0.4f, glass},
+                               {c.P(xx, b0 + hb + 0.11f, zz), r * 0.3f, r * 0.3f, glass},
+                               {c.P(xx, b0 + hb + 0.115f, zz), 0.0f, 0.0f, glass * 0.6f}},
+                              {1, 0, 0}, {0, 0, 1}, 10, Material::Interior);
+                }
+            }
+        }
         // Cocktail tables in floor-length cloths, pinched at the waist (the dressed event tables).
         const glm::vec3 cloth{0.78f, 0.8f, 0.9f};
         for (glm::vec2 t : {glm::vec2(9.0f, -2.5f), glm::vec2(9.6f, 1.6f), glm::vec2(6.4f, -6.2f), glm::vec2(9.2f, -8.6f), glm::vec2(8.4f, 8.6f)}) {
@@ -1318,7 +1358,7 @@ void skydeckDressing(const Ctx& c)
     // metal discs each hung at its own tilt, catching the lamps as you walk past. Gold below a
     // skyline running along it, silver sky above (our own pattern).
     {
-        const float wx = 3.6f, step = 0.06f, half = 0.026f;
+        const float wx = 3.6f, step = 0.075f, half = 0.042f; // discs overlapping as scales: no dark gaps between them
         auto hash = [](float a, float b) {
             const float n = std::sin(a * 127.1f + b * 311.7f) * 43758.5453f;
             return n - std::floor(n);
@@ -1329,16 +1369,16 @@ void skydeckDressing(const Ctx& c)
             const float r = n - std::floor(n);
             return 1.0f + 1.4f * r * r + (std::abs(z + 0.8f) < 0.25f ? 0.9f : 0.0f); // and one tall one with its masts
         };
-        boxL(c, {wx - 0.02f, y + 0.1f, -4.45f}, {wx, y + 3.35f, 4.45f}, glm::vec3(0.03f), Material::Interior);
+        boxL(c, {wx - 0.02f, y + 0.1f, -4.45f}, {wx, y + 3.35f, 4.45f}, glm::vec3(0.3f, 0.26f, 0.2f), Material::Interior); // the mesh they hang on
         for (float z = -4.4f; z < 4.4f; z += step)
             for (float h = 0.16f; h < 3.3f; h += step) {
                 const float zz = z + (int(h / step) % 2 ? step * 0.5f : 0.0f); // rows offset, as scales
                 const float r0 = hash(zz, h), r1 = hash(h, zz);
-                const glm::vec3 n = glm::normalize(glm::vec3(-1.0f, (r0 - 0.5f) * 0.9f, (r1 - 0.5f) * 0.9f));
+                const glm::vec3 n = glm::normalize(glm::vec3(-1.0f, (r0 - 0.5f) * 0.5f, (r1 - 0.5f) * 0.5f));
                 const glm::vec3 u = glm::normalize(glm::cross(n, glm::vec3(0, 1, 0))), v = glm::cross(u, n);
                 const glm::vec3 o{wx - 0.03f, y + h, zz};
                 const bool gold = h < skyline(zz);
-                const float shine = 0.55f + 0.6f * r0 * r1;
+                const float shine = 0.75f + 0.35f * r0 * r1; // (a wide spread read as gold-and-black noise from a few metres)
                 const glm::vec3 col = (gold ? glm::vec3(0.72f, 0.55f, 0.26f) : glm::vec3(0.7f, 0.72f, 0.75f)) * shine;
                 const glm::vec3 a = o - u * half - v * half, b = o + u * half - v * half, d = o + u * half + v * half, e = o - u * half + v * half;
                 quadFacing(c.mb, c.P(a.x, a.y, a.z), c.P(b.x, b.y, b.z), c.P(d.x, d.y, d.z), c.P(e.x, e.y, e.z), n, col, Material::Interior);

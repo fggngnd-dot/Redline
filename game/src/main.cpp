@@ -9907,6 +9907,18 @@ int run(int argc, char** argv, bool timeTravel)
             air.humidity = sandbox::weather::outsideHumidity(here);
             air.wind = here.wind;
             breath.begin();
+            // Indoors the air is warm: no breath shows there, in any building (the towers' floors,
+            // the places' rooms, the generated interiors, the shops: the rooms the renderer lights
+            // as indoors, from the last frame, plus the game's own indoor test).
+            auto indoorAir = [&](const glm::vec3& p) {
+                if (sim.indoorsAt && sim.indoorsAt(p))
+                    return true;
+                for (const redline::IndoorVolume& v : renderer.indoorVolumes)
+                    if (p.x > v.box.min.x && p.x < v.box.max.x && p.y > v.box.min.y && p.y < v.box.max.y && p.z > v.box.min.z &&
+                        p.z < v.box.max.z)
+                        return true;
+                return false;
+            };
             if (sandbox::weather::BreathSystem::breathShows(air) > 0.004f || air.temperature < 8.0f) {
                 using redline::physics::Head;
                 const sandbox::Player& pl = sim.player();
@@ -9916,7 +9928,8 @@ int run(int argc, char** argv, bool timeTravel)
                     float effort = std::clamp((glm::length(glm::vec2(vel.x, vel.z)) - 2.0f) / 4.5f, 0.0f, 1.0f);
                     effort = std::max(effort, std::clamp(1.0f - sim.body().stamina() / 60.0f, 0.0f, 1.0f) * 0.8f);
                     const float phase = playerFaceRig.valid() ? playerFace.breath : -1.0f;
-                    breath.person(1, head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f),
+                    if (!indoorAir(head.position))
+                        breath.person(1, head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f),
                                   head.rotation * glm::vec3(0.0f, 0.0f, 1.0f), vel, effort, phase);
                 }
                 for (const auto& pp : sim.pedestrians().people()) {
@@ -9924,6 +9937,8 @@ int run(int argc, char** argv, bool timeTravel)
                     if (p.hidden || p.wounds.dead || glm::length(p.position - viewPos) > 40.0f)
                         continue;
                     const redline::physics::BoneTransform head = p.drawBones()[Head];
+                    if (indoorAir(head.position))
+                        continue;
                     const glm::vec3 v(p.velocity.x, 0.0f, p.velocity.y);
                     float effort = std::clamp((glm::length(p.velocity) - 1.8f) / 3.5f, 0.0f, 1.0f);
                     if (p.state == sandbox::Pedestrian::State::Fleeing)
@@ -9951,6 +9966,8 @@ int run(int argc, char** argv, bool timeTravel)
                     const float tempC = 70.0f + 130.0f * st.throttle;
                     const float flow = litres * rpm / 120.0f * (0.22f + 0.68f * st.throttle) * (tempC + 273.0f) / 288.0f /
                                        float(m.exhausts.size());
+                    if (indoorAir(at + glm::vec3(0.0f, 0.6f, 0.0f)))
+                        continue; // a garage: warm, still air
                     for (size_t k = 0; k < m.exhausts.size(); ++k)
                         breath.exhaust(uint32_t(0x40000000u + c.id * 4u + uint32_t(k)), at + rot * m.exhausts[k],
                                        rot * glm::vec3(0.0f, -0.1f, -1.0f), st.velocity, flow, tempC);
@@ -10156,11 +10173,29 @@ int run(int argc, char** argv, bool timeTravel)
 
         renderer.indoorVolumes.clear();
         {
-            // The places' rooms first (nearest first): they matter most when you're in one.
+            // Every room near the camera (the towers' floors and lift cars, the places' rooms, the
+            // generated interiors), nearest first, into the renderer's slots (a couple are kept for
+            // the shops along the street): the room you stand in always gets one, whatever stands
+            // next door. (Before, each kind had its own share and the lobby could lose its slot.)
+            std::vector<std::pair<float, redline::IndoorVolume>> near;
+            auto distTo = [&](const redline::Bounds& b) { return glm::length(glm::clamp(viewPos, b.min, b.max) - viewPos); };
             std::vector<redline::Bounds> placeRooms;
             std::vector<glm::vec3> roomLights; // the towers' rooms bring their own light (a dim museum, a bright hall)
             for (const auto& t : towers)
                 t->litRooms(viewPos, 45.0f, placeRooms, &roomLights); // Sentinel Tower's floors (lit day and night)
+            places->litRooms(viewPos, 70.0f, placeRooms);
+            for (size_t k = 0; k < placeRooms.size(); ++k) {
+                redline::Bounds room = placeRooms[k];
+                if (k < roomLights.size()) { // a tower room: take in its floor and ceiling, which lie on the box's faces
+                    room.min.y -= 0.1f;
+                    room.max.y += 0.1f;
+                }
+                const glm::vec3 c = (room.min + room.max) * 0.5f;
+                const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
+                // (A lift car you're in sits inside the floor's box, at the same distance: it was
+                // listed first and the sort keeps it first.)
+                near.push_back({distTo(room), {room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power}});
+            }
             if (interiorSys) {
                 // The generated interior you're in: each room in its building's light colour,
                 // and the lamps of the fittings round you as real lights.
@@ -10170,22 +10205,13 @@ int run(int argc, char** argv, bool timeTravel)
                 for (const auto& r : rooms) {
                     const glm::vec3 c = (r.box.min + r.box.max) * 0.5f;
                     const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
-                    if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2)
-                        renderer.indoorVolumes.push_back({r.box, r.light * power});
+                    near.push_back({distTo(r.box), {r.box, r.light * power}});
                 }
             }
-            places->litRooms(viewPos, 70.0f, placeRooms);
-            for (size_t k = 0; k < placeRooms.size(); ++k)
-                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
-                    redline::Bounds room = placeRooms[k];
-                    if (k < roomLights.size()) { // a tower room: take in its floor and ceiling, which lie on the box's faces
-                        room.min.y -= 0.1f;
-                        room.max.y += 0.1f;
-                    }
-                    const glm::vec3 c = (room.min + room.max) * 0.5f;
-                    const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
-                    renderer.indoorVolumes.push_back({room, (k < roomLights.size() ? roomLights[k] : glm::vec3(1.0f, 0.9f, 0.76f)) * power});
-                }
+            std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (const auto& e : near)
+                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes - 2)
+                    renderer.indoorVolumes.push_back(e.second);
         }
         {
             const sandbox::World& w = *world.world;

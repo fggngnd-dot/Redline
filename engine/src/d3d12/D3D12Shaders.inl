@@ -3171,7 +3171,11 @@ LitOut LitPS(LitVSOut i)
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
     // Indoors only polished stone keeps its reflections (a lobby's honed floor shows the lamps
     // and the people on it); everything else indoors has none.
-    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
+    // Floors only (a polished ceiling or wall mirrored the room's dark upper half). The composite
+    // pass gives these screen-space reflections only: where the ray finds nothing on screen it
+    // keeps the floor's own colour (the scene probe outside knows nothing of the rooms, so it
+    // filled the miss with black: the ragged black patches on the PC, which DLSS spread).
+    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
@@ -3266,7 +3270,7 @@ LitOut LitPS(LitVSOut i)
     LitOut o;
     o.color = float4(color, paneAlpha);
 #ifndef PROBE
-    o.surface = float4(N, reflectWeight * (1.0 - fog));
+    o.surface = float4(N, reflectWeight * (1.0 - fog) * (indoors ? -1.0 : 1.0)); // negative: indoors, screen hits only
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
 #endif
     o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
@@ -3396,14 +3400,16 @@ float4 CompositeScene(FullscreenOut i)
         color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
     }
     float4 surf = tSrc2.Load(px);
-    float weight = surf.w;
+    bool indoorFloor = surf.w < 0.0; // indoors: only what's on screen (see LitPS)
+    float weight = abs(surf.w);
     if (weight > 0.002) {
         float3 rel = relFromDepth(i.uv, depth);
         float dist = length(rel);
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R); // where the screen has nothing
+        float3 refl = indoorFloor ? color / max(1.0 - weight, 0.25) // a miss: the floor as it was
+                                  : (gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R)); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
@@ -3434,6 +3440,10 @@ float4 CompositeScene(FullscreenOut i)
                 float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
                 float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
                 float fade = edge * (1.0 - s / 40.0);
+                // Indoors a polished floor is no mirror: what stands far off blurs out of it
+                // (and a long ray over thin things, a wall of letters, catches only bits of them).
+                if (indoorFloor)
+                    fade *= saturate(1.4 - hi / 9.0);
                 float3 hitColor = tSrc0.SampleLevel(sLinear, hitUV, 0).rgb;
                 refl = lerp(refl, hitColor, fade);
                 break;
