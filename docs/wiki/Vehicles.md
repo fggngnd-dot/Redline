@@ -178,6 +178,13 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
   explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
   minutes.
+- **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
+  wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
+  headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.
+  Which bits depends on where the car was hit: lamps at the ends, glass and trim along the sides. They carry
+  the car's momentum and the hit's push, bounce back off a wall instead of flying through it, skip once
+  and lie still where they land. Up to 2,400 stay (3,600 while all of them are in view), drawn within 70 m as
+  one instanced mesh per kind. Torn-off wheels keep turning and roll off down the road.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls

@@ -610,6 +610,38 @@ int main()
         check(site.cars->crashes().inSight({-230.0f, 0.5f, 160.0f}) && !site.cars->crashes().inSight({-230.0f, 0.5f, 60.0f}),
               "a piece ahead of the camera counts as seen, one well behind it doesn't", 1.0);
     }
+    // The small stuff: a hard hit sprays glass, lamp lens and trim over the road, along the way the car
+    // was going but never on through the wall; an exploding car showers it all round. It lies where it lands.
+    {
+        Site site;
+        Car* car = wallCrash(site, 0, 70.0f);
+        site.steps(car, 300);
+        const auto& sh = site.cars->crashes().shards();
+        size_t lenses = 0, glass = 0, resting = 0, through = 0, onRoad = 0;
+        for (const softbody::Shard& s : sh) {
+            lenses += s.kind == softbody::ShardKind::HeadLens || s.kind == softbody::ShardKind::Amber ? 1 : 0;
+            glass += s.kind == softbody::ShardKind::Glass ? 1 : 0;
+            resting += s.resting ? 1 : 0;
+            through += s.position.x > 0.5f ? 1 : 0; // past the wall's face
+            onRoad += s.resting && std::abs(s.position.y) < 0.05f ? 1 : 0;
+        }
+        std::printf("  70 km/h into the wall: %zu bits (%zu headlamp lens, %zu glass), %zu lying still, %zu through the wall\n", sh.size(), lenses,
+                    glass, resting, through);
+        check(sh.size() >= 40 && lenses >= 5, "a hard hit nose first sprays lamp lens and bits over the road", double(sh.size()));
+        check(through == 0, "... none of it flies on through the wall", double(through));
+        check(resting == sh.size() && onRoad == sh.size(), "... and five seconds later it all lies still on the road (bits on it)", double(onRoad));
+        Site site2;
+        Car* boom = site2.cars->spawn(0, 1, {-250.0f, 0.05f, 80.0f}, 0.0f);
+        site2.steps(boom, 20);
+        site2.cars->crashes().blast(*boom, boom->current.position, 9.0f, 16.0f, true);
+        site2.steps(boom, 60);
+        float far = 0.0f;
+        for (const softbody::Shard& s : site2.cars->crashes().shards())
+            far = std::max(far, glm::length(glm::vec2(s.position.x - boom->current.position.x, s.position.z - boom->current.position.z)));
+        std::printf("  an exploding car: %zu bits, the furthest %.1f m off\n", site2.cars->crashes().shards().size(), double(far));
+        check(site2.cars->crashes().shards().size() >= 250 && far > 6.0f && far < 60.0f, "an exploding car showers glass and bits all round (bits)",
+              double(site2.cars->crashes().shards().size()));
+    }
     // The blast's own burning pieces (fx, looks only): they land on the ground under a blast however high
     // it is, and stay lying there once its smoke has cleared. (A car flung up by the blast before it went up
     // 20 m in the air: the ground was looked for only 8 m down, and its pieces hung in the sky.)
