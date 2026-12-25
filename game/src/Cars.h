@@ -142,6 +142,7 @@ struct Car {
     // Heavy trucks and trailers (CarModelData::workNames): each job control's place (0..1; a fifth wheel's rock
     // -1..1) and where it's going, and how far the engine fan and the prop shafts have turned (degrees, drawn).
     std::array<float, 8> work{}, workTarget{};
+    float kneeled = 0.0f; // a bus: how far down its front corner is let now (m)
     // Job controls the game drives by name (a site crew tipping its dump body: "hoist", "fill"), over the defaults.
     std::unordered_map<std::string, float> jobs;
     bool dumped = false, workStarted = false; // its body tipped empty; job controls placed once
@@ -247,9 +248,13 @@ public:
     static constexpr float kPhysicsRange = 85.0f;
     static constexpr float kDespawnRange = 140.0f;
     // At most this many wrecks (damage past kWreckDamage) are kept: the furthest go first.
+    // Only wrecks out of sight go; with every one in view, up to kHardMaxWrecks stay.
     static constexpr int kMaxWrecks = 10;
+    static constexpr int kHardMaxWrecks = 24;
     static constexpr float kWreckDamage = 0.3f;
 
+    // The camera (main.cpp, each frame): wrecks and their pieces are only tidied away out of sight.
+    void setView(const glm::vec3& position, const glm::vec3& forward);
     void setNightLights(bool on) { m_night = on; }
     // How light it is (0 night .. 1 noon) and whether it's pouring: the automatic headlights' sensor.
     void setAmbient(float daylight, bool heavyRain)
@@ -311,5 +316,11 @@ redline::physics::HumanoidPose seatedPose();
 // Beverly Chills), and rare there. Returns an exotic model at p for a draw u (0..1) that falls under chance,
 // else -1. Traffic asks with 1 in 40, parked cars with 1 in 150.
 int exoticModelAt(const World& world, glm::vec2 p, float u, float chance);
+// A quad, the trike or the side-by-side for the kerb spot at `at`, about one spot in 250, else -1 (by the spot itself,
+// so it draws nothing from the street's own random numbers).
+int powersportModelAt(const glm::vec3& at);
+// The vans and trucks that work the streets (CarDesign::commercial): a commercial model for a draw u (0..1) that
+// falls under chance, else -1. Its light copy is read on demand: until it is in, -1 (an everyday car stands in).
+int commercialModelAt(float u, float chance);
 
 } // namespace sandbox

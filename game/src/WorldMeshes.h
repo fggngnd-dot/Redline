@@ -57,6 +57,14 @@ struct LotShape {
 };
 LotShape lotShape(const Lot& lot, float density);
 
+// A city building as its facade draws it, for its real interior
+// (interiors/): its size, floors and where every window is. False if the
+// lot's building isn't one the interiors can fit (a glass tower, a shop,
+// a house, a yard, or a lot with no street side). `facing`: its front.
+namespace buildings { struct BuildingInfo; }
+namespace interiors { struct Shell; }
+bool interiorShell(const BlockPlan& block, const Lot& lot, float baseY, const buildings::BuildingInfo& info,
+                   interiors::Shell& shell, int& facing);
 // A suburban house's walls and roof as house() builds them (same random draws):
 // the walls' footprint, the eaves' height above the lot's base, the ridge's
 // rise and direction, the roof's overhang. For decorations (holiday lights

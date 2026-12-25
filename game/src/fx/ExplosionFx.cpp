@@ -84,6 +84,7 @@ void ExplosionFx::clear()
 {
     m_blasts.clear();
     m_scorches.clear();
+    m_lying.clear();
 }
 
 void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, float groundY, float time)
@@ -114,8 +115,10 @@ void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, flo
         b.debris.push_back(d);
     }
     m_blasts.push_back(std::move(b));
-    if (m_blasts.size() > kMaxBlasts)
+    if (m_blasts.size() > kMaxBlasts) {
+        layDown(m_blasts.front());
         m_blasts.erase(m_blasts.begin());
+    }
 
     Scorch s;
     s.at = glm::vec3(centre.x, b.groundY + 0.025f, centre.z);
@@ -131,11 +134,32 @@ void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, flo
         m_scorches.erase(m_scorches.begin());
 }
 
+void ExplosionFx::layDown(const Blast& b)
+{
+    for (const Debris& d : b.debris) {
+        const float t = 60.0f; // long since landed (or fallen out of sight: those aren't kept)
+        const glm::vec3 p = debrisAt(b, d, t);
+        if (p.y < b.groundY - 1.0f || b.centre.y - b.groundY > 250.0f)
+            continue;
+        const glm::mat3 spin = glm::mat3_cast(glm::angleAxis(d.spin * 2.0f, glm::normalize(glm::vec3(0.3f, 1.0f, 0.5f))));
+        m_lying.push_back({p, spin * glm::mat3(d.size), b.born});
+    }
+    if (m_lying.size() > kMaxLying)
+        m_lying.erase(m_lying.begin(), m_lying.begin() + std::ptrdiff_t(m_lying.size() - kMaxLying));
+}
+
 void ExplosionFx::step(float time)
 {
+    for (const Blast& b : m_blasts)
+        if (time - b.born > kLife)
+            layDown(b);
     m_blasts.erase(std::remove_if(m_blasts.begin(), m_blasts.end(),
                                   [&](const Blast& b) { return time - b.born > kLife || time < b.born - 1.0f; }),
                    m_blasts.end());
+    // Pieces lying about go with the scorch marks (minutes later), never while the blast still shows.
+    m_lying.erase(std::remove_if(m_lying.begin(), m_lying.end(),
+                                 [&](const Lying& l) { return time - l.born > kScorchLife || time < l.born - 1.0f; }),
+                  m_lying.end());
     m_scorches.erase(std::remove_if(m_scorches.begin(), m_scorches.end(),
                                     [&](const Scorch& s) { return time - s.born > kScorchLife || time < s.born - 1.0f; }),
                      m_scorches.end());
@@ -169,6 +193,10 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
         out.push_back({m_scorch.get(), yawMat(s.yaw) * glm::mat3(glm::vec3(s.radius, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, s.radius)),
                        s.at - glm::vec3(0.0f, sink, 0.0f)});
     }
+
+    for (const Lying& l : m_lying)
+        if (glm::length(l.at - viewPos) < 200.0f)
+            out.push_back({m_chunk.get(), l.shape, l.at});
 
     int lit = 0;
     for (auto it = m_blasts.rbegin(); it != m_blasts.rend(); ++it) {
@@ -237,7 +265,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                 const float soot = smooth01((t - 0.45f) / 0.7f);
                 if (soot > 0.01f)
                     out.push_back({m_smoke.get(), glm::mat3(size * 1.15f), at + glm::vec3(0.0f, size * 0.25f, 0.0f),
-                                   glm::vec4(0.85f * soot, 0.0f, 0.0f, kSmokeFlags)});
+                                   glm::vec4(0.85f * soot, 2.0f, 0.0f, kSmokeFlags)});
             }
         }
         // Smoke: a black column rising and drifting off, thinning out.
@@ -257,7 +285,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                                                    std::cos(float(i) * 2.7f) * k * 2.5f + k * k * 2.0f);
                 const float size = R * (0.6f + 1.6f * k) * (0.8f + 0.4f * hash01(s));
                 const float op = 0.8f * (1.0f - k * k) * std::min(1.0f, age * 3.0f);
-                out.push_back({m_smoke.get(), glm::mat3(size), at, glm::vec4(op, 0.0f, 0.0f, kSmokeFlags)});
+                out.push_back({m_smoke.get(), glm::mat3(size), at, glm::vec4(op, 2.0f, 0.0f, kSmokeFlags)});
             }
         }
         // Fire left on the ground where it went up (spilt fuel), dying down.
@@ -298,7 +326,7 @@ void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshIns
                     break; // landed: no trail
                 const float op = 0.55f * (1.0f - float(k) / 5.0f) * burn;
                 out.push_back({m_smoke.get(), glm::mat3(0.25f + 0.12f * float(k)), q + glm::vec3(0.0f, 0.15f * float(k), 0.0f),
-                               glm::vec4(op, 0.0f, 0.0f, kSmokeFlags)});
+                               glm::vec4(op, 2.0f, 0.0f, kSmokeFlags)});
             }
         }
     }

@@ -37,6 +37,10 @@ PieceDriver driverOf(const std::string& word, int& which, std::vector<std::strin
         which = std::atoi(word.c_str() + 5) >= 2 ? 2 : 0;
         return PieceDriver::Beam;
     }
+    if (word == "level")
+        return PieceDriver::Level;
+    if (word.rfind("aim:", 0) == 0)
+        return PieceDriver::Aim; // (its partner is looked up by name once every piece is read)
     if (word.rfind("work:", 0) == 0) {
         const std::string name = word.substr(5);
         const auto it = std::find(work.begin(), work.end(), name);
@@ -185,8 +189,9 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
     std::ifstream f(vehicleAssetPath(slug + "/" + slug + ".parts"));
     if (!f)
         return false;
-    std::vector<std::string> parents;
+    std::vector<std::string> parents, aims;
     std::map<std::string, float> eases;
+    std::map<std::string, std::vector<glm::vec4>> tracks;
     struct Stretch { std::string control; glm::vec3 centre{0.0f}, dir{0.0f}; std::vector<glm::vec2> table; };
     std::map<std::string, Stretch> stretches;
     std::string line;
@@ -218,6 +223,23 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             in >> out.drive;
         else if (key == "heavy")
             out.heavy = true;
+        else if (key == "brakes") {
+            int f = 1, r = 1;
+            in >> f >> r;
+            out.frontBrakes = f != 0;
+            out.rearBrakes = r != 0;
+        }
+        else if (key == "rear_steer")
+            out.rearSteer = true;
+        else if (key == "kneel")
+            in >> out.kneel;
+        else if (key == "work") {
+            // A job control with no piece of its own (a bus's kneel: the game lowers the corner itself).
+            std::string name;
+            int which = 0;
+            in >> name;
+            driverOf("work:" + name, which, out.workNames);
+        }
         else if (key == "towed")
             out.towed = true;
         else if (key == "load")
@@ -251,6 +273,14 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
             while (in >> t.x >> t.y)
                 st.table.push_back(t);
             stretches[name] = std::move(st);
+        } else if (key == "path") {
+            // path NAME  x y z deg  x y z deg ...: a piece moved along rows (shut to open, equal steps).
+            std::string name;
+            in >> name;
+            glm::vec4 r;
+            auto& rows = tracks[name];
+            while (in >> r.x >> r.y >> r.z >> r.w)
+                rows.push_back(r);
         } else if (key == "wheel" || key == "seat" || key == "point") {
             std::string name;
             in >> name;
@@ -273,16 +303,26 @@ bool readNewSetSpec(const std::string& slug, NewSetSpec& out)
                 p.table.push_back(t);
             out.parts.push_back(std::move(p));
             parents.push_back(parent);
+            aims.push_back(driver.rfind("aim:", 0) == 0 ? driver.substr(4) : std::string());
         }
     }
-    // Parents by index (a parent is listed before or after its children: look it up by name).
+    // Parents by index (a parent is listed before or after its children: look it up by name), and rams' partners.
     for (size_t i = 0; i < out.parts.size(); ++i)
-        for (size_t k = 0; k < out.parts.size(); ++k)
+        for (size_t k = 0; k < out.parts.size(); ++k) {
             if (parents[i] != "-" && out.parts[k].name == parents[i])
                 out.parts[i].parent = int(k);
+            if (!aims[i].empty() && out.parts[k].name == aims[i])
+                out.parts[i].which = int(k);
+        }
+    for (size_t i = 0; i < out.parts.size(); ++i)
+        if (out.parts[i].driver == PieceDriver::Aim && (aims[i].empty() || out.parts[i].which == int(i) || out.parts[aims[i].empty() ? i : size_t(out.parts[i].which)].name != aims[i]))
+            out.parts[i].driver = PieceDriver::Fixed; // (no partner by that name: it stays put)
     for (PiecePart& p : out.parts)
         if (const auto it = eases.find(p.name); it != eases.end())
             p.ease = it->second;
+    for (PiecePart& p : out.parts)
+        if (const auto it = tracks.find(p.name); it != tracks.end())
+            p.track = it->second;
     for (PiecePart& p : out.parts)
         if (const auto it = stretches.find(p.name); it != stretches.end()) {
             int which = 0;
@@ -400,6 +440,186 @@ void addSupercars(std::vector<CarDesign>& list)
     }
 }
 
+void addCityServiceVehicles(std::vector<CarDesign>& list)
+{
+    // This set's numbers are 170-199 (the other vehicle sets have the blocks below it): numbers up to 170 that
+    // nothing has taken yet are held by hidden placeholders, which their sets replace in place when they land,
+    // and a vehicle whose packs are missing keeps its number the same way, so a save or mission never sees a
+    // number move.
+    constexpr size_t kFirst = 170;
+    auto placeholder = [&]() {
+        CarDesign d = list.front();
+        d.model = "Reserved";
+        d.slug = "reserved";
+        d.livery = Livery::None;
+        d.hidden = true;
+        d.commercial = false;
+        d.transitBus = false;
+        d.piecePack = d.heavyPack = d.exotic = false;
+        d.madeFrom = 0;
+        d.share = 0.0f;
+        return d;
+    };
+    while (list.size() < kFirst)
+        list.push_back(placeholder());
+    auto add = [&](CarDesign& d) {
+        // Its list in the dev menu (copied from an old truck, it carries that one's: set it again).
+        static const std::pair<const char*, VehicleClass> classes[] = {
+            {"garrity-3500-parcel", VehicleClass::Van},           {"garland-haulmate-work-van", VehicleClass::Van},
+            {"garland-haulmate-passenger", VehicleClass::Van},    {"garrity-3500-prisoner-transport", VehicleClass::Emergency},
+            {"garland-g-650-mover-26", VehicleClass::Work},       {"kazehara-hikari-16", VehicleClass::Work},
+            {"prairie-coach-metroline-40", VehicleClass::Transit}, {"hollis-sidewinder-28", VehicleClass::CityService},
+            {"hollis-overhand-28", VehicleClass::CityService},    {"halberd-skyline-107", VehicleClass::Emergency},
+        };
+        for (const auto& [slug, cls] : classes)
+            if (d.slug == slug)
+                d.vehicleClass = cls;
+        if (applyNewSetCar(d))
+            list.push_back(d);
+        else
+            list.push_back(placeholder());
+    };
+    // The old trucks each one starts from (their brakes, gearing and springs), by livery.
+    auto base = [&](Livery l) {
+        for (const CarDesign& d : list)
+            if (d.livery == l)
+                return d;
+        return CarDesign{};
+    };
+    const CarDesign van = base(Livery::Ambulance), truck = base(Livery::Garbage);
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        bool big;          // a medium or heavy truck (the packer's running gear), not a van's
+        float torque;      // Nm at the crank
+        float redline;     // rpm
+        std::vector<float> gears;
+        float finalDrive;
+        float frontal;     // m2
+        bool commercial;   // seen in everyday traffic now and then
+        std::vector<glm::vec3> paints; // after the colour it was handed over in
+    };
+    static const glm::vec3 white{0.93f, 0.93f, 0.91f}, silver{0.70f, 0.72f, 0.74f}, grey{0.36f, 0.38f, 0.40f}, navy{0.07f, 0.12f, 0.24f};
+    // Group 1 (12-23): the vans and box trucks people pass every day.
+    static const Entry entries[] = {
+        // A 3.0 l V6 turbo diesel van (the Garrity 3500's 188 hp, 440 Nm), seven-speed automatic.
+        {"Garrity", "3500 Parcel", "garrity-3500-parcel", 2020, false, 440.0f, 4600.0f, {4.38f, 2.86f, 1.92f, 1.37f, 1.0f, 0.82f, 0.73f}, 3.92f, 6.4f, true, {white}},
+        // The Haulmate (Garland's full-size van): 3.5 l V6, 10-speed automatic.
+        {"Garland", "Haulmate Work Van", "garland-haulmate-work-van", 2021, false, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 3.73f, 6.6f, true, {white, silver}},
+        {"Garland", "Haulmate Passenger", "garland-haulmate-passenger", 2021, false, 542.0f, 6000.0f, {4.70f, 2.99f, 2.15f, 1.77f, 1.52f, 1.28f, 1.0f, 0.85f, 0.69f, 0.64f}, 3.73f, 6.0f, true, {white, silver, navy}},
+        {"Garrity", "3500 Prisoner Transport", "garrity-3500-prisoner-transport", 2020, false, 440.0f, 4600.0f, {4.38f, 2.86f, 1.92f, 1.37f, 1.0f, 0.82f, 0.73f}, 3.92f, 6.4f, false, {}},
+        // The Garland G-650 (a 6.7 l V8 turbo diesel, 1,000 Nm, six-speed Allison) under a 26 ft box.
+        {"Garland", "G-650 Mover 26", "garland-g-650-mover-26", 2022, true, 1000.0f, 3200.0f, {3.10f, 1.81f, 1.41f, 1.0f, 0.71f, 0.61f}, 5.38f, 9.0f, true, {}},
+        // A cab-over 16 ft box truck: a 5.2 l four-cylinder diesel, 568 Nm, six-speed automatic.
+        {"Kazehara", "Hikari 16 Box Truck", "kazehara-hikari-16", 2021, true, 568.0f, 3200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 5.13f, 7.5f, true, {white, silver}},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d = e.big ? truck : van;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.commercial = e.commercial;
+        d.paints = e.paints;
+        d.metallicShare = 0.1f;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = e.big && e.torque > 800.0f ? 8 : 6;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.88f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        // A van tops out by its gearing and drag (about 145 km/h); a box truck is governed like the fleet's.
+        if (!e.big)
+            d.physics.governedSpeed = 145.0f / 3.6f;
+        add(d);
+    }
+    // Group 2: the city's transit buses (city/CityBuses.cpp runs them).
+    static const Entry buses[] = {
+        // A 40 ft low-floor transit bus: an 8.9 l six-cylinder diesel (about 280 hp, 1,220 Nm) and a six-speed
+        // Allison, governed at 65 mph.
+        {"Prairie Coach", "Metroline 40", "prairie-coach-metroline-40", 2022, true, 1220.0f, 2200.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.67f, 8.4f, false, {}},
+    };
+    const CarDesign coach = base(Livery::SchoolBus);
+    for (const Entry& e : buses) {
+        CarDesign d = coach;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = Livery::None;
+        d.transitBus = true;
+        d.paints = e.paints;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = 6;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = 105.0f / 3.6f;
+        add(d);
+    }
+    // Group 2: the private haulers' refuse trucks (seen on their rounds in everyday traffic) and the fire
+    // department's aerial (EmergencyServices sends it to building fires with the engines).
+    struct Truck {
+        Entry e;
+        Livery livery;  // the old truck it starts from (and keeps, for the aerial: the fire department's)
+        int cylinders;
+        float governed; // km/h
+    };
+    static const Truck trucks[] = {
+        // An automated side loader on a 28 yd body: a 8.9 l six (380 hp, 1,695 Nm: a 17 t loader needs it to hold 100
+        // km/h; the 350 hp rating topped out at 98), a six-speed refuse Allison.
+        {{"Hollis", "Sidewinder 28", "hollis-sidewinder-28", 2023, true, 1695.0f, 2200.0f, {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f}, 6.14f, 8.6f, true, {white, grey}},
+         Livery::Garbage, 6, 105.0f},
+        // A front loader for the dumpsters behind shops and flats: a 11.9 l six (450 hp, 2,030 Nm).
+        {{"Hollis", "Overhand 28", "hollis-overhand-28", 2023, true, 2030.0f, 2100.0f, {4.70f, 2.21f, 1.53f, 1.0f, 0.76f, 0.67f}, 5.57f, 8.8f, true, {white, grey}},
+         Livery::Garbage, 6, 105.0f},
+        // A 107 ft rear-mount aerial on a custom cab: a 11.9 l six (500 hp, 2,300 Nm), a six-speed Allison.
+        {{"Halberd", "Skyline 107", "halberd-skyline-107", 2022, true, 2300.0f, 2100.0f, {3.51f, 1.91f, 1.43f, 1.0f, 0.75f, 0.64f}, 5.29f, 8.2f, false, {}},
+         Livery::FireEngine, 6, 113.0f},
+    };
+    for (const Truck& t : trucks) {
+        const Entry& e = t.e;
+        CarDesign d = base(t.livery);
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.livery = t.livery == Livery::FireEngine ? Livery::FireEngine : Livery::None;
+        d.aerialLadder = t.livery == Livery::FireEngine;
+        d.commercial = e.commercial;
+        if (!e.paints.empty())
+            d.paints = e.paints;
+        d.sound = EngineSound::Diesel;
+        d.cylinders = t.cylinders;
+        d.physics.drive = redline::physics::DriveLayout::RearWheel;
+        d.physics.engineTorque = e.torque;
+        d.physics.redlineRpm = e.redline;
+        d.physics.shiftUpRpm = e.redline * 0.9f;
+        d.physics.gearRatios = e.gears;
+        d.physics.finalDrive = e.finalDrive;
+        d.physics.frontalArea = e.frontal;
+        d.physics.governedSpeed = t.governed / 3.6f;
+        if (d.aerialLadder) {
+            // Its cab sits behind a 0.75 m bumper extension (hose and tool wells): the windscreen's foot is
+            // 0.93 m back from the nose (the wipers' pivots, 5.35 m on a 6.28 m nose), not the old pumper's 0.32.
+            // The crash structure folds the bumper and the cab's nose ahead of it before the cab.
+            d.windshieldBase = 0.93f;
+            d.roofFront = 1.25f;
+        }
+        add(d);
+    }
+}
+
 bool applyNewSetCar(CarDesign& d)
 {
     NewSetSpec s;
@@ -431,6 +651,7 @@ bool applyNewSetCar(CarDesign& d)
         d.rearTyreWidth = s.rearTyreWidth;
     }
     d.physics.maxSteerDegrees = s.lock;
+    d.physics.rearSteer = s.rearSteer;
     if (s.travel > 0.0f) {
         // The files give the bump: how far the wheel rises from rest before it would touch its arch. In the
         // game's suspension (physics/Vehicle.cpp) the bump is the travel less the spring's sag under the car.
@@ -455,6 +676,198 @@ bool applyNewSetCar(CarDesign& d)
     if (s.heavy)
         applyHeavy(d, s);
     return true;
+}
+
+} // namespace sandbox
+
+namespace sandbox {
+
+CarModelData::Astride astrideFromPack(const CarDesign& d, const NewSetSpec& s)
+{
+    CarModelData::Astride a;
+    a.on = true;
+    auto pivot = [&](const char* name, glm::vec3& at) {
+        for (const PiecePart& p : s.parts)
+            if (p.name == name) {
+                at = p.pivot;
+                return true;
+            }
+        return false;
+    };
+    // The bars turn about the head stock (the `steering` piece). A grip's middle sits a hand's width outboard of
+    // its lever's perch (the clutch lever on the left, the brake lever on the right) and just behind it.
+    glm::vec3 axis{0.0f, 1.0f, 0.0f};
+    for (const PiecePart& p : s.parts)
+        if (p.name == "steering") {
+            a.steerPivot = p.pivot;
+            axis = p.axis;
+        }
+    a.steerAxis = glm::normalize(axis.y < 0.0f ? -axis : axis);
+    glm::vec3 brake{-0.28f, 1.0f, a.steerPivot.z - 0.2f}, clutch{0.0f};
+    pivot("brake_lever", brake);
+    if (!pivot("clutch_lever", clutch))
+        clutch = brake * glm::vec3(-1.0f, 1.0f, 1.0f); // (a utility quad's left lever is the parking brake's)
+    a.gripR = brake + glm::vec3(-0.075f, 0.005f, -0.03f);
+    a.gripL = clutch + glm::vec3(0.075f, 0.005f, -0.03f);
+    // The feet: on the pegs where it has them (the trike's forward controls), else on the footboards or pegs beside
+    // the foot brake (a quad's right foot rests by the brake pedal, its left by the shifter).
+    glm::vec3 peg{0.0f};
+    if (pivot("footpeg_L", peg)) {
+        a.footL = peg + glm::vec3(0.02f, 0.03f, 0.03f);
+        a.footR = a.footL * glm::vec3(-1.0f, 1.0f, 1.0f);
+        a.crouch = 0.05f; // sat back on a cruiser's seat, arms out to the bars
+    } else {
+        glm::vec3 pedal{-0.18f, 0.3f, d.driverHips.z + 0.2f};
+        pivot("brake_pedal", pedal);
+        a.footR = glm::vec3(-std::max(std::abs(pedal.x) + 0.05f, 0.2f), pedal.y + 0.03f, pedal.z + 0.1f);
+        a.footL = a.footR * glm::vec3(-1.0f, 1.0f, 1.0f);
+        a.crouch = 0.3f;
+    }
+    return a;
+}
+
+void addSmallVehicles(std::vector<CarDesign>& list)
+{
+    using redline::physics::DriveLayout;
+    // Catalogue numbers 165-169 (memory: redline-car-numbers). Until the numbers before them are taken, hidden
+    // placeholders hold their places so these never move.
+    constexpr size_t kFirst = 165;
+    // (The same kind of placeholder as the city service set's: model 0's frame, hidden, slug "reserved".)
+    while (list.size() < kFirst) {
+        CarDesign p = list.front();
+        p.model = "Reserved";
+        p.slug = "reserved";
+        p.livery = Livery::None;
+        p.hidden = true;
+        p.commercial = false;
+        p.transitBus = false;
+        p.piecePack = p.heavyPack = p.exotic = false;
+        p.madeFrom = 0;
+        p.share = 0.0f;
+        list.push_back(p);
+    }
+    struct Entry {
+        const char* make;
+        const char* model;
+        const char* slug;
+        int year;
+        const char* table;   // its engine's recordings (assets/sounds/engines)
+        EngineSound sound;   // (the kind, for anything that only knows the kinds)
+        int cylinders;
+        DriveLayout drive;
+        float mass;          // kg, wet and with its rider
+        float torque;        // Nm at the peak
+        float idle, redline, shiftUp, shiftDown, shiftTime;
+        std::vector<float> gears;
+        float finalDrive;
+        float comHeight, comForward;
+        float cd, area;
+        float frontHz, rearHz;
+        float brake;         // Nm per wheel
+        float wheelMass;
+        float diffLock;
+        bool doors;          // the side-by-side's half doors
+    };
+    // Real classes (handoff research/vehicles.md, makers' sheets):
+    //  - Triad: a touring trike on the Nightfall's 1,252 cc V-twin (~90 kW, 127 Nm at 6,000), six speeds, belt drive
+    //    to a live axle; ~480 kg wet, two thirds of it on the back wheels as on real touring trikes (the rear
+    //    axle, fenders and trunk), which is what keeps a one-front-wheel trike up in a bend. Car wheels (0.324 m):
+    //    6th at 9,000 rpm is ~190 km/h.
+    //  - Bandit 350: 347 cc two-stroke twin (~30 kW at 8,000, ~39 Nm), six speeds, no reverse on the real one (a
+    //    reverse is kept here so it can back out of a kerb), chain to a solid axle, 176 kg dry. ~120 km/h.
+    //  - Bandit 700R: 686 cc four-stroke single (~34 kW, ~60 Nm), five speeds and reverse, 194 kg wet. ~120 km/h.
+    //  - Packhorse 570: 567 cc single (~33 kW, ~48 Nm), belt CVT (as close-spaced quick steps), four-wheel drive,
+    //    331 kg wet. ~95 km/h.
+    //  - Sidewinder Turbo: turbocharged inline four (~168 kW, ~200 Nm) behind the seats, belt CVT, four-wheel drive,
+    //    ~915 kg wet. ~130 km/h.
+    static const Entry entries[] = {
+        {"Ironwake", "Triad", "ironwake-triad", 2024, "moto_vtwin", EngineSound::V6, 2, DriveLayout::RearWheel, 560.0f, 127.0f,
+         950.0f, 9500.0f, 9000.0f, 4200.0f, 0.18f, {2.92f, 2.06f, 1.58f, 1.29f, 1.12f, 1.0f}, 5.4f, 0.50f, -0.26f, 0.72f, 1.15f,
+         1.7f, 1.9f, 1300.0f, 14.0f, 1.4f, false},
+        {"Tarrock", "Bandit 350", "tarrock-bandit-350", 1988, "moto_twostroke", EngineSound::Inline4, 2, DriveLayout::RearWheel,
+         266.0f, 39.0f, 1500.0f, 9000.0f, 8700.0f, 5600.0f, 0.12f, {2.64f, 1.81f, 1.38f, 1.13f, 0.96f, 0.84f}, 8.56f, 0.52f,
+         -0.08f, 0.95f, 0.85f, 2.2f, 2.4f, 420.0f, 6.0f, 40.0f, false},
+        {"Tarrock", "Bandit 700R", "tarrock-bandit-700r", 2026, "moto_single", EngineSound::Inline4, 1, DriveLayout::RearWheel,
+         274.0f, 60.0f, 1500.0f, 8500.0f, 8200.0f, 5000.0f, 0.12f, {2.38f, 1.63f, 1.26f, 1.04f, 0.88f}, 7.73f, 0.52f, -0.08f,
+         0.95f, 0.85f, 2.2f, 2.4f, 460.0f, 6.0f, 40.0f, false},
+        {"Tarrock", "Packhorse 570", "tarrock-packhorse-570", 2025, "moto_single", EngineSound::Inline4, 1, DriveLayout::AllWheel,
+         411.0f, 48.0f, 1250.0f, 6800.0f, 6300.0f, 4200.0f, 0.04f, {3.4f, 2.6f, 2.0f, 1.6f, 1.3f, 1.1f, 1.0f}, 8.2f, 0.62f, 0.0f,
+         1.05f, 1.0f, 1.7f, 1.8f, 380.0f, 9.0f, 3.0f, false},
+        {"Tarrock", "Sidewinder Turbo", "tarrock-sidewinder-turbo", 2026, "", EngineSound::Inline4, 4, DriveLayout::AllWheel,
+         995.0f, 200.0f, 1100.0f, 8500.0f, 8000.0f, 5200.0f, 0.04f, {3.2f, 2.4f, 1.8f, 1.4f, 1.15f, 1.0f}, 10.0f, 0.62f, -0.1f,
+         0.9f, 2.4f, 1.35f, 1.45f, 1100.0f, 18.0f, 3.0f, true},
+    };
+    for (const Entry& e : entries) {
+        CarDesign d;
+        d.make = e.make;
+        d.model = e.model;
+        d.slug = e.slug;
+        d.year = e.year;
+        d.style = BodyStyle::Coupe;
+        d.twoDoors = true;
+        d.hasRearSeat = false;
+        d.grille = false;
+        d.openCockpit = true;
+        d.astride = !e.doors;
+        d.sound = e.sound;
+        d.engineTable = e.table;
+        d.cylinders = e.cylinders;
+        d.metallicShare = 0.3f;
+        d.mudTyres = true; // knobblies all round
+        // Body lines for the crash shell and the hull: low and open, nothing like a car's.
+        d.clearance = e.doors ? 0.38f : 0.24f;
+        d.bumperFront = d.bumperRear = d.clearance + 0.05f;
+        d.beltFront = d.beltRear = 0.75f;
+        d.noseHeight = 0.65f;
+        d.cowlHeight = 0.8f;
+        d.deckHeight = d.tailHeight = 0.75f;
+        auto& p = d.physics;
+        p.drive = e.drive;
+        p.mass = e.mass;
+        p.engineTorque = e.torque;
+        p.idleRpm = e.idle;
+        p.redlineRpm = e.redline;
+        p.shiftUpRpm = e.shiftUp;
+        p.shiftDownRpm = e.shiftDown;
+        p.shiftTime = e.shiftTime;
+        p.gearRatios = e.gears;
+        p.reverseRatio = -e.gears.front();
+        p.finalDrive = e.finalDrive;
+        p.centerOfMassHeight = e.comHeight;
+        p.centerOfMassForward = e.comForward;
+        p.dragCoefficient = e.cd;
+        p.frontalArea = e.area;
+        p.frontSpringHz = e.frontHz;
+        p.rearSpringHz = e.rearHz;
+        p.brakeTorque = e.brake;
+        p.handbrakeTorque = e.brake * 1.2f;
+        p.wheelMass = e.wheelMass;
+        p.diffLock = e.diffLock;
+        // A small engine's crank and flywheel (a twin-cylinder trike's heavier, the side-by-side's four heavier still).
+        p.engineInertia = e.doors ? 0.10f : e.cylinders >= 2 && e.mass > 400.0f ? 0.08f : 0.035f;
+        d.powersport = true;
+        // A rider sat on a quad tips it near 0.7 g (narrow track, the rider high on it), as dry tyres can pull:
+        // the bars are held to that at speed, the trike's tighter still (below).
+        if (!e.doors)
+            p.lateralLimitG = 0.7f;
+        // The trike is a motorcycle's class (one front wheel, bars, a rider astride); the quads and the
+        // side-by-side are their own.
+        d.vehicleClass = e.doors || std::string(e.model).find("Triad") == std::string::npos ? VehicleClass::Quad
+                                                                                             : VehicleClass::Motorcycle;
+        p.antiRollStiffness = e.doors ? 9000.0f : 1500.0f; // (a quad's only roll stiffness is its springs and the rider)
+        // Without its pack (a clone with no access to Redline-Vehicles) it keeps its number but never appears.
+        if (!applyNewSetCar(d))
+            d.hidden = true;
+        // A trike's front pair stands at its one wheel: a hair apart, so the physics has two contact points.
+        if (d.frontTrack < 0.1f) {
+            d.frontTrack = 0.04f;
+            // A delta trike tips at about 0.6 g (its tipping line runs from the front tyre to the outside rear one,
+            // with 0.5 m of centre of mass above it), under what dry tyres hold: like real three-wheelers' stability
+            // systems, the bars are held to a turn that pulls 0.5 g, so a flick at highway speed can't roll it.
+            p.lateralLimitG = 0.5f;
+        }
+        list.push_back(d);
+    }
 }
 
 } // namespace sandbox

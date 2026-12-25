@@ -4,6 +4,9 @@
 //     tyres and wind on the road, all retuned to the wheel's speed and the rider's cadence
 //   * scooters and e-bikes (F2): the hub motor's whine following the wheel, the e-bike motor's hum, a foot
 //     kicking off the road, a rental's power-on chirp as it unlocks
+//   * motorbikes (F3): the engine itself (the cars' grain engine on real motorbike recordings, one table per
+//     layout: inline four, twins, V-twin, singles, two-stroke, scooter), the starter, the engine dying, the horn,
+//     pops on the overrun, the limiter's stutter, the police bike's siren
 //   * any bike: a skid, the bell, the kickstand going down and coming up, a crash (a rider thrown,
 //     a parked bike knocked flying, a hard landing)
 
@@ -21,11 +24,13 @@ class LoopVoice;
 
 namespace sandbox {
 class Simulation;
+class EnginePlayer;
 }
 
 namespace sandbox::bikes {
 
 struct Bike;
+struct BikeDesign;
 struct BikeEvent;
 class BikeSystem;
 
@@ -54,6 +59,9 @@ public:
     float rollGain() const { return m_rollGain; }
     float motorGain() const { return m_motorGain; }
     int oneShotsPlayed() const { return m_oneShots; }
+    float engineGain() const { return m_engineGain; }
+    // The engine recording table a motorbike plays (assets/sounds/engines/<name>.txt).
+    static const char* engineTableFor(const BikeDesign& d);
 
 private:
     void oneShot(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
@@ -61,6 +69,11 @@ private:
     redline::audio::AudioDevice& m_device;
     std::shared_ptr<redline::audio::LoopVoice> m_freewheel, m_chain, m_roll, m_scooterMotor, m_ebikeMotor;
     std::vector<redline::audio::ClipPtr> m_skid, m_bell, m_standDown, m_standUp, m_crash, m_kick, m_unlock;
+    std::vector<redline::audio::ClipPtr> m_start, m_stop, m_horn, m_backfire;
+    std::shared_ptr<redline::audio::LoopVoice> m_siren;
+    std::unique_ptr<EnginePlayer> m_engine;
+    uint32_t m_engineBike = 0;
+    float m_engineGain = 0.0f, m_cut = 0.0f; // m_cut: s left of a limiter stutter
     uint64_t m_lastEvent = 0;
     uint32_t m_seed = 0xb1cec0deu;
     float m_freewheelGain = 0.0f, m_chainGain = 0.0f, m_rollGain = 0.0f, m_motorGain = 0.0f;

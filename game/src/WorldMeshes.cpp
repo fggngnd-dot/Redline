@@ -30,6 +30,7 @@
 #include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
 #include "buildings/Catalog.h"
+#include "interiors/Interiors.h"
 #include "weather/Felled.h"
 
 #include <algorithm>
@@ -541,6 +542,17 @@ struct FacadeLook {
     int year = 0;           // the lot's: past years have shops of their own (springfield/ShopSigns.h), period shopfronts
     bool springfield = false; // Springfield's lot: its own shops of the year
     buildings::Room room = buildings::Room::Flat; // what's behind the windows
+    // Windows below this height (world y) have a real room behind them
+    // (interiors/): their glass gives way to it close up (room code + 8).
+    float realTop = -1.0e9f;
+    glm::vec2 realMin{0.0f}, realMax{0.0f}; // ... and in this part of the footprint (world x/z)
+    // The window code's +8 (a real room behind it, interiors/) for a window at `p` (its sill's middle).
+    float realCode(const glm::vec3& p) const
+    {
+        return p.y < realTop && p.x > realMin.x - 0.6f && p.x < realMax.x + 0.6f && p.z > realMin.y - 0.6f && p.z < realMax.y + 0.6f
+                   ? 8.0f
+                   : 0.0f;
+    }
     bool blind = false;                 // no windows over the ground floor
     const char* sign = nullptr;         // over the shop windows (nullptr: any brand)
     glm::vec3 band{-1.0f};              // the sign band's paint (negative: any)
@@ -771,7 +783,7 @@ void windowOpening(MeshBuilder& mb, const Side& s, float u0, float u1, float v0,
     // The glass: vertex colour carries (room seed, width / 4 m, height / 4 m) for the room shader.
     mb.texture = -1;
     Random r(seed);
-    const glm::vec3 room{buildings::roomCode(f.room, r.unit()), (u1 - u0) / 4.0f, (v1 - v0) / 4.0f};
+    const glm::vec3 room{buildings::roomCode(f.room, r.unit()) + f.realCode(s.at((u0 + u1) * 0.5f, v0)), (u1 - u0) / 4.0f, (v1 - v0) / 4.0f};
     const size_t first = mb.vertexCount();
     s.rect(mb, u0, u1, v0, v1, -depth, room, Material::Window);
     auto& verts = mb.data().vertices;
@@ -1029,7 +1041,7 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
             mb.texture = -1;
             s.rect(mb, a, b, v0 + 2.55f, v0 + 3.0f, -0.15f, mullion, Material::Plain); // over the door
             // A glass door, set back in a little vestibule.
-            const glm::vec3 room{buildings::roomCode(buildings::Room::Shop, rng.unit()), (b - a) / 4.0f, 2.5f / 4.0f};
+            const glm::vec3 room{buildings::roomCode(buildings::Room::Shop, rng.unit()) + f.realCode(s.at((a + b) * 0.5f, v0)), (b - a) / 4.0f, 2.5f / 4.0f};
             const size_t first = mb.vertexCount();
             s.rect(mb, a + 0.1f, b - 0.1f, v0, v0 + 2.5f, -1.0f, room, Material::Window);
             auto& verts = mb.data().vertices;
@@ -1046,7 +1058,7 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
             s.box(mb, a + 0.1f, b - 0.1f, v0, v0 + 2.5f, -1.0f, -0.95f, mullion, Material::Plain); // door frame hint
             continue;
         }
-        const glm::vec3 room{buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, rng.unit()), (b - a) / 4.0f, 2.45f / 4.0f};
+        const glm::vec3 room{buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, rng.unit()) + f.realCode(s.at((a + b) * 0.5f, v0)), (b - a) / 4.0f, 2.45f / 4.0f};
         const size_t first = mb.vertexCount();
         if (period) {
             // A dressed display window, closed at the back (shops then built them as shallow
@@ -1695,6 +1707,230 @@ StreetSides streetSides(const Lot& lot, const BlockPlan& block, const buildings:
     return s;
 }
 
+// ---- Buildings with real interiors (interiors/) -------------------------------
+
+// The front ground floor of a building with a real interior, drawn to match
+// its plan: the street doors where the plan puts them (open doorways: the
+// doors themselves swing in InteriorSystem), with a stone step, a lamp and
+// a transom; the rest windows, or a glass shopfront / lobby front.
+void interiorFront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, const interiors::PlacedPlan& pp, uint64_t seed)
+{
+    const interiors::FloorPlan& plan = pp.plan;
+    const Surfaces& sf = surfaces();
+    const float top = v0 + kGroundH;
+    struct Span { float a, b, h; };
+    std::vector<Span> doors;
+    for (const interiors::Door& d : plan.doors) {
+        if (d.floor != 0 || d.b >= 0 || !d.alongU || d.line > 0.5f)
+            continue;
+        const glm::vec3 p0 = pp.frame.P(d.t0, 0.0f, 0.0f), p1 = pp.frame.P(d.t1, 0.0f, 0.0f);
+        float a = glm::dot(p0 - s.origin, s.t), b = glm::dot(p1 - s.origin, s.t);
+        if (a > b) std::swap(a, b);
+        doors.push_back({a, b, d.height});
+    }
+    std::sort(doors.begin(), doors.end(), [](const Span& x, const Span& y) { return x.a < y.a; });
+    const glm::vec3 mullion{0.08f, 0.08f, 0.09f};
+    Random rng(seed);
+    auto doorway = [&](const Span& d) {
+        // Jambs come from the interior's door frame; here: the step, transom, lamp.
+        const float th = v0 + d.h;
+        mb.texture = -1;
+        const glm::vec3 transom{buildings::roomCode(f.room, rng.unit()) + f.realCode(s.at((d.a + d.b) * 0.5f, v0)), (d.b - d.a) / 4.0f, 0.45f / 4.0f};
+        const size_t first = mb.vertexCount();
+        s.rect(mb, d.a + 0.05f, d.b - 0.05f, th + 0.08f, std::min(th + 0.55f, top - 0.4f), -0.12f, transom, Material::Window);
+        auto& verts = mb.data().vertices;
+        const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+        for (size_t k = 0; k < 4 && first + k < verts.size(); ++k)
+            verts[first + k].uv = uvs[k];
+        s.box(mb, d.a - 0.02f, d.b + 0.02f, th, th + 0.08f, -0.14f, -0.06f, f.frame, Material::Plain); // transom bar
+        // A limestone step out onto the sidewalk.
+        mb.texture = f.trim;
+        s.box(mb, d.a - 0.25f, d.b + 0.25f, v0 - 0.02f, v0 + 0.012f, 0.0f, 0.45f, f.trimTint * 0.95f, Material::Plain);
+        // A lantern beside the door.
+        mb.texture = sf.metal;
+        s.box(mb, d.b + 0.18f, d.b + 0.32f, v0 + 2.0f, v0 + 2.32f, 0.02f, 0.18f, glm::vec3(0.08f), Material::Plain);
+        mb.texture = -1;
+        s.box(mb, d.b + 0.2f, d.b + 0.3f, v0 + 2.04f, v0 + 2.28f, 0.03f, 0.17f, glm::vec3(1.0f, 0.82f, 0.55f), Material::Emissive);
+        // The house number over the door.
+        s.box(mb, (d.a + d.b) * 0.5f - 0.18f, (d.a + d.b) * 0.5f + 0.18f, std::min(th + 0.62f, top - 0.32f),
+              std::min(th + 0.8f, top - 0.14f), 0.0f, 0.02f, glm::vec3(0.06f), Material::Plain);
+    };
+    if (f.storefront > 0) {
+        // Glass lobby / shopfront: piers, sign band, stone base, panes, the doors.
+        const float u0 = 0.45f, u1 = s.length - 0.45f;
+        mb.texture = f.wall;
+        s.rect(mb, 0.0f, u0, v0, top, 0.0f, f.tint, Material::Plain);
+        s.rect(mb, u1, s.length, v0, top, 0.0f, f.tint, Material::Plain);
+        s.rect(mb, u0, u1, v0 + 3.55f, top, 0.0f, f.tint, Material::Plain);
+        const glm::vec3 band = glm::vec3(rng.range(0.05f, 0.25f), rng.range(0.05f, 0.2f), rng.range(0.05f, 0.2f));
+        mb.texture = sf.metal;
+        s.box(mb, u0, u1, v0 + 3.0f, v0 + 3.55f, -0.02f, 0.08f, band, Material::Plain);
+        mb.texture = -1;
+        wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, signFor(SignKind::Street, hashOf(seed, 7)), u1 - u0 - 0.4f);
+        float a = u0;
+        auto glass = [&](float ga, float gb) {
+            if (gb - ga < 0.05f)
+                return;
+            mb.texture = f.trim;
+            s.box(mb, ga, gb, v0, v0 + 0.55f, -0.15f, 0.0f, f.trimTint * 0.9f, Material::Plain);
+            const int panes = std::max(1, int((gb - ga) / 2.4f + 0.5f));
+            const float pw = (gb - ga) / float(panes);
+            for (int p = 0; p < panes; ++p) {
+                const float pa = ga + pw * float(p), pb = pa + pw;
+                mb.texture = -1;
+                const glm::vec3 room{buildings::roomCode(f.room == buildings::Room::Flat ? buildings::Room::Shop : f.room, rng.unit()) +
+                                         f.realCode(s.at((pa + pb) * 0.5f, v0)),
+                                     (pb - pa) / 4.0f, 2.45f / 4.0f};
+                const size_t first = mb.vertexCount();
+                s.rect(mb, pa, pb, v0 + 0.55f, v0 + 3.0f, -0.12f, room, Material::Window);
+                auto& verts = mb.data().vertices;
+                const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+                for (size_t k = 0; k < 4; ++k)
+                    verts[first + k].uv = uvs[k];
+                s.box(mb, pa - 0.03f, pa + 0.03f, v0 + 0.55f, v0 + 3.0f, -0.14f, -0.06f, mullion, Material::Plain);
+                s.box(mb, pb - 0.03f, pb + 0.03f, v0 + 0.55f, v0 + 3.0f, -0.14f, -0.06f, mullion, Material::Plain);
+                s.box(mb, pa, pb, v0 + 2.4f, v0 + 2.46f, -0.14f, -0.06f, mullion, Material::Plain);
+            }
+        };
+        for (const Span& d : doors) {
+            glass(a, d.a - 0.08f);
+            s.box(mb, d.a - 0.08f, d.a, v0, v0 + 3.0f, -0.14f, 0.0f, mullion, Material::Plain);
+            s.box(mb, d.b, d.b + 0.08f, v0, v0 + 3.0f, -0.14f, 0.0f, mullion, Material::Plain);
+            // Over the door: a glass transom up to the sign band.
+            mb.texture = -1;
+            const glm::vec3 room{buildings::roomCode(buildings::Room::Shop, rng.unit()) + f.realCode(s.at((d.a + d.b) * 0.5f, v0)), (d.b - d.a) / 4.0f, 0.5f / 4.0f};
+            const size_t first = mb.vertexCount();
+            s.rect(mb, d.a, d.b, v0 + d.h + 0.06f, v0 + 3.0f, -0.12f, room, Material::Window);
+            auto& verts = mb.data().vertices;
+            const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+            for (size_t k = 0; k < 4; ++k)
+                verts[first + k].uv = uvs[k];
+            s.box(mb, d.a, d.b, v0 + d.h, v0 + d.h + 0.06f, -0.14f, 0.0f, mullion, Material::Plain);
+            a = d.b + 0.08f;
+        }
+        glass(a, u1);
+        mb.texture = -1;
+        return;
+    }
+    // Windows in bays, the door in its own bay.
+    const int bays = std::max(1, int(std::round(s.length / f.bay)));
+    const float bay = s.length / float(bays);
+    const float w = std::min(f.windowW, bay - 0.5f);
+    const float sill = v0 + 0.85f, head = std::min(sill + f.windowH, top - 0.35f);
+    float u = 0.0f;
+    mb.texture = f.wall;
+    for (int b = 0; b < bays; ++b) {
+        const float c = bay * (float(b) + 0.5f);
+        const float ba = bay * float(b), bb = ba + bay;
+        const Span* door = nullptr;
+        for (const Span& d : doors)
+            if (d.a < bb && d.b > ba)
+                door = &d;
+        mb.texture = f.wall;
+        if (door) {
+            const float da = std::max(door->a, ba), db = std::min(door->b, bb);
+            s.rect(mb, u, da, v0, top, 0.0f, f.tint, Material::Plain);
+            s.rect(mb, da, db, v0 + door->h, top, 0.0f, f.tint, Material::Plain);
+            u = db;
+            if (door->a >= ba - 0.01f)
+                doorway(*door);
+            continue;
+        }
+        if (w < 0.4f || head - sill < 0.6f) {
+            s.rect(mb, u, bb, v0, top, 0.0f, f.tint, Material::Plain);
+            u = bb;
+            continue;
+        }
+        s.rect(mb, u, c - w * 0.5f, v0, top, 0.0f, f.tint, Material::Plain); // pier
+        s.rect(mb, c - w * 0.5f, c + w * 0.5f, v0, sill, 0.0f, f.tint, Material::Plain);
+        s.rect(mb, c - w * 0.5f, c + w * 0.5f, head, top, 0.0f, f.tint, Material::Plain);
+        windowOpening(mb, s, c - w * 0.5f, c + w * 0.5f, sill, head, f, hashOf(seed, 92, b), true);
+        u = c + w * 0.5f;
+    }
+    mb.texture = f.wall;
+    s.rect(mb, u, s.length, v0, top, 0.0f, f.tint, Material::Plain);
+    mb.texture = -1;
+}
+
+} // namespace
+
+bool interiorShell(const BlockPlan& block, const Lot& lot, float baseY, const buildings::BuildingInfo& info,
+                   interiors::Shell& shell, int& facing)
+{
+    if (block.kind != BlockKind::Urban || lot.shop != ShopKind::None || lot.house || lot.place != PlaceId::None || lot.utility ||
+        lot.fuel)
+        return false;
+    const float density = block.density;
+    const Massing m = massingFor(lot, baseY, density);
+    if (m.glass)
+        return false;
+    FacadeLook f = lookFor(lot, info, density);
+    if (m.floors >= 10) {
+        f.windowW = f.bay - 0.75f;
+        f.windowH = 2.25f;
+    }
+    // The same street sides building() takes (open lot sides count).
+    const StreetSides faces = streetSides(lot, block, info);
+    const std::array<bool, 4>& street = faces.street;
+    const int firstStreet = faces.first;
+    if (firstStreet < 0)
+        return false;
+    facing = firstStreet;
+    // The same rolls building() makes: which neighbour-side floors get windows.
+    Random rng(hashOf(lot.seed, 79));
+    const Massing::Tier& t = m.tiers.front();
+    const auto sides = sidesOf(t.min, t.max, 0.0f);
+    shell = interiors::Shell{};
+    shell.groundH = kGroundH;
+    shell.floorH = kFloorH;
+    shell.floors = m.floors;
+    shell.windowW = f.windowW;
+    shell.windowH = f.windowH;
+    shell.sill = 0.85f;
+    shell.headroom = 0.35f;
+    for (int i = 0; i < 4; ++i) {
+        // World side i -> plan side.
+        int ps = 0;
+        for (int k = 0; k < 4; ++k)
+            if (interiors::worldSide(facing, k) == i)
+                ps = k;
+        const Side& s = sides[size_t(i)];
+        const int bays = std::max(1, int(std::round(s.length / f.bay)));
+        const float bay = s.length / float(bays);
+        const float w = std::min(f.windowW, bay - 0.5f);
+        shell.bays[ps] = bays;
+        shell.street[ps] = street[i];
+        uint32_t mask = 0;
+        // Ground floor: the front gets the interior's own frontage; other street sides a shopfront or windows.
+        const float gSill = 0.85f, gHead = std::min(gSill + f.windowH, kGroundH - 0.35f);
+        const bool bandOk = w >= 0.4f && gHead - gSill >= 0.6f;
+        if (street[i]) {
+            if (f.storefront == 1 || (i == facing && f.storefront > 0))
+                shell.storefront[ps] = true;
+            else if (f.storefront == 0 && bandOk)
+                mask |= 1u;
+        }
+        float v = t.y0 + kGroundH;
+        const float wallTop = t.y1;
+        int floorIndex = 1;
+        while (v + kFloorH <= wallTop + 0.01f) {
+            const float v1 = (v + 2.0f * kFloorH > wallTop + 0.01f) ? wallTop : v + kFloorH;
+            const bool has = street[i] || rng.chance(0.85f);
+            const float sill = v + 0.85f, head = std::min(sill + f.windowH, v1 - 0.35f);
+            if (has && w >= 0.4f && head - sill >= 0.6f && floorIndex < 32)
+                mask |= 1u << floorIndex;
+            v = v1;
+            ++floorIndex;
+        }
+        shell.windows[ps] = mask;
+    }
+    shell.W = (facing <= 1) ? lot.x1 - lot.x0 : lot.z1 - lot.z0;
+    shell.D = (facing <= 1) ? lot.z1 - lot.z0 : lot.x1 - lot.x0;
+    return true;
+}
+
+namespace {
+
 // The roof of a frame building in the wooden city (shytown::woodenLot): a pitched
 // roof of weathered shingles, its ridge running back from the street with the
 // gable to the street, and on a shop (and some others) a square false front
@@ -1830,6 +2066,16 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
     const bool roofAccess = info.access == buildings::Access::RoofOnly;
     if (roofAccess && f.style != Style::Limestone && f.style != Style::Concrete && f.style != Style::Plaster)
         f.fireEscape = true;
+    // A real interior (interiors/): its windows open onto real rooms close up,
+    // and its front has the plan's street doors.
+    interiors::PlacedPlan inner;
+    const bool realInside = info.access == buildings::Access::Interior && interiors::planForLot(block, lot, baseY, inner);
+    if (realInside) {
+        f.realTop = baseY + inner.plan.floorY(inner.plan.floors) - 0.05f;
+        const glm::vec3 a = inner.frame.P(0.0f, 0.0f, 0.0f), b = inner.frame.P(inner.plan.shell.W, inner.plan.shell.D, 0.0f);
+        f.realMin = {std::min(a.x, b.x), std::min(a.z, b.z)};
+        f.realMax = {std::max(a.x, b.x), std::max(a.z, b.z)};
+    }
     if (lot.year != 0 && lot.year < 1880)
         f.fireEscape = false; // iron fire escapes came with the building codes after the fire
 
@@ -1850,6 +2096,8 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
                     garageFront(mb, s, v, f, loading, hashOf(lot.seed, 95, i));
                 } else if (shopSide) {
                     // shopShell builds the shop's own walls and door at ground level.
+                } else if (realInside && i == inner.frame.facing) {
+                    interiorFront(mb, s, v, f, inner, hashOf(lot.seed, 91, i));
                 } else if (front && f.storefront > 0) {
                     const int n = shopsAlong(s, f);
                     for (int part = 0; part < n; ++part)
@@ -2027,10 +2275,12 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
            planked ? Material::Plain : Material::Concrete);
     mb.texture = sidewalkSurface(s.year);
     mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
-    mb.texture = sf.grass;
     Random props(hashOf(b.seed, 3));
     if (!far)
         sidewalkProps(mb, b, k, props, springfield::globeLamps(s.year), s.year != 0 && s.year < kElectricStreetLights, s.year); // any town's past year
+    // The lawns take the grass photo (kGrass only tints it). Set after the sidewalk props: their trees
+    // leave the builder untextured, which drew every city lawn as a flat lime sheet.
+    mb.texture = sf.grass;
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;
@@ -2327,6 +2577,11 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                         shopInterior(mb, lot, world.settings().kerbHeight);
                     if (lot.place != PlaceId::None)
                         buildPlaceGeometry(mb, world, lot, LayerInteriors);
+                    // Buildings with a real interior (interiors/): gone with the building when it comes down.
+                    interiors::PlacedPlan inner;
+                    if (plan.kind == BlockKind::Urban && !lotRemoved(lot.seed) &&
+                        interiors::planForLot(plan, lot, world.settings().kerbHeight, inner))
+                        interiors::buildInterior(mb, inner, g_buildingCollision);
                 }
                 if (plan.kind == BlockKind::Landmark)
                     for (const LandmarkPlacement& l : world.landmarks())
@@ -2586,6 +2841,14 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
                 out.push_back(b);
         };
         float bottom = 0.0f;
+        interiors::PlacedPlan inner;
+        if (interiors::planForLot(block, lot, kerbHeight, inner)) {
+            // Real rooms behind the windows: you can see into them (not through).
+            bottom = inner.plan.floorY(inner.plan.floors);
+            const glm::vec3 a = inner.frame.P(0.0f, 0.0f, 0.0f), b = inner.frame.P(inner.plan.shell.W, inner.plan.shell.D, 0.0f);
+            add({glm::vec2(std::min(a.x, b.x), std::min(a.z, b.z)) + kInset, glm::vec2(std::max(a.x, b.x), std::max(a.z, b.z)) - kInset,
+                 kerbHeight, kerbHeight + bottom, true});
+        }
         if (lot.shop != ShopKind::None) {
             // You can see into the shop through its window, but not out the other side.
             bottom = kShopHeight + 0.3f;

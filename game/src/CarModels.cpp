@@ -9,6 +9,7 @@
 #include <redline/Textures.h>
 
 #include <algorithm>
+#include <mutex>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -1418,6 +1419,8 @@ std::vector<CarDesign> makeCatalogue()
         else if (d.cylinders >= 12)
             d.sound = EngineSound::V12;
     }
+    addSmallVehicles(list); // vvslov's trike, quads and side-by-side (NewSetCars.h): numbers 165-169
+    addCityServiceVehicles(list); // vvslov's city service set (NewSetCars.h): after the supercars
     return list;
 }
 
@@ -5126,8 +5129,14 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
         if (d.piecePack) {
             NewSetSpec spec;
             if (readNewSetSpec(d.slug, spec)) {
+                // (The rider's grips and feet come from the pieces: read them before the pieces move out.)
+                if (d.astride)
+                    out.astride = astrideFromPack(d, spec);
                 out.parts = std::move(spec.parts);
                 out.workNames = spec.workNames;
+                out.frontBrakes = spec.frontBrakes;
+                out.rearBrakes = spec.rearBrakes;
+                out.kneel = spec.kneel;
                 if (spec.heavy) {
                     // A truck or trailer: its twin wheels are whole pieces, only a steer axle has a knuckle to draw.
                     out.heavy = true;
@@ -5135,6 +5144,8 @@ static void loadPiecePackModel(const CarDesign& d, CarModelData& out, bool lazy)
                     out.frontBrakes = !spec.towed;
                     out.rearBrakes = false;
                 }
+                // A trike: its one front wheel stands for the physics pair.
+                out.singleFront = spec.frontTrack < 0.1f;
             }
             // Its work pieces' light meshes (lpN:<piece>) by the piece's index.
             for (auto& lp : out.lightPieces)
@@ -5276,6 +5287,26 @@ CarModelData buildTrailerModel(const CarDesign& d, bool lazyPacks)
 
 CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
 {
+    // A hidden placeholder holding a catalogue number for a set still to land (NewSetCars addCityServiceVehicles):
+    // never spawned or shown, so no meshes. (Built in full, the 73 of them were 14 M triangles of model 0 on
+    // the graphics card: enough on a 16 GB Windows runner's software renderer to lose the device.)
+    if (d.slug == "reserved") {
+        // Its frame (shape, physics, seats) is model 0's, built once; only the meshes are dropped.
+        static std::mutex lock;
+        static std::unique_ptr<CarModelData> frame;
+        std::lock_guard<std::mutex> held(lock);
+        if (!frame) {
+            CarDesign whole = d;
+            whole.slug = "reserved-frame";
+            frame = std::make_unique<CarModelData>(buildCarModel(whole, lazyPacks));
+            for (redline::MeshData* m : {&frame->body, &frame->bodyFar, &frame->bodyMid, &frame->glass, &frame->wheel, &frame->wheelFar,
+                                         &frame->caliper, &frame->wheelRear, &frame->wheelRearFar, &frame->caliperRear, &frame->wheelRim,
+                                         &frame->wheelRimFar, &frame->tyreFlat, &frame->tyreFlatFar})
+                *m = {};
+            frame->lightPieces.clear();
+        }
+        return *frame;
+    }
     if (trailerLivery(d.livery))
         return buildTrailerModel(d, lazyPacks);
     CarModelData out;

@@ -152,6 +152,11 @@ void kerbSlots(const World& world, int bx, int bz, std::vector<ParkedSlot>& out,
                 if (!world.springfield()) // now and then a supercar at the kerb in the wealthy districts
                     if (const int ex = exoticModelAt(world, {slot.position.x, slot.position.z}, rng.range(0.0f, 1.0f), 1.0f / 150.0f); ex >= 0)
                         slot.model = ex;
+                // Now and then a quad, the trike or the side-by-side (Shy Town's summer street riders), picked by the
+                // spot itself so the kerb's other cars keep their draw.
+                if (!world.springfield())
+                    if (const int ps = powersportModelAt(slot.position); ps >= 0)
+                        slot.model = ps;
                 slot.paint = rng.next();
                 // Keep the kerb clear in front of the hand-built places (driveways, entrances).
                 bool blocked = false;
@@ -334,6 +339,15 @@ vehicles::Capabilities carCapabilities(const CarDesign& d)
         d.livery == Livery::Mixer || d.livery == Livery::SchoolBus || armyLivery(d.livery) || d.livery == Livery::Coroner ||
         d.livery == Livery::Mail || d.livery == Livery::AnimalControl || d.livery == Livery::SnowPlow || d.livery == Livery::Sweeper)
         c &= ~(kTrunk | kTailgate);
+    // A quad, the trike or the side-by-side: no windows, hood, dome light, locks or trunk lid. The touring trike
+    // keeps its trunk, signals and cruise control; the quads and the side-by-side have none of those.
+    if (d.powersport) {
+        c &= ~(kWindows | kHood | kInteriorLight | kLocks | kTrunk | kTailgate);
+        if (d.frontTrack < 0.1f)
+            c |= kTrunk;
+        else
+            c &= ~(kSignals | kCruise);
+    }
     return c;
 }
 
@@ -471,6 +485,8 @@ void CarSystem::remove(Car* car)
         }
 }
 
+void CarSystem::setView(const glm::vec3& position, const glm::vec3& forward) { m_crash->setView(position, forward); }
+
 void CarSystem::updateParked(const World& world, const glm::vec3& centre)
 {
     m_focus = centre;
@@ -516,9 +532,11 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     // wreck furthest from the player is tidied away (never a car someone is
     // in, a traffic or mission car, or your own last car). Without this a
     // pile-up heap kept growing until the game ran at 2 fps.
+    // A wreck in view never vanishes: the furthest out of sight goes, and only past kHardMaxWrecks
+    // (all of them in view) the furthest of all.
     for (;;) {
-        size_t worst = m_cars.size();
-        float worstD = -1.0f;
+        size_t worst = m_cars.size(), worstSeen = m_cars.size();
+        float worstD = -1.0f, worstSeenD = -1.0f;
         int wrecks = 0;
         for (size_t i = 0; i < m_cars.size(); ++i) {
             const Car& c = *m_cars[i];
@@ -527,13 +545,23 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
                 continue;
             ++wrecks;
             const float d = glm::length(c.current.position - centre);
-            if (d > worstD) {
+            if (m_crash->inSight(c.current.position)) {
+                if (d > worstSeenD) {
+                    worstSeenD = d;
+                    worstSeen = i;
+                }
+            } else if (d > worstD) {
                 worstD = d;
                 worst = i;
             }
         }
-        if (wrecks <= kMaxWrecks || worst >= m_cars.size())
+        if (wrecks <= kMaxWrecks)
             break;
+        if (worst >= m_cars.size()) {
+            if (wrecks <= kHardMaxWrecks || worstSeen >= m_cars.size())
+                break;
+            worst = worstSeen;
+        }
         Car& c = *m_cars[worst];
         if (c.slot)
             m_slotCar.erase(c.slot);
@@ -672,6 +700,22 @@ void CarSystem::stepWork(Car& c, float dt)
             c.work[k] = c.work[k] + rpm / 60.0f * dt;
             c.work[k] -= std::floor(c.work[k]);
             continue;
+        } else if (name.rfind("spin_", 0) == 0) {
+            // Brooms, augers, a spinner, a winch drum, a siren's rotor (their turn, 0..1 wrapped): as fast as the
+            // crew runs them (revolutions a minute; a still's --heavy-work sets the turn itself).
+            const auto job = c.jobs.find(name);
+            const float rpm = job != c.jobs.end() ? job->second : 0.0f;
+            if (fixed) {
+                const std::string list = fixed;
+                const size_t at = list.find(name + "=");
+                if (at != std::string::npos && (at == 0 || list[at - 1] == ',')) {
+                    c.work[k] = std::strtof(list.c_str() + at + name.size() + 1, nullptr);
+                    continue;
+                }
+            }
+            c.work[k] = c.work[k] + rpm / 60.0f * dt;
+            c.work[k] -= std::floor(c.work[k]);
+            continue;
         } else if (name == "lift") {
             // A pusher axle: down under a load, up when it's empty (and the tyres spared).
             const int f = workIndex(md, "fill");
@@ -735,9 +779,21 @@ void CarSystem::stepWork(Car& c, float dt)
                 rate = 1000.0f; // (a still: there at once)
             }
         }
+        if (name == "pack")
+            rate = 1000.0f; // (a garbage truck's packing cycle: its crew runs the stroke, 1 is back at rest like 0)
         c.work[k] += std::clamp(target - c.work[k], -rate * dt, rate * dt);
         if (!c.workStarted)
             c.work[k] = target; // (a new truck: as it is, not winding there)
+    }
+    // A bus kneeling at a stop: its front kerb-side (right) corner let down on its air bag, the body lowered by
+    // raising where that wheel's spring meets it. (Not on a crashed bus: its wheel mounts are bent already.)
+    if (const int kn = workIndex(md, "kneel"); kn >= 0 && md.kneel > 0.0f && !c.crash && c.vehicle) {
+        const float down = md.kneel * c.work[size_t(kn)];
+        if (std::abs(down - c.kneeled) > 0.002f || (down == 0.0f && c.kneeled != 0.0f)) {
+            c.vehicle->setWheelAlignment(1, glm::vec3(0.0f, down, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.vehicle->setWheelAlignment(0, glm::vec3(0.0f, down * 0.35f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            c.kneeled = down;
+        }
     }
     // What left the body this step goes out over the tail (or down the chute) and onto the road.
     c.pourRate = 0.0f;
@@ -1119,6 +1175,50 @@ std::vector<CrashEvent> CarSystem::takeCrashes()
     std::vector<CrashEvent> out;
     out.swap(m_crashes);
     return out;
+}
+
+int powersportModelAt(const glm::vec3& at)
+{
+    static const std::vector<int> models = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].powersport && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (models.empty())
+        return -1;
+    // One kerb spot in ~250 (a hash of where it is, metre by metre).
+    uint32_t h = uint32_t(int32_t(std::floor(at.x))) * 73856093u ^ uint32_t(int32_t(std::floor(at.z))) * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    if (h % 250u != 0u)
+        return -1;
+    return models[(h / 250u) % models.size()];
+}
+
+int commercialModelAt(float u, float chance)
+{
+    if (u >= chance)
+        return -1;
+    static const std::vector<int> vans = [] {
+        std::vector<int> out;
+        const auto& cat = carCatalogue();
+        for (size_t i = 0; i < cat.size(); ++i)
+            if (cat[i].commercial && !cat[i].hidden)
+                out.push_back(int(i));
+        return out;
+    }();
+    if (vans.empty())
+        return -1;
+    const int m = vans[std::min(size_t(u / chance * float(vans.size())), vans.size() - 1)];
+    if (!carpacks::ready(m)) {
+        carpacks::request(m);
+        return -1;
+    }
+    return m;
 }
 
 int exoticModelAt(const World& world, glm::vec2 p, float u, float chance)

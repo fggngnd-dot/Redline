@@ -131,7 +131,10 @@ enum class PieceDriver : uint8_t {
     SteerSlide, // a drag link or tie rod: slides with the steering (its whole travel at full lock)
     Spin,       // turns round and round: which 0 = with the engine (a fan), 1 = with the drive (prop shafts)
     Beam,       // a trailer's trailing arm: follows the mean rise of physics wheel pair `which` (0 front, 2 back)
-    Work        // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+    Work,       // a job control of its own (CarModelData::workNames[which], 0..1): landing legs, dump body, chute...
+    Aim,        // a ram's barrel or rod: turns on its own pin to point at its partner's pin (part `which`), wherever
+                // the parts they're pinned to have gone
+    Level       // hangs level about its axis however its parents turn (a bucket truck's bucket)
 };
 struct PiecePart {
     std::string name;
@@ -149,6 +152,10 @@ struct PiecePart {
     glm::vec3 stretchDir{0.0f}, stretchCentre{0.0f}; // (the point it stretches from, car frame at rest)
     std::vector<glm::vec2> stretch;
     float ease = 0.0f;            // a door that swings up: how far it first moves out sideways (+x, metres), over the first 18%
+    // A piece moved by a track instead (a roll-up door's slats, a sliding door's pop-out then slide, a ram that
+    // follows what it lifts): rows in equal steps of its control from shut to open, each a move (x, y, z metres,
+    // car frame) and a turn about +x through the pivot (degrees). The city service set's files give them.
+    std::vector<glm::vec4> track;
     // Door, Hood, Trunk and Work pieces with a table: (the control's 0..1, the share of this piece's travel), so a
     // lock rod turns out before its door swings, a ram's stages follow the body they lift.
 };
@@ -200,6 +207,9 @@ struct CarDesign {
     // Driving
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
+    // Its engine's recordings by name (assets/sounds/engines/<name>: a quad's single, a trike's V-twin, the bikes'
+    // own tables), in place of `sound`'s. Empty: `sound`'s.
+    std::string engineTable;
     int cylinders = 4;
 
     // Semis. Tractor: where the fifth wheel's pivot is (z, from the car's middle) and how high its
@@ -221,6 +231,17 @@ struct CarDesign {
     // vvslov's heavy trucks and trailers (`heavy` in their .parts): only a few on the road at once, so their light
     // copy too is read when one is about to appear (CarPacks.h).
     bool heavyPack = false;
+    // Ridden astride, not sat in (a quad, a trike: CarModelData::Astride): legs either side, hands on the bars.
+    bool astride = false;
+    // A quad, trike or side-by-side (NewSetCars.h addSmallVehicles): judged by its own class in the checks (an ATV
+    // tops out near 100-120 km/h and would roll in a turn a car takes flat).
+    bool powersport = false;
+    // A van or truck that works the city's streets (vvslov's city service set: NewSetCars.h addCityServiceVehicles):
+    // now and then one in everyday traffic (parcel vans, trades vans, box trucks, movers, buses).
+    bool commercial = false;
+    // A city transit bus (city/CityBuses.cpp): on its route, stopping at the kerb, kneeling, doors open.
+    bool transitBus = false;
+    bool aerialLadder = false; // a fire department's aerial ladder truck (EmergencyServices sends it to building fires)
     bool openCockpit = false; // no windscreen or windows at all (the Serafino Aperta, the open Hayate R4): no glass
     int year = 0;                   // the model year, where it matters (an old car is slower and stops longer); 0 = modern
     bool hasRearSeat = false;
@@ -358,10 +379,21 @@ struct CarModelData {
     bool twinWheels = false;             // a twin wheel is one piece with both tyres: drawn once per side, not split
     bool frontBrakes = true, rearBrakes = true; // which physics pairs have a brake/knuckle piece to draw
     std::vector<std::string> workNames;  // the job controls its Work pieces follow (Car::work, same order)
+    float kneel = 0.0f;                  // a bus: how far its front kerb-side corner comes down on its "kneel" control (m)
     // Work pieces cut out of the light bodies (lpN:<piece> in the light pack), posed at every distance:
     // level 1 goes with the body, 2 with the mid body, 3 with the far one.
     struct LightPiece { std::string name; int part = -1; int level = 1; redline::MeshData mesh; };
     std::vector<LightPiece> lightPieces;
+    // A trike's one front wheel (its physics front pair stands at the middle, track ~0): drawn once, between them.
+    bool singleFront = false;
+    // Ridden astride (CarDesign::astride; NewSetCars.cpp works it out from the pack's pieces): car frame at rest.
+    struct Astride {
+        bool on = false;
+        glm::vec3 gripL{0.0f}, gripR{0.0f};      // the middle of each hand grip
+        glm::vec3 footL{0.0f}, footR{0.0f};      // the balls of the feet (on the pegs or the footboards)
+        glm::vec3 steerPivot{0.0f}, steerAxis{0.0f, 1.0f, 0.0f}; // the bars turn about the head stock, one to one
+        float crouch = 0.25f;                    // how far the rider leans toward the bars (Player::BikeRide)
+    } astride;
 };
 
 // Blender-built cars (tools/cars/build_car.py): a model's folder name under assets/cars/

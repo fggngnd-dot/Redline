@@ -67,6 +67,33 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   Heavy trucks are governed at 110 km/h like fleet trucks (`governed_speed` in the handling file, m/s;
   0 = none), and spawn clean (no chrome pitting). `--engine-on` starts the `--drive` car's engine and
   puts its lights on, for night stills.
+- **City service vehicles and the city's own trucks** (vvslov's Round 1 sets, converted by
+  `tools/cars/newset/service.py`, which builds on `heavy.py`; checked by `check_heavy.py`). The 14 Redline service
+  trucks replace the old drawn ones under the same numbers and names: ambulance, pumper, packer, sweeper, rollback,
+  patcher, bucket truck, kennel van, removal van, mail truck, school bus, plow, ice cream van and the news live
+  trucks (one per station). New ones take catalogue numbers 170-219 (and 240-279 for the next sets); numbers up to
+  170 that no set has filled yet are hidden placeholders, and a vehicle whose pack is missing keeps its number the
+  same way. So far: 170-175 the Garrity 3500 Parcel and Prisoner Transport vans, the Garland Haulmate work and
+  passenger vans, the G-650 Mover 26 box truck with its liftgate and the Kazehara Hikari 16 cab-over; 176 the
+  Prairie Coach Metroline 40 city bus; 177 the Hollis Sidewinder 28 side loader; 178 the Hollis Overhand 28 front
+  loader; 179 the Halberd Skyline 107 aerial ladder truck.
+  `service.py`'s tables say what each truck's parts do. `JOBS` puts each piece on a job control, with a table where
+  one control runs a sequence: the side loader's `cart` cycle reaches out, grips, lifts and empties a cart; the
+  front loader's `bin` cycle lays its forks flat, lifts the bin over the cab and tips it; `pack` and `eject` run
+  the packers. `PATCH` fills in moves a file leaves unmeasured (the ladder's three 7.35 m fly sections, 107 ft
+  in all). `REST` moves a piece's resting place (the plow's stowed wing rests 7 degrees out, clear of its back
+  tyre). `TUCK` moves small loose chassis parts out of the steered tyres' way (the city bus's air spring brackets,
+  so it keeps its full 42 degree lock). `LOCK` and `BUMP` cap the lock and bump where the tyres would otherwise
+  touch. Tandems get a third axle.
+  Other piece drivers: `aim:` (a ram's barrel and rod point at each other's pins), `level` (a bucket stays level),
+  `spin_*` job controls (turn round and round at the rpm a crew sets), and `kneel` (`.parts` `kneel 0.1`: the
+  bus lets its front kerb corner down on its suspension). `rear_steer 1` steers the back axle (the sweeper,
+  `VehicleSettings::rearSteer`).
+  Crews drive these parts (`CityServices::workParts`, `EmergencyServices::workParts`): the packer's tippers and
+  blade, the sweeper's brooms, the rollback's bed and winch, the patcher's augers, the line crew's outriggers and
+  booms, the plow's blade, wing and spreader, the school bus's stop arm, the ice cream van's counter, the news
+  masts aimed at the story, the city bus's kneel, doors and ramp, the pumper's pump and hoses, the ambulance's
+  cot, and the aerial at building fires (outriggers set, ladder raised and run out to the worst room's windows).
 - **Driving** on Jolt's vehicle constraint (`physics/Vehicle.h`): springs, tyres with weight transfer,
   a torque curve, gearbox and brakes; road grip changes with rain, snow, slush and ice.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
@@ -105,6 +132,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Braking to a stop**: once the engine is down near idle under the brakes, the clutch lets go (as a
   torque converter does, or a driver dipping the clutch), so the engine no longer pushes the car on
   against its brakes. Lighter braking at higher revs keeps its engine braking.
+- **Engine braking**: off the throttle in gear, or with the engine stalled or switched off, the engine
+  drags the car down through its wheels: about a tenth of its pull, more at high revs, at most 0.08 g.
+  From 170 km/h a coasting car loses about 17 km/h in 4 seconds, and keeps going straight.
+- **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
+  brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
+  handbrake at once, which locked the back wheels at speed and spun it round.)
 - **Wipers** on handed-over cars run in rain and snow while the engine does: 45 strokes a minute, 65
   in a downpour, one every 4 seconds in a drizzle. Switched off mid-stroke they finish it and park
   (`game/src/vehicles/Wipers.h`).
@@ -140,6 +173,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
+  and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
+  the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
+  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
+  minutes.
+- **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
+  wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
+  headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.
+  Which bits depends on where the car was hit: lamps at the ends, glass and trim along the sides. They carry
+  the car's momentum and the hit's push, bounce back off a wall instead of flying through it, skip once
+  and lie still where they land. Up to 2,400 stay (3,600 while all of them are in view), drawn within 70 m as
+  one instanced mesh per kind. Torn-off wheels keep turning and roll off down the road.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls
@@ -152,10 +198,58 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 `game/src/bikes/`: bicycles that balance their turns, pedal to real speeds, brake, stoppie, bunny hop
 and throw their rider in a crash; share bikes at docks; rental e-scooters ridden standing on the deck.
 
+## Motorbikes
+
+vvslov's Round 1 bikes set: 19 two-wheelers (sport bikes, nakeds, a café racer, an electric, tourers,
+adventure bikes, a supermoto, two motocross bikes, cruisers and the Rondine 150 scooter), each modelled
+part by part. `tools/bikes/convert_bike.py SRC KEY --slug SLUG` turns a model into three files in
+`assets/vehicles/<slug>/`: `<slug>.near.bikepack` (the full bike up close), `<slug>.bikepack` (three lighter
+copies for further away) and `<slug>.bike` (sizes, wheels, the seat, and how each piece moves).
+`bikes/BikePackView.cpp` draws them: the bars and fork turn about the steering head, the fork slides on
+its springs, the swingarm follows the back wheel, the levers and pedals move with the brakes, clutch and
+gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
+gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
+top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
+and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace seven of the older drawn ones
+(Lucca 125 by the Rondine 150, Raiden 1000 by the Arashi 1000R, Bestia 937 by the Nightjar 900, Prairie 1868 by
+the Highwayman ST, Alpen T 1250 by the Reise 1300 X, Takara MX 450 by the Stelvar MX 450, SR Volt by the
+Arashi E): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
+the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
+
+## Quads, the trike and the side-by-side
+
+The Ironwake Triad trike, the Tarrock Bandit 350 and Bandit 700R sport quads, the Tarrock Packhorse 570
+utility quad and the Tarrock Sidewinder Turbo side-by-side are cars to the game (catalogue numbers
+165-169, `addSmallVehicles` in `NewSetCars.cpp`), converted by `tools/cars/newset/small.py`. They're
+ridden astride (`CarDesign::astride`): the rider's hands stay on the grips as the bars turn, feet on the
+pegs or footboards. The trike's one front wheel stands for the physics' front pair. Their wishbones,
+trailing arms and camber links swing with their own wheel, a sport quad's swingarm follows its solid rear
+axle, and the engines use the motorbikes' recordings. `RedlineDrivingChecks` judges them by their own
+class (`CarDesign::powersport`): 0-80 km/h, a top speed between a utility quad's and a touring trike's,
+a steady half-g bend without lifting a wheel. A quad rolls well before a car would, as real ones do.
+Like a real three-wheeler's stability system, roll-over mitigation (`VehicleSettings::lateralLimitG`: the trike
+0.5 g, the quads 0.7 g) holds the bars to a turn they can take at the speed they're going, so a full-key
+lane change at 110 km/h on a dry road neither tips nor spins them; the driving checks try exactly that.
+
 ## Boats
 
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
 [[Water and Wildlife|Water-and-Wildlife]].
+
+## The vehicle showroom
+
+A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
+`CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable.
+It is not on the map: it only exists while you are in it, hung high over the open lake, and it goes
+away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
+VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
+showroom* (takes you back to where you were). From the command line: `--vehicle-showroom [ROW]`.
+
+The layout is worked out from the catalogues each time it opens, so a new vehicle shows up by itself.
+Rows wrap past 150 m, rows are as deep as their longest vehicle and the roof clears the tallest one,
+so big trucks, RVs and aircraft fit. Boats are not in it (they need water). Code:
+`game/src/showroom/VehicleShowroom.*`; `RedlineShowroomChecks` checks that every vehicle has a place,
+nothing overlaps and the hall opens and closes cleanly.
 
 ## Adding a one-off
 

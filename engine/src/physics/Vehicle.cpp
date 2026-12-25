@@ -183,6 +183,15 @@ float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, co
 constexpr float kPi = 3.14159265f;
 constexpr float kAirDensity = 1.225f; // kg/m³
 
+// A wheel's steering lock (radians; Jolt turns every wheel by its own lock times the input): the front pair's, or
+// on a rear-steered machine the back pair's, turned the other way so the same input turns the same way.
+float steerLimit(const VehicleSettings& s, bool front)
+{
+    if (s.trailer || front == s.rearSteer)
+        return 0.0f;
+    return s.maxSteerDegrees * kPi / 180.0f * (front ? 1.0f : -1.0f);
+}
+
 // The body's collision shape: a convex hull around the outline, with the
 // centre of mass moved down and forward to where the heavy parts are.
 JPH::RefConst<JPH::Shape> makeBodyShape(const VehicleSettings& s)
@@ -324,7 +333,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             m_rearTarget = m_rearLevel = restLength;
         w->mRadius = radius;
         w->mWidth = width;
-        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mMaxSteerAngle = steerLimit(s, front);
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
         w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque; // a trailer's spring brakes hold every axle
         // A ~20 kg wheel and tyre on a car; a heavy truck's are far heavier (a 22.5 in steel wheel and
@@ -355,7 +364,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     cs->mEngine.mMaxTorque = s.engineTorque;
     cs->mEngine.mMinRPM = s.idleRpm;
     cs->mEngine.mMaxRPM = s.redlineRpm;
-    cs->mEngine.mInertia = 0.25f;
+    cs->mEngine.mInertia = s.engineInertia;
     cs->mEngine.mAngularDamping = 0.15f;
     cs->mEngine.mNormalizedTorque.Clear(); // a typical petrol engine: weak at idle, peak in the middle, fading at the top
     cs->mEngine.mNormalizedTorque.AddPoint(0.0f, 0.65f);
@@ -956,7 +965,7 @@ void Vehicle::retune(const VehicleSettings& in)
             continue;
         const bool front = i < 2;
         setSpring(*w, s, front);
-        w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        w->mMaxSteerAngle = steerLimit(s, front);
         if (!m_detached[size_t(i)]) {
             w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f);
             w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque;
@@ -1027,9 +1036,9 @@ void Vehicle::applyDrivetrain()
     if (diffs.size() == 1)
         diffs.front().mEngineTorqueRatio = 1.0f;
     // A bent rack: less lock either way (a trailer has none).
-    for (int i = 0; i < 2 && !m_settings.trailer; ++i)
+    for (int i = 0; i < 4 && !m_settings.trailer; ++i)
         if (JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)])
-            w->mMaxSteerAngle = m_settings.maxSteerDegrees * kPi / 180.0f * std::clamp(d.steering, 0.2f, 1.0f);
+            w->mMaxSteerAngle = steerLimit(m_settings, i < 2) * std::clamp(d.steering, 0.2f, 1.0f);
 }
 
 void Vehicle::setEnginePower(float fraction)
@@ -1087,6 +1096,7 @@ void Vehicle::gearFor(float forwardSpeed)
 
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
 {
+    m_rollingOn = false; // put down standing still
     JPH::BodyInterface& bi = m_world.bodies();
     bi.SetPositionAndRotation(m_body, toJolt(position), toJolt(rotation), JPH::EActivation::Activate);
     bi.SetLinearAndAngularVelocity(m_body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
@@ -1259,7 +1269,20 @@ void Vehicle::park()
     m_parked = true;
     levelAirRide(m_lastDt);
     m_steer = 0.0f;
-    m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, 1.0f);
+    // Nobody at the wheel of a car that was moving (the driver thrown out, or jumped): it rolls on
+    // in gear with its brakes off, slowed by the engine and the road, until it has all but stopped.
+    // Pulling the handbrake there locked the back wheels at speed and spun it round.
+    if (m_rollingOn && std::abs(m_state.forwardSpeed) < 1.0f)
+        m_rollingOn = false;
+    m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, m_rollingOn ? 0.0f : 1.0f);
+    if (m_rollingOn) {
+        JPH::BodyInterface& bi = m_world.bodies();
+        const glm::vec3 v = toGlm(bi.GetLinearVelocity(m_body));
+        const float vv = glm::length(v);
+        if (vv > 1.0f)
+            bi.AddForce(m_body, toJolt(-v * (0.5f * kAirDensity * m_settings.dragCoefficient * m_settings.frontalArea * vv)));
+        engineBraking();
+    }
     updateTyres(m_lastDt);
     applyScrapes();
     applyAntiRollBars();
@@ -1296,9 +1319,35 @@ void Vehicle::tow(const Vehicle& tractor, float dt)
     }
 }
 
+void Vehicle::engineBraking()
+{
+    if (m_state.forwardSpeed < 3.0f)
+        return;
+    int down = 0; // through the tyres, so only with them on the road
+    for (const JPH::Wheel* w : m_constraint->GetWheels())
+        down += w->HasContact() ? 1 : 0;
+    if (down < 2)
+        return;
+    JPH::BodyInterface& bi = m_world.bodies();
+    const JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    const float ratio = std::abs(t.GetCurrentRatio()) * m_settings.finalDrive;
+    if (t.GetCurrentGear() > 0 && t.GetClutchFriction() >= 1.0f && m_controller->GetTransmission().mClutchStrength > 0.0f && ratio > 0.0f) {
+        const float rpm = m_controller->GetEngine().GetCurrentRPM();
+        const float spin = std::clamp((rpm - m_settings.idleRpm) / std::max(m_settings.redlineRpm - m_settings.idleRpm, 500.0f), 0.0f, 1.0f);
+        const float torque = m_baseTorque * (0.05f + 0.09f * spin);
+        const float most = 0.08f * m_settings.mass * 9.81f;
+        const float push = std::min(torque * ratio / std::max(m_settings.wheelRadius, 0.1f), most);
+        if (std::isfinite(push) && push > 0.0f) {
+            const glm::quat rot = toGlm(bi.GetRotation(m_body));
+            bi.AddForce(m_body, toJolt(rot * glm::vec3(0.0f, 0.0f, -push)));
+        }
+    }
+}
+
 void Vehicle::drive(const DriverInput& in, float dt)
 {
     m_parked = false;
+    m_rollingOn = true;
     m_lastDt = std::clamp(dt, 1e-4f, 0.1f);
     JPH::BodyInterface& bi = m_world.bodies();
     const float speed = m_state.forwardSpeed;
@@ -1315,6 +1364,13 @@ void Vehicle::drive(const DriverInput& in, float dt)
     const float target = std::clamp(in.steer, -1.0f, 1.0f) * speedFactor;
     const float rate = (std::abs(target) < std::abs(m_steer) || target * m_steer < 0.0f) ? 7.0f : 4.5f;
     m_steer += std::clamp(target - m_steer, -rate * dt, rate * dt);
+    if (m_settings.lateralLimitG > 0.0f && std::abs(speed) > 1.0f) {
+        // A turn of radius R = wheelbase / angle at speed v pulls v^2 / R: hold the angle to the limit's.
+        const float most = m_settings.lateralLimitG * 9.81f * std::max(m_settings.wheelbase, 0.5f) / (speed * speed);
+        const float lock = std::max(m_settings.maxSteerDegrees, 1.0f) * 3.14159265f / 180.0f;
+        const float cap = std::min(std::atan(most) / lock, 1.0f);
+        m_steer = std::clamp(m_steer, -cap, cap);
+    }
 
     // One pedal for "go" and one for "stop": the brake key reverses once
     // the car has stopped, like most driving games.
@@ -1457,6 +1513,13 @@ void Vehicle::drive(const DriverInput& in, float dt)
             m_state.stability = false;
         }
     }
+    // Engine braking: off the throttle in gear (or with the engine dead: a stalled one turned by the
+    // wheels drags harder still), the crank's friction and pumping push back on the wheels, about a
+    // tenth of its pull and more the faster it spins. Jolt's engine barely drags, so a car coasting
+    // at 170 km/h with its engine off lost speed to the air alone. Not while braking: the brakes
+    // checks stay the brakes'.
+    if (forward == 0.0f && brake == 0.0f && handbrake == 0.0f)
+        engineBraking();
     // Nobody touching anything when almost stopped: hold the car (no creeping).
     if (forward == 0.0f && brake == 0.0f && std::abs(speed) < 0.5f)
         brake = 0.3f;

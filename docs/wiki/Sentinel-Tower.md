@@ -44,11 +44,20 @@ walking through with trays and coffee, people at the rails). The oak is `Surface
 places). Upstairs: offices and co-working, and a 2,800 m2 prairie roof garden with oaks, gravel paths
 and benches. The Wacker Drive entrance is open across the west tube's whole face, five bays between
 the tube's black columns, under a black spandrel with the tower's name, up two broad granite steps.
-Inside, a cross beam spans all five bays with a row of windows over it; three flights whose risers
+Inside, a cross beam spans all five bays with a row of windows over it; three flights of dark granite treads whose risers
 glow as even panels climb the middle bays between glass balustrades with brass-capped rails (the
-outer flights split by a centre rail) to a travertine wall under Shy Town's own sculpture, a cloud of
-some 3,200 hanging discs shading from graphite to white; the outer bays have planters on the
+outer flights split by a centre rail) to a travertine wall (its outer bays dark grey panels in black frames with a lit slot at the head) under Shy Town's own sculpture, a cloud of
+some 6,000 hanging discs (about 13 m by 5 m, 2 m deep) shading from graphite to white; the outer bays have planters on the
 gallery's edge and slim, pale sea-green wayfinding totems. Street lights wash the steel at night.
+The Franklin Street entrance in the east tube is the tenants' everyday way in: stone piers and an
+air-curtain header at the doors, a travertine security desk with its screens, a line of ten speed
+gates (nine lanes, the middle one wide) with glass balustrades to the walls, stone benches, and the
+core's east face in the same travertine with the lit tenant directory, the tower's name and the
+banks' floor signs over the way into the lift lobby. The whole street floor has a honed stone floor
+in 4 ft squares and its columns cased in stone (`lobbyColumn`); every lift door has a hall lantern
+(green up, amber down) and, on the lobby floors, a plate of the floors it serves. On the Wacker
+gallery the tenants' lounge has a rug, a softly lit stretched ceiling and a drape of fine metal
+chain. (The real Franklin entrance is about 6 ft below the plaza; ours stays level with the street.)
 The Jackson side has a steel wall of tilted tiles
 that shiver in the wind and the Skydeck's own entrance.
 
@@ -72,11 +81,20 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   cases each holding a detailed model of one of the city's towers; a photo stage with the two
   antennas full size, a panorama that wraps round floor to ceiling and a printed floor of the city
   seen straight down; a walk-through El car; the ten-foot deep-dish pizza; the Great Fire wall; a
-  blues stage; a theatre; gallery walls of prints. Visitors stand about taking pictures while you
+  blues stage; a theatre; gallery walls of prints; a dark tunnel over the glowing river (raised
+  bridge leaves against bands of rippling light, "The River Runs Backward"); a comedy club's stage
+  before old brick; a full-size street to pose on (a greystone and two brick three-flats with their
+  stoops, a street lamp, a ballpark's ivy wall and scoreboard); and a playground of soft blocks on
+  the street grid. Floor 103 has a sequin wall of loose gold and silver discs facing the express
+  lifts. The museum floor is polished concrete (`Surfaces::polished`) with saw cuts every 4.5 m,
+  the exhibits' light and the track lights' pools baked into its vertices, paler down the
+  visitors' route and darker along the walls. Visitors stand about taking pictures while you
   are near (`TowerLayout::visitors`, spawned by `TowerSystem::updateVisitors`).
 - Every picture in the museum is a frame the game drew of Shy Town
   (`tools/sentinel/make_museum_prints.py` renders and cuts them into `assets/textures/sentinel/`),
-  never a photo or a generated image. They are textures on `Material::Sign` (backlit film).
+  never a photo or a generated image. The Wacker lounge's 6 m print is its own sheet
+  (`lounge.jpg`: two frames from 190 m east of the tower, one per row; `make_museum_prints.py BIN lounge`
+  remakes only it). They are textures on `Material::Sign` (backlit film).
 
 ## Lifts and the Skydeck
 
@@ -87,7 +105,8 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   a worn, mottled grey concrete-look floor, brushed-steel coin telescopes (rounded heads on curved arms), a lit
   transit map and a backlit jump-for-the-camera photo of the city, visitors. The east bay, past the
   exhibit wall and looking out over the lake and the downtown towers, is a lounge for events: a
-  dropped ceiling of white tiles, a white bar, cocktail tables in floor-length cloths. After dark
+  dropped ceiling of white tiles, a white bar with a back bar against the exhibit wall (a dark
+  cabinet, a mirror, two lit glass shelves of green, amber and clear bottles), cocktail tables in floor-length cloths. After dark
   teal uplights glow at every pier's head. On this floor only, the
   facade's light fins stop at slim mullions and the column covers go shallow, so the glass reads
   wide and clear from inside. Real lamps: warm pools under the track spots; by day sunlight pooling along the glass
@@ -104,3 +123,14 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
 `RedlineTowerChecks` tests the setbacks against the real floors, the Skydeck height, the Ledge,
 floor lookups down to LL2, an express ride from LL2 to 103 and walking out onto the Ledge. See
 [[Headless Checks|Headless-Checks]].
+
+## Indoor light and air
+
+Every lit room of the tower is an indoor volume for the renderer (at most 16 a frame, nearest
+first). Lift cars only take a slot when you are in or right beside one (two at most), so the
+lobby you stand in always keeps its own: a room left out is lit as outdoors (snow on the floor,
+black floor reflections). Indoors, in this tower and every other building, nobody's breath and no
+exhaust shows in the cold. Polished floors indoors reflect only what is on screen, fading out
+with distance (a miss shows the floor as it is, never the outdoor sky). A sill closes the 12 cm
+running gap between a lift car and the landing.
+

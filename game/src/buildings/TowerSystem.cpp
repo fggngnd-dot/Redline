@@ -38,6 +38,9 @@ JPH::RefConst<JPH::Shape> cabShape(const TowerLayout& L, float side)
         s.AddShape(JPH::Vec3(c.x, c.y, c.z * side), JPH::Quat::sIdentity(), box(half));
     };
     add({0.0f, -0.08f, 0.0f}, {w, 0.08f, d});                             // floor
+    // The sill: an aluminium strip out from under the doors across the running gap to the
+    // landing's sill (2 cm left between them, as a real car's), so no foot drops in the gap.
+    add({0.0f, -0.03f, d + 0.05f}, {L.doorWidth * 0.5f + 0.1f, 0.03f, 0.05f});
     add({0.0f, h + 0.05f, 0.0f}, {w, 0.05f, d});                          // roof
     add({0.0f, h * 0.5f, -d + kWall * 0.5f}, {w, h * 0.5f, kWall * 0.5f}); // back
     add({-w + kWall * 0.5f, h * 0.5f, 0.0f}, {kWall * 0.5f, h * 0.5f, d}); // sides
@@ -367,7 +370,11 @@ void TowerSystem::litRooms(const glm::vec3& near, float reach, std::vector<redli
     // if out in the sun, the sun's shadow map (far too coarse for a closed shaft) drawing big
     // squares of light that crawled over its floor and walls on the way up.
     const TowerLayout& L = *m_layout;
-    std::vector<std::pair<float, TowerRoom>> list;
+    // Only the car you're in or stepping into (within 4 m), at most two: with every car within
+    // 25 m the lobby's dozens of cars took every indoor slot the renderer has (16, about ten for
+    // the towers and places), so the lobby itself dropped out and was lit as outdoors (black
+    // ceilings, the outdoor probe in the polished floor) on and off as the cars moved.
+    std::vector<std::pair<float, TowerRoom>> list, cars;
     for (const Shaft& s : m_shafts) {
         TowerRoom car;
         const glm::vec3 f = cabFloor(s);
@@ -375,9 +382,13 @@ void TowerSystem::litRooms(const glm::vec3& near, float reach, std::vector<redli
         car.box.include(f + glm::vec3(L.cabWidth * 0.5f + 0.1f, L.cabHeight + 0.1f, L.cabDepth * 0.5f + 0.1f));
         car.light = {0.95f, 0.86f, 0.72f};
         const float d = glm::length(glm::clamp(near, car.box.min, car.box.max) - near);
-        if (d < std::min(reach, 25.0f))
-            list.push_back({d - 1000.0f, car}); // ahead of the floors it passes
+        if (d < std::min(reach, 4.0f))
+            cars.push_back({d - 1000.0f, car}); // ahead of the floors it passes
     }
+    std::sort(cars.begin(), cars.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (cars.size() > 2)
+        cars.resize(2);
+    list = std::move(cars);
     for (const TowerRoom& r : L.rooms) {
         const glm::vec3 c = glm::clamp(near, r.box.min, r.box.max);
         const float d = glm::length(c - near);
