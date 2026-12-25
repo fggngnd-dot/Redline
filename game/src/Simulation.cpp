@@ -2815,6 +2815,9 @@ void Simulation::respawnAt(StationKind kind, const char* what)
         m_body->treat(true); // stitched and set while you were out
         m_body->takeHealthChange();
     }
+    if (kind == StationKind::Hospital)
+        m_fight->bodyFor(0).treatFace(); // the ER iced and stitched the face: both eyes open again
+
     if (s) {
         dropPlayerAt(s->door.x + std::sin(s->yaw) * 1.5f, s->door.y + std::cos(s->yaw) * 1.5f, s->yaw);
         m_messages.push_back(std::string(what) + " " + s->name);

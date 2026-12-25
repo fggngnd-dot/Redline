@@ -4115,6 +4115,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         const float up[4] = {upscaleSharpness, 0.0f, 0.0f, 0.0f};
         drawFullscreen(cl, m_upscalePso.Get(), back, T_FXAA, 0, up);
+    } else if (static const float dlssSharpen = std::getenv("REDLINE_DLSS_SHARPEN") ? std::strtof(std::getenv("REDLINE_DLSS_SHARPEN"), nullptr) : -1.0f;
+               dlss && m_postAtDisplay && (dlssSharpen >= 0.0f ? dlssSharpen : dlssSharpness) > 0.0f && m_upscalePso) {
+        // DLSS's picture is soft at a distance (NVIDIA dropped its own sharpening): the same
+        // contrast-adaptive sharpening as the upscaler, at the window's size (its Catmull-Rom
+        // filter lands on whole pixels there, so only the sharpening does anything).
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows, &localMore);
+        transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float up[4] = {std::clamp(dlssSharpen >= 0.0f ? dlssSharpen : dlssSharpness, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f};
+        drawFullscreen(cl, m_upscalePso.Get(), back, T_FXAA, 0, up);
     } else if (antiAliasing && !m_taa.active) { // temporal AA replaces FXAA
         drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows, &localMore);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

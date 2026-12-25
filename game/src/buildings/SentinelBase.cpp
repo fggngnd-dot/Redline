@@ -546,7 +546,8 @@ void wackerPortal(const Ctx& c)
     const glm::vec3 granite{0.3f, 0.3f, 0.31f};
     floorQuad(c, x - 6.0f, -half - 1.0f, x - 3.4f, half + 1.0f, 0.012f, granite, Material::Plain);
     boxL(c, {x - 3.4f, 0.0f, -half - 0.6f}, {x - 1.7f, 0.07f, half + 0.6f}, granite * 0.95f, Material::Plain);
-    boxL(c, {x - 1.7f, 0.0f, -half - 0.2f}, {x + 0.4f, 0.14f, half + 0.2f}, granite * 0.9f, Material::Plain);
+    // (The upper step lies under the spandrel and the tower: Interior, so no snow settles on it.)
+    boxL(c, {x - 1.7f, 0.0f, -half - 0.2f}, {x + 0.4f, 0.14f, half + 0.2f}, granite * 0.9f, Material::Interior);
     for (const auto& [nx, ny] : {std::pair{x - 3.4f, 0.07f}, std::pair{x - 1.7f, 0.14f}})
         boxL(c, {nx - 0.002f, ny - 0.03f, -half - (ny < 0.1f ? 0.6f : 0.2f)}, {nx + 0.06f, ny + 0.002f, half + (ny < 0.1f ? 0.6f : 0.2f)},
              granite * 1.6f, Material::Plain);
@@ -1279,7 +1280,11 @@ void wackerLobby(const Ctx& c)
         boxL(c, {kGalleryX0 + 0.1f, kGalleryY, std::min(za, zb)}, {kGalleryX0 + 1.0f, kGalleryY + 0.75f, std::max(za, zb)}, glm::vec3(0.08f, 0.08f, 0.085f),
              Material::Interior);
         for (int k = 0; k < 3; ++k)
-            bush(c.mb, c.P(kGalleryX0 + 0.55f, kGalleryY + 0.7f, glm::mix(za, zb, 0.2f + 0.3f * float(k))), 0.75f, 0x9A47E5ull + uint64_t(k) + (sgn > 0 ? 7u : 0u));
+            // Tall leaves standing up out of the planter (a round bush 1.5 m across read from the
+            // stair as a green heap lying on the floor), in a deeper indoor green.
+            for (int j = 0; j < 3; ++j)
+                bush(c.mb, c.P(kGalleryX0 + 0.55f, kGalleryY + 0.7f + 0.3f * float(j), glm::mix(za, zb, 0.2f + 0.3f * float(k)) + 0.12f * float(j - 1)),
+                     0.42f - 0.06f * float(j), 0x9A47E5ull + uint64_t(k * 3 + j) + (sgn > 0 ? 7u : 0u), glm::vec3(0.55f, 0.6f, 0.5f));
     }
     auto flightRail = [&](float z, bool glass) {
         // Along the flight's slope: posts every 1.2 m, a brass-capped handrail 0.95 m over the nosings.
@@ -1415,7 +1420,14 @@ void wackerLobby(const Ctx& c)
     Random rng(0x57A41196ull);
     // (About the real one's size: some 13 m by 5 m in plan, over the middle flight and out over
     // the inner bays, a 2 m deep mass.)
-    const float x0 = kGalleryX0 - 4.5f, x1 = kGalleryX0 + 4.2f, top = 7.15f, zr = 6.6f;
+    // Its underside keeps 2.6 m clear of the stair and gallery below it everywhere (the stair
+    // climbs 4.04 m over 6.9 m to the gallery at kGalleryX0), so the mass hangs deepest out
+    // over the lower steps and thins to a layer under the ceiling over the gallery.
+    const float x0 = kGalleryX0 - 6.0f, x1 = kGalleryX0 + 3.0f, top = 7.15f, zr = 6.6f;
+    auto floorUnder = [](float x) {
+        const float run = 23.0f * 0.3f; // 23 risers of 0.3 m (Run::risers for 4.04 m)
+        return x >= kGalleryX0 ? kGalleryY : std::max(0.0f, kGalleryY * (1.0f - (kGalleryX0 - x) / run));
+    };
     int made = 0;
     for (int tries = 0; tries < 40000 && made < 6000; ++tries) {
         const float x = rng.range(x0, x1), z = rng.range(-zr, zr);
@@ -1423,7 +1435,9 @@ void wackerLobby(const Ctx& c)
         // The underside: a long belly sagging 1.6 m in the middle, a ripple along it, tucked up at
         // the ends and the edges; the mass is 0.5-0.9 m thick above it.
         const float belly = 1.5f * (1.0f - w * w) * std::sin(kPi * std::clamp(u * 1.05f, 0.0f, 1.0f)) * (0.8f + 0.2f * std::sin(z * 0.9f + u * 3.0f));
-        const float under = top - 0.35f - belly, thick = 0.6f + 0.7f * (1.0f - w * w);
+        const float under = std::max(top - 0.35f - belly, floorUnder(x) + 2.6f), thick = 0.6f + 0.7f * (1.0f - w * w);
+        if (under > top - 0.3f)
+            continue;
         const glm::vec3 m{x, rng.range(under, std::min(top - 0.25f, under + thick)), z};
         ++made;
         const float r = rng.range(0.11f, 0.17f), yaw = rng.range(0.0f, kPi);

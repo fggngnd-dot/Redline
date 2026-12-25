@@ -50,13 +50,15 @@ come from 1960, radar speed traps from 1955 and spike strips from 1990. Checked 
   they do to the street, props, cars (holes, glass, tyres, fuel tanks) and people.
 - **Hand-to-hand** (`fight/`): martial-art styles with combos, kicks, knees, elbows, throws, clinches
   and the ground game; blows measured against real impact data decide what they do to the head, the
-  liver, the legs and balance. Brawlers grab guns, disarm, and dropped guns can go off.
+  liver, the legs and balance. Brawlers grab guns, disarm, and dropped guns can go off. An eye
+  swollen shut (or full of blood) shades that side of the screen with a soft fade until it heals,
+  about half a game day; the hospital treats it at once.
 - **Wounds** (`damage/`): where a person is hurt and how badly, bleeding, limping, crawling, bleeding
   out; ambulances can save them. **Gore** (`gore/`) is adjustable: off, reduced or full.
 - **Stealth** (`stealth/`): everyone with eyes has a detection meter that fills while they can see
   you doing something worth noticing; sneak, hide, take down from behind, avoid cameras, cut the power
   to a district.
-- **Wasted** holds on the aftermath, then the hospital and a bill.
+- **Wasted** holds on the aftermath, then the hospital (wounds stitched, face iced) and a bill.
 
 Checks: `RedlineServicesChecks`, `RedlinePursuitChecks`, `RedlineTrafficStopChecks`,
 `RedlineFightChecks`, `RedlineGoreChecks`, `RedlineStealthChecks`, `RedlineInvestigationChecks`.

@@ -65,6 +65,8 @@ struct FightBody {
     float ribs = 0.0f;          // cracked past 1 (weeks): body shots hurt far more, breath goes
     // 0..1 how well they see out of that side (a shut eye or blood in it).
     float sight(int side) const;
+    // Treated at the hospital: the swelling down until both eyes open, cuts closed, no bleeding.
+    void treatFace();
     // 0..1 how well they breathe (a broken nose, cracked ribs): stamina comes back slower.
     float breathing() const;
     bool noseBroken() const { return nose >= 1.0f; }

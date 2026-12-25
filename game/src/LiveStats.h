@@ -51,6 +51,11 @@ struct LiveWorldStats {
     float streamCacheMB = 0.0f;
     float streamDetailScale = 1.0f;
     float speedKmh = 0.0f;
+    // See-through effects (fx/EffectBudget.h) in the last frame: puffs drawn
+    // and left out, and the screens of overdraw kept (budget 5).
+    size_t effectPuffs = 0;
+    size_t effectDropped = 0;
+    float effectScreens = 0.0f;
 };
 
 class LiveStats {

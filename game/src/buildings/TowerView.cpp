@@ -42,6 +42,11 @@ MeshData cabMesh(const TowerLayout& L, float side)
         mb.box(lo, hi, col, m, false);
     };
     boxS({-w, -0.16f, -d}, {w, 0.0f, d}, stone, Material::Interior);          // floor
+    // The sill across the running gap to the landing (TowerSystem's cabShape has it too), its
+    // grooved aluminium face, and a dark strip of the gap's shadow along its outer edge.
+    boxS({-L.doorWidth * 0.5f - 0.1f, -0.06f, d}, {L.doorWidth * 0.5f + 0.1f, 0.0f, d + 0.1f}, glm::vec3(0.55f, 0.55f, 0.53f), Material::Interior);
+    for (float g = d + 0.015f; g < d + 0.095f; g += 0.02f)
+        boxS({-L.doorWidth * 0.5f - 0.1f, 0.0f, g}, {L.doorWidth * 0.5f + 0.1f, 0.002f, g + 0.006f}, glm::vec3(0.3f), Material::Interior);
     boxS({-w, h, -d}, {w, h + 0.1f, d}, glm::vec3(0.3f), Material::Interior); // roof
     boxS({-w, 0.0f, -d}, {w, h, -d + t}, wood, Material::Interior);           // back: wood panels
     boxS({-w, 0.0f, -d}, {-w + t, h, d}, steel, Material::Metal);
