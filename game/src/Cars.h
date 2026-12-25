@@ -248,9 +248,13 @@ public:
     static constexpr float kPhysicsRange = 85.0f;
     static constexpr float kDespawnRange = 140.0f;
     // At most this many wrecks (damage past kWreckDamage) are kept: the furthest go first.
+    // Only wrecks out of sight go; with every one in view, up to kHardMaxWrecks stay.
     static constexpr int kMaxWrecks = 10;
+    static constexpr int kHardMaxWrecks = 24;
     static constexpr float kWreckDamage = 0.3f;
 
+    // The camera (main.cpp, each frame): wrecks and their pieces are only tidied away out of sight.
+    void setView(const glm::vec3& position, const glm::vec3& forward);
     void setNightLights(bool on) { m_night = on; }
     // How light it is (0 night .. 1 noon) and whether it's pouring: the automatic headlights' sensor.
     void setAmbient(float daylight, bool heavyRain)

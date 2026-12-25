@@ -471,6 +471,8 @@ void CarSystem::remove(Car* car)
         }
 }
 
+void CarSystem::setView(const glm::vec3& position, const glm::vec3& forward) { m_crash->setView(position, forward); }
+
 void CarSystem::updateParked(const World& world, const glm::vec3& centre)
 {
     m_focus = centre;
@@ -516,9 +518,11 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     // wreck furthest from the player is tidied away (never a car someone is
     // in, a traffic or mission car, or your own last car). Without this a
     // pile-up heap kept growing until the game ran at 2 fps.
+    // A wreck in view never vanishes: the furthest out of sight goes, and only past kHardMaxWrecks
+    // (all of them in view) the furthest of all.
     for (;;) {
-        size_t worst = m_cars.size();
-        float worstD = -1.0f;
+        size_t worst = m_cars.size(), worstSeen = m_cars.size();
+        float worstD = -1.0f, worstSeenD = -1.0f;
         int wrecks = 0;
         for (size_t i = 0; i < m_cars.size(); ++i) {
             const Car& c = *m_cars[i];
@@ -527,13 +531,23 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
                 continue;
             ++wrecks;
             const float d = glm::length(c.current.position - centre);
-            if (d > worstD) {
+            if (m_crash->inSight(c.current.position)) {
+                if (d > worstSeenD) {
+                    worstSeenD = d;
+                    worstSeen = i;
+                }
+            } else if (d > worstD) {
                 worstD = d;
                 worst = i;
             }
         }
-        if (wrecks <= kMaxWrecks || worst >= m_cars.size())
+        if (wrecks <= kMaxWrecks)
             break;
+        if (worst >= m_cars.size()) {
+            if (wrecks <= kHardMaxWrecks || worstSeen >= m_cars.size())
+                break;
+            worst = worstSeen;
+        }
         Car& c = *m_cars[worst];
         if (c.slot)
             m_slotCar.erase(c.slot);

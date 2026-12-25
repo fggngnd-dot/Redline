@@ -750,8 +750,42 @@ void CrashSystem::finish(std::vector<std::unique_ptr<Car>>& cars)
     m_running.clear();
 }
 
+bool CrashSystem::inSight(const glm::vec3& p) const
+{
+    const glm::vec3 from = m_viewSet ? m_viewPos : m_focus;
+    const glm::vec3 d = p - from;
+    const float dist = glm::length(d);
+    if (dist < 25.0f)
+        return true; // round about you: you'd turn and see it gone
+    if (dist > kSightRange)
+        return false;
+    if (!m_viewSet || glm::length(m_viewDir) < 0.5f)
+        return true;
+    return glm::dot(d / dist, m_viewDir) > 0.25f; // ahead of the camera (a wide view, with room)
+}
+
+void CrashSystem::trimDebris()
+{
+    while (int(m_debris.size()) > kMaxDebris) {
+        size_t pick = m_debris.size();
+        for (size_t i = 0; i < m_debris.size(); ++i)
+            if (!inSight(m_debris[i].current.position)) {
+                pick = i; // the oldest out of sight
+                break;
+            }
+        if (pick == m_debris.size()) {
+            if (int(m_debris.size()) <= kHardMaxDebris)
+                return; // everything in view: keep it all for now
+            pick = 0;
+        }
+        m_physics.removeAndDestroy(m_debris[pick].body);
+        m_debris.erase(m_debris.begin() + std::ptrdiff_t(pick));
+    }
+}
+
 void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec3& focus, float dt)
 {
+    m_focus = focus;
     m_time += dt;
     // 1. Last step's jobs.
     finish(cars);
@@ -768,13 +802,15 @@ void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec
         JPH::Quat q;
         bi.GetPositionAndRotation(d.body, p, q);
         d.current = {toGlm(JPH::Vec3(p)), toGlm(q)};
-        if (d.age > 300.0f || d.current.position.y < -40.0f) {
+        // Fallen through the world, or long since forgotten out of sight.
+        if (d.current.position.y < -40.0f || (d.age > 600.0f && !inSight(d.current.position))) {
             m_physics.removeAndDestroy(d.body);
             m_debris.erase(m_debris.begin() + std::ptrdiff_t(i));
             continue;
         }
         ++i;
     }
+    trimDebris(); // the view moved: pieces kept while seen can go now
 
     // 2. Who swings their loose panels this step: the nearest few.
     std::vector<std::pair<float, Car*>> swingers;
@@ -1060,10 +1096,7 @@ void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
                                          (2.0f + glm::length(fling) * 0.4f)));
     d.current = d.previous = {pos, rot};
     m_debris.push_back(std::move(d));
-    if (int(m_debris.size()) > kMaxDebris) {
-        m_physics.removeAndDestroy(m_debris.front().body);
-        m_debris.erase(m_debris.begin());
-    }
+    trimDebris();
     redline::log::info(std::string("The ") + partName(def.kind) + " came off");
 }
 
@@ -1090,10 +1123,7 @@ void CrashSystem::spawnWheelDebris(Car& car, int wheel)
     bi.SetLinearVelocity(d.body, toJolt(base + outward * 2.5f));
     d.current = d.previous = {pos, rot};
     m_debris.push_back(std::move(d));
-    if (int(m_debris.size()) > kMaxDebris) {
-        m_physics.removeAndDestroy(m_debris.front().body);
-        m_debris.erase(m_debris.begin());
-    }
+    trimDebris();
     redline::log::info("A wheel was torn off");
 }
 

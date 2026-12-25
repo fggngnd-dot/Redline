@@ -196,6 +196,16 @@ public:
     void finish(std::vector<std::unique_ptr<Car>>& cars);
 
     const std::vector<Debris>& debris() const { return m_debris; }
+    // Where the camera is and looks (main.cpp, each frame): pieces and wrecks are only tidied away
+    // where nobody can see them go. Unset (tests), the player's spot stands in, looking all round.
+    void setView(const glm::vec3& position, const glm::vec3& forward)
+    {
+        m_viewPos = position;
+        m_viewDir = glm::length(forward) > 1e-3f ? glm::normalize(forward) : glm::vec3(0.0f);
+        m_viewSet = true;
+    }
+    // Could the player see something here? Close by always; further, only in front of the camera.
+    bool inSight(const glm::vec3& p) const;
     const CarStructure& structure(int model) const { return m_structures[size_t(model)]; }
     // The models' crash strengths changed (handling file): rebuilds the structures for cars
     // that crash from now on (a car already dented keeps the lattice it has).
@@ -220,7 +230,11 @@ public:
     static constexpr float kMinCrashSpeed = 4.0f;   // m/s: below this only the paint dents
     static constexpr float kSwingRange = 70.0f;     // loose panels swing within this distance
     static constexpr int kMaxSwinging = 12;
-    static constexpr int kMaxDebris = 48;
+    // Pieces lying about: up to kMaxDebris stay, and past that the oldest out of sight go. Only past
+    // kHardMaxDebris (a whole street blown up in view) does the oldest go wherever it is.
+    static constexpr int kMaxDebris = 160;
+    static constexpr int kHardMaxDebris = 260;
+    static constexpr float kSightRange = 150.0f; // beyond this a piece is too small to miss
     // After a crash is solved, the same car ignores contacts for this long unless
     // they're clearly harder (a second, bigger crash), so cars resting on each
     // other in a pile-up don't fold a little more every step.
@@ -246,6 +260,9 @@ private:
     int m_swinging = 0;
     uint32_t m_nextDebris = 1;
     float m_time = 0.0f;
+    glm::vec3 m_focus{0.0f}, m_viewPos{0.0f}, m_viewDir{0.0f};
+    bool m_viewSet = false;
+    void trimDebris(); // keep within the budget (out of sight first)
 };
 
 } // namespace sandbox::softbody

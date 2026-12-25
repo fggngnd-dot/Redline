@@ -172,6 +172,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
+  and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
+  the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
+  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
+  minutes.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls
