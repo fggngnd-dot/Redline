@@ -306,6 +306,7 @@ def convert(src, key, slug, out_root, spec):
 SPECS = {
     "zephyrine": {"name": "Kestren Aerospace Zephyrine"},
     "whinchat": {"name": "Vvslov Aircraft Whinchat"},
+    "goldcrest": {"name": "Vvslov Aircraft Goldcrest"},
     "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
     "cumulus": {"name": "Kestren Aerospace Cumulus"},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],

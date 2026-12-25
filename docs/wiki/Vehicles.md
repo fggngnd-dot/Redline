@@ -283,6 +283,14 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   does nothing (its wheels never fold, `fixedGear`). Boarded by **F** at its left door like the Zephyrine,
   the crew's pilot flies it on a pattern scaled to its speed (it joins final a few km out, not 20). Sound: a
   real recorded light aircraft's flat-six outside and its cabin in flight inside.
+- **Vvslov Aircraft Goldcrest**: a two-seat aerobatic monoplane (the class of an Extra 300L), a 300 hp flat-six
+  on a three-blade propeller, a symmetrical-section wing of 10.7 m^2, no flaps, and a taildragger: it sits 8.4
+  deg nose up on two main wheels and a steerable tail wheel (`FlightSpec::tailwheel`), and **A**/**D** turn it
+  on the tail wheel. Its stick moves the surfaces at once (`surfaceRate`), so it rolls ~350 deg/s, pulls
+  round a loop at 4-6 g, tops out near 185 kt and stalls at ~57 kt. Nobody publishes its derivatives, so they
+  are estimates from its size (named in `goldcrestFlight()`). Teo climbs in over the left wing root under the
+  side-hinged canopy; the pilot in command sits in the back seat. The crew's pilot lifts its tail on the
+  take-off roll, wheel-lands it and holds the stick back once it's slow. Sound: the light aircraft recordings.
 - **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
   down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
   heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)
@@ -316,7 +324,9 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   lands by its spot gently and moors again; in the game Teo climbs aboard by its door. The Whinchat: parks
   level on its wheels, creeps at idle, lifts off on flaps 10 at 47-66 kt inside 500 m and climbs at a light
   single's rate, holds height hands off, rolls 20-80 deg in a second, stalls clean near 48 kt, and the pilot
-  lands it on the centreline in the touchdown zone.
+  lands it on the centreline in the touchdown zone. The Goldcrest: sits nose up on its tail wheel, turns on it, takes off
+  tail up inside 400 m, climbs at 1,600-3,700 ft/min, rolls 250-400 deg/s, loops without stalling, stalls near
+  57 kt, and the pilot flies it round and lands it.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
   `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`

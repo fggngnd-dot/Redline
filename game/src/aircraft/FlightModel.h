@@ -68,6 +68,9 @@ struct FlightSpec {
     // off with speed as the propeller's efficiency and the engine's power allow (W at full power, sea level).
     float propPower = 0.0f, propEfficiency = 0.8f;
     bool fixedGear = false;      // the wheels stay down (the G key does nothing)
+    float surfaceRate = 0.7f;    // how fast the control surfaces move (rad/s: hydraulics; a hand on a stick is quicker)
+    bool tailwheel = false;      // a taildragger: it sits nose up on a steerable tail wheel
+    float restPitch = 0.0f;      // its attitude parked on its wheels (radians, + nose up)
     // On the ground.
     float brakeMu = 0.42f;       // best braking with anti-skid on a dry runway (friction share of the load)
     float rollingMu = 0.015f;
@@ -122,6 +125,8 @@ const FlightSpec& solsticeFlight();
 const FlightSpec& zephyrineFlight();
 // The Whinchat's (Cessna 172S class).
 const FlightSpec& whinchatFlight();
+// The Goldcrest's (Extra 300L class aerobatic two-seater).
+const FlightSpec& goldcrestFlight();
 
 // What the pilot asks for this step (each -1..1 unless said).
 struct FlightInput {

@@ -123,6 +123,23 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return clampDeg(-s.rudder / 0.31f * 14.0f);
     if (n == "door_L" || n == "door_R") // a light aircraft's cabin doors
         return a.door * lim;
+    // The aerobatic two-seater's canopy, tail wheel, sticks, pedals, levers and G meter.
+    if (n == "canopy")
+        return a.door * lim;
+    if (n == "tail_wheel_fork") // (turned against the nose's way: the tail swings out)
+        return clampDeg(s.nosewheel / kDeg);
+    if (starts("stick_"))
+        return clampDeg(a.input.pitch * (a.input.pitch > 0.0f ? p.lo : p.hi));
+    if (starts("pedal_front_") || starts("pedal_rear_"))
+        return clampDeg((left ? 1.0f : -1.0f) * s.rudder / 0.52f * 14.0f);
+    if (n == "throttle")
+        return clampDeg(p.lo + (p.hi - p.lo) * s.throttleLever);
+    if (n == "propeller_lever" || n == "mixture_lever") // fine pitch, full rich
+        return clampDeg(p.hi);
+    if (n == "g_meter_needle") {
+        const float w = d.flight ? d.flight->mass * 9.81f : 1.0f;
+        return clampDeg((s.lift / w - 1.0f) * 25.0f);
+    }
     if (n == "nose_gear" && d.flight && d.flight->fixedGear) // a fixed nose leg: it steers
         return clampDeg(-s.nosewheel / kDeg);
     if (starts("rudder_pedal_"))

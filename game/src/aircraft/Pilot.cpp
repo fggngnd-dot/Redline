@@ -336,7 +336,10 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             pitch = std::clamp(pitch, -0.05f, 0.12f);
         pitchTo(a, pitch, 6.0f, in);
         speedTo(a, std::max(wantSpeed, minSpeed + gustAdd), dt, in);
-        in.yaw = std::clamp(-2.0f * a.state.beta, -0.3f, 0.3f);
+        // The ball in the middle: the rudder turns the nose into the sideslip (+ beta, the air from the right:
+        // right rudder), and a yaw damper against the yaw rate keeps the dutch roll out of it.
+        const float yawRate = -(glm::inverse(a.rotation) * a.angularVelocity).y; // + nose right
+        in.yaw = std::clamp(2.0f * a.state.beta - 1.5f * yawRate, -0.3f, 0.3f);
     };
     // Clear of the ground ahead along the way it's going.
     auto safeHeight = [&](float wantAlt) {
@@ -395,8 +398,11 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         in.throttleFull = true;
         const float vr = 1.21f * stallSpeed(spec, flapsNow, a.position.y);
         if (a.state.airspeed > vr) {
-            // Rotate firmly toward 8 deg on the runway (clear of a tail strike), 12 once flying.
-            pitchTo(a, a.state.onGround ? 0.14f : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
+            // Rotate firmly toward 8 deg on the runway (clear of a tail strike), 12 once flying. (A taildragger
+            // flies itself off from tail-up at 6.)
+            pitchTo(a, a.state.onGround ? (spec.tailwheel ? 0.1f : 0.14f) : 0.21f, a.state.onGround ? 14.0f : 6.0f, in);
+        } else if (spec.tailwheel && a.state.airspeed > 0.45f * vr) {
+            pitchTo(a, 0.03f, 10.0f, in); // stick forward: the tail up, the nose down to see over it
         }
         bankTo(a, 0.0f, dt, in);
         if (a.state.onGround)
@@ -519,7 +525,10 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             m_pressWait = 0.5f;
         }
         const float vapp = approachSpeed(spec);
-        const float wantSpeed = std::max(vapp + std::clamp((out - 5000.0f * k) * 0.004f, 0.0f, 40.0f * k), minSpeed);
+        // (A light aircraft at idle hardly slows on a 3 deg slope: it is down to its approach speed by the time it
+        // meets the glide path.)
+        const float slowFrom = k < 1.0f ? (holdY - aimY) / kGlide + 1500.0f * k : 5000.0f * k;
+        const float wantSpeed = std::max(vapp + std::clamp((out - slowFrom) * 0.004f, 0.0f, 40.0f * k), minSpeed);
         // Above the glide path still (or below it): down to it; level till it's met from below.
         const float wantY = std::min(glideY, holdY);
         const float feed = a.position.y > glideY - 30.0f ? -a.state.airspeed * kGlide : 0.0f;
@@ -559,13 +568,21 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         const Runway& rw = m_plan.hasArrival ? m_plan.arrival : m_plan.departure;
         in.throttleIdle = true;
         bankTo(a, 0.0f, dt, in);
-        // The nose down gently, then held there.
-        pitchTo(a, 0.0f, m_phaseTime < 3.0f ? 1.5f : 4.0f, in);
+        // The nose down gently, then held there. (A taildragger: the stick held back, the tail wheel kept down.)
+        if (spec.tailwheel) { // tail up while it's fast (or it flies again), then the stick back
+            if (a.state.airspeed > 0.85f * stallSpeed(spec, 0, a.position.y))
+                pitchTo(a, 0.03f, 4.0f, in);
+            else
+                in.pitch = 1.0f;
+        } else
+            pitchTo(a, 0.0f, m_phaseTime < 3.0f ? 1.5f : 4.0f, in);
         steerOnGround(a, rw, in);
         const float v = a.speed();
-        in.reverse = v > 32.0f && m_phaseTime > 1.0f;
-        // Autobrake (medium): firm, then gentle at taxi speed.
+        in.reverse = v > 32.0f && m_phaseTime > 1.0f && spec.reverseShare > 0.0f; // (a piston single has none)
+        // Autobrake (medium): firm, then gentle at taxi speed. (A taildragger's brakes gently, or it noses over.)
         in.brakes = m_phaseTime > 1.5f ? (v > 20.0f ? 0.35f : 0.55f) : 0.0f;
+        if (spec.tailwheel)
+            in.brakes *= 0.5f;
         if (v < kTaxiSpeed + 1.0f && a.state.reverse < 0.05f)
             setPhase(m_plan.taxiIn.empty() ? PilotPhase::Parked : PilotPhase::TaxiIn);
         return;

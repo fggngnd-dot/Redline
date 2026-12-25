@@ -211,6 +211,82 @@ const FlightSpec& whinchatFlight()
     return s;
 }
 
+const FlightSpec& goldcrestFlight()
+{
+    // The Goldcrest was studied from the Extra 300L: 10.7 m^2 of symmetrical-section wing on an 8.0 m span, ~670 kg
+    // empty and 870 kg with two aboard, a 300 hp AEIO-540 flat-six on a 2.0 m three-blade constant-speed propeller,
+    // ailerons 30 deg each way, elevator 25, rudder 30, no flaps, a steerable tail wheel, +-10 g. Nobody publishes
+    // its stability derivatives, so these are estimates: the lift slope from the wing's aspect ratio (6.0, with the
+    // tail's share), inertias from Roskam's radii of gyration for a single, the roll damping and aileron power set
+    // so full aileron rolls it ~350 deg/s at 135 kt (it is quoted at 400 deg/s), and near-neutral pitch stability
+    // as aerobatic aircraft fly. The static thrust (4 kN) is the momentum figure for 224 kW on a 2 m disc at a
+    // figure of merit of 0.55; top speed and climb come out at the published ~185 kt and ~3,000 ft/min.
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 10.7f;
+        f.span = 8.0f;
+        f.chord = 1.38f;
+        f.mass = 870.0f;
+        f.inertia = {860.0f, 1200.0f, 1880.0f};
+        f.inertiaXZ = 0.0f;
+        f.centreOfMass = {0.0f, -0.1f, 0.5f}; // behind the main wheels: 10% of the weight on the tail wheel
+        f.CL0 = 0.2f;          // (a symmetrical section, a degree or two of incidence)
+        f.CLalpha = 5.2f;
+        f.CLq = 4.0f;
+        f.CLadot = 1.5f;
+        f.CLde = 0.42f;
+        f.CLmax = 1.45f;
+        f.CD0 = 0.028f;
+        f.inducedK = 0.066f;
+        f.Cm0 = 0.0f;
+        f.Cmalpha = -0.55f;
+        f.Cmq = -11.0f;
+        f.Cmadot = -4.5f;
+        f.Cmde = -1.35f;
+        f.CYbeta = -0.4f;
+        f.CYdr = 0.2f;
+        f.Clbeta = -0.02f;     // no dihedral
+        f.Clp = -0.48f;
+        f.Clr = 0.06f;
+        f.Clda = 0.45f;        // ailerons nearly the whole span, with spades
+        f.Cldr = 0.01f;
+        f.rollSpoilerCl = 0.0f;
+        f.Cnbeta = 0.07f;
+        f.Cnp = -0.02f;
+        f.Cnr = -0.1f;
+        f.Cnda = -0.01f;       // (the spades all but take out the adverse yaw)
+        f.Cndr = -0.08f;
+        f.elevatorMax = 0.436f; // 25 deg
+        f.aileronMax = 0.52f;   // 30 deg
+        f.rudderMax = 0.52f;    // 30 deg
+        f.surfaceRate = 3.5f;   // a stick and cables: full aileron in a sixth of a second
+        f.detents = {{0, 0.0f, 0.0f, 1.45f, 0.0f, 999.0f}}; // (no flaps)
+        f.fixedGear = true;
+        f.tailwheel = true;
+        f.restPitch = 0.147f;   // 8.4 deg nose up on its three wheels
+        f.gearCD = 0.0f;
+        f.gearMaxSpeed = 999.0f;
+        f.spoilerCL = 0.0f;
+        f.spoilerCD = 0.0f;
+        f.engines = 1;
+        f.thrust = 4000.0f;
+        f.propPower = 224.0e3f;
+        f.propEfficiency = 0.8f;
+        f.idleShare = 0.1f;
+        f.reverseShare = 0.0f;
+        f.spoolUp = 1.6f;
+        f.spoolDown = 1.3f;
+        f.brakeMu = 0.3f;       // (hard braking on a taildragger stands it on its nose)
+        f.rollingMu = 0.02f;
+        f.tillerMax = 0.61f;    // the tail wheel's 35 deg on the A/D keys
+        f.pedalSteerMax = 0.25f;
+        f.cruiseSpeed = 75.0f;  // 146 kt
+        f.tourHeight = 500.0f;
+        return f;
+    }();
+    return s;
+}
+
 float airDensity(float altitude)
 {
     const float h = std::clamp(altitude, -500.0f, 20000.0f);
@@ -234,7 +310,7 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
     if (in.throttleFull)
         s.throttleLever = 1.0f;
     // Reverse: only on the ground, levers at idle; the sleeves take about 2 s to travel.
-    const bool wantReverse = in.reverse && s.onGround && s.throttleLever < 0.05f;
+    const bool wantReverse = in.reverse && s.onGround && s.throttleLever < 0.05f && spec.reverseShare > 0.0f; // (none on a piston single)
     s.reverse = approach(s.reverse, wantReverse ? 1.0f : 0.0f, dt / 2.0f);
     // Engines spool toward the lever (slower in reverse while the sleeves move).
     for (int e = 0; e < spec.engines && e < 4; ++e) {
@@ -282,8 +358,8 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
     if (s.onGround && s.groundSpoilersArmed && s.throttleLever < 0.1f && s.airspeed > 20.0f)
         spoilerTarget = 1.0f; // touchdown with the levers back: all of them up
     s.spoilers = approach(s.spoilers, spoilerTarget, dt / 1.2f);
-    // Primary controls: hydraulics move the surfaces at about 40 deg/s.
-    const float rate = dt * 0.7f;
+    // Primary controls: hydraulics move the surfaces at about 40 deg/s (a light aircraft's stick, quicker).
+    const float rate = dt * spec.surfaceRate;
     // (Stored the usual way: trailing edge down positive, so pulling back is negative.)
     s.elevator = approach(s.elevator, -std::clamp(in.pitch, -1.0f, 1.0f) * spec.elevatorMax, rate);
     const float roll = std::clamp(in.roll, -1.0f, 1.0f);

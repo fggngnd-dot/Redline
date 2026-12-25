@@ -169,6 +169,41 @@ std::vector<AircraftDesign> makeCatalogue()
     }
     {
         AircraftDesign d;
+        d.slug = "vvslov-goldcrest";
+        d.name = "Vvslov Aircraft Goldcrest";
+        d.maker = "Vvslov Aircraft";
+        d.model = "Goldcrest";
+        d.kind = AircraftKind::LightPlane;
+        d.year = 2004;
+        d.flight = &goldcrestFlight();
+        // A taildragger: two main wheels on one springy composite arch, and a steerable tail wheel.
+        d.legs = {
+            {"main_wheel_L", "main_wheel_", {0.9f, -1.11f, 1.05f}, 0.18f, 0.3f, 0.45f, false, true},
+            {"main_wheel_R", "main_wheel_", {-0.9f, -1.11f, 1.05f}, 0.18f, 0.3f, 0.45f, false, true},
+            {"tail_wheel_fork", "tail_wheel", {0.0f, -0.42f, -4.4f}, 0.065f, 0.3f, 0.10f, true, false},
+        };
+        // In over the left wing root, under the side-hinged canopy; the pilot in command sits at the back.
+        d.door = "canopy";
+        d.airstairs = false;
+        d.doorSill = {0.35f, 0.0f, -0.7f};
+        d.doorOutside = {1.3f, -1.05f, -0.7f};
+        d.doorWidth = 0.8f;
+        d.captainSeat = "seat_rear";
+        d.firstOfficerSeat = "seat_front";
+        d.insideLo = {-0.45f, -0.45f, -1.8f};
+        d.insideHi = {0.45f, 0.9f, 0.4f};
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, 0.0f, 1.75f}, {0.0f, 0.0f, -1.6f}, 0.44f, 0.42f, 0.0f},    // the cowl and cockpit
+            {H::Kind::Capsule, {0.0f, 0.0f, -1.6f}, {0.0f, 0.12f, -4.5f}, 0.42f, 0.1f, 0.0f},    // the tail cone
+            {H::Kind::Box, {0.0f, -0.365f, 0.2f}, {4.0f, 0.07f, 0.68f}, 0.0f, 0.0f, 0.0f},      // the wing
+            {H::Kind::Box, {0.0f, 0.045f, -3.6f}, {1.6f, 0.04f, 0.35f}, 0.0f, 0.0f, 0.0f},      // the tailplane
+            {H::Kind::Box, {0.0f, 0.55f, -4.05f}, {0.04f, 0.5f, 0.4f}, 0.0f, 0.0f, 0.0f},       // the fin
+        };
+        c.push_back(std::move(d));
+    }
+    {
+        AircraftDesign d;
         d.slug = "kestren-cumulus";
         d.name = "Kestren Aerospace Cumulus";
         d.maker = "Kestren Aerospace";
@@ -661,7 +696,8 @@ void AircraftSystem::stepGear(Aircraft& a, const AircraftDesign& d, float dt)
         const glm::vec3 v = a.velocity + glm::cross(a.angularVelocity, r);
         glm::vec3 n = glm::normalize(normal);
         // The wheel's own heading on the ground.
-        float steer = leg.steers ? a.state.nosewheel : 0.0f;
+        // (A tail wheel turns the other way to swing the nose the same way.)
+        float steer = leg.steers ? (leg.axle.z < 0.0f ? -a.state.nosewheel : a.state.nosewheel) : 0.0f;
         const glm::vec3 nose = a.rotation * glm::vec3(-std::sin(steer), 0.0f, std::cos(steer));
         glm::vec3 fwd = nose - n * glm::dot(nose, n);
         if (glm::length(fwd) < 1e-3f)
