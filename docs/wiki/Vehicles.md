@@ -170,6 +170,12 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
 - **Braking to a stop**: once the engine is down near idle under the brakes, the clutch lets go (as a
   torque converter does, or a driver dipping the clutch), so the engine no longer pushes the car on
   against its brakes. Lighter braking at higher revs keeps its engine braking.
+- **Engine braking**: off the throttle in gear, or with the engine stalled or switched off, the engine
+  drags the car down through its wheels: about a tenth of its pull, more at high revs, at most 0.08 g.
+  From 170 km/h a coasting car loses about 17 km/h in 4 seconds, and keeps going straight.
+- **Nobody at the wheel**: a car whose driver is thrown out or jumps at speed rolls on in gear with its
+  brakes off until it has all but stopped, then its parking brake goes on. (It used to pull the
+  handbrake at once, which locked the back wheels at speed and spun it round.)
 - **Wipers** on handed-over cars run in rain and snow while the engine does: 45 strokes a minute, 65
   in a downpour, one every 4 seconds in a drizzle. Switched off mid-stroke they finish it and park
   (`game/src/vehicles/Wipers.h`).

@@ -211,8 +211,14 @@ float3 lightAt(uint li, float3 rel, out float3 L)
 // Light `li` scattered toward the eye by the air along the ray dir * s
 // (camera-relative), a <= s <= b: the 1 / distance^2 integral in closed form
 // (no noise), with the light's reach and cone taken where the ray passes closest.
+// A room's lamp (LocalLight cosInner below -4): it lights indoor surfaces only,
+// and the street's lights only outdoor ones (walls don't stop local lights).
+bool indoorLamp(uint li) { return asfloat(gLights[li * 3u + 2u]).w < -4.0; }
+
 float3 lightHalo(uint li, float3 dir, float a, float b)
 {
+    if (indoorLamp(li))
+        return 0.0; // no glow in the street's haze from a lamp behind a wall
     float4 P = asfloat(gLights[li * 3u]);
     float4 C = asfloat(gLights[li * 3u + 1u]);
     if (C.w < -2.5)
@@ -1660,7 +1666,7 @@ static const bool kNoLocalLights = false;
 // energy but lowers the peak, which is what made glass and wet streets glare.
 static const float kLampRadius = 0.2;
 
-float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+float3 localLightsOf(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV, bool indoor)
 {
     float3 sum = 0.0;
     if (kNoLocalLights || gLightGrid.w < 0.5)
@@ -1669,6 +1675,8 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     for (uint k = 0; k < cl.y; ++k) {
         float3 L;
         uint li = gridUint(cl.x + k, (uint)gLightGrid.y);
+        if (indoorLamp(li) != indoor)
+            continue;
         float3 radiance = lightAt(li, rel, L);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
@@ -1688,6 +1696,10 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
         sum += (diffuseColor / PI * (1.0 - F) * NdotL + spec * NdotLs) * radiance;
     }
     return sum;
+}
+float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+{
+    return localLightsOf(rel, pixel, N, V, diffuseColor, f0, a, NdotV, false);
 }
 
 // How much power the grid gives this spot (0 blacked out .. 1 normal).
@@ -1794,6 +1806,13 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    // A window with a real room behind it (interiors/: room code + 8): close up
+    // the glass steps aside and you see the room itself.
+    float windowSeed = i.rawColor.r;
+    if (i.mat == MAT_WINDOW && windowSeed >= 8.0) {
+        if (dist < 105.0) discard;
+        windowSeed -= 8.0;
+    }
     if (i.fade != 0.0) {
         // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
         static const float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -1959,7 +1978,7 @@ LitOut LitPS(LitVSOut i)
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
         float lit;
-        float3 room = fakeRoom(P, V, N, i.uv, i.rawColor.r, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
+        float3 room = fakeRoom(P, V, N, i.uv, windowSeed, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
         albedo = float3(0.02, 0.025, 0.03);
         roughness = 0.04;
         mirror = 0.85;
@@ -3015,7 +3034,8 @@ LitOut LitPS(LitVSOut i)
     float3 ambientPart = 0.0;
     // Interior surfaces take the room's own light where the game has given the room one (see GL).
     float3 volumeLight = indoorLight(i.rel);
-    float3 roomLight = i.mat == MAT_INTERIOR ? (any(volumeLight > 0.0) ? volumeLight * 1.05 : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid))
+    float3 roomLight = i.mat == MAT_INTERIOR ? (any(volumeLight > 0.0) ? volumeLight * 1.05
+                                                : float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) * lerp(1.0, 0.2, gNightLights))
                                              : volumeLight;
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
@@ -3028,8 +3048,8 @@ LitOut LitPS(LitVSOut i)
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
         ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
-        // The room's own lamps pool on the floor and walls over that even light (see GL).
-        color += localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
+        // The room's own lamps: pools of light under each fitting, falling off to the corners.
+        color += localLightsOf(i.rel, i.svPos.xy, N, V, diffuseColor, f0, max(a, 0.25), NdotV, true) * ao; // rough: no sparkle off plaster
         if (i.mat == MAT_INTERIOR) {
             float v = 0.9 + 0.15 * valueNoise(i.uv * 2.0); // on the surface's own coordinates: world ones slid over a moving lift car's floor and walls
             color *= v;
@@ -3149,7 +3169,9 @@ LitOut LitPS(LitVSOut i)
     float reflScale = gReflections > 0.0 ? gReflections : 1.0;
     float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
     float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
-    if (indoors) reflectWeight = 0.0;
+    // Indoors only polished stone keeps its reflections (a lobby's honed floor shows the lamps
+    // and the people on it); everything else indoors has none.
+    if (indoors) reflectWeight = i.mat == MAT_INTERIOR && roughness < 0.2 ? reflectWeight * (1.0 - roughness / 0.2) : 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face

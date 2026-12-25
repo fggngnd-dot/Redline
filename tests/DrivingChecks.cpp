@@ -722,6 +722,66 @@ int main()
             check(slow.hop < 0.1f && slow.tilt < 12.0f, "mounting the same kerb at 15 km/h is just a bump up onto it (hop, m)", slow.hop);
         }
     }
+    // Losing the driver or the engine at speed: thrown out through the windscreen (or jumping), the car
+    // rolls on with nobody at the wheel; stalled or switched off, it coasts in gear with no power. Either
+    // way it slows down the way a real one does and keeps going straight. (A car left with nobody at the
+    // wheel used to pull its handbrake at once: at 170 km/h the back wheels locked and it spun round.)
+    {
+        auto loseIt = [&](const VehicleSettings& s, bool driverGone, float& turned, float& after) {
+            Track t;
+            Vehicle car(t.world, s, {100.0f, 0.05f, -600.0f}, glm::quat(1, 0, 0, 0));
+            for (int i = 0; i < 40; ++i) {
+                car.park();
+                t.world.step(kStep);
+                car.afterPhysics();
+            }
+            t.world.bodies().SetLinearVelocity(car.body(), toJolt(glm::vec3(0.0f, 0.0f, 170.0f / 3.6f)));
+            car.rollWheelsAt(170.0f / 3.6f);
+            car.gearFor(170.0f / 3.6f);
+            DriverInput gas;
+            gas.throttle = 0.4f;
+            for (int i = 0; i < 60; ++i) {
+                car.drive(gas, kStep);
+                t.world.step(kStep);
+                car.afterPhysics();
+            }
+            turned = 0.0f;
+            for (int i = 0; i < 60 * 4; ++i) {
+                if (driverGone)
+                    car.park();
+                else
+                    car.drive(DriverInput{}, kStep); // the game drives a dead engine with no throttle
+                t.world.step(kStep);
+                car.afterPhysics();
+                const glm::vec3 fwd = car.state().rotation * glm::vec3(0, 0, 1);
+                turned = std::max(turned, std::abs(glm::degrees(std::atan2(fwd.x, fwd.z))));
+            }
+            after = glm::length(car.state().velocity) * 3.6f;
+        };
+        const char* const cars[] = {"Hoshida Serene", "Albrecht 920 Kestrel", "Varenna Fulmine", "Garland G-1500", "Valdoro Kestrel Terra"};
+        float worstTurn = 0.0f, slowest = 1e9f, fastest = 0.0f;
+        int tried = 0;
+        for (const char* name : cars) {
+            const int mi = sandbox::findCarModel(name);
+            if (mi < 0)
+                continue;
+            const sandbox::CarModelData m = sandbox::buildCarModel(sandbox::carCatalogue()[size_t(mi)]);
+            for (bool gone : {true, false}) {
+                float turned = 0.0f, after = 0.0f;
+                loseIt(m.physics, gone, turned, after);
+                std::printf("    %s at 170 km/h, %s: turned %.1f degrees, %.0f km/h 4 s later\n", name,
+                            gone ? "nobody at the wheel" : "engine dead", double(turned), double(after));
+                worstTurn = std::max(worstTurn, turned);
+                slowest = std::min(slowest, after);
+                fastest = std::max(fastest, after);
+                ++tried;
+            }
+        }
+        check(tried >= 8, "losing the driver or the engine at 170 km/h: cars tried", tried);
+        check(worstTurn < 3.0f, "... the car keeps going straight, no spin (worst heading change, degrees)", worstTurn);
+        check(fastest < 168.0f, "... it slows down with no power (fastest 4 s later, km/h)", fastest);
+        check(slowest > 100.0f, "... the way a rolling car does, with no wheels locked (slowest 4 s later, km/h)", slowest);
+    }
     {
         // Untripped: a hard turn on flat road at speed slides; it doesn't roll.
         Run r(sedan.physics);

@@ -10,7 +10,7 @@
 namespace sandbox {
 
 // The grass photo is leafy and autumn-brown: multiply by this for a green lawn.
-inline constexpr float kLawnTint[3] = {0.55f, 0.95f, 0.42f};
+inline constexpr float kLawnTint[3] = {0.3f, 0.5f, 0.38f};
 
 struct Surfaces {
     int asphalt = -1, sidewalk = -1, concrete = -1;
@@ -28,14 +28,16 @@ struct Surfaces {
     int blossoms = -1; // spring S9: flowering street trees (Foliage.cpp)
     int grassCards = -1; // wild grass and wildflowers (the atlas drawn in Grass.cpp)
     int decals = -1;     // street decals (the atlas drawn in Decals.cpp)
+    int interiorWear = -1; // marks of use, damp and fire inside the generated buildings (interiors/Wear.cpp)
     int snowTracks = -1; // tyre tracks and footprints in the snow (weather/SnowTracks.cpp)
     int blastMarks = -1; // soot, spalling, fragment pocks, cracks (destruction/BlastMarks.cpp)
     int grime = -1;      // weathering masks baked in Blender (tools/blender/bake_grime.py), read by the lit shaders
     // Sentinel Tower's Skydeck museum: frames the game drew of Shy Town, printed on its walls,
     // its panorama and its letters (tools/sentinel/make_museum_prints.py). UVs 0..1 over the sheet.
     int polished = -1; // polished grey concrete, soft clouds and a low sheen (made in code, Surfaces.cpp)
+    int travertine = -1, marbleWhite = -1, graniteBlack = -1; // made in code (Surfaces.cpp): polished stones
     int oak = -1; // pale white oak planks (wood_floor, shared with the places' floors): the Sentinel's timber
-    int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1;
+    int sentinelPrints = -1, sentinelPanorama = -1, sentinelLetters = -1, sentinelSky = -1, sentinelDown = -1, sentinelLounge = -1;
 };
 
 // Adds every surface texture set to the library (call once, at startup).

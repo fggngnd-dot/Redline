@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
 #include <string>
@@ -159,6 +160,11 @@ int main()
     CityServices& city = sim.city();
     sim.cityEnabled = true;
     city.scheduledRuns = false; // (only what each scene sends)
+    // The crews' scenes alone: no street fights starting round Teo (on Windows one knocked him down and
+    // got him taken to hospital mid-scene), and Teo can't be killed by whatever else comes by.
+    sim.fightEnabled = false;
+    sim.revengeEnabled = false;
+    sim.godMode = true;
     // Daytime, so the streets are busy.
     {
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
@@ -271,7 +277,9 @@ int main()
     {
         int bx = 0, bz = 0;
         const glm::vec3 me = sim.player().feet();
-        findHouseBlock(w, {me.x, me.z}, bx, bz);
+        // NEWS_SHIFT=N (a soak): this scene on the Nth house block after the usual one, to try it on other streets.
+        const char* shift = std::getenv("NEWS_SHIFT");
+        findHouseBlock(w, {me.x, me.z}, bx, bz, shift ? std::atoi(shift) : 0);
         const glm::vec2 corner = w.blockMin(bx, bz) + glm::vec2(1.2f);
         sim.dropPlayerAt(corner.x, corner.y, 0.0f);
         run(sim, 2.0f);
@@ -280,13 +288,44 @@ int main()
         const Crew* c = newsCrew(city);
         const uint32_t id = c ? c->id : 0;
         bool shoved = false, again = false;
+        std::string ended = "still at it after 8 minutes";
         run(sim, 480.0f, [&] {
             const Crew* v = crewById(city, id);
-            if (!v || (v->phase == Crew::Phase::Leaving))
+            if (!v || (v->phase == Crew::Phase::Leaving)) {
+                ended = !v ? "the crew was gone" : "the crew packed up after " + std::to_string(v->liveShots) + " live shot(s)";
+                if (v)
+                    for (uint32_t pid : v->people)
+                        if (const Pedestrian* p = sim.pedestrians().find(pid))
+                            ended += ", one " + std::string(p->state == Pedestrian::State::Idle ? "standing" : "not idle") + " at " +
+                                     std::to_string(int(glm::length(glm::vec2(p->position.x, p->position.z) - v->reporterSpot))) + " m from the mark";
+                        else
+                            ended += ", one gone";
                 return true;
+            }
             if (!shoved && v->liveShots == 1 && v->liveTime < 0.0f)
                 if (const TrafficAgent* a = sim.traffic().findAgent(v->agent); a && a->car) {
-                    // As a crash leaves it: along the kerb and up on the sidewalk, on the mark.
+                    // Between shots the reporter waits a step or two from the mark. Dropping the truck on top of
+                    // them would knock them down and end the crew's day, which is another scene (a crash into
+                    // the crew). So first everyone standing where the truck will land steps back onto the
+                    // sidewalk, away from the road, and then the truck lands on the mark as a crash leaves it.
+                    const glm::vec2 truckAt{a->car->current.position.x, a->car->current.position.z};
+                    const glm::vec2 kerbTo = v->reporterSpot - truckAt;
+                    const glm::vec2 along = glm::length(v->reporterSpot - v->cameraSpot) > 0.1f
+                                                ? glm::normalize(v->reporterSpot - v->cameraSpot)
+                                                : glm::vec2(1.0f, 0.0f);
+                    glm::vec2 away{-along.y, along.x};
+                    if (glm::dot(away, kerbTo) < 0.0f)
+                        away = -away;
+                    const float clear = a->halfLength + 1.2f;
+                    for (uint32_t pid : v->people)
+                        if (Pedestrian* p = sim.pedestrians().find(pid)) {
+                            const glm::vec2 at{p->position.x, p->position.z};
+                            const glm::vec2 rel = at - v->reporterSpot;
+                            if (std::fabs(glm::dot(rel, along)) < clear && std::fabs(glm::dot(rel, away)) < 1.9f) {
+                                const glm::vec2 to = at + away * (2.0f - glm::dot(rel, away));
+                                p->position = {to.x, p->position.y, to.y};
+                            }
+                        }
                     a->car->vehicle->teleport({v->reporterSpot.x, a->car->current.position.y + 0.2f, v->reporterSpot.y},
                                               a->car->current.rotation);
                     shoved = true;
@@ -295,6 +334,8 @@ int main()
             return again;
         });
         check(shoved, "the truck on the mark after the first live shot", shoved);
+        if (!again)
+            std::printf("    (%s; Teo at %.0f %.0f)\n", ended.c_str(), double(sim.player().feet().x), double(sim.player().feet().z));
         check(again, "they moved along the sidewalk and went live again", again);
     }
 

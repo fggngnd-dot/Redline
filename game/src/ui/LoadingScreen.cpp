@@ -3,6 +3,7 @@
 #include "ui/Logo.h"
 
 #include <redline/Log.h>
+#include <redline/ProcessMemory.h>
 #include <redline/Renderer.h>
 #include <redline/Textures.h>
 #include <redline/Window.h>
@@ -36,8 +37,11 @@ void LoadingScreen::stage(const std::string& what, float progress)
         return;
     m_what = what;
     m_progress = std::clamp(progress, m_progress, 1.0f);
-    char note[96];
-    std::snprintf(note, sizeof(note), " (%d%%, %.1f s in)", int(m_progress * 100.0f + 0.5f), seconds());
+    // RAM now and at its highest so far: which stage of the start-up makes the peak.
+    const redline::ProcessMemory pm = redline::processMemory();
+    char note[160];
+    std::snprintf(note, sizeof(note), " (%d%%, %.1f s in, RAM %.0f MB, peak %.0f)", int(m_progress * 100.0f + 0.5f), seconds(),
+                  pm.ramMB, pm.peakRamMB);
     redline::log::info("Loading: " + what + note);
     draw();
 }
@@ -66,7 +70,10 @@ void LoadingScreen::finish()
     m_active = false;
     if (m_shownOnScreen)
         m_renderer.overlay.clear();
-    redline::log::info("Loading: done in " + std::to_string(int(seconds() + 0.5)) + " s");
+    const redline::ProcessMemory pm = redline::processMemory();
+    char ram[96];
+    std::snprintf(ram, sizeof(ram), " (RAM %.0f MB, peak %.0f)", pm.ramMB, pm.peakRamMB);
+    redline::log::info("Loading: done in " + std::to_string(int(seconds() + 0.5)) + " s" + ram);
 }
 
 void LoadingScreen::draw()

@@ -2747,7 +2747,8 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
         if (f.targetIsPlayer && f.t > 0.0f && std::fmod(f.t, 5.0f) < dt)
             bark(p.id, pick(kWon, p.seed + uint64_t(f.t)), m_time);
         // Grapplers (and hotheads) don't stand over him: they get on top of him.
-        if (f.targetIsPlayer && dist < 2.0f && p.carried == 0 && f.stun <= 0.0f &&
+        // (not straight back on him after he's fought his way out: that's a reset, back to the feet)
+        if (f.targetIsPlayer && dist < 2.0f && p.carried == 0 && f.stun <= 0.0f && f.cooldown <= 0.0f &&
             (styleInfo(f.style).takesYouDown || f.temper == Temper::Hothead) && rnd() < dt * 0.8f)
             tryHoldPlayer(f, p, ctx, Hold::Mounted);
     } else if (dist > throwRange) {
@@ -3024,7 +3025,7 @@ void FightSystem::endHold(Context& ctx, bool escaped)
         if (f->act == Act::Clinch || f->act == Act::Ground)
             f->act = Act::Idle;
         f->holdingPlayer = false;
-        f->cooldown = std::max(f->cooldown, escaped ? 1.0f : 0.6f);
+        f->cooldown = std::max(f->cooldown, escaped ? 2.5f : 0.6f); // (escaped: time for him to get up)
         f->stun = std::max(f->stun, escaped ? 0.5f : 0.0f);
     }
     if (Pedestrian* p = ctx.peds.find(m_ctl.by))

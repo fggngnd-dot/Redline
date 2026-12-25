@@ -226,6 +226,8 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
             if (m_clusterPass->main) {
                 m_stats.clusterTrianglesCulled += cc.trianglesCulled;
                 m_stats.triangles -= std::min(m_stats.triangles, cc.trianglesCulled);
+            } else if (m_clusterPass->probe) {
+                m_stats.probeTriangles -= std::min(m_stats.probeTriangles, cc.trianglesCulled);
             } else {
                 m_stats.clusterShadowTrianglesCulled += cc.trianglesCulled;
             }
@@ -377,6 +379,10 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     // One probe pixel at distance d is about d * 2 / kProbeSize metres across.
     const float pixel = 2.0f / float(kProbeSize);
     static const bool dbg = std::getenv("REDLINE_PROBE_LOG") != nullptr;
+    static const float minPixels = [] {
+        const char* v = std::getenv("REDLINE_PROBE_MIN_PIXELS");
+        return v ? float(std::atof(v)) : 8.0f; // 8 probe pixels (was 4): same reflections, PSNR 59 dB at noon by Sentinel Tower
+    }();
     size_t tris[5] = {}, count[5] = {};
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
@@ -388,8 +394,8 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
         const float extent = std::max({size.x, size.y, size.z});
         const glm::vec3 nearest = glm::clamp(center, d.bounds.min, d.bounds.max);
         const float dist = glm::length(nearest - center);
-        if (!d.coarseOnly && extent < dist * pixel * 4.0f)
-            continue; // props, trees and cars under ~4 pixels
+        if (!d.coarseOnly && extent < dist * pixel * minPixels)
+            continue; // props, trees and cars under a few probe pixels
         if (extent < 9.0f && dist < 4.0f)
             continue; // the player's car, the player, things brushing the camera
         if (!frustum.intersects(d.bounds))
