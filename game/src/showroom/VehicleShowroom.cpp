@@ -541,6 +541,10 @@ void VehicleShowroom::close(Simulation& sim)
     if (!m_open)
         return;
     removeAll(sim);
+    // Its cars' light copies go at the next step, not a minute later (any still out on the streets stay).
+    for (const ShowroomSlot& s : m_layout.slots)
+        if (!s.boat && !s.bike)
+            carpacks::letGoSoon(s.model);
     for (JPH::BodyID b : m_bodies)
         sim.physics().removeAndDestroy(b);
     m_bodies.clear();

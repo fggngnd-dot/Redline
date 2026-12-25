@@ -275,6 +275,18 @@ lane change at 110 km/h on a dry road neither tips nor spins them; the driving c
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
 [[Water and Wildlife|Water-and-Wildlife]].
 
+## Walking into a vehicle
+
+A vehicle's own collision shape (`CarModelData::physics.hullPoints`) is what it drives, crashes and is
+pushed with, and it sits a little inside the drawn body. So that people on foot stop at the paint (no
+legs inside a door, nobody stepping over a quad), every still or crawling vehicle within 12 m of the
+player also gets a second shape that only walkers feel: the outline of its drawn body, wheels and crash
+shape seen from above, standing from near the ground to 0.75 m above the body's lowest point
+(`game/src/vehicles/CarFences.*`, physics layer `PeopleOnly`). Driving, crashes and getting in and out
+don't see it, and it costs a few distance checks a step. `RedlineShowroomChecks` walks a person into
+every vehicle in the catalogue from the front, the side and the back, and fails if their legs go more
+than 4 cm into the body or they end up on or past it.
+
 ## The vehicle showroom
 
 A dev test hall with every vehicle in the game standing in it at once, row by row by class (cars by
@@ -283,7 +295,8 @@ and the boats at the back up on cradles fitted to each hull (on show only: there
 A plaque in front of each one gives its name as the dev menu lists it and its class or style.
 Only the places within about 75 m of you are filled at a time: the cars arrive a couple a frame as you
 walk the hall (their packs read ahead on a worker) and the ones 100 m behind you go, so opening it
-doesn't hitch or fill the video memory.
+doesn't hitch or fill the video memory. When you leave, every pack it read is let go the next moment
+(in memory and on the card), not a minute later.
 It is not on the map: it only exists while you are in it, hung high over the open lake, and it goes
 away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
 VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the
