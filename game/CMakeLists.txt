@@ -797,6 +797,11 @@ foreach(_target RedlineGame RedlineMain RedlineSandbox RedlineTimeTravel)
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+# main.cpp is one huge translation unit (every system's lambdas): past MSVC's
+# 65,536 COFF sections without /bigobj (error C1128).
+if(MSVC)
+    target_compile_options(RedlineMain PRIVATE /bigobj)
+endif()
 
 # The handling file is read from the repository while it exists (a build of a
 # local clone), so tuning a car there is live and kept by git.
