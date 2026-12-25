@@ -3963,11 +3963,41 @@ void main()
         // Clouds over everything, except what stands in front of them: a
         // surface between where the cloud starts and where it turns opaque
         // gets that share of it (a peak in fog, a wingtip inside a cloud).
-        vec4 cl = texture(uCloudLight, vUv);
+        // The clouds are marched at half size with a jittered start: a small tent filter as they're
+        // laid over the full-size frame hides the leftover dither (a woven pattern along edges).
+        vec2 ch = 1.0 / vec2(textureSize(uCloudLight, 0));
+        vec4 cl = texture(uCloudLight, vUv) * 0.4
+                + (texture(uCloudLight, vUv + vec2(0.7, 0.7) * ch) + texture(uCloudLight, vUv + vec2(-0.7, 0.7) * ch)
+                 + texture(uCloudLight, vUv + vec2(0.7, -0.7) * ch) + texture(uCloudLight, vUv + vec2(-0.7, -0.7) * ch)) * 0.15;
         vec2 fb = texture(uCloudDepth, vUv).xy;
         float dist = texture(uSurface, vUv).w;
         float f = dist <= 0.0 ? 1.0 : clamp((dist - fb.x) / max(fb.y - fb.x, 1.0), 0.0, 1.0);
-        c = c * mix(1.0, cl.a, f) + cl.rgb * f;
+        float T = mix(1.0, cl.a, f);
+        if (T < 0.995) {
+            // Seen through cloud, little comes straight through: most of what does was scattered on
+            // the way, so it arrives spread out. A street lamp under a deck dims and blooms into a
+            // soft glow with the cloud in front, and under thick cloud is gone (T*T straight
+            // through, the rest of T a blur that widens as the cloud thickens).
+            vec2 px = 1.0 / vec2(textureSize(uScene, 0));
+            float r = mix(3.0, 28.0, 1.0 - T);
+            vec3 spread = vec3(0.0);
+            float wsum = 0.0;
+            // Turned at random pixel by pixel and frame by frame (TAA smooths the grain; a patterned
+            // turn left a woven dot pattern), and each tap weighted down by its brightness so a
+            // single lamp can't speckle the average.
+            float spin = 6.2832 * fract(sin(dot(gl_FragCoord.xy + fract(uTime * 7.13) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
+            for (int k = 0; k < 16; ++k) {
+                float a = float(k) * 2.39996 + spin, rr = r * sqrt((float(k) + fract(spin * 7.31)) / 16.0);
+                vec3 tap = texture(uScene, vUv + vec2(cos(a), sin(a)) * rr * px).rgb;
+                float wt = 1.0 / (1.0 + dot(tap, vec3(0.2126, 0.7152, 0.0722)) * 0.08);
+                spread += tap * wt;
+                wsum += wt;
+            }
+            c = c * T * T + spread / wsum * (T - T * T) * 2.2;
+        } else {
+            c *= T;
+        }
+        c += cl.rgb * f;
     }
     fragColor = vec4(c, 1.0);
 }
@@ -4100,11 +4130,40 @@ vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
 uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
 uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
-// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time, fringe, flash, backdrop.
+// Water on the lens or windscreen (clouds C4; ScreenEffects::lensWater): beads of water that
+// cling and, the faster you go (lensStreak), run back across the glass in streaks. Each drop is
+// a tiny lens: the picture through it upside down and pulled in, with a darker rim.
+float lensHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2 lensDrops(vec2 uv, float aspect, float t, float water, float streak, float upY, out float rim)
+{
+    rim = 0.0;
+    vec2 offs = vec2(0.0);
+    for (int layer = 0; layer < 2; ++layer) {
+        float size = layer == 0 ? 0.05 : 0.024;
+        float stretch = 1.0 + streak * 3.0;
+        vec2 p = vec2(uv.x * aspect, uv.y * upY) / size;
+        p.y = p.y / stretch - t * streak * (layer == 0 ? 2.5 : 4.0); // run "up" the screen: back over the glass
+        vec2 cell = floor(p), f = fract(p) - 0.5;
+        float h = lensHash(cell + float(layer) * 17.0);
+        if (h > water * (layer == 0 ? 0.32 : 0.45)) continue;
+        vec2 c = (vec2(lensHash(cell + 3.1), lensHash(cell + 7.7)) - 0.5) * 0.45;
+        float r = mix(0.12, 0.28, lensHash(cell + 11.3));
+        vec2 d = f - c;
+        float dist = length(d) / r;
+        if (dist < 1.0) {
+            float bulge = sqrt(1.0 - dist * dist);
+            offs += -d * size * 2.2 * bulge * vec2(1.0 / aspect, stretch * upY);
+            rim = max(rim, smoothstep(0.8, 1.0, dist) * (0.6 + 0.4 * d.y / max(length(d), 1e-4) * sign(upY))); // darker on one side: lit from above
+        }
+    }
+    return offs;
+}
+// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time, fringe, flash, backdrop; E lens water, lens streak.
 uniform vec4 uFxA;
 uniform vec4 uFxB;
 uniform vec4 uFxC;
 uniform vec4 uFxD;
+uniform vec4 uFxE;
 out vec4 fragColor;
 vec3 sceneAt(vec2 uv)
 {
@@ -4178,6 +4237,13 @@ void main()
             if (uBloomStrength > 0.0)
                 c += lensDirtAndGhosts(uv, texture(uBloom, uv).rgb / 6.0);
         }
+    }
+    if (uFxE.x > 0.0) {
+        float rim;
+        vec2 size = vec2(textureSize(uScene, 0));
+        vec2 o = lensDrops(uv, size.x / size.y, uFxD.x, uFxE.x, uFxE.y, 1.0, rim);
+        if (o != vec2(0.0) || rim > 0.0)
+            c = sceneAt(uv + o) * (1.0 - 0.22 * rim) + 0.015 * (1.0 - rim);
     }
     float localStops = 0.0;
     if (uLocalInfo.x > 0.0) {
