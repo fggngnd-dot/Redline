@@ -1080,7 +1080,7 @@ void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const
     Pedestrian& p = *person;
     p.id = m_nextId++;
     p.seed = hashOf(m_rng++, 777);
-    p.look = std::clamp(look, 0, int(pedLooks().size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(pedLooks().size()) - 1), p.seed);
     p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
     p.position = {feet.x, groundY(w, {feet.x, feet.z}), feet.z};
     p.inset = 2.8f;
@@ -2754,7 +2754,7 @@ Pedestrian* PedestrianSystem::spawnResponder(const World& w, Pedestrian::Role ro
     Pedestrian& p = *person;
     p.id = m_nextId++;
     p.seed = hashOf(m_rng++, 9110);
-    p.look = std::clamp(look, 0, int(pedLooks().size()) - 1);
+    p.look = streetOnly(std::clamp(look, 0, int(pedLooks().size()) - 1), p.seed);
     p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
     p.role = role;
     p.unit = unit;
