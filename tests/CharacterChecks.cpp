@@ -17,6 +17,7 @@
 #include <glm/gtc/packing.hpp>
 #include "Tattoos.h"
 #include "CharacterGrime.h"
+#include "BodyLod.h"
 #include <glm/gtc/matrix_inverse.hpp>
 #include <cstdlib>
 
@@ -82,9 +83,97 @@ void foldChecks()
     check(ms < 1.0, "folds for a whole jacket of Teo's size (ms a frame)", ms);
 }
 
+// The light body for the play camera (BodyLod.h): its vertices come first, and every rig still points at the
+// same places on him after the reorder.
+void lightBodyChecks()
+{
+    using namespace sandbox;
+    redline::TextureLibrary lib;
+    registerHumanTextures(lib);
+    CharacterLook look;
+    look.pack = "teo2";
+    look.strands = 40000;
+    const redline::physics::HumanoidRig rig;
+    redline::SkinnedMeshData body, strands;
+    HairRig hair;
+    ClothRig cloth;
+    FaceRig face;
+    std::string error;
+    if (!loadHumanBody(rig, look, body, &error, nullptr, &hair, &cloth, &face, &strands)) {
+        check(false, "Teo's sculpted body loads for the light body", 0.0);
+        std::printf("%s\n", error.c_str());
+        return;
+    }
+    const std::vector<redline::Vertex> before = body.bindPose.vertices;
+    const ClothRig clothBefore = cloth;
+    const FaceRig faceBefore = face;
+    const BodyLod lod = makeBodyLod(body, &cloth, &face, rig.height(), 0.25f, 0.002f);
+    check(lod.valid(), "a light body is made", double(lod.vertices));
+    const size_t tris = body.bindPose.indices.size() / 3, light = lod.skin.bindPose.indices.size() / 3;
+    check(light * 2 < tris, "it has under half the triangles (light / full)", double(light) / double(std::max<size_t>(tris, 1)));
+    bool inside = true;
+    for (const uint32_t i : lod.skin.bindPose.indices)
+        inside = inside && i < lod.vertices;
+    check(inside, "its triangles use only the first vertices", double(lod.vertices));
+    bool same = body.bindPose.vertices.size() == before.size();
+    for (size_t k = 0; same && k < lod.vertices; ++k)
+        same = lod.skin.bindPose.vertices[k].position == body.bindPose.vertices[k].position;
+    check(same, "they are the full body's own vertices", double(lod.vertices));
+    size_t eyesOut = 0;
+    for (size_t k = lod.vertices; k < body.bindPose.vertices.size(); ++k)
+        eyesOut += int(body.bindPose.vertices[k].material + 0.5f) == int(redline::Material::Eye);
+    check(eyesOut == 0, "every vertex of his eyes is in it (left out)", double(eyesOut));
+    // The rigs follow the reorder: each entry points at a vertex where the old one was.
+    size_t moved = 0;
+    for (size_t u = 0; u < face.units.size(); ++u)
+        for (size_t i = 0; i < face.units[u].offsets.size(); ++i)
+            moved += body.bindPose.vertices[face.units[u].offsets[i].first].position !=
+                     before[faceBefore.units[u].offsets[i].first].position;
+    for (size_t i = 0; i < cloth.vertices.size(); ++i)
+        moved += body.bindPose.vertices[cloth.vertices[i].vertex].position != before[clothBefore.vertices[i].vertex].position;
+    for (size_t i = 0; i < cloth.patches.size(); ++i)
+        moved += body.bindPose.vertices[cloth.patches[i].a].position != before[clothBefore.patches[i].a].position;
+    check(moved == 0, "the face and cloth rigs point at the same places after the reorder (wrong)", double(moved));
+    size_t patchesOut = 0;
+    for (const ClothRig::Patch& p : cloth.patches)
+        patchesOut += p.a >= lod.vertices || p.b >= lod.vertices;
+    check(patchesOut == 0, "every fold patch is in the light body (left out)", double(patchesOut));
+    bool near = lod.nearest.size() == body.bindPose.vertices.size();
+    for (size_t k = 0; near && k < lod.nearest.size(); ++k)
+        near = lod.nearest[k] < lod.vertices && (k >= lod.vertices || lod.nearest[k] == k);
+    check(near, "each vertex left out has a nearest one kept", double(lod.nearest.size()));
+    // The grime carries over: a vertex left out takes its nearest kept one's.
+    CharacterGrime grime;
+    grime.bind(body);
+    grime.force(1.0f, 0.0f, 0.0f);
+    std::vector<redline::Vertex> lightPosed(lod.skin.bindPose.vertices);
+    grime.step(GrimeInputs{1.0f, 0.0f, glm::vec3(0.0f), 30.0f, 0.0f, -1e9f, 0.0f}, lightPosed, glm::vec3(0.0f));
+    grime.inherit(lod.nearest, lod.vertices);
+    std::vector<redline::Vertex> painted = body.bindPose.vertices;
+    grime.paint(painted);
+    size_t differs = 0;
+    for (size_t k = lod.vertices; k < painted.size(); ++k)
+        differs += std::abs(redline::ownWetness(painted[k].material) - redline::ownWetness(painted[lod.nearest[k]].material)) > 1e-4f &&
+                   int(painted[k].material + 0.5f) == int(painted[lod.nearest[k]].material + 0.5f) &&
+                   painted[k].layer == painted[lod.nearest[k]].layer; // (the same cloth soaks the same)
+    // (A few may soak differently from their neighbour: a seam between two kinds of cloth.)
+    check(differs * 1000 < painted.size() - lod.vertices, "the full body comes back as wet as the light one was (differ)", double(differs));
+    // Light hair: a tenth of the strands, each ten times as wide.
+    const redline::SkinnedMeshData few = lightStrands(strands, 10);
+    const double share = double(few.bindPose.indices.size()) / double(std::max<size_t>(strands.bindPose.indices.size(), 1));
+    check(share > 0.08 && share < 0.12, "light hair keeps a tenth of the strand triangles", share);
+    float widest = 0.0f, widestFew = 0.0f;
+    for (const redline::Vertex& v : strands.bindPose.vertices)
+        widest = std::max(widest, std::abs(v.uv.x));
+    for (const redline::Vertex& v : few.bindPose.vertices)
+        widestFew = std::max(widestFew, std::abs(v.uv.x));
+    check(std::abs(widestFew - 10.0f * widest) < 1e-3f * widest * 10.0f, "and each is ten times as wide", double(widestFew / std::max(widest, 1e-6f)));
+}
+
 int main()
 {
     foldChecks();
+    lightBodyChecks();
     using namespace sandbox;
     redline::TextureLibrary lib;
     registerHumanTextures(lib);
