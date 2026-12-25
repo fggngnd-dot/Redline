@@ -22,7 +22,9 @@
   different heights with their own bases, decks, storm towers and cirrus, all real volumes.
   Every heap is a whole puff, rounded and lumpy underneath like on top (no flat ruler-line bases),
   and fair-weather fields mix three sizes the way real skies do (many small puffs for each mid heap,
-  a few big ones; each grows about as tall as it is wide). Some
+  a few big ones; each grows about as tall as it is wide). Big heaps break into several towers, and
+  their cauliflower lumps are lit and shaded over the whole face; fair-weather cloud stays bright and
+  lets light through, storms stay charcoal. Some
   sunsets lay heavy low banks round the island. Inside a cloud, its outer part opens into clear
   rooms between dark and bright walls, and its heart is a white-out. Water beads on the lens (or
   windscreen) and streaks back at speed, the air buffets you, and the world below goes dull under
