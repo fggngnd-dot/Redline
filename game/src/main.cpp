@@ -4202,17 +4202,21 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const auto& bikes = sandbox::bikes::bikeCatalogue();
                 std::vector<std::string> names;
-                for (const auto& d : bikes)
-                    names.push_back(sandbox::bikes::displayName(d) + " (" + d.style + ")");
+                std::vector<int> ids; // (an old drawn bike that one of vvslov's has replaced isn't listed)
+                for (size_t i = 0; i < bikes.size(); ++i)
+                    if (!sandbox::bikes::replacedBike(int(i))) {
+                        names.push_back(sandbox::bikes::displayName(bikes[i]) + " (" + bikes[i].style + ")");
+                        ids.push_back(int(i));
+                    }
                 if (!names.empty()) {
                     dev.addHeader("VEHICLES", "BICYCLES & SCOOTERS (" + std::to_string(names.size()) + ")");
                     dev.addChoice("VEHICLES", "Bicycles & scooters", "", names, [&] { return devBikePick; }, [&](int v) { devBikePick = v; });
-                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names] {
-                        const int model = devBikePick % int(names.size());
-                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(model)) {
+                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names, ids] {
+                        const int pick = devBikePick % int(names.size());
+                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(ids[size_t(pick)])) {
                             sim.putPlayerOnBike(*b);
                             flying = false;
-                            frontEnd.dev().notify("On a " + names[size_t(model)]);
+                            frontEnd.dev().notify("On a " + names[size_t(pick)]);
                         }
                     });
                 }
@@ -11303,6 +11307,7 @@ int run(int argc, char** argv, bool timeTravel)
                 // The lake and sea's waves (water/): the same ones boats and swimmers ride.
                 sandbox::water::WaterSystem& wtr = sim.water();
                 sim.setWaterFocus(viewPos);
+                sim.cars().setView(viewPos, placeIn.viewDir); // wrecks and their pieces go only out of sight
                 if (seaPending) {
                     seaPending = false;
                     const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
@@ -11554,9 +11559,12 @@ int run(int argc, char** argv, bool timeTravel)
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                // The ground its pieces land on, however high the blast (a car flung up by the one before it
+                // goes up in the air: an 8 m ray found nothing there, and its pieces "landed" 0.6 m under it,
+                // hanging in the sky). Nothing under it at all: they fall out of sight.
                 const redline::physics::RayHit ground =
-                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
-                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));
+                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 300.0f, 0.0f), true);
+                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 300.0f, float(sim.time()));
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }

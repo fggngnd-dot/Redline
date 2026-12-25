@@ -172,6 +172,19 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   trim, hinges, handles, mirrors, badges and lamps (anything under 0.6 m across), and panels cut from the skin
   that lie inside their part's zone. So nothing stays half on the car and half on a panel that came off.
   `RedlineCrashChecks` checks every model for small bits split between pieces.
+- **Wrecks keep their pieces**: panels and wheels that come off are real physics bodies that fly, tumble
+  and stay lying where they land. Up to 160 are kept, and up to 260 while all of them are in view. Past that,
+  the oldest one out of sight goes first, so you never see a piece vanish. Wrecks work the same way: 10 are
+  kept, and up to 24 while all of them are in view (`CrashSystem::inSight`, which follows the camera). An
+  explosion's own burning pieces land on the ground under it however high it went off, and lie there for 4
+  minutes.
+- **Glass and bits on the road** (`softbody::Shard`): a hard hit, a blast, a panel tearing off or a
+  wheel torn away sprays the small stuff. That's side glass in ~1 cm pebbles (tempered glass breaks that way),
+  headlamp, tail-lamp and indicator lens, black grille and bumper plastic, flakes of paint and bits of metal.
+  Which bits depends on where the car was hit: lamps at the ends, glass and trim along the sides. They carry
+  the car's momentum and the hit's push, bounce back off a wall instead of flying through it, skip once
+  and lie still where they land. Up to 2,400 stay (3,600 while all of them are in view), drawn within 70 m as
+  one instanced mesh per kind. Torn-off wheels keep turning and roll off down the road.
 - **Sound** from real engine recordings, retuned to the exact rpm (see [[Audio]]).
 - **In the car**: signals that cancel themselves, hazards, headlights (automatic at night), horn,
   ducking behind the wheel, the radio, the cinematic camera (hold **N**) and the vehicle controls
@@ -196,8 +209,11 @@ its springs, the swingarm follows the back wheel, the levers and pedals move wit
 gears, and a parked bike leans on its side stand. `bikes/BikeRoster.cpp` gives each one the engine,
 gearbox, weight and brakes of its real class; `RedlineBikeChecks` times each from 0 to 100 km/h and to its
 top speed against that class. Motorbikes park along the kerb. Keys on a motorbike: **C** / **Z** gear up
-and down, **Shift** tuck, **G** the police bike's siren. Without the packs (a clone that can't reach
-Redline-Vehicles) the older drawn motorbikes stand in.
+and down, **Shift** tuck, **G** the police bike's siren. vvslov's bikes replace seven of the older drawn ones
+(Lucca 125 by the Rondine 150, Raiden 1000 by the Arashi 1000R, Bestia 937 by the Nightjar 900, Prairie 1868 by
+the Highwayman ST, Alpen T 1250 by the Reise 1300 X, Takara MX 450 by the Stelvar MX 450, SR Volt by the
+Arashi E): an old bike's number gives its replacement (`bikes::currentBike`), and the dev menu lists only
+the new one. Without the packs (a clone that can't reach Redline-Vehicles) the older drawn motorbikes stand in.
 
 ## Quads, the trike and the side-by-side
 
