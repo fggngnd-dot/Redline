@@ -107,6 +107,9 @@ struct Aircraft {
     float wreckedAt = -1.0f;
     float sinceGround = 0.0f;   // seconds airborne
     float touchdownSink = 0.0f; // the last touchdown's sink rate (m/s)
+    // The snow lying on it, as a share of the ground's: it settles while it stands parked and blows off once it
+    // is going faster than a fast taxi (gone a few seconds into the take-off run).
+    float snowLoad = 1.0f;
     float maxG = 1.0f;          // the most load factor felt lately
 
     glm::mat4 transform() const;

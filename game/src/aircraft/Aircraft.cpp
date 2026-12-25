@@ -352,6 +352,7 @@ Aircraft* AircraftSystem::spawnFlying(int model, const glm::vec3& position, floa
     if (!a)
         return nullptr;
     a->state.onGround = false;
+    a->snowLoad = 0.0f; // (blown clean)
     a->state.parkingBrake = false;
     a->state.gear = 0.0f;
     a->state.gearLeverDown = false;
@@ -546,6 +547,15 @@ std::vector<AircraftSystem::Carry> AircraftSystem::afterPhysics(float dt)
         a.rotation = glm::normalize(toGlm(q));
         a.velocity = toGlm(bi.GetLinearVelocity(a.body));
         a.angularVelocity = toGlm(bi.GetAngularVelocity(a.body));
+        // Its snow: blown off above a fast taxi (most of it in the first few seconds of a take-off run), settling
+        // again (over half an hour or so) while it stands still on the ground.
+        {
+            const float v = glm::length(a.velocity);
+            if (v > 12.0f)
+                a.snowLoad = std::max(0.0f, a.snowLoad - dt * (v - 12.0f) / 90.0f);
+            else if (v < 0.3f && a.state.onGround)
+                a.snowLoad = std::min(1.0f, a.snowLoad + dt / 1800.0f);
+        }
         // Load factor: lift over weight.
         const float g = a.state.lift / (std::max(1.0f, design(a).flight ? design(a).flight->mass : 1.0f) * kG);
         a.maxG = std::max(g, a.maxG * std::exp(-dt * 0.5f));
