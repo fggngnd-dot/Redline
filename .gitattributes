@@ -1,2 +1,3 @@
 *.rmc binary
 *.bat text eol=crlf
+tools/characters/sculpt/build.sh text eol=lf

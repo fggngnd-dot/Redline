@@ -46,7 +46,7 @@
   His jeans carry worn creases (`creases` in `tools/characters/sculpt/wardrobe.py`): hip whiskers, honeycombs behind
   the knee and folds stacked over the shoe, raised in the cloth and faded along their ridges.
   His jacket hangs in drawn folds too (`slack`, same file); its knitted band runs smooth round him, and the moving folds leave knitted cuffs and bands alone.
-- **Mara** (`--player-pack mara`) is the second character from the same scripts, run with `REDLINE_PERSON=mara`
+- **Mara** (`--player-pack mara`) is the second character from the same scripts, run with `REDLINE_PERSON=mara` (`tools/characters/sculpt/build.sh mara WORKDIR` runs them all)
   (`person.py`). Her sizes come from a survey of 85 women her height and age. She stands 1.70 m with narrower
   shoulders than the reference rig: the `build` line in her `.char` file (height, weight, shoulder width) sizes the player's rig. A `walk lady` line in
   her `.char` gives her the steps and hips of the captured "graceful lady" walk (`walk_lady`), with the arms of the everyday walk

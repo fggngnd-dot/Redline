@@ -269,3 +269,12 @@ a MakeHuman/MPFB character, so she comes over almost exactly:
   pasted into the left of the hair atlas; the brows are still grown.
 - Check every clothes/hair asset's licence first: CC0 or CC BY with a line in
   assets/CREDITS.md. In game: `--player-pack heroine`.
+
+## The sculpted people (Teo and Mara, `sculpt/`)
+
+`sculpt/build.sh PERSON WORKDIR [step ...]` makes one of them from the scripts
+alone, from the sculpt to the files the game loads, in Blender 5.3 without a
+window: `build.sh mara ~/character-work` runs every step, and
+`build.sh mara ~/character-work pack` only the last one (after a change to her
+hair, for example). WORKDIR holds the big in-between files. They stay out of
+git, and are slow to make again, so keep it somewhere a cleanup won't reach.
