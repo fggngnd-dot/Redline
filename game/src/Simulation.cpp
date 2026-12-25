@@ -477,6 +477,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     }
     m_boats = std::make_unique<water::BoatSystem>(*m_physics);
     m_bikes = std::make_unique<bikes::BikeSystem>(*m_physics);
+    m_aircraft = std::make_unique<aircraft::AircraftSystem>(*m_physics);
+    m_aircraft->groundHeight = [this](float x, float z) { return m_world->groundHeight({x, z}); };
     placeMarina();
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
@@ -519,6 +521,8 @@ Simulation::~Simulation()
     m_boats.reset();
     m_playerBike = nullptr;
     m_bikes.reset();
+    m_pilotAircraft = m_seatAircraft = m_cabinAircraft = 0;
+    m_aircraft.reset();
     streets::setPowerQuery(nullptr, nullptr);
     setParkingFilter(nullptr, nullptr);
     m_city->clear(m_traffic.get(), m_peds.get());
@@ -1146,6 +1150,8 @@ void Simulation::stepDeck()
 
 void Simulation::getInOrOut()
 {
+    if (aircraftGetInOrOut())
+        return;
     if (m_playerBike) {
         getOffBike();
         return;
@@ -2127,6 +2133,7 @@ void Simulation::step(const SimInput& rawInput)
     { RL_SIM_SCOPE("sim: cars before"); m_cars->beforePhysics(m_playerCar, input.drive, kStep); }
     { RL_SIM_SCOPE("sim: bike docks"); stepBikeDocks(m_playerBike ? m_playerBike->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet()); }
     { RL_SIM_SCOPE("sim: bikes before"); stepBikesBefore(input); }
+    { RL_SIM_SCOPE("sim: aircraft before"); stepAircraftBefore(input); }
     {
         // Collect what the switches did (sounds, the menu's notes): the player's car and the one they left.
         auto collect = [&](Car& c) {
@@ -2241,6 +2248,10 @@ void Simulation::step(const SimInput& rawInput)
     } else if (m_playerBike) {
         const glm::vec3 p = m_playerBike->current.position, v = m_playerBike->velocity;
         m_collision->update({p, p + v * 1.5f});
+    } else if (const aircraft::Aircraft* a = m_aircraft->find(m_pilotAircraft ? m_pilotAircraft : m_cabinAircraft)) {
+        // Its wheels need the ground ahead: a takeoff run covers 70 m a second.
+        const glm::vec3 p = a->position, v = a->velocity;
+        m_collision->update({p, p + v * 1.5f, p + v * 3.0f});
     } else {
         m_collision->update({m_player->feet()});
     }
@@ -2251,6 +2262,7 @@ void Simulation::step(const SimInput& rawInput)
         beforePhysicsStep(kStep);
     }
     { RL_SIM_SCOPE("sim: physics"); m_physics->step(kStep); }
+    { RL_SIM_SCOPE("sim: aircraft after"); stepAircraftAfter(); } // (before the player's: it carries him)
     { RL_SIM_SCOPE("sim: player after"); m_player->afterPhysics(); }
     { RL_SIM_SCOPE("sim: people after"); m_peds->afterPhysics(); }
     { RL_SIM_SCOPE("sim: wildlife after"); m_wildlife->afterPhysics(); }

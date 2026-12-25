@@ -217,6 +217,41 @@ Like a real three-wheeler's stability system, roll-over mitigation (`VehicleSett
 0.5 g, the quads 0.7 g) holds the bars to a turn they can take at the speed they're going, so a full-key
 lane change at 110 km/h on a dry road neither tips nor spins them; the driving checks try exactly that.
 
+## Aircraft
+
+`game/src/aircraft/`. The first is vvslov's **Kestren Aerospace Solstice**, a four-engine wide-body airliner
+(the class of a 747-400) with a party lounge on its upper deck: a lit dance floor that changes to the
+beat, a mirror ball, a bar and low seats. `tools/aircraft/convert_aircraft.py SRC KEY --slug SLUG` turns a
+handed-over model into `assets/vehicles/<slug>/`: `<slug>.near.airpack` (the full model, its dance-floor tiles
+split out, and `collide@0`, the cabin you walk in), `<slug>.airpack` (three lighter copies), `<slug>.air` (how
+each piece moves, the seats and lamps, the cabin's box, the painted skins) and the livery's own colour,
+normal and ORM textures (2048 px, real texture layers, not baked to vertex colours).
+
+- **Flight** (`aircraft/FlightModel.cpp`): stability derivatives for a 747 from NASA CR-2144 (the numbers
+  JSBSim and FlightGear use): lift, drag and pitching moment with the angle of attack and its rate, the
+  elevator, pitch rate; side force, roll and yaw from sideslip, roll and yaw rate, ailerons, flight spoilers
+  and rudder. Flap detents 1, 5, 10, 20, 25 and 30 with their placard speeds, slats, a stall that drops the
+  nose, Mach drag past 0.84, the ISA atmosphere and four engines that spool in about 5 s, with reversers.
+- **Gear**: five legs (nose, two wing gear, two body gear) as oleo springs and dampers, brakes with
+  anti-skid, tyres that grip sideways, the nosewheel tiller and pedal steering; the gear and its doors fold
+  in sequence. Parked with the brake set a tyre's patch is held where it stopped.
+- **Walking through it**: the cabin is its own body set onto the aircraft every step, and whoever stands in
+  it is carried by the aircraft's move, so Teo can walk from the cockpit to the lounge while it flies. The
+  airstairs roll up to door 1L when it's parked with the brake on.
+- **Keys at the controls** (sit in the captain's seat with **F**): **W** / **S** push and pull, **A** / **D**
+  roll (and the tiller while taxiing), **Q** / **E** rudder, **Shift** / **Ctrl** thrust up and down (held),
+  **Space** brakes, **P** parking brake, **G** gear, **X** / **Z** flaps a detent down / up, **B** speed brake
+  (on the ground: arms the ground spoilers), **R** held: reverse thrust. **F** stands up again (the pilot
+  only once it's stopped, or in the air to walk back).
+- `RedlineAircraftChecks`: parked it stands still and level; at idle it creeps; it taxis and turns; with flaps
+  20 and full thrust it lifts off at 140-180 kt inside 3 km without a tail strike and climbs; trimmed it
+  holds cruise hands off; it rolls, yaws and pitches the way it's flown; held level at idle it stalls near
+  a real 1 g stall speed and drops its nose; every run is the same.
+- Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
+  `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`), `--aircraft-stand X Y Z`
+  (standing in the cabin, aircraft frame), `--aircraft-fly ALT SPEED` (in the air at the controls),
+  `--flight-throttle F`, `--flight-flaps N`.
+
 ## Boats
 
 Twelve boats, from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes. See
