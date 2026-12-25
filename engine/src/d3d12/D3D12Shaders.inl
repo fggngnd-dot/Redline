@@ -3292,7 +3292,7 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
         return 0.0;
     float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
     // (Indoors the ambient is the room's light, not the sky's: see the OpenGL copy.)
-    float3 albedo = min(ambientRaw / max(hemi, 1e-4), 1.0);
+    float3 albedo = min(ambientRaw / max(hemi, (1e-4).xxx), float3(1.0, 1.0, 1.0));
     if (dot(albedo, 1.0) <= 1e-4)
         return 0.0;
     float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
@@ -3329,7 +3329,7 @@ float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
     }
     float3 bounce = albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
     // A bad value (a leaf card with no normal, say) must not reach the frame (see the OpenGL copy).
-    return any(isnan(bounce)) || any(isinf(bounce)) ? 0.0 : min(bounce, cap * 2.0);
+    return (any(isnan(bounce)) || any(isinf(bounce))) ? float3(0.0, 0.0, 0.0) : min(bounce, (cap * 2.0).xxx);
 }
 
 // Contact shadows (look step 7): a short march toward the sun in screen
