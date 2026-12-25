@@ -663,7 +663,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                 continue;
             const bool black = burn > 0.02f && age < 0.35f + 0.45f * burn;
             const float opacity = (black ? 0.95f : 0.75f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
-            const float firelit = burn > 0.02f ? std::max(0.0f, 1.0f - age * 4.0f) * burn * 2.5f : 0.0f;
+            const float firelit = burn > 0.02f ? std::max(0.0f, 1.0f - age * 4.0f) * burn * 0.9f : 0.0f; // (2.5: at night the first puffs glowed as an orange ball)
             out.push_back({(black ? m_smoke : m_smokeGrey).get(), yawMat(wob + age * 0.8f) * glm::mat3(size * 1.3f), at,
                            glm::vec4(opacity, 2.0f, firelit, 288)});
         }

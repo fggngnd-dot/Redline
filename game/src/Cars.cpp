@@ -244,6 +244,23 @@ redline::physics::HumanoidPose seatedPose()
     return p;
 }
 
+namespace {
+// Smooth 3D value noise (0..1) for burn patterns: patches with soft edges, not a grid of cells.
+float burnHash(const glm::vec3& c)
+{
+    return std::fmod(std::abs(std::sin(glm::dot(c, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f), 1.0f);
+}
+float burnNoise(const glm::vec3& p)
+{
+    const glm::vec3 i = glm::floor(p), f = p - i;
+    const glm::vec3 u = f * f * (3.0f - 2.0f * f);
+    auto h = [&](float x, float y, float z) { return burnHash(i + glm::vec3(x, y, z)); };
+    const float a = glm::mix(glm::mix(h(0, 0, 0), h(1, 0, 0), u.x), glm::mix(h(0, 1, 0), h(1, 1, 0), u.x), u.y);
+    const float b = glm::mix(glm::mix(h(0, 0, 1), h(1, 0, 1), u.x), glm::mix(h(0, 1, 1), h(1, 1, 1), u.x), u.y);
+    return glm::mix(a, b, u.z);
+}
+} // namespace
+
 void applyDents(const redline::MeshData& original, const std::vector<Dent>& dents, redline::MeshData& out)
 {
     out.vertices = original.vertices;
@@ -251,9 +268,12 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
         out.indices = original.indices;
     out.origin = original.origin;
     out.bounds = original.bounds;
+    float gutted = 0.0f;
+    for (const Dent& d : dents)
+        gutted = std::max(gutted, d.gutted);
     for (redline::Vertex& v : out.vertices) {
         glm::vec3 offset(0.0f), tilt(0.0f);
-        float worst = 0.0f, burnt = 0.0f;
+        float worst = 0.0f, burnt = gutted > 0.0f ? 0.5f + 0.5f * gutted : 0.0f;
         bool shattered = false;
         for (const Dent& d : dents) {
             const glm::vec3 r = v.position - d.point;
@@ -295,6 +315,17 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                         c = glm::vec3(0.17f, 0.165f, 0.16f); // ash, where it burnt longest
                     else if (edge > 0.8f && n < 0.15f)
                         c = glm::vec3(0.2f, 0.085f, 0.04f); // the steel underneath, rusting
+                    if (gutted > 0.3f) {
+                        // Burnt out: the paint gone to grey-white ash and orange-brown rust in big
+                        // drifts, soot left in the creases and low down.
+                        const float m = burnNoise(v.position * 2.2f) * 0.65f + burnNoise(v.position * 7.0f + 3.1f) * 0.35f;
+                        const float k = std::min(1.0f, (gutted - 0.3f) * 2.0f);
+                        const glm::vec3 ash(0.36f, 0.34f, 0.31f), rust(0.25f, 0.115f, 0.05f), soot(0.05f, 0.045f, 0.04f);
+                        glm::vec3 shell = glm::mix(ash, rust, glm::smoothstep(0.38f, 0.52f, m)); // ash drifts, rust between
+                        shell = glm::mix(shell, soot, glm::smoothstep(0.66f, 0.78f, m));        // soot left in places
+                        shell *= 0.85f + 0.3f * burnNoise(v.position * 19.0f);
+                        c = glm::mix(c, shell, k * (v.normal.y < -0.3f ? 0.4f : 1.0f));
+                    }
                     v.color = c;
                     if (mat == redline::Material::Paint) {
                         // Still paint, so the burn doesn't cut the body into triangles of two
@@ -312,7 +343,10 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                     shattered = true;
             }
         }
-        if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
+        if (mat == redline::Material::CarGlass && gutted > 0.5f) {
+            v.material = float(redline::Material::Plain); // the glass gone: an open, burnt-black hole
+            v.color = {0.02f, 0.018f, 0.017f};
+        } else if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
             v.material = float(redline::Material::Plain); // shattered safety glass: milky and crazed
             v.color = {0.42f, 0.45f, 0.47f};
         } else if (mat == redline::Material::Lamp && (worst > 0.03f || shattered)) {

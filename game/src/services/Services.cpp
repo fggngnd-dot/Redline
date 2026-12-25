@@ -2520,6 +2520,12 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                     d.scorch = r;
                     burner.dents.push_back(d);
                 }
+                if (f.burning > 85.0f) { // the whole car has gone up
+                    Dent d;
+                    d.gutted = std::clamp((f.burning - 85.0f) / 40.0f, 0.0f, 1.0f);
+                    d.scorch = 0.01f;
+                    burner.dents.push_back(d);
+                }
                 ++burner.damageVersion;
                 if (burner.vehicle) {
                     using TC = redline::physics::TyreCondition;
@@ -2531,6 +2537,17 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                             burner.vehicle->setTyreCondition(w, TC::Rim);
                         else if (f.burning > sags && now == TC::Inflated)
                             burner.vehicle->deflate(w);
+                    }
+                } else {
+                    // Parked, with no physics of its own: the drawn wheels go the same way.
+                    using TC = redline::physics::TyreCondition;
+                    for (int w = 0; w < 4; ++w) {
+                        auto& tyre = burner.wheels[size_t(w)].tyre;
+                        const bool front = w < 2;
+                        if (f.burning > (front ? 70.0f : 95.0f))
+                            tyre.condition = TC::Rim;
+                        else if (f.burning > (front ? 28.0f : 50.0f) && tyre.condition == TC::Inflated)
+                            tyre.condition = TC::Flat;
                     }
                 }
             }
