@@ -77,6 +77,8 @@ constexpr GLenum GL_INFO_LOG_LENGTH = 0x8B84;
 constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
 constexpr GLenum GL_DEPTH_ATTACHMENT = 0x8D00;
 constexpr GLenum GL_FRAMEBUFFER = 0x8D40;
+constexpr GLenum GL_READ_FRAMEBUFFER = 0x8CA8;
+constexpr GLenum GL_DRAW_FRAMEBUFFER = 0x8CA9;
 constexpr GLenum GL_FRAMEBUFFER_SRGB = 0x8DB9;
 constexpr GLenum GL_MULTISAMPLE = 0x809D;
 constexpr GLenum GL_TEXTURE_2D_ARRAY = 0x8C1A;
@@ -200,6 +202,8 @@ constexpr GLenum GL_NUM_PROGRAM_BINARY_FORMATS = 0x87FE;
     X(void, DrawBuffers, (GLsizei n, const GLenum* bufs))                                           \
     X(void, Uniform2fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, ReadBuffer, (GLenum buf))                                                               \
+    X(void, BlitFramebuffer, (GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0,      \
+                              GLint dx1, GLint dy1, GLbitfield mask, GLenum filter))                \
     X(void, PixelStorei, (GLenum pname, GLint param))                                               \
     X(void, ReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void* data))   \
     X(void, VertexAttribDivisor, (GLuint index, GLuint divisor))                                    \
@@ -290,6 +294,7 @@ RL_GL_OPTIONAL_FUNCTIONS(RL_GL_DECLARE)
 #define glCheckFramebufferStatus rlgl_CheckFramebufferStatus
 #define glDrawBuffer rlgl_DrawBuffer
 #define glReadBuffer rlgl_ReadBuffer
+#define glBlitFramebuffer rlgl_BlitFramebuffer
 #define glPixelStorei rlgl_PixelStorei
 #define glReadPixels rlgl_ReadPixels
 #define glBlendFunc rlgl_BlendFunc

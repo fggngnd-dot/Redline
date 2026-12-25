@@ -256,6 +256,9 @@ struct LocalLight {
     // (highlights from the point nearest the reflection: streaks on wet
     // ground). No cone. radius counts from the line.
     glm::vec3 lineHalf{0.0f};
+    // Point lights (no cone, not a line): how much it glows in the haze (the volumetric
+    // halo), 0..1. A fire's light is under its own smoke: a full halo painted over it.
+    float halo = 1.0f;
 };
 
 // A district with its power out: a box on the ground (world X/Z) and how

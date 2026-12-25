@@ -86,6 +86,9 @@ ServiceView::ServiceView()
                 d.vertices.push_back(v);
             }
         }
+        // Bounds as deep as they are wide: it turns to face the camera and leans with the wind.
+        d.bounds.include(glm::vec3(-0.5f, 0.0f, -0.5f));
+        d.bounds.include(glm::vec3(0.5f, 1.0f, 0.5f));
         for (uint32_t r = 0; r < uint32_t(kRows); ++r) {
             const uint32_t a = r * 2;
             for (uint32_t idx : {a, a + 1, a + 3, a, a + 3, a + 2, a, a + 3, a + 1, a, a + 2, a + 3}) // both faces (mirrored cards)
@@ -485,6 +488,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             glow.radius = 7.0f + 5.0f * burn;
             const float flick = 0.8f + 0.12f * std::sin(time * 17.0f + seed) + 0.08f * std::sin(time * 6.3f + seed * 2.0f);
             glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (22.0f + 48.0f * burn) * flick; // (was 60-180: at night it floodlit the street and its haze hid the smoke)
+            glow.halo = 0.2f; // it sits in its own smoke: a full glow in the haze painted orange over the black column
             lights->push_back(glow);
             ++fireLights;
         }
@@ -533,7 +537,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                     out.push_back({mesh, m, foot - glm::vec3(0.0f, 0.11f * w, 0.0f),
                                    glm::vec4(opacity, clock, bright, fx::kFireFlags + fx::kFireFlag)});
                 };
-                const float bright = 2.6f + 1.8f * burn;
+                const float bright = 1.3f + 0.9f * burn; // (2.6-4.4 burnt out to white steam)
                 for (size_t sidx = 0; sidx < sources.size(); ++sidx) {
                     const Source& src = sources[sidx];
                     const float sseed = seed + float(sidx) * 17.3f;

@@ -237,6 +237,8 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
     if (C.w > -1.5) {
         float4 D = asfloat(gLights[li * 3u + 2u]);
         k *= smoothstep(C.w, D.w, dot(-Lv * rsqrt(max(d2, 1e-6)), D.xyz));
+    } else if (C.w > -2.5) {
+        k *= asfloat(gLights[li * 3u + 2u]).x; // a point light's own halo strength (LocalLight::halo)
     }
     return C.rgb * k;
 }
@@ -3264,9 +3266,14 @@ LitOut LitPS(LitVSOut i)
         float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r; // reversed: 0 = sky
         float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
         float soft = (behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0) * smoothstep(0.3, 1.2, here);
+        // The frame's own edges (the smoke runs off its top): faded, not cut off in a line.
+        soft *= smoothstep(0.0, 0.18, fuv.y) * smoothstep(0.0, 0.08, fuv.x) * smoothstep(1.0, 0.92, fuv.x);
         float cover = saturate(fm.r * opacity * soft);
         float3 sootLit = indoors ? roomLight * 1.4
                                  : gSunColor * gSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(L.y, 0.0)) + gSkyZenith * gAmbientIntensity * 0.6;
+        // Deeper towards orange the cooler it is: green and blue fall away faster, so only
+        // the hottest core stays near white (the baked colours, scaled up, read as pale steam).
+        glow = pow(max(glow, 0.0), float3(1.0, 1.4, 2.2));
         float3 light = glow * max(drawParams.z, 0.0) * opacity * soft;
         color = float3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
         ambientPart = float3(0.0, 0.0, 0.0);

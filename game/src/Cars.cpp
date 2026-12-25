@@ -283,22 +283,30 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
             // where it burnt longest. A patch per few centimetres, not per vertex.
             const glm::vec3 cell = glm::floor(v.position * 9.0f);
             const float n = std::fmod(std::abs(std::sin(glm::dot(cell, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f), 1.0f);
-            const float edge = burnt + 0.35f * (n - 0.5f);
+            const float edge = burnt + 0.16f * (n - 0.5f);
             if (edge > 0.12f) {
                 if (mat == redline::Material::CarGlass) {
                     shattered = true;
                 } else if (mat != redline::Material::Lamp) {
-                    glm::vec3 c = glm::mix(glm::vec3(0.16f, 0.1f, 0.06f), glm::vec3(0.075f, 0.05f, 0.035f), std::min(1.0f, (edge - 0.12f) * 5.0f)); // blistered brown (a paint vertex is white: the paint colour is per car)
+                    glm::vec3 c = glm::mix(glm::vec3(0.16f, 0.1f, 0.06f), glm::vec3(0.075f, 0.05f, 0.035f), std::min(1.0f, (edge - 0.12f) * 5.0f)); // blistered brown
                     if (edge > 0.4f)
-                        c = glm::vec3(0.03f, 0.028f, 0.026f); // soot
+                        c = glm::mix(c, glm::vec3(0.03f, 0.028f, 0.026f), std::min(1.0f, (edge - 0.4f) * 6.0f)); // soot
                     if (edge > 0.85f && n > 0.8f)
                         c = glm::vec3(0.17f, 0.165f, 0.16f); // ash, where it burnt longest
                     else if (edge > 0.8f && n < 0.15f)
                         c = glm::vec3(0.2f, 0.085f, 0.04f); // the steel underneath, rusting
                     v.color = c;
-                    v.material = float(redline::Material::Plain);
-                    v.uv = glm::vec2(0.0f);
-                    v.layer = -1.0f;
+                    if (mat == redline::Material::Paint) {
+                        // Still paint, so the burn doesn't cut the body into triangles of two
+                        // materials (a material is one per triangle: that left pale, jagged
+                        // islands of untouched paint in the soot). uv.x -1: a fixed colour the
+                        // car's paint doesn't tint; uv.y -1: a dull satin coat, no clear-coat shine.
+                        v.uv = glm::vec2(-1.0f, -1.0f);
+                    } else {
+                        v.material = float(redline::Material::Plain);
+                        v.uv = glm::vec2(0.0f);
+                        v.layer = -1.0f;
+                    }
                 }
                 if (mat == redline::Material::Lamp)
                     shattered = true;
