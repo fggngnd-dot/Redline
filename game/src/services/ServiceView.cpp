@@ -71,8 +71,21 @@ ServiceView::ServiceView()
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.16f, 0.16f, 0.17f}, Material::Plain, 12, 8);
+        // Burning fuel, tyres and plastics: near-black smoke.
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.07f, 0.066f, 0.066f}, Material::Plain, 14, 10);
         m_smoke = upload(mb.data());
+    }
+    {
+        // Higher up, and from a smoulder or once it's out: diluted to grey.
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.36f, 0.355f, 0.35f}, Material::Plain, 14, 10);
+        m_smokeGrey = upload(mb.data());
+    }
+    {
+        // An ember: a glowing fleck carried up in the plume.
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.012f, 0.012f, 0.03f}, {1.0f, 0.5f, 0.15f}, Material::Emissive, 6, 4);
+        m_ember = upload(mb.data());
     }
     {
         MeshBuilder mb;
@@ -429,38 +442,74 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             lights->push_back(glow);
             ++fireLights;
         }
+        // The wind where it burns leans the flames and carries the smoke off.
+        const glm::vec3 wind = sim.weather().at(f.position).wind;
+        const glm::vec3 lean(std::clamp(wind.x * 0.06f, -0.5f, 0.5f), 0.0f, std::clamp(wind.z * 0.06f, -0.5f, 0.5f));
         if (burn > 0.02f) {
-            const int tongues = 3 + int(burn * 7.0f);
-            for (int i = 0; i < tongues; ++i) {
+            // Flames: a few tall tongues out of the middle of the engine bay (or the
+            // cabin, once it's well alight) with many short, quick ones round their
+            // feet, each flickering on its own beat and leaning with the wind, so the
+            // fire reads as a ragged, roaring mass and not a handful of cones.
+            const int tall = 3 + int(burn * 5.0f);
+            const int fringe = 6 + int(burn * 14.0f);
+            for (int i = 0; i < tall + fringe; ++i) {
+                const bool big = i < tall;
                 const float k = float(i);
-                const float flick = 0.75f + 0.35f * std::sin(time * (9.0f + k * 1.3f) + k * 2.1f + seed);
+                const float beat = 7.0f + 6.0f * hash01(k * 1.31f + seed);
+                const float flick = 0.7f + 0.3f * std::sin(time * beat + k * 2.1f + seed) + 0.15f * std::sin(time * beat * 2.7f + k);
                 const float ang = k * 2.39996f + seed;
-                const float rad = 0.15f + 0.55f * hash01(k + seed) * burn;
-                const glm::vec3 at = f.position + glm::vec3(std::cos(ang) * rad, -0.15f, std::sin(ang) * rad);
-                const float h = (0.6f + 1.4f * burn) * flick * (0.6f + 0.5f * hash01(k * 3.1f + seed));
-                const float wdt = 0.7f + 0.8f * burn;
-                const glm::mat3 m = yawMat(time * 0.6f + k) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt));
-                // Outer flame: orange, licking; the core inside it hotter (yellow-white) and brighter.
-                out.push_back({m_flame.get(), m * 1.25f, at, fx::fireParams(0.85f, 0.45f + 0.3f * burn, 5.0f + 4.0f * burn)});
-                out.push_back({m_flameCore.get(), m * 0.8f, at, fx::fireParams(0.9f, 0.95f, 8.0f + 6.0f * burn)});
+                const float rad = big ? 0.1f + 0.35f * hash01(k + seed) * burn : 0.35f + 0.6f * hash01(k * 1.7f + seed) * (0.5f + 0.5f * burn);
+                const glm::vec3 at = f.position + glm::vec3(std::cos(ang) * rad * 1.4f, -0.2f, std::sin(ang) * rad);
+                const float h = (big ? 0.7f + 1.6f * burn : 0.25f + 0.5f * burn) * flick * (0.6f + 0.5f * hash01(k * 3.1f + seed));
+                const float wdt = big ? 0.6f + 0.7f * burn : 0.25f + 0.25f * burn;
+                glm::mat3 m = yawMat(time * 0.6f + k) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt));
+                m[1] += lean * h; // the tip trails downwind
+                out.push_back({m_flame.get(), m * 1.25f, at, fx::fireParams(big ? 0.85f : 0.75f, (big ? 0.45f : 0.3f) + 0.3f * burn, (big ? 3.0f : 2.2f) + 2.5f * burn)});
+                if (big || i % 2 == 0)
+                    out.push_back({m_flameCore.get(), m * 0.8f, at, fx::fireParams(0.9f, 0.95f, (big ? 4.5f : 3.2f) + 3.0f * burn)});
+            }
+            // Embers: flecks lifted by the heat, swirling up and winking out.
+            const int embers = int(8.0f + 22.0f * burn);
+            for (int i = 0; i < embers; ++i) {
+                const float k = float(i);
+                const float life = 1.6f + 1.4f * hash01(k * 5.3f + seed);
+                const float age = std::fmod(time + k * 0.37f + seed, life) / life;
+                const float swirl = time * (1.5f + hash01(k + seed)) + k;
+                const glm::vec3 at = f.position + glm::vec3((hash01(k * 2.7f + seed) - 0.5f) * 1.6f + std::sin(swirl) * 0.3f * age,
+                                                            0.3f + age * (3.0f + 4.0f * burn),
+                                                            (hash01(k * 4.1f + seed) - 0.5f) * 1.0f + std::cos(swirl) * 0.3f * age) +
+                                     lean * (age * 6.0f);
+                const float glow = (1.0f - age) * (0.6f + 0.4f * std::sin(time * 23.0f + k * 3.0f));
+                if (glow <= 0.05f)
+                    continue;
+                out.push_back({m_ember.get(), yawMat(swirl) * glow, at});
             }
         }
-        // Smoke: puffs rising and spreading (thin smoke from a smoulder or once it's out).
+        // Smoke: a rolling column. Thick and near-black while it burns (fuel,
+        // tyres, plastics), lit orange from below by the flames, rising and
+        // spreading into a grey plume that the wind bends over; thin and grey from
+        // a smoulder or once it's out. Billow mode (params.y 2) erodes each puff's
+        // outline with rising 3D turbulence so they merge into one mass.
         const float thick = f.out || burn <= 0.02f ? 0.35f : 0.5f + 0.5f * burn;
-        const int puffs = 14;
+        const int puffs = burn > 0.02f ? 30 : 16;
+        const float windSpeed = glm::length(glm::vec2(wind.x, wind.z));
         for (int i = 0; i < puffs; ++i) {
-            const float life = 7.0f;
+            const float life = 9.0f;
             const float age = std::fmod(time + float(i) * life / float(puffs) + seed, life) / life; // 0..1
-            const float drift = age * age * 9.0f;
-            const glm::vec3 at = f.position + glm::vec3(drift * 0.8f + std::sin(float(i) * 1.7f) * age * 1.5f,
-                                                        0.6f + age * 11.0f * thick,
-                                                        drift * 0.3f + std::cos(float(i) * 2.3f) * age * 1.5f);
-            const float size = (0.5f + age * 3.2f) * thick * (1.0f - age * 0.35f);
+            const float drift = age * age * (6.0f + 1.2f * windSpeed);
+            const glm::vec3 dir = windSpeed > 0.3f ? glm::vec3(wind.x, 0.0f, wind.z) / windSpeed : glm::vec3(0.94f, 0.0f, 0.34f);
+            const float wob = float(i) * 1.7f + seed;
+            const glm::vec3 at = f.position + dir * drift +
+                                 glm::vec3(std::sin(wob) * age * 1.8f, 0.7f + age * 13.0f * thick / (1.0f + 0.12f * windSpeed),
+                                           std::cos(wob * 1.3f) * age * 1.8f);
+            const float size = (0.45f + age * 3.8f) * thick * (0.85f + 0.3f * hash01(float(i) + seed));
             if (size < 0.05f)
                 continue;
-            // Flags 32 + 256: see-through with soft edges (x = opacity), thinning as it rises.
-            const float opacity = 0.9f * (1.0f - age * age) * std::min(1.0f, age * 6.0f);
-            out.push_back({m_smoke.get(), glm::mat3(size * 1.25f), at, glm::vec4(opacity, 0, 0, 288)});
+            const bool black = burn > 0.02f && age < 0.35f + 0.45f * burn;
+            const float opacity = (black ? 0.95f : 0.75f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
+            const float firelit = burn > 0.02f ? std::max(0.0f, 1.0f - age * 4.0f) * burn * 2.5f : 0.0f;
+            out.push_back({(black ? m_smoke : m_smokeGrey).get(), yawMat(wob + age * 0.8f) * glm::mat3(size * 1.3f), at,
+                           glm::vec4(opacity, 2.0f, firelit, 288)});
         }
     }
 

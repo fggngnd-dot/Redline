@@ -49,6 +49,7 @@ public:
         float yaw = 0.0f;
         Spot::Kind kind = Spot::Kind::Stand;
         float seat = -1.0f;
+        float footrest = -1.0f; // a stool's ring (Spot::footrest)
         int look = 0;
         bool asleep = false;
         bool together = false; // sitting with someone else in the room (they talk)

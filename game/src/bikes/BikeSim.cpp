@@ -75,7 +75,7 @@ bikes::Bike* Simulation::bikeNearPlayer(int model)
     m_collision->preload(at, 40.0f);
     const RayHit hit = m_physics->castRay(at + glm::vec3(0, 2.0f, 0), at - glm::vec3(0, 4.0f, 0));
     const glm::vec3 ground(at.x, hit.hit ? hit.point.y : feet.y, at.z);
-    return m_bikes->spawnParked(std::clamp(model, 0, int(bikes::BikeModel::Count) - 1), ground, yaw);
+    return m_bikes->spawnParked(bikes::currentBike(std::clamp(model, 0, int(bikes::BikeModel::Count) - 1)), ground, yaw);
 }
 
 void Simulation::putPlayerOnBike(bikes::Bike& bike)

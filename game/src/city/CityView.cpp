@@ -660,7 +660,7 @@ void CityView::drawVendors(const Simulation& sim, float /*blend*/, const glm::ve
                     const float life = 2.2f, age = std::fmod(time + float(i) * life / 3.0f + float(c->id), life) / life;
                     const glm::vec3 pot = at + r * glm::vec3(0.0f, 1.25f, 0.28f);
                     out.push_back({m_dust.get(), glm::mat3(0.15f + age * 0.45f), pot + glm::vec3(0.06f * age, age * 0.7f, 0.0f),
-                                   glm::vec4(0.16f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                                   glm::vec4(0.16f * (1.0f - age), 1.0f, 0.0f, 288.0f)});
                 }
             break;
         }
@@ -671,7 +671,7 @@ void CityView::drawVendors(const Simulation& sim, float /*blend*/, const glm::ve
                 for (int i = 0; i < 2; ++i) {
                     const float life = 1.6f, age = std::fmod(time + float(i) * 0.8f, life) / life;
                     out.push_back({m_dust.get(), glm::mat3(0.12f + age * 0.35f), at + r * glm::vec3(0.0f, 0.95f + age * 0.5f, 0.0f),
-                                   glm::vec4(0.14f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                                   glm::vec4(0.14f * (1.0f - age), 1.0f, 0.0f, 288.0f)});
                 }
             break;
         }
@@ -1259,7 +1259,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                 const glm::vec3 at = pos + rot * glm::vec3(-d.width * 0.5f - 0.2f - age * 0.8f, 0.2f + age * 1.4f,
                                                            d.length * 0.5f - age * 3.5f);
                 const float size = 0.5f + age * 1.6f;
-                out.push_back({m_dust.get(), glm::mat3(size), at, glm::vec4(0.28f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                out.push_back({m_dust.get(), glm::mat3(size), at, glm::vec4(0.28f * (1.0f - age), 1.0f, 0.0f, 288.0f)});
             }
         }
     }
@@ -1350,7 +1350,7 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
                         const glm::vec2 side{std::cos(c->mowerYaw), -std::sin(c->mowerYaw)};
                         const glm::vec2 at = c->mowerAt - side * (0.5f + age * 0.6f);
                         out.push_back({m_dust.get(), glm::mat3(0.3f + age * 0.6f), glm::vec3(at.x, y + 0.15f + age * 0.3f, at.y),
-                                       glm::vec4(0.12f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                                       glm::vec4(0.12f * (1.0f - age), 1.0f, 0.0f, 288.0f)});
                     }
             }
             for (size_t i = 0; i < c->people.size(); ++i) {
@@ -1385,7 +1385,7 @@ void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::
                         const float life = 1.2f, age = std::fmod(time + float(k) * life / 4.0f, life) / life;
                         const glm::vec3 nozzle = p->position + yawMat(p->yaw + sweep) * glm::vec3(-0.36f, 0.3f, 0.95f + age * 2.2f);
                         out.push_back({m_dust.get(), glm::mat3(0.3f + age * 1.2f), nozzle + glm::vec3(0.0f, age * 0.5f, 0.0f),
-                                       glm::vec4(0.2f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                                       glm::vec4(0.2f * (1.0f - age), 1.0f, 0.0f, 288.0f)});
                     }
             }
         }

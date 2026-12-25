@@ -195,14 +195,20 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
             if (dark < 0.05f)
                 continue;
             const bool blood = tb->bleed[side] > 0.0f;
-            for (int i = 0; i < 5; ++i) {
-                const float k = float(i + 1) / 5.0f;
-                const float w = W * 0.32f * k;
-                const Rgba c = blood ? Rgba{0.35f, 0.0f, 0.0f, 0.16f * dark} : Rgba::black(0.18f * dark);
-                if (side == 0)
-                    m_hud.rect({0.0f, 0.0f}, {w, H}, c);
-                else
-                    m_hud.rect({W - w, 0.0f}, {w, H}, c);
+            // A soft shade from the screen's edge, fading out a third of the way in (no hard steps:
+            // a band edge reads as a broken screen). As dark at the edge as five 18% layers were.
+            const float a = (blood ? 0.16f : 0.18f) * dark;
+            const float edgeAlpha = 1.0f - std::pow(1.0f - a, 5.0f);
+            const Rgba tint = blood ? Rgba{0.35f, 0.0f, 0.0f, 1.0f} : Rgba::black(1.0f);
+            const float w = W * 0.32f;
+            constexpr int kSteps = 6;
+            for (int i = 0; i < kSteps; ++i) {
+                const float k0 = float(i) / kSteps, k1 = float(i + 1) / kSteps;
+                const Rgba c0 = tint.withAlpha(edgeAlpha * (1.0f - k0) * (1.0f - k0));
+                const Rgba c1 = tint.withAlpha(edgeAlpha * (1.0f - k1) * (1.0f - k1));
+                // x0 nearer the edge, x1 further in.
+                const float x0 = side == 0 ? w * k0 : W - w * k0, x1 = side == 0 ? w * k1 : W - w * k1;
+                m_hud.quad({x0, 0.0f}, {x1, 0.0f}, {x1, H}, {x0, H}, c0, c1, c1, c0);
             }
         }
     }

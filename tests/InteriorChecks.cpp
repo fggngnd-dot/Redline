@@ -32,6 +32,8 @@
 #include "interiors/InteriorPieces.h"
 #include "interiors/Portals.h"
 #include "interiors/Wear.h"
+#include "places/Furniture.h"
+#include <redline/Textures.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include "interiors/LandmarkInteriors.h"
 #include "buildings/MarinaPity.h"
@@ -1188,6 +1190,178 @@ int main()
             check(occ.inWorld() <= int(occ.present().size()), "people who went out are out of the room", occ.inWorld());
             occ.clear(peds);
             check(occ.inWorld() == 0, "clear takes everyone out", occ.inWorld());
+            // Sitting at home of an evening and on a tavern's stools: legs a real person could
+            // have (the seated legs are placed by code, PedestrianSystem::seatedLegs): knees bent
+            // between straight and fully folded, the foot at a real angle to the shin, ankles off
+            // the floor, and a stool-sitter's feet up on its footring rather than dangling to the floor.
+            {
+                using namespace redline::physics;
+                int seated = 0, bad = 0, stools = 0;
+                float worstKnee = 180.0f, worstAnkle = 90.0f, lowest = 1.0f;
+                auto deg = [](glm::vec3 a, glm::vec3 b) {
+                    return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f)));
+                };
+                glm::vec3 barAt{0.0f};
+                for (int n = 0; n < 900 && barAt == glm::vec3(0.0f); ++n) {
+                    PlacedPlan pp;
+                    if (!interiors::InteriorSystem::find(*simWorld, n, pp))
+                        continue;
+                    for (size_t u = 0; u < pp.plan.units.size(); ++u)
+                        if (pp.plan.units[u].kind == interiors::UnitKind::Shop &&
+                            interiors::businessFor(pp.plan, int(u)) == interiors::Business::Tavern) {
+                            float yw = 0.0f;
+                            barAt = interiors::InteriorSystem::entry(pp, 0, yw);
+                            break;
+                        }
+                }
+                const std::pair<glm::vec3, double> visits[] = {{homeAt, 24.0 + 20.5}, {barAt, 48.0 + 21.0}};
+                for (const auto& [where, clock] : visits) {
+                    at(where, clock);
+                    occ.sync(peds);
+                    sim.spawnPlayer(where + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+                    for (int i = 0; i < 40; ++i) {
+                        sim.update(SimInput{}, Simulation::kStep);
+                        occ.refresh(sys, L, where);
+                        occ.sync(peds);
+                    }
+                    for (const auto& q : occ.present()) {
+                        const uint32_t id = occ.pedestrianOf(q.id);
+                        for (const auto& p : peds.people()) {
+                            if (p->id != id || p->seatHeight < 0.3f || p->state != Pedestrian::State::Idle)
+                                continue;
+                            ++seated;
+                            const bool stool = p->seatHeight > PedestrianSystem::kStoolSeat;
+                            stools += stool;
+                            bool wrong = false;
+                            for (int sd = 0; sd < 2; ++sd) {
+                                const int th = sd ? ThighR : ThighL, sh = sd ? ShinR : ShinL, ft = sd ? FootR : FootL;
+                                const glm::vec3 hip = p->bones[size_t(th)].position, knee = p->bones[size_t(sh)].position,
+                                                ankle = p->bones[size_t(ft)].position;
+                                const glm::vec3 toe = p->bones[size_t(ft)].rotation * humanoidBone(ft).boneDirection;
+                                const float k = deg(hip - knee, ankle - knee), an = deg(knee - ankle, toe);
+                                const float up = ankle.y - p->position.y;
+                                worstKnee = std::min(worstKnee, k);
+                                worstAnkle = std::abs(an - 90.0f) > std::abs(worstAnkle - 90.0f) ? an : worstAnkle;
+                                lowest = std::min(lowest, up);
+                                wrong |= k < 45.0f || k > 178.0f || an < 55.0f || an > 125.0f || up < 0.03f;
+                                wrong |= stool && up < (p->footrest >= 0.0f ? p->footrest : PedestrianSystem::footrestHeight(p->seatHeight)); // on a stool the feet go on the ring
+                                wrong |= knee.y < p->position.y + 0.15f;
+                            }
+                            bad += wrong;
+                            if (wrong && std::getenv("HANDBUILT_DEBUG"))
+                                std::printf("    wrong legs: seat %.2f m at %.1f %.1f %.1f\n", p->seatHeight, p->position.x, p->position.y, p->position.z);
+                        }
+                    }
+                    occ.clear(peds);
+                }
+                std::printf("  %d sitting (%d on stools); tightest knee %.0f deg, worst ankle %.0f deg, lowest ankle %.2f m up\n", seated,
+                            stools, worstKnee, worstAnkle, lowest);
+                check(seated >= 3 && bad == 0,
+                      "everyone sitting at home or at the bar has real legs: knees and ankles bend as far as real ones, feet on the floor or the stool's ring (wrong)",
+                      bad);
+            }
+            // Every seat in the game against the people who sit on it (vvslov's 12-24 playtest: "the chairs
+            // ... results in people sitting on chairs with scrunched up knees"). For each seat height there
+            // is (the catalogue's, the hand-built pieces' own seat points, benches and the chess stools),
+            // short, middling and tall people sat on it: the knee bends like a seated person's (75-150
+            // degrees: a chair about a right angle, a sofa more open, never folded up under them), the
+            // knee no more than a hand above the hip (a tall person's on a low sofa), the feet flat on the floor at a chair and on the
+            // ring at a stool (a short person's may hang off a tall one, as they do), and at a chair the
+            // knees clear a dining table's underside (0.70 m up, under a 0.76 m top).
+            {
+                using namespace redline::physics;
+                struct Kind { float seat; std::string what; float footrest = -1.0f; };
+                std::vector<Kind> kinds;
+                for (int k = 0; k < kFurnitureCount; ++k)
+                    if (furnitureSeat(FurnitureId(k)) > 0.0f)
+                        kinds.push_back({furnitureSeat(FurnitureId(k)), furnitureInfo(FurnitureId(k)).name, furnitureFootrest(FurnitureId(k))});
+                // The hand-built pieces' seats coming with vvslov's furniture packs (their stock lines' sit=):
+                // the lowest and highest of each kind, so the legs already hold for them.
+                for (const auto& [h, what] : std::vector<std::pair<float, const char*>>{
+                         {0.264f, "Adirondack chair"}, {0.266f, "bean bag"}, {0.341f, "camp chair"}, {0.373f, "motel clamshell chair"},
+                         {0.376f, "low platform sofa"}, {0.501f, "banquet chair"}, {0.549f, "pine futon"}, {0.567f, "barber chair"},
+                         {0.655f, "saddle counter stool"}, {0.745f, "diner stool"}, {0.776f, "pub high-top chair"}, {0.801f, "channel-back bar stool"}})
+                    kinds.push_back({h, what});
+                kinds.push_back({0.46f, "street bench"});
+                kinds.push_back({0.47f, "chess table stool"});
+                kinds.push_back({0.5f, "slatted bench"});
+                std::sort(kinds.begin(), kinds.end(), [](const Kind& a, const Kind& b) { return a.seat < b.seat; });
+                // One of each height to the nearest centimetre.
+                kinds.erase(std::unique(kinds.begin(), kinds.end(),
+                                        [](const Kind& a, const Kind& b) { return std::lround(a.seat * 100.0f) == std::lround(b.seat * 100.0f); }),
+                            kinds.end());
+                // Short, middling and tall: the everyday looks by leg length.
+                std::vector<std::pair<float, int>> legs;
+                for (int look = 0; look < kCivilianLooks && look < int(pedLooks().size()); ++look) {
+                    const HumanoidRig& rig = peds.rig(pedLooks()[size_t(look)].rig);
+                    legs.push_back({rig.boneLength(ThighL) + rig.boneLength(ShinL), look});
+                }
+                std::sort(legs.begin(), legs.end());
+                const int people[3] = {legs.front().second, legs[legs.size() / 2].second, legs.back().second};
+                auto deg = [](glm::vec3 a, glm::vec3 b) {
+                    return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f)));
+                };
+                const glm::vec3 where = homeAt;
+                at(where, 24.0 + 20.5);
+                sim.spawnPlayer(where + glm::vec3(0.0f, 0.05f, 0.0f), 0.0f);
+                int sat = 0, wrongKnee = 0, wrongFeet = 0, wrongTable = 0, hanging = 0;
+                float tight = 180.0f, open = 0.0f;
+                for (const Kind& kd : kinds) {
+                    const bool stool = kd.seat > PedestrianSystem::kStoolSeat;
+                    const float rest = stool && kd.footrest >= 0.0f ? kd.footrest : PedestrianSystem::footrestHeight(kd.seat);
+                    float kMin = 180.0f, kMax = 0.0f;
+                    for (const int look : people) {
+                        const uint32_t id = peds.spawnStaff(where, 0.0f, look, kd.seat);
+                        Pedestrian* p = peds.find(id);
+                        p->footrest = kd.footrest;
+                        HumanoidPose probe;
+                        for (uint64_t k = 1; k < 8 && !motion::activityPose(motion::Activity::Sit, 0.0f, uint32_t(p->seed), probe); ++k)
+                            p->seed = hashOf(uint64_t(id), 0x57AFFull, k);
+                        for (int i = 0; i < 6; ++i)
+                            sim.update(SimInput{}, Simulation::kStep);
+                        p = peds.find(id);
+                        if (!p)
+                            continue;
+                        ++sat;
+                        const HumanoidRig& rig = peds.rigOf(*p);
+                        const float ankleUp = rig.restJoint(FootL).y;
+                        for (int sd = 0; sd < 2; ++sd) {
+                            const int th = sd ? ThighR : ThighL, sh = sd ? ShinR : ShinL, ft = sd ? FootR : FootL;
+                            const glm::vec3 hip = p->bones[size_t(th)].position, knee = p->bones[size_t(sh)].position,
+                                            ankle = p->bones[size_t(ft)].position;
+                            const float k = deg(hip - knee, ankle - knee), up = ankle.y - p->position.y;
+                            kMin = std::min(kMin, k);
+                            kMax = std::max(kMax, k);
+                            tight = std::min(tight, k);
+                            open = std::max(open, k);
+                            const bool badKnee = k < 75.0f || k > 150.0f || knee.y > hip.y + 0.13f;
+                            // A foot that reaches its rest sits on it; one that doesn't hangs (only off a tall stool).
+                            const float want = rest + (stool ? ankleUp * 0.75f : ankleUp);
+                            const bool hangs = up > want + 0.03f;
+                            const bool badFoot = up < want - 0.03f || (hangs && (!stool || kd.seat < 0.8f));
+                            hanging += hangs && !badFoot;
+                            const bool badTable = !stool && kd.seat > 0.4f && kd.seat < 0.53f && knee.y - p->position.y + 0.07f > 0.70f;
+                            wrongKnee += badKnee;
+                            wrongFeet += badFoot;
+                            wrongTable += badTable;
+                            if (badKnee || badFoot || badTable || (std::getenv("SEAT_DEBUG") && sd == 0))
+                                std::printf("    %s %.2f m, look %d: knee %.0f deg, knee %.2f m up (hip %.2f), ankle %.2f m up (rest %.2f)%s%s%s\n",
+                                            kd.what.c_str(), double(kd.seat), look, double(k), double(knee.y - p->position.y),
+                                            double(hip.y - p->position.y), double(up), double(want), badKnee ? " KNEE" : "",
+                                            badFoot ? " FEET" : "", badTable ? " TABLE" : "");
+                        }
+                        peds.remove(id);
+                    }
+                    if (std::getenv("SEAT_DEBUG"))
+                        std::printf("    %-34s %.2f m: knees %.0f-%.0f deg\n", kd.what.c_str(), double(kd.seat), double(kMin), double(kMax));
+                }
+                std::printf("  seats fit the people on them: %zu seat heights x 3 people (%d sat), knees %.0f-%.0f deg, %d feet hanging off tall stools\n",
+                            kinds.size(), sat, double(tight), double(open), hanging);
+                check(sat >= int(kinds.size()) * 3 && wrongKnee == 0,
+                      "every seat in the game, short and tall people: knees bend 75-150 degrees, never scrunched up or above the hips (wrong legs)", wrongKnee);
+                check(wrongFeet == 0, "every seat: feet flat on the floor at a chair, on the ring at a stool (wrong feet)", wrongFeet);
+                check(wrongTable == 0, "every chair: knees clear a dining table's underside (knees too high)", wrongTable);
+            }
             Simulation::deterministic = false;
         }
     }
@@ -1388,6 +1562,70 @@ int main()
         check(burntNoSoot == 0, "every room of a burnt building is sooted", burntNoSoot);
         check(vacantHomes == 0, "empty flats have nobody in them", vacantHomes);
     }
+    std::printf("\nSeats and tables, measured off the models\n");
+    {
+        // Where people sit is the catalogue's seat height (furnitureSeat): it must be the model's own, or
+        // they float over the cushion or sink into it. Measured straight down through the front middle of
+        // the seat, where nothing stands over it, to the topmost surface. And a table stands at a table's
+        // height, 0.26-0.36 m over the chairs set at it (real ones: 0.27-0.31; a 1.0 m high table had
+        // people at cafe tables with the top at their chests).
+        redline::TextureLibrary lib;
+        const std::vector<redline::MeshData> models = sandbox::loadFurnitureModels(lib);
+        auto topAt = [](const redline::MeshData& m, float x, float z) {
+            float best = -1.0f;
+            for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+                const glm::vec3 a = m.vertices[m.indices[i]].position + m.origin, b = m.vertices[m.indices[i + 1]].position + m.origin,
+                                c = m.vertices[m.indices[i + 2]].position + m.origin;
+                const float d = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+                if (std::abs(d) < 1e-12f)
+                    continue;
+                const float u = ((b.x - x) * (c.z - z) - (b.z - z) * (c.x - x)) / d, v = ((c.x - x) * (a.z - z) - (c.z - z) * (a.x - x)) / d;
+                if (u < 0.0f || v < 0.0f || u + v > 1.0f)
+                    continue;
+                best = std::max(best, u * a.y + v * b.y + (1.0f - u - v) * c.y);
+            }
+            return best;
+        };
+        int measured = 0, off = 0;
+        float worst = 0.0f;
+        for (int k = 0; k < kFurnitureCount; ++k) {
+            const FurnitureId id = FurnitureId(k);
+            const float seat = furnitureSeat(id);
+            if (seat < 0.0f || models[size_t(k)].vertices.size() < 64) // a seat, its file installed (not the box stand-in)
+                continue;
+            const redline::MeshData& m = models[size_t(k)];
+            const glm::vec3 lo = m.bounds.min + m.origin, hi = m.bounds.max + m.origin;
+            float sum = 0.0f;
+            int n = 0;
+            for (float fx : {-0.12f, 0.0f, 0.12f})
+                for (float fz : {0.05f, 0.18f}) {
+                    const float y = topAt(m, (lo.x + hi.x) * 0.5f + fx * (hi.x - lo.x), (lo.z + hi.z) * 0.5f + fz * (hi.z - lo.z));
+                    if (y > 0.0f) {
+                        sum += y;
+                        ++n;
+                    }
+                }
+            if (n == 0)
+                continue;
+            const float y = sum / float(n) - lo.y;
+            ++measured;
+            // The catalogue may sit a cushion's give (up to 4 cm) under the top; never above it.
+            const bool bad = seat > y + 0.015f || seat < y - 0.045f;
+            off += bad;
+            worst = std::max(worst, std::abs(seat - y));
+            std::printf("    %-28s seat %.2f m, its top %.2f m%s\n", furnitureInfo(id).name, double(seat), double(y), bad ? "  OFF" : "");
+        }
+        if (measured > 0) {
+            check(off == 0, "every catalogue seat is where the model's seat is: up to a cushion's give under its top (seats off)", off);
+            const float table = furnitureSize(FurnitureId::RoundTable).y, dining = furnitureSize(FurnitureId::DiningTable).y;
+            const float chair = furnitureSeat(FurnitureId::WoodenChair);
+            std::printf("    round table %.2f m, dining table %.2f m tall, chairs %.2f m\n", double(table), double(dining), double(chair));
+            check(table - chair > 0.26f && table - chair < 0.36f, "the round table stands 0.26-0.36 m over its chairs, not at their chests", table - chair);
+        } else {
+            std::printf("    (the model files aren't installed: nothing to measure)\n");
+        }
+    }
+
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;
 }
