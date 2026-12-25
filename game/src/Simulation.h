@@ -650,6 +650,18 @@ public:
     aircraft::Aircraft* playerAircraft() { return m_aircraft->find(m_pilotAircraft); }
     const aircraft::Aircraft* seatAircraft() const { return m_aircraft->find(m_seatAircraft); }
     const aircraft::Aircraft* cabinAircraft() const { return m_aircraft->find(m_cabinAircraft); }
+    // How far the aircraft he's in (standing or seated in its cabin) has carried him since the last call
+    // (world -> world, and its heading change): the camera moves with it. False if it hasn't.
+    bool takeCabinCarry(glm::mat4& move, float& turn)
+    {
+        const bool any = m_cabinCarried;
+        move = m_cabinCarry;
+        turn = m_cabinCarryTurn;
+        m_cabinCarry = glm::mat4(1.0f);
+        m_cabinCarryTurn = 0.0f;
+        m_cabinCarried = false;
+        return any;
+    }
     const std::string& aircraftSeat() const { return m_seatName; }
     // Parked on its wheels at `ground` (x, z; the height is found), nose toward `yaw` (radians, 0 = +Z). Null if
     // the model's pack isn't here.
@@ -905,6 +917,9 @@ private:
     std::string m_boatPrompt;
     std::unique_ptr<aircraft::AircraftSystem> m_aircraft;
     uint32_t m_pilotAircraft = 0, m_seatAircraft = 0, m_cabinAircraft = 0;
+    glm::mat4 m_cabinCarry{1.0f};
+    float m_cabinCarryTurn = 0.0f;
+    bool m_cabinCarried = false;
     std::string m_seatName, m_aircraftPrompt;
     void stepAircraftBefore(const SimInput& input);
     void stepAircraftAfter();

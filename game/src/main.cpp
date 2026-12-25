@@ -8680,7 +8680,12 @@ int run(int argc, char** argv, bool timeTravel)
                 follow.pitch = -10.0f;
                 follow.snapTo(sim.player().focus());
                 chaseCar = 0;
-                handoff.begin(was, sim.player().focus(), sandbox::cam::CameraHandoff::kExitSeconds);
+                // (Up out of an aircraft's seat into its cabin: straight to his shoulder. Easing in from the chase
+                // view would sweep through the hull and the cabin's walls.)
+                if (sim.cabinAircraft() == nullptr && sim.seatAircraft() == nullptr)
+                    handoff.begin(was, sim.player().focus(), sandbox::cam::CameraHandoff::kExitSeconds);
+                else
+                    handoff.cancel();
             }
             // Follow the drawn (smoothed) body, not the last physics step.
             const auto& bones = sim.playerBones();
@@ -8709,6 +8714,14 @@ int run(int argc, char** argv, bool timeTravel)
                 const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt);
                 follow.pitch += sway.x;
                 follow.yaw += sway.y;
+            }
+            // In an aircraft's cabin: the camera rides along with it, close behind him.
+            {
+                glm::mat4 move;
+                float turn = 0.0f;
+                if (sim.takeCabinCarry(move, turn))
+                    follow.carry(move, turn);
+                follow.closeIn = sim.cabinAircraft() || sim.seatAircraft() ? 2.0f : 0.0f;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
