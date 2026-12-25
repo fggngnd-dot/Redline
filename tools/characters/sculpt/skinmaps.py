@@ -136,7 +136,7 @@ def paint(P, R, N, pit, chart):
     for scale, seed in ((7.5, 80), (12.0, 84), (17.0, 88)):
         a, _ = cells(Q, scale, seed); own = noise(Q, scale * 0.45, 1, seed)
         spots = np.maximum(spots, (1 - smooth(a, 0.05, 0.13)) * smooth(own, 0.42, 0.80))
-    c = mix(c, (0.20, 0.085, 0.045), T(1.0, 0.55) * (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
+    c = mix(c, (0.20, 0.085, 0.045), T(1.0, 0.85 if FACE_G else 0.55) * (0.42 + 0.22 * blood) * spots * (1 - palm) * (1 - lips))
     a, _ = cells(Q, 1.35, 90); mole = (1 - smooth(a, 0.012, 0.020)) * (1 - lips) * (1 - palm); c = mix(c, (0.075, 0.032, 0.020), T(0.85, 0.0) * mole)
     lipc = mix(np.tile(np.float32(T([0.262, 0.112, 0.084], [0.375, 0.128, 0.110])), (n, 1)), T((0.312, 0.140, 0.104), (0.425, 0.165, 0.140)), smooth(mid, 0.3, 0.7))
     if FACE_F: lipc = lipc * np.float32([0.99, 0.93, 0.96] if FACE_G else [0.86, 0.74, 0.76]); c = mix(c, (0.330, 0.150, 0.120) if FACE_G else (0.255, 0.112, 0.084), (0.45 if FACE_G else 0.75) * ring)
@@ -157,15 +157,15 @@ def paint(P, R, N, pit, chart):
     grain = noise(Q, 34.0, 3, 101); patch = noise(Q, 5.0, 3, 102); keep = (1 - lips) * (1 - nail) * (1 - palm)
     c = c * [0.985, 1.045, 1.13]                                                                    # less orange
     ruddy = noise(Q, 11.0, 4, 104) - 0.5; vein = smooth(noise(Q, 60.0, 2, 105), 0.52, 0.80) * blood
-    c = c * (1 + (onface * keep)[:, None] * (0.07 * ruddy[:, None] * [0.25, -1.0, -1.1] + 0.12 * vein[:, None] * [0.10, -1.0, -0.9]))      # blood near the surface comes and goes
-    c = c * (1 - T(1.0, 0.55) * (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
-    c = c * (1 + keep * T(1.0, 0.5) * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * T(1.0, 0.4) * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
+    c = c * (1 + (onface * keep)[:, None] * ((0.13 if FACE_G else 0.07) * ruddy[:, None] * [0.25, -1.0, -1.1] + 0.12 * vein[:, None] * [0.10, -1.0, -0.9]))      # blood near the surface comes and goes
+    c = c * (1 - T(1.0, 1.05 if FACE_G else 0.55) * (0.20 * onface * (0.6 + 0.8 * blood) + 0.07) * (1 - pore) * keep)[:, None]
+    c = c * (1 + keep * T(1.0, 0.95 if FACE_G else 0.5) * (0.36 - 0.17 * onface) * (grain - 0.5))[:, None] * (1 + (keep * T(1.0, 0.75 if FACE_G else 0.4) * (0.13 - 0.07 * onface) * (patch - 0.5))[:, None] * [0.55, 1.0, 1.15])
     c = mix(c, T((0.330, 0.205, 0.120), (0.405, 0.248, 0.160)), 0.30 * onface * smooth(H[:, 1], 22, 40) * keep)                     # the forehead: yellower
-    deep = (0.35 + 0.40 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)) if FACE_G else 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
+    deep = (0.70 + 0.30 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)) if FACE_G else 0.25 + 1.0 * smooth(noise(Q, 9.0, 3, 120), 0.36, 0.68)                                     # some patches open, some nearly closed
     # the face's sheet holds far finer marks than the neck's: they die away before the two meet, or a ragged step runs under the jaw
     close = smooth(H[:, 1] + 0.45 * np.clip(H[:, 2] - 50, 0, None), -113, -84); far = 1 - head * (1 - close) * 0.92
     hgt = onface * (pore * (0.32 + 0.34 * broad) * deep + 0.30 * tiny * (1 - 0.5 * thin) + 0.30 * net) * (1 - 0.35 * thin) + (1 - onface) * (0.75 * wide + 0.35 * net + 0.2 * tiny)
-    hgt *= (1 - lips) * (1 - nail) * far * T(1.0, 0.62)                                              # finer skin
+    hgt *= (1 - lips) * (1 - nail) * far * T(1.0, 0.82 if FACE_G else 0.62)                                              # finer skin
     hgt += lips * T(2.4, 0.90) * noise(Q * [T(110, 150) / 14, T(1.0, 1.6), 12 / 14], 14.0, 3, 70)                   # the creases across the lips: his deep, hers fine
     hgt += T(1.6, 1.6 * (1 - (0.80 if FACE_G else 0.65) * onface * close)) * noise(Q, 22.0, 4, 71) * (1 - nail) * (1 - onface * (0.35 + 0.35 * thin))
     hgt = hgt * (1 - 0.5 * folds) - 2.6 * folds + T(4.5, 1.2) * veins                                      # the knuckles' folds, the veins over the back of the hand
