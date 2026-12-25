@@ -311,6 +311,14 @@ void Simulation::stepAircraftAfter()
     } else if (!m_seatAircraft) {
         m_cabinAircraft = 0;
     }
+    // (The camera rides along too: in the cabin, or in a seat away from the controls.)
+    const uint32_t riding = m_player->state() == Player::State::OnFoot ? m_cabinAircraft : m_pilotAircraft ? 0u : m_seatAircraft;
+    for (const auto& c : carries)
+        if (riding && c.aircraft == riding) {
+            m_cabinCarry = c.move * m_cabinCarry;
+            m_cabinCarryTurn += c.yaw;
+            m_cabinCarried = true;
+        }
     // Seated: in the seat as it moves.
     if (aircraft::Aircraft* a = m_aircraft->find(m_seatAircraft)) {
         if (m_player->state() == Player::State::InCar)
