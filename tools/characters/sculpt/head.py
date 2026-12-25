@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from person import FACE_B, FACE_C, FACE_D, FACE_E, FACE_G, WOMAN
+from person import FACE_B, FACE_C, FACE_D, FACE_E, FACE_G, FACE_H, WOMAN
 from field import CARVE, Sculpt, Skin, as_distance, evaluate, grid, relax, spline, surface
 
 EYE = np.array([31.7, 0.0, 76.0])     # eyeball centre
@@ -233,10 +233,16 @@ HER_G = [  # MARA_FACE=G: the lips of A again, on the mouth of F (as far back, a
 ]
 
 
+HER_H = [  # MARA_FACE=H: the same lips, set back and wrapped round the teeth: flat across the front, their far side stood out past her cheek
+    ((0, -65, 94), (30, 14, 30), (0, 0, -3.3)), ((21, -65, 87), (12, 11, 20), (-0.6, 0, -2.9)),
+    ((0, -72.5, 95), (22, 7, 16), (0, 0, -2.3)), ((0, -57, 97), (20, 6, 15), (0, 0, -0.8)),              # the lower lip most: from above it hung out over her chin
+]
+
+
 def another(V):
     out = V.copy()
     if WOMAN:
-        for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C + HER_D * FACE_D + HER_E * FACE_E + HER_G * FACE_G:
+        for at, reach, move in HER + HER_B * FACE_B + HER_C * FACE_C + HER_D * FACE_D + HER_E * FACE_E + HER_G * FACE_G + HER_H * FACE_H:
             for s in ((1,) if at[0] == 0 else (1, -1)):
                 q = (V - np.array(at) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1])
         if FACE_B:                                                              # the tip was as wide in front as at the wings: it now tapers
