@@ -390,6 +390,7 @@ def convert_heavy(src, out_root, slug=None, prepare=None, driver=None, finish=No
 
     full = Glb(os.path.join(src, key + ".glb"))
     lods = Glb(os.path.join(src, key + "_lods.glb"))
+    lods.bake = False
     if rest:
         rest(r, full, lods)
     index = {n.get("name", ""): k for k, n in enumerate(full.j["nodes"])}

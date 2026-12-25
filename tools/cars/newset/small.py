@@ -102,6 +102,7 @@ def convert_small(src, key, out_root, slug=None):
     near_path = os.path.join(src, key + "_game.glb")
     full = Glb(near_path if os.path.exists(near_path) else os.path.join(src, key + ".glb"))
     lods = Glb(os.path.join(src, key + "_lods.glb"))
+    lods.bake = False
     rename(full)
     rename(lods)
     index = {n.get("name", ""): k for k, n in enumerate(full.j["nodes"])}
