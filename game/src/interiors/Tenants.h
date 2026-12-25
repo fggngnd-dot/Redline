@@ -47,6 +47,7 @@ struct Spot {
     glm::vec2 face{0.0f, 1.0f}; // the way they face (plan; lying: from the pelvis towards the feet)
     float seat = -1.0f;     // the seat's height above the floor (sitting), the mattress top (lying)
     bool customer = false;  // a seat for the public in a shop, bar or diner (not a home's, not a post)
+    float footrest = -1.0f; // a stool's footring height (< 0: the floor, or a ring where stools have one)
     glm::vec2 piece{0.0f};  // the piece it's at: its footprint centre and size (a bed's, for the duvet)
     glm::vec2 pieceSize{0.0f};
     bool workPost() const { return kind == Kind::Desk || kind == Kind::Counter || kind == Kind::Floor; }
