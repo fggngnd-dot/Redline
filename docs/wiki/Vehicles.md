@@ -12,8 +12,9 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   tread, a deep clear coat. Some models are built in Blender by `tools/cars/build_car.py` into
   `assets/cars/<model>/`. Cars wear and get dirty (age and dirt levels: faded paint, rust at the arches,
   mud on the tyres).
-- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 24 cars from 1926 to
-  2019, each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
+- **The Collection's one-offs** (`tools/cars/oneoffs/`, `game/src/OneOffCars.cpp`): 48 cars from 1926 to
+  2024 (the second 24 are each make's family, a car an era: Garland, Calloway, Halden, Kessick, Holloway,
+  Sorano, Voltaic and Packwood keep their make's three cues from generation to generation), each modelled in Blender from Python scripts at 500,000 to 870,000 triangles, with every door,
   hood, trunk, wheel, brake and the steering wheel a separate piece on its own hinge. A light copy (a 58k
   body, a far body, light wheels) is always loaded: it's what you see past 15 m, what casts the shadow and
   what a crash bends. The full car is read on a worker thread within 35 m (the nearest eight at most) and let go 20 seconds after you
@@ -116,7 +117,8 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   fenced yard in the nearest industrial block, and the cover comes off when you walk up to it.
 - **True-to-life cars** (`addTrueToLifeCars`, catalogue 133-152): 20 of vvslov's cars built to real dimensions,
   from the 1957 Corliss La Reina 57 and 1963 Lindau Eins to the 2008 Redfield Marshal, each with its own
-  handling from its real counterpart. The grey **Kazehara Ronin GTR-6** is the true-to-life Ronin (the first-24
+  handling from its real counterpart. They come from vvslov's corrected models (12-25: the rear seat panel
+  leans with the seats, the door windows hang under the doors, inward trim turned round). The grey **Kazehara Ronin GTR-6** is the true-to-life Ronin (the first-24
   one is the Kensei). The Marshal is a police car: it shares today's patrols with the Brawler Pursuit and the
   Trailmaster Pursuit, one car in three. The Valdoro Falcata and Branchia count as supercars. Their files
   come in a plain form (no game block); `tools/cars/newset/handover.py` writes it, `thin.py` brings each near
@@ -305,6 +307,13 @@ own `tools/cars/check_wheels.py`) using the car's steering lock and suspension t
 Each one-off's `.json` also carries `pivots` (`engine` about its crank, `exhaust` at its front hanger: both are
 separate meshes that shake) and `points` (`tow_front`, `tow_rear`, four `jack_points`, plus `hitch` and `winch`
 where the car has one), in the game frame: nose +Z, left +X, ground at y = 0.
+
+Then run `check_swing.py`: it swings every door, hood and trunk through its whole opening in steps and fails
+the car if any part goes more than 8 mm into the body, the glass, the engine or another panel, and it checks
+that a driver's head clears the roof and glass by 20 mm and the torso clears the steering wheel. The builder
+already puts each door on a two-hinge axis that leans with the skin, cuts the far edge's inner layers back on
+the arc they sweep (a real door's angled shut face), and hangs hoods and trunks so their hinge lip lifts clear;
+the `hinges` in the `.json` are those fitted axes. `build.py <id> --look bay` renders the engine bay with the hood up.
 
 ## Adding a car
 

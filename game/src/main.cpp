@@ -886,7 +886,11 @@ struct Options {
     bool showLights = false;     // --show-lights: the car show's cars with their ignition and lamps on
     float aurora = -1.0f, cloudCover = -1.0f, cirrus = -1.0f; // screenshots: force the northern lights / cloud cover
     bool volumetricClouds = true; // --no-clouds: the flat sky layer instead of the volumetric cloud pass
+    float cloudBanks = -1.0f;     // --cloud-banks A: force the evening cloud banks round the island (0..1)
     bool intoCloud = false;       // --into-cloud: at frame 10 move the --camera into the nearest thick cloud (screenshots)
+    float lowDeck = -1.0f;        // --low-deck A: a low stratus deck round the towers (C3)
+    float lensWater = -1.0f, lensStreak = 0.0f; // --lens-water A [S]: force water on the lens (screenshots)
+    int cloudFlight = -1;         // --cloud-flight N: a shot on a straight flight through a big cloud's heart: 0 entering, 1 deep in it, 2 breaking out
     int cloudQuality = -1;         // --cloud-quality 0-3: march steps 48/72/110/160 (-1: the Clouds setting) // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     bool wind = false;              // --wind: forced wind for hair
@@ -1371,7 +1375,18 @@ Options parseOptions(int argc, char** argv)
             o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cirrus") && i + 1 < argc) {
             o.cirrus = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cloud-banks") && i + 1 < argc) {
+            o.cloudBanks = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--into-cloud")) {
+            o.intoCloud = true;
+        } else if (!std::strcmp(argv[i], "--low-deck") && i + 1 < argc) {
+            o.lowDeck = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--lens-water") && i + 1 < argc) {
+            o.lensWater = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.lensStreak = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--cloud-flight") && i + 1 < argc) {
+            o.cloudFlight = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
             o.intoCloud = true;
         } else if (!std::strcmp(argv[i], "--no-clouds")) {
             o.volumetricClouds = false;
@@ -6956,11 +6971,24 @@ int run(int argc, char** argv, bool timeTravel)
                         const glm::vec3 p = glm::vec3(from.x + dx, y, from.z + dz);
                         const float dist = glm::length(p - from);
                         const float d = sim.clouds().densityAt(p);
-                        if (dist < bestD && d > 0.12f && d < 0.3f) { // in the cloud's outer part: gaps and lobes still show
+                        const bool wanted = opt.cloudFlight >= 0 ? d > 0.45f : (d > 0.12f && d < 0.3f);
+                        if (dist < bestD && wanted) { // in the cloud's outer part (gaps and lobes still show), or its heart for a flight
                             bestD = dist;
                             best = p;
                         }
                     }
+            if (opt.cloudFlight >= 0 && bestD < 1e29f) {
+                // A level flight along the view through that heart: find where it enters and leaves the cloud.
+                glm::vec3 fwd = camera.forward();
+                fwd.y = 0.0f;
+                fwd = glm::length(fwd) > 1e-3f ? glm::normalize(fwd) : glm::vec3(0, 0, -1);
+                float in = 0.0f, out = 0.0f;
+                while (in < 8000.0f && sim.clouds().densityAt(best - fwd * in) > 0.0f) in += 20.0f;
+                while (out < 8000.0f && sim.clouds().densityAt(best + fwd * out) > 0.0f) out += 20.0f;
+                const float along = opt.cloudFlight == 0 ? -in - 120.0f : opt.cloudFlight == 1 ? (out - in) * 0.5f : out - 60.0f;
+                best += fwd * along;
+                redline::log::info("Cloud flight: " + std::to_string(in + out) + " m through the cloud");
+            }
             camera.position = best;
             redline::log::info("Into cloud: camera at " + std::to_string(best.x) + " " + std::to_string(best.y) + " " + std::to_string(best.z));
         }
@@ -9132,6 +9160,15 @@ int run(int argc, char** argv, bool timeTravel)
                         if (settings.vibration)
                             window.rumble(0.7f * settings.vibrationStrength, 0.5f * settings.vibrationStrength, 0.2f);
                     }
+                }
+                {
+                    // Flying through cloud: the updrafts inside buffet you (clouds C4).
+                    static glm::vec3 lastBuffetPos = playPos;
+                    const float moved = glm::length(playPos - lastBuffetPos); // a jump of km (time travel, a state crossing, a teleport) isn't speed
+                    const float speed = dt > 0.0f && moved < 500.0f ? std::min(moved / dt, 300.0f) : 0.0f;
+                    lastBuffetPos = playPos;
+                    if (const float b = sandbox::weather::cloudBuffet(sim.clouds().densityAt(playPos), speed); b > 0.0f)
+                        trauma.sustain(b);
                 }
                 trauma.step(dt);
             }
@@ -11447,6 +11484,23 @@ int run(int argc, char** argv, bool timeTravel)
                 fx.tintAmount = std::max(fx.tintAmount, fl.tintAmount);
             }
         }
+        {
+            // Flying through cloud: water beads on the lens (or windscreen) and streaks back (clouds C4).
+            static sandbox::weather::LensWater lensWater;
+            static glm::vec3 lastLensPos = viewPos;
+            const float moved = glm::length(viewPos - lastLensPos); // a jump to another world or place isn't speed
+            const float speed = dt > 0.0f && moved < 500.0f ? moved / dt : 0.0f;
+            lastLensPos = viewPos;
+            lensWater.update(sim.clouds().densityAt(viewPos), std::min(speed, 300.0f), dt);
+            if (opt.lensWater >= 0.0f) {
+                lensWater.water = opt.lensWater;
+                lensWater.streak = opt.lensStreak;
+            }
+            if (!warming && !titleShot) {
+                renderer.screenEffects.lensWater = lensWater.water;
+                renderer.screenEffects.lensStreak = lensWater.streak;
+            }
+        }
         if (dashNow && !panelNow)
             stopView.screenEffects(renderer.screenEffects,
                                    std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
@@ -11755,10 +11809,15 @@ int run(int argc, char** argv, bool timeTravel)
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                     // Volumetric clouds (clouds C1): the weather map follows the storm cells;
                     // --clouds forces one cover everywhere instead.
-                    if (opt.cloudCover >= 0.0f)
+                    if (opt.cloudCover >= 0.0f) {
                         sim.clouds().clear(renderer);
-                    else
+                        frameEnv.cloudSun = sandbox::weather::CloudSky::cloudSunFor(sunAbove, frameEnv);
+                    }
+                    else {
+                        sim.clouds().forcedBanks = opt.cloudBanks;
+                        sim.clouds().forcedLowDeck = opt.lowDeck;
                         sim.clouds().update(wx, here, viewPos, sim.weather().geography().halfSize, dt, environment.time, sunAbove, renderer, frameEnv);
+                    }
                     if (opt.cirrus >= 0.0f)
                         frameEnv.cloudCirrus = opt.cirrus; // --cirrus A
                 } else {
