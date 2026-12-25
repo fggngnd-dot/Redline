@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write   # the wiki is a git repository that GITHUB_TOKEN can push to
+  actions: read     # the game's vehicle list, which the Linux CI job uploads on main
 
 concurrency:
   group: wiki

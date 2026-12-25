@@ -399,3 +399,8 @@ target_compile_definitions(RedlineVehicleClassChecks PRIVATE REDLINE_SOURCE_DIR=
 # The vehicle showroom (dev test hall off the map): a place for every vehicle, all standing on its floor.
 add_executable(RedlineShowroomChecks ShowroomChecks.cpp)
 target_link_libraries(RedlineShowroomChecks PRIVATE RedlineGame)
+
+# Not a check: writes every vehicle in the game as JSON for the wiki's vehicle catalogue (tools/wiki/build_wiki.py).
+# The Linux CI job runs it on main and passes the file to the Wiki workflow.
+add_executable(RedlineVehicleList VehicleList.cpp)
+target_link_libraries(RedlineVehicleList PRIVATE RedlineGame)
