@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -194,6 +195,42 @@ std::string hex(HRESULT hr)
 // ---- GPU crashes (device removed): DRED's report -------------------------
 
 ID3D12Device* g_dredDevice = nullptr; // the renderer's device, for the report
+// REDLINE_D3D12_DEBUG=1: the Direct3D debug layer's messages, printed as they come (needs Windows'
+// optional "Graphics Tools"; CI installs it for the scenes that use it).
+ID3D12InfoQueue* g_infoQueue = nullptr;
+bool debugLayerWanted()
+{
+    static const bool on = [] {
+        const char* v = std::getenv("REDLINE_D3D12_DEBUG");
+        return v && *v && std::strcmp(v, "0") != 0;
+    }();
+    return on;
+}
+void drainDebugMessages()
+{
+    if (!g_infoQueue)
+        return;
+    static int printed = 0;
+    const UINT64 n = g_infoQueue->GetNumStoredMessages();
+    for (UINT64 k = 0; k < n && printed < 400; ++k) {
+        SIZE_T size = 0;
+        if (FAILED(g_infoQueue->GetMessage(k, nullptr, &size)) || size == 0)
+            continue;
+        std::vector<char> buf(size);
+        auto* m = reinterpret_cast<D3D12_MESSAGE*>(buf.data());
+        if (FAILED(g_infoQueue->GetMessage(k, m, &size)))
+            continue;
+        if (m->Severity > D3D12_MESSAGE_SEVERITY_WARNING)
+            continue; // info and chatter
+        const char* sev = m->Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION ? "CORRUPTION"
+                          : m->Severity == D3D12_MESSAGE_SEVERITY_ERROR    ? "ERROR"
+                                                                           : "WARNING";
+        std::printf("[d3d12 debug] %s #%d: %.*s\n", sev, int(m->ID), int(m->DescriptionByteLength), m->pDescription);
+        ++printed;
+    }
+    g_infoQueue->ClearStoredMessages();
+    std::fflush(stdout);
+}
 
 const char* breadcrumbOpName(D3D12_AUTO_BREADCRUMB_OP op)
 {
@@ -297,6 +334,7 @@ bool isDeviceLost(HRESULT hr)
 // Returns " GPU crash report: <path>." or "".
 std::string reportDeviceLost()
 {
+    drainDebugMessages();
     static std::atomic<bool> done{false};
     if (!g_dredDevice || done.exchange(true))
         return {};
@@ -1303,16 +1341,23 @@ D3D12Renderer::~D3D12Renderer()
 void D3D12Renderer::createDevice()
 {
     UINT factoryFlags = 0;
+    // Debug builds, or REDLINE_D3D12_DEBUG=1: ask Direct3D to check every call (needs Windows' optional
+    // "Graphics Tools" feature; skipped without it).
 #if defined(_DEBUG)
-    // Debug builds: ask Direct3D to check every call (needs Windows' optional
-    // "Graphics Tools" feature; silently skipped without it).
-    ComPtr<ID3D12Debug> debug;
-    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
-        debug->EnableDebugLayer();
-        factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-        log::info("Direct3D 12 debug layer on");
-    }
+    const bool wantDebug = true;
+#else
+    const bool wantDebug = debugLayerWanted();
 #endif
+    if (wantDebug) {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
+            debug->EnableDebugLayer();
+            factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+            log::info("Direct3D 12 debug layer on");
+        } else {
+            log::warn("Direct3D 12 debug layer asked for but not installed (Windows optional feature Graphics Tools)");
+        }
+    }
     if (FAILED(CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_factory))))
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_factory)), "CreateDXGIFactory2");
 
@@ -1379,6 +1424,14 @@ void D3D12Renderer::createDevice()
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
     g_dredDevice = m_device.Get();
+    if (debugLayerWanted()) {
+        ComPtr<ID3D12InfoQueue> queue;
+        if (SUCCEEDED(m_device.As(&queue))) {
+            queue->SetMuteDebugOutput(FALSE);
+            queue->SetMessageCountLimit(4096);
+            g_infoQueue = queue.Detach(); // (kept for the run; read every frame and on a crash)
+        }
+    }
     crash::note("Graphics card", m_deviceName);
     crash::note("Renderer", "Direct3D 12");
 
@@ -4487,6 +4540,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         streamline::presentEnd();
     }
     m_stats.framesPresented = streamline::framesPresented();
+    drainDebugMessages();
     if (isDeviceLost(hr)) {
         const std::string gpu = reportDeviceLost();
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +
