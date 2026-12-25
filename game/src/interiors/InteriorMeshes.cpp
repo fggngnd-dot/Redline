@@ -933,7 +933,8 @@ public:
         auto panel = [&](float t0, float t1, float phase) {
             if (t1 - t0 < 0.15f)
                 return;
-            const int cols = std::max(8, int((t1 - t0) / 0.014f)), rows = 10;
+            // Five columns a pleat and seven rows: enough for the folds' shading, and light in the shadow maps.
+            const int cols = std::max(8, int((t1 - t0) / 0.022f)), rows = 7;
             const float top = rodY - 0.025f;
             for (int face = 0; face < 2; ++face) {
                 const uint32_t base = uint32_t(mb.vertexCount());
@@ -1223,13 +1224,14 @@ public:
                 const glm::vec3 sideA = glm::normalize(glm::cross(across, glm::vec3(0.0f, 1.0f, 0.0f))), sideB(0.0f, 1.0f, 0.0f);
                 for (float side : {-1.0f, 1.0f}) {
                     const glm::vec3 o = at(side < 0.0f ? hinge : hinge + th, face + kn), out = across * side;
-                    static const float prof[][2] = {{0.0f, 0.0f},     {0.0f, 0.027f},   {0.004f, 0.028f}, {0.008f, 0.024f},
-                                                    {0.011f, 0.01f},  {0.03f, 0.008f},  {0.038f, 0.017f}, {0.046f, 0.025f},
-                                                    {0.056f, 0.027f}, {0.066f, 0.022f}, {0.072f, 0.012f}, {0.074f, 0.0f}};
+                    // (Few rings and sides: every door in a block has two, and they're drawn into the shadow maps.)
+                    static const float prof[][2] = {{0.0f, 0.0f},   {0.0f, 0.027f},  {0.008f, 0.024f}, {0.011f, 0.01f},
+                                                    {0.03f, 0.008f}, {0.042f, 0.022f}, {0.058f, 0.027f}, {0.07f, 0.016f},
+                                                    {0.074f, 0.0f}};
                     std::vector<redline::LoftRing> rings;
                     for (const auto& r : prof)
                         rings.push_back({o + out * r[0], r[1], r[1], brass});
-                    mb.loft(rings, sideA, sideB, 14, Material::Interior, false, false);
+                    mb.loft(rings, sideA, sideB, 10, Material::Interior, false, false);
                 }
             }
             break;
