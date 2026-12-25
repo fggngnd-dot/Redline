@@ -305,6 +305,7 @@ def convert(src, key, slug, out_root, spec):
 # game frame) for the ones you walk through, and passages opened in the walking collision.
 SPECS = {
     "zephyrine": {"name": "Kestren Aerospace Zephyrine"},
+    "whinchat": {"name": "Vvslov Aircraft Whinchat"},
     "lacewing": {"name": "Orlo Rotorcraft Lacewing"},
     "cumulus": {"name": "Kestren Aerospace Cumulus"},
     "solstice": {"name": "Kestren Aerospace Solstice", "cabin": [3.4, -0.9, 5.0, -27.0, 33.0],

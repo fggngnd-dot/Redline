@@ -474,12 +474,15 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
         const float aimY = rw.start.y + m_gearHeight;     // the origin's height at touchdown
         // Join the extended centreline 20 km out: fly to that point first unless already lined up on it.
         // (Once on final it stays there, down to the flare, unless it goes around.)
+        // (A slow light aircraft flies a smaller pattern: every distance here by the square of its approach
+        // speed over a jet's; the airliners and jets keep the whole of it.)
+        const float k = std::clamp(std::pow(approachSpeed(spec) / 60.0f, 2.0f), 0.2f, 1.0f);
         if (!m_onFinal)
-            m_onFinal = out > 6000.0f && out < 30000.0f && (std::abs(right) < 6000.0f || std::abs(right) < out * 0.35f) &&
+            m_onFinal = out > 6000.0f * k && out < 30000.0f * k && (std::abs(right) < 6000.0f * k || std::abs(right) < out * 0.35f) &&
                         std::abs(wrap(rwHeading - heading)) < 1.9f;
         const bool onFinal = m_onFinal;
         const float glideY = aimY + std::max(out, 0.0f) * kGlide;
-        const float holdY = std::max(aimY + 900.0f, safeHeight(aimY + 900.0f));
+        const float holdY = std::max(aimY + 900.0f * k, safeHeight(aimY + 900.0f * k));
         if (out <= -1000.0f && along < 6000.0f) {
             m_onFinal = false;
             // Past the aim point still flying (a go-around): take-off thrust, climb away straight ahead, and
@@ -496,27 +499,27 @@ void Pilot::step(const Aircraft& a, const FlightSpec& spec, const std::function<
             return;
         }
         if (!onFinal) {
-            const glm::vec2 ip = aim - d * 20000.0f;
-            flyHeading(headingOf(ip - here), holdY, std::max(minSpeed, 105.0f), 8.0f);
+            const glm::vec2 ip = aim - d * (20000.0f * k);
+            flyHeading(headingOf(ip - here), holdY, std::max(minSpeed, std::min(105.0f, spec.cruiseSpeed)), 8.0f);
             return;
         }
         // The localiser: a heading pursuing the centreline 2.5 km ahead; the glide path, 3 deg.
-        const float wantHeading = rwHeading - std::atan2(right, 2500.0f);
+        const float wantHeading = rwHeading - std::atan2(right, std::max(450.0f, 2500.0f * k));
         // Flaps and gear out on the way in, the speed coming back with them.
         int wantFlaps = 0;
-        if (out < 30000.0f) wantFlaps = detentNear(spec, 5);
-        if (out < 22000.0f) wantFlaps = detentNear(spec, 10);
-        if (out < 17000.0f) wantFlaps = detentNear(spec, 20);
-        if (out < 12000.0f) wantFlaps = int(spec.detents.size()) - 1;
+        if (out < 30000.0f * k) wantFlaps = detentNear(spec, 5);
+        if (out < 22000.0f * k) wantFlaps = detentNear(spec, 10);
+        if (out < 17000.0f * k) wantFlaps = detentNear(spec, 20);
+        if (out < 12000.0f * k) wantFlaps = int(spec.detents.size()) - 1;
         // Out with each only below its placard (or the flaps blow back up).
         if (wantFlaps > a.state.flapLever && a.state.airspeed < spec.detents[size_t(a.state.flapLever + 1)].maxSpeed - 6.0f)
             flapsTo(a, a.state.flapLever + 1, in);
-        if (out < 16000.0f && !a.state.gearLeverDown && m_pressWait <= 0.0f && a.state.airspeed < spec.gearMaxSpeed - 8.0f) {
+        if (out < 16000.0f * k && !a.state.gearLeverDown && m_pressWait <= 0.0f && a.state.airspeed < spec.gearMaxSpeed - 8.0f) {
             in.gear = true;
             m_pressWait = 0.5f;
         }
         const float vapp = approachSpeed(spec);
-        const float wantSpeed = std::max(vapp + std::clamp((out - 5000.0f) * 0.004f, 0.0f, 40.0f), minSpeed);
+        const float wantSpeed = std::max(vapp + std::clamp((out - 5000.0f * k) * 0.004f, 0.0f, 40.0f * k), minSpeed);
         // Above the glide path still (or below it): down to it; level till it's met from below.
         const float wantY = std::min(glideY, holdY);
         const float feed = a.position.y > glideY - 30.0f ? -a.state.airspeed * kGlide : 0.0f;

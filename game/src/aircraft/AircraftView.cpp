@@ -68,6 +68,8 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
             return s.tailRotorAngle;
         if (starts("propeller_"))
             return s.fanAngle[left ? 0 : 1];
+        if (n == "propeller")
+            return s.fanAngle[0];
         // Wheels: the leg they hang on.
         for (size_t k = 0; k < d.legs.size(); ++k) {
             const auto& leg = d.legs[k];
@@ -117,6 +119,12 @@ float pieceValue(const AirPiece& p, const Aircraft& a, const AircraftDesign& d)
         return clampDeg(-(s.elevator + s.pitchTrim) / kDeg) * (p.axis.x < 0.0f ? -1.0f : 1.0f); // (+ = trailing edge up)
     if (n == "tailplane")
         return 0.0f;
+    if (n == "rudder_pedals")
+        return clampDeg(-s.rudder / 0.31f * 14.0f);
+    if (n == "door_L" || n == "door_R") // a light aircraft's cabin doors
+        return a.door * lim;
+    if (n == "nose_gear" && d.flight && d.flight->fixedGear) // a fixed nose leg: it steers
+        return clampDeg(-s.nosewheel / kDeg);
     if (starts("rudder_pedal_"))
         return clampDeg((left ? 1.0f : -1.0f) * s.rudder / 0.52f * 14.0f);
     if (starts("rudder"))

@@ -64,6 +64,10 @@ struct FlightSpec {
     float idleShare = 0.045f;    // of take-off thrust at idle
     float reverseShare = 0.38f;  // reverse thrust at full reverse, of take-off thrust
     float spoolUp = 5.0f, spoolDown = 3.5f; // s idle to take-off and back
+    // A piston engine on a propeller (when propPower > 0): `thrust` is its static pull at full power, falling
+    // off with speed as the propeller's efficiency and the engine's power allow (W at full power, sea level).
+    float propPower = 0.0f, propEfficiency = 0.8f;
+    bool fixedGear = false;      // the wheels stay down (the G key does nothing)
     // On the ground.
     float brakeMu = 0.42f;       // best braking with anti-skid on a dry runway (friction share of the load)
     float rollingMu = 0.015f;
@@ -116,6 +120,8 @@ struct FlightSpec {
 const FlightSpec& solsticeFlight();
 // The Zephyrine's (Learjet 45 class).
 const FlightSpec& zephyrineFlight();
+// The Whinchat's (Cessna 172S class).
+const FlightSpec& whinchatFlight();
 
 // What the pilot asks for this step (each -1..1 unless said).
 struct FlightInput {

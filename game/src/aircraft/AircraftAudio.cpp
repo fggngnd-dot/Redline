@@ -209,13 +209,18 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
                 std::min(distanceCutoff(d), in ? 1400.0f : 20000.0f));
             continue;
         }
-        if (spec && spec->envelope.present) {
-            // A blimp: its two piston engines and propellers on the gondola, idling or pulling.
+        if (spec && (spec->envelope.present || spec->propPower > 0.0f)) {
+            // A blimp or a light aircraft: piston engines on propellers, idling or pulling.
             if (!s.idle) {
                 s.idle = makeLoop(m_device, "aircraft/prop_idle", float(a.id % 7u) * 2.3f);
                 s.roar = makeLoop(m_device, "aircraft/prop_power", float(a.id % 5u) * 1.7f);
             }
-            const glm::vec3 props = a.toWorld(0.5f * (spec->envelope.props[0] + spec->envelope.props[1]));
+            glm::vec3 props = a.toWorld(0.5f * (spec->envelope.props[0] + spec->envelope.props[1]));
+            if (!spec->envelope.present) {
+                const AirPackInfo* info = fleet.info(a);
+                const glm::vec3* hub = info ? info->point("hub_propeller") : nullptr;
+                props = a.toWorld(hub ? *hub : glm::vec3(0.0f, 0.0f, 2.0f));
+            }
             const glm::vec3 to = props - listener;
             const float d = glm::length(to);
             const float pan = d > 0.5f ? std::clamp(glm::dot(to / d, right), -1.0f, 1.0f) * 0.85f : 0.0f;
@@ -294,9 +299,10 @@ void AircraftAudio::update(const AircraftSystem& fleet, uint32_t aboard, const g
     m_mix = {};
     m_cabinGain = 0.0f;
     const FlightSpec* insideSpec = inside ? fleet.design(*inside).flight : nullptr;
-    const bool jetCabin = inside && !(insideSpec && (insideSpec->rotor.present || insideSpec->envelope.present));
-    // A blimp's gondola: the light aircraft's cabin, at low or cruise power.
-    if (inside && insideSpec && insideSpec->envelope.present && enginesRunning(*inside) && !inside->wrecked && !paused) {
+    const bool propCabin = insideSpec && (insideSpec->envelope.present || insideSpec->propPower > 0.0f);
+    const bool jetCabin = inside && !(insideSpec && (insideSpec->rotor.present || propCabin));
+    // A blimp's gondola or a light aircraft's cabin: the light aircraft's cabin recording, low or cruise power.
+    if (inside && propCabin && enginesRunning(*inside) && !inside->wrecked && !paused) {
         const float n1 = meanN1(*inside);
         const float cruise = smooth(0.25f, 0.75f, n1);
         set(m_gondolaLow, kGondolaLevel * (1.0f - cruise) * (0.6f + 0.4f * n1), 0.9f + 0.2f * n1);

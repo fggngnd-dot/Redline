@@ -275,6 +275,14 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   at 300 m and the city at 700 m at ~70 m/s, comes back, slows to a hover over the spot and sets it down gently,
   then shuts the rotor down. Sound: its rotor and turbines are a real recorded helicopter (the same CC0
   recording as the city's helicopters), by rotor speed and collective, quieter from inside.
+- **Vvslov Aircraft Whinchat**: a four-seat high-wing light single (the class of a Cessna 172S) on fixed
+  tricycle wheels, a 180 hp flat-four on a two-blade propeller. Its numbers are the 172's: 16.2 m^2 of wing,
+  flaps 10, 20 and 30 (placards 110 and 85 kt), the stability derivatives and inertias Roskam gives for the
+  172, a propeller's pull (2.4 kN standing) that falls away with speed as the engine's power and the
+  propeller's efficiency allow (`FlightSpec::propPower`), ~124 kt flat out and a ~50 kt clean stall. **G**
+  does nothing (its wheels never fold, `fixedGear`). Boarded by **F** at its left door like the Zephyrine,
+  the crew's pilot flies it on a pattern scaled to its speed (it joins final a few km out, not 20). Sound: a
+  real recorded light aircraft's flat-six outside and its cabin in flight inside.
 - **Kestren Aerospace Cumulus**: an advertising blimp (the class of a Goodyear GZ-20A) with a night sign
   down both sides, a pilot and a passenger seat in its gondola. It floats on 5,740 m^3 of helium, flown ~100 kg
   heavy as real blimps are (`aircraft/Airship.cpp`): the gas lifts the same up to its pressure height (2,300 m)
@@ -305,7 +313,10 @@ normal and ORM textures (2048 px, real texture layers, not baked to vertex colou
   moors level on its wheel with its nose in the mast's cup and swings into a breeze, is quiet moored, sinks
   slowly when stopped (flown heavy), reaches ~80 km/h, climbs nose-up on the elevators, turns slowly on the
   rudders, stops and backs up on reversed propellers, and the pilot's blimp ride casts off, flies its route,
-  lands by its spot gently and moors again; in the game Teo climbs aboard by its door.
+  lands by its spot gently and moors again; in the game Teo climbs aboard by its door. The Whinchat: parks
+  level on its wheels, creeps at idle, lifts off on flaps 10 at 47-66 kt inside 500 m and climbs at a light
+  single's rate, holds height hands off, rolls 20-80 deg in a second, stalls clean near 48 kt, and the pilot
+  lands it on the centreline in the touchdown zone.
 - Test flags: `--aircraft MODEL` parks one 60 m ahead (`--aircraft-at X Z YAW` to place it),
   `--aircraft-seat seat_captain` (or `seat_first`, `seat_lounge`, `seat_economy`; the Zephyrine's `seat_pilot`,
   `seat_copilot`, `seat_cabin_front`, `seat_cabin_aft`), `--aircraft-stand X Y Z`

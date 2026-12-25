@@ -44,7 +44,7 @@ hardware drum machines count as real.
   the hull. Helicopters (the Lacewing) play a real recorded helicopter's rotor and turbines from the hub, by
   the rotor's speed and the collective, quieter from inside. The Cumulus blimp plays a light aircraft's
   real flat-six idling and run up outside (by its engines' power, from the gondola's propellers) and that
-  aircraft's cabin in flight inside the gondola.
+  aircraft's cabin in flight inside the gondola; the Whinchat light single plays the same engine and cabin.
 - **Guns** from real firearms at ranges and in fields, with the far-off tail, mechanics, brass and
   bullet impacts by surface.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone

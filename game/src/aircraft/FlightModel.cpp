@@ -136,6 +136,81 @@ const FlightSpec& zephyrineFlight()
     return s;
 }
 
+const FlightSpec& whinchatFlight()
+{
+    // The Whinchat was studied from the Cessna 172S: 16.2 m^2 of wing on an 11.0 m span, 1,157 kg at most, a
+    // 180 hp IO-360 on a 1.93 m fixed-pitch propeller, flaps 10, 20 and 30 (placards 110 and 85 kt), 124 kt flat
+    // out, a 48 kt clean stall. Its stability and control derivatives and inertias are the Cessna 172's (Roskam,
+    // "Airplane Flight Dynamics", as the UIUC/FlightGear linear model quotes them); the static thrust (2.4 kN)
+    // is the usual figure for this engine and propeller.
+    static const FlightSpec s = [] {
+        FlightSpec f;
+        f.wingArea = 16.2f;
+        f.span = 11.0f;
+        f.chord = 1.49f;
+        f.mass = 1050.0f; // two aboard, tanks half full
+        f.inertia = {1285.0f, 1825.0f, 2667.0f};
+        f.inertiaXZ = 0.0f;
+        f.centreOfMass = {0.0f, -0.05f, 0.03f}; // near the thrust line, 15% of the weight on the nosewheel
+        f.CL0 = 0.31f;
+        f.CLalpha = 5.143f;
+        f.CLq = 3.9f;
+        f.CLadot = 1.7f;
+        f.CLde = 0.43f;
+        f.CLmax = 1.55f;
+        f.CD0 = 0.031f;
+        f.inducedK = 0.054f;
+        f.Cm0 = -0.015f;
+        f.Cmalpha = -0.89f;
+        f.Cmq = -12.4f;
+        f.Cmadot = -5.2f;
+        f.Cmde = -1.28f;
+        f.CYbeta = -0.31f;
+        f.CYdr = 0.187f;
+        f.Clbeta = -0.089f;
+        f.Clp = -0.47f;
+        f.Clr = 0.096f;
+        f.Clda = 0.178f;
+        f.Cldr = 0.0147f;
+        f.rollSpoilerCl = 0.0f;
+        f.Cnbeta = 0.065f;
+        f.Cnp = -0.03f;
+        f.Cnr = -0.099f;
+        f.Cnda = -0.053f;
+        f.Cndr = -0.0657f;
+        f.elevatorMax = 0.45f; // 28 up, 23 down
+        f.aileronMax = 0.31f;  // 20 up, 15 down
+        f.rudderMax = 0.31f;   // 17.7 deg
+        f.detents = {
+            {0, 0.0f, 0.0f, 1.55f, 0.0f, 999.0f},
+            {10, 0.25f, 0.010f, 1.75f, -0.030f, 110.0f * kKt},
+            {20, 0.50f, 0.030f, 1.95f, -0.060f, 85.0f * kKt},
+            {30, 0.70f, 0.060f, 2.10f, -0.090f, 85.0f * kKt},
+        };
+        f.fixedGear = true;
+        f.gearCD = 0.0f;       // (in CD0: its wheels never go)
+        f.gearMaxSpeed = 999.0f;
+        f.spoilerCL = 0.0f;
+        f.spoilerCD = 0.0f;
+        f.engines = 1;
+        f.thrust = 2400.0f;
+        f.propPower = 134.0e3f;
+        f.propEfficiency = 0.8f;
+        f.idleShare = 0.12f;   // ~290 N at 700-800 rpm: it creeps on the level
+        f.reverseShare = 0.0f;
+        f.spoolUp = 1.5f;      // a piston engine: the throttle is the power
+        f.spoolDown = 1.2f;
+        f.brakeMu = 0.4f;
+        f.rollingMu = 0.02f;
+        f.tillerMax = 0.5f;    // (the nosewheel's 30 deg, with the toe brakes' help, on the A/D keys)
+        f.pedalSteerMax = 0.17f;
+        f.cruiseSpeed = 55.0f; // 107 kt
+        f.tourHeight = 450.0f;
+        return f;
+    }();
+    return s;
+}
+
 float airDensity(float altitude)
 {
     const float h = std::clamp(altitude, -500.0f, 20000.0f);
@@ -167,7 +242,9 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
         const float rate = dt / (target > s.n1[size_t(e)] ? spec.spoolUp : spec.spoolDown);
         // A jet's spool is slow off idle and quick near the top: an S-shaped run, here as a rate that grows.
         s.n1[size_t(e)] = approach(s.n1[size_t(e)], target, rate * (0.55f + 0.9f * s.n1[size_t(e)]));
-        s.fanAngle[size_t(e)] = std::fmod(s.fanAngle[size_t(e)] + dt * (22.0f + 300.0f * s.n1[size_t(e)]), 6.2831853f);
+        // (A fan: about 3,000 rpm flat out; a propeller: 700 rpm idling to 2,700.)
+        const float spin = spec.propPower > 0.0f ? 73.0f + 210.0f * s.n1[size_t(e)] : 22.0f + 300.0f * s.n1[size_t(e)];
+        s.fanAngle[size_t(e)] = std::fmod(s.fanAngle[size_t(e)] + dt * spin, 6.2831853f);
     }
     // Flaps: a detent per press; the flaps run at about 1.5 deg/s (flaps 0-30 in 20-odd s, as a 747's do).
     if (in.flaps != 0 && !spec.detents.empty())
@@ -183,7 +260,7 @@ void stepControls(const FlightSpec& spec, const FlightInput& in, FlightState& s,
     s.flapDegrees = approach(s.flapDegrees, flapTarget, dt * 1.5f);
     s.slats = approach(s.slats, lever > 0 ? 1.0f : 0.0f, dt / 8.0f);
     // Gear: not up on the ground (the squat switch); doors open, legs travel ~10 s, doors close.
-    if (in.gear && !(s.onGround && s.gearLeverDown))
+    if (in.gear && !(s.onGround && s.gearLeverDown) && !spec.fixedGear)
         s.gearLeverDown = !s.gearLeverDown;
     s.overspeedGear = s.airspeed > spec.gearMaxSpeed && s.gear > 0.01f;
     const float want = s.gearLeverDown ? 1.0f : 0.0f;
@@ -232,6 +309,18 @@ float totalThrust(const FlightSpec& spec, const FlightState& s, float airspeed, 
     // ... roughly 0.25 of take-off thrust at a Mach 0.85 cruise at 35,000 ft, as the real engines give.
     const float lapse = std::pow(rho / 1.225f, 0.7f) * std::max(0.2f, 1.0f - 0.45f * mach + 0.2f * mach * mach);
     float total = 0.0f;
+    if (spec.propPower > 0.0f) {
+        // A propeller: its static pull, a little less as it speeds up, and never more than the engine's power
+        // through the propeller's efficiency can give (a normally aspirated engine loses power with the air).
+        const float sigma = rho / 1.225f;
+        for (int e = 0; e < spec.engines && e < 4; ++e) {
+            const float power = spec.idleShare + (1.0f - spec.idleShare) * s.n1[size_t(e)];
+            const float pull = spec.thrust * power * sigma * std::max(0.3f, 1.0f - 0.25f * airspeed / 60.0f);
+            const float most = spec.propEfficiency * spec.propPower * power * std::pow(sigma, 1.1f) / std::max(airspeed, 5.0f);
+            total += std::min(pull, most);
+        }
+        return total;
+    }
     for (int e = 0; e < spec.engines && e < 4; ++e) {
         const float n = s.n1[size_t(e)];
         const float share = spec.idleShare + (1.0f - spec.idleShare) * n * n * (0.6f + 0.4f * n) / 1.0f;

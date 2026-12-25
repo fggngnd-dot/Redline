@@ -134,6 +134,41 @@ std::vector<AircraftDesign> makeCatalogue()
     }
     {
         AircraftDesign d;
+        d.slug = "vvslov-whinchat";
+        d.name = "Vvslov Aircraft Whinchat";
+        d.maker = "Vvslov Aircraft";
+        d.model = "Whinchat";
+        d.kind = AircraftKind::LightPlane;
+        d.year = 1998;
+        d.flight = &whinchatFlight();
+        // A fixed tricycle: the steerable nose leg and two spring-steel main legs.
+        d.legs = {
+            {"nose_gear", "nose_wheel", {0.0f, -1.071f, 1.436f}, 0.19f, 0.3f, 0.15f, true, false},
+            {"main_leg_L", "main_wheel_", {1.2765f, -1.029f, -0.215f}, 0.222f, 0.3f, 0.425f, false, true},
+            {"main_leg_R", "main_wheel_", {-1.2765f, -1.029f, -0.215f}, 0.222f, 0.3f, 0.425f, false, true},
+        };
+        // In by the left door, under the wing, straight into the left seat.
+        d.door = "door_L";
+        d.airstairs = false;
+        d.doorSill = {0.35f, -0.35f, 0.2f};
+        d.doorOutside = {1.25f, -1.25f, 0.3f};
+        d.doorWidth = 0.9f;
+        d.captainSeat = "seat_1";
+        d.firstOfficerSeat = "seat_2";
+        d.insideLo = {-0.55f, -0.6f, -1.4f};
+        d.insideHi = {0.55f, 0.75f, 0.6f};
+        using H = AircraftDesign::HullPart;
+        d.hull = {
+            {H::Kind::Capsule, {0.0f, -0.05f, 1.9f}, {0.0f, 0.0f, -1.4f}, 0.5f, 0.6f, 0.0f},     // the cowl and cabin
+            {H::Kind::Capsule, {0.0f, 0.05f, -1.4f}, {0.0f, 0.2f, -5.2f}, 0.55f, 0.14f, 0.0f},   // the tail cone
+            {H::Kind::Box, {0.0f, 0.9f, -0.05f}, {5.45f, 0.08f, 0.75f}, 0.0f, 0.0f, 0.0f},      // the wing
+            {H::Kind::Box, {0.0f, 0.24f, -5.0f}, {1.72f, 0.05f, 0.5f}, 0.0f, 0.0f, 0.0f},       // the tailplane
+            {H::Kind::Box, {0.0f, 0.85f, -5.15f}, {0.05f, 0.65f, 0.5f}, 0.0f, 0.0f, 0.0f},      // the fin
+        };
+        c.push_back(std::move(d));
+    }
+    {
+        AircraftDesign d;
         d.slug = "kestren-cumulus";
         d.name = "Kestren Aerospace Cumulus";
         d.maker = "Kestren Aerospace";
