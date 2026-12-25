@@ -86,7 +86,7 @@ struct SpeciesLook {
 void speciesTree(redline::MeshBuilder& mb, glm::vec3 base, const SpeciesLook& look, uint64_t seed, int lod);
 
 // A round bush about `radius` metres across.
-void bush(redline::MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed);
+void bush(redline::MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed, glm::vec3 tint = glm::vec3(1.0f));
 // A leafy mass of leaf cards (atlas `cell`, see leafAtlas) filling an
 // ellipsoid of `radii` whose foot is `base`; `density` cards per m3, each
 // tinted `tint` (x a little variation). For shrubs of every kind.

@@ -2112,6 +2112,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     p.blendFrom = p.bones;
                     p.recoverBlend = 0.0f;
                     p.seatHeight = -1.0f;
+                    p.footrest = -1.0f;
                     p.activity = motion::Activity::None;
                     p.state = S::Walking;
                     p.stateTime = 0.0f;
@@ -2131,6 +2132,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     p.recoverBlend = 0.0f;
                 }
                 p.seatHeight = -1.0f;
+                p.footrest = -1.0f;
                 p.facePoint = false;
                 p.scene = 0;
                 if (keep) {

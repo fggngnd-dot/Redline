@@ -1474,6 +1474,20 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
 // switches a light on or off; a stairwell column stays lit at night; lamps
 // run warm incandescent to cool fluorescent, with the odd flickering TV or
 // coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+// How much of a pixel the openings of a row of windows cover: a box filter over the
+// pulse train [e0, e1) of every unit cell, worked out exactly (the integral of the
+// pulses up to t is floor(t) * width + the part of this one so far). Far facades keep
+// their rows of windows (and, further still, their floors) as soft stripes instead of
+// sparkling between window and wall as the camera moves.
+float pulseCover(float x, float dx, float e0, float e1)
+{
+    dx = max(dx, 1e-4);
+    float a = x - dx * 0.5, b = x + dx * 0.5;
+    float ia = floor(a) * (e1 - e0) + clamp(fract(a) - e0, 0.0, e1 - e0);
+    float ib = floor(b) * (e1 - e0) + clamp(fract(b) - e0, 0.0, e1 - e0);
+    return clamp((ib - ia) / dx, 0.0, 1.0);
+}
+
 vec4 windowLight(float building, vec2 cell, float night, float t)
 {
     bool office = fract(building * 5.31) > 0.62;
@@ -2033,7 +2047,10 @@ void main()
         }
         if (!storefront && !window && f.y > wy0 - 0.05 && f.y <= wy0 && f.x > wx0 - 0.03 && f.x < wx1 + 0.03)
             wallColor = mix(wallColor, vec3(0.62, 0.6, 0.55), 0.6 * detail); // the sill
-        float w = mix(storefront ? 0.6 : 0.35, glass ? 1.0 : 0.0, detail);
+        // Past where single windows hold, the openings' real share of each pixel (rows and floors
+        // stay as stripes while they're a couple of pixels apart), never a flat 35% wash.
+        float cover = storefront ? 0.6 : pulseCover(cell.x, fw.x, wx0, wx1) * pulseCover(cell.y, fw.y, wy0, wy1);
+        float w = mix(cover, glass ? 1.0 : 0.0, detail);
         albedo = mix(wallColor, glassColor, w);
         roughness = mix(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
@@ -2041,7 +2058,7 @@ void main()
         vec4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, uNightLights, uTime);
         vec3 lamp = wl.rgb;
         if (storefront) lamp = window ? vec3(1.0, 0.78, 0.55) * mix(0.15, 1.0, uNightLights) : vec3(0.0);
-        else if (!window) lamp = vec3(0.0);
+        else lamp *= mix(cover, window ? 1.0 : 0.0, detail); // far away: lit by how much of the pixel is window
         emissive = lamp * mix(0.05, 0.45, uNightLights);
         emissive += vec3(1.0, 0.8, 0.6) * w * (1.0 - detail) * uNightLights * 0.1; // far away: the average glow
     } else if (vMaterial == MAT_WINDOW) {
@@ -3225,7 +3242,7 @@ void main()
         // Polished stone indoors (a lobby's honed floor, a granite top): the room in it, from the
         // scene probe (taken at the camera, so near the eye it is the room itself), strongest at
         // a grazing angle. Rougher surfaces keep only the lamps' highlights.
-        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && uProbeOn != 0) {
+        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 && uProbeOn != 0) { // floors only, as Direct3D 12
             float Fp = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
             float w = clamp((0.08 + 0.9 * Fp) * (1.0 - roughness / 0.2) * uReflect, 0.0, 0.75);
             color = mix(color, probeLookup(reflect(-V, N), 1.0), w);
@@ -3403,19 +3420,36 @@ void main()
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float heat = clamp(vDrawParams.y, 0.0, 1.0);
-        vec2 q = vec2(P.x + P.z * 0.7, P.y * 1.6 - uTime * 3.1);
-        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.2 * vStrand;
-        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35, 0.0, 1.0);
+        // Licks: turbulence in 3D (not painted on the shape, so it doesn't swim as
+        // the camera moves), rising faster than it spreads, in three octaves so a
+        // tongue breaks into curling fingers and torn-off wisps at its edges.
+        vec3 fq = vec3(P.x, P.y * 1.5 - uTime * 3.1, P.z);
+        float licks = valueNoise3(fq * 2.1) * 0.5 + valueNoise3(fq * 4.7 + 7.3) * 0.32 + valueNoise3(fq * 10.3 - 3.1) * 0.18;
+        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.45, 0.0, 1.0);
         vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
                             : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
         color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
         ambientPart = vec3(0.0);
-        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.15, 0.55, licks + nv * 0.4);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.28, 0.5, licks + nv * 0.38);
     } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
-        if (vDrawParams.y > 0.5) {
+        if (vDrawParams.y > 1.5) {
+            // Billowing smoke (y 2: fires, wrecks, blasts): a puff of a rolling column.
+            // Its outline is eaten into by 3D turbulence that rises with it, so the
+            // puffs merge into one cauliflower mass instead of a stack of balls;
+            // thick parts are darker inside, tops catch the sky and bottoms go dim,
+            // and z > 0 lights the underside orange from a fire below it.
+            vec3 sq = P * 0.9 - vec3(0.15, 0.55, 0.1) * uTime;
+            float billow = valueNoise3(sq) * 0.5 + valueNoise3(sq * 2.17 + 3.7) * 0.3 + valueNoise3(sq * 4.9 - 1.3) * 0.2;
+            float body = nv * nv * (3.0 - 2.0 * nv);
+            float dens = clamp(body * (0.6 + 1.0 * billow) - 0.12, 0.0, 1.0);
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * dens;
+            float up = N.y * 0.5 + 0.5;
+            color *= mix(0.5, 1.15, up) * (1.15 - 0.45 * billow * body);
+            color += vec3(1.0, 0.38, 0.09) * max(vDrawParams.z, 0.0) * smoothstep(0.55, 0.0, up) * (0.4 + 0.6 * billow);
+        } else if (vDrawParams.y > 0.5) {
             // A wisp (breath, exhaust vapour): no hard rim at all, densest through
             // its middle, broken up by drifting eddies so overlapping puffs read
             // as one curling plume rather than a string of beads.

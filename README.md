@@ -16,7 +16,7 @@ How the engine and the game work, how to build them, every control, flag and che
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-24 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+Drawn on 2026-12-25 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
 
 ### Shy Town by day
 
@@ -47,6 +47,7 @@ Drawn on 2026-12-24 by the README shots job from the latest `main` (Linux, softw
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/home-asleep.jpg" alt="3 AM in a Shy Town two-flat: the couple upstairs asleep under the covers, lamps out"><br><sub>3 AM in a Shy Town two-flat: the couple upstairs asleep under the covers, lamps out</sub></td><td width="50%"><img src="docs/screenshots/latest/home-evening.jpg" alt="8:30 PM next door: neighbours on the sofa and in the armchair, talking"><br><sub>8:30 PM next door: neighbours on the sofa and in the armchair, talking</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/upkeep-rundown.jpg" alt="And let go: nicotine-yellow walls, stains in the boards, rings on the ceiling"><br><sub>And let go: nicotine-yellow walls, stains in the boards, rings on the ceiling</sub></td><td width="50%"><img src="docs/screenshots/latest/fire-gutted.jpg" alt="After the fire: black down to the smoke line, and clean outlines where the furniture stood"><br><sub>After the fire: black down to the smoke line, and clean outlines where the furniture stood</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/memorial-vigil.jpg" alt="A vigil at a street memorial: candles, flowers, a photo and balloons where someone died"><br><sub>A vigil at a street memorial: candles, flowers, a photo and balloons where someone died</sub></td><td width="50%"><img src="docs/screenshots/latest/funeral.jpg" alt="A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died"><br><sub>A funeral outside a Shy Town church: mourners in dark suits and dresses for someone who died</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/feud-argument.jpg" alt="Neighbours falling out over a parking spot on a Shy Town sidewalk"><br><sub>Neighbours falling out over a parking spot on a Shy Town sidewalk</sub></td></tr>
 </table>
@@ -1139,6 +1140,18 @@ Any time:
 | F8 | Reflections on/off (Direct3D 12) |
 | F9 | Anti-aliasing on/off (Direct3D 12) |
 | F10 | Traffic and pedestrians on/off |
+| F11 | Quicksave (Shift+F11 twice loads it). Rebindable in Settings > Controls. |
+
+**Saving.** Saves live in `%APPDATA%\Redline\saves` (Windows) or
+`~/.config/redline/saves` (set `REDLINE_SAVE_DIR` to use another folder). The
+pause menu has twelve slots; the game keeps its last three autosaves (after
+missions, buying, sleeping, and every 10 minutes of free roam) and a
+quicksave. Every save holds the whole game, world changes included (blown-up
+buildings, fallen bridge spans, rebuilds, burnt gas stations, the weather,
+fines, the phone). Each system has its own block in the file with its own
+version, so saves survive game updates; a checksum catches damaged files, and
+a damaged save loads its backup instead (`slotN.bak`, or the autosave before
+it). Code: `game/src/save/`, checks: `RedlineSaveChecks`.
 
 The title bar shows frames per second, which **county and town** you're in,
 whether you're on foot, in the air or ragdolling (and how fast you're

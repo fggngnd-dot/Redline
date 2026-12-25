@@ -1,5 +1,6 @@
 #include "CityServices.h"
 
+#include <sstream>
 #include <cstdio>
 #include <cstdlib>
 
@@ -1669,6 +1670,23 @@ void CityServices::impoundAfterArrest(const World& w, CarSystem& cars, Car& car)
     m_tickets.erase(car.id);
     cars.remove(&car);
     ++m_carsTowed;
+}
+
+void CityServices::saveImpound(std::ostream& out) const
+{
+    for (const ImpoundedCar& c : m_impounded)
+        out << "impound " << c.model << " " << c.paint << " " << c.damage << " " << c.lot << " " << c.dayTowed << "\n";
+}
+
+bool CityServices::loadImpoundLine(const std::string& line)
+{
+    if (line.rfind("impound ", 0) != 0)
+        return false;
+    std::istringstream s(line.substr(8));
+    ImpoundedCar c;
+    if (s >> c.model >> c.paint >> c.damage >> c.lot >> c.dayTowed && c.model >= 0 && c.lot >= 0)
+        m_impounded.push_back(c);
+    return true;
 }
 
 } // namespace sandbox::city

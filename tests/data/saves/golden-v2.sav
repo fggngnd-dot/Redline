@@ -1,0 +1,9 @@
+redline-save 2
+meta place Old Place
+meta stamp 5
+meta playtime 120
+player 0 30 0 0 80
+clock 1 500
+cash 999
+story flag done.calle26 1
+end

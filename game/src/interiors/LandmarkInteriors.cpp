@@ -156,16 +156,11 @@ void dressWheelies(const World& world, LandmarkDressing& out)
         const float y = slabY(f.floor), ceil = y + f.ceil;
         for (const glm::ivec2& t : f.tubes) {
             const glm::vec2 lo = tubeMin(t.x, t.y);
-            if (f.floor == 1) {
-                // The lobby's 7 m ceiling: big pendants on a 7.6 m grid.
-                for (int i = 0; i < 3; ++i)
-                    for (int j = 0; j < 3; ++j) {
-                        const float x = lo.x + (float(i) + 0.5f) * buildings::kTube / 3.0f, z = lo.y + (float(j) + 0.5f) * buildings::kTube / 3.0f;
-                        if (!inCore(x, z))
-                            d.light(Kit::LightPendant, x, ceil, z);
-                    }
+            // The lobby (1) and the Skydeck (103) light themselves (buildings/WheeliesTower.cpp:
+            // the Franklin lobby's slot lights and downlights, the deck's track lights and lounge):
+            // pendants and spots here hung in front of them, over the gates and the bar.
+            if (f.floor == 1 || f.floor == 103)
                 continue;
-            }
             if (f.floor == 99)
                 continue; // the Sky Room: pendants over its tables (below)
             // Offices and lobbies: troffers on a 3.2 m grid; the Skydeck and the museum: track spots.
@@ -183,24 +178,9 @@ void dressWheelies(const World& world, LandmarkDressing& out)
         }
     }
 
-    // ---- The lobby: the security desk ----
-    {
-        // The desk (x -17..-15.6, z -4..4, 1.1 high): the guards face the Wacky Drive doors (west).
-        const float top = 1.1f, x = -16.3f;
-        d.prop(Prop::Monitor, x + 0.35f, top, -1.6f, -h);
-        d.prop(Prop::Monitor, x + 0.35f, top, -0.9f, -h - 0.3f);
-        d.prop(Prop::Monitor, x + 0.35f, top, 1.2f, -h);
-        d.prop(Prop::Keyboard, x - 0.1f, top, -1.3f, -h);
-        d.prop(Prop::DeskPhone, x - 0.05f, top, 0.2f, -h + 0.3f);
-        d.prop(Prop::PaperStack, x - 0.3f, top, 2.4f, -h + 0.1f); // the sign-in book
-        d.prop(Prop::PenCup, x - 0.35f, top, 2.9f, -h);
-        d.prop(Prop::Mug, x + 0.1f, top, -2.6f, 1.0f);
-        d.prop(Prop::Magazines, x + 0.2f, top, 3.3f, -h);
-        d.fit(FurnitureId::ModernArmChair, -15.0f, 0.0f, -1.2f, -h);
-        d.fit(FurnitureId::ModernArmChair, -15.0f, 0.0f, 1.4f, -h);
-        d.prop(Prop::UmbrellaStand, -26.0f, 0.0f, -32.8f, 0.0f);
-        d.prop(Prop::TrashCan, -26.0f, 0.0f, 32.8f, kPi);
-    }
+    // (The lobby's desk, its screens and phone are the tower's own now, in the Franklin
+    // Street lobby: buildings/WheeliesTower.cpp franklinLobby. The old desk's things stood
+    // in the air where it had been, in the Wacker lounge.)
 
     // ---- The sky lobbies (33, 66): art on the blind walls of the centre tube ----
     for (int fl : {33, 66}) {
@@ -297,16 +277,9 @@ void dressWheelies(const World& world, LandmarkDressing& out)
         d.light(Kit::LightPendant, 7.3f, ceil, -5.5f);
     }
 
-    // ---- 103: the Skydeck's gift shop ----
-    {
-        const float y = slabY(103), counter = 1.0f;
-        d.prop(Prop::Magazines, 8.0f, y + counter, 8.5f, kPi);   // postcards
-        d.prop(Prop::PictureFrame, 8.8f, y + counter, 8.4f, kPi + 0.3f);
-        d.prop(Prop::Mug, 9.5f, y + counter, 8.6f, kPi);         // souvenir mugs
-        d.prop(Prop::Mug, 9.75f, y + counter, 8.45f, kPi + 1.0f);
-        d.prop(Prop::CashRoll, 10.1f, y + counter, 8.7f, kPi, 420);
-        d.prop(Prop::TrashCan, 5.0f, y, 10.6f, kPi);
-    }
+    // (103 has no gift shop now: the deck's east bay is the lounge with its bar and cocktail
+    // tables, buildings/WheeliesTower.cpp skydeckDressing. The shop's postcards and mugs stood
+    // in the air beside the tables.)
 }
 
 // ---- Marina Pity: The Husk -------------------------------------------------------------

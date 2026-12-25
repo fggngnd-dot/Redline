@@ -14,6 +14,7 @@ minimap | On foot with the HUD: minimap, health, the street you're on | --time 1
 menu-title | The title screen | --menu title | hidden
 menu-settings | Settings: display | --menu settings --settings-tab 0 | hidden
 menu-pause | The pause menu | --menu pause | hidden
+menu-load | Load game: autosaves, quicksave and twelve slots, each with a picture of the moment | --menu load | hidden
 menu-dev | The dev menu (~ key) | --menu dev | hidden
 body-panel | The body and pockets panel | --body-panel --hour 12.5 | hidden
 clouds | Volumetric clouds over the lakefront at golden hour | --time 1 --clouds 0.6 --camera 1500 30 -300 -40 16 | hidden

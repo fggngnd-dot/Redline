@@ -406,6 +406,10 @@ public:
     // contrast-adaptive sharpening) fills the window. 1 = native.
     float renderScale = 1.0f;
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
+    // Contrast-adaptive sharpening on DLSS's finished picture (Direct3D 12): 0 off .. 1 crisp.
+    // DLSS has none of its own any more, and far detail looks soft without it.
+    // REDLINE_DLSS_SHARPEN=X overrides (0 = off, to compare).
+    float dlssSharpness = 0.5f;
     // NVIDIA DLSS Super Resolution (Direct3D 12 on an NVIDIA RTX card, with
     // NVIDIA Streamline downloaded at configure time). While on it replaces
     // temporal AA, the resolution scale above and the sharpening upscaler: the

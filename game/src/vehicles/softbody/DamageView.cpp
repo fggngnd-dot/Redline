@@ -85,6 +85,54 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
         mb.ellipsoid({0, 0, 0}, {0.42f, 0.006f, 0.42f}, {0.018f, 0.017f, 0.02f}, Material::Metal, 16, 3);
         m_puddle = std::make_unique<redline::Mesh>(mb.data());
     }
+    // Glass and bits: each a unit-sized piece the instance scales to the shard's size.
+    {
+        // A broken shard: an irregular four-sided slab, thin.
+        auto slab = [](MeshBuilder& mb, const glm::vec3& col, Material m, float thick, const glm::vec3& at, float turn, float tilt) {
+            const glm::vec2 c[4] = {{-0.5f, -0.28f}, {0.34f, -0.42f}, {0.46f, 0.3f}, {-0.22f, 0.44f}};
+            const glm::mat3 r = glm::mat3_cast(glm::angleAxis(turn, glm::vec3(0, 1, 0)) * glm::angleAxis(tilt, glm::vec3(1, 0, 0)));
+            glm::vec3 top[4], bot[4];
+            for (int i = 0; i < 4; ++i) {
+                top[i] = at + r * glm::vec3(c[i].x, thick * 0.5f, c[i].y);
+                bot[i] = at + r * glm::vec3(c[i].x, -thick * 0.5f, c[i].y);
+            }
+            mb.quad(top[0], top[3], top[2], top[1], col, m);
+            mb.quad(bot[0], bot[1], bot[2], bot[3], col, m);
+            for (int i = 0; i < 4; ++i) {
+                const int j = (i + 1) % 4;
+                mb.quad(bot[i], top[i], top[j], bot[j], col, m);
+            }
+        };
+        const glm::vec3 glass(0.52f, 0.66f, 0.6f);
+        for (size_t k = 0; k < size_t(ShardKind::Count); ++k) {
+            MeshBuilder mb;
+            switch (ShardKind(k)) {
+            case ShardKind::Glass:
+                // Tempered glass: a clump of ~1 cm pebbles (the instance's size is the clump's).
+                for (int i = 0; i < 6; ++i) {
+                    const glm::vec3 at(0.32f * std::cos(float(i) * 2.4f), 0.0f, 0.32f * std::sin(float(i) * 2.4f));
+                    const float e = 0.13f + 0.04f * float(i % 3);
+                    mb.box(at - glm::vec3(e, e * 0.7f, e), at + glm::vec3(e, e * 0.7f, e), glass, Material::CarGlass, false);
+                }
+                break;
+            case ShardKind::HeadLens: slab(mb, glm::vec3(0.78f, 0.8f, 0.82f), Material::CarGlass, 0.06f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::TailLens: slab(mb, glm::vec3(0.55f, 0.03f, 0.02f), Material::Plain, 0.06f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::Amber: slab(mb, glm::vec3(0.78f, 0.34f, 0.02f), Material::Plain, 0.06f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::Plastic:
+                // Black grille and bumper plastic: a bent piece of slats.
+                slab(mb, glm::vec3(0.03f), Material::Plain, 0.1f, glm::vec3(0.0f), 0.0f, 0.0f);
+                slab(mb, glm::vec3(0.03f), Material::Plain, 0.1f, glm::vec3(0.3f, 0.1f, 0.1f), 0.5f, 0.6f);
+                break;
+            case ShardKind::Paint: slab(mb, glm::vec3(1.0f), Material::Paint, 0.04f, glm::vec3(0.0f), 0.0f, 0.0f); break;
+            case ShardKind::Metal:
+                slab(mb, glm::vec3(0.62f), Material::Metal, 0.05f, glm::vec3(0.0f), 0.0f, 0.0f);
+                slab(mb, glm::vec3(0.62f), Material::Metal, 0.05f, glm::vec3(0.35f, 0.15f, 0.0f), 0.2f, 0.9f);
+                break;
+            default: break;
+            }
+            m_shardMesh[k] = std::make_unique<redline::Mesh>(mb.data());
+        }
+    }
     m_splitLocks = std::make_unique<std::mutex[]>(models.size());
     m_prewarm = std::thread([this] {
         for (size_t m = 0; m < m_split.size(); ++m)
@@ -681,6 +729,17 @@ void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::ve
     }
     for (auto it = m_debris.begin(); it != m_debris.end();)
         it = it->second.seen ? std::next(it) : m_debris.erase(it);
+    // Glass and bits: tiny, so only near (one instanced mesh a kind keeps a big pile-up cheap).
+    for (const Shard& sh : m_crashes.shards()) {
+        const glm::vec3 d = sh.position - viewPos;
+        if (glm::dot(d, d) > 70.0f * 70.0f)
+            continue;
+        const redline::Mesh* m = m_shardMesh[size_t(sh.kind)].get();
+        if (!m)
+            continue;
+        const glm::vec4 params = sh.kind == ShardKind::Paint ? glm::vec4(sh.paint, 0.0f) : glm::vec4(0.0f);
+        out.push_back({m, glm::mat3_cast(sh.rotation) * glm::mat3(sh.size), sh.position, params});
+    }
     // Fuel on the road.
     for (const auto& c : cars) {
         if (!c->crash || c->crash->puddles.empty())

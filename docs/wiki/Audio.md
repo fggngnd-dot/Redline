@@ -39,9 +39,10 @@ hardware drum machines count as real.
 - **The world**: ambience beds by place and hour, the El overhead, footsteps per surface for everyone
   near you, animals that call as far as they carry outdoors, weather (rain by surface, on the car roof,
   at the window, thunder late by distance).
-- **The score** (`game/src/music/`): a music director picks the cue and intensity from what is
-  happening (sneaking, a fight, a chase, heat). There is **no ambient background music** in normal
-  free roam on purpose.
+- **The score** (`game/src/music/`): a music director that can pick a cue and intensity from what is
+  happening (sneaking, a fight, a chase, heat). It is **switched off in play** (vvslov, 12-24 playtest):
+  no background music at all, in free roam, chases or fights. Music comes only from car radios, places
+  in the world that play it, and the title song.
 - **Radio stations** (`game/src/radio/`): every station keeps its own clock running whether you listen or not, in
   your car, in shops and in passing traffic. Songs are in `assets/sounds/stations`, with their licences. The time
   travel game has its own dial for each year ([[The-World]]).

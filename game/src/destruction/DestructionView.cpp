@@ -337,7 +337,7 @@ void DestructionView::drawFires(const DestructionSystem& system, const glm::vec3
                 const float opacity = (black ? 0.95f : 0.55f) * (1.0f - age * age) * std::min(1.0f, age * 5.0f);
                 if (opacity < 0.02f)
                     continue;
-                out.push_back({(black ? m_smokeBlack : m_smokeGrey).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 288)});
+                out.push_back({(black ? m_smokeBlack : m_smokeGrey).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 2, 0, 288)});
             }
         }
     };
@@ -507,7 +507,7 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
             a *= std::max(0.15f, d / (p.size * 0.8f));
         if (a < 0.01f)
             continue;
-        out.push_back({m_dust[size_t(p.colour)].get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(a, 0, 0, 288)});
+        out.push_back({m_dust[size_t(p.colour)].get(), glm::mat3(p.size * 1.6f), p.position, glm::vec4(a, 1, 0, 288)});
     }
 }
 

@@ -180,6 +180,15 @@ float FightBody::sight(int side) const
     return std::max(0.05f, s);
 }
 
+void FightBody::treatFace()
+{
+    for (int i = 0; i < 2; ++i) {
+        swelling[i] = std::min(swelling[i], 0.45f); // still puffy, but open (sight() closes from 0.5)
+        cut[i] = 0.0f;
+        bleed[i] = 0.0f;
+    }
+}
+
 float FightBody::breathing() const
 {
     return (noseBroken() ? 0.8f : 1.0f) * (ribsCracked() ? 0.7f : 1.0f - 0.2f * std::min(1.0f, ribs));
