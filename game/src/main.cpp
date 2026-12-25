@@ -1484,7 +1484,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--map-reveal")) {
             o.mapReveal = true;
         } else if (!std::strcmp(argv[i], "--map-theme") && i + 1 < argc) {
-            o.mapTheme = int(std::strtol(argv[++i], nullptr, 10));
+            const char* t = argv[++i]; // 0..2, or day / pale / night
+            o.mapTheme = !std::strcmp(t, "day") ? 0 : !std::strcmp(t, "pale") ? 1 : !std::strcmp(t, "night") ? 2 : int(std::strtol(t, nullptr, 10));
         } else if (!std::strcmp(argv[i], "--map-tab") && i + 1 < argc) {
             o.mapTab = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--map-yaw") && i + 1 < argc) {
