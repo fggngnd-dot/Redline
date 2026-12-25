@@ -230,6 +230,12 @@ enum class BikeModel : int {
 const std::vector<BikeDesign>& bikeCatalogue();
 // vvslov's Round 1 motorbikes, appended to the catalogue in BikeModel order (BikeRoster.cpp).
 void addRoundOneBikes(std::vector<BikeDesign>& c);
+// vvslov's bikes replace seven of the older drawn ones (vvslov, 12-25): the old one's number, wherever it's asked
+// for (the dev menu, --bike, a mission or save), gives its replacement when that one's packs are here. Without the
+// packs the old drawn bike stands in, as before. Every other number comes back as it is.
+int currentBike(int model);
+// True for an old drawn bike that a pack bike has replaced (the dev menu leaves it out).
+bool replacedBike(int model);
 
 struct BikeControls {
     float pedal = 0.0f;    // 0..1: W / right trigger (pedal or throttle)

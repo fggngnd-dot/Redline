@@ -4202,17 +4202,21 @@ int run(int argc, char** argv, bool timeTravel)
             {
                 const auto& bikes = sandbox::bikes::bikeCatalogue();
                 std::vector<std::string> names;
-                for (const auto& d : bikes)
-                    names.push_back(sandbox::bikes::displayName(d) + " (" + d.style + ")");
+                std::vector<int> ids; // (an old drawn bike that one of vvslov's has replaced isn't listed)
+                for (size_t i = 0; i < bikes.size(); ++i)
+                    if (!sandbox::bikes::replacedBike(int(i))) {
+                        names.push_back(sandbox::bikes::displayName(bikes[i]) + " (" + bikes[i].style + ")");
+                        ids.push_back(int(i));
+                    }
                 if (!names.empty()) {
                     dev.addHeader("VEHICLES", "BICYCLES & SCOOTERS (" + std::to_string(names.size()) + ")");
                     dev.addChoice("VEHICLES", "Bicycles & scooters", "", names, [&] { return devBikePick; }, [&](int v) { devBikePick = v; });
-                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names] {
-                        const int model = devBikePick % int(names.size());
-                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(model)) {
+                    dev.addButton("VEHICLES", "Ride it from here", "The bike or scooter above, next to you, and you on it.", [&, names, ids] {
+                        const int pick = devBikePick % int(names.size());
+                        if (sandbox::bikes::Bike* b = sim.bikeNearPlayer(ids[size_t(pick)])) {
                             sim.putPlayerOnBike(*b);
                             flying = false;
-                            frontEnd.dev().notify("On a " + names[size_t(model)]);
+                            frontEnd.dev().notify("On a " + names[size_t(pick)]);
                         }
                     });
                 }
