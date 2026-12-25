@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 // Drawing and hearing the emergency services: light bars flashing red and
 // blue, sirens, burning cars (flames and smoke), firefighters' hose water,
 // stretchers, officers' pistols and muzzle flashes, and the HUD: wanted
@@ -104,6 +105,8 @@ private:
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_dogMeshes;
     std::vector<redline::Vertex> m_dogVertices;
     std::vector<glm::mat4> m_dogBones;
+    // Baked fire (fx/FireFlipbooks.h): one upright card per simulation, its texture layer in the vertices.
+    std::array<std::unique_ptr<redline::Mesh>, 4> m_fireCards;
     std::unique_ptr<redline::Mesh> m_flame, m_flameSheet, m_flameCore, m_smoke, m_smokeGrey, m_ember, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
     glm::vec3 m_pistolMuzzle{0.0f}, m_rifleMuzzle{0.0f};
     std::unique_ptr<redline::Mesh> m_rifle;

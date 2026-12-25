@@ -3222,7 +3222,57 @@ LitOut LitPS(LitVSOut i)
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     bool flame = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) != 0u;
-    if (pane && flame) {
+    bool flipbook = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32768u) != 0u;
+    if (pane && flame && flipbook && drawParams.y < 0.0) {
+        // Heat shimmer over a fire (params.y < 0): see GLShaders.inl. tSrc4 (lit slot 8) = the scene colour.
+        float here = length(i.rel);
+        float2 q = float2(i.uv.x * 5.0, i.uv.y * 3.0 + gTime * 2.3);
+        float2 wob = float2(valueNoise(q) - 0.5, valueNoise(q * 1.7 + float2(4.1, gTime * 1.1)) - 0.5)
+                   + 0.5 * float2(valueNoise(q * 3.1 + 7.7) - 0.5, valueNoise(q * 2.9 - 2.3) - 0.5);
+        float mask = sin(3.14159 * saturate(i.uv.x)) * smoothstep(0.0, 0.35, i.uv.y) * smoothstep(1.0, 0.55, i.uv.y);
+        float2 suv = i.svPos.xy * gInvScreenSize + wob * (-drawParams.y) * 0.012 * mask * clamp(4.0 / max(here, 1.0), 0.0, 1.5);
+        float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r;
+        float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
+        mask *= behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0;
+        color = tSrc4.SampleLevel(sLinear, suv, 0).rgb;
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = saturate(mask * 1.5);
+        reflectWeight = 0.0;
+    } else if (pane && flame && flipbook) {
+        // Fire from a baked simulation (flags 32 + 512 + 32768): see GLShaders.inl.
+        // tSrc3 (lit table slot 7) = a copy of the scene's depth, for the soft edges.
+        float opacity = saturate(drawParams.x);
+        float clock = max(drawParams.y, 0.0);
+        float f0 = floor(clock), fa = clock - f0;
+        uint i0 = (uint)fmod(f0, 32.0), i1 = (uint)fmod(f0 + 1.0, 32.0);
+        const float2 cell = float2(0.125, 0.25);
+        float Lr = (float)max(i.layer, 0);
+        float2 fuv = saturate(i.uv);
+        float2 c0 = float2((float)(i0 % 8u), (float)(i0 / 8u)) * cell, c1 = float2((float)(i1 % 8u), (float)(i1 / 8u)) * cell;
+        uint tw, th, tl;
+        tAlbedo.GetDimensions(tw, th, tl);
+        float2 tsz = float2((float)tw, (float)th) * cell;
+        float2 dxu = ddx(fuv) * tsz, dyu = ddy(fuv) * tsz;
+        float lod = clamp(0.5 * log2(max(max(dot(dxu, dxu), dot(dyu, dyu)), 1e-6)), 0.0, 3.0);
+        float2 mv = (tNormalMap.SampleLevel(sLinear, float3(c0 + fuv * cell, Lr), lod).xy * 2.0 - 1.0) * 0.08;
+        float2 ua = saturate(fuv - mv * fa), ub = saturate(fuv + mv * (1.0 - fa));
+        float3 glow = lerp(tAlbedo.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                           tAlbedo.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float3 fm = lerp(tArm.SampleLevel(sLinear, float3(c0 + ua * cell, Lr), lod).rgb,
+                         tArm.SampleLevel(sLinear, float3(c1 + ub * cell, Lr), lod).rgb, fa);
+        float here = length(i.rel);
+        float sceneDepth = tSrc3.Load(int3(i.svPos.xy, 0)).r; // reversed: 0 = sky
+        float behind = sceneDepth > 0.0 ? length(relFromDepth(i.svPos.xy * gInvScreenSize, sceneDepth)) : 0.0;
+        float soft = (behind > 0.0 ? saturate((behind - here) / 0.7) : 1.0) * smoothstep(0.3, 1.2, here);
+        float cover = saturate(fm.r * opacity * soft);
+        float3 sootLit = indoors ? roomLight * 1.4
+                                 : gSunColor * gSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(L.y, 0.0)) + gSkyZenith * gAmbientIntensity * 0.6;
+        float3 light = glow * max(drawParams.z, 0.0) * opacity * soft;
+        color = float3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = cover;
+        reflectWeight = 0.0;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = saturate(abs(dot(N, V)));

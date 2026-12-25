@@ -114,6 +114,7 @@
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
 #include "fx/EffectBudget.h"
+#include "fx/FireFlipbooks.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
@@ -590,6 +591,8 @@ bool writeRadioDemo(const std::string& path)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --car-fire-age S           ...and jump it to S seconds alight (scorched, tyres gone; no blast past 100)
+//   --car-fire-out             ...and put it out right after: the burnt-out shell
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
 //   --gore L                   how much gore: off, reduced or full (the default)
 //   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
@@ -994,6 +997,8 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    float carFireAge = -1.0f; // --car-fire-age: seconds alight to jump to, the frame after it catches
+    bool carFireOut = false;
     // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
     // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
     // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
@@ -1857,6 +1862,10 @@ Options parseOptions(int argc, char** argv)
             o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--car-fire-age") && i + 1 < argc) {
+            o.carFireAge = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--car-fire-out")) {
+            o.carFireOut = true;
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
@@ -2399,6 +2408,7 @@ int run(int argc, char** argv, bool timeTravel)
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
     sandbox::dice::registerDiceArt(textureLibrary); // banknotes
+    sandbox::fx::registerFireFlipbooks(textureLibrary); // car fires: baked Mantaflow flames (tools/fire)
     sandbox::valuables::catalogue().registerTextures(textureLibrary); // gems and the valuables kit (GemProject)
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
@@ -2408,6 +2418,7 @@ int run(int argc, char** argv, bool timeTravel)
     const redline::TextureLibrary::ElsewhereProbe ownTextureCache = [&renderer](const std::string& id) {
         return renderer.hasOwnTextureCache(id);
     };
+    sandbox::fx::setFireFlipbooksLoaded(opt.textureSize > 0);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
@@ -7402,6 +7413,8 @@ int run(int argc, char** argv, bool timeTravel)
             if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
                 frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (frame == opt.carFireAt + 1 && opt.carFireAge > 0.0f)
+                sim.services().ageCarFires(opt.carFireAge, opt.carFireOut);
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
                 redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");

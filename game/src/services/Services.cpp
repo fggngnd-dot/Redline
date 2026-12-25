@@ -2411,6 +2411,18 @@ void EmergencyServices::igniteCar(Car& car, float smoulder)
     car.traffic = true; // nobody tidies a burning car away
 }
 
+void EmergencyServices::ageCarFires(float seconds, bool putOut)
+{
+    for (CarFire& f : m_fires)
+        if (!f.out) {
+            f.smoulder = 0.0f;
+            f.intensity = 1.0f;
+            f.burning = std::max(f.burning, seconds - 2.1f); // the next scorch update (every 2 s) catches up
+            f.exploded = f.exploded || seconds > 100.0f;    // the shell, not a blast
+            f.outAt = putOut ? seconds : -1.0f;
+        }
+}
+
 void EmergencyServices::hurryExplosion(uint32_t carId, float seconds)
 {
     for (CarFire& f : m_fires)
@@ -2521,6 +2533,10 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                             burner.vehicle->deflate(w);
                     }
                 }
+            }
+            if (f.outAt > 0.0f && f.burning >= f.outAt) {
+                f.out = true; // (ageCarFires) burnt out: the shell smokes a while
+                f.smoulder = 90.0f;
             }
             // Left to burn, it goes up.
             // (Firefighters on it with hoses keep the tank cool. Help drives in from the

@@ -1093,6 +1093,8 @@ uniform float uShadowTexel;
 uniform sampler2DArray uAlbedoMaps;
 uniform sampler2DArray uNormalMaps;
 uniform sampler2DArray uArmMaps;
+uniform sampler2D uSoftDepth; // the solid scene's surface (w = distance), copied for the see-through pass
+uniform sampler2D uSoftColor; // ...and its colour (the heat shimmer over a fire bends it)
 uniform int uTexturesLoaded;
 uniform vec4 uLayers[256];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
 uniform int uIndoorCount;
@@ -3142,7 +3144,59 @@ void main()
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
     bool flame = (int(max(vDrawParams.w, 0.0) + 0.5) & 512) != 0;
-    if (pane && flame) {
+    bool flipbook = (int(max(vDrawParams.w, 0.0) + 0.5) & 32768) != 0;
+    if (pane && flame && flipbook && vDrawParams.y < 0.0) {
+        // Heat shimmer over a fire (flags 32 + 512 + 32768, params.y < 0): the scene
+        // behind seen through rising, wobbling hot air. -y = strength. A card like the
+        // flames' (uv 0..1, v down): strongest low in the middle, fading out at its edges.
+        float here = length(uCameraPos - P);
+        vec2 q = vec2(vUV.x * 5.0, vUV.y * 3.0 + uTime * 2.3);
+        vec2 wob = vec2(valueNoise(q) - 0.5, valueNoise(q * 1.7 + vec2(4.1, uTime * 1.1)) - 0.5)
+                 + 0.5 * vec2(valueNoise(q * 3.1 + 7.7) - 0.5, valueNoise(q * 2.9 - 2.3) - 0.5);
+        float mask = sin(3.14159 * clamp(vUV.x, 0.0, 1.0)) * smoothstep(0.0, 0.35, vUV.y) * smoothstep(1.0, 0.55, vUV.y);
+        vec2 ssz = vec2(textureSize(uSoftColor, 0));
+        vec2 suv = gl_FragCoord.xy / ssz + wob * (-vDrawParams.y) * 0.012 * mask * clamp(4.0 / max(here, 1.0), 0.0, 1.5);
+        float behind = texelFetch(uSoftDepth, ivec2(gl_FragCoord.xy), 0).w;
+        mask *= behind > 0.0 ? clamp((behind - here) / 0.7, 0.0, 1.0) : 1.0; // not over what stands in front of it
+        color = texture(uSoftColor, suv).rgb;
+        ambientPart = vec3(0.0);
+        paneAlpha = clamp(mask * 1.5, 0.0, 1.0);
+    } else if (pane && flame && flipbook) {
+        // Fire from a baked simulation (flags 32 + 512 + 32768; tools/fire: Blender
+        // Mantaflow, rendered from the side): a looping flipbook of 32 frames, 8 x 4
+        // in one texture layer. Colour = the flame's own light; ARM = r how much it
+        // covers, g how much of that is flame, b soot; normal map xy = where each pixel
+        // has moved by the next frame. params.y = the clock in frames: two frames are
+        // blended along that motion, so the fire flows instead of stepping.
+        // x = opacity, z = brightness. Soft where it meets the car or the road.
+        float opacity = clamp(vDrawParams.x, 0.0, 1.0);
+        float clock = max(vDrawParams.y, 0.0);
+        float f0 = floor(clock), fa = clock - f0;
+        int i0 = int(mod(f0, 32.0)), i1 = int(mod(f0 + 1.0, 32.0));
+        const vec2 cell = vec2(0.125, 0.25);
+        float L = float(max(vLayer, 0));
+        vec2 fuv = clamp(vUV, vec2(0.0), vec2(1.0));
+        vec2 c0 = vec2(float(i0 % 8), float(i0 / 8)) * cell, c1 = vec2(float(i1 % 8), float(i1 / 8)) * cell;
+        // A mip no coarser than 1/8 of a frame, or the frames bleed into each other.
+        vec2 tsz = vec2(textureSize(uAlbedoMaps, 0).xy) * cell;
+        vec2 dx = dFdx(fuv) * tsz, dy = dFdy(fuv) * tsz;
+        float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0, 3.0);
+        vec2 mv = (textureLod(uNormalMaps, vec3(c0 + fuv * cell, L), lod).xy * 2.0 - 1.0) * 0.08;
+        vec2 ua = clamp(fuv - mv * fa, vec2(0.0), vec2(1.0)), ub = clamp(fuv + mv * (1.0 - fa), vec2(0.0), vec2(1.0));
+        vec3 glow = mix(textureLod(uAlbedoMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uAlbedoMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+        vec3 fm = mix(textureLod(uArmMaps, vec3(c0 + ua * cell, L), lod).rgb, textureLod(uArmMaps, vec3(c1 + ub * cell, L), lod).rgb, fa);
+        float here = length(uCameraPos - P);
+        float behind = texelFetch(uSoftDepth, ivec2(gl_FragCoord.xy), 0).w; // 0 = sky
+        float soft = (behind > 0.0 ? clamp((behind - here) / 0.7, 0.0, 1.0) : 1.0) * smoothstep(0.3, 1.2, here);
+        float cover = clamp(fm.r * opacity * soft, 0.0, 1.0);
+        // Soot: lit like the smoke column (no sheen), black where thick.
+        vec3 sootLit = indoors ? roomLight * 1.4
+                               : uSunColor * uSunIntensity * PI * 0.12 * (0.35 + 0.65 * max(normalize(uSunDir).y, 0.0)) + uSkyZenith * uAmbientIntensity * 0.6;
+        vec3 light = glow * max(vDrawParams.z, 0.0) * opacity * soft;
+        color = vec3(0.03, 0.028, 0.026) * sootLit * (1.0 - fm.g) + light / max(cover, 0.04);
+        ambientPart = vec3(0.0);
+        paneAlpha = cover;
+    } else if (pane && flame) {
         // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
         // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);

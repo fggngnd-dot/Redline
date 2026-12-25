@@ -4,6 +4,7 @@
 #include "../Simulation.h"
 #include "../combat/WeaponMeshes.h"
 #include "../fx/ExplosionFx.h"
+#include "../fx/FireFlipbooks.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -64,6 +65,34 @@ float beaconTurn(float time, int unit)
 
 ServiceView::ServiceView()
 {
+    for (int k = 0; k < int(fx::FireSim::Count); ++k) {
+        // A card standing on its foot (x -0.5..0.5, y 0..1, facing +z), cut into rows so a
+        // wind lean bends it smoothly; uv 0..1 across one flipbook frame (v down).
+        const int layer = fx::fireFlipbookLayer(fx::FireSim(k));
+        if (layer < 0)
+            continue;
+        MeshData d;
+        constexpr int kRows = 8;
+        for (int r = 0; r <= kRows; ++r) {
+            const float y = float(r) / float(kRows);
+            for (int c = 0; c < 2; ++c) {
+                Vertex v{};
+                v.position = glm::vec3(float(c) - 0.5f, y, 0.0f);
+                v.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+                v.color = glm::vec3(1.0f);
+                v.material = float(Material::Plain);
+                v.uv = glm::vec2(float(c), 1.0f - y);
+                v.layer = float(layer);
+                d.vertices.push_back(v);
+            }
+        }
+        for (uint32_t r = 0; r < uint32_t(kRows); ++r) {
+            const uint32_t a = r * 2;
+            for (uint32_t idx : {a, a + 1, a + 3, a, a + 3, a + 2, a, a + 3, a + 1, a, a + 2, a + 3}) // both faces (mirrored cards)
+                d.indices.push_back(idx);
+        }
+        m_fireCards[size_t(k)] = upload(d);
+    }
     {
         MeshBuilder mb;
         // A tongue of flame: a stretched ellipsoid, drawn with the fire flag (see-through,
@@ -478,12 +507,78 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                     sources.push_back({f.carPosition + f.rotation * (spots[si].at * f.halfExtents),
                                        glm::normalize(f.rotation * spots[si].out), st});
             }
+            if (m_fireCards[0]) {
+                // Flames from the baked simulations (fx/FireFlipbooks.h): cards standing
+                // upright, turned to face the camera about the vertical only, so every
+                // flame rises straight up and the wind leans them all the same way. Each
+                // source gets a few, from different simulations and points in their loops,
+                // so no two look alike: the engine bay the big rolling fire with small
+                // flames round its foot and wisps tearing off its top, the spots it has
+                // spread to tongues out of the window or arch.
+                auto card = [&](fx::FireSim sim, const glm::vec3& foot, float scale, float phase, bool mirror,
+                                const glm::vec3& outward, float opacity, float bright) {
+                    const redline::Mesh* mesh = m_fireCards[size_t(sim)].get();
+                    if (!mesh || scale <= 0.02f)
+                        return;
+                    const float w = fx::fireSimWidth(sim) * scale, h = 2.0f * w;
+                    glm::vec3 toCam = viewPos - foot;
+                    toCam.y = 0.0f;
+                    const float d = glm::length(toCam);
+                    const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
+                    const glm::vec3 right(face.z, 0.0f, -face.x);
+                    glm::mat3 m(right * (mirror ? -w : w), glm::vec3(0.0f, h, 0.0f), face);
+                    m[1] += (lean + outward) * h;
+                    const float clock = std::fmod(time * fx::kFireFps + phase, float(fx::kFireFrames) * 1000.0f);
+                    // The simulation's source sits about 0.11 of the frame's width up from its foot.
+                    out.push_back({mesh, m, foot - glm::vec3(0.0f, 0.11f * w, 0.0f),
+                                   glm::vec4(opacity, clock, bright, fx::kFireFlags + fx::kFireFlag)});
+                };
+                const float bright = 2.6f + 1.8f * burn;
+                for (size_t sidx = 0; sidx < sources.size(); ++sidx) {
+                    const Source& src = sources[sidx];
+                    const float sseed = seed + float(sidx) * 17.3f;
+                    const float ph = 7.0f * hash01(sseed) * float(fx::kFireFrames);
+                    const glm::vec3 side = glm::vec3(src.out.x, 0.0f, src.out.z);
+                    if (sidx == 0) {
+                        const float s = (0.55f + 0.5f * burn);
+                        const glm::vec3 along = f.rotation * glm::vec3(0.0f, 0.0f, 0.42f);
+                        card(fx::FireSim::Engine, src.at - along * s, s, ph, false, glm::vec3(0.0f), 0.95f, bright);
+                        card(fx::FireSim::Engine, src.at + along * s, s * 0.85f, ph + 13.7f, true, glm::vec3(0.0f), 0.9f, bright);
+                        card(fx::FireSim::Small, src.at + f.rotation * glm::vec3(0.55f, -0.1f, 0.1f), 0.8f + 0.5f * burn, ph + 5.3f, false,
+                             glm::vec3(0.0f), 0.9f, bright);
+                        card(fx::FireSim::Small, src.at + f.rotation * glm::vec3(-0.6f, -0.1f, -0.15f), 0.75f + 0.5f * burn, ph + 21.1f, true,
+                             glm::vec3(0.0f), 0.9f, bright);
+                        card(fx::FireSim::Wisps, src.at + glm::vec3(0.0f, 1.3f * s, 0.0f), 0.8f * s + 0.3f, ph + 9.9f, false, glm::vec3(0.0f),
+                             0.75f, bright * 0.9f);
+                        // Heat shimmer: the air over the fire wobbles what is behind it (params.y < 0).
+                        {
+                            glm::vec3 toCam = viewPos - src.at;
+                            toCam.y = 0.0f;
+                            const float d = glm::length(toCam);
+                            const glm::vec3 face = d > 1e-3f ? toCam / d : glm::vec3(0.0f, 0.0f, 1.0f);
+                            const float w = 2.4f * s, h = 3.2f * s;
+                            glm::mat3 m(glm::vec3(face.z, 0.0f, -face.x) * w, glm::vec3(0.0f, h, 0.0f), face);
+                            m[1] += lean * h;
+                            out.push_back({m_fireCards[size_t(fx::FireSim::Engine)].get(), m, src.at + glm::vec3(0.0f, 0.6f * s, 0.0f) + face * 0.3f,
+                                           glm::vec4(1.0f, -(0.6f + 0.6f * burn), 0.0f, fx::kFireFlags + fx::kFireFlag)});
+                        }
+                    } else {
+                        const float sz = src.size;
+                        const bool low = src.at.y - f.carPosition.y < 0.6f; // wheel arches, the sills: low flames round the tyres
+                        card(low ? fx::FireSim::Small : fx::FireSim::Licks, src.at, (low ? 1.1f : 0.9f) * (0.45f + 0.55f * sz), ph,
+                             (sidx & 1) != 0, side * 0.3f, 0.9f, bright * (0.85f + 0.15f * sz));
+                        if (sz > 0.6f && !low)
+                            card(fx::FireSim::Wisps, src.at + side * 0.25f + glm::vec3(0.0f, 0.9f * sz, 0.0f), 0.7f * sz, ph + 17.0f,
+                                 (sidx & 1) == 0, side * 0.35f, 0.7f, bright * 0.85f);
+                    }
+                }
+            }
             // Flames: a few tall tongues and many short quick ones round their feet, each
             // flickering on its own beat and leaning with the wind. Most are thin torn sheets
             // (turned every way, so the fire reads as ragged, layered fronts and not cones),
             // the tall ones wrapped in a dim, darker-orange sheath round a bright core, with
             // licks tearing off their tips, rising and dying away.
-            for (size_t sidx = 0; sidx < sources.size(); ++sidx) {
+            for (size_t sidx = 0; sidx < (m_fireCards[0] ? 0 : sources.size()); ++sidx) { // (textures off: drawn tongues)
                 const Source& src = sources[sidx];
                 const float sseed = seed + float(sidx) * 17.3f;
                 const float sz = src.size;

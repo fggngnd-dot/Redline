@@ -2479,6 +2479,13 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     dv.Format = DXGI_FORMAT_D32_FLOAT;
     dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
     m_device->CreateDepthStencilView(m_depth.resource.Get(), &dv, m_depth.rtv);
+    // A copy of the depth for the see-through pass (fire from baked flipbooks
+    // fades where it meets the car or the road): lit table slot 7.
+    createTexture(m_depthCopy, DXGI_FORMAT_R32_TYPELESS, m_width, m_height, 1, true, zero);
+    writeSrv(T_LIT, 7, m_depthCopy.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    // ...and of the colour, which the heat shimmer over a fire bends (slot 8).
+    createTexture(m_sceneColorCopy, kHdrFormat, m_width, m_height, 1, false, zero);
+    writeSrv(T_LIT, 8, m_sceneColorCopy.resource.Get(), kHdrFormat);
 
     m_bloomCount = 0;
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
@@ -2572,6 +2579,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_hudless = {};
     m_uiAlpha = {};
     m_depth = {};
+    m_depthCopy = {};
+    m_sceneColorCopy = {};
     for (Texture& b : m_bloom)
         b = {};
     m_bloomCount = 0;
@@ -3909,6 +3918,20 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
+            if (m_depthCopy.resource) {
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_depthCopy.resource.Get(), m_depth.resource.Get());
+                transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+                transition(cl, m_depthCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+            if (m_sceneColorCopy.resource) {
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_COPY_DEST);
+                cl->CopyResource(m_sceneColorCopy.resource.Get(), m_sceneColor.resource.Get());
+                transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                transition(cl, m_sceneColorCopy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
             cl->SetPipelineState(m_glassPso.Get());
             drawBatches(cl, glassBegin, probeBegin, nullptr);
         }

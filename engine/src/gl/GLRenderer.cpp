@@ -612,6 +612,20 @@ void GLRenderer::createTargets(glm::ivec2 size)
     const int w = size.x, h = size.y;
     m_sceneColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
     m_sceneSurface = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    m_softDepth = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    glGenFramebuffers(1, &m_softFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_softFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_softDepth, 0);
+    m_softColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
+    glGenFramebuffers(1, &m_softColorFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_softColorFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_softColor, 0);
+    const bool softColorOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, m_softFbo);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || !softColorOk) {
+        glDeleteFramebuffers(1, &m_softFbo);
+        m_softFbo = 0; // no soft fire edges or shimmer then
+    }
     m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneMotion = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);
@@ -666,10 +680,15 @@ void GLRenderer::releaseTargets()
 {
     if (m_sceneFbo) {
         glDeleteFramebuffers(1, &m_sceneFbo);
-        const GLuint textures[5] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth, m_sceneMotion};
-        glDeleteTextures(5, textures);
+        const GLuint textures[7] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth, m_sceneMotion, m_softDepth, m_softColor};
+        glDeleteTextures(7, textures);
     }
-    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = m_sceneMotion = 0;
+    if (m_softFbo)
+        glDeleteFramebuffers(1, &m_softFbo);
+    if (m_softColorFbo)
+        glDeleteFramebuffers(1, &m_softColorFbo);
+    m_softFbo = m_softColorFbo = m_softColor = 0;
+    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = m_sceneMotion = m_softDepth = 0;
     auto drop = [](Target& t) {
         if (t.fbo) {
             glDeleteFramebuffers(1, &t.fbo);
@@ -1102,6 +1121,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBindTexture(GL_TEXTURE_2D_ARRAY, &sh == m_probeShader.get() ? 0 : m_probeTexture); // not while drawing into it
         glActiveTexture(GL_TEXTURE0);
         sh.set("uProbe", 10);
+        sh.set("uSoftDepth", 11); // see-through fire: a copy of the scene's distances (bound before the glass)
+        sh.set("uSoftColor", 12); // ...and of its colour (heat shimmer)
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
         sh.set("uReflect", std::clamp(reflectionStrength, 0.0f, 2.0f));
         glActiveTexture(GL_TEXTURE0);
@@ -1202,6 +1223,26 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         // Colour only: the surface and ambient targets keep what's behind the glass.
         const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_NONE};
         glDrawBuffers(4, colourOnly);
+        // Fire from baked flipbooks fades out where it meets the car or the road
+        // (soft particles): it reads the solid scene's distances, copied here
+        // because the surface target is still bound to the framebuffer.
+        if (m_softFbo) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, m_sceneFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0 + 1);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_softFbo);
+            glBlitFramebuffer(0, 0, m_targetSize.x, m_targetSize.y, 0, 0, m_targetSize.x, m_targetSize.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glReadBuffer(GL_COLOR_ATTACHMENT0); // and the colour, which the heat shimmer over a fire bends
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_softColorFbo);
+            glBlitFramebuffer(0, 0, m_targetSize.x, m_targetSize.y, 0, 0, m_targetSize.x, m_targetSize.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glDrawBuffers(4, colourOnly);
+            glActiveTexture(GL_TEXTURE0 + 11);
+            glBindTexture(GL_TEXTURE_2D, m_softDepth);
+            glActiveTexture(GL_TEXTURE0 + 12);
+            glBindTexture(GL_TEXTURE_2D, m_softColor);
+            glActiveTexture(GL_TEXTURE0);
+        }
         drawBatches(glassBegin, probeBegin, *m_litShader);
         const GLenum all[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
         glDrawBuffers(4, all);

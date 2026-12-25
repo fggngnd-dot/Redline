@@ -88,6 +88,7 @@ struct CarFire {
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 carPosition{0.0f};
     glm::vec3 halfExtents{1.0f, 0.75f, 2.2f}; // of the car's body box (CarModelData::halfExtents)
+    float outAt = -1.0f; // > 0: goes out by itself this many seconds alight (ageCarFires: a burnt-out shell)
 };
 
 // Where a car fire spreads, in order (car frame, in half extents: x across, y up from the
@@ -325,6 +326,9 @@ public:
     int maxStructureEngines = 4;
     // A car catches fire (after `smoulder` seconds of smoke).
     void igniteCar(Car& car, float smoulder = 0.0f);
+    // Debug shots (--car-fire-age): every burning car jumps to `seconds` alight (fully ablaze,
+    // no blast), and with putOut goes out right after, leaving the burnt-out shell smoking.
+    void ageCarFires(float seconds, bool putOut);
     // Fuel pouring out under a burning car: it goes up within `seconds`, not the usual minute or so.
     void hurryExplosion(uint32_t carId, float seconds);
     // A blast tore the fuel tank open beside a flame: the fuel goes up in a
