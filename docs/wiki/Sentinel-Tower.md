@@ -105,7 +105,8 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
   a worn, mottled grey concrete-look floor, brushed-steel coin telescopes (rounded heads on curved arms), a lit
   transit map and a backlit jump-for-the-camera photo of the city, visitors. The east bay, past the
   exhibit wall and looking out over the lake and the downtown towers, is a lounge for events: a
-  dropped ceiling of white tiles, a white bar, cocktail tables in floor-length cloths. After dark
+  dropped ceiling of white tiles, a white bar with a back bar against the exhibit wall (a dark
+  cabinet, a mirror, two lit glass shelves of green, amber and clear bottles), cocktail tables in floor-length cloths. After dark
   teal uplights glow at every pier's head. On this floor only, the
   facade's light fins stop at slim mullions and the column covers go shallow, so the glass reads
   wide and clear from inside. Real lamps: warm pools under the track spots; by day sunlight pooling along the glass
@@ -122,3 +123,14 @@ lake's water plane is cut away over it (`World::dugBelowSea`, `World::dugNear`).
 `RedlineTowerChecks` tests the setbacks against the real floors, the Skydeck height, the Ledge,
 floor lookups down to LL2, an express ride from LL2 to 103 and walking out onto the Ledge. See
 [[Headless Checks|Headless-Checks]].
+
+## Indoor light and air
+
+Every lit room of the tower is an indoor volume for the renderer (at most 16 a frame, nearest
+first). Lift cars only take a slot when you are in or right beside one (two at most), so the
+lobby you stand in always keeps its own: a room left out is lit as outdoors (snow on the floor,
+black floor reflections). Indoors, in this tower and every other building, nobody's breath and no
+exhaust shows in the cold. Polished floors indoors reflect only what is on screen, fading out
+with distance (a miss shows the floor as it is, never the outdoor sky). A sill closes the 12 cm
+running gap between a lift car and the landing.
+

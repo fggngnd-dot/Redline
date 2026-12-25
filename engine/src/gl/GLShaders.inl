@@ -2988,7 +2988,7 @@ void main()
         // Polished stone indoors (a lobby's honed floor, a granite top): the room in it, from the
         // scene probe (taken at the camera, so near the eye it is the room itself), strongest at
         // a grazing angle. Rougher surfaces keep only the lamps' highlights.
-        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && uProbeOn != 0) {
+        if (vMaterial == MAT_INTERIOR && roughness < 0.2 && N.y > 0.7 && uProbeOn != 0) { // floors only, as Direct3D 12
             float Fp = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
             float w = clamp((0.08 + 0.9 * Fp) * (1.0 - roughness / 0.2) * uReflect, 0.0, 0.75);
             color = mix(color, probeLookup(reflect(-V, N), 1.0), w);
