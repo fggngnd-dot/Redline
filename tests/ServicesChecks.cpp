@@ -328,7 +328,34 @@ int main()
     std::printf("Somebody collapses:\n");
     g_heard.clear();
     check(sim.injureNearestPerson(sim.player().feet(), 120.0f), "someone near the player collapsed", 1.0);
-    took = run(sim, 600.0f, [] { return heard("Patient delivered"); }); // help drives in from the station
+    // (A trace of the ambulance every 20 s, printed if it never delivers: where it got to.)
+    std::string trace;
+    float nextTrace = 0.0f, traced = 0.0f;
+    took = run(sim, 600.0f, [&] { // help drives in from the station
+        traced += Simulation::kStep;
+        if (traced >= nextTrace) {
+            nextTrace += 20.0f;
+            for (const auto& u : sim.services().units()) {
+                if (u->kind != UnitKind::Ambulance)
+                    continue;
+                char line[400];
+                const TrafficAgent* a = sim.traffic().findAgent(u->agent);
+                std::snprintf(line, sizeof line, "    %5.0f s  ambulance %u phase %d (%.0f s) at %.1f %.1f %.1f%s, scene %.1f %.1f, stopped %.1f s, crew out %d, loaded %d\n",
+                              traced, u->id, int(u->phase), u->phaseTime, a ? a->position.x : 0.0f, a ? a->position.y : 0.0f,
+                              a ? a->position.z : 0.0f, a ? (a->car ? "" : " (ghost)") : " (no vehicle)", u->scene.x, u->scene.y,
+                              u->stoppedFor, int(u->crewOut), int(u->loaded));
+                trace += line;
+                for (uint32_t id : u->crew)
+                    if (const Pedestrian* q = sim.pedestrians().find(id)) {
+                        std::snprintf(line, sizeof line, "             medic %u at %.1f %.1f %.1f\n", id, q->position.x, q->position.y, q->position.z);
+                        trace += line;
+                    }
+            }
+        }
+        return heard("Patient delivered");
+    });
+    if (!heard("Patient delivered"))
+        std::printf("%s", trace.c_str());
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
