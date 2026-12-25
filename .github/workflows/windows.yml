@@ -143,6 +143,8 @@ jobs:
             @{ name = "on-foot-noon-cpu-clusters"; part = 1; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
             @{ name = "on-foot-noon-async"; part = 1; args = "--textures 512"; env = @{ REDLINE_ASYNC_COMPUTE = "1"; REDLINE_PARALLEL_RECORD = "1" } }, # perf Q3: async compute + worker-thread recording (off by default on WARP) must draw the same picture
             @{ name = "thunderstorm-country"; part = 1; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
+            @{ name = "forest-on-foot"; part = 2; args = "--textures 512 --render-scale 0.67 --player-at -5900 -270 300" }, # Ironwood County forest: foliage drawn with its depth pre-pass
+            @{ name = "forest-on-foot-no-prepass"; part = 2; args = "--textures 512 --render-scale 0.67 --player-at -5900 -270 300"; env = @{ REDLINE_NO_FOLIAGE_PREPASS = "1" } }, # the same without it: must draw the same picture (compared below)
             @{ name = "night-wet"; part = 2;     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "neon-wall-night-wet"; part = 1; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67" }, # NEON: tubes, chaser bulbs, line lights streaking the wet street
             @{ name = "neon-wall-local-exposure-map"; part = 2; args = "--textures 512 --time 3 --wet --neon-demo --render-scale 0.67 --show-local-exposure" }, # U1: local exposure heat map (blue lifted, red pulled down)
@@ -221,6 +223,15 @@ jobs:
           if ((Test-Path $gpu) -and (Test-Path $async)) {
             python tools/ci/compare_frames.py $gpu $async (Join-Path $shots "async-vs-default-diff.bmp")
             $global:LASTEXITCODE = 0 # a report, not a gate
+          }
+          # The foliage pre-pass must not change the forest (only how often its pixels are shaded).
+          $forest = Join-Path $shots "forest-on-foot.bmp"; $plain = Join-Path $shots "forest-on-foot-no-prepass.bmp"
+          if ((Test-Path $forest) -and (Test-Path $plain)) {
+            python tools/ci/compare_frames.py $forest $plain (Join-Path $shots "foliage-prepass-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate
+            foreach ($n in "forest-on-foot", "forest-on-foot-no-prepass") {
+              Select-String -Path "$shots\$n.log" -Pattern "^\s+(scene|render)\s" | ForEach-Object { Write-Host "$($n): $($_.Line.Trim())" }
+            }
           }
           # on-foot-noon runs only in frames-1: a missing path stops the script even with SilentlyContinue.
           foreach ($n in "on-foot-noon", "on-foot-noon-async") {
