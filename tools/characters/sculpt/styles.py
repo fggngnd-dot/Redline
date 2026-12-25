@@ -40,7 +40,7 @@ def coils(g, n, rng, points=24):
 
 def curls(g, n, rng, points=34):
     """Loose ringlets: locks of a few dozen hairs that share one spiral, lifted off the head by those under them, falling with their weight."""
-    R, N, P = g.scatter("roots", n, rng); L = float(HAIR["length"]); loc = HAIR.get("locs", 0); k = 150 if loc else max(60, n // 55); c = rng.choice(n, k, replace=False); who = groom.cKDTree(R[c]).query(R + rng.normal(0, 0.2 if loc else 1.0, (n, 3)))[1]
+    R, N, P = g.scatter("roots", n, rng); L = float(HAIR["length"]); loc = HAIR.get("locs", 0); k = 240 if loc else max(60, n // 55); c = rng.choice(n, k, replace=False); who = groom.cKDTree(R[c]).query(R + rng.normal(0, 0.2 if loc else 1.0, (n, 3)))[1]
     r, nn = R[c], N[c]; edge = g.M["scalp"][g.tree.query(r)[1]]; long = L * rng.uniform(0.70, 1.12, k) * (0.62 + 0.38 * smooth(edge, 0.2, 0.9)) * (1 + 0.18 * smooth(-r[:, 2], 0, 70))
     M = points; d = unit(nn * (0.35 if loc else 0.75) + unit(r - CENTRE) * (0.2 if loc else 0.6) + (np.array([0, -0.15, 0]) if loc else 0) + 0.30 * rng.normal(size=(k, 3))); d[:, 2] -= (1.9 if loc else 0.55) * smooth(r[:, 2], -10 if loc else 25, 45 if loc else 70); d[:, 0] += (0.7 * np.sign(r[:, 0]) * smooth(r[:, 2], 0, 50) if loc else 0); 
     if loc:                                                                    # heavy cords lie down from the root: over the crown they part to the sides and back, never up
@@ -51,12 +51,17 @@ def curls(g, n, rng, points=34):
         front = smooth(q[:, 2], 22, 60) * smooth(62 - q[:, 1], 0, 30); s = np.where(r[:, 0] < 0, -1.0, 1.0); q[:, 0] += s * front * np.clip(78 - s * q[:, 0], 0, 9.0 if loc else 3.2); q[:, 2] -= 1.0 * front      # never across the face
         path[:, i] = q; d = unit(d + np.column_stack([np.zeros(k), np.full(k, -0.34 if loc else -0.085), np.zeros(k)]) * ((0.6 + 1.2 * t) if not loc else (0.25 + 1.6 * t) * (1 - 0.6 * smooth(q[:, 2], 0, 40) * smooth(q[:, 1], 55, 75))[:, None]) + 0.035 * rng.normal(size=(k, 3)))
     rad = rng.uniform(3.2, 6.2, k); pitch = rng.uniform(14, 23, k); ph = 6.283 * rng.random(k); spin = rng.choice([-1, 1], k)
-    if loc: rad = rng.uniform(2.7, 3.7, k); pitch = rng.uniform(11, 16, k)                 # matted into cords as thick as a pencil
+    if loc: rad = rng.uniform(2.6, 3.5, k); pitch = rng.uniform(11, 16, k)                 # matted into cords as thick as a pencil
     t = np.linspace(0, 1, M)[None]; s_mm = t * long[who][:, None]; G = path[who]; T = np.gradient(G, axis=1); T = T / np.maximum(np.linalg.norm(T, axis=2, keepdims=True), 1e-9)
     up = unit(np.cross(T[:, 0], [0.31, 0.2, 0.93])); A = up[:, None] - T * (up[:, None] * T).sum(2, keepdims=True); A = A / np.maximum(np.linalg.norm(A, axis=2, keepdims=True), 1e-6); Bn = np.cross(T, A)
     own = 6.283 * rng.random(n) if loc else rng.normal(0, 0.55, n); an = (ph[who] + own)[:, None] + spin[who][:, None] * 6.283 * s_mm / pitch[who][:, None]; stray = rng.random(n) < (0.015 if loc else 0.07); rr = (rad[who] * rng.uniform(0.75, 1.15, n) * np.where(stray, 1.7, 1.0))[:, None] * smooth(s_mm, 0, 20) * (np.sqrt(np.clip((1 - t) * 14, 0.05, 1)) if loc else 1)
-    pull = (0.04 if loc else 0.30) + (0.96 if loc else 0.70) * (1 - smooth(t, 0.0, 0.35)); pts = G + (R - r[who])[:, None] * pull[..., None] + (rr * np.cos(an))[..., None] * A + (rr * np.sin(an))[..., None] * Bn
+    pull = (0.04 if loc else 0.30) + (0.96 if loc else 0.70) * (1 - (smooth(s_mm, 1.5, 15) if loc else smooth(t, 0.0, 0.35))); pts = G + (R - r[who])[:, None] * pull[..., None] + (rr * np.cos(an))[..., None] * A + (rr * np.sin(an))[..., None] * Bn
     cut = (1 - 0.25 * rng.random(n) ** 2)[:, None]; at = t * cut * (M - 1); j = np.minimum(at.astype(int), M - 2); f = (at - j)[..., None]; i = np.arange(n)[:, None]; pts = pts[i, j] * (1 - f) + pts[i, j + 1] * f
+    if loc:                                                                    # the hairline itself is fine short hairs smoothed back to the first row of cords, too short to be gathered in
+        rim = g.M["scalp"][g.tree.query(R)[1]]; baby = rng.random(n) < 0.75 * (1 - smooth(rim, 0.25, 0.80)); m = int(baby.sum()); Rb, Nb = R[baby], N[baby]; to = unit(CENTRE + [0, 45, -30] - Rb) + 0.28 * rng.normal(size=(m, 3)); to = unit(to - Nb * (to * Nb).sum(1, keepdims=True))
+        far = rng.uniform(5, 15, m)[:, None] * t; B = Rb[:, None] + to[:, None] * far[..., None] + Nb[:, None] * (0.25 + 0.9 * np.sin(3.1 * t) * rng.uniform(0.3, 1, (m, 1)))[..., None]
+        for i in range(1, M): B[:, i] = off_scalp(g, B[:, i], 0.35)
+        pts[baby] = B
     pts[:, 0] = R - N * 0.4; tone_of(rng, who, n, 0.15); return pts, 0.044
 
 

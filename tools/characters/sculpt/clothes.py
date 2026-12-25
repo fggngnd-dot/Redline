@@ -238,7 +238,7 @@ def drape(name, V, F, W, colliders):
     o = make(name, V * S, F.astype(np.int32)); vg = o.vertex_groups.new(name="hold")
     w = np.clip(g["hold"](V), 0, 1)
     for i in np.where(w > 0.02)[0]: vg.add([int(i)], float(w[i]), "REPLACE")
-    arms = name != "jeans"; last = 30
+    arms = name not in ("jeans", "skirt", "shorts"); last = 30
     if arms: animate(o, V, W, last)
     for k, (cv, cf, cw) in enumerate(colliders):
         c = make("solid%d" % k, cv * S, cf.astype(np.int32))
