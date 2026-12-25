@@ -21,6 +21,10 @@ the same data; a feature normally lands in both.
 - **Materials** as a number on every vertex (`Material` in `Mesh.h`): facade, window, glass, skin, hair strands, car paint with clear coat, metal, car glass, lamps,
   signs, water, terrain (height-blended grass, rock and sand, triplanar rock on slopes), leaves, rain,
   ice, eyes, gems, rock, fur, neon and more.
+- **Far facades** (`Material::Facade` boxes) have their windows painted by the shader. Once single
+  windows get too small, each pixel takes the openings' exact share of it (a box filter over the rows
+  and floors, `pulseCover`), so far buildings keep soft stripes of windows and floors, and their
+  night lights, instead of sparkling between glass and wall as the camera moves.
 - **Sun and sky**: cascaded shadow maps, a moving sun, sky and haze per region, volumetric clouds and
   the northern lights, an HDR pipeline with auto exposure and a filmic tone curve with a per-weather
   colour grade (`ColorGrade`).
@@ -50,7 +54,12 @@ the same data; a feature normally lands in both.
 - **Shader and pipeline caches** (`DiskCache.h`, `ShaderBake.h`): every Direct3D 12 shader is compiled
   at build time, and the driver's pipeline library is saved, so launches don't stutter compiling.
 - **DLSS** (Super Resolution, DLAA, Frame Generation 2x to 4x on RTX 50) and **Reflex** through
-  NVIDIA Streamline, when the SDK was downloaded and the card supports it.
+  NVIDIA Streamline, when the SDK was downloaded and the card supports it. DLSS's picture then gets
+  a light contrast-adaptive sharpening (`Renderer::dlssSharpness`, 0.5), because far detail looks
+  soft without it; `REDLINE_DLSS_SHARPEN=0` turns it off to compare.
+  DLAA stays off by default: it draws about 2.25 times the pixels of Quality, roughly 60-70% more
+  GPU time (an estimate, about 14 ms to 23 ms a frame up Sentinel Tower on an RTX 5060 Ti). It is
+  there to pick in Settings > Graphics > NVIDIA DLSS, and the setting's note says what it costs.
 
 More on budgets and measuring on [[Streaming and Performance|Streaming-and-Performance]].
 
