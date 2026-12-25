@@ -2,6 +2,7 @@
 showroom | The car models lined up along a Shy Town kerb | --showroom --camera 1120 4 -545 -116 -7 --hour 12.5 | at=20
 collection-show | The Collection's one-off cars at a street car show: 24 of them, 1926 to 2019, each modelled in Blender at over 500,000 triangles | --one-offs --notraffic --nopeople --hour 15.5 --camera 984 2.3 -543.5 -128 -9 | at=8
 collection-open | The same show with every door, hood and trunk open on its own hinge, engines and cabins inside | --one-offs --open-up --notraffic --nopeople --hour 14 --camera 1003.5 2.0 -541.5 -122 -10 | at=8
+teo-at-the-wheel | Teo at the wheel, seen through the windscreen | --drive 1 --nopeople --player-cam 0 2.6 160 1.45 1.1 --player-cam-fov 45 --hour 12.5 | at=58
 chase-cam | Driving, chase camera | --drive 2 --throttle 0.5 --hour 12.5 | at=60
 crash-demo | Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street | --crash-demo 5 --camera 1012 3.5 -530 -61 -12 --hour 12.5 | at=60
 weathered-car | An old, mud-washed car: faded roof, rust blooming at the arches, drip streaks and caked tyres | --notraffic --nopeople --player-at -50 0.2 -20 --occupied-car 1 --car-age 3 --car-dirt 0.8 --camera -47.2 0.9 10.9 -60 -8 --hour 12.5 | at=12
