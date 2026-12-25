@@ -17,6 +17,7 @@ from scipy.spatial import cKDTree
 
 import body as B
 import clothes as K
+import people
 import wardrobe as D
 from bake import Chart, mix, noise, unit
 from clothes import arm, clip, rims, shell, tidy
@@ -114,12 +115,18 @@ def poplin(k, X, info, uvmm, L, g):
     return c * (1 - 0.10 * st), h + 0.10 * st, 0.80 - 0.05 * fuzz
 
 
-def flannel(k, X, info, uvmm, L, g):
+def flannel(k, X, info, uvmm, L, g, ground=(0.30, 0.040, 0.032), bars=(0.018, 0.018, 0.024), line=(0.42, 0.36, 0.26)):
     """The same shirt in brushed check: a deep red ground crossed by near-black, with a thin pale line."""
     c, h, r = poplin(k, X, info, uvmm, L, g); P, Q, u, v, fuzz, big = base(k, X, uvmm); slv = on_sleeve(P); l, f, o = arm(P); u = np.where(slv, l, u); v = np.where(slv, np.arctan2(f, o) * 62 * 6 / TAU, v)      # round the sleeve in one piece, meeting itself under the arm
     a, b = (np.where(np.abs(((q % 62) / 62) - 0.5) < 0.24, 1.0, 0.0) for q in (u, v)); thin = np.maximum(np.abs((u + 31) % 62 - 31) < 1.4, np.abs((v + 31) % 62 - 31) < 1.4)
-    twill = 0.5 + 0.5 * np.sin((u + v) * TAU / 1.7); dark = np.where(twill > 0.5, a, b) * 0.55 + (a + b) * 0.225; col = np.float32([0.30, 0.040, 0.032]) * (1 - dark[:, None]) + np.float32([0.018, 0.018, 0.024]) * dark[:, None]
-    col = mix(col, (0.42, 0.36, 0.26), 0.55 * thin); return col * (c / 0.62 * (0.85 + 0.3 * fuzz))[:, None], h + 0.08 * fuzz, r + 0.08
+    twill = 0.5 + 0.5 * np.sin((u + v) * TAU / 1.7); dark = np.where(twill > 0.5, a, b) * 0.55 + (a + b) * 0.225; col = np.float32(ground) * (1 - dark[:, None]) + np.float32(bars) * dark[:, None]
+    col = mix(col, line, 0.55 * thin); return col * (c / 0.62 * (0.85 + 0.3 * fuzz))[:, None], h + 0.08 * fuzz, r + 0.08
+
+
+def plaidb(*a): return flannel(*a, ground=(0.055, 0.105, 0.19), bars=(0.012, 0.018, 0.034), line=(0.46, 0.44, 0.38))
+
+
+def plaidg(*a): return flannel(*a, ground=(0.055, 0.105, 0.052), bars=(0.022, 0.020, 0.016), line=(0.44, 0.33, 0.10))
 
 
 def fleece(k, X, info, uvmm, L, g):
@@ -226,6 +233,11 @@ def main():
     jv, _, jw = layers[0]; d, i = cKDTree(jv).query(V, k=60); w = np.exp(-((d - d[:, :1]) / 28.0) ** 2); w /= w.sum(1, keepdims=True); low = ((1 - smooth(X[:, 1], 940, 1060)) * ~on_sleeve(X))[:, None]; W = W + ((jw[i] * w[..., None]).sum(1) - W) * low
     if g["trim"] is None and not g.get("over"): C = {"tee_v": V, "tee_f": F, "tee_cut": X, "tee_w": W}; D.collar(C, BV, BN, BW, "tee", 3.0 if WOMAN else 1.8, 26); V, W = C["tee_v"], C["tee_w"]
     if not g.get("over"): V = D.armpits(V, F, X, W)
+    V = people.evened(V, V, F)
+    if not g.get("over"):                                                                      # a neckband under tension spans the hollows beside the neck in one oval, it doesn't dip into them
+        r = np.unique(rims(F)); r = r[(X[r, 1] > 1400) & (np.abs(X[r, 0]) < 135)]; mid = V[r].mean(0); an = np.arctan2(V[r, 0] - mid[0], V[r, 2] - mid[2]); H = lambda a: np.column_stack([np.ones(len(a)), np.cos(a), np.sin(a), np.cos(2 * a), np.sin(2 * a)])      # noqa: E731
+        step = H(an) @ np.linalg.lstsq(H(an), V[r], rcond=None)[0] - V[r]; d, i = cKDTree(V[r]).query(V, k=8); w = 1 / (d + 2.0) ** 2; w /= w.sum(1, keepdims=True); V = V + (step[i] * w[..., None]).sum(1) * (1 - smooth(d[:, 0], 4, 62))[:, None]; print("neck oval: moved %.1f mm at most" % np.linalg.norm(step, axis=1).max())
+    V = K.clear(V, F, [(BV, BT)], 2.2)                              # neck, cuffs and hem to a clean curve before the seams are laid along them
     W = W / W.sum(1, keepdims=True); N = normals(V, F)
     # ---- pattern pieces, cloth
     c = X[F].mean(1); l, f, o = arm(c); side = (c[:, 0] > 0).astype(int); slv = on_sleeve(c); up = np.tile([0, 1.0, 0], (len(X), 1)); sv = on_sleeve(X); up[sv] = -B.U; up[sv, 0] *= np.sign(X[sv, 0])
@@ -237,9 +249,9 @@ def main():
         for s in (1, -1): y = np.linspace(1482, 1330 + 22 * s, 26); path = laid(V, N, np.column_stack([s * (30 + 5 * np.sin((1482 - y) / 40.0) + 3 * s), y, y * 0]), 3.2); P, T = rod(path, np.where(np.arange(26) > 23, 3.0, 2.3)); trims.append(("string" + "LR"[s < 0], P, T, 0, 0))
     if g["trim"] == "collar":
         for j, y in enumerate(np.arange(1440 if g["cloth"] == "pique" else 1452, 1340 if g["cloth"] == "pique" else hem + 60, -44 if g["cloth"] == "pique" else -82)):
-            q = laid(V, N, [(0, y + s, 0) for s in (-2, 0, 2)], 1.4)[1]; k_ = np.linspace(0, TAU, 14, endpoint=False); P = np.vstack([q + np.column_stack([r * np.cos(k_), r * np.sin(k_), np.full(14, z)]) for r, z in ((5.3, -0.8), (5.5, 0.9), (4.6, 1.5), (3.6, 1.0))]); trims.append(("button%d" % j, P, solid(P, 4, 14), 0, 0))
+            q = laid(V, N, [(0, y + s, 0) for s in (-2, 0, 2)], 2.9 if WOMAN else 1.4)[1]; k_ = np.linspace(0, TAU, 14, endpoint=False); P = np.vstack([q + np.column_stack([r * np.cos(k_), r * np.sin(k_), np.full(14, z)]) for r, z in ((5.3, -0.8), (5.5, 0.9), (4.6, 1.5), (3.6, 1.0))]); trims.append(("button%d" % j, P, solid(P, 4, 14), 0, 0))
     occ = [(BV, BT), (V, F)] + [(v, f) for v, f, _ in layers] + [(P, T) for n_, P, T, _, _ in trims if n_ in ("hood", "collar")]; at = np.cumsum([0] + [len(v) for v, _ in occ]); tree = BVHTree.FromPolygons(np.vstack([v for v, _ in occ]).tolist(), np.vstack([f + m for (_, f), m in zip(occ, at)]).tolist()); ao = k.of(D.occluded(V, N, tree)); print("shaded %.0f s" % (time.time() - t0), flush=True)
-    for tex, fn in [(name, globals()[g["cloth"]])] + ([("flannel", flannel)] if name == "shirt" else []):
+    for tex, fn in [(name, globals()[g["cloth"]])] + ([("flannel", flannel), ("plaidb", plaidb), ("plaidg", plaidg)] if name == "shirt" else []):
         col, h, r = fn(k, X, info, uvmm, L, g); col = np.repeat(col[:, None], 3, 1) if col.ndim == 1 else col; k.write(folder, tex, col, k.tangent(h), ao, r); out["textures"].append(tex)
     l, _, _ = arm(X); sv = on_sleeve(X); loose = np.where(sv, 0.30 * smooth(l, 120, 200) * (cuff < 300), 0.30 * smooth(hem + 150 - X[:, 1], 0, 150) * (g["band"] == 0)); loose = D.swing(X, sv) if g.get("over") else loose
     V2, F2, UV2, src = D.lining(V, F, UV, g["thick"], 330 if g.get("over") else 40); cc = np.ones((len(V2), 3)); cc[len(V):] = 0.85; out[name] = D.put(V2, normals(V2, F2), UV2, W[src], F2, cc, loose[src], name); out["names"].append(name)

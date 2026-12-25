@@ -46,7 +46,7 @@ def masks(P):
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
     # hairline: how low hair grows, by how far forward (z) the spot is
     low = between(z, HAIRLINE)
-    low = low + 1.6 * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
+    low = low + (0.5 if WHO and WOMAN else 1.6) * np.sin(P[:, 0] * 0.55) * (z > 40) + 1.2 * np.sin(P[:, 0] * 0.21 + 1)
     on_head = 1 - smooth(x - between(y, [(-200, 60), (-80, 52), (-40, 62), (-10, 69.5), (20, 74), (60, 77), (130, 77)]), 0.5, 3.0)      # not the ear
     low = low + 2.2 * np.sin(P[:, 0] * 1.31 + 0.7 * z) * np.sin(P[:, 0] * 0.83 - 0.4 * z)                    # no two hairs start on one line
     at = np.arange(-112.0, 114.0, 0.25); edge = np.column_stack([at, between(at, HAIRLINE)]); edge = np.vstack([edge[:-1] + k * np.diff(edge, axis=0) for k in np.linspace(0, 1, 24)])
@@ -62,9 +62,10 @@ def masks(P):
     beard *= np.where((y > -47) & (x < 22), 0, 1)
     if WHO and WHO.get("beard", {}).get("kind") == "full":                      # a moustache that joins it, and a neckline trimmed under the jaw
         tash = smooth(-y, 43.5, 49) * smooth(y - up, 0.0, 2.5) * (1 - smooth(x, 25, 33)) * (z > 72) * (1 - 0.7 * np.exp(-(x / 1.8) ** 2)); beard = np.maximum(beard, tash) * smooth(y - 0.30 * np.clip(z - 10, 0, 60), -140, -122)
+    if WHO: beard = beard * smooth(y - 0.30 * np.clip(z - 10, 0, 60), -131, -117)                                    # it ends under the jaw, not down the throat
     if WOMAN:
         beard = np.zeros(len(P)); roots = scalp * (1 - 0.5 * burn)
-        if FACE_D: roots = roots * (1 + 3.2 * hem(scalp, y, z) + 0.9 * smooth(z, 0, 40) * smooth(y, 25, 55)) + 0.12 * smooth(scalp, 0.10, 0.3) * hem(scalp, y, z)      # more, finer hairs where the hair starts over the forehead
+        if FACE_D: roots = roots * (1 + (1.2 if CUT.get("style") == "bun" else 3.2) * hem(scalp, y, z) + 0.9 * smooth(z, 0, 40) * smooth(y, 25, 55)) + 0.12 * smooth(scalp, 0.10, 0.3) * hem(scalp, y, z)      # more, finer hairs where the hair starts over the forehead
         if FACE_G: roots = roots * (1 + 0.9 * np.exp(-(parting(P) / 13) ** 2) * smooth(y, 48, 72) * smooth(z, -60, -10))      # and along the parting, where no hair from above covers the skin
         up = between(x, [(0, -56.0), (5, -54.9), (12, -57.6), (19.5, -61.8), (25.5, -65.3)]); lo = between(x, [(0, -75.6), (7, -75.4), (13.5, -73.0), (19, -69.9), (25.5, -66.0)])
         lips = smooth(np.minimum(up - y, y - lo), -1.4, 1.8) * (1 - 0.95 * smooth(x, 18, 25.5)) * (x < 26) * (z > 76)

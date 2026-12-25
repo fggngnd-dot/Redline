@@ -261,7 +261,7 @@ def main():
         m = C == ci; k = Chart(V, T[m], UV[m], Nv, size); P = k.P
         hn, dr, pit = high.at(P, k.N)
         col, hgt, rough = paint(P, P + dr, hn, pit, name); tn = k.tangent(hgt, hn)
-        if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1) * (0.45 if SHORT else 1.0) * (1 - 0.65 * paint.part); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
+        if name in ("face", "scalp"): dim = np.clip(k.of(under), 0, 1) * (0.45 if SHORT else 1.0) * (1 - 0.65 * paint.part) * (1 - 0.6 * (WHO["hair"].get("grey", 0) if WHO and WOMAN else 0)); grey = col.mean(1, keepdims=True) * [1.24, 0.95, 0.81]; col = (col + (grey - col) * 0.60 * smooth(dim, 0, 0.6)[:, None]) * (1 - 0.78 * dim[:, None] ** 1.25); rough = rough * (1 - dim) + 0.96 * dim; paint.cover = np.maximum(paint.cover, dim)     # and it doesn't shine
         fall = np.clip(k.of(cast), 0, 1) * (1 - paint.cover) if name in ("face", "scalp") else np.zeros(len(P)); col = col * (1 - fall[:, None] * [0.47, 0.48, 0.485])
         if name == "face" and not WOMAN: col = col * (1 - 0.62 * (smooth(dim, 0.12, 0.62) * smooth(P[:, 2], 30, 50) * smooth(P[:, 0], 6, 28))[:, None])                 # in the notch over his left temple no sun gets in: without this, skin glares through the gap (all along the front it drew a straight line)
         img = k.image(col)

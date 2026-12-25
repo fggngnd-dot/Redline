@@ -131,6 +131,7 @@ struct StreetPerson {
     int look = 0; // index into pedLooks()
     std::string pack;
     bool female = false, older = false;
+    char style = 'c'; // how they dress, for who lives and works where (Population.h LookStyle): c casual, o office, s sporty
 };
 const std::vector<StreetPerson>& streetPeople();
 bool isStreetPack(const std::string& name);

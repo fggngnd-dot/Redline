@@ -412,6 +412,8 @@ const std::vector<PedLook>& pedLooks()
             l.look.pack = s.pack;
             l.look.female = s.female;
             l.look.groom = true;
+            l.look.wearsJacket = s.style == 'o'; // (nothing here is drawn: lookStyle() reads it)
+            l.look.shorts = s.style == 's';
         }
         return out;
     }();

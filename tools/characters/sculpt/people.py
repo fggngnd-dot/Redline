@@ -15,6 +15,16 @@ def smooth(v, a, b):
     return t * t * (3 - 2 * t)
 
 
+def evened(V, SV, SF, reach=34):
+    """The edges of the cloth SV, SF (neck, hem, cuffs) drawn to a clean curve, and the garment made from it taken along, fading out over reach mm."""
+    from scipy.spatial import cKDTree
+    e = np.sort(np.vstack([SF[:, [0, 1]], SF[:, [1, 2]], SF[:, [2, 0]]]), 1); u, n = np.unique(e, axis=0, return_counts=True); u = u[n == 1]; rim = np.unique(u); at = np.full(len(SV), -1); at[rim] = np.arange(len(rim)); a, b = at[u].T; m = len(rim); P = SV[rim].astype(float); was = P.copy()
+    deg = np.maximum(np.bincount(a, minlength=m) + np.bincount(b, minlength=m), 1)[:, None]
+    for _ in range(120):
+        for f in (0.60, -0.606): S = np.zeros_like(P); np.add.at(S, a, P[b]); np.add.at(S, b, P[a]); P = P + f * (S / deg - P)
+    d, i = cKDTree(was).query(V, k=6); w = 1 / (d + 1.0) ** 2; w /= w.sum(1, keepdims=True); t = np.clip(1 - d[:, 0] / reach, 0, 1); return V + ((P - was)[i] * w[..., None]).sum(1) * (t * t * (3 - 2 * t))[:, None]
+
+
 # ---- faces ------------------------------------------------------------------------
 # What each slider does at +1: soft pushes (centre, reach, move), mm, both sides alike. -1 does the opposite.
 FACE = dict(
@@ -24,8 +34,8 @@ FACE = dict(
     nose_up=[((0, -33, 111), (9, 8, 10), (0, 1.9, 0.5))],
     bridge=[((0, -7, 100), (9, 15, 16), (0, 0, 2.4))],                         # height of the bridge
     bridge_wide=[((7, -9, 95), (6, 15, 10), (1.5, 0, 0.3))],
-    lip_up=[((0, -58.5, 99), (20, 5.5, 14), (0, 1.5, 1.7))],
-    lip_low=[((0, -72, 97), (19, 6, 14), (0, -1.6, 2.0))],
+    lip_up=[((0, -58.5, 99), (20, 5.5, 14), (0, 1.5, 0.5)), ((0, -60.5, 99), (20, 8, 14), (0, 0, 1.2))],
+    lip_low=[((0, -72, 97), (19, 6, 14), (0, -1.6, 0.8)), ((0, -70.5, 97), (19, 8, 14), (0, 0, 1.2))],
     mouth_wide=[((22, -65.5, 86), (13, 13, 18), (2.4, 0, -0.5))],
     corners=[((25, -65.5, 84), (9, 9, 15), (0, 1.3, 0))],
     jaw_wide=[((50, -64, 20), (24, 32, 42), (4.0, 0, 0)), ((34, -88, 52), (22, 22, 30), (2.0, 0, 0))],
@@ -46,6 +56,8 @@ FACE = dict(
     philtrum=[((0, -64, 94), (30, 18, 26), (0, -2.0, 0))],
     mouth_low=[((0, -65, 92), (32, 17, 26), (0, -2.4, 0))],
     muzzle=[((0, -62, 94), (28, 22, 24), (0, 0, 2.8))],
+    mouth_back=[((0, -61, 94), (30, 14, 30), (0, 0, -2.4)), ((21, -62, 87), (12, 12, 20), (-0.6, 0, -2.1))],                                  # both lips and the line between them, set back and wrapped round the teeth
+    mouth_back_low=[((0, -73.5, 95), (22, 6.5, 16), (0, 0, -2.4))],                                                                            # the lower one a little more
     ears_out=[((80, 0, -14), (13, 36, 26), (3.6, 0, 0))],
     ears_big=[((79, 26, -14), (13, 18, 24), (0.6, 3.2, 0)), ((79, -24, -14), (12, 14, 20), (0, -3.0, 0))],
     # what weight and years do
@@ -56,17 +68,19 @@ FACE = dict(
     bags=[((29, -14.5, 89), (11, 4.5, 10), (0, -0.5, 1.2))],
 )
 EYE = np.array([31.7, 0.0, 76.0])
-BOLD, SOFT = 1.45, ("corners", "cheek_bone", "fat", "jowl", "sag", "lean", "bags", "nose_out", "nose_long", "ears_out")      # bones differ more than the first drafts did, or half the street looks related; what vvslov calls heavy stays mild
+BOLD, SOFT = 1.45, ("corners", "cheek_bone", "fat", "jowl", "sag", "lean", "bags", "nose_out", "nose_long", "ears_out", "mouth_back", "mouth_back_low")      # bones differ more than the first drafts did, or half the street looks related; what vvslov calls heavy stays mild
 
 
-def pushes(V, spec):
+def pushes(V, spec, seam=None):
     """The face's sliders, all laid on the unbent sculpt at once."""
-    out = V.copy()
+    out = V.copy(); shut = 1 - np.exp(-((V[:, 1] - np.interp(np.abs(V[:, 0]), *seam)) / 3.2) ** 2) if seam is not None else 1.0      # fuller lips grow away from the line where they meet: it stays shut
     for name, much in spec.items():
         much = much * (1.0 if name in SOFT else BOLD)
         for at, reach, move in FACE.get(name, ()):
             for s in ((1,) if at[0] == 0 else (1, -1)):
-                q = (V - np.array(at, float) * [s, 1, 1]) / reach; out += np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1] * much)
+                q = (V - np.array(at, float) * [s, 1, 1]) / reach; by = np.exp(-(q * q).sum(1))[:, None] * (np.array(move, float) * [s, 1, 1] * much)
+                if reach[1] < 6.5 and -76 < at[1] < -56: by[:, 1] *= shut
+                out += by
     return out
 
 
@@ -81,6 +95,9 @@ def eyes(V, spec, ball=False):
             hold = (1 - smooth(r, 14.5, 21)) * smooth(d[:, 2], 0, 5); el = np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2])); mid = np.radians(-4.0)
             by = (el - mid) * (0.20 * wide) * hold * np.exp(-((np.degrees(el) - np.degrees(mid)) / 32) ** 2); h = np.hypot(d[:, 0], d[:, 2]); e2 = el + by; R = np.hypot(h, d[:, 1]); k = np.cos(e2) * R / np.maximum(h, 1e-6)
             out += np.column_stack([d[:, 0] * (k - 1), np.sin(e2) * R - d[:, 1], d[:, 2] * (k - 1)])
+        if not ball:                                                           # a lid slid over the clear dome of the eye rides over it, or the dome cuts through in scallops
+            q = out - EYE * [s, 1, 1]; rr = np.linalg.norm(q, axis=1); off = np.arccos(np.clip(q[:, 2] / np.maximum(rr, 1e-6), -1, 1)); need = 12.05 + 0.95 * np.clip(1 - (off / 0.543) ** 2, 0, 1) + 0.45
+            out += q * (np.where((rr > 10.5) & (rr < need) & (off < 1.1), need / np.maximum(rr, 1e-6), 1.0) - 1)[:, None]
         if fold and not ball:                                                  # the upper lid's fold hangs lower and fuller, as in many East Asian eyes: no deep crease, and the inner corner covered
             for at, reach, move in (((30, 9.5, 89), (18, 4.5, 9), (0, -0.7, 2.0)), ((34, 15, 88), (18, 6, 12), (0, 0, 1.6)), ((17, 0.5, 88), (4.5, 6, 7), (1.0, -0.4, 0.9))):
                 q = (V - np.array(at) * [s, 1, 1]) / reach; out += fold * np.exp(-(q * q).sum(1))[:, None] * (np.array(move) * [s, 1, 1])
@@ -221,6 +238,7 @@ def street(name, base, look, age, height, kg, depth, warm, hair, wear, beard=Non
     for k, v in LOOKS[look].items(): f[k] = f.get(k, 0) + v
     old = np.clip((age - 38) / 34, 0, 1); lean = (kg / height ** 2 - (21.5 if woman else 24.0)) / 9.0                        # weight for their height: - thin, + heavy
     for k, v in dict(corners=1.3 if woman else 0.7, jaw_wide=-0.4 if woman else 0.0, fat=np.clip(lean, 0, 1.1), lean=np.clip(-lean * 1.3, 0, 0.7), jowl=0.7 * old, sag=0.5 * old, bags=0.55 * old, ears_big=0.4 * old).items(): f[k] = f.get(k, 0) + float(v)
+    f["eyes_open"] -= 0.55 * old; f["corners"] += (0.5 if woman else 0.2) * old                                               # lids come down with the years; the mouth stays kind
     for k, v in (face or {}).items(): f[k] = f.get(k, 0) + v
     b = dict(fat=float(np.clip(lean * 0.95, -0.4, 1.0)), belly=float(np.clip(lean * 0.6 + 0.2 * old, 0, 0.8)), shoulders=0.0 if woman else float(rng.uniform(-0.1, 0.4)), hips=float(rng.uniform(-0.3, 0.5)) if woman else 0.0, bust=float(rng.uniform(-0.4, 0.4) + 0.4 * max(lean, 0)) if woman else 0.0); b.update(body)
     light = hair.get("grey", 0) > 0.3; short = hair["style"] in ("crop", "coils") and hair.get("length", 9) < 10; own = ("rosa" if light else "imani" if hair["style"] in ("curls", "locs", "coils") else "wen") if woman else ("otis" if light else "dale" if hair.get("recede", 0) > 0.3 else "marcus")
@@ -233,7 +251,7 @@ def top(kind, colour, legs="jeans", tint=(1, 1, 1), **more): return dict(top=[(k
 
 
 INK, NAVY, STONE, CREAM, OLIVE, WINE, SKY, MOSS, RUST, WHITE, CHAR, KHAKI, PLUM, TEAL, SAND, ROSE = (0.020, 0.020, 0.023), (0.022, 0.034, 0.080), (0.30, 0.29, 0.27), (0.66, 0.60, 0.48), (0.090, 0.095, 0.045), (0.170, 0.020, 0.030), (0.30, 0.43, 0.58), (0.07, 0.13, 0.07), (0.33, 0.10, 0.040), (0.74, 0.73, 0.70), (0.075, 0.078, 0.085), (0.30, 0.225, 0.130), (0.13, 0.045, 0.11), (0.03, 0.16, 0.17), (0.45, 0.35, 0.22), (0.56, 0.25, 0.26)
-FAIR, CHESTNUT, GINGER, GREYS = (0.30, 0.195, 0.095), (0.075, 0.040, 0.024), (0.18, 0.075, 0.032), 0.75
+FAIR, CHESTNUT, GINGER, GREYS = (0.250, 0.195, 0.130), (0.075, 0.040, 0.024), (0.18, 0.075, 0.032), 0.75
 FADED, BLACKJ, PALE = (1.35, 1.35, 1.30), (0.16, 0.16, 0.18), (1.8, 1.75, 1.65)
 layers = lambda under, over, legs="jeans", tint=(1, 1, 1): dict(top=[("crew", under), ("cardigan", over)], legs=(legs, tint))      # noqa: E731
 long_ = lambda c, drop=-150, wave=1.0, **k: dict(style="long", drop=drop, wave=wave, colour=c, **k)                                  # noqa: E731
@@ -250,7 +268,7 @@ for n_, *row in (
     ("viktor", "teo", "european", 36, 1.83, 84, .20, .3, crop_(CHESTNUT, 8), top("shirt", CHAR, "jeans", BLACKJ), STUB(CHESTNUT)),
     ("amara", "mara", "african", 24, 1.70, 60, .80, .2, dict(style="locs", locs=1, length=170, colour=BLACK), top("crew", RUST)),
     ("walter", "teo", "african", 71, 1.76, 80, .78, .3, coil(4, recede=1.0, grey=.9), top("polo", CREAM, "chinos", CHAR), STUB(DARK, .8)),
-    ("irene", "mara", "european", 68, 1.60, 63, .22, .2, long_(BROWN, -70, .3, tuck=.8, grey=.8), layers(SKY, STONE, "chinos", NAVY)),
+    ("irene", "mara", "european", 68, 1.60, 63, .22, .2, long_(BROWN, -70, .3, tuck=.8, grey=.8), layers(SKY, STONE, "chinos", NAVY), None, dict(corners=1.8, philtrum=-0.3)),
     ("diego", "teo", "latin", 26, 1.74, 76, .38, .5, sweep(BLACK), top("crew", WINE), STUB(BLACK)),
     ("carmen", "mara", "latin", 62, 1.57, 72, .42, .5, tied(DARK, grey=.45), top("blouse", ROSE, "chinos", INK)),
     ("earl", "teo", "african", 66, 1.79, 90, .92, .2, coil(3, bald=.9, recede=.9, grey=.85), top("shirt", SAND, "chinos", OLIVE), FULL(DARK, 4, .8)),
@@ -267,16 +285,16 @@ for n_, *row in (
     ("denise", "mara", "mixed", 57, 1.63, 74, .60, .4, coil(12, grey=.45), top("sweater", WINE, "chinos", INK)),
     ("andre", "teo", "mixed", 35, 1.88, 93, .62, .4, coil(2.5), top("crew", CHAR), FULL(BLACK, 6)),
     ("aaliyah", "mara", "mixed", 22, 1.65, 70, .63, .4, dict(style="curls", length=120, colour=CHESTNUT), top("crew", WHITE, "jeans", FADED)),
-    ("hector", "teo", "latin", 48, 1.72, 85, .55, .5, crop_(BLACK, 7, grey=.2), top("flannel", WHITE), dict(kind="stubble", colour=BLACK, grey=.3)),
+    ("hector", "teo", "latin", 48, 1.72, 85, .55, .5, crop_(BLACK, 7, grey=.2), top("plaidb", WHITE), dict(kind="stubble", colour=BLACK, grey=.3)),
     ("sofia", "mara", "european", 26, 1.68, 58, .28, .4, long_(CHESTNUT, -165, 1.2), top("sweater", ROSE), None, None, "hazel"),
     ("kenji", "teo", "eastern", 30, 1.74, 70, .24, .6, sweep(BLACK), top("crew", INK, "chinos", STONE)),
     ("ruth", "mara", "european", 70, 1.62, 82, .24, .2, tied(BROWN, grey=.9), layers(WHITE, PLUM, "chinos", CHAR)),
     ("terrell", "teo", "african", 32, 1.82, 88, .80, .3, coil(6, fade=.8), top("hoodie", STONE), FULL(BLACK, 3)),
     ("zoe", "mara", "african", 25, 1.67, 72, .78, .3, dict(style="curls", length=70, colour=BLACK), top("blouse", RUST)),
-    ("frank", "teo", "european", 64, 1.78, 91, .26, .3, crop_(BROWN, 6, recede=.8, grey=.8), top("flannel", WHITE, "chinos", OLIVE), FULL(BROWN, 9, .8)),
+    ("frank", "teo", "european", 64, 1.78, 91, .26, .3, crop_(BROWN, 6, recede=.8, grey=.8), top("plaidg", WHITE, "chinos", OLIVE), FULL(BROWN, 9, .8)),
     ("lorraine", "mara", "african", 61, 1.64, 73, .93, .1, coil(8, grey=.6), top("blouse", PLUM, "chinos", NAVY)),
     ("samuel", "teo", "african", 65, 1.80, 84, .82, .3, crop_(BLACK, 3, bald=1.0, recede=1.0, grey=.7), top("polo", WINE, "chinos", INK), dict(kind="full", length=5, colour=DARK, grey=.85)),
-    ("emily", "mara", "european", 29, 1.66, 77, .20, .1, long_(FAIR, -130, .9), top("crew", MOSS, "jeans", FADED), None, None, "green"),
+    ("emily", "mara", "european", 29, 1.66, 77, .20, .1, long_((0.215, 0.180, 0.138), -130, .9), top("crew", MOSS, "jeans", FADED), None, None, "green"),
     ("ravi", "teo", "southern", 45, 1.86, 101, .40, .5, crop_(BLACK, 9, grey=.15), top("shirt", ROSE, "chinos", CHAR), FULL(BLACK, 5, .15)),
     ("keisha", "mara", "african", 36, 1.60, 61, .80, .3, dict(style="locs", locs=1, length=110, colour=CHESTNUT), top("sweater", SAND, "jeans", BLACKJ)),
 ): PEOPLE[n_] = street(n_, *row)
@@ -286,3 +304,5 @@ for who_ in PEOPLE.values():                                                   #
     if who_["base"] == "mara":                                                 # Mara is an athlete: most women's shoulders and upper arms are narrower than hers
         b_ = who_["body"]; b_["shoulders"] = b_.get("shoulders", 0.0) - 0.75; b_["arms"] = b_.get("arms", 0.0) - 0.8
     else: who_["body"]["shoulders"] = who_["body"].get("shoulders", 0.0) - 0.35
+MOUTH = dict(otis=(0.63, 1.6), wen=(1.34, 0.64), marcus=(1.76, 1.68), rosa=(1.11, 1.55), dale=(0, 0), imani=(1.74, 2.02), jamal=(0.24, 1.79), lucia=(1.75, 2.2), viktor=(0.37, 0.93), amara=(2.6, 2.18), walter=(1.6, 2.2), irene=(2.39, 0.82), diego=(0.04, 1.24), carmen=(1.46, 1.91), earl=(0.58, 1.29), nadia=(1.12, 1.61), kofi=(1.33, 2.2), joan=(0.12, 1.14), mike=(0.21, 0.12), tasha=(1.22, 2.2), isaiah=(1.39, 1.11), mei=(1.53, 1.28), omar=(0.39, 0.88), grace=(2.48, 1.63), harold=(0, 0), denise=(1.13, 0.38), andre=(1.02, 1.72), aaliyah=(0.78, 1.02), hector=(0.1, 0.42), sofia=(2.34, 1.46), kenji=(0, 0.59), ruth=(1.05, 2.2), terrell=(1.56, 1.12), zoe=(2.53, 2.2), frank=(0, 0.38), lorraine=(2.01, 2.16), samuel=(1.38, 2.2), emily=(1.58, 0.33), ravi=(0.09, 1.47), keisha=(2.51, 2.2))      # how far each upper and lower lip sits back, from measured profiles: lips just in front of the line from nose to chin
+for n_, k_ in MOUTH.items(): PEOPLE[n_]["face"].update(mouth_back=k_[0], mouth_back_low=k_[1])

@@ -235,8 +235,13 @@ HER_G = [  # MARA_FACE=G: the lips of A again, on the mouth of F (as far back, a
 
 
 def another(V, ball=False):
-    if WHO: return people.eyes(people.pushes(settled(V), WHO["face"]), WHO["face"], ball)      # one of the street's people: their own face over his or hers
+    if WHO: return people.eyes(people.pushes(settled(V), WHO["face"], seam()), WHO["face"], ball)      # one of the street's people: their own face over his or hers
     return settled(V)
+
+
+def seam():
+    """Where the base's lips meet: x, height."""
+    x = np.linspace(0, 27, 28); S = settled(np.column_stack([x, np.interp(x, LIP_X, LIP_Y), 97 - 0.02 * x * x])); return S[:, 0], S[:, 1]
 
 
 def settled(V):

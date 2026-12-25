@@ -210,7 +210,7 @@ def thinner(V, N, uv, W, T, col, loose, share, cloth=False):
     return P, n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9), q, mean(W), t, mean(np.broadcast_to(np.asarray(col, float), (len(V), 3))), mean(np.broadcast_to(np.asarray(loose, float), len(V))[:, None])[:, 0]
 
 
-GARMENTS = ("hoodie", "shirt", "flannel", "polo", "crew", "sweater", "blouse", "cardigan")
+GARMENTS = ("hoodie", "shirt", "flannel", "plaidb", "plaidg", "polo", "crew", "sweater", "blouse", "cardigan")
 THIN = {"skin:scalp": 0.55, "skin:body": 0.35, "skin:limbs": 0.40, "skin:hands": 0.55, "mouth": 0.5, "laces": 0.25, "shoes": 0.33, "jeans": 0.36, "collar": 1.0, "hood": 0.6, "string": 1.0, "button": 1.0}      # what each of a street person's pieces keeps
 
 
@@ -246,12 +246,12 @@ def dressed(cl, V, T, folder):
     over = [np.load(os.path.join(folder, g + ".npz"), allow_pickle=True) for g, _ in wear["top"] if g == "cardigan"]; over = (over[0]["shell_v"], over[0]["shell_f"]) if over else None
     if over is not None: J["t"] = J["t"][~covered(J["v"], *over)[J["t"]].all(1)]
     for g, col in wear["top"]:
-        k = np.load(os.path.join(folder, g.replace("flannel", "shirt") + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + 58) & (g != "cardigan")
+        k = np.load(os.path.join(folder, ("shirt" if g in ("flannel", "plaidb", "plaidg") else g) + ".npz"), allow_pickle=True); hid |= k["hidden_v"][T].all(1); y = k["shell_v"][:, 1]; up |= (J["v"][:, 1] > np.percentile(y[y < y.min() + 60], 5) + 58) & (g != "cardigan")
         for n in k["names"]:
             q = dict(k[str(n)].item()); q["layer"] = g if q["layer"] else ""
             if n[:6] == "button": q["col"] = q["col"] * np.array(wear.get("buttons", (0.80, 0.78, 0.74)))
             elif n[:6] == "string": q["col"] = q["col"] * dye(wear.get("strings", (0.55, 0.54, 0.51)), 1.0)
-            elif g != "flannel": q["col"] = q["col"] * dye(col, 0.56)
+            elif g not in ("flannel", "plaidb", "plaidg"): q["col"] = q["col"] * dye(col, 0.56)
             q["v"] = eased(q["v"], q["t"]) if q["layer"] else q["v"]; q["loose"] = np.asarray(q["loose"]) * 0.0      # close-fitting: the hem goes with the hips
             if g == "crew" and over is not None: q["t"] = q["t"][~covered(q["v"], *over)[q["t"]].all(1)]          # under a cardigan only what shows is kept, so nothing can come through it
             out[g + "." + str(n)] = q; out["names"].append(g + "." + str(n))
@@ -274,7 +274,7 @@ def main():
     V = neck(V); N = own if WOMAN else normals(V, T)
     parts, vs, ts = [], [], []; nv = 0
     if WHO:
-        h = WHO["hair"]["colour"]; b = {**WHO["hair"], **WHO.get("beard", {})}["colour"]; bw = np.array(h) * (0.55 if sum(h) < 0.15 else 0.95) + [0.006, 0.004, 0.003]
+        h = WHO["hair"]["colour"]; b = {**WHO["hair"], **WHO.get("beard", {})}["colour"]; bw = np.array(h) * (0.55 if sum(h) < 0.15 else 0.95 if sum(h) < 0.4 else 0.45) + [0.006, 0.004, 0.003]
         WHO_HAIR = (("scalp", h, 0.16), ("brow", tuple(bw), 0.15), ("lash", (0.012, 0.009, 0.008) if sum(h) < 0.35 else (0.05, 0.03, 0.022), 0.05)) + (() if WOMAN or WHO.get("beard", {}).get("kind") == "none" else (("stubble", b, 0.2),))
     head = np.zeros(len(BONES)); head[BONES.index("Head")] = 1
 
@@ -331,17 +331,32 @@ def main():
         near = cKDTree(H["head_v"]); loose = H["rest"] - H["head_v"]; flat = lambda P: P + loose[near.query(P)[1]]               # noqa: E731
         spots = [(n, v0, vs["p"][v0:v0 + nn].astype(float) - [0, EYES, 0]) for n, v0, nn, _, _ in parts if n in ("skin:face", "skin:scalp", "skin:body", "mouth")]
         spots = [(n, v0, P if n != "mouth" else tv, (P[:, 1] > -190) & (np.abs(P[:, 0]) < 110)) for n, v0, P in spots]; spots = [(n, v0, P if n == "mouth" else flat(P), k) for n, v0, P, k in spots]
+        if WHO:                                                                               # their head was resized and their teeth thinned since: find where each point was on the base's own face, to a hundredth of a millimetre
+            def bare(Q, k):
+                Q = Q[k]; P = Q.copy()
+                for _ in range(12): P -= 0.8 * (SHAPE.move(neck(warp(P) + [0, EYES, 0])) - [0, EYES, 0] - Q)
+                return P
+            spots = []
+            for n, v0, nn, _, _ in parts:
+                if n in ("skin:face", "skin:scalp", "skin:body", "mouth"): Q = vs["p"][v0:v0 + nn].astype(float) - [0, EYES, 0]; k = (Q[:, 1] > -190) & (np.abs(Q[:, 0]) < 110); P = Q.copy(); P[k] = bare(Q, k); spots.append((n, v0, P, k))
+            tj = np.concatenate([np.asarray(tj)[cKDTree(tv).query(P)[1]] for n, _, P, _ in spots if n == "mouth"]); rooted = {q: bare((s_[1] - [0, EYES, 0]).reshape(-1, 3), slice(None)) for q, s_ in enumerate(sets) if s_[0] != "scalp"}
         f.write(struct.pack("<I", len(face.NAMES))); moved = 0
+
+        final = lambda P: SHAPE.move(neck(warp(P) + [0, EYES, 0])) - [0, EYES, 0]                                      # noqa: E731
+
+        def worn(P, D):
+            """An expression on somebody else's face: made on the base's, carried through what makes this face theirs, so their lips meet and their lids close over their own eyes."""
+            i = np.where(np.abs(D).max(1) > 1e-4)[0]; out = np.zeros_like(D); out[i] = final(P[i] + D[i]) - final(P[i]); return out
         for u in face.NAMES:
             f.write(u.encode().ljust(32, b"\0")); rec = []
             for n, v0, P, k in spots:
-                D_ = face.inner(u, P, tj) if n == "mouth" else face.move(u, P) * k[:, None] * (1 + eye_room(P, 1) + eye_room(P, -1))[:, None]      # bigger lids travel further
+                D_ = worn(P, face.inner(u, P, tj) if n == "mouth" else face.move(u, P) * k[:, None]) if WHO else face.inner(u, P, tj) if n == "mouth" else face.move(u, P) * k[:, None] * (1 + eye_room(P, 1) + eye_room(P, -1))[:, None]      # bigger lids travel further
                 i = np.where(np.linalg.norm(D_, axis=1) > (0.12 if WHO else 0.03))[0]; rec.append((i + v0, D_[i]))
             i, d = np.concatenate([r[0] for r in rec]), np.concatenate([r[1] for r in rec]); moved += len(i)
             f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + d.astype("<f4").tobytes())
             for q, (nm, P, *_r) in enumerate(sets):
                 if nm == "scalp": continue
-                h = flat((P - [0, EYES, 0]).reshape(-1, 3)); D_ = face.move_hair(u, nm, h.reshape(P.shape)).reshape(-1, 3) * (1 + eye_room(h, 1) + eye_room(h, -1))[:, None]; i = np.where(np.linalg.norm(D_, axis=1) > (0.12 if WHO else 0.03))[0]
+                h = rooted[q] if WHO else flat((P - [0, EYES, 0]).reshape(-1, 3)); D_ = face.move_hair(u, nm, h.reshape(P.shape)).reshape(-1, 3); D_ = worn(h, D_) if WHO else D_ * (1 + eye_room(h, 1) + eye_room(h, -1))[:, None]; i = np.where(np.linalg.norm(D_, axis=1) > (0.12 if WHO else 0.03))[0]
                 f.write(struct.pack("<I", len(i)) + i.astype("<u4").tobytes() + D_[i].astype("<f4").tobytes())
         print("%d expression units, %d vertex offsets" % (len(face.NAMES), moved))
     HC = [round(float(q), 3) for q in (1.055 * np.array(WHO["hair"]["colour"]) ** (1 / 2.4) - 0.055)] if WHO else 0

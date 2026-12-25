@@ -1042,6 +1042,8 @@ const std::vector<StreetPerson>& streetPeople()
                 continue;
             p.female = female != 0;
             p.older = older != 0;
+            if (!(ls >> p.style))
+                p.style = 'c';
             out.push_back(p);
         }
         return out;
