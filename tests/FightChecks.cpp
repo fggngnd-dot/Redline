@@ -1307,8 +1307,27 @@ int main()
         // From head height onto the open pavement Teo's standing on (3 m off to one side could be a
         // kerb, a car roof or a wall, depending on where the scenes before left him).
         onTheStreet(sim);
+        // Teo back on his feet first (on the runner the trained fighter above had just knocked him down).
+        for (int s = 0; s < 600 && sim.player().state() != Player::State::OnFoot; ++s)
+            sim.update(idle, Simulation::kStep);
+        // A spot beside him with a clear fall of head height onto something level: the guns must land
+        // hard (a misfire needs over 2 m/s), not on a car's bonnet, a bench or Teo's own shoulder.
         const float yaw = sim.player().yaw();
-        const glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw) * 0.8f, 1.6f, std::cos(yaw) * 0.8f);
+        glm::vec3 at = sim.player().feet() + glm::vec3(std::sin(yaw) * 0.8f, 1.6f, std::cos(yaw) * 0.8f);
+        float fall = 0.0f;
+        for (int k = 0; k < 16; ++k) {
+            const float a = yaw + float(k) * 0.785f, r = k < 8 ? 0.8f : 1.4f;
+            const glm::vec3 p = sim.player().feet() + glm::vec3(std::sin(a) * r, 1.6f, std::cos(a) * r);
+            const redline::physics::RayHit h = sim.physics().castRay(p, p - glm::vec3(0.0f, 3.0f, 0.0f), true);
+            const float drop = h.hit ? p.y - h.point.y : 0.0f;
+            if (h.hit && h.normal.y > 0.9f && drop > fall) {
+                fall = drop;
+                at = p;
+                if (drop > 1.4f)
+                    break;
+            }
+        }
+        std::printf("    (dropped from %.2f m)\n", double(fall));
         auto dropMany = [&](int safe) {
             int n = 0;
             for (int i = 0; i < 40; ++i) {
