@@ -5508,6 +5508,14 @@ CarModelData buildCarModel(const CarDesign& d, bool lazyPacks)
         // The supercars and heavy trucks (rare, or only where they work) read their light copy only when one is
         // about to appear (CarPacks.h).
         loadPiecePackModel(d, out, (d.exotic || d.heavyPack || d.lazyLight) && lazyPacks);
+        if (out.lazyPack)
+            // (Its light copy comes in with the first one about to appear: until then nothing of it is drawn, so
+            // the everyday body built above for its frame goes, as CarPacks lets a resident one go. Kept, the 64
+            // lazy models' stand-in bodies took about 0.7 GB of memory and as much on the software renderer.)
+            for (redline::MeshData* m : {&out.body, &out.glass, &out.bodyMid, &out.bodyFar, &out.wheel, &out.wheelFar, &out.wheelRear,
+                                         &out.wheelRearFar, &out.wheelRim, &out.wheelRimFar, &out.tyreFlat, &out.tyreFlatFar,
+                                         &out.caliper, &out.caliperRear})
+                *m = redline::MeshData{};
     } else if (d.livery == Livery::None) {
         loadCarPack(carSlug(d), out);
     }

@@ -718,6 +718,8 @@ void addCityCars(std::vector<CarDesign>& list)
         d.vehicleClass = e.police ? VehicleClass::Emergency : d.slug == "regent-laureate" ? VehicleClass::Luxury : VehicleClass::Transit;
         if (e.police)
             d.duty = Livery::Police;
+        // Read when one is about to appear (CarDesign::lazyLight), except the patrol SUV, which turns up any time.
+        d.lazyLight = !e.police;
         if (d.slug == "regent-laureate") { // a V12 (no V12 sound yet: the V8's, with its own cylinder count)
             d.sound = EngineSound::V8;
             d.cylinders = 12;
@@ -808,6 +810,7 @@ void addRealisticCars(std::vector<CarDesign>& list)
             d.crumple = 0.8f;
         else if (d.slug == "redfield-coyle-32")
             d.crumple = 0.65f;
+        d.lazyLight = true; // (read when one is about to appear: CarDesign::lazyLight)
         if (!applyNewSetCar(d))
             d.hidden = true; // (stays in the list, so every number after it holds)
         list.push_back(d);

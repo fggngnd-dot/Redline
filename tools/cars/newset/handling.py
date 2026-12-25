@@ -304,7 +304,7 @@ CARS = {
     "Kazehara Kensei": ("1995 turbo coupe (follows the A80 Supra Turbo): 3.0 twin-turbo straight six, six-speed manual", 0.05, 31, R(
         "performance", "rear", 1570, 0.47, 0.08, 1.7, 1.9, 0.42, 26000, 0.55, 1.03, 1.05, 3400, 431, 750, 6800, -3.8, 3.27, 6500, 3000, 0.28,
         0.32, 1.95, "3.83 2.36 1.69 1.31 1.0 0.79", extra_droop=-0.04)),
-    "Redfield Mustero 68": ("1968 fastback (follows the '68 Mustang GT 390): 6.4 V8, four-speed manual, live rear axle, leaf springs, drum rear brakes", 0.04, 31, R(
+    "Redfield Mustero 68": ("1968 fastback (follows the '68 Mustang GT 390): 6.4 V8, four-speed manual, live rear axle, leaf springs, drum rear brakes", 0.05, 31, R(
         "street", "rear", 1480, 0.52, 0.1, 1.2, 1.3, 0.5, 14000, 0.4, 0.9, 0.9, 2400, 576, 650, 5200, -2.8, 3.25, 4900, 2000, 0.4,
         0.45, 1.95, "2.78 1.93 1.36 1.0", extra_droop=-0.09)),
     "Harlan Hexen WB": ("2016 widebody muscle coupe (follows the Challenger Hellcat Widebody): 6.2 supercharged V8, eight-speed", 0.05, 31, R(
@@ -332,8 +332,8 @@ CARS = {
         "performance", "all", 2200, 0.6, 0.18, 1.6, 1.75, 0.46, 34000, 0.55, 1.06, 1.08, 4600, 850, 700, 6800, -3.3, 3.2, 6500, 2800, 0.15,
         0.34, 2.8, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", launch_rpm=3000, extra_droop=0.03)),
     "Corliss La Reina 64": ("1964 full-size hardtop on hydraulics (follows the '64 Impala SS lowrider): 5.4 V8, two-speed automatic, coil-spring live axle", 0.05, 31, R(
-        "street", "rear", 1660, 0.53, 0.12, 1.05, 1.15, 0.26, 9000, 0.4, 0.86, 0.86, 2200, 488, 600, 4800, -1.82, 3.08, 4300, 1700, 0.45,
-        0.47, 2.25, "1.82 1.0", extra_droop=0.05)),
+        "street", "rear", 1660, 0.53, 0.12, 1.3, 1.4, 0.26, 12000, 0.4, 0.86, 0.86, 2200, 488, 600, 4800, -1.82, 3.08, 4300, 1700, 0.45,
+        0.47, 2.25, "1.82 1.0", extra_droop=-0.028)),
     "Redfield Coyle 32": ("1932 three-window hot rod (follows a '32 Ford with a small-block): 5.7 V8, three-speed manual, transverse-leaf axles, drum brakes", 0.05, 33, R(
         "street", "rear", 1050, 0.55, 0.15, 1.3, 1.4, 0.3, 6000, 0.4, 0.88, 0.9, 1700, 520, 700, 5800, -2.8, 3.55, 5400, 2200, 0.45,
         0.6, 1.7, "2.64 1.61 1.0", extra_droop=0.05, crumple_strength=0.65)),
@@ -353,8 +353,8 @@ CARS = {
         "performance", "all", 2075, 0.53, 0.14, 1.7, 1.9, 0.45, 30000, 0.55, 1.05, 1.06, 4400, 800, 650, 6800, -3.3, 3.08, 6500, 2700, 0.15,
         0.33, 2.4, "4.71 3.14 2.11 1.67 1.29 1.0 0.84 0.67", launch_rpm=3000, extra_droop=-0.04)),
     "Harlan Nomad Boogie": ("1976 custom short van (follows the B-series Tradesman): 5.9 V8, three-speed automatic, leaf-sprung live axle", 0.05, 31, R(
-        "street", "rear", 1900, 0.75, 0.2, 1.1, 1.25, 0.3, 9000, 0.35, 0.88, 0.88, 2400, 400, 600, 4400, -2.2, 3.55, 4000, 1600, 0.45,
-        0.5, 3.4, "2.45 1.45 1.0", extra_droop=0.05)),
+        "street", "rear", 1900, 0.75, 0.2, 1.35, 1.5, 0.3, 12000, 0.35, 0.88, 0.88, 2400, 400, 600, 4400, -2.2, 3.55, 4000, 1600, 0.45,
+        0.5, 3.4, "2.45 1.45 1.0", extra_droop=-0.019)),
     "Ashcombe Apex GT3-R": ("2016 GT3 race car, road-registered (follows the AMG GT3): 6.2 V8, six-speed sequential, big wing and splitter", 0.045, 29, R(
         "performance", "rear", 1300, 0.4, -0.04, 2.8, 3.0, 0.56, 50000, 0.58, 1.18, 1.22, 5000, 650, 1100, 7400, -2.9, 3.6, 7200, 4200, 0.06,
         0.4, 1.95, "2.85 2.05 1.6 1.32 1.13 0.98", downforce_area=0.8, downforce_front=0.42, diff_lock=1.25, extra_droop=-0.12)),
@@ -468,7 +468,7 @@ CARS = {
         "performance", "rear", 1250, 0.42, -0.15, 2.2, 2.4, 0.5, 34000, 0.58, 1.1, 1.14, 4200, 577, 900, 7750, -2.9, 2.73, 7500, 4000, 0.25, 0.34, 1.8, "2.73 1.93 1.43 1.11 0.88", diff_lock=1.1, extra_droop=-0.04)),
     "Valdoro Branchia": ("1984 mid-engine flat twelve (follows the Testarossa): 4.9 flat twelve, five-speed manual", 0.05, 30, R(
         "performance", "rear", 1550, 0.45, -0.12, 1.9, 2.1, 0.48, 30000, 0.55, 1.06, 1.1, 3600, 490, 850, 6800, -2.9, 3.21, 6500, 3500, 0.3, 0.36, 1.9, "3.14 2.08 1.54 1.17 0.88", extra_droop=-0.04)),
-    "Ashcombe Vesper Six": ("1961 grand tourer coupe (follows the E-Type 3.8 fixed head): 3.8 twin-cam straight six, triple carburettors, four-speed", 0.045, 30, R(
+    "Ashcombe Vesper Six": ("1961 grand tourer coupe (follows the E-Type 3.8 fixed head): 3.8 twin-cam straight six, triple carburettors, four-speed", 0.047, 30, R(
         "street", "rear", 1230, 0.48, 0.05, 1.35, 1.45, 0.4, 14000, 0.5, 0.95, 0.96, 2600, 353, 700, 5500, -3.37, 3.31, 5200, 2200, 0.4, 0.4, 1.6, "3.38 1.86 1.28 1.00", extra_droop=-0.04)),
 }
 

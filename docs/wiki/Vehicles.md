@@ -126,9 +126,11 @@ Every vehicle made for the game, with pictures and facts, is in the [[Vehicle Ca
   limousine to the 2025 Voltra Lumen, with the Corliss Grand Avenue stretch limousine, the Hartwin Salon executive
   van and big SUVs among them, all in the Luxury class. They sit beside the older Regent Sovereign (1954), the
   Regent Laureate and the Voltaic Lumen, which stay.
-- **Loading**: the true-to-life and luxury cars' light copies are read when one is about to appear, as the
-  supercars' are (`CarDesign::lazyLight`), and a catalogue number held for a later block (slug `reserved`)
-  carries no meshes, so 40 more cars add almost nothing to start-up memory.
+- **Loading**: the handed-over everyday cars' light copies (the realistic set, the city cars but the patrol
+  SUV, the true-to-life cars and the luxury pack) are read when one is about to appear, as the supercars' and
+  heavy trucks' are (`CarDesign::lazyLight`). Until then such a model carries no meshes at all, not even a
+  stand-in body, and neither does a catalogue number held for a later block (slug `reserved`). Code that needs
+  one's meshes now calls `carpacks::loadNow`.
 - **Supercars**: vvslov's 24, from the 1937 Sovrano Type A to the 2027 Voltra E-Two, including the period racers (Falke K12 and C86, Minato Hayate R4) made road-legal. They are rare: about 1 car in 40 in
   traffic and 1 in 150 parked, and only in the wealthy districts. Every one can be spawned from the dev
   menu (**~**, VEHICLES, Supercars).
