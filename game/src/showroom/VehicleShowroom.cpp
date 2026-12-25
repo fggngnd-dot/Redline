@@ -1,5 +1,6 @@
 #include "showroom/VehicleShowroom.h"
 
+#include "CarPacks.h"
 #include "Cars.h"
 #include "Island.h"
 #include "Simulation.h"
@@ -30,6 +31,7 @@ constexpr float kMargin = 16.0f;     // the lane all round, inside the walls
 constexpr float kFrontApron = 26.0f; // the open floor by the doors
 constexpr float kWall = 1.0f;        // wall and roof thickness
 constexpr float kLampStep = 14.0f;   // the ceiling lamps' grid
+constexpr int kMaxLamps = 40;        // spot lights from the nearest lamps
 // How high over the water the floor is: well above anything on the lake, well under the clouds.
 constexpr float kFloorAboveWater = 160.0f;
 
@@ -121,7 +123,9 @@ void letters(redline::MeshBuilder& mb, const std::string& text, float height, fl
             const glm::vec2 n(-d.y, d.x);
             auto at = [&](glm::vec2 p) { return base + right * p.x + up * p.y; };
             const glm::vec2 a0 = a - d * half, b0 = b + d * half; // ends pushed out, so strokes meet at corners
-            twoSided(mb, at(a0 - n * half), at(b0 - n * half), at(b0 + n * half), at(a0 + n * half), colour);
+            // Front only (wound counter-clockwise seen along -normal): from behind the plate hides them, so no
+            // mirror-writing shows through the back.
+            mb.quad(at(a0 - n * half), at(b0 - n * half), at(b0 + n * half), at(a0 + n * half), colour, redline::Material::Interior);
         }
 }
 
@@ -138,9 +142,16 @@ void addPlaque(redline::MeshBuilder& mb, const glm::vec3& foot, float width, con
     const glm::vec3 normal = glm::cross(right, up); // toward the reader in the aisle, and up
     const glm::vec3 mid = foot + glm::vec3(0.0f, 0.95f, 0.0f);
     const glm::vec3 lo = mid - up * (h * 0.5f), hi = mid + up * (h * 0.5f), hw = right * (width * 0.5f);
-    twoSided(mb, lo - hw, lo + hw, hi + hw, hi - hw, plate);
+    // The plate: a thin slab (front, back and edges), so it reads as a plaque from every side and nothing shows through.
+    const glm::vec3 back = -normal * 0.025f;
+    mb.quad(lo - hw, lo + hw, hi + hw, hi - hw, plate, redline::Material::Interior);                               // front
+    mb.quad(lo + hw + back, lo - hw + back, hi - hw + back, hi + hw + back, plate, redline::Material::Interior);   // back
+    mb.quad(hi - hw, hi + hw, hi + hw + back, hi - hw + back, plate, redline::Material::Interior);                 // top
+    mb.quad(lo + hw, lo - hw, lo - hw + back, lo + hw + back, plate, redline::Material::Interior);                 // bottom
+    mb.quad(lo + hw, lo + hw + back, hi + hw + back, hi + hw, plate, redline::Material::Interior);                 // ends
+    mb.quad(lo - hw + back, lo - hw, hi - hw, hi - hw + back, plate, redline::Material::Interior);
     const glm::vec3 lift = normal * 0.003f, s0 = lo + up * 0.015f + lift, s1 = lo + up * 0.04f + lift, sw = hw * 0.94f;
-    twoSided(mb, s0 - sw, s0 + sw, s1 + sw, s1 - sw, colour);
+    mb.quad(s0 - sw, s0 + sw, s1 + sw, s1 - sw, colour, redline::Material::Interior);
     const float inner = width - 0.12f;
     letters(mb, name, 0.11f, inner, lo + up * 0.19f, right, up, normal, glm::vec3(0.92f, 0.92f, 0.90f));
     letters(mb, detail, 0.07f, inner, lo + up * 0.07f, right, up, normal, glm::vec3(0.62f, 0.63f, 0.66f));
@@ -251,7 +262,7 @@ ShowroomLayout layoutShowroom()
                 s.name = it.name;
                 s.detail = it.detail;
                 s.plaqueX = x + it.width * 0.5f;
-                s.plaqueZ = row.z0 - 0.3f; // just in front of its nose, behind the row's stripe
+                s.plaqueZ = row.z0 - 1.0f; // a metre in front of its nose (any closer stood in some noses, 12-25)
                 s.plaqueColour = row.colour;
                 s.plaqueWidth = std::clamp(it.width + kSideGap - 0.5f, 0.9f, 1.5f);
                 out.slots.push_back(s);
@@ -288,7 +299,7 @@ VehicleShowroom::~VehicleShowroom() = default;
 int VehicleShowroom::open(Simulation& sim)
 {
     if (m_open)
-        return int(m_cars.size() + m_bikes.size()) + m_boats;
+        return int(m_layout.slots.size());
     m_layout = layoutShowroom();
     const glm::vec3 size = m_layout.size;
     // Where: the spot in Lake Kaskaw furthest from any shore, within 9 km of the middle of the map (far out
@@ -318,9 +329,10 @@ int VehicleShowroom::open(Simulation& sim)
     mb.texture = -1;
     for (const ShowroomRow& r : m_layout.rows) {
         // A painted stripe along the front of the row, and the row's pad a shade darker than the floor.
-        mb.quadXZ(o.x + r.x0 - 1.0f, o.z + r.z0 - 0.9f, o.x + r.x1 + 1.0f, o.z + r.z0 - 0.5f, o.y + 0.004f, r.colour,
+        // (a centimetre or two up, not a couple of millimetres: from across the hall they flickered with the floor)
+        mb.quadXZ(o.x + r.x0 - 1.0f, o.z + r.z0 - 1.8f, o.x + r.x1 + 1.0f, o.z + r.z0 - 1.4f, o.y + 0.02f, r.colour,
                   redline::Material::Interior);
-        mb.quadXZ(o.x + r.x0 - 1.0f, o.z + r.z0 - 0.5f, o.x + r.x1 + 1.0f, o.z + r.z1 + 0.6f, o.y + 0.002f,
+        mb.quadXZ(o.x + r.x0 - 1.0f, o.z + r.z0 - 1.4f, o.x + r.x1 + 1.0f, o.z + r.z1 + 0.6f, o.y + 0.01f,
                   glm::vec3(0.36f, 0.37f, 0.39f), redline::Material::Interior);
     }
     // Boat cradles: at two stations along each hull, a steel base across it, a timber keel block on that and a
@@ -373,7 +385,7 @@ int VehicleShowroom::open(Simulation& sim)
     const float ly = o.y + size.y - 0.08f;
     for (float x = kLampStep * 0.5f; x < size.x; x += kLampStep)
         for (float zz = kLampStep * 0.5f; zz < size.z; zz += kLampStep) {
-            mb.box({o.x + x - 2.4f, ly, o.z + zz - 0.35f}, {o.x + x + 2.4f, ly + 0.08f, o.z + zz + 0.35f}, glm::vec3(2.0f, 1.95f, 1.85f),
+            mb.box({o.x + x - 2.4f, ly, o.z + zz - 0.35f}, {o.x + x + 2.4f, ly + 0.08f, o.z + zz + 0.35f}, glm::vec3(1.4f, 1.37f, 1.3f),
                    redline::Material::Emissive, false);
             m_lamps.push_back({o.x + x, ly - 0.3f, o.z + zz});
         }
@@ -405,46 +417,123 @@ int VehicleShowroom::open(Simulation& sim)
     sim.physics().optimizeBroadPhase();
 
     m_open = true;
-    spawnAll(sim);
-    return int(m_cars.size() + m_bikes.size()) + m_boats;
+    m_ids.assign(m_layout.slots.size(), 0u);
+    return int(m_layout.slots.size());
 }
 
-void VehicleShowroom::spawnAll(Simulation& sim)
+float VehicleShowroom::slotDistance(size_t slot, const glm::vec3& focus) const
 {
-    for (size_t i = 0; i < m_layout.slots.size(); ++i) {
-        const ShowroomSlot& s = m_layout.slots[i];
-        const glm::vec3 at = m_origin + s.position + glm::vec3(0.0f, 0.05f, 0.0f);
-        if (s.boat)
-            continue; // on its cradle: drawn, not spawned
-        if (s.bike) {
-            if (bikes::Bike* b = sim.bikes().spawnParked(s.model, at, s.yaw))
-                m_bikes.push_back(b->id);
-        } else if (Car* c = sim.cars().spawn(s.model, uint32_t(i * 7 + 3), at, s.yaw)) {
-            c->keep = true; // never tidied away, however far the player drives
-            c->dirt = 0.0f;
-            c->age = 0; // as new
-            m_cars.push_back(c->id);
-        }
+    const glm::vec3 p = m_origin + m_layout.slots[slot].position;
+    return glm::length(glm::vec2(p.x - focus.x, p.z - focus.z));
+}
+
+bool VehicleShowroom::spawnSlot(Simulation& sim, size_t i)
+{
+    const ShowroomSlot& s = m_layout.slots[i];
+    const glm::vec3 at = m_origin + s.position + glm::vec3(0.0f, 0.05f, 0.0f);
+    if (s.bike) {
+        if (bikes::Bike* b = sim.bikes().spawnParked(s.model, at, s.yaw))
+            m_ids[i] = b->id;
+    } else if (Car* c = sim.cars().spawn(s.model, uint32_t(i * 7 + 3), at, s.yaw)) {
+        c->keep = true; // never tidied away by traffic, however far the player drives
+        c->dirt = 0.0f;
+        c->age = 0; // as new
+        m_ids[i] = c->id;
     }
+    return m_ids[i] != 0;
 }
 
-void VehicleShowroom::removeAll(Simulation& sim)
+void VehicleShowroom::removeSlot(Simulation& sim, size_t i)
 {
-    const Car* mine = sim.playerCar();
-    for (uint32_t id : m_cars)
-        if (Car* c = sim.cars().byId(id); c && c != mine && !(mine && c->hitch && sim.cars().coupledTo(*c) == mine))
-            sim.cars().remove(c);
-    m_cars.clear();
-    const bikes::Bike* myBike = sim.playerBike();
-    for (uint32_t id : m_bikes) {
+    const uint32_t id = m_ids[i];
+    if (!id)
+        return;
+    if (m_layout.slots[i].bike) {
         bikes::Bike* found = nullptr;
         for (const auto& b : sim.bikes().bikes())
             if (b->id == id)
                 found = b.get();
-        if (found && found != myBike)
+        if (found == sim.playerBike() && found)
+            return; // theirs now: it stays (and its place stays taken)
+        if (found)
             sim.bikes().remove(found);
+    } else {
+        const Car* mine = sim.playerCar();
+        Car* c = sim.cars().byId(id);
+        if (c && (c == mine || (mine && c->hitch && sim.cars().coupledTo(*c) == mine)))
+            return;
+        if (c)
+            sim.cars().remove(c);
     }
-    m_bikes.clear();
+    m_ids[i] = 0;
+}
+
+void VehicleShowroom::update(Simulation& sim, const glm::vec3& focus)
+{
+    if (!m_open)
+        return;
+    // Places whose vehicle has gone (wrecked and cleared away): free again.
+    for (size_t i = 0; i < m_ids.size(); ++i) {
+        if (!m_ids[i] || m_layout.slots[i].boat)
+            continue;
+        bool there = false;
+        if (m_layout.slots[i].bike) {
+            for (const auto& b : sim.bikes().bikes())
+                there = there || b->id == m_ids[i];
+        } else
+            there = sim.cars().byId(m_ids[i]) != nullptr;
+        if (!there)
+            m_ids[i] = 0;
+    }
+    // Far ones away; near ones in, nearest first, a few a frame, each once its pack is in memory.
+    std::vector<std::pair<float, size_t>> wanted;
+    for (size_t i = 0; i < m_layout.slots.size(); ++i) {
+        if (m_layout.slots[i].boat)
+            continue;
+        const float d = slotDistance(i, focus);
+        if (m_ids[i] && d > kFar)
+            removeSlot(sim, i);
+        else if (!m_ids[i] && d < kNear)
+            wanted.push_back({d, i});
+    }
+    std::sort(wanted.begin(), wanted.end());
+    int budget = kPerFrame, asked = 0;
+    for (const auto& [d, i] : wanted) {
+        const ShowroomSlot& s = m_layout.slots[i];
+        if (!s.bike && !carpacks::ready(s.model)) {
+            if (asked++ < 8)
+                carpacks::request(s.model); // read on a worker; it stands there a frame or two later
+            continue;
+        }
+        if (budget <= 0)
+            break;
+        spawnSlot(sim, i);
+        --budget;
+    }
+}
+
+void VehicleShowroom::fill(Simulation& sim, const glm::vec3& focus, float radius)
+{
+    if (!m_open)
+        return;
+    for (size_t i = 0; i < m_layout.slots.size(); ++i)
+        if (!m_layout.slots[i].boat && !m_ids[i] && slotDistance(i, focus) < radius)
+            spawnSlot(sim, i);
+}
+
+int VehicleShowroom::standing() const
+{
+    int n = 0;
+    for (uint32_t id : m_ids)
+        n += id ? 1 : 0;
+    return n;
+}
+
+void VehicleShowroom::removeAll(Simulation& sim)
+{
+    for (size_t i = 0; i < m_ids.size(); ++i)
+        removeSlot(sim, i);
+    m_ids.assign(m_layout.slots.size(), 0u);
 }
 
 void VehicleShowroom::close(Simulation& sim)
@@ -467,8 +556,7 @@ int VehicleShowroom::reset(Simulation& sim)
     if (!m_open)
         return 0;
     removeAll(sim);
-    spawnAll(sim);
-    return int(m_cars.size() + m_bikes.size()) + m_boats;
+    return int(m_layout.slots.size());
 }
 
 std::vector<VehicleShowroom::BoatOnShow> VehicleShowroom::boatsOnShow() const
@@ -522,9 +610,17 @@ void VehicleShowroom::draw(const glm::vec3& camera, std::vector<redline::MeshIns
     room.box.max = m_origin + m_layout.size;
     room.light = glm::vec3(1.0f, 0.96f, 0.9f) * 1.6f;
     rooms.insert(rooms.begin(), room);
-    for (const glm::vec3& p : m_lamps) {
-        if (glm::length(glm::vec2(p.x - camera.x, p.z - camera.z)) > 90.0f)
-            continue;
+    // The nearest few dozen lamps as spot lights (all ~130 within 90 m made every car's glass and seats sparkle
+    // with highlights, and cost the GPU: 12-25 playtest); the room's light carries the rest.
+    std::vector<std::pair<float, size_t>> near;
+    for (size_t i = 0; i < m_lamps.size(); ++i) {
+        const float d = glm::length(glm::vec2(m_lamps[i].x - camera.x, m_lamps[i].z - camera.z));
+        if (d < 60.0f)
+            near.push_back({d, i});
+    }
+    std::sort(near.begin(), near.end());
+    for (size_t k = 0; k < near.size() && k < size_t(kMaxLamps); ++k) {
+        const glm::vec3& p = m_lamps[near[k].second];
         redline::LocalLight l;
         l.position = p;
         l.radius = m_layout.size.y + 8.0f;

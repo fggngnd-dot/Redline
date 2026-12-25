@@ -281,6 +281,9 @@ A dev test hall with every vehicle in the game standing in it at once, row by ro
 `CarDesign::vehicleClass`, then bicycles and scooters, then motorbikes), each one real and drivable,
 and the boats at the back up on cradles fitted to each hull (on show only: there's no water in there).
 A plaque in front of each one gives its name as the dev menu lists it and its class or style.
+Only the places within about 75 m of you are filled at a time: the cars arrive a couple a frame as you
+walk the hall (their packs read ahead on a worker) and the ones 100 m behind you go, so opening it
+doesn't hitch or fill the video memory.
 It is not on the map: it only exists while you are in it, hung high over the open lake, and it goes
 away (with its vehicles) once you leave it. Dev menu TELEPORT or VEHICLES > *Go to the showroom*;
 VEHICLES also has *Showroom row* + *Go to that row*, *Put every showroom vehicle back* and *Leave the

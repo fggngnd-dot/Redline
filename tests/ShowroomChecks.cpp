@@ -84,7 +84,10 @@ int main()
     showroom::VehicleShowroom room;
     const size_t carsBefore = sim.cars().cars().size();
     const int n = room.open(sim);
-    check(n == int(lay.slots.size()), "opened: every vehicle spawned", n);
+    check(n == int(lay.slots.size()), "opened: a place for every vehicle", n);
+    check(room.standing() == 0, "opening spawns nothing at once (they come a few a frame)", room.standing());
+    room.fill(sim, room.entrance(), 1e9f); // every one of them, to measure them all
+    check(room.standing() == int(cars + bikes), "filled: every car and bike stands in its place", room.standing());
     check(sim.world().island().inLake({room.origin().x + lay.size.x * 0.5f, room.origin().z + lay.size.z * 0.5f}),
           "the hall hangs over the lake (off the map)", 0.0);
     sim.spawnPlayer(room.entrance(), room.entranceYaw());
@@ -108,12 +111,220 @@ int main()
             ++lost;
     }
     check(lost == 0, "after 4 s every car stands in its place on the floor", worst);
+    // What the cars really take up once standing (their drawn bodies, not their catalogue numbers): no car into
+    // its neighbour, into a plaque, into the row in front or behind, or into a wall.
+    {
+        struct Foot { float x0, x1, z0, z1; std::string name; };
+        std::vector<Foot> feet;
+        int unmeasured = 0;
+        for (const auto& c : sim.cars().cars()) {
+            if (!room.contains(c->current.position))
+                continue;
+            const CarModelData& md = sim.carModels()[size_t(c->model)];
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            const redline::MeshData& body = !md.body.vertices.empty() ? md.body : md.bodyFar;
+            for (const redline::Vertex& v : body.vertices) {
+                lo = glm::min(lo, v.position + body.origin);
+                hi = glm::max(hi, v.position + body.origin);
+            }
+            if (body.vertices.empty()) {
+                ++unmeasured;
+                lo = md.center - md.halfExtents;
+                hi = md.center + md.halfExtents;
+            }
+            Foot f{1e9f, -1e9f, 1e9f, -1e9f, cat[size_t(c->model)].make + " " + cat[size_t(c->model)].model};
+            for (int k = 0; k < 4; ++k) {
+                const glm::vec3 corner((k & 1) ? hi.x : lo.x, 0.0f, (k & 2) ? hi.z : lo.z);
+                const glm::vec3 w = c->current.position + c->current.rotation * corner - room.origin();
+                f.x0 = std::min(f.x0, w.x); f.x1 = std::max(f.x1, w.x); f.z0 = std::min(f.z0, w.z); f.z1 = std::max(f.z1, w.z);
+            }
+            feet.push_back(f);
+        }
+        int touching = 0, onPlaque = 0, walls = 0;
+        for (size_t i = 0; i < feet.size(); ++i) {
+            const Foot& a = feet[i];
+            if (a.x0 < 0.5f || a.z0 < 0.5f || a.x1 > lay.size.x - 0.5f || a.z1 > lay.size.z - 0.5f) {
+                ++walls;
+                std::printf("  into a wall: %s\n", a.name.c_str());
+            }
+            for (size_t j = i + 1; j < feet.size(); ++j) {
+                const Foot& b = feet[j];
+                if (a.x0 < b.x1 + 0.3f && b.x0 < a.x1 + 0.3f && a.z0 < b.z1 + 0.3f && b.z0 < a.z1 + 0.3f) {
+                    ++touching;
+                    std::printf("  within 30 cm: %s / %s\n", a.name.c_str(), b.name.c_str());
+                }
+            }
+            for (const showroom::ShowroomSlot& s : lay.slots)
+                if (a.x0 < s.plaqueX + s.plaqueWidth * 0.5f && s.plaqueX - s.plaqueWidth * 0.5f < a.x1 && a.z0 < s.plaqueZ + 0.25f &&
+                    s.plaqueZ - 0.25f < a.z1) {
+                    ++onPlaque;
+                    std::printf("  into its plaque: %s (nose at %.2f, plaque at %.2f)\n", a.name.c_str(), double(a.z0), double(s.plaqueZ));
+                }
+        }
+        std::printf("  %zu cars measured (%d from their body box only)\n", feet.size(), unmeasured);
+        // How far each drawn body reaches past its solid hull (what the player bumps into): report the worst.
+        std::vector<std::pair<float, std::string>> gaps;
+        for (size_t m = 0; m < cat.size(); ++m) {
+            const CarModelData& md = sim.carModels()[m];
+            if (md.physics.hullPoints.empty() || cat[m].hidden || cat[m].slug == "reserved")
+                continue;
+            const redline::MeshData& body = !md.body.vertices.empty() ? md.body : md.bodyFar;
+            if (body.vertices.empty())
+                continue;
+            glm::vec3 lo(1e9f), hi(-1e9f), hl(1e9f), hh(-1e9f);
+            for (const redline::Vertex& v : body.vertices) { lo = glm::min(lo, v.position + body.origin); hi = glm::max(hi, v.position + body.origin); }
+            for (const glm::vec3& p : md.physics.hullPoints) { hl = glm::min(hl, p); hh = glm::max(hh, p); }
+            const float worst = std::max({hh.z < hi.z ? hi.z - hh.z : 0.0f, hl.z > lo.z ? hl.z - lo.z : 0.0f, hi.x - hh.x, hl.x - lo.x});
+            char t[200];
+            std::snprintf(t, sizeof t, "%s %s: front %.2f back %.2f side %.2f/%.2f", cat[m].make.c_str(), cat[m].model.c_str(),
+                          double(hi.z - hh.z), double(hl.z - lo.z), double(hi.x - hh.x), double(hl.x - lo.x));
+            gaps.push_back({worst, t});
+        }
+        std::sort(gaps.rbegin(), gaps.rend());
+        for (size_t i = 0; i < gaps.size() && i < 25; ++i)
+            std::printf("  body past its hull by %.2f m: %s\n", double(gaps[i].first), gaps[i].second.c_str());
+        check(touching == 0, "no two standing cars' bodies come within 30 cm", touching);
+        check(onPlaque == 0, "no car's body reaches a plaque", onPlaque);
+        check(walls == 0, "no car's body within half a metre of a wall", walls);
+    }
+    // Walking into a parked car's nose: the player stops at it (vvslov walked straight through them on 12-25).
+    {
+        int through = 0, tried = 0;
+        for (const showroom::ShowroomRow& r : lay.rows) {
+            if (r.vehicleClass == VehicleClass::None || tried >= 6)
+                continue;
+            ++tried;
+            const glm::vec3 start = room.origin() + glm::vec3((r.x0 + r.x1) * 0.5f, 0.05f, r.z0 - 2.5f);
+            // The nearest car to the row's middle.
+            const Car* target = nullptr;
+            float best = 1e9f;
+            for (const auto& c : sim.cars().cars()) {
+                const float d = glm::length(glm::vec2(c->current.position.x - start.x, c->current.position.z - (start.z + 2.5f)));
+                if (d < best) { best = d; target = c.get(); }
+            }
+            if (!target)
+                continue;
+            const glm::vec3 from(target->current.position.x, start.y, start.z);
+            sim.spawnPlayer(from, 0.0f);
+            SimInput walk;
+            walk.move = {0.0f, 1.0f};
+            walk.cameraYaw = glm::pi<float>(); // toward +z, into the row
+            for (int i = 0; i < 3 * 60; ++i)
+                sim.update(walk, Simulation::kStep);
+            const float got = sim.player().feet().z - from.z;
+            {
+                // Its drawn nose (world z) against the front of the player's capsule (0.28 m round its feet).
+                const CarModelData& md = sim.carModels()[size_t(target->model)];
+                const redline::MeshData& body = !md.body.vertices.empty() ? md.body : md.bodyFar;
+                float nose = 1e9f;
+                for (const redline::Vertex& v : body.vertices) {
+                    const glm::vec3 w = target->current.position + target->current.rotation * (v.position + body.origin);
+                    if (w.y - room.origin().y < 1.4f && std::abs(w.x - from.x) < 0.3f)
+                        nose = std::min(nose, w.z);
+                }
+                std::printf("  capsule front %.2f m %s its nose (car moved %.2f m)\n", double(std::abs(sim.player().feet().z + 0.28f - nose)),
+                            sim.player().feet().z + 0.28f > nose ? "INSIDE" : "short of",
+                            double(glm::length(glm::vec2(target->current.position.x - target->previous.position.x, 0.0f))));
+            }
+            std::printf("  walked %.2f m toward %s (its middle %.2f m ahead)\n", double(got), cat[size_t(target->model)].model.c_str(),
+                        double(target->current.position.z - from.z));
+            if (got > target->current.position.z - from.z - 0.6f)
+                ++through;
+        }
+        check(through == 0, "walking into a parked car's nose stops at it", through);
+        // And from the side, between two cars, toward one's front wheel (vvslov ran into a Halcyon Turbine's wing).
+        int sideThrough = 0, sideTried = 0;
+        float worstSide = -1e9f;
+        for (const auto& c : sim.cars().cars()) {
+            if (!room.contains(c->current.position) || sideTried >= 400)
+                continue;
+            const CarModelData& md = sim.carModels()[size_t(c->model)];
+            const redline::MeshData& body = !md.body.vertices.empty() ? md.body : md.bodyFar;
+            if (body.vertices.empty())
+                continue;
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (const redline::Vertex& v : body.vertices) { lo = glm::min(lo, v.position + body.origin); hi = glm::max(hi, v.position + body.origin); }
+            ++sideTried;
+            // A point beside the car at 70% of the way to its nose, 1.1 m out from its side (in the gap).
+            const glm::vec3 local(hi.x + 1.1f, 0.0f, lo.z + (hi.z - lo.z) * 0.8f);
+            const glm::vec3 from = c->current.position + c->current.rotation * local;
+            const glm::vec3 inward = glm::normalize(c->current.rotation * glm::vec3(-1.0f, 0.0f, 0.0f));
+            sim.spawnPlayer(glm::vec3(from.x, room.origin().y + 0.05f, from.z), 0.0f);
+            SimInput walk;
+            walk.move = {0.0f, 1.0f};
+            walk.cameraYaw = std::atan2(inward.x, -inward.z); // forward = (sin, 0, -cos)
+            for (int i = 0; i < 2 * 60; ++i)
+                sim.update(walk, Simulation::kStep);
+            const glm::vec3 now = sim.player().feet();
+            const float went = glm::dot(glm::vec3(now.x - from.x, 0.0f, now.z - from.z), inward);
+            // How far the capsule's edge got past the drawn side (at the height of its legs, near where it stopped).
+            {
+                const glm::quat inv = glm::inverse(c->current.rotation);
+                const glm::vec3 feetLocal = inv * (now - c->current.position);
+                float side = -1e9f;
+                for (const redline::Vertex& v : body.vertices) {
+                    const glm::vec3 p = v.position + body.origin;
+                    if (p.y < 1.2f && std::abs(p.z - feetLocal.z) < 0.3f)
+                        side = std::max(side, p.x);
+                }
+                worstSide = std::max(worstSide, side - (feetLocal.x - 0.28f));
+            }
+            if (went > 1.1f - 0.05f) { // its feet past the body's side
+                ++sideThrough;
+                std::printf("  walked into the side of %s %s (%.2f m in, %.2f to its side)\n", cat[size_t(c->model)].make.c_str(),
+                            cat[size_t(c->model)].model.c_str(), double(went), 1.1);
+            }
+        }
+        std::printf("  tried %d cars from the side: the capsule went up to %.2f m inside a drawn side\n", sideTried, double(worstSide));
+        // Report only: these are the cars' own solid shapes (Car::physics.hullPoints), not the showroom's, and are
+        // with the cars' owners. The showroom's part is that nothing of its own stands in a car.
+        std::printf("  REPORT: %d cars a player can walk into or over from the side\n", sideThrough);
+        sim.spawnPlayer(room.entrance(), room.entranceYaw());
+        for (int i = 0; i < 10; ++i)
+            sim.update(idle, Simulation::kStep);
+    }
     check(room.contains(sim.player().focus()), "the player is still in the hall (standing on its floor)", double(sim.player().feet().y - room.origin().y));
     const int again = room.reset(sim);
-    check(again == n, "put back: the same vehicles again", again);
+    room.fill(sim, room.entrance(), 1e9f);
+    check(again == n && room.standing() == int(cars + bikes), "put back: the same vehicles again", room.standing());
     check(room.boatsOnShow().size() == boats, "every boat on show on its cradle", double(room.boatsOnShow().size()));
     room.close(sim);
     check(sim.cars().cars().size() <= carsBefore + 1, "closed: its cars are gone", double(sim.cars().cars().size()));
+
+    // As the game opens it: only the places near the player fill, a couple a frame, and walking down the hall
+    // brings the far rows in and lets the ones behind go.
+    {
+        room.open(sim);
+        sim.spawnPlayer(room.entrance(), room.entranceYaw());
+        int most = 0, before = 0;
+        for (int f = 0; f < 120; ++f) {
+            room.update(sim, sim.player().focus());
+            most = std::max(most, room.standing() - before);
+            before = room.standing();
+            sim.update(idle, Simulation::kStep);
+        }
+        const int nearFront = room.standing();
+        int wantedFront = 0;
+        for (const showroom::ShowroomSlot& s : lay.slots)
+            if (!s.boat && glm::length(glm::vec2(room.origin().x + s.position.x - sim.player().focus().x,
+                                                 room.origin().z + s.position.z - sim.player().focus().z)) < showroom::VehicleShowroom::kNear)
+                ++wantedFront;
+        std::printf("  at the doors: %d of %d places filled (%d near), at most %d a frame\n", nearFront, int(cars + bikes), wantedFront, most);
+        check(nearFront == wantedFront && nearFront < int(cars + bikes), "at the doors: just the near places filled", nearFront);
+        check(most <= showroom::VehicleShowroom::kPerFrame, "no more than kPerFrame vehicles arrive in one frame", most);
+        sim.spawnPlayer(room.origin() + glm::vec3(lay.size.x * 0.5f, 0.05f, lay.size.z - 20.0f), 0.0f);
+        for (int f = 0; f < 240; ++f) {
+            room.update(sim, sim.player().focus());
+            sim.update(idle, Simulation::kStep);
+        }
+        int frontLeft = 0;
+        for (const auto& c : sim.cars().cars())
+            if (room.contains(c->current.position) && c->current.position.z - room.origin().z < 60.0f)
+                ++frontLeft;
+        std::printf("  at the back: %d standing, %d still at the front\n", room.standing(), frontLeft);
+        check(frontLeft == 0 && room.standing() > 0, "at the back: the back rows came, the front ones went", frontLeft);
+        room.close(sim);
+    }
     std::printf(failures ? "ShowroomChecks: %d FAILED\n" : "ShowroomChecks: all passed\n", failures);
     return failures ? 1 : 0;
 }

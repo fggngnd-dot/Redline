@@ -5908,6 +5908,7 @@ int run(int argc, char** argv, bool timeTravel)
             redline::log::warn("--vehicle-showroom: no row called '" + opt.vehicleShowroomRow + "'");
         sim.spawnPlayer(at, yaw);
         faceCameraBehindPlayer();
+        vehicleShowroom.fill(sim, at, sandbox::showroom::VehicleShowroom::kNear); // a still: all there in the first frame
         const glm::vec3 o = vehicleShowroom.origin(), size = vehicleShowroom.layout().size;
         std::printf("[redline] vehicle showroom: %d vehicles in %zu rows, hall %.0f x %.0f x %.0f m at %.0f %.0f %.0f\n", n,
                     vehicleShowroom.layout().rows.size(), double(size.x), double(size.y), double(size.z), double(o.x), double(o.y), double(o.z));
@@ -10656,6 +10657,7 @@ int run(int argc, char** argv, bool timeTravel)
         // lamps and room light.
         if (vehicleShowroom.isOpen() && !vehicleShowroom.contains(sim.player().focus()))
             vehicleShowroom.close(sim);
+        vehicleShowroom.update(sim, sim.player().focus()); // the rows near the player, a couple of cars a frame
         vehicleShowroom.draw(viewPos, instances, renderer.localLights, renderer.indoorVolumes);
         {
             // Every room near the camera (the towers' floors and lift cars, the places' rooms, the
