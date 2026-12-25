@@ -40,6 +40,11 @@ set(CPP_RTTI_ENABLED                 ON  CACHE BOOL "" FORCE) # the game uses RT
 set(CPP_EXCEPTIONS_ENABLED           ON  CACHE BOOL "" FORCE)
 set(GENERATE_DEBUG_SYMBOLS           OFF CACHE BOOL "" FORCE)
 set(USE_AVX512                       OFF CACHE BOOL "" FORCE)
+# The same results on every processor: Jolt's fast reciprocal square roots (rsqrtss, in its contact solver and soft
+# bodies) differ in the last bits between Intel and AMD, so a run on one drifted from a run on the other a second or
+# so into a busy scene (PR 343's per-system checksums: the physics cars parted first), and checks failed only on some
+# machines. This also leaves out fused multiply-adds inside Jolt (a few per cent of the physics step at most).
+set(CROSS_PLATFORM_DETERMINISTIC     ON  CACHE BOOL "" FORCE)
 FetchContent_Declare(JoltPhysics
     URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.zip
     SOURCE_SUBDIR Build

@@ -91,6 +91,9 @@ public:
 
     // Advances the simulation. Use a fixed dt (e.g. 1/60 s) for stable results.
     void step(float dt);
+    // Every world's step() so far, together: how many and how long (wall clock). For timing the physics in checks.
+    static int stepsTaken();
+    static double stepSeconds();
 
     JPH::PhysicsSystem& system() { return *m_system; }
     const JPH::PhysicsSystem& system() const { return *m_system; }
