@@ -190,7 +190,9 @@ int main()
                   double(b.max.z - b.min.z));
             // (A handed-over car's width is measured over its widest point, mirrors or not: a lifted truck's flares, a
             // hypercar's mirrors on stalks inside its body line. So its body reaches that width, to the centimetre.)
-            check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - (d.mudTyres || d.piecePack ? 0.01f : 0.0f), (name + ": as wide, mirrors out (m)").c_str(),
+            // (A quad's widest point is often its tyres, a couple of centimetres past the fenders: the body may stop short.)
+            const float shy = d.powersport ? 0.05f : d.mudTyres || d.piecePack ? 0.01f : 0.0f;
+            check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f - shy, (name + ": as wide, mirrors out (m)").c_str(),
                   double(b.max.x));
             check(b.max.y < d.roofHeight + 0.1f + kitHeight && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
             check((!m.glass.empty() || d.openCockpit) && m.bodyFar.indices.size() / 3 < 12000 && m.bodyMid.indices.size() < m.body.indices.size(),
