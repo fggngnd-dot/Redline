@@ -326,14 +326,20 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                         shell *= 0.85f + 0.3f * burnNoise(v.position * 19.0f);
                         c = glm::mix(c, shell, k * (v.normal.y < -0.3f ? 0.4f : 1.0f));
                     }
-                    v.color = c;
-                    if (mat == redline::Material::Paint) {
+                    if (mat == redline::Material::Paint && edge < 0.32f && gutted <= 0.3f) {
+                        // The first scorch: still the car's own paint (tinted), going dark brown.
+                        // The switch to fixed colours below then falls inside dark paint, where it
+                        // doesn't show as a line.
+                        v.color *= glm::mix(glm::vec3(1.0f), glm::vec3(0.3f, 0.2f, 0.13f), glm::smoothstep(0.12f, 0.32f, edge));
+                    } else if (mat == redline::Material::Paint) {
+                        v.color = c;
                         // Still paint, so the burn doesn't cut the body into triangles of two
                         // materials (a material is one per triangle: that left pale, jagged
                         // islands of untouched paint in the soot). uv.x -1: a fixed colour the
                         // car's paint doesn't tint; uv.y -1: a dull satin coat, no clear-coat shine.
                         v.uv = glm::vec2(-1.0f, -1.0f);
                     } else {
+                        v.color = c;
                         v.material = float(redline::Material::Plain);
                         v.uv = glm::vec2(0.0f);
                         v.layer = -1.0f;
