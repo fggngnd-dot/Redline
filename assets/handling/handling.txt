@@ -4363,6 +4363,11 @@ crumple_strength = 1
 cabin_strength = 1
 gears = 1.0
 
+
+# vvslov's Round 1 trike, quads and side-by-side (NewSetCars.cpp addSmallVehicles, catalogue 165-169): their real
+# classes' engines and gearing (a quad's CVT as close quick steps). Travel and lock come from their models. The
+# side-by-side's tube frame and bumper fold further than a car's crash structure (crumple_strength 0.75).
+
 [car Ironwake Triad]
 tyre = mud
 drive = rear
