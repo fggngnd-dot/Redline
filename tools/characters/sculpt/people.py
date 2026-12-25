@@ -143,7 +143,8 @@ class Shape:
         self.arm = fat * f([.24, .24, .20, .13, .10, .03, 0]) + mus * f([.13, .15, .11, .08, .08, .02, 0]) + g("arms") * f([.10, .10, .10, .08, .08, .04, 0]); self.al = f([20, 90, 200, 300, 380, 520, 560])
         self.shoulder = g("shoulders") * 13.0 + 5.0 * mus + 4.0 * max(fat, 0); self.neck = 0.07 * fat + 0.07 * mus + 0.06 * g("neck"); self.bust = g("bust"); self.head = g("head")
 
-    def move(self, P):
+    def move(self, P, span=False):
+        """span: cloth that hangs across both legs (a skirt, a long coat). It widens evenly from the middle, where the legs themselves each grow about their own bone."""
         from scipy.interpolate import PchipInterpolator as Even
         P = np.asarray(P, float); shape = P.shape; P = P.reshape(-1, 3); B = self.B; x, y, z = P.T; ax, s = np.abs(x), np.where(x < 0, -1.0, 1.0)
         S = B.SHOULDER; along = (ax - S[0]) * B.U[0] + (y - S[1]) * B.U[1]; across = (ax - S[0]) * B.N[0] + (y - S[1]) * B.N[1]; ahead = z - S[2]
@@ -161,6 +162,7 @@ class Shape:
         lx = np.interp(y, [70, 505, 860], [107, 100, 100]); lz = np.interp(y, [70, 505, 860], [-26, 2, -5]); kl = at(self.ly, self.leg, y); onleg = (1 - smooth(y, 760, 880)) * smooth(y, 75, 150)
         room = np.interp(y, [90, 505, 860], [0, 0.45, 0.85]) * at(self.ly, self.leg, y) * 78
         lxd = np.maximum((ax - lx) * kl + room, -0.92 * ax); lzd = (z - lz) * kl
+        if span: lxd = np.where(ax < lx, room * ax / lx, lxd)
         dx, dz = dx * (1 - onleg) + lxd * onleg, dz * (1 - onleg) + lzd * onleg
         # the arm, carried out whole by the shoulder it hangs from, then thickened about its bone
         carry = self.shoulder + S[0] * np.interp(S[1] - 40, self.y, self.wide) * 0.55; ka = at(self.al, self.arm, along)
@@ -171,10 +173,10 @@ class Shape:
         if self.head: out += self.head * smooth(y, 1520, 1610)[:, None] * (1 - smooth(ax, 100, 150))[:, None] * (P - [0, 1575, -14])                       # short people's heads are bigger for their height
         return out.reshape(shape)
 
-    def carry(self, V, N):
+    def carry(self, V, N, span=False):
         """Points and their normals through the field."""
-        J = np.stack([(self.move(V + e * 0.5) - self.move(V - e * 0.5)) for e in np.eye(3)], -1); n = np.einsum("nji,nj->ni", np.linalg.inv(J), N)
-        return self.move(V), n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        J = np.stack([(self.move(V + e * 0.5, span) - self.move(V - e * 0.5, span)) for e in np.eye(3)], -1); n = np.einsum("nji,nj->ni", np.linalg.inv(J), N)
+        return self.move(V, span), n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
 # ---- who they are -----------------------------------------------------------------
@@ -312,5 +314,14 @@ for who_ in PEOPLE.values():                                                   #
         b_ = who_["body"]; b_["shoulders"] = b_.get("shoulders", 0.0) - 0.75; b_["arms"] = b_.get("arms", 0.0) - 0.8
     else: who_["body"]["shoulders"] = who_["body"].get("shoulders", 0.0) - 0.35
 MOUTH = dict(otis=(0.63, 1.6), wen=(1.34, 0.64), marcus=(1.76, 1.68), rosa=(1.11, 1.55), dale=(0, 0), imani=(1.74, 2.02), jamal=(0.24, 1.79), lucia=(1.75, 2.2), viktor=(0.37, 0.93), amara=(2.6, 2.18), walter=(1.6, 2.2), irene=(2.39, 0.82), diego=(0.04, 1.24), carmen=(1.46, 1.91), earl=(0.58, 1.29), nadia=(1.12, 1.61), kofi=(1.33, 2.2), joan=(0.12, 1.14), mike=(0.21, 0.12), tasha=(1.22, 2.2), isaiah=(1.39, 1.11), mei=(1.53, 1.28), omar=(0.39, 0.88), grace=(2.48, 1.63), harold=(0, 0), denise=(1.13, 0.38), andre=(1.02, 1.72), aaliyah=(0.78, 1.02), hector=(0.1, 0.42), sofia=(2.34, 1.46), kenji=(0, 0.59), ruth=(1.05, 2.2), terrell=(1.56, 1.12), zoe=(2.53, 2.2), frank=(0, 0.38), lorraine=(2.01, 2.16), samuel=(1.38, 2.2), emily=(1.58, 0.33), ravi=(0.09, 1.47), keisha=(2.51, 2.2))      # how far each upper and lower lip sits back, from measured profiles: lips just in front of the line from nose to chin
+GOLD, STEEL, TORTOISE = (0.45, 0.32, 0.13), (0.30, 0.30, 0.31), (0.075, 0.034, 0.014)
+# what else they have with them, about half of them something
+EXTRAS = dict(wen=dict(glasses=("round", JET), bag=("backpack", OLIVE)), otis=dict(glasses=("square", TORTOISE)), marcus=dict(hat=("beanie", OLIVE)), dale=dict(hat=("cap", (0.10, 0.055, 0.030))), rosa=dict(bag=("crossbody", COGNAC)),
+              imani=dict(bag=("crossbody", TAN)), jamal=dict(bag=("messenger", CHAR)), lucia=dict(glasses=("sun", JET), bag=("crossbody", OXBLOOD)), walter=dict(hat=("fedora", (0.115, 0.075, 0.045)), glasses=("wire", GOLD)), irene=dict(glasses=("cat", OXBLOOD)),
+              diego=dict(hat=("cap", INK)), carmen=dict(hat=("sunhat", (0.50, 0.38, 0.22))), earl=dict(glasses=("wire", STEEL)), nadia=dict(bag=("crossbody", COGNAC)), kofi=dict(bag=("backpack", NAVY)), mike=dict(glasses=("aviator", GOLD)),
+              tasha=dict(hat=("cap", STONE)), isaiah=dict(hat=("beanie", CHAR)), omar=dict(bag=("messenger", (0.12, 0.075, 0.040))), harold=dict(hat=("flatcap", CHAR), glasses=("wire", GOLD)), denise=dict(glasses=("square", OXBLOOD)), aaliyah=dict(hat=("bucket", KHAKI)),
+              sofia=dict(glasses=("sun", TORTOISE)), kenji=dict(glasses=("square", JET), bag=("backpack", CHAR)), ruth=dict(glasses=("round", TORTOISE)), terrell=dict(hat=("cap", NAVY)), zoe=dict(glasses=("round", GOLD)), frank=dict(hat=("flatcap", (0.13, 0.10, 0.065))),
+              samuel=dict(hat=("fedora", CHAR)), emily=dict(hat=("beanie", WINE), bag=("backpack", TAN)), ravi=dict(glasses=("square", JET)), grace=dict(bag=("crossbody", JET)), keisha=dict(glasses=("cat", JET)))
+for n_, k_ in EXTRAS.items(): PEOPLE[n_]["extras"] = k_
 for n_, k_ in SHOES.items(): PEOPLE[n_]["wear"]["shoes"] = k_
 for n_, k_ in MOUTH.items(): PEOPLE[n_]["face"].update(mouth_back=k_[0], mouth_back_low=k_[1])
