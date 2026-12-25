@@ -34,7 +34,7 @@ constexpr const char* kCompact = "hondont-civic-duty";
 
 glm::vec3 rgb(uint32_t c) { return glm::vec3(float((c >> 16) & 255), float((c >> 8) & 255), float(c & 255)) / 255.0f; }
 
-// Two to a turn, low in the east cob (turns 2-13), on opposite sides of the core.
+// Two to a turn, low in the east cob (turns 2-26, the skybridge's turn left clear), on opposite sides of the core.
 std::vector<OneOff> makeCollection()
 {
     struct Row {
@@ -119,13 +119,86 @@ std::vector<OneOff> makeCollection()
         {"last-run", "LAST RUN  1999", "Last Run", "Sorano", 1999,
          "The final car off the line before the Calamity plant closed. Every worker signed the underside of the hood.",
          kCompact, 0xB7B9BD, true, 900.0f, 1250.0f},
+        // The second 24 (12-22): each make's family, one car an era (tools/cars/oneoffs/specs_f.py).
+        {"garland-wrecker", "WRECKER  1946", "Wrecker", "Garland", 1946,
+         "Towed half the cars on Lake Shore Thrive out of the snow in '67. The hand winch still takes two men to crank.",
+         kTruck, 0x1A3324, false, 300.0f, 500.0f},
+        {"garland-ambulance", "AMBULANCE  1959", "Ambulance", "Garland", 1959,
+         "St. Anselm's first ambulance with a bed you could stand beside. Three babies were born in the back on the way.",
+         kSuv, 0xE6E6E0, false, 325.0f, 850.0f},
+        {"garland-stepvan", "STEP VAN  1985", "Step Van", "Garland", 1985,
+         "Wrap Battle's first truck. It parked outside the Board of Trade every lunch for thirty years and never missed a day.",
+         kTruck, 0xF2EDDB, false, 550.0f, 275.0f},
+        {"calloway-formal", "SOVEREIGN EIGHT  1938", "Sovereign Eight", "Calloway", 1938,
+         "A banker's car with no window behind him. It drove him to work on the day the bank failed, and home again.",
+         kSaloon, 0x0A0A0D, false, 425.0f, 1175.0f},
+        {"calloway-yacht", "REGATTA  1971", "Regatta", "Calloway", 1971,
+         "Two metres of bonnet and a padded roof: the car a union boss bought the week the strike ended.",
+         kSaloon, 0x5C0D14, true, 600.0f, 875.0f},
+        {"calloway-limo", "SOVEREIGN STRETCH  1989", "Sovereign Stretch", "Calloway", 1989,
+         "Ran prom nights, weddings and one funeral a week for twenty years. The bar is stocked; nobody knows by whom.",
+         kSaloon, 0xE6E6E0, false, 775.0f, 975.0f},
+        {"halden-lakeshore-58", "LAKESHORE  1958", "Lakeshore", "Halden", 1958,
+         "Bought new by a drive-in projectionist who washed it every Sunday. Nine hundred Sundays.",
+         kMuscle, 0x141A24, true, 850.0f, 900.0f},
+        {"halden-brawler-87", "BRAWLER SX  1987", "Brawler SX", "Halden", 1987,
+         "The car every kid on the South Shoar had on a poster. This one won the Midweigh street-stock final in '88.",
+         kMuscle, 0x0D0D0F, false, 800.0f, 775.0f},
+        {"halden-brawler-09", "BRAWLER 440  2009", "Brawler 440", "Halden", 2009,
+         "The comeback car. Number one off the line, ordered in the stripes from the '87 poster.",
+         kMuscle, 0xCC4C0A, false, 450.0f, 275.0f},
+        {"kessick-woodie", "SHORELINE  1949", "Shoreline", "Kessick Motor Works", 1949,
+         "A lake-house car: real ash rails, sand still in the seat seams. It carried a lifeguard crew for six summers.",
+         kSaloon, 0x1F4C4C, false, 825.0f, 450.0f},
+        {"kessick-wayfarer", "WAYFARER  1973", "Wayfarer", "Kessick Motor Works", 1973,
+         "A pickup with a house on its back. Its owner drove it to every state and kept a map of each on the ceiling.",
+         kTruck, 0x1A7373, false, 475.0f, 1075.0f},
+        {"kessick-voyager", "VOYAGER  1978", "Voyager", "Kessick Motor Works", 1978,
+         "A band's tour bus for eleven years. The ceiling still has the set lists taped to it.",
+         kSuv, 0xEDEBE0, false, 900.0f, 1050.0f},
+        {"holloway-1250", "TWELVE-FIFTY  1952", "Twelve-Fifty", "Holloway Coachworks", 1952,
+         "Holloway's first road car: twelve built, one survivor. It won its class at the lakefront road races twice.",
+         kCoupe, 0x144229, false, 325.0f, 575.0f},
+        {"holloway-spectre", "SPECTRE V12  1977", "Spectre V12", "Holloway Coachworks", 1977,
+         "A wedge drawn on a napkin and built in nine months. The napkin is framed in the glovebox.",
+         kCoupe, 0x9EADB2, true, 725.0f, 725.0f},
+        {"holloway-1250r", "TWELVE-FIFTY R  1997", "Twelve-Fifty R", "Holloway Coachworks", 1997,
+         "The track car built for the Twelve-Fifty's birthday. Road-legal in one state, briefly.",
+         kCoupe, 0x144229, false, 750.0f, 875.0f},
+        {"sorano-komachi", "KOMACHI  1977", "Komachi", "Sorano", 1977,
+         "The first Sorano sold in Shy Town. The dealer kept it in the window until the day he retired.",
+         kCompact, 0xCC801F, false, 375.0f, 375.0f},
+        {"sorano-tenbin", "TENBIN  1990", "Tenbin", "Sorano", 1990,
+         "A kei truck that worked a flower stall in the Tangle. It still smells of lilies.",
+         kCompact, 0xEBEBE6, false, 775.0f, 225.0f},
+        {"sorano-kaze", "KAZE RS  2008", "Kaze RS", "Sorano", 2008,
+         "Built to go sideways at the Navel Pier car park on Sunday nights, until the city put in speed bumps.",
+         kCompact, 0xEDEDEB, false, 675.0f, 975.0f},
+        {"voltaic-spark", "SPARK  1957", "Spark", "Voltaic", 1957,
+         "Voltaic's first car, two years after the company began. It runs a full day on what a toaster uses.",
+         kElectric, 0xB2D6DB, false, 525.0f, 1150.0f},
+        {"voltaic-current", "CURRENT  1994", "Current", "Voltaic", 1994,
+         "A family van that ran on electricity before anybody asked it to. Forty were leased; this one came back.",
+         kElectric, 0xB8BDC2, true, 300.0f, 1225.0f},
+        {"voltaic-arc", "ARC  2024", "Arc", "Voltaic", 2024,
+         "A launch car that was never sold: it lit the stage at the motor show and went straight into storage.",
+         kElectric, 0x1A3352, true, 625.0f, 1100.0f},
+        {"packwood-carlisle", "CARLISLE  1940", "Carlisle", "Packwood", 1940,
+         "The last Packwood with running boards. A judge rode on them to his own swearing-in.",
+         kSaloon, 0x9E947A, false, 700.0f, 1125.0f},
+        {"packwood-clermont", "CLERMONT  1962", "Clermont", "Packwood", 1962,
+         "A town car for a mayor's wife, with a divider she never once closed.",
+         kSaloon, 0xB2B8BD, true, 875.0f, 1125.0f},
+        {"packwood-ashgrove", "ASHGROVE  1972", "Ashgrove", "Packwood", 1972,
+         "Forty years with the same funeral home on the West Side. It never once went over thirty.",
+         kSaloon, 0x999EA3, false, 725.0f, 1050.0f},
     };
     // clang-format on
     std::vector<OneOff> out;
     int k = 0;
     for (const Row& r : rows) {
         OneOff o{r.id, r.plaque, r.name, r.maker, r.year, r.story, r.slug, rgb(r.paint), r.metallic, {r.mx, r.my},
-                 2 + k / 2, (k % 2) ? 12 : 4};
+                 2 + k / 2 + (2 + k / 2 >= kBridgeTurn ? 1 : 0), (k % 2) ? 12 : 4}; // the skybridge's turn is skipped
         o.backLot = std::string(r.id) == "tangle-taxi"; // (OneOff::backLot)
         out.push_back(o);
         ++k;
